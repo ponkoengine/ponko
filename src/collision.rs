@@ -33,6 +33,12 @@ mod why;
 pub use layers::{CollisionGroups, CollisionLayer, CollisionLayers, SeenLayers};
 pub(crate) use why::{Pair, Side};
 
+/// Half the straight part of a capsule that is `height` tall from end to end:
+/// nothing when it is no taller than its two round ends, which makes a ball.
+pub(crate) fn capsule_half_line(height: f32, radius: f32) -> f32 {
+    (height * 0.5 - radius).max(0.0)
+}
+
 /// How a body moves.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]

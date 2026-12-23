@@ -910,7 +910,7 @@ impl Ui {
                 self.motion.tracks[i].pass = f32::NAN;
                 any_ended = true;
                 if t.report {
-                    self.events.push_back(UiEvent::AnimationDone(t.node));
+                    self.events.push(UiEvent::AnimationDone(t.node));
                 }
             }
             i += 1;

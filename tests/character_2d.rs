@@ -261,7 +261,7 @@ fn it_sets_off_sensors_and_pushes_crates() {
 
 #[test]
 fn a_capsule_runs_over_tiles_and_slides_down_a_steep_slope() {
-    let capsule = (Collider::capsule(4.0, 5.0), Character::default());
+    let capsule = (Collider::capsule(14.0, 5.0), Character::default());
     let tiles = |ctx: &mut Ctx| {
         for i in 0..20 {
             let x = i as f32 * 16.0 - 32.0;

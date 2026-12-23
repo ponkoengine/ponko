@@ -350,7 +350,7 @@
 
 #define PONKO_FIRST_PERSON_CAMERA_VERSION 1
 
-#define PONKO_THIRD_PERSON_CAMERA_VERSION 1
+#define PONKO_THIRD_PERSON_CAMERA_VERSION 2
 
 #define PONKO_VIEW_MODEL_VERSION 1
 
@@ -3896,6 +3896,7 @@ typedef struct PonkoUiPaint {
   bool has_texture;
   struct PonkoTexture texture;
   float slice;
+  float radius[4];
 } PonkoUiPaint;
 
 typedef struct PonkoUiInput {
@@ -4510,6 +4511,9 @@ typedef struct PonkoThirdPersonCamera {
   float current_distance;
   struct PonkoVec3 last_pivot;
   bool started;
+  struct PonkoCollisionGroups walls;
+  bool stopped_by_bodies;
+  float shoulder_in;
 } PonkoThirdPersonCamera;
 
 typedef struct PonkoViewModel {
@@ -7148,6 +7152,11 @@ enum PonkoStatus ponko_tilemap_set_parallax(struct PonkoWorld *world,
                                             uint64_t entity,
                                             struct PonkoVec2 parallax,
                                             struct PonkoVec2 origin);
+
+enum PonkoStatus ponko_tilemap_set_repeat(struct PonkoWorld *world,
+                                          uint64_t entity,
+                                          bool repeat_x,
+                                          bool repeat_y);
 
 enum PonkoStatus ponko_tilemap_animate(struct PonkoWorld *world,
                                        uint64_t entity,
@@ -10278,6 +10287,17 @@ enum PonkoStatus ponko_ctx_ui_set_initial_focus(struct PonkoCtx *ctx,
                                                 uint64_t id,
                                                 bool on);
 
+enum PonkoStatus ponko_ctx_ui_set_action(struct PonkoCtx *ctx,
+                                         uint64_t target,
+                                         uint64_t id,
+                                         const char *action);
+
+enum PonkoStatus ponko_ctx_ui_action(struct PonkoCtx *ctx,
+                                     uint64_t target,
+                                     uint64_t screen,
+                                     const char *action,
+                                     bool *out_used);
+
 enum PonkoStatus ponko_ctx_ui_set_closes_screen(struct PonkoCtx *ctx,
                                                 uint64_t target,
                                                 uint64_t id,
@@ -10364,6 +10384,10 @@ enum PonkoStatus ponko_ctx_remove_ui_panel(struct PonkoCtx *ctx, uint64_t entity
 enum PonkoStatus ponko_ctx_set_ui_panel_interactive(struct PonkoCtx *ctx,
                                                     uint64_t entity_bits,
                                                     bool interactive);
+
+enum PonkoStatus ponko_ctx_set_ui_panel_reach(struct PonkoCtx *ctx,
+                                              uint64_t entity_bits,
+                                              float reach);
 
 enum PonkoStatus ponko_ctx_ui_panel_pointer(struct PonkoCtx *ctx,
                                             uint64_t entity_bits,
@@ -10789,6 +10813,21 @@ enum PonkoStatus ponko_ctx_ui_set_tooltip(struct PonkoCtx *ctx,
                                           uint64_t target,
                                           uint64_t id,
                                           const char *text);
+
+enum PonkoStatus ponko_ctx_ui_set_placeholder(struct PonkoCtx *ctx,
+                                              uint64_t target,
+                                              uint64_t id,
+                                              const char *text);
+
+enum PonkoStatus ponko_ctx_ui_set_max_length(struct PonkoCtx *ctx,
+                                             uint64_t target,
+                                             uint64_t id,
+                                             size_t characters);
+
+enum PonkoStatus ponko_ctx_ui_set_rotation(struct PonkoCtx *ctx,
+                                           uint64_t target,
+                                           uint64_t id,
+                                           float angle);
 
 enum PonkoStatus ponko_ctx_ui_tooltip(struct PonkoCtx *ctx,
                                       uint64_t target,

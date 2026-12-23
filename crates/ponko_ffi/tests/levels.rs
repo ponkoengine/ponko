@@ -342,6 +342,8 @@ fn tilemaps_take_parallax_animations_and_flips() {
     unsafe {
         let half = PonkoVec2 { x: 0.5, y: 0.5 };
         assert_eq!(ponko_tilemap_set_parallax(w, e, half, PonkoVec2::default()), PONKO_OK);
+        assert_eq!(ponko_tilemap_set_repeat(w, e, true, false), PONKO_OK);
+        assert_eq!(ponko_tilemap_set_repeat(w, 12345, true, false), PONKO_NOT_FOUND);
         let (frames, secs) = ([3u16, 4], [0.1f32, 0.2]);
         assert_eq!(
             ponko_tilemap_animate(w, e, 3, frames.as_ptr(), secs.as_ptr(), 2),

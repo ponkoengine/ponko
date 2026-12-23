@@ -1,0 +1,534 @@
+//! Play: what a key press starts, how it looks at the top of the window
+//! and at the bottom, and what becomes of what the runner reports.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use eframe::egui::{self, Align2, Button, CornerRadius, RichText, Sense, Stroke, TextEdit, Ui, Vec2};
+use serde::{Deserialize, Serialize};
+
+use crate::commands;
+use crate::document::{Document, Id};
+use crate::editor::{Editor, Request};
+use crate::level::Level;
+use crate::log::{Level as Weight, Page};
+use crate::problems::{Fix, Place};
+use crate::runner::{Building, Event, Game, Plan};
+use crate::theme::{self, size, space, theme};
+use crate::{code, icons, settings, transform, widgets};
+
+/// How this project is played: kept for the next time.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Options {
+    /// How many games start, each a player.
+    pub players: usize,
+    /// The arguments for each.
+    pub args: Vec<String>,
+    /// The program to start, if not the project's first.
+    pub program: Option<String>,
+    /// How bad the connection between the players is; good without one.
+    pub link: Option<String>,
+    /// Builds when the code changes, not only at Play.
+    pub background: bool,
+    /// How many seconds the last build took.
+    pub build_took: Option<f32>,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            players: 1,
+            args: vec![String::new(); MOST],
+            program: None,
+            link: None,
+            background: true,
+            build_took: None,
+        }
+    }
+}
+
+/// The most players at once.
+const MOST: usize = 4;
+
+/// Where a game starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum From {
+    /// In the level that is in front.
+    Level,
+    /// In that level, with the player where the view looks.
+    Here,
+    /// As it does for a player.
+    Beginning,
+}
+
+impl Editor {
+    /// Starts the game, with everything as it is in the editor; nothing is
+    /// saved for it.
+    pub fn play(&mut self, from: From) {
+        self.question = None;
+        if !self.ready_to_play() {
+            return;
+        }
+        if let Some(plan) = self.plan(from) {
+            self.runner.program.clone_from(&self.workspace.play.program);
+            self.runner.play(plan);
+            self.log.crash = None;
+        }
+    }
+
+    /// Starts the last version of the game that could be built.
+    pub fn play_old(&mut self) {
+        if let Some(plan) = self.plan(From::Level) {
+            self.runner.play_old(plan);
+        }
+    }
+
+    fn plan(&mut self, from: From) -> Option<Plan> {
+        let root = self.project.as_ref()?.root.clone();
+        let edits = match self.write_edits(&root.join("target/ponko-editor/edits"), from) {
+            Ok(edits) => edits,
+            Err(why) => {
+                self.toast(Weight::Error, format!("The unsaved changes can't be played: {why}"));
+                return None;
+            }
+        };
+        let level = (from != From::Beginning)
+            .then(|| self.level().map(|l| l.name.clone()))
+            .flatten();
+        let options = &self.workspace.play;
+        let args = options.args.iter().cloned().chain(std::iter::repeat(String::new()));
+        Some(Plan {
+            level,
+            edits,
+            link: options.link.clone().filter(|_| options.players > 1),
+            players: args.take(options.players.clamp(1, MOST)).collect(),
+        })
+    }
+
+    /// Writes the levels that aren't saved into `folder`, where the game
+    /// looks before `assets`. `None` if there are none.
+    fn write_edits(&self, folder: &std::path::Path, from: From) -> Result<Option<PathBuf>, String> {
+        let _ = std::fs::remove_dir_all(folder);
+        let mut any = false;
+        let front = self.level().map(|l| l.name.clone());
+        for level in self.levels() {
+            let moved = if from == From::Here && Some(&level.name) == front.as_ref() {
+                with_player_here(level)
+            } else {
+                None
+            };
+            if !level.doc.is_dirty() && moved.is_none() {
+                continue;
+            }
+            let text = moved.as_ref().unwrap_or(&level.doc).text();
+            settings::write_file(&folder.join(&level.name), &text).map_err(|e| e.to_string())?;
+            any = true;
+        }
+        Ok(any.then(|| folder.to_path_buf()))
+    }
+
+    /// Whether the level in front has a player to start somewhere else.
+    pub fn has_player(&self) -> bool {
+        self.level().is_some_and(|l| player(&l.doc).is_some())
+    }
+
+    // What comes back ---------------------------------------------------
+
+    pub fn take_played(&mut self, event: Event) {
+        match event {
+            Event::BuildStarted => self.log.build_started(),
+            Event::BuildLine(line) => self.log.built(line),
+            Event::Problem(problem) => self.log.problem(problem),
+            Event::Built => {
+                let took = self.runner.last_build.map(|t| t.as_secs_f32());
+                // One that had nothing to do says nothing about the next.
+                if let Some(took) = took.filter(|t| *t > 1.0) {
+                    self.workspace.play.build_took = Some(took);
+                }
+            }
+            Event::BuildFailed { wanted } => {
+                self.log.page = Page::Problems;
+                // Brought to the front only for somebody who waits for the game.
+                if wanted {
+                    self.request(Request::Panel("log"));
+                }
+            }
+            Event::Missing(missing) => {
+                self.log.missing = Some(missing);
+                self.log.page = Page::Problems;
+                self.request(Request::Panel("log"));
+            }
+            Event::Components(list) => {
+                self.catalog.forget_game();
+                self.catalog.add(&list, true);
+            }
+            Event::GameStarted => {
+                self.log.game_started();
+                self.log.page = Page::Game;
+            }
+            Event::GameLine(player, line) => self.log.print(player, &line),
+            Event::Ended(None) => {}
+            Event::Ended(Some(crash)) => {
+                if self.log.crash.is_none() {
+                    self.log.crash = Some(crash);
+                }
+                self.log.page = Page::Problems;
+                self.request(Request::Panel("log"));
+            }
+            Event::Trouble(text) => {
+                self.log.say(Weight::Error, &text);
+                self.toast(Weight::Error, text);
+            }
+            Event::CodeChanged => {
+                if self.workspace.play.background && self.builds_ahead {
+                    self.runner.build_ahead();
+                }
+            }
+        }
+    }
+
+    // The code -----------------------------------------------------------
+
+    /// Opens a place of the project in the person's code editor.
+    pub fn open_code(&mut self, place: &Place) {
+        let Some(root) = self.project.as_ref().map(|p| p.root.clone()) else {
+            return;
+        };
+        if !self.opens_programs {
+            return;
+        }
+        let first = || code::installed_once().first().map(|i| i.name.to_string());
+        let done = match self.settings.code_editor.clone().or_else(first) {
+            Some(with) => code::open(&with, &root, &place.file, place.line, place.column),
+            None => code::open_with_system(&place.file),
+        };
+        if let Err(why) = done {
+            self.toast(Weight::Error, why);
+        }
+    }
+
+    /// Makes a change the compiler offers, and builds again.
+    pub fn apply_fix(&mut self, fix: &Fix) {
+        match fix.apply() {
+            Ok(()) => self.runner.build(),
+            Err(why) => self.toast(Weight::Error, why),
+        }
+    }
+
+    /// Chooses the code editor.
+    pub fn code_editor_menu(&mut self, ui: &mut Ui) {
+        let installed = code::installed_once();
+        let first = installed.first().map(|i| i.name.to_string());
+        let now = self.settings.code_editor.clone().or(first);
+        let name = now.as_deref().unwrap_or("Code editor").to_string();
+        ui.menu_button(format!("{}  {name}", icons::CODE), |ui| {
+            let mut chosen = None;
+            for editor in installed.iter() {
+                if ui
+                    .selectable_label(now.as_deref() == Some(editor.name), editor.name)
+                    .clicked()
+                {
+                    chosen = Some(editor.name.to_string());
+                    ui.close();
+                }
+            }
+            ui.separator();
+            ui.label(RichText::new("Another: its command").size(size::SMALL));
+            let known = installed.iter().any(|i| now.as_deref() == Some(i.name));
+            let mut own = if known {
+                String::new()
+            } else {
+                now.clone().unwrap_or_default()
+            };
+            let edit = TextEdit::singleline(&mut own)
+                .hint_text("my-editor {file}:{line}")
+                .desired_width(200.0);
+            if ui.add(edit).changed() {
+                chosen = Some(own);
+            }
+            if let Some(chosen) = chosen {
+                self.settings.code_editor = (!chosen.trim().is_empty()).then_some(chosen);
+                self.settings.save();
+            }
+        });
+    }
+}
+
+/// The entity that is the player: by its component, else by its name.
+fn player(doc: &Document) -> Option<Id> {
+    let ids = || doc.ids().iter().copied();
+    let placed = |id: &Id| doc.component(*id, "Transform2D").is_some() || doc.component(*id, "Transform3D").is_some();
+    let has = |id: &Id| doc.component(*id, "Player").is_some();
+    ids()
+        .filter(placed)
+        .find(has)
+        .or_else(|| ids().filter(placed).find(|id| doc.label(*id) == "Player"))
+}
+
+/// `level` with its player where the view looks.
+fn with_player_here(level: &Level) -> Option<Document> {
+    let mut doc = Document::parse(&level.doc.text()).ok()?;
+    let id = player(&doc)?;
+    doc.edit("Play Here", |tx| {
+        if let Some(mut at) = transform::world_2d(tx.doc(), id) {
+            at.position = level.camera.center;
+            transform::place_2d(tx, id, &at);
+        } else if let Some(mut at) = transform::world_3d(tx.doc(), id) {
+            at.position = level.camera.pivot();
+            transform::place_3d(tx, id, &at);
+        }
+    });
+    Some(doc)
+}
+
+// How it looks ----------------------------------------------------------
+
+/// The buttons in the middle of the top bar.
+pub fn buttons(ui: &mut Ui, editor: &mut Editor) {
+    let t = theme(ui);
+    ui.spacing_mut().item_spacing.x = space::S;
+    let hint = commands::find("play.start").map_or_else(String::new, |c| widgets::hint(ui.ctx(), c));
+    let building = editor.runner.building().cloned().filter(|_| editor.runner.is_waiting());
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(104.0, 26.0), Sense::click());
+    let round = CornerRadius {
+        ne: 0,
+        se: 0,
+        ..CornerRadius::same(space::ROUND)
+    };
+    let fill = if response.hovered() {
+        t.accent.gamma_multiply(0.9)
+    } else {
+        t.accent
+    };
+    let (text, color) = match &building {
+        // The button fills up while it waits.
+        Some(now) => {
+            ui.painter().rect_filled(rect, round, t.selected);
+            let mut full = rect;
+            full.set_width(rect.width() * part(now, editor.workspace.play.build_took));
+            ui.painter().rect_filled(full, round, t.accent.gamma_multiply(0.55));
+            ("Building".to_string(), t.text)
+        }
+        None => {
+            ui.painter().rect_filled(rect, round, fill);
+            let again = editor.runner.game().is_some();
+            let (icon, word) = if again {
+                (icons::ARROW_CLOCKWISE, "Restart")
+            } else {
+                (icons::PLAY, "Play")
+            };
+            (format!("{icon}  {word}"), t.on_accent)
+        }
+    };
+    let font = theme::medium(size::BODY);
+    ui.painter()
+        .text(rect.center(), Align2::CENTER_CENTER, text, font, color);
+    let info = egui::WidgetInfo::labeled(egui::Role::Button, true, "Play");
+    response.widget_info(|| info.clone());
+    if response.on_hover_text(hint).clicked() {
+        editor.request(Request::Command("play.start"));
+    }
+    ui.spacing_mut().item_spacing.x = 1.0;
+    more(ui, editor);
+    ui.spacing_mut().item_spacing.x = space::S;
+    if editor.runner.is_playing() {
+        widgets::command_button(ui, editor, "play.stop", false);
+        let paused = editor.runner.game().is_some_and(|g| g.paused);
+        widgets::command_button(ui, editor, "play.pause", paused);
+        widgets::command_button(ui, editor, "play.step", false);
+    }
+}
+
+/// How much of a build is done, by its parts, or by the time the last took.
+fn part(now: &Building, last: Option<f32>) -> f32 {
+    match (now.parts, last) {
+        (Some((done, all)), _) if all > 4 => done as f32 / all as f32,
+        (_, Some(last)) => (now.since.elapsed().as_secs_f32() / last).min(0.95),
+        _ => 0.05,
+    }
+}
+
+/// The menu beside Play: from where, how many players, which program.
+fn more(ui: &mut Ui, editor: &mut Editor) {
+    let t = theme(ui);
+    let round = CornerRadius {
+        nw: 0,
+        sw: 0,
+        ..CornerRadius::same(space::ROUND)
+    };
+    let button = Button::new(RichText::new(icons::CARET_DOWN).size(size::SMALL).color(t.on_accent))
+        .fill(t.accent)
+        .stroke(Stroke::NONE)
+        .corner_radius(round)
+        .min_size(Vec2::new(20.0, 26.0));
+    egui::containers::menu::MenuButton::from_button(button)
+        .config(egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside))
+        .ui(ui, |ui| {
+            ui.set_width(300.0);
+            for id in ["play.start", "play.here", "play.beginning", "play.old"] {
+                if commands::find(id).is_some_and(|c| id != "play.old" || (c.enabled)(editor)) {
+                    widgets::command_item(ui, editor, id);
+                }
+            }
+            ui.separator();
+            let mut play = editor.workspace.play.clone();
+            play.args.resize(MOST, String::new());
+            ui.horizontal(|ui| {
+                ui.label("Players");
+                for n in 1..=MOST {
+                    let button =
+                        Button::selectable(play.players == n, n.to_string()).min_size(Vec2::new(28.0, space::ROW));
+                    if ui.add(button).clicked() {
+                        play.players = n;
+                    }
+                }
+            });
+            for (i, args) in play.args.iter_mut().enumerate().take(play.players) {
+                ui.horizontal(|ui| {
+                    if play.players > 1 {
+                        ui.label(RichText::new(format!("{}", i + 1)).color(t.accent));
+                    }
+                    let edit = TextEdit::singleline(args)
+                        .hint_text("Arguments, as in --join localhost")
+                        .margin(egui::Margin::symmetric(8, 5));
+                    ui.add(edit.desired_width(f32::INFINITY));
+                });
+            }
+            if play.players > 1 {
+                link(ui, &mut play.link);
+            }
+            let programs: Vec<String> = editor.runner.programs().iter().map(|p| p.name.clone()).collect();
+            if programs.len() > 1 {
+                let now = editor.runner.chosen().map(|p| p.name.clone()).unwrap_or_default();
+                ui.horizontal(|ui| {
+                    ui.label("Program");
+                    egui::ComboBox::from_id_salt("program")
+                        .selected_text(&now)
+                        .show_ui(ui, |ui| {
+                            for name in &programs {
+                                if ui.selectable_label(*name == now, name).clicked() {
+                                    play.program = Some(name.clone());
+                                }
+                            }
+                        });
+                });
+            }
+            ui.checkbox(&mut play.background, "Build when the code changes")
+                .on_hover_text("So that Play starts at once. Not on battery.");
+            if play != editor.workspace.play {
+                editor.runner.program.clone_from(&play.program);
+                editor.workspace.play = play;
+            }
+        });
+}
+
+/// The connections `PONKO_NET_LINK` knows by name, and what each is like.
+const LINKS: [(&str, &str, &str); 5] = [
+    ("", "Perfect", "As on this computer"),
+    ("good", "Good", "A cable at home"),
+    ("wifi", "Wi-Fi", "Some delay, now and then a lost packet"),
+    ("mobile", "Mobile", "A phone on the way"),
+    ("bad", "Bad", "The worst that players still put up with"),
+];
+
+fn link(ui: &mut Ui, link: &mut Option<String>) {
+    ui.horizontal(|ui| {
+        ui.label("Connection");
+        for (id, name, help) in LINKS {
+            let on = link.as_deref().unwrap_or_default() == id;
+            if ui.selectable_label(on, name).on_hover_text(help).clicked() {
+                *link = (!id.is_empty()).then(|| id.to_string());
+            }
+        }
+    });
+}
+
+/// What goes on, at the left of the bar at the bottom. Whether anything.
+pub fn status(ui: &mut Ui, editor: &Editor) -> bool {
+    let t = theme(ui);
+    let small = |text: String| RichText::new(text).size(size::SMALL).color(t.text_dim);
+    let mut any = false;
+    if let Some(game) = editor.runner.game() {
+        any = true;
+        let (color, text) = game_text(game);
+        ui.label(RichText::new("●").size(9.0).color(match color {
+            Look::Fine => t.ok,
+            Look::Paused => t.warn,
+            Look::Stuck => t.error,
+        }));
+        let players = editor.runner.games().count();
+        let players = if players > 1 {
+            format!("{players} players  ·  ")
+        } else {
+            String::new()
+        };
+        let old = if editor.runner.has_old() {
+            "The last version that could be built  ·  "
+        } else {
+            ""
+        };
+        ui.label(small(format!("{old}{players}{text}")));
+    }
+    if let Some(now) = editor.runner.building() {
+        any = true;
+        ui.add(egui::Spinner::new().size(11.0).color(t.accent));
+        let text = building_text(now, editor.workspace.play.build_took);
+        ui.add(egui::Label::new(small(text)).truncate());
+        // The seconds count on although nothing else moves.
+        ui.ctx().request_repaint_after(Duration::from_millis(500));
+    }
+    any
+}
+
+enum Look {
+    Fine,
+    Paused,
+    Stuck,
+}
+
+fn game_text(game: &Game) -> (Look, String) {
+    if let Some(since) = game.silent {
+        let seconds = since.elapsed().as_secs();
+        let text = if game.connected {
+            format!("The game hasn't answered for {} s", seconds + 2)
+        } else {
+            format!("The game has been starting for {seconds} s")
+        };
+        return (Look::Stuck, text);
+    }
+    if !game.connected {
+        return (Look::Fine, "Starting…".into());
+    }
+    let time = format!("{}:{:02}", game.time as u64 / 60, game.time as u64 % 60);
+    let mut parts = vec![if game.paused { "Paused" } else { "Running" }.to_string(), time];
+    parts.extend(game.fps.map(|fps| format!("{fps:.0} fps")));
+    parts.push(format!("{} entities", game.entities));
+    (if game.paused { Look::Paused } else { Look::Fine }, parts.join("  ·  "))
+}
+
+fn building_text(now: &Building, last: Option<f32>) -> String {
+    if now.waiting {
+        return "Another cargo is building in this folder; waiting for it".into();
+    }
+    let seconds = |s: f32| {
+        if s < 90.0 {
+            format!("{s:.0} s")
+        } else {
+            format!("{:.0} min", s / 60.0)
+        }
+    };
+    let mut text = "Building".to_string();
+    if let Some((done, all)) = now.parts {
+        text = format!("{text} {done} of {all}");
+    }
+    if !now.now.is_empty() {
+        text = format!("{text}  ·  {}", now.now);
+    }
+    text = format!("{text}  ·  {}", seconds(now.since.elapsed().as_secs_f32()));
+    match last {
+        Some(last) => text = format!("{text}, last time {}", seconds(last)),
+        None => text.push_str(", the first time takes some minutes"),
+    }
+    text
+}

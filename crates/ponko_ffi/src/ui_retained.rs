@@ -573,6 +573,9 @@ pub struct PonkoUiPaint {
     pub texture: PonkoTexture,
     /// Source border in pixels for nine-slice drawing; 0 stretches the image.
     pub slice: f32,
+    /// How round the corners are, clockwise from the top left; below zero
+    /// takes the theme's radius.
+    pub radius: [f32; 4],
 }
 
 /// One frame of input in logical window coordinates, for `ponko_ctx_ui_frame_ex`.
@@ -1178,6 +1181,9 @@ fn paint_to_c(p: &UiPaint) -> PonkoUiPaint {
         has_texture,
         texture,
         slice: p.slice,
+        radius: p
+            .radius
+            .map_or([-1.0; 4], |r| [r.top_left, r.top_right, r.bottom_right, r.bottom_left]),
     }
 }
 
@@ -1201,7 +1207,16 @@ fn paint_from_c(p: &PonkoUiPaint) -> Result<UiPaint, Failure> {
         align: pick(&TEXT_ALIGNS, p.align, "unknown UI text alignment")?,
         texture: p.has_texture.then(|| texture_from_c(p.texture)),
         slice,
+        radius: corners_from_c(p.radius)?,
     })
+}
+
+/// The corners of a paint: any below zero, the theme's.
+fn corners_from_c(radius: [f32; 4]) -> Result<Option<ponko::ui::UiCorners>, Failure> {
+    for r in radius {
+        num(r)?;
+    }
+    Ok(radius.iter().all(|&r| r >= 0.0).then(|| radius.into()))
 }
 
 /// A string argument where null means empty.

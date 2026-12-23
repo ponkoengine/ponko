@@ -277,6 +277,16 @@ pub struct UiPaint {
     /// let _ = ponko::ui::UiPaint::default().slice;
     /// ```
     pub slice: f32,
+    /// How round its corners are, in logical units; `None` takes the
+    /// theme's ([`UiTheme::radius`](super::UiTheme::radius); a label and a
+    /// picture are square).
+    /// ```
+    /// use ponko::ui::{UiCorners, UiPaint};
+    /// assert_eq!(UiPaint::default().radius, None);
+    /// let tab = UiPaint { radius: Some(UiCorners::top(8.0)), ..Default::default() };
+    /// assert_eq!(tab.radius.unwrap().bottom_left, 0.0);
+    /// ```
+    pub radius: Option<super::UiCorners>,
 }
 impl Default for UiPaint {
     fn default() -> Self {
@@ -295,6 +305,7 @@ impl Default for UiPaint {
             align: crate::text::TextAlign::Start,
             texture: None,
             slice: 0.0,
+            radius: None,
         }
     }
 }
@@ -732,6 +743,8 @@ pub(super) struct Node {
     pub initial_focus: bool,
     /// Pressing it also closes its screen ([`Ui::set_closes_screen`]).
     pub closes_screen: bool,
+    /// The word [`Ui::action`] asks for.
+    pub action: Option<Box<str>>,
     /// As a root, laid out inside the safe area ([`Ui::set_inside_safe_area`]).
     pub inside_safe_area: bool,
     /// A text input takes IME composition ([`Ui::set_ime_allowed`]).
@@ -754,6 +767,18 @@ pub(super) struct Node {
     pub measured: super::retained_layout::Measured,
     /// What it drew last, kept until what it is drawn from changes.
     pub drawn: super::retained_draw::Drawn,
+    /// Its layout as it was set, when part of it depends on the parent.
+    pub fit: Option<Box<UiLayout>>,
+    /// How far it is drawn turned about its middle, clockwise, in radians
+    /// ([`Ui::set_rotation`]).
+    pub turn: f32,
+}
+/// Where a node's pinned children go: its box without its padding, in UI
+/// units from its corner.
+#[derive(Clone, Copy)]
+pub(super) struct Room {
+    pub min: Vec2,
+    pub size: Vec2,
 }
 /// How a screen pushed on the [`Ui`]'s stack treats the screens below it
 /// ([`Ui::push_screen_with_mode`]). Either way only the top screen takes
@@ -808,6 +833,27 @@ pub(super) enum Drag {
     Column(UiId, usize, f32, f32),
 }
 
+/// What of a frame's input a [`Ui`] used: it pressed the focused button,
+/// clicked something or closed a screen or pop-up.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct UiUsed {
+    pub(crate) confirm: bool,
+    pub(crate) cancel: bool,
+    pub(crate) menu: bool,
+    pub(crate) pointer: bool,
+    pub(crate) secondary: bool,
+    /// What a listening key-binding field took.
+    pub(crate) captured: Option<crate::actions::ButtonBinding>,
+    /// Which gamepad buttons confirm, cancel and open menus.
+    pub(crate) buttons: super::UiNavigation,
+}
+
+impl UiUsed {
+    pub(crate) fn any(&self) -> bool {
+        self.confirm || self.cancel || self.menu || self.pointer || self.secondary || self.captured.is_some()
+    }
+}
+
 /// The screen's UI: `ctx.ui`. An owned widget tree and screen stack: build
 /// once, then mutate node properties. Draining events avoids callbacks
 /// borrowing the game and UI together.
@@ -853,7 +899,7 @@ pub struct Ui {
     pub(super) visible: Vec<UiId>,
     /// The nodes that fade as one image ([`Ui::set_fade_as_group`]).
     pub(super) fade_groups: Vec<UiId>,
-    pub(super) events: std::collections::VecDeque<UiEvent>,
+    pub(super) events: super::events::UiEvents,
     /// The screens the player closed in this frame (each also sent a
     /// `ScreenPopped`), kept apart from `events`, which systems drain.
     closed: Vec<UiId>,
@@ -894,6 +940,8 @@ pub struct Ui {
     pub(super) measure: crate::text::Text,
     pub(super) external_fonts: bool,
     pub(super) consumed: bool,
+    /// What of this frame's input pressed a button or closed something.
+    pub(super) used: UiUsed,
     /// Requests from assistive technology, applied by the next [`Ui::frame`].
     pub(super) access_actions: Vec<super::UiAccessAction>,
     pub(super) theme: super::UiTheme,
@@ -973,7 +1021,7 @@ impl Default for Ui {
             toasts: Default::default(),
             visible: Vec::new(),
             fade_groups: Vec::new(),
-            events: std::collections::VecDeque::new(),
+            events: Default::default(),
             closed: Vec::new(),
             ime: Default::default(),
             locale: Default::default(),
@@ -996,6 +1044,7 @@ impl Default for Ui {
             measure: crate::text::Text::new(),
             external_fonts: false,
             consumed: false,
+            used: UiUsed::default(),
             access_actions: Vec::new(),
             theme: super::UiTheme::default(),
             rich_assets: Default::default(),
@@ -1048,9 +1097,10 @@ impl Ui {
                 UiId(self.nodes.len() - 1)
             }
         };
+        let fit = (!layout.fit.is_none()).then(|| layout.clone());
         let layout = self
             .tree
-            .new_leaf_with_context(layout.into_unstable_style(), id.slot())
+            .new_leaf_with_context(layout.style, id.slot())
             .expect("valid UI layout");
         let paint = self.theme.paint(widget);
         self.nodes[id.slot()] = Some(Node {
@@ -1064,6 +1114,7 @@ impl Ui {
             own_background: false,
             enabled: true,
             clip_children: false,
+            turn: 0.0,
             pointer_events: true,
             texture_state_tint: false,
             label_fit: None,
@@ -1084,6 +1135,7 @@ impl Ui {
             base: Default::default(),
             initial_focus: false,
             closes_screen: false,
+            action: None,
             inside_safe_area: false,
             ime: true,
             preedit: String::new(),
@@ -1094,7 +1146,11 @@ impl Ui {
             motion: Default::default(),
             measured: Default::default(),
             drawn: Default::default(),
+            fit: None,
         });
+        if let Some(layout) = fit {
+            self.fit_layout(id, layout);
+        }
         id
     }
     /// Add a child.
@@ -1120,6 +1176,7 @@ impl Ui {
         let layout = node.layout;
         self.tree.add_child(p, layout).expect("valid UI child");
         self.node_mut(parent).unwrap().children.push(id);
+        self.refit(id);
         id
     }
     /// Remove a subtree. Stale IDs stay invalid; removing a screen drops it.
@@ -1168,21 +1225,7 @@ impl Ui {
             self.pressed = None;
             self.drag = None;
         }
-        self.events.retain(|e| match e {
-            UiEvent::Clicked(n)
-            | UiEvent::Changed(n)
-            | UiEvent::Submitted(n)
-            | UiEvent::ScreenPopped(n)
-            | UiEvent::LinkClicked(n, _)
-            | UiEvent::Chosen(n, _)
-            | UiEvent::RowsShown(n)
-            | UiEvent::AnimationDone(n)
-            | UiEvent::Closed(n)
-            | UiEvent::ColorChanged(n)
-            | UiEvent::ColorCommitted(n) => *n != id,
-            UiEvent::Dropped(a, b) => *a != id && *b != id,
-            UiEvent::Sorted { table, .. } => *table != id,
-        });
+        self.events.forget(id);
         self.widget_removed(id);
         self.window_removed(id);
         self.picker_removed(id);
@@ -1196,14 +1239,8 @@ impl Ui {
     /// ui.set_layout(id, ponko::ui::UiLayout::fixed(100.0, 40.0));
     /// ```
     pub fn set_layout(&mut self, id: UiId, layout: UiLayout) {
-        if let Some(n) = self.node(id) {
-            let style = layout.into_unstable_style();
-            // The same layout again leaves the node's layout standing.
-            if self.tree.style(n.layout).is_ok_and(|old| *old == style) {
-                return;
-            }
-            let _ = self.tree.set_style(n.layout, style);
-        }
+        self.fit_layout(id, layout);
+        self.refit_children(id);
     }
     /// The node's current layout, or `None` for a removed node.
     /// ```
@@ -1213,7 +1250,11 @@ impl Ui {
     /// assert_eq!(ui.node_layout(id), Some(ponko::ui::UiLayout::fill()));
     /// ```
     pub fn node_layout(&self, id: UiId) -> Option<UiLayout> {
-        let style = self.tree.style(self.node(id)?.layout).ok()?;
+        let n = self.node(id)?;
+        if let Some(layout) = &n.fit {
+            return Some((**layout).clone());
+        }
+        let style = self.tree.style(n.layout).ok()?;
         Some(UiLayout::unstable_custom(style.clone()))
     }
     /// Replace visual style.
@@ -1277,8 +1318,43 @@ impl Ui {
         }
     }
 
+    /// Draws the node turned about its middle by `angle` radians, clockwise:
+    /// a name along a road on a map, a dial's hand, a stamp. Its text,
+    /// background and picture turn; its place in the layout, where it is
+    /// clicked, and its children stay as they are. Turned, it draws past its
+    /// own box, but not past the panel or scroll area it is in.
+    /// ```
+    /// use ponko::ui::Ui;
+    /// let mut ui = Ui::default();
+    /// let map = ui.root().id();
+    /// let river = ui.label(map, "River").rotated(0.4).id();
+    /// assert_eq!(ui.rotation(river), 0.4);
+    /// ui.set_rotation(river, 0.0);
+    /// ```
+    pub fn set_rotation(&mut self, id: UiId, angle: f32) {
+        if let Some(node) = self.node_mut(id) {
+            node.turn = if angle.is_finite() { angle } else { 0.0 };
+        }
+    }
+
+    /// How far the node is drawn turned, in radians
+    /// ([`Ui::set_rotation`]).
+    /// ```
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let root = ui.root().id();
+    /// assert_eq!(ui.rotation(root), 0.0);
+    /// ```
+    #[must_use]
+    pub fn rotation(&self, id: UiId) -> f32 {
+        self.node(id).map_or(0.0, |n| n.turn)
+    }
+
     /// Set whether this node participates in pointer hit tests. Its children
     /// and keyboard interaction still work when pointer events pass through.
+    ///
+    /// A label, a picture or a panel inside a button needs no
+    /// `pointer_events(false)`: a press on it is a press on the button. It is
+    /// for what lies over other things and is not part of them.
     ///
     /// ```
     /// use ponko::prelude::*;
@@ -1922,44 +1998,6 @@ impl Ui {
     pub fn focus(&self) -> Option<UiId> {
         self.focus
     }
-    /// Takes the queued semantic events, oldest first. Events left untaken
-    /// (stopping the loop early) stay queued until the next frame clears
-    /// them. To change the tree while reading, take them one at a time with
-    /// [`next_event`](Self::next_event). For a screen that reacts only to
-    /// clicks:
-    /// ```
-    /// use ponko::prelude::*;
-    /// use ponko::ui::UiEvent;
-    /// let mut ui = ponko::ui::Ui::default();
-    /// let root = ui.root().layout(ponko::ui::UiLayout::fill()).id();
-    /// let ok = ui.button(root, "OK").layout(ponko::ui::UiLayout::fixed(100.0, 40.0)).id();
-    /// ui.push_modeless(root);
-    /// let at = |pressed, held, released| ponko::ui::UiInput {
-    ///     pointer: vec2(50.0, 20.0),
-    ///     pressed,
-    ///     held,
-    ///     released,
-    ///     ..Default::default()
-    /// };
-    /// ui.frame(vec2(800.0, 600.0), &at(true, true, false));
-    /// ui.frame(vec2(800.0, 600.0), &at(false, false, true));
-    /// let clicked = ui.events().filter_map(UiEvent::clicked).last();
-    /// assert_eq!(clicked, Some(ok));
-    /// assert_eq!(ui.events().count(), 0);
-    /// ```
-    pub fn events(&mut self) -> impl Iterator<Item = UiEvent> + '_ {
-        std::iter::from_fn(move || self.events.pop_front())
-    }
-    /// Takes the oldest queued event, or `None` when none are left: what
-    /// [`events`](Self::events) gives one at a time, for a loop whose body
-    /// changes the tree (`while let Some(e) = ui.next_event() { ... }`).
-    /// ```
-    /// use ponko::prelude::*;
-    /// assert_eq!(ponko::ui::Ui::default().next_event(), None);
-    /// ```
-    pub fn next_event(&mut self) -> Option<UiEvent> {
-        self.events.pop_front()
-    }
     /// The pointer belongs to the UI this frame: check it before reacting
     /// to the pointer in the world, so clicking a button doesn't also
     /// select a unit behind it. One of three questions game code asks
@@ -2081,6 +2119,11 @@ impl Ui {
             self.owner = PointerOwner::Panel;
         }
     }
+    /// Engine side: whether a press that went down on this tree is still held.
+    #[cfg(feature = "3d")]
+    pub(crate) fn holds_pointer(&self) -> bool {
+        matches!(self.owner, PointerOwner::Ui | PointerOwner::Immediate)
+    }
     /// Engine side: whether the pointer is the screen's UI's, so no panel
     /// in the world gets it. A press that went down on a panel stays with
     /// the panels until it is let go.
@@ -2090,6 +2133,11 @@ impl Ui {
             return self.screens.last().is_some_and(|s| s.modal);
         }
         self.wants_pointer()
+    }
+    /// Engine side: what of the last frame's input the UI used, so it isn't
+    /// the game's as well.
+    pub(crate) fn used(&self) -> &UiUsed {
+        &self.used
     }
     /// Engine side: where the mouse is now, between frames of the tree.
     pub(crate) fn set_pointer(&mut self, at: Vec2) {
@@ -2172,6 +2220,29 @@ impl Ui {
                         && n.clip.size().cmpgt(Vec2::ZERO).all()
                 })
         })
+    }
+    /// The node a press at `point` goes to: the topmost one, or the button,
+    /// tab or list row it is a part of, when it is a label, a picture or a
+    /// panel that does nothing by itself.
+    fn control_at(&mut self, point: Vec2) -> Option<UiId> {
+        let hit = self.hit_test(point)?;
+        let mut at = hit;
+        loop {
+            let n = self.node(at)?;
+            let part = match n.widget {
+                UiWidget::Button | UiWidget::Toggle | UiWidget::Radio | UiWidget::Tab => return Some(at),
+                UiWidget::ListItem | UiWidget::MenuItem => return Some(at),
+                UiWidget::Label | UiWidget::Image | UiWidget::Panel | UiWidget::Progress | UiWidget::Spinner => {
+                    !self.drags_or_drops(n)
+                }
+                _ => false,
+            };
+            let parent = n.parent;
+            match parent {
+                Some(parent) if part && self.link_under(at, point).is_none() => at = parent,
+                _ => return Some(hit),
+            }
+        }
     }
     /// Resolve all screens against the logical window size. Percent sizes,
     /// min/max, flex/grid and absolute offsets are Taffy styles. Only what
@@ -2421,6 +2492,17 @@ impl Ui {
     /// laid out in (`root_area`), moved by its `auto` margins.
     fn root_origin(&self, root: UiId, viewport: Vec2) -> Vec2 {
         let area = self.root_area(root, viewport);
+        let whole = Room {
+            min: Vec2::ZERO,
+            size: area.size() / self.scale,
+        };
+        let layout = self.node(root).and_then(|n| self.tree.layout(n.layout).ok());
+        if let Some(own) = layout
+            && let Some(at) = self.pinned_at(root, own, whole)
+        {
+            // `place` adds where the layout library put it.
+            return area.min + (at - vec2(own.location.x, own.location.y)) * self.scale;
+        }
         area.min + self.root_offset(root, area.size())
     }
     /// Where a screen root's `auto` margins move it: they take its area's
@@ -2507,7 +2589,21 @@ impl Ui {
         let count = self.node(id).unwrap().children.len();
         for i in 0..count {
             let child = self.node(id).unwrap().children[i];
-            self.place(child, pos - scroll, child_clip, (xf, child_shown));
+            let mut from = pos - scroll;
+            if let Some(n) = self.node(child).filter(|n| n.fit.is_some())
+                && let Ok(own) = self.tree.layout(n.layout)
+            {
+                let (padding, border) = (layout.padding, layout.border);
+                let min = vec2(padding.left + border.left, padding.top + border.top);
+                let room = Room {
+                    min,
+                    size: size / scale - min - vec2(padding.right + border.right, padding.bottom + border.bottom),
+                };
+                if let Some(at) = self.pinned_at(child, own, room) {
+                    from += (at - vec2(own.location.x, own.location.y)) * scale;
+                }
+            }
+            self.place(child, from, child_clip, (xf, child_shown));
         }
     }
     /// A hidden node and everything inside it: an empty rectangle at `pos`.
@@ -2530,6 +2626,10 @@ impl Ui {
     /// let mut ui = ponko::ui::Ui::default(); ui.frame(vec2(800.0,600.0), &ponko::ui::UiInput::default());
     /// ```
     pub fn frame(&mut self, viewport: Vec2, input: &UiInput) {
+        self.used = UiUsed {
+            buttons: self.navigation,
+            ..Default::default()
+        };
         // A second pass in a frame (input a system fed) keeps the first's
         // events and closed screens, and its clock stays.
         let again = self.start_frame_pass();
@@ -2557,9 +2657,11 @@ impl Ui {
             // number being typed before it closes a screen.
             if self.cancel_widget() {
                 self.consumed = true;
+                self.used.cancel = true;
             } else if self.desk_on_top() {
                 // A desk leaves Escape to the game.
             } else if let Some(root) = self.pop_screen() {
+                self.used.cancel = true;
                 self.screen_closed(root);
             }
             self.end_frame(viewport, input);
@@ -2567,12 +2669,13 @@ impl Ui {
         }
         // A press outside an open pop-up closes it and goes no further.
         if input.pressed && self.close_popup_outside(input.pointer) {
+            self.used.pointer = true;
             self.end_frame(viewport, input);
             return;
         }
         let direction = steps.direction;
         self.window_keys(input);
-        self.hovered = self.hit_test(input.pointer);
+        self.hovered = self.control_at(input.pointer);
         if input.next || input.previous {
             self.tab_focus(input.previous);
             self.widgets.focus_by_keys = true;
@@ -2607,8 +2710,9 @@ impl Ui {
                 self.focus = None;
             }
         }
-        if input.secondary || input.menu {
-            self.context_input(input);
+        if (input.secondary || input.menu) && self.context_input(input) {
+            self.used.secondary = input.secondary;
+            self.used.menu = input.menu;
         }
         if input.wheel != Vec2::ZERO {
             let [x, y] = self.scrolled_from(self.hovered);
@@ -2675,6 +2779,7 @@ impl Ui {
             }
         }
         if input.released {
+            let (events, popup) = (self.events.sent_now(), self.widgets.popup.is_some());
             if let Some(item) = self.widgets.dragging.take() {
                 self.drop_at(item, input.pointer);
                 self.pressed = None;
@@ -2683,7 +2788,7 @@ impl Ui {
             // A link in rich text takes the click (a button's too).
             let link = released.and_then(|id| Some((id, self.link_under(id, input.pointer)?)));
             if let Some((id, link)) = link {
-                self.events.push_back(UiEvent::LinkClicked(id, link));
+                self.events.push(UiEvent::LinkClicked(id, link));
             } else if let Some(id) = released {
                 self.release_on(id, input.pointer);
             }
@@ -2693,6 +2798,10 @@ impl Ui {
                 _ => {}
             }
             self.drag = None;
+            // A click that did something here is none in the world.
+            self.used.pointer |= self.events.sent_now() > events
+                || self.widgets.popup.is_some() != popup
+                || self.owner == PointerOwner::Immediate;
         }
         let focused = self.focus.and_then(|id| Some((id, self.node(id)?.widget)));
         let editing = focused.is_some_and(|(_, w)| w == UiWidget::TextInput);
@@ -2713,8 +2822,9 @@ impl Ui {
         let paged = !ime_keys && self.scroll_keys(input, steps);
         if input.confirm
             && !ime_keys
-            && let Some(id) = self.focus
+            && let Some(id) = self.focus.filter(|&id| self.interactive(id))
         {
+            self.used.confirm = true;
             self.confirm(id);
         }
         self.layout(viewport);
@@ -2775,7 +2885,7 @@ impl Ui {
         }
         match self.node(id).unwrap().widget {
             UiWidget::Button => {
-                self.events.push_back(UiEvent::Clicked(id));
+                self.events.push(UiEvent::Clicked(id));
                 if self.node(id).is_some_and(|n| n.closes_screen) {
                     let mut root = id;
                     while let Some(parent) = self.parent(root) {
@@ -2791,13 +2901,13 @@ impl Ui {
                 let v = 1.0 - self.value(id).unwrap();
                 self.change_value(id, v);
             }
-            UiWidget::TextInput => self.events.push_back(UiEvent::Submitted(id)),
+            UiWidget::TextInput => self.events.push(UiEvent::Submitted(id)),
             _ => self.activate_widget(id),
         }
     }
     /// The player closed screen `root` (it was popped).
     pub(super) fn screen_closed(&mut self, root: UiId) {
-        self.events.push_back(UiEvent::ScreenPopped(root));
+        self.events.push(UiEvent::ScreenPopped(root));
         self.closed.push(root);
     }
     /// Whether the player closed screen `root` in this frame (Escape, or a
@@ -2807,12 +2917,12 @@ impl Ui {
         self.closed.contains(&root)
     }
     pub(super) fn push_changed(&mut self, id: UiId) {
-        self.events.push_back(UiEvent::Changed(id));
+        self.events.push(UiEvent::Changed(id));
     }
     pub(super) fn change_value(&mut self, id: UiId, value: f32) {
         if self.value(id) != Some(value) {
             self.set_value(id, value);
-            self.events.push_back(UiEvent::Changed(id));
+            self.events.push(UiEvent::Changed(id));
         }
     }
     fn caret_at(&mut self, id: UiId, p: Vec2) -> usize {
@@ -2995,7 +3105,8 @@ impl Ui {
                 n.text.replace_range(n.caret..end, "");
                 changed = true;
             }
-            for ch in input.text.chars().filter(|c| !c.is_control()) {
+            let room = n.text_room();
+            for ch in input.text.chars().filter(|c| !c.is_control()).take(room) {
                 n.text.insert(n.caret, ch);
                 n.caret += ch.len_utf8();
                 changed = true;
@@ -3003,7 +3114,7 @@ impl Ui {
             n.anchor = n.caret;
         }
         if changed {
-            self.events.push_back(UiEvent::Changed(id));
+            self.events.push(UiEvent::Changed(id));
         }
     }
     pub(super) fn layout_with_text(&mut self, viewport: Vec2, text: &mut crate::text::Text) {

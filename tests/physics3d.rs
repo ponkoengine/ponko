@@ -523,7 +523,7 @@ fn shape_casts_stop_where_the_shape_first_touches() {
             let p = &ctx.physics3d;
             (
                 p.cast_sphere(Vec3::ZERO, 0.5, Vec3::X, 100.0, f),
-                p.cast_capsule(Vec3::ZERO, 1.0, 0.25, Vec3::X, 100.0, f),
+                p.cast_capsule(Vec3::ZERO, 1.5, 0.25, Vec3::X, 100.0, f),
                 // Too short to reach.
                 p.cast_sphere(Vec3::ZERO, 0.5, Vec3::X, 3.0, f),
                 // A query that doesn't touch the wall's group.
@@ -585,7 +585,7 @@ fn overlap_tests_find_what_is_inside() {
             ctx.physics3d
                 .overlap_box(vec3(10.0, 0.0, 0.0), Vec3::splat(2.0), Quat::IDENTITY, f, &mut boxed);
             ctx.physics3d
-                .overlap_capsule(vec3(0.0, 0.0, 10.0), 4.0, 0.5, f, &mut capsuled);
+                .overlap_capsule(vec3(0.0, 0.0, 10.0), 5.0, 0.5, f, &mut capsuled);
             (found, boxed, capsuled)
         },
     );

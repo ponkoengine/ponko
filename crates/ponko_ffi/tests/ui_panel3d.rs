@@ -119,6 +119,8 @@ fn the_pointer_ray_and_interactive_flag_are_accepted() {
             assert_eq!((at.x, at.y), (0.0, 0.0));
             assert_eq!(ponko_ctx_set_ui_panel_interactive(ctx, panel, false), PONKO_OK);
             assert_eq!(ponko_ctx_set_ui_panel_interactive(ctx, panel, true), PONKO_OK);
+            assert_eq!(ponko_ctx_set_ui_panel_reach(ctx, panel, f32::INFINITY), PONKO_OK);
+            assert_eq!(ponko_ctx_set_ui_panel_reach(ctx, panel, -1.0), PONKO_INVALID_ARGUMENT);
             assert_eq!(ponko_ctx_clear_ui_pointer_ray(ctx), PONKO_OK);
         }
     }
