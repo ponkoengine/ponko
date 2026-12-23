@@ -1530,7 +1530,7 @@ fn an_area_with_nothing_to_scroll_takes_no_press_and_no_wheel() {
     let mut ui = Ui::default();
     let root = ui.root().layout(UiLayout::fill()).id();
     let page = ui.scroll_area(root).layout(UiLayout::fill()).id();
-    let short = ui.scroll_area(page).layout(UiLayout::row(100.0)).id();
+    let short = ui.scroll_area(page).layout(UiLayout::fixed(200.0, 100.0)).id();
     let button = ui.button(short, "Buy").layout(UiLayout::row(40.0)).id();
     ui.panel(page).layout(UiLayout::row(400.0));
     ui.push_modeless(root);
