@@ -492,11 +492,6 @@ impl Networking {
         self.rollback.as_mut()?.as_any_mut().downcast_mut()
     }
 
-    /// Whether a rollback session of any input type runs.
-    pub(crate) fn has_rollback(&self) -> bool {
-        self.rollback.is_some() || self.advancing
-    }
-
     /// Every player's input for the tick running, by player, in a
     /// simulation system while a rollback session runs: real inputs where
     /// they arrived, predictions where not. `None` without a session (or

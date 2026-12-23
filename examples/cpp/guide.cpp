@@ -5381,6 +5381,31 @@ static void add_states(ponko::game& game) {
 }
 // ANCHOR_END: states
 
+// ANCHOR: states_belong
+static void open_menu(ponko::ctx& ctx) {
+    auto crab = ctx.load_texture("crab.png");
+    auto logo = ctx.world().spawn(ponko::transform_at({400, 200}), ponko::sprite_of(crab));
+    ctx.world().despawn_on_exit(logo, screen::title);
+}
+
+static void start_level(ponko::ctx& ctx) {
+    // The whole level: its layers, objects and colliders.
+    auto level = ponko::spawn_level(ctx, "tutorial_2d/cove.tmx", {0, 0});
+    ctx.world().despawn_on_exit(level, screen::playing);
+
+    auto looping = ponko::sound_defaults();
+    looping.looping = true;
+    auto sea = ctx.play_sound(ctx.load_sound("tutorial_2d/coin.wav"), looping);
+    ctx.on_exit(screen::playing, [sea](ponko::ctx& ctx) { ctx.stop_sound(sea); });
+}
+
+[[maybe_unused]] static void add_menu_and_level(ponko::game& game) {
+    game.state(screen::title)
+        .on_enter(screen::title, open_menu)
+        .on_enter(screen::playing, start_level);
+}
+// ANCHOR_END: states_belong
+
 [[maybe_unused]] static void add_waves(ponko::game& game) {
     // ANCHOR: states_condition
     game.add_if(ponko::phase::after_physics,

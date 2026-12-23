@@ -910,6 +910,7 @@ typedef enum PonkoAssetGroupState {
   PONKO_GROUP_READY = 1,
   PONKO_GROUP_FAILED = 2,
   PONKO_GROUP_CANCELLED = 3,
+  PONKO_GROUP_FREED = 4,
 } PonkoAssetGroupState;
 
 typedef enum PonkoAssetGroupKind {
@@ -2934,6 +2935,8 @@ typedef uint64_t (*PonkoUiBuildFn)(struct PonkoCtx *ctx, void *user);
 
 typedef bool (*PonkoConditionFn)(struct PonkoCtx *ctx, void *user);
 
+typedef void (*PonkoFreeUserFn)(void*);
+
 typedef struct PonkoHostOptions {
   const char *name;
   uint32_t players;
@@ -4690,8 +4693,6 @@ typedef struct PonkoHookEvent {
 
 typedef void (*PonkoHookFn)(struct PonkoHookWorld*, const struct PonkoHookEvent*, void*);
 
-typedef void (*PonkoFreeUserFn)(void*);
-
 typedef struct PonkoJointTrack {
   uint32_t joint;
   uint32_t channel;
@@ -5808,6 +5809,8 @@ enum PonkoStatus ponko_ctx_asset_group_progress(struct PonkoCtx *ctx,
 enum PonkoStatus ponko_ctx_asset_group_error(struct PonkoCtx *ctx, uint32_t id);
 
 enum PonkoStatus ponko_ctx_cancel_asset_group(struct PonkoCtx *ctx, uint32_t id);
+
+enum PonkoStatus ponko_ctx_free_asset_group(struct PonkoCtx *ctx, uint32_t id);
 
 enum PonkoStatus ponko_ctx_restart_asset_group(struct PonkoCtx *ctx, uint32_t id);
 
@@ -8040,6 +8043,14 @@ enum PonkoStatus ponko_ctx_set_state(struct PonkoCtx *ctx, uint32_t state);
 enum PonkoStatus ponko_ctx_push_state(struct PonkoCtx *ctx, uint32_t state);
 
 enum PonkoStatus ponko_ctx_pop_state(struct PonkoCtx *ctx);
+
+enum PonkoStatus ponko_despawn_on_exit(struct PonkoWorld *world, uint64_t entity, uint32_t state);
+
+enum PonkoStatus ponko_ctx_on_exit(struct PonkoCtx *ctx,
+                                   uint32_t state,
+                                   PonkoSystemFn system_fn,
+                                   void *user,
+                                   PonkoFreeUserFn free_user);
 
 enum PonkoStatus ponko_ctx_load_collision_mesh(struct PonkoCtx *ctx,
                                                const char *path,

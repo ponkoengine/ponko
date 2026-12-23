@@ -239,6 +239,8 @@ pub struct Ctx {
     pub(crate) crash: Option<crate::crash::Running>,
     /// What level objects become, by class (`Game::level_class`).
     pub(crate) level_classes: crate::tilemap::classes::LevelClasses,
+    /// What [`on_exit`](Self::on_exit) runs when the game leaves a state.
+    pub(crate) exit_works: crate::state::ExitWorks,
     /// Where the control endpoint listens, if it's on.
     pub(crate) control_addr: Option<std::net::SocketAddr>,
     /// The control methods the game and its plugins added, and the
@@ -557,6 +559,7 @@ impl Ctx {
             headless: false,
             crash: None,
             level_classes: Default::default(),
+            exit_works: Default::default(),
             control_addr: None,
             extensions: crate::control::GameExtensions::default(),
             console: crate::console::Console::default(),

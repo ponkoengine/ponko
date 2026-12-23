@@ -267,7 +267,7 @@ using upload_stats_ex = PonkoUploadStatsEx;
 /// Where an asset group is (Rust `GroupState`).
 enum class group_state : std::uint32_t {
     loading = PONKO_GROUP_LOADING, ready = PONKO_GROUP_READY, failed = PONKO_GROUP_FAILED,
-    cancelled = PONKO_GROUP_CANCELLED,
+    cancelled = PONKO_GROUP_CANCELLED, freed = PONKO_GROUP_FREED,
 };
 /// How far an asset group got: assets and bytes loaded (Rust `GroupProgress`).
 using group_progress = PonkoAssetGroupProgress;
@@ -2749,6 +2749,11 @@ public:
     void set_child_index(entity child, std::size_t index) { valid(); detail::check(ponko_set_child_index(raw_, child, index)); }
     /// Despawns `e` and everything under it; returns how many entities that was.
     std::size_t despawn_recursive(entity e) { valid(); std::size_t n = 0; detail::check(ponko_despawn_recursive(raw_, e, &n)); return n; }
+    /// Despawns `e` when the game leaves state `s` (Rust `DespawnOnExit`), with everything that came with it:
+    /// its children, and all of a level, a prefab or a glTF scene when it is their root.
+    template<class S> void despawn_on_exit(entity e, S s) {
+        valid(); detail::check(ponko_despawn_on_exit(raw_, e, static_cast<std::uint32_t>(s)));
+    }
     /// Brings children lists and the transforms of changed subtrees up to date now
     /// (game::follow_attachments() does it once per tick).
     void update_hierarchy() { valid(); detail::check(ponko_update_hierarchy(raw_)); }
@@ -10843,6 +10848,9 @@ public:
     /// Stops loading group `id`; what loaded stays loaded. A failed group is cancelled too, dropping
     /// what it kept for a restart.
     void cancel_asset_group(std::uint32_t id) { detail::check(ponko_ctx_cancel_asset_group(raw_, id)); }
+    /// Frees everything group `id` loaded, for a level that is over (Rust `Assets::free_group`). What
+    /// another group has too stays until that one is freed.
+    void free_asset_group(std::uint32_t id) { detail::check(ponko_ctx_free_asset_group(raw_, id)); }
     /// Loads the rest of a failed or cancelled group `id`: only what had not loaded is read again.
     void restart_asset_group(std::uint32_t id) { detail::check(ponko_ctx_restart_asset_group(raw_, id)); }
     /// Takes the bytes of asset `path` of group `id` (added with `asset_group::bytes`) and returns
@@ -11955,6 +11963,22 @@ public:
     template<class S> void push_state(S s) { detail::check(ponko_ctx_push_state(raw_, static_cast<std::uint32_t>(s))); }
     /// Asks to leave the current state for the one it was pushed over.
     void pop_state() { detail::check(ponko_ctx_pop_state(raw_)); }
+    /// Runs `fn(ctx&)` once, the next time the game leaves `s` (Rust `Ctx::on_exit`): for what belongs to
+    /// the state and isn't an entity, such as the rain it started or its asset group. Entities go by
+    /// themselves with world::despawn_on_exit.
+    template<class S, class F> void on_exit(S s, F fn) {
+        struct holder { F fn; std::shared_ptr<detail::identity> owner; };
+        auto h = std::make_unique<holder>(holder{std::move(fn), owner_});
+        auto call = [](PonkoCtx* raw, void* user) noexcept {
+            auto& self = *static_cast<holder*>(user);
+            if (self.owner->hook_error.set.load()) return;
+            try { ctx c(raw, self.owner); self.fn(c); c.run_after_system(); }
+            catch (...) { self.owner->hook_error.capture(); }
+        };
+        auto free = [](void* user) noexcept { delete static_cast<holder*>(user); };
+        detail::check(ponko_ctx_on_exit(raw_, static_cast<std::uint32_t>(s), call, h.get(), free));
+        h.release();
+    }
 
     // Physics (game::physics), as of the last physics step. Changing physics is not allowed inside query
     // callbacks; the casts, overlaps, closest_point and penetrations are (not in each_par).
@@ -13434,7 +13458,7 @@ public:
     }
     /// Makes `loading` a loading screen (Rust `Game::loading_state`): entering it starts a group called
     /// `name` that `build(ctx, group)` fills; once it is ready the game moves to `then`. Leaving `loading`
-    /// first cancels it; a failed group keeps the game in `loading`.
+    /// first frees it; a failed group keeps the game in `loading`.
     template<class S, class F> game& loading_state(S loading, const char* name, F build, S then) {
         groups_.push_back(std::make_unique<group_holder>(group_holder{std::move(build), state_.get()}));
         return check(ponko_game_loading_state(raw_, static_cast<std::uint32_t>(loading), name, group_trampoline,

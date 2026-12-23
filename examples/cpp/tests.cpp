@@ -5132,6 +5132,43 @@ static void versioned_descriptors_retargeting_and_prediction() {
 // timed state, and a system with a condition.
 enum class screen : std::uint32_t { title, playing, paused, fading };
 
+// What belongs to a state goes with it: entities with their children, the
+// work given to ctx.on_exit, and an asset group with what no other has.
+static void what_belongs_to_a_state() {
+    int menus = 0, stopped = 0;
+    ponko::game g("belongs", 1, 1);
+    g.state(screen::playing)
+        .on_enter(screen::playing, [&stopped](ponko::ctx& ctx) {
+            auto w = ctx.world();
+            const auto level = w.spawn(PonkoTransform2D{});
+            w.set_parent(w.spawn(PonkoTransform2D{}), level);
+            w.despawn_on_exit(level, screen::playing);
+            ctx.on_exit(screen::playing, [&stopped](ponko::ctx&) { stopped++; });
+        })
+        .on_enter(screen::paused, [](ponko::ctx& ctx) {
+            auto w = ctx.world();
+            w.despawn_on_exit(w.spawn(PonkoTransform2D{}), screen::paused);
+        })
+        .sim_system([&](ponko::ctx& ctx) {
+            switch (ctx.sim_tick()) {
+            case 1: ctx.push_state(screen::paused); break;
+            case 2: menus = static_cast<int>(ctx.world().size()); CHECK(stopped == 0); ctx.pop_state(); break;
+            case 3: CHECK(ctx.world().size() == 2); ctx.set_state(screen::title); break;
+            case 4: CHECK(ctx.world().size() == 0 && stopped == 1); break;
+            default: break;
+            }
+        });
+    g.run_headless(5);
+    CHECK(menus == 3);
+    ponko::game groups("groups", 1, 1);
+    groups.setup([](ponko::ctx& ctx) {
+        const auto id = ctx.start_asset_group(ponko::asset_group("cave"));
+        ctx.free_asset_group(id);
+        CHECK(ctx.asset_group_state(id) == ponko::group_state::freed && ctx.find_asset_group("cave") == 0);
+    });
+    groups.run_headless(1);
+}
+
 static void game_states() {
     struct entry {
         char what;
@@ -6442,6 +6479,7 @@ int main() {
     key_labels();
     required_components();
     game_states();
+    what_belongs_to_a_state();
     draw_space_names_the_coordinates();
     localization();
     viewports();
