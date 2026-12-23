@@ -41,7 +41,7 @@ use crate::reflect::{SaveFormat, WorldCapture, WorldHashParts};
 /// [`Net::join_state`](super::Net::join_state) on every peer.
 ///
 /// Without one, the engine sends its own: the world's reflected components
-/// and resources ([`WorldReflect::save`]) and its arrangement (the order
+/// and resources ([`WorldReflect::save`](crate::reflect::WorldReflect::save)) and its arrangement (the order
 /// queries visit entities in and the ids the next spawns get,
 /// [`World::save_arrangement`]).
 ///

@@ -814,7 +814,8 @@ fn a_backend_of_its_own_reports_pads_and_joysticks_through_its_events() {
     );
 }
 
-/// One pad whose first finger is down for a frame, then lifted.
+/// One pad whose first finger is down for the first two polls (the engine polls
+/// once before setup), then lifted.
 struct Touched(u32);
 
 impl ponko::input::GamepadBackend for Touched {
@@ -830,7 +831,7 @@ impl ponko::input::GamepadBackend for Touched {
             x: 0.25,
             y: 0.75,
             pressure: 1.0,
-            down: self.0 == 0,
+            down: self.0 < 2,
         };
         events.touchpad_finger(DeviceKey(1), 0, contact);
         self.0 += 1;
