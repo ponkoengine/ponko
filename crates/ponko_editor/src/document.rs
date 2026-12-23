@@ -362,6 +362,11 @@ impl Document {
         self.dirty.extend(self.order.iter());
     }
 
+    /// Whether something changed since the stage last asked.
+    pub fn has_changes(&self) -> bool {
+        !self.dirty.is_empty()
+    }
+
     /// The entities changed since the last call.
     pub fn take_changes(&mut self) -> HashSet<Id> {
         std::mem::take(&mut self.dirty)
@@ -455,6 +460,15 @@ impl Document {
             _ => self.undo.push(step),
         }
         result
+    }
+
+    /// Undoes what [`edit_merged`](Self::edit_merged) did since the last
+    /// [`seal`](Self::seal) with this `merge` key, as if it never was.
+    pub fn take_back(&mut self, merge: u64) {
+        if self.undo.last().is_some_and(|step| step.merge == Some(merge)) {
+            self.undo();
+            self.redo.pop();
+        }
     }
 
     /// The label of the step [`undo`](Self::undo) would take back.

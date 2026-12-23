@@ -7,10 +7,11 @@ use std::path::{Path, PathBuf};
 use ponko::prelude::*;
 
 use crate::document::{Document, Id};
+use crate::marks::Marks;
+use crate::prefabs::Prefabs;
 use crate::recovery::{self, Offer};
-use crate::settings;
+use crate::settings::{self, LevelView};
 use crate::stage::{Gpu, Stage};
-use crate::transform;
 use crate::view::{Camera, Kind};
 
 /// The selected entities in the order they were picked. The last one is
@@ -79,8 +80,26 @@ impl Selection {
 /// What the view should show at the next opportunity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Framing {
+    /// A level opened for the first time.
+    Start,
     Everything,
+    /// The selection; the second time in a row, from closer.
     Selection,
+    /// The selection, if it is out of sight.
+    Reveal,
+}
+
+/// What a tool works on, all at hand at once.
+pub struct Parts<'l> {
+    pub doc: &'l mut Document,
+    pub selection: &'l mut Selection,
+    pub stage: Option<&'l mut Stage>,
+    pub hidden: &'l HashSet<Id>,
+    pub locked: &'l HashSet<Id>,
+    pub inside: &'l mut Option<Id>,
+    pub prefabs: &'l mut Prefabs,
+    pub hover: &'l mut Option<Id>,
+    pub caught: &'l mut Option<(Vec2, f64)>,
 }
 
 /// What another program wrote into a level's file.
@@ -105,10 +124,26 @@ pub struct Level {
     pub path: PathBuf,
     pub doc: Document,
     pub selection: Selection,
-    /// Entities hidden in the view; not saved.
+    /// Entities that aren't shown, and those a click goes through. Neither
+    /// is part of the level: see [`LevelView`].
     pub hidden: HashSet<Id>,
+    pub locked: HashSet<Id>,
+    /// The prefab whose parts can be selected.
+    pub inside: Option<Id>,
+    prefabs: Prefabs,
+    pub marks: Marks,
+    /// What the pointer is over.
+    pub hover: Option<Id>,
+    /// What is under the pointer, back to front, listed in a menu.
+    pub listed: Vec<Id>,
+    /// Where a click only met something locked, and when.
+    pub caught: Option<(Vec2, f64)>,
     pub camera: Camera,
     pub framing: Option<Framing>,
+    /// What was framed last and how it was then seen.
+    framed: Option<(Vec<Id>, Camera)>,
+    /// The camera goes along with the selection, which was here.
+    follow: Option<Vec3>,
     stage: Option<Stage>,
     /// Why there is no stage.
     pub stage_error: Option<String>,
@@ -151,8 +186,17 @@ impl Level {
             doc,
             selection: Selection::default(),
             hidden: HashSet::new(),
+            locked: HashSet::new(),
+            inside: None,
+            prefabs: Prefabs::default(),
+            marks: Marks::default(),
+            hover: None,
+            listed: Vec::new(),
+            caught: None,
             camera,
-            framing: Some(Framing::Everything),
+            framing: Some(Framing::Start),
+            framed: None,
+            follow: None,
             stage: None,
             stage_error: None,
             offers: Vec::new(),
@@ -296,81 +340,227 @@ impl Level {
         }
         let doc = &mut self.doc;
         self.selection.keep(|id| doc.entity(id).is_some());
+        self.inside = self.inside.filter(|&id| doc.entity(id).is_some());
         let stage = self.stage.as_mut()?;
         stage.sync(doc, &self.hidden);
         Some(stage)
     }
 
     /// The stage as it is, with the parts of the level tools work on.
-    pub fn parts(&mut self) -> (&mut Document, &mut Selection, Option<&mut Stage>) {
-        (&mut self.doc, &mut self.selection, self.stage.as_mut())
+    pub fn parts(&mut self) -> Parts<'_> {
+        Parts {
+            doc: &mut self.doc,
+            selection: &mut self.selection,
+            stage: self.stage.as_mut(),
+            hidden: &self.hidden,
+            locked: &self.locked,
+            inside: &mut self.inside,
+            prefabs: &mut self.prefabs,
+            hover: &mut self.hover,
+            caught: &mut self.caught,
+        }
+    }
+
+    /// Goes back out of the prefab that was gone into.
+    pub fn leave_prefab(&mut self) {
+        if let Some(prefab) = self.inside.take() {
+            self.selection.set([prefab]);
+        }
     }
 
     pub fn stage_now(&self) -> Option<&Stage> {
         self.stage.as_ref()
     }
 
-    /// Shows or hides `ids` in the view.
+    /// How the level is looked at now, to be remembered.
+    pub fn view(&self) -> LevelView {
+        LevelView {
+            camera: self.camera,
+            hidden: self.hidden.iter().copied().collect(),
+            locked: self.locked.iter().copied().collect(),
+        }
+    }
+
+    /// Looks at the level as it was looked at before.
+    pub fn set_view(&mut self, view: &LevelView) {
+        let there = |ids: &std::collections::BTreeSet<Id>| {
+            let there = ids.iter().copied().filter(|&id| self.doc.entity(id).is_some());
+            there.collect()
+        };
+        (self.hidden, self.locked) = (there(&view.hidden), there(&view.locked));
+        self.camera = view.camera;
+        self.framing = None;
+    }
+
+    fn with_descendants(&self, ids: &[Id]) -> Vec<Id> {
+        let tree = self.doc.tree();
+        ids.iter().flat_map(|&id| tree.with_descendants(id)).collect()
+    }
+
+    /// Shows or hides `ids` and what is under them in the view.
     pub fn hide(&mut self, ids: &[Id], hide: bool) {
-        for &id in ids {
+        let ids = self.with_descendants(ids);
+        for &id in &ids {
             if hide {
                 self.hidden.insert(id);
             } else {
                 self.hidden.remove(&id);
             }
         }
-        self.doc.touch(ids);
+        self.doc.touch(&ids);
     }
 
-    /// Selects what an undo or redo touched.
-    pub fn select_touched(&mut self, touched: Option<Vec<Id>>) {
-        if let Some(touched) = touched.filter(|t| !t.is_empty()) {
-            self.selection.set(touched);
+    pub fn show_everything(&mut self) {
+        let hidden: Vec<Id> = std::mem::take(&mut self.hidden).into_iter().collect();
+        self.doc.touch(&hidden);
+    }
+
+    /// Locks or unlocks `ids` and what is under them: clicks in the view go
+    /// through locked ones.
+    pub fn lock(&mut self, ids: &[Id], lock: bool) {
+        for id in self.with_descendants(ids) {
+            if lock {
+                self.locked.insert(id);
+            } else {
+                self.locked.remove(&id);
+            }
         }
     }
 
-    /// Points the camera at what `framing` asks for, in a view of `size`.
-    pub fn frame(&mut self, framing: Framing, size: Vec2) {
-        let ids: Vec<Id> = match framing {
-            Framing::Everything => self.doc.ids().to_vec(),
-            Framing::Selection => self.selection.ids().to_vec(),
-        };
-        match self.camera.kind {
-            Kind::Flat => {
-                let mut points = Vec::new();
-                for id in ids {
-                    let quad = self.stage.as_mut().and_then(|stage| stage.quad_2d(&self.doc, id));
-                    match (quad, transform::world_2d(&self.doc, id)) {
-                        (Some(quad), _) => points.extend(quad),
-                        (None, Some(at)) => points.push(at.position),
-                        _ => {}
-                    }
-                }
-                let Some(&first) = points.first() else { return };
-                let min = points.iter().fold(first, |a, b| a.min(*b));
-                let max = points.iter().fold(first, |a, b| a.max(*b));
-                self.camera.frame_flat(min, max, size);
+    /// Selects what an undo or redo touched, and shows it.
+    pub fn select_touched(&mut self, touched: Option<Vec<Id>>) {
+        if let Some(touched) = touched {
+            self.selection
+                .set(touched.into_iter().filter(|&id| self.doc.entity(id).is_some()));
+            if !self.selection.is_empty() {
+                self.framing = Some(Framing::Reveal);
             }
-            Kind::Solid => {
-                let mut spheres = Vec::new();
-                for id in ids {
-                    let sphere = self.stage.as_mut().and_then(|stage| stage.sphere(&self.doc, id));
-                    let point = || Some((transform::world_3d(&self.doc, id)?.position, 0.5));
-                    spheres.extend(sphere.or_else(point));
-                }
-                // A ground plane would push everything else far away.
-                if framing == Framing::Everything && spheres.len() > 2 {
-                    let mut radii: Vec<f32> = spheres.iter().map(|s| s.1).collect();
-                    radii.sort_by(f32::total_cmp);
-                    let usual = radii[radii.len() / 2].max(0.5);
-                    if spheres.iter().any(|s| s.1 <= usual * 8.0) {
-                        spheres.retain(|s| s.1 <= usual * 8.0);
+        }
+    }
+
+    // The camera -------------------------------------------------------
+
+    /// The corners of the box around `ids` and what is under them, as last
+    /// drawn. In 2D its depth is 0.
+    fn extent(&self, ids: &[Id], kind: Kind) -> Option<(Vec3, Vec3)> {
+        let stage = self.stage.as_ref()?;
+        let mut boxes = Vec::new();
+        for id in self.with_descendants(ids) {
+            let Some(spot) = stage.spot(id) else { continue };
+            match kind {
+                Kind::Flat => match (&spot.quad, &spot.flat) {
+                    (Some(quad), _) => {
+                        let [min, max] = quad.bounds();
+                        boxes.push((min.extend(0.0), max.extend(0.0)));
+                    }
+                    (None, Some(at)) => boxes.push((at.position.extend(0.0), at.position.extend(0.0))),
+                    _ => {}
+                },
+                Kind::Solid => match (&spot.body, &spot.solid) {
+                    (Some(body), _) => {
+                        let around = Vec3::splat(body.radius);
+                        boxes.push((body.center - around, body.center + around));
+                    }
+                    (None, Some(at)) => boxes.push((at.position - 0.5, at.position + 0.5)),
+                    _ => {}
+                },
+            }
+        }
+        // A ground would push everything else far away.
+        if kind == Kind::Solid && ids.len() > 2 {
+            let mut sizes: Vec<f32> = boxes.iter().map(|(a, b)| b.x - a.x).collect();
+            sizes.sort_by(f32::total_cmp);
+            let usual = sizes.get(sizes.len() / 2).copied().unwrap_or(1.0).max(1.0);
+            if boxes.iter().any(|(a, b)| b.x - a.x <= usual * 8.0) {
+                boxes.retain(|(a, b)| b.x - a.x <= usual * 8.0);
+            }
+        }
+        boxes.into_iter().reduce(|(a, b), (c, d)| (a.min(c), b.max(d)))
+    }
+
+    /// Points the camera at what `framing` asks for, in a view of `size`.
+    /// `window` is the size of the game's.
+    pub fn frame(&mut self, framing: Framing, size: Vec2, window: Vec2) {
+        let kind = self.camera.kind;
+        let ids: Vec<Id> = match framing {
+            Framing::Everything | Framing::Start => self.doc.ids().to_vec(),
+            Framing::Selection | Framing::Reveal => self.selection.ids().to_vec(),
+        };
+        let Some((min, max)) = self.extent(&ids, kind) else {
+            // Nothing there yet: the place where the game begins.
+            if matches!(framing, Framing::Everything | Framing::Start) {
+                match kind {
+                    Kind::Flat => self.camera.frame_window(window, size),
+                    Kind::Solid => {
+                        self.camera = Camera {
+                            kind,
+                            speed: self.camera.speed,
+                            parallel: self.camera.parallel,
+                            ..Camera::default()
+                        }
                     }
                 }
-                let Some(&(first, _)) = spheres.first() else { return };
-                let min = spheres.iter().fold(first, |a, (c, r)| a.min(*c - Vec3::splat(*r)));
-                let max = spheres.iter().fold(first, |a, (c, r)| a.max(*c + Vec3::splat(*r)));
-                self.camera.frame_solid((min + max) / 2.0, (max - min).length() / 2.0);
+            }
+            return;
+        };
+        let middle = (min + max) / 2.0;
+        match framing {
+            Framing::Reveal => {
+                if !self.camera.sees(min, max, size) {
+                    match kind {
+                        Kind::Flat => self.camera.center = middle.truncate(),
+                        Kind::Solid => self.camera.look_at(middle),
+                    }
+                    if !self.camera.sees(min, max, size) {
+                        self.camera.frame(min, max, size);
+                    }
+                }
+            }
+            Framing::Selection if self.framed.as_ref().is_some_and(|f| *f == (ids.clone(), self.camera)) => {
+                match kind {
+                    Kind::Flat => {
+                        let at = self.camera.to_view(middle.truncate(), size) - size / 2.0;
+                        self.camera.zoom_by(2.0, at);
+                    }
+                    Kind::Solid => self.camera.zoom_by(2.0, Vec2::ZERO),
+                }
+                self.framed = Some((ids, self.camera));
+            }
+            _ => {
+                self.camera.frame(min, max, size);
+                if framing == Framing::Selection {
+                    self.framed = Some((ids, self.camera));
+                }
+            }
+        }
+    }
+
+    fn middle_of_selection(&self) -> Option<Vec3> {
+        let (min, max) = self.extent(self.selection.ids(), self.camera.kind)?;
+        Some((min + max) / 2.0)
+    }
+
+    /// Whether the camera goes along with the selection.
+    pub fn is_following(&self) -> bool {
+        self.follow.is_some()
+    }
+
+    pub fn follow(&mut self, on: bool) {
+        self.follow = self.middle_of_selection().filter(|_| on);
+        if self.follow.is_some() {
+            self.framing = Some(Framing::Reveal);
+        }
+    }
+
+    /// Goes where the selection went.
+    pub fn go_along(&mut self) {
+        if let Some(before) = self.follow {
+            self.follow = self.middle_of_selection();
+            if let Some(now) = self.follow {
+                match self.camera.kind {
+                    Kind::Flat => self.camera.center += (now - before).truncate(),
+                    Kind::Solid => self.camera.position += now - before,
+                }
             }
         }
     }

@@ -1015,7 +1015,7 @@ impl Graphics {
         let origin = found.origin.clone();
         let bytes = found.into_bytes().map_err(|e| e.with_path(path))?;
         let sources = &self.asset_sources;
-        sources
+        let loaded = sources
             .image_limits()
             .scope(&origin, || {
                 gltf::load(path, &bytes, &mut |name| sources.read(name), &|_| true)

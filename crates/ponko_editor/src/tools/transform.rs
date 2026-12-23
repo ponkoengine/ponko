@@ -1,16 +1,17 @@
 //! The move, rotate and scale tools: handles in the middle of the
 //! selection to drag. The maths is in `gizmo2d.rs` and `gizmo3d.rs`.
 
-use eframe::egui::{Align2, Color32, CornerRadius, CursorIcon, Key, PointerButton, Rect, Shape, Stroke};
+use eframe::egui::{Align2, Color32, CornerRadius, CursorIcon, Key, PointerButton, Rect, Shape, Stroke, Ui};
 use ponko::prelude::*;
 use ponko::{d2, d3};
 
 use super::gizmo2d::{Mode, Space};
 use super::select::Select;
-use super::{Tool, ToolDef, View, gizmo2d, gizmo3d};
+use super::{Tool, ToolDef, View, gizmo2d, gizmo3d, pick};
 use crate::document::Id;
+use crate::editor::Editor;
 use crate::theme::{self, size};
-use crate::{entities, icons, transform};
+use crate::{entities, icons, transform, widgets};
 
 macro_rules! tool {
     ($id:literal $name:literal $icon:ident $key:ident $order:literal $mode:ident) => {
@@ -21,6 +22,7 @@ macro_rules! tool {
                 icon: icons::$icon,
                 key: Key::$key,
                 order: $order,
+                basic: true,
                 make: || Box::new(Transform { mode: Mode::$mode, drag: Drag::None, select: Select::default() }),
             }
         }
@@ -67,14 +69,34 @@ impl Tool for Transform {
         let busy = if view.is_solid() {
             self.solid(view)
         } else {
-            self.flat(view)
+            self.flat(view) || self.by_hand(view)
         };
-        if !busy {
+        if busy {
+            *view.hover = None;
+        } else {
             self.select.ui(view);
         }
         if view.response.drag_stopped() {
             self.drag = Drag::None;
         }
+    }
+
+    fn is_busy(&self) -> bool {
+        !matches!(self.drag, Drag::None) || self.select.is_busy()
+    }
+
+    fn cancel(&mut self, view: &mut View) {
+        self.select.cancel(view);
+        if self.is_busy() {
+            self.drag = Drag::None;
+            view.doc.take_back(DRAG);
+        }
+    }
+
+    fn bar(&mut self, ui: &mut Ui, editor: &mut Editor) {
+        let options = editor.workspace.options;
+        widgets::command_button(ui, editor, "view.snap", options.snap);
+        widgets::command_button(ui, editor, "view.local", options.own_axes);
     }
 }
 
@@ -91,6 +113,31 @@ impl Transform {
         }
     }
 
+    /// In 2D the move tool also takes hold of things themselves; whether it
+    /// did.
+    fn by_hand(&mut self, view: &mut View) -> bool {
+        let adding = view.ui.input(|i| i.modifiers.shift || i.modifiers.command);
+        if self.mode != Mode::Translate || adding || !view.response.drag_started_by(PointerButton::Primary) {
+            return false;
+        }
+        let Some(at) = view.pressed_at() else { return false };
+        let under = pick::under(view, at);
+        let under = pick::wholes(view, under);
+        let Some(&first) = under.first() else { return false };
+        if !under.iter().any(|&id| view.selection.contains(id)) {
+            view.selection.set([first]);
+        }
+        let (starts, at) = (starts_2d(view), view.world_2d(at));
+        let hold = gizmo2d::Handle::Center;
+        match gizmo2d::Drag::begin(Mode::Translate, hold, Space::World, starts, at, 1.0) {
+            Some(drag) => {
+                self.drag = Drag::Flat(drag);
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Draws and drives the 2D gizmo; whether it has the pointer.
     fn flat(&mut self, view: &mut View) -> bool {
         let starts = starts_2d(view);
@@ -104,7 +151,7 @@ impl Transform {
         let space = if self.mode == Mode::Scale {
             Space::Local
         } else {
-            view.space
+            view.space()
         };
         let axes = gizmo2d::axes(space, first.rotation);
         let layout = gizmo2d::layout(view.camera.to_view(pivot, view.size()), axes);
@@ -119,12 +166,12 @@ impl Transform {
         {
             let length = gizmo2d::GIZMO_PIXELS / view.camera.zoom;
             let at = view.world_2d(at);
-            if let Some(drag) = gizmo2d::Drag::begin(self.mode, handle, view.space, starts.clone(), at, length) {
+            if let Some(drag) = gizmo2d::Drag::begin(self.mode, handle, view.space(), starts.clone(), at, length) {
                 self.drag = Drag::Flat(drag);
             }
         }
         if let (Drag::Flat(drag), Some(at)) = (&self.drag, pointer) {
-            let moved = drag.update(view.world_2d(at), view.snap);
+            let moved = drag.update(view.world_2d(at), view.snap());
             let label = self.label(view, moved.len());
             view.doc.edit_merged(label, DRAG, |tx| {
                 for (id, at) in &moved {
@@ -162,7 +209,7 @@ impl Transform {
         let space = if self.mode == Mode::Scale {
             Space::Local
         } else {
-            view.space
+            view.space()
         };
         let axes = gizmo3d::axes(space, first.rotation);
         let Some(layout) = gizmo3d::layout(&view.lens, self.mode, pivot, axes) else {
@@ -178,12 +225,12 @@ impl Transform {
             && let Some(handle) = gizmo3d::hit(&layout, self.mode, at)
         {
             let (ray, forward) = (view.ray(at), view.camera.forward());
-            if let Some(drag) = gizmo3d::Drag::begin(self.mode, handle, view.space, starts.clone(), forward, &ray) {
+            if let Some(drag) = gizmo3d::Drag::begin(self.mode, handle, view.space(), starts.clone(), forward, &ray) {
                 self.drag = Drag::Solid(drag);
             }
         }
         if let (Drag::Solid(drag), Some(at)) = (&self.drag, pointer)
-            && let Some(moved) = drag.update(&view.ray(at), view.snap)
+            && let Some(moved) = drag.update(&view.ray(at), view.snap())
         {
             let label = self.label(view, moved.len());
             view.doc.edit_merged(label, DRAG, |tx| {

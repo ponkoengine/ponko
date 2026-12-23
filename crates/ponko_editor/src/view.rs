@@ -162,6 +162,35 @@ impl Camera {
         self.look_at(center);
     }
 
+    /// Shows the box between two corners; in 2D its depth doesn't count.
+    pub fn frame(&mut self, min: Vec3, max: Vec3, view: Vec2) {
+        match self.kind {
+            Kind::Flat => self.frame_flat(min.truncate(), max.truncate(), view),
+            Kind::Solid => self.frame_solid((min + max) / 2.0, (max - min).length() / 2.0),
+        }
+    }
+
+    /// Whether some of the box between two corners can be seen, unless
+    /// something stands before it.
+    pub fn sees(&self, min: Vec3, max: Vec3, view: Vec2) -> bool {
+        match self.kind {
+            Kind::Flat => {
+                let half = view / 2.0 / self.zoom;
+                let (low, high) = (self.center - half, self.center + half);
+                min.x < high.x && max.x > low.x && min.y < high.y && max.y > low.y
+            }
+            Kind::Solid => {
+                let to = self.rotation().inverse() * ((min + max) / 2.0 - self.position);
+                let reach = (max - min).length() / 2.0;
+                let deep = -to.z;
+                let depth = if self.parallel { self.distance } else { deep.max(0.0) };
+                let half = depth * (d3_fov() * 0.5).tan();
+                let wide = half * view.x / view.y.max(1.0);
+                (deep > 0.0 || self.parallel) && to.x.abs() < wide + reach * 0.5 && to.y.abs() < half + reach * 0.5
+            }
+        }
+    }
+
     /// Gives the engine's cameras this one's place.
     pub fn apply(&self, ctx: &mut Ctx) {
         let view = ctx.window_size();
@@ -216,6 +245,31 @@ mod tests {
         camera.zoom_by(2.5, mouse - view / 2.0);
         assert!((camera.to_world(mouse, view) - before).length() < 1e-3);
         assert!((camera.to_view(before, view) - mouse).length() < 1e-2);
+    }
+
+    #[test]
+    fn what_is_framed_is_seen_and_what_is_behind_is_not() {
+        let view = vec2(800.0, 600.0);
+        for kind in [Kind::Flat, Kind::Solid] {
+            for parallel in [false, true] {
+                let mut camera = Camera {
+                    kind,
+                    parallel,
+                    ..Camera::default()
+                };
+                let (min, max) = (vec3(300.0, 400.0, 0.0), vec3(310.0, 420.0, 0.0));
+                assert!(!camera.sees(min, max, view), "{kind:?} {parallel}");
+                camera.frame(min, max, view);
+                assert!(camera.sees(min, max, view), "{kind:?} {parallel}");
+            }
+        }
+        let mut camera = Camera {
+            kind: Kind::Solid,
+            ..Camera::default()
+        };
+        camera.frame(Vec3::splat(-1.0), Vec3::splat(1.0), view);
+        camera.yaw += std::f32::consts::PI;
+        assert!(!camera.sees(Vec3::splat(-1.0), Vec3::splat(1.0), view), "it is behind");
     }
 
     #[test]
