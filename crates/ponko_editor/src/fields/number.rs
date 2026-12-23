@@ -51,6 +51,8 @@ pub struct Number {
     pub angle: bool,
     /// A letter before it, as X.
     pub tag: Option<(&'static str, Color32)>,
+    /// The selected entities have different ones.
+    pub mixed: bool,
 }
 
 impl Default for Number {
@@ -63,6 +65,7 @@ impl Default for Number {
             unit: String::new(),
             angle: false,
             tag: None,
+            mixed: false,
         }
     }
 }
@@ -88,6 +91,7 @@ impl Number {
             unit: note("x-ponko-unit").as_str().unwrap_or("").to_string(),
             angle: note("x-ponko-angle") == true,
             tag: None,
+            mixed: false,
         }
     }
 
@@ -267,7 +271,7 @@ pub fn edit(ui: &mut Ui, salt: usize, width: f32, number: &Number, env: &mut Env
             (None, true) => Edge::Hover,
             (None, false) => Edge::Plain,
         };
-        frame(ui, rect, number, Some(shown), edge);
+        frame(ui, rect, number, Some(shown).filter(|_| !number.mixed), edge);
         paint(ui, inside, number, shown, refused.as_ref());
         if response.clicked() {
             ui.memory_mut(|m| m.request_focus(id));
@@ -490,11 +494,12 @@ fn paint(ui: &Ui, rect: Rect, number: &Number, shown: f64, refused: Option<&Typi
     let font = theme::regular(size::BODY);
     let (text, color) = match refused {
         Some(typing) => (typing.text.clone(), t.error),
+        None if number.mixed => ("—".into(), t.text_dim),
         None if ui.is_enabled() => (short(shown), t.text),
         None => (short(shown), t.text_dim),
     };
     let text = painter.text(pos2(left, rect.center().y), Align2::LEFT_CENTER, text, font, color);
-    if !number.unit.is_empty() {
+    if !number.unit.is_empty() && !number.mixed {
         let gap = if number.unit == "°" { 0.0 } else { 3.0 };
         let small = if number.unit == "°" { size::BODY } else { size::SMALL };
         painter.text(
@@ -509,6 +514,7 @@ fn paint(ui: &Ui, rect: Rect, number: &Number, shown: f64, refused: Option<&Typi
 
 fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     let mut number = Number::of(field.schema, &Value::Null);
+    number.mixed = field.mixed(None);
     number.whole |= field.kind().is_empty() && !value.is_f64();
     let mut x = value.as_f64().unwrap_or(0.0);
     let width = ui.available_width();
@@ -532,7 +538,8 @@ pub fn saved(number: &Number, x: f64) -> Value {
 
 /// Degrees, and a dial to turn.
 fn angle(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
-    let number = Number::of(field.schema, &Value::Null).degrees();
+    let mut number = Number::of(field.schema, &Value::Null).degrees();
+    number.mixed = field.mixed(None);
     let mut x = value.as_f64().unwrap_or(0.0);
     ui.spacing_mut().item_spacing.x = space::S;
     let width = ui.available_width() - space::ROW - space::S;

@@ -292,7 +292,7 @@ fn shapes_of(schema: &Value) -> Vec<Shape<'_>> {
             (Some(key), ..) => words(key),
             (None, Some(fields), _) if !fields.is_empty() => {
                 let names: Vec<String> = fields.keys().map(|k| words(k)).collect();
-                names.join(" + ")
+                names.join(" and ")
             }
             (.., Some("string")) => "Name".into(),
             (.., Some("integer" | "number")) => "Number".into(),
@@ -340,6 +340,8 @@ fn shapes(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
         // One without a name of its own: a text, a number, several fields.
         if shape.schema["type"] != "null" {
             let mut inner = field.with(shape.schema);
+            // Under "Material: Name", not another "Material".
+            inner.label = Some(shape.title.clone());
             changed |= inset(ui, &mut inner, |ui, inner| {
                 if inner.schema["properties"].is_object() {
                     rows(ui, inner, value)
@@ -366,7 +368,7 @@ fn shapes(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
 /// allows, but with sizes that can be seen, those of what the entity shows.
 pub fn start(schema: &Value, env: &Env) -> Value {
     let mut value = blank_there(schema);
-    fit(&mut value, env);
+    fit(&mut value, env.size, env.model.as_deref());
     value
 }
 
@@ -376,9 +378,9 @@ fn blank_there(schema: &Value) -> Value {
 }
 
 /// Gives the sizes in `value` that are zero those of what the entity shows.
-fn fit(value: &mut Value, env: &Env) {
+pub fn fit(value: &mut Value, size: [f32; 3], model: Option<&str>) {
     let Value::Object(map) = value else { return };
-    let [w, h, d] = env.size;
+    let [w, h, d] = size;
     let zero = |value: Option<&Value>| match value {
         Some(Value::Number(n)) => n.as_f64() == Some(0.0),
         Some(Value::Array(list)) => !list.is_empty() && list.iter().all(|n| n.as_f64() == Some(0.0)),
@@ -400,20 +402,21 @@ fn fit(value: &mut Value, env: &Env) {
             map.insert(key.into(), nums(&sizes[..long]));
         }
     }
-    if let (Some(Value::Array(points)), Some(true)) = (map.get_mut("points"), map.get("count").map(Value::is_number)) {
+    let counted = map.get("count").is_some_and(Value::is_number);
+    if let Some(Value::Array(points)) = map.get_mut("points").filter(|_| counted) {
         let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
         for (point, (x, y)) in points.iter_mut().zip(corners) {
             *point = nums(&[x * w / 2.0, y * h / 2.0]);
         }
         map.insert("count".into(), json!(4));
     }
-    if let (Some(Value::String(file)), Some(model)) = (map.get_mut("file"), &env.model)
+    if let (Some(Value::String(file)), Some(model)) = (map.get_mut("file"), model)
         && file.is_empty()
     {
-        file.clone_from(model);
+        *file = model.to_string();
     }
     for inner in map.values_mut() {
-        fit(inner, env);
+        fit(inner, size, model);
     }
 }
 

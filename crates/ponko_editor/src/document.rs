@@ -472,6 +472,19 @@ impl Document {
         self.redo.last().map(|step| step.label.as_str())
     }
 
+    /// Takes back the change that is still going on, as if it never was: the
+    /// last step, if later edits could still have joined it.
+    pub fn cancel(&mut self) {
+        if self.undo.last().is_some_and(|step| step.merge.is_some()) {
+            self.undo();
+            self.redo.pop();
+        }
+    }
+
+    pub fn resources(&self) -> &Map<String, Value> {
+        &self.resources
+    }
+
     /// Takes the last step back; returns the entities it touched that are
     /// there now, to select.
     pub fn undo(&mut self) -> Option<Vec<Id>> {
@@ -576,6 +589,20 @@ impl Tx<'_> {
                 e.components.insert(name.to_string(), value);
             });
         }
+    }
+
+    /// Gives the level resource `name`; takes it away for `None`.
+    pub fn set_resource(&mut self, name: &str, value: Option<Value>) {
+        if self.doc.resources.get(name) == value.as_ref() {
+            return;
+        }
+        if self.resources.is_none() {
+            self.resources = Some(self.doc.resources.clone());
+        }
+        match value {
+            Some(value) => self.doc.resources.insert(name.to_string(), value),
+            None => self.doc.resources.remove(name),
+        };
     }
 
     pub fn remove(&mut self, id: Id, name: &str) {

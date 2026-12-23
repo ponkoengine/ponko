@@ -33,7 +33,7 @@ pub fn length(schema: &Value) -> Option<usize> {
 }
 
 /// Two numbers that aren't a point: a lower and an upper one.
-fn is_pair(schema: &Value) -> bool {
+pub fn is_pair(schema: &Value) -> bool {
     schema["prefixItems"].as_array().is_some_and(|items| items.len() == 2)
 }
 
@@ -98,7 +98,11 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     let n = length(schema).unwrap_or(2);
     let before = read(value, n);
     let mut values = before.clone();
-    let numbers = |i: usize| number_at(schema, i);
+    let mixed: Vec<bool> = (0..n).map(|i| field.mixed(Some(i))).collect();
+    let numbers = |i: usize| Number {
+        mixed: mixed[i],
+        ..number_at(schema, i)
+    };
     let width = ui.available_width();
     let changed = if is_pair(schema) {
         pair(ui, field, &numbers, &mut values, width)

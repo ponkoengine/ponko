@@ -175,7 +175,11 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     }
     draw_marks(&view);
     outlines(&mut view, selected.ids());
-    let free = !flying && !view.ui.input(|i| i.modifiers.alt || i.key_down(Key::Space));
+    let picks = crate::fields::picking(view.ui.ctx());
+    if let Some(what) = &picks {
+        pick_for_field(&mut view, what);
+    }
+    let free = picks.is_none() && !flying && !view.ui.input(|i| i.modifiers.alt || i.key_down(Key::Space));
     if free {
         KEPT.with_borrow_mut(|kept| {
             if let Some(def) = tools::all().into_iter().find(|d| d.id == editor.tool) {
@@ -185,6 +189,34 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     }
     drop_file(&mut view, editor);
     Some((response, rect))
+}
+
+/// Lets a click choose the entity a field of the inspector is to name.
+fn pick_for_field(view: &mut View, what: &str) {
+    let t = view.theme;
+    let hovered = view.response.hover_pos().and_then(|p| {
+        let at = p - view.rect.min;
+        tools::pick::under(view, vec2(at.x, at.y)).first().copied()
+    });
+    if let Some(id) = hovered {
+        outlines(view, &[id]);
+    }
+    let banner = match hovered {
+        Some(id) => format!("{what}: {}", view.doc.label(id)),
+        None => format!("Click the entity for {what}, or press Escape"),
+    };
+    let font = theme::medium(size::BODY);
+    let galley = view.painter().layout_no_wrap(banner, font, t.text);
+    let place = view.rect.center_top() + egui::vec2(0.0, 58.0);
+    let rect = Align2::CENTER_CENTER.anchor_size(place, galley.size() + egui::vec2(24.0, 12.0));
+    let round = CornerRadius::same(space::ROUND);
+    let line = Stroke::new(1.0, t.accent);
+    view.painter().rect(rect, round, t.raised, line, StrokeKind::Inside);
+    view.painter().galley(rect.min + egui::vec2(12.0, 6.0), galley, t.text);
+    view.ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
+    if view.response.clicked() && hovered.is_some() {
+        crate::fields::picked(view.ui.ctx(), hovered);
+    }
 }
 
 /// Moves the camera with the mouse and the keys; whether it is flying.

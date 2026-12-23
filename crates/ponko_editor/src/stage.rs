@@ -83,7 +83,39 @@ impl Folder {
 /// The components of the engine itself, physics included.
 pub fn components() -> Value {
     let game = Game::new("Components", 1, 1).physics(Vec2::ZERO).physics3d(Vec3::ZERO);
-    ponko::reflect::component_list(&mut game.run_headless(0))
+    let mut world = game.run_headless(0);
+    let mut list = ponko::reflect::component_list(&mut world);
+    for item in list["components"].as_array_mut().into_iter().flatten() {
+        if item["default"].is_null()
+            && let Some(name) = item["name"].as_str()
+        {
+            item["default"] = defaults(&mut world, name, &item["schema"]).unwrap_or_default();
+        }
+    }
+    list
+}
+
+/// What the fields of component `name` are when they are left out, for one
+/// that has no default as a whole because some can't be: a collider has a
+/// friction, but no shape until it is given one.
+fn defaults(world: &mut World, name: &str, schema: &Value) -> Option<Value> {
+    let mut least = crate::schema::blank(schema);
+    let entity = world.spawn((OnStage,));
+    world.set_json(entity, name, least.clone()).ok()?;
+    let fields: Vec<String> = least.as_object()?.keys().cloned().collect();
+    for field in fields {
+        let value = least.as_object_mut()?.remove(&field)?;
+        // What is there already would lend its fields.
+        let _ = world.remove_json(entity, name);
+        if world.set_json(entity, name, least.clone()).is_err() {
+            least.as_object_mut()?.insert(field, value);
+        }
+    }
+    let _ = world.remove_json(entity, name);
+    world.set_json(entity, name, least.clone()).ok()?;
+    let mut whole: Value = world.get_json(entity, name).ok()?.into();
+    whole.as_object_mut()?.retain(|field, _| least.get(field).is_none());
+    Some(whole)
 }
 
 /// Marks the stage's entities, so one without components can be there.
@@ -245,6 +277,11 @@ impl Stage {
                 continue;
             }
             if before.get(name) == Some(value) {
+                continue;
+            }
+            // One that names no file yet: loading nothing would only fail.
+            if value.get("path").is_some_and(|path| path == "") {
+                let _ = self.game.ctx().world.remove_json(entity, name);
                 continue;
             }
             if self.wants_asset(name, value) {

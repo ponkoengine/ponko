@@ -5,7 +5,6 @@ use eframe::egui::{
     self, Align2, Color32, CornerRadius, Frame, Id, Key, Margin, Modifiers, Order, RichText, ScrollArea, Sense, Stroke,
     TextEdit, Ui, Vec2,
 };
-use serde_json::json;
 
 use crate::document::words;
 use crate::editor::{Editor, Request};
@@ -417,13 +416,15 @@ pub fn add_component(editor: &mut Editor, name: &str) {
     let (Some(level), catalog) = editor.level_and_catalog() else {
         return;
     };
-    let value = catalog.new_value(name);
-    let value = if value.is_null() { json!({}) } else { value };
     let ids = level.selection.ids().to_vec();
+    let values: Vec<_> = ids
+        .iter()
+        .map(|&id| entities::new_component(level, catalog, id, name))
+        .collect();
     level.doc.edit(format!("Add {}", words(name)), |tx| {
-        for id in ids {
+        for (id, value) in ids.into_iter().zip(values) {
             if tx.doc().component(id, name).is_none() {
-                tx.set(id, name, value.clone());
+                tx.set(id, name, value);
             }
         }
     });

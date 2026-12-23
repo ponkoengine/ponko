@@ -7,7 +7,7 @@ use ponko::prelude::Quat;
 use serde_json::Value;
 
 use super::number::Number;
-use super::vector::{axes, length, number_at, read, write};
+use super::vector::{axes, is_pair, length, number_at, read, write};
 use super::{Field, FieldDef};
 use crate::icons;
 use crate::theme::{self, size, space, theme};
@@ -24,7 +24,7 @@ inventory::submit! {
 inventory::submit! {
     FieldDef {
         priority: 20,
-        fits: |field, _| matches!(field.name(), "scale" | "size") && matches!(length(field.schema), Some(2 | 3)),
+        fits: |field, _| matches!(field.name(), "scale" | "size") && !is_pair(field.schema) && matches!(length(field.schema), Some(2 | 3)),
         own: false,
         show: scale,
     }
@@ -72,8 +72,11 @@ fn turn(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     let typed = ui.data(|d| d.get_temp::<[f32; 3]>(id));
     let shown = typed.filter(|a| quat(*a).dot(now).abs() > 0.999_999);
     let mut shown = shown.unwrap_or_else(|| angles(now)).map(f64::from);
+    // Four numbers make one turn: they differ together.
+    let mixed = (0..4).any(|i| field.mixed(Some(i)));
     let degrees = |_| Number {
         unit: "°".into(),
+        mixed,
         ..Number::default()
     };
     let width = ui.available_width();
@@ -93,7 +96,12 @@ fn scale(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     let mut values = before.clone();
     ui.spacing_mut().item_spacing.x = space::S;
     let width = ui.available_width() - 18.0 - space::S;
-    let changed = axes(ui, field.env, &|i| number_at(schema, i), &mut values, width);
+    let mixed: Vec<bool> = (0..values.len()).map(|i| field.mixed(Some(i))).collect();
+    let numbers = |i: usize| Number {
+        mixed: mixed[i],
+        ..number_at(schema, i)
+    };
+    let changed = axes(ui, field.env, &numbers, &mut values, width);
     let chain = chain(ui, &mut field.env.kept.proportions);
     // A drag is counted from where it began: at 0 nothing is left to
     // multiply.

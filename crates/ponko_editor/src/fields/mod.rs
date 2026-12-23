@@ -28,11 +28,12 @@ mod text;
 mod transform;
 mod vector;
 
-pub use entity::picking;
+pub use choice::fit;
+pub use entity::{picked, picking};
 pub use object::rows;
-pub use text::switch;
+pub use text::{KEYS, escaped, switch};
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use eframe::egui::{
     self, Align, Color32, CornerRadius, CursorIcon, Id, Key, Layout, Modifiers, Popup, Rect, Response, RichText, Sense,
@@ -92,6 +93,8 @@ pub struct Env<'e> {
     /// these.
     pub size: [f32; 3],
     pub model: Option<String>,
+    /// The paths at which the selected entities differ.
+    pub mixed: BTreeSet<String>,
     /// Whether the code of the component can be opened.
     pub code: bool,
     /// Set by a field for the change that is going on to be taken back.
@@ -117,6 +120,7 @@ impl<'e> Env<'e> {
             search: Vec::new(),
             size: [1.0; 3],
             model: None,
+            mixed: BTreeSet::new(),
             code: false,
             cancel: false,
             asks: Vec::new(),
@@ -139,6 +143,8 @@ pub struct Field<'a, 'e> {
     pub component: &'a str,
     /// Where in the component it is: `region.min`; empty for the whole.
     pub path: String,
+    /// What to call it, if not by its path.
+    pub label: Option<String>,
     /// Its JSON Schema.
     pub schema: &'a Value,
     /// What it is unless somebody changes it.
@@ -153,6 +159,7 @@ impl<'a, 'e> Field<'a, 'e> {
         Self {
             component,
             path: String::new(),
+            label: None,
             schema,
             base,
             fixed: false,
@@ -163,6 +170,19 @@ impl<'a, 'e> Field<'a, 'e> {
     /// The last part of its path.
     pub fn name(&self) -> &str {
         self.path.rsplit('.').next().unwrap_or(&self.path)
+    }
+
+    /// Its name as it is shown.
+    fn title(&self) -> String {
+        self.label.clone().unwrap_or_else(|| words(self.name()))
+    }
+
+    /// Whether the selected entities differ here, or in number `i` of a
+    /// vector.
+    pub fn mixed(&self, i: Option<usize>) -> bool {
+        let mixed = &self.env.mixed;
+        !mixed.is_empty()
+            && (mixed.contains(&self.path) || i.is_some_and(|i| mixed.contains(&format!("{}.{i}", self.path))))
     }
 
     /// The field called `name` inside this one.
@@ -180,6 +200,7 @@ impl<'a, 'e> Field<'a, 'e> {
         Field {
             component: self.component,
             path,
+            label: None,
             schema,
             base,
             fixed: self.fixed,
@@ -192,6 +213,7 @@ impl<'a, 'e> Field<'a, 'e> {
         Field {
             component: self.component,
             path: self.path.clone(),
+            label: self.label.clone(),
             schema,
             base: self.base.filter(|base| !base.is_null()),
             fixed: self.fixed,
@@ -433,7 +455,7 @@ fn title(ui: &Ui, field: &Field, rect: Rect, name: &Response, open: Option<bool>
         ui.painter().text(at, egui::Align2::CENTER_CENTER, caret, font, color);
         left += 14.0;
     }
-    let shown = words(field.name());
+    let shown = field.title();
     let color = match (changed, name.has_focus() || (open.is_some() && name.hovered())) {
         (true, _) | (_, true) => t.text,
         _ => t.text_dim,
@@ -454,7 +476,7 @@ fn help(ui: &Ui, field: &Field, name: &Response) {
     let t = theme(ui);
     name.clone().on_hover_ui(|ui| {
         ui.spacing_mut().item_spacing.y = space::S;
-        ui.label(RichText::new(words(field.name())).font(theme::medium(size::BODY)));
+        ui.label(RichText::new(field.title()).font(theme::medium(size::BODY)));
         if let Some(help) = field.schema["description"].as_str() {
             ui.label(help);
         }
@@ -540,7 +562,7 @@ fn reset(field: &Field, value: &mut Value) {
 fn menu(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     let copied = Id::unique("copied value");
     let mut changed = false;
-    let mut item = |ui: &mut Ui, icon: &str, name: &str, on: bool| {
+    let item = |ui: &mut Ui, icon: &str, name: &str, on: bool| {
         let clicked = widgets::menu_item(ui, icon, name, None, on).clicked();
         if clicked {
             ui.close();
@@ -568,7 +590,7 @@ fn menu(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     }
     ui.separator();
     // Rows of a list have no name to be found by later.
-    let lasting = field.path.split('.').all(|part| part.parse::<usize>().is_err());
+    let lasting = !field.path.is_empty() && field.path.split('.').all(|part| part.parse::<usize>().is_err());
     let pin = (field.component.to_string(), field.path.clone());
     let pinned = field.env.kept.pinned.contains(&pin);
     let name = if pinned { "Don't Keep at the Top" } else { "Keep at the Top" };

@@ -11,7 +11,7 @@ use ponko::prelude::*;
 use ponko::{d2, d3};
 use serde_json::{Value, json};
 
-use crate::document::{Document, Entity, Id, LINKS, Tx};
+use crate::document::{Document, Entity, Id, LINKS, Tx, words};
 use crate::level::Level;
 use crate::schema::Catalog;
 use crate::settings;
@@ -177,6 +177,9 @@ pub fn paste(level: &mut Level, catalog: &Catalog, text: &str) -> bool {
     let Ok(value) = serde_json::from_str::<Value>(text) else {
         return false;
     };
+    if let Some((name, value)) = component_text(text) {
+        return paste_component(level, &name, &value);
+    }
     if value["format"] != "ponko-entities" {
         return false;
     }
@@ -190,6 +193,132 @@ pub fn paste(level: &mut Level, catalog: &Catalog, text: &str) -> bool {
     let home = value["level"] == json!(settings::key(&level.path));
     let made = insert(level, catalog, "Paste", list, None, home);
     !made.is_empty()
+}
+
+/// Component `name` of `id` as text for the clipboard.
+pub fn copy_component(doc: &Document, id: Id, name: &str) -> Option<String> {
+    let value = doc.component(id, name)?;
+    Some(crate::json::write(&json!({
+        "format": "ponko-component",
+        "version": 1,
+        "component": name,
+        "value": value,
+    })))
+}
+
+/// The component text of the clipboard holds, if it holds one.
+pub fn component_text(text: &str) -> Option<(String, Value)> {
+    if !text.contains("ponko-component") {
+        return None;
+    }
+    let mut value: Value = serde_json::from_str(text).ok()?;
+    if value["format"] != "ponko-component" {
+        return None;
+    }
+    Some((value["component"].as_str()?.to_string(), value["value"].take()))
+}
+
+/// Gives the selected entities component `name`, in place of the one they
+/// have; whether there were any.
+fn paste_component(level: &mut Level, name: &str, value: &Value) -> bool {
+    let ids = level.selection.ids().to_vec();
+    level.doc.edit(format!("Paste {}", words(name)), |tx| {
+        for &id in &ids {
+            match name {
+                "Transform2D" => transform::place_2d(tx, id, &transform::read_2d(value)),
+                "Transform3D" => transform::place_3d(tx, id, &transform::read_3d(value)),
+                _ => tx.set(id, name, value.clone()),
+            }
+        }
+    });
+    !ids.is_empty()
+}
+
+/// What component `name` starts as on `id`: as large as what that shows.
+pub fn new_component(level: &mut Level, catalog: &Catalog, id: Id, name: &str) -> Value {
+    let mut value = catalog.new_value(name);
+    if value.is_null() && catalog.get(name).is_none_or(|c| c.default.is_none()) {
+        return json!({});
+    }
+    let (size, model) = size_of(level, id);
+    // A box is nearest to most things.
+    match name {
+        "Collider" => value["shape"] = json!({ "Rect": { "size": [0.0, 0.0] } }),
+        "Collider3D" if model.as_deref() == Some("shape:sphere") => {
+            value["shape"] = json!({ "Sphere": { "radius": 0.0 } });
+        }
+        "Collider3D" => value["shape"] = json!({ "Cuboid": { "size": [0.0, 0.0, 0.0] } }),
+        _ => {}
+    }
+    crate::fields::fit(&mut value, size, model.as_deref());
+    value
+}
+
+/// How large what `id` shows is in the world, and its model if it has one.
+pub fn size_of(level: &mut Level, id: Id) -> ([f32; 3], Option<String>) {
+    let solid = level.doc.component(id, "Transform3D").is_some();
+    let model = level.doc.component(id, "Model").and_then(|m| m.get("mesh")?.as_str());
+    let model = model.map(str::to_string);
+    let usual = if solid { 1.0 } else { 32.0 };
+    let (doc, _, stage) = level.parts();
+    let measured = stage.and_then(|stage| {
+        if let Some([a, b, c, _]) = stage.quad_2d(doc, id) {
+            return Some([a.distance(b), b.distance(c), 0.0]);
+        }
+        let shape = stage.shape(doc, id)?;
+        let at = transform::world_3d(doc, id)?;
+        Some(((shape.max - shape.min) * at.scale.abs()).to_array())
+    });
+    let neat = |side: f32| (side * 1000.0).round() / 1000.0;
+    (measured.unwrap_or([usual; 3]).map(neat), model)
+}
+
+/// Whether an entity is hidden or switched off, and by what.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Off {
+    pub itself: bool,
+    /// Something it hangs off is.
+    pub above: bool,
+}
+
+/// `Hidden` or `Disabled` of an entity.
+pub fn off(doc: &Document, id: Id, switch: &str) -> Off {
+    let itself = |id: Id| {
+        let value = doc.component(id, switch);
+        value.is_some_and(|v| v.get("itself").and_then(Value::as_bool).unwrap_or(false))
+    };
+    let mut up = doc.entity(id).and_then(|e| e.parent());
+    let mut above = false;
+    for _ in 0..256 {
+        let Some(parent) = up.filter(|_| !above) else { break };
+        above = itself(parent);
+        up = doc.entity(parent).and_then(|e| e.parent());
+    }
+    Off {
+        itself: itself(id),
+        above,
+    }
+}
+
+/// Sets or takes away `Hidden` or `Disabled` of `ids`. What hangs off them
+/// follows by itself.
+pub fn set_off(level: &mut Level, ids: &[Id], switch: &str, off: bool) {
+    let verb = match (switch, off) {
+        ("Hidden", true) => "Hide",
+        ("Hidden", false) => "Show",
+        (_, true) => "Switch Off",
+        (_, false) => "Switch On",
+    };
+    let label = format!("{verb} {}", describe(&level.doc, ids));
+    level.doc.edit(label, |tx| {
+        for &id in ids {
+            if off {
+                tx.set(id, switch, json!({ "itself": true }));
+            } else if tx.doc().component(id, switch).is_some() {
+                tx.remove(id, switch);
+            }
+        }
+    });
 }
 
 /// Copies the selected entities in place, each after its original.
@@ -306,6 +435,18 @@ fn replace_entities(schema: &Value, value: &mut Value, to: &dyn Fn(Id) -> Id) {
         }
         _ => {}
     }
+}
+
+/// Renames `id` while the name is being typed: one step for all of it.
+pub fn rename_live(level: &mut Level, id: Id, name: &str) {
+    let label = format!("Rename to {}", name.trim());
+    level.doc.edit_merged(label, id ^ 0x6e61_6d65, |tx| {
+        if name.trim().is_empty() {
+            tx.remove(id, "EntityName");
+        } else {
+            tx.set(id, "EntityName", json!(name));
+        }
+    });
 }
 
 pub fn rename(level: &mut Level, id: Id, name: &str) {

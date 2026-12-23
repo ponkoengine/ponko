@@ -30,8 +30,22 @@ const ALL: u64 = u32::MAX as u64;
 
 /// "All", "None", "1, 3, 4" or "All but 2".
 fn text(bits: u64) -> String {
+    // Three or more in a row are written as "2–5".
     let names = |bits: u64| {
-        let names: Vec<String> = (0..32).filter(|i| bits >> i & 1 == 1).map(|i| (i + 1).to_string()).collect();
+        let mut names: Vec<String> = Vec::new();
+        let mut i = 0;
+        while i < 32 {
+            let from = i;
+            while i < 32 && bits >> i & 1 == 1 {
+                i += 1;
+            }
+            match i - from {
+                0 => i += 1,
+                1 => names.push(i.to_string()),
+                2 => names.extend([(i - 1).to_string(), i.to_string()]),
+                _ => names.push(format!("{}–{i}", from + 1)),
+            }
+        }
         names.join(", ")
     };
     match bits & ALL {
@@ -106,5 +120,6 @@ mod tests {
         assert_eq!(text(ALL), "All");
         assert_eq!(text(ALL & !2), "All but 2");
         assert_eq!(text(0), "None");
+        assert_eq!(text(0xffff_0000 | 0b11), "1, 2, 17–32");
     }
 }

@@ -3,7 +3,8 @@
 //! and is drawn into a texture.
 //!
 //! Steps are separated by `;`: `select:Crab`, `run:edit.duplicate`,
-//! `type:grid`, `click:800,300`, `drag:10,10>200,90`, `move:800,300`,
+//! `add:Collider`, `type:grid`, `key:Shift+ArrowUp`, `click:800,300`,
+//! `menu:800,300` (the right button), `drag:10,10>200,90`, `move:800,300`,
 //! `wait` (until everything is loaded), `sleep:1.5`, `until:playing`,
 //! `palette:words`, `new:my-game`, `theme:light`, `3d`, `2d`.
 
@@ -168,23 +169,64 @@ impl Studio {
             }
             "type" => self.events.push(Event::Text(with.to_string())),
             "move" => self.pointer = point(with)?,
-            "click" => {
+            "key" => {
+                // `Escape`, `Shift+ArrowUp`, `Command+D`.
+                let mut parts: Vec<&str> = with.split('+').collect();
+                let name = parts.pop().unwrap_or("");
+                let key = egui::Key::from_name(name).ok_or_else(|| format!("no key is called {name}"))?;
+                let held = |name: &str| parts.contains(&name);
+                let modifiers = Modifiers {
+                    alt: held("Alt"),
+                    ctrl: held("Ctrl"),
+                    shift: held("Shift"),
+                    mac_cmd: false,
+                    command: held("Command"),
+                };
+                for pressed in [true, false] {
+                    self.events.push(Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed,
+                        repeat: false,
+                        modifiers,
+                    });
+                    self.frame(false)?;
+                }
+            }
+            "add" => {
+                // `*` for every component there is.
+                let all = || editor.catalog.iter().map(|c| c.name.clone()).collect();
+                let internal = |name: &String| crate::schema::INTERNAL.contains(&name.as_str());
+                let names: Vec<String> = match with {
+                    "*" => all(),
+                    some => some.split(',').map(str::to_string).collect(),
+                };
+                for name in names.iter().filter(|name| !internal(name)) {
+                    crate::palette::add_component(editor, name);
+                }
+            }
+            "click" | "menu" => {
                 self.pointer = point(with)?;
                 self.frame(false)?;
-                self.button(true)?;
-                self.button(false)?;
+                let button = if what == "menu" {
+                    PointerButton::Secondary
+                } else {
+                    PointerButton::Primary
+                };
+                self.button(button, true)?;
+                self.button(button, false)?;
             }
             "drag" => {
                 let (from, to) = with.split_once('>').ok_or("drag:1,2>3,4")?;
                 let (from, to) = (point(from)?, point(to)?);
                 self.pointer = from;
                 self.frame(false)?;
-                self.button(true)?;
+                self.button(PointerButton::Primary, true)?;
                 for i in 1..=8 {
                     self.pointer = from + (to - from) * (i as f32 / 8.0);
                     self.frame(false)?;
                 }
-                self.button(false)?;
+                self.button(PointerButton::Primary, false)?;
             }
             "sleep" => {
                 let time: f32 = with.parse().map_err(|_| "sleep takes seconds")?;
@@ -219,10 +261,10 @@ impl Studio {
         self.settle()
     }
 
-    fn button(&mut self, pressed: bool) -> Result<(), String> {
+    fn button(&mut self, button: PointerButton, pressed: bool) -> Result<(), String> {
         self.events.push(Event::PointerButton {
             pos: self.pointer,
-            button: PointerButton::Primary,
+            button,
             pressed,
             modifiers: Modifiers::NONE,
         });
@@ -231,19 +273,22 @@ impl Studio {
 
     /// Draws frames until nothing is loading any more.
     fn settle(&mut self) -> Result<(), String> {
-        let end = Instant::now() + Duration::from_secs(60);
+        let end = Instant::now() + Duration::from_secs(20);
         let mut still = 0;
         while still < 10 {
             self.frame(false)?;
             let editor = &self.app.editor;
+            // One behind another tab waits until it is drawn again.
             let busy =
-                editor.thumbnails.is_busy() || editor.levels().any(|level| !level_view::is_settled(level.stage_now()));
+                editor.thumbnails.is_busy() || editor.level().is_some_and(|level| !level_view::is_settled(level.stage_now()));
             still = if busy { 0 } else { still + 1 };
             if busy {
                 std::thread::sleep(Duration::from_millis(5));
             }
             if Instant::now() > end {
-                return Err("something never stopped loading".into());
+                let pictures = editor.thumbnails.is_busy();
+                let assets = editor.level().and_then(|l| l.stage_now()?.progress());
+                return Err(format!("something never stopped loading: pictures {pictures}, assets {assets:?}"));
             }
         }
         Ok(())

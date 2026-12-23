@@ -2,6 +2,7 @@
 //! how to add to it.
 
 mod app;
+mod code;
 mod commands;
 mod dock;
 mod document;

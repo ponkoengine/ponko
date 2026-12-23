@@ -1,22 +1,25 @@
 //! The Inspector panel: the components of the selected entities and their
-//! fields. The widgets are in `fields/`; this file only lists them and
-//! writes what they change into the document.
+//! fields. The widgets are in `fields/`; this file lists the components,
+//! keeps what was read of them, and writes what changed into the document.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use eframe::egui::{
-    self, Align2, CornerRadius, Frame, Margin, Rect, RichText, ScrollArea, Sense, Stroke, TextEdit, Ui, Vec2,
+    self, Align, Align2, CornerRadius, CursorIcon, Frame, Layout, Margin, Popup, Rect, Response, RichText, ScrollArea,
+    Sense, Stroke, TextEdit, Ui, Vec2, pos2,
 };
 use serde_json::{Map, Value};
 
 use super::{Panel, PanelDef, Place};
-use crate::document::{Id, words};
+use crate::document::{Document, Id, Tx, words};
 use crate::editor::{Editor, Request};
-use crate::fields::{self, Field};
+use crate::fields::{self, Ask, Env, Field, Kept};
 use crate::level::Level;
-use crate::schema::{INTERNAL, guess};
+use crate::log::Level as Weight;
+use crate::schema::{Catalog, INTERNAL, guess};
 use crate::theme::{self, size, space, theme};
-use crate::{entities, icons, transform, widgets};
+use crate::{code, entities, icons, transform, widgets};
 
 inventory::submit! {
     PanelDef {
@@ -34,13 +37,70 @@ inventory::submit! {
 struct Inspector {
     /// The name while it is being typed, and whose it is.
     name: Option<(Id, String)>,
+    search: String,
+    shown: Shown,
 }
 
-/// What a click in a component's menu asks for.
-enum Ask {
+/// A component as it is shown.
+struct Section {
+    name: String,
+    /// Every field, as it was read and as the widgets change it.
+    before: Value,
+    value: Value,
+    schema: Value,
+    base: Option<Value>,
+    /// Where the selected entities differ.
+    mixed: BTreeSet<String>,
+    problem: Option<String>,
+    known: bool,
+    from_game: bool,
+}
+
+/// What was read of the selected entities: read again only after a change.
+#[derive(Default)]
+struct Shown {
+    made: Option<Made>,
+    /// The engine draws a change a frame after it was made, and may refuse
+    /// it then.
+    settled: bool,
+    sections: Vec<Section>,
+    /// Components only some of the selected have, and how many do.
+    some: Vec<(String, usize)>,
+    size: [f32; 3],
+    model: Option<String>,
+}
+
+#[derive(PartialEq, Clone)]
+struct Made {
+    level: String,
+    revision: u64,
+    ids: Vec<Id>,
+    world_place: bool,
+    /// Changes when a build brings other components, or a picture or a
+    /// model is loaded.
+    catalog: usize,
+    loading: bool,
+    problems: usize,
+    order: usize,
+}
+
+/// What a click in a component's head or menu asks for.
+enum Do {
     Remove(String),
     Reset(String),
+    Copy(String),
+    Paste,
+    /// The first goes to where the second is.
+    Move(String, String),
 }
+
+/// A component copied: `{ "format": "ponko-component", .. }`.
+fn copied(editor: &Editor) -> Option<(String, Value)> {
+    entities::component_text(editor.copied.as_deref()?)
+}
+
+/// The section being dragged to another place.
+struct DraggedSection(String);
 
 impl Panel for Inspector {
     fn ui(&mut self, ui: &mut Ui, editor: &mut Editor) {
@@ -52,255 +112,818 @@ impl Panel for Inspector {
             return;
         };
         match level.selection.primary() {
-            Some(id) => self.entity(ui, editor, &mut level, id),
-            None => {
-                let text = "Click an entity in the view or in the hierarchy to change it here.";
-                widgets::empty(ui, icons::CURSOR_CLICK, "Nothing selected", text, |_| {});
+            Some(id) => {
+                // Each entity's fields are its own: what is being typed in
+                // one must not turn up in the next.
+                ui.push_id(id, |ui| self.entities(ui, editor, &mut level, id));
             }
+            None => self.level(ui, editor, &mut level),
         }
         editor.put_level(level);
     }
 }
 
 impl Inspector {
-    fn entity(&mut self, ui: &mut Ui, editor: &mut Editor, level: &mut Level, id: Id) {
-        let Some(entity) = level.doc.entity(id).cloned() else {
-            return;
-        };
+    fn entities(&mut self, ui: &mut Ui, editor: &mut Editor, level: &mut Level, id: Id) {
         self.head(ui, level, id);
-        let ids = level.selection.ids().to_vec();
-        let mut ask = None;
+        self.shown.read(editor, level, id);
+        let mut kept = std::mem::take(&mut editor.workspace.fields);
+        let mut asks = Vec::new();
+        let mut todo = None;
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            let mut names: Vec<&String> = entity
-                .components
-                .keys()
-                .filter(|name| !INTERNAL.contains(&name.as_str()))
-                // Those all selected entities have.
-                .filter(|name| ids.iter().all(|&other| level.doc.component(other, name).is_some()))
-                .collect();
-            names.sort_by_key(|name| (rank(editor, name), (*name).clone()));
-            for name in names {
-                section(ui, editor, level, &ids, id, name, &mut ask);
+            self.pinned(ui, editor, level, &mut kept, &mut asks);
+            let mut sections = std::mem::take(&mut self.shown.sections);
+            let words = search_words(&self.search);
+            let mut found = false;
+            for section in &mut sections {
+                let name = section.name.clone();
+                let shown = ui.push_id(name, |ui| {
+                    self.section(ui, editor, level, section, &words, &mut kept, &mut asks, &mut todo)
+                });
+                found |= shown.inner;
             }
-            ui.add_space(space::L);
-            ui.vertical_centered(|ui| {
-                if widgets::button(ui, icons::PLUS, "Add component").clicked() {
-                    editor.request(Request::Command("entity.add_component"));
-                }
-            });
-            ui.add_space(space::XL);
+            self.shown.sections = sections;
+            if !words.is_empty() && !found {
+                ui.add_space(space::XL);
+                nothing_found(ui, &self.search);
+                return;
+            }
+            if words.is_empty() {
+                self.some_have(ui, level);
+                ui.add_space(space::L);
+                add_buttons(ui, editor, level, &mut todo);
+                ui.add_space(space::XL);
+            }
         });
-        match ask {
-            Some(Ask::Remove(name)) => {
-                level.doc.edit(format!("Remove {}", words(&name)), |tx| {
-                    for &id in &ids {
-                        tx.remove(id, &name);
-                    }
-                });
-            }
-            Some(Ask::Reset(name)) => {
-                let value = editor.catalog.new_value(&name);
-                level.doc.edit(format!("Reset {}", words(&name)), |tx| {
-                    for &id in &ids {
-                        write(tx, id, &name, value.clone());
-                    }
-                });
-            }
-            None => {}
+        editor.workspace.fields = kept;
+        if let Some(todo) = todo {
+            self.do_it(editor, level, todo);
         }
+        answer(editor, level, asks);
     }
 
-    /// The name of the entity, or how many are selected.
+    /// The name of the entity and its switches, or how many are selected.
     fn head(&mut self, ui: &mut Ui, level: &mut Level, id: Id) {
         let t = theme(ui);
         let Some(entity) = level.doc.entity(id).cloned() else {
             return;
         };
-        let count = level.selection.len();
-        Frame::new().inner_margin(Margin::symmetric(10, 9)).show(ui, |ui| {
+        let ids = level.selection.ids().to_vec();
+        Frame::new().inner_margin(Margin::symmetric(10, 8)).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 6.0;
             ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = space::S;
+                self.switches(ui, level, id, &ids);
                 let (icon, look) = entities::icon(&entity);
-                ui.label(RichText::new(icon).size(20.0).color(look.color(&t)));
-                if count > 1 {
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        ui.label(RichText::new(format!("{count} entities")).font(theme::medium(14.0)));
-                        let text = "Changes go to all of them";
-                        ui.label(RichText::new(text).size(size::SMALL).color(t.text_faint));
-                    });
-                    return;
-                }
-                if self.name.as_ref().is_none_or(|(of, _)| *of != id) {
-                    self.name = Some((id, level.doc.label(id)));
-                }
-                let Some((_, name)) = &mut self.name else { return };
-                let edit = TextEdit::singleline(name)
-                    .font(theme::medium(14.0))
-                    .margin(Margin::symmetric(8, 5))
-                    .desired_width(ui.available_width());
-                let edit = ui.add(edit);
-                if edit.lost_focus() && *name != level.doc.label(id) {
-                    entities::rename(level, id, &name.clone());
-                }
-                if !edit.has_focus() {
-                    self.name = None;
+                ui.label(RichText::new(icon).size(18.0).color(look.color(&t)));
+                if ids.len() > 1 {
+                    ui.label(RichText::new(format!("{} entities", ids.len())).font(theme::medium(14.0)))
+                        .on_hover_text("What is changed here changes in all of them");
+                } else {
+                    self.name(ui, level, id);
                 }
             });
+            if let Some(prefab) = entity.prefab().filter(|_| ids.len() == 1) {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = space::S;
+                    ui.label(widgets::icon(icons::PACKAGE).color(t.kind_group));
+                    ui.add(egui::Label::new(RichText::new(prefab).size(size::SMALL).color(t.text_dim)).truncate())
+                        .on_hover_text("It is made from this prefab, and keeps here only what differs from it");
+                });
+            }
+            let width = ui.available_width();
+            widgets::search(ui, &mut self.search, "Search fields", width);
         });
+        line_under(ui);
+    }
+
+    fn switches(&self, ui: &mut Ui, level: &mut Level, id: Id, ids: &[Id]) {
+        let off = entities::off(&level.doc, id, "Disabled");
+        let mut on = !off.itself;
+        let response = ui.scope(|ui| fields::switch(ui, &mut on));
+        let hint = match (off.itself, off.above) {
+            (true, _) => "Switched off, with everything under it: the game leaves it out until it is switched on",
+            (false, true) => "What it hangs off is switched off, and it with it",
+            _ => "Part of the game. Without the tick it is there, but switched off.",
+        };
+        response.response.on_hover_text(hint);
+        if response.inner {
+            entities::set_off(level, ids, "Disabled", !on);
+        }
+        let hidden = entities::off(&level.doc, id, "Hidden");
+        let icon = if hidden.itself { icons::EYE_SLASH } else { icons::EYE };
+        let hint = match (hidden.itself, hidden.above) {
+            (true, _) => "Hidden in the game: it moves and collides, but isn't drawn",
+            (false, true) => "What it hangs off is hidden, and it with it",
+            _ => "Hide it in the game",
+        };
+        if widgets::icon_button(ui, icon, hidden.itself, hint).clicked() {
+            entities::set_off(level, ids, "Hidden", !hidden.itself);
+        }
+    }
+
+    fn name(&mut self, ui: &mut Ui, level: &mut Level, id: Id) {
+        if self.name.as_ref().is_none_or(|(of, _)| *of != id) {
+            self.name = Some((id, level.doc.label(id)));
+        }
+        let Some((_, name)) = &mut self.name else { return };
+        let edit = TextEdit::singleline(name)
+            .id(ui.scope_id().with("name"))
+            .font(theme::medium(14.0))
+            .margin(Margin::symmetric(8, 4))
+            .event_filter(fields::KEYS)
+            .desired_width(ui.available_width());
+        let edit = ui.add(edit);
+        if fields::escaped(ui, &edit) {
+            level.doc.cancel();
+            self.name = None;
+            return;
+        }
+        // Each letter counts at once, so none is lost whatever comes next.
+        if edit.changed() {
+            entities::rename_live(level, id, name);
+        }
+        if !edit.has_focus() {
+            self.name = None;
+        }
+    }
+
+    /// The fields somebody wants at the top, of those that are here.
+    fn pinned(
+        &mut self,
+        ui: &mut Ui,
+        editor: &mut Editor,
+        level: &mut Level,
+        kept: &mut Kept,
+        asks: &mut Vec<Ask>,
+    ) {
+        if kept.pinned.is_empty() || !self.search.is_empty() {
+            return;
+        }
+        let mut sections = std::mem::take(&mut self.shown.sections);
+        let pins = kept.pinned.clone();
+        let mut here = Vec::new();
+        for (component, path) in &pins {
+            let Some(at) = sections.iter().position(|s| s.name == *component) else {
+                continue;
+            };
+            if resolve(&sections[at].schema, &sections[at].value, path).is_some() {
+                here.push((at, path.as_str()));
+            }
+        }
+        if !here.is_empty() {
+            heading(ui, icons::PUSH_PIN, "Kept at the top");
+            body(ui, |ui| {
+                for (at, path) in here {
+                    let section = &mut sections[at];
+                    let Some((schema, _)) = resolve(&section.schema, &section.value, path) else {
+                        continue;
+                    };
+                    let schema = schema.clone();
+                    let base = section.base.as_ref().and_then(|base| at_path(base, path)).cloned();
+                    let Some(slot) = at_path_mut(&mut section.value, path) else {
+                        continue;
+                    };
+                    let mut env = self.env(&level.doc, editor, kept);
+                    env.mixed.clone_from(&section.mixed);
+                    env.line_up(ui);
+                    let mut field = Field::new(&section.name, &schema, base.as_ref(), &mut env);
+                    field.path = path.to_string();
+                    let changed = ui.push_id(("pinned", at), |ui| fields::show(ui, &mut field, slot)).inner;
+                    let cancel = env.cancel;
+                    asks.append(&mut env.asks);
+                    write_back(level, section, changed, cancel, kept.world_place);
+                }
+            });
+        }
+        self.shown.sections = sections;
+    }
+
+    fn env<'e>(&self, doc: &'e Document, editor: &'e mut Editor, kept: &'e mut Kept) -> Env<'e> {
+        let mut env = Env::new(Some(doc), editor.project.as_ref(), &mut editor.thumbnails, kept);
+        env.size = self.shown.size;
+        env.model.clone_from(&self.shown.model);
+        env
+    }
+
+    /// One component; whether anything of it is shown.
+    #[expect(clippy::too_many_arguments, reason = "what a section can ask for")]
+    fn section(
+        &self,
+        ui: &mut Ui,
+        editor: &mut Editor,
+        level: &mut Level,
+        section: &mut Section,
+        search: &[String],
+        kept: &mut Kept,
+        asks: &mut Vec<Ask>,
+        todo: &mut Option<Do>,
+    ) -> bool {
+        let t = theme(ui);
+        let title = title(&section.name);
+        let low = title.to_lowercase();
+        let by_name = !search.is_empty() && search.iter().all(|word| low.contains(word));
+        if !search.is_empty() && !by_name && !fields::inside(&section.schema, &section.value, search, 0) {
+            return false;
+        }
+        let key = section.name.clone();
+        let mut open = *kept.open.get(&key).unwrap_or(&true);
+        let head = self.section_head(ui, editor, section, &title, open || !search.is_empty(), todo);
+        if head.clicked() {
+            open = !open;
+            kept.open.insert(key, open);
+        }
+        if !open && search.is_empty() {
+            return true;
+        }
+        body(ui, |ui| {
+            if let Some(problem) = &section.problem {
+                note(ui, icons::WARNING, t.warn, problem);
+            }
+            if !section.known {
+                ui.horizontal(|ui| {
+                    note(ui, icons::CODE, t.text_dim, "From code that isn't compiled");
+                    if editor.project.is_some()
+                        && widgets::small_button(ui, "Build")
+                            .on_hover_text("Builds the game and asks it for its components")
+                            .clicked()
+                    {
+                        editor.read_components();
+                    }
+                });
+            }
+            if section.name.starts_with("Transform") {
+                seen_from(ui, level, kept);
+            }
+            let world = kept.world_place;
+            let mut env = self.env(&level.doc, editor, kept);
+            env.code = section.from_game;
+            env.mixed.clone_from(&section.mixed);
+            if !by_name {
+                env.search = search.to_vec();
+            }
+            env.line_up(ui);
+            let changed = fields_of(ui, section, &mut env);
+            let cancel = env.cancel;
+            asks.append(&mut env.asks);
+            write_back(level, section, changed, cancel, world);
+        });
+        true
+    }
+
+    fn section_head(
+        &self,
+        ui: &mut Ui,
+        editor: &Editor,
+        section: &Section,
+        title: &str,
+        open: bool,
+        todo: &mut Option<Do>,
+    ) -> Response {
+        let t = theme(ui);
+        let name = &section.name;
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::hover());
+        let head = ui.interact(rect, ui.scope_id().with(("section", name)), Sense::click_and_drag());
+        let info = egui::WidgetInfo::selected(egui::Role::DisclosureTriangle, true, open, title);
+        head.widget_info(|| info.clone());
+        let hot = ui.rect_contains_pointer(rect);
+        let fill = if hot || head.has_focus() { t.hover } else { t.raised };
+        ui.painter().rect_filled(rect, CornerRadius::ZERO, fill);
         ui.painter()
-            .hline(ui.max_rect().x_range(), ui.cursor().top(), Stroke::new(1.0, t.line));
+            .hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, t.panel));
+        let at = |x: f32| pos2(rect.left() + x, rect.center().y);
+        let middle = Align2::CENTER_CENTER;
+        let caret = if open { icons::CARET_DOWN } else { icons::CARET_RIGHT };
+        let small = theme::regular(size::SMALL);
+        ui.painter().text(at(14.0), middle, caret, small, t.text_faint);
+        let color = if section.from_game { t.accent } else { t.text_dim };
+        let font = theme::regular(size::ICON);
+        ui.painter()
+            .text(at(33.0), middle, icon(section), font.clone(), color);
+        let left = at(48.0);
+        let text = ui
+            .painter()
+            .text(left, Align2::LEFT_CENTER, title, theme::medium(size::BODY), t.text);
+        if section.problem.is_some() || !section.known {
+            let at = pos2(text.right() + 14.0, rect.center().y);
+            ui.painter()
+                .text(at, middle, icons::WARNING, theme::regular(size::BODY), t.warn);
+        }
+
+        // Dragged to another place among the sections.
+        if head.drag_started() {
+            head.dnd_set_drag_payload(DraggedSection(name.clone()));
+        }
+        if head.dragged() {
+            ui.set_cursor_icon(CursorIcon::Grabbing);
+        }
+        if head.dnd_hover_payload::<DraggedSection>().is_some_and(|d| d.0 != *name) {
+            ui.painter()
+                .hline(rect.x_range(), rect.top() + 1.0, Stroke::new(2.0, t.accent));
+        }
+        if let Some(dragged) = head.dnd_release_payload::<DraggedSection>()
+            && dragged.0 != *name
+        {
+            *todo = Some(Do::Move(dragged.0.clone(), name.clone()));
+        }
+
+        let menu = Rect::from_center_size(pos2(rect.right() - 18.0, rect.center().y), Vec2::splat(24.0));
+        let mut corner = ui.new_child(egui::UiBuilder::new().max_rect(menu).id_salt(("dots", name)));
+        let dots = widgets::icon_button(&mut corner, icons::DOTS_THREE, false, "");
+        let info = egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Menu of {title}"));
+        dots.widget_info(|| info.clone());
+        let changed = section.base.as_ref().is_some_and(|b| fields::differs(b, &section.value));
+        if changed && (hot || dots.has_focus()) {
+            let back = menu.translate(Vec2::new(-26.0, 0.0));
+            let mut corner = ui.new_child(egui::UiBuilder::new().max_rect(back).id_salt(("reset", name)));
+            let hint = "Back to the defaults";
+            if widgets::icon_button(&mut corner, icons::ARROW_COUNTER_CLOCKWISE, false, hint).clicked() {
+                *todo = Some(Do::Reset(name.clone()));
+            }
+        }
+        let clip = copied(editor).is_some_and(|(of, _)| of == *name);
+        let mut items = |ui: &mut Ui| section_menu(ui, name, changed, clip, todo);
+        Popup::menu(&dots).show(&mut items);
+        head.context_menu(&mut items);
+        head
+    }
+
+    /// Says which components only some of the selected have.
+    fn some_have(&self, ui: &mut Ui, level: &Level) {
+        if self.shown.some.is_empty() {
+            return;
+        }
+        let t = theme(ui);
+        ui.add_space(space::M);
+        body(ui, |ui| {
+            ui.label(RichText::new("Only some of them have").size(size::SMALL).color(t.text_faint));
+            let count = level.selection.len();
+            for (name, have) in &self.shown.some {
+                let text = format!("{}   {have} of {count}", title(name));
+                ui.label(RichText::new(text).color(t.text_dim));
+            }
+        });
+    }
+
+    fn do_it(&mut self, editor: &mut Editor, level: &mut Level, todo: Do) {
+        let ids = level.selection.ids().to_vec();
+        match todo {
+            Do::Remove(name) => level.doc.edit(format!("Remove {}", title(&name)), |tx| {
+                for &id in &ids {
+                    tx.remove(id, &name);
+                }
+            }),
+            Do::Reset(name) => {
+                let Some(id) = level.selection.primary() else { return };
+                let value = entities::new_component(level, &editor.catalog, id, &name);
+                let world = editor.workspace.fields.world_place;
+                level.doc.edit(format!("Reset {}", title(&name)), |tx| {
+                    for &id in &ids {
+                        write(tx, id, &name, value.clone(), world);
+                    }
+                });
+            }
+            Do::Copy(name) => {
+                let Some(id) = level.selection.primary() else { return };
+                if let Some(text) = entities::copy_component(&level.doc, id, &name) {
+                    editor.ctx.copy_text(text.clone());
+                    editor.copied = Some(text);
+                }
+            }
+            Do::Paste => {
+                if let Some(text) = editor.copied.clone() {
+                    entities::paste(level, &editor.catalog, &text);
+                }
+            }
+            Do::Move(from, to) => {
+                let kept = &mut editor.workspace.fields.order;
+                let mut order: Vec<String> = self.shown.sections.iter().map(|s| s.name.clone()).collect();
+                let was = order.iter().position(|n| *n == from);
+                let goal = order.iter().position(|n| *n == to);
+                if let (Some(was), Some(goal)) = (was, goal) {
+                    let moved = order.remove(was);
+                    order.insert(if was < goal { goal - 1 } else { goal }, moved);
+                }
+                // Those that aren't here keep their places after them.
+                order.extend(kept.iter().filter(|n| !order.contains(n)).cloned().collect::<Vec<_>>());
+                *kept = order;
+                self.shown.made = None;
+            }
+        }
+    }
+
+    /// What the panel shows while nothing is selected: the level itself.
+    fn level(&mut self, ui: &mut Ui, editor: &mut Editor, level: &mut Level) {
+        let t = theme(ui);
+        Frame::new().inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = space::S;
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(icons::MAP_TRIFOLD).size(18.0).color(t.text_dim));
+                ui.label(RichText::new(words(level.title())).font(theme::medium(14.0)));
+            });
+            let count = match level.doc.len() {
+                0 => "Nothing in it yet".to_string(),
+                1 => "1 entity".to_string(),
+                n => format!("{n} entities"),
+            };
+            ui.label(RichText::new(count).size(size::SMALL).color(t.text_dim));
+        });
+        line_under(ui);
+        let resources = level.doc.resources().clone();
+        if resources.is_empty() {
+            let text = "Click an entity in the view or in the hierarchy to change it here.";
+            widgets::empty(ui, icons::CURSOR_CLICK, "Nothing selected", text, |_| {});
+            return;
+        }
+        let mut kept = std::mem::take(&mut editor.workspace.fields);
+        let mut asks = Vec::new();
+        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for (name, value) in &resources {
+                let known = editor.catalog.resource(name).cloned();
+                heading(ui, icons::GEAR, &title(name));
+                body(ui, |ui| {
+                    let base = known.as_ref().and_then(|c| c.default.clone());
+                    let mut whole = known.as_ref().map_or_else(|| value.clone(), |c| c.filled(value));
+                    let schema = known.and_then(|c| c.schema).unwrap_or_else(|| guess(&whole));
+                    let mut env = self.env(&level.doc, editor, &mut kept);
+                    env.line_up(ui);
+                    let mut field = Field::new(name, &schema, base.as_ref(), &mut env);
+                    let changed = ui.push_id(name, |ui| fields::rows(ui, &mut field, &mut whole)).inner;
+                    let cancel = env.cancel;
+                    asks.append(&mut env.asks);
+                    if cancel {
+                        level.doc.cancel();
+                    } else if changed {
+                        let mut key = DefaultHasher::new();
+                        ("resource", name).hash(&mut key);
+                        let label = format!("Change {}", title(name));
+                        level
+                            .doc
+                            .edit_merged(label, key.finish(), |tx| tx.set_resource(name, Some(whole)));
+                    }
+                });
+            }
+        });
+        editor.workspace.fields = kept;
+        answer(editor, level, asks);
+    }
+}
+
+fn search_words(search: &str) -> Vec<String> {
+    search.split_whitespace().map(str::to_lowercase).collect()
+}
+
+fn nothing_found(ui: &mut Ui, search: &str) {
+    let t = theme(ui);
+    ui.vertical_centered(|ui| {
+        ui.label(RichText::new(format!("No field has “{}” in it", search.trim())).color(t.text_faint));
+    });
+}
+
+fn line_under(ui: &Ui) {
+    let t = theme(ui);
+    ui.painter()
+        .hline(ui.max_rect().x_range(), ui.cursor().top(), Stroke::new(1.0, t.line));
+}
+
+/// The name of a part that can't be folded.
+fn heading(ui: &mut Ui, icon: &str, text: &str) {
+    let t = theme(ui);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 26.0), Sense::hover());
+    ui.painter().rect_filled(rect, CornerRadius::ZERO, t.raised);
+    let at = |x: f32| pos2(rect.left() + x, rect.center().y);
+    let font = theme::regular(size::BODY);
+    ui.painter()
+        .text(at(17.0), Align2::CENTER_CENTER, icon, font, t.text_faint);
+    let font = theme::medium(size::SMALL);
+    ui.painter()
+        .text(at(30.0), Align2::LEFT_CENTER, text, font, t.text_dim);
+}
+
+/// The place for the fields of a section.
+fn body(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    let margin = Margin {
+        left: 6,
+        right: 10,
+        top: 6,
+        bottom: 9,
+    };
+    Frame::new().inner_margin(margin).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 5.0;
+        ui.set_width(ui.available_width());
+        add(ui);
+    });
+}
+
+/// A line that says something about a component.
+fn note(ui: &mut Ui, icon: &str, color: egui::Color32, text: &str) {
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.add_space(8.0);
+        ui.label(RichText::new(icon).size(size::BODY).color(color));
+        ui.add(egui::Label::new(RichText::new(text).size(size::SMALL).color(color)).wrap());
+    });
+}
+
+/// Which place the numbers of something attached mean, and the other one.
+fn seen_from(ui: &mut Ui, level: &Level, kept: &mut Kept) {
+    let Some(parent) = level
+        .selection
+        .primary()
+        .and_then(|id| level.doc.entity(id)?.parent())
+        .filter(|&up| level.doc.entity(up).is_some())
+    else {
+        return;
+    };
+    let t = theme(ui);
+    let label = level.doc.label(parent);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = space::S;
+        ui.add_space(14.0);
+        let text = if kept.world_place { "In the world".to_string() } else { format!("Seen from {label}") };
+        let other = if kept.world_place { "From its parent" } else { "In the world" };
+        let room = ui.available_width() - 100.0;
+        let text = RichText::new(text).size(size::SMALL).color(t.text_faint);
+        ui.allocate_ui_with_layout(Vec2::new(room, space::ROW - 4.0), Layout::left_to_right(Align::Center), |ui| {
+            ui.set_min_width(room);
+            ui.add(egui::Label::new(text).truncate());
+        });
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if widgets::small_button(ui, other)
+                .on_hover_text("Shows its place the other way; it stays where it is")
+                .clicked()
+            {
+                kept.world_place = !kept.world_place;
+            }
+        });
+    });
+}
+
+fn section_menu(ui: &mut Ui, name: &str, changed: bool, clip: bool, todo: &mut Option<Do>) {
+    let fixed = name.starts_with("Transform");
+    let mut item = |ui: &mut Ui, icon: &str, text: &str, on: bool, what: Do| {
+        if widgets::menu_item(ui, icon, text, None, on).clicked() {
+            *todo = Some(what);
+            ui.close();
+        }
+    };
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let own = || name.to_string();
+    item(ui, icons::COPY, "Copy Component", true, Do::Copy(own()));
+    item(ui, icons::CLIPBOARD, "Paste Values", clip, Do::Paste);
+    item(ui, icons::ARROW_COUNTER_CLOCKWISE, "Reset to Defaults", changed, Do::Reset(own()));
+    ui.separator();
+    item(ui, icons::TRASH, "Remove", !fixed, Do::Remove(own()));
+}
+
+fn add_buttons(ui: &mut Ui, editor: &mut Editor, level: &Level, todo: &mut Option<Do>) {
+    ui.vertical_centered(|ui| {
+        ui.spacing_mut().item_spacing.y = 6.0;
+        if widgets::button(ui, icons::PLUS, "Add component").clicked() {
+            editor.request(Request::Command("entity.add_component"));
+        }
+        let clip = copied(editor).map(|(name, _)| name);
+        let lacks = |name: &String| {
+            let mut ids = level.selection.ids().iter();
+            ids.any(|&id| level.doc.component(id, name).is_none())
+        };
+        if let Some(name) = clip.filter(lacks)
+            && widgets::button(ui, icons::CLIPBOARD, &format!("Paste {}", title(&name))).clicked()
+        {
+            *todo = Some(Do::Paste);
+        }
+    });
+}
+
+/// Does what the fields asked for.
+fn answer(editor: &mut Editor, level: &mut Level, asks: Vec<Ask>) {
+    for ask in asks {
+        match ask {
+            Ask::Go(id) => {
+                if level.doc.entity(id).is_some() {
+                    level.selection.set([id]);
+                }
+            }
+            Ask::Show(name) => {
+                super::files::show(&editor.ctx, &name);
+                editor.request(Request::Panel("files"));
+            }
+            Ask::Code(name) => {
+                let source = editor.project.as_ref().map(|p| p.root.join("src"));
+                let found = source.and_then(|folder| code::find(&folder, &name));
+                let done = match found {
+                    Some((file, line)) => code::open(&file)
+                        .map(|()| format!("{name} is in line {line}"))
+                        .map_err(|e| format!("Can't open the code: {e}")),
+                    None => Err(format!("Found no {name} in the game's code")),
+                };
+                match done {
+                    Ok(text) => editor.toast(Weight::Info, text),
+                    Err(text) => editor.toast(Weight::Error, text),
+                }
+            }
+            Ask::Say(text) => editor.toast(Weight::Info, text),
+        }
+    }
+}
+
+// Reading ------------------------------------------------------------------
+
+impl Shown {
+    /// Reads what the selected entities have, if it isn't what was read.
+    fn read(&mut self, editor: &Editor, level: &mut Level, id: Id) {
+        let stage = level.stage_now();
+        let now = Made {
+            level: level.name.clone(),
+            revision: level.doc.revision(),
+            ids: level.selection.ids().to_vec(),
+            world_place: editor.workspace.fields.world_place,
+            catalog: editor.catalog.version(),
+            loading: stage.is_some_and(|s| s.progress().is_some()),
+            problems: stage.map_or(0, |s| s.problems().count()),
+            order: editor.workspace.fields.order.len(),
+        };
+        let same = self.made.as_ref() == Some(&now);
+        if same && self.settled {
+            return;
+        }
+        self.settled = same;
+        let ids = now.ids.clone();
+        let world = now.world_place;
+        self.made = Some(now);
+        (self.size, self.model) = entities::size_of(level, id);
+        let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+        for &other in &ids {
+            let Some(entity) = level.doc.entity(other) else { continue };
+            for name in entity.components.keys().filter(|name| !INTERNAL.contains(&name.as_str())) {
+                match counts.get_mut(name) {
+                    Some(count) => *count += 1,
+                    None => {
+                        counts.insert(name.clone(), 1);
+                    }
+                }
+            }
+        }
+        let all = |count: usize| count == ids.len();
+        self.some = counts
+            .iter()
+            .filter(|(_, count)| !all(**count))
+            .map(|(name, count)| (name.clone(), *count))
+            .collect();
+        let order = &editor.workspace.fields.order;
+        let mut names: Vec<String> = counts.into_iter().filter(|(_, n)| all(*n)).map(|(name, _)| name).collect();
+        names.sort_by_key(|name| {
+            let placed = order.iter().position(|o| o == name).unwrap_or(usize::MAX);
+            (placed, rank(&editor.catalog, name), name.clone())
+        });
+        self.sections = names
+            .into_iter()
+            .map(|name| Section::read(&editor.catalog, level, &ids, id, name, world))
+            .collect();
+    }
+}
+
+impl Section {
+    fn read(catalog: &Catalog, level: &mut Level, ids: &[Id], id: Id, name: String, world: bool) -> Self {
+        let value = whole(catalog, level, id, &name, world);
+        let known = catalog.get(&name);
+        let schema = known.and_then(|c| c.schema.clone()).unwrap_or_else(|| guess(&value));
+        let mut mixed = BTreeSet::new();
+        if ids.len() > 1 {
+            let of = |id: Id| place(&level.doc, id, &name, world).or_else(|| level.doc.component(id, &name).cloned());
+            let mine = catalog.filled(&name, &of(id).unwrap_or(Value::Null));
+            for &other in ids {
+                let raw = level.doc.component(other, &name);
+                if other == id || (raw == level.doc.component(id, &name) && !name.starts_with("Transform")) {
+                    continue;
+                }
+                let theirs = catalog.filled(&name, &of(other).unwrap_or(Value::Null));
+                find_mixed(&mut String::new(), &mine, &theirs, &mut mixed);
+            }
+        }
+        Self {
+            before: value.clone(),
+            value,
+            schema,
+            base: known.and_then(|c| c.default.clone()),
+            mixed,
+            problem: level.stage_now().and_then(|s| s.problem(id, &name)).map(str::to_string),
+            known: known.is_some(),
+            from_game: known.is_some_and(|c| c.from_game),
+            name,
+        }
+    }
+}
+
+/// Notes the paths at which two values differ.
+fn find_mixed(path: &mut String, a: &Value, b: &Value, out: &mut BTreeSet<String>) {
+    if a == b || out.contains(path.as_str()) {
+        return;
+    }
+    let long = path.len();
+    let mut go = |path: &mut String, key: &str, a: &Value, b: &Value| {
+        if !path.is_empty() {
+            path.push('.');
+        }
+        path.push_str(key);
+        find_mixed(path, a, b, out);
+        path.truncate(long);
+    };
+    match (a, b) {
+        (Value::Object(a), Value::Object(b)) if a.keys().eq(b.keys()) => {
+            for (key, value) in a {
+                go(path, key, value, &b[key]);
+            }
+        }
+        (Value::Array(a), Value::Array(b)) if a.len() == b.len() && a.len() <= 4 => {
+            for (i, (a, b)) in a.iter().zip(b).enumerate() {
+                go(path, &i.to_string(), a, b);
+            }
+        }
+        _ => {
+            out.insert(path.clone());
+        }
     }
 }
 
 /// Where a component comes in the list: where the entity is, what it
 /// shows, the game's own, the rest.
-fn rank(editor: &Editor, name: &str) -> usize {
+fn rank(catalog: &Catalog, name: &str) -> usize {
     match name {
         "Transform2D" | "Transform3D" => 0,
         "Sprite" | "Model" => 1,
-        _ if editor.catalog.get(name).is_some_and(|c| c.from_game) => 2,
+        _ if catalog.get(name).is_some_and(|c| c.from_game) => 2,
         _ => 3,
     }
 }
 
+/// What a component is called: which of the two worlds it is in is plain
+/// from the entity.
 fn title(name: &str) -> String {
-    match name {
-        "Transform2D" | "Transform3D" => "Transform".to_string(),
-        name => words(name),
-    }
+    words(name.strip_suffix("2D").or_else(|| name.strip_suffix("3D")).unwrap_or(name))
 }
 
-fn icon(editor: &Editor, name: &str) -> &'static str {
-    match name {
+fn icon(section: &Section) -> &'static str {
+    let has = |part: &str| section.name.contains(part);
+    match section.name.as_str() {
         "Transform2D" | "Transform3D" => icons::ARROWS_OUT_CARDINAL,
         "Sprite" => icons::IMAGE,
         "Model" => icons::CUBE,
-        _ if name.contains("Light") => icons::LIGHTBULB,
-        _ if name.contains("Particle") => icons::SPARKLE,
-        _ if name.contains("Collider") => icons::BOUNDING_BOX,
-        _ if name.contains("Animation") => icons::FILM_STRIP,
-        _ if editor.catalog.get(name).is_some_and(|c| c.from_game) => icons::GAME_CONTROLLER,
+        _ if section.from_game => icons::GAME_CONTROLLER,
+        _ if has("Light") => icons::LIGHTBULB,
+        _ if has("Particle") => icons::SPARKLE,
+        _ if has("Collider") => icons::BOUNDING_BOX,
+        _ if has("Animat") => icons::FILM_STRIP,
+        _ if has("Material") => icons::PALETTE,
+        _ if has("Sound") || has("Audio") => icons::SPEAKER_HIGH,
+        _ if has("Joint") || has("Attach") => icons::LINK,
+        _ if has("RigidBody") || has("Velocity") => icons::GAUGE,
+        _ if has("Layers") => icons::STACK,
         _ => icons::PUZZLE_PIECE,
     }
 }
 
-fn section(ui: &mut Ui, editor: &mut Editor, level: &mut Level, ids: &[Id], id: Id, name: &str, ask: &mut Option<Ask>) {
-    let t = theme(ui);
-    let state = ui.make_persistent_id(("section", name));
-    let mut open = ui.data(|d| d.get_temp::<bool>(state).unwrap_or(true));
-    let (rect, head) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::click());
-    let heading = title(name);
-    let info = egui::WidgetInfo::selected(egui::Role::DisclosureTriangle, true, open, &heading);
-    head.widget_info(|| info.clone());
-    let fill = if head.hovered() { t.hover } else { t.raised };
-    ui.painter().rect_filled(rect, CornerRadius::ZERO, fill);
-    ui.painter()
-        .hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, t.panel));
-    let at = |x: f32| egui::pos2(rect.left() + x, rect.center().y);
-    let caret = if open { icons::CARET_DOWN } else { icons::CARET_RIGHT };
-    ui.painter().text(
-        at(14.0),
-        Align2::CENTER_CENTER,
-        caret,
-        theme::regular(size::SMALL),
-        t.text_faint,
-    );
-    let from_game = editor.catalog.get(name).is_some_and(|c| c.from_game);
-    let color = if from_game { t.accent } else { t.text_dim };
-    ui.painter().text(
-        at(33.0),
-        Align2::CENTER_CENTER,
-        icon(editor, name),
-        theme::regular(size::ICON),
-        color,
-    );
-    let text = ui.painter().text(
-        at(48.0),
-        Align2::LEFT_CENTER,
-        &heading,
-        theme::medium(size::BODY),
-        t.text,
-    );
-    let known = editor.catalog.get(name).is_some();
-    let problem = level.stage_now().and_then(|s| s.problem(id, name)).map(str::to_string);
-    let problem =
-        problem.or_else(|| (!known).then(|| "Neither the engine nor the game knows this component.".to_string()));
-    if let Some(problem) = problem {
-        let mark = Rect::from_center_size(egui::pos2(text.right() + 14.0, rect.center().y), Vec2::splat(18.0));
-        ui.painter().text(
-            mark.center(),
-            Align2::CENTER_CENTER,
-            icons::WARNING,
-            theme::regular(size::BODY),
-            t.warn,
-        );
-        ui.interact(mark, state.with("problem"), Sense::hover())
-            .on_hover_text(problem);
-    }
-    let menu = Rect::from_center_size(egui::pos2(rect.right() - 18.0, rect.center().y), Vec2::splat(24.0));
-    let mut corner = ui.new_child(egui::UiBuilder::new().max_rect(menu));
-    let dots = widgets::icon_button(&mut corner, icons::DOTS_THREE, false, "");
-    let fixed = name.starts_with("Transform");
-    egui::Popup::menu(&dots).show(|ui| {
-        if widgets::menu_item(ui, icons::ARROW_COUNTER_CLOCKWISE, "Reset", None, true).clicked() {
-            *ask = Some(Ask::Reset(name.to_string()));
-            ui.close();
-        }
-        if widgets::menu_item(ui, icons::COPY, "Copy as Text", None, true).clicked() {
-            if let Some(value) = level.doc.component(id, name) {
-                ui.ctx().copy_text(crate::json::write(value));
-            }
-            ui.close();
-        }
-        if widgets::menu_item(ui, icons::TRASH, "Remove", None, !fixed).clicked() {
-            *ask = Some(Ask::Remove(name.to_string()));
-            ui.close();
-        }
-    });
-    if head.clicked() {
-        open = !open;
-        ui.data_mut(|d| d.insert_temp(state, open));
-    }
-    if open {
-        Frame::new()
-            .inner_margin(Margin {
-                left: 12,
-                right: 10,
-                top: 7,
-                bottom: 9,
-            })
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = space::S;
-                ui.set_width(ui.available_width());
-                body(ui, editor, level, ids, id, name);
-            });
+/// The place of something attached, in the world or from its parent; `None`
+/// for other components, and for what isn't attached.
+fn place(doc: &Document, id: Id, name: &str, world: bool) -> Option<Value> {
+    match name {
+        "Transform2D" if world => transform::world_2d(doc, id).map(|at| transform::write_2d(&at)),
+        "Transform3D" if world => transform::world_3d(doc, id).map(|at| transform::write_3d(&at)),
+        "Transform2D" => transform::local_2d(doc, id).map(|at| transform::write_2d(&at)),
+        "Transform3D" => transform::local_3d(doc, id).map(|at| transform::write_3d(&at)),
+        _ => None,
     }
 }
 
 /// The whole value of a component: what the file says over what the
 /// engine makes of the rest.
-fn whole(editor: &Editor, level: &mut Level, id: Id, name: &str) -> Value {
-    let saved = level.doc.component(id, name).cloned().unwrap_or(Value::Null);
-    if name == "Transform2D"
-        && let Some(at) = transform::world_2d(&level.doc, id)
-    {
-        return transform::write_2d(&at);
+fn whole(catalog: &Catalog, level: &mut Level, id: Id, name: &str, world: bool) -> Value {
+    if let Some(place) = place(&level.doc, id, name, world) {
+        return place;
     }
-    if name == "Transform3D"
-        && let Some(at) = transform::world_3d(&level.doc, id)
-    {
-        return transform::write_3d(&at);
+    let saved = level.doc.component(id, name).cloned().unwrap_or(Value::Null);
+    if saved.is_null() && catalog.get(name).is_some_and(|c| c.default.is_none()) {
+        return saved;
     }
     let (_, _, stage) = level.parts();
     match stage.and_then(|stage| stage.value(id, name)) {
         Some(whole) => over(whole, &saved),
-        None => editor.catalog.filled(name, &saved),
+        None => catalog.filled(name, &saved),
     }
 }
 
 fn over(mut base: Value, top: &Value) -> Value {
     match (&mut base, top) {
+        // Another shape than the engine still has: nothing of the old one
+        // is left.
+        (Value::Object(old), Value::Object(top))
+            if top.len() == 1 && old.len() == 1 && old.keys().ne(top.keys()) =>
+        {
+            return Value::Object(top.clone());
+        }
         (Value::Object(base), Value::Object(top)) => {
             for (key, value) in top {
                 let merged = match base.remove(key) {
@@ -316,52 +939,72 @@ fn over(mut base: Value, top: &Value) -> Value {
     base
 }
 
-fn body(ui: &mut Ui, editor: &mut Editor, level: &mut Level, ids: &[Id], id: Id, name: &str) {
+// Fields -------------------------------------------------------------------
+
+/// Shows the fields of a component; whether one changed.
+fn fields_of(ui: &mut Ui, section: &mut Section, env: &mut Env) -> bool {
     let t = theme(ui);
-    let before = whole(editor, level, id, name);
-    let schema = match editor.catalog.get(name).and_then(|c| c.schema.clone()) {
-        Some(schema) => schema,
-        None => guess(&before),
-    };
-    let mut value = before.clone();
-    let mut field = Field {
-        component: name,
-        path: String::new(),
-        schema: &schema,
-        doc: &level.doc,
-        project: editor.project.as_ref(),
-        thumbnails: &mut editor.thumbnails,
-    };
-    let mut changed = false;
-    if schema["properties"].is_object() || value.is_object() {
-        for (part, schema) in fields::parts(&schema, &value) {
-            let mut inside = value.get(&part).cloned().unwrap_or(Value::Null);
-            let saved = |id: Id| level.doc.component(id, name).and_then(|v| v.get(&part));
-            let mixed = ids.iter().any(|&other| saved(other) != saved(id));
-            if fields::show(ui, &mut field.part(&part, &schema), &mut inside, mixed) {
-                value[part.as_str()] = inside;
-                changed = true;
-            }
-        }
-    } else if value.is_null() || schema["type"] == "null" {
-        ui.label(
-            RichText::new("Nothing to set: having it is enough.")
-                .size(size::SMALL)
-                .color(t.text_faint),
-        );
-    } else {
-        // A component that is a single value, such as a number.
-        let mut only = field.part("value", &schema);
-        changed = fields::show(ui, &mut only, &mut value, false);
+    let schema = &section.schema;
+    let value = &mut section.value;
+    let mut field = Field::new(&section.name, schema, section.base.as_ref(), env);
+    let fields = schema["properties"].as_object();
+    let nothing = schema["type"] == "null"
+        || fields.is_some_and(Map::is_empty)
+        || (value.is_null() && fields.is_none() && schema["type"].is_null() && schema["anyOf"].is_null());
+    if nothing {
+        ui.horizontal(|ui| {
+            ui.add_space(14.0);
+            let text = "Nothing to set: having it is enough.";
+            ui.label(RichText::new(text).size(size::SMALL).color(t.text_faint));
+        });
+        return false;
     }
-    if changed {
-        change(level, ids, name, &before, &value);
+    if (fields.is_some() && !crate::schema::is_color(schema)) || value.is_object() && schema["anyOf"].is_null() {
+        return fields::rows(ui, &mut field, value);
+    }
+    // A component that is a single value: a number, a choice.
+    field.label = Some("Value".into());
+    fields::show(ui, &mut field, value)
+}
+
+/// The schema and the value at `path`, if both are there.
+fn resolve<'v>(schema: &'v Value, value: &'v Value, path: &str) -> Option<(&'v Value, &'v Value)> {
+    let (mut schema, mut value) = (schema, value);
+    for part in path.split('.') {
+        if let Some(options) = schema["anyOf"].as_array() {
+            schema = options.iter().find(|o| crate::schema::accepts(o, value))?;
+        }
+        schema = schema["properties"].get(part)?;
+        value = value.get(part)?;
+    }
+    Some((schema, value))
+}
+
+fn at_path<'v>(value: &'v Value, path: &str) -> Option<&'v Value> {
+    path.split('.').try_fold(value, |value, part| value.get(part))
+}
+
+fn at_path_mut<'v>(value: &'v mut Value, path: &str) -> Option<&'v mut Value> {
+    path.split('.').try_fold(value, |value, part| value.get_mut(part))
+}
+
+// Writing ------------------------------------------------------------------
+
+/// Puts what the widgets made of a section into the document.
+fn write_back(level: &mut Level, section: &mut Section, changed: bool, cancel: bool, world: bool) {
+    if cancel {
+        level.doc.cancel();
+        section.value = section.before.clone();
+    } else if changed {
+        let ids = level.selection.ids().to_vec();
+        change(level, &ids, &section.name, &section.before, &section.value, world);
+        section.before = section.value.clone();
     }
 }
 
 /// Makes the change from `before` to `after` in every entity of `ids`,
 /// leaving alone what it didn't touch.
-fn change(level: &mut Level, ids: &[Id], name: &str, before: &Value, after: &Value) {
+fn change(level: &mut Level, ids: &[Id], name: &str, before: &Value, after: &Value, world: bool) {
     let mut key = DefaultHasher::new();
     let what = differing(before, after);
     (ids, name, what.first().map(|(path, ..)| path)).hash(&mut key);
@@ -369,33 +1012,28 @@ fn change(level: &mut Level, ids: &[Id], name: &str, before: &Value, after: &Val
         Some((path, ..)) if !path.is_empty() => format!("Set {}", words(&path[0]).to_lowercase()),
         _ => format!("Change {}", title(name)),
     };
-    let world = name.starts_with("Transform");
     level.doc.edit_merged(label, key.finish(), |tx| {
         for &id in ids {
-            // Of an attached entity, the place in the world is shown.
-            let mut value = match name {
-                "Transform2D" => transform::world_2d(tx.doc(), id).map(|at| transform::write_2d(&at)),
-                "Transform3D" => transform::world_3d(tx.doc(), id).map(|at| transform::write_3d(&at)),
-                _ => tx.doc().component(id, name).cloned(),
-            }
-            .unwrap_or(Value::Null);
+            let now = place(tx.doc(), id, name, world).or_else(|| tx.doc().component(id, name).cloned());
+            let mut value = now.unwrap_or(Value::Null);
             for (path, from, to) in &what {
                 put(&mut value, path, from, to);
             }
-            if world {
-                write(tx, id, name, value);
-            } else {
-                tx.set(id, name, value);
-            }
+            write(tx, id, name, value, world);
         }
     });
 }
 
 /// Sets component `name`; a transform through the entity's attachment.
-fn write(tx: &mut crate::document::Tx, id: Id, name: &str, value: Value) {
+fn write(tx: &mut Tx, id: Id, name: &str, value: Value, world: bool) {
+    let attached = tx.doc().entity(id).is_some_and(|e| e.parent().is_some());
     match name {
-        "Transform2D" => transform::place_2d(tx, id, &transform::read_2d(&value)),
-        "Transform3D" => transform::place_3d(tx, id, &transform::read_3d(&value)),
+        // Kept as it is otherwise: also what the editor doesn't know.
+        _ if !attached => tx.set(id, name, value),
+        "Transform2D" if world => transform::place_2d(tx, id, &transform::read_2d(&value)),
+        "Transform3D" if world => transform::place_3d(tx, id, &transform::read_3d(&value)),
+        "Transform2D" => transform::place_local_2d(tx, id, &transform::read_2d(&value)),
+        "Transform3D" => transform::place_local_3d(tx, id, &transform::read_3d(&value)),
         _ => tx.set(id, name, value),
     }
 }
@@ -464,5 +1102,22 @@ mod tests {
             other,
             json!({ "position": [9.0, 6.0], "color": { "g": 0.1 }, "mine": true })
         );
+    }
+
+    #[test]
+    fn another_shape_leaves_nothing_of_the_last_one() {
+        let engine = json!({ "shape": { "Circle": { "radius": 1.0 } }, "sensor": false });
+        let saved = json!({ "shape": { "Rect": { "size": [1.0, 2.0] } } });
+        let whole = json!({ "shape": { "Rect": { "size": [1.0, 2.0] } }, "sensor": false });
+        assert_eq!(over(engine, &saved), whole);
+    }
+
+    #[test]
+    fn where_entities_differ_is_found_down_to_the_number() {
+        let mut out = BTreeSet::new();
+        let a = json!({ "at": [1, 2], "color": { "r": 1, "g": 1 }, "same": 3 });
+        let b = json!({ "at": [1, 5], "color": { "r": 1, "g": 0 }, "same": 3 });
+        find_mixed(&mut String::new(), &a, &b, &mut out);
+        assert_eq!(out.into_iter().collect::<Vec<_>>(), ["at.1", "color.g"]);
     }
 }

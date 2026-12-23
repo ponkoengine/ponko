@@ -191,7 +191,42 @@ fn list(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
         ui.data_mut(|d| d.insert_temp(id, state));
     }
     if open && let Value::Array(items) = value {
-        changed |= inset(ui, field, |ui, field| list_rows(ui, id, field, items));
+        changed |= inset(ui, field, |ui, field| {
+            if !is_free(field.schema) && items.len() <= 16 {
+                named_rows(ui, field, items)
+            } else {
+                list_rows(ui, id, field, items)
+            }
+        });
+    }
+    changed
+}
+
+/// What the places of a list of fixed length are called.
+fn place_name(field: &Field, i: usize) -> String {
+    // The six ways a body can move against another.
+    const WAYS: [&str; 6] = ["Move X", "Move Y", "Move Z", "Turn X", "Turn Y", "Turn Z"];
+    if let Some(name) = field.schema["x-ponko-names"][i].as_str() {
+        return name.to_string();
+    }
+    match WAYS.get(i) {
+        Some(way) if field.component == "Joint3D" => (*way).to_string(),
+        _ => (i + 1).to_string(),
+    }
+}
+
+/// The rows of a short list that always has the same number of them: each
+/// is a field like any other.
+fn named_rows(ui: &mut Ui, field: &mut Field, items: &mut [Value]) -> bool {
+    let schema = field.schema;
+    let mut changed = false;
+    ui.spacing_mut().item_spacing.y = space::S;
+    for (i, item) in items.iter_mut().enumerate() {
+        let name = place_name(field, i);
+        let item_schema = item_schema(schema, i, item);
+        let mut part = field.part(&(i + 1).to_string(), &item_schema);
+        part.label = Some(name);
+        changed |= show(ui, &mut part, item);
     }
     changed
 }
@@ -411,7 +446,7 @@ fn handle(ui: &mut Ui, list: Id, i: usize, ask: &mut Option<Do>) {
             ..EventFilter::default()
         };
         ui.memory_mut(|m| m.set_focus_lock_filter(response.id, keys));
-        let mut pressed = |key| ui.input_mut(|input| input.consume_key(Modifiers::NONE, key));
+        let pressed = |key| ui.input_mut(|input| input.consume_key(Modifiers::NONE, key));
         if pressed(Key::ArrowUp) && i > 0 {
             *ask = Some(Do::Move(i, i - 1));
         } else if pressed(Key::ArrowDown) {

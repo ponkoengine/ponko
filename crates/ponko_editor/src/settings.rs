@@ -38,6 +38,7 @@ pub struct Settings {
 pub struct Workspace {
     pub dock: Option<egui_dock::DockState<Tab>>,
     pub cameras: BTreeMap<String, Camera>,
+    pub fields: crate::fields::Kept,
 }
 
 /// The folder of the editor's files: `$PONKO_CONFIG_DIR/editor`, or the
