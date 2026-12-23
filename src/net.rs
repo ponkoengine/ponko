@@ -1453,8 +1453,9 @@ impl Lockstep {
                 // camera, models, streamed tiles) in the world check.
                 error.push_str(
                     "; if those components are each peer's own view rather than the simulation, \
-                     keep the simulation in the game's own state and give every peer \
-                     Lockstep::game_state_only (the guide's \"Each peer's own view\")",
+                     spawn their entities with World::spawn_derived, or keep the simulation in the \
+                     game's own state and give every peer Lockstep::game_state_only (the guide's \
+                     \"Each peer's own view\")",
                 );
             }
             self.log.first = None;

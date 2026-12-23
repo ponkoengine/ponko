@@ -6,6 +6,8 @@
 use std::sync::Arc;
 
 use glam::{DVec2, Vec2, Vec3};
+use serde::ser::SerializeStruct as _;
+use serde::{Deserialize, Serialize};
 
 use super::spectrum::{SpectrumField, WaveSpectrum};
 
@@ -27,7 +29,7 @@ pub const MAX_WAVES: usize = 8;
 /// let swell = Wave::new(vec2(1.0, 0.0), 20.0, 0.4);
 /// assert!((swell.phase_speed() - 5.587).abs() < 0.01); // m/s, √(g·L / 2π)
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Wave {
     /// Where the crests roll to, on the ground (x, z). Need not be unit length.
     pub direction: Vec2,
@@ -134,7 +136,8 @@ pub(crate) struct WaveTerm {
 /// let h = sea.height_at(vec2(3.0, -2.0), 1.5);
 /// assert!(h.abs() <= sea.max_height());
 /// ```
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(from = "SavedWaves")]
 pub struct Waves {
     terms: Vec<WaveTerm>,
     waves: Vec<Wave>,
@@ -148,6 +151,38 @@ pub struct Waves {
     /// are read: at `p + detail_offset`. A shift moves it, within
     /// [`DETAIL_PERIOD`] metres.
     detail_offset: Vec2,
+}
+
+/// [`Waves`] in a file: what they are made from.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct SavedWaves {
+    waves: Vec<Wave>,
+    spectrum: Option<WaveSpectrum>,
+    spectrum_offset: Vec2,
+    detail_offset: Vec2,
+}
+
+impl From<SavedWaves> for Waves {
+    fn from(saved: SavedWaves) -> Self {
+        Self {
+            spectrum_offset: saved.spectrum_offset,
+            detail_offset: saved.detail_offset,
+            ..saved.spectrum.map_or_else(|| Self::new(&saved.waves), Self::spectrum)
+        }
+    }
+}
+
+impl Serialize for Waves {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        // As `SavedWaves`, without copying the waves: world hashes read them.
+        let mut out = s.serialize_struct("SavedWaves", 4)?;
+        out.serialize_field("waves", &self.waves)?;
+        out.serialize_field("spectrum", &self.spectrum_settings())?;
+        out.serialize_field("spectrum_offset", &self.spectrum_offset)?;
+        out.serialize_field("detail_offset", &self.detail_offset)?;
+        out.end()
+    }
 }
 
 /// The span the small patterns' offset is kept within after world origin

@@ -60,9 +60,20 @@ A `WaterDesc` is plain data. Its presets:
 
 Spawn one with `Water::spawn(ctx, desc)` (`try_spawn` returns the error
 when the GPU can't make its textures) and add `WaterPlugin` to the game.
+`Water::new(desc)` is the component alone, for a bundle of your own; the
+plugin makes what it's drawn with on the next frame.
+
 `despawn_water(ctx, entity)` frees everything it made. So does the plugin,
 on the next frame, for water that left the world any other way: with
-`load_scene`, or a plain despawn. To change the
+`load_scene`, or a plain despawn.
+
+Water is saved with the world, and in the world hash: its settings, glint,
+waves and current. What it's drawn with is made from those. The surface is a
+[derived entity](ecs.md#derived-entities) that the plugin keeps, so
+`Water::material()` and `Water::mesh()` give `None` until the plugin has drawn
+the water once, and a peer that joins a session gets the same sea.
+
+To change the
 quality or the reflection of running water, call
 `rebuild_water(ctx, entity, quality, reflection)`: it keeps the entity
 (see [Changing running water](#changing-running-water)); the example does

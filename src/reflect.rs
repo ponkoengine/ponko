@@ -318,6 +318,11 @@ pub(crate) fn entities_replaced(world: &World, seen: &mut Option<(u64, u64)>) ->
 /// [`LevelOptions::without_saved_objects`](crate::tilemap::LevelOptions::without_saved_objects)).
 /// It isn't reflected itself, so it is never in a save, scene or prefab.
 ///
+/// These entities are still part of the game's state: they count in the
+/// [`world_hash`], and every peer of a lockstep game has the same ones. What
+/// is only made from other state, and may differ between peers, is spawned
+/// with [`World::spawn_derived`](ponko_ecs::World::spawn_derived) instead.
+///
 /// ```
 /// use ponko::prelude::*;
 /// use ponko::reflect::NotSaved;
@@ -1932,7 +1937,8 @@ pub(crate) fn entities_to_save(world: &World) -> (Vec<Entity>, HashMap<Component
         .raw_ref()
         .archetypes()
         .iter()
-        .filter(|a| !a.is_empty() && left_out.is_none_or(|id| !a.component_ids().contains(&id)))
+        .filter(|a| a.entities().first().is_some_and(|e| !e.is_derived()))
+        .filter(|a| left_out.is_none_or(|id| !a.component_ids().contains(&id)))
     {
         for &id in a.component_ids() {
             // A character's skeleton comes back with its files.
@@ -3564,6 +3570,15 @@ pub(crate) fn reflect_model(world: &mut World) {
         "LodGroup",
         &ByFile::<_, LodGroupJson>::new(lod_group_json, lod_group_from_json),
     );
+}
+
+/// Reflects [`Water`](crate::water::Water): what it is, not what draws it.
+/// Hashed without its looks, which a game may set on each machine by itself.
+#[cfg(feature = "3d")]
+pub(crate) fn reflect_water(world: &mut World) {
+    world.reflect::<crate::water::Water>();
+    let hash = hash::of_played::<crate::water::Water>(|water, h| h.value(&water.simulated()));
+    world.resource_mut::<Registry>().hashers.insert("Water".into(), hash);
 }
 
 // ---- Colliders ---------------------------------------------------------------

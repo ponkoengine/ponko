@@ -1,8 +1,9 @@
 //! The entities a [`LargeTerrain`](super::LargeTerrain), a
 //! [`Planet`](crate::planet::Planet) and a [`FarTerrain`](super::FarTerrain)
 //! draw with. They belong to the terrain, which makes them from data it
-//! keeps outside the world: saves leave them out, and after a load it makes
-//! them again. A rollback may bring back some that the terrain is done with
+//! keeps outside the world, so they are derived entities
+//! ([`World::spawn_derived`]): in no save and no world hash, and their
+//! number changes no other entity's id. After a load it makes them again. A rollback may bring back some that the terrain is done with
 //! and drop others: then it makes them again too ([`Owned`]).
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -120,10 +121,13 @@ pub(crate) fn spawn(
     layers: RenderLayers,
     shadows: bool,
 ) -> Entity {
-    let entity = world.spawn((at, Model::new(mesh), layers, NotSaved, owned.mark()));
-    if !shadows {
-        world.insert(entity, ShadowMesh(None));
-    }
+    let look = (at, Model::new(mesh), layers, NotSaved, owned.mark());
+    let entity = if shadows {
+        world.spawn_derived(look)
+    } else {
+        let (at, model, layers, not_saved, mark) = look;
+        world.spawn_derived((at, model, layers, not_saved, mark, ShadowMesh(None)))
+    };
     owned.changed(world);
     entity
 }

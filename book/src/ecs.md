@@ -179,6 +179,39 @@ assert!(!ctx.world.is_alive(e));   // old handles stay dead, even if the slot is
 </div>
 </div>
 
+## Derived entities
+
+Some entities are only a picture of state kept elsewhere: chunks of ground
+around the camera, a marker over what this player picked. They can be made
+again at any time, and each player of a multiplayer game may have others.
+Spawn them with `spawn_derived`:
+
+```rust
+# use ponko::prelude::*;
+# #[derive(Component)]
+# struct Marker;
+# let mut world = World::new();
+let marker = world.spawn_derived((ponko::d2::Transform::at(vec2(3.0, 4.0)), Marker));
+assert!(marker.is_derived());
+```
+
+A derived entity is like any other to queries, commands and drawing. But it
+is in no save, no [world hash](determinism.md#one-number-for-the-state) and
+nothing a session sends, and its id comes from a range of its own. However
+many there are, the entities your simulation spawns get the same ids and are
+visited in the same order. So:
+
+- **Make them again when they are missing**: after a load, a join or a
+  rollback, look at whether yours are still alive (`world.is_alive`).
+- **Don't let the simulation depend on them.** A collider on one pushes
+  bodies on this peer only.
+
+The engine follows the same rule. What it makes by itself from other state is
+derived: the tiles, patches and colliders of [streamed
+ground](3d.md#large-terrain), a [water](water.md)'s surface, the effects of
+`play_effect`. At most 98,304 can be alive at once. There is no C or C++
+function for it yet.
+
 ## Queries
 
 <div class="lang-pair">

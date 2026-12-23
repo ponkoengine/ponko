@@ -99,6 +99,9 @@ pub(super) fn of<T: ponko_ecs::Component + Serialize>() -> HashFn {
             .query_ref::<(Entity, &T)>()
             .include_disabled()
             .for_each(|(e, value)| {
+                if e.is_derived() {
+                    return;
+                }
                 let mut h = entity_words(seed, e);
                 h.value(value);
                 sum = sum.wrapping_add(h.finish());
@@ -128,6 +131,9 @@ pub(super) fn of_played<T: ponko_ecs::Component>(words: fn(&T, &mut Words)) -> H
             .query_ref::<(Entity, &T)>()
             .include_disabled()
             .for_each(|(e, value)| {
+                if e.is_derived() {
+                    return;
+                }
                 let mut h = entity_words(seed, e);
                 words(value, &mut h);
                 sum = sum.wrapping_add(h.finish());
@@ -151,6 +157,9 @@ pub(super) fn of_sprites() -> HashFn {
             )>()
             .include_disabled()
             .for_each(|(e, s, strip, animator)| {
+                if e.is_derived() {
+                    return;
+                }
                 let mut h = entity_words(seed, e);
                 // What animates it is hashed as the component it is.
                 let region = if strip.is_none() && animator.is_none() {
@@ -184,7 +193,7 @@ fn of_layout(world: &World, id: ComponentId, layout: &FieldLayout, seed: u64) ->
     let mut sum = 0u64;
     for arch in world.raw_ref().archetypes() {
         let Some(base) = arch.column_ptr(id) else { continue };
-        for (row, &e) in arch.entities().iter().enumerate() {
+        for (row, &e) in arch.entities().iter().enumerate().filter(|(_, e)| !e.is_derived()) {
             let mut h = entity_words(seed, e);
             // SAFETY: `row` is a row of this archetype, so the value is a
             // live, `size`-byte value of the component.
@@ -206,7 +215,7 @@ fn of_json(world: &World, c: &Reflected, seed: u64) -> u64 {
         if !arch.has(id) {
             continue;
         }
-        for &e in arch.entities() {
+        for &e in arch.entities().iter().filter(|e| !e.is_derived()) {
             let mut h = entity_words(seed, e);
             match (c.get)(world, e) {
                 Some(Ok(json)) => h.value(&json),
@@ -286,8 +295,14 @@ impl FieldLayout {
 /// don't matter; entity ids do (the same spawns in the same order give the
 /// same ids, see the determinism promises in `STABILITY.md`). Components
 /// and resources that aren't reflected are left out: reflect what the game
-/// state is made of. Entities marked
-/// [`NotSaved`](super::NotSaved) are hashed too.
+/// state is made of. Entities marked [`NotSaved`](super::NotSaved) are
+/// hashed too: they are state that the game makes from its own files.
+///
+/// Left out are the entities made with
+/// [`World::spawn_derived`](ponko_ecs::World::spawn_derived): they are made
+/// from other state, by each peer when it needs them. The engine does so with
+/// everything it makes by itself, such as the tiles of streamed ground and
+/// the surface of water.
 ///
 /// How far something is that frames play is left out: the `time` of an
 /// [`Animation`](crate::sheet::Animation) and the image and region it gives
