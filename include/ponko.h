@@ -3698,6 +3698,7 @@ typedef struct PonkoTileMap {
   float z;
   struct PonkoColor color;
   uint16_t *tiles;
+  uint8_t *flips;
 } PonkoTileMap;
 
 typedef struct PonkoUiAccessChanges {

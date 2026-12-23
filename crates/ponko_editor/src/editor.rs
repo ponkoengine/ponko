@@ -65,15 +65,6 @@ pub enum Leaving {
     Window,
 }
 
-/// What the hierarchy has the keys for, while the pointer is over it.
-#[derive(Debug, Default)]
-pub struct Listing {
-    /// Letters jump to a name.
-    pub letters: bool,
-    /// The entities found by its search.
-    pub found: Option<Vec<Id>>,
-}
-
 /// A short message in the corner.
 pub struct Toast {
     pub weight: Weight,
@@ -123,7 +114,10 @@ pub struct Editor {
     pub waived: Vec<crate::physics::Need>,
     /// The entity or folder whose name is being edited in the hierarchy.
     pub renaming: Option<Item>,
-    pub listing: Listing,
+    /// While the pointer is over the hierarchy: the entities its search found.
+    pub found: Option<Vec<Id>>,
+    /// The search of the hierarchy is to have the keys.
+    pub finding: bool,
     /// The last entities copied, and text the system just pasted.
     pub copied: Option<String>,
     pub paste_text: Option<String>,
@@ -174,7 +168,8 @@ impl Editor {
             question: None,
             waived: Vec::new(),
             renaming: None,
-            listing: Listing::default(),
+            found: None,
+            finding: false,
             copied: None,
             paste_text: None,
             tool: "move",

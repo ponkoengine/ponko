@@ -3,7 +3,7 @@
 use eframe::egui::{Key, Modifiers};
 
 use super::{COMMAND_SHIFT, Command, Menu};
-use crate::editor::Editor;
+use crate::editor::{Editor, Request};
 use crate::log::Level as Weight;
 use crate::tools::arrange;
 use crate::{entities, icons, similar};
@@ -120,13 +120,23 @@ inventory::submit! {
 inventory::submit! {
     Command::new("edit.select_all", "Select All", icons::SELECTION, |editor| {
         // Over the hierarchy, all that is found there.
-        let found = editor.listing.found.clone();
+        let found = editor.found.clone();
         if let Some(level) = editor.level_mut() {
             level.selection.set(found.unwrap_or_else(|| level.doc.ids().to_vec()));
         }
     })
     .menu(Menu::Edit, 40)
     .keys(Modifiers::COMMAND, Key::A)
+    .when(|editor| editor.level().is_some())
+}
+
+inventory::submit! {
+    Command::new("edit.find", "Find in the Level", icons::MAGNIFYING_GLASS, |editor| {
+        editor.request(Request::Panel("hierarchy"));
+        editor.finding = true;
+    })
+    .menu(Menu::Edit, 39)
+    .keys(Modifiers::COMMAND, Key::F)
     .when(|editor| editor.level().is_some())
 }
 

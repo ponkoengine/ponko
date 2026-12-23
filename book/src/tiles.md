@@ -202,7 +202,8 @@ map.set_flipped(3, 2, Some(7), TileMap::FLIP_X);   // a mirrored tile
   sees, with its parallax: one picture of hills for a level of any length.
   Only the drawing repeats, not the tiles you read or their colliders.
 - Flips are `FLIP_X`, `FLIP_Y` and `FLIP_DIAGONAL` (swap the axes first, as
-  Tiled does); combined, they give every rotation by 90°.
+  Tiled does); combined, they give every rotation by 90°. `set` places a tile
+  that isn't flipped, whatever was in the cell before.
 - Maps without animations or flips draw exactly as before; the others cost a
   little more per visible tile.
 
