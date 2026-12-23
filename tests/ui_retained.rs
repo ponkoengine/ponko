@@ -207,6 +207,7 @@ fn unicode_text_selection_editing_and_submission() {
         },
     );
     assert_eq!(ui.text(field), Some("é"));
+    ui.events().for_each(drop);
     ui.frame(
         vec2(800.0, 600.0),
         &UiInput {
@@ -254,15 +255,6 @@ fn dropping_a_half_read_events_iterator_keeps_the_rest_queued() {
     drop(events);
     assert_eq!(ui.events().collect::<Vec<_>>(), [UiEvent::Submitted(field)]);
     assert_eq!(ui.events().next(), None);
-}
-
-#[test]
-fn untaken_events_are_gone_after_the_next_frame() {
-    let (mut ui, field) = two_queued_events();
-    assert_eq!(ui.events().next(), Some(UiEvent::Changed(field)));
-    ui.frame(vec2(800.0, 600.0), &UiInput::default());
-    assert_eq!(ui.events().count(), 0, "Submitted was never taken");
-    assert_eq!(ui.next_event(), None);
 }
 
 #[test]
@@ -464,7 +456,7 @@ fn toggle_slider_wheel_and_no_release_without_press() {
             ..Default::default()
         },
     );
-    assert_eq!(ui.events().count(), 0);
+    assert_eq!(ui.events().collect::<Vec<_>>(), [UiEvent::Changed(slider)], "no click");
 }
 
 #[test]

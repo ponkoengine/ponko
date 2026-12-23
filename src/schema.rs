@@ -125,7 +125,7 @@ pub struct FieldNotes {
     #[serde(skip_serializing_if = "is_false")]
     pub angle: bool,
     /// The kind of file it names: `"image"`, `"model"`, `"sound"`,
-    /// `"prefab"`, `"level"`, `"material"`, `"terrain"`, `"skeleton"`, `"font"`, `"shader"`
+    /// `"prefab"`, `"level"`, `"material"`, `"look"`, `"terrain"`, `"skeleton"`, `"font"`, `"shader"`
     /// or `"text"`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub asset: Option<String>,
@@ -609,6 +609,7 @@ const COLLISION_LAYER: &str = "collision-layer";
 
 /// Lists `names` as the choices of every collision layer in the JSON Schema
 /// `schema`, so an editor offers the game's own.
+#[cfg(any(feature = "physics", feature = "physics3d"))]
 pub(crate) fn fill_in_layers(schema: &mut Value, names: &[&str]) {
     match schema {
         Value::Object(map) => {

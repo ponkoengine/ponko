@@ -3645,6 +3645,8 @@ static void headless_play_setup(PonkoCtx* ctx, void* user) {
     bool closes = true;
     CHECK(ponko_ctx_ui_closes_screen(ctx, PONKO_UI_SCREEN, back, &closes) == PONKO_OK && !closes);
     CHECK(ponko_ctx_ui_set_closes_screen(ctx, PONKO_UI_SCREEN, back, true) == PONKO_OK);
+    CHECK(ponko_ctx_ui_set_action(ctx, PONKO_UI_SCREEN, back, "back") == PONKO_OK);
+    CHECK(ponko_ctx_ui_action(ctx, PONKO_UI_SCREEN, back, "back", &closes) == PONKO_OK && !closes);
     CHECK(ponko_ctx_ui_closes_screen(ctx, PONKO_UI_SCREEN, back, &closes) == PONKO_OK && closes);
 }
 

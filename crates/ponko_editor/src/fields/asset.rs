@@ -41,7 +41,7 @@ fn kind(field: &Field) -> Option<AssetKind> {
             "shader" => AssetKind::Shader,
             "prefab" => AssetKind::Prefab,
             "material" => AssetKind::Material,
-            "text" => AssetKind::Text,
+            "text" | "look" => AssetKind::Text,
             _ => AssetKind::Other,
         });
     }

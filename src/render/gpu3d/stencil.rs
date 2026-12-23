@@ -45,8 +45,11 @@ const INSTANCING: [Instancing; 4] = [
     Instancing::Custom,
 ];
 /// Pipelines per set: every instancing and role, writing and read-only,
-/// then the view model's cut-out pipeline for every instancing.
-const SLOTS: usize = ROLES.len() * INSTANCING.len() * 2 + INSTANCING.len();
+/// then the view model's cut-out pipeline for every instancing; then all of
+/// them again for mirrored draws.
+const SLOTS: usize = FACING_SLOTS * 2;
+const FACING_SLOTS: usize = ROLE_SLOTS + INSTANCING.len();
+const ROLE_SLOTS: usize = ROLES.len() * INSTANCING.len() * 2;
 
 /// One stencil material's pipelines.
 struct StencilSet {
@@ -243,7 +246,8 @@ impl StencilPipelines {
 
     /// Builds every stencil material's pipelines a frame would otherwise
     /// build when it first draws one (all roles and instancing, stencil
-    /// writes on and off; not the view model's): (built, total) slots.
+    /// writes on and off; not the view model's, nor mirrored draws'):
+    /// (built, total) slots.
     pub(super) fn warm(&self) -> (usize, usize) {
         for &id in &self.ids {
             let Some(Some(set)) = self.by_material.get(id as usize) else {
@@ -255,14 +259,14 @@ impl StencilPipelines {
             {
                 for role in ROLES {
                     for read_only in [false, true] {
-                        let _ = self.pipeline(id, instancing, role, read_only);
+                        let _ = self.pipeline(id, ShaderVariant::new(set.sides, instancing), role, read_only);
                     }
                 }
             }
         }
         // A shader that doesn't read the custom value has no Custom
         // pipelines of its own (see `ShaderPipelines::has_own_set`).
-        let slots = INSTANCING.len() * ROLES.len() * 2;
+        let slots = ROLE_SLOTS;
         let (mut built, mut total) = (0, 0);
         for set in self
             .ids
@@ -282,33 +286,33 @@ impl StencilPipelines {
         (built, total)
     }
 
-    /// Material `id`'s pipeline of `role` for `instancing`, built now if
-    /// needed; `read_only`: its stencil writes off. `None` when it has no
+    /// Material `id`'s pipeline of `role` for a draw of `variant`, built
+    /// now if needed; `read_only`: its stencil writes off. `None` when it has no
     /// stencil or `role` no stencil pipeline (the caller then uses the
     /// shader's own).
     pub(super) fn pipeline(
         &self,
         id: u32,
-        instancing: Instancing,
+        variant: ShaderVariant,
         role: PipelineRole,
         read_only: bool,
     ) -> Option<&wgpu::RenderPipeline> {
         let set = self.by_material.get(id as usize)?.as_ref()?;
         let r = ROLES.iter().position(|&x| x == role)?;
-        let n = INSTANCING.iter().position(|&x| x == instancing)?;
-        let slot = (n * ROLES.len() + r) * 2 + usize::from(read_only);
+        let n = INSTANCING.iter().position(|&x| x == variant.instancing)?;
+        let slot = facing(variant) + (n * ROLES.len() + r) * 2 + usize::from(read_only);
         set.pipelines[slot]
             .get_or_init(|| build_slot(&set.shader, set.sides, &set.state, slot))
             .as_ref()
     }
 
-    /// Material `id`'s view-model cut-out pipeline for `instancing` (see
+    /// Material `id`'s view-model cut-out pipeline for `variant` (see
     /// `ShaderPipelines::view_model_cutout`), with its stencil, built now
     /// if needed; `None` when it has no stencil.
-    pub(super) fn view_model_cutout(&self, id: u32, instancing: Instancing) -> Option<&wgpu::RenderPipeline> {
+    pub(super) fn view_model_cutout(&self, id: u32, variant: ShaderVariant) -> Option<&wgpu::RenderPipeline> {
         let set = self.by_material.get(id as usize)?.as_ref()?;
-        let n = INSTANCING.iter().position(|&x| x == instancing)?;
-        let slot = ROLES.len() * INSTANCING.len() * 2 + n;
+        let n = INSTANCING.iter().position(|&x| x == variant.instancing)?;
+        let slot = facing(variant) + ROLE_SLOTS + n;
         set.pipelines[slot]
             .get_or_init(|| build_slot(&set.shader, set.sides, &set.state, slot))
             .as_ref()
@@ -411,6 +415,11 @@ impl StencilParts {
     }
 }
 
+/// Where the slots for `variant`'s facing start.
+fn facing(variant: ShaderVariant) -> usize {
+    if variant.mirrored { FACING_SLOTS } else { 0 }
+}
+
 /// Stencil pipeline `slot` of a material drawing with `shader`, `sides` and
 /// `state` (see [`SLOTS`]), counted as a build.
 fn build_slot(
@@ -420,8 +429,8 @@ fn build_slot(
     slot: usize,
 ) -> Option<wgpu::RenderPipeline> {
     let start = crate::perf::Instant::now();
-    let roles = ROLES.len() * INSTANCING.len() * 2;
-    let built = if slot < roles {
+    let (mirrored, slot) = (slot >= FACING_SLOTS, slot % FACING_SLOTS);
+    let built = if slot < ROLE_SLOTS {
         let instancing = INSTANCING[slot / (ROLES.len() * 2)];
         let role = ROLES[(slot / 2) % ROLES.len()];
         let mut state = state.clone();
@@ -430,13 +439,13 @@ fn build_slot(
         }
         shader
             .builder
-            .build_stencil(ShaderVariant::new(sides, instancing), role, state)
+            .build_stencil(ShaderVariant::new(sides, instancing).facing(mirrored), role, state)
     } else {
-        let instancing = INSTANCING[slot - roles];
+        let instancing = INSTANCING[slot - ROLE_SLOTS];
         Some(
             shader
                 .builder
-                .build_view_model_cutout(ShaderVariant::new(sides, instancing), state.clone()),
+                .build_view_model_cutout(ShaderVariant::new(sides, instancing).facing(mirrored), state.clone()),
         )
     };
     shader.counters.built(start.elapsed());

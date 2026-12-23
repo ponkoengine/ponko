@@ -44,9 +44,10 @@ struct Params {
     elapsed: f32,
     // Per level: nearest distance, farthest (exclusive), the distance it
     // fades out over before the farthest, and in over before the nearest.
-    bands: array<vec4<f32>, 8>,
-    // Per level: 1 drawn in cameras, | 2 drawn in shadow views.
-    kinds: array<vec4<u32>, 2>,
+    bands: array<vec4<f32>, 16>,
+    // Per level: 1 drawn in cameras, | 2 drawn in shadow views, | 4 draws
+    // the characters whose transform mirrors the mesh (else the others).
+    kinds: array<vec4<u32>, 4>,
 };
 
 // An earlier frame's camera depth, shrunk to a grid of farthest depths
@@ -166,6 +167,7 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
     let m1 = records[base + 1u].xyz;
     let m2 = records[base + 2u].xyz;
     let origin = records[base + 3u].xyz;
+    let mirrored = select(0u, 4u, dot(cross(m0, m1), m2) < 0.0);
     // The box of the frame range its clip shows now, of the one its blend
     // clip shows, or of both while it blends (as `character_bounds_at` in
     // `three/crowd.rs`).
@@ -219,7 +221,7 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
         for (var l = 0u; l < params.levels; l++) {
             let band = params.bands[l];
             let kinds = params.kinds[l / 4u][l % 4u];
-            if (kinds & select(1u, 2u, shadow)) == 0u {
+            if (kinds & select(1u, 2u, shadow)) == 0u || (kinds & 4u) != mirrored {
                 continue;
             }
             // The share of its pixels the level keeps: 1 whole, negative
