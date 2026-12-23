@@ -1,7 +1,9 @@
 //! The Ponko editor. The [README](../README.md) says how it is built and
 //! how to add to it.
 
+mod about;
 mod app;
+mod code;
 mod commands;
 mod dock;
 mod document;

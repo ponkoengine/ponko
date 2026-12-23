@@ -2161,6 +2161,12 @@ impl Audio {
         self.replaying
     }
 
+    /// Whether no device opens: what is played runs its length in silence.
+    pub(crate) fn set_headless(&mut self, headless: bool) {
+        self.headless = headless;
+        self.backend.set_headless(headless);
+    }
+
     /// The handle of a sound that is dropped: over from the start, and none
     /// that the mixer gives out.
     pub(crate) fn silent_playing(&mut self) -> Playing {

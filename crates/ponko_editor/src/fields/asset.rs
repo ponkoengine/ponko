@@ -1,191 +1,277 @@
-//! Names of files in the assets folder: a small picture and a button that
-//! opens a list to search; files dragged from the Files panel can be
+//! Names of files in the assets folder: a small picture and the name. A
+//! click opens a list to search; files dragged from the Files panel can be
 //! dropped on it.
 
-use eframe::egui::{self, Align2, CornerRadius, Popup, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, Vec2};
+use eframe::egui::{self, Align2, Color32, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Ui, Vec2, pos2};
 use serde_json::{Value, json};
 
-use super::{Field, FieldDef, optional};
+use super::pick::{self, List};
+use super::{Ask, Env, Field, FieldDef, field_text, optional};
+use crate::document::words;
 use crate::panels::files::DraggedFile;
-use crate::project::{AssetKind, kind_of};
+use crate::project::{AssetKind, Project, kind_of};
 use crate::theme::{self, size, space, theme};
 use crate::{icons, widgets};
 
 inventory::submit! {
     FieldDef {
         priority: 10,
-        fits: |field, _| kind(field).is_some(),
-        tall: false,
+        fits: |field, value| kind(field).is_some() && (value.is_string() || value.is_null()),
+        own: false,
         show,
     }
 }
 
-/// The kind of file a field names, from what it is called.
+/// The kind of file a field names: said by a note in its schema, or else
+/// told by what it is called.
 fn kind(field: &Field) -> Option<AssetKind> {
     let schema = optional(field.schema).unwrap_or(field.schema);
     let text = |s: &Value| s["type"] == "string" && s["enum"].is_null();
-    let names = text(schema) || schema["anyOf"].as_array().is_some_and(|list| list.iter().any(text));
-    if !names {
+    if !text(schema) {
         return None;
     }
+    let note = |schema: &Value| schema["x-ponko-asset"].as_str().map(str::to_string);
+    if let Some(note) = note(schema).or_else(|| note(field.schema)) {
+        return Some(match note.as_str() {
+            "image" => AssetKind::Image,
+            "model" => AssetKind::Model,
+            "sound" => AssetKind::Sound,
+            "level" => AssetKind::Level,
+            "font" => AssetKind::Font,
+            "shader" => AssetKind::Shader,
+            "text" | "prefab" | "material" => AssetKind::Text,
+            _ => AssetKind::Other,
+        });
+    }
     let name = field.name();
-    if name.ends_with("texture") || name.ends_with("image") {
+    let ends = |endings: &[&str]| endings.iter().any(|e| name.ends_with(e));
+    if ends(&["texture", "image", "sprite"]) {
         Some(AssetKind::Image)
-    } else if name == "mesh" || name.ends_with("model") {
+    } else if ends(&["mesh", "model"])
+        || (name == "file" && (field.path.contains("Mesh") || field.component == "CharacterAnimator"))
+    {
         Some(AssetKind::Model)
-    } else if name.ends_with("sound") || name.ends_with("music") {
+    } else if ends(&["sound", "music"]) {
         Some(AssetKind::Sound)
+    } else if matches!((field.component, name), ("TerrainFile", "path") | ("Brain", "tree")) {
+        Some(AssetKind::Other)
     } else {
         None
     }
 }
 
+/// The names a field of `kind` can take.
+fn names(project: Option<&Project>, kind: AssetKind) -> Vec<String> {
+    let Some(project) = project else { return Vec::new() };
+    if kind == AssetKind::Other {
+        let files = project.assets.iter().filter(|a| !a.folder);
+        return files.map(|a| a.name.clone()).collect();
+    }
+    project.of_kind(kind)
+}
+
+fn is_missing(project: Option<&Project>, name: &str) -> bool {
+    !name.is_empty() && !name.starts_with("shape:") && project.is_some_and(|p| p.assets.iter().all(|a| a.name != name))
+}
+
 fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     let Some(kind) = kind(field) else { return false };
     let t = theme(ui);
-    let mut changed = false;
+    ui.spacing_mut().item_spacing.x = 2.0;
     let now = value.as_str().unwrap_or("").to_string();
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), space::ROW + 6.0), Sense::click());
-    let info = egui::WidgetInfo::labeled(egui::Role::ComboBox, true, &now);
+    let missing = is_missing(field.env.project, &now);
+    let find = now.starts_with("shape:") || now.is_empty();
+    let hear = kind == AssetKind::Sound && !find && !missing;
+    let buttons = if find { 0.0 } else { 28.0 } + if hear { 28.0 } else { 0.0 };
+    let width = ui.available_width() - buttons;
+    let (rect, response) = super::field_button(ui, width, false);
+    let shown = if now.is_empty() {
+        "None".to_string()
+    } else {
+        title(&now)
+    };
+    let info = egui::WidgetInfo::labeled(egui::Role::ComboBox, ui.is_enabled(), &shown);
     response.widget_info(|| info.clone());
-    let round = CornerRadius::same(space::ROUND);
-    let drop = response
-        .dnd_hover_payload::<DraggedFile>()
-        .is_some_and(|f| kind_of(&f.0) == kind);
-    let line = if drop || response.has_focus() {
-        Stroke::new(1.5, t.accent)
-    } else {
-        Stroke::new(1.0, if response.hovered() { t.active } else { t.line })
-    };
-    ui.painter().rect(rect, round, t.field, line, StrokeKind::Inside);
-    let tile = Rect::from_min_size(rect.min + Vec2::splat(3.0), Vec2::splat(rect.height() - 6.0));
-    picture(ui, field, &now, kind, tile);
-    let missing = !now.is_empty()
-        && !now.starts_with("shape:")
-        && field.project.is_some_and(|p| p.assets.iter().all(|a| a.name != now));
-    let (text, color) = match (now.as_str(), missing) {
-        ("", _) => ("None".to_string(), t.text_faint),
-        (name, true) => (format!("{} {name}", icons::WARNING), t.warn),
-        (name, false) => (title(name), t.text),
-    };
-    let inside = Rect::from_min_max(
-        egui::pos2(tile.right() + 6.0, rect.top()),
-        rect.max - Vec2::new(20.0, 0.0),
-    );
-    ui.painter().with_clip_rect(inside.intersect(ui.clip_rect())).text(
-        inside.left_center(),
-        Align2::LEFT_CENTER,
-        text,
-        theme::regular(size::BODY),
-        color,
-    );
-    let caret = rect.right_center() - Vec2::new(11.0, 0.0);
-    ui.painter().text(
-        caret,
-        Align2::CENTER_CENTER,
-        icons::CARET_DOWN,
-        theme::regular(size::SMALL),
-        t.text_faint,
-    );
-    if let Some(file) = response.dnd_release_payload::<DraggedFile>()
-        && kind_of(&file.0) == kind
-    {
-        *value = json!(file.0);
-        changed = true;
+    let fits = |file: &DraggedFile| kind == AssetKind::Other || kind_of(&file.0) == kind;
+    if ui.is_enabled() && response.dnd_hover_payload::<DraggedFile>().is_some_and(|f| fits(&f)) {
+        let round = CornerRadius::same(space::ROUND);
+        ui.painter()
+            .rect_stroke(rect, round, Stroke::new(1.5, t.accent), StrokeKind::Inside);
     }
-    let response = if missing {
-        response.on_hover_text("There is no such file in the assets folder")
-    } else if now.is_empty() {
-        response
-    } else {
-        response.on_hover_text(&now)
+    let tile = Rect::from_min_size(rect.min + Vec2::splat(3.0), Vec2::splat(rect.height() - 6.0));
+    picture(ui, field.env, &now, kind, tile);
+    let color = match (now.is_empty(), missing) {
+        (true, _) => t.text_faint,
+        (_, true) => t.error,
+        _ => t.text,
     };
-    let search = ui.scope_id().with("search");
-    Popup::menu(&response)
-        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-        .width(rect.width().max(240.0))
-        .show(|ui| {
-            let mut typed = ui.data(|d| d.get_temp::<String>(search)).unwrap_or_default();
-            let width = ui.available_width();
-            widgets::search(ui, &mut typed, "Search", width).request_focus();
-            let list = field.project.map_or_else(Vec::new, |p| p.of_kind(kind));
-            let low = typed.to_lowercase();
-            ui.spacing_mut().item_spacing.y = 0.0;
-            ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
-                if optional(field.schema).is_some() && typed.is_empty() && item(ui, field, "", kind, now.is_empty()) {
-                    *value = Value::Null;
-                    changed = true;
-                    ui.close();
+    let inside = Rect::from_min_max(pos2(tile.right() + 6.0, rect.top()), rect.max - Vec2::new(20.0, 0.0));
+    field_text(ui, inside, &shown, color);
+    pick::caret(ui, rect);
+    if let Some(file) = response.dnd_release_payload::<DraggedFile>().filter(|f| fits(f)) {
+        *value = json!(file.0);
+        return true;
+    }
+
+    // Nothing, if it can be left out, and every file.
+    let may_be_empty = optional(field.schema).is_some() || field.base.is_some_and(|b| b == "") || now.is_empty();
+    let mut list = names(field.env.project, kind);
+    if may_be_empty {
+        list.insert(0, String::new());
+    }
+    let env = &mut *field.env;
+    let picked = pick::list(
+        ui,
+        &response,
+        List {
+            count: list.len(),
+            now: list.iter().position(|name| *name == now),
+            name: &|i| {
+                if list[i].is_empty() {
+                    "None".into()
+                } else {
+                    title(&list[i])
                 }
-                for name in list.iter().filter(|n| n.to_lowercase().contains(&low)).take(300) {
-                    if item(ui, field, name, kind, *name == now) {
-                        *value = json!(name);
-                        changed = true;
-                        ui.close();
+            },
+            about: &|i| match list[i].rsplit_once('/') {
+                Some((folder, _)) => folder.to_string(),
+                None if list[i].starts_with("shape:") => "built in".into(),
+                None => String::new(),
+            },
+            icon: Some(&mut |ui, i, at| {
+                if !list[i].is_empty() {
+                    picture(ui, env, &list[i], kind, at);
+                }
+            }),
+        },
+    );
+    if !egui::Popup::is_any_open(ui.ctx()) {
+        if missing {
+            response.on_hover_text(format!(
+                "There is no {now} in the assets folder. Click to find another."
+            ));
+        } else if !now.is_empty() {
+            let env = &mut *field.env;
+            response.on_hover_ui(|ui| about(ui, env, &now, kind));
+        }
+    }
+    if hear {
+        let playing = field.env.heard.as_ref() == Some(&now);
+        let (icon, hint) = if playing {
+            (icons::STOP, "Stop")
+        } else {
+            (icons::PLAY, "Play it")
+        };
+        if widgets::icon_button(ui, icon, playing, hint).clicked() {
+            field.env.asks.push(Ask::Hear(now.clone()));
+        }
+    }
+    if !find {
+        if missing {
+            let hint = "Find the file under its new place";
+            if widgets::icon_button(ui, icons::MAGNIFYING_GLASS, false, hint).clicked() {
+                return match moved(&names(field.env.project, kind), &now) {
+                    Some(there) => {
+                        field.env.asks.push(Ask::Say(format!("Found it: {there}")));
+                        *value = json!(there);
+                        true
                     }
-                }
-            });
-            ui.data_mut(|d| d.insert_temp(search, typed));
-        });
-    changed
+                    None => {
+                        let text = format!("No file is called {} any more", title(&now));
+                        field.env.asks.push(Ask::Say(text));
+                        false
+                    }
+                };
+            }
+        } else if widgets::icon_button(ui, icons::MAGNIFYING_GLASS, false, "Show it in Files").clicked() {
+            field.env.asks.push(Ask::Show(now.clone()));
+        }
+    }
+    let Some(name) = picked.map(|i| list[i].clone()) else {
+        return false;
+    };
+    *value = if name.is_empty() && (optional(field.schema).is_some() || value.is_null()) {
+        Value::Null
+    } else {
+        json!(name)
+    };
+    true
 }
 
-/// A file's name without its ending; built-in ones say what they are.
+/// Where a file that isn't at `name` any more probably went: one of the
+/// same name in another folder, or with another ending.
+fn moved(names: &[String], name: &str) -> Option<String> {
+    let file = |name: &str| name.rsplit('/').next().unwrap_or(name).to_lowercase();
+    let stem = |name: &str| file(name).rsplit_once('.').map(|(stem, _)| stem.to_string());
+    let same = names.iter().find(|n| file(n) == file(name));
+    same.or_else(|| names.iter().find(|n| stem(n).is_some() && stem(n) == stem(name)))
+        .cloned()
+}
+
+/// A file's name without its folder.
 fn title(name: &str) -> String {
     if let Some(shape) = name.strip_prefix("shape:") {
-        return format!("{} (built in)", crate::document::words(shape));
+        return words(shape);
     }
     name.rsplit('/').next().unwrap_or(name).to_string()
 }
 
-fn item(ui: &mut Ui, field: &mut Field, name: &str, kind: AssetKind, on: bool) -> bool {
+/// What hovering shows: the picture larger, its size, where it is.
+fn about(ui: &mut Ui, env: &mut Env, name: &str, kind: AssetKind) {
     let t = theme(ui);
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::click());
-    if !ui.is_rect_visible(rect) {
-        return false;
+    if kind == AssetKind::Image
+        && let Some(project) = env.project
+        && let Some(picture) = env.thumbnails.get(ui.ctx(), name, project.file(name))
+    {
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(140.0), egui::Sense::hover());
+        let fit = Rect::from_center_size(rect.center(), picture.fit(rect.size(), 8.0));
+        super::color::checkers(ui, fit);
+        let whole = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
+        ui.painter().image(picture.texture.id(), fit, whole, Color32::WHITE);
+        let [w, h] = picture.size;
+        if !name.starts_with("shape:") {
+            ui.label(
+                egui::RichText::new(format!("{w} × {h}"))
+                    .size(size::SMALL)
+                    .color(t.text_dim),
+            );
+        }
     }
-    if on || response.hovered() {
-        let fill = if on { t.selected } else { t.active };
-        ui.painter().rect_filled(rect, CornerRadius::same(space::ROUND), fill);
-    }
-    let tile = Rect::from_min_size(rect.min + Vec2::splat(3.0), Vec2::splat(24.0));
-    let text = if name.is_empty() {
-        "None".to_string()
-    } else {
-        title(name)
-    };
-    if !name.is_empty() {
-        picture(ui, field, name, kind, tile);
-    }
-    let at = egui::pos2(tile.right() + 8.0, rect.center().y);
-    let shown = ui
-        .painter()
-        .text(at, Align2::LEFT_CENTER, text, theme::regular(size::BODY), t.text);
-    if let Some((folder, _)) = name.rsplit_once('/') {
-        let at = egui::pos2(shown.right() + 8.0, rect.center().y);
-        ui.painter().with_clip_rect(rect).text(
-            at,
-            Align2::LEFT_CENTER,
-            folder,
-            theme::regular(size::SMALL),
-            t.text_faint,
-        );
-    }
-    response.clicked()
+    ui.label(name);
 }
 
-fn picture(ui: &Ui, field: &mut Field, name: &str, kind: AssetKind, at: Rect) {
+fn picture(ui: &Ui, env: &mut Env, name: &str, kind: AssetKind, at: Rect) {
     let t = theme(ui);
-    let project = field.project.filter(|_| !name.is_empty());
-    if let Some(picture) = project.and_then(|project| field.thumbnails.get(ui.ctx(), project, name)) {
+    let project = env.project.filter(|_| !name.is_empty());
+    if let Some(picture) = project.and_then(|project| env.thumbnails.get(ui.ctx(), project, name)) {
         picture.paint(ui.painter(), at, t.text_dim);
-    } else {
-        ui.painter().text(
-            at.center(),
-            Align2::CENTER_CENTER,
-            kind.icon(),
-            theme::regular(size::ICON),
-            t.text_dim,
-        );
+        return;
+    }
+    let missing = is_missing(env.project, name);
+    let icon = match (missing, kind, project) {
+        (true, ..) => icons::WARNING,
+        (false, AssetKind::Other, Some(project)) => project.kind(name).icon(),
+        (false, kind, _) => kind.icon(),
+    };
+    let color = if missing { t.error } else { t.text_dim };
+    ui.painter().text(
+        at.center(),
+        Align2::CENTER_CENTER,
+        icon,
+        theme::regular(size::ICON),
+        color,
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_moved_file_is_found_by_its_name() {
+        let names = ["art/crab.png", "art/rock.webp"].map(String::from);
+        assert_eq!(moved(&names, "crab.png").as_deref(), Some("art/crab.png"));
+        assert_eq!(moved(&names, "old/rock.png").as_deref(), Some("art/rock.webp"));
+        assert_eq!(moved(&names, "fish.png"), None);
     }
 }
