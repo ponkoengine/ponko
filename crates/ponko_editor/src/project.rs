@@ -1,7 +1,7 @@
 //! The open project: a Cargo package that uses the engine, and the files in
 //! its `assets` folder, watched from a thread of its own.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Weak};
@@ -108,6 +108,8 @@ pub struct Project {
     /// The size of the game's window, for the frame drawn in 2D levels.
     pub window: Option<[f32; 2]>,
     news: Receiver<Vec<Asset>>,
+    /// Written files found by [`rescan`](Self::rescan), for the next poll.
+    found: Vec<String>,
     /// The watcher stops when this is gone.
     _open: Arc<()>,
 }
@@ -129,7 +131,7 @@ impl Project {
             .or_else(|| Some(root.file_name()?.to_string_lossy().into_owned()))
             .unwrap_or_else(|| "Project".into());
         let folder = root.join("assets");
-        let assets = scan(&folder);
+        let assets = scan(&folder, &[]);
         let window = ["src/main.rs", "src/lib.rs"]
             .iter()
             .filter_map(|file| std::fs::read_to_string(root.join(file)).ok())
@@ -142,6 +144,7 @@ impl Project {
             assets,
             window,
             news,
+            found: Vec::new(),
             _open: open,
         })
     }
@@ -156,15 +159,23 @@ impl Project {
     }
 
     /// Looks at the folder now, instead of when the watcher gets to it.
-    pub fn rescan(&mut self) -> Changes {
-        let assets = scan(&self.assets_folder());
-        self.take(assets)
+    pub fn rescan(&mut self) {
+        let assets = scan(&self.assets_folder(), &self.assets);
+        let changes = self.take(assets);
+        self.found.extend(changes.written);
     }
 
-    /// The watcher's news, if there are any.
+    /// What was written since the last call, if anything.
     pub fn poll(&mut self) -> Option<Changes> {
-        let latest = self.news.try_iter().last()?;
-        Some(self.take(latest))
+        let mut changes = Changes {
+            written: std::mem::take(&mut self.found),
+        };
+        if let Some(latest) = self.news.try_iter().last() {
+            changes.written.extend(self.take(latest).written);
+        } else if changes.written.is_empty() {
+            return None;
+        }
+        Some(changes)
     }
 
     fn take(&mut self, assets: Vec<Asset>) -> Changes {
@@ -208,7 +219,9 @@ impl Project {
 }
 
 /// Everything in the assets folder, by name. Hidden files are left out.
-fn scan(folder: &Path) -> Vec<Asset> {
+/// Files that are as in `known` aren't read again.
+fn scan(folder: &Path, known: &[Asset]) -> Vec<Asset> {
+    let known: HashMap<&str, &Asset> = known.iter().map(|a| (a.name.as_str(), a)).collect();
     let mut out = Vec::new();
     let mut open = vec![(folder.to_path_buf(), String::new())];
     while let Some((path, prefix)) = open.pop() {
@@ -223,41 +236,73 @@ fn scan(folder: &Path) -> Vec<Asset> {
             if about.is_dir() {
                 open.push((entry.path(), format!("{name}/")));
             }
-            let mut kind = kind_of(&name);
-            if kind == AssetKind::Text && name.ends_with(".json") && is_level(&entry.path()) {
-                kind = AssetKind::Level;
-            }
-            out.push(Asset {
+            let mut asset = Asset {
+                kind: kind_of(&name),
                 name,
-                kind,
                 folder: about.is_dir(),
                 size: if about.is_dir() { 0 } else { about.len() },
                 changed: about.modified().ok().filter(|_| !about.is_dir()),
-            });
+            };
+            if asset.kind == AssetKind::Text && !asset.folder && asset.name.ends_with(".json") {
+                let same = known.get(asset.name.as_str());
+                let same = same.filter(|k| k.size == asset.size && k.changed == asset.changed);
+                let level = same.map_or_else(|| is_level(&entry.path()), |k| k.kind == AssetKind::Level);
+                if level {
+                    asset.kind = AssetKind::Level;
+                }
+            }
+            out.push(asset);
         }
     }
     out.sort();
     out
 }
 
-/// Whether a JSON file is a level, from its first or last bytes.
+/// Whether a JSON file is a level.
 fn is_level(path: &Path) -> bool {
-    use std::io::{Read, Seek, SeekFrom};
-    let Ok(mut file) = std::fs::File::open(path) else {
-        return false;
-    };
-    let mut bytes = Vec::new();
-    let mut some = [0; 256];
-    let start = file.read(&mut some).unwrap_or(0);
-    bytes.extend_from_slice(&some[..start]);
-    // The engine writes the format after the entities.
-    if file.seek(SeekFrom::End(-256)).is_ok() {
-        let end = file.read(&mut some).unwrap_or(0);
-        bytes.push(b' ');
-        bytes.extend_from_slice(&some[..end]);
+    let file = std::fs::File::open(path);
+    file.is_ok_and(|file| format_of(std::io::BufReader::new(file)).as_deref() == Some("ponko-world"))
+}
+
+/// The text called `format` at the top of a JSON file, wherever it stands
+/// there. Reads no further than that, and keeps nothing else of the file.
+fn format_of(file: impl std::io::BufRead) -> Option<String> {
+    let mut depth = 0;
+    // The text being read, and whether a backslash was before this byte.
+    let mut text: Option<(Vec<u8>, bool)> = None;
+    let mut last = Vec::new();
+    let mut is_format = false;
+    for byte in file.bytes() {
+        let byte = byte.ok()?;
+        if let Some((read, escaped)) = &mut text {
+            match byte {
+                b'"' if !*escaped => {
+                    let (read, _) = text.take()?;
+                    if depth == 1 && is_format {
+                        return String::from_utf8(read).ok();
+                    }
+                    last = read;
+                }
+                _ => {
+                    *escaped = byte == b'\\' && !*escaped;
+                    // Enough to tell the names that count apart.
+                    if depth == 1 && read.len() < 64 {
+                        read.push(byte);
+                    }
+                }
+            }
+            continue;
+        }
+        match byte {
+            b'"' => text = Some((Vec::new(), false)),
+            b'{' | b'[' => depth += 1,
+            b'}' | b']' => depth -= 1,
+            b':' if depth == 1 => is_format = last == b"format",
+            b',' if depth == 1 => is_format = false,
+            _ => {}
+        }
     }
-    let text: String = String::from_utf8_lossy(&bytes).split_whitespace().collect();
-    text.contains(r#""format":"ponko-world""#)
+    None
 }
 
 /// Looks at `folder` every second or so and sends what is there whenever
@@ -267,7 +312,7 @@ fn watch(folder: PathBuf, mut known: Vec<Asset>, open: Weak<()>, ctx: egui::Cont
     let look = move || {
         while open.strong_count() > 0 {
             std::thread::sleep(Duration::from_millis(1200));
-            let now = scan(&folder);
+            let now = scan(&folder, &known);
             if now != known {
                 known.clone_from(&now);
                 if send.send(now).is_err() {
@@ -362,6 +407,20 @@ mod tests {
     fn the_package_is_named_by_its_own_section() {
         let manifest = "[workspace]\nname = \"no\"\n[package]\nname = \"reef\" # yes\n[lib]\nname = \"other\"\n";
         assert_eq!(package_name(manifest).as_deref(), Some("reef"));
+    }
+
+    #[test]
+    fn a_level_is_known_by_its_format_wherever_that_stands() {
+        let format = |text: String| format_of(text.as_bytes());
+        let many = "7, ".repeat(400) + "7";
+        let saved = format!(
+            r#"{{ "entities": [{{ "format": "no", "say": "a \"format\": b" }}], "format": "ponko-world", "resources": [{many}] }}"#
+        );
+        assert_eq!(format(saved).as_deref(), Some("ponko-world"));
+        let first = format!(r#"{{"format":"ponko-prefab","entities":[{many}]}}"#);
+        assert_eq!(format(first).as_deref(), Some("ponko-prefab"));
+        assert_eq!(format(r#"{ "name": "format", "a": "ponko-world" }"#.into()), None);
+        assert_eq!(format(r#"{ "in": { "format": "ponko-world" } }"#.into()), None);
     }
 
     #[test]
