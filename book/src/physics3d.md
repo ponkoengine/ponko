@@ -277,8 +277,10 @@ const DEBRIS: u32 = 2;
 let debris = ponko::d3::CollisionGroups::new(DEBRIS, GROUND);
 ```
 
-Collisions send `CollisionStarted` and `CollisionStopped` events, the same
-ones as in 2D (C++: `ctx.collisions_started()`). As there, an entity in a stop
+`ctx.touched_by::<Coin>(player)` and `ctx.touches::<Bullet, Enemy>()` tell what
+began to touch, as [in 2D](physics.md#collisions), and so do the
+`CollisionStarted` and `CollisionStopped` events (C++:
+`ctx.collisions_started()`). As there, an entity in a stop
 event may be [gone already](physics.md#collisions).
 
 ## A walking character

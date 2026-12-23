@@ -358,7 +358,10 @@ In C++, `draw_text(text, pos, params)` is `draw_text_ex`, with
 - The built-in font is Ubuntu Light (Ubuntu Font Licence).
 - Glyphs are rasterized at the screen's real pixel size the first time
   they're drawn and kept in an atlas texture, so text is sharp on Retina
-  screens and costs only a lookup per glyph after that.
+  screens and costs only a lookup per glyph after that. The atlas adds
+  1024 x 1024 pages (4 MiB each) as a frame needs them and gives them back once
+  they are unused. It holds up to 16, about 4,500 different 64-pixel Chinese
+  characters; past that, letters are left out and one warning says so.
 - `measure_text` works headless too, so layout code can be tested.
 
 ### Other languages: fallback fonts, shaping and right-to-left text

@@ -291,14 +291,7 @@ impl Plugin for Bodies {
 /// Sim system, after the physics step: a lantern the walker touched lights up.
 fn light_touched_lanterns(ctx: &mut Ctx) {
     let walker = ctx.world.resource::<Player>().entity;
-    let touched: Vec<Entity> = ctx
-        .events
-        .read::<CollisionStarted>()
-        .iter()
-        .filter(|c| c.sensor && (c.a == walker || c.b == walker))
-        .map(|c| if c.a == walker { c.b } else { c.a })
-        .collect();
-    for post in touched {
+    for post in ctx.touched_by::<Lantern>(walker) {
         if ctx.world.get::<Lantern>(post).is_some_and(|l| !l.lit) {
             set_lit(ctx, post, true);
         }

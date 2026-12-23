@@ -83,6 +83,11 @@ pub struct Events {
     last: Option<(Key, usize)>,
     /// The system running now (0 outside systems); each has its own cursor.
     pub(crate) reader: u32,
+    /// Counts the systems run: tells one run of a system from its next.
+    pub(crate) run: u64,
+    /// The run that asked [`batch`](Self::batch) last, and where its batch starts.
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    batch: Option<(u64, u64)>,
     frame: u64,
     tick: u64,
     /// Events live at least this many ticks: the slowest system interval.
@@ -106,6 +111,9 @@ pub struct Events {
 
 /// Reader id of the tools' feed; systems count up from 1.
 const FEED_READER: u32 = u32::MAX;
+
+/// Marks a system's second read position, the one of [`Events::batch`].
+pub(crate) const BATCH_READER: u32 = 1 << 31;
 
 struct ReflectedEvent {
     name: String,
@@ -181,6 +189,22 @@ impl Events {
         let ch = self.typed::<T>();
         let range = ch.log.read(reader);
         &ch.items[range]
+    }
+
+    /// What [`read`](Self::read) would return, but the same for every call in
+    /// one run of the system, and with a read position of its own. Of one
+    /// event type only: `CollisionStarted`.
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    pub(crate) fn batch<T: 'static>(&mut self) -> &[T] {
+        self.note::<T>(false);
+        let (run, reader) = (self.run, self.reader | BATCH_READER);
+        let again = self.batch.filter(|b| b.0 == run).map(|b| b.1);
+        let log = &mut self.typed::<T>().log;
+        let unread = log.read(reader);
+        let start = again.unwrap_or(log.base + unread.start as u64).max(log.base);
+        let from = (start - log.base) as usize;
+        self.batch = Some((run, start));
+        &self.typed::<T>().items[from..]
     }
 
     /// Every `T` event still kept, read or not, oldest first. Doesn't move

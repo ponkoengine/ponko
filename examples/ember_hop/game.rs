@@ -908,11 +908,7 @@ fn play(ctx: &mut Ctx, intent: &Intent, hits: &[CollisionStarted]) {
 
     let art = *ctx.world.resource::<Art>();
     for hit in hits {
-        let other = if hit.a == hero {
-            hit.b
-        } else if hit.b == hero {
-            hit.a
-        } else {
+        let Some(other) = hit.other(hero) else {
             continue;
         };
         if !ctx.world.is_alive(other) || !ctx.world.is_alive(hero) {

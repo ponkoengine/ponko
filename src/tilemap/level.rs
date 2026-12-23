@@ -791,29 +791,30 @@ impl Assets {
     }
 }
 
-/// A tileset's frames as a sheet: the image as it is, or, for images with
-/// a margin or spacing, its tiles copied next to each other.
-fn sheet_of(ctx: &mut Ctx, set: &Tileset) -> Result<SpriteSheet, Error> {
-    let (tw, th) = (set.tile_size.x, set.tile_size.y);
-    if tw == 0 || th == 0 {
-        return Err(decode_error(format!("tileset {} has empty tiles", set.name)));
-    }
-    let texture = if set.margin == 0 && set.spacing == 0 {
-        ctx.gfx.try_load_texture(&set.image)?
-    } else {
-        let what = format!("tileset {} image \"{}\"", set.name, set.image);
-        let image = ctx.assets.load_with(&set.image, |bytes| {
-            crate::assets::decode_image(bytes, &set.image, &what)
-        })?;
-        let columns = set.columns.max(1);
-        let rows = set.count.div_ceil(columns).max(1);
+/// How a tileset with a margin or spacing is cut: what a texture its tiles
+/// are packed into depends on, besides the image.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct TilePacking {
+    tile: UVec2,
+    columns: u32,
+    count: u32,
+    margin: u32,
+    spacing: u32,
+}
+
+impl TilePacking {
+    /// `image`'s tiles side by side: width, height and RGBA8 pixels.
+    fn pack(&self, image: &crate::assets::Image) -> (u32, u32, Vec<u8>) {
+        let UVec2 { x: tw, y: th } = self.tile;
+        let columns = self.columns.max(1);
+        let rows = self.count.div_ceil(columns).max(1);
         let (w, h) = (columns * tw, rows * th);
         let mut rgba = vec![0u8; (w * h * 4) as usize];
-        for i in 0..set.count {
+        for i in 0..self.count {
             let (cx, cy) = (i % columns, i / columns);
             let (sx, sy) = (
-                set.margin + cx * (tw + set.spacing),
-                set.margin + cy * (th + set.spacing),
+                self.margin + cx * (tw + self.spacing),
+                self.margin + cy * (th + self.spacing),
             );
             for row in 0..th {
                 let (src_y, dst_y) = (sy + row, cy * th + row);
@@ -826,7 +827,67 @@ fn sheet_of(ctx: &mut Ctx, set: &Tileset) -> Result<SpriteSheet, Error> {
                 rgba[dst..dst + len].copy_from_slice(&image.rgba[src..src + len]);
             }
         }
-        ctx.gfx.create_texture(w, h, &rgba)
+        (w, h, rgba)
+    }
+}
+
+/// `set`'s texture, its tiles packed side by side (GPU sampling would show
+/// the gaps). Like a texture loaded by name, every level shares it and it
+/// stays until the game frees it.
+fn packed_texture(ctx: &mut Ctx, set: &Tileset) -> Result<crate::texture::Texture, Error> {
+    let packing = TilePacking {
+        tile: set.tile_size,
+        columns: set.columns,
+        count: set.count,
+        margin: set.margin,
+        spacing: set.spacing,
+    };
+    let origin = ctx.assets.asset_sources.locate(&set.image);
+    let key = origin.map(|origin| (origin, packing));
+    if let Some(texture) = key.as_ref().and_then(|key| ctx.gfx.packed_tilesets.get(key)) {
+        return Ok(*texture);
+    }
+    let what = format!("tileset {} image \"{}\"", set.name, set.image);
+    let image = ctx.assets.load_with(&set.image, |bytes| {
+        crate::assets::decode_image(bytes, &set.image, &what)
+    })?;
+    let (w, h, rgba) = packing.pack(&image);
+    let texture = ctx.gfx.create_texture(w, h, &rgba);
+    ctx.gfx
+        .asset_ledger
+        .own(crate::inventory::AssetClass::Texture, texture.id, &set.image);
+    if let Some(key) = key {
+        if let Origin::File(file) = &key.0 {
+            let asset = Asset::PackedTileset(texture, packing);
+            ctx.assets.watcher.watch(&set.image, file.clone(), asset);
+        }
+        ctx.gfx.packed_tilesets.insert(key, texture);
+    }
+    Ok(texture)
+}
+
+/// Packs the changed image of a tileset into its texture again.
+pub(crate) fn repack(
+    gfx: &mut crate::gfx::Graphics,
+    texture: crate::texture::Texture,
+    packing: TilePacking,
+    image: &crate::assets::Image,
+) {
+    let (_, _, rgba) = packing.pack(image);
+    gfx.update_texture(texture, &rgba);
+}
+
+/// A tileset's frames as a sheet: the image as it is, or, for images with
+/// a margin or spacing, its tiles copied next to each other.
+fn sheet_of(ctx: &mut Ctx, set: &Tileset) -> Result<SpriteSheet, Error> {
+    let (tw, th) = (set.tile_size.x, set.tile_size.y);
+    if tw == 0 || th == 0 {
+        return Err(decode_error(format!("tileset {} has empty tiles", set.name)));
+    }
+    let texture = if set.margin == 0 && set.spacing == 0 {
+        ctx.gfx.try_load_texture(&set.image)?
+    } else {
+        packed_texture(ctx, set)?
     };
     if tw > texture.width() || th > texture.height() {
         return Err(decode_error(format!(
