@@ -91,7 +91,9 @@ python3 scripts/run-checks.py --tag lint
 python3 scripts/run-checks.py
 ```
 
-`--job` and `--tag` can each be repeated. Combine them to select jobs that
+`--quick` runs the format and inventory checks, and builds a project from every
+`ponko new` template against your checkout (minutes the first time, then only
+what changed). `--job` and `--tag` can each be repeated. Combine them to select jobs that
 match both filters. `--list` prints the plan with prerequisites and skip
 reasons. The default runs the current OS lanes without opening windows.
 On a test machine with a display, add `--include-windowed` to include packaged
