@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use serde_json::{Map, Value, json};
 
 use crate::about::title;
-use crate::document::{Document, Entity, Id, Tx, words};
+use crate::document::{Document, Id, Tx, words};
 use crate::entities;
 use crate::fields::differs;
 use crate::level::Level;
@@ -228,7 +228,7 @@ impl Edit<'_> {
 
 /// The part of `path` an instance says or leaves out as one thing, on top
 /// of what the prefab gives.
-fn one_field(given: Option<&Value>, path: &str) -> String {
+pub fn one_field(given: Option<&Value>, path: &str) -> String {
     let is_row = |part: &&str| part.parse::<usize>().is_err();
     let one = many::one_thing(given.unwrap_or(&Value::Null), path);
     let field: Vec<&str> = path.split('.').take(one).take_while(is_row).collect();
@@ -374,186 +374,17 @@ pub fn paste_fields(level: &mut Level, catalog: &Catalog, ids: &[Id], fields: &F
     given.len()
 }
 
-// What an instance changes ---------------------------------------------------
-
-/// Something an instance has other than its prefab.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Difference {
-    /// The part it is in, by the prefab's name for it; none for the root.
-    pub part: Option<String>,
-    pub what: What,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum What {
-    /// A field: of which component, where, and what it was and is.
-    Field(String, String, Value, Value),
-    /// A component the prefab doesn't have.
-    Added(String),
-    /// One that is left out here.
-    Removed(String),
-    /// The whole part is left out.
-    Gone,
-}
-
-/// What instance `id` has other than its prefab. Where it stands isn't
-/// counted: that is what an instance is for.
-pub fn differences(catalog: &Catalog, doc: &Document, id: Id) -> Vec<Difference> {
-    let mut out = Vec::new();
-    let (Some(entity), Some(given)) = (doc.entity(id), doc.given(id)) else {
-        return out;
-    };
-    let mut note = |part: Option<&str>, what| {
-        let part = part.map(str::to_string);
-        out.push(Difference { part, what });
-    };
-    let between = |own: &Map<String, Value>, given: &Map<String, Value>| {
-        let mut out = Vec::new();
-        for (name, change) in own.iter().filter(|(name, _)| !INTERNAL.contains(&name.as_str())) {
-            let Some(there) = given.get(name) else {
-                out.push(What::Added(name.clone()));
-                continue;
-            };
-            let before = catalog.filled(name, there);
-            let after = over(before.clone(), change);
-            for change in many::changes(&before, &after, &BTreeMap::new()) {
-                let was = many::get(&before, &change.path).cloned().unwrap_or_default();
-                if differs(&was, &change.to) {
-                    out.push(What::Field(name.clone(), change.path, was, change.to));
-                }
-            }
-        }
-        out
-    };
-    for what in between(&entity.components, given) {
-        let stands = |name: &str, path: &str| {
-            name.starts_with("Transform") && (path.starts_with("position") || path.starts_with("rotation"))
-        };
-        match &what {
-            What::Field(name, path, ..) if stands(name, path) => {}
-            What::Added(name) if name.starts_with("Transform") => {}
-            _ => note(None, what),
-        }
-    }
-    for name in entity.removed() {
-        note(None, What::Removed(name.to_string()));
-    }
-    let parts = entity.extra.get("parts").and_then(Value::as_object);
-    for (part, change) in parts.into_iter().flatten() {
-        let nothing = Map::new();
-        let there = doc
-            .given_parts(id)
-            .and_then(|parts| parts.get(part))
-            .unwrap_or(&nothing);
-        if change["gone"] == true {
-            note(Some(part), What::Gone);
-            continue;
-        }
-        for what in between(change["components"].as_object().unwrap_or(&nothing), there) {
-            note(Some(part), what);
-        }
-        for name in change["remove"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-        {
-            note(Some(part), What::Removed(name.to_string()));
-        }
-    }
-    out
-}
-
-/// What to call part `part` of instance `id`.
-pub fn part_name(doc: &Document, id: Id, part: &str) -> String {
-    let there = doc.given_parts(id).and_then(|parts| parts.get(part));
-    there.map_or_else(
-        || format!("Part {part}"),
-        |components| Entity::new(Value::Object(components.clone())).label(),
-    )
-}
-
-/// Has instance `id` be like its prefab again in `differences`.
-pub fn take_back(level: &mut Level, id: Id, differences: &[Difference]) {
-    let label = match differences {
-        [_] => "Take Back a Change".to_string(),
-        many => format!("Take Back {} Changes", many.len()),
-    };
-    level.doc.edit(label, |tx| {
-        tx.update(id, |entity| {
-            for Difference { part, what } in differences {
-                let Some(part) = part else {
-                    let mut own = Value::Object(std::mem::take(&mut entity.components));
-                    take_out(&mut own, what);
-                    if let Value::Object(own) = own {
-                        entity.components = own;
-                    }
-                    if let What::Removed(name) = what {
-                        entity.set_removed(name, false);
-                    }
-                    continue;
-                };
-                let Some(parts) = entity.extra.get_mut("parts").and_then(Value::as_object_mut) else {
-                    continue;
-                };
-                let Some(change) = parts.get_mut(part).and_then(Value::as_object_mut) else {
-                    continue;
-                };
-                if let Some(own) = change.get_mut("components") {
-                    take_out(own, what);
-                }
-                match (what, change.get_mut("remove").and_then(Value::as_array_mut)) {
-                    (What::Removed(name), Some(list)) => list.retain(|n| n != name),
-                    (What::Gone, _) => drop(change.remove("gone")),
-                    _ => {}
-                }
-                let nothing = |value: &Value| match value {
-                    Value::Object(map) => map.is_empty(),
-                    Value::Array(list) => list.is_empty(),
-                    _ => false,
-                };
-                change.retain(|_, value| !nothing(value));
-                if change.is_empty() {
-                    parts.remove(part);
-                }
-                if parts.is_empty() {
-                    entity.extra.remove("parts");
-                }
-            }
-        });
-    });
-}
-
-fn take_out(components: &mut Value, what: &What) {
-    match what {
-        What::Field(name, path, ..) => {
-            let is_row = |part: &&str| part.parse::<usize>().is_err();
-            let field: Vec<&str> = path.split('.').take_while(is_row).collect();
-            let field = field.join(".");
-            many::take_out(
-                components,
-                &if field.is_empty() {
-                    name.clone()
-                } else {
-                    format!("{name}.{field}")
-                },
-            );
-        }
-        What::Added(name) => many::take_out(components, name),
-        What::Removed(_) | What::Gone => {}
-    }
-}
-
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
-    use crate::document::Given;
+    use crate::document::{Entity, Given};
     use crate::fields::number::Number;
     use crate::fields::sums::Op;
     use crate::many::Go;
+    use crate::overrides::differences;
 
     /// A level with a crab that is an instance, and what its prefab says.
-    fn crab(own: Value, extra: Value) -> (Level, Id) {
+    pub fn crab(own: Value, extra: Value) -> (Level, Id) {
         let mut level = Level::new(
             "levels/test.json",
             std::path::Path::new("levels/test.json"),
@@ -659,32 +490,6 @@ mod tests {
         bring_back(&mut level, &[id], "Shadow");
         assert!(has(&level.doc, id, "Shadow"));
         assert!(!level.doc.entity(id).unwrap().extra.contains_key("remove"));
-    }
-
-    #[test]
-    fn what_an_instance_changes_is_listed_and_taken_back() {
-        let own = json!({
-            "Crab": { "speed": 6.0, "legs": [1, 2] }, "Lantern": {},
-            "Transform2D": { "position": [5.0, 5.0], "scale": [1.0, 1.0] },
-        });
-        let extra = json!({ "remove": ["Shadow"], "parts": {
-            "2": { "components": { "Sprite": { "z": 3.0 } } }, "4": { "gone": true },
-        } });
-        let (mut level, id) = crab(own, extra);
-        let all = differences(&Catalog::default(), &level.doc, id);
-        let field = |c: &str, p: &str, a: Value, b: Value| What::Field(c.into(), p.into(), a, b);
-        assert_eq!(all[0].what, field("Crab", "speed", json!(4.5), json!(6.0)));
-        assert_eq!(all[1].what, What::Added("Lantern".into()));
-        assert!(all.iter().any(|d| d.what == What::Removed("Shadow".into())));
-        assert_eq!(all.last().unwrap().what, What::Gone);
-        let claw = all.iter().find(|d| d.part.as_deref() == Some("2")).unwrap();
-        assert_eq!(claw.what, field("Sprite", "z", json!(1.0), json!(3.0)));
-        assert_eq!(part_name(&level.doc, id, "2"), "Claw");
-        take_back(&mut level, id, &all);
-        assert_eq!(differences(&Catalog::default(), &level.doc, id), []);
-        let entity = level.doc.entity(id).unwrap();
-        assert_eq!(entity.extra.keys().collect::<Vec<_>>(), ["prefab"]);
-        assert_eq!(entity.get("Transform2D"), Some(&json!({ "position": [5.0, 5.0] })));
     }
 
     #[test]
