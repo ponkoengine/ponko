@@ -21,7 +21,7 @@ use serde_json::{Map, Value};
 
 use super::{JsonMap, JsonValue};
 
-use super::{ReflectError, SAVE_FORMAT};
+use super::{ReflectError, SAVE_FORMAT, short_name};
 
 /// Key of the game's save version in a world save.
 pub(crate) const GAME_VERSION: &str = "game_version";
@@ -502,13 +502,33 @@ pub(crate) fn game_version(world: &World) -> Option<u32> {
     world.get_resource::<SaveMigrations>().map(SaveMigrations::version)
 }
 
+/// Gives the entry of `map` that is `name` but for the paths in its generic
+/// arguments that name: `State<my_game::Screen>`, as saved up to 0.2, and
+/// `State<Screen>` are the same type to a step, whichever of them it names.
+fn settle(map: &mut JsonMap, name: &str) {
+    if !name.contains('<') || map.contains_key(name) {
+        return;
+    }
+    let short = short_name(name);
+    let same = |key: &&String| key.contains('<') && short_name(key) == short;
+    if let Some(key) = map.keys().find(same).cloned()
+        && let Some(value) = map.remove(&key)
+    {
+        map.insert(name.to_string(), value);
+    }
+}
+
 fn apply(op: &Op, save: &mut JsonValue) -> Result<(), String> {
     match op {
         Op::Save(change) => change(save),
         Op::RenameResource { from, to } => {
             if let Some(resources) = resources(save)?
-                && let Some(value) = resources.remove(from)
+                && let Some(value) = {
+                    settle(resources, from);
+                    resources.remove(from)
+                }
             {
+                settle(resources, to);
                 if resources.contains_key(to) {
                     return Err(format!("the save has both resources `{from}` and `{to}`"));
                 }
@@ -518,13 +538,17 @@ fn apply(op: &Op, save: &mut JsonValue) -> Result<(), String> {
         }
         Op::RemoveResource(name) => {
             if let Some(resources) = resources(save)? {
+                settle(resources, name);
                 resources.remove(name);
             }
             Ok(())
         }
         Op::ConvertResource { resource, convert } => {
             if let Some(resources) = resources(save)?
-                && let Some(value) = resources.get_mut(resource)
+                && let Some(value) = {
+                    settle(resources, resource);
+                    resources.get_mut(resource)
+                }
             {
                 *value = convert(value.take()).map_err(|e| format!("resource `{resource}`: {e}"))?;
             }
@@ -558,6 +582,7 @@ fn fields<'a>(
     components: &'a mut Map<String, Value>,
     name: &str,
 ) -> Result<Option<&'a mut Map<String, Value>>, String> {
+    settle(components, name);
     match components.get_mut(name) {
         None => Ok(None),
         Some(Value::Object(map)) => Ok(Some(map)),
@@ -570,7 +595,9 @@ fn fields<'a>(
 fn entity_op(op: &Op, c: &mut JsonMap) -> Result<(), String> {
     match op {
         Op::RenameComponent { from, to } => {
+            settle(c, from);
             if let Some(value) = c.remove(from) {
+                settle(c, to);
                 if c.contains_key(to) {
                     return Err(format!("it has both `{from}` and `{to}`"));
                 }
@@ -578,9 +605,11 @@ fn entity_op(op: &Op, c: &mut JsonMap) -> Result<(), String> {
             }
         }
         Op::RemoveComponent(name) => {
+            settle(c, name);
             c.remove(name);
         }
         Op::ConvertComponent { component, convert } => {
+            settle(c, component);
             if let Some(value) = c.get_mut(component) {
                 *value = convert(value.take()).map_err(|e| format!("`{component}`: {e}"))?;
             }
@@ -637,6 +666,9 @@ fn entity_op(op: &Op, c: &mut JsonMap) -> Result<(), String> {
             }
         }
         Op::MergeComponents { from, into } => {
+            for name in from {
+                settle(c, name);
+            }
             if !from.iter().any(|name| c.contains_key(name)) {
                 return Ok(());
             }
