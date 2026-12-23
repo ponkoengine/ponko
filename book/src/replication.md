@@ -722,7 +722,8 @@ cargo run --example net_arena -- join 127.0.0.1:7777  # join one
 cargo run --example net_arena -- join 127.0.0.1:7777 --bot   # let a bot play
 ```
 
-Move with the arrow keys or WASD, dash with Shift, wave with Space.
+Move with the arrow keys or WASD, dash with Shift, wave with Space. While you
+play the keys steer, so click Leave to go.
 `tests/net_arena.rs` plays it with no window: a dedicated server and two
 bots over a lossy network, checking that both bots see the same players
 and scores as the server, that every collection reaches every bot once and
