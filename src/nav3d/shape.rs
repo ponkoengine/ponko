@@ -3,6 +3,7 @@
 
 use super::NavObstacle3D;
 use glam::{Vec2, Vec3};
+use serde::{Deserialize, Serialize};
 
 /// The footprint of a [`NavObstacle`](crate::d3::NavObstacle), an upright
 /// prism turned by its `yaw` around world Y. Its height is always
@@ -14,7 +15,7 @@ use glam::{Vec2, Vec3};
 /// let pillar = NavObstacle::cylinder(Vec3::ZERO, 0.5, 1.0);
 /// assert_eq!(pillar.shape, NavObstacleShape::Cylinder);
 /// ```
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum NavObstacleShape {
     /// A box with half sizes `half_extents`.
@@ -36,10 +37,22 @@ pub enum NavObstacleShape {
 /// let wedge = ponko::d3::NavConvexPolygon::new(&[vec2(-1.0, 0.0), vec2(1.0, 0.0), vec2(0.0, 2.0)]).unwrap();
 /// assert_eq!(wedge.points().len(), 3);
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(into = "Vec<Vec2>", try_from = "Vec<Vec2>")]
 pub struct NavConvexPolygon {
     points: [Vec2; NavConvexPolygon::MAX_POINTS],
     len: u8,
+}
+impl From<NavConvexPolygon> for Vec<Vec2> {
+    fn from(polygon: NavConvexPolygon) -> Self {
+        polygon.points().to_vec()
+    }
+}
+impl TryFrom<Vec<Vec2>> for NavConvexPolygon {
+    type Error = &'static str;
+    fn try_from(points: Vec<Vec2>) -> Result<Self, Self::Error> {
+        Self::new(&points).ok_or("a nav obstacle's polygon needs 3 to 8 points, each a corner of a convex polygon")
+    }
 }
 impl NavConvexPolygon {
     /// Most points a polygon holds.
