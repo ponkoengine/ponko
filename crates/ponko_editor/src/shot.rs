@@ -367,8 +367,7 @@ impl Studio {
         while still < 10 {
             self.frame(false)?;
             let editor = &self.app.editor;
-            let busy =
-                editor.thumbnails.is_busy() || editor.levels().any(|level| !level_view::is_settled(level.stage_now()));
+            let busy = editor.thumbnails.is_busy() || editor.levels().any(|l| !level_view::is_settled(&self.ctx, l));
             still = if busy { 0 } else { still + 1 };
             if busy {
                 std::thread::sleep(Duration::from_millis(5));

@@ -1,6 +1,8 @@
 //! Where entities are: their transforms in the document, and in the world
 //! once their parents are counted in.
 
+use std::borrow::Cow;
+
 use ponko::d2;
 use ponko::d3;
 use ponko::prelude::{Quat, Vec2, Vec3};
@@ -8,6 +10,7 @@ use serde_json::{Value, json};
 
 use crate::document::{Document, Entity, Id, Tx};
 use crate::json::{num, nums};
+use crate::prefabs;
 
 /// A list of numbers from a saved vector.
 fn floats<const N: usize>(value: Option<&Value>, default: [f32; N]) -> [f32; N] {
@@ -52,6 +55,65 @@ pub fn write_3d(t: &d3::Transform) -> Value {
     })
 }
 
+/// Component `name` of an entity as it is: for a link to a prefab, what
+/// that gives with what is different here.
+fn whole<'d>(doc: &'d Document, id: Id, name: &str) -> Option<Cow<'d, Value>> {
+    let own = doc.component(id, name);
+    match (own, doc.given(id).and_then(|given| given.get(name))) {
+        (Some(own), Some(given)) => Some(Cow::Owned(prefabs::with_changes(given, own))),
+        (own, given) => own.or(given).map(Cow::Borrowed),
+    }
+}
+
+/// `value` without what a link has from its prefab anyway. The position is
+/// always the link's own.
+fn different(doc: &Document, id: Id, name: &str, mut value: Value) -> Value {
+    let given = doc.given(id).and_then(|given| given.get(name));
+    if let (Some(given), Some(fields)) = (given, value.as_object_mut()) {
+        let plain = match name {
+            "Transform2D" => write_2d(&read_2d(given)),
+            _ => write_3d(&read_3d(given)),
+        };
+        fields.retain(|field, value| field == "position" || plain.get(field) != Some(value));
+    }
+    value
+}
+
+/// What hangs off `parent` by `link`, in 2D.
+pub fn hang_2d(parent: &d2::Transform, link: &Value, own: &d2::Transform) -> d2::Transform {
+    let offset = Vec2::from(floats(link.get("offset"), [0.0; 2]));
+    let turn = link.get("rotation").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+    d2::Transform {
+        position: parent.position + Vec2::from_angle(parent.rotation).rotate(offset * parent.scale),
+        rotation: parent.rotation + turn,
+        scale: own.scale,
+    }
+}
+
+/// `own`, which is relative to `root`, in the world.
+pub fn under_2d(root: &d2::Transform, own: &d2::Transform) -> d2::Transform {
+    d2::Transform {
+        position: root.position + Vec2::from_angle(root.rotation).rotate(own.position * root.scale),
+        rotation: root.rotation + own.rotation,
+        scale: root.scale * own.scale,
+    }
+}
+
+/// `own`, which is relative to `root`, in the world.
+pub fn under_3d(root: &d3::Transform, own: &d3::Transform) -> d3::Transform {
+    d3::Transform {
+        position: root.position + root.rotation * (root.scale * own.position),
+        rotation: (root.rotation * own.rotation).normalize(),
+        scale: root.scale * own.scale,
+    }
+}
+
+/// What hangs off `parent` by `link`, in 3D.
+pub fn hang_3d(parent: &d3::Transform, link: &Value) -> d3::Transform {
+    let local = link.get("offset").map_or_else(d3::Transform::default, read_3d);
+    under_3d(parent, &local)
+}
+
 /// How deep parents are followed; deeper is a loop.
 const DEPTH: usize = 256;
 
@@ -59,7 +121,7 @@ const DEPTH: usize = 256;
 pub fn world_2d(doc: &Document, id: Id) -> Option<d2::Transform> {
     fn at(doc: &Document, id: Id, depth: usize) -> Option<d2::Transform> {
         let entity = doc.entity(id)?;
-        let own = read_2d(entity.get("Transform2D")?);
+        let own = read_2d(&*whole(doc, id, "Transform2D")?);
         let Some(link) = entity.get("Attached") else {
             return Some(own);
         };
@@ -67,12 +129,7 @@ pub fn world_2d(doc: &Document, id: Id) -> Option<d2::Transform> {
         let Some(parent) = parent.and_then(|parent| at(doc, parent, depth + 1)) else {
             return Some(own);
         };
-        let offset = Vec2::from(floats(link.get("offset"), [0.0; 2]));
-        let turn = link.get("rotation").and_then(Value::as_f64).unwrap_or(0.0) as f32;
-        let mut t = own;
-        t.position = parent.position + Vec2::from_angle(parent.rotation).rotate(offset * parent.scale);
-        t.rotation = parent.rotation + turn;
-        Some(t)
+        Some(hang_2d(&parent, link, &own))
     }
     at(doc, id, 0)
 }
@@ -81,7 +138,7 @@ pub fn world_2d(doc: &Document, id: Id) -> Option<d2::Transform> {
 pub fn world_3d(doc: &Document, id: Id) -> Option<d3::Transform> {
     fn at(doc: &Document, id: Id, depth: usize) -> Option<d3::Transform> {
         let entity = doc.entity(id)?;
-        let own = read_3d(entity.get("Transform3D")?);
+        let own = read_3d(&*whole(doc, id, "Transform3D")?);
         let Some(link) = entity.get("Attached3D") else {
             return Some(own);
         };
@@ -89,12 +146,7 @@ pub fn world_3d(doc: &Document, id: Id) -> Option<d3::Transform> {
         let Some(parent) = parent.and_then(|parent| at(doc, parent, depth + 1)) else {
             return Some(own);
         };
-        let local = link.get("offset").map_or_else(d3::Transform::default, read_3d);
-        Some(d3::Transform {
-            position: parent.position + parent.rotation * (parent.scale * local.position),
-            rotation: (parent.rotation * local.rotation).normalize(),
-            scale: parent.scale * local.scale,
-        })
+        Some(hang_3d(&parent, link))
     }
     at(doc, id, 0)
 }
@@ -124,7 +176,8 @@ pub fn place_2d(tx: &mut Tx, id: Id, to: &d2::Transform) {
         let link = json!({ "to": up, "offset": nums(&offset), "rotation": num(to.rotation - parent.rotation) });
         tx.set(id, "Attached", link);
     }
-    tx.set(id, "Transform2D", write_2d(to));
+    let value = different(tx.doc(), id, "Transform2D", write_2d(to));
+    tx.set(id, "Transform2D", value);
 }
 
 /// Puts `id` at `to` in the 3D world: through its attachment if it has one.
@@ -149,7 +202,8 @@ pub fn place_3d(tx: &mut Tx, id: Id, to: &d3::Transform) {
         };
         tx.set(id, "Attached3D", json!({ "to": up, "offset": write_3d(&offset) }));
     }
-    tx.set(id, "Transform3D", write_3d(to));
+    let value = different(tx.doc(), id, "Transform3D", write_3d(to));
+    tx.set(id, "Transform3D", value);
 }
 
 /// Hangs `id` off `parent` (or off nothing), leaving it where it is.
@@ -164,7 +218,7 @@ pub fn set_parent(tx: &mut Tx, id: Id, parent: Option<Id>) {
             tx.remove(id, link);
         }
     }
-    let has = |tx: &Tx, id: Id, name: &str| tx.doc().component(id, name).is_some();
+    let has = |tx: &Tx, id: Id, name: &str| whole(tx.doc(), id, name).is_some();
     if let Some(at) = solid {
         if let Some(parent) = parent.filter(|&parent| has(tx, parent, "Transform3D")) {
             tx.set(id, "Attached3D", json!({ "to": parent }));
@@ -208,6 +262,27 @@ mod tests {
         doc.edit("Detach", |tx| set_parent(tx, wheel, None));
         assert_eq!(doc.entity(wheel).unwrap().parent(), None);
         assert!((world_2d(&doc, wheel).unwrap().position - to.position).length() < 1e-4);
+    }
+
+    #[test]
+    fn a_link_to_a_prefab_says_only_what_is_different() {
+        let mut doc = Document::new();
+        let mut crab = Entity::new(json!({ "Transform2D": { "position": [3.0, 4.0] } }));
+        crab.extra.insert("prefab".into(), "crab.json".into());
+        let crab = doc.edit("Add", |tx| tx.spawn(crab, None));
+        let given = json!({ "Transform2D": { "scale": [2.0, 2.0] }, "Crab": {} });
+        doc.give("crab.json", given.as_object().cloned());
+        let mut at = world_2d(&doc, crab).unwrap();
+        assert_eq!((at.position, at.scale), (Vec2::new(3.0, 4.0), Vec2::splat(2.0)));
+        at.position.x = 5.0;
+        doc.edit("Move", |tx| place_2d(tx, crab, &at));
+        assert_eq!(
+            doc.component(crab, "Transform2D"),
+            Some(&json!({ "position": [5.0, 4.0] }))
+        );
+        at.scale.x = 3.0;
+        doc.edit("Scale", |tx| place_2d(tx, crab, &at));
+        assert_eq!(world_2d(&doc, crab).unwrap().scale, Vec2::new(3.0, 2.0));
     }
 
     #[test]

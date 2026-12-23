@@ -89,19 +89,18 @@ impl Marks {
 /// The entities that need an icon to be seen.
 fn wanted(level: &mut crate::level::Parts, kind: Kind, options: &Options) -> Vec<Id> {
     let doc = &*level.doc;
-    let picture = |id: Id| {
-        let entity = doc.entity(id);
-        entity.is_some_and(|e| e.has(if kind == Kind::Flat { "Sprite" } else { "Model" }))
+    let Some(stage) = level.stage.as_deref() else {
+        return Vec::new();
     };
+    let picture = if kind == Kind::Flat { "Sprite" } else { "Model" };
     let mut ids = Vec::new();
     for &id in doc.ids() {
         let Some(entity) = doc.entity(id) else { continue };
-        let there = entity.has(if kind == Kind::Flat {
-            "Transform2D"
-        } else {
-            "Transform3D"
+        let there = stage.spot(id).is_some_and(|spot| match kind {
+            Kind::Flat => spot.flat.is_some(),
+            Kind::Solid => spot.solid.is_some(),
         });
-        if !there || picture(id) || level.hidden.contains(&id) {
+        if !there || stage.has_picture(id, entity, picture) || level.hidden.contains(&id) {
             continue;
         }
         if !options.sounds && entities::icon(entity).0 == icons::SPEAKER_HIGH {

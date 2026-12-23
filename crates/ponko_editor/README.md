@@ -37,6 +37,7 @@ The rest of this page is for people who work on it.
 | `document.rs` | `Document`: a level as saved, `edit`, undo and redo |
 | `level.rs` | `Level`: a document with its file, selection, camera and stage |
 | `stage.rs` | `Stage`: draws a document with the engine, and keeps where everything is |
+| `prefabs.rs` | Puts a link to a prefab together from the files: what it gives, and what is different here |
 | `places.rs`, `shapes.rs` | Where an entity is and what can be seen of it: a model's triangles, an image's pixels |
 | `level_view.rs`, `view.rs` | The view of a level and its camera |
 | `overlay.rs`, `marks.rs`, `options.rs` | What floats over the view; icons of lights and the like; what is shown |
@@ -65,6 +66,12 @@ wrong), and no system of the game runs while you edit.
 Ids in the file, the document and the selection are the same number, `Id`.
 Where an entity is in the world, with its parents, is in `transform.rs`:
 `world_2d`, `world_3d`, and `place_2d`, `place_3d` to put it there.
+
+A level has a prefab as one entity: a link to the file with only what is
+different there. `Document::given` is what the link's root has from the
+prefab, so a component is what that gives with the link's own on top. The
+parts are entities of the stage alone, put together by `prefabs.rs`; in the
+view they stand for the link, which is what a click selects.
 
 ## Changes and undo
 
