@@ -3131,6 +3131,20 @@ typedef void (*PonkoResourceScopeFn)(struct PonkoWorld *world, void *value, void
 
 typedef uint32_t (*PonkoJsonConvertFn)(void *user, const char *json, const char **out_json);
 
+typedef struct PonkoUsable {
+  const char *text;
+  float within;
+  float hold;
+  float height;
+  bool through_walls;
+  bool enabled;
+} PonkoUsable;
+
+typedef struct PonkoUsed {
+  uint64_t by;
+  uint64_t thing;
+} PonkoUsed;
+
 typedef struct PonkoLargeTerrainDesc {
   uint32_t struct_size;
   uint32_t version;
@@ -8013,6 +8027,9 @@ enum PonkoStatus ponko_ctx_load_shared_level(struct PonkoCtx *ctx, const char *p
 
 enum PonkoStatus ponko_ctx_net_level_loading(struct PonkoCtx *ctx, float *out_ready);
 
+enum PonkoStatus ponko_ctx_simulate_link(struct PonkoCtx *ctx,
+                                         const struct PonkoLoopbackLink *link);
+
 enum PonkoStatus ponko_ctx_prefab_parts(struct PonkoCtx *ctx,
                                         uint64_t root,
                                         uint64_t *out_entities,
@@ -8498,6 +8515,33 @@ enum PonkoStatus ponko_ctx_spawn_level_without_saved_objects(struct PonkoCtx *ct
                                                              struct PonkoVec2 at,
                                                              const struct PonkoLevelOptions *options,
                                                              uint64_t *out_root);
+
+struct PonkoUsable ponko_usable_defaults(const char *text);
+
+enum PonkoStatus ponko_ctx_set_usable(struct PonkoCtx *ctx,
+                                      uint64_t entity,
+                                      const struct PonkoUsable *usable);
+
+enum PonkoStatus ponko_ctx_set_uses(struct PonkoCtx *ctx,
+                                    uint64_t entity,
+                                    const char *action,
+                                    uint32_t player,
+                                    bool prompt);
+
+enum PonkoStatus ponko_ctx_uses_look(struct PonkoCtx *ctx,
+                                     uint64_t entity,
+                                     struct PonkoVec3 direction);
+
+enum PonkoStatus ponko_ctx_uses_press(struct PonkoCtx *ctx, uint64_t entity, bool down);
+
+enum PonkoStatus ponko_ctx_uses_target(struct PonkoCtx *ctx,
+                                       uint64_t entity,
+                                       uint64_t *out_target,
+                                       float *out_held);
+
+enum PonkoStatus ponko_ctx_used(struct PonkoCtx *ctx,
+                                const struct PonkoUsed **out_used,
+                                size_t *out_count);
 
 enum PonkoStatus ponko_large_terrain_desc(struct PonkoVec2 corner,
                                           float size,

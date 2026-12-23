@@ -749,17 +749,62 @@ enum Mark {
     Broken,
 }
 
-/// What the hierarchy keeps between updates; the vectors are scratch, kept
-/// so that a steady state allocates nothing.
+/// What an update needs to know of the one before. It goes into world
+/// snapshots: a tick that a rollback runs again finds the same links changed
+/// as the first time.
 #[derive(Default)]
-struct State {
-    tracking: bool,
+pub(crate) struct Links {
     /// The change tick of the last update.
     seen: Tick,
     /// Entity index of a linked child to `(child, parent)`, as of the last
     /// update: where to take a removed or re-pointed link out of, without
     /// looking over the whole tree.
     up: Vec<Option<(Entity, Entity)>>,
+}
+
+impl Clone for Links {
+    fn clone(&self) -> Self {
+        let mut links = Self::default();
+        links.clone_from(self);
+        links
+    }
+    /// Keeps the memory: rollbacks save every tick.
+    fn clone_from(&mut self, from: &Self) {
+        self.seen = from.seen;
+        self.up.clone_from(&from.up);
+    }
+}
+
+impl Links {
+    /// How many change ticks ago `world`'s hierarchy was last updated.
+    pub(crate) fn age(world: &World) -> Option<u64> {
+        let links = world.get_resource::<Self>()?;
+        Some(world.change_tick().to_bits() - links.seen.to_bits())
+    }
+
+    /// After a restore, which moved the world's change stamps up to now:
+    /// moves the last update along, `age` before now as at the save.
+    pub(crate) fn set_age(world: &mut World, age: u64) {
+        let now = world.change_tick().to_bits();
+        if let Some(links) = world.get_resource_mut::<Self>() {
+            links.seen = Tick::from_bits(now.saturating_sub(age));
+        }
+    }
+}
+
+/// Makes what the hierarchy keeps part of `world`'s snapshots.
+pub(crate) fn keep_in_snapshots(world: &mut World) {
+    world.snapshot_resource::<Links>();
+    world.snapshot_resource::<LostLinks>();
+}
+
+/// What the hierarchy keeps between updates; the vectors are scratch, kept
+/// so that a steady state allocates nothing.
+#[derive(Default)]
+struct State {
+    tracking: bool,
+    /// The world's [`Links`], here while an update runs.
+    links: Links,
     /// `(old parent, child)` entries to take out of children lists.
     unlink: Vec<(Entity, Entity)>,
     /// Entities whose link changed, and those whose [`Hidden`] or
@@ -818,7 +863,18 @@ pub(crate) fn update(world: &mut World, mode: Mode) {
     if world.get_resource::<State>().is_none() {
         world.insert_resource(State::default());
     }
-    world.resource_scope::<State, _>(|world, s| update_with(world, s, mode));
+    world.resource_scope::<State, _>(|world, s| {
+        s.links = world
+            .get_resource_mut::<Links>()
+            .map(std::mem::take)
+            .unwrap_or_default();
+        update_with(world, s, mode);
+        let links = std::mem::take(&mut s.links);
+        match world.get_resource_mut::<Links>() {
+            Some(kept) => *kept = links,
+            None => world.insert_resource(links),
+        }
+    });
 }
 
 fn update_with(world: &mut World, s: &mut State, mode: Mode) {
@@ -831,11 +887,14 @@ fn update_with(world: &mut World, s: &mut State, mode: Mode) {
         world.track_changes::<Disabled>();
         #[cfg(feature = "3d")]
         switch::watch_joints(world);
-        world.insert_resource(LostLinks::default());
+        keep_in_snapshots(world);
         world.on_remove::<Children>(children_leaving);
         s.tracking = true;
     }
-    let since = s.seen;
+    if world.get_resource::<LostLinks>().is_none() {
+        world.insert_resource(LostLinks::default());
+    }
+    let since = s.links.seen;
     s.broken.clear();
     s.stale.clear();
     s.unlink.clear();
@@ -912,7 +971,7 @@ fn update_with(world: &mut World, s: &mut State, mode: Mode) {
         for &broken in &s.broken {
             world.despawn_recursive(broken);
         }
-        s.seen = world.advance_change_tick();
+        s.links.seen = world.advance_change_tick();
     }
 }
 
@@ -957,7 +1016,7 @@ fn roots_that_moved(world: &mut World, s: &mut State) {
     });
 }
 
-/// The slot of `child` in `s.up`, grown to fit.
+/// The slot of `child` in `up`, grown to fit.
 fn up_slot(up: &mut Vec<Option<(Entity, Entity)>>, child: Entity) -> &mut Option<(Entity, Entity)> {
     let i = child.index() as usize;
     if up.len() <= i {
@@ -973,7 +1032,7 @@ fn unlink_removed(world: &World, s: &mut State, since: Tick) {
     #[cfg(feature = "3d")]
     let removed = removed.chain(world.removed_since::<Attached3D>(since));
     for &r in removed {
-        let Some(slot) = s.up.get_mut(r.index() as usize) else {
+        let Some(slot) = s.links.up.get_mut(r.index() as usize) else {
             continue;
         };
         let Some((child, old)) = *slot else { continue };
@@ -991,8 +1050,19 @@ fn unlink_removed(world: &World, s: &mut State, since: Tick) {
 /// [`children_leaving`], an `on_remove` hook of [`Children`], and emptied
 /// by [`find_lost_parents`]. A resource of its own (not in [`State`]), so
 /// the hook finds it while an update holds the state.
+///
+/// Part of world snapshots, as [`Links`] is.
 #[derive(Default)]
 struct LostLinks(Vec<(Entity, Entity)>);
+
+impl Clone for LostLinks {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+    fn clone_from(&mut self, from: &Self) {
+        self.0.clone_from(&from.0);
+    }
+}
 
 /// `on_remove` hook of [`Children`]: notes the list that goes, so the next
 /// update finds the children of a despawned parent without looking at
@@ -1032,7 +1102,7 @@ fn find_lost_parents(world: &mut World, s: &mut State) {
             continue;
         }
         if !world.is_alive(child) || link_to(world, child) != Some(parent) {
-            if let Some(slot) = s.up.get_mut(child.index() as usize)
+            if let Some(slot) = s.links.up.get_mut(child.index() as usize)
                 && *slot == Some((child, parent))
             {
                 *slot = None;
@@ -1052,14 +1122,14 @@ fn find_lost_parents(world: &mut World, s: &mut State) {
     }
 }
 
-/// Records the links in `s.changed` in `s.up`, queueing a re-pointed
+/// Records the links in `s.changed` in [`Links::up`], queueing a re-pointed
 /// child to leave its old parent's children.
 fn repoint(s: &mut State) {
     for &(parent, child) in &s.changed {
         if child == parent {
             continue;
         }
-        let slot = up_slot(&mut s.up, child);
+        let slot = up_slot(&mut s.links.up, child);
         if let Some((c, old)) = *slot
             && c == child
             && old != parent

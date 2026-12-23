@@ -6,7 +6,7 @@ use std::ffi::{CString, c_char};
 use std::time::Duration;
 
 use ponko::net::Lane;
-use ponko::net::LoopbackLink;
+use ponko::net::LinkQuality;
 use ponko::net::MessageEvent;
 use ponko::net::NetMessages;
 use ponko::net::PeerId;
@@ -243,7 +243,7 @@ pub unsafe extern "C" fn ponko_net_messages_loopback(
 /// The version of `PonkoLoopbackLink` this header describes.
 pub const PONKO_LOOPBACK_LINK_VERSION: u32 = 1;
 
-/// What an in-memory link does to datagrams (Rust `LoopbackLink`), for
+/// What an in-memory link does to datagrams (Rust `LinkQuality`), for
 /// `ponko_net_messages_loopback_link`: loses a share of them and delays
 /// each by a fixed time plus a random part, so some overtake others. The
 /// dice are a hash of the seed, the sender and the datagram's number: the
@@ -309,17 +309,18 @@ fn seconds(value: f64, what: &'static str) -> Result<Duration, Failure> {
     Duration::try_from_secs_f64(value).map_err(|_| invalid(what))
 }
 
-fn link_from_c(c: &PonkoLoopbackLink) -> Result<LoopbackLink, Failure> {
+pub(crate) fn link_from_c(c: &PonkoLoopbackLink) -> Result<LinkQuality, Failure> {
     if !(0.0..=1.0).contains(&c.loss) {
         return Err(invalid("PonkoLoopbackLink: loss must be a share from 0 to 1"));
     }
-    Ok(LoopbackLink::new()
+    let ms = |value, what| Ok::<_, Failure>(seconds(value, what)?.as_secs_f32() * 1000.0);
+    Ok(LinkQuality::new()
         .loss(c.loss)
-        .delay(seconds(
+        .delay_ms(ms(
             c.delay,
             "PonkoLoopbackLink: delay must be finite seconds, 0 or more",
         )?)
-        .jitter(seconds(
+        .jitter_ms(ms(
             c.jitter,
             "PonkoLoopbackLink: jitter must be finite seconds, 0 or more",
         )?)

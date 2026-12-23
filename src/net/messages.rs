@@ -14,6 +14,7 @@ use std::time::Duration;
 use renet::{ChannelConfig, ConnectionConfig, RenetClient, SendType};
 use serde::{Serialize, de::DeserializeOwned};
 
+use super::link::{Line, LinkQuality};
 use crate::error::{Error, ErrorKind};
 
 /// Maximum application payload, in either lane (1 MiB).
@@ -544,100 +545,6 @@ fn secret() -> [u8; 16] {
 /// time they may arrive (zero: at once).
 type Inbox = VecDeque<(SocketAddr, Vec<u8>, Duration)>;
 
-/// What an in-memory link does to datagrams
-/// ([`NetMessages::loopback_link`]): loses a share of them, and delays
-/// each by a fixed time plus a random part, so that some overtake others.
-/// The dice are a hash of the seed, the sender and the datagram's number:
-/// the same seed loses and delays the same datagrams on every run.
-///
-/// ```
-/// use std::time::Duration;
-/// let link = ponko::net::LoopbackLink::new()
-///     .loss(0.05)
-///     .delay(Duration::from_millis(30))
-///     .jitter(Duration::from_millis(50))
-///     .seed(7);
-/// assert_ne!(link, ponko::net::LoopbackLink::new());
-/// ```
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct LoopbackLink {
-    loss: f64,
-    delay: Duration,
-    jitter: Duration,
-    seed: u64,
-}
-
-impl LoopbackLink {
-    /// A perfect link: nothing lost, nothing delayed.
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Loses this share of the datagrams, `0.0..=1.0`.
-    ///
-    /// # Panics
-    ///
-    /// If `share` is outside `0.0..=1.0`.
-    #[must_use]
-    pub fn loss(mut self, share: f64) -> Self {
-        assert!((0.0..=1.0).contains(&share), "loss must be a share from 0.0 to 1.0");
-        self.loss = share;
-        self
-    }
-
-    /// Every datagram arrives this long after it was sent, at the
-    /// earliest.
-    #[must_use]
-    pub fn delay(mut self, delay: Duration) -> Self {
-        self.delay = delay;
-        self
-    }
-
-    /// And up to this much later, picked per datagram: a datagram delayed
-    /// more than the gap to the next one arrives after it.
-    #[must_use]
-    pub fn jitter(mut self, jitter: Duration) -> Self {
-        self.jitter = jitter;
-        self
-    }
-
-    /// Another seed picks other datagrams to lose and delay.
-    #[must_use]
-    pub fn seed(mut self, seed: u64) -> Self {
-        self.seed = seed;
-        self
-    }
-
-    /// Whether the link loses and delays nothing.
-    pub(super) fn is_perfect(&self) -> bool {
-        self.loss == 0.0 && self.delay.is_zero() && self.jitter.is_zero()
-    }
-
-    /// When datagram number `n` from endpoint `me`, sent at `now`, arrives;
-    /// `None` if it is lost.
-    pub(super) fn arrival(&self, me: usize, n: u64, now: Duration) -> Option<Duration> {
-        let roll = |salt: u64| {
-            let z = mix(self.seed ^ mix((me as u64) << 32 ^ n) ^ salt);
-            (z >> 11) as f64 / (1u64 << 53) as f64
-        };
-        if self.loss > 0.0 && roll(1) < self.loss {
-            return None;
-        }
-        if self.delay.is_zero() && self.jitter.is_zero() {
-            return Some(Duration::ZERO);
-        }
-        Some(now + self.delay + self.jitter.mul_f64(roll(2)))
-    }
-}
-
-/// A fixed scramble of `n` (splitmix64): the loopback link's dice.
-fn mix(n: u64) -> u64 {
-    let mut z = n.wrapping_add(0x9e37_79b9_7f4a_7c15);
-    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    z ^ (z >> 31)
-}
 /// Packet boundary below the renet protocol and session handshake.
 ///
 /// Implementations: the Steam relay (feature `steam`), WebRTC data channels
@@ -689,7 +596,7 @@ enum Wire {
         me: usize,
         inboxes: Arc<Mutex<Vec<Inbox>>>,
         drop_one_in: u32,
-        link: LoopbackLink,
+        link: LinkQuality,
         sent: u64,
         /// The endpoint's protocol time at its last poll.
         now: Duration,
@@ -893,6 +800,8 @@ pub struct NetMessages {
     identity: Identity,
     known: VecDeque<(Identity, PeerId)>,
     stats: MessageStats,
+    /// The connection played on purpose (`simulate_link`).
+    line: Line,
     scratch: Vec<u8>,
     /// A UDP host's address check (`None` on other transports).
     cookies: Option<Cookies>,
@@ -964,6 +873,7 @@ impl NetMessages {
             identity: if hosting { [0; 16] } else { secret() },
             known: VecDeque::new(),
             stats: MessageStats::default(),
+            line: Line::default(),
             scratch: Vec::with_capacity(1500),
             cookies: None,
             stranger_budget: hosting.then(|| Box::new(StrangerBudget::new())),
@@ -1034,7 +944,7 @@ impl NetMessages {
     /// assert_eq!(nets.len(), 2);
     /// ```
     pub fn loopback_lossy(players: usize, drop_one_in: u32) -> Vec<Self> {
-        Self::loopback_on(players, drop_one_in, LoopbackLink::new())
+        Self::loopback_on(players, drop_one_in, LinkQuality::new())
     }
     /// Like `loopback`, over a link that loses and delays datagrams as
     /// `link` says, the same ones on every run. The delays count on the
@@ -1048,15 +958,15 @@ impl NetMessages {
     /// Unless `players` is 2..=1025.
     ///
     /// ```
-    /// use ponko::net::{LoopbackLink, NetMessages};
-    /// let link = LoopbackLink::new().loss(0.05).jitter(std::time::Duration::from_millis(50));
+    /// use ponko::net::{LinkQuality, NetMessages};
+    /// let link = LinkQuality::new().loss(0.05).jitter_ms(50.0);
     /// let nets = NetMessages::loopback_link(3, link);
     /// assert_eq!(nets.len(), 3);
     /// ```
-    pub fn loopback_link(players: usize, link: LoopbackLink) -> Vec<Self> {
+    pub fn loopback_link(players: usize, link: LinkQuality) -> Vec<Self> {
         Self::loopback_on(players, 0, link)
     }
-    fn loopback_on(players: usize, drop_one_in: u32, link: LoopbackLink) -> Vec<Self> {
+    fn loopback_on(players: usize, drop_one_in: u32, link: LinkQuality) -> Vec<Self> {
         assert!((2..=1025).contains(&players), "players must be 2..=1025");
         let inboxes = Arc::new(Mutex::new((0..players).map(|_| VecDeque::new()).collect()));
         (0..players)
@@ -1356,7 +1266,7 @@ impl NetMessages {
         }
         let mut buf = [0u8; 1500];
         for _ in 0..256 {
-            let (addr, n) = match self.wire.recv(&mut buf) {
+            let (addr, n) = match self.next_packet(&mut buf) {
                 Ok(Some(packet)) => packet,
                 Ok(None) => break,
                 Err(e) => {
@@ -1387,6 +1297,7 @@ impl NetMessages {
         links.retain(|_, link| !link.renet.is_disconnected());
         self.links = links;
         self.bound_unread();
+        self.let_out(self.now);
         #[cfg(any(test, feature = "steam", feature = "webrtc", feature = "lobby"))]
         if let Wire::Custom(t) = &mut self.wire {
             t.flush();
@@ -1402,6 +1313,34 @@ impl NetMessages {
             ));
         }
         Ok(())
+    }
+    /// Plays a connection of `quality` between this endpoint and all its
+    /// peers, both ways, from the next packet on.
+    pub(crate) fn simulate_link(&mut self, quality: Option<LinkQuality>) {
+        self.line.set(quality);
+    }
+    /// The next packet that arrived, at the end of the simulated line if
+    /// there is one.
+    fn next_packet(&mut self, buf: &mut [u8]) -> io::Result<Option<(SocketAddr, usize)>> {
+        if !self.line.is_on() {
+            return self.wire.recv(buf);
+        }
+        for _ in 0..256 {
+            let Some((from, n)) = self.wire.recv(buf)? else { break };
+            self.line.receive(self.now, from, &buf[..n]);
+        }
+        Ok(self.line.next_in(self.now).map(|(from, bytes)| {
+            buf[..bytes.len()].copy_from_slice(&bytes);
+            (from, bytes.len())
+        }))
+    }
+    /// Really sends what leaves the simulated line by `now`.
+    fn let_out(&mut self, now: Duration) {
+        while let Some((to, bytes)) = self.line.next_out(now) {
+            if let Err(e) = self.wire.send(to, &bytes) {
+                self.failure.get_or_insert(e);
+            }
+        }
     }
     /// One peer's part of a poll: timeout, received messages, sends. A link
     /// it ends is marked disconnected, for the caller to remove.
@@ -1583,7 +1522,13 @@ impl NetMessages {
         self.scratch.extend_from_slice(&cn.to_le_bytes());
         self.scratch.extend_from_slice(&sn.to_le_bytes());
         self.scratch.extend_from_slice(data);
-        match self.wire.send(addr, &self.scratch) {
+        let sent = if self.line.is_on() {
+            self.line.send(self.now, addr, &self.scratch);
+            Ok(true)
+        } else {
+            self.wire.send(addr, &self.scratch)
+        };
+        match sent {
             Ok(true) => {
                 self.stats.packets_sent += 1;
                 self.stats.bytes_sent += self.scratch.len() as u64;
@@ -1840,6 +1785,8 @@ impl NetMessages {
         for peer in peers {
             let _ = self.disconnect(peer);
         }
+        // Nobody polls it again: the goodbyes don't wait on a slow line.
+        self.let_out(Duration::MAX);
         #[cfg(feature = "lobby")]
         if let Some(lobby) = self.transport_relay_lobby() {
             // The goodbyes go through the relay first.
@@ -2075,7 +2022,7 @@ mod tests {
 
     /// Datagrams 0..1000 from endpoint 1 to endpoint 0 of a loopback over
     /// `link`, one per 60 Hz frame; the numbers in the order they arrived.
-    fn through(link: LoopbackLink) -> Vec<u32> {
+    fn through(link: LinkQuality) -> Vec<u32> {
         let mut nets = NetMessages::loopback_link(2, link);
         let set_now = |net: &mut NetMessages, t: Duration| {
             if let Wire::Local { now, .. } = &mut net.wire {
@@ -2101,11 +2048,7 @@ mod tests {
 
     #[test]
     fn a_loopback_link_loses_and_reorders_the_same_datagrams_on_every_run() {
-        let link = LoopbackLink::new()
-            .loss(0.1)
-            .delay(Duration::from_millis(20))
-            .jitter(Duration::from_millis(50))
-            .seed(3);
+        let link = LinkQuality::new().loss(0.1).delay_ms(20.0).jitter_ms(50.0).seed(3);
         let got = through(link);
         assert_eq!(got, through(link), "the same seed, the same run");
         assert_ne!(got, through(link.seed(4)), "another seed, another run");
@@ -2120,13 +2063,13 @@ mod tests {
         assert!(overtaken > 100, "{overtaken} arrived after a later one");
         // Negative control: a perfect link delivers all, in order (one a
         // frame, so the newest-first order within a poll never shows).
-        assert_eq!(through(LoopbackLink::new()), (0..1000).collect::<Vec<_>>());
+        assert_eq!(through(LinkQuality::new()), (0..1000).collect::<Vec<_>>());
     }
 
     #[test]
     #[should_panic(expected = "loss must be a share from 0.0 to 1.0")]
     fn a_loss_above_one_is_refused() {
-        let _ = LoopbackLink::new().loss(1.5);
+        let _ = LinkQuality::new().loss(1.5);
     }
 
     #[test]

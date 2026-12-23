@@ -285,6 +285,7 @@ pub mod __ffi {
 }
 mod hot_reload;
 pub mod input;
+pub mod interact;
 pub mod inventory;
 pub mod locale;
 pub mod math;

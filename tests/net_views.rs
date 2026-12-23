@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use ponko::net::{Desync, JoinState, Lockstep, LockstepState, LoopbackLink, ServeOptions, StateHash, StateSections};
+use ponko::net::{Desync, JoinState, LinkQuality, Lockstep, LockstepState, ServeOptions, StateHash, StateSections};
 use ponko::prelude::*;
 use ponko::render::Mesh;
 
@@ -219,10 +219,8 @@ fn play(nets: Vec<Lockstep>, peers: Vec<Peer>, end: u64, server: bool) -> Vec<Se
     threads.into_iter().map(|t| t.join().unwrap()).collect()
 }
 
-fn link() -> LoopbackLink {
-    LoopbackLink::new()
-        .delay(Duration::from_millis(2))
-        .jitter(Duration::from_millis(2))
+fn link() -> LinkQuality {
+    LinkQuality::new().delay_ms(2.0).jitter_ms(2.0)
 }
 
 /// A dedicated server without a view, and `views.len()` clients with theirs.

@@ -544,24 +544,48 @@ pub(crate) fn state_screen<S: States>(
     mut build: impl FnMut(&mut Ctx) -> crate::ui::UiId + 'static,
 ) -> StateScreen<S> {
     let up: Rc<std::cell::Cell<Option<crate::ui::UiId>>> = Rc::default();
-    let (on_exit, on_frame) = (up.clone(), up.clone());
-    StateScreen {
-        enter: Box::new(move |ctx: &mut Ctx| {
+    let (on_enter, on_exit, on_frame) = (up.clone(), up.clone(), up);
+    let show = Rc::new(RefCell::new(
+        move |ctx: &mut Ctx, up: &std::cell::Cell<Option<crate::ui::UiId>>| {
             if let Some(old) = up.take() {
                 ctx.ui.remove(old);
             }
             let root = build(ctx);
             ctx.ui.push_screen_with_mode(root, mode);
             up.set(Some(root));
+        },
+    ));
+    let show_again = show.clone();
+    let hide = |ctx: &mut Ctx, up: &std::cell::Cell<Option<crate::ui::UiId>>| {
+        let Some(root) = up.take() else { return };
+        if ctx.ui.top_screen() == Some(root) {
+            ctx.ui.pop_screen(); // gives the focus back to the screen below
+        }
+        ctx.ui.remove(root);
+    };
+    StateScreen {
+        // In a tick that a rollback runs again the screens stay as they are:
+        // the UI isn't loaded, and the frame after it puts them right.
+        enter: Box::new(move |ctx: &mut Ctx| {
+            if !ctx.net.is_resimulating() {
+                show.borrow_mut()(ctx, &on_enter);
+            }
         }),
         exit: Box::new(move |ctx: &mut Ctx| {
-            let Some(root) = on_exit.take() else { return };
-            if ctx.ui.top_screen() == Some(root) {
-                ctx.ui.pop_screen(); // gives the focus back to the screen below
+            if !ctx.net.is_resimulating() {
+                hide(ctx, &on_exit);
             }
-            ctx.ui.remove(root);
         }),
         frame: Box::new(move |ctx: &mut Ctx| {
+            if ctx.net.has_rollback() {
+                let machine = ctx.world.get_resource::<State<S>>();
+                let on = machine.is_some_and(|m| m.entered && (m.current == state || m.below.contains(&state)));
+                match on_frame.get() {
+                    None if on => show_again.borrow_mut()(ctx, &on_frame),
+                    Some(_) if !on => hide(ctx, &on_frame),
+                    _ => {}
+                }
+            }
             let Some(root) = on_frame.get() else { return };
             if !ctx.ui.closed_this_frame(root) {
                 return;
