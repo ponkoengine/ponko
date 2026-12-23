@@ -725,6 +725,13 @@ impl App {
                 }
             }
             self.started = true;
+            // For the Blender add-on: the properties this game reads.
+            #[cfg(all(feature = "3d", not(target_arch = "wasm32")))]
+            if self.ctx.assets.watcher.on()
+                && let Some(folder) = crate::assets::project_folder()
+            {
+                super::leave_schema(&self.ctx.world, &folder);
+            }
             #[cfg(all(target_arch = "wasm32", feature = "web-control"))]
             {
                 self.browser_control = crate::control::web::BrowserControl::from_page();

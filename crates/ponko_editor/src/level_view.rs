@@ -552,25 +552,30 @@ fn more(ui: &mut Ui, editor: &mut Editor, level: &mut Level, response: &Response
             &mut level.camera,
         );
     }
-    if let Some((_, when)) = &level.recovered {
-        let text = format!("Unsaved work from {} was kept.", settings::ago(*when));
-        let mut take = None;
-        let bar = Rect::from_center_size(
-            egui::pos2(inner.center().x, inner.top() + 62.0),
-            egui::vec2(430.0, 36.0),
+    if level.outside.is_some() {
+        let text = format!("Another program changed {}.", level.title());
+        let answer = notice(
+            ui,
+            inner,
+            icons::WARNING,
+            t.warn,
+            &text,
+            ["Take the file's", "Keep mine"],
         );
-        island(ui, bar, false, |ui| {
-            ui.add_space(space::S);
-            ui.label(RichText::new(icons::CLOCK_COUNTER_CLOCKWISE).color(t.accent));
-            ui.label(text);
-            if widgets::main_button(ui, "", "Restore").clicked() {
-                take = Some(true);
+        match answer {
+            Some(true) => {
+                if let Err(error) = level.take_outside() {
+                    editor.toast(Weight::Error, format!("The file can't be read as a level: {error}"));
+                }
             }
-            if ui.button("Discard").clicked() {
-                take = Some(false);
-            }
-        });
-        if let Some(take) = take
+            Some(false) => level.keep_mine(),
+            None => {}
+        }
+    } else if let Some(offer) = level.offers.first() {
+        let text = format!("Unsaved work from {} was kept.", settings::ago(offer.when));
+        let icon = icons::CLOCK_COUNTER_CLOCKWISE;
+        let answer = notice(ui, inner, icon, t.accent, &text, ["Restore", "Discard"]);
+        if let Some(take) = answer
             && let Err(error) = level.recover(take)
         {
             editor.toast(Weight::Error, format!("Can't restore it: {error}"));
@@ -611,6 +616,33 @@ fn more(ui: &mut Ui, editor: &mut Editor, level: &mut Level, response: &Response
             t.text_faint,
         );
     }
+}
+
+/// A question about the level in a bar over the view: whether the first of
+/// the two answers was clicked, or the second.
+fn notice(ui: &mut Ui, over: Rect, icon: &str, color: Color32, text: &str, answers: [&str; 2]) -> Option<bool> {
+    let id = ui.scope_id().with(("notice", text));
+    let width = ui.data(|d| d.get_temp(id)).unwrap_or(430.0);
+    let at = egui::pos2(over.center().x, over.top() + 62.0);
+    let bar = Rect::from_center_size(at, egui::vec2(width, 36.0));
+    let mut answer = None;
+    let shown = island(ui, bar, false, |ui| {
+        ui.add_space(space::S);
+        ui.label(RichText::new(icon).color(color));
+        ui.label(text);
+        if widgets::main_button(ui, "", answers[0]).clicked() {
+            answer = Some(true);
+        }
+        if ui.button(answers[1]).clicked() {
+            answer = Some(false);
+        }
+    });
+    if (shown.width() - width).abs() > 0.5 {
+        // Known now: in the middle from the next frame on.
+        ui.data_mut(|d| d.insert_temp(id, shown.width()));
+        ui.ctx().request_repaint();
+    }
+    answer
 }
 
 /// The three axes as the camera sees them; a click looks along one.

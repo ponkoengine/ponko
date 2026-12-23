@@ -126,7 +126,9 @@ impl App {
             Request::Command(id) => self.editor.run(id),
             Request::Panel(id) => dock::show(&mut self.dock, Tab::Panel(id.to_string())),
             Request::Open(name) => dock::open_asset(&mut self.editor, &mut self.dock, &name),
-            Request::OpenProject(folder) => self.open_project(&folder),
+            Request::OpenProject(folder) => self.editor.leave(Leaving::OpenProject(folder)),
+            Request::SwitchProject(folder) => self.open_project(&folder),
+            Request::Renamed(from, to) => dock::rename(&mut self.dock, &mut self.open, &from, &to),
             Request::ResetLayout => {
                 let kept: Vec<Tab> = self
                     .dock
@@ -478,7 +480,7 @@ fn question(ui: &mut Ui, editor: &mut Editor) {
     };
     let leave = match leaving {
         Leaving::Window => "Quit",
-        Leaving::Project | Leaving::Level(_) => "Close",
+        Leaving::Project | Leaving::NewProject | Leaving::OpenProject(_) | Leaving::Level(_) => "Close",
     };
     let frame = Frame::new().fill(t.selected).inner_margin(Margin::symmetric(14, 8));
     Panel::top("question")

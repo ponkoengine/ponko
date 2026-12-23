@@ -66,6 +66,11 @@ impl Start {
         self.focus = true;
     }
 
+    #[cfg(test)]
+    pub fn asks_for_name(&self) -> bool {
+        self.focus
+    }
+
     /// Fills the form in, for pictures of it.
     pub fn fill(&mut self, name: &str) {
         self.name = name.to_string();

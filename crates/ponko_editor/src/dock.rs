@@ -98,6 +98,21 @@ pub fn show(dock: &mut DockState<Tab>, tab: Tab) {
     dock.push_to_first_leaf(tab);
 }
 
+/// Gives the tabs of asset `from`, or of all in folder `from`, their new
+/// names.
+pub fn rename(dock: &mut DockState<Tab>, open: &mut Open, from: &str, to: &str) {
+    for (_, tab) in dock.iter_all_tabs_mut() {
+        if let Tab::Level(name) | Tab::Asset(name) = tab
+            && let Some(rest) = name.strip_prefix(from)
+            && (rest.is_empty() || rest.starts_with('/'))
+        {
+            // An asset's editor is made anew for the new name.
+            open.assets.remove(name.as_str());
+            *name = format!("{to}{rest}");
+        }
+    }
+}
+
 /// Shows the asset called `name` in its editor.
 pub fn open_asset(editor: &mut Editor, dock: &mut DockState<Tab>, name: &str) {
     let level = editor.project.as_ref().is_some_and(|project| {
