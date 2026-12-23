@@ -545,7 +545,7 @@ fn secret() -> [u8; 16] {
 /// time they may arrive (zero: at once).
 type Inbox = VecDeque<(SocketAddr, Vec<u8>, Duration)>;
 
-// Packet boundary below the renet protocol and session handshake.
+/// Packet boundary below the renet protocol and session handshake.
 ///
 /// Implementations: the Steam relay (feature `steam`), WebRTC data channels
 /// (feature `webrtc`) and the scripted transport used by the conformance
