@@ -18,7 +18,7 @@ struct Health {
     max: f32,
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Regen {
     tick: u64,
 }

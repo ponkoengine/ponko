@@ -330,8 +330,8 @@ pub unsafe extern "C" fn ponko_ctx_load_gltf_scene(
 
 /// The JSON Schema of the custom properties the game reads
 /// (`gltf_properties_schema`): the `ponko:` keys and every reflected
-/// component, as `ponko schema` writes it, for an editor or a script to
-/// check properties before exporting. Written as `ponko_gltf_node_extras`
+/// component, which `ponko schema` writes under `gltf`), for an editor or a
+/// script to check properties before exporting. Written as `ponko_gltf_node_extras`
 /// writes text.
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_gltf_properties_schema(std::ptr::null_mut(), std::ptr::null_mut(), 0, std::ptr::null_mut()) } as u32, 1);

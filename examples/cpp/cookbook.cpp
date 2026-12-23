@@ -440,6 +440,39 @@ static void a_door_a_chest_and_a_villager_are_used_one_after_the_other() {
     check(open, "interact: the door is open");
 }
 
+// ANCHOR: toast
+struct KeyFound { ponko::texture picture; };
+struct NoMoney { int price; };
+struct Wood { int pieces; };
+
+static void say(ponko::ctx& ctx) {
+    for (const auto& found : ctx.read<KeyFound>())
+        ctx.toast("Key found", ponko::toast_options().with_icon(found.picture).with_seconds(4));
+    for (const auto& no : ctx.read<NoMoney>())
+        ctx.toast("That costs " + std::to_string(no.price) + " coins",
+                  ponko::toast_options().with_kind(PONKO_TOAST_WARNING));
+    // A number that goes up quickly: the newest takes the place of the last.
+    for (const auto& wood : ctx.read<Wood>())
+        ctx.toast("Wood: " + std::to_string(wood.pieces), ponko::toast_options().replacing("wood"));
+}
+// ANCHOR_END: toast
+
+static void messages_are_said_and_replaced() {
+    std::size_t said = 0;
+    ponko::game("toast", 640, 480)
+        .sim_system([](ponko::ctx& ctx) {
+            if (ctx.sim_tick() != 1) return;
+            ctx.send(KeyFound{});
+            ctx.send(NoMoney{40});
+            ctx.send(Wood{4});
+            ctx.send(Wood{5});
+        }, "events")
+        .sim_system(say, "say")
+        .sim_system([&](ponko::ctx& ctx) { said = ctx.toast_count(); }, "count")
+        .run_headless(3);
+    check(said == 3, "toast: three messages, the wood counted once");
+}
+
 // ---- Time ---------------------------------------------------------------------------
 // ANCHOR: fuse
 struct Fuse { float explodes_at; };
@@ -1993,6 +2026,7 @@ int main() {
     an_enemy_closes_in_and_stops_at_arms_length();
     a_sure_drop_always_leaves_a_coin_and_no_chance_never_does();
     a_puff_plays_where_something_died_and_leaves_nothing_behind();
+    messages_are_said_and_replaced();
     a_door_a_chest_and_a_villager_are_used_one_after_the_other();
     a_jump_leaves_the_floor_once_and_lands();
     a_dash_is_ready_again_after_its_cooldown();

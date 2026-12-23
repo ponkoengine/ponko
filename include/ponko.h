@@ -35,7 +35,7 @@
  *
  * Enums (PonkoKey, PonkoMouseButton, PonkoGamepadButton, PonkoGamepadAxis,
  * PonkoControllerFamily, PonkoDeviceKind, PonkoGlyphKind, PonkoConsoleType,
- * PonkoTextAlign3D, PonkoBodyKind, PonkoShapeKind, PonkoShape3DKind, PonkoNetState, PonkoPhase, PonkoService, PonkoHandleKind, PonkoAssetClass, PonkoAssetOwner, PonkoResidencyKind, PonkoAssetState, PonkoAssetGroupState, PonkoAssetGroupKind, PonkoGpuTier, PonkoGpuFeature, PonkoScenarioStatus, PonkoWaterQuality, PonkoWaterReflection, PonkoHookKind, PonkoCloudQuality, PonkoJointChannel, PonkoEventTarget, PonkoCrashReportsMode, PonkoCrashKind, PonkoNavAgentStatus, PonkoNavPathResult, PonkoGltfPlay, and the
+ * PonkoTextAlign3D, PonkoBodyKind, PonkoShapeKind, PonkoShape3DKind, PonkoNetState, PonkoPhase, PonkoService, PonkoHandleKind, PonkoAssetClass, PonkoAssetOwner, PonkoResidencyKind, PonkoAssetState, PonkoAssetGroupState, PonkoAssetGroupKind, PonkoGpuTier, PonkoGpuFeature, PonkoScenarioStatus, PonkoWaterQuality, PonkoWaterReflection, PonkoHookKind, PonkoCloudQuality, PonkoJointChannel, PonkoEventTarget, PonkoCrashReportsMode, PonkoCrashKind, PonkoNavAgentStatus, PonkoNavPathResult, PonkoGltfPlay, PonkoToastKind, PonkoToastPlace, and the
  * PonkoUi* layout and paint enums) are passed as uint32_t.
  * Last-error text is thread-local, borrowed until the next failed call;
  * successful calls leave it unchanged.
@@ -500,6 +500,19 @@ typedef enum PonkoHdrOffReason {
   PONKO_HDR_OFF_UNSUPPORTED = 4,
 } PonkoHdrOffReason;
 
+enum PonkoStringArgKind
+#ifdef __cplusplus
+  : uint32_t
+#endif // __cplusplus
+ {
+  PONKO_STRING_ARG_TEXT = 0,
+  PONKO_STRING_ARG_INT = 1,
+  PONKO_STRING_ARG_NUMBER = 2,
+};
+#ifndef __cplusplus
+typedef uint32_t PonkoStringArgKind;
+#endif // __cplusplus
+
 typedef enum PonkoLobbyEventKind {
   PONKO_LOBBY_CONNECTED = 0,
   PONKO_LOBBY_JOINED = 1,
@@ -699,19 +712,6 @@ typedef enum PonkoUiEventKind {
   PONKO_UI_EVENT_ROWS_SHOWN,
   PONKO_UI_EVENT_ANIMATION_DONE,
 } PonkoUiEventKind;
-
-enum PonkoStringArgKind
-#ifdef __cplusplus
-  : uint32_t
-#endif // __cplusplus
- {
-  PONKO_STRING_ARG_TEXT = 0,
-  PONKO_STRING_ARG_INT = 1,
-  PONKO_STRING_ARG_NUMBER = 2,
-};
-#ifndef __cplusplus
-typedef uint32_t PonkoStringArgKind;
-#endif // __cplusplus
 
 enum PonkoPluralCategory
 #ifdef __cplusplus
@@ -1812,6 +1812,22 @@ enum PonkoLightShaftMode
 typedef uint32_t PonkoLightShaftMode;
 #endif // __cplusplus
 
+typedef enum PonkoToastKind {
+  PONKO_TOAST_INFO = 0,
+  PONKO_TOAST_SUCCESS = 1,
+  PONKO_TOAST_WARNING = 2,
+  PONKO_TOAST_ERROR = 3,
+} PonkoToastKind;
+
+typedef enum PonkoToastPlace {
+  PONKO_TOASTS_TOP_LEFT = 0,
+  PONKO_TOASTS_TOP = 1,
+  PONKO_TOASTS_TOP_RIGHT = 2,
+  PONKO_TOASTS_BOTTOM_LEFT = 3,
+  PONKO_TOASTS_BOTTOM = 4,
+  PONKO_TOASTS_BOTTOM_RIGHT = 5,
+} PonkoToastPlace;
+
 typedef struct PonkoAccess PonkoAccess;
 
 typedef struct PonkoActionMap PonkoActionMap;
@@ -2359,6 +2375,22 @@ typedef struct PonkoHdrStatus {
   float max_content_light_nits;
   float max_frame_average_nits;
 } PonkoHdrStatus;
+
+typedef struct PonkoToast {
+  uint32_t kind;
+  float seconds;
+  struct PonkoTexture icon;
+  bool has_icon;
+  const char *name;
+} PonkoToast;
+
+typedef struct PonkoStringArg {
+  const char *name;
+  PonkoStringArgKind kind;
+  const char *text;
+  int64_t integer;
+  double number;
+} PonkoStringArg;
 
 typedef struct PonkoJoystickBinding {
   uint32_t struct_size;
@@ -2938,6 +2970,19 @@ typedef struct PonkoField {
   size_t offset;
 } PonkoField;
 
+typedef struct PonkoFieldNotes {
+  const char *help;
+  const char *unit;
+  const char *asset;
+  const char *handle;
+  double min;
+  double max;
+  bool limit;
+  bool angle;
+  bool layers;
+  bool read_only;
+} PonkoFieldNotes;
+
 typedef struct PonkoUpdateStamp {
   uint16_t epoch;
   uint16_t seq;
@@ -3001,6 +3046,7 @@ typedef struct PonkoReplicated {
   uint64_t owner;
   float priority;
   bool global;
+  bool stays;
 } PonkoReplicated;
 
 typedef struct PonkoReplicatedField {
@@ -3976,14 +4022,6 @@ typedef struct PonkoKeyLabel {
   uint32_t key;
   uint32_t character;
 } PonkoKeyLabel;
-
-typedef struct PonkoStringArg {
-  const char *name;
-  PonkoStringArgKind kind;
-  const char *text;
-  int64_t integer;
-  double number;
-} PonkoStringArg;
 
 typedef struct PonkoDebugStyle {
   float seconds;
@@ -6844,6 +6882,24 @@ enum PonkoStatus ponko_lifetime_component(struct PonkoWorld *world, uint32_t *ou
 
 enum PonkoStatus ponko_ctx_hold_timers(struct PonkoCtx *ctx, bool hold);
 
+struct PonkoToast ponko_toast_defaults(void);
+
+enum PonkoStatus ponko_ctx_ui_toast(struct PonkoCtx *ctx,
+                                    const char *message,
+                                    const struct PonkoToast *more);
+
+enum PonkoStatus ponko_ctx_ui_toast_key(struct PonkoCtx *ctx,
+                                        const char *key,
+                                        const struct PonkoStringArg *args,
+                                        size_t count,
+                                        const struct PonkoToast *more);
+
+enum PonkoStatus ponko_ctx_ui_set_toasts(struct PonkoCtx *ctx, uint32_t place, uint32_t at_once);
+
+enum PonkoStatus ponko_ctx_ui_clear_toasts(struct PonkoCtx *ctx);
+
+enum PonkoStatus ponko_ctx_ui_toast_count(struct PonkoCtx *ctx, size_t *out_count);
+
 enum PonkoStatus ponko_game_headless_frames(struct PonkoGame *game, bool on);
 
 enum PonkoStatus ponko_input_scenario_click(struct PonkoInputScenario *scenario,
@@ -8077,6 +8133,10 @@ enum PonkoStatus ponko_component_reflect(struct PonkoWorld *world,
                                          const struct PonkoField *fields,
                                          size_t len);
 
+enum PonkoStatus ponko_component_set_default(struct PonkoWorld *world,
+                                             uint32_t component_id,
+                                             const void *value);
+
 enum PonkoStatus ponko_world_save(struct PonkoWorld *world,
                                   char *buffer,
                                   size_t capacity,
@@ -8085,6 +8145,13 @@ enum PonkoStatus ponko_world_save(struct PonkoWorld *world,
 enum PonkoStatus ponko_world_hash(struct PonkoWorld *world, uint64_t *out_hash);
 
 enum PonkoStatus ponko_world_load(struct PonkoWorld *world, const char *json);
+
+enum PonkoStatus ponko_world_describe_field(struct PonkoWorld *world,
+                                            const char *name,
+                                            const char *field,
+                                            const struct PonkoFieldNotes *notes);
+
+enum PonkoStatus ponko_ctx_write_schema(const struct PonkoCtx *ctx, const char *path);
 
 enum PonkoStatus ponko_world_describe_component(struct PonkoWorld *world,
                                                 const char *name,
@@ -8239,6 +8306,10 @@ enum PonkoStatus ponko_ctx_replication(struct PonkoCtx *ctx,
 enum PonkoStatus ponko_ctx_replicate(struct PonkoCtx *ctx,
                                      uint64_t entity,
                                      const struct PonkoReplicated *how);
+
+enum PonkoStatus ponko_ctx_replicated(struct PonkoCtx *ctx,
+                                      uint64_t entity,
+                                      struct PonkoReplicated *out_how);
 
 enum PonkoStatus ponko_ctx_replication_status(struct PonkoCtx *ctx,
                                               struct PonkoReplicationStatus *out_status);

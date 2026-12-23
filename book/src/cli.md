@@ -29,7 +29,7 @@ accept one it lists.
 | [`ponko cook`](#ponko-cook) | Turns source assets into runtime-ready ones |
 | [`ponko textures`](#ponko-textures) | Compresses images into KTX2 GPU textures |
 | [`ponko image-diff`](#ponko-image-diff) | Compares two PNG images |
-| [`ponko schema`](#ponko-schema) | Writes a game's glTF custom properties schema |
+| [`ponko schema`](#ponko-schema) | Writes what a game's components, resources and events look like |
 | [`ponko blender`](#ponko-blender) | Puts the add-on into Blender that exports to the game when you save |
 | `ponko help` | Lists the commands, or one command's options |
 
@@ -222,9 +222,12 @@ ponko schema [--out <file>] [--bin <name> | --example <name>] [-p <package>]
              [--features <list>] [--manifest-path <Cargo.toml>]
 ```
 
-Builds and runs the game once without a window and writes the JSON schema of
-a glTF node's custom properties, for editors to check them before
-exporting; see [A schema for the editor](blender.md#a-schema-for-the-editor).
+Builds and runs the game once without a window and writes what it reflects: each
+component, resource and event with its fields, their help, ranges and units, its
+default and where it is in the code. The editor, agents and the
+[Blender add-on](blender.md#a-schema-for-the-editor) read it;
+[What tools know of a field](reflection.md#what-tools-know-of-a-field) shows the
+file.
 
 | Option | Does |
 |---|---|
