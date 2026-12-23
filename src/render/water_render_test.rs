@@ -17,8 +17,8 @@ use crate::prelude::*;
 use crate::render::{Material, MaterialDesc, Mesh, MeshData, Model, RenderTarget, Shader, TargetCamera, Tonemap};
 use crate::three::{GpuMaterialDesc, Scene3D, SkinFrame, SkyLight};
 use crate::water::{
-    FlowMap, Water, WaterDesc, WaterGlint, WaterQuality, WaterReflection, Waves, ripple_material, shaders,
-    surface_material, underwater_material, water_mesh,
+    FlowMap, Water, WaterDesc, WaterGlint, WaterQuality, WaterReflection, Waves, shaders, surface_material,
+    underwater_material, water_mesh,
 };
 
 /// The reference images' size: small, as the reference check asks.
@@ -268,7 +268,9 @@ impl Rig {
                 "the headless books made the compute pass"
             );
             self.gpu_target(r.target);
-            self.gpu_material(r.material.id, &ripple_material(&desc, &[]));
+            for m in r.materials {
+                self.gpu_material(m.id, &MaterialDesc::default());
+            }
         }
         let source = shaders::surface(&desc, parts.reflection.is_some(), parts.ripples.is_some());
         self.gpu_shader(parts.shader.id, "water surface", &source);
@@ -317,14 +319,17 @@ impl Rig {
             .for_each(|(e, _)| bodies.push(e));
         for e in bodies {
             let water = self.ctx.world.get_mut::<Water>(e).unwrap();
-            if let (Some(desc), Some(r)) = (water.ripple_sent.take(), water.parts.ripples) {
-                self.renderer.update_material(
-                    &self.device,
-                    &self.queue,
-                    r.material.id,
-                    &GpuMaterialDesc::new(&desc),
-                    &self.textures,
-                );
+            let Some(r) = water.parts.ripples else { continue };
+            for (desc, m) in water.ripple_sent.iter().zip(r.materials) {
+                if let Some(desc) = desc {
+                    self.renderer.update_material(
+                        &self.device,
+                        &self.queue,
+                        m.id,
+                        &GpuMaterialDesc::new(desc),
+                        &self.textures,
+                    );
+                }
             }
         }
     }
@@ -946,7 +951,8 @@ fn a_touch_spreads_rings_in_the_ripple_field() {
     );
     // A touch 2 m wide in the middle.
     rig.ctx.world.get_mut::<Water>(e).unwrap().touch(Vec2::ZERO, 1.0, 0.2);
-    for _ in 0..20 {
+    for _ in 0..60 {
+        rig.ctx.time.advance_tick();
         rig.frame();
     }
     let texels = rig.read_target(target);
@@ -958,11 +964,11 @@ fn a_touch_spreads_rings_in_the_ripple_field() {
         .map_or(0, |(i, _)| i + 2);
     let far = rings[rings.len() - 8..].iter().copied().fold(0.0, f32::max);
     eprintln!(
-        "ripples after 20 frames: strongest ring {peak} texels out ({}), {far} at the edge",
+        "ripples after 60 frames: strongest ring {peak} texels out ({}), {far} at the edge",
         rings[peak - 2]
     );
-    // The ring travels about 0.7 texels a frame: some 14 texels out by
-    // now, past the touch's own 4 texels and nowhere near the edge.
+    // The ring travels at 3 m/s, 12 texels a second: past the touch's own 4
+    // texels by now and nowhere near the edge.
     assert!(
         rings[peak - 2] > 0.005,
         "the ring carries the touch: {}",
@@ -986,6 +992,7 @@ fn a_touch_spreads_rings_in_the_ripple_field() {
         .unwrap()
         .touch(vec2(100.0, 0.0), 1.0, 0.2);
     for _ in 0..5 {
+        quiet.ctx.time.advance_tick();
         quiet.frame();
     }
     let target = quiet.ctx.world.get::<Water>(e).unwrap().ripple_target().unwrap();
@@ -1055,6 +1062,9 @@ fn a_game_without_water_draws_and_holds_exactly_what_it_did() {
     // The positive control: a lake with a mirror and ripples adds its
     // compute pass, its view and their memory.
     kit.water(WaterDesc::lake(Vec2::ZERO, vec2(8.0, 8.0), 0.0).with_reflection(WaterReflection::Planar));
+    kit.image(1);
+    // The ripples' step of the simulation's next tick.
+    kit.ctx.time.advance_tick();
     kit.image(1);
     let (with, runs) = footprint(&kit);
     assert_eq!(runs, [0, 0, 1, 1], "the ripple pass and the mirror's view");

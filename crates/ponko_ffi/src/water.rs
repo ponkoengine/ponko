@@ -233,10 +233,11 @@ pub struct PonkoWaterDesc {
     pub reflection: u32,
     /// A `PonkoWaterQuality`.
     pub quality: u32,
-    /// Contact ripples (`ponko_ctx_water_touch`). Needs compute shaders:
-    /// not on WebGL2, where touching does nothing.
+    /// Contact ripples (`ponko_ctx_water_touch`): in a compute pass, or on
+    /// the CPU without compute shaders (WebGL2).
     pub ripples: bool,
-    /// The side of the ripple square around `center`, in metres.
+    /// The side of the ripple square around `center` (around the camera
+    /// with `follow_camera`), in metres.
     pub ripple_area: f32,
     /// The underwater screen effect when the camera dips below.
     pub underwater: bool,
@@ -717,8 +718,9 @@ pub unsafe extern "C" fn ponko_ctx_water_drawn_time(ctx: *const PonkoCtx, entity
 
 /// Starts a ring of contact ripples on water body `entity` at `at` (x, z):
 /// `radius` metres across, `strength` about metres high (negative pulls the
-/// surface down). Does nothing outside its ripple area, without ripples,
-/// or on WebGL2.
+/// surface down). Does nothing without ripples or outside the ripple area,
+/// `ripple_area` metres across: around the camera for water that follows it,
+/// else around the water's centre.
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_water_touch(std::ptr::null_mut(), 0, Default::default(), 0.5, 0.1) } as u32, 1);
 /// ```
@@ -749,8 +751,9 @@ pub unsafe extern "C" fn ponko_ctx_water_touch(
 /// Writes how many contact ripples wait for the water's next update on water
 /// body `entity` (Rust `Water::waiting_contacts`): the rings
 /// `ponko_ctx_water_touch` and floating bodies crossing the surface started
-/// that the ripple simulation hasn't taken yet. Each update takes three, and
-/// the oldest are dropped past a limit; a body outside the ripple area, or
+/// that the ripple simulation hasn't taken yet. It takes three a step, 60
+/// steps a second on the simulation's clock (none while paused), and the
+/// oldest are dropped past a limit; a body outside the ripple area, or
 /// water without ripples, starts none, so a test sees a floating body's
 /// ripple switch (`PonkoBuoyancyDesc::ripples`) by its effect: read it in a
 /// system that runs after physics. `PONKO_NOT_FOUND` for an entity that
