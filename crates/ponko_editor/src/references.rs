@@ -173,7 +173,10 @@ impl Reader<'_> {
             text.to_string()
         };
         let outside = index::from_itself(path, Some(&kind))
-            || matches!(format, "ponko-skeleton2d" | "ponko-terrain" | "ponko-material")
+            || matches!(
+                format,
+                "ponko-skeleton2d" | "ponko-terrain" | "ponko-material" | "ponko-look"
+            )
             || is_sheet_image(way);
         let Named::Files(files) = resolve(&plain, path, outside, &self.names) else {
             return None;

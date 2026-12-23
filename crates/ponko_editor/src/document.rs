@@ -702,6 +702,9 @@ impl Document {
 /// A place of a level and the text there before and after.
 type Text = (Option<Id>, Vec<Way>, String, String);
 
+/// Says what a text becomes, given the entity it is in and the way to it.
+type NewText<'a> = dyn FnMut(Option<Id>, &[Way], &str) -> Option<String> + 'a;
+
 /// What [`Document::rename`] changed, to put it back exactly.
 #[derive(Debug, Default, Clone)]
 pub struct Renamed {
@@ -759,7 +762,7 @@ impl Document {
 
     /// Changes the texts of every entity as it is, was, and may be again.
     /// Those in `done` become what it says.
-    fn each_state(&mut self, done: &mut Renamed, change: &mut dyn FnMut(Option<Id>, &[Way], &str) -> Option<String>) {
+    fn each_state(&mut self, done: &mut Renamed, change: &mut NewText<'_>) {
         let mut known: HashMap<*const Entity, usize> = HashMap::new();
         for (i, (old, _)) in done.entities.iter().enumerate() {
             known.insert(Arc::as_ptr(old), i);

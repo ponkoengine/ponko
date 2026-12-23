@@ -1257,7 +1257,11 @@ pub(crate) fn place_of(sources: &SharedSources, name: &str) -> Option<PathBuf> {
     match sources.locate(name) {
         Some(Origin::File(file)) => Some(file),
         Some(_) => None,
+        #[cfg(target_arch = "wasm32")]
+        None => None,
+        #[cfg(not(target_arch = "wasm32"))]
         None if Path::new(name).is_absolute() => Some(name.into()),
+        #[cfg(not(target_arch = "wasm32"))]
         None => write_path(&asset_roots(), name).ok(),
     }
 }

@@ -286,6 +286,9 @@ fn is_chosen(file: &str, found: &Found, ticked: &BTreeSet<Maybe>) -> bool {
     }
 }
 
+/// Says what a file becomes; `None` if it stays.
+type Rewrite<'a> = dyn Fn(&Path, &[u8]) -> Option<Vec<u8>> + 'a;
+
 /// One thing done on the disk.
 #[derive(Debug, Clone, PartialEq)]
 enum Op {
@@ -379,7 +382,7 @@ impl Doing<'_> {
     }
 
     /// Takes `op` back.
-    fn reverse(&mut self, op: Op, rewrite: &dyn Fn(&Path, &[u8]) -> Option<Vec<u8>>) -> Result<(), String> {
+    fn reverse(&mut self, op: Op, rewrite: &Rewrite<'_>) -> Result<(), String> {
         match op {
             // Only if nothing else is in it by now.
             Op::Made(folder) => {
