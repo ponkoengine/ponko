@@ -9,6 +9,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use eframe::egui;
 use ponko::assets::{BUILT_IN_MESHES, BUILT_IN_TEXTURES};
+use ponko::project::ProjectFile;
 use ponko_cli::new::{Engine, Options, generate};
 use ponko_cli::templates::Kind;
 
@@ -519,10 +520,16 @@ fn package_name(manifest: &str) -> Option<String> {
     None
 }
 
+/// The project file in the folder `assets`, and whether all of it is right.
+pub fn project_file(assets: &Path) -> Option<(ProjectFile, bool)> {
+    let text = std::fs::read_to_string(assets.join("project.json")).ok()?;
+    let (project, problems) = ProjectFile::parse(&text).ok()?;
+    Some((project, problems.is_empty()))
+}
+
 /// The window's size in the project file of the folder `assets`.
 fn project_window(assets: &Path) -> Option<[f32; 2]> {
-    let text = std::fs::read_to_string(assets.join("project.json")).ok()?;
-    let (project, _) = ponko::project::ProjectFile::parse(&text).ok()?;
+    let (project, _) = project_file(assets)?;
     Some(project.window.size?.as_vec2().to_array())
 }
 

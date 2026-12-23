@@ -31,6 +31,11 @@ fn image(rows: &[&str]) -> Vec<u8> {
 /// A window of `size` letters after `setup`, whose top-left corner is the
 /// world's origin.
 fn draw(size: (u32, u32), files: MemorySource, setup: impl FnOnce(&mut Ctx)) -> Vec<String> {
+    draw_after(0.0, size, files, setup)
+}
+
+/// The same after `seconds`.
+fn draw_after(seconds: f32, size: (u32, u32), files: MemorySource, setup: impl FnOnce(&mut Ctx)) -> Vec<String> {
     let Some((device, queue, gpu)) = picture::gpu() else {
         return Vec::new();
     };
@@ -39,7 +44,7 @@ fn draw(size: (u32, u32), files: MemorySource, setup: impl FnOnce(&mut Ctx)) -> 
     ctx.gfx.clear(Color::BLACK);
     ctx.assets.add_source(files);
     setup(ctx);
-    game.frame(0.0);
+    game.frame(seconds);
     let shot = picture::picture(&game, &device, &queue);
     let letter = |[r, g, b, _]: [u8; 4]| {
         let near = |c: &[u8; 4]| [r, g, b].iter().zip(c).all(|(a, b)| a.abs_diff(*b) < 8);
@@ -123,4 +128,53 @@ fn ldtk_tiles_bigger_than_the_grid_sit_on_the_layers_pivot() {
         ctx.spawn_level("bottom.ldtk", vec2(24.0, 0.0)).unwrap();
     });
     assert_picture(&shown, &["....RG", ".RG.BY", ".BY..."]);
+}
+
+#[test]
+fn tiled_objects_hang_from_the_alignment_of_their_tileset() {
+    let tileset = |gid: u32, attributes: &str| {
+        format!(
+            r#"<tileset firstgid="{gid}" name="t{gid}" tilewidth="16" tileheight="32" tilecount="1" columns="1" {attributes}>
+            <image source="tall.png" width="16" height="32"/></tileset>"#
+        )
+    };
+    let map = format!(
+        r#"<map orientation="orthogonal" width="4" height="4" tilewidth="16" tileheight="16">{}{}{}<objectgroup name="Trees">
+        <object id="1" gid="1" x="0" y="0" width="16" height="32"/>
+        <object id="2" gid="1" x="64" y="40" width="16" height="32" rotation="90"/>
+        <object id="3" gid="2" x="32" y="24" width="16" height="32"/>
+        <object id="4" gid="3" x="48" y="32" width="16" height="32"/></objectgroup></map>"#,
+        tileset(1, r#"objectalignment="topleft""#),
+        tileset(2, r#"objectalignment="center""#),
+        tileset(3, ""),
+    );
+    let files = MemorySource::new("maps").with("tall.png", tall()).with("map.tmx", map);
+    let shown = draw((8, 7), files, |ctx| {
+        ctx.spawn_level("map.tmx", Vec2::ZERO).unwrap();
+    });
+    assert_picture(
+        &shown,
+        &[
+            "RG....RG", "BY.RG.BY", "WR.BY.WR", "GB.WR.GB", "...GB...", "....GWBR", "....BRYG",
+        ],
+    );
+}
+
+#[test]
+fn a_placed_animated_tile_plays_in_step_with_a_painted_one() {
+    let map = r#"<map orientation="orthogonal" width="2" height="1" tilewidth="8" tileheight="8">
+        <tileset firstgid="1" name="torch" tilewidth="8" tileheight="8" tilecount="2" columns="2">
+        <image source="torch.png" width="16" height="8"/>
+        <tile id="0"><animation><frame tileid="0" duration="20"/><frame tileid="1" duration="20"/></animation></tile></tileset>
+        <layer name="Painted" width="2" height="1"><data encoding="csv">1,0</data></layer>
+        <objectgroup name="Placed"><object id="1" gid="1" x="8" y="8" width="8" height="8"/></objectgroup></map>"#;
+    for (seconds, wanted) in [(0.0, "RR"), (0.03, "GG")] {
+        let files = MemorySource::new("maps")
+            .with("torch.png", image(&["RG"]))
+            .with("map.tmx", map);
+        let shown = draw_after(seconds, (2, 1), files, |ctx| {
+            ctx.spawn_level("map.tmx", Vec2::ZERO).unwrap();
+        });
+        assert_picture(&shown, &[wanted]);
+    }
 }

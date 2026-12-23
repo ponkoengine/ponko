@@ -259,11 +259,16 @@ pub fn take_out(value: &mut Value, path: &str) {
 }
 
 /// Has `value` hold what is needed to change `path` in it: a file says only
-/// what isn't as usual, and a list there can't be made of one number. The
-/// rest is taken from `whole`.
-pub fn complete(value: &mut Value, whole: &Value, path: &str) {
+/// what isn't as usual, and a list there can't be made of one number, nor a
+/// colour of its red. The rest is taken from `whole`; what is said in
+/// `below`, the same component of a prefab, need not be said again.
+pub fn complete(value: &mut Value, whole: &Value, below: &Value, path: &str) {
+    let one = one_thing(below, path);
     let (mut at, mut from) = (value, whole);
-    for part in path.split('.').filter(|part| !part.is_empty()) {
+    for (i, part) in path.split('.').filter(|part| !part.is_empty()).enumerate() {
+        if at.is_null() && i == one {
+            break;
+        }
         if at.is_null() && (from.is_array() || from.as_object().is_some_and(|map| variant(map).is_some())) {
             at.clone_from(from);
             return;
@@ -290,6 +295,24 @@ pub fn complete(value: &mut Value, whole: &Value, path: &str) {
     if at.is_null() {
         at.clone_from(from);
     }
+}
+
+/// How many parts of `path` name something that has to be said as a whole,
+/// if `below`, which the value is put on, has only some of it.
+pub fn one_thing(below: &Value, path: &str) -> usize {
+    let mut below = below;
+    let mut count = 0;
+    for part in path.split('.').filter(|part| !part.is_empty()) {
+        count += 1;
+        below = match below {
+            Value::Array(list) => row(part).and_then(|i| list.get(i)).unwrap_or(&Value::Null),
+            below => below.get(&*name(part)).unwrap_or(&Value::Null),
+        };
+        if below.is_null() {
+            break;
+        }
+    }
+    count
 }
 
 /// A change to the rows of a list.
@@ -687,15 +710,15 @@ mod tests {
     fn a_file_that_says_little_is_given_what_a_change_needs() {
         let whole = json!({ "at": [1.0, 2.0], "shape": { "Circle": { "radius": 3.0, "x": 1 } }, "z": 4 });
         let mut value = json!({});
-        complete(&mut value, &whole, "at.2");
+        complete(&mut value, &whole, &Value::Null, "at.2");
         assert_eq!(value, json!({ "at": [1.0, 2.0] }));
-        complete(&mut value, &whole, "shape.Circle.radius");
+        complete(&mut value, &whole, &Value::Null, "shape.Circle.radius");
         assert_eq!(value["shape"], whole["shape"]);
-        complete(&mut value, &whole, "nothing.there");
-        complete(&mut value, &whole, "z");
+        complete(&mut value, &whole, &Value::Null, "nothing.there");
+        complete(&mut value, &whole, &Value::Null, "z");
         assert_eq!(value, whole);
         let mut own = json!({ "at": [7.0, 8.0] });
-        complete(&mut own, &whole, "at.1");
+        complete(&mut own, &whole, &Value::Null, "at.1");
         assert_eq!(own, json!({ "at": [7.0, 8.0] }));
         take_out(&mut value, "shape.Circle.x");
         take_out(&mut value, "at.1");

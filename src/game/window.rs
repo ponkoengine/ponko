@@ -796,7 +796,8 @@ impl ApplicationHandler<UserEvent> for App {
                 .iter()
                 .map(|m| super::window_service::monitor_info(m, primary.as_ref()))
                 .collect();
-            let mut settings = self.config.first_window_settings(&self.ctx.storage, &monitors);
+            let settings = self.config.first_window_settings(&self.ctx.storage, &monitors);
+            let mut settings = crate::played::window(settings, &monitors);
             let fullscreen = super::window_service::fullscreen_on(&handles, &settings.mode).unwrap_or_else(|e| {
                 eprintln!("ponko: restoring window settings in windowed mode: {e}");
                 settings.mode = crate::window::WindowMode::Windowed;
@@ -1015,6 +1016,10 @@ impl ApplicationHandler<UserEvent> for App {
         // on (the audio output opens then); on the desktop it does nothing.
         if is_user_gesture(&event) {
             self.ctx.audio.backend.user_gesture();
+        }
+
+        if crate::played::key(&mut self.ctx, &event) {
+            return;
         }
 
         #[cfg(feature = "inspector")]

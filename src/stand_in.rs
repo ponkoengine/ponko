@@ -1,0 +1,168 @@
+//! What a level shows for files that are missing or broken: squares for an
+//! image, a cube of them for a model, silence for a sound. The level loads,
+//! the log says what is wrong, and a stand-in keeps the file's name, so that
+//! saving the level loses nothing.
+
+use std::collections::HashMap;
+
+use crate::ctx::Ctx;
+use crate::error::Error;
+use crate::hot_reload::Asset;
+use crate::material_load::{COLOR, squares_of};
+use crate::texture::Texture;
+
+/// The stand-ins made so far, by the name of the file that isn't there.
+#[derive(Default)]
+pub(crate) struct StandIns {
+    pub(crate) textures: HashMap<String, Texture>,
+    #[cfg(feature = "3d")]
+    pub(crate) meshes: HashMap<String, crate::render::Mesh>,
+}
+
+/// A file that a component names.
+#[derive(Clone, Copy)]
+pub(crate) enum Named {
+    Texture,
+    Skeleton2d,
+    #[cfg(feature = "3d")]
+    Mesh,
+    /// The image that a model is drawn with instead of its own materials.
+    #[cfg(feature = "3d")]
+    ModelTexture,
+    #[cfg(feature = "3d")]
+    Sound,
+}
+
+/// What to do about a file that can't be loaded.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Missing {
+    /// It is an error.
+    Fails,
+    /// Something else is shown in its place, and the log says so.
+    StandsIn,
+}
+
+impl Ctx {
+    /// Loads file `name`; what `missing` says if that fails.
+    pub(crate) fn load_named(&mut self, kind: Named, name: &str, missing: Missing) -> Result<(), Error> {
+        let loaded = match kind {
+            Named::Texture => self.gfx.try_load_texture(name).map(drop),
+            Named::Skeleton2d => self.try_load_skeleton2d(name).map(drop),
+            #[cfg(feature = "3d")]
+            Named::Mesh => self.gfx.try_load_mesh(name).map(drop),
+            #[cfg(feature = "3d")]
+            Named::ModelTexture => self.gfx.texture_material(name).map(drop),
+            #[cfg(feature = "3d")]
+            Named::Sound => self.audio.try_load_sound(name).map(drop),
+        };
+        match loaded {
+            Err(e) if missing == Missing::StandsIn => self.stand_in(kind, name, &e),
+            loaded => loaded,
+        }
+    }
+
+    /// Has something stand for file `name`, which couldn't be loaded because
+    /// of `e`.
+    fn stand_in(&mut self, kind: Named, name: &str, e: &Error) -> Result<(), Error> {
+        let new = match kind {
+            Named::Texture => self.gfx.stand_in_texture(name),
+            Named::Skeleton2d => self.stand_in_skeleton2d(name),
+            #[cfg(feature = "3d")]
+            Named::Mesh => self.gfx.stand_in_mesh(name),
+            #[cfg(feature = "3d")]
+            Named::ModelTexture => self.gfx.stand_in_material(name)?,
+            #[cfg(feature = "3d")]
+            Named::Sound => self.audio.stand_in_sound(name),
+        };
+        if new {
+            eprintln!("ponko: error: {e}");
+        }
+        Ok(())
+    }
+
+    /// Has something stand for file `name` that a game's own component
+    /// names; whether there is something for its kind.
+    pub(crate) fn stand_in_for(&mut self, name: &str, e: &Error) -> bool {
+        let ending = name
+            .rsplit_once('.')
+            .map_or("", |(_, ending)| ending)
+            .to_ascii_lowercase();
+        let kind = match ending.as_str() {
+            "png" | "jpg" | "jpeg" | "webp" | "bmp" | "gif" | "tga" | "ktx2" => Named::Texture,
+            #[cfg(feature = "3d")]
+            "glb" | "gltf" => Named::Mesh,
+            #[cfg(feature = "3d")]
+            "ogg" | "wav" | "mp3" | "flac" => Named::Sound,
+            _ => return false,
+        };
+        self.stand_in(kind, name, e).is_ok()
+    }
+}
+
+impl crate::gfx::Graphics {
+    /// Has squares stand for image `name`; whether they are new.
+    pub(crate) fn stand_in_texture(&mut self, name: &str) -> bool {
+        let live = |t: &Texture| self.textures_live.contains(t.id);
+        if self.stand_ins.textures.get(name).is_some_and(live) {
+            return false;
+        }
+        // Its own, not the shared ones: the file may come and replace them.
+        let image = squares_of(COLOR);
+        let texture = self.create_texture(image.width, image.height, &image.rgba);
+        self.texture_names.set(texture.id, name, texture);
+        self.stand_ins.textures.insert(name.to_string(), texture);
+        if let Some(place) = self.place_of(name) {
+            self.watcher.watch(name, place, Asset::Texture(texture));
+        }
+        true
+    }
+
+    /// Has a cube of squares stand for model `name`; whether it is new.
+    #[cfg(feature = "3d")]
+    fn stand_in_mesh(&mut self, name: &str) -> bool {
+        use crate::error::OrPanic as _;
+        use crate::render::{MaterialDesc, MeshData};
+        if self.stand_ins.meshes.get(name).is_some_and(|m| self.is_live(*m)) {
+            return false;
+        }
+        let texture = self.squares(COLOR);
+        // Its own, as the file's will take its place.
+        let material = self
+            .try_create_material(MaterialDesc::default().with_texture(texture))
+            .or_panic();
+        let mesh = self.create_mesh(&MeshData::cube(1.0), material);
+        self.mesh_names.set(mesh.id, name, mesh);
+        self.stand_ins.meshes.insert(name.to_string(), mesh);
+        if let Some(place) = self.place_of(name) {
+            self.watcher.watch(name, place, Asset::Model);
+        }
+        true
+    }
+
+    /// Has a material with squares stand for one with image `name`; whether
+    /// it is new.
+    #[cfg(feature = "3d")]
+    fn stand_in_material(&mut self, name: &str) -> Result<bool, Error> {
+        let new = self.stand_in_texture(name);
+        if let Some(&texture) = self.stand_ins.textures.get(name) {
+            self.material_with(name, texture)?;
+        }
+        Ok(new)
+    }
+}
+
+#[cfg(feature = "3d")]
+impl crate::audio::Audio {
+    /// Has silence stand for sound `name`; whether it is new.
+    fn stand_in_sound(&mut self, name: &str) -> bool {
+        if self.names.get(name).is_some_and(|s| self.sounds_live.contains(s.id)) {
+            return false;
+        }
+        let sound = self.create(22_050, &[0.0; 2205]);
+        self.names.set(sound.id, name, sound);
+        if let Some(place) = crate::assets::place_of(&self.asset_sources, name) {
+            self.watcher.watch(name, place, Asset::Sound(sound.id));
+        }
+        true
+    }
+}

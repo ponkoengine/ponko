@@ -4,7 +4,7 @@
 //! whatever renames files.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -45,6 +45,8 @@ pub struct Facts {
     pub entities: usize,
     /// Why it can't be used.
     pub broken: Option<String>,
+    /// Tells files apart by what is in them; 0 for one that can't be read.
+    print: u64,
 }
 
 #[derive(Debug, Default)]
@@ -56,6 +58,11 @@ pub struct Index {
     parts: HashMap<String, Vec<String>>,
     /// Files that are named somewhere and aren't there.
     pub missing: BTreeMap<String, Vec<Use>>,
+    /// Names that differ from a file's only in capital letters: the name,
+    /// the file, and where. They load on some systems only.
+    pub capitals: Vec<(String, String, Use)>,
+    /// By what is in a file, the assets that have that.
+    prints: HashMap<u64, Vec<String>>,
     /// Assets that differ from the last commit.
     changed: HashSet<String>,
     /// Assets `cook.json` leaves out of the shipped game.
@@ -74,6 +81,24 @@ impl Index {
     /// Where `asset` is named.
     pub fn uses(&self, asset: &str) -> &[Use] {
         self.uses.get(asset).map_or(&[], Vec::as_slice)
+    }
+
+    /// The texts of `asset` that could name files, if the file is still as
+    /// it was when it was read.
+    pub fn texts(&self, asset: &Asset) -> Option<impl Iterator<Item = &str>> {
+        let facts = self.facts(&asset.name)?;
+        let same = facts.size == asset.size && facts.changed == asset.changed && facts.broken.is_none();
+        same.then(|| facts.names.iter().map(|(name, ..)| name.as_str()))
+    }
+
+    /// Tells `asset` apart from files with other contents.
+    pub fn print(&self, asset: &str) -> Option<u64> {
+        self.facts(asset).map(|f| f.print).filter(|print| *print != 0)
+    }
+
+    /// The assets with these contents.
+    pub fn with_print(&self, print: u64) -> &[String] {
+        self.prints.get(&print).map_or(&[], Vec::as_slice)
     }
 
     /// Whether nothing names it. A level is opened by its name at run
@@ -177,14 +202,29 @@ pub fn build(root: &Path, assets: &[Asset], code: &[Asset], before: &Index) -> I
         ready: true,
         ..Index::default()
     };
+    let small: HashMap<String, &str> = names.iter().map(|n| (n.to_lowercase(), *n)).collect();
     for (path, read) in &facts {
+        if let Some(asset) = path.strip_prefix("assets/")
+            && read.print != 0
+        {
+            index.prints.entry(read.print).or_default().push(asset.to_string());
+        }
         for (name, line, times) in &read.names {
             let place = Use {
                 file: path.clone(),
                 line: *line,
                 times: *times,
             };
-            match resolve(name, path, from_itself(path, kinds.get(path)), &names) {
+            let means = resolve(name, path, from_itself(path, kinds.get(path)), &names);
+            let wanted = match &means {
+                Named::Files(_) => None,
+                Named::Missing(file) => Some(file.as_str()),
+                Named::Nothing => Some(in_code(name)),
+            };
+            if let Some(other) = wanted.and_then(|name| small.get(&name.to_lowercase())) {
+                index.capitals.push((name.clone(), (*other).to_string(), place.clone()));
+            }
+            match means {
                 Named::Files(files) => {
                     for file in files.into_iter().filter(|f| path.strip_prefix("assets/") != Some(f)) {
                         if let Some(asset) = path.strip_prefix("assets/") {
@@ -201,6 +241,8 @@ pub fn build(root: &Path, assets: &[Asset], code: &[Asset], before: &Index) -> I
     for list in index.uses.values_mut().chain(index.missing.values_mut()) {
         list.sort();
     }
+    index.prints.values_mut().for_each(|list| list.sort());
+    index.capitals.sort();
     index.facts = facts;
     index
 }
@@ -219,16 +261,71 @@ pub enum Named {
 /// assets folder: the formats of other programs do, materials and terrains.
 pub fn from_itself(path: &str, kind: Option<&AssetKind>) -> bool {
     let ending = path.rsplit('.').next().unwrap_or("");
-    matches!(ending, "gltf" | "glb" | "tmx" | "tsx" | "tmj" | "tsj" | "ldtk")
-        || matches!(kind, Some(AssetKind::Material | AssetKind::Terrain))
+    matches!(
+        ending,
+        "gltf" | "glb" | "tmx" | "tsx" | "tmj" | "tsj" | "ldtk" | "atlas"
+    ) || matches!(kind, Some(AssetKind::Material | AssetKind::Terrain))
+}
+
+/// `text` from the assets folder on: code may say `assets/crab.png`, and
+/// `../assets/crab.png` to build a file in.
+pub fn in_code(text: &str) -> &str {
+    let mut inside = text;
+    while let Some(up) = inside.strip_prefix("../") {
+        inside = up;
+    }
+    let inside = inside.strip_prefix("./").unwrap_or(inside);
+    match inside.strip_prefix("assets/") {
+        Some(name) => name,
+        None => text.strip_prefix("./").unwrap_or(text),
+    }
+}
+
+/// Whether `path` is a glTF model: those write names as addresses of the
+/// web, a space as `%20`.
+pub fn is_gltf(path: &str) -> bool {
+    let ending = path.rsplit('.').next().unwrap_or("");
+    ending.eq_ignore_ascii_case("gltf") || ending.eq_ignore_ascii_case("glb")
+}
+
+/// The name of a file that an address of the web says.
+pub fn from_address(text: &str) -> String {
+    let digit = |b: Option<&u8>| b.and_then(|b| char::from(*b).to_digit(16)).map(|d| d as u8);
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let two = (digit(bytes.get(i + 1)), digit(bytes.get(i + 2)));
+        if let (b'%', (Some(high), Some(low))) = (bytes[i], two) {
+            out.push(high * 16 + low);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).unwrap_or_else(|_| text.to_string())
+}
+
+/// The other way round.
+pub fn to_address(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for c in name.chars() {
+        match c {
+            ' ' | '%' | '?' | '#' | '"' | '<' | '>' | '[' | ']' | '^' | '`' | '{' | '|' | '}' => {
+                out.push_str(&format!("%{:02X}", u32::from(c)));
+            }
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// What `text` means in file `from` (its path in the project), given the
 /// names of all assets. `outside`: it names them [`from_itself`].
 pub fn resolve(text: &str, from: &str, outside: bool, names: &HashSet<&str>) -> Named {
     let in_assets = from.strip_prefix("assets/");
-    let direct = text.strip_prefix("assets/").unwrap_or(text);
-    let direct = direct.strip_prefix("./").unwrap_or(direct);
+    let direct = in_code(text);
     let ending = from.rsplit('.').next().unwrap_or("");
     let beside = in_assets.and_then(|from| beside(from, text));
     let mut tries = [Some(direct.to_string()), beside];
@@ -264,8 +361,9 @@ pub fn resolve(text: &str, from: &str, outside: bool, names: &HashSet<&str>) -> 
 }
 
 /// `text` as a path from the folder of asset `from`, if it stays in the
-/// assets folder.
-fn beside(from: &str, text: &str) -> Option<String> {
+/// assets folder. Some programs write `\\` between the folders.
+pub fn beside(from: &str, text: &str) -> Option<String> {
+    let text = text.replace('\\', "/");
     let mut parts: Vec<&str> = from.split('/').collect();
     parts.pop();
     for part in text.split('/') {
@@ -279,7 +377,6 @@ fn beside(from: &str, text: &str) -> Option<String> {
 }
 
 /// The path from the folder of asset `from` to asset `to`.
-#[cfg_attr(not(test), expect(dead_code, reason = "renaming files needs it"))]
 pub fn path_beside(from: &str, to: &str) -> String {
     let from: Vec<&str> = from.split('/').collect();
     let to: Vec<&str> = to.split('/').collect();
@@ -385,15 +482,17 @@ fn read(path: &Path, file: &Asset) -> Facts {
         changed: file.changed,
         ..Facts::default()
     };
-    let mut head = [0; 64];
-    let read = std::fs::File::open(path).and_then(|mut f| f.read(&mut head));
-    let head = match read {
-        Ok(read) => &head[..read],
+    let head = match both_ends(path, file.size) {
+        Ok((head, print)) => {
+            facts.print = print;
+            head
+        }
         Err(error) => {
             facts.broken = Some(format!("It can't be read: {error}"));
             return facts;
         }
     };
+    let head = &head[..head.len().min(64)];
     facts.broken = wrong(file, head);
     if facts.broken.is_some() {
         return facts;
@@ -423,8 +522,12 @@ fn read(path: &Path, file: &Asset) -> Facts {
         facts.broken = Some(format!("Its JSON is wrong: {error}"));
     }
     let mut seen: HashMap<String, usize> = HashMap::new();
+    let gltf = is_gltf(&file.name);
     let holds_entities = matches!(file.kind, AssetKind::Level | AssetKind::Prefab);
-    for literal in literals(&text, lang) {
+    for mut literal in literals(&text, lang) {
+        if gltf && literal.text.contains('%') {
+            literal.text = from_address(&literal.text);
+        }
         if holds_entities {
             facts.solid |= literal.text == "Transform3D";
             facts.entities += usize::from(literal.text == "components");
@@ -443,8 +546,25 @@ fn read(path: &Path, file: &Asset) -> Facts {
     facts
 }
 
+/// How a file begins, and a number for its size, its beginning and its end.
+fn both_ends(path: &Path, size: u64) -> std::io::Result<(Vec<u8>, u64)> {
+    const PART: u64 = 4096;
+    let mut file = std::fs::File::open(path)?;
+    let mut bytes = Vec::with_capacity(PART as usize * 2 + 8);
+    file.by_ref().take(PART).read_to_end(&mut bytes)?;
+    let head = bytes.len();
+    if size > PART {
+        file.seek(SeekFrom::Start(size.saturating_sub(PART).max(PART)))?;
+        file.take(PART).read_to_end(&mut bytes)?;
+    }
+    bytes.extend(size.to_le_bytes());
+    let print = if size == 0 { 0 } else { crate::settings::hash(&bytes) };
+    bytes.truncate(head);
+    Ok((bytes, print))
+}
+
 /// Whether a text looks like a file's name: it has an ending.
-fn could_name(text: &str) -> bool {
+pub fn could_name(text: &str) -> bool {
     let file = text.rsplit('/').next().unwrap_or(text);
     let Some((stem, ending)) = file.rsplit_once('.') else {
         return false;

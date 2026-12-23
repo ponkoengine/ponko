@@ -11,9 +11,6 @@ use crate::ctx::Ctx;
 use crate::error::{Error, ErrorKind};
 use crate::project::{Gravity, Project, ProjectFile, RunningProject};
 
-/// The level the editor's Play has open, instead of the first one.
-const ENV_LEVEL: &str = "PONKO_LEVEL";
-
 /// A project and what it made of the builder, to see what code changes.
 pub(super) type Made = (RunningProject, Settings);
 type Settings = Vec<(&'static str, Value)>;
@@ -274,14 +271,12 @@ impl Ctx {
         self.project.as_deref()
     }
 
-    /// The level the game starts with: the project's, or the one the editor's
-    /// Play has open.
+    /// The level the game starts with. The editor's Play has another one loaded
+    /// for it (`load_scene` does that), and needs none in the project.
     fn start_level(&self) -> Option<String> {
         let project = self.project.as_ref()?;
-        std::env::var(ENV_LEVEL)
-            .ok()
-            .filter(|level| !level.is_empty())
-            .or_else(|| project.file.start.clone())
+        let start = project.file.start.clone();
+        start.or_else(|| crate::played::asked(crate::played::LEVEL))
     }
 
     /// Loads the level the project starts with (`"start"` in

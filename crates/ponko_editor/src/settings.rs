@@ -33,6 +33,9 @@ pub struct Settings {
     pub recent: Vec<Recent>,
     /// Where the last new project was put.
     pub projects_folder: Option<PathBuf>,
+    /// The code editor: the name of one of `code.rs`, or a command with
+    /// `{file}` and `{line}`. The first that is found, without one.
+    pub code_editor: Option<String>,
 }
 
 /// What is remembered of one project.
@@ -44,6 +47,7 @@ pub struct Workspace {
     /// How each level was looked at.
     pub views: BTreeMap<String, LevelView>,
     pub fields: crate::fields::Kept,
+    pub play: crate::playing::Options,
     /// How the Files panel looks.
     pub files: crate::panels::files::Looks,
 }

@@ -143,7 +143,10 @@ impl Piece {
                 // A capsule stands upright; its round ends leave no edge
                 // where two pieces of the line meet.
                 let transform = Transform::at((a + b) * 0.5).rotated(Vec2::Y.angle_to(b - a));
-                out.push(Placed::Other(transform, Collider::capsule(a.distance(b), LINE_RADIUS)));
+                out.push(Placed::Other(
+                    transform,
+                    Collider::capsule(a.distance(b) + 2.0 * LINE_RADIUS, LINE_RADIUS),
+                ));
             }
         }
     }

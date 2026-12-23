@@ -1,6 +1,7 @@
 //! Puts files into the system's trash, from where they can be taken back.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Moves `files` to the trash, all it can.
 ///
@@ -17,8 +18,24 @@ pub fn put(files: &[PathBuf]) -> Result<(), String> {
     failed.map_or(Ok(()), Err)
 }
 
+/// Files go to a trash in the editor's own folder: while pictures are made,
+/// and in tests, nothing is left in the person's.
+pub static ASIDE: AtomicBool = AtomicBool::new(cfg!(test));
+
+/// Moves `file` to the trash.
+///
+/// # Errors
+/// Says why it stayed.
+pub fn put_one(file: &Path) -> Result<(), String> {
+    if ASIDE.load(Ordering::Relaxed) {
+        let folder = crate::settings::folder().ok_or("there is no folder for it")?;
+        return put_into(file, &folder.join("Trash"), &now());
+    }
+    put_in_system(file)
+}
+
 #[cfg(target_os = "macos")]
-fn put_one(file: &Path) -> Result<(), String> {
+fn put_in_system(file: &Path) -> Result<(), String> {
     use objc2_foundation::{NSFileManager, NSString, NSURL};
     let path = file.to_str().ok_or("its name can't be read")?;
     let url = NSURL::fileURLWithPath(&NSString::from_str(path));
@@ -30,7 +47,7 @@ fn put_one(file: &Path) -> Result<(), String> {
 /// Windows has it in .NET. The path goes through the environment, where
 /// nothing in it can be taken for a command.
 #[cfg(windows)]
-fn put_one(file: &Path) -> Result<(), String> {
+fn put_in_system(file: &Path) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     const NO_WINDOW: u32 = 0x0800_0000;
     const SCRIPT: &str = "$ErrorActionPreference = 'Stop'; \
@@ -58,13 +75,12 @@ fn put_one(file: &Path) -> Result<(), String> {
 /// The trash of the desktops on Linux: a folder for the files and one that
 /// says where they were.
 #[cfg(not(any(target_os = "macos", windows)))]
-fn put_one(file: &Path) -> Result<(), String> {
+fn put_in_system(file: &Path) -> Result<(), String> {
     let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
     let data = var("XDG_DATA_HOME").or_else(|| var("HOME").map(|h| h.join(".local/share")));
     put_into(file, &data.ok_or("there is no home folder")?.join("Trash"), &now())
 }
 
-#[cfg(not(any(target_os = "macos", windows)))]
 fn now() -> String {
     // The day is all that desktops show; UTC is near enough.
     let seconds = crate::settings::now();
@@ -74,7 +90,6 @@ fn now() -> String {
 }
 
 /// The year, month and day so many days after the first of January 1970.
-#[cfg(any(test, not(any(target_os = "macos", windows))))]
 fn date(days: u64) -> [u64; 3] {
     // Years that begin in March end with the leap day.
     let days = days + 719_468;
@@ -89,7 +104,6 @@ fn date(days: u64) -> [u64; 3] {
 }
 
 /// Moves `file` into `trash` as the freedesktop.org specification says.
-#[cfg(any(test, not(any(target_os = "macos", windows))))]
 fn put_into(file: &Path, trash: &Path, now: &str) -> Result<(), String> {
     use std::io::Write;
     let text = |e: std::io::Error| e.to_string();

@@ -3972,6 +3972,11 @@ static void navigation_guide() {
         .navmesh3d() // moves agents every simulation tick
         .run_headless(600, [&](ponko::ctx& ctx) {
             // ANCHOR_END: nav_agents
+            // ANCHOR: nav_bake_for
+            auto hero = ponko::character(1.8f, 0.3f);
+            auto fits_hero = ponko::nav_bake_for(hero);
+            // ANCHOR_END: nav_bake_for
+            (void)fits_hero;
             // ANCHOR: nav_bake
             ponko::nav_sources sources;
             sources.add_mesh(ponko::mesh_data::plane(30), ponko::transform3d_at({0, 0, 0}));

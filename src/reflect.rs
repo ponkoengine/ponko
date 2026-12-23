@@ -1603,6 +1603,7 @@ const FEATURE_COMPONENTS: [(&str, &[&str]); 4] = [
             "CharacterAnimator",
             "Decal3D",
             "HeldItem",
+            "HeldLayers",
             "LodFadeTime",
             "LodGroup",
             "LodHysteresis",
@@ -2780,7 +2781,6 @@ impl<H: Copy> Names<H> {
     }
 
     /// Names handle `id` after file `name`, over what was there.
-    #[cfg(feature = "3d")]
     pub(crate) fn set(&self, id: u32, name: &str, handle: H) {
         let mut table = self.table();
         table.by_id.insert(id, name.to_string());
@@ -3570,6 +3570,8 @@ pub(crate) fn reflect_model(world: &mut World) {
 pub(crate) struct ColliderFiles {
     pub(crate) by_mesh: HashMap<crate::physics3d_impl::CollisionMesh, Value>,
     pub(crate) by_file: HashMap<String, crate::physics3d_impl::CollisionMesh>,
+    /// Those of files that aren't there: cubes.
+    pub(crate) stand_ins: std::collections::HashSet<crate::physics3d_impl::CollisionMesh>,
 }
 
 /// A collider's mesh description as a lookup key: the same for every way

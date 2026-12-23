@@ -440,7 +440,7 @@ pub fn bake_navigation(level: &MeshData) -> NavMesh {
     let settings = NavBakeSettings::default()
         .with_agent_radius(0.45)
         .with_agent_height(1.8)
-        .with_max_climb(0.3);
+        .with_step_height(0.3);
     NavMesh::bake(&[source], settings).expect("the grove bakes")
 }
 

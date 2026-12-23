@@ -334,6 +334,7 @@ mod physics3d_impl;
 #[cfg(any(feature = "physics", feature = "physics3d"))]
 mod physics_links;
 mod platform;
+mod played;
 mod profiler;
 pub mod project;
 #[cfg(any(all(target_arch = "wasm32", feature = "window"), test))]
@@ -352,6 +353,7 @@ pub mod sheet;
 pub mod skeleton2d;
 pub mod spatial;
 mod sprite_material;
+mod stand_in;
 pub mod state;
 #[cfg(feature = "steam")]
 pub mod steam;

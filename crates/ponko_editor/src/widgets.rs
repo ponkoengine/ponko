@@ -196,6 +196,15 @@ pub fn search(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Respons
     response
 }
 
+/// Has the text box `edit` with `text` in it take the keys, all of it marked.
+pub fn go_to(ui: &Ui, edit: &Response, text: &str) {
+    edit.request_focus();
+    let mut state = TextEdit::load_state(ui.ctx(), edit.id).unwrap_or_default();
+    let all = egui::text::CCursorRange::select_all_str(text);
+    state.cursor.set_char_range(Some(all));
+    state.store(ui.ctx(), edit.id);
+}
+
 /// What an empty panel shows: an icon, what is missing, and what to do.
 pub fn empty(ui: &mut Ui, icon: &str, title: &str, text: &str, add: impl FnOnce(&mut Ui)) {
     let t = theme(ui);

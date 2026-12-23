@@ -6,6 +6,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use crate::project::project_file;
 use toml_edit::{Array, DocumentMut, InlineTable, Item, Value, value};
 
 /// The features of ponko the manifest asks for, with those they bring.
@@ -149,6 +150,23 @@ pub fn calls(root: &Path, name: &str) -> bool {
         .any(|s| bare(&s).contains(&call))
 }
 
+/// Whether the game draws its pictures with sharp pixels: `"pixel_art"` in
+/// its project file, `.pixel_art(..)`, or
+/// `.default_texture_filter(TextureFilter::Nearest)`.
+pub fn sharp_pixels(root: &Path) -> bool {
+    if project_file(&root.join("assets")).is_some_and(|(file, _)| file.window.pixel_art.is_some()) {
+        return true;
+    }
+    let read = |path: PathBuf| std::fs::read_to_string(path).ok();
+    sources(root).into_iter().filter_map(read).any(|s| says_sharp(&s))
+}
+
+fn says_sharp(source: &str) -> bool {
+    let bare = bare(source);
+    let filter = |call: &str| call.split(')').next().is_some_and(|inside| inside.contains("Nearest"));
+    bare.contains(".pixel_art(") || bare.split(".default_texture_filter(").skip(1).any(filter)
+}
+
 /// Where the bracket opened at `open` is closed.
 fn closing(bare: &str, open: usize) -> Option<usize> {
     let mut depth = 0;
@@ -168,12 +186,13 @@ fn closing(bare: &str, open: usize) -> Option<usize> {
 }
 
 /// `source` with `call` (`.physics(..)`) in the builder chain of the game,
-/// after the last call of one of `after`, else right after `Game::new(..)`,
-/// and the number of its line. `None` without such a chain.
+/// after the last call of one of `after`, else right after `Game::new(..)`
+/// or `Game::from_project(..)`, and the number of its line. `None` without such a chain.
 pub fn with_game_call(source: &str, call: &str, after: &[&str]) -> Option<(String, u32)> {
     let bare = bare(source);
-    let new = bare.find("Game::new(")?;
-    let mut end = closing(&bare, new + "Game::new".len())?;
+    let starts = ["Game::new(", "Game::from_project("];
+    let new = starts.iter().filter_map(|start| bare.find(start)).min()?;
+    let mut end = closing(&bare, new + bare[new..].find('(')?)?;
     // Along the chain: `.name(..)`, and nothing but space between two.
     let mut at = end + 1;
     loop {
@@ -211,6 +230,14 @@ mod tests {
     fn engine_line(manifest: &str) -> Option<&str> {
         let mut lines = manifest.lines();
         lines.find(|line| line.starts_with("ponko ="))
+    }
+
+    #[test]
+    fn sharp_pixels_are_read_from_the_code() {
+        assert!(says_sharp("Game::new(T, 1, 1).pixel_art(320, 180)"));
+        assert!(says_sharp(".default_texture_filter(TextureFilter::Nearest) // art"));
+        assert!(!says_sharp(".default_texture_filter(TextureFilter::Linear).x(Nearest)"));
+        assert!(!says_sharp("// Pixel art? Add `.pixel_art(320, 180)`"));
     }
 
     #[test]
@@ -254,6 +281,16 @@ mod tests {
             "{new}"
         );
         assert_eq!(line, 6);
+        let (new, _) = with_game_call(
+            "Game::from_project(ponko::project!())\n    .run();",
+            ".vsync(false)",
+            &[],
+        )
+        .unwrap();
+        assert_eq!(
+            new,
+            "Game::from_project(ponko::project!())\n    .vsync(false)\n    .run();"
+        );
         assert!(with_game_call("fn main() { run(\"Game::new(1)\") }", ".x()", &[]).is_none());
     }
 }

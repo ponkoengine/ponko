@@ -69,6 +69,7 @@ fn tilesets(defs: &Value, path: &str) -> (Vec<Tileset>, Vec<i64>) {
             offset: Vec2::ZERO,
             fits_cell: false,
             keeps_aspect: false,
+            object_pivot: Vec2::ZERO,
             tiles,
         });
         uids.push(num_or(t, "uid", -1.0) as i64);
