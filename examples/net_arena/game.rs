@@ -10,8 +10,7 @@
 
 use ponko::d2::Transform;
 use ponko::net::{
-    InterestConfig, InterestTier, Interpolate, NetEvent, NetId, PeerId, Replica, Replicate, Replicated, Replication,
-    SpawnPlayer,
+    InterestConfig, InterestTier, NetEvent, NetId, PeerId, Replica, Replicate, Replicated, Replication, SpawnPlayer,
 };
 use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -99,7 +98,9 @@ pub fn replication() -> Replication {
         .prefab(PLAYER)
         .prefab(ORB)
         .input::<Controls>()
-        .predicted::<Player, Controls>(run)
+        .interpolated::<Player>() // the others
+        .predicted::<Player, Controls>(run) // my own, at once
+        .smooth_corrections::<Player>(0.15, 80.0)
         .component::<Score>()
         .interpolated::<Orb>()
         .event::<Collected>()
@@ -127,19 +128,6 @@ pub fn replication() -> Replication {
 }
 // ANCHOR_END: declare
 
-impl Interpolate for Orb {
-    fn interpolate(a: &Self, b: &Self, span: f32, t: f32) -> Self {
-        Self {
-            at: Vec2::interpolate(&a.at, &b.at, span, t),
-        }
-    }
-    fn extrapolate(prev: &Self, last: &Self, span: f32, ahead: f32) -> Self {
-        Self {
-            at: Vec2::extrapolate(&prev.at, &last.at, span, ahead),
-        }
-    }
-}
-
 /// The game, on either side: the server's rules run only where
 /// replication says this is the server (a client's world holds only what
 /// the server sends it).
@@ -151,6 +139,7 @@ pub fn build(title: &str) -> Game {
         .sim_system(spawn_players)
         .sim_system(drift)
         .sim_system(collect)
+        .sim_system(push)
         .sim_system(relay_waves)
         .system(place)
 }
@@ -265,6 +254,27 @@ fn collect(ctx: &mut Ctx) {
         };
         spawn_orb(ctx, n, tick);
     }
+}
+
+/// Server: who dashes into someone pushes them away. The one pushed didn't
+/// predict it: their machine is corrected, and shows it as a slide.
+fn push(ctx: &mut Ctx) {
+    if !ctx.net.is_server() {
+        return;
+    }
+    let mut dashing = Vec::new();
+    ctx.world.query::<(Entity, &Player)>().for_each(|(e, p)| {
+        if p.vel.length() > 5.0 {
+            dashing.push((e, p.at));
+        }
+    });
+    ctx.world.query::<(Entity, &mut Player)>().for_each(|(e, p)| {
+        for &(by, at) in &dashing {
+            if by != e && p.at.distance(at) < 18.0 {
+                p.vel = (p.at - at).normalize_or(Vec2::X) * 8.0;
+            }
+        }
+    });
 }
 // ANCHOR_END: server
 
