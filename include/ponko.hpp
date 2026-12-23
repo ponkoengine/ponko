@@ -11288,6 +11288,11 @@ public:
     playing play_sound(sound s) { playing p{}; detail::check(ponko_ctx_play_sound(raw_, s, nullptr, &p)); return p; }
     /// Plays `s` with `params`. Silent in headless runs.
     playing play_sound(sound s, const sound_params& params) { playing p{}; detail::check(ponko_ctx_play_sound(raw_, s, &params, &p)); return p; }
+    /// Plays `s` from `start` seconds into it, heard from `pan` (-1 left, 1 right), on bus `b` (sfx unless
+    /// given). Rust `SoundParams::with_start` and `with_pan`.
+    playing play_sound_from(sound s, float start, float pan = 0, const sound_params& params = sound_defaults(), PonkoAudioBus b = {}) {
+        playing p{}; detail::check(ponko_ctx_play_sound_from(raw_, s, &params, b, start, pan, &p)); return p;
+    }
     /// Stops a playback; stopping one that already ended does nothing.
     void stop_sound(playing p) { detail::check(ponko_ctx_stop_sound(raw_, p)); }
     /// A long sound (music) streamed from disk as it plays.
@@ -11467,6 +11472,22 @@ public:
     void set_sound_speed(playing p, float speed, float seconds = 0) {
         detail::check(ponko_ctx_set_sound_speed(raw_, p, speed, seconds));
     }
+    /// Moves playback `p` between the speakers, -1 left to 1 right, over `seconds` (Rust `Audio::set_pan`).
+    void set_sound_pan(playing p, float pan, float seconds = 0) {
+        detail::check(ponko_ctx_set_sound_pan(raw_, p, pan, seconds));
+    }
+    /// Moves playback `p` to `seconds` into its sound, with a short crossfade (Rust `Audio::seek`).
+    void seek_sound(playing p, float seconds) { detail::check(ponko_ctx_seek_sound(raw_, p, seconds)); }
+    /// How far into its sound playback `p` is, in seconds; std::nullopt once it ended (Rust `Audio::position`).
+    std::optional<float> sound_position(playing p) {
+        float s = 0; bool on = false; detail::check(ponko_ctx_sound_position(raw_, p, &s, &on));
+        return on ? std::optional<float>(s) : std::nullopt;
+    }
+    /// How much a positional sound comes from its place: 1 fully, 0 like a plain sound (Rust
+    /// `Audio::set_spatial_blend`).
+    void set_sound_spatial_blend(playing p, float blend) {
+        detail::check(ponko_ctx_set_sound_spatial_blend(raw_, p, blend));
+    }
     /// Fades playback `p` out over `seconds`, then stops it.
     void fade_out_sound(playing p, float seconds) { detail::check(ponko_ctx_fade_out_sound(raw_, p, seconds)); }
     /// How important playback `p` is against the voice limits: 0-255, higher first, 128 unless set.
@@ -11499,6 +11520,10 @@ public:
     std::pair<float, std::optional<float>> sound_loop(sound s) {
         float start = 0, end = -1; detail::check(ponko_ctx_sound_loop(raw_, s, &start, &end));
         return {start, end < 0 ? std::nullopt : std::optional<float>(end)};
+    }
+    /// set_sound_spatial_blend for `e`'s positional sound, at any time (Rust `source.settings.spatial_blend`).
+    void set_audio_source3d_spatial_blend(entity e, float blend) {
+        detail::check(ponko_ctx_set_audio_source3d_spatial_blend(raw_, e, blend));
     }
     /// The priority `e`'s positional sound starts at; set it right after set_audio_source3d.
     void set_audio_source3d_priority(entity e, std::uint8_t priority) {
