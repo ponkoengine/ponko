@@ -3343,8 +3343,8 @@ typedef struct PonkoCamera3D {
   struct PonkoVec3 position;
   struct PonkoQuat rotation;
   float fov_y;
-  float near;
-  float far;
+  float near_plane;
+  float far_plane;
 } PonkoCamera3D;
 
 typedef struct PonkoTargetCamera {
@@ -4311,8 +4311,8 @@ typedef struct PonkoViewModel {
   uint32_t struct_size;
   uint32_t version;
   float fov_y;
-  float near;
-  float far;
+  float near_plane;
+  float far_plane;
   uint32_t layers;
 } PonkoViewModel;
 
