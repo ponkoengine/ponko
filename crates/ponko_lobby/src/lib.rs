@@ -145,8 +145,11 @@ pub struct LobbyLimits {
     /// the server closes it (default 60 s).
     pub idle_timeout: Duration,
     /// How long a room may go without a request or relay message from any
-    /// member before the server closes it (default 10 min); its members
-    /// get [`LeaveReason::Idle`].
+    /// member before the server closes it (default 12 h); its members
+    /// get [`LeaveReason::Idle`]. Players who connect directly send none for
+    /// a whole match, so keep it longer than the longest one. It is only for
+    /// members who stay connected and do nothing: one that vanished leaves
+    /// after 10 s, and an empty room goes at once.
     pub room_idle_timeout: Duration,
     /// How often the matchmaker runs over every waiting queue, besides
     /// whenever someone joins it (default 1 s), for rules that change
@@ -170,7 +173,7 @@ impl Default for LobbyLimits {
             max_meta_bytes: 256,
             max_rooms: 10_000,
             idle_timeout: Duration::from_secs(60),
-            room_idle_timeout: Duration::from_secs(600),
+            room_idle_timeout: Duration::from_secs(12 * 3600),
             matchmaking_every: Duration::from_secs(1),
         }
     }

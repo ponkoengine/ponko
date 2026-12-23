@@ -30,6 +30,9 @@ Settings, from the environment:
                               X-Forwarded-For header is believed, so limits
                               count per browser; empty: none (default)
   LOBBY_MAX_CLIENTS=1024      clients the UDP endpoint takes (1..=1024)
+  LOBBY_ROOM_IDLE_MINS=720    close a room after this long without a request or relay
+                              message; players connected directly send none during
+                              a match, so keep it longer than one
   LOBBY_HZ=100                polls per second (each one moves every packet waiting)
   LOBBY_REPORT_SECS=10        how often to log a lobby_report line; 0: never
 
@@ -66,6 +69,10 @@ fn open() -> Result<(LobbyServer, Option<StunResponder>, u32, Duration), String>
     let max_clients: usize = number("LOBBY_MAX_CLIENTS", "1024")?;
     let hz: u32 = number("LOBBY_HZ", "100")?;
     let report: u64 = number("LOBBY_REPORT_SECS", "10")?;
+    let room_idle: u32 = number("LOBBY_ROOM_IDLE_MINS", "720")?;
+    if room_idle == 0 {
+        return Err("LOBBY_ROOM_IDLE_MINS=0 would close every room at once".into());
+    }
     if !(1..=1000).contains(&hz) {
         return Err(format!("LOBBY_HZ={hz} is outside 1..=1000"));
     }
@@ -86,6 +93,7 @@ fn open() -> Result<(LobbyServer, Option<StunResponder>, u32, Duration), String>
     let proxy_list: Vec<String> = trusted_proxies.iter().map(ToString::to_string).collect();
     let mut limits = LobbyLimits::default();
     limits.trusted_proxies = trusted_proxies;
+    limits.room_idle_timeout = Duration::from_secs(u64::from(room_idle) * 60);
     let mut server = LobbyServer::new(limits);
     server.listen(endpoint);
     log(
@@ -97,6 +105,7 @@ fn open() -> Result<(LobbyServer, Option<StunResponder>, u32, Duration), String>
             "stun": stun_addr.map(|a| a.to_string()),
             "trusted_proxies": proxy_list,
             "max_clients": max_clients,
+            "room_idle_mins": room_idle,
             "hz": hz,
         }),
     );
