@@ -60,7 +60,7 @@ impl Arena {
     /// A hash of everything reflected: the "world hash" peers compare.
     fn hash(&self) -> u64 {
         let mut h = DefaultHasher::new();
-        self.world.save().to_string().hash(&mut h);
+        self.world.save().unwrap().to_string().hash(&mut h);
         self.tick.hash(&mut h);
         h.finish()
     }
@@ -534,7 +534,7 @@ fn a_world_load_does_not_restore_which_ids_new_spawns_get() {
     let _c = world.spawn((Pos(Vec2::X),));
     world.despawn(a);
     world.despawn(b);
-    let save = world.save();
+    let save = world.save().unwrap();
     let without_load = world.spawn((Pos(Vec2::Y),));
 
     let mut loaded = World::new();
