@@ -256,7 +256,7 @@ by a fixed rule (the full table is on `Ctx::load_scene` in the API docs):
 | Reflected resources | The scene's values; reflected ones it doesn't name, and every other resource (scores, tuning, a baked navigation mesh), stay. |
 | Commands and events | Commands queued earlier in the running system are dropped; events stay readable (their entity ids are the old world's). |
 | 2D and 3D physics | Old bodies leave at once; the scene's are built at the next physics step, from rest. Gravity and settings stay. |
-| Crowd agents, 3D UI panels, skeletons | Components that aren't saved: gone with their entities. Old crowd slots are freed at the next navigation step, and the keyboard focus of a 3D panel is forgotten. |
+| Crowd agents, 3D UI panels, skeletons, water | Components that aren't saved: gone with their entities. A water body's underwater effect and mirror camera leave with it on the next frame. Old crowd slots are freed at the next navigation step, and the keyboard focus of a 3D panel is forgotten. |
 | `Attached`, `SkinOf`, `AttachToJoint`, 3D joints, `PrefabParts`, `Children` | Reflected: the scene's, naming the scene's entities. Skins and joint attachments show once their entity has a skeleton again. |
 | Assets and prefabs | Stay cached; a load never unloads anything. |
 | Positional sounds | A sound playing from a replaced entity stops; music and other sounds play on. |

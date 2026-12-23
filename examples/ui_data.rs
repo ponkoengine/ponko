@@ -51,7 +51,8 @@ pub fn build(ui: &mut Ui, count: usize) -> Market {
             ],
         )
         .table_options(UiTableOptions::default().with_multi_select(true))
-        .layout(UiLayout::auto().grow(1.0))
+        // What the charts leave of the window, not as tall as its rows.
+        .layout(UiLayout::fill())
         .id();
     // Only the rows on screen get nodes: 100 000 rows cost what 20 do.
     ui.set_table_len(table, count);

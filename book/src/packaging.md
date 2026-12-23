@@ -437,6 +437,11 @@ by default) are for models; `layers`
 names a kind, `module` for a file with its own entry points, or `keep`. A
 `textures.json` (see [`ponko textures`](drawing.md#compressed-textures))
 gives image kinds too, so a project that has one keeps its settings.
+An image your code loads itself is cooked as a `color`. Used as a normal,
+ORM or other data map of a material it still draws as its PNG does: the
+renderer reads the file's stored values, whatever its kind. Naming its
+kind makes it better, not different: `normal` stores a normal map with more
+precision, and `linear` averages an ORM map's mipmaps as numbers.
 `cook.json` itself stays out of the cooked files.
 
 **The cache.** Each result is stored in `target/cook-cache` (`--cache`) under

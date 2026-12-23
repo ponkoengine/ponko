@@ -4,7 +4,7 @@
 //! engine on the CPU path), against the game placing them itself and
 //! handing every transform over with `Graphics::set_instance_transforms`.
 //! No window is opened. Run explicitly, in release:
-//! `cargo test --release --lib --features 3d instance_paths_benchmark -- --ignored --nocapture`.
+//! `cargo test --release --lib --features gpu-tests instance_paths_benchmark -- --ignored --nocapture`.
 //! The results are in `crates/ponko_bench/INSTANCE_PATHS.md`.
 use super::gpu3d::{BatchPath, Route};
 use super::static_batch_render_test::{BatchRig, RigSetup};

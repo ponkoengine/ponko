@@ -13,7 +13,7 @@
 //!   picture. To see what ran, use `--nocapture` and look for those lines:
 //!
 //!   ```sh
-//!   cargo test -p ponko --lib --features 3d render_test -- --nocapture 2>&1 | grep "render test"
+//!   cargo test -p ponko --lib --features gpu-tests render_test -- --nocapture 2>&1 | grep "render test"
 //!   ```
 //!
 //!   Set `PONKO_REQUIRE_GPU=1` on a machine (or CI runner) that has a GPU to
@@ -31,7 +31,7 @@
 //!   one tier at a time:
 //!
 //!   ```sh
-//!   PONKO_GPU_TIER=webgl2 cargo test -p ponko --lib --features 3d render_test
+//!   PONKO_GPU_TIER=webgl2 cargo test -p ponko --lib --features gpu-tests render_test
 //!   ```
 //!
 //!   A test that needs a feature the forced tier lacks calls [`skip`] with

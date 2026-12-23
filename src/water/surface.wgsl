@@ -15,7 +15,10 @@
 // The current at ground point `xz`, in m/s.
 fn water_flow(xz: vec2<f32>) -> vec2<f32> {
     if WATER_FLOW_MAP {
-        let uv = (xz - WATER_FLOW_AREA.xy) / WATER_FLOW_AREA.zw;
+        // Up to the outer texels' centres, as `FlowMap::at`: the sampler
+        // repeats, and past them it would mix in the opposite side.
+        let edge = 0.5 / vec2<f32>(textureDimensions(custom_array0));
+        let uv = clamp((xz - WATER_FLOW_AREA.xy) / WATER_FLOW_AREA.zw, edge, 1.0 - edge);
         let texel = textureSampleLevel(custom_array0, material_sampler, uv, 0, 0.0).xy;
         // Stored in bytes: 128 is still water, 1 and 255 the top speed.
         return (texel * 255.0 - 128.0) / 127.0 * material.custom[2].z;
@@ -79,6 +82,36 @@ fn water_detail(xz: vec2<f32>, flow: vec2<f32>, t: f32, footprint: f32) -> vec2<
     let a = water_ripple_octaves(xz - flow * f0 * period, t, footprint);
     let b = water_ripple_octaves(xz - flow * f1 * period + vec2<f32>(3.7, 1.9), t, footprint);
     return a * w0 + b * (1.0 - w0);
+}
+
+// The noise the foam's patches are cut from, in 0..1.
+fn water_foam_noise(p: vec2<f32>) -> f32 {
+    return 0.6 * noise2(p * 2.7) + 0.4 * noise2(p * 6.1 + 13.0);
+}
+
+// The foam's pattern at `xz`, carried by a current `flow`. One current for
+// the whole water moves it as one piece. A flow map's differs from place to
+// place and would stretch that piece without end, so there two layers move
+// downstream and take turns, as the ripples' do: each starts again with new
+// patches every two seconds, while only the other one shows. Where the map
+// says still, the patches stay as they are.
+fn water_foam_pattern(xz: vec2<f32>, flow: vec2<f32>, t: f32) -> f32 {
+    if !WATER_FLOW_MAP {
+        return water_foam_noise(xz - flow * t);
+    }
+    let period = 2.0;
+    let turn = ponko_elapsed_time_wrapped(128u) / period;
+    let f0 = fract(turn);
+    let f1 = fract(turn + 0.5);
+    let moving = smoothstep(0.0, 0.2, length(flow));
+    let first = 1.0 - abs(2.0 * f0 - 1.0);
+    let w = vec3<f32>(vec2<f32>(first, 1.0 - first) * moving, 1.0 - moving);
+    // Not stretched at all in the middle of its turn, where it shows the most.
+    let a = water_foam_noise(xz - flow * ((f0 - 0.5) * period) + floor(turn) * vec2<f32>(3.7, 1.9));
+    let b = water_foam_noise(xz - flow * ((f1 - 0.5) * period) - (floor(turn + 0.5) % 64.0) * vec2<f32>(2.3, 5.1));
+    // As much contrast between the layers' turns as in the middle of one,
+    // or the foam would thin out and thicken every second.
+    return 0.5 + dot(vec3<f32>(a, b, water_foam_noise(xz)) - 0.5, w) / length(w);
 }
 
 // The slope of the contact ripples at `xz`.
@@ -293,11 +326,12 @@ fn surface(s: Surface) -> Surface {
         if WATER_CREST_FOAM {
             crest = smoothstep(0.8, 0.35, wave.squeeze);
         }
-        let drift = ground + WATER_DETAIL_OFFSET - flow * t;
-        let pattern = 0.6 * noise2(drift * 2.7) + 0.4 * noise2(drift * 6.1 + 13.0);
         let cover = max(shore, crest);
-        let foam = smoothstep(1.0 - cover, 1.15 - cover * 0.9, pattern) * cover * material.custom[1].w;
-        color = mix(color, vec3<f32>(0.92) * water_ambient(), clamp(foam, 0.0, 1.0));
+        if cover > 0.0 {
+            let pattern = water_foam_pattern(ground + WATER_DETAIL_OFFSET, flow, t);
+            let foam = smoothstep(1.0 - cover, 1.15 - cover * 0.9, pattern) * cover * material.custom[1].w;
+            color = mix(color, vec3<f32>(0.92) * water_ambient(), clamp(foam, 0.0, 1.0));
+        }
     } else {
         // Seen from below: the world above through Snell's window, the
         // water's own colour mirrored outside it.

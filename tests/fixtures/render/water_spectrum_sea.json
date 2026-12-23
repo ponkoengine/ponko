@@ -12,6 +12,6 @@
   "adapter": "Apple M4 Max",
   "backend": "Metal",
   "driver": "unknown",
-  "checksum": "0341f448d6109468",
-  "reason": "New: the water kit's sea with waves from an FFT spectrum (issue 124)"
+  "checksum": "a1479d8f1ac23bf7",
+  "reason": "hash2 mixes bits instead of multiplying by a large fraction, so the ripples' small waviness lies elsewhere (#1434)"
 }
