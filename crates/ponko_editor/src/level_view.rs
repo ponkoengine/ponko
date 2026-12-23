@@ -15,7 +15,7 @@ use crate::editor::Editor;
 use crate::level::{Level, Parts};
 use crate::log::Level as Weight;
 use crate::panels::files::DraggedFile;
-use crate::stage::{self, Look, Place, Stage};
+use crate::stage::{self, Look, Place};
 use crate::theme::{self, size, theme};
 use crate::tools::{self, Tool, View, gizmo3d, pick};
 use crate::view::{Camera, Kind};
