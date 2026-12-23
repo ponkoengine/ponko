@@ -7,6 +7,7 @@ use super::{LodGroup, LodShadow, Mesh, Model, ShadowMesh};
 use crate::streaming::ResidencyKind;
 use ponko_ecs::World;
 
+/// # Loading meshes within a budget
 impl crate::gfx::Graphics {
     /// The mesh in file `path`, loaded now if it isn't resident, under the
     /// [mesh budget](Self::set_residency_budget). Ask for it each tick or

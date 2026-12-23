@@ -7,30 +7,30 @@ test, binding or other crate. The freeze review (#478) reads it next to the name
 shapes. `scripts/api-usage.py`'s docstring says what counts as a call; matching is by
 name, so the list errs on the side of "called".
 
-6925 covered items (types, traits, functions, methods, constants, statics, macros;
+7862 covered items (types, traits, functions, methods, constants, statics, macros;
 not fields, variants or trait impls' methods):
 
 | Status | Items |
 |---|---|
-| called | 6527 |
-| reached: a type or trait no one names, but a called item takes or returns it | 125 |
-| a trait's method: part of its trait, which is called or reached | 14 |
-| ambiguous: only a name other types share is called | 178 |
-| not called | 81 |
+| called | 7389 |
+| reached: a type or trait no one names, but a called item takes or returns it | 135 |
+| a trait's method: part of its trait, which is called or reached | 15 |
+| ambiguous: only a name other types share is called | 171 |
+| not called | 152 |
 
 Items called from each kind of place (an item can count in several):
 
 | Place | Items |
 |---|---|
-| game | 457 |
-| example | 1594 |
-| cookbook | 395 |
-| guide | 3581 |
-| test | 6045 |
-| binding | 5083 |
-| tool | 1239 |
+| game | 460 |
+| example | 1941 |
+| cookbook | 404 |
+| guide | 4222 |
+| test | 6787 |
+| binding | 5494 |
+| tool | 1410 |
 
-54 more items are outside the promise already (experimental, or named `unstable_`) and are not listed.
+52 more items are outside the promise already (experimental, or named `unstable_`) and are not listed.
 
 ## Not called, by module
 
@@ -43,8 +43,10 @@ one needs a decision before the freeze.
 
 | Item | Kind | Decision |
 |---|---|---|
+| `ponko::anim::AnimationClip::try_with_property_tracks` | fn | **undecided** |
 | `ponko::anim::Animator::layer_count` | fn | **keep**: reads back `add_layer` |
 | `ponko::anim::HumanBone::ALL` | const | **keep**: every humanoid bone, for retargeting tools that walk them all |
+| `ponko::anim::SkeletonJoint::with_visible` | fn | **undecided** |
 
 ### `ponko::assets`
 
@@ -58,6 +60,7 @@ one needs a decision before the freeze.
 |---|---|---|
 | `ponko::audio::Audio::bus_name` | fn | **keep**: reads back `bus`, for a mixer screen |
 | `ponko::audio::Audio::chosen_output_device` | fn | **keep**: reads back `set_output_device`, for a settings screen |
+| `ponko::audio::Audio::set_ambient_settings` | fn | **undecided** |
 | `ponko::audio::DEFAULT_PRIORITY` | const | **keep**: the documented default of `Audio::set_priority` |
 | `ponko::audio::Song::beats_per_bar` | fn | **keep**: reads back the song's builder, for music-synced gameplay |
 | `ponko::audio::Song::bpm` | fn | **keep**: reads back the song's builder, for music-synced gameplay |
@@ -102,21 +105,29 @@ one needs a decision before the freeze.
 
 | Item | Kind | Decision |
 |---|---|---|
+| `ponko::game::Game::first_window` | fn | **undecided** |
 | `ponko::game::Systems::UPDATE_CAMERA_RIGS` | const | **keep**: names a built-in system so a game can order its own around it |
 
 ### `ponko::gfx`
 
 | Item | Kind | Decision |
 |---|---|---|
+| `ponko::gfx::Graphics::adaptive_vsync` | fn | **undecided** |
+| `ponko::gfx::Graphics::anisotropic_filtering` | fn | **undecided** |
+| `ponko::gfx::Graphics::camera_relative` | fn | **undecided** |
+| `ponko::gfx::Graphics::italic_slant` | fn | **undecided** |
 | `ponko::gfx::Graphics::load_system_font` | fn | **keep**: the panicking form of the called `try_load_system_font` (behind `system-fonts`), like every `load_*` |
+| `ponko::gfx::Graphics::present_rate` | fn | **undecided** |
+| `ponko::gfx::Graphics::text_image` | fn | **undecided** |
 | `ponko::gfx::Graphics::try_load_sky_shader` | fn | **keep**: the error-returning form of the called `load_sky_shader`, like every `try_*` |
+| `ponko::gfx::Graphics::try_update_texture_region` | fn | **undecided** |
 
 ### `ponko::input`
 
 | Item | Kind | Decision |
 |---|---|---|
-| `ponko::input::GamepadEvents::touchpad_finger` | fn | **undecided** |
-| `ponko::input::MAX_JOYSTICK_AXES` | const | **keep**: a documented limit of the joystick state |
+| `ponko::input::Input::feed_joystick_connected` | fn | **undecided** |
+| `ponko::input::MAX_JOYSTICK_AXES` | const | **keep**: the default synthetic layout when no axis count is supplied |
 
 ### `ponko::mods`
 
@@ -132,6 +143,7 @@ one needs a decision before the freeze.
 | `ponko::net::NetMessages::is_on_game_clock` | fn | **keep**: reads back `game_clock` |
 | `ponko::net::Replicated::is_global` | fn | **keep**: reads back `global` |
 | `ponko::net::Replication::to_client` | fn | **keep**: the one-client form of the called `to_clients`; the server's reply to one player |
+| `ponko::net::ServeOptions::with_renegotiate_every` | fn | **undecided** |
 | `ponko::net::SteamClient::run_callbacks` | fn | **keep**: the Steam pump, for a game that drives Steam itself (#385 area) |
 | `ponko::net::WebPeer::forwarded_for` | fn | **keep**: reads back the proxy's `X-Forwarded-For`, for a server that checks or logs it (#486 area) |
 | `ponko::net::WebPeer::remote` | fn | **keep**: reads back the connection's address, for a server that checks or logs it (#486 area) |
@@ -156,16 +168,41 @@ one needs a decision before the freeze.
 
 | Item | Kind | Decision |
 |---|---|---|
-| `ponko::perf::Budget::frame_max_ms` | fn | **keep**: one of the budget limits; a worst-frame limit makes a flaky test on a shared machine, so the guide shows the average and p99 ones |
 | `ponko::perf::GpuMemory::total_mb` | fn | **keep**: the total the GPU budget compares, for a game's own overlay |
+
+### `ponko::planet`
+
+| Item | Kind | Decision |
+|---|---|---|
+| `ponko::planet::Handover::flat_direction` | fn | **undecided** |
+| `ponko::planet::Handover::flat_pose` | fn | **undecided** |
+| `ponko::planet::Handover::globe_pose` | fn | **undecided** |
+| `ponko::planet::LatLon::normalized` | fn | **undecided** |
+| `ponko::planet::MapProjection::local_axes` | fn | **undecided** |
+| `ponko::planet::MapProjection::to_map` | fn | **undecided** |
+| `ponko::planet::PLANET_MAX_LEVELS` | const | **undecided** |
+| `ponko::planet::Planet::set_rotation` | fn | **undecided** |
+| `ponko::planet::PlanetAtmosphere::with_falloff` | fn | **undecided** |
+| `ponko::planet::PlanetAtmosphere::with_strength` | fn | **undecided** |
+| `ponko::planet::PlanetDesc::to_planet` | fn | **undecided** |
+| `ponko::planet::PlanetLook::with_dusk` | fn | **undecided** |
+| `ponko::planet::PlanetLook::with_land_roughness` | fn | **undecided** |
+| `ponko::planet::PlanetLook::with_night_color` | fn | **undecided** |
+| `ponko::planet::PlanetLook::with_night_strength` | fn | **undecided** |
+| `ponko::planet::PlanetLook::with_water_roughness` | fn | **undecided** |
 
 ### `ponko::prelude`
 
 | Item | Kind | Decision |
 |---|---|---|
+| `ponko::prelude::Ui::chart_categories` | fn | **undecided** |
 | `ponko::prelude::Ui::set_label_fit` | fn | **keep**: the setter of the called `UiBuilder::label_fit`, for a node built earlier |
 | `ponko::prelude::Ui::set_label_vertical_center` | fn | **keep**: the setter of the called `UiBuilder::label_vertical_center` |
+| `ponko::prelude::Ui::set_table_columns` | fn | **undecided** |
+| `ponko::prelude::Ui::set_table_options` | fn | **undecided** |
+| `ponko::prelude::Ui::set_table_selection` | fn | **undecided** |
 | `ponko::prelude::Ui::set_texture_state_tint` | fn | **keep**: the setter of the called `UiBuilder::texture_state_tint` |
+| `ponko::prelude::Ui::table_len` | fn | **undecided** |
 
 ### `ponko::render`
 
@@ -175,11 +212,28 @@ one needs a decision before the freeze.
 | `ponko::render::CrowdAnimation::clip_count` | fn | **keep**: reads back the baked clips |
 | `ponko::render::CrowdAnimation::try_clip` | fn | **keep**: the error-returning form of the called `clip`, like every `try_*` |
 | `ponko::render::GpuFeature::is_3d` | fn | **keep**: groups the tier report's features, for a game's own GPU screen |
+| `ponko::render::GpuFeature::is_platform` | fn | **undecided** |
 | `ponko::render::GpuTier::forced` | fn | **keep**: reads the `PONKO_GPU_TIER` override, for a game that shows it |
-| `ponko::render::InstanceCellData::with_colors` | fn | **keep**: per-instance colours of an instance cell, the builder the called ones complete |
+| `ponko::render::InstancePath::with_smooth` | fn | **undecided** |
+| `ponko::render::MAX_INSTANCE_PATHS` | const | **undecided** |
+| `ponko::render::MAX_PRECIPITATION_COUNT` | const | **undecided** |
+| `ponko::render::MaterialDesc::with_alpha_cutoff` | fn | **undecided** |
+| `ponko::render::MaterialLayers::is_on` | fn | **undecided** |
+| `ponko::render::MeshLevels::SCREEN_LINES` | const | **undecided** |
 | `ponko::render::PipelineStats::hit_rate` | fn | **keep**: the summary of the called pipeline stats, for overlays |
+| `ponko::render::Precipitation::with_count` | fn | **undecided** |
+| `ponko::render::Precipitation::with_dry_up` | fn | **undecided** |
+| `ponko::render::Precipitation::with_fall_speed` | fn | **undecided** |
+| `ponko::render::Precipitation::with_height_fade` | fn | **undecided** |
+| `ponko::render::Precipitation::with_radius` | fn | **undecided** |
+| `ponko::render::Precipitation::with_sway` | fn | **undecided** |
+| `ponko::render::PrecipitationCover::with_base` | fn | **undecided** |
 | `ponko::render::ReceivesDecals::ALL` | const | **keep**: the default (every decal), named for a game that sets it back |
 | `ponko::render::SkyShader::NONE` | const | **keep**: the empty handle, like every other handle's `NONE` |
+| `ponko::render::TargetCamera::with_collect_only` | fn | **undecided** |
+| `ponko::render::TargetCamera::with_layer_reach` | fn | **undecided** |
+| `ponko::render::TargetCamera::with_mesh_swaps` | fn | **undecided** |
+| `ponko::render::TextureTransformOverrides::uses_uv1` | fn | **undecided** |
 
 ### `ponko::schedule`
 
@@ -205,6 +259,21 @@ one needs a decision before the freeze.
 |---|---|---|
 | `ponko::streaming::ResidencyKind::ALL` | const | **keep**: every kind in a fixed order, for budget tables |
 
+### `ponko::terrain`
+
+| Item | Kind | Decision |
+|---|---|---|
+| `ponko::terrain::LARGE_TERRAIN_MAX_LEVELS` | const | **undecided** |
+| `ponko::terrain::LargeTerrainColliders::with_groups` | fn | **undecided** |
+| `ponko::terrain::LargeTerrainColliders::with_restitution` | fn | **undecided** |
+
+### `ponko::text`
+
+| Item | Kind | Decision |
+|---|---|---|
+| `ponko::text::TextImage` | type | **undecided** |
+| `ponko::text::TextParams::with_italic` | fn | **undecided** |
+
 ### `ponko::tilemap`
 
 | Item | Kind | Decision |
@@ -219,13 +288,28 @@ one needs a decision before the freeze.
 | Item | Kind | Decision |
 |---|---|---|
 | `ponko::ui::UiAccessAdapter::set_window_bounds` | fn | **keep**: AT-SPI on Linux needs the window's place; the window glue calls it, a game with its own window does too |
+| `ponko::ui::UiChartOptions::with_axes` | fn | **undecided** |
+| `ponko::ui::UiChartOptions::with_grid` | fn | **undecided** |
+| `ponko::ui::UiChartOptions::with_legend` | fn | **undecided** |
+| `ponko::ui::UiChartOptions::with_line_width` | fn | **undecided** |
+| `ponko::ui::UiChartOptions::with_points` | fn | **undecided** |
+| `ponko::ui::UiChartOptions::with_x_step` | fn | **undecided** |
+| `ponko::ui::UiSortDirection::reversed` | fn | **undecided** |
+| `ponko::ui::UiTableOptions::with_header_height` | fn | **undecided** |
+| `ponko::ui::UiTableOptions::with_row_height` | fn | **undecided** |
 | `ponko::ui::UiTimeline::repeats` | fn | **keep**: reads back the timeline's repeat setting |
+| `ponko::ui::UiWindowLayout::with_collapsed` | fn | **undecided** |
+| `ponko::ui::UiWindowLayout::with_open` | fn | **undecided** |
+| `ponko::ui::UiWindowOptions::with_collapsible` | fn | **undecided** |
 
 ### `ponko::water`
 
 | Item | Kind | Decision |
 |---|---|---|
 | `ponko::water::Buoyancy::forces` | fn | **keep**: the per-body step `float_bodies` runs, for a game with physics of its own |
+| `ponko::water::LowSunGlint::with_sharpness` | fn | **undecided** |
+| `ponko::water::LowSunGlint::with_strength` | fn | **undecided** |
+| `ponko::water::Water::set_foam` | fn | **undecided** |
 | `ponko::water::float_bodies` | fn | **keep**: the system the water plugin schedules, named so a game can order around it |
 
 ### `ponko::window`
@@ -247,9 +331,12 @@ one needs a decision before the freeze.
 | `ponko_ffi::PONKO_SHADER_RELOAD_FAILED` | const | **keep**: a constant or enum of the C header that the C examples and the C++ wrapper don't name (they pass the values); C games use them through `ponko.h` |
 | `ponko_ffi::PonkoCursorGrab` | type | **keep**: a constant or enum of the C header that the C examples and the C++ wrapper don't name (they pass the values); C games use them through `ponko.h` |
 | `ponko_ffi::PonkoGpuTier` | type | **keep**: a constant or enum of the C header that the C examples and the C++ wrapper don't name (they pass the values); C games use them through `ponko.h` |
+| `ponko_ffi::PonkoJoystickHatDirection` | type | **keep**: a constant or enum of the C header that the C examples and the C++ wrapper don't name (they pass the values); C games use them through `ponko.h` |
+| `ponko_ffi::PonkoJoystickKind` | type | **keep**: a constant or enum of the C header that the C examples and the C++ wrapper don't name (they pass the values); C games use them through `ponko.h` |
 | `ponko_ffi::PonkoTextAlign3D` | type | **keep**: a constant or enum of the C header that the C examples and the C++ wrapper don't name (they pass the values); C games use them through `ponko.h` |
 | `ponko_ffi::PonkoTriggerEffectKind` | type | **keep**: a constant or enum of the C header that the C examples and the C++ wrapper don't name (they pass the values); C games use them through `ponko.h` |
 | `ponko_ffi::PonkoWindowModeKind` | type | **keep**: a constant or enum of the C header that the C examples and the C++ wrapper don't name (they pass the values); C games use them through `ponko.h` |
+| `ponko_ffi::ponko_ctx_load_scene_lockstep` | fn | **keep**: a constant or enum of the C header that the C examples and the C++ wrapper don't name (they pass the values); C games use them through `ponko.h` |
 
 ### `ponko_lobby`
 
@@ -268,7 +355,6 @@ one needs a decision before the freeze.
 | Item | Kind | Decision |
 |---|---|---|
 | `ponko_unity::Project::guid_of` | fn | **keep**: the reverse of the called GUID lookup, for importer tools (#431 area) |
-| `ponko_unity::Value::as_map` | fn | **keep**: one of the `as_*` family, the others are called (#431 area) |
 
 ## Ambiguous
 
@@ -281,25 +367,26 @@ review can look at any it doubts with `api-usage.py item <path>`.
 - `ponko::assets`: `PackSource::limits`
 - `ponko::audio`: `Audio::set_priority`, `Song::layers`, `Song::volume`
 - `ponko::d2`: `Collider::requires`, `Physics::restore_state`, `Physics::save_state`, `RigidBody::requires`
-- `ponko::d3`: `Collider::requires`, `GltfRoot::entities`, `NavConvexPolygon::new`, `NavConvexPolygon::points`, `NodeBody::name`, `NodeBody::parse`, `NodeCollider::name`, `NodeCollider::parse`, `NodeProperties::read`, `Physics::restore_state`, `Physics::save_state`, `PhysicsState`, `RigidBody::requires`
+- `ponko::d3`: `Collider::requires`, `GltfRoot::entities`, `HeldItem::placed`, `NavConvexPolygon::new`, `NavConvexPolygon::points`, `NodeBody::name`, `NodeBody::parse`, `NodeCollider::name`, `NodeCollider::parse`, `Physics::restore_state`, `Physics::save_state`, `PhysicsState`, `RigidBody::requires`
 - `ponko::debug`: `DebugDraw::new`, `DebugView::name`
-- `ponko::game`: `Game::barrier`, `Game::console_command`, `Game::console_key`, `Game::console_variable`, `Game::control_method`, `Game::crash_reports`, `Game::debug_toggle`, `Game::developer_console`, `Game::gamepad_backend`, `Game::headless_frame_duration`, `Game::image_limits`, `Game::lockstep`, `Game::messages`, `Game::on_exit`, `Game::order`, `Game::pack_limits`, `Game::replication`, `Game::restore_window_settings`, `Game::run_server`
+- `ponko::gfx`: `Graphics::set_layers`, `Graphics::vsync`
 - `ponko::hierarchy`: `EntityName::new`, `PrefabInstance::new`
-- `ponko::input`: `GamepadEvents::axis`, `GamepadEvents::button`, `Input::force_feedback`, `Input::joystick_axis`, `Input::joystick_hat`, `Input::set_force_feedback`, `Joystick::slot`, `Vibration::is_off`
+- `ponko::input`: `GamepadEvents::axis`, `GamepadEvents::button`, `Glyph::all`
 - `ponko::inventory`: `AssetInventory::get`
-- `ponko::net`: `ClockSync::offset`, `ClockSync::reset`, `Fields::f32`, `InputQueue::is_empty`, `LatestWins::is_empty`, `NetSnapshots::accept`, `NetSnapshots::clear`, `NetSnapshots::get`, `NetSnapshots::ids`, `NetSnapshots::is_empty`, `NetSnapshots::len`, `NetSnapshots::remove`, `NetSnapshots::sample`, `NetSnapshots::stream`, `Networking::desync`, `Networking::input_bytes`, `Networking::local_addr`, `Networking::player`, `Networking::players`, `Networking::set_input`, `Networking::set_input_bytes`, `Networking::stats`, `Smoothing::is_active`, `SnapshotBuffer::is_empty`, `SnapshotBuffer::with_config`, `SteamClient::app_id`, `WebPeer::new`
-- `ponko::particles`: `ParticleCurve::keys`, `ParticleCurve::sample`, `ParticleGradient::keys`, `ParticleGradient::sample`
-- `ponko::perf`: `GpuUntimed::message`, `ProfileScope::name`
-- `ponko::render`: `CloudQuality::steps`, `GltfBake::insert_lightmaps`, `GltfBake::nodes`, `InstanceCellData::is_empty`, `ModelCamera::apply`, `ModelCamera::placed`, `PostVolume::weight`, `SceneSettings::quality_autotune_status`, `WorldBake::entries`, `WorldBake::insert_lightmaps`
+- `ponko::net`: `ClockSync::offset`, `ClockSync::reset`, `Fields::f32`, `InputQueue::is_empty`, `LatestWins::is_empty`, `NetSnapshots::accept`, `NetSnapshots::clear`, `NetSnapshots::get`, `NetSnapshots::ids`, `NetSnapshots::is_empty`, `NetSnapshots::len`, `NetSnapshots::remove`, `NetSnapshots::sample`, `NetSnapshots::stream`, `Networking::desync`, `Networking::input_bytes`, `Networking::input_limit`, `Networking::local_addr`, `Networking::player`, `Networking::players`, `Networking::set_input`, `Networking::set_input_bytes`, `Networking::stats`, `Networking::try_set_input_bytes`, `PendingInput::bytes`, `PendingInput::id`, `PendingInput::input`, `ServeOptions::new`, `SnapshotBuffer::is_empty`, `SnapshotBuffer::with_config`, `SteamClient::app_id`, `WebPeer::new`
+- `ponko::origin`: `WorldOrigin::position`, `WorldOrigin::to_local`
+- `ponko::particles`: `ParticleCurve::keys`, `ParticleGradient::keys`
+- `ponko::perf`: `GpuUntimed::message`
+- `ponko::planet`: `GlobeCamera::pose`, `GlobePose::forward`, `MapProjection::new`, `Planet::update_from`
+- `ponko::render`: `CloudQuality::steps`, `GltfBake::insert_lightmaps`, `GltfBake::nodes`, `IconPart::with_materials`, `InstancePath::with_samples`, `ModelCamera::apply`, `ModelCamera::placed`, `ModelLight::placed`, `PathMotion::with_path`, `PostVolume::weight`, `Precipitation::with_kind`, `RenderScaleRange::contains`, `TextureTransform::matrix`, `TextureTransformOverrides::get`, `TextureTransformOverrides::set`, `WorldBake::entries`, `WorldBake::insert_lightmaps`
 - `ponko::schedule`: `SchedulePlan::names`
 - `ponko::server`: `StopHandle::stop`
 - `ponko::skeleton2d`: `BonePose::lerp`, `BonePose::new`, `ChannelTrack::new`, `SkeletonState::with_speed`, `SpritePart::with_offset`
-- `ponko::stream`: `Job`
 - `ponko::system_view`: `ViewEvents::peek`, `ViewEvents::read`, `ViewEvents::send`
-- `ponko::terrain`: `TerrainFile::new`
+- `ponko::terrain`: `FarTerrain::set_layers`, `TerrainFile::new`, `TerrainRegion::spacing`
 - `ponko::tilemap`: `Properties::bool`, `Properties::color`, `Properties::f32`, `Properties::is_empty`
-- `ponko::ui`: `UiAccessAdapter::set_title`, `UiAccessTree::focus`, `UiAccessTree::get`, `UiAccessTree::nodes`, `UiBuilder::accessible_description`, `UiBuilder::accessible_name`, `UiBuilder::background`, `UiBuilder::closes_screen`, `UiBuilder::color`, `UiBuilder::context_menu`, `UiBuilder::enabled`, `UiBuilder::focused`, `UiBuilder::ime_allowed`, `UiBuilder::inside_safe_area`, `UiBuilder::items`, `UiBuilder::live_region`, `UiBuilder::paint`, `UiBuilder::range`, `UiBuilder::selected`, `UiBuilder::size`, `UiBuilder::step`, `UiBuilder::text`, `UiBuilder::texture`, `UiBuilder::tooltip`, `UiBuilder::value`, `UiImmediate::button`, `UiImmediate::covers`, `UiImmediate::panel`, `UiImmediateFrame::button`, `UiImmediateFrame::covers`, `UiImmediateFrame::label`, `UiImmediateFrame::panel`, `UiImmediateFrame::progress_bar`, `UiImmediateFrame::slider`, `UiImmediateFrame::toggle`
-- `ponko::water`: `WaterDesc::with_color`, `Wave::with_speed`
-- `ponko::window`: `WindowService::request`, `WindowService::safe_insets`
+- `ponko::ui`: `UiAccessAdapter::set_title`, `UiAccessTree::focus`, `UiAccessTree::get`, `UiAccessTree::nodes`, `UiBuilder::accessible_description`, `UiBuilder::accessible_name`, `UiBuilder::background`, `UiBuilder::chart_options`, `UiBuilder::closes_screen`, `UiBuilder::color`, `UiBuilder::context_menu`, `UiBuilder::enabled`, `UiBuilder::focused`, `UiBuilder::ime_allowed`, `UiBuilder::inside_safe_area`, `UiBuilder::items`, `UiBuilder::live_region`, `UiBuilder::paint`, `UiBuilder::range`, `UiBuilder::selected`, `UiBuilder::size`, `UiBuilder::step`, `UiBuilder::table_options`, `UiBuilder::text`, `UiBuilder::texture`, `UiBuilder::tooltip`, `UiBuilder::value`, `UiImmediate::covers`, `UiImmediateFrame::button`, `UiImmediateFrame::covers`, `UiImmediateFrame::label`, `UiImmediateFrame::panel`, `UiImmediateFrame::progress_bar`, `UiImmediateFrame::slider`, `UiImmediateFrame::toggle`, `UiWindowLayout::with_order`
+- `ponko::water`: `Wave::with_speed`
+- `ponko::window`: `WindowService::safe_insets`
 - `ponko_ecs`: `QueryLookup::for_each`, `QueryRef::cached`, `QueryRef::count`, `QueryRef::filter`, `QueryRef::for_each`, `QueryRef::get`, `QueryRef::iter`, `QueryRef::since`, `QueryRef::single`, `QueryRef::uncached`, `QueryResources::for_each`, `QueryResources::resources`, `RawWorldRef::get_dynamic`, `ViewQuery::cached`, `ViewQuery::count`, `ViewQuery::for_each`, `ViewQuery::get`, `ViewQuery::iter`, `ViewQuery::since`, `ViewQuery::single`, `ViewQuery::uncached`, `WorldView::get_resource_mut`, `WorldView::has`, `WorldView::is_alive`, `WorldView::remove_resource`
 - `ponko_lobby`: `TrustedProxy::new`

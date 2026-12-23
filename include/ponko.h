@@ -8538,8 +8538,6 @@ enum PonkoStatus ponko_world_scenario_report_json(struct PonkoWorld *world,
 
 enum PonkoStatus ponko_ctx_load_scene(struct PonkoCtx *ctx, const char *path);
 
-enum PonkoStatus ponko_ctx_load_scene_lockstep(struct PonkoCtx *ctx, const char *path);
-
 enum PonkoStatus ponko_ctx_save_scene(struct PonkoCtx *ctx, const char *path);
 
 enum PonkoStatus ponko_ctx_spawn_prefab(struct PonkoCtx *ctx,

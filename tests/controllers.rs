@@ -814,6 +814,47 @@ fn a_backend_of_its_own_reports_pads_and_joysticks_through_its_events() {
     );
 }
 
+/// One pad whose first finger is down for a frame, then lifted.
+struct Touched(u32);
+
+impl ponko::input::GamepadBackend for Touched {
+    fn poll(&mut self, events: &mut ponko::input::GamepadEvents<'_>) {
+        if self.0 == 0 {
+            let touchpad = GamepadCapabilities {
+                touchpad: true,
+                ..Default::default()
+            };
+            events.connected(DeviceKey(1), GamepadInfo::new("Pad").capabilities(touchpad));
+        }
+        let contact = ponko::input::GamepadTouchpadFinger {
+            x: 0.25,
+            y: 0.75,
+            pressure: 1.0,
+            down: self.0 == 0,
+        };
+        events.touchpad_finger(DeviceKey(1), 0, contact);
+        self.0 += 1;
+    }
+
+    fn set_rumble(&mut self, _device: DeviceKey, _levels: MotorLevels) {}
+}
+
+#[test]
+fn a_touchpad_finger_from_the_backend_is_down_where_it_touches_until_it_lifts() {
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = seen.clone();
+    Game::new("controllers", 1, 1)
+        .gamepad_backend(Touched(0))
+        .system(move |ctx: &mut Ctx| {
+            let [first, second] = ctx.input.gamepad_touchpad(pad(0)).expect("the pad is connected");
+            log.lock().unwrap().push((first.x, first.y, first.down, second.down));
+        })
+        .run_headless(3);
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen[0], (0.25, 0.75, true, false), "{seen:?}");
+    assert!(!seen.last().unwrap().2, "lifted: {seen:?}");
+}
+
 #[test]
 fn every_controller_family_has_glyphs_in_the_atlas_grid() {
     use ponko::input::GlyphAtlas;

@@ -178,6 +178,7 @@ impl Panels {
     }
 }
 
+/// # UI panels in the 3D world
 impl Graphics {
     /// A [`UiPanel3D`] `width` x `height` pixels, `size` meters in the
     /// world, and the [`Model`](crate::render::Model) that shows it: a quad with a

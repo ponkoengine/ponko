@@ -110,6 +110,12 @@
 // this crate too; tests also include example files as they are.
 extern crate self as ponko;
 
+// First, so the page of `Graphics` starts with everyday drawing and loading:
+// rustdoc lists `impl` blocks in the order of the modules.
+pub mod gfx;
+#[cfg(feature = "3d")]
+mod three;
+
 pub mod anim;
 pub mod d2;
 #[cfg(feature = "3d")]
@@ -208,7 +214,6 @@ mod gamepad_sdl_sys;
 // browser's gamepads, read by the engine itself.
 #[cfg(all(feature = "gamepad", any(test, target_arch = "wasm32")))]
 mod gamepad_web;
-pub mod gfx;
 pub mod handle;
 pub mod hierarchy;
 // Rumble through the browser's `vibrationActuator`, for `gamepad_web`.
@@ -347,8 +352,6 @@ pub mod system_view;
 pub mod systems;
 pub mod text;
 pub mod texture;
-#[cfg(feature = "3d")]
-mod three;
 pub mod tilemap;
 mod time;
 pub mod ui;

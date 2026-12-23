@@ -153,6 +153,7 @@ impl ComputePass {
     }
 }
 
+/// # Compute shaders
 impl Graphics {
     /// Loads a compute pass shader (WGSL) from an [added asset
     /// source](crate::assets::Assets::add_source) or `assets/`. It defines
@@ -436,6 +437,7 @@ impl GpuBuffer {
         self.id & super::SLOT_MASK
     }
 }
+/// # GPU buffers
 impl Graphics {
     /// Creates `len` elements. Initial data may be empty or exactly `len` elements.
     /// A freed buffer's slot is reused first, under a new id, so the freed

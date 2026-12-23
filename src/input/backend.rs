@@ -173,7 +173,11 @@ impl GamepadEvents<'_> {
         }
     }
 
-    /// A contact changed on the first touch surface of `device`.
+    /// A contact changed on the first touch surface of `device`: `finger` is
+    /// 0 or 1. Connect the pad with
+    /// [`GamepadCapabilities::touchpad`](super::GamepadCapabilities::touchpad)
+    /// set, or its contacts are ignored. The game reads them with
+    /// [`Input::gamepad_touchpad`].
     pub fn touchpad_finger(&mut self, device: DeviceKey, finger: u8, contact: GamepadTouchpadFinger) {
         if let Some(pad) = self.pad(device) {
             self.input.set_gamepad_touchpad_finger(pad, finger, contact);
