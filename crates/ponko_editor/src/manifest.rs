@@ -149,6 +149,19 @@ pub fn calls(root: &Path, name: &str) -> bool {
         .any(|s| bare(&s).contains(&call))
 }
 
+/// Whether the game draws its pictures with sharp pixels: `.pixel_art(..)`,
+/// or `.default_texture_filter(TextureFilter::Nearest)`.
+pub fn sharp_pixels(root: &Path) -> bool {
+    let read = |path: PathBuf| std::fs::read_to_string(path).ok();
+    sources(root).into_iter().filter_map(read).any(|s| says_sharp(&s))
+}
+
+fn says_sharp(source: &str) -> bool {
+    let bare = bare(source);
+    let filter = |call: &str| call.split(')').next().is_some_and(|inside| inside.contains("Nearest"));
+    bare.contains(".pixel_art(") || bare.split(".default_texture_filter(").skip(1).any(filter)
+}
+
 /// Where the bracket opened at `open` is closed.
 fn closing(bare: &str, open: usize) -> Option<usize> {
     let mut depth = 0;
@@ -211,6 +224,14 @@ mod tests {
     fn engine_line(manifest: &str) -> Option<&str> {
         let mut lines = manifest.lines();
         lines.find(|line| line.starts_with("ponko ="))
+    }
+
+    #[test]
+    fn sharp_pixels_are_read_from_the_code() {
+        assert!(says_sharp("Game::new(T, 1, 1).pixel_art(320, 180)"));
+        assert!(says_sharp(".default_texture_filter(TextureFilter::Nearest) // art"));
+        assert!(!says_sharp(".default_texture_filter(TextureFilter::Linear).x(Nearest)"));
+        assert!(!says_sharp("// Pixel art? Add `.pixel_art(320, 180)`"));
     }
 
     #[test]
