@@ -68,8 +68,7 @@ A recipe is a system or two and the components they use. Add the system with `.s
 - [Knock something back](physics.md#knock-something-back)
 - [Line of sight](physics.md#line-of-sight)
 - [Click a body to select it](physics.md#click-a-body-to-select-it)
-- [A platformer player](physics.md#a-platformer-player)
-- [Forgiving jumps: coyote time and a jump buffer](physics.md#forgiving-jumps-coyote-time-and-a-jump-buffer)
+- [A platformer player, with coyote time and a jump buffer](physics.md#a-platformer-player)
 
 ## [In 3D](three-d.md)
 

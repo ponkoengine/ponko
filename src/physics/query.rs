@@ -541,7 +541,7 @@ impl Physics {
 /// Parry's convex contacts with one penetration-depth solver per thread.
 /// GJK and solid overlap tests use stack memory, but EPA needs reusable
 /// heap-backed scratch storage once the shapes penetrate.
-mod scratch {
+pub(super) mod scratch {
     use rapier2d::parry::math::{Pose, Real, Vector};
     use rapier2d::parry::query::epa::EPA;
     use rapier2d::parry::query::gjk::{self, ConstantOrigin, CsoPoint, GJKResult, VoronoiSimplex};
@@ -553,7 +553,12 @@ mod scratch {
         static EPA_SCRATCH: RefCell<EPA> = RefCell::new(EPA::new());
     }
 
-    pub(super) fn contact(pose1: &Pose, shape1: &dyn Shape, pose2: &Pose, shape2: &dyn Shape) -> Option<Contact> {
+    pub(in crate::physics) fn contact(
+        pose1: &Pose,
+        shape1: &dyn Shape,
+        pose2: &Pose,
+        shape2: &dyn Shape,
+    ) -> Option<Contact> {
         let pos12 = pose1.inv_mul(pose2);
         let mut c = if let (Some(poly), Some(ball)) = (shape1.as_convex_polygon(), shape2.as_ball()) {
             polygon_ball(&pos12, poly, ball, 0.0)

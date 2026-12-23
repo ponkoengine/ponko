@@ -2,7 +2,8 @@
 
 > **Maturity: [tested](maturity.md).** Game: Ember Hop, packaged and played by
 > the list of checks (recorded on macOS). Tests: `tests/physics.rs`,
-> `tests/physics2d_queries.rs`, `tests/tilemap_physics.rs`; with
+> `tests/physics2d_queries.rs`, `tests/tilemap_physics.rs`,
+> `tests/one_way_2d.rs`, `tests/character_2d.rs`; with
 > `physics-determinism` the same pile and Ember Hop's autopilot give the same
 > result on each OS. Platforms: Linux, macOS and Windows, headless (the
 > workspace tests in the list of checks). Graphics: not involved.
@@ -265,6 +266,70 @@ fn jump(ctx: &mut Ctx, player: Entity) {
 - Give bodies that fall very fast onto thin ledges `ccd`, as with thin walls.
 - Tiles can be ledges too, from code and from Tiled and LDtk:
   [Solid tiles and ledges](tiles.md#solid-tiles-and-ledges).
+
+## A character that runs and jumps
+
+A hero shouldn't tumble, stick to walls or hop down a slope as a crate does.
+Give it a `d2::Character` next to its collider, set how fast it walks, and
+tell it to jump:
+
+<div class="lang-pair">
+<div>
+
+```rust
+fn setup(ctx: &mut Ctx) {
+    ctx.world.spawn((
+        ponko::d2::Transform::at(vec2(100.0, 100.0)),
+        ponko::d2::Collider::rect(vec2(12.0, 20.0)), // or a capsule
+        ponko::d2::Character::default(),
+    ));
+}
+
+/// Added with `.add(Phase::BeforePhysics, hero)`.
+fn hero(ctx: &mut Ctx) {
+    let run = f32::from(ctx.input.key_down(Key::Right)) - f32::from(ctx.input.key_down(Key::Left));
+    let jump = ctx.input.key_pressed(Key::Space);
+    ctx.world.query::<&mut ponko::d2::Character>().for_each(|hero| {
+        hero.velocity.x = run * 120.0;
+        if jump {
+            hero.jump(320.0);
+        }
+    });
+}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:physics_character}}
+```
+
+</div>
+</div>
+
+The physics step adds gravity to `velocity.y` and moves it:
+
+- It walks up slopes to `max_slope` (50°), climbs steps to `step_height`
+  (4 pixels), and stays on the ground downhill (`snap_distance`, 6 pixels).
+  It runs over the seams of a tiled floor without catching.
+- It rides platforms that move, and keeps their speed when it leaves them.
+- It stands on [one-way platforms](#one-way-platforms), and
+  `ctx.physics.drop_through(hero)` lets it down.
+- `grounded`, `ground` (the entity it stands on) and `wall` (-1 left, 1
+  right) say what it touches. `landed` and `jumped` are true for one tick: the
+  moment for a sound.
+- `jump` forgives the timing: it works a moment after running off a ledge
+  (`coyote_time`) and a moment before landing (`jump_buffer`). For a double jump
+  or a jump off a wall, set `velocity.y` yourself.
+- It pushes dynamic bodies as something with `push_mass` would, and sets off
+  sensors. Nothing pushes it; for a knockback, set its `velocity`.
+- With no gravity (`Game::physics(Vec2::ZERO)` or `gravity_scale` 0) it moves
+  in every direction and slides along walls: a character seen from above.
+
+In a frame, the entity's `Velocity` says how fast the character really went. The
+[platformer recipe](cookbook/physics.md#a-platformer-player) adds the short hop,
+and [Ember Hop](ember-hop.md) is a whole game with it.
 
 ## Rays, overlaps and pushes
 
