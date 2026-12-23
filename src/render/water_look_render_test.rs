@@ -12,7 +12,7 @@ use super::water_kit_render_test::{frame, image, offscreen};
 use crate::d3::Transform as Transform3D;
 use crate::prelude::*;
 use crate::render::{MaterialDesc, MeshData, Model};
-use crate::water::{LowSunGlint, Water, WaterDesc, WaterGlint, WaterQuality, WaterReflection, rebuild_water};
+use crate::water::{FlowMap, LowSunGlint, Water, WaterDesc, WaterGlint, WaterQuality, WaterReflection, rebuild_water};
 
 /// The largest difference of any channel of any pixel between two images.
 fn max_difference(a: &Image, b: &Image) -> u8 {
@@ -229,6 +229,68 @@ fn water_rebuilt_with_a_mirror_draws_as_water_spawned_with_one() {
         "the rebuilt mirror shows the lamp: {rebuilt_c:?} vs {sky_c:?}"
     );
     assert!(off <= 2, "rebuilt draws as spawned: up to {off} apart");
+}
+
+/// A shallow river 10 m long and 6 m wide with a flow map, still at its
+/// banks and 2.5 m/s in the middle, foaming bank to bank, seen from above
+/// after `seconds` of play.
+fn foamy_river(seconds: f64, name: &str) -> Option<Image> {
+    let mut ctx = offscreen((256, 160), None, false)?;
+    ctx.scene3d.camera.position = vec3(0.0, 6.0, 0.01);
+    ctx.scene3d.camera.look_at(Vec3::ZERO);
+    let material = ctx
+        .gfx
+        .create_material(MaterialDesc::color(Color::rgb(0.3, 0.22, 0.12)));
+    let bed = ctx.gfx.create_mesh(&MeshData::plane(20.0), material);
+    ctx.world
+        .spawn((Transform3D::at(vec3(0.0, -0.2, 0.0)), Model::new(bed)));
+    let flow = FlowMap::from_fn(8, 4, 2.5, |uv| {
+        let across = uv.y * 2.0 - 1.0;
+        vec2(2.5 * (1.0 - across * across), 0.0)
+    });
+    let river = WaterDesc {
+        ripples: false,
+        underwater: false,
+        shore_foam: 0.6,
+        ..WaterDesc::river(Vec2::ZERO, vec2(10.0, 6.0), 0.0, Vec2::ZERO)
+            .with_flow_map(flow)
+            .with_reflection(WaterReflection::Sky)
+    };
+    Water::spawn(&mut ctx, river);
+    ctx.begin_frame(crate::time::FrameTiming {
+        dt: 1.0 / 60.0,
+        seconds,
+        fixed_steps: 0,
+        alpha: 0.0,
+    });
+    Some(image(&mut ctx, name))
+}
+
+#[test]
+fn foam_on_a_flow_map_keeps_its_patches_after_an_hour() {
+    // How much the picture changes from pixel to pixel across the stream,
+    // and how bright it is: finer patches change more.
+    let look = |image: &Image| {
+        let (mut change, mut light) = (0.0f32, 0.0f32);
+        for x in 8..248 {
+            for y in 30..130 {
+                let v = |y| f32::from(image.pixel(x, y)[0]);
+                change += (v(y + 1) - v(y)).abs();
+                light += v(y);
+            }
+        }
+        (change / 24_000.0, light / 24_000.0)
+    };
+    let Some(first) = foamy_river(1.0, "foam at 1 s") else {
+        return;
+    };
+    let (change, light) = look(&first);
+    for seconds in [1.25, 1.5, 120.0, 3600.7] {
+        let later = look(&foamy_river(seconds, "foam later").unwrap());
+        eprintln!("river foam after {seconds} s: {later:?}, at 1 s {:?}", (change, light));
+        assert!((later.0 / change - 1.0).abs() < 0.35, "patches as large as at first");
+        assert!((later.1 / light - 1.0).abs() < 0.15, "as much foam as at first");
+    }
 }
 
 /// What changing running water costs: a frame whose update gives the

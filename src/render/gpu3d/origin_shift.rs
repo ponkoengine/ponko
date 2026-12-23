@@ -7,7 +7,7 @@
 //!   uploaded again; CPU-path ones are written again in place.
 //! - Crowds: GPU-path records moved where they are, both the frame's and
 //!   the last frame's (`crowds/shift.rs`), so their clocks carry on.
-//! - The terrain height map.
+//! - The terrain height map, and baked lighting's probe grid.
 //! - The cameras kept from earlier frames (TAA's and motion blur's, the
 //!   view model's, temporal AO's, the volumetric clouds', the occlusion
 //!   grids'): restated
@@ -32,6 +32,7 @@ impl Renderer3D {
         self.shift_instance_batches(device, queue, delta, batches);
         self.shift_crowds(device, queue, delta);
         self.shift_terrain_height(delta);
+        self.baked_probes -= delta;
         self.history.shift_origin(delta);
         if let Some(ao) = &mut self.screen.ao {
             ao.shift_origin(delta);

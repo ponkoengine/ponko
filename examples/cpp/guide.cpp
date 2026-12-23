@@ -891,6 +891,22 @@ static void ring_the_bell(ponko::ctx& ctx) {
 }
 // ANCHOR_END: physics_collisions
 
+// ANCHOR: physics_character
+static void spawn_hero(ponko::world_view world) {
+    world.spawn(ponko::transform_at({100, 100}),
+                ponko::rect_collider({12, 20}), // or a capsule
+                ponko::default_character2d());
+}
+
+/// Added with `.add(ponko::phase::before_physics, move_character)`.
+static void move_character(ponko::ctx& ctx, ponko::entity hero) {
+    auto body = ctx.world().get<ponko::character2d>(hero);
+    body.velocity.x = float(ctx.key_down(PONKO_KEY_RIGHT) - ctx.key_down(PONKO_KEY_LEFT)) * 120;
+    if (ctx.key_pressed(PONKO_KEY_SPACE)) ponko::jump(body, 320);
+    ctx.world().set(hero, body);
+}
+// ANCHOR_END: physics_character
+
 // ANCHOR: physics_one_way
 static void build_ledge(ponko::world_view world) {
     const ponko::entity ledge =

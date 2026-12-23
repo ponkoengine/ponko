@@ -1,12 +1,13 @@
 //! The View menu: what the views show and how the window looks. Panels
 //! add themselves to the end of this menu.
 
-use eframe::egui::{Key, Modifiers};
+use eframe::egui::{Key, KeyboardShortcut, Modifiers};
 
 use super::edit::has_selection;
 use super::{COMMAND_SHIFT, Command, Menu};
 use crate::editor::{Editor, Request};
 use crate::level::Framing;
+use crate::options::Shading;
 use crate::palette::Palette;
 use crate::theme::Mode;
 use crate::view::Kind;
@@ -53,12 +54,23 @@ inventory::submit! {
 }
 
 inventory::submit! {
+    Command::new("view.follow", "Follow Selection", icons::CROSSHAIR, |editor| {
+        if let Some(level) = editor.level_mut() {
+            level.follow(!level.is_following());
+        }
+    })
+    .menu(Menu::View, 21)
+    .keys(Modifiers::SHIFT, Key::F)
+    .when(has_selection)
+}
+
+inventory::submit! {
     Command::new("view.frame_all", "Frame Everything", icons::ARROWS_OUT, |editor| {
         if let Some(level) = editor.level_mut() {
             level.framing = Some(Framing::Everything);
         }
     })
-    .menu(Menu::View, 21)
+    .menu(Menu::View, 22)
     .keys(Modifiers::NONE, Key::Home)
     .when(has_level)
 }
@@ -70,32 +82,83 @@ inventory::submit! {
                 Kind::Flat => Kind::Solid,
                 Kind::Solid => Kind::Flat,
             };
+            level.framing = Some(Framing::Reveal);
         }
     })
-    .menu(Menu::View, 22)
+    .menu(Menu::View, 23)
     .keys(Modifiers::NONE, Key::Num2)
     .when(has_level)
 }
 
-inventory::submit! {
-    Command::new("view.grid", "Show or Hide Grid", icons::GRID_FOUR, |editor| editor.grid = !editor.grid)
-        .menu(Menu::View, 23)
-        .keys(Modifiers::NONE, Key::G)
-        .when(has_level)
+/// Switches among [`Options`](crate::options::Options).
+macro_rules! switches {
+    ($($id:literal $name:literal $icon:ident $field:ident $menu:expr, $key:expr;)*) => {
+        $(inventory::submit! {
+            Command {
+                menu: $menu,
+                keys: $key,
+                enabled: has_level,
+                ..Command::new($id, $name, icons::$icon, |editor| {
+                    let options = &mut editor.workspace.options;
+                    options.$field = !options.$field;
+                })
+            }
+        })*
+    };
+}
+
+const fn key(key: Key) -> Option<KeyboardShortcut> {
+    Some(KeyboardShortcut::new(Modifiers::NONE, key))
+}
+
+switches! {
+    "view.grid" "Grid" GRID_FOUR grid Some((Menu::View, 30)), key(Key::G);
+    "view.snap" "Snap to Steps" MAGNET snap Some((Menu::View, 31)), key(Key::N);
+    "view.local" "Handles along Own Axes" GLOBE_SIMPLE own_axes Some((Menu::View, 32)), key(Key::X);
+    "view.names" "Names" TEXT_T names None, None;
+    "view.sounds" "Sounds" SPEAKER_HIGH sounds None, None;
+    "view.lights" "Reach of Lights" LIGHTBULB lights None, None;
+    "view.colliders" "Colliders" BOUNDING_BOX colliders None, None;
+    "view.navigation" "Navigation" MAP_TRIFOLD navigation None, None;
+    "view.sun" "Sun" SUN sun None, None;
+}
+
+macro_rules! shadings {
+    ($($id:literal $name:literal $icon:ident $shading:ident;)*) => {
+        $(inventory::submit! {
+            Command::new($id, $name, icons::$icon, |editor| {
+                editor.workspace.options.shading = Shading::$shading;
+            })
+            .when(has_level)
+        })*
+    };
+}
+
+shadings! {
+    "view.lit" "Lit" LIGHTBULB Lit;
+    "view.unlit" "Without Light" CIRCLE Unlit;
+    "view.wireframe" "Wireframe" GLOBE Wireframe;
 }
 
 inventory::submit! {
-    Command::new("view.snap", "Snap to Steps", icons::MAGNET, |editor| editor.snapping = !editor.snapping)
-        .menu(Menu::View, 24)
-        .keys(Modifiers::NONE, Key::N)
-        .when(has_level)
+    Command::new("view.show_all", "Show All Hidden", icons::EYE, |editor| {
+        if let Some(level) = editor.level_mut() {
+            level.show_everything();
+        }
+    })
+    .menu(Menu::View, 50)
+    .keys(Modifiers::SHIFT, Key::H)
+    .when(|editor| editor.level().is_some_and(|l| !l.hidden.is_empty()))
 }
 
 inventory::submit! {
-    Command::new("view.local", "Local or World Axes", icons::GLOBE_SIMPLE, |editor| editor.local_axes = !editor.local_axes)
-        .menu(Menu::View, 25)
-        .keys(Modifiers::NONE, Key::L)
-        .when(has_level)
+    Command::new("view.unlock_all", "Unlock Everything", icons::LOCK_OPEN, |editor| {
+        if let Some(level) = editor.level_mut() {
+            level.locked.clear();
+        }
+    })
+    .menu(Menu::View, 51)
+    .when(|editor| editor.level().is_some_and(|l| !l.locked.is_empty()))
 }
 
 inventory::submit! {
@@ -107,29 +170,29 @@ inventory::submit! {
         theme::apply(&editor.ctx, editor.settings.theme);
         editor.settings.save();
     })
-    .menu(Menu::View, 40)
+    .menu(Menu::View, 70)
 }
 
 inventory::submit! {
     Command::new("view.larger", "Larger Interface", icons::PLUS, |editor| zoom(editor, 0.1))
-        .menu(Menu::View, 41)
+        .menu(Menu::View, 71)
         .keys(Modifiers::COMMAND, Key::Equals)
 }
 
 inventory::submit! {
     Command::new("view.smaller", "Smaller Interface", icons::MINUS, |editor| zoom(editor, -0.1))
-        .menu(Menu::View, 42)
+        .menu(Menu::View, 72)
         .keys(Modifiers::COMMAND, Key::Minus)
 }
 
 inventory::submit! {
     Command::new("view.usual_size", "Usual Size", icons::RESIZE, |editor| zoom(editor, 0.0))
-        .menu(Menu::View, 43)
+        .menu(Menu::View, 73)
         .keys(Modifiers::COMMAND, Key::Num0)
 }
 
 inventory::submit! {
     Command::new("view.layout", "Reset Layout", icons::LAYOUT, |editor| editor.request(Request::ResetLayout))
-        .menu(Menu::View, 60)
+        .menu(Menu::View, 90)
         .when(|editor| editor.project.is_some())
 }

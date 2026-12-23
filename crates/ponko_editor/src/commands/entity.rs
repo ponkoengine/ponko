@@ -83,3 +83,16 @@ inventory::submit! {
     .keys(Modifiers::NONE, Key::H)
     .when(has_selection)
 }
+
+inventory::submit! {
+    Command::new("entity.lock", "Lock or Unlock", icons::LOCK, |editor| {
+        if let Some(level) = editor.level_mut() {
+            let ids = level.selection.ids().to_vec();
+            let lock = ids.iter().any(|id| !level.locked.contains(id));
+            level.lock(&ids, lock);
+        }
+    })
+    .menu(Menu::Entity, 41)
+    .keys(Modifiers::NONE, Key::L)
+    .when(has_selection)
+}

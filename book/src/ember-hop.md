@@ -117,11 +117,13 @@ are reflected, so prefab files can hold them and saves keep them.
 
 ## Physics
 
-The hero is a dynamic body with its rotation locked; the rules set its
-horizontal speed, and gravity (900 pixels per second squared) does the rest.
-Two short rays down from its feet say whether it stands on the ground. A jump
-works a moment after running off a ledge (coyote time), a press just before
-landing is kept (a jump buffer), and letting go early cuts the jump short.
+The hero is a [`d2::Character`](physics.md#a-character-that-runs-and-jumps):
+the rules set its horizontal speed and call `jump`, and the physics step does
+the rest. A jump works a moment after running off a ledge (coyote time), and a
+press just before landing is kept (a jump buffer); the rules only add that
+letting go early cuts the jump short. The planks in the second cave are
+[one-way tiles](tiles.md#solid-tiles-and-ledges), and down with jump calls
+`ctx.physics.drop_through`.
 Sparks, drips, hazards, braziers and the way out are sensors; their
 `CollisionStarted` events are the game's rules. The flare is
 `ctx.physics.overlap_circle` around the hero; landing on a drip from above

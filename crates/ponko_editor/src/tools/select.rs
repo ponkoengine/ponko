@@ -1,13 +1,12 @@
-//! Click to select, drag to select what is inside a rectangle; in 2D,
-//! dragging a selected entity moves it. The other tools pass on to this
-//! one what they don't use themselves.
+//! Click to select, click again for what is behind, drag to select what is
+//! in a rectangle. This tool never moves anything. The other basic tools
+//! pass on to it what they don't use.
 
-use eframe::egui::{CornerRadius, Key, PointerButton, Rect, Stroke, StrokeKind};
+use eframe::egui::{CornerRadius, Key, PointerButton, Rect, Shape, Stroke, StrokeKind};
 use ponko::prelude::*;
 
-use super::gizmo2d::{self, Mode};
 use super::{Tool, ToolDef, View, pick};
-use crate::{entities, icons, transform};
+use crate::icons;
 
 inventory::submit! {
     ToolDef {
@@ -16,6 +15,7 @@ inventory::submit! {
         icon: icons::CURSOR,
         key: Key::Q,
         order: 0,
+        basic: true,
         make: || Box::new(Select::default()),
     }
 }
@@ -24,95 +24,126 @@ inventory::submit! {
 pub struct Select {
     /// The corner a rectangle was begun at.
     from: Option<Vec2>,
-    /// Entities being moved by hand in 2D.
-    moving: Option<gizmo2d::Drag>,
     /// Where the last click was, to go through what is under it.
     last: Option<Vec2>,
 }
 
-impl Tool for Select {
-    fn ui(&mut self, view: &mut View) {
-        let shift = view.ui.input(|i| i.modifiers.shift || i.modifiers.command);
-        if view.response.clicked_by(PointerButton::Primary)
-            && let Some(at) = view.pointer()
-        {
-            self.click(view, at, shift);
-        }
-        if view.response.drag_started_by(PointerButton::Primary)
-            && let Some(at) = view.pressed_at()
-        {
-            self.moving = if view.is_solid() || shift { None } else { grab(view, at) };
-            self.from = self.moving.is_none().then_some(at);
-        }
-        let Some(now) = view.pointer() else { return };
-        let dragged = view.response.dragged_by(PointerButton::Primary);
-        if let Some(drag) = &self.moving
-            && dragged
-        {
-            let moved = drag.update(view.world_2d(now), view.snap);
-            let ids: Vec<u64> = moved.iter().map(|(id, _)| *id).collect();
-            let label = format!("Move {}", entities::describe(view.doc, &ids));
-            view.doc.edit_merged(label, MOVE, |tx| {
-                for (id, at) in &moved {
-                    transform::place_2d(tx, *id, at);
-                }
-            });
-        }
-        if let Some(from) = self.from {
-            let rect = Rect::from_two_pos(view.on_screen(from), view.on_screen(now));
-            let t = view.theme;
-            let (fill, line) = (t.accent.gamma_multiply(0.12), Stroke::new(1.0, t.accent));
-            view.painter()
-                .rect(rect, CornerRadius::ZERO, fill, line, StrokeKind::Inside);
-            if view.response.drag_stopped() {
-                let found = pick::in_rect(view, from, now);
-                if shift {
-                    view.selection.add(found);
-                } else {
-                    view.selection.set(found);
-                }
-            }
-        }
-        if view.response.drag_stopped() {
-            self.from = None;
-            self.moving = None;
-        }
-    }
+/// What selecting does with what is selected already.
+#[derive(Clone, Copy, PartialEq)]
+enum How {
+    Instead,
+    Add,
+    Remove,
 }
 
-/// Joins the moves of one drag into one step.
-const MOVE: u64 = 0x6d6f_7665;
+fn how(view: &View) -> How {
+    view.ui.input(|i| match (i.modifiers.command, i.modifiers.shift) {
+        (true, _) => How::Remove,
+        (_, true) => How::Add,
+        _ => How::Instead,
+    })
+}
 
-/// Takes hold of the selection, or of what is under `at`, to move it.
-fn grab(view: &mut View, at: Vec2) -> Option<gizmo2d::Drag> {
-    let under = pick::under(view, at);
-    let first = under.first().copied()?;
-    if !under.iter().any(|&id| view.selection.contains(id)) {
-        view.selection.set([first]);
+impl Tool for Select {
+    fn ui(&mut self, view: &mut View) {
+        let how = how(view);
+        let pointer = view.pointer();
+        if view.response.clicked_by(PointerButton::Primary)
+            && let Some(at) = pointer
+        {
+            self.click(view, at, how);
+        }
+        if view.response.drag_started_by(PointerButton::Primary) {
+            self.from = view.pressed_at();
+        }
+        if let (Some(from), Some(now)) = (self.from, pointer) {
+            // As in drawing programs: to the right takes what is all in it,
+            // to the left what it touches.
+            let touching = now.x < from.x;
+            draw(view, from, now, touching, how);
+            if view.response.drag_stopped() {
+                let found = pick::in_rect(view, from, now, touching);
+                match how {
+                    How::Instead => view.selection.set(found),
+                    How::Add => view.selection.add(found),
+                    How::Remove => {
+                        for id in found {
+                            if view.selection.contains(id) {
+                                view.selection.toggle(id);
+                            }
+                        }
+                    }
+                }
+                self.from = None;
+            }
+        }
+        let resting = view.response.contains_pointer() && !view.ui.input(|i| i.pointer.any_down());
+        *view.hover = pointer
+            .filter(|_| resting)
+            .and_then(|at| pick::under(view, at).first().copied());
     }
-    let starts = super::transform::starts_2d(view);
-    let handle = gizmo2d::Handle::Center;
-    let world = view.world_2d(at);
-    gizmo2d::Drag::begin(Mode::Translate, handle, gizmo2d::Space::World, starts, world, 1.0)
+
+    fn is_busy(&self) -> bool {
+        self.from.is_some()
+    }
+
+    fn cancel(&mut self, _view: &mut View) {
+        self.from = None;
+    }
 }
 
 impl Select {
-    pub fn click(&mut self, view: &mut View, at: Vec2, add: bool) {
-        let under = pick::under(view, at);
+    fn click(&mut self, view: &mut View, at: Vec2, how: How) {
         // Clicking again in the same place goes to what is behind.
         let again = self.last.is_some_and(|last| last.distance(at) < 3.0);
         self.last = Some(at);
+        let heap = pick::mark(view, at).filter(|m| m.ids.len() > 1);
+        if let Some(ids) = heap.map(|m| m.ids.clone()) {
+            match how {
+                How::Instead => view.selection.set(ids),
+                _ => view.selection.add(ids),
+            }
+            return;
+        }
+        let under = pick::under(view, at);
         let now = view.selection.primary();
         let next = under.iter().position(|id| Some(*id) == now).filter(|_| again);
         let hit = next
             .and_then(|i| under.get((i + 1) % under.len()))
             .or(under.first())
             .copied();
-        match (hit, add) {
-            (Some(id), true) => view.selection.toggle(id),
-            (Some(id), false) => view.selection.set([id]),
-            (None, true) => {}
-            (None, false) => view.selection.clear(),
+        match (hit, how) {
+            (Some(id), How::Instead) => view.selection.set([id]),
+            (Some(id), _) => view.selection.toggle(id),
+            (None, _) => {
+                if !pick::under_that(view, at, |id| view.locked.contains(&id)).is_empty() {
+                    *view.caught = Some((at, view.ui.input(|i| i.time)));
+                }
+                if how == How::Instead {
+                    view.selection.clear();
+                }
+            }
         }
+    }
+}
+
+fn draw(view: &View, from: Vec2, now: Vec2, touching: bool, how: How) {
+    let t = view.theme;
+    let color = if how == How::Remove { t.error } else { t.accent };
+    let rect = Rect::from_two_pos(view.on_screen(from), view.on_screen(now));
+    let line = Stroke::new(1.0, color);
+    let painter = view.painter();
+    painter.rect_filled(rect, CornerRadius::ZERO, color.gamma_multiply(0.1));
+    if touching {
+        let around = [
+            rect.left_top(),
+            rect.right_top(),
+            rect.right_bottom(),
+            rect.left_bottom(),
+            rect.left_top(),
+        ];
+        painter.extend(Shape::dashed_line(&around, line, 5.0, 4.0));
+    } else {
+        painter.rect_stroke(rect, CornerRadius::ZERO, line, StrokeKind::Inside);
     }
 }

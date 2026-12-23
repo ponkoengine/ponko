@@ -795,6 +795,8 @@ mod decal_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod shader_namespace_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod shader_noise_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod terrain_height_render_test;
 
 #[cfg(all(feature = "window", feature = "3d"))]

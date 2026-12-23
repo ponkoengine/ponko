@@ -191,6 +191,11 @@ impl AsepriteAnimation {
         let frame = atlas.clips.get(&self.tag)?.frame_at(seconds)?;
         atlas.sprite(frame, self.layer.as_deref())
     }
+
+    /// What it plays: the atlas, the tag and the layer.
+    pub(crate) fn plays(&self) -> (u32, &str, Option<&str>) {
+        (self.atlas.atlas().sheet.texture.id, &self.tag, self.layer.as_deref())
+    }
 }
 
 pub(crate) fn animate(ctx: &mut Ctx, dt: f32) {

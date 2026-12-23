@@ -232,6 +232,9 @@ doesn't replicate never leave it.
 
 ### Loading a level
 
+`ctx.load_shared_level` takes every player to a level of your game, with one
+call on the server: [Levels in multiplayer](shared-levels.md).
+
 `ctx.load_scene` changes only the game that calls it.
 
 - **On a client** the level's file brings the ground, and the server's things

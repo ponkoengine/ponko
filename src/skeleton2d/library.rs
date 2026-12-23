@@ -208,7 +208,11 @@ impl Ctx {
                 Err(e) => eprintln!("ponko: reloading a skeleton failed: {e}"),
             }
         }
-        let dt = self.time.dt();
+        self.advance_skeletons2d(self.time.dt());
+    }
+
+    /// Plays every 2D skeleton that isn't manual for `dt` seconds.
+    pub(crate) fn advance_skeletons2d(&mut self, dt: f32) {
         self.world
             .query::<(ponko_ecs::Entity, &mut Skeleton, Option<&crate::d2::Transform>)>()
             .par_for_each(|(e, s, at)| s.follow(e, at, dt));
