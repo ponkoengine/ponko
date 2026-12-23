@@ -8099,6 +8099,17 @@ public:
     void replicate(entity e, const PonkoReplicated& how = ponko_replicated_default()) {
         detail::check(ponko_ctx_replicate(raw_, e, &how));
     }
+    /// Declares a prefab the server spawns with spawn_replicated (Rust `Replication::prefab`):
+    /// in setup after replication(), the same list on every side.
+    void replication_prefab(const char* path) { detail::check(ponko_ctx_replication_prefab(raw_, path)); }
+    /// Server: spawns a declared prefab for every player, with its look and its parts (Rust `Ctx::spawn_replicated`).
+    entity spawn_replicated(const char* path, vec2 at, const PonkoReplicated& how = ponko_replicated_default()) {
+        entity e = 0; detail::check(ponko_ctx_spawn_replicated(raw_, path, at, &how, &e)); return e;
+    }
+    /// spawn_replicated in 3D.
+    entity spawn_replicated(const char* path, vec3 at, const PonkoReplicated& how = ponko_replicated_default()) {
+        entity e = 0; detail::check(ponko_ctx_spawn_replicated3d(raw_, path, at, &how, &e)); return e;
+    }
     /// The fastest client the server takes, in ticks a second (Rust `Replication::max_client_hz`). The default
     /// follows the tick rate. After replication(), in setup.
     void replication_max_client_hz(double hz) { detail::check(ponko_ctx_replication_max_client_hz(raw_, hz)); }
