@@ -51,6 +51,8 @@ The rest of this page is for people who work on it.
 | `find.rs` | The search of the hierarchy: `has:Light`, `uses:crab.png`, `is:prefab` |
 | `schema.rs` | `Catalog`: which components there are, their JSON Schemas and defaults |
 | `project.rs` | The open project, its assets, new projects from templates |
+| `physics.rs` | What a component needs in the game: the engine's feature, the call that turns physics on |
+| `manifest.rs` | Changes single lines of the project's `Cargo.toml` and sources |
 | `runner.rs` | Builds and runs the game, and talks to it |
 | `dock.rs`, `settings.rs`, `recovery.rs` | Tabs and layout; what is remembered; unsaved work after a crash |
 | `about.rs` | One line of help for each of the engine's components, its group in the list to add, and what comes along with it |
@@ -191,6 +193,11 @@ after each build.
 
 A component gets there by deriving `Component`, `Serialize` and
 `Deserialize`. With a `Default` it can be added with one click.
+
+The engine's own components are those of the editor's engine, which is built
+with everything. What a project's engine lacks is found out from the features
+in its `Cargo.toml` (`ponko::reflect::feature_of`), and adding such a
+component switches its feature on.
 
 Until the project has been built once, its components are shown by their
 values alone (`schema::guess`).

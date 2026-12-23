@@ -112,6 +112,11 @@ pub struct SpriteShader {
 /// Sprites with the same material, texture and [`BlendMode`] in a row are
 /// drawn together; each material is its own batch.
 ///
+/// A [material file](crate::assets::MaterialFile) says the same without
+/// code: [`Ctx::load_sprite_material`](crate::ctx::Ctx::load_sprite_material).
+/// In a level that is `"SpriteMaterial": { "file": "materials/glow.json" }`;
+/// one made in code isn't saved.
+///
 /// ```no_run
 /// # use ponko::prelude::*;
 /// # use ponko::render::{SpriteMaterial, SpriteMaterialDesc};
@@ -521,6 +526,7 @@ impl Graphics {
         if !self.sprites.materials_live.remove(id) {
             return;
         }
+        self.forget_sprite_material(id);
         if let Some(renderer) = self.renderer.as_mut()
             && !self.headless
         {

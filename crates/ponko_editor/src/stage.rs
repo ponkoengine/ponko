@@ -708,7 +708,12 @@ impl Stage {
                     .set_json(entity, name, value.clone())
                     .map_err(|e| e.to_string())
             };
+            // One whose file isn't chosen yet has nothing wrong with it.
+            let unset = |field: &str| value.get(field).is_some_and(|file| file == "");
             if let Err(why) = loaded.and_then(|()| set(ctx)) {
+                if ["texture", "skeleton", "mesh"].into_iter().any(unset) {
+                    continue;
+                }
                 self.problems.insert((id, name.clone()), why);
                 if let Some(asset) = shown_asset(name, value) {
                     // Something to see and to take hold of, in its place.

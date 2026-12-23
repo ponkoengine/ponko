@@ -689,3 +689,39 @@ fn the_window_example_reacts_and_restores_its_layout() {
     assert!(background.r > 0.9 && background.g > 0.9, "near white: {background:?}");
     assert_eq!(ui.text(s.status), Some("Background set"));
 }
+
+#[test]
+fn a_collapsed_window_that_is_clicked_or_moved_keeps_its_height() {
+    let view = vec2(800.0, 600.0);
+    let mut ui = Ui::default();
+    let desk = ui.desk();
+    let a = ui.window(desk, "A", UiWindowOptions::default()).id();
+    let b = ui.window(desk, "B", UiWindowOptions::default()).id();
+    // Both at the same order, as a "reset windows" button gives them.
+    ui.set_window_layout(a, UiWindowLayout::default().with_position(vec2(20.0, 20.0)));
+    ui.set_window_layout(b, UiWindowLayout::default().with_position(vec2(320.0, 20.0)));
+    let size = ui.window_layout(a).unwrap().size;
+    ui.set_window_collapsed(a, true);
+    ui.frame(view, &UiInput::default());
+
+    let at = ui.rect(ui.window_title(a).unwrap()).unwrap().center();
+    let press = |pointer, pressed, held| UiInput {
+        pointer,
+        pressed,
+        held,
+        released: !held,
+        ..Default::default()
+    };
+    ui.frame(view, &press(at, true, true));
+    ui.frame(view, &press(at, false, true));
+    ui.frame(view, &press(at, false, false));
+    assert_eq!(ui.window_layout(a).unwrap().size, size, "clicked");
+    assert_eq!(ui.window_layout(a).unwrap().order, 1, "and in front");
+    ui.frame(view, &press(at, true, true));
+    ui.frame(view, &press(at + vec2(0.0, 300.0), false, true));
+    ui.frame(view, &press(at + vec2(0.0, 300.0), false, false));
+    ui.set_window_collapsed(a, false);
+    ui.frame(view, &UiInput::default());
+    let now = ui.window_layout(a).unwrap();
+    assert_eq!((now.position, now.size), (vec2(20.0, 320.0), size), "moved");
+}

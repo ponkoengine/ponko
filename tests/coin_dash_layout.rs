@@ -137,10 +137,11 @@ fn play(size: Vec2, insets: SafeInsets, touch: bool, scenario: InputScenario) ->
         .headless_frames(true)
         .sim_system(|ctx: &mut Ctx| {
             let tick = ctx.time.sim_tick();
-            let intent = ctx.world.resource_mut::<Intent>();
+            // Not by keys: a pressed key puts the on-screen controls away.
             match tick {
-                60 => intent.confirm = true,
-                101 | 141 => intent.pause = true,
+                60 => ctx.set_state(Screen::Playing),
+                101 => ctx.push_state(Screen::Paused),
+                141 => ctx.pop_state::<Screen>(),
                 150 => ctx.world.resource_mut::<Round>().time_left = 0.01,
                 _ => {}
             }

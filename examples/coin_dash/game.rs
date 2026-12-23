@@ -2,11 +2,11 @@
 //!
 //! Three layers, each a [`Plugin`] and testable on its own:
 //!
-//! 1. [`PlayerInput`]: `read_input` (frame system) turns keys and gamepad
-//!    into an [`Intent`].
+//! 1. [`PlayerInput`]: the named actions with their keys, gamepad buttons and
+//!    on-screen controls.
 //! 2. [`Rules`]: `rules` (sim system) is the whole game: it reads only the
-//!    `Intent` and the world, so a test can replace step 1 with a script and
-//!    get the same result on every run.
+//!    actions and the world, so a test that presses the same keys gets the
+//!    same result on every run.
 //! 3. [`Drawing`]: entities with a `Sprite` are drawn by the engine's
 //!    built-in `draw_sprites`; `hud` adds the text. Neither changes the game.
 //!
@@ -136,27 +136,9 @@ pub struct Round {
     pub new_best: bool,
 }
 
-/// What the player asked for since the last simulation tick. The sim reads
-/// this, never the keyboard, so a test can write it directly.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct Intent {
-    /// Movement, each axis in `-1..=1`; y is positive down.
-    pub direction: Vec2,
-    // The buttons are latched until the sim takes them, so a tap between two
-    // ticks (a frame with no tick) is not lost.
-    /// Start, resume, play again.
-    pub confirm: bool,
-    /// Start a new round right now.
-    pub restart: bool,
-    /// Pause or resume; on the title screen, quit.
-    pub pause: bool,
-    /// Back to the title screen; on the title screen, quit.
-    pub back: bool,
-    /// Open the settings from the title screen.
-    pub settings: bool,
-    /// Leave the settings (its Back button or the Escape key).
-    pub close_settings: bool,
-}
+/// An event: the player is done with the settings screen (its Back button or
+/// the Escape key).
+pub struct CloseSettings;
 
 // ANCHOR: controls
 actions! {
@@ -217,26 +199,25 @@ impl Plugin for CoinDash {
     }
 }
 
-/// Layer 1: keys and gamepad to an [`Intent`], once per rendered frame.
+/// Layer 1: the controls. The rules read them by name, see [`rules`].
 pub struct PlayerInput;
 
 impl Plugin for PlayerInput {
     fn build(&self, game: Game) -> Game {
-        game.add(Phase::Frame, read_input)
+        game.add(Phase::Frame, show_touch_controls)
     }
     fn setup(&self, ctx: &mut Ctx) {
         // The default controls; the ids stay valid when the settings (or a
         // rebinding) replace them.
         ctx.input.set_actions(bindings());
         ctx.world.insert_resource(Act::resolve(ctx));
-        ctx.world.insert_resource(Intent::default());
         ctx.world.insert_resource(Hints::default());
         ctx.input.set_touch_controls(touch_controls());
     }
 }
 
 /// Which hints the screens show: taps and the on-screen buttons while the
-/// on-screen controls are up, else keys. Kept by `read_input`.
+/// on-screen controls are up, else keys. Kept by `show_touch_controls`.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Hints {
     pub touch: bool,
@@ -364,30 +345,16 @@ pub fn bindings() -> ActionMap {
     settings::bindings_for(&settings::Controls::default())
 }
 
-// ANCHOR: read_input
-/// Frame system: named actions to [`Intent`]. Runs once per rendered frame.
-pub fn read_input(ctx: &mut Ctx) {
+/// Frame system: shows the on-screen buttons that do something on this
+/// screen.
+pub fn show_touch_controls(ctx: &mut Ctx) {
     let on = screen(&ctx.world);
     let act = *ctx.world.resource::<Act>();
     ctx.input
         .set_touch_control_shown(act.pause, matches!(on, Screen::Playing | Screen::Paused));
     ctx.input.set_touch_control_shown(act.settings, on == Screen::Title);
-    let direction = ctx.input.action_axis2(act.movement);
-    let confirm = ctx.input.action_pressed(act.confirm);
-    let restart = ctx.input.action_pressed(act.restart);
-    let pause = ctx.input.action_pressed(act.pause);
-    let back = ctx.input.action_pressed(act.back);
-    let open_settings = ctx.input.action_pressed(act.settings);
     ctx.world.resource_mut::<Hints>().touch = ctx.input.touch_controls_shown();
-    let intent = ctx.world.resource_mut::<Intent>();
-    intent.direction = direction;
-    intent.confirm |= confirm;
-    intent.restart |= restart;
-    intent.pause |= pause;
-    intent.back |= back;
-    intent.settings |= open_settings;
 }
-// ANCHOR_END: read_input
 
 /// The screen the game is on.
 pub fn screen(world: &World) -> Screen {
@@ -431,20 +398,18 @@ pub fn new_round(ctx: &mut Ctx) {
 /// | Result | play again | play again | title | title | |
 /// | Settings | | | | | |
 ///
-/// The settings screen is the retained UI's: only `close_settings` (its Back
+/// The settings screen is the retained UI's: only [`CloseSettings`] (its Back
 /// button or Escape) leaves it, see `settings::settings_ui`.
+// ANCHOR: rules
 pub fn rules(ctx: &mut Ctx) {
-    let Intent {
-        direction,
-        confirm,
-        restart,
-        pause,
-        back,
-        settings,
-        close_settings,
-    } = std::mem::take(ctx.world.resource_mut::<Intent>());
-    // `take` cleared the latches; keep the held direction for the next tick.
-    ctx.world.resource_mut::<Intent>().direction = direction;
+    // A press is true in exactly one tick, however many frames are drawn.
+    let act = *ctx.world.resource::<Act>();
+    let confirm = ctx.input.action_pressed(act.confirm);
+    let restart = ctx.input.action_pressed(act.restart);
+    let pause = ctx.input.action_pressed(act.pause);
+    let back = ctx.input.action_pressed(act.back);
+    let settings = ctx.input.action_pressed(act.settings);
+    let close_settings = !ctx.events.read::<CloseSettings>().is_empty();
 
     match *ctx.state::<Screen>() {
         Screen::Title => {
@@ -465,7 +430,7 @@ pub fn rules(ctx: &mut Ctx) {
         }
         Screen::Playing if pause => ctx.push_state(Screen::Paused),
         Screen::Playing if restart => ctx.set_state(Screen::Playing),
-        Screen::Playing => play(ctx, direction),
+        Screen::Playing => play(ctx, ctx.input.action_axis2(act.movement)),
         Screen::Paused if back => ctx.set_state(Screen::Title),
         Screen::Paused if restart => ctx.set_state(Screen::Playing),
         Screen::Paused if pause || confirm => ctx.pop_state::<Screen>(),
@@ -474,6 +439,7 @@ pub fn rules(ctx: &mut Ctx) {
         Screen::Paused | Screen::Result(_) => {}
     }
 }
+// ANCHOR_END: rules
 
 /// One tick of a running round: move, pick up coins, run the clock, end the
 /// round when it is won or the time is up.

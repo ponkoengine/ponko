@@ -432,7 +432,9 @@ fn shapes(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
 /// allows, but with sizes that can be seen, those of what the entity shows.
 pub fn start(schema: &Value, env: &Env) -> Value {
     let mut value = blank_there(schema);
-    fit(&mut value, env.size, env.model.as_deref());
+    // A material has a file too, but not a model.
+    let material = schema["properties"]["file"]["x-ponko-asset"] == "material";
+    fit(&mut value, env.size, env.model.as_deref().filter(|_| !material));
     value
 }
 

@@ -332,6 +332,13 @@ impl Client {
         None
     }
 
+    /// Lists our own entities, in the order of the ids.
+    pub(crate) fn list_mine(&self, out: &mut Vec<Entity>) {
+        out.clear();
+        let slots = self.rows.iter().filter_map(|&row| self.slots.get(row as usize));
+        out.extend(slots.filter(|s| s.mine).filter_map(|s| s.entity));
+    }
+
     /// The entity replicating net id `id` here, if there is one.
     pub(crate) fn entity(&self, id: NetId) -> Option<Entity> {
         self.slots[self.row(id.0)?].entity
@@ -451,7 +458,8 @@ impl Client {
             }
         };
         let late = self.latest.is_some_and(|latest| seq <= latest);
-        let Some((tick, input_ack)) = self.decode(bytes, kinds, stride, seq) else {
+        let told = inputs.as_deref().is_some_and(|i| i.asks_level());
+        let Some((tick, input_ack, applied)) = self.decode(bytes, kinds, stride, seq, told) else {
             // A late packet may name baselines this client has moved past:
             // nothing in it is news anyway.
             if late {
@@ -491,6 +499,12 @@ impl Client {
         }
         self.server_tick = self.server_tick.max(tick);
         let mut inputs = inputs;
+        if let Some(applied) = applied
+            && self.latest == Some(seq)
+            && let Some(i) = inputs.as_deref_mut()
+        {
+            i.told_time(input_ack, applied);
+        }
         if let Some(ack) = input_ack
             && self.input_ack.is_none_or(|a| seq_newer(ack, a))
         {
@@ -609,8 +623,16 @@ impl Client {
     }
 
     /// Decodes a whole state packet (number `seq`, unwrapped) into
-    /// `pending`, `decoded_words` and `destroys`: (server tick, input ack).
-    fn decode(&mut self, bytes: &[u8], kinds: &[Kind], stride: usize, seq: u64) -> Option<(u64, Option<u16>)> {
+    /// `pending`, `decoded_words` and `destroys`: the server's tick, the last
+    /// input it applied, and as which tick of this game (if it `told`).
+    fn decode(
+        &mut self,
+        bytes: &[u8],
+        kinds: &[Kind],
+        stride: usize,
+        seq: u64,
+        told: bool,
+    ) -> Option<(u64, Option<u16>, Option<u32>)> {
         let mut r = BitReader::new(bytes);
         if r.read(wire::KIND_BITS)? != wire::STATE {
             return None;
@@ -618,6 +640,7 @@ impl Client {
         r.read(wire::LEVEL_BITS + 16)?;
         let tick = r.read_varint()?;
         let input_ack = if r.read_bool()? { Some(r.read(16)? as u16) } else { None };
+        let applied = if told { Some(r.read(32)?) } else { None };
         self.pending.clear();
         self.decoded_words.clear();
         self.destroys.clear();
@@ -667,7 +690,7 @@ impl Client {
                 at,
             });
         }
-        Some((tick, input_ack))
+        Some((tick, input_ack, applied))
     }
 
     /// The `CLIENT` packet for this tick: acknowledgements, then inputs

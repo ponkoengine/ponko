@@ -83,20 +83,20 @@ void autoplay(ponko::ctx& c, Smoke& smoke) {
     Step next = smoke.step;
     switch (smoke.step) {
     case Step::open_settings:
-        if (on == Screen::title && waited) { edit<Intent>(c, [](Intent& i) { i.settings = true; }); next = Step::close_settings; }
+        if (on == Screen::title && waited) { press(c, PONKO_KEY_O); next = Step::close_settings; }
         break;
     case Step::close_settings:
-        if (on == Screen::settings && waited) { edit<Intent>(c, [](Intent& i) { i.close_settings = true; }); next = Step::start; }
+        if (on == Screen::settings && waited) { c.send(CloseSettings{}); next = Step::start; }
         break;
     case Step::start:
-        if (on == Screen::title && waited) { edit<Intent>(c, [](Intent& i) { i.confirm = true; }); next = Step::play; }
+        if (on == Screen::title && waited) { press(c, PONKO_KEY_ENTER); next = Step::play; }
         break;
     case Step::play:
         if (on == Screen::playing) chase_nearest_coin(c);
         else if (is_result(on)) next = Step::leave;
         break;
     case Step::leave:
-        if (waited) { edit<Intent>(c, [](Intent& i) { i.back = true; }); next = Step::done; }
+        if (waited) { press(c, PONKO_KEY_Q); next = Step::done; }
         break;
     case Step::done:
         if (on == Screen::title) finish(c, smoke, tick, true);

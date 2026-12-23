@@ -618,7 +618,7 @@ fn a_loading_state_leaves_when_its_group_is_ready() {
 }
 
 #[test]
-fn leaving_a_loading_state_early_cancels_its_group() {
+fn leaving_a_loading_state_early_frees_its_group() {
     let source = level_source(Duration::ZERO).gated();
     let gate = source.clone();
     let world = game()
@@ -636,7 +636,7 @@ fn leaving_a_loading_state_early_cancels_its_group() {
         .run_headless_with(5, move |ctx| ctx.assets.add_background_source(source));
     gate.open();
     assert_eq!(world.resource::<ponko::state::State<Screen>>().get(), &Screen::Title);
-    // The world has no `Assets`; check the cancel through a fresh game.
+    // The world has no `Assets`; check that through a fresh game.
     let source = level_source(Duration::ZERO).gated();
     let gate = source.clone();
     game()
@@ -649,8 +649,9 @@ fn leaving_a_loading_state_early_cancels_its_group() {
         .sim_system(|ctx: &mut Ctx| match ctx.time.sim_tick() {
             1 => ctx.set_state(Screen::Title),
             3 => {
-                let id = ctx.assets.group("level").unwrap();
-                assert_eq!(ctx.assets.group_state(id), GroupState::Cancelled);
+                assert_eq!(ctx.assets.group("level"), None);
+                let id = ctx.assets.groups().next().unwrap();
+                assert_eq!(ctx.assets.group_state(id), GroupState::Freed);
             }
             _ => {}
         })
@@ -954,6 +955,151 @@ fn a_group_counts_the_bytes_and_time_of_its_texture_uploads() {
     });
 }
 
+/// Two levels with a texture of their own, a sound, and tiles they share.
+fn two_levels() -> Slow {
+    Slow::new(
+        "levels",
+        Duration::ZERO,
+        &[
+            ("cave.png", png(8, 8, [1, 1, 1, 255])),
+            ("forest.png", png(8, 8, [2, 2, 2, 255])),
+            ("tiles.png", png(8, 8, [3, 3, 3, 255])),
+            ("drip.wav", wav(80)),
+        ],
+    )
+}
+
+fn cave() -> AssetGroup {
+    AssetGroup::new("cave")
+        .texture("cave.png")
+        .texture("tiles.png")
+        .sound("drip.wav")
+        .bytes("cave.png")
+}
+
+fn forest() -> AssetGroup {
+    AssetGroup::new("forest")
+        .streamed_texture("forest.png")
+        .texture("tiles.png")
+}
+
+#[test]
+fn a_freed_group_takes_what_it_loaded_but_not_what_another_group_has() {
+    let source = two_levels();
+    let reads = source.reads.clone();
+    game().run_headless_with(0, move |ctx| {
+        ctx.assets.add_background_source(source);
+        let empty = ctx.live_counts();
+        let first = ctx.assets.start_group(cave());
+        ctx.finish_uploads();
+        let (own, tiles) = (ctx.gfx.load_texture("cave.png"), ctx.gfx.load_texture("tiles.png"));
+
+        // Freed before the next one starts, in the same tick.
+        ctx.assets.free_group(first);
+        assert_eq!(ctx.assets.group_state(first), GroupState::Freed);
+        assert_eq!(ctx.assets.group("cave"), None);
+        assert_eq!(ctx.assets.take_group_value::<Vec<u8>>(first, "cave.png"), None);
+        let second = ctx.assets.start_group(forest());
+        ctx.finish_uploads();
+        assert!(!ctx.is_live(own) && ctx.is_live(tiles));
+        assert_eq!((ctx.live_counts().textures, ctx.live_counts().sounds), (2, 0));
+        assert_eq!(
+            reads.load(Ordering::SeqCst),
+            4 + 1,
+            "the shared tiles were not read again"
+        );
+
+        // They go with the last group that has them.
+        ctx.assets.free_group(second);
+        ctx.assets.free_group(second);
+        ctx.finish_uploads();
+        assert!(!ctx.is_live(tiles));
+        assert_eq!(ctx.live_counts(), empty);
+    });
+}
+
+#[test]
+fn a_freed_group_leaves_what_the_game_had_loaded_itself() {
+    game().run_headless_with(0, |ctx| {
+        ctx.assets.add_background_source(two_levels());
+        let tiles = ctx.gfx.load_texture("tiles.png");
+        let drip = ctx.audio.load_sound("drip.wav");
+        let id = ctx.assets.start_group(cave());
+        ctx.finish_uploads();
+        ctx.assets.free_group(id);
+        ctx.finish_uploads();
+        assert!(ctx.is_live(tiles) && ctx.is_live(drip));
+        assert_eq!(ctx.live_counts().textures, 1);
+    });
+}
+
+#[test]
+fn a_group_freed_while_it_loads_leaves_nothing() {
+    let source = two_levels().gated();
+    let gate = source.clone();
+    game().run_headless_with(0, move |ctx| {
+        ctx.assets.add_background_source(source);
+        let empty = ctx.live_counts();
+        let id = ctx.assets.start_group(forest());
+        ctx.pump_asset_groups();
+        ctx.assets.free_group(id);
+        ctx.assets.restart_group(id);
+        ctx.assets.cancel_group(id);
+        gate.open();
+        ctx.finish_uploads();
+        assert_eq!(ctx.assets.group_state(id), GroupState::Freed, "for good");
+        assert_eq!(ctx.live_counts(), empty);
+    });
+}
+
+#[test]
+fn two_levels_in_turn_hold_steady() {
+    #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+    enum Stage {
+        Loading(bool),
+        Playing(bool),
+    }
+    #[derive(Component)]
+    struct Rock;
+    let mut game = game().state(Stage::Loading(true));
+    for in_cave in [true, false] {
+        let playing = Stage::Playing(in_cave);
+        game = game
+            .loading_state(
+                Stage::Loading(in_cave),
+                move |_| if in_cave { cave() } else { forest() },
+                playing,
+            )
+            .on_enter(playing, move |ctx: &mut Ctx| {
+                ctx.world.spawn((Rock, DespawnOnExit(playing)));
+                let id = ctx.assets.group(if in_cave { "cave" } else { "forest" }).unwrap();
+                ctx.on_exit(playing, move |ctx| ctx.assets.free_group(id));
+            });
+    }
+    // Each level's counts, every time it is played.
+    let mut seen: [Vec<ponko::handle::LiveCounts>; 2] = Default::default();
+    game.sim_system(quit_when(move |ctx| {
+        let Stage::Playing(in_cave) = *ctx.state::<Stage>() else {
+            return false;
+        };
+        if ctx.world.resource::<ponko::state::State<Stage>>().ticks() < 2 {
+            return false;
+        }
+        assert_eq!(ctx.world.query::<&Rock>().iter().count(), 1);
+        seen[usize::from(in_cave)].push(ctx.live_counts());
+        ctx.set_state(Stage::Loading(!in_cave));
+        let done = seen.iter().all(|s| s.len() >= 4);
+        if done {
+            for counts in &seen {
+                assert!(counts.iter().all(|c| c == &counts[0]), "{counts:#?}");
+            }
+            assert_eq!(seen[1][0].textures, 2);
+        }
+        done
+    }))
+    .run_headless_with(u64::MAX, |ctx| ctx.assets.add_background_source(two_levels()));
+}
+
 #[cfg(feature = "3d")]
 mod meshes {
     use super::*;
@@ -993,6 +1139,25 @@ mod meshes {
             ctx.finish_uploads();
             assert_eq!(ctx.assets.group_state(id), GroupState::Ready);
             assert!(ctx.gfx.is_resident(ResidencyKind::Mesh, "models/home.glb"));
+        });
+    }
+
+    #[test]
+    fn a_freed_group_takes_a_model_with_its_materials_and_pictures() {
+        game().run_headless_with(0, |ctx| {
+            ctx.assets
+                .add_background_source(MemorySource::new("models").with("models/home.glb", HOUSE));
+            let empty = ctx.live_counts();
+            for _ in 0..3 {
+                let id = ctx
+                    .assets
+                    .start_group(AssetGroup::new("models").mesh("models/home.glb"));
+                ctx.finish_uploads();
+                assert!(ctx.live_counts().meshes > empty.meshes);
+                ctx.assets.free_group(id);
+                ctx.finish_uploads();
+                assert_eq!(ctx.live_counts(), empty);
+            }
         });
     }
 

@@ -448,12 +448,22 @@ pub fn add_component(level: &mut Level, catalog: &Catalog, ids: &[Id], name: &st
 /// What component `name` starts as on `id`: as large as what that shows.
 pub fn new_component(level: &Level, catalog: &Catalog, id: Id, name: &str) -> Value {
     let mut value = catalog.new_value(name);
-    if value.is_null() && catalog.get(name).is_none_or(|c| c.default.is_none()) {
-        return json!({});
+    let known = catalog.get(name);
+    if value.is_null() && known.is_none_or(|c| c.default.is_none()) {
+        // One without fields is nothing but its name.
+        let bare = known
+            .and_then(|c| c.schema.as_ref())
+            .is_some_and(|s| s["type"] == "null");
+        return if bare { Value::Null } else { json!({}) };
     }
     let (size, model) = size_of(level, id);
+    let picture = level
+        .doc
+        .component(id, "Sprite")
+        .and_then(|s| s.get("texture")?.as_str());
     // A box is nearest to most things.
     match name {
+        "Collider" if picture == Some("shape:circle") => value["shape"] = json!({ "Circle": { "radius": 0.0 } }),
         "Collider" => value["shape"] = json!({ "Rect": { "size": [0.0, 0.0] } }),
         "Collider3D" if model.as_deref() == Some("shape:sphere") => {
             value["shape"] = json!({ "Sphere": { "radius": 0.0 } });
@@ -461,7 +471,17 @@ pub fn new_component(level: &Level, catalog: &Catalog, id: Id, name: &str) -> Va
         "Collider3D" => value["shape"] = json!({ "Cuboid": { "size": [0.0, 0.0, 0.0] } }),
         _ => {}
     }
+    // A material has a file too, but not a model.
+    let model = model.filter(|_| !name.contains("Material"));
     crate::fields::fit(&mut value, size, model.as_deref());
+    // The ground: some depth under it, or things fall through.
+    let tall = value.pointer_mut("/shape/Cuboid/size/1");
+    if name == "Collider3D"
+        && let Some(tall) = tall.filter(|tall| tall.as_f64().is_some_and(|y| y < 0.05))
+    {
+        *tall = json!(0.5);
+        value["offset"] = json!([0.0, -0.25, 0.0]);
+    }
     value
 }
 
@@ -906,6 +926,31 @@ presets! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_engine_takes_every_new_component() {
+        use ponko::prelude::{Game, Vec2, Vec3};
+        use ponko::reflect::WorldReflect as _;
+        let mut catalog = Catalog::default();
+        catalog.add(&crate::stage::components(), false);
+        let mut level = Level::new("a.json", std::path::Path::new("a.json"), Document::new());
+        let entity = Entity::new(json!({ "Transform2D": {}, "Transform3D": {} }));
+        let id = level.doc.edit("Add", |tx| tx.spawn(entity));
+        let game = Game::new("Test", 1, 1).physics(Vec2::ZERO).physics3d(Vec3::ZERO);
+        let mut world = game.run_headless(0);
+        let mut refused = Vec::new();
+        for component in catalog.iter() {
+            let name = component.name.as_str();
+            let value = new_component(&level, &catalog, id, name);
+            let entity = world.spawn((ponko::d3::Transform::default(),));
+            // A game loads the files before it reads the level.
+            let done = world.set_json(entity, name, value).map_err(|e| e.to_string());
+            if let Some(why) = done.err().filter(|why| !why.contains("isn't loaded")) {
+                refused.push(format!("{name}: {why}"));
+            }
+        }
+        assert_eq!(refused, Vec::<String>::new());
+    }
 
     #[test]
     fn copies_keep_their_links_among_each_other() {

@@ -219,6 +219,7 @@ mod frame_times;
 mod gamepad_web;
 pub mod handle;
 pub mod hierarchy;
+pub mod moving_platform;
 pub mod smooth;
 // Rumble through the browser's `vibrationActuator`, for `gamepad_web`.
 #[cfg(all(feature = "gamepad", any(test, target_arch = "wasm32")))]
@@ -297,6 +298,8 @@ pub mod mods;
 mod inspector;
 mod light2d;
 mod logs;
+mod material_file;
+mod material_load;
 #[cfg(feature = "navmesh")]
 mod nav3d;
 pub mod net;

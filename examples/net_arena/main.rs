@@ -165,7 +165,7 @@ struct Shout {
     until: f64,
 }
 
-/// The walls, and over each player their name and score.
+/// The walls, the time left, and over each player their name and score.
 fn overlay(ctx: &mut Ctx) {
     let now = ctx.time.elapsed();
     let mut shout = ctx.world.remove_resource::<Shout>().unwrap_or_default();
@@ -180,10 +180,17 @@ fn overlay(ctx: &mut Ctx) {
         let wall = Color::rgb(0.3, 0.32, 0.4);
         ctx.gfx.draw_line(from, corners[(n + 1) % 4], 3.0, wall);
     }
+    let round = ctx.world.resource::<Round>();
+    let clock = match ctx.state::<Match>() {
+        Match::Playing => format!("Round {}   {:.0}", round.number, round.seconds_left.ceil()),
+        Match::Over => format!("Round {} is over", round.number),
+    };
+    let top = ctx.camera.world_to_screen(vec2(-50.0, -HALF)) + vec2(0.0, 8.0);
+    ctx.gfx.draw_text(&clock, top, 18.0, Color::WHITE);
     let net = &ctx.net;
     ctx.world
-        .query::<(&Player, &Score, Option<&Replica>, Option<&Replicated>)>()
-        .for_each(|(p, score, replica, original)| {
+        .query::<(Entity, &Player, &Score, Option<&Replica>, Option<&Replicated>)>()
+        .for_each(|(e, p, score, replica, original)| {
             let id = replica
                 .map(Replica::id)
                 .or_else(|| original.and_then(Replicated::net_id));
@@ -195,11 +202,7 @@ fn overlay(ctx: &mut Ctx) {
             if shout.by.is_some() && shout.by == id && now < shout.until {
                 label += " hi!";
             }
-            let color = if who.is_some_and(|p| p.is_me) {
-                Color::YELLOW
-            } else {
-                Color::WHITE
-            };
+            let color = if net.is_mine(e) { Color::YELLOW } else { Color::WHITE };
             // Text is placed in window pixels, the player in the world.
             let at = ctx.camera.world_to_screen(p.at) + vec2(-20.0, -34.0);
             ctx.gfx.draw_text(&label, at, 14.0, color);

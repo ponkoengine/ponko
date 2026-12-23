@@ -251,6 +251,33 @@ impl crate::gfx::Graphics {
         }
     }
 
+    /// Whether mesh file `path` is loaded or on its way.
+    pub(crate) fn knows_mesh(&self, path: &str) -> bool {
+        !matches!(
+            self.asset_state(ResidencyKind::Mesh, path),
+            AssetState::Unknown | AssetState::Failed
+        ) || self
+            .asset_sources
+            .locate(path)
+            .is_some_and(|file| self.assets3d.loaded.contains_key(&file))
+    }
+
+    /// Frees the mesh a group streamed from `path`, evicted or not, with
+    /// the file's materials and pictures too if `materials`.
+    pub(crate) fn free_group_mesh(&mut self, path: &str, materials: bool) {
+        self.streaming.meshes.remove(path);
+        // Evicted: only its handle is left, kept for its next load.
+        if let Some(&id) = self.residency.reserved_meshes.get(path) {
+            self.free(super::Mesh { id });
+        }
+        if let Some(mesh) = self.live_resident_mesh(path) {
+            self.free(mesh);
+        }
+        if materials {
+            self.unload_mesh(path);
+        }
+    }
+
     /// One upload of streamed mesh `name`: making it on the GPU.
     pub(crate) fn mesh_step(
         &mut self,

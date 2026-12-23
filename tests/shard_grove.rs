@@ -8,12 +8,14 @@
 //! whole game played by the autopilot. No window, no GPU.
 //!
 //! The tests drive the game's own plugin (`examples/shard_grove/game.rs`)
-//! with a scripted player that writes the `Intent` before the rules run.
+//! with a scripted player that uses the controls and picks menu entries
+//! before the rules run.
 #![cfg(all(feature = "navmesh", feature = "physics3d"))]
 
 #[path = "../examples/shard_grove/game.rs"]
 mod game;
 
+use game::smoke::{press, steer};
 use game::*;
 use ponko::actions::InputEvent;
 use ponko::anim::{Animator, CharacterAnimator, Skeleton};
@@ -40,10 +42,6 @@ fn scripted(dir: &Path, script: impl FnMut(&mut Ctx) + 'static) -> Game {
         .plugin(ShardGrove)
 }
 // ANCHOR_END: script
-
-fn intent(ctx: &mut Ctx) -> &mut Intent {
-    ctx.world.resource_mut::<Intent>()
-}
 
 fn screen(world: &World) -> Screen {
     *world.resource::<Screen>()
@@ -145,7 +143,7 @@ fn a_new_game_spawns_the_warden_standing_with_shards_and_crawlers() {
     let dir = data_dir("new");
     let mut world = scripted(&dir, |ctx| {
         if ctx.time.sim_tick() == 1 {
-            intent(ctx).menu = Some(Menu::NewGame);
+            ctx.events.send(Menu::NewGame);
         }
     })
     .run_headless(60);
@@ -172,19 +170,19 @@ fn walking_follows_the_view() {
     let dir = data_dir("walk");
     let mut world = scripted(&dir, |ctx| {
         match ctx.time.sim_tick() {
-            1 => intent(ctx).menu = Some(Menu::NewGame),
+            1 => ctx.events.send(Menu::NewGame),
             2 => park_crawlers(ctx),
             // 0.6 s forward: along -Z, the way the view looks at the start
             // (a broken wall stands 3.5 m ahead).
-            10 => intent(ctx).movement = vec2(0.0, 1.0),
+            10 => steer(ctx, vec2(0.0, -1.0)),
             40 => {
-                intent(ctx).movement = Vec2::ZERO;
+                steer(ctx, Vec2::ZERO);
                 // Turn the view a quarter to the right, then walk forward again:
                 // along +X now.
                 ctx.world.resource_mut::<View>().yaw = -std::f32::consts::FRAC_PI_2;
             }
-            50 => intent(ctx).movement = vec2(0.0, 1.0),
-            70 => intent(ctx).movement = Vec2::ZERO,
+            50 => steer(ctx, vec2(0.0, -1.0)),
+            70 => steer(ctx, Vec2::ZERO),
             _ => {}
         }
     })
@@ -245,13 +243,13 @@ fn the_warden_and_the_crawlers_face_the_way_they_move() {
     let mut world = scripted(&dir, move |ctx| {
         let tick = ctx.time.sim_tick();
         match tick {
-            1 => intent(ctx).menu = Some(Menu::NewGame),
+            1 => ctx.events.send(Menu::NewGame),
             // Forward, right, back-left and back, relative to the view.
-            10 => intent(ctx).movement = vec2(0.0, 1.0),
-            30 => intent(ctx).movement = vec2(1.0, 0.0),
-            50 => intent(ctx).movement = vec2(-1.0, -1.0),
-            70 => intent(ctx).movement = vec2(0.0, -1.0),
-            90 => intent(ctx).movement = Vec2::ZERO,
+            10 => steer(ctx, vec2(0.0, -1.0)),
+            30 => steer(ctx, vec2(1.0, 0.0)),
+            50 => steer(ctx, vec2(-1.0, 1.0)),
+            70 => steer(ctx, vec2(0.0, 1.0)),
+            90 => steer(ctx, Vec2::ZERO),
             _ => {}
         }
         if tick < 3 {
@@ -315,12 +313,11 @@ fn the_animation_state_machines_follow_the_game() {
     scripted(&dir, move |ctx| {
         let tick = ctx.time.sim_tick();
         match tick {
-            1 => intent(ctx).menu = Some(Menu::NewGame),
+            1 => ctx.events.send(Menu::NewGame),
             2 => park_crawlers(ctx),
-            // With frames, the keyboard (nothing held) writes the axes every
-            // frame: a script holds a direction by writing it every tick.
-            10..40 => intent(ctx).movement = vec2(0.0, 1.0),
-            60 => intent(ctx).pulse = true,
+            10 => steer(ctx, vec2(0.0, -1.0)),
+            40 => steer(ctx, Vec2::ZERO),
+            60 => press(ctx, Key::F),
             _ => {}
         }
         if let Some((e, _)) = warden(&mut ctx.world) {
@@ -340,7 +337,7 @@ fn the_animation_state_machines_follow_the_game() {
     // The crawlers: crawling on patrol, dazed when stunned.
     let dir = data_dir("anim-crawler");
     let mut world = scripted(&dir, |ctx| match ctx.time.sim_tick() {
-        1 => intent(ctx).menu = Some(Menu::NewGame),
+        1 => ctx.events.send(Menu::NewGame),
         40 => {
             let first = CRAWLER_ROUTES[0][0];
             ctx.world.query::<&mut Crawler>().for_each(|c| {
@@ -374,7 +371,7 @@ fn crawlers_patrol_then_chase_on_the_navmesh_and_a_touch_hurts_once() {
     let dir = data_dir("chase");
     let route = CRAWLER_ROUTES[0];
     let mut world = scripted(&dir, move |ctx| match ctx.time.sim_tick() {
-        1 => intent(ctx).menu = Some(Menu::NewGame),
+        1 => ctx.events.send(Menu::NewGame),
         // Beside the first crawler's route, behind the broken wall's end.
         2 => teleport(ctx, vec3(-6.0, 0.0, -11.0)),
         _ => {}
@@ -399,8 +396,8 @@ fn crawlers_patrol_then_chase_on_the_navmesh_and_a_touch_hurts_once() {
 #[test]
 fn the_pulse_stuns_close_crawlers_and_waits_for_its_cooldown() {
     let dir = data_dir("pulse");
-    let mut world = scripted(&dir, |ctx| match ctx.time.sim_tick() {
-        1 => intent(ctx).menu = Some(Menu::NewGame),
+    let world = scripted(&dir, |ctx| match ctx.time.sim_tick() {
+        1 => ctx.events.send(Menu::NewGame),
         2 => {
             // One crawler right beside the warden, the rest far away.
             park_crawlers(ctx);
@@ -411,7 +408,7 @@ fn the_pulse_stuns_close_crawlers_and_waits_for_its_cooldown() {
                 c.last = near;
             }
         }
-        3 | 4 => intent(ctx).pulse = true, // the second press is in the cooldown
+        3 | 4 => press(ctx, Key::F), // the second press is in the cooldown
         _ => {}
     })
     .run_headless(20);
@@ -430,7 +427,7 @@ fn losing_every_heart_ends_the_run_and_try_again_starts_over() {
     let mut world = scripted(&dir, |ctx| {
         let tick = ctx.time.sim_tick();
         if tick == 1 {
-            intent(ctx).menu = Some(Menu::NewGame);
+            ctx.events.send(Menu::NewGame);
         }
         if tick == 2 {
             park_crawlers(ctx);
@@ -447,7 +444,7 @@ fn losing_every_heart_ends_the_run_and_try_again_starts_over() {
         if tick == 400 {
             assert_eq!(*ctx.world.resource::<Screen>(), Screen::Lost);
             assert_eq!(ctx.world.resource::<Tally>().hits, MAX_HEALTH);
-            intent(ctx).menu = Some(Menu::TryAgain);
+            ctx.events.send(Menu::TryAgain);
         }
     })
     .run_headless(402);
@@ -464,7 +461,7 @@ fn every_shard_opens_the_gate_and_the_gate_ends_the_game() {
     let mut world = scripted(&dir, |ctx| {
         let tick = ctx.time.sim_tick();
         match tick {
-            1 => intent(ctx).menu = Some(Menu::NewGame),
+            1 => ctx.events.send(Menu::NewGame),
             2 => park_crawlers(ctx),
             // A shard every 5 ticks.
             5..=30 if tick % 5 == 0 => teleport(ctx, SHARD_SPOTS[(tick / 5 - 1) as usize]),
@@ -497,13 +494,13 @@ fn every_shard_opens_the_gate_and_the_gate_ends_the_game() {
 fn a_shrine_saves_and_continue_brings_the_run_back() {
     let dir = data_dir("save");
     let world = scripted(&dir, |ctx| match ctx.time.sim_tick() {
-        1 => intent(ctx).menu = Some(Menu::NewGame),
+        1 => ctx.events.send(Menu::NewGame),
         2 => park_crawlers(ctx),
         5 => teleport(ctx, SHARD_SPOTS[2]),
         10 => teleport(ctx, SHARD_SPOTS[5]),
         15 => teleport(ctx, SHRINE_SPOTS[0]),
-        20 => intent(ctx).pause = true,
-        25 => intent(ctx).menu = Some(Menu::ToTitle),
+        20 => press(ctx, Key::P),
+        25 => ctx.events.send(Menu::ToTitle),
         _ => {}
     })
     .run_headless(30);
@@ -516,7 +513,7 @@ fn a_shrine_saves_and_continue_brings_the_run_back() {
     // A new session continues it.
     let mut world = scripted(&dir, |ctx| {
         if ctx.time.sim_tick() == 1 {
-            intent(ctx).menu = Some(Menu::Continue);
+            ctx.events.send(Menu::Continue);
         }
     })
     .run_headless(20);
@@ -541,7 +538,7 @@ fn a_damaged_save_is_set_aside_and_said() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join(SAVE_FILE), b"{ not json").unwrap();
     let world = scripted(&dir, |ctx| match ctx.time.sim_tick() {
-        1 => intent(ctx).menu = Some(Menu::Continue),
+        1 => ctx.events.send(Menu::Continue),
         2 => assert!(ctx.ui.toasts().any(|t| t.contains("damaged")), "the player is told"),
         _ => {}
     })
@@ -565,7 +562,7 @@ fn a_damaged_save_is_set_aside_and_said() {
     std::fs::write(dir.join(SAVE_FILE), serde_json::to_vec(&bad).unwrap()).unwrap();
     let world = scripted(&dir, |ctx| {
         if ctx.time.sim_tick() == 1 {
-            intent(ctx).menu = Some(Menu::Continue);
+            ctx.events.send(Menu::Continue);
         }
     })
     .run_headless(3);
@@ -579,11 +576,11 @@ fn a_damaged_save_is_set_aside_and_said() {
 fn quality_and_volume_settings_apply_and_persist() {
     let dir = data_dir("settings");
     let world = scripted(&dir, |ctx| match ctx.time.sim_tick() {
-        1 => intent(ctx).menu = Some(Menu::Settings),
-        2 => intent(ctx).menu = Some(Menu::CycleQuality), // Low -> Medium
-        3 => intent(ctx).menu = Some(Menu::CycleQuality), // -> High
-        4 => intent(ctx).menu = Some(Menu::CycleVolume),
-        5 => intent(ctx).menu = Some(Menu::Back),
+        1 => ctx.events.send(Menu::Settings),
+        2 => ctx.events.send(Menu::CycleQuality), // Low -> Medium
+        3 => ctx.events.send(Menu::CycleQuality), // -> High
+        4 => ctx.events.send(Menu::CycleVolume),
+        5 => ctx.events.send(Menu::Back),
         _ => {}
     })
     .run_headless(6);
@@ -625,8 +622,8 @@ fn pausing_holds_the_crawlers_and_the_warden() {
     scripted(&dir, move |ctx| {
         let tick = ctx.time.sim_tick();
         match tick {
-            1 => intent(ctx).menu = Some(Menu::NewGame),
-            30 => intent(ctx).pause = true,
+            1 => ctx.events.send(Menu::NewGame),
+            30 => press(ctx, Key::P),
             31 | 90 => {
                 let mut at: Vec<Vec3> = ctx
                     .world
@@ -640,8 +637,8 @@ fn pausing_holds_the_crawlers_and_the_warden() {
                 seen.borrow_mut().push(at);
             }
             // Holding a direction while paused does nothing.
-            40 => intent(ctx).movement = vec2(1.0, 0.0),
-            92 => intent(ctx).menu = Some(Menu::Resume),
+            40 => steer(ctx, vec2(1.0, 0.0)),
+            92 => ctx.events.send(Menu::Resume),
             95 => {
                 assert_eq!(*ctx.world.resource::<Screen>(), Screen::Playing);
                 assert!(!ctx.physics3d.is_paused(), "resuming lets the step run again");
@@ -692,8 +689,8 @@ fn menu_buttons(dir: &Path) -> (Vec2, Vec2) {
     };
     scripted(dir, move |ctx| match ctx.time.sim_tick() {
         3 => seen.set((center(ctx, |ids| ids.new_game), Vec2::ZERO)),
-        4 => intent(ctx).menu = Some(Menu::NewGame),
-        8 => intent(ctx).pause = true,
+        4 => ctx.events.send(Menu::NewGame),
+        8 => press(ctx, Key::P),
         12 => seen.set((seen.get().0, center(ctx, |ids| ids.resume))),
         _ => {}
     })
@@ -779,7 +776,7 @@ fn the_menus_fade_in_and_out_and_their_buttons_ease() {
     scripted(&dir, move |ctx| {
         let ids = *ctx.world.resource::<ScreenUi>();
         if ctx.time.sim_tick() == 30 {
-            intent(ctx).menu = Some(Menu::NewGame);
+            ctx.events.send(Menu::NewGame);
         }
         assert!(
             !ctx.ui.theme().transition.is_instant(),
@@ -820,7 +817,7 @@ fn the_menus_fade_in_and_out_and_their_buttons_ease() {
 fn the_sign_over_the_gate_is_ui_in_the_world() {
     let dir = data_dir("sign");
     let mut world = scripted(&dir, |ctx| match ctx.time.sim_tick() {
-        1 => intent(ctx).menu = Some(Menu::NewGame),
+        1 => ctx.events.send(Menu::NewGame),
         2 => park_crawlers(ctx),
         5 => teleport(ctx, SHARD_SPOTS[3]),
         _ => {}
@@ -840,7 +837,7 @@ fn the_crawlers_hum_from_where_they_are() {
     let dir = data_dir("hum");
     let mut world = scripted(&dir, |ctx| {
         if ctx.time.sim_tick() == 1 {
-            intent(ctx).menu = Some(Menu::NewGame);
+            ctx.events.send(Menu::NewGame);
         }
     })
     .headless_frames(true)
@@ -855,7 +852,7 @@ fn the_crawlers_hum_from_where_they_are() {
 
 #[test]
 fn the_autopilot_plays_the_whole_game() {
-    use game::smoke::*;
+    use game::smoke::{MAX_TICKS, Smoke, setup_smoke, smoke_game};
     let dir = data_dir("autopilot");
     let game = smoke_game(Game::new("autopilot", 1280, 720).data_dir(&dir)).setup(|ctx| setup_smoke(ctx, None, "test"));
     let world = game.run_headless(MAX_TICKS + 1);
