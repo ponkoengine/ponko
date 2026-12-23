@@ -953,16 +953,16 @@ pub unsafe extern "C" fn ponko_first_person_camera_update(
 // ---- 3D third person ------------------------------------------------------------
 
 /// The version of `PonkoThirdPersonCamera` this header describes.
-pub const PONKO_THIRD_PERSON_CAMERA_VERSION: u32 = 1;
+pub const PONKO_THIRD_PERSON_CAMERA_VERSION: u32 = 2;
 
 /// A third-person camera behind a character (Rust `d3::ThirdPersonCamera`):
 /// orbits a pivot above it, follows it smoothly, and comes in front of
 /// walls with `ponko_third_person_camera_update_physics`. Move the
 /// character along `ponko_third_person_camera_flat_forward` for "forward"
-/// (and `_flat_right` for right). The fields
-/// after `recover_smoothing` are its state.
+/// (and `_flat_right` for right). The fields from `current_pivot` to
+/// `started` are its state.
 ///
-/// Version 1: every field below.
+/// Version 1: the fields up to `started`. Version 2 adds the rest.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PonkoThirdPersonCamera {
@@ -1000,15 +1000,33 @@ pub struct PonkoThirdPersonCamera {
     pub last_pivot: PonkoVec3,
     /// State: whether the camera has been placed yet.
     pub started: bool,
+    /// The collision layers that stop the camera while the engine updates it
+    /// (`ponko_ctx_set_third_person_camera_rig`): `ponko_collision_layers` of
+    /// their names. Default: all.
+    pub walls: PonkoCollisionGroups,
+    /// Characters and dynamic bodies on those layers stop it as well, while
+    /// the engine updates it. Default false.
+    pub stopped_by_bodies: bool,
 }
-versioned_v1!(
-    PonkoThirdPersonCamera,
-    "PonkoThirdPersonCamera",
-    PONKO_THIRD_PERSON_CAMERA_VERSION,
-    started: bool
-);
+const _: () =
+    assert!(offset_of!(PonkoThirdPersonCamera, struct_size) == 0 && offset_of!(PonkoThirdPersonCamera, version) == 4);
+impl Versioned for PonkoThirdPersonCamera {
+    const NAME: &'static str = "PonkoThirdPersonCamera";
+    const VERSION: u32 = PONKO_THIRD_PERSON_CAMERA_VERSION;
+    fn len_of(version: u32) -> Option<usize> {
+        match version {
+            1 => Some(end_of!(Self, started: bool)),
+            2 => Some(end_of!(Self, stopped_by_bodies: bool)),
+            _ => None,
+        }
+    }
+}
 
 fn third_to_c(t: &ThirdPersonCamera) -> PonkoThirdPersonCamera {
+    #[cfg(feature = "physics3d")]
+    let (walls, stopped_by_bodies) = (crate::collision_layers::seen_to_c(t.walls), t.stopped_by_bodies);
+    #[cfg(not(feature = "physics3d"))]
+    let (walls, stopped_by_bodies) = (ponko_collision_groups_all(), false);
     PonkoThirdPersonCamera {
         struct_size: size_of::<PonkoThirdPersonCamera>() as u32,
         version: PONKO_THIRD_PERSON_CAMERA_VERSION,
@@ -1027,6 +1045,8 @@ fn third_to_c(t: &ThirdPersonCamera) -> PonkoThirdPersonCamera {
         current_distance: t.current_distance,
         last_pivot: to_c(t.last_pivot),
         started: t.started,
+        walls,
+        stopped_by_bodies,
     }
 }
 
@@ -1047,6 +1067,11 @@ fn third_from_c(c: &PonkoThirdPersonCamera) -> ThirdPersonCamera {
     t.current_distance = c.current_distance;
     t.last_pivot = v3(c.last_pivot);
     t.started = c.started;
+    #[cfg(feature = "physics3d")]
+    {
+        t.walls = crate::collision_layers::seen_from_c(c.walls);
+        t.stopped_by_bodies = c.stopped_by_bodies;
+    }
     t
 }
 
