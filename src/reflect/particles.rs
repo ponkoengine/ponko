@@ -9,6 +9,7 @@ use ponko_ecs::World;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::floats::{self, from_json};
 use super::{Reflected, Registry, SchemaSource, TextureNames, check, remove};
 use crate::color::Color;
 use crate::particles2d::{
@@ -131,11 +132,11 @@ fn emitter_json(world: &World, e: &ParticleEmitter2D) -> Option<Result<Value, St
         None => None,
     };
     let json = to_json(s, texture)?;
-    Some(serde_json::to_value(json).map_err(|err| err.to_string()))
+    Some(floats::to_json(&json))
 }
 
 fn emitter_from_json(world: &World, value: Value) -> Result<ParticleEmitter2D, String> {
-    let j: EmitterJson = serde_json::from_value(value).map_err(|err| err.to_string())?;
+    let j: EmitterJson = from_json(value)?;
     let texture = match j.texture {
         Some(name) => Some(
             world

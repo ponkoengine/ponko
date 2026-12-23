@@ -1334,7 +1334,7 @@ mod tests {
         // The next scene: the same ids, the body moved, skeletons and joint
         // attachments not saved (they aren't reflected).
         world.get_mut::<Transform3D>(body).unwrap().position = vec3(5.0, 0.0, 0.0);
-        let next = world.save();
+        let next = world.save().unwrap();
         world.load(&next).unwrap();
         frame.collect(&mut world, &assets);
         assert!(

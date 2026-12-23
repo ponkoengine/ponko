@@ -1212,7 +1212,7 @@ mod tests {
         let root = ctx.spawn_prefab(&file.name, T3::default()).unwrap();
         edit(&mut ctx, root);
         ctx.record_gltf_overrides(None);
-        let save = ctx.world.save();
+        let save = ctx.world.save().unwrap();
         assert_eq!(
             save["resources"]["GltfSceneSaves"]["scenes"][0]["overrides"]["Crate"]["components"]["Hp"],
             json!(8.0)
@@ -1229,7 +1229,7 @@ mod tests {
         assert!(game.world.get::<Shiny>(wall).is_none());
         // Saved again unedited, it still holds them.
         game.record_gltf_overrides(None);
-        let again = game.world.save();
+        let again = game.world.save().unwrap();
         assert_eq!(
             again["resources"]["GltfSceneSaves"]["scenes"][0]["overrides"],
             save["resources"]["GltfSceneSaves"]["scenes"][0]["overrides"]
@@ -1250,7 +1250,7 @@ mod tests {
         ctx.world.insert(wall, crate::attach::Attached3D::to(post));
         crate::editor::place_world3d(&mut ctx.world, wall, at);
         ctx.record_gltf_overrides(None);
-        let save = ctx.world.save();
+        let save = ctx.world.save().unwrap();
         let records = &save["resources"]["GltfSceneSaves"]["scenes"];
         let wall_record = &records[0]["overrides"]["Shed/Wall"];
         assert_eq!(wall_record["scene_parent"]["scene"], records[1]["id"], "{records}");
@@ -1268,7 +1268,7 @@ mod tests {
                 let a = spawn(&mut game, &yard, 0.0);
                 // Saved again before the post's scene is there: the link waits.
                 game.record_gltf_overrides(None);
-                let again = game.world.save();
+                let again = game.world.save().unwrap();
                 assert_eq!(
                     again["resources"]["GltfSceneSaves"]["scenes"][0]["overrides"], records[0]["overrides"],
                     "kept while its parent's scene isn't spawned"
@@ -1296,7 +1296,7 @@ mod tests {
         // Changed on top: an older build keeps that.
         ctx.world.insert(node(&ctx, a, "Crate"), Hp(9.0));
         ctx.record_gltf_overrides(None);
-        ctx.world.save()
+        ctx.world.save().unwrap()
     }
 
     /// The records of glTF scenes as builds from before parents in other

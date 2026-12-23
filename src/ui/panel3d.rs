@@ -482,7 +482,7 @@ mod tests {
         let e = ctx.world.spawn((Transform3D::default(), panel()));
         ctx.ui_state.panels.active = Some(e); // clicked last
         // A scene with the same ids (transforms only: panels aren't saved).
-        let save = crate::reflect::WorldReflect::save(&ctx.world);
+        let save = crate::reflect::WorldReflect::save(&ctx.world).unwrap();
         ctx.replace_world(&save).unwrap();
         assert!(ctx.world.is_alive(e), "the scene has the same id");
         assert_eq!(ctx.ui_state.panels.active, None, "the old panel's focus is gone");

@@ -900,7 +900,7 @@ fn collect_3d(scene: &mut Scene3D, tick: u64) {
 /// entity's JSON on the frame pool): its length and an FNV-1a hash of the
 /// text, the same however many threads built it.
 fn save_json(world: &World) -> (usize, u64) {
-    let text = serde_json::to_string(&world.save()).unwrap_or_default();
+    let text = serde_json::to_string(&world.save().unwrap()).unwrap_or_default();
     let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
         (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
     });
@@ -1543,13 +1543,14 @@ fn alloc_sweep(ctx: &mut Ctx) -> serde_json::Value {
     use ponko::bench_sharing::{Sharing, set_sharing};
     let reps = |f: &mut dyn FnMut() -> f64| -> f64 { median_ms((0..=SWEEP_REPS).map(|_| f()).skip(1).collect()) };
     set_sharing(Sharing::Never);
-    let save_page_first = reps(&mut || timed_call(|| serde_json::to_string(&ctx.world.save()).unwrap_or_default()).1);
+    let save_page_first =
+        reps(&mut || timed_call(|| serde_json::to_string(&ctx.world.save().unwrap()).unwrap_or_default()).1);
     let build_ms = reps(&mut || {
-        let (v, ms) = timed_call(|| ctx.world.save());
+        let (v, ms) = timed_call(|| ctx.world.save().unwrap());
         drop(black_box(v));
         ms
     });
-    let saved = ctx.world.save();
+    let saved = ctx.world.save().unwrap();
     let write_ms = reps(&mut || timed_call(|| black_box(serde_json::to_string(&saved).unwrap_or_default().len())).1);
     let drop_ms = reps(&mut || {
         let copy = saved.clone();
@@ -1562,7 +1563,7 @@ fn alloc_sweep(ctx: &mut Ctx) -> serde_json::Value {
     for rep in 0..=SWEEP_REPS {
         for (mode, sharing) in [Sharing::Never, Sharing::Always].into_iter().enumerate() {
             set_sharing(sharing);
-            let (json, ms) = timed_call(|| serde_json::to_string(&ctx.world.save()).unwrap_or_default());
+            let (json, ms) = timed_call(|| serde_json::to_string(&ctx.world.save().unwrap()).unwrap_or_default());
             if rep > 0 {
                 save[mode].push(ms);
             }

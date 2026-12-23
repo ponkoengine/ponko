@@ -521,6 +521,13 @@ ponko::game("Colony", 1280, 720)
 // ANCHOR_END: every
 }
 
+[[maybe_unused]] static void slow_colony() {
+// ANCHOR: max_sim_time
+ponko::game("Colony", 1280, 720)
+    .max_sim_time_per_frame(0.05); // 20 frames a second are enough
+// ANCHOR_END: max_sim_time
+}
+
 // ---- Spatial queries -----------------------------------------------------------
 // ANCHOR: spatial_component
 struct Neighbors { std::uint32_t count; };

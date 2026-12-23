@@ -156,7 +156,7 @@ With [reflection](reflection.md), the whole world saves to JSON:
 <div>
 
 ```rust
-let save = ctx.world.save();            // ponko::reflect::JsonValue
+let save = ctx.world.save()?;           // ponko::reflect::JsonValue
 std::fs::write("save.json", save.to_string())?;
 
 let save: ponko::reflect::JsonValue = ponko::reflect::json::from_str(&std::fs::read_to_string("save.json")?)?;
@@ -181,6 +181,9 @@ ctx.world.load(&save)?;
   saying what.
 - **Only reflected components are saved.** The save's `"not_saved"` lists
   the other components by name and count, so nothing goes missing silently.
+  A reflected value that can't be written fails the save with an error
+  naming the component and entity (see [What can't be
+  saved](storage.md#what-cant-be-saved)).
   Reflected resources are saved too (under `"resources"`); other resources
   and the sim clock aren't. C++ components are saved once
   their fields are described (see [Reflection](reflection.md#c-and-c-components)).

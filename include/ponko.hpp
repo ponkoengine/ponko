@@ -2966,7 +2966,8 @@ public:
         valid();
         detail::check(ponko_resource_set_json(raw_, detail::type_name<T>().c_str(), json.c_str()));
     }
-    /// Every entity with reflected components as JSON, with its id.
+    /// Every entity with reflected components as JSON, with its id. Throws ponko::error (kind
+    /// PONKO_ERROR_JSON), naming the component and entity, if a value can't be written.
     std::string save() const {
         valid(); std::size_t len = 0;
         detail::check(ponko_world_save(raw_, nullptr, 0, &len));
@@ -7248,7 +7249,7 @@ enum class window_event_kind : std::uint32_t {
     close_requested = PONKO_WINDOW_EVENT_CLOSE_REQUESTED,            ///< The OS asked to close the window.
     file_dropped = PONKO_WINDOW_EVENT_FILE_DROPPED,                  ///< A file was dropped (`path`).
     scale_factor_changed = PONKO_WINDOW_EVENT_SCALE_FACTOR_CHANGED,  ///< The DPI scale changed (`scale_factor`).
-    suspended = PONKO_WINDOW_EVENT_SUSPENDED,                        ///< The app lost the screen (a phone's background): save now.
+    suspended = PONKO_WINDOW_EVENT_SUSPENDED,                        ///< The app lost the screen (a phone's background, a hidden web page): save now.
     resumed = PONKO_WINDOW_EVENT_RESUMED,                            ///< The app is in front again after a suspend.
     low_memory = PONKO_WINDOW_EVENT_LOW_MEMORY,                      ///< The system is short of memory: free what can be reloaded.
     back_requested = PONKO_WINDOW_EVENT_BACK_REQUESTED,              ///< Back was pressed (Android): the app leaves unless canceled.
@@ -11149,6 +11150,14 @@ public:
         return static_cast<ponko::audio_session_category>(v);
     }
 
+    /// Whether a browser game's sound plays on while its page is hidden (Rust `audio.set_play_while_hidden()`);
+    /// by default it pauses and goes on from the same place. Changes nothing in a native game.
+    void set_audio_play_while_hidden(bool play) { detail::check(ponko_ctx_audio_set_play_while_hidden(raw_, play)); }
+    /// Whether the sound plays on while the web page is hidden (Rust `audio.plays_while_hidden()`).
+    bool audio_plays_while_hidden() const {
+        bool v = false; detail::check(ponko_ctx_audio_plays_while_hidden(raw_, &v)); return v;
+    }
+
     // Output devices and the offline mix.
     /// The output devices as JSON, `[{"id": ..., "name": ..., "default": ...}]`; empty in headless runs.
     std::string audio_output_devices() {
@@ -12494,6 +12503,9 @@ public:
 
     /// Simulation ticks per second (default 60). Throws ponko::error for 0.
     game& fixed_hz(std::uint32_t hz) { return check(ponko_game_fixed_hz(raw_, hz)); }
+    /// How many seconds the simulation ticks of one frame may take before the ticks still due are dropped
+    /// and the game slows down (default 1/60). 0: one tick a frame at most.
+    game& max_sim_time_per_frame(double seconds) { return check(ponko_game_max_sim_time_per_frame(raw_, seconds)); }
     /// Seed of ctx::random (runs with the same seed and input repeat exactly).
     game& seed(std::uint64_t seed) { return check(ponko_game_seed(raw_, seed)); }
     /// Names the game for ctx::storage_*: its files go in the folder `app_id`

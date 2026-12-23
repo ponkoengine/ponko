@@ -183,7 +183,7 @@ fn play_with(
                         }
                     });
                 let outcome = world.remove_resource::<Outcome>().expect("ran every tick");
-                (world.save(), outcome)
+                (world.save().unwrap(), outcome)
             })
         })
         .collect();

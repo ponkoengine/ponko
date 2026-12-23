@@ -154,6 +154,27 @@ impl Drop for ContextLostListener {
     }
 }
 
+/// Watches whether the player can see the page: `on_change(false)` when it
+/// is hidden (another tab, a minimized window, a locked phone) or left,
+/// `on_change(true)` when it is shown again, also from the browser's
+/// back-forward cache. Repeats are possible. Listens as long as the page
+/// lives; call it before the event loop runs, whose own `pagehide` listener
+/// ends the game when the page is left for good.
+pub(crate) fn watch_page_visibility(on_change: impl Fn(bool) + 'static) {
+    let Some(window) = web_sys::window() else { return };
+    let Some(document) = window.document() else { return };
+    let page = document.clone();
+    let changed = Closure::wrap(Box::new(move |event: web_sys::Event| {
+        let visible = page.visibility_state() == web_sys::VisibilityState::Visible;
+        on_change(visible && event.type_() != "pagehide");
+    }) as Box<dyn FnMut(_)>);
+    let listener = changed.as_ref().unchecked_ref();
+    let _ = document.add_event_listener_with_callback("visibilitychange", listener);
+    let _ = window.add_event_listener_with_callback("pagehide", listener);
+    let _ = window.add_event_listener_with_callback("pageshow", listener);
+    changed.forget();
+}
+
 pub(crate) fn context_lost() -> Error {
     Error::new(
         ErrorKind::Unsupported,

@@ -42,7 +42,7 @@ fn run_window(mut game: Game, setup: Setup<'_>) -> Result<(), Error> {
     crate::web::show_panics_in_console();
     connect_hotpatch();
     #[cfg_attr(not(any(target_os = "android", all(test, windows))), allow(unused_mut))]
-    let mut builder = EventLoop::<Ready>::with_user_event();
+    let mut builder = EventLoop::<UserEvent>::with_user_event();
     // Tests run startup on a thread with a small stack (`startup_stack_tests`).
     #[cfg(all(test, windows))]
     winit::platform::windows::EventLoopBuilderExtWindows::with_any_thread(&mut builder, true);
@@ -111,6 +111,13 @@ fn run_window(mut game: Game, setup: Setup<'_>) -> Result<(), Error> {
         android: AndroidFollow::default(),
     };
 
+    #[cfg(target_arch = "wasm32")]
+    {
+        let proxy = event_loop.create_proxy();
+        crate::web::watch_page_visibility(move |shown| {
+            let _ = proxy.send_event(UserEvent::PageShown(shown));
+        });
+    }
     let mut guarded = Guarded {
         app: &mut app,
         panic: CaughtPanic::default(),
@@ -186,8 +193,15 @@ fn print_mesh_costs(ctx: &Ctx) {
     }
 }
 
-/// The GPU is ready (with the assets, on the web): setup can run.
-struct Ready(Result<Renderer, Error>);
+/// What reaches the event loop from outside winit (web builds).
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+enum UserEvent {
+    /// The GPU is open (and the assets fetched): setup can run.
+    Ready(Box<Result<Renderer, Error>>),
+    /// The page was shown (`true`) or hidden.
+    #[cfg(target_arch = "wasm32")]
+    PageShown(bool),
+}
 
 /// What the window loop follows on Android between frames.
 #[cfg(target_os = "android")]
@@ -200,9 +214,9 @@ struct AndroidFollow {
 }
 
 struct App<'s> {
-    /// Delivers [`Ready`] from the task that opens the GPU (web builds).
+    /// Delivers [`UserEvent::Ready`] from the task that opens the GPU (web builds).
     #[cfg(target_arch = "wasm32")]
-    proxy: Option<winit::event_loop::EventLoopProxy<Ready>>,
+    proxy: Option<winit::event_loop::EventLoopProxy<UserEvent>>,
     /// Startup's lost-context listener (which stops startup), then the
     /// running game's (which reports a failure to the page).
     #[cfg(target_arch = "wasm32")]
@@ -284,6 +298,30 @@ impl App<'_> {
         #[cfg(target_os = "ios")]
         hold_audio_while_away(&mut self.ctx, false);
         true
+    }
+
+    /// The web page was shown or hidden. Hiding it runs one more frame, so
+    /// the game's systems see `Suspended` (and can save), then pauses the
+    /// sound; the browser runs no frames until the page is shown.
+    #[cfg(target_arch = "wasm32")]
+    fn page_shown(&mut self, event_loop: &ActiveEventLoop, shown: bool) {
+        if !self.started {
+            return;
+        }
+        if shown {
+            // Also after a pause of the browser's own.
+            self.ctx.audio.backend.pause_page(false);
+            if self.lifecycle(crate::window::WindowEvent::Resumed)
+                && let Some(window) = &self.window
+            {
+                window.request_redraw();
+            }
+        } else if self.lifecycle(crate::window::WindowEvent::Suspended) {
+            self.frame(event_loop);
+            if !self.ctx.audio.plays_while_hidden() {
+                self.ctx.audio.backend.pause_page(true);
+            }
+        }
     }
 
     /// Android: the window's insets (system bars, the display cutout, the
@@ -418,7 +456,9 @@ impl App<'_> {
         #[cfg(feature = "profiling")]
         puffin::GlobalProfiler::lock().new_frame();
         // A benchmark with a fixed step plays out the same however fast it draws.
-        let clock_dt = self.ctx.perf.profiler.bench_step().unwrap_or(frame_dt);
+        let bench_step = self.ctx.perf.profiler.bench_step();
+        let clock_dt = bench_step.unwrap_or(frame_dt);
+        let max_sim_time = bench_step.map_or(self.config.max_sim_time, |_| Duration::MAX);
         let timing = frame_timing(&mut self.clock, &mut self.ctx, clock_dt);
         self.ctx.begin_frame(timing);
         // A layout switched or answered since the last frame relabels the keys.
@@ -432,7 +472,8 @@ impl App<'_> {
         #[cfg(feature = "3d")]
         self.ctx.gfx.apply_shader_checks();
         let systems_start = Instant::now();
-        self.config.run_systems(&mut self.ctx, timing.fixed_steps);
+        self.config
+            .run_systems_within(&mut self.ctx, timing.fixed_steps, max_sim_time);
         let systems_ms = systems_start.elapsed().as_secs_f32() * 1000.0;
         // What the systems left in the UI goes to the screen reader, and its
         // requests are queued for the UI's next frame.
@@ -702,7 +743,7 @@ impl App<'_> {
     }
 }
 
-impl ApplicationHandler<Ready> for App<'_> {
+impl ApplicationHandler<UserEvent> for App<'_> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.error.is_some() {
             event_loop.exit();
@@ -730,6 +771,13 @@ impl ApplicationHandler<Ready> for App<'_> {
         }
 
         let attributes = Window::default_attributes().with_title(self.config.title.clone());
+        // The icon `ponko package` put into the program.
+        #[cfg(target_os = "windows")]
+        let attributes = {
+            use winit::platform::windows::WindowAttributesExtWindows;
+            let icon = super::window_service::program_icon();
+            attributes.with_window_icon(icon.clone()).with_taskbar_icon(icon)
+        };
         // A game has the whole screen: no status bar over it.
         #[cfg(target_os = "ios")]
         let attributes = {
@@ -854,7 +902,7 @@ impl ApplicationHandler<Ready> for App<'_> {
 
         // Web: the browser can't block, so fetch the assets, read the
         // player's stored files (`ctx.storage`) and open the GPU
-        // in a task, which sends `Ready` when done.
+        // in a task, which sends `UserEvent::Ready` when done.
         #[cfg(target_arch = "wasm32")]
         if let Some(proxy) = self.proxy.take() {
             let context_proxy = proxy.clone();
@@ -862,7 +910,7 @@ impl ApplicationHandler<Ready> for App<'_> {
             let listener_lost = context_lost.clone();
             self.startup_context = crate::web::ContextLostListener::new(&window, move || {
                 listener_lost.set(true);
-                let _ = context_proxy.send_event(Ready(Err(crate::web::context_lost())));
+                let _ = context_proxy.send_event(UserEvent::Ready(Box::new(Err(crate::web::context_lost()))));
             });
             #[cfg(target_feature = "atomics")]
             let threads = self.config.web_threads;
@@ -881,7 +929,7 @@ impl ApplicationHandler<Ready> for App<'_> {
                 let renderer = Renderer::new_async(window, display, vsync, msaa, hdr)
                     .await
                     .map_err(|error| error.context("Could not initialize WebGPU or WebGL2"));
-                let _ = proxy.send_event(Ready(renderer));
+                let _ = proxy.send_event(UserEvent::Ready(Box::new(renderer)));
             });
         }
     }
@@ -890,7 +938,7 @@ impl ApplicationHandler<Ready> for App<'_> {
         // The app is losing the screen (iOS: about to go inactive; Android:
         // its surface is going). One more frame while it still may draw,
         // so the game's systems see `Suspended` (and can save); then none
-        // until it resumes. The web's page hide is left as it was.
+        // until it resumes. On the web, `page_shown` does it.
         #[cfg(not(target_arch = "wasm32"))]
         if self.lifecycle(crate::window::WindowEvent::Suspended) {
             self.frame(event_loop);
@@ -905,7 +953,12 @@ impl ApplicationHandler<Ready> for App<'_> {
         }
     }
 
-    fn user_event(&mut self, event_loop: &ActiveEventLoop, Ready(renderer): Ready) {
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
+        let renderer = match event {
+            UserEvent::Ready(renderer) => *renderer,
+            #[cfg(target_arch = "wasm32")]
+            UserEvent::PageShown(shown) => return self.page_shown(event_loop, shown),
+        };
         if self.started || self.error.is_some() {
             return;
         }
@@ -1319,7 +1372,7 @@ impl Guarded<'_, '_> {
     }
 }
 
-impl ApplicationHandler<Ready> for Guarded<'_, '_> {
+impl ApplicationHandler<UserEvent> for Guarded<'_, '_> {
     fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: winit::event::StartCause) {
         self.call(event_loop, |app| app.new_events(event_loop, cause));
     }
@@ -1328,7 +1381,7 @@ impl ApplicationHandler<Ready> for Guarded<'_, '_> {
         self.call(event_loop, |app| app.resumed(event_loop));
     }
 
-    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Ready) {
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
         self.call(event_loop, |app| app.user_event(event_loop, event));
     }
 
