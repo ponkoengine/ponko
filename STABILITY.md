@@ -267,14 +267,14 @@ deprecated alias.
 ### Files: saved worlds, scenes, prefabs and asset packs
 
 - A saved world (`World::save`, JSON or binary), a scene (the same format),
-  a prefab (`Assets::save_prefab`) or an asset pack (`ponko pack`,
+  a prefab (`Ctx::save_prefab`) or an asset pack (`ponko pack`,
   `ponko package`) written by any release from 0.1.0 on loads, with the
   same meaning, in every later release of the 1.x line. A release that
   changes a format writes a new format version and keeps reading the old
   ones.
 - A major release may stop reading a format version only if no release of
   the major before it wrote that version, and its CHANGELOG says so.
-- A slot saved by region (`Storage::save_world_by_region`) is a folder: a
+- A slot saved by region (`Ctx::save_world_by_region`) is a folder: a
   manifest (`ponko-world-regions`, version 1) and region files, each a
   saved world in the same formats. The manifest follows the same rule.
   The bytes of a `SaveSection` are the game's own.
@@ -456,7 +456,7 @@ unrelated programmer invariants. Available methods depend on cargo features.
 | `Assets::load_with` | `Result<T, Error>` | Custom decoder operation; propagates source/decoder errors (a user decoder can panic) |
 | `Graphics::load_aseprite` / `try_load_aseprite` | `Aseprite` / `Result<Aseprite, Error>` | Named sprite atlas and timeline, cached and hot reloaded |
 | `Assets::load_level`, `Assets::load_ldtk_worlds` | `Result<Level, Error>`, `Result<Vec<LdtkWorld>, Error>` | Runtime level operations; no panic on load failure |
-| `Ctx::load_scene`, `load_scene_lockstep`, `load_world` | `Result<(), Error>` | Runtime world operations; no panic on load failure |
+| `Ctx::load_scene`, `load_world` | `Result<(), Error>` | Runtime world operations; no panic on load failure |
 | `Ctx::load_collision_mesh`, `load_collision_mesh_with` | `CollisionMesh` | Panics; matching `try_load_*` returns `Result<CollisionMesh, Error>` |
 <!-- loader-policy-table:end -->
 

@@ -74,8 +74,8 @@ fn a_world_saved_in_a_slot_loads_back_with_its_entities() {
     Game::new("t", 1, 1).data_dir(&dir).run_headless(0, |ctx| {
         ctx.world.reflect::<Health>();
         ctx.world.spawn((Health(7),));
-        ctx.storage.save_world(&ctx.world, "slot 1").unwrap();
-        ctx.storage.save_world(&ctx.world, "autosave").unwrap();
+        ctx.save_world("slot 1").unwrap();
+        ctx.save_world("autosave").unwrap();
         assert_eq!(ctx.storage.world_slots().unwrap(), ["autosave", "slot 1"]);
         assert!(dir.join("saves").join("slot 1.json").is_file());
     });
@@ -164,7 +164,7 @@ fn keep_options(ctx: &mut Ctx, options: &Options) {
 }
 
 fn quick_save(ctx: &mut Ctx) -> Result<(), Error> {
-    ctx.storage.save_world(&ctx.world, "quick") // saves/quick.json
+    ctx.save_world("quick") // saves/quick.json
 }
 
 fn quick_load(ctx: &mut Ctx) -> Result<(), Error> {
@@ -212,7 +212,7 @@ fn a_save_slot_keeps_an_animations_frame() {
             ctx.world
                 .spawn((ponko::d2::Transform::default(), sheet.sprite(2), walk)),
         );
-        ctx.storage.save_world(&ctx.world, "slot1").unwrap();
+        ctx.save_world("slot1").unwrap();
     });
     let crab = crab.unwrap();
     let world = Game::new("t", 1, 1).data_dir(&dir).run_headless(0, |ctx| {
@@ -246,7 +246,7 @@ fn a_binary_slot_loads_back_like_a_json_slot() {
         ctx.world.reflect::<Health>();
         ctx.world.spawn((Health(7),));
         ctx.world.spawn((Health(-2),));
-        ctx.storage.save_world(&ctx.world, "slot 1").unwrap();
+        ctx.save_world("slot 1").unwrap();
         assert_eq!(ctx.storage.world_slots().unwrap(), ["slot 1"]);
     });
     let bytes = std::fs::read(dir.join("saves").join("slot 1.save")).unwrap();
@@ -267,7 +267,7 @@ fn json_slots_saved_before_switching_to_binary_still_load_and_are_replaced_on_sa
     Game::new("t", 1, 1).data_dir(&dir).run_headless(0, |ctx| {
         ctx.world.reflect::<Health>();
         ctx.world.spawn((Health(1),));
-        ctx.storage.save_world(&ctx.world, "old").unwrap();
+        ctx.save_world("old").unwrap();
     });
     let mut world = Game::new("t", 1, 1).data_dir(&dir).run_headless(0, |ctx| {
         ctx.storage.set_save_format(SaveFormat::Binary);
@@ -276,7 +276,7 @@ fn json_slots_saved_before_switching_to_binary_still_load_and_are_replaced_on_sa
         assert_eq!(ctx.storage.world_slots().unwrap(), ["old"]);
         // Saving the slot again writes it in binary and drops the JSON file.
         ctx.world.spawn((Health(2),));
-        ctx.storage.save_world(&ctx.world, "old").unwrap();
+        ctx.save_world("old").unwrap();
         assert_eq!(ctx.storage.list().unwrap(), ["saves/old.save"]);
         ctx.load_world("old").unwrap();
         ctx.storage.delete_world("old").unwrap();
@@ -344,7 +344,7 @@ fn a_background_save_holds_the_world_as_it_was_at_the_call() {
             ctx.storage.set_save_format(format);
             ctx.world.reflect::<Health>();
             let e = ctx.world.spawn((Health(1),));
-            let job = ctx.storage.save_world_in_background(&ctx.world, "bg").unwrap();
+            let job = ctx.save_world_in_background("bg").unwrap();
             // The game goes on at once; the save already has its world.
             ctx.world.get_mut::<Health>(e).unwrap().0 = 99;
             ctx.world.spawn((Health(50),));
@@ -370,11 +370,11 @@ fn background_saves_are_written_in_order_and_reads_wait_for_them() {
         }
         let mut jobs = Vec::new();
         for _ in 0..4 {
-            jobs.push(ctx.storage.save_world_in_background(&ctx.world, "slot").unwrap());
+            jobs.push(ctx.save_world_in_background("slot").unwrap());
         }
         ctx.world.clear();
         ctx.world.spawn((Health(-1),));
-        jobs.push(ctx.storage.save_world_in_background(&ctx.world, "slot").unwrap());
+        jobs.push(ctx.save_world_in_background("slot").unwrap());
         // A read of the slot waits for every save of it: it sees the last.
         let bytes = ctx.storage.read("saves/slot.save").unwrap();
         let save = SaveFormat::decode(&bytes).unwrap();
@@ -401,7 +401,7 @@ fn background_saves_finish_before_the_game_ends() {
             ctx.world.spawn((Health(i),));
         }
         // The job is dropped: the save is written anyway.
-        drop(ctx.storage.save_world_in_background(&ctx.world, "last").unwrap());
+        drop(ctx.save_world_in_background("last").unwrap());
     });
     let mut world = Game::new("t", 1, 1).data_dir(&dir).run_headless(0, |ctx| {
         ctx.world.reflect::<Health>();
@@ -414,12 +414,12 @@ fn background_saves_finish_before_the_game_ends() {
 #[test]
 fn a_background_save_without_storage_or_with_a_bad_slot_fails_at_once() {
     Game::new("t", 1, 1).run_headless(0, |ctx| {
-        let err = ctx.storage.save_world_in_background(&ctx.world, "a").unwrap_err();
+        let err = ctx.save_world_in_background("a").unwrap_err();
         assert_eq!(err.kind(), ErrorKind::Unsupported);
     });
     let dir = temp_dir("background-bad-slot");
     Game::new("t", 1, 1).data_dir(&dir).run_headless(0, |ctx| {
-        let err = ctx.storage.save_world_in_background(&ctx.world, "a/b").unwrap_err();
+        let err = ctx.save_world_in_background("a/b").unwrap_err();
         assert_eq!(err.kind(), ErrorKind::Invalid);
         assert!(!ctx.storage.is_saving());
     });
@@ -435,9 +435,9 @@ fn a_game_that_dropped_the_job_still_learns_that_its_background_save_failed() {
     Game::new("t", 1, 1).data_dir(&dir).run_headless(0, |ctx| {
         assert!(ctx.storage.take_write_errors().is_empty());
         for _ in 0..2 {
-            ctx.storage.save_world_in_background(&ctx.world, "a").unwrap();
+            ctx.save_world_in_background("a").unwrap();
         }
-        ctx.storage.save_world_by_region(&ctx.world, "b").unwrap();
+        ctx.save_world_by_region("b").unwrap();
         ctx.storage.finish_saves();
         assert!(!ctx.storage.is_saving());
         let errors = ctx.storage.take_write_errors();
@@ -449,7 +449,7 @@ fn a_game_that_dropped_the_job_still_learns_that_its_background_save_failed() {
         assert!(ctx.storage.take_write_errors().is_empty(), "each is told once");
 
         std::fs::remove_file(dir.join("saves")).unwrap();
-        ctx.storage.save_world_in_background(&ctx.world, "a").unwrap();
+        ctx.save_world_in_background("a").unwrap();
         ctx.storage.finish_saves();
         assert!(ctx.storage.take_write_errors().is_empty(), "this one was kept");
     });
@@ -473,10 +473,10 @@ fn finish_saves_waits_for_saves_of_different_slots_and_both_files_load_back() {
         for i in 0..3000 {
             ctx.world.spawn((Health(i),));
         }
-        ctx.storage.save_world_in_background(&ctx.world, "big").unwrap();
+        ctx.save_world_in_background("big").unwrap();
         ctx.world.clear();
         ctx.world.spawn((Health(-7),));
-        ctx.storage.save_world_in_background(&ctx.world, "small").unwrap();
+        ctx.save_world_in_background("small").unwrap();
         ctx.storage.finish_saves();
         assert!(!ctx.storage.is_saving(), "nothing is left in flight");
         assert_eq!(entities_on_disk(&dir, "big"), Some(3000), "the first slot is on disk");
@@ -503,11 +503,11 @@ fn finish_saves_leaves_the_last_of_several_saves_to_one_slot_on_disk() {
             ctx.world.spawn((Health(i),));
         }
         for _ in 0..3 {
-            ctx.storage.save_world_in_background(&ctx.world, "slot").unwrap();
+            ctx.save_world_in_background("slot").unwrap();
         }
         ctx.world.clear();
         ctx.world.spawn((Health(-1),));
-        ctx.storage.save_world_in_background(&ctx.world, "slot").unwrap();
+        ctx.save_world_in_background("slot").unwrap();
         ctx.storage.finish_saves();
         assert!(!ctx.storage.is_saving());
         assert_eq!(entities_on_disk(&dir, "slot"), Some(1), "the file holds the last save");

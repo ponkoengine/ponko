@@ -52,7 +52,7 @@
 //!
 //! # Large worlds
 //!
-//! [`save_world_in_background`](Storage::save_world_in_background) takes the
+//! [`save_world_in_background`](crate::ctx::Ctx::save_world_in_background) takes the
 //! world's save on the game's thread and encodes and writes it on a
 //! [`Job`] thread, and [`set_save_format`](Storage::set_save_format) with
 //! [`SaveFormat::Binary`] writes slots in a compact binary encoding of the
@@ -77,7 +77,7 @@ const BACKUP: &str = ".bak";
 /// Added to a file's name while its backup is copied, where a file can't
 /// have two names.
 const BACKUP_TEMP: &str = ".bak.tmp";
-/// Where [`Storage::save_world`] keeps its slots.
+/// Where [`Ctx::save_world`](crate::ctx::Ctx::save_world) keeps its slots.
 const SLOTS: &str = "saves/";
 
 /// The player's own files: saves, settings, anything the game keeps between
@@ -100,7 +100,7 @@ const SLOTS: &str = "saves/";
 #[derive(Debug, Default)]
 pub struct Storage {
     backend: Backend,
-    /// The format [`save_world`](Self::save_world) writes slots in.
+    /// The format [`save_world`](crate::ctx::Ctx::save_world) writes slots in.
     format: SaveFormat,
     /// Background saves not written yet.
     queue: SaveQueue,
@@ -268,7 +268,7 @@ impl Storage {
     }
 
     /// Whether writes are still on their way to the disk: while a
-    /// [`save_world_in_background`](Self::save_world_in_background) hasn't
+    /// [`save_world_in_background`](crate::ctx::Ctx::save_world_in_background) hasn't
     /// written its file yet, and on the web while the browser hasn't
     /// confirmed every stored change (a tab closed then may lose the last
     /// one, never half of it). [`write`](Self::write) itself returns once the
@@ -300,8 +300,8 @@ impl Storage {
 
     /// The writes that failed after their call returned, since the last time
     /// this was asked: a
-    /// [`save_world_in_background`](Self::save_world_in_background) or
-    /// [`save_world_by_region`](Self::save_world_by_region) whose job
+    /// [`save_world_in_background`](crate::ctx::Ctx::save_world_in_background) or
+    /// [`save_world_by_region`](crate::ctx::Ctx::save_world_by_region) whose job
     /// failed, and on the web any write, delete or save the browser rejected
     /// later (usually because the site's storage is full). Each error's
     /// [`path`](Error::path) names the file (`saves/<slot>.` and more for a
@@ -569,33 +569,8 @@ impl Storage {
         })
     }
 
-    /// Saves the world's reflected components and resources (as
-    /// [`WorldReflect::save`](crate::reflect::WorldReflect::save) and
-    /// [`save_scene`](crate::assets::Assets::save_scene) do) in the save slot
-    /// `slot`, the file `saves/<slot>.json`; [`Ctx::load_world`](crate::ctx::Ctx::load_world)
-    /// reads it back. Safe against crashes, like [`write`](Self::write).
-    ///
-    /// ```
-    /// use ponko::prelude::*;
-    /// # let dir = std::env::temp_dir().join(format!("ponko-doc-slots-{}", std::process::id()));
-    /// Game::new("Crabs", 800, 600).data_dir(&dir).run_headless(0, |ctx| {
-    ///     ctx.world.spawn((ponko::d2::Transform::at(vec2(1.0, 2.0)),));
-    ///     ctx.storage.save_world(&ctx.world, "slot1").unwrap();
-    ///     assert_eq!(ctx.storage.world_slots().unwrap(), ["slot1"]);
-    ///     ctx.load_world("slot1").unwrap();
-    /// });
-    /// # let _ = std::fs::remove_dir_all(dir);
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// As `write`, and [`ErrorKind::Invalid`] for a slot name that isn't one
-    /// part of a file name (no `/`). [`ErrorKind::Json`], naming the
-    /// component and its entity (or the resource), if a value can't be
-    /// saved ([`ReflectError::NotSaveable`](crate::reflect::ReflectError::NotSaveable)):
-    /// a save is never missing something silently. The slot keeps what it
-    /// had on any error.
-    pub fn save_world(&mut self, world: &ponko_ecs::World, slot: &str) -> Result<(), Error> {
+    /// The work of [`Ctx::save_world`](crate::ctx::Ctx::save_world).
+    pub(crate) fn save_world(&mut self, world: &ponko_ecs::World, slot: &str) -> Result<(), Error> {
         let (file, other) = self.slot_files(slot)?;
         let save = crate::reflect::WorldReflect::save(world)?;
         let folder = regions::folder_of_file(&file);
@@ -603,54 +578,8 @@ impl Storage {
         self.backend.write_slot(&file, &other, &self.format.encode(&save))
     }
 
-    /// [`save_world`](Self::save_world), with only a copy of the world's
-    /// reflected components taken on this thread (a [`WorldCapture`]):
-    /// making the save from it, encoding it and writing the file happen on
-    /// a [`Job`] thread, so a large world stops the game for a copy of its
-    /// values, not for the save. The save holds the world as it is at the
-    /// call; the game can change it right away.
-    ///
-    /// The copy's memory (about the size of the reflected components'
-    /// values) is kept for the next background save, which reuses it.
-    /// Reflected components that aren't `Clone` can't be copied: with one
-    /// of those, the save itself is made on this thread, as
-    /// [`WorldCapture::uncopied`] explains.
-    ///
-    /// Storage behaves as if the save were written at the call: background
-    /// saves are written in the order they were made, and a call that touches
-    /// a slot still being written ([`read`](Self::read), [`write`](Self::write),
-    /// [`Ctx::load_world`](crate::ctx::Ctx::load_world), [`list`](Self::list),
-    /// ...) waits for it first. [`is_saving`](Self::is_saving) is `true`
-    /// until the file is written, [`finish_saves`](Self::finish_saves) waits
-    /// for every one, and so does dropping the storage when the game ends.
-    /// The returned job says how the write went (keep it to find out; the
-    /// save is written either way), or ask
-    /// [`take_write_errors`](Self::take_write_errors) for every save that
-    /// failed. On the web the save is handed to the browser before this
-    /// returns, on the page's thread, which the browser's storage belongs to
-    /// (in a build with threads too): the job is done then, and only
-    /// `take_write_errors` tells whether the browser kept it.
-    ///
-    /// ```
-    /// use ponko::prelude::*;
-    /// # let dir = std::env::temp_dir().join(format!("ponko-doc-bg-save-{}", std::process::id()));
-    /// Game::new("Crabs", 800, 600).data_dir(&dir).run_headless(0, |ctx| {
-    ///     ctx.world.spawn((ponko::d2::Transform::at(vec2(1.0, 2.0)),));
-    ///     let mut job = ctx.storage.save_world_in_background(&ctx.world, "slot1").unwrap();
-    ///     // Each frame, until it's written:
-    ///     while !job.is_done() {}
-    ///     job.take().unwrap().expect("written");
-    ///     ctx.load_world("slot1").unwrap();
-    /// });
-    /// # let _ = std::fs::remove_dir_all(dir);
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// Before anything is saved: [`ErrorKind::Invalid`] for a bad slot
-    /// name, [`ErrorKind::Unsupported`] when storage is off. The job's result
-    /// has the other errors of [`save_world`](Self::save_world).
-    pub fn save_world_in_background(
+    /// The work of [`Ctx::save_world_in_background`](crate::ctx::Ctx::save_world_in_background).
+    pub(crate) fn save_world_in_background(
         &mut self,
         world: &ponko_ecs::World,
         slot: &str,
@@ -680,60 +609,16 @@ impl Storage {
         }))
     }
 
-    /// Waits until every [`save_world_in_background`](Self::save_world_in_background)
-    /// and [`save_world_by_region`](Self::save_world_by_region) is written:
+    /// Waits until every [`save_world_in_background`](crate::ctx::Ctx::save_world_in_background)
+    /// and [`save_world_by_region`](crate::ctx::Ctx::save_world_by_region) is written:
     /// before quitting to the desktop, or in tests. Returns at once when
     /// none is on its way.
     pub fn finish_saves(&self) {
         self.queue.wait_for(|_| true);
     }
 
-    /// Saves the world in the save slot `slot` region by region, in the
-    /// background: for a large world of which little changes between
-    /// autosaves. Like [`save_world_in_background`](Self::save_world_in_background),
-    /// only a copy of the world's reflected components is taken on this
-    /// thread; a job makes the save from it and writes it.
-    ///
-    /// The slot is a folder, `saves/<slot>.regions/`, with one file per
-    /// region: the entities with the same [`SaveRegion`] key together, and
-    /// those without one with the world's resources. A region whose content
-    /// is the same as at the slot's last save isn't written again, nor is a
-    /// [section](Self::add_save_section) whose bytes are; a manifest names
-    /// the files. The manifest is written last, safely, so a crash part way
-    /// leaves the slot as it was saved before. [`Ctx::load_world`](crate::ctx::Ctx::load_world)
-    /// reads the slot back, sections included; [`world_slots`](Self::world_slots)
-    /// lists it and [`delete_world`](Self::delete_world) deletes it. The
-    /// regions are written in the [save format](Self::set_save_format).
-    ///
-    /// ```
-    /// use ponko::prelude::*;
-    /// use ponko::reflect::SaveFormat;
-    /// use ponko::storage::SaveRegion;
-    /// # let dir = std::env::temp_dir().join(format!("ponko-doc-regions-{}", std::process::id()));
-    /// Game::new("Crabs", 800, 600).data_dir(&dir).run_headless(0, |ctx| {
-    ///     ctx.storage.set_save_format(SaveFormat::Binary);
-    ///     for chunk in 0..4 {
-    ///         ctx.world.spawn((ponko::d2::Transform::default(), SaveRegion(chunk)));
-    ///     }
-    ///     let first = ctx.storage.save_world_by_region(&ctx.world, "world").unwrap().wait().unwrap();
-    ///     assert_eq!((first.regions, first.regions_written), (5, 5)); // 4 chunks, and the rest
-    ///
-    ///     // One chunk changes; the next autosave writes only that one.
-    ///     let mut q = ctx.world.query::<(&mut ponko::d2::Transform, &SaveRegion)>();
-    ///     q.for_each(|(t, r)| if r.0 == 2 { t.position.x += 1.0 });
-    ///     let next = ctx.storage.save_world_by_region(&ctx.world, "world").unwrap().wait().unwrap();
-    ///     assert_eq!(next.regions_written, 1);
-    ///     ctx.load_world("world").unwrap();
-    /// });
-    /// # let _ = std::fs::remove_dir_all(dir);
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// Before anything is saved: [`ErrorKind::Invalid`] for a bad slot
-    /// name, [`ErrorKind::Unsupported`] when storage is off. The job's
-    /// result has the other errors of [`save_world`](Self::save_world).
-    pub fn save_world_by_region(
+    /// The work of [`Ctx::save_world_by_region`](crate::ctx::Ctx::save_world_by_region).
+    pub(crate) fn save_world_by_region(
         &mut self,
         world: &ponko_ecs::World,
         slot: &str,
@@ -742,7 +627,7 @@ impl Storage {
     }
 
     /// Saves `section` beside the world in every
-    /// [`save_world_by_region`](Self::save_world_by_region) from now on,
+    /// [`save_world_by_region`](crate::ctx::Ctx::save_world_by_region) from now on,
     /// under `name`, and restores it when such a slot is loaded: for large
     /// state the game keeps outside the ECS ([`SaveSection`] has an
     /// example). A section of the same name is replaced.
@@ -775,7 +660,7 @@ impl Storage {
     /// Game::new("Crabs", 800, 600).data_dir(&dir).run_headless(0, |ctx| {
     ///     ctx.storage.set_save_format(SaveFormat::Binary);
     ///     ctx.world.spawn((ponko::d2::Transform::at(vec2(1.0, 2.0)),));
-    ///     ctx.storage.save_world(&ctx.world, "slot1").unwrap();
+    ///     ctx.save_world("slot1").unwrap();
     ///     assert!(ctx.storage.exists("saves/slot1.save"));
     ///     ctx.load_world("slot1").unwrap();
     /// });
@@ -800,7 +685,7 @@ impl Storage {
         Ok((slot_file(slot, self.format)?, slot_file(slot, other)?))
     }
 
-    /// The save slots [`save_world`](Self::save_world) wrote (in either
+    /// The save slots [`save_world`](crate::ctx::Ctx::save_world) wrote (in either
     /// format), sorted.
     ///
     /// # Errors
@@ -830,7 +715,7 @@ impl Storage {
     }
 
     /// Deletes the save slot `slot` (in either format, or a
-    /// [region save](Self::save_world_by_region)) and its backup.
+    /// [region save](crate::ctx::Ctx::save_world_by_region)) and its backup.
     ///
     /// # Errors
     ///
@@ -848,8 +733,138 @@ impl Storage {
 }
 
 impl crate::ctx::Ctx {
+    /// Saves the world's reflected components and resources (as
+    /// [`WorldReflect::save`](crate::reflect::WorldReflect::save) and
+    /// [`save_scene`](Self::save_scene) do) in the save slot
+    /// `slot`, the file `saves/<slot>.json`; [`Ctx::load_world`](Self::load_world)
+    /// reads it back. Safe against crashes, like [`write`](Storage::write).
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// # let dir = std::env::temp_dir().join(format!("ponko-doc-slots-{}", std::process::id()));
+    /// Game::new("Crabs", 800, 600).data_dir(&dir).run_headless(0, |ctx| {
+    ///     ctx.world.spawn((ponko::d2::Transform::at(vec2(1.0, 2.0)),));
+    ///     ctx.save_world("slot1").unwrap();
+    ///     assert_eq!(ctx.storage.world_slots().unwrap(), ["slot1"]);
+    ///     ctx.load_world("slot1").unwrap();
+    /// });
+    /// # let _ = std::fs::remove_dir_all(dir);
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// As `write`, and [`ErrorKind::Invalid`] for a slot name that isn't one
+    /// part of a file name (no `/`). [`ErrorKind::Json`], naming the
+    /// component and its entity (or the resource), if a value can't be
+    /// saved ([`ReflectError::NotSaveable`](crate::reflect::ReflectError::NotSaveable)):
+    /// a save is never missing something silently. The slot keeps what it
+    /// had on any error.
+    pub fn save_world(&mut self, slot: &str) -> Result<(), Error> {
+        self.storage.save_world(&self.world, slot)
+    }
+
+    /// [`save_world`](Self::save_world), with only a copy of the world's
+    /// reflected components taken on this thread (a [`WorldCapture`]):
+    /// making the save from it, encoding it and writing the file happen on
+    /// a [`Job`] thread, so a large world stops the game for a copy of its
+    /// values, not for the save. The save holds the world as it is at the
+    /// call; the game can change it right away.
+    ///
+    /// The copy's memory (about the size of the reflected components'
+    /// values) is kept for the next background save, which reuses it.
+    /// Reflected components that aren't `Clone` can't be copied: with one
+    /// of those, the save itself is made on this thread, as
+    /// [`WorldCapture::uncopied`] explains.
+    ///
+    /// Storage behaves as if the save were written at the call: background
+    /// saves are written in the order they were made, and a call that touches
+    /// a slot still being written ([`read`](Storage::read), [`write`](Storage::write),
+    /// [`Ctx::load_world`](Self::load_world), [`list`](Storage::list),
+    /// ...) waits for it first. [`is_saving`](Storage::is_saving) is `true`
+    /// until the file is written, [`finish_saves`](Storage::finish_saves) waits
+    /// for every one, and so does dropping the storage when the game ends.
+    /// The returned job says how the write went (keep it to find out; the
+    /// save is written either way), or ask
+    /// [`take_write_errors`](Storage::take_write_errors) for every save that
+    /// failed. On the web the save is handed to the browser before this
+    /// returns, on the page's thread, which the browser's storage belongs to
+    /// (in a build with threads too): the job is done then, and only
+    /// `take_write_errors` tells whether the browser kept it.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// # let dir = std::env::temp_dir().join(format!("ponko-doc-bg-save-{}", std::process::id()));
+    /// Game::new("Crabs", 800, 600).data_dir(&dir).run_headless(0, |ctx| {
+    ///     ctx.world.spawn((ponko::d2::Transform::at(vec2(1.0, 2.0)),));
+    ///     let mut job = ctx.save_world_in_background("slot1").unwrap();
+    ///     // Each frame, until it's written:
+    ///     while !job.is_done() {}
+    ///     job.take().unwrap().expect("written");
+    ///     ctx.load_world("slot1").unwrap();
+    /// });
+    /// # let _ = std::fs::remove_dir_all(dir);
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Before anything is saved: [`ErrorKind::Invalid`] for a bad slot
+    /// name, [`ErrorKind::Unsupported`] when storage is off. The job's result
+    /// has the other errors of [`save_world`](Self::save_world).
+    pub fn save_world_in_background(&mut self, slot: &str) -> Result<Job<Result<(), Error>>, Error> {
+        self.storage.save_world_in_background(&self.world, slot)
+    }
+
+    /// Saves the world in the save slot `slot` region by region, in the
+    /// background: for a large world of which little changes between
+    /// autosaves. Like [`save_world_in_background`](Self::save_world_in_background),
+    /// only a copy of the world's reflected components is taken on this
+    /// thread; a job makes the save from it and writes it.
+    ///
+    /// The slot is a folder, `saves/<slot>.regions/`, with one file per
+    /// region: the entities with the same [`SaveRegion`] key together, and
+    /// those without one with the world's resources. A region whose content
+    /// is the same as at the slot's last save isn't written again, nor is a
+    /// [section](Storage::add_save_section) whose bytes are; a manifest names
+    /// the files. The manifest is written last, safely, so a crash part way
+    /// leaves the slot as it was saved before. [`Ctx::load_world`](Self::load_world)
+    /// reads the slot back, sections included; [`world_slots`](Storage::world_slots)
+    /// lists it and [`delete_world`](Storage::delete_world) deletes it. The
+    /// regions are written in the [save format](Storage::set_save_format).
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::reflect::SaveFormat;
+    /// use ponko::storage::SaveRegion;
+    /// # let dir = std::env::temp_dir().join(format!("ponko-doc-regions-{}", std::process::id()));
+    /// Game::new("Crabs", 800, 600).data_dir(&dir).run_headless(0, |ctx| {
+    ///     ctx.storage.set_save_format(SaveFormat::Binary);
+    ///     for chunk in 0..4 {
+    ///         ctx.world.spawn((ponko::d2::Transform::default(), SaveRegion(chunk)));
+    ///     }
+    ///     let first = ctx.save_world_by_region("world").unwrap().wait().unwrap();
+    ///     assert_eq!((first.regions, first.regions_written), (5, 5)); // 4 chunks, and the rest
+    ///
+    ///     // One chunk changes; the next autosave writes only that one.
+    ///     let mut q = ctx.world.query::<(&mut ponko::d2::Transform, &SaveRegion)>();
+    ///     q.for_each(|(t, r)| if r.0 == 2 { t.position.x += 1.0 });
+    ///     let next = ctx.save_world_by_region("world").unwrap().wait().unwrap();
+    ///     assert_eq!(next.regions_written, 1);
+    ///     ctx.load_world("world").unwrap();
+    /// });
+    /// # let _ = std::fs::remove_dir_all(dir);
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Before anything is saved: [`ErrorKind::Invalid`] for a bad slot
+    /// name, [`ErrorKind::Unsupported`] when storage is off. The job's
+    /// result has the other errors of [`save_world`](Self::save_world).
+    pub fn save_world_by_region(&mut self, slot: &str) -> Result<Job<Result<RegionSaveStats, Error>>, Error> {
+        self.storage.save_world_by_region(&self.world, slot)
+    }
+
     /// Replaces the world with the save slot `slot` written by
-    /// [`Storage::save_world`]: the same load as
+    /// [`Ctx::save_world`](crate::ctx::Ctx::save_world): the same load as
     /// [`load_scene`](Self::load_scene) (its table says what is replaced and
     /// what is kept), from the player's storage instead of the assets.
     ///
@@ -916,7 +931,7 @@ impl crate::ctx::Ctx {
 
 impl crate::ctx::Ctx {
     /// [`load_world`](Self::load_world) of a region slot
-    /// ([`Storage::save_world_by_region`]): its regions as one world, then
+    /// ([`Ctx::save_world_by_region`](crate::ctx::Ctx::save_world_by_region)): its regions as one world, then
     /// its sections.
     fn load_region_world(&mut self, slot: &str, loaded: &regions::Loaded) -> Result<(), Error> {
         let which = regions::describe(slot);
@@ -974,7 +989,7 @@ fn lock_spare(spare: &Mutex<Option<WorldCapture>>) -> std::sync::MutexGuard<'_, 
 fn no_such_slot(slot: &str, file: &str, storage: &Storage) -> Error {
     let slots = storage.world_slots().unwrap_or_default();
     let there = if slots.is_empty() {
-        "no slot has been saved yet; save one with `Storage::save_world`".to_string()
+        "no slot has been saved yet; save one with `Ctx::save_world`".to_string()
     } else {
         format!("saved slots: {}", slots.join(", "))
     };

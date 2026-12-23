@@ -165,7 +165,7 @@ A scene and a save slot are the same format; a prefab is another. Giving one
 to the other's loader says what the file is and which call reads it:
 
 ```text
-ponko: levels/crab.json: not a world save (expected "format": "ponko-world"): it is a prefab: spawn it with `ctx.spawn_prefab` instead. A scene or save slot is written by `save_scene`, `Storage::save_world` or the editor
+ponko: levels/crab.json: not a world save (expected "format": "ponko-world"): it is a prefab: spawn it with `ctx.spawn_prefab` instead. A scene or save slot is written by `save_scene`, `Ctx::save_world` or the editor
 ponko: levels/one.json: not a prefab (expected "format": "ponko-prefab"): it is a scene or save: load it with `ctx.load_scene`, or `Ctx::load_world` for a save slot. A prefab is written by `save_prefab` or the editor
 ```
 

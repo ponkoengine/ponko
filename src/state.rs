@@ -18,7 +18,7 @@
 //!   saves and lockstep checksums carry it); a game can have several.
 //! - **The state is a resource**, [`State<S>`]: the current state, the
 //!   states it was pushed over, and the change asked for. It is reflected,
-//!   so world saves ([`Storage::save_world`](crate::storage::Storage::save_world)),
+//!   so world saves ([`Ctx::save_world`](crate::ctx::Ctx::save_world)),
 //!   tools and the lockstep checksum see it like any reflected resource,
 //!   and loading a save brings the state back with the world.
 //! - **Changes are requests**: [`State::set`], [`State::push`] and

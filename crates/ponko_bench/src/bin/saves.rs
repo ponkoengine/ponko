@@ -14,7 +14,6 @@ use std::time::{Duration, Instant};
 
 use ponko::prelude::*;
 use ponko::reflect::SaveFormat;
-use ponko::storage::Storage;
 use serde::{Deserialize, Serialize};
 
 const RUNS: usize = 3;
@@ -78,6 +77,43 @@ fn mib(bytes: usize) -> f64 {
     bytes as f64 / (1024.0 * 1024.0)
 }
 
+/// Times the saves of `w` in slot "slot" under `dir`, in a headless game's
+/// `Ctx`. Gives the world back, and the sizes of the JSON and binary files.
+fn save_slots(w: World, dir: &std::path::Path, one_thread: &rayon::ThreadPool) -> (World, [usize; 2]) {
+    let mut sizes = [0; 2];
+    let w = Game::new("saves", 1, 1).data_dir(dir).run_headless(0, |ctx| {
+        ctx.world = w;
+        let (m, f, ()) = time(|| {
+            one_thread.install(|| ctx.save_world("slot")).expect("saved");
+        });
+        row("before: save_world, JSON, game thread blocked", (m, f));
+        let json_size = std::fs::metadata(dir.join("saves/slot.json")).expect("written").len() as usize;
+
+        ctx.storage.set_save_format(SaveFormat::Binary);
+        let (m, f, ()) = time(|| ctx.save_world("slot").expect("saved"));
+        row("save_world, binary, game thread blocked", (m, f));
+        // The call is the game's pause; the job then encodes and writes.
+        let (mut calls, mut written) = (Vec::with_capacity(RUNS), Vec::with_capacity(RUNS));
+        for _ in 0..RUNS {
+            let start = Instant::now();
+            let job = ctx.save_world_in_background("slot").expect("started");
+            calls.push(start.elapsed());
+            job.wait().expect("written");
+            written.push(start.elapsed());
+        }
+        calls.sort();
+        written.sort();
+        row(
+            "after: save_world_in_background, binary, game thread",
+            (calls[RUNS / 2], calls[0]),
+        );
+        row("after: ... until the file is written", (written[RUNS / 2], written[0]));
+        let binary_size = std::fs::metadata(dir.join("saves/slot.save")).expect("written").len() as usize;
+        sizes = [json_size, binary_size];
+    });
+    (w, sizes)
+}
+
 fn main() {
     let n: usize = std::env::args()
         .nth(1)
@@ -86,7 +122,7 @@ fn main() {
     let _ = std::fs::remove_dir_all(&dir);
     let threads = rayon::current_num_threads();
     println!("{n} entities, {threads} threads, {RUNS} runs each\n");
-    let mut w = world(n);
+    let w = world(n);
     let one_thread = rayon::ThreadPoolBuilder::new().num_threads(1).build().expect("pool");
 
     // The parts.
@@ -109,33 +145,7 @@ fn main() {
     // Saving a slot, as a game does. Before: JSON, on the game's thread,
     // with the snapshot on one thread (the code before the binary format).
     println!();
-    let mut storage = Storage::in_folder(&dir);
-    let (m, f, ()) = time(|| {
-        one_thread.install(|| storage.save_world(&w, "slot")).expect("saved");
-    });
-    row("before: save_world, JSON, game thread blocked", (m, f));
-    let json_size = std::fs::metadata(dir.join("saves/slot.json")).expect("written").len() as usize;
-
-    storage.set_save_format(SaveFormat::Binary);
-    let (m, f, ()) = time(|| storage.save_world(&w, "slot").expect("saved"));
-    row("save_world, binary, game thread blocked", (m, f));
-    // The call is the game's pause; the job then encodes and writes.
-    let (mut calls, mut written) = (Vec::with_capacity(RUNS), Vec::with_capacity(RUNS));
-    for _ in 0..RUNS {
-        let start = Instant::now();
-        let job = storage.save_world_in_background(&w, "slot").expect("started");
-        calls.push(start.elapsed());
-        job.wait().expect("written");
-        written.push(start.elapsed());
-    }
-    calls.sort();
-    written.sort();
-    row(
-        "after: save_world_in_background, binary, game thread",
-        (calls[RUNS / 2], calls[0]),
-    );
-    row("after: ... until the file is written", (written[RUNS / 2], written[0]));
-    let binary_size = std::fs::metadata(dir.join("saves/slot.save")).expect("written").len() as usize;
+    let (mut w, [json_size, binary_size]) = save_slots(w, &dir, &one_thread);
 
     // Loading a slot: the file's bytes, decoding, and World::load.
     println!();

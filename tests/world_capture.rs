@@ -190,7 +190,7 @@ fn a_background_save_taken_while_systems_mutate_loads_as_its_tick() {
                 ctx.storage.set_save_format(SaveFormat::Binary);
                 // The state at this tick, taken with the game paused.
                 *r.lock().unwrap() = Some((world_hash(&ctx.world), ctx.world.save().unwrap()));
-                *j.lock().unwrap() = Some(ctx.storage.save_world_in_background(&ctx.world, "slot").unwrap());
+                *j.lock().unwrap() = Some(ctx.save_world_in_background("slot").unwrap());
             }
         })
         .run_headless(40, |ctx| {

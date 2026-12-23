@@ -44,8 +44,11 @@ Every call is spelled on its service: `ctx.time.dt()`,
 
 A few more methods stay on `Ctx` because they use several areas at once:
 `ctx.free(handle)`, `ctx.is_live(handle)` and `ctx.live_counts()` (see
-[Handles](handles.md)), `ctx.load_scene(name)` and `ctx.spawn_prefab(name, at)`
-(the world, textures and sounds together, see [Scenes and prefabs](scenes.md)),
+[Handles](handles.md)), `ctx.load_scene(name)`, `ctx.save_scene(name)`, `ctx.spawn_prefab(name, at)`
+and `ctx.save_prefab(entity, name)` (the world, textures and sounds together,
+see [Scenes and prefabs](scenes.md)), `ctx.save_world(slot)` and
+`ctx.load_world(slot)` (the world and the player's storage, see
+[Saves and settings](storage.md)),
 `ctx.random()`, `ctx.mouse_world()`, `ctx.window_size()` and the ragdoll calls.
 Asset loading, streaming and residency are all on `ctx.gfx` (see
 [Streaming and residency](streaming.md)). Only `ctx.finish_uploads()`, for
@@ -157,7 +160,7 @@ changed, because the field now says the area:
 | `ctx.ui_wants_keyboard()`, `ctx.set_ui_pointer_ray(ray)` | `ctx.ui.wants_keyboard()`, `ctx.ui.set_pointer_ray(ray)` |
 | `ctx.add_asset_source`, `ctx.load_asset_with` | `ctx.assets.add_source`, `ctx.assets.load_with` |
 | `ctx.load_resource::<R>(path)` and the `load_*_json` calls | `ctx.assets.load_resource::<R>(&mut ctx.world, path)`, ... |
-| `ctx.save_scene(path)`, `ctx.save_prefab(entity, path)` | `ctx.assets.save_scene(&ctx.world, path)`, `ctx.assets.save_prefab(&ctx.world, entity, path)` |
+| `ctx.save_scene(path)`, `ctx.save_prefab(entity, path)` | `ctx.save_scene(path)`, `ctx.save_prefab(entity, path)` |
 | `ctx.set_perf_hud`, `ctx.perf_hud`, `ctx.perf_report` | `ctx.perf.set_hud`, `ctx.perf.hud`, `ctx.perf.report` |
 | `ctx.profile(name, \|ctx\| ...)` | `let _timing = ctx.perf.scope(name);` |
 

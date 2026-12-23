@@ -1,4 +1,4 @@
-//! Region saves ([`Storage::save_world_by_region`]): a world saved as one
+//! Region saves ([`Ctx::save_world_by_region`](crate::ctx::Ctx::save_world_by_region)): a world saved as one
 //! file per region and per section, with a manifest naming them, so an
 //! autosave of a large world where little changed writes little.
 //!
@@ -39,7 +39,7 @@ use crate::error::{Error, ErrorKind};
 use crate::reflect::SaveFormat;
 use crate::streaming::Job;
 
-/// The region an entity is saved in by [`Storage::save_world_by_region`]:
+/// The region an entity is saved in by [`Ctx::save_world_by_region`](crate::ctx::Ctx::save_world_by_region):
 /// a key of the game's choosing, such as a map chunk's coordinates packed
 /// into a number. Entities without one are saved with the world's
 /// resources. Reflected in every game (as `"SaveRegion"`), so it is saved
@@ -61,7 +61,7 @@ pub struct SaveRegion(pub u64);
 pub type SectionWriter = Box<dyn FnOnce(&mut Vec<u8>) + Send>;
 
 /// Large state a game keeps outside the ECS (in a resource, or behind a
-/// shared handle), saved by [`Storage::save_world_by_region`] in the same
+/// shared handle), saved by [`Ctx::save_world_by_region`](crate::ctx::Ctx::save_world_by_region) in the same
 /// capture as the world: taken at the same moment, written on another
 /// thread, skipped when its bytes didn't change. Give it with
 /// [`Storage::add_save_section`].
@@ -115,7 +115,7 @@ pub trait SaveSection: Send + Sync + 'static {
     fn restore(&self, world: &mut World, bytes: &[u8]) -> Result<(), String>;
 }
 
-/// What a [`Storage::save_world_by_region`] wrote.
+/// What a [`Ctx::save_world_by_region`](crate::ctx::Ctx::save_world_by_region) wrote.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct RegionSaveStats {
@@ -460,7 +460,7 @@ pub(super) fn check_section_name(name: &str) -> Result<(), Error> {
 }
 
 /// Starts a region save of `world` into `slot` (see
-/// [`Storage::save_world_by_region`]), failing after `crash_after` files
+/// [`Ctx::save_world_by_region`](crate::ctx::Ctx::save_world_by_region)), failing after `crash_after` files
 /// in tests.
 pub(super) fn start(
     storage: &mut Storage,

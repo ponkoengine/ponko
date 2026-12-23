@@ -534,7 +534,7 @@ fn the_state_is_saved_and_loaded_with_the_world() {
         .sim_system(at_tick(0, |ctx| ctx.push_state(Screen::Paused)))
         .sim_system(at_tick(1, |ctx| {
             ctx.set_state(Screen::Title); // asked for, not applied yet
-            ctx.storage.save_world(&ctx.world, "slot").unwrap();
+            ctx.save_world("slot").unwrap();
         }))
         .run_headless(3, |_| {});
     assert_eq!(world.resource::<State<Screen>>().get(), &Screen::Title);

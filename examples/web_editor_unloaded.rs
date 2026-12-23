@@ -53,7 +53,7 @@ fn main() {
             // A broken copy of the post's file, kept in the browser: the
             // editor reads it instead of the build's when it opens the scene.
             if cfg!(target_arch = "wasm32") {
-                ctx.assets.save_scene(&ctx.world, POSTS)?;
+                ctx.save_scene(POSTS)?;
             }
             ctx.world.insert_resource(Fixture { smoke, failed: false });
             Ok(())

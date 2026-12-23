@@ -163,7 +163,7 @@ fn prefab_3d_placement_preserves_identity_rotation_scale_and_saved_names() {
             ..Default::default()
         };
         let e = ctx.world.spawn((source,));
-        ctx.assets.save_prefab(&ctx.world, e, file.name()).unwrap();
+        ctx.save_prefab(e, file.name()).unwrap();
         let at = Transform::at(vec3(4.0, 5.0, 6.0)).rotated(Quat::from_rotation_y(0.5));
         let placed = ctx.spawn_prefab(file.name(), at).unwrap();
         assert_eq!(ctx.world.get::<Transform>(placed), Some(&at));
@@ -188,7 +188,7 @@ fn prefab_2d_transform_placement_sets_rotation_and_scale_as_well_as_position() {
     Game::new("prefab", 1, 1).run_headless(0, |ctx| {
         let source = Transform::at(vec2(1.0, 2.0)).rotated(0.25);
         let e = ctx.world.spawn((source,));
-        ctx.assets.save_prefab(&ctx.world, e, file.name()).unwrap();
+        ctx.save_prefab(e, file.name()).unwrap();
         let position = ctx.spawn_prefab(file.name(), vec2(3.0, 4.0)).unwrap();
         assert_eq!(ctx.world.get::<Transform>(position).unwrap().rotation, source.rotation);
         let at = Transform {
