@@ -137,6 +137,8 @@ pub(super) struct LayerCache {
     queue: Vec<usize>,
     head: usize,
     queued: Vec<bool>,
+    /// How many times each layer was rebuilt.
+    rebuilds: Vec<u32>,
     params: LayerParams,
     ws: Workspace,
     /// Scratch for the obstacles that touch the layer being rebuilt.
@@ -152,6 +154,7 @@ impl LayerCache {
             queue: Vec::new(),
             head: 0,
             queued: vec![false; count],
+            rebuilds: vec![0; count],
             params: LayerParams::from_settings(s),
             ws: Workspace::with_limits(Limits {
                 max_bytes: TILE_WORKING_BYTES,
@@ -170,6 +173,14 @@ impl LayerCache {
     /// Whether layer rebuilds are queued.
     pub(super) fn pending(&self) -> bool {
         self.head < self.queue.len()
+    }
+
+    /// The tiles that were rebuilt since the bake, for agents to notice.
+    pub(super) fn carved_areas(&self) -> impl Iterator<Item = Area> {
+        let rebuilt = self.layers.iter().zip(&self.rebuilds).enumerate();
+        rebuilt
+            .filter(|(_, (_, rebuilds))| **rebuilds > 0)
+            .map(|(i, (l, &rebuilds))| Area::carved(i, rebuilds, l.min, l.max))
     }
 
     /// Queues every layer whose bounds meet `[min, max]`.
@@ -206,6 +217,7 @@ impl LayerCache {
         let data = build_tile(&mut self.ws, &self.params, &l.data, &self.touching)?;
         replace_tile(mesh, &mut self.layers[i], data, true)?;
         self.queued[i] = false;
+        self.rebuilds[i] = self.rebuilds[i].wrapping_add(1).max(1);
         self.head += 1;
         if self.head == self.queue.len() {
             self.queue.clear();

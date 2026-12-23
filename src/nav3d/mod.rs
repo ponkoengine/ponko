@@ -21,15 +21,18 @@
 use crate::ctx::Ctx;
 use crate::d3::Transform as Transform3D;
 use crate::render::MeshData;
+use changes::{Area, Changes, Layout};
 use glam::{Vec2, Vec3};
 use navmesh_rs::{Limits, Workspace, bake, crowd, detour, recast, tilecache};
 use ponko_ecs::Component;
 use ponko_ecs::{Entity, World};
 use shape::Footprint;
 pub use shape::{NavConvexPolygon, NavObstacleShape};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 mod carve;
+mod changes;
 mod save;
 mod shape;
 
@@ -37,7 +40,11 @@ mod shape;
 #[doc(hidden)]
 pub use save::fuzz_navmesh;
 
-static NEXT_REVISION: AtomicU64 = AtomicU64::new(1);
+/// Numbers the meshes, so an agent notices that its route is on another one.
+static NEXT_MESH: AtomicU64 = AtomicU64::new(1);
+
+/// Search nodes and corridor polygons one path may use.
+const SEARCH_LIMIT: usize = 8192;
 
 /// World-space, counter-clockwise triangle soup; include walls and ceilings too.
 /// ```
@@ -338,7 +345,7 @@ struct PolygonBounds {
     max: Vec3,
 }
 
-/// Tiled navmesh resource. Replace it with a new bake to invalidate agent paths.
+/// Tiled navmesh resource. Replace it with a new bake and every agent plans again.
 /// Queries reject partial or truncated paths. Same ordered inputs yield the same
 /// results; the backend's `libm` feature removes platform libm differences.
 /// ```
@@ -361,13 +368,18 @@ struct NavState {
     scratch: Vec<NavObstacle3D>,
     /// Footprints of the blocking obstacles, kept to avoid reallocating.
     footprints: Vec<Footprint>,
-    revision: u64,
+    /// What the obstacles close, and what opened since an agent last looked.
+    changes: Changes,
+    /// Closed areas being gathered, kept to avoid reallocating.
+    closed: Vec<Area>,
     crowd: Option<crowd::Crowd>,
-    crowd_revision: u64,
     crowd_seen: Vec<bool>,
     crowd_owners: Vec<Option<Entity>>,
     crowd_workspace: Workspace,
     crowd_stats: NavCrowdStats,
+    /// Routes planned for agents, for the tests that count them.
+    #[cfg(test)]
+    plans: usize,
     /// [`NavMesh3D::hash_inputs`] of what this mesh was baked from.
     input_hash: u64,
     /// Present only when baked with `NavBakeSettings::carving`.
@@ -676,13 +688,15 @@ impl NavState {
             obstacles: Vec::new(),
             scratch: Vec::new(),
             footprints: Vec::new(),
-            revision: NEXT_REVISION.fetch_add(1, Ordering::Relaxed),
+            changes: Changes::new(),
+            closed: Vec::new(),
             crowd: None,
-            crowd_revision: 0,
             crowd_seen: Vec::new(),
             crowd_owners: Vec::new(),
             crowd_workspace: Workspace::new(),
             crowd_stats: NavCrowdStats::default(),
+            #[cfg(test)]
+            plans: 0,
             input_hash,
             cache,
             carved: Vec::new(),
@@ -705,42 +719,143 @@ impl NavState {
     }
 
     fn find_path(&self, from: Vec3, to: Vec3) -> Option<Vec<Vec3>> {
+        Search::new(&self.mesh, &self.settings).corners(from, to, &mut Vec::new())
+    }
+
+    fn set_obstacles(&mut self, obstacles: &[NavObstacle3D]) {
+        if self.obstacles == obstacles {
+            return;
+        }
+        self.obstacles.clear();
+        self.obstacles.extend_from_slice(obstacles);
+        self.apply_obstacles();
+    }
+    fn apply_obstacles(&mut self) {
+        let radius = self.settings.agent_radius;
+        let clearance = self.settings.agent_height;
+        // Invalid blocking obstacles fail closed: every polygon is blocked.
+        let mut everything = self.carve_failed;
+        self.footprints.clear();
+        for o in &self.obstacles {
+            if o.carve && self.cache.is_some() {
+                continue;
+            }
+            match Footprint::of(o) {
+                Some(f) => self.footprints.push(f),
+                None => everything = true,
+            }
+        }
+        self.closed.clear();
+        if let Some(cache) = &self.cache {
+            self.closed.extend(cache.carved_areas());
+        }
+        for poly in &self.polygons {
+            let lo = Vec2::new(poly.min.x, poly.min.z) - radius;
+            let hi = Vec2::new(poly.max.x, poly.max.z) + radius;
+            let blocked = everything
+                || self
+                    .footprints
+                    .iter()
+                    .any(|f| poly.max.y >= f.bottom - clearance && poly.min.y <= f.top && f.overlaps_rect(lo, hi));
+            self.mesh
+                .set_poly_flags(poly.reference, u16::from(!blocked))
+                .expect("cached polygon reference");
+            if blocked {
+                self.closed.push(Area::polygon(poly.reference, poly.min, poly.max));
+            }
+        }
+        self.changes.set(&mut self.closed);
+    }
+}
+
+/// Path searches on one mesh. They share the backend's node pool (a third of
+/// a megabyte), made for the first one: many agents may plan in one tick.
+struct Search<'a> {
+    mesh: &'a detour::NavMesh,
+    settings: &'a NavBakeSettings,
+    query: Option<detour::NavMeshQuery<'a>>,
+}
+
+impl<'a> Search<'a> {
+    fn new(mesh: &'a detour::NavMesh, settings: &'a NavBakeSettings) -> Self {
+        Self {
+            mesh,
+            settings,
+            query: None,
+        }
+    }
+
+    fn query(&mut self) -> Option<&mut detour::NavMeshQuery<'a>> {
+        if self.query.is_none() {
+            self.query = detour::NavMeshQuery::new(self.mesh, SEARCH_LIMIT).ok();
+        }
+        self.query.as_mut()
+    }
+
+    /// The polygons from `from` to `to` into `corridor`, and both ends on the
+    /// surface. Complete routes only; `corridor` is empty without one.
+    fn corridor(&mut self, from: Vec3, to: Vec3, corridor: &mut Vec<detour::PolyRef>) -> Option<([f32; 3], [f32; 3])> {
+        corridor.clear();
+        let ends = self.complete_corridor(from, to, corridor);
+        if ends.is_none() {
+            corridor.clear();
+        }
+        ends
+    }
+
+    fn complete_corridor(
+        &mut self,
+        from: Vec3,
+        to: Vec3,
+        corridor: &mut Vec<detour::PolyRef>,
+    ) -> Option<([f32; 3], [f32; 3])> {
         if !from.is_finite() || !to.is_finite() {
             return None;
         }
-        let mut query = detour::NavMeshQuery::new(&self.mesh, 8192).ok()?;
         let s = self.settings;
         let ext = [s.cell_size * 2.0, s.max_climb + s.cell_height * 2.0, s.cell_size * 2.0];
         let filter = detour::DefaultFilter::default();
+        let query = self.query()?;
         let (a, pa, _) = query.find_nearest_poly(&from.to_array(), &ext, &filter).ok()?;
         let (b, pb, _) = query.find_nearest_poly(&to.to_array(), &ext, &filter).ok()?;
         if a == 0 || b == 0 {
             return None;
         }
-        let mut path = Vec::new();
-        let status = query.find_path(a, b, &pa, &pb, &filter, &mut path, 8192).ok()?;
+        let status = query.find_path(a, b, &pa, &pb, &filter, corridor, SEARCH_LIMIT).ok()?;
         if status.has_detail(
             detour::Status::PARTIAL_RESULT | detour::Status::OUT_OF_NODES | detour::Status::BUFFER_TOO_SMALL,
-        ) || path.last() != Some(&b)
+        ) || corridor.last() != Some(&b)
         {
             return None;
         }
+        Some((pa, pb))
+    }
+
+    /// The string-pulled corners from `from` to `to`, and the polygons they
+    /// lead through in `corridor`.
+    fn corners(&mut self, from: Vec3, to: Vec3, corridor: &mut Vec<detour::PolyRef>) -> Option<Vec<Vec3>> {
+        let (pa, pb) = self.corridor(from, to, corridor)?;
         let mut corners = Vec::new();
-        query.find_straight_path(&pa, &pb, &path, &mut corners, 8192, 0).ok()?;
+        self.query()?
+            .find_straight_path(&pa, &pb, corridor, &mut corners, SEARCH_LIMIT, 0)
+            .ok()?;
         if corners.last()?.flags & detour::STRAIGHTPATH_END == 0 {
             return None;
         }
         Some(corners.into_iter().map(|p| Vec3::from_array(p.pos)).collect())
     }
 
+    /// An agent's way from `from` to `to`, sampled along the surface, and the
+    /// polygons of its corridor.
     // Resolve heights through connected polygons, never a global nearest lookup
     // that could jump between stacked floors. This work happens only on replans.
-    fn agent_route(&self, from: Vec3, to: Vec3) -> Option<Vec<Vec3>> {
-        let corners = self.find_path(from, to)?;
-        let mut query = detour::NavMeshQuery::new(&self.mesh, 64).ok()?;
+    fn route(&mut self, from: Vec3, to: Vec3, corridor: &mut Vec<detour::PolyRef>) -> Option<Vec<Vec3>> {
+        let corners = self.corners(from, to, corridor)?;
+        let cell = self.settings.cell_size;
+        let query = self.query()?;
         let filter = detour::DefaultFilter::default();
         let (mut poly, mut position, _) = query
-            .find_nearest_poly(&corners.first()?.to_array(), &[self.settings.cell_size; 3], &filter)
+            .find_nearest_poly(&corners.first()?.to_array(), &[cell; 3], &filter)
             .ok()?;
         if poly == 0 {
             return None;
@@ -748,9 +863,7 @@ impl NavState {
         let mut route = vec![Vec3::from_array(position)];
         let mut visited = Vec::with_capacity(64);
         for segment in corners.windows(2) {
-            let count = (segment[0].distance(segment[1]) / self.settings.cell_size)
-                .ceil()
-                .max(1.0) as usize;
+            let count = (segment[0].distance(segment[1]) / cell).ceil().max(1.0) as usize;
             // Bound route storage for accidental enormous worlds/tiny cells.
             if count > 1_000_000usize.saturating_sub(route.len()) {
                 return None;
@@ -763,8 +876,7 @@ impl NavState {
                 if status.has_detail(detour::Status::BUFFER_TOO_SMALL | detour::Status::OUT_OF_NODES) {
                     return None;
                 }
-                let on_target =
-                    |p: [f32; 3]| (Vec3::from_array(p) - target).with_y(0.0).length() <= self.settings.cell_size;
+                let on_target = |p: [f32; 3]| (Vec3::from_array(p) - target).with_y(0.0).length() <= cell;
                 // Surface moves can land a few ulps outside an edge; closest-point
                 // projection handles that boundary and reads detail height safely.
                 let moved = visited.last().and_then(|&last| {
@@ -793,44 +905,6 @@ impl NavState {
             }
         }
         Some(route)
-    }
-
-    fn set_obstacles(&mut self, obstacles: &[NavObstacle3D]) {
-        if self.obstacles == obstacles {
-            return;
-        }
-        self.obstacles.clear();
-        self.obstacles.extend_from_slice(obstacles);
-        self.apply_obstacles();
-    }
-    fn apply_obstacles(&mut self) {
-        let radius = self.settings.agent_radius;
-        let clearance = self.settings.agent_height;
-        // Invalid blocking obstacles fail closed: every polygon is blocked.
-        let mut everything = self.carve_failed;
-        self.footprints.clear();
-        for o in &self.obstacles {
-            if o.carve && self.cache.is_some() {
-                continue;
-            }
-            match Footprint::of(o) {
-                Some(f) => self.footprints.push(f),
-                None => everything = true,
-            }
-        }
-        for poly in &self.polygons {
-            let lo = Vec2::new(poly.min.x, poly.min.z) - radius;
-            let hi = Vec2::new(poly.max.x, poly.max.z) + radius;
-            let blocked = everything
-                || self
-                    .footprints
-                    .iter()
-                    .any(|f| poly.max.y >= f.bottom - clearance && poly.min.y <= f.top && f.overlaps_rect(lo, hi));
-            self.mesh
-                .set_poly_flags(poly.reference, u16::from(!blocked))
-                .expect("cached polygon reference");
-        }
-        self.revision = NEXT_REVISION.fetch_add(1, Ordering::Relaxed);
     }
 }
 
@@ -980,7 +1054,8 @@ pub struct NavAgent3D {
     /// assert!(ponko::d3::NavAgent::default().acceleration > 0.0);
     /// ```
     pub acceleration: f32,
-    /// Requested feet position; changing it triggers a replan. None stops desired
+    /// Requested feet position. Changing it plans a new route and keeps the
+    /// speed, so it may follow a moving target every tick. None stops desired
     /// motion (crowd overlap correction may still displace a stopped agent).
     /// ```
     /// # use ponko::prelude::*;
@@ -1045,13 +1120,22 @@ impl Default for NavAgent3D {
 #[derive(Clone, Debug)]
 pub struct NavAgentState {
     crowd_id: Option<crowd::AgentId>,
-    crowd_revision: u64,
+    /// Where the crowd had the agent, in the mesh's coordinates: a slot that
+    /// is elsewhere (the world was rolled back) isn't this agent's any more.
+    crowd_position: Vec3,
     path: Vec<Vec3>,
+    /// The polygons `path` leads through.
+    corridor: Vec<detour::PolyRef>,
     corner: usize,
-    revision: u64,
+    /// How far along `path` is left, in metres.
+    remaining: f32,
+    /// What was closed when the route was planned or last found unaffected.
+    /// `None`: plan before moving.
+    layout: Option<Arc<Layout>>,
     planned_destination: Option<Vec3>,
     expected_position: Vec3,
-    velocity: f32,
+    /// The speed reached, in m/s. A replan keeps it; a teleport loses it.
+    speed: f32,
 }
 impl NavAgent3D {
     /// The world origin moved by `delta` (`origin::shift`): the destination
@@ -1076,21 +1160,31 @@ impl NavAgentState {
     fn new() -> Self {
         Self {
             crowd_id: None,
-            crowd_revision: 0,
+            crowd_position: Vec3::NAN,
             path: Vec::new(),
+            corridor: Vec::new(),
             corner: 0,
-            revision: 0,
+            remaining: 0.0,
+            layout: None,
             planned_destination: None,
             expected_position: Vec3::NAN,
-            velocity: 0.0,
+            speed: 0.0,
         }
+    }
+    /// Standing still, with no route: the next destination is planned afresh.
+    fn stop(&mut self) {
+        self.speed = 0.0;
+        self.remaining = 0.0;
+        self.layout = None;
     }
 }
 
 /// Register with `Game::sim_system`, just like the exposed physics step.
-/// No resource means no-op. Each tick gathers obstacle components, invalidates
-/// paths on mesh/obstacle/destination changes or teleports, then moves agents.
-/// Stalled agents retry when those inputs change. No window/GPU is required.
+/// No resource means no-op. Each tick gathers the obstacle components, plans
+/// for the agents that need it, then moves them all. An agent plans when its
+/// destination changes, after a teleport or a new mesh, and when an obstacle
+/// closed its route or opened what may be a shorter one; it keeps its speed.
+/// Agents with no route retry when something opens. No window/GPU is required.
 /// ```
 /// use ponko::prelude::*;
 /// Game::new("server", 1, 1).sim_system(systems::step_navmesh3d).run_headless(1, |ctx| {
@@ -1178,11 +1272,23 @@ fn step(nav: &mut NavState, world: &mut World, dt: f32) {
         nav.apply_obstacles();
     }
     step_crowd(world, nav, dt);
+    follow_paths(world, nav, dt);
+}
+
+/// Moves the agents without avoidance along their paths, planning first for
+/// those whose destination changed or whose route a change can affect.
+fn follow_paths(world: &mut World, nav: &mut NavState, dt: f32) {
+    let o = nav.offset;
+    let changes = &mut nav.changes;
+    let mut search = Search::new(&nav.mesh, &nav.settings);
     world.query::<(&mut Transform3D, &mut NavAgent3D)>().for_each(|(t, a)| {
         if a.avoidance {
             return;
         }
-        a.state.crowd_id = None;
+        if a.state.crowd_id.take().is_some() {
+            // Avoidance was just turned off: the crowd had the route.
+            a.state.layout = None;
+        }
         let valid = a.radius.is_finite()
             && a.radius >= 0.0
             && a.radius <= nav.settings.agent_radius
@@ -1190,56 +1296,161 @@ fn step(nav: &mut NavState, world: &mut World, dt: f32) {
             && a.speed > 0.0
             && a.acceleration.is_finite()
             && a.acceleration > 0.0
-            && a.destination.is_some_and(|p| p.is_finite())
             && t.position.is_finite();
-        if !valid || a.destination.is_none() {
-            a.state.velocity = 0.0;
-            a.state.revision = 0;
+        let Some(destination) = a.destination.filter(|d| valid && d.is_finite()) else {
+            a.state.stop();
             return;
+        };
+        let s = &mut a.state;
+        if t.position != s.expected_position {
+            // Teleported, or a copy of another agent: from a standstill.
+            s.speed = 0.0;
+            s.layout = None;
         }
-        if a.state.revision != nav.revision
-            || a.destination != a.state.planned_destination
-            || t.position != a.state.expected_position
+        if s.planned_destination != Some(destination)
+            || (!changes.is_now(s.layout.as_ref())
+                && path_affected(s, changes, &nav.mesh, t.position + o, destination + o))
         {
-            a.state.path.clear();
-            a.state.corner = 0;
-            a.state.velocity = 0.0;
-            if let Some(path) = nav.agent_route(t.position + o, a.destination.unwrap() + o) {
-                a.state.path.extend(path.into_iter().map(|p| p - o));
+            #[cfg(test)]
+            {
+                nav.plans += 1;
             }
-            a.state.revision = nav.revision;
-            a.state.planned_destination = a.destination;
+            s.path.clear();
+            s.corner = 0;
+            s.remaining = 0.0;
+            if let Some(path) = search.route(t.position + o, destination + o, &mut s.corridor) {
+                s.path.extend(path.into_iter().map(|p| p - o));
+                let mut last = t.position;
+                for &p in &s.path {
+                    s.remaining += last.distance(p);
+                    last = p;
+                }
+            } else {
+                s.corridor.clear();
+            }
+            s.planned_destination = Some(destination);
         }
-        a.state.velocity = (a.state.velocity + a.acceleration * dt).min(a.speed);
-        let mut remaining = a.state.velocity * dt;
-        while let Some(&target) = a.state.path.get(a.state.corner) {
+        if !changes.is_now(s.layout.as_ref()) {
+            s.layout = Some(changes.now().clone());
+        }
+        s.speed = (s.speed + a.acceleration * dt).min(a.speed);
+        let reach = s.speed * dt;
+        let mut left = reach;
+        while let Some(&target) = s.path.get(s.corner) {
             let delta = target - t.position;
             let distance = delta.length();
-            if distance <= remaining {
+            if distance <= left {
                 t.position = target;
-                remaining -= distance;
-                a.state.corner += 1;
+                left -= distance;
+                s.corner += 1;
             } else {
-                t.position += delta / distance * remaining;
+                t.position += delta / distance * left;
+                left = 0.0;
                 break;
             }
         }
-        if a.state.corner == a.state.path.len() {
-            a.state.velocity = 0.0;
+        if s.corner == s.path.len() {
+            // The end: only as fast as the way there took, so an agent that
+            // keeps up with a moving target doesn't start over every tick.
+            s.speed = (reach - left) / dt;
+            s.remaining = 0.0;
+        } else {
+            s.remaining = (s.remaining - reach).max(0.0);
         }
-        a.state.expected_position = t.position;
+        s.expected_position = t.position;
     });
 }
 
-// Persistent slots preserve velocity/corridors; recreating a crowd is limited to
-// mesh/obstacle revisions and capacity growth. No entity-index scan per neighbour.
+/// Whether what closed or opened since the agent planned can affect its route
+/// (`from` and `to` in the mesh's coordinates).
+fn path_affected(s: &NavAgentState, changes: &mut Changes, mesh: &detour::NavMesh, from: Vec3, to: Vec3) -> bool {
+    let Some(opened) = s.layout.as_ref().and_then(|seen| changes.opened_since(seen)) else {
+        return true;
+    };
+    if s.path.is_empty() {
+        // No way there: anything that opened may be one.
+        return !opened.is_empty();
+    }
+    if !changes::is_open(mesh, &s.corridor) {
+        return true;
+    }
+    // The path ends at the closest open point; one closer to the destination
+    // may have opened.
+    let end = s.path[s.path.len() - 1] - s.expected_position + from;
+    let length = s.remaining + end.with_y(0.0).distance(to.with_y(0.0));
+    opened.iter().any(|area| area.could_shorten(from, to, length))
+}
+
+/// Whether what closed or opened since the crowd agent planned can affect its
+/// way to `destination`, or the walls it keeps from.
+fn crowd_affected(
+    a: &NavAgent3D,
+    agent: &crowd::CrowdAgent,
+    changes: &mut Changes,
+    mesh: &detour::NavMesh,
+    destination: Vec3,
+) -> bool {
+    let Some(opened) = a.state.layout.as_ref().and_then(|seen| changes.opened_since(seen)) else {
+        return true;
+    };
+    if matches!(
+        agent.target_state,
+        crowd::TargetState::None | crowd::TargetState::Failed
+    ) {
+        return !opened.is_empty();
+    }
+    let corridor = agent.corridor.path();
+    if corridor.last() != Some(&agent.target_ref) || !changes::is_open(mesh, corridor) {
+        return true;
+    }
+    if opened.is_empty() {
+        return false;
+    }
+    let from = Vec3::from_array(agent.npos);
+    // The crowd remembers the walls around each agent until it has walked on
+    // a quarter of their range: one that is gone would still hold it back.
+    if opened
+        .iter()
+        .any(|area| area.distance(from) <= a.neighbour_distance * 1.25)
+    {
+        return true;
+    }
+    let mut corners = Vec::new();
+    let straight = detour::NavMeshQuery::new(mesh, 1).and_then(|q| {
+        q.find_straight_path(
+            &agent.npos,
+            &agent.target_pos,
+            corridor,
+            &mut corners,
+            corridor.len() + 2,
+            0,
+        )
+    });
+    if straight.is_err() {
+        return true;
+    }
+    let (mut last, mut length) = (from, 0.0);
+    for corner in &corners {
+        let p = Vec3::from_array(corner.pos);
+        length += last.distance(p);
+        last = p;
+    }
+    length += last.with_y(0.0).distance(destination.with_y(0.0));
+    opened.iter().any(|area| area.could_shorten(from, destination, length))
+}
+
+/// An acceleration that reaches any speed in one step.
+const AT_ONCE: f32 = 1.0e6;
+
+// Persistent slots preserve velocity/corridors; the crowd is only made again when
+// it is full. No entity-index scan per neighbour.
 fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
     let count = world.query::<&NavAgent3D>().iter().filter(|a| a.avoidance).count();
     if count == 0 && nav.crowd.is_none() {
         return;
     }
     let capacity = nav.crowd.as_ref().map_or(0, crowd::Crowd::max_agents);
-    if nav.crowd_revision != nav.revision || count.min(16383) > capacity {
+    if count.min(16383) > capacity {
         let size = count.max(16).next_power_of_two().min(16383);
         nav.crowd = crowd::Crowd::new(
             &mut nav.crowd_workspace,
@@ -1254,14 +1465,14 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
         nav.crowd_seen.resize(size, false);
         nav.crowd_owners.clear();
         nav.crowd_owners.resize(size, None);
-        nav.crowd_revision = nav.revision;
-        // Also invalidate slots on capacity growth without changing mesh paths.
-        world.query::<&mut NavAgent3D>().for_each(|a| a.state.crowd_id = None);
     }
     let Some(c) = &mut nav.crowd else {
         return;
     };
     let o = nav.offset;
+    let changes = &mut nav.changes;
+    let mut search = Search::new(&nav.mesh, &nav.settings);
+    let mut corridor = Vec::new();
     nav.crowd_seen.fill(false);
     world
         .query::<(Entity, &mut Transform3D, &mut NavAgent3D)>()
@@ -1269,17 +1480,12 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
             if !a.avoidance {
                 return;
             }
-            a.state.revision = 0;
             // Component clones and restored transforms cannot inherit another entity's slot.
-            if a.state
+            let slot = a
+                .state
                 .crowd_id
-                .is_some_and(|id| nav.crowd_owners.get(id.0) != Some(&Some(entity)))
-            {
-                a.state.crowd_id = None;
-            }
-            if a.state.crowd_revision != nav.crowd_revision {
-                a.state.crowd_id = None;
-            }
+                .take()
+                .filter(|id| nav.crowd_owners.get(id.0) == Some(&Some(entity)));
             let valid = t.position.is_finite()
                 && a.radius.is_finite()
                 && a.radius > 0.0
@@ -1293,12 +1499,21 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
                 && a.neighbour_distance.is_finite()
                 && a.neighbour_distance > 0.0;
             if !valid {
-                a.state.crowd_id = None;
+                a.state.stop();
                 return;
             }
-            if t.position != a.state.expected_position
-                && let Some(id) = a.state.crowd_id.take()
-            {
+            let moved = t.position != a.state.expected_position;
+            let changed = !changes.is_now(a.state.layout.as_ref());
+            // The slot goes on when nothing moved the agent since; one that fell
+            // off the mesh is put back when the mesh changes.
+            let kept = slot.filter(|&id| {
+                !moved
+                    && c.agent(id).is_some_and(|agent| {
+                        Vec3::from_array(agent.npos) == a.state.crowd_position
+                            && !(changed && agent.state == crowd::AgentState::Invalid)
+                    })
+            });
+            if let Some(id) = slot.filter(|_| kept.is_none()) {
                 let _ = c.remove_agent(id);
             }
             let mut p = crowd::AgentParams::default();
@@ -1308,55 +1523,59 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
             p.max_acceleration = a.acceleration;
             p.collision_query_range = a.neighbour_distance;
             p.separation_weight = a.avoidance_weight;
-            let fresh = a.state.crowd_id.is_none();
-            if fresh {
-                a.state.crowd_id = c
-                    .add_agent(&mut nav.crowd_workspace, &nav.mesh, (t.position + o).to_array(), p)
-                    .ok();
+            if kept.is_none() && !moved && a.state.speed > 0.0 {
+                // A new slot stands still. An agent that was walking goes on at
+                // its speed: up to there at once, and no faster this tick.
+                p.max_speed = (a.state.speed + a.acceleration * dt).min(a.speed);
+                p.max_acceleration = AT_ONCE;
             }
+            a.state.crowd_id = kept.or_else(|| {
+                c.add_agent(&mut nav.crowd_workspace, &nav.mesh, (t.position + o).to_array(), p)
+                    .ok()
+            });
             let Some(id) = a.state.crowd_id else {
                 return;
             };
             nav.crowd_seen[id.0] = true;
             nav.crowd_owners[id.0] = Some(entity);
             let _ = c.update_agent_parameters(id, p);
-            if fresh || a.destination != a.state.planned_destination {
+            let to = a.destination.filter(|to| to.is_finite());
+            let asked = kept.is_none() || a.destination != a.state.planned_destination;
+            // The crowd finishes long searches over several ticks. Asking again
+            // would start over, so a change waits until the route is there.
+            let searching = !asked
+                && c.agent(id).is_some_and(|agent| {
+                    use crowd::TargetState as T;
+                    matches!(
+                        agent.target_state,
+                        T::Requesting | T::WaitingForQueue | T::WaitingForPath
+                    )
+                });
+            let affected = asked
+                || (changed
+                    && !searching
+                    && to
+                        .zip(c.agent(id))
+                        .is_some_and(|(to, agent)| crowd_affected(a, agent, changes, &nav.mesh, to + o)));
+            if affected {
                 let _ = c.reset_move_target(id);
-                // Preserve complete-route semantics, including disconnected targets.
-                if let Some(to) = a.destination.filter(|to| nav.mesh.max_tiles() > 0 && to.is_finite()) {
-                    let query = detour::NavMeshQuery::new(&nav.mesh, 8192).ok();
-                    if let Some(mut q) = query {
-                        let ext = [
-                            nav.settings.cell_size * 2.0,
-                            nav.settings.max_climb + nav.settings.cell_height * 2.0,
-                            nav.settings.cell_size * 2.0,
-                        ];
-                        let filter = detour::DefaultFilter::default();
-                        if let (Ok((from_ref, from, _)), Ok((to_ref, target, _))) = (
-                            q.find_nearest_poly(&(t.position + o).to_array(), &ext, &filter),
-                            q.find_nearest_poly(&(to + o).to_array(), &ext, &filter),
-                        ) {
-                            let mut path = Vec::new();
-                            if from_ref != 0
-                                && to_ref != 0
-                                && q.find_path(from_ref, to_ref, &from, &target, &filter, &mut path, 8192)
-                                    .is_ok_and(|s| {
-                                        !s.has_detail(
-                                            detour::Status::PARTIAL_RESULT
-                                                | detour::Status::OUT_OF_NODES
-                                                | detour::Status::BUFFER_TOO_SMALL,
-                                        )
-                                    })
-                                && path.last() == Some(&to_ref)
-                            {
-                                let _ = c.request_move_target(&nav.mesh, id, to_ref, target);
-                            }
-                        }
+                if let Some(to) = to {
+                    #[cfg(test)]
+                    {
+                        nav.plans += 1;
+                    }
+                    // Preserve complete-route semantics, including disconnected targets.
+                    if let Some((_, target)) = search.corridor(t.position + o, to + o, &mut corridor)
+                        && let Some(&last) = corridor.last()
+                    {
+                        let _ = c.request_move_target(&nav.mesh, id, last, target);
                     }
                 }
                 a.state.planned_destination = a.destination;
             }
-            a.state.crowd_revision = nav.crowd_revision;
+            if changed && !searching {
+                a.state.layout = Some(changes.now().clone());
+            }
         });
     for (i, seen) in nav.crowd_seen.iter().enumerate() {
         if !seen && c.agent(crowd::AgentId(i)).is_some() {
@@ -1387,7 +1606,9 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
                     .filter(|id| nav.crowd_owners[id.0] == Some(entity))
                     .and_then(|id| c.agent(id))
             {
-                t.position = Vec3::from_array(agent.npos) - o;
+                a.state.crowd_position = Vec3::from_array(agent.npos);
+                a.state.speed = Vec3::from_array(agent.vel).length();
+                t.position = a.state.crowd_position - o;
                 a.state.expected_position = t.position;
             }
         });
@@ -1709,5 +1930,187 @@ mod tests {
             assert!(a.x.abs() <= 11.0, "edges are drawn near zero: {a}");
         });
         assert!(edges > 0);
+    }
+
+    /// A 40 m floor cut in two by a wall with a door at x = -15 and one at
+    /// x = 15, each 3 m wide.
+    fn two_doors() -> NavMesh3D {
+        let mut sources = vec![NavSource::from_mesh(&MeshData::plane(40.0), Transform3D::default())];
+        for (x, width) in [(-18.25, 3.5), (0.0, 27.0), (18.25, 3.5)] {
+            let mut at = Transform3D::at(Vec3::new(x, 1.5, 0.0));
+            at.scale = Vec3::new(width, 3.0, 1.0);
+            sources.push(NavSource::from_mesh(&MeshData::cube(1.0), at));
+        }
+        NavMesh3D::bake(&sources, NavBakeSettings::default()).unwrap()
+    }
+
+    fn door(x: f32) -> NavObstacle3D {
+        NavObstacle3D::new(Vec3::new(x, 1.0, 0.0), Vec3::new(1.5, 1.0, 0.4))
+    }
+
+    fn walker(avoidance: bool, at: Vec3, destination: Vec3) -> (Transform3D, NavAgent3D) {
+        let agent = NavAgent3D {
+            destination: Some(destination),
+            avoidance,
+            ..NavAgent3D::default()
+        };
+        (Transform3D::at(at), agent)
+    }
+
+    fn position(world: &World, e: Entity) -> Vec3 {
+        world.get::<Transform3D>(e).unwrap().position
+    }
+
+    #[test]
+    fn an_obstacle_makes_only_the_agents_plan_again_whose_route_it_can_affect() {
+        for avoidance in [false, true] {
+            let mut nav = two_doors().state.unwrap();
+            let mut world = World::new();
+            let obstacle = world.spawn((door(15.0),));
+            // 100 agents walk along the wall on the left, 100 through the
+            // left door. The obstacle opens and closes the right one.
+            let agents: Vec<Entity> = (0..200)
+                .map(|i| {
+                    let at = Vec3::new(-18.0 + (i % 10) as f32 * 0.8, 0.0, 3.0 + (i / 10) as f32 * 0.8);
+                    let to = if i < 100 { at + Vec3::X * 3.0 } else { at.with_z(-at.z) };
+                    world.spawn(walker(avoidance, at, to))
+                })
+                .collect();
+            step(&mut nav, &mut world, DT);
+            assert_eq!(nav.plans, 200, "every agent plans once");
+            let mut layouts = 0;
+            for tick in 0..100 {
+                let z = if tick % 10 < 5 { 0.0 } else { 12.0 };
+                let o = world.get_mut::<NavObstacle3D>(obstacle).unwrap();
+                o.center.z = z + tick as f32 * 0.001;
+                let before = nav.changes.now().clone();
+                step(&mut nav, &mut world, DT);
+                layouts += usize::from(!Arc::ptr_eq(&before, nav.changes.now()));
+            }
+            assert!(layouts >= 10, "the obstacle did open and close polygons: {layouts}");
+            assert_eq!(nav.plans, 200, "avoidance {avoidance}: nobody's route was affected");
+            // Negative control: closing the left door is some agents' business.
+            let o = world.get_mut::<NavObstacle3D>(obstacle).unwrap();
+            *o = door(-15.0);
+            step(&mut nav, &mut world, DT);
+            let again = nav.plans - 200;
+            assert!(
+                (50..=150).contains(&again),
+                "avoidance {avoidance}: {again} planned again"
+            );
+            assert!(agents.iter().all(|&e| position(&world, e).is_finite()));
+        }
+    }
+
+    #[test]
+    fn agents_take_a_door_that_opens_and_go_round_one_that_closes() {
+        for avoidance in [false, true] {
+            let mut nav = two_doors().state.unwrap();
+            let mut world = World::new();
+            let right = world.spawn((door(15.0),));
+            let left = world.spawn((door(-15.0),));
+            let (from, to) = (Vec3::new(10.0, 0.0, 4.0), Vec3::new(10.0, 0.0, -4.0));
+            let e = world.spawn(walker(avoidance, from, to));
+            let mut run = |world: &mut World, ticks: usize| {
+                for _ in 0..ticks {
+                    step(&mut nav, world, DT);
+                }
+            };
+            run(&mut world, 50);
+            assert!(position(&world, e).distance(from) < 0.3, "no way there: it waits");
+            // The far door opens: a long way round.
+            world.despawn(left);
+            run(&mut world, 100);
+            let away = position(&world, e);
+            assert!(
+                away.x < 8.0,
+                "avoidance {avoidance}: on its way to the far door, at {away}"
+            );
+            // The near one opens too: turning back is shorter.
+            world.despawn(right);
+            run(&mut world, 100);
+            let back = position(&world, e);
+            assert!(back.x > away.x + 2.0, "avoidance {avoidance}: turned back, at {back}");
+            // And closes again in front of it: round the other way.
+            world.spawn((door(15.0),));
+            run(&mut world, 900);
+            let there = position(&world, e);
+            assert!(
+                (there - to).with_y(0.0).length() < 0.3,
+                "avoidance {avoidance}: arrived, at {there}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_world_rolled_back_across_an_obstacle_change_walks_on_exactly_as_it_did() {
+        let mut nav = two_doors().state.unwrap();
+        let mut world = World::new();
+        let obstacle = world.spawn((door(15.0),));
+        let agents: Vec<Entity> = (0..40)
+            .map(|i| {
+                let at = Vec3::new(i as f32 * 0.9 - 18.0, 0.0, 3.0 + (i % 5) as f32);
+                world.spawn(walker(false, at, at.with_z(-at.z)))
+            })
+            .collect();
+        // The obstacle goes from door to door, so routes close and open.
+        let mut run = |world: &mut World, from: usize, to: usize| -> Vec<Vec<[u32; 3]>> {
+            (from..to)
+                .map(|tick| {
+                    *world.get_mut::<NavObstacle3D>(obstacle).unwrap() =
+                        door(if tick / 25 % 2 == 0 { 15.0 } else { -15.0 });
+                    step(&mut nav, world, DT);
+                    positions(world, &agents)
+                })
+                .collect()
+        };
+        run(&mut world, 0, 60);
+        let mut saved = ponko_ecs::WorldSnapshot::new();
+        world.save_snapshot(&mut saved).unwrap();
+        // Back from several places, with the mesh left in other states.
+        let first = run(&mut world, 60, 200);
+        for until in [61, 76, 101, 200] {
+            world.restore_snapshot(&saved).unwrap();
+            let again = run(&mut world, 60, until);
+            assert!(again == first[..until - 60], "up to tick {until}");
+        }
+    }
+
+    #[test]
+    fn an_agent_walks_on_when_avoidance_is_turned_on_or_off() {
+        let mut nav = baked().state.unwrap();
+        let mut world = World::new();
+        let e = world.spawn(walker(true, Vec3::new(-8.0, 0.0, 0.0), Vec3::new(8.0, 0.0, 0.0)));
+        for avoidance in [true, false, true, false] {
+            world.get_mut::<NavAgent3D>(e).unwrap().avoidance = avoidance;
+            let before = position(&world, e);
+            for _ in 0..40 {
+                step(&mut nav, &mut world, DT);
+            }
+            assert!(position(&world, e).x > before.x + 1.8, "avoidance {avoidance}");
+        }
+    }
+
+    #[test]
+    fn crowd_agents_go_back_with_a_rolled_back_world_and_keep_their_speed() {
+        let mut nav = baked().state.unwrap();
+        let mut world = World::new();
+        let e = world.spawn(walker(true, Vec3::new(-8.0, 0.0, 0.0), Vec3::new(8.0, 0.0, 0.0)));
+        for _ in 0..50 {
+            step(&mut nav, &mut world, DT);
+        }
+        let mut saved = ponko_ecs::WorldSnapshot::new();
+        world.save_snapshot(&mut saved).unwrap();
+        let at = position(&world, e);
+        for _ in 0..60 {
+            step(&mut nav, &mut world, DT);
+        }
+        world.restore_snapshot(&saved).unwrap();
+        step(&mut nav, &mut world, DT);
+        let moved = position(&world, e).distance(at);
+        assert!(
+            (moved - 3.0 * DT).abs() < 0.01,
+            "it walks on from where the world went back to: {moved} m in one tick"
+        );
     }
 }

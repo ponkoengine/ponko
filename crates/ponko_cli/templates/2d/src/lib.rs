@@ -5,6 +5,7 @@
 //! keyboard, so a headless test (or an agent driving the game through
 //! `ponko-mcp`) can play the game without a window.
 
+use ponko::crash::CrashReports;
 use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -36,6 +37,10 @@ pub const TITLE: &str = "{{project-name}}";
 /// The whole game, ready to `run()` in a window or `run_headless(ticks)`.
 pub fn game() -> ConfiguredGame {
     Game::new(TITLE, ARENA.x as u32, ARENA.y as u32)
+        // The folder of the player's saves and crash reports: keep it once
+        // the game is out.
+        .app_id("{{project-name}}")
+        .crash_reports(CrashReports::default().game_version(env!("CARGO_PKG_VERSION")))
         .sim_system(movement)
         .system(read_input)
         .system(draw)
@@ -68,7 +73,8 @@ pub fn movement(ctx: &mut Ctx) {
         });
 }
 
-/// Frame system: the arrow keys (or WASD) set the intent. Escape quits.
+/// Frame system: the arrow keys (or WASD) set the intent. Escape quits, but
+/// not in a browser, where it leaves fullscreen.
 fn read_input(ctx: &mut Ctx) {
     let held = |ctx: &Ctx, a: Key, b: Key| ctx.input.key_down(a) || ctx.input.key_down(b);
     let mut dir = Vec2::ZERO;
@@ -85,7 +91,7 @@ fn read_input(ctx: &mut Ctx) {
         dir.y += 1.0;
     }
     ctx.world.resource_mut::<Intent>().0 = dir;
-    if ctx.input.key_pressed(Key::Escape) {
+    if cfg!(not(target_arch = "wasm32")) && ctx.input.key_pressed(Key::Escape) {
         ctx.quit();
     }
 }
@@ -101,8 +107,13 @@ fn draw(ctx: &mut Ctx) {
         let rect = Rect::new(corner.x, corner.y, PLAYER_SIZE, PLAYER_SIZE);
         ctx.gfx.draw_rect(rect, Color::rgb(0.95, 0.55, 0.2));
     }
+    let hint = if cfg!(target_arch = "wasm32") {
+        "Arrow keys or WASD to move"
+    } else {
+        "Arrow keys or WASD to move, Escape to quit"
+    };
     ctx.gfx.draw_text(
-        "Arrow keys or WASD to move, Escape to quit",
+        hint,
         vec2(16.0, 16.0),
         20.0,
         Color::WHITE,
