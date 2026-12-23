@@ -256,7 +256,8 @@ by a fixed rule (the full table is on `Ctx::load_scene` in the API docs):
 | Reflected resources | The scene's values; reflected ones it doesn't name, and every other resource (scores, tuning, a baked navigation mesh), stay. |
 | Commands and events | Commands queued earlier in the running system are dropped; events stay readable (their entity ids are the old world's). |
 | 2D and 3D physics | Old bodies leave at once; the scene's are built at the next physics step, from rest. Gravity and settings stay. |
-| Crowd agents, 3D UI panels, skeletons, water | Components that aren't saved: gone with their entities. A water body's underwater effect and mirror camera leave with it on the next frame. Old crowd slots are freed at the next navigation step, and the keyboard focus of a 3D panel is forgotten. |
+| Nav agents, nav obstacles, buoyancy, contact modifiers | The scene's. An agent walks on along the path the save holds, if the navigation mesh is the one it was planned on, and plans afresh otherwise; one with `avoidance` joins the crowd again where it stands. |
+| 3D UI panels, skeletons, water and other [components a save leaves out](#engine-components-a-save-leaves-out) | Gone with their entities. A water body's underwater effect and mirror camera leave with it on the next frame, and the keyboard focus of a 3D panel is forgotten. |
 | `Attached`, `SkinOf`, `AttachToJoint`, 3D joints, `PrefabParts`, `Children` | Reflected: the scene's, naming the scene's entities. Skins and joint attachments show once their entity has a skeleton again. |
 | Assets and prefabs | Stay cached; a load never unloads anything. |
 | Positional sounds | A sound playing from a replaced entity stops; music and other sounds play on. |
@@ -267,6 +268,24 @@ by a fixed rule (the full table is on `Ctx::load_scene` in the API docs):
 A failed load (a missing file, a component that isn't reflected, an image
 that can't be loaded) changes none of this; only images and meshes that
 did load before the failure stay cached.
+
+### Engine components a save leaves out
+
+Most components of the engine are saved. These aren't, so a game adds them
+again after a load, for example from a component of its own that says what the
+entity is. The first save that leaves one out names most of them in the log.
+
+| Component | Why it isn't saved |
+|---|---|
+| `Water`, `UiPanel3D` | They own meshes, materials and widgets that code makes. |
+| 3D `Skeleton`, `Animator`, `MorphWeights`, `Ragdoll`, `StreamedLod`, `Lightmapped`, `Unbaked` | They belong to a model's data or a bake, by handles that hold for one run. |
+| `GltfRoot`, `GltfNode`, `GltfAnimation`, `SpawnPoint` | They come with a glTF scene: spawn it again. |
+| `TileMap`, `LevelRoot`, `LevelLayer`, `LevelObject` | They come with a level file: load it again. |
+| `TerrainTile`, and the entities of streamed ground | The terrain makes them. |
+| `AsepriteAnimation`, `SpriteMaterial` | They refer to a sheet or a shader by a handle that holds for one run. |
+| `Text3D`, `Line3D`, `Trail3D`, `ModelEmissive`, `ModelFade` | Looks that code sets, often every frame: saved, they would count in the lockstep checksum. |
+| `AudioSource3D` | A sound that plays, on this machine. |
+| `Replicated`, `Replica`, `NetPose` | A network session's. |
 
 ### Loading scenes in lockstep
 
