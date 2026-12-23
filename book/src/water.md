@@ -529,6 +529,8 @@ and follows the waves; the result is deterministic on the fixed step.
 
 `drag` (4 by default) is how quickly the water pulls a body along: the
 share of the velocity gap it closes per second for a floating body.
+Light things float as well as heavy ones: a beach ball that falls in bobs
+up and settles on the surface.
 Bodies crossing the surface start contact ripples (`ripples: false`
 turns that off), and `submerged` says how much of the body was under
 water at the last step.
