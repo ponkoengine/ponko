@@ -1558,7 +1558,7 @@ impl Ctx {
         places: &[SceneNode],
         made: &HashMap<ShapeKey, crate::d3::Collider>,
     ) -> Result<(Vec<ColliderPlan>, HashMap<ShapeKey, crate::d3::Collider>), Error> {
-        use crate::d3::{CollisionGroups, RigidBody};
+        use crate::d3::RigidBody;
         let mut out: Vec<ColliderPlan> = Vec::new();
         let mut fresh: HashMap<ShapeKey, crate::d3::Collider> = HashMap::new();
         let fail = |ctx: &mut Ctx, fresh: &HashMap<ShapeKey, crate::d3::Collider>, node: &str, message: &str| {
@@ -1611,10 +1611,11 @@ impl Ctx {
                 collider.shape = crate::d3::Shape::ScaledMesh { mesh, scale };
             }
             collider.sensor = node.props.sensor;
-            collider.groups = CollisionGroups::new(
-                node.props.collision_layers.unwrap_or(u32::MAX),
-                node.props.collides_with.unwrap_or(u32::MAX),
-            );
+            collider.layer = node
+                .props
+                .collision_layer
+                .as_deref()
+                .map_or_else(Default::default, Into::into);
             let body = match node.props.body.unwrap_or_default() {
                 NodeBody::Dynamic => RigidBody::dynamic(),
                 NodeBody::Kinematic => RigidBody::kinematic(),

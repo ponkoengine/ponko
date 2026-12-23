@@ -123,11 +123,9 @@ pub struct NodeProperties {
     pub body: Option<NodeBody>,
     /// `ponko:sensor`: the collider reports overlaps and blocks nothing.
     pub sensor: bool,
-    /// `ponko:collision_layers`: the collision groups the collider is in,
-    /// as bits (the file gives layer numbers 0 to 31).
-    pub collision_layers: Option<u32>,
-    /// `ponko:collides_with`: the collision groups it touches, as bits.
-    pub collides_with: Option<u32>,
+    /// `ponko:collision_layer`: the name of the layer the collider is on
+    /// ([`Game::collision_layers`](crate::game::Game::collision_layers)).
+    pub collision_layer: Option<String>,
     /// `ponko:layers`: the render layers its model is on, as bits.
     pub layers: Option<u32>,
     /// `ponko:hidden`: its mesh isn't drawn (a collision or navigation proxy).
@@ -159,12 +157,14 @@ pub struct NodeProperties {
 
 /// The keys of the convention, with what each takes (for the schema and
 /// for suggestions).
-const KEYS: [(&str, &str); 14] = [
+const KEYS: [(&str, &str); 13] = [
     ("collider", "a collider made from the node's mesh"),
     ("body", "how the collider's body moves (default fixed)"),
     ("sensor", "the collider reports overlaps and blocks nothing"),
-    ("collision_layers", "collision groups (0 to 31) the collider is in"),
-    ("collides_with", "collision groups (0 to 31) the collider touches"),
+    (
+        "collision_layer",
+        "what the collider is, by the name of its collision layer",
+    ),
     ("layers", "render layers (0 to 31) the model is on"),
     ("hidden", "the mesh isn't drawn (a collision or navigation proxy)"),
     ("spawn", "a named spawn point; true names it after the node"),
@@ -247,8 +247,10 @@ impl NodeProperties {
             "hidden" => self.hidden = flag(value).ok_or_else(|| wrong("true or false"))?,
             "navmesh" => self.navmesh = Some(flag(value).ok_or_else(|| wrong("true or false"))?),
             "shadows" => self.shadows = Some(flag(value).ok_or_else(|| wrong("true or false"))?),
-            "collision_layers" => self.collision_layers = Some(layers(value).map_err(|e| wrong(&e))?),
-            "collides_with" => self.collides_with = Some(layers(value).map_err(|e| wrong(&e))?),
+            "collision_layer" => {
+                let name = value.as_str().filter(|name| (1..=64).contains(&name.len()));
+                self.collision_layer = Some(name.ok_or_else(|| wrong("the name of a collision layer"))?.to_string());
+            }
             "layers" => self.layers = Some(layers(value).map_err(|e| wrong(&e))?),
             "spawn" => {
                 self.spawn = Some(match value {
@@ -393,7 +395,8 @@ pub fn gltf_properties_schema(world: &ponko_ecs::World) -> Value {
             "collider" => json!({ "enum": NodeCollider::ALL.map(NodeCollider::name) }),
             "body" => json!({ "enum": NodeBody::ALL.map(NodeBody::name) }),
             "sensor" | "hidden" | "navmesh" | "shadows" => flag.clone(),
-            "collision_layers" | "collides_with" | "layers" => layer_list.clone(),
+            "layers" => layer_list.clone(),
+            "collision_layer" => json!({ "type": "string", "format": "collision-layer", "minLength": 1 }),
             "spawn" => json!({ "anyOf": [{ "type": "string" }, { "const": true }] }),
             "prefab" => json!({ "type": "string", "minLength": 1 }),
             "play" | "play_once" => json!({ "anyOf": [
@@ -407,6 +410,10 @@ pub fn gltf_properties_schema(world: &ponko_ecs::World) -> Value {
             ] }),
         };
         schema["description"] = json!(about);
+        #[cfg(any(feature = "physics", feature = "physics3d"))]
+        if let Some(layers) = world.get_resource::<crate::collision::CollisionLayers>() {
+            crate::schema::fill_in_layers(&mut schema, &layers.names().collect::<Vec<_>>());
+        }
         keys.insert(name.to_string(), schema);
     }
     let (components, _) = crate::reflect::reflected_schemas(world);

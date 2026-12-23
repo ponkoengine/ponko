@@ -64,6 +64,9 @@ pub enum ValueSchema {
     String,
     /// An entity id (a non-negative integer).
     Entity,
+    /// The name of a collision layer, or the groups themselves, like
+    /// [`CollisionLayer`](crate::collision::CollisionLayer).
+    CollisionLayer,
     /// `[x, y]`, like [`Vec2`](glam::Vec2).
     Vec2,
     /// `[x, y, z]`, like [`Vec3`](glam::Vec3).
@@ -139,6 +142,12 @@ impl ValueSchema {
             Self::Number => json!({ "type": "number" }),
             Self::String => json!({ "type": "string" }),
             Self::Entity => json!({ "type": "integer", "minimum": 0, "format": "entity" }),
+            Self::CollisionLayer => {
+                let mut groups =
+                    Self::strict_object([("memberships", Self::Unsigned), ("filter", Self::Unsigned)]).to_json_schema();
+                groups["title"] = json!("Groups by hand");
+                json!({ "anyOf": [{ "type": "string", "format": COLLISION_LAYER }, groups] })
+            }
             Self::Vec2 => numbers(2),
             Self::Vec3 => numbers(3),
             Self::Color => Self::object(["r", "g", "b", "a"].map(|c| (c, Self::Number))).to_json_schema(),
@@ -187,6 +196,24 @@ impl ValueSchema {
                 })
                 .collect(),
         )
+    }
+}
+
+/// The `format` of the name of a collision layer in a JSON Schema.
+const COLLISION_LAYER: &str = "collision-layer";
+
+/// Lists `names` as the choices of every collision layer in the JSON Schema
+/// `schema`, so an editor offers the game's own.
+pub(crate) fn fill_in_layers(schema: &mut Value, names: &[&str]) {
+    match schema {
+        Value::Object(map) => {
+            if map.get("format").is_some_and(|f| f == COLLISION_LAYER) {
+                map.insert("enum".into(), json!(names));
+            }
+            map.values_mut().for_each(|v| fill_in_layers(v, names));
+        }
+        Value::Array(items) => items.iter_mut().for_each(|v| fill_in_layers(v, names)),
+        _ => {}
     }
 }
 

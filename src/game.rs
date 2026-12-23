@@ -456,6 +456,8 @@ pub struct Game {
     /// Gravity from `physics3d`, applied to `ctx.physics3d` when the game starts.
     #[cfg(feature = "physics3d")]
     gravity3d: Option<glam::Vec3>,
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    collision_layers: crate::collision::CollisionLayers,
     /// The lockstep session from `lockstep`, moved into `ctx.net` at start.
     net: Option<crate::net::Lockstep>,
     /// The message endpoint from `messages`, moved into `ctx.net` at start.
@@ -1104,6 +1106,8 @@ impl Game {
             gravity: None,
             #[cfg(feature = "physics3d")]
             gravity3d: None,
+            #[cfg(any(feature = "physics", feature = "physics3d"))]
+            collision_layers: Default::default(),
             net: None,
             messages: None,
             lobby: None,
@@ -2384,6 +2388,30 @@ impl Game {
         self
     }
 
+    /// Names the kinds of things that collide, and says which of them pass
+    /// through each other, for 2D and 3D physics:
+    ///
+    /// ```
+    /// use ponko::collision::CollisionLayers;
+    /// use ponko::prelude::*;
+    /// let game = Game::new("Crab Quest", 1280, 720).collision_layers(
+    ///     CollisionLayers::new(["player", "enemy", "bullet", "wall", "pickup"])
+    ///         .ignore("bullet", "bullet")
+    ///         .ignore("enemy", "pickup"),
+    /// );
+    /// # let _ = game;
+    /// ```
+    ///
+    /// A collider says what it is with `layer("bullet")` (`"layer": "bullet"`
+    /// in a prefab), a query what it looks for with `layers(["wall"])`. See
+    /// [`CollisionLayers`](crate::collision::CollisionLayers).
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    #[must_use]
+    pub fn collision_layers(mut self, layers: crate::collision::CollisionLayers) -> Self {
+        self.collision_layers = layers;
+        self
+    }
+
     /// Adds the physics blend before every other frame system, wherever the
     /// game turns physics on: they all see where bodies are drawn.
     #[cfg(any(feature = "physics", feature = "physics3d"))]
@@ -2953,6 +2981,8 @@ impl Game {
         if let Some(cell) = self.spatial_cell {
             ctx.spatial = crate::spatial::SpatialGrid::new(cell);
         }
+        #[cfg(any(feature = "physics", feature = "physics3d"))]
+        ctx.world.insert_resource(std::mem::take(&mut self.collision_layers));
         #[cfg(feature = "physics")]
         if let Some(gravity) = self.gravity {
             crate::physics::start(&mut ctx, gravity);

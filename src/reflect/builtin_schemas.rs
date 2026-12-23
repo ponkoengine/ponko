@@ -168,7 +168,7 @@ fn collider() -> ValueSchema {
         ("restitution", Number),
         ("sensor", Bool),
         ("offset", Vec2),
-        ("groups", collisiongroups()),
+        ("layer", CollisionLayer),
         ("one_way", ValueSchema::optional(Vec2)),
     ])
 }
@@ -221,7 +221,7 @@ fn collider3d() -> ValueSchema {
         ("restitution", Number),
         ("sensor", Bool),
         ("offset", Vec3),
-        ("groups", collisiongroups()),
+        ("layer", CollisionLayer),
     ])
 }
 #[cfg(feature = "physics3d")]
@@ -238,7 +238,7 @@ fn character3d() -> ValueSchema {
         ("snap_distance", Number),
         ("push_mass", Number),
         ("gravity_scale", Number),
-        ("groups", collisiongroups()),
+        ("layer", CollisionLayer),
         ("velocity", Vec3),
         ("grounded", Bool),
     ])
@@ -248,7 +248,7 @@ fn vehicle3d() -> ValueSchema {
     ValueSchema::object([
         ("wheels", Tuple(vec![wheel3d(); crate::d3::Vehicle::MAX_WHEELS])),
         ("wheel_count", Unsigned),
-        ("groups", collisiongroups()),
+        ("layer", CollisionLayer),
     ])
 }
 #[cfg(feature = "physics3d")]
@@ -263,15 +263,11 @@ fn terraincollider() -> ValueSchema {
         ("mesh", ValueSchema::Null),
         ("friction", Number),
         ("restitution", Number),
-        ("groups", collisiongroups()),
+        ("layer", CollisionLayer),
     ])
 }
 fn rect() -> ValueSchema {
     ValueSchema::object([("min", Vec2), ("max", Vec2)])
-}
-#[cfg(any(feature = "physics", feature = "physics3d"))]
-fn collisiongroups() -> ValueSchema {
-    ValueSchema::object([("memberships", Unsigned), ("filter", Unsigned)])
 }
 #[cfg(feature = "physics3d")]
 fn wheel3d() -> ValueSchema {

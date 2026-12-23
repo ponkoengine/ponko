@@ -17,7 +17,9 @@ use std::sync::Mutex;
 use rapier3d::prelude as rp;
 use serde::{Deserialize, Serialize};
 
-use crate::collision::{BodyKind, CollisionStarted, CollisionStopped};
+use crate::collision::{
+    BodyKind, CollisionGroups, CollisionLayer, CollisionLayers, CollisionStarted, CollisionStopped, Pair, Side,
+};
 use crate::d3::Transform as Transform3D;
 use crate::hierarchy::Disabled;
 use crate::physics_links::LinkTable;
@@ -298,74 +300,6 @@ impl Shape3D {
     }
 }
 
-/// Which colliders touch which: a collider is a member of the groups in
-/// `memberships` (one bit each, 32 groups) and touches colliders whose
-/// memberships share a bit with its `filter`. Both sides must agree.
-/// Queries use the same test against [`QueryFilter3D::groups`].
-///
-/// ```
-/// use ponko::prelude::*;
-/// const PLAYER: u32 = 1 << 0;
-/// const DEBRIS: u32 = 1 << 1;
-/// // Debris hits everything except other debris.
-/// let debris = ponko::d3::CollisionGroups::new(DEBRIS, !DEBRIS);
-/// assert!(!debris.touches(debris));
-/// assert!(debris.touches(ponko::d3::CollisionGroups::new(PLAYER, u32::MAX)));
-/// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[repr(C)]
-pub struct CollisionGroups {
-    /// The groups this collider is in.
-    pub memberships: u32,
-    /// The groups it touches.
-    pub filter: u32,
-}
-
-impl Default for CollisionGroups {
-    fn default() -> Self {
-        Self::ALL
-    }
-}
-
-impl CollisionGroups {
-    /// In every group, touching every group (the default).
-    pub const ALL: Self = Self::new(u32::MAX, u32::MAX);
-
-    /// Member of `memberships`, touching `filter`.
-    ///
-    /// ```
-    /// use ponko::d3::CollisionGroups;
-    /// let player = CollisionGroups::new(1, u32::MAX);
-    /// assert_eq!((player.memberships, player.filter), (1, u32::MAX));
-    /// ```
-    #[must_use]
-    pub const fn new(memberships: u32, filter: u32) -> Self {
-        Self { memberships, filter }
-    }
-
-    /// Whether colliders with these groups and `other` touch.
-    ///
-    /// ```
-    /// use ponko::d3::CollisionGroups;
-    /// let a = CollisionGroups::new(0b01, 0b10);
-    /// let b = CollisionGroups::new(0b10, 0b01);
-    /// assert!(a.touches(b) && b.touches(a));
-    /// assert!(!a.touches(a));
-    /// ```
-    #[must_use]
-    pub const fn touches(self, other: Self) -> bool {
-        self.memberships & other.filter != 0 && other.memberships & self.filter != 0
-    }
-
-    fn to_rp(self) -> rp::InteractionGroups {
-        rp::InteractionGroups::new(
-            rp::Group::from_bits_retain(self.memberships),
-            rp::Group::from_bits_retain(self.filter),
-            rp::InteractionTestMode::And,
-        )
-    }
-}
-
 /// The solid shape of a 3D body, its surface (friction, bounciness) and
 /// what it touches. It requires a [`RigidBody3D`]: an entity that gets a
 /// collider without one gets [`RigidBody3D::fixed`] (ground, walls, a
@@ -400,9 +334,11 @@ pub struct Collider3D {
     /// Where the shape sits relative to the entity's position, in its frame.
     #[serde(default)]
     pub offset: Vec3,
-    /// Which colliders it touches.
+    /// What it is: the layer it is on. Which layers touch, the game says once
+    /// with [`Game::collision_layers`](crate::game::Game::collision_layers).
+    /// `"default"` if nothing says otherwise.
     #[serde(default)]
-    pub groups: CollisionGroups,
+    pub layer: CollisionLayer,
 }
 
 // Collider defaults for fields missing from JSON, as in `Collider3D::of`.
@@ -422,7 +358,7 @@ impl Collider3D {
             restitution: 0.0,
             sensor: false,
             offset: Vec3::ZERO,
-            groups: CollisionGroups::ALL,
+            layer: CollisionLayer::default(),
         }
     }
     /// A ball.
@@ -521,10 +457,24 @@ impl Collider3D {
     pub fn offset(self, offset: Vec3) -> Self {
         Self { offset, ..self }
     }
-    /// In these collision groups.
+    /// On the layer with this name: it touches the colliders on the layers
+    /// [`Game::collision_layers`](crate::game::Game::collision_layers) lets
+    /// it, and queries look for it by the name.
+    ///
+    /// ```
+    /// use ponko::d3::Collider;
+    /// let shot = Collider::sphere(0.05).layer("bullet");
+    /// assert_eq!(shot.layer.name(), Some("bullet"));
+    /// ```
+    ///
+    /// Where one collider needs a rule of its own, it takes
+    /// [`CollisionGroups`](crate::collision::CollisionGroups) as well.
     #[must_use]
-    pub fn groups(self, groups: CollisionGroups) -> Self {
-        Self { groups, ..self }
+    pub fn layer(self, layer: impl Into<CollisionLayer>) -> Self {
+        Self {
+            layer: layer.into(),
+            ..self
+        }
     }
 }
 
@@ -728,6 +678,8 @@ pub struct Physics3D {
     /// with `moving`. Without one, no contact can need a dominance
     /// velocity transfer, so the pass over every contact pair is skipped.
     dominance: bool,
+    /// The game's table as of the last step.
+    layers: CollisionLayers,
     gravity: Vec3,
     step: u64,
     /// From `set_paused`: the built-in step does nothing while set.
@@ -761,6 +713,14 @@ impl Default for Physics3D {
     fn default() -> Self {
         Self::new(Vec3::ZERO)
     }
+}
+
+fn groups_to_rp(groups: CollisionGroups) -> rp::InteractionGroups {
+    rp::InteractionGroups::new(
+        rp::Group::from_bits_retain(groups.memberships),
+        rp::Group::from_bits_retain(groups.filter),
+        rp::InteractionTestMode::And,
+    )
 }
 
 pub(crate) fn to_rp(v: Vec3) -> rp::Vector {
@@ -820,6 +780,7 @@ impl Physics3D {
             streamed_out: false,
             stream_scratch: streaming::Scratch::default(),
             dominance: false,
+            layers: CollisionLayers::default(),
             gravity,
             step: 0,
             paused: false,
@@ -1388,7 +1349,7 @@ impl Physics3D {
         let c = Collider3D {
             friction: t.friction,
             restitution: t.restitution,
-            groups: t.groups,
+            layer: t.layer,
             ..Collider3D::scaled_mesh(t.mesh, scale)
         };
         self.collider_of(&c, e)
@@ -1411,14 +1372,18 @@ impl Physics3D {
             // Characters are kinematic: let them set off fixed triggers.
             types |= rp::ActiveCollisionTypes::KINEMATIC_FIXED | rp::ActiveCollisionTypes::KINEMATIC_KINEMATIC;
         }
-        let groups = if dead { CollisionGroups::new(0, 0) } else { c.groups };
+        let groups = if dead {
+            CollisionGroups::NONE
+        } else {
+            self.layers.groups(c.layer)
+        };
         rp::ColliderBuilder::new(shape)
             .density(c.density)
             .friction(c.friction)
             .restitution(c.restitution)
             .sensor(c.sensor)
             .translation(to_rp(c.offset + offset))
-            .collision_groups(groups.to_rp())
+            .collision_groups(groups_to_rp(groups))
             .active_collision_types(types)
             .active_events(rp::ActiveEvents::COLLISION_EVENTS)
             .user_data(u128::from(e.to_bits()))
@@ -1445,6 +1410,93 @@ impl Physics3D {
         self.dominance
     }
 
+    /// What [`Ctx::why_no_contact`] needs to know about two bodies.
+    pub(crate) fn pair(&self, a: Entity, b: Entity) -> Option<Pair> {
+        let (one, two) = (self.link(a)?, self.link(b)?);
+        let (ca, cb) = (
+            self.world.colliders.get(one.collider)?,
+            self.world.colliders.get(two.collider)?,
+        );
+        let narrow = &self.world.narrow_phase;
+        let contact = narrow.contact_pair(one.collider, two.collider);
+        let distance = rapier3d::parry::query::distance(ca.position(), ca.shape(), cb.position(), cb.shape());
+        Some(Pair {
+            sides: [self.side(one, ca), self.side(two, cb)],
+            distance: distance.map_or(0.0, |d| d.distance),
+            touching: contact.is_some_and(|pair| pair.has_any_active_contact())
+                || narrow.intersection_pair(one.collider, two.collider) == Some(true),
+        })
+    }
+
+    fn side(&self, link: &Link, collider: &rp::Collider) -> Side {
+        let (kind, character, layer) = match link.kind {
+            LinkKind::Body(rigid, shape) => (rigid.kind, false, shape.layer),
+            LinkKind::Character(capsule) => (BodyKind::Kinematic, true, capsule.layer),
+            LinkKind::Terrain(terrain, _) => (BodyKind::Fixed, false, terrain.layer),
+        };
+        let size = from_rp(collider.compute_aabb().extents());
+        let body = self.world.bodies.get(link.body);
+        let groups = collider.collision_groups();
+        Side {
+            kind,
+            character,
+            sensor: collider.is_sensor(),
+            one_way: false,
+            ccd: body.is_some_and(|b| b.is_ccd_enabled()),
+            layer,
+            groups: CollisionGroups::new(groups.memberships.bits(), groups.filter.bits()),
+            empty: size.max_element() < 1e-4,
+            streamed_out: !link.active,
+            step: body.map_or(0.0, |b| {
+                from_rp(b.linvel()).length() * self.world.integration_parameters.dt
+            }),
+            thickness: size.min_element(),
+            offset: collider
+                .position_wrt_parent()
+                .map_or(0.0, |p| from_rp(p.translation).length()),
+        }
+    }
+
+    /// Takes over the game's table of layers when it changed since the last
+    /// step: every collider is asked again what it touches.
+    fn sync_layers(&mut self, world: &World) {
+        let Some(layers) = world.get_resource::<CollisionLayers>() else {
+            return;
+        };
+        if *layers == self.layers {
+            return;
+        }
+        self.layers = layers.clone();
+        for link in self.links.iter() {
+            let layer = match link.kind {
+                LinkKind::Body(_, shape) => shape.layer,
+                LinkKind::Character(capsule) => capsule.layer,
+                LinkKind::Terrain(terrain, _) => terrain.layer,
+            };
+            let groups = groups_to_rp(self.layers.groups(layer));
+            let nothing = groups_to_rp(CollisionGroups::NONE);
+            if let Some(collider) = self.world.colliders.get_mut(link.collider)
+                && collider.collision_groups() != groups
+                // The speck of a freed mesh goes on touching nothing.
+                && collider.collision_groups() != nothing
+            {
+                collider.set_collision_groups(groups);
+                // Has the broad phase look for new neighbours.
+                collider.set_translation_wrt_parent(
+                    collider
+                        .position_wrt_parent()
+                        .map_or(rp::Vector::ZERO, |p| p.translation),
+                );
+            }
+        }
+        // What slept on something may fall through it now.
+        for (_, body) in self.world.bodies.iter_mut() {
+            if !body.is_fixed() {
+                body.wake_up(true);
+            }
+        }
+    }
+
     /// Puts `e` in the physics world. With collider streaming on, a static
     /// collider starts out (the streaming pass brings it in when it's near).
     /// `pose` is where, `t` the transform it has now.
@@ -1465,7 +1517,8 @@ impl Physics3D {
                         .pose(pose_to_rp(pose.position, Quat::IDENTITY))
                         .build(),
                 );
-                (body, self.world.insert_collider(capsule.collider(e), Some(body)))
+                let collider = capsule.collider(e, &self.layers);
+                (body, self.world.insert_collider(collider, Some(body)))
             }
             LinkKind::Terrain(terrain, scale) => {
                 let body = self
@@ -1559,7 +1612,7 @@ impl Physics3D {
                 }
                 collider
             }
-            (LinkKind::Character(_), LinkKind::Character(capsule)) => capsule.collider(link.entity),
+            (LinkKind::Character(_), LinkKind::Character(capsule)) => capsule.collider(link.entity, &self.layers),
             (LinkKind::Terrain(..), LinkKind::Terrain(terrain, scale)) => {
                 self.terrain_collider_of(&terrain, scale, link.entity)
             }
@@ -1734,6 +1787,7 @@ fn set_velocity(body: &mut rp::RigidBody, v: Velocity3D) {
 pub(crate) fn start(ctx: &mut Ctx, gravity: Vec3) {
     use crate::reflect::WorldReflect;
     ctx.physics3d = Physics3D::new(gravity);
+    ctx.physics3d.sync_layers(&ctx.world);
     Drawn3D::install(&mut ctx.world);
     ctx.world.reflect::<RigidBody3D>();
     crate::reflect::reflect_collider(&mut ctx.world);
@@ -1792,6 +1846,7 @@ pub fn step_physics3d_access() -> crate::access::SystemAccess {
         .write::<Transform3D>()
         .read::<RigidBody3D>()
         .read::<Collider3D>()
+        .read_resource::<CollisionLayers>()
         .write::<Velocity3D>()
         .write::<Character3D>()
         .write::<Vehicle3D>()
@@ -2027,6 +2082,7 @@ fn sync_into(physics: &mut Physics3D, world: &mut World) {
         physics.forget_bodies();
         physics.changes_seen = None;
     }
+    physics.sync_layers(world);
     track_body_changes(world);
     let since = physics.changes_seen.filter(|&t| t >= world.history_start());
     // Ends this tick: what changes from here on (this step's own writes

@@ -1339,16 +1339,25 @@ pub(crate) fn reflected_schemas(world: &World) -> (Vec<Value>, Vec<Value>) {
     let Some(reg) = registry(world) else {
         return (Vec::new(), Vec::new());
     };
-    let components = reg
+    #[allow(unused_mut)] // without physics
+    let mut components: Vec<Value> = reg
         .list
         .iter()
         .map(|c| json!({ "name": c.name, "schema": schema_json(reg.schemas.get(&c.name)) }))
         .collect();
-    let resources = reg
+    #[allow(unused_mut)]
+    let mut resources: Vec<Value> = reg
         .resources
         .iter()
         .map(|r| json!({ "name": r.name, "schema": schema_json(reg.resource_schemas.get(&r.name)) }))
         .collect();
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    if let Some(layers) = world.get_resource::<crate::collision::CollisionLayers>() {
+        let names: Vec<&str> = layers.names().collect();
+        for item in components.iter_mut().chain(&mut resources) {
+            crate::schema::fill_in_layers(item, &names);
+        }
+    }
     (components, resources)
 }
 
