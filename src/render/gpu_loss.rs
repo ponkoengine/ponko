@@ -10,9 +10,9 @@
 //! textures, meshes and buffers live on the GPU only, their pixels and
 //! vertices aren't kept after the upload.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 /// Whether a renderer's GPU is lost, and why: shared with the device's
