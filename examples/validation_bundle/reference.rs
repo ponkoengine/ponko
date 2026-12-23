@@ -151,7 +151,7 @@ fn game(
     })
     .setup(|ctx| {
         let mut map = ActionMap::default();
-        map.set("jump", Action::Button(vec![ButtonBinding::Key(Key::Space)]));
+        map.button("jump", Key::Space);
         ctx.input.set_actions(map);
         let jump = ctx.input.action_id("jump");
         ctx.world.insert_resource(Jump(jump));

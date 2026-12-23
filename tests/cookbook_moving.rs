@@ -50,23 +50,7 @@ struct Move(ActionId);
 
 /// One name for the controls; keyboard, and other devices, are bound to it once.
 fn bind_move(ctx: &mut Ctx) {
-    ctx.input.set_action(
-        "move",
-        Action::Axis2(vec![
-            Axis2Binding::Keys {
-                left: Key::A,
-                right: Key::D,
-                up: Key::W,
-                down: Key::S,
-            },
-            Axis2Binding::Keys {
-                left: Key::Left,
-                right: Key::Right,
-                up: Key::Up,
-                down: Key::Down,
-            },
-        ]),
-    );
+    ctx.input.set_action("move", Action::move2d()); // WASD, arrow keys, left stick and d-pad
     let movement = ctx.input.action_id("move");
     ctx.world.insert_resource(Move(movement));
 }
@@ -112,23 +96,10 @@ fn walking_diagonally_is_no_faster() {
 
 // ANCHOR: gamepad
 fn bind_move_for_everyone(ctx: &mut Ctx) {
-    ctx.input.set_action(
-        "move",
-        Action::Axis2(vec![
-            Axis2Binding::Keys {
-                left: Key::A,
-                right: Key::D,
-                up: Key::W,
-                down: Key::S,
-            },
-            // Small wobbles around the centre of the stick read as zero.
-            Axis2Binding::Gamepad {
-                pad: GamepadSelector::Any, // whichever controller the player uses
-                stick: GamepadStick::Left,
-                deadzone: 0.2,
-            },
-        ]),
-    );
+    // `[left, right, up, down]` keys and a stick, of whichever controller the
+    // player uses. Small wobbles around the centre of the stick read as zero.
+    let sources = ([Key::A, Key::D, Key::W, Key::S], GamepadStick::Left);
+    ctx.input.set_action("move", Action::axis2(sources));
     let movement = ctx.input.action_id("move");
     ctx.world.insert_resource(Move(movement));
     // `walk` from the last recipe doesn't change: it reads "move", not a device.
