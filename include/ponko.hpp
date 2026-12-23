@@ -13754,29 +13754,9 @@ struct level_options {
 /// A spawned level object's data: where it is, its shape, its tile.
 using level_object = PonkoLevelObject;
 
-/// Spawns the level at `path` (Tiled .tmx / .tmj, LDtk .ldtk) with its
-/// top-left at `at`: layers as tilemaps, objects as entities or prefabs,
-/// colliders with 2D physics. Returns the level's root entity. With hot
-/// reload on, editing the files spawns it again in place.
-inline entity spawn_level(ctx& c, const char* path, vec2 at, const level_options& options = {}) {
-    std::vector<const char*> classes, paths, solid, one_way;
-    for (const auto& p : options.prefabs) { classes.push_back(p.first.c_str()); paths.push_back(p.second.c_str()); }
-    for (const auto& s : options.solid) solid.push_back(s.c_str());
-    for (const auto& s : options.one_way) one_way.push_back(s.c_str());
-    PonkoLevelOptions o{classes.data(), paths.data(), classes.size(), solid.data(), solid.size(),
-                        one_way.data(), one_way.size(),
-                        options.level.empty() ? nullptr : options.level.c_str(), options.no_colliders, options.z};
-    entity root = 0;
-    detail::check(options.without_saved_objects
-                      ? ponko_ctx_spawn_level_without_saved_objects(c.raw(), path, at, &o, &root)
-                      : ponko_ctx_spawn_level(c.raw(), path, at, &o, &root));
-    return root;
-}
-/// Spawns a selected LDtk level at its authored position relative to
-/// `world_origin`. Pairs map LDtk entity classes to reflected component names.
-inline entity spawn_ldtk_level(ctx& c, const char* path, vec2 world_origin,
-                               const level_options& options = {},
-                               const std::vector<std::pair<std::string, std::string>>& reflection = {}) {
+namespace detail {
+inline entity spawn_level(ctx& c, const char* path, vec2 at, const level_options& options, bool at_world_position,
+                          const std::vector<std::pair<std::string, std::string>>& reflection) {
     std::vector<const char*> prefab_classes, prefab_paths, solid, one_way, classes, components;
     for (const auto& p : options.prefabs) {
         prefab_classes.push_back(p.first.c_str());
@@ -13789,14 +13769,39 @@ inline entity spawn_ldtk_level(ctx& c, const char* path, vec2 world_origin,
         components.push_back(m.second.c_str());
     }
     const PonkoLevelOptions level{prefab_classes.data(), prefab_paths.data(), prefab_classes.size(),
-                                  solid.data(), solid.size(), one_way.data(), one_way.size(),
+                                  solid.data(), solid.size(),
                                   options.level.empty() ? nullptr : options.level.c_str(),
                                   options.no_colliders, options.z};
-    const PonkoLdtkOptions ldtk{&level, true, options.without_saved_objects,
-                               classes.data(), components.data(), classes.size()};
+    PonkoLevelOptionsEx o{};
+    o.struct_size = sizeof o;
+    o.version = PONKO_LEVEL_OPTIONS_EX_VERSION;
+    o.level = &level;
+    o.one_way = one_way.data();
+    o.one_way_count = one_way.size();
+    o.without_saved_objects = options.without_saved_objects;
+    o.at_world_position = at_world_position;
+    o.classes = classes.data();
+    o.components = components.data();
+    o.mapping_count = classes.size();
     entity root = 0;
-    detail::check(ponko_ctx_spawn_ldtk_level(c.raw(), path, world_origin, &ldtk, &root));
+    check(ponko_ctx_spawn_level_ex(c.raw(), path, at, &o, &root));
     return root;
+}
+} // namespace detail
+
+/// Spawns the level at `path` (Tiled .tmx / .tmj, LDtk .ldtk) with its
+/// top-left at `at`: layers as tilemaps, objects as entities or prefabs,
+/// colliders with 2D physics. Returns the level's root entity. With hot
+/// reload on, editing the files spawns it again in place.
+inline entity spawn_level(ctx& c, const char* path, vec2 at, const level_options& options = {}) {
+    return detail::spawn_level(c, path, at, options, false, {});
+}
+/// Spawns a selected LDtk level at its authored position relative to
+/// `world_origin`. Pairs map LDtk entity classes to reflected component names.
+inline entity spawn_ldtk_level(ctx& c, const char* path, vec2 world_origin,
+                               const level_options& options = {},
+                               const std::vector<std::pair<std::string, std::string>>& reflection = {}) {
+    return detail::spawn_level(c, path, world_origin, options, true, reflection);
 }
 /// The name, stable IDs and placement of one level in an LDtk project.
 struct ldtk_level_info {
