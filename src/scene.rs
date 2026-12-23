@@ -42,7 +42,6 @@ impl Ctx {
     /// ```no_run
     /// # use ponko::prelude::*;
     /// Game::new("Crabs", 800, 600).run(|ctx| {
-    ///     ctx.world.reflect::<ponko::d2::Transform>();
     ///     ctx.load_scene("levels/beach.json").expect("level");
     /// });
     /// ```
@@ -985,7 +984,6 @@ impl crate::assets::Assets {
     /// #     .write_to(&mut std::io::Cursor::new(&mut red), image::ImageFormat::Png)
     /// #     .unwrap();
     /// Game::new("t", 1, 1).run_headless(0, |ctx| {
-    ///     ctx.world.reflect::<ShopItem>();
     ///     ctx.assets.scene_asset_field::<ShopItem>("icon", |ctx, name| ctx.gfx.try_load_texture(name).map(|_| ()));
     ///     // A scene with one shop item, kept in memory with its icon.
     ///     ctx.world.spawn((ShopItem { icon: "icons/apple.png".into() },));

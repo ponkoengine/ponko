@@ -882,7 +882,7 @@ impl Panels {
             let name = component_name(&ctx.world, id);
             if !self.reflected.contains(&name) {
                 ui.label(RichText::new(format!("{name} (not reflected)")).weak())
-                    .on_hover_text("world.reflect::<T>() makes it readable and editable here");
+                    .on_hover_text("derive Component, Serialize and Deserialize to read and edit it here");
                 continue;
             }
             let Ok(mut value) = ctx.world.get_json(e, &name) else {

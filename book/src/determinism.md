@@ -111,7 +111,7 @@ use ponko::reflect::world_hash;
 # #[derive(Component, serde::Serialize, serde::Deserialize)]
 # struct Health(f32);
 
-world.reflect::<Health>();
+# world.reflect::<Health>();
 world.spawn((Health(10.0),));
 let before = world_hash(world);
 world.query::<&mut Health>().for_each(|h| h.0 -= 1.0);
