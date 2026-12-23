@@ -139,6 +139,13 @@ a sensor apart from real contacts:
 
 Like all [events](events.md), each system sees each collision once.
 
+A collision also stops when one of the two is despawned or loses its body or
+collider, so an entity in a `CollisionStopped` may be gone already. A counter
+on a pressure plate stays right; code that reads the other entity's components
+has to expect none (`ctx.world.get::<T>(e)` returns `None`). Changing a
+setting of a body or collider that touches something (its friction, mass or
+shape) ends nothing. Loading a world replaces every entity and sends no stops.
+
 ## Rays, overlaps and pushes
 
 `ctx.physics` answers questions about the world as of the last step, and

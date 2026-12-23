@@ -66,6 +66,8 @@ ParticleSettings.color_over_life  color_keys             # same
 ParticleSettings.turbulence       turbulence_strength    # ParticleTurbulence's fields are the turbulence_* fields
 
 struct Camera Camera3D src/three/mod.rs PonkoCamera3D,PonkoCamera3DEx
+Camera.near                near_plane              # windows.h defines `near` and `far` as macros
+Camera.far                 far_plane               # as near_plane
 Camera.rect                ponko_ctx_set_camera3d_view  # PonkoView3D.rect, with the camera and its layers
 Camera.layers              ponko_ctx_set_camera3d_view  # PonkoView3D.layers
 struct TargetCamera TargetCamera src/three/target.rs PonkoTargetCamera,PonkoTargetCameraEx

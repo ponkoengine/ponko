@@ -150,6 +150,7 @@ EXAMPLES = {
     "water": {"keys": ["W", "Q", "Num1", "Num3", "R", "Space"]},
     "web_editor_save": {"mode": "skip", "why": "a browser fixture (web/smoke/, `editor` fixture)"},
     "web_editor_unloaded": {"mode": "skip", "why": "a browser fixture (web/smoke/)"},
+    "web_lifecycle": {"mode": "skip", "why": "a browser fixture (web/smoke/lifecycle.mjs)"},
     "web_smoke": {"keys": []},
     "web_smoke_3d": {"keys": []},
     "web_spectrum": {"mode": "skip", "why": "a browser benchmark (web/smoke/spectrum.mjs)"},

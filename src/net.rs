@@ -1014,6 +1014,10 @@ impl Net {
     /// Sets this player's input for the next tick it can go into (encoded
     /// with serde as JSON). The last call before that tick wins, and the
     /// input is cleared after it's sent: set it every frame for held keys.
+    /// A press is seen in one frame only, and a frame may run no tick: send
+    /// whether the button is held and find the press in the simulation, or
+    /// read it and call this in a simulation system, which sees each press
+    /// in one tick.
     ///
     /// In a server-ordered session ([`Net::serve`]) an input can be up to
     /// [`ServeOptions::max_input_bytes`] long: larger ones travel in several

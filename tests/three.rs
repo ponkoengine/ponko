@@ -2130,7 +2130,7 @@ fn lod_fade_time_is_a_scene_component() {
             ctx.world.get::<ponko::render::LodFadeTime>(e),
             Some(&ponko::render::LodFadeTime(0.5))
         );
-        let saved = ctx.world.save();
+        let saved = ctx.world.save().unwrap();
         ctx.world.clear();
         ctx.world.load(&saved).unwrap();
         let back = ctx.world.query::<&ponko::render::LodFadeTime>().iter().next().copied();
@@ -2144,7 +2144,7 @@ fn shadow_only_survives_a_saved_and_loaded_world() {
         let body = ctx.world.spawn((Transform::default(), ponko::render::ShadowOnly));
         let plain = ctx.world.spawn((Transform::default(),));
         assert_eq!(ctx.world.get_json(body, "ShadowOnly").unwrap(), serde_json::Value::Null);
-        let save = ctx.world.save();
+        let save = ctx.world.save().unwrap();
         ctx.world.clear();
         ctx.world.load(&save).unwrap();
         assert!(ctx.world.has::<ponko::render::ShadowOnly>(body));

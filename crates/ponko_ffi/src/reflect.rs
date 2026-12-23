@@ -177,7 +177,8 @@ pub unsafe extern "C" fn ponko_component_reflect(
 /// with reflected components, with its id) into `buffer`, NUL-terminated.
 /// `*out_len` is set to the JSON's length without the NUL. If `capacity` is
 /// not more than that, only an empty string is written: grow the buffer to
-/// `*out_len + 1` and call again.
+/// `*out_len + 1` and call again. If a value can't be written as JSON there
+/// is no save, and `ponko_last_error()` names the component and its entity.
 /// ```
 /// use ponko_ffi::*;
 /// let w = ponko_world_new();
@@ -208,7 +209,13 @@ pub unsafe extern "C" fn ponko_world_save(
             return Err(invalid("buffer is null"));
         }
         // SAFETY: access validates null and guards the live handle.
-        let json = unsafe { access(world, |w, _| Ok(w.save().to_string()))? };
+        let json = unsafe {
+            access(world, |w, _| {
+                w.save()
+                    .map(|save| save.to_string())
+                    .map_err(crate::save_migrations::reflect_failure)
+            })?
+        };
         // SAFETY: checked non-null; `buffer` holds `capacity` bytes.
         unsafe {
             out_len.write(json.len());

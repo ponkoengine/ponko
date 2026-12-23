@@ -532,10 +532,14 @@ impl Storage {
     /// # Errors
     ///
     /// As `write`, and [`ErrorKind::Invalid`] for a slot name that isn't one
-    /// part of a file name (no `/`).
+    /// part of a file name (no `/`). [`ErrorKind::Json`], naming the
+    /// component and its entity (or the resource), if a value can't be
+    /// saved ([`ReflectError::NotSaveable`](crate::reflect::ReflectError::NotSaveable)):
+    /// a save is never missing something silently. The slot keeps what it
+    /// had on any error.
     pub fn save_world(&mut self, world: &ponko_ecs::World, slot: &str) -> Result<(), Error> {
         let (file, other) = self.slot_files(slot)?;
-        let save = crate::reflect::WorldReflect::save(world);
+        let save = crate::reflect::WorldReflect::save(world)?;
         let folder = regions::folder_of_file(&file);
         self.queue.wait_for(|n| n == file || n == other || n == folder);
         self.backend.write_slot(&file, &other, &self.format.encode(&save))
@@ -584,7 +588,7 @@ impl Storage {
     ///
     /// Before anything is saved: [`ErrorKind::Invalid`] for a bad slot
     /// name, [`ErrorKind::Unsupported`] when storage is off. The job's result
-    /// has the errors of [`write`](Self::write).
+    /// has the other errors of [`save_world`](Self::save_world).
     pub fn save_world_in_background(
         &mut self,
         world: &ponko_ecs::World,
@@ -604,10 +608,11 @@ impl Storage {
         // save runs there, at once, even when the game has threads.
         Ok(Job::spawn_on_web_page(move || {
             let save = capture.save();
+            *lock_spare(&spare) = Some(capture);
+            let save = save?;
             let bytes = format.encode(&save);
             // The save is freed here too, not on the game's thread.
             drop(save);
-            *lock_spare(&spare) = Some(capture);
             ticket.wait_turn();
             backend.write_slot(&file, &other, &bytes)
         }))
@@ -665,7 +670,7 @@ impl Storage {
     ///
     /// Before anything is saved: [`ErrorKind::Invalid`] for a bad slot
     /// name, [`ErrorKind::Unsupported`] when storage is off. The job's
-    /// result has the errors of [`write`](Self::write).
+    /// result has the other errors of [`save_world`](Self::save_world).
     pub fn save_world_by_region(
         &mut self,
         world: &ponko_ecs::World,

@@ -115,9 +115,59 @@ out. A [level spawned from Tiled or LDtk](tiles.md#levels-and-saves) is, all
 but its prefab objects; after `load_world`, spawn it again with
 `LevelOptions::without_saved_objects`.
 
+A component that refers to an entity the save doesn't hold, because that one
+has `NotSaved` or was despawned before, keeps the reference, and it is dead
+after the load: `world.get` gives `None`, and no entity spawned later ever
+gets that id. So check a loaded target as you would any other, and find or
+spawn again what isn't saved.
+
 A save slot is one player's file, so `load_world` is refused while a
 [lockstep session](networking.md) is connecting or running: the other peers
 don't have it.
+
+### What can't be saved
+
+A save keeps every reflected component and resource or it fails: nothing is
+left out without a word. When a value can't be written, `World::save` and
+everything built on it (the slots here, in the background and by region,
+`save_scene`, `save_prefab`, the editor's Play) returns an error that names
+the component and the entity, or the resource, and the old slot or file stays
+as it was.
+
+The usual reason is a map whose keys aren't text or numbers, such as tiles by
+position: a save has the shape of JSON, whose keys are strings. Save such a
+map as a list of pairs:
+
+```rust
+# use ponko::prelude::*;
+use std::collections::HashMap;
+use serde::{Deserialize, Serialize};
+
+/// `#[serde(with = "pairs")]`: a map as `[[key, value], ...]`.
+mod pairs {
+    use serde::{Deserialize, Deserializer, Serializer};
+    use std::collections::HashMap;
+
+    pub fn serialize<S: Serializer>(map: &HashMap<(i32, i32), u8>, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_seq(map)
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<HashMap<(i32, i32), u8>, D::Error> {
+        Ok(Vec::deserialize(d)?.into_iter().collect())
+    }
+}
+
+#[derive(Component, Clone, Serialize, Deserialize)]
+struct Explored(#[serde(with = "pairs")] HashMap<(i32, i32), u8>);
+```
+
+A value the game can rebuild needs no saving at all: mark the field
+`#[serde(skip)]`.
+
+Infinity and NaN are kept, in both formats, though JSON has no word for them:
+a float that is one is saved as `{ "$float": "inf" }`, `"-inf"` or `"nan"`
+(a NaN with other bits than Rust's `f32::NAN` has them in hex, such as
+`"nan:ffc00000"`). A save migration that converts such a field sees that
+object. As the key of a map they can't be saved.
 
 ## Large worlds
 
@@ -201,7 +251,7 @@ use ponko::reflect::{WorldCapture, WorldReflect};
 let mut capture = WorldCapture::new(); // keep it: the next capture reuses its memory
 capture.capture(&world); // on the game thread: a copy, no save yet
 let save = std::thread::scope(|s| s.spawn(|| capture.save()).join().unwrap());
-assert_eq!(save, world.save());
+assert_eq!(save.unwrap(), world.save().unwrap());
 ```
 
 ### Saving by region

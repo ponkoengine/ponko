@@ -26,6 +26,7 @@ in their first hour, and how to choose between a panic and an `Error`.
 | Left a comma or a quote out of a scene or prefab | the file, line and column, the line with a caret, what JSON allows | [A scene or prefab that isn't valid JSON](#a-scene-or-prefab-that-isnt-valid-json) |
 | Added a plugin before one it needs | the plugin it needs, and whether to move or add its call | [Plugins: names, dependencies and duplicates](plugins.md#names-dependencies-and-duplicates) |
 | Ran on a machine with no usable GPU | the GPU's words, the driver, backend and headless fixes | [No GPU to draw with](#no-gpu-to-draw-with) |
+| Played on while the GPU's driver crashed, or used more memory than the GPU has | the driver's reason, or the resource that didn't fit | [The GPU stops while the game runs](#the-gpu-stops-while-the-game-runs) |
 | Queried or ordered systems in a way the schedule refuses | the system, the component, the call to make instead | [Systems the schedule refuses](#systems-the-schedule-refuses) |
 
 ## Panic or `Error`
@@ -296,6 +297,57 @@ messages say to use a current browser with hardware acceleration turned on;
 a WebGPU adapter that opens a device but can't present (a software fallback
 one) is not an error there: the engine falls back to WebGL2 and logs one
 console line (see [WebGPU first, WebGL2 as the fallback](web.md#webgpu-first-webgl2-as-the-fallback)).
+
+## The GPU stops while the game runs
+
+A GPU can go away under a running game: its driver crashes, hangs and is
+reset, or is updated; an external GPU is unplugged; its memory runs out. The
+engine can't draw after that, and it can't start over in place, because
+textures, meshes and buffers live on the GPU only. So the game stops, in this
+order:
+
+1. The reason is logged, on standard error like every message of the engine.
+2. The next frame's systems get a `WindowEvent::GpuLost` with the reason. That
+   frame draws nothing and is the last one: save here what must not be lost.
+3. The run ends. `try_run` returns an `Error` of kind `ErrorKind::GpuLost`
+   with the same reason, `run` panics with it, and there is a
+   [crash report](crash-reports.md) where they are on.
+
+```rust
+use ponko::prelude::*;
+use ponko::window::WindowEvent;
+
+fn save_on_gpu_loss(ctx: &mut Ctx) {
+    let events = ctx.events.read::<WindowEvent>();
+    if events.iter().any(|event| matches!(event, WindowEvent::GpuLost(_))) {
+        let _ = ctx.storage.write("autosave.txt", b"level 3");
+    }
+}
+# Game::new("t", 1, 1).system(save_on_gpu_loss).run_headless(1, |_| {});
+```
+
+A game that calls `ctx.quit()` in that frame ends without an error instead,
+for example to start itself again. The messages name the cause:
+
+```text
+ponko: the GPU device was lost (...): its driver crashed, was reset or updated, or the GPU was removed; start the game again, and update the graphics driver if it happens again
+ponko: the GPU ran out of memory in Device::create_texture, label = 'texture with mipmaps': use fewer or smaller textures, a lower resolution or render scale, or close other programs that use the GPU
+ponko: the window's drawing surface was lost and could not be made again (...): the display session or the graphics driver stopped; start the game again
+```
+
+A call the GPU refuses is a bug, in the engine or in the game's own shader or
+GPU data, and panics at once with the resource it was about:
+
+```text
+ponko: the GPU refused Device::create_buffer, label = 'grass blades': a bug in the engine, or in the game's own shader or GPU data
+```
+
+In a browser the page is told instead: see
+[`ponko::web::on_failure`](web.md). In C, the event is
+`PONKO_WINDOW_EVENT_GPU_LOST` with the reason as its text, and
+`ponko_game_run` ends with `PONKO_UNSUPPORTED` and the kind
+`PONKO_ERROR_GPU_LOST`; in C++ the event is `gpu_lost` with the reason in
+`path`.
 
 ## Systems the schedule refuses
 

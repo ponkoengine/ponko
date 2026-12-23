@@ -252,7 +252,7 @@ impl Readbacks {
         if self.in_flight.is_empty() {
             return;
         }
-        let _ = device.poll(wgpu::PollType::Poll);
+        crate::render::gpu_loss::poll(device, wgpu::PollType::Poll);
         let mut i = 0;
         while i < self.in_flight.len() {
             let state = self.in_flight[i].staging.state.load(Ordering::Acquire);

@@ -148,7 +148,7 @@ impl Occlusion {
 
     /// Picks up finished readbacks into `latest`.
     fn collect(&mut self, device: &wgpu::Device) {
-        let _ = device.poll(wgpu::PollType::Poll);
+        crate::render::gpu_loss::poll(device, wgpu::PollType::Poll);
         let newest = (0..SLOTS)
             .filter(|&i| self.slots[i].state.load(Ordering::Acquire) == READY)
             .max_by_key(|&i| self.slots[i].frame);

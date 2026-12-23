@@ -982,10 +982,10 @@ mod tests {
 
         // Save, change, load: the level comes back as it was saved.
         let saved = handle(&mut ctx, "editor.save", &json!({ "path": scene }));
-        let before = ctx.world.save();
+        let before = ctx.world.save().unwrap();
         call(&mut ctx, "editor.delete", json!({ "entities": [first, second] }));
         let resaved = handle(&mut ctx, "scene.load", &json!({ "path": scene }));
-        let after = ctx.world.save();
+        let after = ctx.world.save().unwrap();
         let back_to_file = handle(&mut ctx, "editor.save", &json!({}));
         let _ = std::fs::remove_file(&scene_file);
         saved.unwrap();
@@ -1061,7 +1061,7 @@ mod tests {
         );
         call(&mut ctx, "editor.undo", json!({}));
         assert_eq!(at(&ctx), before, "refused edits aren't steps");
-        let save = ctx.world.save();
+        let save = ctx.world.save().unwrap();
         ctx.replace_world(&save).unwrap();
     }
 

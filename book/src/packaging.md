@@ -47,7 +47,7 @@ packaged copy once to check it runs (the [smoke run](#the-smoke-run-of-any-packa
 
 | Platform | Layout | Archive (default) |
 |---|---|---|
-| Windows | a folder: `my_game.exe`, `dxcompiler.dll`, `assets.pack`, the licenses and notices | `.zip` |
+| Windows | a folder: `my_game.exe` (with the icon, name and version in it), `dxcompiler.dll`, `assets.pack`, the licenses and notices | `.zip` |
 | macOS | `My Game.app` (the program in `Contents/MacOS`, `assets.pack`, licenses and notices in `Contents/Resources`, the icon as `icon.icns`, an `Info.plist`), with the licenses and notices also beside the app | `.dmg` with a link to Applications (made with `hdiutil`, so on a Mac; elsewhere a `.zip`) |
 | Linux | a folder: `my_game`, `assets.pack`, the licenses and notices | `.tar.gz` |
 | Web (`--web`) | a folder: `index.html`, `game.js`, `game_bg.wasm`, `assets.pack`, the licenses and notices | none: upload the folder |
@@ -65,6 +65,19 @@ engine finds the assets next to the program, and inside an app bundle in
 folder. The files under `assets/` ship as one asset pack, `assets.pack`
 ([below](#assets-in-one-pack-ponko-pack)); `--no-pack` ships them as loose
 files in `assets/` instead, [cooked](#cooking-assets-ponko-cook) all the same.
+
+The program doesn't tell players whose computer it was built on. Rust keeps
+the source path of every library in it, for panic messages, and those start
+with your home folder. `ponko package` builds with short names instead
+(rustc's `--remap-path-prefix`): `/cargo/registry/src/.../wgpu-30.0.0/src/lib.rs`,
+`/rust` for the toolchain, `/<crate>` for the project and local crates such
+as an engine checkout, `~` for the rest of the home folder. Panics and
+[crash reports](crash-reports.md) still name the file and line. The flags are
+added to the ones in `RUSTFLAGS` or your `.cargo/config.toml`, and because
+they differ from `cargo build --release`'s, the first package builds the
+dependencies again. `--no-build` can't change a program that is already built.
+The command prints a note when a program still names your home folder, for
+example through `env!("CARGO_MANIFEST_DIR")` in your code.
 
 ### What goes in: `[package.metadata.ponko]`
 
@@ -91,7 +104,7 @@ files = [                     # put at the package's top: licenses, a readme for
 |---|---|
 | `name` | the package's name (an example's name for `--example`) |
 | `id` | `local.<name>`, with a note to set one |
-| `icon` | none: macOS shows the generic app icon |
+| `icon` | none: Windows and macOS show the generic program icon |
 | `orientation` | `any`: an iOS or Android app turns every way the device does (iPhones not upside down), within the player's rotation lock |
 | `assets` | `["assets"]` if that folder exists, else nothing; hidden files (`.DS_Store`) are left out |
 | `files` | the `LICENSE*`, `LICENCE*`, `COPYING*`, `NOTICE*` files beside `Cargo.toml`; a path is put at the package's top under its file name, `{ from, to }` at `to`: a file name or a path inside the package such as `docs/README.txt` (`/`-separated, no `..`), made in each place the package has its files (on macOS inside the app's `Resources` and beside the app) |
@@ -109,7 +122,10 @@ The other options follow Cargo: `--bin <name>` or `--example <name>` (by
 default the package's only binary, or its `default-run`), `-p <package>` in a
 workspace, `--manifest-path`, `--features`, `--no-default-features`,
 `--profile <name>` (default `release`), `--locked`, and `--no-build` to
-package what is already built (honouring `CARGO_BUILD_TARGET`). `ponko help
+package what is already built (honouring `CARGO_BUILD_TARGET`). What the
+package needs from the machine (the Rust target, `wasm-bindgen` in the game's
+version, the iPhone or Android SDK, the signing program) is looked for before
+the build; an error names the command that installs it. `ponko help
 package` lists them all.
 
 ### Smaller downloads: the `dist` profiles
@@ -498,8 +514,13 @@ API to cook at run time. Not cooked yet: sounds in other formats are kept.
 platform it is built for, from `cargo tree` with the same features (so not
 every optional dependency), each with the license it declares and its
 authors, then the license texts each library's source ships (two folders deep,
-code folders left out, so font licenses such as `OFL.txt` are found), each text
-once with the libraries it belongs to. A library that declares no license fails
+code folders left out, so font licenses such as `OFL.txt`, or a text beside a
+font of the same name, are found), each text once with the libraries it belongs
+to. A library whose published source has no license file gets the standard text
+of the license it declares (the shortest, when it offers several), with its
+authors; the command names a library whose license it has no text of, for you to
+add. Rust's own standard library is listed with the libraries it is made of on
+that platform. A library that declares no license fails
 the packaging by name instead of being listed as "unknown". The game's own
 package is not a third party and is left out; so are crates of the game's own
 workspace that declare no license. An example can link its package's
@@ -570,6 +591,27 @@ them the game runs on one thread. On a host that can't send headers at all,
 `--isolation-worker` adds `ponko-isolate.js`, a service worker that adds them
 at the cost of one reload on the first visit (see [Hosts that can't send the
 headers](web-threads.md#hosts-that-cant-send-the-headers)).
+
+### The Windows program
+
+The command writes the game's icon (16 to 256 pixels), name and version into
+the `.exe` it packages, from any machine: Explorer, the taskbar and the file's
+Properties > Details show them, and the engine gives the icon to the game's
+window. An icon or a version that the game's own build script put there is
+kept. It happens before the [signing hook](#signing-and-notarizing-the-hook)
+runs.
+
+A Rust program is a console program unless its `main.rs` starts with
+
+```rust,ignore
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+```
+
+as the 2D and 3D templates' do; without it Windows opens a console window
+beside a release build, and the command says so. With it the game still prints
+into the terminal, file or pipe it is started with, headless and in the smoke
+run too. A terminal doesn't wait for such a program, so its prompt comes back
+first: `start /wait my_game.exe` waits in `cmd`.
 
 ### Windows shader compilation
 
@@ -653,14 +695,9 @@ setup, the signing steps and the emulator check. What the command doesn't do yet
 - **No installers**: no `.msi`, `.pkg`, Flatpak or AppImage (an AppImage
   needs `appimagetool`; the Linux package is a portable tar.gz), and no
   `.desktop` file for Linux menus.
-- **Icons**: the icon goes into the macOS bundle and the web page, and beside
-  the program as `icon.png` on Windows and Linux; it is not embedded in the
-  Windows `.exe` (that takes a resource compiled into the build).
+- **Icons on Linux**: the icon is beside the program as `icon.png`; a Linux
+  program can't hold one.
 - **One architecture per package**: no universal macOS binary.
-- **A console window on Windows**: a Rust program is a console program
-  unless its `main.rs` says `#![windows_subsystem = "windows"]` (best only in
-  release builds, `#![cfg_attr(not(debug_assertions), windows_subsystem =
-  "windows")]`); the command packages the program as it is built.
 - **The smoke run** proves the program starts, finds its assets and runs its
   systems headless; it draws nothing. Coin Dash's window walk-through
   ([below](#the-smoke-test)) is what opens a window.
@@ -942,4 +979,4 @@ index, or a new one):
 | The browser matrix is Chromium on SwiftShader WebGL2 only (no real-GPU WebGPU, Firefox, Safari or mobile). | #173 |
 | The window smoke proves "a window opens and frames are drawn", not what they look like; no image regression for a whole game. | #135 |
 | The C++ port (`examples/cpp/coin_dash`) is tested headlessly only: it isn't packaged, played in a window by a check, or built for the web. | No issue |
-| Packages aren't attached to a release, signed or notarized, and there is no installer; the third-party notice is generated by a short script (on macOS, 33 of the 188 linked libraries ship no license file in their published source, so only their declared license and authors are listed; the package says which) rather than by a license-policy tool. | #282 |
+| Packages aren't attached to a release, signed or notarized, and there is no installer; the third-party notice is generated by a short script rather than by a license-policy tool. | #282 |

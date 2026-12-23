@@ -137,7 +137,7 @@ fn bench(n: usize, dir: &std::path::Path) {
     );
 
     header("Stages of today's capture (all on the game thread unless noted)");
-    let (m, f, save) = time(|| w.save());
+    let (m, f, save) = time(|| w.save().unwrap());
     row("World::save (reflected JSON values)", (m, f));
     let (m, f, _) = time(|| WorldHashParts::of(&w));
     row("WorldHashParts::of (join capture)", (m, f));
@@ -156,7 +156,7 @@ fn bench(n: usize, dir: &std::path::Path) {
         std::fs::rename(&tmp, &file).expect("rename");
     });
     row("write file (write + rename), job thread", (m, f));
-    let (m, f, _) = time(|| drop(w.save()));
+    let (m, f, _) = time(|| drop(w.save().unwrap()));
     row("World::save and free it", (m, f));
     println!(
         "\nsave {:.1} MiB binary, arrangement {:.1} MiB",
@@ -209,7 +209,7 @@ fn bench(n: usize, dir: &std::path::Path) {
     for (what, f) in [
         (
             "capture.save(), job thread",
-            (|c: &WorldCapture| drop(c.save())) as fn(&WorldCapture),
+            (|c: &WorldCapture| drop(c.save().unwrap())) as fn(&WorldCapture),
         ),
         ("capture.hash_parts(), job thread", |c: &WorldCapture| {
             drop(c.hash_parts())
@@ -231,10 +231,10 @@ fn bench(n: usize, dir: &std::path::Path) {
     header("The game thread's pause, before and after");
     let mut storage = Storage::in_folder(dir);
     storage.set_save_format(SaveFormat::Binary);
-    let (m, f, ()) = time(|| drop(w.save()));
+    let (m, f, ()) = time(|| drop(w.save().unwrap()));
     row("before: background save (World::save on the game thread)", (m, f));
     let (m, f, ()) = time(|| {
-        drop(w.save());
+        drop(w.save().unwrap());
         drop(WorldHashParts::of(&w));
         let mut out = Vec::new();
         w.save_arrangement(&mut out);

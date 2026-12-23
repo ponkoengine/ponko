@@ -476,6 +476,10 @@ const GAMEPAD_AXES: [GamepadAxis; 6] = {
 pub(crate) fn gamepad_button_from_c(b: u32) -> Option<GamepadButton> {
     GAMEPAD_BUTTONS.get(b as usize).copied()
 }
+pub(crate) fn gamepad_button_to_c(b: GamepadButton) -> u32 {
+    // Every button is in the table (the test below).
+    GAMEPAD_BUTTONS.iter().position(|&x| x == b).unwrap_or(0) as u32
+}
 pub(crate) fn gamepad_axis_from_c(a: u32) -> Option<GamepadAxis> {
     GAMEPAD_AXES.get(a as usize).copied()
 }

@@ -38,7 +38,7 @@ use crate::control::{self, Control};
 use crate::ctx::Ctx;
 use crate::perf::SystemTiming;
 use crate::systems::{animate_sprites, draw_particles, draw_sprites, draw_tilemaps, rebuild_spatial_grid};
-use crate::time::{Clock, DEFAULT_FIXED_HZ, FrameTiming};
+use crate::time::{Clock, DEFAULT_FIXED_HZ, FrameTiming, run_due};
 
 /// Trackpads report scrolling in pixels; this many logical pixels count as one
 /// wheel "notch" so `mouse_wheel()` means roughly the same on every device.
@@ -415,6 +415,7 @@ pub struct Game {
     width: u32,
     height: u32,
     fixed_hz: u32,
+    max_sim_time: Duration,
     /// `fixed_hz` was called: `physics3d` keeps that rate.
     fixed_hz_set: bool,
     seed: u64,
@@ -750,6 +751,12 @@ impl ConfiguredGame {
     /// See [`Game::fixed_hz`].
     pub fn fixed_hz(mut self, hz: u32) -> Self {
         self.game = self.game.fixed_hz(hz);
+        self
+    }
+
+    /// See [`Game::max_sim_time_per_frame`].
+    pub fn max_sim_time_per_frame(mut self, time: Duration) -> Self {
+        self.game = self.game.max_sim_time_per_frame(time);
         self
     }
 
@@ -1236,6 +1243,8 @@ impl crate::net::Runner for RollbackRunner<'_> {
         let again = tick < self.present;
         ctx.net.resimulating = again;
         ctx.audio.replaying = again;
+        // The presses since the last tick are the present tick's.
+        ctx.set_in_sim(true);
         self.exec.run_list(self.systems, 0, ctx, 0, Some(tick));
         ctx.set_sim_steps(1);
         ctx.world.return_idle_ids();
@@ -1260,11 +1269,10 @@ fn next_system_id() -> u32 {
 /// This frame's timing: the clock at the current sim speed (0 while
 /// paused), plus any single steps requested with `ctx.time.step()`.
 ///
-/// While an input scenario runs, a frame runs one tick at most. Pressed and
-/// released edges last for a frame, so in a frame with several ticks a
-/// scenario's key press would be "just pressed" in every one of them; a
-/// headless run has one tick per frame, and a windowed run of the same
-/// scenario has to see the same input.
+/// While an input scenario runs, a frame runs one tick at most: a scenario
+/// feeds by tick, and frame systems and the UI see one frame's input at a
+/// time. A headless run has one tick per frame, and a windowed run of the
+/// same scenario has to see the same input.
 ///
 /// - Steps that were asked for (a tool stepping a paused game) are never
 ///   lost: the ones that don't fit this frame stay queued for the next.
@@ -1277,8 +1285,11 @@ fn frame_timing(clock: &mut Clock, ctx: &mut Ctx, frame_dt: f64) -> FrameTiming 
     let asked = ctx.take_pending_steps();
     if ctx.input.scenarios.run.is_none() {
         timing.fixed_steps += asked;
+        ctx.time.set_asked_steps(asked);
         return timing;
     }
+    // One step at most: it always runs.
+    ctx.time.set_asked_steps(0);
     if timing.fixed_steps > 0 {
         // The clock's tick is this frame's; everything asked for waits.
         timing.fixed_steps = 1;
@@ -1552,6 +1563,7 @@ impl Game {
             width,
             height,
             fixed_hz: DEFAULT_FIXED_HZ,
+            max_sim_time: crate::time::MAX_SIM_TIME_PER_FRAME,
             fixed_hz_set: false,
             seed: crate::random::DEFAULT_SEED,
             vsync: true,
@@ -3418,6 +3430,34 @@ impl Game {
         self
     }
 
+    /// How long the simulation ticks of one frame may take, in a window (default:
+    /// 1/60 s). Once they took this long, the frame starts no further tick
+    /// and drops those still due: a simulation too slow for real time runs
+    /// in slow motion, at a playable frame rate, instead of running ever more
+    /// ticks between two frames. A frame always runs at least one tick that
+    /// is due, and one tick is never cut short.
+    ///
+    /// A longer time keeps the game closer to real time at a lower frame
+    /// rate; `Duration::ZERO` runs one tick a frame at most, `Duration::MAX`
+    /// drops only what the clock does (64 ticks a frame, 0.25 s of frame
+    /// time). At a [speed](crate::time::Time::set_speed) above 1 the ticks
+    /// may take that many times as long, up to four times.
+    ///
+    /// Ticks asked for with [`ctx.time.step`](crate::time::Time::step) all
+    /// run, and headless runs and servers never drop one.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use std::time::Duration;
+    /// // A strategy game that would rather draw 20 frames a second than slow down.
+    /// let game = Game::new("Colony", 1280, 720).max_sim_time_per_frame(Duration::from_millis(50));
+    /// # game.run_headless(1, |_| {});
+    /// ```
+    pub fn max_sim_time_per_frame(mut self, time: Duration) -> Self {
+        self.max_sim_time = time;
+        self
+    }
+
     /// Turns vsync on (default) or off. With vsync the game runs at the
     /// display's refresh rate with no tearing; turn it off to measure how fast
     /// the game *could* run.
@@ -3579,26 +3619,43 @@ impl Game {
         }
     }
 
+    /// [`run_systems_within`](Self::run_systems_within) any time: every step runs.
+    #[cfg(test)]
+    fn run_systems(&mut self, ctx: &mut Ctx, fixed_steps: u32) {
+        self.run_systems_within(ctx, fixed_steps, Duration::MAX);
+    }
+
     /// One frame of game logic: simulation systems `fixed_steps` times, then
     /// frame, late and draw systems. The retained UI updates first
     /// (`Ctx::frame_begin_services`); every other engine step of a frame is
     /// a system: animators and particles end `Animate`, positional audio ends
     /// `Draw`. Commands are applied after every system (after every batch
     /// with `parallel_systems`).
-    fn run_systems(&mut self, ctx: &mut Ctx, fixed_steps: u32) {
+    ///
+    /// The steps that were asked for ([`Time::asked_steps`]) all run; the
+    /// clock's run while they take less than `max_sim_time`.
+    fn run_systems_within(&mut self, ctx: &mut Ctx, fixed_steps: u32, max_sim_time: Duration) {
         self.ensure_schedule();
         let now = ctx.time.elapsed();
         ctx.net.begin_frame(now);
         ctx.frame_begin_services();
         self.begin_timings(ctx);
+        let (first_tick, speed) = (ctx.time.sim_tick(), ctx.effective_sim_speed());
         ctx.set_in_sim(true);
-        for _ in 0..fixed_steps {
+        let mut tick = |ctx: &mut Ctx| {
             // Lockstep: a tick waits for everyone's input; the frame goes on.
-            if !self.lockstep_ready(ctx) {
-                break;
+            let ready = self.lockstep_ready(ctx);
+            if ready {
+                self.run_sim_tick(ctx);
             }
-            self.run_sim_tick(ctx);
-        }
+            ready
+        };
+        let asked = ctx.time.asked_steps().min(fixed_steps);
+        let due = fixed_steps - asked;
+        let started = Instant::now();
+        let mut ran = run_due(due, max_sim_time, speed, || started.elapsed(), || tick(ctx));
+        ran += run_due(asked, Duration::MAX, speed, || Duration::ZERO, || tick(ctx));
+        ctx.time.set_fixed_steps(ran);
         // A player who joined a running session runs the ticks the others
         // ran since, for up to half of a 60 Hz frame each frame.
         if ctx.net.lockstep.catching_up() {
@@ -3620,6 +3677,10 @@ impl Game {
             .run_list(&mut self.draw_systems, 3, ctx, n_sim + n_frame + n_late, None);
         // Input the last system fed reaches the UI in this frame too.
         ctx.feed_ui_same_frame();
+        if ctx.time.sim_tick() == first_tick {
+            ctx.input
+                .tick_skipped(speed == 0.0, fixed_steps > 0, ctx.time.frame_dt());
+        }
         end_timings(ctx);
         let frame = self.systems.iter().chain(&self.late_systems).chain(&self.draw_systems);
         forget_seen_removals(ctx, self.sim_systems.iter().chain(frame));
@@ -3635,7 +3696,13 @@ impl Game {
         ctx.net
             .replication_begin_tick(&mut ctx.world, &mut ctx.events, tick, hz);
         let ticked = self.run_sim_list(ctx, tick);
-        ctx.scenario_end_tick(tick);
+        // A rollback session that waits for the others ran no new tick: its
+        // input stays for the one that comes.
+        if !ticked || ctx.time.sim_tick() > tick {
+            let checked = ctx.scenario_check_tick(tick);
+            ctx.end_tick_input(tick);
+            ctx.scenario_end_tick(checked);
+        }
         ctx.net.replication_end_tick(&mut ctx.world);
         ctx.net.lockstep.end_tick(&ctx.world, tick);
         if !ticked {
@@ -3690,6 +3757,7 @@ impl Game {
         let _ = session.advance(&mut runner);
         ctx.net.advancing = false;
         ctx.net.rollback = Some(session);
+        ctx.set_in_sim(true);
         true
     }
 
@@ -3723,6 +3791,11 @@ impl Game {
         ctx.net
             .replication_begin_tick(&mut ctx.world, &mut ctx.events, tick, hz);
         let ticked = self.run_sim_list(ctx, tick);
+        let ran = !ticked || ctx.time.sim_tick() > tick;
+        if ran {
+            // What the frame systems feed is the next tick's.
+            ctx.end_tick_input(tick);
+        }
         ctx.net.replication_end_tick(&mut ctx.world);
         ctx.net.lockstep.end_tick(&ctx.world, tick);
         if !ticked {
@@ -3745,7 +3818,10 @@ impl Game {
         // A window's frame localizes keyed UI text before drawing it; with no
         // drawing, do it here, so the scenario's checks see the drawn text.
         ctx.localize_ui();
-        ctx.scenario_end_tick(tick);
+        if ran {
+            let checked = ctx.scenario_check_tick(tick);
+            ctx.scenario_end_tick(checked);
+        }
     }
 
     /// Adds the closure a `setup` returned as the last frame system.
@@ -4032,6 +4108,8 @@ impl Game {
         S: FnOnce(&mut Ctx) -> U,
         U: SetupResult,
     {
+        #[cfg(windows)]
+        crate::logs::attach_console();
         connect_hotpatch();
         let fixed_dt = Clock::new(self.fixed_hz).fixed_dt();
         let mut ctx = self.build_ctx(true);
@@ -4141,7 +4219,14 @@ impl Game {
                 not(target_arch = "wasm32")
             ))]
             if self.bench_offscreen {
+                if !ctx.quit_requested()
+                    && let Some(error) = ctx.gpu_loss_error()
+                {
+                    crate::crash::report_error(&error);
+                    return Err(error);
+                }
                 ctx.render_frame();
+                ctx.notice_gpu_loss();
                 if let Some(renderer) = &ctx.gfx.renderer {
                     renderer.bench_wait();
                 }
@@ -4212,8 +4297,10 @@ impl Game {
     ///
     /// # Panics
     /// If the operating system refuses to create the event loop or window,
-    /// or no usable GPU is found, and always when the `window` feature is
-    /// off (except in a smoke run).
+    /// or no usable GPU is found, if the GPU is lost or runs out of memory
+    /// while the game runs (after a
+    /// [`WindowEvent::GpuLost`](crate::window::WindowEvent::GpuLost)), and
+    /// always when the `window` feature is off (except in a smoke run).
     #[track_caller]
     pub fn run<S, U>(self, setup: S)
     where
@@ -4225,10 +4312,12 @@ impl Game {
 
     /// Runs with recoverable startup failures. Native builds return event-loop,
     /// window, surface, adapter and device initialization errors, plus errors
-    /// from stored setup callbacks/plugins. User panics and later device loss
-    /// are not recovered. Startup failures return directly without invoking the
-    /// panic hook, including in `panic = "abort"` builds. Mid-game surface loss
-    /// ("lost the GPU surface") is not covered by this startup result.
+    /// from stored setup callbacks/plugins. Startup failures return directly
+    /// without invoking the panic hook, including in `panic = "abort"` builds.
+    /// A GPU lost while the game runs ends the run with an error of kind
+    /// [`GpuLost`](crate::error::ErrorKind::GpuLost), after the game saw
+    /// [`WindowEvent::GpuLost`](crate::window::WindowEvent::GpuLost) in its
+    /// last frame. User panics are not recovered.
     ///
     /// In browsers, only event-loop construction errors can return here. Once
     /// submitted, winit transfers control to the browser using a JavaScript
@@ -4240,13 +4329,16 @@ impl Game {
     ///
     /// # Errors
     /// Event-loop, window, surface, adapter or device initialization fails
-    /// (or the `window` feature is off and this is not a smoke run), or a
-    /// stored setup callback or plugin fails.
+    /// (or the `window` feature is off and this is not a smoke run), a
+    /// stored setup callback or plugin fails, or the GPU is lost or runs out
+    /// of memory while the game runs.
     pub fn try_run<S, U>(self, setup: S) -> Result<(), crate::error::Error>
     where
         S: FnOnce(&mut Ctx) -> U,
         U: SetupResult,
     {
+        #[cfg(windows)]
+        crate::logs::attach_console();
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(out) = std::env::var_os(ENV_SCHEMA).filter(|v| !v.is_empty()) {
             return self.write_schema(std::path::Path::new(&out), setup);
@@ -4886,6 +4978,8 @@ mod tests {
 mod barrier_tests;
 #[cfg(test)]
 mod batch_tests;
+#[cfg(test)]
+mod input_edge_tests;
 #[cfg(test)]
 mod phase_order_tests;
 #[cfg(test)]

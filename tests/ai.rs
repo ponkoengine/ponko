@@ -1265,7 +1265,7 @@ fn memory_run(load_from: Option<&serde_json::Value>, ticks: u64, save_at: u64) -
                 .iter()
                 .map(|b| (b.action().map(BlackboardKey::name), b.status()))
                 .collect();
-            let save = (ctx.time.sim_tick() == ctx.world.resource::<Run>().2).then(|| ctx.world.save());
+            let save = (ctx.time.sim_tick() == ctx.world.resource::<Run>().2).then(|| ctx.world.save().unwrap());
             let run = ctx.world.resource_mut::<Run>();
             run.0.push(row);
             if save.is_some() {

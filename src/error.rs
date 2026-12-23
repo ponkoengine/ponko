@@ -46,6 +46,11 @@ pub enum ErrorKind {
     /// An argument outside what the call accepts, such as a roughness of 2
     /// or mesh data whose parts don't fit together.
     Invalid,
+    /// The GPU stopped while the game ran: its driver crashed or was reset,
+    /// it was removed, or it ran out of memory. The run ends with this
+    /// after the game was told
+    /// ([`WindowEvent::GpuLost`](crate::window::WindowEvent::GpuLost)).
+    GpuLost,
 }
 
 /// A failure from a `try_` call: its [`kind`](Self::kind) to match on, the
@@ -210,7 +215,7 @@ impl From<crate::reflect::ReflectError> for Error {
                 ErrorKind::NotFound
             }
             R::NoSuchEntity(_) => ErrorKind::BadHandle,
-            R::BadValue { .. } | R::Migration { .. } => ErrorKind::Json,
+            R::BadValue { .. } | R::NotSaveable { .. } | R::Migration { .. } => ErrorKind::Json,
             R::NewerSave { .. } => ErrorKind::Unsupported,
         };
         Self::new(kind, e.to_string())

@@ -928,7 +928,7 @@ fn saves_and_scenes_keep_an_animated_skeleton() {
         s.play("walk");
         s.update(0.6);
         ctx.world.spawn((ponko::d2::Transform::at(vec2(5.0, 6.0)), s));
-        *saved.borrow_mut() = ctx.world.save();
+        *saved.borrow_mut() = ctx.world.save().unwrap();
     });
     let save = saved.into_inner();
     Game::new("t", 1, 1).run_headless(0, |ctx| {

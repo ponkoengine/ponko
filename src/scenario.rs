@@ -1194,6 +1194,15 @@ impl Ctx {
     }
 }
 
+/// A scenario taken off its input for the end of a tick, and what the
+/// tick's checks found.
+pub(crate) struct CheckedTick {
+    run: ScenarioRun,
+    rel: u64,
+    passed: usize,
+    failure: Option<ScenarioFailure>,
+}
+
 impl Ctx {
     /// Before a tick's simulation systems: feeds the input steps due.
     pub(crate) fn scenario_begin_tick(&mut self) {
@@ -1276,16 +1285,13 @@ impl Ctx {
     }
 
     /// After the simulation systems of tick `sim_tick` (with headless
-    /// frames, after its whole frame): runs the checks due, and ends the run
-    /// on a failure or when its duration is over.
-    pub(crate) fn scenario_end_tick(&mut self, sim_tick: u64) {
-        self.input.recording_tick_ends(sim_tick);
-        let Some(mut run) = self.input.scenarios.run.take() else {
-            return;
-        };
+    /// frames, after its whole frame): runs the checks due. Hand the result
+    /// to [`scenario_end_tick`](Self::scenario_end_tick).
+    pub(crate) fn scenario_check_tick(&mut self, sim_tick: u64) -> Option<CheckedTick> {
+        let mut run = self.input.scenarios.run.take()?;
         if sim_tick < run.start {
             self.input.scenarios.run = Some(run);
-            return;
+            return None;
         }
         let rel = sim_tick - run.start;
         run.ticks_done += 1;
@@ -1321,6 +1327,26 @@ impl Ctx {
                 }
             }
         }
+        Some(CheckedTick {
+            run,
+            rel,
+            passed,
+            failure,
+        })
+    }
+
+    /// Ends the run on a failure or when its duration is over. The input it
+    /// lets go is released after the tick: the next one sees the releases.
+    pub(crate) fn scenario_end_tick(&mut self, checked: Option<CheckedTick>) {
+        let Some(CheckedTick {
+            run,
+            rel,
+            passed,
+            mut failure,
+        }) = checked
+        else {
+            return;
+        };
         let done = rel + 1 >= run.scenario.ticks();
         let release = failure.is_some() || (done && run.scenario.release_when_done);
         let released = if release { self.input.release_held(&run) } else { 0 };

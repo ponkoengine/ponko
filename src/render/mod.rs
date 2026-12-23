@@ -19,6 +19,8 @@
 // The GPU side (wgpu setup, textures, the instanced sprite pass) lives in
 // `gpu`, behind the `window` feature; without it, `none` stands in.
 
+#[cfg(feature = "window")]
+mod acquire;
 pub(crate) mod batch;
 #[cfg(all(feature = "window", feature = "compressed-textures"))]
 pub(crate) mod blocks;
@@ -49,6 +51,8 @@ mod gi;
 mod gpu;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod gpu3d;
+#[cfg(feature = "window")]
+pub(crate) mod gpu_loss;
 #[cfg(feature = "window")]
 mod gpu_textures;
 pub(crate) mod hdr;
@@ -566,6 +570,8 @@ mod frame_alloc_render_test;
 mod frame_bench;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod gi_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
+mod gpu_loss_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod gpu_memory_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]

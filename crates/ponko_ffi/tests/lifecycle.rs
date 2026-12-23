@@ -84,10 +84,31 @@ fn a_back_press_is_an_event_the_game_can_cancel() {
 }
 
 #[test]
+fn a_lost_gpu_is_an_event_with_the_reason_as_its_text() {
+    unsafe {
+        run_ctx(|ctx| {
+            let kind = PonkoWindowEventKind::PONKO_WINDOW_EVENT_GPU_LOST as u32;
+            assert_eq!(ponko_ctx_window_feed_lifecycle(ctx, kind), PONKO_OK);
+            let mut event = PonkoWindowEventEx::default();
+            let mut text = [0 as c_char; 128];
+            let mut len = 0;
+            assert_eq!(
+                ponko_ctx_window_event_ex(ctx, 0, &mut event, text.as_mut_ptr(), text.len(), &mut len),
+                PONKO_OK
+            );
+            assert_eq!(event.kind, 9, "the kind is the enum's");
+            let text = std::ffi::CStr::from_ptr(text.as_ptr()).to_str().unwrap();
+            assert_eq!(text, "fed by ponko_ctx_window_feed_lifecycle");
+            assert_eq!(len, text.len());
+        });
+    }
+}
+
+#[test]
 fn lifecycle_calls_refuse_other_kinds_null_outputs_and_null_contexts() {
     unsafe {
         run_ctx(|ctx| {
-            for kind in [0, 4, 9, u32::MAX] {
+            for kind in [0, 4, 10, u32::MAX] {
                 assert_eq!(ponko_ctx_window_feed_lifecycle(ctx, kind), PONKO_INVALID_ARGUMENT);
             }
             assert!(kinds(ctx).is_empty());
@@ -138,6 +159,24 @@ fn the_keyboard_inset_is_what_was_fed_and_nonsense_counts_as_none() {
                 assert_eq!(ponko_ctx_window_keyboard_inset(ctx, &mut inset), PONKO_OK);
                 assert_eq!(inset, 0.0, "{nonsense}");
             }
+        });
+    }
+}
+
+#[test]
+fn sound_pauses_with_a_hidden_page_unless_the_game_keeps_it() {
+    unsafe {
+        run_ctx(|ctx| {
+            let mut plays = true;
+            assert_eq!(ponko_ctx_audio_plays_while_hidden(ctx, &mut plays), PONKO_OK);
+            assert!(!plays, "the default");
+            assert_eq!(ponko_ctx_audio_set_play_while_hidden(ctx, true), PONKO_OK);
+            assert_eq!(ponko_ctx_audio_plays_while_hidden(ctx, &mut plays), PONKO_OK);
+            assert!(plays);
+            assert_eq!(
+                ponko_ctx_audio_plays_while_hidden(ctx, null_mut()),
+                PONKO_INVALID_ARGUMENT
+            );
         });
     }
 }
