@@ -5,7 +5,19 @@
 use ponko::embed::{self, Embedded, Gpu, wgpu};
 use ponko::prelude::*;
 
+/// The host's device; `None`, after saying so, on a machine without a GPU
+/// (a failure where `PONKO_REQUIRE_GPU` is set).
 fn gpu() -> Option<(wgpu::Device, wgpu::Queue, Gpu)> {
+    let gpu = open();
+    if gpu.is_none() {
+        let required = std::env::var("PONKO_REQUIRE_GPU").is_ok_and(|v| !v.is_empty() && v != "0");
+        assert!(!required, "no GPU, and PONKO_REQUIRE_GPU is set");
+        eprintln!("render test SKIPPED [embed]: no GPU");
+    }
+    gpu
+}
+
+fn open() -> Option<(wgpu::Device, wgpu::Queue, Gpu)> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).ok()?;
     let (device, queue) = pollster::block_on(adapter.request_device(&embed::device_descriptor(&adapter))).ok()?;
@@ -52,7 +64,6 @@ fn middle(game: &Embedded, device: &wgpu::Device, queue: &wgpu::Queue) -> [u8; 4
 #[test]
 fn an_embedded_game_draws_into_the_hosts_texture_and_follows_its_size() {
     let Some((device, queue, gpu)) = gpu() else {
-        eprintln!("no GPU: skipped");
         return;
     };
     let mut game = Game::new("Embedded", 1, 1).embed(&gpu, 128, 96).unwrap();
@@ -80,7 +91,6 @@ fn an_embedded_game_draws_into_the_hosts_texture_and_follows_its_size() {
 #[test]
 fn only_a_step_ticks_the_simulation() {
     let Some((_, _, gpu)) = gpu() else {
-        eprintln!("no GPU: skipped");
         return;
     };
     let mut game = Game::new("Embedded", 1, 1).embed(&gpu, 64, 64).unwrap();
@@ -93,7 +103,6 @@ fn only_a_step_ticks_the_simulation() {
 #[test]
 fn debug_shapes_the_host_draws_between_two_frames_show_in_the_next_one_only() {
     let Some((device, queue, gpu)) = gpu() else {
-        eprintln!("no GPU: skipped");
         return;
     };
     let game = Game::new("Embedded", 1, 1).debug_draw(true);

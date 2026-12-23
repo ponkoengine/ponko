@@ -707,7 +707,7 @@ impl Renderer {
     }
 
     /// The device (the tests of a lost GPU and of Direct3D's shaders).
-    #[cfg(all(test, feature = "3d", any(windows, feature = "bench-internals")))]
+    #[cfg(all(test, feature = "gpu-tests", any(windows, feature = "bench-internals")))]
     pub(crate) fn device(&self) -> &wgpu::Device {
         &self.device
     }
