@@ -22,13 +22,13 @@ use crate::tilemap::TileMap;
 type Shown = Without<Hidden>;
 
 /// A light shining from its entity's [`d2::Transform`](crate::d2::Transform) position in every
-/// direction, out to `radius` world units. Rotation and scale are ignored.
+/// direction, out to `range` world units. Rotation and scale are ignored.
 ///
 /// ```
 /// # use ponko::prelude::*;
 /// # use ponko::d2::PointLight;
 /// # fn f(ctx: &mut Ctx) {
-/// let torch = PointLight { color: Color::rgb(1.0, 0.6, 0.3), radius: 120.0, ..Default::default() };
+/// let torch = PointLight { color: Color::rgb(1.0, 0.6, 0.3), range: 120.0, ..Default::default() };
 /// ctx.world.spawn((ponko::d2::Transform::at(vec2(64.0, 64.0)), torch));
 /// # }
 /// ```
@@ -44,9 +44,9 @@ pub struct PointLight2D {
     pub intensity: f32,
     /// Reach in world units: no light beyond it. Default 200.
     #[field(range = 0.0..=1000.0, handle = "radius")]
-    pub radius: f32,
-    /// How fast the light fades toward `radius`: the light is
-    /// `(1 - distance / radius) ^ falloff`. 1 fades evenly, 2 (the default)
+    pub range: f32,
+    /// How fast the light fades toward `range`: the light is
+    /// `(1 - distance / range) ^ falloff`. 1 fades evenly, 2 (the default)
     /// keeps a bright core.
     #[field(range = 0.1..=4.0)]
     pub falloff: f32,
@@ -65,7 +65,7 @@ impl Default for PointLight2D {
         Self {
             color: Color::WHITE,
             intensity: 1.0,
-            radius: 200.0,
+            range: 200.0,
             falloff: 2.0,
             height: 64.0,
             shadows: false,
@@ -81,7 +81,7 @@ impl Default for PointLight2D {
 /// # use ponko::prelude::*;
 /// # use ponko::d2::SpotLight;
 /// # fn f(ctx: &mut Ctx) {
-/// let lamp = SpotLight { angle: 0.4, radius: 300.0, shadows: true, ..Default::default() };
+/// let lamp = SpotLight { outer_angle: 0.4, range: 300.0, shadows: true, ..Default::default() };
 /// let mut at = ponko::d2::Transform::at(vec2(100.0, 50.0));
 /// at.rotation = std::f32::consts::FRAC_PI_2; // shining down
 /// ctx.world.spawn((at, lamp));
@@ -98,8 +98,8 @@ pub struct SpotLight2D {
     pub intensity: f32,
     /// Reach in world units. Default 300.
     #[field(range = 0.0..=1000.0, handle = "radius")]
-    pub radius: f32,
-    /// How fast the light fades toward `radius`: 1 evenly, 2 (the default)
+    pub range: f32,
+    /// How fast the light fades toward `range`: 1 evenly, 2 (the default)
     /// keeps a bright core.
     #[field(range = 0.1..=4.0)]
     pub falloff: f32,
@@ -107,10 +107,10 @@ pub struct SpotLight2D {
     /// normal-mapped sprites and tiles see it. Default 64.
     #[field(range = 0.0..=500.0)]
     pub height: f32,
-    /// Half the cone's width, in radians (0 to π). Default π/6 (a 60°
-    /// cone).
+    /// Half the cone's width, in radians (0 to π), as the 3D spot light's.
+    /// Default π/6 (a 60° cone).
     #[field(angle, range = 0.0..=std::f32::consts::PI)]
-    pub angle: f32,
+    pub outer_angle: f32,
     /// How much of the cone's edge fades out instead of ending sharply,
     /// 0 (hard) to 1 (fades from the center line). Default 0.2.
     #[field(range = 0.0..=1.0)]
@@ -124,10 +124,10 @@ impl Default for SpotLight2D {
         Self {
             color: Color::WHITE,
             intensity: 1.0,
-            radius: 300.0,
+            range: 300.0,
             falloff: 2.0,
             height: 64.0,
-            angle: std::f32::consts::FRAC_PI_6,
+            outer_angle: std::f32::consts::FRAC_PI_6,
             softness: 0.2,
             shadows: false,
         }
@@ -620,13 +620,13 @@ impl LightFrame2D {
             .query::<(&Transform2D, &PointLight2D)>()
             .filter::<Shown>()
             .for_each(|(t, l)| {
-                if !(l.intensity > 0.0 && l.radius > 0.0 && circle_in_any(view, t.position, l.radius)) {
+                if !(l.intensity > 0.0 && l.range > 0.0 && circle_in_any(view, t.position, l.range)) {
                     return;
                 }
                 let c = light_color(l.color, l.intensity * 0.5);
                 push(
                     LightInstance {
-                        place: [t.position.x, t.position.y, l.radius, l.height.max(0.0)],
+                        place: [t.position.x, t.position.y, l.range, l.height.max(0.0)],
                         color: [c[0], c[1], c[2], l.falloff.max(0.0)],
                         cone: [1.0, 0.0, -2.0, -1.0],
                         toward: [0.0; 4],
@@ -638,19 +638,22 @@ impl LightFrame2D {
             .query::<(&Transform2D, &SpotLight2D)>()
             .filter::<Shown>()
             .for_each(|(t, l)| {
-                if !(l.intensity > 0.0 && l.radius > 0.0 && l.angle > 0.0 && circle_in_any(view, t.position, l.radius))
+                if !(l.intensity > 0.0
+                    && l.range > 0.0
+                    && l.outer_angle > 0.0
+                    && circle_in_any(view, t.position, l.range))
                 {
                     return;
                 }
                 let c = light_color(l.color, l.intensity * 0.5);
                 let dir = Vec2::from_angle(t.rotation);
-                let outer = l.angle.min(std::f32::consts::PI);
+                let outer = l.outer_angle.min(std::f32::consts::PI);
                 let inner = outer * (1.0 - l.softness.clamp(0.0, 1.0));
                 // A hard edge still needs the inner cosine above the outer.
                 let (cos_outer, cos_inner) = (outer.cos(), inner.cos().max(outer.cos() + 1e-4));
                 push(
                     LightInstance {
-                        place: [t.position.x, t.position.y, l.radius, l.height.max(0.0)],
+                        place: [t.position.x, t.position.y, l.range, l.height.max(0.0)],
                         color: [c[0], c[1], c[2], l.falloff.max(0.0)],
                         cone: [dir.x, dir.y, cos_outer, cos_inner],
                         toward: [0.0; 4],
@@ -856,7 +859,7 @@ mod tests {
     fn lights_out_of_view_or_switched_off_are_left_out_but_keep_lighting_on() {
         let mut world = World::new();
         let far = PointLight2D {
-            radius: 50.0,
+            range: 50.0,
             ..Default::default()
         };
         world.spawn((Transform2D::at(Vec2::new(-100.0, 100.0)), far));
@@ -877,7 +880,7 @@ mod tests {
         world.spawn((
             Transform2D::at(Vec2::new(100.0, 150.0)),
             PointLight2D {
-                radius: 250.0,
+                range: 250.0,
                 shadows: true,
                 ..Default::default()
             },
@@ -910,7 +913,7 @@ mod tests {
             world.spawn((
                 Transform2D::at(Vec2::new(100.0, 150.0)),
                 PointLight2D {
-                    radius: 300.0,
+                    range: 300.0,
                     shadows: true,
                     ..Default::default()
                 },
@@ -938,7 +941,7 @@ mod tests {
         world.spawn((
             Transform2D::at(Vec2::new(50.0, 50.0)),
             PointLight2D {
-                radius: 40.0,
+                range: 40.0,
                 shadows: true,
                 ..Default::default()
             },
@@ -980,7 +983,7 @@ mod tests {
         world.spawn((
             t,
             SpotLight2D {
-                angle: 0.5,
+                outer_angle: 0.5,
                 softness: 0.0,
                 ..Default::default()
             },

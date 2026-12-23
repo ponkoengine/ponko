@@ -303,20 +303,20 @@ fn lights(world: &mut World, debug: &mut DebugDraw) {
     world
         .query::<(&crate::d2::Transform, &crate::d2::PointLight)>()
         .for_each(|(t, l)| {
-            debug.circle(t.position, l.radius, l.color.with_alpha(1.0));
+            debug.circle(t.position, l.range, l.color.with_alpha(1.0));
         });
     world
         .query::<(&crate::d2::Transform, &crate::d2::SpotLight)>()
         .for_each(|(t, l)| {
             let color = l.color.with_alpha(1.0);
-            let left = t.position + Vec2::from_angle(t.rotation - l.angle) * l.radius;
-            let right = t.position + Vec2::from_angle(t.rotation + l.angle) * l.radius;
+            let left = t.position + Vec2::from_angle(t.rotation - l.outer_angle) * l.range;
+            let right = t.position + Vec2::from_angle(t.rotation + l.outer_angle) * l.range;
             debug.line(t.position, left, color);
             debug.line(t.position, right, color);
             debug.wedge_arc(
                 t.position,
-                l.radius,
-                (t.rotation - l.angle, t.rotation + l.angle),
+                l.range,
+                (t.rotation - l.outer_angle, t.rotation + l.outer_angle),
                 color,
             );
         });

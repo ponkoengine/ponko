@@ -2834,7 +2834,7 @@ static void navigation_carving() {
             settings.carving = true;
             ctx.bake_navmesh(sources, settings);
             box = ctx.world().spawn();
-            ctx.set_nav_carve_obstacle(box, {0, 1, 0}, {0.5f, 1, 2});
+            ctx.set_nav_carve_obstacle(box, {0, 1, 0}, {1, 2, 4});
         });
     CHECK(cut && restored);
 }
@@ -2868,7 +2868,7 @@ static void navigation_save_load() {
         CHECK(ctx.navmesh_inputs_hash() != other.hash_inputs(settings));
 
         // It still carves: a box on the line closes it.
-        ctx.set_nav_carve_obstacle(ctx.world().spawn(), {0, 1, 6}, {1, 1, 1});
+        ctx.set_nav_carve_obstacle(ctx.world().spawn(), {0, 1, 6}, {2, 2, 2});
 
         // A damaged file throws, and the navmesh stays.
         auto damaged = bytes;
@@ -2900,7 +2900,7 @@ static void navigation() {
         auto path = ctx.navmesh_find_path({-5, 0, 0}, {5, 0, 0});
         auto status = ctx.navmesh_update_carving(0);
         CHECK(status.first == 0 && !status.second);
-        ctx.set_nav_carve_obstacle(ctx.world().spawn(), {8, 1, 8}, {0.5f, 1, 0.5f});
+        ctx.set_nav_carve_obstacle(ctx.world().spawn(), {8, 1, 8}, {1, 2, 1});
         corners = path.size();
         CHECK(path.size() >= 3); // around the wall's end
         walker = ctx.world().spawn(ponko::transform3d_at({-5, 0, 0}));
@@ -2939,7 +2939,7 @@ static void particles3d() {
         throws([&] { ctx.set_particle_emitter3d(e, ponko::particle_settings().max_particles(0)); });
         // Directions and turbulence, then changes to the live emitter.
         auto dust = ponko::particle_settings()
-                        .box({4, 1, 4})
+                        .box({8, 2, 8})
                         .direction(ponko::particle_direction::random)
                         .turbulence(0.3f, 0.5f, {0.2f, 0, 0});
         ctx.set_particle_emitter3d(e, dust);

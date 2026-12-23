@@ -258,7 +258,7 @@ impl Lights2DBench {
         for i in 0..scene.lights {
             let light = PointLight2D {
                 color: Color::rgb(1.0, 0.8 - (i % 3) as f32 * 0.2, 0.5 + (i % 2) as f32 * 0.4),
-                radius: 160.0,
+                range: 160.0,
                 intensity: 0.6,
                 shadows: scene.shadows,
                 ..Default::default()

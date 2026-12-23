@@ -447,7 +447,7 @@ follows the mouse and confetti on click.
 
 - **Where they start**: `ParticleShape::Point`, `Circle { radius }` (moving
   outward), `Cone { angle }` (up to `angle` radians from up) or
-  `Rect { half_extents }`. "Up" is toward the top of the screen (`-Y`), turned
+  `Rect { size }`. "Up" is toward the top of the screen (`-Y`), turned
   by the transform's rotation.
 - **Drawing order**: every particle of an emitter is a sprite at the
   emitter's `z`, so emitters sort with sprites and tilemaps by `z`
@@ -545,7 +545,7 @@ ctx.world.spawn((
     Transform::at(vec2(160.0, 120.0)),
     PointLight {
         color: Color::rgb(1.0, 0.6, 0.3),
-        radius: 250.0,
+        range: 250.0,
         shadows: true,
         ..Default::default()
     },
@@ -553,7 +553,7 @@ ctx.world.spawn((
 // A lantern: a cone along its rotation (here, to the right).
 ctx.world.spawn((
     Transform::at(vec2(60.0, 60.0)),
-    SpotLight { angle: 0.4, ..Default::default() },
+    SpotLight { outer_angle: 0.4, ..Default::default() },
 ));
 // The walls (tile 1) of the map cast shadows; so does a crate.
 let walls = map.occluder(|tile| tile == WALL);
@@ -586,11 +586,11 @@ crates; L adds a hundred lights and N turns the normal maps off.
   sprites at their own color, and brighter lights (`intensity` above 1)
   brighten them up to twice. Screen-space UI and text are never lit.
 - **Fading**: point and spot lights fade from full at the centre to nothing
-  at `radius` pixels; `falloff` shapes the curve (1 straight, 2 the default,
-  higher stays bright longer). A spot light covers `angle` radians to each
+  at `range` pixels; `falloff` shapes the curve (1 straight, 2 the default,
+  higher stays bright longer). A spot light covers `outer_angle` radians to each
   side of its rotation, with the last `softness` of that fading out.
 - **Shadows**: each light with `shadows: true` is blocked by the edges of the
-  occluders within its radius (a directional light: within the view). The
+  occluders within its range (a directional light: within the view). The
   occluder itself stays lit; only what is behind it goes dark. Occluders
   turn, scale and mirror with their transform, and `TileMap::occluder`
   merges a map's walls into one outline, so a wall of a hundred tiles is a

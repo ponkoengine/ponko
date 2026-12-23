@@ -250,12 +250,12 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
             // path would cross it.
             let wall = spawn_at(ctx, t, v3(0.0, 0.0, 0.0));
             assert_eq!(
-                ponko_ctx_set_nav_obstacle(ctx, wall, v3(0.0, 1.0, 0.0), v3(0.5, 2.0, 20.0)),
+                ponko_ctx_set_nav_obstacle(ctx, wall, v3(0.0, 1.0, 0.0), v3(1.0, 4.0, 40.0)),
                 OK
             );
             // Setting it again moves it; removing agents and obstacles works on it.
             assert_eq!(
-                ponko_ctx_set_nav_obstacle(ctx, wall, v3(0.0, 1.0, 0.0), v3(0.5, 2.0, 20.0)),
+                ponko_ctx_set_nav_obstacle(ctx, wall, v3(0.0, 1.0, 0.0), v3(1.0, 4.0, 40.0)),
                 OK
             );
         }
@@ -281,14 +281,14 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
             "not an agent"
         );
         assert_eq!(
-            ponko_ctx_set_nav_obstacle(ctx, nobody, v3(0.0, 0.0, 0.0), v3(1.0, 1.0, 1.0)),
+            ponko_ctx_set_nav_obstacle(ctx, nobody, v3(0.0, 0.0, 0.0), v3(2.0, 2.0, 2.0)),
             BAD
         );
         assert_eq!(ponko_ctx_remove_nav(ctx, nobody), BAD);
         assert_eq!(ponko_ctx_set_nav_agent(null_mut(), run.idle, 4.0, 0.3, 40.0), BAD);
         assert_eq!(ponko_ctx_set_nav_destination(null_mut(), run.idle, &dest(0.0)), BAD);
         assert_eq!(
-            ponko_ctx_set_nav_obstacle(null_mut(), run.idle, v3(0.0, 0.0, 0.0), v3(1.0, 1.0, 1.0)),
+            ponko_ctx_set_nav_obstacle(null_mut(), run.idle, v3(0.0, 0.0, 0.0), v3(2.0, 2.0, 2.0)),
             BAD
         );
         assert_eq!(ponko_ctx_remove_nav(null_mut(), run.idle), BAD);

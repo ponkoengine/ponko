@@ -587,7 +587,7 @@ pub unsafe extern "C" fn ponko_ctx_set_nav_destination(
     })
 }
 
-/// Makes `entity` an obstacle: a box (`center`, `half_extents`, world space)
+/// Makes `entity` an obstacle: a box (`center` and whole `size`, world space)
 /// that agents path around; the navmesh polygons it touches are blocked.
 /// Setting it again moves it.
 /// ```
@@ -601,13 +601,13 @@ pub unsafe extern "C" fn ponko_ctx_set_nav_obstacle(
     ctx: *mut PonkoCtx,
     entity_bits: u64,
     center: PonkoVec3,
-    half_extents: PonkoVec3,
+    size: PonkoVec3,
 ) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe {
         ctx_access(ctx, |c| {
             let e = entity(c, entity_bits)?;
-            c.world.insert(e, NavObstacle3D::new(to_c(center), to_c(half_extents)));
+            c.world.insert(e, NavObstacle3D::cuboid(to_c(center), to_c(size)));
             Ok(())
         })
     })
@@ -626,13 +626,13 @@ pub unsafe extern "C" fn ponko_ctx_set_nav_carve_obstacle(
     ctx: *mut PonkoCtx,
     entity_bits: u64,
     center: PonkoVec3,
-    half_extents: PonkoVec3,
+    size: PonkoVec3,
 ) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe {
         ctx_access(ctx, |c| {
             let e = entity(c, entity_bits)?;
-            let mut obstacle = NavObstacle3D::new(to_c(center), to_c(half_extents));
+            let mut obstacle = NavObstacle3D::cuboid(to_c(center), to_c(size));
             obstacle.carve = true;
             c.world.insert(e, obstacle);
             Ok(())

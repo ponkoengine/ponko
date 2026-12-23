@@ -769,7 +769,7 @@ mod tests {
         };
         let mut s = NavState::bake(&[floor], settings).unwrap();
         let before = refs(&s);
-        let mut o = NavObstacle3D::new(Vec3::new(0.0, 1.0, 0.0), Vec3::ONE);
+        let mut o = NavObstacle3D::cuboid(Vec3::new(0.0, 1.0, 0.0), Vec3::splat(2.0));
         o.carve = true;
         s.set_obstacles(&[o]);
         let mut total = 0;

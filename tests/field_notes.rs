@@ -251,7 +251,7 @@ fn the_engines_components_say_what_they_are() {
     }
     assert!(silent.is_empty(), "no help on: {silent:?}");
     let light = component(&list, "PointLight2D");
-    let radius = &light["schema"]["properties"]["radius"];
+    let radius = &light["schema"]["properties"]["range"];
     assert_eq!(
         (&radius["x-ponko-handle"], &radius["x-ponko-range"][0]),
         (&json!("radius"), &json!(0.0))
