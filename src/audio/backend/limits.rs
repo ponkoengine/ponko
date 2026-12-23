@@ -218,6 +218,7 @@ impl Audio {
         });
         // Ended voices go; the others move along.
         let clock = self.music_now();
+        let locked = self.gate.is_locked();
         let mut ended = std::mem::take(&mut self.limits.ended);
         ended.clear();
         for (&id, v) in &mut self.playing {
@@ -235,6 +236,13 @@ impl Audio {
                 continue;
             }
             let paused = v.held || self.buses.paused(v.bus);
+            // What waits for the browser stays where it is, but its fades
+            // go on. A video's soundtrack follows the picture.
+            if locked && v.params.looping {
+                v.gain.advance(dt);
+                v.rate.advance(dt);
+                continue;
+            }
             // Music that waits for its beat stays where it is.
             if v.start.is_some_and(|p| !p.begun(clock)) {
                 continue;
@@ -359,9 +367,6 @@ impl Audio {
     }
     /// Fades voice `id` out over `seconds`, then stops it.
     pub fn fade_out(&mut self, id: u64, seconds: f32) {
-        if self.gate.cancel(id) {
-            return;
-        }
         let Some(v) = self.playing.get_mut(&id) else {
             return;
         };
@@ -387,9 +392,6 @@ impl Audio {
     }
     /// `Some(true)` if voice `id` is virtual, `None` if it isn't playing.
     pub fn is_virtual(&self, id: u64) -> Option<bool> {
-        if self.gate.is_waiting(id) {
-            return Some(true);
-        }
         self.playing.get(&id).map(|v| v.real.is_none())
     }
     /// Real and virtual voices (music not counted).

@@ -8,3 +8,6 @@ tests/fixtures/render/*.png binary
 # Release fixtures (tests/fixtures/releases): hashed in their manifests and
 # compared byte for byte, so never text-converted.
 tests/fixtures/releases/** -text
+# Lists that several branches add a line to at once: keep the lines of both.
+crates/ponko_editor/src/*/mod.rs merge=union
+crates/ponko_editor/src/icons.rs merge=union

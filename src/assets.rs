@@ -2394,6 +2394,7 @@ impl Assets {
         let members = crate::scene::prefab_members(world, e);
         let inside: std::collections::HashSet<Entity> = members.iter().copied().collect();
         crate::scene::drop_outside_links(world, e, &inside, &mut components);
+        drop_references(world, path, e, &inside, &mut components);
         if members.len() == 1 {
             let prefab = json!({ "format": PREFAB_FORMAT, "version": PREFAB_VERSION, "components": components });
             let text = serde_json::to_string_pretty(&prefab)?;
@@ -2414,6 +2415,7 @@ impl Assets {
             if m != e {
                 crate::scene::relative_to(world, m, e, &mut json);
                 crate::scene::drop_outside_links(world, m, &inside, &mut json);
+                drop_references(world, path, m, &inside, &mut json);
             }
             // Spawning gives the root its parts again.
             if let Value::Object(map) = &mut json {
@@ -2471,6 +2473,35 @@ impl Assets {
             }
             Err(e) => eprintln!("ponko: could not reload {name} (keeping the old one): {e}"),
         }
+    }
+}
+
+/// Takes the references of `e`'s `components` to entities outside the prefab
+/// at `path` out of it, and says which they were: a copy spawned later, or in
+/// another level, can't find them.
+pub(crate) fn drop_references(
+    world: &World,
+    path: &str,
+    e: Entity,
+    inside: &std::collections::HashSet<Entity>,
+    components: &mut Value,
+) {
+    let label = |e: Entity| match world.get::<crate::hierarchy::EntityName>(e) {
+        Some(name) => format!("entity {} (\"{name}\")", e.to_bits()),
+        None => format!("entity {}", e.to_bits()),
+    };
+    for (component, field, to) in crate::reflect::drop_outside_references(world, components, inside) {
+        let place = if field.is_empty() {
+            component
+        } else {
+            format!("{component}.{field}")
+        };
+        eprintln!(
+            "ponko: prefab {path}: `{place}` of {} names {}, which isn't in the prefab, so in a spawned copy it names \
+             nobody: set it after spawning, or attach that entity to the prefab's root before saving",
+            label(e),
+            label(to)
+        );
     }
 }
 

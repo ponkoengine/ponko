@@ -397,7 +397,8 @@ impl Audio {
     }
 
     /// Beats since the playing song started (0 without one), by the frame
-    /// clock; paused while its bus is.
+    /// clock; paused while its bus is, and in a browser until the player's
+    /// first gesture starts the song.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -424,7 +425,9 @@ impl Audio {
 
     /// Moves the music model one frame along.
     pub(crate) fn advance_music(&mut self, dt: f32) {
-        let paused = self.music.bus.is_some_and(|b| self.backend.buses.paused(b));
+        // The song hasn't started, or stands still: neither does its beat.
+        let waits = !self.headless && self.backend.waits();
+        let paused = waits || self.music.bus.is_some_and(|b| self.backend.buses.paused(b));
         self.music.advance(dt, paused);
     }
 

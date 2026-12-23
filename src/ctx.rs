@@ -1253,7 +1253,19 @@ impl Ctx {
 
     /// Loads the textures of sprites and meshes of models that `json` (a
     /// scene, a prefab, or components) names, so they can be spawned.
-    pub(crate) fn load_scene_assets(&mut self, json: &serde_json::Value) -> Result<(), crate::error::Error> {
+    ///
+    /// Loading them is what makes a component that names one readable from
+    /// JSON; [`Ctx::load_scene`] does it by itself. A file that is missing is
+    /// an error that names it.
+    ///
+    /// ```no_run
+    /// # fn f(ctx: &mut ponko::Ctx) -> Result<(), ponko::error::Error> {
+    /// let crab = ponko::json!({ "Sprite": { "texture": "crab.png" } });
+    /// ctx.load_scene_assets(&crab)?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn load_scene_assets(&mut self, json: &serde_json::Value) -> Result<(), crate::error::Error> {
         let mut names = Vec::new();
         crate::reflect::asset_names(json, "Sprite", "texture", &mut names);
         crate::reflect::asset_names(json, "ParticleEmitter2D", "texture", &mut names);
