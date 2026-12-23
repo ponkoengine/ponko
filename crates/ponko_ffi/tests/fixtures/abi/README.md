@@ -25,7 +25,8 @@ checks those with the current ABI version too.
 - `crates/ponko_ffi/tests/abi_compat.rs`
   - Rust struct sizes, alignments and field offsets, enum constants and
     `#define` values equal what the C compiler measured (64-bit desktop
-    targets; the same numbers hold on macOS, Linux and Windows).
+    targets; the same numbers hold on macOS, Linux and Windows). A versioned
+    descriptor may be larger than in the baseline, and its version higher.
   - `include/ponko.h` still declares everything the baseline header declares:
     functions (ignoring parameter names), struct definitions, typedefs, enum
     constants with their values, `#define`s. New functions, types and enum

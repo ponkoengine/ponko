@@ -118,7 +118,11 @@ fn struct_size_alignment_and_field_offsets_match_the_baseline() {
             problems.push(format!("{name}: not in the generated Rust table"));
             continue;
         };
-        if *size != num(&want["size"]) {
+        // A descriptor (its header says how much of it the caller has) may grow;
+        // the header comparison below checks that it does so at the end.
+        let starts_at = |field: &str, at: usize| want["offsets"].get(field).is_some_and(|o| num(o) == at);
+        let grown = starts_at("struct_size", 0) && starts_at("version", 4) && *size > num(&want["size"]);
+        if *size != num(&want["size"]) && !grown {
             problems.push(format!("{name}: size is {size}, baseline {}", want["size"]));
         }
         if *align != num(&want["align"]) {
@@ -144,8 +148,8 @@ fn struct_size_alignment_and_field_offsets_match_the_baseline() {
     }
     assert!(
         problems.is_empty(),
-        "ABI layout differs from the retained version-3 baseline (STABILITY.md: struct layouts never \
-         change within an ABI version):\n  {}",
+        "ABI layout differs from the retained version-3 baseline (STABILITY.md: only versioned descriptors \
+         grow within an ABI version):\n  {}",
         problems.join("\n  ")
     );
 }
@@ -196,6 +200,8 @@ fn enum_constants_and_defines_keep_their_baseline_values() {
     for (k, want) in baseline["constants"].as_object().unwrap() {
         match rust.constants.get(k.as_str()) {
             Some(v) if Some(*v) == want.as_u64() => {}
+            // A descriptor that grew.
+            Some(v) if k.ends_with("_VERSION") && k != "PONKO_ABI_VERSION" && Some(*v) > want.as_u64() => {}
             Some(v) => problems.push(format!("{k} is {v}, baseline {want}")),
             None => problems.push(format!("{k} is missing")),
         }

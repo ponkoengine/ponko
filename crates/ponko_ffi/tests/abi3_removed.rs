@@ -71,7 +71,13 @@ fn removed_functions_are_gone_from_the_header_and_their_replacements_are_there()
 
 /// The `_ex` forms that are the longer form of a short call that stays
 /// (rule 4 of the chapter).
-const SHORT_FORMS_THAT_STAY: [&str; 3] = ["ponko_ctx_draw", "ponko_ctx_draw_text", "ponko_ctx_measure_text"];
+const SHORT_FORMS_THAT_STAY: [&str; 5] = [
+    "ponko_ctx_draw",
+    "ponko_ctx_draw_text",
+    "ponko_ctx_measure_text",
+    "ponko_ctx_navmesh_find_path",
+    "ponko_nav_view_find_path",
+];
 
 #[test]
 fn no_settings_call_has_two_forms() {

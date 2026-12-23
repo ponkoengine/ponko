@@ -96,7 +96,7 @@ pub unsafe fn get_ui_theme(ctx: *mut PonkoCtx, target: u64, out: *mut PonkoUiThe
 
 /// Changes a UI's theme, keeping its tokens.
 /// # Safety
-/// As `ponko_ctx_ui_set_theme_ex`; `theme` readable.
+/// As `ponko_ctx_ui_set_theme_ex`; `theme` null or readable.
 pub unsafe fn set_ui_theme(ctx: *mut PonkoCtx, target: u64, theme: *const PonkoUiTheme) -> PonkoStatus {
     let mut x: PonkoUiThemeEx = header(PONKO_UI_THEME_EX_VERSION);
     // SAFETY: forwarded caller contract.
@@ -104,6 +104,9 @@ pub unsafe fn set_ui_theme(ctx: *mut PonkoCtx, target: u64, theme: *const PonkoU
         let status = ponko_ctx_ui_theme_ex(ctx, target, &mut x);
         if status != PonkoStatus::PONKO_OK {
             return status;
+        }
+        if theme.is_null() {
+            return ponko_ctx_ui_set_theme_ex(ctx, target, std::ptr::null());
         }
         x.theme = *theme;
         ponko_ctx_ui_set_theme_ex(ctx, target, &x)
