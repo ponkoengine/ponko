@@ -55,6 +55,14 @@ fn atlas_name(path: &str) -> String {
 }
 
 impl SkeletonLibrary {
+    /// What a world beside the game's needs to read skeletons: those loaded.
+    pub(crate) fn beside(&self) -> Self {
+        Self {
+            loaded: self.loaded.clone(),
+            ..Self::default()
+        }
+    }
+
     /// The loaded skeleton file `name`.
     pub(crate) fn get(&self, name: &str) -> Option<&Arc<SkeletonData>> {
         self.loaded.get(name)
