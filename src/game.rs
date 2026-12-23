@@ -2263,6 +2263,7 @@ impl Game {
         }
         if let Some(replication) = self.replication.take() {
             ctx.net.replication = replication;
+            ctx.net.replication.prepare(&mut ctx.world);
         }
         ctx.net.lockstep.begin(ctx.seed);
         ctx.net.lockstep.pace(self.fixed_hz);

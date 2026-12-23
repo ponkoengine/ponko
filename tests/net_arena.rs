@@ -106,11 +106,7 @@ fn client(net: NetMessages, link: Option<LinkQuality>) -> Game {
                 seen.joined_at = Some(tick);
             }
             // Wave once, as soon as this bot's player shows up.
-            let mut mine = false;
-            ctx.world
-                .query::<(&Player, &Replica)>()
-                .for_each(|(_, r)| mine |= r.is_mine());
-            if mine && !seen.waved_once {
+            if ctx.net.my_player().is_some() && !seen.waved_once {
                 seen.waved_once = true;
                 ctx.net.replication.to_server(&Wave);
             }
@@ -210,6 +206,9 @@ fn bots_join_a_dedicated_server_play_and_see_the_same_arena() {
             "predictions were rarely wrong: {:?}",
             seen.stats
         );
+        // The round is the server's, to the step it travels in.
+        let left = |w: &World| w.resource::<Round>().seconds_left;
+        assert!((left(bot) - left(&server)).abs() <= 0.11, "the time left");
         // Every orb is near enough to replicate (the far ring covers the arena).
         let mut seen_orbs = 0;
         bot.query::<(&Orb, &Replica)>().for_each(|_| seen_orbs += 1);

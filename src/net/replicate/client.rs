@@ -332,6 +332,13 @@ impl Client {
         None
     }
 
+    /// Lists our own entities, in the order of the ids.
+    pub(crate) fn list_mine(&self, out: &mut Vec<Entity>) {
+        out.clear();
+        let slots = self.rows.iter().filter_map(|&row| self.slots.get(row as usize));
+        out.extend(slots.filter(|s| s.mine).filter_map(|s| s.entity));
+    }
+
     /// The entity replicating net id `id` here, if there is one.
     pub(crate) fn entity(&self, id: NetId) -> Option<Entity> {
         self.slots[self.row(id.0)?].entity

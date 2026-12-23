@@ -8024,6 +8024,11 @@ public:
         float ready = -1.0f; detail::check(ponko_ctx_net_level_loading(raw_, &ready));
         return ready < 0.0f ? std::nullopt : std::optional<float>(ready);
     }
+    /// Whether `e` belongs to the player at this machine, on a client, on the host and alone (Rust `ctx.net.is_mine`).
+    bool is_mine(entity e) const { bool m = false; detail::check(ponko_ctx_net_is_mine(raw_, e, &m)); return m; }
+    /// The first thing the player at this machine owns, usually their character; 0 before it is there (Rust
+    /// `ctx.net.my_player`).
+    entity my_player() const { entity e = 0; detail::check(ponko_ctx_net_my_player(raw_, &e)); return e; }
     /// Where the connection is, whichever model the game uses (Rust `ctx.net.status`).
     net_status_info net_status() const {
         net_status_info s{PONKO_NET_STATUS_OFFLINE, 0, {}};
