@@ -420,8 +420,9 @@ static void a_door_a_chest_and_a_villager_are_used_one_after_the_other() {
             const std::uint64_t tick = ctx.sim_tick();
             const float x = 200.0f + 100.0f * static_cast<float>(std::min<std::uint64_t>(tick / 60, 2));
             ctx.world().set(ctx.world().resource<Hero>().e, ponko::transform_at({x, 130}));
-            if (tick % 60 == 10) ctx.feed_input(ponko::input_event::key(PONKO_KEY_E, true));
-            if (tick % 60 == 50) ctx.feed_input(ponko::input_event::key(PONKO_KEY_E, false));
+            const bool down = tick % 60 >= 10 && tick % 60 < 50;
+            if (tick >= 120) ctx.uses_press(ctx.world().resource<Hero>().e, down); // as for a bot, without a key
+            else if (tick % 60 == 10 || tick % 60 == 50) ctx.feed_input(ponko::input_event::key(PONKO_KEY_E, down));
         }, "hero")
         .run_headless(180, [](ponko::ctx& ctx) {
             ponko::action_map bindings;
@@ -659,18 +660,12 @@ static void two_notches_of_the_wheel_zoom_in_around_the_pointer() {
 // ANCHOR: contact_damage
 struct Hazard { int damage; };
 
-// Physics reports each pair once, when they begin to touch.
 static void hazards_hurt(ponko::ctx& ctx) {
-    for (const ponko::collision& contact : ctx.collisions_started()) {
-        const ponko::entity pair[2][2] = {{ponko::bits(contact.a), ponko::bits(contact.b)},
-                                          {ponko::bits(contact.b), ponko::bits(contact.a)}};
-        for (const auto& [hazard, victim] : pair) {
-            const auto h = ctx.world().try_get<Hazard>(hazard);
-            const auto health = ctx.world().try_get<Health>(victim);
-            if (!h || !health) continue;
-            ctx.world().set(victim, Health{health->hp - h->damage, health->max});
-            ctx.despawn_later(hazard); // a spent hazard
-        }
+    auto world = ctx.world();
+    for (const auto& [hazard, victim] : ctx.touches<Hazard, Health>()) {
+        const auto health = world.get<Health>(victim);
+        world.set(victim, Health{health.hp - world.get<Hazard>(hazard).damage, health.max});
+        world.despawn(hazard); // a spent hazard hits nobody else
     }
 }
 // ANCHOR_END: contact_damage

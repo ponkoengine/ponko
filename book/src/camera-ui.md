@@ -226,7 +226,8 @@ The engine sets `ctx.camera.zoom` at the start and when the window changes. Look
 closer with a whole multiple (`ctx.camera.zoom *= 2.0`).
 
 A game with pixel art and cameras of its own can take the parts.
-`.default_texture_filter(TextureFilter::Nearest)` is the sharpness alone.
+`.default_texture_filter(TextureFilter::Nearest)` (C++:
+`.default_texture_filter(ponko::texture_filter::nearest)`) is the sharpness alone.
 `d2::PixelPerfect` is the grid alone: apply it after whatever placed the camera,
 or give it to the `FollowCamera` (`with_pixel_perfect`). It also says where
 exactly the art's size is in the window, to put bars around it:

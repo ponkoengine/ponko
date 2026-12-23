@@ -59,6 +59,9 @@ pub fn game() -> Game {
         // the game is out.
         .app_id("{{project-name}}")
         .crash_reports(CrashReports::default().game_version(env!("CARGO_PKG_VERSION")))
+        // Bodies (a `RigidBody` and a `Collider`, added in the editor) fall
+        // down the screen. A game seen from above wants `Vec2::ZERO`.
+        .physics(vec2(0.0, 980.0))
         // Pixel art? Add `.pixel_art(320, 180)`: sharp pixels, all the same
         // size, 320 x 180 of them in a window of any size.
         .sim_system(movement)

@@ -11,8 +11,9 @@ Crates that tumble down a hill, a first-person character that walks up
 slopes and stairs, a car that drives over the terrain, rays that find what
 the player is looking at: 3D
 rigid-body physics on [rapier](https://rapier.rs), designed like the
-[2D physics](physics.md). It's behind the `physics3d` feature (which turns
-on `3d`):
+[2D physics](physics.md). A new 3D project (`ponko new --3d` or the
+editor) has it on, with gravity. In another one it's behind the `physics3d`
+feature (which turns on `3d`):
 
 ```toml
 ponko = { version = "0.2", features = ["physics3d"] }
@@ -271,6 +272,7 @@ name: `d3::Collider::sphere(0.1).layer("bullet")`. The game's table is one for
 `ctx.touched_by::<Coin>(player)` and `ctx.touches::<Bullet, Enemy>()` tell what
 began to touch, as [in 2D](physics.md#collisions), and so do the
 `CollisionStarted` and `CollisionStopped` events (C++:
+`ctx.touched_by<Coin>(player)`, `ctx.touches<Bullet, Enemy>()` and
 `ctx.collisions_started()`). As there, an entity in a stop
 event may be [gone already](physics.md#collisions).
 A pair with no dynamic body in it is reported only if one of the two is a

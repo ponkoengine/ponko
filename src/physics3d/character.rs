@@ -125,7 +125,7 @@ pub(super) struct Capsule {
 }
 
 /// The gap kept between a character and the ground or walls.
-const SKIN: f32 = 0.01;
+pub(super) const SKIN: f32 = 0.01;
 
 impl Capsule {
     pub(super) fn of(c: &Character3D) -> Self {
@@ -136,10 +136,10 @@ impl Capsule {
             layer: c.layer,
         }
     }
-    fn center(self) -> f32 {
+    pub(super) fn center(self) -> f32 {
         self.half_height + self.radius
     }
-    fn shape(self) -> rp::Capsule {
+    pub(super) fn shape(self) -> rp::Capsule {
         rp::Capsule::new_y(self.half_height, self.radius)
     }
     pub(super) fn collider(self, e: Entity, layers: &CollisionLayers) -> rp::Collider {
