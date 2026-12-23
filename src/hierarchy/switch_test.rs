@@ -335,6 +335,99 @@ fn what_a_joint_holds_goes_with_the_skeleton() {
     assert!(!world.is_hidden(sword) && !world.is_hidden(hat));
 }
 
+/// A world with a skeleton, and a sword in its hand.
+#[cfg(feature = "3d")]
+fn armed() -> (World, Entity, Entity) {
+    use crate::anim::{AttachToJoint, Skeleton, SkeletonJoint};
+    let mut world = World::new();
+    let skeleton = Skeleton::new(vec![SkeletonJoint::new("hand", None)]);
+    let body = world.spawn((crate::d3::Transform::default(), skeleton));
+    let sword = world.spawn((crate::d3::Transform::default(), AttachToJoint::new(body, 0)));
+    (world, body, sword)
+}
+
+#[cfg(feature = "3d")]
+#[test]
+fn what_is_taken_off_a_joint_comes_back() {
+    use crate::anim::AttachToJoint;
+    // Also when it is taken off before the hierarchy was ever updated.
+    for updated in [false, true] {
+        let (mut world, body, sword) = armed();
+        if updated {
+            world.update_hierarchy();
+        }
+        world.set_hidden(body, true);
+        world.set_disabled(body, true);
+        assert!(world.is_hidden(sword) && world.is_disabled(sword));
+        world.remove::<AttachToJoint>(sword);
+        world.update_hierarchy();
+        assert!(!world.is_hidden(sword) && !world.is_disabled(sword));
+        assert!(world.is_hidden(body) && world.is_disabled(body));
+    }
+
+    // Asked for by hand, it doesn't wait for the update.
+    let (mut world, body, sword) = armed();
+    world.set_hidden(body, true);
+    world.remove::<AttachToJoint>(sword);
+    world.set_hidden(sword, false);
+    assert!(!world.is_hidden(sword));
+
+    // Hidden itself, or under something else that is hidden, it stays so.
+    let (mut world, body, sword) = armed();
+    let chest = world.spawn((crate::d3::Transform::default(),));
+    world.set_hidden(chest, true);
+    world.set_hidden(sword, true);
+    world.set_hidden(body, true);
+    world.remove::<AttachToJoint>(sword);
+    world.update_hierarchy();
+    assert!(world.is_hidden(sword), "itself");
+    world.set_parent(sword, chest).unwrap();
+    world.set_hidden(sword, false);
+    world.update_hierarchy();
+    assert!(world.is_hidden(sword), "in the chest");
+}
+
+#[cfg(feature = "3d")]
+#[test]
+fn a_joint_given_something_between_two_switches_passes_it_on() {
+    use crate::anim::{AttachToJoint, Skeleton, SkeletonJoint};
+    let (mut world, first, _) = armed();
+    world.set_disabled(first, true); // looks up what joints hold
+    let mut last = first;
+    for _ in 0..3 {
+        // A pool being filled: spawned, armed and put to sleep one by one.
+        let skeleton = Skeleton::new(vec![SkeletonJoint::new("hand", None)]);
+        let body = world.spawn((crate::d3::Transform::default(), skeleton));
+        let gun = world.spawn((crate::d3::Transform::default(), AttachToJoint::new(body, 0)));
+        world.set_disabled(body, true);
+        assert!(world.is_disabled(gun));
+        // From one hand to the next.
+        world.insert(gun, AttachToJoint::new(last, 0));
+        world.set_disabled(body, false);
+        world.set_disabled(last, false);
+        assert!(!world.is_disabled(gun));
+        world.set_disabled(last, true);
+        assert!(world.is_disabled(gun));
+        last = body;
+    }
+}
+
+#[cfg(feature = "3d")]
+#[test]
+fn a_restored_snapshot_looks_up_what_joints_hold_again() {
+    use crate::anim::AttachToJoint;
+    let (mut world, body, sword) = armed();
+    world.update_hierarchy();
+    let mut saved = ponko_ecs::WorldSnapshot::new();
+    world.save_snapshot(&mut saved).unwrap();
+    world.remove::<AttachToJoint>(sword);
+    world.set_hidden(body, true);
+    assert!(!world.is_hidden(sword));
+    world.restore_snapshot(&saved).unwrap();
+    world.set_hidden(body, true);
+    assert!(world.is_hidden(sword));
+}
+
 #[cfg(feature = "physics3d")]
 #[test]
 fn a_ragdolls_bodies_rest_with_it() {
