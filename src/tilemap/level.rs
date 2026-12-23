@@ -8,16 +8,19 @@ use glam::{UVec2, Vec2};
 use ponko_ecs::{Component, Entity};
 use serde_json::Value;
 
-use super::{AnimatedTile, LdtkLevel, LdtkWorld, TileAnimation, TileMap};
+use super::{AnimatedTile, LdtkLevel, LdtkWorld, Parallax, TileAnimation, TileMap};
 use crate::assets::{Assets, Origin};
 use crate::camera::Rect;
 use crate::color::Color;
 use crate::ctx::Ctx;
-use crate::ecs::Transform2D;
+use crate::ecs::{Sprite, Transform2D};
 use crate::error::{Error, ErrorKind};
 use crate::hot_reload::Asset;
+use crate::particles2d::ParticleEmitter2D;
 use crate::reflect::{NotSaved, WorldReflect};
+use crate::scene::PrefabParts;
 use crate::sheet::SpriteSheet;
+use crate::skeleton2d::Skeleton;
 
 /// Custom properties from the editor: Tiled's custom properties, LDtk's
 /// fields. Values are JSON: numbers, strings, booleans, colors as
@@ -313,7 +316,8 @@ pub struct Layer {
     /// Multiplied into its tiles' colors.
     pub tint: Color,
     /// Shown in the editor. Hidden layers are not drawn, but still give
-    /// collision (collision layers are often hidden).
+    /// collision (collision layers are often hidden), and their objects are
+    /// still spawned: without a picture, or as their prefab.
     pub visible: bool,
     /// Custom properties.
     pub properties: Properties,
@@ -1160,6 +1164,14 @@ pub(crate) fn repack(
     gfx.update_texture(texture, &rgba);
 }
 
+/// How the tiles placed on an object layer are drawn.
+struct ObjectLook {
+    z: f32,
+    color: Color,
+    parallax: Option<Parallax>,
+    visible: bool,
+}
+
 /// A tileset's frames as a sheet: the image as it is, or, for images with
 /// a margin or spacing, its tiles copied next to each other.
 fn sheet_of(ctx: &mut Ctx, set: &Tileset) -> Result<SpriteSheet, Error> {
@@ -1392,6 +1404,16 @@ impl Ctx {
                     spawned.push(self.world.spawn((Transform2D::at(origin), map, info.clone(), NotSaved)));
                 }
                 LayerKind::Objects(objects) => {
+                    let parallax = (layer.parallax != Vec2::ONE).then_some(Parallax {
+                        factor: layer.parallax,
+                        origin: parallax_origin,
+                    });
+                    let look = ObjectLook {
+                        z,
+                        color,
+                        parallax,
+                        visible: layer.visible,
+                    };
                     for obj in objects {
                         if cfg!(debug_assertions)
                             && !obj.class.is_empty()
@@ -1400,7 +1422,7 @@ impl Ctx {
                         {
                             *unknown.entry(obj.class.as_str()).or_default() += 1;
                         }
-                        if let Some(e) = self.spawn_level_object(level, obj, origin, z, color, options, &mut sheet)? {
+                        if let Some(e) = self.spawn_level_object(level, obj, origin, &look, options, &mut sheet)? {
                             spawned.push(e);
                             if level.ldtk.is_some() {
                                 for (_, component) in options
@@ -1436,14 +1458,12 @@ impl Ctx {
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn spawn_level_object(
         &mut self,
         level: &Level,
         obj: &LevelObject,
         origin: Vec2,
-        z: f32,
-        color: Color,
+        look: &ObjectLook,
         options: &LevelOptions,
         sheet: &mut impl FnMut(&mut Ctx, u16) -> Result<SpriteSheet, Error>,
     ) -> Result<Option<Entity>, Error> {
@@ -1464,6 +1484,13 @@ impl Ctx {
                 };
                 self.spawn_prefab(&path, t)?
             };
+            self.raise_prefab(e, look.z);
+            if look.parallax.is_some() {
+                let layer = &obj.layer;
+                self.level_classes.say_once(format!(
+                    "object layer `{layer}` has parallax: the prefabs on it stay in the world, only its tiles follow it"
+                ));
+            }
             self.world.insert(e, obj.clone());
             return Ok(Some(e));
         }
@@ -1476,11 +1503,12 @@ impl Ctx {
         let (mut animated, mut sheet_of_tile) = (None, None);
         if let Some((set, id, flip)) = obj.tile
             && obj.visible
+            && look.visible
             && usize::from(set) < level.tilesets.len()
         {
             let s = sheet(self, set)?;
             let set = &level.tilesets[usize::from(set)];
-            let mut shown = s.sprite(id).with_z(z).with_color(color);
+            let mut shown = s.sprite(id).with_z(look.z).with_color(look.color);
             let mut scale = obj.size / s.frame_size.max(Vec2::ONE);
             if let Some(picture) = obj.picture {
                 let size = (picture.place.max - picture.place.min).max(Vec2::splat(1e-3));
@@ -1509,11 +1537,36 @@ impl Ctx {
         let e = self.world.spawn((transform, obj.clone(), NotSaved));
         if let Some(sprite) = sprite {
             self.world.insert(e, sprite);
+            if let Some(parallax) = look.parallax {
+                self.world.insert(e, parallax);
+            }
         }
         if let (Some(animation), Some(sheet)) = (animated, sheet_of_tile) {
             self.world.insert(e, AnimatedTile { sheet, animation });
         }
         Ok(Some(e))
+    }
+
+    /// Puts what the prefab at `root` draws `z` further up.
+    fn raise_prefab(&mut self, root: Entity, z: f32) {
+        let mut members = vec![root];
+        if let Some(parts) = self.world.get::<PrefabParts>(root) {
+            members.extend(&parts.0);
+        }
+        for e in members {
+            if let Some(sprite) = self.world.get_mut::<Sprite>(e) {
+                sprite.z += z;
+            }
+            if let Some(map) = self.world.get_mut::<TileMap>(e) {
+                map.z += z;
+            }
+            if let Some(emitter) = self.world.get_mut::<ParticleEmitter2D>(e) {
+                emitter.settings.z += z;
+            }
+            if let Some(skeleton) = self.world.get_mut::<Skeleton>(e) {
+                skeleton.z += z;
+            }
+        }
     }
 
     /// Fixed colliders: merged rectangles for the solid and the one-way

@@ -1133,6 +1133,7 @@ impl Ctx {
     pub(crate) fn draw_world_sprites(&mut self) {
         use crate::hierarchy::Hidden;
         use crate::sprite_material::{BlendMode, SpriteMaterial};
+        use crate::tilemap::Parallax;
         use ponko_ecs::Without;
         let (draw_list, resized) = (&mut self.gfx.draw_list, &self.gfx.resized);
         // Plain sprites first, on the same path as before blend modes and
@@ -1141,6 +1142,7 @@ impl Ctx {
             Without<BlendMode>,
             Without<SpriteMaterial>,
             Without<RenderLayers>,
+            Without<Parallax>,
             Without<Hidden>,
         )>();
         let n = query.count();
@@ -1159,6 +1161,7 @@ impl Ctx {
         }
         self.draw_styled_sprites();
         self.draw_layered_sprites();
+        self.draw_parallax_sprites();
         crate::skeleton2d::draw_skeletons(self);
     }
 
@@ -1177,7 +1180,10 @@ impl Ctx {
                 Option<&BlendMode>,
                 Option<&SpriteMaterial>,
             )>()
-            .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>();
+            .filter::<(
+                ponko_ecs::Without<crate::tilemap::Parallax>,
+                ponko_ecs::Without<crate::hierarchy::Hidden>,
+            )>();
         if layered.count() == 0 {
             return;
         }
@@ -1188,6 +1194,47 @@ impl Ctx {
             draw_list.push_styled(s.texture.id, style, s.z, sprite_instance(resized, t, s));
         });
         draw_list.set_layers(before);
+    }
+
+    /// The sprites with [`Parallax`](crate::tilemap::Parallax), for each
+    /// camera at their place for it; most games have none.
+    #[inline(never)]
+    fn draw_parallax_sprites(&mut self) {
+        use crate::sprite_material::{BlendMode, SpriteMaterial, style_key};
+        use crate::tilemap::Parallax;
+        let before = self.gfx.draw_list.layers();
+        let mut index = 0;
+        while let Some((views, camera)) = self.view2d(index) {
+            index += 1;
+            let center = camera.visible_rect().center();
+            let (draw_list, resized) = (&mut self.gfx.draw_list, &self.gfx.resized);
+            let mut query = self
+                .world
+                .query::<(
+                    &Transform2D,
+                    &Sprite,
+                    &Parallax,
+                    Option<&RenderLayers>,
+                    Option<&BlendMode>,
+                    Option<&SpriteMaterial>,
+                )>()
+                .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>();
+            if query.count() == 0 {
+                return;
+            }
+            draw_list.set_views(views);
+            query.for_each(|(t, s, parallax, layers, blend, material)| {
+                draw_list.set_layers(layers.map_or(before, |l| l.0));
+                let style = style_key(blend.copied().unwrap_or_default(), material.copied());
+                let shown = Transform2D {
+                    position: t.position + parallax.shift(center),
+                    ..*t
+                };
+                draw_list.push_styled(s.texture.id, style, s.z, sprite_instance(resized, &shown, s));
+            });
+            draw_list.set_layers(before);
+        }
+        self.gfx.draw_list.set_views(crate::render::batch::ALL_VIEWS);
     }
 
     /// The sprites with a [`BlendMode`](crate::render::BlendMode) or a
@@ -1204,6 +1251,7 @@ impl Ctx {
             .filter::<(
                 Or<(With<BlendMode>, With<SpriteMaterial>)>,
                 Without<crate::camera::RenderLayers>,
+                Without<crate::tilemap::Parallax>,
                 Without<crate::hierarchy::Hidden>,
             )>();
         let n = styled.count();
