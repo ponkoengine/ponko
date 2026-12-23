@@ -10,9 +10,10 @@ pub fn find(folder: &Path, name: &str) -> Option<(PathBuf, usize)> {
     let mut open = vec![folder.to_path_buf()];
     while let Some(folder) = open.pop() {
         let mut files = Vec::new();
-        for entry in std::fs::read_dir(folder).ok()?.flatten() {
+        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
             let path = entry.path();
-            if path.is_dir() {
+            // Links are not followed: they may lead back here.
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
                 open.push(path);
             } else if path.extension().is_some_and(|e| e == "rs") {
                 files.push(path);

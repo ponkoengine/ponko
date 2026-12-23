@@ -272,6 +272,13 @@ pub fn switch_component(level: &mut Level, ids: &[Id], name: &str, on: bool) {
                 (false, Some(value), _) => tx.update(id, |entity| {
                     entity.components.remove(name);
                     let editor = entity.extra.entry("editor").or_insert_with(|| json!({}));
+                    // Whatever else somebody wrote there can hold nothing.
+                    if !editor.is_object() {
+                        *editor = json!({});
+                    }
+                    if !editor["off"].is_object() {
+                        editor["off"] = json!({});
+                    }
                     editor["off"][name] = value;
                 }),
                 _ => {}
@@ -837,6 +844,9 @@ mod tests {
             &[json!({ "RigidBody": body, "Transform2D": at(0.0) }), json!({})],
         );
         let ids = level.doc.ids().to_vec();
+        level.doc.edit("By hand", |tx| {
+            tx.update(ids[0], |e| drop(e.extra.insert("editor".into(), json!({ "off": 3 }))));
+        });
         switch_component(&mut level, &ids, "RigidBody", false);
         let entity = level.doc.entity(ids[0]).unwrap();
         assert!(!entity.has("RigidBody"));

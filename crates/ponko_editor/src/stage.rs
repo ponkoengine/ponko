@@ -411,7 +411,10 @@ impl Stage {
                 continue;
             }
             // One that names no file yet: loading nothing would only fail.
-            if value.get("path").is_some_and(|path| path == "") {
+            if ["path", "file"]
+                .iter()
+                .any(|key| value.get(key).is_some_and(|file| file == ""))
+            {
                 let _ = self.game.ctx().world.remove_json(entity, name);
                 continue;
             }
