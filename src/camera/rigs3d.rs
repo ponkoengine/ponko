@@ -151,15 +151,10 @@ impl OrbitCamera {
     }
 
     /// Moves the points it holds by `-delta` (see `origin::shift`, which
-    /// calls it for the rig resource).
+    /// calls it for the rig resource). `current` and `last_goal` are turns
+    /// and a distance, not points.
     pub(crate) fn shift_origin(&mut self, delta: Vec3) {
-        for p in [
-            &mut self.target,
-            &mut self.current_target,
-            &mut self.current,
-            &mut self.last_target,
-            &mut self.last_goal,
-        ] {
+        for p in [&mut self.target, &mut self.current_target, &mut self.last_target] {
             *p -= delta;
         }
     }
@@ -806,6 +801,32 @@ mod tests {
         assert!((c.position.distance(o.target) - 7.0).abs() < 1e-4);
         assert!(c.forward().dot((o.target - c.position).normalize()) > 0.99999);
         assert!(c.position.y > o.target.y, "pitch -0.5 is above the target");
+    }
+
+    #[test]
+    fn an_origin_shift_leaves_the_orbit_picture_as_it_was() {
+        let delta = Vec3::new(4096.0, 512.0, -4096.0);
+        let (mut c, mut shifted_c) = (cam(), cam());
+        let mut o = OrbitCamera::new(Vec3::new(5000.0, 0.0, 0.0), 10.0);
+        o.smoothing = 0.2;
+        o.update(&mut c, 0.016);
+        // In the middle of an eased turn, zoom and move.
+        o.rotate(1.0, 0.3);
+        o.distance = 20.0;
+        o.target.x += 8.0;
+        o.update(&mut c, 0.05);
+        let mut shifted = o;
+        shifted.shift_origin(delta);
+        for _ in 0..3 {
+            o.update(&mut c, 0.05);
+            shifted.update(&mut shifted_c, 0.05);
+            assert!(
+                shifted_c.position.abs_diff_eq(c.position - delta, 0.01),
+                "{}",
+                shifted_c.position
+            );
+            assert_eq!(shifted_c.rotation, c.rotation);
+        }
     }
 
     #[test]
