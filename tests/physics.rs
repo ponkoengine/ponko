@@ -501,3 +501,44 @@ fn a_sensor_hears_every_body_leave_and_no_setting_change() {
         }
     }
 }
+
+/// Nothing is dynamic here: a top-down hero that a system moves walks
+/// through a coin that stays put and one that is carried around.
+#[test]
+fn a_kinematic_body_sets_off_fixed_and_kinematic_sensors_once() {
+    #[derive(Component)]
+    struct Hero;
+    for coin in [RigidBody::fixed(), RigidBody::kinematic()] {
+        let heard = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let log = heard.clone();
+        Game::new("t", 1, 1)
+            .sim_system(|ctx: &mut Ctx| {
+                ctx.world
+                    .query::<(&mut Transform2D, &Hero)>()
+                    .for_each(|(t, _)| t.position.x += 5.0);
+            })
+            .physics(Vec2::ZERO)
+            .sim_system(move |ctx: &mut Ctx| {
+                let mut log = log.borrow_mut();
+                log.extend(
+                    ctx.events
+                        .read::<CollisionStarted>()
+                        .iter()
+                        .map(|c| ("start", c.sensor)),
+                );
+                log.extend(ctx.events.read::<CollisionStopped>().iter().map(|c| ("stop", c.sensor)));
+            })
+            .run_headless_with(60, move |ctx| {
+                let hero = (RigidBody::kinematic(), Collider::circle(10.0));
+                ctx.world
+                    .spawn((Transform2D::at(vec2(-100.0, 0.0)), hero.0, hero.1, Hero));
+                ctx.world
+                    .spawn((Transform2D::default(), coin, Collider::circle(8.0).sensor()));
+                // A solid wall in the way of a kinematic body says nothing.
+                let wall = Collider::rect(vec2(20.0, 20.0));
+                ctx.world
+                    .spawn((Transform2D::at(vec2(100.0, 0.0)), RigidBody::fixed(), wall));
+            });
+        assert_eq!(*heard.borrow(), [("start", true), ("stop", true)], "{coin:?}");
+    }
+}

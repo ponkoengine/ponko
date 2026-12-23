@@ -121,6 +121,9 @@ impl Capsule {
         rp::ColliderBuilder::new(rp::SharedShape::new(self.shape()))
             .translation(rp::Vector::new(0.0, self.center(), 0.0))
             .collision_groups(self.groups.to_rp())
+            // Two characters that bump into each other are reported. Not
+            // the ground and walls: they would be, on every landing.
+            .active_collision_types(rp::ActiveCollisionTypes::default() | rp::ActiveCollisionTypes::KINEMATIC_KINEMATIC)
             .active_events(rp::ActiveEvents::COLLISION_EVENTS)
             .user_data(u128::from(e.to_bits()))
             .build()
