@@ -781,7 +781,7 @@ pub struct Physics3D {
     /// Goes up whenever a fixed collider comes, goes or changes.
     fixed_changes: u64,
     step: u64,
-    /// From `set_paused`: the built-in step does nothing while set.
+    /// From `pause`: the built-in step does nothing while set.
     paused: bool,
     /// The world's load count when `links` were made (see `forget_bodies`).
     world_loads: u64,
@@ -994,10 +994,10 @@ impl Physics3D {
         self.gravity = gravity;
     }
 
-    /// Holds the 3D physics step (`true`) or lets it run again (`false`),
-    /// while every other simulation system keeps running: a pause screen
-    /// whose own sim systems read the "resume" press. The same call as the
-    /// 2D `ctx.physics.set_paused`, on the 3D world. Unlike [`Time::pause`](crate::time::Time::pause), the tick
+    /// Holds the 3D physics step until [`resume`](Self::resume), while every
+    /// other simulation system keeps running: a pause screen whose own sim
+    /// systems read the "resume" press. The same call as the 2D
+    /// `ctx.physics.pause`, on the 3D world. Unlike [`Time::pause`](crate::time::Time::pause), the tick
     /// counter goes on.
     ///
     /// While paused, [`step_physics3d`] does nothing: bodies keep their
@@ -1018,8 +1018,11 @@ impl Physics3D {
     ///
     /// fn pause_menu(ctx: &mut Ctx) {
     ///     if ctx.input.key_pressed(Key::Escape) {
-    ///         let held = ctx.physics3d.is_paused();
-    ///         ctx.physics3d.set_paused(!held);
+    ///         if ctx.physics3d.is_paused() {
+    ///             ctx.physics3d.resume();
+    ///         } else {
+    ///             ctx.physics3d.pause();
+    ///         }
     ///     }
     /// }
     ///
@@ -1028,11 +1031,16 @@ impl Physics3D {
     ///     .sim_system(pause_menu);
     /// # let _ = game;
     /// ```
-    pub fn set_paused(&mut self, paused: bool) {
-        self.paused = paused;
+    pub fn pause(&mut self) {
+        self.paused = true;
     }
 
-    /// `true` while [`set_paused`](Self::set_paused) holds the step.
+    /// Lets the step run again after a [`pause`](Self::pause).
+    pub fn resume(&mut self) {
+        self.paused = false;
+    }
+
+    /// `true` while [`pause`](Self::pause) holds the step.
     #[must_use]
     pub fn is_paused(&self) -> bool {
         self.paused
@@ -2070,7 +2078,7 @@ pub(crate) fn warn_if_off(ctx: &mut Ctx, path: &str) {
 /// events. Added by [`Game::physics3d`](crate::game::Game::physics3d); remove or
 /// reorder it like any other system.
 ///
-/// Does nothing while [`ctx.physics3d.set_paused(true)`](Physics3D::set_paused)
+/// Does nothing while [`ctx.physics3d.pause()`](Physics3D::pause)
 /// holds it.
 pub fn step_physics3d(ctx: &mut Ctx) {
     if ctx.physics3d.paused {
@@ -2245,7 +2253,7 @@ fn step(physics: &mut Physics3D, world: &mut World, events: &mut Events, dt: f32
 /// do world saves, also one made in a frame system. A position you set (a
 /// teleport) isn't blended. A rotation you set is drawn as you set it, and
 /// the body still moves smoothly. While
-/// [`set_paused`](Physics3D::set_paused) holds the step, bodies are drawn
+/// [`pause`](Physics3D::pause) holds the step, bodies are drawn
 /// where the last step left them, so they don't sway between two poses. Does
 /// nothing in headless runs, where frames and ticks line up.
 pub fn interpolate_physics3d(ctx: &mut Ctx) {

@@ -521,7 +521,7 @@ so queries don't allocate. The C and C++ `cast_ray`, `entities_at` and
   a body you steer still feels an explosion. False for a fixed or kinematic
   body, which nothing pushes.
 - `set_gravity(g)`: change the pull for everyone.
-- `set_paused(true)`: hold the step while the other sim systems run, for a
+- `pause()`, `resume()`: hold the step while the other sim systems run, for a
   pause screen ([Pausing only physics](sim-clock.md#pausing-only-physics)).
 
 New bodies join at the next step, so a query in the tick you spawned them

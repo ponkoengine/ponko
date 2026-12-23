@@ -128,7 +128,7 @@ stomps it and bounces. Drips are kinematic bodies that turn at walls and
 ledges, found with rays.
 
 The pause screen holds only the physics step: a system before the step calls
-`ctx.physics.set_paused` unless the hero is playing, dying or between levels
+`ctx.physics.pause()` unless the hero is playing, dying or between levels
 ([Pausing only physics](sim-clock.md#pausing-only-physics)).
 `ctx.time.pause()` would also stop the rules that read the unpause.
 

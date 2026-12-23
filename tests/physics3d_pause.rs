@@ -1,4 +1,4 @@
-//! Holding only the 3D physics step (`ctx.physics3d.set_paused`): bodies,
+//! Holding only the 3D physics step (`ctx.physics3d.pause`): bodies,
 //! characters and events stop, every other sim system keeps running, and a
 //! save taken meanwhile holds the paused state.
 #![cfg(feature = "physics3d")]
@@ -42,10 +42,10 @@ fn pause_menu(ctx: &mut Ctx) {
     let tick = ctx.time.sim_tick();
     *ctx.world.resource_mut::<u64>() += 1;
     if tick == 10 {
-        ctx.physics3d.set_paused(true);
+        ctx.physics3d.pause();
     }
     if tick == 30 {
-        ctx.physics3d.set_paused(false);
+        ctx.physics3d.resume();
     }
 }
 
@@ -116,7 +116,9 @@ fn no_collision_events_arrive_while_3d_physics_is_paused() {
             })
             .run_headless_with(30, |ctx| {
                 ctx.world.insert_resource(0_u32);
-                ctx.physics3d.set_paused(paused);
+                if paused {
+                    ctx.physics3d.pause();
+                }
                 entity = Some(ctx.world.spawn(ball(vec3(0.0, 0.3, 0.0))));
                 ctx.world.spawn(floor());
             });
@@ -138,10 +140,10 @@ fn a_character_paused_mid_jump_goes_on_where_it_stopped() {
             .sim_system(move |ctx: &mut Ctx| {
                 let tick = ctx.time.sim_tick();
                 if pause && tick == 10 {
-                    ctx.physics3d.set_paused(true);
+                    ctx.physics3d.pause();
                 }
                 if pause && tick == 30 {
-                    ctx.physics3d.set_paused(false);
+                    ctx.physics3d.resume();
                 }
                 let mut query = ctx.world.query::<(&mut Character3D, &Transform3D)>();
                 let (c, t) = query.iter().next().unwrap();
@@ -200,7 +202,7 @@ fn a_save_taken_while_3d_physics_is_paused_holds_the_paused_state() {
             let mut out = slot.borrow_mut();
             match tick {
                 10 => {
-                    ctx.physics3d.set_paused(true);
+                    ctx.physics3d.pause();
                     out.held = (p, v);
                 }
                 20 => out.save = Some(ctx.world.save().unwrap()),
@@ -212,7 +214,7 @@ fn a_save_taken_while_3d_physics_is_paused_holds_the_paused_state() {
                 }
                 30 => {
                     assert_eq!((p, v), out.held, "still held after loading");
-                    ctx.physics3d.set_paused(false);
+                    ctx.physics3d.resume();
                 }
                 31.. => out.after.push(p),
                 _ => {}
