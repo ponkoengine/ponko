@@ -4,7 +4,7 @@
 use std::thread;
 
 use ponko::access::SystemAccess;
-use ponko::net::Net;
+use ponko::net::Lockstep;
 use ponko::prelude::*;
 use ponko::schedule::Alone;
 use ponko::state::{Condition, Next, State};
@@ -557,7 +557,7 @@ struct Pause(bool);
 /// Two lockstep peers whose player 1 pauses and resumes the game; `tweak`
 /// runs on player 0 only. Returns each peer's world and its desync, if any.
 fn lockstep(tweak: fn(&mut Ctx)) -> Vec<(ponko::reflect::json::Value, Option<ponko::net::Desync>)> {
-    let runs: Vec<_> = Net::loopback(2)
+    let runs: Vec<_> = Lockstep::loopback(2)
         .into_iter()
         .map(|net| {
             thread::spawn(move || {
@@ -566,11 +566,11 @@ fn lockstep(tweak: fn(&mut Ctx)) -> Vec<(ponko::reflect::json::Value, Option<pon
                     .lockstep(net)
                     .state(Screen::Playing)
                     .add(Phase::Input, |ctx: &mut Ctx| {
-                        let pause = ctx.net.player() == 1 && ctx.time.sim_tick() % 20 == 3;
-                        ctx.net.set_input(&Pause(pause));
+                        let pause = ctx.net.lockstep.player() == 1 && ctx.time.sim_tick() % 20 == 3;
+                        ctx.net.lockstep.set_input(&Pause(pause));
                     })
                     .sim_system(|ctx: &mut Ctx| {
-                        if ctx.net.input::<Pause>(1).is_some_and(|p| p.0) {
+                        if ctx.net.lockstep.input::<Pause>(1).is_some_and(|p| p.0) {
                             if *ctx.state::<Screen>() == Screen::Paused {
                                 ctx.pop_state::<Screen>();
                             } else {
@@ -584,11 +584,11 @@ fn lockstep(tweak: fn(&mut Ctx)) -> Vec<(ponko::reflect::json::Value, Option<pon
                             .run_if(in_state(Screen::Playing)),
                     )
                     .sim_system(move |ctx: &mut Ctx| {
-                        if ctx.net.player() == 0 {
+                        if ctx.net.lockstep.player() == 0 {
                             tweak(ctx);
                         }
                         if ctx.time.sim_tick() == 199 {
-                            let desync = ctx.net.desync().cloned();
+                            let desync = ctx.net.lockstep.desync().cloned();
                             ctx.world.insert_resource(desync);
                         }
                     })

@@ -86,7 +86,7 @@
 //!   (VoiceOver), Windows (UI Automation: Narrator, NVDA) and Linux (AT-SPI:
 //!   Orca). On the web it builds and does nothing. Needs `window`.
 //! - `steam`: lockstep and byte messages over Steam's relays and lobbies
-//!   (`Net::steam_host`, `net::SteamClient`), and the store's services:
+//!   (`Lockstep::steam_host`, `net::SteamClient`), and the store's services:
 //!   achievements, stats, cloud saves, rich presence, the overlay and the
 //!   Deck's text input (`steam::Steam`); the raw `steamworks` crate is
 //!   `ponko::net::unstable_steamworks`, outside the versions.

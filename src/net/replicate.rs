@@ -48,7 +48,7 @@ use serde::de::DeserializeOwned;
 
 use crate::error::{Error, ErrorKind};
 use crate::events::Events;
-use crate::net::{Interest, InterestConfig, Interpolate, NetMessages, PeerId, SnapshotConfig};
+use crate::net::{InterestConfig, Interpolate, NetMessages, PeerId, SnapshotConfig, parts::Interest};
 
 mod bits;
 mod client;
@@ -258,7 +258,7 @@ impl Replica {
     }
 
     /// The authority epoch: bumped on the server every time the owner
-    /// changes ([`Authority`](crate::net::Authority)'s rule).
+    /// changes ([`Authority`](crate::net::parts::Authority)'s rule).
     #[must_use]
     pub const fn epoch(&self) -> u16 {
         self.epoch
@@ -556,8 +556,8 @@ struct Inner {
     inputs: Option<Box<dyn InputStream>>,
     events: Vec<EventType>,
     budget: u32,
-    /// The fastest client the server takes, in ticks a second (`None`: 60,
-    /// or the server's rate if that is higher).
+    /// The fastest client the server takes, in ticks a second (`None`: the
+    /// server's rate).
     max_client_hz: Option<f64>,
     interest: Option<InterestConfig>,
     position: PositionFn,
@@ -803,7 +803,7 @@ impl Inner {
                 let word = |at: usize| rest.get(at..at + 8).and_then(|b| b.try_into().ok());
                 let theirs = word(0).map(u64::from_le_bytes);
                 let hz = word(8).map_or(f64::NAN, f64::from_le_bytes);
-                let most = self.max_client_hz.unwrap_or(self.hz.max(60.0));
+                let most = self.max_client_hz.unwrap_or(self.hz);
                 let refused = if theirs != Some(self.hash) {
                     "the server replicates different components, inputs or events (a different build?)".to_string()
                 } else if !(1.0..=most).contains(&hz) {
@@ -1351,9 +1351,10 @@ impl Replication {
     /// that runs faster than this is refused with an
     /// [`error`](Self::error) that names both rates.
     ///
-    /// By default 60, or the server's own rate if that is higher. A
-    /// predicted step moves by one input, so a client with more ticks moves
-    /// further: if your game runs slower than 60, give its rate here.
+    /// The default follows the tick rate of the server's game. A predicted
+    /// step moves by one input, so a client with more ticks moves further:
+    /// set it only for a server that runs slower than its clients, to the
+    /// clients' rate.
     ///
     /// # Panics
     /// If `hz` isn't a number of at least 1.

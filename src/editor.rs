@@ -879,6 +879,37 @@ impl Editor {
         Ok(())
     }
 
+    /// Switches `entities` themselves with component `name` (`"Hidden"` or
+    /// `"Disabled"`), as one undo step. What hangs off them follows.
+    #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
+    pub fn switch(
+        &mut self,
+        ctx: &mut Ctx,
+        entities: &[Entity],
+        name: &str,
+        on: bool,
+    ) -> Result<(), crate::error::Error> {
+        let mark = self.mark();
+        for &e in entities {
+            let now = ctx.world.get_json(e, name).ok();
+            let is = |field: &str| now.as_ref().is_some_and(|v| v[field] == json!(true));
+            if is("itself") == on {
+                continue;
+            }
+            let done = if on || is("parent") {
+                self.set(ctx, e, name, json!({ "itself": on, "parent": is("parent") }))
+            } else {
+                self.remove(ctx, e, name)
+            };
+            if let Err(err) = done {
+                self.roll_back(ctx, mark)?;
+                return Err(err);
+            }
+        }
+        self.group_since(mark);
+        Ok(())
+    }
+
     /// Spawns an empty entity attached to `parent`, on top of it (2D or 3D
     /// as `parent` is), as one undo step.
     #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
@@ -1910,7 +1941,7 @@ mod tests {
         ed.set(&mut ctx, a, "Hp", json!(9.0)).unwrap(); // while playing
         ctx.world.spawn((Hp(1.0),));
         // A lockstep session: Stop would put the world back on this peer only.
-        let session = std::mem::replace(&mut ctx.net.lockstep, crate::net::Net::loopback(2).remove(0));
+        let session = std::mem::replace(&mut ctx.net.lockstep, crate::net::Lockstep::loopback(2).remove(0));
         drop(session);
         let err = ed.stop(&mut ctx).unwrap_err();
         assert!(err.message().contains("lockstep"), "{err}");
@@ -1920,7 +1951,7 @@ mod tests {
         assert_eq!(ctx.world.len(), 2, "the world is unchanged");
         assert_eq!(ctx.world.get::<Hp>(a), Some(&Hp(9.0)));
         // The session ended: Stop works now.
-        ctx.net.lockstep = crate::net::Net::default();
+        ctx.net.lockstep = crate::net::Lockstep::default();
         ed.stop(&mut ctx).unwrap();
         assert!(!ed.playing() && ctx.time.is_paused());
         assert_eq!(ed.undo.len(), 2, "edits made while playing are dropped");

@@ -1,5 +1,5 @@
 //! Desyncs, reports, resyncs and shared captures in server-ordered
-//! sessions ([`Net::serve`]), on the scripted network of
+//! sessions ([`Lockstep::serve`]), on the scripted network of
 //! `lockstep_conformance.rs` and its simulated clock. The server is the
 //! reference: endpoint 0, a dedicated server (its player number is past
 //! every slot), with clients from endpoint 1 on.
@@ -12,7 +12,7 @@
 //! | After the resyncs allowed, the next desync drops the client with a reason; the others see it leave | `a_client_desyncing_past_its_resyncs_is_dropped_with_the_reason` |
 //! | A joiner whose loaded state differs from the server's is refused like in a classic session, and its slot goes vacant | `a_joiner_whose_loaded_state_differs_is_refused` |
 //! | Joiners and a resync that come close together share one capture | `joiners_and_a_resync_close_together_share_one_capture` |
-//! | Without `Net::game_state_only`, a joiner whose world holds entities of its own view is refused, and the error names the components and points to the setting | `a_joiner_with_its_own_view_is_refused_and_told_why` |
+//! | Without `Lockstep::game_state_only`, a joiner whose world holds entities of its own view is refused, and the error names the components and points to the setting | `a_joiner_with_its_own_view_is_refused_and_told_why` |
 //! | With it, joiners keep their own view entities, get the server's game state and stay in step; nothing of their view reaches the server | `with_game_state_only_joiners_keep_their_own_view_and_stay_in_step` |
 //! | With it, a difference in the game's state is still found and named, and a resync restores it without touching the client's view | `with_game_state_only_a_real_difference_is_named_and_resynced_around_the_view` |
 //! | It needs the game's `StateHash` and `JoinState`: without one, the session is lost at the start, naming what is missing | `game_state_only_without_the_games_hooks_loses_the_session_and_says_which` |
@@ -86,12 +86,12 @@ fn served_with_options(
 ) -> Served {
     let net: Shared = Default::default();
     let captures = std::sync::Arc::new(AtomicUsize::new(0));
-    let nets: Vec<Net> = (0..=clients)
+    let nets: Vec<Lockstep> = (0..=clients)
         .map(|i| {
             let mut n = if i == 0 {
-                Net::served_with(port(&net, 0), options)
+                Lockstep::served_with(port(&net, 0), options)
             } else {
-                Net::transported(port(&net, i), Some(addr(0)), 0)
+                Lockstep::transported(port(&net, i), Some(addr(0)), 0)
             };
             n.linger = false;
             n.begin(SEED);
@@ -224,7 +224,7 @@ fn large_commands_arrive_atomically_under_loss_during_a_join() {
     assert!(
         v.s.nets
             .iter()
-            .all(|net| net.state() == NetState::Running && net.desync().is_none())
+            .all(|net| net.state() == LockstepState::Running && net.desync().is_none())
     );
     assert!(v.s.net.lock().unwrap().largest <= crate::net::PACKET);
     v.s.assert_agree();
@@ -254,7 +254,7 @@ fn a_player_cut_off_mid_upload_rejoins_and_sends_a_large_command_again() {
         bytes
     };
     // Steps every endpoint, with `send` choosing endpoint `i`'s input.
-    let step = |v: &mut Served, send: &mut dyn FnMut(usize, &mut Net)| {
+    let step = |v: &mut Served, send: &mut dyn FnMut(usize, &mut Lockstep)| {
         v.s.tick_clock();
         for i in 0..v.s.nets.len() {
             v.s.advance_with_input(i, |n, _| send(i, n));
@@ -300,7 +300,7 @@ fn a_player_cut_off_mid_upload_rejoins_and_sends_a_large_command_again() {
     let target = v.s.ticks[0] + 120;
     for _ in 0..3000 {
         step(&mut v, &mut |i, n| {
-            if i == back && n.state() == NetState::Running && !sent && n.try_set_input_bytes(&new).is_ok() {
+            if i == back && n.state() == LockstepState::Running && !sent && n.try_set_input_bytes(&new).is_ok() {
                 sent = true;
             }
         });
@@ -315,7 +315,7 @@ fn a_player_cut_off_mid_upload_rejoins_and_sends_a_large_command_again() {
     for i in [0, 2, back] {
         assert_eq!(
             v.s.nets[i].state(),
-            NetState::Running,
+            LockstepState::Running,
             "endpoint {i}: {:?}",
             v.s.errors()
         );
@@ -324,7 +324,7 @@ fn a_player_cut_off_mid_upload_rejoins_and_sends_a_large_command_again() {
     v.s.assert_agree();
 }
 
-fn tune(net: Net, counter: &Outside, captures: &std::sync::Arc<AtomicUsize>, bad: bool) -> Net {
+fn tune(net: Lockstep, counter: &Outside, captures: &std::sync::Arc<AtomicUsize>, bad: bool) -> Lockstep {
     net.checksum_every(EVERY as u32)
         .state_hash(CounterHash(counter.clone()))
         .join_state(Counted {
@@ -382,7 +382,7 @@ fn identical_served_peers_never_report() {
     v.s.run_to(300);
     assert!(v.s.nets.iter().all(|n| n.desync().is_none() && n.resync_count() == 0));
     assert!(v.s.events.iter().all(Vec::is_empty));
-    assert_eq!(v.s.states(), [NetState::Running; 4]);
+    assert_eq!(v.s.states(), [LockstepState::Running; 4]);
     assert!(!dir.exists(), "no report");
     v.s.assert_agree();
     assert_ne!(*v.counters[1].lock().unwrap(), 0, "the counter ran");
@@ -424,7 +424,7 @@ fn a_diverged_client_is_named_on_both_sides_for_one_tick() {
     }
     assert_eq!(
         v.s.states(),
-        [NetState::Running; 4],
+        [LockstepState::Running; 4],
         "reported, not fatal, without resyncs"
     );
     let _ = std::fs::remove_dir_all(&dir);
@@ -461,7 +461,7 @@ fn a_diverged_client_resyncs_and_keeps_its_slot_under_loss() {
     let target = v.s.ticks[0] + 200;
     v.s.run_peer_to(1, target);
     assert_eq!(v.s.nets[1].resync_count(), 2, "found again after {again}");
-    assert_eq!(v.s.states(), [NetState::Running; 4]);
+    assert_eq!(v.s.states(), [LockstepState::Running; 4]);
 }
 
 #[test]
@@ -478,10 +478,10 @@ fn a_client_desyncing_past_its_resyncs_is_dropped_with_the_reason() {
     while v.s.ticks[0] < end {
         v.s.step(1);
     }
-    assert_eq!(v.s.nets[1].state(), NetState::Lost);
+    assert_eq!(v.s.nets[1].state(), LockstepState::Lost);
     let error = v.s.nets[1].error().unwrap();
     assert!(
-        error.contains("desynced again after 1 resyncs") && error.contains("Net::rejoin"),
+        error.contains("desynced again after 1 resyncs") && error.contains("Lockstep::rejoin"),
         "{error}"
     );
     // The slot went vacant on every peer still in, in the same tick.
@@ -494,7 +494,7 @@ fn a_client_desyncing_past_its_resyncs_is_dropped_with_the_reason() {
     assert!(left(0).is_some());
     assert_eq!(left(0), left(2));
     assert!(v.s.nets[0].player_link(slot).is_none());
-    assert_eq!(v.s.nets[2].state(), NetState::Running);
+    assert_eq!(v.s.nets[2].state(), LockstepState::Running);
     v.assert_in_step_from(2, 100);
 }
 
@@ -502,7 +502,7 @@ fn a_client_desyncing_past_its_resyncs_is_dropped_with_the_reason() {
 fn a_joiner_whose_loaded_state_differs_is_refused() {
     let mut v = served(3, 2, 2, None, &[2]);
     v.s.run_peer_to(1, 60);
-    assert_eq!(v.s.nets[2].state(), NetState::Lost);
+    assert_eq!(v.s.nets[2].state(), LockstepState::Lost);
     let error = v.s.nets[2].error().unwrap().to_string();
     let d = v.s.nets[2].desync().expect("the desync of the load");
     let server = v.server();
@@ -520,11 +520,11 @@ fn a_joiner_whose_loaded_state_differs_is_refused() {
         )),
         "{error}"
     );
-    assert_eq!(v.s.nets[1].state(), NetState::Running);
+    assert_eq!(v.s.nets[1].state(), LockstepState::Running);
     assert!(v.s.nets[0].desync().is_none(), "nothing for the server to report");
     // Dropping it says goodbye: its slot goes vacant at once.
     let slot = v.s.nets[2].player();
-    v.s.nets[2] = Net::default();
+    v.s.nets[2] = Lockstep::default();
     let at = v.s.ticks[0];
     v.s.step(10);
     let left = v.s.changes[0].iter().find(|&&(_, c)| c == PlayerChange::Left(slot));
@@ -561,7 +561,7 @@ fn joiners_and_a_resync_close_together_share_one_capture() {
 }
 
 // ---------------------------------------------------------------------------
-// Each peer's own view (`Net::game_state_only`).
+// Each peer's own view (`Lockstep::game_state_only`).
 
 /// A component of a peer's own view (a camera, a model it draws): in every
 /// client's world, never in the server's.
@@ -618,7 +618,7 @@ fn a_joiner_with_its_own_view_is_refused_and_told_why() {
     let mut v = with_views(false, 0);
     v.s.run_peer_to(0, 40);
     for i in [1, 2] {
-        assert_eq!(v.s.nets[i].state(), NetState::Lost, "client {i}");
+        assert_eq!(v.s.nets[i].state(), LockstepState::Lost, "client {i}");
         let error = v.s.nets[i].error().unwrap().to_string();
         let d = v.s.nets[i].desync().expect("the desync of the load");
         assert_eq!(d.components, ["ViewOnly"], "{error}");
@@ -626,7 +626,7 @@ fn a_joiner_with_its_own_view_is_refused_and_told_why() {
         assert!(
             error.contains("the loaded state differs from the server's")
                 && error.contains("ViewOnly differ")
-                && error.contains("Net::game_state_only"),
+                && error.contains("Lockstep::game_state_only"),
             "{error}"
         );
     }
@@ -639,7 +639,7 @@ fn with_game_state_only_joiners_keep_their_own_view_and_stay_in_step() {
     for i in 0..v.s.nets.len() {
         assert_eq!(
             v.s.nets[i].state(),
-            NetState::Running,
+            LockstepState::Running,
             "endpoint {i}: {:?}",
             v.s.errors()
         );
@@ -687,25 +687,27 @@ fn with_game_state_only_a_real_difference_is_named_and_resynced_around_the_view(
         "the server's state again"
     );
     assert_eq!(view_of(&mut v, 2), [20.0, 21.0], "its view survived the resync");
-    assert_eq!(v.s.nets[2].state(), NetState::Running);
+    assert_eq!(v.s.nets[2].state(), LockstepState::Running);
 }
 
 #[test]
 fn game_state_only_without_the_games_hooks_loses_the_session_and_says_which() {
-    let mut nets = Net::loopback(2);
+    let mut nets = Lockstep::loopback(2);
     let mut net = nets
         .swap_remove(0)
         .join_state(CounterOnly(Outside::default()))
         .game_state_only();
     net.begin(SEED);
-    assert_eq!(net.state(), NetState::Lost);
+    assert_eq!(net.state(), LockstepState::Lost);
     let error = net.error().unwrap();
     assert!(
-        error.contains("Net::game_state_only") && error.contains("Net::state_hash") && !error.contains("join_state"),
+        error.contains("Lockstep::game_state_only")
+            && error.contains("Lockstep::state_hash")
+            && !error.contains("join_state"),
         "{error}"
     );
     // Offline, the setting has nothing to check.
-    let mut offline = Net::default().game_state_only();
+    let mut offline = Lockstep::default().game_state_only();
     offline.begin(SEED);
-    assert_eq!(offline.state(), NetState::Offline);
+    assert_eq!(offline.state(), LockstepState::Offline);
 }

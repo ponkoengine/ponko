@@ -1538,6 +1538,19 @@ impl Water {
         Ok(())
     }
 
+    /// Takes what the water draws besides its surface (the planar
+    /// reflection, the underwater effect) out of the frame's passes: it is
+    /// hidden or disabled. The next [`update`](Self::update) puts it back.
+    fn leave_passes(&mut self, scene: &mut crate::render::SceneSettings) {
+        if let Some(target) = self.parts.reflection {
+            scene.passes.target_cameras.retain(|c| c.target != target);
+        }
+        if let Some((effect, _)) = self.parts.underwater {
+            scene.passes.effects.retain(|e| e.effect != effect);
+            self.under = false;
+        }
+    }
+
     /// Takes the water out of the frame's passes and frees everything it
     /// made. The entity is left (despawn it, or spawn water anew).
     pub fn free(&mut self, ctx: &mut Ctx) {
@@ -1731,7 +1744,7 @@ pub fn update_water(ctx: &mut Ctx) {
         .map(|s| std::mem::take(&mut s.0))
         .unwrap_or_default();
     bodies.clear();
-    ctx.world.query::<(Entity, &Water)>().for_each(|(e, _)| bodies.push(e));
+    (ctx.world.query::<(Entity, &Water)>().include_disabled()).for_each(|(e, _)| bodies.push(e));
     let (window, t) = (ctx.window_size(), table_time(&ctx.time));
     let steps = drawn_steps(&ctx.time);
     #[cfg(feature = "physics3d")]
@@ -1739,10 +1752,19 @@ pub fn update_water(ctx: &mut Ctx) {
     #[cfg(not(feature = "physics3d"))]
     let floating = false;
     for &e in &bodies {
+        let disabled = ctx.world.has::<crate::hierarchy::Disabled>(e);
+        let hidden = ctx.world.has::<crate::hierarchy::Hidden>(e);
         let Some(water) = ctx.world.get_mut::<Water>(e) else {
             continue;
         };
+        if disabled {
+            water.leave_passes(&mut ctx.scene3d);
+            continue;
+        }
         let at = water.update(&mut ctx.gfx, &mut ctx.scene3d, window, t, steps, floating);
+        if hidden {
+            water.leave_passes(&mut ctx.scene3d);
+        }
         if let Some(transform) = ctx.world.get_mut::<Transform3D>(e)
             && transform.position != at
         {

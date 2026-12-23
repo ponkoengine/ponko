@@ -137,7 +137,7 @@ pub fn asset_pack(data: &[u8]) {
     }
 }
 
-/// Lockstep datagrams to a running two-player session (`ponko::net::Net`).
+/// Lockstep datagrams to a running two-player session (`ponko::net::Lockstep`).
 pub fn lockstep(data: &[u8]) {
     ponko::__fuzz::lockstep_packets(data);
 }

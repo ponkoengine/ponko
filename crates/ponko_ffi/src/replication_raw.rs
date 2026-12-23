@@ -319,6 +319,32 @@ pub unsafe extern "C" fn ponko_ctx_replication_event(
     })
 }
 
+/// The fastest client the server takes, in ticks a second (Rust
+/// `Replication::max_client_hz`); a faster one is refused. The default
+/// follows the tick rate. Set it to the clients' rate for a server that runs
+/// slower than them. After ponko_ctx_replication, in setup.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_replication_max_client_hz(std::ptr::null_mut(), 60.0) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_replication_max_client_hz(ctx: *mut PonkoCtx, hz: f64) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        declare(
+            ctx,
+            |_, _| {
+                if !(hz.is_finite() && hz >= 1.0) {
+                    return Err(invalid("hz is a tick rate of at least 1"));
+                }
+                Ok(())
+            },
+            |r, ()| r.max_client_hz(hz),
+        )
+    }
+}
+
 /// Where each replicated entity is, for interest: the 2 or 3 floats
 /// (`dims`) at byte `offset` of its component `component` (an id from
 /// `ponko_component_register`) instead of its transform (Rust

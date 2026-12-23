@@ -586,6 +586,11 @@ impl SharedFilters<'_> {
         }
     }
 
+    /// The filter names the component that disables, if `yes`.
+    pub(crate) fn include_disabled(&mut self, yes: bool) {
+        self.filters.all |= yes;
+    }
+
     pub(crate) fn without(&mut self, id: Option<ComponentId>) {
         if let Some(id) = id {
             self.filters.add_without(id);
@@ -630,7 +635,7 @@ impl SharedFilters<'_> {
         };
         F::add_shared(&mut arm);
         if arm.empty {
-            Filters::never()
+            Filters::never().with_disabled(arm.filters.all)
         } else {
             arm.filters.into_clauses()
         }
@@ -687,7 +692,7 @@ impl<'w> WorldView<'w> {
             label: self.label,
             decl: Some(self.ids),
             ids,
-            filters: Filters::default(),
+            filters: Filters::of::<Q>(),
             empty: false,
             cache: QueryCache::Auto,
             since: None,
@@ -960,6 +965,13 @@ impl<'v, Q: QueryData> ViewQuery<'v, Q> {
         F::add_shared(&mut cx);
         self.filters = cx.filters;
         self.empty = cx.empty;
+        self
+    }
+
+    /// Also match the entities that are switched off (see
+    /// [`Query::include_disabled`](crate::Query::include_disabled)).
+    pub fn include_disabled(mut self) -> Self {
+        self.filters.all = true;
         self
     }
 
@@ -1290,7 +1302,7 @@ impl<'w, Q: ReadOnlyQueryData> QueryRef<'w, Q> {
                 label: "World::query_ref",
                 decl: None,
                 ids,
-                filters: Filters::default(),
+                filters: Filters::of::<Q>(),
                 empty,
                 cache: QueryCache::Auto,
                 since: None,
@@ -1331,6 +1343,14 @@ impl<'w, Q: ReadOnlyQueryData> QueryRef<'w, Q> {
     pub fn filter<F: QueryFilter>(self) -> Self {
         Self {
             query: self.query.filter::<F>(),
+        }
+    }
+
+    /// Also match the entities that are switched off (see
+    /// [`Query::include_disabled`](crate::Query::include_disabled)).
+    pub fn include_disabled(self) -> Self {
+        Self {
+            query: self.query.include_disabled(),
         }
     }
 

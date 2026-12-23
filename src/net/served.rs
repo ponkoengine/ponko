@@ -1,8 +1,8 @@
-//! Server-ordered lockstep ([`Net::serve`]): one peer, the server, decides
+//! Server-ordered lockstep ([`Lockstep::serve`]): one peer, the server, decides
 //! what goes into every tick and never waits for anyone.
 //!
 //! Every peer still runs the same deterministic simulation from the same
-//! inputs, as in the classic session ([`Net::host`]). What changes is who
+//! inputs, as in the classic session ([`Lockstep::host`]). What changes is who
 //! decides a tick's inputs:
 //!
 //! - **The server** runs on its own clock (the game's `fixed_hz`). For each
@@ -14,7 +14,7 @@
 //!   player. Players take turns going first when filling the tick's budget.
 //! - **Clients** run a tick only once its package arrived, exactly as the
 //!   server ran it. A client that falls behind runs several ticks per frame
-//!   ([`Net::backlog`]) until it caught up; one that stays further behind
+//!   ([`Lockstep::backlog`]) until it caught up; one that stays further behind
 //!   than [`ServeOptions::max_behind`] is dropped and may rejoin.
 //! - **Input delay** is the server's choice per client, from the round trip
 //!   it measures, renegotiated every [`ServeOptions::renegotiate_every`]
@@ -34,10 +34,10 @@
 //! while they arrive and halves when they go missing, spread over the
 //! client's round trip.
 //!
-//! Every [`Net::checksum_every`] ticks the server and its clients compare
+//! Every [`Lockstep::checksum_every`] ticks the server and its clients compare
 //! checks ([`super::desync`]): the server is the reference. When a
 //! client's differs, the server reports it, stops comparing with that client
-//! and, if [`Net::resyncs`] allows, makes it take the server's state again
+//! and, if [`Lockstep::resyncs`] allows, makes it take the server's state again
 //! (`RESYNC`): the client goes back to the capture's tick, downloads the
 //! state like a joiner, loads it, checks it and runs the ticks since from
 //! the server's packages, which the server sends it again. Its slot and
@@ -80,16 +80,16 @@ use serde::de::DeserializeOwned;
 
 use super::desync::{Check, DesyncLog, StateHash, StateSections};
 use super::{
-    BYE, CHECK, CHUNK_RESEND, FLUSH_PACKETS, HELLO, JoinProgress, Local, LoopbackLink, MAGIC, MAX_DELAY,
-    MAX_INPUT_BYTES, Net, NetState, NetStats, PACKET, PlayerChange, REJECT, RESEND, Reader, Role, SNAP_ACK, Session,
-    Transport, Udp, VERSION, WINDOW, desync, gate, join, random_secret,
+    BYE, CHECK, CHUNK_RESEND, FLUSH_PACKETS, HELLO, JoinProgress, Local, Lockstep, LockstepState, LockstepStats,
+    LoopbackLink, MAGIC, MAX_DELAY, MAX_INPUT_BYTES, PACKET, PlayerChange, REJECT, RESEND, Reader, Role, SNAP_ACK,
+    Session, Transport, Udp, VERSION, WINDOW, desync, gate, join, random_secret,
 };
 use crate::error::{Error, ErrorKind};
 use crate::perf::Instant;
 
-/// The most players a server-ordered session ([`Net::serve`]) takes.
+/// The most players a server-ordered session ([`Lockstep::serve`]) takes.
 pub const MAX_SERVED_PLAYERS: usize = 256;
-/// The hard per-player input limit in a server-ordered session ([`Net::serve`]).
+/// The hard per-player input limit in a server-ordered session ([`Lockstep::serve`]).
 pub const MAX_SERVED_INPUT_BYTES: usize = 128 * 1024;
 
 pub(super) const WELCOME: u8 = 12;
@@ -259,17 +259,17 @@ const DROPPED_DESYNC: u8 = 5;
 const DROPPED_INPUT_LIMIT: u8 = 6;
 const DROPPED_HISTORY_LIMIT: u8 = 7;
 
-/// How a server-ordered session ([`Net::serve`]) runs: how many players,
+/// How a server-ordered session ([`Lockstep::serve`]) runs: how many players,
 /// whether the server plays, how far behind a client may fall and the
 /// range of input delays the server picks from.
 ///
 /// ```
-/// use ponko::net::{Net, ServeOptions};
+/// use ponko::net::{Lockstep, ServeOptions};
 /// let options = ServeOptions::default()
 ///     .with_max_players(64)
 ///     .with_dedicated(true)
 ///     .with_max_behind(300);
-/// let server = Net::serve("127.0.0.1:0", options).unwrap();
+/// let server = Lockstep::serve("127.0.0.1:0", options).unwrap();
 /// assert_eq!(server.players(), 64);
 /// assert!(!server.has_player());
 /// ```
@@ -288,7 +288,7 @@ pub struct ServeOptions {
     /// ticks behind the server is dropped (default 600, 10 s at 60 Hz):
     /// [`PlayerDrop`] on the server, [`PlayerChange::Left`] on every peer,
     /// and the client is lost with a reason that says so. It can rejoin
-    /// with its token ([`Net::rejoin`]).
+    /// with its token ([`Lockstep::rejoin`]).
     pub max_behind: u64,
     /// The input delay the server gives any client is at least this many
     /// ticks (default 1).
@@ -398,7 +398,7 @@ impl ServeOptions {
 }
 
 /// One of this client's inputs that went to the server and hasn't run yet
-/// ([`Net::pending_inputs`]), so the game can show the action at once.
+/// ([`Lockstep::pending_inputs`]), so the game can show the action at once.
 ///
 /// Its [`tick`](Self::tick) is the one the client asked for until the
 /// server put the input into a tick ([`scheduled`](Self::scheduled)); then
@@ -429,12 +429,12 @@ impl PendingInput {
     pub fn scheduled(&self) -> bool {
         self.scheduled
     }
-    /// The input, as set with [`Net::set_input_bytes`].
+    /// The input, as set with [`Lockstep::set_input_bytes`].
     #[must_use]
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
     }
-    /// The input decoded, as set with [`Net::set_input`].
+    /// The input decoded, as set with [`Lockstep::set_input`].
     #[must_use]
     pub fn input<T: DeserializeOwned>(&self) -> Option<T> {
         serde_json::from_slice(&self.bytes).ok()
@@ -453,10 +453,10 @@ pub enum DropReason {
         /// The limit it went past.
         limit: u64,
     },
-    /// The client sent nothing for longer than [`Net::timeout`].
+    /// The client sent nothing for longer than [`Lockstep::timeout`].
     Silent(Duration),
     /// The client's game differed from the server's again after the
-    /// `resyncs` resyncs [`Net::resyncs`] allows.
+    /// `resyncs` resyncs [`Lockstep::resyncs`] allows.
     Desynced {
         /// Resyncs the client had.
         resyncs: u32,
@@ -473,13 +473,13 @@ pub enum DropReason {
 }
 
 /// A player the server of a server-ordered session dropped in the current
-/// tick ([`Net::drops`]): every peer sees [`PlayerChange::Left`] for them
+/// tick ([`Lockstep::drops`]): every peer sees [`PlayerChange::Left`] for them
 /// in it, and the client is lost with the reason.
 ///
 /// ```
 /// use ponko::net::{DropReason, PlayerDrop};
 /// # fn sim(ctx: &mut ponko::prelude::Ctx) {
-/// for drop in ctx.net.drops() {
+/// for drop in ctx.net.lockstep.drops() {
 ///     eprintln!("{drop}");
 ///     if let DropReason::FellBehind { behind, .. } = drop.reason {
 ///         let _ = (drop.player, behind);
@@ -525,7 +525,7 @@ impl std::fmt::Display for PlayerDrop {
 }
 
 /// What the server of a server-ordered session knows about one client's
-/// link ([`Net::player_link`]).
+/// link ([`Lockstep::player_link`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct PlayerLink {
@@ -543,7 +543,7 @@ pub struct PlayerLink {
     /// while it takes the server's state again after a desync).
     pub joining: bool,
     /// Times the server made it take its state again after a desync
-    /// ([`Net::resyncs`]).
+    /// ([`Lockstep::resyncs`]).
     pub resyncs: u32,
 }
 
@@ -697,13 +697,13 @@ impl Served {
             Served::Client(c) => &*c.transport,
         }
     }
-    pub(super) fn stats(&self) -> NetStats {
+    pub(super) fn stats(&self) -> LockstepStats {
         match self {
             Served::Server(s) => s.stats,
             Served::Client(c) => c.stats,
         }
     }
-    pub(super) fn stats_mut(&mut self) -> &mut NetStats {
+    pub(super) fn stats_mut(&mut self) -> &mut LockstepStats {
         match self {
             Served::Server(s) => &mut s.stats,
             Served::Client(c) => &mut c.stats,
@@ -988,7 +988,7 @@ pub(super) struct Server {
     share: Option<Shared>,
     /// (bytes, encoding time) of the capture that finished last.
     finished_capture: Option<(u64, Duration)>,
-    /// Resyncs a client gets before a desync drops it ([`Net::resyncs`]).
+    /// Resyncs a client gets before a desync drops it ([`Lockstep::resyncs`]).
     pub(super) max_resyncs: u32,
     /// Which client gets state chunks first in the next flush.
     chunks_first: usize,
@@ -1001,7 +1001,7 @@ pub(super) struct Server {
     out: Vec<u8>,
     buf: Vec<u8>,
     due: Vec<u32>,
-    stats: NetStats,
+    stats: LockstepStats,
     present: Roster,
     filled: Vec<usize>,
 }
@@ -1017,7 +1017,7 @@ struct Shared {
     bytes: Option<std::sync::Arc<Vec<u8>>>,
 }
 
-/// What the server's tick needs of the `Net` around it.
+/// What the server's tick needs of the `Lockstep` around it.
 struct ServerTurn<'a> {
     current: &'a mut [Vec<u8>],
     changes: &'a mut Vec<PlayerChange>,
@@ -1068,7 +1068,7 @@ impl Server {
             out: Vec::with_capacity(PACKET),
             buf: vec![0; 64 * 1024],
             due: Vec::new(),
-            stats: NetStats::default(),
+            stats: LockstepStats::default(),
             present,
             filled: Vec::new(),
         }
@@ -2101,7 +2101,7 @@ fn take_input(
     Some((q.tick < tick, len))
 }
 
-/// What the end of a tick needs of the `Net` around the session.
+/// What the end of a tick needs of the `Lockstep` around the session.
 struct EndTurn<'a> {
     checksum_every: u32,
     log: &'a mut DesyncLog,
@@ -2175,7 +2175,7 @@ pub(super) struct Client {
     their_checks: VecDeque<Check>,
     out: Vec<u8>,
     buf: Vec<u8>,
-    stats: NetStats,
+    stats: LockstepStats,
     present: Roster,
     filled: Vec<usize>,
     /// The server's player number, which a desync names.
@@ -2247,7 +2247,7 @@ impl Client {
             their_checks: VecDeque::new(),
             out: Vec::with_capacity(PACKET),
             buf: vec![0; 64 * 1024],
-            stats: NetStats::default(),
+            stats: LockstepStats::default(),
             present: Roster::default(),
             filled: Vec::new(),
             server: 0,
@@ -2476,21 +2476,21 @@ impl Client {
                 self.error = Some(match why {
                     Some(DROPPED_BEHIND) => format!(
                         "the server dropped this player: it fell {behind} ticks behind (the limit is {limit}); \
-                         rejoin with Net::rejoin and the token"
+                         rejoin with Lockstep::rejoin and the token"
                     ),
                     Some(DROPPED_SILENT) => "the server dropped this player (it went quiet for longer than the \
-                                             timeout); rejoin with Net::rejoin and the token"
+                                             timeout); rejoin with Lockstep::rejoin and the token"
                         .into(),
                     Some(DROPPED_DESYNC) => format!(
                         "the server dropped this player: its game desynced again after {behind} resyncs \
-                         (the server allows {limit}, Net::resyncs); rejoin with Net::rejoin and the token"
+                         (the server allows {limit}, Lockstep::resyncs); rejoin with Lockstep::rejoin and the token"
                     ),
                     Some(DROPPED_INPUT_LIMIT) => format!(
                         "the server dropped this player: its input was {behind} bytes (the limit is {limit}); \
-                         rejoin with Net::rejoin and the token"
+                         rejoin with Lockstep::rejoin and the token"
                     ),
                     Some(DROPPED_HISTORY_LIMIT) => "the server dropped this player: it fell behind the server's \
-                                                    large-tick history; rejoin with Net::rejoin and the token"
+                                                    large-tick history; rejoin with Lockstep::rejoin and the token"
                         .into(),
                     Some(1) => "the server uses a different Game::seed".into(),
                     _ => "the session is full".into(),
@@ -2740,7 +2740,7 @@ impl Client {
     }
 }
 
-impl Net {
+impl Lockstep {
     /// The largest input this peer can submit in bytes. In a server-ordered
     /// session this is the server's [`ServeOptions::max_input_bytes`], known
     /// once the server welcomes the client. Otherwise it is [`MAX_INPUT_BYTES`].
@@ -2767,7 +2767,7 @@ impl Net {
     /// `"0.0.0.0:7777"`; port 0 picks a free one): this peer decides which
     /// inputs go into each tick, runs on its own clock (the game's
     /// [`fixed_hz`](crate::game::Game::fixed_hz)) and never waits for a
-    /// client. Clients join with [`Net::join`] as for any session (and
+    /// client. Clients join with [`Lockstep::join`] as for any session (and
     /// rejoin with [`rejoin`](Self::rejoin)); they run each tick once the
     /// server's package for it arrived.
     ///
@@ -2782,8 +2782,8 @@ impl Net {
     /// choice per client.
     ///
     /// ```
-    /// use ponko::net::{Net, ServeOptions};
-    /// let server = Net::serve("127.0.0.1:0", ServeOptions::default()).unwrap();
+    /// use ponko::net::{Lockstep, ServeOptions};
+    /// let server = Lockstep::serve("127.0.0.1:0", ServeOptions::default()).unwrap();
     /// assert!(server.local_addr().is_some());
     /// ```
     ///
@@ -2791,7 +2791,7 @@ impl Net {
     ///
     /// `Invalid` for options out of range ([`ServeOptions`] says
     /// which); the socket's error if `addr` can't be bound.
-    pub fn serve(addr: impl ToSocketAddrs, options: ServeOptions) -> Result<Net, Error> {
+    pub fn serve(addr: impl ToSocketAddrs, options: ServeOptions) -> Result<Lockstep, Error> {
         if let Some(problem) = options.problem() {
             return Err(Error::new(ErrorKind::Invalid, problem));
         }
@@ -2800,16 +2800,16 @@ impl Net {
     }
 
     /// A server-ordered session in memory: the server first, then
-    /// `clients` clients that join it ([`Net::join`]), over a link that
+    /// `clients` clients that join it ([`Lockstep::join`]), over a link that
     /// loses and delays packets as `link` says (on the wall clock). For
     /// tests, and bots in one process: run each in its own game and
     /// thread. Clients beyond the server's slots are refused, and a client
     /// left unstarted can join or rejoin later.
     ///
     /// ```
-    /// use ponko::net::{LoopbackLink, Net, ServeOptions};
+    /// use ponko::net::{LoopbackLink, Lockstep, ServeOptions};
     /// let link = LoopbackLink::new().delay(std::time::Duration::from_millis(20));
-    /// let nets = Net::serve_loopback(3, ServeOptions::default().with_dedicated(true), link);
+    /// let nets = Lockstep::serve_loopback(3, ServeOptions::default().with_dedicated(true), link);
     /// assert_eq!(nets.len(), 4);
     /// ```
     ///
@@ -2817,13 +2817,13 @@ impl Net {
     ///
     /// If `options` are out of range, or `clients` isn't 1 to 4096.
     #[must_use]
-    pub fn serve_loopback(clients: usize, options: ServeOptions, link: LoopbackLink) -> Vec<Net> {
+    pub fn serve_loopback(clients: usize, options: ServeOptions, link: LoopbackLink) -> Vec<Lockstep> {
         if let Some(problem) = options.problem() {
             panic!("{problem}");
         }
         assert!(
             (1..=4096).contains(&clients),
-            "Net::serve_loopback: expected 1 to 4096 clients, got {clients}"
+            "Lockstep::serve_loopback: expected 1 to 4096 clients, got {clients}"
         );
         Local::network(clients + 1, 0, link)
             .into_iter()
@@ -2838,16 +2838,16 @@ impl Net {
             .collect()
     }
 
-    pub(super) fn served_with(transport: Box<dyn Transport>, options: ServeOptions) -> Net {
+    pub(super) fn served_with(transport: Box<dyn Transport>, options: ServeOptions) -> Lockstep {
         let players = options.max_players;
-        let mut net = Net::default();
+        let mut net = Lockstep::default();
         net.served = Some(Served::Server(Box::new(Server::new(transport, options))));
         net.player = if options.dedicated { players } else { 0 };
         net.players = players;
         net.current = vec![Vec::new(); players];
         net.changes = Vec::with_capacity(16);
         net.checksum_every = 60;
-        net.state = NetState::Running;
+        net.state = LockstepState::Running;
         net
     }
 
@@ -2856,7 +2856,7 @@ impl Net {
     /// is [`players`](Self::players), past every slot.
     ///
     /// ```
-    /// assert!(ponko::net::Net::default().has_player());
+    /// assert!(ponko::net::Lockstep::default().has_player());
     /// ```
     #[must_use]
     pub fn has_player(&self) -> bool {
@@ -2865,12 +2865,12 @@ impl Net {
 
     /// The input delay this peer's inputs are scheduled with, in ticks: the
     /// host's [`input_delay`](Self::input_delay) in a classic session; in a
-    /// server-ordered one ([`Net::serve`]) the server's latest choice for
+    /// server-ordered one ([`Lockstep::serve`]) the server's latest choice for
     /// this client (0 on the server, whose own inputs go into the tick it
     /// builds next, and offline).
     ///
     /// ```
-    /// assert_eq!(ponko::net::Net::default().current_input_delay(), 0);
+    /// assert_eq!(ponko::net::Lockstep::default().current_input_delay(), 0);
     /// ```
     #[must_use]
     pub fn current_input_delay(&self) -> u32 {
@@ -2887,7 +2887,7 @@ impl Net {
     /// is large.
     ///
     /// ```
-    /// assert_eq!(ponko::net::Net::default().backlog(), 0);
+    /// assert_eq!(ponko::net::Lockstep::default().backlog(), 0);
     /// ```
     #[must_use]
     pub fn backlog(&self) -> u64 {
@@ -2901,7 +2901,7 @@ impl Net {
     ///
     /// ```
     /// # fn frame(ctx: &mut ponko::prelude::Ctx) {
-    /// for pending in ctx.net.pending_inputs() {
+    /// for pending in ctx.net.lockstep.pending_inputs() {
     ///     let _ = (pending.tick(), pending.scheduled(), pending.input::<u32>());
     /// }
     /// # }
@@ -2975,7 +2975,7 @@ impl Net {
         self.players = players;
         self.checksum_every = every;
         self.current = vec![Vec::new(); players];
-        self.state = NetState::Connecting;
+        self.state = LockstepState::Connecting;
         let mut client = Client::new(transport, host, player, token, delay, now);
         client.players = players;
         client.input_limit = limit;
@@ -2988,10 +2988,10 @@ impl Net {
 
     /// [`ready_at`](Self::ready_at) of a server-ordered session.
     pub(super) fn served_ready(&mut self, tick: u64, now: Instant) -> bool {
-        if self.state == NetState::Lost {
+        if self.state == LockstepState::Lost {
             return false;
         }
-        let Net {
+        let Lockstep {
             served,
             current,
             changes,
@@ -3067,12 +3067,12 @@ impl Net {
             c.clear_ticks();
             (c.base, c.have, c.scanned) = (arrival.tick, arrival.tick, arrival.tick);
         }
-        self.state = NetState::Running;
+        self.state = LockstepState::Running;
     }
 
     /// [`end_tick`](Self::end_tick) of a server-ordered session.
     pub(super) fn served_end_tick(&mut self, world: &World, tick: u64) {
-        let Net {
+        let Lockstep {
             served,
             checksum_every,
             log,
@@ -3157,7 +3157,7 @@ impl Net {
                 }
             }
         }
-        self.state != NetState::Lost
+        self.state != LockstepState::Lost
     }
 
     /// The goodbye of a server-ordered session: a server keeps resending
@@ -3388,7 +3388,7 @@ mod tests {
 
     #[test]
     fn options_out_of_range_are_refused_with_the_reason() {
-        let bad = |o: ServeOptions| Net::serve("127.0.0.1:0", o).unwrap_err().to_string();
+        let bad = |o: ServeOptions| Lockstep::serve("127.0.0.1:0", o).unwrap_err().to_string();
         assert!(bad(ServeOptions::new().with_max_players(1)).contains("2 to 256"));
         assert!(bad(ServeOptions::new().with_max_players(300)).contains("got 300"));
         assert!(bad(ServeOptions::new().with_input_delay(5, 2)).contains("min <= max"));
@@ -3396,7 +3396,7 @@ mod tests {
         assert!(bad(ServeOptions::new().with_max_input_bytes(MAX_SERVED_INPUT_BYTES + 1)).contains("max_input_bytes"));
         assert!(bad(ServeOptions::new().with_max_input_bytes(MAX_INPUT_BYTES - 1)).contains("max_input_bytes"));
         assert!(
-            Net::serve(
+            Lockstep::serve(
                 "127.0.0.1:0",
                 ServeOptions::new().with_max_players(1).with_dedicated(true)
             )
@@ -3599,7 +3599,7 @@ mod tests {
         c.receive(host, &packet, Instant::now(), &mut desync);
         let error = c.error.take().unwrap();
         assert!(error.contains("fell 45 ticks behind (the limit is 30)"), "{error}");
-        assert!(error.contains("Net::rejoin"), "{error}");
+        assert!(error.contains("Lockstep::rejoin"), "{error}");
         assert_eq!(
             Served::Client(Box::new(c)).token(),
             Some(77),

@@ -475,11 +475,11 @@ fn a_question_mark_in_a_setup_takes_the_errors_startup_code_meets() {
 
 #[test]
 fn hosting_on_a_taken_port_names_it_and_the_likely_cause() {
-    use ponko::net::{Net, NetMessages};
-    let first = Net::host("127.0.0.1:0", 2).unwrap();
+    use ponko::net::{Lockstep, NetMessages};
+    let first = Lockstep::host("127.0.0.1:0", 2).unwrap();
     let addr = first.local_addr().unwrap();
     for error in [
-        Net::host(addr, 2).err().unwrap(),
+        Lockstep::host(addr, 2).err().unwrap(),
         NetMessages::host(addr, 2).err().unwrap(),
     ] {
         assert_eq!(error.kind(), ErrorKind::Network);

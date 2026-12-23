@@ -60,7 +60,7 @@
 //!
 //! # Lockstep is a different contract
 //!
-//! Lockstep (`Net`, the private `Transport` trait in `net.rs`) has its own
+//! Lockstep (`Lockstep`, the private `Transport` trait in `net.rs`) has its own
 //! contract table and tests in `net/lockstep_conformance.rs`, on the same
 //! scripted network (`net/scripted.rs`). That module also says which parts
 //! the two protocols share and which differences are intended.

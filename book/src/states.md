@@ -274,7 +274,7 @@ under `State<...>` in the resources, and the lockstep checksum compares it
 like any reflected resource, so two peers whose states differ are a
 desync. Changes apply on the same tick for every peer as long as the
 systems that ask for them are simulation systems driven by the players'
-inputs (`ctx.net.input`), as everything in a lockstep game is.
+inputs (`ctx.net.lockstep.input`), as everything in a lockstep game is.
 
 ## From C and C++
 
