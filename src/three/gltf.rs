@@ -1834,6 +1834,7 @@ fn append(
                     .copied()
                     .ok_or_else(|| format!("{name}: a corner names joint {j}, past its skin's joints"))
             };
+            let (joints, weights) = strongest_influences(&reader, joints, weights);
             for (j, w) in joints.iter().zip(&weights) {
                 let mut mapped = [0u16; 4];
                 for k in 0..4 {
@@ -1901,6 +1902,39 @@ fn append(
         out.indices.extend(if flips { [a, c, b] } else { [a, b, c] });
     }
     Ok(())
+}
+
+/// Each corner's four strongest influences of all the primitive's sets
+/// (`JOINTS_1`, `WEIGHTS_1` and on), given the first set. The engine skins
+/// with four; a file may have more.
+fn strongest_influences<'a, 's, F>(
+    reader: &gltf::mesh::Reader<'a, 's, F>,
+    mut joints: Vec<[u16; 4]>,
+    mut weights: Vec<[f32; 4]>,
+) -> (Vec<[u16; 4]>, Vec<[f32; 4]>)
+where
+    F: Clone + Fn(gltf::Buffer<'a>) -> Option<&'s [u8]>,
+{
+    let more = (1..).map_while(|set| {
+        Some((
+            reader.read_joints(set)?.into_u16(),
+            reader.read_weights(set)?.into_f32(),
+        ))
+    });
+    for (set_joints, set_weights) in more {
+        let first = joints.iter_mut().zip(&mut weights);
+        for ((j, w), (more_j, more_w)) in first.zip(set_joints.zip(set_weights)) {
+            let usable = |w: f32| if w.is_finite() { w.max(0.0) } else { 0.0 };
+            let mut all: [(f32, u16); 8] = std::array::from_fn(|k| match k.checked_sub(4) {
+                None => (usable(w[k]), j[k]),
+                Some(k) => (usable(more_w[k]), more_j[k]),
+            });
+            all.sort_by(|a, b| b.0.total_cmp(&a.0));
+            *w = std::array::from_fn(|k| all[k].0);
+            *j = std::array::from_fn(|k| all[k].1);
+        }
+    }
+    (joints, weights)
 }
 
 /// The matrix that takes a primitive's positions back to the size they had
@@ -3219,6 +3253,59 @@ mod tests {
         assert!(data.positions[4].abs_diff_eq(Vec3::new(2.0, 2.0, 0.0), 1e-6));
         assert_eq!(data.joints[3..], [[2, 0, 0, 0]; 3]);
         assert_eq!(data.weights[3..], [[1.0, 0.0, 0.0, 0.0]; 3]);
+    }
+
+    #[test]
+    fn the_four_strongest_influences_of_all_sets_are_kept() {
+        // The first set again as the second, its joints in another order,
+        // and weights for three corners in a buffer of their own.
+        let mut bytes: Vec<u8> = Vec::new();
+        for w in [[0.1f32, 0.2, 0.3, 0.1], [1.0, 0.0, 0.0, 0.0], [0.5, 0.0, 0.0, 0.0]] {
+            bytes.extend(w.into_iter().flat_map(f32::to_le_bytes));
+        }
+        for w in [[0.4f32, 0.05, 0.0, 0.0], [0.0; 4], [1.5, 0.0, 0.0, 0.0]] {
+            bytes.extend(w.into_iter().flat_map(f32::to_le_bytes));
+        }
+        // JOINTS_0 is [0, 1, 0, 0], [0, 1, 0, 0], [1, 0, 0, 0].
+        bytes.extend([1u8, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+        let text = skinned_gltf()
+            .replace(
+                r#""WEIGHTS_0": 2 }"#,
+                r#""WEIGHTS_0": 4, "JOINTS_1": 6, "WEIGHTS_1": 5 }"#,
+            )
+            .replace("\"buffer\": 0", "\"buffer\": 1")
+            .replace(
+                "\"buffers\": [",
+                &format!(
+                    r#""buffers": [{{ "byteLength": 108, "uri": "data:application/octet-stream;base64,{}" }},"#,
+                    to_base64(&bytes)
+                ),
+            )
+            .replace(
+                r#""byteOffset": 96, "byteLength": 128 }"#,
+                r#""byteOffset": 96, "byteLength": 128 },
+                { "buffer": 0, "byteLength": 48 },
+                { "buffer": 0, "byteOffset": 48, "byteLength": 48 },
+                { "buffer": 0, "byteOffset": 96, "byteLength": 12 }"#,
+            )
+            .replace(
+                r#""type": "MAT4" }"#,
+                r#""type": "MAT4" },
+                { "bufferView": 4, "componentType": 5126, "count": 3, "type": "VEC4" },
+                { "bufferView": 5, "componentType": 5126, "count": 3, "type": "VEC4" },
+                { "bufferView": 6, "componentType": 5121, "count": 3, "type": "VEC4" }"#,
+            );
+        let data = load("eight.gltf", text.as_bytes(), &mut |f| Err(f.into()), &|_| false)
+            .unwrap()
+            .data;
+        // 0.4 (set 1), 0.3, 0.2 and a 0.1 stay; the other 0.1 and 0.05 go.
+        assert_eq!(data.joints[0], [1, 0, 1, 0]);
+        for (got, want) in data.weights[0].iter().zip([0.4, 0.3, 0.2, 0.1]) {
+            assert!((got - want).abs() < 1e-6, "{:?}", data.weights[0]);
+        }
+        assert_eq!((data.joints[1], data.weights[1]), ([0; 4], [1.0, 0.0, 0.0, 0.0]));
+        assert_eq!(data.weights[2], [0.75, 0.25, 0.0, 0.0]);
+        assert_eq!(data.joints[2], [0, 1, 0, 0]);
     }
 
     #[test]

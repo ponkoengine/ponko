@@ -86,6 +86,10 @@ them ([glTF extensions, lights and cameras](3d.md#gltf-extensions-lights-and-cam
    - **Transform → +Y Up** on (the default): the engine's +Y is up, as
      glTF's is.
    - **Mesh → Apply Modifiers** on, so what you see is what is exported.
+   - **Data → Skinning → Bone Influences** at 4 (the default) for
+     characters: the engine moves a corner with at most four joints. A file
+     exported with more (or with **Include All Bone Influences**) loads
+     with each corner's four strongest, scaled to add up to 1.
    - Format **glTF Binary (`.glb`)** or **glTF Separate**; both load. Save
      it under the game's `assets/`.
 
