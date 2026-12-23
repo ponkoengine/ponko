@@ -130,6 +130,35 @@ A save slot is one player's file, so `load_world` is refused while a
 [lockstep session](networking.md) is connecting or running: the other peers
 don't have it.
 
+### Clocks
+
+A slot remembers the simulation clock, and `load_world` puts it back:
+`sim_tick()` and `sim_time()` go on from where they were at the save. The
+clocks of the running program don't change: `elapsed()` and `frame()` count
+from its start. So store a moment in simulation time, never in `elapsed()`:
+
+```rust
+# use ponko::prelude::*;
+# use serde::{Deserialize, Serialize};
+/// The simulation time a dash is ready again at.
+#[derive(Component, Clone, Serialize, Deserialize)]
+struct DashReadyAt(f64);
+
+fn dash(ctx: &mut Ctx) {
+    let now = ctx.time.sim_time();
+    ctx.world.query::<&mut DashReadyAt>().for_each(|ready| {
+        if now >= ready.0 {
+            ready.0 = now + 2.0; // also right after a save and a load
+        }
+    });
+}
+```
+
+`World::save`, scenes and `load_scene` leave the clock alone, so does a slot
+saved before slots had it, and while a [replication session](networking.md)
+runs, its clock stays. The save holds the tick: a game that changes its
+`fixed_hz` between two versions has other `sim_time()`s for it.
+
 ### What can't be saved
 
 A save keeps every reflected component and resource or it fails: nothing is
