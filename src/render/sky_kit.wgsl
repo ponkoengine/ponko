@@ -171,7 +171,7 @@ fn kit_overcast() -> f32 {
 // The light of the air alone in direction `dir`: the atmosphere (shaded by
 // an overcast) and the night's glow.
 fn kit_air(dir: vec3<f32>) -> vec3<f32> {
-    return air_and_land(dir, kit_sun_dir(), kit_sun_light(), 1.0 - kit_overcast());
+    return ponko_air_and_land(dir, kit_sun_dir(), kit_sun_light(), 1.0 - kit_overcast());
 }
 
 // Where the air's lookup texture is in the IBL atlas (`sky_texture`): 256 x

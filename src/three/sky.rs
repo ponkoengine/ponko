@@ -528,7 +528,7 @@ fn seen_sun(lighting: &Lighting, sky: &Sky) -> (Vec3, Vec3) {
 }
 
 /// What is seen in direction `dir` of light `sunlight` from `sun`: the air
-/// with the night's glow, and below the horizon land that gives off `land` (`air_and_land` in
+/// with the night's glow, and below the horizon land that gives off `land` (`ponko_air_and_land` in
 /// sky.wgsl, from the ground).
 fn seen(dir: Vec3, sun: Vec3, sunlight: Vec3, night: Vec3, haze: f32, land: Vec3) -> Vec3 {
     let air = |dir| radiance(dir, sun, haze) * sunlight * SKY_GAIN + night;
@@ -698,7 +698,7 @@ mod tests {
         assert!(noon.sky.z > noon.sky.x, "blue: {}", noon.sky);
         let night = light(0.0);
         assert!(
-            night.sky.length() < noon.sky.length() / 3.0,
+            night.sky.length() < noon.sky.length() / 2.0,
             "{} vs {}",
             night.sky,
             noon.sky

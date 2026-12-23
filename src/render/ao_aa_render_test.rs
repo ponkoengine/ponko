@@ -250,6 +250,7 @@ fn gtao_reads_open_ground_next_to_the_camera_as_open_far_from_the_origin() {
     };
     ground.ctx.scene3d.camera.position = far + vec3(0.0, 0.25, 0.0);
     ground.ctx.scene3d.camera.look_at(far + vec3(0.0, 0.0, -0.25));
+    ground.ctx.scene3d.post.ambient_occlusion.enabled = false;
     let baseline = ground.draw();
     ground.ctx.scene3d.post.ambient_occlusion = GAME_AO;
     for half in [false, true] {

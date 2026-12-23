@@ -824,6 +824,8 @@ fn shared_mesh_buffers_preserve_pixels_after_free_reuse_and_growth() {
 #[test]
 fn part_runs_group_resolved_materials_and_depth_without_extra_draws() {
     let Some(mut rig) = Rig::new(false) else { return };
+    // Its depth prepass draws the parts too.
+    rig.ctx.scene3d.post.ambient_occlusion.enabled = false;
     let a = rig.material(MaterialDesc::default());
     let b = rig.material(MaterialDesc {
         color: Color::rgb(0.2, 0.5, 0.8),

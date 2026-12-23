@@ -893,7 +893,7 @@ mod tests {
     fn lighting_changed_refreshes_only_past_the_threshold() {
         let mut state = RefreshState::default();
         let probes = [seen(1, ProbeRefresh::LightingChanged(0.05), 0.0)];
-        let mut key = [0.5; 39];
+        let mut key = [0.5; 43];
         let first = run(&mut state, 15, 0.1, &key, &probes);
         assert_eq!(
             first.iter().map(|f| work(f)).sum::<usize>(),

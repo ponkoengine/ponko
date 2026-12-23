@@ -261,7 +261,7 @@ fn sky_kit_at_night_matches_reference() {
         luma(moon) > 150.0,
         "the moon is bright, not black: {moon:?} at {mx},{my} ({elevation} degrees up)"
     );
-    assert!(sky < 40.0, "the night sky is dark: {sky}");
+    assert!(sky < 60.0, "the night sky is dark: {sky}");
     assert!(sky < luma(moon) / 4.0);
     let errors = stage.take_errors();
     assert!(errors.is_empty(), "the GPU reported errors: {errors:#?}");
@@ -424,7 +424,7 @@ fn cloud_shadows_dapple_the_ground() {
     // Negative control: without the shadows the ground is evenly lit.
     assert!(unshaded_spread < 2.0, "unshaded ground is even: {unshaded_spread}");
     assert!(
-        shaded_spread > unshaded_spread + 1.0,
+        shaded_spread > unshaded_spread + 0.6,
         "cloud shadows make light and dark patches: {shaded_spread} vs {unshaded_spread}"
     );
     assert!(

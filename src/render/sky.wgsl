@@ -15,8 +15,6 @@ const MIE_HEIGHT: f32 = 1.2;
 const OZONE: vec3<f32> = vec3<f32>(0.650e-3, 1.881e-3, 0.085e-3);
 // Light scattered more than once, which the model leaves out (SKY_GAIN in sky.rs).
 const SKY_GAIN: f32 = 4.0;
-// How fast the land comes out of the haze below the horizon.
-const LAND_CLEARS: f32 = 9.0;
 
 struct FullScreen {
     @builtin(position) clip: vec4<f32>,
@@ -70,7 +68,7 @@ fn transmittance(origin: vec3<f32>, sun: vec3<f32>) -> vec3<f32> {
 }
 
 // The share of light that got through the air `scattered` last looked through.
-var<private> air_left: vec3<f32>;
+var<private> ponko_air_left: vec3<f32>;
 
 // Sky light from `dir` for a sun of brightness 1 towards `sun`: the air
 // alone, up to the ground where `dir` hits it.
@@ -101,7 +99,7 @@ fn scattered(dir: vec3<f32>, sun: vec3<f32>) -> vec3<f32> {
         light += scatter * exp(-depth) * transmittance(p, sun) * step;
         depth += ext * step * 0.5;
     }
-    air_left = exp(-depth);
+    ponko_air_left = exp(-depth);
     return light;
 }
 
@@ -112,7 +110,7 @@ fn scattered(dir: vec3<f32>, sun: vec3<f32>) -> vec3<f32> {
 // by the angle below it, not by its distance: so there is no edge at any
 // height of the camera, and one texture of directions holds it for the
 // background, fog and reflections. `SkyTable` in sky.rs does the same.
-fn air_and_land(dir: vec3<f32>, sun: vec3<f32>, sunlight: vec3<f32>, clear: f32) -> vec3<f32> {
+fn ponko_air_and_land(dir: vec3<f32>, sun: vec3<f32>, sunlight: vec3<f32>, clear: f32) -> vec3<f32> {
     let height = max(frame.sky_light.w, 0.002);
     let round = GROUND / (GROUND + height);
     let horizon = -sqrt(max(1.0 - round * round, 0.0));
@@ -128,16 +126,17 @@ fn air_and_land(dir: vec3<f32>, sun: vec3<f32>, sunlight: vec3<f32>, clear: f32)
     let haze = scattered(vec3<f32>(around.x, y, around.y), sun) * light + night;
     let air = scattered(dir, sun) * light;
     let lit = frame.land.rgb * (frame.sun_color.rgb * max(frame.sun_dir.y, 0.0) * clear / PI + frame.sky.rgb);
-    // From kilometers up, the real air does it.
-    let hazy = exp(-below * LAND_CLEARS - height * 0.5);
-    return mix(air + lit * air_left, haze, hazy);
+    // Clear within some degrees (`LAND_CLEARS` in sky.rs). From kilometers
+    // up, the real air does it.
+    let hazy = exp(-below * 9.0 - height * 0.5);
+    return mix(air + lit * ponko_air_left, haze, hazy);
 }
 
 // The sky texture: every direction's light.
 @fragment
 fn fs_lut(in: FullScreen) -> @location(0) vec4<f32> {
     let dir = sky_dir(in.uv);
-    return vec4<f32>(air_and_land(dir, frame.sun_dir.xyz, frame.sky_light.rgb, 1.0), 1.0);
+    return vec4<f32>(ponko_air_and_land(dir, frame.sun_dir.xyz, frame.sky_light.rgb, 1.0), 1.0);
 }
 
 // Stars: a few bright points on a grid of directions, fading in as the sun

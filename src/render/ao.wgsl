@@ -181,7 +181,7 @@ fn interleave(p: vec2<i32>) -> f32 {
     if still && settings.temporal.z > 0.0 { turn = floor(turn * 4.0) * 0.25; }
     turn = fract(settings.temporal.y + turn);
     let quad = traced_at & vec2<i32>(1);
-    let nearer = select(0.0, f32(quad.x + 2 * quad.y) * 0.25, still);
+    let nearer = select(0.0, f32(quad.x + 2 * quad.y) * 0.25 - 0.375, still);
     for (var slice = 0u; slice < u32(settings.params.z); slice++) {
         let phi = (f32(slice) + 0.5 + turn) * 3.14159265 / settings.params.z;
         let direction = vec2<f32>(cos(phi), sin(phi));
