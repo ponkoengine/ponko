@@ -1122,8 +1122,14 @@ impl Inner {
             }
         }
         if any_ready {
+            // A relay takes so much from this host, for all clients together;
+            // a part is for events, headers and acknowledgements.
+            let clients = self.server.clients.values().filter(|c| c.entered).count();
+            let share = m
+                .carries()
+                .map(|all| (f64::from(all) * 0.85 / clients.max(1) as f64) as u32);
             let settings = server::SendSettings {
-                budget: self.budget,
+                budget: share.map_or(self.budget, |share| share.min(self.budget)),
                 hz: self.hz,
                 tick: self.tick,
                 level: self.level.number,
@@ -1845,7 +1851,8 @@ impl Replication {
     /// A client whose connection carries less gets less: the server notices
     /// when packets begin to queue on their way, and sends what the
     /// connection takes, the newest state first, so that a slow player sees
-    /// fewer updates instead of old ones. [`PeerStats::rate`] is what each
+    /// fewer updates instead of old ones. A host behind a lobby server's relay
+    /// shares what that forwards between its clients. [`PeerStats::rate`] is what each
     /// gets now.
     #[must_use]
     pub fn budget(mut self, bytes_per_second: u32) -> Self {

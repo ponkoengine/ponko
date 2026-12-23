@@ -125,9 +125,11 @@ pub struct LobbyLimits {
     /// [`LobbyError::RateLimited`].
     pub request_burst: f64,
     /// Relayed payload bytes per second per address, on average (default
-    /// 256 KiB). Over it, relay messages are dropped.
+    /// 1.25 MiB: a host with 15 clients, each at replication's default
+    /// budget of 64 KiB a second). Over it, relay messages are dropped and
+    /// the sender gets a [`LobbyEvent::RelayLimited`](ponko::net::lobby::LobbyEvent::RelayLimited).
     pub relay_bytes_per_second: f64,
-    /// Relayed bytes an address may send at once (default 512 KiB).
+    /// Relayed bytes an address may send at once (default 2.5 MiB).
     pub relay_burst_bytes: f64,
     /// The largest request, in bytes (default 1 KiB); larger ones are
     /// refused with [`LobbyError::TooLarge`].
@@ -165,8 +167,8 @@ impl Default for LobbyLimits {
             connections_per_address: 16,
             requests_per_second: 10.0,
             request_burst: 20.0,
-            relay_bytes_per_second: 256.0 * 1024.0,
-            relay_burst_bytes: 512.0 * 1024.0,
+            relay_bytes_per_second: 1280.0 * 1024.0,
+            relay_burst_bytes: 2560.0 * 1024.0,
             max_request_bytes: 1024,
             max_relay_bytes: 4096,
             max_room_size: 16,
@@ -378,6 +380,9 @@ struct Address {
     /// When this address was last told it is rate limited: at most once a
     /// second, so the refusals don't become traffic of their own.
     noticed: Option<Duration>,
+    /// Relay messages dropped since the sender was told, and when it was.
+    relay_over: u64,
+    relay_noticed: Option<Duration>,
 }
 
 #[derive(Debug)]
@@ -704,6 +709,8 @@ impl LobbyServer {
             requests: Bucket::full(requests, now),
             relay: Bucket::full(relay, now),
             noticed: None,
+            relay_over: 0,
+            relay_noticed: None,
         });
         address.connections += 1;
         let over = address.connections > self.limits.connections_per_address;
@@ -730,6 +737,7 @@ impl LobbyServer {
             self.limits.max_room_size,
             self.limits.max_meta_bytes,
             u64::try_from(self.limits.idle_timeout.as_millis()).unwrap_or(u64::MAX),
+            self.limits.relay_bytes_per_second as u32,
         );
         self.reply(
             member,
@@ -851,6 +859,13 @@ impl LobbyServer {
         ) {
             self.stats.rate_limited += 1;
             self.stats.relay_dropped += 1;
+            address.relay_over += 1;
+            let told = address.relay_noticed;
+            if told.is_none_or(|t| self.now.saturating_sub(t) >= Duration::from_secs(1)) {
+                address.relay_noticed = Some(self.now);
+                let dropped = std::mem::take(&mut address.relay_over);
+                self.reply(member, &Reply::RelayLimited { dropped });
+            }
             return;
         }
         room.last_active = self.now;
