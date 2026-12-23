@@ -87,6 +87,7 @@ mod lockstep_conformance;
 mod message_conformance;
 mod messages;
 pub mod parts;
+mod players;
 #[cfg(test)]
 mod raw_replication_conformance;
 #[cfg(test)]
@@ -132,6 +133,7 @@ pub(crate) use game_rollback::{GameState, Runner, Session as RollbackSession};
 pub use interest::{InterestConfig, InterestTier, MAX_INTEREST_TIERS};
 pub(crate) use join::load as load_join;
 pub use join::{JoinState, JoinStats};
+pub use players::{DEFAULT_PORT, HostOptions, NetPlayer, PlayerJoined, PlayerLeft, SpawnPlayer};
 pub use replicate::{
     ClientStats, DEFAULT_BUDGET, Fields, MAX_RAW_EVENT_BYTES, NetEvent, NetId, PeerStats, Quantize, RawEvent, RawField,
     RawType, Replica, Replicate, ReplicateField, Replicated, Replication, ReplicationRole, ResendStats,
