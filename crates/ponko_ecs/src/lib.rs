@@ -176,6 +176,8 @@ pub use copy::WorldCopy;
 #[doc(hidden)]
 pub use entity::DespawnWatch;
 pub use entity::Entity;
+#[doc(hidden)]
+pub use entity::EntityNames;
 pub use hooks::{DynamicHook, Hook, HookWorld, ReplaceHook};
 #[cfg(feature = "parallel")]
 pub use par::{LoopTally, ThreadMeter, set_thread_meter};

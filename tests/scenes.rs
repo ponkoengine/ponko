@@ -261,7 +261,7 @@ fn a_sprite_needs_an_image_that_exists() {
 }
 
 #[test]
-fn both_prefab_spellings_load_and_resave_with_primary_identifier() {
+fn a_prefab_of_one_entity_saves_back_as_one() {
     for format in ["ponko-prefab", "ponko-prefab"] {
         let file = TempAsset::new(&format!("test-naming-{format}.json"));
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -575,7 +575,7 @@ fn an_including_prefab_changes_the_parts_of_the_prefab_it_includes_and_removes_c
             "entities": [
                 { "entity": 0, "components": { "Transform2D": {}, "Palm": { "height": 100.0 } } },
                 { "entity": 1, "prefab": axle.name(), "components": {}, "remove": ["Count"],
-                  "parts": [{ "part": 0, "components": { "Palm": { "height": 5.0 } }, "remove": ["Count"] }] }
+                  "parts": { "1": { "components": { "Palm": { "height": 5.0 } }, "remove": ["Count"] } } }
             ]
         })
         .to_string(),
@@ -586,7 +586,7 @@ fn an_including_prefab_changes_the_parts_of_the_prefab_it_includes_and_removes_c
             "format": "ponko-prefab", "version": 2,
             "entities": [
                 { "entity": 0, "components": { "Count": 1 } },
-                { "entity": 1, "prefab": axle.name(), "parts": [{ "part": 3, "components": { "Count": 9 } }] }
+                { "entity": 1, "prefab": axle.name(), "parts": { "3": { "components": { "Count": 9 } } } }
             ]
         })
         .to_string(),
@@ -605,10 +605,9 @@ fn an_including_prefab_changes_the_parts_of_the_prefab_it_includes_and_removes_c
         assert_eq!(ctx.world.get::<Palm>(wheel).unwrap().height, 5.0, "its part changed");
         assert_eq!(ctx.world.get::<Count>(wheel), None, "and lost a component");
 
-        let err = ctx.spawn_prefab(wrong.name(), Vec2::ZERO).unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::Json);
-        assert!(err.to_string().contains("no part 3"), "{err}");
-        assert_eq!(ctx.world.len(), 3, "a bad change spawns nothing");
+        // The axle lost its part 3: the cart is still a cart.
+        ctx.spawn_prefab(wrong.name(), Vec2::ZERO).unwrap();
+        assert_eq!(ctx.world.len(), 6);
     });
 }
 

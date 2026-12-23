@@ -9,7 +9,6 @@ use serde_json::Value;
 use super::Panels;
 use super::app::Dialog;
 use crate::ctx::Ctx;
-use crate::editor::DocKind;
 use crate::editor::prefab::{self, Comparison, OverrideKind};
 
 /// An instance's comparison, kept until the world changes.
@@ -184,91 +183,6 @@ impl Panels {
             self.prefabs = None;
         }
     }
-
-    /// For an open prefab document: Apply to scenes, once it was saved with
-    /// changes.
-    pub(super) fn prefab_document(&mut self, ui: &mut Ui, ctx: &mut Ctx) {
-        if ctx.editor.doc.kind != DocKind::Prefab {
-            return;
-        }
-        let Some(path) = ctx.editor.doc.path.clone() else {
-            return;
-        };
-        let base = self.app.as_ref().and_then(|a| a.prefab_base.clone());
-        let Some((base_path, base)) = base else { return };
-        if base_path != path {
-            return;
-        }
-        let now = read_json(ctx, &path);
-        let changed = now.as_ref().is_some_and(|now| *now != base);
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Prefab").strong());
-            let can = changed && !ctx.editor.dirty();
-            let tip = if ctx.editor.dirty() {
-                "Save the prefab first"
-            } else if changed {
-                "Update the instances in every scene in assets/ (opened, updated and saved in turn), keeping their overrides"
-            } else {
-                "Nothing saved to apply yet"
-            };
-            if ui
-                .add_enabled(can, egui::Button::new("Apply to scenes"))
-                .on_hover_text(tip)
-                .on_disabled_hover_text(tip)
-                .clicked()
-            {
-                self.apply_to_scenes(ctx, &path, &base);
-            }
-        });
-        ui.separator();
-    }
-
-    pub(crate) fn apply_to_scenes(&mut self, ctx: &mut Ctx, path: &str, base: &Value) {
-        let done = ctx
-            .edit(|ed, ctx| ed.apply_prefab_to_scenes(ctx, path, base))
-            .map_err(String::from);
-        if let Some(scenes) = self.report(done) {
-            self.status = Some(match scenes.len() {
-                0 => "no scene has an instance of it".into(),
-                n => format!("updated {n} scene(s): {}", scenes.join(", ")),
-            });
-            self.select(None, false);
-            let now = read_json(ctx, path);
-            if let (Some(app), Some(now)) = (&mut self.app, now) {
-                app.prefab_base = Some((path.to_string(), now));
-            }
-        }
-    }
-
-    /// Remembers what an opened prefab file held, for Apply to scenes.
-    pub(super) fn remember_prefab_base(&mut self, ctx: &mut Ctx) {
-        let doc = &ctx.editor.doc;
-        let path = match (&doc.path, doc.kind) {
-            (Some(p), DocKind::Prefab) => p.clone(),
-            _ => {
-                if let Some(app) = &mut self.app {
-                    app.prefab_base = None;
-                }
-                return;
-            }
-        };
-        if self
-            .app
-            .as_ref()
-            .is_some_and(|a| a.prefab_base.as_ref().is_some_and(|(p, _)| *p == path))
-        {
-            return;
-        }
-        let base = read_json(ctx, &path);
-        if let (Some(app), Some(base)) = (&mut self.app, base) {
-            app.prefab_base = Some((path, base));
-        }
-    }
-}
-
-fn read_json(ctx: &Ctx, path: &str) -> Option<Value> {
-    let (_, text) = ctx.assets.read_text(path).ok()?;
-    serde_json::from_str(&text).ok()
 }
 
 /// "prefab: … / here: …" for an override's hover.

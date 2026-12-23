@@ -58,6 +58,8 @@ pub(crate) enum Asset {
     SkyShader(u32),
     /// A file of a level (`Ctx::spawn_level`); the watched name is the level's path.
     Level,
+    /// A prefab file (`Ctx::spawn_prefab`, a level's link).
+    Prefab,
     /// The texture a tileset's image is packed into, and how.
     PackedTileset(Texture, crate::tilemap::TilePacking),
     /// An Aseprite export or sheet, keyed by the JSON name and split mode.

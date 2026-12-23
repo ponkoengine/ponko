@@ -120,33 +120,47 @@ impl std::fmt::Display for EntityName {
     }
 }
 
-/// The prefab file an entity was placed from: the editor puts it on the
-/// root of every prefab it places (with
-/// [`PrefabParts`](crate::scene::PrefabParts) listing the rest), and scenes
-/// save it (reflected as `PrefabInstance`), so the editor can show where the
-/// instance differs from its prefab, put those differences back, or write
-/// them into the prefab for every instance. The game never needs it;
-/// [`Ctx::spawn_prefab`](crate::ctx::Ctx::spawn_prefab) doesn't add it.
+/// The prefab file an entity was spawned from:
+/// [`Ctx::spawn_prefab`](crate::ctx::Ctx::spawn_prefab) puts it on the root
+/// (with [`PrefabParts`](crate::scene::PrefabParts) listing the rest), and
+/// [`Ctx::load_scene`](crate::ctx::Ctx::load_scene) on the root of every
+/// prefab a level links to. With it
+/// [`Ctx::save_scene`](crate::ctx::Ctx::save_scene) writes the link and what
+/// is different here, not a copy, and hot reload finds the instances of a
+/// prefab file that changed. Remove it to cut an instance loose from its
+/// file: from then on it is saved whole.
 ///
-/// ```
+/// ```no_run
 /// use ponko::hierarchy::PrefabInstance;
 /// use ponko::prelude::*;
 ///
-/// let mut world = World::new();
-/// let cart = world.spawn((d2::Transform::default(), PrefabInstance::new("prefabs/cart.json")));
-/// assert_eq!(world.get::<PrefabInstance>(cart).unwrap().path, "prefabs/cart.json");
+/// # fn f(ctx: &mut Ctx) {
+/// let cart = ctx.spawn_prefab("prefabs/cart.json", vec2(0.0, 0.0)).expect("cart");
+/// assert_eq!(ctx.world.get::<PrefabInstance>(cart).unwrap().path, "prefabs/cart.json");
+/// # }
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Component, serde::Serialize, serde::Deserialize)]
 pub struct PrefabInstance {
     /// The prefab file, as `spawn_prefab` names it (relative to `assets/`).
     pub path: String,
+    /// What the prefab calls each of the root's `PrefabParts`, in their
+    /// order: by it an instance finds its parts in a file that changed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) parts: Vec<String>,
+    /// The parts of the prefab that were taken off this instance.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) gone: Vec<String>,
 }
 
 impl PrefabInstance {
-    /// An instance of prefab file `path`.
-    #[must_use]
-    pub fn new(path: impl Into<String>) -> Self {
-        Self { path: path.into() }
+    /// An instance of prefab file `path` with the parts it calls `parts`,
+    /// without those it calls `gone`.
+    pub(crate) fn of(path: &str, parts: Vec<String>, gone: Vec<String>) -> Self {
+        Self {
+            path: path.to_string(),
+            parts,
+            gone,
+        }
     }
 }
 
@@ -579,6 +593,19 @@ fn list(world: &mut World, parent: Entity, child: Entity) {
     }
 }
 
+/// Lists each of `entities` that hangs off another entity with its parent's
+/// children, in the order given, after those already listed.
+pub(crate) fn list_in_order(world: &mut World, entities: impl Iterator<Item = Entity>) {
+    for e in entities {
+        if let Some(parent) = link_to(world, e)
+            && parent != e
+            && world.is_alive(parent)
+        {
+            list(world, parent, e);
+        }
+    }
+}
+
 /// Takes `child` out of its current parent's children.
 fn unlist(world: &mut World, child: Entity) {
     if let Some(parent) = link_to(world, child)
@@ -952,7 +979,7 @@ fn apply_unlinks(world: &mut World, s: &mut State) {
 }
 
 /// Drops the entries of `parent`'s children that no longer hang off it.
-fn prune(world: &mut World, parent: Entity) {
+pub(crate) fn prune(world: &mut World, parent: Entity) {
     let Some(c) = world.get::<Children>(parent) else { return };
     if c.list.iter().all(|&k| is_child(world, parent, k)) {
         return;

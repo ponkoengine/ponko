@@ -316,9 +316,11 @@ impl Migration {
         }
         if let Some(Value::Array(entities)) = save.get_mut("entities") {
             entities.retain(|e| {
-                e.get("components")
-                    .and_then(Value::as_object)
-                    .is_none_or(|c| !c.is_empty())
+                // A prefab link may change nothing.
+                e.get("prefab").is_some()
+                    || e.get("components")
+                        .and_then(Value::as_object)
+                        .is_none_or(|c| !c.is_empty())
             });
         }
         Ok(())
@@ -560,12 +562,46 @@ fn apply(op: &Op, save: &mut JsonValue) -> Result<(), String> {
             };
             for item in entities {
                 let id = item["entity"].clone();
+                let at = |e: String| format!("entity {id}: {e}");
+                if item.get("prefab").is_some() {
+                    link_op(op, item).map_err(at)?;
+                    if let Some(Value::Object(parts)) = item.get_mut("parts") {
+                        for (name, part) in parts {
+                            link_op(op, part).map_err(|e| at(format!("part {name}: {e}")))?;
+                        }
+                    }
+                    continue;
+                }
                 if let Some(components) = item.get_mut("components").and_then(Value::as_object_mut) {
-                    entity_op(op, components).map_err(|e| format!("entity {id}: {e}"))?;
+                    entity_op(op, components).map_err(at)?;
                 }
             }
             Ok(())
         }
+    }
+}
+
+/// [`entity_op`] on what a level's prefab link changes, on its root or on a
+/// part: some fields of some components, and names of components to remove.
+fn link_op(op: &Op, change: &mut Value) -> Result<(), String> {
+    if let Some(Value::Array(remove)) = change.get_mut("remove") {
+        match op {
+            Op::RenameComponent { from, to } => {
+                for name in remove.iter_mut().filter(|n| *n == from) {
+                    *name = to.as_str().into();
+                }
+            }
+            Op::RemoveComponent(gone) => remove.retain(|n| n != gone),
+            _ => {}
+        }
+    }
+    // A field it doesn't give is the prefab's to give.
+    if matches!(op, Op::AddField { .. }) {
+        return Ok(());
+    }
+    match change.get_mut("components").and_then(Value::as_object_mut) {
+        Some(components) => entity_op(op, components),
+        None => Ok(()),
     }
 }
 

@@ -137,6 +137,13 @@ impl WorldCopy {
         self.world.remove_resource::<R>()
     }
 
+    /// The copy as a world of its own, to change.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn into_world(self) -> World {
+        self.world
+    }
+
     /// Makes the copy's component registry match `source`'s, with
     /// `self.next` saying which components have values: kept components
     /// keep their description (untracked), the others become zero-sized
@@ -290,6 +297,18 @@ impl WorldCopy {
 }
 
 impl World {
+    /// An empty world that knows this one's components by the same
+    /// [`ComponentId`]s: code made for this world's works on it. For the
+    /// engine's scenes, which put prefabs together beside the game's world.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn empty_copy(&self) -> WorldCopy {
+        let mut copy = WorldCopy::new();
+        copy.next = vec![true; self.infos.len()];
+        copy.register_like(self);
+        copy
+    }
+
     /// Makes `into` a copy of this world as it is now, to read on another
     /// thread while this world goes on ([`WorldCopy`]): every entity with
     /// its id, in the same archetypes and order, the entity allocator, and

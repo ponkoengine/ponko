@@ -1,18 +1,24 @@
 //! Scenes and prefabs: worlds and entities kept in files under `assets/`.
 //!
-//! A scene is a whole world (the [`WorldReflect::save`] format): a level, a
-//! menu, a test setup. A prefab is an entity or a tree of them, spawned as
+//! A scene is a whole world (the [`WorldReflect::save`] format, with links to
+//! the prefabs in it): a level, a menu, a test setup. A prefab is an entity or a tree of them, spawned as
 //! many times as you like: a tree, an enemy, a cart with its wheels. Both are JSON, so they
 //! diff well, and agents and the editor write them like any other file.
 #![deny(missing_docs)]
 
 use serde_json::{Value, json};
 
-use std::collections::HashMap;
-
+use crate::error::{Error, ErrorKind};
+use crate::hierarchy::PrefabInstance;
 use crate::{ctx::Ctx, reflect::WorldReflect};
 use glam::Vec2;
 use ponko_ecs::{Component, Entity};
+
+mod level;
+mod prefab;
+mod text;
+pub(crate) use prefab::{PrefabEntry, PrefabFile, PrefabFiles};
+use prefab::{Spawner, Spawning};
 
 /// Loads one asset a scene names (`Assets::scene_asset_field`).
 type SceneAssetLoader = std::rc::Rc<dyn Fn(&mut Ctx, &str) -> Result<(), crate::error::Error>>;
@@ -36,6 +42,9 @@ impl Ctx {
     /// [`save_scene`](crate::ctx::Ctx::save_scene), the editor, or
     /// [`WorldReflect::save`]). Entities keep their ids, so references
     /// between them hold. Components must be [reflected](WorldReflect::reflect).
+    /// Its prefab instances are links: each is spawned from the prefab's file
+    /// as it is now, with what the level changes on it (see "Levels link to
+    /// prefabs" in the guide).
     /// The scene and the textures it names may also come from an
     /// [asset source](crate::assets::Assets::add_source).
     ///
@@ -125,6 +134,14 @@ impl Ctx {
     /// in `assets/<path>`, over the file if it exists. Web builds save only
     /// with the `editor` feature, into the browser's storage.
     ///
+    /// An entity [`spawn_prefab`](Self::spawn_prefab) made is written as a
+    /// link to its prefab's file with what is different here, so changing the
+    /// prefab changes the level. The file keeps the order and the ids of its
+    /// entities, what you typed where the world has the same, and keys the
+    /// engine doesn't know: a level that is loaded and saved is the same,
+    /// byte for byte. For a snapshot of a running game, with every entity as
+    /// it is, use [`save_world`](Self::save_world) or [`WorldReflect::save`].
+    ///
     /// ```no_run
     /// # use ponko::prelude::*;
     /// # fn f(ctx: &mut Ctx) {
@@ -140,8 +157,9 @@ impl Ctx {
     /// [`Json`](crate::error::ErrorKind::Json), naming the component and its
     /// entity (or the resource), if a value can't be saved. The old file
     /// stays then.
-    pub fn save_scene(&self, path: &str) -> Result<(), crate::error::Error> {
-        self.assets.save_scene(&self.world, path)
+    pub fn save_scene(&mut self, path: &str) -> Result<(), crate::error::Error> {
+        let level = self.level_json(path)?;
+        crate::assets::write_asset(path, text::write(&level).as_bytes())
     }
 
     /// Saves entity `e` (its reflected components) as a prefab in
@@ -154,9 +172,13 @@ impl Ctx {
     /// by [`Attached`](crate::attach::Attached) or its 3D form, a skin or joint attachment, or a 3D
     /// joint between two of them. Their transforms are saved relative to
     /// `e`'s, and their references to each other are kept. What `e` itself
-    /// is attached to isn't in the prefab, so it spawns free. Included prefabs
-    /// are saved as their entities, not as a link to their file. An entity
-    /// with no children is saved as a version-1 file, as before.
+    /// is attached to isn't in the prefab, so it spawns free.
+    ///
+    /// Instances of other prefabs among them stay links to their files, with
+    /// what is different; if `e` itself is one, the new prefab is a variant
+    /// of it. If `e` is an instance of `path`, its entities keep their ids in
+    /// the file, and the file's other instances in the world get the changes,
+    /// without what they changed themselves.
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
@@ -174,15 +196,32 @@ impl Ctx {
     /// [`Json`](crate::error::ErrorKind::Json), naming the component and its
     /// entity, if a value can't be saved. The old file stays then.
     pub fn save_prefab(&mut self, e: Entity, path: &str) -> Result<(), crate::error::Error> {
-        self.assets.save_prefab(&self.world, e, path)
+        self.write_prefab(e, path)
     }
 
     fn read_and_replace(&mut self, path: &str) -> Result<(), crate::error::Error> {
         let (_, text) = self.assets.read_text(path)?;
         let scene: Value = serde_json::from_str(&text)
             .map_err(|e| crate::error::json_syntax(&text, &e).context(path).with_path(path))?;
-        self.replace_world_now(&scene)
-            .map_err(|e| e.context(path).with_path(path))
+        let in_scene = |e: Error| e.context(path).with_path(path);
+        let level = self.expand_level(&scene).map_err(in_scene)?;
+        self.replace_world_now(&level.world).map_err(in_scene)?;
+        // Attached entities have no place of their own in a level.
+        crate::hierarchy::settle(&mut self.world);
+        self.scene_resources = crate::reflect::resources_json(&self.world)?;
+        self.report_missing(path, level.missing);
+        Ok(())
+    }
+
+    /// Says, once each, that `file` changes parts its prefabs don't have.
+    fn report_missing(&mut self, file: &str, missing: Vec<String>) {
+        for what in missing {
+            let what = format!("{file}: {what}");
+            if !self.assets.reported_parts.contains(&what) {
+                eprintln!("ponko: {what}");
+                self.assets.reported_parts.insert(what);
+            }
+        }
     }
 
     /// Refuses a game's load that would change only this peer: outside a
@@ -320,32 +359,33 @@ impl Ctx {
     }
 
     fn spawn_prefab_file(&mut self, path: &str, at: Option<Placement>) -> Result<Entity, crate::error::Error> {
-        let in_prefab = |e: crate::error::Error| e.context(path).with_path(path);
-        let file = self.prefab_file(path).map_err(in_prefab)?;
-        if let [single] = &file.entries[..]
-            && single.prefab.is_none()
-        {
-            // One entity: spawned whole, as files from before trees were.
-            let components = Value::Object(single.components.clone());
+        let in_prefab = |e: Error| e.context(path).with_path(path);
+        self.read_prefab_files(path).map_err(in_prefab)?;
+        if let Some(only) = self.assets.prefabs[path].single() {
+            // One entity: spawned whole.
+            let components = Value::Object(only.components.clone());
             let e = spawn_at(&mut self.world, components, at).map_err(in_prefab)?;
+            self.world.insert(e, PrefabInstance::of(path, Vec::new(), Vec::new()));
             return self.prefab_terrain(e).map_err(in_prefab);
         }
-        let mut tree = Tree::default();
-        let spawned = self
-            .spawn_prefab_entities(path, &file, &mut Vec::new(), &mut tree)
-            .inspect(|&root| {
-                place_root(&mut self.world, root, at);
-                // Parents first: a part's parent is placed before the part.
-                for &(part, parent) in tree.relative.iter().rev() {
-                    compose(&mut self.world, part, parent);
+        let mut new = |world: &mut ponko_ecs::World| world.spawn((Spawning,));
+        let mut spawner = Spawner::new(&self.assets.prefabs, &mut new);
+        let members = match spawner.file(&mut self.world, path) {
+            Ok(members) => members,
+            Err(e) => {
+                for &e in &spawner.spawned {
+                    self.world.despawn(e);
                 }
-            });
-        let root = spawned.map_err(|e| {
-            for &e in &tree.spawned {
-                self.world.despawn(e);
+                return Err(in_prefab(e));
             }
-            in_prefab(e)
-        })?;
+        };
+        let root = members[0].1;
+        place_root(&mut self.world, root, at);
+        spawner.compose(&mut self.world);
+        let missing = std::mem::take(&mut spawner.missing);
+        let parts = members.into_iter().skip(1).map(|(name, _)| name).collect();
+        self.world.insert(root, PrefabInstance::of(path, parts, Vec::new()));
+        self.report_missing(path, missing);
         self.prefab_terrain(root).map_err(in_prefab)
     }
 
@@ -428,151 +468,56 @@ impl Ctx {
         }
     }
 
-    /// The prefab file `path`, read, checked and its assets loaded the first
-    /// time, then cached.
-    fn prefab_file(&mut self, path: &str) -> Result<std::rc::Rc<PrefabFile>, crate::error::Error> {
-        if let Some(file) = self.assets.prefabs.get(path) {
-            return Ok(file.clone());
+    /// Reads prefab file `path` and those it includes, with their assets,
+    /// unless they were read before.
+    fn read_prefab_files(&mut self, path: &str) -> Result<(), Error> {
+        let mut seen = vec![path.to_string()];
+        let mut next = 0;
+        while let Some(at) = seen.get(next).cloned() {
+            next += 1;
+            let file = match self.assets.prefabs.get(&at) {
+                Some(file) => file.clone(),
+                None => {
+                    let named = |e: Error| if at == path { e } else { e.context(at.as_str()) };
+                    let file = self.read_prefab(&at).map_err(named)?;
+                    self.assets.prefabs.insert(at, file.clone());
+                    file
+                }
+            };
+            for inner in file.includes() {
+                if !seen.iter().any(|p| p == inner) {
+                    seen.push(inner.to_string());
+                }
+            }
         }
-        let (_, text) = self.assets.read_text(path)?;
-        // The caller names the file (`spawn_prefab`, a nested prefab).
+        Ok(())
+    }
+
+    /// Prefab file `path` as it is now, checked and its assets loaded.
+    fn read_prefab(&mut self, path: &str) -> Result<std::rc::Rc<PrefabFile>, Error> {
+        if is_gltf(path) {
+            return Err(Error::new(
+                ErrorKind::Unsupported,
+                "a level or prefab can't link to a glTF file: spawn the scene with `ctx.spawn_prefab` or \
+                 `GltfRoot::spawn`, or give an entity its mesh with `Model`",
+            ));
+        }
+        let (origin, text) = self.assets.read_text(path)?;
+        if let crate::assets::Origin::File(file) = origin {
+            // Also when it doesn't parse: the next save of it might.
+            self.assets.watcher.watch(path, file, crate::hot_reload::Asset::Prefab);
+        }
+        // The caller names the file.
         let json: Value = serde_json::from_str(&text).map_err(|e| crate::error::json_syntax(&text, &e))?;
-        let file = PrefabFile::parse(&json).map_err(|e| crate::error::Error::new(crate::error::ErrorKind::Json, e))?;
+        let file = PrefabFile::parse(&json).map_err(|e| Error::new(ErrorKind::Json, e))?;
         for entry in &file.entries {
             self.load_scene_assets(&Value::Object(entry.components.clone()))?;
             for part in &entry.parts {
                 self.load_scene_assets(&Value::Object(part.components.clone()))?;
             }
         }
-        let file = std::rc::Rc::new(file);
-        self.assets.prefabs.insert(path.to_string(), file.clone());
-        Ok(file)
+        Ok(std::rc::Rc::new(file))
     }
-
-    /// Spawns `file`'s entities (the file at `path`) where the file puts
-    /// them, relative to their root, and returns the root. Adds every entity
-    /// it spawns to `tree.spawned` (also on error, so the caller can despawn
-    /// them) and each part with the entity its transform is relative to to
-    /// `tree.relative`, children before parents. `including` is the chain of
-    /// prefab files being spawned, to stop loops.
-    fn spawn_prefab_entities(
-        &mut self,
-        path: &str,
-        file: &PrefabFile,
-        including: &mut Vec<String>,
-        tree: &mut Tree,
-    ) -> Result<Entity, crate::error::Error> {
-        if including.iter().any(|p| p == path) || including.len() >= MAX_PREFAB_DEPTH {
-            let chain = including.join(" -> ");
-            return Err(crate::error::Error::new(
-                crate::error::ErrorKind::Json,
-                format!("prefabs include each other in a loop or too deep: {chain} -> {path}"),
-            ));
-        }
-        including.push(path.to_string());
-        let first = tree.spawned.len();
-        // Every entity exists before any component is read, so a component
-        // can name an entity that comes later in the file. Included prefabs
-        // first: they can't name this file's entities.
-        let mut map = HashMap::with_capacity(file.entries.len());
-        let mut entities = Vec::with_capacity(file.entries.len());
-        for entry in &file.entries {
-            let e = match &entry.prefab {
-                Some(inner) => {
-                    let nested = self.prefab_file(inner).map_err(|e| e.context(inner.as_str()))?;
-                    self.spawn_prefab_entities(inner, &nested, including, tree)
-                        .map_err(|e| e.context(inner.as_str()))?
-                }
-                None => {
-                    let e = self.world.spawn((Spawning,));
-                    tree.spawned.push(e);
-                    e
-                }
-            };
-            if let Some(id) = entry.id {
-                map.insert(id, e);
-            }
-            entities.push(e);
-        }
-        including.pop();
-        Entity::with_remap(&map, || {
-            for (entry, &e) in file.entries.iter().zip(&entities) {
-                for (name, value) in &entry.components {
-                    self.world
-                        .set_json(e, name, value.clone())
-                        .map_err(|err| crate::reflect::explain_error(&self.world, err))?;
-                }
-                self.world.remove::<Spawning>(e);
-                if entry.prefab.is_some() {
-                    self.change_included(e, entry)?;
-                }
-            }
-            Ok::<_, crate::error::Error>(())
-        })?;
-        let root = entities[0];
-        for &part in &entities[1..] {
-            tree.relative.push((part, root));
-        }
-        if tree.spawned.len() - first > 1 {
-            let parts = tree.spawned[first..].iter().copied().filter(|&e| e != root).collect();
-            self.world.insert(root, PrefabParts(parts));
-        }
-        Ok(root)
-    }
-}
-
-impl Ctx {
-    /// What an including prefab's `entry` changes on the prefab it spawned
-    /// with root `root`, past its root's components: the root's `remove`,
-    /// then each part's components and `remove`.
-    fn change_included(&mut self, root: Entity, entry: &PrefabEntry) -> Result<(), crate::error::Error> {
-        let bad = |message: String| crate::error::Error::new(crate::error::ErrorKind::Json, message);
-        let prefab = entry.prefab.as_deref().unwrap_or_default();
-        for name in &entry.remove {
-            self.world.remove_json(root, name)?;
-        }
-        if entry.parts.is_empty() {
-            return Ok(());
-        }
-        let parts = self
-            .world
-            .get::<PrefabParts>(root)
-            .map(|p| p.0.clone())
-            .unwrap_or_default();
-        for change in &entry.parts {
-            let Some(&part) = parts.get(change.part) else {
-                return Err(bad(format!(
-                    "{prefab} has {} part(s): it has no part {}",
-                    parts.len(),
-                    change.part
-                )));
-            };
-            for (name, value) in &change.components {
-                self.world
-                    .set_json(part, name, value.clone())
-                    .map_err(|err| crate::reflect::explain_error(&self.world, err))?;
-            }
-            for name in &change.remove {
-                self.world.remove_json(part, name)?;
-            }
-        }
-        Ok(())
-    }
-}
-
-/// Prefabs included in prefabs deeper than this are refused (a loop, most likely).
-const MAX_PREFAB_DEPTH: usize = 16;
-
-/// Marks an entity of a prefab whose components aren't set yet.
-#[derive(Component)]
-struct Spawning;
-
-/// What spawning a prefab tree made so far.
-#[derive(Default)]
-struct Tree {
-    spawned: Vec<Entity>,
-    /// (part, the entity its transform is relative to), children first.
-    relative: Vec<(Entity, Entity)>,
 }
 
 /// The other entities [`Ctx::spawn_prefab`] spawned with a prefab's root: its
@@ -591,187 +536,6 @@ struct Tree {
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, Component)]
 pub struct PrefabParts(pub Vec<Entity>);
-
-/// A prefab file, checked: its entities, root first.
-#[derive(Debug, Clone)]
-pub(crate) struct PrefabFile {
-    pub(crate) entries: Vec<PrefabEntry>,
-}
-
-/// One entity of a prefab file.
-#[derive(Debug, Clone)]
-pub(crate) struct PrefabEntry {
-    /// Its id in the file, which components of the prefab use to name it.
-    /// Files of one entity have none.
-    pub(crate) id: Option<Entity>,
-    /// An included prefab, spawned here; `components` then change its root.
-    pub(crate) prefab: Option<String>,
-    pub(crate) components: serde_json::Map<String, Value>,
-    /// Of an included prefab: components its root doesn't keep here.
-    pub(crate) remove: Vec<String>,
-    /// Of an included prefab: changes to its other entities, by their
-    /// place in its root's [`PrefabParts`].
-    pub(crate) parts: Vec<PartChange>,
-}
-
-/// A change an including prefab makes to one part of the prefab it
-/// includes (`"parts": [{ "part": 0, "components": {..}, "remove": [..] }]`).
-#[derive(Debug, Clone, Default, PartialEq)]
-pub(crate) struct PartChange {
-    /// Its place in the included prefab's [`PrefabParts`], from 0.
-    pub(crate) part: usize,
-    pub(crate) components: serde_json::Map<String, Value>,
-    pub(crate) remove: Vec<String>,
-}
-
-/// A list of component names (`"remove"`), or an error naming `what`.
-fn names(value: &Value, what: &str) -> Result<Vec<String>, String> {
-    match value {
-        Value::Null => Ok(Vec::new()),
-        Value::Array(list) => list
-            .iter()
-            .map(|v| {
-                v.as_str()
-                    .map(str::to_string)
-                    .ok_or_else(|| format!("{what}: \"remove\" lists component names, not {v}"))
-            })
-            .collect(),
-        other => Err(format!("{what}: \"remove\" is a list of component names, not {other}")),
-    }
-}
-
-/// An included prefab's `"parts"`, or an error naming entity `id`.
-fn part_changes(value: &Value, id: u64) -> Result<Vec<PartChange>, String> {
-    let list = match value {
-        Value::Null => return Ok(Vec::new()),
-        Value::Array(list) => list,
-        other => return Err(format!("entity {id}: \"parts\" is a list, not {other}")),
-    };
-    list.iter()
-        .map(|item| {
-            let part = item["part"]
-                .as_u64()
-                .and_then(|p| usize::try_from(p).ok())
-                .ok_or_else(|| format!("entity {id}: a part change needs \"part\", its place from 0"))?;
-            let components = match &item["components"] {
-                Value::Object(c) => c.clone(),
-                Value::Null => serde_json::Map::new(),
-                other => {
-                    return Err(format!(
-                        "entity {id}, part {part}: \"components\" is an object, not {other}"
-                    ));
-                }
-            };
-            let remove = names(&item["remove"], &format!("entity {id}, part {part}"))?;
-            Ok(PartChange {
-                part,
-                components,
-                remove,
-            })
-        })
-        .collect()
-}
-
-impl PrefabFile {
-    /// Reads a version-1 file (one entity) or a version-2 file (a tree).
-    pub(crate) fn parse(prefab: &Value) -> Result<Self, String> {
-        if prefab["format"] != PREFAB_FORMAT {
-            let what = match &prefab["format"] {
-                Value::String(f) if f == "ponko-world" => {
-                    "it is a scene or save: load it with `ctx.load_scene`, or `Ctx::load_world` for a save slot"
-                        .to_string()
-                }
-                Value::String(f) => format!("its \"format\" is {f:?}"),
-                Value::Null => "it has no \"format\" field, so it isn't a file ponko wrote".to_string(),
-                other => format!("its \"format\" is {other}"),
-            };
-            return Err(format!(
-                "not a prefab (expected \"format\": \"{PREFAB_FORMAT}\"): {what}. A prefab is written by `save_prefab` or the editor"
-            ));
-        }
-        match prefab["version"].as_u64() {
-            Some(PREFAB_VERSION) => match &prefab["components"] {
-                Value::Object(c) if !c.is_empty() => Ok(Self {
-                    entries: vec![PrefabEntry {
-                        id: None,
-                        prefab: None,
-                        components: c.clone(),
-                        remove: Vec::new(),
-                        parts: Vec::new(),
-                    }],
-                }),
-                _ => Err("a prefab needs a non-empty \"components\" object".into()),
-            },
-            Some(PREFAB_TREE_VERSION) => {
-                let list = match &prefab["entities"] {
-                    Value::Array(list) if !list.is_empty() => list,
-                    _ => return Err("a version-2 prefab needs a non-empty \"entities\" list".into()),
-                };
-                let mut seen = std::collections::HashSet::new();
-                let entries = list
-                    .iter()
-                    .map(|item| {
-                        let id = item["entity"]
-                            .as_u64()
-                            .ok_or_else(|| format!("entity id missing or not a number: {}", item["entity"]))?;
-                        if !seen.insert(id) {
-                            return Err(format!("entity id {id} appears twice"));
-                        }
-                        let prefab = match &item["prefab"] {
-                            Value::Null => None,
-                            Value::String(p) => Some(p.clone()),
-                            other => return Err(format!("entity {id}: \"prefab\" is a file name, not {other}")),
-                        };
-                        let components = match &item["components"] {
-                            Value::Object(c) if !c.is_empty() || prefab.is_some() => c.clone(),
-                            Value::Null if prefab.is_some() => serde_json::Map::new(),
-                            _ => return Err(format!("entity {id} needs a non-empty \"components\" object")),
-                        };
-                        let (remove, parts) = (&item["remove"], &item["parts"]);
-                        if prefab.is_none() && !(remove.is_null() && parts.is_null()) {
-                            return Err(format!(
-                                "entity {id}: \"remove\" and \"parts\" change an included prefab, and it has no \"prefab\""
-                            ));
-                        }
-                        Ok(PrefabEntry {
-                            id: Some(Entity::from_bits(id)),
-                            prefab,
-                            components,
-                            remove: names(remove, &format!("entity {id}"))?,
-                            parts: part_changes(parts, id)?,
-                        })
-                    })
-                    .collect::<Result<_, String>>()?;
-                Ok(Self { entries })
-            }
-            version => {
-                let cause = match version {
-                    Some(v) if v > PREFAB_TREE_VERSION => {
-                        "the prefab was written by a newer ponko: update the engine, or save it again from this version"
-                    }
-                    _ => "the file's \"version\" is missing or damaged: restore the prefab from version control",
-                };
-                Err(format!(
-                    "unsupported prefab version {} (this engine reads {PREFAB_VERSION} and {PREFAB_TREE_VERSION}): {cause}",
-                    prefab["version"]
-                ))
-            }
-        }
-    }
-
-    /// A file of one entity's `components`, as `save_prefab` writes it.
-    pub(crate) fn single(components: serde_json::Map<String, Value>) -> Self {
-        Self {
-            entries: vec![PrefabEntry {
-                id: None,
-                prefab: None,
-                components,
-                remove: Vec::new(),
-                parts: Vec::new(),
-            }],
-        }
-    }
-}
 
 /// Puts a prefab tree's root at `at`, as [`spawn_at`] does for one entity.
 fn place_root(world: &mut ponko_ecs::World, root: Entity, at: Option<Placement>) {
@@ -824,41 +588,45 @@ fn compose(world: &mut ponko_ecs::World, part: Entity, parent: Entity) {
     }
 }
 
-/// `part`'s transforms relative to `root`'s (the inverse of [`compose`];
-/// exact unless a scale is zero, or non-uniform and rotated), written into
-/// its components `json`.
+/// `t` relative to `r`: the inverse of [`compose`], exact unless a scale is
+/// zero, or non-uniform and rotated.
+fn relative2d(r: &crate::d2::Transform, t: &crate::d2::Transform) -> crate::d2::Transform {
+    let scale = Vec2::select(r.scale.cmpeq(Vec2::ZERO), Vec2::ONE, r.scale);
+    crate::d2::Transform {
+        position: Vec2::from_angle(-r.rotation).rotate(t.position - r.position) / scale,
+        rotation: t.rotation - r.rotation,
+        scale: t.scale / scale,
+    }
+}
+
+/// [`relative2d`] in 3D.
+#[cfg(feature = "3d")]
+fn relative3d(r: &crate::d3::Transform, t: &crate::d3::Transform) -> crate::d3::Transform {
+    let scale = glam::Vec3::select(r.scale.cmpeq(glam::Vec3::ZERO), glam::Vec3::ONE, r.scale);
+    crate::d3::Transform {
+        position: r.rotation.inverse() * (t.position - r.position) / scale,
+        rotation: r.rotation.inverse() * t.rotation,
+        scale: t.scale / scale,
+    }
+}
+
+/// `part`'s transforms relative to `root`'s, written into its components
+/// `json`.
+#[cfg_attr(not(feature = "inspector"), allow(dead_code))]
 pub(crate) fn relative_to(world: &ponko_ecs::World, part: Entity, root: Entity, json: &mut Value) {
     use crate::d2::Transform as T2;
-    let divide = |a: f32, b: f32| if b == 0.0 { a } else { a / b };
-    if let (Some(&r), Some(&t)) = (world.get::<T2>(root), world.get::<T2>(part)) {
-        let local = T2 {
-            position: Vec2::from_angle(-r.rotation).rotate(t.position - r.position),
-            rotation: t.rotation - r.rotation,
-            scale: t.scale,
-        };
-        let local = T2 {
-            position: Vec2::new(divide(local.position.x, r.scale.x), divide(local.position.y, r.scale.y)),
-            scale: Vec2::new(divide(local.scale.x, r.scale.x), divide(local.scale.y, r.scale.y)),
-            ..local
-        };
-        if let Ok(v) = crate::reflect::to_json(&local) {
-            json["Transform2D"] = v;
-        }
+    if let (Some(r), Some(t)) = (world.get::<T2>(root), world.get::<T2>(part))
+        && let Ok(v) = crate::reflect::to_json(&relative2d(r, t))
+    {
+        json["Transform2D"] = v;
     }
     #[cfg(feature = "3d")]
-    if let (Some(&r), Some(&t)) = (
+    if let (Some(r), Some(t)) = (
         world.get::<crate::d3::Transform>(root),
         world.get::<crate::d3::Transform>(part),
-    ) {
-        let d = |a: glam::Vec3| glam::Vec3::new(divide(a.x, r.scale.x), divide(a.y, r.scale.y), divide(a.z, r.scale.z));
-        let local = crate::d3::Transform {
-            position: d(r.rotation.inverse() * (t.position - r.position)),
-            rotation: r.rotation.inverse() * t.rotation,
-            scale: d(t.scale),
-        };
-        if let Ok(v) = crate::reflect::to_json(&local) {
-            json["Transform3D"] = v;
-        }
+    ) && let Ok(v) = crate::reflect::to_json(&relative3d(r, t))
+    {
+        json["Transform3D"] = v;
     }
 }
 
