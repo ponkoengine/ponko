@@ -105,6 +105,8 @@ pub struct Project {
     /// The package's name.
     pub name: String,
     pub assets: Vec<Asset>,
+    /// Whether the game uses the engine's 3D, for the view of new levels.
+    pub solid: bool,
     /// The size of the game's window, for the frame drawn in 2D levels.
     pub window: Option<[f32; 2]>,
     news: Receiver<Vec<Asset>>,
@@ -142,6 +144,7 @@ impl Project {
             root,
             name,
             assets,
+            solid: manifest.lines().any(|l| l.trim_start().starts_with("ponko") && l.contains("\"3d\"")),
             window,
             news,
             found: Vec::new(),

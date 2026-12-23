@@ -23,6 +23,7 @@ use crate::stage::{Gpu, Stage};
 use crate::start::Start;
 use crate::theme::size;
 use crate::thumbnails::Thumbnails;
+use crate::view::Kind;
 use crate::{commands, recovery};
 
 /// Something to do once the current frame is drawn.
@@ -88,11 +89,10 @@ pub struct Editor {
     /// The last entities copied, and text the system just pasted.
     pub copied: Option<String>,
     pub paste_text: Option<String>,
-    pub grid: bool,
-    pub snapping: bool,
-    pub local_axes: bool,
     /// The id of the view tool in use.
     pub tool: &'static str,
+    /// Whether that tool is in the middle of something: keys are for it.
+    pub tool_busy: bool,
     /// Whether opening a project builds it to learn its components.
     pub reads_components: bool,
     /// Whether the window may close now.
@@ -125,10 +125,8 @@ impl Editor {
             renaming: None,
             copied: None,
             paste_text: None,
-            grid: true,
-            snapping: false,
-            local_axes: false,
             tool: "move",
+            tool_busy: false,
             reads_components: true,
             quit: false,
             requests: Vec::new(),
@@ -212,9 +210,10 @@ impl Editor {
         if self.level_named(name).is_none() {
             let project = self.project.as_ref().ok_or("no project is open")?;
             let mut level = Level::open(&project.file(name), name)?;
-            if let Some(camera) = self.workspace.cameras.get(name) {
-                level.camera = *camera;
-                level.framing = None;
+            if let Some(view) = self.workspace.views.get(name) {
+                level.set_view(view);
+            } else if level.doc.is_empty() && project.solid {
+                level.camera.kind = Kind::Solid;
             }
             self.levels.push(level);
         }
@@ -225,7 +224,7 @@ impl Editor {
     /// Forgets level `name`, saved or not.
     pub fn close_level(&mut self, name: &str) {
         if let Some(level) = self.take_level(name) {
-            self.workspace.cameras.insert(level.name.clone(), level.camera);
+            self.workspace.views.insert(level.name.clone(), level.view());
             // Offers nobody answered stay for the next time.
             recovery::forget(&level.path);
         }
@@ -251,11 +250,11 @@ impl Editor {
         if let Some(name) = self.active.as_deref().and_then(new_name) {
             self.active = Some(name);
         }
-        let cameras = std::mem::take(&mut self.workspace.cameras);
-        let moved = cameras
+        let views = std::mem::take(&mut self.workspace.views);
+        let moved = views
             .into_iter()
-            .map(|(name, camera)| (new_name(&name).unwrap_or(name), camera));
-        self.workspace.cameras = moved.collect();
+            .map(|(name, view)| (new_name(&name).unwrap_or(name), view));
+        self.workspace.views = moved.collect();
         self.request(Request::Renamed(from.to_string(), to.to_string()));
     }
 
@@ -384,7 +383,7 @@ impl Editor {
     fn close_project(&mut self) {
         self.runner.stop();
         for level in std::mem::take(&mut self.levels) {
-            self.workspace.cameras.insert(level.name.clone(), level.camera);
+            self.workspace.views.insert(level.name.clone(), level.view());
             recovery::forget(&level.path);
         }
         if let Some(project) = self.project.take() {

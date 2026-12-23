@@ -28,6 +28,10 @@ pub struct Camera {
     pub pitch: f32,
     /// 3D: how far in front the point is that the camera turns around.
     pub distance: f32,
+    /// 3D: how fast it flies, beside its usual speed.
+    pub speed: f32,
+    /// 3D: far things look as large as near ones.
+    pub parallel: bool,
 }
 
 impl Default for Camera {
@@ -39,7 +43,9 @@ impl Default for Camera {
             position: Vec3::ZERO,
             yaw: 0.6,
             pitch: -0.42,
-            distance: 12.0,
+            distance: 8.0,
+            speed: 1.0,
+            parallel: false,
         };
         camera.look_at(Vec3::ZERO);
         camera
@@ -58,6 +64,16 @@ impl Camera {
     /// The point the 3D camera turns around.
     pub fn pivot(&self) -> Vec3 {
         self.position + self.forward() * self.distance
+    }
+
+    /// Where the 3D world is seen from. Without perspective that is from
+    /// very far away, through a lens as long.
+    pub fn eye(&self) -> Vec3 {
+        if self.parallel {
+            self.pivot() - self.forward() * self.distance * FAR
+        } else {
+            self.position
+        }
     }
 
     /// Moves the 3D camera so that `point` is its pivot.
@@ -133,6 +149,13 @@ impl Camera {
         self.center = (min + max) / 2.0 - vec2(0.0, (top - side) / 2.0 / self.zoom);
     }
 
+    /// 2D: shows the game's window as large as in the game, or smaller if
+    /// there is no room for that.
+    pub fn frame_window(&mut self, window: Vec2, view: Vec2) {
+        self.frame_flat(Vec2::ZERO, window, view);
+        self.zoom = self.zoom.min(1.0);
+    }
+
     /// 3D: shows the sphere.
     pub fn frame_solid(&mut self, center: Vec3, radius: f32) {
         self.distance = (radius.max(0.25) / (d3_fov() * 0.5).sin() * 1.15).max(0.5);
@@ -145,12 +168,22 @@ impl Camera {
         ctx.camera.zoom = self.zoom;
         ctx.camera.position = self.center - view / 2.0 / self.zoom;
         let camera = &mut ctx.scene3d.camera;
-        camera.position = self.position;
+        camera.position = self.eye();
         camera.rotation = self.rotation();
+        camera.fov_y = d3_fov();
         camera.near = (self.distance * 0.01).clamp(0.01, 1.0);
         camera.far = (self.distance * 100.0).max(1000.0);
+        if self.parallel {
+            camera.fov_y = 2.0 * ((d3_fov() * 0.5).tan() / FAR).atan();
+            // What is behind the camera's usual place is seen, too.
+            camera.near = self.distance * FAR * 0.2;
+            camera.far += self.distance * FAR;
+        }
     }
 }
+
+/// How many times further away the camera without perspective is.
+const FAR: f32 = 60.0;
 
 /// The 3D camera's field of view, up and down.
 fn d3_fov() -> f32 {

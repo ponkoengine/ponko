@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
 
 use eframe::egui;
 use egui_wgpu::wgpu;
@@ -12,11 +13,14 @@ use ponko::anim::Skeleton;
 use ponko::assets::{AssetGroup, AssetSource, GroupId, GroupState};
 use ponko::embed::{self, Embedded};
 use ponko::prelude::*;
-use ponko::render::MeshData;
+use ponko::debug::DebugView;
 use ponko::{d2, d3};
 use serde_json::{Value, json};
 
 use crate::document::{self, Document, Id};
+use crate::options::{Options, Shading};
+use crate::places::{self, Body, Outlines, Quad, Spot};
+use crate::shapes::{Loops, Picture, Shape};
 use crate::transform;
 use crate::view::{Camera, Kind};
 
@@ -101,13 +105,6 @@ enum Loading {
     Done,
 }
 
-/// The shape of a mesh, for picking and boxes.
-pub struct Shape {
-    pub min: Vec3,
-    pub max: Vec3,
-    data: MeshData,
-}
-
 /// Components that name an asset, with the field.
 const ASSET_FIELDS: [(&str, &str, AssetKind); 6] = [
     ("Sprite", "texture", AssetKind::Texture),
@@ -121,6 +118,18 @@ const ASSET_FIELDS: [(&str, &str, AssetKind); 6] = [
 /// Components that change nothing in the drawn world.
 const NOT_DRAWN: [&str; 4] = ["Children", "PrefabInstance", "PrefabParts", "EntityName"];
 
+type Read = (String, Option<Picture>);
+
+/// What the last picture was drawn from, besides the world.
+#[derive(PartialEq)]
+struct Drawn {
+    camera: Camera,
+    size: [u32; 2],
+    scale: f32,
+    look: Look,
+    around: Vec<(Id, Color)>,
+}
+
 pub struct Stage {
     game: Embedded,
     gpu: Gpu,
@@ -133,9 +142,21 @@ pub struct Stage {
     waiting: HashSet<Id>,
     /// What couldn't be shown: per entity and component, why.
     problems: BTreeMap<(Id, String), String>,
+    /// The project's assets folder.
+    assets: Option<PathBuf>,
     shapes: HashMap<String, Option<Arc<Shape>>>,
+    /// Which pixels of the images can be seen, once a thread read them.
+    pictures: HashMap<String, Option<Arc<Picture>>>,
+    send: Sender<Read>,
+    read: Receiver<Read>,
+    reading: usize,
+    outlines: Outlines,
+    /// Where every entity is.
+    spots: HashMap<Id, Spot>,
+    /// Entities whose image or model is missing, with its name.
+    missing: BTreeMap<Id, String>,
     texture: Option<egui::TextureId>,
-    drawn: Option<(Camera, [u32; 2], f32, bool)>,
+    drawn: Option<Drawn>,
     /// Frames still to draw although nothing changes.
     frames: u32,
 }
@@ -155,6 +176,7 @@ impl Stage {
         ctx.assets.set_group_frame_budget(6.0);
         let reflected = ctx.world.reflected_components();
         let reflected = reflected.into_iter().map(str::to_string).collect();
+        let (send, read) = channel();
         Ok(Self {
             game,
             gpu: gpu.clone(),
@@ -163,7 +185,15 @@ impl Stage {
             loading: BTreeMap::new(),
             waiting: HashSet::new(),
             problems: BTreeMap::new(),
+            assets: assets.map(Path::to_path_buf),
             shapes: HashMap::new(),
+            pictures: HashMap::new(),
+            send,
+            read,
+            reading: 0,
+            outlines: Outlines::default(),
+            spots: HashMap::new(),
+            missing: BTreeMap::new(),
             texture: None,
             drawn: None,
             frames: 0,
@@ -195,6 +225,7 @@ impl Stage {
 
     /// Brings the world up to date with `doc`, leaving out `hidden`.
     pub fn sync(&mut self, doc: &mut Document, hidden: &HashSet<Id>) {
+        self.take_pictures();
         let changed = doc.take_changes();
         let settled = self.pump_assets();
         if changed.is_empty() && (self.waiting.is_empty() || !settled) {
@@ -216,10 +247,100 @@ impl Stage {
                 self.problems.insert((id, "EntityName".into()), why);
             }
         }
-        for id in ids {
+        for &id in &ids {
             self.apply(id, doc.entity(id).filter(|_| !hidden.contains(&id)));
         }
         self.game.ctx().world.update_hierarchy();
+        // What hangs off them moved along.
+        let tree = doc.tree();
+        let mut seen: HashSet<Id> = ids.iter().copied().collect();
+        let mut at = 0;
+        while at < ids.len() {
+            let children = tree.children(ids[at]).iter().copied();
+            ids.extend(children.filter(|&child| seen.insert(child)));
+            at += 1;
+        }
+        for id in ids {
+            self.place(doc, id, hidden.contains(&id));
+        }
+    }
+
+    /// Notes where `id` is now, and what it shows there.
+    fn place(&mut self, doc: &Document, id: Id, hidden: bool) {
+        if doc.entity(id).is_none() {
+            self.spots.remove(&id);
+            return;
+        }
+        let mut spot = Spot::new(doc, id);
+        if let (Some(at), Some(sprite), false) = (&spot.flat, doc.component(id, "Sprite"), hidden) {
+            let stand_in = json!({ "texture": STAND_IN });
+            let lost = self.missing.contains_key(&id);
+            if let Some(region) = self.region(if lost { &stand_in } else { sprite }) {
+                let mut quad = places::quad(sprite, at, region);
+                if lost {
+                    quad.image = STAND_IN.to_string();
+                }
+                quad.picture = self.picture(&quad.image);
+                spot.quad = Some(quad);
+            }
+        }
+        if let (Some(at), Some(model), false) = (&spot.solid, doc.component(id, "Model"), hidden) {
+            let shape = if self.missing.contains_key(&id) {
+                self.shape("shape:cube")
+            } else {
+                model.get("mesh").and_then(Value::as_str).and_then(|mesh| self.shape(mesh))
+            };
+            spot.body = shape.map(|shape| Body::new(*at, shape));
+        }
+        self.spots.insert(id, spot);
+    }
+
+    /// Where `id` is, and what it shows there.
+    pub fn spot(&self, id: Id) -> Option<&Spot> {
+        self.spots.get(&id)
+    }
+
+    /// The image or model `id` should show, if that is missing.
+    pub fn missing(&self) -> impl Iterator<Item = (Id, &str)> {
+        self.missing.iter().map(|(id, name)| (*id, name.as_str()))
+    }
+
+    /// Which pixels of image `name` can be seen; reads it first, so `None`
+    /// for a while.
+    fn picture(&mut self, name: &str) -> Option<Arc<Picture>> {
+        if let Some(known) = self.pictures.get(name) {
+            return known.clone();
+        }
+        self.pictures.insert(name.to_string(), None);
+        let file = self.assets.as_ref().map(|folder| Folder(folder.clone()));
+        let (send, name) = (self.send.clone(), name.to_string());
+        let look = move || {
+            let image = crate::thumbnails::shape(&name).or_else(|| {
+                let bytes = file.as_ref()?.read(&name).ok()?;
+                Some(image::load_from_memory(&bytes).ok()?.into_rgba8())
+            });
+            let _ = send.send((name, image.as_ref().map(Picture::new)));
+        };
+        if std::thread::Builder::new().name("outline".into()).spawn(look).is_ok() {
+            self.reading += 1;
+        }
+        None
+    }
+
+    fn take_pictures(&mut self) {
+        while let Ok((name, picture)) = self.read.try_recv() {
+            self.reading -= 1;
+            let Some(picture) = picture.map(Arc::new) else {
+                continue;
+            };
+            for quad in self.spots.values_mut().filter_map(|s| s.quad.as_mut()) {
+                if quad.image == name {
+                    quad.picture = Some(picture.clone());
+                }
+            }
+            self.pictures.insert(name, Some(picture));
+            self.frames = self.frames.max(1);
+        }
     }
 
     /// Makes entity `id` of the world what `now` says. A removed or hidden
@@ -229,7 +350,10 @@ impl Stage {
         let before = self.applied.remove(&id).unwrap_or_default();
         let empty = Arc::default();
         let after = now.unwrap_or(&empty);
-        self.problems.retain(|(of, _), _| *of != id);
+        if !self.problems.is_empty() {
+            self.problems.retain(|(of, _), _| *of != id);
+        }
+        self.missing.remove(&id);
         let ctx = self.game.ctx();
         if !ctx.world.is_alive(entity) {
             return;
@@ -253,6 +377,14 @@ impl Stage {
                 continue;
             }
             let ctx = self.game.ctx();
+            // These change with every movement of the mouse.
+            if name == "Transform2D" {
+                ctx.world.insert(entity, transform::read_2d(value));
+                continue;
+            } else if name == "Transform3D" {
+                ctx.world.insert(entity, transform::read_3d(value));
+                continue;
+            }
             // Fields the new value leaves out go back to their defaults.
             let _ = ctx.world.remove_json(entity, name);
             let mut named = serde_json::Map::new();
@@ -265,6 +397,25 @@ impl Stage {
             };
             if let Err(why) = loaded.and_then(|()| set(ctx)) {
                 self.problems.insert((id, name.clone()), why);
+                if let Some(asset) = shown_asset(name, value) {
+                    // Something to see and to take hold of, in its place.
+                    let pink = json!({ "r": 1.0, "g": 0.25, "b": 0.75, "a": 0.8 });
+                    let stand_in = if name == "Model" {
+                        json!({ "mesh": "shape:cube", "color": pink })
+                    } else {
+                        let mut sprite = json!({ "texture": STAND_IN, "color": pink });
+                        for field in ["z", "pivot"] {
+                            if let Some(value) = value.get(field) {
+                                sprite[field] = value.clone();
+                            }
+                        }
+                        sprite
+                    };
+                    let named = json!({ name: stand_in });
+                    let made = ctx.load_scene_assets(&named).is_ok();
+                    let _ = made && ctx.world.set_json(entity, name, stand_in).is_ok();
+                    self.missing.insert(id, asset.to_string());
+                }
             } else if name == "Model" {
                 // A game poses its figures by itself; here they stand still.
                 let mesh = value.get("mesh").and_then(Value::as_str);
@@ -336,14 +487,28 @@ impl Stage {
 
     /// Whether [`draw`](Self::draw) has something to do by itself.
     pub fn is_busy(&self) -> bool {
-        self.frames > 0 || self.progress().is_some()
+        self.frames > 0 || self.reading > 0 || self.progress().is_some()
     }
 
     /// Draws the world through `camera` at `size` pixels, if anything
-    /// changed since the last time, and returns the picture.
-    pub fn draw(&mut self, camera: &Camera, size: [u32; 2], scale: f32, look: &Look) -> Option<egui::TextureId> {
-        let now = (*camera, size, scale, look.grid);
-        if self.drawn != Some(now) {
+    /// changed since the last time, and returns the picture. In 3D, `around`
+    /// are the entities to draw a line around.
+    pub fn draw(
+        &mut self,
+        camera: &Camera,
+        size: [u32; 2],
+        scale: f32,
+        look: &Look,
+        around: Vec<(Id, Color)>,
+    ) -> Option<egui::TextureId> {
+        let now = Drawn {
+            camera: *camera,
+            size,
+            scale,
+            look: *look,
+            around,
+        };
+        if self.drawn.as_ref() != Some(&now) {
             self.frames = self.frames.max(1);
             self.drawn = Some(now);
         }
@@ -352,6 +517,8 @@ impl Stage {
         }
         self.frames -= 1;
         self.game.resize(size[0], size[1], scale);
+        let (options, solid) = (&look.options, camera.kind == Kind::Solid);
+        let unlit = solid && options.shading == Shading::Unlit;
         let ctx = self.game.ctx();
         ctx.gfx.clear(look.background);
         camera.apply(ctx);
@@ -361,8 +528,26 @@ impl Stage {
             + ctx.world.query::<&d2::DirectionalLight>().count();
         let ambient = (lamps > 0).then_some(Color::rgb(0.45, 0.45, 0.5));
         ctx.gfx.set_ambient_light2d(ambient);
-        if camera.kind == Kind::Solid && look.grid {
-            grid_3d(ctx, camera, look);
+        let usual = Lighting::default();
+        let lighting = &mut ctx.scene3d.lighting;
+        lighting.sun_intensity = if options.sun && !unlit { usual.sun_intensity } else { 0.0 };
+        lighting.ambient_intensity = if unlit { 1.6 } else { usual.ambient_intensity };
+        let mut lights: Vec<Entity> = Vec::new();
+        lights.extend(ctx.world.query::<(Entity, &d3::PointLight)>().iter().map(|(e, _)| e));
+        lights.extend(ctx.world.query::<(Entity, &d3::SpotLight)>().iter().map(|(e, _)| e));
+        for light in lights {
+            if ctx.world.is_hidden(light) != unlit {
+                ctx.world.set_hidden(light, unlit);
+            }
+        }
+        ctx.debug.show(DebugView::Colliders, options.colliders);
+        ctx.debug.show(DebugView::Lights, options.lights);
+        ctx.debug.show(DebugView::NavMesh, options.navigation);
+        if solid {
+            if options.grid {
+                grid_3d(ctx, camera, look);
+            }
+            self.lines(camera, look);
         }
         self.game.frame(0.0);
         let view = self.game.view()?;
@@ -375,113 +560,129 @@ impl Stage {
         self.texture
     }
 
+    /// Draws the lines around entities, and those of all models as a
+    /// wireframe.
+    fn lines(&mut self, camera: &Camera, look: &Look) {
+        let debug = &mut self.game.ctx().debug;
+        let eye = camera.eye();
+        // On a surface, a line would be half hidden by it: this is a little
+        // nearer to the eye.
+        let near = |p: Vec3| p + (eye - p) * 0.0015;
+        // Thousands of models would take longer than a frame.
+        let mut room = 300_000usize;
+        if look.options.shading == Shading::Wireframe {
+            let color = Color::rgba(look.line.r, look.line.g, look.line.b, 0.55);
+            for body in self.spots.values().filter_map(|s| s.body.as_ref()) {
+                room = room.saturating_sub(body.shape.edge_count());
+                if room == 0 {
+                    break;
+                }
+                body.shape.lines(&body.at, |a, b| {
+                    debug.line(near(a), near(b), color).depth_tested();
+                });
+            }
+        }
+        let mut room = 400_000usize;
+        let around = self.drawn.as_ref().map_or(&[][..], |d| &d.around);
+        // The last ones are the most important.
+        for &(id, color) in around.iter().rev() {
+            let Some(body) = self.spots.get(&id).and_then(|s| s.body.as_ref()) else {
+                continue;
+            };
+            let mut line = |a: Vec3, b: Vec3| {
+                let faint = Color::rgba(color.r, color.g, color.b, color.a * 0.3);
+                debug.line(near(a), near(b), faint).width(1.5).on_top();
+                debug.line(near(a), near(b), color).width(2.0).depth_tested();
+            };
+            let cost = body.shape.edge_count();
+            if cost <= room {
+                room -= cost;
+                body.shape.outline(&body.at, eye, line);
+            } else if room >= 12 {
+                room -= 12;
+                let corners = body.shape.box_corners(&body.at);
+                for (a, b) in BOX_EDGES {
+                    line(corners[a], corners[b]);
+                }
+            }
+        }
+    }
+
     /// The engine's 3D camera as last drawn with, for rays and projections
     /// in points from the view's corner.
-    pub fn camera_3d(&mut self) -> &d3::Camera {
+    pub fn lens(&mut self) -> &d3::Camera {
         &self.game.ctx().scene3d.camera
     }
 
-    /// The corners of what `id` draws in 2D, in the world; `None` if it
-    /// draws nothing the editor can measure.
-    pub fn quad_2d(&mut self, doc: &Document, id: Id) -> Option<[Vec2; 4]> {
-        let at = transform::world_2d(doc, id)?;
-        let sprite = doc.component(id, "Sprite")?;
-        let size = self.sprite_size(sprite)?;
-        let pivot = sprite.get("pivot").and_then(Value::as_array);
-        let pivot = |i: usize| pivot.and_then(|p| p.get(i)?.as_f64()).unwrap_or(0.5) as f32;
-        let pivot = vec2(pivot(0), pivot(1));
-        let turn = Vec2::from_angle(at.rotation);
-        let corners = [vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0)];
-        Some(corners.map(|c| at.position + turn.rotate((c - pivot) * size * at.scale)))
+    /// Lines around what a sprite shows, in the world.
+    pub fn outline_2d(&mut self, quad: &Quad) -> Loops {
+        self.outlines.of(quad)
     }
 
-    fn sprite_size(&mut self, sprite: &Value) -> Option<Vec2> {
-        if let Some(region) = sprite.get("region").filter(|r| r.is_object()) {
-            let corner = |name: &str, i: usize| region.get(name)?.get(i)?.as_f64().map(|v| v as f32);
-            let min = vec2(corner("min", 0)?, corner("min", 1)?);
-            return Some(vec2(corner("max", 0)?, corner("max", 1)?) - min);
-        }
+    /// The part of its image a sprite shows, once that is loaded.
+    fn region(&mut self, sprite: &Value) -> Option<[Vec2; 2]> {
         let name = sprite.get("texture")?.as_str()?;
         let key = (AssetKind::Texture, name.to_string());
-        if !matches!(self.loading.get(&key), Some(Loading::Done)) {
+        if name != STAND_IN && !matches!(self.loading.get(&key), Some(Loading::Done)) {
             return None;
         }
+        if let Some(region) = places::region(sprite) {
+            return Some(region);
+        }
         let texture = self.game.ctx().gfx.try_load_texture(name).ok()?;
-        Some(vec2(texture.width() as f32, texture.height() as f32))
+        Some([Vec2::ZERO, vec2(texture.width() as f32, texture.height() as f32)])
     }
 
-    /// The shape of the mesh `id` shows.
-    pub fn shape(&mut self, doc: &Document, id: Id) -> Option<Arc<Shape>> {
-        let name = doc.component(id, "Model")?.get("mesh")?.as_str()?;
+    /// The shape of mesh `name`, once that is loaded.
+    fn shape(&mut self, name: &str) -> Option<Arc<Shape>> {
+        let built_in = name.starts_with("shape:");
         let key = (AssetKind::Mesh, name.to_string());
-        if !matches!(self.loading.get(&key), Some(Loading::Done)) {
+        if !built_in && !matches!(self.loading.get(&key), Some(Loading::Done)) {
             return None;
         }
         if let Some(known) = self.shapes.get(name) {
             return known.clone();
         }
         let gfx = &mut self.game.ctx().gfx;
-        if let Ok(skeleton) = gfx.try_load_skeleton(name) {
-            // Its corners are placed by its joints: a box around these.
-            let shape = figure(&skeleton).map(Arc::new);
-            self.shapes.insert(name.to_string(), shape.clone());
-            return shape;
-        }
-        let data = gfx.try_load_mesh_data(name).ok();
-        let shape = data.filter(|d| !d.positions.is_empty()).map(|data| {
-            let min = data.positions.iter().copied().fold(Vec3::INFINITY, Vec3::min);
-            let max = data.positions.iter().copied().fold(Vec3::NEG_INFINITY, Vec3::max);
-            Arc::new(Shape { min, max, data })
-        });
+        let data = match gfx.try_load_skeleton(name) {
+            // A figure, as it stands at rest.
+            Ok(skeleton) => gfx.try_load_posed_mesh_data(name, &skeleton),
+            Err(_) => gfx.try_load_mesh_data(name),
+        };
+        let shape = data.ok().and_then(|data| Shape::new(&data)).map(Arc::new);
         self.shapes.insert(name.to_string(), shape.clone());
         shape
     }
-
-    /// The sphere around what `id` draws in 3D: center and radius.
-    pub fn sphere(&mut self, doc: &Document, id: Id) -> Option<(Vec3, f32)> {
-        let at = transform::world_3d(doc, id)?;
-        let placed = |center: Vec3, radius: f32| {
-            (
-                at.matrix().transform_point3(center),
-                radius * at.scale.abs().max_element(),
-            )
-        };
-        let name = doc.component(id, "Model")?.get("mesh")?.as_str()?;
-        let key = (AssetKind::Mesh, name.to_string());
-        if !matches!(self.loading.get(&key), Some(Loading::Done)) {
-            return None;
-        }
-        let gfx = &mut self.game.ctx().gfx;
-        if gfx.try_load_skeleton(name).is_ok() {
-            let shape = self.shape(doc, id)?;
-            return Some(placed(
-                (shape.min + shape.max) / 2.0,
-                (shape.max - shape.min).length() / 2.0,
-            ));
-        }
-        let mesh = gfx.try_load_mesh(name).ok()?;
-        let (center, radius) = gfx.mesh_bounds(mesh)?;
-        Some(placed(center, radius))
-    }
 }
 
-/// A box around a figure at rest, from where its joints are.
-fn figure(skeleton: &Skeleton) -> Option<Shape> {
-    let joints = 0..skeleton.joints().len();
-    let points: Vec<Vec3> = joints
-        .map(|i| skeleton.joint_matrix(i).transform_point3(Vec3::ZERO))
-        .collect();
-    let min = points.iter().copied().reduce(Vec3::min)?;
-    let max = points.iter().copied().reduce(Vec3::max)?;
-    // Skin and clothes are around the joints.
-    let skin = Vec3::splat((max - min).max_element() * 0.08);
-    let (min, max) = (min - skin, max + skin);
-    let mut data = MeshData::cube(1.0);
-    for point in &mut data.positions {
-        *point = min + (*point + Vec3::splat(0.5)) * (max - min);
-    }
-    Some(Shape { min, max, data })
+/// The image or model component `name` shows, by its value.
+fn shown_asset<'v>(name: &str, value: &'v Value) -> Option<&'v str> {
+    let field = match name {
+        "Sprite" => "texture",
+        "Model" => "mesh",
+        _ => return None,
+    };
+    value.get(field)?.as_str()
 }
+
+/// The image that stands in for a missing one.
+const STAND_IN: &str = "shape:square";
+
+/// The edges of a box between the corners `Shape::box_corners` gives.
+const BOX_EDGES: [(usize, usize); 12] = [
+    (0, 1),
+    (1, 2),
+    (2, 3),
+    (3, 0),
+    (4, 5),
+    (5, 6),
+    (6, 7),
+    (7, 4),
+    (0, 4),
+    (1, 5),
+    (2, 6),
+    (3, 7),
+];
 
 impl Drop for Stage {
     fn drop(&mut self) {
@@ -491,73 +692,29 @@ impl Drop for Stage {
     }
 }
 
-impl Shape {
-    /// How far along the ray it meets the shape placed at `at`.
-    pub fn hit(&self, at: &d3::Transform, from: Vec3, dir: Vec3) -> Option<f32> {
-        let to_local = at.matrix().inverse();
-        let (from, dir) = (to_local.transform_point3(from), to_local.transform_vector3(dir));
-        let corner = |i: u32| self.data.positions.get(i as usize).copied();
-        let mut best: Option<f32> = None;
-        for face in self.data.indices.as_chunks::<3>().0 {
-            let [Some(a), Some(b), Some(c)] = face.map(corner) else {
-                continue;
-            };
-            if let Some(t) = ray_triangle(from, dir, a, b, c)
-                && best.is_none_or(|best| t < best)
-            {
-                best = Some(t);
-            }
-        }
-        best
-    }
-
-    /// The corners of its box placed at `at`: the lower four, then the
-    /// upper four above them.
-    pub fn corners(&self, at: &d3::Transform) -> [Vec3; 8] {
-        let (a, b) = (self.min, self.max);
-        [
-            vec3(a.x, a.y, a.z),
-            vec3(b.x, a.y, a.z),
-            vec3(b.x, a.y, b.z),
-            vec3(a.x, a.y, b.z),
-            vec3(a.x, b.y, a.z),
-            vec3(b.x, b.y, a.z),
-            vec3(b.x, b.y, b.z),
-            vec3(a.x, b.y, b.z),
-        ]
-        .map(|p| at.matrix().transform_point3(p))
-    }
-}
-
-fn ray_triangle(from: Vec3, dir: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Option<f32> {
-    let (ab, ac) = (b - a, c - a);
-    let p = dir.cross(ac);
-    let det = ab.dot(p);
-    if det.abs() < 1e-12 {
-        return None;
-    }
-    let s = (from - a) / det;
-    let u = s.dot(p);
-    let q = s.cross(ab);
-    let v = dir.dot(q);
-    let t = ac.dot(q);
-    (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && t > 0.0).then_some(t)
-}
-
 /// How the views look, from the theme.
 #[derive(Clone, Copy, PartialEq)]
 pub struct Look {
     pub background: Color,
-    pub grid: bool,
+    pub options: Options,
     pub line: Color,
     pub axes: [Color; 3],
 }
 
-/// The ground grid, one unit to a square near the camera and ten further
-/// away, hidden by what stands on it.
+/// The size of a square of the ground grid: the step things move by, or
+/// ten times that and so on from further away.
+pub fn grid_step(camera: &Camera, options: &Options) -> f32 {
+    let (step, seen) = match camera.kind {
+        Kind::Flat => (options.step_2d, 9.0 / camera.zoom),
+        Kind::Solid => (options.step_3d, camera.distance.max(0.1) / 24.0),
+    };
+    let step = step.max(1e-3);
+    step * 10f32.powf((seen / step).log10().ceil().max(0.0))
+}
+
+/// The ground grid, hidden by what stands on it.
 fn grid_3d(ctx: &mut Ctx, camera: &Camera, look: &Look) {
-    let far = camera.distance.max(1.0);
-    let cell = 10f32.powf((far / 12.0).log10().ceil().max(0.0));
+    let cell = grid_step(camera, &look.options);
     let middle = camera.pivot();
     let center = (middle / (cell * 10.0)).round() * cell * 10.0;
     let half = 40;
