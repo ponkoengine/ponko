@@ -213,7 +213,7 @@ impl Studio {
                     some => some.split(',').map(str::to_string).collect(),
                 };
                 for name in names.iter().filter(|name| !internal(name)) {
-                    crate::palette::add_component(editor, name);
+                    crate::palette::add_component(editor, name, None);
                 }
             }
             "down" | "up" => self.events.push(Event::Key {

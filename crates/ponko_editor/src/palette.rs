@@ -11,7 +11,7 @@ use crate::editor::{Editor, Request};
 use crate::stage::Place;
 use crate::theme::{self, size, space};
 use crate::view::Kind;
-use crate::{about, commands, entities, panels, schema};
+use crate::{about, commands, components, entities, panels, schema};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Of {
@@ -30,6 +30,8 @@ pub struct Palette {
     moved: bool,
     /// Where what is added goes, if not to the middle of the view.
     place: Option<Place>,
+    /// Who gets the component, if not the selection.
+    to: Option<Vec<document::Id>>,
 }
 
 impl Palette {
@@ -40,6 +42,7 @@ impl Palette {
             at: 0,
             moved: false,
             place: None,
+            to: None,
         }
     }
 
@@ -69,6 +72,12 @@ impl Palette {
     /// Has what is added go to `place`.
     pub fn at(mut self, place: Option<Place>) -> Self {
         self.place = place;
+        self
+    }
+
+    /// Has components go to `ids`.
+    pub fn to(mut self, ids: Vec<document::Id>) -> Self {
+        self.to = Some(ids);
         self
     }
 
@@ -184,18 +193,18 @@ fn rows(ctx: &egui::Context, editor: &Editor, palette: &Palette) -> Vec<Row> {
         }
     }
     if palette.of == Of::Components {
-        rows = component_rows(editor, &palette.text, t.accent);
+        rows = component_rows(editor, &palette.text, palette.to.as_deref(), t.accent);
     }
     // Without a word typed, the lists keep the order they were made in.
     rows.sort_by_key(|row| std::cmp::Reverse(row.score));
     rows
 }
 
-/// The components the selected entities don't all have, by group.
-fn component_rows(editor: &Editor, typed: &str, accent: Color32) -> Vec<Row> {
+/// The components `to`, or the selected entities, don't all have, by group.
+fn component_rows(editor: &Editor, typed: &str, to: Option<&[document::Id]>, accent: Color32) -> Vec<Row> {
     let Some(level) = editor.level() else { return Vec::new() };
-    let ids = level.selection.ids();
-    let has = |id: document::Id, name: &str| level.doc.component(id, name).is_some();
+    let ids = to.unwrap_or(level.selection.ids());
+    let has = |id: document::Id, name: &str| components::has(&level.doc, id, name);
     let flat = ids.iter().any(|&id| has(id, "Transform2D"));
     let solid = ids.iter().any(|&id| has(id, "Transform3D"));
     let mut rows = Vec::new();
@@ -392,7 +401,7 @@ pub fn ui(ctx: &egui::Context, editor: &mut Editor) {
         });
     });
     if let Some(run) = run {
-        go(editor, run, palette.place);
+        go(editor, run, palette.place, palette.to.as_deref());
     } else if !close {
         editor.palette = Some(palette);
     }
@@ -451,7 +460,7 @@ fn show_row(ui: &mut Ui, row: &Row, on: bool) -> egui::Response {
     response
 }
 
-fn go(editor: &mut Editor, run: Do, place: Option<Place>) {
+fn go(editor: &mut Editor, run: Do, place: Option<Place>, to: Option<&[document::Id]>) {
     match run {
         Do::Command(id) => editor.request(Request::Command(id)),
         Do::Open(name) => editor.request(Request::Open(name)),
@@ -462,16 +471,18 @@ fn go(editor: &mut Editor, run: Do, place: Option<Place>) {
                 entities::add_from_menu(editor, preset, place);
             }
         }
-        Do::AddComponent(name) => add_component(editor, &name),
+        Do::AddComponent(name) => add_component(editor, &name, to),
     }
 }
 
-/// Gives the selected entities component `name` as a new one is.
-pub fn add_component(editor: &mut Editor, name: &str) {
+/// Gives the entities `to` or the selected ones component `name` as a new
+/// one is.
+pub fn add_component(editor: &mut Editor, name: &str, to: Option<&[document::Id]>) {
     let (Some(level), catalog) = editor.level_and_catalog() else {
         return;
     };
-    entities::add_component(level, catalog, name);
+    let ids = to.map_or_else(|| level.selection.ids().to_vec(), <[document::Id]>::to_vec);
+    entities::add_component(level, catalog, &ids, name);
 }
 
 #[cfg(test)]

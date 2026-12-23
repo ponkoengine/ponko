@@ -7,7 +7,7 @@
 //! All changes go through [`Document::edit`], which makes one undo step of
 //! whatever happens inside.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
@@ -50,6 +50,30 @@ impl Entity {
     /// differs from it.
     pub fn prefab(&self) -> Option<&str> {
         self.extra.get("prefab")?.as_str()
+    }
+
+    /// Whether component `name` of its prefab is left out here.
+    pub fn is_removed(&self, name: &str) -> bool {
+        self.removed().any(|removed| removed == name)
+    }
+
+    /// The components of its prefab that are left out here.
+    pub fn removed(&self) -> impl Iterator<Item = &str> {
+        let list = self.extra.get("remove").and_then(Value::as_array);
+        list.into_iter().flatten().filter_map(Value::as_str)
+    }
+
+    /// Leaves out component `name` of its prefab, or has it again.
+    pub fn set_removed(&mut self, name: &str, removed: bool) {
+        let mut list: Vec<Value> = self.removed().filter(|n| *n != name).map(Value::from).collect();
+        if removed {
+            list.push(name.into());
+        }
+        if list.is_empty() {
+            self.extra.remove("remove");
+        } else {
+            self.extra.insert("remove".into(), Value::Array(list));
+        }
     }
 
     /// The entity it hangs off; for a part of a prefab's instance, which
@@ -182,6 +206,15 @@ impl Tree {
     }
 }
 
+/// The components of a prefab's entities.
+#[derive(Debug, Clone, Default)]
+pub struct Given {
+    pub root: Map<String, Value>,
+    /// By the name the prefab has for them: `2`, or `2/3` in another prefab
+    /// that it includes.
+    pub parts: BTreeMap<String, Map<String, Value>>,
+}
+
 /// An open level.
 #[derive(Debug, Default)]
 pub struct Document {
@@ -195,9 +228,9 @@ pub struct Document {
     serial: u64,
     revision: u64,
     next_id: Id,
-    /// What the prefabs in use give their root, by their file: a link's own
-    /// components say only what is different. Not part of the level.
-    given: HashMap<String, Arc<Map<String, Value>>>,
+    /// What the prefabs in use give, by their file: a link's own components
+    /// say only what is different. Not part of the level.
+    given: HashMap<String, Arc<Given>>,
     /// Entities changed since the stage last asked.
     dirty: HashSet<Id>,
     tree: std::cell::RefCell<Option<(u64, Arc<Tree>)>>,
@@ -351,14 +384,19 @@ impl Document {
     /// What entity `id` has from its prefab, if it is a link to one that
     /// was read.
     pub fn given(&self, id: Id) -> Option<&Map<String, Value>> {
-        self.given.get(self.entity(id)?.prefab()?).map(|given| &**given)
+        self.given.get(self.entity(id)?.prefab()?).map(|given| &given.root)
     }
 
-    /// Notes what prefab `file` gives its root; `None` once it changed.
-    pub fn give(&mut self, file: &str, components: Option<Map<String, Value>>) {
+    /// The same for the other parts of its prefab, by their name.
+    pub fn given_parts(&self, id: Id) -> Option<&BTreeMap<String, Map<String, Value>>> {
+        self.given.get(self.entity(id)?.prefab()?).map(|given| &given.parts)
+    }
+
+    /// Notes what prefab `file` gives; `None` once it changed.
+    pub fn give(&mut self, file: &str, given: Option<Given>) {
         self.revision += 1;
-        match components {
-            Some(components) => drop(self.given.insert(file.to_string(), Arc::new(components))),
+        match given {
+            Some(given) => drop(self.given.insert(file.to_string(), Arc::new(given))),
             None => drop(self.given.remove(file)),
         }
     }

@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use crate::about;
 use crate::arrange;
+use crate::components;
 use crate::document::{Document, Entity, Id, LINKS, Spot, Tx, words};
 use crate::editor::Editor;
 use crate::folders::{self, Item};
@@ -282,8 +283,9 @@ pub fn paste(level: &mut Level, catalog: &Catalog, text: &str, parent: Option<Id
     let Ok(mut value) = serde_json::from_str::<Value>(text) else {
         return false;
     };
-    if let Some((name, value)) = component_text(text) {
-        return paste_component(level, &name, &value);
+    let ids = level.selection.ids().to_vec();
+    if component_text(text).is_some() || components::read_fields(text).is_some() {
+        return paste_values(level, catalog, &ids, text);
     }
     if value["format"] != "ponko-entities" {
         return false;
@@ -311,7 +313,7 @@ pub fn paste(level: &mut Level, catalog: &Catalog, text: &str, parent: Option<Id
 
 /// Component `name` of `id` as text for the clipboard.
 pub fn copy_component(doc: &Document, id: Id, name: &str) -> Option<String> {
-    let value = doc.component(id, name)?;
+    let value = transform::whole(doc, id, name)?;
     Some(crate::json::write(&json!({
         "format": "ponko-component",
         "version": 1,
@@ -332,17 +334,23 @@ pub fn component_text(text: &str) -> Option<(String, Value)> {
     Some((value["component"].as_str()?.to_string(), value["value"].take()))
 }
 
-/// Gives the selected entities component `name`, in place of the one they
-/// have; whether there were any.
-fn paste_component(level: &mut Level, name: &str, value: &Value) -> bool {
-    let ids = level.selection.ids().to_vec();
-    level.doc.edit(format!("Paste {}", words(name)), |tx| {
-        for &id in &ids {
-            match name {
-                "Transform2D" => transform::place_2d(tx, id, &transform::read_2d(value)),
-                "Transform3D" => transform::place_3d(tx, id, &transform::read_3d(value)),
-                _ => tx.set(id, name, value.clone()),
+/// Gives `ids` the component or the fields that clipboard text `text`
+/// holds; whether it held any and there was somebody to get them.
+pub fn paste_values(level: &mut Level, catalog: &Catalog, ids: &[Id], text: &str) -> bool {
+    if let Some(fields) = components::read_fields(text) {
+        return components::paste_fields(level, catalog, ids, &fields) > 0;
+    }
+    let Some((name, value)) = component_text(text) else {
+        return false;
+    };
+    level.doc.edit(format!("Paste {}", words(&name)), |tx| {
+        for &id in ids {
+            match name.as_str() {
+                "Transform2D" => transform::place_2d(tx, id, &transform::read_2d(&value)),
+                "Transform3D" => transform::place_3d(tx, id, &transform::read_3d(&value)),
+                _ => tx.set(id, &name, value.clone()),
             }
+            tx.update(id, |entity| entity.set_removed(&name, false));
         }
     });
     !ids.is_empty()
@@ -362,16 +370,24 @@ pub fn switch_component(level: &mut Level, ids: &[Id], name: &str, on: bool) {
         for &id in ids {
             let off = |(of, value): (&String, &Value)| (of == name).then(|| value.clone());
             let kept = tx.doc().entity(id).and_then(|e| components_off(e).find_map(off));
+            let given = components::is_given(tx.doc(), id, name);
             let there = tx.doc().component(id, name).cloned();
+            // What an instance has from its prefab only is left out of it.
+            let from_prefab = given && components::has(tx.doc(), id, name);
+            let there = there.or(from_prefab.then_some(Value::Null));
             match (on, there, kept) {
                 (true, there, Some(value)) => tx.update(id, |entity| {
                     forget_off(entity, name);
-                    if there.is_none() {
+                    entity.set_removed(name, false);
+                    if there.is_none() && !(given && value.is_null()) {
                         entity.components.insert(name.to_string(), value);
                     }
                 }),
                 (false, Some(value), _) => tx.update(id, |entity| {
                     entity.components.remove(name);
+                    if given {
+                        entity.set_removed(name, true);
+                    }
                     let editor = entity.extra.entry("editor").or_insert_with(|| json!({}));
                     // Whatever else somebody wrote there can hold nothing.
                     if !editor.is_object() {
@@ -404,22 +420,27 @@ pub fn forget_off(entity: &mut Entity, name: &str) {
     }
 }
 
-/// Gives the selected entities component `name` as a new one is, and what
-/// comes along with it, where they don't have it yet.
-pub fn add_component(level: &mut Level, catalog: &Catalog, name: &str) {
-    let ids = level.selection.ids().to_vec();
+/// Gives `ids` component `name` as a new one is, and what comes along with
+/// it, where they don't have it yet.
+pub fn add_component(level: &mut Level, catalog: &Catalog, ids: &[Id], name: &str) {
     let mut new = Vec::new();
-    for &id in &ids {
+    for &id in ids {
         for name in about::with(name).iter().copied().chain([name]) {
-            if level.doc.component(id, name).is_none() {
+            if !components::has(&level.doc, id, name) {
                 new.push((id, name, new_component(level, catalog, id, name)));
             }
         }
     }
     level.doc.edit(format!("Add {}", about::title(name)), |tx| {
         for (id, name, value) in new {
-            tx.set(id, name, value);
-            tx.update(id, |entity| forget_off(entity, name));
+            // One of its prefab that was left out is there again as it was.
+            if !components::is_given(tx.doc(), id, name) {
+                tx.set(id, name, value);
+            }
+            tx.update(id, |entity| {
+                forget_off(entity, name);
+                entity.set_removed(name, false);
+            });
         }
     });
 }
@@ -446,9 +467,9 @@ pub fn new_component(level: &Level, catalog: &Catalog, id: Id, name: &str) -> Va
 
 /// How large what `id` shows is in the world, and its model if it has one.
 pub fn size_of(level: &Level, id: Id) -> ([f32; 3], Option<String>) {
-    let solid = level.doc.component(id, "Transform3D").is_some();
-    let model = level.doc.component(id, "Model").and_then(|m| m.get("mesh")?.as_str());
-    let model = model.map(str::to_string);
+    let solid = transform::has(&level.doc, id, "Transform3D");
+    let model = transform::whole(&level.doc, id, "Model");
+    let model = model.and_then(|m| m.get("mesh")?.as_str().map(str::to_string));
     let usual = if solid { 1.0 } else { 32.0 };
     let measured = level.stage_now().and_then(|stage| {
         let spot = stage.spot(id)?;
@@ -1094,7 +1115,7 @@ mod tests {
         );
         let ids = level.doc.ids().to_vec();
         level.selection.set(ids.iter().copied());
-        add_component(&mut level, &catalog, "RigidBody");
+        add_component(&mut level, &catalog, &ids, "RigidBody");
         assert_eq!(level.doc.component(ids[0], "Collider"), Some(&round));
         assert_eq!(
             level.doc.component(ids[1], "Collider").unwrap()["shape"],

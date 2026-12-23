@@ -78,14 +78,17 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     let Some(kind) = kind(field) else { return false };
     let t = theme(ui);
     ui.spacing_mut().item_spacing.x = 2.0;
-    let now = value.as_str().unwrap_or("").to_string();
+    let mixed = field.mixed();
+    let now = value.as_str().filter(|_| !mixed).unwrap_or("").to_string();
     let missing = is_missing(field.env.project, &now);
     let find = now.starts_with("shape:") || now.is_empty();
     let hear = kind == AssetKind::Sound && !find && !missing;
     let buttons = if find { 0.0 } else { 28.0 } + if hear { 28.0 } else { 0.0 };
     let width = ui.available_width() - buttons;
     let (rect, response) = super::field_button(ui, width, false);
-    let shown = if now.is_empty() {
+    let shown = if mixed {
+        super::DIFFER.to_string()
+    } else if now.is_empty() {
         "None".to_string()
     } else {
         title(&now)
@@ -99,7 +102,9 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
             .rect_stroke(rect, round, Stroke::new(1.5, t.accent), StrokeKind::Inside);
     }
     let tile = Rect::from_min_size(rect.min + Vec2::splat(3.0), Vec2::splat(rect.height() - 6.0));
-    picture(ui, field.env, &now, kind, tile);
+    if !mixed {
+        picture(ui, field.env, &now, kind, tile);
+    }
     let color = match (now.is_empty(), missing) {
         (true, _) => t.text_faint,
         (_, true) => t.error,
@@ -114,7 +119,8 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     }
 
     // Nothing, if it can be left out, and every file.
-    let may_be_empty = optional(field.schema).is_some() || field.base.is_some_and(|b| b == "") || now.is_empty();
+    let own_empty = value.as_str().unwrap_or("").is_empty();
+    let may_be_empty = optional(field.schema).is_some() || field.base.is_some_and(|b| b == "") || own_empty;
     let mut list = names(field.env.project, kind);
     if may_be_empty {
         list.insert(0, String::new());
@@ -125,7 +131,7 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
         &response,
         List {
             count: list.len(),
-            now: list.iter().position(|name| *name == now),
+            now: list.iter().position(|name| *name == now && !mixed),
             name: &|i| {
                 if list[i].is_empty() {
                     "None".into()

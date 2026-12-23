@@ -18,7 +18,7 @@ use ponko::render::Lighting;
 use ponko::{d2, d3};
 use serde_json::{Value, json};
 
-use crate::document::{self, Document, Id};
+use crate::document::{self, Document, Given, Id};
 use crate::json::nums;
 use crate::options::{Options, Shading};
 use crate::places::{self, Body, Outlines, Quad, Spot};
@@ -353,8 +353,12 @@ impl Stage {
             let assets = self.assets.clone().map(Folder);
             let read = |name: &str| read_file(assets.as_ref(), name);
             if !doc.is_given(path) {
-                let root = self.prefabs.assemble(&link_to(path), &read).ok();
-                doc.give(path, root.map(|mut parts| parts.swap_remove(0).components));
+                let made = self.prefabs.assemble(&link_to(path), &read).ok();
+                let given = made.map(|mut parts| Given {
+                    parts: parts.drain(1..).map(|part| (part.name, part.components)).collect(),
+                    root: parts.swap_remove(0).components,
+                });
+                doc.give(path, given);
             }
             let made = self.prefabs.assemble(link, &read);
             self.take_apart(id);

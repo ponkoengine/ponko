@@ -7,9 +7,10 @@ use eframe::egui::{
 use serde_json::{Map, Value, json};
 
 use super::pick::{self, List};
-use super::{Env, Field, FieldDef, field_text, inset, line, optional, rows, show, show_value, text::switch};
+use super::{DIFFER, Env, Field, FieldDef, field_text, inset, line, optional, rows, show, show_value, text::tick};
 use crate::document::words;
 use crate::json::{num, nums};
+use crate::many::How;
 use crate::schema::{accepts, blank};
 use crate::theme::{self, size, space, theme};
 
@@ -77,8 +78,10 @@ fn names(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
         let text = field.schema["enumDescriptions"][i].as_str().unwrap_or("");
         text.lines().next().unwrap_or("").to_string()
     };
-    let now = options.iter().position(|o| o == value);
-    let picked = one_of(ui, &texts, now, &option_text(value), &helps);
+    let mixed = field.mixed();
+    let now = options.iter().position(|o| o == value).filter(|_| !mixed);
+    let other = if mixed { DIFFER.into() } else { option_text(value) };
+    let picked = one_of(ui, &texts, now, &other, &helps);
     if let Some(i) = picked {
         *value = options[i].clone();
     }
@@ -86,7 +89,8 @@ fn names(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
 }
 
 /// Lets one of `texts` be chosen: side by side if there are few short ones,
-/// else from a list. Returns a new choice.
+/// else from a list. Without one that is chosen `other` is shown, for which
+/// [`DIFFER`] says that there are several. Returns a new choice.
 pub fn one_of(
     ui: &mut Ui,
     texts: &[String],
@@ -103,7 +107,7 @@ pub fn one_of(
             .x
             + 14.0
     };
-    let few = (2..=4).contains(&texts.len()) && now.is_some();
+    let few = (2..=4).contains(&texts.len()) && (now.is_some() || other == DIFFER);
     if few && texts.iter().map(wide).fold(0.0, f32::max) * texts.len() as f32 <= width {
         return beside(ui, texts, now, help);
     }
@@ -201,8 +205,10 @@ fn layers(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
         return show_value(ui, &mut field.with(schema), value);
     }
     let name = value.as_str().unwrap_or("");
-    let now = names.iter().position(|n| n == name);
-    let picked = one_of(ui, &names, now, name, &|_| String::new());
+    let mixed = field.mixed();
+    let now = names.iter().position(|n| n == name).filter(|_| !mixed);
+    let other = if mixed { DIFFER } else { name };
+    let picked = one_of(ui, &names, now, other, &|_| String::new());
     if let Some(i) = picked {
         *value = json!(names[i]);
     }
@@ -217,7 +223,7 @@ fn maybe(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     if schema["type"] == "boolean" {
         // Three states for a yes or no would only puzzle.
         let mut on = value.as_bool().unwrap_or(false);
-        if switch(ui, &mut on) {
+        if tick(ui, &mut on, field.mixed()) {
             // Off is written the way it was when nobody had touched it.
             let missing = field.base.is_some_and(Value::is_null);
             *value = if !on && missing { Value::Null } else { Value::Bool(on) };
@@ -225,29 +231,40 @@ fn maybe(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
         }
         return false;
     }
-    let mut changed = there(ui, field.env, schema, value);
-    if value.is_null() {
+    let mut changed = there(ui, field, schema, value);
+    if value.is_null() || field.kinds() {
         let t = theme(ui);
         let rect = ui.available_rect_before_wrap();
         let rect = Rect::from_min_size(rect.min, Vec2::new(rect.width(), space::ROW));
-        field_text(ui, rect, "Not set", t.text_faint);
+        field_text(ui, rect, not_set(field), t.text_faint);
         return changed;
     }
     changed |= show_value(ui, &mut field.with(schema), value);
     changed
 }
 
+fn not_set(field: &Field) -> &'static str {
+    if field.kinds() { "Only some have it" } else { "Not set" }
+}
+
 /// The tick of an optional value. Off and on again brings back what it was.
-fn there(ui: &mut Ui, env: &Env, schema: &Value, value: &mut Value) -> bool {
+fn there(ui: &mut Ui, field: &mut Field, schema: &Value, value: &mut Value) -> bool {
     let kept = ui.scope_id().with("before it was off");
     let mut there = !value.is_null();
     ui.spacing_mut().item_spacing.x = space::S;
-    if !switch(ui, &mut there) {
+    let some = field.kinds();
+    if !tick(ui, &mut there, some) {
         return false;
     }
-    if there {
+    if there && some {
+        // Those that have it keep theirs.
+        if value.is_null() {
+            *value = start(schema, field.env);
+        }
+        field.each(How::Fill);
+    } else if there {
         let before = ui.data(|d| d.get_temp::<Value>(kept));
-        *value = before.unwrap_or_else(|| start(schema, env));
+        *value = before.unwrap_or_else(|| start(schema, field.env));
     } else {
         ui.data_mut(|d| d.insert_temp(kept, value.take()));
     }
@@ -261,16 +278,16 @@ fn maybe_rows(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
         return false;
     };
     let line = line(ui, field, value, None, |ui, field, value| {
-        let changed = optional(field.schema).is_some_and(|schema| there(ui, field.env, schema, value));
-        if value.is_null() {
+        let changed = optional(field.schema).is_some_and(|schema| there(ui, field, schema, value));
+        if value.is_null() || field.kinds() {
             let t = theme(ui);
             let rect = ui.available_rect_before_wrap();
-            field_text(ui, rect, "Not set", t.text_faint);
+            field_text(ui, rect, not_set(field), t.text_faint);
         }
         changed
     });
     let mut changed = line.changed;
-    if !value.is_null() {
+    if !value.is_null() && !field.kinds() {
         let mut inner = field.with(schema);
         if schema["properties"].is_object() {
             changed |= inset(ui, &mut inner, |ui, inner| rows(ui, inner, value));
@@ -356,9 +373,11 @@ fn shapes(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     let mut changed = line(ui, field, value, None, |ui, field, value| {
         let shapes = shapes_of(field.schema);
         let now = shapes.iter().position(|shape| shape.is(value));
+        let now = now.filter(|&i| !(field.kinds() || field.mixed() && shapes[i].name.is_some()));
         let texts: Vec<String> = shapes.iter().map(|s| s.title.clone()).collect();
         let help = |i: usize| shapes[i].help.clone();
-        let Some(to) = one_of(ui, &texts, now, "Something else", &help) else {
+        let other = if field.mixed() { DIFFER } else { "Something else" };
+        let Some(to) = one_of(ui, &texts, now, other, &help) else {
             return false;
         };
         // What was set in the other shapes is there again when somebody
@@ -373,6 +392,10 @@ fn shapes(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
         true
     })
     .changed;
+    if field.kinds() {
+        // Of a circle and a box only the choice between them is the same.
+        return changed;
+    }
     let shapes = shapes_of(field.schema);
     let Some(shape) = shapes.iter().find(|shape| shape.is(value) && shape.name.is_none()) else {
         return changed;

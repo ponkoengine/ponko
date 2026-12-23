@@ -33,6 +33,8 @@ pub enum Request {
     Command(&'static str),
     /// Bring the panel with this id to the front, opening it if needed.
     Panel(&'static str),
+    /// Open one more panel of this kind, beside the first.
+    Another(&'static str),
     /// Show an asset: a level in a view, others in their editor.
     Open(String),
     /// Open a project, asking first if something in the open one is unsaved.
@@ -108,6 +110,8 @@ pub struct Editor {
     pub reads_components: bool,
     /// Whether the window may close now.
     pub quit: bool,
+    /// What was just done to many entities, for the status bar.
+    done: Option<(String, Instant)>,
     requests: Vec<Request>,
     picked: Option<Receiver<PathBuf>>,
     kept: Instant,
@@ -141,6 +145,7 @@ impl Editor {
             tool_busy: false,
             reads_components: true,
             quit: false,
+            done: None,
             requests: Vec::new(),
             picked: None,
             kept: Instant::now(),
@@ -201,6 +206,24 @@ impl Editor {
     pub fn take_level(&mut self, name: &str) -> Option<Level> {
         let at = self.levels.iter().position(|l| l.name == name)?;
         Some(self.levels.swap_remove(at))
+    }
+
+    /// Ends the drag or the typing that is one step to undo.
+    pub fn seal(&mut self) {
+        for level in &mut self.levels {
+            level.doc.seal();
+        }
+    }
+
+    /// Says in the status bar what was done to many entities at once.
+    pub fn done(&mut self, text: String) {
+        self.done = Some((text, Instant::now()));
+    }
+
+    /// What [`done`](Self::done) said a moment ago.
+    pub fn done_now(&self) -> Option<&str> {
+        let (text, since) = self.done.as_ref()?;
+        (since.elapsed().as_secs() < 4).then_some(text.as_str())
     }
 
     pub fn put_level(&mut self, level: Level) {

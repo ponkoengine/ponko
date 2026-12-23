@@ -8,9 +8,10 @@ use eframe::egui::{
 };
 use serde_json::{Value, json};
 
-use super::sums::{self, Typed};
+use super::sums::{self, Op};
 use super::{Env, Field, FieldDef};
 use crate::json::num;
+use crate::many::{Ends, Go, How};
 use crate::theme::{self, size, space, theme};
 
 inventory::submit! {
@@ -51,8 +52,13 @@ pub struct Number {
     pub angle: bool,
     /// A letter before it, as X.
     pub tag: Option<(&'static str, Color32)>,
+    /// Where it is in its component, if a change to it can be made to each
+    /// of the selected entities by its own number.
+    pub path: Option<String>,
     /// The selected entities have different ones.
     pub mixed: bool,
+    /// Those they have, if so.
+    pub ends: Option<Ends>,
 }
 
 impl Default for Number {
@@ -65,7 +71,9 @@ impl Default for Number {
             unit: String::new(),
             angle: false,
             tag: None,
+            path: None,
             mixed: false,
+            ends: None,
         }
     }
 }
@@ -96,8 +104,23 @@ impl Number {
             range,
             unit: note("x-ponko-unit").as_str().unwrap_or("").to_string(),
             angle: note("x-ponko-angle") == true,
-            tag: None,
-            mixed: false,
+            ..Self::default()
+        }
+    }
+
+    /// The number at `path` of the selected entities.
+    pub fn at(mut self, env: &Env, path: String) -> Self {
+        self.mixed = env.mixed.is(&path);
+        self.ends = env.mixed.ends(&path);
+        self.path = Some(path);
+        self
+    }
+
+    /// Notes that each of the selected entities is changed by `op`.
+    fn each(&self, env: &mut Env, op: Op, go: Go) {
+        if let Some(path) = &self.path {
+            let number = self.clone();
+            env.how.insert(path.clone(), How::Each { op, number, go });
         }
     }
 
@@ -116,11 +139,11 @@ impl Number {
         }
     }
 
-    fn out(&self, saved: f64) -> f64 {
+    pub fn out(&self, saved: f64) -> f64 {
         if self.angle { saved.to_degrees() } else { saved }
     }
 
-    fn back(&self, shown: f64) -> f64 {
+    pub fn back(&self, shown: f64) -> f64 {
         if self.angle { shown.to_radians() } else { shown }
     }
 
@@ -130,7 +153,7 @@ impl Number {
     }
 
     /// Why it can't be `shown`, if it can't.
-    fn refuses(&self, shown: f64) -> Option<String> {
+    pub fn refuses(&self, shown: f64) -> Option<String> {
         let (least, most) = (self.out(self.least), self.out(self.most));
         // The limits themselves are fine, also after rounding.
         let near = |a: f64, b: f64| (a - b).abs() <= 1e-6 * b.abs().max(1.0);
@@ -147,7 +170,7 @@ impl Number {
         }
     }
 
-    fn within(&self, shown: f64) -> f64 {
+    pub fn within(&self, shown: f64) -> f64 {
         let shown = if self.whole { shown.round() } else { shown };
         shown.clamp(self.out(self.least), self.out(self.most))
     }
@@ -230,6 +253,11 @@ struct Typing {
     /// What was there when it began, as shown.
     base: f64,
     why: Option<String>,
+    /// Several that differed when it began: what is typed can be a change to
+    /// each.
+    many: Option<u64>,
+    /// How far the arrow keys took each of them.
+    stepped: f64,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -238,6 +266,14 @@ struct Drag {
     moved: f64,
     /// Escape was pressed: the rest of it counts for nothing.
     over: bool,
+    /// Several that differed when it began: each is changed as much.
+    many: Option<u64>,
+}
+
+/// A number no other drag or typing has.
+pub fn serial() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// A number field `width` wide; whether `value` changed.
@@ -250,7 +286,11 @@ pub fn edit(ui: &mut Ui, salt: usize, width: f32, number: &Number, env: &mut Env
             m.interested_in_focus(id, ui.layer_id());
             m.has_focus(id)
         });
-    let typing = ui.data(|d| d.get_temp::<Typing>(id)).filter(|t| same(t.of, *value));
+    let typing = ui.data(|d| d.get_temp::<Typing>(id));
+    let typing = typing.filter(|t| {
+        let many = t.many.is_some() && (editing || same(t.base, shown));
+        many || same(t.of, *value)
+    });
     let tag = if number.tag.is_some() { 16.0 } else { 0.0 };
     let inside = Rect::from_min_max(pos2(rect.left() + tag, rect.top()), rect.max);
     let mut to = None;
@@ -292,7 +332,8 @@ pub fn edit(ui: &mut Ui, salt: usize, width: f32, number: &Number, env: &mut Env
     };
     let info = egui::WidgetInfo::drag_value(ui.is_enabled(), shown);
     response.widget_info(|| info.clone());
-    let Some(to) = to.map(|to| number.back(to)).filter(|to| !same(*to, *value)) else {
+    let each = number.path.as_ref().is_some_and(|path| env.how.contains_key(path));
+    let Some(to) = to.map(|to| number.back(to)).filter(|to| each || !same(*to, *value)) else {
         return false;
     };
     *value = to;
@@ -312,12 +353,27 @@ fn type_in(
 ) -> Response {
     let shown = number.out(value);
     let new = typing.is_none();
+    let differ = number.mixed && number.path.is_some();
     let mut typing = typing.unwrap_or_else(|| Typing {
-        text: full(number, shown),
+        text: if number.mixed {
+            String::new()
+        } else {
+            full(number, shown)
+        },
         of: value,
         base: shown,
         why: None,
+        many: differ.then(serial),
+        stepped: 0.0,
     });
+    let go = typing.many.map(|id| Go { id, stops: false });
+    let refused = env
+        .refused
+        .as_ref()
+        .filter(|(path, _)| number.path.as_ref() == Some(path));
+    if let Some((_, why)) = refused {
+        typing.why = Some(why.clone());
+    }
     let (steps, big, escape) = ui.input_mut(|i| {
         let mut count = |modifiers, key| i.count_and_consume_key(modifiers, key) as f64;
         let steps = count(Modifiers::NONE, Key::ArrowUp) - count(Modifiers::NONE, Key::ArrowDown);
@@ -325,7 +381,24 @@ fn type_in(
         (steps, big, i.consume_key(Modifiers::NONE, Key::Escape))
     });
     let mut select = new;
-    if steps + big != 0.0 {
+    if steps + big != 0.0
+        && let Some(go) = go
+    {
+        let step = number.step(typing.base);
+        typing.stepped = tidy(typing.stepped + (steps + big * 10.0) * step, step);
+        typing.text = format!(
+            "{}{}",
+            if typing.stepped < 0.0 { "" } else { "+" },
+            short(typing.stepped)
+        );
+        typing.why = None;
+        let op = Op::Add(typing.stepped);
+        number.each(env, op, Go { stops: true, ..go });
+        let next = number.within(op.of(typing.base));
+        typing.of = number.back(next);
+        *to = Some(next);
+        select = true;
+    } else if steps + big != 0.0 {
         let step = number.step(shown);
         let next = number.within(tidy(shown + (steps + big * 10.0) * step, step));
         typing.text = full(number, next);
@@ -339,6 +412,7 @@ fn type_in(
     let left = if number.tag.is_some() { 5 } else { 8 };
     let edit = TextEdit::singleline(&mut typing.text)
         .id(id)
+        .hint_text(if typing.many.is_some() { super::DIFFER } else { "" })
         .frame(egui::Frame::new().inner_margin(Margin {
             left,
             right: 4,
@@ -369,29 +443,38 @@ fn type_in(
     if escape {
         ui.data_mut(|d| d.remove::<Typing>(id));
         ui.memory_mut(|m| m.surrender_focus(id));
-        env.cancel |= !same(typing.base, shown);
+        env.cancel |= !same(typing.base, shown) || (typing.many.is_some() && !typing.text.is_empty());
         *to = None;
         return response;
     }
     if response.changed() {
-        let typed = sums::read(&typing.text, &number.unit, false).and_then(|typed| {
-            let next = match typed {
-                Typed::To(x) => x,
-                Typed::By(op) => op.of(typing.base),
-            };
-            number.refuses(next).map_or(Ok(next), Err)
+        let typed = sums::read(&typing.text, &number.unit, typing.many.is_some()).and_then(|op| {
+            let next = op.of(typing.base);
+            match go {
+                // Each is asked for its own number.
+                Some(_) if !matches!(op, Op::To(_)) => Ok((op, next)),
+                _ => number.refuses(next).map_or(Ok((op, next)), Err),
+            }
         });
         match typed {
-            Ok(next) => {
+            Ok((op, next)) => {
                 typing.why = None;
                 typing.of = number.back(next);
                 *to = Some(next);
+                if let Some(go) = go {
+                    number.each(env, op, go);
+                }
             }
             Err(why) => typing.why = Some(why),
         }
     }
     if let Some(why) = &typing.why {
         egui::Tooltip::for_widget(&response).show(|ui| ui.colored_label(t.error, why.as_str()));
+    } else if typing.many.is_some() {
+        egui::Tooltip::for_widget(&response).show(|ui| {
+            ui.label("A number is for all of them.");
+            ui.label("+1, -1, *2 and /2 change each one's own.");
+        });
     }
     ui.data_mut(|d| d.insert_temp(id, typing));
     response
@@ -414,6 +497,7 @@ fn drag(
             start: shown,
             moved: 0.0,
             over: false,
+            many: (number.mixed && number.path.is_some()).then(serial),
         };
         ui.data_mut(|d| d.insert_temp(id, drag));
         ui.data_mut(|d| d.remove::<Typing>(response.id));
@@ -443,12 +527,21 @@ fn drag(
     };
     if let Some((from, till)) = number.slider()
         && (from..=till).contains(&drag.start)
+        && drag.many.is_none()
     {
         next = next.clamp(from, till);
     }
+    let by = next - drag.start;
     let next = number.within(next);
     ui.data_mut(|d| d.insert_temp(id, drag));
-    if !same(next, shown) && response.drag_delta().x != 0.0 {
+    if response.drag_delta().x == 0.0 {
+        return;
+    }
+    if let Some(id) = drag.many {
+        // Also when the one that is shown stopped at its end: others go on.
+        number.each(env, Op::Add(by), Go { id, stops: true });
+        *to = Some(next);
+    } else if !same(next, shown) {
         *to = Some(next);
     }
 }
@@ -514,7 +607,7 @@ fn paint(ui: &Ui, rect: Rect, number: &Number, shown: f64, refused: Option<&Typi
     let whole = short(shown);
     let (text, color) = match refused {
         Some(typing) => (typing.text.clone(), t.error),
-        None if number.mixed => ("—".into(), t.text_dim),
+        None if number.mixed => (super::DIFFER.into(), t.text_dim),
         None if ui.is_enabled() => (whole.clone(), t.text),
         None => (whole.clone(), t.text_dim),
     };
@@ -537,6 +630,21 @@ fn paint(ui: &Ui, rect: Rect, number: &Number, shown: f64, refused: Option<&Typi
     let middle = |galley: &egui::Galley| rect.center().y - galley.size().y / 2.0;
     let (at, right) = (pos2(left, middle(&galley)), left + galley.size().x);
     painter.galley(at, galley, color);
+    if refused.is_none()
+        && let Some(Ends { least, most }) = number.ends
+    {
+        // Which ones they have, where there is room.
+        let small = theme::regular(size::SMALL);
+        let (least, most) = (number.out(least), number.out(most));
+        let ends = line(
+            format!("{} … {}{}", short(least), short(most), number.unit),
+            small,
+            t.text_faint,
+        );
+        if right + 8.0 + ends.size().x <= rect.right() - 3.0 {
+            painter.galley(pos2(right + 8.0, middle(&ends)), ends, t.text_faint);
+        }
+    }
     if plain && !number.unit.is_empty() {
         let degrees = number.unit == "°";
         let small = theme::regular(if degrees { size::BODY } else { size::SMALL });
@@ -550,8 +658,7 @@ fn paint(ui: &Ui, rect: Rect, number: &Number, shown: f64, refused: Option<&Typi
 }
 
 fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
-    let mut number = Number::of(field.schema, &Value::Null);
-    number.mixed = field.mixed(None);
+    let mut number = Number::of(field.schema, &Value::Null).at(field.env, field.path.clone());
     number.whole |= field.kind().is_empty() && !value.is_f64();
     let mut x = value.as_f64().unwrap_or(0.0);
     let width = ui.available_width();
@@ -575,8 +682,9 @@ pub fn saved(number: &Number, x: f64) -> Value {
 
 /// Degrees, and a dial to turn.
 fn angle(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
-    let mut number = Number::of(field.schema, &Value::Null).degrees();
-    number.mixed = field.mixed(None);
+    let number = Number::of(field.schema, &Value::Null)
+        .degrees()
+        .at(field.env, field.path.clone());
     let mut x = value.as_f64().unwrap_or(0.0);
     ui.spacing_mut().item_spacing.x = space::S;
     let width = ui.available_width() - space::ROW - space::S;
@@ -592,7 +700,7 @@ fn dial(ui: &mut Ui, number: &Number, env: &mut Env, x: &mut f64) -> bool {
     let t = theme(ui);
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(space::ROW), Sense::DRAG);
     let center = rect.center();
-    let id = response.id.with("turn");
+    let (id, began) = (response.id.with("turn"), response.id.with("began"));
     let mut changed = false;
     // How far around the middle the pointer went since the last frame, so
     // that more than one turn counts too.
@@ -601,6 +709,7 @@ fn dial(ui: &mut Ui, number: &Number, env: &mut Env, x: &mut f64) -> bool {
         && let Some(p) = response.interact_pointer_pos()
     {
         ui.data_mut(|d| d.insert_temp(id, (at(p), *x)));
+        ui.data_mut(|d| d.insert_temp(began, (*x, number.mixed.then(serial))));
     }
     if response.dragged()
         && let Some(p) = response.interact_pointer_pos()
@@ -620,6 +729,10 @@ fn dial(ui: &mut Ui, number: &Number, env: &mut Env, x: &mut f64) -> bool {
         let degrees = number.within((sum.to_degrees() / step).round() * step);
         let to = degrees.to_radians();
         changed = !same(to, *x);
+        if changed && let Some((from, Some(id))) = ui.data(|d| d.get_temp::<(f64, Option<u64>)>(began)) {
+            let by = degrees - from.to_degrees();
+            number.each(env, Op::Add(by), Go { id, stops: true });
+        }
         if changed {
             *x = to;
         }
@@ -629,8 +742,10 @@ fn dial(ui: &mut Ui, number: &Number, env: &mut Env, x: &mut f64) -> bool {
     ui.painter().circle(center, 8.5, t.field, line);
     let hand = Vec2::angled(*x as f32) * 8.0;
     let color = if hot { t.accent } else { t.text_dim };
-    ui.painter()
-        .line_segment([center, center + hand], Stroke::new(1.5, color));
+    if !number.mixed {
+        ui.painter()
+            .line_segment([center, center + hand], Stroke::new(1.5, color));
+    }
     response.on_hover_text("Turn it").on_hover_cursor(CursorIcon::Grab);
     changed
 }
