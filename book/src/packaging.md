@@ -79,46 +79,56 @@ dependencies again. `--no-build` can't change a program that is already built.
 The command prints a note when a program still names your home folder, for
 example through `env!("CARGO_MANIFEST_DIR")` in your code.
 
-### What goes in: `[package.metadata.ponko]`
+### What goes in: `assets/project.json`
 
-The game's `Cargo.toml` says what to ship. Projects from `ponko new` have the
-table already; every key is optional:
+The game's [project file](project.md) says what it is called and what to ship.
+Projects from `ponko new` have one already; every key is optional:
 
-```toml
-[package.metadata.ponko]
-name = "My Game"              # the name players see: the app, the web page's title, the file names (my-game-...)
-id = "com.example.my-game"    # a reverse-DNS id you own: the macOS and iOS bundle identifier, the Android package
-icon = "assets/icon.png"      # a square PNG of 16 to 1024 pixels (a power of two; 512 or 1024 looks best)
-orientation = "any"           # phones (iOS, Android): any, landscape or portrait
-windows-dxc = true            # bundle the Direct3D 12 shader compiler on Windows
-web-page = "web/index.html"   # your own web page in place of the engine's
-assets = ["assets"]           # folders or files, shipped at the same path next to the program
-pack = { exclude = ["**/*.psd"] }  # how files under assets/ go into assets.pack (or pack = false: loose)
-files = [                     # put at the package's top: licenses, a readme for players, notices
-    "LICENSE-MIT",
-    { from = "docs/PLAYER-README.txt", to = "README.txt" },
-    { from = "docs/manual.pdf", to = "docs/manual.pdf" },  # `to` can name a folder inside the package
-]
+```json
+{
+  "format": "ponko-project",
+  "version": 1,
+  "title": "My Game",
+  "id": "com.example.my-game",
+  "icon": "icon.png",
+  "package": {
+    "assets": ["assets"],
+    "files": ["LICENSE-MIT", { "from": "docs/PLAYER-README.txt", "to": "README.txt" }],
+    "orientation": "landscape",
+    "pack": { "exclude": ["**/*.psd"] },
+    "web_page": "web/index.html",
+    "windows_dxc": true
+  }
+}
 ```
+
+- `title` is the name players see: the app, the web page's title and the file
+  names (`my-game-...`).
+- `id` is a reverse-DNS name you own: the macOS and iOS bundle identifier and
+  the Android package. It is also the folder of the player's saves.
+- `icon` is a square PNG in `assets/`, of 16 to 1024 pixels (a power of two;
+  512 or 1024 looks best).
+
+In `"package"`:
 
 | Key | Default |
 |---|---|
-| `name` | the package's name (an example's name for `--example`) |
-| `id` | `local.<name>`, with a note to set one |
+| `title` | the crate's name (an example's name for `--example`) |
+| `id` | `local.<title>`, with a note to set one; so is an id without a dot |
 | `icon` | none: Windows and macOS show the generic program icon |
 | `orientation` | `any`: an iOS or Android app turns every way the device does (iPhones not upside down), within the player's rotation lock |
 | `assets` | `["assets"]` if that folder exists, else nothing; hidden files (`.DS_Store`) are left out |
-| `files` | the `LICENSE*`, `LICENCE*`, `COPYING*`, `NOTICE*` files beside `Cargo.toml`; a path is put at the package's top under its file name, `{ from, to }` at `to`: a file name or a path inside the package such as `docs/README.txt` (`/`-separated, no `..`), made in each place the package has its files (on macOS inside the app's `Resources` and beside the app) |
-| `windows-dxc` | `true`: bundle the [Direct3D 12 shader compiler](#windows-shader-compilation); `false` leaves it out |
-| `web-page` | none: the engine's page. A file of your own is [filled in](#your-own-web-page) the same way |
-| `pack` | `true`: the files under `assets/` in one `assets.pack`, [cooked](#cooking-assets-ponko-cook); `false` ships them loose; a table sets packing up: `exclude` (patterns of files left out), `textures = true` (images converted to KTX2 per `textures.json`, as `ponko pack --textures`) and `cook = false` (the source files as they are) |
+| `files` | the `LICENSE*`, `LICENCE*`, `COPYING*`, `NOTICE*` files beside `Cargo.toml`; a path is put at the package's top under its file name, `{ "from", "to" }` at `to`: a file name or a path inside the package such as `docs/README.txt` (`/`-separated, no `..`), made in each place the package has its files (on macOS inside the app's `Resources` and beside the app) |
+| `windows_dxc` | `true`: bundle the [Direct3D 12 shader compiler](#windows-shader-compilation); `false` leaves it out |
+| `web_page` | none: the engine's page. A file of your own is [filled in](#your-own-web-page) the same way |
+| `pack` | `true`: the files under `assets/` in one `assets.pack`, [cooked](#cooking-assets-ponko-cook); `false` ships them loose; an object sets packing up: `"exclude"` (patterns of files left out), `"textures": true` (images converted to KTX2 per `textures.json`, as `ponko pack --textures`) and `"cook": false` (the source files as they are) |
 
-Paths are relative to `Cargo.toml`. An unknown key, an id that isn't reverse
-DNS, a missing file, two files at one place in the package and a file where
-another needs a folder are errors that name the key. For an example of a package (`--example <name>`),
-`[package.metadata.ponko.examples.<name>]` takes the same keys and overrides
-the table above it; this repository's root `Cargo.toml` describes Coin Dash
-that way.
+The paths in `"package"` are relative to `Cargo.toml`. An unknown key there, an
+id that is no reverse-DNS name, a missing file, two files at one place in the
+package and a file where another needs a folder are errors that name the key.
+An example of a package (`--example <name>`) has its project file in
+`assets/<name>/project.json`, as Coin Dash has in this repository. The version
+comes from `Cargo.toml`.
 
 The other options follow Cargo: `--bin <name>` or `--example <name>` (by
 default the package's only binary, or its `default-run`), `-p <package>` in a
@@ -609,7 +619,7 @@ instead. Serve the folder from any static host (`python3 -m http.server -d
 
 #### Your own web page
 
-`web-page = "web/index.html"` in `[package.metadata.ponko]` puts your page in
+`"web_page": "web/index.html"` in the project's `"package"` puts your page in
 the package instead: your colors and loading picture, preview pictures for
 links (`og:image`), a description. Copy the engine's
 [`web/index.html`](../../web/index.html) into your project and change it; its
@@ -625,7 +635,7 @@ fills in:
 
 The page needs that canvas, a `</head>`, and to start `./game.js`; the package
 command says what is missing. Other files it uses (a picture, a stylesheet)
-go under [`files`](#what-goes-in-packagemetadataponko).
+go under [`files`](#what-goes-in-assetsprojectjson).
 
 `--threads` builds it with threads, on nightly Rust (see [Threads on the
 web](web-threads.md)). The folder then also holds `ponko-worker.js`, and
@@ -672,7 +682,7 @@ SHA-256 on download and reuse, and adds `LICENSE-LLVM.txt` to
 
 On Direct3D 12, wgpu loads DXC when it can find `dxcompiler.dll` and falls
 back to FXC, the compiler that comes with Windows. To leave DXC out of the
-package, set `windows-dxc = false` in `[package.metadata.ponko]`. The game
+package, set `"windows_dxc": false` in the project's `"package"`. The game
 will use FXC if no DXC DLL is on its search path. To force FXC even when
 the DLL is available, set `WGPU_DX12_COMPILER=fxc` before launch.
 

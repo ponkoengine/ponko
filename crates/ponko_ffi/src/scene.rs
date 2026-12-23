@@ -49,6 +49,21 @@ pub unsafe extern "C" fn ponko_ctx_load_scene_with(
     boundary(|| unsafe { ctx_access(ctx, |c| c.load_scene_with(text(path)?, look).map_err(invalid_owned)) })
 }
 
+/// Loads the level the game's project starts with (Rust
+/// `Ctx::load_start_level`): in a setup that puts more into it, or later to
+/// begin again. An error if the game isn't from a project
+/// (`ponko_game_from_project`) or the project names no `start`.
+/// # Safety
+/// Live ctx.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_load_start_level(std::ptr::null_mut()) } as u32, 1);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_load_start_level(ctx: *mut PonkoCtx) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe { ctx_access(ctx, |c| c.load_start_level().map_err(invalid_owned)) })
+}
+
 /// Shows a look now, without loading a level (Rust `Ctx::show_look`): `look`
 /// is what a level has as its `LevelLook`, as JSON, such as
 /// `{"based_on": "look:evening"}`. The light, the fog and the colours go

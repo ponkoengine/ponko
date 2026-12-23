@@ -518,7 +518,7 @@ pub struct PonkoLighting {
     /// `PONKO_SHADOW_FILTER_` values: 1 (one lookup per pixel, the
     /// cheapest) to 3 (nine), 4: contact-hardening, sharp where a shadow
     /// meets its caster and softer further from it (the sun's size for it
-    /// is `PonkoLightingEx::shadow_sun_size`), or the tents 5 (5x5, nine
+    /// is `PonkoLightingEx::shadow_sun_size_degrees`), or the tents 5 (5x5, nine
     /// lookups) and 6 (7x7, 16 lookups, the softest fixed width). Default 3.
     pub shadow_filter: u32,
     /// Whether `equator_color` is used: the ambient light then goes from
@@ -555,7 +555,7 @@ pub struct PonkoSky {
     /// Dust and water in the air, 0 up.
     pub haze: f32,
     /// The sun's size in the sky, in degrees across.
-    pub sun_size: f32,
+    pub sun_size_degrees: f32,
     /// How bright the stars are at night.
     pub stars: f32,
     /// Light at night.
@@ -2737,7 +2737,7 @@ pub unsafe extern "C" fn ponko_ctx_sky(ctx: *mut PonkoCtx, out_sky: *mut PonkoSk
                 PonkoSky {
                     atmosphere: s.atmosphere,
                     haze: s.haze,
-                    sun_size: s.sun_size,
+                    sun_size_degrees: s.sun_size_degrees,
                     stars: s.stars,
                     night_light: to_c(s.night_light),
                     fog_density: s.fog_density,
@@ -2774,7 +2774,7 @@ pub unsafe extern "C" fn ponko_ctx_set_sky(ctx: *mut PonkoCtx, sky: *const Ponko
             };
             let finite = [
                 s.haze,
-                s.sun_size,
+                s.sun_size_degrees,
                 s.stars,
                 s.fog_density,
                 s.fog_height,
@@ -2801,14 +2801,14 @@ pub unsafe extern "C" fn ponko_ctx_set_sky(ctx: *mut PonkoCtx, sky: *const Ponko
             if !(0.0..=1.0).contains(&s.light_shafts) {
                 return Err(invalid("light_shafts must be from 0 to 1"));
             }
-            if s.sun_size <= 0.0 || s.fog_falloff <= 0.0 {
-                return Err(invalid("sun_size and fog_falloff must be above 0"));
+            if s.sun_size_degrees <= 0.0 || s.fog_falloff <= 0.0 {
+                return Err(invalid("sun_size_degrees and fog_falloff must be above 0"));
             }
             // Every field but the ambient colors, which `ponko_ctx_set_lighting_ex` sets.
             let sky = &mut c.scene3d.sky;
             sky.atmosphere = s.atmosphere;
             sky.haze = s.haze;
-            sky.sun_size = s.sun_size;
+            sky.sun_size_degrees = s.sun_size_degrees;
             sky.stars = s.stars;
             sky.night_light = to_c(s.night_light);
             sky.fog_density = s.fog_density;

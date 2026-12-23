@@ -328,7 +328,7 @@ pub fn smoke_game(game: Game) -> Game {
 
 /// [`smoke_game`] with the files in the player's data folder, like the real game.
 pub fn build_smoke() -> Game {
-    smoke_game(Game::new("Ember Hop", WINDOW.x as u32, WINDOW.y as u32).app_id(APP_ID))
+    smoke_game(project())
 }
 
 /// Frame system for the web build: the state on `<html data-smoke>`, in the

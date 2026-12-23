@@ -475,7 +475,7 @@ to it. The full rule is in
 | `PonkoMaterialDescEx` | `ponko_ctx_create_material_ex`, `ponko_ctx_update_material_ex` | the stencil state, in the same description; `masked_tint` (version 2); `unlit` and `layers` (version 3: `PonkoMaterialLayers`); `transmission` (version 4: `PonkoMaterialTransmission`, glass and diffuse transmission); shared and per-map texture transforms (version 5); custom material inputs (version 6, not in 0.2.0: on `main`, for 0.3.0) |
 | `PonkoMaterialGlobals` | `ponko_ctx_set_material_globals` | sixteen shared vectors for the 3D material shaders that opt in (not in 0.2.0: on `main`, for 0.3.0) |
 | `PonkoNavBakeSettingsEx` | `ponko_ctx_bake_navmesh_ex` | nothing yet: the place new bake settings go |
-| `PonkoLightingEx` | `ponko_ctx_lighting_ex`, `ponko_ctx_set_lighting_ex` | `shadow_sun_size` (the sun's size for contact-hardening shadows), `shadow_sun_step` and, in version 2, `shadow_strength` |
+| `PonkoLightingEx` | `ponko_ctx_lighting_ex`, `ponko_ctx_set_lighting_ex` | `shadow_sun_size_degrees` (the sun's size for contact-hardening shadows), `shadow_sun_step` and, in version 2, `shadow_strength` |
 | `PonkoLevelOptionsEx` | `ponko_ctx_spawn_level_ex` | one-way ledges, saved objects and LDtk's placement and component mappings, for any level |
 | `PonkoColliderEx` | `ponko_set_collider_ex`, `ponko_collider_ex` | a 2D collider's collision groups and polygon corners, in one call |
 | `PonkoQueryFilterEx` | the `ponko_ctx_*_ex` 2D and 3D queries | one filter for both, collision groups included |
@@ -768,6 +768,7 @@ binding arrives:
 | `Assets::browser_saves`, `Assets::revert_browser_save`, `Assets::browser_saves_persistent` | [Saving in a browser](editor.md#saving-in-a-browser) | A C or C++ web game keeps no files in a browser yet |
 | `SkeletonData::add_bone`, `SpineAtlas` | [2D skeletons](skeleton2d.md#from-c-and-c) | Skeletons come from files (Ponko's format or a Spine export and its atlas) through the assets; a memory source holds files kept in memory |
 | `Plugin::dependencies` | [Plugins for other crates](plugins.md#from-c-and-c) | C plugins (`ponko_game_plugin`) have no names or dependencies and are never duplicates |
+| `Ctx::project` | [The project file](project.md#code-has-the-last-word) | Not bound yet: a tool reads the same from the control endpoint's `capabilities` |
 
 System phases, system ids, setup callbacks and plugins are not on this
 list. They have C and C++ calls, described in
@@ -775,6 +776,7 @@ list. They have C and C++ calls, described in
 
 | Rust | C++ | C |
 |---|---|---|
+| `Game::from_project(project!())`, `ctx.load_start_level()` | `game::from_project()`, `ctx.load_start_level()` | `ponko_game_from_project`, `ponko_ctx_load_start_level` |
 | `Game::add(phase, f)` | `game::add(ponko::phase::..., f)` | `ponko_game_add_system` |
 | `Game::add_system(phase, f)` → `SystemId` | `game::add_system` → `ponko::system_id` | `ponko_game_add_system_id` |
 | `Game::remove(id)`, `Systems::DRAW_SPRITES` | `game::remove(id)`, `ponko::systems::draw_sprites` | `ponko_game_remove`, `PONKO_SYSTEM_DRAW_SPRITES` |

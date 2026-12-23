@@ -1379,17 +1379,17 @@ impl Graphics {
     /// ```
     /// # use ponko::prelude::*;
     /// # fn setup(ctx: &mut Ctx) {
-    /// ctx.gfx.set_italic_slant(18.0);
-    /// assert!((ctx.gfx.italic_slant() - 18.0).abs() < 1e-3);
+    /// ctx.gfx.set_italic_slant_degrees(18.0);
+    /// assert!((ctx.gfx.italic_slant_degrees() - 18.0).abs() < 1e-3);
     /// # }
     /// ```
-    pub fn set_italic_slant(&mut self, degrees: f32) {
-        self.text.set_italic_slant(degrees);
+    pub fn set_italic_slant_degrees(&mut self, degrees: f32) {
+        self.text.set_italic_slant_degrees(degrees);
     }
 
     /// The angle italic text without an italic font leans at, in degrees
     /// from upright.
-    pub fn italic_slant(&self) -> f32 {
+    pub fn italic_slant_degrees(&self) -> f32 {
         self.text.italic_slant().atan().to_degrees()
     }
 

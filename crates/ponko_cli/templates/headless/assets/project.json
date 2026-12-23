@@ -1,0 +1,6 @@
+{
+  "format": "ponko-project",
+  "version": 1,
+  "title": "{{project-name}}",
+  "id": "{{project-name}}"
+}

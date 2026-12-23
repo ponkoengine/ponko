@@ -629,7 +629,7 @@ descriptor follows these rules:
   ```c
   PonkoLightingEx l = {.struct_size = sizeof l, .version = PONKO_LIGHTING_EX_VERSION};
   ponko_ctx_lighting_ex(ctx, &l);
-  l.shadow_sun_size = 1.5;
+  l.shadow_sun_size_degrees = 1.5;
   ponko_ctx_set_lighting_ex(ctx, &l);
   ```
 
