@@ -1363,13 +1363,10 @@ fn ponko_light_shaft_read(world: vec3<f32>, solid: bool) -> f32 {
     let span = max(length(ray), 1e-6);
     // The fog's optical depth up to `world`, and up to where the shadows
     // end, as `fog_along` has them.
-    let k = frame.fog.z;
-    let start = frame.fog.x * exp(-(frame.camera.y - frame.fog.y) * k);
-    let rise = ray.y * k;
-    let optical = start * span * select((1.0 - exp(-rise)) / rise, 1.0, abs(rise) < 1e-4);
+    let rise = ray.y * frame.fog.z;
+    let optical = ponko_height_fog(span, rise);
     let q = min(span, frame.shadow.w);
-    let rise_q = rise * q / span;
-    let optical_q = start * q * select((1.0 - exp(-rise_q)) / rise_q, 1.0, abs(rise_q) < 1e-4);
+    let optical_q = ponko_height_fog(q, rise * q / span);
     // The four blocks around this pixel, each weighted by how near it is
     // and how near its ray's end is to `world`. A block whose ray stops
     // short of `world` (a nearer surface fills it) says nothing about it.

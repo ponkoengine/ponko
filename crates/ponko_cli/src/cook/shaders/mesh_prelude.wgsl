@@ -435,6 +435,21 @@ fn sky_radiance(dir: vec3<f32>) -> vec3<f32> {
     return sample_sky(sky_texture, sky_sampler, sky_uv(dir));
 }
 
+// How much height fog a ray of length `span` from the camera goes through
+// (its optical depth), `rise` being how many falloffs it climbs: the density
+// thins out by e every falloff above the fog height, so this is the density
+// at the ray's lower end times what is left of it on average along the ray.
+// Taken from the lower end, neither factor overflows, however high above the
+// fog the camera is. Far below the fog height (40 falloffs, where it is
+// solid) the density grows no further.
+fn ponko_height_fog(span: f32, rise: f32) -> f32 {
+    let height = (frame.camera.y - frame.fog.y) * frame.fog.z;
+    let lower = min(height, height + rise);
+    let climb = abs(rise);
+    let left = select((1.0 - exp(-climb)) / max(climb, 1e-4), 1.0, climb < 1e-4);
+    return frame.fog.x * exp(min(-lower, 40.0)) * span * left;
+}
+
 // `color` seen through the fog between the camera and `world`: height fog,
 // thickest at the fog height and thinning out above it, and distance fog,
 // none before its start and all fog past its end. Both take the sky's color
@@ -448,14 +463,9 @@ fn fog_along(color: vec3<f32>, world: vec3<f32>, distance: bool) -> vec3<f32> {
     }
     let ray = world - frame.camera.xyz;
     let span = length(ray);
-    let k = frame.fog.z;
-    // The fog along the ray: density * exp(-(height - fog height) * k),
-    // integrated from the camera to `world`.
-    let start = density * exp(-(frame.camera.y - frame.fog.y) * k);
-    let rise = ray.y * k;
-    let along = select((1.0 - exp(-rise)) / rise, 1.0, abs(rise) < 1e-4);
+    let optical = ponko_height_fog(span, ray.y * frame.fog.z);
     // What the height fog leaves, and the distance fog.
-    let seen_height = exp(-start * span * along);
+    let seen_height = exp(-optical);
     var seen_distance = 1.0;
     if far > 0.0 {
         let near = min(frame.fog_far.x, far - 1e-3);
@@ -478,7 +488,7 @@ fn fog_along(color: vec3<f32>, world: vec3<f32>, distance: bool) -> vec3<f32> {
     // sun, or through little fog), skip the march.
     let visible = max(max(frame.sun_color.r, frame.sun_color.g), frame.sun_color.b) * phase * glow * (1.0 - seen);
     if visible > SHAFT_VISIBLE && density > 0.0 && frame.fog.w > 0.0 {
-        glow *= mix(1.0, fog_in_sun(world, start * span * along), frame.fog.w);
+        glow *= mix(1.0, fog_in_sun(world, optical), frame.fog.w);
     }
     let glow_light = frame.sun_color.rgb * phase * glow;
     // The height fog (the ground mist) tinted toward the sun and away from
