@@ -13,8 +13,27 @@
 //!
 //! The simulation stands still: a frame runs the frame, animation and
 //! drawing systems, and only [`Embedded::step`] runs ticks. An embedded game
-//! reads no input by itself, and makes no sound unless it is
-//! [allowed to](Embedded::open_audio).
+//! makes no sound unless it is [allowed to](Embedded::open_audio), and reads
+//! no input by itself: hand on what it should get with
+//! [`Input::feed`](crate::input::Input::feed), positions in points from the
+//! picture's top left corner. A click on its UI, or on a UI panel in its 3D
+//! world:
+//!
+//! ```no_run
+//! use ponko::actions::InputEvent;
+//! use ponko::prelude::*;
+//!
+//! fn click(game: &mut ponko::embed::Embedded, at: Vec2) {
+//!     let input = &mut game.ctx().input;
+//!     input.feed(InputEvent::MouseMove(at));
+//!     input.feed(InputEvent::Mouse(MouseButton::Left, true));
+//!     game.frame(1.0 / 60.0);
+//!     game.ctx().input.feed(InputEvent::Mouse(MouseButton::Left, false));
+//!     game.frame(1.0 / 60.0);
+//! }
+//! ```
+//!
+//! From the host's device to the first frame:
 //!
 //! ```no_run
 //! use ponko::embed::{self, Gpu, wgpu};
@@ -125,16 +144,16 @@ impl Embedded {
         if width == 0 || height == 0 {
             return;
         }
-        if let Some(renderer) = &mut self.ctx.gfx.renderer {
-            renderer.resize(width, height);
-        }
         self.ctx.set_scale_factor(scale);
         let scale = self.ctx.gfx.scale_factor;
+        if let Some(renderer) = &mut self.ctx.gfx.renderer {
+            renderer.resize_embedded(width, height, scale);
+        }
         self.ctx.set_window_size(Vec2::new(width as f32, height as f32) / scale);
     }
 
-    /// Lets the game be heard from now on: without this, what it plays is
-    /// dropped. The sound device opens with the first sound, which goes on
+    /// Lets the game be heard from now on: without this, what it plays runs
+    /// its length in silence. The sound device opens with the first sound, which goes on
     /// while no frames are drawn; that it ended shows with the next frame.
     ///
     /// ```no_run
