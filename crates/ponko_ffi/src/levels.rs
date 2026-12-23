@@ -2,12 +2,14 @@
 //! animated and flipped tiles, autotiling and colliders from tiles. See
 //! `Ctx::spawn_level` and `ponko::tilemap` in Rust.
 use std::ffi::{c_char, c_void};
+use std::mem::{offset_of, size_of};
 
 use ponko::prelude::Vec2;
 use ponko::tilemap::{AutoTile, LevelLayer, LevelObject, LevelOptions, LevelRoot, ObjectShape, TileMap};
 use ponko_ecs::Entity;
 
 use crate::ctx::{PonkoCtx, ctx_access, out, text};
+use crate::descriptors::{Versioned, read_desc};
 use crate::types::{PonkoRect, PonkoVec2};
 use crate::{Failure, PonkoStatus, PonkoWorld, access, boundary, engine_error, error, invalid, write_text};
 
@@ -29,17 +31,68 @@ pub struct PonkoLevelOptions {
     pub solid: *const *const c_char,
     /// How many solid names.
     pub solid_count: usize,
-    /// One-way things by name, as `solid`: ledges to jump up through and
-    /// stand on (Rust `LevelOptions::one_way`).
-    pub one_way: *const *const c_char,
-    /// How many one-way names.
-    pub one_way_count: usize,
     /// For an LDtk project: the level (identifier or iid); null for the first.
     pub level: *const c_char,
     /// Spawn no colliders.
     pub no_colliders: bool,
     /// The `z` of the objects' layer; layers below one less each, above one more.
     pub z: f32,
+}
+
+/// The version of `PonkoLevelOptionsEx` this header describes.
+pub const PONKO_LEVEL_OPTIONS_EX_VERSION: u32 = 1;
+
+/// Everything `ponko_ctx_spawn_level_ex` can be told about a level, in a
+/// layout that can grow: `PonkoLevelOptions` plus one-way ledges, saved
+/// objects and what LDtk projects add. Set the header, leave the rest zero
+/// for the defaults:
+///
+/// ```c
+/// const char* ledges[] = {"Ledges"};
+/// PonkoLevelOptionsEx o = {.struct_size = sizeof o, .version = PONKO_LEVEL_OPTIONS_EX_VERSION,
+///                          .one_way = ledges, .one_way_count = 1};
+/// ponko_ctx_spawn_level_ex(ctx, "levels/cave.tmx", (PonkoVec2){0, 0}, &o, &root);
+/// ```
+///
+/// Version 1: every field up to `mapping_count`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct PonkoLevelOptionsEx {
+    /// `sizeof(PonkoLevelOptionsEx)` as the caller compiled it.
+    pub struct_size: u32,
+    /// `PONKO_LEVEL_OPTIONS_EX_VERSION` as the caller compiled it.
+    pub version: u32,
+    /// Prefabs, solid names, the LDtk level, colliders and z; null for the defaults.
+    pub level: *const PonkoLevelOptions,
+    /// One-way things by name, as `PonkoLevelOptions::solid`: ledges to jump
+    /// up through and stand on (Rust `LevelOptions::one_way`).
+    pub one_way: *const *const c_char,
+    /// How many one-way names.
+    pub one_way_count: usize,
+    /// Skip the objects a world save holds (those spawned as prefabs): for
+    /// spawning the level again after loading a save.
+    pub without_saved_objects: bool,
+    /// LDtk: add the level's authored world position to the spawn origin.
+    pub at_world_position: bool,
+    /// LDtk: entity classes whose fields fill a component, `mapping_count` of them.
+    pub classes: *const *const c_char,
+    /// LDtk: the registered reflected component for each class.
+    pub components: *const *const c_char,
+    /// How many classes and components.
+    pub mapping_count: usize,
+}
+const _: () =
+    assert!(offset_of!(PonkoLevelOptionsEx, struct_size) == 0 && offset_of!(PonkoLevelOptionsEx, version) == 4);
+
+impl Versioned for PonkoLevelOptionsEx {
+    const NAME: &'static str = "PonkoLevelOptionsEx";
+    const VERSION: u32 = PONKO_LEVEL_OPTIONS_EX_VERSION;
+    fn len_of(version: u32) -> Option<usize> {
+        match version {
+            1 => Some(offset_of!(Self, mapping_count) + size_of::<usize>()),
+            _ => None,
+        }
+    }
 }
 
 /// Placement and reflection options for `ponko_ctx_spawn_ldtk_level`.
@@ -149,9 +202,6 @@ pub(crate) unsafe fn options(o: *const PonkoLevelOptions) -> Result<LevelOptions
         for name in strings(o.solid, o.solid_count)? {
             options = options.solid(name);
         }
-        for name in strings(o.one_way, o.one_way_count)? {
-            options = options.one_way(name);
-        }
         if !o.level.is_null() {
             options = options.level(text(o.level)?);
         }
@@ -191,6 +241,78 @@ pub unsafe extern "C" fn ponko_ctx_spawn_level(
             let path = text(path)?;
             ctx_access(ctx, |c| {
                 let root = c.spawn_level_with(path, vec(at), options).map_err(engine_error)?;
+                out(out_root, root.to_bits())
+            })
+        }
+    })
+}
+
+/// `ponko_ctx_spawn_level` with every option there is, for Tiled and LDtk
+/// levels alike (what the C++ `spawn_level` and `spawn_ldtk_level` call).
+/// `at_world_position` and the class mappings need an `.ldtk` project.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_spawn_level_ex(std::ptr::null_mut(), c"a.tmx".as_ptr(), Default::default(), std::ptr::null(), std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// As `ponko_ctx_spawn_level`; `options` null for the defaults, or a readable
+/// descriptor with its level options, arrays and strings valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_spawn_level_ex(
+    ctx: *mut PonkoCtx,
+    path: *const c_char,
+    at: PonkoVec2,
+    options: *const PonkoLevelOptionsEx,
+    out_root: *mut u64,
+) -> PonkoStatus {
+    boundary(|| {
+        if out_root.is_null() {
+            return Err(invalid("output is null"));
+        }
+        // SAFETY: forwarded caller contract.
+        unsafe {
+            let path = text(path)?;
+            let mut level = LevelOptions::default();
+            if !options.is_null() {
+                let null = std::ptr::null();
+                let o = read_desc(
+                    options,
+                    PonkoLevelOptionsEx {
+                        struct_size: size_of::<PonkoLevelOptionsEx>() as u32,
+                        version: PONKO_LEVEL_OPTIONS_EX_VERSION,
+                        level: std::ptr::null(),
+                        one_way: null,
+                        one_way_count: 0,
+                        without_saved_objects: false,
+                        at_world_position: false,
+                        classes: null,
+                        components: null,
+                        mapping_count: 0,
+                    },
+                )?;
+                let ldtk = path
+                    .rsplit_once('.')
+                    .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("ldtk"));
+                if !ldtk && (o.at_world_position || o.mapping_count > 0) {
+                    return Err(invalid("at_world_position and class mappings need an .ldtk project"));
+                }
+                level = self::options(o.level)?;
+                for name in strings(o.one_way, o.one_way_count)? {
+                    level = level.one_way(name);
+                }
+                if o.without_saved_objects {
+                    level = level.without_saved_objects();
+                }
+                if o.at_world_position {
+                    level = level.at_ldtk_position();
+                }
+                let classes = strings(o.classes, o.mapping_count)?;
+                let components = strings(o.components, o.mapping_count)?;
+                for (class, component) in classes.into_iter().zip(components) {
+                    level = level.reflect_entity(class, component);
+                }
+            }
+            ctx_access(ctx, |c| {
+                let root = c.spawn_level_with(path, vec(at), level).map_err(engine_error)?;
                 out(out_root, root.to_bits())
             })
         }
