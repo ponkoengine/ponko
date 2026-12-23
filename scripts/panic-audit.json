@@ -1025,17 +1025,11 @@
     "reason": "Test-only harness: the module is compiled only under cfg(test); a failed lookup is a failed test.",
     "site": "src/inspector_author_harness.rs:174"
   },
-  "src/jobs.rs:16b9dc620cca7123": {
+  "src/jobs.rs:c4a249f5175b1666": {
     "classification": "caller-contract",
     "construction": "panic!(\"ponko: a job's work panicked; fix the panic in the closure passed to Job::spawn\")",
-    "reason": "The job's closure panicked; the message names Job::spawn's closure as the fix (unchanged; it now waits through recv, which spins on the browser's page thread with threads).",
-    "site": "src/jobs.rs:212"
-  },
-  "src/jobs.rs:6d07c3e19d6da4d5": {
-    "classification": "caller-contract",
-    "construction": "panic!(\"ponko: a job's work panicked; fix the panic in the closure passed to Job::spawn\")",
-    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. Ok(result) => self.done = Some(Box::new(result)),             Err(mpsc::TryRecvError::Empty) => {}             Err(mpsc::TryRecvError::Disconnected) => {                 panic!(\"ponko: a job's work panicked; fix the panic in the closure passed to Job::spawn\")",
-    "site": "src/jobs.rs:167"
+    "reason": "Job::take and wait: the message names the closure that panicked and the fix; documented under Panics",
+    "site": "src/jobs.rs:238"
   },
   "src/jobs.rs:c5a93f02cd72fa8e": {
     "classification": "caller-contract",
@@ -2866,12 +2860,6 @@
     "construction": "panic!(\"AnimationTrack::new: {}\", e.message())",
     "reason": "Preserves setup/runtime policy; displays the checked operation error. /// assert_eq!(t.values().len(), 2);     /// ```     pub fn new(times: Vec<f32>, values: Vec<Vec4>, interpolation: Interpolation) -> Self {         Self::try_new(times, values, interpolation).unwrap_or_else(|e| panic!(\"AnimationTrack::new: {}\", e.message()))",
     "site": "src/three/clip.rs:54"
-  },
-  "src/three/clip.rs:9fdd632f17a7ad2c": {
-    "classification": "invariant",
-    "construction": ".unwrap()",
-    "reason": "Internal invariant: if skeleton.shares_joints(&self.0.joints) {             self.apply(time, weight, skeleton, None);         } else {             let mut bindings = self.0.bindings.lock().unwrap();",
-    "site": "src/three/clip.rs:498"
   },
   "src/three/clip.rs:aacf8fcdfddaf392": {
     "classification": "forwarded-error",

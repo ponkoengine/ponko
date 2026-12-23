@@ -19,7 +19,7 @@ pub struct PonkoNavMesh {
 
 /// A read-only view of the game's 3D navmesh, from `ponko_ctx_nav_view`.
 /// It stays valid until the system that took it returns, and only until a
-/// call bakes the navmesh again (`ponko_ctx_bake_navmesh`); carving and
+/// call bakes the navmesh again (`ponko_ctx_bake_navmesh_ex`); carving and
 /// obstacles change what it finds, not whether it is valid. The calls that
 /// read it touch nothing else, so they are safe inside `ponko_query` and
 /// from `ponko_query_par` threads.

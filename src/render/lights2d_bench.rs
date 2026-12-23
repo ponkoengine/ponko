@@ -17,7 +17,7 @@ use super::sprite_pipelines::SpritePipelines;
 use crate::camera::Rect;
 use crate::color::Color;
 use crate::ecs::Transform2D;
-use crate::light2d::{LightFrame2D, Occluder2D, PointLight2D};
+use crate::light2d::{LightFrame2D, NormalMaps, Occluder2D, PointLight2D};
 use crate::texture::Texture;
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -70,7 +70,7 @@ pub struct Lights2DBench {
     sprites: usize,
     world: World,
     frame: LightFrame2D,
-    normal_maps: Vec<Option<Texture>>,
+    normal_maps: NormalMaps,
     output: wgpu::TextureView,
     tick: u32,
 }
@@ -218,9 +218,9 @@ impl Lights2DBench {
         });
         let textures = vec![tile, bumps];
         let normal_maps = if scene.normal_maps {
-            vec![Some(Texture::new(1, 32, 32))]
+            NormalMaps::from([(0, Texture::new(1, 32, 32))])
         } else {
-            Vec::new()
+            NormalMaps::new()
         };
         let (w, h) = (scene.size.0 as f32, scene.size.1 as f32);
         let projection = crate::ctx::screen_projection(Vec2::new(w, h));

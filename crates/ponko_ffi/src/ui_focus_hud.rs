@@ -52,7 +52,7 @@ pub unsafe extern "C" fn ponko_ctx_ui_clear_focus(ctx: *mut PonkoCtx, target: u6
 }
 
 /// Marks node `id` as the one its screen opens on (or unmarks it, `on`
-/// false): every `ponko_ctx_ui_push_screen` of the screen focuses it, so a
+/// false): every `ponko_ctx_ui_push_screen_with_mode` of the screen focuses it, so a
 /// menu opens ready for Enter, and opens on it again when it is pushed
 /// again. If several nodes of a screen are marked, the first (depth-first)
 /// that can take the focus wins. `PONKO_NOT_FOUND` for a node that doesn't

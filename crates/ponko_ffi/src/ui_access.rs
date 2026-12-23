@@ -22,7 +22,7 @@ use crate::ui_retained::{check_output, copy_string, existing, id_to_c, optional_
 use crate::{Failure, PonkoCtx, PonkoStatus, boundary, error, invalid};
 
 /// What a node is to assistive technology (`PonkoUiAccessNode::role`).
-/// Rust's `UiRole` can gain roles in a minor release; until ABI 2 has a
+/// Rust's `UiRole` can gain roles in a minor release; until C has a
 /// constant for one, such a node reads as `PONKO_UI_ROLE_GROUP` here (its
 /// text, `ponko_ctx_ui_access_text`, names the real role).
 /// ```

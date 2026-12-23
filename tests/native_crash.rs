@@ -76,18 +76,30 @@ fn child_that_crashes_when_asked() {
     } else {
         child::no_crash_dialog();
     }
-    Game::new("Space Crab", 1, 1)
+    let game = Game::new("Space Crab", 1, 1)
         .data_dir(&dir)
-        .crash_reports(CrashReports::on().game_version("1.2.3"))
-        .run_headless_with(1, move |_ctx| {
-            println!("the crab's last words");
-            child::print_like_c(b"a C library's last words\n");
-            std::thread::sleep(Duration::from_millis(100));
-            match case.as_str() {
-                "abort" => child::abort(),
-                _ => child::segfault(),
-            };
-        });
+        .crash_reports(CrashReports::on().game_version("1.2.3"));
+    if case == "caught" {
+        // A panic the game catches, then the crash.
+        game.sim_system(|ctx: &mut Ctx| match ctx.time.sim_tick() {
+            0 => drop(std::panic::catch_unwind(|| panic!("caught"))),
+            1 => {}
+            _ => {
+                child::abort();
+            }
+        })
+        .run_headless(5);
+        std::process::exit(1);
+    }
+    game.run_headless_with(1, move |_ctx| {
+        println!("the crab's last words");
+        child::print_like_c(b"a C library's last words\n");
+        std::thread::sleep(Duration::from_millis(100));
+        match case.as_str() {
+            "abort" => child::abort(),
+            _ => child::segfault(),
+        };
+    });
     // Never reached: the crash ends the process.
     std::process::exit(1);
 }
@@ -299,6 +311,22 @@ fn an_abort_in_native_code_leaves_a_report_for_the_next_start() {
     if walks_the_whole_chain() {
         assert!(has_frame(report.backtrace(), "abort"), "{}", report.backtrace());
     }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_panic_the_game_caught_does_not_hide_a_native_crash() {
+    let _turn = take_turn();
+    let dir = temp_dir("caught");
+    let output = crash_child("caught", true, &dir);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(EXIT_CODE), "{stderr}");
+    let seen = next_start(&dir);
+    assert_eq!(seen.len(), 1, "the crash is reported at the next start:\n{stderr}");
+    assert_eq!(seen[0].signal(), Some("SIGABRT"));
+    // The caught panic had its own report, in the run itself.
+    let names = crash::saved_reports(&Storage::in_folder(&dir));
+    assert_eq!(names.len(), 2, "{names:?}");
     let _ = std::fs::remove_dir_all(dir);
 }
 

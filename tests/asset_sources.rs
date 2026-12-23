@@ -148,9 +148,9 @@ impl AssetSource for Counting {
     fn id(&self) -> &str {
         self.id
     }
-    fn read(&self, name: &str) -> std::io::Result<Vec<u8>> {
+    fn read(&self, name: &str) -> Result<Vec<u8>, Error> {
         if name != "shared.png" {
-            return Err(std::io::ErrorKind::NotFound.into());
+            return Err(Error::new(ErrorKind::NotFound, format!("no {name:?}")));
         }
         self.reads.set(self.reads.get() + 1);
         Ok(self.bytes.clone())
@@ -233,8 +233,8 @@ fn a_read_error_other_than_not_found_stops_the_search() {
         fn id(&self) -> &str {
             "broken"
         }
-        fn read(&self, _: &str) -> std::io::Result<Vec<u8>> {
-            Err(std::io::Error::other("disk on fire"))
+        fn read(&self, _: &str) -> Result<Vec<u8>, Error> {
+            Err(Error::new(ErrorKind::Io, "disk on fire"))
         }
     }
     game().run_headless_with(0, |ctx| {
@@ -354,9 +354,9 @@ fn repeated_sound_loads_read_a_source_once() {
         fn id(&self) -> &str {
             "counting"
         }
-        fn read(&self, name: &str) -> std::io::Result<Vec<u8>> {
+        fn read(&self, name: &str) -> Result<Vec<u8>, Error> {
             if name != "tone.wav" {
-                return Err(std::io::ErrorKind::NotFound.into());
+                return Err(Error::new(ErrorKind::NotFound, format!("no {name:?}")));
             }
             self.0.set(self.0.get() + 1);
             Ok(wav(8000, 800))
@@ -503,9 +503,9 @@ fn repeated_stream_loads_read_a_source_once() {
         fn id(&self) -> &str {
             "counting"
         }
-        fn read(&self, name: &str) -> std::io::Result<Vec<u8>> {
+        fn read(&self, name: &str) -> Result<Vec<u8>, Error> {
             if name != "theme.wav" {
-                return Err(std::io::ErrorKind::NotFound.into());
+                return Err(Error::new(ErrorKind::NotFound, format!("no {name:?}")));
             }
             self.0.set(self.0.get() + 1);
             Ok(wav(8000, 800))

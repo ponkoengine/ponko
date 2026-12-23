@@ -1,0 +1,12 @@
+{
+  "fixtures": ["ponko_abi3.h", "abi_v3_layout.json", "layout_table.rs"],
+  "abi_version": 3,
+  "engine_version": "ponko 0.2.0",
+  "engine_revision": "the commit that moved the C ABI to version 3 (#1192): it adds these files, so it can't name itself",
+  "header": "include/ponko.h of that commit (cbindgen 0.29.2 output)",
+  "layout_measured_by": "Apple clang version 21.0.0 (clang-2100.4.1.1), -std=c11, aarch64-apple-darwin, 64-bit pointers",
+  "toolchain": "rustc 1.100.1 (20ddd0171 2026-11-25), aarch64-apple-darwin",
+  "generated_by": "python3 crates/ponko_ffi/tests/fixtures/abi/generate_baseline.py ponko_abi3.h <out-dir> 3",
+  "date": "2026-12-23",
+  "baseline": "The version-3 header and layouts as ABI 3 reached the engine's main branch, before a release shipped it. Version 0.3.0 is the first release with ABI 3."
+}

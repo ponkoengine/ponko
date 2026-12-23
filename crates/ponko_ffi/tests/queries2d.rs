@@ -1,8 +1,10 @@
 //! 2D physics queries from C: all-hit rays, shape casts, overlaps, closest
 //! points, penetrations and collision groups, with the Rust rules.
 #![cfg(feature = "physics")]
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
+#[path = "common/short.rs"]
+mod short;
 use ponko_ffi::*;
+use short::filter2d;
 use std::ffi::c_void;
 use std::ptr::null_mut;
 
@@ -127,33 +129,61 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         let solid = PonkoQueryFilter2D::default();
         let right = v2(1.0, 0.0);
         let mut a = Answers {
-            ray: one(|f, h| ponko_ctx_cast_ray2d(ctx, v2(0.0, 0.0), v2(5.0, 0.0), 1000.0, solid, all_groups, f, h)),
+            ray: one(|f, h| {
+                ponko_ctx_cast_ray2d_ex(
+                    ctx,
+                    v2(0.0, 0.0),
+                    v2(5.0, 0.0),
+                    1000.0,
+                    &filter2d(solid, all_groups),
+                    f,
+                    h,
+                )
+            }),
             ray_terrain_only: one(|f, h| {
                 let terrain_only = PonkoCollisionGroups {
                     memberships: u32::MAX,
                     filter: TERRAIN,
                 };
-                ponko_ctx_cast_ray2d(ctx, v2(0.0, 0.0), right, 1000.0, solid, terrain_only, f, h)
+                ponko_ctx_cast_ray2d_ex(ctx, v2(0.0, 0.0), right, 1000.0, &filter2d(solid, terrain_only), f, h)
             }),
             circle: one(|f, h| {
-                ponko_ctx_cast_circle2d(ctx, v2(0.0, 0.0), 10.0, right, 1000.0, solid, all_groups, f, h)
+                ponko_ctx_cast_circle2d_ex(
+                    ctx,
+                    v2(0.0, 0.0),
+                    10.0,
+                    right,
+                    1000.0,
+                    &filter2d(solid, all_groups),
+                    f,
+                    h,
+                )
             }),
             rect: one(|f, h| {
-                ponko_ctx_cast_box2d(
+                ponko_ctx_cast_box2d_ex(
                     ctx,
                     v2(0.0, 0.0),
                     v2(20.0, 20.0),
                     0.0,
                     right,
                     1000.0,
-                    solid,
-                    all_groups,
+                    &filter2d(solid, all_groups),
                     f,
                     h,
                 )
             }),
             capsule: one(|f, h| {
-                ponko_ctx_cast_capsule2d(ctx, v2(0.0, 0.0), 20.0, 5.0, right, 1000.0, solid, all_groups, f, h)
+                ponko_ctx_cast_capsule2d_ex(
+                    ctx,
+                    v2(0.0, 0.0),
+                    20.0,
+                    5.0,
+                    right,
+                    1000.0,
+                    &filter2d(solid, all_groups),
+                    f,
+                    h,
+                )
             }),
             excluded: one(|f, h| {
                 let not_wall = PonkoQueryFilter2D {
@@ -161,10 +191,18 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
                     exclude_entity: scene.wall,
                     sensors: false,
                 };
-                ponko_ctx_cast_ray2d(ctx, v2(0.0, 0.0), right, 1000.0, not_wall, all_groups, f, h)
+                ponko_ctx_cast_ray2d_ex(ctx, v2(0.0, 0.0), right, 1000.0, &filter2d(not_wall, all_groups), f, h)
             }),
             zero_direction: one(|f, h| {
-                ponko_ctx_cast_ray2d(ctx, v2(0.0, 0.0), v2(0.0, 0.0), 1000.0, solid, all_groups, f, h)
+                ponko_ctx_cast_ray2d_ex(
+                    ctx,
+                    v2(0.0, 0.0),
+                    v2(0.0, 0.0),
+                    1000.0,
+                    &filter2d(solid, all_groups),
+                    f,
+                    h,
+                )
             })
             .is_some(),
             ..Answers::default()
@@ -172,13 +210,12 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         // All hits, into a buffer too small at first: the count says how many.
         let mut hits = [PonkoRayHit::default(); 1];
         assert_eq!(
-            ponko_ctx_cast_ray2d_all(
+            ponko_ctx_cast_ray2d_all_ex(
                 ctx,
                 v2(0.0, 0.0),
                 right,
                 1000.0,
-                solid,
-                all_groups,
+                &filter2d(solid, all_groups),
                 hits.as_mut_ptr(),
                 1,
                 &mut a.all_total
@@ -188,13 +225,12 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         let mut hits = vec![PonkoRayHit::default(); a.all_total];
         let mut n = 0;
         assert_eq!(
-            ponko_ctx_cast_ray2d_all(
+            ponko_ctx_cast_ray2d_all_ex(
                 ctx,
                 v2(0.0, 0.0),
                 right,
                 1000.0,
-                solid,
-                all_groups,
+                &filter2d(solid, all_groups),
                 hits.as_mut_ptr(),
                 hits.len(),
                 &mut n
@@ -202,31 +238,42 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
             PONKO_OK
         );
         a.all = hits[..n].to_vec();
-        a.at_point = entities(|o, c, n| ponko_ctx_overlap_point2d(ctx, v2(0.0, 100.0), solid, all_groups, o, c, n));
+        a.at_point = entities(|o, c, n| {
+            ponko_ctx_overlap_point2d_ex(ctx, v2(0.0, 100.0), &filter2d(solid, all_groups), o, c, n)
+        });
         let sensors = PonkoQueryFilter2D { sensors: true, ..solid };
-        a.at_point_sensors =
-            entities(|o, c, n| ponko_ctx_overlap_point2d(ctx, v2(0.0, 100.0), sensors, all_groups, o, c, n));
-        a.in_circle =
-            entities(|o, c, n| ponko_ctx_overlap_circle2d(ctx, v2(200.0, 0.0), 95.0, solid, all_groups, o, c, n));
+        a.at_point_sensors = entities(|o, c, n| {
+            ponko_ctx_overlap_point2d_ex(ctx, v2(0.0, 100.0), &filter2d(sensors, all_groups), o, c, n)
+        });
+        a.in_circle = entities(|o, c, n| {
+            ponko_ctx_overlap_circle2d_ex(ctx, v2(200.0, 0.0), 95.0, &filter2d(solid, all_groups), o, c, n)
+        });
         // A long thin box, turned a quarter: it reaches down to the sensor only.
         a.in_box = entities(|o, c, n| {
-            ponko_ctx_overlap_box2d(
+            ponko_ctx_overlap_box2d_ex(
                 ctx,
                 v2(0.0, 50.0),
                 v2(120.0, 4.0),
                 std::f32::consts::FRAC_PI_2,
-                sensors,
-                all_groups,
+                &filter2d(sensors, all_groups),
                 o,
                 c,
                 n,
             )
         });
-        a.in_capsule =
-            entities(|o, c, n| ponko_ctx_overlap_capsule2d(ctx, v2(300.0, 0.0), 10.0, 2.0, solid, all_groups, o, c, n));
+        a.in_capsule = entities(|o, c, n| {
+            ponko_ctx_overlap_capsule2d_ex(ctx, v2(300.0, 0.0), 10.0, 2.0, &filter2d(solid, all_groups), o, c, n)
+        });
         let (mut found, mut near) = (false, PonkoPointHit2D::default());
         assert_eq!(
-            ponko_ctx_closest_point2d(ctx, v2(0.0, 0.0), 500.0, solid, all_groups, &mut found, &mut near),
+            ponko_ctx_closest_point2d_ex(
+                ctx,
+                v2(0.0, 0.0),
+                500.0,
+                &filter2d(solid, all_groups),
+                &mut found,
+                &mut near
+            ),
             PONKO_OK
         );
         a.closest = found.then_some(near);
@@ -234,13 +281,12 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         let mut n = 0;
         // Radius 10 centered 4 px left of the wall's face: 6 px in.
         assert_eq!(
-            ponko_ctx_penetrations2d(
+            ponko_ctx_penetrations2d_ex(
                 ctx,
                 ponko_collider_circle(10.0),
                 v2(86.0, 0.0),
                 0.0,
-                solid,
-                all_groups,
+                &filter2d(solid, all_groups),
                 pushes.as_mut_ptr(),
                 pushes.len(),
                 &mut n
@@ -250,13 +296,12 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         a.pushes = pushes[..n].to_vec();
         let mut polygon = ponko_collider_circle(1.0);
         polygon.shape = PonkoShapeKind::PONKO_SHAPE_POLYGON as u32;
-        a.polygon_push = Some(ponko_ctx_penetrations2d(
+        a.polygon_push = Some(ponko_ctx_penetrations2d_ex(
             ctx,
             polygon,
             v2(0.0, 0.0),
             0.0,
-            solid,
-            all_groups,
+            &filter2d(solid, all_groups),
             pushes.as_mut_ptr(),
             pushes.len(),
             &mut n,

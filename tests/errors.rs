@@ -445,3 +445,48 @@ mod three {
         assert!(MeshData::cube(1.0).check().is_ok());
     }
 }
+
+#[test]
+fn a_question_mark_in_a_setup_takes_the_errors_startup_code_meets() {
+    let fail = |setup: fn(&mut Ctx) -> Result<(), Error>| {
+        let error = Game::new("errors", 1, 1)
+            .try_setup(setup)
+            .try_run_headless(0)
+            .err()
+            .unwrap();
+        (error.kind(), error.message().to_owned())
+    };
+    let (kind, _) = fail(|_| {
+        std::fs::read("no/such/file")?;
+        Ok(())
+    });
+    assert_eq!(kind, ErrorKind::NotFound);
+    let (kind, _) = fail(|_| {
+        serde_json::from_str::<u16>("{")?;
+        Ok(())
+    });
+    assert_eq!(kind, ErrorKind::Json);
+    assert_eq!(fail(|_| Err("no level")?), (ErrorKind::Invalid, "no level".into()));
+    assert_eq!(
+        fail(|_| Err(format!("level {}", 3))?),
+        (ErrorKind::Invalid, "level 3".into())
+    );
+}
+
+#[test]
+fn hosting_on_a_taken_port_names_it_and_the_likely_cause() {
+    use ponko::net::{Net, NetMessages};
+    let first = Net::host("127.0.0.1:0", 2).unwrap();
+    let addr = first.local_addr().unwrap();
+    for error in [
+        Net::host(addr, 2).err().unwrap(),
+        NetMessages::host(addr, 2).err().unwrap(),
+    ] {
+        assert_eq!(error.kind(), ErrorKind::Network);
+        let wanted = format!(
+            "port {} is in use: another copy of the game may be running",
+            addr.port()
+        );
+        assert!(error.message().starts_with(&wanted), "{error}");
+    }
+}

@@ -1,7 +1,6 @@
 //! glTF files as scenes through the C API: the guide's courtyard spawned,
 //! its nodes found by path, their custom properties and spawn points read,
 //! and the scene despawned.
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 mod common;
 use common::{last_error, run_game};
 use ponko_ffi::*;
@@ -93,10 +92,11 @@ fn a_gltf_file_is_read_without_spawning_and_the_schema_lists_the_properties() {
                 n
             };
             let entities_before = len();
-            let scene = read_text(|b, n, l| ponko_gltf_scene_load(ctx, path.as_ptr(), b, n, l)).unwrap();
+            let scene = read_text(|b, n, l| ponko_ctx_load_gltf_scene(ctx, path.as_ptr(), b, n, l)).unwrap();
             let spawned = len() - entities_before;
-            let missing = read_text(|b, n, len| ponko_gltf_scene_load(ctx, c"levels/nowhere.gltf".as_ptr(), b, n, len))
-                .unwrap_err();
+            let missing =
+                read_text(|b, n, len| ponko_ctx_load_gltf_scene(ctx, c"levels/nowhere.gltf".as_ptr(), b, n, len))
+                    .unwrap_err();
             let schema = read_text(|b, n, len| ponko_gltf_properties_schema(ponko_ctx_world(ctx), b, n, len)).unwrap();
             seen = Some((scene, spawned, missing, schema));
         });

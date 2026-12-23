@@ -91,7 +91,7 @@ pub type SectionWriter = Box<dyn FnOnce(&mut Vec<u8>) + Send>;
 ///             }
 ///         })
 ///     }
-///     fn restore(&self, world: &mut World, bytes: &[u8]) -> Result<(), String> {
+///     fn restore(&self, world: &mut World, bytes: &[u8]) -> Result<(), Error> {
 ///         let heights = bytes.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
 ///         world.insert_resource(Heights(std::sync::Arc::new(heights)));
 ///         Ok(())
@@ -112,7 +112,7 @@ pub trait SaveSection: Send + Sync + 'static {
     ///
     /// Whatever the game finds wrong with `bytes`; loading the slot fails
     /// with it.
-    fn restore(&self, world: &mut World, bytes: &[u8]) -> Result<(), String>;
+    fn restore(&self, world: &mut World, bytes: &[u8]) -> Result<(), crate::error::Error>;
 }
 
 /// What a [`Ctx::save_world_by_region`](crate::ctx::Ctx::save_world_by_region) wrote.

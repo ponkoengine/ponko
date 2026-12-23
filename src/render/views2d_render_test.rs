@@ -114,6 +114,7 @@ impl Painter {
             .collect();
         let (_, ui_camera) = self.camera(crate::ctx::screen_projection(vec2(WINDOW.0 as f32, WINDOW.1 as f32)));
         let frame = &ctx.gfx.lights2d.frame;
+        let normal_maps = crate::light2d::NormalMaps::new();
         if frame.on {
             self.lights.prepare(
                 device,
@@ -122,7 +123,7 @@ impl Painter {
                 cameras[0].view_proj,
                 cameras.iter().map(|c| c.view_proj),
                 window,
-                &[],
+                &Default::default(),
                 std::array::from_ref(&self.white),
                 &world_batches,
             );
@@ -130,7 +131,7 @@ impl Painter {
         let lighting = frame.on.then_some(Lighting {
             lights: &self.lights,
             frame,
-            normal_maps: &[],
+            normal_maps: &normal_maps,
         });
         let output = target(device, WINDOW, FORMAT);
         let view = output.create_view(&Default::default());

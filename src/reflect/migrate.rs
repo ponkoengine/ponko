@@ -22,13 +22,14 @@ use serde_json::{Map, Value};
 use super::{JsonMap, JsonValue};
 
 use super::{ReflectError, SAVE_FORMAT, short_name};
+use crate::error::Error;
 
 /// Key of the game's save version in a world save.
 pub(crate) const GAME_VERSION: &str = "game_version";
 
-type ValueFn = Arc<dyn Fn(Value) -> Result<Value, String> + Send + Sync>;
-type EntityFn = Arc<dyn Fn(&mut Map<String, Value>) -> Result<(), String> + Send + Sync>;
-type SaveFn = Arc<dyn Fn(&mut Value) -> Result<(), String> + Send + Sync>;
+type ValueFn = Arc<dyn Fn(Value) -> Result<Value, Error> + Send + Sync>;
+type EntityFn = Arc<dyn Fn(&mut Map<String, Value>) -> Result<(), Error> + Send + Sync>;
+type SaveFn = Arc<dyn Fn(&mut Value) -> Result<(), Error> + Send + Sync>;
 
 /// One change of a [`Migration`].
 #[derive(Clone)]
@@ -176,7 +177,7 @@ impl Migration {
     pub fn convert_component(
         self,
         component: &str,
-        convert: impl Fn(JsonValue) -> Result<JsonValue, String> + Send + Sync + 'static,
+        convert: impl Fn(JsonValue) -> Result<JsonValue, Error> + Send + Sync + 'static,
     ) -> Self {
         self.with(Op::ConvertComponent {
             component: component.into(),
@@ -221,7 +222,7 @@ impl Migration {
         self,
         component: &str,
         field: &str,
-        convert: impl Fn(JsonValue) -> Result<JsonValue, String> + Send + Sync + 'static,
+        convert: impl Fn(JsonValue) -> Result<JsonValue, Error> + Send + Sync + 'static,
     ) -> Self {
         self.with(Op::ConvertField {
             component: component.into(),
@@ -268,7 +269,7 @@ impl Migration {
     /// by component name), for what the other changes don't cover, such as
     /// a field that moves between components depending on another's value.
     /// An entity left with no components is dropped from the save.
-    pub fn entities(self, change: impl Fn(&mut JsonMap) -> Result<(), String> + Send + Sync + 'static) -> Self {
+    pub fn entities(self, change: impl Fn(&mut JsonMap) -> Result<(), Error> + Send + Sync + 'static) -> Self {
         self.with(Op::Entities(Arc::new(change)))
     }
 
@@ -290,7 +291,7 @@ impl Migration {
     pub fn convert_resource(
         self,
         resource: &str,
-        convert: impl Fn(JsonValue) -> Result<JsonValue, String> + Send + Sync + 'static,
+        convert: impl Fn(JsonValue) -> Result<JsonValue, Error> + Send + Sync + 'static,
     ) -> Self {
         self.with(Op::ConvertResource {
             resource: resource.into(),
@@ -301,7 +302,7 @@ impl Migration {
     /// Runs `change` on the whole save (`"entities"`, `"resources"`, the
     /// format of [`WorldReflect::save`](super::WorldReflect::save)): the
     /// last resort, for example to spawn an entity that older saves lack.
-    pub fn save(self, change: impl Fn(&mut JsonValue) -> Result<(), String> + Send + Sync + 'static) -> Self {
+    pub fn save(self, change: impl Fn(&mut JsonValue) -> Result<(), Error> + Send + Sync + 'static) -> Self {
         self.with(Op::Save(Arc::new(change)))
     }
 
@@ -520,7 +521,7 @@ fn settle(map: &mut JsonMap, name: &str) {
 
 fn apply(op: &Op, save: &mut JsonValue) -> Result<(), String> {
     match op {
-        Op::Save(change) => change(save),
+        Op::Save(change) => Ok(change(save)?),
         Op::RenameResource { from, to } => {
             if let Some(resources) = resources(save)?
                 && let Some(value) = {
@@ -550,7 +551,7 @@ fn apply(op: &Op, save: &mut JsonValue) -> Result<(), String> {
                     resources.get_mut(resource)
                 }
             {
-                *value = convert(value.take()).map_err(|e| format!("resource `{resource}`: {e}"))?;
+                *value = convert(value.take()).map_err(|e| format!("resource `{resource}`: {}", e.message()))?;
             }
             Ok(())
         }
@@ -611,7 +612,7 @@ fn entity_op(op: &Op, c: &mut JsonMap) -> Result<(), String> {
         Op::ConvertComponent { component, convert } => {
             settle(c, component);
             if let Some(value) = c.get_mut(component) {
-                *value = convert(value.take()).map_err(|e| format!("`{component}`: {e}"))?;
+                *value = convert(value.take()).map_err(|e| format!("`{component}`: {}", e.message()))?;
             }
         }
         Op::RenameField { component, from, to } => {
@@ -646,7 +647,7 @@ fn entity_op(op: &Op, c: &mut JsonMap) -> Result<(), String> {
             if let Some(f) = fields(c, component)?
                 && let Some(value) = f.get_mut(field)
             {
-                *value = convert(value.take()).map_err(|e| format!("`{component}.{field}`: {e}"))?;
+                *value = convert(value.take()).map_err(|e| format!("`{component}.{field}`: {}", e.message()))?;
             }
         }
         Op::SplitComponent { from, parts } => {

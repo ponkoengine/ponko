@@ -381,6 +381,16 @@ impl PixelPerfect2D {
         self.scale(window) * self.pixels_per_unit.max(f32::MIN_POSITIVE)
     }
 
+    /// The [`zoom`](Self::zoom) for a window of `window` logical pixels
+    /// with `density` physical ones in each: a whole number of physical
+    /// pixels per art pixel, also on a display scaled by 1.5.
+    pub(crate) fn zoom_at_density(&self, window: Vec2, density: f32) -> f32 {
+        // A size divided by the density and multiplied again can come out
+        // a hair short of a whole pixel.
+        let physical = (window * density + 0.01).floor();
+        self.zoom(physical) / density
+    }
+
     /// `world` moved to the nearest art pixel corner (or window pixel at
     /// `zoom`, with [`snap`](Self::snap) off): for sprites that should sit
     /// on the pixel grid too.
@@ -411,7 +421,7 @@ impl PixelPerfect2D {
     /// ```
     pub fn apply(&self, camera: &mut Camera2D) {
         let center = camera.center();
-        camera.zoom = self.zoom(camera.viewport());
+        camera.zoom = self.zoom_at_density(camera.viewport(), camera.density());
         camera.look_at(center);
         camera.position = self.snap_point(camera.position, camera.zoom);
     }

@@ -4287,7 +4287,7 @@ struct fire_report {
     ponko::render_target regions;
     bool asked = false;
     ponko::readback pending{};
-    std::vector<std::array<float, 4>> texels;  // reused for each answer
+    std::vector<std::array<float, 4>> texels{};  // reused for each answer
     float burning[16] = {};                     // per region, a few frames old
 };
 
@@ -4377,7 +4377,7 @@ void add_intro(ponko::game& game) {
         intro->update(ctx);
         const ponko::video_state s = intro->state();
         if (s.finished) { intro->free(ctx); return; }  // on to the menu
-        const ponko::draw_params at = ponko_draw_params_with_space(ponko::draw_defaults(), PONKO_DRAW_SPACE_SCREEN);
+        const ponko::draw_params at = ponko::with_space(ponko::draw_defaults(), ponko::draw_space::screen);
         ctx.draw(s.texture, {float(s.width) / 2, float(s.height) / 2}, at);
     });
 }
@@ -5494,6 +5494,10 @@ static void camera_rigs_guide() {
         // Every frame, after the hero moved:
         follow.update(ctx, hero, ctx.dt());
         // ANCHOR_END: follow_camera
+        // ANCHOR: pixel_art
+        ponko::game retro("Crab Quest", 1280, 720);
+        retro.pixel_art(320, 180); // the world is 320 x 180 art pixels, whatever the window
+        // ANCHOR_END: pixel_art
         // ANCHOR: pixel_perfect
         ponko::pixel_perfect pixels(320, 180);
         pixels.apply(ctx); // after the camera is placed: a whole zoom, whole pixels

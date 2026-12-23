@@ -12,8 +12,9 @@ use super::geo::{self, LatLon};
 use crate::color::Color;
 use crate::ctx::Ctx;
 use crate::d3::Transform as Transform3D;
-use crate::render::{Material, Mesh, MeshData, Model, ShadowMesh};
+use crate::render::{Material, Mesh, MeshData, Model};
 use crate::streaming::Job;
+use crate::three::ground_entity;
 
 /// The most levels a [`Planet`] can have.
 pub const PLANET_MAX_LEVELS: u32 = 24;
@@ -437,7 +438,8 @@ impl PlanetAtmosphere {
 
 /// The atmosphere's shell: its entity, mesh and material.
 struct Air {
-    entity: Entity,
+    /// `None` after a load, until the next update.
+    entity: Option<Entity>,
     mesh: Mesh,
     material: Material,
 }
@@ -781,6 +783,10 @@ pub struct Planet {
     completed: Vec<u64>,
     /// A refresh may have left patches to rebuild.
     stale: bool,
+    /// The world its entities are in, see [`Self::forget_replaced`].
+    world: Option<(u64, u64)>,
+    /// Loaded patches may be without their entity.
+    respawn: bool,
     // Kept between updates, so a still camera allocates nothing.
     stack: Vec<Key>,
     wanted: Vec<(u8, f64, Key)>,
@@ -864,6 +870,8 @@ impl Planet {
             refreshes: Vec::new(),
             completed: Vec::new(),
             stale: false,
+            world: None,
+            respawn: false,
             stack: Vec::new(),
             wanted: Vec::new(),
             ready: Vec::new(),
@@ -895,10 +903,12 @@ impl Planet {
         self.frame += 1;
         let frame = self.frame;
         let origin = ctx.gfx.world_origin().position();
+        self.forget_replaced(ctx);
         if origin != self.engine_origin || !self.material_placed {
             self.engine_origin = origin;
             self.place_all(ctx);
         }
+        self.respawn(ctx);
         // The eye in the planet's frame, in f64.
         let eye = self.desc.to_planet(origin + eye.as_dvec3() - self.desc.center);
         let height = f64::from(ctx.window_size().y.max(1.0));
@@ -936,6 +946,7 @@ impl Planet {
     /// ```
     pub fn set_rotation(&mut self, ctx: &mut Ctx, rotation: DQuat) {
         self.desc.rotation = rotation.normalize();
+        self.forget_replaced(ctx);
         self.place_all(ctx);
     }
 
@@ -949,8 +960,8 @@ impl Planet {
             ctx.gfx.update_material(self.material, desc);
         }
         self.material_placed = true;
-        if let Some(air) = &self.air
-            && let Some(t) = ctx.world.get_mut::<Transform3D>(air.entity)
+        if let Some(entity) = self.air.as_ref().and_then(|air| air.entity)
+            && let Some(t) = ctx.world.get_mut::<Transform3D>(entity)
         {
             t.position = center;
         }
@@ -1031,15 +1042,9 @@ impl Planet {
                         continue;
                     };
                     let next = self.upload_built(ctx, *built);
-                    let entity = next.mesh.map(|_| {
-                        let entity =
-                            ctx.world
-                                .spawn((self.drawn_at(&next.bounds), Model::new(Mesh::NONE), self.layers));
-                        if !self.desc.shadows {
-                            ctx.world.insert(entity, ShadowMesh(None));
-                        }
-                        entity
-                    });
+                    let entity = next
+                        .mesh
+                        .map(|_| self.spawn_patch(ctx, self.drawn_at(&next.bounds), Mesh::NONE));
                     let Next {
                         mesh,
                         heights,
@@ -1291,12 +1296,14 @@ impl Planet {
                 (None, Some(mesh)) => {
                     let at = self.desc.center + self.desc.rotation * tile.bounds.center - self.engine_origin;
                     let placed = Transform3D::at(at.as_vec3()).rotated(self.desc.rotation.as_quat().normalize());
-                    let model = Model::new(if tile.shown { mesh } else { Mesh::NONE });
-                    let entity = ctx.world.spawn((placed, model, self.layers));
-                    if !self.desc.shadows {
-                        ctx.world.insert(entity, ShadowMesh(None));
-                    }
-                    tile.entity = Some(entity);
+                    let mesh = if tile.shown { mesh } else { Mesh::NONE };
+                    tile.entity = Some(ground_entity::spawn(
+                        &mut ctx.world,
+                        placed,
+                        mesh,
+                        self.layers,
+                        self.desc.shadows,
+                    ));
                 }
                 (None, None) => {}
             }
@@ -1544,8 +1551,11 @@ impl Planet {
     /// # }
     /// ```
     pub fn set_atmosphere(&mut self, ctx: &mut Ctx, atmosphere: Option<PlanetAtmosphere>) {
+        self.forget_replaced(ctx);
         if let Some(air) = self.air.take() {
-            ctx.world.despawn(air.entity);
+            if let Some(entity) = air.entity {
+                ctx.world.despawn(entity);
+            }
             ctx.gfx.free(air.mesh);
             ctx.gfx.free(air.material);
         }
@@ -1554,19 +1564,76 @@ impl Planet {
         let shell = (self.desc.radius * (1.0 + height)) as f32;
         let material = super::atmosphere_material(ctx, &desc, (1.0 / (1.0 + height)) as f32);
         let mesh = ctx.gfx.create_mesh(&MeshData::sphere(shell, 160), material);
-        let at = (self.desc.center - ctx.gfx.world_origin().position()).as_vec3();
-        let entity = ctx
-            .world
-            .spawn((Transform3D::at(at), Model::new(mesh), self.layers, ShadowMesh(None)));
+        let entity = Some(self.spawn_air(ctx, mesh));
         self.air = Some(Air { entity, mesh, material });
+    }
+
+    fn spawn_air(&self, ctx: &mut Ctx, mesh: Mesh) -> Entity {
+        let at = (self.desc.center - ctx.gfx.world_origin().position()).as_vec3();
+        ground_entity::spawn(&mut ctx.world, Transform3D::at(at), mesh, self.layers, false)
+    }
+
+    fn spawn_patch(&self, ctx: &mut Ctx, at: Transform3D, mesh: Mesh) -> Entity {
+        ground_entity::spawn(&mut ctx.world, at, mesh, self.layers, self.desc.shadows)
+    }
+
+    /// Forgets its entities, without touching them, if a load replaced the
+    /// world's: the ids may name entities of the save now. First in every
+    /// method that uses them.
+    fn forget_replaced(&mut self, ctx: &Ctx) {
+        if !crate::reflect::entities_replaced(&ctx.world, &mut self.world) {
+            return;
+        }
+        self.respawn = true;
+        if let Some(air) = &mut self.air {
+            air.entity = None;
+        }
+        for node in self.nodes.values_mut() {
+            if let State::Loaded(tile) = &mut node.state {
+                tile.entity = None;
+            }
+        }
+    }
+
+    /// Gives the atmosphere and the loaded patches new entities after
+    /// [`Self::forget_replaced`].
+    fn respawn(&mut self, ctx: &mut Ctx) {
+        if !std::mem::take(&mut self.respawn) {
+            return;
+        }
+        if let Some(&Air { entity: None, mesh, .. }) = self.air.as_ref() {
+            let entity = self.spawn_air(ctx, mesh);
+            if let Some(air) = &mut self.air {
+                air.entity = Some(entity);
+            }
+        }
+        let mut lost: Vec<(Key, Mesh, Transform3D)> = self
+            .nodes
+            .iter()
+            .filter_map(|(&key, node)| match &node.state {
+                State::Loaded(tile) if tile.entity.is_none() => {
+                    let mesh = if tile.shown { tile.mesh? } else { Mesh::NONE };
+                    tile.mesh.map(|_| (key, mesh, self.drawn_at(&tile.bounds)))
+                }
+                _ => None,
+            })
+            .collect();
+        lost.sort_unstable_by_key(|l| l.0);
+        for (key, mesh, at) in lost {
+            let entity = self.spawn_patch(ctx, at, mesh);
+            if let Some(State::Loaded(tile)) = self.nodes.get_mut(&key).map(|n| &mut n.state) {
+                tile.entity = Some(entity);
+            }
+        }
     }
 
     /// Puts its patches on `layers` (default: the default layer), so
     /// cameras can draw the planet or leave it out.
     pub fn set_layers(&mut self, ctx: &mut Ctx, layers: crate::camera::RenderLayers) {
         self.layers = layers;
-        if let Some(air) = &self.air {
-            ctx.world.insert(air.entity, layers);
+        self.forget_replaced(ctx);
+        if let Some(entity) = self.air.as_ref().and_then(|air| air.entity) {
+            ctx.world.insert(entity, layers);
         }
         for node in self.nodes.values() {
             if let State::Loaded(tile) = &node.state

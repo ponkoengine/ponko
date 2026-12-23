@@ -4,7 +4,7 @@
 A C game sets a Rust struct's fields through its C struct (and the `...Ex`
 descriptor beside it, STABILITY.md "Versioned descriptors"). When someone adds
 a field to a Rust settings struct, C can't reach it until the C struct gets it
-too, which for an ABI 2 struct means a versioned descriptor. This check makes
+too, which for a plain struct means a versioned descriptor. This check makes
 that visible: every public field of every struct listed in
 scripts/settings-fields.txt has
 

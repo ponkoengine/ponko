@@ -139,7 +139,7 @@ pub(crate) fn poll(device: &wgpu::Device, poll: wgpu::PollType) -> bool {
 /// Runs `poll`: `false` if wgpu panics over a failed device in it. Any other
 /// panic goes on.
 fn unless_lost(poll: impl FnOnce() -> bool) -> bool {
-    match crate::crash::without_report(|| std::panic::catch_unwind(std::panic::AssertUnwindSafe(poll))) {
+    match crate::crash::caught(poll) {
         Ok(done) => done,
         Err(panic) => {
             let message = panic
