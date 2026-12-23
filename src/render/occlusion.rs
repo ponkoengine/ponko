@@ -9,7 +9,7 @@ use crate::render::traffic::{self, Counted, NewBuffer, Upload};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use glam::{Mat4, Vec3};
+use glam::{Mat4, UVec2, Vec2, Vec3};
 
 use crate::three::occlusion::OcclusionGrid;
 
@@ -61,6 +61,8 @@ struct Slot {
     view_proj: Mat4,
     camera: Vec3,
     grid: (u32, u32),
+    /// The picture's size in tiles (see [`OcclusionGrid::rebuild`]).
+    picture: Vec2,
     /// Which frame filled it, so the newest one wins.
     frame: u64,
 }
@@ -120,6 +122,7 @@ impl Occlusion {
             view_proj: Mat4::IDENTITY,
             camera: Vec3::ZERO,
             grid: (0, 0),
+            picture: Vec2::ZERO,
             frame: 0,
         };
         Self {
@@ -161,7 +164,12 @@ impl Occlusion {
                 if let Ok(view) = buffer.get_mapped_range(..) {
                     // Built in the storage of a grid handed back, if any.
                     let mut grid = self.spare.take().or_else(|| self.latest.take()).unwrap_or_default();
-                    grid.rebuild(slot.view_proj, slot.camera, w, h, bytemuck::cast_slice(&view[..bytes]));
+                    grid.rebuild(
+                        slot.view_proj,
+                        slot.camera,
+                        slot.picture,
+                        bytemuck::cast_slice(&view[..bytes]),
+                    );
                     drop(view);
                     self.latest = Some(grid);
                 }
@@ -274,6 +282,7 @@ impl Occlusion {
         slot.view_proj = view_proj;
         slot.camera = camera;
         slot.grid = grid;
+        slot.picture = UVec2::from(size).as_vec2() / tile as f32;
         slot.frame = self.frame;
         self.current = Some(i);
         self.next = (i + 1) % SLOTS;

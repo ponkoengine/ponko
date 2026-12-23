@@ -2707,10 +2707,11 @@ impl Renderer3D {
             header[21] = f32::from_bits((cull.grid_floats as usize + views * VIEW) as u32);
             header[22] = f32::from_bits(if probes_fit { (probe_floats / 4) as u32 } else { 0 });
             header[23] = crate::three::gi::GI_SMALLEST;
-            if let Some((g, (w, h, depth))) = grid {
+            if let Some((g, (_, _, depth))) = grid {
+                let picture = g.picture(0);
                 let depth: &[u8] = bytemuck::cast_slice(depth);
                 if 96 + depth.len() as u64 <= cull.grid_floats * 4 {
-                    header[0..4].copy_from_slice(&[*w as f32, *h as f32, g.camera.distance(camera), 1.0]);
+                    header[0..4].copy_from_slice(&[picture.x, picture.y, g.camera.distance(camera), 1.0]);
                     header[4..20].copy_from_slice(&g.view_proj.to_cols_array());
                     cull.grid_mirror
                         .upload(queue, Upload::StaticBatches, &cull.occlusion, 96, depth);
