@@ -11,7 +11,9 @@
 //! vertices aren't kept after the upload.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::Arc;
+use std::sync::{Mutex, PoisonError};
 
 /// Whether a renderer's GPU is lost, and why: shared with the device's
 /// callbacks, and by the renderers on one device.

@@ -14,9 +14,11 @@
 //! Missing: WebGPU on Windows and Linux GPUs in a recorded run, and Firefox beyond the 2D and 3D
 //! smoke builds on a Mac's GPU (headless Firefox on a machine without a GPU has no WebGL2).
 
+mod ended;
 mod failure;
 pub(crate) mod ime;
 
+pub(crate) use ended::game_ended;
 #[cfg(target_feature = "atomics")]
 pub(crate) use failure::thread_stopped;
 pub use failure::{DeviceLostReason, Failure, FailureKind, on_failure};

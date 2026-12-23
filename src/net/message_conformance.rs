@@ -50,7 +50,10 @@
 //! | Short, foreign, stale and unknown datagrams are ignored | `malformed_and_foreign_datagrams_are_ignored` |
 //! | An undecodable payload inside a session ends only that session | `undecodable_session_payload_disconnects_only_that_peer` |
 //! | Oversized messages are refused before sending; emitted datagrams fit 1500 bytes | `oversized_messages_are_refused_and_datagrams_fit_the_mtu` |
-//! | Undrained events make `poll` return `WouldBlock` without losing messages | `undrained_events_backpressure_poll_without_loss` |
+//! | Unread events make `poll` return `WouldBlock`, while it serves everyone and loses nothing | `unread_events_are_reported_without_loss` |
+//! | A peer that keeps sending what nobody reads is disconnected; the others play on | `a_peer_with_too_many_unread_messages_goes_and_the_others_stay` |
+//! | Sessions that came and went unread don't add up | `a_host_that_reads_no_events_keeps_serving` |
+//! | A failed send affects only the peer it was for | `a_failing_address_affects_only_its_own_peer` |
 //! | Peer IDs follow handshake order; a full host refuses | `peer_ids_follow_handshake_order_and_full_hosts_refuse` |
 //! | A UDP host proves a client's address with a cookie before it keeps anything; replayed and expired cookies are refused; one extra round trip | cookie tests in `net/messages.rs`, `tests/net_cookies.rs` |
 //! | The same script gives the same traffic | `same_script_gives_the_same_traffic` |
@@ -622,7 +625,7 @@ fn oversized_messages_are_refused_and_datagrams_fit_the_mtu() {
 }
 
 #[test]
-fn undrained_events_backpressure_poll_without_loss() {
+fn unread_events_are_reported_without_loss() {
     let mut s = Session::new(1, 1, |_| {});
     s.connect();
     s.take(1);
@@ -654,6 +657,118 @@ fn undrained_events_backpressure_poll_without_loss() {
     s.step(100);
     got.extend(s.take(1));
     assert_eq!(messages(&got, Lane::Reliable), (0..total).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_peer_with_too_many_unread_messages_goes_and_the_others_stay() {
+    let mut s = Session::new(2, 2, |_| {});
+    s.connect();
+    let big = vec![7u8; 100_000];
+    let mut sent = 0;
+    for i in 0..4000u32 {
+        // The host reads nothing; one client sends all it can.
+        while sent < 50_000_000 && s.nets[1].send(PeerId::HOST, Lane::Reliable, &big).is_ok() {
+            sent += big.len();
+        }
+        if i % 100 == 0 {
+            s.nets[2].send(PeerId::HOST, Lane::Reliable, &i.to_le_bytes()).unwrap();
+        }
+        s.net.lock().unwrap().tick += 1;
+        for net in &mut s.nets {
+            let _ = net.poll_elapsed(STEP);
+        }
+        s.nets[1].events().for_each(drop);
+        if s.nets[1].connected_peers() == 0 {
+            break;
+        }
+    }
+    s.step(20);
+    let host = s.take(0);
+    assert_eq!(s.nets[0].connected_peers(), 1);
+    assert_eq!(disconnects(&host).len(), 1);
+    assert_eq!(disconnects(&host)[0].0, PeerId::from_bits(1));
+    assert!(
+        host.iter()
+            .all(|e| !matches!(e, MessageEvent::Message { bytes, .. } if bytes.len() == big.len())),
+        "its unread messages went with it"
+    );
+    assert!(disconnects(&s.take(2)).is_empty());
+}
+
+#[test]
+fn a_host_that_reads_no_events_keeps_serving() {
+    let mut s = Session::new(2, 2, |_| {});
+    s.connect();
+    for _ in 0..5000 {
+        s.nets[2].disconnect(PeerId::HOST).unwrap();
+        s.nets[2] = NetMessages::transported(port(&s.net, 2), Some(addr(0)), 1);
+        for _ in 0..4 {
+            s.net.lock().unwrap().tick += 1;
+            for net in &mut s.nets {
+                net.poll_elapsed(STEP).unwrap();
+            }
+        }
+        assert_eq!(s.nets[2].connected_peers(), 1);
+        s.net.lock().unwrap().log.clear();
+    }
+    assert_eq!(s.nets[0].connected_peers(), 2);
+    assert!(disconnects(&s.take(1)).is_empty());
+}
+
+#[test]
+fn a_failing_address_affects_only_its_own_peer() {
+    let mut s = Session::new(3, 3, |_| {});
+    s.connect();
+    for i in 0..4 {
+        s.take(i);
+    }
+    let peers: Vec<PeerId> = s.nets[0].peer_ids().collect();
+    let unreachable = s.nets[0].peer_addr(peers[0]).unwrap();
+    s.script(|n| {
+        n.unreachable.insert(unreachable);
+        // A stranger's answer fails too, and stays out of `poll`'s result.
+        n.unreachable.insert(addr(9));
+    });
+    let mut failed = 0;
+    for i in 0u32..100 {
+        s.nets[0].send_to_all(Lane::Reliable, &i.to_le_bytes()).unwrap();
+        s.net.lock().unwrap().tick += 1;
+        for net in &mut s.nets {
+            failed += u32::from(net.poll_elapsed(STEP).is_err());
+        }
+    }
+    assert!(failed > 0, "the error shows");
+    assert!(s.nets[0].stats().send_errors >= u64::from(failed));
+    for i in 1..4usize {
+        let events: Vec<_> = s.nets[i].events().collect();
+        let unreachable = s.net.lock().unwrap().unreachable.contains(&addr(i));
+        assert_eq!(
+            messages(&events, Lane::Reliable).len() >= 95,
+            !unreachable,
+            "client {i}"
+        );
+    }
+}
+
+#[test]
+fn a_failed_answer_to_a_stranger_is_only_counted() {
+    let mut s = Session::new(1, 2, |_| {});
+    s.connect();
+    s.script(|n| {
+        n.unreachable.insert(addr(9));
+        let mut hello = b"CRM2".to_vec();
+        hello.push(1);
+        hello.extend_from_slice(&5u64.to_le_bytes());
+        hello.resize(64, 0);
+        n.inject(addr(9), addr(0), hello.clone());
+        hello[3] = b'1';
+        n.inject(addr(9), addr(0), hello);
+    });
+    s.net.lock().unwrap().tick += 1;
+    // The welcome fails for a stranger whose address needs no cookie.
+    let _ = s.nets[0].poll_elapsed(STEP);
+    assert!(s.nets[0].stats().send_errors > 0);
+    assert!(s.nets[0].peer_ids().any(|p| p == PeerId::from_bits(1)));
 }
 
 #[test]

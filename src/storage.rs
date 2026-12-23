@@ -74,6 +74,9 @@ pub const ENV_DATA_DIR: &str = "PONKO_DATA_DIR";
 const TEMP: &str = ".tmp";
 /// Suffix of the previous version of a file.
 const BACKUP: &str = ".bak";
+/// Added to a file's name while its backup is copied, where a file can't
+/// have two names.
+const BACKUP_TEMP: &str = ".bak.tmp";
 /// Where [`Storage::save_world`] keeps its slots.
 const SLOTS: &str = "saves/";
 
@@ -835,15 +838,11 @@ impl Storage {
     pub fn delete_world(&mut self, slot: &str) -> Result<(), Error> {
         let (file, other) = self.slot_files(slot)?;
         let folder = regions::folder(slot);
-        let backend = self.backend.clone();
-        backend.batch(&file, || {
-            self.delete(&file)?;
-            self.delete(&other)?;
-            self.queue.wait_for(|n| n == folder);
-            for name in self.backend.names_in(&folder)? {
-                self.delete(&format!("{folder}{name}"))?;
-            }
-            Ok(())
+        self.queue.wait_for(|n| n == file || n == other || n == folder);
+        self.backend.batch(&file, || {
+            self.backend.delete_regions(&folder)?;
+            self.backend.delete(&file)?;
+            self.backend.delete(&other)
         })
     }
 }
@@ -866,33 +865,50 @@ impl crate::ctx::Ctx {
     /// world is unchanged then.
     pub fn load_world(&mut self, slot: &str) -> Result<(), Error> {
         let (file, other) = self.storage.slot_files(slot)?;
-        if regions::is_region_slot(&self.storage, slot) {
-            return self.load_region_world(slot);
-        }
+        let regions = regions::is_region_slot(&self.storage, slot);
+        let (has_file, has_other) = (self.storage.exists(&file), self.storage.exists(&other));
         // The current format's file, else one saved before a format change.
-        let name = if !self.storage.exists(&file) && self.storage.exists(&other) {
-            other
-        } else {
-            file
+        let name = if !has_file && has_other { other } else { file };
+        if !regions {
+            let save = self.storage.read_slot_file(slot, &name)?;
+            return self.load_single_world(slot, &name, &save);
+        }
+        if !has_file && !has_other {
+            let loaded = regions::read(&self.storage, slot)?;
+            return self.load_region_world(slot, &loaded);
+        }
+        // Both kinds: a save was cut off after writing one and before
+        // removing the other. The newer one, or the other if it is damaged.
+        let single = self.storage.read_slot_file(slot, &name);
+        let region = regions::read(&self.storage, slot);
+        let newer = regions::is_newer(&self.storage, slot, &name);
+        let (which, why) = match (&region, &single) {
+            (Ok(_), Ok(_)) | (Err(_), Err(_)) => (newer, None),
+            (Ok(_), Err(e)) => (true, (!newer).then_some(e)),
+            (Err(e), Ok(_)) => (false, newer.then_some(e)),
         };
+        if let Some(e) = why {
+            eprintln!("ponko: the newest save in slot {slot:?} can't be read, loading the one before it: {e}");
+        }
+        if which {
+            self.load_region_world(slot, &region?)
+        } else {
+            self.load_single_world(slot, &name, &single?)
+        }
+    }
+
+    /// Replaces the world with `save`, read from slot `slot`'s file `name`.
+    fn load_single_world(&mut self, slot: &str, name: &str, save: &serde_json::Value) -> Result<(), Error> {
         let which = format!("save slot {slot:?} ({name})");
-        let bytes = self.storage.read(&name).map_err(|e| {
-            if e.kind() == ErrorKind::NotFound {
-                no_such_slot(slot, &name, &self.storage)
-            } else {
-                e
-            }
-        })?;
-        let save = SaveFormat::decode(&bytes).map_err(|e| damaged_slot(&which, &name, &bytes, &e))?;
-        self.replace_world(&save).map_err(|e| {
+        self.replace_world(save).map_err(|e| {
             if e.kind() == ErrorKind::Unsupported {
                 Error::new(
                     ErrorKind::Unsupported,
                     "a lockstep session is running: a save slot is this player's own, the other peers can't load it",
                 )
-                .with_path(&name)
+                .with_path(name)
             } else {
-                e.context(&which).with_path(&name)
+                e.context(&which).with_path(name)
             }
         })
     }
@@ -902,9 +918,8 @@ impl crate::ctx::Ctx {
     /// [`load_world`](Self::load_world) of a region slot
     /// ([`Storage::save_world_by_region`]): its regions as one world, then
     /// its sections.
-    fn load_region_world(&mut self, slot: &str) -> Result<(), Error> {
-        let which = format!("save slot {slot:?} ({})", regions::folder(slot));
-        let loaded = regions::read(&self.storage, slot).map_err(|e| e.context(&which))?;
+    fn load_region_world(&mut self, slot: &str, loaded: &regions::Loaded) -> Result<(), Error> {
+        let which = regions::describe(slot);
         // Every section is one the game knows, before anything changes.
         for (name, _) in &loaded.sections {
             if !self.storage.sections.0.iter().any(|(n, _)| n == name) {
@@ -931,6 +946,21 @@ impl crate::ctx::Ctx {
             })?;
         }
         Ok(())
+    }
+}
+
+impl Storage {
+    /// The world save in slot `slot`'s single file `name`.
+    fn read_slot_file(&self, slot: &str, name: &str) -> Result<serde_json::Value, Error> {
+        let bytes = self.read(name).map_err(|e| {
+            if e.kind() == ErrorKind::NotFound {
+                no_such_slot(slot, name, self)
+            } else {
+                e
+            }
+        })?;
+        let which = format!("save slot {slot:?} ({name})");
+        SaveFormat::decode(&bytes).map_err(|e| damaged_slot(&which, name, &bytes, &e))
     }
 }
 
@@ -1020,7 +1050,9 @@ impl Backend {
         match self {
             Backend::Off => Err(off(name)),
             Backend::Folder(dir) => {
-                for file in [name.to_string(), format!("{name}{BACKUP}")] {
+                // The unfinished writes of a crash too.
+                for suffix in ["", BACKUP, TEMP, BACKUP_TEMP] {
+                    let file = format!("{name}{suffix}");
                     match std::fs::remove_file(dir.join(&file)) {
                         Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(io(name, &e)),
                         _ => {}
@@ -1072,12 +1104,23 @@ impl Backend {
             self.write(file, bytes, Crash::Never)?;
             self.delete(other)?;
             // A region save of the slot is older now too.
-            let folder = regions::folder_of_file(file);
-            for name in self.names_in(&folder)? {
-                self.delete(&format!("{folder}{name}"))?;
-            }
-            Ok(())
+            self.delete_regions(&regions::folder_of_file(file))
         })
+    }
+
+    /// Deletes every file of a region slot's `folder`, leftovers of
+    /// interrupted writes included. The manifest goes first: without it the
+    /// slot isn't a region slot, so a delete cut off never leaves one that
+    /// lists files which are gone.
+    fn delete_regions(&self, folder: &str) -> Result<(), Error> {
+        let names = self.names_in(folder)?;
+        if !names.is_empty() {
+            self.delete(&format!("{folder}{}", regions::MANIFEST))?;
+        }
+        for name in names {
+            self.delete(&format!("{folder}{name}"))?;
+        }
+        Ok(())
     }
 
     /// Runs `f`, whose writes and deletes the browser keeps all or none of,

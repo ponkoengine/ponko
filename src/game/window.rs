@@ -493,6 +493,9 @@ impl App<'_> {
             window.set_cursor(event_loop.create_custom_cursor(source));
         }
         if self.ctx.quit_requested() || self.ctx.window.close_requested() {
+            // The page stays: nothing may play on, and it says so.
+            #[cfg(target_arch = "wasm32")]
+            crate::web::game_ended();
             event_loop.exit();
             return;
         }

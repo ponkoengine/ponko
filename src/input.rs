@@ -1802,7 +1802,7 @@ mod tests {
                 PressedInput::Button(ButtonBinding::Key(Key::Z)),
                 PressedInput::Button(ButtonBinding::Mouse(MouseButton::Right)),
                 PressedInput::Button(ButtonBinding::Gamepad {
-                    pad,
+                    pad: pad.into(),
                     button: GamepadButton::South
                 }),
             ]
@@ -1839,7 +1839,7 @@ mod tests {
         assert_eq!(
             pressed(&input),
             [PressedInput::Axis(AxisBinding::Gamepad {
-                pad,
+                pad: pad.into(),
                 axis: GamepadAxis::LeftStickX,
                 deadzone: DEFAULT_DEADZONE
             })]

@@ -7725,7 +7725,8 @@ public:
     ponko::random random() const noexcept { return ponko::random(ponko_ctx_random_bits(raw_)); }
 
     // Simulation controls.
-    /// Ends the game after this frame (or the headless run after this tick).
+    /// Ends the game after this frame (or the headless run after this tick). In a browser its sound stops too, and
+    /// the page offers to start it again.
     void quit() { detail::check(ponko_ctx_quit(raw_)); }
     /// Whether a system asked to quit this tick or frame (Rust `ctx.quit_requested()`): what a headless test checks.
     bool quit_requested() const { bool q = false; detail::check(ponko_ctx_quit_requested(raw_, &q)); return q; }
