@@ -3821,6 +3821,12 @@ static void navigation_guide() {
             // A world-space box; move it or remove it to reopen polygons.
             ctx.set_nav_obstacle(ctx.world().spawn(), {0, 1, 8}, {1, 1, 1});
             // ANCHOR_END: nav_agent_spawn
+            // ANCHOR: nav_status
+            if (auto guard = ctx.nav_state(agent)) {
+                if (guard->status == PONKO_NAV_AGENT_MOVING) std::printf("%.1f m to go\n", guard->remaining_distance);
+                if (guard->status == PONKO_NAV_AGENT_ARRIVED) std::puts("at its post");
+            }
+            // ANCHOR_END: nav_status
             // ANCHOR: nav_carve
             ctx.set_nav_carve_obstacle(ctx.world().spawn(), {6, 1, 6}, {1, 1, 1});
             // Simulation gathers components and rebuilds one cached layer per tick.

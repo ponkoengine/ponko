@@ -64,9 +64,12 @@ before shifting.
 Sample explicitly when accepting a distant click or spawn position. Sampling
 uses Euclidean distance, including vertical distance. `find_path` accepts endpoints
 close to the surface (two cells horizontally and climb plus two cell heights
-vertically) and returns string-pulled world-space corners. Disconnected or truncated
-routes return `None`, never a partial success. Queries currently cap the search and
-corridor at 8192 nodes/polygons; an oversized route can therefore return `None`.
+vertically) and returns string-pulled world-space corners, never a partial route.
+Without one it says why: `NavPathError::NoRoute` when nothing leads there, and
+`NavPathError::SearchLimit` when the search gave up at its cap of 8192
+polygons, so there may be a way (ask for a nearer point, or bake with larger tiles).
+In C++, `navmesh_find_path` returns no corners then, and its last argument (C:
+`ponko_ctx_navmesh_find_path_ex`) gets a `PonkoNavPathResult`.
 Agent route preparation also caps surface samples at one million; an oversized
 route leaves the agent stopped.
 
@@ -138,6 +141,34 @@ from a standstill), so an agent can follow a target that moves every tick.
 Unreachable agents wait until their destination changes or something opens. An
 agent trapped inside a newly blocked polygon stops; it is not automatically
 pushed out.
+
+After each navigation step an agent says how it is getting on: `status()` is
+`Idle` (no destination), `Moving`, `Arrived`, `NoRoute` or `InvalidSettings`
+(it can't move, for example with a radius larger than the bake's),
+`velocity()` is for its walk animation, and `remaining_distance()` is the way
+left along its route. In C, `ponko_ctx_nav_agent_state` fills a
+`PonkoNavAgentState` with the three.
+
+<div class="lang-pair">
+<div>
+
+```rust
+{{#include ../../examples/navmesh3d.rs:status}}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:nav_status}}
+```
+
+</div>
+</div>
+
+With `avoidance`, `Arrived` means within the agent's radius of the destination,
+and the distance left goes along the next four corners and straight on from
+there: exact near the end, a little short before.
 
 Dynamic obstacles **block entire overlapping polygons**, tested against the
 obstacle's real footprint grown by the agent radius, and vertically from the
@@ -461,8 +492,8 @@ touches no layer costs nothing. The simulation uses one unit per tick. Rebuilds
 allocate scratch and refresh polygon bounds across the mesh; the budget bounds
 tile count, not wall-clock duration. A carving bake keeps every tile's
 heightfield layers in memory. A carve obstacle that fully
-cuts a corridor leaves the two sides unconnected: `find_path` returns `None` and
-agents wait until the hole is removed.
+cuts a corridor leaves the two sides unconnected: `find_path` returns
+`NavPathError::NoRoute` and agents wait until the hole is removed.
 
 ### Detail heights and rebuild cost
 
