@@ -388,6 +388,7 @@ impl core::marker::StructuralPartialEq for ponko_ffi::PonkoDrawSpace
 #[repr(C)] pub enum ponko_ffi::PonkoErrorKind
 pub ponko_ffi::PonkoErrorKind::PONKO_ERROR_BAD_HANDLE = 6
 pub ponko_ffi::PonkoErrorKind::PONKO_ERROR_DECODE = 3
+pub ponko_ffi::PonkoErrorKind::PONKO_ERROR_GPU_LOST = 11
 pub ponko_ffi::PonkoErrorKind::PONKO_ERROR_INVALID = 9
 pub ponko_ffi::PonkoErrorKind::PONKO_ERROR_IO = 2
 pub ponko_ffi::PonkoErrorKind::PONKO_ERROR_JSON = 7
@@ -1982,6 +1983,7 @@ pub ponko_ffi::PonkoWindowEventKind::PONKO_WINDOW_EVENT_BACK_REQUESTED = 8
 pub ponko_ffi::PonkoWindowEventKind::PONKO_WINDOW_EVENT_CLOSE_REQUESTED = 2
 pub ponko_ffi::PonkoWindowEventKind::PONKO_WINDOW_EVENT_FILE_DROPPED = 3
 pub ponko_ffi::PonkoWindowEventKind::PONKO_WINDOW_EVENT_FOCUSED = 0
+pub ponko_ffi::PonkoWindowEventKind::PONKO_WINDOW_EVENT_GPU_LOST = 9
 pub ponko_ffi::PonkoWindowEventKind::PONKO_WINDOW_EVENT_LOW_MEMORY = 7
 pub ponko_ffi::PonkoWindowEventKind::PONKO_WINDOW_EVENT_MINIMIZED = 1
 pub ponko_ffi::PonkoWindowEventKind::PONKO_WINDOW_EVENT_RESUMED = 6
@@ -6216,6 +6218,8 @@ pub ponko_ffi::PonkoUiInputEx::has_captured: bool
 pub ponko_ffi::PonkoUiInputEx::held_backspace: bool
 pub ponko_ffi::PonkoUiInputEx::held_delete: bool
 pub ponko_ffi::PonkoUiInputEx::held_direction: ponko_ffi::PonkoVec2
+pub ponko_ffi::PonkoUiInputEx::held_page: f32
+pub ponko_ffi::PonkoUiInputEx::held_right_stick: ponko_ffi::PonkoVec2
 pub ponko_ffi::PonkoUiInputEx::held_stick: ponko_ffi::PonkoVec2
 pub ponko_ffi::PonkoUiInputEx::input: ponko_ffi::PonkoUiInput
 pub ponko_ffi::PonkoUiInputEx::menu: bool
@@ -8290,6 +8294,7 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_set_scale(*mut ponko_ffi::PonkoCtx, u64, f32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_set_screen_transition(*mut ponko_ffi::PonkoCtx, u64, u64, *const ponko_ffi::PonkoUiScreenTransition, *const ponko_ffi::PonkoUiScreenTransition) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_set_scroll(*mut ponko_ffi::PonkoCtx, u64, u64, ponko_ffi::PonkoVec2) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_set_scroll_focus(*mut ponko_ffi::PonkoCtx, u64, u64, bool) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_set_selected(*mut ponko_ffi::PonkoCtx, u64, u64, u64) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_set_text(*mut ponko_ffi::PonkoCtx, u64, u64, *const core::ffi::primitives::c_char) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_set_text_key(*mut ponko_ffi::PonkoCtx, u64, u64, *const core::ffi::primitives::c_char, *const ponko_ffi::PonkoStringArg, usize) -> ponko_ffi::PonkoStatus

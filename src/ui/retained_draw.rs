@@ -166,11 +166,12 @@ impl Ctx {
         let pad_held = |b| pads.iter().any(|&p| self.input.gamepad_down(p, b)) || pad(b);
         let axis = |back: bool, on: bool| f32::from(i8::from(on) - i8::from(back));
         // The stick pushed furthest, of all pads.
-        let stick = pads
-            .iter()
-            .map(|&p| self.input.gamepad_stick(p, GamepadStick::Left))
-            .max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
-            .unwrap_or_default();
+        let stick = |which| {
+            pads.iter()
+                .map(|&p| self.input.gamepad_stick(p, which))
+                .max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
+                .unwrap_or_default()
+        };
         // World panels take the screen's buttons.
         let buttons = self.ui.navigation();
         let shift = self.input.key_down(Key::LeftShift) || self.input.key_down(Key::RightShift);
@@ -227,7 +228,9 @@ impl Ctx {
                         key_held(Key::Down) || pad_held(GamepadButton::DPadDown),
                     ),
                 ))
-                .with_stick(stick)
+                .with_stick(stick(GamepadStick::Left))
+                .with_right_stick(stick(GamepadStick::Right))
+                .with_page(axis(key_held(Key::PageUp), key_held(Key::PageDown)))
                 .with_backspace(key_held(Key::Backspace))
                 .with_delete(key_held(Key::Delete)),
             ..Default::default()
@@ -763,9 +766,10 @@ impl Ctx {
         }
     }
 
-    /// A scroll area's thumb, when it has something to scroll.
+    /// The thumb of a scroll area or a long pop-up, when it has something to
+    /// scroll.
     fn draw_scroll_thumb(&mut self, n: &Node, scale: f32, z: f32) {
-        if n.widget == crate::ui::UiWidget::Scroll && n.max_scroll.y > 0.0 {
+        if super::widgets::scrolls_nodes(n.widget) && n.max_scroll.y > 0.0 {
             let h = n.rect.size().y;
             let thumb = (h * h / (h + n.max_scroll.y * scale)).max(20.0 * scale).min(h);
             let y = n.rect.min.y + (h - thumb) * n.scroll.y / n.max_scroll.y;

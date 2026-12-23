@@ -47,11 +47,45 @@ pub(crate) struct TerrainState {
     /// The layer painted.
     pub layer: usize,
     applied: u64,
+    /// The ground while the brush is held down.
+    held: Option<Held>,
     /// What the editor last made for the tile, to free when it makes it again.
     built: Option<TerrainBuilt>,
     /// The layer textures, for the layer list they were loaded for.
     layers: Option<(Vec<String>, Option<TextureArray>)>,
     pub error: Option<String>,
+}
+
+/// The ground under a brush that is held down. The document's heights are
+/// 16-bit and its weights 8-bit, so what a slow brush changes in one frame
+/// rounds to nothing there: this keeps it until it adds up.
+struct Held {
+    /// In world units, like `TerrainData::world_heights`.
+    heights: Vec<f32>,
+    weights: Vec<Vec<f32>>,
+    /// The documents' version when the brush last wrote. Another one means
+    /// something else edited the terrain since.
+    version: u64,
+}
+
+impl Held {
+    fn new(data: &TerrainData, version: u64) -> Self {
+        let weights = data.weights.iter().map(|w| w.iter().map(|&w| w.into()).collect());
+        Self {
+            heights: data.world_heights(),
+            weights: weights.collect(),
+            version,
+        }
+    }
+}
+
+/// How the brush is set.
+#[derive(Clone, Copy)]
+struct BrushSettings {
+    brush: Brush,
+    layer: usize,
+    radius: f32,
+    strength: f32,
 }
 
 /// Whether the file at `path` (in `assets/`) is a terrain file.
@@ -235,8 +269,18 @@ impl TerrainData {
         None
     }
 
-    /// One frame of `brush` at `at` (from the tile's corner).
-    fn stroke(&mut self, brush: Brush, layer: usize, at: Vec2, radius: f32, strength: f32, dt: f32) {
+    /// `dt` seconds of the brush at `at` (from the tile's corner), on `held`
+    /// and rounded from there. How `dt` is cut into frames doesn't matter.
+    fn stroke(&mut self, held: &mut Held, settings: BrushSettings, at: Vec2, dt: f32) {
+        let BrushSettings {
+            brush,
+            layer,
+            radius,
+            strength,
+        } = settings;
+        // The share of the way to go in `dt`: the rest shrinks by the same
+        // factor every second.
+        let share = |f: f32| 1.0 - (-strength * dt * f).exp();
         let falloff = |p: Vec2| {
             let d = (p - at).length() / radius;
             if d >= 1.0 { 0.0 } else { 1.0 - d * d * (3.0 - 2.0 * d) }
@@ -253,13 +297,13 @@ impl TerrainData {
                     if f <= 0.0 {
                         continue;
                     }
-                    let k = (strength * dt * f).min(1.0);
-                    for (image, w) in self.weights.iter_mut().enumerate() {
+                    let k = share(f);
+                    for (image, (w, exact)) in self.weights.iter_mut().zip(&mut held.weights).enumerate() {
                         for c in 0..4 {
                             let at = (y * side + x) * 4 + c;
                             let goal = if image * 4 + c == layer { 255.0 } else { 0.0 };
-                            let now = f32::from(w[at]);
-                            w[at] = (now + (goal - now) * k).round() as u8;
+                            exact[at] += (goal - exact[at]) * k;
+                            w[at] = exact[at].round() as u8;
                         }
                     }
                 }
@@ -268,8 +312,7 @@ impl TerrainData {
         }
         let n = self.n;
         let cell = self.cell();
-        let heights = self.world_heights();
-        let mut changed = heights.clone();
+        let heights = held.heights.clone();
         for z in 0..n {
             for x in 0..n {
                 let f = falloff(Vec2::new(x as f32 * cell, z as f32 * cell));
@@ -277,7 +320,7 @@ impl TerrainData {
                     continue;
                 }
                 let i = z * n + x;
-                changed[i] = match brush {
+                let height = match brush {
                     Brush::Raise => heights[i] + strength * dt * f,
                     Brush::Lower => heights[i] - strength * dt * f,
                     Brush::Smooth => {
@@ -300,14 +343,14 @@ impl TerrainData {
                                 count += 1.0;
                             }
                         }
-                        let k = (strength * dt * f).min(1.0);
-                        heights[i] + (sum / count - heights[i]) * k
+                        heights[i] + (sum / count - heights[i]) * share(f)
                     }
                     Brush::Paint => heights[i],
                 };
+                held.heights[i] = height.clamp(self.json.low, self.json.high);
+                self.heights[i] = self.to_stored(height);
             }
         }
-        self.heights = changed.iter().map(|&h| self.to_stored(h)).collect();
     }
 }
 
@@ -621,9 +664,7 @@ impl Panels {
 
     /// The brush in the 3D view: `true` when it took the press.
     pub(super) fn terrain_brush(&mut self, ui: &egui::Ui, ctx: &mut Ctx, pos: Vec2) -> bool {
-        let Some(state) = self.app.as_ref().map(|a| &a.author.terrain) else {
-            return false;
-        };
+        let Some(state) = self.terrain() else { return false };
         let Some(path) = state.path.clone() else { return false };
         let (brush, layer, radius, strength) = (state.brush, state.layer, state.radius, state.strength);
         let (pressed, down, dt) = ui.input(|i| {
@@ -633,6 +674,7 @@ impl Panels {
                 i.stable_dt.min(0.1),
             )
         });
+        let held = state.held.take().filter(|_| !pressed);
         if !(pressed || down) {
             return false;
         }
@@ -653,8 +695,22 @@ impl Panels {
         } else {
             default_strength(brush, &data)
         };
-        data.stroke(brush, layer, at, radius, strength, dt);
+        let version = ctx.editor.docs.version();
+        let mut held = held
+            .filter(|h| h.version == version)
+            .unwrap_or_else(|| Held::new(&data, version));
+        let settings = BrushSettings {
+            brush,
+            layer,
+            radius,
+            strength,
+        };
+        data.stroke(&mut held, settings, at, dt);
         ctx.editor.set_doc_merged(&path, to_doc(&data));
+        held.version = ctx.editor.docs.version();
+        if let Some(state) = self.terrain() {
+            state.held = Some(held);
+        }
         true
     }
 }
@@ -832,6 +888,62 @@ mod tests {
         );
     }
 
+    /// `seconds` of the brush at the middle of a new tile with two layers and
+    /// a bump, at `fps` frames a second.
+    fn brushed(brush: Brush, strength: f32, seconds: u32, fps: u32) -> TerrainData {
+        let mut d = new_terrain("hill.json");
+        add_layer(&mut d, "hill.json", "grass.png");
+        add_layer(&mut d, "hill.json", "rock.png");
+        d.heights[32 * 65 + 32] = d.to_stored(8.0);
+        let settings = BrushSettings {
+            brush,
+            layer: 1,
+            radius: 8.0,
+            strength,
+        };
+        let mut held = Held::new(&d, 0);
+        for _ in 0..seconds * fps {
+            d.stroke(&mut held, settings, Vec2::splat(32.0), 1.0 / fps as f32);
+        }
+        d
+    }
+
+    #[test]
+    fn holding_the_paint_brush_ends_at_its_layer_alone() {
+        for fps in [60, 240] {
+            let d = brushed(Brush::Paint, 2.0, 5, fps);
+            let middle = (32 * 64 + 32) * 4;
+            assert_eq!(d.weights[0][middle..middle + 4], [0, 255, 0, 0], "{fps} fps");
+        }
+    }
+
+    #[test]
+    fn a_stroke_does_the_same_at_any_frame_rate() {
+        // Raise and Lower at their lowest strength too: less than one stored
+        // step a frame.
+        for (brush, strength) in [
+            (Brush::Paint, 2.0),
+            (Brush::Raise, 0.01),
+            (Brush::Lower, 0.01),
+            (Brush::Raise, 8.0),
+            (Brush::Smooth, 2.0),
+            (Brush::Smooth, 0.05),
+        ] {
+            let slow = brushed(brush, strength, 1, 60);
+            let fast = brushed(brush, strength, 1, 240);
+            let start = brushed(brush, strength, 0, 60);
+            assert!(slow != start, "{brush:?} at {strength} does something");
+            for (a, b) in slow.weights[0].iter().zip(&fast.weights[0]) {
+                assert!(a.abs_diff(*b) <= 1, "{brush:?}: {a} {b}");
+            }
+            for (a, b) in slow.world_heights().iter().zip(fast.world_heights()) {
+                assert!((a - b).abs() < 0.05, "{brush:?} at {strength}: {a} {b}");
+            }
+        }
+        let raised = brushed(Brush::Raise, 0.01, 2, 240).world_heights()[32 * 65 + 31];
+        assert!(raised > 0.017, "0.01 a second for two seconds: {raised}");
+    }
+
     /// The terrain entities of `path` the scene saves, with their corners
     /// and tiles.
     fn scene_tiles(h: &mut Harness, path: &str) -> Vec<(Entity, Vec3, Option<crate::terrain::TerrainTile>)> {
@@ -939,7 +1051,14 @@ mod tests {
         let mut d = new_terrain("t.json");
         let i = 32 * 65 + 32;
         d.heights[i] = d.to_stored(10.0);
-        d.stroke(Brush::Smooth, 0, Vec2::splat(32.0), 4.0, 2.0, 0.5);
+        let settings = BrushSettings {
+            brush: Brush::Smooth,
+            layer: 0,
+            radius: 4.0,
+            strength: 2.0,
+        };
+        let mut held = Held::new(&d, 0);
+        d.stroke(&mut held, settings, Vec2::splat(32.0), 0.5);
         let after = d.world_heights()[i];
         assert!(after < 5.0 && after > 0.0, "{after}");
     }

@@ -14,7 +14,11 @@ opens on the right of the window. It shows the game as it runs:
   are slow frames).
 - **The selected entity**: each component it has. Reflected components are
   editable in place: drag numbers, tick booleans, type text (applied when
-  you press Enter or click away). **Remove** takes a component off,
+  you press Enter or click away). An unsigned number stops at 0. An empty
+  optional field and an empty list take a typed value (`3`, `gate`,
+  `{"x": 1}`). A list gets an item with **+ item** and loses one with **×**;
+  a short list of numbers has both in the right-click menu of its numbers.
+  **Remove** takes a component off,
   **Duplicate** copies the entity, **Despawn** removes it, **Look at**
   moves the camera to it. A
   yellow ring marks it in the world.
@@ -57,7 +61,7 @@ before unsaved changes are lost, open the game in
 | W, E, R | The move, rotate and scale gizmo |
 | Right or middle drag, wheel | Pan and zoom the camera |
 | Delete (or Backspace) | Despawn the selection, with what hangs off it |
-| Ctrl+D (⌘D) | Duplicate it, a little down and to the right |
+| Ctrl+D (⌘D) | Duplicate it, a little to the side |
 | Ctrl+Z (⌘Z) | Undo: moves, edits, added and removed components, spawns, despawns, parenting |
 | Ctrl+Shift+Z or Ctrl+Y | Redo what was undone (a new change drops it) |
 | Esc | Stop placing a prefab |
