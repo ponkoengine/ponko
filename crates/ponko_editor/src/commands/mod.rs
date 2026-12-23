@@ -122,6 +122,8 @@ pub fn handle_shortcuts(ctx: &egui::Context, editor: &mut Editor) {
     let typing = ctx.text_edit_focused();
     // Escape closes a menu and ends a drag before it means anything else.
     let busy = egui::Popup::is_any_open(ctx) || ctx.input(|i| i.pointer.any_down());
+    // Then files are selected, duplicated and deleted, not entities.
+    let files = editor.panel_has_keys();
     let mut pressed: Vec<&Command> = Vec::new();
     ctx.input_mut(|input| {
         // While the right button flies the camera, W, E and the like steer.
@@ -138,8 +140,7 @@ pub fn handle_shortcuts(ctx: &egui::Context, editor: &mut Editor) {
                 Key::A | Key::C | Key::V | Key::X | Key::Z | Key::Y | Key::Backspace
             );
             let ends = busy && keys.logical_key == Key::Escape;
-            // Files are selected, duplicated and deleted, not entities.
-            let files = editor.panel_has_keys() && (plain || edits || keys.logical_key == Key::D);
+            let files = files && (plain || edits || keys.logical_key == Key::D);
             if (typing && (plain || edits)) || (flying && plain) || ends || files {
                 continue;
             }
@@ -148,7 +149,7 @@ pub fn handle_shortcuts(ctx: &egui::Context, editor: &mut Editor) {
             }
         }
         // The system turns these three into events of their own.
-        if !typing && !editor.panel_has_keys() {
+        if !typing && !files {
             let mut paste = None;
             input.events.retain(|event| match event {
                 egui::Event::Copy => {

@@ -359,3 +359,25 @@ fn a_sound_file_in_memory_plays_and_shows_its_samples() {
         assert!(ctx.audio.load_sound_bytes(b"<html>".to_vec()).is_err());
     });
 }
+
+#[cfg(feature = "3d")]
+#[test]
+fn a_sound_with_a_place_is_saved_by_its_file() {
+    use ponko::d3::{AudioSettings, AudioSource};
+    use serde_json::json;
+    in_tick(|ctx| {
+        let wind = json!({ "sound": "coin_dash/sounds/win.ogg", "looping": true, "rolloff": "linear" });
+        let e = ctx.world.spawn((ponko::d3::Transform::default(),));
+        let error = ctx.world.set_json(e, "AudioSource3D", wind.clone()).unwrap_err();
+        assert!(error.to_string().contains("isn't loaded"), "{error}");
+        ctx.load_scene_assets(&json!({ "AudioSource3D": wind.clone() })).unwrap();
+        ctx.world.set_json(e, "AudioSource3D", wind).unwrap();
+        let saved = ctx.world.get_json(e, "AudioSource3D").unwrap();
+        assert_eq!(saved["sound"], "coin_dash/sounds/win.ogg");
+        assert_eq!((&saved["looping"], &saved["volume"]), (&json!(true), &json!(1.0)));
+        // One made in code has no name to save it by.
+        let beep = ctx.audio.create(1000, &[0.0; 100]);
+        ctx.world.insert(e, AudioSource::new(beep, AudioSettings::default()));
+        assert!(ctx.world.get_json(e, "AudioSource3D").is_err());
+    });
+}
