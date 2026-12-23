@@ -86,6 +86,33 @@ impl Audio {
         Ok(())
     }
 
+    /// Whether a browser game's sound plays on while its page is hidden:
+    /// the player switched to another tab, minimized the window or locked
+    /// the phone. By default (`false`) sound and music pause with the game
+    /// and go on from the same place when the page is shown. A music player
+    /// or an idle game may want `true`; no systems run meanwhile, so what
+    /// plays is what was playing. Desktop games play on in the background
+    /// either way, and iOS and Android always pause.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    ///     assert!(!ctx.audio.plays_while_hidden());
+    ///     ctx.audio.set_play_while_hidden(true);
+    ///     assert!(ctx.audio.plays_while_hidden());
+    /// });
+    /// ```
+    pub fn set_play_while_hidden(&mut self, play: bool) {
+        self.play_while_hidden = play;
+    }
+
+    /// Whether the sound plays on while the web page is hidden
+    /// ([`set_play_while_hidden`](Self::set_play_while_hidden)).
+    #[must_use]
+    pub fn plays_while_hidden(&self) -> bool {
+        self.play_while_hidden
+    }
+
     /// The category [`set_session_category`](Self::set_session_category)
     /// set: [`AudioSessionCategory::SoloAmbient`] until then.
     pub fn session_category(&self) -> AudioSessionCategory {

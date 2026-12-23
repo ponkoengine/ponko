@@ -150,6 +150,7 @@ build and drive; each file's first comment says how to build it.
 | Example | What it checks | Features |
 |---|---|---|
 | [web_smoke](web_smoke.rs) / [web_smoke_3d](web_smoke_3d.rs) | That a 2D or 3D web build starts and draws | – / `3d` |
+| [web_lifecycle](web_lifecycle.rs) | Hiding and showing the page, and sound the browser pauses | – |
 | [web_spectrum](web_spectrum.rs) | The sea's wave spectrum in the browser, as a benchmark | `3d` |
 | [web_threads](web_threads.rs) / [web_threads_warning](web_threads_warning.rs) | Web builds with threads, and their warning self-test | – |
 | [web_video](web_video.rs) | Video in the browser | `video` |
