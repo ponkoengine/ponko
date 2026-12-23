@@ -10281,6 +10281,72 @@ enum PonkoStatus ponko_ctx_ui_set_reduced_motion(struct PonkoCtx *ctx, uint64_t 
 
 enum PonkoStatus ponko_ctx_ui_reduced_motion(struct PonkoCtx *ctx, uint64_t target, bool *out_on);
 
+enum PonkoStatus ponko_ctx_ui_open(struct PonkoCtx *ctx,
+                                   uint64_t target,
+                                   const char *path,
+                                   uint32_t mode,
+                                   uint64_t *out_screen);
+
+enum PonkoStatus ponko_ctx_ui_open_hud(struct PonkoCtx *ctx,
+                                       uint64_t target,
+                                       const char *path,
+                                       uint64_t *out_screen);
+
+enum PonkoStatus ponko_ctx_ui_add_file(struct PonkoCtx *ctx,
+                                       uint64_t target,
+                                       uint64_t parent,
+                                       const char *path,
+                                       uint64_t *out_screen);
+
+enum PonkoStatus ponko_ctx_ui_file_screen(struct PonkoCtx *ctx,
+                                          uint64_t target,
+                                          const char *path,
+                                          uint64_t *out_screen);
+
+enum PonkoStatus ponko_ctx_ui_close(struct PonkoCtx *ctx, uint64_t target, uint64_t screen);
+
+enum PonkoStatus ponko_ctx_ui_find_in(struct PonkoCtx *ctx,
+                                      uint64_t target,
+                                      uint64_t screen,
+                                      const char *name,
+                                      uint64_t *out_id);
+
+enum PonkoStatus ponko_ctx_ui_set_value_text(struct PonkoCtx *ctx,
+                                             uint64_t target,
+                                             uint64_t screen,
+                                             const char *name,
+                                             const char *value);
+
+enum PonkoStatus ponko_ctx_ui_set_value_int(struct PonkoCtx *ctx,
+                                            uint64_t target,
+                                            uint64_t screen,
+                                            const char *name,
+                                            int64_t value);
+
+enum PonkoStatus ponko_ctx_ui_set_value_number(struct PonkoCtx *ctx,
+                                               uint64_t target,
+                                               uint64_t screen,
+                                               const char *name,
+                                               double value);
+
+enum PonkoStatus ponko_ctx_ui_set_value_flag(struct PonkoCtx *ctx,
+                                             uint64_t target,
+                                             uint64_t screen,
+                                             const char *name,
+                                             bool value);
+
+enum PonkoStatus ponko_ctx_ui_set_value_color(struct PonkoCtx *ctx,
+                                              uint64_t target,
+                                              uint64_t screen,
+                                              const char *name,
+                                              struct PonkoColor value);
+
+enum PonkoStatus ponko_ctx_ui_set_value_texture(struct PonkoCtx *ctx,
+                                                uint64_t target,
+                                                uint64_t screen,
+                                                const char *name,
+                                                struct PonkoTexture value);
+
 enum PonkoStatus ponko_ctx_ui_set_focus(struct PonkoCtx *ctx, uint64_t target, uint64_t id);
 
 enum PonkoStatus ponko_ctx_ui_clear_focus(struct PonkoCtx *ctx, uint64_t target);

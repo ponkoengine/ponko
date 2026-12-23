@@ -438,6 +438,28 @@ impl Ui {
         self.hide_hud(screen);
     }
 
+    /// The screen, HUD or part of one made from file `path`, if there is one;
+    /// of several the one opened last. For the systems that drive a screen
+    /// that others open, such as
+    /// [`Game::state_screen_file`](crate::Game::state_screen_file).
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn system(ctx: &mut Ctx) {
+    /// if let Some(pause) = ctx.ui.file_screen("ui/pause.json")
+    ///     && ctx.ui.action(pause, "quit")
+    /// {
+    ///     ctx.quit();
+    /// }
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn file_screen(&self, path: &str) -> Option<UiId> {
+        let open = self.files.open.iter().rev();
+        open.filter(|f| f.path == path)
+            .map(|f| f.root)
+            .find(|&root| self.node(root).is_some())
+    }
+
     /// Gives a value to a screen from a file: every place in the file that
     /// says `{name}` shows it, a text, a bar, whether something is shown. A
     /// text, a number, `true` or `false`, a [`Color`] or a [`Texture`].
@@ -659,6 +681,10 @@ impl Ui {
             std::mem::swap(&mut self.files.open[m.at].built, &mut m.new);
             self.dress(m.at, index, before.as_ref());
             std::mem::swap(&mut self.files.open[m.at].built, &mut m.new);
+        } else if parent.is_some_and(|p| p.moved) {
+            std::mem::swap(&mut self.files.open[m.at].built, &mut m.new);
+            self.dress_place(m.at, index);
+            std::mem::swap(&mut self.files.open[m.at].built, &mut m.new);
         }
         let panes = (node.kind == Kind::Split).then(|| self.panes(id)).flatten();
         let fixed = matches!(node.kind, Kind::Tabs | Kind::RadioGroup);
@@ -672,7 +698,16 @@ impl Ui {
                 _ => inner,
             };
             let old = m.match_child(child, &old_children, nth, fixed);
-            let i = self.make_node(m, child, Some(Place { id: place, fixed }), old);
+            let i = self.make_node(
+                m,
+                child,
+                Some(Place {
+                    id: place,
+                    fixed,
+                    moved: !same,
+                }),
+                old,
+            );
             wanted.push(m.new[i].id);
             made.push(i);
         }
@@ -1112,7 +1147,21 @@ impl Ui {
             .flatten();
         let root = index == 0;
         let detached = root && self.parent(id).is_none();
-        let layout = self.file_layout(b, root, detached, picture.map(|p| p.size()));
+        let mut layout = self.file_layout(b, root, detached, picture.map(|p| p.size()));
+        // A number is a promise, and what scrolls is as long as it is: only
+        // the rest gives way when there is too little room.
+        if let Some(parent) = self.parent(id).and_then(|p| self.node(p)) {
+            let across = self.tree.style(parent.layout).is_ok_and(|s| {
+                matches!(
+                    s.flex_direction,
+                    taffy::FlexDirection::Row | taffy::FlexDirection::RowReverse
+                )
+            });
+            let along = if across { "width" } else { "height" };
+            if parent.widget == UiWidget::Scroll || b.node.layout.get(along).is_some_and(Value::is_number) {
+                layout.style.flex_shrink = 0.0;
+            }
+        }
         self.set_layout(id, if shown { layout } else { layout.hidden() });
     }
 
@@ -1307,8 +1356,18 @@ impl Ui {
             let (enabled, value, selected) = (says("enabled"), says("value"), says("selected"));
             let wrong = b.wrong_kind(&file.values[slot]);
             if enabled && let Some(on) = file.flag(&b.node, "enabled") {
-                let id = b.id;
+                let (id, root, just_open) = (b.id, file.root, file.up <= 1);
                 self.set_enabled(id, on);
+                // The screen opened on it, before it was told that it can
+                // be used.
+                if on
+                    && just_open
+                    && self.focus.is_none()
+                    && self.top_screen() == Some(root)
+                    && self.node(id).is_some_and(|n| n.initial_focus)
+                {
+                    self.set_focus(id);
+                }
             }
             if value {
                 self.dress_value(at, index);
@@ -1397,7 +1456,7 @@ impl Ui {
 
     // ---- the frame ----------------------------------------------------------
 
-    /// The end of a frame: closed screens go, and what was never set or has
+    /// The start of a frame: closed screens go, and what was never set or has
     /// no place is told.
     pub(super) fn files_frame(&mut self) {
         let mut at = 0;
@@ -1539,6 +1598,8 @@ struct Place {
     id: UiId,
     /// It was made for this place and stays in it: a tab.
     fixed: bool,
+    /// The parent was laid out anew.
+    moved: bool,
 }
 
 struct Making<'a> {

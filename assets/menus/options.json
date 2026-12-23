@@ -1,0 +1,50 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "examples": { "speed": 0.4, "size": 1, "trails": true },
+  "root": {
+    "kind": "panel",
+    "layout": { "width": 440, "gap": 14 },
+    "children": [
+      { "kind": "title", "text": "Options" },
+      {
+        "kind": "grid",
+        "layout": { "columns": [1, 2], "align": "center" },
+        "children": [
+          { "kind": "label", "text": "Speed" },
+          {
+            "kind": "slider",
+            "name": "speed",
+            "action": "speed",
+            "value": "{speed}",
+            "accessible_name": "Speed"
+          },
+          { "kind": "label", "text": "Text size" },
+          {
+            "kind": "dropdown",
+            "name": "size",
+            "action": "size",
+            "items": ["Small", "Normal", "Large"],
+            "selected": "{size}",
+            "accessible_name": "Text size"
+          },
+          { "kind": "label", "text": "Trails" },
+          {
+            "kind": "toggle",
+            "name": "trails",
+            "action": "trails",
+            "value": "{trails}",
+            "accessible_name": "Trails"
+          }
+        ]
+      },
+      {
+        "kind": "row",
+        "layout": { "spread": "end" },
+        "children": [
+          { "kind": "button", "text": "Done", "style": "primary", "closes_screen": true, "layout": { "min_width": 110 } }
+        ]
+      }
+    ]
+  }
+}

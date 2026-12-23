@@ -41,7 +41,12 @@ impl Drop for Folder {
 }
 
 fn file(root: &str) -> String {
-    format!("{{ \"format\": \"ponko-ui\", \"version\": 1,\n\"root\": {root} }}")
+    let focus = if root.contains("\"buy\"") {
+        "\"focus\": \"buy\", "
+    } else {
+        ""
+    };
+    format!("{{ \"format\": \"ponko-ui\", \"version\": 1, {focus}\n\"root\": {root} }}")
 }
 
 fn frame(ui: &mut Ui, input: UiInput) {
@@ -120,7 +125,11 @@ fn it_is_used_with_the_keyboard_and_closes_as_any_screen() {
     let shop = ui.open(&path, ScreenMode::Modal);
     ui.set(shop, "can_buy", true);
     still(&mut ui);
-    assert_eq!(ui.focus(), ui.find_in(shop, "buy"), "the first that can be used");
+    assert_eq!(
+        ui.focus(),
+        ui.find_in(shop, "buy"),
+        "it opens on the button the file says"
+    );
     frame(
         &mut ui,
         UiInput {
@@ -316,6 +325,7 @@ fn a_saved_file_changes_the_screen_and_keeps_what_the_player_did() {
     let mut form = None;
     Game::new("ui files", 800, 600)
         .hot_reload(true)
+        .headless_frames(true)
         .headless_frame_duration(common::reload::FRAME)
         .sim_system(move |ctx: &mut Ctx| {
             let tick = ctx.time.sim_tick();
@@ -402,6 +412,7 @@ fn every_kind_of_node_is_made_and_made_again() {
     let (mut opened, mut face) = (None, None);
     Game::new("ui files", 800, 600)
         .hot_reload(true)
+        .headless_frames(true)
         .headless_frame_duration(common::reload::FRAME)
         .sim_system(move |ctx: &mut Ctx| {
             let tick = ctx.time.sim_tick();

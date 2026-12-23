@@ -135,6 +135,7 @@ mod types;
 mod ui_access;
 mod ui_animation;
 pub use ui_animation::*;
+mod ui_files;
 mod ui_focus_hud;
 mod ui_navigation;
 mod ui_panel3d;

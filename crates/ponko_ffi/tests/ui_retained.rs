@@ -1417,3 +1417,64 @@ unsafe fn a_named_neighbor_is_kept_until_it_is_taken_back(ctx: Ctx) {
 fn a_named_neighbor_survives_until_taken_back() {
     run(a_named_neighbor_is_kept_until_it_is_taken_back);
 }
+
+unsafe fn a_menu_from_a_file_is_opened_filled_and_closed(ctx: Ctx) {
+    unsafe {
+        const UI: u64 = PONKO_UI_SCREEN;
+        let file = std::env::temp_dir().join(format!("ponko-ffi-menu-{}.json", std::process::id()));
+        std::fs::write(
+            &file,
+            r#"{ "format": "ponko-ui", "version": 1, "root": { "kind": "panel", "children": [
+                { "kind": "label", "name": "purse", "text": "{who}: {coins}, {left:1}" },
+                { "kind": "button", "name": "buy", "text": "Buy", "enabled": "{rich}" }
+            ] } }"#,
+        )
+        .unwrap();
+        let path = std::ffi::CString::new(file.to_str().unwrap()).unwrap();
+        let (mut menu, mut purse, mut buy, mut found) = (0, 0, 0, 0);
+        assert_eq!(ponko_ctx_ui_open(ctx, UI, path.as_ptr(), 1, &mut menu), PONKO_OK);
+        assert_eq!(
+            ponko_ctx_ui_open(ctx, UI, path.as_ptr(), 9, &mut found),
+            PONKO_INVALID_ARGUMENT
+        );
+        assert_eq!(ponko_ctx_ui_file_screen(ctx, UI, path.as_ptr(), &mut found), PONKO_OK);
+        assert_eq!(found, menu);
+        assert_eq!(ponko_ctx_ui_top_screen(ctx, UI, &mut found), PONKO_OK);
+        assert_eq!(found, menu);
+        assert_eq!(
+            ponko_ctx_ui_find_in(ctx, UI, menu, c"purse".as_ptr(), &mut purse),
+            PONKO_OK
+        );
+        assert_eq!(ponko_ctx_ui_find_in(ctx, UI, menu, c"buy".as_ptr(), &mut buy), PONKO_OK);
+        assert_eq!(
+            ponko_ctx_ui_find_in(ctx, UI, menu, c"sell".as_ptr(), &mut found),
+            PONKO_OK
+        );
+        assert_eq!(found, PONKO_UI_NONE);
+        assert_eq!(
+            ponko_ctx_ui_set_value_text(ctx, UI, menu, c"who".as_ptr(), c"Ana".as_ptr()),
+            PONKO_OK
+        );
+        assert_eq!(
+            ponko_ctx_ui_set_value_int(ctx, UI, menu, c"coins".as_ptr(), 12),
+            PONKO_OK
+        );
+        assert_eq!(
+            ponko_ctx_ui_set_value_number(ctx, UI, menu, c"left".as_ptr(), 2.5),
+            PONKO_OK
+        );
+        assert_eq!(
+            ponko_ctx_ui_set_value_flag(ctx, UI, menu, c"rich".as_ptr(), true),
+            PONKO_OK
+        );
+        assert_eq!(text_of(ctx, purse), "Ana: 12, 2.5");
+        assert_eq!(ponko_ctx_ui_close(ctx, UI, menu), PONKO_OK);
+        assert_eq!(ponko_ctx_ui_file_screen(ctx, UI, path.as_ptr(), &mut found), PONKO_OK);
+        assert_eq!(found, PONKO_UI_NONE);
+        let _ = std::fs::remove_file(&file);
+    }
+}
+#[test]
+fn a_menu_comes_from_a_file() {
+    run(a_menu_from_a_file_is_opened_filled_and_closed);
+}

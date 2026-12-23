@@ -2657,6 +2657,7 @@ impl Ui {
         if !again {
             self.closed.clear();
             self.consumed = false;
+            self.files_frame();
         }
         self.pointer = input.pointer;
         self.widgets.advance(if again { 0.0 } else { input.dt });
@@ -2864,7 +2865,6 @@ impl Ui {
         self.apply_composition(input);
         self.frame_widgets();
         self.frame_data_widgets(input);
-        self.files_frame();
     }
     /// Scrolls what the focused node is in until it shows.
     pub(super) fn reveal_focus(&mut self) {
