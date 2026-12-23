@@ -745,6 +745,9 @@ pub struct Physics3D {
     /// the collisions they end during the step, by collider. Empty between
     /// steps.
     dropped: Vec<(rp::ColliderHandle, Entity)>,
+    /// The forces and torques that hold for the next step only (water's
+    /// lift), as rapier keeps the ones it's given.
+    held: Vec<(Entity, Vec3, Vec3)>,
     /// The world's change tick when the last step looked at the bodies'
     /// components: the next step visits only what changed since (see
     /// `sync_into`). `None`: visit every entity (the first step, after a
@@ -913,6 +916,7 @@ impl Physics3D {
             links: LinkTable::default(),
             gone: Vec::new(),
             dropped: Vec::new(),
+            held: Vec::new(),
             changes_seen: None,
             touched: Vec::new(),
             moving: Vec::new(),
@@ -1134,6 +1138,37 @@ impl Physics3D {
         })
     }
 
+    /// Holds a body with `force` at its centre of mass and `torque` for the
+    /// next step, spread over it like gravity: a force that carries the
+    /// body's weight leaves it exactly at rest, where an impulse up front
+    /// would leave it reading a small fall speed.
+    pub(crate) fn hold(&mut self, e: Entity, force: Vec3, torque: Vec3) {
+        if !self.paused {
+            self.held.push((e, force, torque));
+        }
+    }
+
+    /// Gives the bodies the forces of [`hold`](Self::hold) (`on`), or takes
+    /// them back after the step.
+    fn held_forces(&mut self, on: bool) {
+        for &(e, force, torque) in &self.held {
+            let Some(link) = self.links.get(e) else { continue };
+            let Some(body) = self.world.bodies.get_mut(link.body).filter(|b| b.is_dynamic()) else {
+                continue;
+            };
+            if on {
+                body.add_force(to_rp(force), true);
+                body.add_torque(to_rp(torque), true);
+            } else {
+                body.reset_forces(false);
+                body.reset_torques(false);
+            }
+        }
+        if !on {
+            self.held.clear();
+        }
+    }
+
     /// Pushes `e`'s body with `impulse` if it is a dynamic one, and notes the
     /// speed that gave it.
     fn push(&mut self, e: Entity, impulse: impl FnOnce(&mut rp::RigidBody)) -> bool {
@@ -1172,6 +1207,22 @@ impl Physics3D {
     pub fn mass(&self, e: Entity) -> Option<f32> {
         let link = self.link(e)?;
         self.world.bodies.get(link.body).map(|b| b.mass())
+    }
+
+    /// What the water needs to know about `e`'s body, `scale` being its
+    /// entity's.
+    pub(crate) fn floating(&self, e: Entity, scale: Vec3) -> Option<crate::water::Floating> {
+        let body = self.world.bodies.get(self.link(e)?.body)?;
+        let properties = &body.mass_properties().local_mprops;
+        Some(crate::water::Floating {
+            position: self.position(e)?,
+            rotation: self.rotation(e)?,
+            scale: if scale.is_finite() { scale } else { Vec3::ONE },
+            center: from_rp(body.center_of_mass()),
+            inv_mass: if body.is_dynamic() { properties.inv_mass } else { 0.0 },
+            inv_inertia: from_rp(properties.inv_principal_inertia).max_element(),
+            gravity_scale: body.gravity_scale(),
+        })
     }
 
     /// A body's center of mass in the world, as of the last physics step
@@ -2102,6 +2153,7 @@ fn step(physics: &mut Physics3D, world: &mut World, events: &mut Events, dt: f32
         crate::profile_scope!("physics3d/vehicles");
         vehicle::step_vehicles(physics, world, dt);
     }
+    physics.held_forces(true);
     let hooks = contacts::Hooks {
         table: &physics.contact_table,
         custom: physics.contact_hook.as_deref(),
@@ -2110,6 +2162,7 @@ fn step(physics: &mut Physics3D, world: &mut World, events: &mut Events, dt: f32
         crate::profile_scope!("physics3d/simulate");
         physics.world.step_with_events(&hooks, &physics.collector);
     }
+    physics.held_forces(false);
     if physics.uses_dominance() {
         dominance::transfer_velocity(physics, dt);
     }
