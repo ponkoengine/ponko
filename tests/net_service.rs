@@ -199,6 +199,7 @@ fn unread_events_are_reported_as_a_message_error_and_cleared_once_drained() {
         blocked: bool,
         cleared: bool,
         messages: u32,
+        sender: Option<PeerId>,
     }
     let world = Game::new("host", 1, 1)
         .messages(host)
@@ -224,8 +225,9 @@ fn unread_events_are_reported_as_a_message_error_and_cleared_once_drained() {
             seen.cleared |= seen.blocked && !blocked;
             seen.blocked |= blocked;
             seen.messages += read;
-            if seen.messages == 6000 {
-                let peer = peer.expect("the sender");
+            seen.sender = seen.sender.or(peer);
+            if seen.messages == 6000 && seen.cleared {
+                let peer = seen.sender.expect("the sender");
                 ctx.net.messages.as_mut().unwrap().disconnect(peer).unwrap();
                 ctx.quit();
             }

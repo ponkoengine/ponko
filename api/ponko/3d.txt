@@ -6856,6 +6856,7 @@ pub ponko::net::MessageStats::bytes_received: u64
 pub ponko::net::MessageStats::bytes_sent: u64
 pub ponko::net::MessageStats::packets_received: u64
 pub ponko::net::MessageStats::packets_sent: u64
+pub ponko::net::MessageStats::send_errors: u64
 impl core::clone::Clone for ponko::net::MessageStats
 pub fn ponko::net::MessageStats::clone(&self) -> Self
 impl core::cmp::Eq for ponko::net::MessageStats

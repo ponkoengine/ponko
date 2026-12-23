@@ -126,8 +126,10 @@ pub struct Networking {
 impl Networking {
     /// Why the engine's last poll of [`messages`](Self::messages) failed, or
     /// `None` if it worked (or there is no endpoint). A socket error, or
-    /// `WouldBlock` when thousands of events were left unread: drain
-    /// [`NetMessages::events`] every frame. The next poll that works clears it.
+    /// `WouldBlock` while thousands of messages wait unread: read
+    /// [`NetMessages::events`] every frame. The other peers are served either
+    /// way, and the next poll without an error clears it.
+    /// [`Game::run_server`](crate::game::Game::run_server) logs it.
     ///
     /// ```
     /// # use ponko::net::*;
