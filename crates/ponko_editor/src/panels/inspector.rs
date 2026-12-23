@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::time::{Duration, Instant};
 
 use eframe::egui::{
     self, Align, Align2, CornerRadius, CursorIcon, Frame, Layout, Margin, Popup, Rect, Response, RichText, ScrollArea,
@@ -64,6 +65,8 @@ struct Shown {
     /// The engine draws a change a frame after it was made, and may refuse
     /// it then.
     settled: bool,
+    /// When it was read last, and how long that took.
+    took: Option<(Instant, Duration)>,
     sections: Vec<Section>,
     /// Components only some of the selected have, and how many do.
     some: Vec<(String, usize)>,
@@ -847,6 +850,17 @@ impl Shown {
         if same && self.settled {
             return;
         }
+        // Thousands that are being dragged are read now and then, so that
+        // the drag stays smooth.
+        let still_the_same = self.made.as_ref().is_some_and(|made| made.ids == now.ids);
+        if let Some((at, took)) = self.took.filter(|_| still_the_same) {
+            let rest = (took * 10).saturating_sub(at.elapsed());
+            if took > Duration::from_millis(2) && !rest.is_zero() {
+                editor.ctx.request_repaint_after(rest);
+                return;
+            }
+        }
+        let begun = Instant::now();
         self.settled = same;
         let ids = now.ids.clone();
         let world = now.world_place;
@@ -894,6 +908,7 @@ impl Shown {
             .into_iter()
             .map(|name| Section::read(&editor.catalog, level, &ids, id, name, world))
             .collect();
+        self.took = Some((Instant::now(), begun.elapsed()));
     }
 }
 

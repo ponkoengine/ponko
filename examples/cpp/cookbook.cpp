@@ -471,6 +471,16 @@ static void messages_are_said_and_replaced() {
         .sim_system([&](ponko::ctx& ctx) { said = ctx.toast_count(); }, "count")
         .run_headless(3);
     check(said == 3, "toast: three messages, the wood counted once");
+
+    ponko::game("toast_key", 640, 480)
+        .sim_system([&](ponko::ctx& ctx) {
+            ctx.toast_key("shop.no_money");
+            ctx.toast_key("shop.costs", {ponko::arg("price", 40)});
+            ctx.toast_key("shop.costs", {ponko::arg("price", 60)});
+            said = ctx.toast_count();
+        }, "say")
+        .run_headless(5);
+    check(said == 3, "toast: a key counts with the same values, not with others");
 }
 
 // ---- Time ---------------------------------------------------------------------------

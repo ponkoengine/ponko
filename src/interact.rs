@@ -578,6 +578,7 @@ fn sees(ctx: &Ctx, state: &mut Interact, user: Entity, stance: &Stance, to: &Can
         return true;
     }
     // Lines end a little before the thing: it may hang on a wall.
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
     const SHORT: f32 = 0.95;
     #[cfg(feature = "physics3d")]
     if stance.deep {

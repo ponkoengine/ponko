@@ -41,6 +41,9 @@ The rest of this page is for people who work on it.
 | `places.rs`, `shapes.rs` | Where an entity is and what can be seen of it: a model's triangles, an image's pixels |
 | `level_view.rs`, `view.rs` | The view of a level and its camera |
 | `overlay.rs`, `marks.rs`, `options.rs` | What floats over the view; icons of lights and the like; what is shown |
+| `tools/transform.rs`, `gizmo.rs`, `handles.rs` | The tool that moves, turns and scales; the maths of its handles for 2D and 3D; how they are drawn and hit |
+| `tools/drag.rs`, `motion.rs`, `typed.rs`, `guides.rs` | A drag from start to end: how far, along what, in which steps, typed or as far as something else reaches |
+| `tools/arrange.rs`, `nudge.rs` | Lining up and spacing out; the arrow keys |
 | `entities.rs` | Adding, deleting, copying, grouping; the presets of the Add menu |
 | `schema.rs` | `Catalog`: which components there are, their JSON Schemas and defaults |
 | `project.rs` | The open project, its assets, new projects from templates |
@@ -110,10 +113,10 @@ palette, shortcuts and `widgets::command_button` find it by its id.
 
 ```rust,ignore
 inventory::submit! {
-    Command::new("entity.drop", "Drop to Ground", icons::ARROW_DOWN, |editor| drop(editor))
+    Command::new("entity.spin", "Turn Around", icons::ARROW_CLOCKWISE, |editor| turn_around(editor))
         .menu(Menu::Entity, 40)
-        .keys(Modifiers::NONE, Key::End)
-        .when(|editor| editor.level().is_some_and(|l| !l.selection.is_empty()))
+        .keys(Modifiers::SHIFT, Key::R)
+        .when(has_selection)
 }
 ```
 

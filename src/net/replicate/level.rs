@@ -73,9 +73,16 @@ pub(super) struct Level {
     loading: bool,
 }
 
+impl Level {
+    /// The level everybody plays, if there is one.
+    pub(super) fn shared_path(&self) -> Option<&str> {
+        (!self.path.is_empty()).then_some(&self.path)
+    }
+}
+
 /// A level's file, whatever its line ends, and the ids of the `things`
 /// shared in it, which its prefabs may add to: both sides must have the same.
-fn hash_of(text: &str, things: &[Entity]) -> u64 {
+pub(super) fn hash_of(text: &str, things: &[Entity]) -> u64 {
     let mut h = Fnv::new();
     for e in things {
         h.u64(e.to_bits());
@@ -93,7 +100,7 @@ fn is_plain(path: &str) -> bool {
 
 /// What the level's file marks as shared, in an order every machine agrees
 /// on: entities keep their ids from the file.
-fn shared_things(world: &mut World) -> Vec<Entity> {
+pub(super) fn shared_things(world: &mut World) -> Vec<Entity> {
     let mut things = Vec::new();
     world
         .query::<(Entity, &Shared)>()
@@ -264,7 +271,8 @@ impl Inner {
         self.looks.arrived.extend(things);
     }
 
-    fn new_level(&mut self, path: &str, hash: u64) {
+    pub(super) fn new_level(&mut self, path: &str, hash: u64) {
+        self.returning = super::saved::Returning::default();
         let wait = match self.level_start {
             LevelStart::AtOnce => 0.0,
             LevelStart::WhenAllReady(seconds) => f64::from(seconds.max(0.0)),

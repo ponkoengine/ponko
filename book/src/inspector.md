@@ -25,6 +25,8 @@ opens on the right of the window. It shows the game as it runs:
 - **Entities**: every entity, with its components. Pick a component under
   **With** to list only entities that have it. Click a row to select it, or
   press **Pick** and then click a unit in the world.
+- **Why don't they touch?**, with two entities selected: what keeps their
+  colliders apart, in words ([`why_no_contact`](physics.md#why-dont-they-touch)).
 - **Resources**: reflected resources, editable the same way.
 - **Systems**: each system's average time per frame, slowest bars longest.
   Sim systems are marked `(sim)`.
@@ -33,6 +35,9 @@ opens on the right of the window. It shows the game as it runs:
   a backend that writes no timestamps for it) says "not timed" instead of
   0 ms; see [which passes can be timed](performance.md#which-passes-can-be-timed).
   In the editor it's under **Performance**.
+- **Collision layers** (with physics): a checkbox for every pair of the game's
+  [layers](physics.md#collision-layers). A tick acts on the running game at
+  once; **Copy as code** gives the table to paste into the game.
 - **Debug drawing**: [debug drawing](debug-draw.md) on or off with how
   much it shows, each built-in view (colliders, navmesh, bounds, lights,
   hierarchy), how far the colliders view draws mesh triangles, and every

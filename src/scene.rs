@@ -226,6 +226,24 @@ impl Ctx {
         Ok(())
     }
 
+    /// The level `assets/<path>` as its file has it, in a world beside the
+    /// game's, and the file's text.
+    pub(crate) fn level_beside(&mut self, path: &str) -> Result<(ponko_ecs::World, String), crate::error::Error> {
+        let in_scene = |e: Error| e.context(path).with_path(path);
+        let (_, text) = self.assets.read_text(path)?;
+        let scene: Value = serde_json::from_str(&text)
+            .map_err(|e| crate::error::json_syntax(&text, &e).context(path).with_path(path))?;
+        let level = self.expand_level(&scene).map_err(in_scene)?;
+        let save = crate::reflect::migrate_save(&self.world, &level.world).map_err(|e| in_scene(e.into()))?;
+        self.load_scene_assets(&save).map_err(in_scene)?;
+        let mut world = crate::reflect::scratch(&self.world);
+        world
+            .load(&save)
+            .map_err(|e| in_scene(crate::reflect::locate_load_error(&self.world, &save, e)))?;
+        crate::hierarchy::settle(&mut world);
+        Ok((world, text))
+    }
+
     /// Says, once each, that `file` changes parts its prefabs don't have.
     fn report_missing(&mut self, file: &str, missing: Vec<String>) {
         for what in missing {

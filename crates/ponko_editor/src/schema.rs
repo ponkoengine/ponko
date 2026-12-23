@@ -1,7 +1,7 @@
 //! What components there are, and the shape of each: the engine's own, and
 //! the game's once it told us (`project.rs` runs it for the list).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 use serde_json::{Map, Value, json};
 
@@ -52,7 +52,9 @@ pub const INTERNAL: [&str; 9] = [
 
 impl Catalog {
     /// Adds the components of a list as `ponko::reflect::component_list`
-    /// makes it. The engine's are added first; the game's list repeats them.
+    /// makes it. The engine's are added first; the game's list repeats them,
+    /// with what only the game knows in their schemas, such as the names of
+    /// its collision layers.
     pub fn add(&mut self, list: &Value, from_game: bool) {
         self.version += 1;
         let of = |kind: &str| list[kind].as_array().cloned().unwrap_or_default();
@@ -74,7 +76,14 @@ impl Catalog {
             } else {
                 &mut self.resources
             };
-            to.entry(name.to_string()).or_insert(component);
+            match to.entry(component.name.clone()) {
+                Entry::Vacant(free) => drop(free.insert(component)),
+                Entry::Occupied(mut engine) => {
+                    if component.schema.is_some() {
+                        engine.get_mut().schema = component.schema;
+                    }
+                }
+            }
         }
     }
 
@@ -278,12 +287,38 @@ mod tests {
             .iter()
             .map(|c| c["name"].as_str().unwrap());
         let (some, all): (Vec<&str>, Vec<&str>) = names.partition(|name| ponko::reflect::feature_of(name).is_some());
-        println!("with a feature: {some:?}\nin every engine: {all:?}");
         assert!(some.contains(&"Collider") && some.contains(&"Transform3D"));
-        let forgotten: Vec<&&str> = all.iter().filter(|name| name.ends_with("3D")).collect();
+        // What an engine without features has.
+        const EVERY: [&str; 23] = [
+            "Animation",
+            "Attached",
+            "Blackboard",
+            "Brain",
+            "CameraTarget",
+            "Children",
+            "DirectionalLight2D",
+            "Disabled",
+            "EntityName",
+            "Hidden",
+            "Occluder2D",
+            "ParticleEmitter2D",
+            "PointLight2D",
+            "PrefabInstance",
+            "PrefabParts",
+            "RenderLayers",
+            "SaveRegion",
+            "Shared",
+            "Skeleton2D",
+            "SmoothMotion",
+            "SpotLight2D",
+            "Sprite",
+            "Transform2D",
+        ];
+        let forgotten: Vec<&&str> = all.iter().filter(|name| !EVERY.contains(name)).collect();
         assert!(
             forgotten.is_empty(),
-            "add these to FEATURE_COMPONENTS of the engine: {forgotten:?}"
+            "new components: say which feature has them, in FEATURE_COMPONENTS of the engine, or add them here if \
+             every engine has them: {forgotten:?}"
         );
     }
 
@@ -302,6 +337,18 @@ mod tests {
         assert_eq!(filled, json!({ "speed": 2.0, "feet": { "left": 5, "right": 1 } }));
         catalog.forget_game();
         assert!(catalog.get("Sprite").is_some());
+    }
+
+    #[test]
+    fn what_only_the_game_knows_is_in_the_engines_schemas() {
+        let layer = |names: &[&str]| json!({ "type": "string", "format": "collision-layer", "enum": names });
+        let list = |names: &[&str]| json!({ "components": [{ "name": "Collider", "schema": layer(names) }] });
+        let mut catalog = Catalog::default();
+        catalog.add(&list(&["default"]), false);
+        catalog.add(&list(&["default", "bullet"]), true);
+        let collider = catalog.get("Collider").unwrap();
+        assert_eq!(collider.schema, Some(layer(&["default", "bullet"])));
+        assert!(!collider.from_game, "still the engine's");
     }
 
     #[test]

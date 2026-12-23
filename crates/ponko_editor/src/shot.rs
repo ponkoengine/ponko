@@ -4,7 +4,8 @@
 //!
 //! Steps are separated by `;`: `select:Crab`, `run:edit.duplicate`,
 //! `add:Collider` (or `add:*` for every component),
-//! `type:grid`, `key:F`, `hold:shift alt` (and `hold:` for none),
+//! `type:grid`, `key:F`, `down:V` and `up:V`, `hold:shift alt` (and `hold:`
+//! for none),
 //! `click:800,300`, `double:800,300`, `right:800,300`, `move:800,300`,
 //! `drag:10,10>200,90` (or `press` and `release` to stay in the middle),
 //! `wait` (until everything is loaded), `sleep:1.5`, `until:playing`,
@@ -13,7 +14,8 @@
 //! down what closing the window would, for the next picture).
 //!
 //! `bench:still` (or `pan`, `zoom`, `hover`, `drag:10,10>200,90`) says how
-//! long a frame takes, and `idle` whether a still window asks for frames.
+//! long a frame takes, `idle` whether a still window asks for frames, and
+//! `where` what undo would take back and where the selection is.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -29,6 +31,7 @@ use crate::palette::Palette;
 use crate::settings::Settings;
 use crate::stage::Gpu;
 use crate::theme::{self, Mode};
+use crate::transform;
 use crate::view::Kind;
 
 pub struct Options {
@@ -210,6 +213,23 @@ impl Studio {
                 };
                 for name in names.iter().filter(|name| !internal(name)) {
                     crate::palette::add_component(editor, name);
+                }
+            }
+            "down" | "up" => self.events.push(Event::Key {
+                key: egui::Key::from_name(with).ok_or_else(|| format!("no key {with}"))?,
+                physical_key: None,
+                pressed: what == "down",
+                repeat: false,
+                modifiers: self.modifiers,
+            }),
+            "where" => {
+                let level = editor.level().ok_or("no level is open")?;
+                println!("undo: {}", level.doc.undo_label().unwrap_or("nothing"));
+                for &id in level.selection.ids().iter().take(20) {
+                    let flat = transform::world_2d(&level.doc, id).map(|at| transform::write_2d(&at));
+                    let solid = transform::world_3d(&level.doc, id).map(|at| transform::write_3d(&at));
+                    let at = flat.or(solid).unwrap_or_default();
+                    println!("{id} {}: {at}", level.doc.label(id));
                 }
             }
             "hold" => {
