@@ -496,6 +496,45 @@ fn events_up_to_the_exit_time_come_before_the_next_states() {
 }
 
 #[test]
+fn an_interrupted_crossfade_starts_from_the_mix_and_parts_change_over_half_way() {
+    let mut data = arm();
+    let hand = data.add_slot("grip", 1);
+    for name in ["open", "fist"] {
+        data.add_attachment(hand, name, SpritePart::new(pixel()));
+    }
+    for (name, angle, part) in [("idle", 0.0, "open"), ("run", 1.0, "fist"), ("jump", 0.2, "open")] {
+        let mut slot = SlotTrack::new(hand);
+        slot.attachment = vec![Keyframe::new(0.0, Some(part.into()))];
+        data.add_clip(
+            Clip::new(name, 1.0)
+                .with_bone_track(rotate(1, vec![Keyframe::new(0.0, angle)]))
+                .with_slot_track(slot),
+        );
+    }
+    let mut s = Skeleton::new(Arc::new(data));
+    s.play("idle");
+    s.update(0.1);
+    s.crossfade("run", 1.0);
+    s.update(0.4);
+    near(s.bone_pose(1).rotation, 0.4);
+    assert_eq!(s.attachment(hand), Some("open"), "mostly idle still");
+    s.update(0.2);
+    near(s.bone_pose(1).rotation, 0.6);
+    assert_eq!(s.attachment(hand), Some("fist"));
+    s.crossfade("jump", 1.0);
+    s.update(0.0);
+    near(s.bone_pose(1).rotation, 0.6);
+    s.update(0.25);
+    near(s.bone_pose(1).rotation, 0.5);
+    assert_eq!(s.attachment(hand), Some("fist"), "what was on screen");
+    // And once more, during a fade that started from a held mix.
+    s.crossfade("idle", 1.0);
+    s.update(0.5);
+    near(s.bone_pose(1).rotation, 0.25);
+    assert_eq!(s.attachment(hand), Some("open"));
+}
+
+#[test]
 fn slot_tracks_swap_attachments_hide_slots_and_reorder_drawing() {
     let mut data = arm();
     let tex = pixel();
