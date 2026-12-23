@@ -108,7 +108,7 @@ fn the_same_inputs_save_the_same_bytes() {
 fn a_loaded_navmesh_blocks_and_reopens_with_obstacles_as_the_baked_one_does() {
     let mut baked = bake(false);
     let mut loaded = NavMesh::from_bytes(&baked.to_bytes()).unwrap();
-    let wall = [NavObstacle::new(vec3(0.0, 1.0, 0.0), vec3(1.0, 1.0, 12.0))];
+    let wall = [NavObstacle::cuboid(vec3(0.0, 1.0, 0.0), vec3(2.0, 2.0, 24.0))];
     for nav in [&mut baked, &mut loaded] {
         nav.set_obstacles(&wall);
     }
@@ -124,9 +124,9 @@ fn a_loaded_navmesh_blocks_and_reopens_with_obstacles_as_the_baked_one_does() {
 fn a_loaded_navmesh_carves_as_the_baked_one_does() {
     let mut baked = bake(true);
     let mut loaded = NavMesh::from_bytes(&baked.to_bytes()).unwrap();
-    let mut a = NavObstacle::new(vec3(-4.0, 1.0, 6.0), vec3(2.0, 1.0, 3.0));
+    let mut a = NavObstacle::cuboid(vec3(-4.0, 1.0, 6.0), vec3(4.0, 2.0, 6.0));
     a.carve = true;
-    let mut b = NavObstacle::cylinder(vec3(8.0, 1.0, -4.0), 2.5, 1.0);
+    let mut b = NavObstacle::cylinder(vec3(8.0, 1.0, -4.0), 2.0, 2.5);
     b.carve = true;
     let uncarved = answers(&baked);
     for nav in [&mut baked, &mut loaded] {
@@ -156,7 +156,7 @@ fn a_loaded_navmesh_carves_as_the_baked_one_does() {
 fn saving_after_carving_saves_the_bake_not_the_carved_tiles() {
     let mut baked = bake(true);
     let before = baked.to_bytes();
-    let mut hole = NavObstacle::new(vec3(-4.0, 1.0, 6.0), vec3(3.0, 1.0, 3.0));
+    let mut hole = NavObstacle::cuboid(vec3(-4.0, 1.0, 6.0), vec3(6.0, 2.0, 6.0));
     hole.carve = true;
     baked.set_obstacles(&[hole]);
     drain(&mut baked);
@@ -181,7 +181,7 @@ fn agents_walk_a_loaded_navmesh_exactly_as_they_walk_the_baked_one() {
             .setup(move |ctx| {
                 ctx.world.insert_resource(nav);
                 ctx.world
-                    .spawn((NavObstacle::new(vec3(0.0, 1.0, 0.0), vec3(1.0, 1.0, 6.0)),));
+                    .spawn((NavObstacle::cuboid(vec3(0.0, 1.0, 0.0), vec3(2.0, 2.0, 12.0)),));
                 for i in 0..8 {
                     let start = vec3(-18.0 + i as f32, 0.0, -16.0);
                     let agent = NavAgent {

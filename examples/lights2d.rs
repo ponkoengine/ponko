@@ -111,7 +111,7 @@ fn setup(ctx: &mut Ctx) {
         let center = vec2(130.0 + (i % 3) as f32 * 270.0, 160.0 + (i / 3) as f32 * 280.0);
         let light = PointLight {
             color,
-            radius: 230.0,
+            range: 230.0,
             intensity: 1.3,
             shadows: true,
             ..Default::default()
@@ -130,8 +130,8 @@ fn setup(ctx: &mut Ctx) {
         Transform::at(vec2(400.0, 300.0)),
         SpotLight {
             color: Color::rgb(1.0, 0.95, 0.8),
-            radius: 360.0,
-            angle: 0.45,
+            range: 360.0,
+            outer_angle: 0.45,
             intensity: 1.6,
             shadows: true,
             ..Default::default()
@@ -181,7 +181,7 @@ fn controls(ctx: &mut Ctx) {
             for _ in 0..100 {
                 let light = PointLight {
                     color: Color::rgb(rng.range(0.3, 1.0), rng.range(0.3, 1.0), rng.range(0.3, 1.0)),
-                    radius: 70.0,
+                    range: 70.0,
                     intensity: 0.8,
                     ..Default::default()
                 };

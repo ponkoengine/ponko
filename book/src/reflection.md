@@ -173,6 +173,9 @@ for is in keys that start with `x-ponko-`:
 | `x-ponko-order` | the fields in the order of the code, where that isn't the alphabet's |
 | `x-ponko-opaque` | `true` where the shape isn't known |
 
+`"files"` describes the engine's own files the same way: a
+[material](materials.md), a [look](looks.md) and the [project](project.md).
+
 Text with `"format": "collision-layer"` is the name of a
 [collision layer](physics.md#collision-layers); its `enum` lists the game's own.
 

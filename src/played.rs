@@ -9,7 +9,7 @@ use crate::window::{Monitor, WindowMode, WindowSettings};
 
 /// The level the game's first [`load_scene`](crate::ctx::Ctx::load_scene)
 /// loads instead of the one it names.
-const LEVEL: &str = "PONKO_LEVEL";
+pub(crate) const LEVEL: &str = "PONKO_LEVEL";
 /// A folder that is looked through before `assets/`.
 pub(crate) const EDITS: &str = "PONKO_EDITS";
 /// `2/3`: the second of three windows side by side.
@@ -68,7 +68,7 @@ fn side_by_side(settings: WindowSettings, monitor: &Monitor, n: u32, of: u32) ->
         maximized: false,
         size,
         min_size: None,
-        position: Some(monitor.position + (at * scale).as_ivec2()),
+        physical_position: Some(monitor.position + (at * scale).as_ivec2()),
         ..settings
     }
 }
@@ -123,7 +123,7 @@ mod tests {
             let places: Vec<_> = (1..=of)
                 .map(|n| {
                     let window = side_by_side(settings.clone(), &monitor, n, of);
-                    let from = window.position.unwrap().as_vec2() / 2.0;
+                    let from = window.physical_position.unwrap().as_vec2() / 2.0;
                     (from, from + window.size)
                 })
                 .collect();

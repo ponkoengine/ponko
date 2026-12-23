@@ -111,7 +111,7 @@ impl Backend {
                 .window
                 .current_monitor()
                 .and_then(|m| self.window.available_monitors().position(|v| v == m)),
-            position: self.window.outer_position().ok().map(|p| IVec2::new(p.x, p.y)),
+            physical_position: self.window.outer_position().ok().map(|p| IVec2::new(p.x, p.y)),
             maximized: self.window.is_maximized(),
         }
     }
@@ -172,7 +172,9 @@ pub(super) fn first_window_attributes(
     let mut attributes = attributes.with_inner_size(logical(settings.size));
     attributes.min_inner_size = settings.min_size.map(|v| logical(v).into());
     attributes.max_inner_size = settings.max_size.map(|v| logical(v).into());
-    attributes.position = settings.position.map(|p| PhysicalPosition::new(p.x, p.y).into());
+    attributes.position = settings
+        .physical_position
+        .map(|p| PhysicalPosition::new(p.x, p.y).into());
     attributes
         .with_maximized(settings.maximized && fullscreen.is_none())
         .with_fullscreen(fullscreen)
@@ -283,7 +285,7 @@ impl WindowBackend for Backend {
                 // for them now would shrink a borderless window on Windows).
                 if windowed {
                     let _ = w.request_inner_size(LogicalSize::new(s.size.x, s.size.y));
-                    if let Some(p) = s.position {
+                    if let Some(p) = s.physical_position {
                         w.set_outer_position(PhysicalPosition::new(p.x, p.y));
                     }
                 }
@@ -573,7 +575,7 @@ mod tests {
     fn first_window_is_created_with_the_restored_settings_and_shown_as_is() {
         let s = WindowSettings {
             size: glam::Vec2::new(1280.0, 720.0),
-            position: Some(IVec2::new(40, -60)),
+            physical_position: Some(IVec2::new(40, -60)),
             min_size: Some(glam::Vec2::new(320.0, 240.0)),
             max_size: Some(glam::Vec2::new(2000.0, 1500.0)),
             always_on_top: true,

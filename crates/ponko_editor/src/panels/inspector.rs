@@ -15,17 +15,19 @@ use serde_json::{Map, Value};
 
 use super::{Panel, PanelDef, Place};
 use crate::about::{icon, title};
-use crate::components::{self, Difference, Edit, What};
+use crate::changes::{Answer, Changes};
+use crate::components::{self, Edit};
 use crate::document::{Document, Id, words};
 use crate::editor::{Editor, Request};
 use crate::fields::{self, Ask, Env, Field, Kept};
 use crate::level::Level;
 use crate::log::Level as Weight;
 use crate::many::{self, Began, How, Mixed};
+use crate::overrides::{Difference, Files, What};
 use crate::palette::Palette;
 use crate::schema::{Catalog, guess};
 use crate::theme::{self, size, space, theme};
-use crate::{entities, icons, similar, widgets};
+use crate::{entities, icons, overrides, similar, widgets};
 
 inventory::submit! {
     PanelDef {
@@ -52,6 +54,7 @@ struct Inspector {
     writer: Writer,
     /// The fields picked to be copied together: component and path.
     picked: Vec<(String, String)>,
+    changes: Changes,
 }
 
 struct Lock {
@@ -151,8 +154,11 @@ struct Shown {
     removed: BTreeSet<String>,
     /// Those the one that is shown has from its prefab.
     given: BTreeSet<String>,
-    /// What an instance has other than its prefab.
+    /// What an instance has other than its prefab, and what hangs off it.
     differences: Vec<Difference>,
+    /// The prefabs a change to it can go to, by name.
+    gives: Vec<String>,
+    gives_of: Option<String>,
     /// "8 Lamp, 4 Torch".
     who: String,
     /// Whether some of them are switched off, or hidden, and others not.
@@ -193,8 +199,10 @@ enum Do {
     Forget(String),
     /// Have a component of the prefab again.
     BringBack(String),
-    /// Be like the prefab again in these.
-    TakeBack(Vec<Difference>),
+    /// Something about what differs from the prefab.
+    Answer(Answer),
+    /// Give all that is other in a component to the prefab.
+    Give(String),
     /// The first goes to where the second is.
     Move(String, String),
     /// One place up, or down.
@@ -298,7 +306,7 @@ impl Inspector {
     fn entities(&mut self, ui: &mut Ui, editor: &mut Editor, level: &mut Level, ids: &[Id], id: Id) {
         self.shown.read(editor, level, ids, id);
         let mut todo = None;
-        self.head(ui, level, ids, id, &mut todo);
+        self.head(ui, editor, level, ids, id, &mut todo);
         let other = self.compare(ui, ids);
         let stage = level.parts().2;
         self.shown.heard = stage.and_then(|s| s.heard().map(str::to_string));
@@ -344,6 +352,13 @@ impl Inspector {
         }
         if asks.contains(&Ask::Copy) {
             self.copy_picked(editor);
+        }
+        for ask in &asks {
+            if let Ask::Give(component, path, to) = ask {
+                let all = self.shown.differences.iter().filter(|d| d.is_in(component, path));
+                let all: Vec<Difference> = all.cloned().collect();
+                self.give(editor, level, ids, &all, *to);
+            }
         }
         if let Some(name) = answer(editor, level, asks)
             && let Some(lock) = &mut self.lock
@@ -397,7 +412,7 @@ impl Inspector {
     }
 
     /// The name of the entity and its switches, or how many are selected.
-    fn head(&mut self, ui: &mut Ui, level: &mut Level, ids: &[Id], id: Id, todo: &mut Option<Do>) {
+    fn head(&mut self, ui: &mut Ui, editor: &mut Editor, level: &mut Level, ids: &[Id], id: Id, todo: &mut Option<Do>) {
         let t = theme(ui);
         let Some(entity) = level.doc.entity(id).cloned() else {
             return;
@@ -427,23 +442,8 @@ impl Inspector {
                 }
                 self.padlock(ui, level, ids);
             });
-            if let Some(prefab) = entity.prefab().filter(|_| ids.len() == 1) {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = space::S;
-                    ui.label(widgets::icon(icons::PACKAGE).color(t.kind_group));
-                    let button = 92.0;
-                    let count = self.shown.differences.len();
-                    let room = ui.available_width() - if count > 0 { button } else { 0.0 };
-                    let layout = Layout::left_to_right(Align::Center);
-                    ui.allocate_ui_with_layout(Vec2::new(room, 20.0), layout, |ui| {
-                        ui.set_min_width(room);
-                        ui.add(egui::Label::new(RichText::new(prefab).size(size::SMALL).color(t.text_dim)).truncate())
-                            .on_hover_text("It is made from this prefab, and keeps here only what differs from it");
-                    });
-                    if count > 0 {
-                        self.differences(ui, level, id, todo);
-                    }
-                });
+            if ids.len() == 1 {
+                self.prefab(ui, editor, level, id, todo);
             }
             let width = ui.available_width();
             widgets::search(ui, &mut self.search, "Search fields", width);
@@ -467,51 +467,78 @@ impl Inspector {
         }
     }
 
-    /// "3 changes", and a list of them to take back.
-    fn differences(&self, ui: &mut Ui, level: &Level, id: Id, todo: &mut Option<Do>) {
+    /// The prefab it is from, what can be done with that, and what is other
+    /// here.
+    fn prefab(&mut self, ui: &mut Ui, editor: &mut Editor, level: &Level, id: Id, todo: &mut Option<Do>) {
         let t = theme(ui);
-        let all = &self.shown.differences;
-        let count = match all.len() {
-            1 => "1 change".to_string(),
-            n => format!("{n} changes"),
+        let Some(file) = level.doc.entity(id).and_then(|e| e.prefab()) else {
+            return;
         };
-        let button = widgets::small_button(ui, &format!("{count}  {}", icons::CARET_DOWN));
-        let button = button.on_hover_text("What is other here than in the prefab");
-        Popup::menu(&button)
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .width(340.0)
-            .show(|ui| {
-                ui.spacing_mut().item_spacing.y = 2.0;
-                ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                    for difference in all {
-                        let (of, was, now) = say(&level.doc, id, difference);
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = space::S;
-                            let hint = "Take this back";
-                            if widgets::icon_button(ui, icons::ARROW_COUNTER_CLOCKWISE, false, hint).clicked() {
-                                *todo = Some(Do::TakeBack(vec![difference.clone()]));
-                            }
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                let small = |text: String, color| RichText::new(text).size(size::SMALL).color(color);
-                                ui.label(small(now, t.text));
-                                if !was.is_empty() {
-                                    ui.label(small(format!("{was} {}", icons::ARROW_RIGHT), t.text_faint));
-                                }
-                                let rest = ui.available_size();
-                                ui.allocate_ui_with_layout(rest, Layout::left_to_right(Align::Center), |ui| {
-                                    ui.set_min_width(rest.x);
-                                    ui.add(egui::Label::new(of).truncate());
-                                });
-                            });
-                        });
+        let missing = level
+            .stage_now()
+            .is_some_and(|stage| stage.missing_of(id) == Some(file));
+        // Commands are about the selection.
+        let here = level.selection.ids() == [id];
+        let room = Vec2::new(ui.available_width(), space::ROW);
+        ui.allocate_ui_with_layout(room, Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = space::XS;
+            if here {
+                let dots = widgets::icon_button(ui, icons::DOTS_THREE, false, "What to do with the prefab");
+                Popup::menu(&dots).show(|ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    widgets::command_item(ui, editor, "prefab.open");
+                    if widgets::menu_item(ui, icons::FOLDER_OPEN, "Show in Files", None, !missing).clicked() {
+                        editor.show_in_files = Some(file.to_string());
+                        editor.request(Request::Panel("files"));
+                        ui.close();
+                    }
+                    ui.separator();
+                    for id in ["prefab.swap", "prefab.variant"] {
+                        widgets::command_item(ui, editor, id);
+                    }
+                    ui.separator();
+                    for id in ["prefab.unpack", "prefab.unpack_all"] {
+                        widgets::command_item(ui, editor, id);
                     }
                 });
-                ui.separator();
-                if widgets::menu_item(ui, icons::ARROW_COUNTER_CLOCKWISE, "Take All Back", None, true).clicked() {
-                    *todo = Some(Do::TakeBack(all.clone()));
-                    ui.close();
+            }
+            if missing {
+                let find = widgets::small_button(ui, "Find…");
+                let hint = "Say which file it is now. What is changed here stays.";
+                if find.on_hover_text(hint).clicked() {
+                    editor.palette = Some(Palette::prefabs().to(vec![id]));
                 }
+            } else {
+                if here && widgets::icon_button(ui, icons::PENCIL_SIMPLE, false, "Edit the prefab here   P").clicked() {
+                    editor.request(Request::Command("prefab.edit"));
+                }
+                let all = &self.shown.differences;
+                if !all.is_empty() {
+                    let mut answer = None;
+                    self.changes.ui(ui, editor, level, id, all, &mut answer);
+                    if let Some(answer) = answer {
+                        *todo = Some(Do::Answer(answer));
+                    }
+                }
+            }
+            ui.add_space(space::XS);
+            let rest = ui.available_size();
+            ui.allocate_ui_with_layout(rest, Layout::left_to_right(Align::Center), |ui| {
+                ui.set_min_width(rest.x);
+                ui.spacing_mut().item_spacing.x = space::S;
+                let (icon, color, text, hint) = if missing {
+                    let hint = "The file is missing. What is changed here is kept.";
+                    (icons::WARNING, t.warn, format!("{file} is missing"), hint)
+                } else {
+                    let hint = "It is made from this prefab, and keeps here only what differs from it";
+                    (icons::PACKAGE, t.kind_group, file.to_string(), hint)
+                };
+                ui.label(widgets::icon(icon).color(color));
+                let text = RichText::new(text).size(size::SMALL).color(t.text_dim);
+                ui.add(egui::Label::new(text).truncate())
+                    .on_hover_text(format!("{file}\n{hint}"));
             });
+        });
     }
 
     fn switches(&self, ui: &mut Ui, level: &mut Level, id: Id, ids: &[Id]) {
@@ -647,6 +674,7 @@ impl Inspector {
         env.mixed.clone_from(mixed);
         env.picked.clone_from(&self.picked);
         env.prefab = self.shown.given.contains(name);
+        env.gives.clone_from(&self.shown.gives);
         let refused = self.writer.refused.as_ref().filter(|(of, ..)| of == name);
         env.refused = refused.map(|(_, path, why)| (path.clone(), why.clone()));
     }
@@ -776,10 +804,25 @@ impl Inspector {
         let text = ui
             .painter()
             .text(left, Align2::LEFT_CENTER, title, theme::medium(size::BODY), t.text);
+        let mut after = text.right() + 14.0;
         if section.problem.is_some() || !section.known {
-            let at = pos2(text.right() + 14.0, rect.center().y);
+            let at = pos2(after, rect.center().y);
             ui.painter()
                 .text(at, middle, icons::WARNING, theme::regular(size::BODY), t.warn);
+            after += 18.0;
+        }
+        let added = What::Added(name.clone());
+        let added = self
+            .shown
+            .differences
+            .iter()
+            .any(|d| d.part.is_none() && d.what == added);
+        if added {
+            let around = Rect::from_center_size(pos2(after, rect.center().y), Vec2::splat(16.0));
+            let font = theme::regular(size::SMALL);
+            ui.painter().text(around.center(), middle, icons::PLUS, font, t.accent);
+            ui.interact(around, head.id.with("added"), Sense::hover())
+                .on_hover_text("Added here: the prefab doesn't have it");
         }
 
         // Dragged to another place among the sections.
@@ -828,6 +871,8 @@ impl Inspector {
             }
         }
         let clip = clip_for(editor, name);
+        let differs = self.shown.differences.iter().any(|d| d.is_in(name, ""));
+        let give = self.shown.gives.first().filter(|_| differs);
         let written = section.from_game || !section.known;
         if written && head.double_clicked() {
             *todo = Some(Do::Code(name.clone()));
@@ -838,6 +883,13 @@ impl Inspector {
                 ui.close();
             }
             section_menu(ui, name, changed, given, clip, todo);
+            if let Some(to) = give {
+                ui.separator();
+                if widgets::menu_item(ui, icons::ARROW_UP, &format!("Give to {to}"), None, true).clicked() {
+                    *todo = Some(Do::Give(name.clone()));
+                    ui.close();
+                }
+            }
         };
         Popup::menu(&dots).show(&mut items);
         Popup::context_menu(&head).width(220.0).show(&mut items);
@@ -953,6 +1005,14 @@ impl Inspector {
         }
     }
 
+    /// Gives `all` to one of the prefabs of the one that is shown.
+    fn give(&self, editor: &mut Editor, level: &mut Level, ids: &[Id], all: &[Difference], to: usize) {
+        let &[id] = ids else { return };
+        if let Err(why) = overrides::give(level, &editor.catalog, id, all, to) {
+            editor.toast(Weight::Warn, why);
+        }
+    }
+
     fn do_it(&mut self, editor: &mut Editor, level: &mut Level, ids: &[Id], todo: Do) {
         match todo {
             Do::Remove(name) => components::remove(level, ids, &name),
@@ -967,12 +1027,18 @@ impl Inspector {
                 }
             }),
             Do::BringBack(name) => components::bring_back(level, ids, &name),
-            Do::TakeBack(all) => {
+            Do::Answer(Answer::TakeBack(all)) => {
                 if let Some(&id) = ids.last() {
-                    components::take_back(level, id, &all);
+                    overrides::take_back(level, id, &all);
                 }
             }
             Do::Code(name) => editor.open_type(&name),
+            Do::Answer(Answer::Give(all, to)) => self.give(editor, level, ids, &all, to),
+            Do::Give(name) => {
+                let all = self.shown.differences.iter().filter(|d| d.is_in(&name, ""));
+                let all: Vec<Difference> = all.cloned().collect();
+                self.give(editor, level, ids, &all, 0);
+            }
             Do::Copy(name) => {
                 let Some(&id) = ids.last() else { return };
                 if let Some(text) = entities::copy_component(&level.doc, id, &name) {
@@ -1020,7 +1086,12 @@ impl Inspector {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = space::S;
             ui.horizontal(|ui| {
-                ui.label(RichText::new(icons::MAP_TRIFOLD).size(18.0).color(t.text_dim));
+                let icon = if level.doc.is_prefab() {
+                    icons::PACKAGE
+                } else {
+                    icons::MAP_TRIFOLD
+                };
+                ui.label(RichText::new(icon).size(18.0).color(t.text_dim));
                 ui.label(RichText::new(words(level.title())).font(theme::medium(14.0)));
             });
             let count = match level.doc.len() {
@@ -1255,7 +1326,7 @@ fn answer(editor: &mut Editor, level: &mut Level, asks: Vec<Ask>) -> Option<Id> 
             }
             Ask::Code(name) => editor.open_type(&name),
             Ask::Say(text) => editor.toast(Weight::Info, text),
-            Ask::Copy => {} // The panel knows which.
+            Ask::Copy | Ask::Give(..) => {} // The panel does these.
         }
     }
     gone_to
@@ -1325,9 +1396,20 @@ impl Shown {
         self.given
             .extend(doc.given(id).into_iter().flat_map(Map::keys).cloned());
         self.differences = match ids {
-            [_] => components::differences(&editor.catalog, doc, id),
+            [_] if doc.entity(id).is_some_and(|e| e.prefab().is_some()) => {
+                let mut all = overrides::differences(&editor.catalog, doc, id);
+                all.extend(overrides::added(doc, id));
+                all
+            }
             _ => Vec::new(),
         };
+        let file = doc.entity(id).and_then(|e| e.prefab()).filter(|_| ids.len() == 1);
+        let file = file.map(str::to_string);
+        if self.gives_of != file {
+            let all = file.as_ref().and_then(|file| Files::of(level).targets(file, None).ok());
+            self.gives = all.into_iter().flatten().map(|target| target.label).collect();
+            self.gives_of = file;
+        }
         let all = |count: usize| count == ids.len();
         let some = counts.iter().filter(|(_, count)| !all(**count));
         let some = some.map(|(name, count)| Partly {
@@ -1420,50 +1502,6 @@ fn rank(catalog: &Catalog, name: &str) -> usize {
         "Sprite" | "Model" => 1,
         _ if catalog.get(name).is_some_and(|c| c.from_game) => 2,
         _ => 3,
-    }
-}
-
-/// The start of a long text.
-fn clipped(text: &str) -> String {
-    match text.char_indices().nth(16) {
-        Some((end, _)) => format!("{}…", text[..end].trim_end()),
-        None => text.to_string(),
-    }
-}
-
-/// A change of an instance in words: what, what it was, and what it is.
-fn say(doc: &Document, id: Id, difference: &Difference) -> (String, String, String) {
-    let short = |value: &Value| match value {
-        Value::Number(n) => fields::number::short(n.as_f64().unwrap_or(0.0)),
-        Value::String(text) => clipped(&fields::asset::title(text)),
-        Value::Bool(on) => if *on { "on" } else { "off" }.to_string(),
-        Value::Null => "nothing".to_string(),
-        Value::Array(list) if list.len() <= 4 && list.iter().all(Value::is_number) => {
-            let each = list.iter().filter_map(Value::as_f64);
-            each.map(fields::number::short).collect::<Vec<_>>().join(", ")
-        }
-        Value::Object(fields) if ["r", "g", "b"].iter().all(|c| fields.contains_key(*c)) => {
-            fields::color::hex(fields::color::read(value))
-        }
-        Value::Array(_) | Value::Object(_) => "other".to_string(),
-    };
-    let of = difference
-        .part
-        .as_ref()
-        .map(|part| components::part_name(doc, id, part));
-    let within = |what: String| match &of {
-        Some(of) => format!("{of} › {what}"),
-        None => what,
-    };
-    match &difference.what {
-        What::Field(component, path, was, now) => {
-            let parts: Vec<String> = path.split('.').map(words).collect();
-            let field = [title(component), parts.join(" ")].join(" › ");
-            (within(field), short(was), short(now))
-        }
-        What::Added(name) => (within(title(name)), String::new(), "added".into()),
-        What::Removed(name) => (within(title(name)), String::new(), "left out".into()),
-        What::Gone => (of.clone().unwrap_or_default(), String::new(), "left out".into()),
     }
 }
 

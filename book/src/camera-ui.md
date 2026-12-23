@@ -177,8 +177,9 @@ follow.update(&mut ctx.camera, hero, dt);
 </div>
 
 The first update puts the camera on the target at once; so does `snap` (a
-respawn, a new level). `smooth_time` (0.15 s by default) is how long it
-takes to catch up, and 0 sticks to the target. The look-ahead turns the way
+respawn, a new level). `smoothing` (0.126 s by default) is its
+half-life, as in the 3D rigs: after that long, half of the way is left. 0
+sticks to the target. The look-ahead turns the way
 the target moves; a game that knows which way its hero faces can set
 `facing` itself. [Ember Hop](ember-hop.md#camera-particles-and-sound)
 follows its hero with the engine's rig and no camera code.

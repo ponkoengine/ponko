@@ -92,6 +92,26 @@ pub fn under_that(view: &View, at: Vec2, may: impl Fn(Id) -> bool) -> Vec<Id> {
     ids.filter(|id| seen.insert(*id)).collect()
 }
 
+/// The part of instance `id` at point `at` of the view, by its name in the
+/// prefab; none if that is its root.
+pub fn part(view: &View, at: Vec2, id: Id) -> Option<String> {
+    let ray = view.ray(at);
+    let world = view.world_2d(at);
+    let depth = |spot: &Spot| {
+        if view.is_solid() {
+            let body = spot.body.as_ref()?;
+            Some(body.shape.hit(&body.at, ray.from, ray.dir)?.distance)
+        } else {
+            spot.quad.as_ref().filter(|quad| quad.hit(world)).map(|quad| -quad.z)
+        }
+    };
+    let root = view.stage.spot(id).and_then(depth).unwrap_or(f32::INFINITY);
+    let parts = view.stage.named_parts(id);
+    let parts = parts.filter_map(|(name, spot)| Some((depth(spot)?, name)));
+    let first = parts.min_by(|a, b| a.0.total_cmp(&b.0))?;
+    (first.0 <= root).then(|| first.1.to_string())
+}
+
 /// The first surface of what `may` be that `ray` meets, and which way it
 /// faces.
 pub fn surface(doc: &Document, stage: &Stage, ray: &Ray, may: impl Fn(Id) -> bool) -> Option<(Vec3, Vec3)> {

@@ -21,6 +21,11 @@ use crate::ecs::Sprite;
 use crate::texture::Texture;
 use ponko_ecs::Component;
 
+mod clips;
+
+pub(crate) use clips::{Clip, ClipSet, Images, Place, Step, dress, find, time_at};
+pub use clips::{SpriteAnimator, SpriteClips, SpriteEvent};
+
 /// A texture cut into equal frames on a grid, numbered left to right, top
 /// to bottom: an animation strip, a tileset, a texture atlas of icons.
 ///
@@ -110,7 +115,9 @@ impl SpriteSheet {
     }
 }
 
-/// Plays frames of a [`SpriteSheet`] on an entity's [`Sprite`]. The built-in
+/// Plays one strip of a [`SpriteSheet`] on an entity's [`Sprite`]: a torch, a
+/// coin. What has several clips and changes between them, such as a
+/// character, is played by a [`SpriteAnimator`]. The built-in
 /// [`animate_sprites`](crate::systems::animate_sprites) system advances it every frame.
 ///
 /// ```
@@ -234,7 +241,7 @@ pub(crate) fn animate_sprites(ctx: &mut Ctx) {
     crate::tilemap::animate_tile_objects(ctx);
 }
 
-/// Plays every sheet and Aseprite animation for `dt` seconds.
+/// Plays every [`Animation`] and [`SpriteAnimator`] for `dt` seconds.
 pub(crate) fn advance_sprites(ctx: &mut Ctx, dt: f32) {
     ctx.world
         .query::<(&mut Animation, &mut Sprite)>()
@@ -243,7 +250,7 @@ pub(crate) fn advance_sprites(ctx: &mut Ctx, dt: f32) {
             s.texture = a.sheet.texture;
             s.region = Some(a.sheet.frame(a.current_frame()));
         });
-    crate::aseprite::animate(ctx, dt);
+    clips::play(ctx, dt);
 }
 
 #[cfg(test)]

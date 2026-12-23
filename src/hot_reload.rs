@@ -72,6 +72,10 @@ pub(crate) enum Asset {
     PackedTileset(Texture, crate::tilemap::TilePacking),
     /// An Aseprite export or sheet, keyed by the JSON name and split mode.
     Aseprite(bool),
+    /// An `import.json`, for the clips it says.
+    Import,
+    /// A file that stands in for missing clips.
+    Clips,
     /// A glTF file spawned as a scene (`GltfRoot::spawn`); the watched name is its path.
     #[cfg(feature = "3d")]
     GltfScene,
@@ -90,6 +94,8 @@ pub(crate) enum Asset {
     CollisionMesh,
     /// A look file the level's look is based on.
     Look,
+    /// The project file (`Game::from_project`), or its file of keys.
+    Project,
     /// A mixer file (`Audio::load_mixer`), applied again whole.
     Mixer,
 }

@@ -16,13 +16,11 @@ use ponko::render::{MaterialDesc, Mesh, MeshData};
 // ANCHOR_END: use_yard
 
 // ANCHOR: game
-/// The window title.
-pub const TITLE: &str = "Lantern Yard";
-
 /// The whole game: one plugin per step of the tutorial, ready to `run()`
 /// in a window or `run_headless(ticks)`.
 pub fn game() -> Game {
-    Game::new(TITLE, 1280, 720) // the plugins hold all of the setup
+    // Title and window size; the plugins hold the rest.
+    Game::from_project(ponko::project!("assets/tutorial_3d/project.json"))
         .plugin(Yard) // step 1: a glTF scene, solid, under the sun
         .plugin(Walker) // step 2: a character controller and a camera
         .plugin(Lanterns) // step 3: point lights

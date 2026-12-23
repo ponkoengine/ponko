@@ -94,7 +94,7 @@ impl Editor {
             }
         };
         let level = (from != From::Beginning)
-            .then(|| self.level().map(|l| l.name.clone()))
+            .then(|| self.level_to_play().map(|l| l.name.clone()))
             .flatten();
         let options = &self.workspace.play;
         let args = options.args.iter().cloned().chain(std::iter::repeat(String::new()));

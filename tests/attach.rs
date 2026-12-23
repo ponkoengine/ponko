@@ -53,7 +53,7 @@ fn offsets_turn_and_mirror_with_their_entity_but_scale_stays_own() {
         ));
         let on_b = ctx.world.spawn((
             Transform2D::default(),
-            ponko::attach::Attached::to(b).offset(vec2(4.0, 0.0)),
+            ponko::attach::Attached::to(b).offset(vec2(4.0, 0.0)).rotated(0.25),
         ));
         ids = Some((on_a, on_b));
     });
@@ -62,7 +62,8 @@ fn offsets_turn_and_mirror_with_their_entity_but_scale_stays_own() {
     assert!((t.position - vec2(-4.0, 0.0)).length() < 1e-4, "{}", t.position);
     assert!((t.rotation - (std::f32::consts::PI + 0.25)).abs() < 1e-6);
     assert_eq!(t.scale, Vec2::splat(0.5));
-    assert_eq!(position(&world, on_b), vec2(46.0, 0.0));
+    let t = world.get::<Transform2D>(on_b).unwrap();
+    assert_eq!((t.position, t.rotation), (vec2(46.0, 0.0), -0.25));
 }
 
 #[test]

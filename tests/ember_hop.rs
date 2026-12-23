@@ -506,8 +506,10 @@ fn a_lit_brazier_saves_the_run_and_a_loss_returns_there() {
             ours.iter().any(|name| c.get(name).is_some()),
             "level geometry saved: {c}"
         );
-        if c.get("Spark").is_some() || c.get("Player").is_some() {
-            assert!(c.get("Animation").is_some(), "the animation is saved: {c}");
+        for (whose, animation) in [("Spark", "Animation"), ("Player", "SpriteAnimator")] {
+            if c.get(whose).is_some() {
+                assert!(c.get(animation).is_some(), "the animation is saved: {c}");
+            }
         }
     }
     // After the load: the level once, the lit brazier still burning.

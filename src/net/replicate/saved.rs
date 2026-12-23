@@ -11,18 +11,9 @@ use super::{Inner, Replicated, Replication, ReplicationRole};
 use crate::ctx::Ctx;
 use crate::error::{Error, ErrorKind};
 use crate::hierarchy::WorldHierarchy;
-use crate::net::players::Session;
+use crate::net::players::{Owner, Session, who_is_who};
 use crate::net::{PeerId, SpawnPlayer};
 use crate::storage::MULTIPLAYER;
-
-/// Who a thing belongs to, in words that still mean the same player in
-/// another session.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum Owner {
-    Host,
-    Player(String),
-}
 
 /// A replicated entity of the save.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -59,6 +50,9 @@ struct Saved {
     /// The shared level it was made in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     level: Option<String>,
+    /// The world's number, which its players show their keys to.
+    #[serde(default)]
+    world: String,
     things: Vec<Thing>,
 }
 
@@ -93,7 +87,9 @@ impl Ctx {
         if inner.role != ReplicationRole::Server {
             return None;
         }
-        let saved = inner.saved(&mut self.world, &self.net.session);
+        let number = self.net.session.world(&mut self.storage);
+        let mut saved = inner.saved(&mut self.world, &self.net.session);
+        saved.world = number;
         serde_json::to_value(saved).ok()
     }
 
@@ -134,6 +130,7 @@ impl Ctx {
         self.replace_world(save)?;
         // A character asked for before the load would be one too many.
         self.events.forget::<SpawnPlayer>();
+        self.net.session.enter_world(&saved.world, &mut self.storage);
         if let Some(inner) = &mut self.net.replication.inner {
             inner.go_on(saved, level, &mut self.world, &self.net.session);
         }
@@ -155,10 +152,7 @@ impl Ctx {
 
 impl Inner {
     fn saved(&self, world: &mut World, session: &Session) -> Saved {
-        let who = |peer: PeerId| match peer {
-            PeerId::HOST => Some(Owner::Host),
-            peer => session.name_of(peer).map(|name| Owner::Player(name.into())),
-        };
+        let who = |peer: PeerId| session.owner(peer);
         let mut things: Vec<Thing> = self.returning.waiting.clone();
         things.retain(|t| world.is_alive(Entity::from_bits(t.entity)));
         let waiting: BTreeSet<u64> = things.iter().map(|t| t.entity).collect();
@@ -184,6 +178,7 @@ impl Inner {
         things.sort_unstable_by_key(|t| t.entity);
         Saved {
             level: self.level.shared_path().map(str::to_string),
+            world: String::new(),
             things,
         }
     }
@@ -192,8 +187,9 @@ impl Inner {
     fn go_on(&mut self, saved: Saved, level: Option<LevelFile>, world: &mut World, session: &Session) {
         let (path, hash) = level.as_ref().map_or(("", 0), |l| (l.path.as_str(), l.hash));
         self.new_level(path, hash);
+        let here = session.who_is_who(&owners(&saved.things));
         for thing in saved.things {
-            self.give(thing, world, |owner| session.who_is(owner_name(owner)));
+            self.give(thing, world, &here);
         }
         let Some(level) = level else { return };
         for (id, &e) in level.things.iter().enumerate() {
@@ -216,13 +212,15 @@ impl Inner {
 
     /// Server: marks a thing of a save as whose it was, or keeps it for a
     /// player who isn't there.
-    fn give(&mut self, mut thing: Thing, world: &mut World, who: impl Fn(&Owner) -> Option<PeerId>) {
+    /// `here` says who is.
+    fn give(&mut self, mut thing: Thing, world: &mut World, here: &[(Owner, PeerId)]) {
+        let who = |owner: &Owner| here.iter().find(|(o, _)| o == owner).map(|(_, peer)| *peer);
         let e = Entity::from_bits(thing.entity);
         if !world.is_alive(e) {
             return;
         }
-        let made_for = thing.made_for.as_ref().and_then(&who);
-        let mut owner = thing.owner.as_ref().and_then(&who);
+        let made_for = thing.made_for.as_ref().and_then(who);
+        let mut owner = thing.owner.as_ref().and_then(who);
         let away = thing.owner.is_some() && owner.is_none();
         if away && thing.is_with_its_player() {
             if !thing.asleep && !world.is_disabled(e) {
@@ -267,32 +265,42 @@ impl Inner {
     }
 }
 
-fn owner_name(owner: &Owner) -> Option<&str> {
-    match owner {
-        Owner::Host => None,
-        Owner::Player(name) => Some(name),
+/// Everybody `things` belong to, once each.
+fn owners(things: &[Thing]) -> Vec<Owner> {
+    let mut all: Vec<Owner> = Vec::new();
+    for owner in things.iter().flat_map(|t| [&t.owner, &t.made_for]).flatten() {
+        if !all.contains(owner) {
+            all.push(owner.clone());
+        }
     }
+    all
 }
 
 impl Replication {
-    /// Server: `peer`, called `name`, begins in this level: they get what a
-    /// save kept for them. Whether that includes a character.
-    pub(crate) fn welcome_back(&mut self, peer: PeerId, name: &str, world: &mut World) -> bool {
+    /// Server: whether a save's things wait for players who aren't there.
+    pub(crate) fn keeps_things(&self) -> bool {
+        self.inner.as_ref().is_some_and(|i| !i.returning.waiting.is_empty())
+    }
+
+    /// Server: `player` (who, their key and name) begins in this level: they
+    /// get what a save kept for them. Whether that includes a character.
+    pub(crate) fn welcome_back(&mut self, player: (PeerId, Option<&str>, &str), world: &mut World) -> bool {
         let Some(inner) = &mut self.inner else {
             return false;
         };
-        let is_theirs = |owner: &Owner| match owner {
-            Owner::Host => peer == PeerId::HOST,
-            Owner::Player(n) => n == name,
-        };
+        if inner.returning.there.contains(&player.0) {
+            return true;
+        }
         let waiting = std::mem::take(&mut inner.returning.waiting);
+        let owners: Vec<Owner> = owners(&waiting);
+        let here = who_is_who(&owners, &[player]);
         for thing in waiting {
-            if thing.owner.as_ref().is_some_and(is_theirs) {
-                inner.give(thing, world, |o| is_theirs(o).then_some(peer));
+            if here.iter().any(|(owner, _)| thing.owner.as_ref() == Some(owner)) {
+                inner.give(thing, world, &here);
             } else {
                 inner.returning.waiting.push(thing);
             }
         }
-        inner.returning.there.contains(&peer)
+        inner.returning.there.contains(&player.0)
     }
 }

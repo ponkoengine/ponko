@@ -137,12 +137,12 @@ struct sprite_flips {
 };
 // ---- 2D lights (Rust `d2::PointLight`, `d2::SpotLight`, `d2::DirectionalLight`, `d2::Occluder`).
 /// The built-in `PointLight2D` component: light from the entity's 2D transform, fading to nothing at
-/// `radius` pixels; `shadows` makes occluders in reach cast shadows. Start from point_light2d_default().
+/// `range` pixels; `shadows` makes occluders in reach cast shadows. Start from point_light2d_default().
 /// Lighting turns on with the first light or an ambient light (ctx::set_ambient_light2d).
 using point_light2d = PonkoPointLight2D;
 /// A point light with the engine's defaults (Rust `d2::PointLight::default()`).
 inline point_light2d point_light2d_default() { return ponko_point_light2d_default(); }
-/// The built-in `SpotLight2D` component: a cone of light along the entity's rotation, `angle` radians to
+/// The built-in `SpotLight2D` component: a cone of light along the entity's rotation, `outer_angle` radians to
 /// each side, its edge softened by `softness`. Start from spot_light2d_default().
 using spot_light2d = PonkoSpotLight2D;
 /// A spot light with the engine's defaults (Rust `d2::SpotLight::default()`).
@@ -1507,7 +1507,7 @@ using texture_transform_overrides = PonkoTextureTransformOverrides;
 using texture_map = PonkoTextureMap;
 /// Navmesh bake settings that can grow (PonkoNavBakeSettingsEx): `settings` is nav_bake_settings.
 using nav_bake_settings_ex = PonkoNavBakeSettingsEx;
-/// Lighting that can grow (PonkoLightingEx): `lighting` is ponko::lighting, plus shadow_sun_size,
+/// Lighting that can grow (PonkoLightingEx): `lighting` is ponko::lighting, plus shadow_sun_size_degrees,
 /// shadow_sun_step and shadow_strength.
 using lighting_ex = PonkoLightingEx;
 /// A 2D collider that can grow (PonkoColliderEx): `collider`, its collision groups and polygon corners.
@@ -4617,7 +4617,7 @@ public:
     /// From the origin, inside a cone around +Y with this half angle (radians).
     particle_settings& cone(float angle) { return shape(PONKO_PARTICLES_CONE, {angle, 0, 0}); }
     /// Inside a box, moving along +Y.
-    particle_settings& box(vec3 half_extents) { return shape(PONKO_PARTICLES_BOX, half_extents); }
+    particle_settings& box(vec3 size) { return shape(PONKO_PARTICLES_BOX, size); }
     /// Acceleration in m/s² (e.g. {0, -9.8f, 0}); none by default.
     particle_settings& gravity(vec3 acceleration) { c_.gravity = acceleration; return *this; }
     /// Velocity damping per second.
@@ -4732,7 +4732,7 @@ public:
     /// From the origin, up to this many radians away from up.
     particle_settings2d& cone(float angle) { return shape(PONKO_PARTICLES2D_CONE, {angle, 0}); }
     /// Inside a rectangle, moving up.
-    particle_settings2d& rect(vec2 half_extents) { return shape(PONKO_PARTICLES2D_RECT, half_extents); }
+    particle_settings2d& rect(vec2 size) { return shape(PONKO_PARTICLES2D_RECT, size); }
     /// Acceleration in pixels/s² (y down); {0, 200} by default.
     particle_settings2d& gravity(vec2 acceleration) { c_.gravity = acceleration; return *this; }
     /// Velocity damping per second.
@@ -7973,7 +7973,7 @@ public:
     /// Requests a logical client size.
     void window_set_size(vec2 size) { detail::check(ponko_ctx_window_set_size(raw_, size)); }
     /// Moves the window to a physical desktop position. Not on the web.
-    void window_set_position(std::int32_t x, std::int32_t y) { detail::check(ponko_ctx_window_set_position(raw_, x, y)); }
+    void window_set_physical_position(std::int32_t x, std::int32_t y) { detail::check(ponko_ctx_window_set_physical_position(raw_, x, y)); }
     /// Sets logical resize limits; unset removes one. Not on the web.
     void window_set_resize_limits(std::optional<vec2> min = {}, std::optional<vec2> max = {}) {
         detail::check(ponko_ctx_window_set_resize_limits(raw_, min ? &*min : nullptr, max ? &*max : nullptr));
@@ -8994,6 +8994,9 @@ public:
     /// In a lockstep session call it from a sim system or setup, which every
     /// peer runs; it throws from a frame system there.
     void load_scene(const char* path) { detail::check(ponko_ctx_load_scene(raw_, path)); }
+    /// Loads the level the project starts with (ponko::game::from_project): in a setup that puts more into it,
+    /// or later to begin again (Rust `Ctx::load_start_level`). Throws if there is no project or no "start" in it.
+    void load_start_level() { detail::check(ponko_ctx_load_start_level(raw_)); }
     /// load_scene that says what happens to the look (its light, sky, fog, weather and picture):
     /// look_change::fade(1.5f) goes over to that of the new level, look_change::keep() leaves it.
     void load_scene(const char* path, look_change look) { detail::check(ponko_ctx_load_scene_with(raw_, path, look.seconds)); }
@@ -10293,8 +10296,8 @@ public:
     }
     /// Makes `e` a carving box obstacle: cached tile layers are rebuilt to cut a real hole.
     /// Simulation consumes at most one layer per tick.
-    void set_nav_carve_obstacle(entity e, vec3 center, vec3 half_extents) {
-        detail::check(ponko_ctx_set_nav_carve_obstacle(raw_, e, center, half_extents));
+    void set_nav_carve_obstacle(entity e, vec3 center, vec3 size) {
+        detail::check(ponko_ctx_set_nav_carve_obstacle(raw_, e, center, size));
     }
     /// Runs up to `budget` extra tile updates after simulation has gathered obstacle
     /// components; returns the steps taken and whether updates are still pending.
@@ -10304,8 +10307,8 @@ public:
         return {steps, pending};
     }
     /// Makes `e` a box obstacle agents path around.
-    void set_nav_obstacle(entity e, vec3 center, vec3 half_extents) {
-        detail::check(ponko_ctx_set_nav_obstacle(raw_, e, center, half_extents));
+    void set_nav_obstacle(entity e, vec3 center, vec3 size) {
+        detail::check(ponko_ctx_set_nav_obstacle(raw_, e, center, size));
     }
     /// Takes `e`'s agent and obstacle off (whichever it has).
     void remove_nav(entity e) { detail::check(ponko_ctx_remove_nav(raw_, e)); }
@@ -11169,14 +11172,14 @@ public:
     /// from 1024 to 8192. With gi_enabled, gi_extent and gi_spacing must be above
     /// zero, gi_probes_per_frame 1 to 16 and gi_intensity not negative. What only lighting_ex() has stays as it is.
     void set_lighting(const ponko::lighting& l) { ponko::lighting_ex x = lighting_ex(); x.lighting = l; set_lighting(x); }
-    /// The lighting in its versioned form (lighting_ex): everything lighting() has, plus shadow_sun_size,
+    /// The lighting in its versioned form (lighting_ex): everything lighting() has, plus shadow_sun_size_degrees,
     /// shadow_sun_step and shadow_strength.
     ponko::lighting_ex lighting_ex() const {
         ponko::lighting_ex l = lighting_ex_header();
         detail::check(ponko_ctx_lighting_ex(raw_, &l));
         return l;
     }
-    /// Changes the lighting from its versioned form: the checks of set_lighting, plus shadow_sun_size 0 to 10
+    /// Changes the lighting from its versioned form: the checks of set_lighting, plus shadow_sun_size_degrees 0 to 10
     /// degrees, shadow_sun_step 0 or more and shadow_strength 0 to 1. Nothing changes when it throws.
     void set_lighting(const ponko::lighting_ex& l) { detail::check(ponko_ctx_set_lighting_ex(raw_, &l)); }
     /// Puts a material on the GPU from its versioned description (material_desc_ex).
@@ -11192,7 +11195,7 @@ public:
     /// The sky behind the 3D world and the fog in front of it.
     ponko::sky sky() const { ponko::sky s{}; detail::check(ponko_ctx_sky(raw_, &s)); return s; }
     /// Haze, stars, fog density, fog_start, fog_end and fog_sun_glow can't be negative;
-    /// sun_size and fog_falloff must be above 0; fog_sun_focus is 0 to under 1;
+    /// sun_size_degrees and fog_falloff must be above 0; fog_sun_focus is 0 to under 1;
     /// light_shafts is 0 to 1.
     void set_sky(const ponko::sky& s) { detail::check(ponko_ctx_set_sky(raw_, &s)); }
     /// Sets where the light shafts are marched (Rust `sky.light_shaft_mode`). Without the texture slots for their own
@@ -13442,6 +13445,11 @@ class game {
         PonkoGame* g = raw_; raw_ = nullptr; return g;
     }
     game& check(PonkoStatus s) { if (!raw_) throw std::logic_error("game was already run"); detail::check(s); return *this; }
+    explicit game(const char* project) : raw_(nullptr) {
+        detail::check_abi_version();
+        raw_ = ponko_game_from_project(project);
+        if (!raw_) throw std::runtime_error(ponko_last_error());
+    }
 public:
     /// A game with a window `title` and size in pixels (ignored when headless), with the built-in systems
     /// (Rust `Game::new`). Throws ponko::error if the library's ABI version differs from this header's,
@@ -13451,6 +13459,11 @@ public:
         raw_ = ponko_game_new(title, width, height);
         if (!raw_) throw std::runtime_error(ponko_last_error());
     }
+    /// A game from its project file, `name` in assets/: title, window, physics, keys, languages and the first level
+    /// (Rust `Game::from_project`). What is set after this counts more than the file. The level is loaded after the
+    /// setups; one that spawns entities calls ctx.load_start_level() first. Throws like the constructor, and
+    /// std::runtime_error if there is no such file.
+    static game from_project(const char* name = "project.json") { return game(name); }
     ~game() { ponko_game_free(raw_); }
     /// Not copyable: run() and run_headless() use the game up.
     ///@{
@@ -14022,11 +14035,19 @@ inline sprite aseprite_frame(ctx& c, const char* path, std::uint32_t frame,
     detail::check(ponko_ctx_aseprite_frame(c.raw(), path, split_layers, frame, layer, &s));
     return s;
 }
-/// Starts an Aseprite tag on an entity, adding its sprite if needed. Empty
-/// tag plays the entire timeline. Playback follows asset hot reload.
-inline void play_aseprite(ctx& c, entity e, const char* path, const char* tag = "",
-                          bool split_layers = false, const char* layer = nullptr) {
-    detail::check(ponko_ctx_play_aseprite(c.raw(), e, path, split_layers, tag, layer));
+/// Plays a named clip of a sprite: of an image that the `import.json` beside
+/// it cuts into clips, or a tag of an Aseprite file ("" is all of it). Call it
+/// in every tick: nothing happens while the clip plays already. With `then`
+/// it plays once and goes over to that clip. The entity gets a sprite if it
+/// has none. `layer` is one of an Aseprite file with split layers.
+inline void play_sprite(ctx& c, entity e, const char* path, const char* clip,
+                        const char* then = nullptr, const char* layer = nullptr) {
+    detail::check(ponko_ctx_play_sprite(c.raw(), e, path, layer, clip, then, false));
+}
+/// The same, from the start of the clip also if it plays already.
+inline void restart_sprite(ctx& c, entity e, const char* path, const char* clip,
+                           const char* then = nullptr, const char* layer = nullptr) {
+    detail::check(ponko_ctx_play_sprite(c.raw(), e, path, layer, clip, then, true));
 }
 
 // ---- Levels from level editors (Tiled, LDtk) and tilemap extras ----------------

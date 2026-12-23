@@ -13,7 +13,7 @@ use crate::project::AssetKind;
 use crate::stage::Place;
 use crate::theme::{self, size, space};
 use crate::view::Kind;
-use crate::{about, commands, components, entities, files, icons, panels, schema};
+use crate::{about, commands, components, entities, files, icons, overrides, panels, schema};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Of {
@@ -22,6 +22,7 @@ enum Of {
     Assets,
     Entities,
     Components,
+    Prefabs,
 }
 
 pub struct Palette {
@@ -34,7 +35,7 @@ pub struct Palette {
     rows: Option<(String, u64, Vec<Row>)>,
     /// Where what is added goes, if not to the middle of the view.
     place: Option<Place>,
-    /// Who gets the component, if not the selection.
+    /// Who gets the component or the prefab, if not the selection.
     to: Option<Vec<document::Id>>,
 }
 
@@ -74,13 +75,18 @@ impl Palette {
         Self::of(Of::Components)
     }
 
+    /// Prefabs for the instances that are said with [`Self::to`].
+    pub const fn prefabs() -> Self {
+        Self::of(Of::Prefabs)
+    }
+
     /// Has what is added go to `place`.
     pub fn at(mut self, place: Option<Place>) -> Self {
         self.place = place;
         self
     }
 
-    /// Has components go to `ids`.
+    /// Has it be about `ids`.
     pub fn to(mut self, ids: Vec<document::Id>) -> Self {
         self.to = Some(ids);
         self
@@ -104,6 +110,7 @@ enum Do {
     AddComponent(String),
     /// The form for one of the game's own.
     NewComponent(String),
+    Swap(String),
 }
 
 struct Row {
@@ -156,6 +163,28 @@ fn rows(ctx: &egui::Context, editor: &Editor, palette: &Palette) -> Vec<Row> {
         for file in &project.index.code {
             let (icon, about) = (AssetKind::Code.icon(), AssetKind::Code.name());
             add(icon, None, file.clone(), about, String::new(), Do::Code(file.clone()));
+        }
+    }
+    if of(&[Of::Prefabs])
+        && let Some(project) = &editor.project
+    {
+        let level = editor.level();
+        let of = palette
+            .to
+            .iter()
+            .flatten()
+            .filter_map(|&id| level?.doc.entity(id)?.prefab());
+        let now: Vec<&str> = of.collect();
+        let others = project.assets.iter().filter(|a| a.kind == AssetKind::Prefab);
+        for asset in others.filter(|a| !now.contains(&a.name.as_str())) {
+            add(
+                icons::PACKAGE,
+                Some(t.kind_group),
+                overrides::title(&asset.name),
+                &asset.name,
+                String::new(),
+                Do::Swap(asset.name.clone()),
+            );
         }
     }
     if of(&[Of::Everything, Of::Entities])
@@ -388,6 +417,7 @@ pub fn ui(ctx: &egui::Context, editor: &mut Editor) {
                 Of::Assets => "Open a level or a file…",
                 Of::Entities => "Add an entity…",
                 Of::Components => "Add a component…",
+                Of::Prefabs => "Use which prefab…",
             };
             let edit = TextEdit::singleline(&mut palette.text)
                 .hint_text(RichText::new(hint).color(t.text_faint))
@@ -517,6 +547,7 @@ fn go(editor: &mut Editor, run: Do, place: Option<Place>, to: Option<&[document:
             let form = Form::new(editor, &name, to.map(<[document::Id]>::to_vec));
             editor.new_component = Some(form);
         }
+        Do::Swap(file) => commands::prefab::swap(editor, to.unwrap_or_default(), &file),
     }
 }
 

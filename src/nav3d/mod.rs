@@ -662,7 +662,7 @@ impl NavMesh3D {
     /// use ponko::prelude::*;
     /// # let source = ponko::nav::NavSource::from_mesh(&ponko::render::MeshData::plane(10.0), ponko::d3::Transform::default());
     /// # let mut nav = ponko::d3::NavMesh::bake(&[source], ponko::nav::NavBakeSettings::default()).unwrap();
-    /// nav.set_obstacles(&[ponko::d3::NavObstacle::new(Vec3::ZERO, Vec3::splat(20.0))]);
+    /// nav.set_obstacles(&[ponko::d3::NavObstacle::cuboid(Vec3::ZERO, Vec3::splat(40.0))]);
     /// assert!(nav.find_path(Vec3::ZERO, Vec3::X).is_err());
     /// nav.set_obstacles(&[]);
     /// ```
@@ -1104,7 +1104,7 @@ impl<'a> Search<'a> {
 /// [`yaw`](Self::yaw) turns it around world Y.
 /// ```
 /// use ponko::prelude::*;
-/// let obstacle = ponko::d3::NavObstacle::new(Vec3::ZERO, Vec3::ONE);
+/// let obstacle = ponko::d3::NavObstacle::cuboid(Vec3::ZERO, Vec3::splat(2.0));
 /// assert_eq!(obstacle.center, Vec3::ZERO);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Component)]
@@ -1113,22 +1113,22 @@ pub struct NavObstacle3D {
     /// Center in world space.
     /// ```
     /// # use ponko::prelude::*;
-    /// assert_eq!(ponko::d3::NavObstacle::new(Vec3::Y, Vec3::ONE).center, Vec3::Y);
+    /// assert_eq!(ponko::d3::NavObstacle::cuboid(Vec3::Y, Vec3::splat(2.0)).center, Vec3::Y);
     /// ```
     pub center: Vec3,
-    /// Nonnegative half sizes along the obstacle's own X, Y, Z (world axes
-    /// until [`yaw`](Self::yaw) turns it). See [`NavObstacleShape`] for what
+    /// Its whole size along its own X, Y, Z, as a box collider's (world axes
+    /// until [`yaw`](Self::yaw) turns it); not negative. See [`NavObstacleShape`] for what
     /// each shape uses.
     /// ```
     /// # use ponko::prelude::*;
-    /// assert_eq!(ponko::d3::NavObstacle::new(Vec3::ZERO, Vec3::ONE).half_extents, Vec3::ONE);
+    /// assert_eq!(ponko::d3::NavObstacle::cuboid(Vec3::ZERO, Vec3::ONE).size, Vec3::ONE);
     /// ```
-    pub half_extents: Vec3,
+    pub size: Vec3,
     /// Turn around world Y in radians, as `Quat::from_rotation_y(yaw)` turns
     /// a model: positive turns +X toward -Z. Default 0.
     /// ```
     /// # use ponko::prelude::*;
-    /// let mut crate_box = ponko::d3::NavObstacle::new(Vec3::ZERO, vec3(1.0, 0.5, 0.25));
+    /// let mut crate_box = ponko::d3::NavObstacle::cuboid(Vec3::ZERO, vec3(2.0, 1.0, 0.5));
     /// crate_box.yaw = std::f32::consts::FRAC_PI_4;
     /// ```
     #[serde(default)]
@@ -1136,7 +1136,7 @@ pub struct NavObstacle3D {
     /// The footprint: a box (the default), a cylinder or a convex polygon.
     /// ```
     /// # use ponko::prelude::*;
-    /// assert_eq!(ponko::d3::NavObstacle::new(Vec3::ZERO, Vec3::ONE).shape, ponko::d3::NavObstacleShape::Box);
+    /// assert_eq!(ponko::d3::NavObstacle::cuboid(Vec3::ZERO, Vec3::splat(2.0)).shape, ponko::d3::NavObstacleShape::Box);
     /// ```
     #[serde(default)]
     pub shape: NavObstacleShape,
@@ -1145,7 +1145,7 @@ pub struct NavObstacle3D {
     /// otherwise this blocks like any other obstacle.
     /// ```
     /// # use ponko::prelude::*;
-    /// assert!(!ponko::d3::NavObstacle::new(Vec3::ZERO, Vec3::ONE).carve);
+    /// assert!(!ponko::d3::NavObstacle::cuboid(Vec3::ZERO, Vec3::splat(2.0)).carve);
     /// ```
     #[serde(default)]
     pub carve: bool,
@@ -1160,53 +1160,55 @@ impl NavObstacle3D {
     pub(crate) fn shift_origin(&mut self, delta: Vec3) {
         self.center -= delta;
     }
-    /// Creates an unturned box. Invalid values block the entire mesh.
+    /// Creates an unturned box of this `size` around `center`, as
+    /// [`Collider::cuboid`](crate::d3::Collider::cuboid)'s. Invalid values
+    /// block the entire mesh.
     /// ```
     /// # use ponko::prelude::*;
-    /// let obstacle = ponko::d3::NavObstacle::new(Vec3::Y, Vec3::ONE);
-    /// assert_eq!(obstacle.half_extents.y, 1.0);
+    /// let obstacle = ponko::d3::NavObstacle::cuboid(Vec3::Y, Vec3::splat(2.0));
+    /// assert_eq!(obstacle.size.y, 2.0);
     /// ```
     #[must_use]
-    pub fn new(center: Vec3, half_extents: Vec3) -> Self {
+    pub fn cuboid(center: Vec3, size: Vec3) -> Self {
         Self {
             center,
-            half_extents,
+            size,
             yaw: 0.0,
             shape: NavObstacleShape::Box,
             carve: false,
         }
     }
-    /// Creates an upright cylinder, `center.y ± half_height` tall.
+    /// Creates an upright cylinder, `height` tall, around `center`.
     /// ```
     /// # use ponko::prelude::*;
-    /// let pillar = ponko::d3::NavObstacle::cylinder(vec3(0.0, 1.0, 0.0), 0.5, 1.0);
-    /// assert_eq!(pillar.half_extents, vec3(0.5, 1.0, 0.5));
+    /// let pillar = ponko::d3::NavObstacle::cylinder(vec3(0.0, 1.0, 0.0), 2.0, 0.5);
+    /// assert_eq!(pillar.size, vec3(1.0, 2.0, 1.0));
     /// ```
     #[must_use]
-    pub fn cylinder(center: Vec3, radius: f32, half_height: f32) -> Self {
+    pub fn cylinder(center: Vec3, height: f32, radius: f32) -> Self {
         Self {
             shape: NavObstacleShape::Cylinder,
-            ..Self::new(center, Vec3::new(radius, half_height, radius))
+            ..Self::cuboid(center, Vec3::new(2.0 * radius, height, 2.0 * radius))
         }
     }
     /// Creates an upright prism over a convex polygon of `(x, z)` offsets
-    /// from `center`, `center.y ± half_height` tall. `None` when the points
+    /// from `center`, `height` tall. `None` when the points
     /// are not a convex polygon (see [`NavConvexPolygon::new`]).
-    /// `half_extents.x` and `.z` are set to the polygon's bounds; the
+    /// `size.x` and `.z` are set to the polygon's bounds; the
     /// polygon alone decides the footprint.
     /// ```
     /// # use ponko::prelude::*;
     /// let ramp = [vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(0.0, 1.0)];
-    /// let wedge = ponko::d3::NavObstacle::convex(vec3(0.0, 1.0, 0.0), &ramp, 1.0).unwrap();
-    /// assert_eq!(wedge.half_extents, Vec3::ONE);
+    /// let wedge = ponko::d3::NavObstacle::convex(vec3(0.0, 1.0, 0.0), &ramp, 2.0).unwrap();
+    /// assert_eq!(wedge.size, Vec3::splat(2.0));
     /// ```
     #[must_use]
-    pub fn convex(center: Vec3, points: &[Vec2], half_height: f32) -> Option<Self> {
+    pub fn convex(center: Vec3, points: &[Vec2], height: f32) -> Option<Self> {
         let polygon = NavConvexPolygon::new(points)?;
         let reach = points.iter().fold(Vec2::ZERO, |m, p| m.max(p.abs()));
         Some(Self {
             shape: NavObstacleShape::Convex(polygon),
-            ..Self::new(center, Vec3::new(reach.x, half_height, reach.y))
+            ..Self::cuboid(center, Vec3::new(2.0 * reach.x, height, 2.0 * reach.y))
         })
     }
 }
@@ -2036,7 +2038,10 @@ mod tests {
 
     /// Path followers and crowd agents crossing the plane, and an obstacle.
     fn agents(world: &mut World) -> Vec<Entity> {
-        world.spawn((NavObstacle3D::new(Vec3::new(0.0, 0.0, 0.0), Vec3::new(1.0, 1.0, 1.0)),));
+        world.spawn((NavObstacle3D::cuboid(
+            Vec3::new(0.0, 0.0, 0.0),
+            Vec3::new(2.0, 2.0, 2.0),
+        ),));
         (0..12)
             .map(|i| {
                 let at = Vec3::new(i as f32 - 6.0, 0.0, -6.0);
@@ -2330,7 +2335,7 @@ mod tests {
             nav.sample_position(Vec3::new(8193.0, 0.5, 1.0), 1.0).is_none(),
             "not where it was"
         );
-        nav.set_obstacles(&[NavObstacle3D::new(Vec3::ZERO, Vec3::splat(20.0))]);
+        nav.set_obstacles(&[NavObstacle3D::cuboid(Vec3::ZERO, Vec3::splat(40.0))]);
         assert!(
             nav.find_path(Vec3::new(-5.0, 0.0, 0.0), Vec3::new(5.0, 0.0, 0.0))
                 .is_err()
@@ -2356,7 +2361,7 @@ mod tests {
     }
 
     fn door(x: f32) -> NavObstacle3D {
-        NavObstacle3D::new(Vec3::new(x, 1.0, 0.0), Vec3::new(1.5, 1.0, 0.4))
+        NavObstacle3D::cuboid(Vec3::new(x, 1.0, 0.0), Vec3::new(3.0, 2.0, 0.8))
     }
 
     fn walker(avoidance: bool, at: Vec3, destination: Vec3) -> (Transform3D, NavAgent3D) {

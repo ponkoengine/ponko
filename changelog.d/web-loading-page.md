@@ -2,7 +2,7 @@
 - The web page shows how much of the game has arrived: its `.wasm`, then its
   asset pack. A page of your own gets the pack's progress from the new
   `onPonkoProgress(callback)` export of `game.js`.
-- `web-page = "web/index.html"` in `[package.metadata.ponko]` packages your own
+- `"web_page": "web/index.html"` in the project file packages your own
   web page in place of the engine's.
 
 ### Changed

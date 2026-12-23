@@ -295,6 +295,7 @@ pub mod math;
 mod mip_limit;
 pub mod mods;
 
+mod import;
 #[cfg(feature = "inspector")]
 mod inspector;
 mod light2d;
@@ -338,6 +339,7 @@ mod platform;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 mod played;
 mod profiler;
+pub mod project;
 #[cfg(any(all(target_arch = "wasm32", feature = "window"), test))]
 mod query;
 pub mod random;

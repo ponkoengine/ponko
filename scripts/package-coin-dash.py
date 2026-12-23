@@ -13,8 +13,7 @@ the list of checks (scripts/checks.yml) and the release. `package` runs
 the plain folder (the program, its assets in one `assets.pack`, the licenses,
 CONTENT-NOTICES.txt, README.txt and THIRD-PARTY-NOTICES.txt) as
 `<out>/coin-dash-<version>-<os>-<arch>/`.
-Coin Dash's `[package.metadata.ponko.examples.coin_dash]` table in the root
-Cargo.toml says what goes in.
+Coin Dash's project file, assets/coin_dash/project.json, says what goes in.
 
 `smoke` is the reference game's walk-through, more than the generic smoke run
 of `ponko package`: it unpacks the folder somewhere else (a path with a space
@@ -92,10 +91,10 @@ SCREENS = ["Title", "Settings", "Title", "Playing", "Result(Won)", "Title"]
 def expected_default_save(home):
     """Where the game keeps progress with no PONKO_DATA_DIR (the engine's `ctx.storage`)."""
     if os.name == "nt":
-        return home / "AppData" / "coin-dash" / "progress.json"
+        return home / "AppData" / "dev.ponko.coin-dash" / "progress.json"
     if sys.platform == "darwin":
-        return home / "Library" / "Application Support" / "coin-dash" / "progress.json"
-    return home / ".local" / "share" / "coin-dash" / "progress.json"
+        return home / "Library" / "Application Support" / "dev.ponko.coin-dash" / "progress.json"
+    return home / ".local" / "share" / "dev.ponko.coin-dash" / "progress.json"
 
 
 def clean_env():
@@ -182,7 +181,7 @@ def smoke_headless(package, work, timeout):
 
     # 1. A first run, saving where the environment says (PONKO_DATA_DIR
     # replaces the system's data folder; the game's app id is added below it).
-    data = work / "data" / "coin-dash"
+    data = work / "data" / "dev.ponko.coin-dash"
     save = data / "progress.json"
     env["PONKO_DATA_DIR"] = str(work / "data")
     code, out, err = play(exe, "headless", cwd, env, work / "report1.json", timeout)
@@ -263,7 +262,7 @@ def smoke_window(package, work, timeout, allow_unsupported):
     cwd = work / "elsewhere"
     cwd.mkdir()
     env = clean_env()
-    save = work / "data" / "coin-dash" / "progress.json"
+    save = work / "data" / "dev.ponko.coin-dash" / "progress.json"
     env["PONKO_DATA_DIR"] = str(work / "data")
     report = work / "report-window.json"
     try:
