@@ -32,9 +32,10 @@ fn playtest_build() {
     // ANCHOR: inspector
     Game::new("Playtest", 1280, 720)
         .inspector(true) // also in release builds: the ` key opens it
-        .run(|ctx| {
+        .setup(|ctx| {
             ctx.world.reflect::<Health>(); // editable in the inspector
-        });
+        })
+        .run();
     // ANCHOR_END: inspector
 }
 
@@ -182,7 +183,7 @@ fn two_types_with_one_short_name_panic() {
 
 #[test]
 fn games_reflect_the_builtin_components_by_default() {
-    let world = Game::new("t", 1, 1).run_headless(0, |ctx| {
+    let world = Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.world.spawn((Transform2D::default(),));
     });
     let mut names = world.reflected_components();

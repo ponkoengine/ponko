@@ -492,7 +492,7 @@ pub enum WindowEvent {
     ///         let _ = ctx.storage.write("autosave.txt", b"level 3");
     ///     }
     /// }
-    /// # Game::new("t", 1, 1).system(save_on_gpu_loss).run_headless(1, |_| {});
+    /// # Game::new("t", 1, 1).system(save_on_gpu_loss).run_headless(1);
     /// ```
     GpuLost(String),
 }
@@ -775,7 +775,7 @@ impl WindowService {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::window::WindowEvent;
-    /// Game::new("phone", 390, 844).run_headless(0, |ctx| {
+    /// Game::new("phone", 390, 844).run_headless_with(0, |ctx| {
     ///     assert!(!ctx.window.suspended());
     ///     assert!(!ctx.window.feed_event(&WindowEvent::Resumed), "already in front");
     ///     assert!(ctx.window.feed_event(&WindowEvent::Suspended));
@@ -829,7 +829,7 @@ impl WindowService {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::window::SafeInsets;
-    /// Game::new("notch", 800, 400).run_headless(0, |ctx| {
+    /// Game::new("notch", 800, 400).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.window.safe_area().size(), vec2(800.0, 400.0), "nothing covered");
     ///     // As a phone held sideways reports it: the notch left, the home bar below.
     ///     ctx.window.feed_safe_insets(SafeInsets::new(0.0, 0.0, 21.0, 47.0));
@@ -866,7 +866,7 @@ impl WindowService {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("phone", 390, 844).run_headless(0, |ctx| {
+    /// Game::new("phone", 390, 844).run_headless_with(0, |ctx| {
     ///     // As iOS reports its keyboard over a text field near the bottom.
     ///     ctx.window.feed_keyboard_inset(336.0);
     ///     let field_bottom = ctx.window.safe_area().max.y.min(844.0 - ctx.window.keyboard_inset());
@@ -922,7 +922,7 @@ impl WindowService {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::window::WindowEvent;
-    /// Game::new("phone", 390, 844).run_headless(0, |ctx| {
+    /// Game::new("phone", 390, 844).run_headless_with(0, |ctx| {
     ///     let mut menu_open = true;
     ///     // As Android reports the back gesture.
     ///     ctx.window.feed_event(&WindowEvent::BackRequested);
@@ -1524,7 +1524,7 @@ mod safe_area_tests {
                 }
                 out.borrow_mut().push((tick, ctx.window.safe_insets()));
             })
-            .run_headless(10, move |ctx| {
+            .run_headless_with(10, move |ctx| {
                 ctx.start_scenario(InputScenario::new().safe_insets(1, step).duration(6));
             });
         let seen = seen.borrow();

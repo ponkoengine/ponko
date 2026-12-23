@@ -345,7 +345,7 @@ impl SceneSettings {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("autotune", 64, 64).run_headless(0, |ctx| {
+    /// Game::new("autotune", 64, 64).run_headless_with(0, |ctx| {
     ///     ctx.scene3d.set_quality_autotune(Some(ponko::render::QualityAutotune::default()));
     ///     assert!(ctx.quality_autotune_status().is_some());
     /// });
@@ -429,7 +429,7 @@ impl crate::ctx::Ctx {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("autotune", 64, 64).run_headless(0, |ctx| {
+    /// Game::new("autotune", 64, 64).run_headless_with(0, |ctx| {
     ///     assert!(ctx.quality_autotune_status().is_none(), "off by default");
     ///     ctx.scene3d.set_quality_autotune(Some(ponko::render::QualityAutotune::default()));
     ///     let status = ctx.quality_autotune_status().unwrap();

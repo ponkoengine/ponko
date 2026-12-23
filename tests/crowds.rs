@@ -72,7 +72,7 @@ mod looks {
 
     #[test]
     fn custom_values_are_set_at_spawn_and_changed_by_run() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let c = row(ctx, 5);
             assert_eq!(ctx.gfx.crowd_custom(c, 3), Some(vec4(3.0, 0.0, 0.0, 0.0)), "as spawned");
             assert!(ctx.gfx.set_crowd_custom(c, 1, &[Vec4::ONE, Vec4::splat(2.0)]));
@@ -110,7 +110,7 @@ mod looks {
     #[test]
     #[should_panic(expected = "set_crowd_custom: first 4 + 2 values is past the crowd's 5 characters")]
     fn custom_values_past_the_characters_panic() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let c = row(ctx, 5);
             ctx.gfx.set_crowd_custom(c, 4, &[Vec4::ONE, Vec4::ONE]);
         });
@@ -119,7 +119,7 @@ mod looks {
     #[test]
     #[should_panic(expected = "set_crowd_colors: first 6 + 0 values is past the crowd's 5 characters")]
     fn colors_past_the_characters_panic() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let c = row(ctx, 5);
             ctx.gfx.set_crowd_colors(c, 6, &[]);
         });
@@ -128,7 +128,7 @@ mod looks {
     #[test]
     #[should_panic(expected = "set_crowd_custom: values must be finite")]
     fn custom_values_must_be_finite() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let c = row(ctx, 2);
             ctx.gfx.set_crowd_custom(c, 0, &[vec4(f32::NAN, 0.0, 0.0, 0.0)]);
         });
@@ -136,7 +136,7 @@ mod looks {
 
     #[test]
     fn a_character_with_a_value_that_is_not_finite_is_rejected_and_the_crowd_keeps_its_own() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let c = row(ctx, 2);
             let bad = [CrowdInstance::new(Mat4::IDENTITY).with_custom(Vec4::splat(f32::INFINITY))];
             let err = ctx.gfx.try_update_crowd(c, &bad).unwrap_err();

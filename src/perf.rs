@@ -68,7 +68,7 @@ pub struct SystemTiming {
 ///         }
 ///     }
 /// }
-/// Game::new("t", 1, 1).sim_system(report_slow_systems).run_headless(2, |_| {});
+/// Game::new("t", 1, 1).sim_system(report_slow_systems).run_headless(2);
 /// ```
 pub struct Perf {
     pub(crate) timings: Vec<SystemTiming>,
@@ -249,7 +249,7 @@ impl Perf {
     ///         println!("{} sprites: {:.2} ms CPU, {gpu:.2} ms GPU", stats.sprites, stats.cpu_ms);
     ///     }
     /// }
-    /// # Game::new("t", 1, 1).system(overlay).run_headless(1, |_| {});
+    /// # Game::new("t", 1, 1).system(overlay).run_headless(1);
     /// ```
     pub fn render_stats(&self) -> RenderStats {
         self.last_render_stats
@@ -268,7 +268,7 @@ impl Perf {
     ///         println!("stutter: p99 {:.1} ms vs median {:.1} ms", s.p99_ms, s.p50_ms);
     ///     }
     /// }
-    /// # Game::new("t", 1, 1).system(report).run_headless(1, |_| {});
+    /// # Game::new("t", 1, 1).system(report).run_headless(1);
     /// ```
     pub fn frame_stats(&self) -> crate::perf::FrameStats {
         self.profiler.stats()
@@ -296,7 +296,7 @@ impl Perf {
     ///         println!("slowest GPU pass: {} ({:.2} ms)", p.name, p.ms);
     ///     }
     /// }
-    /// # Game::new("t", 1, 1).system(slowest_pass).run_headless(1, |_| {});
+    /// # Game::new("t", 1, 1).system(slowest_pass).run_headless(1);
     /// ```
     pub fn gpu_passes(&self) -> &[crate::perf::GpuPass] {
         &self.gpu_passes
@@ -317,7 +317,7 @@ impl Perf {
     /// fn fresh_gpu_times(ctx: &mut Ctx) {
     ///     ctx.perf.set_gpu_timing(GpuTiming::Every(1));
     /// }
-    /// # Game::new("t", 1, 1).system(fresh_gpu_times).run_headless(1, |_| {});
+    /// # Game::new("t", 1, 1).system(fresh_gpu_times).run_headless(1);
     /// ```
     pub fn set_gpu_timing(&mut self, timing: GpuTiming) {
         self.gpu_timing = timing;
@@ -352,7 +352,7 @@ impl Perf {
     ///         println!("{name}: not timed");
     ///     }
     /// }
-    /// # Game::new("t", 1, 1).system(untimed).run_headless(1, |_| {});
+    /// # Game::new("t", 1, 1).system(untimed).run_headless(1);
     /// ```
     pub fn gpu_passes_not_timed(&self) -> &[&'static str] {
         &self.gpu_passes_not_timed
@@ -374,7 +374,7 @@ impl Perf {
     ///         println!("{} passes weren't timed", ctx.perf.gpu_passes_over_limit());
     ///     }
     /// }
-    /// # Game::new("t", 1, 1).system(untimed).run_headless(1, |_| {});
+    /// # Game::new("t", 1, 1).system(untimed).run_headless(1);
     /// ```
     pub fn gpu_passes_over_limit(&self) -> u32 {
         self.gpu_passes_over_limit
@@ -395,7 +395,7 @@ impl Perf {
     ///     // Headless: there is no GPU to time.
     ///     assert_eq!(ctx.perf.gpu_untimed(), Some(GpuUntimed::NoGpu));
     /// }
-    /// # Game::new("t", 1, 1).system(why).run_headless(1, |_| {});
+    /// # Game::new("t", 1, 1).system(why).run_headless(1);
     /// ```
     pub fn gpu_untimed(&self) -> Option<GpuUntimed> {
         self.gpu_untimed
@@ -421,7 +421,7 @@ impl Perf {
     ///         ctx.perf.set_hud(!on);
     ///     }
     /// }
-    /// # Game::new("t", 1, 1).system(toggle_hud).run_headless(1, |_| {});
+    /// # Game::new("t", 1, 1).system(toggle_hud).run_headless(1);
     /// ```
     pub fn set_hud(&mut self, on: bool) {
         self.profiler.hud = on;
@@ -452,7 +452,7 @@ impl Perf {
     ///         ctx.perf.record_trace("frames.json", 120);
     ///     }
     /// }
-    /// # Game::new("t", 1, 1).system(capture).run_headless(1, |_| {});
+    /// # Game::new("t", 1, 1).system(capture).run_headless(1);
     /// ```
     pub fn record_trace(&mut self, path: impl Into<PathBuf>, frames: usize) {
         if !self.headless {
@@ -493,7 +493,7 @@ impl Perf {
     ///         ctx.perf.set_profiling(on);
     ///     }
     /// }
-    /// # Game::new("t", 1, 1).system(debug_keys).run_headless(1, |_| {});
+    /// # Game::new("t", 1, 1).system(debug_keys).run_headless(1);
     /// ```
     pub fn set_profiling(&mut self, on: bool) {
         self.state.explicit = on;
@@ -524,7 +524,7 @@ impl Perf {
     ///     let _timing = ctx.perf.scope("ai/pathing");
     ///     for _t in ctx.world.query::<&mut ponko::d2::Transform>().iter() { /* ... */ }
     /// }
-    /// # Game::new("t", 1, 1).sim_system(ai).run_headless(1, |_| {});
+    /// # Game::new("t", 1, 1).sim_system(ai).run_headless(1);
     /// ```
     pub fn scope(&self, name: &str) -> crate::scope::ScopeGuard {
         if !crate::scope::active() {
@@ -543,7 +543,7 @@ impl Perf {
     ///         println!("{}: {:.2} ms in {} calls", s.name, s.last_ms, s.calls);
     ///     }
     /// }
-    /// # Game::new("t", 1, 1).system(report).run_headless(1, |_| {});
+    /// # Game::new("t", 1, 1).system(report).run_headless(1);
     /// ```
     pub fn scope_timings(&self) -> &[crate::scope::ScopeTiming] {
         &self.state.scopes.timings
@@ -567,7 +567,7 @@ impl Perf {
     ///         println!("{}", ctx.perf.report());
     ///     }
     /// }
-    /// # Game::new("t", 1, 1).system(dump).run_headless(1, |_| {});
+    /// # Game::new("t", 1, 1).system(dump).run_headless(1);
     /// ```
     pub fn report(&self) -> crate::perf::PerfReport {
         let mut report = self.state.collector.report();

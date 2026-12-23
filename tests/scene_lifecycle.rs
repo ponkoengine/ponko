@@ -83,7 +83,7 @@ fn commands_queued_before_a_load_are_dropped_and_later_ones_apply() {
             ctx.load_scene(unique("test-lifecycle-commands.json")).unwrap();
             ctx.commands.spawn((Tag(99),));
         })
-        .run_headless(2, |ctx| {
+        .run_headless_with(2, |ctx| {
             ctx.world.reflect::<Tag>();
             kept = Some(ctx.world.spawn((Tag(1),)));
             ctx.save_scene(file.0).unwrap();
@@ -124,7 +124,7 @@ fn events_sent_before_a_load_can_still_be_read() {
                 seen.set(Some(p.0));
             }
         })
-        .run_headless(2, |ctx| {
+        .run_headless_with(2, |ctx| {
             ctx.world.reflect::<Tag>();
             ctx.world.spawn((Tag(1),));
             ctx.save_scene(file.0).unwrap();
@@ -135,7 +135,7 @@ fn events_sent_before_a_load_can_still_be_read() {
 #[test]
 fn reflected_resources_follow_the_scene_and_other_state_stays() {
     let file = TempAsset(unique("test-lifecycle-resources.json"));
-    let mut world = Game::new("t", 1, 1).run_headless(0, |ctx| {
+    let mut world = Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.world.reflect::<Tag>();
         ctx.world.reflect_resource::<Level>();
         ctx.world.insert_resource(Level(1));
@@ -166,7 +166,7 @@ fn a_scene_with_an_unreflected_component_changes_nothing() {
             "entities": [{ "entity": 0, "components": { "NoSuchComponent": {} } }],
         }),
     );
-    let mut world = Game::new("t", 1, 1).run_headless(0, |ctx| {
+    let mut world = Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.world.reflect::<Tag>();
         let e = ctx.world.spawn((Tag(3),));
         ctx.commands.insert(e, Marker);
@@ -196,7 +196,7 @@ fn a_scene_with_a_missing_texture_changes_nothing_but_keeps_loaded_ones() {
             ],
         }),
     );
-    let mut world = Game::new("t", 1, 1).run_headless(0, |ctx| {
+    let mut world = Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.world.reflect::<Tag>();
         ctx.world.spawn((Tag(4),));
         let err = ctx.load_scene(file.0).unwrap_err();
@@ -256,7 +256,7 @@ mod physics {
                     ctx.load_scene(unique("test-lifecycle-fall-b.json")).unwrap();
                 }
             })
-            .run_headless(60, |ctx| ball = Some(two_scenes(ctx, a.0, b.0)));
+            .run_headless_with(60, |ctx| ball = Some(two_scenes(ctx, a.0, b.0)));
         let p = ball_at(&mut world);
         assert!(world.get::<Transform2D>(ball.unwrap()).is_some(), "same id");
         assert!((p.x - 500.0).abs() < 1e-3, "{p}");
@@ -284,7 +284,7 @@ mod physics {
                     ctx.world.load(&serde_json::from_str(&text).unwrap()).unwrap();
                 }
             })
-            .run_headless(60, |ctx| {
+            .run_headless_with(60, |ctx| {
                 two_scenes(ctx, a.0, b.0);
             });
         let p = ball_at(&mut world);
@@ -329,7 +329,7 @@ mod physics {
                     _ => {}
                 }
             })
-            .run_headless(7, |ctx| {
+            .run_headless_with(7, |ctx| {
                 let ball = ctx
                     .world
                     .spawn((Transform2D::at(Vec2::ZERO), RigidBody::fixed(), Collider::circle(10.0)));
@@ -366,7 +366,7 @@ mod physics {
                 ),
                 _ => {}
             })
-            .run_headless(4, |ctx| {
+            .run_headless_with(4, |ctx| {
                 ctx.world.spawn((
                     Transform2D::at(Vec2::ZERO),
                     RigidBody::dynamic(),
@@ -394,7 +394,7 @@ mod physics3d {
                     ctx.load_scene(unique("test-lifecycle-fall3d-b.json")).unwrap();
                 }
             })
-            .run_headless(60, |ctx| {
+            .run_headless_with(60, |ctx| {
                 let ball = ctx.world.spawn((
                     Transform3D::at(Vec3::ZERO),
                     RigidBody3D::dynamic(),
@@ -422,7 +422,7 @@ mod physics3d {
 fn prefabs_stay_cached_across_a_load() {
     let prefab = TempAsset(unique("test-lifecycle-prefab.json"));
     let scene = TempAsset(unique("test-lifecycle-prefab-scene.json"));
-    let mut world = Game::new("t", 1, 1).run_headless(0, |ctx| {
+    let mut world = Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.world.reflect::<Tag>();
         let model = ctx.world.spawn((Transform2D::default(), Tag(5)));
         ctx.save_prefab(model, prefab.0).unwrap();
@@ -456,7 +456,7 @@ fn attachments_follow_the_new_scenes_entities() {
             }
         })
         .sim_system(systems::follow_attachments)
-        .run_headless(4, |ctx| {
+        .run_headless_with(4, |ctx| {
             let tank = ctx.world.spawn((Transform2D::at(vec2(0.0, 0.0)),));
             let other = ctx.world.spawn((Transform2D::at(vec2(0.0, 0.0)),));
             let turret = ctx.world.spawn((
@@ -493,7 +493,7 @@ struct Step(u32);
 fn loads_in_setup_and_simulation_systems_run_on_every_lockstep_peer() {
     let file = TempAsset(unique("test-lifecycle-lockstep.json"));
     // Written first: both peers read it.
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.world.reflect::<Tag>();
         ctx.world.spawn((Tag(7),));
         ctx.save_scene(file.0).unwrap();
@@ -515,7 +515,7 @@ fn loads_in_setup_and_simulation_systems_run_on_every_lockstep_peer() {
                             ctx.world.insert_resource(Some(desync));
                         }
                     })
-                    .run_headless(30, |ctx| {
+                    .run_headless_with(30, |ctx| {
                         ctx.world.reflect::<Tag>();
                         assert_eq!(ctx.net.state(), NetState::Connecting);
                         // Setup runs on every peer before the first tick.
@@ -585,7 +585,7 @@ mod navigation {
                 let s = &mut ctx.world.resource_mut::<Swerve>().0;
                 *s = s.max(z);
             })
-            .run_headless(300, |ctx| {
+            .run_headless_with(300, |ctx| {
                 ctx.world.reflect::<Tag>();
                 ctx.world.insert_resource(Swerve(0.0));
                 let plane = NavSource::from_mesh(&MeshData::plane(20.0), Transform3D::default());
@@ -629,7 +629,7 @@ mod navigation {
     #[test]
     fn the_baked_navigation_mesh_survives_a_load() {
         let file = TempAsset(unique("test-lifecycle-nav-mesh.json"));
-        let world = Game::new("t", 1, 1).run_headless(0, |ctx| {
+        let world = Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             ctx.world.reflect::<Tag>();
             let plane = NavSource::from_mesh(&MeshData::plane(20.0), Transform3D::default());
             ctx.world

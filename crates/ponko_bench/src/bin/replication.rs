@@ -174,7 +174,7 @@ fn take_turns(game: Game, turns: Arc<Turns>, me: usize, timed: Option<Arc<Mutex<
             }
             started = Instant::now();
         })
-        .run_headless(TICKS, move |_| turns.wait(me))
+        .run_headless_with(TICKS, move |_| turns.wait(me))
 }
 
 /// Replication bytes sent to each client, at the end of the warm-up and

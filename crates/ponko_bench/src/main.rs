@@ -1391,7 +1391,7 @@ fn flow_benches(b: &mut Bench) {
                             .par_for_each(|t| t.position.x += 1.0);
                     })
                     .sim_system(follow_attachments)
-                    .run_headless(ticks, |ctx| {
+                    .run_headless_with(ticks, |ctx| {
                         for i in 0..100_000 {
                             let base = ctx.world.spawn((Transform2D::at(vec2(i as f32, 0.0)),));
                             ctx.world
@@ -1602,7 +1602,7 @@ fn flow_benches(b: &mut Bench) {
                     let total: f32 = ctx.events.read::<Hit>().iter().map(|h| h.1).sum();
                     black_box(total);
                 })
-                .run_headless(10, |_| {});
+                .run_headless(10);
             black_box(world);
         },
     );
@@ -1616,7 +1616,7 @@ fn flow_benches(b: &mut Bench) {
                 .sim_system(|ctx| {
                     black_box(ctx.time.sim_tick());
                 })
-                .run_headless(10_000, |_| {});
+                .run_headless(10_000);
             black_box(world);
         },
     );
@@ -1632,7 +1632,7 @@ fn flow_benches(b: &mut Bench) {
                 .sim_system(|ctx| {
                     black_box(ctx.time.sim_tick());
                 })
-                .run_headless(10_000, |_| {});
+                .run_headless(10_000);
             black_box(world);
         },
     );

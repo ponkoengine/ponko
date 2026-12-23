@@ -81,7 +81,7 @@ fn mib(bytes: usize) -> f64 {
 /// `Ctx`. Gives the world back, and the sizes of the JSON and binary files.
 fn save_slots(w: World, dir: &std::path::Path, one_thread: &rayon::ThreadPool) -> (World, [usize; 2]) {
     let mut sizes = [0; 2];
-    let w = Game::new("saves", 1, 1).data_dir(dir).run_headless(0, |ctx| {
+    let w = Game::new("saves", 1, 1).data_dir(dir).run_headless_with(0, |ctx| {
         ctx.world = w;
         let (m, f, ()) = time(|| {
             let w = &ctx.world;

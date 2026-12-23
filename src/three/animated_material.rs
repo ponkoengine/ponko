@@ -300,7 +300,7 @@ mod tests {
 
     #[test]
     fn sampled_material_values_reach_the_material_and_go_back_after() {
-        crate::game::Game::new("tint", 1, 1).run_headless(0, |ctx| {
+        crate::game::Game::new("tint", 1, 1).run_headless_with(0, |ctx| {
             let red = Color::rgb(1.0, 0.0, 0.0);
             let material = ctx
                 .gfx
@@ -338,7 +338,7 @@ mod tests {
 
     #[test]
     fn a_material_the_game_changes_meanwhile_is_the_new_base() {
-        crate::game::Game::new("tint", 1, 1).run_headless(0, |ctx| {
+        crate::game::Game::new("tint", 1, 1).run_headless_with(0, |ctx| {
             let material = ctx.gfx.create_material(MaterialDesc::default());
             let clip = tint(material);
             let mut skeleton = Skeleton::new(vec![]);
@@ -360,7 +360,7 @@ mod tests {
 
     #[test]
     fn a_freed_material_is_left_alone() {
-        crate::game::Game::new("tint", 1, 1).run_headless(0, |ctx| {
+        crate::game::Game::new("tint", 1, 1).run_headless_with(0, |ctx| {
             let material = ctx.gfx.create_material(MaterialDesc::default());
             let clip = tint(material);
             let mut skeleton = Skeleton::new(vec![]);

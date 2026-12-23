@@ -315,7 +315,7 @@ impl PlayerChange {
 ///         println!("tick {}: player {} differs in {:?} {:?}", d.tick, d.player, d.components, d.sections);
 ///     }
 /// }
-/// # Game::new("t", 1, 1).system(watch).run_headless(1, |_| {});
+/// # Game::new("t", 1, 1).system(watch).run_headless(1);
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -413,7 +413,7 @@ pub struct JoinProgress {
 ///             }
 ///         }
 ///     })
-///     .run_headless(3, |ctx| {
+///     .run_headless_with(3, |ctx| {
 ///         ctx.world.spawn((Pos(0.0),));
 ///     });
 /// # let _ = world;

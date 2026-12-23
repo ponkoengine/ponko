@@ -82,7 +82,7 @@ fn load(root: &Path, file: &str) -> Outcome {
     let file = file.to_string();
     let result = std::panic::catch_unwind(move || {
         let mut outcome = None;
-        Game::new("known content", 64, 64).run_headless(0, |ctx| {
+        Game::new("known content", 64, 64).run_headless_with(0, |ctx| {
             ctx.assets.add_source(Folder(root));
             outcome = Some(ctx.gfx.try_load_mesh(&file).map(|_| ()).map_err(|e| e.to_string()));
         });

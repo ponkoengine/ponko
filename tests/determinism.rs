@@ -145,7 +145,7 @@ fn run_with(seed: u64, ticks: u64, scheduler: Scheduler) -> ponko::reflect::json
         assert_eq!(plan.batches().count(), 1, "{plan}");
         assert_eq!(plan.batches().next().unwrap().len, 2, "{plan}");
     }
-    let world = game.run_headless(ticks, |ctx| {
+    let world = game.run_headless_with(ticks, |ctx| {
         ctx.world.reflect::<Walker>();
         ctx.world.reflect::<Food>();
         let mut rng = Rng::new(1);

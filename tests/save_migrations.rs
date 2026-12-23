@@ -82,7 +82,7 @@ fn setup(ctx: &mut Ctx) {
 struct Follows(Entity);
 
 fn headless(test: impl FnOnce(&mut Ctx) + 'static) {
-    Game::new("migrations", 64, 64).run_headless(0, move |ctx| {
+    Game::new("migrations", 64, 64).run_headless_with(0, move |ctx| {
         setup(ctx);
         ctx.world.reflect::<Follows>();
         test(ctx);
@@ -452,12 +452,14 @@ fn save_slots_written_by_an_older_version_load_through_load_world() {
     let slot = dir.join("saves");
     std::fs::create_dir_all(&slot).unwrap();
     std::fs::copy(format!("{OLD_SAVES}/v0-before-versions.json"), slot.join("old.json")).unwrap();
-    Game::new("migrations", 64, 64).data_dir(&dir).run_headless(0, |ctx| {
-        setup(ctx);
-        ctx.world.reflect::<Follows>();
-        ctx.load_world("old").unwrap();
-        assert_current_world(ctx);
-    });
+    Game::new("migrations", 64, 64)
+        .data_dir(&dir)
+        .run_headless_with(0, |ctx| {
+            setup(ctx);
+            ctx.world.reflect::<Follows>();
+            ctx.load_world("old").unwrap();
+            assert_current_world(ctx);
+        });
     let _ = std::fs::remove_dir_all(dir);
 }
 

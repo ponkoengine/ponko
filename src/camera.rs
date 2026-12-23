@@ -134,7 +134,7 @@ impl Rect {
 ///
 /// Game::new("Colony", 1280, 720)
 ///     .system(ponko::camera::camera_controls)
-///     .run(|_| {});
+///     .run();
 /// ```
 pub fn camera_controls(ctx: &mut crate::ctx::Ctx) {
     use crate::input::MouseButton;

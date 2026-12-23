@@ -211,9 +211,9 @@ pub trait Plugin {
     ///     }
     /// }
     /// // In order: starts.
-    /// Game::new("ok", 1, 1).plugin(Physics).plugin(Vehicles).try_run_headless(0, |_| {}).unwrap();
+    /// Game::new("ok", 1, 1).plugin(Physics).plugin(Vehicles).try_run_headless(0).unwrap();
     /// // Vehicles first: an error that names what to add.
-    /// let error = Game::new("bad", 1, 1).plugin(Vehicles).try_run_headless(0, |_| {}).err().unwrap();
+    /// let error = Game::new("bad", 1, 1).plugin(Vehicles).try_run_headless(0).err().unwrap();
     /// assert_eq!(error.kind(), ErrorKind::Invalid);
     /// assert!(error.message().contains("Physics"));
     /// ```
@@ -383,18 +383,20 @@ fn builtin_id(name: &str) -> Option<(SystemId, &'static str)> {
 /// ```no_run
 /// use ponko::prelude::*;
 ///
-/// Game::new("My Game", 800, 600).run(|ctx| {
-///     // Setup: runs once, after the window exists.
-///     let crab = ctx.gfx.load_texture("crab.png");
-///     let mut pos = vec2(400.0, 300.0);
+/// Game::new("My Game", 800, 600)
+///     .setup(|ctx| {
+///         // Setup: runs once, after the window exists.
+///         let crab = ctx.gfx.load_texture("crab.png");
+///         let mut pos = vec2(400.0, 300.0);
 ///
-///     // Returned closure: runs every frame.
-///     move |ctx: &mut Ctx| {
-///         if ctx.input.key_down(Key::Right) { pos.x += 200.0 * ctx.time.dt(); }
-///         if ctx.input.key_pressed(Key::Escape) { ctx.quit(); }
-///         ctx.gfx.draw(crab, pos);
-///     }
-/// });
+///         // Returned closure: runs every frame.
+///         move |ctx: &mut Ctx| {
+///             if ctx.input.key_down(Key::Right) { pos.x += 200.0 * ctx.time.dt(); }
+///             if ctx.input.key_pressed(Key::Escape) { ctx.quit(); }
+///             ctx.gfx.draw(crab, pos);
+///         }
+///     })
+///     .run();
 /// ```
 ///
 /// With the ECS, the game is entities plus systems:
@@ -410,10 +412,12 @@ fn builtin_id(name: &str) -> Option<(SystemId, &'static str)> {
 ///     ctx.world.query::<(&mut ponko::d2::Transform, &Vel)>().for_each(|(t, v)| t.position += v.0 * dt);
 /// }
 ///
-/// Game::new("Crabs", 800, 600).sim_system(movement).run(|ctx| {
+/// fn setup(ctx: &mut Ctx) {
 ///     let crab = ctx.gfx.load_texture("crab.png");
 ///     ctx.world.spawn((ponko::d2::Transform::at(vec2(100.0, 100.0)), ponko::d2::Sprite::new(crab), Vel(vec2(50.0, 0.0))));
-/// });
+/// }
+///
+/// Game::new("Crabs", 800, 600).setup(setup).sim_system(movement).run();
 /// ```
 #[must_use = "a Game does nothing until `.run()` or `.run_headless()`"]
 pub struct Game {
@@ -515,570 +519,23 @@ pub struct Game {
 #[cfg(all(feature = "bench-internals", not(target_arch = "wasm32")))]
 type BenchAfterFrame = Box<dyn FnMut(&mut Ctx, Duration)>;
 
-type SetupFn = Box<dyn FnOnce(&mut Ctx) -> Result<(), crate::error::Error>>;
+/// A stored setup callback: startup work, and the frame closure it returned.
+type SetupFn = Box<dyn FnOnce(&mut Ctx) -> Result<Option<SystemFn>, crate::error::Error>>;
+/// The closure of a `_with` runner, which may borrow. Behind a pointer, so the
+/// headless loop is compiled once and not for every closure.
+type LastSetup<'s> = Box<dyn FnOnce(&mut Ctx) -> Option<SystemFn> + 's>;
 /// See [`Game::first_window`].
 type FirstWindowFn = dyn Fn(&[crate::window::Monitor], crate::window::WindowSettings) -> crate::window::WindowSettings;
 
-/// A game with stored startup callbacks and closure-free run methods.
-///
-/// Returned by [`Game::setup`], or by [`Game::configured`] for a game with
-/// no setup of its own. Configuration builders remain available in any order
-/// before and after registering setup callbacks. A configured game still
-/// takes the settings a test or a tool adds without touching the game's
-/// code: [`headless_frames`](Self::headless_frames),
-/// [`input_scenario`](Self::input_scenario) and
-/// [`run_headless_scenario`](Self::run_headless_scenario),
-/// [`data_dir`](Self::data_dir), [`seed`](Self::seed), and systems of its
-/// own ([`system`](Self::system), [`sim_system`](Self::sim_system)). It is a separate type
-/// because its `run()` takes no closure and [`Game::run`] takes one, and
-/// Rust has no two methods of one name on a type.
-#[must_use = "a configured game does nothing until run or run_headless"]
-pub struct ConfiguredGame {
-    game: Game,
-}
-
-fn run_setups(setups: Vec<SetupFn>, ctx: &mut Ctx) -> Result<(), crate::error::Error> {
+/// Runs the stored setup callbacks in order; the frame closures they returned.
+fn run_setups(setups: Vec<SetupFn>, ctx: &mut Ctx) -> Result<Vec<SystemFn>, crate::error::Error> {
+    let mut frame_fns = Vec::new();
     for setup in setups {
-        setup(ctx)?;
+        frame_fns.extend(setup(ctx)?);
         ctx.apply_commands();
         ctx.follow_msaa();
     }
-    Ok(())
-}
-
-impl ConfiguredGame {
-    /// See [`Game::add`].
-    pub fn add<T>(mut self, phase: Phase, system: impl IntoSystem<T>) -> Self {
-        self.game = self.game.add(phase, system);
-        self
-    }
-
-    /// See [`Game::parallel_systems`].
-    pub fn parallel_systems(mut self, on: bool) -> Self {
-        self.game = self.game.parallel_systems(on);
-        self
-    }
-
-    /// See [`Game::parallel_threshold`].
-    pub fn parallel_threshold(mut self, work: Duration) -> Self {
-        self.game = self.game.parallel_threshold(work);
-        self
-    }
-
-    /// See [`Game::parallel_systems_env`].
-    pub fn parallel_systems_env(mut self, obeyed: bool) -> Self {
-        self.game = self.game.parallel_systems_env(obeyed);
-        self
-    }
-
-    /// See [`Game::web_threads`].
-    pub fn web_threads(mut self, threads: usize) -> Self {
-        self.game = self.game.web_threads(threads);
-        self
-    }
-
-    /// See [`Game::barrier`].
-    pub fn barrier(mut self, phase: Phase) -> Self {
-        self.game = self.game.barrier(phase);
-        self
-    }
-
-    /// See [`Game::order`].
-    pub fn order(mut self, first: SystemId, second: SystemId) -> Self {
-        self.game = self.game.order(first, second);
-        self
-    }
-
-    /// See [`Game::remove`].
-    pub fn remove(mut self, id: SystemId) -> Self {
-        self.game = self.game.remove(id);
-        self
-    }
-
-    /// See [`Game::state`].
-    #[track_caller]
-    pub fn state<S: crate::state::States>(mut self, initial: S) -> Self {
-        self.game = self.game.state(initial);
-        self
-    }
-
-    /// See [`Game::on_enter`].
-    #[track_caller]
-    pub fn on_enter<S: crate::state::States>(mut self, state: S, work: impl FnMut(&mut Ctx) + 'static) -> Self {
-        self.game = self.game.on_enter(state, work);
-        self
-    }
-
-    /// See [`Game::on_exit`].
-    #[track_caller]
-    pub fn on_exit<S: crate::state::States>(mut self, state: S, work: impl FnMut(&mut Ctx) + 'static) -> Self {
-        self.game = self.game.on_exit(state, work);
-        self
-    }
-
-    /// See [`Game::state_screen`].
-    #[track_caller]
-    pub fn state_screen<S: crate::state::States>(
-        mut self,
-        state: S,
-        mode: crate::ui::ScreenMode,
-        build: impl FnMut(&mut Ctx) -> crate::ui::UiId + 'static,
-    ) -> Self {
-        self.game = self.game.state_screen(state, mode, build);
-        self
-    }
-
-    /// See [`Game::lockstep`].
-    pub fn lockstep(mut self, net: crate::net::Net) -> Self {
-        self.game = self.game.lockstep(net);
-        self
-    }
-
-    /// See [`Game::messages`].
-    pub fn messages(mut self, net: crate::net::NetMessages) -> Self {
-        self.game = self.game.messages(net);
-        self
-    }
-
-    /// See [`Game::replication`].
-    pub fn replication(mut self, replication: crate::net::Replication) -> Self {
-        self.game = self.game.replication(replication);
-        self
-    }
-
-    /// See [`Game::physics`].
-    #[cfg(feature = "physics")]
-    pub fn physics(mut self, gravity: Vec2) -> Self {
-        self.game = self.game.physics(gravity);
-        self
-    }
-
-    /// See [`Game::physics3d`].
-    #[cfg(feature = "physics3d")]
-    pub fn physics3d(mut self, gravity: glam::Vec3) -> Self {
-        self.game = self.game.physics3d(gravity);
-        self
-    }
-
-    /// See [`Game::spatial_grid`].
-    pub fn spatial_grid(mut self, cell_size: f32) -> Self {
-        self.game = self.game.spatial_grid(cell_size);
-        self
-    }
-
-    /// See [`Game::input_injection`].
-    pub fn input_injection(mut self, on: bool) -> Self {
-        self.game = self.game.input_injection(on);
-        self
-    }
-
-    /// See [`Game::control_endpoint`].
-    pub fn control_endpoint(mut self, on: bool) -> Self {
-        self.game = self.game.control_endpoint(on);
-        self
-    }
-
-    /// See [`Game::developer_console`].
-    pub fn developer_console(mut self, on: bool) -> Self {
-        self.game = self.game.developer_console(on);
-        self
-    }
-
-    /// See [`Game::console_key`].
-    pub fn console_key(mut self, key: crate::input::Key) -> Self {
-        self.game = self.game.console_key(key);
-        self
-    }
-
-    /// See [`Game::console_command`].
-    pub fn console_command(
-        mut self,
-        name: impl Into<String>,
-        help: impl Into<String>,
-        args: &[crate::console::ConsoleArg],
-        run: impl FnMut(&mut Ctx, &[crate::console::ConsoleValue]) -> Result<String, crate::error::Error> + 'static,
-    ) -> Self {
-        self.game = self.game.console_command(name, help, args, run);
-        self
-    }
-
-    /// See [`Game::console_variable`].
-    pub fn console_variable(
-        mut self,
-        name: impl Into<String>,
-        help: impl Into<String>,
-        initial: crate::console::ConsoleValue,
-    ) -> Self {
-        self.game = self.game.console_variable(name, help, initial);
-        self
-    }
-
-    /// See [`Game::hot_reload`].
-    pub fn hot_reload(mut self, on: bool) -> Self {
-        self.game = self.game.hot_reload(on);
-        self
-    }
-
-    /// See [`Game::pack_limits`].
-    pub fn pack_limits(mut self, limits: crate::assets::PackLimits) -> Self {
-        self.game = self.game.pack_limits(limits);
-        self
-    }
-
-    /// See [`Game::image_limits`].
-    pub fn image_limits(mut self, limits: crate::assets::ImageLimits) -> Self {
-        self.game = self.game.image_limits(limits);
-        self
-    }
-
-    /// See [`Game::inspector`].
-    pub fn inspector(mut self, on: bool) -> Self {
-        self.game = self.game.inspector(on);
-        self
-    }
-
-    /// See [`Game::debug_draw`].
-    pub fn debug_draw(mut self, on: bool) -> Self {
-        self.game = self.game.debug_draw(on);
-        self
-    }
-
-    /// See [`Game::crash_reports`].
-    pub fn crash_reports(mut self, reports: impl Into<crate::crash::CrashReports>) -> Self {
-        self.game = self.game.crash_reports(reports);
-        self
-    }
-
-    /// See [`Game::app_id`].
-    pub fn app_id(mut self, app_id: impl Into<String>) -> Self {
-        self.game = self.game.app_id(app_id);
-        self
-    }
-
-    /// See [`Game::fixed_hz`].
-    pub fn fixed_hz(mut self, hz: u32) -> Self {
-        self.game = self.game.fixed_hz(hz);
-        self
-    }
-
-    /// See [`Game::max_sim_time_per_frame`].
-    pub fn max_sim_time_per_frame(mut self, time: Duration) -> Self {
-        self.game = self.game.max_sim_time_per_frame(time);
-        self
-    }
-
-    /// See [`Game::vsync`].
-    pub fn vsync(mut self, on: bool) -> Self {
-        self.game = self.game.vsync(on);
-        self
-    }
-
-    /// See [`Game::hdr_output`].
-    pub fn hdr_output(mut self, settings: crate::render::HdrOutput) -> Self {
-        self.game = self.game.hdr_output(settings);
-        self
-    }
-
-    /// See [`Game::fullscreen`].
-    pub fn fullscreen(mut self, on: bool) -> Self {
-        self.game = self.game.fullscreen(on);
-        self
-    }
-
-    /// See [`Game::restore_window_settings`].
-    pub fn restore_window_settings(mut self, on: bool) -> Self {
-        self.game = self.game.restore_window_settings(on);
-        self
-    }
-
-    /// See [`Game::first_window`].
-    pub fn first_window(
-        mut self,
-        decide: impl Fn(&[crate::window::Monitor], crate::window::WindowSettings) -> crate::window::WindowSettings + 'static,
-    ) -> Self {
-        self.game = self.game.first_window(decide);
-        self
-    }
-
-    /// Appends fallible startup work. The first error stops setup and is returned
-    /// by the fallible runner ([`try_run`](Self::try_run) or
-    /// [`try_run_headless`](Self::try_run_headless)); no systems run after
-    /// that failure.
-    pub fn try_setup(mut self, setup: impl FnOnce(&mut Ctx) -> Result<(), crate::error::Error> + 'static) -> Self {
-        self.game.setups.push(Box::new(setup));
-        self
-    }
-
-    /// Runs with recoverable startup errors. See [`Game::try_run`].
-    ///
-    /// # Errors
-    /// As [`Game::try_run`].
-    pub fn try_run(self) -> Result<(), crate::error::Error> {
-        self.game.try_run(|_| {})
-    }
-
-    /// Runs without a window or GPU, returning the first setup error.
-    ///
-    /// # Errors
-    /// The first error of a [`try_setup`](Self::try_setup) callback or a
-    /// plugin's [`try_setup`](Plugin::try_setup).
-    pub fn try_run_headless(self, ticks: u64) -> Result<World, crate::error::Error> {
-        self.game.try_run_headless(ticks, |_| {})
-    }
-
-    /// Appends a startup callback. Callbacks run once in registration order,
-    /// after runtime initialization and before any systems. Deferred commands
-    /// are applied after each callback, including when running zero ticks.
-    ///
-    /// ```
-    /// use ponko::prelude::*;
-    /// let world = Game::new("t", 1, 1)
-    ///     .setup(|ctx| ctx.world.insert_resource(1u32))
-    ///     .setup(|ctx| *ctx.world.resource_mut::<u32>() += 1) // runs after the first
-    ///     .run_headless(0);
-    /// assert_eq!(*world.resource::<u32>(), 2);
-    /// ```
-    pub fn setup(mut self, setup: impl FnOnce(&mut Ctx) + 'static) -> Self {
-        self.game.setups.push(Box::new(move |ctx| {
-            setup(ctx);
-            Ok(())
-        }));
-        self
-    }
-
-    /// Registers a plugin after earlier startup callbacks. Its systems are
-    /// configured immediately and its setup joins the same ordered queue.
-    ///
-    /// ```
-    /// use ponko::prelude::*;
-    /// struct Counter;
-    /// impl Plugin for Counter {
-    ///     fn build(&self, game: Game) -> Game {
-    ///         game.sim_system(|ctx: &mut Ctx| *ctx.world.resource_mut::<u32>() += 1)
-    ///     }
-    ///     fn setup(&self, ctx: &mut Ctx) {
-    ///         ctx.world.insert_resource(0u32);
-    ///     }
-    /// }
-    /// let world = Game::new("t", 1, 1).setup(|_| {}).plugin(Counter).run_headless(3);
-    /// assert_eq!(*world.resource::<u32>(), 3);
-    /// ```
-    pub fn plugin(mut self, plugin: impl Plugin + 'static) -> Self {
-        self.game = self.game.plugin(plugin);
-        self
-    }
-
-    /// See [`Game::has_plugin`].
-    #[must_use]
-    pub fn has_plugin(&self, name: &str) -> bool {
-        self.game.has_plugin(name)
-    }
-
-    /// See [`Game::debug_toggle`].
-    pub fn debug_toggle(mut self, name: impl Into<String>, on: bool) -> Self {
-        self.game = self.game.debug_toggle(name, on);
-        self
-    }
-
-    /// See [`Game::control_method`].
-    pub fn control_method(
-        mut self,
-        name: impl Into<String>,
-        about: impl Into<String>,
-        run: impl FnMut(&mut Ctx, &crate::reflect::JsonValue) -> Result<crate::reflect::JsonValue, crate::error::Error>
-        + 'static,
-    ) -> Self {
-        self.game = self.game.control_method(name, about, run);
-        self
-    }
-
-    /// Opens the window and runs with the stored setup callbacks.
-    /// Has the same platform requirements and panics as [`Game::run`].
-    ///
-    /// ```no_run
-    /// use ponko::prelude::*;
-    /// fn quit_on_escape(ctx: &mut Ctx) {
-    ///     if ctx.input.key_pressed(Key::Escape) {
-    ///         ctx.quit();
-    ///     }
-    /// }
-    /// Game::new("t", 800, 600).system(quit_on_escape).setup(|_| {}).run();
-    /// ```
-    ///
-    /// # Panics
-    /// As [`Game::run`].
-    #[track_caller]
-    pub fn run(self) {
-        self.game.run(|_| {});
-    }
-
-    /// Runs fixed ticks without a window or GPU, returning the world.
-    /// Frame systems do not run; see [`Game::run_headless`].
-    ///
-    /// ```
-    /// use ponko::prelude::*;
-    /// let world = Game::new("t", 1, 1)
-    ///     .setup(|ctx| ctx.world.insert_resource(0u64))
-    ///     .sim_system(|ctx: &mut Ctx| *ctx.world.resource_mut::<u64>() += 1)
-    ///     .run_headless(10);
-    /// assert_eq!(*world.resource::<u64>(), 10);
-    /// ```
-    ///
-    /// # Panics
-    /// As [`Game::run_headless`].
-    #[track_caller]
-    pub fn run_headless(self, ticks: u64) -> World {
-        self.game.run_headless(ticks, |_| {})
-    }
-
-    /// Profiles fixed ticks using the stored setup callbacks.
-    /// See [`Game::profile_headless`] for warmup and report semantics.
-    pub fn profile_headless(self, warmup: u64, ticks: u64) -> (World, crate::perf::PerfReport) {
-        self.game.profile_headless(warmup, ticks, |_| {})
-    }
-
-    /// Runs `scenario` headlessly with the stored setup callbacks and returns
-    /// the world with the scenario's report: [`Game::run_headless_scenario`]
-    /// for a game that is already configured, such as the `game()` of a
-    /// project made with `ponko new`.
-    ///
-    /// ```
-    /// use ponko::prelude::*;
-    /// use ponko::scenario::{InputScenario, ScenarioCheck};
-    ///
-    /// // In a project: `src/lib.rs`.
-    /// fn game() -> ConfiguredGame {
-    ///     Game::new("Menu", 640, 480).setup(|ctx| {
-    ///         let root = ctx.ui.root().layout(ponko::ui::UiLayout::fill()).id();
-    ///         ctx.ui.button(root, "Play").name("menu.play").focused();
-    ///         ctx.ui.push_modeless(root);
-    ///     })
-    /// }
-    ///
-    /// // In its tests: frames, a scenario and a storage folder of the test's own.
-    /// let scenario = InputScenario::new().expect(0, ScenarioCheck::ui("menu.play").shown(true));
-    /// let (_world, report) = game()
-    ///     .headless_frames(true)
-    ///     .data_dir(std::env::temp_dir().join("menu-test-saves"))
-    ///     .run_headless_scenario(scenario);
-    /// report.assert_passed();
-    /// ```
-    pub fn run_headless_scenario(
-        self,
-        scenario: crate::scenario::InputScenario,
-    ) -> (World, crate::scenario::ScenarioReport) {
-        self.game.run_headless_scenario(scenario, |_| {})
-    }
-
-    /// Runs whole frames in headless runs, UI and frame systems included:
-    /// [`Game::headless_frames`].
-    pub fn headless_frames(mut self, on: bool) -> Self {
-        self.game = self.game.headless_frames(on);
-        self
-    }
-
-    /// See [`Game::headless_frame_duration`].
-    pub fn headless_frame_duration(mut self, duration: Duration) -> Self {
-        self.game = self.game.headless_frame_duration(duration);
-        self
-    }
-
-    /// Benchmarks: [`Game::bench_offscreen`]. Unstable (`bench-internals`).
-    #[doc(hidden)]
-    #[cfg(all(
-        feature = "bench-internals",
-        feature = "window",
-        feature = "3d",
-        not(target_arch = "wasm32")
-    ))]
-    pub fn bench_offscreen(mut self) -> Self {
-        self.game = self.game.bench_offscreen();
-        self
-    }
-
-    /// Soak runs: [`Game::bench_after_frame`]. Unstable (`bench-internals`).
-    #[doc(hidden)]
-    #[cfg(all(feature = "bench-internals", not(target_arch = "wasm32")))]
-    pub fn bench_after_frame(mut self, observer: impl FnMut(&mut Ctx, Duration) + 'static) -> Self {
-        self.game = self.game.bench_after_frame(observer);
-        self
-    }
-
-    /// Feeds scheduled input into the game by tick: [`Game::input_scenario`].
-    pub fn input_scenario(mut self, scenario: crate::scenario::InputScenario) -> Self {
-        self.game = self.game.input_scenario(scenario);
-        self
-    }
-
-    /// Keeps `ctx.storage`'s files in `dir`, for tests that must not touch the
-    /// player's saves: [`Game::data_dir`].
-    pub fn data_dir(mut self, dir: impl Into<std::path::PathBuf>) -> Self {
-        self.game = self.game.data_dir(dir);
-        self
-    }
-
-    /// Sets the seed for [`Ctx::random`]: [`Game::seed`].
-    ///
-    /// ```
-    /// use ponko::prelude::*;
-    /// // The same seed gives the same random numbers.
-    /// fn roll(seed: u64) -> u32 {
-    ///     Game::new("t", 1, 1)
-    ///         .seed(seed)
-    ///         .setup(|ctx| {
-    ///             let n = ctx.random().stream(0).below(1000);
-    ///             ctx.world.insert_resource(n);
-    ///         })
-    ///         .run_headless(0)
-    ///         .resource::<u32>()
-    ///         .clone()
-    /// }
-    /// assert_eq!(roll(42), roll(42));
-    /// ```
-    pub fn seed(mut self, seed: u64) -> Self {
-        self.game = self.game.seed(seed);
-        self
-    }
-
-    /// Reads gamepads from `backend`, such as a test's
-    /// [`FakeGamepads`](crate::input::FakeGamepads): [`Game::gamepad_backend`].
-    pub fn gamepad_backend(mut self, backend: impl crate::input::GamepadBackend) -> Self {
-        self.game = self.game.gamepad_backend(backend);
-        self
-    }
-
-    /// Adds a frame system after the game's own: [`Game::system`]. For a
-    /// test or a tool that watches or drives a finished game.
-    ///
-    /// ```
-    /// use ponko::prelude::*;
-    /// // Frame systems run once per drawn frame, so a headless run skips them.
-    /// let world = Game::new("t", 1, 1)
-    ///     .setup(|ctx| ctx.world.insert_resource(0u32))
-    ///     .system(|ctx: &mut Ctx| *ctx.world.resource_mut::<u32>() += 1)
-    ///     .run_headless(4);
-    /// assert_eq!(*world.resource::<u32>(), 0);
-    /// ```
-    pub fn system<F: FnMut(&mut Ctx) + 'static>(mut self, system: F) -> Self {
-        self.game = self.game.system(system);
-        self
-    }
-
-    /// Adds a simulation system after the game's own: [`Game::sim_system`].
-    /// For a test or a tool that watches or drives a finished game.
-    ///
-    /// ```
-    /// use ponko::prelude::*;
-    /// let world = Game::new("t", 1, 1)
-    ///     .setup(|ctx| ctx.world.insert_resource(0u32))
-    ///     .sim_system(|ctx: &mut Ctx| *ctx.world.resource_mut::<u32>() += 1)
-    ///     .run_headless(4);
-    /// assert_eq!(*world.resource::<u32>(), 4); // once per simulated tick
-    /// ```
-    pub fn sim_system<F: FnMut(&mut Ctx) + 'static>(mut self, system: F) -> Self {
-        self.game = self.game.sim_system(system);
-        self
-    }
+    Ok(frame_fns)
 }
 
 type SystemFn = Box<dyn FnMut(&mut Ctx)>;
@@ -1528,7 +985,7 @@ fn connect_hotpatch() {
     }
 }
 
-/// What `setup` may return: nothing, or a closure to run every frame.
+/// What a [`Game::setup`] closure may return: nothing, or a closure to run every frame.
 ///
 /// Implemented for `()` and for every `FnMut(&mut Ctx)`.
 #[doc(hidden)]
@@ -1557,7 +1014,7 @@ impl Game {
     /// ```
     /// use ponko::prelude::*;
     ///
-    /// Game::new("Layout", 1280, 720).run_headless(0, |ctx| {
+    /// Game::new("Layout", 1280, 720).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.window_size(), vec2(1280.0, 720.0));
     /// });
     /// ```
@@ -1691,7 +1148,7 @@ impl Game {
     ///         movement.access(SystemAccess::new().write::<Pos>().read::<Vel>().read_service(Service::Time)),
     ///     )
     ///     .add(Phase::SimLast, (|_: &mut Ctx| {}).named("bookkeeping").every(30))
-    ///     .run_headless(60, |ctx| {
+    ///     .run_headless_with(60, |ctx| {
     ///         ctx.world.spawn((Pos(0.0), Vel(0.0)));
     ///     });
     /// let x = world.query::<&Pos>().iter().next().unwrap().0;
@@ -1806,7 +1263,7 @@ impl Game {
     ///     .parallel_systems(true)
     ///     .add(Phase::AfterPhysics, drift.access(SystemAccess::new().write::<Pos>()))
     ///     .add(Phase::AfterPhysics, decay.access(SystemAccess::new().write::<Health>()))
-    ///     .run_headless(10, |ctx| {
+    ///     .run_headless_with(10, |ctx| {
     ///         ctx.world.spawn((Pos(0.0), Health(100)));
     ///     });
     /// let mut rows = world.query::<(&Pos, &Health)>();
@@ -2061,72 +1518,85 @@ impl Game {
         id
     }
 
-    /// Stores startup work on the builder. Configure systems and options first;
-    /// the returned [`ConfiguredGame`] has plain `.run()` and
-    /// `.run_headless(ticks)` methods, and accepts additional `.setup(...)` calls.
-    /// Callbacks run once in order, after initialization and before systems.
-    ///
-    /// Runtime branches can choose different capturing closures without needing
-    /// a common returned frame-closure type:
+    /// Adds startup work: `setup` runs once, after the window and the GPU are
+    /// there and before any system. It can spawn entities into `ctx.world`,
+    /// and it can return a closure that runs every frame, after the frame
+    /// systems. Variables made in `setup` and moved into that closure are
+    /// your game state; no structs or traits required.
     ///
     /// ```
-    /// use ponko::prelude::Game;
-    /// let headless = true;
-    /// let game = Game::new("Example", 800, 600);
-    /// let game = if headless {
-    ///     let label = String::from("server");
-    ///     game.setup(move |ctx| ctx.world.insert_resource(label))
-    /// } else {
-    ///     let size = 42usize;
-    ///     game.setup(move |ctx| ctx.world.insert_resource(size.to_string()))
-    /// };
-    /// let world = game.run_headless(0);
-    /// assert_eq!(world.resource::<String>(), "server");
-    /// ```
-    pub fn setup(mut self, setup: impl FnOnce(&mut Ctx) + 'static) -> ConfiguredGame {
-        self.setups.push(Box::new(move |ctx| {
-            setup(ctx);
-            Ok(())
-        }));
-        ConfiguredGame { game: self }
-    }
-
-    /// Stores a fallible setup callback, enabling `?` for asset loading.
-    pub fn try_setup(
-        mut self,
-        setup: impl FnOnce(&mut Ctx) -> Result<(), crate::error::Error> + 'static,
-    ) -> ConfiguredGame {
-        self.setups.push(Box::new(setup));
-        self.configured()
-    }
-
-    /// The game as it is, with the closure-free `.run()` and
-    /// `.run_headless(ticks)` of [`ConfiguredGame`], for a game whose startup
-    /// is all in its plugins and systems (or that needs none). It adds no
-    /// setup; [`setup`](Self::setup) does the same with one.
-    ///
-    /// ```
-    /// use ponko::prelude::{Ctx, Game, Plugin};
-    /// struct Score(u32);
-    /// struct Scoring;
-    /// impl Plugin for Scoring {
-    ///     fn build(&self, game: Game) -> Game {
-    ///         game.sim_system(|ctx| ctx.world.resource_mut::<Score>().0 += 1)
-    ///     }
-    ///     fn setup(&self, ctx: &mut Ctx) {
-    ///         ctx.world.insert_resource(Score(0));
-    ///     }
+    /// use ponko::prelude::*;
+    /// fn setup(ctx: &mut Ctx) {
+    ///     ctx.world.insert_resource(1_u32);
     /// }
-    /// let world = Game::new("Plugins only", 1, 1).plugin(Scoring).configured().run_headless(3);
-    /// assert_eq!(world.resource::<Score>().0, 3);
+    /// let world = Game::new("t", 1, 1)
+    ///     .setup(setup)
+    ///     .setup(|ctx| *ctx.world.resource_mut::<u32>() += 1) // runs after the first
+    ///     .sim_system(|ctx| *ctx.world.resource_mut::<u32>() *= 10)
+    ///     .run_headless(1);
+    /// assert_eq!(*world.resource::<u32>(), 20);
     /// ```
-    pub fn configured(self) -> ConfiguredGame {
-        ConfiguredGame { game: self }
+    ///
+    /// Call it as often as you like, before or after adding systems: the
+    /// callbacks run in the order they were added, together with the setups
+    /// of [plugins](Self::plugin), and deferred commands are applied after
+    /// each. [`try_setup`](Self::try_setup) takes work that can fail.
+    ///
+    /// A whole small game in one closure:
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// Game::new("Counter", 800, 600)
+    ///     .setup(|_ctx| {
+    ///         let mut clicks = 0;
+    ///         move |ctx: &mut Ctx| {
+    ///             if ctx.input.mouse_pressed(MouseButton::Left) {
+    ///                 clicks += 1;
+    ///                 println!("clicks: {clicks}");
+    ///             }
+    ///         }
+    ///     })
+    ///     .run();
+    /// ```
+    pub fn setup<S, U>(mut self, setup: S) -> Self
+    where
+        S: FnOnce(&mut Ctx) -> U + 'static,
+        U: SetupResult,
+    {
+        self.setups
+            .push(Box::new(move |ctx: &mut Ctx| Ok(setup(ctx).into_frame_fn())));
+        self
+    }
+
+    /// [`setup`](Self::setup) for work that can fail, so `?` works in it.
+    /// The first error stops the startup: [`try_run`](Self::try_run) and
+    /// [`try_run_headless`](Self::try_run_headless) return it, the other
+    /// runners panic with it, and no system runs.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// let error = Game::new("t", 1, 1)
+    ///     .try_setup(|ctx| {
+    ///         let _hero = ctx.gfx.try_load_texture("no/such/hero.png")?;
+    ///         Ok(())
+    ///     })
+    ///     .try_run_headless(1)
+    ///     .err()
+    ///     .unwrap();
+    /// assert_eq!(error.kind(), ErrorKind::NotFound);
+    /// ```
+    pub fn try_setup<S, U>(mut self, setup: S) -> Self
+    where
+        S: FnOnce(&mut Ctx) -> Result<U, crate::error::Error> + 'static,
+        U: SetupResult,
+    {
+        self.setups
+            .push(Box::new(move |ctx: &mut Ctx| Ok(setup(ctx)?.into_frame_fn())));
+        self
     }
 
     /// Composes an optional module. Its build runs now; its setup runs in
-    /// registration order with the [`Game::setup`] callbacks, before the
-    /// closure passed to `run`.
+    /// registration order with the [`setup`](Self::setup) callbacks.
     ///
     /// ```
     /// use ponko::prelude::*;
@@ -2139,7 +1609,7 @@ impl Game {
     ///         ctx.world.insert_resource(0u32);
     ///     }
     /// }
-    /// let world = Game::new("t", 1, 1).plugin(Counter).run_headless(5, |_| {});
+    /// let world = Game::new("t", 1, 1).plugin(Counter).run_headless(5);
     /// assert_eq!(*world.resource::<u32>(), 5);
     /// ```
     ///
@@ -2171,7 +1641,8 @@ impl Game {
         }
         self.ext.added.plugins.push(plugin.name().to_string());
         let mut game = plugin.build(self);
-        game.setups.push(Box::new(move |ctx| plugin.try_setup(ctx)));
+        game.setups
+            .push(Box::new(move |ctx| plugin.try_setup(ctx).map(|()| None)));
         game
     }
 
@@ -2196,7 +1667,7 @@ impl Game {
     /// }
     /// let game = Game::new("t", 1, 1).plugin(Ui).plugin(Hud);
     /// assert!(game.has_plugin(std::any::type_name::<Hud>()));
-    /// game.try_run_headless(0, |_| {}).unwrap();
+    /// game.try_run_headless(0).unwrap();
     /// ```
     #[must_use]
     pub fn has_plugin(&self, name: &str) -> bool {
@@ -2214,7 +1685,7 @@ impl Game {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("t", 1, 1).debug_draw(true).debug_toggle("ai.paths", true).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).debug_draw(true).debug_toggle("ai.paths", true).run_headless_with(0, |ctx| {
     ///     assert!(ctx.debug.toggled("ai.paths"));
     /// });
     /// ```
@@ -2390,7 +1861,7 @@ impl Game {
     /// let games: Vec<_> = ponko::net::Net::loopback(2)
     ///     .into_iter()
     ///     .map(|net| thread::spawn(move || {
-    ///         let world = Game::new("t", 1, 1).lockstep(net).run_headless(30, |_| {});
+    ///         let world = Game::new("t", 1, 1).lockstep(net).run_headless(30);
     ///         world.len()
     ///     }))
     ///     .collect();
@@ -2429,7 +1900,7 @@ impl Game {
     ///             println!("{event:?}");
     ///         }
     ///     })
-    ///     .run_headless(3, |_| {});
+    ///     .run_headless(3);
     /// # let _ = world;
     /// ```
     pub fn messages(mut self, net: crate::net::NetMessages) -> Self {
@@ -2456,7 +1927,7 @@ impl Game {
     ///
     /// let mut world = Game::new("t", 1, 1)
     ///     .replication(Replication::new().component::<Score>())
-    ///     .run_headless(2, |ctx| {
+    ///     .run_headless_with(2, |ctx| {
     ///         ctx.world.spawn((Score(3), Replicated::new()));
     ///     });
     /// let ids: Vec<_> = world.query::<&Replicated>().iter().map(|r| r.net_id()).collect();
@@ -2515,7 +1986,7 @@ impl Game {
                 use crate::reflect::WorldReflect;
                 ctx.world.reflect_resource::<crate::state::State<S>>();
                 ctx.world.insert_resource(crate::state::State::new(initial));
-                Ok(())
+                Ok(None)
             }),
         );
         // Where the state changes: first in the tick (after the state types
@@ -2549,7 +2020,7 @@ impl Game {
     /// let mut world = Game::new("t", 1, 1)
     ///     .state(Screen::Playing)
     ///     .on_enter(Screen::Playing, |ctx: &mut Ctx| { ctx.world.spawn((Player,)); })
-    ///     .run_headless(3, |_| {});
+    ///     .run_headless(3);
     /// assert_eq!(world.query::<&Player>().iter().count(), 1);
     /// ```
     ///
@@ -2585,7 +2056,7 @@ impl Game {
     ///         1 => ctx.pop_state::<Screen>(),
     ///         _ => {}
     ///     })
-    ///     .run_headless(3, |ctx| ctx.world.insert_resource(0u32));
+    ///     .run_headless_with(3, |ctx| ctx.world.insert_resource(0u32));
     /// assert_eq!(*world.resource::<u32>(), 1);
     /// ```
     ///
@@ -2638,7 +2109,7 @@ impl Game {
     ///             _ => {}
     ///         }
     ///     })
-    ///     .run_headless(4, |_| {});
+    ///     .run_headless(4);
     /// ```
     ///
     /// # Panics
@@ -2716,7 +2187,7 @@ impl Game {
     /// let world = Game::new("Sim", 800, 600)
     ///     .sim_system(|ctx| *ctx.world.resource_mut::<u32>() += 1)
     ///     .sim_system(|ctx| *ctx.world.resource_mut::<u32>() *= 2)
-    ///     .run_headless(1, |ctx| { ctx.world.insert_resource(0_u32); });
+    ///     .run_headless_with(1, |ctx| { ctx.world.insert_resource(0_u32); });
     /// assert_eq!(*world.resource::<u32>(), 2);
     /// ```
     pub fn sim_system<F: FnMut(&mut Ctx) + 'static>(self, system: F) -> Self {
@@ -2761,7 +2232,7 @@ impl Game {
     /// use ponko::prelude::*;
     /// let mut world = Game::new("Drop", 800, 600)
     ///     .physics(vec2(0.0, 980.0))
-    ///     .run_headless(60, |ctx| {
+    ///     .run_headless_with(60, |ctx| {
     ///         ctx.world.spawn((ponko::d2::Transform::at(vec2(0.0, 0.0)), ponko::d2::RigidBody::dynamic(), ponko::d2::Collider::circle(8.0)));
     ///     });
     /// // One second of free fall: about 490 pixels down.
@@ -2806,7 +2277,7 @@ impl Game {
     /// use ponko::prelude::*;
     /// let mut world = Game::new("Drop", 800, 600)
     ///     .physics3d(vec3(0.0, -9.81, 0.0))
-    ///     .run_headless(50, |ctx| {
+    ///     .run_headless_with(50, |ctx| {
     ///         ctx.world.spawn((ponko::d3::Transform::at(vec3(0.0, 10.0, 0.0)), ponko::d3::RigidBody::dynamic(), ponko::d3::Collider::sphere(0.5)));
     ///     });
     /// // One second of free fall: about 4.9 m down.
@@ -2878,7 +2349,7 @@ impl Game {
     /// let world = Game::new("Frames", 800, 600)
     ///     .headless_frames(true)
     ///     .system(|ctx| *ctx.world.resource_mut::<u32>() += 1)
-    ///     .run_headless(2, |ctx| { ctx.world.insert_resource(0_u32); });
+    ///     .run_headless_with(2, |ctx| { ctx.world.insert_resource(0_u32); });
     /// assert_eq!(*world.resource::<u32>(), 2);
     /// ```
     pub fn system<F: FnMut(&mut Ctx) + 'static>(self, system: F) -> Self {
@@ -2919,7 +2390,7 @@ impl Game {
     /// let mut world = Game::new("test", 1, 1)
     ///     .sim_system(jump)
     ///     .input_scenario(scenario)
-    ///     .run_headless(10, |ctx| {
+    ///     .run_headless_with(10, |ctx| {
     ///         let mut actions = ActionMap::default();
     ///         actions.set("jump", Action::Button(vec![ButtonBinding::Key(Key::Space)]));
     ///         ctx.input.set_actions(actions);
@@ -2935,7 +2406,7 @@ impl Game {
     /// Makes headless runs ([`run_headless`](Self::run_headless),
     /// [`run_headless_scenario`](Self::run_headless_scenario),
     /// [`profile_headless`](Self::profile_headless) and
-    /// [`ConfiguredGame`]'s) run whole frames instead of simulation ticks
+    /// [`Game`]'s) run whole frames instead of simulation ticks
     /// alone (off by default). Each frame is one tick, in the windowed
     /// order: the retained UI takes the frame's input, the simulation tick
     /// runs, then the frame, `Animate`, `Late` and `Draw` systems and the
@@ -2975,7 +2446,7 @@ impl Game {
     /// let (world, report) = Game::new("menu", 640, 480)
     ///     .headless_frames(true)
     ///     .system(menu)
-    ///     .run_headless_scenario(scenario, |ctx| {
+    ///     .run_headless_scenario_with(scenario, |ctx| {
     ///         let root = ctx.ui.root().layout(ponko::ui::UiLayout::fill()).id();
     ///         let play = ctx.ui.button(root, "Play").name("menu.play").id();
     ///         ctx.ui.push_modeless(root);
@@ -3002,7 +2473,7 @@ impl Game {
     /// Game::new("frame clock", 1, 1)
     ///     .headless_frame_duration(Duration::from_millis(125))
     ///     .system(|ctx: &mut Ctx| assert_eq!(ctx.time.frame_dt(), 0.125))
-    ///     .run_headless(1, |_| {});
+    ///     .run_headless(1);
     /// ```
     pub fn headless_frame_duration(mut self, duration: Duration) -> Self {
         self.headless_frames = true;
@@ -3054,7 +2525,7 @@ impl Game {
     ///     .at(2, ponko::actions::InputEvent::Key(Key::Space, true))
     ///     .expect(2, ponko::scenario::ScenarioCheck::action("jump").pressed(true))
     ///     .expect(3, ponko::scenario::ScenarioCheck::action("jump").pressed(true)); // deliberately wrong
-    /// let (_world, report) = Game::new("test", 1, 1).run_headless_scenario(scenario, |ctx| {
+    /// let (_world, report) = Game::new("test", 1, 1).run_headless_scenario_with(scenario, |ctx| {
     ///     let mut actions = ActionMap::default();
     ///     actions.set("jump", Action::Button(vec![ButtonBinding::Key(Key::Space)]));
     ///     ctx.input.set_actions(actions);
@@ -3062,7 +2533,8 @@ impl Game {
     /// let failure = report.failure.unwrap();
     /// assert_eq!((failure.step, failure.tick), (2, 3));
     /// ```
-    pub fn run_headless_scenario<S, U>(
+    #[track_caller]
+    pub fn run_headless_scenario_with<S, U>(
         self,
         scenario: crate::scenario::InputScenario,
         setup: S,
@@ -3073,9 +2545,44 @@ impl Game {
     {
         let ticks = scenario.ticks();
         let pending = crate::scenario::ScenarioReport::new(&scenario, 0);
-        let world = self.input_scenario(scenario).run_headless(ticks, setup);
+        let world = self.input_scenario(scenario).run_headless_with(ticks, setup);
         let report = world.get_resource::<crate::scenario::ScenarioReport>().cloned();
         (world, report.unwrap_or(pending))
+    }
+
+    /// Runs `scenario` headlessly and returns the world with the scenario's
+    /// report, for the `game()` of a project made with `ponko new`.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::scenario::{InputScenario, ScenarioCheck};
+    ///
+    /// // In a project: `src/lib.rs`.
+    /// fn game() -> Game {
+    ///     Game::new("Menu", 640, 480).setup(|ctx| {
+    ///         let root = ctx.ui.root().layout(ponko::ui::UiLayout::fill()).id();
+    ///         ctx.ui.button(root, "Play").name("menu.play").focused();
+    ///         ctx.ui.push_modeless(root);
+    ///     })
+    /// }
+    ///
+    /// // In its tests: frames, a scenario and a storage folder of the test's own.
+    /// let scenario = InputScenario::new().expect(0, ScenarioCheck::ui("menu.play").shown(true));
+    /// let (_world, report) = game()
+    ///     .headless_frames(true)
+    ///     .data_dir(std::env::temp_dir().join("menu-test-saves"))
+    ///     .run_headless_scenario(scenario);
+    /// report.assert_passed();
+    /// ```
+    ///
+    /// # Panics
+    /// As [`run_headless`](Self::run_headless).
+    #[track_caller]
+    pub fn run_headless_scenario(
+        self,
+        scenario: crate::scenario::InputScenario,
+    ) -> (World, crate::scenario::ScenarioReport) {
+        self.run_headless_scenario_with(scenario, |_| {})
     }
 
     /// Lets tools start input scenarios through the [control endpoint](Self::control_endpoint)
@@ -3087,7 +2594,7 @@ impl Game {
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
-    /// Game::new("Dev build", 800, 600).control_endpoint(true).input_injection(true).run(|_| |_: &mut Ctx| {});
+    /// Game::new("Dev build", 800, 600).control_endpoint(true).input_injection(true).run();
     /// ```
     pub fn input_injection(mut self, on: bool) -> Self {
         self.input_injection = on;
@@ -3111,7 +2618,7 @@ impl Game {
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
-    /// Game::new("Colony", 1280, 720).control_endpoint(true).run(|_| {});
+    /// Game::new("Colony", 1280, 720).control_endpoint(true).run();
     /// ```
     pub fn control_endpoint(mut self, on: bool) -> Self {
         self.control = on;
@@ -3131,10 +2638,12 @@ impl Game {
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
-    /// Game::new("Art test", 1280, 720).hot_reload(true).run(|ctx| {
-    ///     let crab = ctx.gfx.load_texture("crab.png"); // edit crab.png while it runs
-    ///     ctx.world.spawn((ponko::d2::Transform::at(vec2(640.0, 360.0)), ponko::d2::Sprite::new(crab)));
-    /// });
+    /// Game::new("Art test", 1280, 720).hot_reload(true)
+    ///     .setup(|ctx| {
+    ///         let crab = ctx.gfx.load_texture("crab.png"); // edit crab.png while it runs
+    ///         ctx.world.spawn((ponko::d2::Transform::at(vec2(640.0, 360.0)), ponko::d2::Sprite::new(crab)));
+    ///     })
+    ///     .run();
     /// ```
     pub fn hot_reload(mut self, on: bool) -> Self {
         self.hot_reload = on;
@@ -3186,7 +2695,7 @@ impl Game {
     /// ```
     /// use ponko::assets::ImageLimits;
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).image_limits(ImageLimits::new(4_096, 64 << 20)).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).image_limits(ImageLimits::new(4_096, 64 << 20)).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.assets.image_limits().max_side, 4_096);
     ///     # ctx.assets.set_image_limits(ImageLimits::default());
     /// });
@@ -3211,9 +2720,11 @@ impl Game {
     /// ```no_run
     /// # use ponko::prelude::*;
     /// // Ship a release build with the inspector, for playtesters.
-    /// Game::new("Playtest", 1280, 720).inspector(true).run(|ctx| {
-    ///     let _ = ctx;
-    /// });
+    /// Game::new("Playtest", 1280, 720).inspector(true)
+    ///     .setup(|ctx| {
+    ///         let _ = ctx;
+    ///     })
+    ///     .run();
     /// ```
     pub fn inspector(mut self, on: bool) -> Self {
         self.inspector = on;
@@ -3230,7 +2741,7 @@ impl Game {
     /// ```
     /// # use ponko::prelude::*;
     /// let mut on = false;
-    /// Game::new("t", 64, 64).debug_draw(true).run_headless(0, |ctx| on = ctx.debug.enabled());
+    /// Game::new("t", 64, 64).debug_draw(true).run_headless_with(0, |ctx| on = ctx.debug.enabled());
     /// assert!(on);
     /// ```
     pub fn debug_draw(mut self, on: bool) -> Self {
@@ -3351,7 +2862,7 @@ impl Game {
     /// ```
     /// # use ponko::prelude::*;
     /// let dir = std::env::temp_dir().join("crab-test-saves");
-    /// Game::new("Space Crab", 1280, 720).data_dir(&dir).run_headless(0, |ctx| {
+    /// Game::new("Space Crab", 1280, 720).data_dir(&dir).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.storage.dir(), Some(dir.as_path()));
     /// });
     /// ```
@@ -3392,7 +2903,7 @@ impl Game {
     /// use ponko::input::{FakeGamepads, GamepadInfo};
     /// let fake = FakeGamepads::new();
     /// fake.connect(GamepadInfo::new("Pad"));
-    /// Game::new("t", 1, 1).gamepad_backend(fake.clone()).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).gamepad_backend(fake.clone()).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.input.gamepads().len(), 1);
     /// });
     /// ```
@@ -3408,7 +2919,7 @@ impl Game {
     /// ```no_run
     /// # use ponko::prelude::*;
     /// let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
-    /// Game::new("Roguelike", 800, 600).seed(seed).run(|_| {});
+    /// Game::new("Roguelike", 800, 600).seed(seed).run();
     /// ```
     ///
     /// ```
@@ -3421,7 +2932,7 @@ impl Game {
     ///             let roll = ctx.random().stream(0).f32();
     ///             ctx.world.insert_resource(roll);
     ///         })
-    ///         .run_headless(1, |_| {});
+    ///         .run_headless(1);
     ///     *world.resource::<f32>()
     /// }
     /// assert_eq!(roll(7), roll(7)); // same seed, same roll
@@ -3440,7 +2951,7 @@ impl Game {
     /// ```
     /// use ponko::prelude::*;
     ///
-    /// Game::new("Physics", 800, 600).fixed_hz(120).run_headless(0, |ctx| {
+    /// Game::new("Physics", 800, 600).fixed_hz(120).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.time.fixed_dt(), 1.0 / 120.0);
     /// });
     /// ```
@@ -3472,7 +2983,7 @@ impl Game {
     /// use std::time::Duration;
     /// // A strategy game that would rather draw 20 frames a second than slow down.
     /// let game = Game::new("Colony", 1280, 720).max_sim_time_per_frame(Duration::from_millis(50));
-    /// # game.run_headless(1, |_| {});
+    /// # game.run_headless(1);
     /// ```
     pub fn max_sim_time_per_frame(mut self, time: Duration) -> Self {
         self.max_sim_time = time;
@@ -3485,7 +2996,7 @@ impl Game {
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
-    /// Game::new("Benchmark", 800, 600).vsync(false).run(|_| |_: &mut Ctx| {});
+    /// Game::new("Benchmark", 800, 600).vsync(false).run();
     /// ```
     pub fn vsync(mut self, on: bool) -> Self {
         self.vsync = on;
@@ -3506,7 +3017,7 @@ impl Game {
     /// # use ponko::prelude::*;
     /// Game::new("Bright", 1280, 720)
     ///     .hdr_output(ponko::render::HdrOutput::on())
-    ///     .run(|_| |_: &mut Ctx| {});
+    ///     .run();
     /// ```
     pub fn hdr_output(mut self, settings: crate::render::HdrOutput) -> Self {
         self.hdr_output = settings;
@@ -3520,7 +3031,7 @@ impl Game {
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
-    /// Game::new("Benchmark", 1280, 720).fullscreen(true).vsync(false).run(|_| |_: &mut Ctx| {});
+    /// Game::new("Benchmark", 1280, 720).fullscreen(true).vsync(false).run();
     /// ```
     pub fn fullscreen(mut self, on: bool) -> Self {
         self.fullscreen = on;
@@ -3549,12 +3060,12 @@ impl Game {
     /// # use ponko::prelude::*;
     /// # let dir = std::env::temp_dir().join(format!("ponko-doc-restore-window-{}", std::process::id()));
     /// // A first run saves the player's choice...
-    /// Game::new("Crabs", 800, 600).data_dir(&dir).run_headless(0, |ctx| {
+    /// Game::new("Crabs", 800, 600).data_dir(&dir).run_headless_with(0, |ctx| {
     ///     ctx.window.set_size(vec2(1024.0, 768.0)).unwrap();
     ///     ctx.window.save_settings(&mut ctx.storage).unwrap();
     /// });
     /// // ...and the next one starts with it.
-    /// Game::new("Crabs", 800, 600).data_dir(&dir).restore_window_settings(true).run_headless(0, |ctx| {
+    /// Game::new("Crabs", 800, 600).data_dir(&dir).restore_window_settings(true).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.window.settings().size, vec2(1024.0, 768.0));
     /// });
     /// # let _ = std::fs::remove_dir_all(dir);
@@ -3584,7 +3095,7 @@ impl Game {
     ///         settings.maximized = !monitors.is_empty();
     ///         settings
     ///     })
-    ///     .run_headless(0, |ctx| assert!(!ctx.window.settings().maximized));
+    ///     .run_headless_with(0, |ctx| assert!(!ctx.window.settings().maximized));
     /// ```
     pub fn first_window(
         mut self,
@@ -4041,7 +3552,7 @@ impl Game {
     ///
     /// let mut world = Game::new("test", 800, 600)
     ///     .sim_system(fall)
-    ///     .run_headless(60, |ctx| {
+    ///     .run_headless_with(60, |ctx| {
     ///         ctx.world.spawn((Pos(100.0),));
     ///     });
     ///
@@ -4050,37 +3561,66 @@ impl Game {
     /// assert!((y - 90.0).abs() < 1e-3);
     /// ```
     ///
-    /// For a game with systems, put the startup code on the builder with
-    /// [`setup`](Self::setup) and call [`ConfiguredGame::run_headless`],
-    /// which takes no closure. This form remains for short tests, and for a
-    /// setup that borrows a local variable, which a stored callback can't.
+    /// The closure borrows what it likes, which a stored
+    /// [`setup`](Self::setup) can't: it is for short tests. Otherwise put
+    /// the startup code in `setup` and call
+    /// [`run_headless`](Self::run_headless).
     ///
     /// # Panics
-    /// If a stored setup callback or plugin fails
+    /// As [`run_headless`](Self::run_headless).
+    #[track_caller]
+    pub fn run_headless_with<S, U>(self, ticks: u64, setup: S) -> World
+    where
+        S: FnOnce(&mut Ctx) -> U,
+        U: SetupResult,
+    {
+        self.try_run_headless_with(ticks, setup).or_panic()
+    }
+
+    /// Runs `ticks` fixed ticks of the game without a window or GPU and
+    /// returns the world, to look at in a test. Only simulation systems run,
+    /// unless [`headless_frames`](Self::headless_frames) is on.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// let world = Game::new("t", 1, 1)
+    ///     .setup(|ctx| ctx.world.insert_resource(0_u64))
+    ///     .sim_system(|ctx| *ctx.world.resource_mut::<u64>() += 1)
+    ///     .run_headless(10);
+    /// assert_eq!(*world.resource::<u64>(), 10);
+    /// ```
+    ///
+    /// # Panics
+    /// If a setup callback or plugin fails
     /// ([`try_run_headless`](Self::try_run_headless) returns the error
     /// instead), or if a system panics.
     #[track_caller]
-    pub fn run_headless<S, U>(self, ticks: u64, setup: S) -> World
-    where
-        S: FnOnce(&mut Ctx) -> U,
-        U: SetupResult,
-    {
-        self.try_run_headless(ticks, setup).or_panic()
+    pub fn run_headless(self, ticks: u64) -> World {
+        self.try_run_headless(ticks).or_panic()
     }
 
-    /// Runs fixed ticks headlessly, returning stored setup/plugin failures.
-    /// The final callback retains the unit-or-frame-closure convention; use
-    /// [`try_setup`](Self::try_setup) to register fallible work.
+    /// [`run_headless`](Self::run_headless) with startup errors as values.
     ///
     /// # Errors
-    /// The first error of a stored setup callback or plugin; no tick runs
-    /// after it.
-    pub fn try_run_headless<S, U>(self, ticks: u64, setup: S) -> Result<World, crate::error::Error>
+    /// The first error of a [`try_setup`](Self::try_setup) callback or a
+    /// plugin's [`try_setup`](Plugin::try_setup); no tick runs after it.
+    pub fn try_run_headless(self, ticks: u64) -> Result<World, crate::error::Error> {
+        self.try_run_headless_with(ticks, |_| {})
+    }
+
+    /// [`run_headless_with`](Self::run_headless_with) with startup errors as
+    /// values. The closure itself can't fail; use
+    /// [`try_setup`](Self::try_setup) for work that can.
+    ///
+    /// # Errors
+    /// As [`try_run_headless`](Self::try_run_headless).
+    pub fn try_run_headless_with<S, U>(self, ticks: u64, setup: S) -> Result<World, crate::error::Error>
     where
         S: FnOnce(&mut Ctx) -> U,
         U: SetupResult,
     {
-        self.run_headless_inner(ticks, None, setup).map(|result| result.0)
+        self.run_headless_inner(ticks, None, Box::new(|ctx: &mut Ctx| setup(ctx).into_frame_fn()))
+            .map(|result| result.0)
     }
 
     /// Like [`run_headless`](Self::run_headless), but times everything and
@@ -4107,7 +3647,7 @@ impl Game {
     ///
     /// let (_world, report) = Game::new("bench", 1, 1)
     ///     .sim_system(movement)
-    ///     .profile_headless(10, 100, |ctx| {
+    ///     .profile_headless_with(10, 100, |ctx| {
     ///         for _ in 0..1000 {
     ///             ctx.world.spawn((ponko::d2::Transform::default(),));
     ///         }
@@ -4117,25 +3657,37 @@ impl Game {
     /// report.assert_within(&ponko::perf::Budget::new().frame_p99_ms(100.0));
     /// ```
     #[track_caller]
-    pub fn profile_headless<S, U>(self, warmup: u64, ticks: u64, setup: S) -> (World, crate::perf::PerfReport)
+    pub fn profile_headless_with<S, U>(self, warmup: u64, ticks: u64, setup: S) -> (World, crate::perf::PerfReport)
     where
         S: FnOnce(&mut Ctx) -> U,
         U: SetupResult,
     {
-        let (world, report) = self.run_headless_inner(ticks, Some(warmup), setup).or_panic();
+        let (world, report) = self
+            .run_headless_inner(
+                ticks,
+                Some(warmup),
+                Box::new(|ctx: &mut Ctx| setup(ctx).into_frame_fn()),
+            )
+            .or_panic();
         (world, report.unwrap_or_default())
     }
 
-    fn run_headless_inner<S, U>(
+    /// [`profile_headless_with`](Self::profile_headless_with) without a
+    /// closure: the game is set up by its [`setup`](Self::setup) callbacks.
+    ///
+    /// # Panics
+    /// If a setup callback or plugin fails, or a system panics.
+    #[track_caller]
+    pub fn profile_headless(self, warmup: u64, ticks: u64) -> (World, crate::perf::PerfReport) {
+        self.profile_headless_with(warmup, ticks, |_| {})
+    }
+
+    fn run_headless_inner(
         mut self,
         ticks: u64,
         warmup: Option<u64>,
-        setup: S,
-    ) -> Result<(World, Option<crate::perf::PerfReport>), crate::error::Error>
-    where
-        S: FnOnce(&mut Ctx) -> U,
-        U: SetupResult,
-    {
+        setup: LastSetup<'_>,
+    ) -> Result<(World, Option<crate::perf::PerfReport>), crate::error::Error> {
         #[cfg(windows)]
         crate::logs::attach_console();
         connect_hotpatch();
@@ -4173,11 +3725,11 @@ impl Game {
         }
         let control = self.start_control(&mut ctx, true);
         ctx.set_in_setup(true);
-        run_setups(std::mem::take(&mut self.setups), &mut ctx).inspect_err(crate::crash::report_error)?;
-        let frame_fn = setup(&mut ctx).into_frame_fn();
-        match frame_fn {
-            Some(f) if self.headless_frames => self.add_setup_closure(f),
-            other => drop(other), // no frames, so no frame closure
+        let mut frame_fns =
+            run_setups(std::mem::take(&mut self.setups), &mut ctx).inspect_err(crate::crash::report_error)?;
+        frame_fns.extend(setup(&mut ctx));
+        if self.headless_frames {
+            frame_fns.into_iter().for_each(|f| self.add_setup_closure(f));
         }
         ctx.set_in_setup(false);
         ctx.apply_commands();
@@ -4278,33 +3830,32 @@ impl Game {
 
     /// Opens the window and runs the game until it is closed.
     ///
-    /// `setup` runs once, after the window exists. It can spawn entities into
-    /// `ctx.world`, and it can return a closure that runs every frame (after
-    /// the systems). Variables created in `setup` and moved into that closure
-    /// are your game state; no structs or traits required.
-    ///
-    /// Each frame runs: simulation systems (`ctx.time.fixed_steps()` times), then
-    /// frame systems, then the closure from `setup`, then the
-    /// [`Phase::Animate`], [`Phase::Late`] and [`Phase::Draw`] systems (the
-    /// built-in [`draw_sprites`] is one of the last), then rendering.
+    /// The [`setup`](Self::setup) callbacks run once, after the window
+    /// exists. Then each frame runs: simulation systems
+    /// (`ctx.time.fixed_steps()` times), frame systems, the closures the
+    /// setups returned, then the [`Phase::Animate`], [`Phase::Late`] and
+    /// [`Phase::Draw`] systems (the built-in [`draw_sprites`] is one of the
+    /// last), then rendering.
     ///
     /// ```no_run
-    /// # use ponko::prelude::*;
-    /// Game::new("Counter", 800, 600).run(|_ctx| {
-    ///     let mut clicks = 0;
-    ///     move |ctx: &mut Ctx| {
-    ///         if ctx.input.mouse_pressed(MouseButton::Left) {
-    ///             clicks += 1;
-    ///             println!("clicks: {clicks}");
-    ///         }
-    ///     }
-    /// });
-    /// ```
+    /// use ponko::prelude::*;
     ///
-    /// This form is for small programs. For a game with systems, put the
-    /// startup code on the builder with [`setup`](Self::setup) and call
-    /// [`ConfiguredGame::run`], which takes no closure: setup callbacks can
-    /// be chosen at run time and are ordered with [`Plugin`] setups.
+    /// fn setup(ctx: &mut Ctx) {
+    ///     let crab = ctx.gfx.load_texture("crab.png");
+    ///     ctx.world.spawn((ponko::d2::Transform::default(), ponko::d2::Sprite::new(crab)));
+    /// }
+    ///
+    /// fn quit_on_escape(ctx: &mut Ctx) {
+    ///     if ctx.input.key_pressed(Key::Escape) {
+    ///         ctx.quit();
+    ///     }
+    /// }
+    ///
+    /// Game::new("Crabs", 800, 600)
+    ///     .setup(setup)
+    ///     .system(quit_on_escape)
+    ///     .run();
+    /// ```
     ///
     /// # Smoke runs
     /// With the environment variable `PONKO_SMOKE=<ticks>` (a number above
@@ -4330,12 +3881,8 @@ impl Game {
     /// [`WindowEvent::GpuLost`](crate::window::WindowEvent::GpuLost)), and
     /// always when the `window` feature is off (except in a smoke run).
     #[track_caller]
-    pub fn run<S, U>(self, setup: S)
-    where
-        S: FnOnce(&mut Ctx) -> U,
-        U: SetupResult,
-    {
-        self.try_run(setup).or_panic();
+    pub fn run(self) {
+        self.try_run().or_panic();
     }
 
     /// Runs with recoverable startup failures. Native builds return event-loop,
@@ -4360,16 +3907,12 @@ impl Game {
     /// (or the `window` feature is off and this is not a smoke run), a
     /// stored setup callback or plugin fails, or the GPU is lost or runs out
     /// of memory while the game runs.
-    pub fn try_run<S, U>(self, setup: S) -> Result<(), crate::error::Error>
-    where
-        S: FnOnce(&mut Ctx) -> U,
-        U: SetupResult,
-    {
+    pub fn try_run(self) -> Result<(), crate::error::Error> {
         #[cfg(windows)]
         crate::logs::attach_console();
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(out) = std::env::var_os(ENV_SCHEMA).filter(|v| !v.is_empty()) {
-            return self.write_schema(std::path::Path::new(&out), setup);
+            return self.write_schema(std::path::Path::new(&out));
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(out) = std::env::var_os(ENV_COMPONENTS).filter(|v| !v.is_empty()) {
@@ -4377,17 +3920,17 @@ impl Game {
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(ticks) = smoke_ticks(std::env::var(ENV_SMOKE).ok().as_deref()) {
-            let world = self.headless_frames(true).try_run_headless(ticks, setup)?;
+            let world = self.headless_frames(true).try_run_headless(ticks)?;
             eprintln!("ponko: smoke run passed: {ticks} ticks, {} entities", world.len());
             return Ok(());
         }
         #[cfg(feature = "window")]
         {
-            window::run(self, setup)
+            window::run(self)
         }
         #[cfg(not(feature = "window"))]
         {
-            drop((self, setup));
+            drop(self);
             Err(crate::error::Error::new(
                 crate::error::ErrorKind::Unsupported,
                 "Game::run needs a window, and this build has none (the `window` feature is off); use Game::run_headless",
@@ -4429,14 +3972,10 @@ impl Game {
     /// The schema run of `PONKO_SCHEMA`: setup only, no window, then the
     /// schema of [`gltf_properties_schema`](crate::d3::gltf_properties_schema)
     /// written to `out`.
-    fn write_schema<S, U>(self, out: &std::path::Path, setup: S) -> Result<(), crate::error::Error>
-    where
-        S: FnOnce(&mut Ctx) -> U,
-        U: SetupResult,
-    {
+    fn write_schema(self, out: &std::path::Path) -> Result<(), crate::error::Error> {
         #[cfg(feature = "3d")]
         {
-            let world = self.try_run_headless(0, setup)?;
+            let world = self.try_run_headless(0)?;
             let schema = crate::d3::gltf_properties_schema(&world);
             let text = serde_json::to_string_pretty(&schema)? + "\n";
             std::fs::write(out, text).map_err(|e| {
@@ -4450,7 +3989,7 @@ impl Game {
         }
         #[cfg(not(feature = "3d"))]
         {
-            drop((self, setup));
+            drop(self);
             Err(crate::error::Error::new(
                 crate::error::ErrorKind::Unsupported,
                 format!(

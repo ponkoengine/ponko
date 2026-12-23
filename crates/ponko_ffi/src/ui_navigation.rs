@@ -238,3 +238,31 @@ pub unsafe extern "C" fn ponko_ctx_ui_neighbor(
         })
     })
 }
+
+/// Sets whether scroll area `id` takes the keyboard and gamepad focus, so the
+/// arrows and the d-pad scroll it (Rust `Ui::set_scroll_focus`). Unset, it
+/// does while nothing in it can take the focus. `PONKO_NOT_FOUND` for a node
+/// that doesn't exist.
+/// ```
+/// use ponko_ffi::*;
+/// let s = unsafe { ponko_ctx_ui_set_scroll_focus(std::ptr::null_mut(), PONKO_UI_SCREEN, 0, true) };
+/// assert_eq!(s as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_ui_set_scroll_focus(
+    ctx: *mut PonkoCtx,
+    target: u64,
+    id: u64,
+    on: bool,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        with_ui(ctx, target, |ui| {
+            let id = existing(ui, id)?;
+            ui.set_scroll_focus(id, on);
+            Ok(())
+        })
+    })
+}

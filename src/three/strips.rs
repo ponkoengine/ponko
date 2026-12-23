@@ -24,7 +24,7 @@ use ponko_ecs::Component;
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// Game::new("t", 64, 64).run_headless(0, |ctx| {
+/// Game::new("t", 64, 64).run_headless_with(0, |ctx| {
 ///     // A tracer: a thin, glowing ribbon a quarter second long.
 ///     let mut tracer = ponko::d3::Trail::new(0.25, 0.05);
 ///     tracer.blend = ponko::d3::ParticleBlend::Additive;
@@ -144,7 +144,7 @@ impl Trail3D {
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// Game::new("t", 64, 64).run_headless(0, |ctx| {
+/// Game::new("t", 64, 64).run_headless_with(0, |ctx| {
 ///     // A glowing beam 20 m forward.
 ///     let beam = ponko::d3::Line::new(vec![Vec3::ZERO, vec3(0.0, 0.0, -20.0)], 0.02, Color::RED);
 ///     ctx.world.spawn((ponko::d3::Transform::default(), ponko::d3::Line { blend: ponko::d3::ParticleBlend::Additive, ..beam }));

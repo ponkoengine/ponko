@@ -349,7 +349,7 @@ impl Graphics {
     /// ```
     /// use ponko::{prelude::*, render::MaterialDesc};
     ///
-    /// Game::new("Materials", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("Materials", 1, 1).run_headless_with(0, |ctx| {
     ///     let red_paint = MaterialDesc::color(Color::RED).with_roughness(0.9);
     ///     let paint = ctx.gfx.create_material(red_paint);
     ///     assert!(ctx.is_live(paint));
@@ -393,7 +393,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let err = ctx.gfx.try_create_material(ponko::render::MaterialDesc::default().with_roughness(2.0)).unwrap_err();
     ///     assert_eq!(err.kind(), ErrorKind::Invalid);
     /// });
@@ -453,7 +453,7 @@ impl Graphics {
     /// ```
     /// # use ponko::prelude::*;
     /// use ponko::render::{MaterialDesc, MaterialLayers};
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let m = ctx.gfx.create_material(MaterialDesc::default());
     ///     let coat = MaterialDesc::default().with_layers(MaterialLayers::NONE.with_clearcoat(2.0, 0.1));
     ///     assert_eq!(ctx.gfx.try_update_material(m, coat).unwrap_err().kind(), ErrorKind::Invalid);
@@ -944,7 +944,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let err = ctx.gfx.try_load_shader("shaders/missing.wgsl").unwrap_err();
     ///     assert_eq!(err.kind(), ErrorKind::NotFound);
     /// });
@@ -1022,7 +1022,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let err = ctx.gfx.try_create_shader("broken", "fn surface(s: Surface) -> Surface { return 1; }").unwrap_err();
     ///     assert_eq!(err.kind(), ErrorKind::Shader);
     /// });
@@ -1084,7 +1084,7 @@ impl Graphics {
     /// ```
     /// use ponko::{prelude::*, render::MeshData};
     ///
-    /// Game::new("Balls", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("Balls", 1, 1).run_headless_with(0, |ctx| {
     ///     let white = ctx.gfx.default_material();
     ///     let ball = ctx.gfx.create_mesh(&MeshData::sphere(0.5, 32), white);
     ///     assert_eq!(ctx.gfx.default_material(), white);
@@ -1106,7 +1106,7 @@ impl Graphics {
     /// ```
     /// use ponko::{prelude::*, render::MeshData};
     ///
-    /// Game::new("Meshes", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("Meshes", 1, 1).run_headless_with(0, |ctx| {
     ///     let material = ctx.gfx.default_material();
     ///     let block = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
     ///     assert!(ctx.is_live(block));
@@ -1132,7 +1132,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let stone = ctx.gfx.create_material(ponko::render::MaterialDesc::default());
     ///     let mut broken = ponko::render::MeshData::cube(1.0);
     ///     broken.indices.pop();
@@ -1176,7 +1176,7 @@ impl Graphics {
     /// ```
     /// use ponko::{prelude::*, render::MeshData};
     ///
-    /// Game::new("Preview", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("Preview", 1, 1).run_headless_with(0, |ctx| {
     ///     let material = ctx.gfx.default_material();
     ///     let preview = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
     ///     ctx.world.spawn((ponko::d3::Transform::default(), ponko::render::Model::new(preview)));
@@ -1210,7 +1210,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let material = ctx.gfx.default_material();
     ///     let mesh = ctx.gfx.create_mesh(&ponko::render::MeshData::cube(1.0), material);
     ///     let mut broken = ponko::render::MeshData::plane(1.0);
@@ -1303,7 +1303,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let cube = ctx.gfx.try_create_plain_mesh(&ponko::render::MeshData::cube(1.0)).unwrap();
     ///     assert!(ctx.gfx.is_live(cube));
     ///     let mut broken = ponko::render::MeshData::cube(1.0);
@@ -1329,7 +1329,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let skeleton = ponko::anim::Skeleton::new(vec![
     ///         ponko::anim::SkeletonJoint::new("base", None),
     ///         ponko::anim::SkeletonJoint::new("top", 0).with_rest(ponko::d3::Transform::at(vec3(0.0, 1.0, 0.0))),
@@ -1419,7 +1419,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let err = ctx.gfx.try_load_skeleton("models/missing.glb").unwrap_err();
     ///     assert_eq!(err.kind(), ErrorKind::NotFound);
     /// });
@@ -1463,7 +1463,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let err = ctx.gfx.try_load_clips("models/missing.glb").unwrap_err();
     ///     assert_eq!(err.kind(), ErrorKind::NotFound);
     /// });
@@ -1558,7 +1558,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let err = ctx.gfx.try_load_lights("models/missing.glb").unwrap_err();
     ///     assert_eq!(err.kind(), ErrorKind::NotFound);
     /// });
@@ -1604,7 +1604,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let err = ctx.gfx.try_load_cameras("models/missing.glb").unwrap_err();
     ///     assert_eq!(err.kind(), ErrorKind::NotFound);
     /// });
@@ -1631,13 +1631,15 @@ impl Graphics {
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
-    /// Game::new("Forest", 1280, 720).run(|ctx| {
-    ///     let tree = ctx.gfx.load_mesh("models/tree.glb");
-    ///     for i in 0..100 {
-    ///         let at = vec3((i % 10) as f32 * 4.0, 0.0, (i / 10) as f32 * -4.0);
-    ///         ctx.world.spawn((ponko::d3::Transform::at(at), ponko::render::Model::new(tree)));
-    ///     }
-    /// });
+    /// Game::new("Forest", 1280, 720)
+    ///     .setup(|ctx| {
+    ///         let tree = ctx.gfx.load_mesh("models/tree.glb");
+    ///         for i in 0..100 {
+    ///             let at = vec3((i % 10) as f32 * 4.0, 0.0, (i / 10) as f32 * -4.0);
+    ///             ctx.world.spawn((ponko::d3::Transform::at(at), ponko::render::Model::new(tree)));
+    ///         }
+    ///     })
+    ///     .run();
     /// ```
     ///
     /// # Panics
@@ -1659,7 +1661,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let hat = ctx.gfx.try_load_mesh("models/hat.glb").unwrap_or(ponko::render::Mesh::NONE);
     ///     assert_eq!(hat, ponko::render::Mesh::NONE);
     /// });
@@ -1696,10 +1698,12 @@ impl Graphics {
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
-    /// Game::new("Town", 1280, 720).run(|ctx| {
-    ///     let house = ctx.gfx.load_mesh_levels("models/house.glb");
-    ///     ctx.world.spawn((ponko::d3::Transform::default(), house.lod_group()));
-    /// });
+    /// Game::new("Town", 1280, 720)
+    ///     .setup(|ctx| {
+    ///         let house = ctx.gfx.load_mesh_levels("models/house.glb");
+    ///         ctx.world.spawn((ponko::d3::Transform::default(), house.lod_group()));
+    ///     })
+    ///     .run();
     /// ```
     ///
     /// # Panics
@@ -1720,7 +1724,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let err = ctx.gfx.try_load_mesh_levels("models/missing.glb").unwrap_err();
     ///     assert_eq!(err.kind(), ErrorKind::NotFound);
     /// });
@@ -2232,7 +2236,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let before = ctx.live_counts();
     ///     let house = ctx.gfx.load_mesh("models/house.glb");
     ///     ctx.gfx.free(house);
@@ -2309,7 +2313,7 @@ impl Graphics {
     /// fn wall(ctx: &Ctx) -> Result<ponko::render::MeshData, Box<dyn std::error::Error>> {
     ///     Ok(ctx.gfx.try_load_mesh_data("models/wall.glb")?)
     /// }
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| assert!(wall(ctx).is_err()));
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| assert!(wall(ctx).is_err()));
     /// ```
     pub fn try_load_mesh_data(&self, path: &str) -> Result<MeshData, crate::error::Error> {
         let found = self.asset_sources.find(path)?;
@@ -2399,7 +2403,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let mut quad = ponko::render::MeshData::plane(1.0);
     ///     let up = vec![vec3(0.0, 0.1, 0.0); quad.positions.len()];
     ///     quad.morph_targets.push(ponko::anim::MorphTarget::new("lift", up));
@@ -2444,7 +2448,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let mut found = Vec::new();
     ///     ctx.gfx.loaded_materials_into("Brick", &mut found);
     ///     assert!(found.is_empty(), "nothing is loaded yet");
@@ -2522,7 +2526,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let material = ctx.gfx.default_material();
     ///     let tuft = ctx.gfx.create_mesh(&ponko::render::MeshData::cube(0.2), material);
     ///     ctx.gfx.set_mesh_shadows(tuft, false);
@@ -2548,7 +2552,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let material = ctx.gfx.default_material();
     ///     let house = ctx.gfx.create_mesh(&ponko::render::MeshData::cube(4.0), material);
     ///     assert!(ctx.gfx.mesh_shadows(house));
@@ -2595,7 +2599,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(1, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(1, |ctx| {
     ///     ctx.scene3d.post.anti_aliasing = ponko::render::AntiAliasing::Taa;
     ///     ctx.scene3d.camera.position = vec3(500.0, 2.0, 0.0);
     ///     ctx.gfx.reset_temporal_history();
@@ -2617,7 +2621,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(1, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(1, |ctx| {
     ///     let hero = ctx.world.spawn((ponko::d3::Transform::default(),));
     ///     ctx.world.get_mut::<ponko::d3::Transform>(hero).unwrap().position = vec3(100.0, 0.0, 0.0);
     ///     ctx.gfx.reset_motion(hero);
@@ -2665,7 +2669,7 @@ impl Graphics {
     ///         println!("{name}: {} models, {} + {} shadow triangles", c.models, c.triangles, c.shadow_triangles);
     ///     }
     /// }
-    /// # Game::new("t", 1, 1).system(heaviest).run_headless(1, |_| {});
+    /// # Game::new("t", 1, 1).system(heaviest).run_headless(1);
     /// ```
     pub fn mesh_costs(&self) -> Vec<super::MeshCost> {
         let mut out = Vec::new();
@@ -2688,7 +2692,7 @@ impl Graphics {
     ///         println!("{} triangles", c.triangles + c.shadow_triangles);
     ///     }
     /// };
-    /// Game::new("t", 1, 1).system(move |ctx: &mut Ctx| heaviest(ctx)).run_headless(1, |_| {});
+    /// Game::new("t", 1, 1).system(move |ctx: &mut Ctx| heaviest(ctx)).run_headless(1);
     /// ```
     pub fn mesh_costs_into(&self, out: &mut Vec<super::MeshCost>) {
         let Some(renderer) = self.renderer.as_ref() else {
@@ -2745,7 +2749,7 @@ impl Graphics {
     /// current values.
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("morph", 1, 1).run_headless(0, |ctx| ctx.gfx.write_animated_morphs(&mut ctx.world));
+    /// Game::new("morph", 1, 1).run_headless_with(0, |ctx| ctx.gfx.write_animated_morphs(&mut ctx.world));
     /// ```
     pub fn write_animated_morphs(&mut self, world: &mut World) {
         let mut entities = std::mem::take(&mut self.assets3d.morph_entities);
@@ -3652,7 +3656,7 @@ mod update_mesh_tests {
 
     #[test]
     fn a_mesh_of_several_materials_keeps_its_geometry() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let (a, b) = (ctx.gfx.default_material(), ctx.gfx.create_material(Default::default()));
             let cube = MeshData::cube(1.0);
             let two = ctx

@@ -209,7 +209,7 @@ fn battle(units: usize, ticks: u64, drawn: bool) -> World {
     Game::new("legions", 1, 1)
         .seed(legions::SEED)
         .plugin(Legions { units, art: false })
-        .run_headless(ticks, move |ctx| {
+        .run_headless_with(ticks, move |ctx| {
             if drawn {
                 // The same battle, with the sheet the test uploads.
                 ctx.world.insert_resource(Look(Some(art())));

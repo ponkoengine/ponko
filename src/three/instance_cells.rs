@@ -36,7 +36,7 @@ use glam::{Mat4, Vec4};
 /// ```
 /// use ponko::prelude::*;
 /// use ponko::render::{InstanceBatchOptions, MaterialDesc, MeshData};
-/// Game::new("cells", 1, 1).run_headless(0, |ctx| {
+/// Game::new("cells", 1, 1).run_headless_with(0, |ctx| {
 ///     let material = ctx.gfx.create_material(MaterialDesc::default());
 ///     let tree = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
 ///     // An empty batch: the world's cells bring its instances.
@@ -248,7 +248,7 @@ impl Graphics {
     /// use ponko::prelude::*;
     /// use ponko::render::{InstanceCellData, MaterialDesc, MeshData};
     /// use ponko::streaming::{AssetState, Job};
-    /// Game::new("cells", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("cells", 1, 1).run_headless_with(0, |ctx| {
     ///     let material = ctx.gfx.create_material(MaterialDesc::default());
     ///     let rock = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
     ///     let rocks = ctx.gfx.create_instance_batch(rock, &[], Default::default());
@@ -282,7 +282,7 @@ impl Graphics {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("cells", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("cells", 1, 1).run_headless_with(0, |ctx| {
     ///     let material = ctx.gfx.default_material();
     ///     let mesh = ctx.gfx.create_mesh(&ponko::render::MeshData::cube(1.0), material);
     ///     let batch = ctx.gfx.create_instance_batch(mesh, &[], Default::default());
@@ -320,7 +320,7 @@ impl Graphics {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::render::{MaterialDesc, MeshData};
-    /// Game::new("cells", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("cells", 1, 1).run_headless_with(0, |ctx| {
     ///     let lamp = MaterialDesc::default().with_emissive(Color::rgb(1.0, 0.9, 0.6));
     ///     let lamp_material = ctx.gfx.create_material(lamp);
     ///     let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), lamp_material);
@@ -661,7 +661,7 @@ mod tests {
 
     #[test]
     fn a_cell_changes_only_its_own_row() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let material = ctx.gfx.default_material();
             let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
             let batch = ctx.gfx.create_instance_batch(mesh, &[at(0.0)], Default::default());
@@ -684,7 +684,7 @@ mod tests {
 
     #[test]
     fn freed_cells_rows_and_slots_go_to_new_cells_under_new_handles() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let material = ctx.gfx.default_material();
             let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
             let batch = ctx.gfx.create_instance_batch(mesh, &[], Default::default());
@@ -722,7 +722,7 @@ mod tests {
 
     #[test]
     fn cells_take_the_path_of_their_whole_batch() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let material = ctx.gfx.default_material();
             let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
             let batch = ctx.gfx.create_instance_batch(mesh, &[at(0.0); 3], Default::default());
@@ -747,7 +747,7 @@ mod tests {
 
     #[test]
     fn streamed_cells_upload_within_the_budget_in_order() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let material = ctx.gfx.default_material();
             let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
             let batch = ctx.gfx.create_instance_batch(mesh, &[], Default::default());
@@ -784,7 +784,7 @@ mod tests {
 
     #[test]
     fn a_replaced_streamed_cell_drops_its_job() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let material = ctx.gfx.default_material();
             let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
             let batch = ctx.gfx.create_instance_batch(mesh, &[], Default::default());
@@ -798,7 +798,7 @@ mod tests {
 
     #[test]
     fn a_cell_whose_mesh_is_gone_waits_and_comes_back_with_it() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let material = ctx.gfx.default_material();
             let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
             let batch = ctx.gfx.create_instance_batch(mesh, &[], Default::default());

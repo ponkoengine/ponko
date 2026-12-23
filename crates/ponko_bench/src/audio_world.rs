@@ -105,7 +105,7 @@ fn report_run(b: &mut Bench, prefix: &str, m: Measured) {
 
 /// Places `n` sources the way `kind` says, then drives through them.
 fn measure(n: usize, kind: Kind) -> Measured {
-    let mut world = Game::new("audio world bench", 1, 1).run_headless(0, move |ctx| {
+    let mut world = Game::new("audio world bench", 1, 1).run_headless_with(0, move |ctx| {
         ctx.audio.open_offline(RATE);
         let hums = hums(ctx);
         let mut seed = 11u64;

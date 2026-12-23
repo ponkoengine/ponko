@@ -98,7 +98,7 @@ fn spawn_crabs(ctx: &mut Ctx) -> Result<(), Error> {
 
 #[test]
 fn three_crabs_from_one_prefab_file_share_a_speed_and_differ_in_heading() {
-    let mut world = Game::new("prefab", 800, 600).run_headless(0, |ctx| spawn_crabs(ctx).unwrap());
+    let mut world = Game::new("prefab", 800, 600).run_headless_with(0, |ctx| spawn_crabs(ctx).unwrap());
     let crabs: Vec<(f32, f32, f32)> = world
         .query::<(&Walker, &Transform)>()
         .iter()
@@ -126,7 +126,7 @@ fn give_a_sword(ctx: &mut Ctx, hero: Entity) -> Entity {
         .spawn((Sword, Transform::default(), Attached::to(hero).offset(vec2(14.0, 0.0))))
 }
 
-fn add_attachments(game: ConfiguredGame) -> ConfiguredGame {
+fn add_attachments(game: Game) -> Game {
     // Moves everything attached to where its parent is now: after the systems that move things.
     game.sim_system(systems::follow_attachments)
 }

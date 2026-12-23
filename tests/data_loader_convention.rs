@@ -11,7 +11,7 @@ struct Rules {
 
 #[test]
 fn fallible_data_loaders_preserve_values_on_failure_and_replace_or_merge_on_success() {
-    Game::new("loaders", 1, 1).run_headless(0, |ctx| {
+    Game::new("loaders", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets.add_source(
             MemorySource::new("built-in")
                 .with("rules.json", r#"{"speed":7}"#)
@@ -71,7 +71,7 @@ fn fallible_data_loaders_preserve_values_on_failure_and_replace_or_merge_on_succ
 #[test]
 #[should_panic(expected = "ponko:")]
 fn plain_resource_loader_panics_with_the_engine_error() {
-    Game::new("loaders", 1, 1).run_headless(0, |ctx| {
+    Game::new("loaders", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets
             .load_resource::<Rules>(&mut ctx.world, "missing-loader-rules.json");
     });
@@ -92,7 +92,7 @@ fn load_tables(ctx: &mut Ctx) {
 
 #[test]
 fn the_guide_loader_example_loads_the_required_table_and_skips_the_missing_one() {
-    Game::new("loaders", 1, 1).run_headless(0, |ctx| {
+    Game::new("loaders", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets.add_source(
             MemorySource::new("built-in").with("lang/en.json", r#"{"language":"en","strings":{"play":"Play"}}"#),
         );

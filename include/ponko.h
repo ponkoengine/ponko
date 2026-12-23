@@ -303,7 +303,7 @@
 
 #define PONKO_UI_THEME_EX_VERSION 2
 
-#define PONKO_UI_INPUT_EX_VERSION 2
+#define PONKO_UI_INPUT_EX_VERSION 3
 
 #define PONKO_DEBUG_STYLE_EX_VERSION 1
 
@@ -3910,6 +3910,8 @@ typedef struct PonkoUiInputEx {
   struct PonkoVec2 held_stick;
   bool held_backspace;
   bool held_delete;
+  struct PonkoVec2 held_right_stick;
+  float held_page;
 } PonkoUiInputEx;
 
 typedef struct PonkoFrictionCurve {
@@ -8731,6 +8733,17 @@ enum PonkoStatus ponko_ctx_skeleton2d_set_look(struct PonkoCtx *ctx,
                                                struct PonkoColor color,
                                                float speed);
 
+enum PonkoStatus ponko_ctx_skeleton2d_set_physics_movement(struct PonkoCtx *ctx,
+                                                           uint64_t entity_bits,
+                                                           float amount);
+
+enum PonkoStatus ponko_ctx_skeleton2d_moved(struct PonkoCtx *ctx,
+                                            uint64_t entity_bits,
+                                            struct PonkoTransform2D from,
+                                            struct PonkoTransform2D to);
+
+enum PonkoStatus ponko_ctx_skeleton2d_reset_physics(struct PonkoCtx *ctx, uint64_t entity_bits);
+
 enum PonkoStatus ponko_ctx_skeleton2d_set_manual(struct PonkoCtx *ctx,
                                                  uint64_t entity_bits,
                                                  bool manual);
@@ -10058,6 +10071,11 @@ enum PonkoStatus ponko_ctx_ui_neighbor(struct PonkoCtx *ctx,
                                        uint64_t id,
                                        enum PonkoUiDirection direction,
                                        uint64_t *out_neighbor);
+
+enum PonkoStatus ponko_ctx_ui_set_scroll_focus(struct PonkoCtx *ctx,
+                                               uint64_t target,
+                                               uint64_t id,
+                                               bool on);
 
 enum PonkoStatus ponko_ctx_create_ui_panel(struct PonkoCtx *ctx,
                                            uint64_t entity_bits,

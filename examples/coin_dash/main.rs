@@ -49,7 +49,7 @@ mod soak;
 #[cfg(target_arch = "wasm32")]
 fn main() {
     // Everything, startup included, is in the game's plugins.
-    game::build().system(game::smoke::publish_web_state).configured().run();
+    game::build().system(game::smoke::publish_web_state).run();
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -65,7 +65,7 @@ fn main() {
     if args.first().is_some_and(|arg| arg == "--soak") {
         soak::run(
             &args[1..],
-            |base| game::smoke::smoke_game(base).configured(),
+            game::smoke::smoke_game,
             |ctx| game::smoke::setup_smoke(ctx, None, "soak"),
             |ctx| {
                 let smoke = ctx.world.resource::<game::smoke::Smoke>();
@@ -83,7 +83,7 @@ fn main() {
     }
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         // Everything, startup included, is in the game's plugins.
-        [] => game::build().configured().run(),
+        [] => game::build().run(),
         ["--smoke", mode, rest @ ..] if matches!(*mode, "headless" | "window") => {
             let report = match rest {
                 [] => None,

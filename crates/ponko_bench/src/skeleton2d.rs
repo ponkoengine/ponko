@@ -158,7 +158,7 @@ fn run_split(b: &mut Bench) {
         }
         // Fewer frames for 10k: the same total work, a trustworthy median.
         let frames = if count == MANY { FRAMES / 2 } else { FRAMES };
-        let mut world = Game::new("skeleton bench", 1280, 720).run_headless(0, move |ctx| {
+        let mut world = Game::new("skeleton bench", 1280, 720).run_headless_with(0, move |ctx| {
             spawn(ctx, count, false);
             let (mut updates, mut draws) = (Vec::with_capacity(frames), Vec::with_capacity(frames));
             let mut drawn = 0;
@@ -205,7 +205,7 @@ pub fn run(b: &mut Bench) {
         if b.skips(name) {
             continue;
         }
-        let mut world = Game::new("skeleton bench", 1280, 720).run_headless(0, move |ctx| {
+        let mut world = Game::new("skeleton bench", 1280, 720).run_headless_with(0, move |ctx| {
             spawn(ctx, SKELETONS, layered);
             let mut times = Vec::with_capacity(FRAMES);
             let (mut drawn, mut batches) = (0, 0);

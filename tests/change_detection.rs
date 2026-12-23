@@ -79,7 +79,7 @@ fn every_system_sees_each_change_once_before_or_after_the_writer() {
             let seen = changed(ctx);
             log(ctx, format!("after {} {seen:?}", ctx.time.sim_tick()));
         })
-        .run_headless(5, setup);
+        .run_headless_with(5, setup);
     assert_eq!(
         lines(&world),
         [
@@ -121,7 +121,7 @@ fn a_system_is_not_shown_its_own_changes_or_commands() {
             let seen = changed(ctx);
             log(ctx, format!("watcher {} {seen:?}", ctx.time.sim_tick()));
         })
-        .run_headless(3, setup);
+        .run_headless_with(3, setup);
     assert_eq!(
         lines(&world),
         [
@@ -154,7 +154,7 @@ fn a_view_system_writes_are_changes_for_the_other_systems() {
             let seen = changed(ctx);
             log(ctx, format!("{} {seen:?}", ctx.time.sim_tick()));
         })
-        .run_headless(3, |ctx| {
+        .run_headless_with(3, |ctx| {
             setup(ctx);
             ctx.world.spawn((Health(100), Shield(1)));
         });
@@ -203,7 +203,7 @@ fn every_view_system_sees_each_change_once_before_or_after_the_writer() {
             })
             .access(access()),
         )
-        .run_headless(5, setup);
+        .run_headless_with(5, setup);
     // The same as `Ctx` systems see (every_system_sees_each_change_once_...).
     assert_eq!(
         lines(&world),
@@ -255,7 +255,7 @@ fn every_view_system_is_shown_each_removal_once() {
             })
             .access(access()),
         )
-        .run_headless(4, setup);
+        .run_headless_with(4, setup);
     assert_eq!(
         lines(&world),
         [
@@ -286,7 +286,7 @@ fn a_mutable_query_in_one_system_is_a_change_for_the_others() {
             let seen = changed(ctx);
             log(ctx, format!("{} {seen:?}", ctx.time.sim_tick()));
         })
-        .run_headless(3, |ctx| {
+        .run_headless_with(3, |ctx| {
             setup(ctx);
             ctx.world.spawn((Health(100), Shield(1)));
         });
@@ -305,7 +305,7 @@ fn a_slow_system_sees_everything_since_its_last_run() {
             })
             .every(2),
         )
-        .run_headless(6, setup);
+        .run_headless_with(6, setup);
     assert_eq!(lines(&world), ["slow 0 [11, 20, 30]", "slow 2 [21, 31]", "slow 4 []"]);
 }
 
@@ -325,7 +325,7 @@ fn systems_in_every_fixed_phase_see_changes_from_the_other_phases() {
             }
         })
         .add(Phase::Input, reader("input"))
-        .run_headless(3, setup);
+        .run_headless_with(3, setup);
     assert_eq!(
         lines(&world),
         [
@@ -364,7 +364,7 @@ fn every_system_is_shown_each_removal_once() {
             let n = removed(ctx);
             log(ctx, format!("after {} {n}", ctx.time.sim_tick()));
         })
-        .run_headless(5, setup);
+        .run_headless_with(5, setup);
     assert_eq!(
         lines(&world),
         [
@@ -411,7 +411,7 @@ fn removal_logs_stay_small_over_a_long_run() {
             let longest = ctx.world.resource_mut::<Longest>();
             longest.0 = longest.0.max(kept);
         })
-        .run_headless(400, |ctx| {
+        .run_headless_with(400, |ctx| {
             ctx.world.insert_resource(Longest::default());
             ctx.world.track_changes::<Health>();
         });
@@ -432,7 +432,7 @@ fn a_system_that_starts_tracking_late_sees_every_value() {
                 log(ctx, format!("{} changed={n} added={added}", ctx.time.sim_tick()));
             }
         })
-        .run_headless(4, |ctx| {
+        .run_headless_with(4, |ctx| {
             ctx.world.insert_resource(Log::default());
             ctx.world.spawn((Shield(1),));
             ctx.world.spawn((Shield(2),));
@@ -448,7 +448,7 @@ fn a_change_filter_in_a_system_needs_the_component_tracked() {
             // Tracking is explicit: the filter doesn't start it.
             let _ = ctx.world.query::<&Shield>().filter::<Changed<Shield>>().count();
         })
-        .run_headless(1, |ctx| {
+        .run_headless_with(1, |ctx| {
             ctx.world.spawn((Shield(1),));
         });
 }
@@ -482,7 +482,7 @@ fn loading_a_save_counts_as_removing_and_adding_everything() {
             }
             _ => {}
         })
-        .run_headless(6, |ctx| {
+        .run_headless_with(6, |ctx| {
             setup(ctx);
             ctx.world.reflect::<Health>();
         });
@@ -520,7 +520,7 @@ fn replacing_the_world_shows_every_reader_everything() {
                 ctx.world = fresh;
             }
         })
-        .run_headless(8, setup);
+        .run_headless_with(8, setup);
     assert_eq!(lines(&world)[5..], ["5 []", "6 [7]", "7 []"]);
 }
 
@@ -552,7 +552,7 @@ fn a_rare_system_sees_everything_in_a_world_that_replaced_another() {
                 ctx.world.despawn(gone);
             }
         })
-        .run_headless(60, setup);
+        .run_headless_with(60, setup);
     assert_eq!(
         lines(&world),
         ["[10, 20, 30], 0 removed", "[7], 1 removed", "[], 0 removed"]
@@ -601,7 +601,7 @@ fn removals_in_a_new_world_wait_for_systems_that_last_ran_in_the_old_one() {
             }
             _ => {}
         })
-        .run_headless(100, setup);
+        .run_headless_with(100, setup);
     // Each reader is shown the three removals once, on its first run in
     // the new world, and nothing after that.
     let seen = lines(&world);
@@ -615,7 +615,7 @@ fn removals_in_a_new_world_wait_for_systems_that_last_ran_in_the_old_one() {
 fn code_outside_systems_sees_everything() {
     let world = Game::new("changes", 1, 1)
         .sim_system(|_: &mut Ctx| {})
-        .run_headless(3, setup);
+        .run_headless_with(3, setup);
     let mut world = world;
     assert_eq!(world.changes_since(), Tick::default());
     assert_eq!(world.query::<&Health>().filter::<Changed<Health>>().count(), 3);
@@ -627,7 +627,7 @@ fn games_that_track_nothing_keep_no_stamps() {
         .sim_system(|ctx: &mut Ctx| {
             ctx.world.query::<&mut Health>().for_each(|h| h.0 += 1);
         })
-        .run_headless(3, |ctx| {
+        .run_headless_with(3, |ctx| {
             ctx.world.spawn((Health(1), Transform2D::default()));
         });
     assert!(world.components().iter().all(|c| !c.tracks_changes()));

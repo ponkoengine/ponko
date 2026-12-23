@@ -24,7 +24,7 @@
 //! let replication = Replication::new().component::<Health>();
 //! let world = Game::new("server", 1, 1)
 //!     .replication(replication)
-//!     .run_headless(3, |ctx| {
+//!     .run_headless_with(3, |ctx| {
 //!         ctx.world.spawn((Health { points: 80.0 }, Replicated::new()));
 //!     });
 //! # let _ = world;
@@ -1307,7 +1307,7 @@ impl Replication {
     ///
     /// let world = Game::new("server", 1, 1)
     ///     .replication(Replication::new().raw_event("ping"))
-    ///     .run_headless(3, |ctx| {
+    ///     .run_headless_with(3, |ctx| {
     ///         // Offline, the server is its own client: it hears itself.
     ///         ctx.net.replication.to_server_raw("ping", &[1, 2, 3]).unwrap();
     ///         assert!(ctx.net.replication.to_server_raw("pong", &[]).is_err());

@@ -311,7 +311,7 @@ impl Audio {
     /// save the returned handle. This never opens an audio device.
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("audio", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("audio", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.audio.bus("music"), ctx.audio.bus("music"));
     /// });
     /// ```
@@ -331,7 +331,7 @@ impl Audio {
     /// the bus names.
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("audio", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("audio", 1, 1).run_headless_with(0, |ctx| {
     ///     let music = ctx.audio.bus("music");
     ///     assert_eq!(ctx.audio.find_bus("music").unwrap(), music);
     ///     assert_eq!(ctx.audio.find_bus("sfx").unwrap(), AudioBus::default());
@@ -392,7 +392,7 @@ impl Audio {
     /// and mutes. 1 for an unknown bus.
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("audio", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("audio", 1, 1).run_headless_with(0, |ctx| {
     ///     let music = ctx.audio.bus("music");
     ///     ctx.audio.set_bus_volume(music, 0.5);
     ///     assert_eq!(ctx.audio.bus_volume(music), 0.5);
@@ -406,7 +406,7 @@ impl Audio {
     /// Whether a bus is muted with [`mute_bus`](Self::mute_bus).
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("audio", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("audio", 1, 1).run_headless_with(0, |ctx| {
     ///     let music = ctx.audio.bus("music");
     ///     ctx.audio.mute_bus(music, true);
     ///     assert!(ctx.audio.bus_muted(music));
@@ -423,7 +423,7 @@ impl Audio {
     /// thread, is not included. Headless runs keep it up to date too.
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("audio", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("audio", 1, 1).run_headless_with(0, |ctx| {
     ///     let (music, master) = (ctx.audio.bus("music"), ctx.audio.bus("master"));
     ///     ctx.audio.set_bus_parent(music, Some(master)).unwrap();
     ///     ctx.audio.set_bus_volume(master, 0.5);
@@ -450,7 +450,7 @@ impl Audio {
     /// [`Invalid`](ErrorKind::Invalid) if `parent` is the bus or under it.
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("audio", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("audio", 1, 1).run_headless_with(0, |ctx| {
     ///     let (world, steps) = (ctx.audio.bus("world"), ctx.audio.bus("footsteps"));
     ///     ctx.audio.set_bus_parent(steps, Some(world)).unwrap();
     ///     assert_eq!(ctx.audio.bus_parent(steps), Some(world));
@@ -466,7 +466,7 @@ impl Audio {
     /// The bus a bus is under, if any.
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("audio", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("audio", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.audio.bus_parent(AudioBus::default()), None);
     /// });
     /// ```
@@ -478,7 +478,7 @@ impl Audio {
     /// The bus's name, if it exists.
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("audio", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("audio", 1, 1).run_headless_with(0, |ctx| {
     ///     let music = ctx.audio.bus("music");
     ///     assert_eq!(ctx.audio.bus_name(music), Some("music"));
     /// });
@@ -497,7 +497,7 @@ impl Audio {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::audio::{BusEffect, ReverbEffect};
-    /// Game::new("audio", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("audio", 1, 1).run_headless_with(0, |ctx| {
     ///     let world = ctx.audio.bus("world");
     ///     ctx.audio.set_bus_effects(world, &[BusEffect::Reverb(ReverbEffect { mix: 0.2, ..Default::default() })]);
     ///     assert_eq!(ctx.audio.bus_effects(world).len(), 1);
@@ -623,7 +623,7 @@ impl Audio {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let music = ctx.audio.try_load_stream("music/theme.ogg");
     ///     assert_eq!(music.unwrap_err().kind(), ErrorKind::NotFound);
     /// });
@@ -696,7 +696,7 @@ mod tests {
     }
     #[test]
     fn audio_headless_buses_and_effects_never_open_device() {
-        crate::game::Game::new("audio", 1, 1).run_headless(0, |ctx| {
+        crate::game::Game::new("audio", 1, 1).run_headless_with(0, |ctx| {
             let music = ctx.audio.bus("music");
             ctx.audio.set_bus_volume(music, 0.4);
             ctx.audio.mute_bus(music, true);

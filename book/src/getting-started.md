@@ -147,17 +147,19 @@ the build):
 use ponko::prelude::*;
 
 fn main() {
-    Game::new("My Game", 800, 600).run(|ctx| {
-        let crab = ctx.gfx.load_texture("crab.png");
-        let mut pos = vec2(400.0, 300.0);
+    Game::new("My Game", 800, 600)
+        .setup(|ctx| {
+            let crab = ctx.gfx.load_texture("crab.png");
+            let mut pos = vec2(400.0, 300.0);
 
-        move |ctx: &mut Ctx| {
-            if ctx.input.key_down(Key::Right) { pos.x += 200.0 * ctx.time.dt(); }
-            if ctx.input.key_down(Key::Left)  { pos.x -= 200.0 * ctx.time.dt(); }
-            if ctx.input.key_pressed(Key::Escape) { ctx.quit(); }
-            ctx.gfx.draw(crab, pos);
-        }
-    });
+            move |ctx: &mut Ctx| {
+                if ctx.input.key_down(Key::Right) { pos.x += 200.0 * ctx.time.dt(); }
+                if ctx.input.key_down(Key::Left)  { pos.x -= 200.0 * ctx.time.dt(); }
+                if ctx.input.key_pressed(Key::Escape) { ctx.quit(); }
+                ctx.gfx.draw(crab, pos);
+            }
+        })
+        .run();
 }
 ```
 
@@ -241,7 +243,7 @@ its debug checks.
 ## Setup on the builder
 
 Once a game has systems, its startup work goes on the builder too:
-`Game::setup` takes the startup code, and `run()` takes nothing.
+`Game::setup` takes the startup code, and more than one is fine.
 
 <div class="lang-pair">
 <div>
@@ -276,25 +278,19 @@ game.run(); // or run_headless(ticks)
   the plugin was added.
 - Commands recorded in a callback are applied when it returns, so the next
   callback and the first system see what it spawned.
-- Add systems and options first: after the first `setup`, the builder
-  takes more `setup` and `plugin` calls, the `run` methods, and what a test
-  adds to a finished game without changing it: `headless_frames`,
-  `input_scenario` and `run_headless_scenario(scenario)`, `data_dir`,
-  `seed`, and systems of its own (`system`, `sim_system`). So the tests of a
-  `ponko new` project can drive its menus with frames and keep its saves in
-  a folder of their own while `game()` stays as it is.
+- Systems, options, plugins and `setup` come in any order, so the tests of
+  a `ponko new` project take the same `game()` and add what they need:
+  frames (`headless_frames`), scripted input (`input_scenario`), a save
+  folder of their own (`data_dir`), a `seed`, or systems.
 - A game whose startup is all in its [plugins](systems.md#plugins) and
-  systems has no `setup` to add: `.configured()` gives it the same
-  `run()` and `run_headless(ticks)` (C++ already has `run()` and
-  `run_headless(ticks)` on any game; in C, pass a null setup).
-- Nothing is returned, so two branches can pick different startup code
-  (above). The state a frame closure would have captured goes in a
-  resource, or in a [system that owns its state](systems.md#systems-with-state).
+  systems needs no `setup`.
+- `setup` may return a closure, which then runs every frame after the
+  frame systems, as in the program at the top of this page. Several setups
+  may each return one; they run in the order they were added.
 
-`run(|ctx| ...)` and `run_headless(ticks, |ctx| ...)` stay for the small
-cases: the one-closure program at the top of this page, and a headless run
-whose setup borrows a local variable (a timer, a counter in a test), which a
-stored `setup` callback can't do.
+A test whose startup code borrows a local variable (a timer, a counter)
+passes it to `run_headless_with(ticks, |ctx| ...)`: it runs after the
+stored setups, which can't borrow.
 
 ## When loading fails
 

@@ -312,7 +312,7 @@ const SHOT_AT: BlackboardKey = BlackboardKey::new("shot_at");
 Game::new("guards", 640, 480)
     .sim_system(ai::forward(|shot: &Shot| Some(Signal::to(shot.at, SHOT_AT).with(shot.by))))
     .sim_system(ai::think)
-    .run_headless(1, |_| {});
+    .run_headless(1);
 ```
 
 A brain only hears signals its tree waits for (`BehaviorTree::signals`);
@@ -487,7 +487,7 @@ Game::new("sentries", 640, 480)
             if brain.doing(RUN) { /* move toward the noise; finish when there */ }
         });
     })
-    .run_headless(40, |ctx| {
+    .run_headless_with(40, |ctx| {
         let tree = BehaviorTree::from_json(r#"{"root": {"sequence": [
             {"wait_for": "alarm", "store": "noise"},
             {"parallel": [{"do": "run", "speed": 90}, {"do": "shout"}]}

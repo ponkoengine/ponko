@@ -18,7 +18,7 @@ fn drop_on(name: &str, options: LevelOptions, xs: &[f32]) -> Vec<Vec2> {
     let mut balls = Vec::new();
     let world = Game::new("drop", 1, 1)
         .physics(vec2(0.0, 980.0))
-        .run_headless(120, |ctx| {
+        .run_headless_with(120, |ctx| {
             ctx.spawn_level_with(&path, Vec2::ZERO, options).unwrap();
             for x in xs {
                 balls.push(ctx.world.spawn((
@@ -55,7 +55,7 @@ fn ldtk_int_grid_walls_hold_bodies_and_spawn_few_colliders() {
     let path = fixture("world.ldtk");
     let mut world = Game::new("count", 1, 1)
         .physics(Vec2::ZERO)
-        .run_headless(0, move |ctx| {
+        .run_headless_with(0, move |ctx| {
             ctx.spawn_level_with(&path, Vec2::ZERO, LevelOptions::default().solid("wall"))
                 .unwrap();
         });
@@ -68,7 +68,7 @@ fn ldtk_int_grid_walls_hold_bodies_and_spawn_few_colliders() {
 
 #[test]
 fn tile_map_colliders_cover_the_solid_tiles() {
-    Game::new("map", 1, 1).run_headless(0, |ctx| {
+    Game::new("map", 1, 1).run_headless_with(0, |ctx| {
         let tex = ctx.gfx.create_texture(32, 16, &[255; 32 * 16 * 4]);
         let mut map = TileMap::new(SpriteSheet::new(tex, 16, 16), 6, 2);
         for x in 0..6 {
@@ -88,7 +88,7 @@ fn the_example_level_holds_its_player_up() {
     let mut player = None;
     let world = Game::new("meadow", 1, 1)
         .physics(vec2(0.0, 700.0))
-        .run_headless(120, |ctx| {
+        .run_headless_with(120, |ctx| {
             ctx.spawn_level("levels/meadow.tmx", Vec2::ZERO).unwrap();
             player = Some(ctx.world.spawn((
                 Transform2D::at(vec2(48.0, 120.0)),

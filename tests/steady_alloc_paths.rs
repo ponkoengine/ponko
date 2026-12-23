@@ -37,7 +37,7 @@ fn hud(ctx: &mut Ctx) {
 #[test]
 fn filling_a_localized_line_allocates_nothing() {
     let game = Game::new("t", 320, 240).headless_frames(true).system(hud);
-    let (_world, report) = game.profile_headless(30, 120, |ctx| {
+    let (_world, report) = game.profile_headless_with(30, 120, |ctx| {
         let mut strings = Strings::default();
         let table = r#"{"language": "pl-PL", "decimal": ",", "group": " ", "strings": {
             "hud": "{points} pkt, {time:2} s",
@@ -76,7 +76,7 @@ fn asking_whether_a_file_exists_allocates_nothing() {
         .data_dir(&dir)
         .headless_frames(true)
         .system(has_save);
-    let (_world, report) = game.profile_headless(30, 120, |ctx| {
+    let (_world, report) = game.profile_headless_with(30, 120, |ctx| {
         ctx.storage
             .write("saves/slot1.json", b"{}")
             .expect("the data folder is writable");

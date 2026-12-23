@@ -26,7 +26,7 @@ fn drive<T: 'static>(
             let now = read(ctx);
             seen.borrow_mut().push(now);
         })
-        .run_headless_scenario(scenario.duration(frames), setup);
+        .run_headless_scenario_with(scenario.duration(frames), setup);
     report.assert_passed();
     log.take()
 }
@@ -401,4 +401,180 @@ fn rows_a_scroll_area_hides_come_before_a_button_below_it() {
         assert_eq!(press(&mut ui, 0.0, 1.0), Some(row));
     }
     assert_eq!(press(&mut ui, 0.0, 1.0), Some(back));
+}
+
+// ---- scroll areas (#1204) ----------------------------------------------------------
+
+/// 200 lines of text in a scroll area above a focused Back button: the area
+/// and the button.
+fn credits(ctx: &mut Ctx) {
+    let root = ctx.ui.root().layout(UiLayout::fill()).id();
+    let area = ctx
+        .ui
+        .scroll_area(root)
+        .layout(UiLayout::row(200.0).vertical())
+        .name("credits")
+        .id();
+    ctx.ui.label(area, &"a line\n".repeat(200));
+    let back = ctx
+        .ui
+        .button(root, "Back")
+        .layout(UiLayout::row(30.0))
+        .name("back")
+        .id();
+    ctx.ui.push_modeless(root);
+    ctx.ui.set_focus(back);
+}
+
+/// How far the credits are scrolled, how far they go, and whether Back has
+/// the focus.
+fn credits_state(ctx: &mut Ctx) -> (f32, bool) {
+    let area = ctx.ui.find("credits").unwrap();
+    (ctx.ui.scroll(area).unwrap().y, ctx.ui.focus() == ctx.ui.find("back"))
+}
+
+#[test]
+fn the_keyboard_scrolls_a_text_only_area_and_leaves_it_at_either_end() {
+    let tap = |s: InputScenario, at: u64, key: Key| {
+        s.at(at, InputEvent::Key(key, true))
+            .at(at + 1, InputEvent::Key(key, false))
+    };
+    let keys = [
+        Key::Up,
+        Key::Down,
+        Key::PageDown,
+        Key::PageUp,
+        Key::End,
+        Key::Down,
+        Key::Up,
+        Key::Home,
+        Key::Up,
+    ];
+    let mut scenario = InputScenario::new();
+    for (i, key) in keys.into_iter().enumerate() {
+        scenario = tap(scenario, 2 + 4 * i as u64, key);
+    }
+    let log = drive(scenario, 44, credits, credits_state);
+    // What each key left behind.
+    let after = |i: usize| log[2 + 4 * i + 2];
+    assert_eq!(after(0), (0.0, false), "Up from Back goes to the credits");
+    assert_eq!(after(1).0, 40.0);
+    assert_eq!(after(2).0, 40.0 + 180.0, "Page Down");
+    assert_eq!(after(3).0, 40.0, "Page Up");
+    let end = after(4).0;
+    assert!(end > 1000.0, "End: {end}");
+    assert_eq!(after(5), (end, true), "Down at the end goes on to Back");
+    assert_eq!(after(6), (end, false));
+    assert_eq!(after(7).0, 0.0, "Home");
+}
+
+#[test]
+fn the_d_pad_and_the_right_stick_scroll_a_text_only_area() {
+    let scenario = InputScenario::new()
+        .at(0, InputEvent::GamepadConnected(pad()))
+        .at(1, InputEvent::GamepadButton(pad(), GamepadButton::DPadUp, true))
+        .at(2, InputEvent::GamepadButton(pad(), GamepadButton::DPadUp, false))
+        .at(4, InputEvent::GamepadButton(pad(), GamepadButton::DPadDown, true))
+        .at(5, InputEvent::GamepadButton(pad(), GamepadButton::DPadDown, false))
+        .at(10, InputEvent::GamepadAxis(pad(), GamepadAxis::RightStickY, 1.0))
+        .at(40, InputEvent::GamepadAxis(pad(), GamepadAxis::RightStickY, 0.0));
+    let log = drive(scenario, 50, credits, credits_state);
+    assert_eq!(log[8], (40.0, false), "the d-pad scrolls one step");
+    let moved = log[45].0 - log[8].0;
+    assert!(
+        (400.0..=500.0).contains(&moved),
+        "half a second at 900 a second: {moved}"
+    );
+    assert_eq!(log[45], log[49], "a stick let go scrolls no more");
+}
+
+// ---- long pop-ups (#1203) ----------------------------------------------------------
+
+#[test]
+fn every_entry_of_a_long_dropdown_can_be_reached_and_seen() {
+    let window = vec2(1280.0, 720.0);
+    for scale in [1.0, 2.0] {
+        let mut ui = Ui::default();
+        ui.set_scale(scale);
+        let root = ui.root().layout(UiLayout::fill()).id();
+        let names: Vec<String> = (0..40).map(|i| format!("Entry {i}")).collect();
+        let pick = ui.dropdown(root, &names).layout(UiLayout::fixed(160.0, 32.0)).id();
+        ui.push_modeless(root);
+        ui.set_selected(pick, Some(30));
+        ui.set_focus(pick);
+        let still = UiInput::default();
+        ui.frame(
+            window,
+            &UiInput {
+                confirm: true,
+                ..still.clone()
+            },
+        );
+        let menu = ui.top_screen().unwrap();
+        let shown = ui.rect(menu).unwrap();
+        assert!(
+            shown.min.y >= 0.0 && shown.max.y <= window.y,
+            "scale {scale}: {shown:?}"
+        );
+        let entry = |ui: &Ui| ui.focus().and_then(|id| ui.text(id)).unwrap().to_owned();
+        let in_view = |ui: &Ui| {
+            let r = ui.rect(ui.focus().unwrap()).unwrap();
+            r.min.y >= shown.min.y - 0.01 && r.max.y <= shown.max.y + 0.01
+        };
+        assert!(entry(&ui) == "Entry 30" && in_view(&ui), "opens on the chosen entry");
+        // The arrows, to both ends.
+        let step = |y: f32| UiInput {
+            direction: vec2(0.0, y),
+            ..UiInput::default()
+        };
+        let up = (0..30).rev().map(|i| (i, -1.0));
+        let down = (1..40).map(|i| (i, 1.0));
+        for (i, y) in up.chain(down) {
+            ui.frame(window, &step(y));
+            assert_eq!(entry(&ui), format!("Entry {i}"));
+            assert!(in_view(&ui), "scale {scale}: entry {i} is out of view");
+        }
+        // The wheel and a touch drag, over the pop-up.
+        let over = UiInput {
+            pointer: (shown.min + shown.max) * 0.5,
+            ..UiInput::default()
+        };
+        ui.frame(
+            window,
+            &UiInput {
+                wheel: vec2(0.0, -1e5),
+                ..over.clone()
+            },
+        );
+        assert_eq!(ui.scroll(menu), Some(Vec2::ZERO));
+        ui.frame(
+            window,
+            &UiInput {
+                pressed: true,
+                held: true,
+                ..over.clone()
+            },
+        );
+        let up = over.pointer - vec2(0.0, 100.0);
+        ui.frame(
+            window,
+            &UiInput {
+                held: true,
+                pointer: up,
+                ..over.clone()
+            },
+        );
+        assert_eq!(ui.scroll(menu), Some(vec2(0.0, 100.0 / scale)), "dragged");
+        ui.frame(
+            window,
+            &UiInput {
+                released: true,
+                pointer: up,
+                ..over
+            },
+        );
+        assert_eq!(ui.popup_owner(), Some(pick), "a drag chooses nothing");
+        ui.frame(window, &UiInput { end: true, ..still });
+        assert!(entry(&ui) == "Entry 39" && in_view(&ui), "End");
+    }
 }

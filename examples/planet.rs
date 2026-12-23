@@ -513,5 +513,5 @@ fn main() {
             stage += 1;
             stage_start = frame_no;
         })
-        .run(|_| {});
+        .run();
 }

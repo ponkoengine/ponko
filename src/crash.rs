@@ -439,7 +439,7 @@ fn indent_more(text: &str) -> String {
 /// ```
 /// # use ponko::prelude::*;
 /// # let dir = std::env::temp_dir().join(format!("ponko-doc-crash-{}", std::process::id()));
-/// Game::new("Space Crab", 1280, 720).data_dir(&dir).run_headless(0, |ctx| {
+/// Game::new("Space Crab", 1280, 720).data_dir(&dir).run_headless_with(0, |ctx| {
 ///     for name in ponko::crash::saved_reports(&ctx.storage) {
 ///         let text = ctx.storage.read(&name).unwrap_or_default();
 ///         // ...ask the player, send `text`, then:
@@ -478,7 +478,7 @@ fn is_report_name(name: &str) -> bool {
 /// Game::new("Space Crab", 1280, 720)
 ///     .data_dir(&dir)
 ///     .crash_reports(true)
-///     .run_headless(0, |ctx| {
+///     .run_headless_with(0, |ctx| {
 ///         let report = ponko::crash::report("the save file is damaged beyond repair").unwrap();
 ///         assert_eq!(report.kind(), ponko::crash::CrashKind::Error);
 ///         assert!(ctx.storage.exists(report.file().unwrap()));

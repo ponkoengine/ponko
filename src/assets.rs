@@ -45,7 +45,7 @@
 //!     speed: f32,
 //! }
 //!
-//! Game::new("assets", 1, 1).run_headless(0, |ctx| {
+//! Game::new("assets", 1, 1).run_headless_with(0, |ctx| {
 //!     ctx.assets
 //!         .add_source(MemorySource::new("built-in").with("rules.json", r#"{"speed": 30}"#));
 //!     ctx.assets.load_resource::<Rules>(&mut ctx.world, "rules.json");
@@ -182,7 +182,7 @@ pub trait AssetSource: 'static {
 /// ```
 /// use ponko::assets::MemorySource;
 /// # use ponko::prelude::*;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let mut pixel = Vec::new();
 ///     image::RgbaImage::from_pixel(1, 1, image::Rgba([255, 0, 0, 255]))
 ///         .write_to(&mut std::io::Cursor::new(&mut pixel), image::ImageFormat::Png)
@@ -1751,7 +1751,7 @@ impl Assets {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).hot_reload(false).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).hot_reload(false).run_headless_with(0, |ctx| {
     ///     assert!(!ctx.assets.hot_reload());
     /// });
     /// ```
@@ -1766,7 +1766,7 @@ impl Assets {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.assets.image_limits(), ponko::assets::ImageLimits::default());
     /// });
     /// ```
@@ -1789,7 +1789,7 @@ impl Assets {
     /// ```
     /// use ponko::assets::ImageLimits;
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     // Avatars from players: nothing past 2 048 pixels or 16 MiB.
     ///     ctx.assets.set_image_limits(ImageLimits::new(2_048, 16 << 20));
     ///     assert_eq!(ctx.assets.image_limits().max_side, 2_048);
@@ -1825,7 +1825,7 @@ impl Assets {
     /// #         .write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
     /// #     bytes
     /// # }
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.assets.add_source(MemorySource::new("downloads").with("avatar.png", png(64)));
     ///     ctx.assets.add_source(MemorySource::new("built-in").with("logo.png", png(64)));
     ///     ctx.assets.set_source_image_limits("downloads", ImageLimits::new(32, 1 << 20));
@@ -1850,7 +1850,7 @@ impl Assets {
     /// ```
     /// use ponko::assets::{ImageLimits, MemorySource};
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.assets.source_image_limits("mods"), None);
     ///     ctx.assets.set_source_image_limits("mods", ImageLimits::new(1_024, 8 << 20));
     ///     assert_eq!(ctx.assets.source_image_limits("mods"), Some(ImageLimits::new(1_024, 8 << 20)));
@@ -1938,7 +1938,7 @@ impl Assets {
     ///     speed: f32,
     /// }
     ///
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.assets.add_source(MemorySource::new("built-in").with("rules.json", r#"{"speed": 30}"#));
     ///     ctx.assets.load_resource::<Rules>(&mut ctx.world, "rules.json");
     ///     assert_eq!(ctx.world.resource::<Rules>().speed, 30.0);
@@ -1965,7 +1965,7 @@ impl Assets {
     /// ```
     /// use ponko::assets::MemorySource;
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.assets
     ///         .add_background_source(MemorySource::new("level-1").with("rules.json", r#"{"speed": 30}"#));
     ///     assert!(ctx.assets.has_source("level-1"));
@@ -1985,7 +1985,7 @@ impl Assets {
     /// ```
     /// use ponko::assets::MemorySource;
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert!(!ctx.assets.has_source("built-in"));
     ///     ctx.assets.add_source(MemorySource::new("built-in"));
     ///     assert!(ctx.assets.has_source("built-in"));
@@ -2010,7 +2010,7 @@ impl Assets {
     /// /// A level in a tiny made-up format: one row of tiles per line.
     /// struct Tiles(Vec<Vec<u8>>);
     ///
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.assets.add_source(MemorySource::new("built-in").with("levels/one.tiles", "##.\n#..\n"));
     ///     let level = ctx
     ///         .assets
@@ -2069,13 +2069,15 @@ impl Assets {
     ///     damage: f32,
     /// }
     ///
-    /// Game::new("Tuning", 800, 600).run(|ctx| {
-    ///     ctx.assets.load_resource::<Rules>(&mut ctx.world, "rules.json"); // {"speed": 30, "damage": 2}
-    ///     |ctx: &mut Ctx| {
-    ///         let speed = ctx.world.resource::<Rules>().speed;
-    ///         // ...
-    ///     }
-    /// });
+    /// Game::new("Tuning", 800, 600)
+    ///     .setup(|ctx| {
+    ///         ctx.assets.load_resource::<Rules>(&mut ctx.world, "rules.json"); // {"speed": 30, "damage": 2}
+    ///         |ctx: &mut Ctx| {
+    ///             let speed = ctx.world.resource::<Rules>().speed;
+    ///             // ...
+    ///         }
+    ///     })
+    ///     .run();
     /// ```
     #[track_caller]
     pub fn load_resource<R: Send + Sync + 'static + serde::de::DeserializeOwned>(
@@ -2120,7 +2122,7 @@ impl Assets {
     /// use ponko::assets::MemorySource;
     /// # use ponko::prelude::*;
     /// use ponko::locale::Strings;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.assets.add_source(MemorySource::new("built-in")
     ///         .with("lang/en.json", r#"{"language": "en", "strings": {"play": "Play"}}"#)
     ///         .with("lang/es.json", r#"{"language": "es", "strings": {"play": "Jugar"}}"#));
@@ -2294,7 +2296,7 @@ impl Assets {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     // Desktop builds save to `assets/`, not to a browser.
     ///     assert!(ctx.assets.browser_saves().is_empty());
     /// });
@@ -2318,7 +2320,7 @@ impl Assets {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.assets.browser_saves_persistent(), None); // no browser
     /// });
     /// ```
@@ -2342,7 +2344,7 @@ impl Assets {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.assets.revert_browser_save("levels/one.json"), Ok(false));
     /// });
     /// ```
@@ -2374,11 +2376,16 @@ impl Assets {
         if let Some(t) = components.get_mut("Transform2D") {
             t["position"] = json!([0.0, 0.0]);
         }
+        if let Some(t) = components.get_mut("Transform3D") {
+            t["position"] = json!([0.0, 0.0, 0.0]);
+        }
         // Spawning gives the root its parts again.
         if let Value::Object(map) = &mut components {
             map.remove("PrefabParts");
         }
         let members = crate::scene::prefab_members(world, e);
+        let inside: std::collections::HashSet<Entity> = members.iter().copied().collect();
+        crate::scene::drop_outside_links(world, e, &inside, &mut components);
         if members.len() == 1 {
             let prefab = json!({ "format": PREFAB_FORMAT, "version": PREFAB_VERSION, "components": components });
             let text = serde_json::to_string_pretty(&prefab)?;
@@ -2398,6 +2405,7 @@ impl Assets {
             };
             if m != e {
                 crate::scene::relative_to(world, m, e, &mut json);
+                crate::scene::drop_outside_links(world, m, &inside, &mut json);
             }
             // Spawning gives the root its parts again.
             if let Value::Object(map) = &mut json {

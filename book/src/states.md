@@ -43,7 +43,7 @@ let world = Game::new("States", 800, 600)
     // Runs only while playing, not under the pause menu.
     .add(Phase::AfterPhysics, play.run_if(in_state(Screen::Playing)))
     .sim_system(menus)
-    .run_headless(10, |_| {});
+    .run_headless(10);
 // Playing on ticks 1-5 and 9: six ticks of play.
 assert_eq!(world.resource::<Score>().ticks, 6);
 ```
@@ -199,7 +199,7 @@ fn rules(ctx: &mut Ctx) {
         _ => {}
     }
 }
-# Game::new("t", 1, 1).state(Screen::Dying).sim_system(rules).run_headless(60, |_| {});
+# Game::new("t", 1, 1).state(Screen::Dying).sim_system(rules).run_headless(60);
 ```
 
 Data that changes while a state lasts (a score, a wave counter) belongs in

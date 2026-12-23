@@ -79,7 +79,7 @@ fn pausing_3d_physics_holds_bodies_while_sim_systems_keep_running() {
             );
             record(ctx);
         })
-        .run_headless(60, |ctx| {
+        .run_headless_with(60, |ctx| {
             ctx.world.insert_resource(0_u64);
             ctx.world.insert_resource(Seen(Vec::new()));
             entity = Some(ctx.world.spawn(ball(vec3(0.0, 50.0, 0.0))));
@@ -97,7 +97,7 @@ fn pausing_3d_physics_holds_bodies_while_sim_systems_keep_running() {
     // Twenty held ticks change nothing else: the ball ends where an
     // unpaused run puts it twenty ticks earlier.
     let mut free = None;
-    let unpaused = Game::new("t", 1, 1).physics3d(GRAVITY).run_headless(40, |ctx| {
+    let unpaused = Game::new("t", 1, 1).physics3d(GRAVITY).run_headless_with(40, |ctx| {
         free = Some(ctx.world.spawn(ball(vec3(0.0, 50.0, 0.0))));
     });
     assert_eq!(position(&world, entity.unwrap()), position(&unpaused, free.unwrap()));
@@ -114,7 +114,7 @@ fn no_collision_events_arrive_while_3d_physics_is_paused() {
                 let started = ctx.events.read::<CollisionStarted>().len() as u32;
                 *ctx.world.resource_mut::<u32>() += started;
             })
-            .run_headless(30, |ctx| {
+            .run_headless_with(30, |ctx| {
                 ctx.world.insert_resource(0_u32);
                 ctx.physics3d.set_paused(paused);
                 entity = Some(ctx.world.spawn(ball(vec3(0.0, 0.3, 0.0))));
@@ -150,7 +150,7 @@ fn a_character_paused_mid_jump_goes_on_where_it_stopped() {
                 }
                 seen.borrow_mut().push((t.position.y, c.velocity.y));
             })
-            .run_headless(80, |ctx| {
+            .run_headless_with(80, |ctx| {
                 ctx.world.spawn(floor());
                 ctx.world
                     .spawn((Transform3D::at(vec3(0.0, 0.05, 0.0)), Character3D::new(1.8, 0.3)));
@@ -218,7 +218,7 @@ fn a_save_taken_while_3d_physics_is_paused_holds_the_paused_state() {
                 _ => {}
             }
         })
-        .run_headless(50, |ctx| {
+        .run_headless_with(50, |ctx| {
             entity = Some(ctx.world.spawn(ball(vec3(0.0, 50.0, 0.0))));
         });
     let out = out.take();
@@ -227,7 +227,7 @@ fn a_save_taken_while_3d_physics_is_paused_holds_the_paused_state() {
     assert!(held_speed.y < 0.0, "falling when paused");
 
     // The save holds the pose and speed the pause kept.
-    let mut fresh = Game::new("t", 1, 1).physics3d(GRAVITY).run_headless(0, |_| {});
+    let mut fresh = Game::new("t", 1, 1).physics3d(GRAVITY).run_headless(0);
     fresh.load(&save).unwrap();
     let e = entity.unwrap();
     assert_eq!(position(&fresh, e), held_at);
@@ -240,7 +240,7 @@ fn a_save_taken_while_3d_physics_is_paused_holds_the_paused_state() {
     Game::new("t", 1, 1)
         .physics3d(GRAVITY)
         .sim_system(move |ctx: &mut Ctx| seen.borrow_mut().push(position(&ctx.world, e)))
-        .run_headless(out.after.len() as u64, |ctx| {
+        .run_headless_with(out.after.len() as u64, |ctx| {
             ctx.world.load(&save).unwrap();
         });
     loaded.extend(positions.take());

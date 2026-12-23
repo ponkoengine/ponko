@@ -82,7 +82,7 @@ fn ask<T, R: 'static>(spawn: impl FnOnce(&mut Ctx) -> T, question: impl FnOnce(&
                 *slot.borrow_mut() = Some(q(&ctx.physics3d));
             }
         })
-        .run_headless(2, |ctx| spawned = Some(spawn(ctx)));
+        .run_headless_with(2, |ctx| spawned = Some(spawn(ctx)));
     let answer = answer.borrow_mut().take().expect("the question was asked");
     (spawned.unwrap(), answer)
 }
