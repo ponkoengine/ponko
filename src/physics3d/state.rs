@@ -46,6 +46,7 @@ pub struct Physics3DState {
     ccd: rp::CCDSolver,
     joints: Vec<joints::Link>,
     links: LinkTable<Link>,
+    drawn: Vec<crate::hierarchy::Drawn3D>,
     moving: Vec<u32>,
     moving_dirty: bool,
     statics: Vec<u32>,
@@ -100,6 +101,7 @@ impl Physics3D {
         into.ccd.clone_from(&w.ccd_solver);
         into.joints.clone_from(&self.joints);
         into.links.clone_from(&self.links);
+        into.drawn.clone_from(&self.drawn);
         into.moving.clone_from(&self.moving);
         into.moving_dirty = self.moving_dirty;
         into.statics.clone_from(&self.statics);
@@ -137,6 +139,7 @@ impl Physics3D {
         w.physics_pipeline = rp::PhysicsPipeline::new();
         self.joints.clone_from(&from.joints);
         self.links.clone_from(&from.links);
+        self.drawn.clone_from(&from.drawn);
         // The restored bodies may differ from the components as they are
         // now: the next step looks at every entity again.
         self.changes_seen = None;

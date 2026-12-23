@@ -12,6 +12,7 @@
     canvas#ponko { display: block; width: 100vw !important; height: 100vh !important; outline: none; }
     #status { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none; }
     #status.error { color: #ff8a80; padding: 2em; text-align: center; }
+    #status.ended { background: #14161bcc; padding: 2em; text-align: center; }
     #crash-report:not([hidden]) { position: fixed; left: 0; right: 0; bottom: 2em; text-align: center; color: #9ecbff; }
   </style>
 </head>
@@ -57,6 +58,22 @@
       showError(failure.text ?? "The game stopped: " + (failure.message ?? String(failure)));
     }
 
+    // The game quit by itself (`ctx.quit()`): a page can't close, so offer
+    // another round.
+    function ended() {
+      if (stopped) return;
+      stopped = true;
+      showError("The game ended. Click or press a key to play again.");
+      status.className = "ended";
+      // Not with the click or key that quit it.
+      setTimeout(() => {
+        for (const type of ["click", "keydown"]) {
+          // A key still held down repeats.
+          window.addEventListener(type, (e) => { if (!e.repeat) location.reload(); });
+        }
+      }, 500);
+    }
+
     window.addEventListener("error", (e) => {
       if (stopped) return;
       stopped = true;
@@ -85,6 +102,7 @@
       }
       // Packages can also use game.js from older engine versions.
       game.onPonkoFailure?.(failed);
+      game.onPonkoQuit?.(ended);
       if (game.onPonkoStartup) game.onPonkoStartup(started);
       else started(null);
     }

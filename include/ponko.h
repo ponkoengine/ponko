@@ -111,6 +111,10 @@
 
 #define PONKO_ABI_VERSION 2
 
+#define PONKO_PAD_ANY UINT32_MAX
+
+#define PONKO_PAD_PLAYER 256
+
 #define PONKO_ACTION_NONE UINT32_MAX
 
 #define PONKO_AI_EVERY_BRAIN UINT64_MAX
@@ -10663,6 +10667,11 @@ enum PonkoStatus ponko_ctx_delete_world(struct PonkoCtx *ctx, const char *slot);
 enum PonkoStatus ponko_ctx_storage_is_persistent(struct PonkoCtx *ctx, bool *out_persistent);
 
 enum PonkoStatus ponko_ctx_storage_is_saving(struct PonkoCtx *ctx, bool *out_saving);
+
+enum PonkoStatus ponko_ctx_storage_take_write_errors(struct PonkoCtx *ctx,
+                                                     char *buffer,
+                                                     size_t capacity,
+                                                     size_t *out_len);
 
 enum PonkoStatus ponko_ctx_ui_immediate_font(struct PonkoCtx *ctx, struct PonkoFont *out_font);
 

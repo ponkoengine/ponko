@@ -16,6 +16,21 @@ const BLOCK_FRAMES: u32 = 2048;
 static LOGGED_FALLBACK: AtomicBool = AtomicBool::new(false);
 static LOGGED_FAILURE: AtomicBool = AtomicBool::new(false);
 
+thread_local! {
+    /// The context the game's sound runs in, for [`silence`].
+    static CONTEXT: RefCell<Option<AudioContext>> = const { RefCell::new(None) };
+}
+
+/// Ends the page's sound, for a game that quit or failed. The mix schedules
+/// itself, so it would play on. Safe from a panic hook: it touches nothing
+/// the panic may have left borrowed.
+pub(in crate::audio) fn silence() {
+    let context = CONTEXT.try_with(|context| context.try_borrow_mut().ok()?.take());
+    if let Ok(Some(context)) = context {
+        let _ = context.close();
+    }
+}
+
 pub(in crate::audio) fn warn_unavailable(reason: &str) {
     if !LOGGED_FAILURE.swap(true, Ordering::Relaxed) {
         web_sys::console::warn_1(&JsValue::from_str(&format!(
@@ -130,6 +145,7 @@ impl Backend for BrowserOutput {
             }),
         });
         *self.status.0.borrow_mut() = Rc::downgrade(&stream);
+        CONTEXT.with(|context| *context.borrow_mut() = Some(self.context.clone()));
         stream.resume()?;
         self.stream = Some(stream);
         Ok(())
@@ -140,6 +156,9 @@ impl Drop for BrowserOutput {
     fn drop(&mut self) {
         // Detach pending callbacks before releasing their Rust closures.
         self.stream.take();
+        if self.context.state() == AudioContextState::Closed {
+            return;
+        }
         if let Ok(closed) = self.context.close() {
             spawn_local(async move {
                 let _ = JsFuture::from(closed).await;
