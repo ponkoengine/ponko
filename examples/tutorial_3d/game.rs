@@ -9,6 +9,7 @@
 //! the finished game headlessly.
 
 // ANCHOR: use_yard
+use ponko::anim::CharacterAnimator;
 use ponko::d3::*;
 use ponko::prelude::*;
 use ponko::render::{MaterialDesc, Mesh, MeshData};
@@ -61,6 +62,8 @@ impl Plugin for Yard {
 // ANCHOR_END: yard
 
 // ANCHOR: bindings
+/// The walker's model, with the clips "idle" and "walk".
+pub const WALKER: &str = "shard_grove/warden.glb";
 /// Where the walker starts, at its feet.
 pub const START: Vec3 = Vec3::new(0.0, 0.0, 6.0);
 /// Walking speed in m/s.
@@ -112,18 +115,10 @@ impl Plugin for Walker {
 
         // A capsule 1.8 m tall; its transform is at its feet.
         let walker = Character::new(1.8, 0.35);
-        // Its look: a stretched sphere standing on the origin.
-        let mut body = MeshData::sphere(0.5, 24);
-        for p in &mut body.positions {
-            *p = *p * vec3(0.7, 1.8, 0.7) + Vec3::Y * 0.9;
-        }
-        body.normals.clear(); // worked out again from the new shape
-        let blue = ctx.gfx.create_material(MaterialDesc::color(Color::hex(0x3d7bd9)));
-        let mesh = ctx.gfx.create_mesh(&body, blue);
+        // Its look: a model with a skeleton and clips to play by name.
+        let look = ctx.gfx.load_character(WALKER);
         // The camera follows the entity with a `CameraTarget`.
-        let entity = ctx
-            .world
-            .spawn((Transform::at(START), walker, Model::new(mesh), CameraTarget));
+        let entity = ctx.world.spawn((Transform::at(START), walker, look, CameraTarget));
         ctx.world.insert_resource(Player { entity });
 
         // The camera rig: behind the walker and above, looking at its head,
@@ -153,6 +148,11 @@ fn control(ctx: &mut Ctx) {
         if jump && c.grounded {
             c.velocity.y = JUMP_SPEED;
         }
+    }
+    // Say every frame what it should look like: a change fades in.
+    if let Some(anim) = ctx.world.get_mut::<CharacterAnimator>(entity) {
+        anim.play(if wish == Vec3::ZERO { "idle" } else { "walk" });
+        anim.match_speed("walk", WALK_SPEED, 2.0); // twice its own pace
     }
     // Physics owns the position; the rotation is ours.
     if let Some(t) = ctx.world.get_mut::<Transform>(entity) {
