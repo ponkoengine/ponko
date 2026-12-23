@@ -18,6 +18,12 @@ Lockstep needs the same build on every machine, a deterministic simulation
 (Ponko's is, see [the simulation clock](sim-clock.md)), and every player's
 input before a tick can run.
 
+Why these two: they answer different questions, and everything else the
+engine has is a part of one of them. Replication sends the state, so it takes
+any game, but a world of 100,000 moving units would need megabytes a second
+for each player. Lockstep sends only inputs, so that world costs the same as an
+empty one, but everyone has to simulate all of it.
+
 Whichever it is, `ctx.net.status()` is what a menu shows:
 
 ```rust
