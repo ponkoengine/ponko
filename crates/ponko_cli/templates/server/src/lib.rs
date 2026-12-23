@@ -109,6 +109,10 @@ pub fn receive(ctx: &mut Ctx) {
             }
             &MessageEvent::Message { peer, .. } => match event.decode::<ClientMsg>() {
                 Some(ClientMsg::Hello { name }) => {
+                    // A client has one player, however often it says hello.
+                    if ctx.world.query::<&Player>().iter().any(|p| p.peer == peer.to_bits()) {
+                        continue;
+                    }
                     let welcome = ServerMsg::Welcome { id: peer.to_bits(), tick_hz: TICK_HZ };
                     send(ctx, peer, Lane::Reliable, &welcome);
                     ctx.world.spawn((Player {

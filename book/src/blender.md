@@ -152,8 +152,7 @@ same keys, without the prefix, in one object under the key `ponko`
 | `ponko:collider` | `box`, `sphere`, `capsule`, `hull`, `trimesh`, `children` | a `Collider` fitted to the node's mesh (with the `physics3d` feature): the box around it, the ball around that box, an upright capsule filling it, its convex hull, or its triangles. The node's scale is in the shape. `children` makes one collider of the shapes under the node ([a table](#a-table-one-collider-of-several-shapes)) |
 | `ponko:body` | `fixed` (default), `dynamic`, `kinematic` | the collider's `RigidBody`. Moving bodies aren't attached to their parent: the physics moves them |
 | `ponko:sensor` | true / false | a sensor collider: reports overlaps, blocks nothing |
-| `ponko:collision_layers` | a layer 0–31, or a list of them | the collider's `CollisionGroups` memberships |
-| `ponko:collides_with` | a layer 0–31, or a list of them | the groups it touches (default: all) |
+| `ponko:collision_layer` | the name of a layer | what the collider is ([collision layers](physics.md#collision-layers)); the add-on offers the game's names |
 | `ponko:layers` | a layer 0–31, or a list of them | `RenderLayers` for its model ([several cameras](viewports.md)) |
 | `ponko:hidden` | true / false | no `Model`: a collision or navigation stand-in |
 | `ponko:spawn` | a name, or true for the object's name | a `SpawnPoint` there instead of a model |

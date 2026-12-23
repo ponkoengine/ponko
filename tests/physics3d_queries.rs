@@ -8,7 +8,8 @@ use std::cell::{Cell, RefCell};
 use std::f32::consts::FRAC_PI_4;
 use std::rc::Rc;
 
-use ponko::d3::{Collider, CollisionGroups, Hit, Physics, QueryFilter, RigidBody, Shape, Transform};
+use ponko::collision::{CollisionGroups, SeenLayers};
+use ponko::d3::{Collider, Hit, Physics, QueryFilter, RigidBody, Shape, Transform};
 use ponko::prelude::*;
 
 // Counts allocations made by the measuring thread only (the physics step and
@@ -49,7 +50,7 @@ static ALLOCATOR: Counting = Counting;
 
 const NO_FILTER: QueryFilter = QueryFilter {
     exclude: None,
-    groups: CollisionGroups::ALL,
+    layers: SeenLayers::ALL,
     sensors: false,
 };
 const Q: Quat = Quat::IDENTITY;
@@ -708,18 +709,18 @@ fn query_groups_see_only_the_colliders_they_touch() {
             let player = c.world.spawn((
                 Transform::at(vec3(10.0, 0.0, 0.0)),
                 RigidBody::fixed(),
-                Collider::sphere(1.0).groups(CollisionGroups::new(PLAYER, u32::MAX)),
+                Collider::sphere(1.0).layer(CollisionGroups::new(PLAYER, u32::MAX)),
             ));
             let ground = c.world.spawn((
                 Transform::at(vec3(20.0, 0.0, 0.0)),
                 RigidBody::fixed(),
-                Collider::sphere(1.0).groups(CollisionGroups::new(TERRAIN, u32::MAX)),
+                Collider::sphere(1.0).layer(CollisionGroups::new(TERRAIN, u32::MAX)),
             ));
             [player, ground]
         },
         |p| {
             let ask = |groups| {
-                let filter = NO_FILTER.groups(groups);
+                let filter = NO_FILTER.layers(groups);
                 let mut pushes = Vec::new();
                 let mut out = Vec::new();
                 p.penetrations(
@@ -926,13 +927,13 @@ fn query_filter_builders_set_their_field() {
     let e = Entity::from_bits(42);
     let f = QueryFilter::default()
         .exclude(e)
-        .groups(CollisionGroups::new(1, 2))
+        .layers(CollisionGroups::new(1, 2))
         .with_sensors();
     assert_eq!(
         f,
         QueryFilter {
             exclude: Some(e),
-            groups: CollisionGroups::new(1, 2),
+            layers: CollisionGroups::new(1, 2).into(),
             sensors: true
         }
     );

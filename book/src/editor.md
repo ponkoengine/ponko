@@ -7,8 +7,8 @@
 > on the WARP software adapter) and run on Linux and macOS only where a GPU is
 > found. Missing: a reference game that uses it.
 
-> **A new editor is being built**: a program of its own, which `ponko editor`
-> starts ([its options](cli.md#ponko-editor)). This page is about the one
+> **A [new editor](new-editor.md) is being built**: a program of its own, which
+> `ponko editor` starts ([its options](cli.md#ponko-editor)). This page is about the one
 > before it, which stays until the new one can do everything it does:
 > `ponko editor --old`.
 

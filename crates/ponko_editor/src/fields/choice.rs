@@ -34,6 +34,15 @@ inventory::submit! {
 inventory::submit! {
     FieldDef {
         priority: 5,
+        fits: |field, value| value.is_string() && collision_layer(field.schema).is_some(),
+        own: false,
+        show: layers,
+    }
+}
+
+inventory::submit! {
+    FieldDef {
+        priority: 5,
         fits: |field, _| optional(field.schema).is_some_and(|inner| takes_rows(field, inner)),
         own: true,
         show: maybe_rows,
@@ -171,6 +180,33 @@ fn beside(ui: &mut Ui, texts: &[String], now: Option<usize>, help: &dyn Fn(usize
         response.on_hover_text(help);
     }
     to.filter(|to| Some(*to) != now)
+}
+
+/// The name in the schema of a collision layer, which can also be groups by
+/// hand. `None` if `schema` isn't one.
+fn collision_layer(schema: &Value) -> Option<&Value> {
+    let name = schema["anyOf"].get(0)?;
+    (name["format"] == "collision-layer").then_some(name)
+}
+
+/// The game's collision layers, spelled as in its code; a name to type until
+/// the game told them.
+fn layers(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
+    let Some(schema) = collision_layer(field.schema) else {
+        return false;
+    };
+    let names = schema["enum"].as_array().into_iter().flatten();
+    let names: Vec<String> = names.filter_map(Value::as_str).map(str::to_string).collect();
+    if names.is_empty() {
+        return show_value(ui, &mut field.with(schema), value);
+    }
+    let name = value.as_str().unwrap_or("");
+    let now = names.iter().position(|n| n == name);
+    let picked = one_of(ui, &names, now, name, &|_| String::new());
+    if let Some(i) = picked {
+        *value = json!(names[i]);
+    }
+    picked.is_some()
 }
 
 /// A tick for whether there is a value, and the value beside it.

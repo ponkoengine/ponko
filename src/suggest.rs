@@ -45,7 +45,7 @@ mod tests {
 
     #[test]
     fn suggestions_find_typos_and_case_slips_but_not_strangers() {
-        let known = ["collider", "collides_with", "Health", "prefab"];
+        let known = ["collider", "collision_layer", "Health", "prefab"];
         assert_eq!(suggestions("colider", &known), ["collider"]);
         assert_eq!(suggestions("health", &known), ["Health"]);
         assert_eq!(suggestions("perfab", &known), ["prefab"]);

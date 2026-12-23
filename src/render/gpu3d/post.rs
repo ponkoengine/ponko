@@ -61,7 +61,7 @@ use super::{
 use crate::render::AntiAliasing;
 use crate::render::gpu_textures::TextureTable;
 use crate::render::shader_code::ShaderDevice as _;
-use crate::render::smaa::Smaa;
+use crate::render::smaa::{Smaa, SmaaPasses};
 use crate::render::traffic::{MIRRORED, Mirror, NewBuffer, Upload};
 use crate::three::PostUniform;
 
@@ -124,6 +124,9 @@ pub(super) struct PostChain {
     /// This frame's antialiasing, and SMAA's passes while it is the mode.
     aa: AntiAliasing,
     smaa: Option<Smaa>,
+    /// SMAA's compiled passes, made the first time it is on and kept: a new
+    /// size, or turning it off and on, doesn't compile them again.
+    smaa_passes: Option<SmaaPasses>,
     /// HDR output's headroom over SDR white (`hdr_output.rs`), or `None`
     /// to tone map for SDR.
     pub(super) hdr_headroom: Option<f32>,
@@ -334,6 +337,7 @@ impl PostChain {
         );
         self.output_format = format;
         self.smaa = None;
+        self.smaa_passes = None;
     }
 
     /// Which of the chain's optional links this frame records, as the
@@ -579,6 +583,7 @@ impl PostChain {
             grain_frame: 0,
             aa: AntiAliasing::None,
             smaa: None,
+            smaa_passes: None,
             hdr_headroom: None,
             background: wgpu::Color::BLACK,
             exposure_layout,
@@ -927,9 +932,9 @@ impl PostChain {
         !in_hdr
     }
 
-    /// SMAA's passes for a scene of `size`: made when it becomes the mode
+    /// SMAA's targets for a scene of `size`: made when it becomes the mode
     /// or the size changes (`made_for`: the size of the targets so far),
-    /// dropped when it isn't the mode.
+    /// dropped when it isn't the mode. Its shaders are compiled once.
     pub(super) fn prepare_smaa(
         &mut self,
         device: &wgpu::Device,
@@ -941,8 +946,16 @@ impl PostChain {
             self.smaa = None;
         }
         if self.aa == AntiAliasing::Smaa && (self.smaa.is_none() || made_for.is_none_or(|s| s != size)) {
-            self.smaa = Some(Smaa::new(device, queue, size.0, size.1, self.output_format));
+            let passes = self
+                .smaa_passes
+                .get_or_insert_with(|| SmaaPasses::new(device, queue, self.output_format));
+            self.smaa = Some(Smaa::new(device, passes, size.0, size.1));
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn smaa_pipeline(&self) -> Option<wgpu::RenderPipeline> {
+        self.smaa.as_ref().map(Smaa::first_pipeline)
     }
 
     /// Trades SMAA's passes (sized for one view) with `other`'s, for a
@@ -1426,6 +1439,9 @@ impl PostChain {
         use crate::render::memory::MemoryClass as C;
         if let Some(smaa) = &self.smaa {
             smaa.tally_memory(t);
+        }
+        if let Some(passes) = &self.smaa_passes {
+            passes.tally_memory(t);
         }
         if let Some(metering) = &self.metering {
             metering.tally_memory(t);

@@ -18,7 +18,7 @@ impl Ctx {
         schema["events"] = json!(self.events.schema_items());
         #[cfg(feature = "3d")]
         {
-            schema["gltf"] = json!(crate::three::gltf_props::convention());
+            schema["gltf"] = super::name_layers(&self.world, json!(crate::three::gltf_props::convention()));
         }
         schema
     }

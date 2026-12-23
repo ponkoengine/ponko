@@ -41,6 +41,8 @@ pub struct Options {
     pub from_here: bool,
     /// Handles point along the entity's own axes, not the world's.
     pub own_axes: bool,
+    /// In 2D, what is moved stops where it lines up with others.
+    pub guides: bool,
     /// Several things turn and grow around their own points each.
     pub own_points: bool,
     /// What is moved in 3D stands on what is under the pointer.
@@ -67,6 +69,7 @@ impl Default for Options {
             scale: 0.1,
             from_here: false,
             own_axes: false,
+            guides: true,
             own_points: false,
             surface: false,
             lean: false,

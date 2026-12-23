@@ -120,7 +120,7 @@ pub use crate::nav3d::{
 #[cfg(feature = "physics3d")]
 #[doc(inline)]
 pub use crate::physics3d_impl::{
-    Character3D as Character, Collider3D as Collider, ColliderFocus, CollisionGroups, CollisionMesh, CollisionMeshData,
+    Character3D as Character, Collider3D as Collider, ColliderFocus, CollisionMesh, CollisionMeshData,
     CollisionMeshOptions, ContactModifier3D as ContactModifier, ContactPair3D as ContactPair, FrictionCurve,
     Hit3D as Hit, Joint3D as Joint, JointAxis3D as JointAxis, JointDrive3D as JointDrive, JointMotion3D as JointMotion,
     Penetration3D as Penetration, Physics3D as Physics, Physics3DState as PhysicsState, PointHit3D as PointHit,

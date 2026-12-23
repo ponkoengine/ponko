@@ -11,6 +11,7 @@ use crate::marks::Marks;
 use crate::recovery::{self, Offer};
 use crate::settings::{self, LevelView};
 use crate::stage::{Gpu, Stage};
+use crate::tools::motion::Motion;
 use crate::view::{Camera, Kind};
 
 /// The selected entities in the order they were picked. The last one is
@@ -97,6 +98,8 @@ pub struct Parts<'l> {
     pub locked: &'l HashSet<Id>,
     pub hover: &'l mut Option<Id>,
     pub caught: &'l mut Option<(Vec2, f64)>,
+    pub copied: &'l mut Option<Vec<Id>>,
+    pub again: &'l mut Option<Motion>,
 }
 
 /// What another program wrote into a level's file.
@@ -130,6 +133,10 @@ pub struct Level {
     pub hover: Option<Id>,
     /// What is under the pointer, back to front, listed in a menu.
     pub listed: Vec<Id>,
+    /// What was selected before the copies that are dragged now were made.
+    pub copied: Option<Vec<Id>>,
+    /// How far the last copies were dragged.
+    pub again: Option<Motion>,
     /// Where a click only met something locked, and when.
     pub caught: Option<(Vec2, f64)>,
     pub camera: Camera,
@@ -186,6 +193,8 @@ impl Level {
             marks: Marks::default(),
             hover: None,
             listed: Vec::new(),
+            copied: None,
+            again: None,
             caught: None,
             camera,
             framing: Some(Framing::Start),
@@ -363,6 +372,8 @@ impl Level {
             locked: &self.locked,
             hover: &mut self.hover,
             caught: &mut self.caught,
+            copied: &mut self.copied,
+            again: &mut self.again,
         }
     }
 
@@ -373,7 +384,7 @@ impl Level {
     /// How the level is looked at now, to be remembered.
     pub fn view(&self) -> LevelView {
         LevelView {
-            camera: self.camera,
+            camera: (self.framing != Some(Framing::Start)).then_some(self.camera),
             hidden: self.hidden.iter().copied().collect(),
             locked: self.locked.iter().copied().collect(),
         }
@@ -386,8 +397,10 @@ impl Level {
             there.collect()
         };
         (self.hidden, self.locked) = (there(&view.hidden), there(&view.locked));
-        self.camera = view.camera;
-        self.framing = None;
+        if let Some(camera) = view.camera {
+            self.camera = camera;
+            self.framing = None;
+        }
     }
 
     fn with_descendants(&self, ids: &[Id]) -> Vec<Id> {
@@ -431,7 +444,7 @@ impl Level {
             self.selection
                 .set(touched.into_iter().filter(|&id| self.doc.entity(id).is_some()));
             if !self.selection.is_empty() {
-                self.framing = Some(Framing::Reveal);
+                self.reveal();
             }
         }
     }
@@ -455,8 +468,9 @@ impl Level {
                 },
                 Kind::Solid => match (&spot.body, &spot.solid) {
                     (Some(body), _) => {
-                        let around = Vec3::splat(body.radius);
-                        boxes.push((body.center - around, body.center + around));
+                        let corners = body.shape.box_corners(&body.at);
+                        let start = (corners[0], corners[0]);
+                        boxes.push(corners.iter().fold(start, |(a, b), p| (a.min(*p), b.max(*p))));
                     }
                     (None, Some(at)) => boxes.push((at.position - 0.5, at.position + 0.5)),
                     _ => {}
@@ -537,6 +551,11 @@ impl Level {
         Some((min + max) / 2.0)
     }
 
+    /// Shows the selection, if the camera has a place yet.
+    fn reveal(&mut self) {
+        self.framing = self.framing.or(Some(Framing::Reveal));
+    }
+
     /// Whether the camera goes along with the selection.
     pub fn is_following(&self) -> bool {
         self.follow.is_some()
@@ -545,7 +564,7 @@ impl Level {
     pub fn follow(&mut self, on: bool) {
         self.follow = self.middle_of_selection().filter(|_| on);
         if self.follow.is_some() {
-            self.framing = Some(Framing::Reveal);
+            self.reveal();
         }
     }
 
@@ -578,6 +597,26 @@ mod tests {
         selection.keep(|id| id != 3);
         assert_eq!(selection.ids(), [2]);
         assert!(!selection.contains(3));
+    }
+
+    #[test]
+    fn a_level_never_shown_is_framed_when_it_is() {
+        let mut level = Level::open(&file("never_shown"), "main.json").unwrap();
+        level.lock(&level.doc.ids().to_vec(), true);
+        let seen = level.view();
+        level.set_view(&seen);
+        assert_eq!(
+            level.framing,
+            Some(Framing::Start),
+            "the camera it began with isn't a choice"
+        );
+        level.framing = None;
+        level.camera.center.x = 40.0;
+        let seen = level.view();
+        let mut again = Level::open(&file("never_shown"), "main.json").unwrap();
+        again.set_view(&seen);
+        assert_eq!((again.framing, again.camera), (None, level.camera));
+        assert_eq!(again.locked, level.locked);
     }
 
     /// A level file with one entity, in a folder of its own.

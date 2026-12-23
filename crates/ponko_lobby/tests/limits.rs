@@ -290,6 +290,28 @@ fn idle_rooms_are_closed_and_traffic_keeps_them_open() {
 }
 
 #[test]
+fn a_room_stays_open_while_its_members_play_directly_and_say_nothing() {
+    let mut lobby = Lobby::new(3, LobbyLimits::default());
+    let room = lobby.create(0, 4);
+    lobby.join(&[1, 2], &room.code);
+    (0..3).for_each(|i| drop(lobby.take(i)));
+    // 11 minutes in which they only poll.
+    lobby.steps(66_000);
+    for i in 0..3 {
+        assert_eq!(lobby.take(i), [], "client {i}");
+    }
+    // The lobby still does its part: a friend drops out and comes back with
+    // the code, then the host leaves and another takes over.
+    lobby.clients[2].leave_room().unwrap();
+    lobby.steps(20);
+    lobby.join(&[2], &room.code);
+    assert!(lobby.clients[0].is_host());
+    lobby.clients[0].leave_room().unwrap();
+    lobby.steps(20);
+    assert!(lobby.clients[1].is_host());
+}
+
+#[test]
 fn default_limits_are_the_documented_ones() {
     let l = LobbyLimits::default();
     assert_eq!(l.address_key, AddressKey::Ip);
@@ -299,5 +321,5 @@ fn default_limits_are_the_documented_ones() {
     assert_eq!((l.max_request_bytes, l.max_relay_bytes), (1024, 4096));
     assert_eq!((l.max_room_size, l.max_meta_bytes, l.max_rooms), (16, 256, 10_000));
     assert_eq!(l.idle_timeout, Duration::from_secs(60));
-    assert_eq!(l.room_idle_timeout, Duration::from_secs(600));
+    assert_eq!(l.room_idle_timeout, Duration::from_secs(12 * 3600));
 }
