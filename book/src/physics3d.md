@@ -441,6 +441,12 @@ system and the wheels move as smoothly as the chassis:
 {{#include ../../examples/vehicle.rs:wheels}}
 ```
 
+A wheel its brake holds grips without slipping, up to the peak of its curve,
+so a braked car stays put on a slope its tyres can hold. Parked on still
+ground, a car falls asleep like any body. It wakes when a wheel's motor
+torque, brake torque or steering changes, and when the ground under a wheel
+moves or goes away.
+
 The wheels are rays, so a car can't tunnel through the ground however
 fast it goes (a test drives one over a heightfield at 30 m/s), and they
 see only what `d3::Vehicle::groups` touches. The road is pushed back too:
