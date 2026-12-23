@@ -1085,12 +1085,6 @@
     "reason": "Internal invariant: self.sync_carving()?;         }         while count < budget {             let cache = self.cache.as_mut().expect(\"checked above\");",
     "site": "src/nav3d/carve.rs:545"
   },
-  "src/nav3d/mod.rs:12142e703a18da7b": {
-    "classification": "invariant",
-    "construction": ".unwrap()",
-    "reason": "The destination is checked just above: an agent without one stopped and returned; now turned into the mesh's coordinates (origin shifts)",
-    "site": "src/nav3d/mod.rs:1105"
-  },
   "src/nav3d/mod.rs:685a01e2f4b2334f": {
     "classification": "invariant",
     "construction": ".expect(\"cached polygon reference\")",
@@ -1366,6 +1360,12 @@
     "construction": "panic!(\"Replication::raw_interpolated: {e}\")",
     "reason": "Forwards the config's validation message, prefixed with the call; documented under Panics.",
     "site": "src/net/replicate.rs:1228"
+  },
+  "src/net/replicate.rs:b7e93cf8d662c2e4": {
+    "classification": "caller-contract",
+    "construction": "assert!( hz.is_finite() && hz >= 1.0, \"Replication::max_client_hz: {hz} isn't a tick rate; give a number of at least 1\" )",
+    "reason": "The message names the bad rate and what to give instead; documented under Panics.",
+    "site": "src/net/replicate.rs:1359"
   },
   "src/net/replicate.rs:b94507bf6f478855": {
     "classification": "forwarded-error",
@@ -3274,12 +3274,6 @@
     "construction": "assert!( index < 12, \"custom_extra has twelve vectors (0..12); index {index} is out of range\" )",
     "reason": "MaterialInputs::with_value: the message names the valid range 0..12 of custom_extra; documented under Panics and tested by material_inputs_have_twelve_values",
     "site": "src/three/mod.rs:538"
-  },
-  "src/three/occlusion.rs:df925eaea597bda2": {
-    "classification": "invariant",
-    "construction": "assert_eq!(depth.len(), (width * height) as usize)",
-    "reason": "The renderer's read-back, its only caller, passes exactly w * h depths (view[..w*h*4] cast to f32); moved here from new() unchanged.",
-    "site": "src/three/occlusion.rs:51"
   },
   "src/three/paths.rs:41613453ae95f8e8": {
     "classification": "caller-contract",

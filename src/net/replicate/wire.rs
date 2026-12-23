@@ -2,7 +2,7 @@
 //!
 //! On the internal reliable lane, byte messages: `HELLO` (server to client:
 //! schema hash, the client's peer id, tick rate), `READY` (client to
-//! server: its schema hash), `REJECT` (server to client: why), and `EVENT`
+//! server: its schema hash and tick rate), `REJECT` (server to client: why), and `EVENT`
 //! (either way: event type and server tick as LEB128 varints, then the
 //! event in MessagePack, fields by position).
 //!
