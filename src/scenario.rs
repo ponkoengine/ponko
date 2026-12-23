@@ -671,7 +671,8 @@ impl InputScenario {
     /// `gamepad_touchpad` takes `pad`, `finger` (0 or 1) and `contact`
     /// (`x`, `y`, `pressure`, `down`). Other steps include
     /// `mouse_move` (`position`, window pixels as `[x, y]`), `mouse_wheel`
-    /// (`delta`, lines as `[x, y]`) and `touch` (`id`, `phase` one of
+    /// (`delta`, lines as `[x, y]`), `mouse_motion` (`delta`, raw mouse
+    /// units as `[x, y]`, for looking around) and `touch` (`id`, `phase` one of
     /// `started`, `moved`, `ended`, `cancelled`, and `position`).
     /// Joystick steps are `joystick_connected` (optional `info`),
     /// `joystick_disconnected`, `joystick_axis` (`axis`, `value`),
@@ -1785,6 +1786,10 @@ enum StepWire {
         tick: u64,
         delta: [f32; 2],
     },
+    MouseMotion {
+        tick: u64,
+        delta: [f32; 2],
+    },
     Touch {
         tick: u64,
         id: u64,
@@ -1958,6 +1963,7 @@ impl StepWire {
             | Self::GamepadTouchpad { tick, .. }
             | Self::MouseMove { tick, .. }
             | Self::MouseWheel { tick, .. }
+            | Self::MouseMotion { tick, .. }
             | Self::Touch { tick, .. }
             | Self::Trackpad { tick, .. }
             | Self::ExpectAction { tick, .. }
@@ -2019,6 +2025,7 @@ impl StepWire {
             } => Step::Input(InputEvent::GamepadTouchpad(pad, finger, contact)),
             Self::MouseMove { position, .. } => Step::Input(InputEvent::MouseMove(position.into())),
             Self::MouseWheel { delta, .. } => Step::Input(InputEvent::MouseWheel(delta.into())),
+            Self::MouseMotion { delta, .. } => Step::Input(InputEvent::MouseMotion(delta.into())),
             Self::Touch {
                 id, phase, position, ..
             } => Step::Input(InputEvent::Touch {
@@ -2151,6 +2158,10 @@ impl StepWire {
             InputEvent::MouseWheel(lines) => Self::MouseWheel {
                 tick,
                 delta: lines.into(),
+            },
+            InputEvent::MouseMotion(delta) => Self::MouseMotion {
+                tick,
+                delta: delta.into(),
             },
             InputEvent::Touch { id, phase, position } => Self::Touch {
                 tick,

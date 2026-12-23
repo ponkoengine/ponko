@@ -765,10 +765,10 @@ pub unsafe extern "C" fn ponko_orbit_camera_update(
 pub const PONKO_FIRST_PERSON_CAMERA_VERSION: u32 = 1;
 
 /// A first-person camera (Rust `d3::FirstPersonCamera`): turn it with
-/// `ponko_first_person_camera_look`, place it at the eye with
+/// `ponko_first_person_camera_look_input`, place it at the eye with
 /// `ponko_first_person_camera_update`. Walk along
 /// `ponko_first_person_camera_flat_forward` and strafe along
-/// `ponko_first_person_camera_flat_right`. The fields after `smoothing`
+/// `ponko_first_person_camera_flat_right`. The fields after `height`
 /// are its state.
 ///
 /// Version 1: every field below.
@@ -791,6 +791,18 @@ pub struct PonkoFirstPersonCamera {
     pub sensitivity: f32,
     /// Half-life of the turning, seconds. Default 0 (exactly with the mouse).
     pub smoothing: f32,
+    /// How fast a stick at its edge turns the view, radians per second:
+    /// across, and up and down. Default (3.5, 2.5).
+    pub stick_speed: PonkoVec2,
+    /// How high above the followed entity the eye is, when the engine updates
+    /// the rig (`ponko_ctx_set_first_person_camera_rig`). Default 1.6.
+    pub height: f32,
+    /// State: how long the stick has been at its edge, seconds.
+    pub stick_at_edge: f32,
+    /// State: the yaw and pitch a kick has still to give back.
+    pub kicked: PonkoVec2,
+    /// State: how fast it gives that back, radians per second.
+    pub kick_recover: PonkoVec2,
     /// State: the yaw and pitch the camera is at now.
     pub current: PonkoVec2,
     /// State: the yaw and pitch wanted at the last update.
@@ -815,6 +827,11 @@ fn first_to_c(f: &FirstPersonCamera) -> PonkoFirstPersonCamera {
         max_pitch: f.max_pitch,
         sensitivity: f.sensitivity,
         smoothing: f.smoothing,
+        stick_speed: to_c(f.stick_speed),
+        height: f.height,
+        stick_at_edge: f.look_state.at_edge,
+        kicked: to_c(f.look_state.kicked),
+        kick_recover: to_c(f.look_state.recover),
         current: to_c(f.current),
         last_goal: to_c(f.last_goal),
         started: f.started,
@@ -829,6 +846,11 @@ fn first_from_c(c: &PonkoFirstPersonCamera) -> FirstPersonCamera {
     f.max_pitch = c.max_pitch;
     f.sensitivity = c.sensitivity;
     f.smoothing = c.smoothing;
+    f.height = c.height;
+    f.stick_speed = v2(c.stick_speed);
+    f.look_state.at_edge = c.stick_at_edge;
+    f.look_state.kicked = v2(c.kicked);
+    f.look_state.recover = v2(c.kick_recover);
     f.current = v2(c.current);
     f.last_goal = v2(c.last_goal);
     f.started = c.started;
@@ -875,6 +897,97 @@ pub unsafe extern "C" fn ponko_first_person_camera_look(
     boundary(|| unsafe {
         let mut r = read_first(rig)?;
         r.look(v2(delta));
+        write_desc(rig, &first_to_c(&r))
+    })
+}
+
+/// Turns the view with whatever the player uses (Rust `look_input`): the
+/// mouse, the action "look" (or the right stick, without one), a finger
+/// dragged over the screen, and the controller's gyro if the player turned
+/// it on. Once a frame. The player's settings (`ponko_ctx_set_look_settings`)
+/// count, and an open menu stops it.
+/// # Safety
+/// `rig` null or a readable, writable descriptor; `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_first_person_camera_look_input(
+    rig: *mut PonkoFirstPersonCamera,
+    ctx: *mut PonkoCtx,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let mut r = read_first(rig)?;
+        ctx_access(ctx, |c| {
+            r.look_input(&c.input);
+            Ok(())
+        })?;
+        write_desc(rig, &first_to_c(&r))
+    })
+}
+
+/// `ponko_first_person_camera_look_input` with only the devices of `player`
+/// (from 0), for a split screen.
+/// # Safety
+/// `rig` null or a readable, writable descriptor; `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_first_person_camera_look_input_for(
+    rig: *mut PonkoFirstPersonCamera,
+    ctx: *mut PonkoCtx,
+    player: usize,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let mut r = read_first(rig)?;
+        ctx_access(ctx, |c| {
+            r.look_input_for(&c.input, player);
+            Ok(())
+        })?;
+        write_desc(rig, &first_to_c(&r))
+    })
+}
+
+/// Turns for `dt` seconds at `rate` radians per second (right and down
+/// positive): a stick, or keys.
+/// # Safety
+/// `rig` null or a readable, writable descriptor.
+/// ```
+/// use ponko_ffi::*;
+/// let mut r: PonkoFirstPersonCamera = unsafe { std::mem::zeroed() };
+/// (r.struct_size, r.version) = (size_of::<PonkoFirstPersonCamera>() as u32, PONKO_FIRST_PERSON_CAMERA_VERSION);
+/// unsafe {
+///     ponko_first_person_camera_defaults(&mut r);
+///     assert_eq!(ponko_first_person_camera_look_rate(&mut r, PonkoVec2 { x: 2.0, y: 0.0 }, 0.5), PonkoStatus::PONKO_OK);
+/// }
+/// assert_eq!(r.yaw, -1.0);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_first_person_camera_look_rate(
+    rig: *mut PonkoFirstPersonCamera,
+    rate: PonkoVec2,
+    dt: f32,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let mut r = read_first(rig)?;
+        r.look_rate(v2(rate), dt);
+        write_desc(rig, &first_to_c(&r))
+    })
+}
+
+/// Kicks the view by `by` radians (right and down positive: a shot kicks by
+/// (0, -0.03)): half of it comes back within `back_seconds`, the player
+/// brings back the rest.
+/// # Safety
+/// `rig` null or a readable, writable descriptor.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_first_person_camera_kick(
+    rig: *mut PonkoFirstPersonCamera,
+    by: PonkoVec2,
+    back_seconds: f32,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let mut r = read_first(rig)?;
+        r.kick_xy(v2(by), back_seconds);
         write_desc(rig, &first_to_c(&r))
     })
 }
@@ -959,7 +1072,7 @@ pub const PONKO_THIRD_PERSON_CAMERA_VERSION: u32 = 2;
 /// orbits a pivot above it, follows it smoothly, and comes in front of
 /// walls with `ponko_third_person_camera_update_physics`. Move the
 /// character along `ponko_third_person_camera_flat_forward` for "forward"
-/// (and `_flat_right` for right). The fields from `current_pivot` to
+/// (and `_flat_right` for right). The fields from `stick_at_edge` to
 /// `started`, and `shoulder_in`, are its state.
 ///
 /// Version 1: the fields up to `started`. Version 2 adds the rest.
@@ -987,12 +1100,21 @@ pub struct PonkoThirdPersonCamera {
     pub max_pitch: f32,
     /// Radians per unit of mouse motion. Default 0.0025.
     pub sensitivity: f32,
+    /// How fast a stick at its edge turns the view, radians per second:
+    /// across, and up and down. Default (3.5, 2.5).
+    pub stick_speed: PonkoVec2,
     /// Half-life of following the target, seconds; 0 sticks. Default 0.05.
     pub follow_smoothing: f32,
     /// The camera's size against walls. Default 0.2.
     pub collision_radius: f32,
     /// Half-life of moving back out from a wall, seconds. Default 0.2.
     pub recover_smoothing: f32,
+    /// State: how long the stick has been at its edge, seconds.
+    pub stick_at_edge: f32,
+    /// State: the yaw and pitch a kick has still to give back.
+    pub kicked: PonkoVec2,
+    /// State: how fast it gives that back, radians per second.
+    pub kick_recover: PonkoVec2,
     /// State: the pivot the camera turns around now.
     pub current_pivot: PonkoVec3,
     /// State: how far from the pivot the camera is now.
@@ -1042,9 +1164,13 @@ fn third_to_c(t: &ThirdPersonCamera) -> PonkoThirdPersonCamera {
         min_pitch: t.min_pitch,
         max_pitch: t.max_pitch,
         sensitivity: t.sensitivity,
+        stick_speed: to_c(t.stick_speed),
         follow_smoothing: t.follow_smoothing,
         collision_radius: t.collision_radius,
         recover_smoothing: t.recover_smoothing,
+        stick_at_edge: t.look_state.at_edge,
+        kicked: to_c(t.look_state.kicked),
+        kick_recover: to_c(t.look_state.recover),
         current_pivot: to_c(t.current_pivot),
         current_distance: t.current_distance,
         last_pivot: to_c(t.last_pivot),
@@ -1065,6 +1191,10 @@ fn third_from_c(c: &PonkoThirdPersonCamera) -> ThirdPersonCamera {
     t.min_pitch = c.min_pitch;
     t.max_pitch = c.max_pitch;
     t.sensitivity = c.sensitivity;
+    t.stick_speed = v2(c.stick_speed);
+    t.look_state.at_edge = c.stick_at_edge;
+    t.look_state.kicked = v2(c.kicked);
+    t.look_state.recover = v2(c.kick_recover);
     t.follow_smoothing = c.follow_smoothing;
     t.collision_radius = c.collision_radius;
     t.recover_smoothing = c.recover_smoothing;
@@ -1118,6 +1248,97 @@ pub unsafe extern "C" fn ponko_third_person_camera_look(
     boundary(|| unsafe {
         let mut r = read_third(rig)?;
         r.look(v2(delta));
+        write_desc(rig, &third_to_c(&r))
+    })
+}
+
+/// Turns the view with whatever the player uses (Rust `look_input`): the
+/// mouse, the action "look" (or the right stick, without one), a finger
+/// dragged over the screen, and the controller's gyro if the player turned
+/// it on. Once a frame. The player's settings (`ponko_ctx_set_look_settings`)
+/// count, and an open menu stops it.
+/// # Safety
+/// `rig` null or a readable, writable descriptor; `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_third_person_camera_look_input(
+    rig: *mut PonkoThirdPersonCamera,
+    ctx: *mut PonkoCtx,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let mut r = read_third(rig)?;
+        ctx_access(ctx, |c| {
+            r.look_input(&c.input);
+            Ok(())
+        })?;
+        write_desc(rig, &third_to_c(&r))
+    })
+}
+
+/// `ponko_third_person_camera_look_input` with only the devices of `player`
+/// (from 0), for a split screen.
+/// # Safety
+/// `rig` null or a readable, writable descriptor; `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_third_person_camera_look_input_for(
+    rig: *mut PonkoThirdPersonCamera,
+    ctx: *mut PonkoCtx,
+    player: usize,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let mut r = read_third(rig)?;
+        ctx_access(ctx, |c| {
+            r.look_input_for(&c.input, player);
+            Ok(())
+        })?;
+        write_desc(rig, &third_to_c(&r))
+    })
+}
+
+/// Turns for `dt` seconds at `rate` radians per second (right and down
+/// positive): a stick, or keys.
+/// # Safety
+/// `rig` null or a readable, writable descriptor.
+/// ```
+/// use ponko_ffi::*;
+/// let mut r: PonkoThirdPersonCamera = unsafe { std::mem::zeroed() };
+/// (r.struct_size, r.version) = (size_of::<PonkoThirdPersonCamera>() as u32, PONKO_THIRD_PERSON_CAMERA_VERSION);
+/// unsafe {
+///     ponko_third_person_camera_defaults(&mut r);
+///     assert_eq!(ponko_third_person_camera_look_rate(&mut r, PonkoVec2 { x: 2.0, y: 0.0 }, 0.5), PonkoStatus::PONKO_OK);
+/// }
+/// assert_eq!(r.yaw, -1.0);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_third_person_camera_look_rate(
+    rig: *mut PonkoThirdPersonCamera,
+    rate: PonkoVec2,
+    dt: f32,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let mut r = read_third(rig)?;
+        r.look_rate(v2(rate), dt);
+        write_desc(rig, &third_to_c(&r))
+    })
+}
+
+/// Kicks the view by `by` radians (right and down positive: a shot kicks by
+/// (0, -0.03)): half of it comes back within `back_seconds`, the player
+/// brings back the rest.
+/// # Safety
+/// `rig` null or a readable, writable descriptor.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_third_person_camera_kick(
+    rig: *mut PonkoThirdPersonCamera,
+    by: PonkoVec2,
+    back_seconds: f32,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let mut r = read_third(rig)?;
+        r.kick_xy(v2(by), back_seconds);
         write_desc(rig, &third_to_c(&r))
     })
 }
