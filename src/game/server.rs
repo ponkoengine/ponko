@@ -165,6 +165,7 @@ impl Game {
             // Wait for the tick's time; tools and packets are served first.
             let now = ctx.time.elapsed();
             ctx.net.begin_frame(now, &mut ctx.world, &mut ctx.events);
+            ctx.enter_level();
             ctx.dress_replicas();
             network.watch(&ctx.net);
             if let Some(control) = &control {
@@ -190,6 +191,7 @@ impl Game {
                 // Packets that came in while sleeping reach this tick.
                 let now = ctx.time.elapsed();
                 ctx.net.begin_frame(now, &mut ctx.world, &mut ctx.events);
+                ctx.enter_level();
                 ctx.dress_replicas();
                 network.watch(&ctx.net);
             }

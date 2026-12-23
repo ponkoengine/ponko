@@ -45,6 +45,15 @@ pub(super) struct Looks {
     missing: Missing,
 }
 
+impl Looks {
+    /// Takes off `e` and its parts what only the server needs.
+    pub(super) fn take_server_only(&self, world: &mut World, e: Entity) {
+        for m in members(world, e) {
+            self.server_only.iter().for_each(|take| take(world, m));
+        }
+    }
+}
+
 impl Replication {
     /// Declares a prefab the server spawns with
     /// [`Ctx::spawn_replicated`]: on every machine it appears with all that
@@ -220,10 +229,7 @@ impl Ctx {
                 None => (self.world.spawn((PrefabParts(Vec::new()),)), false),
             };
             if let Some(inner) = &mut self.net.replication.inner {
-                let members = members(&self.world, e);
-                for take in &inner.looks.server_only {
-                    members.iter().for_each(|&m| take(&mut self.world, m));
-                }
+                inner.looks.take_server_only(&mut self.world, e);
                 let inputs = inner.inputs.as_deref_mut();
                 inner
                     .client

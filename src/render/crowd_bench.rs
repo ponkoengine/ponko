@@ -3,7 +3,7 @@
 //! same characters as 10,000 skinned models, with each pass's GPU time
 //! (timestamps) and each frame's time. No window is opened. Run explicitly,
 //! in release:
-//! `cargo test --release --lib --features 3d crowd_benchmark -- --ignored --nocapture`
+//! `cargo test --release --lib --features gpu-tests crowd_benchmark -- --ignored --nocapture`
 //! (`PONKO_CROWD_BENCH=<text>` keeps the scenarios whose name contains it).
 //! The guide's "Crowds" chapter has the results and how to read them.
 use super::crowd_render_test::{bend, crowd, figure_with, skinned_mesh, sway};

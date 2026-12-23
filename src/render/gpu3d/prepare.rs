@@ -1814,6 +1814,7 @@ impl Renderer3D {
             weather: frame.weather,
             weather_map: frame.weather_map.area,
             weather_amounts: frame.weather_map.amounts,
+            baked_probes: self.baked_probes.extend(0.0).to_array(),
         };
         if self.screen.ssr_transparent {
             // Reflections on transparent surfaces: their strength and reach.

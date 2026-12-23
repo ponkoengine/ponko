@@ -533,7 +533,7 @@ fn a_one_material_scene_draws_as_before() {
 /// CPU time and state changes of the many-material scene, mesh order vs
 /// sorted, alternating in rounds so that load on the machine hits both
 /// alike. Run in release:
-/// `cargo test --release --lib --features 3d bench_draw_order -- --ignored --nocapture`.
+/// `cargo test --release --lib --features gpu-tests bench_draw_order -- --ignored --nocapture`.
 #[test]
 #[ignore = "benchmark"]
 fn bench_draw_order() {

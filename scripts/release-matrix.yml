@@ -99,11 +99,11 @@ jobs:
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "Linux" ]; then
-            cargo test --workspace --no-fail-fast
+            cargo test --workspace --features ponko/gpu-tests --no-fail-fast
           elif [ "$RUNNER_OS" = "Windows" ]; then
-            cargo test --workspace --no-fail-fast --bins --test '*'
+            cargo test --workspace --features ponko/gpu-tests --no-fail-fast --bins --test '*'
           else
-            cargo test --workspace --no-fail-fast --lib --bins --tests
+            cargo test --workspace --features ponko/gpu-tests --no-fail-fast --lib --bins --tests
           fi
       - name: "test / Build examples"
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && env.LINUX_TESTS == 'true' }}
@@ -289,11 +289,11 @@ jobs:
       # "Windows only". On Windows it needs PONKO_DLSS_SDK (the developer's
       # copy of NVIDIA's DLSS SDK), so it is run by hand there, on Direct3D 12
       # and on Vulkan (WGPU_BACKEND=dx12, then vulkan): `cargo test -p ponko
-      # --features dlss --lib -- dlss capabilities` must pass, and on a GPU
+      # --features dlss,gpu-tests --lib -- dlss capabilities` must pass, and on a GPU
       # without DLSS answer "not available" without crashing.
       - name: "test-features / Tests, experimental DLSS"
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && env.LINUX_FEATURES == 'true' }}
-        run: cargo test -p ponko --no-fail-fast --features dlss --lib -- dlss capabilities
+        run: cargo test -p ponko --no-fail-fast --features dlss,gpu-tests --lib -- dlss capabilities
       # The screen-reader adapters (opt-in). Every OS: the UI's semantics as
       # AccessKit data, the adapter's own logic, and that the feature builds.
       # macOS: an `NSView` is asked what a screen reader asks, on the main

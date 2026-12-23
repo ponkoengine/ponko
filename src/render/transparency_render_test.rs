@@ -520,7 +520,7 @@ fn particles_among_glass_draw_in_one_stretch_per_gap() {
 /// scene-reading surface splits them off), particles among the models
 /// against after them, at 1920x1080: medians of 40 timed frames, three
 /// rounds. Ignored: run explicitly,
-/// `cargo test --lib --features 3d particles_among_glass_gpu_cost -- --ignored --nocapture`.
+/// `cargo test --lib --features gpu-tests particles_among_glass_gpu_cost -- --ignored --nocapture`.
 #[test]
 #[ignore = "benchmark: run explicitly"]
 fn particles_among_glass_gpu_cost() {

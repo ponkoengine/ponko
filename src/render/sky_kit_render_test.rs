@@ -705,7 +705,7 @@ fn volumetric_clouds_stay_where_they_were_in_the_sky_across_an_origin_shift() {
 /// presets did before the interleaved march) and as it ships, the two
 /// interleaved run after run so a busy machine weighs on both alike. Run
 /// by hand:
-/// `cargo test -p ponko --lib --features 3d --release cloud_presets_gpu_time -- --ignored --nocapture`
+/// `cargo test -p ponko --lib --features gpu-tests --release cloud_presets_gpu_time -- --ignored --nocapture`
 /// (`PONKO_CLOUD_RUNS` sets the runs, default 3).
 #[test]
 #[ignore = "a measurement: run by hand in release (the command above); it asserts nothing"]

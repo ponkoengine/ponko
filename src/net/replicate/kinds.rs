@@ -395,3 +395,16 @@ pub(crate) fn interpolated_kind<T: Replicate + Component + Interpolate>(config: 
         ..typed_kind::<T>()
     }
 }
+/// Reads every declared component of `e` into `out`: which it has, as a mask.
+pub(crate) fn read_all(kinds: &[Kind], world: &World, e: Entity, out: &mut [u32]) -> u64 {
+    let mut present = 0;
+    for (k, kind) in kinds.iter().enumerate() {
+        let out = &mut out[kind.offset..kind.offset + kind.words()];
+        if kind.access.read(world, e, out) {
+            present |= 1 << k;
+        } else {
+            out.fill(0);
+        }
+    }
+    present
+}

@@ -622,7 +622,7 @@ fn warming_builds_its_passes_so_turning_it_on_builds_nothing() {
 /// What auto exposure costs on the GPU at 1920x1080 and 2560x1440, from
 /// timestamp queries: its passes (meter, reductions, adaptation) and the
 /// tone mapping pass with it off and on. For numbers, not a check:
-/// `cargo test --release --lib --features 3d auto_exposure_cost -- --ignored --nocapture`
+/// `cargo test --release --lib --features gpu-tests auto_exposure_cost -- --ignored --nocapture`
 #[test]
 #[ignore = "requires a GPU with timestamps; run explicitly for numbers"]
 fn auto_exposure_cost() {

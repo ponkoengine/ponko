@@ -99,6 +99,57 @@ pub struct PonkoCollider {
     pub sensor: bool,
 }
 
+/// The built-in `Character2D` component: a hero or an enemy that runs and
+/// jumps, shaped by the `PonkoCollider` next to it. Set `velocity.x` to walk
+/// and call `ponko_character2d_jump`; read the rest after the step. Start from
+/// `ponko_character2d()`. Not a query column.
+/// ```
+/// assert_eq!(ponko_ffi::ponko_character2d().gravity_scale, 1.0);
+/// ```
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PonkoCharacter2D {
+    /// Pixels per second, relative to what it stands on: yours to set; the
+    /// step adds gravity to `y`.
+    pub velocity: PonkoVec2,
+    /// 1 falls by gravity, 0 floats.
+    pub gravity_scale: f32,
+    /// The fastest it falls, pixels per second.
+    pub max_fall_speed: f32,
+    /// The steepest ground it walks on, radians.
+    pub max_slope: f32,
+    /// The highest step it walks up, pixels; 0 none.
+    pub step_height: f32,
+    /// How far down it follows the ground, pixels; 0 never.
+    pub snap_distance: f32,
+    /// How hard it pushes dynamic bodies, as a mass; 0 not at all.
+    pub push_mass: f32,
+    /// How long after leaving the ground a jump still works, seconds.
+    pub coyote_time: f32,
+    /// How long before landing a jump counts, seconds.
+    pub jump_buffer: f32,
+    /// Stands on something, as of the last step.
+    pub grounded: bool,
+    /// Landed in the last step.
+    pub landed: bool,
+    /// Jumped in the last step.
+    pub jumped: bool,
+    /// `ground` holds an entity.
+    pub on_ground: bool,
+    /// The side it pressed against a wall on: -1 left, 1 right, 0 none.
+    pub wall: f32,
+    /// What it stands on, if `on_ground`.
+    pub ground: u64,
+    /// How fast what it stands on moves.
+    pub ground_velocity: PonkoVec2,
+    /// Seconds left to jump after leaving the ground; the step counts it.
+    pub coyote_left: f32,
+    /// How fast the jump asked for is.
+    pub jump_speed: f32,
+    /// Seconds the jump asked for still counts; negative: none is.
+    pub jump_left: f32,
+}
+
 /// The built-in `Velocity` component, in pixels and radians per second:
 /// read it after a step, write it to set the speed. A plain value (same
 /// layout as Rust's), so it works as a query column.
@@ -221,6 +272,38 @@ pub extern "C" fn ponko_collider_capsule(height: f32, radius: f32) -> PonkoColli
     }
 }
 
+/// A 2D character with the default settings: slopes to 50 degrees, steps to
+/// 4 pixels, 0.1 s of coyote time and jump buffer. Spawn it next to a
+/// `PonkoCollider`, which is its shape.
+/// ```
+/// let c = ponko_ffi::ponko_character2d();
+/// assert_eq!((c.step_height, c.grounded), (4.0, false));
+/// ```
+#[unsafe(no_mangle)]
+pub extern "C" fn ponko_character2d() -> PonkoCharacter2D {
+    imp::default_character()
+}
+
+/// Asks `character` to jump at `speed` pixels per second in the next step: it
+/// does if it stands on something or did a moment ago (`coyote_time`), else as
+/// soon as it lands if that is soon (`jump_buffer`). Write the component back
+/// afterwards. Null does nothing.
+/// # Safety
+/// `character` must be null or writable.
+/// ```
+/// let mut c = ponko_ffi::ponko_character2d();
+/// unsafe { ponko_ffi::ponko_character2d_jump(&mut c, 320.0) };
+/// assert_eq!(c.jump_speed, 320.0);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_character2d_jump(character: *mut PonkoCharacter2D, speed: f32) {
+    // SAFETY: forwarded caller contract.
+    if let Some(c) = unsafe { character.as_mut() } {
+        c.jump_speed = speed;
+        c.jump_left = c.jump_buffer.max(0.0);
+    }
+}
+
 /// Gives `entity` a convex polygon collider: the convex hull of `count`
 /// corners (3 to 8) at `points`, around the entity's position. `settings`
 /// gives density, friction, restitution, sensor and offset (its shape is
@@ -295,6 +378,21 @@ pub unsafe extern "C" fn ponko_rigid_body_component(world: *mut PonkoWorld, out_
 pub unsafe extern "C" fn ponko_collider_component(world: *mut PonkoWorld, out_id: *mut u32) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
     unsafe { imp::component(world, out_id, 1) }
+}
+
+/// The id of the built-in `Character2D` component (`PonkoCharacter2D` in
+/// spawn/get/set), registering it if needed.
+/// # Safety
+/// Live handle and writable output.
+/// ```
+/// use ponko_ffi::*;
+/// let w = ponko_world_new();
+/// unsafe { let mut id = 99; assert_eq!(ponko_character2d_component(w, &mut id), PonkoStatus::PONKO_OK); ponko_world_free(w); }
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_character2d_component(world: *mut PonkoWorld, out_id: *mut u32) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe { imp::component(world, out_id, 3) }
 }
 
 /// The id of the built-in `Velocity` component (`PonkoVelocity`, also as a
@@ -545,6 +643,7 @@ mod collision_events {
 mod imp {
     use std::cell::RefCell;
 
+    use ponko::d2::Character;
     use ponko::d2::Collider;
     use ponko::d2::RigidBody;
     use ponko::d2::Shape;
@@ -621,6 +720,59 @@ mod imp {
                 angular_damping: self.angular_damping,
                 lock_rotation: self.lock_rotation,
                 ccd: self.ccd,
+            }
+        }
+    }
+
+    impl CMirror for Character {
+        type C = PonkoCharacter2D;
+        fn from_c(c: &PonkoCharacter2D) -> Result<Self, Failure> {
+            const AMOUNT: &str = "a character's settings must not be negative";
+            if !c.gravity_scale.is_finite() {
+                return Err(invalid("gravity scale must be finite"));
+            }
+            Ok(Character {
+                velocity: finite(c.velocity, "velocity must be finite")?,
+                gravity_scale: c.gravity_scale,
+                max_fall_speed: non_negative(c.max_fall_speed, AMOUNT)?,
+                max_slope: non_negative(c.max_slope, AMOUNT)?,
+                step_height: non_negative(c.step_height, AMOUNT)?,
+                snap_distance: non_negative(c.snap_distance, AMOUNT)?,
+                push_mass: non_negative(c.push_mass, AMOUNT)?,
+                coyote_time: non_negative(c.coyote_time, AMOUNT)?,
+                jump_buffer: non_negative(c.jump_buffer, AMOUNT)?,
+                grounded: c.grounded,
+                landed: c.landed,
+                jumped: c.jumped,
+                wall: c.wall,
+                ground: c.on_ground.then(|| Entity::from_bits(c.ground)),
+                ground_velocity: Vec2::new(c.ground_velocity.x, c.ground_velocity.y),
+                coyote_left: c.coyote_left,
+                jump_speed: c.jump_speed,
+                jump_left: c.jump_left,
+            })
+        }
+        fn to_c(&self) -> PonkoCharacter2D {
+            PonkoCharacter2D {
+                velocity: to_c(self.velocity),
+                gravity_scale: self.gravity_scale,
+                max_fall_speed: self.max_fall_speed,
+                max_slope: self.max_slope,
+                step_height: self.step_height,
+                snap_distance: self.snap_distance,
+                push_mass: self.push_mass,
+                coyote_time: self.coyote_time,
+                jump_buffer: self.jump_buffer,
+                grounded: self.grounded,
+                landed: self.landed,
+                jumped: self.jumped,
+                on_ground: self.ground.is_some(),
+                wall: self.wall,
+                ground: self.ground.map_or(0, Entity::to_bits),
+                ground_velocity: to_c(self.ground_velocity),
+                coyote_left: self.coyote_left,
+                jump_speed: self.jump_speed,
+                jump_left: self.jump_left,
             }
         }
     }
@@ -754,6 +906,11 @@ mod imp {
 
     static RIGID_BODY: Mirror = mirror::<RigidBody>();
     static COLLIDER: Mirror = mirror::<Collider>();
+    static CHARACTER: Mirror = mirror::<Character>();
+
+    pub(super) fn default_character() -> PonkoCharacter2D {
+        Character::default().to_c()
+    }
 
     pub(crate) fn kind(t: std::any::TypeId) -> Option<Kind> {
         use std::any::TypeId;
@@ -761,6 +918,8 @@ mod imp {
             Some(Kind::Mirror(&RIGID_BODY))
         } else if t == TypeId::of::<Collider>() {
             Some(Kind::Mirror(&COLLIDER))
+        } else if t == TypeId::of::<Character>() {
+            Some(Kind::Mirror(&CHARACTER))
         } else if t == TypeId::of::<Velocity>() {
             // repr(C), layout checked against PonkoVelocity; any bits are valid.
             Some(Kind::Plain)
@@ -775,6 +934,7 @@ mod imp {
             match which {
                 0 => builtin::<RigidBody>(world, out_id),
                 1 => builtin::<Collider>(world, out_id),
+                3 => builtin::<Character>(world, out_id),
                 _ => builtin::<Velocity>(world, out_id),
             }
         }

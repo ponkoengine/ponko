@@ -11,7 +11,7 @@
 //! it. Triangles drawn are counted from where the copies are: those whose
 //! bounding sphere is in the view, by the level their distance picks.
 //! No window is opened. Run explicitly, in release:
-//! `cargo test --release --lib --features 3d scene_levels_benchmark -- --ignored --nocapture`.
+//! `cargo test --release --lib --features gpu-tests scene_levels_benchmark -- --ignored --nocapture`.
 use super::render_test_support as support;
 use crate::prelude::*;
 use crate::render::{

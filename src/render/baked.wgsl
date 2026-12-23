@@ -5,9 +5,10 @@
 // Its header is the material's third texture array (custom_array2) when the
 // material sets none there. Layer 0: texel 0 is (-1, pages, 1 when
 // directional, intensity) (no array of images holds a negative value);
-// texels 1 and 2 the probe grid's lowest probe in two parts (and its
-// spacing in 1.w); texel 3 its probes along x, y, z and the row its probes
-// start at (x 0: no probes); texel 4 the pages' size and layers. From
+// texel 1 the probe grid's spacing in w (its lowest probe is
+// frame.baked_probes, which moves with the world origin); texel 3 its probes
+// along x, y, z and the row its probes start at (x 0: no probes); texel 4
+// the pages' size and layers. From
 // texel 8, two texels per lightmap entry: (x, y, width, height) of its
 // rectangle in texels, then (page, ...). Each probe is three texels:
 // irradiance over pi toward normal n is c + cx * n.x + cy * n.y + cz * n.z,
@@ -78,9 +79,8 @@ fn baked_light(world: vec3<f32>, n: vec3<f32>, uv1: vec2<f32>) -> vec4<f32> {
     if counts.x < 2.0 {
         return vec4<f32>(0.0);
     }
-    let low = baked_at(1.0);
-    let origin = low.xyz + baked_at(2.0).xyz;
-    let spacing = low.w;
+    let origin = frame.baked_probes.xyz;
+    let spacing = baked_at(1.0).w;
     // Looked up a little off the surface, so it doesn't take the light of
     // probes behind it.
     let local = (world + n * (0.25 * spacing) - origin) / spacing;

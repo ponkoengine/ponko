@@ -95,12 +95,9 @@ pub fn start_level(ctx: &mut Ctx) {
     let crab = ctx.world.spawn((
         Transform::at(start),
         Sprite::new(texture),
-        // A body that falls and collides, but doesn't tip over.
-        RigidBody {
-            lock_rotation: true,
-            ..RigidBody::dynamic()
-        },
-        Collider::rect(vec2(12.0, 10.0)).offset(vec2(0.0, 2.0)).friction(0.0),
+        // Its shape, and what makes it fall, walk and jump.
+        Collider::rect(vec2(12.0, 10.0)).offset(vec2(0.0, 2.0)),
+        Character::default(),
         Crab,
         CameraTarget, // the camera rig follows it
     ));
@@ -153,23 +150,16 @@ impl Plugin for Controls {
     }
 }
 
-/// Frame system: walk while the action is held, jump on the frame it is
-/// pressed, but only when standing on something.
+/// Frame system: walk while the action is held, jump when it is pressed.
 fn control(ctx: &mut Ctx) {
     let act = *ctx.world.resource::<Act>();
     let walk = ctx.input.action_axis(act.walk);
     let jump = ctx.input.action_pressed(act.jump);
     let crab = ctx.world.resource::<Stage>().crab;
-    let Some(at) = ctx.world.get::<Transform>(crab).map(|t| t.position) else {
-        return;
-    };
-    // Standing: a short ray from the crab's middle hits ground below its feet.
-    let ground = QueryFilter::default().exclude(crab);
-    let standing = ctx.physics.cast_ray(at, Vec2::Y, 9.0, ground).is_some();
-    if let Some(v) = ctx.world.get_mut::<Velocity>(crab) {
-        v.linear.x = walk * WALK_SPEED;
-        if jump && standing {
-            v.linear.y = -JUMP_SPEED; // y is down: up is negative
+    if let Some(crab) = ctx.world.get_mut::<Character>(crab) {
+        crab.velocity.x = walk * WALK_SPEED;
+        if jump {
+            crab.jump(JUMP_SPEED); // only from the ground
         }
     }
 }

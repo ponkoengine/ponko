@@ -99,6 +99,7 @@
 
 - [Multiplayer: pick a model](multiplayer.md)
   - [Replication: the server owns the world](replication.md)
+  - [Levels in multiplayer](shared-levels.md)
   - [Lockstep: every machine runs the game](lockstep.md)
   - [Application messages](messages.md)
   - [Rollback](rollback.md)

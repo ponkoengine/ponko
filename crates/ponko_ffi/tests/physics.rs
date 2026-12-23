@@ -302,3 +302,30 @@ fn polygon_colliders_are_set_and_read_by_their_corners() {
         ponko_world_free(w);
     }
 }
+
+#[test]
+fn a_character_runs_and_jumps_from_c() {
+    unsafe {
+        let w = ponko_world_new();
+        let (mut id, mut e) = (0, 0);
+        assert_eq!(ponko_character2d_component(w, &mut id), PONKO_OK);
+        assert_eq!(ponko_spawn(w, null(), 0, &mut e), PONKO_OK);
+        let size = size_of::<PonkoCharacter2D>();
+        let mut hero = ponko_character2d();
+        hero.velocity.x = 120.0;
+        ponko_character2d_jump(&mut hero, 320.0);
+        ponko_character2d_jump(std::ptr::null_mut(), 320.0);
+        assert_eq!(ponko_set(w, e, id, (&raw const hero).cast(), size), PONKO_OK);
+        let mut back = ponko_character2d();
+        assert_eq!(ponko_get(w, e, id, (&raw mut back).cast(), size), PONKO_OK);
+        assert_eq!(back, hero);
+        assert_eq!((back.jump_speed, back.jump_left), (320.0, back.jump_buffer));
+
+        hero.step_height = -1.0;
+        assert_eq!(
+            ponko_set(w, e, id, (&raw const hero).cast(), size),
+            PONKO_INVALID_ARGUMENT
+        );
+        ponko_world_free(w);
+    }
+}
