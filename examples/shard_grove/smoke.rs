@@ -296,7 +296,7 @@ pub fn autopilot(ctx: &mut Ctx, goal: Goal) {
         .unwrap_or(target);
     let toward = vec3(corner.x - at.x, 0.0, corner.z - at.z).normalize_or_zero();
     // The stick is relative to the view: turn the world direction into it.
-    let yaw = ctx.world.resource::<View>().yaw;
+    let yaw = ctx.world.resource::<ThirdPersonCamera>().yaw;
     let local = Quat::from_rotation_y(-yaw) * toward;
     let danger = ctx
         .world

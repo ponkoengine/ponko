@@ -60,7 +60,7 @@
 
 // Types whose home is this module.
 #[doc(inline)]
-pub use crate::camera::rigs3d::{FirstPersonCamera, OrbitCamera, ThirdPersonCamera};
+pub use crate::camera::rigs3d::{Behind, FirstPersonCamera, OrbitCamera, ThirdPersonCamera};
 /// Another 3D camera in the window: split screen, a minimap (see [`SceneSettings::views`](crate::render::SceneSettings::views)).
 pub use crate::camera::views3d::View3D as View;
 #[doc(inline)]
