@@ -53,7 +53,7 @@ fn clamp_range(v: f32, lo: f32, hi: f32) -> f32 {
 /// use ponko::prelude::*;
 /// use ponko::d3::OrbitCamera;
 ///
-/// Game::new("Viewer", 800, 600).run_headless(1, |ctx| {
+/// Game::new("Viewer", 800, 600).run_headless_with(1, |ctx| {
 ///     let mut orbit = OrbitCamera::new(Vec3::ZERO, 10.0);
 ///     orbit.update(&mut ctx.scene3d.camera, ctx.time.frame_dt());
 ///     let cam = ctx.scene3d.camera;
@@ -283,7 +283,7 @@ impl OrbitCamera {
 /// use ponko::prelude::*;
 /// use ponko::d3::FirstPersonCamera;
 ///
-/// Game::new("Walk", 800, 600).run_headless(1, |ctx| {
+/// Game::new("Walk", 800, 600).run_headless_with(1, |ctx| {
 ///     let mut eyes = FirstPersonCamera::default();
 ///     eyes.look(vec2(0.0, -100.0)); // the mouse moved up: look up
 ///     eyes.update(&mut ctx.scene3d.camera, vec3(0.0, 1.7, 0.0), ctx.time.frame_dt());
@@ -438,7 +438,7 @@ impl FirstPersonCamera {
 /// use ponko::prelude::*;
 /// use ponko::d3::ThirdPersonCamera;
 ///
-/// Game::new("Adventure", 800, 600).run_headless(1, |ctx| {
+/// Game::new("Adventure", 800, 600).run_headless_with(1, |ctx| {
 ///     let mut rig = ThirdPersonCamera::default();
 ///     let hero = vec3(0.0, 0.0, 0.0);
 ///     // A wall 2 units behind the pivot: the camera comes in to it.
@@ -673,7 +673,7 @@ impl ThirdPersonCamera {
     ///     // Short of the wall, not 5 units back inside it.
     ///     assert!(ctx.scene3d.camera.position.z <= 3.0 - rig.collision_radius + 1e-3);
     /// }
-    /// Game::new("Cave", 800, 600).physics3d(Vec3::ZERO).sim_system(camera).run_headless(2, |ctx| {
+    /// Game::new("Cave", 800, 600).physics3d(Vec3::ZERO).sim_system(camera).run_headless_with(2, |ctx| {
     ///     // A wall whose near face is 3 units behind the hero.
     ///     let at = Transform::at(vec3(0.0, 0.0, 3.5));
     ///     ctx.world.spawn((at, RigidBody::fixed(), Collider::cuboid(vec3(20.0, 20.0, 1.0))));

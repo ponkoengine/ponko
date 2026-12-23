@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 ///         }
 ///     }
 /// }
-/// # Game::new("t", 1, 1).system(report).run_headless(1, |_| {});
+/// # Game::new("t", 1, 1).system(report).run_headless(1);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GpuCapabilities {

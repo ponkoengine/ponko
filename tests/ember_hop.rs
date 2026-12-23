@@ -81,7 +81,7 @@ fn intent(ctx: &mut Ctx) -> &mut Intent {
 #[test]
 fn the_game_starts_on_the_title_scene() {
     let dir = data_dir("title");
-    let mut world = scripted(&dir, |_| {}).run_headless(2, |_| {});
+    let mut world = scripted(&dir, |_| {}).run_headless(2);
     assert_eq!(screen(&world), Screen::Title);
     // The title is a scene file: its sprites, a lit brazier and the embers.
     assert!(world.query::<&Sprite>().iter().count() > 20);
@@ -98,7 +98,7 @@ fn a_level_spawns_from_its_file_with_autotiled_ground_prefabs_and_sensors() {
             new_run(ctx);
         }
     })
-    .run_headless(3, |_| {});
+    .run_headless(3);
     assert_eq!(screen(&world), Screen::Playing);
     assert_eq!(world.resource::<CurrentLevel>().title, "The Mossy Hollow");
     assert_eq!(world.resource::<CurrentLevel>().size, vec2(64.0 * 16.0, 18.0 * 16.0));
@@ -151,7 +151,7 @@ fn the_hero_runs_on_the_ground_and_faces_where_it_goes() {
             intent(ctx).move_x = -1.0;
         }
     })
-    .run_headless(90, |_| {});
+    .run_headless(90);
     let start = start.get();
     let at = hero_in(&mut world).expect("a hero");
     assert!(at.x > start.x + 50.0, "ran right: {start} -> {at}");
@@ -191,7 +191,7 @@ fn jump_height(name: &str, hold: u64) -> (f32, Vec2, Vec2, Tally) {
             seen.set((best.min(at.y), start));
         }
     })
-    .run_headless(120, |_| {});
+    .run_headless(120);
     let (best, start) = top.get();
     let tally = world.resource::<Tally>().clone();
     (start.y - best, start, hero_in(&mut world).unwrap(), tally)
@@ -228,7 +228,7 @@ fn touching_a_spark_collects_it() {
             teleport(ctx, spark);
         }
     })
-    .run_headless(12, |_| {});
+    .run_headless(12);
     let run = world.resource::<Run>();
     assert_eq!((run.sparks, run.level_sparks), (1, 1));
     assert_eq!(run.level_total, 11);
@@ -250,7 +250,7 @@ fn the_flare_burns_drips_close_by() {
             intent(ctx).flare = true;
         }
     })
-    .run_headless(9, |_| {});
+    .run_headless(9);
     assert_eq!(world.resource::<Tally>().burned, 1);
     assert_eq!(world.query::<&Drip>().iter().count(), 2);
     assert_eq!(screen(&world), Screen::Playing, "the hero is fine");
@@ -273,7 +273,7 @@ fn landing_on_a_drip_stomps_it_and_bounces() {
             }
         }
     })
-    .run_headless(40, |_| {});
+    .run_headless(40);
     let tally = world.resource::<Tally>().clone();
     assert_eq!((tally.stomps, tally.burned), (1, 1));
     assert_eq!(screen(&world), Screen::Playing);
@@ -326,7 +326,7 @@ fn walking_into_a_drip_loses_the_hero_and_starts_the_level_again() {
             teleport(ctx, drip + vec2(-2.0, 0.0));
         }
     })
-    .run_headless(80, |_| {});
+    .run_headless(80);
     assert_eq!(screen(&world), Screen::Playing, "back after the loss");
     let run = world.resource::<Run>().clone();
     assert_eq!(run.deaths, 1);
@@ -355,7 +355,7 @@ fn a_loss_enters_dying_once_and_playing_once_after_the_delay() {
         }
     }));
     // DEATH_DELAY is 0.8 s: about 48 ticks of the dying screen.
-    let world = game.run_headless(80, |_| {});
+    let world = game.run_headless(80);
     assert_eq!(screen(&world), Screen::Playing, "back after the loss");
     assert_eq!(
         *changes.borrow(),
@@ -405,7 +405,7 @@ fn spikes_water_and_the_fall_are_hazards() {
                 teleport(ctx, at);
             }
         })
-        .run_headless(8, |_| {});
+        .run_headless(8);
         assert!(matches!(screen(&world), Screen::Dying), "{name}: {:?}", screen(&world));
     }
 }
@@ -447,7 +447,7 @@ fn a_lit_brazier_saves_the_run_and_a_loss_returns_there() {
             teleport(ctx, drip);
         }
     })
-    .run_headless(100, |_| {});
+    .run_headless(100);
     assert_eq!(screen(&world), Screen::Playing);
     let run = world.resource::<Run>().clone();
     assert_eq!(run.deaths, 1);
@@ -513,7 +513,7 @@ fn the_way_out_leads_to_the_next_level() {
             teleport(ctx, exit);
         }
     })
-    .run_headless(12, |_| {});
+    .run_headless(12);
     assert!(matches!(screen(&world), Screen::Transition { to: Some(1), .. }));
     // Halfway through the fade the next level is there.
     let dir2 = data_dir("exit2");
@@ -527,7 +527,7 @@ fn the_way_out_leads_to_the_next_level() {
             teleport(ctx, exit);
         }
     })
-    .run_headless(80, |_| {});
+    .run_headless(80);
     assert_eq!(screen(&world2), Screen::Playing);
     assert_eq!(world2.resource::<Run>().level, 1);
     assert_eq!(world2.resource::<CurrentLevel>().title, "The Dripping Deep");
@@ -555,7 +555,7 @@ fn clearing_the_last_level_records_the_run_and_deletes_its_save() {
             teleport(ctx, exit);
         }
     })
-    .run_headless(80, |_| {});
+    .run_headless(80);
     assert_eq!(screen(&world), Screen::Finished);
     let progress = world.resource::<Progress>().clone();
     assert_eq!(progress.runs_finished, 1);
@@ -601,7 +601,7 @@ fn continue_picks_up_the_saved_run_from_the_title() {
             intent(ctx).resume_run = true;
         }
     })
-    .run_headless(30, |_| {});
+    .run_headless(30);
     assert_eq!(screen(&world), Screen::Playing);
     assert_eq!(world.resource::<Run>().sparks, 1);
     let at = hero_in(&mut world).unwrap();
@@ -632,7 +632,7 @@ fn the_title_and_pause_text_fade_in_on_the_ui_clock() {
         log.borrow_mut().push((fade.screen, fade.shown));
     })
     .headless_frames(true)
-    .run_headless(90, |_| {});
+    .run_headless(90);
     let seen = seen.borrow();
     let text_of = |screen: Screen| -> Vec<f32> {
         let on = seen
@@ -672,7 +672,7 @@ fn pausing_holds_the_physics_step() {
             intent(ctx).pause = true;
         }
     })
-    .run_headless(60, |_| {});
+    .run_headless(60);
     assert_eq!(screen(&world), Screen::Paused);
     let at = hero_in(&mut world).unwrap();
     let level = world.resource::<CurrentLevel>().clone();
@@ -692,7 +692,7 @@ fn the_title_quits_on_escape() {
             intent(ctx).pause = true;
         }
     })
-    .run_headless(50, |_| {});
+    .run_headless(50);
     assert!(ticks.get() < 10, "quit after {} ticks", ticks.get());
 }
 
@@ -701,7 +701,7 @@ fn a_damaged_progress_file_is_set_aside() {
     let dir = data_dir("damaged");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join(PROGRESS_FILE), b"{ not json").unwrap();
-    let world = scripted(&dir, |_| {}).run_headless(2, |_| {});
+    let world = scripted(&dir, |_| {}).run_headless(2);
     assert!(matches!(world.resource::<LoadStatus>(), LoadStatus::Recovered(_)));
     assert_eq!(std::fs::read(dir.join("progress.json.bad")).unwrap(), b"{ not json");
     let lines = screen_lines(&world, &ponko::storage::Storage::in_folder(&dir));
@@ -746,7 +746,7 @@ fn keys_and_gamepad_drive_the_hero_through_headless_frames() {
                 log.borrow_mut().push((ctx.time.sim_tick(), at, ctx.camera.center()));
             }
         })
-        .run_headless_scenario(scenario, |_| {});
+        .run_headless_scenario(scenario);
     report.assert_passed();
     let track = track.borrow();
     let at = |tick: u64| track.iter().find(|(t, ..)| *t == tick).map(|(_, p, _)| *p).unwrap();
@@ -811,7 +811,7 @@ fn the_onscreen_controls_drive_the_hero_by_touch() {
                 log.borrow_mut().push((ctx.time.sim_tick(), at));
             }
         })
-        .run_headless(230, |_| {});
+        .run_headless(230);
     let track = track.borrow();
     let at = |tick: u64| track.iter().find(|(t, _)| *t == tick).map(|(_, p)| *p).unwrap();
     assert!(at(60).x > at(20).x + 40.0, "the stick ran right");
@@ -844,7 +844,7 @@ fn the_camera_follows_the_hero_and_stays_inside_the_level() {
                 log.borrow_mut().push((ctx.time.sim_tick(), at, ctx.camera.center()));
             }
         })
-        .run_headless(130, |_| {});
+        .run_headless(130);
     let track = track.borrow();
     let at = |tick: u64| *track.iter().find(|(t, ..)| *t == tick).unwrap();
     let (_, hero_mid, camera_mid) = at(60);
@@ -880,7 +880,7 @@ fn any_key_or_button_leaves_the_end_screen() {
             .seed(SEED)
             .headless_frames(true)
             .plugin(EmberHop)
-            .run_headless_scenario(scenario, |ctx| {
+            .run_headless_scenario_with(scenario, |ctx| {
                 ctx.set_state(Screen::Finished);
             });
         report.assert_passed();
@@ -895,7 +895,7 @@ fn the_autopilot_plays_the_whole_game() {
     let (game, changes) = logging_screen_changes(game::smoke::smoke_game(
         Game::new("ember hop smoke", 960, 540).data_dir(&dir),
     ));
-    let world = game.run_headless(game::smoke::MAX_TICKS + 1, |ctx| {
+    let world = game.run_headless_with(game::smoke::MAX_TICKS + 1, |ctx| {
         game::smoke::setup_smoke(ctx, None, "test")
     });
     let smoke = world.resource::<game::smoke::Smoke>();

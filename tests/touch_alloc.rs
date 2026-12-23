@@ -106,7 +106,7 @@ fn touches_gestures_and_onscreen_controls_allocate_nothing_once_warm() {
                 assert_eq!(ALLOCS.get(), 0);
             }
         })
-        .run_headless(120, |ctx| {
+        .run_headless_with(120, |ctx| {
             let mut map = ActionMap::default();
             map.set("jump", Action::Button(vec![ButtonBinding::Gesture(Gesture::Tap)]));
             map.set("dash", Action::Button(vec![ButtonBinding::Gesture(Gesture::DoubleTap)]));

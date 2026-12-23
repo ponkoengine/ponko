@@ -239,7 +239,7 @@ pub struct DanglingHandle {
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let before = ctx.asset_inventory();
 ///     let _sprite = ctx.gfx.create_texture(2, 2, &[255; 16]);
 ///     let after = ctx.asset_inventory();
@@ -273,7 +273,7 @@ impl AssetInventory {
     /// ```
     /// use ponko::{inventory::AssetClass, prelude::*};
     ///
-    /// Game::new("Inventory", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("Inventory", 1, 1).run_headless_with(0, |ctx| {
     ///     let before = ctx.asset_inventory().get(AssetClass::Texture);
     ///     let pixel = ctx.gfx.create_texture(1, 1, &[255; 4]);
     ///     let after = ctx.asset_inventory().get(AssetClass::Texture);
@@ -433,7 +433,7 @@ pub enum AssetOwner {
 /// ```
 /// # use ponko::prelude::*;
 /// use ponko::inventory::{AssetClass, AssetOwner};
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let _made = ctx.gfx.create_texture(2, 2, &[255; 16]);
 ///     let _loaded = ctx.gfx.load_texture("crab.png");
 ///     let records = ctx.gfx.asset_handles(AssetClass::Texture);
@@ -605,7 +605,7 @@ impl crate::gfx::Graphics {
     /// ```
     /// # use ponko::prelude::*;
     /// use ponko::inventory::AssetClass;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let mut handles = Vec::new();
     ///     ctx.gfx.create_texture(1, 1, &[255; 4]);
     ///     ctx.gfx.asset_handles_into(AssetClass::Texture, &mut handles);
@@ -670,7 +670,7 @@ impl crate::audio::Audio {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let mut sounds = vec![];
     ///     ctx.audio.asset_handles_into(&mut sounds);
     ///     assert!(sounds.is_empty(), "no sound is loaded yet");

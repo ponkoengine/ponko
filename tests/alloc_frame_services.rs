@@ -33,7 +33,7 @@ fn score(ctx: &mut Ctx) {
 #[test]
 fn the_ui_layout_before_the_systems_counts_in_the_frame() {
     let game = Game::new("t", 320, 240).headless_frames(true).system(score);
-    let (_world, report) = game.profile_headless(30, 60, |ctx| {
+    let (_world, report) = game.profile_headless_with(30, 60, |ctx| {
         let root = ctx.ui.root().layout(UiLayout::fill()).id();
         let label = ctx.ui.label(root, "Score 0").id();
         ctx.ui.push_modeless(root);

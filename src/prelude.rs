@@ -54,7 +54,7 @@ pub use crate::d3;
 pub use crate::draw_space::DrawSpace;
 pub use crate::error::{Error, ErrorKind};
 pub use crate::events::Events;
-pub use crate::game::{ConfiguredGame, Game, IntoSystem, Phase, Plugin, SystemId, Systems};
+pub use crate::game::{Game, IntoSystem, Phase, Plugin, SystemId, Systems};
 pub use crate::handle::Handle;
 pub use crate::hierarchy::{CommandsHierarchy, WorldHierarchy};
 pub use crate::input::{Gamepad, GamepadAxis, GamepadButton, GamepadStick, Gesture, Key, MouseButton};

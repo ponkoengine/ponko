@@ -226,7 +226,7 @@ impl Audio {
                 && real.handle.state() == PlaybackState::Stopped
             {
                 if let Some(error) = real.handle.take_error() {
-                    eprintln!("ponko: a streamed sound stopped: {error}");
+                    crate::audio::warn(&format!("a streamed sound stopped: {error}"));
                 }
                 ended.push(id);
                 continue;

@@ -27,7 +27,7 @@ use ponko::prelude::*;
 use ponko::window::{SafeInsets, WindowEvent};
 
 fn main() {
-    Game::new("Phone check", 390, 844).app_id("dev.ponko.phone-check").run(|ctx| {
+    Game::new("Phone check", 390, 844).app_id("dev.ponko.phone-check").setup(|ctx| {
         // The player's own music may play on under the game's sounds.
         let category = match std::env::var("PONKO_PHONE_AUDIO").as_deref() {
             Ok("solo") => AudioSessionCategory::SoloAmbient,
@@ -181,5 +181,5 @@ fn main() {
                 line(ctx, entry);
             }
         }
-    });
+    }).run();
 }

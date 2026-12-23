@@ -207,7 +207,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let err = ctx.gfx.try_load_compute("missing.wgsl").unwrap_err();
     ///     assert_eq!(err.kind(), ErrorKind::NotFound);
     /// });
@@ -281,7 +281,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     // Fades toward 0 by half a second.
     ///     let fade = ctx.gfx.create_compute("fade", "
     ///         fn compute(c: Cell) -> vec4<f32> {
@@ -312,7 +312,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let err = ctx.gfx.try_create_compute("broken", "fn compute(c: Cell) -> vec4<f32> { return 1; }").unwrap_err();
     ///     assert_eq!(err.kind(), ErrorKind::Shader);
     /// });
@@ -418,7 +418,7 @@ impl Graphics {
 /// [`GpuFeature::StorageBuffers`](crate::render::GpuFeature::StorageBuffers)).
 /// ```
 /// # use ponko::prelude::*;
-/// Game::new("buffers", 1, 1).run_headless(0, |ctx| {
+/// Game::new("buffers", 1, 1).run_headless_with(0, |ctx| {
 ///     let b = ctx.gfx.create_gpu_buffer(128, &[]);
 ///     ctx.gfx.write_gpu_buffer(b, 0, &[Vec4::ONE]);
 /// });
@@ -449,7 +449,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     // 1000 sparks: a position and a velocity each would be two elements.
     ///     let sparks = ctx.gfx.create_gpu_buffer(1000, &[]);
     ///     let seeded = ctx.gfx.create_gpu_buffer(2, &[Vec4::X, Vec4::Y]);
@@ -478,7 +478,7 @@ impl Graphics {
     /// Number of elements, or `None` for an invalid or freed handle.
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("b", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("b", 1, 1).run_headless_with(0, |ctx| {
     /// let b = ctx.gfx.create_gpu_buffer(2, &[]); assert_eq!(ctx.gfx.gpu_buffer_len(b), Some(2));
     /// });
     /// ```
@@ -519,7 +519,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let buffer = ctx.gfx.create_gpu_buffer(8, &[]);
     ///     ctx.gfx.write_gpu_buffer(buffer, 2, &[Vec4::ONE, Vec4::ZERO]); // elements 2 and 3
     /// });
@@ -557,7 +557,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("b", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("b", 1, 1).run_headless_with(0, |ctx| {
     ///     let sparks = ctx.gfx.create_gpu_buffer(256, &[]);
     ///     ctx.gfx.set_gpu_buffer_motion(sparks, true);
     /// });
@@ -637,7 +637,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("b", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("b", 1, 1).run_headless_with(0, |ctx| {
     ///     let material = ctx.gfx.default_material();
     ///     let mesh = ctx.gfx.create_mesh(&ponko::render::MeshData::cube(0.1), material);
     ///     ctx.gfx.set_mesh_gpu_bounds(mesh, Vec3::Y * 5.0, 6.0);
@@ -683,7 +683,7 @@ mod tests {
 
     #[test]
     fn gpu_bounds_grow_the_culling_sphere_of_a_buffer_mesh() {
-        crate::game::Game::new("bounds", 1, 1).run_headless(0, |ctx| {
+        crate::game::Game::new("bounds", 1, 1).run_headless_with(0, |ctx| {
             let material = ctx.gfx.default_material();
             let mesh = ctx.gfx.create_mesh(&crate::render::MeshData::cube(0.5), material);
             let own = ctx.gfx.assets3d.bounds[mesh.slot() as usize];
@@ -704,7 +704,7 @@ mod tests {
 
     #[test]
     fn scene_compute_passes_are_listed_apart_and_go_with_their_freed_buffer() {
-        crate::game::Game::new("stages", 1, 1).run_headless(0, |ctx| {
+        crate::game::Game::new("stages", 1, 1).run_headless_with(0, |ctx| {
             let simulate = ctx
                 .gfx
                 .create_compute("simulate", "fn update(i: u32) { items[i].x += 1.0; }");

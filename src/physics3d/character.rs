@@ -316,7 +316,7 @@ impl Physics3D {
     ///         }
     ///         ctx.world.insert_resource((feet, walker.grounded));
     ///     })
-    ///     .run_headless(3, |ctx| {
+    ///     .run_headless_with(3, |ctx| {
     ///         let ground = ponko::d3::Collider::cuboid(vec3(50.0, 1.0, 50.0));
     ///         ctx.world.spawn((ponko::d3::Transform::at(vec3(0.0, -0.5, 0.0)), ponko::d3::RigidBody::fixed(), ground));
     ///     });

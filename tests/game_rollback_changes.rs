@@ -115,7 +115,7 @@ impl RollbackGame<Pad> for Remote {
 
 #[test]
 fn ticks_run_again_see_the_changes_they_saw_the_first_time() {
-    let mut offline = game().run_headless(TICKS, setup);
+    let mut offline = game().run_headless_with(TICKS, setup);
 
     let mut remote: Rollback<Pad, ()> = Rollback::new(2, 1).input_delay(DELAY).checksum_every(0);
     // The remote's packets arrive 4 frames late.
@@ -140,7 +140,7 @@ fn ticks_run_again_see_the_changes_they_saw_the_first_time() {
             *out.lock().unwrap() = local.stats().rollbacks;
             frame += 1;
         })
-        .run_headless(TICKS, |ctx| {
+        .run_headless_with(TICKS, |ctx| {
             setup(ctx);
             let mut session = GameRollback::<Pad>::new(2, 0).input_delay(DELAY).checksum_every(0);
             session.set_input(pad(0, 0));

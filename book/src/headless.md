@@ -9,7 +9,7 @@
 > this release (#500, #528); the level is tested until it lands (#474).
 
 `run_headless(ticks)` after [`Game::setup`](getting-started.md#setup-on-the-builder),
-or `Game::run_headless(ticks, setup)` in one call (C++: `ponko::game::run_headless`,
+or `Game::run_headless_with(ticks, setup)` in one call (C++: `ponko::game::run_headless`,
 both forms), runs the simulation with no window and no
 GPU, as fast as the CPU allows, then hands you the `World`.
 
@@ -211,7 +211,7 @@ fn menu_opens_settings() {
     let (_world, report) = Game::new("menu test", 800, 600)
         .headless_frames(true) // frames too: the UI and frame systems run
         .system(menu)
-        .run_headless_scenario(scenario, |ctx| {
+        .run_headless_scenario_with(scenario, |ctx| {
             let root = ctx.ui.root().layout(ponko::ui::UiLayout::fill()).id();
             ctx.ui
                 .button(root, "Settings")
@@ -304,7 +304,7 @@ fn the_hud_keeps_clear_of_the_notch_when_the_phone_turns() {
             // The HUD fills what the player can see.
             assert_eq!(ctx.ui.rect(hud), Some(ctx.window.safe_area()));
         })
-        .run_headless_scenario(scenario, |ctx| {
+        .run_headless_scenario_with(scenario, |ctx| {
             let hud = ctx.ui.root().layout(ponko::ui::UiLayout::fill()).name("hud").inside_safe_area().id();
             ctx.ui.show_hud(hud);
         });

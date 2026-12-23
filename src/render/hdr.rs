@@ -188,7 +188,7 @@ impl HdrMetadata {
 /// What the window does with [`HdrOutput`] (`ctx.gfx.hdr_status()`).
 /// ```
 /// use ponko::prelude::*;
-/// Game::new("hdr", 64, 64).run_headless(1, |ctx| {
+/// Game::new("hdr", 64, 64).run_headless_with(1, |ctx| {
 ///     let status = ctx.gfx.hdr_status();
 ///     // Headless there is no display: SDR, with the reason.
 ///     assert!(!status.active && !status.available);
@@ -380,7 +380,7 @@ impl Graphics {
     /// [`set_hdr_output`](Self::set_hdr_output) set last.
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("hdr", 64, 64).run_headless(1, |ctx| {
+    /// Game::new("hdr", 64, 64).run_headless_with(1, |ctx| {
     ///     assert!(!ctx.gfx.hdr_output().enabled);
     /// });
     /// ```
@@ -397,7 +397,7 @@ impl Graphics {
     /// [`hdr_status`](Self::hdr_status) says what the window does.
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("hdr", 64, 64).run_headless(1, |ctx| {
+    /// Game::new("hdr", 64, 64).run_headless_with(1, |ctx| {
     ///     let mut hdr = ctx.gfx.hdr_output();
     ///     hdr.paper_white_nits = 300.0;
     ///     ctx.gfx.set_hdr_output(hdr);

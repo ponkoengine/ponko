@@ -20,9 +20,8 @@ pub const TITLE: &str = "Lantern Yard";
 
 /// The whole game: one plugin per step of the tutorial, ready to `run()`
 /// in a window or `run_headless(ticks)`.
-pub fn game() -> ConfiguredGame {
-    Game::new(TITLE, 1280, 720)
-        .configured() // the plugins hold all of the setup
+pub fn game() -> Game {
+    Game::new(TITLE, 1280, 720) // the plugins hold all of the setup
         .plugin(Yard) // step 1: a glTF scene, solid, under the sun
         .plugin(Walker) // step 2: a character controller and a camera
         .plugin(Lanterns) // step 3: point lights

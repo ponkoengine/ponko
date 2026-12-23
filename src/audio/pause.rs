@@ -16,7 +16,7 @@ impl Audio {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let (world, sfx) = (ctx.audio.bus("world"), ctx.audio.bus("sfx"));
     ///     ctx.audio.set_bus_parent(sfx, Some(world)).unwrap();
     ///     ctx.audio.pause_bus(world, true);
@@ -80,7 +80,7 @@ impl Game {
     ///         let paused = ctx.audio.bus_paused(world);
     ///         assert_eq!(paused, ctx.time.sim_tick() > 2);
     ///     })
-    ///     .run_headless(5, |_| {});
+    ///     .run_headless(5);
     /// ```
     pub fn pause_audio_in<S: States>(self, state: S, buses: &[&str]) -> Self {
         let names: Vec<String> = buses.iter().map(|&b| b.to_owned()).collect();

@@ -61,7 +61,7 @@ pub const VIEW_MODEL_LAYER: u32 = 31;
 /// use ponko::d3::{HeldItem, ViewModel};
 /// use ponko::render::{MaterialDesc, MeshData};
 ///
-/// Game::new("Cellar", 800, 600).run_headless(1, |ctx| {
+/// Game::new("Cellar", 800, 600).run_headless_with(1, |ctx| {
 ///     ctx.scene3d.view_model = Some(ViewModel::default());
 ///     let wood = ctx.gfx.create_material(MaterialDesc::color(Color::hex(0x8a5a2b)));
 ///     let torch = ctx.gfx.create_mesh(&MeshData::cube(0.1), wood);
@@ -114,7 +114,7 @@ impl ViewModel {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("Cellar", 800, 600).run_headless(1, |ctx| {
+    /// Game::new("Cellar", 800, 600).run_headless_with(1, |ctx| {
     ///     let vm = ponko::d3::ViewModel::default();
     ///     let eye = vm.camera(&ctx.scene3d.camera);
     ///     assert_eq!(eye.position, ctx.scene3d.camera.position);
@@ -196,7 +196,7 @@ impl HeldItem {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("Cellar", 800, 600).run_headless(1, |ctx| {
+    /// Game::new("Cellar", 800, 600).run_headless_with(1, |ctx| {
     ///     ctx.scene3d.camera.position = vec3(0.0, 1.7, 0.0);
     ///     ctx.scene3d.camera.rotation = Quat::IDENTITY; // looking along -Z
     ///     let at = ponko::d3::HeldItem::at(vec3(0.2, 0.0, -0.5)).placed(&ctx.scene3d.camera);

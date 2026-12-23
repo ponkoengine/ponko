@@ -81,11 +81,12 @@ fn panicking_loaders_and_runners_name_the_line_of_the_game_that_called_them() {
             "{message}"
         );
     };
-    Game::new("locations", 1, 1).run_headless(0, |ctx| ctx_checks(ctx));
+    Game::new("locations", 1, 1).run_headless_with(0, |ctx| ctx_checks(ctx));
 
     // A setup that fails, run by the panicking runners.
-    let failing =
-        || Game::new("locations", 1, 1).try_setup(|_| Err(Error::new(ErrorKind::Invalid, "the level is broken")));
+    let failing = || {
+        Game::new("locations", 1, 1).try_setup(|_| Err::<(), _>(Error::new(ErrorKind::Invalid, "the level is broken")))
+    };
     let (file, line, message) = panic_of(|| {
         failing().run_headless(0);
     });

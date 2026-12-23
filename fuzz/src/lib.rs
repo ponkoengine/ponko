@@ -17,7 +17,7 @@ use ponko::reflect::WorldReflect;
 /// Runs `f` in a headless game whose assets are `files`, then `ticks`
 /// ticks, so systems see whatever `f` loaded.
 fn headless(ticks: u64, files: MemorySource, f: impl FnOnce(&mut Ctx)) {
-    Game::new("fuzz", 1, 1).run_headless(ticks, |ctx| {
+    Game::new("fuzz", 1, 1).run_headless_with(ticks, |ctx| {
         ctx.assets.add_source(files);
         f(ctx);
     });

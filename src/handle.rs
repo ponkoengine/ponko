@@ -106,7 +106,7 @@ mod sealed {
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let pixel = ctx.gfx.create_texture(1, 1, &[255; 4]);
 ///     assert!(ctx.is_live(pixel));
 ///     ctx.free(pixel);
@@ -154,7 +154,7 @@ pub trait Handle: Copy + Eq + Hash + std::fmt::Debug + sealed::Sealed {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.free(Texture::NONE); // does nothing
     ///     assert!(!ctx.is_live(Texture::NONE));
     /// });
@@ -189,7 +189,7 @@ pub trait GfxHandle: Handle {
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let before = ctx.live_counts();
 ///     let t = ctx.gfx.create_texture(1, 1, &[255; 4]);
 ///     assert_eq!(ctx.live_counts().textures, before.textures + 1);
@@ -245,7 +245,7 @@ impl Ctx {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let font = Font::DEFAULT;
     ///     assert!(ctx.is_live(font));
     ///     assert!(!ctx.is_live(Font::NONE));
@@ -274,7 +274,7 @@ impl Ctx {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let beep = ctx.audio.create(8_000, &[0.0; 800]);
     ///     ctx.free(beep);
     ///     assert!(!ctx.is_live(beep));
@@ -293,7 +293,7 @@ impl Ctx {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.live_counts().sounds, 0);
     /// });
     /// ```
@@ -340,7 +340,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let t = ctx.gfx.create_texture(1, 1, &[255; 4]);
     ///     assert!(ctx.gfx.is_live(t) && ctx.gfx.is_live(Font::DEFAULT));
     ///     assert!(!ctx.gfx.is_live(Texture::NONE));
@@ -363,7 +363,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let t = ctx.gfx.create_texture(1, 1, &[255; 4]);
     ///     ctx.gfx.free(t);
     ///     assert!(!ctx.gfx.is_live(t));
@@ -397,7 +397,7 @@ impl crate::audio::Audio {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let beep = ctx.audio.create(8_000, &[0.0; 80]);
     ///     assert!(ctx.audio.is_live(beep));
     ///     ctx.audio.free(beep);
@@ -1098,7 +1098,7 @@ mod tests {
     fn two_hundred_thousand_texture_and_sound_cycles_reuse_their_slots() {
         const CYCLES: usize = 200_000;
         let most = CYCLES / 4095 + 2;
-        crate::game::Game::new("t", 1, 1).run_headless(0, |ctx| {
+        crate::game::Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let mut ids = std::collections::HashSet::new();
             let mut last = None;
             for _ in 0..CYCLES {
@@ -1131,7 +1131,7 @@ mod tests {
     /// updating it changes nothing.
     #[test]
     fn a_freed_handle_stays_dead_after_its_slot_is_reused() {
-        crate::game::Game::new("t", 1, 1).run_headless(0, |ctx| {
+        crate::game::Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let old = ctx.gfx.create_texture(1, 1, &[255; 4]);
             ctx.free(old);
             let new = ctx.gfx.create_texture(1, 1, &[255; 4]);

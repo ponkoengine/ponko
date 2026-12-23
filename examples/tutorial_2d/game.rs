@@ -22,9 +22,8 @@ pub const TITLE: &str = "Crab Cove";
 
 /// The whole game: one plugin per step of the tutorial, ready to `run()`
 /// in a window or `run_headless(ticks)`.
-pub fn game() -> ConfiguredGame {
-    Game::new(TITLE, 960, 540)
-        .configured() // the plugins hold all of the setup
+pub fn game() -> Game {
+    Game::new(TITLE, 960, 540) // the plugins hold all of the setup
         .plugin(Level) // step 1: sprites and a level
         .plugin(Controls) // step 2: input actions
         .plugin(Pickups) // step 3: collisions and sound

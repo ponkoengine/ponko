@@ -40,7 +40,7 @@ fn every_desc() -> Vec<WaterDesc> {
 
 #[test]
 fn every_preset_builds_shaders_that_compile() {
-    Game::new("water", 320, 180).run_headless(0, |ctx| {
+    Game::new("water", 320, 180).run_headless_with(0, |ctx| {
         for desc in every_desc() {
             let e = Water::try_spawn(ctx, desc.clone()).unwrap_or_else(|err| panic!("{desc:?}: {err}"));
             assert!(ponko::water::despawn_water(ctx, e));
@@ -65,14 +65,16 @@ fn every_preset_builds_shaders_that_compile() {
 
 #[test]
 fn a_game_with_the_plugin_and_no_water_makes_nothing() {
-    let before = Game::new("plain", 320, 180).run_headless(3, |_| {});
-    let with = Game::new("kit", 320, 180).plugin(WaterPlugin).run_headless(3, |ctx| {
-        let live = ctx.gfx.live_counts();
-        assert_eq!(
-            (live.materials, live.shaders, live.meshes, live.render_targets),
-            (0, 0, 0, 0)
-        );
-    });
+    let before = Game::new("plain", 320, 180).run_headless(3);
+    let with = Game::new("kit", 320, 180)
+        .plugin(WaterPlugin)
+        .run_headless_with(3, |ctx| {
+            let live = ctx.gfx.live_counts();
+            assert_eq!(
+                (live.materials, live.shaders, live.meshes, live.render_targets),
+                (0, 0, 0, 0)
+            );
+        });
     let _ = (before, with);
     Game::new("kit", 320, 180)
         .plugin(WaterPlugin)
@@ -93,12 +95,12 @@ fn a_game_with_the_plugin_and_no_water_makes_nothing() {
                 "no water, nothing made"
             );
         })
-        .run_headless(5, |_| {});
+        .run_headless(5);
 }
 
 #[test]
 fn a_water_body_adds_only_what_its_desc_asks_for() {
-    Game::new("lake", 320, 180).run_headless(0, |ctx| {
+    Game::new("lake", 320, 180).run_headless_with(0, |ctx| {
         let mut plain =
             WaterDesc::lake(Vec2::ZERO, vec2(10.0, 10.0), 0.0).with_reflection(WaterReflection::ScreenSpace);
         plain.ripples = false;
@@ -189,7 +191,7 @@ fn flat_water_has_no_waves_and_lake_waves_stay_small() {
 
 #[test]
 fn a_river_current_follows_its_flow_map() {
-    Game::new("river", 320, 180).run_headless(0, |ctx| {
+    Game::new("river", 320, 180).run_headless_with(0, |ctx| {
         let map = FlowMap::from_fn(16, 16, 3.0, |uv| vec2(0.0, 3.0 * (1.0 - (uv.x * 2.0 - 1.0).powi(2))));
         let desc = WaterDesc::river(vec2(10.0, 0.0), vec2(8.0, 50.0), 2.0, Vec2::ZERO).with_flow_map(map);
         let e = Water::spawn(ctx, desc);
@@ -252,7 +254,7 @@ fn flow_maps_round_trip_through_rgba() {
 
 #[test]
 fn contacts_wait_their_turn_and_stay_in_the_ripple_field() {
-    Game::new("ripples", 320, 180).run_headless(0, |ctx| {
+    Game::new("ripples", 320, 180).run_headless_with(0, |ctx| {
         let e = Water::spawn(ctx, WaterDesc::lake(Vec2::ZERO, vec2(20.0, 20.0), 0.0));
         let water = ctx.world.get_mut::<Water>(e).unwrap();
         for i in 0..5 {
@@ -279,39 +281,43 @@ fn contacts_wait_their_turn_and_stay_in_the_ripple_field() {
 
 #[test]
 fn the_underwater_effect_runs_only_while_the_camera_is_under() {
-    Game::new("dive", 320, 180).plugin(WaterPlugin).run_headless(0, |ctx| {
-        let e = Water::spawn(ctx, WaterDesc::sea(1.0, vec2(1.0, 0.0), 1.0));
-        ctx.scene3d.camera.position = vec3(0.0, 8.0, 0.0);
-        ponko::water::update_water(ctx);
-        assert!(ctx.scene3d.passes.effects.is_empty(), "above the water: no effect");
-        assert!(!ctx.world.get::<Water>(e).unwrap().shows_underwater());
-        ctx.scene3d.camera.position = vec3(0.0, -3.0, 0.0);
-        ponko::water::update_water(ctx);
-        assert_eq!(ctx.scene3d.passes.effects.len(), 1, "under the water: the effect");
-        ponko::water::update_water(ctx);
-        assert_eq!(ctx.scene3d.passes.effects.len(), 1, "added once");
-        ctx.scene3d.camera.position = vec3(0.0, 8.0, 0.0);
-        ponko::water::update_water(ctx);
-        assert!(ctx.scene3d.passes.effects.is_empty(), "back up: gone");
-    });
+    Game::new("dive", 320, 180)
+        .plugin(WaterPlugin)
+        .run_headless_with(0, |ctx| {
+            let e = Water::spawn(ctx, WaterDesc::sea(1.0, vec2(1.0, 0.0), 1.0));
+            ctx.scene3d.camera.position = vec3(0.0, 8.0, 0.0);
+            ponko::water::update_water(ctx);
+            assert!(ctx.scene3d.passes.effects.is_empty(), "above the water: no effect");
+            assert!(!ctx.world.get::<Water>(e).unwrap().shows_underwater());
+            ctx.scene3d.camera.position = vec3(0.0, -3.0, 0.0);
+            ponko::water::update_water(ctx);
+            assert_eq!(ctx.scene3d.passes.effects.len(), 1, "under the water: the effect");
+            ponko::water::update_water(ctx);
+            assert_eq!(ctx.scene3d.passes.effects.len(), 1, "added once");
+            ctx.scene3d.camera.position = vec3(0.0, 8.0, 0.0);
+            ponko::water::update_water(ctx);
+            assert!(ctx.scene3d.passes.effects.is_empty(), "back up: gone");
+        });
 }
 
 #[test]
 fn the_sea_mesh_follows_the_camera_and_the_mirror_with_it() {
-    Game::new("sea", 320, 180).plugin(WaterPlugin).run_headless(0, |ctx| {
-        let desc = WaterDesc::sea(0.0, Vec2::X, 1.0).with_reflection(WaterReflection::Planar);
-        let e = Water::spawn(ctx, desc);
-        ctx.scene3d.camera.position = vec3(120.0, 10.0, -40.0);
-        ponko::water::update_water(ctx);
-        let at = ctx.world.get::<ponko::d3::Transform>(e).unwrap().position;
-        assert!(
-            (at - vec3(120.0, 0.0, -40.0)).length() < 5.0,
-            "the mesh is under the camera: {at}"
-        );
-        let mirror = &ctx.scene3d.passes.target_cameras[0];
-        assert_eq!(mirror.camera.position, vec3(120.0, -10.0, -40.0));
-        assert!(ctx.world.get::<Model>(e).is_some());
-    });
+    Game::new("sea", 320, 180)
+        .plugin(WaterPlugin)
+        .run_headless_with(0, |ctx| {
+            let desc = WaterDesc::sea(0.0, Vec2::X, 1.0).with_reflection(WaterReflection::Planar);
+            let e = Water::spawn(ctx, desc);
+            ctx.scene3d.camera.position = vec3(120.0, 10.0, -40.0);
+            ponko::water::update_water(ctx);
+            let at = ctx.world.get::<ponko::d3::Transform>(e).unwrap().position;
+            assert!(
+                (at - vec3(120.0, 0.0, -40.0)).length() < 5.0,
+                "the mesh is under the camera: {at}"
+            );
+            let mirror = &ctx.scene3d.passes.target_cameras[0];
+            assert_eq!(mirror.camera.position, vec3(120.0, -10.0, -40.0));
+            assert!(ctx.world.get::<Model>(e).is_some());
+        });
 }
 
 #[cfg(feature = "physics3d")]
@@ -335,7 +341,7 @@ mod floating {
                     ctx.world.resource_mut::<Track>().1.push((t, p));
                 }
             })
-            .run_headless(ticks, move |ctx| {
+            .run_headless_with(ticks, move |ctx| {
                 Water::spawn(ctx, water.clone());
                 let body = ctx.world.spawn((
                     Transform::at(start),
@@ -424,7 +430,7 @@ mod floating {
             let world = Game::new("splash", 64, 64)
                 .physics3d(vec3(0.0, -9.81, 0.0))
                 .plugin(WaterPlugin)
-                .run_headless(60, |ctx| {
+                .run_headless_with(60, |ctx| {
                     lake = Some(Water::spawn(ctx, WaterDesc::lake(Vec2::ZERO, vec2(20.0, 20.0), 0.0)));
                     let mut floats = Buoyancy::cuboid(Vec3::splat(0.4));
                     floats.ripples = ripples;
@@ -484,7 +490,7 @@ mod example {
                 let t = ctx.time.sim_time() as f32;
                 ctx.world.insert_resource(Clock(t));
             })
-            .run_headless(600, |ctx: &mut Ctx| {
+            .run_headless_with(600, |ctx: &mut Ctx| {
                 let river_crate = ctx.world.resource::<Demo>().crates[2];
                 start = ctx.world.get::<Transform>(river_crate).unwrap().position;
             });
@@ -513,7 +519,7 @@ mod example {
 
     #[test]
     fn switching_quality_remakes_the_water_without_leaking() {
-        let world = demo().run_headless(3, |ctx: &mut Ctx| {
+        let world = demo().run_headless_with(3, |ctx: &mut Ctx| {
             let before = ctx.gfx.live_counts();
             set_quality(ctx, WaterQuality::High, WaterReflection::ScreenSpace);
             set_quality(ctx, WaterQuality::Low, WaterReflection::Sky);
@@ -534,85 +540,89 @@ mod example {
 
 #[test]
 fn rebuilding_in_place_keeps_the_entity_its_look_and_its_waiting_ripples() {
-    Game::new("lake", 320, 180).plugin(WaterPlugin).run_headless(0, |ctx| {
-        let desc = WaterDesc::lake(Vec2::ZERO, vec2(20.0, 20.0), 0.0);
-        let e = Water::spawn(ctx, desc.clone());
-        ponko::water::update_water(ctx);
-        let dusk = Color::rgb(0.2, 0.05, 0.02);
-        let glint = WaterGlint::default().with_low_sun(LowSunGlint::default());
-        let water = ctx.world.get_mut::<Water>(e).unwrap();
-        water.set_color(dusk, vec3(0.3, 0.2, 0.1));
-        water.set_glint(glint);
-        water.touch(vec2(1.0, 1.0), 0.5, 0.1);
-        let (old_mesh, material) = (water.mesh(), water.material());
+    Game::new("lake", 320, 180)
+        .plugin(WaterPlugin)
+        .run_headless_with(0, |ctx| {
+            let desc = WaterDesc::lake(Vec2::ZERO, vec2(20.0, 20.0), 0.0);
+            let e = Water::spawn(ctx, desc.clone());
+            ponko::water::update_water(ctx);
+            let dusk = Color::rgb(0.2, 0.05, 0.02);
+            let glint = WaterGlint::default().with_low_sun(LowSunGlint::default());
+            let water = ctx.world.get_mut::<Water>(e).unwrap();
+            water.set_color(dusk, vec3(0.3, 0.2, 0.1));
+            water.set_glint(glint);
+            water.touch(vec2(1.0, 1.0), 0.5, 0.1);
+            let (old_mesh, material) = (water.mesh(), water.material());
 
-        assert!(rebuild_water(ctx, e, WaterQuality::High, WaterReflection::Planar).unwrap());
-        let water = ctx.world.get::<Water>(e).unwrap();
-        assert_eq!(
-            (water.desc().quality, water.desc().reflection),
-            (WaterQuality::High, WaterReflection::Planar)
-        );
-        assert_eq!(water.desc().scatter, dusk, "the look stays");
-        assert_eq!(water.glint(), glint);
-        assert_eq!(water.waiting_contacts(), 1, "the waiting ripple stays");
-        assert_eq!(water.material(), material, "the same material");
-        assert_ne!(water.mesh(), old_mesh, "a mesh with High's cells");
-        assert_eq!(
-            ctx.world.get::<Model>(e).unwrap().mesh,
-            water.mesh(),
-            "drawn with the new mesh"
-        );
-        assert!(water.reflection_target().is_some());
-        assert_eq!(water.ripple_target().unwrap().width(), 256, "High's ripple field");
-        ponko::water::update_water(ctx);
-        assert_eq!(ctx.scene3d.passes.target_cameras.len(), 1, "the mirror camera draws");
-
-        // As many parts as a body spawned that way: nothing left behind.
-        let rebuilt = ctx.gfx.live_counts();
-        let mut fresh = None;
-        Game::new("lake", 320, 180).run_headless(0, |ctx| {
-            Water::spawn(
-                ctx,
-                desc.clone()
-                    .with_quality(WaterQuality::High)
-                    .with_reflection(WaterReflection::Planar),
+            assert!(rebuild_water(ctx, e, WaterQuality::High, WaterReflection::Planar).unwrap());
+            let water = ctx.world.get::<Water>(e).unwrap();
+            assert_eq!(
+                (water.desc().quality, water.desc().reflection),
+                (WaterQuality::High, WaterReflection::Planar)
             );
-            fresh = Some(ctx.gfx.live_counts());
+            assert_eq!(water.desc().scatter, dusk, "the look stays");
+            assert_eq!(water.glint(), glint);
+            assert_eq!(water.waiting_contacts(), 1, "the waiting ripple stays");
+            assert_eq!(water.material(), material, "the same material");
+            assert_ne!(water.mesh(), old_mesh, "a mesh with High's cells");
+            assert_eq!(
+                ctx.world.get::<Model>(e).unwrap().mesh,
+                water.mesh(),
+                "drawn with the new mesh"
+            );
+            assert!(water.reflection_target().is_some());
+            assert_eq!(water.ripple_target().unwrap().width(), 256, "High's ripple field");
+            ponko::water::update_water(ctx);
+            assert_eq!(ctx.scene3d.passes.target_cameras.len(), 1, "the mirror camera draws");
+
+            // As many parts as a body spawned that way: nothing left behind.
+            let rebuilt = ctx.gfx.live_counts();
+            let mut fresh = None;
+            Game::new("lake", 320, 180).run_headless_with(0, |ctx| {
+                Water::spawn(
+                    ctx,
+                    desc.clone()
+                        .with_quality(WaterQuality::High)
+                        .with_reflection(WaterReflection::Planar),
+                );
+                fresh = Some(ctx.gfx.live_counts());
+            });
+            assert_eq!(Some(rebuilt), fresh);
+
+            // And back: the mirror and its camera go.
+            assert!(rebuild_water(ctx, e, WaterQuality::Low, WaterReflection::Sky).unwrap());
+            ponko::water::update_water(ctx);
+            let water = ctx.world.get::<Water>(e).unwrap();
+            assert!(water.reflection_target().is_none());
+            assert!(ctx.scene3d.passes.target_cameras.is_empty());
+            assert_eq!(ctx.scene3d.passes.compute.len(), 1, "one ripple pass, on the new field");
+            assert_eq!(ctx.scene3d.passes.compute[0].target, water.ripple_target().unwrap());
+            assert_eq!(ctx.gfx.live_counts().render_targets, 1);
+
+            // Something that isn't water.
+            let rock = ctx.world.spawn((ponko::d3::Transform::default(),));
+            assert!(!rebuild_water(ctx, rock, WaterQuality::High, WaterReflection::Sky).unwrap());
         });
-        assert_eq!(Some(rebuilt), fresh);
-
-        // And back: the mirror and its camera go.
-        assert!(rebuild_water(ctx, e, WaterQuality::Low, WaterReflection::Sky).unwrap());
-        ponko::water::update_water(ctx);
-        let water = ctx.world.get::<Water>(e).unwrap();
-        assert!(water.reflection_target().is_none());
-        assert!(ctx.scene3d.passes.target_cameras.is_empty());
-        assert_eq!(ctx.scene3d.passes.compute.len(), 1, "one ripple pass, on the new field");
-        assert_eq!(ctx.scene3d.passes.compute[0].target, water.ripple_target().unwrap());
-        assert_eq!(ctx.gfx.live_counts().render_targets, 1);
-
-        // Something that isn't water.
-        let rock = ctx.world.spawn((ponko::d3::Transform::default(),));
-        assert!(!rebuild_water(ctx, rock, WaterQuality::High, WaterReflection::Sky).unwrap());
-    });
 }
 
 #[test]
 fn a_sea_rebuilt_at_another_quality_keeps_following_the_camera() {
-    Game::new("sea", 320, 180).plugin(WaterPlugin).run_headless(0, |ctx| {
-        ctx.scene3d.camera.position = vec3(123.0, 5.0, -77.0);
-        let e = Water::spawn(ctx, WaterDesc::sea(0.0, vec2(1.0, 0.0), 1.0));
-        ponko::water::update_water(ctx);
-        assert!(rebuild_water(ctx, e, WaterQuality::Low, WaterReflection::ScreenSpace).unwrap());
-        let at = ctx.world.get::<ponko::d3::Transform>(e).unwrap().position;
-        // Low's mesh steps are coarser; still under the camera.
-        assert!((at.x - 123.0).abs() < 10.0 && (at.z + 77.0).abs() < 10.0, "{at}");
-        let water = ctx.world.get::<Water>(e).unwrap();
-        assert_eq!(
-            water.height_at(vec2(3.0, 4.0), 1.0),
-            WaterDesc::sea(0.0, vec2(1.0, 0.0), 1.0)
-                .waves
-                .height_at(vec2(3.0, 4.0), 1.0)
-        );
-    });
+    Game::new("sea", 320, 180)
+        .plugin(WaterPlugin)
+        .run_headless_with(0, |ctx| {
+            ctx.scene3d.camera.position = vec3(123.0, 5.0, -77.0);
+            let e = Water::spawn(ctx, WaterDesc::sea(0.0, vec2(1.0, 0.0), 1.0));
+            ponko::water::update_water(ctx);
+            assert!(rebuild_water(ctx, e, WaterQuality::Low, WaterReflection::ScreenSpace).unwrap());
+            let at = ctx.world.get::<ponko::d3::Transform>(e).unwrap().position;
+            // Low's mesh steps are coarser; still under the camera.
+            assert!((at.x - 123.0).abs() < 10.0 && (at.z + 77.0).abs() < 10.0, "{at}");
+            let water = ctx.world.get::<Water>(e).unwrap();
+            assert_eq!(
+                water.height_at(vec2(3.0, 4.0), 1.0),
+                WaterDesc::sea(0.0, vec2(1.0, 0.0), 1.0)
+                    .waves
+                    .height_at(vec2(3.0, 4.0), 1.0)
+            );
+        });
 }

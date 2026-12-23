@@ -79,7 +79,7 @@ impl Transform2D {
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// Game::new("Sprites", 800, 600).run_headless(0, |ctx| {
+/// Game::new("Sprites", 800, 600).run_headless_with(0, |ctx| {
 ///     let pixel = ctx.gfx.create_texture(1, 1, &[255; 4]);
 ///     let marker = ctx.world.spawn((
 ///         ponko::d2::Transform::at(vec2(400.0, 300.0)),
@@ -119,7 +119,7 @@ impl Sprite {
     /// ```
     /// use ponko::prelude::*;
     ///
-    /// Game::new("Sprites", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("Sprites", 1, 1).run_headless_with(0, |ctx| {
     ///     let texture = ctx.gfx.create_texture(1, 1, &[255; 4]);
     ///     let sprite = Sprite::new(texture);
     ///     assert_eq!(sprite.pivot, Vec2::splat(0.5));
@@ -208,7 +208,7 @@ impl Sprite {
 /// Game::new("Custom", 800, 600)
 ///     .remove(Systems::DRAW_SPRITES)
 ///     .system(my_draw)
-///     .run(|_| {});
+///     .run();
 /// ```
 pub fn draw_sprites(ctx: &mut Ctx) {
     ctx.draw_world_sprites();

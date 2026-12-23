@@ -78,7 +78,7 @@ fn ask<T, R: 'static>(spawn: impl FnOnce(&mut World) -> T, question: impl FnOnce
                 *slot.borrow_mut() = Some(q(&ctx.physics));
             }
         })
-        .run_headless(2, |ctx| spawned = Some(spawn(&mut ctx.world)));
+        .run_headless_with(2, |ctx| spawned = Some(spawn(&mut ctx.world)));
     let answer = answer.borrow_mut().take().expect("the question was asked");
     (spawned.unwrap(), answer)
 }
@@ -617,7 +617,7 @@ fn colliders_in_groups_that_dont_touch_pass_through_each_other() {
     let mut bodies = None;
     let mut world = Game::new("groups", 1, 1)
         .physics(vec2(0.0, 980.0))
-        .run_headless(120, |ctx| {
+        .run_headless_with(120, |ctx| {
             let ghost = ctx.world.spawn((
                 Transform::at(vec2(0.0, 0.0)),
                 RigidBody::dynamic(),
@@ -1002,7 +1002,7 @@ fn the_rules_match_3d() {
                 *slot.borrow_mut() = Some(answers_3d(&ctx.physics3d));
             }
         })
-        .run_headless(2, |ctx| {
+        .run_headless_with(2, |ctx| {
             let body = |at: Vec3, collider| (d3::Transform::at(at), d3::RigidBody::fixed(), collider);
             ctx.world
                 .spawn(body(Vec3::ZERO, d3::Collider::cuboid(Vec3::splat(100.0))));

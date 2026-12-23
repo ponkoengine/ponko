@@ -311,7 +311,7 @@ pub fn scope_named(name: &str) -> &'static ProfileScope {
 ///     }
 ///     ctx.world.query::<&mut ponko::d2::Transform>().for_each(|_t| {});
 /// }
-/// # Game::new("t", 1, 1).sim_system(ai).run_headless(1, |_| {});
+/// # Game::new("t", 1, 1).sim_system(ai).run_headless(1);
 /// ```
 #[doc(hidden)]
 #[macro_export]

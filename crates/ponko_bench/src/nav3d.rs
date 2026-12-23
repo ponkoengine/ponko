@@ -28,7 +28,7 @@ pub fn run(b: &mut Bench) {
             |_| {
                 let world = Game::new("bench", 1, 1)
                     .sim_system(step_navmesh3d)
-                    .run_headless(TICKS, |ctx| {
+                    .run_headless_with(TICKS, |ctx| {
                         let source = NavSource::from_mesh(&MeshData::plane(100.0), Transform3D::default());
                         let nav = NavMesh3D::bake(&[source], NavBakeSettings::default()).expect("bake");
                         ctx.world.insert_resource(nav);
@@ -88,7 +88,7 @@ pub fn moving_obstacle(b: &mut Bench) {
                     out.lock().expect("one thread").push(t.elapsed());
                 }
             })
-            .run_headless(WARMUP + RUNS, |ctx| {
+            .run_headless_with(WARMUP + RUNS, |ctx| {
                 let nav = NavMesh3D::bake(sources, NavBakeSettings::default()).expect("bake");
                 ctx.world.insert_resource(nav);
                 ctx.world

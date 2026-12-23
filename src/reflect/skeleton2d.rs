@@ -24,6 +24,9 @@ pub(crate) const NAME: &str = "Skeleton2D";
 fn one() -> f32 {
     1.0
 }
+fn is_one(v: &f32) -> bool {
+    *v == 1.0
+}
 fn yes() -> bool {
     true
 }
@@ -53,6 +56,8 @@ struct SkeletonJson {
     skin: Option<String>,
     #[serde(default)]
     parameters: BTreeMap<String, Value>,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    physics_movement: f32,
     #[serde(default)]
     manual: bool,
 }
@@ -62,8 +67,9 @@ impl SkeletonJson {
         if self.clip.is_some() && self.state.is_some() {
             return Err("a skeleton plays a clip or a state, not both".into());
         }
-        if !(self.time.is_finite() && self.speed.is_finite() && self.z.is_finite()) {
-            return Err("time, speed and z must be numbers".into());
+        let numbers = [self.time, self.speed, self.z, self.physics_movement];
+        if !numbers.iter().all(|v| v.is_finite()) {
+            return Err("time, speed, z and physics_movement must be numbers".into());
         }
         for (name, v) in &self.parameters {
             if !(v.is_boolean() || v.as_f64().is_some_and(f64::is_finite)) {
@@ -101,6 +107,7 @@ fn skeleton_json(s: &Skeleton) -> Option<Result<Value, String>> {
         color: Some(s.color),
         skin: Some(s.skin().to_string()),
         parameters,
+        physics_movement: s.physics_movement,
         manual: s.manual,
     };
     Some(to_json(&json))
@@ -148,6 +155,7 @@ fn skeleton_from_json(world: &World, value: Value) -> Result<Skeleton, String> {
     s.speed = json.speed;
     s.z = json.z;
     s.color = json.color.unwrap_or(Color::WHITE);
+    s.physics_movement = json.physics_movement;
     s.manual = json.manual;
     s.update(0.0);
     Ok(s)
@@ -171,6 +179,7 @@ pub(super) fn schema() -> ValueSchema {
         ("color", optional(ValueSchema::Color)),
         ("skin", optional(ValueSchema::String)),
         ("parameters", optional(ValueSchema::Opaque)),
+        ("physics_movement", optional(ValueSchema::Number)),
         ("manual", optional(ValueSchema::Bool)),
     ])
 }

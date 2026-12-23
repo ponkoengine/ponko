@@ -128,7 +128,7 @@ fn peer(
                 thread::sleep(wait);
             }
         })
-        .run_headless(u64::MAX, |ctx| {
+        .run_headless_with(u64::MAX, |ctx| {
             ctx.world.reflect::<Unit>();
             ctx.world.reflect::<Rock>();
             let mut rng = ctx.random().stream(3);
@@ -225,7 +225,7 @@ fn net_state_says_running_for_a_session_started_early() {
             assert_eq!(ctx.net.state(), NetState::Running);
             assert!(ctx.net.is_present(0) && !ctx.net.is_present(1));
         })
-        .run_headless(30, |_| {});
+        .run_headless(30);
     let _ = world;
 }
 

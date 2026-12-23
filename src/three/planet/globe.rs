@@ -737,7 +737,7 @@ const KEEP_CHILDREN_ABOVE: f32 = 0.5;
 /// ```
 /// use ponko::prelude::*;
 /// use ponko::planet::{PatchSamples, Planet, PlanetDesc, PlanetPatch};
-/// Game::new("t", 640, 360).run_headless(0, |ctx| {
+/// Game::new("t", 640, 360).run_headless_with(0, |ctx| {
 ///     let ground = ctx.gfx.default_material();
 ///     let desc = PlanetDesc::new(1_000_000.0).with_resolution(9).with_levels(4);
 ///     let mut planet = Planet::new(desc, ground, |patch: &PlanetPatch, out: &mut PatchSamples| {
@@ -1964,7 +1964,7 @@ mod tests {
     #[test]
     fn the_material_reads_the_centre_where_the_origin_puts_it() {
         use crate::prelude::*;
-        Game::new("t", 64, 64).run_headless(0, |ctx| {
+        Game::new("t", 64, 64).run_headless_with(0, |ctx| {
             let material = super::super::planet_material(ctx, super::super::PlanetLook::default());
             let center = DVec3::new(10.0, -2.0e6, 3.0);
             let mut planet = Planet::new(PlanetDesc::new(1.0e6).with_center(center), material, |_, _| {});

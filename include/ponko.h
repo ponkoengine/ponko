@@ -8735,6 +8735,17 @@ enum PonkoStatus ponko_ctx_skeleton2d_set_look(struct PonkoCtx *ctx,
                                                struct PonkoColor color,
                                                float speed);
 
+enum PonkoStatus ponko_ctx_skeleton2d_set_physics_movement(struct PonkoCtx *ctx,
+                                                           uint64_t entity_bits,
+                                                           float amount);
+
+enum PonkoStatus ponko_ctx_skeleton2d_moved(struct PonkoCtx *ctx,
+                                            uint64_t entity_bits,
+                                            struct PonkoTransform2D from,
+                                            struct PonkoTransform2D to);
+
+enum PonkoStatus ponko_ctx_skeleton2d_reset_physics(struct PonkoCtx *ctx, uint64_t entity_bits);
+
 enum PonkoStatus ponko_ctx_skeleton2d_set_manual(struct PonkoCtx *ctx,
                                                  uint64_t entity_bits,
                                                  bool manual);

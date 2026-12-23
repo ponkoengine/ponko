@@ -424,7 +424,7 @@ impl Input {
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
     /// use ponko::input::{Gamepad, GamepadButton};
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let pad = Gamepad::from_slot(0).unwrap();
     ///     let mut map = ActionMap::default();
     ///     map.set("jump", Action::Button(vec![
@@ -450,7 +450,7 @@ impl Input {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::input::InputDevice;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let mut map = ActionMap::default();
     ///     map.set("move", Action::Axis2(vec![Axis2Binding::Keys { left: Key::A, right: Key::D, up: Key::W, down: Key::S }]));
     ///     ctx.input.set_actions(map);

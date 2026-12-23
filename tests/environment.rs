@@ -61,7 +61,7 @@ fn environment_child() {
         return;
     };
     let expect_control = mode == "control";
-    Game::new("Environment settings", 1, 1).run_headless(1, |ctx| {
+    Game::new("Environment settings", 1, 1).run_headless_with(1, |ctx| {
         assert_eq!(ctx.control_addr().is_some(), expect_control);
     });
 }
@@ -102,7 +102,7 @@ fn smoke_child() {
         .system(|_: &mut Ctx| {
             FRAMES.fetch_add(1, Ordering::Relaxed);
         })
-        .run(|_| {});
+        .run();
     assert_eq!(SIM.load(Ordering::Relaxed), 5);
     assert_eq!(FRAMES.load(Ordering::Relaxed), 5);
 }

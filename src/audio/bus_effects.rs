@@ -242,7 +242,7 @@ impl PitchShiftEffect {
 /// ```
 /// use ponko::prelude::*;
 /// use ponko::audio::Ducking;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let (music, dialogue) = (ctx.audio.bus("music"), ctx.audio.bus("dialogue"));
 ///     ctx.audio.set_bus_ducking(music, &[Ducking { gain: 0.3, ..Ducking::new(dialogue) }]).unwrap();
 ///     assert_eq!(ctx.audio.bus_ducking(music)[0].key, dialogue);

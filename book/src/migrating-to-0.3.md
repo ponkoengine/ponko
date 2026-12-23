@@ -10,6 +10,25 @@ The entries come from the release's changelog entries, so the [CHANGELOG](../../
 
 Search your game for the left column. Files players already have (saves, settings, recordings) keep loading.
 
+### Starting a game
+
+There is one builder, `Game`, and `setup` returns it, so systems, settings and setups come in any order.
+
+| 0.2 | 0.3 |
+|---|---|
+| `Game::new(..).run(\|ctx\| { .. })` | `Game::new(..).setup(\|ctx\| { .. }).run()` |
+| `Game::new(..).run(\|_\| {})` | `Game::new(..).run()` |
+| `try_run(closure)` | `.setup(closure).try_run()` |
+| `ConfiguredGame` | `Game` |
+| `.configured()` | leave it out |
+| `run_headless(ticks, closure)`, `try_run_headless(ticks, closure)` | `run_headless_with(ticks, closure)`, `try_run_headless_with(ticks, closure)` |
+| `run_headless(ticks, \|_\| {})` | `run_headless(ticks)` |
+| `profile_headless(warmup, ticks, closure)` | `profile_headless_with(warmup, ticks, closure)` |
+| `run_headless_scenario(scenario, closure)` | `run_headless_scenario_with(scenario, closure)` |
+| `run_server(config, closure)` | `.setup(closure).run_server(config)` |
+
+Most of a game's tests move with one search and replace: `.run_headless(` followed by a closure becomes `.run_headless_with(`.
+
 ### Saving and loading
 
 A call that reads or replaces the whole world is on `ctx`. `ctx.storage` keeps the slots and files (`world_slots`, `delete_world`, `read`, `write_json`), `ctx.assets` the asset files.

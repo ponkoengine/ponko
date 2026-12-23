@@ -15,7 +15,7 @@ use glam::{Mat4, Vec3, Vec4};
 /// that mesh comes back under its id (an evicted resident mesh reloaded).
 /// ```
 /// use ponko::prelude::*;
-/// Game::new("instances", 1, 1).run_headless(0, |ctx| {
+/// Game::new("instances", 1, 1).run_headless_with(0, |ctx| {
 ///     let mat = ctx.gfx.create_material(ponko::render::MaterialDesc::default());
 ///     let mesh = ctx.gfx.create_mesh(&ponko::render::MeshData::cube(1.0), mat);
 ///     let batch = ctx.gfx.create_instance_batch(mesh, &[Mat4::IDENTITY], ponko::render::InstanceBatchOptions::default());
@@ -150,7 +150,7 @@ impl Default for InstanceBatchOptions {
 /// ```
 /// # use ponko::prelude::*;
 /// use ponko::render::{InstanceBatchOptions, InstanceLevel, MaterialDesc, MeshData};
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let mat = ctx.gfx.create_material(MaterialDesc::default());
 ///     let near = ctx.gfx.create_mesh(&MeshData::cube(1.0), mat);
 ///     let far = ctx.gfx.create_mesh(&MeshData::cube(0.5), mat);
@@ -744,7 +744,7 @@ impl Graphics {
     /// ```
     /// # use ponko::prelude::*;
     /// # use ponko::render::{InstanceBatchOptions, MaterialDesc, MeshData};
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let mat = ctx.gfx.create_material(MaterialDesc::default());
     ///     let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), mat);
     ///     // A grove: three trees, culled cell by cell.
@@ -850,7 +850,7 @@ impl Graphics {
     /// ```
     /// # use ponko::prelude::*;
     /// # use ponko::render::{InstanceBatchOptions, MaterialDesc, MeshData};
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let mat = ctx.gfx.create_material(MaterialDesc::default());
     ///     let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), mat);
     ///     let batch = ctx.gfx.create_instance_batch(mesh, &[Mat4::IDENTITY], InstanceBatchOptions::default());
@@ -877,7 +877,7 @@ impl Graphics {
     /// ```
     /// # use ponko::prelude::*;
     /// # use ponko::render::{InstanceBatchOptions, MaterialDesc, MeshData};
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let mat = ctx.gfx.create_material(MaterialDesc::default());
     ///     let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), mat);
     ///     let batch = ctx.gfx.create_instance_batch(mesh, &[Mat4::IDENTITY], InstanceBatchOptions::default());
@@ -900,7 +900,7 @@ impl Graphics {
     /// ```
     /// # use ponko::prelude::*;
     /// # use ponko::render::{InstanceBatchOptions, MaterialDesc, MeshData};
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let mat = ctx.gfx.create_material(MaterialDesc::default());
     ///     let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), mat);
     ///     let batch = ctx.gfx.create_instance_batch(mesh, &[Mat4::IDENTITY; 2], InstanceBatchOptions::default());
@@ -979,7 +979,7 @@ impl Graphics {
     /// ```
     /// # use ponko::prelude::*;
     /// # use ponko::render::{InstanceBatchOptions, MaterialDesc, MeshData};
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     // A window that glows warm where it is lit.
     ///     let glass = MaterialDesc::default().with_emissive(Color::rgb(1.0, 0.8, 0.4));
     ///     let glass_material = ctx.gfx.create_material(glass);
@@ -1069,7 +1069,7 @@ impl Graphics {
     /// ```
     /// # use ponko::prelude::*;
     /// # use ponko::render::{InstanceBatchOptions, MaterialDesc, MeshData};
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let mat = ctx.gfx.create_material(MaterialDesc::default());
     ///     let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), mat);
     ///     let at: Vec<Mat4> = (0..1000).map(|i| Mat4::from_translation(vec3(i as f32, 0.0, 0.0))).collect();
@@ -1132,7 +1132,7 @@ impl Graphics {
     /// ```
     /// # use ponko::prelude::*;
     /// # use ponko::render::{InstanceBatchOptions, MaterialDesc, MeshData};
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let mat = ctx.gfx.create_material(MaterialDesc::default());
     ///     let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), mat);
     ///     let at = [Mat4::IDENTITY, Mat4::from_translation(Vec3::X * 3.0)];
@@ -1260,7 +1260,7 @@ impl Graphics {
     /// ```
     /// # use ponko::prelude::*;
     /// # use ponko::render::{InstanceBatchOptions, MaterialDesc, MeshData};
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let mat = ctx.gfx.create_material(MaterialDesc::default());
     ///     let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), mat);
     ///     let batch = ctx.gfx.create_instance_batch(mesh, &[], InstanceBatchOptions::default());
@@ -1560,7 +1560,7 @@ mod lifetime_tests {
 
     #[test]
     fn a_batch_whose_mesh_was_freed_is_withdrawn_and_never_shows_the_next_mesh() {
-        crate::game::Game::new("t", 1, 1).run_headless(0, |ctx| {
+        crate::game::Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let material = ctx.gfx.default_material();
             let kept = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
             let old = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
@@ -1590,7 +1590,7 @@ mod lifetime_tests {
 
     #[test]
     fn a_withdrawn_batch_comes_back_with_its_mesh_id() {
-        crate::game::Game::new("t", 1, 1).run_headless(0, |ctx| {
+        crate::game::Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let material = ctx.gfx.default_material();
             let near = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
             let far = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);

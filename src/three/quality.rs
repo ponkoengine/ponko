@@ -42,7 +42,7 @@ use super::{
 /// ```
 /// use ponko::prelude::*;
 /// use ponko::render::GraphicsQuality;
-/// Game::new("quality", 64, 64).run_headless(0, |ctx| {
+/// Game::new("quality", 64, 64).run_headless_with(0, |ctx| {
 ///     ctx.scene3d.set_quality(GraphicsQuality::Medium);
 ///     assert_eq!(ctx.scene3d.quality(), Some(GraphicsQuality::Medium));
 ///     // Then change one thing: sharper shadows, the rest as it was.
@@ -297,7 +297,7 @@ impl SceneSettings {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("quality", 64, 64).run_headless(0, |ctx| {
+    /// Game::new("quality", 64, 64).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.scene3d.quality(), None, "the defaults are none of the presets");
     ///     ctx.scene3d.set_quality(ponko::render::GraphicsQuality::Ultra);
     ///     assert_eq!(ctx.scene3d.quality(), Some(ponko::render::GraphicsQuality::Ultra));
@@ -318,7 +318,7 @@ impl SceneSettings {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("quality", 64, 64).run_headless(0, |ctx| {
+    /// Game::new("quality", 64, 64).run_headless_with(0, |ctx| {
     ///     ctx.scene3d.post.render_scale = 9.0;
     ///     ctx.scene3d.post.sharpen = f32::NAN;
     ///     ctx.scene3d.clamp_quality();
@@ -349,7 +349,7 @@ impl SceneSettings {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::render::{GpuTier, GraphicsQuality};
-    /// Game::new("quality", 64, 64).run_headless(0, |ctx| {
+    /// Game::new("quality", 64, 64).run_headless_with(0, |ctx| {
     ///     ctx.scene3d.set_recommended_quality(&GpuTier::Desktop.report());
     ///     assert_eq!(ctx.scene3d.quality(), Some(GraphicsQuality::High));
     ///     ctx.scene3d.set_recommended_quality(&GpuTier::WebGl2.report());
@@ -383,7 +383,7 @@ impl SceneSettings {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::render::{AntiAliasing, GpuTier, GraphicsQuality};
-    /// Game::new("quality", 64, 64).run_headless(0, |ctx| {
+    /// Game::new("quality", 64, 64).run_headless_with(0, |ctx| {
     ///     ctx.scene3d.set_quality(GraphicsQuality::Ultra);
     ///     ctx.scene3d.fit_quality_to(&GpuTier::WebGl2.report());
     ///     let (l, p) = (&ctx.scene3d.lighting, &ctx.scene3d.post);
@@ -597,7 +597,7 @@ mod tests {
 
     #[test]
     fn applying_a_preset_and_reading_it_back_round_trips() {
-        crate::game::Game::new("quality", 64, 64).run_headless(0, |ctx| {
+        crate::game::Game::new("quality", 64, 64).run_headless_with(0, |ctx| {
             assert_eq!(ctx.scene3d.quality(), None);
             for q in [
                 GraphicsQuality::Ultra,
@@ -623,7 +623,7 @@ mod tests {
 
     #[test]
     fn tweaks_after_a_preset_stick_and_make_it_custom() {
-        crate::game::Game::new("quality", 64, 64).run_headless(0, |ctx| {
+        crate::game::Game::new("quality", 64, 64).run_headless_with(0, |ctx| {
             ctx.scene3d.post.ambient_occlusion.radius = 3.5;
             ctx.scene3d.set_quality(GraphicsQuality::High);
             assert_eq!(

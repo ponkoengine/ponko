@@ -440,7 +440,7 @@ fn net_pose_moves_a_transform_from_buffered_snapshots() {
     let mut world = Game::new("remote", 1, 1)
         .fixed_hz(60)
         .sim_system(apply_net_poses)
-        .run_headless(90, |ctx| {
+        .run_headless_with(90, |ctx| {
             let mut pose = NetPose::default();
             pose.stream.push(CLOCK_SKEW, 0.0, Pose::at(vec3(0.0, 0.0, 0.0)));
             pose.stream.push(

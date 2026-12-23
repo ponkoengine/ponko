@@ -10221,6 +10221,18 @@ public:
     void skeleton2d_set_look(entity e, float z, color tint, float speed = 1) {
         detail::check(ponko_ctx_skeleton2d_set_look(raw_, e, z, tint, speed));
     }
+    /// How much of `e`'s own movement and turning its skeleton's physics constraints feel: 1 all of it (the
+    /// default), 0 none.
+    void skeleton2d_set_physics_movement(entity e, float amount) {
+        detail::check(ponko_ctx_skeleton2d_set_physics_movement(raw_, e, amount));
+    }
+    /// Tells the physics constraints of `e`'s skeleton that it moved, before skeleton2d_update on a manual one
+    /// (the engine's own updates follow `e`'s transform by themselves).
+    void skeleton2d_moved(entity e, const transform2d& from, const transform2d& to) {
+        detail::check(ponko_ctx_skeleton2d_moved(raw_, e, from, to));
+    }
+    /// Starts the physics springs of `e`'s skeleton over where its bones are: after a teleport.
+    void skeleton2d_reset_physics(entity e) { detail::check(ponko_ctx_skeleton2d_reset_physics(raw_, e)); }
     /// Turns the engine's automatic update of `e`'s skeleton off (`true`) or back on; while off, advance it
     /// with skeleton2d_update.
     void skeleton2d_set_manual(entity e, bool manual) { detail::check(ponko_ctx_skeleton2d_set_manual(raw_, e, manual)); }

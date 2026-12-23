@@ -23,7 +23,7 @@ fn run(scenario: InputScenario) -> Frames {
             out.borrow_mut()
                 .push((ctx.window.safe_area(), rect("hud"), rect("hud.score")));
         })
-        .run_headless_scenario(scenario, |ctx| {
+        .run_headless_scenario_with(scenario, |ctx| {
             let hud = ctx
                 .ui
                 .root()

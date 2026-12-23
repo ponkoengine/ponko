@@ -221,7 +221,7 @@ impl Graphics {
     /// ```
     /// # use ponko::prelude::*;
     /// use ponko::terrain::{Heightfield, TerrainHeightMapDesc};
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let desc = TerrainHeightMapDesc::new(vec2(0.0, 0.0), vec2(64.0, 64.0), [65, 65]);
     ///     ctx.gfx.create_terrain_height_map(&desc).unwrap();
     ///     let ground = Heightfield::new(&[2.0; 33 * 33], 64.0);
@@ -260,7 +260,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert!(ctx.gfx.terrain_height_map().is_none(), "nothing until a game asks");
     /// });
     /// ```
@@ -275,7 +275,7 @@ impl Graphics {
     /// ```
     /// # use ponko::prelude::*;
     /// use ponko::terrain::TerrainHeightMapDesc;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.gfx.create_terrain_height_map(&TerrainHeightMapDesc::new(Vec2::ZERO, Vec2::ONE, [2, 2])).unwrap();
     ///     ctx.gfx.free_terrain_height_map();
     ///     assert!(ctx.gfx.terrain_height_map().is_none());
@@ -306,7 +306,7 @@ impl Graphics {
     /// ```
     /// # use ponko::prelude::*;
     /// use ponko::terrain::{Heightfield, TerrainHeightMapDesc};
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     // Two tiles of 33 heights, 32 m wide, side by side: one map, 1 m apart.
     ///     let map = TerrainHeightMapDesc::new(vec2(0.0, 0.0), vec2(64.0, 32.0), [65, 33]);
     ///     ctx.gfx.create_terrain_height_map(&map).unwrap();
@@ -334,7 +334,7 @@ impl Graphics {
     /// ```
     /// # use ponko::prelude::*;
     /// use ponko::terrain::{Heightfield, TerrainHeightMapDesc};
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let map = TerrainHeightMapDesc::new(vec2(0.0, 0.0), vec2(256.0, 256.0), [257, 257]);
     ///     ctx.gfx.create_terrain_height_map(&map).unwrap();
     ///     let mut heights = vec![0.0; 129 * 129];
@@ -380,7 +380,7 @@ impl Graphics {
     /// ```
     /// # use ponko::prelude::*;
     /// use ponko::terrain::{Heightfield, TerrainHeightMapDesc};
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let map = TerrainHeightMapDesc::new(vec2(0.0, 0.0), vec2(64.0, 32.0), [65, 33]);
     ///     ctx.gfx.create_terrain_height_map(&map).unwrap();
     ///     // The first tile (0..32 m) streams out: its 32 columns go, not the 33rd.

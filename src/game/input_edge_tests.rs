@@ -230,7 +230,7 @@ fn a_recording_through_a_pause_replays_what_the_ticks_saw() {
     assert_eq!(first_after.released, [0, 1, 0, 0, 0]);
     let (world, report) = Game::new("t", 1, 1)
         .sim_system(log)
-        .run_headless_scenario(recorded, |ctx| ctx.world.insert_resource(Log::default()));
+        .run_headless_scenario_with(recorded, |ctx| ctx.world.insert_resource(Log::default()));
     report.assert_passed();
     assert_eq!(*world.resource::<Log>(), live);
 }

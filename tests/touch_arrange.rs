@@ -110,7 +110,7 @@ fn spots(size: (u32, u32), scale: f32) -> Spots {
                 spots.controls.insert(action.to_string(), (zone, rect.size().x / 2.0));
             }
         })
-        .run_headless(2, move |ctx| {
+        .run_headless_with(2, move |ctx| {
             ctx.ui.set_scale(scale);
             actions(ctx);
             ctx.input.set_touch_controls(controls());
@@ -178,7 +178,7 @@ fn fingers_move_and_resize_the_controls_on_the_arrange_screen_and_save_keeps_the
         .expect(17, ScenarioCheck::ui("touch.arrange").exists(false))
         .duration(19);
     let game = Game::new("fingers", 960, 540).headless_frames(true).data_dir(&dir);
-    let (_, report) = watch(game, &log).run_headless_scenario(scenario, |ctx| {
+    let (_, report) = watch(game, &log).run_headless_scenario_with(scenario, |ctx| {
         actions(ctx);
         ctx.input.set_touch_controls(controls());
         settings(ctx);
@@ -234,7 +234,7 @@ fn the_mouse_moves_and_resizes_the_controls_and_cancel_puts_them_back() {
                 ctx.input.touch_layout().clone(),
             ));
         })
-        .run_headless_scenario(scenario, |ctx| {
+        .run_headless_scenario_with(scenario, |ctx| {
             actions(ctx);
             ctx.input.set_touch_controls(controls());
             ctx.input.arrange_touch_controls();
@@ -290,7 +290,7 @@ fn reset_puts_back_the_games_placement_and_escape_closes_without_keeping_changes
                 ctx.ui.find("touch.arrange.size").and_then(|id| ctx.ui.value(id)),
             ));
         })
-        .run_headless_scenario(scenario, move |ctx| {
+        .run_headless_scenario_with(scenario, move |ctx| {
             actions(ctx);
             ctx.input.set_touch_controls(controls());
             ctx.input.set_touch_layout(start.clone());
@@ -370,7 +370,7 @@ fn a_press_on_the_panel_is_the_panels_even_over_a_control() {
             ctx.input.feed(InputEvent::touch_end(1, at + vec2(40.0, 0.0)));
             *out.borrow_mut() = Some((at.distance(jump), jump, ctx.input.touch_control_center("jump").unwrap()));
         })
-        .run_headless_scenario(scenario, move |ctx| {
+        .run_headless_scenario_with(scenario, move |ctx| {
             actions(ctx);
             ctx.input
                 .set_touch_controls(controls().place("jump", TouchPlace::new(vec2(0.5, 0.5), Vec2::ZERO)));
@@ -399,7 +399,7 @@ fn the_game_ending_edit_mode_closes_the_screen_and_keeps_the_arrangement() {
             }
             _ => {}
         })
-        .run_headless(4, |ctx| {
+        .run_headless_with(4, |ctx| {
             actions(ctx);
             ctx.input.set_touch_controls(controls());
             ctx.input.arrange_touch_controls();

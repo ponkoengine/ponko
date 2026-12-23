@@ -15,7 +15,7 @@ impl Camera3D {
     /// ```
     /// use ponko::prelude::*;
     ///
-    /// Game::new("Labels", 800, 600).run_headless(1, |ctx| {
+    /// Game::new("Labels", 800, 600).run_headless_with(1, |ctx| {
     ///     let cam = &mut ctx.scene3d.camera;
     ///     cam.position = vec3(0.0, 0.0, 10.0);
     ///     cam.look_at(Vec3::ZERO);
@@ -62,7 +62,7 @@ impl Camera3D {
     /// ```
     /// use ponko::prelude::*;
     ///
-    /// Game::new("Strategy", 800, 600).run_headless(1, |ctx| {
+    /// Game::new("Strategy", 800, 600).run_headless_with(1, |ctx| {
     ///     let cam = &mut ctx.scene3d.camera;
     ///     cam.position = vec3(0.0, 10.0, 0.0);
     ///     cam.look_at(vec3(0.0, 0.0, -0.001)); // straight down

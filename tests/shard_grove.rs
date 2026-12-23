@@ -72,7 +72,7 @@ fn park_crawlers(ctx: &mut Ctx) {
 #[test]
 fn the_game_starts_on_the_title_with_the_level_walkable_everywhere() {
     let dir = data_dir("title");
-    let mut world = scripted(&dir, |_| {}).run_headless(2, |_| {});
+    let mut world = scripted(&dir, |_| {}).run_headless(2);
     assert_eq!(screen(&world), Screen::Title);
     assert!(warden(&mut world).is_none(), "no warden on the title");
     // The level's own triangles, baked: every shard, shrine and the gate can
@@ -94,7 +94,7 @@ fn the_game_starts_on_the_title_with_the_level_walkable_everywhere() {
 #[test]
 fn the_characters_are_skinned_gltf_files_with_named_clips() {
     let dir = data_dir("characters");
-    let world = scripted(&dir, |_| {}).run_headless(1, |_| {});
+    let world = scripted(&dir, |_| {}).run_headless(1);
     let assets = world.resource::<GroveAssets>();
     // Every node of the file is a joint: the mesh's own node, then the bones.
     let warden_joints: Vec<&str> = assets
@@ -119,7 +119,7 @@ fn the_characters_are_skinned_gltf_files_with_named_clips() {
     // Four states for the warden, three for the crawlers, each a clip of its file.
     assert_eq!(Animator::new(assets.warden_graph.clone()).state_count(), 4);
     assert_eq!(Animator::new(assets.crawler_graph.clone()).state_count(), 3);
-    Game::new("clips", 1, 1).run_headless(0, |ctx| {
+    Game::new("clips", 1, 1).run_headless_with(0, |ctx| {
         let names = |ctx: &mut Ctx, file: &str| {
             let mut names: Vec<String> = ctx.gfx.load_clips(file).iter().map(|c| c.name().to_string()).collect();
             names.sort();
@@ -144,7 +144,7 @@ fn a_new_game_spawns_the_warden_standing_with_shards_and_crawlers() {
             intent(ctx).menu = Some(Menu::NewGame);
         }
     })
-    .run_headless(60, |_| {});
+    .run_headless(60);
     assert_eq!(screen(&world), Screen::Playing);
     assert_eq!(world.query::<&Shard>().iter().count(), 6);
     assert_eq!(
@@ -184,7 +184,7 @@ fn walking_follows_the_view() {
             _ => {}
         }
     })
-    .run_headless(80, |_| {});
+    .run_headless(80);
     let at = warden_at(&mut world);
     // 30 ticks at 4.5 m/s, then 20 ticks to the right.
     assert!((START.z - at.z - 2.7).abs() < 0.2, "walked forward 2.7 m: {at}");
@@ -205,7 +205,7 @@ fn the_models_look_along_their_forward_axis() {
     // and the crawler's mouth and brows are in front. Looking along
     // MODEL_FORWARD with +Y up, the left is up x forward.
     let dir = data_dir("model-forward");
-    let world = scripted(&dir, |_| {}).run_headless(1, |_| {});
+    let world = scripted(&dir, |_| {}).run_headless(1);
     let assets = world.resource::<GroveAssets>();
     let at = |s: &Skeleton, name: &str| {
         let joint = s.find(name).unwrap_or_else(|| panic!("a joint {name}"));
@@ -276,7 +276,7 @@ fn the_warden_and_the_crawlers_face_the_way_they_move() {
         }
         crawlers_before = crawlers.iter().map(|c| c.0).collect();
     })
-    .run_headless(91, |_| {});
+    .run_headless(91);
     assert!(warden(&mut world).is_some(), "still playing");
     let seen = seen.borrow();
     let mut checked = [0, 0];
@@ -320,7 +320,7 @@ fn the_animation_state_machines_follow_the_game() {
         }
     })
     .headless_frames(true)
-    .run_headless(120, |_| {});
+    .run_headless(120);
     let at = |tick: u64| states.borrow().iter().find(|(t, _)| *t == tick).map(|s| s.1);
     assert_eq!(at(8), Some(warden_anim::IDLE));
     assert_eq!(at(35), Some(warden_anim::WALK), "walking");
@@ -343,7 +343,7 @@ fn the_animation_state_machines_follow_the_game() {
         _ => {}
     })
     .headless_frames(true)
-    .run_headless(60, |_| {});
+    .run_headless(60);
     let states: Vec<_> = world
         .query::<(&Crawler, &Animator)>()
         .iter()
@@ -369,7 +369,7 @@ fn crawlers_patrol_then_chase_on_the_navmesh_and_a_touch_hurts_once() {
         2 => teleport(ctx, vec3(-6.0, 0.0, -11.0)),
         _ => {}
     })
-    .run_headless(200, |_| {});
+    .run_headless(200);
     let hunter = world
         .query::<(&Transform, &Crawler)>()
         .iter()
@@ -404,7 +404,7 @@ fn the_pulse_stuns_close_crawlers_and_waits_for_its_cooldown() {
         3 | 4 => intent(ctx).pulse = true, // the second press is in the cooldown
         _ => {}
     })
-    .run_headless(20, |_| {});
+    .run_headless(20);
     let tally = world.resource::<Tally>().clone();
     assert_eq!((tally.pulses, tally.stuns), (1, 1), "{tally:?}");
     let stunned: Vec<f32> = world.query::<&Crawler>().iter().map(|c| c.stun).collect();
@@ -442,7 +442,7 @@ fn losing_every_heart_ends_the_run_and_try_again_starts_over() {
             intent(ctx).menu = Some(Menu::TryAgain);
         }
     })
-    .run_headless(402, |_| {});
+    .run_headless(402);
     assert_eq!(world.resource::<Tally>().losses, 1);
     // No save: trying again is a new game.
     assert_eq!(screen(&world), Screen::Playing);
@@ -472,7 +472,7 @@ fn every_shard_opens_the_gate_and_the_gate_ends_the_game() {
             _ => {}
         }
     })
-    .run_headless(40, |_| {});
+    .run_headless(40);
     assert_eq!(screen(&world), Screen::Won);
     assert_eq!(world.resource::<Tally>().shards, 6);
     let records = world.resource::<Records>().clone();
@@ -498,7 +498,7 @@ fn a_shrine_saves_and_continue_brings_the_run_back() {
         25 => intent(ctx).menu = Some(Menu::ToTitle),
         _ => {}
     })
-    .run_headless(30, |_| {});
+    .run_headless(30);
     assert_eq!(screen(&world), Screen::Title);
     assert_eq!(world.resource::<Tally>().saves, 1);
     let saved: Save = serde_json::from_slice(&std::fs::read(dir.join(SAVE_FILE)).unwrap()).unwrap();
@@ -511,7 +511,7 @@ fn a_shrine_saves_and_continue_brings_the_run_back() {
             intent(ctx).menu = Some(Menu::Continue);
         }
     })
-    .run_headless(20, |_| {});
+    .run_headless(20);
     assert_eq!(screen(&world), Screen::Playing);
     assert_eq!(*world.resource::<SaveStatus>(), SaveStatus::Loaded);
     assert_eq!(world.resource::<Run>().shards, [2, 5]);
@@ -537,7 +537,7 @@ fn a_damaged_save_is_set_aside_and_said() {
             intent(ctx).menu = Some(Menu::Continue);
         }
     })
-    .run_headless(3, |_| {});
+    .run_headless(3);
     assert_eq!(screen(&world), Screen::Title, "nothing to continue");
     assert!(matches!(world.resource::<SaveStatus>(), SaveStatus::Recovered(_)));
     assert!(world.resource::<Notice>().text.contains("damaged"));
@@ -561,7 +561,7 @@ fn a_damaged_save_is_set_aside_and_said() {
             intent(ctx).menu = Some(Menu::Continue);
         }
     })
-    .run_headless(3, |_| {});
+    .run_headless(3);
     assert_eq!(
         *world.resource::<SaveStatus>(),
         SaveStatus::Recovered("unexpected values".into())
@@ -579,7 +579,7 @@ fn quality_and_volume_settings_apply_and_persist() {
         5 => intent(ctx).menu = Some(Menu::Back),
         _ => {}
     })
-    .run_headless(6, |_| {});
+    .run_headless(6);
     assert_eq!(screen(&world), Screen::Title);
     let settings = *world.resource::<Settings>();
     assert_eq!(settings.quality, Some(2));
@@ -591,7 +591,7 @@ fn quality_and_volume_settings_apply_and_persist() {
     Game::new("settings again", 64, 64)
         .data_dir(&dir)
         .plugin(ShardGrove)
-        .run_headless(1, |ctx| {
+        .run_headless_with(1, |ctx| {
             assert_eq!(ctx.scene3d.quality(), Some(GraphicsQuality::High));
             assert_eq!(quality_name(ctx), "High");
         });
@@ -603,7 +603,7 @@ fn without_a_choice_the_quality_is_the_recommended_one() {
     Game::new("quality", 64, 64)
         .data_dir(&dir)
         .plugin(ShardGrove)
-        .run_headless(1, |ctx| {
+        .run_headless_with(1, |ctx| {
             // No GPU in a headless run: the middle preset.
             assert_eq!(ctx.scene3d.quality(), Some(GraphicsQuality::Medium));
             assert_eq!(ctx.world.resource::<Settings>().quality, None);
@@ -642,7 +642,7 @@ fn pausing_holds_the_crawlers_and_the_warden() {
             _ => {}
         }
     })
-    .run_headless(96, |_| {});
+    .run_headless(96);
     let snapshots = snapshots.borrow();
     for (a, b) in snapshots[0].iter().zip(&snapshots[1]) {
         assert!(a.distance(*b) < 1e-3, "moved while paused: {a} -> {b}");
@@ -669,7 +669,7 @@ fn the_menus_work_with_the_keyboard() {
         .data_dir(&dir)
         .plugin(ShardGrove)
         .headless_frames(true)
-        .run_headless_scenario(scenario, |_| {});
+        .run_headless_scenario(scenario);
     report.assert_passed();
     assert_eq!(screen(&world), Screen::Playing);
 }
@@ -691,7 +691,7 @@ fn menu_buttons(dir: &Path) -> (Vec2, Vec2) {
         _ => {}
     })
     .headless_frames(true)
-    .run_headless(13, |_| {});
+    .run_headless(13);
     found.get()
 }
 
@@ -745,7 +745,7 @@ fn a_stretch_of_the_game_can_be_played_by_touch() {
             let at = warden(&mut ctx.world).map(|(_, at)| at);
             log.borrow_mut().push((ctx.time.sim_tick(), at, yaw, screen));
         })
-        .run_headless_scenario(scenario, |_| {});
+        .run_headless_scenario(scenario);
     report.assert_passed();
     let track = track.borrow();
     let at = |tick: u64| *track.iter().find(|s| s.0 == tick).expect("a tick");
@@ -783,7 +783,7 @@ fn the_menus_fade_in_and_out_and_their_buttons_ease() {
             .push((opacity, ctx.ui.is_shown(ids.title), ctx.ui.is_animating(ids.title)));
     })
     .headless_frames(true)
-    .run_headless(60, |_| {});
+    .run_headless(60);
     let seen = seen.borrow();
     // The title fades in while it already takes input, and ends opaque.
     // (The game pushes it in its first frame's late systems.)
@@ -819,7 +819,7 @@ fn the_sign_over_the_gate_is_ui_in_the_world() {
         _ => {}
     })
     .headless_frames(true)
-    .run_headless(12, |_| {});
+    .run_headless(12);
     let texts: Vec<String> = world
         .query::<(&UiPanel, &GateSign)>()
         .iter()
@@ -837,7 +837,7 @@ fn the_crawlers_hum_from_where_they_are() {
         }
     })
     .headless_frames(true)
-    .run_headless(5, |_| {});
+    .run_headless(5);
     let hums: Vec<(bool, f32)> = world
         .query::<(&AudioSource, &Crawler)>()
         .iter()
