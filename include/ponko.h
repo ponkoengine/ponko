@@ -3118,6 +3118,20 @@ typedef void (*PonkoResourceScopeFn)(struct PonkoWorld *world, void *value, void
 
 typedef uint32_t (*PonkoJsonConvertFn)(void *user, const char *json, const char **out_json);
 
+typedef struct PonkoUsable {
+  const char *text;
+  float within;
+  float hold;
+  float height;
+  bool through_walls;
+  bool enabled;
+} PonkoUsable;
+
+typedef struct PonkoUsed {
+  uint64_t by;
+  uint64_t thing;
+} PonkoUsed;
+
 typedef struct PonkoLargeTerrainDesc {
   uint32_t struct_size;
   uint32_t version;
@@ -3209,20 +3223,6 @@ typedef struct PonkoJoint {
   int32_t parent;
   struct PonkoTransform3D rest;
 } PonkoJoint;
-
-typedef struct PonkoUsable {
-  const char *text;
-  float within;
-  float hold;
-  float height;
-  bool through_walls;
-  bool enabled;
-} PonkoUsable;
-
-typedef struct PonkoUsed {
-  uint64_t by;
-  uint64_t thing;
-} PonkoUsed;
 
 typedef struct PonkoSoundEnded {
   struct PonkoPlaying playing;
@@ -8489,6 +8489,33 @@ enum PonkoStatus ponko_ctx_spawn_level_without_saved_objects(struct PonkoCtx *ct
                                                              const struct PonkoLevelOptions *options,
                                                              uint64_t *out_root);
 
+struct PonkoUsable ponko_usable_defaults(const char *text);
+
+enum PonkoStatus ponko_ctx_set_usable(struct PonkoCtx *ctx,
+                                      uint64_t entity,
+                                      const struct PonkoUsable *usable);
+
+enum PonkoStatus ponko_ctx_set_uses(struct PonkoCtx *ctx,
+                                    uint64_t entity,
+                                    const char *action,
+                                    uint32_t player,
+                                    bool prompt);
+
+enum PonkoStatus ponko_ctx_uses_look(struct PonkoCtx *ctx,
+                                     uint64_t entity,
+                                     struct PonkoVec3 direction);
+
+enum PonkoStatus ponko_ctx_uses_press(struct PonkoCtx *ctx, uint64_t entity, bool down);
+
+enum PonkoStatus ponko_ctx_uses_target(struct PonkoCtx *ctx,
+                                       uint64_t entity,
+                                       uint64_t *out_target,
+                                       float *out_held);
+
+enum PonkoStatus ponko_ctx_used(struct PonkoCtx *ctx,
+                                const struct PonkoUsed **out_used,
+                                size_t *out_count);
+
 enum PonkoStatus ponko_large_terrain_desc(struct PonkoVec2 corner,
                                           float size,
                                           uint32_t levels,
@@ -8924,33 +8951,6 @@ enum PonkoStatus ponko_ctx_look_at_joint(struct PonkoCtx *ctx,
 enum PonkoStatus ponko_ctx_draw_skeleton(struct PonkoCtx *ctx,
                                          uint64_t entity_bits,
                                          struct PonkoColor color);
-
-struct PonkoUsable ponko_usable_defaults(const char *text);
-
-enum PonkoStatus ponko_ctx_set_usable(struct PonkoCtx *ctx,
-                                      uint64_t entity,
-                                      const struct PonkoUsable *usable);
-
-enum PonkoStatus ponko_ctx_set_uses(struct PonkoCtx *ctx,
-                                    uint64_t entity,
-                                    const char *action,
-                                    uint32_t player,
-                                    bool prompt);
-
-enum PonkoStatus ponko_ctx_uses_look(struct PonkoCtx *ctx,
-                                     uint64_t entity,
-                                     struct PonkoVec3 direction);
-
-enum PonkoStatus ponko_ctx_uses_press(struct PonkoCtx *ctx, uint64_t entity, bool down);
-
-enum PonkoStatus ponko_ctx_uses_target(struct PonkoCtx *ctx,
-                                       uint64_t entity,
-                                       uint64_t *out_target,
-                                       float *out_held);
-
-enum PonkoStatus ponko_ctx_used(struct PonkoCtx *ctx,
-                                const struct PonkoUsed **out_used,
-                                size_t *out_count);
 
 enum PonkoStatus ponko_ctx_sound_state(struct PonkoCtx *ctx,
                                        struct PonkoPlaying playing,
