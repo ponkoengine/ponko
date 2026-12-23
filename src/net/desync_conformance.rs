@@ -89,7 +89,7 @@ fn identical_peers_never_report() {
     let (mut s, counters) = with_outside(3, 3, Some(&dir));
     s.run_to(300);
     assert!(s.nets.iter().all(|n| n.desync().is_none() && n.resync_count() == 0));
-    assert_eq!(s.states(), [NetState::Running; 3]);
+    assert_eq!(s.states(), [LockstepState::Running; 3]);
     assert!(!dir.exists(), "no report");
     assert_ne!(*counters[1].lock().unwrap(), 0, "the counter ran");
 }
@@ -118,7 +118,7 @@ fn a_diverged_outside_state_is_caught_within_the_interval_and_named() {
     assert!(s.nets[2].desync().is_none(), "the third player is in step");
     assert_eq!(
         s.states(),
-        [NetState::Running; 3],
+        [LockstepState::Running; 3],
         "reported, not fatal, without resyncs"
     );
 }
@@ -171,7 +171,7 @@ fn a_resync_brings_the_outside_state_back_in_step() {
     let from = s.nets[1].join_stats().expect("the resync's").tick;
     s.run_to(s.ticks[0] + 6 * EVERY);
     assert_in_step_from(&s, 1, from);
-    assert_eq!(s.states(), [NetState::Running; 3], "nobody left");
+    assert_eq!(s.states(), [LockstepState::Running; 3], "nobody left");
     assert_eq!(s.nets[1].player(), player, "the same slot");
     assert!(
         s.nets.iter().all(|n| n.desync().is_none()),
@@ -213,7 +213,7 @@ fn a_world_only_game_resyncs_through_the_world_save_under_loss() {
     let from = s.nets[1].join_stats().expect("the resync's").tick;
     s.run_to(s.ticks[0] + 6 * EVERY);
     assert_in_step_from(&s, 1, from);
-    assert_eq!(s.states(), [NetState::Running; 2]);
+    assert_eq!(s.states(), [LockstepState::Running; 2]);
 }
 
 #[test]
@@ -232,18 +232,18 @@ fn a_player_desyncing_past_the_limit_is_dropped() {
     // Again: one resync is all it gets.
     *counters[1].lock().unwrap() += 1;
     for _ in 0..2000 {
-        if s.nets[1].state() == NetState::Lost {
+        if s.nets[1].state() == LockstepState::Lost {
             break;
         }
         s.step(1);
     }
-    assert_eq!(s.nets[1].state(), NetState::Lost);
+    assert_eq!(s.nets[1].state(), LockstepState::Lost);
     let error = s.nets[1].error().expect("a reason");
     assert!(error.contains("desynced again"), "{error}");
     let before = s.ticks[0];
     s.step(100);
     assert!(s.ticks[0] > before + 50, "the host goes on");
-    assert_eq!(s.nets[2].state(), NetState::Running);
+    assert_eq!(s.nets[2].state(), LockstepState::Running);
     assert!(!s.nets[0].is_present(1), "the slot is vacant");
     assert!(s.nets[2].desync().is_none());
 }

@@ -37,7 +37,7 @@ What the versions cover:
 | `ponko_unity` | Its Rust API. The files it writes (the imported scenes, meshes and materials) are not a stable format: re-import after upgrading. |
 
 Enums and structs that will grow are `#[non_exhaustive]` (`ErrorKind`, `Key`,
-`MouseButton`, `GamepadButton`, `NetState`, `BodyKind`, the render
+`MouseButton`, `GamepadButton`, `LockstepState`, `BodyKind`, the render
 descriptors and settings, ...): matches need a `_` arm and such structs are
 built through their constructors or `Default`, so new variants and fields
 can arrive in a patch release.
@@ -98,6 +98,14 @@ Today they are:
   `ponko_net_messages_rtc_host`, `_join` and `_peer`.
 - The threaded web build ("Threads on the web"): `Game::web_threads` and
   `ponko::web::threads`.
+- Rollback (the guide's "Rollback"): `ponko::net::Rollback`, `GameRollback`
+  and their types, `ctx.net.start_rollback` and the calls around it, and
+  `ponko_ctx_rollback_*`.
+- What replication is built from ("Parts for your own protocol"):
+  `ponko::net::parts` and its C functions (`ponko_prediction_*`,
+  `ponko_input_queue_*`, `ponko_snapshot_stream_*`, `ponko_interest_*`,
+  `ponko_authority_*`, `ponko_latest_wins_*`, `ponko_seq_*`,
+  `ponko_stamp_newer`).
 - Hot patching (the `hotpatch` feature) has no API of its own, and VR and
   XR is a report and an offscreen prototype, with no public API.
 
@@ -353,7 +361,7 @@ today, run by run.
 Not covered by the versions, and allowed to change in any release:
 
 - `#[doc(hidden)]` items, among them `ponko::__ffi` (the engine internals that
-  `ponko_ffi` builds on), test helpers such as `Net::loopback_lossy`, and
+  `ponko_ffi` builds on), test helpers such as `Lockstep::loopback_lossy`, and
   macro internals.
 - The `bench-internals` cargo feature and what it turns on (benchmark
   drivers for `crates/ponko_bench`, which is not published).
@@ -553,7 +561,7 @@ Rust.
 **Wrapped** (`steamworks`, `taffy`). Ponko's stable API names only Ponko's
 types. For Steam those are `SteamClient` (started with
 `SteamClient::init_app`), `SteamLobbyId`, `SteamUserId`, `SteamLobby` and
-`SteamLobbyVisibility`, taken and returned by `Net::steam_*`,
+`SteamLobbyVisibility`, taken and returned by `Lockstep::steam_*`,
 `NetMessages::steam_*` and the invite helpers; ids pass to and from the raw
 crate as `u64` (`from_raw`, `raw`), or with the unstable `From` conversions
 (see [Unstable](#unstable)). The raw crate stays reachable at an

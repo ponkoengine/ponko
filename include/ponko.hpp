@@ -2327,6 +2327,7 @@ public:
 
 /// Settings for ctx::rollback_start for player `player` of `players`: 2 ticks of input delay, rollbacks of
 /// up to 8 ticks, world hashes compared every 60 ticks. Change the fields before starting.
+/// Unstable: experimental (the guide's "Rollback"); may change in any release.
 inline PonkoRollbackConfig rollback_config(std::uint32_t players, std::uint32_t player) noexcept {
     return ponko_rollback_config_default(players, player);
 }
@@ -3729,6 +3730,7 @@ template<class State, class Input> class prediction {
     }
 public:
     /// Predicting from `initial`, keeping up to `capacity` unconfirmed inputs (0: 256; at most 32768).
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     explicit prediction(const State& initial, std::size_t capacity = 0) {
         detail::check(ponko_prediction_new(&initial, sizeof(State), sizeof(Input), capacity, &raw_));
     }
@@ -3743,6 +3745,7 @@ public:
     prediction& operator=(const prediction&) = delete;
     ///@}
     /// Runs one tick: `step` applies `input` to the predicted state; returns the input's sequence number.
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     template<class Step> std::uint16_t predict(const Input& input, Step&& step) {
         using S = std::remove_reference_t<Step>;
         call<S> c{&step, nullptr};
@@ -3751,6 +3754,7 @@ public:
         return seq;
     }
     /// Takes the server's `state` after input `ack`; replays the newer inputs with `step` if it differs.
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     template<class Step> reconciled<State> reconcile(std::uint16_t ack, const State& state, Step&& step) {
         using S = std::remove_reference_t<Step>;
         call<S> c{&step, nullptr};
@@ -3764,13 +3768,17 @@ public:
         return out;
     }
     /// The predicted state after the newest input.
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     State state() const { State s{}; detail::check(ponko_prediction_state(raw_, &s)); return s; }
     /// The predicted state one tick earlier, to blend from.
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     State previous() const { State s{}; detail::check(ponko_prediction_previous(raw_, &s)); return s; }
     /// Sets the predicted state outright and forgets the unconfirmed inputs.
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     void reset(const State& s) { detail::check(ponko_prediction_reset(raw_, &s)); }
     /// Copies up to `capacity` unconfirmed inputs, oldest first, with their sequence numbers (either array
     /// may be null); returns how many there are. Allocates nothing.
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     std::size_t unacked(std::uint16_t* seqs, Input* inputs, std::size_t capacity) const {
         std::size_t n = 0;
         detail::check(ponko_prediction_unacked(raw_, seqs, inputs, capacity, &n));
@@ -3788,6 +3796,7 @@ public:
         return out;
     }
     /// The newest input the server confirmed, once one was.
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     std::optional<std::uint16_t> acked() const {
         bool has = false;
         std::uint16_t ack = 0;
@@ -3795,8 +3804,10 @@ public:
         return has ? std::optional<std::uint16_t>(ack) : std::nullopt;
     }
     /// The sequence number the next predict() gives.
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     std::uint16_t next_seq() const { std::uint16_t s = 0; detail::check(ponko_prediction_next_seq(raw_, &s)); return s; }
     /// What it did so far.
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     PonkoPredictionStats stats() const { PonkoPredictionStats s{}; detail::check(ponko_prediction_stats(raw_, &s)); return s; }
     /// The C prediction, for the C API. Owned by this object.
     PonkoPrediction* raw() const noexcept { return raw_; }
@@ -3810,6 +3821,7 @@ template<class Input> class input_queue {
     PonkoInputQueue* raw_ = nullptr;
 public:
     /// An empty queue holding up to `capacity` inputs (0: 256; at most 32768).
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     explicit input_queue(std::size_t capacity = 0) { detail::check(ponko_input_queue_new(sizeof(Input), capacity, &raw_)); }
     ~input_queue() { ponko_input_queue_free(raw_); }
     /// Takes `o`'s queue; `o` is left empty.
@@ -3822,12 +3834,14 @@ public:
     input_queue& operator=(const input_queue&) = delete;
     ///@}
     /// Queues input `seq`: PONKO_INPUT_ADDED, or why it was dropped.
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     PonkoInputPush push(std::uint16_t seq, const Input& input) {
         std::uint32_t r = 0;
         detail::check(ponko_input_queue_push(raw_, seq, &input, &r));
         return static_cast<PonkoInputPush>(r);
     }
     /// Takes the oldest queued input and its sequence number.
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     std::optional<std::pair<std::uint16_t, Input>> pop() {
         bool found = false;
         std::uint16_t seq = 0;
@@ -3837,6 +3851,7 @@ public:
         return std::make_pair(seq, input);
     }
     /// The number of the last input taken: answer the client with it and your state.
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     std::optional<std::uint16_t> ack() const {
         bool has = false;
         std::uint16_t a = 0;
@@ -3990,6 +4005,8 @@ public:
     void disconnect(std::uint64_t peer) { detail::check(ponko_net_messages_disconnect(raw_, peer)); }
     /// Traffic counters since the endpoint opened.
     message_stats stats() const { message_stats s{}; detail::check(ponko_net_messages_stats(raw_, &s)); return s; }
+    /// How many datagrams couldn't be sent so far (Rust `MessageStats::send_errors`): each counts as lost.
+    std::uint64_t send_errors() const { std::uint64_t n = 0; detail::check(ponko_net_messages_send_errors(raw_, &n)); return n; }
 };
 
 /// Why a lobby server refused a request (Rust `LobbyError`).
@@ -4110,13 +4127,16 @@ public:
 
 /// Is `a` newer than `b` among 16-bit sequence numbers that wrap around
 /// (Rust `seq_newer`)? Equal numbers are not newer.
+/// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
 inline bool seq_newer(std::uint16_t a, std::uint16_t b) { return ponko_seq_newer(a, b); }
 /// How far `a` is ahead of `b` among wrapping 16-bit sequence numbers;
 /// negative when behind.
+/// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
 inline std::int16_t seq_diff(std::uint16_t a, std::uint16_t b) { return ponko_seq_diff(a, b); }
 /// A state update's authority epoch and wrapping sequence number (Rust `UpdateStamp`).
 using update_stamp = PonkoUpdateStamp;
 /// Is stamp `a` newer than `b`: a newer epoch, or the same epoch and a newer sequence?
+/// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
 inline bool stamp_newer(update_stamp a, update_stamp b) { return ponko_stamp_newer(a, b); }
 
 /// How an update compares with an authority record (Rust `AuthorityCheck`).
@@ -4133,22 +4153,26 @@ class authority {
     PonkoAuthority a_;
 public:
     /// An entity owned by peer `owner`, epoch 0 (Rust `Authority::new`).
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     explicit authority(std::uint64_t owner) : a_(ponko_authority_new(owner)) {}
     /// The peer that owns the entity now.
     std::uint64_t owner() const noexcept { return a_.owner; }
     /// How many handoffs it went through (wraps at 65536).
     std::uint16_t epoch() const noexcept { return a_.epoch; }
     /// Gives the entity to `new_owner`; returns the new epoch to announce reliably.
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     std::uint16_t handoff(std::uint64_t new_owner) {
         std::uint16_t epoch = 0; detail::check(ponko_authority_handoff(&a_, new_owner, &epoch)); return epoch;
     }
     /// Applies a handoff announced by another peer; true if it changed the
     /// record. Older epochs are ignored; the same epoch with another owner is
     /// a race that the lower owner id wins.
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     bool adopt(std::uint64_t new_owner, std::uint16_t epoch) {
         bool changed = false; detail::check(ponko_authority_adopt(&a_, new_owner, epoch, &changed)); return changed;
     }
     /// Judges an update from peer `from` stamped with `epoch`.
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     authority_check check(std::uint64_t from, std::uint16_t epoch) const {
         PonkoAuthorityCheck c{}; detail::check(ponko_authority_check(&a_, from, epoch, &c)); return static_cast<authority_check>(c);
     }
@@ -4156,10 +4180,12 @@ public:
 
 /// "Latest wins per entity" for unreliable state updates (Rust `LatestWins`):
 /// accepts an update only if it is newer than all accepted before for that key.
+/// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
 class latest_wins {
     PonkoLatestWins* raw_ = ponko_latest_wins_new();
 public:
     /// An empty record.
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     latest_wins() = default;
     ~latest_wins() { ponko_latest_wins_free(raw_); }
     /// Takes `o`'s record; `o` is left empty.
@@ -4172,16 +4198,20 @@ public:
     latest_wins& operator=(const latest_wins&) = delete;
     ///@}
     /// True if the update should be applied, false if it should be dropped.
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     bool accept(std::uint64_t key, update_stamp stamp) {
         bool ok = false; detail::check(ponko_latest_wins_accept(raw_, key, stamp, &ok)); return ok;
     }
     /// For streams without epochs.
     bool accept(std::uint64_t key, std::uint16_t seq) { return accept(key, update_stamp{0, seq}); }
     /// The entity is gone: its next update is accepted.
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     void forget(std::uint64_t key) { detail::check(ponko_latest_wins_forget(raw_, key)); }
     /// Forgets every key.
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     void clear() { detail::check(ponko_latest_wins_clear(raw_)); }
     /// How many keys it remembers.
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     std::size_t size() const { return ponko_latest_wins_len(raw_); }
 };
 
@@ -4220,6 +4250,7 @@ class snapshot_stream {
 public:
     /// An empty stream with `config` (snapshot_defaults() if left out). Throws ponko::error if the config is
     /// invalid (negative delay, zero capacity).
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     explicit snapshot_stream(const snapshot_config& config = ponko_snapshot_config_default()) {
         detail::check(ponko_snapshot_stream_new(&config, &raw_));
     }
@@ -4235,11 +4266,13 @@ public:
     ///@}
     /// Stores a snapshot stamped `remote_time` (sender's clock, seconds) that
     /// arrived at `local_now` (your clock, seconds). Any order, duplicates fine.
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     snapshot_push push(double remote_time, double local_now, const pose& p) {
         PonkoSnapshotPush r{}; detail::check(ponko_snapshot_stream_push(raw_, remote_time, local_now, &p, &r));
         return static_cast<snapshot_push>(r);
     }
     /// The pose to show at your time `now`; std::nullopt until the first snapshot.
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     std::optional<snapshot_sample> sample(double now) const {
         PonkoPose p{}; PonkoSnapshotState st{}; bool found = false;
         detail::check(ponko_snapshot_stream_sample(raw_, now, &p, &st, &found));
@@ -4247,14 +4280,19 @@ public:
         return snapshot_sample{p, static_cast<snapshot_state>(st)};
     }
     /// How far in the past to show the entity, in seconds.
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     void set_delay(double seconds) { detail::check(ponko_snapshot_stream_set_delay(raw_, seconds)); }
     /// Forgets the snapshots, keeping the clock estimate: a teleport or respawn.
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     void clear() { detail::check(ponko_snapshot_stream_clear(raw_)); }
     /// Forgets snapshots and clock estimate: a new connection.
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     void reset() { detail::check(ponko_snapshot_stream_reset(raw_)); }
     /// How many snapshots it holds.
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     std::size_t size() const { return ponko_snapshot_stream_len(raw_); }
     /// Your time minus the sender's, once a snapshot arrived.
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     std::optional<double> clock_offset() const {
         double o = 0; bool known = false; detail::check(ponko_snapshot_stream_clock_offset(raw_, &o, &known));
         return known ? std::optional<double>(o) : std::nullopt;
@@ -4288,6 +4326,7 @@ public:
     /// A manager with `config` (interest_defaults() if left out). Throws ponko::error if the rings are
     /// invalid: radii not positive and increasing, an `every` of 0, or a hysteresis not below the first
     /// radius.
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     explicit interest(const interest_config& config = ponko_interest_config_default()) {
         detail::check(ponko_interest_new(&config, &raw_));
     }
@@ -4303,11 +4342,13 @@ public:
     ///@}
     /// Recomputes every peer's interest for send tick `tick`. Peers without a
     /// viewer are forgotten and their entities reported as left.
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     void update(std::uint64_t tick, const std::vector<interest_viewer>& viewers, const std::vector<interest_entity>& entities) {
         detail::check(ponko_interest_update(raw_, tick, viewers.data(), viewers.size(), entities.data(), entities.size()));
     }
     /// Everything `peer` is interested in as of the last update; `send` marks
     /// what to send on this tick.
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     std::vector<interest_entry> entries(std::uint64_t peer) const {
         std::size_t n = 0; detail::check(ponko_interest_entries(raw_, peer, nullptr, 0, &n));
         std::vector<interest_entry> out(n);
@@ -4315,6 +4356,7 @@ public:
         return out;
     }
     /// Entities that entered or left a peer's interest in the last update.
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     std::vector<interest_change> changes() const {
         std::size_t n = 0; detail::check(ponko_interest_changes(raw_, nullptr, 0, &n));
         std::vector<interest_change> out(n);
@@ -4322,6 +4364,7 @@ public:
         return out;
     }
     /// A peer disconnected: forget it, without reporting its entities as left.
+    /// Unstable: experimental (the guide's "Parts for your own protocol"); may change in any release.
     void remove_peer(std::uint64_t peer) { detail::check(ponko_interest_remove_peer(raw_, peer)); }
 };
 
@@ -7841,7 +7884,7 @@ public:
     std::uint32_t player() const { std::uint32_t p = 0, n = 0; detail::check(ponko_ctx_net_player(raw_, &p, &n)); return p; }
     /// How many players the session has (1 offline).
     std::uint32_t players() const { std::uint32_t p = 0, n = 0; detail::check(ponko_ctx_net_player(raw_, &p, &n)); return n; }
-    /// Where the lockstep session is (Rust `NetState`): offline, waiting, playing, ...
+    /// Where the lockstep session is (Rust `LockstepState`): offline, waiting, playing, ...
     PonkoNetState net_state() const { std::uint32_t s = 0; detail::check(ponko_ctx_net_state(raw_, &s)); return static_cast<PonkoNetState>(s); }
     /// Whether the players' worlds stopped matching (details on stderr).
     bool desynced() const {
@@ -7867,11 +7910,13 @@ public:
         return value;
     }
     // Rollback for the whole game (Rust GameRollback): see ponko_ctx_rollback_start.
+    /// Unstable: experimental (the guide's "Rollback"); may change in any release.
     /// Starts a rollback session in setup or a frame system: every simulation tick runs through it from
     /// the next one on, and a late input that differs from the prediction loads the state before it and
     /// runs the simulation systems again. Start `config` from ponko_rollback_config_default(players, player).
     void rollback_start(const PonkoRollbackConfig& config) { detail::check(ponko_ctx_rollback_start(raw_, &config)); }
     /// Stops the session; ticks run as before. Returns false if none ran.
+    /// Unstable: experimental (the guide's "Rollback"); may change in any release.
     bool rollback_stop() {
         const PonkoStatus status = ponko_ctx_rollback_stop(raw_);
         if (status == PONKO_NOT_FOUND) return false;
@@ -7880,11 +7925,13 @@ public:
     }
     /// This player's input for the next tick that runs (a plain struct of at most
     /// PONKO_ROLLBACK_INPUT_MAX bytes). It stays until set again.
+    /// Unstable: experimental (the guide's "Rollback"); may change in any release.
     template<class T> void rollback_set_input(const T& input) {
         static_assert(detail::pod<T> && sizeof(T) <= PONKO_ROLLBACK_INPUT_MAX, "rollback inputs are plain structs of at most 32 bytes");
         detail::check(ponko_ctx_rollback_set_input(raw_, &input, sizeof(T)));
     }
     /// In a simulation system: `player`'s input for this tick (zeros before their first one).
+    /// Unstable: experimental (the guide's "Rollback"); may change in any release.
     template<class T> T rollback_input(std::uint32_t player) const {
         static_assert(detail::pod<T> && sizeof(T) <= PONKO_ROLLBACK_INPUT_MAX, "rollback inputs are plain structs of at most 32 bytes");
         T value{};
@@ -7892,6 +7939,7 @@ public:
         return value;
     }
     /// The packet to send to every other peer this frame, valid until the next rollback call.
+    /// Unstable: experimental (the guide's "Rollback"); may change in any release.
     std::pair<const std::uint8_t*, std::size_t> rollback_packet() {
         const std::uint8_t* data = nullptr;
         std::size_t size = 0;
@@ -7899,20 +7947,24 @@ public:
         return {data, size};
     }
     /// Takes a packet from another peer; false if it isn't one of this session's.
+    /// Unstable: experimental (the guide's "Rollback"); may change in any release.
     bool rollback_receive(const void* data, std::size_t size) {
         bool accepted = false;
         detail::check(ponko_ctx_rollback_receive(raw_, data, size, &accepted));
         return accepted;
     }
     /// Whether this tick runs again after a rollback: skip one-shot effects (sounds are dropped already).
+    /// Unstable: experimental (the guide's "Rollback"); may change in any release.
     bool rollback_resimulating() const { bool again = false; detail::check(ponko_ctx_rollback_resimulating(raw_, &again)); return again; }
     /// The next tick the session runs, counted from its start.
+    /// Unstable: experimental (the guide's "Rollback"); may change in any release.
     std::uint64_t rollback_frame() const {
         std::uint64_t frame = 0, confirmed = 0; bool has = false;
         detail::check(ponko_ctx_rollback_frames(raw_, &frame, &has, &confirmed));
         return frame;
     }
     /// The last tick every player's input is in for; none before the first.
+    /// Unstable: experimental (the guide's "Rollback"); may change in any release.
     std::optional<std::uint64_t> rollback_confirmed_frame() const {
         std::uint64_t frame = 0, confirmed = 0; bool has = false;
         detail::check(ponko_ctx_rollback_frames(raw_, &frame, &has, &confirmed));
@@ -7920,8 +7972,10 @@ public:
         return confirmed;
     }
     /// What the session did so far: ticks, rollbacks, ticks run again, stalls, bytes.
+    /// Unstable: experimental (the guide's "Rollback"); may change in any release.
     PonkoRollbackStats rollback_stats() const { PonkoRollbackStats s{}; detail::check(ponko_ctx_rollback_stats(raw_, &s)); return s; }
     /// Whether two peers' worlds stopped matching (compared every config.checksum_every ticks).
+    /// Unstable: experimental (the guide's "Rollback"); may change in any release.
     bool rollback_desynced() const {
         bool found = false; std::uint64_t frame = 0; std::uint32_t player = 0;
         detail::check(ponko_ctx_rollback_desync(raw_, &found, &frame, &player));
@@ -7947,6 +8001,9 @@ public:
     void replicate(entity e, const PonkoReplicated& how = ponko_replicated_default()) {
         detail::check(ponko_ctx_replicate(raw_, e, &how));
     }
+    /// The fastest client the server takes, in ticks a second (Rust `Replication::max_client_hz`). The default
+    /// follows the tick rate. After replication(), in setup.
+    void replication_max_client_hz(double hz) { detail::check(ponko_ctx_replication_max_client_hz(raw_, hz)); }
     /// This side (server or client), whether it joined, its peer id, the newest server tick.
     PonkoReplicationStatus replication_status() const {
         PonkoReplicationStatus s{}; detail::check(ponko_ctx_replication_status(raw_, &s)); return s;
@@ -8593,10 +8650,9 @@ public:
     }
     // Scenes and prefabs: worlds and entities kept as JSON under assets/.
     /// Replaces the world with the scene in assets/`path`; ids are kept.
+    /// In a lockstep session call it from a sim system or setup, which every
+    /// peer runs; it throws from a frame system there.
     void load_scene(const char* path) { detail::check(ponko_ctx_load_scene(raw_, path)); }
-    /// load_scene, named for a lockstep game: call it from a sim system or
-    /// setup, which every peer runs. Both throw from a frame system in a session.
-    void load_scene_lockstep(const char* path) { detail::check(ponko_ctx_load_scene_lockstep(raw_, path)); }
     /// Saves the world as a scene in assets/`path`.
     void save_scene(const char* path) { detail::check(ponko_ctx_save_scene(raw_, path)); }
     /// Spawns the prefab in assets/`path` with its position at `at`.

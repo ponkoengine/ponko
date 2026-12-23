@@ -127,7 +127,7 @@ impl InterestConfig {
 /// by its nearest.
 /// ```
 /// use ponko::prelude::*;
-/// let v = ponko::net::InterestViewer { peer: ponko::net::PeerId::HOST, position: Vec3::ZERO };
+/// let v = ponko::net::parts::InterestViewer { peer: ponko::net::PeerId::HOST, position: Vec3::ZERO };
 /// assert_eq!(v.peer, ponko::net::PeerId::HOST);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -142,7 +142,7 @@ pub struct InterestViewer {
 /// network id), unique within one update.
 /// ```
 /// use ponko::prelude::*;
-/// let e = ponko::net::InterestEntity { id: 7, position: vec3(1.0, 2.0, 3.0) };
+/// let e = ponko::net::parts::InterestEntity { id: 7, position: vec3(1.0, 2.0, 3.0) };
 /// assert_eq!(e.id, 7);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -155,7 +155,7 @@ pub struct InterestEntity {
 
 /// One entity a peer is interested in, from [`Interest::entries`].
 /// ```
-/// let e = ponko::net::InterestEntry { entity: 1, tier: 0, distance: 3.0, send: true };
+/// let e = ponko::net::parts::InterestEntry { entity: 1, tier: 0, distance: 3.0, send: true };
 /// assert!(e.send);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -173,7 +173,7 @@ pub struct InterestEntry {
 
 /// Whether an entity entered or left a peer's interest.
 /// ```
-/// assert_ne!(ponko::net::InterestChangeKind::Entered, ponko::net::InterestChangeKind::Left);
+/// assert_ne!(ponko::net::parts::InterestChangeKind::Entered, ponko::net::parts::InterestChangeKind::Left);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InterestChangeKind {
@@ -188,7 +188,7 @@ pub enum InterestChangeKind {
 /// [`Interest::changes`].
 /// ```
 /// use ponko::prelude::*;
-/// let c = ponko::net::InterestChange { peer: ponko::net::PeerId::HOST, entity: 3, kind: ponko::net::InterestChangeKind::Left };
+/// let c = ponko::net::parts::InterestChange { peer: ponko::net::PeerId::HOST, entity: 3, kind: ponko::net::parts::InterestChangeKind::Left };
 /// assert_eq!(c.entity, 3);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -220,13 +220,13 @@ struct PeerState {
 ///
 /// ```
 /// use ponko::prelude::*;
-/// let mut interest = ponko::net::Interest::new(ponko::net::InterestConfig::default());
+/// let mut interest = ponko::net::parts::Interest::new(ponko::net::InterestConfig::default());
 /// let me = ponko::net::PeerId::HOST;
-/// let viewers = [ponko::net::InterestViewer { peer: me, position: Vec3::ZERO }];
+/// let viewers = [ponko::net::parts::InterestViewer { peer: me, position: Vec3::ZERO }];
 /// let world = [
-///     ponko::net::InterestEntity { id: 1, position: vec3(10.0, 0.0, 0.0) },  // near
-///     ponko::net::InterestEntity { id: 2, position: vec3(100.0, 0.0, 0.0) }, // mid
-///     ponko::net::InterestEntity { id: 3, position: vec3(900.0, 0.0, 0.0) }, // far: never
+///     ponko::net::parts::InterestEntity { id: 1, position: vec3(10.0, 0.0, 0.0) },  // near
+///     ponko::net::parts::InterestEntity { id: 2, position: vec3(100.0, 0.0, 0.0) }, // mid
+///     ponko::net::parts::InterestEntity { id: 3, position: vec3(900.0, 0.0, 0.0) }, // far: never
 /// ];
 /// interest.update(0, &viewers, &world);
 /// let ids: Vec<_> = interest.entries(me).iter().map(|e| (e.entity, e.tier)).collect();
@@ -272,7 +272,7 @@ impl Interest {
     /// of 0, or a hysteresis that is negative or not below the first radius.
     ///
     /// ```
-    /// let interest = ponko::net::Interest::new(Default::default());
+    /// let interest = ponko::net::parts::Interest::new(Default::default());
     /// assert_eq!(interest.config().tiers.len(), 2);
     /// ```
     pub fn new(config: InterestConfig) -> Self {
@@ -294,7 +294,7 @@ impl Interest {
 
     /// The settings it was made with.
     /// ```
-    /// assert_eq!(ponko::net::Interest::new(Default::default()).config().hysteresis, 5.0);
+    /// assert_eq!(ponko::net::parts::Interest::new(Default::default()).config().hysteresis, 5.0);
     /// ```
     pub fn config(&self) -> &InterestConfig {
         &self.config
@@ -338,9 +338,9 @@ impl Interest {
     /// going).
     /// ```
     /// use ponko::prelude::*;
-    /// let mut i = ponko::net::Interest::new(Default::default());
-    /// let v = [ponko::net::InterestViewer { peer: ponko::net::PeerId::HOST, position: Vec3::ZERO }];
-    /// let e = [ponko::net::InterestEntity { id: 1, position: vec3(5.0, 0.0, 0.0) }];
+    /// let mut i = ponko::net::parts::Interest::new(Default::default());
+    /// let v = [ponko::net::parts::InterestViewer { peer: ponko::net::PeerId::HOST, position: Vec3::ZERO }];
+    /// let e = [ponko::net::parts::InterestEntity { id: 1, position: vec3(5.0, 0.0, 0.0) }];
     /// i.update(0, &v, &e);
     /// assert_eq!(i.entries(ponko::net::PeerId::HOST).len(), 1);
     /// i.update(1, &[], &e); // nobody is looking: forgotten
@@ -472,7 +472,7 @@ impl Interest {
     /// Everything `peer` is interested in as of the last update, nearest ring
     /// first within the order the entities were given. Empty for unknown peers.
     /// ```
-    /// assert!(ponko::net::Interest::new(Default::default()).entries(ponko::net::PeerId::HOST).is_empty());
+    /// assert!(ponko::net::parts::Interest::new(Default::default()).entries(ponko::net::PeerId::HOST).is_empty());
     /// ```
     pub fn entries(&self, peer: PeerId) -> &[InterestEntry] {
         self.peers.get(&peer).map_or(&[], |s| &s.entries)
@@ -481,9 +481,9 @@ impl Interest {
     /// What to send `peer` this tick: its entries with `send` set.
     /// ```
     /// use ponko::prelude::*;
-    /// let mut i = ponko::net::Interest::new(Default::default());
-    /// let v = [ponko::net::InterestViewer { peer: ponko::net::PeerId::HOST, position: Vec3::ZERO }];
-    /// let e = [ponko::net::InterestEntity { id: 1, position: vec3(5.0, 0.0, 0.0) }];
+    /// let mut i = ponko::net::parts::Interest::new(Default::default());
+    /// let v = [ponko::net::parts::InterestViewer { peer: ponko::net::PeerId::HOST, position: Vec3::ZERO }];
+    /// let e = [ponko::net::parts::InterestEntity { id: 1, position: vec3(5.0, 0.0, 0.0) }];
     /// i.update(0, &v, &e);
     /// assert_eq!(i.due(ponko::net::PeerId::HOST).count(), 1);
     /// ```
@@ -495,7 +495,7 @@ impl Interest {
     /// first for each peer (in id order) those that entered, in the order
     /// given, then those that left, by id.
     /// ```
-    /// assert!(ponko::net::Interest::new(Default::default()).changes().is_empty());
+    /// assert!(ponko::net::parts::Interest::new(Default::default()).changes().is_empty());
     /// ```
     pub fn changes(&self) -> &[InterestChange] {
         &self.changes
@@ -503,7 +503,7 @@ impl Interest {
 
     /// Peers with a viewer in the last update.
     /// ```
-    /// assert_eq!(ponko::net::Interest::new(Default::default()).peers().count(), 0);
+    /// assert_eq!(ponko::net::parts::Interest::new(Default::default()).peers().count(), 0);
     /// ```
     pub fn peers(&self) -> impl Iterator<Item = PeerId> + '_ {
         self.peers.keys().copied()
@@ -512,7 +512,7 @@ impl Interest {
     /// Forgets a peer (it disconnected) without reporting its entities as
     /// left. Unknown peers are ignored.
     /// ```
-    /// let mut i = ponko::net::Interest::new(Default::default());
+    /// let mut i = ponko::net::parts::Interest::new(Default::default());
     /// i.remove_peer(ponko::net::PeerId::HOST);
     /// ```
     pub fn remove_peer(&mut self, peer: PeerId) {

@@ -210,6 +210,7 @@ pub(crate) fn animate(ctx: &mut Ctx, dt: f32) {
         });
 }
 
+/// # Loading Aseprite files
 impl Graphics {
     /// Loads an Aseprite JSON Array export and packs its PNG frames into one
     /// atlas. With `split_layers`, export using `--split-layers` and

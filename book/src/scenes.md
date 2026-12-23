@@ -113,8 +113,10 @@ returns the root; the root gets `PrefabParts`, the list of the others, and
   bodies, a `SkinOf` or `AttachToJoint` skin target, or your own component
   holding an `Entity`. Every spawn gives the parts new ids, and every value
   typed `Entity` that names an entity of the prefab names the new copy.
-  Plain numbers are left alone, and ids that aren't in the file stay as
-  written.
+  Plain numbers are left alone. A reference to an entity outside the prefab
+  can't be found again from a copy: `save_prefab` prints which component and
+  field it is, and in every copy it names `Entity::NOBODY`, which is never
+  alive. Set it after spawning.
 - **Saving.** `save_prefab` on a root saves the tree: its `PrefabParts`
   and everything attached to them (`Attached`, `SkinOf`, `AttachToJoint`,
   and 3D joints between two of them), transforms made relative to the
@@ -201,7 +203,7 @@ did load before the failure stay cached.
 
 ### Loading scenes in lockstep
 
-In a [lockstep session](networking.md) every peer runs the same
+In a [lockstep session](lockstep.md) every peer runs the same
 simulation, so a load must happen on every peer at the same tick. Two
 places guarantee that: setup, which every peer runs before the first tick,
 and simulation systems, which every peer runs at the same ticks from the

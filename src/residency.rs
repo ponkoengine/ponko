@@ -397,6 +397,7 @@ impl Residency {
     }
 }
 
+/// # Budgets and diagnostics: memory for loaded assets
 impl crate::gfx::Graphics {
     /// Sets the byte budget for resident assets of `kind`; `None` (the
     /// default) for no limit. A lower budget evicts what it can at the start
@@ -449,6 +450,7 @@ impl crate::gfx::Graphics {
     }
 }
 
+/// # Budgets and diagnostics: what is resident
 impl crate::gfx::Graphics {
     /// The budget, usage and eviction counters of `kind`.
     #[must_use]

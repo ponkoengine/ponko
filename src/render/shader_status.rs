@@ -170,6 +170,7 @@ impl ShaderStatus {
     }
 }
 
+/// # Budgets and diagnostics: shaders
 impl Graphics {
     /// What happened to each of the game's shaders (sprite shaders, and
     /// with the `3d` feature material shaders, screen effects and compute

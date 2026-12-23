@@ -1168,6 +1168,7 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// # Baked lighting
 impl crate::gfx::Graphics {
     /// Draws with `baked` lighting from now on (`None`: without any).
     /// Models with a [`Lightmapped`] component take their indirect light

@@ -205,8 +205,8 @@ impl Ctx {
 
     fn session_active(&self) -> bool {
         matches!(
-            self.net.state(),
-            crate::net::NetState::Connecting | crate::net::NetState::Running
+            self.net.lockstep.state(),
+            crate::net::LockstepState::Connecting | crate::net::LockstepState::Running
         )
     }
 
@@ -498,7 +498,9 @@ impl Ctx {
             entities.push(e);
         }
         including.pop();
-        Entity::with_remap(&map, || {
+        // An id the file doesn't hold names nobody: in this world it may be
+        // some unrelated entity's.
+        Entity::with_remap_only(&map, || {
             for (entry, &e) in file.entries.iter().zip(&entities) {
                 for (name, value) in &entry.components {
                     self.world
@@ -1174,8 +1176,8 @@ mod lockstep_tests {
     use serde_json::json;
 
     use crate::net::Desync;
-    use crate::net::Net;
-    use crate::net::NetState;
+    use crate::net::Lockstep;
+    use crate::net::LockstepState;
     use crate::{ctx::Ctx, game::Game, reflect::WorldReflect};
     use ponko_ecs::{Component, World};
 
@@ -1253,7 +1255,7 @@ mod lockstep_tests {
         tick: fn(&mut Ctx, &Files),
         files: &std::sync::Arc<Files>,
     ) -> Vec<(Vec<u32>, Option<Desync>)> {
-        let runs: Vec<_> = Net::loopback(2)
+        let runs: Vec<_> = Lockstep::loopback(2)
             .into_iter()
             .map(|net| {
                 let (f1, f2) = (files.clone(), files.clone());
@@ -1261,10 +1263,10 @@ mod lockstep_tests {
                     let mut world = Game::new("t", 1, 1)
                         .lockstep(net.checksum_every(5))
                         .sim_system(move |ctx: &mut Ctx| {
-                            ctx.net.set_input(&(ctx.time.sim_tick() as u32));
+                            ctx.net.lockstep.set_input(&(ctx.time.sim_tick() as u32));
                             tick(ctx, &f1);
                             if ctx.time.sim_tick() + 1 == ticks {
-                                let desync = ctx.net.desync().cloned();
+                                let desync = ctx.net.lockstep.desync().cloned();
                                 ctx.world.insert_resource(Some(desync));
                             }
                         })
@@ -1293,7 +1295,7 @@ mod lockstep_tests {
             |_, _| {},
             |ctx, files| {
                 if ctx.time.sim_tick() == 8 {
-                    assert_eq!(ctx.net.state(), NetState::Running);
+                    assert_eq!(ctx.net.lockstep.state(), LockstepState::Running);
                     // As in a frame, late or draw system, or a tool between ticks.
                     ctx.set_in_sim(false);
                     assert_every_local_load_is_refused(ctx, files);
@@ -1316,7 +1318,7 @@ mod lockstep_tests {
         let runs = two_peers(
             10,
             |ctx, files| {
-                assert_eq!(ctx.net.state(), NetState::Connecting);
+                assert_eq!(ctx.net.lockstep.state(), LockstepState::Connecting);
                 // As in a frame system while the peers are still connecting.
                 ctx.set_in_setup(false);
                 assert_every_local_load_is_refused(ctx, files);
@@ -1337,7 +1339,7 @@ mod lockstep_tests {
         let runs = two_peers(
             20,
             |ctx, files| {
-                assert_eq!(ctx.net.state(), NetState::Connecting);
+                assert_eq!(ctx.net.lockstep.state(), LockstepState::Connecting);
                 ctx.load_scene(files.asset).unwrap();
                 assert_eq!(tags(ctx), [7]);
                 ctx.world.query::<&mut Tag>().for_each(|t| t.0 = 2);

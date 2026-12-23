@@ -890,9 +890,11 @@ static void build_ledge(ponko::world_view world) {
 }
 
 static void jump(ponko::ctx& ctx, ponko::entity player) {
-    const bool down = ctx.key_down(ponko::key::down);
-    if (!ctx.key_pressed(ponko::key::space) || (down && ctx.drop_through(player))) return;
-    ctx.world().get<ponko::velocity>(player).linear.y = -420;
+    const bool down = ctx.key_down(PONKO_KEY_DOWN);
+    if (!ctx.key_pressed(PONKO_KEY_SPACE) || (down && ctx.drop_through(player))) return;
+    auto speed = ctx.world().get<ponko::velocity>(player);
+    speed.linear.y = -420;
+    ctx.world().set(player, speed);
 }
 // ANCHOR_END: physics_one_way
 

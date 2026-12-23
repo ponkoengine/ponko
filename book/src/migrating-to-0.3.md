@@ -58,7 +58,7 @@ Every call returns `ponko::Error`, so `?` works in `try_setup` for the engine's 
 
 | 0.2 | 0.3 |
 |---|---|
-| `std::io::Result<Net>`, `std::io::Result<()>` from `Net`, `NetMessages`, `LobbyClient`, `SteamClient`, `SteamLobby` | `Result<Net, Error>`, `Result<(), Error>` |
+| `std::io::Result<Net>`, `std::io::Result<()>` from `Net`, `NetMessages`, `LobbyClient`, `SteamClient`, `SteamLobby` | `Result<Lockstep, Error>`, `Result<(), Error>` |
 | `io::ErrorKind::InvalidInput` from a networking call | `ErrorKind::Invalid` |
 | `io::ErrorKind::WouldBlock` (a full queue) | `ErrorKind::Limit` |
 | `io::ErrorKind::NotConnected`, `AddrInUse` and the other connection errors | `ErrorKind::Network` |

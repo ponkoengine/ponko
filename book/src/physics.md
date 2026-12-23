@@ -199,6 +199,21 @@ In C++ and C the events are what there is:
 
 Like all [events](events.md), each system sees each collision once.
 
+Which pairs report a touch, in 2D and 3D: something has to move, and two
+solid things report one only if physics can keep them apart.
+
+| | a dynamic body | a kinematic body | a fixed body |
+|---|---|---|---|
+| **a solid dynamic body** | yes | yes | yes |
+| **a solid kinematic body** | yes | no; two `d3::Character`s do | no |
+| **a sensor on a dynamic body** | yes | yes | yes |
+| **a sensor on a kinematic body** | yes | yes | yes |
+| **a sensor on a fixed body** | yes | yes | no, neither moves |
+
+So a hero you move yourself (`RigidBody::kinematic()`) picks up a coin and
+opens a door, whatever body they have, as long as one of the two is a
+`.sensor()`. Walking into a solid wall says nothing.
+
 A collision also stops when one of the two is despawned or loses its body or
 collider, so an entity in a `CollisionStopped` may be gone already. A counter
 on a pressure plate stays right; code that reads the other entity's components

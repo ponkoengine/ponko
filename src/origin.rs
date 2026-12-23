@@ -319,6 +319,9 @@ pub fn keep_near(ctx: &mut Ctx, focus: Vec3, radius: f32) -> Option<Vec3> {
     Some(delta)
 }
 
+/// # Large worlds
+///
+/// Where the 3D coordinates sit in a larger world. See [`ponko::origin`](crate::origin).
 impl crate::gfx::Graphics {
     /// Where the game's 3D coordinates sit in a larger world; it moves only
     /// with [`origin::shift`](shift). See [`ponko::origin`](crate::origin).
