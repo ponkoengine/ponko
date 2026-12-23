@@ -11,6 +11,10 @@ use crate::color::Color;
 use crate::input::{Input, Key};
 use crate::ui::{Ui, UiEvent, UiId, UiInput, UiLayout};
 
+/// The key that opens and closes the console, unless the game picks one with
+/// [`Game::console_key`](crate::game::Game::console_key).
+pub(crate) const DEFAULT_KEY: Key = Key::F8;
+
 const HISTORY: usize = 64;
 const SCROLLBACK: usize = 256;
 const MAX_LOG_LINE_BYTES: usize = 2048;
@@ -89,7 +93,7 @@ pub(crate) struct Overlay {
 impl Default for Overlay {
     fn default() -> Self {
         Self {
-            key: Key::Backquote,
+            key: DEFAULT_KEY,
             view: None,
             history: VecDeque::new(),
             history_at: None,

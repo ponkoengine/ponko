@@ -77,7 +77,15 @@ fn a_panic_writes_a_report_into_the_games_data_folder() {
         "the report locates the panic in this test:\n{text}"
     );
     let backtrace = text.split("backtrace:\n").nth(1).unwrap();
-    assert!(backtrace.lines().count() > 3, "a backtrace with frames:\n{text}");
+    // Every frame says where it is in the program, to name it later.
+    let frames = backtrace
+        .lines()
+        .filter(|l| l.trim_start().starts_with(|c: char| c.is_ascii_digit()))
+        .count();
+    assert!(frames > 3, "a backtrace with frames:\n{text}");
+    assert_eq!(backtrace.matches(" +0x").count(), frames, "{text}");
+    assert!(backtrace.contains("in <game>"), "{text}");
+    assert!(!backtrace.contains("panic_backtrace"), "starts at the panic:\n{text}");
     let _ = std::fs::remove_dir_all(dir);
 }
 

@@ -493,6 +493,16 @@ impl App<'_> {
             window.set_cursor(event_loop.create_custom_cursor(source));
         }
         if self.ctx.quit_requested() || self.ctx.window.close_requested() {
+            // The page stays: nothing may play on, and it says so.
+            #[cfg(target_arch = "wasm32")]
+            crate::web::game_ended();
+            event_loop.exit();
+            return;
+        }
+        // The systems had their frame to act on it: nothing can be drawn
+        // from here on.
+        if let Some(error) = self.ctx.gpu_loss_error() {
+            self.error = Some(error);
             event_loop.exit();
             return;
         }
@@ -516,6 +526,7 @@ impl App<'_> {
         self.ctx.draw_perf_hud();
         let render_start = Instant::now();
         let status = self.ctx.render_frame();
+        self.ctx.notice_gpu_loss();
         let render_ms = render_start.elapsed().as_secs_f32() * 1000.0;
         #[cfg(all(target_arch = "wasm32", feature = "web-control"))]
         if let Some(control) = &self.browser_control {
@@ -669,6 +680,7 @@ impl App<'_> {
                     self.ctx.time.pause();
                 }
                 self.inspector = Some(inspector);
+                crate::inspector::warn_key_clash(&self.ctx.console, self.ctx.console_overlay.key);
             }
         }
 
@@ -1021,8 +1033,10 @@ impl ApplicationHandler<UserEvent> for App<'_> {
             if let WindowEvent::KeyboardInput { event: key, .. } = &event
                 && key.state == ElementState::Pressed
                 && !key.repeat
-                && key.physical_key == PhysicalKey::Code(crate::inspector::TOGGLE_CODE)
+                && let PhysicalKey::Code(code) = key.physical_key
+                && Key::from_winit(code) == Some(crate::inspector::TOGGLE_KEY)
             {
+                crate::inspector::warn_key_clash(&self.ctx.console, self.ctx.console_overlay.key);
                 inspector.open = !inspector.open;
                 // Its text fields may have changed the window's IME.
                 self.ctx.input.reapply_ime();

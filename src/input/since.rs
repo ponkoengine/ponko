@@ -103,6 +103,12 @@ impl Button {
         }
     }
 
+    /// It is down, and not because someone pressed it.
+    pub(crate) fn hold(&mut self) {
+        self.down = true;
+        self.down_at_tick = true;
+    }
+
     /// It is as it is: nothing changed.
     pub(crate) fn clear_edges(&mut self) {
         self.end_frame();

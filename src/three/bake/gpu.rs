@@ -305,9 +305,9 @@ impl<'a> GpuGather<'a> {
                 self.queue.submit([encoder.finish()]);
                 // One submission in flight at a time: the next one's
                 // parameters are written after this one has run.
-                self.device
-                    .poll(wgpu::PollType::wait_indefinitely())
-                    .map_err(|e| Error::new(ErrorKind::Io, format!("bake_lighting_gpu: the GPU stopped ({e})")))?;
+                if !crate::render::gpu_loss::poll(self.device, wgpu::PollType::wait_indefinitely()) {
+                    return Err(Error::new(ErrorKind::Io, "bake_lighting_gpu: the GPU stopped"));
+                }
                 first_job += n_jobs;
             }
             first_sample += n_samples;
@@ -327,9 +327,9 @@ impl<'a> GpuGather<'a> {
         readback.map_async(wgpu::MapMode::Read, .., move |r| {
             let _ = sender.send(r);
         });
-        self.device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .map_err(|e| Error::new(ErrorKind::Io, format!("bake_lighting_gpu: the GPU stopped ({e})")))?;
+        if !crate::render::gpu_loss::poll(self.device, wgpu::PollType::wait_indefinitely()) {
+            return Err(Error::new(ErrorKind::Io, "bake_lighting_gpu: the GPU stopped"));
+        }
         match receiver.recv() {
             Ok(Ok(())) => {}
             _ => {

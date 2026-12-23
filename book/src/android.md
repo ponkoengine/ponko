@@ -74,8 +74,8 @@ of the last years has. (`x86_64-linux-android` and the 32-bit triples
 package too, untested.) The command builds the game's program with the
 NDK's compilers, linked as the shared library Android's `NativeActivity`
 loads (`lib/arm64-v8a/libmain.so`, its symbols stripped in the package;
-the build's copy keeps them to read crash reports with), and makes the apk
-of:
+they are kept [beside it](packaging.md#the-symbols-reading-crash-reports-later)
+to read crash reports with), and makes the apk of:
 
 | In the apk | from | |
 |---|---|---|

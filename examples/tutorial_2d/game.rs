@@ -119,7 +119,7 @@ pub const JUMP_SPEED: f32 = 330.0;
 
 /// Keys and a gamepad, bound to the same three actions.
 pub fn bindings() -> ActionMap {
-    let pad = Gamepad::from_slot(0).expect("slot 0 exists");
+    let pad = GamepadSelector::Any; // whichever controller the player uses
     let mut map = ActionMap::default();
     map.set(
         "walk",

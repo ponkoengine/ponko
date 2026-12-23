@@ -499,10 +499,11 @@ impl LobbyClient {
     /// lobby.poll().unwrap();
     /// ```
     pub fn poll(&mut self) -> io::Result<()> {
-        self.net.poll()?;
+        // An error of one poll doesn't keep what did arrive from being read.
+        let result = self.net.poll();
         self.read();
         self.send_signals();
-        Ok(())
+        result
     }
 
     /// [`poll`](Self::poll) with the time that passed given, for tests and
@@ -517,10 +518,10 @@ impl LobbyClient {
     /// lobby.poll_elapsed(std::time::Duration::from_millis(16)).unwrap();
     /// ```
     pub fn poll_elapsed(&mut self, elapsed: Duration) -> io::Result<()> {
-        self.net.poll_elapsed(elapsed)?;
+        let result = self.net.poll_elapsed(elapsed);
         self.read();
         self.send_signals();
-        Ok(())
+        result
     }
 
     /// A [`Signaling`](super::rtc::Signaling) handle that this client's

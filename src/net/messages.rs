@@ -63,13 +63,31 @@ const NETWORK_ANSWERS_PER_SECOND: u32 = 16;
 /// while every entry is in use, a new network has only the global budget.
 const NETWORK_BUDGETS: usize = 64;
 const INTERVAL: Duration = Duration::from_millis(100);
+/// Unread events from which a poll reports a backlog, and from which the
+/// queue forgets sessions that came and went unread.
 const EVENT_LIMIT: usize = 4096;
+/// Unread messages one peer may have waiting, by number and by size, before
+/// it is disconnected: enough for a full send budget on every lane.
+const PEER_UNREAD: Unread = Unread {
+    count: 4 * EVENT_LIMIT,
+    bytes: 4 * CHANNEL_MEMORY,
+};
+/// The same for all peers together: past it, the peer with the most unread
+/// goes.
+const TOTAL_UNREAD: Unread = Unread {
+    count: 64 * EVENT_LIMIT,
+    bytes: 16 * CHANNEL_MEMORY,
+};
 /// Renet channels of the engine's internal lanes (replication).
 const INTERNAL_RELIABLE: u8 = 3;
 const INTERNAL_UNRELIABLE: u8 = 4;
-/// Internal messages kept for the replication layer at most; more are
-/// left in renet (reliable) or dropped (unreliable) until it takes them.
-const INTERNAL_LIMIT: usize = 4096;
+/// Internal messages of one peer kept for the replication layer. Past it an
+/// unreliable one is dropped, and a reliable one ends the connection.
+const INTERNAL_UNREAD: Unread = Unread {
+    count: EVENT_LIMIT,
+    bytes: CHANNEL_MEMORY,
+};
+const TOO_MANY_UNREAD: &str = "too many unread messages from this peer";
 
 /// Delivery policy; ordering is independent in each direction and peer.
 /// ```
@@ -140,7 +158,8 @@ impl PeerId {
     }
 }
 
-/// Connection changes and owned application payloads. Drain events every poll.
+/// Connection changes and owned application payloads. Drain events every poll;
+/// a host that only replicates may leave them unread.
 /// ```
 /// use ponko::net::MessageEvent;
 /// use ponko::net::PeerId;
@@ -227,6 +246,37 @@ pub struct MessageStats {
     /// assert_eq!(ponko::net::MessageStats::default().bytes_received, 0);
     /// ```
     pub bytes_received: u64,
+    /// Datagrams the socket or transport refused with an error, such as an
+    /// address it can't reach. Each affects only the peer it was for.
+    /// ```
+    /// assert_eq!(ponko::net::MessageStats::default().send_errors, 0);
+    /// ```
+    pub send_errors: u64,
+}
+
+/// Messages waiting to be read: how many, and their bytes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Unread {
+    count: usize,
+    bytes: usize,
+}
+impl Unread {
+    fn add(&mut self, bytes: usize) {
+        self.count += 1;
+        self.bytes += bytes;
+    }
+    fn take(&mut self, bytes: usize) {
+        self.count = self.count.saturating_sub(1);
+        self.bytes = self.bytes.saturating_sub(bytes);
+    }
+    /// Whether either number has reached `limit`'s.
+    fn reached(self, limit: Unread) -> bool {
+        self.count >= limit.count || self.bytes >= limit.bytes
+    }
+    /// How full it is, as a share of `PEER_UNREAD` (for comparing peers).
+    fn share(self) -> f64 {
+        (self.count as f64 / PEER_UNREAD.count as f64).max(self.bytes as f64 / PEER_UNREAD.bytes as f64)
+    }
 }
 
 struct Link {
@@ -241,6 +291,10 @@ struct Link {
     received_unreliable: Option<u64>,
     /// A joining client's cookie from the host's challenge (zeros before).
     cookie: [u8; COOKIE],
+    /// This peer's messages in the endpoint's `events`.
+    unread: Unread,
+    /// This peer's messages in the endpoint's `internal`.
+    internal: Unread,
 }
 impl Link {
     fn new(addr: SocketAddr, client_nonce: u64, server_nonce: u64, now: Duration) -> Self {
@@ -292,6 +346,8 @@ impl Link {
             next_unreliable: 0,
             received_unreliable: None,
             cookie: [0; COOKIE],
+            unread: Unread::default(),
+            internal: Unread::default(),
         }
     }
     /// A hello's payload: the cookie, then zeros up to `HELLO_BYTES`.
@@ -730,18 +786,34 @@ fn udp_recv(s: &UdpSocket, buf: &mut [u8]) -> io::Result<Option<(SocketAddr, usi
     // unconnected UDP socket; other systems drop it. It is not an error of
     // this socket: a client whose server isn't up yet would otherwise get
     // an error from every poll. Skip those, a bounded number in a row so a
-    // socket that only fails can't hold the game thread.
+    // socket that only fails can't hold the game thread. The other errors
+    // skipped are about one address or one datagram too: an earlier send
+    // that came back refused or unreachable, or (Windows) a datagram larger
+    // than the buffer, which other systems cut short.
     for _ in 0..UDP_RESET_SKIPS {
         match s.recv_from(buf) {
             Ok((n, addr)) => return Ok(Some((addr, n))),
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(None),
-            Err(e) if e.kind() == io::ErrorKind::ConnectionReset => {}
+            Err(e) if concerns_one_datagram(&e) => {}
             Err(e) => return Err(e),
         }
     }
     Ok(None)
 }
-/// How many `ConnectionReset`s in a row [`udp_recv`] skips in one call.
+/// Whether a receive error is about one address or datagram, not the socket.
+fn concerns_one_datagram(e: &io::Error) -> bool {
+    // WSAEMSGSIZE, WSAENETRESET.
+    let windows = cfg!(windows) && matches!(e.raw_os_error(), Some(10040 | 10052));
+    windows
+        || matches!(
+            e.kind(),
+            io::ErrorKind::ConnectionReset
+                | io::ErrorKind::ConnectionRefused
+                | io::ErrorKind::HostUnreachable
+                | io::ErrorKind::NetworkUnreachable
+        )
+}
+/// How many such errors in a row [`udp_recv`] skips in one call.
 const UDP_RESET_SKIPS: usize = 64;
 fn local_addr(index: usize) -> SocketAddr {
     SocketAddr::from(([127, 0, 0, 1], (index + 1) as u16))
@@ -789,7 +861,14 @@ pub struct NetMessages {
     game_polled: Option<f64>,
     timeout: Duration,
     events: VecDeque<MessageEvent>,
-    event_bytes: usize,
+    /// The messages in `events`, of every peer.
+    unread: Unread,
+    /// The queue length at which `events` is next searched for sessions that
+    /// came and went unread.
+    forget_at: usize,
+    /// The first error of this poll that concerns the endpoint or a
+    /// connected peer, returned once every peer is served.
+    failure: Option<io::Error>,
     /// Messages on the internal lanes, for the replication layer:
     /// (sender, reliable, payload).
     internal: VecDeque<(PeerId, bool, renet::Bytes)>,
@@ -856,7 +935,9 @@ impl NetMessages {
             game_polled: None,
             timeout: Duration::from_secs(10),
             events: VecDeque::new(),
-            event_bytes: 0,
+            unread: Unread::default(),
+            forget_at: EVENT_LIMIT,
+            failure: None,
             internal: VecDeque::new(),
             stats: MessageStats::default(),
             scratch: Vec::with_capacity(1500),
@@ -1204,8 +1285,11 @@ impl NetMessages {
     ///
     /// # Errors
     ///
-    /// Errors from the UDP socket, and `WouldBlock` if the event queue is
-    /// full: drain `events()` and continue polling.
+    /// The first error of the socket, or of sending to one of the peers, and
+    /// `WouldBlock` while thousands of events wait unread: read
+    /// [`events`](Self::events). Every peer was served all the same, so go
+    /// on polling. Errors of answering a stranger are only counted
+    /// ([`MessageStats::send_errors`]).
     ///
     /// ```
     /// let mut nets = ponko::net::NetMessages::loopback(2);
@@ -1244,12 +1328,6 @@ impl NetMessages {
         let now = self.now.saturating_add(elapsed);
         let elapsed = now - self.now;
         self.now = now;
-        if self.events.len() >= EVENT_LIMIT || self.event_bytes >= CHANNEL_MEMORY {
-            return Err(io::Error::new(
-                io::ErrorKind::WouldBlock,
-                "drain message events before polling",
-            ));
-        }
         for link in self.links.values_mut() {
             link.renet.update(elapsed);
         }
@@ -1262,12 +1340,18 @@ impl NetMessages {
         }
         let mut buf = [0u8; 1500];
         for _ in 0..256 {
-            let Some((addr, n)) = self.wire.recv(&mut buf)? else {
-                break;
+            let (addr, n) = match self.wire.recv(&mut buf) {
+                Ok(Some(packet)) => packet,
+                Ok(None) => break,
+                Err(e) => {
+                    // The peers are still served below.
+                    self.failure.get_or_insert(e);
+                    break;
+                }
             };
             self.stats.packets_received += 1;
             self.stats.bytes_received += n as u64;
-            self.receive(addr, &buf[..n])?;
+            self.receive(addr, &buf[..n]);
         }
         #[cfg(any(test, feature = "steam", feature = "webrtc", feature = "lobby"))]
         while let Wire::Custom(t) = &mut self.wire
@@ -1281,86 +1365,197 @@ impl NetMessages {
         // Reuse the peer map allocation; remove expired links with retain after
         // collecting all work, without a per-frame peer snapshot.
         let mut links = std::mem::take(&mut self.links);
-        let result = (|| {
-            for (&peer, link) in &mut links {
-                if self.now.saturating_sub(link.last_seen) >= self.timeout {
-                    self.events
-                        .push_back(MessageEvent::Disconnected(peer, "peer timed out".into()));
-                    link.renet.disconnect();
-                    continue;
-                }
-                if let Some(reason) = link.renet.disconnect_reason() {
-                    self.events
-                        .push_back(MessageEvent::Disconnected(peer, reason.to_string()));
-                    continue;
-                }
-                if link.connected {
-                    for lane in [Lane::Reliable, Lane::ReliableUnordered, Lane::Unreliable] {
-                        while self.events.len() < EVENT_LIMIT && self.event_bytes < CHANNEL_MEMORY {
-                            let Some(message) = link.renet.receive_message(lane.channel()) else {
-                                break;
-                            };
-                            let bytes = if lane == Lane::Unreliable {
-                                let Some(seq) = message.get(..8) else { continue };
-                                let seq = u64::from_le_bytes(seq.try_into().expect("sequence"));
-                                if link.received_unreliable.is_some_and(|last| seq <= last) {
-                                    continue;
-                                }
-                                link.received_unreliable = Some(seq);
-                                &message[8..]
-                            } else {
-                                &message[..]
-                            };
-                            if bytes.len() > MAX_MESSAGE_BYTES {
-                                link.renet.disconnect();
-                                self.events
-                                    .push_back(MessageEvent::Disconnected(peer, "message exceeds 1 MiB".into()));
-                                break;
-                            }
-                            self.event_bytes += bytes.len();
-                            self.events.push_back(MessageEvent::Message {
-                                peer,
-                                lane,
-                                bytes: bytes.to_vec(),
-                            });
-                        }
-                    }
-                    for (channel, reliable) in [(INTERNAL_RELIABLE, true), (INTERNAL_UNRELIABLE, false)] {
-                        while self.internal.len() < INTERNAL_LIMIT {
-                            let Some(message) = link.renet.receive_message(channel) else {
-                                break;
-                            };
-                            self.internal.push_back((peer, reliable, message));
-                        }
-                    }
-                    for packet in link.renet.get_packets_to_send() {
-                        self.transmit(link, DATA, &packet)?;
-                    }
-                }
-                if link
-                    .last_sent
-                    .is_none_or(|sent| self.now.saturating_sub(sent) >= INTERVAL)
-                {
-                    if link.connected {
-                        self.transmit(link, HEARTBEAT, &[])?;
-                    } else {
-                        self.transmit(link, HELLO, &link.hello())?;
-                    }
-                    link.last_sent = Some(self.now);
-                }
-            }
-            Ok(())
-        })();
+        for (&peer, link) in &mut links {
+            self.serve(peer, link);
+        }
         links.retain(|_, link| !link.renet.is_disconnected());
         self.links = links;
+        self.bound_unread();
         #[cfg(any(test, feature = "steam", feature = "webrtc", feature = "lobby"))]
         if let Wire::Custom(t) = &mut self.wire {
             t.flush();
         }
-        result
+        if let Some(e) = self.failure.take() {
+            return Err(e);
+        }
+        if self.events.len() >= EVENT_LIMIT || self.unread.bytes >= CHANNEL_MEMORY {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "message events are not being read: read them every frame, \
+                 a peer with too many unread messages is disconnected",
+            ));
+        }
+        Ok(())
     }
-    fn transmit(&mut self, link: &Link, kind: u8, data: &[u8]) -> io::Result<()> {
-        self.send_raw(link.addr, kind, link.client_nonce, link.server_nonce, data)
+    /// One peer's part of a poll: timeout, received messages, sends. A link
+    /// it ends is marked disconnected, for the caller to remove.
+    fn serve(&mut self, peer: PeerId, link: &mut Link) {
+        if self.now.saturating_sub(link.last_seen) >= self.timeout {
+            self.events
+                .push_back(MessageEvent::Disconnected(peer, "peer timed out".into()));
+            link.renet.disconnect();
+            return;
+        }
+        if let Some(reason) = link.renet.disconnect_reason() {
+            self.events
+                .push_back(MessageEvent::Disconnected(peer, reason.to_string()));
+            return;
+        }
+        if link.connected {
+            if let Err(why) = self.take_messages(peer, link) {
+                self.transmit(link, BYE, &[]);
+                link.renet.disconnect();
+                self.events.push_back(MessageEvent::Disconnected(peer, why.into()));
+                return;
+            }
+            for packet in link.renet.get_packets_to_send() {
+                // After a refusal the rest of this poll's packets would
+                // likely meet the same: reliable ones are sent again later.
+                if !self.transmit(link, DATA, &packet) {
+                    break;
+                }
+            }
+        }
+        if link
+            .last_sent
+            .is_none_or(|sent| self.now.saturating_sub(sent) >= INTERVAL)
+        {
+            if link.connected {
+                self.transmit(link, HEARTBEAT, &[]);
+            } else {
+                self.transmit(link, HELLO, &link.hello());
+            }
+            link.last_sent = Some(self.now);
+        }
+    }
+    /// Moves what arrived from `peer` into the queues; the reason if it has
+    /// to be disconnected for it.
+    fn take_messages(&mut self, peer: PeerId, link: &mut Link) -> Result<(), &'static str> {
+        for lane in [Lane::Reliable, Lane::ReliableUnordered, Lane::Unreliable] {
+            while let Some(message) = link.renet.receive_message(lane.channel()) {
+                let bytes = if lane == Lane::Unreliable {
+                    let Some(seq) = message.get(..8) else { continue };
+                    let seq = u64::from_le_bytes(seq.try_into().expect("sequence"));
+                    if link.received_unreliable.is_some_and(|last| seq <= last) {
+                        continue;
+                    }
+                    link.received_unreliable = Some(seq);
+                    &message[8..]
+                } else {
+                    &message[..]
+                };
+                if bytes.len() > MAX_MESSAGE_BYTES {
+                    return Err("message exceeds 1 MiB");
+                }
+                if link.unread.reached(PEER_UNREAD) {
+                    self.forget_messages(peer);
+                    return Err(TOO_MANY_UNREAD);
+                }
+                link.unread.add(bytes.len());
+                self.unread.add(bytes.len());
+                self.events.push_back(MessageEvent::Message {
+                    peer,
+                    lane,
+                    bytes: bytes.to_vec(),
+                });
+            }
+        }
+        for (channel, reliable) in [(INTERNAL_RELIABLE, true), (INTERNAL_UNRELIABLE, false)] {
+            while let Some(message) = link.renet.receive_message(channel) {
+                if link.internal.reached(INTERNAL_UNREAD) {
+                    if reliable {
+                        return Err(TOO_MANY_UNREAD);
+                    }
+                    continue;
+                }
+                link.internal.add(message.len());
+                self.internal.push_back((peer, reliable, message));
+            }
+        }
+        Ok(())
+    }
+    /// Drops the unread messages of `peer`.
+    fn forget_messages(&mut self, peer: PeerId) {
+        self.forget_events(|e| matches!(e, MessageEvent::Message { peer: p, .. } if *p == peer));
+    }
+    /// Drops the events `gone` picks.
+    fn forget_events(&mut self, gone: impl Fn(&MessageEvent) -> bool) {
+        let unread = &mut self.unread;
+        self.events.retain(|e| {
+            let gone = gone(e);
+            if gone && let MessageEvent::Message { bytes, .. } = e {
+                unread.take(bytes.len());
+            }
+            !gone
+        });
+    }
+    /// Keeps the unread events of an endpoint nobody reads bounded, however
+    /// many peers come, go and send: sessions the game never heard of go
+    /// whole, and past the limit for all peers the one with the most unread
+    /// messages is disconnected.
+    fn bound_unread(&mut self) {
+        if self.events.len() >= self.forget_at {
+            let unknown: std::collections::BTreeSet<PeerId> = self
+                .events
+                .iter()
+                .filter_map(|e| match e {
+                    MessageEvent::Connected(p) if !self.links.contains_key(p) => Some(*p),
+                    _ => None,
+                })
+                .collect();
+            if !unknown.is_empty() {
+                self.forget_events(|e| {
+                    let (MessageEvent::Connected(p)
+                    | MessageEvent::Disconnected(p, _)
+                    | MessageEvent::Message { peer: p, .. }) = e;
+                    unknown.contains(p)
+                });
+            }
+            // Searching again pays off once the queue has doubled.
+            self.forget_at = (2 * self.events.len()).max(EVENT_LIMIT);
+        }
+        if self.unread.reached(TOTAL_UNREAD) {
+            let gone: std::collections::BTreeSet<PeerId> = self
+                .events
+                .iter()
+                .filter_map(|e| match e {
+                    MessageEvent::Message { peer, .. } if !self.links.contains_key(peer) => Some(*peer),
+                    _ => None,
+                })
+                .collect();
+            self.forget_events(|e| matches!(e, MessageEvent::Message { peer, .. } if gone.contains(peer)));
+        }
+        while self.unread.reached(TOTAL_UNREAD) {
+            let most = self
+                .links
+                .iter()
+                .max_by(|a, b| a.1.unread.share().total_cmp(&b.1.unread.share()))
+                .map(|(&p, _)| p);
+            let Some((peer, link)) = most.and_then(|p| self.links.remove_entry(&p)) else {
+                break;
+            };
+            self.transmit(&link, BYE, &[]);
+            self.forget_messages(peer);
+            self.events
+                .push_back(MessageEvent::Disconnected(peer, TOO_MANY_UNREAD.into()));
+        }
+    }
+    /// Sends one datagram to a peer. An error is that peer's alone: it is
+    /// counted, and the poll returns it once everyone is served. Whether
+    /// the datagram was submitted (or lost without an error).
+    fn transmit(&mut self, link: &Link, kind: u8, data: &[u8]) -> bool {
+        match self.send_raw(link.addr, kind, link.client_nonce, link.server_nonce, data) {
+            Ok(()) => true,
+            Err(e) => {
+                self.failure.get_or_insert(e);
+                false
+            }
+        }
+    }
+    /// Answers an address without a connection. An error is counted and
+    /// nothing more: whoever sent the hello must not reach the game with it.
+    fn answer(&mut self, addr: SocketAddr, kind: u8, cn: u64, data: &[u8]) {
+        let _ = self.send_raw(addr, kind, cn, 0, data);
     }
     /// Frames and sends one datagram without a link (answers to strangers
     /// use only the reused scratch buffer, no allocation).
@@ -1371,9 +1566,16 @@ impl NetMessages {
         self.scratch.extend_from_slice(&cn.to_le_bytes());
         self.scratch.extend_from_slice(&sn.to_le_bytes());
         self.scratch.extend_from_slice(data);
-        if self.wire.send(addr, &self.scratch)? {
-            self.stats.packets_sent += 1;
-            self.stats.bytes_sent += self.scratch.len() as u64;
+        match self.wire.send(addr, &self.scratch) {
+            Ok(true) => {
+                self.stats.packets_sent += 1;
+                self.stats.bytes_sent += self.scratch.len() as u64;
+            }
+            Ok(false) => {}
+            Err(e) => {
+                self.stats.send_errors += 1;
+                return Err(e);
+            }
         }
         Ok(())
     }
@@ -1395,9 +1597,9 @@ impl NetMessages {
         let now = self.now;
         self.stranger_budget.as_mut().is_some_and(|b| b.take(now, addr))
     }
-    fn receive(&mut self, addr: SocketAddr, data: &[u8]) -> io::Result<()> {
+    fn receive(&mut self, addr: SocketAddr, data: &[u8]) {
         if data.len() < HEADER || &data[..3] != MAGIC_FAMILY {
-            return Ok(());
+            return;
         }
         let kind = data[4];
         let cn = u64::from_le_bytes(data[5..13].try_into().expect("nonce"));
@@ -1410,66 +1612,66 @@ impl NetMessages {
                 if link.client_nonce == cn {
                     let mut link = self.links.remove(&peer).expect("link");
                     link.last_seen = self.now;
-                    let result = self.transmit(&link, WELCOME, &[]);
+                    self.transmit(&link, WELCOME, &[]);
                     self.links.insert(peer, link);
-                    result?;
                 }
-                return Ok(());
+                return;
             }
             if self.needs_cookie(addr) {
                 // An unpadded hello could make the challenge an amplifier.
                 let cookie = data.get(HEADER..HEADER + COOKIE).filter(|_| data.len() >= HELLO_BYTES);
                 let Some(cookie) = cookie.and_then(|c| <&[u8; COOKIE]>::try_from(c).ok()) else {
-                    return Ok(());
+                    return;
                 };
                 let Some(cookies) = self.cookies.as_mut() else {
-                    return Ok(());
+                    return;
                 };
                 if !cookies.check(self.now, addr, cn, cookie) {
                     if self.may_answer_stranger(addr)
                         && let Some(cookies) = self.cookies.as_mut()
                     {
                         let cookie = cookies.issue(self.now, addr, cn);
-                        return self.send_raw(addr, CHALLENGE, cn, 0, &cookie);
+                        self.answer(addr, CHALLENGE, cn, &cookie);
                     }
-                    return Ok(());
+                    return;
                 }
             }
             if self.links.len() >= self.max_clients {
                 // FULL uses the nonce the client already knows.
-                return self.send_raw(addr, FULL, cn, 0, &[]);
+                self.answer(addr, FULL, cn, &[]);
+                return;
             }
             let link = Link::new(addr, cn, nonce(), self.now);
             let peer = PeerId(self.next_peer);
-            self.next_peer = self
-                .next_peer
-                .checked_add(1)
-                .ok_or_else(|| io::Error::other("peer IDs exhausted"))?;
-            self.transmit(&link, WELCOME, &[])?;
+            // One a nanosecond would take centuries to run out.
+            self.next_peer += 1;
+            self.transmit(&link, WELCOME, &[]);
             self.links.insert(peer, link);
             self.events.push_back(MessageEvent::Connected(peer));
-            return Ok(());
+            return;
         }
         let Some((&peer, _)) = self.links.iter().find(|(_, l)| l.addr == addr && l.client_nonce == cn) else {
-            return Ok(());
+            return;
         };
         let link = self.links.get_mut(&peer).expect("link");
         if !self.hosting && !link.connected && kind == CHALLENGE && sn == 0 {
             // Echo the cookie at once: one extra round trip, no more.
             let Some(cookie) = data.get(HEADER..HEADER + COOKIE) else {
-                return Ok(());
+                return;
             };
             link.cookie.copy_from_slice(cookie);
             link.last_sent = Some(self.now);
             let payload = link.hello();
-            let (cn, sn, to) = (link.client_nonce, link.server_nonce, link.addr);
-            return self.send_raw(to, HELLO, cn, sn, &payload);
+            if let Err(e) = self.send_raw(addr, HELLO, cn, 0, &payload) {
+                self.failure.get_or_insert(e);
+            }
+            return;
         }
         if !self.hosting && !link.connected && kind == FULL && sn == 0 {
             self.links.remove(&peer);
             self.events
                 .push_back(MessageEvent::Disconnected(peer, "host is full".into()));
-            return Ok(());
+            return;
         }
         if !self.hosting && !link.connected && kind == WELCOME && sn != 0 {
             link.server_nonce = sn;
@@ -1477,10 +1679,10 @@ impl NetMessages {
             self.events.push_back(MessageEvent::Connected(peer));
         }
         if !link.connected || sn != link.server_nonce {
-            return Ok(());
+            return;
         }
         if !matches!(kind, WELCOME | DATA | BYE | HEARTBEAT) {
-            return Ok(());
+            return;
         }
         link.last_seen = self.now;
         match kind {
@@ -1492,27 +1694,26 @@ impl NetMessages {
             }
             _ => {}
         }
-        Ok(())
     }
     /// A datagram of another protocol version (`digit` after the family
     /// magic). A host answers a hello with one refusal no larger than it;
     /// a joining client takes a host's refusal as the end of the join.
-    fn receive_other_version(&mut self, addr: SocketAddr, digit: u8, kind: u8, cn: u64) -> io::Result<()> {
+    fn receive_other_version(&mut self, addr: SocketAddr, digit: u8, kind: u8, cn: u64) {
         if self.hosting {
             if kind == HELLO && cn != 0 && self.may_answer_stranger(addr) {
-                return self.send_raw(addr, WRONG_VERSION, cn, 0, &[]);
+                self.answer(addr, WRONG_VERSION, cn, &[]);
             }
-            return Ok(());
+            return;
         }
         if kind != WRONG_VERSION {
-            return Ok(());
+            return;
         }
         let Some((&peer, _)) = self
             .links
             .iter()
             .find(|(_, l)| l.addr == addr && l.client_nonce == cn && !l.connected)
         else {
-            return Ok(());
+            return;
         };
         self.links.remove(&peer);
         let theirs = char::from(digit);
@@ -1521,7 +1722,6 @@ impl NetMessages {
             peer,
             format!("version mismatch: the host speaks message protocol {theirs}, this endpoint {ours}"),
         ));
-        Ok(())
     }
     /// Takes the oldest event, if any: [`events`](Self::events) one at a time
     /// (dropping that iterator early discards the rest; this doesn't).
@@ -1532,19 +1732,26 @@ impl NetMessages {
     /// ```
     pub fn next_event(&mut self) -> Option<MessageEvent> {
         let event = self.events.pop_front()?;
-        if let MessageEvent::Message { bytes, .. } = &event {
-            self.event_bytes = self.event_bytes.saturating_sub(bytes.len());
+        if let MessageEvent::Message { peer, bytes, .. } = &event {
+            self.unread.take(bytes.len());
+            if let Some(link) = self.links.get_mut(peer) {
+                link.unread.take(bytes.len());
+            }
         }
         Some(event)
     }
     /// Drain pending events. Dropping the iterator discards its remaining
-    /// events. Backpressure limits undrained events to about 5 MiB/4096 entries.
+    /// events. Read them every frame: a peer that sends on while 16,384 of its
+    /// messages, or 16 MiB, wait unread is disconnected and they are dropped.
     /// ```
     /// let mut nets = ponko::net::NetMessages::loopback(2);
     /// assert_eq!(nets[0].events().count(), 0);
     /// ```
     pub fn events(&mut self) -> impl Iterator<Item = MessageEvent> + '_ {
-        self.event_bytes = 0;
+        self.unread = Unread::default();
+        for link in self.links.values_mut() {
+            link.unread = Unread::default();
+        }
         self.events.drain(..)
     }
     /// Disconnect immediately and discard queued messages. Sends three best-effort
@@ -1569,7 +1776,7 @@ impl NetMessages {
         self.events
             .push_back(MessageEvent::Disconnected(peer, "disconnected locally".into()));
         for _ in 0..3 {
-            self.transmit(&link, BYE, &[])?;
+            self.send_raw(link.addr, BYE, link.client_nonce, link.server_nonce, &[])?;
         }
         Ok(())
     }
@@ -1672,14 +1879,18 @@ impl NetMessages {
 
     /// The oldest message received on an internal lane: (sender, reliable, bytes).
     pub(crate) fn next_internal(&mut self) -> Option<(PeerId, bool, renet::Bytes)> {
-        self.internal.pop_front()
+        let message = self.internal.pop_front()?;
+        if let Some(link) = self.links.get_mut(&message.0) {
+            link.internal.take(message.2.len());
+        }
+        Some(message)
     }
 
     /// Queues `bytes` as an internal message from `peer`, as if it had
     /// arrived over the link (the replication fuzz target, `net/fuzz.rs`).
     #[cfg(any(test, fuzzing))]
     pub(crate) fn fuzz_internal(&mut self, peer: PeerId, reliable: bool, bytes: &[u8]) {
-        if self.internal.len() < INTERNAL_LIMIT {
+        if self.internal.len() < INTERNAL_UNREAD.count {
             self.internal
                 .push_back((peer, reliable, renet::Bytes::copy_from_slice(bytes)));
         }
@@ -1705,9 +1916,10 @@ impl NetMessages {
     /// Takes `packet` as a datagram from `from`. With `header`, `packet`
     /// starts with a kind byte, and the magic and the nonces of the link
     /// to `from` (made-up ones when there is none) go around it.
-    pub(super) fn fuzz_receive(&mut self, from: SocketAddr, packet: &[u8], header: bool) -> io::Result<()> {
+    pub(super) fn fuzz_receive(&mut self, from: SocketAddr, packet: &[u8], header: bool) {
         if !header {
-            return self.receive(from, packet);
+            self.receive(from, packet);
+            return;
         }
         let (kind, rest) = packet.split_first().map_or((DATA, &[][..]), |(k, r)| (*k, r));
         let (cn, sn) = self
@@ -1721,7 +1933,7 @@ impl NetMessages {
         datagram.extend_from_slice(&cn.to_le_bytes());
         datagram.extend_from_slice(&sn.to_le_bytes());
         datagram.extend_from_slice(rest);
-        self.receive(from, &datagram)
+        self.receive(from, &datagram);
     }
 }
 
@@ -1867,10 +2079,9 @@ mod tests {
         let capacity = host.scratch.capacity();
         for i in 0..10_000u32 {
             let packet = hello(u64::from(i) + 1, &[0; COOKIE]);
-            host.receive(forged(i), &packet).unwrap();
+            host.receive(forged(i), &packet);
             // Garbage in the cookie field is no better than none.
-            host.receive(forged(i), &hello(u64::from(i) + 1, &[0xAB; COOKIE]))
-                .unwrap();
+            host.receive(forged(i), &hello(u64::from(i) + 1, &[0xAB; COOKIE]));
         }
         assert!(host.links.is_empty(), "no connection slot for an unproven address");
         assert_eq!(host.next_event(), None);
@@ -1884,7 +2095,7 @@ mod tests {
         assert_eq!(stats.bytes_sent, stats.packets_sent * (HEADER + COOKIE) as u64);
         // The allowance refills with time.
         host.poll_elapsed(Duration::from_secs(1)).unwrap();
-        host.receive(forged(1), &hello(2, &[0; COOKIE])).unwrap();
+        host.receive(forged(1), &hello(2, &[0; COOKIE]));
         assert_eq!(host.stats().packets_sent, stats.packets_sent + 1);
     }
 
@@ -1893,9 +2104,9 @@ mod tests {
         let mut host = cookie_host();
         let mut short = hello(7, &[0; COOKIE]);
         short.truncate(HEADER + COOKIE);
-        host.receive(forged(1), &short).unwrap();
+        host.receive(forged(1), &short);
         short.truncate(HEADER);
-        host.receive(forged(1), &short).unwrap();
+        host.receive(forged(1), &short);
         assert_eq!(
             host.stats().packets_sent,
             0,
@@ -1909,7 +2120,7 @@ mod tests {
         let mut host = cookie_host();
         let addr = forged(5);
         let cookie = host.cookies.as_mut().unwrap().issue(host.now, addr, 9);
-        host.receive(addr, &hello(9, &cookie)).unwrap();
+        host.receive(addr, &hello(9, &cookie));
         assert!(matches!(host.next_event(), Some(MessageEvent::Connected(_))));
         assert_eq!(host.links.len(), 1);
     }
@@ -1921,14 +2132,14 @@ mod tests {
         let mut other_port = forged(5);
         other_port.set_port(other_port.port() + 1);
         for addr in [forged(6), other_port] {
-            host.receive(addr, &hello(9, &cookie)).unwrap();
+            host.receive(addr, &hello(9, &cookie));
         }
         // Another client nonce from the right address: a different connection attempt.
-        host.receive(forged(5), &hello(10, &cookie)).unwrap();
+        host.receive(forged(5), &hello(10, &cookie));
         // A changed tag.
         let mut tampered = cookie;
         tampered[COOKIE - 1] ^= 1;
-        host.receive(forged(5), &hello(9, &tampered)).unwrap();
+        host.receive(forged(5), &hello(9, &tampered));
         assert!(host.links.is_empty());
         assert_eq!(host.next_event(), None);
         assert_eq!(host.stats().packets_sent, 4, "each got a fresh challenge instead");
@@ -1945,7 +2156,7 @@ mod tests {
         for _ in 0..2 {
             host.poll_elapsed(Duration::from_millis(4_950)).unwrap();
         }
-        host.receive(addr, &hello(9, &cookie)).unwrap();
+        host.receive(addr, &hello(9, &cookie));
         assert_eq!(host.links.len(), 1, "a cookie from the previous period is good");
 
         // Expired after two key changes (at most 10 s).
@@ -1954,7 +2165,7 @@ mod tests {
         for _ in 0..2 {
             host.poll_elapsed(Duration::from_secs(5)).unwrap();
         }
-        host.receive(addr, &hello(9, &cookie)).unwrap();
+        host.receive(addr, &hello(9, &cookie));
         assert!(host.links.is_empty(), "an expired cookie is refused");
         assert_eq!(host.stats().packets_sent, 1, "and answered with a new challenge");
     }
@@ -1964,7 +2175,7 @@ mod tests {
         let mut first = cookie_host();
         let cookie = first.cookies.as_mut().unwrap().issue(first.now, forged(5), 9);
         let mut second = cookie_host();
-        second.receive(forged(5), &hello(9, &cookie)).unwrap();
+        second.receive(forged(5), &hello(9, &cookie));
         assert!(second.links.is_empty(), "keys are made at start");
     }
 
@@ -2013,7 +2224,7 @@ mod tests {
     fn a_flood_from_one_network_leaves_challenges_for_joins_from_others() {
         let flood = |host: &mut NetMessages, addr: fn(u32) -> SocketAddr| {
             for i in 0..10_000u32 {
-                host.receive(addr(i), &hello(u64::from(i) + 1, &[0; COOKIE])).unwrap();
+                host.receive(addr(i), &hello(u64::from(i) + 1, &[0; COOKIE]));
             }
         };
         // Every hello from one /24 (10.0.0.0/24), on many ports.
@@ -2049,7 +2260,7 @@ mod tests {
         // 10 000 hellos, each from a /24 of its own.
         for i in 0..10_000u32 {
             let addr = SocketAddr::from(([10, (i >> 8) as u8, i as u8, 1], 40_000));
-            host.receive(addr, &hello(u64::from(i) + 1, &[0; COOKIE])).unwrap();
+            host.receive(addr, &hello(u64::from(i) + 1, &[0; COOKIE]));
             assert!(host.stranger_budget.as_ref().map_or(0, |b| b.live_networks(host.now)) <= NETWORK_BUDGETS);
         }
         assert_eq!(
@@ -2093,8 +2304,7 @@ mod tests {
         );
         assert!(std::mem::size_of::<NetMessages>() < std::mem::size_of::<StrangerBudget>());
         let mut host = cookie_host();
-        host.receive(SocketAddr::from(([10, 0, 0, 1], 40_000)), &hello(1, &[0; COOKIE]))
-            .unwrap();
+        host.receive(SocketAddr::from(([10, 0, 0, 1], 40_000)), &hello(1, &[0; COOKIE]));
         assert_eq!(host.stats().packets_sent, 1, "a UDP host answers a stranger's hello");
     }
 
@@ -2121,16 +2331,16 @@ mod tests {
         old.push(HELLO);
         old.extend_from_slice(&3u64.to_le_bytes());
         old.extend_from_slice(&0u64.to_le_bytes());
-        host.receive(forged(1), &old).unwrap();
+        host.receive(forged(1), &old);
         assert!(host.links.is_empty());
         assert_eq!(host.stats().packets_sent, 1);
         assert_eq!(host.stats().bytes_sent, old.len() as u64);
         // Other kinds of another version get nothing; neither does a foreign magic.
         old[4] = DATA;
-        host.receive(forged(1), &old).unwrap();
+        host.receive(forged(1), &old);
         old[..4].copy_from_slice(b"XXXX");
         old[4] = HELLO;
-        host.receive(forged(1), &old).unwrap();
+        host.receive(forged(1), &old);
         assert_eq!(host.stats().packets_sent, 1);
     }
 
@@ -2143,14 +2353,14 @@ mod tests {
         refusal.push(WRONG_VERSION);
         refusal.extend_from_slice(&(cn + 1).to_le_bytes());
         refusal.extend_from_slice(&0u64.to_le_bytes());
-        client.receive(local_addr(0), &refusal).unwrap();
+        client.receive(local_addr(0), &refusal);
         assert_eq!(
             client.next_event(),
             None,
             "another connection attempt's refusal is ignored"
         );
         refusal[5..13].copy_from_slice(&cn.to_le_bytes());
-        client.receive(local_addr(0), &refusal).unwrap();
+        client.receive(local_addr(0), &refusal);
         match client.next_event() {
             Some(MessageEvent::Disconnected(PeerId::HOST, reason)) => {
                 assert!(reason.starts_with("version mismatch"), "{reason}");
@@ -2208,7 +2418,7 @@ mod tests {
             }
             let mut host = NetMessages::loopback(2).remove(0);
             host.poll_elapsed(Duration::ZERO).unwrap();
-            host.receive(forged(1), hello).unwrap();
+            host.receive(forged(1), hello);
             if hello[3] == MAGIC[3] {
                 assert_eq!(host.links.len(), 1, "{tag} speaks this version: its hello is taken");
             } else {
@@ -2254,7 +2464,7 @@ mod tests {
             client.poll_elapsed(Duration::ZERO).unwrap();
             let cn = client.links[&PeerId::HOST].client_nonce;
             refusal[5..13].copy_from_slice(&cn.to_le_bytes());
-            client.receive(local_addr(0), &refusal).unwrap();
+            client.receive(local_addr(0), &refusal);
             match client.next_event() {
                 Some(MessageEvent::Disconnected(PeerId::HOST, reason)) => {
                     assert!(reason.starts_with("version mismatch"), "{tag}: {reason}");

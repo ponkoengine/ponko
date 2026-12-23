@@ -111,6 +111,10 @@
 
 #define PONKO_ABI_VERSION 2
 
+#define PONKO_PAD_ANY UINT32_MAX
+
+#define PONKO_PAD_PLAYER 256
+
 #define PONKO_ACTION_NONE UINT32_MAX
 
 #define PONKO_AI_EVERY_BRAIN UINT64_MAX
@@ -416,6 +420,7 @@ typedef enum PonkoErrorKind {
   PONKO_ERROR_LIMIT = 8,
   PONKO_ERROR_INVALID = 9,
   PONKO_ERROR_OTHER = 10,
+  PONKO_ERROR_GPU_LOST = 11,
 } PonkoErrorKind;
 
 typedef enum PonkoAiStatus {
@@ -1495,6 +1500,7 @@ typedef enum PonkoWindowEventKind {
   PONKO_WINDOW_EVENT_RESUMED = 6,
   PONKO_WINDOW_EVENT_LOW_MEMORY = 7,
   PONKO_WINDOW_EVENT_BACK_REQUESTED = 8,
+  PONKO_WINDOW_EVENT_GPU_LOST = 9,
 } PonkoWindowEventKind;
 
 typedef enum PonkoAudioSessionCategory {
@@ -10680,6 +10686,11 @@ enum PonkoStatus ponko_ctx_delete_world(struct PonkoCtx *ctx, const char *slot);
 enum PonkoStatus ponko_ctx_storage_is_persistent(struct PonkoCtx *ctx, bool *out_persistent);
 
 enum PonkoStatus ponko_ctx_storage_is_saving(struct PonkoCtx *ctx, bool *out_saving);
+
+enum PonkoStatus ponko_ctx_storage_take_write_errors(struct PonkoCtx *ctx,
+                                                     char *buffer,
+                                                     size_t capacity,
+                                                     size_t *out_len);
 
 enum PonkoStatus ponko_ctx_ui_immediate_font(struct PonkoCtx *ctx, struct PonkoFont *out_font);
 
