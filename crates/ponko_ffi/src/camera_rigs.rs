@@ -1540,7 +1540,12 @@ pub unsafe extern "C" fn ponko_third_person_camera_follow(
         let target = target.as_ref().ok_or_else(|| invalid("target is null"))?;
         let mut r = read_third(rig)?;
         ctx_access(ctx, |c| {
-            r.follow(&mut c.scene3d.camera, &crate::three::transform_from_c(*target), v3(velocity), dt);
+            r.follow(
+                &mut c.scene3d.camera,
+                &crate::three::transform_from_c(*target),
+                v3(velocity),
+                dt,
+            );
             Ok(())
         })?;
         write_desc(rig, &third_to_c(&r))
