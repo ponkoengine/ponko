@@ -58,6 +58,8 @@ pub(crate) const DELTA: u32 = 2;
 pub(crate) struct Meta {
     pub(crate) owner: Option<PeerId>,
     pub(crate) epoch: u16,
+    /// Which declared prefab it is, from 1 on; 0: none.
+    pub(crate) prefab: u16,
 }
 
 /// One entity's replicated state: which kinds it has, its meta, its words.
@@ -68,19 +70,22 @@ pub(crate) struct View<'a> {
     pub(crate) words: &'a [u32],
 }
 
-/// Owner and epoch, as variable-length numbers: 16 bits for a
+/// Owner, epoch and prefab, as variable-length numbers: 24 bits for a
 /// server-owned entity that never changed hands.
 pub(crate) fn write_meta(w: &mut BitWriter, meta: Meta) {
     w.write_varint(meta.owner.map_or(0, |p| p.to_bits().saturating_add(1)));
     w.write_varint(u64::from(meta.epoch));
+    w.write_varint(u64::from(meta.prefab));
 }
 
 pub(crate) fn read_meta(r: &mut BitReader<'_>) -> Option<Meta> {
     let owner = r.read_varint()?;
     let epoch = u16::try_from(r.read_varint()?).ok()?;
+    let prefab = u16::try_from(r.read_varint()?).ok()?;
     Some(Meta {
         owner: owner.checked_sub(1).map(PeerId::from_bits),
         epoch,
+        prefab,
     })
 }
 
@@ -324,10 +329,12 @@ mod tests {
             Meta {
                 owner: Some(PeerId::HOST),
                 epoch: 7,
+                prefab: 0,
             },
             Meta {
                 owner: Some(PeerId::from_bits(900)),
                 epoch: u16::MAX,
+                prefab: u16::MAX,
             },
         ] {
             let mut w = BitWriter::default();
