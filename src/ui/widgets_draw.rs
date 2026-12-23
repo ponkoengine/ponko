@@ -3,7 +3,7 @@
 //! spinner's dots, ...) and what is drawn over the whole tree (the tooltip,
 //! a dragged item and where it would land).
 
-use super::retained::{Drag, Ui, UiId, UiWidget};
+use super::retained::{Drag, Ui, UiId, UiPaint, UiWidget};
 use crate::{camera::Rect, color::Color, ctx::Ctx, text::TextParams};
 use glam::{Vec2, vec2};
 
@@ -28,13 +28,38 @@ impl Ui {
 
     /// The state node `id` is drawn in now.
     pub(super) fn paint_state(&self, id: UiId) -> PaintState {
-        match self.node(id) {
-            Some(n) if !n.enabled => PaintState::Disabled,
-            _ if self.pressed == Some(id) => PaintState::Pressed,
-            _ if self.hovered == Some(id) => PaintState::Hovered,
-            _ if self.focus == Some(id) => PaintState::Focused,
-            _ => PaintState::Idle,
+        let Some(n) = self.node(id) else {
+            return PaintState::Idle;
+        };
+        let state = if !n.enabled {
+            PaintState::Disabled
+        } else if self.pressed == Some(id) {
+            PaintState::Pressed
+        } else if self.hovered == Some(id) {
+            PaintState::Hovered
+        } else if self.focus == Some(id) {
+            PaintState::Focused
+        } else {
+            return PaintState::Idle;
+        };
+        if self.shows_state(n, state) {
+            state
+        } else {
+            PaintState::Idle
         }
+    }
+
+    /// Whether node `n` looks different in `state`: a control does. A panel,
+    /// a label or a picture does when the game gave it a color for the state
+    /// (one that is neither the theme's nor the default) or tints its
+    /// texture by it.
+    fn shows_state(&self, n: &super::retained::Node, state: PaintState) -> bool {
+        let (own, theme, plain) = match state {
+            PaintState::Idle | PaintState::Disabled => return true,
+            PaintState::Pressed => (n.paint.pressed, self.theme.pressed, UiPaint::default().pressed),
+            PaintState::Hovered | PaintState::Focused => (n.paint.hover, self.theme.hover, UiPaint::default().hover),
+        };
+        is_control(n.widget) || n.texture_state_tint || (own != theme && own != plain)
     }
 
     /// The fill a node is drawn with, given the one its state picked: a
@@ -93,6 +118,18 @@ pub(super) fn framed(widget: UiWidget) -> bool {
         widget,
         Button | TextInput | Toggle | Dropdown | Radio | NumberField | KeyBinding | Tab | ListItem | MenuItem
     )
+}
+
+/// Whether a widget is there to be used, so it shows that the pointer is on
+/// it, that it is held and that it has the focus.
+fn is_control(widget: UiWidget) -> bool {
+    use UiWidget::*;
+    match widget {
+        Button | TextInput | Toggle | Slider | Dropdown | Tab | Radio | NumberField | ListItem | MenuItem
+        | Splitter | KeyBinding | WindowBar | ColorArea | ColorSlider => true,
+        Panel | Label | Image | Scroll | Tabs | RadioGroup | Progress | Spinner | List | Menu | Split | Window
+        | ColorPicker | Table | Chart => false,
+    }
 }
 
 /// The states a node is drawn in, each with its own fill.
@@ -484,6 +521,54 @@ mod tests {
         }
         ui.layout(vec2(640.0, 480.0));
         ui
+    }
+
+    #[test]
+    fn only_what_can_be_used_lights_up_under_the_pointer() {
+        use crate::ui::UiInput;
+        for theme in [UiTheme::default(), UiTheme::dark(), UiTheme::light()] {
+            let mut ui = sheet(theme, false);
+            let plain: Vec<_> = ui.visible.clone();
+            let mut seen = [0; 2];
+            for id in plain {
+                let widget = ui.node(id).unwrap().widget;
+                let idle = ui.fill_in(id, PaintState::Idle);
+                let (hover, pressed) = (ui.paint(id).unwrap().hover, ui.paint(id).unwrap().pressed);
+                (ui.hovered, ui.pressed, ui.focus) = (Some(id), None, None);
+                let hovered = ui.shown_fill(id);
+                ui.pressed = Some(id);
+                let held = ui.shown_fill(id);
+                if is_control(widget) {
+                    assert_eq!(hovered, Some(ui.widget_fill(id, hover)), "{widget:?}");
+                    assert_eq!(held, Some(ui.widget_fill(id, pressed)), "{widget:?}");
+                } else {
+                    assert_eq!((hovered, held), (idle, idle), "{widget:?}");
+                }
+                seen[usize::from(is_control(widget))] += 1;
+            }
+            assert!(seen[0] > 3 && seen[1] > 5, "{seen:?}");
+        }
+        // A card: its own colors show, with the theme it has now.
+        let mut ui = Ui::default();
+        ui.set_theme(UiTheme::light());
+        let root = ui.root().id();
+        let card = ui.panel(root).id();
+        let own = crate::ui::UiPaint {
+            hover: Color::RED,
+            pressed: Color::GREEN,
+            ..ui.paint(card).unwrap()
+        };
+        ui.set_paint(card, own);
+        let label = ui.label(root, "Your name").paint(crate::ui::UiPaint::default()).id();
+        ui.push_modeless(root);
+        ui.frame(vec2(640.0, 480.0), &UiInput::default());
+        (ui.hovered, ui.pressed, ui.focus) = (Some(card), None, None);
+        assert_eq!(ui.shown_fill(card), Some(Color::RED));
+        ui.pressed = Some(card);
+        assert_eq!(ui.shown_fill(card), Some(Color::GREEN));
+        // The default paint under another theme gives it no colors of its own.
+        ui.hovered = Some(label);
+        assert_eq!(ui.shown_fill(label), ui.fill_in(label, PaintState::Idle));
     }
 
     #[test]

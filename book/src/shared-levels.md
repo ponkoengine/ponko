@@ -80,6 +80,9 @@ fn spawn_players(ctx: &mut Ctx) {
   for each player who is there.
 - **The rules run on the server while others load.** If your enemies shouldn't,
   return early while `ctx.net.level_loading()` is `Some`.
+- **Hand things over.** Who takes the wheel of the level's car gets it with
+  `set_owner(Some(player))`, so it answers them at once. When they leave the
+  game it is the [server's again](replication.md#when-a-player-leaves).
 - **What a player keeps** from one level to the next (coins, a hat) belongs in
   a resource on the server, by player id: the load takes everything in the
   world away, characters included.

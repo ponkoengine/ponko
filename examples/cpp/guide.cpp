@@ -848,6 +848,15 @@ struct Hud {
     // ANCHOR_END: hot_reload
 }
 
+[[maybe_unused]] static void hot_reload_sheet(ponko::ctx& ctx, ponko::entity hero) {
+    // ANCHOR: hot_reload_sheet
+    if (ctx.was_reloaded("hero.png")) {
+        auto sheet = ponko::sheet_of(ctx.load_texture("hero.png"), 32, 32);
+        ctx.world().set(hero, ponko::animation_of(sheet, 0, sheet.len, 10));
+    }
+    // ANCHOR_END: hot_reload_sheet
+}
+
 // ---- Physics -----------------------------------------------------------------------
 // ANCHOR: physics_bodies
 struct Bell { float rang; };
@@ -5180,16 +5189,25 @@ static void check_batches(ponko::ctx& ctx) {
         .run_headless(0);
 }
 
-struct Vitals { float current, max; };
-static void described_schema(ponko::ctx& ctx) {
-    // ANCHOR: describe_component
-    ctx.world().reflect<Vitals>("Vitals", {ponko::field("current", &Vitals::current), ponko::field("max", &Vitals::max)});
-    // Fields from reflect() already give a schema; describe_component gives
-    // any other shape, encoded as Rust's ValueSchema:
-    ctx.world().describe_component("Vitals", R"({"Object":[["current","Number"],["max","Number"]]})");
-    std::string answer = ctx.capabilities_json(); // the same `capabilities` answer tools get
-    // ANCHOR_END: describe_component
-    if (answer.find("\"Vitals\"") == std::string::npos) { std::fprintf(stderr, "capabilities lack Vitals\n"); std::abort(); }
+// ANCHOR: field_notes
+struct Walker { float speed = 4, view = 0, reach = 1; };
+
+static void describe_walker(ponko::ctx& ctx) {
+    ctx.world().reflect<Walker>({
+        ponko::field("speed", &Walker::speed).range(0, 10).unit("m/s").help("Steps per second."),
+        ponko::field("view", &Walker::view).angle().help("Where it looks."),
+        ponko::field("reach", &Walker::reach).limit(0, INFINITY).handle("radius"),
+    });
+    ctx.world().describe<Walker>("How the walker moves.");
+}
+// ANCHOR_END: field_notes
+
+static void walker_schema(ponko::ctx& ctx) {
+    describe_walker(ctx);
+    const std::string answer = ctx.capabilities_json();
+    for (const char* part : {"Steps per second.", "x-ponko-angle", "How the walker moves."}) {
+        if (answer.find(part) == std::string::npos) { std::fprintf(stderr, "capabilities lack %s\n", part); std::abort(); }
+    }
 }
 
 // ANCHOR: services_flat
@@ -5211,7 +5229,7 @@ static void run_all() {
     named_access();
     ponko::game("book snippets", 1, 1).run_headless(1, [](ponko::ctx& ctx) {
         check_batches(ctx);
-        described_schema(ctx);
+        walker_schema(ctx);
         flat_calls(ctx);
         bool over = false; // nothing was profiled, so every limit reports "nothing measured"
         try { budget_check(ctx.perf_report()); } catch (const std::runtime_error&) { over = true; }

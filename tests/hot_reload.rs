@@ -20,6 +20,12 @@ fn temp_png(name: &str) -> PathBuf {
     path
 }
 
+/// The name [`temp_png`] gave its file.
+fn temp_name(name: &str) -> String {
+    let dir = std::env::temp_dir().join(format!("ponko-hot-test-{}", std::process::id()));
+    dir.join(name).to_str().unwrap().to_string()
+}
+
 /// Runs a headless game that loads `path`, calls `edit` on tick 2, and returns the texture and what was
 /// reloaded on each tick.
 fn run(path: &Path, hot_reload: bool, edit: impl Fn() + 'static) -> (Texture, Vec<(u64, Vec<Texture>)>) {
@@ -53,16 +59,99 @@ fn edited_images_reload_under_the_same_handle() {
     assert_eq!(seen, vec![(3, vec![tex])], "reloaded once, on the tick after the edit");
 }
 
+/// Loads a 4 x 4 image, saves it as `w` x `h` on tick 2, and calls `check`
+/// on tick 4 with the handle it was loaded as.
+fn resize(file: &str, (w, h): (u32, u32), check: impl Fn(&mut Ctx, Texture) + 'static) {
+    let path = temp_png(file);
+    let name = path.to_str().unwrap().to_string();
+    let checked = Arc::new(Mutex::new(false));
+    let done = checked.clone();
+    let mut texture = None;
+    Game::new("hot", 1, 1)
+        .hot_reload(true)
+        .headless_frame_duration(common::reload::FRAME)
+        .sim_system(move |ctx: &mut Ctx| {
+            let texture = *texture.get_or_insert_with(|| ctx.gfx.load_texture(&name));
+            match ctx.time.sim_tick() {
+                2 => common::reload::edit(&path, || write_png(&path, w, h, [0, 0, 255, 255])),
+                4 => {
+                    check(ctx, texture);
+                    *done.lock().unwrap() = true;
+                }
+                _ => {}
+            }
+        })
+        .run_headless(5);
+    assert!(*checked.lock().unwrap());
+}
+
 #[test]
-fn images_that_change_size_are_not_reloaded() {
+fn images_that_change_size_reload_under_the_same_handle() {
     let path = temp_png("bigger.png");
     let p = path.clone();
-    let (tex, seen) = run(&path, true, move || write_png(&p, 8, 8, [0, 0, 255, 255]));
-    assert_eq!((tex.width(), tex.height()), (4, 4));
-    assert!(
-        seen.is_empty(),
-        "sprites keep the old size, so nothing changes: {seen:?}"
+    let (tex, seen) = run(&path, true, move || write_png(&p, 4, 8, [0, 0, 255, 255]));
+    assert_eq!(seen, vec![(3, vec![tex])]);
+    assert_eq!(seen[0].1[0].size(), vec2(4.0, 8.0), "listed with the size it has now");
+    assert_eq!(
+        tex.size(),
+        vec2(4.0, 4.0),
+        "a handle the game holds stays as it was made"
     );
+}
+
+#[test]
+fn a_sheet_that_got_a_row_is_cut_again_from_the_file_loaded_again() {
+    resize("taller.png", (4, 6), |ctx, texture| {
+        assert_eq!(ctx.gfx.texture_size(texture), vec2(4.0, 6.0));
+        let before = SpriteSheet::new(texture, 2, 2);
+        let path = temp_name("taller.png");
+        let now = SpriteSheet::new(ctx.gfx.load_texture(&path), 2, 2);
+        assert_eq!(now.texture, texture, "the same image, so the same handle");
+        assert_eq!((before.len, now.len), (4, 6));
+        assert_eq!(before.frame(3), now.frame(3), "the frames it had stay in place");
+        assert_eq!(
+            ctx.asset_inventory().get(ponko::inventory::AssetClass::Texture).bytes,
+            4 * 6 * 4,
+            "counted at its new size"
+        );
+    });
+}
+
+#[test]
+fn pixels_are_written_at_the_size_of_the_handle_they_are_written_to() {
+    resize("written.png", (8, 8), |ctx, texture| {
+        // Only the image as it is now has a pixel at (7, 7).
+        ctx.gfx.update_texture_region(texture, 7, 7, 1, 1, &[255; 4]);
+        // Pixels made for the size the game loaded: the image has it again.
+        ctx.gfx.update_texture(texture, &[255; 4 * 4 * 4]);
+        assert_eq!(ctx.gfx.texture_size(texture), vec2(4.0, 4.0));
+        assert!(
+            ctx.gfx
+                .try_update_texture_region(texture, 7, 7, 1, 1, &[255; 4])
+                .is_err()
+        );
+    });
+}
+
+#[test]
+fn an_image_past_the_limits_keeps_the_one_it_had() {
+    let path = temp_png("huge.png");
+    let name = path.to_str().unwrap().to_string();
+    Game::new("hot", 1, 1)
+        .hot_reload(true)
+        .headless_frame_duration(common::reload::FRAME)
+        .sim_system(move |ctx: &mut Ctx| {
+            let texture = ctx.gfx.load_texture(&name);
+            assert!(ctx.assets.reloaded_textures().is_empty());
+            assert_eq!(ctx.gfx.texture_size(texture), vec2(4.0, 4.0));
+            if ctx.time.sim_tick() == 2 {
+                // A PNG whose header claims 100,000 x 100,000 pixels.
+                let mut bytes = std::fs::read(&path).unwrap();
+                bytes[16..24].copy_from_slice(&[0, 1, 0x86, 0xa0, 0, 1, 0x86, 0xa0]);
+                common::reload::rewrite(&path, bytes);
+            }
+        })
+        .run_headless(5);
 }
 
 #[test]

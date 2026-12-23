@@ -65,50 +65,67 @@ pub struct Character2D {
     /// Pixels per second, relative to what it stands on. Set `x` to walk;
     /// the step adds gravity to `y` and takes away what a wall, a floor or a
     /// ceiling stops.
+    #[field(unit = "px/s")]
     pub velocity: Vec2,
     /// 1 falls by the world's gravity, 0 floats, negative falls up (and
     /// walks on ceilings).
+    #[field(range = -1.0..=4.0)]
     pub gravity_scale: f32,
     /// The fastest it falls, in pixels per second (default 900).
+    #[field(range = 0.0..=2000.0, unit = "px/s")]
     pub max_fall_speed: f32,
     /// The steepest ground it walks on, in radians (default 50°). It slides
     /// down anything steeper.
+    #[field(angle, range = 0.0..=std::f32::consts::FRAC_PI_2)]
     pub max_slope: f32,
     /// The highest step it walks up without jumping, in pixels (default 4);
     /// 0 for none.
+    #[field(range = 0.0..=64.0, unit = "px")]
     pub step_height: f32,
     /// How far down it follows the ground, on slopes and steps, instead of
     /// flying off it, in pixels (default 6); 0 for never.
+    #[field(range = 0.0..=64.0, unit = "px")]
     pub snap_distance: f32,
     /// How hard it pushes dynamic bodies it walks into, as a mass (default
     /// 400, what a 20 by 20 pixel body weighs); 0 for not at all.
+    #[field(range = 0.0..=5000.0)]
     pub push_mass: f32,
     /// How long after leaving the ground a [`jump`](Self::jump) still works,
     /// in seconds (default 0.1).
+    #[field(range = 0.0..=0.5, unit = "s")]
     pub coyote_time: f32,
     /// How long before landing a [`jump`](Self::jump) counts, in seconds
     /// (default 0.1).
+    #[field(range = 0.0..=0.5, unit = "s")]
     pub jump_buffer: f32,
     /// It stands on something, as of the last step.
+    #[field(read_only)]
     pub grounded: bool,
     /// It landed in the last step.
+    #[field(read_only)]
     pub landed: bool,
     /// It jumped in the last step ([`jump`](Self::jump) may start later than
     /// it was called): the moment for the sound.
+    #[field(read_only)]
     pub jumped: bool,
     /// The side it pressed against a wall on in the last step: -1 left, 1
     /// right, 0 none.
+    #[field(read_only)]
     pub wall: f32,
     /// What it stands on.
     #[serde(skip)]
     pub ground: Option<Entity>,
     /// How fast what it stands on moves.
+    #[field(read_only, unit = "px/s")]
     pub ground_velocity: Vec2,
     /// Seconds left to jump after leaving the ground. The step counts it.
+    #[field(read_only, unit = "s")]
     pub coyote_left: f32,
     /// How fast the jump asked for is ([`jump`](Self::jump) sets it).
+    #[field(read_only, unit = "px/s")]
     pub jump_speed: f32,
     /// Seconds the jump asked for still counts; negative: none is.
+    #[field(read_only, unit = "s")]
     pub jump_left: f32,
 }
 

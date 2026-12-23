@@ -1,12 +1,15 @@
 //! What is under the pointer or inside a rectangle, as it is drawn: the
 //! triangles of models, and the pixels of images that can be seen.
 
+use std::collections::HashSet;
+
 use ponko::prelude::*;
 
 use super::View;
 use super::gizmo3d::ray_sphere;
 use crate::document::Id;
 use crate::marks::{Mark, RADIUS};
+use crate::places::Spot;
 use crate::stage::Place;
 
 /// How far from its icon a click still means an entity, in points.
@@ -18,6 +21,13 @@ const BESIDE: f32 = 4.0;
 pub fn mark<'v>(view: &'v View, at: Vec2) -> Option<&'v Mark> {
     let near = view.marks.iter().filter(|m| m.at.distance(at) <= NEAR);
     near.min_by(|a, b| a.at.distance(at).total_cmp(&b.at.distance(at)))
+}
+
+/// Everything there is to see with the entity it belongs to and its place
+/// in the level: the parts of a prefab stand for the whole.
+fn all<'v>(view: &'v View) -> impl Iterator<Item = (usize, Id, &'v Spot)> {
+    let ids = view.doc.ids().iter().enumerate();
+    ids.flat_map(|(i, &id)| view.stage.shown([id]).map(move |spot| (i, id, spot)))
 }
 
 /// Everything under point `at` of the view that isn't locked, front to
@@ -37,10 +47,8 @@ pub fn under_that(view: &View, at: Vec2, may: impl Fn(Id) -> bool) -> Vec<Id> {
     let ids = view.doc.ids();
     if view.is_solid() {
         let ray = view.ray(at);
-        for (i, &id) in ids.iter().enumerate() {
-            let Some(body) = view.stage.spot(id).and_then(|s| s.body.as_ref()) else {
-                continue;
-            };
+        for (i, id, spot) in all(view) {
+            let Some(body) = &spot.body else { continue };
             // The sphere around it first: it costs next to nothing.
             if ray_sphere(&ray, body.center, body.radius).is_some()
                 && may(id)
@@ -53,10 +61,8 @@ pub fn under_that(view: &View, at: Vec2, may: impl Fn(Id) -> bool) -> Vec<Id> {
         let world = view.world_2d(at);
         let room = BESIDE / view.camera.zoom;
         let mut beside = Vec::new();
-        for (i, &id) in ids.iter().enumerate() {
-            let Some(quad) = view.stage.spot(id).and_then(|s| s.quad.as_ref()) else {
-                continue;
-            };
+        for (i, id, spot) in all(view) {
+            let Some(quad) = &spot.quad else { continue };
             let [min, max] = quad.bounds();
             if world.cmplt(min - room).any() || world.cmpgt(max + room).any() || !may(id) {
                 continue;
@@ -79,7 +85,9 @@ pub fn under_that(view: &View, at: Vec2, may: impl Fn(Id) -> bool) -> Vec<Id> {
         }
     }
     hits.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    hits.into_iter().map(|(_, _, id)| id).collect()
+    let mut seen = HashSet::new();
+    let ids = hits.into_iter().map(|(_, _, id)| id);
+    ids.filter(|id| seen.insert(*id)).collect()
 }
 
 /// The first surface under point `at` of a 3D view, and which way it faces;
@@ -87,10 +95,8 @@ pub fn under_that(view: &View, at: Vec2, may: impl Fn(Id) -> bool) -> Vec<Id> {
 pub fn surface(view: &View, at: Vec2, skip: impl Fn(Id) -> bool) -> Option<(Vec3, Vec3)> {
     let ray = view.ray(at);
     let mut best: Option<crate::shapes::Hit> = None;
-    for &id in view.doc.ids() {
-        let Some(body) = view.stage.spot(id).and_then(|s| s.body.as_ref()) else {
-            continue;
-        };
+    for (_, id, spot) in all(view) {
+        let Some(body) = &spot.body else { continue };
         if ray_sphere(&ray, body.center, body.radius).is_some_and(|near| best.is_none_or(|b| near < b.distance))
             && !skip(id)
             && let Some(hit) = body.shape.hit(&body.at, ray.from, ray.dir)
@@ -114,11 +120,8 @@ pub fn in_rect(view: &View, a: Vec2, b: Vec2, touching: bool) -> Vec<Id> {
         }
     }
     let project = |at: Vec3| view.project(Place::Solid(at));
-    for &id in view.doc.ids() {
-        let Some(spot) = view.stage.spot(id).filter(|_| !view.locked.contains(&id)) else {
-            continue;
-        };
-        let hit = if let (Some(quad), false) = (&spot.quad, view.is_solid()) {
+    let hit = |spot: &Spot| {
+        if let (Some(quad), false) = (&spot.quad, view.is_solid()) {
             let points = quad.corners.map(|at| view.camera.to_view(at, view.size()));
             let edges = || (0..4).any(|i| crosses(rect, points[i], points[(i + 1) % 4]));
             points.iter().all(|p| inside(rect, *p)) || (touching && edges())
@@ -143,8 +146,19 @@ pub fn in_rect(view: &View, a: Vec2, b: Vec2, touching: bool) -> Vec<Id> {
                 || body.shape.corners(&body.at).all(within))
         } else {
             false
+        }
+    };
+    for &id in view.doc.ids().iter().filter(|id| !view.locked.contains(id)) {
+        let seen = |spot: &&Spot| {
+            if view.is_solid() {
+                spot.body.is_some()
+            } else {
+                spot.quad.is_some()
+            }
         };
-        if hit {
+        let mut parts = view.stage.shown([id]).filter(seen).peekable();
+        // All of it, or some.
+        if parts.peek().is_some() && if touching { parts.any(hit) } else { parts.all(hit) } {
             found.push(id);
         }
     }

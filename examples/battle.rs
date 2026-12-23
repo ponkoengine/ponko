@@ -136,7 +136,7 @@ impl Battle {
 
 /// A unit died: sent by `resolve`, reflected so tools can watch the
 /// fighting (`ponko-mcp`'s `subscribe_events` / `take_events`).
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 struct Fallen {
     team: Team,
     at: Vec2,
