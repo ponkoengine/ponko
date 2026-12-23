@@ -3347,8 +3347,8 @@ typedef struct PonkoCamera3D {
   struct PonkoVec3 position;
   struct PonkoQuat rotation;
   float fov_y;
-  float near;
-  float far;
+  float near_plane;
+  float far_plane;
 } PonkoCamera3D;
 
 typedef struct PonkoTargetCamera {
@@ -4315,8 +4315,8 @@ typedef struct PonkoViewModel {
   uint32_t struct_size;
   uint32_t version;
   float fov_y;
-  float near;
-  float far;
+  float near_plane;
+  float far_plane;
   uint32_t layers;
 } PonkoViewModel;
 
@@ -5849,6 +5849,10 @@ enum PonkoStatus ponko_ctx_audio_output_devices(struct PonkoCtx *ctx,
 enum PonkoStatus ponko_ctx_audio_set_session_category(struct PonkoCtx *ctx, uint32_t category);
 
 enum PonkoStatus ponko_ctx_audio_session_category(struct PonkoCtx *ctx, uint32_t *category);
+
+enum PonkoStatus ponko_ctx_audio_set_play_while_hidden(struct PonkoCtx *ctx, bool play);
+
+enum PonkoStatus ponko_ctx_audio_plays_while_hidden(struct PonkoCtx *ctx, bool *out_plays);
 
 enum PonkoStatus ponko_ctx_set_audio_output_device(struct PonkoCtx *ctx, const char *device);
 

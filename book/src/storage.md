@@ -115,6 +115,12 @@ out. A [level spawned from Tiled or LDtk](tiles.md#levels-and-saves) is, all
 but its prefab objects; after `load_world`, spawn it again with
 `LevelOptions::without_saved_objects`.
 
+A component that refers to an entity the save doesn't hold, because that one
+has `NotSaved` or was despawned before, keeps the reference, and it is dead
+after the load: `world.get` gives `None`, and no entity spawned later ever
+gets that id. So check a loaded target as you would any other, and find or
+spawn again what isn't saved.
+
 A save slot is one player's file, so `load_world` is refused while a
 [lockstep session](networking.md) is connecting or running: the other peers
 don't have it.
@@ -156,6 +162,12 @@ struct Explored(#[serde(with = "pairs")] HashMap<(i32, i32), u8>);
 
 A value the game can rebuild needs no saving at all: mark the field
 `#[serde(skip)]`.
+
+Infinity and NaN are kept, in both formats, though JSON has no word for them:
+a float that is one is saved as `{ "$float": "inf" }`, `"-inf"` or `"nan"`
+(a NaN with other bits than Rust's `f32::NAN` has them in hex, such as
+`"nan:ffc00000"`). A save migration that converts such a field sees that
+object. As the key of a map they can't be saved.
 
 ## Large worlds
 

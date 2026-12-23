@@ -468,9 +468,9 @@ pub struct PonkoCamera3D {
     /// Vertical field of view, radians (0 to pi).
     pub fov_y: f32,
     /// Nearest distance drawn (positive).
-    pub near: f32,
-    /// Farthest distance drawn (more than `near`).
-    pub far: f32,
+    pub near_plane: f32,
+    /// Farthest distance drawn (more than `near_plane`).
+    pub far_plane: f32,
 }
 
 /// The sun and the sky's light (Rust `ctx.scene3d.lighting`).
@@ -2263,8 +2263,8 @@ pub(crate) fn camera_to_c(c: &Camera3D) -> PonkoCamera3D {
         position: to_c(c.position),
         rotation: quat_to_c(c.rotation),
         fov_y: c.fov_y,
-        near: c.near,
-        far: c.far,
+        near_plane: c.near,
+        far_plane: c.far,
     }
 }
 
@@ -2273,8 +2273,8 @@ pub(crate) fn camera_from_c(base: Camera3D, cam: &PonkoCamera3D) -> Result<Camer
     if !(cam.fov_y > 0.0 && cam.fov_y < std::f32::consts::PI) {
         return Err(invalid("fov_y must be between 0 and pi"));
     }
-    if !(cam.near > 0.0 && cam.far > cam.near && cam.far.is_finite()) {
-        return Err(invalid("needs 0 < near < far"));
+    if !(cam.near_plane > 0.0 && cam.far_plane > cam.near_plane && cam.far_plane.is_finite()) {
+        return Err(invalid("needs 0 < near_plane < far_plane"));
     }
     let rotation = quat_from_c(cam.rotation);
     if !(rotation.length_squared() > 1e-12 && rotation.is_finite()) {
@@ -2284,8 +2284,8 @@ pub(crate) fn camera_from_c(base: Camera3D, cam: &PonkoCamera3D) -> Result<Camer
     camera.position = to_c(cam.position);
     camera.rotation = rotation.normalize();
     camera.fov_y = cam.fov_y;
-    camera.near = cam.near;
-    camera.far = cam.far;
+    camera.near = cam.near_plane;
+    camera.far = cam.far_plane;
     Ok(camera)
 }
 
@@ -2564,7 +2564,7 @@ pub unsafe extern "C" fn ponko_ctx_camera3d(ctx: *mut PonkoCtx, out_camera: *mut
 }
 
 /// Moves or turns the 3D camera. `fov_y` must be between 0 and pi, and
-/// `0 < near < far`.
+/// `0 < near_plane < far_plane`.
 /// # Safety
 /// `ctx` null or live; `camera` valid.
 /// ```

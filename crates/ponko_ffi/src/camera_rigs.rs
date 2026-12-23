@@ -1266,9 +1266,9 @@ pub struct PonkoViewModel {
     /// Vertical field of view in radians.
     pub fov_y: f32,
     /// Near clipping distance.
-    pub near: f32,
+    pub near_plane: f32,
     /// Far clipping distance.
-    pub far: f32,
+    pub far_plane: f32,
     /// Render-layer bitmask reserved for held items.
     pub layers: u32,
 }
@@ -1280,8 +1280,8 @@ fn view_model_to_c(model: ViewModel) -> PonkoViewModel {
         struct_size: size_of::<PonkoViewModel>() as u32,
         version: PONKO_VIEW_MODEL_VERSION,
         fov_y: model.fov_y,
-        near: model.near,
-        far: model.far,
+        near_plane: model.near,
+        far_plane: model.far,
         layers: model.layers.0,
     }
 }
@@ -1307,11 +1307,11 @@ pub unsafe extern "C" fn ponko_ctx_set_view_model(ctx: *mut PonkoCtx, model: *co
         } else {
             let data = read_desc(model, view_model_to_c(ViewModel::default()))?;
             if !data.fov_y.is_finite()
-                || !data.near.is_finite()
-                || !data.far.is_finite()
+                || !data.near_plane.is_finite()
+                || !data.far_plane.is_finite()
                 || data.fov_y <= 0.0
-                || data.near <= 0.0
-                || data.far <= data.near
+                || data.near_plane <= 0.0
+                || data.far_plane <= data.near_plane
             {
                 return Err(invalid(
                     "view-model lens needs a positive field of view and ordered positive clip planes",
@@ -1319,8 +1319,8 @@ pub unsafe extern "C" fn ponko_ctx_set_view_model(ctx: *mut PonkoCtx, model: *co
             }
             let mut model = ViewModel::default();
             model.fov_y = data.fov_y;
-            model.near = data.near;
-            model.far = data.far;
+            model.near = data.near_plane;
+            model.far = data.far_plane;
             model.layers = ponko::camera::RenderLayers(data.layers);
             Some(model)
         };

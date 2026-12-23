@@ -12,7 +12,9 @@ mod dxc;
 mod flags;
 mod layout;
 mod notices;
+mod pe;
 mod smoke;
+mod tools;
 
 use layout::{Built, FileCopy, Format, Game, Metadata, Os, PackMeta, Platform, Source};
 use serde_json::Value;
@@ -672,6 +674,44 @@ fn feature_args(options: &Options) -> Vec<String> {
     out
 }
 
+/// Puts the icon, name and version into a Windows program; returns what to
+/// tell about it. A program they can't go into ships as it was built.
+fn windows_program(
+    plan: &mut layout::Plan,
+    game: &layout::Game,
+    icon: Option<&[u8]>,
+    engine: Option<&[String]>,
+) -> Vec<String> {
+    let mut notes = Vec::new();
+    let Some(entry) = plan.entries.iter_mut().find(|e| e.path == plan.program) else {
+        return notes;
+    };
+    let layout::Source::Copy(built) = &entry.source else {
+        return notes;
+    };
+    let file = entry.path.file_name().unwrap_or_default().to_string_lossy();
+    let about = pe::About {
+        name: &game.name,
+        version: &game.version,
+        file: &file,
+        icon,
+    };
+    let exe = std::fs::read(built).map_err(|e| format!("{}: {e}", built.display()));
+    let windowed = engine.is_some_and(|features| features.iter().any(|f| f == "window"));
+    if windowed && exe.as_deref().is_ok_and(|exe| pe::opens_a_console(exe) == Ok(true)) {
+        notes.push(
+            "Windows opens a console window beside the game: put \
+             `#![cfg_attr(not(debug_assertions), windows_subsystem = \"windows\")]` at the top of its main.rs"
+                .into(),
+        );
+    }
+    match exe.and_then(|exe| pe::with_resources(&exe, &about)) {
+        Ok(exe) => entry.source = layout::Source::Bytes(exe),
+        Err(e) => notes.push(format!("{file} has no icon, name and version in it: {e}")),
+    }
+    notes
+}
+
 /// What `build` made.
 struct BuildOutput {
     /// The executable (or the .wasm for the web).
@@ -1001,8 +1041,8 @@ fn locked_wasm_bindgen(workspace_root: &Path) -> Option<String> {
     None
 }
 
-/// Runs wasm-bindgen on the build into `dir` (as `web/build.sh` does).
-fn bindgen(wasm: &Path, dir: &Path, workspace_root: &Path) -> Result<(), String> {
+/// Fails when wasm-bindgen is missing, or not the version the game uses.
+fn check_wasm_bindgen(workspace_root: &Path) -> Result<(), String> {
     let locked = locked_wasm_bindgen(workspace_root);
     let install = format!(
         "cargo install wasm-bindgen-cli --version {}",
@@ -1021,6 +1061,11 @@ fn bindgen(wasm: &Path, dir: &Path, workspace_root: &Path) -> Result<(), String>
             "wasm-bindgen {have} is installed, but the game uses {locked}: {install}"
         ));
     }
+    Ok(())
+}
+
+/// Runs wasm-bindgen on the build into `dir` (as `web/build.sh` does).
+fn bindgen(wasm: &Path, dir: &Path) -> Result<(), String> {
     let _ = std::fs::remove_dir_all(dir);
     let status = Command::new("wasm-bindgen")
         .args([
@@ -1232,6 +1277,12 @@ pub fn package_command(options: &Options, cwd: &Path) -> Result<String, String> 
             .unwrap_or_else(|| project.target_dir.join("package")),
     );
 
+    // An app made on a Mac is sealed there, unless the hook signs it.
+    let sealed =
+        app && options.sign.is_none() && host.os == Os::Mac && matches!(platform.os, Os::Mac | Os::IosSimulator);
+    tools::check(options, &project, &platform, &host, explicit, sealed)?;
+    let dxc = dxc::for_package(&platform, game.windows_dxc, &project.target_dir)?;
+
     let BuildOutput {
         program: built,
         engine,
@@ -1274,13 +1325,12 @@ pub fn package_command(options: &Options, cwd: &Path) -> Result<String, String> 
         ));
     }
 
-    let dxc = dxc::for_package(&platform, game.windows_dxc, &project.target_dir)?;
     let folder = layout::folder_name(&game, &platform);
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
     let _ = std::fs::remove_dir_all(out.join(&folder));
     let web_dir = out.join(format!(".{folder}-wasm-bindgen"));
     let plan = if platform.os == Os::Web {
-        bindgen(&built, &web_dir, &project.workspace_root)?;
+        bindgen(&built, &web_dir)?;
         layout::plan(
             &game,
             &platform,
@@ -1314,6 +1364,12 @@ pub fn package_command(options: &Options, cwd: &Path) -> Result<String, String> 
         .and_then(|plan| layout::with_libraries(plan, &libraries))
     };
     let plan = plan
+        .map(|mut plan| {
+            if platform.os == Os::Windows {
+                notes.extend(windows_program(&mut plan, &game, icon.as_deref(), engine.as_deref()));
+            }
+            plan
+        })
         .and_then(|plan| match dxc {
             Some(dxc) => dxc.add_to_plan(plan),
             None => Ok(plan),

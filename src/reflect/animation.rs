@@ -9,6 +9,7 @@ use ponko_ecs::World;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::floats::{from_json, read_json, to_json};
 use super::{Reflected, Registry, SchemaSource, TextureNames, remove};
 use crate::schema::ValueSchema;
 use crate::sheet::{Animation, SpriteSheet};
@@ -105,11 +106,11 @@ fn animation_json(world: &World, a: &Animation) -> Option<Result<Value, String>>
         looping: Some(a.looping),
         time: Some(a.time),
     };
-    Some(serde_json::to_value(json).map_err(|err| err.to_string()))
+    Some(to_json(&json))
 }
 
 fn animation_from_json(world: &World, value: Value) -> Result<Animation, String> {
-    let json: AnimationJson = serde_json::from_value(value).map_err(|err| err.to_string())?;
+    let json: AnimationJson = from_json(value)?;
     let texture = world
         .get_resource::<TextureNames>()
         .and_then(|t| t.get(&json.texture))
@@ -121,9 +122,7 @@ fn animation_from_json(world: &World, value: Value) -> Result<Animation, String>
 }
 
 fn check(value: &Value) -> Result<(), String> {
-    AnimationJson::deserialize(value)
-        .map_err(|err| err.to_string())?
-        .check()
+    read_json::<AnimationJson>(value)?.check()
 }
 
 /// The animation's JSON shape.

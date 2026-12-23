@@ -4108,6 +4108,8 @@ impl Game {
         S: FnOnce(&mut Ctx) -> U,
         U: SetupResult,
     {
+        #[cfg(windows)]
+        crate::logs::attach_console();
         connect_hotpatch();
         let fixed_dt = Clock::new(self.fixed_hz).fixed_dt();
         let mut ctx = self.build_ctx(true);
@@ -4323,6 +4325,8 @@ impl Game {
         S: FnOnce(&mut Ctx) -> U,
         U: SetupResult,
     {
+        #[cfg(windows)]
+        crate::logs::attach_console();
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(out) = std::env::var_os(ENV_SCHEMA).filter(|v| !v.is_empty()) {
             return self.write_schema(std::path::Path::new(&out), setup);

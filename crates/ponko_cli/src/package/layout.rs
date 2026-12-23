@@ -836,7 +836,8 @@ pub fn plan(
                 executable: true,
             });
             assets(&mut entries, &folder);
-            if let Some(png) = icon_png {
+            // Windows has it in the program (`pe`).
+            if let Some(png) = icon_png.filter(|_| platform.os != Os::Windows) {
                 entries.push(Entry {
                     path: top("icon.png"),
                     source: Source::Bytes(png.to_vec()),

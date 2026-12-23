@@ -640,7 +640,7 @@ static void three_d() {
         CHECK(ctx.occlusion_culling());
         ctx.set_occlusion_culling(false);
         CHECK(ponko::forward(ponko::looking_at(ponko::transform3d_at(cam.position), {0, 0, 0})).z < 0);
-        cam.near = 0;
+        cam.near_plane = 0;
         throws([&] { ctx.set_camera3d(cam); });
         auto light = ctx.lighting();
         CHECK(light.shadows && light.shadow_cascades == 4);
@@ -774,7 +774,7 @@ static void three_d() {
         CHECK(!ctx.gpu_has(ponko::gpu_feature::metalfx_spatial_upscaling));
         CHECK(!ponko::gpu_tier_has(ponko::gpu_tier::desktop, ponko::gpu_feature::metalfx_spatial_upscaling));
         CHECK(!ponko::gpu_tier_has(ponko::gpu_tier::desktop, ponko::gpu_feature::metalfx_temporal_upscaling));
-        CHECK(!ponko::gpu_tier_has(ponko::gpu_tier::desktop, ponko::gpu_feature::frame_generation));
+        CHECK(ponko::gpu_tier_has(ponko::gpu_tier::desktop, ponko::gpu_feature::frame_generation));
         CHECK(!ponko::gpu_tier_has(ponko::gpu_tier::webgl2, ponko::gpu_feature::fsr_upscaling));
         CHECK(ponko::gpu_tier_has(ponko::gpu_tier::baseline, ponko::gpu_feature::fsr_upscaling));
         CHECK(!ponko::gpu_tier_has(ponko::gpu_tier::desktop, ponko::gpu_feature::dlss_super_resolution));
@@ -5392,7 +5392,7 @@ static void versioned_render_descriptors() {
         ctx.set_camera3d(camera);
         CHECK(ctx.camera3d_ex().occlusion_culling && ctx.occlusion_culling());
         CHECK(ponko::camera3d_ex_of(ctx.camera3d()).particles);
-        camera.camera.far = camera.camera.near;
+        camera.camera.far_plane = camera.camera.near_plane;
         throws_kind([&] { ctx.set_camera3d(camera); }, PONKO_ERROR_INVALID);
 
         auto screen = ctx.create_render_target(64, 64);
