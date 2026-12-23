@@ -61,6 +61,13 @@ documentation reads "since the last tick".
   ended: a key still held is pressed, one let go is released. What was
   pressed and let go in between belonged to the pause menu and isn't seen, so
   a click on "Resume" doesn't fire a shot. Frame systems see it all.
+- **A press the UI used** is not the game's too. The Space, the gamepad
+  button or the click that chose "Resume" or closed a dialog reads as up in
+  simulation systems until it is let go and pressed again, so the hero
+  doesn't jump when the menu closes, however the game paused. Frame systems
+  see the button as it is: ask `ctx.ui.wants_keyboard()` and
+  `ctx.ui.wants_pointer()` there. What the UI had no use for (a direction
+  that is held, a key no screen reads) goes on to the game.
 - **A system that runs every n ticks** ([`.every(n)`](sim-clock.md#doing-work-less-often))
   sees only the presses of the ticks it runs in. Read presses in a system
   that runs each tick.
