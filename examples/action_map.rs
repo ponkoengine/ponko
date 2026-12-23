@@ -1,6 +1,6 @@
 //! Named actions, shared by keyboard and gamepad. Runs without a window.
 // ANCHOR: action_map
-use ponko::input::{Gamepad, GamepadAxis, GamepadButton, GamepadStick};
+use ponko::input::{GamepadAxis, GamepadButton, GamepadStick};
 use ponko::prelude::*;
 
 // The names live in one place; `Act::resolve` turns them into `Copy` ids once.
