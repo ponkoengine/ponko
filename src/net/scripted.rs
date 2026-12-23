@@ -118,6 +118,8 @@ pub(super) struct Network {
     pub(super) mangle: Option<Mangle>,
     /// Per sender: refuse this many sends with `Ok(false)`.
     pub(super) refuse: BTreeMap<SocketAddr, u32>,
+    /// Every send to these addresses fails with `HostUnreachable`.
+    pub(super) unreachable: std::collections::BTreeSet<SocketAddr>,
     /// Per sender / receiver: fail the next send / recv with this error kind.
     pub(super) fail_send: BTreeMap<SocketAddr, io::ErrorKind>,
     pub(super) fail_recv: BTreeMap<SocketAddr, io::ErrorKind>,
@@ -152,6 +154,12 @@ impl PacketTransport for Port {
         }
         if let Some(kind) = n.fail_send.remove(&self.me) {
             return Err(io::Error::new(kind, "scripted send failure"));
+        }
+        if n.unreachable.contains(&to) {
+            return Err(io::Error::new(
+                io::ErrorKind::HostUnreachable,
+                "scripted unreachable address",
+            ));
         }
         if let Some(left) = n.refuse.get_mut(&self.me)
             && *left > 0
