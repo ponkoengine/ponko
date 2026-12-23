@@ -151,6 +151,40 @@ fn stopping_removes_the_bodies_and_starting_checks_its_bones() {
 }
 
 #[test]
+fn a_ragdoll_goes_with_its_character_and_stays_out_of_saves() {
+    let parts = |world: &mut World| {
+        world.query::<&Collider>().iter().count() + world.query::<&ponko::d3::Joint>().iter().count()
+    };
+    let mut world = Game::new("t", 1, 1)
+        .physics3d(GRAVITY)
+        .run_headless_with(60, move |ctx| {
+            // Cleaned up by hand, with a parent, and by its lifetime.
+            let e = ctx.world.spawn((Transform::default(), figure()));
+            ctx.start_ragdoll(e, &bones()).unwrap();
+            ctx.world.despawn(e);
+            assert_eq!(parts(&mut ctx.world), 0);
+            let cart = ctx.world.spawn((Transform::default(),));
+            let e = ctx.world.spawn((Transform::default(), figure()));
+            ctx.world.set_parent(e, cart).unwrap();
+            ctx.start_ragdoll(e, &bones()).unwrap();
+            ctx.world.despawn_recursive(cart);
+            assert_eq!(parts(&mut ctx.world), 0);
+            let e = ctx
+                .world
+                .spawn((Transform::default(), figure(), Lifetime::seconds(0.5)));
+            ctx.start_ragdoll(e, &bones()).unwrap();
+            assert_eq!(parts(&mut ctx.world), 7);
+            let save = ctx.world.save().unwrap();
+            assert_eq!(
+                save["entities"].as_array().unwrap().len(),
+                1,
+                "only the character: {save}"
+            );
+        });
+    assert_eq!(parts(&mut world), 0, "its lifetime ended");
+}
+
+#[test]
 fn guide_ragdoll_snippet_compiles_and_steps() {
     Game::new("ragdoll", 1, 1)
         .physics3d(GRAVITY)

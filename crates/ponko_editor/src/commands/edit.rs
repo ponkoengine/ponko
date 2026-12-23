@@ -3,10 +3,10 @@
 use eframe::egui::{Key, Modifiers};
 
 use super::{COMMAND_SHIFT, Command, Menu};
-use crate::editor::Editor;
+use crate::editor::{Editor, Request};
 use crate::log::Level as Weight;
 use crate::tools::arrange;
-use crate::{entities, icons};
+use crate::{entities, icons, rearrange, similar};
 
 pub fn has_selection(editor: &Editor) -> bool {
     editor.level().is_some_and(|l| !l.selection.is_empty())
@@ -14,26 +14,34 @@ pub fn has_selection(editor: &Editor) -> bool {
 
 inventory::submit! {
     Command::new("edit.undo", "Undo", icons::ARROW_COUNTER_CLOCKWISE, |editor| {
-        if let Some(level) = editor.level_mut() {
+        if rearrange::is_last(editor, false) {
+            rearrange::undo(editor, false);
+        } else if let Some(level) = editor.level_mut() {
             let touched = level.doc.undo();
             level.select_touched(touched);
         }
     })
     .menu(Menu::Edit, 0)
     .keys(Modifiers::COMMAND, Key::Z)
-    .when(|editor| editor.level().is_some_and(|l| l.doc.undo_label().is_some()))
+    .when(|editor| {
+        rearrange::is_last(editor, false) || editor.level().is_some_and(|l| l.doc.undo_label().is_some())
+    })
 }
 
 inventory::submit! {
     Command::new("edit.redo", "Redo", icons::ARROW_CLOCKWISE, |editor| {
-        if let Some(level) = editor.level_mut() {
+        if rearrange::is_last(editor, true) {
+            rearrange::undo(editor, true);
+        } else if let Some(level) = editor.level_mut() {
             let touched = level.doc.redo();
             level.select_touched(touched);
         }
     })
     .menu(Menu::Edit, 1)
     .keys(COMMAND_SHIFT, Key::Z)
-    .when(|editor| editor.level().is_some_and(|l| l.doc.redo_label().is_some()))
+    .when(|editor| {
+        rearrange::is_last(editor, true) || editor.level().is_some_and(|l| l.doc.redo_label().is_some())
+    })
 }
 
 inventory::submit! {
@@ -120,7 +128,7 @@ inventory::submit! {
 inventory::submit! {
     Command::new("edit.select_all", "Select All", icons::SELECTION, |editor| {
         // Over the hierarchy, all that is found there.
-        let found = editor.listing.found.clone();
+        let found = editor.found.clone();
         if let Some(level) = editor.level_mut() {
             level.selection.set(found.unwrap_or_else(|| level.doc.ids().to_vec()));
         }
@@ -128,6 +136,23 @@ inventory::submit! {
     .menu(Menu::Edit, 40)
     .keys(Modifiers::COMMAND, Key::A)
     .when(|editor| editor.level().is_some())
+}
+
+inventory::submit! {
+    Command::new("edit.find", "Find in the Level", icons::MAGNIFYING_GLASS, |editor| {
+        editor.request(Request::Panel("hierarchy"));
+        editor.finding = true;
+    })
+    .menu(Menu::Edit, 39)
+    .keys(Modifiers::COMMAND, Key::F)
+    .when(|editor| editor.level().is_some())
+}
+
+inventory::submit! {
+    Command::new("edit.select_similar", "Select Similar", icons::SELECTION_ALL, similar::select)
+        .menu(Menu::Edit, 42)
+        .keys(COMMAND_SHIFT, Key::L)
+        .when(has_selection)
 }
 
 inventory::submit! {

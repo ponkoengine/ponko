@@ -1440,7 +1440,7 @@ impl crate::ctx::Ctx {
                     self.draw_line_areas(state, plot, z, &color_of);
                     self.draw_line_strokes(state, plot, scale, z, &color_of);
                 }
-                _ => self.draw_bars(state, plot, ui.corner_radius(id), z, &color_of),
+                _ => self.draw_bars(state, plot, ui.corners(id).top_left, z, &color_of),
             }
         }
         // The legend: a swatch before each name.

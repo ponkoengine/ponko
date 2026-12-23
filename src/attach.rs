@@ -145,7 +145,8 @@ fn place(world: &World, a: Attached) -> Option<(Vec2, f32)> {
 ///
 /// `offset` is a whole transform in the parent's space: its position is
 /// turned by the parent's rotation and stretched by its scale, its rotation
-/// is added to the parent's, and its scale multiplies the parent's. The
+/// is added to the parent's (the other way round under a parent mirrored by
+/// a negative scale), and its scale multiplies the parent's. The
 /// editor's hierarchy panel and the control endpoint's `editor.parent`
 /// make one from where the entity already is, so parenting doesn't move it.
 ///
@@ -193,12 +194,22 @@ impl Attached3D {
     }
 }
 
+/// `rotation` as it turns seen through a space scaled by `scale`: where that
+/// mirrors (negative scales), it turns the other way round (a door ajar in
+/// a mirrored house). Its own inverse.
+#[cfg(feature = "3d")]
+fn mirrored3d(rotation: glam::Quat, scale: glam::Vec3) -> glam::Quat {
+    let sign = |s: f32| if s < 0.0 { -1.0 } else { 1.0 };
+    let [x, y, z] = scale.to_array().map(sign);
+    glam::Quat::from_xyzw(rotation.x * y * z, rotation.y * x * z, rotation.z * x * y, rotation.w)
+}
+
 /// `local`, given in `parent`'s space, as a world transform.
 #[cfg(feature = "3d")]
 pub(crate) fn compose3d(parent: &crate::d3::Transform, local: &crate::d3::Transform) -> crate::d3::Transform {
     crate::d3::Transform {
         position: parent.position + parent.rotation * (parent.scale * local.position),
-        rotation: (parent.rotation * local.rotation).normalize(),
+        rotation: (parent.rotation * mirrored3d(local.rotation, parent.scale)).normalize(),
         scale: parent.scale * local.scale,
     }
 }
@@ -217,7 +228,7 @@ pub(crate) fn relative3d(parent: &crate::d3::Transform, world: &crate::d3::Trans
     let inverse = parent.rotation.inverse();
     crate::d3::Transform {
         position: divide(inverse * (world.position - parent.position), parent.scale),
-        rotation: (inverse * world.rotation).normalize(),
+        rotation: mirrored3d((inverse * world.rotation).normalize(), parent.scale),
         scale: divide(world.scale, parent.scale),
     }
 }
@@ -330,5 +341,37 @@ mod tests {
         let b = w.spawn((T3::default(), Attached3D::to(a)));
         w.insert(a, Attached3D::to(b));
         assert_eq!(place3d(&w, Attached3D::to(a)), None);
+    }
+
+    #[cfg(feature = "3d")]
+    #[test]
+    fn a_child_of_a_mirrored_parent_is_placed_as_its_matrices_say() {
+        use crate::d3::Transform;
+        use glam::{Quat, Vec3, vec3};
+        let child = Transform {
+            position: vec3(1.0, 2.0, 3.0),
+            rotation: Quat::from_euler(glam::EulerRot::YXZ, 0.7, -0.4, 1.1),
+            scale: vec3(1.0, 0.5, 2.0),
+        };
+        for signs in [
+            vec3(-1.0, 1.0, 1.0),
+            vec3(1.0, -1.0, 1.0),
+            vec3(-1.0, 1.0, -1.0),
+            vec3(-1.0, -1.0, -1.0),
+            Vec3::ONE,
+        ] {
+            let parent = Transform {
+                position: vec3(-4.0, 0.0, 1.0),
+                rotation: Quat::from_rotation_y(0.9),
+                scale: signs * 2.0,
+            };
+            let placed = compose3d(&parent, &child);
+            assert!(
+                placed.matrix().abs_diff_eq(parent.matrix() * child.matrix(), 1e-5),
+                "{signs}: {placed:?}"
+            );
+            let back = relative3d(&parent, &placed);
+            assert!(back.matrix().abs_diff_eq(child.matrix(), 1e-5), "{signs}: {back:?}");
+        }
     }
 }

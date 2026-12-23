@@ -76,6 +76,7 @@ fn a_tmx_map_loads_its_layers_in_order_with_groups_flattened() {
     assert_eq!(layer(&level, "Background").parallax, vec2(0.5, 0.5));
     assert_eq!(layer(&level, "Background").properties.bool("far"), Some(true));
     assert_eq!(layer(&level, "Sky").parallax, Vec2::ZERO);
+    assert!(layer(&level, "Sky").repeat_x && !layer(&level, "Sky").repeat_y);
     assert!(matches!(&layer(&level, "Sky").kind, LayerKind::Image(i) if i.ends_with("tilemaps/tiles.png")));
 }
 
@@ -160,6 +161,8 @@ fn tiled_objects_have_centers_shapes_classes_and_typed_properties() {
 fn a_tmj_infinite_map_reads_chunks_left_of_the_origin_and_json_tilesets() {
     let level = load("level.tmj", &LevelOptions::default());
     let ground = layer(&level, "Ground");
+    let hills = layer(&level, "Hills");
+    assert!(hills.repeat_x && hills.repeat_y && !ground.repeat_x);
     assert_eq!(ground.offset, vec2(-64.0, 0.0), "the first chunk starts 4 tiles left");
     let t = tiles(&level, "Ground");
     assert_eq!(t.size, UVec2::new(8, 4));
@@ -327,6 +330,8 @@ fn spawned_tmx_layers_become_tile_maps_stacked_by_z() {
         z("Ground") < 0.0 && z("Foreground") > 0.0,
         "objects (and sprites) are at z 0"
     );
+    let repeating = world.query::<&TileMap>().iter().filter(|m| m.repeat_x).count();
+    assert_eq!(repeating, 1, "the sky");
     let fg = maps.iter().find(|m| m.0 == "Foreground").unwrap();
     assert_eq!(fg.2, vec2(100.0, -4.0));
     assert_eq!(maps.iter().find(|m| m.0 == "Background").unwrap().3, vec2(0.5, 0.5));
@@ -572,6 +577,27 @@ fn parallax_maps_follow_the_camera_by_their_factor() {
         let map = ctx.world.query::<&TileMap>().iter().next().unwrap().clone();
         let center = ctx.camera.position + vec2(400.0, 300.0);
         assert_eq!(map.drawn_origin(Vec2::ZERO, center), center);
+    });
+}
+
+#[test]
+fn a_new_tile_does_not_keep_the_flip_of_the_one_before_it() {
+    Game::new("flips", 1, 1).run_headless_with(0, |ctx| {
+        let mut map = TileMap::new(sheet(ctx), 3, 3);
+        let turned = TileMap::FLIP_X | TileMap::FLIP_DIAGONAL;
+        for i in 0..9 {
+            map.set_flipped(i % 3, i / 3, Some(1), turned);
+        }
+        map.set(0, 0, None);
+        assert_eq!(map.flip(0, 0), 0, "a cleared cell");
+        map.set(0, 0, Some(2));
+        assert_eq!((map.get(0, 0), map.flip(0, 0)), (Some(2), 0));
+        assert_eq!(map.flip(1, 0), turned, "the others stay");
+        let rule = AutoTile::four(std::array::from_fn(|mask| mask as u16));
+        map.paint_autotile(&rule, 1, 1, true);
+        assert_eq!(map.flip(1, 1), 0);
+        map.autotile(&rule, |_, y| y == 2);
+        assert_eq!([0, 1, 2].map(|x| map.flip(x, 2)), [0; 3]);
     });
 }
 

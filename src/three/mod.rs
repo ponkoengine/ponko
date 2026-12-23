@@ -201,7 +201,8 @@ pub(crate) mod motion;
 pub use autotune::{QualityAutotune, QualityAutotuneReason, QualityAutotuneStatus, QualityChange};
 #[cfg(feature = "window")]
 pub(crate) use collect::{
-    FADED, INSTANCE_BRIDGE, Instance3D, MAX_CASCADES, MAX_SHADOW_VIEWS, MaterialOverride, shadow_views,
+    FADED, INSTANCE_BRIDGE, Instance3D, MAX_CASCADES, MAX_SHADOW_VIEWS, MIRRORED, MaterialOverride, RUN_FLAGS,
+    shadow_views,
 };
 pub(crate) use collect::{Frame3D, MAX_SHADOW_RESOLUTION, MIN_SHADOW_RESOLUTION, SHADOW_MAP_SIZE};
 pub use compute::{Compute, ComputePass, GpuBuffer};
@@ -590,8 +591,10 @@ pub struct Material {
 ///   [`Blend::Cutout`] materials. `drawing_shadows()` tells shadow maps apart.
 /// - Each shader is built as six pipeline sets: one- or double-sided
 ///   ([`MaterialDesc::double_sided`]) times plain, crossfading (levels of
-///   detail) or shared-instance (GPU buffer) draws. There are no defines;
-///   skinned meshes use the same pipelines.
+///   detail) or shared-instance (GPU buffer) draws. A model mirrored by a
+///   negative scale draws with sets of its own, whose triangles face the
+///   other way round, so `surface` gets the same normals as without it.
+///   There are no defines; skinned meshes use the same pipelines.
 /// - Culling uses the mesh's bounds before `vertex` moves anything: grow
 ///   them with [`Graphics::set_mesh_gpu_bounds`](crate::gfx::Graphics::set_mesh_gpu_bounds)
 ///   for shaders that move vertices far.

@@ -30,6 +30,8 @@ pub(crate) mod classes;
 mod colliders;
 mod ldtk;
 mod level;
+#[cfg(feature = "physics")]
+mod shapes;
 mod tiled;
 mod xml;
 
@@ -47,7 +49,7 @@ pub(crate) use tiled::gids as tile_layer_gids;
 
 use std::cell::RefCell;
 
-use glam::{UVec2, Vec2};
+use glam::{I64Vec2, UVec2, Vec2};
 
 use crate::camera::Rect;
 use crate::color::Color;
@@ -83,8 +85,25 @@ pub struct TileMap {
     pub sheet: SpriteSheet,
     /// Map size in tiles.
     pub size: UVec2,
-    /// Size of one tile in world units. Default: the sheet's frame size.
+    /// Size of one cell in world units. Default: the sheet's frame size.
     pub tile_size: Vec2,
+    /// Where a tile's image is drawn, in world units from the top-left corner
+    /// of its cell. `None` (the default): it fills the cell. For images that
+    /// are bigger than a cell, a tree or a door on a small grid:
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn f(map: &mut ponko::tilemap::TileMap) {
+    /// // 16 x 32 pictures on a 16 x 16 grid, standing on the cell's bottom edge.
+    /// map.tile_size = vec2(16.0, 16.0);
+    /// map.image_rect = Some(Rect::new(0.0, -16.0, 16.0, 32.0));
+    /// # }
+    /// ```
+    ///
+    /// Tiles are drawn row by row, so a tile covers what the rows above it
+    /// show. One turned by [`FLIP_DIAGONAL`](Self::FLIP_DIAGONAL) keeps the
+    /// image's bottom-left corner, as in Tiled.
+    pub image_rect: Option<Rect>,
     /// Draw order. Default `0`: maps are drawn before sprites, so sprites
     /// with the same `z` are on top. (Keeping every `z` equal also keeps
     /// drawing on its fast path, with no sorting.)
@@ -106,6 +125,13 @@ pub struct TileMap {
     /// Where a parallax map is drawn at its place: when the camera's center
     /// is here. Default `(0, 0)`.
     pub parallax_origin: Vec2,
+    /// Draws the map again and again to the left and right, as far as the
+    /// camera sees: a sky or hills as wide as the level. Default `false`.
+    /// Only what is drawn repeats: [`get`](Self::get) and colliders know the
+    /// map once.
+    pub repeat_x: bool,
+    /// The same up and down.
+    pub repeat_y: bool,
     /// Animated tiles: wherever a map holds an animation's
     /// [`tile`](TileAnimation::tile), its frames play instead. Set with
     /// [`animate`](Self::animate).
@@ -169,11 +195,14 @@ impl TileMap {
             sheet,
             size: UVec2::new(width, height),
             tile_size: sheet.frame_size,
+            image_rect: None,
             z: 0.0,
             color: Color::WHITE,
             tiles: vec![Self::EMPTY; width as usize * height as usize],
             parallax: Vec2::ONE,
             parallax_origin: Vec2::ZERO,
+            repeat_x: false,
+            repeat_y: false,
             animations: Vec::new(),
             flips: Vec::new(),
         }
@@ -252,8 +281,45 @@ impl TileMap {
         position + (camera_center - self.parallax_origin) * (Vec2::ONE - self.parallax)
     }
 
-    /// Sets tile `(x, y)` to frame `frame`, or empties it with `None`.
-    /// Out-of-bounds positions are ignored.
+    /// Where the image of a tile flipped by `flip` is, from its cell's
+    /// top-left corner.
+    fn image_place(&self, flip: u8) -> Rect {
+        match self.image_rect {
+            Some(rect) => turned(rect, flip),
+            None => Rect {
+                min: Vec2::ZERO,
+                max: self.tile_size,
+            },
+        }
+    }
+
+    /// The cells whose images reach into `view` when the map's top-left
+    /// corner is at `origin`: the first and one past the last. Counted on
+    /// through its copies where the map repeats.
+    fn cells_in(&self, view: Rect, origin: Vec2) -> (Vec2, Vec2) {
+        let mut reach = self.image_place(0);
+        if !self.flips.is_empty() {
+            let turned = self.image_place(Self::FLIP_DIAGONAL);
+            reach.min = reach.min.min(turned.min);
+            reach.max = reach.max.max(turned.max);
+        }
+        // How far images stick out of their cells.
+        let (before, after) = (-reach.min, reach.max - self.tile_size);
+        let mut lo = ((view.min - origin - after) / self.tile_size).floor();
+        let mut hi = ((view.max - origin + before) / self.tile_size).ceil();
+        if !self.repeat_x {
+            (lo.x, hi.x) = (lo.x.max(0.0), hi.x.min(self.size.x as f32));
+        }
+        if !self.repeat_y {
+            (lo.y, hi.y) = (lo.y.max(0.0), hi.y.min(self.size.y as f32));
+        }
+        (lo, hi)
+    }
+
+    /// Sets tile `(x, y)` to frame `frame`, not flipped, or empties it with
+    /// `None`. Out-of-bounds positions are ignored.
+    /// [`set_flipped`](Self::set_flipped) places a mirrored or turned tile;
+    /// to keep how the cell is flipped, pass it [`flip`](Self::flip).
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -263,9 +329,7 @@ impl TileMap {
     /// # }
     /// ```
     pub fn set(&mut self, x: u32, y: u32, frame: Option<u16>) {
-        if x < self.size.x && y < self.size.y {
-            self.tiles[(y * self.size.x + x) as usize] = frame.unwrap_or(Self::EMPTY);
-        }
+        self.set_flipped(x, y, frame, 0);
     }
 
     /// The frame at tile `(x, y)`, or `None` if empty or out of bounds.
@@ -332,11 +396,20 @@ pub(crate) fn draw_tilemaps(ctx: &mut Ctx) {
                 map.drawn_origin(t.position, center)
             };
             let ts = map.tile_size;
-            let lo = ((view.min - origin) / ts).floor().max(Vec2::ZERO);
-            let hi = ((view.max - origin) / ts).ceil().min(map.size.as_vec2());
-            if lo.x >= hi.x || lo.y >= hi.y {
+            let size = map.size.as_vec2();
+            let (lo, hi) = map.cells_in(view, origin);
+            if lo.x >= hi.x || lo.y >= hi.y || size.min_element() == 0.0 {
                 return;
             }
+            // A copy smaller than a pixel, over a whole screen, is no picture.
+            let repeats = map.repeat_x || map.repeat_y;
+            let few = (hi - lo).element_product() <= MOST_REPEATED;
+            if repeats && !few {
+                return;
+            }
+            // Which copies of the map are in view: just the map itself, unless
+            // it repeats.
+            let (first, last) = ((lo / size).floor().as_i64vec2(), (hi / size).ceil().as_i64vec2());
             let tex = map.sheet.texture;
             let now = resized.get(tex);
             let tex_size = now.unwrap_or(tex).size().max(Vec2::ONE);
@@ -344,58 +417,76 @@ pub(crate) fn draw_tilemaps(ctx: &mut Ctx) {
             let gone = |frame: Rect| now.is_some_and(|now| !inside(frame, now).size().cmpgt(Vec2::ZERO).all());
             let color = map.color.to_rgba8();
             let uv_size = (map.sheet.frame_size / tex_size).into();
-            // Where the lines between tiles are: a tile's right edge is computed
-            // as its neighbor's left one, so no gap opens between them.
-            let line = |x: u32, y: u32| origin + Vec2::new(x as f32, y as f32) * ts;
-            let (xs, ys) = (lo.x as u32..hi.x as u32, lo.y as u32..hi.y as u32);
-            if map.animations.is_empty() && map.flips.is_empty() {
-                // The common case, kept exactly as cheap as before animations.
-                for y in ys {
-                    let row = (y * map.size.x) as usize;
-                    for x in xs.clone() {
-                        let tile = map.tiles[row + x as usize];
-                        if tile == TileMap::EMPTY {
-                            continue;
-                        }
-                        let frame = map.sheet.frame(u32::from(tile));
-                        if gone(frame) {
-                            continue;
-                        }
-                        let (min, max) = (line(x, y), line(x + 1, y + 1));
-                        let instance = SpriteInstance::new(min.into(), (max - min).into(), [0.0, 0.0], 0.0, color)
-                            .with_uv(uv_region((frame.min / tex_size).into(), uv_size));
-                        list.push(tex.id, map.z, instance);
-                    }
-                }
-                return;
-            }
+            let (lo, hi) = (lo.as_i64vec2(), hi.as_i64vec2());
             FRAME_OF.with_borrow_mut(|frame_of| {
                 animation_frames(map, time, frame_of);
-                for y in ys {
-                    let row = (y * map.size.x) as usize;
-                    for x in xs.clone() {
-                        let i = row + x as usize;
-                        let mut tile = map.tiles[i];
-                        if tile == TileMap::EMPTY {
-                            continue;
+                for copy in (first.y..last.y).flat_map(|y| (first.x..last.x).map(move |x| I64Vec2::new(x, y))) {
+                    let base = copy * map.size.as_i64vec2();
+                    // Where the lines between tiles are: a tile's right edge is
+                    // computed as its neighbor's left one, also in the next copy
+                    // of the map, so no gap opens between them.
+                    let line = |x: u32, y: u32| origin + (base + UVec2::new(x, y).as_i64vec2()).as_vec2() * ts;
+                    let from = (lo - base).max(I64Vec2::ZERO).as_uvec2();
+                    let to = (hi - base).min(map.size.as_i64vec2()).as_uvec2();
+                    let (xs, ys) = (from.x..to.x, from.y..to.y);
+                    if map.animations.is_empty() && map.flips.is_empty() && map.image_rect.is_none() {
+                        // The common case, kept exactly as cheap as before animations.
+                        for y in ys {
+                            let row = (y * map.size.x) as usize;
+                            for x in xs.clone() {
+                                let tile = map.tiles[row + x as usize];
+                                if tile == TileMap::EMPTY {
+                                    continue;
+                                }
+                                let frame = map.sheet.frame(u32::from(tile));
+                                if gone(frame) {
+                                    continue;
+                                }
+                                let (min, max) = (line(x, y), line(x + 1, y + 1));
+                                let instance =
+                                    SpriteInstance::new(min.into(), (max - min).into(), [0.0, 0.0], 0.0, color)
+                                        .with_uv(uv_region((frame.min / tex_size).into(), uv_size));
+                                list.push(tex.id, map.z, instance);
+                            }
                         }
-                        if let Some(&shown) = frame_of.get(usize::from(tile)) {
-                            tile = shown;
+                        continue;
+                    }
+                    for y in ys {
+                        let row = (y * map.size.x) as usize;
+                        for x in xs.clone() {
+                            let i = row + x as usize;
+                            let mut tile = map.tiles[i];
+                            if tile == TileMap::EMPTY {
+                                continue;
+                            }
+                            if let Some(&shown) = frame_of.get(usize::from(tile)) {
+                                tile = shown;
+                            }
+                            let frame = map.sheet.frame(u32::from(tile));
+                            if gone(frame) {
+                                continue;
+                            }
+                            let uv = uv_region((frame.min / tex_size).into(), uv_size);
+                            let flip = map.flips.get(i).copied().unwrap_or(0);
+                            let (min, max) = if map.image_rect.is_some() {
+                                let (at, image) = (line(x, y), map.image_place(flip));
+                                (at + image.min, at + image.max)
+                            } else {
+                                (line(x, y), line(x + 1, y + 1))
+                            };
+                            let (corner, size, rotation) = flipped(flip, min, max);
+                            let instance = SpriteInstance::new(corner.into(), size.into(), [0.0, 0.0], rotation, color);
+                            list.push(tex.id, map.z, instance.with_uv(uv));
                         }
-                        let frame = map.sheet.frame(u32::from(tile));
-                        if gone(frame) {
-                            continue;
-                        }
-                        let uv = uv_region((frame.min / tex_size).into(), uv_size);
-                        let flip = map.flips.get(i).copied().unwrap_or(0);
-                        let (corner, size, rotation) = flipped(flip, line(x, y), line(x + 1, y + 1));
-                        let instance = SpriteInstance::new(corner.into(), size.into(), [0.0, 0.0], rotation, color);
-                        list.push(tex.id, map.z, instance.with_uv(uv));
                     }
                 }
             });
         });
 }
+
+/// The most tiles drawn for one repeating map: more than any screen needs
+/// (every pixel of a 1440p one).
+const MOST_REPEATED: f32 = 4_000_000.0;
 
 thread_local! {
     /// Scratch for [`draw_tilemaps`]: the frame each tile value shows now,
@@ -414,6 +505,44 @@ fn animation_frames(map: &TileMap, time: f64, frame_of: &mut Vec<u16>) {
     for a in &map.animations {
         frame_of[usize::from(a.tile)] = a.frame_at(time);
     }
+}
+
+/// `rect` as an image flipped by `flip` covers it: a diagonal flip swaps its
+/// width and height and leaves its bottom-left corner where it is.
+pub(crate) fn turned(rect: Rect, flip: u8) -> Rect {
+    if flip & TileMap::FLIP_DIAGONAL == 0 {
+        return rect;
+    }
+    let size = rect.max - rect.min;
+    Rect {
+        min: Vec2::new(rect.min.x, rect.max.y - size.x),
+        max: Vec2::new(rect.min.x + size.y, rect.max.y),
+    }
+}
+
+/// From the pixels of a `size` image to where they are when it is drawn on
+/// `rect` flipped by `flip`, as [`draw_tilemaps`] draws a tile.
+#[cfg(feature = "physics")]
+pub(crate) fn image_to_cell(size: Vec2, rect: Rect, flip: u8) -> glam::Affine2 {
+    let rect = turned(rect, flip);
+    let place = |mut p: Vec2| {
+        if flip & TileMap::FLIP_DIAGONAL != 0 {
+            p = Vec2::new(p.y, p.x);
+        }
+        if flip & TileMap::FLIP_X != 0 {
+            p.x = 1.0 - p.x;
+        }
+        if flip & TileMap::FLIP_Y != 0 {
+            p.y = 1.0 - p.y;
+        }
+        rect.min + p * (rect.max - rect.min)
+    };
+    let origin = place(Vec2::ZERO);
+    glam::Affine2::from_cols(
+        (place(Vec2::X) - origin) / size.x,
+        (place(Vec2::Y) - origin) / size.y,
+        origin,
+    )
 }
 
 /// The instance position, size and rotation that draw a tile from `min` to
@@ -450,6 +579,64 @@ mod tests {
         let (s, c) = rot.sin_cos();
         let p = at + Vec2::new(local.x * c - local.y * s, local.x * s + local.y * c);
         Vec2::new(p.x.round(), p.y.round())
+    }
+
+    /// Every copy starts exactly where the one before ends, and together they
+    /// reach over the whole view.
+    #[test]
+    fn a_repeating_map_covers_the_view_without_gaps() {
+        let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(800.0, 600.0));
+        let tex = Texture::new(1, 32, 24);
+        let mut map = TileMap::new(SpriteSheet::new(tex, 32, 24), 3, 2);
+        map.tiles.fill(0);
+        map.parallax = Vec2::new(0.5, 0.25);
+        (map.repeat_x, map.repeat_y) = (true, true);
+        let e = ctx.world.spawn((Transform2D::at(Vec2::new(7.3, -4.1)), map));
+        let drawn = |ctx: &mut Ctx| {
+            ctx.gfx.draw_list.clear();
+            draw_tilemaps(ctx);
+            let (sprites, _) = ctx.gfx.draw_list.finish();
+            let edges = |axis: usize| {
+                let mut all: Vec<[f32; 2]> = sprites
+                    .iter()
+                    .map(|s| [s.pos[axis], s.pos[axis] + s.size[axis]])
+                    .collect();
+                all.sort_by(|a, b| a[0].total_cmp(&b[0]));
+                all.dedup();
+                all
+            };
+            let (xs, ys) = (edges(0), edges(1));
+            assert_eq!(xs.len() * ys.len(), sprites.len(), "a full grid");
+            for pair in xs.windows(2).chain(ys.windows(2)) {
+                assert!((pair[0][1] - pair[1][0]).abs() < 0.002, "a seam: {pair:?}");
+            }
+            let last = |e: &[[f32; 2]]| e[e.len() - 1][1];
+            Rect {
+                min: Vec2::new(xs[0][0], ys[0][0]),
+                max: Vec2::new(last(&xs), last(&ys)),
+            }
+        };
+        for (at, zoom) in [
+            (Vec2::ZERO, 1.0),
+            (Vec2::new(5123.37, -812.61), 1.0),
+            (Vec2::new(5123.62, -812.4), 0.3),
+            (Vec2::new(-9000.1, 77.7), 2.5),
+        ] {
+            ctx.camera.position = at;
+            ctx.camera.zoom = zoom;
+            let (view, covered) = (ctx.camera.visible_rect(), drawn(&mut ctx));
+            assert!(
+                covered.min.cmple(view.min).all() && covered.max.cmpge(view.max).all(),
+                "{covered:?} over {view:?}"
+            );
+        }
+        // One way only: a band as high as the map.
+        ctx.world.get_mut::<TileMap>(e).unwrap().repeat_y = false;
+        ctx.camera.position = Vec2::ZERO;
+        ctx.camera.zoom = 1.0;
+        let band = drawn(&mut ctx);
+        assert!((band.max.y - band.min.y - 48.0).abs() < 0.002);
+        assert!(band.min.x <= 0.0 && band.max.x >= 800.0);
     }
 
     #[test]

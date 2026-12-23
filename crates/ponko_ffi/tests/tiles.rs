@@ -120,6 +120,11 @@ fn tilemaps_are_written_in_place_and_styled_by_update() {
         let tiles = std::slice::from_raw_parts_mut(map.tiles, 6);
         assert!(tiles.iter().all(|&t| t == PONKO_TILE_EMPTY));
         tiles[4] = 7; // (1, 1)
+        assert!(map.flips.is_null(), "nothing flipped yet");
+        assert_eq!(ponko_tilemap_set_flipped(w, e, 1, 1, 7, 1), PONKO_OK);
+        let mut turned = MaybeUninit::uninit();
+        assert_eq!(ponko_tilemap_get(w, e, turned.as_mut_ptr()), PONKO_OK);
+        assert_eq!(*turned.assume_init().flips.add(4), 1);
 
         // Moving the entity to another archetype keeps the tiles pointer valid.
         let mut t = 0;

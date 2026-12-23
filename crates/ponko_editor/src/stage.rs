@@ -18,8 +18,9 @@ use ponko::render::Lighting;
 use ponko::{d2, d3};
 use serde_json::{Value, json};
 
-use crate::document::{self, Document, Id};
+use crate::document::{self, Document, Given, Id};
 use crate::json::nums;
+use crate::manifest;
 use crate::options::{Options, Shading};
 use crate::places::{self, Body, Outlines, Quad, Spot};
 use crate::prefabs::{self, Part, Prefabs};
@@ -230,9 +231,15 @@ pub struct Stage {
 impl Stage {
     /// An empty stage with the assets of the project whose folder is given.
     pub fn new(gpu: &Gpu, assets: Option<&Path>) -> Result<Self, String> {
+        // Pixel art is as sharp as in the game.
+        let filter = match assets.and_then(Path::parent) {
+            Some(root) if manifest::sharp_pixels(root) => TextureFilter::Nearest,
+            _ => TextureFilter::Linear,
+        };
         let mut game = Game::new("Level", 64, 64)
             .hot_reload(false)
             .debug_draw(true)
+            .default_texture_filter(filter)
             .embed(&gpu.engine, 64, 64)
             .map_err(|e| e.to_string())?;
         let ctx = game.ctx();
@@ -327,16 +334,18 @@ impl Stage {
                 self.problems.insert((id, "EntityName".into()), why);
             }
         }
-        for &id in &ids {
+        ids.retain(|&id| {
             let entity = doc.entity(id).cloned().filter(|_| !hidden.contains(&id));
             match entity {
                 Some(link) if link.prefab().is_some() => self.put_together(doc, id, &link),
                 entity => {
                     self.take_apart(id);
-                    self.apply(id, entity.as_ref());
+                    let stays = self.apply(id, entity.as_ref());
+                    return !stays || !self.spots.contains_key(&id);
                 }
             }
-        }
+            true
+        });
         self.game.ctx().world.update_hierarchy();
         // What hangs off them moved along.
         let tree = doc.tree();
@@ -368,8 +377,12 @@ impl Stage {
             let assets = self.assets.clone().map(Folder);
             let read = |name: &str| read_file(assets.as_ref(), name);
             if !doc.is_given(path) {
-                let root = self.prefabs.assemble(&link_to(path), &read).ok();
-                doc.give(path, root.map(|mut parts| parts.swap_remove(0).components));
+                let made = self.prefabs.assemble(&link_to(path), &read).ok();
+                let given = made.map(|mut parts| Given {
+                    parts: parts.drain(1..).map(|part| (part.name, part.components)).collect(),
+                    root: parts.swap_remove(0).components,
+                });
+                doc.give(path, given);
             }
             let made = self.prefabs.assemble(link, &read);
             self.take_apart(id);
@@ -646,9 +659,13 @@ impl Stage {
 
     /// Makes entity `id` of the world what `now` says. A removed or hidden
     /// one stays without components: its id must be free to come back.
-    fn apply(&mut self, id: Id, now: Option<&Arc<document::Entity>>) {
+    /// Returns whether it is where it was and shows what it did.
+    fn apply(&mut self, id: Id, now: Option<&Arc<document::Entity>>) -> bool {
         let entity = Entity::from_bits(id);
-        let before = self.applied.remove(&id).unwrap_or_default();
+        let before = self.applied.remove(&id);
+        let mut stays = before.is_some() && now.is_some();
+        let before = before.unwrap_or_default();
+        let seen = |name: &String| PLACES.contains(&name.as_str()) || matches!(name.as_str(), "Sprite" | "Model");
         let empty = Arc::default();
         let after = now.unwrap_or(&empty);
         // What failed is tried again.
@@ -662,22 +679,25 @@ impl Stage {
                 other
             });
         }
-        self.missing.remove(&id);
+        stays &= self.missing.remove(&id).is_none();
         let ctx = self.game.ctx();
         if !ctx.world.is_alive(entity) {
-            return;
+            return false;
         }
         for name in before.components.keys() {
+            stays &= after.has(name) || !seen(name);
             if !after.has(name) && self.reflected.contains(name) {
                 let _ = ctx.world.remove_json(entity, name);
             }
         }
         let mut held_back = Vec::new();
         for (name, value) in &after.components {
+            let same = before.get(name) == Some(value);
+            stays &= same || !seen(name);
             if !self.reflected.contains(name) || NOT_DRAWN.contains(&name.as_str()) {
                 continue;
             }
-            if before.get(name) == Some(value) && !failed.contains(name) {
+            if same && !failed.contains(name) {
                 continue;
             }
             // One that names no file yet: loading nothing would only fail.
@@ -712,7 +732,12 @@ impl Stage {
                     .set_json(entity, name, value.clone())
                     .map_err(|e| e.to_string())
             };
+            // One whose file isn't chosen yet has nothing wrong with it.
+            let unset = |field: &str| value.get(field).is_some_and(|file| file == "");
             if let Err(why) = loaded.and_then(|()| set(ctx)) {
+                if ["texture", "skeleton", "mesh", "sound"].into_iter().any(unset) {
+                    continue;
+                }
                 self.problems.insert((id, name.clone()), why);
                 if let Some(asset) = shown_asset(name, value) {
                     // Something to see and to take hold of, in its place.
@@ -754,6 +779,7 @@ impl Stage {
             }
             self.applied.insert(id, applied);
         }
+        stays && !self.missing.contains_key(&id)
     }
 
     /// Whether `component` must wait for an asset; starts loading it.
@@ -1198,12 +1224,10 @@ const TIES: [&str; 4] = ["Attached", "Attached3D", "SkinOf", "AttachToJoint"];
 
 /// Whether a link is as it was but for where it is.
 fn moved_only(before: &Arc<document::Entity>, now: &Arc<document::Entity>) -> bool {
-    let rest = |e: &'_ document::Entity| {
-        let rest = e.components.iter().filter(|(name, _)| !PLACES.contains(&name.as_str()));
-        rest.map(|(name, value)| (name.clone(), value.clone()))
-            .collect::<Vec<_>>()
-    };
-    Arc::ptr_eq(before, now) || (before.extra == now.extra && rest(before) == rest(now))
+    fn rest(e: &document::Entity) -> impl Iterator<Item = (&String, &Value)> {
+        e.components.iter().filter(|(name, _)| !PLACES.contains(&name.as_str()))
+    }
+    Arc::ptr_eq(before, now) || (before.extra == now.extra && rest(before).eq(rest(now)))
 }
 
 /// A link to prefab `path`, with nothing different.

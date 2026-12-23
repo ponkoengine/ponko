@@ -1177,7 +1177,7 @@ impl Ui {
     /// The pointer let go of a window it dragged.
     pub(super) fn release_window(&mut self, window: UiId, grab: Grab) {
         if self.window_data(window).is_some_and(|w| w.place() != grab.rect) {
-            self.events.push_back(UiEvent::Changed(window));
+            self.events.push(UiEvent::Changed(window));
         }
     }
 
@@ -1223,7 +1223,7 @@ impl Ui {
             w.rect = r;
         }
         self.sync_windows();
-        self.events.push_back(UiEvent::Changed(window));
+        self.events.push(UiEvent::Changed(window));
         true
     }
 
@@ -1262,7 +1262,7 @@ impl Ui {
             w.open = false;
         }
         self.window_hidden(window);
-        self.events.push_back(UiEvent::Closed(window));
+        self.events.push(UiEvent::Closed(window));
         if had_focus {
             let parent = self.parent(window);
             let next = self
@@ -1289,12 +1289,12 @@ impl Ui {
         let mut pressed = std::mem::take(&mut self.windows.scratch);
         pressed.clear();
         let windows = &self.windows.list;
-        self.events.retain(|e| match e {
-            UiEvent::Clicked(id) if windows.iter().any(|w| w.close == Some(*id) || w.collapse == Some(*id)) => {
-                pressed.push(*id);
-                false
+        self.events.rewrite(|e| match e {
+            UiEvent::Clicked(id) if windows.iter().any(|w| w.close == Some(id) || w.collapse == Some(id)) => {
+                pressed.push(id);
+                None
             }
-            _ => true,
+            _ => Some(e),
         });
         for &button in &pressed {
             let Some(w) = self
@@ -1311,7 +1311,7 @@ impl Ui {
             } else {
                 let collapsed = !w.collapsed;
                 self.set_window_collapsed(window, collapsed);
-                self.events.push_back(UiEvent::Changed(window));
+                self.events.push(UiEvent::Changed(window));
             }
         }
         let acted = !pressed.is_empty();

@@ -30,6 +30,7 @@ use crate::d3::Transform as T3;
 use crate::error::{Error, ErrorKind};
 use crate::hierarchy::{DrawnPoses, PrefabInstance, WorldHierarchy};
 use crate::reflect::{self, WorldReflect};
+use crate::stand_in::Missing;
 
 /// Components that spawning and the file's own order give again: never in a
 /// level or a prefab file.
@@ -114,7 +115,7 @@ impl Ctx {
             for path in entries.iter().filter_map(|e| e.prefab.as_deref()) {
                 self.read_prefab_files(path)?;
             }
-            self.load_scene_assets(&level)?;
+            self.load_assets_named(&level, Missing::StandsIn)?;
             out.world = level.clone().into_owned();
             let mut scratch = Scratch::new(&self.world);
             let (groups, missing) = scratch.spawn(&self.assets.prefabs, |spawner, world| {

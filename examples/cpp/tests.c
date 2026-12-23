@@ -324,7 +324,7 @@ static void setup(PonkoCtx* ctx, void* user) {
     CHECK(ponko_ctx_set_nav_avoidance(ctx, e, true, 2, 3.6f) == PONKO_NOT_FOUND);
     CHECK(ponko_ctx_set_nav_agent(ctx, e, 3, 0.3f, 10) == PONKO_OK);
     PonkoVec3 center = {0, 1, 0}, half = {1, 1, 1};
-    CHECK(!ponko_nav_bake_settings_default().carving && ponko_nav_bake_settings_default().tile_size == 32);
+    CHECK(!ponko_nav_bake_settings_default().carving && ponko_nav_bake_settings_default().tile_size == 40);
     CHECK(ponko_ctx_set_nav_carve_obstacle(ctx, e, center, half) == PONKO_OK);
     size_t steps = 0; bool pending = false;
     CHECK(ponko_ctx_navmesh_update_carving(ctx, 0, &steps, &pending) == PONKO_INVALID_ARGUMENT);
@@ -421,7 +421,7 @@ static void probe3d(const PonkoChunk* chunk, void* user) {
         s[0] = ponko_ctx_cast_ray3d_ex(l->ctx, origin, right, 50, &solid, &found, &hit);
         if (s[0] == PONKO_OK) { ++l->calls; if (found && ponko_entity_bits(hit.entity) == l->wall) ++l->found_wall; }
         s[1] = ponko_ctx_cast_sphere3d_ex(l->ctx, origin, 0.5f, right, 50, &solid, &found, &hit);
-        s[2] = ponko_ctx_cast_capsule3d_ex(l->ctx, origin, 1, 0.5f, right, 50, &solid, &found, &hit);
+        s[2] = ponko_ctx_cast_capsule3d_ex(l->ctx, origin, 2, 0.5f, right, 50, &solid, &found, &hit);
         s[3] = ponko_ctx_overlap_sphere3d_ex(l->ctx, at_wall, 1, &solid, entities, 4, &n);
         s[4] = ponko_ctx_closest_point3d_ex(l->ctx, origin, 50, &solid, &found, &near);
         s[5] = ponko_ctx_penetrations3d_ex(l->ctx, ponko_collider3d_sphere(1), (PonkoVec3){8.4f, 0, 0},
@@ -3645,6 +3645,8 @@ static void headless_play_setup(PonkoCtx* ctx, void* user) {
     bool closes = true;
     CHECK(ponko_ctx_ui_closes_screen(ctx, PONKO_UI_SCREEN, back, &closes) == PONKO_OK && !closes);
     CHECK(ponko_ctx_ui_set_closes_screen(ctx, PONKO_UI_SCREEN, back, true) == PONKO_OK);
+    CHECK(ponko_ctx_ui_set_action(ctx, PONKO_UI_SCREEN, back, "back") == PONKO_OK);
+    CHECK(ponko_ctx_ui_action(ctx, PONKO_UI_SCREEN, back, "back", &closes) == PONKO_OK && !closes);
     CHECK(ponko_ctx_ui_closes_screen(ctx, PONKO_UI_SCREEN, back, &closes) == PONKO_OK && closes);
 }
 

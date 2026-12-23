@@ -14,6 +14,7 @@ use glam::Vec3;
 use super::{CollisionMesh, CollisionMeshData};
 use crate::hot_reload::Asset;
 use crate::render::MeshData;
+use crate::stand_in::Missing;
 
 /// How [`Ctx::load_collision_mesh_with`] makes a collision mesh of a file:
 /// the same choices as a scene's `{"Mesh": {"file": ..., "scale": ...,
@@ -187,24 +188,46 @@ impl Ctx {
         if options.convex {
             file["convex"] = serde_json::json!(true);
         }
-        self.collision_mesh_of(&file)
+        self.collision_mesh_of(&file, Missing::Fails)
     }
 
     /// The collision mesh a description names, made the first time.
-    fn collision_mesh_of(&mut self, file: &Value) -> Result<CollisionMesh, Error> {
+    fn collision_mesh_of(&mut self, file: &Value, missing: Missing) -> Result<CollisionMesh, Error> {
         if self.world.get_resource::<ColliderFiles>().is_none() {
             self.world.insert_resource(ColliderFiles::default());
         }
         let key = collider_file_key(file);
-        if let Some(&mesh) = self.world.resource::<ColliderFiles>().by_file.get(&key) {
+        let known = self.world.resource::<ColliderFiles>();
+        if let Some(&mesh) = known.by_file.get(&key)
+            && (missing == Missing::StandsIn || !known.stand_ins.contains(&mesh))
+        {
             return Ok(mesh);
         }
         let (path, scale, convex) = collider_file_parts(file);
         let path = path.ok_or_else(|| Error::new(ErrorKind::Json, "a mesh collider's \"file\" must be a string"))?;
-        let (data, origin, buffers) = self.gfx.read_mesh_data(path)?;
-        let mesh = self.physics3d.add_mesh(&shape_of(path, &data, scale, convex)?);
-        self.gfx.watch_model(path, &origin, Asset::CollisionMesh, &buffers, &[]);
+        let mut stands_in = false;
+        let mesh = match self.gfx.read_mesh_data(path) {
+            Ok((data, origin, buffers)) => {
+                let mesh = self.physics3d.add_mesh(&shape_of(path, &data, scale, convex)?);
+                self.gfx.watch_model(path, &origin, Asset::CollisionMesh, &buffers, &[]);
+                mesh
+            }
+            Err(e) if missing == Missing::Fails => return Err(e),
+            Err(e) => {
+                // As large as the cube that is shown for a missing model.
+                eprintln!("ponko: error: {e}");
+                let cube = shape_of(path, &MeshData::cube(1.0), scale, convex)?;
+                if let Some(place) = self.gfx.place_of(path) {
+                    self.assets.watcher.watch(path, place, Asset::CollisionMesh);
+                }
+                stands_in = true;
+                self.physics3d.add_mesh(&cube)
+            }
+        };
         let files = self.world.resource_mut::<ColliderFiles>();
+        if stands_in {
+            files.stand_ins.insert(mesh);
+        }
         files.by_file.insert(key, mesh);
         files.by_mesh.insert(mesh, file.clone());
         Ok(mesh)
@@ -243,11 +266,11 @@ impl Ctx {
 
     /// Makes the collision meshes `json` (a scene, a prefab or components)
     /// names by file, so its colliders can be spawned.
-    pub(crate) fn load_collider_files(&mut self, json: &Value) -> Result<(), Error> {
+    pub(crate) fn load_collider_files(&mut self, json: &Value, missing: Missing) -> Result<(), Error> {
         let mut files = Vec::new();
         collect(json, &mut files);
         for file in files {
-            self.collision_mesh_of(file)?;
+            self.collision_mesh_of(file, missing)?;
         }
         Ok(())
     }

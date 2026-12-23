@@ -241,7 +241,7 @@ fn an_agent_stands_still_when_a_carving_obstacle_cuts_its_corridor() {
 
 #[test]
 fn a_two_kilometre_strip_bakes_at_the_default_cell_size() {
-    // A 2 km square at 0.2 m cells is 100 million cells, so use a thin strip:
+    // A 2 km square at 0.16 m cells is 156 million cells, so use a thin strip:
     // 626 tiles of 6.4 m.
     let strip = NavSource::from_mesh(
         &MeshData::plane(1.0),

@@ -22,7 +22,7 @@ pub enum PonkoShape3DKind {
     PONKO_SHAPE3D_SPHERE,
     /// A box: uses `size` (full width, height, depth).
     PONKO_SHAPE3D_BOX,
-    /// An upright capsule: `height` between the centers of its ends, and `radius`.
+    /// An upright capsule, `height` tall from end to end, with `radius`.
     PONKO_SHAPE3D_CAPSULE,
     /// A convex hull, triangle mesh or heightfield: uses `mesh`.
     PONKO_SHAPE3D_MESH,
@@ -114,7 +114,7 @@ pub struct PonkoCollider3D {
     pub shape: u32,
     /// Sphere and capsule radius.
     pub radius: f32,
-    /// Capsule height between the centers of its ends.
+    /// Capsule height, from end to end.
     pub height: f32,
     /// Box width, height and depth; the scale of a scaled mesh.
     pub size: PonkoVec3,
@@ -460,7 +460,7 @@ pub extern "C" fn ponko_collider3d_box(size: PonkoVec3) -> PonkoCollider3D {
     }
 }
 
-/// An upright capsule collider: `height` between the centers of its ends.
+/// An upright capsule collider, `height` tall from end to end.
 /// ```
 /// assert_eq!(ponko_ffi::ponko_collider3d_capsule(1.2, 0.3).height, 1.2);
 /// ```

@@ -421,11 +421,11 @@ fn shared(set: ShaderPipelines) -> Arc<ShaderPipelines> {
 
 impl ShaderPipelines {
     /// Builds what `old` (the same shader composed another way) had built
-    /// beyond its plain variants, or every variant with `every_variant`, so
+    /// beyond its plain variants, or every warmed variant too with `every_variant`, so
     /// the first frame drawing with this set builds nothing.
     pub(super) fn build_like(&self, old: &ShaderPipelines, every_variant: bool) {
         for (at, variant) in ShaderVariant::ALL.into_iter().enumerate() {
-            if every_variant || old.built(variant) {
+            if old.built(variant) || (every_variant && ShaderVariant::warmed().any(|v| v == variant)) {
                 self.lookup(variant, false);
             }
             if old.view_model_cutout[at].get().is_some() {
