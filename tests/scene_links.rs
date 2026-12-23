@@ -130,6 +130,33 @@ fn a_level_saves_back_byte_for_byte_and_changes_only_what_changed() {
 }
 
 #[test]
+fn a_level_keeps_its_order_and_what_an_editor_wrote_down() {
+    let child = |id: u64| {
+        json!({ "entity": id, "editor": { "folder": 1 }, "components": {
+        "Transform2D": {}, "Attached": { "to": 7, "offset": [0.0, 0.0], "rotation": 0.0 } } })
+    };
+    let text = json!({ "format": "ponko-world", "version": 1,
+        "editor": { "folders": [{ "id": 1, "name": "Claws" }] },
+        "entities": [child(4), { "entity": 7, "components": { "Transform2D": {} } }, child(9), child(2)] });
+    let file = TempAsset::with_contents("test-links-order.json", &text.to_string());
+    game().run_headless_with(0, |ctx| {
+        ctx.load_scene(file.name()).unwrap();
+        let children = ctx.world.children(Entity::from_bits(7));
+        let ids: Vec<u64> = children.map(|e| e.to_bits()).collect();
+        assert_eq!(ids, [4, 9, 2], "as in the file, not by id");
+
+        ctx.save_scene(file.name()).unwrap();
+        let saved: Value = serde_json::from_str(&file.read()).unwrap();
+        let entities = saved["entities"].as_array().unwrap();
+        let ids: Vec<u64> = entities.iter().map(|e| e["entity"].as_u64().unwrap()).collect();
+        assert_eq!(ids, [4, 7, 9, 2]);
+        assert_eq!(saved["editor"], text["editor"]);
+        assert_eq!(entities[0]["editor"], json!({ "folder": 1 }));
+        assert_eq!(entities[1].get("editor"), None);
+    });
+}
+
+#[test]
 fn a_disabled_instance_stays_a_link_and_its_parts_have_no_changes_of_their_own() {
     let prefab = TempAsset::with_contents("test-links-off-crab.json", &crab().to_string());
     let file = TempAsset::new("test-links-off.json");

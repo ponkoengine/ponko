@@ -348,12 +348,9 @@ goes on from the same place, the first frame with a clamped time step.
 # use ponko::prelude::*;
 use ponko::window::WindowEvent;
 # fn save_when_hidden(ctx: &mut Ctx) {
-for event in ctx.events.read::<WindowEvent>() {
-    if matches!(event, WindowEvent::Suspended)
-        && let Err(e) = ctx.save_world("autosave")
-    {
-        eprintln!("not saved: {e}");
-    }
+let hidden = ctx.events.read::<WindowEvent>().iter().any(|e| matches!(e, WindowEvent::Suspended));
+if hidden && let Err(e) = ctx.save_world("autosave") {
+    eprintln!("not saved: {e}");
 }
 # }
 ```

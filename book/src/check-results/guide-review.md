@@ -159,7 +159,7 @@ not measured again.
 | `shard-grove.md` | — | | | | |
 | `legions.md` | — | | | | |
 | `c-cpp.md` | — | | | | |
-| `c-abi-1.0.md` | — | | | | |
+| `c-abi.md` | — | | | | |
 | `api.md` | — | | | | |
 | `performance.md` | — | | | | |
 | `security.md` | 0.2.1 | `9ea329d7` | an agent | hello 64 bytes, challenge 41 (21+20), 16 / 256 answers a second, 64 network budgets, control endpoint 4 MiB lines and 32 connections, image limits 16 384 px / 512 MiB match; `check-fuzz-list.py` passes |  |

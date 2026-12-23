@@ -7,7 +7,7 @@
 
 use std::any::Any;
 use std::collections::{BTreeMap, VecDeque};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use ponko_ecs::{Component, Entity, World};
 
@@ -16,6 +16,7 @@ use super::PositionFn;
 use super::bits::{BitReader, BitWriter};
 use super::fields::{FieldSpec, Replicate, quantize_in_place, read_words, schema_of, schema_of_value, write_words};
 use super::smoothing::{self, Fade};
+use super::walk::{Grounds, InputClock, Level, later};
 use super::wire::INPUT_REDUNDANCY;
 use crate::net::{
     PeerId,
@@ -82,6 +83,9 @@ impl Allowance {
 /// Inputs a client keeps for resending until the server applies them.
 const UNACKED: usize = 256;
 
+/// Seconds a client's count of the level's time may be off.
+const OFF: f64 = 0.5;
+
 /// The type-erased input stream of a replication (one input type per game).
 pub(crate) trait InputStream: Send + Sync {
     fn as_any(&self) -> &dyn Any;
@@ -108,6 +112,24 @@ pub(crate) trait InputStream: Send + Sync {
     fn client_tick(&mut self, world: &mut World, mine: &[Entity], w: &mut BitWriter);
     /// Client: the server applied inputs up to `ack`.
     fn client_acked(&mut self, ack: u16);
+
+    /// The level the steps ask, if some do.
+    fn grounds(&mut self) -> Option<&mut Grounds>;
+    /// Some step was declared to ask the level.
+    fn ask_level(&mut self);
+    /// Whether steps ask the level: then state packets tell when the inputs
+    /// were applied.
+    fn asks_level(&self) -> bool;
+    /// This side runs `hz` ticks a second; on the server, `tick` of them
+    /// since the level began.
+    fn set_time(&mut self, tick: u32, hz: f64);
+    /// Server: when `peer`'s last input was applied, in ticks of its game.
+    fn applied_at(&self, peer: PeerId) -> u32;
+    /// Client: the server applied input `ack` at `tick`; without one, `tick`
+    /// is now.
+    fn told_time(&mut self, ack: Option<u16>, tick: u32);
+    /// Client: the time of the next input, in seconds since the level began.
+    fn next_time(&self) -> f64;
     /// Client: the server's state of predicted kind `kind` of our entity `e`.
     #[allow(clippy::too_many_arguments)]
     fn client_state(
@@ -138,11 +160,15 @@ pub(crate) trait InputStream: Send + Sync {
     fn draw(&self, world: &mut World, alpha: f32, dt: f32);
 }
 
+fn unlocked(grounds: &mut Mutex<Grounds>) -> &mut Grounds {
+    grounds.get_mut().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// One predicted component kind, typed on the input.
 pub(crate) trait PredictedKind<I>: Send + Sync {
     fn kind(&self) -> usize;
-    fn server_step(&self, world: &mut World, e: Entity, input: &I, scratch: &mut Vec<u32>);
-    fn client_predict(&self, world: &mut World, e: Entity, input: &I, seq: u16, scratch: &mut Vec<u32>);
+    fn server_step(&self, world: &mut World, e: Entity, input: &I, level: &Level<'_>, scratch: &mut Vec<u32>);
+    fn client_predict(&self, world: &mut World, e: Entity, input: (&I, u16), level: &Level<'_>, scratch: &mut Vec<u32>);
     #[allow(clippy::too_many_arguments)]
     fn client_state(
         &self,
@@ -152,6 +178,7 @@ pub(crate) trait PredictedKind<I>: Send + Sync {
         ack: Option<u16>,
         epoch: u16,
         unsent: Unapplied<'_, I>,
+        grounds: &mut Grounds,
         scratch: &mut Vec<u32>,
         stats: &mut ClientStats,
     ) -> Option<f32>;
@@ -171,6 +198,7 @@ pub(crate) struct Unapplied<'a, I> {
     pub(crate) position: Option<&'a PositionFn>,
     pub(crate) inputs: &'a VecDeque<(u16, I)>,
     pub(crate) next_seq: u16,
+    pub(crate) clock: InputClock,
 }
 
 impl<I> Unapplied<'_, I> {
@@ -178,10 +206,15 @@ impl<I> Unapplied<'_, I> {
     pub(crate) fn place(&self, world: &World, e: Entity) -> Option<glam::Vec3> {
         self.position.and_then(|p| p(world, e))
     }
+
+    /// The level at the moment of input `seq`.
+    pub(crate) fn level<'g>(&self, grounds: &'g mut Grounds, seq: u16) -> Level<'g> {
+        grounds.at(self.clock.tick(seq), self.clock.hz)
+    }
 }
 
 /// The step a predicted kind runs for one input, on both sides.
-pub(crate) type Step<S, I> = Arc<dyn Fn(&mut S, &I) + Send + Sync>;
+pub(crate) type Step<S, I> = Arc<dyn Fn(&mut S, &I, &Level<'_>) + Send + Sync>;
 
 /// Component on a client's own predicted entity: its prediction, and the
 /// authority epoch it was started under.
@@ -214,8 +247,8 @@ impl<S: Replicate, I> Predicted<S, I> {
 
 /// `step`, then the rounding the wire does: both sides keep the state
 /// exactly as it travels, so a prediction can match the server bit for bit.
-fn step_quantized<S: Replicate, I>(step: &Step<S, I>, s: &mut S, input: &I, scratch: &mut [u32]) {
-    step(s, input);
+fn step_quantized<S: Replicate, I>(step: &Step<S, I>, s: &mut S, input: &I, level: &Level<'_>, scratch: &mut [u32]) {
+    step(s, input, level);
     quantize_in_place(s, scratch);
 }
 
@@ -228,14 +261,21 @@ where
         self.kind
     }
 
-    fn server_step(&self, world: &mut World, e: Entity, input: &I, scratch: &mut Vec<u32>) {
+    fn server_step(&self, world: &mut World, e: Entity, input: &I, level: &Level<'_>, scratch: &mut Vec<u32>) {
         scratch.resize(self.words, 0);
         if let Some(s) = world.get_mut::<S>(e) {
-            step_quantized(&self.step, s, input, scratch);
+            step_quantized(&self.step, s, input, level, scratch);
         }
     }
 
-    fn client_predict(&self, world: &mut World, e: Entity, input: &I, seq: u16, scratch: &mut Vec<u32>) {
+    fn client_predict(
+        &self,
+        world: &mut World,
+        e: Entity,
+        (input, seq): (&I, u16),
+        level: &Level<'_>,
+        scratch: &mut Vec<u32>,
+    ) {
         scratch.resize(self.words, 0);
         let Some(ps) = world.get_mut::<PredictionState<S, I>>(e) else {
             return;
@@ -243,7 +283,7 @@ where
         let step = &self.step;
         let got = ps
             .prediction
-            .predict(input.clone(), |s, i| step_quantized(step, s, i, scratch));
+            .predict(input.clone(), |s, i| step_quantized(step, s, i, level, scratch));
         debug_assert_eq!(got, seq, "predictions follow the input stream's numbers");
         let state = ps.prediction.state().clone();
         if let Some(s) = world.get_mut::<S>(e) {
@@ -259,6 +299,7 @@ where
         ack: Option<u16>,
         epoch: u16,
         unsent: Unapplied<'_, I>,
+        grounds: &mut Grounds,
         scratch: &mut Vec<u32>,
         stats: &mut ClientStats,
     ) -> Option<f32> {
@@ -277,8 +318,9 @@ where
                 .filter(|(seq, _)| ack.is_none_or(|a| crate::net::parts::seq_newer(*seq, a)));
             let start = pending.clone().next().map_or(unsent.next_seq, |(seq, _)| *seq);
             let mut prediction = Prediction::<S, I>::new(server).starting_at(start);
-            for (_, input) in pending {
-                prediction.predict(input.clone(), |s, i| step_quantized(step, s, i, scratch));
+            for (seq, input) in pending {
+                let level = unsent.level(grounds, *seq);
+                prediction.predict(input.clone(), |s, i| step_quantized(step, s, i, &level, scratch));
             }
             let state = prediction.state().clone();
             world.insert(
@@ -302,10 +344,12 @@ where
         if crate::net::parts::seq_diff(ack, ps.start) < 0 {
             return None; // nothing applied since predicting started
         }
-        let corrected = match ps
-            .prediction
-            .reconcile(ack, server, |s, i| step_quantized(step, s, i, scratch))
-        {
+        // It replays the inputs after `ack`, in order.
+        let mut seq = ack;
+        let corrected = match ps.prediction.reconcile(ack, server, |s, i| {
+            seq = seq.wrapping_add(1);
+            step_quantized(step, s, i, &unsent.level(grounds, seq), scratch);
+        }) {
             Reconciled::Confirmed => {
                 stats.confirmed += 1;
                 false
@@ -382,11 +426,25 @@ pub(crate) struct Inputs<I: Replicate> {
     pub(crate) proto: I,
     scratch: Vec<u32>,
     step_scratch: Vec<u32>,
+    /// Behind a lock only to be `Sync`: it is never locked.
+    grounds: Mutex<Grounds>,
+    asks_level: bool,
+    /// The server's ticks since the level began, and this side's rate.
+    now: (u32, f64),
+    /// Server: each client's last applied input, and as which tick of its game.
+    applied: BTreeMap<PeerId, (u16, u32)>,
+    /// Client: the time of its own inputs.
+    clock: InputClock,
     position: Option<PositionFn>,
     corrected: Vec<(usize, Entity, f32)>,
 }
 
 impl<I: Replicate> Inputs<I> {
+    /// Server: now, in ticks of a game with `hz`.
+    fn now_at(&self, hz: f64) -> u32 {
+        (f64::from(self.now.0) * hz / self.now.1).round() as u32
+    }
+
     pub(crate) fn new() -> Self {
         Self::with_proto(
             crate::reflect::short_name(std::any::type_name::<I>()).to_string(),
@@ -410,16 +468,30 @@ impl<I: Replicate> Inputs<I> {
             proto,
             scratch: Vec::new(),
             step_scratch: Vec::new(),
+            grounds: Mutex::default(),
+            asks_level: false,
+            now: (0, 60.0),
+            applied: BTreeMap::new(),
+            clock: InputClock::default(),
             position: None,
             corrected: Vec::new(),
         }
     }
 
-    fn apply(&mut self, world: &mut World, owned: &[(PeerId, Entity)], peer: PeerId, input: &I) {
+    /// Applies `input`, given in the tick `tick` of a game with `hz`.
+    fn apply(
+        &mut self,
+        world: &mut World,
+        owned: &[(PeerId, Entity)],
+        peer: PeerId,
+        input: &I,
+        (tick, hz): (u32, f64),
+    ) {
+        let level = unlocked(&mut self.grounds).at(tick, hz);
         for &(owner, e) in owned {
             if owner == peer {
                 for step in &self.steps {
-                    step.server_step(world, e, input, &mut self.step_scratch);
+                    step.server_step(world, e, input, &level, &mut self.step_scratch);
                 }
             }
         }
@@ -464,7 +536,45 @@ impl<I: Replicate> InputStream for Inputs<I> {
         self.queues.get(&peer)?.ack()
     }
 
+    fn grounds(&mut self) -> Option<&mut Grounds> {
+        self.asks_level.then(|| unlocked(&mut self.grounds))
+    }
+
+    fn ask_level(&mut self) {
+        self.asks_level = true;
+    }
+
+    fn asks_level(&self) -> bool {
+        self.asks_level
+    }
+
+    fn set_time(&mut self, tick: u32, hz: f64) {
+        self.now = (tick, hz);
+        self.clock.hz = hz;
+    }
+
+    fn applied_at(&self, peer: PeerId) -> u32 {
+        let hz = self.allowances.get(&peer).map_or(self.now.1, |a| a.hz);
+        match (self.applied.get(&peer), self.ack(peer)) {
+            (Some(&(seq, tick)), Some(ack)) => later(tick, seq, ack),
+            _ => self.now_at(hz),
+        }
+    }
+
+    fn told_time(&mut self, ack: Option<u16>, tick: u32) {
+        match ack {
+            Some(ack) => self.clock.told(ack, tick),
+            // A guess until it applied one.
+            None => self.clock.told(self.next_seq, tick),
+        }
+    }
+
+    fn next_time(&self) -> f64 {
+        f64::from(self.clock.tick(self.next_seq)) / self.clock.hz
+    }
+
     fn joined(&mut self, peer: PeerId, hz: f64, now: ServerTime) {
+        self.applied.remove(&peer);
         self.allowances.insert(peer, Allowance::new(hz, now));
     }
 
@@ -477,11 +587,19 @@ impl<I: Replicate> InputStream for Inputs<I> {
                 if allowance.inputs < 1.0 {
                     break;
                 }
-                let Some((_, input)) = self.queues.get_mut(&peer).and_then(InputQueue::pop) else {
+                let Some((seq, input)) = self.queues.get_mut(&peer).and_then(InputQueue::pop) else {
                     break;
                 };
                 allowance.inputs -= 1.0;
-                self.apply(world, owned, peer, &input);
+                // Its game's ticks count on evenly, however its packets come,
+                // so that it can count them too. It is set right if it is
+                // half a second off: after a hitch, or in a new level.
+                let now = self.now_at(allowance.hz);
+                let next = self.applied.get(&peer).map_or(now, |&(last, t)| later(t, last, seq));
+                let off = f64::from(next.abs_diff(now)) > allowance.hz * OFF;
+                let tick = if off { now } else { next };
+                self.applied.insert(peer, (seq, tick));
+                self.apply(world, owned, peer, &input, (tick, allowance.hz));
                 self.current.insert(peer, input);
             }
             if let Some(queue) = self.queues.get_mut(&peer) {
@@ -497,7 +615,7 @@ impl<I: Replicate> InputStream for Inputs<I> {
         let mut input = self.local.take().unwrap_or_else(|| self.proto.clone());
         self.scratch.resize(self.specs.len(), 0);
         quantize_in_place(&mut input, &mut self.scratch);
-        self.apply(world, owned, PeerId::HOST, &input);
+        self.apply(world, owned, PeerId::HOST, &input, self.now);
         self.current.insert(PeerId::HOST, input);
         for &(_, e) in owned {
             self.steps.iter().for_each(|step| step.ticked(world, e));
@@ -507,6 +625,7 @@ impl<I: Replicate> InputStream for Inputs<I> {
     fn forget(&mut self, peer: PeerId) {
         self.queues.remove(&peer);
         self.allowances.remove(&peer);
+        self.applied.remove(&peer);
         self.current.remove(&peer);
     }
 
@@ -517,9 +636,10 @@ impl<I: Replicate> InputStream for Inputs<I> {
         quantize_in_place(&mut input, &mut self.scratch);
         let seq = self.next_seq;
         self.next_seq = seq.wrapping_add(1);
+        let level = unlocked(&mut self.grounds).at(self.clock.tick(seq), self.clock.hz);
         for &e in mine {
             for step in &self.steps {
-                step.client_predict(world, e, &input, seq, &mut self.step_scratch);
+                step.client_predict(world, e, (&input, seq), &level, &mut self.step_scratch);
                 step.ticked(world, e);
             }
         }
@@ -574,7 +694,9 @@ impl<I: Replicate> InputStream for Inputs<I> {
                         position: self.position.as_ref(),
                         inputs: &self.unacked,
                         next_seq: self.next_seq,
+                        clock: self.clock,
                     },
+                    unlocked(&mut self.grounds),
                     &mut self.step_scratch,
                     stats,
                 );
@@ -598,6 +720,8 @@ impl<I: Replicate> InputStream for Inputs<I> {
         self.unacked.clear();
         self.queues.clear();
         self.allowances.clear();
+        self.applied.clear();
+        self.clock = InputClock::new(self.clock.hz);
         self.current.clear();
         self.local = None;
         self.corrected.clear();

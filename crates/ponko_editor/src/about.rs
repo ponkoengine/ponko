@@ -65,9 +65,10 @@ const fn about(
 use For::{Any, Flat, Solid};
 
 #[rustfmt::skip]
-const ALL: &[About] = &[
+pub const ALL: &[About] = &[
     about("Sprite", "Look", Flat, "Shows a picture", &[]),
     about("Animation", "Look", Flat, "Plays the frames of a sprite sheet", &["Sprite"]),
+    about("SpriteMaterial", "Look", Flat, "Draws the picture with a shader: glowing, dissolving", &["Sprite"]),
     about("Skeleton2D", "Look", Flat, "Moves pictures with bones", &[]),
     about("Model", "Look", Solid, "Shows a 3D model", &[]),
     about("ModelMaterial", "Look", Solid, "Paints the whole model with another material", &["Model"]),
@@ -99,6 +100,8 @@ const ALL: &[About] = &[
     about("ContactModifier3D", "Physics", Solid, "A platform to jump up through, or a belt that carries what is on it", &["Collider3D"]),
     about("Buoyancy", "Physics", Solid, "The body floats on water", &["RigidBody3D", "Collider3D"]),
     about("Joint3D", "Physics", Solid, "Holds two bodies together: a hinge, a rope, a slider", &[]),
+    about("ContactModifier3D", "Physics", Solid, "Lets things through from one side, or carries them like a conveyor belt", &["Collider3D"]),
+    about("Buoyancy", "Physics", Solid, "Floats on water", &["RigidBody3D", "Collider3D"]),
     about("TerrainCollider", "Physics", Solid, "Makes the ground of a terrain file solid", &["TerrainFile"]),
     about("ColliderFocus", "Physics", Solid, "Keeps the colliders around it loaded, in a circle", &[]),
     about("SquareColliderFocus", "Physics", Solid, "Keeps the colliders around it loaded, in a square", &[]),
@@ -106,6 +109,7 @@ const ALL: &[About] = &[
     about("Character3D", "Movement", Solid, "Walks, climbs steps and slopes, and falls", &[]),
     about("CharacterAnimator", "Movement", Solid, "Plays the clips of its model by name: idle, walk, jump", &["Model"]),
     about("Vehicle3D", "Movement", Solid, "Drives on wheels; comes with a body and a collider", &["RigidBody3D", "Collider3D"]),
+    about("MovingPlatform", "Movement", Any, "Goes along its points and back: a platform, a lift", &[]),
     about("SmoothMotion", "Movement", Any, "Moves smoothly when the game's code moves it", &[]),
     about("CameraTarget", "Movement", Any, "The camera follows it", &[]),
     about("AttachToJoint", "Movement", Solid, "Follows a joint of another entity: a sword in a hand", &[]),

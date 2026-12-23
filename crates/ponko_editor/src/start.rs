@@ -28,13 +28,13 @@ const TEMPLATES: [(Kind, &str, &str, &str); 3] = [
     (
         Kind::TwoD,
         "2D game",
-        "Sprites, a player to move, physics when you want it",
+        "Sprites, physics and a player to move",
         icons::IMAGE,
     ),
     (
         Kind::ThreeD,
         "3D game",
-        "Models, lights and a camera in a small scene",
+        "Models, lights, physics and a camera in a small scene",
         icons::CUBE,
     ),
     (

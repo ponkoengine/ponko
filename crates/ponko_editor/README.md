@@ -44,9 +44,13 @@ The rest of this page is for people who work on it.
 | `tools/transform.rs`, `gizmo.rs`, `handles.rs` | The tool that moves, turns and scales; the maths of its handles for 2D and 3D; how they are drawn and hit |
 | `tools/drag.rs`, `motion.rs`, `typed.rs`, `guides.rs` | A drag from start to end: how far, along what, in which steps, typed or as far as something else reaches |
 | `tools/arrange.rs`, `nudge.rs` | Lining up and spacing out; the arrow keys |
-| `entities.rs` | Adding, deleting, copying, grouping; the presets of the Add menu |
+| `entities.rs` | Adding, deleting, copying; names of copies and what they point at; the presets of the Add menu |
+| `arrange.rs`, `folders.rs` | Order, parents, groups and folders: every way to put rows of the hierarchy somewhere |
+| `find.rs` | The search of the hierarchy: `has:Light`, `uses:crab.png`, `is:prefab` |
 | `schema.rs` | `Catalog`: which components there are, their JSON Schemas and defaults |
 | `project.rs` | The open project, its assets, new projects from templates |
+| `physics.rs` | What a component needs in the game: the engine's feature, the call that turns physics on |
+| `manifest.rs` | Changes single lines of the project's `Cargo.toml` and sources |
 | `runner.rs` | Builds and runs the game, and talks to it |
 | `dock.rs`, `settings.rs`, `recovery.rs` | Tabs and layout; what is remembered; unsaved work after a crash |
 | `about.rs` | One line of help for each of the engine's components, its group in the list to add, and what comes along with it |
@@ -68,6 +72,11 @@ frame is drawn. Nothing ever flows from the stage to the document. So a level th
 names a missing image still opens and saves (`Stage::problems` says what is
 wrong), and no system of the game runs while you edit.
 
+The hierarchy's order is the order of the file, `Tx::place` changes it, and
+the game's `Children` follow it. What only the editor knows is under the key
+`"editor"` (the folders at the top of the file, and each entity's folder);
+the engine keeps it and never reads it.
+
 Ids in the file, the document and the selection are the same number, `Id`.
 Where an entity is in the world, with its parents, is in `transform.rs`:
 `world_2d`, `world_3d`, and `place_2d`, `place_3d` to put it there.
@@ -84,7 +93,7 @@ Every change goes through one function, which makes one undo step of
 whatever happens inside:
 
 ```rust,ignore
-let id = doc.edit("Add Lamp", |tx| tx.spawn(entity, None));
+let id = doc.edit("Add Lamp", |tx| tx.spawn(entity));
 doc.edit("Rename Lamp", |tx| tx.set(id, "EntityName", json!("Porch")));
 ```
 
@@ -177,6 +186,11 @@ after each build.
 
 A component gets there by deriving `Component`, `Serialize` and
 `Deserialize`. With a `Default` it can be added with one click.
+
+The engine's own components are those of the editor's engine, which is built
+with everything. What a project's engine lacks is found out from the features
+in its `Cargo.toml` (`ponko::reflect::feature_of`), and adding such a
+component switches its feature on.
 
 Until the project has been built once, its components are shown by their
 values alone (`schema::guess`).

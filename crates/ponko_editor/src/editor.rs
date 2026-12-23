@@ -12,6 +12,7 @@ use eframe::egui;
 use serde_json::Value;
 
 use crate::document::Id;
+use crate::folders::Item;
 use crate::level::Level;
 use crate::log::{Level as Weight, Log};
 use crate::palette::Palette;
@@ -57,6 +58,15 @@ pub enum Leaving {
     Window,
 }
 
+/// What the hierarchy has the keys for, while the pointer is over it.
+#[derive(Debug, Default)]
+pub struct Listing {
+    /// Letters jump to a name.
+    pub letters: bool,
+    /// The entities found by its search.
+    pub found: Option<Vec<Id>>,
+}
+
 /// A short message in the corner.
 pub struct Toast {
     pub weight: Weight,
@@ -84,8 +94,13 @@ pub struct Editor {
     pub palette: Option<Palette>,
     /// Asked for in a bar across the window.
     pub leaving: Option<Leaving>,
-    /// The entity whose name is being edited in the hierarchy.
-    pub renaming: Option<Id>,
+    /// Asked before a game starts that lacks something, in the same way.
+    pub question: Option<crate::physics::Question>,
+    /// What the person played without, so as not to ask again.
+    pub waived: Vec<crate::physics::Need>,
+    /// The entity or folder whose name is being edited in the hierarchy.
+    pub renaming: Option<Item>,
+    pub listing: Listing,
     /// The last entities copied, and text the system just pasted.
     pub copied: Option<String>,
     pub paste_text: Option<String>,
@@ -122,7 +137,10 @@ impl Editor {
             toasts: Vec::new(),
             palette: None,
             leaving: None,
+            question: None,
+            waived: Vec::new(),
             renaming: None,
+            listing: Listing::default(),
             copied: None,
             paste_text: None,
             tool: "move",
@@ -390,6 +408,8 @@ impl Editor {
             self.workspace.save(&project.root);
         }
         self.active = None;
+        self.question = None;
+        self.waived.clear();
         self.start = Start::new(&self.settings);
     }
 
@@ -419,7 +439,8 @@ impl Editor {
 
     /// Saves everything, then builds and starts the game.
     pub fn play(&mut self) {
-        if !self.save_all() {
+        self.question = None;
+        if !self.ready_to_play() || !self.save_all() {
             return;
         }
         let Some(root) = self.project.as_ref().map(|p| p.root.clone()) else {
@@ -582,7 +603,7 @@ mod tests {
     fn change(editor: &mut Editor) {
         let level = editor.level_mut().unwrap();
         let entity = Entity::new(serde_json::json!({ "Crab": 1 }));
-        level.doc.edit("Add", |tx| tx.spawn(entity, None));
+        level.doc.edit("Add", |tx| tx.spawn(entity));
     }
 
     #[test]

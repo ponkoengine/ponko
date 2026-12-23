@@ -6,38 +6,44 @@ use super::shape::shape_of;
 #[cfg(any(feature = "3d", feature = "physics3d"))]
 use crate::schema::{FieldNotes, ValueSchema};
 
-/// A material of a loaded mesh file, by its name in the file or its number
-/// (`MaterialRef`).
+/// Where a material is from (`MaterialJson`): one of these.
 #[cfg(feature = "3d")]
-fn file_material() -> ValueSchema {
+fn material_forms() -> [Vec<(&'static str, ValueSchema)>; 3] {
+    let file = |help: &str, asset: &str| ValueSchema::String.with(FieldNotes::new().help(help).asset(asset));
+    let name = FieldNotes::new().help("The material's name in that model, or its number there.");
+    [
+        vec![("file", file("A material file.", "material"))],
+        vec![("texture", file("An image to cover the model with.", "image"))],
+        vec![
+            ("mesh", file("A model that has the material.", "model")),
+            ("material", name_or_number().with(name)),
+        ],
+    ]
+}
+
+/// `MaterialRef`.
+#[cfg(feature = "3d")]
+fn name_or_number() -> ValueSchema {
     ValueSchema::any_of([ValueSchema::String, ValueSchema::Unsigned])
-        .with(FieldNotes::new().help("The material's name in that file, or its number there."))
 }
-#[cfg(feature = "3d")]
-fn mesh() -> ValueSchema {
-    ValueSchema::String.with(FieldNotes::new().help("The model file.").asset("model"))
-}
+
 #[cfg(feature = "3d")]
 pub(super) fn model_material() -> ValueSchema {
-    let image = FieldNotes::new()
-        .help("An image to cover the model with.")
-        .asset("image");
-    ValueSchema::any_of([
-        ValueSchema::strict_object([("mesh", mesh()), ("material", file_material())]),
-        ValueSchema::strict_object([("texture", ValueSchema::String.with(image))]),
-    ])
+    ValueSchema::any_of(material_forms().map(ValueSchema::strict_object))
 }
+
 #[cfg(feature = "3d")]
 pub(super) fn model_materials() -> ValueSchema {
-    let part = FieldNotes::new().help("Which part of the model, counted from 0.");
+    let part = FieldNotes::new()
+        .help("Which part of the model: the name its material has in the model's file, or its number, counted from 0.");
+    let forms = material_forms().map(|mut form| {
+        form.insert(0, ("part", name_or_number().with(part.clone())));
+        ValueSchema::strict_object(form)
+    });
     ValueSchema::strict_object([(
         "parts",
-        ValueSchema::array(ValueSchema::strict_object([
-            ("part", ValueSchema::Unsigned.with(part)),
-            ("mesh", mesh()),
-            ("material", file_material()),
-        ]))
-        .with(FieldNotes::new().help("The parts of the model that get another material.")),
+        ValueSchema::array(ValueSchema::any_of(forms))
+            .with(FieldNotes::new().help("The parts of the model that get another material.")),
     )])
 }
 
@@ -257,29 +263,41 @@ pub(in crate::reflect) mod tests {
             assert!(group["levels"][1]["shadow"]["Casters"].is_array());
             validate(&shape_of::<LodGroupJson>(), &group);
 
-            let by_name = || MaterialRef::Name("Wet".into());
-            for material in [by_name(), MaterialRef::Index(2)] {
-                let json = MaterialJson {
-                    mesh: Some("rocks.glb".into()),
-                    material: Some(material),
-                    texture: None,
-                };
-                validate(&model_material(), &json_of(json));
+            let of_a_model = |material| MaterialJson {
+                mesh: Some("rocks.glb".into()),
+                material: Some(material),
+                ..MaterialJson::default()
+            };
+            let materials = || {
+                [
+                    of_a_model(MaterialRef::Name("Wet".into())),
+                    of_a_model(MaterialRef::Index(2)),
+                    MaterialJson {
+                        texture: Some("bricks.png".into()),
+                        ..MaterialJson::default()
+                    },
+                    MaterialJson {
+                        file: Some("materials/stone.json".into()),
+                        ..MaterialJson::default()
+                    },
+                ]
+            };
+            for material in materials() {
+                validate(&model_material(), &json_of(material));
             }
-            validate(&model_material(), &json_of(MaterialJson::texture("bricks.png".into())));
+            let part = |(i, m): (usize, MaterialJson)| PartMaterialJson {
+                part: if i == 0 {
+                    MaterialRef::Name("Glass".into())
+                } else {
+                    MaterialRef::Index(i)
+                },
+                file: m.file,
+                mesh: m.mesh,
+                material: m.material,
+                texture: m.texture,
+            };
             let parts = ModelMaterialsJson {
-                parts: vec![
-                    PartMaterialJson {
-                        part: 0,
-                        mesh: "door.glb".into(),
-                        material: by_name(),
-                    },
-                    PartMaterialJson {
-                        part: 1,
-                        mesh: "door.glb".into(),
-                        material: MaterialRef::Index(0),
-                    },
-                ],
+                parts: materials().into_iter().enumerate().map(part).collect(),
             };
             validate(&model_materials(), &json_of(parts));
         }

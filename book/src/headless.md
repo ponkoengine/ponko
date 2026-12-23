@@ -86,31 +86,35 @@ made in code) built so that a test can play it. Packaging it, the settings and t
 web build are in [A complete game, packaged](packaging.md). It has three layers,
 each a [plugin](systems.md#plugins):
 
-1. `Controls`: `read_input`, a frame system, turns the named
-   [actions](actions.md) into an `Intent` resource (below).
+1. `PlayerInput`: the named [actions](actions.md) with their keys, gamepad
+   buttons and on-screen controls.
 2. `Rules`: `rules`, a sim system, is the whole game. It reads only the
-   `Intent` and the world, never the keyboard.
+   actions and the world, never a key by name.
 3. `Drawing`: the built-in sprite drawing plus a `hud` frame system.
 
 ```rust
 {{#include ../../examples/coin_dash/game.rs:plugins}}
 ```
 
-`read_input` resolves the action names once, at startup, into `ActionId`s, so
-a name that `bindings` doesn't define is logged once instead of reading false on
-every frame:
+The action names are resolved once, at startup, into `ActionId`s, so a name
+that `bindings` doesn't define is logged once instead of reading false on
+every tick:
 
 ```rust
 {{#include ../../examples/coin_dash/game.rs:controls}}
 ```
 
+The rules ask for them where they are needed. A press is true in exactly one
+tick, at any frame rate ([Presses in simulation systems](input.md#presses-in-simulation-systems)),
+so nothing has to be kept from a frame to the next tick:
+
 ```rust
-{{#include ../../examples/coin_dash/game.rs:read_input}}
+{{#include ../../examples/coin_dash/game.rs:rules}}
 ```
 
-Because `rules` reads only the `Intent`, [`tests/coin_dash.rs`](../../tests/coin_dash.rs)
-replaces step 1 with a scripted player: a sim system added before the game's
-own, which writes the `Intent` each tick. The game's plugin is added
+A test plays by pressing the same keys. [`tests/coin_dash.rs`](../../tests/coin_dash.rs)
+adds a scripted player: a sim system before the game's own that feeds key
+presses and the stick with `ctx.input.feed`. The game's plugin is added
 unchanged:
 
 ```rust
@@ -130,8 +134,9 @@ because the game uses the context's seeded random numbers (see
 ```
 
 The same file tests a loss, restarts, reproducible layouts, and the input
-mapping itself: `feed_input` presses keys and moves sticks, and the test calls
-`read_input` and checks the `Intent` it produced.
+mapping itself, key by key and button by button. When everything is known
+beforehand, an `InputScenario` holds the presses by tick
+([Scenarios](#scenarios-scripted-input-and-checks)).
 
 ## Menus and the UI: headless frames
 
@@ -235,7 +240,7 @@ fn menu_opens_settings() {
 </div>
 
 [`tests/coin_dash_menus.rs`](../../tests/coin_dash_menus.rs)
-plays the coin_dash menus this way, with the game's real `read_input` and its
+plays the coin_dash menus this way, with its
 retained-UI settings screen, and checks the UI at every step: the title
 screen, the settings (Tab to a button, click "+", click "Back"), a round, the
 pause screen, back to the title, and the settings again closed with Escape.
@@ -246,9 +251,10 @@ The game only had to name the four settings nodes the test touches:
 ```
 
 Ticks and frames line up as in a window: a key pressed on tick 10 is read by
-`read_input` in frame 10, after that frame's tick, so the rules (a sim
-system) change the screen in tick 11, and the settings screen a frame system
-pushes is checked at tick 11.
+the rules (a sim system) in tick 10, the screen changes at the end of that
+tick, and a frame system pushes the settings screen in frame 10. A click on
+the settings screen is seen by a frame system in frame 25, so the rules act on
+it in tick 26.
 
 What it doesn't do:
 

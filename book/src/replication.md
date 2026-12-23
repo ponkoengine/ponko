@@ -215,7 +215,7 @@ let world = Game::new("Arena server", 1, 1)
 | `new()` | the server owns it (an orb, a door, a monster) |
 | `owned_by(peer)` | a player controls it: that client's input moves it, it is in every packet to that client whatever the budget, and that client sees it as `Replica::is_mine` |
 | `.with_priority(4.0)` | it matters more when the budget can't send everything (default 1) |
-| `.global()` | every client gets it, whatever [interest](#interest-and-the-budget) says (the match clock, a scoreboard) |
+| `.global()` | every client gets it, whatever [interest](#interest-and-the-budget) says (a flag to capture). What isn't a thing at all, such as the clock, is a [resource](#the-round-the-clock-the-score) |
 | `.stays()` | it waits for its player when they [leave](#when-a-player-leaves) (a house, a parked car) |
 | `set_owner(Some(peer))` | hands it over: clients see a new authority epoch (`Replica::epoch`) and the old owner's predictions stop counting. When that player leaves it goes back |
 
@@ -255,6 +255,69 @@ call on the server: [Levels in multiplayer](shared-levels.md).
   owns what. With any other scene the new world decides: mark its doors and monsters
   `Replicated`, and spawn the players again. The old copies leave the
   clients.
+
+## The round, the clock, the score
+
+What belongs to the whole game is a resource or a [state](states.md), as in a
+game for one player. Declare it, and everyone has the server's:
+
+```rust
+use ponko::net::{Replicate, Replication, on_server};
+use serde::{Deserialize, Serialize};
+
+#[derive(Replicate, Clone, Copy, Default)]
+struct Round {
+    number: u16,
+    #[replicate(min = 0.0, max = 600.0, step = 0.1)]
+    seconds_left: f32,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+enum Screen {
+    Lobby,
+    Playing,
+    Over,
+}
+
+/// Only the server counts.
+fn count_down(ctx: &mut Ctx) {
+    let dt = ctx.time.fixed_dt();
+    let round = ctx.world.resource_mut::<Round>();
+    round.seconds_left -= dt;
+    if round.seconds_left <= 0.0 {
+        ctx.set_state(Screen::Over); // for everyone
+    }
+}
+
+/// Everyone sees the time.
+fn show_time(ctx: &mut Ctx) {
+    let left = ctx.world.resource::<Round>().seconds_left;
+    ctx.gfx.draw_text(&format!("{left:.0}"), vec2(0.0, 200.0), 24.0, Color::WHITE);
+}
+
+let game = Game::new("Rounds", 800, 600)
+    .state(Screen::Lobby)
+    .replication(Replication::new().resource::<Round>().state::<Screen>())
+    .add(Phase::AfterPhysics, count_down.run_if(on_server).run_if(in_state(Screen::Playing)))
+    .system(show_time);
+# let _ = game;
+```
+
+- **`.resource::<T>()`** needs no setup: the resource is there from the
+  beginning, `T::default()` until something else is said. It costs traffic only
+  when it changes, in the steps its fields travel in. A client that writes to
+  it gets the server's value back, with a warning in development builds.
+- **`.state::<S>()`** takes every client where the server goes, enter and exit
+  systems included. Who joins during a round comes in there. A state that a
+  player *pushes* on top, such as a pause menu, stays their own.
+- **`.run_if(on_server)`** marks a system as one of the server's rules, where
+  it is added to the game. It runs on the host, on a dedicated server and in a
+  game played alone, and not in the menu after `leave()`.
+- After `leave()`, and in the next game, both start as they did in the first.
+
+**Which one is mine?** `ctx.net.is_mine(entity)` answers it on a client, on the
+host and alone, and `ctx.net.my_player()` is the first thing this player owns:
+their character. Something spawned in this tick counts from the next one on.
 
 ## Host and join
 
@@ -484,13 +547,95 @@ let game = Game::new("Runner", 800, 600)
 
 Both sides round the state and the input to their quantization after
 every step, so a step that depends only on the state and the input
-predicts **exactly**: no corrections, even under loss. Orb Arena's test
-checks that (`corrections == 0`). Two rules keep it that way:
+predicts **exactly**: no corrections, even under loss. Two rules keep it that
+way:
 
-- Put the whole movement in `step`, walls included. Changes other server
+- Put the whole movement in `step`. Changes other server
   systems make (a knockback, a teleport) arrive as [corrections](#corrections-that-do-not-jump).
-- Read nothing else in `step`: no time, no random numbers, no other
-  entities.
+- Read nothing else in `step`: no clock, no random numbers, no other
+  entities. Walls and moving platforms are the exception, and come next.
+
+### Walls, slopes and moving platforms
+
+Most characters walk into things. `predicted_in_level` gives the step the level
+as well, and a `Mover2D` or `Mover3D` walks through it as a
+[physics character](physics.md#a-character-that-runs-and-jumps) does, with no
+collision code of yours:
+
+```rust
+use ponko::d2;
+use ponko::net::{Level, Mover2D, Replicate, Replicated, Replication, SpawnPlayer};
+
+#[derive(Replicate, Clone, Copy, Default)]
+struct Pad {
+    #[replicate(bits = 2)]
+    run: i8,
+    jump: bool,
+}
+
+fn run(hero: &mut Mover2D, pad: &Pad, level: &Level<'_>) {
+    hero.velocity.x = f32::from(pad.run) * 120.0;
+    if pad.jump {
+        hero.jump(320.0);
+    }
+    // What it walks as, and how: slopes, steps, coyote time.
+    level.move_2d(hero, &d2::Collider::rect(vec2(12.0, 20.0)), &d2::Character::default());
+}
+
+fn spawn_heroes(ctx: &mut Ctx) {
+    for new in ctx.events.read::<SpawnPlayer>() {
+        ctx.commands.spawn((Mover2D::at(vec2(40.0, 80.0)), Replicated::owned_by(new.player)));
+    }
+}
+
+/// Every frame: the sprite goes where its hero is.
+fn show(ctx: &mut Ctx) {
+    ctx.world
+        .query::<(&Mover2D, &mut d2::Transform)>()
+        .for_each(|(hero, at)| at.position = hero.position);
+}
+
+let game = Game::new("Crab Cliffs", 960, 640)
+    .physics(vec2(0.0, 980.0))
+    .replication(
+        Replication::new()
+            .interpolated::<Mover2D>()
+            .predicted_in_level::<Mover2D, Pad>(run)
+            .smooth_corrections::<Mover2D>(0.1, 80.0),
+    )
+    .sim_system(spawn_heroes)
+    .system(show);
+# let _ = game;
+```
+
+- **The level is every fixed collider** that is no sensor: tilemaps
+  (`map.colliders(..)`), boxes, meshes, terrain. Load it on every side, from the
+  same file; the ids and the order may differ. When one goes away or appears (a
+  door), the step sees it from the next tick on.
+- **Moving platforms** go along a [`MovingPlatform`](physics.md#moving-platforms):
+  where it is depends only on the time, so nobody sends it, and your machine
+  knows where it will be when the server gets your input. Riding one is exact.
+- **Whatever else moves isn't in it**: other players, crates, cars. Your machine
+  can't know where they will be. Let a system on the server push the hero back
+  (that is a [correction](#corrections-that-do-not-jump), and it slides), or let
+  players pass through each other.
+- `level.physics()` and `level.physics3d()` answer rays and overlaps as
+  `ctx.physics` does, for a wall jump or a ledge to hang on. `level.time` is
+  the server's clock since the level began.
+- A state of your own can have more than the mover: put a `Mover2D` in your
+  component and call its `fields` in your `Replicate::fields`.
+
+In [`tests/net_walk.rs`](https://github.com/ponkoengine/ponko/blob/main/tests/net_walk.rs) a hero
+runs, jumps, drops through planks and rides platforms for 36 seconds, 100 ms
+from the server and with 2% of the packets lost. It answers in the same tick, and
+nothing is corrected.
+
+**What it costs**, on an Apple M4 Max with other work running: ten steps of one
+player, about what a client replays when it is corrected, took 9 µs in 2D and up
+to 91 µs in 3D. A server that moves sixteen players took 14 µs a tick in 2D and
+up to 172 µs in 3D. The levels are small (113 tiles, 12 boxes);
+`cargo test --release --features physics,physics3d --test net_walk -- --ignored --nocapture` measures it on
+your machine, and your own level goes in there easily.
 
 ### Corrections that do not jump
 
@@ -526,7 +671,7 @@ and says its rate when it joins; the server applies that many a second,
 whatever its own `fixed_hz` is, so 60 Hz clients can play on a 30 or 20 Hz
 server that allows it with `max_client_hz(60.0)`. After a hitch it applies up to twice as many until the backlog is
 gone, but over time never more than the client's rate, however many arrive.
-Since a step moves by one input and not by time, a client with more ticks
+Unless a step uses `level.dt`, it moves by one input and not by time, and a client with more ticks
 moves further: run every client at the same rate, and give that rate to
 `Replication::max_client_hz(hz)` if the server runs slower. The default
 follows the tick rate. A client above it is refused, and
@@ -826,6 +971,26 @@ despawns what leaves, prediction is exact, events arrive once and in
 order. It runs again over the lossy loopback, UDP, WebSocket and the Steam
 relay (`--features steam`).
 
+## Two Crabs: a whole co-op game
+
+Two coins lie far apart and can only be picked up at the same moment, one crab
+at each. How many pairs do two players get in a minute? The game is one short
+file, with nothing left out: hosting, joining, a crab for everyone who plays,
+shared rules and a shared clock.
+
+```sh
+cargo run --example two_crabs                    # host, and wait for a friend
+cargo run --example two_crabs -- join 127.0.0.1  # join, here or with the host's address
+```
+
+What it declares and what the host decides:
+
+```rust,no_run
+{{#include ../../examples/two_crabs.rs:game}}
+```
+
+`tests/two_crabs.rs` has two bots play it over the network.
+
 ## Orb Arena: the reference game
 
 `examples/net_arena` is a small game built only on replication, with no
@@ -860,7 +1025,7 @@ The menu, all of it:
 {{#include ../../examples/net_arena/menu.rs:menu}}
 ```
 
-The server's rules, which do nothing on a client:
+The server's rules, each added to the game with `.run_if(on_server)`:
 
 ```rust,no_run
 {{#include ../../examples/net_arena/game.rs:server}}
@@ -872,8 +1037,8 @@ A client's controls, every tick:
 {{#include ../../examples/net_arena/main.rs:controls}}
 ```
 
-The bot reads its own player (`Replica::is_mine` on a client, the host's
-`Replicated` on a listen server) and steers like a player would:
+The bot asks for its own player (`ctx.net.my_player()`) and steers like a
+player would:
 
 ```rust,no_run
 {{#include ../../examples/net_arena/game.rs:bot}}

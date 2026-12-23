@@ -243,6 +243,9 @@ one call:
 
 Objects are plain data until you say, once per class, what they become:
 
+<div class="lang-pair">
+<div>
+
 ```rust
 #[derive(Component)]
 struct Coin;
@@ -262,13 +265,23 @@ Game::new("Crab Quest", 1280, 720)
 # let _ = game;
 ```
 
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:level_classes}}
+```
+
+</div>
+</div>
+
 From there on it is `query::<(Entity, &Coin)>()`, not a string. The class is
 the one in Tiled, or the entity's identifier in LDtk.
 
 - It holds for every level, and runs again when the level spawns again or its
   file is saved while the game runs.
 - `object` is the `LevelObject`. Its `text`, `f32`, `i64`, `bool` and `color`
-  read a property the class needs: one that is missing or has another type is
+  (C++: `text`, `number`, `integer`, `boolean` and `color`) read a property the class needs: one that is missing or has another type is
   an error that names the level, the object's id and the property. For one that
   may be missing, use `object.properties.i64("value").unwrap_or(1)`.
 - An object that is a prefab gets the prefab first, then the function.
@@ -277,8 +290,7 @@ the one in Tiled, or the entity's identifier in LDtk.
   is printed once: "3 objects of class `Coim` have no meaning; did you mean
   `Coin`?"
 
-This is Rust only for now. The objects can also be read as they are, which is
-the way in C and C++:
+In C it is `ponko_game_level_class`. The objects can also be read as they are:
 
 <div class="lang-pair">
 <div>

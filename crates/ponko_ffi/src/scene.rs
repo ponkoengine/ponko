@@ -24,20 +24,6 @@ pub unsafe extern "C" fn ponko_ctx_load_scene(ctx: *mut PonkoCtx, path: *const c
     boundary(|| unsafe { ctx_access(ctx, |c| c.load_scene(text(path)?).map_err(invalid_owned)) })
 }
 
-/// `ponko_ctx_load_scene`, named for a lockstep game: the same load on
-/// every peer at the same tick (`Ctx::load_scene`), with the same
-/// rules (a sim system or setup in a session, anywhere offline).
-/// # Safety
-/// Live ctx; `path` NUL-terminated.
-/// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_load_scene_lockstep(std::ptr::null_mut(), c"a.json".as_ptr()) } as u32, 1);
-/// ```
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_load_scene_lockstep(ctx: *mut PonkoCtx, path: *const c_char) -> PonkoStatus {
-    // SAFETY: forwarded caller contract.
-    boundary(|| unsafe { ctx_access(ctx, |c| c.load_scene(text(path)?).map_err(invalid_owned)) })
-}
-
 /// Saves the world's reflected components and resources as a scene in
 /// `assets/<path>`, over the file if it exists. Entities spawned from a
 /// prefab are saved as a link to its file and what they changed. Not in
