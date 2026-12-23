@@ -19,7 +19,7 @@ use crate::settings::Settings;
 use crate::stage::Gpu;
 use crate::theme::{self, size, space, theme};
 use crate::widgets::{self, icon, icon_button};
-use crate::{icons, import, logo, palette, panels, playing, preview, rearrange, start};
+use crate::{icons, import, logo, new_component, palette, panels, playing, preview, rearrange, start};
 
 pub struct App {
     pub editor: Editor,
@@ -93,6 +93,8 @@ impl App {
         preview::ui(&ctx, &mut self.editor);
         palette::ui(&ctx, &mut self.editor);
         rearrange::window(&ctx, &mut self.editor);
+        new_component::ui(&ctx, &mut self.editor);
+        playing::code_question(&ctx, &mut self.editor);
         toasts(&ctx, &mut self.editor);
         self.do_requests();
         self.end_joined_edits(&ctx);

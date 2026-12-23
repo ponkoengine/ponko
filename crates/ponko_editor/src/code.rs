@@ -46,6 +46,9 @@ fn declared(text: &str, name: &str) -> Option<usize> {
         .map(|at| at + 1)
 }
 
+/// The choice of whatever the system opens such files with.
+pub const SYSTEM: &str = "System default";
+
 /// A code editor the editor knows how to start.
 struct Known {
     name: &'static str,

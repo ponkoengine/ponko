@@ -8,11 +8,12 @@ use eframe::egui::{
 
 use crate::document;
 use crate::editor::{Editor, Request};
+use crate::new_component::Form;
 use crate::project::AssetKind;
 use crate::stage::Place;
 use crate::theme::{self, size, space};
 use crate::view::Kind;
-use crate::{about, commands, components, entities, files, panels, schema};
+use crate::{about, commands, components, entities, files, icons, panels, schema};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Of {
@@ -101,6 +102,8 @@ enum Do {
     Panel(&'static str),
     Add(&'static str),
     AddComponent(String),
+    /// The form for one of the game's own.
+    NewComponent(String),
 }
 
 struct Row {
@@ -204,6 +207,24 @@ fn rows(ctx: &egui::Context, editor: &Editor, palette: &Palette) -> Vec<Row> {
     }
     if palette.of == Of::Components {
         rows = component_rows(editor, &palette.text, palette.to.as_deref(), t.accent);
+    }
+    let typed = crate::new_code::type_name(&palette.text);
+    if palette.of == Of::Components && editor.project.is_some() && editor.catalog.get(&typed).is_none() {
+        rows.push(Row {
+            icon: icons::PLUS,
+            color: Some(t.accent),
+            name: if typed.is_empty() {
+                "New component…".into()
+            } else {
+                format!("New component \"{typed}\"…")
+            },
+            about: "Writes its code, for you to go on".into(),
+            keys: String::new(),
+            run: Do::NewComponent(palette.text.clone()),
+            // After all that is there already.
+            score: i32::MIN,
+            group: "Your own",
+        });
     }
     // Without a word typed, the lists keep the order they were made in.
     rows.sort_by_key(|row| std::cmp::Reverse(row.score));
@@ -492,6 +513,10 @@ fn go(editor: &mut Editor, run: Do, place: Option<Place>, to: Option<&[document:
             }
         }
         Do::AddComponent(name) => add_component(editor, &name, to),
+        Do::NewComponent(name) => {
+            let form = Form::new(editor, &name, to.map(<[document::Id]>::to_vec));
+            editor.new_component = Some(form);
+        }
     }
 }
 
