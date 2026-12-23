@@ -385,6 +385,9 @@ pub struct GltfSceneNode {
     pub mesh: Option<MeshData>,
     /// Its light, relative to the node.
     pub light: Option<ModelLight>,
+    /// Whether a clip of the file moves it (or something it hangs from), or
+    /// bones pose its mesh.
+    pub moves: bool,
 }
 
 /// A glTF file read node by node and checked, without spawning anything:
@@ -414,7 +417,7 @@ impl GltfScene {
 
     /// Whether `node`'s mesh is ground for navigation meshes: as its
     /// `ponko:navmesh` says, else when it is drawn as level geometry (not
-    /// a spawn point, prefab stand-in, moving body or sensor). Of a level
+    /// a spawn point, prefab stand-in, moving body, sensor or moved by a clip). Of a level
     /// of detail group, only the first level counts.
     #[cfg(feature = "navmesh")]
     fn walkable(&self, i: usize) -> bool {
@@ -433,7 +436,8 @@ impl GltfScene {
         }
         let p = &n.properties;
         p.navmesh.unwrap_or_else(|| {
-            p.spawn.is_none() && p.prefab.is_none() && !p.sensor && matches!(p.body, None | Some(NodeBody::Fixed))
+            let fixed = matches!(p.body, None | Some(NodeBody::Fixed)) && !n.moves;
+            p.spawn.is_none() && p.prefab.is_none() && !p.sensor && fixed
         })
     }
 
@@ -782,11 +786,13 @@ impl GltfScene {
         .map_err(|e| Error::decode(path, e))?;
         let components = ctx.world.reflected_components();
         let plan = Plan::of(path, &loaded.nodes, &components)?;
+        let places = plan.places(&loaded.motion);
         let nodes = plan
             .nodes
             .into_iter()
             .zip(loaded.nodes)
-            .map(|(p, n)| GltfSceneNode {
+            .zip(places)
+            .map(|((p, n), place)| GltfSceneNode {
                 name: p.name,
                 path: p.path,
                 parent: p.parent,
@@ -796,6 +802,7 @@ impl GltfScene {
                 extras: p.extras,
                 mesh: n.mesh.map(|m| std::sync::Arc::unwrap_or_clone(m.data)),
                 light: n.light,
+                moves: place.carried || place.skin.is_some(),
             })
             .collect();
         Ok(GltfScene { nodes })

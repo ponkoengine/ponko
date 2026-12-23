@@ -159,7 +159,7 @@ same keys, without the prefix, in one object under the key `ponko`
 | `ponko:spawn` | a name, or true for the object's name | a `SpawnPoint` there instead of a model |
 | `ponko:prefab` | a prefab file | that [prefab](scenes.md) spawned in the node's place instead of its mesh |
 | `ponko:lod` | screen heights, most detailed first: `[0.3, 0.08, 0.02]` | a `LodGroup` whose levels are the object's children with meshes, by name (`Tree_LOD0`, `Tree_LOD1`, ...) ([Levels of detail](3d.md#levels-of-detail)); its collider comes from the first level; `load_mesh_levels` reads the same group as levels of the whole model |
-| `ponko:navmesh` | true / false | whether its mesh is walkable ground for [navigation meshes](navigation3d.md). Not given: meshes of fixed bodies and of nodes without a body are, moving bodies, sensors, spawn points and prefabs aren't |
+| `ponko:navmesh` | true / false | whether its mesh is walkable ground for [navigation meshes](navigation3d.md). Not given: meshes of fixed bodies and of nodes without a body are, moving bodies, sensors, spawn points, prefabs and what a clip moves aren't |
 | `ponko:shadows` | true / false | whether its point or spot light casts shadows |
 | `ponko:play` | a clip's name, or true for the first | that clip playing over and over on it and what is below it ([Things that move](#things-that-move)) |
 | `ponko:play_once` | a clip's name, or true for the first | the same, once: it stays at the clip's end |

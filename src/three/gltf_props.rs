@@ -141,7 +141,7 @@ pub struct NodeProperties {
     /// levels are the node's children with meshes, most detailed first.
     pub lod: Vec<f32>,
     /// `ponko:navmesh`: whether its mesh is walkable ground for navigation
-    /// meshes. Not given: meshes of fixed or no bodies are, others aren't.
+    /// meshes. Not given: meshes of fixed or no bodies that no clip moves are.
     pub navmesh: Option<bool>,
     /// `ponko:shadows`: whether its light (a point or spot light) casts
     /// shadows.

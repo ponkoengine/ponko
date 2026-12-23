@@ -502,6 +502,20 @@ fn the_guide_courtyards_door_slides_open() {
     assert!(near(door, vec3(2.0, 1.0, -6.0)), "{door}");
 }
 
+#[test]
+fn a_read_scene_says_what_moves() {
+    let file = guard().save("guard.gltf");
+    game().run_headless_with(0, |ctx| {
+        let moving = |ctx: &Ctx, path: &str| -> Vec<String> {
+            let scene = ponko::d3::GltfScene::load(ctx, path).unwrap();
+            scene.nodes.into_iter().filter(|n| n.moves).map(|n| n.path).collect()
+        };
+        assert_eq!(moving(ctx, "levels/courtyard.gltf"), ["Gate/Door"]);
+        let guard = moving(ctx, file.name());
+        assert_eq!(guard, ["Guard/Body", "Guard/Hips/Spine", "Guard/Hips/Spine/Lamp"]);
+    });
+}
+
 /// What a file has that scenes don't use is said once, in one line.
 #[test]
 fn what_a_scene_leaves_out_is_named() {
