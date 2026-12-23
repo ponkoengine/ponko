@@ -9,6 +9,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::{Map, Value, json};
 
@@ -245,8 +246,14 @@ pub struct Document {
 impl Document {
     /// An empty level.
     pub fn new() -> Self {
+        // Lists are kept until the revision changes: no two documents have
+        // the same, also not one that takes the place of another.
+        static OPENED: AtomicU64 = AtomicU64::new(1);
+        let revision = OPENED.fetch_add(1, Ordering::Relaxed) << 32;
         Self {
             saved: Some(0),
+            revision,
+            outline: revision,
             ..Self::default()
         }
     }
@@ -1162,6 +1169,16 @@ mod tests {
         assert_eq!(again, serde_json::from_str::<Value>(text).unwrap());
         assert_eq!(again["entities"][0]["components"]["Walker"]["speed"].take(), json!(2.5));
         assert!(Document::parse(r#"{ "format": "ponko-prefab", "version": 1 }"#).is_err());
+    }
+
+    #[test]
+    fn no_two_documents_have_the_same_revision() {
+        let (a, mut b) = (Document::new(), Document::new());
+        assert!(a.revision() != b.revision() && a.outline() != b.outline());
+        let before = b.outline();
+        b.replace("Restore", Document::parse(&a.text()).unwrap());
+        b.edit("Add", |tx| tx.spawn(sprite(1.0)));
+        assert!(b.outline() > before);
     }
 
     #[test]

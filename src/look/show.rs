@@ -495,7 +495,7 @@ impl Blend for WeatherShown {
 
 impl Shown {
     /// This one with what `look` says.
-    #[cfg_attr(not(feature = "3d"), allow(unused_variables))]
+    #[cfg_attr(not(feature = "3d"), allow(unused_variables, clippy::ptr_arg))]
     fn with(mut self, look: &LevelLook, c: &mut Ctx, problems: &mut Vec<String>) -> Self {
         fn set<T: Copy>(place: &mut T, said: Option<T>) {
             if let Some(said) = said {
