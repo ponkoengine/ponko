@@ -8042,12 +8042,14 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_crossfade_state(*mut ponko_ffi::PonkoCtx, u64, usize, f32, f32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_ik_index(*mut ponko_ffi::PonkoCtx, u64, *const core::ffi::primitives::c_char, *mut usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_look_at(*mut ponko_ffi::PonkoCtx, u64, usize, ponko_ffi::PonkoVec2, f32) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_moved(*mut ponko_ffi::PonkoCtx, u64, ponko_ffi::PonkoTransform2D, ponko_ffi::PonkoTransform2D) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_next_event(*mut ponko_ffi::PonkoCtx, u64, *mut core::ffi::primitives::c_char, usize, *mut bool) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_normalized_time_f64(*mut ponko_ffi::PonkoCtx, u64, *mut f64) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_parameter_index(*mut ponko_ffi::PonkoCtx, u64, *const core::ffi::primitives::c_char, *mut usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_play(*mut ponko_ffi::PonkoCtx, u64, *const core::ffi::primitives::c_char, bool) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_play_index(*mut ponko_ffi::PonkoCtx, u64, usize, bool) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_reset_attachment(*mut ponko_ffi::PonkoCtx, u64, usize) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_reset_physics(*mut ponko_ffi::PonkoCtx, u64) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_set_attachment(*mut ponko_ffi::PonkoCtx, u64, usize, *const core::ffi::primitives::c_char) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_set_bool(*mut ponko_ffi::PonkoCtx, u64, usize, bool) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_set_float(*mut ponko_ffi::PonkoCtx, u64, usize, f32) -> ponko_ffi::PonkoStatus
@@ -8055,6 +8057,7 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_set_ik_target(*mut ponko_ffi::PonkoCtx, u64, usize, ponko_ffi::PonkoVec2) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_set_look(*mut ponko_ffi::PonkoCtx, u64, f32, ponko_ffi::PonkoColor, f32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_set_manual(*mut ponko_ffi::PonkoCtx, u64, bool) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_set_physics_movement(*mut ponko_ffi::PonkoCtx, u64, f32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_set_skin(*mut ponko_ffi::PonkoCtx, u64, *const core::ffi::primitives::c_char) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_set_trigger(*mut ponko_ffi::PonkoCtx, u64, usize, bool) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_slot_index(*mut ponko_ffi::PonkoCtx, u64, *const core::ffi::primitives::c_char, *mut usize) -> ponko_ffi::PonkoStatus

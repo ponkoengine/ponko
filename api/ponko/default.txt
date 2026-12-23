@@ -10507,6 +10507,7 @@ impl core::marker::StructuralPartialEq for ponko::skeleton2d::PhysicsTrack
 pub struct ponko::skeleton2d::Skeleton
 pub ponko::skeleton2d::Skeleton::color: ponko::color::Color
 pub ponko::skeleton2d::Skeleton::manual: bool
+pub ponko::skeleton2d::Skeleton::physics_movement: f32
 pub ponko::skeleton2d::Skeleton::speed: f32
 pub ponko::skeleton2d::Skeleton::z: f32
 impl ponko::skeleton2d::Skeleton
@@ -10527,6 +10528,7 @@ pub fn ponko::skeleton2d::Skeleton::fading(&self) -> bool
 pub fn ponko::skeleton2d::Skeleton::finished(&self) -> bool
 pub fn ponko::skeleton2d::Skeleton::look_at(&mut self, usize, glam::f32::vec2::Vec2, f32)
 pub fn ponko::skeleton2d::Skeleton::looping(&self) -> bool
+pub fn ponko::skeleton2d::Skeleton::moved(&mut self, ponko::d2::Transform, ponko::d2::Transform)
 pub fn ponko::skeleton2d::Skeleton::new(alloc::rcs::arc::Arc<ponko::skeleton2d::SkeletonData>) -> Self
 pub fn ponko::skeleton2d::Skeleton::next_event(&mut self) -> core::option::Option<alloc::rcs::arc::Arc<str>>
 pub fn ponko::skeleton2d::Skeleton::normalized_time(&self) -> f32
