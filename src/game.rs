@@ -23,6 +23,7 @@ mod batch;
 #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
 mod embed;
 mod plugin;
+mod project;
 #[cfg(feature = "window")]
 pub(crate) mod refresh_range;
 mod server;
@@ -523,6 +524,8 @@ pub struct Game {
     gamepad_backend: Option<Box<dyn crate::input::GamepadBackend>>,
     /// From `crash_reports`.
     crash: crate::crash::CrashReports,
+    /// From `from_project`, with what the builder held then.
+    project: Option<Box<project::Made>>,
 }
 
 #[cfg(all(feature = "bench-internals", not(target_arch = "wasm32")))]
@@ -536,14 +539,18 @@ type LastSetup<'s> = Box<dyn FnOnce(&mut Ctx) -> Option<SystemFn> + 's>;
 /// See [`Game::first_window`].
 type FirstWindowFn = dyn Fn(&[crate::window::Monitor], crate::window::WindowSettings) -> crate::window::WindowSettings;
 
-/// Runs the stored setup callbacks in order; the frame closures they returned.
+/// Runs the stored setup callbacks in order, and what the project file asks
+/// for around them; the frame closures they returned.
 fn run_setups(setups: Vec<SetupFn>, ctx: &mut Ctx) -> Result<Vec<SystemFn>, crate::error::Error> {
     let mut frame_fns = Vec::new();
+    project::before_setups(ctx);
+    let there = ctx.world.len();
     for setup in setups {
         frame_fns.extend(setup(ctx)?);
         ctx.apply_commands();
         ctx.follow_msaa();
     }
+    project::after_setups(ctx, there)?;
     Ok(frame_fns)
 }
 
@@ -1176,6 +1183,7 @@ impl Game {
             console_key: crate::console::DEFAULT_KEY,
             gamepad_backend: None,
             crash: crate::crash::CrashReports::default(),
+            project: None,
         };
         game.insert_system(Phase::SimLast, System::last(crate::systems::expire_lifetimes));
         #[cfg(feature = "3d")]
@@ -3047,6 +3055,7 @@ impl Game {
         self.start_networking(&mut ctx);
         ctx.storage = crate::storage::Storage::for_game(self.app_id.as_deref(), self.data_dir.clone());
         ctx.crash = crate::crash::start(&self.crash, headless, &ctx.storage, &self.title, self.vsync);
+        self.start_project(&mut ctx);
         self.ext.install(&mut ctx);
         ctx.console = std::mem::take(&mut self.console_registry);
         ctx.console_overlay.key = self.console_key;

@@ -11,7 +11,7 @@ use eframe::egui::{
 use ponko::prelude::*;
 
 use crate::document::Id;
-use crate::editor::Editor;
+use crate::editor::{Editor, Request};
 use crate::import::Target;
 use crate::level::{Level, Parts};
 use crate::stage::{self, Look, Place};
@@ -162,6 +162,7 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         // A line would hide much of what is put down.
         level.hover = None;
     }
+    let is_prefab = level.doc.is_prefab();
     let around = around(level, &t);
     let mut icons = std::mem::take(&mut level.marks);
     let mut parts = level.at_hand();
@@ -219,7 +220,8 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         if options.grid {
             grid(&view);
         }
-        if let Some(window) = window {
+        // The window has no place in a prefab, which can be anywhere.
+        if let Some(window) = window.filter(|_| !is_prefab) {
             game_window(&view, window);
         }
         outlines(&mut view, &around);
@@ -308,11 +310,20 @@ fn use_tool(view: &mut View, editor: &mut Editor, flying: bool, active: bool) {
     });
     let (busy, cancelled) = busy.unwrap_or_default();
     editor.tool_busy = busy;
+    let basic = tools::all().iter().any(|d| d.id == editor.tool && d.basic);
+    if basic
+        && view.response.double_clicked()
+        && let Some(at) = view.pointer()
+        && let Some(&id) = pick::under(view, at).first()
+        && view.doc.entity(id).is_some_and(|e| e.prefab().is_some())
+    {
+        let alone = view.ui.input(|i| i.modifiers.alt);
+        editor.request(Request::Enter(id, pick::part(view, at, id), alone));
+    }
     if quiet && !busy && !flying && view.response.has_focus() {
         nudge::nudge(view);
     }
     if escape && !cancelled {
-        let basic = tools::all().iter().any(|d| d.id == editor.tool && d.basic);
         if !basic {
             editor.tool = "select";
         } else {

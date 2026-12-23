@@ -3033,10 +3033,10 @@ static void descriptors_setup(PonkoCtx* ctx, void* user) {
     PonkoLightingEx l = {.struct_size = sizeof l, .version = PONKO_LIGHTING_EX_VERSION};
     CHECK(ponko_ctx_lighting_ex(ctx, &l) == PONKO_OK);
     l.lighting.shadow_filter = 4;
-    l.shadow_sun_size = 1.5f;
+    l.shadow_sun_size_degrees = 1.5f;
     CHECK(ponko_ctx_set_lighting_ex(ctx, &l) == PONKO_OK);
     PonkoLightingEx back = {.struct_size = sizeof back, .version = PONKO_LIGHTING_EX_VERSION};
-    CHECK(ponko_ctx_lighting_ex(ctx, &back) == PONKO_OK && back.shadow_sun_size == 1.5f);
+    CHECK(ponko_ctx_lighting_ex(ctx, &back) == PONKO_OK && back.shadow_sun_size_degrees == 1.5f);
     /* Version 2: how dark the sun's shadows are, 0 to 1 (1 by default). */
     CHECK(back.shadow_strength == 1.0f);
     back.shadow_strength = 0.75f;
@@ -3044,7 +3044,7 @@ static void descriptors_setup(PonkoCtx* ctx, void* user) {
     CHECK(ponko_ctx_lighting_ex(ctx, &l) == PONKO_OK && l.shadow_strength == 0.75f);
     back.shadow_strength = 2;
     CHECK(ponko_ctx_set_lighting_ex(ctx, &back) == PONKO_INVALID_ARGUMENT);
-    l.shadow_sun_size = 20;
+    l.shadow_sun_size_degrees = 20;
     CHECK(ponko_ctx_set_lighting_ex(ctx, &l) == PONKO_INVALID_ARGUMENT);
     PonkoLightingEx unset = {0};
     CHECK(ponko_ctx_lighting_ex(ctx, &unset) == PONKO_INVALID_ARGUMENT);

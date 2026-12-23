@@ -3,17 +3,19 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use ponko::prelude::*;
 
 use crate::document::{Document, Id};
 use crate::folders::{FolderId, Item};
+use crate::inside::Within;
 use crate::marks::Marks;
 use crate::placing;
 use crate::project::Project;
 use crate::recovery::{self, Offer};
 use crate::settings::{self, LevelView};
-use crate::stage::{Gpu, Place, Stage};
+use crate::stage::{Around, Gpu, Place, Stage};
 use crate::tools::motion::Motion;
 use crate::view::{Camera, Kind};
 
@@ -183,6 +185,19 @@ pub struct Level {
     kept: u64,
     /// The world is drawn new: a file it uses has changed.
     stale: bool,
+    /// The prefab that is edited in its view now; see `inside.rs`.
+    pub inner: Option<String>,
+    /// For a prefab that is edited in another level's view: where.
+    pub within: Option<Within>,
+    /// The level whose tab it belongs to, if it was opened from its view.
+    pub home: Option<String>,
+    /// What the stage is to draw around it from now on.
+    pub around: Option<Option<Around>>,
+    /// For a prefab: the revision its instances show, when they got that,
+    /// and how long it took.
+    pub shared: u64,
+    pub shared_at: Option<Instant>,
+    pub sharing: Duration,
 }
 
 impl Level {
@@ -232,6 +247,13 @@ impl Level {
             known: 0,
             kept: 0,
             stale: false,
+            inner: None,
+            within: None,
+            home: None,
+            around: None,
+            shared: 0,
+            shared_at: None,
+            sharing: Duration::ZERO,
         }
     }
 
@@ -246,6 +268,9 @@ impl Level {
     /// # Errors
     /// If the file can't be written, or another program changed it.
     pub fn save(&mut self) -> Result<(), String> {
+        if self.doc.is_prefab() && self.doc.is_empty() {
+            return Err(format!("{} would have nothing in it", self.name));
+        }
         // One that is gone is written again.
         let now = std::fs::read(&self.path).ok();
         let now = now.filter(|bytes| settings::hash(bytes) != self.known);
@@ -382,6 +407,12 @@ impl Level {
             }
             self.doc.forget_given();
             self.doc.touch_all();
+            if let (Some(within), None) = (&self.within, &self.around) {
+                self.around = Some(Some(within.around().clone()));
+            }
+        }
+        if let (Some(stage), Some(around)) = (&mut self.stage, self.around.take()) {
+            stage.surround(around);
         }
         let doc = &mut self.doc;
         self.selection.keep(|id| doc.entity(id).is_some());
@@ -415,6 +446,7 @@ impl Level {
     /// # Errors
     /// Says why it can't be there.
     pub fn entity_for(&mut self, project: &Project, name: &str, at: Place) -> Result<crate::document::Entity, String> {
+        crate::overrides::can_hold(self, name)?;
         let stage = self.stage.as_mut().ok_or("The level isn't there yet.")?;
         placing::entity(stage, &self.camera, project, name, at)
     }

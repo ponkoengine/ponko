@@ -118,8 +118,6 @@ pub const CRAWLER_ROUTES: [[Vec3; 2]; 4] = [
 pub const LEVEL: &str = "shard_grove/grove.glb";
 pub const WARDEN: &str = "shard_grove/warden.glb";
 pub const CRAWLER: &str = "shard_grove/crawler.glb";
-/// The name of the game's folder in the player's data folder.
-pub const APP_ID: &str = "shard-grove";
 /// The run, written at the shrines.
 pub const SAVE_FILE: &str = "save.json";
 /// The settings menu's choices.
@@ -462,9 +460,15 @@ impl Plugin for ShardGrove {
     fn setup(&self, _ctx: &mut Ctx) {}
 }
 
+/// Title, window, the id of the saves folder and what `ponko package` ships are
+/// in `assets/shard_grove/project.json`.
+fn project() -> Game {
+    Game::from_project(ponko::project!("assets/shard_grove/project.json"))
+}
+
 /// The game, ready to run, with its files in the player's data folder.
 pub fn build() -> Game {
-    Game::new(TITLE, WINDOW.0, WINDOW.1).app_id(APP_ID).plugin(ShardGrove)
+    project().plugin(ShardGrove)
 }
 
 // ---- layer 1: controls -------------------------------------------------------------

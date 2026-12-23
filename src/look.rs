@@ -2,6 +2,11 @@
 //! start camera, saved with the level as a reflected resource. This is what
 //! it can say, the looks it can be [based on](LevelLook::based_on), and the
 //! reading of a look file. [`show`] puts it on the screen.
+//!
+//! **Maturity: tested**, from the guide chapter `looks.md`. Game: none. Tests:
+//! `tests/level_looks.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests in
+//! the list of checks). Graphics: not covered by an image test of its own. Missing: a reference
+//! game that uses it.
 
 use glam::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
@@ -83,7 +88,7 @@ part! {
         haze: f32,
         /// How large the sun is in the sky; the real one is 0.5.
         #[field(range = 0.0..=10.0, unit = "°")]
-        sun_size: f32,
+        sun_size_degrees: f32,
         /// How bright the stars are at night.
         #[field(range = 0.0..=3.0)]
         stars: f32,

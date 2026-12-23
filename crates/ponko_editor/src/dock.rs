@@ -3,16 +3,19 @@
 
 use std::collections::HashMap;
 
-use eframe::egui::{self, Id, RichText, Ui, WidgetText};
+use eframe::egui::{
+    self, CornerRadius, DragAndDrop, Id, LayerId, Order, Rect, RichText, Stroke, StrokeKind, Ui, Vec2, WidgetText,
+};
 use egui_dock::tab_viewer::OnCloseResponse;
 use egui_dock::{DockState, Node, NodeIndex, Split, TabViewer};
 use serde::{Deserialize, Serialize};
 
 use crate::editor::{Editor, Leaving, Request};
 use crate::editors::{self, AssetEditor};
+use crate::panels::hierarchy::Dragged;
 use crate::panels::{self, Panel, Place};
 use crate::project::{AssetKind, kind_of};
-use crate::theme;
+use crate::theme::{self, size, space, theme};
 use crate::{files, icons, level_view, widgets};
 
 /// What a tab shows.
@@ -129,12 +132,12 @@ pub fn rename(dock: &mut DockState<Tab>, open: &mut Open, from: &str, to: &str) 
 pub fn open_asset(editor: &mut Editor, dock: &mut DockState<Tab>, name: &str) {
     editor.workspace.files.used(name);
     match kind(editor, name) {
-        AssetKind::Level => match editor.load_level(name) {
+        AssetKind::Level | AssetKind::Prefab => match editor.load_level(name) {
             Ok(()) => show(dock, Tab::Level(name.to_string())),
             Err(error) => editor.toast(crate::log::Level::Error, format!("Can't open {name}: {error}")),
         },
         kind if editors::for_kind(kind).is_some() => show(dock, Tab::Asset(name.to_string())),
-        AssetKind::Model | AssetKind::Prefab | AssetKind::Material | AssetKind::Terrain => {
+        AssetKind::Model | AssetKind::Material | AssetKind::Terrain => {
             editor.request(Request::Preview(name.to_string()));
         }
         // What the system has for it.
@@ -148,6 +151,35 @@ fn kind(editor: &Editor, name: &str) -> AssetKind {
 }
 
 /// Draws all tabs into `ui`.
+/// What is dragged from the hierarchy into the files becomes a prefab.
+fn make_prefab(ui: &Ui, editor: &mut Editor, whole: Rect) {
+    let Some(dragged) = DragAndDrop::payload::<Dragged>(ui.ctx()) else {
+        return;
+    };
+    let Some(at) = ui.input(|i| i.pointer.latest_pos()).filter(|at| whole.contains(*at)) else {
+        return;
+    };
+    let t = theme(ui);
+    let painter = ui
+        .ctx()
+        .layer_painter(LayerId::new(Order::Tooltip, Id::unique("prefab drop")));
+    let round = CornerRadius::same(space::ROUND);
+    painter.rect_stroke(whole.shrink(2.0), round, Stroke::new(1.5, t.accent), StrokeKind::Inside);
+    let text = format!("{}  Make a prefab", icons::PACKAGE);
+    let text = painter.layout_no_wrap(text, theme::regular(size::BODY), t.text);
+    // Under the name of what is dragged.
+    let card = Rect::from_min_size(at + Vec2::new(14.0, 34.0), text.size() + Vec2::new(16.0, 10.0));
+    painter.rect(card, round, t.raised, Stroke::new(1.0, t.line), StrokeKind::Inside);
+    painter.galley(card.min + Vec2::new(8.0, 5.0), text, t.text);
+    if ui.input(|i| i.pointer.any_released()) {
+        DragAndDrop::clear_payload(ui.ctx());
+        if let Some(level) = editor.level_mut() {
+            level.selection.set(dragged.0.iter().copied());
+        }
+        editor.request(Request::Command("prefab.make"));
+    }
+}
+
 pub fn ui(ui: &mut Ui, editor: &mut Editor, dock: &mut DockState<Tab>, open: &mut Open) {
     let style = theme::dock_style(ui.ctx());
     egui_dock::DockArea::new(dock)
@@ -176,9 +208,18 @@ impl TabViewer for Tabs<'_> {
                 (p.icon, format!("{}{number}", p.title), false)
             }),
             Tab::Level(name) => {
-                let level = self.editor.level_named(name);
-                let title = level.map_or(name.as_str(), |l| l.title()).to_string();
-                (icons::MAP_TRIFOLD, title, level.is_some_and(|l| l.doc.is_dirty()))
+                let level = |name: &str| self.editor.level_named(name);
+                let mut title = level(name).map_or(name.as_str(), |l| l.title()).to_string();
+                // The prefab that is edited in it is a part of it.
+                let shown = self.editor.innermost(name);
+                if let Some(inner) = level(&shown).filter(|_| shown != *name) {
+                    title = format!("{title} › {}", inner.title());
+                }
+                let all = self.editor.in_tab(name);
+                let changed = all.iter().any(|name| level(name).is_some_and(|l| l.doc.is_dirty()));
+                let prefab = level(name).is_some_and(|l| l.doc.is_prefab());
+                let icon = if prefab { icons::PACKAGE } else { icons::MAP_TRIFOLD };
+                (icon, title, changed)
             }
             Tab::Asset(name) => {
                 let file = name.rsplit('/').next().unwrap_or(name).to_string();
@@ -198,9 +239,16 @@ impl TabViewer for Tabs<'_> {
                     return;
                 };
                 let panel = self.open.panels.entry(id.clone()).or_insert_with(def.make);
+                let whole = ui.max_rect();
                 panel.ui(ui, self.editor);
+                if def.id == "files" {
+                    make_prefab(ui, self.editor, whole);
+                }
             }
-            Tab::Level(name) => level_view::ui(ui, self.editor, name),
+            Tab::Level(name) => {
+                let shown = self.editor.innermost(name);
+                level_view::ui(ui, self.editor, &shown);
+            }
             Tab::Asset(name) => {
                 if let Some(def) = editors::for_kind(kind(self.editor, name)) {
                     let make = || (def.make)(name.clone());
@@ -299,7 +347,8 @@ pub fn tidy(editor: &Editor, dock: &mut DockState<Tab>, open: &mut Open) {
         open.assets.remove(name);
     }
     let stays = |tab: &Tab| match tab {
-        Tab::Level(name) => editor.level_named(name).is_some(),
+        // A prefab that is edited in a level is shown in that one's tab.
+        Tab::Level(name) => editor.level_named(name).is_some_and(|l| l.home.is_none()),
         Tab::Panel(id) => panels::find(id).is_some(),
         Tab::Asset(name) => !closed.contains(name) && editor.project.as_ref().is_some_and(|p| p.asset(name).is_some()),
         Tab::Welcome => true,

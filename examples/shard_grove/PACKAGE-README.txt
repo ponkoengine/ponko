@@ -37,14 +37,14 @@ Your files
 ----------
 The saved game, the settings and your best time are kept in your data folder:
 
-  Windows   %APPDATA%\shard-grove\
-  macOS     ~/Library/Application Support/shard-grove/
-  Linux     $XDG_DATA_HOME/shard-grove/ (or ~/.local/share/shard-grove/)
+  Windows   %APPDATA%\dev.ponko.shard-grove\
+  macOS     ~/Library/Application Support/dev.ponko.shard-grove/
+  Linux     $XDG_DATA_HOME/dev.ponko.shard-grove/ (or ~/.local/share/dev.ponko.shard-grove/)
 
 `save.json` is the run, `settings.json` the settings, `records.json` the best
 time and the wins. Delete the folder to start over. A damaged save is set
 aside as `save.json.bad`. `PONKO_DATA_DIR=/some/folder` keeps the files in
-`/some/folder/shard-grove/` instead.
+`/some/folder/dev.ponko.shard-grove/` instead.
 
 Check the package
 -----------------

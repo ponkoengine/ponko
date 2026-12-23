@@ -3527,7 +3527,7 @@ typedef struct PonkoTargetCamera {
 typedef struct PonkoSky {
   bool atmosphere;
   float haze;
-  float sun_size;
+  float sun_size_degrees;
   float stars;
   struct PonkoColor night_light;
   float fog_density;
@@ -4284,7 +4284,7 @@ typedef struct PonkoLightingEx {
   uint32_t struct_size;
   uint32_t version;
   struct PonkoLighting lighting;
-  float shadow_sun_size;
+  float shadow_sun_size_degrees;
   float shadow_sun_step;
   float shadow_strength;
 } PonkoLightingEx;
@@ -4874,7 +4874,7 @@ typedef struct PonkoSkyKit {
   bool moon_has_direction;
   struct PonkoVec3 moon_direction;
   float moon_phase;
-  float moon_size;
+  float moon_size_degrees;
   float moon_brightness;
 } PonkoSkyKit;
 
@@ -6747,6 +6747,8 @@ enum PonkoStatus ponko_flow_distance(const struct PonkoFlowField *flow,
 enum PonkoStatus ponko_flow_view(const struct PonkoFlowField *flow, struct PonkoFlowView *out_view);
 
 struct PonkoGame *ponko_game_new(const char *title, uint32_t width, uint32_t height);
+
+struct PonkoGame *ponko_game_from_project(const char *file);
 
 void ponko_game_free(struct PonkoGame *game);
 
@@ -8871,6 +8873,8 @@ enum PonkoStatus ponko_ctx_load_scene(struct PonkoCtx *ctx, const char *path);
 enum PonkoStatus ponko_ctx_load_scene_with(struct PonkoCtx *ctx,
                                            const char *path,
                                            float fade_seconds);
+
+enum PonkoStatus ponko_ctx_load_start_level(struct PonkoCtx *ctx);
 
 enum PonkoStatus ponko_ctx_show_look(struct PonkoCtx *ctx, const char *look, float fade_seconds);
 

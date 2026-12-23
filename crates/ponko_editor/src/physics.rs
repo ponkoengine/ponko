@@ -7,10 +7,13 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use eframe::egui::{self, Align, Layout, Margin, Panel, RichText, Ui};
+use ponko::prelude::{vec2, vec3};
+use ponko::project::Gravity;
 use ponko::reflect::feature_of;
 
 use crate::editor::{Editor, Request};
 use crate::log::Level as Weight;
+use crate::project::project_file;
 use crate::theme::theme;
 use crate::{about, icons, manifest, settings, widgets};
 
@@ -121,7 +124,7 @@ impl Editor {
         for (body, collider, call) in BODIES {
             if (has(body) || has(collider))
                 && !needs.contains(&Need::Feature(call))
-                && root.as_deref().is_some_and(|root| !manifest::calls(root, call))
+                && root.as_deref().is_some_and(|root| !turns_on(root, call))
             {
                 needs.insert(Need::Call(call));
             }
@@ -170,15 +173,40 @@ fn switch_on(root: &Path, feature: &str) -> Result<Vec<String>, String> {
     let new = manifest::with_engine_feature(&manifest, feature)?;
     settings::write_file(&path, &new).map_err(|e| format!("Cargo.toml: {e}"))?;
     let mut done = vec![format!("Cargo.toml: added the `{feature}` feature to ponko")];
-    if feature.starts_with("physics") && !manifest::calls(root, feature) {
+    if feature.starts_with("physics") && !turns_on(root, feature) {
         // Without it bodies only stand there; the bar at Play tells so too.
         done.extend(add_call(root, feature).unwrap_or_default());
     }
     Ok(done)
 }
 
-/// Adds the call that starts physics to the game in `root`.
+/// Whether the game in `root` turns on the physics that `call` does, in code
+/// or with the gravity in its project file.
+fn turns_on(root: &Path, call: &str) -> bool {
+    let gravity = project_file(&root.join("assets")).and_then(|(file, _)| file.physics.gravity);
+    let filed = match gravity {
+        Some(Gravity::Flat(_)) => call == "physics",
+        Some(Gravity::Solid(_)) => call == "physics3d",
+        None => false,
+    };
+    filed || manifest::calls(root, call)
+}
+
+/// Turns on physics in the game in `root`: with the gravity in its project
+/// file, or a call if it has none, or has the other kind of gravity in it.
 fn add_call(root: &Path, call: &str) -> Result<Vec<String>, String> {
+    if let Some((mut file, true)) = project_file(&root.join("assets"))
+        && file.physics.gravity.is_none()
+    {
+        let (gravity, text) = match call {
+            "physics" => (Gravity::Flat(vec2(0.0, 980.0)), "[0, 980]"),
+            _ => (Gravity::Solid(vec3(0.0, -9.81, 0.0)), "[0, -9.81, 0]"),
+        };
+        file.physics.gravity = Some(gravity);
+        let name = "assets/project.json";
+        settings::write_file(&root.join(name), &file.to_text()).map_err(|e| format!("{name}: {e}"))?;
+        return Ok(vec![format!("{name}: added \"gravity\": {text}")]);
+    }
     for path in manifest::sources(root) {
         let Ok(source) = std::fs::read_to_string(&path) else {
             continue;
@@ -192,7 +220,7 @@ fn add_call(root: &Path, call: &str) -> Result<Vec<String>, String> {
     }
     let text = gravity(call, "ponko::prelude::*");
     Err(format!(
-        "Bodies move once the game turns physics on: put `{text}` after its `Game::new(..)`."
+        "Bodies move once the game turns physics on: put `{text}` after its `Game::new(..)` or `Game::from_project(..)`."
     ))
 }
 
@@ -234,4 +262,35 @@ pub fn bar(ui: &mut Ui, editor: &mut Editor) {
                 });
             });
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn physics_goes_into_the_project_file_and_else_into_the_code() {
+        let root = std::env::temp_dir().join(format!("ponko-editor-physics-{}", std::process::id()));
+        for folder in ["src", "assets"] {
+            std::fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        let file = root.join("assets/project.json");
+        let code = "fn main() {\n    Game::from_project(ponko::project!())\n        .run();\n}\n";
+        std::fs::write(root.join("src/main.rs"), code).unwrap();
+        std::fs::write(&file, r#"{ "format": "ponko-project", "version": 1, "title": "Reef" }"#).unwrap();
+        assert!(!turns_on(&root, "physics"));
+        let said = add_call(&root, "physics").unwrap();
+        assert_eq!(said, [r#"assets/project.json: added "gravity": [0, 980]"#]);
+        assert!(turns_on(&root, "physics") && !turns_on(&root, "physics3d"));
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(
+            text.contains(r#""gravity": [0, 980]"#) && text.contains("Reef"),
+            "{text}"
+        );
+        // The file has one gravity: the other physics are turned on in code.
+        let said = add_call(&root, "physics3d").unwrap();
+        assert!(said[0].starts_with("src/main.rs:3: added .physics3d("), "{said:?}");
+        assert!(turns_on(&root, "physics3d"));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 }

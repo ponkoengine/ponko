@@ -91,7 +91,7 @@ fn a_newer_header_s_larger_struct_works_and_its_unknown_tail_is_untouched() {
         };
         n.known.struct_size = size_of::<Newer<PonkoLightingEx>>() as u32;
         assert_eq!(ponko_lighting_ex_defaults(&mut n.known), PONKO_OK);
-        assert!((n.known.shadow_sun_size - 0.53).abs() < 1e-6);
+        assert!((n.known.shadow_sun_size_degrees - 0.53).abs() < 1e-6);
         assert_eq!(n.unknown, [0xCD; 32]);
     }
 }
@@ -206,20 +206,20 @@ macro_rules! expect {
 unsafe extern "C" fn three_d(ctx: *mut PonkoCtx, user: *mut c_void) {
     let seen = unsafe { &mut *user.cast::<Seen>() };
     unsafe {
-        // Lighting: shadow_sun_size reaches the engine and comes back.
+        // Lighting: shadow_sun_size_degrees reaches the engine and comes back.
         let mut l: PonkoLightingEx = header(PONKO_LIGHTING_EX_VERSION);
         expect!(seen, ponko_ctx_lighting_ex(ctx, &mut l), PONKO_OK);
-        l.shadow_sun_size = 2.0;
+        l.shadow_sun_size_degrees = 2.0;
         l.lighting.shadow_filter = 4;
         l.lighting.sun_intensity = 3.0;
         expect!(seen, ponko_ctx_set_lighting_ex(ctx, &l), PONKO_OK);
         let mut back: PonkoLightingEx = header(PONKO_LIGHTING_EX_VERSION);
         expect!(seen, ponko_ctx_lighting_ex(ctx, &mut back), PONKO_OK);
-        seen.sun_size_read = back.shadow_sun_size;
+        seen.sun_size_read = back.shadow_sun_size_degrees;
         seen.base_read = back.lighting.sun_intensity == 3.0 && back.lighting.shadow_filter == 4;
         // Out of range: refused, nothing changes (the base settings neither).
         let mut bad = back;
-        bad.shadow_sun_size = 11.0;
+        bad.shadow_sun_size_degrees = 11.0;
         bad.lighting.sun_intensity = 9.0;
         expect!(seen, ponko_ctx_set_lighting_ex(ctx, &bad), PONKO_INVALID_ARGUMENT);
         let mut bad = back;
@@ -230,7 +230,7 @@ unsafe extern "C" fn three_d(ctx: *mut PonkoCtx, user: *mut c_void) {
         expect!(seen, ponko_ctx_set_lighting_ex(ctx, &bad), PONKO_INVALID_ARGUMENT);
         let mut after: PonkoLightingEx = header(PONKO_LIGHTING_EX_VERSION);
         expect!(seen, ponko_ctx_lighting_ex(ctx, &mut after), PONKO_OK);
-        seen.sun_size_after_bad = after.shadow_sun_size;
+        seen.sun_size_after_bad = after.shadow_sun_size_degrees;
         seen.intensity_after_bad = after.lighting.sun_intensity;
 
         // Materials: with and without a stencil, updated, refused when wrong.
@@ -837,7 +837,7 @@ unsafe extern "C" fn shadow_strength(ctx: *mut PonkoCtx, user: *mut c_void) {
         for wrong in [1.5, -0.1, f32::NAN] {
             let mut bad = back;
             bad.shadow_strength = wrong;
-            bad.shadow_sun_size = 3.0;
+            bad.shadow_sun_size_degrees = 3.0;
             expect!(seen, ponko_ctx_set_lighting_ex(ctx, &bad), PONKO_INVALID_ARGUMENT);
         }
         expect!(seen, ponko_ctx_lighting_ex(ctx, &mut back), PONKO_OK);

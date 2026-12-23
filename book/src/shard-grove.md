@@ -200,8 +200,7 @@ walk too, and pulses when a crawler comes close. A whole game takes it about
 
 ## Packaging and the smoke test
 
-The root `Cargo.toml` describes the package in
-`[package.metadata.ponko.examples.shard_grove]`: its name, id, the
+`assets/shard_grove/project.json` describes the package: its title, id, the
 `assets/shard_grove` folder, the licenses, `CONTENT-NOTICES.txt` and a readme
 for players. `ponko package --example shard_grove --features
 navmesh,physics3d` builds it, runs its own smoke run and archives it.

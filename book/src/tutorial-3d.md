@@ -90,8 +90,10 @@ now, and each other line at its step:
 {{#include ../../examples/tutorial_3d/game.rs:game}}
 ```
 
-As in the template, `game() -> Game`: a game ready to `run()` (the
-plugins hold all of its setup), so `src/main.rs` stays
+As in the template, `game() -> Game`: a game ready to `run()`. The title and the
+window are in the [project file](project.md), your `assets/project.json`
+(`ponko::project!()`); take the template's `"start"` and `"physics"` out of it,
+as the plugins hold the rest. `src/main.rs` stays
 as the template wrote it, and the tests in [step 6](#step-6-test-it) add
 their settings to the same `game()`.
 
@@ -267,14 +269,8 @@ also turns, walks up the ramp and lets the crates fall.
 
 ## Step 7: package it
 
-Name the game in `Cargo.toml`:
-
-```toml
-[package.metadata.ponko]
-name = "Lantern Yard"
-id = "com.example.lantern-yard"   # a reverse-DNS id you own
-assets = ["assets"]
-```
+The title and `"id"` in `assets/project.json` name the app: give it a
+reverse-DNS id you own, such as `com.example.lantern-yard`.
 
 ```sh
 ponko package          # for this computer, in target/package/

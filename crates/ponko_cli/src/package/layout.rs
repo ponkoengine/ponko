@@ -276,7 +276,7 @@ pub struct FileCopy {
     pub to: PathBuf,
 }
 
-/// The game, as its `[package.metadata.ponko]` table and Cargo describe it.
+/// The game, as its project file and Cargo describe it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Game {
     /// The name players see: the app's name, the window of a web page.
@@ -300,7 +300,7 @@ pub struct Game {
     pub orientation: Orientation,
     /// Include the DX12 shader compiler in Windows packages.
     pub windows_dxc: bool,
-    /// The game's own web page (the text of the `web-page` file), in place
+    /// The game's own web page (the text of the `web_page` file), in place
     /// of the engine's.
     pub web_page: Option<String>,
 }
@@ -360,11 +360,13 @@ impl Orientation {
     }
 }
 
-/// The `[package.metadata.ponko]` keys, before files are looked up.
+/// What the project file (`assets/project.json`) says for a package, before
+/// files are looked up.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Metadata {
     pub name: Option<String>,
     pub id: Option<String>,
+    /// From `assets/`.
     pub icon: Option<String>,
     pub assets: Option<Vec<String>>,
     /// (source, name in the package)
@@ -376,7 +378,7 @@ pub struct Metadata {
     pub orientation: Option<Orientation>,
     /// Windows packages bundle DXC unless explicitly disabled.
     pub windows_dxc: Option<bool>,
-    /// `web-page`: the game's own page for web packages.
+    /// `web_page`: the game's own page for web packages.
     pub web_page: Option<String>,
 }
 
@@ -404,46 +406,60 @@ impl Default for PackMeta {
     }
 }
 
-const KEYS: &[&str] = &[
-    "name",
-    "id",
-    "icon",
-    "assets",
-    "files",
-    "pack",
-    "orientation",
-    "windows-dxc",
-    "web-page",
-    "examples",
-];
+/// The keys of `"package"`.
+const KEYS: [&str; 6] = ["assets", "files", "pack", "orientation", "windows_dxc", "web_page"];
+
+/// Where a game's project file is, from the folder of `Cargo.toml`; an
+/// example's is in its own folder of `assets/`.
+pub fn project_file(example: Option<&str>) -> String {
+    match example {
+        Some(example) => format!("assets/{example}/project.json"),
+        None => "assets/project.json".into(),
+    }
+}
 
 impl Metadata {
-    /// Reads the package's `metadata` value (from `cargo metadata`): the
-    /// `ponko` table, with `ponko.examples.<example>` on top for an example.
-    pub fn from_cargo(metadata: &Value, example: Option<&str>) -> Result<Metadata, String> {
-        let table = metadata.get("ponko");
+    /// Reads the text of the project file `at`: the title, id and icon, and
+    /// what is in `"package"`. The game checks the other keys.
+    pub fn from_project(text: &str, at: &str) -> Result<Metadata, String> {
+        let project: Value = serde_json::from_str(text).map_err(|e| format!("{at}: {e}"))?;
+        if project["format"] != "ponko-project" {
+            return Err(format!("{at}: its \"format\" isn't \"ponko-project\""));
+        }
+        if project["version"] != 1 {
+            return Err(format!("{at}: this ponko reads version 1, not {}", project["version"]));
+        }
+        let none = serde_json::Map::new();
+        let object = match project.get("package") {
+            None => &none,
+            Some(package) => package
+                .as_object()
+                .ok_or_else(|| format!("{at} package: expected an object, got {package}"))?,
+        };
         let mut out = Metadata::default();
-        if let Some(table) = table {
-            out.merge(table, "[package.metadata.ponko]")?;
-        }
-        if let Some(example) = example {
-            let key = format!("[package.metadata.ponko.examples.{example}]");
-            if let Some(t) = table.and_then(|t| t.get("examples")).and_then(|e| e.get(example)) {
-                out.merge(t, &key)?;
+        let string = |from: &Value, key: &str| -> Result<Option<String>, String> {
+            match from.get(key) {
+                None => Ok(None),
+                Some(Value::String(s)) if !s.trim().is_empty() => Ok(Some(s.clone())),
+                Some(_) => Err(format!("{at} {key}: expected a non-empty string")),
             }
+        };
+        out.name = string(&project, "title")?;
+        out.icon = string(&project, "icon")?;
+        if let Some(id) = string(&project, "id")? {
+            // A name without dots is enough for the saves, not for a store.
+            if id.contains('.') {
+                check_id(&id).map_err(|e| format!("{at} id: {e}"))?;
+            }
+            out.id = Some(id);
         }
+        out.read_package(object, &format!("{at} package"))?;
         Ok(out)
     }
 
-    fn merge(&mut self, table: &Value, at: &str) -> Result<(), String> {
-        let object = table.as_object().ok_or_else(|| format!("{at} is not a table"))?;
-        for key in object.keys() {
-            if !KEYS.contains(&key.as_str()) || (key == "examples" && at.contains(".examples.")) {
-                return Err(format!(
-                    "{at}: unknown key `{key}` (the keys are name, id, icon, assets, files, pack, orientation, windows-dxc, web-page{})",
-                    if at.contains(".examples.") { "" } else { " and examples" }
-                ));
-            }
+    fn read_package(&mut self, object: &serde_json::Map<String, Value>, at: &str) -> Result<(), String> {
+        if let Some(key) = object.keys().find(|key| !KEYS.contains(&key.as_str())) {
+            return Err(format!("{at}: unknown key `{key}` (the keys are {})", KEYS.join(", ")));
         }
         let string = |key: &str| -> Result<Option<String>, String> {
             match object.get(key) {
@@ -452,26 +468,14 @@ impl Metadata {
                 Some(_) => Err(format!("{at} {key}: expected a non-empty string")),
             }
         };
-        if let Some(v) = string("name")? {
-            self.name = Some(v);
-        }
-        if let Some(v) = string("id")? {
-            check_id(&v).map_err(|e| format!("{at} id: {e}"))?;
-            self.id = Some(v);
-        }
-        if let Some(v) = string("icon")? {
-            self.icon = Some(v);
-        }
-        if let Some(v) = string("web-page")? {
-            self.web_page = Some(v);
-        }
+        self.web_page = string("web_page")?;
         if let Some(v) = string("orientation")? {
             self.orientation = Some(Orientation::parse(&v).map_err(|e| format!("{at} orientation: {e}"))?);
         }
-        if let Some(v) = object.get("windows-dxc") {
+        if let Some(v) = object.get("windows_dxc") {
             self.windows_dxc = Some(
                 v.as_bool()
-                    .ok_or_else(|| format!("{at} windows-dxc: expected true or false"))?,
+                    .ok_or_else(|| format!("{at} windows_dxc: expected true or false"))?,
             );
         }
         if let Some(v) = object.get("assets") {
@@ -495,10 +499,9 @@ impl Metadata {
                     Value::String(s) => (s.clone(), file_name(s)?),
                     Value::Object(o) => {
                         let get = |k: &str| {
-                            o.get(k)
-                                .and_then(Value::as_str)
-                                .map(str::to_string)
-                                .ok_or_else(|| format!("{at} files: a table needs `from` and `to` strings, got {item}"))
+                            o.get(k).and_then(Value::as_str).map(str::to_string).ok_or_else(|| {
+                                format!("{at} files: an object needs `from` and `to` strings, got {item}")
+                            })
                         };
                         let to = get("to")?;
                         (get("from")?, files_to(&to).map_err(|e| format!("{at} files: {e}"))?)
@@ -543,7 +546,7 @@ impl Metadata {
                     }
                     pack
                 }
-                other => return Err(format!("{at} pack: expected true, false or a table, got {other}")),
+                other => return Err(format!("{at} pack: expected true, false or an object, got {other}")),
             });
         }
         Ok(())
@@ -556,15 +559,17 @@ impl Metadata {
 fn files_to(to: &str) -> Result<String, String> {
     let parts: Vec<&str> = to.split('/').collect();
     if to.contains('\\') {
-        return Err(format!("`to = \"{to}\"`: separate folders with `/`"));
+        return Err(format!("`\"to\": \"{to}\"`: separate folders with `/`"));
     }
     if parts.iter().any(|p| p.is_empty() || *p == "." || *p == "..") {
         return Err(format!(
-            "`to = \"{to}\"` must be a file name or a path inside the package (`docs/README.txt`: relative, no `.` or `..`)"
+            "`\"to\": \"{to}\"` must be a file name or a path inside the package (`docs/README.txt`: relative, no `.` or `..`)"
         ));
     }
     if parts.iter().any(|p| p.contains(':')) {
-        return Err(format!("`to = \"{to}\"`: `:` can't be in a file name on every system"));
+        return Err(format!(
+            "`\"to\": \"{to}\"`: `:` can't be in a file name on every system"
+        ));
     }
     Ok(to.to_string())
 }
@@ -932,17 +937,17 @@ pub fn plan(
     for e in &entries {
         if !seen.insert(e.path.clone()) {
             return Err(format!(
-                "two files would be {} in the package: check `assets` and `files` in [package.metadata.ponko]",
+                "two files would be {} in the package: check `package.assets` and `package.files` in the project file",
                 e.path.display()
             ));
         }
     }
     // A file can't also be a folder another file is in (`files` with
-    // `to = "docs/README.txt"` beside a file named `docs`).
+    // `"to": "docs/README.txt"` beside a file named `docs`).
     for e in &entries {
         if let Some(folder) = e.path.ancestors().skip(1).find(|a| seen.contains(*a)) {
             return Err(format!(
-                "{} would be a file and the folder of {} in the package: check `assets` and `files` in [package.metadata.ponko]",
+                "{} would be a file and the folder of {} in the package: check `package.assets` and `package.files` in the project file",
                 folder.display(),
                 e.path.display()
             ));
@@ -967,7 +972,7 @@ pub fn with_libraries(mut plan: Plan, libraries: &[PathBuf]) -> Result<Plan, Str
         let path = dir.join(name);
         if plan.entries.iter().any(|e| e.path == path) {
             return Err(format!(
-                "two files would be {} in the package: a library the program links, and one from [package.metadata.ponko]",
+                "two files would be {} in the package: a library the program links, and one from the project file",
                 path.display()
             ));
         }
@@ -1008,7 +1013,7 @@ pub fn android_package(id: &str) -> Result<String, String> {
     } else {
         Err(format!(
             "the id `{id}` can't be an Android package name: every dot-separated part must start with a letter \
-             (set `id` in [package.metadata.ponko], such as `com.example.my-game`)"
+             (set `id` in the project file, such as `com.example.my-game`)"
         ))
     }
 }
@@ -1335,7 +1340,7 @@ pub fn web_index(template: &str, name: &str, wasm_bytes: u64, icon: bool) -> Str
 /// equal).
 pub const WEB_INDEX: &str = include_str!("index.html");
 
-/// Checks a game's own page (`web-page`) for what the package fills in and
+/// Checks a game's own page (`web_page`) for what the package fills in and
 /// starts.
 pub fn check_web_page(page: &str) -> Result<(), String> {
     for (needed, why) in [
@@ -1495,20 +1500,24 @@ mod tests {
         assert_eq!(target_alias("windows"), "x86_64-pc-windows-msvc");
     }
 
+    /// The project file with these keys.
+    fn project(keys: serde_json::Value) -> Result<Metadata, String> {
+        let mut project = json!({ "format": "ponko-project", "version": 1 });
+        let all = project.as_object_mut().unwrap();
+        all.extend(keys.as_object().unwrap().clone());
+        Metadata::from_project(&project.to_string(), "assets/project.json")
+    }
+
+    fn package(keys: serde_json::Value) -> Result<Metadata, String> {
+        project(json!({ "package": keys }))
+    }
+
     #[test]
-    fn windows_dxc_accepts_booleans_and_example_overrides() {
-        let meta = json!({"ponko": {
-            "windows-dxc": false,
-            "examples": {"demo": {"windows-dxc": true}}
-        }});
-        assert_eq!(Metadata::from_cargo(&json!({}), None).unwrap().windows_dxc, None);
-        assert_eq!(Metadata::from_cargo(&meta, None).unwrap().windows_dxc, Some(false));
-        assert_eq!(
-            Metadata::from_cargo(&meta, Some("demo")).unwrap().windows_dxc,
-            Some(true)
-        );
-        let bad = json!({"ponko": {"windows-dxc": "false"}});
-        assert!(Metadata::from_cargo(&bad, None).unwrap_err().contains("windows-dxc"));
+    fn windows_dxc_is_true_or_false() {
+        assert_eq!(package(json!({})).unwrap().windows_dxc, None);
+        assert_eq!(package(json!({"windows_dxc": false})).unwrap().windows_dxc, Some(false));
+        let bad = package(json!({"windows_dxc": "false"})).unwrap_err();
+        assert!(bad.contains("windows_dxc"), "{bad}");
     }
 
     #[test]
@@ -1799,7 +1808,7 @@ mod tests {
 
     #[test]
     fn a_games_own_web_page_is_filled_in_like_the_engines() {
-        let meta = Metadata::from_cargo(&json!({"ponko": {"web-page": "web/index.html"}}), None).unwrap();
+        let meta = package(json!({"web_page": "web/index.html"})).unwrap();
         assert_eq!(meta.web_page.as_deref(), Some("web/index.html"));
 
         let own = "<head><title>{{TITLE}}</title></head><canvas id=\"ponko\" class=\"big\"></canvas>\
@@ -1944,13 +1953,9 @@ mod tests {
 
     #[test]
     fn the_pack_key_turns_packing_off_or_sets_it_up() {
-        let m = Metadata::from_cargo(&json!({"ponko": {"pack": false}}), None).unwrap();
+        let m = package(json!({"pack": false})).unwrap();
         assert!(!m.pack.unwrap().enabled);
-        let meta = json!({"ponko": {
-            "pack": {"exclude": ["**/*.psd"], "textures": true, "cook": false},
-            "examples": {"demo": {"pack": false}}
-        }});
-        let m = Metadata::from_cargo(&meta, None).unwrap();
+        let m = package(json!({"pack": {"exclude": ["**/*.psd"], "textures": true, "cook": false}})).unwrap();
         assert_eq!(
             m.pack.unwrap(),
             PackMeta {
@@ -1961,20 +1966,13 @@ mod tests {
             }
         );
         assert!(PackMeta::default().cook, "packages are cooked unless the game says no");
-        assert!(!Metadata::from_cargo(&meta, Some("demo")).unwrap().pack.unwrap().enabled);
-        assert_eq!(Metadata::from_cargo(&json!(null), None).unwrap().pack, None);
+        assert_eq!(package(json!({})).unwrap().pack, None);
         for (bad, needle) in [
-            (
-                json!({"ponko": {"pack": "yes"}}),
-                "pack: expected true, false or a table",
-            ),
-            (json!({"ponko": {"pack": {"level": 9}}}), "pack: unknown key `level`"),
-            (
-                json!({"ponko": {"pack": {"exclude": "x"}}}),
-                "pack.exclude: expected a list",
-            ),
+            (json!({"pack": "yes"}), "pack: expected true, false or an object"),
+            (json!({"pack": {"level": 9}}), "pack: unknown key `level`"),
+            (json!({"pack": {"exclude": "x"}}), "pack.exclude: expected a list"),
         ] {
-            let err = Metadata::from_cargo(&bad, None).unwrap_err();
+            let err = package(bad).unwrap_err();
             assert!(err.contains(needle), "{err} (wanted {needle})");
         }
     }
@@ -2072,11 +2070,11 @@ mod tests {
 
     #[test]
     fn files_can_go_into_subfolders_of_the_package() {
-        let meta = json!({"ponko": {"files": [
+        let m = package(json!({"files": [
             {"from": "docs/r.txt", "to": "docs/README.txt"},
             {"from": "replays/battle.rec", "to": "replays/demo/battle.rec"},
-        ]}});
-        let m = Metadata::from_cargo(&meta, None).unwrap();
+        ]}))
+        .unwrap();
         assert_eq!(
             m.files.unwrap(),
             [
@@ -2412,28 +2410,29 @@ mod tests {
 
     #[test]
     fn the_orientation_key_is_read_and_checked() {
-        let meta = |v: serde_json::Value| Metadata::from_cargo(&json!({ "ponko": v }), None);
         assert_eq!(
-            meta(json!({"orientation": "portrait"})).unwrap().orientation,
+            package(json!({"orientation": "portrait"})).unwrap().orientation,
             Some(Orientation::Portrait)
         );
-        assert_eq!(meta(json!({})).unwrap().orientation, None);
+        assert_eq!(package(json!({})).unwrap().orientation, None);
         assert!(
-            meta(json!({"orientation": "sideways"}))
+            package(json!({"orientation": "sideways"}))
                 .unwrap_err()
                 .contains("orientation")
         );
     }
 
     #[test]
-    fn metadata_reads_the_ponko_table_and_an_examples_overrides() {
-        let meta = json!({"ponko": {
-            "name": "My Game", "id": "com.example.my-game", "icon": "icon.png",
-            "assets": ["assets"], "files": ["LICENSE", {"from": "docs/r.txt", "to": "README.txt"}],
-            "examples": {"demo": {"name": "Demo", "assets": ["assets/demo"]}}
-        }});
-        let m = Metadata::from_cargo(&meta, None).unwrap();
+    fn a_project_says_what_the_game_is_and_what_is_shipped() {
+        let m = project(json!({
+            "title": "My Game", "id": "com.example.my-game", "icon": "icon.png", "start": "levels/a.json",
+            "package": { "assets": ["assets"], "files": ["LICENSE", {"from": "docs/r.txt", "to": "README.txt"}] }
+        }))
+        .unwrap();
         assert_eq!(m.name.as_deref(), Some("My Game"));
+        assert_eq!(m.id.as_deref(), Some("com.example.my-game"));
+        assert_eq!(m.icon.as_deref(), Some("icon.png"));
+        assert_eq!(m.assets.unwrap(), ["assets"]);
         assert_eq!(
             m.files.unwrap(),
             [
@@ -2441,41 +2440,41 @@ mod tests {
                 ("docs/r.txt".into(), "README.txt".into())
             ]
         );
-        let d = Metadata::from_cargo(&meta, Some("demo")).unwrap();
-        assert_eq!(d.name.as_deref(), Some("Demo"));
-        assert_eq!(d.assets.unwrap(), ["assets/demo"]);
-        assert_eq!(d.id.as_deref(), Some("com.example.my-game"));
-        assert_eq!(Metadata::from_cargo(&json!(null), None).unwrap(), Metadata::default());
+        assert_eq!(project(json!({})).unwrap(), Metadata::default());
+        assert_eq!(project_file(Some("demo")), "assets/demo/project.json");
     }
 
     #[test]
-    fn bad_metadata_is_refused_naming_the_key() {
-        for (meta, needle) in [
-            (json!({"ponko": {"nmae": "x"}}), "unknown key `nmae`"),
-            (json!({"ponko": {"id": "mygame"}}), "reverse-DNS"),
-            (json!({"ponko": {"name": 3}}), "name: expected"),
-            (json!({"ponko": {"assets": "assets"}}), "assets: expected a list"),
-            (json!({"ponko": {"files": [{"from": "a"}]}}), "`from` and `to`"),
+    fn a_wrong_project_is_refused_naming_the_key() {
+        for (keys, needle) in [
+            (json!({"package": {"asets": ["x"]}}), "unknown key `asets`"),
+            (json!({"package": 3}), "expected an object"),
+            (json!({"id": "my game.x"}), "reverse-DNS"),
+            (json!({"title": 3}), "title: expected"),
+            (json!({"format": "ponko-world"}), "\"format\""),
+            (json!({"version": 9}), "version 1, not 9"),
+            (json!({"package": {"assets": "assets"}}), "assets: expected a list"),
+            (json!({"package": {"files": [{"from": "a"}]}}), "`from` and `to`"),
             (
-                json!({"ponko": {"files": [{"from": "a", "to": "../a"}]}}),
+                json!({"package": {"files": [{"from": "a", "to": "../a"}]}}),
                 "inside the package",
             ),
             (
-                json!({"ponko": {"files": [{"from": "a", "to": "/a"}]}}),
+                json!({"package": {"files": [{"from": "a", "to": "/a"}]}}),
                 "inside the package",
             ),
             (
-                json!({"ponko": {"files": [{"from": "a", "to": "d//a"}]}}),
+                json!({"package": {"files": [{"from": "a", "to": "d//a"}]}}),
                 "inside the package",
             ),
             (
-                json!({"ponko": {"files": [{"from": "a", "to": "d/./a"}]}}),
+                json!({"package": {"files": [{"from": "a", "to": "d/./a"}]}}),
                 "inside the package",
             ),
-            (json!({"ponko": {"files": [{"from": "a", "to": "d\\a"}]}}), "with `/`"),
-            (json!({"ponko": {"files": [{"from": "a", "to": "C:/a"}]}}), "`:`"),
+            (json!({"package": {"files": [{"from": "a", "to": "d\\a"}]}}), "with `/`"),
+            (json!({"package": {"files": [{"from": "a", "to": "C:/a"}]}}), "`:`"),
         ] {
-            let err = Metadata::from_cargo(&meta, None).unwrap_err();
+            let err = project(keys).unwrap_err();
             assert!(err.contains(needle), "{err} (wanted {needle})");
         }
     }

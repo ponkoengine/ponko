@@ -37,11 +37,11 @@ ponko package --target ios           # for a device: a .app in an .ipa
 `ios` and `ios-sim` stand for `aarch64-apple-ios` and
 `aarch64-apple-ios-sim`. The package is a flat iOS app bundle,
 `<Name>.app`: the program, `assets.pack`, the icons, the licenses and
-notices, and an `Info.plist` written from `[package.metadata.ponko]`:
+notices, and an `Info.plist` written from [`assets/project.json`](project.md):
 
 | `Info.plist` says | from | why |
 |---|---|---|
-| `CFBundleIdentifier`, `CFBundleName`, `CFBundleDisplayName`, versions | `id`, `name`, the crate's version | the app's identity |
+| `CFBundleIdentifier`, `CFBundleName`, `CFBundleDisplayName`, versions | `id`, `title`, the crate's version | the app's identity |
 | `MinimumOSVersion` 16.0 | the engine | the build also targets it (`IPHONEOS_DEPLOYMENT_TARGET`, unless set) |
 | `UIApplicationSceneManifest`, one scene | the engine | apps built with the iOS 27 SDK must use scenes, or iOS doesn't start them |
 | `UIRequiredDeviceCapabilities` `arm64`, `metal` | the engine | the renderer needs Metal |
@@ -49,13 +49,15 @@ notices, and an `Info.plist` written from `[package.metadata.ponko]`:
 | `UISupportedInterfaceOrientations` (and `~ipad`) | `orientation` | which ways the game turns |
 | `CFBundleIcons` | `icon` | the icon at 120, 180 (iPhone), 152 and 167 (iPad) pixels, opaque, from the game's PNG |
 
-```toml
-[package.metadata.ponko]
-name = "Coin Dash"
-id = "com.example.coin-dash"
-icon = "assets/icon.png"
-orientation = "landscape"     # any (the default), landscape or portrait
+```json
+{ "format": "ponko-project", "version": 1,
+  "title": "Coin Dash",
+  "id": "com.example.coin-dash",
+  "icon": "icon.png",
+  "package": { "orientation": "landscape" } }
 ```
+
+`"any"` is the default, `"portrait"` the third.
 
 Assets are [cooked](packaging.md#cooking-assets-ponko-cook) for the
 `mobile` platform. The smoke run is skipped (an iOS program can't run on
