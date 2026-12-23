@@ -847,6 +847,10 @@ using rigid_body3d = PonkoRigidBody3D;
 /// groups. Make one with sphere_collider, box_collider, capsule_collider3d, mesh_collider or
 /// scaled_mesh_collider.
 using collider3d = PonkoCollider3D;
+/// The built-in `Character2D` component (Rust `d2::Character`): a hero or an enemy that runs and jumps, shaped
+/// by the collider next to it. Set `velocity.x` and call jump(); read `grounded` after the step. Make one with
+/// default_character2d().
+using character2d = PonkoCharacter2D;
 /// The built-in `Velocity3D` component (Rust `Velocity3D`), meters and radians per second. A query column.
 using velocity3d = PonkoVelocity3D;
 /// The built-in `Character3D` component (Rust `Character3D`): a walking capsule whose transform3d is at its
@@ -939,6 +943,12 @@ inline collider circle_collider(float radius) { return ponko_collider_circle(rad
 inline collider rect_collider(vec2 size) { return ponko_collider_rect(size); }
 inline collider capsule_collider(float height, float radius) { return ponko_collider_capsule(height, radius); }
 ///@}
+/// A 2D character with the default settings: slopes to 50 degrees, steps to 4 pixels, 0.1 s of coyote time and
+/// jump buffer.
+inline character2d default_character2d() { return ponko_character2d(); }
+/// Asks `c` to jump at `speed` pixels per second in the next step, now or as soon as it lands. Set the
+/// component afterwards.
+inline void jump(character2d& c, float speed) { ponko_character2d_jump(&c, speed); }
 /// A convex polygon collider: the convex hull of 3 to 8 corners around the
 /// entity's position (Rust: `Collider::polygon`). Spawn or set it like any
 /// collider; `world.collider_points(e)` reads the corners back.
@@ -2390,6 +2400,7 @@ protected:
         else if constexpr (std::is_same<T, rigid_body3d>::value) status = ponko_rigid_body3d_component(world, &id);
         else if constexpr (std::is_same<T, collider3d>::value) status = ponko_collider3d_component(world, &id);
         else if constexpr (std::is_same<T, velocity3d>::value) status = ponko_velocity3d_component(world, &id);
+        else if constexpr (std::is_same<T, character2d>::value) status = ponko_character2d_component(world, &id);
         else if constexpr (std::is_same<T, character3d>::value) status = ponko_character3d_component(world, &id);
         else if constexpr (std::is_same<T, joint3d>::value) status = ponko_joint3d_component(world, &id);
         else if constexpr (std::is_same<T, contact_modifier3d>::value) status = ponko_contact_modifier3d_component(world, &id);
@@ -2511,8 +2522,9 @@ protected:
         static_assert(sizeof...(Ts) <= 32, "a query takes at most 32 components");
         static_assert(!std::disjunction<std::is_same<detail::bare<Ts>, sprite>...>::value,
                       "sprite is not a query column: query transform2d (and your own components) instead");
-        static_assert(!std::disjunction<std::is_same<detail::bare<Ts>, rigid_body>..., std::is_same<detail::bare<Ts>, collider>...>::value,
-                      "rigid_body and collider are not query columns: use get/set (velocity is fine)");
+        static_assert(!std::disjunction<std::is_same<detail::bare<Ts>, rigid_body>..., std::is_same<detail::bare<Ts>, collider>...,
+                                        std::is_same<detail::bare<Ts>, character2d>...>::value,
+                      "rigid_body, collider and character2d are not query columns: use get/set (velocity is fine)");
         static_assert(!std::disjunction<std::is_same<detail::bare<Ts>, rigid_body3d>..., std::is_same<detail::bare<Ts>, collider3d>...,
                                         std::is_same<detail::bare<Ts>, character3d>..., std::is_same<detail::bare<Ts>, joint3d>...,
                                         std::is_same<detail::bare<Ts>, contact_modifier3d>...>::value,
