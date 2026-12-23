@@ -4094,6 +4094,17 @@ static void build_shop(ponko::ctx& ctx) {
     tree.set_theme(theme); // nodes keep the paint set on them
     // ANCHOR_END: ui_theme
 
+    // ANCHOR: ui_files
+    auto pause = tree.open("menus/pause.json");       // a menu, with the input
+    auto hud = tree.open_hud("menus/hud.json");       // under every menu
+    tree.set(hud, "health", 0.75f);                   // every place that says {health}
+    tree.set(hud, "caught", 12);
+    if (tree.action(pause, "title")) tree.close(pause);
+    if (auto button = tree.find_in(pause, "continue")) tree.set_focus(*button);
+    // ANCHOR_END: ui_files
+    tree.close(pause);
+    tree.close(hud);
+
     // ANCHOR: shop_dialog
     // A detached screen can be reused after it is popped: 180 points from the
     // top here (without `top`, in the middle of the window).

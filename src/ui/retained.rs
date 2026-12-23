@@ -933,6 +933,8 @@ pub struct Ui {
     pub(super) key_repeat: super::navigation::KeyRepeat,
     /// The floating windows and their desks.
     pub(super) windows: super::window::Windows,
+    /// The screens made from files.
+    pub(super) files: super::file_tree::UiFiles,
     /// The colour pickers and colour buttons, and the recent colours.
     pub(super) pickers: super::color_picker::Pickers,
     pub(super) scale: f32,
@@ -1047,6 +1049,7 @@ impl Default for Ui {
             navigation: Default::default(),
             key_repeat: Default::default(),
             windows: Default::default(),
+            files: Default::default(),
             pickers: Default::default(),
             scale: 1.0,
             pixels: 1.0,
@@ -1898,6 +1901,15 @@ impl Ui {
                 style.size.width == Dimension::percent(1.0) && style.size.height == Dimension::percent(1.0)
             })
     }
+    /// Whether node `n` is the root of a menu that lies over another one: the
+    /// theme's panel, a little see-through, is solid there, so that the words
+    /// of two menus don't mix.
+    pub(super) fn over_a_menu(&self, n: &Node) -> bool {
+        n.parent.is_none()
+            && !n.own_background
+            && n.paint.background.a > 0.8
+            && self.screens.iter().skip(1).any(|s| s.root == n.id)
+    }
     /// Pop a screen, restoring the previous focus. Nodes remain reusable.
     /// ```
     /// use ponko::prelude::*;
@@ -1913,6 +1925,23 @@ impl Ui {
         self.hovered = None;
         self.screen_left(screen.root, screen.modal);
         Some(screen.root)
+    }
+    /// Takes screen `root` out of the stack, wherever in it it is.
+    pub(super) fn take_out_screen(&mut self, root: UiId) {
+        let Some(at) = self.screens.iter().position(|s| s.root == root) else {
+            return;
+        };
+        if at + 1 == self.screens.len() {
+            self.pop_screen();
+            return;
+        }
+        let gone = self.screens.remove(at);
+        // The one above it gives the focus back to what had it before this.
+        self.screens[at].saved_focus = gone.saved_focus;
+        self.screen_left(root, gone.modal);
+        if let Some(going) = self.motion.exiting.iter_mut().find(|e| e.root == root) {
+            going.depth = at;
+        }
     }
     /// The node's parent, or `None` for a detached root and for stale IDs.
     /// ```
@@ -2718,6 +2747,7 @@ impl Ui {
         if !again {
             self.closed.clear();
             self.consumed = false;
+            self.files_frame();
         }
         self.pointer = input.pointer;
         self.widgets.advance(if again { 0.0 } else { input.dt });

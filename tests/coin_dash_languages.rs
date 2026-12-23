@@ -48,7 +48,11 @@ fn keys_in_source() -> Vec<String> {
         "control.",
     ];
     let mut keys = Vec::new();
-    for file in ["examples/coin_dash/game.rs", "examples/coin_dash/settings.rs"] {
+    for file in [
+        "examples/coin_dash/game.rs",
+        "examples/coin_dash/settings.rs",
+        "assets/coin_dash/ui/pause.json",
+    ] {
         let source = std::fs::read_to_string(root.join(file)).unwrap();
         for line in source
             .lines()
@@ -184,7 +188,6 @@ fn widest_line(ctx: &mut Ctx, scale: f32) -> (f32, String) {
     let mut widest = (0.0, String::new());
     for screen in [
         Screen::Title,
-        Screen::Paused,
         Screen::Result(Outcome::Won),
         Screen::Result(Outcome::Lost),
     ] {

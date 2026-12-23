@@ -5672,6 +5672,35 @@ public:
     bool reduced_motion() const { bool b = false; detail::check(ponko_ctx_ui_reduced_motion(raw_, target_, &b)); return b; }
 
     // Screens and focus. Only the top screen takes input; a modal one also owns the pointer outside it.
+    /// Opens a menu from a UI file and gives it the input; the id is its root. Its nodes are removed some
+    /// frames after it is closed. A missing or broken file is a screen that says so, until the file is right.
+    id open(const std::string& path, screen_mode mode = screen_mode::modal) {
+        id n = none; detail::check(ponko_ctx_ui_open(raw_, target_, path.c_str(), static_cast<std::uint32_t>(mode), &n)); return n;
+    }
+    /// Opens a UI file as a HUD, below every screen and without the input.
+    id open_hud(const std::string& path) { id n = none; detail::check(ponko_ctx_ui_open_hud(raw_, target_, path.c_str(), &n)); return n; }
+    /// Makes the nodes of a UI file under a node of yours, in its flow.
+    id add_file(id parent, const std::string& path) { id n = none; detail::check(ponko_ctx_ui_add_file(raw_, target_, parent, path.c_str(), &n)); return n; }
+    /// Makes the nodes of a UI file without showing them, to push or show as a HUD. They stay until removed.
+    id load(const std::string& path) { return add_file(none, path); }
+    /// The screen this file was last opened as, if there is one: for a system that drives a menu another one opened. One just closed is still given for half a second, for its last action.
+    std::optional<id> file_screen(const std::string& path) const { id n = none; detail::check(ponko_ctx_ui_file_screen(raw_, target_, path.c_str(), &n)); return maybe(n); }
+    /// Closes a screen or takes away a HUD, wherever in the stack it is.
+    void close(id screen) { detail::check(ponko_ctx_ui_close(raw_, target_, screen)); }
+    /// The node with this name in a screen from a file, if any.
+    std::optional<id> find_in(id screen, const std::string& name) const { id n = none; detail::check(ponko_ctx_ui_find_in(raw_, target_, screen, name.c_str(), &n)); return maybe(n); }
+    /// Gives a value to a screen from a file: every place in it that says `{name}` shows it. A text, a number,
+    /// yes or no, a colour or a picture. The same value again costs nothing: `ui.set(shop, "coins", coins);`.
+    template <typename T>
+    void set(id screen, const char* name, const T& value) {
+        if constexpr (std::is_same_v<T, bool>) detail::check(ponko_ctx_ui_set_value_flag(raw_, target_, screen, name, value));
+        else if constexpr (std::is_integral_v<T>) detail::check(ponko_ctx_ui_set_value_int(raw_, target_, screen, name, static_cast<std::int64_t>(value)));
+        else if constexpr (std::is_same_v<T, float>) detail::check(ponko_ctx_ui_set_value_number(raw_, target_, screen, name, std::round(static_cast<double>(value) * 1e6) / 1e6));
+        else if constexpr (std::is_floating_point_v<T>) detail::check(ponko_ctx_ui_set_value_number(raw_, target_, screen, name, static_cast<double>(value)));
+        else if constexpr (std::is_convertible_v<T, PonkoColor>) detail::check(ponko_ctx_ui_set_value_color(raw_, target_, screen, name, value));
+        else if constexpr (std::is_convertible_v<T, PonkoTexture>) detail::check(ponko_ctx_ui_set_value_texture(raw_, target_, screen, name, value));
+        else detail::check(ponko_ctx_ui_set_value_text(raw_, target_, screen, name, std::string(value).c_str()));
+    }
     /// Shows the tree under `root` as the top screen, in `mode` (`screen_mode::modal` blocks the pointer outside it too).
     void push_screen(id root, screen_mode mode = screen_mode::modeless) {
         detail::check(ponko_ctx_ui_push_screen_with_mode(raw_, target_, root, static_cast<std::uint32_t>(mode)));
@@ -13716,6 +13745,10 @@ public:
         screens_.push_back(std::make_unique<screen_holder>(screen_holder{std::move(build), state_.get()}));
         return check(ponko_game_state_screen(raw_, static_cast<std::uint32_t>(s), static_cast<std::uint32_t>(mode),
                                              screen_trampoline, screens_.back().get()));
+    }
+    /// state_screen with a screen from a UI file (Rust `Game::state_screen_file`).
+    template<class S> game& state_screen_file(S s, std::string path, ui::screen_mode mode) {
+        return state_screen(s, mode, [path = std::move(path)](ctx& c) { return c.ui_retained().load(path); });
     }
     /// add(), for a system that runs only while the state is `s` (not
     /// while another state is pushed over it).

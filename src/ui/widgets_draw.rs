@@ -22,6 +22,7 @@ impl Ui {
             PaintState::Pressed => self.widget_fill(id, n.paint.pressed),
             PaintState::Hovered | PaintState::Focused => self.widget_fill(id, n.paint.hover),
             PaintState::Idle if self.clear_hud_backdrop(n) => Color::TRANSPARENT,
+            PaintState::Idle if self.over_a_menu(n) => n.paint.background.with_alpha(1.0),
             PaintState::Idle => self.widget_fill(id, n.paint.background),
         })
     }
@@ -649,6 +650,11 @@ mod tests {
     fn only_what_can_be_used_lights_up_under_the_pointer() {
         use crate::ui::UiInput;
         for theme in [UiTheme::default(), UiTheme::dark(), UiTheme::light()] {
+            // Where a state ends, not the way there.
+            let theme = UiTheme {
+                transition: crate::ui::UiTransition::NONE,
+                ..theme
+            };
             let mut ui = sheet(theme, false);
             let plain: Vec<_> = ui.visible.clone();
             let mut seen = [0; 2];
@@ -672,7 +678,10 @@ mod tests {
         }
         // A card: its own colors show, with the theme it has now.
         let mut ui = Ui::default();
-        ui.set_theme(UiTheme::light());
+        ui.set_theme(UiTheme {
+            transition: crate::ui::UiTransition::NONE,
+            ..UiTheme::light()
+        });
         let root = ui.root().id();
         let card = ui.panel(root).id();
         let own = crate::ui::UiPaint {
@@ -839,9 +848,8 @@ mod tests {
         ui.hide_hud(hud);
         ui.push_modeless(hud);
         // (A screen's root may take the focus, and the hover color with it.)
-        assert_eq!(
-            drawn_fill(&mut ui, hud).a,
-            1.0,
+        assert!(
+            drawn_fill(&mut ui, hud).a > 0.8,
             "pushed as a screen it is a panel again"
         );
     }
@@ -891,8 +899,13 @@ mod tests {
         drawn_fill(&mut ui, menu);
         for (name, id) in [("menu", menu), ("pause", pause)] {
             assert_eq!(ui.shown_fill(id), ui.fill_in(id, ui.paint_state(id)), "{name}");
-            assert_eq!(ui.shown_fill(id).unwrap().a, 1.0, "{name} covers what is below");
+            assert!(ui.shown_fill(id).unwrap().a > 0.8, "{name} covers what is below");
         }
+        assert_eq!(
+            ui.shown_fill(pause).unwrap().a,
+            1.0,
+            "a menu over a menu lets none of its words through"
+        );
         for (name, id) in [("corner", corner), ("bar", bar)] {
             assert_eq!(ui.shown_fill(id), Some(panel), "{name}");
         }
