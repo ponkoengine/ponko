@@ -677,6 +677,7 @@ impl App<'_> {
                     self.ctx.time.pause();
                 }
                 self.inspector = Some(inspector);
+                crate::inspector::warn_key_clash(&self.ctx.console, self.ctx.console_overlay.key);
             }
         }
 
@@ -1029,8 +1030,10 @@ impl ApplicationHandler<UserEvent> for App<'_> {
             if let WindowEvent::KeyboardInput { event: key, .. } = &event
                 && key.state == ElementState::Pressed
                 && !key.repeat
-                && key.physical_key == PhysicalKey::Code(crate::inspector::TOGGLE_CODE)
+                && let PhysicalKey::Code(code) = key.physical_key
+                && Key::from_winit(code) == Some(crate::inspector::TOGGLE_KEY)
             {
+                crate::inspector::warn_key_clash(&self.ctx.console, self.ctx.console_overlay.key);
                 inspector.open = !inspector.open;
                 // Its text fields may have changed the window's IME.
                 self.ctx.input.reapply_ime();

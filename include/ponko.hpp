@@ -12594,7 +12594,8 @@ public:
     }
     /// Enables the developer console in any build, or disables it.
     game& developer_console(bool on) { return check(ponko_game_developer_console(raw_, on)); }
-    /// Chooses the physical key that opens and closes the console.
+    /// Chooses the physical key that opens and closes the console (default F8). Backquote opens the
+    /// inspector while that is on.
     game& console_key(key k) { return check(ponko_game_console_key(raw_, k)); }
     /// Registers a command with required typed arguments. Its return value or
     /// exception message is shown in the console or sent to the control client.
