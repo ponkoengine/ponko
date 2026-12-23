@@ -287,10 +287,8 @@ impl Camera2DFrame {
 /// [`screen_rect`](crate::d2::Camera::screen_rect) is.
 ///
 /// Cost: one more pass over the frame's world sprite batches per view (the
-/// sprites are uploaded once), and a rectangle fill when it clears. 2D
-/// lights light the world only while one camera draws it all (the main
-/// camera fills the window on every layer and there are no views); with
-/// views, sprites draw unlit.
+/// sprites are uploaded once, tiles for each view that sees them), and a
+/// rectangle fill when it clears.
 ///
 /// ```
 /// # use ponko::prelude::*;

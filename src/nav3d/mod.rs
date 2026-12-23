@@ -1582,6 +1582,7 @@ fn step_world(world: &mut World, dt: f32) {
 }
 
 /// An agent that has somewhere to go on a navmesh no step has run on.
+#[cfg_attr(not(debug_assertions), allow(dead_code))] // only a debug build asks
 pub(crate) fn left_standing(world: &World) -> Option<Entity> {
     let nav = world.get_resource::<NavMesh3D>().filter(|nav| !nav.stepped)?;
     nav.state.as_ref()?;
