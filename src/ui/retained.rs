@@ -732,6 +732,8 @@ pub(super) struct Node {
     pub initial_focus: bool,
     /// Pressing it also closes its screen ([`Ui::set_closes_screen`]).
     pub closes_screen: bool,
+    /// The word [`Ui::action`] asks for.
+    pub action: Option<Box<str>>,
     /// As a root, laid out inside the safe area ([`Ui::set_inside_safe_area`]).
     pub inside_safe_area: bool,
     /// A text input takes IME composition ([`Ui::set_ime_allowed`]).
@@ -853,7 +855,7 @@ pub struct Ui {
     pub(super) visible: Vec<UiId>,
     /// The nodes that fade as one image ([`Ui::set_fade_as_group`]).
     pub(super) fade_groups: Vec<UiId>,
-    pub(super) events: std::collections::VecDeque<UiEvent>,
+    pub(super) events: super::events::UiEvents,
     /// The screens the player closed in this frame (each also sent a
     /// `ScreenPopped`), kept apart from `events`, which systems drain.
     closed: Vec<UiId>,
@@ -973,7 +975,7 @@ impl Default for Ui {
             toasts: Default::default(),
             visible: Vec::new(),
             fade_groups: Vec::new(),
-            events: std::collections::VecDeque::new(),
+            events: Default::default(),
             closed: Vec::new(),
             ime: Default::default(),
             locale: Default::default(),
@@ -1084,6 +1086,7 @@ impl Ui {
             base: Default::default(),
             initial_focus: false,
             closes_screen: false,
+            action: None,
             inside_safe_area: false,
             ime: true,
             preedit: String::new(),
@@ -1168,21 +1171,7 @@ impl Ui {
             self.pressed = None;
             self.drag = None;
         }
-        self.events.retain(|e| match e {
-            UiEvent::Clicked(n)
-            | UiEvent::Changed(n)
-            | UiEvent::Submitted(n)
-            | UiEvent::ScreenPopped(n)
-            | UiEvent::LinkClicked(n, _)
-            | UiEvent::Chosen(n, _)
-            | UiEvent::RowsShown(n)
-            | UiEvent::AnimationDone(n)
-            | UiEvent::Closed(n)
-            | UiEvent::ColorChanged(n)
-            | UiEvent::ColorCommitted(n) => *n != id,
-            UiEvent::Dropped(a, b) => *a != id && *b != id,
-            UiEvent::Sorted { table, .. } => *table != id,
-        });
+        self.events.forget(id);
         self.widget_removed(id);
         self.window_removed(id);
         self.picker_removed(id);
@@ -1922,44 +1911,6 @@ impl Ui {
     pub fn focus(&self) -> Option<UiId> {
         self.focus
     }
-    /// Takes the queued semantic events, oldest first. Events left untaken
-    /// (stopping the loop early) stay queued until the next frame clears
-    /// them. To change the tree while reading, take them one at a time with
-    /// [`next_event`](Self::next_event). For a screen that reacts only to
-    /// clicks:
-    /// ```
-    /// use ponko::prelude::*;
-    /// use ponko::ui::UiEvent;
-    /// let mut ui = ponko::ui::Ui::default();
-    /// let root = ui.root().layout(ponko::ui::UiLayout::fill()).id();
-    /// let ok = ui.button(root, "OK").layout(ponko::ui::UiLayout::fixed(100.0, 40.0)).id();
-    /// ui.push_modeless(root);
-    /// let at = |pressed, held, released| ponko::ui::UiInput {
-    ///     pointer: vec2(50.0, 20.0),
-    ///     pressed,
-    ///     held,
-    ///     released,
-    ///     ..Default::default()
-    /// };
-    /// ui.frame(vec2(800.0, 600.0), &at(true, true, false));
-    /// ui.frame(vec2(800.0, 600.0), &at(false, false, true));
-    /// let clicked = ui.events().filter_map(UiEvent::clicked).last();
-    /// assert_eq!(clicked, Some(ok));
-    /// assert_eq!(ui.events().count(), 0);
-    /// ```
-    pub fn events(&mut self) -> impl Iterator<Item = UiEvent> + '_ {
-        std::iter::from_fn(move || self.events.pop_front())
-    }
-    /// Takes the oldest queued event, or `None` when none are left: what
-    /// [`events`](Self::events) gives one at a time, for a loop whose body
-    /// changes the tree (`while let Some(e) = ui.next_event() { ... }`).
-    /// ```
-    /// use ponko::prelude::*;
-    /// assert_eq!(ponko::ui::Ui::default().next_event(), None);
-    /// ```
-    pub fn next_event(&mut self) -> Option<UiEvent> {
-        self.events.pop_front()
-    }
     /// The pointer belongs to the UI this frame: check it before reacting
     /// to the pointer in the world, so clicking a button doesn't also
     /// select a unit behind it. One of three questions game code asks
@@ -2683,7 +2634,7 @@ impl Ui {
             // A link in rich text takes the click (a button's too).
             let link = released.and_then(|id| Some((id, self.link_under(id, input.pointer)?)));
             if let Some((id, link)) = link {
-                self.events.push_back(UiEvent::LinkClicked(id, link));
+                self.events.push(UiEvent::LinkClicked(id, link));
             } else if let Some(id) = released {
                 self.release_on(id, input.pointer);
             }
@@ -2775,7 +2726,7 @@ impl Ui {
         }
         match self.node(id).unwrap().widget {
             UiWidget::Button => {
-                self.events.push_back(UiEvent::Clicked(id));
+                self.events.push(UiEvent::Clicked(id));
                 if self.node(id).is_some_and(|n| n.closes_screen) {
                     let mut root = id;
                     while let Some(parent) = self.parent(root) {
@@ -2791,13 +2742,13 @@ impl Ui {
                 let v = 1.0 - self.value(id).unwrap();
                 self.change_value(id, v);
             }
-            UiWidget::TextInput => self.events.push_back(UiEvent::Submitted(id)),
+            UiWidget::TextInput => self.events.push(UiEvent::Submitted(id)),
             _ => self.activate_widget(id),
         }
     }
     /// The player closed screen `root` (it was popped).
     pub(super) fn screen_closed(&mut self, root: UiId) {
-        self.events.push_back(UiEvent::ScreenPopped(root));
+        self.events.push(UiEvent::ScreenPopped(root));
         self.closed.push(root);
     }
     /// Whether the player closed screen `root` in this frame (Escape, or a
@@ -2807,12 +2758,12 @@ impl Ui {
         self.closed.contains(&root)
     }
     pub(super) fn push_changed(&mut self, id: UiId) {
-        self.events.push_back(UiEvent::Changed(id));
+        self.events.push(UiEvent::Changed(id));
     }
     pub(super) fn change_value(&mut self, id: UiId, value: f32) {
         if self.value(id) != Some(value) {
             self.set_value(id, value);
-            self.events.push_back(UiEvent::Changed(id));
+            self.events.push(UiEvent::Changed(id));
         }
     }
     fn caret_at(&mut self, id: UiId, p: Vec2) -> usize {
@@ -3003,7 +2954,7 @@ impl Ui {
             n.anchor = n.caret;
         }
         if changed {
-            self.events.push_back(UiEvent::Changed(id));
+            self.events.push(UiEvent::Changed(id));
         }
     }
     pub(super) fn layout_with_text(&mut self, viewport: Vec2, text: &mut crate::text::Text) {

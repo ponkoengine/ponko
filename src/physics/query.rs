@@ -7,7 +7,7 @@ use rapier2d::parry::query::ShapeCastOptions;
 use rapier2d::prelude as rp;
 
 use super::{MAX_POLYGON_POINTS, Physics, Shape, from_rp, groups_to_rp, to_rp};
-use crate::collision::SeenLayers;
+use crate::collision::{SeenLayers, capsule_half_line};
 use glam::Vec2;
 use ponko_ecs::Entity;
 
@@ -130,7 +130,7 @@ pub(super) fn with_shape<R>(shape: &Shape, f: impl FnOnce(&dyn rp::Shape) -> R) 
             Some(f(&rp::Cuboid::new(to_rp(h))))
         }
         Shape::Capsule { height, radius } => Some(f(&rp::Capsule::new_y(
-            (height * 0.5).max(0.0),
+            capsule_half_line(height, radius),
             radius.max(f32::EPSILON),
         ))),
         Shape::Polygon { .. } => {
@@ -343,8 +343,8 @@ impl Physics {
         self.cast(&Shape::Rect { size }, origin, rotation, direction, max_distance, filter)
     }
 
-    /// Sweeps an upright capsule centered on `origin` (`height` between the
-    /// centers of its round ends, as [`Collider::capsule`](super::Collider::capsule))
+    /// Sweeps an upright capsule centered on `origin`, `height` tall from end
+    /// to end as [`Collider::capsule`](super::Collider::capsule),
     /// and returns the first collider it touches within `max_distance`.
     ///
     /// ```
@@ -434,7 +434,7 @@ impl Physics {
     }
 
     /// Every entity whose collider overlaps the upright capsule centered on
-    /// `center`, into `out` (cleared first). Can a character stand up here?
+    /// `center`, `height` tall from end to end, into `out` (cleared first). Can a character stand up here?
     ///
     /// ```
     /// use ponko::prelude::*;

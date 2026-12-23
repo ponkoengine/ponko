@@ -84,15 +84,16 @@ impl Ctx {
             self.ui.focus_previous_window();
         }
         self.ui.pixels = self.gfx.scale_factor;
+        self.ui.events.clock = Some(self.events.clock());
         self.ui.safe_area = Some(self.window.safe_area());
         self.ui.touch_screen = self.input.touch_device();
         self.ui.frame_with_text(self.window_size(), &input, &mut self.gfx.text);
         if self.console.enabled() {
             let mut submitted = false;
-            self.ui.events.retain(|event| {
-                let console = self.console_overlay.event(*event);
+            self.ui.events.rewrite(|event| {
+                let console = self.console_overlay.event(event);
                 submitted |= console;
-                !console
+                (!console).then_some(event)
             });
             if let Some(line) = self.console_overlay.finish(&self.console, &mut self.ui, submitted) {
                 let result = crate::console::Console::run(self, &line);

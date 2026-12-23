@@ -6,6 +6,8 @@
 pub enum Op {
     Add(f64),
     Times(f64),
+    /// Not a change: this number.
+    To(f64),
 }
 
 impl Op {
@@ -13,15 +15,9 @@ impl Op {
         match self {
             Self::Add(by) => x + by,
             Self::Times(by) => x * by,
+            Self::To(to) => to,
         }
     }
-}
-
-/// What a text means.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Typed {
-    To(f64),
-    By(Op),
 }
 
 /// Reads `text`, whose unit may be behind it. A `-` in front makes a
@@ -30,7 +26,7 @@ pub enum Typed {
 ///
 /// # Errors
 /// Says in a few words what is wrong with it.
-pub fn read(text: &str, unit: &str, differ: bool) -> Result<Typed, String> {
+pub fn read(text: &str, unit: &str, differ: bool) -> Result<Op, String> {
     let text = text.trim();
     let text = text.strip_suffix(unit).unwrap_or(text).trim_end();
     if text.is_empty() {
@@ -40,18 +36,18 @@ pub fn read(text: &str, unit: &str, differ: bool) -> Result<Typed, String> {
     let first = chars[0];
     let rest = |from: usize| whole(&chars[from..]);
     let typed = match first {
-        '=' => Typed::To(rest(1)?),
-        '+' => Typed::By(Op::Add(rest(1)?)),
-        '-' | '−' if differ => Typed::By(Op::Add(rest(0)?)),
-        '*' | '×' => Typed::By(Op::Times(rest(1)?)),
+        '=' => Op::To(rest(1)?),
+        '+' => Op::Add(rest(1)?),
+        '-' | '−' if differ => Op::Add(rest(0)?),
+        '*' | '×' => Op::Times(rest(1)?),
         '/' | '÷' => {
             let by = rest(1)?;
             if by == 0.0 {
                 return Err("Can't divide by zero".into());
             }
-            Typed::By(Op::Times(1.0 / by))
+            Op::Times(1.0 / by)
         }
-        _ => Typed::To(rest(0)?),
+        _ => Op::To(rest(0)?),
     };
     Ok(typed)
 }
@@ -154,7 +150,7 @@ impl Sum<'_> {
 mod tests {
     use super::*;
 
-    fn to(text: &str) -> Result<Typed, String> {
+    fn to(text: &str) -> Result<Op, String> {
         read(text, "m/s", false)
     }
 
@@ -172,16 +168,16 @@ mod tests {
             ("=-5", -5.0),
             (".5", 0.5),
         ] {
-            assert_eq!(to(text), Ok(Typed::To(value)), "{text}");
+            assert_eq!(to(text), Ok(Op::To(value)), "{text}");
         }
     }
 
     #[test]
     fn a_sign_in_front_changes_what_is_there() {
-        assert_eq!(to("+1"), Ok(Typed::By(Op::Add(1.0))));
-        assert_eq!(to("*2"), Ok(Typed::By(Op::Times(2.0))));
-        assert_eq!(to("/ 4"), Ok(Typed::By(Op::Times(0.25))));
-        assert_eq!(read("-1", "", true), Ok(Typed::By(Op::Add(-1.0))));
+        assert_eq!(to("+1"), Ok(Op::Add(1.0)));
+        assert_eq!(to("*2"), Ok(Op::Times(2.0)));
+        assert_eq!(to("/ 4"), Ok(Op::Times(0.25)));
+        assert_eq!(read("-1", "", true), Ok(Op::Add(-1.0)));
     }
 
     #[test]

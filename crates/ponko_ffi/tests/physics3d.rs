@@ -242,7 +242,7 @@ fn components_round_trip_and_are_checked() {
         let mut body = ponko_rigid_body3d(PONKO_BODY_KINEMATIC as u32);
         body.linear_damping = 0.5;
         body.ccd = true;
-        let mut capsule = ponko_collider3d_capsule(1.2, 0.3);
+        let mut capsule = ponko_collider3d_capsule(1.8, 0.3);
         capsule.offset = v3(0.0, 0.9, 0.0);
         capsule.restitution = 0.25;
         capsule.sensor = true;

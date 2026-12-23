@@ -204,7 +204,7 @@ fn bodies_and_colliders_round_trip_and_are_checked() {
         let mut body = ponko_rigid_body(PONKO_BODY_KINEMATIC as u32);
         body.linear_damping = 0.5;
         body.lock_rotation = true;
-        let mut capsule = ponko_collider_capsule(20.0, 6.0);
+        let mut capsule = ponko_collider_capsule(32.0, 6.0);
         capsule.offset = PonkoVec2 { x: 1.0, y: 2.0 };
         capsule.restitution = 0.25;
         let values = [value(ids.body, &body), value(ids.collider, &capsule)];

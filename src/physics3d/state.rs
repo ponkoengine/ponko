@@ -218,7 +218,7 @@ mod tests {
             let link = world.spawn((
                 Transform3D::at(vec3(-4.0 + (i + 1) as f32, 5.0, 0.0)),
                 RigidBody3D::dynamic(),
-                Collider3D::capsule(0.6, 0.15),
+                Collider3D::capsule(0.9, 0.15),
             ));
             world.spawn((Joint3D::spherical(last, link),));
             entities.push(link);

@@ -7,6 +7,7 @@ use serde_json::Value;
 use super::number::{self, Number};
 use super::{Env, Field, FieldDef};
 use crate::json::num;
+use crate::many;
 use crate::theme::{self, size, space, theme};
 
 inventory::submit! {
@@ -93,16 +94,21 @@ pub fn number_at(schema: &Value, i: usize) -> Number {
     if number.angle { number.degrees() } else { number }
 }
 
+/// Number `i` of the list `field`, for all that are selected.
+pub fn place(field: &mut Field, i: usize) -> Number {
+    // Each number of it says itself what a change is for the others.
+    field.env.fine = true;
+    let path = many::join(&field.path, &(i + 1).to_string());
+    number_at(field.schema, i).at(field.env, path)
+}
+
 fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     let schema = field.schema;
     let n = length(schema).unwrap_or(2);
     let before = read(value, n);
     let mut values = before.clone();
-    let mixed: Vec<bool> = (0..n).map(|i| field.mixed(Some(i))).collect();
-    let numbers = |i: usize| Number {
-        mixed: mixed[i],
-        ..number_at(schema, i)
-    };
+    let places: Vec<Number> = (0..n).map(|i| place(field, i)).collect();
+    let numbers = |i: usize| places[i].clone();
     let width = ui.available_width();
     let changed = if is_pair(schema) {
         pair(ui, field, &numbers, &mut values, width)
