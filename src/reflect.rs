@@ -168,12 +168,19 @@ pub(crate) const MADE_IN_CODE: &str = "its mesh, texture or material was made in
 impl fmt::Display for ReflectError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::UnknownComponent(name) => write!(
-                f,
-                "no reflected component named `{name}`: fix the name in the file (names are case-sensitive), or \
-                 derive Component, Serialize and Deserialize for the type; a generic type also needs \
-                 `world.reflect::<{name}>()` in setup"
-            ),
+            Self::UnknownComponent(name) => match feature_of(name) {
+                Some(feature) => write!(
+                    f,
+                    "`{name}` needs the `{feature}` feature of ponko: add it to the engine's line in Cargo.toml, \
+                     `ponko = {{ .., features = [\"{feature}\"] }}`"
+                ),
+                None => write!(
+                    f,
+                    "no reflected component named `{name}`: fix the name in the file (names are case-sensitive), or \
+                     derive Component, Serialize and Deserialize for the type; a generic type also needs \
+                     `world.reflect::<{name}>()` in setup"
+                ),
+            },
             Self::NameClash { name, types } => {
                 let types: Vec<String> = types.iter().map(|t| format!("`{t}`")).collect();
                 write!(
@@ -1352,6 +1359,40 @@ pub(crate) fn reflected_schemas(world: &World) -> (Vec<Value>, Vec<Value>) {
     (components, resources)
 }
 
+/// The engine's components that only a Cargo feature brings, per feature.
+const FEATURE_COMPONENTS: [(&str, &[&str]); 3] = [
+    ("physics", &["Collider", "RigidBody", "Velocity"]),
+    (
+        "physics3d",
+        &[
+            "Character3D",
+            "Collider3D",
+            "ColliderFocus",
+            "Joint3D",
+            "RigidBody3D",
+            "SquareColliderFocus",
+            "TerrainCollider",
+            "Vehicle3D",
+            "Velocity3D",
+        ],
+    ),
+    ("3d", &["Model", "Transform3D"]),
+];
+
+/// The Cargo feature of ponko that has the engine's component `name`;
+/// `None` for a component every build has, and for one of a game.
+///
+/// ```
+/// use ponko::reflect::feature_of;
+/// assert_eq!(feature_of("Collider"), Some("physics"));
+/// assert_eq!(feature_of("Sprite"), None);
+/// ```
+#[must_use]
+pub fn feature_of(name: &str) -> Option<&'static str> {
+    let of = FEATURE_COMPONENTS.iter().find(|(_, names)| names.contains(&name));
+    of.map(|(feature, _)| *feature)
+}
+
 /// Every component and resource reflected in `world`, for a tool that edits
 /// saved scenes without the game's code: an object with `"components"` and
 /// `"resources"`, each a list of `{ "name", "schema", "default" }`.
@@ -1363,7 +1404,8 @@ pub(crate) fn reflected_schemas(world: &World) -> (Vec<Value>, Vec<Value>) {
 /// without a serde default, or an asset that isn't loaded).
 ///
 /// A game run with `PONKO_COMPONENTS=<file>` runs its setup without a
-/// window, writes this there and ends.
+/// window, writes this there and ends. If its setup fails, as with a level
+/// that can't be loaded, the list has all but what the setup reflects.
 ///
 /// ```
 /// use ponko::prelude::*;
@@ -1480,6 +1522,9 @@ pub(crate) fn locate_load_error(world: &World, save: &Value, error: ReflectError
         ReflectError::UnknownComponent(name) => {
             if let Some(id) = first(&|n, _| n == name) {
                 message.push_str(&format!("; entity {id} is the first in the file to name it"));
+            }
+            if feature_of(name).is_some() {
+                return crate::error::Error::new(crate::error::Error::from(error).kind(), message);
             }
             let known = world.reflected_components();
             let close = crate::suggest::suggestions(name, &known);

@@ -20,8 +20,8 @@ fn cube_angle(world: &mut World) -> f32 {
 
 #[test]
 fn the_cube_turns_at_the_configured_speed() {
-    // One second at the default 60 ticks per second.
-    let mut world = game().run_headless(60);
+    // One second: 3D physics runs at 50 ticks per second.
+    let mut world = game().run_headless(50);
     let speed = world.resource::<Settings>().spin_speed;
     let angle = cube_angle(&mut world);
     assert!(

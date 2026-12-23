@@ -382,43 +382,38 @@ impl CollisionGroups {
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Component)]
 #[component(requires(RigidBody3D = RigidBody3D::fixed()))]
+#[serde(default)]
 pub struct Collider3D {
     /// Sphere, box, capsule or a mesh.
     pub shape: Shape3D,
     /// Mass per cubic meter (mass = density × volume). Default 1000, water.
-    #[serde(default = "water")]
     pub density: f32,
     /// 0 ice, 1 rubber. Default 0.5.
-    #[serde(default = "half")]
     pub friction: f32,
     /// Bounciness: 0 none, 1 keeps all its speed. Default 0.
-    #[serde(default)]
     pub restitution: f32,
     /// Detects overlaps (sends [`CollisionStarted`]) but doesn't push.
-    #[serde(default)]
     pub sensor: bool,
     /// Where the shape sits relative to the entity's position, in its frame.
-    #[serde(default)]
     pub offset: Vec3,
     /// Which colliders it touches.
-    #[serde(default)]
     pub groups: CollisionGroups,
 }
 
-// Collider defaults for fields missing from JSON, as in `Collider3D::of`.
-fn water() -> f32 {
-    1000.0
-}
-fn half() -> f32 {
-    0.5
+impl Default for Collider3D {
+    /// A solid box as large as the built-in `shape:cube`. Fields a file
+    /// leaves out are as here.
+    fn default() -> Self {
+        Self::cuboid(Vec3::ONE)
+    }
 }
 
 impl Collider3D {
     fn of(shape: Shape3D) -> Self {
         Self {
             shape,
-            density: water(),
-            friction: half(),
+            density: 1000.0,
+            friction: 0.5,
             restitution: 0.0,
             sensor: false,
             offset: Vec3::ZERO,
@@ -1744,6 +1739,17 @@ pub(crate) fn start(ctx: &mut Ctx, gravity: Vec3) {
     ctx.world.reflect::<SquareColliderFocus>();
     ctx.world.reflect::<TerrainCollider>();
     ctx.world.reflect::<Joint3D>();
+}
+
+/// Says so if the level just loaded from `path` has 3D bodies and nothing
+/// moves them: the game never called [`Game::physics3d`](crate::game::Game::physics3d).
+pub(crate) fn warn_if_off(ctx: &mut Ctx, path: &str) {
+    if ctx.world.get_resource::<Drawn3D>().is_none() && ctx.world.query::<&RigidBody3D>().iter().next().is_some() {
+        eprintln!(
+            "ponko: warning: {path} has 3D bodies, but the game doesn't turn physics on, so they stay where they \
+             are: add `.physics3d(vec3(0.0, -9.81, 0.0))` after `Game::new(..)`"
+        );
+    }
 }
 
 /// Steps the 3D physics world one simulation tick: picks up new, changed

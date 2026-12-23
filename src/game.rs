@@ -4160,9 +4160,15 @@ const ENV_COMPONENTS: &str = "PONKO_COMPONENTS";
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Game {
-    /// The run of `PONKO_COMPONENTS`: setup only, no window.
+    /// The run of `PONKO_COMPONENTS`: setup only, no window. A setup that
+    /// fails, as with a level that names a component that is gone, leaves
+    /// the components that reflect themselves: nearly all of a game's.
     fn write_components(self, out: &std::path::Path) -> Result<(), crate::error::Error> {
-        let mut world = self.try_run_headless(0)?;
+        let setup = std::panic::AssertUnwindSafe(|| self.try_run_headless(0));
+        let mut world = match crate::crash::without_report(|| std::panic::catch_unwind(setup)) {
+            Ok(Ok(world)) => world,
+            Ok(Err(_)) | Err(_) => Game::new("Components", 1, 1).try_run_headless(0)?,
+        };
         let list = crate::reflect::component_list(&mut world);
         std::fs::write(out, list.to_string()).map_err(|e| {
             crate::error::Error::new(

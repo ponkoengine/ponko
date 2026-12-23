@@ -131,6 +131,10 @@ impl Ctx {
                 .with_path(path)
         })?;
         self.read_and_replace(path)?;
+        #[cfg(feature = "physics")]
+        crate::physics::warn_if_off(self, path);
+        #[cfg(feature = "physics3d")]
+        crate::physics3d_impl::warn_if_off(self, path);
         self.scene_file = Some(path.to_string());
         Ok(())
     }
