@@ -128,6 +128,7 @@ impl Game {
 
     /// What the builder holds of the settings a project file has.
     fn settings(&self) -> Settings {
+        #[cfg_attr(not(any(feature = "physics", feature = "physics3d")), allow(unused_mut))]
         let mut list = vec![
             ("title", json!(self.title)),
             ("id", json!(self.app_id)),
@@ -353,6 +354,7 @@ impl Ctx {
     }
 
     fn apply_project(&mut self, project: &mut RunningProject, text: &str) -> Result<(), String> {
+        #[cfg_attr(not(any(feature = "physics", feature = "physics3d")), allow(unused_mut))]
         let (file, mut problems) = ProjectFile::parse(text).map_err(|e| e.to_string())?;
         let code = |key: &str| project.set_in_code.iter().any(|(k, _)| k == key);
         if let Some(title) = &file.title
