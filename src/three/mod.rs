@@ -1911,13 +1911,13 @@ pub struct Lighting {
     /// How large the sun is for its shadows' soft edges, in degrees across
     /// (0 to 10): with [`ShadowFilter::ContactHardening`], a shadow's edge
     /// is as wide as the sun seen from the shadow's caster covers, so it
-    /// widens by about `2 × tan(shadow_sun_size / 2)` per unit of distance
+    /// widens by about `2 × tan(shadow_sun_size_degrees / 2)` per unit of distance
     /// from the caster. The other filters ignore it. Default 0.53, the real
     /// sun: the shadow of a 10-unit pole under a sun straight above has an
     /// edge about 0.09 units wide at the tip.
-    /// It is apart from [`Sky::sun_size`], which draws the disc in the sky
+    /// It is apart from [`Sky::sun_size_degrees`], which draws the disc in the sky
     /// (often larger than the real sun, so it reads on a screen).
-    pub shadow_sun_size: f32,
+    pub shadow_sun_size_degrees: f32,
     /// How dark the sun's shadows are, 0 to 1: the share of the sun's
     /// light a shadow takes away (as other engines' "shadow strength").
     /// At 1 (the default) no sunlight reaches a point in shadow; at 0.8 a
@@ -1965,7 +1965,7 @@ impl Default for Lighting {
             shadow_lag: false,
             shadow_sun_step: 0.0,
             shadow_filter: ShadowFilter::Softest,
-            shadow_sun_size: DEFAULT_SHADOW_SUN_SIZE,
+            shadow_sun_size_degrees: DEFAULT_SHADOW_SUN_SIZE,
             shadow_strength: 1.0,
             light_shadow_views: 12,
             light_shadow_resolution: LIGHT_SHADOW_SIZE,
@@ -2016,25 +2016,25 @@ impl Lighting {
             self.shadow_strength.clamp(0.0, 1.0)
         }
     }
-    /// [`shadow_sun_size`](Self::shadow_sun_size) clamped to 0 to
+    /// [`shadow_sun_size_degrees`](Self::shadow_sun_size_degrees) clamped to 0 to
     /// [`MAX_SHADOW_SUN_SIZE`] (a NaN counts as the default). 0 for the
     /// other filters.
     pub(crate) fn penumbra_per_distance(&self) -> f32 {
         if self.shadow_filter != ShadowFilter::ContactHardening {
             return 0.0;
         }
-        let size = if self.shadow_sun_size.is_nan() {
+        let size = if self.shadow_sun_size_degrees.is_nan() {
             DEFAULT_SHADOW_SUN_SIZE
         } else {
-            self.shadow_sun_size.clamp(0.0, MAX_SHADOW_SUN_SIZE)
+            self.shadow_sun_size_degrees.clamp(0.0, MAX_SHADOW_SUN_SIZE)
         };
         2.0 * (size.to_radians() * 0.5).tan()
     }
 }
 
-/// [`Lighting::shadow_sun_size`]'s default, in degrees: the real sun.
+/// [`Lighting::shadow_sun_size_degrees`]'s default, in degrees: the real sun.
 pub(crate) const DEFAULT_SHADOW_SUN_SIZE: f32 = 0.53;
-/// The largest [`Lighting::shadow_sun_size`] drawn, in degrees.
+/// The largest [`Lighting::shadow_sun_size_degrees`] drawn, in degrees.
 pub(crate) const MAX_SHADOW_SUN_SIZE: f32 = 10.0;
 
 /// How soft the sun's shadow edges are ([`Lighting::shadow_filter`]): how
@@ -2065,7 +2065,7 @@ pub(crate) const MAX_SHADOW_SUN_SIZE: f32 = 10.0;
 /// // Shadows sharp at their caster's foot and soft further away:
 /// let mut lighting = Lighting::default();
 /// lighting.shadow_filter = ShadowFilter::ContactHardening;
-/// lighting.shadow_sun_size = 1.0; // degrees: a larger sun, softer edges
+/// lighting.shadow_sun_size_degrees = 1.0; // degrees: a larger sun, softer edges
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[non_exhaustive]
@@ -2081,7 +2081,7 @@ pub enum ShadowFilter {
     Softest = 3,
     /// Contact-hardening shadows (as "PCSS" elsewhere): sharp where a
     /// shadow meets its caster and softer the further it falls from it,
-    /// as the sun's size makes them ([`Lighting::shadow_sun_size`]). Each
+    /// as the sun's size makes them ([`Lighting::shadow_sun_size_degrees`]). Each
     /// lit pixel first looks for what casts its shadow (16 reads around
     /// it), then filters the edge with 16 lookups across the width that
     /// distance gives; pixels with nothing nearby that casts a shadow stop

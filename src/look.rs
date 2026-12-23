@@ -88,7 +88,7 @@ part! {
         haze: f32,
         /// How large the sun is in the sky; the real one is 0.5.
         #[field(range = 0.0..=10.0, unit = "°")]
-        sun_size: f32,
+        sun_size_degrees: f32,
         /// How bright the stars are at night.
         #[field(range = 0.0..=3.0)]
         stars: f32,

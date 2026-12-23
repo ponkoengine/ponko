@@ -719,7 +719,7 @@ static void three_d() {
         CHECK(ctx.light_shaft_mode() == ponko::light_shaft_mode::quarter);
         ctx.set_light_shaft_mode(ponko::light_shaft_mode::in_material);
         sky.light_shafts = 0;
-        sky.sun_size = 0;
+        sky.sun_size_degrees = 0;
         throws([&] { ctx.set_sky(sky); });
         CHECK(ponko::sun_direction_at(12).y < -0.8f);
         auto post = ctx.post();
@@ -5040,18 +5040,18 @@ static void versioned_descriptors_retargeting_and_prediction() {
     auto c = ponko::collider_ex_of(ponko::circle_collider(3));
     CHECK(c.collider.radius == 3 && c.groups.memberships == ~0u && c.point_count == 0);
     CHECK(ponko::nav_bake_ex_defaults().settings.agent_height == ponko::nav_bake_defaults().agent_height);
-    CHECK(ponko::lighting_ex_defaults().shadow_sun_size > 0.5f);
+    CHECK(ponko::lighting_ex_defaults().shadow_sun_size_degrees > 0.5f);
 
     ponko::game("c++ descriptors", 64, 64).physics({0, 0}).run_headless(1, [](ponko::ctx& ctx) {
         // Lighting with the sun's size for contact-hardening shadows.
         auto l = ctx.lighting_ex();
         l.lighting.shadow_filter = 4;
-        l.shadow_sun_size = 2.0f;
+        l.shadow_sun_size_degrees = 2.0f;
         ctx.set_lighting(l);
-        CHECK(ctx.lighting_ex().shadow_sun_size == 2.0f && ctx.lighting().shadow_filter == 4);
-        l.shadow_sun_size = 50.0f;
+        CHECK(ctx.lighting_ex().shadow_sun_size_degrees == 2.0f && ctx.lighting().shadow_filter == 4);
+        l.shadow_sun_size_degrees = 50.0f;
         throws_kind([&] { ctx.set_lighting(l); }, PONKO_ERROR_INVALID);
-        CHECK(ctx.lighting_ex().shadow_sun_size == 2.0f);
+        CHECK(ctx.lighting_ex().shadow_sun_size_degrees == 2.0f);
         // The 5x5 and 7x7 tent shadow filters.
         auto tent = ctx.lighting();
         tent.shadow_filter = ponko::shadow_filter_tent7;

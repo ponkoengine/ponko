@@ -186,7 +186,7 @@ static void versioned_descriptors(PonkoCtx* ctx) {
     PonkoLightingEx light = {.struct_size = sizeof light, .version = PONKO_LIGHTING_EX_VERSION};
     CHECK(ponko_ctx_lighting_ex(ctx, &light) == PONKO_OK);  // the current lighting, all fields
     light.lighting.shadow_filter = 4;                        // contact-hardening shadows
-    light.shadow_sun_size = 1.5f;                            // a field PonkoLighting lacks
+    light.shadow_sun_size_degrees = 1.5f;                            // a field PonkoLighting lacks
     CHECK(ponko_ctx_set_lighting_ex(ctx, &light) == PONKO_OK);
 
     PonkoMaterialDescEx glass = {.struct_size = sizeof glass, .version = PONKO_MATERIAL_DESC_EX_VERSION};

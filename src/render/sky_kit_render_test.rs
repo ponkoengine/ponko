@@ -244,7 +244,7 @@ fn sky_kit_at_night_matches_reference() {
     stage.ctx.scene3d.sky.kit = Some({
         let mut kit = SkyKit::default().with_coverage(0.35);
         kit.clouds.wind = Vec2::ZERO;
-        kit.moon.size = 5.0;
+        kit.moon.size_degrees = 5.0;
         kit
     });
     day.apply(&mut stage.ctx.scene3d);
@@ -525,7 +525,7 @@ fn webgl2_class_gpus_get_the_flat_cloud_layer() {
 fn moon_halves(phase: f32) -> Option<(f32, f32, f32)> {
     let mut stage = stage((64, 64), None)?;
     let mut kit = SkyKit::default().with_coverage(0.0);
-    kit.moon.size = 14.0;
+    kit.moon.size_degrees = 14.0;
     kit.moon.phase = phase;
     // Midnight, the moon placed high in the south whatever the phase
     // (`direction` is the way its light travels).
