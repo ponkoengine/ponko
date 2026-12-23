@@ -48,7 +48,9 @@ impl Panel for Inspector {
             widgets::empty(ui, icons::SLIDERS_HORIZONTAL, "No level open", "", |_| {});
             return;
         };
-        let Some(mut level) = editor.take_level(&name) else { return };
+        let Some(mut level) = editor.take_level(&name) else {
+            return;
+        };
         match level.selection.primary() {
             Some(id) => self.entity(ui, editor, &mut level, id),
             None => {
@@ -62,7 +64,9 @@ impl Panel for Inspector {
 
 impl Inspector {
     fn entity(&mut self, ui: &mut Ui, editor: &mut Editor, level: &mut Level, id: Id) {
-        let Some(entity) = level.doc.entity(id).cloned() else { return };
+        let Some(entity) = level.doc.entity(id).cloned() else {
+            return;
+        };
         self.head(ui, level, id);
         let ids = level.selection.ids().to_vec();
         let mut ask = None;
@@ -110,7 +114,9 @@ impl Inspector {
     /// The name of the entity, or how many are selected.
     fn head(&mut self, ui: &mut Ui, level: &mut Level, id: Id) {
         let t = theme(ui);
-        let Some(entity) = level.doc.entity(id).cloned() else { return };
+        let Some(entity) = level.doc.entity(id).cloned() else {
+            return;
+        };
         let count = level.selection.len();
         Frame::new().inner_margin(Margin::symmetric(10, 9)).show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -189,26 +195,48 @@ fn section(ui: &mut Ui, editor: &mut Editor, level: &mut Level, ids: &[Id], id: 
     head.widget_info(|| info.clone());
     let fill = if head.hovered() { t.hover } else { t.raised };
     ui.painter().rect_filled(rect, CornerRadius::ZERO, fill);
-    ui.painter().hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, t.panel));
+    ui.painter()
+        .hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, t.panel));
     let at = |x: f32| egui::pos2(rect.left() + x, rect.center().y);
     let caret = if open { icons::CARET_DOWN } else { icons::CARET_RIGHT };
-    ui.painter()
-        .text(at(14.0), Align2::CENTER_CENTER, caret, theme::regular(size::SMALL), t.text_faint);
+    ui.painter().text(
+        at(14.0),
+        Align2::CENTER_CENTER,
+        caret,
+        theme::regular(size::SMALL),
+        t.text_faint,
+    );
     let from_game = editor.catalog.get(name).is_some_and(|c| c.from_game);
     let color = if from_game { t.accent } else { t.text_dim };
-    ui.painter()
-        .text(at(33.0), Align2::CENTER_CENTER, icon(editor, name), theme::regular(size::ICON), color);
-    let text = ui
-        .painter()
-        .text(at(48.0), Align2::LEFT_CENTER, &heading, theme::medium(size::BODY), t.text);
+    ui.painter().text(
+        at(33.0),
+        Align2::CENTER_CENTER,
+        icon(editor, name),
+        theme::regular(size::ICON),
+        color,
+    );
+    let text = ui.painter().text(
+        at(48.0),
+        Align2::LEFT_CENTER,
+        &heading,
+        theme::medium(size::BODY),
+        t.text,
+    );
     let known = editor.catalog.get(name).is_some();
     let problem = level.stage_now().and_then(|s| s.problem(id, name)).map(str::to_string);
-    let problem = problem.or_else(|| (!known).then(|| "Neither the engine nor the game knows this component.".to_string()));
+    let problem =
+        problem.or_else(|| (!known).then(|| "Neither the engine nor the game knows this component.".to_string()));
     if let Some(problem) = problem {
         let mark = Rect::from_center_size(egui::pos2(text.right() + 14.0, rect.center().y), Vec2::splat(18.0));
-        ui.painter()
-            .text(mark.center(), Align2::CENTER_CENTER, icons::WARNING, theme::regular(size::BODY), t.warn);
-        ui.interact(mark, state.with("problem"), Sense::hover()).on_hover_text(problem);
+        ui.painter().text(
+            mark.center(),
+            Align2::CENTER_CENTER,
+            icons::WARNING,
+            theme::regular(size::BODY),
+            t.warn,
+        );
+        ui.interact(mark, state.with("problem"), Sense::hover())
+            .on_hover_text(problem);
     }
     let menu = Rect::from_center_size(egui::pos2(rect.right() - 18.0, rect.center().y), Vec2::splat(24.0));
     let mut corner = ui.new_child(egui::UiBuilder::new().max_rect(menu));
@@ -235,11 +263,18 @@ fn section(ui: &mut Ui, editor: &mut Editor, level: &mut Level, ids: &[Id], id: 
         ui.data_mut(|d| d.insert_temp(state, open));
     }
     if open {
-        Frame::new().inner_margin(Margin { left: 12, right: 10, top: 7, bottom: 9 }).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = space::S;
-            ui.set_width(ui.available_width());
-            body(ui, editor, level, ids, id, name);
-        });
+        Frame::new()
+            .inner_margin(Margin {
+                left: 12,
+                right: 10,
+                top: 7,
+                bottom: 9,
+            })
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = space::S;
+                ui.set_width(ui.available_width());
+                body(ui, editor, level, ids, id, name);
+            });
     }
 }
 
@@ -309,7 +344,11 @@ fn body(ui: &mut Ui, editor: &mut Editor, level: &mut Level, ids: &[Id], id: Id,
             }
         }
     } else if value.is_null() || schema["type"] == "null" {
-        ui.label(RichText::new("Nothing to set: having it is enough.").size(size::SMALL).color(t.text_faint));
+        ui.label(
+            RichText::new("Nothing to set: having it is enough.")
+                .size(size::SMALL)
+                .color(t.text_faint),
+        );
     } else {
         // A component that is a single value, such as a number.
         let mut only = field.part("value", &schema);
@@ -421,6 +460,9 @@ mod tests {
         for (path, from, to) in &what {
             put(&mut other, path, from, to);
         }
-        assert_eq!(other, json!({ "position": [9.0, 6.0], "color": { "g": 0.1 }, "mine": true }));
+        assert_eq!(
+            other,
+            json!({ "position": [9.0, 6.0], "color": { "g": 0.1 }, "mine": true })
+        );
     }
 }

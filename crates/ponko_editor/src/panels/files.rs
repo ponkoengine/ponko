@@ -51,7 +51,9 @@ struct Tile {
 
 impl Files {
     fn tiles(&self, editor: &Editor) -> Vec<Tile> {
-        let Some(project) = &editor.project else { return Vec::new() };
+        let Some(project) = &editor.project else {
+            return Vec::new();
+        };
         let tile = |name: &str, folder: bool, kind: AssetKind| {
             let title = match name.strip_prefix(BUILT_IN) {
                 Some(shape) => crate::document::words(shape),
@@ -141,7 +143,10 @@ impl Files {
         let to = to.trim();
         let Some(project) = &mut editor.project else { return };
         let bad = to.is_empty() || to.starts_with('.') || to.contains(['/', '\\', ':']);
-        let parent = from.rsplit_once('/').map(|(parent, _)| format!("{parent}/")).unwrap_or_default();
+        let parent = from
+            .rsplit_once('/')
+            .map(|(parent, _)| format!("{parent}/"))
+            .unwrap_or_default();
         let target = format!("{parent}{to}");
         if bad || target == from {
             return;
@@ -189,7 +194,10 @@ impl Panel for Files {
         let tiles = self.tiles(editor);
         if tiles.is_empty() {
             let (title, text) = if self.search.is_empty() {
-                ("An empty folder", "Put images, models and sounds into your project's assets folder; they show up here.")
+                (
+                    "An empty folder",
+                    "Put images, models and sounds into your project's assets folder; they show up here.",
+                )
             } else {
                 ("Nothing found", "No file has this in its name.")
             };
@@ -257,10 +265,18 @@ impl Files {
                 (_, AssetKind::Image) => (item.kind.icon(), t.kind_2d),
                 (_, kind) => (kind.icon(), t.text_faint),
             };
-            ui.painter()
-                .text(picture.center(), Align2::CENTER_CENTER, icon, theme::regular(36.0), color);
+            ui.painter().text(
+                picture.center(),
+                Align2::CENTER_CENTER,
+                icon,
+                theme::regular(36.0),
+                color,
+            );
         }
-        let below = Rect::from_min_max(egui::pos2(rect.left() + 3.0, rect.bottom() - 26.0), rect.max - Vec2::splat(3.0));
+        let below = Rect::from_min_max(
+            egui::pos2(rect.left() + 3.0, rect.bottom() - 26.0),
+            rect.max - Vec2::splat(3.0),
+        );
         if self.renaming.as_ref().is_some_and(|(of, _)| *of == item.name) {
             self.type_name(ui, editor, below);
             return;
@@ -276,7 +292,8 @@ impl Files {
         if response.clicked() {
             self.picked = Some(item.name.clone());
         }
-        let enter = on && !ui.ctx().text_edit_focused() && response.hovered() && ui.input(|i| i.key_pressed(Key::Enter));
+        let enter =
+            on && !ui.ctx().text_edit_focused() && response.hovered() && ui.input(|i| i.key_pressed(Key::Enter));
         if response.double_clicked() || enter {
             if item.folder {
                 self.folder.clone_from(&item.name);
@@ -321,7 +338,9 @@ impl Files {
     }
 
     fn type_name(&mut self, ui: &mut Ui, editor: &mut Editor, at: Rect) {
-        let Some((from, mut name)) = self.renaming.take() else { return };
+        let Some((from, mut name)) = self.renaming.take() else {
+            return;
+        };
         let id = ui.scope_id().with(("name of", &from));
         let started = ui.data(|d| d.get_temp::<bool>(id).unwrap_or(false));
         let edit = ui.put(at, TextEdit::singleline(&mut name).font(theme::regular(size::SMALL)));
@@ -352,7 +371,9 @@ fn model_icon(name: &str) -> &'static str {
 /// The name of what is dragged, beside the pointer.
 fn ghost(ui: &Ui, item: &Tile) {
     let t = theme(ui);
-    let Some(at) = ui.input(|i| i.pointer.hover_pos()) else { return };
+    let Some(at) = ui.input(|i| i.pointer.hover_pos()) else {
+        return;
+    };
     let layer = egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("dragged file"));
     let painter = ui.ctx().layer_painter(layer);
     let text = format!("{}  {}", item.kind.icon(), item.title);

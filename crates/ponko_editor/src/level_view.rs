@@ -5,13 +5,13 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, CursorIcon, Event, Frame, Key, Margin, MouseWheelUnit, PointerButton, Pos2, Rect,
-    Response, RichText, Sense, Shape, Stroke, StrokeKind, Ui,
+    self, Align2, Color32, CornerRadius, CursorIcon, Event, Frame, Key, Margin, MouseWheelUnit, PointerButton, Pos2,
+    Rect, Response, RichText, Sense, Shape, Stroke, StrokeKind, Ui,
 };
 use ponko::prelude::*;
 
 use crate::commands::Command;
-use crate::editor::{Editor, Request};
+use crate::editor::Editor;
 use crate::level::Level;
 use crate::log::Level as Weight;
 use crate::panels::files::DraggedFile;
@@ -36,7 +36,12 @@ thread_local! {
 
 fn color(c: Color32) -> Color {
     let [r, g, b, a] = c.to_srgba_unmultiplied();
-    Color::rgba(f32::from(r) / 255.0, f32::from(g) / 255.0, f32::from(b) / 255.0, f32::from(a) / 255.0)
+    Color::rgba(
+        f32::from(r) / 255.0,
+        f32::from(g) / 255.0,
+        f32::from(b) / 255.0,
+        f32::from(a) / 255.0,
+    )
 }
 
 /// Where something new goes: what the view looks at.
@@ -56,12 +61,21 @@ pub fn middle(level: &Level) -> Place {
 }
 
 pub fn ui(ui: &mut Ui, editor: &mut Editor, name: &str) {
-    let Some(mut level) = editor.take_level(name) else { return };
-    show(ui, editor, &mut level);
+    let Some(mut level) = editor.take_level(name) else {
+        return;
+    };
+    let shown = show(ui, editor, &mut level);
     editor.put_level(level);
+    // Commands look for the level in the editor: only now it is back.
+    if let Some((response, rect)) = shown {
+        overlay(ui, editor, name, &response, rect);
+        response.context_menu(|ui| hierarchy::menu(ui, editor));
+    }
 }
 
-fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) {
+/// Draws the level and lets the tool have the mouse; where that was, once
+/// there is something to see.
+fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response, Rect)> {
     let t = theme(ui);
     let scale = ui.ctx().pixels_per_point();
     let rect = ui.available_rect_before_wrap();
@@ -81,17 +95,20 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) {
     let size = vec2(rect.width(), rect.height());
     let pixels = [(size.x * scale).round() as u32, (size.y * scale).round() as u32];
     if pixels[0] < 8 || pixels[1] < 8 {
-        return;
+        return None;
     }
     ui.painter().rect_filled(rect, 0.0, t.view_2d);
 
     let assets = editor.project.as_ref().map(crate::project::Project::assets_folder);
-    let Some(gpu) = editor.gpu.clone() else { return };
+    let gpu = editor.gpu.clone()?;
     let ready = level.stage(&gpu, assets.as_deref()).is_some();
     if !ready {
         let why = level.stage_error.clone().unwrap_or_default();
-        ui.put(rect, egui::Label::new(RichText::new(format!("Can't draw the level: {why}")).color(t.error)));
-        return;
+        ui.put(
+            rect,
+            egui::Label::new(RichText::new(format!("Can't draw the level: {why}")).color(t.error)),
+        );
+        return None;
     }
     // Sizes are known once the pictures and models are there.
     let loaded = level.stage_now().is_none_or(|s| s.progress().is_none());
@@ -111,7 +128,7 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) {
     let selected = level.selection.clone();
     let hidden = level.hidden.clone();
     let (doc, selection, stage) = level.parts();
-    let Some(stage) = stage else { return };
+    let stage = stage?;
     if let Some(picture) = stage.draw(&camera, pixels, scale, &look) {
         let whole = Rect::from_min_max(Pos2::ZERO, egui::pos2(1.0, 1.0));
         ui.painter().image(picture, rect, whole, Color32::WHITE);
@@ -119,11 +136,15 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) {
     if stage.is_busy() {
         ui.ctx().request_repaint();
     }
-    let lens = stage.camera_3d().clone();
+    let lens = *stage.camera_3d();
     let snap = gizmo2d::Snap {
         // Command turns it around for the moment, as in other editors.
         on: editor.snapping != ui.input(|i| i.modifiers.command),
-        ..if camera.kind == Kind::Flat { gizmo2d::Snap::pixels() } else { gizmo2d::Snap::default() }
+        ..if camera.kind == Kind::Flat {
+            gizmo2d::Snap::pixels()
+        } else {
+            gizmo2d::Snap::default()
+        }
     };
     let mut view = View {
         ui,
@@ -136,7 +157,11 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) {
         camera,
         lens,
         snap,
-        space: if editor.local_axes { gizmo2d::Space::Local } else { gizmo2d::Space::World },
+        space: if editor.local_axes {
+            gizmo2d::Space::Local
+        } else {
+            gizmo2d::Space::World
+        },
         theme: t,
         marks: &marks,
     };
@@ -159,10 +184,7 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) {
         });
     }
     drop_file(&mut view, editor);
-    drop(marks);
-
-    overlay(ui, editor, level, &response, rect);
-    response.context_menu(|ui| hierarchy::menu(ui, editor));
+    Some((response, rect))
 }
 
 /// Moves the camera with the mouse and the keys; whether it is flying.
@@ -266,11 +288,23 @@ fn draw_marks(view: &View) {
         if !view.rect.expand(12.0).contains(at) {
             continue;
         }
-        let Some(entity) = view.doc.entity(mark.id) else { continue };
+        let Some(entity) = view.doc.entity(mark.id) else {
+            continue;
+        };
         let (icon, look) = entities::icon(entity);
-        let line = if view.selection.contains(mark.id) { t.accent } else { t.line };
+        let line = if view.selection.contains(mark.id) {
+            t.accent
+        } else {
+            t.line
+        };
         painter.circle(at, 11.0, t.panel.gamma_multiply(0.85), Stroke::new(1.5, line));
-        painter.text(at, Align2::CENTER_CENTER, icon, theme::regular(size::BODY), look.color(&t));
+        painter.text(
+            at,
+            Align2::CENTER_CENTER,
+            icon,
+            theme::regular(size::BODY),
+            look.color(&t),
+        );
     }
 }
 
@@ -302,8 +336,16 @@ fn grid(view: &View) {
         }
     }
     let zero = view.on_screen(camera.to_view(Vec2::ZERO, size));
-    painter.hline(view.rect.x_range(), zero.y, Stroke::new(1.0, t.axes[0].gamma_multiply(0.55)));
-    painter.vline(zero.x, view.rect.y_range(), Stroke::new(1.0, t.axes[1].gamma_multiply(0.55)));
+    painter.hline(
+        view.rect.x_range(),
+        zero.y,
+        Stroke::new(1.0, t.axes[0].gamma_multiply(0.55)),
+    );
+    painter.vline(
+        zero.x,
+        view.rect.y_range(),
+        Stroke::new(1.0, t.axes[1].gamma_multiply(0.55)),
+    );
 }
 
 /// The part of the world the game's window shows when it starts.
@@ -312,11 +354,16 @@ fn game_window(view: &View, window: [f32; 2]) {
     let corner = |at: Vec2| view.on_screen(view.camera.to_view(at, view.size()));
     let rect = Rect::from_min_max(corner(Vec2::ZERO), corner(vec2(window[0], window[1])));
     let painter = view.painter();
-    painter.rect_stroke(rect, 0.0, Stroke::new(1.5, t.kind_2d.gamma_multiply(0.7)), StrokeKind::Outside);
+    painter.rect_stroke(
+        rect,
+        0.0,
+        Stroke::new(1.5, t.kind_2d.gamma_multiply(0.7)),
+        StrokeKind::Outside,
+    );
     if rect.width() > 160.0 {
         let text = format!("Game window  {} × {}", window[0], window[1]);
-        let at = rect.left_top() - egui::vec2(0.0, 5.0);
-        painter.text(at, Align2::LEFT_BOTTOM, text, theme::regular(size::SMALL), t.kind_2d);
+        let at = rect.right_top() - egui::vec2(0.0, 5.0);
+        painter.text(at, Align2::RIGHT_BOTTOM, text, theme::regular(size::SMALL), t.kind_2d);
     }
 }
 
@@ -327,7 +374,11 @@ fn outlines(view: &mut View, ids: &[u64]) {
     let primary = ids.last().copied();
     // Around thousands, single boxes say nothing.
     for &id in ids.iter().rev().take(400) {
-        let color = if Some(id) == primary { t.accent } else { t.accent.gamma_multiply(0.6) };
+        let color = if Some(id) == primary {
+            t.accent
+        } else {
+            t.accent.gamma_multiply(0.6)
+        };
         let line = Stroke::new(1.5, color);
         if view.is_solid() {
             let (Some(shape), Some(at)) = (view.stage.shape(view.doc, id), transform::world_3d(view.doc, id)) else {
@@ -367,7 +418,9 @@ fn drop_file(view: &mut View, editor: &mut Editor) {
     let Some(over) = view.response.dnd_hover_payload::<DraggedFile>() else {
         return;
     };
-    let Some(pointer) = view.ui.input(|i| i.pointer.hover_pos()) else { return };
+    let Some(pointer) = view.ui.input(|i| i.pointer.hover_pos()) else {
+        return;
+    };
     let pointer = view.local(pointer);
     let place = if view.is_solid() {
         Place::Solid(gizmo3d::ground_point(&view.ray(pointer), 0.0, view.camera.distance))
@@ -380,7 +433,8 @@ fn drop_file(view: &mut View, editor: &mut Editor) {
     view.painter()
         .rect_stroke(view.rect, 0.0, Stroke::new(2.0, line), StrokeKind::Inside);
     if let Some(at) = view.project(place).filter(|_| entity.is_some()) {
-        view.painter().circle_stroke(view.on_screen(at), 9.0, Stroke::new(1.5, t.accent));
+        view.painter()
+            .circle_stroke(view.on_screen(at), 9.0, Stroke::new(1.5, t.accent));
     }
     if let Some(file) = view.response.dnd_release_payload::<DraggedFile>() {
         match entity {
@@ -390,7 +444,11 @@ fn drop_file(view: &mut View, editor: &mut Editor) {
                 view.selection.set([id]);
             }
             None => {
-                let (kind, of) = if view.is_solid() { ("3D", "models") } else { ("2D", "images") };
+                let (kind, of) = if view.is_solid() {
+                    ("3D", "models")
+                } else {
+                    ("2D", "images")
+                };
                 let text = format!("{} can't be put here: a {kind} view takes {of}.", file.0);
                 editor.toast(Weight::Warn, text);
             }
@@ -423,7 +481,7 @@ fn island(ui: &mut Ui, at: Rect, right: bool, add: impl FnOnce(&mut Ui)) -> Rect
     shown.response.rect
 }
 
-fn overlay(ui: &mut Ui, editor: &mut Editor, level: &mut Level, response: &Response, rect: Rect) {
+fn overlay(ui: &mut Ui, editor: &mut Editor, name: &str, response: &Response, rect: Rect) {
     let t = theme(ui);
     let inner = rect.shrink(10.0);
     let top = Rect::from_min_size(inner.min, egui::vec2(inner.width(), 34.0));
@@ -445,31 +503,62 @@ fn overlay(ui: &mut Ui, editor: &mut Editor, level: &mut Level, response: &Respo
         widgets::command_button(ui, editor, "view.local", local);
     });
     editor.tool = now;
+    let mut kind = editor.level_named(name).map_or(Kind::Flat, |level| level.camera.kind);
     let right = island(ui, top, true, |ui| {
         let grid = editor.grid;
         widgets::command_button(ui, editor, "view.grid", grid);
         widgets::command_button(ui, editor, "view.frame_all", false);
         ui.add_space(space::S);
-        for (kind, name) in [(Kind::Solid, "3D"), (Kind::Flat, "2D")] {
-            let on = level.camera.kind == kind;
+        for (of, name) in [(Kind::Solid, "3D"), (Kind::Flat, "2D")] {
+            let on = kind == of;
             let text = RichText::new(name).font(theme::medium(size::BODY));
             let text = text.color(if on { t.accent } else { t.text_dim });
             let button = egui::Button::new(text)
                 .fill(if on { t.selected } else { Color32::TRANSPARENT })
                 .stroke(Stroke::NONE)
                 .min_size(egui::vec2(32.0, space::ROW + 2.0));
-            if ui.add(button).clicked() && !on {
-                level.camera.kind = kind;
+            if ui.add(button).clicked() {
+                kind = of;
             }
         }
     });
+    let Some(mut level) = editor.take_level(name) else {
+        return;
+    };
+    level.camera.kind = kind;
+    more(ui, editor, &mut level, response, rect, right);
+    editor.put_level(level);
+    // The tools' own keys.
+    let quiet = !ui.ctx().text_edit_focused() && editor.palette.is_none();
+    let steady = ui.input(|i| !i.pointer.secondary_down() && i.modifiers.is_none());
+    if quiet && steady && editor.level_is_active(name) {
+        for def in tools::all() {
+            if ui.input(|i| i.key_pressed(def.key)) {
+                editor.tool = def.id;
+            }
+        }
+    }
+}
+
+/// What the buttons leave room for: the axes, news about the level, and
+/// where the pointer is.
+fn more(ui: &mut Ui, editor: &mut Editor, level: &mut Level, response: &Response, rect: Rect, right: Rect) {
+    let t = theme(ui);
+    let inner = rect.shrink(10.0);
     if level.camera.kind == Kind::Solid {
-        compass(ui, egui::pos2(right.right() - 38.0, right.bottom() + 50.0), &mut level.camera);
+        compass(
+            ui,
+            egui::pos2(right.right() - 38.0, right.bottom() + 50.0),
+            &mut level.camera,
+        );
     }
     if let Some((_, when)) = &level.recovered {
         let text = format!("Unsaved work from {} was kept.", settings::ago(*when));
         let mut take = None;
-        let bar = Rect::from_center_size(egui::pos2(inner.center().x, inner.top() + 62.0), egui::vec2(430.0, 36.0));
+        let bar = Rect::from_center_size(
+            egui::pos2(inner.center().x, inner.top() + 62.0),
+            egui::vec2(430.0, 36.0),
+        );
         island(ui, bar, false, |ui| {
             ui.add_space(space::S);
             ui.label(RichText::new(icons::CLOCK_COUNTER_CLOCKWISE).color(t.accent));
@@ -488,8 +577,13 @@ fn overlay(ui: &mut Ui, editor: &mut Editor, level: &mut Level, response: &Respo
         }
     } else if level.doc.is_empty() {
         let at = rect.center() + egui::vec2(0.0, 24.0);
-        ui.painter()
-            .text(at, Align2::CENTER_CENTER, "An empty level", theme::medium(size::TITLE), t.text_dim);
+        ui.painter().text(
+            at,
+            Align2::CENTER_CENTER,
+            "An empty level",
+            theme::medium(size::TITLE),
+            t.text_dim,
+        );
         let keys = crate::commands::find("entity.add").and_then(|c: &Command| c.keys);
         let keys = keys.map_or_else(String::new, |k| ui.ctx().format_shortcut(&k));
         let hint = format!("Press {keys} to add an entity, or drag a file here");
@@ -517,17 +611,6 @@ fn overlay(ui: &mut Ui, editor: &mut Editor, level: &mut Level, response: &Respo
             t.text_faint,
         );
     }
-    // The tools' own keys.
-    let quiet = !ui.ctx().text_edit_focused() && editor.palette.is_none();
-    let steady = ui.input(|i| !i.pointer.secondary_down() && i.modifiers.is_none());
-    if quiet && steady && editor.level_is_active(&level.name) {
-        for def in tools::all() {
-            if ui.input(|i| i.key_pressed(def.key)) {
-                editor.tool = def.id;
-            }
-        }
-    }
-    let _ = Request::ResetLayout;
 }
 
 /// The three axes as the camera sees them; a click looks along one.

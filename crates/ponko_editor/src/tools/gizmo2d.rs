@@ -137,12 +137,7 @@ pub fn translate(
 
 /// `starts` turned by `angle` radians about `pivot` (snapped to whole
 /// angle steps).
-pub fn rotate(
-    starts: &[(Id, Transform)],
-    pivot: Vec2,
-    angle: f32,
-    snapping: Snap,
-) -> Vec<(Id, Transform)> {
+pub fn rotate(starts: &[(Id, Transform)], pivot: Vec2, angle: f32, snapping: Snap) -> Vec<(Id, Transform)> {
     let angle = if snapping.on {
         snap(angle, snapping.angle)
     } else {

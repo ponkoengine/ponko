@@ -2,7 +2,7 @@
 //! snapping in world or local space, and the fly camera. No egui:
 //! `transform_tool.rs` draws and drives it.
 
-use glam::{EulerRot, Quat, Vec2, Vec3};
+use glam::{Quat, Vec2, Vec3};
 use ponko::d3::{Camera, Transform};
 
 use crate::document::Id;
@@ -168,13 +168,7 @@ pub fn translate(
 
 /// `starts` turned by `angle` radians about `axis` through `pivot`
 /// (snapped to whole angle steps).
-pub fn rotate(
-    starts: &[(Id, Transform)],
-    pivot: Vec3,
-    axis: Vec3,
-    angle: f32,
-    snapping: Snap,
-) -> Vec<(Id, Transform)> {
+pub fn rotate(starts: &[(Id, Transform)], pivot: Vec3, axis: Vec3, angle: f32, snapping: Snap) -> Vec<(Id, Transform)> {
     let angle = if snapping.on {
         snap(angle, snapping.angle)
     } else {
@@ -439,27 +433,4 @@ pub fn hit(layout: &Layout, mode: Mode, mouse: Vec2) -> Option<Handle> {
         }
     }
     best.map(|(_, i)| Handle::Axis(i))
-}
-
-/// Radians the fly camera turns per pixel the mouse moves.
-pub const LOOK_SPEED: f32 = 0.004;
-
-/// Flies `camera`: turns it by `look` (mouse pixels: right turns right,
-/// down looks down; it never rolls or turns past straight up or down),
-/// then moves it by `step` along its own right, up and forward.
-pub fn fly(camera: &mut Camera, look: Vec2, step: Vec3) {
-    let (yaw, pitch, _) = camera.rotation.to_euler(EulerRot::YXZ);
-    let yaw = yaw - look.x * LOOK_SPEED;
-    let limit = 89f32.to_radians();
-    let pitch = (pitch - look.y * LOOK_SPEED).clamp(-limit, limit);
-    camera.rotation = Quat::from_euler(EulerRot::YXZ, yaw, pitch, 0.0);
-    camera.position += camera.rotation * Vec3::new(step.x, step.y, -step.z);
-}
-
-/// Moves `camera` back along its view so the sphere (`center`, `radius`)
-/// fills about the middle of the view, keeping where it looks.
-pub fn focus(camera: &mut Camera, center: Vec3, radius: f32) {
-    let radius = radius.max(0.25);
-    let distance = radius / (camera.fov_y * 0.5).sin() * 1.2;
-    camera.position = center - camera.forward() * distance;
 }

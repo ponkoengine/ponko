@@ -98,7 +98,15 @@ fn rows(ctx: &egui::Context, editor: &Editor, palette: &Palette) -> Vec<Row> {
         // The kind counts too: "open crab" and "add cube" find theirs.
         if let Some(score) = score(&palette.text, &name).or_else(|| score(&palette.text, &format!("{about} {name}"))) {
             let about = about.to_string();
-            rows.push(Row { icon, color, name, about, keys, run, score });
+            rows.push(Row {
+                icon,
+                color,
+                name,
+                about,
+                keys,
+                run,
+                score,
+            });
         }
     };
     if of(&[Of::Everything, Of::Assets])
@@ -106,7 +114,14 @@ fn rows(ctx: &egui::Context, editor: &Editor, palette: &Palette) -> Vec<Row> {
     {
         for asset in project.assets.iter().filter(|a| !a.folder) {
             let name = asset.name.clone();
-            add(asset.kind.icon(), None, name.clone(), asset.kind.name(), String::new(), Do::Open(name));
+            add(
+                asset.kind.icon(),
+                None,
+                name.clone(),
+                asset.kind.name(),
+                String::new(),
+                Do::Open(name),
+            );
         }
     }
     if of(&[Of::Everything, Of::Entities])
@@ -117,18 +132,43 @@ fn rows(ctx: &egui::Context, editor: &Editor, palette: &Palette) -> Vec<Row> {
                 Kind::Flat => t.kind_2d,
                 Kind::Solid => t.kind_3d,
             };
-            let about = if palette.of == Of::Everything { "Add" } else { preset.group };
-            add(preset.icon, Some(color), preset.name.into(), about, String::new(), Do::Add(preset.name));
+            let about = if palette.of == Of::Everything {
+                "Add"
+            } else {
+                preset.group
+            };
+            add(
+                preset.icon,
+                Some(color),
+                preset.name.into(),
+                about,
+                String::new(),
+                Do::Add(preset.name),
+            );
         }
     }
     if of(&[Of::Everything, Of::Commands]) {
         for command in commands::all().filter(|c| (c.enabled)(editor) && c.menu.is_some()) {
             let menu = command.menu.map_or("", |(menu, _)| menu.name());
             let keys = command.keys.map_or_else(String::new, |k| commands::keys_text(ctx, &k));
-            add(command.icon, None, command.name.into(), menu, keys, Do::Command(command.id));
+            add(
+                command.icon,
+                None,
+                command.name.into(),
+                menu,
+                keys,
+                Do::Command(command.id),
+            );
         }
         for panel in panels::all() {
-            add(panel.icon, None, panel.title.into(), "Panel", String::new(), Do::Panel(panel.id));
+            add(
+                panel.icon,
+                None,
+                panel.title.into(),
+                "Panel",
+                String::new(),
+                Do::Panel(panel.id),
+            );
         }
     }
     if palette.of == Of::Components {
@@ -158,31 +198,51 @@ fn rows(ctx: &egui::Context, editor: &Editor, palette: &Palette) -> Vec<Row> {
 /// How well `typed` fits `name`, `None` if not at all: its letters in
 /// order, better at the starts of words and side by side.
 fn score(typed: &str, name: &str) -> Option<i32> {
+    /// The most that leaving out letters costs.
+    const FAR: usize = 6;
+    let typed: Vec<char> = typed.chars().filter(|c| !c.is_whitespace()).collect();
     let name: Vec<char> = name.chars().collect();
-    let mut score = 0;
-    let mut at = 0;
-    let mut last = None;
-    for c in typed.chars().filter(|c| !c.is_whitespace()) {
-        let c = c.to_ascii_lowercase();
-        let begins = |i: usize| i == 0 || !name[i - 1].is_alphanumeric() || (name[i].is_uppercase() && name[i - 1].is_lowercase());
-        let fits = |i: &usize| name[*i].to_ascii_lowercase() == c;
-        let next = Some(at).filter(|&i| i < name.len() && fits(&i) && last.is_some());
-        let word = || (at..name.len()).filter(fits).find(|&i| begins(i));
-        let i = next.or_else(word).or_else(|| (at..name.len()).find(fits))?;
-        score += if last == Some(i.wrapping_sub(1)) && i > 0 { 6 } else { 0 };
-        score += if begins(i) { 5 } else { 0 };
-        score -= (i - at).min(6) as i32;
-        last = Some(i);
-        at = i + 1;
+    let small = |c: char| c.to_ascii_lowercase();
+    // Most names don't have the letters at all: out with them quickly.
+    let mut letters = name.iter();
+    if !typed.iter().all(|t| letters.any(|n| small(*n) == small(*t))) {
+        return None;
     }
-    if last.is_some() {
-        score -= name.len() as i32 / 8;
+    let begins =
+        |i: usize| i == 0 || !name[i - 1].is_alphanumeric() || (name[i].is_uppercase() && name[i - 1].is_lowercase());
+    // The best score with the letter typed last at each place of the name.
+    let mut best: Vec<Option<i32>> = Vec::new();
+    for (k, &c) in typed.iter().enumerate() {
+        let mut far: Option<i32> = None;
+        let mut next = vec![None; name.len()];
+        for i in 0..name.len() {
+            far = far.max(i.checked_sub(FAR + 1).and_then(|j| *best.get(j)?));
+            if small(name[i]) != small(c) {
+                continue;
+            }
+            let before = if k == 0 {
+                Some(-(i.min(FAR) as i32))
+            } else {
+                let near = (1..=FAR).filter_map(|gap| {
+                    let score = best[i.checked_sub(gap)?]?;
+                    Some(if gap == 1 { score + 6 } else { score - gap as i32 + 1 })
+                });
+                near.max().max(far.map(|score| score - FAR as i32))
+            };
+            next[i] = before.map(|score| score + if begins(i) { 5 } else { 0 });
+        }
+        best = next;
     }
-    Some(score)
+    if typed.is_empty() {
+        return Some(0);
+    }
+    Some(best.into_iter().flatten().max()? - name.len() as i32 / 8)
 }
 
 pub fn ui(ctx: &egui::Context, editor: &mut Editor) {
-    let Some(mut palette) = editor.palette.take() else { return };
+    let Some(mut palette) = editor.palette.take() else {
+        return;
+    };
     let t = theme::of(ctx);
     let rows = rows(ctx, editor, &palette);
     let mut run = None;
@@ -216,7 +276,9 @@ pub fn ui(ctx: &egui::Context, editor: &mut Editor) {
     close |= shade.inner.clicked();
     let width = (window.width() - 40.0).min(600.0);
     let top = window.min + Vec2::new((window.width() - width) / 2.0, (window.height() * 0.12).max(20.0));
-    let area = egui::Area::new(Id::unique("palette")).order(Order::Tooltip).fixed_pos(top);
+    let area = egui::Area::new(Id::unique("palette"))
+        .order(Order::Tooltip)
+        .fixed_pos(top);
     area.show(ctx, |ui| {
         let frame = Frame::new()
             .fill(t.raised)
@@ -254,23 +316,25 @@ pub fn ui(ctx: &egui::Context, editor: &mut Editor) {
                 ui.add_space(space::L);
             }
             ui.spacing_mut().item_spacing.y = 0.0;
-            ScrollArea::vertical().max_height((window.height() * 0.6).min(430.0)).show(ui, |ui| {
-                for (i, row) in rows.iter().take(200).enumerate() {
-                    let response = show_row(ui, row, i == palette.at);
-                    if i == palette.at && palette.moved {
-                        response.scroll_to_me(None);
+            ScrollArea::vertical()
+                .max_height((window.height() * 0.6).min(430.0))
+                .show(ui, |ui| {
+                    for (i, row) in rows.iter().take(200).enumerate() {
+                        let response = show_row(ui, row, i == palette.at);
+                        if i == palette.at && palette.moved {
+                            response.scroll_to_me(None);
+                        }
+                        // The mouse chooses only when it moves, not when the
+                        // list moves under it.
+                        if response.hovered() && ui.input(|i| i.pointer.is_moving()) {
+                            palette.at = i;
+                        }
+                        if response.clicked() {
+                            run = Some(row.run.clone());
+                            close = true;
+                        }
                     }
-                    // The mouse chooses only when it moves, not when the
-                    // list moves under it.
-                    if response.hovered() && ui.input(|i| i.pointer.is_moving()) {
-                        palette.at = i;
-                    }
-                    if response.clicked() {
-                        run = Some(row.run.clone());
-                        close = true;
-                    }
-                }
-            });
+                });
             palette.moved = false;
         });
     });
@@ -291,16 +355,41 @@ fn show_row(ui: &mut Ui, row: &Row, on: bool) -> egui::Response {
         return response;
     }
     if on {
-        ui.painter().rect_filled(rect, CornerRadius::same(space::ROUND), t.active);
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(space::ROUND), t.active);
     }
     let at = |x: f32| egui::pos2(x, rect.center().y);
     let color = row.color.unwrap_or(if on { t.text } else { t.text_dim });
     let painter = ui.painter();
-    painter.text(at(rect.left() + 18.0), Align2::CENTER_CENTER, row.icon, theme::regular(16.0), color);
-    let name = painter.text(at(rect.left() + 38.0), Align2::LEFT_CENTER, &row.name, theme::regular(size::BODY), t.text);
+    painter.text(
+        at(rect.left() + 18.0),
+        Align2::CENTER_CENTER,
+        row.icon,
+        theme::regular(16.0),
+        color,
+    );
+    let name = painter.text(
+        at(rect.left() + 38.0),
+        Align2::LEFT_CENTER,
+        &row.name,
+        theme::regular(size::BODY),
+        t.text,
+    );
     let small = theme::regular(size::SMALL);
-    painter.text(at(name.right() + 10.0), Align2::LEFT_CENTER, &row.about, small.clone(), t.text_faint);
-    painter.text(at(rect.right() - 10.0), Align2::RIGHT_CENTER, &row.keys, small, t.text_dim);
+    painter.text(
+        at(name.right() + 10.0),
+        Align2::LEFT_CENTER,
+        &row.about,
+        small.clone(),
+        t.text_faint,
+    );
+    painter.text(
+        at(rect.right() - 10.0),
+        Align2::RIGHT_CENTER,
+        &row.keys,
+        small,
+        t.text_dim,
+    );
     response
 }
 
@@ -311,7 +400,9 @@ fn go(editor: &mut Editor, run: Do) {
         Do::Panel(id) => editor.request(Request::Panel(id)),
         Do::Add(name) => {
             if let (Some(level), catalog) = editor.level_and_catalog()
-                && let Some(preset) = entities::presets(level.camera.kind).into_iter().find(|p| p.name == name)
+                && let Some(preset) = entities::presets(level.camera.kind)
+                    .into_iter()
+                    .find(|p| p.name == name)
             {
                 let place = level_view::middle(level);
                 entities::add_preset(level, catalog, preset, place);
@@ -323,7 +414,9 @@ fn go(editor: &mut Editor, run: Do) {
 
 /// Gives the selected entities component `name` as a new one is.
 pub fn add_component(editor: &mut Editor, name: &str) {
-    let (Some(level), catalog) = editor.level_and_catalog() else { return };
+    let (Some(level), catalog) = editor.level_and_catalog() else {
+        return;
+    };
     let value = catalog.new_value(name);
     let value = if value.is_null() { json!({}) } else { value };
     let ids = level.selection.ids().to_vec();
@@ -343,7 +436,12 @@ mod tests {
     #[test]
     fn a_few_letters_find_the_right_row() {
         let best = |typed: &str, names: &[&'static str]| {
-            names.iter().copied().filter_map(|n| Some((score(typed, n)?, n))).max().map(|(_, n)| n)
+            names
+                .iter()
+                .copied()
+                .filter_map(|n| Some((score(typed, n)?, n)))
+                .max()
+                .map(|(_, n)| n)
         };
         let names = ["Save", "Save All", "Select All", "Show or Hide Grid", "Reset Layout"];
         assert_eq!(best("sa", &names), Some("Save"));

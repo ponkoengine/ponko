@@ -61,6 +61,8 @@ impl<'a> Field<'a> {
         }
     }
 
+    /// Whether it is exactly this one, for a widget made for it.
+    #[allow(dead_code)] // The first such widget will use it.
     pub fn is(&self, component: &str, path: &str) -> bool {
         self.component == component && self.path == path
     }

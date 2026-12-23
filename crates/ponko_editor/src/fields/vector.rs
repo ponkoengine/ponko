@@ -21,7 +21,9 @@ inventory::submit! {
 /// numbers.
 pub fn length(schema: &Value) -> Option<usize> {
     let numbers = |s: &Value| matches!(s["type"].as_str(), Some("number" | "integer"));
-    let n = schema["minItems"].as_u64().filter(|n| Some(*n) == schema["maxItems"].as_u64())? as usize;
+    let n = schema["minItems"]
+        .as_u64()
+        .filter(|n| Some(*n) == schema["maxItems"].as_u64())? as usize;
     let all = match schema["prefixItems"].as_array() {
         Some(items) => items.iter().all(numbers),
         None => numbers(&schema["items"]),
@@ -43,14 +45,29 @@ pub fn axes(ui: &mut Ui, values: &mut [f32], step: impl Fn(f32) -> f64, suffix: 
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, space::ROW), eframe::egui::Sense::hover());
         let color = t.axes.get(i).copied().unwrap_or(t.text_dim);
         let tag = Rect::from_min_size(rect.min, Vec2::new(16.0, rect.height()));
-        let left = CornerRadius { nw: space::ROUND, sw: space::ROUND, ne: 0, se: 0 };
+        let left = CornerRadius {
+            nw: space::ROUND,
+            sw: space::ROUND,
+            ne: 0,
+            se: 0,
+        };
         ui.painter().rect_filled(tag, left, color.gamma_multiply(0.22));
-        ui.painter()
-            .text(tag.center(), Align2::CENTER_CENTER, NAMES[i.min(3)], theme::medium(size::SMALL - 1.0), color);
+        ui.painter().text(
+            tag.center(),
+            Align2::CENTER_CENTER,
+            NAMES[i.min(3)],
+            theme::medium(size::SMALL - 1.0),
+            color,
+        );
         let field = Rect::from_min_max(tag.right_top(), rect.max);
         let mut inner = ui.new_child(eframe::egui::UiBuilder::new().max_rect(field).id_salt(i));
         let visuals = inner.visuals_mut();
-        let right = CornerRadius { nw: 0, sw: 0, ne: space::ROUND, se: space::ROUND };
+        let right = CornerRadius {
+            nw: 0,
+            sw: 0,
+            ne: space::ROUND,
+            se: space::ROUND,
+        };
         for widget in [
             &mut visuals.widgets.inactive,
             &mut visuals.widgets.hovered,
@@ -61,7 +78,10 @@ pub fn axes(ui: &mut Ui, values: &mut [f32], step: impl Fn(f32) -> f64, suffix: 
         visuals.widgets.inactive.bg_stroke.color = Color32::TRANSPARENT;
         inner.spacing_mut().button_padding.x = 4.0;
         let speed = step(*value);
-        let widget = DragValue::new(value).speed(speed).max_decimals(3).suffix(suffix);
+        let widget = DragValue::new(value)
+            .speed(speed)
+            .max_decimals(if suffix.is_empty() { 3 } else { 1 })
+            .suffix(suffix);
         changed |= inner.add_sized(field.size(), widget).changed();
     }
     changed

@@ -38,7 +38,8 @@ pub fn icon_button(ui: &mut Ui, name: &str, on: bool, hint: &str) -> Response {
         };
         ui.painter().rect_filled(rect, CornerRadius::same(space::ROUND), fill);
         let font = theme::regular(size::ICON + 1.0);
-        ui.painter().text(rect.center(), Align2::CENTER_CENTER, name, font, color);
+        ui.painter()
+            .text(rect.center(), Align2::CENTER_CENTER, name, font, color);
     }
     if hint.is_empty() {
         return response;
@@ -91,23 +92,43 @@ pub fn menu_item(
     let t = theme(ui);
     ui.set_min_width(210.0);
     ui.add_enabled_ui(enabled, |ui| {
-        let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), space::ROW + 1.0), Sense::click());
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), space::ROW + 1.0), Sense::click());
         let info = egui::WidgetInfo::labeled(egui::Role::Button, enabled, name);
         response.widget_info(|| info.clone());
         let hot = enabled && (response.hovered() || response.has_focus());
         if hot {
-            ui.painter().rect_filled(rect, CornerRadius::same(space::ROUND), t.active);
+            ui.painter()
+                .rect_filled(rect, CornerRadius::same(space::ROUND), t.active);
         }
         let color = if enabled { t.text } else { t.text_faint };
         let at = |x: f32| egui::pos2(x, rect.center().y);
         let painter = ui.painter();
         let dim = if hot { t.text } else { t.text_dim };
         let dim = if enabled { dim } else { t.text_faint };
-        painter.text(at(rect.left() + 14.0), Align2::CENTER_CENTER, icon, theme::regular(size::ICON), dim);
-        painter.text(at(rect.left() + 30.0), Align2::LEFT_CENTER, name, theme::regular(size::BODY), color);
+        painter.text(
+            at(rect.left() + 14.0),
+            Align2::CENTER_CENTER,
+            icon,
+            theme::regular(size::ICON),
+            dim,
+        );
+        painter.text(
+            at(rect.left() + 30.0),
+            Align2::LEFT_CENTER,
+            name,
+            theme::regular(size::BODY),
+            color,
+        );
         if let Some(keys) = keys {
             let text = commands::keys_text(ui.ctx(), keys);
-            painter.text(at(rect.right() - 8.0), Align2::RIGHT_CENTER, text, theme::regular(size::SMALL), t.text_faint);
+            painter.text(
+                at(rect.right() - 8.0),
+                Align2::RIGHT_CENTER,
+                text,
+                theme::regular(size::SMALL),
+                t.text_faint,
+            );
         }
         response
     })
@@ -132,7 +153,8 @@ pub fn toolbar(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
         );
     });
     let line = ui.min_rect().bottom();
-    ui.painter().hline(ui.max_rect().x_range(), line, Stroke::new(1.0, t.line));
+    ui.painter()
+        .hline(ui.max_rect().x_range(), line, Stroke::new(1.0, t.line));
 }
 
 /// A search box with a magnifying glass and a cross to empty it.
@@ -147,8 +169,13 @@ pub fn search(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Respons
         let at = Rect::from_center_size(response.rect.right_center() - Vec2::new(12.0, 0.0), Vec2::splat(16.0));
         let clear = ui.interact(at, response.id.with("clear"), Sense::click());
         let color = if clear.hovered() { t.text } else { t.text_faint };
-        ui.painter()
-            .text(at.center(), Align2::CENTER_CENTER, icons::X, theme::regular(size::SMALL), color);
+        ui.painter().text(
+            at.center(),
+            Align2::CENTER_CENTER,
+            icons::X,
+            theme::regular(size::SMALL),
+            color,
+        );
         if clear.clicked() {
             text.clear();
             response.mark_changed();
@@ -178,7 +205,11 @@ pub fn empty(ui: &mut Ui, icon: &str, title: &str, text: &str, add: impl FnOnce(
 /// The one button of a place that stands out.
 pub fn main_button(ui: &mut Ui, icon: &str, text: &str) -> Response {
     let t = theme(ui);
-    let label = if icon.is_empty() { text.to_string() } else { format!("{icon}  {text}") };
+    let label = if icon.is_empty() {
+        text.to_string()
+    } else {
+        format!("{icon}  {text}")
+    };
     let text = RichText::new(label).font(theme::medium(size::BODY)).color(t.on_accent);
     let button = egui::Button::new(text)
         .fill(t.accent)
@@ -190,9 +221,4 @@ pub fn main_button(ui: &mut Ui, icon: &str, text: &str) -> Response {
 /// A button with an icon and a name.
 pub fn button(ui: &mut Ui, icon: &str, text: &str) -> Response {
     ui.add(egui::Button::new(format!("{icon}  {text}")).min_size(Vec2::new(0.0, space::ROW + 2.0)))
-}
-
-/// Text cut with "…" where it doesn't fit; the whole of it on hover.
-pub fn cut_text(ui: &mut Ui, text: impl Into<RichText>) -> Response {
-    ui.add(egui::Label::new(text.into()).truncate())
 }

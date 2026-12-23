@@ -11,7 +11,11 @@ use crate::settings;
 pub const EVERY: f64 = 15.0;
 
 fn file(level: &Path) -> Option<PathBuf> {
-    Some(settings::folder()?.join("recovery").join(settings::key(level) + ".json"))
+    Some(
+        settings::folder()?
+            .join("recovery")
+            .join(settings::key(level) + ".json"),
+    )
 }
 
 /// Keeps `text`, the unsaved state of `level`.

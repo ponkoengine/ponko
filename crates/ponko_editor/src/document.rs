@@ -94,9 +94,7 @@ pub fn words(name: &str) -> String {
             Some(b) => {
                 (c.is_uppercase() && b.is_lowercase())
                     || (c.is_ascii_digit() && b.is_alphabetic())
-                    || (c.is_uppercase()
-                        && b.is_uppercase()
-                        && chars.get(i + 1).is_some_and(|n| n.is_lowercase()))
+                    || (c.is_uppercase() && b.is_uppercase() && chars.get(i + 1).is_some_and(|n| n.is_lowercase()))
             }
             None => false,
         };
@@ -106,7 +104,9 @@ pub fn words(name: &str) -> String {
         if new_word {
             out.push(' ');
         }
-        if out.is_empty() {
+        // The first word, and axes: "Flip X".
+        let alone = new_word && matches!(chars.get(i + 1), None | Some('_'));
+        if out.is_empty() || alone {
             out.extend(c.to_uppercase());
         } else {
             out.push(c);
@@ -115,15 +115,21 @@ pub fn words(name: &str) -> String {
     out
 }
 
+/// Something before and after a step.
+type Change<T> = (T, T);
+
+/// An entity before and after a step; `None` where it isn't there.
+type Touched = (Id, Option<Arc<Entity>>, Option<Arc<Entity>>);
+
 /// One undo step: what the entities it touched were before and after.
 #[derive(Debug, Clone)]
 struct Step {
     serial: u64,
     label: String,
     merge: Option<u64>,
-    entities: Vec<(Id, Option<Arc<Entity>>, Option<Arc<Entity>>)>,
-    order: Option<(Arc<Vec<Id>>, Arc<Vec<Id>>)>,
-    resources: Option<(Map<String, Value>, Map<String, Value>)>,
+    entities: Vec<Touched>,
+    order: Option<Change<Arc<Vec<Id>>>>,
+    resources: Option<Change<Map<String, Value>>>,
 }
 
 /// Who is whose child, in the order they are listed.
@@ -600,29 +606,6 @@ impl Tx<'_> {
     pub fn unlist_child(&mut self, child: Id) {
         self.forget_children(&HashSet::from([child]));
     }
-
-    /// Moves `ids` in the list to right before `before`, or to the end.
-    pub fn reorder(&mut self, ids: &[Id], before: Option<Id>) {
-        let moved: Vec<Id> = self.doc.order.iter().copied().filter(|id| ids.contains(id)).collect();
-        let mut rest: Vec<Id> = self.doc.order.iter().copied().filter(|id| !ids.contains(id)).collect();
-        let at = before.and_then(|before| rest.iter().position(|&id| id == before));
-        let at = at.unwrap_or(rest.len());
-        rest.splice(at..at, moved);
-        if rest != *self.doc.order {
-            self.doc.order = Arc::new(rest);
-        }
-    }
-
-    /// Sets a resource saved with the level; `None` removes it.
-    pub fn set_resource(&mut self, name: &str, value: Option<Value>) {
-        if self.resources.is_none() {
-            self.resources = Some(self.doc.resources.clone());
-        }
-        match value {
-            Some(value) => self.doc.resources.insert(name.to_string(), value),
-            None => self.doc.resources.remove(name),
-        };
-    }
 }
 
 #[cfg(test)]
@@ -634,7 +617,9 @@ mod tests {
     }
 
     fn x(doc: &Document, id: Id) -> f64 {
-        doc.component(id, "Transform2D").unwrap()["position"][0].as_f64().unwrap()
+        doc.component(id, "Transform2D").unwrap()["position"][0]
+            .as_f64()
+            .unwrap()
     }
 
     fn move_to(doc: &mut Document, id: Id, x: f64, merge: Option<u64>) {

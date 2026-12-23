@@ -14,6 +14,7 @@ mod json;
 mod level;
 mod level_view;
 mod log;
+mod logo;
 mod palette;
 mod panels;
 mod project;
@@ -70,7 +71,9 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
             "--shot" => options.shot.get_or_insert_default().file = PathBuf::from(value()?),
             "--size" => {
                 let text = value()?;
-                let size = text.split_once('x').and_then(|(w, h)| Some([w.parse().ok()?, h.parse().ok()?]));
+                let size = text
+                    .split_once('x')
+                    .and_then(|(w, h)| Some([w.parse().ok()?, h.parse().ok()?]));
                 options.shot.get_or_insert_default().size = size.ok_or("--size takes 1600x1000")?;
             }
             "--scale" => {
@@ -130,6 +133,7 @@ fn window(project: Option<PathBuf>, open: Option<String>) -> eframe::Result {
         viewport: egui::ViewportBuilder::default()
             .with_title("Ponko")
             .with_app_id("dev.ponko.editor")
+            .with_icon(logo::window_icon())
             .with_inner_size([1440.0, 900.0])
             .with_min_inner_size([800.0, 520.0]),
         ..Default::default()
@@ -139,23 +143,24 @@ fn window(project: Option<PathBuf>, open: Option<String>) -> eframe::Result {
         setup.device_descriptor = Arc::new(ponko::embed::device_descriptor);
         setup.power_preference = egui_wgpu::wgpu::PowerPreference::HighPerformance;
     }
-    let make = move |cc: &eframe::CreationContext| -> Result<Box<dyn eframe::App>, Box<dyn std::error::Error + Send + Sync>> {
-        let state = cc.wgpu_render_state.as_ref().ok_or("no graphics card to draw with")?;
-        let gpu = Gpu::new(
-            state.adapter.clone(),
-            state.device.clone(),
-            state.queue.clone(),
-            state.renderer.clone(),
-        );
-        let size = egui::vec2(1440.0, 900.0);
-        let mut app = App::new(&cc.egui_ctx, Some(gpu), Settings::load(), size);
-        if let Some(project) = project {
-            app.editor.request(Request::OpenProject(project));
-        }
-        if let Some(open) = open {
-            app.editor.request(Request::Open(open));
-        }
-        Ok(Box::new(Window(app)))
-    };
+    let make =
+        move |cc: &eframe::CreationContext| -> Result<Box<dyn eframe::App>, Box<dyn std::error::Error + Send + Sync>> {
+            let state = cc.wgpu_render_state.as_ref().ok_or("no graphics card to draw with")?;
+            let gpu = Gpu::new(
+                state.adapter.clone(),
+                state.device.clone(),
+                state.queue.clone(),
+                state.renderer.clone(),
+            );
+            let size = egui::vec2(1440.0, 900.0);
+            let mut app = App::new(&cc.egui_ctx, Some(gpu), Settings::load(), size);
+            if let Some(project) = project {
+                app.editor.request(Request::OpenProject(project));
+            }
+            if let Some(open) = open {
+                app.editor.request(Request::Open(open));
+            }
+            Ok(Box::new(Window(app)))
+        };
     eframe::run_native("Ponko", options, Box::new(make))
 }

@@ -31,8 +31,6 @@ pub enum Request {
     Command(&'static str),
     /// Bring the panel with this id to the front, opening it if needed.
     Panel(&'static str),
-    /// Close or open a panel.
-    TogglePanel(&'static str),
     /// Show an asset: a level in a view, others in their editor.
     Open(String),
     OpenProject(PathBuf),
@@ -257,8 +255,13 @@ impl Editor {
     pub fn save_all(&mut self) -> bool {
         let unsaved = self.levels.iter().filter(|l| l.doc.is_dirty());
         let names: Vec<String> = unsaved.map(|l| l.name.clone()).collect();
-        // All of them, even if one fails.
-        names.iter().map(|name| self.save(name)).fold(true, |all, one| all && one)
+        self.save_each(&names)
+    }
+
+    /// Saves all of `names`, even if one fails; whether none did.
+    fn save_each(&mut self, names: &[String]) -> bool {
+        let failed = names.iter().filter(|name| !self.save(name)).count();
+        failed == 0
     }
 
     // Closing ----------------------------------------------------------
@@ -284,13 +287,15 @@ impl Editor {
     /// The names of the unsaved levels the question in
     /// [`leaving`](Self::leaving) is about.
     pub fn leaving_unsaved(&self) -> Vec<String> {
-        self.leaving.as_ref().map_or_else(Vec::new, |what| self.unsaved_in(what))
+        self.leaving
+            .as_ref()
+            .map_or_else(Vec::new, |what| self.unsaved_in(what))
     }
 
     /// The answer to the question: save first, or not.
     pub fn answer_leaving(&mut self, save: bool) {
         let Some(what) = self.leaving.take() else { return };
-        let saved = !save || self.unsaved_in(&what).iter().map(|n| self.save(n)).fold(true, |a, b| a && b);
+        let saved = !save || self.save_each(&self.unsaved_in(&what));
         if saved {
             self.leave_now(&what);
         }
@@ -320,7 +325,9 @@ impl Editor {
                 self.catalog.forget_game();
                 self.thumbnails = Thumbnails::default();
                 let cached = project.root.join("target/ponko-editor/components.json");
-                let list = std::fs::read(cached).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+                let list = std::fs::read(cached)
+                    .ok()
+                    .and_then(|b| serde_json::from_slice::<Value>(&b).ok());
                 if let Some(list) = list {
                     self.catalog.add(&list, true);
                 }
@@ -493,7 +500,8 @@ impl Editor {
     pub fn problems(&self) -> HashMap<Id, String> {
         let stage = self.level().and_then(Level::stage_now);
         let list = stage.into_iter().flat_map(Stage::problems);
-        list.map(|(id, component, why)| (id, format!("{component}: {why}"))).collect()
+        list.map(|(id, component, why)| (id, format!("{component}: {why}")))
+            .collect()
     }
 }
 

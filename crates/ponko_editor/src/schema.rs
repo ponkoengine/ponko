@@ -65,10 +65,6 @@ impl Catalog {
         self.list.values()
     }
 
-    pub fn has_game(&self) -> bool {
-        self.list.values().any(|c| c.from_game)
-    }
-
     /// The value a new component `name` starts with.
     pub fn new_value(&self, name: &str) -> Value {
         // Those that show an asset start with a built-in one, so there is
@@ -193,7 +189,7 @@ mod tests {
         let filled = catalog.filled("Walker", &json!({ "feet": { "left": 5 } }));
         assert_eq!(filled, json!({ "speed": 2.0, "feet": { "left": 5, "right": 1 } }));
         catalog.forget_game();
-        assert!(!catalog.has_game() && catalog.get("Sprite").is_some());
+        assert!(catalog.get("Sprite").is_some());
     }
 
     #[test]
@@ -203,6 +199,9 @@ mod tests {
             "team": { "type": "string", "enum": ["Red", "Blue"] },
             "target": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
         } });
-        assert_eq!(blank(&schema), json!({ "at": [0.0, 0.0], "team": "Red", "target": null }));
+        assert_eq!(
+            blank(&schema),
+            json!({ "at": [0.0, 0.0], "team": "Red", "target": null })
+        );
     }
 }

@@ -5,8 +5,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use eframe::egui::{
-    self, Align, Align2, Color32, CornerRadius, Frame, Id, Layout, Margin, Order, Panel, RichText, Sense, Stroke, Ui,
-    Vec2,
+    self, Align, Align2, CornerRadius, Frame, Id, Layout, Margin, Order, Panel, RichText, Sense, Stroke, Ui, Vec2,
 };
 use egui_dock::DockState;
 
@@ -19,7 +18,7 @@ use crate::settings::Settings;
 use crate::stage::Gpu;
 use crate::theme::{self, size, space, theme};
 use crate::widgets::{self, icon, icon_button};
-use crate::{icons, palette, panels, start};
+use crate::{icons, logo, palette, panels, start};
 
 pub struct App {
     pub editor: Editor,
@@ -126,15 +125,6 @@ impl App {
         match request {
             Request::Command(id) => self.editor.run(id),
             Request::Panel(id) => dock::show(&mut self.dock, Tab::Panel(id.to_string())),
-            Request::TogglePanel(id) => {
-                let tab = Tab::Panel(id.to_string());
-                match self.dock.find_tab(&tab) {
-                    Some(at) => {
-                        self.dock.remove_tab(at);
-                    }
-                    None => dock::show(&mut self.dock, tab),
-                }
-            }
             Request::Open(name) => dock::open_asset(&mut self.editor, &mut self.dock, &name),
             Request::OpenProject(folder) => self.open_project(&folder),
             Request::ResetLayout => {
@@ -151,7 +141,8 @@ impl App {
             }
             Request::Reveal(path) => {
                 if let Err(error) = reveal(&path) {
-                    self.editor.toast(Weight::Error, format!("Can't show the folder: {error}"));
+                    self.editor
+                        .toast(Weight::Error, format!("Can't show the folder: {error}"));
                 }
             }
         }
@@ -182,9 +173,11 @@ impl App {
             let _ = self.editor.load_level(name);
         }
         if open.is_empty() {
-            let levels = self.editor.project.as_ref().map_or_else(Vec::new, |p| {
-                p.of_kind(crate::project::AssetKind::Level)
-            });
+            let levels = self
+                .editor
+                .project
+                .as_ref()
+                .map_or_else(Vec::new, |p| p.of_kind(crate::project::AssetKind::Level));
             let main = levels.iter().find(|n| n.ends_with("main.json")).or(levels.first());
             if let Some(name) = main {
                 dock::open_asset(&mut self.editor, &mut self.dock, name);
@@ -221,7 +214,11 @@ impl App {
 /// Shows `path` in the system's file manager.
 fn reveal(path: &Path) -> std::io::Result<()> {
     use std::process::Command;
-    let folder = if path.is_dir() { path } else { path.parent().unwrap_or(path) };
+    let folder = if path.is_dir() {
+        path
+    } else {
+        path.parent().unwrap_or(path)
+    };
     let mut command = if cfg!(target_os = "macos") {
         let mut open = Command::new("open");
         if path.is_file() {
@@ -248,7 +245,11 @@ fn menus(ui: &mut Ui, editor: &mut Editor) {
     let t = theme(ui);
     for menu in Menu::ALL {
         let label = RichText::new(menu.name()).color(t.text_dim);
-        let button = ui.add(egui::Button::new(label).frame_when_inactive(false).min_size(Vec2::new(0.0, space::ROW)));
+        let button = ui.add(
+            egui::Button::new(label)
+                .frame_when_inactive(false)
+                .min_size(Vec2::new(0.0, space::ROW)),
+        );
         let shown = egui::Popup::menu(&button).show(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             let mut last = None;
@@ -271,7 +272,9 @@ fn menus(ui: &mut Ui, editor: &mut Editor) {
         });
         // With one menu open, going over another opens that one.
         if shown.is_none() && button.hovered() && egui::Popup::is_any_open(ui.ctx()) {
-            let open = Menu::ALL.iter().any(|m| ui.data(|d| d.get_temp::<bool>(menu_id(*m)).unwrap_or(false)));
+            let open = Menu::ALL
+                .iter()
+                .any(|m| ui.data(|d| d.get_temp::<bool>(menu_id(*m)).unwrap_or(false)));
             if open {
                 egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&button));
             }
@@ -288,30 +291,42 @@ fn menu_id(menu: Menu) -> Id {
 fn top_bar(ui: &mut Ui, editor: &mut Editor) {
     let t = theme(ui);
     let frame = Frame::new().fill(t.base).inner_margin(Margin::symmetric(10, 0));
-    Panel::top("top").exact_size(space::TOP_BAR).frame(frame).show_separator_line(false).show(ui, |ui| {
-        let bar = ui.max_rect();
-        ui.horizontal_centered(|ui| {
-            ui.spacing_mut().item_spacing.x = space::XS;
-            logo(ui, 20.0);
-            ui.add_space(space::S);
-            menus(ui, editor);
+    Panel::top("top")
+        .exact_size(space::TOP_BAR)
+        .frame(frame)
+        .show_separator_line(false)
+        .show(ui, |ui| {
+            let bar = ui.max_rect();
+            ui.horizontal_centered(|ui| {
+                ui.spacing_mut().item_spacing.x = space::XS;
+                logo::show(ui, 26.0);
+                ui.add_space(space::S);
+                menus(ui, editor);
+            });
+            // In the middle of the window, whatever is on its sides.
+            let id = Id::unique("play buttons");
+            let width = ui.data(|d| d.get_temp(id)).unwrap_or(90.0);
+            let middle = egui::Rect::from_center_size(bar.center(), Vec2::new(width, 30.0));
+            let layout = Layout::left_to_right(Align::Center);
+            let mut center = ui.new_child(egui::UiBuilder::new().max_rect(middle).layout(layout));
+            play_buttons(&mut center, editor);
+            let used = center.min_rect().width();
+            if (used - width).abs() > 0.5 {
+                // How wide they are is known now, for the next frame.
+                ui.data_mut(|d| d.insert_temp(id, used));
+                ui.ctx().request_repaint();
+            }
+            let side = egui::Rect::from_min_max(egui::pos2(middle.right() + 8.0, bar.top()), bar.max);
+            let layout = Layout::right_to_left(Align::Center);
+            let mut right = ui.new_child(egui::UiBuilder::new().max_rect(side).layout(layout));
+            right.spacing_mut().item_spacing.x = space::S;
+            let dark = t.mode == theme::Mode::Dark;
+            let look = if dark { icons::SUN } else { icons::MOON };
+            if icon_button(&mut right, look, false, "Switch between dark and light").clicked() {
+                editor.request(Request::Command("view.theme"));
+            }
+            finder(&mut right, editor);
         });
-        // In the middle of the window, whatever is on its sides.
-        let middle = egui::Rect::from_center_size(bar.center(), Vec2::new(230.0, 30.0));
-        let layout = Layout::left_to_right(Align::Center).with_main_align(Align::Center);
-        let mut center = ui.new_child(egui::UiBuilder::new().max_rect(middle).layout(layout));
-        play_buttons(&mut center, editor);
-        let side = egui::Rect::from_min_max(egui::pos2(middle.right() + 8.0, bar.top()), bar.max);
-        let layout = Layout::right_to_left(Align::Center);
-        let mut right = ui.new_child(egui::UiBuilder::new().max_rect(side).layout(layout));
-        right.spacing_mut().item_spacing.x = space::S;
-        let dark = t.mode == theme::Mode::Dark;
-        let look = if dark { icons::SUN } else { icons::MOON };
-        if icon_button(&mut right, look, false, "Switch between dark and light").clicked() {
-            editor.request(Request::Command("view.theme"));
-        }
-        finder(&mut right, editor);
-    });
 }
 
 /// The box that opens the palette.
@@ -326,41 +341,33 @@ fn finder(ui: &mut Ui, editor: &mut Editor) {
     response.widget_info(|| info.clone());
     let line = if response.hovered() { t.active } else { t.line };
     let round = CornerRadius::same(space::ROUND);
-    ui.painter().rect(rect, round, t.panel, Stroke::new(1.0, line), egui::StrokeKind::Inside);
+    ui.painter()
+        .rect(rect, round, t.panel, Stroke::new(1.0, line), egui::StrokeKind::Inside);
     let at = |x: f32| egui::pos2(x, rect.center().y);
     let small = theme::regular(size::SMALL);
     let icon_font = theme::regular(size::BODY);
-    ui.painter()
-        .text(at(rect.left() + 14.0), Align2::CENTER_CENTER, icons::MAGNIFYING_GLASS, icon_font, t.text_faint);
-    ui.painter()
-        .text(at(rect.left() + 26.0), Align2::LEFT_CENTER, "Find anything", small.clone(), t.text_faint);
+    ui.painter().text(
+        at(rect.left() + 14.0),
+        Align2::CENTER_CENTER,
+        icons::MAGNIFYING_GLASS,
+        icon_font,
+        t.text_faint,
+    );
+    ui.painter().text(
+        at(rect.left() + 26.0),
+        Align2::LEFT_CENTER,
+        "Find anything",
+        small.clone(),
+        t.text_faint,
+    );
     if let Some(keys) = commands::find("palette.open").and_then(|c| c.keys) {
         let text = commands::keys_text(ui.ctx(), &keys);
-        ui.painter().text(at(rect.right() - 8.0), Align2::RIGHT_CENTER, text, small, t.text_faint);
+        ui.painter()
+            .text(at(rect.right() - 8.0), Align2::RIGHT_CENTER, text, small, t.text_faint);
     }
     if response.clicked() {
         editor.request(Request::Command("palette.open"));
     }
-}
-
-/// The crab's stand-in: three rounded bars in the accent colour.
-pub fn logo(ui: &mut Ui, side: f32) {
-    let t = theme(ui);
-    let (rect, _) = ui.allocate_exact_size(Vec2::splat(side), Sense::hover());
-    let round = CornerRadius::same((side * 0.28) as u8);
-    ui.painter().rect_filled(rect, round, t.accent);
-    let part = |x: f32, y: f32| rect.min + Vec2::new(x, y) * side;
-    let eye = side * 0.09;
-    ui.painter().circle_filled(part(0.34, 0.42), eye, t.on_accent);
-    ui.painter().circle_filled(part(0.66, 0.42), eye, t.on_accent);
-    let mouth = Stroke::new(side * 0.075, t.on_accent);
-    let smile: Vec<egui::Pos2> = (0..=8)
-        .map(|i| {
-            let x = i as f32 / 8.0;
-            part(0.34 + 0.32 * x, 0.62 + 0.09 * (x * std::f32::consts::PI).sin())
-        })
-        .collect();
-    ui.painter().add(egui::Shape::line(smile, mouth));
 }
 
 fn play_buttons(ui: &mut Ui, editor: &mut Editor) {
@@ -370,8 +377,14 @@ fn play_buttons(ui: &mut Ui, editor: &mut Editor) {
         State::Idle => {
             let hint = commands::find("play.start").map_or_else(String::new, |c| widgets::hint(ui.ctx(), c));
             let label = RichText::new(format!("{}  Play", icons::PLAY)).font(theme::medium(size::BODY));
-            let button = egui::Button::new(label.color(t.on_accent)).fill(t.accent).stroke(Stroke::NONE);
-            if ui.add(button.min_size(Vec2::new(86.0, 26.0))).on_hover_text(hint).clicked() {
+            let button = egui::Button::new(label.color(t.on_accent))
+                .fill(t.accent)
+                .stroke(Stroke::NONE);
+            if ui
+                .add(button.min_size(Vec2::new(86.0, 26.0)))
+                .on_hover_text(hint)
+                .clicked()
+            {
                 editor.request(Request::Command("play.start"));
             }
         }
@@ -398,54 +411,60 @@ fn play_buttons(ui: &mut Ui, editor: &mut Editor) {
 fn status_bar(ui: &mut Ui, editor: &mut Editor) {
     let t = theme(ui);
     let frame = Frame::new().fill(t.base).inner_margin(Margin::symmetric(12, 0));
-    Panel::bottom("status").exact_size(24.0).frame(frame).show_separator_line(false).show(ui, |ui| {
-        ui.horizontal_centered(|ui| {
-            ui.spacing_mut().item_spacing.x = space::L;
-            let small = |text: String| RichText::new(text).size(size::SMALL).color(t.text_dim);
-            if let Some(text) = editor.build_text() {
-                ui.add(egui::Spinner::new().size(11.0).color(t.accent));
-                let seconds = editor.runner.elapsed().as_secs();
-                ui.label(small(format!("{text}  {seconds} s")));
-            } else if let Some(game) = editor.runner.game() {
-                let mut parts = vec![if game.paused { "Paused" } else { "Running" }.to_string()];
-                parts.extend(game.fps.map(|fps| format!("{fps:.0} fps")));
-                if game.connected {
-                    parts.push(format!("{} entities", game.entities));
-                    parts.push(format!("tick {}", game.tick));
-                }
-                ui.label(RichText::new("●").size(9.0).color(if game.paused { t.warn } else { t.ok }));
-                ui.label(small(parts.join("  ·  ")));
-            } else if let Some(project) = &editor.project {
-                ui.label(small(format!("{}  {}", icons::FOLDER, project.name)));
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+    Panel::bottom("status")
+        .exact_size(24.0)
+        .frame(frame)
+        .show_separator_line(false)
+        .show(ui, |ui| {
+            ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = space::L;
-                let (errors, warnings) = (editor.log.count(Weight::Error), editor.log.count(Weight::Warn));
-                for (count, icon, color) in [
-                    (warnings, icons::WARNING, t.warn),
-                    (errors, icons::X_CIRCLE, t.error),
-                ] {
-                    if count > 0 {
-                        let text = RichText::new(format!("{icon} {count}")).size(size::SMALL).color(color);
-                        if ui.add(egui::Label::new(text).sense(Sense::click())).clicked() {
-                            editor.request(Request::Panel("log"));
+                let small = |text: String| RichText::new(text).size(size::SMALL).color(t.text_dim);
+                if let Some(text) = editor.build_text() {
+                    ui.add(egui::Spinner::new().size(11.0).color(t.accent));
+                    let seconds = editor.runner.elapsed().as_secs();
+                    ui.label(small(format!("{text}  {seconds} s")));
+                } else if let Some(game) = editor.runner.game() {
+                    let mut parts = vec![if game.paused { "Paused" } else { "Running" }.to_string()];
+                    parts.extend(game.fps.map(|fps| format!("{fps:.0} fps")));
+                    if game.connected {
+                        parts.push(format!("{} entities", game.entities));
+                        parts.push(format!("tick {}", game.tick));
+                    }
+                    ui.label(
+                        RichText::new("●")
+                            .size(9.0)
+                            .color(if game.paused { t.warn } else { t.ok }),
+                    );
+                    ui.label(small(parts.join("  ·  ")));
+                } else if let Some(project) = &editor.project {
+                    ui.label(small(format!("{}  {}", icons::FOLDER, project.name)));
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = space::L;
+                    let (errors, warnings) = (editor.log.count(Weight::Error), editor.log.count(Weight::Warn));
+                    for (count, icon, color) in [(warnings, icons::WARNING, t.warn), (errors, icons::X_CIRCLE, t.error)]
+                    {
+                        if count > 0 {
+                            let text = RichText::new(format!("{icon} {count}")).size(size::SMALL).color(color);
+                            if ui.add(egui::Label::new(text).sense(Sense::click())).clicked() {
+                                editor.request(Request::Panel("log"));
+                            }
                         }
                     }
-                }
-                if let Some(level) = editor.level() {
-                    let count = level.doc.len();
-                    let what = if count == 1 { "entity" } else { "entities" };
-                    ui.label(small(format!("{count} {what}")));
-                    if level.selection.len() > 1 {
-                        ui.label(small(format!("{} selected", level.selection.len())));
+                    if let Some(level) = editor.level() {
+                        let count = level.doc.len();
+                        let what = if count == 1 { "entity" } else { "entities" };
+                        ui.label(small(format!("{count} {what}")));
+                        if level.selection.len() > 1 {
+                            ui.label(small(format!("{} selected", level.selection.len())));
+                        }
+                        if let Some((done, all)) = level.stage_now().and_then(crate::stage::Stage::progress) {
+                            ui.label(small(format!("Loading {done} of {all} assets")));
+                        }
                     }
-                    if let Some((done, all)) = level.stage_now().and_then(crate::stage::Stage::progress) {
-                        ui.label(small(format!("Loading {done} of {all} assets")));
-                    }
-                }
+                });
             });
         });
-    });
 }
 
 /// The question whether to save, as a bar under the top.
@@ -462,23 +481,26 @@ fn question(ui: &mut Ui, editor: &mut Editor) {
         Leaving::Project | Leaving::Level(_) => "Close",
     };
     let frame = Frame::new().fill(t.selected).inner_margin(Margin::symmetric(14, 8));
-    Panel::top("question").frame(frame).show_separator_line(false).show(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.label(icon(icons::WARNING_CIRCLE).color(t.accent));
-            ui.label(text);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if widgets::main_button(ui, "", &format!("Save and {}", leave.to_lowercase())).clicked() {
-                    editor.answer_leaving(true);
-                }
-                if ui.button(format!("{leave} without saving")).clicked() {
-                    editor.answer_leaving(false);
-                }
-                if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                    editor.leaving = None;
-                }
+    Panel::top("question")
+        .frame(frame)
+        .show_separator_line(false)
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(icon(icons::WARNING_CIRCLE).color(t.accent));
+                ui.label(text);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if widgets::main_button(ui, "", &format!("Save and {}", leave.to_lowercase())).clicked() {
+                        editor.answer_leaving(true);
+                    }
+                    if ui.button(format!("{leave} without saving")).clicked() {
+                        editor.answer_leaving(false);
+                    }
+                    if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                        editor.leaving = None;
+                    }
+                });
             });
         });
-    });
 }
 
 fn toasts(ctx: &egui::Context, editor: &mut Editor) {
@@ -526,9 +548,4 @@ fn toasts(ctx: &egui::Context, editor: &mut Editor) {
 /// The colour behind everything, before the first frame.
 pub fn clear_color(ctx: &egui::Context) -> [f32; 4] {
     egui::Rgba::from(theme::of(ctx).base).to_array()
-}
-
-/// A colour with less weight.
-pub fn faded(color: Color32, by: f32) -> Color32 {
-    color.gamma_multiply(by)
 }

@@ -36,7 +36,9 @@ pub fn under(view: &mut View, at: Vec2) -> Vec<Id> {
             if ray_sphere(&ray, center, radius).is_none() {
                 continue;
             }
-            let Some(place) = transform::world_3d(view.doc, id) else { continue };
+            let Some(place) = transform::world_3d(view.doc, id) else {
+                continue;
+            };
             let shape = view.stage.shape(view.doc, id);
             if let Some(distance) = shape.and_then(|shape| shape.hit(&place, ray.from, ray.dir)) {
                 hits.push((distance, i, id));
@@ -49,7 +51,9 @@ pub fn under(view: &mut View, at: Vec2) -> Vec<Id> {
             if view.hidden.contains(&id) {
                 continue;
             }
-            let Some(quad) = view.stage.quad_2d(view.doc, id) else { continue };
+            let Some(quad) = view.stage.quad_2d(view.doc, id) else {
+                continue;
+            };
             if inside(&quad, world) {
                 let z = view.doc.component(id, "Sprite").and_then(|s| s.get("z")?.as_f64());
                 // Of the same height, the later one is drawn on top.

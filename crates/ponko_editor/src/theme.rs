@@ -156,7 +156,6 @@ pub mod size {
     pub const SMALL: f32 = 11.5;
     pub const BODY: f32 = 13.0;
     pub const TITLE: f32 = 16.0;
-    pub const DISPLAY: f32 = 30.0;
     pub const ICON: f32 = 15.0;
 }
 

@@ -60,7 +60,11 @@ impl Panel for LogPanel {
                 let on = self.least == Some(level);
                 let text = RichText::new(format!("{icon} {count}")).color(color);
                 let button = egui::Button::selectable(on, text).min_size(Vec2::new(0.0, space::ROW));
-                let hint = if level == Level::Error { "Only errors" } else { "Warnings and errors" };
+                let hint = if level == Level::Error {
+                    "Only errors"
+                } else {
+                    "Warnings and errors"
+                };
                 if ui.add(button).on_hover_text(hint).clicked() {
                     self.least = (!on).then_some(level);
                 }
@@ -71,7 +75,11 @@ impl Panel for LogPanel {
                 }
                 if widgets::icon_button(ui, icons::COPY, false, "Copy everything shown").clicked() {
                     let lines = editor.log.lines();
-                    let text: Vec<&str> = self.rows.iter().filter_map(|&i| Some(lines.get(i)?.text.as_str())).collect();
+                    let text: Vec<&str> = self
+                        .rows
+                        .iter()
+                        .filter_map(|&i| Some(lines.get(i)?.text.as_str()))
+                        .collect();
                     ui.ctx().copy_text(text.join("\n"));
                 }
             });
@@ -85,41 +93,57 @@ impl Panel for LogPanel {
         let mut open = None;
         let row = 19.0;
         ui.spacing_mut().item_spacing.y = 0.0;
-        ScrollArea::both().auto_shrink(false).stick_to_bottom(true).show_rows(ui, row, self.rows.len(), |ui, range| {
-            for i in range {
-                let Some(line) = self.rows.get(i).and_then(|&i| editor.log.lines().get(i)) else {
-                    continue;
-                };
-                let color = match (line.level, line.source) {
-                    (Level::Error, _) => t.error,
-                    (Level::Warn, _) => t.warn,
-                    (Level::Info, Source::Build) => t.text_faint,
-                    (Level::Info, _) => t.text,
-                };
-                let font = theme::mono(size::SMALL + 0.5);
-                let text = line.text.replace('\t', "    ");
-                let galley = ui.painter().layout_no_wrap(text, font, color);
-                let width = (galley.size().x + 40.0).max(ui.available_width());
-                let sense = if line.place.is_some() { Sense::click() } else { Sense::hover() };
-                let (rect, response) = ui.allocate_exact_size(Vec2::new(width, row), sense);
-                if line.place.is_some() && response.hovered() {
-                    ui.painter().rect_filled(rect, 0.0, t.hover);
+        ScrollArea::both()
+            .auto_shrink(false)
+            .stick_to_bottom(true)
+            .show_rows(ui, row, self.rows.len(), |ui, range| {
+                for i in range {
+                    let Some(line) = self.rows.get(i).and_then(|&i| editor.log.lines().get(i)) else {
+                        continue;
+                    };
+                    let color = match (line.level, line.source) {
+                        (Level::Error, _) => t.error,
+                        (Level::Warn, _) => t.warn,
+                        (Level::Info, Source::Build) => t.text_faint,
+                        (Level::Info, _) => t.text,
+                    };
+                    let font = theme::mono(size::SMALL + 0.5);
+                    let text = line.text.replace('\t', "    ");
+                    let galley = ui.painter().layout_no_wrap(text, font, color);
+                    let width = (galley.size().x + 40.0).max(ui.available_width());
+                    let sense = if line.place.is_some() {
+                        Sense::click()
+                    } else {
+                        Sense::hover()
+                    };
+                    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, row), sense);
+                    if line.place.is_some() && response.hovered() {
+                        ui.painter().rect_filled(rect, 0.0, t.hover);
+                    }
+                    if line.level > Level::Info && !line.text.starts_with([' ', '\t']) {
+                        let icon = if line.level == Level::Error {
+                            icons::X_CIRCLE
+                        } else {
+                            icons::WARNING
+                        };
+                        let at = rect.left_center() + Vec2::new(12.0, 0.0);
+                        ui.painter().text(
+                            at,
+                            egui::Align2::CENTER_CENTER,
+                            icon,
+                            theme::regular(size::SMALL),
+                            color,
+                        );
+                    }
+                    let y = rect.center().y - galley.size().y / 2.0;
+                    ui.painter().galley(egui::pos2(rect.left() + 24.0, y), galley, color);
+                    if let Some((file, _)) = &line.place
+                        && response.on_hover_text("Show this file in its folder").clicked()
+                    {
+                        open = Some(file.clone());
+                    }
                 }
-                if line.level > Level::Info && !line.text.starts_with([' ', '\t']) {
-                    let icon = if line.level == Level::Error { icons::X_CIRCLE } else { icons::WARNING };
-                    let at = rect.left_center() + Vec2::new(12.0, 0.0);
-                    ui.painter()
-                        .text(at, egui::Align2::CENTER_CENTER, icon, theme::regular(size::SMALL), color);
-                }
-                let y = rect.center().y - galley.size().y / 2.0;
-                ui.painter().galley(egui::pos2(rect.left() + 24.0, y), galley, color);
-                if let Some((file, _)) = &line.place
-                    && response.on_hover_text("Show this file in its folder").clicked()
-                {
-                    open = Some(file.clone());
-                }
-            }
-        });
+            });
         if let Some(file) = open
             && let Some(project) = &editor.project
         {

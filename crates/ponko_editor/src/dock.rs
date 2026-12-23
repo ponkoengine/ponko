@@ -41,7 +41,9 @@ pub struct Open {
 /// inspector right, files and log below, the levels in the middle.
 pub fn first_layout(size: egui::Vec2) -> DockState<Tab> {
     let tabs = |place: Place| -> Vec<Tab> {
-        let list = panels::all().into_iter().filter(|p| p.place == place && p.open_by_default);
+        let list = panels::all()
+            .into_iter()
+            .filter(|p| p.place == place && p.open_by_default);
         list.map(|p| Tab::Panel(p.id.to_string())).collect()
     };
     let part = |points: f32, of: f32| (points / of.max(1.0)).clamp(0.12, 0.45);
@@ -99,7 +101,10 @@ pub fn show(dock: &mut DockState<Tab>, tab: Tab) {
 /// Shows the asset called `name` in its editor.
 pub fn open_asset(editor: &mut Editor, dock: &mut DockState<Tab>, name: &str) {
     let level = editor.project.as_ref().is_some_and(|project| {
-        project.assets.iter().any(|a| a.name == name && a.kind == AssetKind::Level)
+        project
+            .assets
+            .iter()
+            .any(|a| a.name == name && a.kind == AssetKind::Level)
     });
     if level {
         match editor.load_level(name) {

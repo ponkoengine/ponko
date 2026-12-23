@@ -45,8 +45,20 @@ pub fn parts(schema: &Value, value: &Value) -> Vec<(String, Value)> {
 /// What people look for first comes first; the rest by name.
 fn order(name: &str) -> usize {
     const FIRST: [&str; 14] = [
-        "texture", "mesh", "path", "kind", "shape", "color", "position", "rotation", "scale", "size", "intensity", "range",
-        "speed", "radius",
+        "texture",
+        "mesh",
+        "path",
+        "kind",
+        "shape",
+        "color",
+        "position",
+        "rotation",
+        "scale",
+        "size",
+        "intensity",
+        "range",
+        "speed",
+        "radius",
     ];
     FIRST.iter().position(|first| *first == name).unwrap_or(FIRST.len())
 }
@@ -81,40 +93,43 @@ fn list(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     let count = value.as_array().map_or(0, Vec::len);
     let title = format!("{}  ({count})", words(field.name()));
     let title = RichText::new(title).color(t.text_dim).size(size::BODY);
-    let shown = CollapsingHeader::new(title).id_salt("list").default_open(count <= 8).show(ui, |ui| {
-        let mut changed = false;
-        let mut gone = None;
-        if let Value::Array(items) = value {
-            for (i, item) in items.iter_mut().enumerate().take(200) {
-                let schema = match field.schema["prefixItems"].get(i) {
-                    Some(schema) => schema.clone(),
-                    None if field.schema["items"].is_object() => field.schema["items"].clone(),
-                    None => guess(item),
-                };
-                ui.horizontal_top(|ui| {
-                    if widgets::icon_button(ui, icons::MINUS, false, "Take out").clicked() {
-                        gone = Some(i);
-                    }
-                    ui.vertical(|ui| {
-                        changed |= show_field(ui, &mut field.part(&(i + 1).to_string(), &schema), item, false);
+    let shown = CollapsingHeader::new(title)
+        .id_salt("list")
+        .default_open(count <= 8)
+        .show(ui, |ui| {
+            let mut changed = false;
+            let mut gone = None;
+            if let Value::Array(items) = value {
+                for (i, item) in items.iter_mut().enumerate().take(200) {
+                    let schema = match field.schema["prefixItems"].get(i) {
+                        Some(schema) => schema.clone(),
+                        None if field.schema["items"].is_object() => field.schema["items"].clone(),
+                        None => guess(item),
+                    };
+                    ui.horizontal_top(|ui| {
+                        if widgets::icon_button(ui, icons::MINUS, false, "Take out").clicked() {
+                            gone = Some(i);
+                        }
+                        ui.vertical(|ui| {
+                            changed |= show_field(ui, &mut field.part(&(i + 1).to_string(), &schema), item, false);
+                        });
                     });
-                });
+                }
+                if let Some(i) = gone {
+                    items.remove(i);
+                    changed = true;
+                }
             }
-            if let Some(i) = gone {
-                items.remove(i);
+            if widgets::button(ui, icons::PLUS, "Add").clicked() {
+                let last = value.as_array().and_then(|a| a.last()).cloned();
+                let new = last.unwrap_or_else(|| blank(&field.schema["items"]));
+                match value {
+                    Value::Array(items) => items.push(new),
+                    _ => *value = Value::Array(vec![new]),
+                }
                 changed = true;
             }
-        }
-        if widgets::button(ui, icons::PLUS, "Add").clicked() {
-            let last = value.as_array().and_then(|a| a.last()).cloned();
-            let new = last.unwrap_or_else(|| blank(&field.schema["items"]));
-            match value {
-                Value::Array(items) => items.push(new),
-                _ => *value = Value::Array(vec![new]),
-            }
-            changed = true;
-        }
-        changed
-    });
+            changed
+        });
     shown.body_returned.unwrap_or(false)
 }

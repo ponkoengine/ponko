@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use eframe::egui;
 use egui_wgpu::wgpu;
+use ponko::anim::Skeleton;
 use ponko::assets::{AssetGroup, AssetSource, GroupId, GroupState};
 use ponko::embed::{self, Embedded};
 use ponko::prelude::*;
@@ -58,8 +59,9 @@ impl AssetSource for Folder {
         self.path(name).ok()?.metadata().ok().map(|m| m.len())
     }
 
-    fn read(&self, name: &str) -> std::io::Result<Vec<u8>> {
-        std::fs::read(self.path(name)?)
+    fn read(&self, name: &str) -> Result<Vec<u8>, ponko::error::Error> {
+        let bytes = self.path(name).and_then(std::fs::read);
+        bytes.map_err(|e| ponko::error::Error::from(e).with_path(name))
     }
 }
 
@@ -67,9 +69,9 @@ impl Folder {
     /// Names stay inside the folder, whatever a level file says.
     fn path(&self, name: &str) -> std::io::Result<PathBuf> {
         let rel = Path::new(name);
-        let inside = rel.components().all(|part| {
-            matches!(part, std::path::Component::Normal(_) | std::path::Component::CurDir)
-        });
+        let inside = rel
+            .components()
+            .all(|part| matches!(part, std::path::Component::Normal(_) | std::path::Component::CurDir));
         if inside && !name.contains(':') {
             Ok(self.0.join(rel))
         } else {
@@ -191,18 +193,6 @@ impl Stage {
         (done < self.loading.len()).then_some((done, self.loading.len()))
     }
 
-    /// Reads assets again: `names` changed on disk, or appeared.
-    pub fn assets_changed(&mut self) {
-        // Those that failed may be there now.
-        let failed: HashSet<Id> = self.problems.keys().map(|(id, _)| *id).collect();
-        self.problems.clear();
-        self.shapes.retain(|_, shape| shape.is_some());
-        for id in failed {
-            self.applied.remove(&id);
-            self.waiting.insert(id);
-        }
-    }
-
     /// Brings the world up to date with `doc`, leaving out `hidden`.
     pub fn sync(&mut self, doc: &mut Document, hidden: &HashSet<Id>) {
         let changed = doc.take_changes();
@@ -268,9 +258,24 @@ impl Stage {
             let mut named = serde_json::Map::new();
             named.insert(name.clone(), value.clone());
             let loaded = ctx.load_scene_assets(&Value::Object(named)).map_err(|e| e.to_string());
-            let set = |ctx: &mut Ctx| ctx.world.set_json(entity, name, value.clone()).map_err(|e| e.to_string());
+            let set = |ctx: &mut Ctx| {
+                ctx.world
+                    .set_json(entity, name, value.clone())
+                    .map_err(|e| e.to_string())
+            };
             if let Err(why) = loaded.and_then(|()| set(ctx)) {
                 self.problems.insert((id, name.clone()), why);
+            } else if name == "Model" {
+                // A game poses its figures by itself; here they stand still.
+                let mesh = value.get("mesh").and_then(Value::as_str);
+                match mesh.and_then(|mesh| ctx.gfx.try_load_skeleton(mesh).ok()) {
+                    Some(skeleton) => {
+                        ctx.world.insert(entity, skeleton);
+                    }
+                    None => {
+                        ctx.world.remove::<Skeleton>(entity);
+                    }
+                }
             }
         }
         if now.is_some() {
@@ -350,6 +355,12 @@ impl Stage {
         let ctx = self.game.ctx();
         ctx.gfx.clear(look.background);
         camera.apply(ctx);
+        // With lamps in a 2D level, what they don't reach would be black.
+        let lamps = ctx.world.query::<&d2::PointLight>().count()
+            + ctx.world.query::<&d2::SpotLight>().count()
+            + ctx.world.query::<&d2::DirectionalLight>().count();
+        let ambient = (lamps > 0).then_some(Color::rgb(0.45, 0.45, 0.5));
+        ctx.gfx.set_ambient_light2d(ambient);
         if camera.kind == Kind::Solid && look.grid {
             grid_3d(ctx, camera, look);
         }
@@ -409,7 +420,14 @@ impl Stage {
         if let Some(known) = self.shapes.get(name) {
             return known.clone();
         }
-        let data = self.game.ctx().gfx.try_load_mesh_data(name).ok();
+        let gfx = &mut self.game.ctx().gfx;
+        if let Ok(skeleton) = gfx.try_load_skeleton(name) {
+            // Its corners are placed by its joints: a box around these.
+            let shape = figure(&skeleton).map(Arc::new);
+            self.shapes.insert(name.to_string(), shape.clone());
+            return shape;
+        }
+        let data = gfx.try_load_mesh_data(name).ok();
         let shape = data.filter(|d| !d.positions.is_empty()).map(|data| {
             let min = data.positions.iter().copied().fold(Vec3::INFINITY, Vec3::min);
             let max = data.positions.iter().copied().fold(Vec3::NEG_INFINITY, Vec3::max);
@@ -422,16 +440,47 @@ impl Stage {
     /// The sphere around what `id` draws in 3D: center and radius.
     pub fn sphere(&mut self, doc: &Document, id: Id) -> Option<(Vec3, f32)> {
         let at = transform::world_3d(doc, id)?;
+        let placed = |center: Vec3, radius: f32| {
+            (
+                at.matrix().transform_point3(center),
+                radius * at.scale.abs().max_element(),
+            )
+        };
         let name = doc.component(id, "Model")?.get("mesh")?.as_str()?;
         let key = (AssetKind::Mesh, name.to_string());
         if !matches!(self.loading.get(&key), Some(Loading::Done)) {
             return None;
         }
         let gfx = &mut self.game.ctx().gfx;
+        if gfx.try_load_skeleton(name).is_ok() {
+            let shape = self.shape(doc, id)?;
+            return Some(placed(
+                (shape.min + shape.max) / 2.0,
+                (shape.max - shape.min).length() / 2.0,
+            ));
+        }
         let mesh = gfx.try_load_mesh(name).ok()?;
         let (center, radius) = gfx.mesh_bounds(mesh)?;
-        Some((at.matrix().transform_point3(center), radius * at.scale.abs().max_element()))
+        Some(placed(center, radius))
     }
+}
+
+/// A box around a figure at rest, from where its joints are.
+fn figure(skeleton: &Skeleton) -> Option<Shape> {
+    let joints = 0..skeleton.joints().len();
+    let points: Vec<Vec3> = joints
+        .map(|i| skeleton.joint_matrix(i).transform_point3(Vec3::ZERO))
+        .collect();
+    let min = points.iter().copied().reduce(Vec3::min)?;
+    let max = points.iter().copied().reduce(Vec3::max)?;
+    // Skin and clothes are around the joints.
+    let skin = Vec3::splat((max - min).max_element() * 0.08);
+    let (min, max) = (min - skin, max + skin);
+    let mut data = MeshData::cube(1.0);
+    for point in &mut data.positions {
+        *point = min + (*point + Vec3::splat(0.5)) * (max - min);
+    }
+    Some(Shape { min, max, data })
 }
 
 impl Drop for Stage {
@@ -449,8 +498,8 @@ impl Shape {
         let (from, dir) = (to_local.transform_point3(from), to_local.transform_vector3(dir));
         let corner = |i: u32| self.data.positions.get(i as usize).copied();
         let mut best: Option<f32> = None;
-        for face in self.data.indices.chunks_exact(3) {
-            let (Some(a), Some(b), Some(c)) = (corner(face[0]), corner(face[1]), corner(face[2])) else {
+        for face in self.data.indices.as_chunks::<3>().0 {
+            let [Some(a), Some(b), Some(c)] = face.map(corner) else {
                 continue;
             };
             if let Some(t) = ray_triangle(from, dir, a, b, c)
@@ -534,10 +583,18 @@ fn grid_3d(ctx: &mut Ctx, camera: &Camera, look: &Look) {
     }
     let axis = |c: Color| Color::rgba(c.r, c.g, c.b, 0.8);
     ctx.debug
-        .line(vec3(center.x - reach, 0.0, 0.0), vec3(center.x + reach, 0.0, 0.0), axis(look.axes[0]))
+        .line(
+            vec3(center.x - reach, 0.0, 0.0),
+            vec3(center.x + reach, 0.0, 0.0),
+            axis(look.axes[0]),
+        )
         .depth_tested();
     ctx.debug
-        .line(vec3(0.0, 0.0, center.z - reach), vec3(0.0, 0.0, center.z + reach), axis(look.axes[2]))
+        .line(
+            vec3(0.0, 0.0, center.z - reach),
+            vec3(0.0, 0.0, center.z + reach),
+            axis(look.axes[2]),
+        )
         .depth_tested();
 }
 

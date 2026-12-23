@@ -63,7 +63,12 @@ const STEP: f32 = 14.0;
 impl Hierarchy {
     fn list(&mut self, level: &Level) {
         let doc = &level.doc;
-        let now = (level.name.clone(), doc.revision(), self.search.to_lowercase(), self.folds);
+        let now = (
+            level.name.clone(),
+            doc.revision(),
+            self.search.to_lowercase(),
+            self.folds,
+        );
         if self.made.as_ref() == Some(&now) {
             return;
         }
@@ -181,7 +186,9 @@ impl Panel for Hierarchy {
             widgets::search(ui, &mut self.search, "Search", width);
         });
         let problems = editor.problems();
-        let Some(mut level) = editor.take_level(&name) else { return };
+        let Some(mut level) = editor.take_level(&name) else {
+            return;
+        };
         self.list(&level);
         let body = ui.available_rect_before_wrap();
         let over = ui.rect_contains_pointer(body);
@@ -190,13 +197,25 @@ impl Panel for Hierarchy {
         }
         let mut dropped: Option<(Vec<Id>, Option<Id>)> = None;
         if level.doc.is_empty() {
-            widgets::empty(ui, icons::SHAPES, "An empty level", "Add something, or drag a file into the view.", |ui| {
-                if widgets::button(ui, icons::PLUS, "Add entity").clicked() {
-                    editor.request(Request::Command("entity.add"));
-                }
-            });
+            widgets::empty(
+                ui,
+                icons::SHAPES,
+                "An empty level",
+                "Add something, or drag a file into the view.",
+                |ui| {
+                    if widgets::button(ui, icons::PLUS, "Add entity").clicked() {
+                        editor.request(Request::Command("entity.add"));
+                    }
+                },
+            );
         } else if self.rows.is_empty() {
-            widgets::empty(ui, icons::MAGNIFYING_GLASS, "Nothing found", "No entity has this name or component.", |_| {});
+            widgets::empty(
+                ui,
+                icons::MAGNIFYING_GLASS,
+                "Nothing found",
+                "No entity has this name or component.",
+                |_| {},
+            );
         }
         // Something picked in the view comes into sight here.
         let primary = level.selection.primary();
@@ -220,13 +239,22 @@ impl Panel for Hierarchy {
         let tree = level.doc.tree();
         let shown = scroll.show_rows(ui, ROW, rows.len(), |ui, range| {
             for row in &rows[range] {
-                self.row(ui, editor, &mut level, &tree, *row, &rows, &mut dropped, problems.get(&row.id));
+                self.row(
+                    ui,
+                    editor,
+                    &mut level,
+                    &tree,
+                    *row,
+                    &rows,
+                    &mut dropped,
+                    problems.get(&row.id),
+                );
             }
         });
-        ui.data_mut(|d| d.insert_temp(ui.scope_id().with("offset"), shown.state.offset().y));
+        ui.data_mut(|d| d.insert_temp(ui.scope_id().with("offset"), shown.state.clamped_offset().y));
         self.rows = rows;
         // Below the last row: nothing is selected, and things are detached.
-        let used = shown.inner_rect.top() + self.rows.len() as f32 * ROW - shown.state.offset().y;
+        let used = shown.inner_rect.top() + self.rows.len() as f32 * ROW - shown.state.clamped_offset().y;
         if used < body.bottom() {
             let rest = Rect::from_min_max(egui::pos2(body.left(), used), body.max);
             let rest = ui.interact(rest, ui.scope_id().with("rest"), Sense::click());
@@ -252,7 +280,10 @@ impl Panel for Hierarchy {
 }
 
 impl Hierarchy {
-    #[expect(clippy::too_many_arguments, reason = "one row of the panel's list, drawn in one place")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one row of the panel's list, drawn in one place"
+    )]
     fn row(
         &mut self,
         ui: &mut Ui,
@@ -266,7 +297,9 @@ impl Hierarchy {
     ) {
         let t = theme(ui);
         let Row { id, depth, parent } = row;
-        let Some(entity) = level.doc.entity(id).cloned() else { return };
+        let Some(entity) = level.doc.entity(id).cloned() else {
+            return;
+        };
         let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW), Sense::click_and_drag());
         let label = entity.label();
         let on = level.selection.contains(id);
@@ -293,8 +326,13 @@ impl Hierarchy {
             let closed = self.closed.contains(&id) && self.search.is_empty();
             let icon = if closed { icons::CARET_RIGHT } else { icons::CARET_DOWN };
             let color = if fold.hovered() { t.text } else { t.text_faint };
-            ui.painter()
-                .text(at.center(), Align2::CENTER_CENTER, icon, theme::regular(size::SMALL), color);
+            ui.painter().text(
+                at.center(),
+                Align2::CENTER_CENTER,
+                icon,
+                theme::regular(size::SMALL),
+                color,
+            );
             if fold.clicked() {
                 if !self.closed.remove(&id) {
                     self.closed.insert(id);
@@ -305,16 +343,31 @@ impl Hierarchy {
         let hidden = level.hidden.contains(&id);
         let (icon, look) = entities::icon(&entity);
         let color = if hidden { t.text_faint } else { look.color(&t) };
-        ui.painter()
-            .text(egui::pos2(left + 22.0, y), Align2::CENTER_CENTER, icon, theme::regular(size::ICON), color);
+        ui.painter().text(
+            egui::pos2(left + 22.0, y),
+            Align2::CENTER_CENTER,
+            icon,
+            theme::regular(size::ICON),
+            color,
+        );
         let text_left = left + 34.0;
 
         if editor.renaming == Some(id) {
-            self.rename(ui, editor, level, id, Rect::from_min_max(egui::pos2(text_left - 4.0, rect.top()), rect.max));
+            self.rename(
+                ui,
+                editor,
+                level,
+                id,
+                Rect::from_min_max(egui::pos2(text_left - 4.0, rect.top()), rect.max),
+            );
             return;
         }
 
-        let right = if hidden || hot { rect.right() - 28.0 } else { rect.right() - 6.0 };
+        let right = if hidden || hot {
+            rect.right() - 28.0
+        } else {
+            rect.right() - 6.0
+        };
         let named = entity.has("EntityName");
         let color = match (hidden, named) {
             (true, _) => t.text_faint,
@@ -330,19 +383,36 @@ impl Hierarchy {
             color,
         );
         if let Some(problem) = problem {
-            let at = Rect::from_center_size(egui::pos2((shown.right() + 12.0).min(right - 8.0), y), Vec2::splat(16.0));
-            ui.painter()
-                .text(at.center(), Align2::CENTER_CENTER, icons::WARNING, theme::regular(size::SMALL), t.warn);
-            ui.interact(at, response.id.with("problem"), Sense::hover()).on_hover_text(problem);
+            let at = Rect::from_center_size(
+                egui::pos2((shown.right() + 12.0).min(right - 8.0), y),
+                Vec2::splat(16.0),
+            );
+            ui.painter().text(
+                at.center(),
+                Align2::CENTER_CENTER,
+                icons::WARNING,
+                theme::regular(size::SMALL),
+                t.warn,
+            );
+            ui.interact(at, response.id.with("problem"), Sense::hover())
+                .on_hover_text(problem);
         }
         if hidden || hot {
             let at = Rect::from_center_size(egui::pos2(rect.right() - 18.0, y), Vec2::splat(18.0));
             let eye = ui.interact(at, response.id.with("eye"), Sense::click());
             let icon = if hidden { icons::EYE_SLASH } else { icons::EYE };
             let color = if eye.hovered() { t.text } else { t.text_faint };
-            ui.painter()
-                .text(at.center(), Align2::CENTER_CENTER, icon, theme::regular(size::BODY), color);
-            if eye.on_hover_text("Hide or show in the view; the game isn't changed").clicked() {
+            ui.painter().text(
+                at.center(),
+                Align2::CENTER_CENTER,
+                icon,
+                theme::regular(size::BODY),
+                color,
+            );
+            if eye
+                .on_hover_text("Hide or show in the view; the game isn't changed")
+                .clicked()
+            {
                 level.hide(&tree.with_descendants(id), !hidden);
             }
         }
@@ -366,7 +436,13 @@ impl Hierarchy {
             let at = ui.input(|i| i.pointer.hover_pos()).unwrap_or(rect.center());
             let layer = egui::LayerId::new(egui::Order::Tooltip, ui.scope_id().with("dragged"));
             let painter = ui.ctx().layer_painter(layer);
-            painter.text(at + Vec2::new(14.0, 4.0), Align2::LEFT_TOP, text, theme::medium(size::BODY), t.text);
+            painter.text(
+                at + Vec2::new(14.0, 4.0),
+                Align2::LEFT_TOP,
+                text,
+                theme::medium(size::BODY),
+                t.text,
+            );
         }
         if let Some(over) = response.dnd_hover_payload::<Dragged>()
             && !over.0.contains(&id)

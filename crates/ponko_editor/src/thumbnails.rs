@@ -62,7 +62,11 @@ impl Thumbnails {
             let entry = match image {
                 Some((image, size)) => {
                     // Pixel art stays sharp.
-                    let options = if size[0].max(size[1]) <= SIDE { TextureOptions::NEAREST } else { TextureOptions::LINEAR };
+                    let options = if size[0].max(size[1]) <= SIDE {
+                        TextureOptions::NEAREST
+                    } else {
+                        TextureOptions::LINEAR
+                    };
                     let texture = ctx.load_texture(&name, image, options);
                     Entry::Ready(Picture { texture, size })
                 }
@@ -104,7 +108,11 @@ impl Thumbnails {
 
 fn read(file: &std::path::Path) -> Option<(ColorImage, [u32; 2])> {
     // Shapes of the engine have no file; they are drawn from theirs.
-    let image = if let Some(name) = file.file_name().and_then(|n| n.to_str()).filter(|n| n.starts_with("shape:")) {
+    let image = if let Some(name) = file
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| n.starts_with("shape:"))
+    {
         shape(name)?
     } else {
         image::open(file).ok()?.into_rgba8()

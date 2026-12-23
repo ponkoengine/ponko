@@ -17,7 +17,11 @@ fn has_level(editor: &Editor) -> bool {
 }
 
 fn zoom(editor: &mut Editor, by: f32) {
-    let zoom = if by == 0.0 { 1.0 } else { (editor.ctx.zoom_factor() + by).clamp(0.6, 2.0) };
+    let zoom = if by == 0.0 {
+        1.0
+    } else {
+        (editor.ctx.zoom_factor() + by).clamp(0.6, 2.0)
+    };
     editor.ctx.set_zoom_factor(zoom);
     editor.settings.zoom = zoom;
     editor.settings.save();

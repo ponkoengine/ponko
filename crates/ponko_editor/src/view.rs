@@ -114,21 +114,23 @@ impl Camera {
     }
 
     /// 2D: the point of the view (from its corner) of a world point.
-    pub fn to_view(&self, world: Vec2, view: Vec2) -> Vec2 {
+    pub fn to_view(self, world: Vec2, view: Vec2) -> Vec2 {
         (world - self.center) * self.zoom + view / 2.0
     }
 
     /// 2D: the world point at a point of the view.
-    pub fn to_world(&self, point: Vec2, view: Vec2) -> Vec2 {
+    pub fn to_world(self, point: Vec2, view: Vec2) -> Vec2 {
         (point - view / 2.0) / self.zoom + self.center
     }
 
     /// 2D: shows the rectangle between two corners.
     pub fn frame_flat(&mut self, min: Vec2, max: Vec2, view: Vec2) {
         let size = (max - min).max(Vec2::splat(1.0));
-        self.center = (min + max) / 2.0;
-        let room = (view - Vec2::splat(120.0)).max(Vec2::splat(40.0));
+        // Buttons float over the top of the view.
+        let (top, side) = (76.0, 36.0);
+        let room = (view - vec2(side * 2.0, top + side)).max(Vec2::splat(40.0));
         self.zoom = (room / size).min_element().clamp(0.02, 8.0);
+        self.center = (min + max) / 2.0 - vec2(0.0, (top - side) / 2.0 / self.zoom);
     }
 
     /// 3D: shows the sphere.

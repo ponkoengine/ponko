@@ -13,7 +13,7 @@ inventory::submit! {
         tall: false,
         show: |ui, _, value| {
             let mut text = value.as_str().unwrap_or("").to_string();
-            let changed = fill(ui, TextEdit::singleline(&mut text)).changed();
+            let changed = fill(ui, TextEdit::singleline(&mut text).align(eframe::egui::Align2::LEFT_CENTER)).changed();
             if changed {
                 *value = json!(text);
             }
@@ -51,14 +51,28 @@ pub fn switch(ui: &mut Ui, on: &mut bool) -> bool {
     response.widget_info(|| info.clone());
     let tick = eframe::egui::Rect::from_center_size(pos2(rect.left() + 8.0, rect.center().y), Vec2::splat(16.0));
     let round = CornerRadius::same(4);
-    let line = if response.hovered() || response.has_focus() { t.accent } else { t.active };
+    let line = if response.hovered() || response.has_focus() {
+        t.accent
+    } else {
+        t.active
+    };
     let (fill, line) = if checked { (t.accent, t.accent) } else { (t.field, line) };
-    ui.painter()
-        .rect(tick, round, fill, Stroke::new(1.0, line), eframe::egui::StrokeKind::Inside);
+    ui.painter().rect(
+        tick,
+        round,
+        fill,
+        Stroke::new(1.0, line),
+        eframe::egui::StrokeKind::Inside,
+    );
     if checked {
         let font = crate::theme::regular(11.0);
-        ui.painter()
-            .text(tick.center(), Align2::CENTER_CENTER, crate::icons::CHECK, font, t.on_accent);
+        ui.painter().text(
+            tick.center(),
+            Align2::CENTER_CENTER,
+            crate::icons::CHECK,
+            font,
+            t.on_accent,
+        );
     }
     response.changed()
 }

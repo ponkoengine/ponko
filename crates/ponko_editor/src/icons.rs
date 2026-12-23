@@ -2,6 +2,9 @@
 //! (`assets/fonts/Phosphor.ttf`, MIT licence, <https://phosphoricons.com>).
 //! To add one, look its code up there and keep the list sorted.
 
+// Some wait for the panel that needs them.
+#![allow(dead_code)]
+
 pub const ACTIVITY: &str = "\u{e000}";
 pub const ARROW_BEND_UP_LEFT: &str = "\u{e024}";
 pub const ARROW_CLOCKWISE: &str = "\u{e036}";

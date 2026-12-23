@@ -36,8 +36,12 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
         });
     if combo.response.dnd_hover_payload::<Dragged>().is_some() {
         let round = eframe::egui::CornerRadius::same(space::ROUND);
-        ui.painter()
-            .rect_stroke(combo.response.rect, round, Stroke::new(1.5, t.accent), StrokeKind::Inside);
+        ui.painter().rect_stroke(
+            combo.response.rect,
+            round,
+            Stroke::new(1.5, t.accent),
+            StrokeKind::Inside,
+        );
     }
     if let Some(dragged) = combo.response.dnd_release_payload::<Dragged>()
         && let Some(id) = dragged.0.last()

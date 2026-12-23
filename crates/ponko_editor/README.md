@@ -42,6 +42,7 @@ The rest of this page is for people who work on it.
 | `project.rs` | The open project, its assets, new projects from templates |
 | `runner.rs` | Builds and runs the game, and talks to it |
 | `dock.rs`, `settings.rs`, `recovery.rs` | Tabs and layout; what is remembered; unsaved work after a crash |
+| `logo.rs` | The logo, from `assets/branding`, unchanged |
 | `theme.rs`, `icons.rs`, `widgets.rs` | Colours, sizes and fonts; icons; buttons, rows, empty states |
 | `shot.rs` | Pictures of the editor without a window |
 

@@ -47,7 +47,10 @@ impl Log {
     }
 
     pub fn count(&self, level: Level) -> usize {
-        self.lines.iter().filter(|l| l.level == level && !l.text.starts_with(' ')).count()
+        self.lines
+            .iter()
+            .filter(|l| l.level == level && !l.text.starts_with(' '))
+            .count()
     }
 
     pub fn clear(&mut self) {
@@ -110,7 +113,16 @@ fn level_of(source: Source, text: &str) -> Option<Level> {
         return Some(Level::Warn);
     }
     // "   Compiling ...", "    Finished ...": a cargo message of its own.
-    let progress = ["Compiling", "Finished", "Checking", "Running", "Updating", "Locking", "Downloading", "Blocking"];
+    let progress = [
+        "Compiling",
+        "Finished",
+        "Checking",
+        "Running",
+        "Updating",
+        "Locking",
+        "Downloading",
+        "Blocking",
+    ];
     (source == Source::Build && begins(&progress)).then_some(Level::Info)
 }
 

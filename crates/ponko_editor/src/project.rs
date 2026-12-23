@@ -87,11 +87,6 @@ pub struct Asset {
 }
 
 impl Asset {
-    /// The last part of its name.
-    pub fn file(&self) -> &str {
-        self.name.rsplit('/').next().unwrap_or(&self.name)
-    }
-
     /// The folder it is in; empty at the top.
     pub fn parent(&self) -> &str {
         self.name.rsplit_once('/').map_or("", |(parent, _)| parent)
@@ -357,7 +352,8 @@ mod tests {
     #[test]
     fn the_window_size_is_read_from_the_source() {
         assert_eq!(window_size(r#"Game::new("A, b", 1280, 720)"#), Some([1280.0, 720.0]));
-        let template = "pub const ARENA: Vec2 = Vec2::new(800.0, 600.0);\nGame::new(TITLE, ARENA.x as u32, ARENA.y as u32)";
+        let template =
+            "pub const ARENA: Vec2 = Vec2::new(800.0, 600.0);\nGame::new(TITLE, ARENA.x as u32, ARENA.y as u32)";
         assert_eq!(window_size(template), Some([800.0, 600.0]));
         assert_eq!(window_size("fn main() {}"), None);
     }

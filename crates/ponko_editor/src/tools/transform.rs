@@ -64,7 +64,11 @@ const DRAG: u64 = 0x6769_7a6d;
 
 impl Tool for Transform {
     fn ui(&mut self, view: &mut View) {
-        let busy = if view.is_solid() { self.solid(view) } else { self.flat(view) };
+        let busy = if view.is_solid() {
+            self.solid(view)
+        } else {
+            self.flat(view)
+        };
         if !busy {
             self.select.ui(view);
         }
@@ -90,12 +94,18 @@ impl Transform {
     /// Draws and drives the 2D gizmo; whether it has the pointer.
     fn flat(&mut self, view: &mut View) -> bool {
         let starts = starts_2d(view);
-        let Some(first) = starts.first().map(|(_, at)| *at) else { return false };
+        let Some(first) = starts.first().map(|(_, at)| *at) else {
+            return false;
+        };
         let pivot = match &self.drag {
             Drag::Flat(drag) if self.mode != Mode::Translate => drag.pivot,
             _ => starts.iter().map(|(_, at)| at.position).sum::<Vec2>() / starts.len() as f32,
         };
-        let space = if self.mode == Mode::Scale { Space::Local } else { view.space };
+        let space = if self.mode == Mode::Scale {
+            Space::Local
+        } else {
+            view.space
+        };
         let axes = gizmo2d::axes(space, first.rotation);
         let layout = gizmo2d::layout(view.camera.to_view(pivot, view.size()), axes);
         let pointer = view.pointer();
@@ -142,12 +152,18 @@ impl Transform {
 
     fn solid(&mut self, view: &mut View) -> bool {
         let starts = starts_3d(view);
-        let Some(first) = starts.first().map(|(_, at)| *at) else { return false };
+        let Some(first) = starts.first().map(|(_, at)| *at) else {
+            return false;
+        };
         let pivot = match &self.drag {
             Drag::Solid(drag) if self.mode != Mode::Translate => drag.pivot,
             _ => starts.iter().map(|(_, at)| at.position).sum::<Vec3>() / starts.len() as f32,
         };
-        let space = if self.mode == Mode::Scale { Space::Local } else { view.space };
+        let space = if self.mode == Mode::Scale {
+            Space::Local
+        } else {
+            view.space
+        };
         let axes = gizmo3d::axes(space, first.rotation);
         let Some(layout) = gizmo3d::layout(&view.lens, self.mode, pivot, axes) else {
             return false;
@@ -222,14 +238,21 @@ fn readout(view: &View, at: Vec2, text: &str) {
 const LINE: f32 = 2.5;
 
 fn color(view: &View, axis: usize, hot: bool) -> Color32 {
-    if hot { Color32::from_rgb(255, 220, 90) } else { view.theme.axes[axis] }
+    if hot {
+        Color32::from_rgb(255, 220, 90)
+    } else {
+        view.theme.axes[axis]
+    }
 }
 
 /// The end of an axis: an arrow head to move, a square to scale.
 fn tip(view: &View, mode: Mode, center: Vec2, end: Vec2, color: Color32) {
     let painter = view.painter();
     let along = (end - center).normalize_or_zero();
-    painter.line_segment([view.on_screen(center + along * 9.0), view.on_screen(end)], Stroke::new(LINE, color));
+    painter.line_segment(
+        [view.on_screen(center + along * 9.0), view.on_screen(end)],
+        Stroke::new(LINE, color),
+    );
     if mode == Mode::Scale {
         let square = Rect::from_center_size(view.on_screen(end), eframe::egui::Vec2::splat(10.0));
         painter.rect_filled(square, CornerRadius::same(2), color);
@@ -244,17 +267,30 @@ fn draw_flat(view: &View, layout: &gizmo2d::Layout, mode: Mode, hot: Option<gizm
     use gizmo2d::Handle;
     let painter = view.painter();
     let center = view.on_screen(layout.center);
-    let middle = if hot == Some(Handle::Center) { Color32::from_rgb(255, 220, 90) } else { view.theme.text };
+    let middle = if hot == Some(Handle::Center) {
+        Color32::from_rgb(255, 220, 90)
+    } else {
+        view.theme.text
+    };
     if mode == Mode::Rotate {
         let ring = color(view, 2, hot == Some(Handle::Ring));
         painter.circle_stroke(center, layout.radius, Stroke::new(LINE, ring));
         // From the middle to where the entity's own X points.
-        painter.line_segment([center, view.on_screen(layout.tips[0])], Stroke::new(1.0, ring.gamma_multiply(0.6)));
+        painter.line_segment(
+            [center, view.on_screen(layout.tips[0])],
+            Stroke::new(1.0, ring.gamma_multiply(0.6)),
+        );
         painter.circle_filled(center, 3.0, ring);
         return;
     }
     for (i, end) in layout.tips.iter().enumerate() {
-        tip(view, mode, layout.center, *end, color(view, i, hot == Some(Handle::Axis(i))));
+        tip(
+            view,
+            mode,
+            layout.center,
+            *end,
+            color(view, i, hot == Some(Handle::Axis(i))),
+        );
     }
     let square = Rect::from_center_size(center, eframe::egui::Vec2::splat(11.0));
     painter.rect_filled(square, CornerRadius::same(3), middle);
@@ -292,6 +328,10 @@ fn draw_solid(view: &View, layout: &gizmo3d::Layout, mode: Mode, hot: Option<giz
         }
     }
     let hot_middle = hot == Some(Handle::Center);
-    let middle = if hot_middle { Color32::from_rgb(255, 220, 90) } else { view.theme.text };
+    let middle = if hot_middle {
+        Color32::from_rgb(255, 220, 90)
+    } else {
+        view.theme.text
+    };
     painter.circle_filled(view.on_screen(layout.center), 5.5, middle);
 }

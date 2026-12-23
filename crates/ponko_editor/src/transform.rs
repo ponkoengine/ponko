@@ -21,11 +21,11 @@ fn floats<const N: usize>(value: Option<&Value>, default: [f32; N]) -> [f32; N] 
 }
 
 pub fn read_2d(value: &Value) -> d2::Transform {
-    let mut t = d2::Transform::default();
-    t.position = floats(value.get("position"), [0.0; 2]).into();
-    t.rotation = value.get("rotation").and_then(Value::as_f64).unwrap_or(0.0) as f32;
-    t.scale = floats(value.get("scale"), [1.0; 2]).into();
-    t
+    d2::Transform {
+        position: floats(value.get("position"), [0.0; 2]).into(),
+        rotation: value.get("rotation").and_then(Value::as_f64).unwrap_or(0.0) as f32,
+        scale: floats(value.get("scale"), [1.0; 2]).into(),
+    }
 }
 
 pub fn write_2d(t: &d2::Transform) -> Value {
@@ -103,8 +103,20 @@ fn divide(a: f32, b: f32) -> f32 {
     if b == 0.0 { a } else { a / b }
 }
 
+/// A thousandth is finer than a hand on the mouse, and shorter to read.
+fn neat(v: f32) -> f32 {
+    if v.abs() < 1000.0 {
+        (v * 1000.0).round() / 1000.0
+    } else {
+        v
+    }
+}
+
 /// Puts `id` at `to` in the 2D world: through its attachment if it has one.
 pub fn place_2d(tx: &mut Tx, id: Id, to: &d2::Transform) {
+    let mut to = *to;
+    to.position = to.position.to_array().map(neat).into();
+    let to = &to;
     let parent = tx.doc().entity(id).and_then(|e| e.get("Attached")?.get("to")?.as_u64());
     if let Some((up, parent)) = parent.and_then(|up| Some((up, world_2d(tx.doc(), up)?))) {
         let offset = Vec2::from_angle(-parent.rotation).rotate(to.position - parent.position);
@@ -117,6 +129,9 @@ pub fn place_2d(tx: &mut Tx, id: Id, to: &d2::Transform) {
 
 /// Puts `id` at `to` in the 3D world: through its attachment if it has one.
 pub fn place_3d(tx: &mut Tx, id: Id, to: &d3::Transform) {
+    let mut to = *to;
+    to.position = to.position.to_array().map(neat).into();
+    let to = &to;
     let parent = tx
         .doc()
         .entity(id)

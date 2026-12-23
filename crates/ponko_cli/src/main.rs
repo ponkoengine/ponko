@@ -10,12 +10,13 @@
 //! asset pack ([`pack`]); `ponko textures` compresses a folder's images
 //! into KTX2 textures ([`textures`], feature `textures`); `ponko cook`
 //! turns source assets into runtime-ready ones ([`cook`]); `ponko editor`
-//! runs a game in edit mode ([`editor`]). Arguments are parsed by hand.
+//! starts the editor ([`editor_app`]; [`editor`] is the one before it). Arguments are parsed by hand.
 
 #![deny(missing_docs)]
 
 mod cook;
 mod editor;
+mod editor_app;
 mod image_diff;
 mod pack;
 mod package;
@@ -31,8 +32,7 @@ ponko: the command-line tool for Ponko games
 
 Usage:
   ponko new <path> [--2d | --3d | --headless | --server | --plugin] [--path <engine> | --git <url>]
-  ponko editor [<project> | --last] [--open <file>] [--bin <name> | --example <name>] [...]
-  ponko editor --recent
+  ponko editor [<project>] [--open <file>]
   ponko package [--bin <name> | --example <name>] [--web [--threads]] [--format <list>] [...]
   ponko notices --out <file> [-p <package>] [...]
   ponko pack [<folder>] [--out <file>] [--exclude <pattern>]... [--textures] [--cook] [...]
@@ -46,7 +46,7 @@ Usage:
 
 Commands:
   new      Make a new game project from a template
-  editor   Open a game in the editor (scene tree, inspector, gizmos, undo, save)
+  editor   Make and edit games: projects, levels, assets, play
   package  Build the game and package it for players (zip, app, dmg, tar.gz, web)
   notices  Write THIRD-PARTY-NOTICES.txt for a crate
   pack     Pack a folder of assets into one asset pack (what games ship)
@@ -114,6 +114,10 @@ fn run(args: &[String]) -> Result<String, String> {
             }
         }
         "editor" => {
+            let dir = std::env::current_dir().map_err(|e| format!("can't read the current folder: {e}"))?;
+            let Some(("--old", rest)) = rest.split_first().map(|(first, rest)| (first.as_str(), rest)) else {
+                return editor_app::run(rest, &dir);
+            };
             if rest
                 .iter()
                 .take_while(|a| *a != "--")
@@ -122,7 +126,6 @@ fn run(args: &[String]) -> Result<String, String> {
                 return Ok(editor::USAGE.to_string());
             }
             let options = editor::Options::parse(rest)?;
-            let dir = std::env::current_dir().map_err(|e| format!("can't read the current folder: {e}"))?;
             editor::editor_command(&options, &dir, editor::settings_path().as_deref())
         }
         "pack" => {
@@ -166,7 +169,7 @@ fn run(args: &[String]) -> Result<String, String> {
             None => Ok(USAGE.to_string()),
             Some("image-diff") => Ok(image_diff::USAGE.to_string()),
             Some("new") => Ok(new::USAGE.to_string()),
-            Some("editor") => Ok(editor::USAGE.to_string()),
+            Some("editor") => Ok(editor_app::USAGE.to_string()),
             Some("package") => Ok(package::USAGE.to_string()),
             Some("notices") => Ok(package::NOTICES_USAGE.to_string()),
             Some("pack") => Ok(pack::USAGE.to_string()),
@@ -238,11 +241,13 @@ mod tests {
     }
 
     #[test]
-    fn help_for_editor_names_its_file_option_and_feature() {
+    fn help_for_editor_is_about_the_new_one_unless_asked_for_the_old() {
         for args in [&["help", "editor"][..], &["editor", "--help"]] {
             let out = run_str(args).unwrap();
-            assert!(out.contains("--open <file>") && out.contains("PONKO_EDITOR"), "{out}");
+            assert!(out.contains("--open <file>") && out.contains("--old"), "{out}");
         }
+        let old = run_str(&["editor", "--old", "--help"]).unwrap();
+        assert!(old.contains("PONKO_EDITOR"), "{old}");
         assert!(run_str(&[]).unwrap().contains("ponko editor"));
     }
 

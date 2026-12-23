@@ -92,7 +92,9 @@ fn name_uniquely(doc: &Document, entity: &mut Entity) {
     }
     let base = name.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end();
     let base = if base.is_empty() { name } else { base };
-    let free = (2..).map(|n| format!("{base} {n}")).find(|n| !taken.contains(n.as_str()));
+    let free = (2..)
+        .map(|n| format!("{base} {n}"))
+        .find(|n| !taken.contains(n.as_str()));
     if let Some(free) = free {
         entity.components.insert("EntityName".into(), json!(free));
     }
@@ -188,13 +190,7 @@ pub fn duplicate(level: &mut Level, catalog: &Catalog) {
 
 /// Adds copies of `list` under new ids, with the links among them kept,
 /// and selects the ones nothing of the list is above.
-fn insert(
-    level: &mut Level,
-    catalog: &Catalog,
-    verb: &str,
-    list: Vec<(Id, Entity)>,
-    mut after: Option<Id>,
-) -> Vec<Id> {
+fn insert(level: &mut Level, catalog: &Catalog, verb: &str, list: Vec<(Id, Entity)>, mut after: Option<Id>) -> Vec<Id> {
     let Some((_, first)) = list.first() else {
         return Vec::new();
     };
@@ -371,7 +367,11 @@ pub fn icon(entity: &Entity) -> (&'static str, Look) {
         (i::IMAGE, Look::Flat)
     } else if particles {
         (i::SPARKLE, if has("Transform3D") { Look::Solid } else { Look::Flat })
-    } else if entity.components.keys().any(|k| k.contains("Sound") || k.contains("Audio")) {
+    } else if entity
+        .components
+        .keys()
+        .any(|k| k.contains("Sound") || k.contains("Audio"))
+    {
         (i::SPEAKER_HIGH, Look::Group)
     } else {
         (i::CIRCLE_DASHED, Look::Group)

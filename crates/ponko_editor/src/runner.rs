@@ -336,7 +336,11 @@ impl Worker {
             format!("Can't run cargo ({error}). Install Rust from https://rustup.rs to build games.")
         })?;
         let mut programs: Vec<(String, PathBuf)> = Vec::new();
-        for line in out.map(BufReader::new).into_iter().flat_map(|out| out.lines().map_while(Result::ok)) {
+        for line in out
+            .map(BufReader::new)
+            .into_iter()
+            .flat_map(|out| out.lines().map_while(Result::ok))
+        {
             let Ok(message) = serde_json::from_str::<Value>(&line) else {
                 continue;
             };
@@ -474,7 +478,9 @@ impl Remote {
     /// Connects to the game that registered itself in `folder`, if one has.
     fn find(folder: &Path) -> Option<Self> {
         let files = std::fs::read_dir(folder).ok()?.flatten();
-        let file = files.map(|f| f.path()).find(|p| p.extension().is_some_and(|e| e == "json"))?;
+        let file = files
+            .map(|f| f.path())
+            .find(|p| p.extension().is_some_and(|e| e == "json"))?;
         let about: Value = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
         let port = u16::try_from(about["port"].as_u64()?).ok()?;
         let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));

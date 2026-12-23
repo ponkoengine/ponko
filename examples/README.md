@@ -128,7 +128,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 
 | Example | What it shows | Features |
 |---|---|---|
-| [editor](editor.rs) | A playground for the inspector and the editor (`ponko editor --example editor` opens the editor app) | – |
+| [editor](editor.rs) | A playground for the inspector and the editor (`ponko editor --old --example editor` opens the editor app) | – |
 | [hotpatch](hotpatch.rs) | Changing a system while the game runs, with `dx serve --hot-patch` and the `hotpatch` feature | – |
 | [validation_bundle](validation_bundle/) | Writes a validation bundle: a build, a scenario, what was observed and file hashes | – |
 

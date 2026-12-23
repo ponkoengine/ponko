@@ -1,8 +1,6 @@
 //! Shows an image, sharp, at any size.
 
-use eframe::egui::{
-    self, Color32, ColorImage, Pos2, Rect, RichText, Sense, TextureHandle, TextureOptions, Ui, Vec2,
-};
+use eframe::egui::{self, Color32, ColorImage, Pos2, Rect, RichText, Sense, TextureHandle, TextureOptions, Ui, Vec2};
 
 use super::{AssetEditor, EditorDef};
 use crate::editor::Editor;
@@ -30,9 +28,9 @@ impl AssetEditor for Image {
         let t = theme(ui);
         let picture = self.picture.get_or_insert_with(|| {
             let file = editor.project.as_ref().map(|p| p.file(&self.name));
-            let image = file.ok_or("no project is open".to_string()).and_then(|file| {
-                image::open(file).map(|i| i.into_rgba8()).map_err(|e| e.to_string())
-            })?;
+            let image = file
+                .ok_or("no project is open".to_string())
+                .and_then(|file| image::open(file).map(|i| i.into_rgba8()).map_err(|e| e.to_string()))?;
             let shape = [image.width() as usize, image.height() as usize];
             let pixels = ColorImage::from_rgba_unmultiplied(shape, &image);
             Ok(ui.ctx().load_texture(&self.name, pixels, TextureOptions::NEAREST))
@@ -46,7 +44,11 @@ impl AssetEditor for Image {
         };
         let pixels = picture.size_vec2();
         widgets::toolbar(ui, |ui| {
-            ui.label(RichText::new(format!("{} × {}", pixels.x, pixels.y)).color(t.text_dim).size(size::SMALL));
+            ui.label(
+                RichText::new(format!("{} × {}", pixels.x, pixels.y))
+                    .color(t.text_dim)
+                    .size(size::SMALL),
+            );
             if widgets::icon_button(ui, icons::FRAME_CORNERS, self.zoom.is_none(), "Fit the tab").clicked() {
                 self.zoom = None;
                 self.shift = Vec2::ZERO;
@@ -54,7 +56,9 @@ impl AssetEditor for Image {
         });
         let rect = ui.available_rect_before_wrap();
         let response = ui.allocate_rect(rect, Sense::click_and_drag());
-        let fit = ((rect.size() - Vec2::splat(40.0)) / pixels).min_elem().clamp(0.01, 16.0);
+        let fit = ((rect.size() - Vec2::splat(40.0)) / pixels)
+            .min_elem()
+            .clamp(0.01, 16.0);
         let mut zoom = self.zoom.unwrap_or(fit);
         self.shift += response.drag_delta();
         if response.contains_pointer() {
@@ -84,7 +88,10 @@ fn squares(painter: &egui::Painter, rect: Rect, a: Color32, b: Color32) {
     }
     let painter = painter.with_clip_rect(rect);
     painter.rect_filled(rect, 0.0, a);
-    let (columns, rows) = ((rect.width() / SIDE).ceil() as i32, (rect.height() / SIDE).ceil() as i32);
+    let (columns, rows) = (
+        (rect.width() / SIDE).ceil() as i32,
+        (rect.height() / SIDE).ceil() as i32,
+    );
     for y in 0..rows {
         for x in (y % 2..columns).step_by(2) {
             let at = rect.min + Vec2::new(x as f32, y as f32) * SIDE;

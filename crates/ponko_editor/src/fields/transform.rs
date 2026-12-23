@@ -40,11 +40,13 @@ fn turn(ui: &mut Ui, _: &mut Field, value: &mut Value) -> bool {
         let [x, y, z] = a.map(f32::to_radians);
         Quat::from_euler(EulerRot::YXZ, y, x, z)
     };
-    let mut angles = typed.filter(|a| make(*a).dot(now).abs() > 0.999_999).unwrap_or_else(|| {
-        let (y, x, z) = now.to_euler(EulerRot::YXZ);
-        // Without the noise in the last digits: 45, not 44.999996.
-        [x, y, z].map(|a| (a.to_degrees() * 1000.0).round() / 1000.0 + 0.0)
-    });
+    let mut angles = typed
+        .filter(|a| make(*a).dot(now).abs() > 0.999_999)
+        .unwrap_or_else(|| {
+            let (y, x, z) = now.to_euler(EulerRot::YXZ);
+            // Without the noise in the last digits: 45, not 44.999996.
+            [x, y, z].map(|a| (a.to_degrees() * 1000.0).round() / 1000.0 + 0.0)
+        });
     let changed = axes(ui, &mut angles, |_| 0.5, "°");
     if changed {
         ui.data_mut(|d| d.insert_temp(id, angles));
@@ -68,9 +70,13 @@ fn scale(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
             ui.data_mut(|d| d.insert_temp(id, locked));
         }
         let rest = ui.available_size();
-        ui.allocate_ui_with_layout(rest, eframe::egui::Layout::left_to_right(eframe::egui::Align::Center), |ui| {
-            changed = axes(ui, &mut values, |_| 0.01, "");
-        });
+        ui.allocate_ui_with_layout(
+            rest,
+            eframe::egui::Layout::left_to_right(eframe::egui::Align::Center),
+            |ui| {
+                changed = axes(ui, &mut values, |_| 0.01, "");
+            },
+        );
     });
     if changed {
         let edited = (0..values.len()).find(|&i| values[i] != before[i]);

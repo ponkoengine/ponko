@@ -1249,7 +1249,7 @@ impl Ctx {
     /// an error that names it.
     ///
     /// ```no_run
-    /// # fn f(ctx: &mut ponko::Ctx) -> Result<(), ponko::Error> {
+    /// # fn f(ctx: &mut ponko::Ctx) -> Result<(), ponko::error::Error> {
     /// let crab = ponko::json!({ "Sprite": { "texture": "crab.png" } });
     /// ctx.load_scene_assets(&crab)?;
     /// # Ok(())

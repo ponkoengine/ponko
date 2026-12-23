@@ -53,9 +53,20 @@ fn names(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
 
 /// A tick for whether there is a value, and the value beside it.
 fn maybe(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
-    let Some(schema) = optional(field.schema) else { return false };
-    let mut there = !value.is_null();
+    let Some(schema) = optional(field.schema) else {
+        return false;
+    };
     let mut changed = false;
+    if schema["type"] == "boolean" {
+        // Three states for a yes or no would only puzzle.
+        let mut on = value.as_bool().unwrap_or(false);
+        if switch(ui, &mut on) {
+            *value = Value::Bool(on);
+            return true;
+        }
+        return false;
+    }
+    let mut there = !value.is_null();
     ui.spacing_mut().item_spacing.x = space::XS;
     if switch(ui, &mut there) {
         *value = if there { blank(schema) } else { Value::Null };
@@ -101,12 +112,18 @@ fn shape_name(schema: &Value, i: usize) -> String {
     if let Some(title) = schema["title"].as_str() {
         return title.to_string();
     }
-    if let Some(name) = schema["enum"].as_array().and_then(|e| e.first()).and_then(Value::as_str) {
+    if let Some(name) = schema["enum"]
+        .as_array()
+        .and_then(|e| e.first())
+        .and_then(Value::as_str)
+    {
         return words(name);
     }
     // `{ "Circle": { .. } }`: how Rust's enums are saved.
     match (schema["type"].as_str(), schema["properties"].as_object()) {
-        (Some("object"), Some(fields)) if fields.len() == 1 => fields.keys().next().map_or_else(String::new, |k| words(k)),
+        (Some("object"), Some(fields)) if fields.len() == 1 => {
+            fields.keys().next().map_or_else(String::new, |k| words(k))
+        }
         (Some(kind), None) => words(kind),
         _ => format!("Form {}", i + 1),
     }

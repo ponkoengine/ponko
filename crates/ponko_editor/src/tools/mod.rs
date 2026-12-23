@@ -62,7 +62,10 @@ impl View<'_> {
 
     /// The pointer in the view, also while it is dragged out of it.
     pub fn pointer(&self) -> Option<Vec2> {
-        let at = self.response.interact_pointer_pos().or_else(|| self.response.hover_pos())?;
+        let at = self
+            .response
+            .interact_pointer_pos()
+            .or_else(|| self.response.hover_pos())?;
         Some(self.local(at))
     }
 

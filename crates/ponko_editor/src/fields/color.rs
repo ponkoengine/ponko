@@ -36,14 +36,22 @@ fn show(ui: &mut Ui, value: &mut Value) -> bool {
     if color_picker::color_edit_button_hsva(ui, &mut hsva, color_picker::Alpha::OnlyBlend).changed() {
         picked = Color32::from(hsva);
         let [r, g, b, a] = picked.to_srgba_unmultiplied();
-        write(value, [r, g, b, a].map(|c| (f32::from(c) / 255.0 * 1000.0).round() / 1000.0));
+        write(
+            value,
+            [r, g, b, a].map(|c| (f32::from(c) / 255.0 * 1000.0).round() / 1000.0),
+        );
         changed = true;
     }
     // The text being typed is kept until it is a colour.
     let id = ui.scope_id().with("hex");
     let shown = hex(bytes);
     let mut text = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| shown.clone());
-    let edit = fill(ui, TextEdit::singleline(&mut text).font(crate::theme::mono(12.0)));
+    let edit = fill(
+        ui,
+        TextEdit::singleline(&mut text)
+            .font(crate::theme::mono(12.0))
+            .align(eframe::egui::Align2::LEFT_CENTER),
+    );
     if edit.changed()
         && let Some(typed) = parse(&text)
     {

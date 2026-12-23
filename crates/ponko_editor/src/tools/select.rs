@@ -62,7 +62,8 @@ impl Tool for Select {
             let rect = Rect::from_two_pos(view.on_screen(from), view.on_screen(now));
             let t = view.theme;
             let (fill, line) = (t.accent.gamma_multiply(0.12), Stroke::new(1.0, t.accent));
-            view.painter().rect(rect, CornerRadius::ZERO, fill, line, StrokeKind::Inside);
+            view.painter()
+                .rect(rect, CornerRadius::ZERO, fill, line, StrokeKind::Inside);
             if view.response.drag_stopped() {
                 let found = pick::in_rect(view, from, now);
                 if shift {

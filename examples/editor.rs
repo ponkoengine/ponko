@@ -1,7 +1,7 @@
 //! A playground for the editor, in the inspector or as an app.
 //!
 //!   `cargo run --example editor`
-//!   `ponko editor --example editor` (the editor app: hierarchy, inspector,
+//!   `ponko editor --old --example editor` (the editor app: hierarchy, inspector,
 //!   gizmos, File menu; the same as
 //!   `PONKO_EDITOR=1 cargo run --example editor --features editor`)
 //!

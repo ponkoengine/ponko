@@ -49,7 +49,9 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     let info = egui::WidgetInfo::labeled(egui::Role::ComboBox, true, &now);
     response.widget_info(|| info.clone());
     let round = CornerRadius::same(space::ROUND);
-    let drop = response.dnd_hover_payload::<DraggedFile>().is_some_and(|f| kind_of(&f.0) == kind);
+    let drop = response
+        .dnd_hover_payload::<DraggedFile>()
+        .is_some_and(|f| kind_of(&f.0) == kind);
     let line = if drop || response.has_focus() {
         Stroke::new(1.5, t.accent)
     } else {
@@ -66,7 +68,10 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
         (name, true) => (format!("{} {name}", icons::WARNING), t.warn),
         (name, false) => (title(name), t.text),
     };
-    let inside = Rect::from_min_max(egui::pos2(tile.right() + 6.0, rect.top()), rect.max - Vec2::new(20.0, 0.0));
+    let inside = Rect::from_min_max(
+        egui::pos2(tile.right() + 6.0, rect.top()),
+        rect.max - Vec2::new(20.0, 0.0),
+    );
     ui.painter().with_clip_rect(inside.intersect(ui.clip_rect())).text(
         inside.left_center(),
         Align2::LEFT_CENTER,
@@ -75,8 +80,13 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
         color,
     );
     let caret = rect.right_center() - Vec2::new(11.0, 0.0);
-    ui.painter()
-        .text(caret, Align2::CENTER_CENTER, icons::CARET_DOWN, theme::regular(size::SMALL), t.text_faint);
+    ui.painter().text(
+        caret,
+        Align2::CENTER_CENTER,
+        icons::CARET_DOWN,
+        theme::regular(size::SMALL),
+        t.text_faint,
+    );
     if let Some(file) = response.dnd_release_payload::<DraggedFile>()
         && kind_of(&file.0) == kind
     {
@@ -139,30 +149,49 @@ fn item(ui: &mut Ui, field: &mut Field, name: &str, kind: AssetKind, on: bool) -
         ui.painter().rect_filled(rect, CornerRadius::same(space::ROUND), fill);
     }
     let tile = Rect::from_min_size(rect.min + Vec2::splat(3.0), Vec2::splat(24.0));
-    let text = if name.is_empty() { "None".to_string() } else { title(name) };
+    let text = if name.is_empty() {
+        "None".to_string()
+    } else {
+        title(name)
+    };
     if !name.is_empty() {
         picture(ui, field, name, kind, tile);
     }
     let at = egui::pos2(tile.right() + 8.0, rect.center().y);
-    let shown = ui.painter().text(at, Align2::LEFT_CENTER, text, theme::regular(size::BODY), t.text);
+    let shown = ui
+        .painter()
+        .text(at, Align2::LEFT_CENTER, text, theme::regular(size::BODY), t.text);
     if let Some((folder, _)) = name.rsplit_once('/') {
         let at = egui::pos2(shown.right() + 8.0, rect.center().y);
-        ui.painter()
-            .with_clip_rect(rect)
-            .text(at, Align2::LEFT_CENTER, folder, theme::regular(size::SMALL), t.text_faint);
+        ui.painter().with_clip_rect(rect).text(
+            at,
+            Align2::LEFT_CENTER,
+            folder,
+            theme::regular(size::SMALL),
+            t.text_faint,
+        );
     }
     response.clicked()
 }
 
 fn picture(ui: &Ui, field: &mut Field, name: &str, kind: AssetKind, at: Rect) {
     let t = theme(ui);
-    let file = field.project.map(|p| p.file(name)).filter(|_| kind == AssetKind::Image && !name.is_empty());
+    let file = field
+        .project
+        .map(|p| p.file(name))
+        .filter(|_| kind == AssetKind::Image && !name.is_empty());
     if let Some(picture) = file.and_then(|file| field.thumbnails.get(ui.ctx(), name, file)) {
         let fit = Rect::from_center_size(at.center(), picture.fit(at.size(), 100.0));
         let whole = Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
-        ui.painter().image(picture.texture.id(), fit, whole, egui::Color32::WHITE);
-    } else {
         ui.painter()
-            .text(at.center(), Align2::CENTER_CENTER, kind.icon(), theme::regular(size::ICON), t.text_dim);
+            .image(picture.texture.id(), fit, whole, egui::Color32::WHITE);
+    } else {
+        ui.painter().text(
+            at.center(),
+            Align2::CENTER_CENTER,
+            kind.icon(),
+            theme::regular(size::ICON),
+            t.text_dim,
+        );
     }
 }
