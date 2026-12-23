@@ -340,6 +340,7 @@ impl Scene {
         }
         let [r, g, b, _] = back.to_array().map(|c| f32::from(c) / 255.0);
         let look = Look {
+            inset: None,
             background: Color::rgb(r, g, b),
             options: Options {
                 grid: false,
@@ -537,6 +538,7 @@ impl Sound {
             }
             // The mixer goes on with the engine's frames.
             let look = Look {
+                inset: None,
                 background: Color::BLACK,
                 options: Options::default(),
                 line: Color::BLACK,

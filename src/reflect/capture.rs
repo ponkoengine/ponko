@@ -245,6 +245,11 @@ pub(super) fn copy_context(world: &World, copy: &mut WorldCopy) {
     }
     share::<super::TextureNames>(world, copy);
     share::<super::SpriteMaterialNames>(world, copy);
+    share::<crate::import::ClipFiles>(world, copy);
+    match world.get_resource::<crate::skeleton2d::SkeletonLibrary>() {
+        Some(library) => copy.insert_resource(library.beside()),
+        None => drop(copy.remove_resource::<crate::skeleton2d::SkeletonLibrary>()),
+    }
     share::<crate::hierarchy::DrawnPoses<crate::d2::Transform>>(world, copy);
     #[cfg(feature = "3d")]
     share::<crate::hierarchy::DrawnPoses<crate::d3::Transform>>(world, copy);

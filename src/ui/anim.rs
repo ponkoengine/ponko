@@ -1373,11 +1373,13 @@ impl Ui {
         Some(StateLook {
             fill: self.fill_in(id, state)?,
             ink: self.ink_in(id, state)?,
-            scale: if state == super::widgets_draw::PaintState::Pressed {
-                self.theme.press_scale
-            } else {
-                1.0
-            },
+            scale: self.state_change(self.node(id)?, state, |s| s.scale).unwrap_or(
+                if state == super::widgets_draw::PaintState::Pressed {
+                    self.theme.press_scale
+                } else {
+                    1.0
+                },
+            ),
         })
     }
 
@@ -1443,7 +1445,7 @@ impl Ui {
     pub(super) fn node_xf(&self, id: UiId, parent: Xf, rect: Rect) -> Xf {
         let Some(n) = self.node(id) else { return parent };
         let look = n.motion.look;
-        let state_scale = if self.theme.press_scale == 1.0 {
+        let state_scale = if self.theme.press_scale == 1.0 && !self.styles.scales {
             1.0
         } else {
             self.shown_state(id).map_or(1.0, |s| s.scale)

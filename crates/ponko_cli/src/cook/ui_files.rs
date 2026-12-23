@@ -1,12 +1,12 @@
-//! What `ponko cook` checks in UI files (`"format": "ponko-ui"`): that they
-//! are JSON, and that the pictures, fonts and texts they name are there. The
+//! What `ponko cook` checks in UI files (`"format": "ponko-ui"`) and themes
+//! (`"ponko-ui-theme"`): that they are JSON, and that the pictures, fonts and texts they name are there. The
 //! engine checks the kinds and keys, with the line, when it opens one.
 
 use super::normalize;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// What is wrong in the UI files among `files`, by their names.
+/// What is wrong in the UI files and themes among `files`, by their names.
 pub fn check(files: &BTreeMap<String, Vec<u8>>) -> BTreeMap<String, String> {
     let has = |bytes: &[u8], word: &str| bytes.windows(word.len()).any(|w| w == word.as_bytes());
     let json = |name: &str| name.ends_with(".json");
@@ -31,7 +31,14 @@ pub fn check(files: &BTreeMap<String, Vec<u8>>) -> BTreeMap<String, String> {
         let mut problems = Vec::new();
         match serde_json::from_slice::<Value>(bytes) {
             Ok(file) if file["format"] == "ponko-ui" => {
+                asset("theme", &file["theme"], name, files, &mut problems);
                 node(&file["root"], name, files, texts.as_ref(), &mut problems);
+            }
+            Ok(file) if file["format"] == "ponko-ui-theme" => {
+                asset("font", &file["font"], name, files, &mut problems);
+                for style in file["styles"].as_object().into_iter().flat_map(|s| s.values()) {
+                    look(style, name, files, &mut problems);
+                }
             }
             Ok(_) => {}
             Err(e) => problems.push(format!("not JSON: {e}")),
@@ -44,6 +51,33 @@ pub fn check(files: &BTreeMap<String, Vec<u8>>) -> BTreeMap<String, String> {
     found
 }
 
+/// Checks that what a key of `file` names is there; `"{name}"` is a value of
+/// the running game.
+fn asset(key: &str, value: &Value, file: &str, files: &BTreeMap<String, Vec<u8>>, problems: &mut Vec<String>) {
+    let Some(asset) = value.as_str().filter(|asset| !asset.starts_with('{')) else {
+        return;
+    };
+    let place = if asset.starts_with("./") || asset.starts_with("../") {
+        let folder = file.rfind('/').map_or("", |i| &file[..=i]);
+        normalize(&format!("{folder}{asset}"))
+    } else {
+        normalize(asset)
+    };
+    if !files.contains_key(&place) {
+        problems.push(format!("its {key} \"{asset}\" isn't there"));
+    }
+}
+
+/// A style, or what one of its states changes.
+fn look(json: &Value, file: &str, files: &BTreeMap<String, Vec<u8>>, problems: &mut Vec<String>) {
+    for (key, value) in json.as_object().into_iter().flatten() {
+        match key.as_str() {
+            "texture" | "font" => asset(key, value, file, files, problems),
+            _ => look(value, file, files, problems),
+        }
+    }
+}
+
 fn node(
     json: &Value,
     file: &str,
@@ -53,17 +87,7 @@ fn node(
 ) {
     for (key, value) in json.as_object().into_iter().flatten() {
         match (key.as_str(), value) {
-            ("texture" | "font", Value::String(asset)) if !asset.starts_with('{') => {
-                let place = if asset.starts_with("./") || asset.starts_with("../") {
-                    let folder = file.rfind('/').map_or("", |i| &file[..=i]);
-                    normalize(&format!("{folder}{asset}"))
-                } else {
-                    normalize(asset)
-                };
-                if !files.contains_key(&place) {
-                    problems.push(format!("its {key} \"{asset}\" isn't there"));
-                }
-            }
+            ("texture" | "font", value) => asset(key, value, file, files, problems),
             ("children", Value::Array(children)) => {
                 for child in children {
                     node(child, file, files, texts, problems);
@@ -109,9 +133,18 @@ mod tests {
             r#"{ "format": "ponko-ui", "root": { "kind": "panel", "children": [
                 { "kind": "image", "texture": "coin.png" }, { "kind": "button", "text_key": "menu.quit" } ] } }"#,
         );
+        add(
+            "ui/main.theme.json",
+            r#"{ "format": "ponko-ui-theme", "font": "ui/face.ttf", "styles": {
+                "card": { "texture": "./coin.png", "hover": { "texture": "ui/lit.png" } } } }"#,
+        );
         add("ui/broken.json", r#"{ "format": "ponko-ui", "root": "#);
         let found = check(&files);
-        assert_eq!(found.keys().collect::<Vec<_>>(), ["ui/bad.json", "ui/broken.json"]);
+        assert_eq!(
+            found.keys().collect::<Vec<_>>(),
+            ["ui/bad.json", "ui/broken.json", "ui/main.theme.json"]
+        );
+        assert_eq!(found["ui/main.theme.json"], "its texture \"ui/lit.png\" isn't there");
         assert_eq!(
             found["ui/bad.json"],
             "its texture \"coin.png\" isn't there; no string table has \"menu.quit\""

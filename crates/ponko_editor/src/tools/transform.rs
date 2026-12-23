@@ -571,7 +571,7 @@ impl Tool for Transform {
 
 impl View<'_> {
     /// How long an axis of the handles at `pivot` is in the world.
-    fn length_at(&self, pivot: Vec3) -> f32 {
+    pub fn length_at(&self, pivot: Vec3) -> f32 {
         if self.is_solid() {
             LENGTH * point_size(&self.lens, pivot)
         } else {

@@ -38,19 +38,13 @@ cd crab_cove
 cargo run
 ```
 
-A window opens with an orange square you can move with the arrow keys.
-This tutorial needs Ponko 0.2. For the engine's `main` branch instead, make the project with
+A window opens with a square you can move with the arrow keys, and six
+coins to collect. This tutorial needs Ponko 0.2. For the engine's `main`
+branch instead, make the project with
 `ponko new crab_cove --git https://github.com/ponkoengine/ponko`.
 
-The crab falls and collides, so turn on 2D physics in `Cargo.toml`:
-
-```toml
-[dependencies]
-ponko = { version = "0.2", features = ["physics"] }
-```
-
-(With `--git`, keep the `git = ...` the template wrote and add the
-`features`.)
+The crab falls and collides. That is 2D physics, which the template has
+already turned on in `Cargo.toml`: `features = ["physics"]`.
 
 **The art.** Copy the folder
 [`assets/tutorial_2d`](../../assets/tutorial_2d)
@@ -68,9 +62,16 @@ for f in cove.tmx cove.tsx tiles.png crab.png coin.wav flag.wav; do
 done
 ```
 
-**Start from a clean `src/lib.rs`.** The template's square, its `Settings`
-and `assets/settings.json` aren't used here: delete `src/lib.rs`'s contents
-and `assets/settings.json`. Put this at the top of the empty `src/lib.rs`:
+**Start from a clean project.** The template's own game isn't used here.
+Delete its level, its numbers and the tests about its coins (step 6 writes
+new ones):
+
+```sh
+rm -r assets/levels assets/settings.json tests/game.rs
+```
+
+Coding agents read `AGENTS.md`: take the lines about the level and
+`settings.json` out of it too. Then empty `src/lib.rs` and put this at its top:
 
 ```rust
 {{#include ../../examples/tutorial_2d/game.rs:use_level}}
@@ -275,7 +276,7 @@ it testable in plain `cargo test` ([Headless runs and testing](headless.md)).
 `headless_frames(true)` runs frame systems and the UI as well, and an
 [input scenario](actions.md#input-scenarios) presses keys and clicks buttons
 on given ticks. Both are set on `game()` itself, which stays as it is, and
-`run_headless_scenario` runs it with them. Replace `tests/game.rs` with
+`run_headless_scenario` runs it with them. Make a new `tests/game.rs` with
 tests like these; it starts with `use crab_cove::*;` and:
 
 ```rust

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use ponko::prelude::*;
+use serde_json::json;
 
 use crate::document::{Document, Id};
 use crate::folders::{FolderId, Item};
@@ -164,6 +165,8 @@ pub struct Level {
     /// Where a click only met something locked, and when.
     pub caught: Option<(Vec2, f64)>,
     pub camera: Camera,
+    /// How large the view is.
+    pub size: Vec2,
     pub framing: Option<Framing>,
     /// What was framed last and how it was then seen.
     framed: Option<(Vec<Id>, Camera)>,
@@ -236,6 +239,7 @@ impl Level {
             again: None,
             caught: None,
             camera,
+            size: Vec2::ONE,
             framing: Some(Framing::Start),
             framed: None,
             follow: None,
@@ -578,6 +582,30 @@ impl Level {
             }
         }
         boxes.into_iter().reduce(|(a, b), (c, d)| (a.min(c), b.max(d)))
+    }
+
+    /// Has the game start with the camera where this one is. `window` is the
+    /// size of the game's.
+    pub fn start_here(&mut self, window: Vec2) {
+        let camera = self.camera;
+        let mut look = self.doc.resources().get("LevelLook").cloned().unwrap_or(json!({}));
+        let near = |at: f32, steps: f32| f64::from((at * steps).round()) / f64::from(steps);
+        match camera.kind {
+            Kind::Flat => {
+                let zoom = (window / self.size.max(Vec2::ONE)).min_element() * camera.zoom;
+                // Pictures stay sharp in whole steps.
+                let zoom = if zoom >= 1.0 { zoom.round() } else { zoom };
+                look["camera_2d"]["center"] = json!([near(camera.center.x, 1.0), near(camera.center.y, 1.0)]);
+                look["camera_2d"]["zoom"] = json!(near(zoom, 100.0));
+            }
+            Kind::Solid => {
+                let (eye, to) = (camera.eye(), camera.pivot());
+                look["camera"]["position"] = json!([near(eye.x, 100.0), near(eye.y, 100.0), near(eye.z, 100.0)]);
+                look["camera"]["look_at"] = json!([near(to.x, 100.0), near(to.y, 100.0), near(to.z, 100.0)]);
+            }
+        }
+        self.doc
+            .edit("Start from This View", |tx| tx.set_resource("LevelLook", Some(look)));
     }
 
     /// Points the camera at what `framing` asks for, in a view of `size`.

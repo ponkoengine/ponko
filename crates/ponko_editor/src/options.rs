@@ -30,6 +30,8 @@ pub struct Options {
     /// The names of entities that are shown by an icon.
     pub names: bool,
     pub navigation: bool,
+    /// Where the game's camera starts, while the level itself is selected.
+    pub camera: bool,
     pub snap: bool,
     /// The steps things move by, in units of the world.
     pub step_2d: f32,
@@ -62,6 +64,7 @@ impl Default for Options {
             sounds: true,
             names: true,
             navigation: false,
+            camera: true,
             snap: true,
             step_2d: 8.0,
             step_3d: 0.5,

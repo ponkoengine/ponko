@@ -1474,6 +1474,48 @@ unsafe fn a_menu_from_a_file_is_opened_filled_and_closed(ctx: Ctx) {
         let _ = std::fs::remove_file(&file);
     }
 }
+unsafe fn a_theme_from_a_file_gives_a_button_its_style(ctx: Ctx) {
+    unsafe {
+        const UI: u64 = PONKO_UI_SCREEN;
+        let folder = std::env::temp_dir();
+        let menu_file = folder.join(format!("ponko-ffi-styled-{}.json", std::process::id()));
+        let theme_file = folder.join(format!("ponko-ffi-theme-{}.json", std::process::id()));
+        std::fs::write(
+            &menu_file,
+            r#"{ "format": "ponko-ui", "version": 1, "root": { "kind": "panel", "children": [
+                { "kind": "button", "name": "delete", "text": "Delete" } ] } }"#,
+        )
+        .unwrap();
+        std::fs::write(
+            &theme_file,
+            r##"{ "format": "ponko-ui-theme", "version": 1, "styles": { "danger": { "background": "#ff0000" } } }"##,
+        )
+        .unwrap();
+        let path = |file: &std::path::Path| std::ffi::CString::new(file.to_str().unwrap()).unwrap();
+        let (mut menu, mut delete) = (0, 0);
+        assert_eq!(
+            ponko_ctx_ui_open(ctx, UI, path(&menu_file).as_ptr(), 1, &mut menu),
+            PONKO_OK
+        );
+        assert_eq!(
+            ponko_ctx_ui_find_in(ctx, UI, menu, c"delete".as_ptr(), &mut delete),
+            PONKO_OK
+        );
+        assert_eq!(ponko_ctx_ui_load_theme(ctx, UI, path(&theme_file).as_ptr()), PONKO_OK);
+        assert_eq!(ponko_ctx_ui_set_style(ctx, UI, delete, c"danger".as_ptr()), PONKO_OK);
+        let mut paint: PonkoUiPaint = std::mem::zeroed();
+        assert_eq!(ponko_ctx_ui_paint(ctx, UI, delete, &mut paint), PONKO_OK);
+        assert_eq!((paint.background.r, paint.background.g), (1.0, 0.0));
+        std::fs::remove_file(&menu_file).unwrap();
+        std::fs::remove_file(&theme_file).unwrap();
+    }
+}
+
+#[test]
+fn a_style_comes_from_a_theme_file() {
+    run(a_theme_from_a_file_gives_a_button_its_style);
+}
+
 #[test]
 fn a_menu_comes_from_a_file() {
     run(a_menu_from_a_file_is_opened_filled_and_closed);
