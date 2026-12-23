@@ -50,7 +50,15 @@ const LOOP: SoundParams = SoundParams {
     volume: 1.0,
     speed: 1.0,
     looping: true,
+    pan: 0.0,
+    start: 0.0,
 };
+
+/// The last frames' loudness on the left and the right.
+fn sides(frames: &[[f32; 2]]) -> [f32; 2] {
+    let tail = &frames[frames.len() - (WINDOW * RATE as f32) as usize..];
+    [0, 1].map(|side| (tail.iter().map(|f| f[side] * f[side]).sum::<f32>() / tail.len() as f32).sqrt())
+}
 
 /// The amplitude of the `hz` component of the last `WINDOW` of `frames`.
 fn amplitude(frames: &[[f32; 2]], hz: f32) -> f32 {
@@ -191,6 +199,67 @@ fn a_crossfade_hands_one_sound_over_to_the_other() {
     assert!(amplitude(&end, 400.0) < 0.01);
     assert!((amplitude(&end, 600.0) - 0.4).abs() < 0.03);
     assert_eq!(audio.voice_count().real, 1, "the faded voice ended");
+}
+
+/// The same two tones loaded whole and as a stream.
+fn loaded_and_streamed(audio: &mut Audio) -> [Sound; 2] {
+    let tones: Vec<i16> = (0..RATE as usize * 2)
+        .map(|i| {
+            let hz = if i < RATE as usize { 400.0 } else { 600.0 };
+            ((i as f32 * hz * std::f32::consts::TAU / RATE as f32).sin() * 13_000.0) as i16
+        })
+        .collect();
+    let wav = super::stream_decoder::tests::wav(RATE, &tones);
+    let (loaded, seconds) = audio.backend.load(wav.to_vec()).unwrap();
+    let (streamed, _) = audio.backend.stream_bytes(wav.to_vec()).unwrap();
+    [Sound::new(loaded, seconds), Sound::new(streamed, seconds)]
+}
+
+/// Renders until a stream's decoder thread has caught up and `hz` is heard.
+fn heard(audio: &mut Audio, out: &Output, hz: f32) -> bool {
+    (0..100).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        amplitude(&run(audio, out, 0.05), hz) > 0.25
+    })
+}
+
+#[test]
+fn a_sound_starts_part_way_and_seeks_loaded_or_streamed() {
+    let (mut audio, out) = mixer();
+    for sound in loaded_and_streamed(&mut audio) {
+        let voice = audio.play_ex(sound, LOOP.with_start(1.0));
+        let late = run(&mut audio, &out, 0.1);
+        assert!(amplitude(&late, 400.0) < 0.01, "not from the beginning");
+        assert!(heard(&mut audio, &out, 600.0), "from the second tone");
+        audio.seek(voice, 0.1);
+        run(&mut audio, &out, 0.05);
+        assert!(heard(&mut audio, &out, 400.0), "back in the first tone");
+        let at = audio.position(voice).unwrap();
+        assert!(at > 0.1 && at < 1.0, "{at}");
+        audio.stop(voice);
+        assert_eq!(audio.position(voice), None);
+        // Past the end, a one-shot is over.
+        let shot = audio.play(sound);
+        audio.seek(shot, 5.0);
+        assert!(!audio.is_playing(shot));
+        run(&mut audio, &out, 0.1);
+    }
+}
+
+#[test]
+fn pan_moves_a_loaded_or_streamed_sound_between_the_speakers() {
+    let (mut audio, out) = mixer();
+    for sound in loaded_and_streamed(&mut audio) {
+        let voice = audio.play_ex(sound, LOOP.with_pan(-1.0));
+        assert!(heard(&mut audio, &out, 400.0));
+        let [left, right] = sides(&run(&mut audio, &out, 0.1));
+        assert!(left > 0.2 && right < 0.01, "{left} {right}");
+        audio.set_pan(voice, 1.0, 0.1);
+        let [left, right] = sides(&run(&mut audio, &out, 0.3));
+        assert!(left < 0.01 && right > 0.2, "{left} {right}");
+        audio.stop(voice);
+        run(&mut audio, &out, 0.1);
+    }
 }
 
 #[test]

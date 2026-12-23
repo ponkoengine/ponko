@@ -543,7 +543,8 @@ impl Audio {
     /// # }
     /// ```
     pub fn play_on(&mut self, sound: Sound, params: SoundParams, bus: AudioBus, effects: AudioEffects) -> Playing {
-        self.play_from(sound, params, bus, effects, 0.0)
+        let start = f64::from(finite(params.start, 0.0).max(0.0));
+        self.play_from(sound, params, bus, effects, start)
     }
 
     /// [`play_on`](Self::play_on), `from` seconds into the sound (wrapped
