@@ -150,7 +150,9 @@ fn way(ui: &mut Ui, editor: &mut Editor, level: &Level, at: Rect) -> Rect {
     let mut names = Vec::new();
     let mut outer = level.within.as_ref().map(|within| within.outer.clone());
     while let Some(name) = outer.filter(|_| names.len() < 16) {
-        outer = editor.level_named(&name).and_then(|l| Some(l.within.as_ref()?.outer.clone()));
+        outer = editor
+            .level_named(&name)
+            .and_then(|l| Some(l.within.as_ref()?.outer.clone()));
         names.push(name);
     }
     names.reverse();
@@ -166,6 +168,7 @@ fn way(ui: &mut Ui, editor: &mut Editor, level: &Level, at: Rect) -> Rect {
         }
         ui.add_space(space::S);
         ui.label(widgets::icon(icons::PACKAGE).color(t.kind_group));
+        ui.add_space(space::XS);
         ui.label(step(overrides::title(&level.name), t.text));
         line(ui);
         let back = word_button(ui, &format!("{}  Back", icons::ARROW_LEFT), false);

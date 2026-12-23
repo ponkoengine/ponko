@@ -381,6 +381,7 @@ pub mod tests {
     use crate::fields::number::Number;
     use crate::fields::sums::Op;
     use crate::many::Go;
+    use crate::overrides::differences;
 
     /// A level with a crab that is an instance, and what its prefab says.
     pub fn crab(own: Value, extra: Value) -> (Level, Id) {

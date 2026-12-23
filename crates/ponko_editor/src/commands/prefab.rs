@@ -16,6 +16,11 @@ fn instances(editor: &Editor) -> Vec<Id> {
     level.selection.ids().iter().copied().filter(is).collect()
 }
 
+/// Whether a prefab is edited where one of its instances stands.
+pub fn is_within(editor: &Editor) -> bool {
+    editor.level().is_some_and(|l| l.within.is_some())
+}
+
 fn has_instance(editor: &Editor) -> bool {
     !instances(editor).is_empty()
 }
@@ -64,7 +69,8 @@ inventory::submit! {
 inventory::submit! {
     Command::new("prefab.back", "Back from the Prefab", icons::ARROW_LEFT, inside::back)
         .menu(Menu::Entity, 83)
-        .when(|editor| editor.level().is_some_and(|l| l.within.is_some()))
+        .keys(Modifiers::NONE, Key::Escape)
+        .when(is_within)
 }
 
 inventory::submit! {
@@ -149,7 +155,11 @@ pub fn swap(editor: &mut Editor, ids: &[Id], file: &str) {
     let lost = ids.iter().find_map(|&id| level.stage_now()?.missing_of(id));
     if let Some(lost) = lost {
         let doc = &level.doc;
-        let same = doc.ids().iter().copied().filter(|&id| doc.entity(id).is_some_and(|e| e.prefab() == Some(lost)));
+        let same = doc
+            .ids()
+            .iter()
+            .copied()
+            .filter(|&id| doc.entity(id).is_some_and(|e| e.prefab() == Some(lost)));
         let same: Vec<Id> = same.filter(|id| !ids.contains(id)).collect();
         ids.extend(same);
     }

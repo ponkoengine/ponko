@@ -70,6 +70,9 @@ impl Changes {
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .width(380.0)
             .show(|ui| {
+                // It has boxes and buttons, not the bare lines of a menu.
+                let style = ui.ctx().global_style();
+                ui.set_style(style);
                 ui.spacing_mut().item_spacing.y = 1.0;
                 ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
                     for difference in all {
@@ -98,6 +101,7 @@ impl Changes {
         let mut line = ui.new_child(egui::UiBuilder::new().max_rect(inside).layout(layout));
         let ui = &mut line;
         ui.spacing_mut().item_spacing.x = space::S;
+        ui.visuals_mut().widgets.inactive.bg_stroke = egui::Stroke::new(1.0, t.text_faint);
         let ticked = ui.checkbox(&mut on, "").clicked();
         if ticked || response.clicked() {
             match self.other.iter().position(|other| other == difference) {
@@ -137,6 +141,7 @@ impl Changes {
         }
         ui.add_space(space::XS);
         ui.horizontal_wrapped(|ui| {
+            ui.add_space(2.0);
             ui.spacing_mut().item_spacing = Vec2::splat(space::S);
             for (i, target) in own.iter().enumerate() {
                 let text = format!("{}  Give to {}", icons::ARROW_UP, target.label);
@@ -160,7 +165,10 @@ impl Changes {
             n => format!("{n} other instances change with the prefab."),
         };
         ui.add_space(space::XS);
-        ui.label(RichText::new(others).size(size::SMALL).color(t.text_faint));
+        ui.horizontal(|ui| {
+            ui.add_space(6.0);
+            ui.label(RichText::new(others).size(size::SMALL).color(t.text_faint));
+        });
     }
 }
 
@@ -209,7 +217,9 @@ fn say(doc: &Document, id: Id, difference: &Difference) -> (String, String, Stri
         What::Removed(name) => (within(title(name)), String::new(), "left out".into()),
         What::Gone => (of.clone().unwrap_or_default(), String::new(), "left out".into()),
         What::Child(child) => (doc.label(*child), String::new(), "added under it".into()),
-        What::Lost(name, _) if name.is_empty() => (of.clone().unwrap_or_default(), String::new(), "gone from it".into()),
+        What::Lost(name, _) if name.is_empty() => {
+            (of.clone().unwrap_or_default(), String::new(), "gone from it".into())
+        }
         What::Lost(name, path) => {
             let field = if path.is_empty() {
                 title(name)

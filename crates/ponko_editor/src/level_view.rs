@@ -163,7 +163,6 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         level.hover = None;
     }
     let is_prefab = level.doc.is_prefab();
-    let within = level.within.is_some();
     let around = around(level, &t);
     let mut icons = std::mem::take(&mut level.marks);
     let mut parts = level.at_hand();
@@ -236,7 +235,7 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     } else if placing {
         None
     } else {
-        use_tool(&mut view, editor, flying, active, within);
+        use_tool(&mut view, editor, flying, active);
         under_right_click(&mut view)
     };
     let clicked = listed.as_ref().and_then(|_| Some(place_at(&view, view.pointer()?)));
@@ -278,7 +277,7 @@ fn pick_for_field(view: &mut View, what: &str) {
 }
 
 /// Gives the tool the pointer, and Escape.
-fn use_tool(view: &mut View, editor: &mut Editor, flying: bool, active: bool, within: bool) {
+fn use_tool(view: &mut View, editor: &mut Editor, flying: bool, active: bool) {
     let solid = view.is_solid();
     let handle = with_tool(editor.tool, |tool| tool.has_handle()).unwrap_or(false);
     // Alt turns the camera, but on a handle it drags a copy.
@@ -327,8 +326,6 @@ fn use_tool(view: &mut View, editor: &mut Editor, flying: bool, active: bool, wi
     if escape && !cancelled {
         if !basic {
             editor.tool = "select";
-        } else if within {
-            editor.request(Request::Command("prefab.back"));
         } else {
             view.selection.clear();
         }

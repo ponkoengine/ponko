@@ -318,7 +318,10 @@ impl Document {
         doc.next_id = order.iter().max().map_or(0, |id| id + 1);
         doc.dirty = order.iter().copied().collect();
         doc.order = Arc::new(order);
-        doc.entities = entities.into_iter().map(|(id, entity)| (id, Arc::new(entity))).collect();
+        doc.entities = entities
+            .into_iter()
+            .map(|(id, entity)| (id, Arc::new(entity)))
+            .collect();
         doc
     }
 
@@ -1323,7 +1326,10 @@ mod tests {
         let hat = doc.edit("Add", |tx| tx.spawn(sprite(1.0)));
         doc.edit("Move up", |tx| tx.place(&[hat], Spot::Before(root)));
         let long = written(&doc);
-        assert_eq!((&long["version"], &long["entities"][0]["entity"]), (&json!(2), &json!(root)));
+        assert_eq!(
+            (&long["version"], &long["entities"][0]["entity"]),
+            (&json!(2), &json!(root))
+        );
         doc.undo();
         doc.undo();
         assert_eq!(written(&doc), short);

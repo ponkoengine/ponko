@@ -2,7 +2,7 @@
 
 use eframe::egui::{Key, Modifiers};
 
-use super::{COMMAND_SHIFT, Command, Menu};
+use super::{COMMAND_SHIFT, Command, Menu, prefab};
 use crate::editor::{Editor, Request};
 use crate::log::Level as Weight;
 use crate::tools::arrange;
@@ -167,7 +167,8 @@ inventory::submit! {
     })
     .menu(Menu::Edit, 41)
     .keys(Modifiers::NONE, Key::Escape)
-    .when(has_selection)
+    // In a prefab it leads back to the level.
+    .when(|editor| has_selection(editor) && !prefab::is_within(editor))
 }
 
 fn delete(editor: &mut Editor) {

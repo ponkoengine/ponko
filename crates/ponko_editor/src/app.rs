@@ -196,7 +196,10 @@ impl App {
                 }
             }
             Request::Enter(id, part, alone) => {
-                let file = self.editor.level().and_then(|l| l.doc.entity(id)?.prefab().map(str::to_string));
+                let file = self
+                    .editor
+                    .level()
+                    .and_then(|l| l.doc.entity(id)?.prefab().map(str::to_string));
                 match file.filter(|_| alone) {
                     Some(file) => dock::open_asset(&mut self.editor, &mut self.dock, &file),
                     None => crate::inside::enter(&mut self.editor, id, part.as_deref()),

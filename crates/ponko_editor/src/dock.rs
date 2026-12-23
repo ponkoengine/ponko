@@ -3,16 +3,19 @@
 
 use std::collections::HashMap;
 
-use eframe::egui::{self, Id, RichText, Ui, WidgetText};
+use eframe::egui::{
+    self, CornerRadius, DragAndDrop, Id, LayerId, Order, Rect, RichText, Stroke, StrokeKind, Ui, Vec2, WidgetText,
+};
 use egui_dock::tab_viewer::OnCloseResponse;
 use egui_dock::{DockState, Node, NodeIndex, Split, TabViewer};
 use serde::{Deserialize, Serialize};
 
 use crate::editor::{Editor, Leaving, Request};
 use crate::editors::{self, AssetEditor};
+use crate::panels::hierarchy::Dragged;
 use crate::panels::{self, Panel, Place};
 use crate::project::{AssetKind, kind_of};
-use crate::theme;
+use crate::theme::{self, size, space, theme};
 use crate::{files, icons, level_view, widgets};
 
 /// What a tab shows.
@@ -148,6 +151,35 @@ fn kind(editor: &Editor, name: &str) -> AssetKind {
 }
 
 /// Draws all tabs into `ui`.
+/// What is dragged from the hierarchy into the files becomes a prefab.
+fn make_prefab(ui: &Ui, editor: &mut Editor, whole: Rect) {
+    let Some(dragged) = DragAndDrop::payload::<Dragged>(ui.ctx()) else {
+        return;
+    };
+    let Some(at) = ui.input(|i| i.pointer.latest_pos()).filter(|at| whole.contains(*at)) else {
+        return;
+    };
+    let t = theme(ui);
+    let painter = ui
+        .ctx()
+        .layer_painter(LayerId::new(Order::Tooltip, Id::unique("prefab drop")));
+    let round = CornerRadius::same(space::ROUND);
+    painter.rect_stroke(whole.shrink(2.0), round, Stroke::new(1.5, t.accent), StrokeKind::Inside);
+    let text = format!("{}  Make a prefab", icons::PACKAGE);
+    let text = painter.layout_no_wrap(text, theme::regular(size::BODY), t.text);
+    // Under the name of what is dragged.
+    let card = Rect::from_min_size(at + Vec2::new(14.0, 34.0), text.size() + Vec2::new(16.0, 10.0));
+    painter.rect(card, round, t.raised, Stroke::new(1.0, t.line), StrokeKind::Inside);
+    painter.galley(card.min + Vec2::new(8.0, 5.0), text, t.text);
+    if ui.input(|i| i.pointer.any_released()) {
+        DragAndDrop::clear_payload(ui.ctx());
+        if let Some(level) = editor.level_mut() {
+            level.selection.set(dragged.0.iter().copied());
+        }
+        editor.request(Request::Command("prefab.make"));
+    }
+}
+
 pub fn ui(ui: &mut Ui, editor: &mut Editor, dock: &mut DockState<Tab>, open: &mut Open) {
     let style = theme::dock_style(ui.ctx());
     egui_dock::DockArea::new(dock)
@@ -207,7 +239,11 @@ impl TabViewer for Tabs<'_> {
                     return;
                 };
                 let panel = self.open.panels.entry(id.clone()).or_insert_with(def.make);
+                let whole = ui.max_rect();
                 panel.ui(ui, self.editor);
+                if def.id == "files" {
+                    make_prefab(ui, self.editor, whole);
+                }
             }
             Tab::Level(name) => {
                 let shown = self.editor.innermost(name);

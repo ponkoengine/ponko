@@ -144,12 +144,8 @@ pub fn enter(editor: &mut Editor, link: Id, part: Option<&str>) {
     let own_3d = given("Transform3D").map(transform::read_3d).unwrap_or_default();
     let flat = spot.as_ref().and_then(|s| s.flat);
     let solid = spot.as_ref().and_then(|s| s.solid);
-    let flat = flat.map_or_else(d2::Transform::default, |at| {
-        transform::under_2d(&own_2d, &from_2d(&at))
-    });
-    let solid = solid.map_or_else(d3::Transform::default, |at| {
-        transform::under_3d(&own_3d, &from_3d(&at))
-    });
+    let flat = flat.map_or_else(d2::Transform::default, |at| transform::under_2d(&own_2d, &from_2d(&at)));
+    let solid = solid.map_or_else(d3::Transform::default, |at| transform::under_3d(&own_3d, &from_3d(&at)));
     inner.camera = moved(&outer.camera, &flat, &solid);
     inner.framing = None;
     inner.within = Some(Within {
@@ -173,7 +169,9 @@ pub fn back(editor: &mut Editor) {
     let Some(name) = editor.level().filter(|l| l.within.is_some()).map(|l| l.name.clone()) else {
         return;
     };
-    let Some(mut inner) = editor.take_level(&name) else { return };
+    let Some(mut inner) = editor.take_level(&name) else {
+        return;
+    };
     if let Some(within) = inner.within.take()
         && let Some(outer) = editor.level_named_mut(&within.outer)
     {
@@ -263,7 +261,9 @@ impl Editor {
     /// in it.
     pub fn in_tab(&self, name: &str) -> Vec<String> {
         let all = self.levels.iter().map(|l| l.name.as_str());
-        all.filter(|other| self.tab_of(other) == name).map(str::to_string).collect()
+        all.filter(|other| self.tab_of(other) == name)
+            .map(str::to_string)
+            .collect()
     }
 
     /// Has all instances show the prefabs that are being changed as they are

@@ -301,7 +301,14 @@ impl<'a, 'e> Field<'a, 'e> {
     /// Where the memory of its being open is.
     /// Whether a prefab can get what is changed here.
     fn can_give(&self) -> bool {
-        self.env.prefab && self.env.many == 1 && !self.fixed && !self.env.gives.is_empty()
+        self.is_override() && self.env.many == 1 && !self.fixed && !self.env.gives.is_empty()
+    }
+
+    /// Whether a change here is one of an instance to its prefab. Where it
+    /// stands isn't: that is what an instance is for.
+    fn is_override(&self) -> bool {
+        let stands = || self.path.starts_with("position") || self.path.starts_with("rotation");
+        self.env.prefab && !(self.component.starts_with("Transform") && stands())
     }
 
     fn give(&mut self, to: usize) {
@@ -512,7 +519,7 @@ pub fn line(ui: &mut Ui, field: &mut Field, value: &mut Value, open: Option<bool
     if changed_before && !field.fixed {
         let mark = Rect::from_min_size(full.min, Vec2::new(GUTTER, space::ROW));
         let hot = ui.rect_contains_pointer(full);
-        if field.env.prefab {
+        if field.is_override() {
             // What a prefab's instance changes is plain to see.
             let line = Rect::from_min_size(full.min - Vec2::new(4.0, 0.0), Vec2::new(2.0, full.height()));
             ui.painter().rect_filled(line, CornerRadius::same(1), theme(ui).accent);
@@ -595,11 +602,12 @@ fn title(ui: &Ui, field: &Field, rect: Rect, name: &Response, open: Option<bool>
         left += 14.0;
     }
     let shown = field.title();
+    let changed = changed && (!field.env.prefab || field.is_override());
     let color = match (changed, name.has_focus() || (open.is_some() && name.hovered())) {
         (true, _) | (_, true) => t.text,
         _ => t.text_dim,
     };
-    let font = if changed && field.env.prefab {
+    let font = if changed && field.is_override() {
         theme::medium(size::BODY)
     } else {
         theme::regular(size::BODY)

@@ -410,15 +410,7 @@ impl Inspector {
     }
 
     /// The name of the entity and its switches, or how many are selected.
-    fn head(
-        &mut self,
-        ui: &mut Ui,
-        editor: &mut Editor,
-        level: &mut Level,
-        ids: &[Id],
-        id: Id,
-        todo: &mut Option<Do>,
-    ) {
+    fn head(&mut self, ui: &mut Ui, editor: &mut Editor, level: &mut Level, ids: &[Id], id: Id, todo: &mut Option<Do>) {
         let t = theme(ui);
         let Some(entity) = level.doc.entity(id).cloned() else {
             return;
@@ -480,7 +472,9 @@ impl Inspector {
         let Some(file) = level.doc.entity(id).and_then(|e| e.prefab()) else {
             return;
         };
-        let missing = level.stage_now().is_some_and(|stage| stage.missing_of(id) == Some(file));
+        let missing = level
+            .stage_now()
+            .is_some_and(|stage| stage.missing_of(id) == Some(file));
         // Commands are about the selection.
         let here = level.selection.ids() == [id];
         let room = Vec2::new(ui.available_width(), space::ROW);
@@ -816,7 +810,11 @@ impl Inspector {
             after += 18.0;
         }
         let added = What::Added(name.clone());
-        let added = self.shown.differences.iter().any(|d| d.part.is_none() && d.what == added);
+        let added = self
+            .shown
+            .differences
+            .iter()
+            .any(|d| d.part.is_none() && d.what == added);
         if added {
             let around = Rect::from_center_size(pos2(after, rect.center().y), Vec2::splat(16.0));
             let font = theme::regular(size::SMALL);
@@ -1077,7 +1075,12 @@ impl Inspector {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = space::S;
             ui.horizontal(|ui| {
-                ui.label(RichText::new(icons::MAP_TRIFOLD).size(18.0).color(t.text_dim));
+                let icon = if level.doc.is_prefab() {
+                    icons::PACKAGE
+                } else {
+                    icons::MAP_TRIFOLD
+                };
+                ui.label(RichText::new(icon).size(18.0).color(t.text_dim));
                 ui.label(RichText::new(words(level.title())).font(theme::medium(14.0)));
             });
             let count = match level.doc.len() {

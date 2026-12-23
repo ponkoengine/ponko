@@ -412,6 +412,7 @@ impl Stage {
             ids.extend(children.filter(|&child| seen.insert(child)));
             at += 1;
         }
+        let mut moved = false;
         for id in ids {
             if doc.entity(id).is_none() {
                 self.spots.remove(&id);
@@ -419,9 +420,37 @@ impl Stage {
             }
             let spot = Spot::new(doc, id);
             let (flat, solid) = (spot.flat, spot.solid);
+            moved |= self.put_beyond(doc, id, &spot);
             self.place(id, spot);
             self.place_parts(id, flat, solid);
         }
+        if moved {
+            // What hangs off those goes along.
+            self.game.ctx().world.update_hierarchy();
+        }
+    }
+
+    /// Moves `id` to where it is if it hangs off something without a
+    /// transform: the engine places such things only when it loads a level.
+    /// Whether it did.
+    fn put_beyond(&mut self, doc: &Document, id: Id, spot: &Spot) -> bool {
+        let Some(up) = doc.entity(id).and_then(|e| e.parent()) else {
+            return false;
+        };
+        let mut moved = false;
+        let entity = Entity::from_bits(id);
+        let world = &mut self.game.ctx().world;
+        if let Some(flat) = spot.flat.filter(|_| !transform::has(doc, up, "Transform2D"))
+            && let Some(there) = world.get_mut::<d2::Transform>(entity)
+        {
+            (*there, moved) = (flat, true);
+        }
+        if let Some(solid) = spot.solid.filter(|_| !transform::has(doc, up, "Transform3D"))
+            && let Some(there) = world.get_mut::<d3::Transform>(entity)
+        {
+            (*there, moved) = (solid, true);
+        }
+        moved
     }
 
     /// Makes link `id` and its parts what the prefab and the link say.
@@ -1304,26 +1333,37 @@ fn moved_only(before: &Arc<document::Entity>, now: &Arc<document::Entity>) -> bo
 
 fn read_file(assets: Option<&Folder>, name: &str) -> Result<Vec<u8>, String> {
     let folder = assets.ok_or("no project is open")?;
-    folder.path(name).and_then(|path| live::read(&path)).map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => "the file is missing".to_string(),
-        _ => e.to_string(),
-    })
+    folder
+        .path(name)
+        .and_then(|path| live::read(&path))
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => "the file is missing".to_string(),
+            _ => e.to_string(),
+        })
 }
 
-/// Makes what something shows faint: it is only there to be seen past. What
+/// Makes what something shows faint: it is only there for its place. What
 /// can't be seen of it isn't drawn either.
 fn fade(components: &mut prefabs::Components) {
     const LEFT: f64 = 0.28;
     components.retain(|name, _| !name.starts_with("Collider") && !name.starts_with("RigidBody"));
     for (name, value) in components.iter_mut() {
         if value.get("color").is_none() && matches!(name.as_str(), "Sprite" | "Model") {
-            value["color"] = json!({ "r": 1.0, "g": 1.0, "b": 1.0 });
+            value["color"] = json!({ "r": 1.0, "g": 1.0, "b": 1.0, "a": 1.0 });
         }
         if let Some(color) = value.get_mut("color").and_then(Value::as_object_mut)
             && !name.contains("Light")
         {
-            let alpha = color.get("a").and_then(Value::as_f64).unwrap_or(1.0);
-            color.insert("a".into(), json!(alpha * LEFT));
+            // A model stays solid, whatever its colour: dark, it is out of
+            // the way too.
+            let (parts, left): (&[&str], _) = match name.as_str() {
+                "Model" => (&["r", "g", "b"], 0.4),
+                _ => (&["a"], LEFT),
+            };
+            for part in parts {
+                let full = color.get(*part).and_then(Value::as_f64).unwrap_or(1.0);
+                color.insert((*part).into(), json!(full * left));
+            }
         }
     }
 }

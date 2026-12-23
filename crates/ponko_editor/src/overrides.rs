@@ -68,7 +68,9 @@ impl Difference {
             && match &self.what {
                 What::Field(name, at, ..) => {
                     let inside = |a: &str, b: &str| {
-                        a.strip_prefix(b).is_some_and(|rest| rest.is_empty() || rest.starts_with('.')) || b.is_empty()
+                        a.strip_prefix(b)
+                            .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+                            || b.is_empty()
                     };
                     name == component && (inside(at, path) || inside(path, at))
                 }
@@ -534,7 +536,10 @@ impl Files {
     fn apply(&mut self, target: &Target, what: &What, whole: &Value) -> Result<(), String> {
         self.touch(&target.file)?;
         // What the target is put on itself, if it is an instance.
-        let prefab = self.prefab(&target.file)?.entity(target.entity).and_then(|e| e.prefab());
+        let prefab = self
+            .prefab(&target.file)?
+            .entity(target.entity)
+            .and_then(|e| e.prefab());
         let below = match prefab.map(str::to_string) {
             Some(prefab) => {
                 let mut given = self.given(&prefab)?;
@@ -634,7 +639,10 @@ pub fn give(
     inner: usize,
 ) -> Result<(), String> {
     let doc = &level.doc;
-    let file = doc.entity(id).and_then(|e| e.prefab()).ok_or("It isn't from a prefab.")?;
+    let file = doc
+        .entity(id)
+        .and_then(|e| e.prefab())
+        .ok_or("It isn't from a prefab.")?;
     let file = file.to_string();
     let mut files = Files::of(level);
     let root = files.prefab(&file)?.root().ok_or("The prefab is empty.")?;
@@ -690,14 +698,7 @@ pub fn give(
 }
 
 /// Puts `child` of instance `id`, with all under it, into the prefab `file`.
-fn adopt(
-    files: &mut Files,
-    catalog: &Catalog,
-    file: &str,
-    doc: &Document,
-    id: Id,
-    child: Id,
-) -> Result<(), String> {
+fn adopt(files: &mut Files, catalog: &Catalog, file: &str, doc: &Document, id: Id, child: Id) -> Result<(), String> {
     files.touch(file)?;
     let prefab = files.prefab(file)?;
     let root = prefab.root().ok_or("The prefab is empty.")?;
@@ -717,7 +718,9 @@ fn adopt(
                 new.insert(old, tx.spawn((**entity).clone()));
             }
         }
-        settle(tx, catalog, &ids, &new, &|reference| in_prefab(reference, id, root, &new));
+        settle(tx, catalog, &ids, &new, &|reference| {
+            in_prefab(reference, id, root, &new)
+        });
     });
     files.prefabs = Prefabs::default();
     Ok(())
@@ -725,13 +728,7 @@ fn adopt(
 
 /// Has the copies `new` of `ids`, parents first, name each other as `to`
 /// says, and stand where they hang from.
-fn settle(
-    tx: &mut Tx,
-    catalog: &Catalog,
-    ids: &[Id],
-    new: &HashMap<Id, Id>,
-    to: &dyn Fn(&Value) -> Option<Value>,
-) {
+fn settle(tx: &mut Tx, catalog: &Catalog, ids: &[Id], new: &HashMap<Id, Id>, to: &dyn Fn(&Value) -> Option<Value>) {
     for &id in ids.iter().filter_map(|id| new.get(id)) {
         tx.update(id, |entity| {
             entity.components.remove("Children");
@@ -813,7 +810,10 @@ pub fn make(level: &mut Level, catalog: &Catalog, id: Id, file: &str) -> Result<
     // In the level they are named from the outside.
     let outside = |reference: &Value| match reference.as_u64() {
         Some(of) if of == id => Some(json!(id)),
-        Some(of) => Some(new.get(&of).map_or_else(|| json!(of), |new| json!(format!("{id}/{new}")))),
+        Some(of) => Some(
+            new.get(&of)
+                .map_or_else(|| json!(of), |new| json!(format!("{id}/{new}"))),
+        ),
         None => {
             let (of, part) = reference.as_str()?.split_once('/')?;
             let of: Id = of.parse().ok()?;
@@ -833,7 +833,9 @@ pub fn make(level: &mut Level, catalog: &Catalog, id: Id, file: &str) -> Result<
                 }
             }
         });
-        settle(tx, catalog, &ids, &new, &|reference| in_prefab(reference, id, ROOT, &new));
+        settle(tx, catalog, &ids, &new, &|reference| {
+            in_prefab(reference, id, ROOT, &new)
+        });
         for old in &ids {
             let (Some(before), Some(now)) = (doc.entity(*old), tx.doc().entity(new[old])) else {
                 continue;
@@ -909,7 +911,9 @@ fn name_anew(tx: &mut Tx, catalog: &Catalog, to: &dyn Fn(&Value) -> Option<Value
 /// If it isn't an instance.
 pub fn make_variant(level: &mut Level, id: Id, file: &str) -> Result<(), String> {
     let entity = level.doc.entity(id).cloned();
-    let entity = entity.filter(|e| e.prefab().is_some()).ok_or("It isn't from a prefab.")?;
+    let entity = entity
+        .filter(|e| e.prefab().is_some())
+        .ok_or("It isn't from a prefab.")?;
     let mut variant = (*entity).clone();
     variant.components.retain(|name, value| {
         if let Some(at) = value.as_object_mut().filter(|_| name.starts_with("Transform")) {
@@ -1045,7 +1049,9 @@ fn unpack_one(tx: &mut Tx, files: &mut Files, catalog: &Catalog, id: Id) -> Resu
         .collect();
     // Parents first, so that their children find them in place.
     let tops = tree.roots.iter().copied().filter(|top| *top != root);
-    let order = std::iter::once(root).chain(tops).flat_map(|top| tree.with_descendants(top));
+    let order = std::iter::once(root)
+        .chain(tops)
+        .flat_map(|top| tree.with_descendants(top));
     let order: Vec<Id> = order.filter(|part| !gone.contains(part)).collect();
     let mut new = HashMap::from([(root, id)]);
     for &part in order.iter().filter(|part| **part != root) {
@@ -1166,7 +1172,7 @@ mod tests {
         assert_eq!(all[0].what, field("Crab", "speed", json!(4.5), json!(6.0)));
         assert_eq!(all[1].what, What::Added("Lantern".into()));
         assert!(all.iter().any(|d| d.what == What::Removed("Shadow".into())));
-        assert_eq!(all.last().unwrap().what, What::Gone);
+        assert_eq!(all.last().unwrap().what, What::Lost(String::new(), String::new()));
         let claw = all.iter().find(|d| d.part.as_deref() == Some("2")).unwrap();
         assert_eq!(claw.what, field("Sprite", "z", json!(1.0), json!(3.0)));
         assert_eq!(part_name(&level.doc, id, "2"), "Claw");
@@ -1259,15 +1265,24 @@ mod tests {
         assert_eq!(labels(&mut Files::of(&level), Some("2")), ["Crab's Claw", "Claw"]);
         give(&mut level, &catalog, id, &all[..1], 0).unwrap();
         folder.look(&mut level);
-        assert_eq!(folder.has("prefabs/crab.json")["entities"][0]["components"]["Crab"]["speed"], 6.0);
+        assert_eq!(
+            folder.has("prefabs/crab.json")["entities"][0]["components"]["Crab"]["speed"],
+            6.0
+        );
         // The claw of all crabs, or every claw.
         let left = differences(&catalog, &level.doc, id);
         assert_eq!(left, all[1..]);
         give(&mut level, &catalog, id, &left, 1).unwrap();
         folder.look(&mut level);
-        assert_eq!(folder.has("prefabs/claw.json")["entities"][0]["components"]["Sprite"]["z"], 3.0);
+        assert_eq!(
+            folder.has("prefabs/claw.json")["entities"][0]["components"]["Sprite"]["z"],
+            3.0
+        );
         assert_eq!(differences(&catalog, &level.doc, id), []);
-        assert_eq!(level.doc.entity(id).unwrap().components.keys().collect::<Vec<_>>(), ["Transform2D"]);
+        assert_eq!(
+            level.doc.entity(id).unwrap().components.keys().collect::<Vec<_>>(),
+            ["Transform2D"]
+        );
         level.doc.undo();
         folder.look(&mut level);
         assert_eq!(differences(&catalog, &level.doc, id), left);
@@ -1280,9 +1295,13 @@ mod tests {
     fn a_prefab_is_made_and_unpacked_with_everything_where_it_was() {
         let folder = Folder::new("make");
         let place = |x: f64, y: f64| json!({ "position": [x, y], "rotation": 0.0, "scale": [1.0, 1.0] });
-        let (mut level, id) = folder.level(Entity::new(json!({ "EntityName": "Boat", "Transform2D": place(50.0, 20.0) })));
+        let (mut level, id) = folder.level(Entity::new(
+            json!({ "EntityName": "Boat", "Transform2D": place(50.0, 20.0) }),
+        ));
         let mast = level.doc.edit("Add", |tx| {
-            let mast = tx.spawn(Entity::new(json!({ "EntityName": "Mast", "Transform2D": place(53.0, 10.0) })));
+            let mast = tx.spawn(Entity::new(
+                json!({ "EntityName": "Mast", "Transform2D": place(53.0, 10.0) }),
+            ));
             transform::set_parent(tx, mast, Some(id));
             mast
         });
@@ -1292,11 +1311,20 @@ mod tests {
         assert_eq!((level.doc.len(), level.doc.entity(mast).is_some()), (1, false));
         assert_eq!(level.doc.label(id), "Boat");
         let boat = folder.has("prefabs/boat.json");
-        assert!(boat["entities"][0]["components"]["Transform2D"].get("position").is_none());
-        assert_eq!(boat["entities"][1]["components"]["Attached"]["offset"], json!([3.0, -10.0]));
+        assert!(
+            boat["entities"][0]["components"]["Transform2D"]
+                .get("position")
+                .is_none()
+        );
+        assert_eq!(
+            boat["entities"][1]["components"]["Attached"]["offset"],
+            json!([3.0, -10.0])
+        );
         assert_eq!(differences(&catalog, &level.doc, id), []);
         // Another place, and all is there still.
-        level.doc.edit("Move", |tx| transform::place_2d(tx, id, &ponko::d2::Transform::at(ponko::prelude::vec2(0.0, 0.0))));
+        level.doc.edit("Move", |tx| {
+            transform::place_2d(tx, id, &ponko::d2::Transform::at(ponko::prelude::vec2(0.0, 0.0)))
+        });
         unpack(&mut level, &catalog, &[id], false).unwrap();
         let mast = level.doc.tree().children(id)[0];
         assert_eq!(level.doc.label(mast), "Mast");
@@ -1327,7 +1355,10 @@ mod tests {
         swap(&mut level, &[id], "prefabs/claw.json").unwrap();
         folder.look(&mut level);
         let entity = level.doc.entity(id).unwrap();
-        assert_eq!((entity.prefab(), entity.components.len()), (Some("prefabs/claw.json"), 0));
+        assert_eq!(
+            (entity.prefab(), entity.components.len()),
+            (Some("prefabs/claw.json"), 0)
+        );
         assert!(!entity.extra.contains_key("parts"));
         // A missing one loses nothing.
         level.doc.undo();
