@@ -75,7 +75,9 @@ Its parts are drawn in the same batches and `z` order as sprites: set
 entity applies to every part, and `puppet.color` tints them all.
 
 `play` loops, `play_once` holds the last pose (`finished()` turns true),
-`crossfade(clip, seconds)` blends from the current pose to the new clip.
+`crossfade(clip, seconds)` blends from the current pose to the new clip. One
+that starts during another crossfade starts from the mix on screen, and that
+mix holds still while it fades out (the 3D animator does the same).
 `speed` scales the clock. Set `manual = true` to advance a skeleton
 yourself with `update(dt)`.
 
@@ -196,8 +198,10 @@ poses, mesh deforms (a clip that doesn't deform a mesh counts as no
 offset, so a deform fades in and out rather than snapping), and the
 constraint mixes and settings clips key (a side that doesn't key one uses
 the constraint's own value). What can't be mixed comes from the stronger
-side: attachments, visibility, colors, draw order, an IK chain's bend
-direction, events and physics resets.
+side: attachments, visibility, colors, draw order and an IK chain's bend
+direction change over half way through a crossfade. Events and physics resets
+come from a blend's stronger clip, and during a crossfade from the new clip
+alone.
 
 ## Slots, skins and sprite swaps
 
