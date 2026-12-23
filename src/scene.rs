@@ -498,7 +498,9 @@ impl Ctx {
             entities.push(e);
         }
         including.pop();
-        Entity::with_remap(&map, || {
+        // An id the file doesn't hold names nobody: in this world it may be
+        // some unrelated entity's.
+        Entity::with_remap_only(&map, || {
             for (entry, &e) in file.entries.iter().zip(&entities) {
                 for (name, value) in &entry.components {
                     self.world
