@@ -335,6 +335,7 @@ impl Lights2DBench {
         let batches = [Batch {
             clip: None,
             layers: 1,
+            views: super::batch::ALL_VIEWS,
             material: 0,
             mesh: false,
             texture: 0,

@@ -74,6 +74,9 @@ pub enum Outcome {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Built {
     pub file: PathBuf,
+    /// The folders with dynamic libraries it needs, which came with one of
+    /// its dependencies, as Valve's for Steam.
+    pub libraries: Vec<PathBuf>,
     /// When that build began.
     begun: SystemTime,
     /// Every file that went into it.
@@ -83,8 +86,9 @@ pub struct Built {
 impl Built {
     /// A program from an earlier time, of which nobody knows any more what
     /// went into it: never current.
-    pub fn old(file: PathBuf) -> Self {
+    pub fn old(file: PathBuf, libraries: Vec<PathBuf>) -> Self {
         Self {
+            libraries,
             sources: vec![file.clone()],
             file,
             begun: SystemTime::UNIX_EPOCH,
@@ -403,6 +407,7 @@ pub fn build(
         return Ok(Outcome::Stopped);
     };
     let mut file = None;
+    let mut libraries = Vec::new();
     let mut found = false;
     let mut linker = false;
     let errors = std::thread::scope(|scope| {
@@ -423,6 +428,8 @@ pub fn build(
                 && let Some(program) = message["executable"].as_str()
             {
                 file = Some(PathBuf::from(program));
+            } else if message["reason"] == "build-script-executed" {
+                libraries.extend(libraries_of(&message));
             }
         }
         errors.join().unwrap_or_default()
@@ -453,7 +460,56 @@ pub fn build(
                 .filter(|f| f.is_file()),
         );
     }
-    Ok(Outcome::Built(Built { file, begun, sources }))
+    Ok(Outcome::Built(Built {
+        file,
+        libraries,
+        begun,
+        sources,
+    }))
+}
+
+/// The folders a build script put dynamic libraries into. `cargo run` tells
+/// the program about them; whoever starts it otherwise has to.
+fn libraries_of(message: &Value) -> Vec<PathBuf> {
+    let texts = |key: &str| {
+        let list = message[key].as_array().into_iter().flatten();
+        list.filter_map(Value::as_str).collect::<Vec<_>>()
+    };
+    let is_static = |lib: &&str| lib.starts_with("static") || lib.starts_with("framework");
+    if texts("linked_libs").iter().all(is_static) {
+        return Vec::new();
+    }
+    let out = message["out_dir"].as_str().unwrap_or("/");
+    let folders = texts("linked_paths").into_iter();
+    folders
+        .map(|path| path.split_once('=').map_or(path, |(_, path)| path))
+        .filter(|path| Path::new(path).starts_with(out))
+        .map(PathBuf::from)
+        .collect()
+}
+
+/// Lets `command` find the dynamic libraries in `folders`.
+pub fn with_libraries(command: &mut Command, folders: &[PathBuf]) {
+    if folders.is_empty() {
+        return;
+    }
+    let name = if cfg!(target_os = "macos") {
+        "DYLD_FALLBACK_LIBRARY_PATH"
+    } else if cfg!(windows) {
+        "PATH"
+    } else {
+        "LD_LIBRARY_PATH"
+    };
+    let mut all = folders.to_vec();
+    match std::env::var_os(name) {
+        Some(before) => all.extend(std::env::split_paths(&before)),
+        // Where macOS looks as long as nothing is set.
+        None if cfg!(target_os = "macos") => all.extend(["/usr/local/lib", "/usr/lib"].map(PathBuf::from)),
+        None => {}
+    }
+    if let Ok(all) = std::env::join_paths(all) {
+        command.env(name, all);
+    }
 }
 
 /// The files `program` was made from, by the list cargo leaves beside it.
@@ -544,6 +600,23 @@ fn progress(line: &str) -> Option<(usize, usize, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn libraries_that_come_with_a_dependency_are_found() {
+        let message = |libs: &[&str]| {
+            serde_json::json!({
+                "linked_libs": libs,
+                "linked_paths": ["native=/b/steam/out", "/usr/lib"],
+                "out_dir": "/b/steam/out",
+            })
+        };
+        assert_eq!(
+            libraries_of(&message(&["dylib=steam_api"])),
+            [Path::new("/b/steam/out")]
+        );
+        assert!(libraries_of(&message(&["static=ring", "framework=Metal"])).is_empty());
+        assert!(libraries_of(&message(&[])).is_empty());
+    }
 
     #[test]
     fn cargos_bar_says_how_far_it_is() {

@@ -127,6 +127,12 @@ hand doesn't have this: copy the profile from [The fast debug
 profile](getting-started.md#the-fast-debug-profile). For anything with many
 entities, and for every measurement, use `cargo run --release`.
 
+**`Blocking waiting for file lock on build directory`.** Projects made with
+`ponko new` share one folder for what cargo compiles, so one waits while
+another is being built, or while an editor's code checker works on it. How to
+turn that off, and how to empty the folder when it has grown: [One built
+engine for all projects](performance.md#one-built-engine-for-all-projects).
+
 **Rebuilds after a change are slow.** Most of a rebuild after a small change
 is compiling your crate and linking. The templates' `.cargo/config.toml` has
 faster linkers to switch on for Linux on ARM, older Rust and Windows
