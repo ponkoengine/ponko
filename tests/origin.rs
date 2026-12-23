@@ -9,7 +9,7 @@ const SHIFT: Vec3 = Vec3::new(8192.0, 0.0, -4096.0);
 
 #[test]
 fn shifting_moves_transforms_cameras_and_views_by_minus_delta() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let a = ctx.world.spawn((d3::Transform::at(vec3(9000.0, 1.0, -4000.0)),));
         ctx.scene3d.camera.position = vec3(9000.0, 2.0, -4000.0);
         origin::shift(ctx, SHIFT);
@@ -28,7 +28,7 @@ fn shifting_moves_transforms_cameras_and_views_by_minus_delta() {
 
 #[test]
 fn a_zero_or_non_finite_shift_does_nothing() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         origin::shift(ctx, Vec3::ZERO);
         origin::shift(ctx, vec3(f32::NAN, 0.0, 0.0));
         assert_eq!(ctx.gfx.world_origin().shifts(), 0);
@@ -38,7 +38,7 @@ fn a_zero_or_non_finite_shift_does_nothing() {
 
 #[test]
 fn keep_near_shifts_in_whole_steps_only_past_the_radius() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let player = ctx.world.spawn((d3::Transform::at(vec3(100.0, 0.0, 0.0)),));
         let mut total = DVec3::ZERO;
         // Walk 50 km along +x: the player never gets farther than 1.5 radii.
@@ -83,7 +83,7 @@ mod physics {
                     assert_eq!(hit.map(|p| p.y), Some(0.5), "the floor is under its new place");
                 }
             })
-            .run_headless(40, |ctx| {
+            .run_headless_with(40, |ctx| {
                 floor = Some(ctx.world.spawn((
                     d3::Transform::at(vec3(9000.0, 0.0, -4000.0)),
                     RigidBody::fixed(),
@@ -127,7 +127,7 @@ fn a_cell_streamer_keeps_its_cells_across_a_shift() {
 
 #[test]
 fn far_terrain_built_after_a_shift_lands_where_it_was_and_keeps_its_cells() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let ground = ctx.gfx.default_material();
         // 2 km of ground sampled every 8 m, from (-1024, -1024): 16 meshes.
         let n = 257;

@@ -54,7 +54,7 @@ impl GlobePose {
 /// ```
 /// use ponko::prelude::*;
 /// use ponko::planet::{GlobeCamera, LatLon, PlanetDesc};
-/// Game::new("t", 640, 360).run_headless(0, |ctx| {
+/// Game::new("t", 640, 360).run_headless_with(0, |ctx| {
 ///     let earth = PlanetDesc::new(6_371_000.0);
 ///     let mut globe = GlobeCamera::new(LatLon::new(48.0, 11.0), 2.0e7);
 ///     globe.zoom(3.0); // three scroll steps in

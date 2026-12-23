@@ -100,7 +100,7 @@ impl Audio {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.audio.try_load_mixer("missing.json").unwrap_err().kind(), ErrorKind::NotFound);
     /// });
     /// ```
@@ -128,7 +128,7 @@ impl Audio {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.audio.apply_mixer_json(r#"{
     ///         "buses": [
     ///             {"name": "master"},
@@ -323,7 +323,7 @@ mod tests {
 
     #[test]
     fn mixer_json_builds_the_tree_effects_ducking_and_snapshots() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             ctx.audio.apply_mixer_json(MIXER).unwrap();
             let (master, music, dialogue, world) = (
                 ctx.audio.bus("master"),
@@ -346,7 +346,7 @@ mod tests {
 
     #[test]
     fn mixer_json_mistakes_change_nothing() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             ctx.audio.apply_mixer_json(MIXER).unwrap();
             let before = ctx.audio.mixer_state();
             let parents = |ctx: &mut crate::ctx::Ctx| {
@@ -381,7 +381,7 @@ mod tests {
 
     #[test]
     fn mixer_json_applied_again_moves_buses_without_new_handles() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             ctx.audio.apply_mixer_json(MIXER).unwrap();
             let music = ctx.audio.bus("music");
             let dialogue = ctx.audio.bus("dialogue");

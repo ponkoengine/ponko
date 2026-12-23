@@ -33,16 +33,18 @@ and put this in `src/main.rs`:
 use ponko::prelude::*;
 
 fn main() {
-    Game::new("My Game", 800, 600).run(|ctx| {
-        let sprite = ctx.gfx.load_texture("crab.png");
-        let mut position = vec2(400.0, 300.0);
-        move |ctx: &mut Ctx| {
-            if ctx.input.key_down(Key::Right) { position.x += 200.0 * ctx.time.dt(); }
-            if ctx.input.key_down(Key::Left) { position.x -= 200.0 * ctx.time.dt(); }
-            if ctx.input.key_pressed(Key::Escape) { ctx.quit(); }
-            ctx.gfx.draw(sprite, position);
-        }
-    });
+    Game::new("My Game", 800, 600)
+        .setup(|ctx| {
+            let sprite = ctx.gfx.load_texture("crab.png");
+            let mut position = vec2(400.0, 300.0);
+            move |ctx: &mut Ctx| {
+                if ctx.input.key_down(Key::Right) { position.x += 200.0 * ctx.time.dt(); }
+                if ctx.input.key_down(Key::Left) { position.x -= 200.0 * ctx.time.dt(); }
+                if ctx.input.key_pressed(Key::Escape) { ctx.quit(); }
+                ctx.gfx.draw(sprite, position);
+            }
+        })
+        .run();
 }
 ```
 

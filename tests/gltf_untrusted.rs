@@ -48,7 +48,7 @@ fn animated(target: &str) -> MemorySource {
 
 #[test]
 fn animation_channels_with_an_unknown_path_are_skipped() {
-    Game::new("gltf", 1, 1).run_headless(0, |ctx| {
+    Game::new("gltf", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets.add_source(animated(r#"{ "node": 0, "path": "pointer" }"#));
         let clips = ctx.gfx.try_load_clips("anim.gltf").expect("the file loads");
         assert_eq!(clips.len(), 1);
@@ -58,7 +58,7 @@ fn animation_channels_with_an_unknown_path_are_skipped() {
 
 #[test]
 fn an_animation_channel_targeting_a_missing_node_is_a_decode_error() {
-    Game::new("gltf", 1, 1).run_headless(0, |ctx| {
+    Game::new("gltf", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets
             .add_source(animated(r#"{ "node": 7, "path": "translation" }"#));
         let err = ctx.gfx.try_load_mesh_data("anim.gltf").unwrap_err();
@@ -69,7 +69,7 @@ fn an_animation_channel_targeting_a_missing_node_is_a_decode_error() {
 
 #[test]
 fn a_valid_animation_channel_still_loads() {
-    Game::new("gltf", 1, 1).run_headless(0, |ctx| {
+    Game::new("gltf", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets
             .add_source(animated(r#"{ "node": 0, "path": "translation" }"#));
         let clips = ctx.gfx.try_load_clips("anim.gltf").expect("the file loads");
@@ -83,7 +83,7 @@ fn a_binary_gltf_whose_length_is_shorter_than_its_header_is_a_decode_error() {
     glb.extend(2u32.to_le_bytes());
     glb.extend(8u32.to_le_bytes()); // under the 12-byte header
     glb.extend(b"JSON{}");
-    Game::new("gltf", 1, 1).run_headless(0, |ctx| {
+    Game::new("gltf", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets
             .add_source(MemorySource::new("untrusted").with("short.glb", glb));
         let err = ctx.gfx.try_load_mesh_data("short.glb").unwrap_err();
@@ -99,7 +99,7 @@ fn error_after(edit: impl Fn(&str) -> String) -> ponko::error::Error {
     let text = String::from_utf8(valid.read("anim.gltf").unwrap()).unwrap();
     let files = valid.with("anim.gltf", edit(&text));
     let mut err = None;
-    Game::new("gltf", 1, 1).run_headless(0, |ctx| {
+    Game::new("gltf", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets.add_source(files);
         err = ctx.gfx.try_load_mesh_data("anim.gltf").err();
     });

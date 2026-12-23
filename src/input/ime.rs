@@ -28,7 +28,7 @@ use crate::camera::Rect;
 /// use ponko::prelude::*;
 /// use ponko::input::ImeEvent;
 ///
-/// Game::new("t", 1, 1).run_headless(1, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(1, |ctx| {
 ///     ctx.input.feed_ime(ImeEvent::Enabled);
 ///     ctx.input.feed_ime(ImeEvent::preedit("にほん", Some((9, 9))));
 ///     assert_eq!(ctx.input.preedit(), "にほん");
@@ -122,7 +122,7 @@ impl Input {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::input::ImeEvent;
-    /// Game::new("t", 1, 1).run_headless(1, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(1, |ctx| {
     ///     ctx.input.feed_ime(ImeEvent::preedit("ㅎ", Some((3, 3))));
     ///     ctx.input.feed_ime(ImeEvent::preedit("한", Some((3, 3))));
     ///     ctx.input.feed_ime(ImeEvent::cancel());
@@ -247,7 +247,7 @@ impl Input {
     /// player composes (the retained UI does this itself).
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(1, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(1, |ctx| {
     ///     ctx.input.feed_ime(ponko::input::ImeEvent::preedit("zhong", None));
     ///     ctx.input.cancel_composition();
     ///     assert_eq!(ctx.input.preedit(), "");

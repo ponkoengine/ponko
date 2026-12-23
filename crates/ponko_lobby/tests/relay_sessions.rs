@@ -104,7 +104,7 @@ fn play(nets: Vec<Net>, ticks: u64) -> Vec<Outcome> {
                             ctx.world.insert_resource(outcome);
                         }
                     })
-                    .run_headless(ticks, |ctx| ctx.world.insert_resource(Sum(0)));
+                    .run_headless_with(ticks, |ctx| ctx.world.insert_resource(Sum(0)));
                 world.remove_resource::<Outcome>().expect("ran every tick")
             })
         })

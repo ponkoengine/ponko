@@ -22,7 +22,7 @@ fn probe_weights_fade_inside_box_and_projection_hits_wall() {
 
 #[test]
 fn bake_requires_a_live_probe_and_allocates_content_once() {
-    Game::new("probe", 1, 1).run_headless(0, |ctx| {
+    Game::new("probe", 1, 1).run_headless_with(0, |ctx| {
         let entity = ctx.world.spawn((Transform3D::default(), ReflectionProbe3D::default()));
         ctx.gfx.bake_reflection_probe(&mut ctx.world, entity).unwrap();
         let content = ctx.world.get::<ReflectionProbe3D>(entity).unwrap().content;
@@ -49,7 +49,7 @@ fn loading_needs_a_two_to_one_finite_image() {
     let good = write_image("good", 64, 32, 1.0);
     let square = write_image("square", 32, 32, 1.0);
     let broken = write_image("nan", 64, 32, f32::NAN);
-    Game::new("probe", 1, 1).run_headless(0, |ctx| {
+    Game::new("probe", 1, 1).run_headless_with(0, |ctx| {
         let entity = ctx.world.spawn((Transform3D::default(), ReflectionProbe3D::default()));
         let bad = ctx
             .gfx
@@ -80,7 +80,7 @@ fn loading_needs_a_two_to_one_finite_image() {
 
 #[test]
 fn a_fifth_environment_is_refused() {
-    Game::new("probe", 1, 1).run_headless(0, |ctx| {
+    Game::new("probe", 1, 1).run_headless_with(0, |ctx| {
         for _ in 0..4 {
             let e = ctx.world.spawn((Transform3D::default(), ReflectionProbe3D::default()));
             ctx.gfx.bake_reflection_probe(&mut ctx.world, e).unwrap();
@@ -99,7 +99,7 @@ fn a_fifth_environment_is_refused() {
 #[test]
 fn a_refresh_request_needs_a_live_probe_and_gives_it_a_slot() {
     use ponko::d3::{ProbeRefresh, ReflectionRefresh};
-    Game::new("probe", 1, 1).run_headless(0, |ctx| {
+    Game::new("probe", 1, 1).run_headless_with(0, |ctx| {
         let entity = ctx.world.spawn((
             Transform3D::default(),
             ReflectionProbe3D::default(),

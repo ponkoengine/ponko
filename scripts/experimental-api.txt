@@ -33,7 +33,6 @@ ponko::render::HdrEncoding               the surface encoding HdrStatus reports
 ponko::render::HdrOffReason              why HDR is off, in HdrStatus
 ponko::render::HdrMetadata               the HDR10 metadata sent to the display
 ponko::game::Game::hdr_output            turns HDR output on at startup
-ponko::game::ConfiguredGame::hdr_output  the same on a configured game
 ponko::gfx::Graphics::hdr_output         reads the settings while the game runs
 ponko::gfx::Graphics::set_hdr_output     changes them while the game runs
 ponko::gfx::Graphics::hdr_status         reads HdrStatus
@@ -65,7 +64,6 @@ feature hotpatch                         patches the running game's code; no API
 
 [web-threads.md] the threaded web build needs nightly Rust and the thread-heaps build has not run in a browser since its last fix
 ponko::game::Game::web_threads           asks for worker threads in a threaded web build; does nothing elsewhere
-ponko::game::ConfiguredGame::web_threads the same on a configured game
 web ponko::web::threads                  how many worker threads a web build runs (0 without threads)
 
 [xr.md] a report and an offscreen prototype, no headset

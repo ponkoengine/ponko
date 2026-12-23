@@ -2081,9 +2081,11 @@ impl Ui {
     }
     pub(super) fn focusable(&self, id: UiId) -> bool {
         self.interactive(id)
-            && self
-                .node(id)
-                .is_some_and(|n| self.takes_focus(n) && n.rect.size().cmpgt(Vec2::ZERO).all())
+            && self.node(id).is_some_and(|n| {
+                // A scroll area whose content fits has nothing to scroll.
+                let idle = n.widget == UiWidget::Scroll && n.max_scroll == Vec2::ZERO && !self.drags_or_drops(n);
+                !idle && n.rect.size().cmpgt(Vec2::ZERO).all() && self.takes_focus(n)
+            })
     }
     /// Hit test the top screen, respecting ancestor clips and disabled nodes.
     /// ```
@@ -2369,7 +2371,7 @@ impl Ui {
         n.motion.xf = xf;
         n.motion.shown_clip = shown.1;
         let scrollable = super::widgets::scrolls(n.widget);
-        n.max_scroll = if n.widget == UiWidget::Scroll {
+        n.max_scroll = if super::widgets::scrolls_nodes(n.widget) {
             vec2(layout.scroll_width(), layout.scroll_height())
         } else if scrollable {
             // A list scrolls over all its items, not over the rows it keeps.
@@ -2385,7 +2387,7 @@ impl Ui {
         let (child_clip, child_shown) = if clip_children {
             let mut inner = rect;
             if has_scrollbar {
-                inner.max.x = (inner.max.x - 12.0 * scale).max(inner.min.x);
+                inner.max.x = (inner.max.x - super::widgets::SCROLLBAR * scale).max(inner.min.x);
             }
             (intersect(clip, inner), intersect(shown.1, xf.map_rect(inner)))
         } else {
@@ -2472,7 +2474,9 @@ impl Ui {
             self.widgets.focus_by_keys = false;
             if let Some(id) = self.hovered {
                 self.raise_windows_at(id);
-                self.focus = self.focusable(id).then_some(id);
+                // A press scrolls a scroll area; it doesn't focus it.
+                let takes = self.widget(id) != Some(UiWidget::Scroll) && self.focusable(id);
+                self.focus = takes.then_some(id);
                 let n = self.node(id).unwrap();
                 if n.widget == UiWidget::TextInput {
                     let caret = self.caret_at(id, input.pointer);
@@ -2604,6 +2608,7 @@ impl Ui {
             self.navigate(direction);
             self.widgets.focus_by_keys = true;
         }
+        let paged = !ime_keys && self.scroll_keys(input, steps);
         if input.confirm
             && !ime_keys
             && let Some(id) = self.focus
@@ -2611,7 +2616,7 @@ impl Ui {
             self.confirm(id);
         }
         self.layout(viewport);
-        if input.next || input.previous || direction != Vec2::ZERO || access_moved_focus {
+        if input.next || input.previous || direction != Vec2::ZERO || paged || access_moved_focus {
             self.reveal_focus();
             self.layout(viewport);
         }
@@ -2627,14 +2632,15 @@ impl Ui {
         self.frame_widgets();
         self.frame_data_widgets(input);
     }
-    fn reveal_focus(&mut self) {
+    /// Scrolls what the focused node is in until it shows.
+    pub(super) fn reveal_focus(&mut self) {
         let Some(id) = self.focus else { return };
         let mut rect = self.node(id).unwrap().rect;
         let mut at = self.node(id).unwrap().parent;
         let scale = self.scale;
         while let Some(id) = at {
             let n = self.node_mut(id).unwrap();
-            if n.widget == UiWidget::Scroll {
+            if super::widgets::scrolls_nodes(n.widget) {
                 let delta = (rect.max - n.rect.max).max(Vec2::ZERO) + (rect.min - n.rect.min).min(Vec2::ZERO);
                 let old = n.scroll;
                 n.scroll = (n.scroll + delta / scale).clamp(Vec2::ZERO, n.max_scroll);

@@ -547,7 +547,7 @@ impl Plugin for Recording {
 
 /// Plays `replay` headless; returns the world and its hash.
 pub fn play_replay(replay: &Replay) -> (World, u64) {
-    let world = with_replay(headless(replay.units, replay.seed), replay).run_headless(replay.ticks, |_| {});
+    let world = with_replay(headless(replay.units, replay.seed), replay).run_headless(replay.ticks);
     let hash = world_hash(&world);
     (world, hash)
 }

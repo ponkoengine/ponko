@@ -58,7 +58,7 @@ fn captured(capture: &WorldCapture) -> (serde_json::Value, WorldHashParts, Vec<u
 
 #[test]
 fn a_capture_saves_hashes_and_arranges_like_the_world_at_the_capture() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let world = &mut ctx.world;
         reflect(world);
         world.insert_resource(SaveMigrations::new(2));
@@ -193,7 +193,7 @@ fn a_background_save_taken_while_systems_mutate_loads_as_its_tick() {
                 *j.lock().unwrap() = Some(ctx.save_world_in_background("slot").unwrap());
             }
         })
-        .run_headless(40, |ctx| {
+        .run_headless_with(40, |ctx| {
             reflect(&mut ctx.world);
             ctx.world.reflect::<ponko::d2::Transform>();
             for i in 0..20_000 {
@@ -224,7 +224,7 @@ fn a_background_save_taken_while_systems_mutate_loads_as_its_tick() {
 #[cfg(feature = "3d")]
 #[test]
 fn a_capture_of_models_saves_like_the_world() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let house = ctx.gfx.load_mesh("models/house.glb");
         let world = &mut ctx.world;
         reflect(world);

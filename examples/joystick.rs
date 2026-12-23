@@ -88,7 +88,7 @@ fn main() {
                 ctx.quit();
             }
         })
-        .run(|_| {});
+        .run();
 }
 
 fn effects_for_keys(input: &ponko::input::Input) -> ForceFeedback {

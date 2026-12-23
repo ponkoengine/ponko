@@ -480,7 +480,7 @@ fn native_text_storage_is_shared_and_cleared_with_frame_input() {
             let frame = count.fetch_add(1, Ordering::SeqCst);
             assert_eq!(ctx.input.typed_text(), if frame == 0 { "é猫" } else { "" });
         })
-        .run_headless(2, |ctx| {
+        .run_headless_with(2, |ctx| {
             ctx.input.insert_text("é猫");
         });
     assert_eq!(seen.load(Ordering::SeqCst), 2);
@@ -788,7 +788,7 @@ fn a_title_takes_the_themes_title_paint_and_follows_a_retheme() {
 #[test]
 fn one_theme_styles_the_tree_and_the_immediate_widgets() {
     // Through the `ui` service, as a game sets it.
-    Game::new("theme", 320, 240).run_headless(0, |ctx| {
+    Game::new("theme", 320, 240).run_headless_with(0, |ctx| {
         assert_eq!(ctx.ui.immediate.style, UiStyle::default());
         assert_eq!(UiTheme::default().style(), UiStyle::default());
         ctx.ui.immediate.style.padding = 3.0;

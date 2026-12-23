@@ -24,7 +24,7 @@ fn run(fake: &FakeGamepads, frames: u64, mut each: impl FnMut(&mut Ctx, u64) + '
             each(ctx, frame);
             frame += 1;
         })
-        .run_headless(frames, |_| {});
+        .run_headless(frames);
 }
 
 fn pad(slot: usize) -> Gamepad {
@@ -290,7 +290,7 @@ fn motion_arrives_from_backends_that_read_it() {
 
 #[test]
 fn the_last_device_follows_presses_not_stick_drift() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let p = pad(0);
         assert_eq!(ctx.input.last_device(), InputDevice::KeyboardMouse);
         ctx.input.feed(InputEvent::GamepadAxis(p, GamepadAxis::LeftStickX, 0.2));
@@ -460,13 +460,13 @@ fn key_prompts_follow_the_keyboard_layout_in_text_atlas_caps_and_inline_images()
                 _ => {}
             }
         })
-        .run_headless(2, |_| {});
+        .run_headless(2);
     assert!(world.get_resource::<bool>().is_some(), "the checks ran");
 }
 
 #[test]
 fn per_player_actions_retarget_gamepad_bindings() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         prompt_map(ctx);
         let jump = ctx.input.actions().get("jump").unwrap().for_pad(pad(1));
         ctx.input.set_action("jump.p2", jump);
@@ -511,7 +511,7 @@ fn a_different_controller_keeps_a_single_player_game_playable() {
 
 #[test]
 fn a_players_binding_follows_the_pad_the_player_holds() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.input.set_action("jump", south(GamepadSelector::Player(0)));
         ctx.input
             .feed(InputEvent::GamepadButton(pad(1), GamepadButton::South, true));
@@ -557,7 +557,7 @@ fn feeding_connects_and_motion_drive_a_game_without_a_backend() {
             }
             frame += 1;
         })
-        .run_headless_scenario(scenario, |_| {});
+        .run_headless_scenario(scenario);
     report.assert_passed();
 }
 
@@ -794,7 +794,7 @@ fn a_backend_of_its_own_reports_pads_and_joysticks_through_its_events() {
                 ctx.input.joystick_axis(stick, 1),
             ));
         })
-        .run_headless(4, |_| {});
+        .run_headless(4);
     let seen = seen.lock().unwrap();
     assert_eq!((seen[0].0, seen[0].1), (1, 1), "connected: {seen:?}");
     assert!(
@@ -828,10 +828,10 @@ fn every_controller_family_has_glyphs_in_the_atlas_grid() {
 
 #[test]
 fn input_injection_is_off_unless_the_game_allows_it() {
-    Game::new("t", 1, 1).run_headless(1, |ctx| assert!(!ctx.input.injection_allowed()));
+    Game::new("t", 1, 1).run_headless_with(1, |ctx| assert!(!ctx.input.injection_allowed()));
     Game::new("t", 1, 1)
         .input_injection(true)
-        .run_headless(1, |ctx| assert!(ctx.input.injection_allowed()));
+        .run_headless_with(1, |ctx| assert!(ctx.input.injection_allowed()));
 }
 
 #[test]

@@ -493,7 +493,7 @@ mod tests {
                 update_audio3d(ctx);
                 assert!(ctx.world.query::<&AudioSource3D>().iter().all(|s| s.playing.is_some()));
             })
-            .run_headless(2, |ctx| {
+            .run_headless_with(2, |ctx| {
                 let sound = ctx.audio.create(100, &[0.0; 100]);
                 let entity = ctx.world.spawn((
                     Transform3D::default(),
@@ -512,7 +512,7 @@ mod tests {
     #[cfg(feature = "audio")]
     #[test]
     fn a_positional_sounds_priority_change_applies_while_it_plays() {
-        crate::game::Game::new("audio test", 1, 1).run_headless(0, |ctx| {
+        crate::game::Game::new("audio test", 1, 1).run_headless_with(0, |ctx| {
             const RATE: u32 = 48_000;
             let (backend, out) = super::super::Backend::with_buffer_output(RATE);
             ctx.audio = crate::audio::Audio {
@@ -560,7 +560,7 @@ mod tests {
     #[test]
     fn a_scene_load_stops_voices_of_replaced_entities_only() {
         use crate::reflect::WorldReflect;
-        crate::game::Game::new("audio test", 1, 1).run_headless(0, |ctx| {
+        crate::game::Game::new("audio test", 1, 1).run_headless_with(0, |ctx| {
             ctx.world.reflect::<Transform3D>();
             let sound = ctx.audio.create(100, &[0.0; 100]);
             let looping = AudioSettings3D {

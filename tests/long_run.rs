@@ -457,7 +457,7 @@ fn two_hundred_thousand_ticks_of_churn_hold_memory_archetypes_and_ids_flat() {
             let n = ctx.events.read::<Ping>().len() as u64;
             reader.borrow_mut().pings_read += n;
         })
-        .run_headless(TICKS, |ctx| {
+        .run_headless_with(TICKS, |ctx| {
             ctx.debug.set_enabled(true);
             // Allocations are counted while profiling is on.
             ctx.perf.set_profiling(true);

@@ -90,7 +90,7 @@ const SLOTS: &str = "saves/";
 /// ```
 /// use ponko::prelude::*;
 /// # let dir = std::env::temp_dir().join(format!("ponko-doc-storage-{}", std::process::id()));
-/// Game::new("Crabs", 800, 600).data_dir(&dir).run_headless(0, |ctx| {
+/// Game::new("Crabs", 800, 600).data_dir(&dir).run_headless_with(0, |ctx| {
 ///     ctx.storage.write("settings.json", br#"{"volume":0.5}"#).unwrap();
 ///     assert_eq!(ctx.storage.read("settings.json").unwrap(), br#"{"volume":0.5}"#);
 ///     assert_eq!(ctx.storage.list().unwrap(), ["settings.json"]);
@@ -334,7 +334,7 @@ impl Storage {
     ///         println!("{} was not saved: {e}", e.path().unwrap_or("a file"));
     ///     }
     /// }
-    /// Game::new("Crabs", 800, 600).data_dir(&dir).system(tell_the_player).run_headless(1, |_| {});
+    /// Game::new("Crabs", 800, 600).data_dir(&dir).system(tell_the_player).run_headless(1);
     /// # let _ = std::fs::remove_dir_all(dir);
     /// ```
     pub fn take_write_errors(&mut self) -> Vec<Error> {
@@ -674,7 +674,7 @@ impl Storage {
     /// use ponko::prelude::*;
     /// use ponko::reflect::SaveFormat;
     /// # let dir = std::env::temp_dir().join(format!("ponko-doc-save-format-{}", std::process::id()));
-    /// Game::new("Crabs", 800, 600).data_dir(&dir).run_headless(0, |ctx| {
+    /// Game::new("Crabs", 800, 600).data_dir(&dir).run_headless_with(0, |ctx| {
     ///     ctx.storage.set_save_format(SaveFormat::Binary);
     ///     ctx.world.spawn((ponko::d2::Transform::at(vec2(1.0, 2.0)),));
     ///     ctx.save_world("slot1").unwrap();
@@ -759,7 +759,7 @@ impl crate::ctx::Ctx {
     /// ```
     /// use ponko::prelude::*;
     /// # let dir = std::env::temp_dir().join(format!("ponko-doc-slots-{}", std::process::id()));
-    /// Game::new("Crabs", 800, 600).data_dir(&dir).run_headless(0, |ctx| {
+    /// Game::new("Crabs", 800, 600).data_dir(&dir).run_headless_with(0, |ctx| {
     ///     ctx.world.spawn((ponko::d2::Transform::at(vec2(1.0, 2.0)),));
     ///     ctx.save_world("slot1").unwrap();
     ///     assert_eq!(ctx.storage.world_slots().unwrap(), ["slot1"]);
@@ -811,7 +811,7 @@ impl crate::ctx::Ctx {
     /// ```
     /// use ponko::prelude::*;
     /// # let dir = std::env::temp_dir().join(format!("ponko-doc-bg-save-{}", std::process::id()));
-    /// Game::new("Crabs", 800, 600).data_dir(&dir).run_headless(0, |ctx| {
+    /// Game::new("Crabs", 800, 600).data_dir(&dir).run_headless_with(0, |ctx| {
     ///     ctx.world.spawn((ponko::d2::Transform::at(vec2(1.0, 2.0)),));
     ///     let mut job = ctx.save_world_in_background("slot1").unwrap();
     ///     // Each frame, until it's written:
@@ -853,7 +853,7 @@ impl crate::ctx::Ctx {
     /// use ponko::reflect::SaveFormat;
     /// use ponko::storage::SaveRegion;
     /// # let dir = std::env::temp_dir().join(format!("ponko-doc-regions-{}", std::process::id()));
-    /// Game::new("Crabs", 800, 600).data_dir(&dir).run_headless(0, |ctx| {
+    /// Game::new("Crabs", 800, 600).data_dir(&dir).run_headless_with(0, |ctx| {
     ///     ctx.storage.set_save_format(SaveFormat::Binary);
     ///     for chunk in 0..4 {
     ///         ctx.world.spawn((ponko::d2::Transform::default(), SaveRegion(chunk)));

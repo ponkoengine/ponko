@@ -5462,6 +5462,8 @@ public:
     void set_neighbor(id node, ui::focus_direction way, std::optional<id> neighbor) { detail::check(ponko_ctx_ui_set_neighbor(raw_, target_, node, static_cast<PonkoUiDirection>(way), neighbor.value_or(none))); }
     /// The node named as `node`'s neighbour in `way`, if any.
     std::optional<id> neighbor(id node, ui::focus_direction way) const { id n = none; detail::check(ponko_ctx_ui_neighbor(raw_, target_, node, static_cast<PonkoUiDirection>(way), &n)); return maybe(n); }
+    /// Whether scroll area `node` takes the focus, so the arrows scroll it. Unset: while nothing in it can.
+    void set_scroll_focus(id node, bool on = true) { detail::check(ponko_ctx_ui_set_scroll_focus(raw_, target_, node, on)); }
     /// Takes the focus away.
     void clear_focus() { detail::check(ponko_ctx_ui_clear_focus(raw_, target_)); }
     /// Marks `node` as the one its screen opens on: every push of it focuses `node`.
@@ -10186,6 +10188,18 @@ public:
     void skeleton2d_set_look(entity e, float z, color tint, float speed = 1) {
         detail::check(ponko_ctx_skeleton2d_set_look(raw_, e, z, tint, speed));
     }
+    /// How much of `e`'s own movement and turning its skeleton's physics constraints feel: 1 all of it (the
+    /// default), 0 none.
+    void skeleton2d_set_physics_movement(entity e, float amount) {
+        detail::check(ponko_ctx_skeleton2d_set_physics_movement(raw_, e, amount));
+    }
+    /// Tells the physics constraints of `e`'s skeleton that it moved, before skeleton2d_update on a manual one
+    /// (the engine's own updates follow `e`'s transform by themselves).
+    void skeleton2d_moved(entity e, const transform2d& from, const transform2d& to) {
+        detail::check(ponko_ctx_skeleton2d_moved(raw_, e, from, to));
+    }
+    /// Starts the physics springs of `e`'s skeleton over where its bones are: after a teleport.
+    void skeleton2d_reset_physics(entity e) { detail::check(ponko_ctx_skeleton2d_reset_physics(raw_, e)); }
     /// Turns the engine's automatic update of `e`'s skeleton off (`true`) or back on; while off, advance it
     /// with skeleton2d_update.
     void skeleton2d_set_manual(entity e, bool manual) { detail::check(ponko_ctx_skeleton2d_set_manual(raw_, e, manual)); }

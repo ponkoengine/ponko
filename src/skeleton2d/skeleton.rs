@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use glam::{Affine2, Vec2};
-use ponko_ecs::Component;
+use ponko_ecs::{Component, Entity};
 
 use super::clip::{sample, sample_deform, step};
 use super::data::{
@@ -18,6 +18,7 @@ use crate::anim::graph::{
 };
 use crate::anim::{AnimationGraphError, AnimationParameter, ParamId, StateId};
 use crate::color::Color;
+use crate::d2::Transform;
 
 /// What plays: a clip by index, or a state of the graph.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -38,9 +39,42 @@ struct Play {
 
 #[derive(Debug, Clone, Copy)]
 struct Fade {
-    from: Play,
+    /// What played before, and plays on; `None` for a fade that interrupted
+    /// another one, which starts from the [`Frozen`] mix.
+    from: Option<Play>,
     elapsed: f32,
     duration: f32,
+}
+
+impl Fade {
+    /// How much of what it fades from still shows, 1 to 0.
+    fn weight(&self) -> f32 {
+        1.0 - (self.elapsed / self.duration).clamp(0.0, 1.0)
+    }
+}
+
+/// What clips say about a slot, before the game's `set_attachment`.
+#[derive(Debug, Clone)]
+struct SlotPose {
+    attachment: Option<Arc<str>>,
+    visible: bool,
+    color: Color,
+}
+
+/// Offsets per slot: the attachment they move (its data index), if one is
+/// moved now, and one offset per vertex and influence.
+type Deforms = Vec<(Option<usize>, Vec<Vec2>)>;
+
+/// The mix that was on screen as a fade was interrupted, before the
+/// constraints and what the game changed after them: those apply again.
+#[derive(Debug, Clone, Default)]
+struct Frozen {
+    pose: Vec<BonePose>,
+    values: Vec<f32>,
+    slots: Vec<SlotPose>,
+    draw_order: Vec<u16>,
+    bend: Vec<bool>,
+    deform: Deforms,
 }
 
 /// A 2D skeleton on an entity: which clip or state plays, its clock, and
@@ -88,19 +122,22 @@ pub struct Skeleton {
     world: Vec<Affine2>,
     scratch: Vec<BonePose>,
     blend: Vec<BonePose>,
+    /// The mix of a running fade as sampled, before the constraints.
+    base: Vec<BonePose>,
+    frozen: Frozen,
     skin: usize,
     /// Per slot: the attachment's name and its index in the data.
     shown: Vec<(Option<Arc<str>>, Option<usize>)>,
     /// Per slot: what the game set with `set_attachment` (wins over clips).
     overrides: Vec<Option<Option<Arc<str>>>>,
-    visible: Vec<bool>,
-    colors: Vec<Color>,
+    /// Per slot: what the clips give it (before `overrides`).
+    slots: Vec<SlotPose>,
     draw_order: Vec<u16>,
     ik_targets: Vec<Option<Vec2>>,
     ik_mix: Vec<f32>,
-    /// Per slot: the attachment a deform track moves now (its data index)
-    /// and the offsets, one per vertex and influence. Kept between frames.
-    deform: Vec<(Option<usize>, Vec<Vec2>)>,
+    /// Per slot: how deform tracks move what it shows now. Kept between
+    /// frames.
+    deform: Deforms,
     /// Space for the deforms of a crossfade's or blend's other sides.
     deform_scratch: [Vec<Vec2>; 3],
     /// Every constraint's values now (IK mixes, transform mixes, path
@@ -114,6 +151,9 @@ pub struct Skeleton {
     springs: Vec<Spring>,
     /// Seconds the physics constraints step at the next solve.
     physics_delta: f32,
+    /// Where the engine's last update found it, and on which entity (a
+    /// clone on another one didn't move from there).
+    placed: Option<(Entity, Transform)>,
     path_scratch: PathScratch,
     /// Multiplies every clip's and state's speed. Default 1.
     pub speed: f32,
@@ -121,7 +161,12 @@ pub struct Skeleton {
     pub z: f32,
     /// Tint for the whole skeleton. Default white.
     pub color: Color,
+    /// How much of its entity's movement and turning its physics constraints
+    /// feel: 1 (the default) all of it, 0 none, so that only movement in the
+    /// clips swings them.
+    pub physics_movement: f32,
     /// Skip the engine's automatic updates; [`update`](Self::update) still works.
+    /// Its physics then only feels the movement [`moved`](Self::moved) tells it.
     pub manual: bool,
 }
 
@@ -142,11 +187,12 @@ impl Skeleton {
             world: Vec::new(),
             scratch: Vec::new(),
             blend: Vec::new(),
+            base: Vec::new(),
+            frozen: Frozen::default(),
             skin: 0,
             shown: Vec::new(),
             overrides: Vec::new(),
-            visible: Vec::new(),
-            colors: Vec::new(),
+            slots: Vec::new(),
             draw_order: Vec::new(),
             ik_targets: Vec::new(),
             ik_mix: Vec::new(),
@@ -156,10 +202,12 @@ impl Skeleton {
             bend: Vec::new(),
             springs: Vec::new(),
             physics_delta: 0.0,
+            placed: None,
             path_scratch: PathScratch::default(),
             speed: 1.0,
             z: 0.0,
             color: Color::WHITE,
+            physics_movement: 1.0,
             manual: false,
             data,
         };
@@ -176,8 +224,13 @@ impl Skeleton {
         self.blend = self.pose.clone();
         self.shown = vec![(None, None); d.slots.len()];
         self.overrides = vec![None; d.slots.len()];
-        self.visible = vec![true; d.slots.len()];
-        self.colors = d.slots.iter().map(|s| s.color).collect();
+        self.slots = (d.slots.iter())
+            .map(|s| SlotPose {
+                attachment: s.attachment.clone(),
+                visible: true,
+                color: s.color,
+            })
+            .collect();
         self.deform = vec![(None, Vec::new()); d.slots.len()];
         self.draw_order = (0..d.slots.len() as u16).collect();
         self.ik_targets = vec![None; d.ik.len()];
@@ -334,6 +387,8 @@ impl Skeleton {
 
     /// Fades from what plays now to a clip ([`ClipId`] or name, looping)
     /// over `duration` seconds. Returns `false` if there is no such clip.
+    /// During another fade it starts from the mix on screen, which holds
+    /// still while it fades out.
     ///
     /// # Panics
     /// If `duration` is negative or not a number.
@@ -694,7 +749,7 @@ impl Skeleton {
     /// If `slot` isn't a slot.
     #[must_use]
     pub fn attachment(&self, slot: usize) -> Option<&str> {
-        if !self.visible[slot] {
+        if !self.slots[slot].visible {
             return None;
         }
         self.shown[slot].0.as_deref()
@@ -708,12 +763,16 @@ impl Skeleton {
 
     /// Slot `slot`'s tint as last posed.
     pub(crate) fn slot_color(&self, slot: usize) -> Color {
-        self.colors[slot]
+        self.slots[slot].color
     }
 
     /// The data index of what slot `slot` draws, if anything.
     pub(crate) fn shown(&self, slot: usize) -> Option<usize> {
-        if self.visible[slot] { self.shown[slot].1 } else { None }
+        if self.slots[slot].visible {
+            self.shown[slot].1
+        } else {
+            None
+        }
     }
 
     /// The deform offsets of the mesh slot `slot` shows (data index
@@ -897,16 +956,17 @@ impl Skeleton {
                 looping,
             };
             self.fade = match (self.play, duration > 0.0) {
-                (Some(from), true) => Some(Fade {
-                    // A fade that interrupts a fade starts from what was
-                    // the stronger side.
-                    from: match self.fade {
-                        Some(f) if f.elapsed < f.duration * 0.5 => f.from,
-                        _ => from,
-                    },
-                    elapsed: 0.0,
-                    duration,
-                }),
+                (Some(play), true) => {
+                    let interrupts = self.fade.is_some();
+                    if interrupts {
+                        self.freeze();
+                    }
+                    Some(Fade {
+                        from: (!interrupts).then_some(play),
+                        elapsed: 0.0,
+                        duration,
+                    })
+                }
                 _ => None,
             };
             self.play = Some(new);
@@ -922,7 +982,7 @@ impl Skeleton {
         }
         if let Some(mut fade) = self.fade.take() {
             fade.elapsed += dt;
-            fade.from = self.advance(fade.from, dt);
+            fade.from = fade.from.map(|from| self.advance(from, dt));
             if fade.elapsed < fade.duration {
                 self.fade = Some(fade);
             }
@@ -934,9 +994,69 @@ impl Skeleton {
         self.solve();
     }
 
+    /// The engine's update of the skeleton on `entity`, which is at `at`.
+    pub(crate) fn follow(&mut self, entity: Entity, at: Option<&Transform>, dt: f32) {
+        if self.manual {
+            self.placed = None;
+            return;
+        }
+        if dt > 0.0 {
+            if let (Some((on, from)), Some(to)) = (self.placed, at)
+                && on == entity
+            {
+                self.moved(from, *to);
+            }
+            self.placed = at.map(|t| (entity, *t));
+        }
+        self.update(dt);
+    }
+
+    /// Tells the physics constraints that the skeleton moved and turned from
+    /// `from` to `to`, so their bones lag at the next
+    /// [`update`](Self::update), as much as
+    /// [`physics_movement`](Self::physics_movement) says. The engine does this
+    /// with the entity's transform before its own updates; a
+    /// [`manual`](Self::manual) skeleton calls it before each update. A flip or
+    /// another change of scale isn't movement and swings nothing. For a
+    /// teleport, leave it out or call [`reset_physics`](Self::reset_physics).
+    ///
+    /// ```
+    /// use ponko::{d2::Transform, prelude::*};
+    /// use ponko::skeleton2d::{BonePose, PhysicsConstraint, Skeleton, SkeletonData};
+    /// let mut data = SkeletonData::new();
+    /// let cape = data.add_bone("cape", None, BonePose::IDENTITY, 10.0);
+    /// let mut lag = PhysicsConstraint::new("lag", cape);
+    /// lag.x = 1.0;
+    /// data.add_physics_constraint(lag);
+    /// let mut hero = Skeleton::new(std::sync::Arc::new(data));
+    /// hero.manual = true;
+    /// hero.update(1.0 / 60.0);
+    /// hero.moved(Transform::at(vec2(0.0, 0.0)), Transform::at(vec2(5.0, 0.0)));
+    /// hero.update(1.0 / 60.0);
+    /// assert!(hero.bone_position(cape).x < -4.0, "the cape stayed behind");
+    /// ```
+    pub fn moved(&mut self, from: Transform, to: Transform) {
+        let share = self.physics_movement;
+        if self.springs.is_empty() || !(share.is_finite() && share > 0.0) {
+            return;
+        }
+        // Both in the new scale, measured from the new place: only the way
+        // between them counts, exactly so far from the origin too.
+        let back = (from.position - to.position) * share;
+        let turned = angle_delta(from.rotation, to.rotation) * share;
+        let was = Affine2::from_scale_angle_translation(to.scale, to.rotation - turned, back);
+        let is = Affine2::from_scale_angle_translation(to.scale, to.rotation, Vec2::ZERO);
+        let by = is.inverse() * was;
+        if by.is_finite() {
+            for s in &mut self.springs {
+                s.moved(by);
+            }
+        }
+    }
+
     /// Starts every physics constraint's springs over from where its bone
-    /// is now, as if the skeleton had always stood there (after moving it
-    /// a long way at once, say).
+    /// is now, as if the skeleton had always stood there. Call it as the
+    /// entity teleports, so that nothing swings from the jump.
     pub fn reset_physics(&mut self) {
         for s in &mut self.springs {
             s.reset();
@@ -1028,6 +1148,21 @@ impl Skeleton {
         }
     }
 
+    /// Keeps the mix of the running fade as what the next one starts from.
+    fn freeze(&mut self) {
+        let f = &mut self.frozen;
+        f.pose.clone_from(&self.base);
+        f.values.clone_from(&self.values[0]);
+        f.slots.clone_from(&self.slots);
+        f.draw_order.clone_from(&self.draw_order);
+        f.bend.clone_from(&self.bend);
+        f.deform.resize_with(self.deform.len(), Default::default);
+        for (to, (on, offsets)) in f.deform.iter_mut().zip(&self.deform) {
+            to.0 = *on;
+            to.1.clone_from(offsets);
+        }
+    }
+
     /// Samples what plays (and what it fades from) into `pose`.
     fn pose_bones(&mut self) {
         let data = self.data.clone();
@@ -1044,12 +1179,19 @@ impl Skeleton {
             self.sample(play, &mut pose, &mut scratch);
         }
         if let Some(fade) = self.fade {
-            rest_pose(&mut blend);
-            self.sample(fade.from, &mut blend, &mut scratch);
-            let w = 1.0 - (fade.elapsed / fade.duration).clamp(0.0, 1.0);
-            for (p, b) in pose.iter_mut().zip(&blend) {
+            let from = match fade.from {
+                Some(from) => {
+                    rest_pose(&mut blend);
+                    self.sample(from, &mut blend, &mut scratch);
+                    &blend
+                }
+                None => &self.frozen.pose,
+            };
+            let w = fade.weight();
+            for (p, b) in pose.iter_mut().zip(from) {
                 *p = p.lerp(*b, w);
             }
+            self.base.clone_from(&pose);
         }
         self.pose = pose;
         self.scratch = scratch;
@@ -1084,9 +1226,14 @@ impl Skeleton {
             sample(self, play, &mut values, &mut scratch);
         }
         if let Some(fade) = self.fade {
-            from.clone_from(&setup);
-            sample(self, fade.from, &mut from, &mut scratch);
-            let w = 1.0 - (fade.elapsed / fade.duration).clamp(0.0, 1.0);
+            match fade.from {
+                Some(play) => {
+                    from.clone_from(&setup);
+                    sample(self, play, &mut from, &mut scratch);
+                }
+                None => from.clone_from(&self.frozen.values),
+            }
+            let w = fade.weight();
             for (o, v) in values.iter_mut().zip(&from) {
                 *o += (v - *o) * w;
             }
@@ -1168,17 +1315,27 @@ impl Skeleton {
         data.clips[clip].sample_bones(at(clip), &data.bones, out);
     }
 
-    /// Sets each slot's attachment, visibility and color, and the draw
-    /// order, from the rest pose, the playing clip's keys and the game's
-    /// overrides.
+    /// Sets each slot's attachment, visibility and color, the draw order and
+    /// which way IK chains bend, from the rest pose, the keys of the clip
+    /// that shows the most now and the game's overrides.
     fn pose_slots(&mut self) {
         let data = self.data.clone();
-        let clip = self.play.map(|p| self.dominant(p.what, p.time, p.looping));
+        // A fade's old side decides until the new one is as strong.
+        let side = match self.fade {
+            Some(fade) if fade.weight() > 0.5 => fade.from,
+            _ => self.play,
+        };
+        let frozen = self.fade.is_some_and(|f| f.from.is_none() && f.weight() > 0.5);
+        let clip = side.map(|p| self.dominant(p.what, p.time, p.looping));
         for (i, slot) in data.slots.iter().enumerate() {
             let mut name = slot.attachment.clone();
             let mut visible = true;
             let mut color = slot.color;
-            if let Some((c, seconds)) = clip
+            if frozen {
+                let slot = &self.frozen.slots[i];
+                name.clone_from(&slot.attachment);
+                (visible, color) = (slot.visible, slot.color);
+            } else if let Some((c, seconds)) = clip
                 && let Some(track) = data.clips[c].slots.iter().find(|t| t.slot == i)
             {
                 if let Some(n) = step(&track.attachment, seconds) {
@@ -1191,6 +1348,11 @@ impl Skeleton {
                     color = c;
                 }
             }
+            self.slots[i] = SlotPose {
+                attachment: name.clone(),
+                visible,
+                color,
+            };
             if let Some(o) = &self.overrides[i] {
                 name.clone_from(o);
             }
@@ -1204,8 +1366,6 @@ impl Skeleton {
                 shown.1 = name.as_deref().and_then(|n| data.find(self.skin, i, n));
                 shown.0 = name;
             }
-            self.visible[i] = visible;
-            self.colors[i] = color;
         }
         for d in &mut self.deform {
             d.0 = None;
@@ -1216,7 +1376,9 @@ impl Skeleton {
                 !data.clips[a].deform.is_empty() || !data.clips[b].deform.is_empty()
             })
         };
-        if deforms(self.play, self) || deforms(self.fade.map(|f| f.from), self) {
+        let frozen_deforms =
+            self.fade.is_some_and(|f| f.from.is_none()) && self.frozen.deform.iter().any(|d| d.0.is_some());
+        if deforms(self.play, self) || deforms(self.fade.and_then(|f| f.from), self) || frozen_deforms {
             let [mut a_side, mut b_side, mut scratch] = std::mem::take(&mut self.deform_scratch);
             for slot in 0..data.slots.len() {
                 let Some(a) = self.shown[slot].1 else {
@@ -1231,13 +1393,25 @@ impl Skeleton {
                     None => false,
                 };
                 if let Some(fade) = self.fade {
-                    let from = self.deform_of(fade.from, a, &mut a_side, &mut scratch);
+                    let from = match fade.from {
+                        Some(from) => self.deform_of(from, a, &mut a_side, &mut scratch),
+                        None => {
+                            let (on, offsets) = &self.frozen.deform[slot];
+                            a_side.clear();
+                            if *on == Some(a) {
+                                a_side.extend_from_slice(offsets);
+                            } else {
+                                a_side.resize(data.attachments[a].binds.len(), Vec2::ZERO);
+                            }
+                            *on == Some(a)
+                        }
+                    };
                     if from || any {
                         if !any {
                             out.clear();
                             out.resize(a_side.len(), Vec2::ZERO);
                         }
-                        let w = 1.0 - (fade.elapsed / fade.duration).clamp(0.0, 1.0);
+                        let w = fade.weight();
                         for (o, v) in out.iter_mut().zip(&a_side) {
                             *o += (*v - *o) * w;
                         }
@@ -1248,6 +1422,11 @@ impl Skeleton {
                 self.deform[slot] = (any.then_some(a), out);
             }
             self.deform_scratch = [a_side, b_side, scratch];
+        }
+        if frozen {
+            self.bend.clone_from(&self.frozen.bend);
+            self.draw_order.clone_from(&self.frozen.draw_order);
+            return;
         }
         for (i, ik) in data.ik.iter().enumerate() {
             self.bend[i] = clip

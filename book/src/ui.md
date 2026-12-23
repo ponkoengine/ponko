@@ -529,6 +529,21 @@ ctx.ui.set_navigation(
 A test or a host that calls `Ui::frame` itself gives what is held in
 `UiInput::keys_held` (with `dt`, the frame's time) and gets the same steps.
 
+### Scrolling without a mouse
+
+A scroll area that holds nothing the focus can go to (credits, a licence, quest
+text) takes the focus itself while its content doesn't fit. The arrows and the
+d-pad then scroll it, and once it is at the end, the next press moves on. An
+area with controls in it scrolls as the focus moves through them.
+`ui.set_scroll_focus(area, true)` or `false` decides it yourself (C++:
+`tree.set_scroll_focus`).
+
+Page Up, Page Down, Home and End scroll the area the focus is on or in, else
+the one under the pointer. On a list they move the choice, and in a text field
+Home and End move the caret. A gamepad's right stick scrolls the area or list
+the focus is on or in. A host that builds its own input gives them in
+`UiInput::keys_held` (`page`, `right_stick`) and `UiInput::home` and `end`.
+
 ### Typing with an input method (IME)
 
 Players typing Chinese, Japanese, Korean and many other scripts compose each

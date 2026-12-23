@@ -78,7 +78,7 @@ fn steady_debug_drawing_and_its_views_allocate_nothing() {
     let mut allocations = None;
     Game::new("debug allocations", 320, 240)
         .debug_draw(true)
-        .run_headless(0, |ctx| {
+        .run_headless_with(0, |ctx| {
             for view in DebugView::ALL {
                 ctx.debug.show(view, true);
             }

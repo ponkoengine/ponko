@@ -50,7 +50,7 @@ pub enum TouchPhase {
 /// ```
 /// use ponko::prelude::*;
 /// use ponko::actions::InputEvent;
-/// Game::new("t", 320, 240).run_headless(0, |ctx| {
+/// Game::new("t", 320, 240).run_headless_with(0, |ctx| {
 ///     ctx.input.feed(InputEvent::touch_start(7, vec2(10.0, 20.0)));
 ///     ctx.input.feed(InputEvent::touch_move(7, vec2(15.0, 20.0)));
 ///     let finger = ctx.input.touches()[0];
@@ -121,7 +121,7 @@ impl Touch {
 /// ```
 /// use ponko::prelude::*;
 /// use ponko::actions::InputEvent;
-/// Game::new("t", 320, 240).run_headless(0, |ctx| {
+/// Game::new("t", 320, 240).run_headless_with(0, |ctx| {
 ///     ctx.input.set_action("fire", Action::Button(vec![ButtonBinding::Gesture(Gesture::Tap)]));
 ///     ctx.input.feed(InputEvent::touch_start(1, vec2(100.0, 100.0)));
 ///     ctx.input.feed(InputEvent::touch_end(1, vec2(101.0, 100.0)));
@@ -208,7 +208,7 @@ pub enum GestureAxis {
 /// use ponko::prelude::*;
 /// use ponko::actions::InputEvent;
 /// use ponko::input::GestureEvent;
-/// Game::new("t", 320, 240).run_headless(0, |ctx| {
+/// Game::new("t", 320, 240).run_headless_with(0, |ctx| {
 ///     ctx.input.feed(InputEvent::touch_start(1, vec2(40.0, 50.0)));
 ///     ctx.input.feed(InputEvent::touch_end(1, vec2(40.0, 50.0)));
 ///     assert_eq!(ctx.input.gesture_events(), [GestureEvent { gesture: Gesture::Tap, position: vec2(40.0, 50.0) }]);
@@ -230,7 +230,7 @@ pub struct GestureEvent {
 /// ```
 /// use ponko::prelude::*;
 /// use ponko::input::GestureSettings;
-/// Game::new("t", 320, 240).run_headless(0, |ctx| {
+/// Game::new("t", 320, 240).run_headless_with(0, |ctx| {
 ///     ctx.input.set_gesture_settings(GestureSettings::default().with_long_press_time(0.8));
 ///     assert_eq!(ctx.input.gesture_settings().long_press_time, 0.8);
 /// });
@@ -1232,7 +1232,7 @@ impl Input {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
-    /// Game::new("t", 320, 240).run_headless(0, |ctx| {
+    /// Game::new("t", 320, 240).run_headless_with(0, |ctx| {
     ///     ctx.input.feed(InputEvent::touch_start(1, vec2(10.0, 10.0)));
     ///     ctx.input.feed(InputEvent::touch_start(2, vec2(90.0, 10.0)));
     ///     assert_eq!(ctx.input.touches().len(), 2);
@@ -1254,7 +1254,7 @@ impl Input {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
-    /// Game::new("t", 320, 240).run_headless(0, |ctx| {
+    /// Game::new("t", 320, 240).run_headless_with(0, |ctx| {
     ///     // A quick flick to the right.
     ///     ctx.input.feed(InputEvent::touch_start(1, vec2(20.0, 100.0)));
     ///     ctx.input.feed(InputEvent::touch_move(1, vec2(120.0, 104.0)));
@@ -1274,7 +1274,7 @@ impl Input {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
-    /// Game::new("t", 320, 240).run_headless(0, |ctx| {
+    /// Game::new("t", 320, 240).run_headless_with(0, |ctx| {
     ///     ctx.input.feed(InputEvent::touch_start(1, vec2(100.0, 100.0)));
     ///     ctx.input.feed(InputEvent::touch_move(1, vec2(100.0, 130.0)));
     ///     assert_eq!(ctx.input.drag_delta(), vec2(0.0, 30.0));
@@ -1292,7 +1292,7 @@ impl Input {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
-    /// Game::new("t", 320, 240).run_headless(0, |ctx| {
+    /// Game::new("t", 320, 240).run_headless_with(0, |ctx| {
     ///     ctx.input.feed(InputEvent::touch_start(1, vec2(100.0, 100.0)));
     ///     ctx.input.feed(InputEvent::touch_start(2, vec2(200.0, 100.0)));
     ///     ctx.input.feed(InputEvent::touch_move(2, vec2(220.0, 100.0))); // past the threshold
@@ -1320,7 +1320,7 @@ impl Input {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
-    /// Game::new("t", 320, 240).run_headless(0, |ctx| {
+    /// Game::new("t", 320, 240).run_headless_with(0, |ctx| {
     ///     assert!(!ctx.input.touch_device(), "headless: no touch screen");
     ///     ctx.input.feed(InputEvent::touch_start(1, vec2(1.0, 1.0)));
     ///     assert!(ctx.input.touch_device());
@@ -1336,7 +1336,7 @@ impl Input {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("t", 320, 240).run_headless(0, |ctx| {
+    /// Game::new("t", 320, 240).run_headless_with(0, |ctx| {
     ///     ctx.input.set_touch_device(true);
     ///     assert!(ctx.input.touch_device());
     /// });
@@ -1370,7 +1370,7 @@ impl Input {
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
     /// use ponko::ui::touch::{TouchControls, TouchShow};
-    /// Game::new("touch", 960, 540).run_headless(0, |ctx| {
+    /// Game::new("touch", 960, 540).run_headless_with(0, |ctx| {
     ///     ctx.input.set_action("jump", Action::Button(vec![ButtonBinding::Key(Key::Space)]));
     ///     ctx.input.set_touch_controls(TouchControls::new().button("jump", "A").show(TouchShow::Always));
     ///     let at = ctx.input.touch_control_center("jump").unwrap();
@@ -1400,7 +1400,7 @@ impl Input {
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
     /// use ponko::ui::touch::{TouchControls, TouchShow};
-    /// Game::new("touch", 960, 540).run_headless(0, |ctx| {
+    /// Game::new("touch", 960, 540).run_headless_with(0, |ctx| {
     ///     ctx.input.set_action("jump", Action::Button(vec![ButtonBinding::Key(Key::Space)]));
     ///     ctx.input.set_touch_controls(TouchControls::new().button("jump", "A").show(TouchShow::Always));
     ///     let at = ctx.input.touch_control_center("jump").unwrap();
@@ -1435,7 +1435,7 @@ impl Input {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::ui::touch::{TouchControls, TouchShow};
-    /// Game::new("touch", 960, 540).run_headless(0, |ctx| {
+    /// Game::new("touch", 960, 540).run_headless_with(0, |ctx| {
     ///     ctx.input.set_touch_controls(TouchControls::new().stick("move"));
     ///     ctx.input.set_touch_controls_show(TouchShow::Always);
     ///     assert!(ctx.input.touch_controls_shown());
@@ -1459,7 +1459,7 @@ impl Input {
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
     /// use ponko::ui::touch::{TouchControls, TouchShow};
-    /// Game::new("touch", 960, 540).run_headless(0, |ctx| {
+    /// Game::new("touch", 960, 540).run_headless_with(0, |ctx| {
     ///     ctx.input.set_action("pause", Action::Button(vec![]));
     ///     ctx.input.set_touch_controls(TouchControls::new().corner_button("pause", "II").show(TouchShow::Always));
     ///     let pause = ctx.input.action_id("pause");
@@ -1494,7 +1494,7 @@ impl Input {
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
     /// use ponko::ui::touch::{TouchControls, TouchShow};
-    /// Game::new("touch", 960, 540).run_headless(0, |ctx| {
+    /// Game::new("touch", 960, 540).run_headless_with(0, |ctx| {
     ///     ctx.input.set_action("jump", Action::Button(vec![]));
     ///     ctx.input.set_touch_controls(TouchControls::new().button("jump", "A").show(TouchShow::Always));
     ///     ctx.input.edit_touch_controls(true);
@@ -1554,7 +1554,7 @@ impl Input {
     ///         // Built for the frame after the call.
     ///         assert!(ctx.ui.find("touch.arrange.save").is_some());
     ///     })
-    ///     .run_headless(2, |ctx| {
+    ///     .run_headless_with(2, |ctx| {
     ///         ctx.input.set_touch_controls(TouchControls::new().stick("move").button("jump", "A"));
     ///         // The settings page's "Arrange controls" button:
     ///         ctx.input.arrange_touch_controls();
@@ -1593,7 +1593,7 @@ impl Input {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::ui::touch::{TouchControls, TouchLayout, TouchShow};
-    /// Game::new("touch", 960, 540).run_headless(0, |ctx| {
+    /// Game::new("touch", 960, 540).run_headless_with(0, |ctx| {
     ///     ctx.input.set_touch_controls(TouchControls::new().button("jump", "A").show(TouchShow::Always));
     ///     let before = ctx.input.touch_control_center("jump").unwrap();
     ///     let mut layout = ctx.input.touch_layout().clone();
@@ -1627,14 +1627,14 @@ impl Input {
     /// use ponko::prelude::*;
     /// use ponko::ui::touch::TouchLayout;
     /// # let dir = std::env::temp_dir().join(format!("ponko-touch-doc-{}", std::process::id()));
-    /// Game::new("touch", 960, 540).data_dir(&dir).run_headless(0, |ctx| {
+    /// Game::new("touch", 960, 540).data_dir(&dir).run_headless_with(0, |ctx| {
     ///     let mut layout = TouchLayout::default();
     ///     layout.opacity = 0.4;
     ///     ctx.input.set_touch_layout(layout);
     ///     ctx.input.save_touch_layout(&mut ctx.storage).unwrap();
     /// });
     /// // The next run, at setup:
-    /// Game::new("touch", 960, 540).data_dir(&dir).run_headless(0, |ctx| {
+    /// Game::new("touch", 960, 540).data_dir(&dir).run_headless_with(0, |ctx| {
     ///     ctx.input.restore_touch_layout(&ctx.storage).unwrap();
     ///     assert_eq!(ctx.input.touch_layout().opacity, 0.4);
     /// });

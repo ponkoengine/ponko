@@ -213,7 +213,7 @@ mod cells {
 
     #[test]
     fn freed_meshes_are_not_drawn() {
-        Game::new("t", 64, 64).run_headless(1, |ctx| {
+        Game::new("t", 64, 64).run_headless_with(1, |ctx| {
             let material = ctx.gfx.default_material();
             let kept = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
             let freed = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
@@ -230,7 +230,7 @@ mod cells {
 
     #[test]
     fn mesh_none_never_becomes_another_mesh() {
-        Game::new("t", 64, 64).run_headless(1, |ctx| {
+        Game::new("t", 64, 64).run_headless_with(1, |ctx| {
             let material = ctx.gfx.default_material();
             let cube = MeshData::cube(1.0);
             let freed = ctx.gfx.create_mesh(&cube, material);
@@ -254,7 +254,7 @@ mod cells {
 
     #[test]
     fn tiles_built_on_a_worker_match_tiles_built_in_place() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let heights: Vec<f32> = (0..17 * 17).map(|i| (i % 17) as f32 * 0.5).collect();
             let material = ctx.gfx.default_material();
             let here = ctx.gfx.create_terrain_tile(&heights, 32.0, material);
@@ -271,7 +271,7 @@ mod cells {
 
     #[test]
     fn freeing_a_loaded_mesh_lets_it_load_again() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let a = ctx.gfx.load_mesh("models/house.glb");
             ctx.gfx.free(a);
             let b = ctx.gfx.load_mesh("models/house.glb");
@@ -281,7 +281,7 @@ mod cells {
 
     #[test]
     fn freed_mesh_slots_are_reused_under_new_ids() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let material = ctx.gfx.default_material();
             let cube = MeshData::cube(1.0);
             let first: Vec<Mesh> = (0..4).map(|_| ctx.gfx.create_mesh(&cube, material)).collect();
@@ -322,7 +322,7 @@ mod cells {
 
     #[test]
     fn far_terrain_rebuilds_the_meshes_around_a_cut_and_frees_what_it_replaces() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let ground = ctx.gfx.default_material();
             // 256 squares of 16 m each way: 4 x 4 meshes. Cells of 128 m.
             let n = 257;
@@ -364,7 +364,7 @@ mod cells {
 #[cfg(feature = "3d")]
 #[test]
 fn reloading_freed_geometry_reuses_materials_and_preserves_edits() {
-    Game::new("reload", 1, 1).run_headless(0, |ctx| {
+    Game::new("reload", 1, 1).run_headless_with(0, |ctx| {
         let mut mesh = ctx.gfx.load_mesh("models/house.glb");
         let walls = ctx.gfx.loaded_materials("walls");
         let roof = ctx.gfx.loaded_materials("roof");

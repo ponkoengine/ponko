@@ -505,7 +505,7 @@ mod tests {
                 each(ctx, frame);
                 frame += 1;
             })
-            .run_headless(frames, |_| {});
+            .run_headless(frames);
     }
 
     fn pad(index: u32, id: &str) -> PadReading {

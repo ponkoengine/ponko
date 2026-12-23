@@ -463,7 +463,7 @@ impl Input {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.input.key_labels().label(Key::W), "W");
     /// });
     /// ```
@@ -478,7 +478,7 @@ impl Input {
     /// ```
     /// use ponko::input::KeyLabels;
     /// use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.input.set_key_labels(KeyLabels::from_layout(|k| (k == Key::W).then_some('z')));
     ///     assert!(ctx.input.key_labels_changed());
     ///     assert_eq!(ctx.input.key_labels().label(Key::W), "Z");

@@ -293,7 +293,7 @@ impl Camera2DFrame {
 /// ```
 /// # use ponko::prelude::*;
 /// use ponko::camera::Viewport;
-/// Game::new("Duel", 800, 400).run_headless(1, |ctx| {
+/// Game::new("Duel", 800, 400).run_headless_with(1, |ctx| {
 ///     ctx.camera.rect = Viewport::split(2, 0);
 ///     let mut second = ctx.camera;
 ///     second.rect = Viewport::split(2, 1);

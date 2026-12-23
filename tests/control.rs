@@ -87,7 +87,7 @@ fn a_paused_headless_game_is_driven_over_tcp() {
         Game::new("control-test", 1, 1)
             .control_endpoint(true)
             .sim_system(count)
-            .run_headless(u64::MAX, move |ctx| {
+            .run_headless_with(u64::MAX, move |ctx| {
                 ctx.world.reflect::<Counter>();
                 ctx.time.pause();
                 addr_tx.send(ctx.control_addr().unwrap()).unwrap();
@@ -219,7 +219,7 @@ fn two_instances_get_their_own_endpoints() {
         let h = thread::spawn(move || {
             Game::new("twin", 1, 1)
                 .control_endpoint(true)
-                .run_headless(u64::MAX, move |ctx| {
+                .run_headless_with(u64::MAX, move |ctx| {
                     ctx.time.pause();
                     tx.send(ctx.control_addr().unwrap()).unwrap();
                 })
@@ -245,7 +245,7 @@ fn a_paused_game_reports_its_capabilities_before_any_tick() {
         let game = Game::new("caps", 1, 1).control_endpoint(true).sim_system(count);
         #[cfg(feature = "physics")]
         let game = game.physics(vec2(0.0, 0.0));
-        game.run_headless(u64::MAX, move |ctx| {
+        game.run_headless_with(u64::MAX, move |ctx| {
             ctx.world.reflect::<Counter>();
             ctx.time.pause();
             tx.send(ctx.control_addr().unwrap()).unwrap();
@@ -295,7 +295,7 @@ fn a_paused_game_reports_its_capabilities_before_any_tick() {
 #[test]
 fn the_endpoint_is_off_by_default() {
     let mut addr = Some("127.0.0.1:1".parse().unwrap());
-    Game::new("t", 1, 1).run_headless(1, |ctx| addr = ctx.control_addr());
+    Game::new("t", 1, 1).run_headless_with(1, |ctx| addr = ctx.control_addr());
     assert_eq!(addr, None);
 }
 
@@ -315,7 +315,7 @@ fn reflected_resources_are_read_and_written_over_tcp() {
         Game::new("resources-test", 1, 1)
             .control_endpoint(true)
             .sim_system(|ctx: &mut Ctx| ctx.world.resource_mut::<Score>().red += 1)
-            .run_headless(u64::MAX, move |ctx| {
+            .run_headless_with(u64::MAX, move |ctx| {
                 ctx.world.reflect_resource::<Score>();
                 ctx.world.reflect_resource::<Weather>();
                 ctx.world.insert_resource(Score { red: 0, blue: 0 });
@@ -399,7 +399,7 @@ fn subscribers_get_reflected_events_with_their_ticks() {
                 let tick = ctx.time.sim_tick();
                 ctx.events.send(Ping { tick });
             })
-            .run_headless(u64::MAX, move |ctx| {
+            .run_headless_with(u64::MAX, move |ctx| {
                 ctx.events.reflect::<Ping>();
                 ctx.time.pause();
                 addr_tx.send(ctx.control_addr().unwrap()).unwrap();
@@ -484,7 +484,7 @@ fn the_game_output_is_kept_for_tools() {
                 // Straight to the file descriptors, past the test harness's capture.
                 writeln!(std::io::stdout(), "logs-test tick {}", ctx.time.sim_tick()).unwrap();
             })
-            .run_headless(u64::MAX, move |ctx| {
+            .run_headless_with(u64::MAX, move |ctx| {
                 ctx.time.pause();
                 writeln!(std::io::stderr(), "logs-test setup on stderr").unwrap();
                 addr_tx.send(ctx.control_addr().unwrap()).unwrap();
@@ -530,7 +530,7 @@ fn output_printed_right_before_exit_still_reaches_the_terminal() {
                 }
                 std::process::exit(0);
             })
-            .run_headless(1, |_| {});
+            .run_headless(1);
         return;
     }
     // The parent stops reading near the end, so the last lines are still in
@@ -585,7 +585,7 @@ fn scenes_and_prefabs_are_saved_and_loaded_over_tcp() {
     let game = thread::spawn(move || {
         Game::new("scenes-test", 1, 1)
             .control_endpoint(true)
-            .run_headless(u64::MAX, move |ctx| {
+            .run_headless_with(u64::MAX, move |ctx| {
                 ctx.time.pause();
                 addr_tx.send(ctx.control_addr().unwrap()).unwrap();
             })
@@ -659,7 +659,7 @@ fn scenario_game(injection: bool) -> (Client, thread::JoinHandle<World>) {
             .control_endpoint(true)
             .input_injection(injection)
             .sim_system(watch_space)
-            .run_headless(u64::MAX, move |ctx| {
+            .run_headless_with(u64::MAX, move |ctx| {
                 ctx.world.reflect_resource::<SpaceHeld>();
                 ctx.world.reflect_resource::<Jumps>();
                 ctx.world.insert_resource(SpaceHeld::default());
@@ -1074,7 +1074,7 @@ fn perf_get_reports_the_gpu_timing_cadence_the_game_chose() {
         let game = thread::spawn(move || {
             Game::new("gpu timing", 1, 1)
                 .control_endpoint(true)
-                .run_headless(u64::MAX, move |ctx| {
+                .run_headless_with(u64::MAX, move |ctx| {
                     ctx.perf.set_gpu_timing(choice);
                     ctx.time.pause();
                     tx.send(ctx.control_addr().unwrap()).unwrap();
@@ -1101,7 +1101,7 @@ fn quality_set_over_tcp_matches_what_capabilities_reports() {
     let game = thread::spawn(move || {
         Game::new("quality", 1, 1)
             .control_endpoint(true)
-            .run_headless(u64::MAX, move |ctx| {
+            .run_headless_with(u64::MAX, move |ctx| {
                 ctx.time.pause();
                 tx.send(ctx.control_addr().unwrap()).unwrap();
             })
@@ -1153,7 +1153,7 @@ fn the_image_limits_in_force_are_readable_over_the_endpoint_and_cannot_be_raised
     let game = thread::spawn(move || {
         Game::new("image limits", 1, 1)
             .control_endpoint(true)
-            .run_headless(u64::MAX, move |ctx| {
+            .run_headless_with(u64::MAX, move |ctx| {
                 ctx.time.pause();
                 ctx.assets
                     .set_source_image_limits("mods", ImageLimits::new(1_024, 8 << 20));

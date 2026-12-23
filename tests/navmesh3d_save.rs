@@ -296,7 +296,7 @@ fn a_navmesh_loads_from_the_asset_sources() {
     let files = MemorySource::new("test")
         .with("village.nav", baked.to_bytes())
         .with("bad.nav", b"PONKONAV".to_vec());
-    Game::new("nav", 1, 1).run_headless(0, |ctx| {
+    Game::new("nav", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets.add_source(files);
         let loaded = NavMesh::load(ctx, "village.nav").unwrap();
         assert_eq!(answers(&loaded), expected);

@@ -91,7 +91,7 @@ impl crate::gfx::Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.gfx.stream_mesh("models/missing.glb"), None);
     ///     ctx.finish_uploads();
     ///     assert_eq!(ctx.gfx.asset_state(ponko::streaming::ResidencyKind::Mesh, "models/missing.glb"), ponko::streaming::AssetState::Failed);

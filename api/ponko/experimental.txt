@@ -47,8 +47,6 @@ impl ponko::net::rtc::Signaling
 impl ponko::render::HdrMetadata
 impl ponko::render::HdrOffReason
 impl ponko::render::HdrOutput
-pub fn ponko::game::ConfiguredGame::hdr_output(self, ponko::render::HdrOutput) -> Self
-pub fn ponko::game::ConfiguredGame::web_threads(self, usize) -> Self
 pub fn ponko::game::Game::hdr_output(self, ponko::render::HdrOutput) -> Self
 pub fn ponko::game::Game::web_threads(self, usize) -> Self
 pub fn ponko::gfx::Graphics::hdr_output(&self) -> ponko::render::HdrOutput

@@ -60,7 +60,7 @@ let scenario = ponko::scenario::InputScenario::new()
     .expect(12, ponko::scenario::ScenarioCheck::resource("Jumps", "/count", 1)); // a reflected resource, by JSON pointer
 let (world, report) = Game::new("test", 1, 1)
     .sim_system(|ctx: &mut Ctx| {})
-    .run_headless_scenario(scenario, |ctx| {});
+    .run_headless_scenario(scenario);
 report.assert_passed(); // or look at report.failure
 ```
 

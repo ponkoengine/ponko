@@ -91,7 +91,7 @@
 //! use ponko::prelude::*;
 //! use ponko::math::DVec3;
 //! use ponko::origin::OriginShifted;
-//! Game::new("far", 1, 1).run_headless(0, |ctx| {
+//! Game::new("far", 1, 1).run_headless_with(0, |ctx| {
 //!     let tree = ctx.world.spawn((d3::Transform::at(vec3(9000.0, 0.0, 5.0)),));
 //!     ctx.scene3d.camera.position = vec3(9000.0, 2.0, 0.0);
 //!     ponko::origin::shift(ctx, vec3(8192.0, 0.0, 0.0));
@@ -171,7 +171,7 @@ impl WorldOrigin {
 /// use ponko::prelude::*;
 /// use ponko::math::DVec3;
 /// use ponko::origin::OriginShifted;
-/// Game::new("far", 1, 1).run_headless(0, |ctx| {
+/// Game::new("far", 1, 1).run_headless_with(0, |ctx| {
 ///     ponko::origin::shift(ctx, vec3(0.0, 0.0, 4096.0));
 ///     let shift = ctx.events.read::<OriginShifted>()[0];
 ///     assert_eq!(shift.delta, vec3(0.0, 0.0, 4096.0));
@@ -224,7 +224,7 @@ pub(crate) fn step_toward(focus: Vec3, radius: f32) -> Option<Vec3> {
 ///
 /// ```
 /// use ponko::prelude::*;
-/// Game::new("far", 1, 1).run_headless(0, |ctx| {
+/// Game::new("far", 1, 1).run_headless_with(0, |ctx| {
 ///     let e = ctx.world.spawn((d3::Transform::at(vec3(5000.0, 0.0, 0.0)),));
 ///     ponko::origin::shift(ctx, vec3(4096.0, 0.0, 0.0));
 ///     assert_eq!(ctx.world.get::<d3::Transform>(e).unwrap().position.x, 904.0);
@@ -299,7 +299,7 @@ pub fn shift(ctx: &mut Ctx, delta: Vec3) {
 /// ```
 /// use ponko::prelude::*;
 /// use ponko::origin;
-/// Game::new("far", 1, 1).run_headless(0, |ctx| {
+/// Game::new("far", 1, 1).run_headless_with(0, |ctx| {
 ///     assert_eq!(origin::keep_near(ctx, vec3(3000.0, 0.0, 0.0), 4000.0), None);
 ///     assert_eq!(origin::keep_near(ctx, vec3(5000.0, 0.0, 0.0), 4000.0), Some(vec3(4096.0, 0.0, 0.0)));
 ///     assert_eq!(ctx.gfx.world_origin().position().x, 4096.0);
@@ -317,7 +317,7 @@ impl crate::gfx::Graphics {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("far", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("far", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.gfx.world_origin().shifts(), 0);
     /// });
     /// ```
@@ -336,7 +336,7 @@ impl crate::gfx::Graphics {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("far", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("far", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.gfx.set_camera_relative(true);
     ///     assert!(ctx.gfx.camera_relative());
     ///     ctx.scene3d.camera.position = vec3(200_000.0, 2.0, 0.0);
@@ -398,7 +398,7 @@ mod tests {
     #[test]
     fn world_space_particles_and_trail_points_move_with_the_origin() {
         // Particles and trails simulate in frame systems, so drive them by hand.
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let settings = crate::d3::ParticleSettings::default().with_max_particles(64);
             let mut emitter = crate::d3::ParticleEmitter::new(settings);
             let mut trail = crate::d3::Trail::new(10.0, 0.0);
@@ -422,7 +422,7 @@ mod tests {
 
     #[test]
     fn instance_batches_cells_and_their_bounds_move_with_the_origin() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let material = ctx.gfx.create_material(MaterialDesc::default());
             let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
             let at = Mat4::from_translation(OLD);
@@ -444,7 +444,7 @@ mod tests {
 
     #[test]
     fn a_streamed_cell_built_before_a_shift_lands_where_it_belongs() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let material = ctx.gfx.create_material(MaterialDesc::default());
             let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
             let b = ctx
@@ -463,7 +463,7 @@ mod tests {
 
     #[test]
     fn the_terrain_height_map_moves_its_corner_and_heights() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let desc = crate::terrain::TerrainHeightMapDesc::new(vec2(8000.0, -4100.0), vec2(2000.0, 200.0), [16, 16]);
             ctx.gfx.create_terrain_height_map(&desc).unwrap();
             shift(ctx, vec3(8192.0, 10.0, -4096.0));
@@ -475,7 +475,7 @@ mod tests {
 
     #[test]
     fn sounds_playing_at_a_place_keep_playing_there() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let sound = ctx.audio.create(100, &[0.0; 100]);
             ctx.audio.play_at(sound, OLD, crate::d3::AudioSettings::default());
             shift(ctx, SHIFT);

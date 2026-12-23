@@ -22,7 +22,7 @@ struct Name(String);
 fn repeated_saves_hold_no_more_memory() {
     let dir = std::env::temp_dir().join(format!("ponko-capture-alloc-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    Game::new("t", 1, 1).data_dir(&dir).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).data_dir(&dir).run_headless_with(0, |ctx| {
         ctx.storage.set_save_format(SaveFormat::Binary);
         ctx.world.reflect::<Health>();
         ctx.world.reflect::<Name>();

@@ -130,7 +130,7 @@ fn spawning_an_unchanged_file_again_does_not_parse_it() {
     let (_files, name, bin) = Files::new();
     Files::write(&bin, &box_buffer(Vec3::splat(-0.5), Vec3::splat(0.5)));
     Files::write(&name, two_rocks(&bin, 0.0).as_bytes());
-    Game::new("parse", 1, 1).run_headless(0, |ctx| {
+    Game::new("parse", 1, 1).run_headless_with(0, |ctx| {
         let roots: Vec<_> = (0..3).map(|i| spawn(ctx, &name, i as f32 * 10.0)).collect();
         assert_eq!(parses(ctx), 1, "three spawns, one parse");
         for (i, &root) in roots.iter().enumerate() {
@@ -160,7 +160,7 @@ fn a_file_or_buffer_changed_on_disk_is_parsed_again_by_the_next_spawn() {
     let half = Vec3::splat(0.5);
     Files::write(&bin, &box_buffer(-half, half));
     Files::write(&name, two_rocks(&bin, 0.0).as_bytes());
-    Game::new("parse", 1, 1).run_headless(0, |ctx| {
+    Game::new("parse", 1, 1).run_headless_with(0, |ctx| {
         let first = spawn(ctx, &name, 0.0);
         // The file changes without hot reload: a node moved.
         Files::write(&name, two_rocks(&bin, 2.0).as_bytes());
@@ -189,7 +189,7 @@ fn a_mesh_the_game_freed_makes_the_next_spawn_read_the_file() {
     let (_files, name, bin) = Files::new();
     Files::write(&bin, &box_buffer(Vec3::splat(-0.5), Vec3::splat(0.5)));
     Files::write(&name, two_rocks(&bin, 0.0).as_bytes());
-    Game::new("parse", 1, 1).run_headless(0, |ctx| {
+    Game::new("parse", 1, 1).run_headless_with(0, |ctx| {
         let first = spawn(ctx, &name, 0.0);
         let a = ctx.world.get::<GltfRoot>(first).unwrap().entity("A").unwrap();
         let mesh = ctx.world.get::<crate::render::Model>(a).unwrap().mesh;
@@ -246,7 +246,7 @@ fn reexporting_a_file_spawned_three_times_parses_it_once() {
                     .unwrap();
             }
         })
-        .run_headless(5, move |ctx| {
+        .run_headless_with(5, move |ctx| {
             for i in 0..3 {
                 spawn(ctx, &name, i as f32 * 10.0);
             }

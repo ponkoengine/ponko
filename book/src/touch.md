@@ -396,7 +396,7 @@ ctx.ui.show_hud(hud);
 ```rust
 # use ponko::prelude::*;
 use ponko::window::SafeInsets;
-Game::new("notch", 844, 390).run_headless(1, |ctx| {
+Game::new("notch", 844, 390).run_headless_with(1, |ctx| {
     // A phone held sideways: the notch on the left, the home bar below.
     ctx.window.feed_safe_insets(SafeInsets::new(0.0, 0.0, 21.0, 47.0));
     assert_eq!(ctx.window.safe_area(), Rect::new(47.0, 0.0, 797.0, 369.0));

@@ -130,7 +130,7 @@ bundletool install-apks --apks game.apks   # on the phone or emulator adb sees
 Android starts the game's library in a process of its own. The engine's
 `android_main` (android-activity's entry point, through winit) runs the
 program's `main`, so the game's code is the same as on a desktop:
-`Game::new(...).run(...)`. What the game prints goes to the log, tag
+`Game::new(...).setup(...).run()`. What the game prints goes to the log, tag
 `ponko` (`adb logcat -s ponko`). The process's home folder is the app's
 files folder and its temporary folder the app's cache.
 

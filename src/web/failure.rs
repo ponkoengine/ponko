@@ -156,7 +156,7 @@ static WORKER_PANIC: Mutex<Option<String>> = Mutex::new(None);
 /// ponko::web::on_failure(|failure| {
 ///     Some(format!("Sorry, the game crashed ({failure}). Reload the page to play again."))
 /// });
-/// Game::new("My Game", 800, 600).run(|_ctx| {});
+/// Game::new("My Game", 800, 600).run();
 /// ```
 pub fn on_failure(callback: impl Fn(&Failure) -> Option<String> + 'static) {
     let _ = FAILURES.try_with(|failures| {

@@ -111,7 +111,7 @@ mod physics2d {
             .physics(Vec2::ZERO)
             .sim_system(starts(&late))
             .add(Phase::AfterPhysics, starts(&slow).every(4))
-            .run_headless(40, |ctx| {
+            .run_headless_with(40, |ctx| {
                 ctx.world.spawn(sensor());
                 ctx.world.spawn(flying_ball());
             });
@@ -138,7 +138,7 @@ mod physics2d {
                 .add(Phase::AfterPhysics, systems::step_physics.every(every));
         }
         let mut ball = None;
-        let world = game.sim_system(starts(&seen)).run_headless(ticks, |ctx| {
+        let world = game.sim_system(starts(&seen)).run_headless_with(ticks, |ctx| {
             ctx.world.spawn(sensor());
             ball = Some(ctx.world.spawn((
                 Transform2D::at(vec2(60.0, 0.0)),
@@ -193,7 +193,7 @@ mod physics2d {
                     .borrow_mut()
                     .push((ctx.time.sim_tick(), ctx.physics.body_count()));
             })
-            .run_headless(9, |ctx| {
+            .run_headless_with(9, |ctx| {
                 ctx.world.spawn(sensor());
                 ball = Some(ctx.world.spawn((
                     Transform2D::at(vec2(100.0, 0.0)),
@@ -231,7 +231,7 @@ mod physics2d {
                     ctx.commands.despawn(ball);
                 }
             })
-            .run_headless(7, |ctx| {
+            .run_headless_with(7, |ctx| {
                 ctx.world.spawn(sensor());
                 ctx.world.spawn(flying_ball());
             });
@@ -320,7 +320,7 @@ mod physics3d {
                     .borrow_mut()
                     .push((ctx.time.sim_tick(), ctx.physics3d.body_count()));
             })
-            .run_headless(12, |ctx| {
+            .run_headless_with(12, |ctx| {
                 ctx.world.spawn(sensor());
                 ball = Some(ctx.world.spawn((
                     Transform3D::at(vec3(10.0, 0.0, 0.0)),
@@ -370,7 +370,7 @@ mod physics3d {
                     seen.borrow_mut().push(x);
                 }
             })
-            .run_headless(40, |ctx| {
+            .run_headless_with(40, |ctx| {
                 ctx.world.spawn((
                     Transform3D::at(vec3(0.0, -0.5, 0.0)),
                     RigidBody3D::fixed(),
@@ -432,7 +432,7 @@ mod physics3d {
                     );
                     seen.borrow_mut().push(hit.is_some_and(|h| h.entity == walker));
                 })
-                .run_headless(80, |ctx| {
+                .run_headless_with(80, |ctx| {
                     let floor = NavSource::from_mesh(&MeshData::plane(20.0), Transform3D::default());
                     ctx.world
                         .insert_resource(NavMesh3D::bake(&[floor], NavBakeSettings::default()).unwrap());
@@ -509,7 +509,7 @@ mod navmesh {
                 game.sim_system(systems::step_navmesh3d)
             };
             assert_eq!(game.system_count(Systems::STEP_NAVMESH3D), 1);
-            let mut world = game.run_headless(120, |ctx| {
+            let mut world = game.run_headless_with(120, |ctx| {
                 ctx.world.insert_resource(baked());
                 ctx.world.spawn(walker(vec3(5.0, 0.0, 0.0)));
                 // With avoidance: the crowd path of the step.
@@ -554,7 +554,7 @@ mod navmesh {
                 Phase::AfterPhysics,
                 systems::step_navmesh3d.access(systems::step_navmesh3d_access()),
             )
-            .run_headless(240, |ctx| {
+            .run_headless_with(240, |ctx| {
                 ctx.world.insert_resource(baked());
                 ids.0 = Some(ctx.world.spawn(walker(vec3(5.0, 0.0, 0.0))));
                 ids.1 = Some(ctx.world.spawn(walker(vec3(5.0, 0.0, 3.0))));
