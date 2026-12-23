@@ -16,7 +16,7 @@ PREFIX = "ponko:"
 
 # A schema that takes a number, or a list of numbers etc., described for the
 # "Add property" menu: what Blender property type a new one gets.
-KINDS = ("choice", "flag", "layers", "spawn", "file", "lod", "component")
+KINDS = ("choice", "flag", "layers", "spawn", "file", "lod", "clip", "component")
 
 
 class Property:
@@ -30,9 +30,10 @@ class Property:
         self.choices = list(schema.get("enum", []))
         self.kind = _kind(self.name, schema)
 
-    def default(self):
+    def default(self, clip=None):
         """A value of the Blender property type a new property gets: a
-        string, an int, a float list or a bool."""
+        string, an int, a float list or a bool. `clip` is a clip its object
+        has, if any."""
         if self.kind == "choice":
             return self.choices[0] if self.choices else ""
         if self.kind == "flag":
@@ -45,6 +46,8 @@ class Property:
             return "prefabs/thing.json"
         if self.kind == "lod":
             return [0.3, 0.08]
+        if self.kind == "clip":
+            return clip or True
         return json.dumps(example(_without_text(self.schema)))
 
     def __repr__(self):
@@ -64,6 +67,8 @@ def _kind(name, schema):
         return "file"
     if name == "lod":
         return "lod"
+    if name in ("play", "play_once"):
+        return "clip"
     return "component"
 
 
