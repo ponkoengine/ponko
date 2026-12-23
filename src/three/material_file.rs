@@ -170,7 +170,7 @@ impl Graphics {
         let texture = self.material_image("base_color_texture", file.base_color_texture.as_deref(), COLOR, look);
         let emissive_map = self.material_image("emissive_texture", file.emissive_texture.as_deref(), COLOR, look);
         let normal_map = if file.normal_directx == Some(true) {
-            self.from_directx(file.normal_texture.as_deref(), look)
+            self.turned_from_directx(file.normal_texture.as_deref(), look)
         } else {
             self.material_image("normal_texture", file.normal_texture.as_deref(), BUMPS, look)
         };
@@ -258,7 +258,7 @@ impl Graphics {
 
     /// A normal map made for DirectX, with its green the way the engine and
     /// glTF have it.
-    fn from_directx(&mut self, name: Option<&str>, look: &mut Look) -> Option<Texture> {
+    fn turned_from_directx(&mut self, name: Option<&str>, look: &mut Look) -> Option<Texture> {
         let named = [("normal_texture", Some(name?))];
         Some(self.mixed("directx", &named, BUMPS, look, |images| {
             let mut image = images.into_iter().flatten().next().unwrap_or_else(|| squares_of(BUMPS));
