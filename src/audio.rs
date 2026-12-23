@@ -238,6 +238,13 @@ mod unlock;
 #[cfg(all(feature = "audio", any(target_arch = "wasm32", test)))]
 mod web_output;
 
+/// Ends the sound of a web page whose game stopped (it quit or failed).
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn silence_page() {
+    #[cfg(feature = "audio")]
+    web_output::silence();
+}
+
 #[cfg(feature = "audio")]
 mod backend {
     // Voice limits and virtual voices, the music clock, and the output

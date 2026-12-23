@@ -531,6 +531,29 @@ onPonkoFailure((failure) => {
 });
 ```
 
+## The game ends
+
+A page can't close itself, so `ctx.quit()` can't give the player their desktop
+back. In a browser it stops the game and its sound, and the generated page
+says "The game ended. Click or press a key to play again." and reloads on
+either. Browser players leave by closing the tab, and Escape is the key that
+leaves fullscreen or frees the mouse, so don't quit on it there; the `ponko
+new` templates don't:
+
+```rust
+# use ponko::prelude::*;
+fn quit_on_escape(ctx: &mut Ctx) {
+    if cfg!(not(target_arch = "wasm32")) && ctx.input.key_pressed(Key::Escape) {
+        ctx.quit();
+    }
+}
+```
+
+A page of your own learns of it with the `onPonkoQuit(callback)` export of
+`game.js`, subscribed after `init()` like `onPonkoFailure`: show a menu, go
+back to the game's site, or reload. The callback runs once; after the game
+ended, at once.
+
 ## Testing in a browser
 
 `web/smoke/` in the engine's repository runs a web build in a headless

@@ -231,6 +231,8 @@ pub(crate) fn report(failure: Failure) {
     let Some(game) = game.ok().flatten() else {
         return;
     };
+    // The mix would play on without the game.
+    crate::audio::silence_page();
     // A crash report (`ponko::crash`), when the game has them on: a panic
     // wrote its own in the panic hook already.
     if failure.kind != FailureKind::Panic {

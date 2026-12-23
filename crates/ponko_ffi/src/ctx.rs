@@ -473,7 +473,8 @@ pub unsafe extern "C" fn ponko_ctx_world(ctx: *mut PonkoCtx) -> *mut PonkoWorld 
     unsafe { &raw mut (*ctx).world }
 }
 
-/// Ends the game after this frame (or the headless run after this tick).
+/// Ends the game after this frame (or the headless run after this tick). In
+/// a browser its sound stops too, and the page offers to start it again.
 /// ```
 /// use ponko_ffi::*;
 /// assert_eq!(unsafe { ponko_ctx_quit(std::ptr::null_mut()) }, PonkoStatus::PONKO_INVALID_ARGUMENT);
