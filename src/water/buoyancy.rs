@@ -1,12 +1,13 @@
 //! Floating physics bodies on water: [`Buoyancy`] and [`float_bodies`].
 #![cfg(feature = "physics3d")]
 
-use glam::{Quat, Vec2, Vec3};
+use glam::{Vec2, Vec3};
 use ponko_ecs::{Component, Entity};
 use serde::{Deserialize, Serialize};
 
 use super::Water;
 use crate::ctx::Ctx;
+use crate::d3::Transform as Transform3D;
 
 /// Makes a 3D physics body float on [`Water`]: each step,
 /// [`float_bodies`] pushes it up by the water it displaces and drags it
@@ -121,15 +122,13 @@ impl Buoyancy {
         Self { drag, ..self }
     }
 
-    /// The forces on a body at `position`, turned by `rotation`, whose
-    /// point at `p` moves at `velocity(p)`, in water whose
-    /// surface at a ground point is `surface(xz)` (height, water velocity;
-    /// `None`: no water there). Calls `push(force, point)` for each
+    /// The forces on a body at `body` (its scale counts), whose point at `p`
+    /// moves at `velocity(p)`, in water whose surface at a ground point is
+    /// `surface(xz)` (height, water velocity; `None`: no water there). Calls `push(force, point)` for each
     /// point under water and returns how much of the body is under.
     pub fn forces(
         &self,
-        position: Vec3,
-        rotation: Quat,
+        body: &Transform3D,
         gravity: f32,
         velocity: impl Fn(Vec3) -> Vec3,
         surface: impl Fn(Vec2) -> Option<(f32, Vec3)>,
@@ -139,18 +138,20 @@ impl Buoyancy {
             return 0.0;
         }
         let share = 1.0 / self.points.len() as f32;
+        let by = body.scale.abs();
+        let (tall, volume) = ((self.height * by.y).max(1e-3), self.volume * by.element_product());
         let mut under = 0.0;
         for &local in &self.points {
-            let p = position + rotation * local;
+            let p = body.position + body.rotation * (local * body.scale);
             let Some((height, water)) = surface(Vec2::new(p.x, p.z)) else {
                 continue;
             };
-            let s = ((height - p.y) / self.height + 0.5).clamp(0.0, 1.0);
+            let s = ((height - p.y) / tall + 0.5).clamp(0.0, 1.0);
             if s <= 0.0 {
                 continue;
             }
             under += s * share;
-            let displaced = self.water_density * self.volume * share * s;
+            let displaced = self.water_density * volume * share * s;
             let lift = Vec3::Y * (displaced * gravity);
             let drag = (water - velocity(p)) * (self.drag * displaced);
             push(lift + drag, p);
@@ -193,6 +194,7 @@ pub fn float_bodies(ctx: &mut Ctx) {
         let Some(buoyancy) = ctx.world.get::<Buoyancy>(e) else {
             continue;
         };
+        let scale = ctx.world.get::<Transform3D>(e).map_or(Vec3::ONE, |t| t.scale);
         let world = &ctx.world;
         let surface = |xz: Vec2| -> Option<(f32, Vec3)> {
             let mut best: Option<(f32, Vec3)> = None;
@@ -211,8 +213,11 @@ pub fn float_bodies(ctx: &mut Ctx) {
         let physics = &ctx.physics3d;
         pushes.clear();
         let under = buoyancy.forces(
-            position,
-            rotation,
+            &Transform3D {
+                position,
+                rotation,
+                scale,
+            },
             gravity,
             |p| physics.velocity_at(e, p).unwrap_or(Vec3::ZERO),
             surface,

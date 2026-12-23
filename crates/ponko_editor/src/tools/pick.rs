@@ -11,6 +11,7 @@ use super::guides::Area;
 use crate::document::{Document, Id};
 use crate::marks::{Mark, RADIUS};
 use crate::places::{Spot, bounds};
+use crate::shapes::Hit;
 use crate::stage::{Place, Stage};
 
 /// How far from its icon a click still means an entity, in points.
@@ -94,20 +95,26 @@ pub fn under_that(view: &View, at: Vec2, may: impl Fn(Id) -> bool) -> Vec<Id> {
 /// The first surface of what `may` be that `ray` meets, and which way it
 /// faces.
 pub fn surface(doc: &Document, stage: &Stage, ray: &Ray, may: impl Fn(Id) -> bool) -> Option<(Vec3, Vec3)> {
-    let mut best: Option<crate::shapes::Hit> = None;
+    let (_, hit) = hit(doc, stage, ray, may)?;
+    Some((ray.at(hit.distance), hit.normal))
+}
+
+/// The first of what `may` be that `ray` meets, and where.
+pub fn hit(doc: &Document, stage: &Stage, ray: &Ray, may: impl Fn(Id) -> bool) -> Option<(Id, Hit)> {
+    let mut best: Option<(Id, Hit)> = None;
     for &id in doc.ids() {
         for body in stage.shown([id]).filter_map(|spot| spot.body.as_ref()) {
             let near = ray.sphere(body.center, body.radius);
-            if near.is_some_and(|near| best.is_none_or(|b| near < b.distance))
+            if near.is_some_and(|near| best.is_none_or(|(_, b)| near < b.distance))
                 && may(id)
                 && let Some(hit) = body.shape.hit(&body.at, ray.from, ray.dir)
-                && best.is_none_or(|b| hit.distance < b.distance)
+                && best.is_none_or(|(_, b)| hit.distance < b.distance)
             {
-                best = Some(hit);
+                best = Some((id, hit));
             }
         }
     }
-    best.map(|hit| (ray.at(hit.distance), hit.normal))
+    best
 }
 
 /// A model with more corners than this counts as its box.

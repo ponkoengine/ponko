@@ -3,40 +3,67 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Weak};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use eframe::egui;
 use ponko::assets::{BUILT_IN_MESHES, BUILT_IN_TEXTURES};
 use ponko_cli::new::{Engine, Options, generate};
 use ponko_cli::templates::Kind;
 
+use crate::index::{self, Index};
 use crate::{icons, manifest};
 
-/// What a file is, from its name.
+/// What a file is, from its name, and of JSON files from their format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum AssetKind {
     Level,
+    Prefab,
+    Material,
+    Terrain,
+    Tilemap,
     Image,
     Model,
     Sound,
     Shader,
     Font,
     Text,
+    Code,
     Other,
 }
 
 impl AssetKind {
+    pub const ALL: [Self; 13] = [
+        Self::Level,
+        Self::Prefab,
+        Self::Material,
+        Self::Terrain,
+        Self::Tilemap,
+        Self::Image,
+        Self::Model,
+        Self::Sound,
+        Self::Shader,
+        Self::Font,
+        Self::Text,
+        Self::Code,
+        Self::Other,
+    ];
+
     pub fn icon(self) -> &'static str {
         match self {
             Self::Level => icons::MAP_TRIFOLD,
+            Self::Prefab => icons::PACKAGE,
+            Self::Material => icons::PALETTE,
+            Self::Terrain => icons::MOUNTAINS,
+            Self::Tilemap => icons::GRID_NINE,
             Self::Image => icons::IMAGE,
             Self::Model => icons::CUBE,
             Self::Sound => icons::MUSIC_NOTES,
             Self::Shader => icons::SPARKLE,
             Self::Font => icons::TEXT_AA,
-            Self::Text => icons::FILE_CODE,
+            Self::Text => icons::FILE_TEXT,
+            Self::Code => icons::FILE_CODE,
             Self::Other => icons::FILE,
         }
     }
@@ -44,14 +71,30 @@ impl AssetKind {
     pub fn name(self) -> &'static str {
         match self {
             Self::Level => "Level",
+            Self::Prefab => "Prefab",
+            Self::Material => "Material",
+            Self::Terrain => "Terrain",
+            Self::Tilemap => "Tilemap",
             Self::Image => "Image",
             Self::Model => "Model",
             Self::Sound => "Sound",
             Self::Shader => "Shader",
             Self::Font => "Font",
             Self::Text => "Text",
+            Self::Code => "Code",
             Self::Other => "File",
         }
+    }
+
+    /// The one a JSON file with this `format` is.
+    fn of_format(format: &str) -> Option<Self> {
+        Some(match format {
+            "ponko-world" => Self::Level,
+            "ponko-prefab" => Self::Prefab,
+            "ponko-material" => Self::Material,
+            "ponko-terrain" => Self::Terrain,
+            _ => return None,
+        })
     }
 }
 
@@ -70,7 +113,9 @@ pub fn kind_of(name: &str) -> AssetKind {
         "wav" | "ogg" | "mp3" | "flac" => AssetKind::Sound,
         "wgsl" => AssetKind::Shader,
         "ttf" | "otf" => AssetKind::Font,
-        "json" | "txt" | "md" | "toml" | "ron" | "csv" | "tmx" | "tsx" => AssetKind::Text,
+        "tmx" | "tmj" | "tsx" | "tsj" | "ldtk" => AssetKind::Tilemap,
+        "json" | "txt" | "md" | "toml" | "ron" | "csv" | "yaml" | "yml" | "xml" => AssetKind::Text,
+        "rs" => AssetKind::Code,
         _ => AssetKind::Other,
     }
 }
@@ -82,14 +127,25 @@ pub struct Asset {
     pub name: String,
     pub kind: AssetKind,
     pub folder: bool,
-    size: u64,
-    changed: Option<SystemTime>,
+    pub size: u64,
+    pub changed: Option<SystemTime>,
 }
 
 impl Asset {
-    /// The folder it is in; empty at the top.
-    pub fn parent(&self) -> &str {
-        self.name.rsplit_once('/').map_or("", |(parent, _)| parent)
+    pub fn new(name: String, kind: AssetKind, about: &std::fs::Metadata) -> Self {
+        let folder = about.is_dir();
+        Self {
+            name,
+            kind,
+            folder,
+            size: if folder { 0 } else { about.len() },
+            changed: about.modified().ok().filter(|_| !folder),
+        }
+    }
+
+    /// Its name without the folders.
+    pub fn title(&self) -> &str {
+        self.name.rsplit('/').next().unwrap_or(&self.name)
     }
 }
 
@@ -98,22 +154,37 @@ impl Asset {
 pub struct Changes {
     /// Files that are new or have new contents.
     pub written: Vec<String>,
+    /// Files that are gone.
+    pub gone: Vec<String>,
+}
+
+/// What the watching thread found.
+enum News {
+    Assets(Vec<Asset>),
+    Index(Arc<Index>),
 }
 
 pub struct Project {
     pub root: PathBuf,
     /// The package's name.
     pub name: String,
+    /// Sorted by name.
     pub assets: Vec<Asset>,
+    /// What is in the files; a moment behind [`assets`](Self::assets).
+    pub index: Arc<Index>,
+    /// Counts the changes of the two above, for who keeps a list of them.
+    pub revision: u64,
     /// Whether the game uses the engine's 3D, for the view of new levels.
     pub solid: bool,
     /// The size of the game's window, for the frame drawn in 2D levels.
     pub window: Option<[f32; 2]>,
     /// The features of the engine it is built with, if its manifest says.
     pub engine_features: Option<BTreeSet<String>>,
-    news: Receiver<Vec<Asset>>,
-    /// Written files found by [`rescan`](Self::rescan), for the next poll.
-    found: Vec<String>,
+    news: Receiver<News>,
+    /// Wakes the watching thread.
+    wake: Sender<()>,
+    /// Changes found by [`rescan`](Self::rescan), for the next poll.
+    found: Option<Changes>,
     /// The watcher stops when this is gone.
     _open: Arc<()>,
 }
@@ -141,18 +212,22 @@ impl Project {
             .filter_map(|file| std::fs::read_to_string(root.join(file)).ok())
             .find_map(|source| window_size(&source));
         let open = Arc::new(());
-        let news = watch(folder, assets.clone(), Arc::downgrade(&open), ctx.clone());
+        let (wake, woken) = channel();
+        let news = watch(root.clone(), assets.clone(), Arc::downgrade(&open), woken, ctx.clone());
         Ok(Self {
             root,
             name,
             assets,
+            index: Arc::default(),
+            revision: 0,
             solid: manifest
                 .lines()
                 .any(|l| l.trim_start().starts_with("ponko") && l.contains("\"3d\"")),
             window,
             engine_features: manifest::engine_features(&manifest),
             news,
-            found: Vec::new(),
+            wake,
+            found: None,
             _open: open,
         })
     }
@@ -173,34 +248,67 @@ impl Project {
         self.assets_folder().join(name)
     }
 
+    /// The asset called `name`.
+    pub fn asset(&self, name: &str) -> Option<&Asset> {
+        let at = self.assets.binary_search_by(|a| a.name.as_str().cmp(name)).ok()?;
+        Some(&self.assets[at])
+    }
+
+    /// The kind of asset `name`, by its contents if it is there.
+    pub fn kind(&self, name: &str) -> AssetKind {
+        self.asset(name).map_or_else(|| kind_of(name), |a| a.kind)
+    }
+
+    /// Whether level or prefab `name` is one in 3D.
+    pub fn is_solid(&self, name: &str) -> bool {
+        self.index.facts(name).is_some_and(|facts| facts.solid)
+    }
+
     /// Looks at the folder now, instead of when the watcher gets to it.
     pub fn rescan(&mut self) {
         let assets = scan(&self.assets_folder(), &self.assets);
         let changes = self.take(assets);
-        self.found.extend(changes.written);
+        let found = self.found.get_or_insert_default();
+        found.written.extend(changes.written);
+        found.gone.extend(changes.gone);
+        let _ = self.wake.send(());
     }
 
-    /// What was written since the last call, if anything.
+    /// What changed since the last call, if anything.
     pub fn poll(&mut self) -> Option<Changes> {
-        let mut changes = Changes {
-            written: std::mem::take(&mut self.found),
-        };
-        if let Some(latest) = self.news.try_iter().last() {
-            changes.written.extend(self.take(latest).written);
-        } else if changes.written.is_empty() {
-            return None;
+        let mut all = self.found.take();
+        while let Ok(news) = self.news.try_recv() {
+            match news {
+                News::Assets(assets) => {
+                    let changes = self.take(assets);
+                    let all = all.get_or_insert_default();
+                    all.written.extend(changes.written);
+                    all.gone.extend(changes.gone);
+                }
+                News::Index(index) => {
+                    self.index = index;
+                    self.revision += 1;
+                    all.get_or_insert_default();
+                }
+            }
         }
-        Some(changes)
+        all
     }
 
     fn take(&mut self, assets: Vec<Asset>) -> Changes {
-        let known: BTreeSet<&Asset> = self.assets.iter().collect();
-        let new = assets.iter().filter(|a| !a.folder && !known.contains(a));
-        let changes = Changes {
-            written: new.map(|a| a.name.clone()).collect(),
-        };
+        let known: HashMap<&str, &Asset> = self.assets.iter().map(|a| (a.name.as_str(), a)).collect();
+        let files = || assets.iter().filter(|a| !a.folder);
+        let new = files().filter(|a| known.get(a.name.as_str()) != Some(a));
+        let written = new.map(|a| a.name.clone()).collect();
+        let now: BTreeSet<&str> = files().map(|a| a.name.as_str()).collect();
+        let gone = self
+            .assets
+            .iter()
+            .filter(|a| !a.folder && !now.contains(a.name.as_str()));
+        let gone = gone.map(|a| a.name.clone()).collect();
         self.assets = assets;
-        changes
+        self.revision += 1;
+        Changes { written, gone }
     }
 
     /// The names of all assets of `kind`, built-in ones first.
@@ -235,7 +343,7 @@ impl Project {
 
 /// Everything in the assets folder, by name. Hidden files are left out.
 /// Files that are as in `known` aren't read again.
-fn scan(folder: &Path, known: &[Asset]) -> Vec<Asset> {
+pub fn scan(folder: &Path, known: &[Asset]) -> Vec<Asset> {
     let known: HashMap<&str, &Asset> = known.iter().map(|a| (a.name.as_str(), a)).collect();
     let mut out = Vec::new();
     let mut open = vec![(folder.to_path_buf(), String::new())];
@@ -251,20 +359,12 @@ fn scan(folder: &Path, known: &[Asset]) -> Vec<Asset> {
             if about.is_dir() {
                 open.push((entry.path(), format!("{name}/")));
             }
-            let mut asset = Asset {
-                kind: kind_of(&name),
-                name,
-                folder: about.is_dir(),
-                size: if about.is_dir() { 0 } else { about.len() },
-                changed: about.modified().ok().filter(|_| !about.is_dir()),
-            };
+            let mut asset = Asset::new(name, AssetKind::Other, &about);
+            asset.kind = kind_of(&asset.name);
             if asset.kind == AssetKind::Text && !asset.folder && asset.name.ends_with(".json") {
                 let same = known.get(asset.name.as_str());
                 let same = same.filter(|k| k.size == asset.size && k.changed == asset.changed);
-                let level = same.map_or_else(|| is_level(&entry.path()), |k| k.kind == AssetKind::Level);
-                if level {
-                    asset.kind = AssetKind::Level;
-                }
+                asset.kind = same.map_or_else(|| kind_of_json(&entry.path()), |k| k.kind);
             }
             out.push(asset);
         }
@@ -273,10 +373,26 @@ fn scan(folder: &Path, known: &[Asset]) -> Vec<Asset> {
     out
 }
 
-/// Whether a JSON file is a level.
-fn is_level(path: &Path) -> bool {
-    let file = std::fs::File::open(path);
-    file.is_ok_and(|file| format_of(std::io::BufReader::new(file)).as_deref() == Some("ponko-world"))
+/// What a JSON file is, by its format.
+fn kind_of_json(path: &Path) -> AssetKind {
+    let file = std::fs::File::open(path).ok();
+    let format = file.and_then(|file| format_of(std::io::BufReader::new(file)));
+    let kind = format.and_then(|format| AssetKind::of_format(&format));
+    kind.unwrap_or(AssetKind::Text)
+}
+
+/// The heights in a terrain file.
+pub fn read_ground(file: &Path) -> Option<ponko::terrain::Heightfield> {
+    let about: serde_json::Value = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
+    let number = |key: &str| about[key].as_f64().map(|v| v as f32);
+    let (size, low, high) = (number("size")?, number("low").unwrap_or(0.0), number("high")?);
+    let image = image::ImageReader::open(file.parent()?.join(about["heights"].as_str()?)).ok()?;
+    let image = image.with_guessed_format().ok()?.decode().ok()?.into_luma16();
+    if image.width() != image.height() || image.width() < 2 || !(size.is_finite() && size > 0.0) {
+        return None;
+    }
+    let heights = image.pixels().map(|p| low + (high - low) * f32::from(p.0[0]) / 65535.0);
+    Some(ponko::terrain::Heightfield::new(&heights.collect::<Vec<_>>(), size))
 }
 
 /// The text called `format` at the top of a JSON file, wherever it stands
@@ -320,26 +436,68 @@ fn format_of(file: impl std::io::BufRead) -> Option<String> {
     None
 }
 
-/// Looks at `folder` every second or so and sends what is there whenever
-/// that changed, until `open` is gone.
-fn watch(folder: PathBuf, mut known: Vec<Asset>, open: Weak<()>, ctx: egui::Context) -> Receiver<Vec<Asset>> {
+/// Looks at the project in `root` about every second and sends what is
+/// there whenever that changed, until `open` is gone.
+fn watch(
+    root: PathBuf,
+    mut known: Vec<Asset>,
+    open: Weak<()>,
+    woken: Receiver<()>,
+    ctx: egui::Context,
+) -> Receiver<News> {
     let (send, news) = channel();
     let look = move || {
+        let folder = root.join("assets");
+        let mut index = Arc::<Index>::default();
+        let mut code = Vec::new();
+        let mut commit = None;
+        let mut begun = false;
         while open.strong_count() > 0 {
-            std::thread::sleep(Duration::from_millis(1200));
+            let started = Instant::now();
             let now = scan(&folder, &known);
+            let mut news = Vec::new();
             if now != known {
                 known.clone_from(&now);
-                if send.send(now).is_err() {
+                news.push(News::Assets(now));
+            }
+            let sources = index::code_files(&root);
+            let last_commit = last_commit(&root);
+            if !news.is_empty() || !begun || sources != code || commit != last_commit {
+                (begun, code, commit) = (true, sources, last_commit);
+                // The files first: what is in them can take a while.
+                if news.pop().is_some_and(|assets| send.send(assets).is_err()) {
+                    return;
+                }
+                ctx.request_repaint();
+                index = Arc::new(index::build(&root, &known, &code, &index));
+                if send.send(News::Index(index.clone())).is_err() {
                     return;
                 }
                 ctx.request_repaint();
             }
+            // Never more than a tenth of a processor.
+            let rest = (started.elapsed() * 9).clamp(Duration::from_millis(700), Duration::from_secs(4));
+            let _ = woken.recv_timeout(rest);
+            while woken.try_recv().is_ok() {}
         }
     };
     // Without the thread the folder is still read when the project opens.
     let _ = std::thread::Builder::new().name("assets".into()).spawn(look);
     news
+}
+
+/// Changes with every commit: when git last wrote its list of files.
+fn last_commit(root: &Path) -> Option<SystemTime> {
+    let git = root
+        .ancestors()
+        .map(|folder| folder.join(".git"))
+        .find(|f| f.exists())?;
+    // In a worktree it is a file that says where the folder is.
+    let folder = match std::fs::read_to_string(&git) {
+        Ok(text) => PathBuf::from(text.trim().strip_prefix("gitdir: ")?),
+        Err(_) => git,
+    };
+    folder.join("index").metadata().ok()?.modified().ok()
 }
 
 /// The `name` of a manifest's `[package]`.

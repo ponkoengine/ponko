@@ -551,8 +551,10 @@ pub struct PonkoUiPaint {
     pub pressed: PonkoColor,
     /// Background while disabled.
     pub disabled: PonkoColor,
-    /// Border and focus-ring color.
+    /// Border color.
     pub border: PonkoColor,
+    /// Focus ring, a slider's fill and a toggle's tick.
+    pub accent: PonkoColor,
     /// Border thickness in logical units.
     pub border_width: f32,
     /// Text and image tint.
@@ -1166,6 +1168,7 @@ fn paint_to_c(p: &UiPaint) -> PonkoUiPaint {
         pressed: to_c(p.pressed),
         disabled: to_c(p.disabled),
         border: to_c(p.border),
+        accent: to_c(p.accent),
         border_width: p.border_width,
         color: to_c(p.color),
         font: font_to_c(p.font),
@@ -1189,6 +1192,7 @@ fn paint_from_c(p: &PonkoUiPaint) -> Result<UiPaint, Failure> {
         pressed: to_c(p.pressed),
         disabled: to_c(p.disabled),
         border: to_c(p.border),
+        accent: to_c(p.accent),
         border_width,
         color: to_c(p.color),
         font: font_from_c(p.font),
@@ -2481,8 +2485,10 @@ pub struct PonkoUiTheme {
     pub pressed: PonkoColor,
     /// Background while disabled.
     pub disabled: PonkoColor,
-    /// Borders, focus ring, slider fill, checked toggles.
+    /// Focus ring, slider fill, checked toggles, the main button.
     pub accent: PonkoColor,
+    /// The line around controls and pop-ups.
+    pub border: PonkoColor,
     /// Text.
     pub text: PonkoColor,
     /// Text of titles (`ponko_ctx_ui_add_title`).
@@ -2505,6 +2511,7 @@ pub(crate) fn theme_to_c(t: &UiTheme) -> PonkoUiTheme {
         pressed: to_c(t.pressed),
         disabled: to_c(t.disabled),
         accent: to_c(t.accent),
+        border: to_c(t.border),
         text: to_c(t.text),
         title: to_c(t.title),
         font: font_to_c(t.font),
@@ -2528,6 +2535,7 @@ pub(crate) fn theme_from_c(t: &PonkoUiTheme, base: &UiTheme) -> Result<UiTheme, 
         pressed: to_c(t.pressed),
         disabled: to_c(t.disabled),
         accent: to_c(t.accent),
+        border: to_c(t.border),
         text: to_c(t.text),
         title: to_c(t.title),
         font: font_from_c(t.font),

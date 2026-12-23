@@ -176,8 +176,12 @@ fn disabling_fades_and_pressing_scales_with_the_theme() {
 }
 
 #[test]
-fn the_default_theme_changes_state_at_once() {
+fn a_theme_without_a_transition_changes_state_at_once() {
     let mut ui = Ui::default();
+    ui.set_theme(UiTheme {
+        transition: UiTransition::NONE,
+        ..UiTheme::default()
+    });
     let root = ui.root().id();
     let button = ui.button(root, "OK").layout(UiLayout::fixed(80.0, 30.0)).id();
     ui.push_modeless(root);

@@ -155,7 +155,7 @@ fn a_link_in_a_button_takes_the_click_and_the_rest_clicks_the_button() {
     let left = Vec2::new(rect.min.x + 14.0, rect.center().y);
     assert_eq!(click(&mut ui, left), [UiEvent::Clicked(button)]);
     // The link ends the text: just inside the right padding.
-    let events = click(&mut ui, Vec2::new(rect.max.x - 16.0, rect.center().y));
+    let events = click(&mut ui, Vec2::new(rect.max.x - 20.0, rect.center().y));
     assert_eq!(events, [UiEvent::LinkClicked(button, 0)]);
 }
 

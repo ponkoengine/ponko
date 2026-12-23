@@ -50,7 +50,7 @@ use ponko::locale::{Arg, Strings};
 use ponko::prelude::*;
 use ponko::state::State;
 use ponko::storage::Storage;
-use ponko::ui::{UiTheme, UiTransition};
+use ponko::ui::UiTransition;
 use serde::{Deserialize, Serialize};
 use settings::Settings;
 
@@ -250,12 +250,6 @@ impl Plugin for SettingsScreen {
         let (loaded, load) = Settings::load(&mut ctx.storage);
         ctx.input.set_actions(settings::bindings_for(&loaded.controls));
         ctx.ui.set_scale(loaded.ui_scale);
-        // The settings screen's controls ease between their states.
-        ctx.ui.set_theme(UiTheme {
-            transition: UiTransition::new(0.12),
-            press_scale: 0.97,
-            ..*ctx.ui.theme()
-        });
         settings::apply_language(&mut ctx.world, &loaded);
         ctx.world.insert_resource(loaded);
         ctx.world.insert_resource(settings::SettingsFile {

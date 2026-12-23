@@ -220,6 +220,11 @@ fn d3_fov() -> f32 {
     60f32.to_radians()
 }
 
+/// How far from its middle a 3D camera sees at a distance of 1.
+pub fn half_view() -> f32 {
+    (d3_fov() * 0.5).tan()
+}
+
 /// The point of the view of a point in the 3D world; `None` behind the
 /// camera.
 pub fn project(camera: &d3::Camera, point: Vec3) -> Option<Vec2> {

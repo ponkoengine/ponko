@@ -85,6 +85,7 @@ impl Ctx {
         }
         self.ui.pixels = self.gfx.scale_factor;
         self.ui.safe_area = Some(self.window.safe_area());
+        self.ui.touch_screen = self.input.touch_device();
         self.ui.frame_with_text(self.window_size(), &input, &mut self.gfx.text);
         if self.console.enabled() {
             let mut submitted = false;
@@ -482,18 +483,20 @@ impl Ctx {
         }
         let sprites = self.gfx.ui_list.len();
         self.gfx.ui_list.set_clip(Some(n.motion.shown_clip));
-        let fill = ui.shown_fill(id).unwrap_or(n.paint.background);
-        let width = if ui.focus == Some(id) || ui.is_capturing(id) {
-            n.paint.border_width.max(2.0)
+        let look = ui.shown_look(id).unwrap_or(super::anim::StateLook::plain(&n.paint));
+        let (fill, ink) = (look.fill, look.ink);
+        let (width, line) = if ui.focus == Some(id) || ui.is_capturing(id) {
+            (n.paint.border_width.max(2.0), n.paint.accent)
         } else {
-            n.paint.border_width
-        } * scale;
+            (n.paint.border_width, n.paint.border)
+        };
+        let width = width * scale;
         let radius = ui.corner_radius(id);
         if width > 0.0 && fill.a >= 0.999 {
-            self.gfx.ui_fill_rounded(n.rect, n.paint.border, z, radius);
+            self.gfx.ui_fill_rounded(n.rect, line, z, radius);
         } else if width > 0.0 {
             // A see-through fill would show a solid border under it.
-            super::widgets_draw::outline(&mut self.gfx, n.rect, width, n.paint.border, z);
+            self.gfx.ui_ring(n.rect, line, z, radius, width);
         }
         let rect = n.rect.expand(-width);
         self.gfx.ui_fill_rounded(rect, fill, z + 0.1, (radius - width).max(0.0));
@@ -532,49 +535,7 @@ impl Ctx {
                 ) * scale,
         };
         let mut text_rect = content;
-        self.draw_widget_parts(ui, id, content, &mut text_rect, z);
-        if n.widget == crate::ui::UiWidget::Toggle {
-            // The box, centred on the row.
-            let side = content.size().y.min(20.0 * scale);
-            let top = content.center().y - side * 0.5;
-            self.gfx
-                .ui_fill(Rect::new(content.min.x, top, side, side), n.paint.border, z + 0.4);
-            if n.value > 0.5 {
-                self.gfx.ui_fill(
-                    Rect::new(
-                        content.min.x + 4.0 * scale,
-                        top + 4.0 * scale,
-                        (side - 8.0 * scale).max(0.0),
-                        (side - 8.0 * scale).max(0.0),
-                    ),
-                    n.paint.color,
-                    z + 0.5,
-                );
-            }
-            text_rect.min.x += side + 6.0 * scale;
-        }
-        if n.widget == crate::ui::UiWidget::Slider {
-            self.gfx.ui_fill(
-                Rect::new(
-                    content.min.x,
-                    content.center().y - 2.0 * scale,
-                    content.size().x,
-                    4.0 * scale,
-                ),
-                n.paint.border,
-                z + 0.4,
-            );
-            self.gfx.ui_fill(
-                Rect::new(
-                    content.min.x + n.value * (content.size().x - 8.0 * scale),
-                    content.min.y,
-                    8.0 * scale,
-                    content.size().y,
-                ),
-                n.paint.color,
-                z + 0.5,
-            );
-        }
+        self.draw_widget_parts(ui, id, content, &mut text_rect, ink, z);
         let font_size = n.paint.font_size * scale;
         // A text input shows an IME composition at its caret.
         let is_input = n.widget == crate::ui::UiWidget::TextInput;
@@ -591,7 +552,7 @@ impl Ctx {
         let mut params = TextParams {
             font: n.paint.font,
             size: font_size,
-            color: n.paint.color,
+            color: ink,
             z: z + 0.7,
             italic: false,
         };
@@ -670,7 +631,8 @@ impl Ctx {
         let glyphs = kept.unwrap_or(&fresh);
         if let Some(rich) = n.rich() {
             let rect = glyphs.rich_rect(text_rect, centred, n.label_vertical_center);
-            self.push_rich(rich, (&n.paint, n.italic), glyphs, rect, scale, params.z);
+            let paint = crate::ui::UiPaint { color: ink, ..n.paint };
+            self.push_rich(rich, (&paint, n.italic), glyphs, rect, scale, params.z);
         } else {
             params.size = glyphs.fitted_size.unwrap_or(font_size);
             let mut origin = glyphs.origin(text_rect, centred, center_label);
@@ -766,14 +728,21 @@ impl Ctx {
     /// The thumb of a scroll area or a long pop-up, when it has something to
     /// scroll.
     fn draw_scroll_thumb(&mut self, n: &Node, scale: f32, z: f32) {
-        if super::widgets::scrolls_nodes(n.widget) && n.max_scroll.y > 0.0 {
+        if super::widgets::scrolls(n.widget) && n.max_scroll.y > 0.0 {
             let h = n.rect.size().y;
             let thumb = (h * h / (h + n.max_scroll.y * scale)).max(20.0 * scale).min(h);
             let y = n.rect.min.y + (h - thumb) * n.scroll.y / n.max_scroll.y;
-            self.gfx.ui_fill(
-                Rect::new(n.rect.max.x - 8.0 * scale, y, 6.0 * scale, thumb),
-                n.paint.border,
+            let ink = n.paint.color;
+            self.gfx.ui_fill_rounded(
+                Rect::new(
+                    n.rect.max.x - 8.0 * scale,
+                    y + 2.0 * scale,
+                    5.0 * scale,
+                    thumb - 4.0 * scale,
+                ),
+                ink.with_alpha(ink.a * 0.4),
                 z + 0.9,
+                2.5 * scale,
             );
         }
     }
@@ -1091,7 +1060,7 @@ pub(super) struct DrawKey {
     /// A modal screen's root draws the dim overlay under it.
     modal: bool,
     /// The fill its state (and a state transition) gives it now.
-    fill: Option<Color>,
+    look: Option<super::anim::StateLook>,
     focused: bool,
     capturing: bool,
     paint: crate::ui::UiPaint,
@@ -1129,7 +1098,7 @@ impl DrawKey {
             clip: n.motion.shown_clip,
             xf: n.motion.xf,
             modal: ui.modal_root(id) || ui.exiting_modal(id),
-            fill: ui.shown_fill(id),
+            look: ui.shown_look(id),
             focused: ui.focus == Some(id),
             capturing: ui.is_capturing(id),
             paint: n.paint,

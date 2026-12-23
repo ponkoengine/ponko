@@ -17,7 +17,9 @@ use ponko_ecs::{Component, Entity, World};
 /// falls by gravity and pushes dynamic bodies.
 ///
 /// Needs a [`d3::Transform`](crate::d3::Transform), whose position is at its
-/// feet.
+/// feet and whose scale makes it larger or smaller, as it does a
+/// [`Collider`](crate::d3::Collider): the height by Y, the radius by the
+/// larger one of X and Z.
 ///
 /// Set `velocity`'s X and Z each tick to walk; Y keeps falling speed (set
 /// it to jump). After the step, `grounded` says whether it stands on
@@ -121,6 +123,8 @@ impl Character3D {
 pub(super) struct Capsule {
     radius: f32,
     half_height: f32,
+    /// Of its transform.
+    scale: Vec3,
     pub(super) layer: CollisionLayer,
 }
 
@@ -128,11 +132,14 @@ pub(super) struct Capsule {
 pub(super) const SKIN: f32 = 0.01;
 
 impl Capsule {
-    pub(super) fn of(c: &Character3D) -> Self {
-        let radius = c.radius.max(0.01);
+    /// The capsule of `c` on an entity with this `scale`.
+    pub(super) fn of(c: &Character3D, scale: Vec3) -> Self {
+        let scale = if scale.is_finite() { scale.abs() } else { Vec3::ONE };
+        let radius = (c.radius * scale.x.max(scale.z)).max(0.01);
         Self {
             radius,
-            half_height: (c.height * 0.5 - radius).max(0.0),
+            half_height: (c.height * scale.y * 0.5 - radius).max(0.0),
+            scale,
             layer: c.layer,
         }
     }
@@ -325,7 +332,8 @@ impl Physics3D {
     /// are now, not where they were at the replayed tick), pushes nothing
     /// and moves no body; write the result to the entity yourself.
     /// `entity` is the character's own, whose body (if it has one) it looks
-    /// through; its capsule comes from `character`.
+    /// through and whose scale it takes; the rest of its capsule comes from
+    /// `character`.
     ///
     /// ```
     /// use ponko::prelude::*;
@@ -355,8 +363,13 @@ impl Physics3D {
         if dt <= 0.0 || !feet.is_finite() {
             return feet;
         }
-        let body = self.link(entity).map(|l| l.body);
-        let plan = plan_from(self, body, Capsule::of(character), character, feet, dt, |_| {});
+        let link = self.link(entity);
+        let body = link.map(|l| l.body);
+        let scale = match link.map(|l| l.kind) {
+            Some(LinkKind::Character(capsule)) => capsule.scale,
+            _ => Vec3::ONE,
+        };
+        let plan = plan_from(self, body, Capsule::of(character, scale), character, feet, dt, |_| {});
         character.velocity = plan.velocity_after();
         character.grounded = plan.moved.grounded;
         feet + from_rp(plan.moved.translation)
