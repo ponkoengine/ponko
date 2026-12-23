@@ -135,7 +135,7 @@ fn crowd_levels_from_c_crossfade_within_their_bands_and_bad_fades_are_refused() 
             assert_eq!(len, 2);
             assert_eq!(ponko_ctx_free_crowd(ctx, crowd), PONKO_OK);
 
-            // No fades: switch at once, as ponko_ctx_create_crowd does.
+            // No fades: switch at once.
             d.fades = null();
             assert_eq!(ponko_ctx_create_crowd_ex(ctx, &d, &mut crowd), PONKO_OK);
             assert_eq!(ponko_ctx_free_crowd(ctx, crowd), PONKO_OK);

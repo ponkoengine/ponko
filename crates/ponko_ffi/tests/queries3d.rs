@@ -1,8 +1,10 @@
 //! The 3D queries 2D also has, from C: oriented box casts, point overlaps,
 //! closest points and penetrations, with the Rust rules.
 #![cfg(feature = "physics3d")]
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
+#[path = "common/short.rs"]
+mod short;
 use ponko_ffi::*;
+use short::query_filter;
 use std::ffi::c_void;
 use std::ptr::null_mut;
 
@@ -115,7 +117,7 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         if ponko_ctx_sim_tick(ctx) != 1 {
             return;
         }
-        let solid = ponko_query_filter3d();
+        let solid = query_filter();
         let q = ponko_quat_identity();
         let origin = v3(0.0, 0.0, 0.0);
         let right = v3(5.0, 0.0, 0.0);
@@ -128,30 +130,30 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
             z: s,
             w: std::f32::consts::FRAC_PI_8.cos(),
         };
-        let terrain_only = PonkoQueryFilter3D {
+        let terrain_only = PonkoQueryFilterEx {
             groups: PonkoCollisionGroups {
                 memberships: u32::MAX,
                 filter: TERRAIN,
             },
             ..solid
         };
-        let not_wall = PonkoQueryFilter3D {
+        let not_wall = PonkoQueryFilterEx {
             exclude: true,
             exclude_entity: scene.wall,
             ..solid
         };
         let nan_turn = PonkoQuat { x: f32::NAN, ..q };
         let mut a = Answers {
-            flat: one(|f, h| ponko_ctx_cast_box3d(ctx, origin, cube, q, right, 100.0, solid, f, h)),
-            turned: one(|f, h| ponko_ctx_cast_box3d(ctx, origin, cube, turned, right, 100.0, solid, f, h)),
-            terrain_only: one(|f, h| ponko_ctx_cast_box3d(ctx, origin, cube, q, right, 100.0, terrain_only, f, h)),
-            excluded: one(|f, h| ponko_ctx_cast_box3d(ctx, origin, cube, q, right, 100.0, not_wall, f, h)),
-            nan_turn: one(|f, h| ponko_ctx_cast_box3d(ctx, origin, cube, nan_turn, right, 100.0, solid, f, h))
+            flat: one(|f, h| ponko_ctx_cast_box3d_ex(ctx, origin, cube, q, right, 100.0, &solid, f, h)),
+            turned: one(|f, h| ponko_ctx_cast_box3d_ex(ctx, origin, cube, turned, right, 100.0, &solid, f, h)),
+            terrain_only: one(|f, h| ponko_ctx_cast_box3d_ex(ctx, origin, cube, q, right, 100.0, &terrain_only, f, h)),
+            excluded: one(|f, h| ponko_ctx_cast_box3d_ex(ctx, origin, cube, q, right, 100.0, &not_wall, f, h)),
+            nan_turn: one(|f, h| ponko_ctx_cast_box3d_ex(ctx, origin, cube, nan_turn, right, 100.0, &solid, f, h))
                 .is_some(),
-            zero_direction: one(|f, h| ponko_ctx_cast_box3d(ctx, origin, cube, q, origin, 100.0, solid, f, h))
+            zero_direction: one(|f, h| ponko_ctx_cast_box3d_ex(ctx, origin, cube, q, origin, 100.0, &solid, f, h))
                 .is_some(),
-            closest: near(|f, h| ponko_ctx_closest_point3d(ctx, origin, 100.0, solid, f, h)),
-            closest_inside: near(|f, h| ponko_ctx_closest_point3d(ctx, v3(10.0, 1.0, 0.0), 100.0, solid, f, h)),
+            closest: near(|f, h| ponko_ctx_closest_point3d_ex(ctx, origin, 100.0, &solid, f, h)),
+            closest_inside: near(|f, h| ponko_ctx_closest_point3d_ex(ctx, v3(10.0, 1.0, 0.0), 100.0, &solid, f, h)),
             ..Answers::default()
         };
         // A point inside the sensor: only seen with sensors on. A buffer of
@@ -160,23 +162,23 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         let mut buf = [PonkoEntity::default(); 4];
         let mut n = 0;
         assert_eq!(
-            ponko_ctx_overlap_point3d(ctx, at, solid, buf.as_mut_ptr(), 4, &mut n),
+            ponko_ctx_overlap_point3d_ex(ctx, at, &solid, buf.as_mut_ptr(), 4, &mut n),
             PONKO_OK
         );
         a.at_point = buf[..n].iter().map(|e| bits(*e)).collect();
-        let sensors = PonkoQueryFilter3D { sensors: true, ..solid };
+        let sensors = PonkoQueryFilterEx { sensors: true, ..solid };
         assert_eq!(
-            ponko_ctx_overlap_point3d(ctx, at, sensors, null_mut(), 0, &mut a.at_point_total),
+            ponko_ctx_overlap_point3d_ex(ctx, at, &sensors, null_mut(), 0, &mut a.at_point_total),
             PONKO_OK
         );
         assert_eq!(
-            ponko_ctx_overlap_point3d(ctx, at, sensors, buf.as_mut_ptr(), 4, &mut n),
+            ponko_ctx_overlap_point3d_ex(ctx, at, &sensors, buf.as_mut_ptr(), 4, &mut n),
             PONKO_OK
         );
         a.at_point_sensors = buf[..n].iter().map(|e| bits(*e)).collect();
         // Radius 1 centered 0.6 left of the wall's face: 0.4 in.
         a.pushes = pushes(|o, c, n| {
-            ponko_ctx_penetrations3d(ctx, ponko_collider3d_sphere(1.0), v3(8.4, 0.0, 0.0), q, solid, o, c, n)
+            ponko_ctx_penetrations3d_ex(ctx, ponko_collider3d_sphere(1.0), v3(8.4, 0.0, 0.0), q, &solid, o, c, n)
         });
         // The same with a convex hull: a 2 m cube.
         let corners: Vec<PonkoVec3> = (0..8)
@@ -191,30 +193,30 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
             PONKO_OK
         );
         a.mesh_pushes = pushes(|o, c, n| {
-            ponko_ctx_penetrations3d(ctx, ponko_collider3d_mesh(hull), v3(8.4, 0.0, 0.0), q, solid, o, c, n)
+            ponko_ctx_penetrations3d_ex(ctx, ponko_collider3d_mesh(hull), v3(8.4, 0.0, 0.0), q, &solid, o, c, n)
         });
         let mut bad = ponko_collider3d_sphere(1.0);
         bad.radius = -1.0;
         let mut out = [PonkoPenetration3D::default(); 1];
-        a.bad_shape = Some(ponko_ctx_penetrations3d(
+        a.bad_shape = Some(ponko_ctx_penetrations3d_ex(
             ctx,
             bad,
             origin,
             q,
-            solid,
+            &solid,
             out.as_mut_ptr(),
             1,
             &mut n,
         ));
         let mut found = false;
-        a.null_output = Some(ponko_ctx_cast_box3d(
+        a.null_output = Some(ponko_ctx_cast_box3d_ex(
             ctx,
             origin,
             cube,
             q,
             right,
             100.0,
-            solid,
+            &solid,
             &mut found,
             null_mut(),
         ));

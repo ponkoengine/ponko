@@ -2,8 +2,10 @@
 //! widgets' state, the extended events, theme and input, the immediate
 //! toggle, slider and progress bar, and the accessibility state, in headless
 //! runs (no window).
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
+#[path = "common/short.rs"]
+mod short;
 use ponko_ffi::*;
+use short::push_screen;
 use std::ffi::{CStr, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr::{null, null_mut};
@@ -82,7 +84,7 @@ unsafe fn root(ctx: Ctx) -> u64 {
     unsafe {
         let layout = ponko_ui_layout_column(800.0);
         let root = id_of(|o| ponko_ctx_ui_add_panel(ctx, S, PONKO_UI_NONE, &layout, o));
-        ok(ponko_ctx_ui_push_screen(ctx, S, root, false));
+        ok(push_screen(ctx, S, root, false));
         root
     }
 }

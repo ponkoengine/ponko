@@ -1,5 +1,8 @@
 //! Shapes, UI widgets, fonts, sound, screenshots and turns through the C API.
+#[path = "common/short.rs"]
+mod short;
 use ponko_ffi::*;
+use short::text_params;
 use std::ffi::{CStr, c_void};
 use std::ptr::{null, null_mut};
 
@@ -76,7 +79,7 @@ unsafe extern "C" fn draw_everything(ctx: *mut PonkoCtx, user: *mut c_void) {
             ),
             PONKO_OK
         );
-        let mut params = ponko_text_params_default();
+        let mut params = text_params();
         params.size = 32.0;
         assert_eq!(ponko_ctx_draw_text_ex(ctx, c"big".as_ptr(), v, &params), PONKO_OK);
         assert_eq!(ponko_ctx_save_screenshot(ctx, c"never-written.png".as_ptr()), PONKO_OK);

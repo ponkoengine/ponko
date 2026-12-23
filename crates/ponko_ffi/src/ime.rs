@@ -476,7 +476,7 @@ pub unsafe extern "C" fn ponko_ctx_ui_composition_interrupted(
     })
 }
 
-/// `ponko_ctx_ui_frame` with an IME composition: the focused text input
+/// `ponko_ctx_ui_frame_ex` with an IME composition: the focused text input
 /// that takes IME shows `composition->preedit` at its caret, and leaves its
 /// editing keys to the IME while `composition->composing`. Null `input` or
 /// `composition`: none.

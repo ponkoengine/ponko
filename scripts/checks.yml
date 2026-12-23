@@ -97,6 +97,7 @@ jobs:
         run: |
           python3 scripts/check-ffi-ownership.py
           python3 scripts/check-ffi-ownership.py --selftest
+          python3 scripts/migrate-abi3.py --selftest
       # Every unsafe item outside the ECS has a test (scripts/unsafe-inventory.txt).
       - name: Unsafe code inventory
         run: |

@@ -2,8 +2,10 @@
 //! taken off entities, and bursts queue. Headless runs don't simulate the
 //! visual particle pools (there is nothing to draw), so a burst stays queued
 //! and the live count stays 0; the pools themselves are tested in the engine.
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
+#[path = "common/short.rs"]
+mod short;
 use ponko_ffi::*;
+use short::set_emitter3d;
 use std::ffi::c_void;
 use std::ptr::null_mut;
 
@@ -72,7 +74,7 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
         assert_eq!(ponko_ctx_particle_burst(ctx, e, 5), BAD);
 
         // An emitter with the defaults, then one with every option filled in.
-        assert_eq!(ponko_ctx_set_particle_emitter3d(ctx, e, &defaults), OK);
+        assert_eq!(set_emitter3d(ctx, e, &defaults), OK);
         assert_eq!(live(ctx, e), Ok(0));
         assert_eq!(ponko_ctx_particle_burst(ctx, e, 5), OK);
         assert_eq!(ponko_ctx_particle_burst(ctx, e, 0), OK);
@@ -122,11 +124,7 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
         full.space = PonkoParticleSpace3D::PONKO_PARTICLES_LOCAL as u32;
         full.max_particles = 64;
         full.seed = 7;
-        assert_eq!(
-            ponko_ctx_set_particle_emitter3d(ctx, e, &full),
-            OK,
-            "replaces the first"
-        );
+        assert_eq!(set_emitter3d(ctx, e, &full), OK, "replaces the first");
         assert_eq!(live(ctx, e), Ok(0));
         // Every shape.
         for shape in [
@@ -137,14 +135,14 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
         ] {
             let mut s = full;
             s.shape = shape as u32;
-            assert_eq!(ponko_ctx_set_particle_emitter3d(ctx, e, &s), OK);
+            assert_eq!(set_emitter3d(ctx, e, &s), OK);
         }
 
         // Settings the engine would panic on are errors instead.
         let bad = |what: &str, change: &dyn Fn(&mut PonkoParticleSettings3D)| {
             let mut s = defaults;
             change(&mut s);
-            assert_eq!(ponko_ctx_set_particle_emitter3d(ctx, e, &s), BAD, "{what}");
+            assert_eq!(set_emitter3d(ctx, e, &s), BAD, "{what}");
         };
         bad("lifetime of zero", &|s| s.lifetime_min = 0.0);
         bad("lifetime backwards", &|s| {
@@ -221,9 +219,9 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
         assert_eq!(ponko_ctx_particle_burst(ctx, e, 3), OK);
 
         // Entity and pointer errors.
-        assert_eq!(ponko_ctx_set_particle_emitter3d(ctx, 12345, &defaults), BAD);
-        assert_eq!(ponko_ctx_set_particle_emitter3d(ctx, e, std::ptr::null()), BAD);
-        assert_eq!(ponko_ctx_set_particle_emitter3d(null_mut(), e, &defaults), BAD);
+        assert_eq!(set_emitter3d(ctx, 12345, &defaults), BAD);
+        assert_eq!(ponko_ctx_set_particle_emitter3d_ex(ctx, e, std::ptr::null()), BAD);
+        assert_eq!(set_emitter3d(null_mut(), e, &defaults), BAD);
         assert_eq!(ponko_ctx_particle_burst(ctx, 12345, 1), BAD);
         assert_eq!(ponko_ctx_particle_burst(null_mut(), e, 1), BAD);
         assert_eq!(ponko_ctx_particle_live_count(ctx, e, null_mut()), BAD);
@@ -237,7 +235,7 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
         assert_eq!(ponko_ctx_remove_particle_emitter3d(ctx, 12345), BAD);
         assert_eq!(ponko_ctx_remove_particle_emitter3d(null_mut(), e), BAD);
         // And a new one can go back on.
-        assert_eq!(ponko_ctx_set_particle_emitter3d(ctx, e, &defaults), OK);
+        assert_eq!(set_emitter3d(ctx, e, &defaults), OK);
         assert_eq!(live(ctx, e), Ok(0));
         run.done = true;
     }
@@ -290,7 +288,7 @@ unsafe extern "C" fn live_setup(ctx: *mut PonkoCtx, user: *mut c_void) {
         assert_eq!(ponko_ctx_particle_set_turbulence(ctx, e, 1.0, 1.0, nothing), BAD);
 
         let defaults = ponko_particle_settings3d_default();
-        assert_eq!(ponko_ctx_set_particle_emitter3d(ctx, e, &defaults), OK);
+        assert_eq!(set_emitter3d(ctx, e, &defaults), OK);
         assert_eq!(ponko_ctx_particle_set_rate(ctx, e, 250.0), OK);
         assert_eq!(ponko_ctx_particle_set_rate(ctx, e, 0.0), OK, "bursts only");
         assert_eq!(ponko_ctx_particle_set_gravity(ctx, e, v3(0.0, -0.5, 0.0)), OK);
