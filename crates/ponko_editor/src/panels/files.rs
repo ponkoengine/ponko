@@ -161,15 +161,8 @@ impl Files {
         }
         project.rescan();
         self.picked = Some(target.clone());
-        // A level that is open goes on under its new name.
-        if let Some(mut level) = editor.take_level(from) {
-            if let Some(project) = &editor.project {
-                level.path = project.file(&target);
-            }
-            level.name.clone_from(&target);
-            editor.put_level(level);
-            editor.request(Request::Open(target));
-        }
+        // What is open goes on under its new name.
+        editor.renamed(from, &target);
     }
 }
 
