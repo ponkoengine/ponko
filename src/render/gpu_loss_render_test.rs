@@ -130,7 +130,7 @@ mod in_a_game {
         let log = seen.clone();
         let ended = Game::new("gpu loss", 64, 64)
             .headless_frames(true)
-            .bench_offscreen()
+            .draw_offscreen(true)
             .system(move |ctx: &mut Ctx| {
                 let lost = losses(ctx.events.read::<WindowEvent>());
                 log.borrow_mut().push(lost);

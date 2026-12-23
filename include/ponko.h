@@ -528,6 +528,7 @@ typedef enum PonkoLobbyEventKind {
   PONKO_LOBBY_REFUSED = 9,
   PONKO_LOBBY_RELAYED = 10,
   PONKO_LOBBY_DISCONNECTED = 11,
+  PONKO_LOBBY_RELAY_LIMITED = 12,
 } PonkoLobbyEventKind;
 
 typedef enum PonkoLane {
@@ -2588,6 +2589,7 @@ typedef struct PonkoLobbyEvent {
   const char *text;
   enum PonkoLobbyError error;
   enum PonkoLobbyLeaveReason reason;
+  uint64_t dropped;
 } PonkoLobbyEvent;
 
 typedef struct PonkoLobbyState {
@@ -2646,6 +2648,12 @@ typedef struct PonkoMessageEvent {
   size_t len;
   const char *reason;
 } PonkoMessageEvent;
+
+typedef struct PonkoPeerQuality {
+  float round_trip;
+  float jitter;
+  float loss;
+} PonkoPeerQuality;
 
 typedef struct PonkoMessageStats {
   uint64_t packets_sent;
@@ -3127,6 +3135,7 @@ typedef struct PonkoReplicationPeerStats {
   uint64_t deltas_sent;
   uint64_t destroys_sent;
   uint64_t deferred;
+  uint32_t rate;
 } PonkoReplicationPeerStats;
 
 typedef struct PonkoReplicationResendStats {
@@ -7484,6 +7493,15 @@ enum PonkoStatus ponko_net_messages_next_event(struct PonkoNetMessages *endpoint
 
 enum PonkoStatus ponko_net_messages_disconnect(struct PonkoNetMessages *endpoint, uint64_t peer);
 
+enum PonkoStatus ponko_net_messages_disconnect_because(struct PonkoNetMessages *endpoint,
+                                                       uint64_t peer,
+                                                       const char *why);
+
+enum PonkoStatus ponko_net_messages_quality(struct PonkoNetMessages *endpoint,
+                                            uint64_t peer,
+                                            struct PonkoPeerQuality *out_quality,
+                                            bool *out_found);
+
 enum PonkoStatus ponko_net_messages_stats(struct PonkoNetMessages *endpoint,
                                           struct PonkoMessageStats *out_stats);
 
@@ -8158,6 +8176,8 @@ enum PonkoStatus ponko_ctx_net_host(struct PonkoCtx *ctx, const struct PonkoHost
 enum PonkoStatus ponko_ctx_net_join(struct PonkoCtx *ctx, const char *to, const char *name);
 
 enum PonkoStatus ponko_ctx_net_leave(struct PonkoCtx *ctx);
+
+enum PonkoStatus ponko_ctx_net_kick(struct PonkoCtx *ctx, uint64_t player, const char *why);
 
 enum PonkoStatus ponko_ctx_net_play_offline(struct PonkoCtx *ctx);
 

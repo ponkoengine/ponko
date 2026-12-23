@@ -355,6 +355,21 @@ pub enum LobbyEvent {
     /// let e = ponko::net::lobby::LobbyEvent::Refused(ponko::net::lobby::LobbyError::RoomFull);
     /// ```
     Refused(LobbyError),
+    /// This player's address sends more through the relay than the server
+    /// forwards ([`ServerLimits::relay_bytes_per_second`]), and so many
+    /// messages were dropped since the last such event. At most one a
+    /// second. A hosted [`Replication`](crate::net::Replication) keeps under
+    /// the limit by itself.
+    /// ```
+    /// let e = ponko::net::lobby::LobbyEvent::RelayLimited { dropped: 12 };
+    /// ```
+    RelayLimited {
+        /// Messages dropped since the last event.
+        /// ```
+        /// let dropped: u64 = 12;
+        /// ```
+        dropped: u64,
+    },
     /// Bytes another member of the room sent through the server's relay.
     /// ```
     /// use ponko::net::{Lane, lobby::{LobbyEvent, MemberId}};
@@ -409,6 +424,7 @@ pub struct LobbyClient {
     room: Option<RoomInfo>,
     queued: bool,
     limits: ServerLimits,
+    relay_dropped: u64,
     connected: bool,
     closed: bool,
     pending: Vec<Vec<u8>>,
@@ -476,6 +492,7 @@ impl LobbyClient {
             room: None,
             queued: false,
             limits: ServerLimits::default(),
+            relay_dropped: 0,
             connected: false,
             closed: false,
             pending: Vec::new(),
@@ -678,6 +695,10 @@ impl LobbyClient {
             Reply::Unqueued => {
                 self.queued = false;
                 LobbyEvent::Unqueued
+            }
+            Reply::RelayLimited { dropped } => {
+                self.relay_dropped = self.relay_dropped.saturating_add(dropped);
+                LobbyEvent::RelayLimited { dropped }
             }
             Reply::Refused { error } => LobbyEvent::Refused(error),
         };
@@ -887,6 +908,17 @@ impl LobbyClient {
     /// ```
     pub fn is_connected(&self) -> bool {
         self.connected && self.me.is_some()
+    }
+
+    /// How many of this address' relay messages the server said it dropped,
+    /// because they were more than it forwards
+    /// ([`LobbyEvent::RelayLimited`]).
+    /// ```
+    /// let lobby = ponko::net::lobby::LobbyClient::join("127.0.0.1:7700").unwrap();
+    /// assert_eq!(lobby.relay_dropped(), 0);
+    /// ```
+    pub fn relay_dropped(&self) -> u64 {
+        self.relay_dropped
     }
 
     /// The limits the server announced (all zero before it answered).

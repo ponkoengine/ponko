@@ -233,7 +233,7 @@ impl Ctx {
             let mut ready = vec![wire::IN_LEVEL];
             ready.extend_from_slice(&inner.level.number.to_le_bytes());
             if let Some(m) = &mut self.net.messages {
-                let _ = m.send_internal(PeerId::HOST, true, &ready);
+                let _ = m.send_internal(PeerId::HOST, true, ready);
             }
         }
         self.dress_replicas();
@@ -320,7 +320,7 @@ impl Inner {
                     said.extend_from_slice(&level.number.to_le_bytes());
                     said.extend_from_slice(&level.hash.to_le_bytes());
                     said.extend_from_slice(level.path.as_bytes());
-                    let _ = m.send_internal(peer, true, &said);
+                    let _ = m.send_internal(peer, true, said);
                 }
             }
             waits |= !conn.entered;
@@ -344,7 +344,7 @@ impl Inner {
                 conn.started = true;
                 let mut said = vec![wire::LEVEL_STARTS];
                 said.extend_from_slice(&level.number.to_le_bytes());
-                let _ = m.send_internal(peer, true, &said);
+                let _ = m.send_internal(peer, true, said);
             }
         }
     }

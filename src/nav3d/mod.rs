@@ -460,6 +460,8 @@ pub struct NavMesh3D {
     // Keep the ECS resource's box in place while querying components. Moving this
     // owned state out and back avoids a boxed resource allocation on every tick.
     state: Option<NavState>,
+    /// A navigation step ran on it.
+    stepped: bool,
 }
 
 struct NavState {
@@ -558,7 +560,39 @@ impl NavMesh3D {
     /// assert!(ponko::d3::NavMesh::bake(&[source], ponko::nav::NavBakeSettings::default()).is_ok());
     /// ```
     pub fn bake(sources: &[NavSource], settings: NavBakeSettings) -> Result<Self, NavBakeError> {
-        NavState::bake(sources, settings).map(|state| Self { state: Some(state) })
+        NavState::bake(sources, settings).map(|state| Self {
+            state: Some(state),
+            stepped: false,
+        })
+    }
+    /// Bakes the level that is in the world: every solid
+    /// [`d3::Collider`](crate::d3::Collider) that stands still (alone, or with
+    /// a [`RigidBody::fixed`](crate::d3::RigidBody::fixed)) and every
+    /// [`d3::TerrainCollider`](crate::d3::TerrainCollider). What foes should
+    /// walk around needs a collider, as it does to stop the player; sensors,
+    /// characters and moving bodies are left out. Call it after the level was
+    /// loaded or changed:
+    ///
+    /// ```no_run
+    /// use ponko::prelude::*;
+    /// use ponko::nav::NavBakeSettings;
+    ///
+    /// fn enter(ctx: &mut Ctx, level: &str) -> Result<(), Error> {
+    ///     ctx.load_scene(level)?;
+    ///     let mesh = d3::NavMesh::bake_level(ctx, NavBakeSettings::default()).expect("a floor");
+    ///     ctx.world.insert_resource(mesh);
+    ///     Ok(())
+    /// }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Those of [`bake`](Self::bake): a level without such colliders has no
+    /// triangles.
+    #[cfg(feature = "physics3d")]
+    pub fn bake_level(ctx: &mut Ctx, settings: NavBakeSettings) -> Result<Self, NavBakeError> {
+        let sources = crate::physics3d_impl::nav::level_sources(ctx);
+        Self::bake(&sources, settings)
     }
     /// Calls `f` with both ends of every polygon edge (shared edges once per
     /// polygon), for debug drawing's navmesh view.
@@ -1540,7 +1574,17 @@ fn step_world(world: &mut World, dt: f32) {
         return;
     };
     step(&mut nav, world, dt);
-    world.resource_mut::<NavMesh3D>().state = Some(nav);
+    let kept = world.resource_mut::<NavMesh3D>();
+    kept.state = Some(nav);
+    kept.stepped = true;
+}
+
+/// An agent that has somewhere to go on a navmesh no step has run on.
+pub(crate) fn left_standing(world: &World) -> Option<Entity> {
+    let nav = world.get_resource::<NavMesh3D>().filter(|nav| !nav.stepped)?;
+    nav.state.as_ref()?;
+    let mut agents = world.query_ref::<(Entity, &NavAgent3D)>().iter();
+    agents.find(|(_, a)| a.destination.is_some()).map(|(e, _)| e)
 }
 
 /// One navigation tick on explicit inputs: the baked state, the world whose
@@ -1563,6 +1607,30 @@ fn step(nav: &mut NavState, world: &mut World, dt: f32) {
     }
     step_crowd(world, nav, dt);
     follow_paths(world, nav, dt);
+}
+
+/// Stops an agent whose settings can't move it. One that was sent somewhere
+/// would stand there without a word, so the first time this says why.
+#[cold]
+fn refuse(a: &mut NavAgent3D, baked_for: f32) {
+    if a.state.status != NavAgentStatus::InvalidSettings
+        && let Some(to) = a.destination
+    {
+        let why = if a.radius > baked_for {
+            format!(
+                "its radius {} is larger than the {baked_for} the navmesh was baked for: bake with \
+                 NavBakeSettings::with_agent_radius({0}), or make the agent smaller",
+                a.radius
+            )
+        } else {
+            format!(
+                "its settings or its position aren't usable numbers (radius {}, speed {}, acceleration {})",
+                a.radius, a.speed, a.acceleration
+            )
+        };
+        eprintln!("ponko: a NavAgent sent to {to} stands still: {why}");
+    }
+    a.state.stop(NavAgentStatus::InvalidSettings);
 }
 
 /// Moves the agents without avoidance along their paths, planning first for
@@ -1588,7 +1656,7 @@ fn follow_paths(world: &mut World, nav: &mut NavState, dt: f32) {
             && a.acceleration > 0.0
             && t.position.is_finite();
         if !valid || a.destination.is_some_and(|d| !d.is_finite()) {
-            a.state.stop(NavAgentStatus::InvalidSettings);
+            refuse(a, nav.settings.agent_radius);
             return;
         }
         let Some(destination) = a.destination else {
@@ -1834,7 +1902,7 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
                 && a.neighbour_distance > 0.0
                 && a.destination.is_none_or(|to| to.is_finite());
             if !valid {
-                a.state.stop(NavAgentStatus::InvalidSettings);
+                refuse(a, nav.settings.agent_radius);
                 return;
             }
             let moved = t.position != a.state.expected_position;
@@ -2104,7 +2172,10 @@ mod tests {
         if from_zero {
             let source = NavSource::from_mesh(&MeshData::plane(20.0), Transform3D::at(at));
             let state = NavState::bake_from(&[source], NavBakeSettings::default(), Some(Vec3::ZERO)).unwrap();
-            ctx.world.insert_resource(NavMesh3D { state: Some(state) });
+            ctx.world.insert_resource(NavMesh3D {
+                state: Some(state),
+                stepped: false,
+            });
         }
         tick(&mut ctx, 100);
         let crowd: Vec<Entity> = entities.into_iter().step_by(2).collect();
