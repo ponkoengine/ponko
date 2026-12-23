@@ -416,6 +416,7 @@ typedef enum PonkoErrorKind {
   PONKO_ERROR_LIMIT = 8,
   PONKO_ERROR_INVALID = 9,
   PONKO_ERROR_OTHER = 10,
+  PONKO_ERROR_GPU_LOST = 11,
 } PonkoErrorKind;
 
 typedef enum PonkoAiStatus {
@@ -1488,6 +1489,7 @@ typedef enum PonkoWindowEventKind {
   PONKO_WINDOW_EVENT_RESUMED = 6,
   PONKO_WINDOW_EVENT_LOW_MEMORY = 7,
   PONKO_WINDOW_EVENT_BACK_REQUESTED = 8,
+  PONKO_WINDOW_EVENT_GPU_LOST = 9,
 } PonkoWindowEventKind;
 
 typedef enum PonkoAudioSessionCategory {

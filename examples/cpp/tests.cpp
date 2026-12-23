@@ -4596,6 +4596,9 @@ static void safe_area() {
             refused = true;
         }
         CHECK(refused);
+        // A lost GPU: the reason is the event's text.
+        ctx.window_feed_lifecycle(kind::gpu_lost);
+        CHECK(ctx.window_events().back().kind == kind::gpu_lost && !ctx.window_events().back().path.empty());
         // Back (Android): the app leaves after the frame unless the game cancels it.
         CHECK(!ctx.window_back_requested());
         ctx.window_feed_lifecycle(kind::back_requested);

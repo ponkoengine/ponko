@@ -629,7 +629,7 @@ mod vk {
                 return;
             };
             // NGX releases a feature only once the GPU is done with it.
-            let _ = session.device.poll(wgpu::PollType::wait_indefinitely());
+            crate::render::gpu_loss::poll(&session.device, wgpu::PollType::wait_indefinitely());
             // SAFETY: NGX's own handle and blocks, released once, then NGX
             // shut down on the device it was started on.
             unsafe {
@@ -956,7 +956,7 @@ mod vk {
             if stale {
                 // A new size or mode: the old feature goes once the GPU is
                 // done with it (rare: a resize or a settings change).
-                let _ = session.device.poll(wgpu::PollType::wait_indefinitely());
+                crate::render::gpu_loss::poll(&session.device, wgpu::PollType::wait_indefinitely());
                 if let Some(old) = feature.take() {
                     // SAFETY: NGX's handle, unused by any pending work.
                     unsafe { NVSDK_NGX_VULKAN_ReleaseFeature(old.handle) };
