@@ -221,7 +221,7 @@ static void setup(PonkoCtx* ctx, void* user) {
         CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_DESKTOP, PONKO_GPU_FEATURE_GLOBAL_ILLUMINATION, &on) == PONKO_OK && on);
         CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_DESKTOP, PONKO_GPU_FEATURE_METALFX_SPATIAL_UPSCALING, &on) == PONKO_OK && !on);
         CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_DESKTOP, PONKO_GPU_FEATURE_METALFX_TEMPORAL_UPSCALING, &on) == PONKO_OK && !on);
-        CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_DESKTOP, PONKO_GPU_FEATURE_FRAME_GENERATION, &on) == PONKO_OK && !on);
+        CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_DESKTOP, PONKO_GPU_FEATURE_FRAME_GENERATION, &on) == PONKO_OK && on);
         CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_WEBGL2, PONKO_GPU_FEATURE_FSR_UPSCALING, &on) == PONKO_OK && !on);
         CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_BASELINE, PONKO_GPU_FEATURE_FSR_UPSCALING, &on) == PONKO_OK && on);
         CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_DESKTOP, PONKO_GPU_FEATURE_DLSS_SUPER_RESOLUTION, &on) == PONKO_OK && !on);

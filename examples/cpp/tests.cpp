@@ -774,7 +774,7 @@ static void three_d() {
         CHECK(!ctx.gpu_has(ponko::gpu_feature::metalfx_spatial_upscaling));
         CHECK(!ponko::gpu_tier_has(ponko::gpu_tier::desktop, ponko::gpu_feature::metalfx_spatial_upscaling));
         CHECK(!ponko::gpu_tier_has(ponko::gpu_tier::desktop, ponko::gpu_feature::metalfx_temporal_upscaling));
-        CHECK(!ponko::gpu_tier_has(ponko::gpu_tier::desktop, ponko::gpu_feature::frame_generation));
+        CHECK(ponko::gpu_tier_has(ponko::gpu_tier::desktop, ponko::gpu_feature::frame_generation));
         CHECK(!ponko::gpu_tier_has(ponko::gpu_tier::webgl2, ponko::gpu_feature::fsr_upscaling));
         CHECK(ponko::gpu_tier_has(ponko::gpu_tier::baseline, ponko::gpu_feature::fsr_upscaling));
         CHECK(!ponko::gpu_tier_has(ponko::gpu_tier::desktop, ponko::gpu_feature::dlss_super_resolution));

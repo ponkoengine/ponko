@@ -14,12 +14,12 @@ _Static_assert(sizeof(PonkoViewModel) == 24, "PonkoViewModel keeps its size afte
 
 static void setup(PonkoCtx *ctx, void *user) {
     (void)user;
-    PonkoCamera3DEx camera;
+    PonkoCamera3DEx camera = {.struct_size = sizeof camera, .version = PONKO_CAMERA3D_EX_VERSION};
     CHECK(ponko_ctx_camera3d_ex(ctx, &camera) == PONKO_OK);
     camera.camera.near_plane = 0.25f;
     camera.camera.far_plane = 750;
     CHECK(ponko_ctx_set_camera3d_ex(ctx, &camera) == PONKO_OK);
-    PonkoCamera3DEx now;
+    PonkoCamera3DEx now = {.struct_size = sizeof now, .version = PONKO_CAMERA3D_EX_VERSION};
     CHECK(ponko_ctx_camera3d_ex(ctx, &now) == PONKO_OK);
     CHECK(now.camera.near_plane == 0.25f && now.camera.far_plane == 750);
 }

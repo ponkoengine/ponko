@@ -8,13 +8,13 @@
   Instead: write `near_plane` and `far_plane`.
   Before:
   ```c
-  PonkoCamera3DEx camera;
+  PonkoCamera3DEx camera = {.struct_size = sizeof camera, .version = PONKO_CAMERA3D_EX_VERSION};
   ponko_ctx_camera3d_ex(ctx, &camera);
   camera.camera.near = 0.05f;
   ```
   After:
   ```c
-  PonkoCamera3DEx camera;
+  PonkoCamera3DEx camera = {.struct_size = sizeof camera, .version = PONKO_CAMERA3D_EX_VERSION};
   ponko_ctx_camera3d_ex(ctx, &camera);
   camera.camera.near_plane = 0.05f;
   ```
