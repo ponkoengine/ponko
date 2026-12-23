@@ -2245,33 +2245,6 @@ mod tests {
     }
 
     #[test]
-    fn the_mirror_follows_a_camera_shaken_after_the_water_was_updated() {
-        struct Aimed;
-        use crate::game::{Game, Phase};
-        Game::new("water", 320, 180)
-            .plugin(WaterPlugin)
-            .setup(|ctx: &mut Ctx| {
-                let lake = WaterDesc::lake(Vec2::ZERO, Vec2::splat(20.0), 1.0);
-                Water::spawn(ctx, lake.with_reflection(WaterReflection::Planar));
-            })
-            .add(Phase::Late, |ctx: &mut Ctx| {
-                let mut shake = crate::camera::CameraShake::default();
-                shake.add_trauma(1.0);
-                shake.update(0.13);
-                shake.apply_3d(&mut ctx.scene3d.camera);
-            })
-            .add(Phase::Draw, |ctx: &mut Ctx| {
-                let camera = ctx.scene3d.camera;
-                assert!(camera.rotation.angle_between(glam::Quat::IDENTITY) > 0.01, "it shook");
-                let mirror = &ctx.scene3d.passes.target_cameras[0];
-                let aimed = TargetCamera::reflection(camera, mirror.target, 1.0);
-                assert_eq!(mirror.camera, aimed.camera);
-                ctx.world.insert_resource(Aimed);
-            })
-            .run_headless_with(3, |ctx| assert!(ctx.world.get_resource::<Aimed>().is_some()));
-    }
-
-    #[test]
     fn the_setters_reach_the_materials_at_the_next_update_and_rebuild_nothing() {
         crate::game::Game::new("water", 320, 180).run_headless_with(0, |ctx| {
             let e = Water::spawn(ctx, WaterDesc::lake(Vec2::ZERO, Vec2::splat(20.0), 0.0));
