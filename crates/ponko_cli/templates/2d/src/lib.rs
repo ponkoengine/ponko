@@ -9,16 +9,17 @@ use ponko::crash::CrashReports;
 use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
 
-/// The size of the playing field, in pixels.
+/// The size of the playing field, in world units. A window of any size, and a
+/// phone, shows all of it.
 pub const ARENA: Vec2 = Vec2::new(800.0, 600.0);
-/// The size of the player's square, in pixels.
+/// The size of the player's square, in world units.
 pub const PLAYER_SIZE: f32 = 40.0;
 
 /// Numbers to tune without recompiling, loaded from `assets/settings.json`.
 /// In debug builds, saving the file changes them in the running game.
 #[derive(Serialize, Deserialize)]
 pub struct Settings {
-    /// How fast the player moves, in pixels per second.
+    /// How fast the player moves, in world units per second.
     pub speed: f32,
 }
 
@@ -138,19 +139,22 @@ fn read_input(ctx: &mut Ctx) {
     }
 }
 
-/// Frame system: draws the score and a hint. The engine draws the sprites.
+/// Frame system: points the camera, and draws the score and a hint. The
+/// engine draws the sprites.
 fn draw(ctx: &mut Ctx) {
+    // The whole field, as large as fits, clear of a phone's notch.
+    let room = ctx.window.safe_area();
+    ctx.camera.fit(Rect::new(0.0, 0.0, ARENA.x, ARENA.y), room);
+    let corner = room.min + Vec2::splat(16.0);
     let score = format!("Coins: {}", ctx.world.resource::<Score>().0);
-    ctx.gfx.draw_text(&score, vec2(16.0, 44.0), 28.0, Color::WHITE);
+    ctx.gfx.draw_text(&score, corner + vec2(0.0, 28.0), 28.0, Color::WHITE);
     let hint = if cfg!(target_arch = "wasm32") {
         "Arrow keys, WASD or a controller to move"
     } else {
         "Arrow keys, WASD or a controller to move, Escape to quit"
     };
-    ctx.gfx.draw_text(
-        hint,
-        vec2(16.0, 16.0),
-        20.0,
-        Color::WHITE,
-    );
+    // Smaller where the window is too narrow for it.
+    let width = ctx.gfx.measure_text(hint, 20.0).x;
+    let size = 20.0 * ((room.size().x - 32.0) / width).clamp(0.0, 1.0);
+    ctx.gfx.draw_text(hint, corner, size, Color::WHITE);
 }

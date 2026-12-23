@@ -2,49 +2,17 @@
 //! window, a phone held upright or turned, a notch or a home bar. Shared by
 //! Coin Dash and Ember Hop (each includes it next to its `game.rs`).
 //!
-//! - [`fit_camera`]: the camera shows the play area whole, as large as it
-//!   fits and centred, in the window's safe area; what is left over is
-//!   the clear color (letterboxed). In a window the play area's size it is
-//!   the camera the game always had: zoom 1, the area's corner at the
-//!   window's.
-//! - [`stack_lines`]: a centred block of text lines, each made smaller only
-//!   if it would not fit the safe area's width, and all of them if the block
-//!   would not fit its height. In a window where everything fits, the text
-//!   is where and as large as it always was.
+//! The camera part is the engine's `ctx.camera.fit`; this is the text's:
+//! [`stack_lines`] makes a centred block of text lines, each made smaller only
+//! if it would not fit the safe area's width, and all of them if the block
+//! would not fit its height. In a window where everything fits, the text is
+//! where and as large as it always was.
 //!
-//! Both are pure, so a test checks them at a phone's size without a window,
-//! and both are worked out every frame from the window's current size and
-//! safe area: turning the phone needs no restart.
+//! It is pure, so a test checks it at a phone's size without a window, and
+//! worked out every frame from the window's current size and safe area:
+//! turning the phone needs no restart.
 
-use ponko::d2::Camera;
 use ponko::prelude::*;
-
-// ANCHOR: fit_camera
-/// Where `area` shows in `room` when it is whole, as large as fits and
-/// centred: what [`fit_camera`] makes of it. `None` for an empty `room` or
-/// `area`.
-pub fn fitted(area: Rect, room: Rect) -> Option<Rect> {
-    let zoom = (room.size() / area.size()).min_element();
-    if !(zoom.is_finite() && zoom > 0.0) {
-        return None;
-    }
-    let size = area.size() * zoom;
-    let min = room.center() - size / 2.0;
-    Some(Rect { min, max: min + size })
-}
-
-/// Points the camera so `area` (world units) is whole, as large as fits
-/// and centred in `room` (window pixels, such as `ctx.window.safe_area()`).
-/// Nothing changes for an empty `room` or `area`.
-pub fn fit_camera(camera: &mut Camera, area: Rect, room: Rect) {
-    let Some(shown) = fitted(area, room) else {
-        return;
-    };
-    camera.zoom = shown.size().x / area.size().x;
-    camera.position = area.min - (shown.min - camera.screen_rect().min) / camera.zoom;
-}
-
-// ANCHOR_END: fit_camera
 
 /// One line of text where it is drawn: its top left corner (window
 /// pixels), its size and its width at that size.
