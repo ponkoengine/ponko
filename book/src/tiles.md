@@ -160,6 +160,8 @@ engine's tiles directly (`set`, `get`, `tiles()` for bulk writes), with no copy:
 
 - `TileMap::EMPTY` (or `set(x, y, None)`) leaves a hole.
 - `tile_size` defaults to the sheet's frame size; set it to scale tiles.
+- `image_rect` draws tiles larger than their cell: a 16 × 32 tree on a
+  16 × 16 grid, standing on its cell.
 - Maps are drawn before sprites, so sprites with the same `z` are on top.
 
 `cargo run --release --example tiles`, or `MAP=4000` for 16 million tiles.
@@ -228,7 +230,11 @@ one call:
 
 - every tile layer as `TileMap`s, one per tileset, with the tileset's
   texture, animated and flipped tiles, the layer's offset, parallax,
-  opacity and tint, and a `LevelLayer` with its name and properties. Layers
+  opacity and tint, and a `LevelLayer` with its name and properties. Tiles
+  that are bigger or smaller than the map's grid are drawn as in the editor:
+  at their own size, standing on the bottom edge of their cell in Tiled (its
+  tileset settings for drawing offset, render size and fill mode count), at
+  the layer's tile pivot in LDtk. Layers
   are stacked by `z`, bottom to top; LDtk's auto-layers and IntGrid tiles
   too. Image layers become one-tile maps.
 - every object (Tiled) or entity (LDtk) as an entity with a `d2::Transform` at
