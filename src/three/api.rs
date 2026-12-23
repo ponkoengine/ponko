@@ -952,6 +952,35 @@ impl Graphics {
         self.read_mesh_data(path).map(|(data, ..)| data)
     }
 
+    /// The parts of the model in `path`: which of the indices of its
+    /// [`try_load_mesh_data`](Self::try_load_mesh_data) are of each, and the
+    /// name of its material, as [`mesh_parts`](Self::mesh_parts) lists them.
+    /// For finding the part a click hits.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`try_load_mesh_data`](Self::try_load_mesh_data).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     let parts = ctx.gfx.try_load_mesh_parts("models/house.glb").unwrap();
+    ///     let (indices, _) = parts.iter().find(|(_, name)| name == "roof").unwrap();
+    ///     let house = ctx.gfx.try_load_mesh_data("models/house.glb").unwrap();
+    ///     let corner = house.positions[house.indices[indices.start as usize] as usize];
+    ///     assert!(corner.y > 1.0, "the roof is up there");
+    /// });
+    /// ```
+    pub fn try_load_mesh_parts(&self, path: &str) -> Result<Vec<(std::ops::Range<u32>, String)>, crate::error::Error> {
+        let (loaded, _) = self.read_gltf(path)?;
+        let name = |i: usize| loaded.materials.get(i).map(|m| m.name.clone()).unwrap_or_default();
+        Ok(loaded
+            .parts
+            .into_iter()
+            .map(|(indices, i)| (indices, name(i)))
+            .collect())
+    }
+
     /// [`try_load_mesh_data`](Self::try_load_mesh_data), where the file was
     /// found, and the files its buffers came from.
     pub(crate) fn read_mesh_data(
@@ -2089,8 +2118,8 @@ impl Graphics {
 
 // What the engine itself calls.
 impl Graphics {
-    /// The material of image `path` alone (white, otherwise the default
-    /// material), made once and kept: what a scene's `"ModelMaterial": {
+    /// The material of image `path` alone (white, with what is see-through
+    /// in it cut out, otherwise the default material), made once and kept: what a scene's `"ModelMaterial": {
     /// "texture": path }` draws with, and what the editor puts on a model
     /// an image is dropped on.
     pub(crate) fn texture_material(&mut self, path: &str) -> Result<Material, crate::error::Error> {
@@ -2100,7 +2129,10 @@ impl Graphics {
             return Ok(material);
         }
         let texture = self.try_load_texture(path)?;
-        let material = self.try_create_material(MaterialDesc::default().with_texture(texture))?;
+        let material = MaterialDesc::default()
+            .with_texture(texture)
+            .with_blend(super::Blend::Cutout);
+        let material = self.try_create_material(material)?;
         self.material_names.add_texture(path, material);
         Ok(material)
     }

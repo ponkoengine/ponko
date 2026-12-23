@@ -5,22 +5,21 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, CursorIcon, Event, EventFilter, Key, MouseWheelSource, MouseWheelUnit,
-    PointerButton, Pos2, Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui,
+    self, Align2, Color32, CursorIcon, Event, EventFilter, Key, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2,
+    Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui,
 };
 use ponko::prelude::*;
 
 use crate::document::Id;
 use crate::editor::Editor;
+use crate::import::Target;
 use crate::level::{Level, Parts};
-use crate::log::Level as Weight;
-use crate::panels::files::DraggedFile;
 use crate::stage::{self, Look, Place};
-use crate::theme::{self, size, space, theme};
+use crate::theme::{self, size, theme};
 use crate::tools::gizmo::Ray;
 use crate::tools::{self, Tool, View, nudge, pick, transform};
 use crate::view::{Camera, Kind};
-use crate::{entities, icons, marks, overlay};
+use crate::{entities, icons, marks, overlay, placing};
 
 thread_local! {
     /// The tools with their state, made when they are first needed. Only
@@ -76,7 +75,7 @@ pub fn ui(ui: &mut Ui, editor: &mut Editor, name: &str) {
 
 /// The letters of the tools.
 fn tool_keys(ui: &Ui, editor: &mut Editor, name: &str) {
-    let quiet = !ui.ctx().text_edit_focused() && editor.palette.is_none() && !editor.tool_busy;
+    let quiet = !ui.ctx().text_edit_focused() && !editor.is_covered() && !editor.panel_has_keys() && !editor.tool_busy;
     let steady = ui.input(|i| !i.pointer.secondary_down() && i.modifiers.is_none());
     if quiet && steady && editor.level_is_active(name) {
         for def in tools::all() {
@@ -139,7 +138,15 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     }
     let options = editor.workspace.options;
     let active = editor.level_is_active(&level.name);
-    let taken = editor.tool_busy || with_tool(editor.tool, |tool| tool.has_handle()).unwrap_or(false);
+    let name = level.name.clone();
+    let placing = editor.placer.is_busy(&name);
+    let taken = if placing {
+        Taken::All
+    } else if editor.tool_busy || with_tool(editor.tool, |tool| tool.has_handle()).unwrap_or(false) {
+        Taken::Left
+    } else {
+        Taken::Nothing
+    };
     let flying = steer(ui, &response, &mut level.camera, rect, taken);
     if !editor.tool_busy {
         level.go_along();
@@ -151,6 +158,10 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         line: color(t.grid),
         axes: t.axes.map(color),
     };
+    if placing {
+        // A line would hide much of what is put down.
+        level.hover = None;
+    }
     let around = around(level, &t);
     let mut icons = std::mem::take(&mut level.marks);
     let mut parts = level.at_hand();
@@ -219,13 +230,16 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     let listed = if let Some(what) = &picks {
         pick_for_field(&mut view, what);
         None
+    } else if placing {
+        None
     } else {
         use_tool(&mut view, editor, flying, active);
         under_right_click(&mut view)
     };
     let clicked = listed.as_ref().and_then(|_| Some(place_at(&view, view.pointer()?)));
     padlock(&mut view);
-    drop_file(&mut view, editor);
+    placing::ui(&mut view, editor, &name);
+    from_outside(&view, editor, &name);
     if view.doc.has_changes() {
         // The tool changed something this frame's picture doesn't show yet.
         view.ui.ctx().request_repaint();
@@ -247,20 +261,13 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
 
 /// Lets a click choose the entity a field of the inspector is to name.
 fn pick_for_field(view: &mut View, what: &str) {
-    let t = view.theme;
     let hovered = view.pointer().and_then(|at| pick::under(view, at).first().copied());
     *view.hover = hovered;
     let banner = match hovered {
         Some(id) => format!("{what}: {}", view.doc.label(id)),
         None => format!("Click the entity for {what}, or press Escape"),
     };
-    let galley = view.painter().layout_no_wrap(banner, theme::medium(size::BODY), t.text);
-    let place = view.rect.center_top() + egui::vec2(0.0, 58.0);
-    let rect = Align2::CENTER_CENTER.anchor_size(place, galley.size() + egui::vec2(24.0, 12.0));
-    let round = CornerRadius::same(space::ROUND);
-    let line = Stroke::new(1.0, t.accent);
-    view.painter().rect(rect, round, t.raised, line, StrokeKind::Inside);
-    view.painter().galley(rect.min + egui::vec2(12.0, 6.0), galley, t.text);
+    placing::note(view, &banner, true);
     view.ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
     if view.response.clicked() && hovered.is_some() {
         crate::fields::picked(view.ui.ctx(), hovered);
@@ -277,7 +284,9 @@ fn use_tool(view: &mut View, editor: &mut Editor, flying: bool, active: bool) {
             let turning = solid && i.modifiers.alt && i.pointer.primary_down() && !handle;
             turning || i.key_down(Key::Space)
         });
-    let quiet = editor.palette.is_none()
+    let quiet = !editor.is_covered()
+        && !editor.panel_has_keys()
+        && !editor.drawer
         && editor.leaving.is_none()
         && !view.ui.ctx().text_edit_focused()
         && !egui::Popup::is_any_open(view.ui.ctx());
@@ -356,13 +365,22 @@ fn padlock(view: &mut View) {
     view.ui.ctx().request_repaint();
 }
 
+/// What of the mouse the camera must leave alone.
+#[derive(Clone, Copy, PartialEq)]
+enum Taken {
+    Nothing,
+    Left,
+    /// The left button and the wheel.
+    All,
+}
+
 /// Moves the camera with the mouse and the keys; whether it is flying. The
-/// left button is the tool's while that has it `taken`.
-fn steer(ui: &Ui, response: &Response, camera: &mut Camera, rect: Rect, taken: bool) -> bool {
+/// left button and the wheel are the tool's while that has them `taken`.
+fn steer(ui: &Ui, response: &Response, camera: &mut Camera, rect: Rect, taken: Taken) -> bool {
     let (delta, keys, dt) = ui.input(|i| (i.pointer.delta(), i.modifiers, i.stable_dt.min(0.05)));
     let delta = vec2(delta.x, delta.y);
     let space_held = ui.input(|i| i.key_down(Key::Space)) && !ui.ctx().text_edit_focused();
-    let left = response.dragged_by(PointerButton::Primary) && !taken;
+    let left = response.dragged_by(PointerButton::Primary) && taken == Taken::Nothing;
     let right = response.dragged_by(PointerButton::Secondary);
     let pan = response.dragged_by(PointerButton::Middle) || (left && space_held);
     let solid = camera.kind == Kind::Solid;
@@ -413,7 +431,7 @@ fn steer(ui: &Ui, response: &Response, camera: &mut Camera, rect: Rect, taken: b
         };
         i.events.iter().filter_map(wheel).collect()
     });
-    for (fingers, by) in wheel {
+    for (fingers, by) in wheel.into_iter().filter(|_| taken != Taken::All || flying) {
         if flying {
             // How fast.
             let notches = if fingers { by.y / 20.0 } else { by.y };
@@ -577,6 +595,24 @@ fn outlines(view: &mut View, around: &[(Id, Color32)]) {
     }
 }
 
+/// Shows that files held over the window would go into this level.
+fn from_outside(view: &View, editor: &Editor, level: &str) {
+    editor.import.spot(view.rect, Target::Level(level.to_string()));
+    let Some((count, Target::Level(over))) = editor.import.over() else {
+        return;
+    };
+    if over == level {
+        let line = Stroke::new(2.0, view.theme.accent);
+        view.painter().rect_stroke(view.rect, 0.0, line, StrokeKind::Inside);
+        let what = if count == 1 { "it" } else { "them" };
+        placing::note(
+            view,
+            &format!("Let go to add {what} to the project and place {what} here"),
+            true,
+        );
+    }
+}
+
 /// Where something put at `pointer` goes: onto what is there, or the
 /// ground.
 fn place_at(view: &View, pointer: Vec2) -> Place {
@@ -587,44 +623,6 @@ fn place_at(view: &View, pointer: Vec2) -> Place {
         Place::Solid(on.unwrap_or_else(ground))
     } else {
         Place::Flat(view.world_2d(pointer).round())
-    }
-}
-
-/// Takes a file dragged from the Files panel into the level.
-fn drop_file(view: &mut View, editor: &mut Editor) {
-    let Some(over) = view.response.dnd_hover_payload::<DraggedFile>() else {
-        return;
-    };
-    let Some(pointer) = view.ui.input(|i| i.pointer.hover_pos()) else {
-        return;
-    };
-    let place = place_at(view, view.local(pointer));
-    let entity = view.stage.entity_for(&over.0, place);
-    let t = view.theme;
-    let line = if entity.is_some() { t.accent } else { t.line };
-    view.painter()
-        .rect_stroke(view.rect, 0.0, Stroke::new(2.0, line), StrokeKind::Inside);
-    if let Some(at) = view.project(place).filter(|_| entity.is_some()) {
-        view.painter()
-            .circle_stroke(view.on_screen(at), 9.0, Stroke::new(1.5, t.accent));
-    }
-    if let Some(file) = view.response.dnd_release_payload::<DraggedFile>() {
-        match entity {
-            Some(entity) => {
-                let label = format!("Add {}", entity.label());
-                let id = view.doc.edit(label, |tx| tx.spawn(entity));
-                view.selection.set([id]);
-            }
-            None => {
-                let (kind, of) = if view.is_solid() {
-                    ("3D", "models and prefabs")
-                } else {
-                    ("2D", "images and prefabs")
-                };
-                let text = format!("{} can't be put here: a {kind} view takes {of}.", file.0);
-                editor.toast(Weight::Warn, text);
-            }
-        }
     }
 }
 
@@ -678,7 +676,7 @@ mod tests {
             let (camera, flying) = (&mut self.camera, &mut self.flying);
             let mut output = self.ctx.run_ui(input, |ui| {
                 let response = ui.interact(whole, egui::Id::unique("view"), Sense::click_and_drag());
-                *flying = steer(ui, &response, camera, whole, false);
+                *flying = steer(ui, &response, camera, whole, Taken::Nothing);
             });
             output.textures_delta.clear();
             self.camera

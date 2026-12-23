@@ -152,6 +152,9 @@ pub struct AudioListener3D {
 /// A sound that plays from an entity, paired with `Transform3D`. It starts by
 /// itself and follows the entity every frame. Removing the component or the
 /// entity stops it. One-shots don't restart after they finish.
+///
+/// In scene files it's `"AudioSource3D": { "sound": "river.ogg", "looping":
+/// true }`; settings that are left out have their defaults.
 /// ```
 /// use ponko::prelude::*;
 /// # fn setup(ctx: &mut Ctx, sound: Sound) {
