@@ -99,8 +99,8 @@ pub use crate::three::Trail3D as Trail;
 pub use crate::three::Transform3D as Transform;
 #[doc(inline)]
 pub use crate::three::{
-    GltfNode, GltfOptions, GltfRoot, GltfScene, GltfSceneNode, NodeBody, NodeCollider, NodeProperties, SpawnPoint,
-    gltf_properties_schema,
+    GltfAnimation, GltfNode, GltfOptions, GltfRoot, GltfScene, GltfSceneNode, NodeBody, NodeCollider, NodeProperties,
+    SpawnPoint, gltf_properties_schema,
 };
 #[doc(inline)]
 pub use crate::three::{HeldItem, VIEW_MODEL_LAYER, ViewModel};

@@ -717,7 +717,11 @@ impl crate::net::Runner for RollbackRunner<'_> {
         ctx.audio.replaying = again;
         // The presses since the last tick are the present tick's.
         ctx.set_in_sim(true);
+        #[cfg(feature = "3d")]
+        crate::three::gltf_motion::before_tick(ctx);
         self.exec.run_list(self.systems, 0, ctx, 0, Some(tick));
+        #[cfg(feature = "3d")]
+        crate::three::gltf_motion::after_tick(ctx);
         ctx.set_sim_steps(1);
         ctx.world.return_idle_ids();
         ctx.net.resimulating = false;
@@ -3415,7 +3419,11 @@ impl Game {
     fn run_sim_list(&mut self, ctx: &mut Ctx, tick: u64) -> bool {
         let Some(mut session) = ctx.net.rollback.take() else {
             ctx.events.hold_ticks = 0;
+            #[cfg(feature = "3d")]
+            crate::three::gltf_motion::before_tick(ctx);
             self.exec.run_list(&mut self.sim_systems, 0, ctx, 0, Some(tick));
+            #[cfg(feature = "3d")]
+            crate::three::gltf_motion::after_tick(ctx);
             ctx.set_sim_steps(1);
             return false;
         };

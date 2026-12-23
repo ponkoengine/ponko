@@ -4193,7 +4193,10 @@ static void gltf_scenes() {
         const ponko::entity door = ponko::gltf_node(ctx, root, "Gate/Door").value();
         CHECK(world.get<ponko::transform3d>(door).position.x == 10.0f);
         CHECK(world.parent(door) == ponko::gltf_node(ctx, root, "Gate"));
-        CHECK(ponko::gltf_node_extras(ctx, door) == "{\"door\":\"north\"}");
+        CHECK(ponko::gltf_node_extras(ctx, door) == "{\"door\":\"north\",\"ponko:collider\":\"box\"}");
+        CHECK(ponko::gltf_play(ctx, door, "open", ponko::gltf_how::once, 2) && ponko::gltf_clip(ctx, door)->speed == 2);
+        CHECK(ponko::gltf_stop(ctx, door) && !ponko::gltf_clip(ctx, door)->playing);
+        CHECK(!ponko::gltf_play(ctx, door, "close") && !ponko::gltf_clip(ctx, ponko::gltf_node(ctx, root, "Start").value()));
         CHECK(ponko::spawn_point_name(ctx, ponko::gltf_node(ctx, root, "Start").value()) == "player");
         CHECK(!ponko::gltf_node(ctx, root, "Nowhere"));
         throws_kind([&] { (void)ponko::spawn_point_name(ctx, door); }, PONKO_ERROR_NOT_FOUND);
