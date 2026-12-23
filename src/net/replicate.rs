@@ -615,6 +615,8 @@ struct Inner {
     /// The game's time at the last frame, seconds.
     drawn_at: f64,
     role: ReplicationRole,
+    /// How long ago interpolated kinds are shown, seconds: the longest.
+    past: Option<f64>,
     /// The session ended ([`Replication::end_session`]).
     over: bool,
     server: server::Server,
@@ -678,6 +680,7 @@ impl Inner {
             hash: 0,
             drawn_at: 0.0,
             role: ReplicationRole::Off,
+            past: None,
             over: false,
             server: server::Server::default(),
             client: client::Client::default(),
@@ -776,6 +779,10 @@ impl Inner {
             h.str(&event.name);
         }
         h.0
+    }
+
+    fn shown_past(&mut self, delay: f64) {
+        self.past = Some(self.past.map_or(delay, |past| past.max(delay)));
     }
 
     fn switch(&mut self, role: ReplicationRole, world: &mut World) {
@@ -1336,6 +1343,7 @@ impl Replication {
             panic!("Replication::interpolated_with: {e}");
         }
         check_floats::<T>("interpolated");
+        self.declare().shown_past(config.delay);
         self.declare().add_kind(kinds::interpolated_kind::<T>(config));
         self
     }
@@ -1667,6 +1675,7 @@ impl Replication {
             panic!("Replication::raw_interpolated: {e}");
         }
         let inner = self.declare();
+        inner.shown_past(config.delay);
         let Some(kind) = inner.kinds.iter_mut().find(|k| k.name == component && k.raw.is_some()) else {
             panic!("Replication::raw_interpolated: no component `{component}` was declared with raw_component");
         };
@@ -2056,6 +2065,13 @@ impl Replication {
         if let Some(inner) = &mut self.inner {
             inner.over = inner.role != ReplicationRole::Off;
         }
+    }
+
+    /// Client: how long ago interpolated components are shown, seconds,
+    /// beside the way here.
+    pub(crate) fn interpolation_delay(&self) -> Option<f64> {
+        let inner = self.inner.as_ref()?;
+        inner.past.filter(|_| inner.role == ReplicationRole::Client)
     }
 
     /// Server: whether `peer` declares the same things and was let in.

@@ -8058,6 +8058,9 @@ enum PonkoStatus ponko_ctx_load_shared_level(struct PonkoCtx *ctx, const char *p
 
 enum PonkoStatus ponko_ctx_net_level_loading(struct PonkoCtx *ctx, float *out_ready);
 
+enum PonkoStatus ponko_ctx_simulate_link(struct PonkoCtx *ctx,
+                                         const struct PonkoLoopbackLink *link);
+
 enum PonkoStatus ponko_ctx_prefab_parts(struct PonkoCtx *ctx,
                                         uint64_t root,
                                         uint64_t *out_entities,

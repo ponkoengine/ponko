@@ -7968,6 +7968,11 @@ public:
     }
     /// Leaves the game, back to the menu: everything replicated goes (Rust `ctx.net.leave`).
     void net_leave() { detail::check(ponko_ctx_net_leave(raw_)); }
+    /// Plays the running game over a bad connection, both ways (Rust `ctx.net.simulate_link`), or as it is
+    /// again with nullopt: a phone is loopback_link_defaults() with delay 0.05, jitter 0.03 and loss 0.02.
+    void simulate_link(const std::optional<loopback_link>& link) {
+        detail::check(ponko_ctx_simulate_link(raw_, link ? &*link : nullptr));
+    }
     /// Plays alone, after net_leave() (Rust `ctx.net.play_offline`).
     void net_play_offline() { detail::check(ponko_ctx_net_play_offline(raw_)); }
     /// Whether this machine decides what happens: it hosts, or the game is played alone.

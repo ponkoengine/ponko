@@ -81,6 +81,7 @@ use ponko_ecs::World;
 
 #[cfg(any(test, fuzzing))]
 pub(crate) mod fuzz;
+mod link;
 #[cfg(test)]
 mod lockstep_conformance;
 #[cfg(test)]
@@ -94,7 +95,8 @@ mod raw_replication_conformance;
 mod replication_conformance;
 #[cfg(test)]
 mod scripted;
-pub use messages::{Lane, LoopbackLink, MAX_MESSAGE_BYTES, MessageEvent, MessageStats, NetMessages, PeerId};
+pub use link::LinkQuality;
+pub use messages::{Lane, MAX_MESSAGE_BYTES, MessageEvent, MessageStats, NetMessages, PeerId};
 
 mod bind;
 mod desync;
@@ -143,7 +145,7 @@ pub use rollback::{Advance, Rollback, RollbackDesync, RollbackGame, RollbackStat
 pub use served::{
     DropReason, MAX_SERVED_INPUT_BYTES, MAX_SERVED_PLAYERS, PendingInput, PlayerDrop, PlayerLink, ServeOptions,
 };
-pub use service::{NetStatus, Networking};
+pub use service::{NetFeel, NetStatus, Networking};
 pub use snapshots::{Interpolate, SnapshotConfig};
 
 #[cfg(feature = "steam")]
@@ -636,7 +638,7 @@ impl Lockstep {
             (2..=MAX_PLAYERS).contains(&players),
             "Lockstep: expected 2 to 8 players; pass a player count in that range"
         );
-        Local::network(players, drop_one_in, LoopbackLink::new())
+        Local::network(players, drop_one_in, LinkQuality::new())
             .into_iter()
             .enumerate()
             .map(|(i, transport)| {
@@ -1631,6 +1633,18 @@ impl Lockstep {
     }
 }
 
+impl Lockstep {
+    /// Plays a connection of `quality` between this player and the others,
+    /// both ways, from the next packet on.
+    pub(crate) fn simulate_link(&mut self, quality: Option<LinkQuality>) {
+        if let Some(served) = &mut self.served {
+            served.transport_mut().simulate(quality);
+        } else if let Some(session) = &mut self.session {
+            session.transport.simulate(quality);
+        }
+    }
+}
+
 impl Drop for Lockstep {
     /// A peer that stops (its last tick ran, or it quit) may hold inputs
     /// the others still miss, because a packet got lost: it keeps resending
@@ -1911,7 +1925,7 @@ struct Session {
 impl Session {
     fn new(transport: Box<dyn Transport>, role: Role) -> Self {
         Self {
-            transport,
+            transport: Slowed::over(transport),
             role,
             peers: Vec::new(),
             streams: Vec::new(),
@@ -2977,6 +2991,10 @@ trait Transport: Send {
         let _ = addr;
         true
     }
+    /// Plays a connection of `quality` over it, both ways.
+    fn simulate(&mut self, quality: Option<LinkQuality>) {
+        let _ = quality;
+    }
     /// A failure the transport found on its own (a lobby that couldn't be joined).
     fn error(&mut self) -> Option<String> {
         None
@@ -3014,6 +3032,94 @@ trait Transport: Send {
     #[cfg(feature = "lobby")]
     fn lobby_mut(&mut self) -> Option<&mut lobby::LobbyClient> {
         None
+    }
+}
+
+/// A transport over a line that can be made bad while it runs
+/// ([`Networking::simulate_link`]).
+struct Slowed {
+    inner: Box<dyn Transport>,
+    line: link::Line,
+    begun: Instant,
+}
+impl Slowed {
+    fn over(inner: Box<dyn Transport>) -> Box<dyn Transport> {
+        Box::new(Self {
+            inner,
+            line: link::Line::default(),
+            begun: Instant::now(),
+        })
+    }
+    /// Really sends what leaves the line by `now`.
+    fn let_out(&mut self, now: Duration) {
+        while let Some((to, bytes)) = self.line.next_out(now) {
+            self.inner.send(to, &bytes);
+        }
+    }
+}
+impl Transport for Slowed {
+    fn send(&mut self, to: SocketAddr, data: &[u8]) {
+        if self.line.is_on() {
+            self.line.send(self.begun.elapsed(), to, data);
+        } else {
+            self.inner.send(to, data);
+        }
+    }
+    fn recv(&mut self, buf: &mut [u8]) -> Option<(SocketAddr, usize)> {
+        if !self.line.is_on() {
+            return self.inner.recv(buf);
+        }
+        let now = self.begun.elapsed();
+        self.let_out(now);
+        for _ in 0..256 {
+            let Some((from, n)) = self.inner.recv(buf) else { break };
+            self.line.receive(now, from, &buf[..n]);
+        }
+        let (from, bytes) = self.line.next_in(now)?;
+        buf[..bytes.len()].copy_from_slice(&bytes);
+        Some((from, bytes.len()))
+    }
+    fn local_addr(&self) -> SocketAddr {
+        self.inner.local_addr()
+    }
+    fn proves(&self, addr: SocketAddr) -> bool {
+        self.inner.proves(addr)
+    }
+    fn simulate(&mut self, quality: Option<LinkQuality>) {
+        self.line.set(quality);
+    }
+    fn error(&mut self) -> Option<String> {
+        self.inner.error()
+    }
+    fn departed(&mut self) -> Option<(SocketAddr, &'static str)> {
+        self.inner.departed()
+    }
+    #[cfg(feature = "steam")]
+    fn steam(&self) -> Option<(&SteamClient, Option<SteamLobbyId>)> {
+        self.inner.steam()
+    }
+    fn accept_web(&mut self, addrs: &[SocketAddr]) -> Result<(), Error> {
+        self.inner.accept_web(addrs)
+    }
+    fn web_addr(&self) -> Option<SocketAddr> {
+        self.inner.web_addr()
+    }
+    fn flush(&mut self, now: Instant) {
+        self.let_out(self.begun.elapsed());
+        self.inner.flush(now);
+    }
+    #[cfg(feature = "lobby")]
+    fn lobby_mut(&mut self) -> Option<&mut lobby::LobbyClient> {
+        self.inner.lobby_mut()
+    }
+}
+impl Drop for Slowed {
+    /// The goodbyes don't wait on a slow line: nobody polls it again.
+    fn drop(&mut self) {
+        if self.line.is_on() {
+            self.let_out(Duration::MAX);
+            self.inner.flush(Instant::now());
+        }
     }
 }
 
@@ -3146,7 +3252,7 @@ struct Local {
     sent: u32,
     /// What the link does to packets (`Lockstep::serve_loopback`): loss, delay
     /// and jitter on the wall clock from `epoch`.
-    link: LoopbackLink,
+    link: LinkQuality,
     epoch: Instant,
     /// Packets received from the channel that may not arrive yet.
     held: Vec<Packet>,
@@ -3157,7 +3263,7 @@ impl Local {
     }
     /// `endpoints` transports connected in memory, endpoint `i` at
     /// [`addr`](Self::addr)`(i)`.
-    fn network(endpoints: usize, drop_one_in: u32, link: LoopbackLink) -> Vec<Local> {
+    fn network(endpoints: usize, drop_one_in: u32, link: LinkQuality) -> Vec<Local> {
         let (txs, rxs): (Vec<_>, Vec<_>) = (0..endpoints).map(|_| mpsc::channel()).unzip();
         let txs = std::sync::Arc::new(txs);
         let epoch = Instant::now();
