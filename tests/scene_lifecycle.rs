@@ -643,6 +643,6 @@ mod navigation {
             ctx.load_scene(file.0).unwrap();
         });
         let nav = world.resource::<NavMesh3D>();
-        assert!(nav.find_path(vec3(-5.0, 0.0, 0.0), vec3(5.0, 0.0, 0.0)).is_some());
+        assert!(nav.find_path(vec3(-5.0, 0.0, 0.0), vec3(5.0, 0.0, 0.0)).is_ok());
     }
 }

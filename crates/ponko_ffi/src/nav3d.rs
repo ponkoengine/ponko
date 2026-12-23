@@ -4,9 +4,11 @@
 //! context's navmesh, then query paths or give entities agents.
 
 use ponko::d3::NavAgent as NavAgent3D;
+use ponko::d3::NavAgentStatus;
 use ponko::d3::NavMesh as NavMesh3D;
 use ponko::d3::NavObstacle as NavObstacle3D;
 use ponko::nav::NavBakeSettings;
+use ponko::nav::NavPathError;
 use ponko::nav::NavSource;
 use ponko::prelude::{Ctx, Entity, IntoSystem, Vec3};
 use ponko::systems::{step_navmesh3d, step_navmesh3d_access};
@@ -417,11 +419,88 @@ pub unsafe extern "C" fn ponko_ctx_navmesh_find_path(
             if out_corners.is_null() && capacity > 0 {
                 return Err(invalid("output is null"));
             }
-            let path = navmesh(c)?.find_path(to_c(from), to_c(to)).unwrap_or_default();
-            for (i, p) in path.iter().take(capacity).enumerate() {
-                out_corners.add(i).write(to_c(*p));
+            let path = navmesh(c)?.find_path(to_c(from), to_c(to));
+            write_path(path, out_corners, capacity, out_len, std::ptr::null_mut())
+        })
+    })
+}
+
+/// What a path search found (Rust `find_path`'s `Result` and `NavPathError`),
+/// from `ponko_ctx_navmesh_find_path_ex` and `ponko_nav_view_find_path_ex`.
+/// ```
+/// assert_eq!(ponko_ffi::PonkoNavPathResult::PONKO_NAV_PATH_FOUND as u32, 0);
+/// ```
+#[repr(C)]
+#[allow(non_camel_case_types)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PonkoNavPathResult {
+    /// There is a path, and the corners are it.
+    PONKO_NAV_PATH_FOUND = 0,
+    /// No way there, or an end isn't near a walkable surface.
+    PONKO_NAV_PATH_NO_ROUTE = 1,
+    /// The search gave up at 8192 polygons: there may be a way.
+    PONKO_NAV_PATH_SEARCH_LIMIT = 2,
+}
+
+/// Writes a search's corners, their count and (unless null) its result.
+///
+/// # Safety
+/// `corners` writable for `capacity` points, `len` null or writable,
+/// `result` null or writable.
+pub(crate) unsafe fn write_path(
+    path: Result<Vec<Vec3>, NavPathError>,
+    corners: *mut PonkoVec3,
+    capacity: usize,
+    len: *mut usize,
+    result: *mut u32,
+) -> Result<(), Failure> {
+    let found = match &path {
+        Ok(_) => PonkoNavPathResult::PONKO_NAV_PATH_FOUND,
+        Err(NavPathError::SearchLimit) => PonkoNavPathResult::PONKO_NAV_PATH_SEARCH_LIMIT,
+        Err(_) => PonkoNavPathResult::PONKO_NAV_PATH_NO_ROUTE,
+    };
+    let path = path.unwrap_or_default();
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        for (i, p) in path.iter().take(capacity).enumerate() {
+            corners.add(i).write(to_c(*p));
+        }
+        out(len, path.len())?;
+        if !result.is_null() {
+            result.write(found as u32);
+        }
+    }
+    Ok(())
+}
+
+/// `ponko_ctx_navmesh_find_path` that also says why there is no path:
+/// `*out_result` gets a `PonkoNavPathResult`, which tells "no route" from
+/// "the search gave up".
+/// ```
+/// let p = ponko_ffi::PonkoVec3::default();
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_navmesh_find_path_ex(std::ptr::null_mut(), p, p, std::ptr::null_mut(), 0, std::ptr::null_mut(), std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `out_corners` writable for `capacity` points (or
+/// null with capacity 0); `out_len` writable; `out_result` null or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_navmesh_find_path_ex(
+    ctx: *mut PonkoCtx,
+    from: PonkoVec3,
+    to: PonkoVec3,
+    out_corners: *mut PonkoVec3,
+    capacity: usize,
+    out_len: *mut usize,
+    out_result: *mut u32,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            if out_corners.is_null() && capacity > 0 {
+                return Err(invalid("output is null"));
             }
-            out(out_len, path.len())
+            let path = navmesh(c)?.find_path(to_c(from), to_c(to));
+            write_path(path, out_corners, capacity, out_len, out_result)
         })
     })
 }
@@ -729,6 +808,116 @@ pub unsafe extern "C" fn ponko_ctx_navmesh_crowd_stats(
                 ..Default::default()
             };
             crate::descriptors::write_desc(stats, &value)
+        })
+    })
+}
+
+/// How a nav agent is getting on (Rust `NavAgentStatus`).
+/// ```
+/// assert_eq!(ponko_ffi::PonkoNavAgentStatus::PONKO_NAV_AGENT_IDLE as u32, 0);
+/// ```
+#[repr(C)]
+#[allow(non_camel_case_types)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PonkoNavAgentStatus {
+    /// It has no destination (or no navigation step has run yet).
+    PONKO_NAV_AGENT_IDLE = 0,
+    /// On its way.
+    PONKO_NAV_AGENT_MOVING = 1,
+    /// At its destination.
+    PONKO_NAV_AGENT_ARRIVED = 2,
+    /// It stands still: nothing leads to its destination.
+    PONKO_NAV_AGENT_NO_ROUTE = 3,
+    /// It stands still: its settings can't move it, such as a radius larger
+    /// than the bake's or a speed of 0.
+    PONKO_NAV_AGENT_INVALID_SETTINGS = 4,
+}
+
+/// The version of `PonkoNavAgentState` this header describes.
+pub const PONKO_NAV_AGENT_STATE_VERSION: u32 = 1;
+
+/// How a nav agent got on in the last navigation step. A versioned
+/// descriptor: set `struct_size` and `version`, then
+/// `ponko_ctx_nav_agent_state` fills it.
+/// ```
+/// let s = ponko_ffi::PonkoNavAgentState::default();
+/// assert_eq!((s.version, s.status), (ponko_ffi::PONKO_NAV_AGENT_STATE_VERSION, 0));
+/// ```
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PonkoNavAgentState {
+    /// `sizeof(PonkoNavAgentState)` as the caller compiled it.
+    pub struct_size: u32,
+    /// `PONKO_NAV_AGENT_STATE_VERSION` as the caller compiled it.
+    pub version: u32,
+    /// A `PonkoNavAgentStatus`.
+    pub status: u32,
+    /// How fast it goes and where to, in m/s (for its walk animation).
+    pub velocity: PonkoVec3,
+    /// How far it has left to go, in meters; 0 without a route. With
+    /// avoidance it is exact near the end and a little short further away.
+    pub remaining_distance: f32,
+}
+
+impl Default for PonkoNavAgentState {
+    fn default() -> Self {
+        Self {
+            struct_size: size_of::<Self>() as u32,
+            version: PONKO_NAV_AGENT_STATE_VERSION,
+            status: PonkoNavAgentStatus::PONKO_NAV_AGENT_IDLE as u32,
+            velocity: PonkoVec3::default(),
+            remaining_distance: 0.0,
+        }
+    }
+}
+
+impl crate::descriptors::Versioned for PonkoNavAgentState {
+    const NAME: &'static str = "PonkoNavAgentState";
+    const VERSION: u32 = PONKO_NAV_AGENT_STATE_VERSION;
+    fn len_of(version: u32) -> Option<usize> {
+        match version {
+            1 => Some(std::mem::offset_of!(Self, remaining_distance) + size_of::<f32>()),
+            _ => None,
+        }
+    }
+}
+
+/// Reads how `entity`'s agent got on in the last navigation step: whether it
+/// is walking, has arrived or has no route, its velocity and the distance
+/// left (Rust `NavAgent::status`, `velocity` and `remaining_distance`).
+/// `PONKO_NOT_FOUND` when the entity is not a nav agent.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_nav_agent_state(std::ptr::null_mut(), 0, std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `state` null or a writable descriptor with its header set.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_nav_agent_state(
+    ctx: *mut PonkoCtx,
+    entity_bits: u64,
+    state: *mut PonkoNavAgentState,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let a = c
+                .world
+                .get::<NavAgent3D>(entity(c, entity_bits)?)
+                .ok_or_else(|| error(PonkoStatus::PONKO_NOT_FOUND, "that entity is not a nav agent"))?;
+            let status = match a.status() {
+                NavAgentStatus::Moving => PonkoNavAgentStatus::PONKO_NAV_AGENT_MOVING,
+                NavAgentStatus::Arrived => PonkoNavAgentStatus::PONKO_NAV_AGENT_ARRIVED,
+                NavAgentStatus::NoRoute => PonkoNavAgentStatus::PONKO_NAV_AGENT_NO_ROUTE,
+                NavAgentStatus::InvalidSettings => PonkoNavAgentStatus::PONKO_NAV_AGENT_INVALID_SETTINGS,
+                _ => PonkoNavAgentStatus::PONKO_NAV_AGENT_IDLE,
+            };
+            let value = PonkoNavAgentState {
+                status: status as u32,
+                velocity: to_c(a.velocity()),
+                remaining_distance: a.remaining_distance(),
+                ..Default::default()
+            };
+            crate::descriptors::write_desc(state, &value)
         })
     })
 }

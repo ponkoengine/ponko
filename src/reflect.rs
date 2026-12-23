@@ -427,6 +427,49 @@ fn merge(base: &mut Value, patch: Value) {
     }
 }
 
+/// [`merge`] into a whole component or resource, except that another variant
+/// of an enum replaces the old one. Serde writes a variant with data as an
+/// object with one key, which looks like a map with one entry; `check` (does
+/// this value read?) tells them apart: a map takes both keys, an enum doesn't.
+fn merge_value(base: &mut Value, patch: Value, check: &CheckFn) {
+    let mut spots = Vec::new();
+    one_key_swaps(base, &patch, &mut String::new(), &mut spots);
+    spots.retain(|(at, new)| {
+        let mut both = base.clone();
+        if let Some(slot) = both.pointer_mut(at) {
+            merge(slot, new.clone());
+        }
+        check(&both).is_err()
+    });
+    merge(base, patch);
+    for (at, new) in spots {
+        if let Some(slot) = base.pointer_mut(&at) {
+            *slot = new;
+        }
+    }
+}
+
+/// The places (JSON pointers) where `base` and `patch` are objects with one,
+/// different key, with the patch's value.
+fn one_key_swaps(base: &Value, patch: &Value, at: &mut String, out: &mut Vec<(String, Value)>) {
+    let (Value::Object(old), Value::Object(new)) = (base, patch) else {
+        return;
+    };
+    if old.len() == 1 && new.len() == 1 && old.keys().ne(new.keys()) {
+        out.push((at.clone(), patch.clone()));
+        return;
+    }
+    for (key, new) in new {
+        if let Some(old) = old.get(key) {
+            let len = at.len();
+            at.push('/');
+            at.push_str(&key.replace('~', "~0").replace('/', "~1"));
+            one_key_swaps(old, new, at, out);
+            at.truncate(len);
+        }
+    }
+}
+
 /// The type of a field in [`WorldReflect::reflect_fields`], and how it looks
 /// in JSON.
 ///
@@ -1547,7 +1590,7 @@ impl WorldReflect for World {
         let value = match (c.get)(self, e) {
             Some(current) if value.is_object() => {
                 let mut current = current.map_err(not_saveable(Some(e), name))?;
-                merge(&mut current, value);
+                merge_value(&mut current, value, &c.check);
                 current
             }
             _ => value,
@@ -1652,7 +1695,7 @@ impl WorldReflect for World {
         let value = match (r.get)(self) {
             Some(current) if value.is_object() => {
                 let mut current = current.map_err(not_saveable(None, name))?;
-                merge(&mut current, value);
+                merge_value(&mut current, value, &r.check);
                 current
             }
             _ => value,

@@ -290,7 +290,8 @@ impl Time {
         self.sim.tick += 1;
     }
 
-    /// Rollback: the clock goes back to a saved tick.
+    /// The tick of a loaded save, a rollback or a joined session: through
+    /// `Ctx::set_sim_tick`, which tells the services that count ticks.
     pub(crate) fn set_sim_tick(&mut self, tick: u64) {
         self.sim.tick = tick;
     }

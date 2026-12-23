@@ -2,23 +2,29 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{TITLE}} · Ponko</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>{{TITLE}}</title>
   <link rel="icon" href="data:,">
   <style>
     html, body { margin: 0; height: 100%; background: #14161b; color: #d6d9e0;
                  font: 15px/1.4 system-ui, sans-serif; overflow: hidden; }
-    /* The game fills the page; winit reports the size to the game. */
+    /* The game fills the page; winit reports the size to the game. On phones
+       100vh is taller than what shows while the browser's bars do: 100dvh. */
     canvas#ponko { display: block; width: 100vw !important; height: 100vh !important; outline: none; }
+    @supports (height: 100dvh) { canvas#ponko { height: 100dvh !important; } }
     #status { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none; }
     #status.error { color: #ff8a80; padding: 2em; text-align: center; }
     #status.ended { background: #14161bcc; padding: 2em; text-align: center; }
+    #loading:not([hidden]) { position: fixed; inset: calc(50% + 1.5em) 0 auto; display: grid; justify-items: center;
+                             gap: .5em; font-size: 13px; opacity: .7; pointer-events: none; }
+    #loading progress { width: min(16em, 60vw); height: .4em; accent-color: #9ecbff; }
     #crash-report:not([hidden]) { position: fixed; left: 0; right: 0; bottom: 2em; text-align: center; color: #9ecbff; }
   </style>
 </head>
 <body>
   <canvas id="ponko" tabindex="0"></canvas>
-  <div id="status" role="status">Loading…</div>
+  <div id="status" role="status" data-wasm-bytes="{{WASM_BYTES}}">Loading…</div>
+  <div id="loading" aria-hidden="true" hidden><progress value="0"></progress><span></span></div>
   <a id="crash-report" hidden>Save the crash report</a>
   <script type="module">
     import init, * as game from "./game.js";
@@ -30,7 +36,46 @@
     // panic) says less.
     let stopped = false;
 
+    // How much of the game has arrived: its wasm, then its asset pack. The
+    // sizes are the packager's, as a server only tells the compressed ones.
+    const loading = document.getElementById("loading");
+    const sizes = {
+      wasm: Number(status.dataset?.wasmBytes) || 0,
+      pack: Number(canvas.dataset?.packBytes) || 0,
+    };
+    const arrived = { wasm: 0, pack: 0 };
+    function showProgress() {
+      const total = sizes.wasm + sizes.pack;
+      const got = arrived.wasm + arrived.pack;
+      if (!loading || stopped || !statusShown || !got) return;
+      const mb = (bytes) => (bytes / 1e6).toFixed(1);
+      loading.hidden = false;
+      loading.querySelector("progress").value = total ? Math.min(got / total, 1) : 0;
+      loading.querySelector("span").textContent = total ? `${mb(got)} of ${mb(total)} MB` : `${mb(got)} MB`;
+      if (total && got >= total) {
+        status.textContent = "Starting…";
+        loading.hidden = true;
+      }
+    }
+
+    // Fetches the wasm, watching a copy of the answer: the browser compiles
+    // the answer itself while it comes in, and caches the result.
+    async function download() {
+      try {
+        const answer = await fetch("./game_bg.wasm");
+        if (!answer.ok) return undefined;
+        const reader = answer.clone().body.getReader();
+        (async () => {
+          for (let part; !(part = await reader.read()).done; showProgress()) arrived.wasm += part.value.length;
+        })().catch(() => {});
+        return answer;
+      } catch {
+        return undefined; // init fetches it, and says what is wrong
+      }
+    }
+
     function showError(message) {
+      if (loading) loading.hidden = true;
       if (!statusShown) {
         document.body.append(status);
         statusShown = true;
@@ -46,6 +91,7 @@
       } else if (status.className !== "error") {
         status.remove();
         statusShown = false;
+        if (loading) loading.hidden = true;
         canvas.focus();
       }
     }
@@ -82,7 +128,7 @@
 
     async function start() {
       try {
-        await init();
+        await init({ module_or_path: await download() });
       } catch (e) {
         // winit transfers control to the browser with this exception.
         if (!String(e).includes("Using exceptions for control flow")) {
@@ -103,6 +149,11 @@
       // Packages can also use game.js from older engine versions.
       game.onPonkoFailure?.(failed);
       game.onPonkoQuit?.(ended);
+      game.onPonkoProgress?.((loaded, total) => {
+        arrived.pack = loaded;
+        sizes.pack = total;
+        showProgress();
+      });
       if (game.onPonkoStartup) game.onPonkoStartup(started);
       else started(null);
     }

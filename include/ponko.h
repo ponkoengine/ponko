@@ -35,7 +35,7 @@
  *
  * Enums (PonkoKey, PonkoMouseButton, PonkoGamepadButton, PonkoGamepadAxis,
  * PonkoControllerFamily, PonkoDeviceKind, PonkoGlyphKind, PonkoConsoleType,
- * PonkoTextAlign3D, PonkoBodyKind, PonkoShapeKind, PonkoShape3DKind, PonkoNetState, PonkoPhase, PonkoService, PonkoHandleKind, PonkoAssetClass, PonkoAssetOwner, PonkoResidencyKind, PonkoAssetState, PonkoAssetGroupState, PonkoAssetGroupKind, PonkoGpuTier, PonkoGpuFeature, PonkoScenarioStatus, PonkoWaterQuality, PonkoWaterReflection, PonkoHookKind, PonkoCloudQuality, PonkoJointChannel, PonkoEventTarget, PonkoCrashReportsMode, PonkoCrashKind, and the
+ * PonkoTextAlign3D, PonkoBodyKind, PonkoShapeKind, PonkoShape3DKind, PonkoNetState, PonkoPhase, PonkoService, PonkoHandleKind, PonkoAssetClass, PonkoAssetOwner, PonkoResidencyKind, PonkoAssetState, PonkoAssetGroupState, PonkoAssetGroupKind, PonkoGpuTier, PonkoGpuFeature, PonkoScenarioStatus, PonkoWaterQuality, PonkoWaterReflection, PonkoHookKind, PonkoCloudQuality, PonkoJointChannel, PonkoEventTarget, PonkoCrashReportsMode, PonkoCrashKind, PonkoNavAgentStatus, PonkoNavPathResult, and the
  * PonkoUi* layout and paint enums) are passed as uint32_t.
  * Last-error text is thread-local, borrowed until the next failed call;
  * successful calls leave it unchanged.
@@ -188,6 +188,8 @@
 #define PONKO_LOOPBACK_LINK_VERSION 1
 
 #define PONKO_NAV_CROWD_STATS_VERSION 1
+
+#define PONKO_NAV_AGENT_STATE_VERSION 1
 
 #define PONKO_GPU_TIMING_AUTO 0
 
@@ -657,6 +659,13 @@ typedef enum PonkoUiExpanded {
   PONKO_UI_EXPANDED_CLOSED,
   PONKO_UI_EXPANDED_OPEN,
 } PonkoUiExpanded;
+
+typedef enum PonkoUiDirection {
+  PONKO_UI_DIRECTION_UP,
+  PONKO_UI_DIRECTION_DOWN,
+  PONKO_UI_DIRECTION_LEFT,
+  PONKO_UI_DIRECTION_RIGHT,
+} PonkoUiDirection;
 
 typedef enum PonkoUiEventKind {
   PONKO_UI_EVENT_CLICKED,
@@ -1699,6 +1708,20 @@ typedef enum PonkoCrashKind {
   PONKO_CRASH_NATIVE = 2,
 } PonkoCrashKind;
 
+typedef enum PonkoNavAgentStatus {
+  PONKO_NAV_AGENT_IDLE = 0,
+  PONKO_NAV_AGENT_MOVING = 1,
+  PONKO_NAV_AGENT_ARRIVED = 2,
+  PONKO_NAV_AGENT_NO_ROUTE = 3,
+  PONKO_NAV_AGENT_INVALID_SETTINGS = 4,
+} PonkoNavAgentStatus;
+
+typedef enum PonkoNavPathResult {
+  PONKO_NAV_PATH_FOUND = 0,
+  PONKO_NAV_PATH_NO_ROUTE = 1,
+  PONKO_NAV_PATH_SEARCH_LIMIT = 2,
+} PonkoNavPathResult;
+
 typedef enum PonkoUpscaler {
   PONKO_UPSCALER_BILINEAR = 0,
   PONKO_UPSCALER_TEMPORAL = 1,
@@ -2570,6 +2593,14 @@ typedef struct PonkoNavCrowdStats {
   uint64_t agent_steps;
   uint64_t work;
 } PonkoNavCrowdStats;
+
+typedef struct PonkoNavAgentState {
+  uint32_t struct_size;
+  uint32_t version;
+  uint32_t status;
+  struct PonkoVec3 velocity;
+  float remaining_distance;
+} PonkoNavAgentState;
 
 typedef struct PonkoParticleKey {
   float t;
@@ -7244,6 +7275,14 @@ enum PonkoStatus ponko_ctx_navmesh_find_path(struct PonkoCtx *ctx,
                                              size_t capacity,
                                              size_t *out_len);
 
+enum PonkoStatus ponko_ctx_navmesh_find_path_ex(struct PonkoCtx *ctx,
+                                                struct PonkoVec3 from,
+                                                struct PonkoVec3 to,
+                                                struct PonkoVec3 *out_corners,
+                                                size_t capacity,
+                                                size_t *out_len,
+                                                uint32_t *out_result);
+
 enum PonkoStatus ponko_ctx_set_nav_agent(struct PonkoCtx *ctx,
                                          uint64_t entity_bits,
                                          float speed,
@@ -7281,6 +7320,10 @@ enum PonkoStatus ponko_ctx_set_nav_avoidance(struct PonkoCtx *ctx,
 
 enum PonkoStatus ponko_ctx_navmesh_crowd_stats(struct PonkoCtx *ctx,
                                                struct PonkoNavCrowdStats *stats);
+
+enum PonkoStatus ponko_ctx_nav_agent_state(struct PonkoCtx *ctx,
+                                           uint64_t entity_bits,
+                                           struct PonkoNavAgentState *state);
 
 enum PonkoStatus ponko_game_lockstep_host(struct PonkoGame *game,
                                           const char *addr,
@@ -10004,6 +10047,18 @@ enum PonkoStatus ponko_ctx_ui_set_navigation(struct PonkoCtx *ctx,
                                              uint64_t target,
                                              const struct PonkoUiNavigation *navigation);
 
+enum PonkoStatus ponko_ctx_ui_set_neighbor(struct PonkoCtx *ctx,
+                                           uint64_t target,
+                                           uint64_t id,
+                                           enum PonkoUiDirection direction,
+                                           uint64_t neighbor);
+
+enum PonkoStatus ponko_ctx_ui_neighbor(struct PonkoCtx *ctx,
+                                       uint64_t target,
+                                       uint64_t id,
+                                       enum PonkoUiDirection direction,
+                                       uint64_t *out_neighbor);
+
 enum PonkoStatus ponko_ctx_create_ui_panel(struct PonkoCtx *ctx,
                                            uint64_t entity_bits,
                                            uint32_t width,
@@ -12148,6 +12203,14 @@ enum PonkoStatus ponko_nav_view_find_path(const struct PonkoNavView *view,
                                           struct PonkoVec3 *out_corners,
                                           size_t capacity,
                                           size_t *out_len);
+
+enum PonkoStatus ponko_nav_view_find_path_ex(const struct PonkoNavView *view,
+                                             struct PonkoVec3 from,
+                                             struct PonkoVec3 to,
+                                             struct PonkoVec3 *out_corners,
+                                             size_t capacity,
+                                             size_t *out_len,
+                                             uint32_t *out_result);
 
 enum PonkoStatus ponko_ctx_replication_input(struct PonkoCtx *ctx,
                                              const char *name,
