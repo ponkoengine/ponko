@@ -3,7 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use super::{NetMessages, NetStatus, PeerId};
+use ponko_ecs::World;
+
+use super::{NetMessages, NetStatus, PeerId, Replication};
 use crate::error::{Error, ErrorKind};
 use crate::events::Events;
 
@@ -237,6 +239,8 @@ pub(crate) struct Session {
     /// knows a player who comes back.
     identity: Option<super::messages::Identity>,
     players: Vec<NetPlayer>,
+    /// What everyone who was in this game was called last.
+    names: BTreeMap<PeerId, String>,
     /// The link of each player but the host, to notice a new one.
     links: BTreeMap<PeerId, u64>,
     /// Clients that said their name and aren't let in yet.
@@ -595,7 +599,6 @@ impl Session {
         now: f64,
         events: &mut Events,
     ) {
-        let rules = messages.as_ref().is_none_or(|m| m.is_host());
         match messages {
             Some(m) if m.is_host() => self.update_host(m, ready, &place, now),
             Some(m) => self.update_client(m),
@@ -609,9 +612,15 @@ impl Session {
                 Change::Left(player, name) => events.send(PlayerLeft { player, name }),
             }
         }
-        for p in self.players.iter().filter(|_| rules) {
-            if let (_, Some(level)) = place(p.id)
+    }
+
+    /// Server, after [`update`](Self::update): who begins in a level gets the
+    /// character a save kept for them, or the game is asked for one.
+    pub(crate) fn place_players(&mut self, replication: &mut Replication, world: &mut World, events: &mut Events) {
+        for p in &self.players {
+            if let (_, Some(level)) = replication.place_of(p.id)
                 && self.placed.insert(p.id, level) != Some(level)
+                && !replication.welcome_back(p.id, &p.name, world)
             {
                 events.send(SpawnPlayer {
                     player: p.id,
@@ -621,8 +630,24 @@ impl Session {
         }
     }
 
+    /// What `peer` is called, also after they left.
+    pub(crate) fn name_of(&self, peer: PeerId) -> Option<&str> {
+        self.names.get(&peer).map(String::as_str)
+    }
+
+    /// The guest called `name`, if they are in the game, or the host's own
+    /// player.
+    pub(crate) fn who_is(&self, name: Option<&str>) -> Option<PeerId> {
+        let Some(name) = name else {
+            return (!self.dedicated).then_some(PeerId::HOST);
+        };
+        let guests = &mut self.players.iter().filter(|p| !p.is_host);
+        guests.find(|p| p.name == name).map(|p| p.id)
+    }
+
     fn add(&mut self, id: PeerId, name: String, is_me: bool) {
         self.changes.push(Change::Joined(id, name.clone()));
+        self.names.insert(id, name.clone());
         self.players.push(NetPlayer {
             id,
             name,

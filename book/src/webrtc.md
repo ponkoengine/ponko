@@ -63,6 +63,9 @@ hands them to the endpoint. `endpoint.rtc_signal_peer(peer)` says which
 lobby member a connected peer is. In a browser the code is the same; the
 lobby client joins over WebSocket (`LobbyClient::join_web`).
 
+Keep polling the lobby during the match too. The room then stays open, and
+players can still join with its code.
+
 If the host leaves, the room [migrates](lobby.md#rooms-hosts-and-host-migration)
 as usual: the new host calls `host_rtc`, the others drop their endpoint and
 `join_rtc` the new host.
