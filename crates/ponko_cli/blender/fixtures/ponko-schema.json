@@ -4055,6 +4055,42 @@
       ],
       "description": "whether the mesh is walkable ground for navigation meshes"
     },
+    "ponko:play": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "enum": [
+            0,
+            1
+          ]
+        }
+      ],
+      "description": "the clip that plays over and over on it and what is below it; true is the first"
+    },
+    "ponko:play_once": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "enum": [
+            0,
+            1
+          ]
+        }
+      ],
+      "description": "the clip that plays once and stays at its end; true is the first"
+    },
     "ponko:prefab": {
       "description": "a prefab file spawned in the node's place",
       "minLength": 1,
@@ -4147,6 +4183,8 @@
           "ponko:layers",
           "ponko:lod",
           "ponko:navmesh",
+          "ponko:play",
+          "ponko:play_once",
           "ponko:prefab",
           "ponko:sensor",
           "ponko:shadows",

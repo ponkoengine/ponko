@@ -53,6 +53,10 @@ const SAME: f64 = 1e-4;
 /// Most times [`Repeat::due`] reports at once; what is older is dropped.
 const MAX_DUE: u32 = 32;
 
+/// Seconds without a call that are a rest for a [`Repeat`] that was called
+/// only once so far, so that nothing says how often its system runs.
+const REST: f64 = 1.0;
+
 /// Seconds as a time span: NaN and negative ones are 0.
 fn span(seconds: f32) -> f32 {
     seconds.max(0.0)
@@ -187,6 +191,12 @@ pub struct Repeat {
     /// The simulation time of the next one; 0 before the first call.
     #[serde(default)]
     next: f64,
+    /// The simulation time of the last call.
+    #[serde(default)]
+    asked: f64,
+    /// Seconds between the last two calls; 0 before the second.
+    #[serde(default)]
+    step: f64,
 }
 
 impl Repeat {
@@ -206,6 +216,8 @@ impl Repeat {
             seconds,
             delay: seconds,
             next: 0.0,
+            asked: 0.0,
+            step: 0.0,
         }
     }
 
@@ -222,6 +234,11 @@ impl Repeat {
     /// How many times it was due since the last call: usually 0, sometimes
     /// 1, and more when ticks are longer than the seconds in between (at
     /// most 32). Call it every tick and do the thing that many times.
+    ///
+    /// Time in which nobody asked isn't made up for: a spawner whose entity
+    /// was [`Disabled`](crate::hierarchy::Disabled) for a minute, or whose
+    /// system didn't run in the shop, goes on with one at most and then in
+    /// its rhythm. A system that runs only every few ticks loses none.
     #[must_use = "says how many times to do it"]
     pub fn due(&mut self, time: &Time) -> u32 {
         let now = time.timer_time();
@@ -232,6 +249,19 @@ impl Repeat {
         // The first call, or the clock went back.
         if self.next == 0.0 || self.next - now > every.max(f64::from(self.delay)) + SAME {
             self.next = now + f64::from(self.delay);
+            self.asked = now;
+            self.step = 0.0;
+        }
+        let since = now - self.asked;
+        // Longer than a slow tick or the system's period: it rested.
+        let usual = if self.step > 0.0 { self.step * 2.0 } else { REST };
+        let rested = since > every && since > usual + SAME;
+        if since > 0.0 {
+            (self.asked, self.step) = (now, since);
+        }
+        if rested && self.next <= now + SAME {
+            self.next = now + every;
+            return 1;
         }
         let mut due = 0;
         while self.next <= now + SAME {
@@ -323,8 +353,9 @@ impl Recent {
 /// The time counts from the end of the tick the entity is first there, so
 /// a prefab or a scene can hold one too (`"Lifetime": {"seconds": 2.0}`).
 ///
-/// While its entity is [`Disabled`](crate::hierarchy::Disabled) it stays; once
-/// enabled again it goes if its time is over.
+/// While its entity is [`Disabled`](crate::hierarchy::Disabled) it stays, but
+/// its time runs: once enabled again it goes at the end of that tick if its
+/// time is over.
 ///
 /// In a networked game the server's despawn counts: a client's copy of a
 /// server entity isn't taken away by its `Lifetime`.

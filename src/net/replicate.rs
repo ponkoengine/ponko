@@ -55,6 +55,7 @@ mod client;
 mod fields;
 mod inputs;
 mod kinds;
+mod prefabs;
 mod raw;
 mod server;
 #[cfg(test)]
@@ -129,6 +130,8 @@ pub struct Replicated {
     global: bool,
     stays: bool,
     id: Option<u32>,
+    /// The declared prefab it is, from 1 on; 0: none.
+    prefab: u16,
 }
 
 impl Default for Replicated {
@@ -147,6 +150,7 @@ impl Replicated {
             global: false,
             stays: false,
             id: None,
+            prefab: 0,
         }
     }
 
@@ -486,14 +490,16 @@ pub enum ReplicationRole {
 }
 
 /// Despawns the entities whose mark `which` picks.
-fn despawn_replicated(world: &mut World, which: impl Fn(&Replicated) -> bool) {
+/// Prefabs only join `later`: they have parts, which go with them.
+fn despawn_replicated(world: &mut World, later: &mut Vec<Entity>, which: impl Fn(&Replicated) -> bool) {
     let mut gone = Vec::new();
     world
         .query::<(Entity, &Replicated)>()
         .include_disabled()
         .for_each(|(e, r)| {
             if which(r) {
-                gone.push(e);
+                let list = if r.prefab == 0 { &mut gone } else { &mut *later };
+                list.push(e);
             }
         });
     for e in gone {
@@ -605,6 +611,11 @@ struct Inner {
     local_time: f64,
     peers: Vec<PeerId>,
     message: Vec<u8>,
+    looks: prefabs::Looks,
+    /// Prefabs that couldn't be used, named once.
+    broken: std::collections::HashSet<String>,
+    /// The game says where its entities are ([`Replication::position`]).
+    placed: bool,
 }
 
 impl std::fmt::Debug for Replication {
@@ -656,6 +667,9 @@ impl Inner {
             local_time: 0.0,
             peers: Vec::new(),
             message: Vec::new(),
+            looks: prefabs::Looks::default(),
+            broken: std::collections::HashSet::new(),
+            placed: false,
         }
     }
 
@@ -708,7 +722,12 @@ impl Inner {
         let mut h = Fnv::new();
         // 2: events in MessagePack (1 sent JSON).
         // 3: `READY` says the client's tick rate.
-        h.str("ponko-replication-3");
+        // 4: records say which prefab an entity is.
+        h.str("ponko-replication-4");
+        h.u64(self.looks.prefabs.len() as u64);
+        for path in &self.looks.prefabs {
+            h.str(path);
+        }
         for kind in &self.kinds {
             h.str(&kind.name);
             for spec in &kind.specs {
@@ -736,10 +755,12 @@ impl Inner {
 
     fn switch(&mut self, role: ReplicationRole, world: &mut World) {
         match self.role {
-            ReplicationRole::Client => self.client.reset(world, self.inputs.as_deref_mut()),
+            ReplicationRole::Client => self
+                .client
+                .reset(world, self.inputs.as_deref_mut(), &mut self.looks.gone),
             // The game that ran here is over: what it shared goes, and only
             // the next server's things come.
-            ReplicationRole::Server => despawn_replicated(world, |_| true),
+            ReplicationRole::Server => despawn_replicated(world, &mut self.looks.gone, |_| true),
             ReplicationRole::Off => {}
         }
         let rules = self.server.rules;
@@ -800,7 +821,9 @@ impl Inner {
                 }
             }
             if !gone.is_empty() {
-                despawn_replicated(world, |r| !r.stays && r.owner.is_some_and(|o| gone.contains(&o)));
+                despawn_replicated(world, &mut self.looks.gone, |r| {
+                    !r.stays && r.owner.is_some_and(|o| gone.contains(&o))
+                });
             }
             for i in 0..self.peers.len() {
                 let peer = self.peers[i];
@@ -877,7 +900,7 @@ impl Inner {
     }
 
     fn server_end(&mut self, endpoint: Option<&mut NetMessages>, world: &mut World) {
-        self.server.refresh(world);
+        self.server.refresh(world, &mut self.looks.arrived);
         if let Some(inputs) = &mut self.inputs {
             inputs.server_tick(world, self.server.owned(), self.time, self.hz.max(1.0));
         }
@@ -940,7 +963,8 @@ impl Inner {
     fn client_begin(&mut self, m: &mut NetMessages, world: &mut World, events: &mut Events) {
         if self.client.joined && m.peer_ids().next().is_none() {
             // The server is gone: so are its entities.
-            self.client.reset(world, self.inputs.as_deref_mut());
+            self.client
+                .reset(world, self.inputs.as_deref_mut(), &mut self.looks.gone);
         }
         self.follow_world(world);
         while let Some((peer, reliable, bytes)) = m.next_internal() {
@@ -957,6 +981,7 @@ impl Inner {
                     world,
                     self.inputs.as_deref_mut(),
                     self.local_time,
+                    &mut self.looks,
                 );
             }
         }
@@ -965,8 +990,9 @@ impl Inner {
 
     /// Puts the replicas back after the game replaced the world.
     fn follow_world(&mut self, world: &mut World) {
+        let inputs = self.inputs.as_deref_mut();
         self.client
-            .follow_world(&self.kinds, self.stride, world, self.inputs.as_deref_mut());
+            .follow_world(&self.kinds, self.stride, world, inputs, &mut self.looks.arrived);
     }
 
     fn client_message(&mut self, m: &mut NetMessages, world: &mut World, bytes: &[u8]) {
@@ -979,7 +1005,8 @@ impl Inner {
                 let (hash, me, hz) = (word(0), PeerId::from_bits(word(8)), f64::from_bits(word(16)));
                 if self.client.joined {
                     // A new session on the same endpoint.
-                    self.client.reset(world, self.inputs.as_deref_mut());
+                    self.client
+                        .reset(world, self.inputs.as_deref_mut(), &mut self.looks.gone);
                 }
                 self.client.me = Some(me);
                 self.client.hz = if hz.is_finite() && hz > 0.0 { hz } else { 60.0 };
@@ -1436,6 +1463,7 @@ impl Replication {
     #[must_use]
     pub fn position(mut self, position: impl Fn(&World, Entity) -> Option<Vec3> + Send + Sync + 'static) -> Self {
         self.declare().position = Arc::new(position);
+        self.declare().placed = true;
         self
     }
 

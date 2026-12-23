@@ -40,6 +40,7 @@ pub struct PhysicsState {
     soft_bodies: rp::SoftBodySet,
     ccd: rp::CCDSolver,
     links: LinkTable<Link>,
+    dropping: Vec<super::one_way::Dropping>,
     gravity: Vec2,
     step: u64,
     paused: bool,
@@ -85,6 +86,7 @@ impl Physics {
         into.soft_bodies.clone_from(&w.soft_bodies);
         into.ccd.clone_from(&w.ccd_solver);
         into.links.clone_from(&self.links);
+        into.dropping.clone_from(&self.dropping);
         into.gravity = self.gravity;
         into.step = self.step;
         into.paused = self.paused;
@@ -115,6 +117,7 @@ impl Physics {
         // new pipeline makes the next step select again.
         w.physics_pipeline = rp::PhysicsPipeline::new();
         self.links.clone_from(&from.links);
+        self.dropping.clone_from(&from.dropping);
         self.gravity = from.gravity;
         self.step = from.step;
         self.paused = from.paused;

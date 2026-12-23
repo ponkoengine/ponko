@@ -358,7 +358,7 @@ pub(crate) struct Server {
 impl Server {
     /// Brings the ids up to date with the world: new replicated entities
     /// get ids, gone ones are marked dead, owners and priorities are read.
-    pub(crate) fn refresh(&mut self, world: &mut World) {
+    pub(crate) fn refresh(&mut self, world: &mut World, arrived: &mut Vec<Entity>) {
         self.sync_count += 1;
         let stamp = self.sync_count;
         self.found.clear();
@@ -411,13 +411,18 @@ impl Server {
                 continue;
             };
             rep.id = Some(id);
-            let (owner, priority, global) = (rep.owner, rep.priority, rep.global);
+            let (owner, priority, global, prefab) = (rep.owner, rep.priority, rep.global, rep.prefab);
+            arrived.push(e);
             let slot = &mut self.slots[id as usize];
             slot.entity = e;
             slot.generation = slot.generation.wrapping_add(1);
             slot.alive = true;
             slot.seen = stamp;
-            slot.meta = Meta { owner, epoch: 0 };
+            slot.meta = Meta {
+                owner,
+                epoch: 0,
+                prefab,
+            };
             slot.priority = priority;
             slot.global = global;
             self.fresh.push(id);
