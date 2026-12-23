@@ -135,6 +135,8 @@ pub use capabilities::{
 };
 #[cfg(feature = "window")]
 pub(crate) use gpu::Renderer;
+#[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
+pub(crate) use gpu::device_descriptor;
 #[cfg(all(feature = "window", feature = "3d"))]
 pub(crate) use gpu3d::{
     COMPUTE_VARIANT, EFFECT_VARIANT, FULL_MATERIAL_VARIANT, SKY_VARIANT, compose_compute, compose_effect,

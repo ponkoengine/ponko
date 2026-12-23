@@ -42,7 +42,7 @@ include = [
 [package.metadata.docs.rs]
 # Everything public. Left out: `hotpatch` (a dev tool, no API) and
 # `bench-internals` (unstable, not part of the API).
-features = ["physics", "physics3d", "physics-determinism", "steam", "3d", "navmesh", "accessibility", "control-env", "profiling", "video", "lobby", "webrtc", "mods-wasm", "mesh-simplify"]
+features = ["physics", "physics3d", "physics-determinism", "steam", "3d", "navmesh", "accessibility", "control-env", "profiling", "video", "lobby", "webrtc", "mods-wasm", "mesh-simplify", "embed"]
 targets = ["x86_64-unknown-linux-gnu"]
 rustdoc-args = ["--cfg", "docsrs"]
 
@@ -522,6 +522,10 @@ inspector = ["window", "dep:egui", "dep:egui-wgpu", "dep:egui-winit"]
 # edit-mode code is in the build. The in-game inspector is the `inspector`
 # feature.
 editor = ["inspector", "dep:rfd"]
+# A game drawn inside another program's window (`ponko::embed`): the host
+# opens the GPU device, the game draws into a texture the host shows. For
+# editors and tools. Does nothing on the web.
+embed = ["window"]
 # Screen-reader support for the retained UI (`ctx.ui`): roles, names, values
 # and focus are given to the system's accessibility API, and its requests
 # (press, focus, set value) reach the UI. macOS (VoiceOver), Windows (UI

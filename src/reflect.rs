@@ -1134,6 +1134,59 @@ pub(crate) fn reflected_schemas(world: &World) -> (Vec<Value>, Vec<Value>) {
     (components, resources)
 }
 
+/// Every component and resource reflected in `world`, for a tool that edits
+/// saved scenes without the game's code: an object with `"components"` and
+/// `"resources"`, each a list of `{ "name", "schema", "default" }`.
+///
+/// `schema` is the type's JSON Schema, or `null` when it was reflected
+/// without one ([`WorldReflect::describe_component`] or
+/// `#[component(reflect)]` give it). `default` is what the component is as
+/// JSON when it is read from `{}`, or `null` when it can't be (a field
+/// without a serde default, or an asset that isn't loaded).
+///
+/// A game run with `PONKO_COMPONENTS=<file>` runs its setup without a
+/// window, writes this there and ends.
+///
+/// ```
+/// use ponko::prelude::*;
+/// #[derive(Component, serde::Serialize, serde::Deserialize)]
+/// #[serde(default)]
+/// struct Health { points: f32 }
+/// impl Default for Health {
+///     fn default() -> Self { Self { points: 100.0 } }
+/// }
+///
+/// let mut world = World::new();
+/// world.reflect::<Health>();
+/// let list = ponko::reflect::component_list(&mut world);
+/// assert_eq!(list["components"][0]["name"], "Health");
+/// assert_eq!(list["components"][0]["default"]["points"], 100.0);
+/// ```
+#[must_use]
+pub fn component_list(world: &mut World) -> Value {
+    #[derive(ponko_ecs::Component)]
+    struct Scratch;
+    let (mut components, mut resources) = reflected_schemas(world);
+    for item in components.iter_mut().chain(&mut resources) {
+        let schema = item["schema"].get("json_schema").cloned().unwrap_or(Value::Null);
+        item["schema"] = schema;
+        item["default"] = Value::Null;
+    }
+    for item in &mut components {
+        let Some(name) = item["name"].as_str().map(str::to_string) else {
+            continue;
+        };
+        let scratch = world.spawn((Scratch,));
+        if world.set_json(scratch, &name, json!({})).is_ok()
+            && let Ok(value) = world.get_json(scratch, &name)
+        {
+            item["default"] = json!(value);
+        }
+        world.despawn(scratch);
+    }
+    json!({ "format": "ponko-components", "version": 1, "components": components, "resources": resources })
+}
+
 fn find_resource(world: &World, name: &str) -> Result<ReflectedResource, ReflectError> {
     registry(world)
         .and_then(|r| {
