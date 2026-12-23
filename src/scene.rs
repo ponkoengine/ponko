@@ -865,6 +865,7 @@ pub(crate) fn relative_to(world: &ponko_ecs::World, part: Entity, root: Entity, 
 }
 
 /// The components that hang an entity off another one.
+#[cfg_attr(not(feature = "editor"), allow(dead_code))]
 pub(crate) const PARENT_LINKS: [&str; 4] = ["Attached", "Attached3D", "AttachToJoint", "SkinOf"];
 
 /// The entity that component `name` of `e` hangs it off, if it's one of

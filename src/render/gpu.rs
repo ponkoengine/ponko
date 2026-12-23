@@ -233,6 +233,10 @@ pub(crate) struct Renderer {
     /// display's refresh rate then neither caps nor stalls a benchmark.
     only_hidden: bool,
     hidden_target: Option<wgpu::Texture>,
+    /// An embedded game: `hidden_target` is sampled by the host, and may be
+    /// viewed in these formats.
+    #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
+    sampled_frame: Option<&'static [wgpu::TextureFormat]>,
     /// Offscreen frames still on the GPU, oldest first: no more than a
     /// window's swapchain would allow, so the CPU can't run ahead.
     hidden_in_flight: std::collections::VecDeque<wgpu::SubmissionIndex>,
@@ -624,11 +628,20 @@ impl Renderer {
         // With HDR output it can be read back (the GPU tests check what the
         // output pass wrote; the plain frame too, in tests, to compare
         // with); its format follows HDR switched on and off.
-        let usage = if self.hdr.pass.is_some() || cfg!(test) {
+        let mut usage = if self.hdr.pass.is_some() || cfg!(test) {
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC
         } else {
             wgpu::TextureUsages::RENDER_ATTACHMENT
         };
+        // An embedded game's frame is shown by its host (`embed.rs`).
+        #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
+        if self.sampled_frame.is_some() {
+            usage |= wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC;
+        }
+        #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
+        let view_formats = self.sampled_frame.unwrap_or(&[]);
+        #[cfg(not(all(feature = "embed", not(target_arch = "wasm32"))))]
+        let view_formats = &[];
         let fits = self
             .hidden_target
             .as_ref()
@@ -646,7 +659,7 @@ impl Renderer {
                 dimension: wgpu::TextureDimension::D2,
                 format,
                 usage,
-                view_formats: &[],
+                view_formats,
             }));
         }
         self.hidden_target
@@ -829,62 +842,7 @@ impl Renderer {
         if let Some(tier) = forced_tier {
             eprintln!("ponko: PONKO_GPU_TIER forces the {tier} GPU tier");
         }
-        let device_descriptor = |adapter: &wgpu::Adapter| -> wgpu::DeviceDescriptor<'static> {
-            #[cfg_attr(not(feature = "compressed-textures"), allow(unused_mut))]
-            // A first instance in indirect draws: an instance batch's cells are
-            // drawn together where the device has it (`gpu3d/instances.rs`).
-            let mut required_features = adapter.features()
-                & (wgpu::Features::TIMESTAMP_QUERY
-                    | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
-                    | wgpu::Features::INDIRECT_FIRST_INSTANCE
-                    // A pipeline cache saved between launches (Vulkan only).
-                    | wgpu::Features::PIPELINE_CACHE);
-            // Direct3D 12: pipelines of the engine's cached bytecode (`dx12_shaders`).
-            if adapter.get_info().backend == wgpu::Backend::Dx12 {
-                required_features |= adapter.features() & wgpu::Features::PASSTHROUGH_SHADERS;
-            }
-            // Block-compressed textures upload as they are where the GPU samples them.
-            #[cfg(feature = "compressed-textures")]
-            {
-                required_features |= adapter.features() & super::blocks::FEATURES;
-            }
-            wgpu::DeviceDescriptor {
-                label: Some("ponko device"),
-                required_features: forced_tier.map_or(required_features, |t| t.device_features(required_features)),
-                // The defaults ask for more than WebGL2 has; we need little.
-                required_limits: if let Some(tier) = forced_tier {
-                    // The tier's limits, but a surface as large as the window.
-                    tier.window_limits(wgpu::Limits {
-                        max_sampled_textures_per_shader_stage: adapter
-                            .limits()
-                            .max_sampled_textures_per_shader_stage
-                            .clamp(16, 24),
-                        ..wgpu::Limits::default()
-                    })
-                } else if cfg!(target_arch = "wasm32") {
-                    adapter.limits()
-                } else if let Some(tier) = super::GpuTier::of_backend(adapter.get_info().backend) {
-                    // Native OpenGL draws as WebGL2 does (see `of_backend`),
-                    // with a surface as large as the window.
-                    tier.window_limits(wgpu::Limits::default().or_worse_values_from(&adapter.limits()))
-                } else {
-                    // One more sampled texture than the default 16, where
-                    // the adapter has it: projected decals' images. No
-                    // limit better than the adapter's: the iOS simulator's
-                    // Metal device has 15 inter-stage variables, not 16
-                    // (the tier then follows the device's real limits).
-                    wgpu::Limits {
-                        max_sampled_textures_per_shader_stage: adapter
-                            .limits()
-                            .max_sampled_textures_per_shader_stage
-                            .clamp(16, 24),
-                        ..wgpu::Limits::default()
-                    }
-                    .or_worse_values_from(&adapter.limits())
-                },
-                ..Default::default()
-            }
-        };
+        let device_descriptor = |adapter: &wgpu::Adapter| device_descriptor(adapter, forced_tier);
 
         // In a browser: WebGPU where it works, else WebGL2 (`browser_gpu.rs`).
         #[cfg(target_arch = "wasm32")]
@@ -1366,6 +1324,76 @@ impl Renderer {
         renderer
     }
 
+    /// A renderer drawing every frame offscreen at `size` on a device the
+    /// host opened, into a texture the host may sample: an embedded game's.
+    #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
+    pub(crate) fn embedded(gpu: &crate::embed::Gpu, size: (u32, u32)) -> Self {
+        let info = gpu.adapter.get_info();
+        #[cfg(feature = "3d")]
+        let msaa_counts = msaa_counts(&gpu.adapter, &gpu.device);
+        #[cfg(feature = "3d")]
+        let msaa = msaa_counts.pick(4).unwrap_or(4);
+        #[cfg(not(feature = "3d"))]
+        let msaa = 4;
+        let capabilities = super::capabilities::of_device(&info, &gpu.device, (4, msaa));
+        let config = wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            color_space: wgpu::SurfaceColorSpace::Auto,
+            width: size.0,
+            height: size.1,
+            present_mode: wgpu::PresentMode::Fifo,
+            desired_maximum_frame_latency: 2,
+            alpha_mode: wgpu::CompositeAlphaMode::Auto,
+            view_formats: Vec::new(),
+        };
+        let views: &'static [wgpu::TextureFormat] = if gpu
+            .adapter
+            .get_downlevel_capabilities()
+            .flags
+            .contains(wgpu::DownlevelFlags::VIEW_FORMATS)
+        {
+            &[wgpu::TextureFormat::Rgba8Unorm]
+        } else {
+            &[]
+        };
+        let mut renderer = Self::from_device(
+            None,
+            (gpu.device.clone(), gpu.queue.clone()),
+            config,
+            capabilities,
+            views,
+            #[cfg(feature = "3d")]
+            Render3DSettings {
+                msaa,
+                requested_msaa: 4,
+                msaa_counts,
+                tiled: info.backend == wgpu::Backend::Metal,
+            },
+        );
+        renderer.sampled_frame = Some(views);
+        renderer.set_draw_hidden(true, true);
+        // One device, one lost-device callback: the one `Gpu::new` set.
+        renderer.loss = gpu.loss.clone();
+        #[cfg(windows)]
+        {
+            renderer.dx12_shaders = gpu.dx12_shaders.clone();
+        }
+        renderer
+    }
+
+    /// The format the host samples the frame in ([`crate::embed::Embedded::view`]).
+    #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
+    pub(crate) fn sampled_view_format(&self) -> Option<wgpu::TextureFormat> {
+        self.sampled_frame.and_then(|formats| formats.first().copied())
+    }
+
+    /// The offscreen frame, once one was drawn.
+    #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
+    pub(crate) fn frame_texture(&self) -> Option<&wgpu::Texture> {
+        self.hidden_target.as_ref()
+    }
+
     fn from_device(
         window_surface: Option<WindowSurface>,
         (device, queue): (wgpu::Device, wgpu::Queue),
@@ -1537,6 +1565,8 @@ impl Renderer {
             draw_hidden: false,
             only_hidden: false,
             hidden_target: None,
+            #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
+            sampled_frame: None,
             hidden_in_flight: std::collections::VecDeque::with_capacity(4),
             stats: RenderStats::default(),
             frame_pipelines: (0, 0.0),
@@ -5107,6 +5137,68 @@ impl MsaaCounts {
         }
         // Below it first, then 4, which always works.
         [8, 4, 2].into_iter().find(|&c| c < wanted && self.has(c)).or(Some(4))
+    }
+}
+
+/// What the engine asks of a device: the features and limits it draws with,
+/// where `adapter` has them. `forced_tier` opens it as a weaker GPU would be.
+pub(crate) fn device_descriptor(
+    adapter: &wgpu::Adapter,
+    forced_tier: Option<super::GpuTier>,
+) -> wgpu::DeviceDescriptor<'static> {
+    #[cfg_attr(not(feature = "compressed-textures"), allow(unused_mut))]
+    // A first instance in indirect draws: an instance batch's cells are
+    // drawn together where the device has it (`gpu3d/instances.rs`).
+    let mut required_features = adapter.features()
+        & (wgpu::Features::TIMESTAMP_QUERY
+            | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
+            | wgpu::Features::INDIRECT_FIRST_INSTANCE
+            // A pipeline cache saved between launches (Vulkan only).
+            | wgpu::Features::PIPELINE_CACHE);
+    // Direct3D 12: pipelines of the engine's cached bytecode (`dx12_shaders`).
+    if adapter.get_info().backend == wgpu::Backend::Dx12 {
+        required_features |= adapter.features() & wgpu::Features::PASSTHROUGH_SHADERS;
+    }
+    // Block-compressed textures upload as they are where the GPU samples them.
+    #[cfg(feature = "compressed-textures")]
+    {
+        required_features |= adapter.features() & super::blocks::FEATURES;
+    }
+    wgpu::DeviceDescriptor {
+        label: Some("ponko device"),
+        required_features: forced_tier.map_or(required_features, |t| t.device_features(required_features)),
+        // The defaults ask for more than WebGL2 has; we need little.
+        required_limits: if let Some(tier) = forced_tier {
+            // The tier's limits, but a surface as large as the window.
+            tier.window_limits(wgpu::Limits {
+                max_sampled_textures_per_shader_stage: adapter
+                    .limits()
+                    .max_sampled_textures_per_shader_stage
+                    .clamp(16, 24),
+                ..wgpu::Limits::default()
+            })
+        } else if cfg!(target_arch = "wasm32") {
+            adapter.limits()
+        } else if let Some(tier) = super::GpuTier::of_backend(adapter.get_info().backend) {
+            // Native OpenGL draws as WebGL2 does (see `of_backend`),
+            // with a surface as large as the window.
+            tier.window_limits(wgpu::Limits::default().or_worse_values_from(&adapter.limits()))
+        } else {
+            // One more sampled texture than the default 16, where
+            // the adapter has it: projected decals' images. No
+            // limit better than the adapter's: the iOS simulator's
+            // Metal device has 15 inter-stage variables, not 16
+            // (the tier then follows the device's real limits).
+            wgpu::Limits {
+                max_sampled_textures_per_shader_stage: adapter
+                    .limits()
+                    .max_sampled_textures_per_shader_stage
+                    .clamp(16, 24),
+                ..wgpu::Limits::default()
+            }
+            .or_worse_values_from(&adapter.limits())
+        },
+        ..Default::default()
     }
 }
 

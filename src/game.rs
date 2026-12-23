@@ -20,6 +20,8 @@ use glam::Vec2;
 use ponko_ecs::World;
 
 mod batch;
+#[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
+mod embed;
 mod plugin;
 #[cfg(feature = "window")]
 pub(crate) mod refresh_range;
@@ -645,8 +647,10 @@ impl RollbackRunner<'_> {
             };
         }
         let systems = &*self.systems;
-        ctx.events
-            .restore_state(&from.events, |reader| systems.iter().any(|s| s.id == reader));
+        ctx.events.restore_state(&from.events, |reader| {
+            let id = reader & !crate::events::BATCH_READER;
+            systems.iter().any(|s| s.id == id)
+        });
         ctx.set_sim_tick(from.tick);
     }
 }
@@ -809,6 +813,7 @@ fn run_one(s: &mut System, ctx: &mut Ctx, timing_index: usize) {
     let start = Instant::now();
     ctx.system_index = timing_index;
     ctx.events.reader = s.id;
+    ctx.events.run += 1;
     // Change filters in this system report what happened since it last ran.
     ctx.world.set_changes_since(s.changes_seen.in_world(&ctx.world));
     ctx.sync_services();
@@ -3913,6 +3918,10 @@ impl Game {
             return self.write_schema(std::path::Path::new(&out));
         }
         #[cfg(not(target_arch = "wasm32"))]
+        if let Some(out) = std::env::var_os(ENV_COMPONENTS).filter(|v| !v.is_empty()) {
+            return self.write_components(std::path::Path::new(&out));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(ticks) = smoke_ticks(std::env::var(ENV_SMOKE).ok().as_deref()) {
             let world = self.headless_frames(true).try_run_headless(ticks)?;
             eprintln!("ponko: smoke run passed: {ticks} ticks, {} entities", world.len());
@@ -3939,8 +3948,26 @@ impl Game {
 #[cfg(not(target_arch = "wasm32"))]
 const ENV_SCHEMA: &str = "PONKO_SCHEMA";
 
+/// `PONKO_COMPONENTS=<file>`: [`Game::run`] runs the setup headless, writes
+/// [`component_list`](crate::reflect::component_list) there and returns, so
+/// an editor knows the game's own components.
+#[cfg(not(target_arch = "wasm32"))]
+const ENV_COMPONENTS: &str = "PONKO_COMPONENTS";
+
 #[cfg(not(target_arch = "wasm32"))]
 impl Game {
+    /// The run of `PONKO_COMPONENTS`: setup only, no window.
+    fn write_components(self, out: &std::path::Path) -> Result<(), crate::error::Error> {
+        let mut world = self.try_run_headless(0)?;
+        let list = crate::reflect::component_list(&mut world);
+        std::fs::write(out, list.to_string()).map_err(|e| {
+            crate::error::Error::new(
+                crate::error::ErrorKind::Io,
+                format!("can't write the component list to {}: {e}", out.display()),
+            )
+        })
+    }
+
     /// The schema run of `PONKO_SCHEMA`: setup only, no window, then the
     /// schema of [`gltf_properties_schema`](crate::d3::gltf_properties_schema)
     /// written to `out`.

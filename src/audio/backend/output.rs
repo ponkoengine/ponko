@@ -311,6 +311,9 @@ impl Audio {
                 self.playing.remove(&id);
             } else {
                 self.virtualize(id);
+                if let Some(v) = self.playing.get_mut(&id) {
+                    v.forget_clock();
+                }
             }
         }
         // The old output goes first: a device can't always be open twice.

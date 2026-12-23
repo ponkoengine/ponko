@@ -301,7 +301,6 @@ impl ChunkedHandle {
 
     /// Seconds into the sound the mixer has played up to (where it
     /// started until the mixer first plays it).
-    #[cfg_attr(not(feature = "video"), allow(dead_code))]
     pub fn position(&self) -> f64 {
         f64::from_bits(self.shared.heard.load(Relaxed))
     }
