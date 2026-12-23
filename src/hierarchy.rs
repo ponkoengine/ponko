@@ -1869,6 +1869,57 @@ pub(crate) fn settle(world: &mut World) {
     update(world, Mode::Settle);
 }
 
+/// The bodies, and what hangs off them, that the last frame drew at a blend
+/// of two physics steps: a resource, so that saves of the world find it, and
+/// part of its snapshots.
+#[cfg(any(feature = "physics", feature = "physics3d"))]
+#[derive(Clone)]
+pub(crate) struct DrawnPoses<T>(pub(crate) Vec<Drawn<T>>);
+
+#[cfg(any(feature = "physics", feature = "physics3d"))]
+impl<T: Blended> DrawnPoses<T> {
+    /// Makes the notes part of `world`, without any.
+    pub(crate) fn install(world: &mut World) {
+        world.insert_resource(Self(Vec::new()));
+        world.snapshot_resource::<Self>();
+    }
+
+    /// Where the last tick put the entities that `world` holds at a blend.
+    pub(crate) fn stepped(world: &World) -> HashMap<Entity, T> {
+        let mut out = HashMap::new();
+        for d in world.get_resource::<Self>().iter().flat_map(|d| d.0.iter().rev()) {
+            if let Some(t) = world.get::<T>(d.entity) {
+                out.entry(d.entity).or_insert(*t).put_back(d);
+            }
+        }
+        out
+    }
+
+    /// Puts what a frame drew at a blend back at the last step's pose, but
+    /// for what was written since: before every tick, so that no simulation
+    /// system sees a blend.
+    pub(crate) fn undraw(world: &mut World) {
+        if world.get_resource::<Self>().is_none_or(|d| d.0.is_empty()) {
+            return;
+        }
+        world.resource_scope::<Self, _>(|world, drawn| {
+            // Last first: an entity noted twice ends where its first note says.
+            for d in drawn.0.drain(..).rev() {
+                if let Some(t) = world.get_mut::<T>(d.entity) {
+                    t.put_back(&d);
+                }
+            }
+        });
+    }
+
+    /// Drops the notes: a load replaced the entities they are about.
+    pub(crate) fn forget(world: &mut World) {
+        if let Some(drawn) = world.get_resource_mut::<Self>() {
+            drawn.0.clear();
+        }
+    }
+}
+
 /// A transform a frame drew at a blend of two physics steps: where the last
 /// tick put it, and where it was drawn.
 #[cfg(any(feature = "physics", feature = "physics3d"))]
@@ -1940,7 +1991,7 @@ impl Blended for T3 {
 }
 
 /// Places what hangs off `root` from the transform `at` a frame draws it at,
-/// and notes it in `out` for [`undraw`]. Only children that [`update`] has
+/// and notes it in `out` for [`DrawnPoses::undraw`]. Only children that [`update`] has
 /// placed before: a game that never does keeps them where it put them.
 #[cfg(any(feature = "physics", feature = "physics3d"))]
 pub(crate) fn draw_children_at<T: Blended>(world: &mut World, root: Entity, at: T, out: &mut Vec<Drawn<T>>) {
@@ -1976,21 +2027,12 @@ pub(crate) fn draw_children_at<T: Blended>(world: &mut World, root: Entity, at: 
     }
 }
 
-/// Puts what a frame drew at a blend back where the last tick had it, so no
-/// simulation step sees where it was drawn.
-#[cfg(any(feature = "physics", feature = "physics3d"))]
-pub(crate) fn undraw<T: Blended>(world: &mut World, drawn: &mut Vec<Drawn<T>>) {
-    // Last first: an entity noted twice ends where its first note says.
-    for d in drawn.drain(..).rev() {
-        if let Some(t) = world.get_mut::<T>(d.entity) {
-            t.put_back(&d);
-        }
-    }
-}
-
 /// Moves the notes with the world, for [`origin::shift`](crate::origin::shift).
 #[cfg(feature = "physics3d")]
-pub(crate) fn shift_drawn(drawn: &mut [Drawn<T3>], delta: glam::Vec3) {
+pub(crate) fn shift_drawn(world: &mut World, delta: glam::Vec3) {
+    let Some(DrawnPoses(drawn)) = world.get_resource_mut::<DrawnPoses<T3>>() else {
+        return;
+    };
     for d in drawn {
         d.stepped.position -= delta;
         d.drawn.position -= delta;

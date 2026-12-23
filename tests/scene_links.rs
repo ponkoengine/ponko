@@ -64,13 +64,16 @@ fn level(prefab: &str) -> String {
   "version": 1,
   "editor": {{ "folders": ["beach"] }},
   "entities": [
-    {{ "entity": 30, "components": {{ "Crab": {{ "legs": 2, "speed": 0.1 }}, "Transform2D": {{ "position": [1.0, 2.0] }} }} }},
+    {{ "entity": 30, "components": {{ "Crab": {{ "legs": 2, "speed": 0.1 }}, "Shadow": 0.1 }} }},
     {{
       "entity": 12,
       "prefab": "{prefab}",
       "components": {{ "Crab": {{ "speed": 6.0 }}, "Transform2D": {{ "position": [320.0, 64.0] }} }},
       "editor": {{ "folder": 0 }},
-      "parts": {{ "2": {{ "components": {{ "Claw": "big" }}, "remove": ["Shadow"] }}, "3": {{ "gone": true }} }},
+      "parts": {{
+        "2": {{ "components": {{ "Claw": "big" }}, "remove": ["Shadow"] }},
+        "3": {{ "gone": true }}
+      }},
       "remove": ["Shadow"]
     }},
     {{
@@ -124,25 +127,6 @@ fn a_level_saves_back_byte_for_byte_and_changes_only_what_changed() {
     let moved = file.read();
     let lines = text.lines().zip(moved.lines()).filter(|(a, b)| a != b).count();
     assert_eq!((lines, moved.lines().count()), (1, text.lines().count()), "{moved}");
-}
-
-#[test]
-fn a_deleted_entity_that_comes_back_leaves_no_trace() {
-    let prefab = TempAsset::with_contents("test-links-undo-crab.json", &crab().to_string());
-    let text = level(prefab.name());
-    let file = TempAsset::with_contents("test-links-undo.json", &text);
-    game().run_headless_with(0, |ctx| {
-        load(ctx, &file);
-        let e = Entity::from_bits(30);
-        let was = ctx.world.entity_json(e).unwrap();
-        ctx.world.despawn(e);
-        ctx.world.spawn_at(e, (Transform2D::default(),));
-        for (name, value) in was.as_object().unwrap() {
-            ctx.world.set_json(e, name, value.clone()).unwrap();
-        }
-        ctx.save_scene(file.name()).unwrap();
-        assert_eq!(file.read(), text);
-    });
 }
 
 #[test]
@@ -304,6 +288,8 @@ fn hot_reload_updates_the_instances_of_a_running_game() {
     let mut world = game()
         .hot_reload(true)
         .headless_frames(true)
+        // Files are looked at a few times a second, by the clock.
+        .system(|_: &mut Ctx| std::thread::sleep(std::time::Duration::from_millis(20)))
         .run_headless_with(60, |ctx| {
             let e = ctx.spawn_prefab(&name, vec2(40.0, 0.0)).unwrap();
             ctx.world.get_mut::<Crab>(e).unwrap().speed = 8.0; // the game's own doing
@@ -314,13 +300,9 @@ fn hot_reload_updates_the_instances_of_a_running_game() {
             prefab.write(&changed.to_string());
         });
     let root = root.unwrap();
-    let reloaded = world.get::<Crab>(root).unwrap().legs == 100;
-    // Frames are checked against the wall clock: a fast run may end first.
-    if reloaded {
-        assert_eq!(world.get::<Crab>(root).unwrap().speed, 8.0);
-        assert!(claw(&mut world, root, "better").is_some());
-        assert_eq!(world.get::<Transform2D>(root).unwrap().position, vec2(40.0, 0.0));
-    }
+    assert_eq!(world.get::<Crab>(root), Some(&Crab { speed: 8.0, legs: 100 }));
+    assert!(claw(&mut world, root, "better").is_some());
+    assert_eq!(world.get::<Transform2D>(root).unwrap().position, vec2(40.0, 0.0));
 }
 
 #[test]

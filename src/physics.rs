@@ -8,7 +8,6 @@
 
 #![deny(missing_docs)]
 
-use std::collections::HashMap;
 use std::f32::consts::TAU;
 use std::sync::mpsc;
 
@@ -17,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::collision::{BodyKind, CollisionStarted, CollisionStopped};
 use crate::d2::Transform as Transform2D;
-use crate::hierarchy::{self, Blended as _, Drawn};
+use crate::hierarchy::{self, Drawn};
 use crate::physics_links::LinkTable;
 use crate::{ctx::Ctx, events::Events};
 use glam::Vec2;
@@ -943,7 +942,7 @@ fn collider_of(c: Collider, e: Entity) -> rp::Collider {
 pub(crate) fn start(ctx: &mut Ctx, gravity: Vec2) {
     use crate::reflect::WorldReflect;
     ctx.physics = Physics::new(gravity);
-    ctx.world.insert_resource(Drawn2D::default());
+    Drawn2D::install(&mut ctx.world);
     ctx.world.reflect::<RigidBody>();
     ctx.world.reflect::<Collider>();
     ctx.world.reflect::<Velocity>();
@@ -1039,34 +1038,8 @@ fn step(physics: &mut Physics, world: &mut World, events: &mut Events, dt: f32) 
     physics.dropped.clear();
 }
 
-/// The bodies, and what hangs off them, that the last frame drew at a blend
-/// of two steps: a resource, so that saves of the world find it.
-#[derive(Clone, Default)]
-pub(crate) struct Drawn2D(Vec<Drawn<Transform2D>>);
-
-impl Drawn2D {
-    /// Where the last tick put the entities that `world` holds at a blend.
-    pub(crate) fn stepped(world: &World) -> HashMap<Entity, Transform2D> {
-        let mut out = HashMap::new();
-        let Some(Drawn2D(drawn)) = world.get_resource::<Drawn2D>() else {
-            return out;
-        };
-        for d in drawn.iter().rev() {
-            if let Some(t) = world.get::<Transform2D>(d.entity) {
-                out.entry(d.entity).or_insert(*t).put_back(d);
-            }
-        }
-        out
-    }
-}
-
-/// Puts the transforms a frame drew at a blend back at the last step's pose:
-/// before every tick, so that no simulation system sees a blend.
-pub(crate) fn undraw(world: &mut World) {
-    if world.get_resource::<Drawn2D>().is_some_and(|d| !d.0.is_empty()) {
-        world.resource_scope::<Drawn2D, _>(|world, d| hierarchy::undraw(world, &mut d.0));
-    }
-}
+/// What the last frame drew at a blend of two steps.
+pub(crate) type Drawn2D = hierarchy::DrawnPoses<Transform2D>;
 
 /// Draws moving 2D bodies smoothly: from here to the next simulation tick,
 /// the [`d2::Transform`](crate::d2::Transform) of each moving body is a blend
@@ -1078,9 +1051,10 @@ pub(crate) fn undraw(world: &mut World) {
 ///
 /// The blend is only for frames: before each tick every transform is back at
 /// the pose of the last step, so simulation systems see exact steps, and so
-/// do world saves, also one made in a frame system. A transform you set (a
+/// do world saves, also one made in a frame system. A position you set (a
 /// teleport) isn't blended; move a kinematic body by its [`Velocity`] to have
-/// it drawn smoothly. While [`set_paused`](Physics::set_paused) holds the
+/// it drawn smoothly. A rotation you set is drawn as you set it, and the body
+/// still moves smoothly. While [`set_paused`](Physics::set_paused) holds the
 /// step, bodies are drawn where the last step left them. Does nothing in
 /// headless runs, where frames and ticks line up.
 ///
@@ -1098,34 +1072,48 @@ pub fn interpolate_physics(ctx: &mut Ctx) {
         return;
     }
     let world = &mut ctx.world;
-    undraw(world);
+    Drawn2D::undraw(world);
     let alpha = ctx.time.fixed_alpha();
     if ctx.physics.paused || !(0.0..1.0).contains(&alpha) || ctx.physics.links.is_empty() {
         return;
     }
     if world.get_resource::<Drawn2D>().is_none() {
         // The world was replaced since the game started.
-        world.insert_resource(Drawn2D::default());
+        Drawn2D::install(world);
     }
     let links = &ctx.physics.links;
-    world.resource_scope::<Drawn2D, _>(|world, Drawn2D(drawn)| {
+    world.resource_scope::<Drawn2D, _>(|world, hierarchy::DrawnPoses(drawn)| {
         for (entity, link) in links.pairs() {
             let (stepped, (position, rotation)) = (link.transform, link.prev);
+            if link.rigid.kind == BodyKind::Fixed {
+                continue;
+            }
             if (position, rotation) == (stepped.position, stepped.rotation) {
+                // It stands still. What hangs off it still follows a turn
+                // you gave it since.
+                if let Some(&t) = world.get::<Transform2D>(entity)
+                    && t.position == stepped.position
+                    && t.rotation != stepped.rotation
+                {
+                    hierarchy::draw_children_at(world, entity, t, drawn);
+                }
                 continue;
             }
             let Some(t) = world.get_mut::<Transform2D>(entity) else {
                 continue;
             };
-            if (t.position, t.rotation) != (stepped.position, stepped.rotation) {
+            if t.position != stepped.position {
                 continue; // you moved it since: a teleport at the next step
             }
             let was = *t;
             t.position = position.lerp(stepped.position, alpha);
-            // The short way round.
-            let turn = stepped.rotation - rotation;
-            let turn = turn - TAU * (turn / TAU).round();
-            t.rotation = rotation + turn * alpha;
+            // A rotation you wrote since is drawn as it is.
+            if t.rotation == stepped.rotation {
+                // The short way round.
+                let turn = stepped.rotation - rotation;
+                let turn = turn - TAU * (turn / TAU).round();
+                t.rotation = rotation + turn * alpha;
+            }
             let now = *t;
             drawn.push(Drawn {
                 entity,
@@ -1231,10 +1219,20 @@ fn write_back(physics: &mut Physics, world: &mut World) {
             if link.rigid.kind == BodyKind::Fixed {
                 return;
             }
-            // A sleeping body hasn't moved since it fell asleep.
-            let Some(body) = physics.world.bodies.get(link.body).filter(|b| !b.is_sleeping()) else {
+            let Some(body) = physics.world.bodies.get(link.body) else {
                 return;
             };
+            // A sleeping body hasn't moved since it fell asleep: it only
+            // needs its speed cleared, once.
+            if body.is_sleeping() {
+                if link.velocity != Velocity::default() {
+                    link.velocity = Velocity::default();
+                    if let Some(velocity) = velocity {
+                        *velocity = link.velocity;
+                    }
+                }
+                return;
+            }
             t.position = from_rp(body.translation());
             t.rotation = body.rotation().angle();
             link.transform = *t;
@@ -1310,6 +1308,35 @@ mod tests {
             .collect()
     }
 
+    /// A body too slow to see falls asleep, and then its speed reads zero;
+    /// a new one wakes it.
+    #[test]
+    fn a_sleeping_body_has_no_velocity_and_setting_one_wakes_it() {
+        let mut world = World::new();
+        let mut physics = Physics::new(Vec2::ZERO);
+        let ball = world.spawn((
+            Transform2D::default(),
+            Velocity::linear(vec2(0.1, 0.0)),
+            RigidBody::dynamic(),
+            Collider::circle(5.0),
+        ));
+        let mut events = Events::default();
+        for _ in 0..180 {
+            step(&mut physics, &mut world, &mut events, DT);
+        }
+        let asleep = |physics: &Physics| {
+            let body = physics.links.get(ball).unwrap().body;
+            physics.world.bodies[body].is_sleeping()
+        };
+        assert!(asleep(&physics));
+        assert_eq!(world.get::<Velocity>(ball), Some(&Velocity::default()));
+        let at = world.get::<Transform2D>(ball).unwrap().position.x;
+        world.get_mut::<Velocity>(ball).unwrap().linear.x = 60.0;
+        step(&mut physics, &mut world, &mut events, DT);
+        assert!(!asleep(&physics));
+        assert!(world.get::<Transform2D>(ball).unwrap().position.x > at + 0.5);
+    }
+
     /// Frames between two steps draw a body, what hangs off it and the camera
     /// that follows it at the blend; ticks and saves have the exact steps.
     #[test]
@@ -1330,7 +1357,7 @@ mod tests {
         let hat = crate::attach::Attached::to(ball).offset(Vec2::NEG_Y);
         let hat = ctx.world.spawn((Transform2D::default(), hat));
         let tick = |ctx: &mut Ctx| {
-            undraw(&mut ctx.world);
+            Drawn2D::undraw(&mut ctx.world);
             ctx.set_in_sim(true);
             step_physics(ctx);
             ctx.set_in_sim(false);
@@ -1359,8 +1386,15 @@ mod tests {
         crate::systems::update_camera_rigs(&mut ctx);
         let on_screen = ctx.camera.visible_rect().center().x;
         assert!((on_screen - x(&ctx, ball)).abs() < 1e-3, "followed where it is drawn");
-        undraw(&mut ctx.world);
+        Drawn2D::undraw(&mut ctx.world);
         assert_eq!((x(&ctx, ball), x(&ctx, hat)), (exact, exact));
+        // Turned by the game each frame, it still moves smoothly.
+        for (alpha, angle) in [(0.5, 1.0), (0.75, 2.0)] {
+            ctx.world.get_mut::<Transform2D>(ball).unwrap().rotation = angle;
+            frame(&mut ctx, alpha);
+            assert!((x(&ctx, ball) - (exact - 10.0 * (1.0 - alpha))).abs() < 1e-3);
+            assert_eq!(ctx.world.get::<Transform2D>(ball).unwrap().rotation, angle);
+        }
         // A teleport is where you put it, at once.
         ctx.world.get_mut::<Transform2D>(ball).unwrap().position.x = 900.0;
         ctx.world.insert(ball, Velocity::default());

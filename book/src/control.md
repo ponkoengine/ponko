@@ -191,7 +191,7 @@ headless game waits for requests and runs only the ticks you step.
 | `capabilities` | | what this instance can do ([details](#capabilities)) |
 | `info` | | pid, headless, tick, sim time, paused, speed, fps, entity count, render stats (sprites, draw calls, CPU and GPU ms) |
 | `world.summary` | | entity count, reflected components and resources, archetypes and sizes |
-| `entities.list` | `with?`, `where?`, `limit?` (100), `offset?` | entities with reflected components as JSON, names of the others |
+| `entities.list` | `with?`, `where?`, `limit?` (100), `offset?` | entities with reflected components as JSON, names of the others; `left_out` ([below](#questions-about-many-entities)) |
 | `entities.stats` | `fields?`, `with?`, `where?` | `{entities, fields: {path: {count, min, max, mean} or {count, values}}}` (see below) |
 | `entity.get` | `entity` | `{component: value}` |
 | `entity.spawn` | `components` | `{entity}` |
@@ -428,7 +428,14 @@ and `where` (`{"entities": 5, "fields": {}}`).
 
 `where` takes conditions on field paths with `==`, `!=`, `<`, `<=`, `>`,
 `>=` and a JSON value (a bare word is a string: `Unit.team == Red`). It
-filters `entities.list` too. On the battle demo, stats over 1M units take
+filters `entities.list` too.
+
+A `Model` or `Sprite` whose mesh or texture the game made in code has no
+JSON, as there is no file to name. An entity with one is left out when
+`fields` or `where` name that component, and both answers then say so:
+`"left_out": [{"component": "Model", "entities": 12, "why": "..."}]`.
+
+On the battle demo, stats over 1M units take
 about 0.3 s (release); the game is paused for that long.
 
 ## Logs

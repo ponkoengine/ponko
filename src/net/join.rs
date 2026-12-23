@@ -31,6 +31,7 @@ use std::time::Duration;
 
 use ponko_ecs::World;
 
+use crate::error::Error;
 use crate::jobs::Job;
 use crate::perf::Instant;
 use crate::reflect::{SaveFormat, WorldCapture, WorldHashParts};
@@ -55,7 +56,7 @@ use crate::reflect::{SaveFormat, WorldCapture, WorldHashParts};
 ///     fn capture(&mut self, _world: &World, out: &mut Vec<u8>) {
 ///         out.extend_from_slice(&self.0.lock().unwrap());
 ///     }
-///     fn restore(&mut self, _world: &mut World, bytes: &[u8]) -> Result<(), String> {
+///     fn restore(&mut self, _world: &mut World, bytes: &[u8]) -> Result<(), Error> {
 ///         *self.0.lock().unwrap() = bytes.to_vec();
 ///         Ok(())
 ///     }
@@ -78,7 +79,7 @@ pub trait JoinState: Send + 'static {
     /// # Errors
     ///
     /// Whatever the game finds wrong with `bytes`.
-    fn restore(&mut self, world: &mut World, bytes: &[u8]) -> Result<(), String>;
+    fn restore(&mut self, world: &mut World, bytes: &[u8]) -> Result<(), Error>;
 }
 
 /// How a join went, on the joiner and on the host that captured the state
@@ -375,7 +376,7 @@ pub(crate) fn load(
     game: Option<&mut dyn JoinState>,
 ) -> Result<(), String> {
     match (&arrival.payload, game) {
-        (Payload::Game(bytes), Some(game)) => game.restore(&mut ctx.world, bytes),
+        (Payload::Game(bytes), Some(game)) => Ok(game.restore(&mut ctx.world, bytes)?),
         (Payload::Game(_), None) => Err("the host sent a game's own state (Net::join_state), \
                                          but this peer has no JoinState: give every peer the same one"
             .into()),
@@ -401,7 +402,7 @@ pub(crate) fn load(
 #[cfg(test)]
 pub(super) fn load_world(world: &mut World, arrival: &Arrival, game: Option<&mut dyn JoinState>) -> Result<(), String> {
     match (&arrival.payload, game) {
-        (Payload::Game(bytes), Some(game)) => game.restore(world, bytes),
+        (Payload::Game(bytes), Some(game)) => Ok(game.restore(world, bytes)?),
         (Payload::World { save, arrangement }, None) => {
             use crate::reflect::WorldReflect;
             let save = SaveFormat::decode(save).map_err(|e| e.to_string())?;

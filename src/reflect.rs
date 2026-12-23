@@ -28,7 +28,7 @@ mod animation;
 mod builtin_schemas;
 mod capture;
 mod derived;
-mod floats;
+pub(crate) mod floats;
 mod hash;
 mod migrate;
 mod particles;
@@ -40,7 +40,7 @@ pub(crate) use animation::reflect_animation;
 pub use capture::WorldCapture;
 pub(crate) use capture::scratch;
 #[doc(hidden)]
-pub use derived::__derive;
+pub use derived::__derive_reflect;
 pub(crate) use derived::{default_name, name_of, reflect_derived, report_clashes};
 use floats::{f32_json, f64_json, from_json, json_f32, json_f64, read_json};
 pub(crate) use floats::{to_json, with_short_floats};
@@ -105,6 +105,15 @@ pub enum ReflectError {
         /// The component's reflected name.
         component: String,
     },
+    /// The entity has the component, but it shows a mesh, texture or material
+    /// that was made in code: there is no file to name, so it has no JSON
+    /// (and saves leave it out).
+    MadeInCode {
+        /// The entity.
+        entity: Entity,
+        /// The component's reflected name.
+        component: String,
+    },
     /// The JSON doesn't fit the component type, or the value can't be written as JSON.
     BadValue {
         /// The component's reflected name.
@@ -152,6 +161,9 @@ pub enum ReflectError {
     },
 }
 
+/// Why a component of [`ReflectError::MadeInCode`] can't be written.
+pub(crate) const MADE_IN_CODE: &str = "its mesh, texture or material was made in code, so there is no file to name";
+
 impl fmt::Display for ReflectError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -180,6 +192,11 @@ impl fmt::Display for ReflectError {
             Self::MissingComponent { entity, component } => {
                 write!(f, "entity {} has no `{component}`", entity.to_bits())
             }
+            Self::MadeInCode { entity, component } => write!(
+                f,
+                "the `{component}` of entity {} has no JSON: {MADE_IN_CODE}",
+                entity.to_bits()
+            ),
             // `<save>` and `<world>` stand for the file as a whole: no component to name.
             Self::BadValue { component, message } if component.starts_with('<') => write!(f, "{message}"),
             Self::BadValue { component, message } => write!(f, "bad value for `{component}`: {message}"),
@@ -259,6 +276,15 @@ pub(crate) struct WorldLoads(pub(crate) u64);
 /// The [`WorldLoads`] count of `world` (0 if it was never loaded into).
 pub(crate) fn world_loads(world: &World) -> u64 {
     world.get_resource::<WorldLoads>().map_or(0, |l| l.0)
+}
+
+/// Whether the entities kept from earlier calls with this `seen` are gone,
+/// their ids perhaps given to others: a load replaced the world's entities,
+/// or `world` is another one. `false` on the first call.
+#[cfg(feature = "3d")]
+pub(crate) fn entities_replaced(world: &World, seen: &mut Option<(u64, u64)>) -> bool {
+    let now = (world.id(), world_loads(world));
+    seen.replace(now).is_some_and(|seen| seen != now)
 }
 
 /// Leaves its entity out of world saves: [`WorldReflect::save`] skips
@@ -1636,22 +1662,21 @@ pub(crate) fn save_of(
     }
     // Each entity's JSON on its own. The text is the same on any number of
     // threads.
-    // In a frame, 2D bodies are held where they're drawn: a save has the
+    // In a frame, moving bodies are held where they're drawn: a save has the
     // pose of the last step.
     #[cfg(feature = "physics")]
-    let stepped = crate::physics::Drawn2D::stepped(world);
+    let stepped2d = crate::physics::Drawn2D::stepped(world);
+    #[cfg(feature = "physics3d")]
+    let stepped3d = crate::physics3d_impl::Drawn3D::stepped(world);
     // The first refusal by entity id, whichever thread meets it.
     let refused: Mutex<Option<(u64, ReflectError)>> = Mutex::new(None);
     let one = |&e: &Entity| match world.entity_json(e) {
-        #[cfg_attr(not(feature = "physics"), allow(unused_mut))]
+        #[cfg_attr(not(any(feature = "physics", feature = "physics3d")), allow(unused_mut))]
         Ok(Value::Object(mut components)) if !components.is_empty() => {
             #[cfg(feature = "physics")]
-            if let Some(t) = stepped.get(&e)
-                && let Some(saved) = components.get_mut("Transform2D")
-                && let Ok(t) = to_json(t)
-            {
-                *saved = t;
-            }
+            save_stepped(&mut components, "Transform2D", stepped2d.get(&e));
+            #[cfg(feature = "physics3d")]
+            save_stepped(&mut components, "Transform3D", stepped3d.get(&e));
             Some(serde_json::json!({ "entity": e.to_bits(), "components": components }))
         }
         Ok(_) => None,
@@ -1691,6 +1716,18 @@ pub(crate) fn save_of(
         save[migrate::GAME_VERSION] = version.into();
     }
     Ok(save)
+}
+
+/// Puts the pose of the last step into an entity's JSON, if a frame drew it
+/// at another one.
+#[cfg(any(feature = "physics", feature = "physics3d"))]
+fn save_stepped<T: serde::Serialize>(components: &mut serde_json::Map<String, Value>, name: &str, stepped: Option<&T>) {
+    if let Some(t) = stepped
+        && let Some(saved) = components.get_mut(name)
+        && let Ok(t) = to_json(t)
+    {
+        *saved = t;
+    }
 }
 
 /// Where [`save_of`] turns entities into JSON.
@@ -1847,6 +1884,10 @@ impl WorldReflect for World {
         }
         match (c.get)(self, e) {
             Some(v) => v.map_err(not_saveable(Some(e), name)),
+            None if has_component(self, e, &c.type_name) => Err(ReflectError::MadeInCode {
+                entity: e,
+                component: name.to_string(),
+            }),
             None => Err(ReflectError::MissingComponent {
                 entity: e,
                 component: name.to_string(),
@@ -2146,6 +2187,10 @@ impl WorldReflect for World {
         // never keep them.
         let loads = world_loads(self) + 1;
         self.insert_resource(WorldLoads(loads));
+        #[cfg(feature = "physics")]
+        crate::physics::Drawn2D::forget(self);
+        #[cfg(feature = "physics3d")]
+        crate::physics3d_impl::Drawn3D::forget(self);
         let apply = || {
             for (e, parts) in plan {
                 let mut parts = parts.into_iter();
@@ -2330,6 +2375,15 @@ impl Default for SpriteJson {
             flip_y: false,
         }
     }
+}
+
+/// Whether `e` has the component with this full type name, whatever its
+/// reflected getter says of it.
+fn has_component(world: &World, e: Entity, type_name: &str) -> bool {
+    let world = world.raw_ref();
+    world
+        .component_by_name(type_name)
+        .is_some_and(|id| world.get_dynamic(e, id).is_some())
 }
 
 /// `None` for a texture made in code: it has no file to name, so the sprite

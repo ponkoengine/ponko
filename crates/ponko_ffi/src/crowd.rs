@@ -55,7 +55,7 @@ pub struct PonkoCrowdLevel {
     pub max_distance: f32,
     /// Drawn in the main camera and target cameras.
     pub camera: bool,
-    /// Casts shadows (also needs `PonkoCrowdOptions::cast_shadows`).
+    /// Casts shadows (also needs `PonkoCrowdDesc::cast_shadows`).
     pub shadows: bool,
     /// Joints moving each corner, 1 to 4: the strongest ones.
     pub influences: u8,
@@ -84,15 +84,6 @@ pub struct PonkoCrowdInstance {
     /// How fast both clips play on until the next update: 1 for their own
     /// pace, 0 to hold (-127 to 127, kept to 1/256).
     pub speed: f32,
-}
-
-/// Settings for a crowd (Rust `CrowdOptions`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct PonkoCrowdOptions {
-    /// Casts sun, point-light and spot-light shadows from the levels that
-    /// cast them.
-    pub cast_shadows: bool,
 }
 
 fn skeleton(c: &ponko::prelude::Ctx, bits: u64) -> Result<&Skeleton, crate::Failure> {
@@ -258,48 +249,6 @@ pub unsafe extern "C" fn ponko_crowd_animation_clip(
     })
 }
 
-/// Makes a crowd of `count` characters drawn by `levels` (Rust
-/// `Graphics::try_create_crowd`). A level whose mesh is freed, from
-/// another game or not skinned, a bad distance band or influence count,
-/// or a character the engine rejects is an invalid argument.
-/// # Safety
-/// `ctx` null or live; `animation` live; `levels` holds `level_count`
-/// entries and a non-null `instances` `count`; output writable.
-/// ```
-/// let o = ponko_ffi::PonkoCrowdOptions { cast_shadows: true };
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_create_crowd(std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), 0, std::ptr::null(), 0, o, std::ptr::null_mut()) } as u32, 1);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_create_crowd_ex")]
-#[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ponko_ctx_create_crowd(
-    ctx: *mut PonkoCtx,
-    animation: *const PonkoCrowdAnimation,
-    levels: *const PonkoCrowdLevel,
-    level_count: usize,
-    instances: *const PonkoCrowdInstance,
-    count: usize,
-    options: PonkoCrowdOptions,
-    output: *mut PonkoCrowd,
-) -> PonkoStatus {
-    // SAFETY: forwarded caller contract.
-    boundary(|| unsafe {
-        ctx_access(ctx, |c| {
-            if output.is_null() {
-                return Err(invalid("output is null"));
-            }
-            let Some(animation) = animation.as_ref() else {
-                return Err(invalid("animation is null"));
-            };
-            if levels.is_null() || level_count == 0 || level_count > ponko::render::MAX_CROWD_LEVELS {
-                return Err(invalid("give 1 to 8 crowd levels"));
-            }
-            let levels = levels_from_c(levels, std::ptr::null(), level_count);
-            create(c, animation, &levels, instances, count, options.cast_shadows, output)
-        })
-    })
-}
-
 /// The levels behind `levels`, each with its fade from `fades` (null: none).
 ///
 /// # Safety
@@ -357,7 +306,7 @@ pub const PONKO_CROWD_DESC_VERSION: u32 = 1;
 /// and `version`, fill it (`ponko_crowd_desc_defaults` clears the rest),
 /// and make the crowd with `ponko_ctx_create_crowd_ex`.
 ///
-/// Version 1 adds to `ponko_ctx_create_crowd`'s arguments `fades`: per
+/// Version 1 adds to `ponko_ctx_create_crowd_ex`'s arguments `fades`: per
 /// level, how far before its `max_distance` it crossfades into the next
 /// level (Rust `CrowdLevel::fade`), so characters don't pop from one mesh
 /// to the next. `PonkoCrowdLevel` keeps its layout.
@@ -420,8 +369,8 @@ pub extern "C" fn ponko_crowd_desc_defaults() -> PonkoCrowdDesc {
     }
 }
 
-/// Makes a crowd from `desc` (Rust `Graphics::try_create_crowd`):
-/// `ponko_ctx_create_crowd` with the levels' crossfades. A bad header, a
+/// Makes a crowd from `desc` (Rust `Graphics::try_create_crowd`), its
+/// characters drawn by the levels, which can crossfade. A bad header, a
 /// level whose mesh is freed, from another game or not skinned, a bad
 /// distance band, fade or influence count, or a character the engine
 /// rejects is an invalid argument.

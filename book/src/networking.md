@@ -179,7 +179,7 @@ reported, as before.
 # use ponko::net::{Net, StateSections};
 # use ponko::prelude::*;
 # struct Economy { hash: u64 }
-# fn main() -> std::io::Result<()> {
+# fn main() -> Result<(), ponko::prelude::Error> {
 let host = Net::host("0.0.0.0:7777", 8)?
     .start_with(1)
     .state_hash(|world: &World, sections: &mut StateSections| {
@@ -237,9 +237,9 @@ Desyncs still name the game's sections that differ.
 # struct EconomyState;
 # impl JoinState for EconomyState {
 #     fn capture(&mut self, _: &World, _: &mut Vec<u8>) {}
-#     fn restore(&mut self, _: &mut World, _: &[u8]) -> Result<(), String> { Ok(()) }
+#     fn restore(&mut self, _: &mut World, _: &[u8]) -> Result<(), Error> { Ok(()) }
 # }
-# fn main() -> std::io::Result<()> {
+# fn main() -> Result<(), ponko::prelude::Error> {
 let host = Net::host("0.0.0.0:7777", 8)?
     .state_hash(|world: &World, sections: &mut StateSections| {
         sections.hash("economy", world.resource::<Economy>().hash);
@@ -283,7 +283,7 @@ way as one that is starting: `Net::join(address)`.
 
 ```rust
 # use ponko::net::Net;
-# fn main() -> std::io::Result<()> {
+# fn main() -> Result<(), ponko::prelude::Error> {
 // Runs at once; up to seven more players drop in and out.
 let host = Net::host("0.0.0.0:7777", 8)?.start_with(1);
 # let _ = host;
@@ -445,7 +445,7 @@ server, decides what goes into each tick:
 
 ```rust
 use ponko::net::{Net, ServeOptions};
-# fn main() -> std::io::Result<()> {
+# fn main() -> Result<(), ponko::prelude::Error> {
 // A dedicated server for 64 players, which drops a client 10 s behind.
 let options = ServeOptions::default()
     .with_dedicated(true)
@@ -501,7 +501,7 @@ differs from the server's is refused, as in a classic session.
 use ponko::net::{Net, ServeOptions, StateSections};
 # use ponko::prelude::*;
 # struct Economy { hash: u64 }
-# fn main() -> std::io::Result<()> {
+# fn main() -> Result<(), ponko::prelude::Error> {
 let options = ServeOptions::default().with_dedicated(true).with_max_players(64);
 let server = Net::serve("0.0.0.0:7777", options)?
     .checksum_every(60)
@@ -530,14 +530,14 @@ same packets and delay.
 
 `ctx.net.input_limit()` is the limit (the server's, once a client is
 welcomed). `set_input` panics over it; `try_set_input_bytes` returns an
-error instead, and also says `WouldBlock` while the player's earlier large
+error instead, and also says `ErrorKind::Limit` while the player's earlier large
 commands still wait for the server, so a game can keep a command until it
 goes out:
 
 ```rust
 use ponko::net::{Net, ServeOptions};
 # use ponko::prelude::*;
-# fn main() -> std::io::Result<()> {
+# fn main() -> Result<(), ponko::prelude::Error> {
 let options = ServeOptions::default().with_max_input_bytes(128 * 1024);
 let server = Net::serve("0.0.0.0:7777", options)?;
 # let _ = server;
@@ -549,7 +549,7 @@ fn send_command(ctx: &mut Ctx, command: &mut Option<Vec<u8>>) {
     let Some(bytes) = command.as_deref() else { return };
     match ctx.net.try_set_input_bytes(bytes) {
         Ok(()) => *command = None,
-        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+        Err(e) if e.kind() == ErrorKind::Limit => {}
         Err(e) => {
             // Over ctx.net.input_limit(): split it in the game, or refuse it.
             eprintln!("{e}");
@@ -562,7 +562,7 @@ fn send_command(ctx: &mut Ctx, command: &mut Option<Vec<u8>>) {
 A player's large commands run one after another, in the order sent, and
 the server lets a tick larger than a packet out only once every client
 has the previous one: a player who sends large commands faster than the
-slowest client downloads them waits (`WouldBlock`), not the session.
+slowest client downloads them waits (`ErrorKind::Limit`), not the session.
 Limits hold against a hostile client: the server keeps at most
 `max_input_bytes` of partial and queued large commands per client, drops
 parts for transfers it doesn't know, and drops a client that announces a
@@ -696,7 +696,7 @@ let host = Net::host("0.0.0.0:7777", 4)?.accept_web("0.0.0.0:7778")?;
 // The web build: the page's host, port 7778.
 let browser = Net::join_web("ws://127.0.0.1:7778")?;
 # let _ = (host, browser);
-# Ok::<(), std::io::Error>(())
+# Ok::<(), ponko::prelude::Error>(())
 ```
 
 The lockstep example plays this way:
@@ -1232,9 +1232,9 @@ afterwards; it is always on, and forged source addresses cost the host no
 slot and no memory ([forged hellos](security.md#forged-hellos)).
 
 Each Renet lane has a 4 MiB budget per direction per peer; a full send queue
-returns `WouldBlock` so the application can retry or drop its update.
+returns `ErrorKind::Limit` so the application can retry or drop its update.
 Read the events of the messages you use: from 4096 unread events or 4 MiB
-on, polling still serves everyone but returns `WouldBlock`, and a peer that
+on, polling still serves everyone but returns `ErrorKind::Limit`, and a peer that
 goes on sending while 16,384 of its messages, or 16 MiB, wait unread is
 disconnected and they are dropped. A server that only uses
 [replication](replication.md) need not read events at all: joins and
@@ -1289,7 +1289,7 @@ net.poll()?;
 if let Some(lobby) = net.steam_lobby().filter(|l| l.id().is_some()) {
     lobby.invite_user(friend)?; // the friend joins as from an overlay invite
 }
-# Ok::<(), std::io::Error>(())
+# Ok::<(), ponko::prelude::Error>(())
 ```
 
 <div class="lang-pair">
@@ -1310,7 +1310,7 @@ if lobby_id.is_none() {
         lobby.invite()?;
     }
 }
-# Ok::<(), std::io::Error>(())
+# Ok::<(), ponko::prelude::Error>(())
 ```
 
 </div>
@@ -1374,7 +1374,7 @@ loop {
     std::thread::sleep(std::time::Duration::from_millis(16));
 }
 # #[allow(unreachable_code)]
-# Ok::<(), std::io::Error>(())
+# Ok::<(), ponko::prelude::Error>(())
 ```
 
 </div>
@@ -1413,7 +1413,7 @@ if lobby.id().is_some() {
     lobby.invite()?;
     lobby.leave()?;
 }
-# Ok::<(), std::io::Error>(())
+# Ok::<(), ponko::prelude::Error>(())
 ```
 
 </div>

@@ -292,8 +292,8 @@ a plain texture:
 ```
 
 Ids of different kinds can be equal, so the generic calls trust the kind
-they are given: free a mesh as `PONKO_HANDLE_MESH`. (ABI 3 puts the kind
-in the id; see [below](#the-kind-in-the-id-from-abi-3).)
+they are given: free a mesh as `PONKO_HANDLE_MESH`
+([why the kind isn't in the id](#why-the-kind-isnt-in-the-id)).
 
 C++ gives each kind its own type again: `ctx.create_render_target` returns
 a `ponko::render_target`, which converts to `ponko::texture` (and has
@@ -310,42 +310,23 @@ textures and lists render targets on their own) instead of a kind:
 {{#include ../../examples/cpp/guide.c:asset_inventory}}
 ```
 
-### The kind in the id, from ABI 3
+### Why the kind isn't in the id
 
-ABI 2 keeps the kind next to the id because a C id is 32 bits, all of them
-used (20 for the slot, 12 for the generation that makes a freed handle stay
-dead), and ABI 2 promises those values and layouts. The next C ABI version
-(ABI 3) puts the kind into the id. This is decided:
+The kind travels next to the id because a C id is 32 bits, all of them used:
+20 for the slot, 12 for the generation that makes a freed handle stay dead.
+Two ways to put the kind into the id were looked at, and neither is worth it:
 
-- **Ids grow to 64 bits.** Every handle struct holds a `uint64_t id`. Its
-  low 32 bits are the engine's id as today (slot and generation), so a slot
-  still comes back as the same handle only after 4096 frees.
-- **The top 8 bits are the kind**: `PonkoHandleKind` plus one. Bits 32 to
-  55 are zero; an id with any of them set is an invalid argument.
-- **Every id the library hands out carries its kind.** A call given an id of
-  another kind fails with `PONKO_INVALID_ARGUMENT`, naming both kinds, so
-  passing a mesh as a material is caught where it happens. The generic calls
-  (`ponko_ctx_handle_free`, `ponko_ctx_handle_is_live`) read the kind from
-  the id and lose their `kind` argument.
-- **Kind 0 means "not tagged"**: the call takes the id as the kind it
-  expects. `{0}` still means the built-in font, the white texture and the
-  default material, and a tagged id round-trips through code written for ABI
-  2 that only stores and compares ids.
-- `PONKO_HANDLE_NONE` becomes `UINT64_MAX`.
+- **A 64-bit id** has room for it. But `PonkoModel`, `PonkoAnimation`,
+  `PonkoDecal3D` and `PonkoTerrainTile` hold handles and are query columns: C
+  code works on the engine's own component memory, so a wider id in C needs one
+  in every Rust component too, or a copy of each column in every query. Every
+  game would pay for that, in Rust as well.
+- **Four bits in the 32-bit id** name 16 kinds, and the engine already has
+  14 C kinds plus crowds, instance cells, collision meshes, sky shaders and
+  terrain tiles. The generation would shrink to eight bits, which brings a freed
+  handle back to life after 256 frees of its slot.
 
-Why not four bits of kind in the 32-bit id (kind 4, generation 8, slot 20),
-the smaller change sketched before: four bits name 16 kinds, and the engine
-already has 14 C kinds plus crowds, instance cells, collision meshes, sky
-shaders and terrain tiles waiting for theirs; and eight bits of generation
-would bring a freed handle back to life after 256 frees of its slot. Eight
-bits of kind leave room for 255, and the generation stays as strong as
-Rust's.
-
-What it costs: a handle is 8 bytes in C instead of 4, so the structs that
-embed handles (`PonkoSprite`, `PonkoModel`, the 3D descriptors) change
-layout. That is what an ABI version is for: ABI 3 changes them all at once,
-with the versioned descriptors' `...Ex` forms (see STABILITY.md). Moving a
-program over is a rebuild against the new header, plus widening any place
-that keeps an id in a `uint32_t` of its own. C++ handles are typed already;
-their ids widen with them and C++ code changes only where it spells out
-`std::uint32_t`. Until ABI 3 the kind travels next to the id.
+What the kind in the id would catch, an id of one kind kept as a bare integer
+and passed as another, doesn't happen to code that keeps ids in their handle
+structs (`PonkoTexture`, `PonkoMesh`, ...): those are different types in C and
+in C++. So keep them there.

@@ -215,9 +215,7 @@ impl<T> Job<T> {
             !self.taken,
             "ponko: Job::wait: the result was already taken; consume each job result only once"
         );
-        recv(&self.result).unwrap_or_else(|_| {
-            panic!("ponko: a job's work panicked; fix the panic in the closure passed to Job::spawn")
-        })
+        recv(&self.result).unwrap_or_else(|_| work_panicked())
     }
 
     fn poll(&mut self) {
@@ -227,11 +225,18 @@ impl<T> Job<T> {
         match self.result.try_recv() {
             Ok(result) => self.done = Some(Box::new(result)),
             Err(mpsc::TryRecvError::Empty) => {}
-            Err(mpsc::TryRecvError::Disconnected) => {
-                panic!("ponko: a job's work panicked; fix the panic in the closure passed to Job::spawn")
-            }
+            Err(mpsc::TryRecvError::Disconnected) => work_panicked(),
         }
     }
+}
+
+/// Tells the thread that takes a job's result that its work panicked. That
+/// panic has its crash report; this one says less and gets none.
+#[track_caller]
+fn work_panicked() -> ! {
+    crate::crash::without_report(|| {
+        panic!("ponko: a job's work panicked; fix the panic in the closure passed to Job::spawn")
+    })
 }
 
 /// Waits for a job's result. The browser's own thread may not block, so

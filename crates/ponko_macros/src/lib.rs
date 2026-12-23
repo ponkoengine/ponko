@@ -335,7 +335,7 @@ impl Paths {
             component: quote!(::#name::prelude::Component),
             requires: quote!(::#name::ecs_core::Requires),
             ecs: quote!(::#name::ecs_core),
-            reflect: reflect.then(|| quote!(::#name::reflect::__derive)),
+            reflect: reflect.then(|| quote!(::#name::reflect::__derive_reflect)),
         }
     }
 }

@@ -665,8 +665,7 @@ impl Editor {
 fn write_prefab(ctx: &mut Ctx, path: &str, file: &Value) -> Result<(), Error> {
     // What the next spawn reads must parse: checked before writing.
     PrefabFile::parse(file).map_err(|e| Error::new(ErrorKind::Json, e).with_path(path))?;
-    let bytes = serde_json::to_string_pretty(file).map_err(Error::from)?;
-    crate::assets::write_asset(path, bytes.as_bytes())?;
+    crate::assets::write_asset(path, crate::scene::file_text(file).as_bytes())?;
     ctx.assets.prefabs.remove(path);
     Ok(())
 }
@@ -972,6 +971,34 @@ mod tests {
         assert_eq!(ctx.world.get::<Glow>(lamp_b), Some(&Glow(9.0)));
         let at = ctx.world.get::<T2>(lamp_b).unwrap().position;
         assert!((at - vec2(400.0, 80.0)).length() < 1e-3, "{at}");
+    }
+
+    #[test]
+    fn an_undone_delete_leaves_no_trace_in_the_level() {
+        let mut files = TempAssets(Vec::new());
+        let path = TempAssets::name("undo-cart");
+        let level = TempAssets::name("undo-level");
+        files.write(&path, &cart());
+        files.write(
+            &level,
+            &json!({ "format": "ponko-world", "version": 1, "entities": [
+                { "entity": 9, "components": { "Glow": 3.0 } },
+                { "entity": 7, "prefab": path, "components": {
+                    "Transform2D": { "position": [5.0, 5.0] }, "Hp": { "now": 2.0 } } },
+                { "entity": 3, "components": { "Glow": 1.0 } }
+            ] }),
+        );
+        let mut ctx = game();
+        ctx.load_scene(&level).unwrap();
+        ctx.save_scene(&level).unwrap();
+        let text = ctx.assets.read_text(&level).unwrap().1;
+        for e in [9, 7].map(Entity::from_bits) {
+            ctx.edit(|ed, ctx| ed.delete(ctx, e)).unwrap();
+            assert!(!ctx.world.is_alive(e));
+            ctx.edit(|ed, ctx| ed.undo(ctx)).unwrap();
+            ctx.save_scene(&level).unwrap();
+            assert_eq!(ctx.assets.read_text(&level).unwrap().1, text);
+        }
     }
 
     /// A prefab whose root has Hp 1/1 and that includes `inner` (the

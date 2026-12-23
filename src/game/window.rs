@@ -633,8 +633,9 @@ impl App {
         self.ctx.window.refresh_render_monitor();
         // A crash report from here on (setup too) names the GPU.
         crate::crash::note_gpu(&mut self.ctx);
-        self.ctx.set_window_size(Self::logical_window_size(&window));
+        // The scale first: placing the cameras for the size uses it.
         self.ctx.set_scale_factor(window.scale_factor() as f32);
+        self.ctx.set_window_size(Self::logical_window_size(&window));
         #[cfg(target_arch = "wasm32")]
         self.ctx
             .window
@@ -1078,10 +1079,10 @@ impl ApplicationHandler<UserEvent> for App {
                 if let Some(renderer) = self.ctx.gfx.renderer.as_mut() {
                     renderer.resize(size.width, size.height);
                 }
+                self.ctx.set_scale_factor(window.scale_factor() as f32);
                 if crate::render::surface_lifecycle::SurfaceLifecycle::nonzero_size(size.width, size.height).is_some() {
                     self.ctx.set_window_size(Self::logical_window_size(&window));
                 }
-                self.ctx.set_scale_factor(window.scale_factor() as f32);
                 // Turning the phone moves the notch.
                 #[cfg(target_arch = "wasm32")]
                 self.ctx

@@ -1,8 +1,10 @@
 //! What a headless C game can play and see: the pointer moved by hand or
 //! by a scenario, the sounds it started, whether it asked to quit, zooming
 //! at a point, and drawing and sounds from inside a query callback.
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
+#[path = "common/short.rs"]
+mod short;
 use ponko_ffi::*;
+use short::{filter2d, get_camera3d, style2d};
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 
@@ -246,8 +248,14 @@ unsafe extern "C" fn draw_each(chunk: *const PonkoChunk, user: *mut c_void) {
             };
             let style = ponko_debug_style_default();
             visit.statuses.extend([
-                ponko_ctx_debug_circle2d(ctx, v2(10.0, 10.0), 5.0, white, &style),
-                ponko_ctx_debug_text2d(ctx, v2(10.0, 10.0), c"idle".as_ptr(), white, null()),
+                ponko_ctx_debug_circle2d_ex(ctx, v2(10.0, 10.0), 5.0, white, &style2d(style)),
+                ponko_ctx_debug_text2d_ex(
+                    ctx,
+                    v2(10.0, 10.0),
+                    c"idle".as_ptr(),
+                    white,
+                    &style2d(ponko_debug_style_default()),
+                ),
                 ponko_ctx_draw_rect(
                     ctx,
                     PonkoRect {
@@ -336,13 +344,12 @@ unsafe extern "C" fn probe_physics(chunk: *const PonkoChunk, user: *mut c_void) 
             let mut statuses = Vec::new();
             let (mut found, mut hit) = (true, PonkoRayHit::default());
             let all = ponko_collision_groups_all();
-            statuses.push(ponko_ctx_cast_ray2d(
+            statuses.push(ponko_ctx_cast_ray2d_ex(
                 ctx,
                 v2(0.0, 0.0),
                 v2(0.0, 1.0),
                 50.0,
-                Default::default(),
-                all,
+                &filter2d(Default::default(), all),
                 &mut found,
                 &mut hit,
             ));
@@ -420,7 +427,7 @@ fn physics_queries_and_the_camera_rig_work_inside_a_query_callback_but_not_a_par
             "two entities, four calls each"
         );
         let mut camera: PonkoCamera3D = std::mem::zeroed();
-        assert_eq!(ponko_ctx_camera3d(ctx, &mut camera), PONKO_OK);
+        assert_eq!(get_camera3d(ctx, &mut camera), PONKO_OK);
         assert!(
             camera.position.x > 5.0,
             "the rig followed the last one: {:?}",

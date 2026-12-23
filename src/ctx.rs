@@ -229,6 +229,8 @@ pub struct Ctx {
     pub(crate) headless: bool,
     /// Crash reports for this run, when they are on (`Game::crash_reports`).
     pub(crate) crash: Option<crate::crash::Running>,
+    /// What level objects become, by class (`Game::level_class`).
+    pub(crate) level_classes: crate::tilemap::classes::LevelClasses,
     /// Where the control endpoint listens, if it's on.
     pub(crate) control_addr: Option<std::net::SocketAddr>,
     /// The control methods the game and its plugins added, and the
@@ -541,6 +543,7 @@ impl Ctx {
             system_index: 0,
             headless: false,
             crash: None,
+            level_classes: Default::default(),
             control_addr: None,
             extensions: crate::control::GameExtensions::default(),
             console: crate::console::Console::default(),
@@ -787,9 +790,10 @@ impl Ctx {
     /// size, so views added with a camera made elsewhere know it too.
     pub(crate) fn place_cameras(&mut self) {
         let window = self.window_size;
-        self.camera.place(window);
+        let density = self.gfx.scale_factor;
+        self.camera.place(window, density);
         for view in &mut self.views2d {
-            view.camera.place(window);
+            view.camera.place(window, density);
         }
         #[cfg(feature = "3d")]
         {
@@ -814,6 +818,7 @@ impl Ctx {
 
     /// Engine side: start a new frame with fresh timing.
     pub(crate) fn begin_frame(&mut self, timing: FrameTiming) {
+        crate::crash::carried_on(self);
         self.time.begin_frame(timing);
         self.poll_gamepads(timing.seconds as f32);
         self.input.begin_frame(self.time.elapsed());

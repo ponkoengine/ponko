@@ -15,10 +15,14 @@ use glam::Vec2;
 use ponko_ecs::{Component, Entity};
 
 mod level;
+#[cfg(feature = "editor")]
+pub(crate) use level::came_back;
 mod prefab;
 mod text;
 pub(crate) use prefab::{PrefabEntry, PrefabFile, PrefabFiles};
 use prefab::{Spawner, Spawning};
+#[cfg(feature = "inspector")]
+pub(crate) use text::write as file_text;
 
 /// Loads one asset a scene names (`Assets::scene_asset_field`).
 type SceneAssetLoader = std::rc::Rc<dyn Fn(&mut Ctx, &str) -> Result<(), crate::error::Error>>;
@@ -94,6 +98,7 @@ impl Ctx {
     )]
     /// | [`PrefabParts`] | Reflected: the scene's prefab trees keep their parts, for [`despawn_prefab`](Self::despawn_prefab). |
     /// | Terrain tiles from files (`TerrainFile`, with the `3d` feature) | Saved as the file and the transform's position: loading makes each tile from its file, or keeps the live tile made from the same file at the same corner. A tile made in code, with no file, isn't saved. |
+    /// | Streamed ground (`LargeTerrain`, `Planet`, `FarTerrain`, with the `3d` feature) | The game keeps these, not the world: their tiles, patches, atmosphere and colliders aren't saved. The load takes those in the world away; the ground's next `update` puts them back from what it had built, and never touches an entity of the scene. |
     /// | glTF scenes (`GltfRoot`, with the `3d` feature) | Their roots and nodes aren't saved: gone, and the meshes, materials and textures made for them freed. Their prefab instances are saved, with a record of each scene: spawning the file again adopts them (see `GltfRoot::spawn`). |
     /// | [`Children`](crate::hierarchy::Children) | Reflected: the scene's children lists, in their saved order. |
     /// | Assets | Textures, meshes and collision files the scene names are loaded first and stay cached. Loaded assets are never unloaded by a load. |
@@ -103,6 +108,7 @@ impl Ctx {
     /// | 3D UI panels (`UiPanel3D`, with the `3d` feature) | Components: gone with their entities. Which panel had the keyboard is forgotten, so a new panel with the old one's id doesn't get it without a click. |
     /// | Temporal history (TAA, temporal AO, reflections) | Reset, as by `reset_temporal_history` (`3d` feature): the new scene's models have no motion from the old one's. |
     /// | Lockstep networking ([`net`](Self::net)) | Not synchronized: a load changes only this peer. In a session, load from a simulation system (every peer runs it at the same tick) or in setup (every peer runs it before the first tick). Loads from frame, late and draw systems, and tools' loads (the editor's Stop, the control endpoint), are refused while a session is connecting or running. After a session is lost, loads are local again. |
+    /// | Replication ([`net`](Self::net)) | Client: the server's things aren't part of the scene; their copies are put back at once, as new entities with the state last received, and your own player is predicted on ([`Replication::entity`](crate::net::Replication::entity) finds them). Server: what replicates is what the new world marks [`Replicated`](crate::net::Replicated); the old copies leave the clients. The load itself isn't sent. |
     /// | Tools (the inspector) | Its selection is cleared: the id may name another entity now. |
     ///
     /// The physics rule also holds for [`WorldReflect::load`] called
@@ -299,6 +305,7 @@ impl Ctx {
             self.scene3d.set_quality_autotune(None);
             self.gfx.autotune = None;
         }
+        self.net.replication.world_replaced(&mut self.world);
         Ok(())
     }
 
@@ -607,26 +614,6 @@ fn relative3d(r: &crate::d3::Transform, t: &crate::d3::Transform) -> crate::d3::
         position: r.rotation.inverse() * (t.position - r.position) / scale,
         rotation: r.rotation.inverse() * t.rotation,
         scale: t.scale / scale,
-    }
-}
-
-/// `part`'s transforms relative to `root`'s, written into its components
-/// `json`.
-#[cfg_attr(not(feature = "inspector"), allow(dead_code))]
-pub(crate) fn relative_to(world: &ponko_ecs::World, part: Entity, root: Entity, json: &mut Value) {
-    use crate::d2::Transform as T2;
-    if let (Some(r), Some(t)) = (world.get::<T2>(root), world.get::<T2>(part))
-        && let Ok(v) = crate::reflect::to_json(&relative2d(r, t))
-    {
-        json["Transform2D"] = v;
-    }
-    #[cfg(feature = "3d")]
-    if let (Some(r), Some(t)) = (
-        world.get::<crate::d3::Transform>(root),
-        world.get::<crate::d3::Transform>(part),
-    ) && let Ok(v) = crate::reflect::to_json(&relative3d(r, t))
-    {
-        json["Transform3D"] = v;
     }
 }
 

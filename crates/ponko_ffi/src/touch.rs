@@ -119,7 +119,7 @@ pub enum PonkoTouchControlKind {
     PONKO_TOUCH_CORNER_BUTTON = 3,
 }
 
-/// One on-screen control for `ponko_ctx_set_touch_controls`.
+/// One on-screen control for `ponko_ctx_set_touch_controls_ex`.
 /// ```
 /// let c = ponko_ffi::PonkoTouchControl { kind: 0, action: c"move".as_ptr(), label: std::ptr::null() };
 /// assert_eq!(c.kind, 0);
@@ -510,37 +510,6 @@ pub unsafe extern "C" fn ponko_ctx_set_gesture_settings(
                     .with_pinch_distance(s.pinch_distance)
                     .with_rotate_angle(s.rotate_angle),
             );
-            Ok(())
-        })
-    })
-}
-
-/// Puts on-screen controls on the screen (Rust `Input::set_touch_controls`),
-/// replacing any: `count` controls, each driving its named action while a
-/// finger holds it. `show` is a `PonkoTouchShow`; with `over_screens` false
-/// (the usual) they step aside while a UI screen is open, so its buttons
-/// take taps. Bad kinds or strings: `PONKO_INVALID_ARGUMENT`, nothing
-/// changed.
-/// ```
-/// assert_ne!(unsafe { ponko_ffi::ponko_ctx_set_touch_controls(std::ptr::null_mut(), std::ptr::null(), 0, 0, false) } as u32, 0);
-/// ```
-/// # Safety
-/// Context live or null; `controls` readable for `count` elements (or null
-/// with count 0), their strings NUL-terminated.
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_set_touch_controls_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_set_touch_controls(
-    ctx: *mut PonkoCtx,
-    controls: *const PonkoTouchControl,
-    count: usize,
-    show: u32,
-    over_screens: bool,
-) -> PonkoStatus {
-    // SAFETY: forwarded caller contract.
-    boundary(|| unsafe {
-        ctx_access(ctx, |c| {
-            let set = controls_from_c(controls, count, show, over_screens)?;
-            c.input.set_touch_controls(set);
             Ok(())
         })
     })

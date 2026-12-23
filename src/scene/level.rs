@@ -379,8 +379,8 @@ fn relative(world: &World, e: Entity, root: Entity, poses: &Poses, components: &
         components.insert("Transform2D".into(), v);
     }
     #[cfg(feature = "3d")]
-    if let (Some(r), Some(t)) = (world.get::<T3>(root), world.get::<T3>(e))
-        && let Ok(v) = reflect::to_json(&rounded3d(super::relative3d(r, t)))
+    if let (Some(r), Some(t)) = (poses.of3d(world, root), poses.of3d(world, e))
+        && let Ok(v) = reflect::to_json(&rounded3d(super::relative3d(&r, &t)))
     {
         components.insert("Transform3D".into(), v);
     }
@@ -410,22 +410,37 @@ fn rounded3d(t: T3) -> T3 {
     }
 }
 
-/// Where the last tick put the 2D bodies that a frame holds where it drew
+/// Where the last tick put the bodies that a frame holds where it drew
 /// them.
 #[derive(Default)]
-struct Poses(HashMap<Entity, T2>);
+struct Poses {
+    d2: HashMap<Entity, T2>,
+    #[cfg(feature = "3d")]
+    d3: HashMap<Entity, T3>,
+}
 
 impl Poses {
+    #[allow(unused_mut, unused_variables)]
     fn of(world: &World) -> Self {
-        let _ = world;
+        let mut poses = Self::default();
         #[cfg(feature = "physics")]
-        return Self(crate::physics::Drawn2D::stepped(world));
-        #[cfg(not(feature = "physics"))]
-        Self::default()
+        {
+            poses.d2 = crate::physics::Drawn2D::stepped(world);
+        }
+        #[cfg(feature = "physics3d")]
+        {
+            poses.d3 = crate::physics3d_impl::Drawn3D::stepped(world);
+        }
+        poses
     }
 
     fn of2d(&self, world: &World, e: Entity) -> Option<T2> {
-        self.0.get(&e).or_else(|| world.get::<T2>(e)).copied()
+        self.d2.get(&e).or_else(|| world.get::<T2>(e)).copied()
+    }
+
+    #[cfg(feature = "3d")]
+    fn of3d(&self, world: &World, e: Entity) -> Option<T3> {
+        self.d3.get(&e).or_else(|| world.get::<T3>(e)).copied()
     }
 }
 
@@ -458,8 +473,14 @@ fn content(
         out.retain(|name, _| !GIVEN.contains(&name.as_str()));
         match place {
             Place::World | Place::Origin => {
-                if let Some(t) = poses.0.get(&e)
+                if let Some(t) = poses.d2.get(&e)
                     && let Some(slot) = out.get_mut("Transform2D")
+                {
+                    *slot = reflect::to_json(t).map_err(bad)?;
+                }
+                #[cfg(feature = "3d")]
+                if let Some(t) = poses.d3.get(&e)
+                    && let Some(slot) = out.get_mut("Transform3D")
                 {
                     *slot = reflect::to_json(t).map_err(bad)?;
                 }
@@ -776,14 +797,15 @@ impl Ctx {
         let (entities, left) = reflect::entities_to_save(world);
         let poses = Poses::of(world);
 
+        let ids = Ids::of(world, &entities);
         let mut names = EntityNames::default();
         let mut parts = HashSet::new();
         for &e in &entities {
-            names.insert(e.to_bits().to_string(), e);
+            names.insert(ids.of_entity(e).to_bits().to_string(), e);
         }
         let saved: HashSet<Entity> = entities.iter().copied().collect();
         for (root, instance) in instances.iter().filter(|(root, _)| saved.contains(root)) {
-            for (name, e) in &instance.members(&root.to_bits().to_string())[1..] {
+            for (name, e) in &instance.members(&ids.of_entity(*root).to_bits().to_string())[1..] {
                 names.insert(name.as_str(), *e);
                 parts.insert(*e);
             }
@@ -798,7 +820,8 @@ impl Ctx {
             .collect();
         let mut items: HashMap<Entity, Value> = HashMap::with_capacity(entities.len());
         for &e in entities.iter().filter(|e| !parts.contains(e)) {
-            let known = old.get(&e).copied().zip(base.as_ref().map(|b| &b.names));
+            let id = ids.of_entity(e);
+            let known = old.get(&id).copied().zip(base.as_ref().map(|b| &b.names));
             let entry = if let Some(instance) = instances.get(&e) {
                 let before = known
                     .filter(|(entry, _)| entry.prefab.as_ref() == Some(&instance.path))
@@ -809,7 +832,7 @@ impl Ctx {
                     &mut scratch,
                     files,
                     instance,
-                    e,
+                    id,
                     &names,
                     &poses,
                     Place::World,
@@ -818,13 +841,13 @@ impl Ctx {
             } else {
                 let known = known.filter(|(entry, _)| entry.prefab.is_none());
                 let to = content(world, e, &names, &poses, Place::World)?;
-                let gave = match known.and_then(|(_, names)| Some((names, names.get(&e.to_bits().to_string())?))) {
+                let gave = match known.and_then(|(_, names)| Some((names, names.get(&id.to_bits().to_string())?))) {
                     Some((names, e)) => content(&scratch.world, e, names, &still, Place::World)?,
                     None => Components::new(),
                 };
                 let before = known.map(|(entry, _)| (&entry.components, &[][..], &gave));
                 PrefabEntry {
-                    id: Some(e),
+                    id: Some(id),
                     components: changes(world, &Components::new(), &to, before)?.components,
                     extra: known.map(|(entry, _)| entry.extra.clone()).unwrap_or_default(),
                     ..PrefabEntry::default()
@@ -835,7 +858,8 @@ impl Ctx {
             }
         }
 
-        let mut order: Vec<Entity> = base.iter().flat_map(|b| &b.entries).filter_map(|e| e.id).collect();
+        let ids_in_file = base.iter().flat_map(|b| &b.entries).filter_map(|e| e.id);
+        let mut order: Vec<Entity> = ids_in_file.map(|id| ids.entity(id)).collect();
         let listed: HashSet<Entity> = order.iter().copied().collect();
         order.extend(entities.iter().copied().filter(|e| !listed.contains(e)));
         order.retain(|e| items.contains_key(e));
@@ -860,6 +884,61 @@ impl Ctx {
         }
         reflect::report_not_saved(world, left);
         Ok(level)
+    }
+}
+
+/// What entities are called in a level's file, where that isn't their id: an
+/// undone delete brings an entity back under a new id, and the file mustn't
+/// show it.
+#[derive(Default)]
+struct CameBack {
+    /// The id in the file by the entity that has it now.
+    ids: HashMap<Entity, Entity>,
+    /// The load they are from: the next one makes them old.
+    load: u64,
+}
+
+/// Tells the next save of the level that `now` is what `was` was, until it
+/// was despawned.
+#[cfg(feature = "editor")]
+pub(crate) fn came_back(world: &mut World, was: Entity, now: Entity) {
+    let load = reflect::world_loads(world);
+    if world.get_resource::<CameBack>().is_none_or(|c| c.load != load) {
+        world.insert_resource(CameBack {
+            load,
+            ..CameBack::default()
+        });
+    }
+    let back = world.resource_mut::<CameBack>();
+    let id = back.ids.remove(&was).unwrap_or(was);
+    back.ids.insert(now, id);
+}
+
+/// Both ways of [`CameBack`], for the entities being saved.
+struct Ids {
+    ids: HashMap<Entity, Entity>,
+    entities: HashMap<Entity, Entity>,
+}
+
+impl Ids {
+    fn of(world: &World, entities: &[Entity]) -> Self {
+        let back = world
+            .get_resource::<CameBack>()
+            .filter(|c| c.load == reflect::world_loads(world));
+        let ids: HashMap<Entity, Entity> = back.map_or_else(HashMap::new, |c| {
+            let saved = entities.iter().filter_map(|e| Some((*e, *c.ids.get(e)?)));
+            saved.collect()
+        });
+        let entities = ids.iter().map(|(e, id)| (*id, *e)).collect();
+        Self { ids, entities }
+    }
+
+    fn of_entity(&self, e: Entity) -> Entity {
+        self.ids.get(&e).copied().unwrap_or(e)
+    }
+
+    fn entity(&self, id: Entity) -> Entity {
+        self.entities.get(&id).copied().unwrap_or(id)
     }
 }
 

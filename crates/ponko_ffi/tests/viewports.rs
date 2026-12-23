@@ -1,8 +1,10 @@
 //! Several cameras through the C ABI: split screens, the views' lists,
 //! picking through the camera under a point, and render layers, in
 //! headless games.
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
+#[path = "common/short.rs"]
+mod short;
 use ponko_ffi::*;
+use short::get_post;
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 
@@ -192,7 +194,7 @@ fn a_3d_view_keeps_its_own_post_and_picks_the_ground_under_its_camera() {
         p2.rect = ponko_viewport_split(2, 1);
         p2.layers = 2;
         p2.has_post = true;
-        assert_eq!(ponko_ctx_post(ctx, &mut p2.post), PONKO_OK);
+        assert_eq!(get_post(ctx, &mut p2.post), PONKO_OK);
         p2.post.bloom = 0.0;
         p2.post.anti_aliasing = 1;
         assert_eq!(ponko_ctx_set_view3d(ctx, 0, &p2), PONKO_OK);

@@ -1,8 +1,10 @@
 //! World-space UI panels through the C API: making a panel on an entity,
 //! building its UI with the `ponko_ctx_ui_*` calls and a target, input,
 //! the pointer ray, and errors, in headless runs (no window).
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
+#[path = "common/short.rs"]
+mod short;
 use ponko_ffi::*;
+use short::{push_screen, ui_event, ui_frame};
 use std::ffi::{CStr, c_void};
 use std::ptr::{null, null_mut};
 
@@ -79,7 +81,7 @@ unsafe fn full_button(ctx: Ctx, panel: u64) -> u64 {
             "{}",
             last_error()
         );
-        assert_eq!(ponko_ctx_ui_push_screen(ctx, panel, button, false), PONKO_OK);
+        assert_eq!(push_screen(ctx, panel, button, false), PONKO_OK);
         button
     }
 }
@@ -158,26 +160,23 @@ fn a_panels_ui_is_built_and_clicked_with_the_same_calls() {
             input.pointer = PonkoVec2 { x: 100.0, y: 50.0 };
             input.pressed = true;
             input.held = true;
-            assert_eq!(ponko_ctx_ui_frame(ctx, panel, viewport, &input), PONKO_OK);
+            assert_eq!(ui_frame(ctx, panel, viewport, &input), PONKO_OK);
             input.pressed = false;
             input.held = false;
             input.released = true;
-            assert_eq!(ponko_ctx_ui_frame(ctx, panel, viewport, &input), PONKO_OK);
-            let mut event = PonkoUiEvent {
-                kind: PonkoUiEventKind::PONKO_UI_EVENT_CLICKED,
-                id: 0,
-            };
-            assert_eq!(ponko_ctx_ui_next_event(ctx, panel, &mut event), PONKO_OK);
+            assert_eq!(ui_frame(ctx, panel, viewport, &input), PONKO_OK);
+            let mut event = ui_event();
+            assert_eq!(ponko_ctx_ui_next_event_ex(ctx, panel, &mut event), PONKO_OK);
             assert_eq!(
                 (event.kind, event.id),
                 (PonkoUiEventKind::PONKO_UI_EVENT_CLICKED, button)
             );
             // The screen's UI got no event.
             assert_eq!(
-                ponko_ctx_ui_next_event(ctx, PONKO_UI_SCREEN, &mut event),
+                ponko_ctx_ui_next_event_ex(ctx, PONKO_UI_SCREEN, &mut event),
                 PONKO_NOT_FOUND
             );
-            assert_eq!(ponko_ctx_ui_next_event(ctx, panel, &mut event), PONKO_NOT_FOUND);
+            assert_eq!(ponko_ctx_ui_next_event_ex(ctx, panel, &mut event), PONKO_NOT_FOUND);
             // Hit testing and the scale work on the panel too.
             let mut hit = 0;
             assert_eq!(ponko_ctx_ui_hit_test(ctx, panel, viewport, &mut hit), PONKO_OK);

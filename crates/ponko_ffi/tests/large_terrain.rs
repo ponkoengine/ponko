@@ -1,8 +1,10 @@
 //! Large terrain through the C API: heights from a C callback on worker
 //! threads, updates until settled, ground queries, stats, the origin, and
 //! the errors.
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
+#[path = "common/short.rs"]
+mod short;
 use ponko_ffi::*;
+use short::create_material;
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -67,7 +69,7 @@ unsafe extern "C" fn ground(ctx: *mut PonkoCtx, user: *mut c_void) {
             a: 1.0,
         };
         assert_eq!(
-            ponko_ctx_create_material(ctx, &ponko_material_desc(white), &mut material),
+            create_material(ctx, &ponko_material_desc(white), &mut material),
             PONKO_OK
         );
         let d = desc(6);

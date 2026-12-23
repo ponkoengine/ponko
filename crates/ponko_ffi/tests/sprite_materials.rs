@@ -1,6 +1,9 @@
 //! Sprite blend modes and sprite materials from C: shaders and materials
 //! as handles, their errors, the components, and styled immediate draws.
+#[path = "common/short.rs"]
+mod short;
 use ponko_ffi::*;
+use short::draw_params;
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 
@@ -98,7 +101,7 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
                 ponko_ctx_draw_styled(ctx, pixel, PonkoVec2::default(), null(), blend, none),
                 PONKO_OK
             );
-            let params = ponko_draw_params_default();
+            let params = draw_params();
             assert_eq!(
                 ponko_ctx_draw_styled(ctx, pixel, PonkoVec2::default(), &params, blend, material),
                 PONKO_OK

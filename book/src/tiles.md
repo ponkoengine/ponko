@@ -40,8 +40,11 @@ ctx.world.spawn((ponko::d2::Transform::at(pos), sheet.sprite(5))); // frame 5
 Under the hood a sprite has a `region`, the part of its texture to show in
 texture pixels. `sheet.sprite(i)` is `Sprite::new(tex).with_region(sheet.frame(i))`,
 and `ctx.gfx.draw_ex` takes the same `region` in `DrawParams`.
+A sprite never takes color from the frames around its own, at any zoom, so
+a sheet needs no border between frames.
 
-For pixel art, turn smoothing off so pixels stay square:
+For pixel art, turn smoothing off for the whole game with
+[`Game::pixel_art`](camera-ui.md#pixel-art), or for one texture:
 
 <div class="lang-pair">
 <div>
@@ -235,7 +238,46 @@ one call:
 - with the `physics` feature, fixed colliders for the solid tiles, merged
   into few rectangles, and for the collision shapes drawn on tiles.
 
-Objects are plain data until you give them meaning, by their class:
+### What a class becomes
+
+Objects are plain data until you say, once per class, what they become:
+
+```rust
+#[derive(Component)]
+struct Coin;
+#[derive(Component)]
+struct Door {
+    to: String,
+}
+
+# let game =
+Game::new("Crab Quest", 1280, 720)
+    .level_class("Coin", |e, _| {
+        e.insert((Coin, ponko::d2::Collider::circle(6.0).sensor()));
+    })
+    .level_class("Door", |e, object| {
+        e.insert(Door { to: object.text("to") });
+    });
+# let _ = game;
+```
+
+From there on it is `query::<(Entity, &Coin)>()`, not a string. The class is
+the one in Tiled, or the entity's identifier in LDtk.
+
+- It holds for every level, and runs again when the level spawns again or its
+  file is saved while the game runs.
+- `object` is the `LevelObject`. Its `text`, `f32`, `i64`, `bool` and `color`
+  read a property the class needs: one that is missing or has another type is
+  an error that names the level, the object's id and the property. For one that
+  may be missing, use `object.properties.i64("value").unwrap_or(1)`.
+- An object that is a prefab gets the prefab first, then the function.
+- `e.ctx()` is everything else, to load a texture or read a resource.
+- In debug builds, a class that no function, prefab or `reflect_entity` covers
+  is printed once: "3 objects of class `Coim` have no meaning; did you mean
+  `Coin`?"
+
+This is Rust only for now. The objects can also be read as they are, which is
+the way in C and C++:
 
 <div class="lang-pair">
 <div>
@@ -260,6 +302,8 @@ for (t, o) in ctx.world.query::<(&ponko::d2::Transform, &LevelObject)>().iter() 
 
 </div>
 </div>
+
+### Choosing what is spawned
 
 `LevelOptions` changes what is spawned (`spawn_level_with`):
 

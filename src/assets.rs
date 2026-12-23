@@ -94,7 +94,7 @@ pub use shapes::{BUILT_IN_MESHES, BUILT_IN_TEXTURES};
 /// Add one with [`Assets::add_source`].
 /// Sources are asked in the order they were added, before the default
 /// `assets/` search; a source that doesn't have a name says so with an
-/// error of kind [`std::io::ErrorKind::NotFound`], and the next one is
+/// error of kind [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound), and the next one is
 /// asked. Any other error stops the search and is reported.
 ///
 /// [`MemorySource`] is a ready-made one.
@@ -137,14 +137,14 @@ pub trait AssetSource: 'static {
     fn id(&self) -> &str;
 
     /// The bytes of asset `name`, or an error of kind
-    /// [`NotFound`](std::io::ErrorKind::NotFound) if this source doesn't
+    /// [`NotFound`](crate::error::ErrorKind::NotFound) if this source doesn't
     /// have it.
     ///
     /// # Errors
     ///
     /// `NotFound` lets the next source try; any other error is reported to
     /// the caller of the load.
-    fn read(&self, name: &str) -> std::io::Result<Vec<u8>>;
+    fn read(&self, name: &str) -> Result<Vec<u8>, crate::error::Error>;
 
     /// Whether this source has asset `name`, without handing over its
     /// bytes. Used to tell which source a file a model refers to comes
@@ -152,10 +152,10 @@ pub trait AssetSource: 'static {
     /// instead of read again.
     ///
     /// The default reads it and checks the error is not
-    /// [`NotFound`](std::io::ErrorKind::NotFound); override it when that is
+    /// [`NotFound`](crate::error::ErrorKind::NotFound); override it when that is
     /// cheaper to answer (an index lookup).
     fn contains(&self, name: &str) -> bool {
-        !matches!(self.read(name), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+        !matches!(self.read(name), Err(e) if e.kind() == crate::error::ErrorKind::NotFound)
     }
 
     /// The size of asset `name` in bytes, if this source can tell without
@@ -254,10 +254,10 @@ impl AssetSource for MemorySource {
         self.files.get(name).map(|b| b.len() as u64)
     }
 
-    fn read(&self, name: &str) -> std::io::Result<Vec<u8>> {
+    fn read(&self, name: &str) -> Result<Vec<u8>, crate::error::Error> {
         self.files.get(name).map(|b| b.to_vec()).ok_or_else(|| {
-            std::io::Error::new(
-                std::io::ErrorKind::NotFound,
+            crate::error::Error::new(
+                crate::error::ErrorKind::NotFound,
                 format!("\"{name}\" is not in memory source \"{}\"", self.id),
             )
         })
@@ -590,9 +590,13 @@ impl Sources {
                     };
                     return ReadPlan::Now(Ok((origin, bytes)));
                 }
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) if e.kind() == crate::error::ErrorKind::NotFound => {}
                 Err(e) => {
-                    let message = format!("asset source \"{}\" could not read \"{name}\": {e}", source.id());
+                    let message = format!(
+                        "asset source \"{}\" could not read \"{name}\": {}",
+                        source.id(),
+                        e.message()
+                    );
                     return ReadPlan::Now(Err(
                         crate::error::Error::new(crate::error::ErrorKind::Io, message).with_path(name)
                     ));
@@ -646,9 +650,13 @@ fn search<'a>(
                     bytes: Some(bytes),
                 });
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) if e.kind() == crate::error::ErrorKind::NotFound => {}
             Err(e) => {
-                let message = format!("asset source \"{}\" could not read \"{name}\": {e}", source.id());
+                let message = format!(
+                    "asset source \"{}\" could not read \"{name}\": {}",
+                    source.id(),
+                    e.message()
+                );
                 return Err(crate::error::Error::new(crate::error::ErrorKind::Io, message).with_path(name));
             }
         }
@@ -681,7 +689,7 @@ fn search<'a>(
                     bytes: Some(bytes),
                 }),
                 Err(err) => {
-                    let message = format!("asset pack {} could not read \"{name}\": {err}", pack.id());
+                    let message = format!("asset pack {} could not read \"{name}\": {}", pack.id(), err.message());
                     Err(crate::error::Error::new(crate::error::ErrorKind::Io, message).with_path(name))
                 }
             };
@@ -2541,7 +2549,7 @@ mod tests {
         assert_eq!(x.into_bytes().unwrap(), b"from a");
         assert_eq!(sources.find("y").unwrap().into_text("y").unwrap(), "only b");
         let missing = MemorySource::new("a").read("z").unwrap_err();
-        assert_eq!(missing.kind(), std::io::ErrorKind::NotFound);
+        assert_eq!(missing.kind(), crate::error::ErrorKind::NotFound);
         let err = sources.find("definitely-not-here.png").err().unwrap();
         assert_eq!(err.kind(), crate::error::ErrorKind::NotFound);
         assert!(
@@ -2556,11 +2564,14 @@ mod tests {
         fn id(&self) -> &str {
             "read-only"
         }
-        fn read(&self, name: &str) -> std::io::Result<Vec<u8>> {
+        fn read(&self, name: &str) -> Result<Vec<u8>, crate::error::Error> {
             match name {
                 "here" => Ok(b"x".to_vec()),
-                "broken" => Err(std::io::Error::other("disk on fire")),
-                _ => Err(std::io::ErrorKind::NotFound.into()),
+                "broken" => Err(crate::error::Error::new(crate::error::ErrorKind::Io, "disk on fire")),
+                _ => Err(crate::error::Error::new(
+                    crate::error::ErrorKind::NotFound,
+                    format!("no {name:?}"),
+                )),
             }
         }
     }

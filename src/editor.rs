@@ -1022,6 +1022,7 @@ impl Editor {
                 for (old, _) in &snapshot {
                     let new = map[old];
                     self.moved(*old, new);
+                    crate::scene::came_back(&mut ctx.world, *old, new);
                     back.push(new);
                 }
                 self.repoint(ctx, &snapshot, &back)?;
@@ -1295,7 +1296,7 @@ fn restore_terrain(ctx: &mut Ctx) -> Result<(), crate::error::Error> {
 
 /// Writes component `name` of `e` (`before` is its value now, `None` if
 /// it has none), refusing a number its field can't hold: an `f32` given
-/// 1e39 would be infinite, which a save writes as `null` and can't load.
+/// 1e39 would become infinite, not what was typed.
 fn write_component(
     ctx: &mut Ctx,
     e: Entity,
@@ -1332,18 +1333,19 @@ fn write_resource(ctx: &mut Ctx, name: &str, value: Value, before: &Value) -> Re
 fn too_large(field: &str) -> crate::error::Error {
     crate::error::Error::new(
         crate::error::ErrorKind::Invalid,
-        format!(
-            "{field}: the number is too large for this field (it would be saved as null and the scene wouldn't load)"
-        ),
+        format!("{field}: the number is too large for this field (it would become infinite); type a smaller one"),
     )
 }
 
 /// The first number of `given` that reads back from the world as
-/// something else than a number (`null`: out of its type's range), as
+/// something else than a number (infinite: out of its type's range), as
 /// a path under `at`.
 fn lost_number(given: &Value, stored: &Value, at: &str) -> Option<String> {
     match (given, stored) {
         (Value::Number(_), Value::Null) => Some(at.to_string()),
+        (Value::Number(_), Value::Object(_)) if crate::reflect::floats::json_f64(stored).is_some() => {
+            Some(at.to_string())
+        }
         (Value::Object(given), Value::Object(stored)) => given
             .iter()
             .find_map(|(k, v)| stored.get(k).and_then(|s| lost_number(v, s, &format!("{at}.{k}")))),
@@ -2452,11 +2454,11 @@ mod tests {
         // Everything still saves and loads back.
         let save = ctx.world.save().unwrap();
         ctx.replace_world(&save).unwrap();
-        // What the refusal prevents: an infinite field is saved as null,
-        // and that save doesn't load.
+        // A field the game itself made infinite saves and loads too.
         ctx.world.get_mut::<Hp>(a).unwrap().0 = f32::INFINITY;
         let save = ctx.world.save().unwrap();
-        assert!(ctx.replace_world(&save).is_err());
+        ctx.replace_world(&save).unwrap();
+        assert_eq!(ctx.world.get::<Hp>(a), Some(&Hp(f32::INFINITY)));
     }
 
     /// Fills the history to its limit with renames of a scratch entity.

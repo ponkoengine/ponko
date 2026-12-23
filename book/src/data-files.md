@@ -134,6 +134,7 @@ breaks the rules or is missing from this table.
 | `Graphics::load_reflection_probe` | `()` | Panics; `try_load_reflection_probe` returns `Result<(), Error>` |
 | `Ctx::load_skeleton2d` | `Arc<SkeletonData>` | Panics; `try_load_skeleton2d` returns `Result<Arc<SkeletonData>, Error>` |
 | `Audio::load_mixer` | `()` | Panics; `try_load_mixer` returns `Result<(), Error>` |
+| `Audio::load_sound` | `Sound` | Panics; `try_load_sound` returns `Result<Sound, Error>` |
 | `Audio::load_stream` | `Sound` | Panics; `try_load_stream` returns `Result<Sound, Error>` |
 | `Assets::load_resource` | `()` | Panics; `try_load_resource` returns `Result<(), Error>`; replaces the whole resource |
 | `Assets::load_strings` | `()` | Panics; `try_load_strings` returns `Result<(), Error>` |

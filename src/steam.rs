@@ -243,11 +243,11 @@ impl Steam {
         Self::from_client(SteamClient::init())
     }
 
-    fn from_client(client: std::io::Result<SteamClient>) -> Steam {
+    fn from_client(client: Result<SteamClient, crate::error::Error>) -> Steam {
         match client {
             Ok(client) => Self::with_client(&client),
             Err(e) => {
-                let steam = Self::absent_because(e.to_string());
+                let steam = Self::absent_because(e.message().to_owned());
                 steam.say_absent();
                 steam
             }
@@ -260,7 +260,7 @@ impl Steam {
     /// ```no_run
     /// let client = ponko::net::SteamClient::init_app(480)?;
     /// let steam = ponko::steam::Steam::with_client(&client);
-    /// # Ok::<(), std::io::Error>(())
+    /// # Ok::<(), ponko::error::Error>(())
     /// ```
     #[must_use]
     pub fn with_client(client: &SteamClient) -> Steam {
@@ -1342,8 +1342,8 @@ mod tests {
 
     #[test]
     fn a_failed_start_is_absent_and_names_the_reason() {
-        let steam = Steam::from_client(Err(std::io::Error::new(
-            std::io::ErrorKind::NotConnected,
+        let steam = Steam::from_client(Err(crate::error::Error::new(
+            crate::error::ErrorKind::Network,
             "could not start Steam (is it running and logged in?)",
         )));
         assert!(!steam.is_running());

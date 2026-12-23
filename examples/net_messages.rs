@@ -49,7 +49,7 @@ fn client(ctx: &mut Ctx) {
     }
 }
 
-fn main() -> std::io::Result<()> {
+fn main() -> Result<(), Error> {
     let endpoint = NetMessages::host("127.0.0.1:0", 8)?;
     let address = endpoint.local_addr().expect("a UDP endpoint");
     let hosting = std::thread::spawn(move || play(endpoint, host));
@@ -58,7 +58,7 @@ fn main() -> std::io::Result<()> {
     hosting.join().expect("the host");
     match world.get_resource::<u32>() {
         Some(42) => Ok(()),
-        _ => Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "no answer")),
+        _ => Err(Error::new(ErrorKind::Network, "no answer")),
     }
 }
 
