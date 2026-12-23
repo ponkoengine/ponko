@@ -6,11 +6,22 @@
 > (the workspace tests in the list of checks). Graphics: not involved.
 > Missing: Shard Grove's package played on each OS.
 
-Build a level in Blender, give its objects a few custom properties, export
-it as glTF, and spawn it: every object becomes an entity in its place, with
+Build a level in Blender, give its objects a few custom properties, save,
+and spawn it in the game: every object becomes an entity in its place, with
 its look, its light, its collider and your own components, read from the
-properties. Export again while the game runs and the level updates in
-place.
+properties. Save again while the game runs and the level updates in place.
+
+1. **Put the add-on into Blender**, once:
+   ```sh
+   ponko blender install
+   ```
+   It finds Blender (3.6 or newer; `--blender <path>` names one) and says
+   where the add-on went. Run it again to update.
+2. **Save the `.blend` in the game's folder**, anywhere below the folder
+   with `assets/` and the `Cargo.toml` (or `CMakeLists.txt`). The first time
+   the add-on asks which file below `assets/` to export to.
+3. **Run the game** and spawn that file. From then on Ctrl+S in Blender is
+   all it takes.
 
 <div class="lang-pair">
 <div>
@@ -65,51 +76,58 @@ characters with `load_mesh` and put them in with a prefab (`ponko:prefab`).
 Cameras in the file aren't spawned; `ctx.gfx.load_cameras(path)` reads
 them ([glTF extensions, lights and cameras](3d.md#gltf-extensions-lights-and-cameras)).
 
-## In Blender
+## The add-on
 
-1. Select an object, open **Object Properties** (the orange square), and
-   under **Custom Properties** press **New**. Edit the new property (the
-   gear): its **name** (`ponko:collider`), its **type** (String, Integer,
-   Float, Boolean) and its **value** (`box`).
-   Put properties on the **object**, not on its mesh data: the exporter
-   writes an object's custom properties into its node, and the engine
-   reads nodes. (Mesh and material properties go to the glTF mesh and
-   material, which the engine doesn't read for this.)
-2. Name the objects you want to find from code. Blender keeps object
-   names unique in a file, so a node's path (`Gate/Door`: its parents'
-   names and its own) names the same object export after export.
-3. **File → Export → glTF 2.0** with:
-   - **Include → Data → Custom Properties** on. Without it the exporter
-     writes no `extras` and the file is plain geometry.
-   - **Include → Data → Punctual Lights** on, for the lights
-     (`KHR_lights_punctual`).
-   - **Transform → +Y Up** on (the default): the engine's +Y is up, as
-     glTF's is.
-   - **Mesh → Apply Modifiers** on, so what you see is what is exported.
-   - **Data → Skinning → Bone Influences** at 4 (the default) for
-     characters: the engine moves a corner with at most four joints. A file
-     exported with more (or with **Include All Bone Influences**) loads
-     with each corner's four strongest, scaled to add up to 1.
-   - Format **glTF Binary (`.glb`)** or **glTF Separate**; both load. Save
-     it under the game's `assets/`.
+`ponko blender install` puts a small add-on into Blender. The **Ponko** tab
+of the 3D viewport's sidebar (N) has all of it:
 
-How the exporter writes properties, as the glTF 2.0 specification
-allows them in `extras` ("application-specific data", which should be a
-JSON object of key/value pairs): each custom property of an object is one
-key of its node's `extras`, a String as a JSON string, an Integer or Float
-as a number, a Boolean as `true` or `false` (older Blender versions store
-booleans as 0 and 1, which the engine accepts), an array property as a
-JSON array, and a property group made from Python as a JSON object. A few
-internal names (`cycles` and the like) are left out. Here is one node of
-an exported file:
+- **Export**: the file below `assets/` the scene goes to, whether saving
+  exports it, and an **Export** button. Under it is what the last export did:
+  when, how long it took, and every problem it found in the properties, with
+  a button that selects the object. Both settings are kept in the `.blend`,
+  for each of its scenes; the scene you are in is the one exported.
+- **Properties**: the `ponko:` properties of the selected object. **Add Ponko
+  property** offers every key the game reads, with its description,
+  searchable: the convention's keys first, then your reflected components.
+  A new property starts with a value that fits, a component's as JSON text
+  (`{"hp": 0}`). What doesn't fit is said under it, in the engine's words
+  (`"ponko:colider": no property is called "colider"; did you mean
+  "ponko:collider"?`). The same panel is in **Object Properties**.
 
-```json
-{
-  "name": "Crate",
-  "mesh": 0,
-  "translation": [2, 0.5, 0],
-  "extras": { "ponko:collider": "box", "ponko:body": "dynamic", "ponko:Health": "{\"hp\": 5}" }
-}
+Saving comes first: when an export fails, the `.blend` is saved, the panel
+says what went wrong, and the file in `assets/` stays as it was. The game
+never sees half a file, and a file that comes out the same isn't touched.
+Autosaves and **Save Copy** don't export. If exporting takes longer than
+three seconds, turn off **Export when saving** and use the button.
+
+The export has the settings the engine wants: one `.glb` with custom
+properties, lights, cameras, animations, modifiers applied, +Y up and four
+bone influences. Hidden objects are exported too, so collision shapes with
+`ponko:hidden` can be out of your way. Blender can't apply modifiers and keep
+shape keys in one export: a file with shape keys on any of its objects
+leaves the modifiers of all of them out.
+
+**Several files from one `.blend`.** Select a collection and press **a file of
+its own**: it gets the custom property `ponko:file` (`props/barrel.glb`), and
+it and the collections in it are exported to that file, while the rest goes
+to the scene's. With Blender 5 the collection's **Instance Offset**
+(**Collection Properties → Instancing**) is the origin of its file, so
+barrel, crate and chest can stand side by side. An instance of the
+collection in the level is part of the level.
+
+**The properties come from the game.** A debug run of the game writes them,
+with every component it reflects, to `target/ponko-schema.json` once its
+setup ran, and the add-on reads that file again when it changes: a new
+component is in the list after the next run. (`Game::hot_reload(false)` turns
+this off with the rest of hot reload.)
+
+The add-on is in
+[`crates/ponko_cli/blender`](../../crates/ponko_cli/blender).
+`ponko blender install --zip ponko.zip` writes it as a file to install by
+hand, and a script can export without a window:
+
+```sh
+blender --background yard.blend --python-expr "import bpy; bpy.ops.ponko.export()"
 ```
 
 ## The properties
@@ -161,6 +179,55 @@ The kind is `ErrorKind::Decode` for the convention, `ErrorKind::Json` for a
 component value that doesn't fit its type, and `ErrorKind::NotFound` for a
 missing file or prefab; the error's `path` is the glTF file.
 
+## By hand, without the add-on
+
+Blender's own exporter does it too, a few clicks each time:
+
+1. Select an object, open **Object Properties** (the orange square), and
+   under **Custom Properties** press **New**. Edit the new property (the
+   gear): its **name** (`ponko:collider`), its **type** (String, Integer,
+   Float, Boolean) and its **value** (`box`).
+   Put properties on the **object**, not on its mesh data: the exporter
+   writes an object's custom properties into its node, and the engine
+   reads nodes. (Mesh and material properties go to the glTF mesh and
+   material, which the engine doesn't read for this.)
+2. Name the objects you want to find from code. Blender keeps object
+   names unique in a file, so a node's path (`Gate/Door`: its parents'
+   names and its own) names the same object export after export.
+3. **File → Export → glTF 2.0** with:
+   - **Include → Data → Custom Properties** on. Without it the exporter
+     writes no `extras` and the file is plain geometry.
+   - **Include → Data → Punctual Lights** on, for the lights
+     (`KHR_lights_punctual`).
+   - **Transform → +Y Up** on (the default): the engine's +Y is up, as
+     glTF's is.
+   - **Mesh → Apply Modifiers** on, so what you see is what is exported.
+   - **Data → Skinning → Bone Influences** at 4 (the default) for
+     characters: the engine moves a corner with at most four joints. A file
+     exported with more (or with **Include All Bone Influences**) loads
+     with each corner's four strongest, scaled to add up to 1.
+   - Format **glTF Binary (`.glb`)** or **glTF Separate**; both load. Save
+     it under the game's `assets/`.
+
+How the exporter writes properties, as the glTF 2.0 specification
+allows them in `extras` ("application-specific data", which should be a
+JSON object of key/value pairs): each custom property of an object is one
+key of its node's `extras`, a String as a JSON string, an Integer or Float
+as a number, a Boolean as `true` or `false` (older Blender versions store
+booleans as 0 and 1, which the engine accepts), an array property as a
+JSON array, and a property group made from Python as a JSON object. A few
+internal names (`cycles` and the like) are left out. Here is one node of
+an exported file:
+
+```json
+{
+  "name": "Crate",
+  "mesh": 0,
+  "translation": [2, 0.5, 0],
+  "extras": { "ponko:collider": "box", "ponko:body": "dynamic", "ponko:Health": "{\"hp\": 5}" }
+}
+```
+
 ## A schema for the editor
 
 `ponko schema` writes a JSON Schema of the properties your game reads: the
@@ -179,48 +246,17 @@ when the environment variable `PONKO_SCHEMA` names a file; that is all
 `ponko schema` sets. From Rust, `ponko::d3::gltf_properties_schema(&world)`
 returns the same schema.
 
-Editors and scripts check properties against it before exporting: the
-Blender add-on below does, and any JSON Schema validator (every language
-has one) can.
-
-## The Blender add-on
-
-[`tools/blender/ponko_properties`](../../tools/blender/ponko_properties)
-is a small Blender add-on (plain Python, outside the engine's crates)
-that reads the game's `ponko-schema.json` and offers its properties:
-
-1. Zip the `ponko_properties` folder, then in Blender **Edit →
-   Preferences → Add-ons → Install...** pick the zip and enable **Ponko
-   properties** (or copy the folder into Blender's `scripts/addons`).
-2. Write the schema next to the `.blend` file (`ponko schema --out
-   ponko-schema.json`). The add-on reads `//ponko-schema.json` (the
-   folder of the `.blend`); the **Ponko** panel in **Object Properties**
-   takes another path, and **Reload schema** reads it again after the
-   game reflected new components.
-3. **Add Ponko property** offers every `ponko:` key the game reads, with
-   its description, searchable: the convention's keys first, then the
-   reflected components. A new property starts with a value that fits:
-   the first choice of `ponko:collider` and `ponko:body`, a Boolean for
-   switches, a Float Array for `ponko:lod`, and a component's required
-   fields as JSON text (`{"hp": 0}`).
-4. The panel lists the object's `ponko:` properties and, under each one
-   that doesn't fit, what is wrong, with the engine's suggestions
-   (`"ponko:colider": no property is called "colider"; did you mean
-   "ponko:collider"?`). **Check all objects** checks every object of the
-   file before you export; the glTF exporter also prints the problems of
-   each object it exports (the export still runs).
-
-The checks are the engine's: the same suggestions, JSON in a String
-property read as JSON, a component's value against its
-[described](reflection.md) fields. They live in
-`tools/blender/ponko_properties/schema.py`, which needs no Blender, so a
-build script can check `.blend` exports too; its tests run with
-`python3 -m unittest discover -s tools/blender`.
+The Blender add-on needs none of this: a debug run leaves it the file.
+Another editor, a script or a build server can check properties against the
+schema with any JSON Schema validator. The add-on's own checks need no
+Blender either (`schema.py`; its tests run with
+`python3 -m unittest discover -s crates/ponko_cli/blender`).
 
 ## Export again while the game runs
 
 With [hot reload](drawing.md#hot-reload) on (`Game::hot_reload(true)`, on by
-default in debug builds), exporting over the file updates every scene
+default in debug builds), exporting over the file (saving in Blender, with
+the add-on) updates every scene
 spawned from it, a moment after the file changes:
 
 - a node whose **path stays** (same name, same parents) keeps its entity,

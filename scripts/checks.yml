@@ -88,6 +88,10 @@ jobs:
           python3 scripts/release-matrix.py selftest
           python3 scripts/release-matrix.py check
           python3 scripts/guide-note.py selftest
+      # What the Blender add-on works out without Blender
+      # (`crates/ponko_cli/blender/try_in_blender.py` runs it in a real one).
+      - name: Blender add-on
+        run: python3 -m unittest discover -s crates/ponko_cli/blender
       # Every C export needs a test, or a reasoned entry in the allowlist.
       - name: C ABI test coverage
         run: python3 scripts/check-ffi-coverage.py
