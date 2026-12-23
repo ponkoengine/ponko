@@ -2082,10 +2082,9 @@ impl Ui {
     pub(super) fn focusable(&self, id: UiId) -> bool {
         self.interactive(id)
             && self.node(id).is_some_and(|n| {
-                n.rect.size().cmpgt(Vec2::ZERO).all()
-                        // A scroll area whose content fits has nothing to do.
-                        && (n.widget != UiWidget::Scroll || n.max_scroll != Vec2::ZERO)
-                        && self.takes_focus(n)
+                // A scroll area whose content fits has nothing to scroll.
+                let idle = n.widget == UiWidget::Scroll && n.max_scroll == Vec2::ZERO && !self.drags_or_drops(n);
+                !idle && n.rect.size().cmpgt(Vec2::ZERO).all() && self.takes_focus(n)
             })
     }
     /// Hit test the top screen, respecting ancestor clips and disabled nodes.

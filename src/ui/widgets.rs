@@ -450,12 +450,16 @@ impl Ui {
                 | UiWidget::WindowBar
                 | UiWidget::ColorArea
                 | UiWidget::ColorSlider
-        ) || n
-            .extra
-            .as_ref()
-            .is_some_and(|e| e.draggable || (e.drop_target && self.widgets.carrying.is_some()))
+        ) || self.drags_or_drops(n)
             || self.chart_takes_focus(n)
             || (n.widget == UiWidget::Scroll && self.scroll_takes_focus(n))
+    }
+
+    /// Whether the node takes the focus to be picked up, or to be dropped on.
+    pub(super) fn drags_or_drops(&self, n: &super::retained::Node) -> bool {
+        n.extra
+            .as_ref()
+            .is_some_and(|e| e.draggable || (e.drop_target && self.widgets.carrying.is_some()))
     }
 
     // ---- building --------------------------------------------------------
