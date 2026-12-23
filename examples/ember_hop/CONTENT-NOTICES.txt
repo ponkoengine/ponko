@@ -67,6 +67,11 @@ assets/ember_hop/music/cave.ogg
     "8-Bit Cave Loop" by Wolfgang_, CC0,
     https://opengameart.org/content/8-bit-cave-loop
 
+Settings
+--------
+ember_hop/project.json
+    The game's project file, written for this example.
+
 Text and fonts
 --------------
 The game ships no font file. Its text is drawn with the default fonts bundled

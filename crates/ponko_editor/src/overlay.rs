@@ -243,6 +243,7 @@ fn show_menu(ui: &mut Ui, editor: &mut Editor, kind: Kind) {
             switch(ui, editor, "view.navigation", options.navigation);
         }
         switch(ui, editor, "view.colliders", options.colliders);
+        switch(ui, editor, "view.start_camera", options.camera);
         ui.separator();
         widgets::command_item(ui, editor, "view.show_all");
         widgets::command_item(ui, editor, "view.unlock_all");
@@ -289,6 +290,13 @@ pub fn transform_bar(ui: &mut Ui, editor: &mut Editor) {
             ui.separator();
             for id in ["arrange.gaps_x", "arrange.gaps_y"] {
                 widgets::command_item(ui, editor, id);
+            }
+            ui.separator();
+            for id in ["order.forward", "order.back", "order.front", "order.last"] {
+                widgets::command_item(ui, editor, id);
+            }
+            if widgets::menu_item(ui, icons::STACK, "Layers…", None, true).clicked() {
+                editor.request(Request::Panel("layers"));
             }
         });
     }

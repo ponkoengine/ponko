@@ -19,6 +19,7 @@ use crate::editor::Editor;
 use crate::folders::{self, Item};
 use crate::level::Level;
 use crate::level_view;
+use crate::order;
 use crate::schema::{Catalog, accepts};
 use crate::settings;
 use crate::stage::Place;
@@ -106,11 +107,14 @@ pub fn add_preset(level: &mut Level, catalog: &Catalog, preset: &Preset, place: 
 /// Adds `preset` to the level in front, at `place` or where the view looks,
 /// and has its name typed.
 pub fn add_from_menu(editor: &mut Editor, preset: &Preset, place: Option<Place>) {
-    let (Some(level), catalog) = editor.level_and_catalog() else {
+    let (Some(level), catalog, layers) = editor.level_and_layers() else {
         return;
     };
     let place = place.unwrap_or_else(|| level_view::middle(level));
+    let steps = level.doc.steps();
     let id = add_preset(level, catalog, preset, place);
+    order::settle(level, catalog, layers, id, place);
+    level.doc.join_since(steps);
     editor.renaming = Some(Item::Entity(id));
 }
 
@@ -451,6 +455,10 @@ pub fn add_component(level: &mut Level, catalog: &Catalog, ids: &[Id], name: &st
 /// What component `name` starts as on `id`: as large as what that shows.
 pub fn new_component(level: &Level, catalog: &Catalog, id: Id, name: &str) -> Value {
     let mut value = catalog.new_value(name);
+    if let Some(mut fitted) = crate::fit::fitted(level, id, name, &value, crate::fit::As::Best) {
+        thicken(&mut fitted);
+        return fitted;
+    }
     let known = catalog.get(name);
     if value.is_null() && known.is_none_or(|c| c.default.is_none()) {
         // One without fields is nothing but its name.
@@ -478,15 +486,23 @@ pub fn new_component(level: &Level, catalog: &Catalog, id: Id, name: &str) -> Va
     // A material has a file too, but not a model.
     let model = model.filter(|_| !name.contains("Material"));
     crate::fields::fit(&mut value, size, model.as_deref());
-    // The ground: some depth under it, or things fall through.
-    let tall = value.pointer_mut("/shape/Cuboid/size/1");
-    if name == "Collider3D"
-        && let Some(tall) = tall.filter(|tall| tall.as_f64().is_some_and(|y| y < 0.05))
-    {
-        *tall = json!(0.5);
-        value["offset"] = json!([0.0, -0.25, 0.0]);
+    if name == "Collider3D" {
+        thicken(&mut value);
     }
     value
+}
+
+/// The ground: some depth under it, or things fall through.
+pub fn thicken(collider: &mut Value) {
+    let tall = collider.pointer_mut("/shape/Cuboid/size/1");
+    let Some(tall) = tall.filter(|tall| tall.as_f64().is_some_and(|y| y < 0.05)) else {
+        return;
+    };
+    *tall = json!(0.5);
+    let above = collider.pointer("/offset/1").and_then(Value::as_f64).unwrap_or(0.0);
+    if let Some(offset) = collider.get_mut("offset").and_then(|o| o.get_mut(1)) {
+        *offset = json!(above - 0.25);
+    }
 }
 
 /// How large what `id` shows is in the world, and its model if it has one.

@@ -53,6 +53,7 @@ impl Plugin for Yard {
         let lighting = &mut ctx.scene3d.lighting;
         lighting.sun_direction = vec3(-0.5, -0.6, -0.4);
         lighting.sun_color = Color::rgb(1.0, 0.85, 0.7);
+        ctx.scene3d.sky.land_color = Color::hex(0xA0C794); // the grass goes on to the horizon
         ctx.scene3d.camera.position = vec3(0.0, 12.0, 22.0);
         ctx.scene3d.camera.look_at(Vec3::ZERO);
     }
@@ -124,6 +125,8 @@ impl Plugin for Walker {
         let mut chase = ThirdPersonCamera::default();
         chase.distance = 6.7;
         chase.pitch = -0.23; // looking down a little
+        // It comes round behind the walker by itself, so one stick is enough.
+        chase.behind = Some(Behind::default());
         ctx.world.insert_resource(chase);
     }
 }
@@ -137,7 +140,7 @@ fn control(ctx: &mut Ctx) {
     let dt = ctx.time.dt();
     // Turn the camera, then walk the way it faces, on the ground.
     let chase = ctx.world.resource_mut::<ThirdPersonCamera>();
-    chase.yaw -= turn * TURN_SPEED * dt;
+    chase.look_rate(vec2(turn * TURN_SPEED, 0.0), dt);
     let wish = chase.walk_direction(movement);
     let entity = ctx.world.resource::<Player>().entity;
     if let Some(c) = ctx.world.get_mut::<Character>(entity) {
@@ -376,7 +379,7 @@ pub fn start_over(ctx: &mut Ctx) {
     for post in posts {
         set_lit(ctx, post, false);
     }
-    ctx.world.resource_mut::<ThirdPersonCamera>().yaw = 0.0;
+    ctx.world.resource_mut::<ThirdPersonCamera>().face(0.0);
     let walker = ctx.world.resource::<Player>().entity;
     if let Some(t) = ctx.world.get_mut::<Transform>(walker) {
         t.position = START;

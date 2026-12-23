@@ -10,21 +10,44 @@ use eframe::egui::{
 };
 use ponko::prelude::*;
 
-use crate::document::Id;
+use crate::document::{Document, Id};
 use crate::editor::{Editor, Request};
 use crate::import::Target;
 use crate::level::{Level, Parts};
-use crate::stage::{self, Look, Place};
+use crate::log::Level as Weight;
+use crate::stage::{self, Eye, Inset, Look, Place};
 use crate::theme::{self, size, theme};
+use crate::tools::dots::Dots;
 use crate::tools::gizmo::Ray;
 use crate::tools::{self, Tool, View, nudge, pick, transform};
 use crate::view::{Camera, Kind};
-use crate::{entities, icons, marks, overlay, placing};
+use crate::{dots, entities, icons, marks, overlay, placing};
 
 thread_local! {
     /// The tools with their state, made when they are first needed. Only
     /// the window's thread draws.
     static TOOLS: RefCell<HashMap<&'static str, Box<dyn Tool>>> = RefCell::default();
+    /// What drags the sizes of components, beside each of them.
+    static DOTS: RefCell<Dots> = RefCell::default();
+}
+
+/// Whether the pointer is on a dot, or drags one.
+fn has_dot() -> bool {
+    DOTS.with_borrow(Dots::has_handle)
+}
+
+/// Takes the point of a polygon or a path out that was clicked last;
+/// whether there was one.
+pub fn remove_point(editor: &mut Editor) -> bool {
+    let catalog = std::mem::take(&mut editor.catalog);
+    let done = editor
+        .level_mut()
+        .and_then(|level| DOTS.with_borrow_mut(|dots| dots.remove_chosen(&mut level.doc, &catalog)));
+    editor.catalog = catalog;
+    if done == Some(false) {
+        editor.toast(Weight::Info, "A polygon has three points or more");
+    }
+    done.is_some()
 }
 
 /// Lets `with` have the tool called `id`.
@@ -136,13 +159,14 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         level.framing = None;
         level.frame(framing, size, Vec2::from(window.unwrap_or([800.0, 600.0])));
     }
+    level.size = size;
     let options = editor.workspace.options;
     let active = editor.level_is_active(&level.name);
     let name = level.name.clone();
     let placing = editor.placer.is_busy(&name);
     let taken = if placing {
         Taken::All
-    } else if editor.tool_busy || with_tool(editor.tool, |tool| tool.has_handle()).unwrap_or(false) {
+    } else if editor.tool_busy || with_tool(editor.tool, |tool| tool.has_handle()).unwrap_or(false) || has_dot() {
         Taken::Left
     } else {
         Taken::Nothing
@@ -152,7 +176,13 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         level.go_along();
     }
     let camera = level.camera;
+    let window_size = Vec2::from(window.unwrap_or([800.0, 600.0]));
+    let sees = level.selection.is_empty() && options.camera && !level.doc.is_prefab();
+    let inset = sees
+        .then(|| start_camera(&level.doc, rect, window_size, camera.kind))
+        .flatten();
     let look = Look {
+        inset: inset.map(|(_, inset)| inset),
         background: color(t.view_2d),
         options,
         line: color(t.grid),
@@ -172,7 +202,8 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     } else {
         Vec::new()
     };
-    if let Some(picture) = stage.draw(&camera, pixels, scale, &look, lines) {
+    let picture = stage.draw(&camera, pixels, scale, &look, lines);
+    if let Some(picture) = picture {
         let whole = Rect::from_min_max(Pos2::ZERO, egui::pos2(1.0, 1.0));
         ui.painter().image(picture, rect, whole, Color32::WHITE);
     }
@@ -187,6 +218,11 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
             Kind::Solid => crate::view::project(&lens, spot.solid?.position),
         }
     });
+    let idle = ui.interact(
+        Rect::from_min_size(rect.min, egui::Vec2::ZERO),
+        response.id.with("idle"),
+        Sense::hover(),
+    );
     let Parts {
         doc,
         selection,
@@ -201,6 +237,7 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     let mut view = View {
         ui,
         response: &response,
+        idle: &idle,
         rect,
         doc,
         selection,
@@ -214,6 +251,7 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         lens,
         options,
         theme: t,
+        scales: editor.tool == "scale",
         marks: &marks,
     };
     if camera.kind == Kind::Flat {
@@ -222,7 +260,12 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         }
         // The window has no place in a prefab, which can be anywhere.
         if let Some(window) = window.filter(|_| !is_prefab) {
-            game_window(&view, window);
+            let look = view.doc.resources().get("LevelLook");
+            let start = look.and_then(|look| dots::start_2d(look, window_size));
+            // While it can be dragged it is drawn with its dots.
+            if start.is_none() || !sees {
+                game_window(&view, window, start);
+            }
         }
         outlines(&mut view, &around);
     }
@@ -235,11 +278,14 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     } else if placing {
         None
     } else {
-        use_tool(&mut view, editor, flying, active);
+        use_tool(&mut view, editor, window_size, flying, active);
         under_right_click(&mut view)
     };
     let clicked = listed.as_ref().and_then(|_| Some(place_at(&view, view.pointer()?)));
     padlock(&mut view);
+    if let (Some((place, _)), Some(picture)) = (inset, picture) {
+        frame_inset(&view, picture, place);
+    }
     placing::ui(&mut view, editor, &name);
     from_outside(&view, editor, &name);
     if view.doc.has_changes() {
@@ -277,9 +323,10 @@ fn pick_for_field(view: &mut View, what: &str) {
 }
 
 /// Gives the tool the pointer, and Escape.
-fn use_tool(view: &mut View, editor: &mut Editor, flying: bool, active: bool) {
+fn use_tool(view: &mut View, editor: &mut Editor, window: Vec2, flying: bool, active: bool) {
     let solid = view.is_solid();
-    let handle = with_tool(editor.tool, |tool| tool.has_handle()).unwrap_or(false);
+    let handle = with_tool(editor.tool, |tool| tool.has_handle()).unwrap_or(false) || has_dot();
+    let basic = tools::all().iter().any(|d| d.id == editor.tool && d.basic);
     // Alt turns the camera, but on a handle it drags a copy.
     let looking = flying
         || view.ui.input(|i| {
@@ -293,11 +340,33 @@ fn use_tool(view: &mut View, editor: &mut Editor, flying: bool, active: bool) {
         && !view.ui.ctx().text_edit_focused()
         && !egui::Popup::is_any_open(view.ui.ctx());
     let escape = quiet && active && view.ui.input(|i| i.key_pressed(Key::Escape));
+    // Whatever takes the pointer away ends what was begun.
+    let away = view
+        .ui
+        .input(|i| !i.focused || (i.pointer.secondary_pressed() && i.pointer.primary_down()));
+    let tool_is_busy = with_tool(editor.tool, |tool| tool.is_busy()).unwrap_or(false);
+    let gizmo = editor.tool != "select";
+    let own = active && basic && !tool_is_busy && !looking;
+    let mut dragged = (false, false);
+    if basic {
+        dragged = DOTS.with_borrow_mut(|dots| {
+            let cancels = active && dots.is_busy() && (escape || away);
+            if cancels {
+                dots.cancel(view.doc);
+            }
+            Dots::others(view, &editor.catalog);
+            (
+                dots.ui(view, &editor.catalog, window, gizmo, own || dots.is_busy()),
+                cancels,
+            )
+        });
+    }
+    let (held, let_go) = dragged;
+    let real = view.response;
+    if held {
+        view.response = view.idle;
+    }
     let busy = with_tool(editor.tool, |tool| {
-        // Whatever takes the pointer away ends what was begun.
-        let away = view
-            .ui
-            .input(|i| !i.focused || (i.pointer.secondary_pressed() && i.pointer.primary_down()));
         let cancels = tool.is_busy() && (escape || away);
         if cancels {
             tool.cancel(view);
@@ -308,10 +377,15 @@ fn use_tool(view: &mut View, editor: &mut Editor, flying: bool, active: bool) {
         }
         (tool.is_busy(), cancels)
     });
+    view.response = real;
+    if own || dragged.0 {
+        DOTS.with_borrow(|dots| dots.draw(view, &editor.catalog, gizmo));
+    }
     let (busy, cancelled) = busy.unwrap_or_default();
+    let (busy, cancelled) = (busy || DOTS.with_borrow(Dots::is_busy), cancelled || let_go);
     editor.tool_busy = busy;
-    let basic = tools::all().iter().any(|d| d.id == editor.tool && d.basic);
     if basic
+        && !held
         && view.response.double_clicked()
         && let Some(at) = view.pointer()
         && let Some(&id) = pick::under(view, at).first()
@@ -552,11 +626,57 @@ fn grid(view: &View) {
     );
 }
 
+/// The small picture of what the game's camera sees when it starts, where
+/// the level says that: its place, and what the stage draws there.
+fn start_camera(doc: &Document, rect: Rect, window: Vec2, kind: Kind) -> Option<(Rect, Inset)> {
+    let look = doc.resources().get("LevelLook")?;
+    let wide = (rect.width() * 0.26).clamp(150.0, 320.0);
+    let size = egui::vec2(wide, wide * window.y / window.x.max(1.0));
+    if rect.width() < 420.0 || size.y > rect.height() * 0.5 {
+        return None;
+    }
+    let corner = rect.right_bottom() - egui::vec2(12.0, 40.0);
+    let place = Rect::from_min_max(corner - size, corner);
+    let eye = match kind {
+        Kind::Flat => {
+            let (center, zoom) = dots::start_2d(look, window)?;
+            let zoom = zoom * wide / window.x.max(1.0);
+            Eye::Flat { center, zoom }
+        }
+        Kind::Solid => {
+            let (position, turn, view) = dots::start_3d(look)?;
+            Eye::Solid { position, turn, view }
+        }
+    };
+    let at = (place.min - rect.min) / rect.size();
+    let part = size / rect.size();
+    let rect = ponko::camera::Viewport::new(at.x, at.y, part.x, part.y);
+    Some((place, Inset { rect, eye }))
+}
+
+/// Shows that part of the picture once more, over the grid and the handles.
+fn frame_inset(view: &View, picture: egui::TextureId, place: Rect) {
+    let t = view.theme;
+    let painter = view.painter();
+    let part = |at: Pos2| ((at - view.rect.min) / view.rect.size()).to_pos2();
+    let part = Rect::from_min_max(part(place.min), part(place.max));
+    painter.image(picture, place, part, Color32::WHITE);
+    painter.rect_stroke(place, 0.0, Stroke::new(1.5, t.kind_2d), StrokeKind::Outside);
+    let font = theme::regular(size::SMALL);
+    let text = painter.layout_no_wrap("The game starts here".into(), font, t.text);
+    let card = Rect::from_min_size(place.min, text.size() + egui::vec2(12.0, 6.0));
+    painter.rect_filled(card, 0.0, t.panel.gamma_multiply(0.8));
+    painter.galley(place.min + egui::vec2(6.0, 3.0), text, t.text);
+}
+
 /// The part of the world the game's window shows when it starts.
-fn game_window(view: &View, window: [f32; 2]) {
+fn game_window(view: &View, window: [f32; 2], start: Option<(Vec2, f32)>) {
     let t = view.theme;
     let corner = |at: Vec2| view.on_screen(view.camera.to_view(at, view.size()));
-    let rect = Rect::from_min_max(corner(Vec2::ZERO), corner(vec2(window[0], window[1])));
+    let whole = Vec2::from(window);
+    let (middle, zoom) = start.unwrap_or((whole / 2.0, 1.0));
+    let half = whole / 2.0 / zoom;
+    let rect = Rect::from_min_max(corner(middle - half), corner(middle + half));
     let painter = view.painter();
     painter.rect_stroke(
         rect,

@@ -4,6 +4,7 @@
 //! a dragged item and where it would land).
 
 use super::retained::{Drag, Ui, UiId, UiPaint, UiWidget};
+use super::theme_file::{State, StateStyle};
 use crate::{camera::Rect, color::Color, ctx::Ctx, text::TextParams};
 use glam::{Vec2, vec2};
 
@@ -17,9 +18,17 @@ impl Ui {
     /// included. `None` for an id not in the tree.
     pub(crate) fn fill_in(&self, id: UiId, state: PaintState) -> Option<Color> {
         let n = self.node(id)?;
+        let look = self.styles.look(n.look);
+        let checked = look.state(State::Checked).fill;
+        if let Some(fill) = checked.filter(|_| !matches!(state, PaintState::Disabled | PaintState::Pressed))
+            && self.is_checked(n)
+        {
+            return Some(fill);
+        }
         Some(match state {
             PaintState::Disabled => n.paint.disabled,
             PaintState::Pressed => self.widget_fill(id, n.paint.pressed),
+            PaintState::Focused if look.state(State::Focused).fill.is_some() => look.state(State::Focused).fill?,
             PaintState::Hovered | PaintState::Focused => self.widget_fill(id, n.paint.hover),
             PaintState::Idle if self.clear_hud_backdrop(n) => Color::TRANSPARENT,
             PaintState::Idle if self.over_a_menu(n) => n.paint.background.with_alpha(1.0),
@@ -30,11 +39,59 @@ impl Ui {
     /// The color of node `id`'s text and marks in `state`: fainter while
     /// disabled. `None` for an id not in the tree.
     pub(crate) fn ink_in(&self, id: UiId, state: PaintState) -> Option<Color> {
-        let ink = self.node(id)?.paint.color;
+        let n = self.node(id)?;
+        let ink = n.paint.color;
+        if let Some(own) = self.state_change(n, state, |s| s.ink) {
+            return Some(own);
+        }
         Some(match state {
             PaintState::Disabled => ink.with_alpha(ink.a * DISABLED_INK),
             _ => ink,
         })
+    }
+
+    /// What the style of node `n` changes in `state`: what is asked for of its
+    /// state, else of being ticked or chosen.
+    pub(super) fn state_change<T>(
+        &self,
+        n: &super::retained::Node,
+        state: PaintState,
+        of: impl Fn(&StateStyle) -> Option<T>,
+    ) -> Option<T> {
+        let look = self.styles.look(n.look);
+        let own = match state {
+            PaintState::Idle => None,
+            PaintState::Hovered => of(look.state(State::Hover)),
+            PaintState::Focused => of(look.state(State::Focused)),
+            PaintState::Pressed => of(look.state(State::Pressed)),
+            PaintState::Disabled => of(look.state(State::Disabled)),
+        };
+        own.or_else(|| of(look.state(State::Checked)).filter(|_| self.is_checked(n)))
+    }
+
+    /// The edge node `n` is drawn with: how wide and which colour. The one with
+    /// the focus has a ring.
+    pub(super) fn edge(&self, n: &super::retained::Node) -> (f32, Color) {
+        let state = self.paint_state(n.id);
+        if self.focus == Some(n.id) || self.is_capturing(n.id) {
+            let ring = self.styles.look(n.look).state(State::Focused);
+            return (
+                ring.width.unwrap_or(n.paint.border_width.max(2.0)),
+                ring.line.unwrap_or(n.paint.accent),
+            );
+        }
+        let line = self.state_change(n, state, |s| s.line);
+        let width = self.state_change(n, state, |s| s.width).unwrap_or(n.paint.border_width);
+        (
+            if line.is_some() { width.max(1.0) } else { width },
+            line.unwrap_or(n.paint.border),
+        )
+    }
+
+    /// The picture behind node `n`, in the state it is in.
+    pub(super) fn backdrop(&self, n: &super::retained::Node) -> Option<crate::texture::Texture> {
+        self.state_change(n, self.paint_state(n.id), |s| s.texture)
+            .or(n.paint.texture)
     }
 
     /// Where a slider's knob goes from and how far, in window pixels: its
@@ -78,12 +135,23 @@ impl Ui {
     /// (one that is neither the theme's nor the default) or tints its
     /// texture by it.
     fn shows_state(&self, n: &super::retained::Node, state: PaintState) -> bool {
-        let (own, theme, plain) = match state {
+        let look = self.styles.look(n.look);
+        let theme = &self.styles.themes[usize::from(self.styles.which(n.look).theme)].tokens;
+        let (own, theme, plain, style) = match state {
             PaintState::Idle | PaintState::Disabled => return true,
-            PaintState::Pressed => (n.paint.pressed, self.theme.pressed, UiPaint::default().pressed),
-            PaintState::Hovered | PaintState::Focused => (n.paint.hover, self.theme.hover, UiPaint::default().hover),
+            PaintState::Pressed => (
+                n.paint.pressed,
+                theme.pressed,
+                UiPaint::default().pressed,
+                State::Pressed,
+            ),
+            PaintState::Hovered => (n.paint.hover, theme.hover, UiPaint::default().hover, State::Hover),
+            PaintState::Focused => (n.paint.hover, theme.hover, UiPaint::default().hover, State::Focused),
         };
-        is_control(n.widget) || n.texture_state_tint || (own != theme && own != plain)
+        is_control(n.widget)
+            || n.texture_state_tint
+            || (own != theme && own != plain)
+            || *look.state(style) != StateStyle::default()
     }
 
     /// The fill a node is drawn with, given the one its state picked: a
@@ -108,7 +176,8 @@ impl Ui {
             return fill;
         }
         // The accent over the fill, a third of the way.
-        let (a, t) = (self.theme.accent, 0.35);
+        let theme = &self.styles.themes[usize::from(self.styles.which(n.look).theme)].tokens;
+        let (a, t) = (theme.accent, 0.35);
         if fill.a < 0.01 {
             Color::rgba(a.r, a.g, a.b, t)
         } else {
@@ -123,13 +192,17 @@ impl Ui {
         let Some(n) = self.node(id) else {
             return crate::ui::UiCorners::default();
         };
-        let square = matches!(
-            n.widget,
-            UiWidget::Label | UiWidget::Image | UiWidget::Splitter | UiWidget::Tabs | UiWidget::Split
-        );
-        let theme = if square { 0.0 } else { self.theme.radius };
+        let theme = if round(n.widget) { self.theme.radius } else { 0.0 };
         n.paint.radius.unwrap_or(theme.into()).map(|r| r.max(0.0) * self.scale)
     }
+}
+
+/// Whether `widget` has the theme's corners.
+pub(super) fn round(widget: UiWidget) -> bool {
+    !matches!(
+        widget,
+        UiWidget::Label | UiWidget::Image | UiWidget::Splitter | UiWidget::Tabs | UiWidget::Split
+    )
 }
 
 /// The least space a control keeps between its left and right edges and what
@@ -209,7 +282,7 @@ pub(super) fn lengths(sides: taffy::Rect<taffy::LengthPercentage>) -> taffy::Rec
 
 /// Whether a widget is there to be used, so it shows that the pointer is on
 /// it, that it is held and that it has the focus.
-fn is_control(widget: UiWidget) -> bool {
+pub(super) fn is_control(widget: UiWidget) -> bool {
     use UiWidget::*;
     match widget {
         Button | TextInput | Toggle | Slider | Dropdown | Tab | Radio | NumberField | ListItem | MenuItem

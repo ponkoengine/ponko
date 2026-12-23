@@ -253,6 +253,9 @@ pub fn shift(ctx: &mut Ctx, delta: Vec3) {
     if let Some(rig) = ctx.world.get_resource_mut::<crate::d3::ThirdPersonCamera>() {
         rig.shift_origin(delta);
     }
+    if let Some(rig) = ctx.world.get_resource_mut::<crate::d3::MapCamera>() {
+        rig.shift_origin(delta);
+    }
     ctx.debug.shift_origin(delta);
     let scene = &mut ctx.scene3d;
     scene.camera.position -= delta;

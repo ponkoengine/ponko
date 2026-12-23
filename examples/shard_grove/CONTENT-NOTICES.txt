@@ -74,6 +74,11 @@ shard_grove/music/grove.ogg
     "Forest Whisper Theme" by Cleyton Kauffman, CC0,
     https://opengameart.org/content/forest-whisper-theme
 
+Settings
+--------
+shard_grove/project.json
+    The game's project file, written for this example.
+
 Fonts
 -----
 The menus use the engine's built-in font (see NOTICE).

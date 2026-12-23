@@ -506,8 +506,11 @@ lets the living particles finish, and `is_finished()` says when they have.
 
 The simulation counts the time until such an entity goes, by the longest
 lifetime in the settings. So it goes in the same tick on every machine, on a
-server and in headless runs too, which lockstep needs. Effects aren't in
-saves, and one that began in ticks a rollback runs again starts again.
+server and in headless runs too, which lockstep needs for an emitter you spawn
+yourself. An effect of `play_effect` is output, a [derived
+entity](ecs.md#derived-entities): one player may see it while others don't. It
+isn't in saves, and one that began in ticks a rollback runs again starts
+again.
 
 Emitters are reflected as `"ParticleEmitter2D"`, so the inspector, the MCP
 tools and scenes see and edit their settings; the image is saved by its file

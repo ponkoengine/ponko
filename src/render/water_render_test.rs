@@ -250,7 +250,7 @@ impl Rig {
     fn water(&mut self, desc: WaterDesc) -> Entity {
         let entity = Water::try_spawn(&mut self.ctx, desc).expect("the water spawns");
         let water = self.ctx.world.get::<Water>(entity).unwrap();
-        let (desc, parts) = (water.desc().clone(), water.parts);
+        let (desc, parts) = (water.desc().clone(), water.parts());
         if let (Some(array), Some(map)) = (parts.flow, &desc.flow_map) {
             self.gpu_flow(array.id, map);
         }
@@ -319,8 +319,8 @@ impl Rig {
             .for_each(|(e, _)| bodies.push(e));
         for e in bodies {
             let water = self.ctx.world.get_mut::<Water>(e).unwrap();
-            let Some(r) = water.parts.ripples else { continue };
-            for (desc, m) in water.ripple_sent.iter().zip(r.materials) {
+            let Some(r) = water.parts().ripples else { continue };
+            for (desc, m) in water.ripple_sent().iter().zip(r.materials) {
                 if let Some(desc) = desc {
                     self.renderer.update_material(
                         &self.device,
@@ -1190,7 +1190,7 @@ fn water_at(rig: &mut Rig, at: Vec3, sea: bool, waves_shifted: Option<glam::DVec
 fn mirror_followed_water(rig: &mut Rig) {
     let e = rig.ctx.world.query::<(Entity, &Water)>().iter().next().unwrap().0;
     let water = rig.ctx.world.get::<Water>(e).unwrap();
-    let (desc, parts) = (water.desc().clone(), water.parts);
+    let (desc, parts) = (water.desc().clone(), water.parts());
     let source = shaders::surface(&desc, parts.reflection.is_some(), parts.ripples.is_some());
     rig.gpu_shader(parts.shader.id, "water surface", &source);
     let surface = surface_material(
@@ -1225,7 +1225,7 @@ fn water_across_a_shift(sea: bool, follow: bool) -> Option<(Image, Image)> {
     if !follow {
         let origin = rig.ctx.gfx.world_origin().position();
         let e = rig.ctx.world.query::<(Entity, &Water)>().iter().next().unwrap().0;
-        rig.ctx.world.get_mut::<Water>(e).unwrap().origin = origin;
+        rig.ctx.world.get_mut::<Water>(e).unwrap().pretend_followed(origin);
     }
     rig.update_water();
     if follow {

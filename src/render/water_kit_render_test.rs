@@ -149,7 +149,7 @@ fn field_error(gpu: &[[f32; 4]], water: &Water, t: f32) -> [f32; 3] {
 /// passes make it.
 fn field_of(ctx: &Ctx, entity: Entity) -> (crate::render::RenderTarget, bool) {
     let water = ctx.world.get::<Water>(entity).unwrap();
-    let SpectrumParts { field, gpu } = water.parts.spectrum.expect("waves from a spectrum have a field");
+    let SpectrumParts { field, gpu } = water.parts().spectrum.expect("waves from a spectrum have a field");
     (field, gpu.is_some())
 }
 
@@ -303,7 +303,8 @@ fn the_drawn_spectrum_waves_are_where_the_cpu_height_query_says() {
         // the kit's vertex hook over the same field, is seen from straight
         // above by a target camera that keeps HDR values.
         let e = Water::spawn(&mut ctx, spectrum_sea());
-        ctx.world.remove::<Model>(e);
+        let surface = crate::water::shown_by(&ctx.world, e).unwrap();
+        ctx.world.despawn(surface);
         let (field, _) = field_of(&ctx, e);
         let water = ctx.world.get::<Water>(e).unwrap();
         let desc = WaterDesc {
@@ -385,7 +386,8 @@ fn waves_of_the_table_are_drawn_on_the_simulations_clock() {
     // As above: the sea itself is hidden, a patch of it is drawn by the
     // kit's vertex hook with the values the sea's own material has.
     let e = Water::spawn(&mut ctx, WaterDesc::sea(0.0, vec2(0.8, -0.6), 1.5));
-    ctx.world.remove::<Model>(e);
+    let surface = crate::water::shown_by(&ctx.world, e).unwrap();
+    ctx.world.despawn(surface);
     let desc = WaterDesc {
         follow_camera: false,
         center: Vec2::ZERO,
@@ -687,7 +689,7 @@ fn touched_lake(tier: Option<GpuTier>, touch: Vec2, frames: usize) -> Option<(Ve
         frame(&mut ctx);
     }
     let water = ctx.world.get::<Water>(e).unwrap();
-    let ripples = water.parts.ripples.expect("the lake has ripples");
+    let ripples = water.parts().ripples.expect("the lake has ripples");
     let side = ripples.target.width() as usize;
     Some((read_target(&ctx, ripples.target), ripples.compute.is_some(), side))
 }
@@ -762,7 +764,7 @@ fn ripples_of(ctx: &Ctx, e: Entity) -> Vec<(Vec2, f32)> {
     let water = ctx.world.get::<Water>(e).unwrap();
     let desktop = !ctx.gfx.computes_as_fragments();
     assert_eq!(
-        water.parts.ripples.unwrap().compute.is_some(),
+        water.parts().ripples.unwrap().compute.is_some(),
         desktop,
         "the pass, or the CPU"
     );

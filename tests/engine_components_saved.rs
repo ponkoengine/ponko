@@ -159,8 +159,7 @@ fn boats_float_and_conveyors_run_after_a_load() {
         .plugin(WaterPlugin)
         .sim_system(|ctx: &mut Ctx| {
             if ctx.time.sim_tick() == 60 {
-                save_and_load(ctx);
-                pond(ctx); // the game's level makes the water
+                save_and_load(ctx); // the water too
             }
         })
         .run_headless_with(400, |ctx| {

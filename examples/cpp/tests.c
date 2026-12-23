@@ -210,7 +210,7 @@ static void setup(PonkoCtx* ctx, void* user) {
     CHECK(set_lighting(ctx, &light) == PONKO_OK);
     PonkoPost post;
     CHECK(get_post(ctx, &post) == PONKO_OK);
-    CHECK(!post.ao_enabled && post.anti_aliasing == 0 && post.ao_radius == 1);
+    CHECK(post.ao_enabled && post.anti_aliasing == 0 && post.ao_radius == 1);
     post.ao_enabled = true; post.ao_half_resolution = true; post.ao_temporal = true; post.ao_radius = 2; post.ao_intensity = 1.5f;
     post.ao_slices = 4; post.ao_steps = 8; post.anti_aliasing = 1;
     post.tonemap = 4; /* hue-preserving */

@@ -14,7 +14,7 @@ use crate::theme::{self, size};
 
 const LINE: f32 = 2.5;
 /// The handle under the pointer, in both themes: it lies on the level.
-const HOT: Color32 = Color32::from_rgb(255, 220, 90);
+pub const HOT: Color32 = Color32::from_rgb(255, 220, 90);
 
 fn color(view: &View, axis: usize, hot: bool) -> Color32 {
     if hot { HOT } else { view.theme.axes[axis] }

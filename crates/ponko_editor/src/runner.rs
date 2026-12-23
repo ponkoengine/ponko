@@ -481,7 +481,7 @@ impl Runner {
             command
                 .env("PONKO_CONTROL", "1")
                 .env("PONKO_INSTANCES_DIR", folder.join("run"));
-            command.env("PONKO_PLAY_KEYS", "1");
+            command.env("PONKO_PLAY_KEYS", "1").env("PONKO_END_WITH_STDIN", "1");
             if let Some(link) = &plan.link {
                 command.env("PONKO_NET_LINK", link);
             }
@@ -831,7 +831,7 @@ impl Worker {
         std::fs::create_dir_all(&self.run).map_err(|e| format!("{}: {e}", self.run.display()))?;
         let pipes = self
             .handle
-            .start(&mut command)
+            .start(&mut command, Stdio::piped())
             .map_err(|e| format!("Can't start the game: {e}"))?;
         let Some((out, err)) = pipes else { return Ok(None) };
         let status = std::thread::scope(|scope| {

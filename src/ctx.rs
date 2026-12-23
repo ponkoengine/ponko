@@ -462,6 +462,8 @@ impl Ctx {
         #[cfg(feature = "3d")]
         crate::reflect::reflect_model(&mut world);
         #[cfg(feature = "3d")]
+        crate::reflect::reflect_water(&mut world);
+        #[cfg(feature = "3d")]
         {
             crate::reflect::WorldReflect::reflect::<crate::d3::PointLight>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::d3::SpotLight>(&mut world);
