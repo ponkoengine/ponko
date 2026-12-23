@@ -756,6 +756,7 @@ impl crate::net::Runner for RollbackRunner<'_> {
         let again = tick < self.present;
         ctx.net.resimulating = again;
         ctx.audio.replaying = again;
+        ctx.ui.mute_toasts(again);
         // The presses since the last tick are the present tick's.
         ctx.set_in_sim(true);
         #[cfg(feature = "3d")]
@@ -773,6 +774,7 @@ impl crate::net::Runner for RollbackRunner<'_> {
         }
         ctx.net.resimulating = false;
         ctx.audio.replaying = false;
+        ctx.ui.mute_toasts(false);
         ctx.advance_tick();
     }
 }

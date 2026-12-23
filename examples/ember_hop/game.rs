@@ -53,7 +53,7 @@ use ponko::sheet::Animation;
 use ponko::state::State;
 use ponko::storage::Storage;
 use ponko::tilemap::{AutoTile, LevelLayer, LevelOptions, LevelRoot, TileMap};
-use ponko::ui::UiTransition;
+use ponko::ui::{ToastKind, UiTransition};
 use serde::{Deserialize, Serialize};
 
 // ---- tuning ---------------------------------------------------------------------
@@ -265,13 +265,6 @@ pub struct CurrentLevel {
     /// Width and height in pixels.
     pub size: Vec2,
     pub title: String,
-}
-
-/// A line shown for a moment ("Saved", "Couldn't save: ...").
-#[derive(Debug, Clone, Default)]
-pub struct Notice {
-    pub text: String,
-    pub showing: Cooldown,
 }
 
 /// Counts of what happened, for tests and the smoke report. Not saved.
@@ -488,7 +481,6 @@ impl Plugin for Rules {
         ctx.world.insert_resource(sounds);
         ctx.world.insert_resource(Run::default());
         ctx.world.insert_resource(CurrentLevel::default());
-        ctx.world.insert_resource(Notice::default());
         ctx.world.insert_resource(Tally::default());
         let (progress, status) = Progress::load(&mut ctx.storage);
         ctx.world.insert_resource(progress);
@@ -559,15 +551,6 @@ fn sfx(ctx: &mut Ctx, pick: fn(&Sounds) -> Sound) {
     ctx.audio.play_ex(sound, SoundParams::default().with_volume(0.6));
 }
 
-fn notice(ctx: &mut Ctx, text: impl Into<String>) {
-    let mut showing = Cooldown::new(2.0);
-    showing.start(&ctx.time);
-    *ctx.world.resource_mut::<Notice>() = Notice {
-        text: text.into(),
-        showing,
-    };
-}
-
 /// The current game screen; changes requested by rules apply between ticks.
 pub fn screen(world: &World) -> Screen {
     *world.resource::<State<Screen>>().get()
@@ -614,7 +597,7 @@ pub fn new_run(ctx: &mut Ctx) {
 /// Continues the saved run: the world as it was saved, the level around it.
 /// The run is saved on the playing screen, which the load brings back with
 /// the world (a load isn't a change of screen: nothing is entered or left).
-/// `false` (and a notice) if there is none or it can't be read.
+/// `false` (and a message) if there is none or it can't be read.
 pub fn continue_run(ctx: &mut Ctx) -> bool {
     match ctx.load_world(RUN_SLOT) {
         Ok(()) => {
@@ -623,7 +606,9 @@ pub fn continue_run(ctx: &mut Ctx) -> bool {
             true
         }
         Err(e) => {
-            notice(ctx, format!("No run to continue ({:?})", e.kind()));
+            ctx.ui
+                .toast(format!("No run to continue ({:?})", e.kind()))
+                .kind(ToastKind::Warning);
             false
         }
     }
@@ -741,7 +726,9 @@ pub fn save_run(ctx: &mut Ctx) {
     match ctx.save_world(RUN_SLOT) {
         Ok(()) => ctx.world.resource_mut::<Tally>().saves += 1,
         Err(e) if e.kind() == ErrorKind::Unsupported => {} // no storage: a demo without saves
-        Err(e) => notice(ctx, format!("Couldn't save: {e}")),
+        Err(e) => {
+            ctx.ui.toast(format!("Couldn't save: {e}")).kind(ToastKind::Error);
+        }
     }
 }
 
@@ -785,7 +772,7 @@ fn finish_run(ctx: &mut Ctx) {
     if let Err(e) = progress.save(&mut ctx.storage)
         && e.kind() != ErrorKind::Unsupported
     {
-        notice(ctx, format!("Couldn't save: {e}"));
+        ctx.ui.toast(format!("Couldn't save: {e}")).kind(ToastKind::Error);
     }
     let _ = ctx.storage.delete_world(RUN_SLOT);
     if ctx.load_scene(TITLE_SCENE).is_err() {
@@ -903,7 +890,7 @@ fn play(ctx: &mut Ctx, intent: &Intent, hits: &[CollisionStarted]) {
             ctx.world.resource_mut::<Tally>().checkpoints += 1;
             sfx(ctx, |s| s.checkpoint);
             save_run(ctx);
-            notice(ctx, "The brazier keeps your progress");
+            ctx.ui.toast("The brazier keeps your progress");
         } else if ctx.world.has::<Drip>(other) {
             let drip_at = ctx.world.get::<Transform>(other).map_or(at, |t| t.position);
             let fall = ctx.world.get::<Character>(hero).map_or(0.0, |c| c.velocity.y);
@@ -1385,7 +1372,7 @@ fn hud(ctx: &mut Ctx) {
 /// The text `hud` draws this frame, where it draws it: the status line in
 /// the top corner of the window's safe area (clear of the on-screen pause
 /// button), the keys along its bottom (not on a touch screen, whose
-/// controls are there), a notice and the screen's lines centred in it,
+/// controls are there) and the screen's lines centred in it,
 /// each made smaller only where it wouldn't fit.
 pub fn hud_text(ctx: &mut Ctx) -> Vec<fit2d::Placed> {
     let shown = menu_fade(ctx);
@@ -1433,19 +1420,6 @@ pub fn hud_text(ctx: &mut Ctx) -> Vec<fit2d::Placed> {
                 Color::hex(0xe8dcc8),
             );
         }
-    }
-    let notice = ctx.world.resource::<Notice>().clone();
-    if !notice.showing.ready(&ctx.time) {
-        let width = ctx.gfx.measure_text(&notice.text, 18.0).x;
-        let size = fit2d::fit_size(18.0, width, room.size().x - 28.0);
-        let width = width * size / 18.0;
-        placed.push(fit2d::Placed {
-            text: notice.text,
-            at: vec2(room.center().x - width / 2.0, room.min.y + 44.0),
-            size,
-            width,
-            color: Color::hex(0xffd35a),
-        });
     }
     let lines: Vec<_> = screen_lines(&ctx.world, &ctx.storage)
         .into_iter()

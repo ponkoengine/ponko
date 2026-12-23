@@ -540,15 +540,14 @@ fn a_damaged_save_is_set_aside_and_said() {
     let dir = data_dir("damaged");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join(SAVE_FILE), b"{ not json").unwrap();
-    let world = scripted(&dir, |ctx| {
-        if ctx.time.sim_tick() == 1 {
-            intent(ctx).menu = Some(Menu::Continue);
-        }
+    let world = scripted(&dir, |ctx| match ctx.time.sim_tick() {
+        1 => intent(ctx).menu = Some(Menu::Continue),
+        2 => assert!(ctx.ui.toasts().any(|t| t.contains("damaged")), "the player is told"),
+        _ => {}
     })
     .run_headless(3);
     assert_eq!(screen(&world), Screen::Title, "nothing to continue");
     assert!(matches!(world.resource::<SaveStatus>(), SaveStatus::Recovered(_)));
-    assert!(world.resource::<Notice>().text.contains("damaged"));
     assert!(!dir.join(SAVE_FILE).exists());
     assert_eq!(
         std::fs::read(dir.join(format!("{SAVE_FILE}.bad"))).unwrap(),
