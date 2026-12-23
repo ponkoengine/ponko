@@ -1370,7 +1370,7 @@ fn build_screens(ctx: &mut Ctx) -> ScreenUi {
     let hud = ui
         .root()
         .layout(UiLayout::fill().padding(16.0).gap(4.0))
-        .background(Color::rgba(0.0, 0.0, 0.0, 0.0))
+        .style("overlay")
         .name("hud")
         .id();
     let health = ui.label(hud, "").style("hud").name("hud.health").id();

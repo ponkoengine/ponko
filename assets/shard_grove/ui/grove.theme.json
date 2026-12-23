@@ -23,6 +23,7 @@
       "focused": { "background": "#2f4a47", "border": "accent" }
     },
     "primary": { "focused": { "background": "#a5f1fc", "border": "text" } },
+    "overlay": { "background": "transparent", "border_width": 0 },
     "hud": { "text_size": 20, "color": "text" },
     "warning": { "based_on": "hud", "color": "ember" }
   }
