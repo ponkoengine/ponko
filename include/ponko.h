@@ -5853,6 +5853,32 @@ enum PonkoStatus ponko_ctx_fade_out_sound(struct PonkoCtx *ctx,
                                           struct PonkoPlaying playing,
                                           float seconds);
 
+enum PonkoStatus ponko_ctx_play_sound_from(struct PonkoCtx *ctx,
+                                           struct PonkoSound sound,
+                                           const struct PonkoSoundParams *params,
+                                           struct PonkoAudioBus bus,
+                                           float start,
+                                           float pan,
+                                           struct PonkoPlaying *out_playing);
+
+enum PonkoStatus ponko_ctx_set_sound_pan(struct PonkoCtx *ctx,
+                                         struct PonkoPlaying playing,
+                                         float pan,
+                                         float seconds);
+
+enum PonkoStatus ponko_ctx_seek_sound(struct PonkoCtx *ctx,
+                                      struct PonkoPlaying playing,
+                                      float seconds);
+
+enum PonkoStatus ponko_ctx_sound_position(struct PonkoCtx *ctx,
+                                          struct PonkoPlaying playing,
+                                          float *out_seconds,
+                                          bool *out_playing);
+
+enum PonkoStatus ponko_ctx_set_sound_spatial_blend(struct PonkoCtx *ctx,
+                                                   struct PonkoPlaying playing,
+                                                   float spatial_blend);
+
 enum PonkoStatus ponko_ctx_set_sound_priority(struct PonkoCtx *ctx,
                                               struct PonkoPlaying playing,
                                               uint8_t priority);
@@ -5970,6 +5996,10 @@ enum PonkoStatus ponko_ctx_render_audio_offline(struct PonkoCtx *ctx,
                                                 float *frames,
                                                 size_t capacity,
                                                 size_t *out_count);
+
+enum PonkoStatus ponko_ctx_set_audio_source3d_spatial_blend(struct PonkoCtx *ctx,
+                                                            uint64_t entity_bits,
+                                                            float spatial_blend);
 
 struct PonkoQueryOptions ponko_query_options_default(void);
 
