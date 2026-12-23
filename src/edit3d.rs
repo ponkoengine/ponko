@@ -8,6 +8,7 @@ use glam::{EulerRot, Quat, Vec2, Vec3};
 use ponko_ecs::{Entity, World};
 
 use crate::d3::{Camera, Transform};
+use crate::hierarchy::{Disabled, Hidden};
 
 /// A ray from `from` along the unit vector `dir`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -86,7 +87,8 @@ pub(crate) fn pick(world: &World, assets: &crate::three::Assets3D, ray: &Ray, sk
     let mut best: Option<(f32, f32, Entity)> = None;
     for a in world.raw_ref().archetypes() {
         for &e in a.entities() {
-            if skip.contains(&e) {
+            // What isn't drawn is picked in the hierarchy.
+            if skip.contains(&e) || world.has::<Hidden>(e) || world.has::<Disabled>(e) {
                 continue;
             }
             let Some((center, radius)) = world_sphere(world, assets, e) else {

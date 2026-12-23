@@ -8,6 +8,7 @@ use glam::{Mat4, Vec3};
 use super::AnimatedProperty;
 use super::collect::Instance3D;
 use super::{Assets3D, LodGroup, LodShadow, MeshData, Model, ModelMaterial, ModelMaterials, Transform3D, linear};
+use crate::hierarchy::{Disabled, Hidden};
 use ponko_ecs::{Component, Entity, Without, World};
 
 /// One joint of a [`Skeleton`]: its name, the joint it hangs from, and
@@ -761,6 +762,7 @@ impl SkinFrame {
                 Option<&ModelMaterial>,
                 Option<&ModelMaterials>,
             )>()
+            .filter::<Without<Hidden>>()
             .for_each(|(e, t, m, s, w, r, emissive, material, parts)| {
                 // Unskinned meshes go with the next query, skeleton or not.
                 if assets.skin(m.mesh.id).is_some() {
@@ -794,7 +796,7 @@ impl SkinFrame {
                     Option<&ModelMaterial>,
                     Option<&ModelMaterials>,
                 )>()
-                .filter::<Without<SkinOf>>()
+                .filter::<(Without<SkinOf>, Without<Hidden>)>()
                 .for_each(|(e, t, m, w, r, emissive, material, parts)| {
                     if assets.skin(m.mesh.id).is_none() && assets.morph(m.mesh.id).is_some() {
                         add(out, assets, e, placed(t), m, None, w, (r, emissive), (material, parts));
@@ -817,6 +819,7 @@ impl SkinFrame {
                 Option<&ModelMaterial>,
                 Option<&ModelMaterials>,
             )>()
+            .filter::<Without<Hidden>>()
             .for_each(|(e, t, g, s, w, r, emissive, material, parts)| {
                 let first = out.draws.len() as u32;
                 let mut ordinal = 0;
@@ -864,8 +867,13 @@ impl SkinFrame {
         self.shared.clear();
         world
             .query::<(Entity, &Model, &SkinOf)>()
+            .filter::<Without<Hidden>>()
             .for_each(|(e, m, of)| self.shared.push((*m, of.0, e)));
         for (m, of, e) in &self.shared {
+            // Drawn where the skeleton's entity is, and only while it is.
+            if world.has::<Hidden>(*of) || world.has::<Disabled>(*of) {
+                continue;
+            }
             if let (Some(t), Some(s)) = (world.get::<Transform3D>(*of), world.get::<Skeleton>(*of)) {
                 add(
                     out,

@@ -71,6 +71,7 @@ impl StreamedLod {
     }
 }
 
+/// # Loading meshes in the background
 impl crate::gfx::Graphics {
     /// Mesh file `path`, streamed in without waiting: `None` the first time
     /// (it starts reading and decoding on a worker thread) and until it is

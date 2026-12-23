@@ -1,11 +1,11 @@
-//! Joining a running lockstep session ([`Net`](super::Net)): the state a
+//! Joining a running lockstep session ([`Lockstep`](super::Lockstep)): the state a
 //! joiner loads, how the host captures it and how it travels.
 //!
 //! The host captures the simulation at a tick boundary `C` (the state
 //! before tick `C` runs) into one blob, sends it in chunks while the
 //! session goes on, and keeps every input from `C` for the joiner; the
 //! joiner loads the blob, runs the ticks since `C` from those inputs and
-//! takes part from a tick the host picks. `book/src/networking.md`,
+//! takes part from a tick the host picks. `book/src/lockstep.md`,
 //! "Joining a running session", has the whole protocol.
 //!
 //! # The blob
@@ -38,15 +38,15 @@ use crate::reflect::{SaveFormat, WorldCapture, WorldHashParts};
 
 /// A simulation's state for players who join a running lockstep session,
 /// for a game whose simulation isn't (only) in the ECS world: give it with
-/// [`Net::join_state`](super::Net::join_state) on every peer.
+/// [`Lockstep::join_state`](super::Lockstep::join_state) on every peer.
 ///
 /// Without one, the engine sends its own: the world's reflected components
-/// and resources ([`WorldReflect::save`]) and its arrangement (the order
+/// and resources ([`WorldReflect::save`](crate::reflect::WorldReflect::save)) and its arrangement (the order
 /// queries visit entities in and the ids the next spawns get,
 /// [`World::save_arrangement`]).
 ///
 /// ```
-/// use ponko::net::{JoinState, Net};
+/// use ponko::net::{JoinState, Lockstep};
 /// use ponko::prelude::*;
 ///
 /// /// A simulation kept outside the ECS, behind a shared handle.
@@ -63,7 +63,7 @@ use crate::reflect::{SaveFormat, WorldCapture, WorldHashParts};
 /// }
 ///
 /// let board = std::sync::Arc::new(std::sync::Mutex::new(vec![0u8; 64]));
-/// let net = Net::host("127.0.0.1:0", 4).unwrap().join_state(Board(board.clone()));
+/// let net = Lockstep::host("127.0.0.1:0", 4).unwrap().join_state(Board(board.clone()));
 /// # let _ = net;
 /// ```
 pub trait JoinState: Send + 'static {
@@ -83,11 +83,11 @@ pub trait JoinState: Send + 'static {
 }
 
 /// How a join went, on the joiner and on the host that captured the state
-/// ([`Net::join_stats`](super::Net::join_stats)). Times this peer didn't
+/// ([`Lockstep::join_stats`](super::Lockstep::join_stats)). Times this peer didn't
 /// measure are zero.
 ///
 /// ```
-/// assert!(ponko::net::Net::default().join_stats().is_none());
+/// assert!(ponko::net::Lockstep::default().join_stats().is_none());
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
@@ -161,7 +161,7 @@ impl Capture {
     /// `tick`, with `present` the players present in the tick before and
     /// `sections` the game's own hashed sections at that tick (the world's
     /// hash is worked out here: from the copy, on the job; none with
-    /// `game_only`, [`Net::game_state_only`](super::Net::game_state_only)).
+    /// `game_only`, [`Lockstep::game_state_only`](super::Lockstep::game_state_only)).
     /// Only the copy happens here; the encoding runs on a job, unless
     /// `inline`.
     #[allow(clippy::too_many_arguments)]
@@ -377,11 +377,11 @@ pub(crate) fn load(
 ) -> Result<(), String> {
     match (&arrival.payload, game) {
         (Payload::Game(bytes), Some(game)) => Ok(game.restore(&mut ctx.world, bytes)?),
-        (Payload::Game(_), None) => Err("the host sent a game's own state (Net::join_state), \
+        (Payload::Game(_), None) => Err("the host sent a game's own state (Lockstep::join_state), \
                                          but this peer has no JoinState: give every peer the same one"
             .into()),
         (Payload::World { .. }, Some(_)) => Err("the host sent the engine's world, but this peer has a \
-                                                 JoinState (Net::join_state): give every peer the same one"
+                                                 JoinState (Lockstep::join_state): give every peer the same one"
             .into()),
         (Payload::World { save, arrangement }, None) => {
             let save = SaveFormat::decode(save).map_err(|e| format!("the host's world save doesn't load: {e}"))?;

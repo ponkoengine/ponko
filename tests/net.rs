@@ -6,7 +6,7 @@ use ponko::access::{Service, SystemAccess};
 #[allow(unused_imports)]
 use ponko::d2::Transform as Transform2D;
 #[allow(unused_imports)]
-use ponko::net::{Desync, Net, NetState};
+use ponko::net::{Desync, Lockstep, LockstepState};
 use ponko::prelude::*;
 use ponko::system_view::SystemView;
 use serde::{Deserialize, Serialize};
@@ -34,8 +34,8 @@ struct Outcome {
 
 /// Inputs vary with tick and player, as if someone were playing.
 fn play_along(ctx: &mut Ctx) {
-    let t = ctx.time.sim_tick() as f32 * 0.05 + ctx.net.player() as f32;
-    ctx.net.set_input(&Steer {
+    let t = ctx.time.sim_tick() as f32 * 0.05 + ctx.net.lockstep.player() as f32;
+    ctx.net.lockstep.set_input(&Steer {
         dir: vec2(t.cos(), t.sin()),
     });
 }
@@ -45,8 +45,8 @@ fn play_along(ctx: &mut Ctx) {
 /// order spreads through the whole crowd.
 fn crowd(ctx: &mut Ctx) {
     let mut steer = [Vec2::ZERO; ponko::net::MAX_PLAYERS];
-    for (p, s) in steer.iter_mut().enumerate().take(ctx.net.players()) {
-        if let Some(Steer { dir }) = ctx.net.input::<Steer>(p) {
+    for (p, s) in steer.iter_mut().enumerate().take(ctx.net.lockstep.players()) {
+        if let Some(Steer { dir }) = ctx.net.lockstep.input::<Steer>(p) {
             *s = dir;
         }
     }
@@ -114,7 +114,12 @@ fn spawn_crowd(ctx: &mut Ctx, units: usize, players: usize) {
 
 /// Runs each session in its own thread for `ticks`; `tweak(player)` is an
 /// extra sim system, to break determinism on purpose.
-fn play(nets: Vec<Net>, ticks: u64, units: usize, tweak: fn(&mut Ctx)) -> Vec<(ponko::reflect::json::Value, Outcome)> {
+fn play(
+    nets: Vec<Lockstep>,
+    ticks: u64,
+    units: usize,
+    tweak: fn(&mut Ctx),
+) -> Vec<(ponko::reflect::json::Value, Outcome)> {
     play_with(nets, ticks, units, tweak, false)
 }
 
@@ -123,7 +128,7 @@ fn play(nets: Vec<Net>, ticks: u64, units: usize, tweak: fn(&mut Ctx)) -> Vec<(p
 /// `PONKO_PARALLEL_SYSTEMS` turns the scheduler on), the others with the
 /// scheduler off whatever it says.
 fn play_with(
-    nets: Vec<Net>,
+    nets: Vec<Lockstep>,
     ticks: u64,
     units: usize,
     tweak: fn(&mut Ctx),
@@ -163,8 +168,8 @@ fn play_with(
                     .sim_system(move |ctx: &mut Ctx| {
                         if ctx.time.sim_tick() + 1 == ticks {
                             let outcome = Outcome {
-                                desync: ctx.net.desync().cloned(),
-                                player: ctx.net.player(),
+                                desync: ctx.net.lockstep.desync().cloned(),
+                                player: ctx.net.lockstep.player(),
                                 steered: ctx.world.resource::<Steered>().0,
                             };
                             ctx.world.insert_resource(outcome);
@@ -214,7 +219,7 @@ fn assert_identical(results: &[(ponko::reflect::json::Value, Outcome)]) {
 #[test]
 fn two_peers_run_ten_thousand_ticks_bit_identical() {
     // `play` runs each session in its own thread and returns every world.
-    assert_identical(&play(Net::loopback(2), 10_000, 200, nothing));
+    assert_identical(&play(Lockstep::loopback(2), 10_000, 200, nothing));
 }
 // ANCHOR_END: loopback
 
@@ -223,7 +228,7 @@ fn peers_that_schedule_their_view_systems_differently_stay_bit_identical() {
     // The same crowd plus two view systems. CI runs this file once more
     // with `PONKO_PARALLEL_SYSTEMS=always`: then the host runs them as a
     // batch on the thread pool while the guest runs them one at a time.
-    let results = play_with(Net::loopback(2), 600, 100, nothing, true);
+    let results = play_with(Lockstep::loopback(2), 600, 100, nothing, true);
     assert_identical(&results);
     let units = results[0].0["entities"].as_array().unwrap();
     assert!(
@@ -235,14 +240,14 @@ fn peers_that_schedule_their_view_systems_differently_stay_bit_identical() {
 #[test]
 fn lost_packets_are_recovered() {
     // One packet in three never arrives.
-    assert_identical(&play(Net::loopback_lossy(3, 3), 1000, 150, nothing));
+    assert_identical(&play(Lockstep::loopback_lossy(3, 3), 1000, 150, nothing));
 }
 
 #[test]
 fn peers_over_udp_stay_in_sync() {
-    let host = Net::host("127.0.0.1:0", 2).unwrap().input_delay(2);
+    let host = Lockstep::host("127.0.0.1:0", 2).unwrap().input_delay(2);
     let addr = host.local_addr().unwrap();
-    let guest = Net::join(addr).unwrap();
+    let guest = Lockstep::join(addr).unwrap();
     assert_identical(&play(vec![host, guest], 600, 100, nothing));
 }
 
@@ -250,14 +255,14 @@ fn peers_over_udp_stay_in_sync() {
 fn browser_and_desktop_players_share_one_session() {
     // The host takes desktop players over UDP and browser players over
     // WebSocket; the desktop side of `join_web` stands in for a browser.
-    let host = Net::host("127.0.0.1:0", 3)
+    let host = Lockstep::host("127.0.0.1:0", 3)
         .unwrap()
         .accept_web("127.0.0.1:0")
         .unwrap()
         .input_delay(2)
         .checksum_every(30);
-    let udp = Net::join(host.local_addr().unwrap()).unwrap();
-    let web = Net::join_web(&format!("ws://{}", host.web_addr().unwrap())).unwrap();
+    let udp = Lockstep::join(host.local_addr().unwrap()).unwrap();
+    let web = Lockstep::join_web(&format!("ws://{}", host.web_addr().unwrap())).unwrap();
     assert_eq!(web.local_addr(), None, "a WebSocket client listens on nothing");
     assert_identical(&play(vec![host, udp, web], 600, 120, nothing));
 }
@@ -271,9 +276,9 @@ fn a_web_client_waits_for_a_host_that_starts_later() {
         .local_addr()
         .unwrap()
         .port();
-    let web = Net::join_web(&format!("ws://127.0.0.1:{port}")).unwrap();
+    let web = Lockstep::join_web(&format!("ws://127.0.0.1:{port}")).unwrap();
     thread::sleep(Duration::from_millis(300));
-    let host = Net::host("127.0.0.1:0", 2)
+    let host = Lockstep::host("127.0.0.1:0", 2)
         .unwrap()
         .accept_web(("127.0.0.1", port))
         .unwrap()
@@ -283,21 +288,24 @@ fn a_web_client_waits_for_a_host_that_starts_later() {
 
 #[test]
 fn only_hosts_accept_web_players_and_urls_are_checked() {
-    let guest = Net::join("127.0.0.1:7777").unwrap();
+    let guest = Lockstep::join("127.0.0.1:7777").unwrap();
     let err = guest.accept_web("127.0.0.1:0").unwrap_err();
     assert_eq!(err.kind(), ponko::error::ErrorKind::Invalid);
-    assert!(Net::default().accept_web("127.0.0.1:0").is_err(), "offline is no host");
-    assert!(Net::host("127.0.0.1:0", 2).unwrap().web_addr().is_none());
+    assert!(
+        Lockstep::default().accept_web("127.0.0.1:0").is_err(),
+        "offline is no host"
+    );
+    assert!(Lockstep::host("127.0.0.1:0", 2).unwrap().web_addr().is_none());
     for bad in ["http://127.0.0.1:7778", "127.0.0.1:7778", "ws://"] {
         assert_eq!(
-            Net::join_web(bad).unwrap_err().kind(),
+            Lockstep::join_web(bad).unwrap_err().kind(),
             ponko::error::ErrorKind::Invalid,
             "{bad}"
         );
     }
     // The desktop client has no TLS; a browser does.
     assert_eq!(
-        Net::join_web("wss://example.com").unwrap_err().kind(),
+        Lockstep::join_web("wss://example.com").unwrap_err().kind(),
         ponko::error::ErrorKind::Unsupported
     );
 }
@@ -320,7 +328,7 @@ fn a_web_client_whose_host_is_not_a_websocket_server_is_lost_at_once() {
     // giving up at once can reach the bound below.
     Game::new("net", 1, 1)
         .lockstep(
-            Net::join_web(&format!("ws://{addr}/game"))
+            Lockstep::join_web(&format!("ws://{addr}/game"))
                 .unwrap()
                 .timeout(Duration::from_secs(600)),
         )
@@ -335,7 +343,7 @@ fn a_web_client_whose_host_is_not_a_websocket_server_is_lost_at_once() {
 
 /// Player 1 alone nudges one unit: a bug that only shows on one machine.
 fn diverge(ctx: &mut Ctx) {
-    if ctx.net.player() == 1 && ctx.time.sim_tick() == 100 {
+    if ctx.net.lockstep.player() == 1 && ctx.time.sim_tick() == 100 {
         let e = ctx
             .world
             .query::<Entity>()
@@ -349,7 +357,7 @@ fn diverge(ctx: &mut Ctx) {
 
 #[test]
 fn a_desync_is_detected_and_named() {
-    let results = play(Net::loopback(2), 400, 50, diverge);
+    let results = play(Lockstep::loopback(2), 400, 50, diverge);
     for (_, outcome) in &results {
         let d = outcome.desync.as_ref().expect("both sides notice");
         assert_eq!(d.tick, 119, "the first check after the change (every 60 ticks)");
@@ -361,7 +369,7 @@ fn a_desync_is_detected_and_named() {
 
 #[test]
 fn a_different_seed_is_refused() {
-    let mut nets = Net::loopback(2);
+    let mut nets = Lockstep::loopback(2);
     let guest = nets.pop().unwrap().timeout(Duration::from_secs(2));
     let host = nets.pop().unwrap().timeout(Duration::from_secs(2));
     let host = thread::spawn(move || {
@@ -373,9 +381,9 @@ fn a_different_seed_is_refused() {
         .seed(99)
         .lockstep(guest)
         .run_headless_with(10, |ctx| {
-            state = Some(ctx.net.state());
+            state = Some(ctx.net.lockstep.state());
         });
-    assert_eq!(state, Some(NetState::Connecting));
+    assert_eq!(state, Some(LockstepState::Connecting));
     assert_eq!(host.join().unwrap(), 0, "the host gave up waiting too");
 }
 
@@ -385,27 +393,27 @@ fn offline_input_applies_on_the_next_tick() {
     let log = seen.clone();
     Game::new("t", 1, 1)
         .sim_system(move |ctx: &mut Ctx| {
-            log.borrow_mut().push(ctx.net.input::<u64>(0));
-            ctx.net.set_input(&ctx.time.sim_tick());
+            log.borrow_mut().push(ctx.net.lockstep.input::<u64>(0));
+            ctx.net.lockstep.set_input(&ctx.time.sim_tick());
         })
         .run_headless_with(3, |ctx| {
-            assert_eq!((ctx.net.player(), ctx.net.players()), (0, 1));
-            assert_eq!(ctx.net.state(), NetState::Offline);
+            assert_eq!((ctx.net.lockstep.player(), ctx.net.lockstep.players()), (0, 1));
+            assert_eq!(ctx.net.lockstep.state(), LockstepState::Offline);
         });
     assert_eq!(*seen.borrow(), [None, Some(0), Some(1)]);
 }
 
 #[test]
-#[should_panic(expected = "lockstep input is 1025 bytes (the limit is 1024, Net::input_limit)")]
+#[should_panic(expected = "lockstep input is 1025 bytes (the limit is 1024, Lockstep::input_limit)")]
 fn an_input_over_the_limit_panics_with_its_size_and_the_limit() {
-    let mut net = Net::default();
+    let mut net = Lockstep::default();
     assert_eq!(net.input_limit(), ponko::net::MAX_INPUT_BYTES);
     net.set_input_bytes(&[0; 1025]);
 }
 
 #[test]
 fn try_set_input_bytes_refuses_an_input_over_the_limit() {
-    let mut net = Net::default();
+    let mut net = Lockstep::default();
     net.try_set_input_bytes(&[1; 1024]).unwrap();
     let error = net.try_set_input_bytes(&[2; 1025]).unwrap_err();
     assert_eq!(error.kind(), ponko::error::ErrorKind::Invalid);

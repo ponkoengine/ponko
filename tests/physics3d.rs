@@ -1468,3 +1468,33 @@ fn a_sensor_hears_every_body_leave_and_no_setting_change() {
         }
     }
 }
+
+/// "The enemy touched me", though both are moved by the character
+/// controller. The ground they walk on isn't reported.
+#[test]
+fn two_characters_that_bump_into_each_other_are_reported() {
+    #[derive(Component)]
+    struct Hero;
+    #[derive(Component)]
+    struct Enemy;
+    let (touches, all) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+    let (seen, seen_all) = (touches.clone(), all.clone());
+    Game::new("t", 1, 1)
+        .sim_system(|ctx: &mut Ctx| {
+            ctx.world
+                .query::<(&mut Character3D, &Hero)>()
+                .for_each(|(c, _)| c.velocity.x = 2.0);
+        })
+        .physics3d(GRAVITY)
+        .sim_system(move |ctx: &mut Ctx| {
+            seen.set(seen.get() + ctx.touches::<Hero, Enemy>().count());
+            seen_all.set(seen_all.get() + ctx.events.read::<CollisionStarted>().len());
+        })
+        .run_headless_with(120, |ctx| {
+            ctx.world.spawn(floor());
+            let at = |x: f32| Transform3D::at(vec3(x, 0.05, 0.0));
+            ctx.world.spawn((at(-2.0), Character3D::new(1.8, 0.3), Hero));
+            ctx.world.spawn((at(0.0), Character3D::new(1.8, 0.3), Enemy));
+        });
+    assert_eq!((touches.get(), all.get()), (1, 1));
+}

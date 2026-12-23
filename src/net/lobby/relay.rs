@@ -1,5 +1,5 @@
 //! The lobby server's relay as a session transport: a lockstep session
-//! ([`Net::host_relay`], [`Net::join_relay`]) or a message endpoint, and so
+//! ([`Lockstep::host_relay`], [`Lockstep::join_relay`]) or a message endpoint, and so
 //! replication on top ([`NetMessages::host_relay`], [`NetMessages::join_relay`]),
 //! between the members of one room, for players who can't reach each other
 //! directly.
@@ -22,7 +22,7 @@ use std::net::{Ipv6Addr, SocketAddr, SocketAddrV6};
 use std::time::Duration;
 
 use super::super::messages::PacketTransport;
-use super::super::{Lane, MAX_PLAYERS, Net, NetMessages, Role, Session, Transport};
+use super::super::{Lane, Lockstep, MAX_PLAYERS, NetMessages, Role, Session, Transport};
 use super::{LobbyClient, MemberId};
 use crate::error::{Error, ErrorKind};
 use crate::perf::Instant;
@@ -334,7 +334,7 @@ impl PacketTransport for RelayTransport {
     }
 }
 
-impl Net {
+impl Lockstep {
     /// Hosts a lockstep session for `players` players (2–8, you included as
     /// player 0) through the lobby server's relay (feature `lobby`), for
     /// room members who can't connect to each other directly. `lobby` must
@@ -349,11 +349,11 @@ impl Net {
     /// server's relay budget per address (256 KiB a second by default).
     ///
     /// ```
-    /// use ponko::net::{Net, NetMessages};
+    /// use ponko::net::{Lockstep, NetMessages};
     /// use ponko::net::lobby::LobbyClient;
     /// // A client that is not in a room yet can't carry a session:
     /// let lobby = LobbyClient::new(NetMessages::loopback(2).pop().unwrap());
-    /// assert!(Net::host_relay(lobby, 2).is_err());
+    /// assert!(Lockstep::host_relay(lobby, 2).is_err());
     /// ```
     ///
     /// # Errors
@@ -361,11 +361,11 @@ impl Net {
     /// `Invalid` unless `players` is 2 to 8; `Network` if the
     /// lobby client isn't in a room; `Invalid` if the server relays
     /// less than 1504 bytes at once (its `max_relay_bytes`).
-    pub fn host_relay(lobby: LobbyClient, players: usize) -> Result<Net, Error> {
+    pub fn host_relay(lobby: LobbyClient, players: usize) -> Result<Lockstep, Error> {
         if !(2..=MAX_PLAYERS).contains(&players) {
             return Err(Error::new(
                 ErrorKind::Invalid,
-                "Net: expected 2 to 8 players; pass a player count in that range",
+                "Lockstep: expected 2 to 8 players; pass a player count in that range",
             ));
         }
         let transport = RelayTransport::new(lobby, true)?;
@@ -379,10 +379,10 @@ impl Net {
     /// [`timeout`](Self::timeout) passes.
     ///
     /// ```
-    /// use ponko::net::{Net, NetMessages};
+    /// use ponko::net::{Lockstep, NetMessages};
     /// use ponko::net::lobby::LobbyClient;
     /// let lobby = LobbyClient::new(NetMessages::loopback(2).pop().unwrap());
-    /// assert!(Net::join_relay(lobby).is_err(), "not in a room yet");
+    /// assert!(Lockstep::join_relay(lobby).is_err(), "not in a room yet");
     /// ```
     ///
     /// # Errors
@@ -390,7 +390,7 @@ impl Net {
     /// `Network` if the lobby client isn't in a room; `Invalid`
     /// if it hosts the room (host the session instead) or the server
     /// relays less than 1504 bytes at once.
-    pub fn join_relay(lobby: LobbyClient) -> Result<Net, Error> {
+    pub fn join_relay(lobby: LobbyClient) -> Result<Lockstep, Error> {
         let transport = RelayTransport::new(lobby, false)?;
         // A joining transport always has the room's host.
         let host = transport
@@ -405,7 +405,7 @@ impl Net {
     /// with [`LobbyClient::next_event`] (it keeps the newest 256).
     ///
     /// ```
-    /// assert!(ponko::net::Net::default().relay_lobby().is_none());
+    /// assert!(ponko::net::Lockstep::default().relay_lobby().is_none());
     /// ```
     pub fn relay_lobby(&mut self) -> Option<&mut LobbyClient> {
         self.session.as_deref_mut()?.transport.lobby_mut()
@@ -849,7 +849,7 @@ mod tests {
             .expect("refused");
         assert_eq!(error.kind(), ErrorKind::Invalid);
         assert!(error.to_string().contains("max_relay_bytes"), "{error}");
-        assert!(Net::join_relay(guest).is_err());
+        assert!(Lockstep::join_relay(guest).is_err());
     }
 
     #[test]

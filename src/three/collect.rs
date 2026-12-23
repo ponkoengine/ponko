@@ -10,6 +10,7 @@ use super::{
     Model, ModelMaterial, ModelMaterials, ReceivesDecals, ShadowMesh, ShadowOnly, SkinFrame, TERRAIN_LODS, TerrainTile,
     Transform3D, linear,
 };
+use crate::hierarchy::Hidden;
 use ponko_ecs::{Or, With, Without, World};
 
 /// Default width and height of each of the sun's shadow maps, in texels.
@@ -946,7 +947,7 @@ impl Frame3D {
         // Shadows with no model: only the cascades that see them.
         world
             .query::<(&Transform3D, &ShadowMesh)>()
-            .filter::<Without<Model>>()
+            .filter::<(Without<Model>, Without<Hidden>)>()
             .par_collect_into(flags, |(t, shadow)| {
                 // Never drawn for the camera: not counted as hidden from it.
                 shadow_only(shadow).map_or(0, |(_, bounds)| {
@@ -956,7 +957,7 @@ impl Frame3D {
         let mut at = 0;
         world
             .query::<(ponko_ecs::Entity, &Transform3D, &ShadowMesh)>()
-            .filter::<Without<Model>>()
+            .filter::<(Without<Model>, Without<Hidden>)>()
             .for_each(|(e, t, shadow)| {
                 let f = flags[at];
                 at += 1;
@@ -1040,6 +1041,7 @@ impl Frame3D {
         let picks = &mut self.lod_picks;
         world
             .query::<(&Transform3D, &LodGroup)>()
+            .filter::<Without<Hidden>>()
             .par_collect_into(picks, |(t, g)| {
                 let pick = g.pick_for(t, camera, &lod);
                 let (mut seen, mut hidden) = (0, 0);
@@ -1072,6 +1074,7 @@ impl Frame3D {
                     Option<&super::ModelFade>,
                 ),
             )>()
+            .filter::<Without<Hidden>>()
             .for_each(
                 |(
                     entity,
@@ -1240,6 +1243,7 @@ impl Frame3D {
                 Option<&ModelMaterials>,
                 Option<&crate::camera::RenderLayers>,
             )>()
+            .filter::<Without<Hidden>>()
             .for_each(|(e, t, tile, shadow, material, parts, layers)| {
                 let Some((center, radius)) = assets.live_bounds(tile.lods[0].id) else {
                     return;

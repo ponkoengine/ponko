@@ -86,7 +86,7 @@
 //!   (VoiceOver), Windows (UI Automation: Narrator, NVDA) and Linux (AT-SPI:
 //!   Orca). On the web it builds and does nothing. Needs `window`.
 //! - `steam`: lockstep and byte messages over Steam's relays and lobbies
-//!   (`Net::steam_host`, `net::SteamClient`), and the store's services:
+//!   (`Lockstep::steam_host`, `net::SteamClient`), and the store's services:
 //!   achievements, stats, cloud saves, rich presence, the overlay and the
 //!   Deck's text input (`steam::Steam`); the raw `steamworks` crate is
 //!   `ponko::net::unstable_steamworks`, outside the versions.
@@ -109,6 +109,12 @@
 // `#[derive(Component)]` names the trait `::ponko::prelude::Component`, in
 // this crate too; tests also include example files as they are.
 extern crate self as ponko;
+
+// First, so the page of `Graphics` starts with everyday drawing and loading:
+// rustdoc lists `impl` blocks in the order of the modules.
+pub mod gfx;
+#[cfg(feature = "3d")]
+mod three;
 
 pub mod anim;
 pub mod d2;
@@ -208,7 +214,6 @@ mod gamepad_sdl_sys;
 // browser's gamepads, read by the engine itself.
 #[cfg(all(feature = "gamepad", any(test, target_arch = "wasm32")))]
 mod gamepad_web;
-pub mod gfx;
 pub mod handle;
 pub mod hierarchy;
 // Rumble through the browser's `vibrationActuator`, for `gamepad_web`.
@@ -347,8 +352,6 @@ pub mod system_view;
 pub mod systems;
 pub mod text;
 pub mod texture;
-#[cfg(feature = "3d")]
-mod three;
 pub mod tilemap;
 mod time;
 pub mod ui;

@@ -9,7 +9,7 @@ use std::marker::PhantomData;
 use ponko_ecs::{Component, ComponentId, Entity, World};
 
 use super::fields::{FieldSpec, Fields, Quantize, Replicate, read_words, schema_of, write_words};
-use crate::net::{Interpolate, SnapshotBuffer, SnapshotConfig};
+use crate::net::{Interpolate, SnapshotConfig, parts::SnapshotBuffer};
 
 /// How a kind's values move between a world and its words.
 pub(crate) trait KindAccess: Send + Sync {

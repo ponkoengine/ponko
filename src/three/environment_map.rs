@@ -85,6 +85,7 @@ fn bilinear(image: &Rgb32FImage, u: f32, v: f32, wrap_x: bool) -> Vec3 {
         .lerp(sample(x, y + 1).lerp(sample(x + 1, y + 1), du), dv)
 }
 
+/// # Loading environment maps
 impl Graphics {
     /// Loads a linear HDR or EXR environment image from the asset sources
     /// or `assets/`. The latitude-longitude image is 2:1, with +Y at the

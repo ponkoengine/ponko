@@ -207,6 +207,7 @@ impl TerrainHeightMapDesc {
     }
 }
 
+/// # Terrain: height map for shaders
 impl Graphics {
     /// Makes the terrain height map `desc` describes, which material shaders
     /// read as `ponko_terrain_height(xz)` (see [`TerrainHeightMapDesc`]); one

@@ -16,6 +16,7 @@ use super::{
     TERRAIN_LODS, TerrainTile, Transform3D,
 };
 use crate::color::Color;
+use crate::hierarchy::WorldHierarchy;
 use ponko_ecs::{Entity, World};
 
 const MESHES: u32 = 6;
@@ -509,7 +510,7 @@ fn random_edits_always_draw_what_a_frame_built_from_nothing_draws() {
         for _ in 0..rng.below(40) {
             let i = rng.below(scene.models.len());
             let e = scene.models[i];
-            match rng.below(14) {
+            match rng.below(16) {
                 0..=3 => {
                     let t = scene.world.get_mut::<Transform3D>(e).unwrap();
                     t.position += Vec3::new(rng.unit() - 0.5, rng.unit() * 0.2, rng.unit() - 0.5) * 6.0;
@@ -552,6 +553,8 @@ fn random_edits_always_draw_what_a_frame_built_from_nothing_draws() {
                     0 => drop(scene.world.remove::<SkinOf>(e)),
                     _ => drop(scene.world.insert(e, SkinOf(e))),
                 },
+                14 => drop(scene.world.set_hidden(e, rng.below(2) == 0)),
+                15 => drop(scene.world.set_disabled(e, rng.below(2) == 0)),
                 12 => {
                     if let Some(model) = scene.world.remove::<Model>(e) {
                         bare.push((e, model));
@@ -1638,6 +1641,14 @@ fn every_edit_is_followed_by_a_frame_that_looks_only_at_what_changed() {
     assert_eq!(followed(&mut scene, "gained a skin", None), seen - 1);
     scene.world.remove::<SkinOf>(c);
     assert_eq!(followed(&mut scene, "lost it", None), seen);
+    scene.world.set_hidden(c, true);
+    assert_eq!(followed(&mut scene, "hidden", None), seen - 1);
+    scene.world.set_disabled(c, true);
+    assert_eq!(followed(&mut scene, "disabled too", None), seen - 1);
+    scene.world.set_hidden(c, false);
+    assert_eq!(followed(&mut scene, "only disabled", None), seen - 1);
+    scene.world.set_disabled(c, false);
+    assert_eq!(followed(&mut scene, "switched on", None), seen);
     let model = scene.world.remove::<Model>(c).unwrap();
     assert_eq!(followed(&mut scene, "model removed", None), seen - 1);
     scene.world.insert(c, model);

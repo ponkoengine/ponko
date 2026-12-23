@@ -844,6 +844,9 @@ pub(crate) struct PathFrame<'a> {
     pub moving: bool,
 }
 
+/// # Instances and crowds: along paths
+///
+/// Copies the GPU moves along paths.
 impl Graphics {
     /// Makes an instance batch whose instances travel along `paths`:
     /// instance `i` moves as `motion[i]` says, from the batch's clock,

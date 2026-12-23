@@ -140,11 +140,11 @@ pub struct SystemView<'a> {
 /// The networking of a [`SystemView`], named as on `ctx.net`
 /// ([`Networking`](crate::net::Networking)): `sys.net.lockstep` is
 /// `ctx.net.lockstep`. Only lockstep, the part a simulation system steps
-/// with, is here; messages, snapshots and interest stay on `Ctx` systems.
+/// with, is here; messages and replication stay on `Ctx` systems.
 #[non_exhaustive]
 pub struct ViewNet<'a> {
     /// Lockstep networking, as `ctx.net.lockstep` (`Service::Net`).
-    pub lockstep: ViewService<'a, crate::net::Net>,
+    pub lockstep: ViewService<'a, crate::net::Lockstep>,
 }
 
 /// One engine service of a [`SystemView`], behind the system's declaration.
@@ -583,7 +583,7 @@ struct Rest<'a> {
     physics: Held<'a, crate::d2::Physics>,
     #[cfg(feature = "physics3d")]
     physics3d: Held<'a, crate::d3::Physics>,
-    net: Held<'a, crate::net::Net>,
+    net: Held<'a, crate::net::Lockstep>,
     debug: &'a mut crate::debug::DebugDraw,
 }
 

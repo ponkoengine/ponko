@@ -238,6 +238,7 @@ fn read_file(ctx: &mut Ctx, path: &str) -> Result<(TerrainData, Option<TextureAr
 fn wanting(ctx: &mut Ctx) -> Vec<(Entity, Vec3, String)> {
     ctx.world
         .query::<(Entity, &crate::d3::Transform, &TerrainFile)>()
+        .include_disabled()
         .filter::<ponko_ecs::Without<TerrainTile>>()
         .iter()
         .map(|(e, t, f)| (e, t.position, f.path.clone()))
@@ -291,7 +292,13 @@ fn give(ctx: &mut Ctx, wanting: Vec<(Entity, Vec3, String)>, mut prepared: Prepa
     if wanting.is_empty() {
         return Ok(());
     }
-    let mut taken: std::collections::HashSet<TerrainTile> = ctx.world.query::<&TerrainTile>().iter().copied().collect();
+    let mut taken: std::collections::HashSet<TerrainTile> = ctx
+        .world
+        .query::<&TerrainTile>()
+        .include_disabled()
+        .iter()
+        .copied()
+        .collect();
     for (e, corner, path) in wanting {
         let free = |t: &TerrainTile, f: &FileTile| f.path == path && ctx.gfx.is_live(*t) && !taken.contains(t);
         let files = &ctx.gfx.assets3d.terrain_files.tiles;
@@ -396,6 +403,7 @@ pub(crate) fn follow_files(ctx: &mut Ctx) {
     let mut moved = false;
     ctx.world
         .query::<(&crate::d3::Transform, &TerrainFile, Option<&TerrainTile>)>()
+        .include_disabled()
         .for_each(|(t, _, tile)| match tile {
             None => wants = true,
             Some(tile) => {
@@ -406,6 +414,7 @@ pub(crate) fn follow_files(ctx: &mut Ctx) {
         let moved: Vec<(TerrainTile, Vec3)> = ctx
             .world
             .query::<(&crate::d3::Transform, &TerrainTile)>()
+            .include_disabled()
             .filter::<ponko_ecs::With<TerrainFile>>()
             .iter()
             .map(|(t, tile)| (*tile, t.position))

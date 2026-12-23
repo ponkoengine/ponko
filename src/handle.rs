@@ -331,6 +331,9 @@ impl Ctx {
     }
 }
 
+/// # Freeing assets
+///
+/// For every handle of `Graphics`: is it still there, free it, and how many live.
 impl Graphics {
     /// Whether `handle` names something this game made and hasn't freed:
     /// a texture, render target, font, mesh, material, shader,

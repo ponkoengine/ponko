@@ -1982,6 +1982,11 @@ fn at_rates(server: f64, client: f64, rep: impl FnMut() -> Replication) -> Sessi
     s
 }
 
+/// For 60 Hz clients on a slower server.
+fn for_60_hz() -> Replication {
+    declarations().max_client_hz(60.0)
+}
+
 /// The inputs the client made and the server applied, from how far each
 /// moved the client's body: every input is the same small step.
 struct Walk {
@@ -2043,7 +2048,7 @@ impl Walk {
 #[test]
 fn a_faster_client_is_back_to_its_usual_lag_after_a_server_hitch() {
     for server_hz in [60.0, 30.0, 20.0] {
-        let mut walk = Walk::new(server_hz, declarations);
+        let mut walk = Walk::new(server_hz, for_60_hz);
         (0..600).for_each(|_| walk.step(1, false));
         let usual = walk.lag();
         assert!(usual < 10.0, "at {server_hz}: {usual} inputs behind");
@@ -2063,7 +2068,7 @@ fn a_faster_client_is_back_to_its_usual_lag_after_a_server_hitch() {
 #[test]
 fn a_client_sending_twice_its_inputs_moves_at_its_rate() {
     for server_hz in [60.0, 20.0] {
-        let mut walk = Walk::new(server_hz, declarations);
+        let mut walk = Walk::new(server_hz, for_60_hz);
         (0..30).for_each(|_| walk.step(1, false));
         let before = walk.applied();
         (0..600).for_each(|_| walk.step(2, false));
@@ -2083,6 +2088,9 @@ fn a_client_whose_rate_the_server_does_not_take_is_refused_with_both_rates() {
     };
     let error = refused(30.0, 240.0, declarations);
     assert!(error.contains("240 ticks") && error.contains("at 30,"), "{error}");
+    // The default follows the server's own rate.
+    let error = refused(20.0, 60.0, declarations);
+    assert!(error.contains("60 ticks") && error.contains("1 to 20"), "{error}");
     let error = refused(20.0, 60.0, || declarations().max_client_hz(30.0));
     assert!(error.contains("60 ticks") && error.contains("1 to 30"), "{error}");
 }

@@ -815,6 +815,7 @@ impl CrowdData {
     }
 }
 
+/// # Instances and crowds: animated crowds
 impl Graphics {
     /// A crowd of skinned characters, one per instance, drawn in few draws:
     /// culled per view (on the GPU where the device can), each [`CrowdLevel`]

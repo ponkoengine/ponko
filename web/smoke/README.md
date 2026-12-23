@@ -300,7 +300,7 @@ numbers and what they mean. `frame-times.test.mjs` checks the arithmetic.
 
 ## Multiplayer
 
-`multiplayer.mjs` checks [browser multiplayer](../../book/src/networking.md#in-the-browser):
+`multiplayer.mjs` checks [browser multiplayer](../../book/src/lockstep.md#in-the-browser):
 the lockstep example (`examples/lockstep.rs`) with four players. It starts a
 native host (`lockstep host 127.0.0.1:0 --players 4 --web 127.0.0.1:0
 --headless 720`, a bot at its keys) and a native client joining it over UDP,
