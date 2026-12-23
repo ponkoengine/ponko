@@ -32,7 +32,7 @@ pub enum JointAxis3D {
 /// let motion = ponko::d3::JointMotion::Limited(-0.5, 0.5);
 /// assert_ne!(motion, ponko::d3::JointMotion::Locked);
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(ponko_macros::Describe, Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum JointMotion3D {
     /// Unconstrained.
     Free,
@@ -49,18 +49,21 @@ pub enum JointMotion3D {
 /// let drive = ponko::d3::JointDrive::velocity(2.0, 10.0);
 /// assert_eq!(drive.target_velocity, 2.0);
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(ponko_macros::Describe, Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct JointDrive3D {
     /// Target displacement or angle.
     pub target_position: f32,
     /// Target linear or angular speed.
     pub target_velocity: f32,
     /// Spring coefficient (zero for velocity only).
+    #[field(range = 0.0..)]
     pub stiffness: f32,
     /// Damping coefficient.
+    #[field(range = 0.0..)]
     pub damping: f32,
     /// Maximum force or torque; infinity means unlimited (`null` in JSON).
     #[serde(with = "unlimited")]
+    #[field(range = 0.0..)]
     pub max_force: f32,
 }
 
@@ -106,10 +109,12 @@ impl JointDrive3D {
     }
 }
 
-/// Put this component on a separate entity to connect two bodies. Removing that
-/// entity/component or either body's physics components removes the joint next step.
-/// Missing endpoints are retried on later steps. Multiple joint entities may share bodies.
-/// Changing this component rebuilds its joint and wakes both endpoints.
+/// Put this component on a separate entity to connect two bodies.
+///
+/// Removing that entity/component or either body's physics components removes
+/// the joint next step. Missing endpoints are retried on later steps. Multiple
+/// joint entities may share bodies. Changing this component rebuilds its joint
+/// and wakes both endpoints.
 /// ```
 /// use ponko::prelude::*;
 /// let mut world = World::new();
@@ -136,6 +141,7 @@ pub struct Joint3D {
     pub contacts_enabled: bool,
     /// Optional circular swing limit around local X, in radians. Couples Y/Z
     /// rotation; their individual limits/drives are replaced by the cone.
+    #[field(angle, range = 0.0..=std::f32::consts::PI)]
     pub swing_cone: Option<f32>,
 }
 impl Joint3D {

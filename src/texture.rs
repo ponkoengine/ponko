@@ -15,12 +15,23 @@
 
 #![deny(missing_docs)]
 
+use std::collections::HashMap;
+
 use glam::Vec2;
 
+use crate::camera::Rect;
 use crate::color::Color;
 
-/// A handle to an image, with its width and height in pixels. Copies refer
-/// to the same image, so freeing it invalidates every copy.
+/// A handle to an image, with its width and height in pixels when the
+/// handle was made. Copies refer to the same image, so freeing it
+/// invalidates every copy, and two handles are equal when they name the same
+/// image.
+///
+/// An image loaded from a file can change its size while the game runs, with
+/// [hot reload](crate::game::Game::hot_reload): every copy of the handle draws
+/// the new image, and
+/// [`Graphics::texture_size`](crate::gfx::Graphics::texture_size) is its size
+/// now.
 ///
 /// Get one from [`Graphics::load_texture`](crate::gfx::Graphics::load_texture) or
 /// [`Graphics::create_texture`](crate::gfx::Graphics::create_texture).
@@ -33,7 +44,7 @@ use crate::color::Color;
 ///     assert_eq!(stripe.size(), vec2(2.0, 1.0));
 /// });
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy)]
 #[repr(C)] // shared with C/C++ (`PonkoTexture`)
 pub struct Texture {
     pub(crate) id: u32,
@@ -41,12 +52,91 @@ pub struct Texture {
     height: u32,
 }
 
+impl PartialEq for Texture {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
+impl Eq for Texture {}
+
+impl std::hash::Hash for Texture {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.id.hash(state);
+    }
+}
+
+/// The textures whose image got another size after they were made (a file
+/// edited while the game runs), with the size it has now. The handles the
+/// game holds keep the size they were made with, so whatever turns pixels of
+/// a texture into places in it asks here first.
+#[derive(Debug, Default)]
+pub(crate) struct Resized {
+    now: HashMap<u32, Texture>,
+    changes: u64,
+}
+
+impl Resized {
+    /// `texture` with its size now, if it changed since a handle was made.
+    #[inline]
+    pub(crate) fn get(&self, texture: Texture) -> Option<Texture> {
+        if self.now.is_empty() {
+            return None; // nearly every game, every frame
+        }
+        self.now.get(&texture.id).copied()
+    }
+
+    /// `texture` with the size it has now.
+    #[inline]
+    pub(crate) fn now(&self, texture: Texture) -> Texture {
+        self.get(texture).unwrap_or(texture)
+    }
+
+    /// The size `region` of `texture` is drawn at, in pixels: the region's,
+    /// less what the image no longer has, or without one the image's now.
+    pub(crate) fn drawn_size(&self, texture: Texture, region: Option<Rect>) -> Vec2 {
+        match (region, self.get(texture)) {
+            (None, now) => now.unwrap_or(texture).size(),
+            (Some(r), None) => r.size(),
+            (Some(r), Some(now)) => inside(r, now).size(),
+        }
+    }
+
+    /// Notes the size `texture` has from now on.
+    pub(crate) fn set(&mut self, texture: Texture) {
+        self.now.insert(texture.id, texture);
+        self.changes += 1;
+    }
+
+    /// Texture `id` was freed.
+    pub(crate) fn forget(&mut self, id: u32) {
+        self.now.remove(&id);
+    }
+
+    /// Goes up with every size that changed.
+    pub(crate) fn changes(&self) -> u64 {
+        self.changes
+    }
+}
+
+/// The part of `region` that is inside `texture`; empty, at its edge, for
+/// one that is all outside.
+pub(crate) fn inside(region: Rect, texture: Texture) -> Rect {
+    let size = texture.size();
+    Rect {
+        min: region.min.min(size),
+        max: region.max.min(size),
+    }
+}
+
 impl Texture {
     pub(crate) const fn new(id: u32, width: u32, height: u32) -> Self {
         Self { id, width, height }
     }
 
-    /// Width in pixels.
+    /// Width in pixels when the handle was made. An image edited while the
+    /// game runs can have another by now:
+    /// [`Graphics::texture_size`](crate::gfx::Graphics::texture_size).
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -59,7 +149,7 @@ impl Texture {
         self.width
     }
 
-    /// Height in pixels.
+    /// Height in pixels when the handle was made (see [`width`](Self::width)).
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -72,7 +162,8 @@ impl Texture {
         self.height
     }
 
-    /// Size in pixels as a vector.
+    /// Size in pixels as a vector, when the handle was made (see
+    /// [`width`](Self::width)).
     ///
     /// ```
     /// # use ponko::prelude::*;

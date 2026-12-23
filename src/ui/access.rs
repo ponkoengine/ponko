@@ -610,6 +610,9 @@ impl Ui {
                 screen.modal,
             );
         }
+        if let Some(over) = self.toasts.root() {
+            self.walk_access_node(visit, over, None, 0, true, false, false);
+        }
     }
     #[allow(clippy::too_many_arguments)]
     fn walk_access_node(

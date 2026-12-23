@@ -72,6 +72,9 @@ pub(crate) struct RichText {
 pub(crate) struct RichAssets {
     fonts: HashMap<String, Font>,
     images: HashMap<String, Texture>,
+    /// The [`Resized::changes`](crate::texture::Resized::changes) the images' sizes are from; `None` after a
+    /// new name.
+    sizes_from: Option<u64>,
     /// Goes up when a name is set: rich nodes are parsed again.
     pub revision: u64,
 }
@@ -81,6 +84,7 @@ impl Default for RichAssets {
         Self {
             fonts: HashMap::new(),
             images: HashMap::new(),
+            sizes_from: None,
             revision: 1,
         }
     }
@@ -193,7 +197,22 @@ impl RichAssets {
     pub(crate) fn set_image(&mut self, name: &str, texture: Texture) {
         if self.images.get(name) != Some(&texture) {
             self.images.insert(name.to_string(), texture);
+            self.sizes_from = None;
             self.revision += 1;
+        }
+    }
+
+    /// Gives the images the sizes they have now.
+    pub(crate) fn follow(&mut self, resized: &crate::texture::Resized) {
+        if self.sizes_from.replace(resized.changes()) == Some(resized.changes()) {
+            return;
+        }
+        for image in self.images.values_mut() {
+            let now = resized.now(*image);
+            if now.size() != image.size() {
+                *image = now;
+                self.revision += 1;
+            }
         }
     }
 }

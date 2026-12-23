@@ -188,6 +188,7 @@ mod retained_locale;
 mod rich;
 mod same_frame;
 mod table;
+mod toast;
 pub mod touch;
 mod widgets;
 mod widgets_draw;
@@ -205,6 +206,7 @@ pub use immediate::{UiImmediate, UiImmediateFrame};
 pub use navigation::{UiDirection, UiHeldInput, UiNavigation};
 pub use retained::{ScreenMode, Ui, UiEvent, UiId, UiInput, UiPaint, UiWidget};
 pub use table::{UiColumn, UiSortDirection, UiTableOptions};
+pub use toast::{ToastBuilder, ToastKind, ToastPlace};
 pub use widgets::{UiAxis, binding_label};
 pub use window::{UiWindowLayout, UiWindowOptions};
 
