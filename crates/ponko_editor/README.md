@@ -248,6 +248,7 @@ first. The game gets:
 | `PONKO_CONTROL=1` | Opens the engine's control endpoint |
 | `PONKO_INSTANCES_DIR` | Where the endpoint writes its address and token |
 | `PONKO_PLAY_KEYS=1` | F7, F8 and F10 work while the game has the keyboard |
+| `PONKO_END_WITH_STDIN=1` | The game ends with the editor, which holds the other end of its standard input |
 | `PONKO_WINDOW_PLACE`, `PONKO_DATA_DIR`, `PONKO_NET_LINK` | For several players: windows side by side, saves of their own, a bad connection |
 
 `runner.rs` has a thread for the build and one for each game; the editor takes
