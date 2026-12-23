@@ -230,7 +230,9 @@ rule does):
 A mod reaches only what the game hands it. The game exposes entities, by
 passing them to `code.expose(e)` and their bits to the mod as an `i64`, and
 prefabs, by path with `code.expose_prefab(path)`; `code.hide(e)` and
-`code.hide_all()` take entities back. The root of a prefab a mod spawns is
+`code.hide_all()` take entities back, and loading a scene or a save takes
+back all of them (their ids may name others in the new world): expose the new
+ones after it. The root of a prefab a mod spawns is
 exposed for it, so it can set up what it made. Random numbers come from a
 seed the game sets with `code.seed_random(seed)` (0 until then): the same
 seed gives the same sequence, each mod has its own (its id is mixed in), so

@@ -1030,7 +1030,7 @@ impl ModSet {
             if modules.is_empty() {
                 None
             } else {
-                Some(ModCode::start(&engine, modules, self.code_limits)?)
+                Some(ModCode::start(&engine, modules, self.code_limits, &ctx.world)?)
             }
         };
         let checked: Vec<Vec<CheckedFile>> = checked.into_iter().map(|c| c.files).collect();

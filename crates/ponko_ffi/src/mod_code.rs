@@ -245,7 +245,8 @@ pub unsafe extern "C" fn ponko_ctx_mod_call(
 /// the reflected components of `entity` (bits from `ponko_entity_bits`; hand
 /// them to the mod as an `i64`). A mod reaches no entity the game didn't
 /// expose, apart from the roots of the prefabs it spawns (Rust's
-/// `ModCode::expose`). `PONKO_NOT_FOUND` when no mounted mod has code;
+/// `ModCode::expose`). Loading a scene or a save takes every entity back:
+/// expose the new ones after it. `PONKO_NOT_FOUND` when no mounted mod has code;
 /// `PONKO_UNSUPPORTED` without the `mods-wasm` feature.
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_mod_expose_entity(std::ptr::null_mut(), 0) } as u32, 1);
