@@ -5811,8 +5811,12 @@ static void controllers() {
         ctx.assign_player(*player, ponko::input_device::of(*pad));
         CHECK(ctx.player_connected(0) && ctx.player_device(0) == ponko::input_device::of(*pad));
         CHECK(!ctx.join_pressed(PONKO_GAMEPAD_START));
+        ctx.set_action("start", ponko::action::button({ponko::action_binding::button(ponko::any_gamepad, PONKO_GAMEPAD_START)}));
+        ctx.set_action("start.p1", ctx.actions().get("start")->for_pad(ponko::player_gamepad(0)));
+        CHECK(ctx.action_down("start") && ctx.action_down("start.p1"));
         ctx.unassign_player(0);
         CHECK(!ctx.player_device(0));
+        CHECK(ctx.action_down("start") && !ctx.action_down("start.p1"));
 
         ponko::glyph_atlas atlas(32);
         std::uint32_t w = 0, h = 0;

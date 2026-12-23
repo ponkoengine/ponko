@@ -9,7 +9,7 @@ actions! {
 }
 
 fn main() {
-    let pad = Gamepad::from_slot(0).unwrap();
+    let pad = GamepadSelector::Any; // whichever controller the player uses
     let mut bindings = ActionMap::default();
     bindings.set(
         "jump",

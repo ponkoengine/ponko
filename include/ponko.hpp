@@ -582,6 +582,12 @@ using gamepad_button = PonkoGamepadButton;
 using gamepad_axis = PonkoGamepadAxis;
 /// A gamepad, by slot (0 is player one): `for (ponko::gamepad pad : ctx.gamepads())`.
 struct gamepad { std::uint32_t slot; };
+/// For action bindings: every connected gamepad (Rust `GamepadSelector::Any`), the form for single-player games.
+/// Not a slot: other calls refuse it.
+inline constexpr gamepad any_gamepad{PONKO_PAD_ANY};
+/// For action bindings: the gamepad player `player` holds (ctx::assign_player), whichever it is. Not a slot:
+/// other calls refuse it.
+constexpr gamepad player_gamepad(std::uint32_t player) { return {PONKO_PAD_PLAYER + player}; }
 /// The connected gamepads (ctx::gamepads), oldest slot first. No allocation.
 struct gamepad_list {
     std::array<gamepad, PONKO_MAX_GAMEPADS> pads{};
@@ -6134,6 +6140,14 @@ struct action {
     static action axis(std::initializer_list<action_binding> sources) { return make(1, sources); }
     /// A vector axis action (each component -1 to 1, length at most 1).
     static action axis2(std::initializer_list<action_binding> sources) { return make(2, sources); }
+    /// The same action with every gamepad source reading `p`: a slot, any_gamepad or player_gamepad(n) (Rust
+    /// `Action::for_pad`). Write the bindings once, then install a copy per player.
+    action for_pad(gamepad p) const {
+        action a = *this;
+        for (auto& b : a.bindings)
+            if (b.kind == PONKO_ACTION_GAMEPAD_BUTTON || b.kind == PONKO_ACTION_GAMEPAD_AXIS || b.kind == PONKO_ACTION_GAMEPAD_STICK) b.pad = p.slot;
+        return a;
+    }
 private:
     static action make(std::uint32_t kind, std::initializer_list<action_binding> sources) {
         action a{kind, {}};

@@ -112,7 +112,6 @@ fn walking_diagonally_is_no_faster() {
 
 // ANCHOR: gamepad
 fn bind_move_for_everyone(ctx: &mut Ctx) {
-    let pad = Gamepad::from_slot(0).unwrap(); // player one's controller
     ctx.input.set_action(
         "move",
         Action::Axis2(vec![
@@ -124,7 +123,7 @@ fn bind_move_for_everyone(ctx: &mut Ctx) {
             },
             // Small wobbles around the centre of the stick read as zero.
             Axis2Binding::Gamepad {
-                pad,
+                pad: GamepadSelector::Any, // whichever controller the player uses
                 stick: GamepadStick::Left,
                 deadzone: 0.2,
             },
@@ -464,7 +463,9 @@ fn rebind_jump(ctx: &mut Ctx) {
     // (Collect it first: the iterator borrows `ctx.input`.)
     let pressed = ctx.input.pressed_this_frame().find_map(|p| p.button().cloned());
     if let Some(binding) = pressed {
-        ctx.input.set_action("jump", Action::Button(vec![binding]));
+        // On whichever pad the player uses, not only the one it was pressed on.
+        let jump = Action::Button(vec![binding]).for_pad(GamepadSelector::Any);
+        ctx.input.set_action("jump", jump);
         ctx.world.resource_mut::<Rebinding>().0 = false;
     }
 }

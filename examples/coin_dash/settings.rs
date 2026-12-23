@@ -302,7 +302,7 @@ pub fn key_name(key: Key) -> String {
 /// The input bindings for `controls`: the chosen keys and buttons, the fixed
 /// alternates, and the left stick.
 pub fn bindings_for(controls: &Controls) -> ActionMap {
-    let pad = Gamepad::from_slot(0).expect("slot 0 exists");
+    let pad = GamepadSelector::Any; // whichever controller the player uses
     let key = |c| controls.key(c);
     let mut map = ActionMap::default();
     map.set(

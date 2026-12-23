@@ -37,13 +37,13 @@ pub(crate) fn describe(pressed: PressedInput) -> Option<PonkoActionBinding> {
         },
         PressedInput::Button(ButtonBinding::Gamepad { pad, button }) => PonkoActionBinding {
             kind: PonkoActionSource::PONKO_ACTION_GAMEPAD_BUTTON as u32,
-            pad: pad.slot() as u32,
+            pad: crate::actions::pads_to_c(pad)?,
             first: button as u32,
             ..blank
         },
         PressedInput::Axis(AxisBinding::Gamepad { pad, axis, deadzone }) => PonkoActionBinding {
             kind: PonkoActionSource::PONKO_ACTION_GAMEPAD_AXIS as u32,
-            pad: pad.slot() as u32,
+            pad: crate::actions::pads_to_c(pad)?,
             first: axis as u32,
             deadzone,
             ..blank
