@@ -1547,7 +1547,7 @@ impl Ui {
             return;
         }
         let (scale, theme) = (self.scale, self.theme);
-        let item_height = theme.text_size + theme.spacing;
+        let item_height = (theme.text_size + theme.spacing).max(self.control_height());
         let pad = theme.spacing * 0.5;
         let font = if self.external_fonts { theme.font } else { Font::DEFAULT };
         let k = self.text_pixels();

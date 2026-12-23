@@ -32,6 +32,9 @@ pub(super) struct LayoutKey {
     pub pixels: f32,
     pub external_fonts: bool,
     pub fonts: u64,
+    /// The least height of a control and the theme's spacing: what a
+    /// control's own size comes from.
+    pub control: [f32; 2],
 }
 
 /// The layouts so far ([`Ui::layout_passes`]) and what the last one was
