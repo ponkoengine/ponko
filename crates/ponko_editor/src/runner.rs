@@ -80,7 +80,7 @@ pub enum Event {
     GameStarted,
     GameLine(usize, String),
     /// A game is over; why, unless it went well.
-    Ended(usize, Option<Crash>),
+    Ended(Option<Crash>),
     /// Something the editor needed couldn't be done.
     Trouble(String),
     /// The project's code or its manifest has changed on disk.
@@ -145,10 +145,16 @@ pub struct Runner {
     games: Vec<Running>,
     /// The program as last built, per name.
     built: HashMap<String, Built>,
+    /// For the next [`poll`](Self::poll).
+    events: Vec<Event>,
     /// To start as soon as it can be.
     next: Option<Plan>,
     /// To build as soon as cargo has said what there is.
     asked: bool,
+    /// When the last build was done.
+    ended: Option<SystemTime>,
+    /// The code changed during the last build, which was done again for it.
+    repeated: bool,
     /// The last build didn't work, so what is built is old.
     failed: bool,
     missing: Option<Missing>,
@@ -178,8 +184,11 @@ impl Runner {
             job: None,
             games: Vec::new(),
             built: HashMap::new(),
+            events: Vec::new(),
             next: None,
             asked: false,
+            ended: None,
+            repeated: false,
             failed: false,
             missing: None,
             read: None,
@@ -221,10 +230,6 @@ impl Runner {
             && self
                 .chosen()
                 .is_some_and(|p| self.built.get(&p.name).is_some_and(|b| b.file.is_file()))
-    }
-
-    pub fn missing(&self) -> Option<Missing> {
-        self.missing
     }
 
     pub fn programs(&self) -> &[Program] {
@@ -304,6 +309,7 @@ impl Runner {
     /// Starts the game, after a build if anything changed since the last.
     /// Games that run end when the new ones can start.
     pub fn play(&mut self, plan: Plan) {
+        self.repeated = false;
         self.next = Some(plan);
         if self.job.is_none() {
             self.go_on();
@@ -328,6 +334,11 @@ impl Runner {
     /// [`build`](Self::build) before anybody asks: not on battery, and not
     /// while something is missing for it.
     pub fn build_ahead(&mut self) {
+        // What the last build wrote itself is no reason for another.
+        let own = |end: SystemTime| self.current().and_then(Built::newest).is_some_and(|t| t <= end);
+        if self.repeated && self.ended.is_some_and(own) {
+            return;
+        }
         let about = self.open.as_ref().and_then(|o| o.about.as_ref());
         if about.is_some_and(|about| !about.on_battery) {
             self.build();
@@ -397,6 +408,7 @@ impl Runner {
             }
             return;
         };
+        self.events.push(Event::BuildStarted);
         let (id, handle) = (id(), Handle::default());
         let (root, send, ctx, mine) = (open.root.clone(), self.send.clone(), self.ctx.clone(), handle.clone());
         self.job = Some(Job {
@@ -431,6 +443,15 @@ impl Runner {
         });
     }
 
+    /// Writes down which programs there are, so that the last one that could
+    /// be built is still known when the editor starts again.
+    fn remember(&self) {
+        let Some(open) = &self.open else { return };
+        let files: HashMap<&String, &PathBuf> = self.built.iter().map(|(name, b)| (name, &b.file)).collect();
+        // Without it only that is lost.
+        let _ = crate::settings::write_file(&open.root.join(PROGRAMS), &json!(files).to_string());
+    }
+
     fn quit(&mut self) {
         for running in &mut self.games {
             if !running.leaving {
@@ -451,6 +472,7 @@ impl Runner {
         };
         let (root, file) = (open.root.clone(), built.file.clone());
         let Some(plan) = self.next.take() else { return };
+        self.events.push(Event::GameStarted);
         for (player, args) in plan.players.iter().enumerate() {
             let folder = root.join(format!("target/ponko-editor/player-{}", player + 1));
             let mut command = game(&root, &file);
@@ -533,25 +555,27 @@ impl Runner {
 
     /// The reports since the last call, with the state brought up to date.
     pub fn poll(&mut self) -> Vec<Event> {
-        let mut events = Vec::new();
         let reports: Vec<Report> = self.reports.try_iter().collect();
         for report in reports {
-            self.take(report, &mut events);
+            self.take(report);
         }
-        events
+        std::mem::take(&mut self.events)
     }
 
-    fn take(&mut self, report: Report, events: &mut Vec<Event>) {
+    fn take(&mut self, report: Report) {
         match report {
             Report::About(Ok(about)) => {
                 self.missing = None;
                 if about.programs.is_empty() {
                     self.next = None;
-                    events.push(Event::Trouble(
+                    self.events.push(Event::Trouble(
                         "The project has no program to run: it needs a src/main.rs.".into(),
                     ));
                 }
                 if let Some(open) = &mut self.open {
+                    for (name, file) in programs_before(&open.root) {
+                        self.built.entry(name).or_insert_with(|| Built::old(file));
+                    }
                     open.about = Some(about);
                 }
                 if self.job.is_none() {
@@ -561,18 +585,18 @@ impl Runner {
                         self.start_build();
                     }
                 }
-                events.push(Event::CodeChanged);
+                self.events.push(Event::CodeChanged);
             }
             Report::About(Err(why)) => {
                 match why {
                     Unknown::Missing(missing) => {
                         self.missing = Some(missing);
-                        events.push(Event::Missing(missing));
+                        self.events.push(Event::Missing(missing));
                     }
                     Unknown::Problem(problem) => {
-                        events.push(Event::BuildStarted);
-                        events.push(Event::Problem(problem));
-                        events.push(Event::BuildFailed {
+                        self.events.push(Event::BuildStarted);
+                        self.events.push(Event::Problem(problem));
+                        self.events.push(Event::BuildFailed {
                             wanted: self.next.is_some(),
                         });
                     }
@@ -585,8 +609,8 @@ impl Runner {
                     return;
                 };
                 match said {
-                    Said::Line(line) => events.push(Event::BuildLine(line)),
-                    Said::Problem(problem) => events.push(Event::Problem(problem)),
+                    Said::Line(line) => self.events.push(Event::BuildLine(line)),
+                    Said::Problem(problem) => self.events.push(Event::Problem(problem)),
                     Said::Waiting => job.state.waiting = true,
                     Said::Progress(done, all, now) => {
                         job.state.waiting = false;
@@ -599,15 +623,15 @@ impl Runner {
                 let Some(job) = self.job.take_if(|job| job.id == id) else {
                     return;
                 };
-                self.done(outcome, job.state.since.elapsed(), events);
+                self.done(outcome, job.state.since.elapsed());
             }
             Report::Components(list) => {
                 self.read = self.current().and_then(|b| made(&b.file));
-                events.push(Event::Components(list));
+                self.events.push(Event::Components(list));
             }
             Report::Line(id, line) => {
                 if let Some(running) = self.games.iter().find(|r| r.id == id) {
-                    events.push(Event::GameLine(running.game.player, line));
+                    self.events.push(Event::GameLine(running.game.player, line));
                 }
             }
             Report::Info(id, game) => {
@@ -621,22 +645,26 @@ impl Runner {
                 };
                 let running = self.games.remove(i);
                 let crash = crash.filter(|_| !running.leaving);
-                events.push(Event::Ended(running.game.player, crash));
+                self.events.push(Event::Ended(crash));
                 if self.games.is_empty() && self.next.is_some() && self.job.is_none() {
                     self.start_games();
-                    events.push(Event::GameStarted);
                 }
             }
             Report::CodeChanged => {
+                let after = |end: SystemTime| self.current().and_then(Built::newest).is_none_or(|t| t > end);
+                if self.job.is_none() && self.ended.is_none_or(after) {
+                    self.repeated = false;
+                }
                 // There may be other programs now.
                 self.ask();
             }
         }
     }
 
-    fn done(&mut self, outcome: Result<Outcome, String>, took: Duration, events: &mut Vec<Event>) {
+    fn done(&mut self, outcome: Result<Outcome, String>, took: Duration) {
         let wanted = self.next.is_some();
         self.failed = false;
+        self.ended = Some(SystemTime::now());
         match outcome {
             Ok(Outcome::Built(built)) => {
                 self.last_build = Some(took);
@@ -644,37 +672,35 @@ impl Runner {
                 if let Some(name) = self.chosen().map(|p| p.name.clone()) {
                     self.built.insert(name, built);
                 }
-                events.push(Event::Built);
-                if !wanted {
-                    return;
-                }
-                // Changed while it was built: once more, now with that.
-                if current {
-                    self.quit();
-                    let waits = !self.games.is_empty();
-                    self.start_games();
-                    if !waits {
-                        events.push(Event::GameStarted);
+                self.remember();
+                self.events.push(Event::Built);
+                // Changed while it was built: once more, now with that. Only
+                // once: the build itself may write one of its files.
+                if !current && !std::mem::replace(&mut self.repeated, true) {
+                    if wanted {
+                        self.start_build();
+                    } else {
+                        self.build_ahead();
                     }
-                } else {
-                    self.start_build();
-                    events.push(Event::BuildStarted);
+                } else if wanted {
+                    self.quit();
+                    self.start_games();
                 }
             }
             Ok(Outcome::Failed) => {
                 self.failed = true;
                 self.next = None;
-                events.push(Event::BuildFailed { wanted });
+                self.events.push(Event::BuildFailed { wanted });
             }
             Ok(Outcome::Missing(missing)) => {
                 self.missing = Some(missing);
                 self.next = None;
-                events.push(Event::Missing(missing));
+                self.events.push(Event::Missing(missing));
             }
             Ok(Outcome::Stopped) => self.next = None,
             Err(problem) => {
                 self.next = None;
-                events.push(Event::Trouble(problem));
+                self.events.push(Event::Trouble(problem));
             }
         }
     }
@@ -690,6 +716,14 @@ fn spawn(name: &str, work: impl FnOnce() + Send + 'static) {
     if let Err(error) = std::thread::Builder::new().name(name.into()).spawn(work) {
         eprintln!("ponko editor: can't start a thread: {error}");
     }
+}
+
+/// Where [`Runner::remember`] writes.
+const PROGRAMS: &str = "target/ponko-editor/programs.json";
+
+fn programs_before(root: &Path) -> HashMap<String, PathBuf> {
+    let text = std::fs::read(root.join(PROGRAMS)).unwrap_or_default();
+    serde_json::from_slice(&text).unwrap_or_default()
 }
 
 fn made(file: &Path) -> Option<SystemTime> {
@@ -755,6 +789,9 @@ fn components(root: &Path, program: &Path) -> Option<Value> {
     serde_json::from_slice(&std::fs::read(&file).ok()?).ok()
 }
 
+/// How long a game may take to start before that is worth a word.
+const SLOW: Duration = Duration::from_secs(8);
+
 /// The thread that stays with a running game.
 struct Worker {
     id: u64,
@@ -810,7 +847,7 @@ impl Worker {
             return Ok(None);
         }
         let text = match (&panic, status) {
-            (Some(_), _) => "The game panicked.".to_string(),
+            (Some(panic), _) => format!("The game panicked: {}", panic.title),
             (None, Some(code)) => format!("The game stopped with an error (code {code})."),
             (None, None) => "The game crashed without a message (it was killed, or a native library failed).".into(),
         };
@@ -827,7 +864,9 @@ impl Worker {
         for line in BufReader::new(pipe).split(b'\n').map_while(Result::ok) {
             let line = String::from_utf8_lossy(&line);
             let line = line.trim_end_matches('\r');
-            if !kept(line) {
+            // Said because the editor asked for it, and only of use to it.
+            let ours = line.starts_with("ponko: control endpoint on");
+            if !kept(line) && !ours {
                 self.tell(Report::Line(self.id, line.to_string()));
             }
         }
@@ -840,6 +879,7 @@ impl Worker {
             player: self.player,
             ..Game::default()
         };
+        let started = Instant::now();
         let mut leave: Option<Instant> = None;
         loop {
             if let Some(status) = self.handle.ended() {
@@ -896,7 +936,12 @@ impl Worker {
                     self.tell(Report::Info(self.id, last.clone()));
                 }
                 Some(Err(Silence::Gone)) => remote = None,
-                Some(Err(Silence::Refused(_))) | None => {}
+                // It never got as far as its first frame.
+                None if last.silent.is_none() && started.elapsed() > SLOW => {
+                    last.silent = Some(started);
+                    self.tell(Report::Info(self.id, last.clone()));
+                }
+                Some(Err(Silence::Refused)) | None => {}
             }
         }
     }

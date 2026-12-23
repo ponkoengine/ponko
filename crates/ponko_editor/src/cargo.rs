@@ -6,7 +6,7 @@
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
@@ -81,6 +81,22 @@ pub struct Built {
 }
 
 impl Built {
+    /// A program from an earlier time, of which nobody knows any more what
+    /// went into it: never current.
+    pub fn old(file: PathBuf) -> Self {
+        Self {
+            sources: vec![file.clone()],
+            file,
+            begun: SystemTime::UNIX_EPOCH,
+        }
+    }
+
+    /// When any of what it was made from changed last.
+    pub fn newest(&self) -> Option<SystemTime> {
+        let time = |file: &PathBuf| std::fs::metadata(file).and_then(|m| m.modified()).ok();
+        self.sources.iter().filter_map(time).max()
+    }
+
     /// Whether nothing it was made from has changed since.
     pub fn is_current(&self) -> bool {
         let old = |file: &PathBuf| {
@@ -174,20 +190,61 @@ impl Handle {
     }
 }
 
-/// Where cargo is: on the search path, or where rustup puts it, which a
-/// program started from a dock doesn't have on its path.
-fn find() -> Option<PathBuf> {
-    let name = if cfg!(windows) { "cargo.exe" } else { "cargo" };
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let home = std::env::var_os("CARGO_HOME")
-        .map(PathBuf::from)
-        .or_else(|| Some(std::env::home_dir()?.join(".cargo")));
-    let more = home.map(|h| h.join("bin")).into_iter();
-    let more = more.chain(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
-    // rustup's own first: under `cargo run` the path starts with the folder
-    // of one toolchain, which knows nothing of the project's own choice.
-    let all = more.chain(std::env::split_paths(&path));
-    all.map(|folder| folder.join(name)).find(|file| file.is_file())
+/// The folders programs are looked for in, as in the person's terminal. With
+/// two Rusts installed, another than the terminal's would build everything
+/// again each time the two take turns.
+pub fn search_path() -> &'static [PathBuf] {
+    static PATH: OnceLock<Vec<PathBuf>> = OnceLock::new();
+    PATH.get_or_init(|| {
+        let own = std::env::var_os("PATH").unwrap_or_default();
+        let mut path: Vec<PathBuf> = std::env::split_paths(&own).collect();
+        if std::env::var_os("RUSTUP_TOOLCHAIN").is_some() {
+            // Put there by rustup for `cargo run`: one toolchain, which knows
+            // nothing of the project's own choice.
+            path.retain(|folder| !folder.components().any(|c| c.as_os_str() == "toolchains"));
+        }
+        // A program started from a dock has only the system's folders.
+        if cfg!(unix) && std::env::var_os("TERM").is_none() {
+            path.splice(0..0, path_of_shell().unwrap_or_default());
+        }
+        let home = std::env::var_os("CARGO_HOME").map(PathBuf::from);
+        path.extend(home.map(|h| h.join("bin")));
+        let below_home = |folder: &str| Some(std::env::home_dir()?.join(folder));
+        path.extend([".cargo/bin", ".local/bin"].into_iter().filter_map(below_home));
+        if cfg!(unix) {
+            path.extend(["/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/snap/bin"].map(PathBuf::from));
+        }
+        let mut seen = std::collections::HashSet::new();
+        path.retain(|folder| seen.insert(folder.clone()));
+        path
+    })
+}
+
+/// The path the person's shell sets up in a terminal.
+fn path_of_shell() -> Option<Vec<PathBuf>> {
+    let shell = std::env::var_os("SHELL")?;
+    let handle = Handle::default();
+    let mut command = Command::new(shell);
+    // It may greet first, so the path is marked.
+    command.args(["-l", "-i", "-c", "printf '\\nponko-path=%s\\n' \"$PATH\""]);
+    let (out, _err) = handle.start(&mut command).ok()??;
+    let (send, answer) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut lines = BufReader::new(out).lines().map_while(Result::ok);
+        let _ = send.send(lines.find_map(|line| Some(line.strip_prefix("ponko-path=")?.to_string())));
+    });
+    // One that asks something never gets there.
+    let path = answer.recv_timeout(Duration::from_secs(5)).ok().flatten();
+    handle.stop();
+    Some(std::env::split_paths(&path?).collect())
+}
+
+/// The program `name`, as the person's terminal finds it.
+pub fn on_path(name: &str) -> Option<PathBuf> {
+    let endings: &[&str] = if cfg!(windows) { &[".exe", ".cmd"] } else { &[""] };
+    let mut files =
+        (search_path().iter()).flat_map(|folder| endings.iter().map(move |end| folder.join(format!("{name}{end}"))));
+    files.find(|file| file.is_file())
 }
 
 /// `command` without what cargo tells the programs it runs. An editor
@@ -215,12 +272,9 @@ pub fn cleaned(command: &mut Command) -> &mut Command {
 }
 
 fn cargo(root: &Path) -> Option<Command> {
-    let program = find()?;
+    let program = on_path("cargo")?;
     let mut command = Command::new(&program);
-    // For the compiler and what else lies beside cargo.
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let folder = program.parent().map(Path::to_path_buf);
-    if let Ok(path) = std::env::join_paths(folder.into_iter().chain(std::env::split_paths(&path))) {
+    if let Ok(path) = std::env::join_paths(search_path()) {
         command.env("PATH", path);
     }
     cleaned(&mut command).current_dir(root);
@@ -484,4 +538,32 @@ fn progress(line: &str) -> Option<(usize, usize, String)> {
     let (count, names) = rest.split_once(':').unwrap_or((rest, ""));
     let (done, all) = count.trim().split_once('/')?;
     Some((done.parse().ok()?, all.parse().ok()?, names.trim().to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cargos_bar_says_how_far_it_is() {
+        let bar = "    Building [=======>      ] 120/243: ponko, serde(build)";
+        assert_eq!(progress(bar), Some((120, 243, "ponko, serde(build)".into())));
+        assert_eq!(progress("    Finished `dev` profile in 3 s"), None);
+    }
+
+    #[test]
+    fn the_projects_own_program_comes_first() {
+        let root = Path::new("/reef");
+        let target = |name: &str, kind: &str| serde_json::json!({ "name": name, "kind": [kind], "crate_types": [if kind == "lib" { "lib" } else { "bin" }] });
+        let list = serde_json::json!({
+            "workspace_root": "/reef",
+            "packages": [
+                { "name": "tools", "manifest_path": "/reef/tools/Cargo.toml", "targets": [target("a-tool", "bin")] },
+                { "name": "reef", "manifest_path": "/reef/Cargo.toml", "targets":
+                    [target("reef", "lib"), target("demo", "example"), target("bot", "bin"), target("reef", "bin")] },
+            ],
+        });
+        let names: Vec<String> = read_about(&list, root).programs.into_iter().map(|p| p.name).collect();
+        assert_eq!(names, ["reef", "bot", "a-tool", "demo"]);
+    }
 }

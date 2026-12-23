@@ -4,6 +4,8 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use crate::cargo::on_path;
+
 /// Where the type `name` is declared under `folder`: the file and the line,
 /// counted from 1.
 pub fn find(folder: &Path, name: &str) -> Option<(PathBuf, u32)> {
@@ -157,18 +159,6 @@ fn installed() -> Vec<Installed> {
 pub fn installed_once() -> &'static [Installed] {
     static ALL: std::sync::OnceLock<Vec<Installed>> = std::sync::OnceLock::new();
     ALL.get_or_init(installed)
-}
-
-/// Where a program is on the search path. One started from a dock has a
-/// short path, so the usual folders are looked through too.
-fn on_path(name: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let more = ["/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/snap/bin"].map(PathBuf::from);
-    let own = std::env::home_dir().map(|home| home.join(".local/bin"));
-    let endings: &[&str] = if cfg!(windows) { &[".exe", ".cmd"] } else { &[""] };
-    let folders = std::env::split_paths(&path).chain(more).chain(own);
-    let mut files = folders.flat_map(|folder| endings.iter().map(move |end| folder.join(format!("{name}{end}"))));
-    files.find(|file| file.is_file())
 }
 
 fn app(inside: &str) -> Option<PathBuf> {

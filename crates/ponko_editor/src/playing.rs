@@ -150,9 +150,8 @@ impl Editor {
             }
             Event::BuildFailed { wanted } => {
                 self.log.page = Page::Problems;
-                // Said out loud only to somebody who waits for the game.
+                // Brought to the front only for somebody who waits for the game.
                 if wanted {
-                    self.toast(Weight::Error, "The game doesn't build. Problems says why.");
                     self.request(Request::Panel("log"));
                 }
             }
@@ -170,9 +169,8 @@ impl Editor {
                 self.log.page = Page::Game;
             }
             Event::GameLine(player, line) => self.log.print(player, &line),
-            Event::Ended(_, None) => {}
-            Event::Ended(_, Some(crash)) => {
-                self.toast(Weight::Error, crash.text.clone());
+            Event::Ended(None) => {}
+            Event::Ended(Some(crash)) => {
                 if self.log.crash.is_none() {
                     self.log.crash = Some(crash);
                 }
@@ -325,6 +323,8 @@ pub fn buttons(ui: &mut Ui, editor: &mut Editor) {
     let font = theme::medium(size::BODY);
     ui.painter()
         .text(rect.center(), Align2::CENTER_CENTER, text, font, color);
+    let info = egui::WidgetInfo::labeled(egui::Role::Button, true, "Play");
+    response.widget_info(|| info.clone());
     if response.on_hover_text(hint).clicked() {
         editor.request(Request::Command("play.start"));
     }
@@ -480,14 +480,17 @@ enum Look {
 }
 
 fn game_text(game: &Game) -> (Look, String) {
+    if let Some(since) = game.silent {
+        let seconds = since.elapsed().as_secs();
+        let text = if game.connected {
+            format!("The game hasn't answered for {} s", seconds + 2)
+        } else {
+            format!("The game has been starting for {seconds} s")
+        };
+        return (Look::Stuck, text);
+    }
     if !game.connected {
         return (Look::Fine, "Starting…".into());
-    }
-    if let Some(since) = game.silent {
-        return (
-            Look::Stuck,
-            format!("The game hasn't answered for {} s", since.elapsed().as_secs() + 2),
-        );
     }
     let time = format!("{}:{:02}", game.time as u64 / 60, game.time as u64 % 60);
     let mut parts = vec![if game.paused { "Paused" } else { "Running" }.to_string(), time];

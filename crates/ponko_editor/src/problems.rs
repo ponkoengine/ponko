@@ -246,7 +246,7 @@ impl Panics {
         let title = message
             .iter()
             .find(|l| !l.trim().is_empty())
-            .unwrap_or(&"The game panicked");
+            .unwrap_or(&"it doesn't say why");
         Some(Problem {
             level: Level::Error,
             title: (*title).to_string(),
@@ -254,5 +254,82 @@ impl Panics {
             text: message.join("\n").trim_end().to_string(),
             fixes: Vec::new(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn project(name: &str) -> PathBuf {
+        let root = crate::settings::folder().unwrap().join(name);
+        let _ = std::fs::remove_dir_all(&root);
+        crate::settings::write_file(&root.join("src/lib.rs"), "fn walk() {\n    let x = 1;\n}\n").unwrap();
+        root
+    }
+
+    fn unused(root: &Path) -> Value {
+        json!({
+            "manifest_path": root.join("Cargo.toml"),
+            "message": {
+                "level": "warning",
+                "message": "unused variable: `x`",
+                "rendered": "warning: unused variable: `x`\n",
+                "spans": [{ "file_name": "src/lib.rs", "line_start": 2, "column_start": 9, "is_primary": true }],
+                "children": [{
+                    "message": "if this is intentional, prefix it with an underscore",
+                    "spans": [{
+                        "file_name": "src/lib.rs", "line_start": 2, "byte_start": 20, "byte_end": 21,
+                        "suggested_replacement": "_x", "suggestion_applicability": "MachineApplicable",
+                        "text": [{ "text": "    let x = 1;" }],
+                    }],
+                }],
+            },
+        })
+    }
+
+    #[test]
+    fn a_fix_changes_the_line_it_is_for_and_no_other() {
+        let root = project("fixes");
+        let problem = Problem::read(&unused(&root), &root, &root).unwrap();
+        assert_eq!(problem.place.as_ref().unwrap().name(&root), "src/lib.rs:2");
+        let text = || std::fs::read_to_string(root.join("src/lib.rs")).unwrap();
+        problem.fixes[0].apply().unwrap();
+        assert_eq!(text(), "fn walk() {\n    let _x = 1;\n}\n");
+        let error = problem.fixes[0].apply().unwrap_err();
+        assert!(error.contains("changed since"), "{error}");
+        assert_eq!(text(), "fn walk() {\n    let _x = 1;\n}\n");
+    }
+
+    #[test]
+    fn warnings_about_other_peoples_code_are_left_out() {
+        let root = project("others");
+        assert!(Problem::read(&unused(Path::new("/engine")), &root, &root).is_none());
+    }
+
+    #[test]
+    fn a_panic_leads_to_the_projects_own_line() {
+        let root = project("panics");
+        let mut panics = Panics::default();
+        let printed = [
+            "coins: 3",
+            "thread 'main' (1) panicked at /engine/src/world.rs:9:5:",
+            "no such entity",
+            "stack backtrace:",
+            "   0: ponko::world::get",
+            "             at /engine/src/world.rs:9:5",
+            "   1: reef::walk",
+            "             at ./src/lib.rs:2:9",
+            "note: Some details are omitted",
+            "bye",
+        ];
+        let kept: Vec<bool> = printed.iter().map(|line| panics.read(line)).collect();
+        assert!(!kept[0] && kept[1..9].iter().all(|k| *k) && !kept[9], "{kept:?}");
+        let panic = panics.take(&root).unwrap();
+        assert_eq!(panic.title, "no such entity");
+        assert_eq!(panic.place.unwrap().name(&root), "src/lib.rs:2");
+        assert!(panics.take(&root).is_none());
     }
 }

@@ -24,8 +24,8 @@ pub struct Remote {
 /// Why there is no answer.
 #[derive(Debug)]
 pub enum Silence {
-    /// The game said no; why.
-    Refused(String),
+    /// The game said no.
+    Refused,
     /// Nothing came in time: it is busy, or stuck.
     Late,
     Gone,
@@ -70,9 +70,10 @@ impl Remote {
             let reply: Value = serde_json::from_str(&std::mem::take(&mut self.half)).map_err(|_| Silence::Gone)?;
             // An answer that came too late for its question is passed over.
             if reply["id"] == id {
-                return match reply["error"].as_str() {
-                    Some(error) => Err(Silence::Refused(error.to_string())),
-                    None => Ok(reply["result"].clone()),
+                return if reply["error"].is_null() {
+                    Ok(reply["result"].clone())
+                } else {
+                    Err(Silence::Refused)
                 };
             }
         }

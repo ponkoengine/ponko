@@ -102,6 +102,13 @@ impl LogPanel {
                 }
                 if page == Page::Problems {
                     editor.code_editor_menu(ui);
+                    if editor.runner.has_old()
+                        && widgets::button(ui, icons::CLOCK_COUNTER_CLOCKWISE, "Play the last version")
+                            .on_hover_text("The last one that could be built, without your newest changes to the code")
+                            .clicked()
+                    {
+                        editor.request(crate::editor::Request::Command("play.old"));
+                    }
                     return;
                 }
                 let width = ui.available_width().clamp(60.0, 180.0);
@@ -288,7 +295,14 @@ fn problems_page(ui: &mut Ui, editor: &Editor, wish: &mut Option<Do>) {
             };
             card(ui, t.error, |ui| {
                 let title = format!("{who}{}", crash.text);
-                head(ui, Level::Error, &title, crash.panic.as_ref().and_then(place), wish);
+                head(
+                    ui,
+                    Level::Error,
+                    &title,
+                    crash.panic.as_ref().and_then(place),
+                    wish,
+                    |_, _| {},
+                );
                 if let Some(panic) = &crash.panic {
                     message(ui, panic, wish);
                 }
@@ -305,36 +319,29 @@ fn problems_page(ui: &mut Ui, editor: &Editor, wish: &mut Option<Do>) {
                 });
             });
         }
-        if editor.runner.has_old() {
-            card(ui, t.line, |ui| {
-                ui.horizontal(|ui| {
-                    ui.add(Label::new("The code doesn't build as it is.").wrap());
-                    if widgets::button(ui, icons::CLOCK_COUNTER_CLOCKWISE, "Play the last version that did").clicked() {
-                        *wish = Some(Do::Run("play.old"));
-                    }
-                });
-            });
-        }
         for (i, problem) in log.problems.iter().enumerate() {
             let color = if problem.level == Level::Error { t.error } else { t.warn };
             card(ui, color, |ui| {
-                head(ui, problem.level, &problem.title, place(problem), wish);
                 // The first is mostly the cause; a click opens the others.
                 let id = ui.scope_id().with(("problem", i));
                 let mut open = ui.data(|d| d.get_temp(id)).unwrap_or(i < 3);
-                if open {
-                    message(ui, problem, wish);
-                }
-                ui.horizontal(|ui| {
-                    let text = if open { "Less" } else { "More" };
-                    if ui.small_button(text).clicked() {
+                head(ui, problem.level, &problem.title, place(problem), wish, |ui, wish| {
+                    let (icon, hint) = if open {
+                        (icons::CARET_DOWN, "Less")
+                    } else {
+                        (icons::CARET_RIGHT, "More")
+                    };
+                    if widgets::icon_button(ui, icon, false, hint).clicked() {
                         open = !open;
                         ui.data_mut(|d| d.insert_temp(id, open));
                     }
-                    if ui.small_button("Copy").clicked() {
+                    if widgets::icon_button(ui, icons::COPY, false, "Copy").clicked() {
                         *wish = Some(Do::Copy(plain(&problem.text)));
                     }
                 });
+                if open {
+                    message(ui, problem, wish);
+                }
             });
         }
     });
@@ -356,30 +363,61 @@ fn card(ui: &mut Ui, color: Color32, add: impl FnOnce(&mut Ui)) {
     ui.painter().rect_filled(bar, space::ROUND, color);
 }
 
-fn head(ui: &mut Ui, level: Level, title: &str, place: Option<(String, problems::Place)>, wish: &mut Option<Do>) {
+/// What it is and where; `tools` stand at the right.
+fn head(
+    ui: &mut Ui,
+    level: Level,
+    title: &str,
+    place: Option<(String, problems::Place)>,
+    wish: &mut Option<Do>,
+    tools: impl FnOnce(&mut Ui, &mut Option<Do>),
+) {
     let t = theme(ui);
     let (icon, color) = match level {
         Level::Error => (icons::X_CIRCLE, t.error),
         _ => (icons::WARNING, t.warn),
     };
-    ui.horizontal_wrapped(|ui| {
-        ui.label(widgets::icon(icon).color(color));
-        ui.label(RichText::new(title).font(theme::medium(size::BODY)).color(t.text));
-        if let Some((name, place)) = place {
-            let link = RichText::new(name).font(theme::mono(size::SMALL + 0.5)).color(t.accent);
-            if ui.link(link).on_hover_text("Open in your code editor").clicked() {
-                *wish = Some(Do::Open(place));
-            }
-        }
+    ui.horizontal_top(|ui| {
+        ui.vertical(|ui| {
+            // Room for the tools, however long the title is.
+            ui.set_width((ui.available_width() - 64.0).max(80.0));
+            ui.horizontal_wrapped(|ui| {
+                ui.label(widgets::icon(icon).color(color));
+                ui.label(RichText::new(title).font(theme::medium(size::BODY)).color(t.text));
+                if let Some((name, place)) = place {
+                    let link = RichText::new(name).font(theme::mono(size::SMALL + 0.5)).color(t.accent);
+                    if ui.link(link).on_hover_text("Open in your code editor").clicked() {
+                        *wish = Some(Do::Open(place));
+                    }
+                }
+            });
+        });
+        ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            tools(ui, wish);
+        });
     });
+}
+
+/// What `text` says beyond the title and the place, which stand above it.
+fn beyond<'a>(text: &'a str, title: &str) -> &'a str {
+    let mut rest = text;
+    for known in [title, "--> "] {
+        let (line, more) = rest.split_once('\n').unwrap_or((rest, ""));
+        if plain(line).contains(known) {
+            rest = more;
+        }
+    }
+    rest
 }
 
 /// The message as the compiler or the game wrote it, and what it offers.
 fn message(ui: &mut Ui, problem: &Problem, wish: &mut Option<Do>) {
     let t = theme(ui);
-    if plain(&problem.text).trim() != problem.title {
+    let text = beyond(&problem.text, &problem.title);
+    if !text.is_empty() {
         ScrollArea::horizontal().id_salt(&problem.text).show(ui, |ui| {
-            ui.add(Label::new(coloured(&problem.text, t.text_dim, t)).extend());
+            ui.add(Label::new(coloured(text, t.text_dim, t)).extend());
         });
     }
     for fix in &problem.fixes {
@@ -478,4 +516,17 @@ fn coloured(text: &str, usual: Color32, t: Theme) -> LayoutJob {
     }
     add(rest, color);
     job
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_message_doesnt_repeat_its_title_and_place() {
+        let text = "\u{1b}[91merror[E0308]\u{1b}[0m: mismatched types\n  --> src/lib.rs:9:2\n   |\n 9 | x";
+        assert_eq!(beyond(text, "mismatched types"), "   |\n 9 | x");
+        assert_eq!(beyond("could not find it", "could not find it"), "");
+        assert_eq!(beyond("a\nb", "c"), "a\nb");
+    }
 }
