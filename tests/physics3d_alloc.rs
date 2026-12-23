@@ -32,7 +32,7 @@ use ponko::d3::{
     Vehicle as Vehicle3D, Wheel as Wheel3D,
 };
 #[allow(unused_imports)]
-use ponko::net::Pose;
+use ponko::net::parts::Pose;
 use ponko::prelude::*;
 use rapier3d::prelude as rp;
 

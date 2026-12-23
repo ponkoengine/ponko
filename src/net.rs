@@ -1,4 +1,4 @@
-//! Networking: three ways to keep players in step, behind one entry,
+//! Networking: two ways to keep players in one game, behind one entry,
 //! [`ctx.net`](crate::ctx::Ctx::net) ([`Networking`]).
 //!
 //! See [Multiplayer](https://ponko.dev/guide/multiplayer.html) in the guide.
@@ -8,41 +8,42 @@
 //! loopback. Platforms: Linux, macOS and Windows, headless (the workspace tests in the list of
 //! checks). Graphics: not involved. Missing: a reference game and a run over a real network.
 //!
-//! | Pick | For | Start with | Example |
+//! | Pick | When | Start with | Example |
 //! |---|---|---|---|
-//! | **Lockstep** ([`Net`]) | Deterministic simulations with 2–8 players (strategy, fighting, co-op puzzles), or up to 256 with a server that orders every tick ([`Net::serve`]): every peer runs the same ticks from the same inputs, so only inputs cross the network | [`Game::lockstep`](crate::game::Game::lockstep), then `ctx.net.set_input` / `ctx.net.input` | [`examples/lockstep.rs`](https://github.com/ponkoengine/ponko/blob/main/examples/lockstep.rs) |
-//! | **Messages** ([`NetMessages`]) | Everything else: your own packets on reliable and unreliable lanes between a host and its clients (chat, lobbies, events, your own replication) | [`Game::messages`](crate::game::Game::messages), then `ctx.net.messages` | [`examples/net_messages.rs`](https://github.com/ponkoengine/ponko/blob/main/examples/net_messages.rs) |
-//! | **Snapshots** ([`NetSnapshots`], [`SnapshotStream`], [`Interest`], [`Authority`]) | Server-authoritative worlds on top of messages: the owner sends timestamped states, everyone else shows them a little in the past | `ctx.net.snapshots` and `ctx.net.interest` | [`examples/net_replication.rs`](https://github.com/ponkoengine/ponko/blob/main/examples/net_replication.rs) |
+//! | **Replication** ([`Replication`]) | One machine should own the truth: action, co-op, shooters, sandboxes, anything people join and leave. The server sends the state of the world, and each player's own entity moves at once | [`Game::messages`](crate::game::Game::messages) and [`Game::replication`](crate::game::Game::replication) | [`examples/net_arena`](https://github.com/ponkoengine/ponko/blob/main/examples/net_arena/main.rs) |
+//! | **Lockstep** ([`Lockstep`]) | Every machine can run the whole game: strategy, tactics, huge simulations. Only the players' inputs cross the network, for 2–8 players, or up to 256 with a server that orders every tick ([`Lockstep::serve`]) | [`Game::lockstep`](crate::game::Game::lockstep), then `ctx.net.lockstep` | [`examples/lockstep.rs`](https://github.com/ponkoengine/ponko/blob/main/examples/lockstep.rs) |
 //!
-//! The player's own entity in a server-authoritative game is **predicted**:
-//! [`Prediction`] applies the local input at once and replays the inputs the
-//! server hasn't confirmed when its state disagrees, [`InputQueue`] is the
-//! server's side, and [`Smoothing`] hides the corrections
-//! ([`examples/net_prediction.rs`](https://github.com/ponkoengine/ponko/blob/main/examples/net_prediction.rs)).
+//! [`ctx.net.status()`](Networking::status) says where the connection is with
+//! either. [`NetMessages`] is the transport under replication, and carries a
+//! game's own packets: chat, lobbies, turn-based games.
 //!
-//! Small deterministic games that can save and load their whole state
-//! cheaply (fighting, racing, arena games) can use **rollback** instead of
-//! lockstep's waiting: [`Rollback`] runs every tick at once with predicted
-//! inputs and re-simulates when a real input differs, over any transport.
+//! Experimental: [`parts`], what replication is built from, for a protocol of
+//! your own, and rollback ([`Rollback`], [`GameRollback`]), which runs every
+//! tick at once with predicted inputs and runs it again when a real one
+//! differs.
 //!
-//! Lockstep and messages are independent and can run side by side: lockstep
-//! for the simulation, messages for a chat that must not hold ticks back.
 //! The engine drives what is there (see the table on [`Networking`]); a
 //! single-player game has an offline lockstep session and nothing else.
 //! Feature `steam` adds Steam relays and lobbies for both transports.
 //! Feature `lobby` adds a client for a lobby server (the `lobby` module): rooms with
 //! codes, matchmaking, host migration and a relay, on any platform; lockstep
 //! sessions and message endpoints run through that relay with
-#![cfg_attr(feature = "lobby", doc = " [`Net::host_relay`] and [`NetMessages::host_relay`].")]
-#![cfg_attr(not(feature = "lobby"), doc = " `Net::host_relay` and `NetMessages::host_relay`.")]
+#![cfg_attr(
+    feature = "lobby",
+    doc = " [`Lockstep::host_relay`] and [`NetMessages::host_relay`]."
+)]
+#![cfg_attr(
+    not(feature = "lobby"),
+    doc = " `Lockstep::host_relay` and `NetMessages::host_relay`."
+)]
 //! Feature `webrtc` adds peer-to-peer message endpoints over WebRTC data
 //! channels (module `rtc`): browser to browser and browser to desktop, through
 //! NATs with STUN, and through TURN servers when nothing else gets through.
 //!
 //! Browser players (a web build can't open UDP sockets) connect over
-//! WebSocket: the host adds a listener with [`Net::accept_web`] or
+//! WebSocket: the host adds a listener with [`Lockstep::accept_web`] or
 //! [`NetMessages::accept_web`] and keeps taking desktop players over UDP;
-//! the browser joins with [`Net::join_web`] or [`NetMessages::join_web`].
+//! the browser joins with [`Lockstep::join_web`] or [`NetMessages::join_web`].
 //!
 //! # Lockstep
 //!
@@ -51,13 +52,13 @@
 //!
 //! The host (player 0) relays inputs in a star. Tick `t` runs once every
 //! player's input for `t` is in; your own input is scheduled
-//! [`input_delay`](Net::input_delay) ticks ahead, which hides the round trip.
+//! [`input_delay`](Lockstep::input_delay) ticks ahead, which hides the round trip.
 //! Every packet repeats what the other side hasn't acknowledged, so lost
 //! packets cost nothing but a little bandwidth. Every
-//! [`checksum_every`](Net::checksum_every) ticks the peers compare a hash of
+//! [`checksum_every`](Lockstep::checksum_every) ticks the peers compare a hash of
 //! every reflected component and resource, and of the game's own state
 //! ([`StateHash`]), and report a [`Desync`] naming the components and
-//! sections that differ. A host can [resync](Net::resyncs) a player whose
+//! sections that differ. A host can [resync](Lockstep::resyncs) a player whose
 //! game went its own way.
 //!
 //! Plain UDP on std sockets (and WebSocket for browser players), polled
@@ -85,6 +86,7 @@ mod lockstep_conformance;
 #[cfg(test)]
 mod message_conformance;
 mod messages;
+pub mod parts;
 #[cfg(test)]
 mod raw_replication_conformance;
 #[cfg(test)]
@@ -127,30 +129,20 @@ mod websocket_browser;
 pub use desync::{StateHash, StateSections};
 pub use game_rollback::GameRollback;
 pub(crate) use game_rollback::{GameState, Runner, Session as RollbackSession};
-pub use interest::{
-    Interest, InterestChange, InterestChangeKind, InterestConfig, InterestEntity, InterestEntry, InterestTier,
-    InterestViewer, MAX_INTEREST_TIERS,
-};
+pub use interest::{InterestConfig, InterestTier, MAX_INTEREST_TIERS};
 pub(crate) use join::load as load_join;
 pub use join::{JoinState, JoinStats};
-pub use prediction::{InputPush, InputQueue, InputStats, Prediction, PredictionStats, Reconciled, Smooth, Smoothing};
 pub use replicate::{
     ClientStats, DEFAULT_BUDGET, Fields, MAX_RAW_EVENT_BYTES, NetEvent, NetId, PeerStats, Quantize, RawEvent, RawField,
     RawType, Replica, Replicate, ReplicateField, Replicated, Replication, ReplicationRole, ResendStats,
     replicated_bits,
 };
 pub use rollback::{Advance, Rollback, RollbackDesync, RollbackGame, RollbackStats};
-pub use sequence::{Authority, AuthorityCheck, LatestWins, UpdateStamp, seq_diff, seq_newer};
 pub use served::{
     DropReason, MAX_SERVED_INPUT_BYTES, MAX_SERVED_PLAYERS, PendingInput, PlayerDrop, PlayerLink, ServeOptions,
 };
-pub use service::{NetSnapshots, Networking};
-#[cfg(feature = "3d")]
-pub use snapshots::NetPose;
-pub use snapshots::{
-    ClockSync, Interpolate, Pose, SnapshotBuffer, SnapshotConfig, SnapshotPush, SnapshotSample, SnapshotState,
-    SnapshotStream,
-};
+pub use service::{NetStatus, Networking};
+pub use snapshots::{Interpolate, SnapshotConfig};
 
 #[cfg(feature = "steam")]
 mod steam_client;
@@ -168,14 +160,14 @@ pub use steam_transport::{steam_lobby_from_args, steam_wait_for_invite};
 
 fn too_large(len: usize, limit: usize) -> String {
     format!(
-        "lockstep input is {len} bytes (the limit is {limit}, Net::input_limit); \
+        "lockstep input is {len} bytes (the limit is {limit}, Lockstep::input_limit); \
          send a smaller input or raise ServeOptions::max_input_bytes"
     )
 }
 
 /// The most players in one session.
 pub const MAX_PLAYERS: usize = 8;
-/// The ordinary lockstep input limit in bytes. [`Net::serve`] can accept
+/// The ordinary lockstep input limit in bytes. [`Lockstep::serve`] can accept
 /// larger inputs through [`ServeOptions::max_input_bytes`].
 pub const MAX_INPUT_BYTES: usize = 1024;
 
@@ -260,7 +252,7 @@ const UDP_ERROR_SKIPS: usize = 64;
 /// Where a session is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum NetState {
+pub enum LockstepState {
     /// No session: one local player, inputs apply at once.
     Offline,
     /// Waiting for players to join (host) or for the host (join); a player
@@ -268,13 +260,13 @@ pub enum NetState {
     Connecting,
     /// Everyone is in; ticks run as inputs arrive.
     Running,
-    /// The host went quiet for longer than [`Net::timeout`] or left, or
-    /// refused or dropped us (see [`Net::error`]). Ticks don't run any more.
+    /// The host went quiet for longer than [`Lockstep::timeout`] or left, or
+    /// refused or dropped us (see [`Lockstep::error`]). Ticks don't run any more.
     /// A host is never lost to a player: that player's slot goes vacant.
     Lost,
 }
 
-/// A player joined or left, in the tick [`ctx.net.player_changes`](Net::player_changes)
+/// A player joined or left, in the tick [`ctx.net.lockstep.player_changes`](Lockstep::player_changes)
 /// reports it: the same tick on every peer.
 ///
 /// ```
@@ -303,8 +295,8 @@ impl PlayerChange {
 }
 
 /// The peers' games stopped matching: from `tick` on, they're different
-/// games. [`Net::desync`] keeps the first one (until a resync), and
-/// [`Net::desyncs`] says which were found since the tick before.
+/// games. [`Lockstep::desync`] keeps the first one (until a resync), and
+/// [`Lockstep::desyncs`] says which were found since the tick before.
 ///
 /// It names what differs: the world's reflected components and resources
 /// ([`components`](Self::components)) and the game's own sections
@@ -313,7 +305,7 @@ impl PlayerChange {
 /// ```
 /// # use ponko::prelude::*;
 /// fn watch(ctx: &mut Ctx) {
-///     for d in ctx.net.desyncs() {
+///     for d in ctx.net.lockstep.desyncs() {
 ///         println!("tick {}: player {} differs in {:?} {:?}", d.tick, d.player, d.components, d.sections);
 ///     }
 /// }
@@ -337,7 +329,7 @@ pub struct Desync {
     pub ours: u64,
     /// Theirs.
     pub theirs: u64,
-    /// The report written about it ([`Net::desync_reports`]), if any.
+    /// The report written about it ([`Lockstep::desync_reports`]), if any.
     pub report: Option<std::path::PathBuf>,
 }
 
@@ -357,15 +349,15 @@ impl std::fmt::Display for Desync {
     }
 }
 
-/// What a session has sent so far ([`Net::stats`]).
+/// What a session has sent so far ([`Lockstep::stats`]).
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// assert_eq!(ponko::net::Net::default().stats().bytes_sent, 0);
+/// assert_eq!(ponko::net::Lockstep::default().stats().bytes_sent, 0);
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct NetStats {
+pub struct LockstepStats {
     /// Packets sent, to all peers.
     pub packets_sent: u64,
     /// Bytes sent (UDP payload), to all peers.
@@ -375,7 +367,7 @@ pub struct NetStats {
     pub busy: Duration,
 }
 
-/// How far a player joining a running session is ([`Net::join_progress`]).
+/// How far a player joining a running session is ([`Lockstep::join_progress`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct JoinProgress {
@@ -388,7 +380,7 @@ pub struct JoinProgress {
 }
 
 /// A lockstep session: `ctx.net.lockstep`, which `ctx.net` dereferences
-/// to. Start one with [`Net::host`], [`Net::join`] or [`Net::loopback`] and
+/// to. Start one with [`Lockstep::host`], [`Lockstep::join`] or [`Lockstep::loopback`] and
 /// pass it to [`Game::lockstep`](crate::game::Game::lockstep). Without one, it is
 /// offline: one player whose input applies on the next tick, so the same
 /// game code runs alone and online.
@@ -408,9 +400,9 @@ pub struct JoinProgress {
 ///
 /// let world = Game::new("t", 1, 1)
 ///     .sim_system(|ctx: &mut Ctx| {
-///         ctx.net.set_input(&Move(1.0)); // usually from the keyboard, in a frame system
-///         for player in 0..ctx.net.players() {
-///             if let Some(Move(dx)) = ctx.net.input::<Move>(player) {
+///         ctx.net.lockstep.set_input(&Move(1.0)); // usually from the keyboard, in a frame system
+///         for player in 0..ctx.net.lockstep.players() {
+///             if let Some(Move(dx)) = ctx.net.lockstep.input::<Move>(player) {
 ///                 ctx.world.query::<&mut Pos>().for_each(|p| p.0 += dx);
 ///             }
 ///         }
@@ -420,9 +412,9 @@ pub struct JoinProgress {
 ///     });
 /// # let _ = world;
 /// ```
-pub struct Net {
+pub struct Lockstep {
     session: Option<Box<Session>>,
-    /// A server-ordered session ([`Net::serve`]), in place of `session`.
+    /// A server-ordered session ([`Lockstep::serve`]), in place of `session`.
     served: Option<served::Served>,
     /// This player's input for the next tick it can go into.
     pending: Vec<u8>,
@@ -437,7 +429,7 @@ pub struct Net {
     delay: u32,
     checksum_every: u32,
     timeout: Duration,
-    state: NetState,
+    state: LockstepState,
     error: Option<String>,
     /// Desyncs found, and where their reports go.
     log: desync::DesyncLog,
@@ -460,7 +452,7 @@ pub struct Net {
     linger: bool,
 }
 
-impl Default for Net {
+impl Default for Lockstep {
     fn default() -> Self {
         Self {
             session: None,
@@ -474,7 +466,7 @@ impl Default for Net {
             delay: 0,
             checksum_every: 0,
             timeout: Duration::from_secs(10),
-            state: NetState::Offline,
+            state: LockstepState::Offline,
             error: None,
             log: desync::DesyncLog::default(),
             state_hash: None,
@@ -489,9 +481,9 @@ impl Default for Net {
     }
 }
 
-impl std::fmt::Debug for Net {
+impl std::fmt::Debug for Lockstep {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Net")
+        f.debug_struct("Lockstep")
             .field("state", &self.state)
             .field("player", &self.player)
             .field("players", &self.players)
@@ -508,7 +500,7 @@ fn random_secret() -> u64 {
     h.finish()
 }
 
-impl Net {
+impl Lockstep {
     /// Hosts a session for `players` players (2–8, you included as player
     /// 0) on `addr`, such as `"0.0.0.0:7777"`. Port 0 picks a free one; see
     /// [`local_addr`](Self::local_addr). The game starts once everyone joined
@@ -518,7 +510,7 @@ impl Net {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// let net = ponko::net::Net::host("127.0.0.1:0", 2).unwrap();
+    /// let net = ponko::net::Lockstep::host("127.0.0.1:0", 2).unwrap();
     /// assert!(net.local_addr().unwrap().port() != 0);
     /// ```
     ///
@@ -526,11 +518,11 @@ impl Net {
     ///
     /// `Invalid` unless `players` is 2 to 8; the socket's error if `addr`
     /// can't be bound (in use, not this machine's).
-    pub fn host(addr: impl ToSocketAddrs, players: usize) -> Result<Net, Error> {
+    pub fn host(addr: impl ToSocketAddrs, players: usize) -> Result<Lockstep, Error> {
         if !(2..=MAX_PLAYERS).contains(&players) {
             return Err(Error::new(
                 ErrorKind::Invalid,
-                "Net: expected 2 to 8 players; pass a player count in that range",
+                "Lockstep: expected 2 to 8 players; pass a player count in that range",
             ));
         }
         let transport = Udp::bind(addr)?;
@@ -545,14 +537,14 @@ impl Net {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// let net = ponko::net::Net::join("127.0.0.1:7777").unwrap();
-    /// assert_eq!(net.state(), ponko::net::NetState::Connecting);
+    /// let net = ponko::net::Lockstep::join("127.0.0.1:7777").unwrap();
+    /// assert_eq!(net.state(), ponko::net::LockstepState::Connecting);
     /// ```
     ///
     /// # Errors
     ///
     /// If `host` doesn't resolve to an address, or no local socket can be bound.
-    pub fn join(host: impl ToSocketAddrs) -> Result<Net, Error> {
+    pub fn join(host: impl ToSocketAddrs) -> Result<Lockstep, Error> {
         let host = bind::resolve(host)?[0];
         let any: SocketAddr = if host.is_ipv4() {
             "0.0.0.0:0".parse().expect("address")
@@ -574,7 +566,7 @@ impl Net {
     /// Connections are unauthenticated, like UDP sessions.
     ///
     /// ```
-    /// let net = ponko::net::Net::host("127.0.0.1:0", 3).unwrap().accept_web("127.0.0.1:0").unwrap();
+    /// let net = ponko::net::Lockstep::host("127.0.0.1:0", 3).unwrap().accept_web("127.0.0.1:0").unwrap();
     /// # let _ = net;
     /// ```
     ///
@@ -582,7 +574,7 @@ impl Net {
     ///
     /// `Invalid` unless this is a UDP host; `Unsupported` in a browser
     /// (it can't listen); the socket's error if `addr` can't be bound.
-    pub fn accept_web(mut self, addr: impl ToSocketAddrs) -> Result<Net, Error> {
+    pub fn accept_web(mut self, addr: impl ToSocketAddrs) -> Result<Lockstep, Error> {
         if let Some(served::Served::Server(server)) = self.served.as_mut() {
             server.transport.accept_web(&bind::resolve(addr)?)?;
             return Ok(self);
@@ -603,15 +595,15 @@ impl Net {
     /// passes.
     ///
     /// ```
-    /// let net = ponko::net::Net::join_web("ws://127.0.0.1:7778").unwrap();
-    /// assert_eq!(net.state(), ponko::net::NetState::Connecting);
+    /// let net = ponko::net::Lockstep::join_web("ws://127.0.0.1:7778").unwrap();
+    /// assert_eq!(net.state(), ponko::net::LockstepState::Connecting);
     /// ```
     ///
     /// # Errors
     ///
     /// `Invalid` for a URL that isn't `ws://` (or `wss://` in a
     /// browser) with a host; `Unsupported` for `wss://` on the desktop.
-    pub fn join_web(url: &str) -> Result<Net, Error> {
+    pub fn join_web(url: &str) -> Result<Lockstep, Error> {
         let transport = WebClientTransport(websocket::WebClient::connect(url)?);
         Ok(Self::with(
             Session::new(Box::new(transport), Role::Client(websocket::HOST)),
@@ -625,11 +617,11 @@ impl Net {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// let nets = ponko::net::Net::loopback(2);
+    /// let nets = ponko::net::Lockstep::loopback(2);
     /// assert_eq!(nets.len(), 2);
     /// ```
     #[must_use]
-    pub fn loopback(players: usize) -> Vec<Net> {
+    pub fn loopback(players: usize) -> Vec<Lockstep> {
         Self::loopback_lossy(players, 0)
     }
 
@@ -637,10 +629,10 @@ impl Net {
     /// (0: none), to test that games survive loss.
     #[doc(hidden)]
     #[must_use]
-    pub fn loopback_lossy(players: usize, drop_one_in: u32) -> Vec<Net> {
+    pub fn loopback_lossy(players: usize, drop_one_in: u32) -> Vec<Lockstep> {
         assert!(
             (2..=MAX_PLAYERS).contains(&players),
-            "Net: expected 2 to 8 players; pass a player count in that range"
+            "Lockstep: expected 2 to 8 players; pass a player count in that range"
         );
         Local::network(players, drop_one_in, LoopbackLink::new())
             .into_iter()
@@ -662,7 +654,7 @@ impl Net {
     /// tokens and its nonce are fixed, so the same script sends the same
     /// bytes.
     #[cfg(test)]
-    fn transported(transport: Box<dyn Transport>, host: Option<SocketAddr>, players: usize) -> Net {
+    fn transported(transport: Box<dyn Transport>, host: Option<SocketAddr>, players: usize) -> Lockstep {
         let role = host.map_or(Role::Host, Role::Client);
         let mut session = Session::new(transport, role);
         session.secret = 0x7E57;
@@ -672,8 +664,8 @@ impl Net {
         net
     }
 
-    fn with(session: Session, player: usize, players: usize) -> Net {
-        let mut net = Net::default();
+    fn with(session: Session, player: usize, players: usize) -> Lockstep {
+        let mut net = Lockstep::default();
         let mut session = Box::new(session);
         session.start_with = players;
         net.session = Some(session);
@@ -683,7 +675,7 @@ impl Net {
         net.changes = Vec::with_capacity(MAX_PLAYERS);
         net.delay = 3;
         net.checksum_every = 60;
-        net.state = NetState::Connecting;
+        net.state = LockstepState::Connecting;
         net
     }
 
@@ -694,7 +686,7 @@ impl Net {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// let net = ponko::net::Net::host("127.0.0.1:0", 2).unwrap().input_delay(5);
+    /// let net = ponko::net::Lockstep::host("127.0.0.1:0", 2).unwrap().input_delay(5);
     /// # let _ = net;
     /// ```
     ///
@@ -714,7 +706,7 @@ impl Net {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// let net = ponko::net::Net::host("127.0.0.1:0", 2).unwrap().checksum_every(300);
+    /// let net = ponko::net::Lockstep::host("127.0.0.1:0", 2).unwrap().checksum_every(300);
     /// # let _ = net;
     /// ```
     #[must_use]
@@ -729,14 +721,14 @@ impl Net {
     /// Give every peer the same kind of hook, the host too.
     ///
     /// ```
-    /// use ponko::net::{Net, StateSections};
+    /// use ponko::net::{Lockstep, StateSections};
     /// use ponko::prelude::*;
     ///
     /// struct Economy {
     ///     hash: u64,
     /// }
     ///
-    /// let net = Net::host("127.0.0.1:0", 2)
+    /// let net = Lockstep::host("127.0.0.1:0", 2)
     ///     .unwrap()
     ///     .state_hash(|world: &World, sections: &mut StateSections| {
     ///         sections.hash("economy", world.resource::<Economy>().hash);
@@ -757,11 +749,11 @@ impl Net {
     /// wait. A player who desyncs again after `max` resyncs is dropped
     /// (its slot goes vacant, and its session is lost with the reason).
     /// Set on the host, or on the server of a server-ordered session
-    /// ([`Net::serve`]), where the server's state counts and a client it
+    /// ([`Lockstep::serve`]), where the server's state counts and a client it
     /// drops is also in [`drops`](Self::drops) and may rejoin.
     ///
     /// ```
-    /// let net = ponko::net::Net::host("127.0.0.1:0", 4).unwrap().resyncs(3);
+    /// let net = ponko::net::Lockstep::host("127.0.0.1:0", 4).unwrap().resyncs(3);
     /// # let _ = net;
     /// ```
     #[must_use]
@@ -783,7 +775,7 @@ impl Net {
     /// also takes one, so keep it cheap or check less often.
     ///
     /// ```
-    /// let net = ponko::net::Net::join("127.0.0.1:7777").unwrap().desync_reports("desyncs");
+    /// let net = ponko::net::Lockstep::join("127.0.0.1:7777").unwrap().desync_reports("desyncs");
     /// # let _ = net;
     /// ```
     #[must_use]
@@ -795,13 +787,13 @@ impl Net {
     /// Gives up on a peer that's silent this long (default 10 s). A host
     /// drops the player: their slot goes vacant and the session goes on
     /// without them ([`PlayerChange::Left`]). A player whose host went
-    /// quiet is [`NetState::Lost`], and headless runs stop. While a peer
+    /// quiet is [`LockstepState::Lost`], and headless runs stop. While a peer
     /// is silent, everyone waits for its inputs: a shorter timeout stalls
     /// the others less when a player's connection dies.
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// let net = ponko::net::Net::join("127.0.0.1:7777").unwrap().timeout(std::time::Duration::from_secs(3));
+    /// let net = ponko::net::Lockstep::join("127.0.0.1:7777").unwrap().timeout(std::time::Duration::from_secs(3));
     /// # let _ = net;
     /// ```
     #[must_use]
@@ -818,7 +810,7 @@ impl Net {
     ///
     /// ```
     /// // A world that runs from the start; up to seven others drop in.
-    /// let net = ponko::net::Net::host("127.0.0.1:0", 8).unwrap().start_with(1);
+    /// let net = ponko::net::Lockstep::host("127.0.0.1:0", 8).unwrap().start_with(1);
     /// # let _ = net;
     /// ```
     ///
@@ -837,7 +829,7 @@ impl Net {
             .session
             .as_deref_mut()
             .filter(|s| matches!(s.role, Role::Host))
-            .expect("start_with is a host's setting; call it on Net::host");
+            .expect("start_with is a host's setting; call it on Lockstep::host");
         session.start_with = players;
         self
     }
@@ -849,7 +841,7 @@ impl Net {
     /// doesn't know the token, this joins as a new player.
     ///
     /// ```
-    /// let net = ponko::net::Net::join("127.0.0.1:7777").unwrap().rejoin(0x1234_5678);
+    /// let net = ponko::net::Lockstep::join("127.0.0.1:7777").unwrap().rejoin(0x1234_5678);
     /// # let _ = net;
     /// ```
     #[must_use]
@@ -904,7 +896,7 @@ impl Net {
     /// which.
     ///
     /// ```
-    /// use ponko::net::{JoinState, Net, StateSections};
+    /// use ponko::net::{JoinState, Lockstep, StateSections};
     /// use ponko::prelude::*;
     ///
     /// /// The simulation, kept outside the ECS.
@@ -924,7 +916,7 @@ impl Net {
     ///     }
     /// }
     ///
-    /// let net = Net::host("127.0.0.1:0", 4)
+    /// let net = Lockstep::host("127.0.0.1:0", 4)
     ///     .unwrap()
     ///     .state_hash(|world: &World, sections: &mut StateSections| {
     ///         sections.bytes("sim", &world.resource::<Sim>().cells);
@@ -955,7 +947,7 @@ impl Net {
     /// joining sides).
     ///
     /// ```
-    /// let net = ponko::net::Net::host("127.0.0.1:0", 3).unwrap().accept_web("127.0.0.1:0").unwrap();
+    /// let net = ponko::net::Lockstep::host("127.0.0.1:0", 3).unwrap().accept_web("127.0.0.1:0").unwrap();
     /// assert!(net.web_addr().unwrap().port() != 0);
     /// ```
     #[must_use]
@@ -978,7 +970,7 @@ impl Net {
     }
     /// Where the session is.
     #[must_use]
-    pub fn state(&self) -> NetState {
+    pub fn state(&self) -> LockstepState {
         self.state
     }
     /// Why the session was lost, if it was.
@@ -987,11 +979,11 @@ impl Net {
         self.error.as_deref()
     }
     /// Packets and bytes sent so far.
-    pub fn stats(&self) -> NetStats {
+    pub fn stats(&self) -> LockstepStats {
         if let Some(served) = &self.served {
             return served.stats();
         }
-        self.session.as_ref().map_or_else(NetStats::default, |s| s.stats)
+        self.session.as_ref().map_or_else(LockstepStats::default, |s| s.stats)
     }
     /// The first desync found since the last resync, if any: from then on
     /// this game and the other player's differ. A resync clears it (on the
@@ -1026,7 +1018,7 @@ impl Net {
     /// read it and call this in a simulation system, which sees each press
     /// in one tick.
     ///
-    /// In a server-ordered session ([`Net::serve`]) an input can be up to
+    /// In a server-ordered session ([`Lockstep::serve`]) an input can be up to
     /// [`ServeOptions::max_input_bytes`] long: larger ones travel in several
     /// packets and run in one tick once the server has all of it. While
     /// earlier inputs still wait for the server, a new one waits too
@@ -1038,7 +1030,7 @@ impl Net {
     pub fn set_input<T: Serialize>(&mut self, input: &T) {
         self.pending.clear();
         serde_json::to_writer(&mut self.pending, input)
-            .expect("Net::send: input serialization failed; fix the input type serializer");
+            .expect("Lockstep::send: input serialization failed; fix the input type serializer");
         let (len, limit) = (self.pending.len(), self.input_limit());
         if len > limit {
             self.pending.clear();
@@ -1050,7 +1042,7 @@ impl Net {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// let mut net = ponko::net::Net::default();
+    /// let mut net = ponko::net::Lockstep::default();
     /// net.set_input_bytes(&[1, 2, 3]);
     /// ```
     ///
@@ -1106,10 +1098,15 @@ impl Net {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// assert!(ponko::net::Net::default().input_bytes(0).is_empty());
+    /// assert!(ponko::net::Lockstep::default().input_bytes(0).is_empty());
     /// ```
     pub fn input_bytes(&self, player: usize) -> &[u8] {
         self.current.get(player).map_or(&[], Vec::as_slice)
+    }
+
+    /// How many slots have a player now.
+    pub(crate) fn present_players(&self) -> usize {
+        (0..self.players()).filter(|&p| self.is_present(p)).count()
     }
 
     /// Whether `player` was in the session in the current tick: their slot
@@ -1117,7 +1114,7 @@ impl Net {
     /// is the same on every peer.
     ///
     /// ```
-    /// let net = ponko::net::Net::default();
+    /// let net = ponko::net::Lockstep::default();
     /// assert!(net.is_present(0) && !net.is_present(1));
     /// ```
     #[must_use]
@@ -1136,7 +1133,7 @@ impl Net {
     /// ```
     /// use ponko::net::PlayerChange;
     /// # fn sim(ctx: &mut ponko::prelude::Ctx) {
-    /// for change in ctx.net.player_changes() {
+    /// for change in ctx.net.lockstep.player_changes() {
     ///     match *change {
     ///         PlayerChange::Joined(p) => println!("player {p} is in"),
     ///         PlayerChange::Left(p) => println!("player {p} left"),
@@ -1183,7 +1180,7 @@ impl Net {
     /// the host's state again after a desync), runs the ticks the others
     /// ran since its state was captured. The game loop runs extra ticks
     /// per frame then.
-    /// In a server-ordered session ([`Net::serve`]), also while a client
+    /// In a server-ordered session ([`Lockstep::serve`]), also while a client
     /// has more than one tick from the server it hasn't run.
     pub(crate) fn catching_up(&self) -> bool {
         if let Some(served) = &self.served {
@@ -1196,14 +1193,14 @@ impl Net {
     pub(crate) fn begin(&mut self, seed: u64) {
         if self.sections.game_only && (self.session.is_some() || self.served.is_some()) {
             let missing = match (self.state_hash.is_none(), self.join_state.is_none()) {
-                (true, true) => Some("Net::state_hash and Net::join_state"),
-                (true, false) => Some("Net::state_hash"),
-                (false, true) => Some("Net::join_state"),
+                (true, true) => Some("Lockstep::state_hash and Lockstep::join_state"),
+                (true, false) => Some("Lockstep::state_hash"),
+                (false, true) => Some("Lockstep::join_state"),
                 (false, false) => None,
             };
             if let Some(missing) = missing {
                 self.lose(format!(
-                    "Net::game_state_only leaves the world out of the checks and joins, \
+                    "Lockstep::game_state_only leaves the world out of the checks and joins, \
                      so the game's own state is all there is: give this peer {missing} too"
                 ));
                 return;
@@ -1239,7 +1236,7 @@ impl Net {
         ready
     }
 
-    /// Counts `time` as the session's own work ([`NetStats::busy`]).
+    /// Counts `time` as the session's own work ([`LockstepStats::busy`]).
     fn add_busy(&mut self, time: Duration) {
         if let Some(served) = &mut self.served {
             served.stats_mut().busy += time;
@@ -1260,7 +1257,7 @@ impl Net {
             self.pending.clear();
             return true;
         };
-        if self.state == NetState::Lost {
+        if self.state == LockstepState::Lost {
             return false;
         }
         s.poll(
@@ -1302,7 +1299,7 @@ impl Net {
             s.transport.flush(now);
             return false;
         }
-        self.state = NetState::Running;
+        self.state = LockstepState::Running;
         if self.current.len() != self.players {
             self.current.resize(self.players, Vec::new());
         }
@@ -1385,7 +1382,7 @@ impl Net {
     fn lose(&mut self, error: String) -> bool {
         eprintln!("ponko lockstep: {error}");
         self.error = Some(error);
-        self.state = NetState::Lost;
+        self.state = LockstepState::Lost;
         if let Some(served) = &mut self.served {
             served.clear_fragments();
         }
@@ -1446,7 +1443,7 @@ impl Net {
                 error.push_str(
                     "; if those components are each peer's own view rather than the simulation, \
                      keep the simulation in the game's own state and give every peer \
-                     Net::game_state_only (the guide's \"Each peer's own view\")",
+                     Lockstep::game_state_only (the guide's \"Each peer's own view\")",
                 );
             }
             self.log.first = None;
@@ -1566,7 +1563,7 @@ impl Net {
     /// the session didn't start within [`timeout`](Self::timeout), with a
     /// reason that says who joined. False once lost.
     fn waited(&mut self, now: Instant) -> bool {
-        if self.state == NetState::Connecting {
+        if self.state == LockstepState::Connecting {
             // Connecting has its own patience: the other side may still be starting.
             let s = self.session.as_deref_mut().expect("online");
             let since = *s.connecting_since.get_or_insert(now);
@@ -1594,7 +1591,7 @@ impl Net {
                 return self.lose(why);
             }
         }
-        self.state != NetState::Lost
+        self.state != LockstepState::Lost
     }
 
     /// One step of the goodbye (see `Drop`): keeps resending what peers
@@ -1632,7 +1629,7 @@ impl Net {
     }
 }
 
-impl Drop for Net {
+impl Drop for Lockstep {
     /// A peer that stops (its last tick ran, or it quit) may hold inputs
     /// the others still miss, because a packet got lost: it keeps resending
     /// until every peer has them, has left too, or a second passed.
@@ -1642,7 +1639,7 @@ impl Drop for Net {
             return;
         }
         let Some(s) = self.session.as_deref() else { return };
-        if !self.linger || !s.started || self.state == NetState::Lost {
+        if !self.linger || !s.started || self.state == LockstepState::Lost {
             return;
         }
         // A browser can't sleep: say goodbye at once.
@@ -1863,7 +1860,7 @@ struct Session {
     resync_asked: Option<Instant>,
     out: Vec<u8>,
     buf: Vec<u8>,
-    stats: NetStats,
+    stats: LockstepStats,
     /// Host: players in at which the game starts.
     start_with: usize,
     /// Host: makes rejoin tokens unguessable.
@@ -1904,7 +1901,7 @@ struct Session {
     got_chunks: bool,
     /// Chunk numbers to send, reused.
     due: Vec<u32>,
-    /// Client: a server-ordered host welcomed us ([`Net::serve`]); the
+    /// Client: a server-ordered host welcomed us ([`Lockstep::serve`]); the
     /// session turns into a server-ordered client with this packet.
     served_welcome: Option<Vec<u8>>,
 }
@@ -1935,7 +1932,7 @@ impl Session {
             resync_asked: None,
             out: Vec::with_capacity(PACKET),
             buf: vec![0; 64 * 1024],
-            stats: NetStats::default(),
+            stats: LockstepStats::default(),
             start_with: 0,
             secret: random_secret(),
             tokens: [0; MAX_PLAYERS],
@@ -2247,10 +2244,10 @@ impl Session {
                 self.error = Some(match r.u8() {
                     Some(1) => "the host uses a different Game::seed".into(),
                     Some(3) => "the host dropped this player from the session (it went quiet for too long); \
-                                rejoin with Net::rejoin and the token"
+                                rejoin with Lockstep::rejoin and the token"
                         .into(),
                     Some(4) => "the host dropped this player from the session: its game desynced again after \
-                                the resyncs the host allows (Net::resyncs)"
+                                the resyncs the host allows (Lockstep::resyncs)"
                         .into(),
                     _ => "the session is full".into(),
                 });
@@ -3145,7 +3142,7 @@ struct Local {
     peers: std::sync::Arc<Vec<mpsc::Sender<Packet>>>,
     drop_one_in: u32,
     sent: u32,
-    /// What the link does to packets (`Net::serve_loopback`): loss, delay
+    /// What the link does to packets (`Lockstep::serve_loopback`): loss, delay
     /// and jitter on the wall clock from `epoch`.
     link: LoopbackLink,
     epoch: Instant,

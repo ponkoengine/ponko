@@ -74,3 +74,98 @@ none                                     what is iOS-only is the build and the p
 
 [android.md] no phone has run it: multi-touch, calls, memory pressure, performance and release signing are unchecked
 none                                     what is Android-only is the build and the package (ponko_cli), not engine API; Back (`WindowEvent::BackRequested`, `cancel_back`, `back_requested`) is platform-neutral and tested headlessly on every system
+
+[rollback.md] no game uses it, and the game has to carry the packets itself; it may become a setting of lockstep
+ponko::net::Rollback                     the session for a game with its own state
+ponko::net::RollbackGame                 what such a game implements
+ponko::net::GameRollback                 the session for a whole Game
+ponko::net::Advance                      what a frame of a session did
+ponko::net::RollbackDesync               two peers' games differ
+ponko::net::RollbackStats                a session's counters
+ponko::net::Networking::start_rollback   starts one for a Game
+ponko::net::Networking::stop_rollback    ends it
+ponko::net::Networking::rollback         the running session
+ponko::net::Networking::rollback_inputs  every player's input for the tick
+ponko::net::Networking::is_resimulating  whether a tick runs again
+ponko_ffi::PONKO_ROLLBACK_INPUT_MAX       C: the limit
+ponko_ffi::PonkoRollbackConfig            C: its type
+ponko_ffi::PonkoRollbackStats             C: its type
+ponko_ffi::ponko_rollback_config_default  C: rollback
+ponko_ffi::ponko_ctx_rollback_start       C: rollback
+ponko_ffi::ponko_ctx_rollback_stop        C: rollback
+ponko_ffi::ponko_ctx_rollback_set_input   C: rollback
+ponko_ffi::ponko_ctx_rollback_packet      C: rollback
+ponko_ffi::ponko_ctx_rollback_receive     C: rollback
+ponko_ffi::ponko_ctx_rollback_input       C: rollback
+ponko_ffi::ponko_ctx_rollback_resimulating C: rollback
+ponko_ffi::ponko_ctx_rollback_frames      C: rollback
+ponko_ffi::ponko_ctx_rollback_stats       C: rollback
+ponko_ffi::ponko_ctx_rollback_desync      C: rollback
+
+[net-parts.md] no game writes its own protocol with them; replication, which is built from them, is the way to go
+ponko::net::parts                        prediction, snapshot, interest, authority and sequence helpers
+ponko_ffi::PONKO_PREDICTION_DEFAULT_CAPACITY  C: its type
+ponko_ffi::PonkoPrediction                    C: its type
+ponko_ffi::PonkoReconcileOutcome              C: its type
+ponko_ffi::PonkoReconciled                    C: its type
+ponko_ffi::PonkoPredictionStats               C: its type
+ponko_ffi::PonkoInputQueue                    C: its type
+ponko_ffi::PonkoInputPush                     C: its type
+ponko_ffi::PonkoUpdateStamp                   C: its type
+ponko_ffi::PonkoAuthority                     C: its type
+ponko_ffi::PonkoAuthorityCheck                C: its type
+ponko_ffi::PonkoLatestWins                    C: its type
+ponko_ffi::PonkoPose                          C: its type
+ponko_ffi::PonkoSnapshotPush                  C: its type
+ponko_ffi::PonkoSnapshotState                 C: its type
+ponko_ffi::PonkoSnapshotStream                C: its type
+ponko_ffi::PonkoInterestViewer                C: its type
+ponko_ffi::PonkoInterestEntity                C: its type
+ponko_ffi::PonkoInterestEntry                 C: its type
+ponko_ffi::PonkoInterestChangeKind            C: its type
+ponko_ffi::PonkoInterestChange                C: its type
+ponko_ffi::PonkoInterest                      C: its type
+ponko_ffi::ponko_prediction_new               C: a part
+ponko_ffi::ponko_prediction_free              C: a part
+ponko_ffi::ponko_prediction_predict           C: a part
+ponko_ffi::ponko_prediction_reconcile         C: a part
+ponko_ffi::ponko_prediction_state             C: a part
+ponko_ffi::ponko_prediction_previous          C: a part
+ponko_ffi::ponko_prediction_reset             C: a part
+ponko_ffi::ponko_prediction_unacked           C: a part
+ponko_ffi::ponko_prediction_acked             C: a part
+ponko_ffi::ponko_prediction_next_seq          C: a part
+ponko_ffi::ponko_prediction_stats             C: a part
+ponko_ffi::ponko_input_queue_new              C: a part
+ponko_ffi::ponko_input_queue_free             C: a part
+ponko_ffi::ponko_input_queue_push             C: a part
+ponko_ffi::ponko_input_queue_pop              C: a part
+ponko_ffi::ponko_input_queue_ack              C: a part
+ponko_ffi::ponko_seq_newer                    C: a part
+ponko_ffi::ponko_seq_diff                     C: a part
+ponko_ffi::ponko_stamp_newer                  C: a part
+ponko_ffi::ponko_authority_new                C: a part
+ponko_ffi::ponko_authority_handoff            C: a part
+ponko_ffi::ponko_authority_adopt              C: a part
+ponko_ffi::ponko_authority_check              C: a part
+ponko_ffi::ponko_latest_wins_new              C: a part
+ponko_ffi::ponko_latest_wins_free             C: a part
+ponko_ffi::ponko_latest_wins_accept           C: a part
+ponko_ffi::ponko_latest_wins_forget           C: a part
+ponko_ffi::ponko_latest_wins_clear            C: a part
+ponko_ffi::ponko_latest_wins_len              C: a part
+ponko_ffi::ponko_snapshot_stream_new          C: a part
+ponko_ffi::ponko_snapshot_stream_free         C: a part
+ponko_ffi::ponko_snapshot_stream_push         C: a part
+ponko_ffi::ponko_snapshot_stream_sample       C: a part
+ponko_ffi::ponko_snapshot_stream_set_delay    C: a part
+ponko_ffi::ponko_snapshot_stream_clear        C: a part
+ponko_ffi::ponko_snapshot_stream_reset        C: a part
+ponko_ffi::ponko_snapshot_stream_len          C: a part
+ponko_ffi::ponko_snapshot_stream_clock_offset C: a part
+ponko_ffi::ponko_interest_new                 C: a part
+ponko_ffi::ponko_interest_free                C: a part
+ponko_ffi::ponko_interest_update              C: a part
+ponko_ffi::ponko_interest_entries             C: a part
+ponko_ffi::ponko_interest_changes             C: a part
+ponko_ffi::ponko_interest_remove_peer         C: a part

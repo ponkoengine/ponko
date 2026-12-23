@@ -288,7 +288,7 @@ impl Physics3D {
     /// physics step moves a [`Character3D`], and nothing else: for client
     /// prediction, which runs the same step for its own character ahead of
     /// the server, and replays it for the inputs the server hasn't confirmed
-    /// when a correction arrives (see [`net::Prediction`](crate::net::Prediction)).
+    /// when a correction arrives (see [`net::parts::Prediction`](crate::net::parts::Prediction)).
     ///
     /// From the same feet, character and world, the result is the one the
     /// step would give, bit for bit: it updates `character.velocity` and
