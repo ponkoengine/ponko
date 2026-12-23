@@ -4,7 +4,7 @@
 use ponko::assets::MemorySource;
 use ponko::hierarchy::Disabled;
 use ponko::net::{
-    HostOptions, LevelStart, LevelStarted, NetStatus, PeerId, Replica, Replicate, Replicated, Replication, SpawnPlayer,
+    HostOptions, LevelStart, LevelStarted, PeerId, Replica, Replicate, Replicated, Replication, SpawnPlayer,
 };
 use ponko::prelude::*;
 use std::path::{Path, PathBuf};
@@ -224,10 +224,11 @@ fn everybody_goes_on_from_the_hosts_save() {
     // The next evening.
     let (port, ports) = mpsc::channel();
     let (walked, walks) = mpsc::channel::<()>();
+    let (hold, held) = mpsc::channel::<()>();
     let hosting = {
         let dir = dir.clone();
         thread::spawn(move || {
-            let mut first = true;
+            let (mut first, _hold) = (true, hold);
             game(&dir)
                 .setup(move |ctx: &mut Ctx| {
                     ctx.net.host(HostOptions::new().port(0)).unwrap();
@@ -258,7 +259,7 @@ fn everybody_goes_on_from_the_hosts_save() {
         .setup(move |ctx: &mut Ctx| ctx.net.join(&to, "Jo").unwrap())
         .sim_system(move |ctx: &mut Ctx| {
             assert!(begun.elapsed() < Duration::from_secs(60), "{:?}", ctx.net.status());
-            if told && !matches!(ctx.net.status(), NetStatus::Online { .. }) {
+            if held.try_recv() == Err(TryRecvError::Disconnected) {
                 ctx.quit(); // the host has seen enough
             }
             let (Some(steps), 2) = my_hero(ctx) else { return };
