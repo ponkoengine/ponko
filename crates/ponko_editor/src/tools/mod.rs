@@ -9,6 +9,7 @@
 //! `inventory::submit! { ToolDef { .. } }`, and name the file below.
 
 pub mod arrange;
+pub mod dots;
 mod drag;
 pub mod gizmo;
 mod guides;
@@ -41,6 +42,8 @@ pub struct View<'a> {
     pub ui: &'a mut Ui,
     /// The left button and the pointer over the view.
     pub response: &'a Response,
+    /// One that nothing ever happens to, for a tool that has to wait.
+    pub idle: &'a Response,
     pub rect: Rect,
     pub doc: &'a mut Document,
     pub selection: &'a mut Selection,
@@ -60,6 +63,8 @@ pub struct View<'a> {
     pub lens: d3::Camera,
     pub options: Options,
     pub theme: Theme,
+    /// Whether the tool in use has handles on the sides of things.
+    pub scales: bool,
     /// The icons of entities without a picture.
     pub marks: &'a [Mark],
 }

@@ -103,6 +103,7 @@ pub(crate) const ENV_CONTROL_HONORED: bool = cfg!(any(debug_assertions, feature 
 /// stderr when the variable is set but ignored, so a tool waiting for the
 /// endpoint can tell why it never opens.
 pub(crate) fn env_control() -> bool {
+    crate::played::end_with_input();
     env_control_with(env_flag(ENV_CONTROL), ENV_CONTROL_HONORED)
 }
 
@@ -313,6 +314,9 @@ impl Control {
 
     /// Handles every request that has arrived. Called between frames/ticks.
     pub(crate) fn poll(&self, ctx: &mut Ctx) {
+        if crate::played::alone() {
+            ctx.quit();
+        }
         ctx.events.collect_feed(&ctx.world);
         while let Ok(req) = self.requests.try_recv() {
             answer(ctx, req);

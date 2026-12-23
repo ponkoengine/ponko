@@ -10,10 +10,10 @@ use std::collections::HashMap;
 use glam::{Vec2, vec2};
 use serde_json::Value;
 
-use super::build::BaseLook;
-use super::file::{FileNode, Kind, Length, ReadFile, UiFile, bound_name, length};
-use super::layout::{UiAlign, UiCorners, UiPin, UiSpread};
+use super::file::{FileNode, Kind, Length, NODE_KEYS, ReadFile, Takes, UiFile, bound_name, length};
+use super::layout::{UiAlign, UiPin, UiSpread};
 use super::retained::*;
+use super::theme_file::{Base, NONE, Which, corners};
 use super::{UiAxis, UiChartOptions, UiColorPickerOptions, UiColumn, UiLayout, UiLive, UiPaint, UiWindowOptions};
 use crate::assets::{SharedSources, Sources};
 use crate::color::Color;
@@ -183,6 +183,8 @@ struct Built {
 struct Opened {
     path: String,
     root: UiId,
+    /// Its theme: the game's, or one of its own.
+    theme: u8,
     /// Its nodes, the root first; empty while the file couldn't be read.
     built: Vec<Built>,
     values: Vec<Held>,
@@ -256,8 +258,18 @@ impl Drop for UiFilesHome {
 }
 
 impl UiFiles {
+    /// Keeps what is wrong in file `path`, and logs what is new.
+    pub(super) fn say_problems(&mut self, path: &str, problems: Vec<String>) {
+        if self.problems.get(path).is_none_or(|old| *old != problems) {
+            for problem in &problems {
+                eprintln!("ponko: {path}: {problem}");
+            }
+            self.problems.insert(path.to_string(), problems);
+        }
+    }
+
     /// The text of file `path`; a game is also told when it changes.
-    fn read(&self, path: &str) -> Result<String, Error> {
+    pub(super) fn read(&self, path: &str) -> Result<String, Error> {
         HOMES.with_borrow(|homes| match homes.iter().find(|h| Some(h.id) == self.home) {
             Some(home) => {
                 if let Some(place) = crate::assets::place_of(&home.sources, path) {
@@ -375,6 +387,7 @@ impl Ui {
         self.files.open.push(Opened {
             path: path.to_string(),
             root,
+            theme: 0,
             built: Vec::new(),
             values: Vec::new(),
             told: Vec::new(),
@@ -398,12 +411,7 @@ impl Ui {
             Ok(file) => file.problems.clone(),
             Err(e) => vec![e.clone()],
         };
-        if self.files.problems.get(path).is_none_or(|old| *old != problems) {
-            for problem in &problems {
-                eprintln!("ponko: {path}: {problem}");
-            }
-            self.files.problems.insert(path.to_string(), problems);
-        }
+        self.files.say_problems(path, problems);
         read
     }
 
@@ -564,6 +572,10 @@ impl Ui {
                 return;
             }
         };
+        let beside = |theme: &String| file_beside(&self.files.open[at].path, theme);
+        let theme = read.theme.as_ref().map(beside);
+        self.files.open[at].theme = self.theme_of_file(theme.as_deref());
+        self.styles.unsure = true;
         let mut old = std::mem::take(&mut self.files.open[at].built);
         if old.is_empty() {
             // The words that stood for it.
@@ -875,17 +887,22 @@ impl Ui {
             return;
         }
         let base = match kind {
-            Kind::Title => BaseLook::Title,
-            Kind::Button if node.text("style") == Some("primary") => BaseLook::Primary,
-            _ => BaseLook::Widget,
+            Kind::Title => Base::Title,
+            Kind::Row | Kind::Column | Kind::Grid => Base::Bare,
+            _ => Base::Widget,
         };
         let Some(widget) = self.widget(id) else { return };
-        let mut p: UiPaint = self.theme.look(widget, base);
+        let theme = file.theme;
+        let which = Which {
+            theme,
+            style: self.styles.id(node.text("style").unwrap_or_default()),
+            widget,
+            base,
+        };
+        let look = self.styles.find(which);
+        let mut p: UiPaint = self.styles.look(look).paint;
         let mut own = false;
-        if matches!(kind, Kind::Row | Kind::Column | Kind::Grid) {
-            p.background = Color::TRANSPARENT;
-            own = true;
-        }
+        own |= base == Base::Bare || which.style != NONE;
         let color = |key: &str| {
             let text = node.text(key)?;
             match bound_name(text) {
@@ -893,7 +910,7 @@ impl Ui {
                     UiVar::Color(c) => Some(*c),
                     _ => None,
                 },
-                None => self.named_color(text),
+                None => self.styles.themes[usize::from(theme)].color(text),
             }
         };
         let texture = match node.text("texture").and_then(bound_name) {
@@ -938,13 +955,9 @@ impl Ui {
         if let Some(width) = node.number("border_width") {
             p.border_width = width;
         }
-        p.radius = node.keys.get("radius").and_then(|r| match r {
-            Value::Array(_) => {
-                let r = numbers(r);
-                Some(UiCorners::from([*r.first()?, *r.get(1)?, *r.get(2)?, *r.get(3)?]))
-            }
-            one => Some((one.as_f64()? as f32).into()),
-        });
+        if let Some(radius) = node.keys.get("radius").and_then(corners) {
+            p.radius = Some(radius);
+        }
         if let Some(size) = node.number("text_size") {
             p.font_size = size;
         }
@@ -960,7 +973,7 @@ impl Ui {
         }
         let (fit, italic, rich) = (node.number("fit"), node.flag("italic"), node.flag("rich"));
         let Some(n) = self.node_mut(id) else { return };
-        n.base = base;
+        n.look = look;
         // A font of the language goes over the node's own.
         let language = n.key.is_some() && n.paint.font != p.font;
         n.paint = p;
@@ -972,24 +985,6 @@ impl Ui {
         if matches!(kind, Kind::Label | Kind::Title | Kind::Button) {
             self.set_rich(id, rich.unwrap_or(false));
         }
-    }
-
-    /// A colour of a file: `#rrggbb` or a word of the theme.
-    fn named_color(&self, text: &str) -> Option<Color> {
-        let t = &self.theme;
-        Some(match text {
-            "transparent" => Color::TRANSPARENT,
-            "panel" => t.panel,
-            "control" => t.control,
-            "hover" => t.hover,
-            "pressed" => t.pressed,
-            "disabled" => t.disabled,
-            "accent" => t.accent,
-            "border" => t.border,
-            "text" => t.text,
-            "title" => t.title,
-            other => other.parse().ok()?,
-        })
     }
 
     /// The node that shows its text.
@@ -1171,7 +1166,13 @@ impl Ui {
 
     /// The layout of a node: its kind's own, changed by what its file says.
     fn file_layout(&self, b: &Built, root: bool, detached: bool, picture: Option<Vec2>) -> UiLayout {
-        let (node, gap) = (&b.node, self.theme.spacing);
+        let node = &b.node;
+        let look = self.node(b.id).map(|n| n.look);
+        let gap = look.map_or(self.theme.spacing, |l| {
+            self.styles.themes[usize::from(self.styles.which(l).theme)]
+                .tokens
+                .spacing
+        });
         let word = |key: &str| node.layout.get(key).and_then(Value::as_str);
         let number = |key: &str| Some(node.layout.get(key)?.as_f64()? as f32);
         let flow = word("flow").unwrap_or(match node.kind {
@@ -1221,6 +1222,9 @@ impl Ui {
                 }
             }
             _ => {}
+        }
+        if let Some([left, top, right, bottom]) = look.and_then(|l| self.styles.look(l).padding) {
+            l = l.paddings(left, top, right, bottom);
         }
         if root && detached {
             // A menu is in the middle; a screen with nothing drawn is the
@@ -1463,6 +1467,7 @@ impl Ui {
     /// The start of a frame: closed screens go, and what was never set or has
     /// no place is told.
     pub(super) fn files_frame(&mut self) {
+        self.check_styles();
         let mut at = 0;
         while at < self.files.open.len() {
             let root = self.files.open[at].root;
@@ -1499,10 +1504,49 @@ impl Ui {
         }
     }
 
+    /// Tells the names of colours in files that their theme doesn't have.
+    pub(super) fn check_colors(&mut self) {
+        for file in &mut self.files.open {
+            let theme = &self.styles.themes[usize::from(file.theme)];
+            for b in &file.built {
+                for (key, value) in &b.node.keys {
+                    let known = NODE_KEYS.iter().find(|k| k.name == key);
+                    let Some(word) = value
+                        .as_str()
+                        .filter(|_| known.is_some_and(|k| k.takes == Takes::Color))
+                    else {
+                        continue;
+                    };
+                    if bound_name(word).is_some() || theme.color(word).is_some() || file.told.iter().any(|t| t == word)
+                    {
+                        continue;
+                    }
+                    let hint = there_are(word, &theme.colors());
+                    eprintln!(
+                        "ponko: {}: {}: \"{key}\": the theme has no colour \"{word}\"{hint}",
+                        file.path, b.node.place
+                    );
+                    file.told.push(word.to_string());
+                }
+            }
+        }
+    }
+
+    /// The themes changed: everything from files is dressed anew.
+    pub(super) fn dress_files(&mut self) {
+        for at in 0..self.files.open.len() {
+            for index in 0..self.files.open[at].built.len() {
+                self.dress_look(at, index);
+                self.dress_place(at, index);
+            }
+        }
+    }
+
     // ---- what the engine does ----------------------------------------------
 
     /// Picture `now` got another size: what is as large as it follows.
     pub(crate) fn picture_resized(&mut self, now: Texture) {
+        self.style_picture_resized(now);
         for at in 0..self.files.open.len() {
             for index in 0..self.files.open[at].built.len() {
                 let b = &mut self.files.open[at].built[index];
@@ -1517,6 +1561,9 @@ impl Ui {
 
     /// Reads file `path` again for every screen made from it.
     pub(crate) fn reload_file(&mut self, path: &str) -> Result<(), String> {
+        if let Some(done) = self.reload_theme(path) {
+            return done;
+        }
         if !self.files.open.iter().any(|f| f.path == path) {
             return Ok(());
         }
@@ -1570,9 +1617,9 @@ impl Ui {
 /// isn't there is shown as squares, and waited for.
 pub(crate) fn load_ui_files(gfx: &mut Graphics, ui: &mut Ui) {
     gfx.ui_files.lend(ui);
-    for wanted in std::mem::take(&mut ui.files.wanted) {
-        let (texture, font, why) = if wanted.font {
-            match gfx.try_load_font(&wanted.path) {
+    let mut load = |path: &str, font: bool, owner: Option<&str>| {
+        let (texture, font, why) = if font {
+            match gfx.try_load_font(path) {
                 Ok(font) => {
                     if gfx.font_fallbacks(font).is_empty() {
                         gfx.set_font_fallbacks(font, &[Font::DEFAULT]);
@@ -1582,16 +1629,30 @@ pub(crate) fn load_ui_files(gfx: &mut Graphics, ui: &mut Ui) {
                 Err(why) => (None, None, Some(why)),
             }
         } else {
-            match gfx.try_load_texture(&wanted.path) {
+            match gfx.try_load_texture(path) {
                 Ok(texture) => (Some(texture), None, None),
                 Err(why) => (Some(gfx.squares(crate::material_load::COLOR)), None, Some(why)),
             }
         };
         if why.is_some()
-            && let (Some(file), Some(place)) = (ui.file_of(&wanted), gfx.place_of(&wanted.path))
+            && let (Some(file), Some(place)) = (owner, gfx.place_of(path))
         {
             gfx.watcher.watch(file, place, crate::hot_reload::Asset::UiFile);
         }
+        (texture, font, why)
+    };
+    let styles = std::mem::take(&mut ui.styles.wanted);
+    for (path, font) in &styles {
+        let owner = ui.theme_naming(path);
+        let (texture, font, why) = load(path, *font, owner.as_deref());
+        ui.style_file_loaded(path, texture, font, why.map(|w| w.to_string()));
+    }
+    if !styles.is_empty() {
+        ui.restyle(None);
+    }
+    for wanted in std::mem::take(&mut ui.files.wanted) {
+        let owner = ui.file_of(&wanted).map(str::to_string);
+        let (texture, font, why) = load(&wanted.path, wanted.font, owner.as_deref());
         ui.file_loaded(&wanted, texture, font, why);
     }
 }
@@ -1808,7 +1869,7 @@ impl FileNode {
 
 /// A file named in UI file `base`: from the assets folder, as in code, or,
 /// starting with a dot, from the file's own.
-fn file_beside(base: &str, name: &str) -> String {
+pub(super) fn file_beside(base: &str, name: &str) -> String {
     if name.starts_with("./") || name.starts_with("../") {
         crate::assets::beside(base, name)
     } else {
@@ -1832,7 +1893,7 @@ fn there_are(name: &str, names: &[&str]) -> String {
     }
 }
 
-fn numbers(value: &Value) -> Vec<f32> {
+pub(super) fn numbers(value: &Value) -> Vec<f32> {
     let list = value.as_array().into_iter().flatten();
     list.filter_map(Value::as_f64).map(|n| n as f32).collect()
 }
@@ -1846,7 +1907,7 @@ fn pair(value: &Value) -> [f32; 2] {
 }
 
 /// Left, top, right, bottom.
-fn sides(value: &Value) -> [f32; 4] {
+pub(super) fn sides(value: &Value) -> [f32; 4] {
     match numbers(value)[..] {
         [left, top, right, bottom] => [left, top, right, bottom],
         _ => {

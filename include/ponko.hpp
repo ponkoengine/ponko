@@ -5709,6 +5709,10 @@ public:
         else if constexpr (std::is_convertible_v<T, PonkoTexture>) detail::check(ponko_ctx_ui_set_value_texture(raw_, target_, screen, name, value));
         else detail::check(ponko_ctx_ui_set_value_text(raw_, target_, screen, name, std::string(value).c_str()));
     }
+    /// Gives this UI the theme of a file: its colours, its font and its named styles. A saved file changes the open screens.
+    void load_theme(const std::string& path) { detail::check(ponko_ctx_ui_load_theme(raw_, target_, path.c_str())); }
+    /// Gives a node the look of a named style of the theme, or of `primary` or `title`; an empty name takes it back.
+    void set_style(id node, const std::string& style) { detail::check(ponko_ctx_ui_set_style(raw_, target_, node, style.c_str())); }
     /// Shows the tree under `root` as the top screen, in `mode` (`screen_mode::modal` blocks the pointer outside it too).
     void push_screen(id root, screen_mode mode = screen_mode::modeless) {
         detail::check(ponko_ctx_ui_push_screen_with_mode(raw_, target_, root, static_cast<std::uint32_t>(mode)));
@@ -13188,6 +13192,15 @@ struct third_person_camera : PonkoThirdPersonCamera {
     void kick(float up, float back_seconds) { kick(vec2{0, -up}, back_seconds); }
     /// Kicks it to any side: right and down positive.
     void kick(vec2 by, float back_seconds) { detail::check(ponko_third_person_camera_kick(this, by, back_seconds)); }
+    /// Comes round behind the target by itself while it moves (Rust `Behind`): ponko_behind_character() or
+    /// ponko_behind_vehicle(). For follow, and a rig the engine keeps.
+    void come_behind(const PonkoBehind& how) { has_behind = true; behind = how; }
+    /// Looks along `yaw` now, from right behind the target: after a door, a respawn.
+    void face(float yaw) { detail::check(ponko_third_person_camera_face(this, yaw)); }
+    /// update for a target that moves at `velocity`, coming round behind it.
+    void follow(ctx& c, const transform3d& target, vec3 velocity, float dt) {
+        detail::check(ponko_third_person_camera_follow(this, c.raw(), &target, velocity, dt));
+    }
     /// Follows `target` and places the 3D camera, without checking for walls.
     void update(ctx& c, vec3 target, float dt) { detail::check(ponko_third_person_camera_update(this, c.raw(), target, dt)); }
     /// update, kept out of the 3D physics colliders (exclude the character in `filter`).

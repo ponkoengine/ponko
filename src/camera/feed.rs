@@ -18,6 +18,8 @@ use ponko_ecs::{Component, Entity, With};
 /// - The first frame with a target, and whenever the target becomes
 ///   another entity (a respawn, a new level, another character), the
 ///   camera cuts to it instead of easing there.
+/// - The third-person rig comes round behind the target if its `behind` is
+///   set.
 /// - The third-person rig stays in front of walls, floors and doors.
 ///   Characters, dynamic bodies and what hangs on the target don't move it
 ///   (its `walls` and `stopped_by_bodies` say otherwise).
@@ -51,6 +53,9 @@ pub(crate) struct FedTarget {
     entity2d: Option<Entity>,
     #[cfg(feature = "3d")]
     entity3d: Option<Entity>,
+    /// Where it was then, for how fast it moves.
+    #[cfg(feature = "3d")]
+    at3d: glam::Vec3,
 }
 
 /// The system behind [`systems::update_camera_rigs`](crate::systems::update_camera_rigs).
@@ -118,13 +123,17 @@ fn feed_3d(ctx: &mut crate::ctx::Ctx, dt: f32) {
         .filter::<With<CameraTarget>>()
         .iter()
         .next()
-        .map(|(e, t)| (e, t.position));
+        .map(|(e, t)| (e, *t));
     let fed = ctx.world.resource_mut::<FedTarget>();
     let cut = target.map(|(e, _)| e) != fed.entity3d;
     fed.entity3d = target.map(|(e, _)| e);
-    let Some((entity, at)) = target else {
+    let Some((entity, target)) = target else {
         return;
     };
+    let at = target.position;
+    let moved = at - std::mem::replace(&mut fed.at3d, at);
+    // As it is seen to move, whatever moves it: a body, a character, a rail.
+    let velocity = if cut || dt <= 0.0 { glam::Vec3::ZERO } else { moved / dt };
     #[cfg(not(feature = "physics3d"))]
     let _ = entity;
     let camera = &mut ctx.scene3d.camera;
@@ -152,12 +161,12 @@ fn feed_3d(ctx: &mut crate::ctx::Ctx, dt: f32) {
             let filter = crate::d3::QueryFilter::default().layers(rig.walls);
             let bodies = rig.stopped_by_bodies;
             let is_wall = |e| is_wall(world, e, entity, bodies);
-            rig.update_with(camera, at, dt, |from, dir, max| {
+            rig.follow_with(camera, &target, velocity, dt, |from, dir, max| {
                 physics.sphere_reach(from, radius, dir, max, filter, &is_wall)
             });
         }
         #[cfg(not(feature = "physics3d"))]
-        rig.update(camera, at, dt);
+        rig.follow(camera, &target, velocity, dt);
         if let Some(kept) = ctx.world.get_resource_mut::<ThirdPersonCamera>() {
             *kept = rig;
         }

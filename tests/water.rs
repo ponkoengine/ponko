@@ -391,6 +391,23 @@ fn the_underwater_effect_runs_only_while_the_camera_is_under() {
         });
 }
 
+/// Where the surface of water `e` is drawn.
+fn surface(ctx: &mut Ctx, e: Entity) -> Option<Vec3> {
+    let mesh = ctx.world.get::<Water>(e)?.mesh()?;
+    let mut drawn = ctx.world.query::<(Entity, &Model, &ponko::d3::Transform)>();
+    let mut on = Vec::new();
+    drawn.for_each(|(e, m, t)| {
+        if m.mesh == mesh {
+            on.push((e.is_derived(), t.position));
+        }
+    });
+    assert!(
+        on.len() <= 1 && on.iter().all(|s| s.0),
+        "one entity, of no save: {on:?}"
+    );
+    on.first().map(|s| s.1)
+}
+
 #[test]
 fn the_sea_mesh_follows_the_camera_and_the_mirror_with_it() {
     Game::new("sea", 320, 180)
@@ -400,14 +417,13 @@ fn the_sea_mesh_follows_the_camera_and_the_mirror_with_it() {
             let e = Water::spawn(ctx, desc);
             ctx.scene3d.camera.position = vec3(120.0, 10.0, -40.0);
             ponko::water::update_water(ctx);
-            let at = ctx.world.get::<ponko::d3::Transform>(e).unwrap().position;
+            let at = surface(ctx, e).expect("it is drawn");
             assert!(
                 (at - vec3(120.0, 0.0, -40.0)).length() < 5.0,
                 "the mesh is under the camera: {at}"
             );
             let mirror = &ctx.scene3d.passes.target_cameras[0];
             assert_eq!(mirror.camera.position, vec3(120.0, -10.0, -40.0));
-            assert!(ctx.world.get::<Model>(e).is_some());
         });
 }
 
@@ -743,13 +759,9 @@ fn rebuilding_in_place_keeps_the_entity_its_look_and_its_waiting_ripples() {
             assert_eq!(water.waiting_contacts(), 1, "the waiting ripple stays");
             assert_eq!(water.material(), material, "the same material");
             assert_ne!(water.mesh(), old_mesh, "a mesh with High's cells");
-            assert_eq!(
-                ctx.world.get::<Model>(e).unwrap().mesh,
-                water.mesh(),
-                "drawn with the new mesh"
-            );
             assert!(water.reflection_target().is_some());
             assert_eq!(water.ripple_target().unwrap().width(), 256, "High's ripple field");
+            assert!(surface(ctx, e).is_some(), "drawn with the new mesh");
             ponko::water::update_water(ctx);
             assert_eq!(ctx.scene3d.passes.target_cameras.len(), 1, "the mirror camera draws");
 
@@ -795,7 +807,7 @@ fn a_sea_rebuilt_at_another_quality_keeps_following_the_camera() {
             let e = Water::spawn(ctx, WaterDesc::sea(0.0, vec2(1.0, 0.0), 1.0));
             ponko::water::update_water(ctx);
             assert!(rebuild_water(ctx, e, WaterQuality::Low, WaterReflection::ScreenSpace).unwrap());
-            let at = ctx.world.get::<ponko::d3::Transform>(e).unwrap().position;
+            let at = surface(ctx, e).expect("it is drawn");
             // Low's mesh steps are coarser; still under the camera.
             assert!((at.x - 123.0).abs() < 10.0 && (at.z + 77.0).abs() < 10.0, "{at}");
             let water = ctx.world.get::<Water>(e).unwrap();

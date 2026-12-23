@@ -43,7 +43,7 @@ pub type CloneFn = unsafe fn(src: *const u8, dst: *mut u8, count: usize);
 /// # Safety
 /// `src` holds `count` initialized `T`s, `dst` has room for `count` `T`s,
 /// both aligned for `T`, and they don't overlap.
-unsafe fn clone_values<T: Clone>(src: *const u8, dst: *mut u8, count: usize) {
+pub(crate) unsafe fn clone_values<T: Clone>(src: *const u8, dst: *mut u8, count: usize) {
     let (src, dst) = (src.cast::<T>(), dst.cast::<T>());
     for i in 0..count {
         // SAFETY: the caller's contract; `i < count`.

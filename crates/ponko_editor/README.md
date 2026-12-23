@@ -45,6 +45,8 @@ The rest of this page is for people who work on it.
 | `overlay.rs`, `marks.rs`, `options.rs` | What floats over the view; icons of lights and the like; what is shown |
 | `tools/transform.rs`, `gizmo.rs`, `handles.rs` | The tool that moves, turns and scales; the maths of its handles for 2D and 3D; how they are drawn and hit |
 | `tools/drag.rs`, `motion.rs`, `typed.rs`, `guides.rs` | A drag from start to end: how far, along what, in which steps, typed or as far as something else reaches |
+| `dots/`, `tools/dots.rs` | What of a component can be dragged in the view: a radius, the sides of a box, points, angles. `dots/table.rs` has a row per component of the engine, `dots/marks.rs` reads the marks of a game's own; `tools/dots.rs` draws them and takes the drag |
+| `fit.rs` | Colliders as large as what is shown: the best shape, or one that was asked for |
 | `tools/arrange.rs`, `nudge.rs` | Lining up and spacing out; the arrow keys |
 | `entities.rs` | Adding, deleting, copying; names of copies and what they point at; the presets of the Add menu |
 | `arrange.rs`, `folders.rs` | Order, parents, groups and folders: every way to put rows of the hierarchy somewhere |
@@ -248,6 +250,7 @@ first. The game gets:
 | `PONKO_CONTROL=1` | Opens the engine's control endpoint |
 | `PONKO_INSTANCES_DIR` | Where the endpoint writes its address and token |
 | `PONKO_PLAY_KEYS=1` | F7, F8 and F10 work while the game has the keyboard |
+| `PONKO_END_WITH_STDIN=1` | The game ends with the editor, which holds the other end of its standard input |
 | `PONKO_WINDOW_PLACE`, `PONKO_DATA_DIR`, `PONKO_NET_LINK` | For several players: windows side by side, saves of their own, a bad connection |
 
 `runner.rs` has a thread for the build and one for each game; the editor takes

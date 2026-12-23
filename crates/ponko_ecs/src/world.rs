@@ -387,6 +387,44 @@ impl World {
         self.spawn_in::<B>(a, bundle, e)
     }
 
+    /// Spawns an entity that is made from other state and can be made again
+    /// at any time: a chunk of ground around a camera, the picture of
+    /// something the game keeps elsewhere. It is an entity like any other,
+    /// except that its id comes from a range of its own and it shares no
+    /// archetype with others: how many there are, and when they come and go,
+    /// never changes the id a [`spawn`](Self::spawn) gives nor the order in
+    /// which queries visit the others.
+    ///
+    /// Arrangements leave derived entities out, and `ponko`'s saves and world
+    /// hashes do too, so each peer of a multiplayer game may have its own:
+    /// make them again when they are missing (after a load, a join). A
+    /// simulation must not depend on which there are.
+    /// [`Entity::is_derived`] tells them apart.
+    ///
+    /// ```
+    /// use ponko_ecs::{Component, World};
+    /// #[derive(Component)]
+    /// struct Tile(i32);
+    /// #[derive(Component)]
+    /// struct Hero;
+    ///
+    /// let (mut here, mut there) = (World::new(), World::new());
+    /// let tile = here.spawn_derived((Tile(3),));
+    /// assert!(tile.is_derived() && here.has::<Tile>(tile));
+    /// // The other world has no such tile, and yet:
+    /// assert_eq!(here.spawn((Hero,)), there.spawn((Hero,)));
+    /// ```
+    ///
+    /// # Panics
+    /// If the bundle names the same component type twice, or with 98,304 of
+    /// them alive.
+    pub fn spawn_derived<B: Bundle>(&mut self, bundle: B) -> Entity {
+        self.recorder.note(|l| l.structural = true);
+        let a = self.bundle_archetype::<crate::bundle::AsDerived<B>>();
+        let e = self.entities.alloc_derived();
+        self.spawn_in(a, crate::bundle::AsDerived(bundle), e)
+    }
+
     /// Spawns many entities of the same shape. Faster than calling `spawn` in a loop.
     ///
     /// ```
@@ -2404,7 +2442,11 @@ impl World {
             Some(shell) => Archetype::reuse(shell, ids, &self.infos),
             None => (Archetype::new(ids.into(), &self.infos), ids.into()),
         };
-        let a = match self.slots.free_slot() {
+        // Archetypes of derived entities never take a slot that others would
+        // have got.
+        let derived = self.component_id::<crate::entity::Derived>();
+        let apart = derived.is_some_and(|id| ids.contains(&id));
+        let a = match (!apart).then(|| self.slots.free_slot()).flatten() {
             Some(a) => {
                 self.archetypes[a] = arch;
                 // Indexed query signatures learn what the slot holds now.
@@ -2417,6 +2459,9 @@ impl World {
             }
         };
         self.slots.created(a);
+        if apart {
+            self.slots.set_apart(a);
+        }
         if self.hooked {
             self.hooks.archetype_created(a, &self.archetypes[a].ids);
         }

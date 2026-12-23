@@ -66,6 +66,11 @@
 //! - Archetypes named by bundle types (the spawn targets the world caches
 //!   per Rust bundle type) and archetype 0 (no components) are pinned:
 //!   never reclaimed.
+//! - Archetypes of derived entities ([`World::spawn_derived`](crate::World::spawn_derived))
+//!   are set apart: they are never reclaimed, never take a reclaimed slot, and
+//!   the policy doesn't count them. So which archetypes the others get, and
+//!   in what order queries visit those, is the same whatever derived
+//!   entities a world has.
 //! - Change detection keeps its stamps in the column buffers and its
 //!   removal logs by entity, so it names no archetype.
 
@@ -102,6 +107,9 @@ pub(crate) struct Slots {
     live: usize,
     pinned_count: usize,
     dead_count: usize,
+    /// The archetypes of derived entities: in `pinned`, but in no count
+    /// besides `len` and `live`. A handful.
+    apart: Vec<u32>,
     /// The word the reclaiming sweep goes on from.
     hand: usize,
     /// The archetypes with entities, ascending, while `listed`.
@@ -147,6 +155,18 @@ impl Slots {
         }
     }
 
+    /// Archetype `a`, just [`created`](Self::created) in a new slot, is one
+    /// of derived entities.
+    pub(crate) fn set_apart(&mut self, a: usize) {
+        set_bit(&mut self.pinned, a);
+        self.apart.push(a as u32);
+    }
+
+    /// The archetypes of derived entities.
+    pub(crate) fn apart(&self) -> &[u32] {
+        &self.apart
+    }
+
     /// Archetype `a` went from no entities to one.
     #[inline]
     pub(crate) fn filled(&mut self, a: usize) {
@@ -170,8 +190,10 @@ impl Slots {
     /// `true` only while there are empty archetypes the sweep may reclaim.
     #[inline]
     pub(crate) fn over(&self) -> bool {
-        let empty = self.len - self.live - self.dead_count;
-        empty.saturating_sub(self.pinned_count) > KEEP_EMPTY.max(self.live)
+        let apart_live = self.apart.iter().filter(|&&a| is_set(&self.occupied, a as usize));
+        let live = self.live - apart_live.count();
+        let empty = self.len - self.apart.len() - live - self.dead_count;
+        empty.saturating_sub(self.pinned_count) > KEEP_EMPTY.max(live)
     }
 
     /// An empty archetype to reclaim: the sweep goes on over the slots,
@@ -318,6 +340,7 @@ pub(crate) struct SlotsState {
     live: usize,
     pinned_count: usize,
     dead_count: usize,
+    apart: Vec<u32>,
     hand: usize,
     free: Vec<u32>,
 }
@@ -326,7 +349,7 @@ impl SlotsState {
     /// Bytes this copy holds on the heap.
     pub(crate) fn heap_bytes(&self) -> usize {
         (self.occupied.capacity() + self.recent.capacity() + self.pinned.capacity() + self.dead.capacity()) * 8
-            + (self.generations.capacity() + self.free.capacity()) * 4
+            + (self.generations.capacity() + self.free.capacity() + self.apart.capacity()) * 4
     }
 }
 
@@ -342,6 +365,7 @@ impl Slots {
         into.live = self.live;
         into.pinned_count = self.pinned_count;
         into.dead_count = self.dead_count;
+        into.apart.clone_from(&self.apart);
         into.hand = self.hand;
         into.free.clone_from(&self.free);
     }
@@ -358,6 +382,7 @@ impl Slots {
         self.live = from.live;
         self.pinned_count = from.pinned_count;
         self.dead_count = from.dead_count;
+        self.apart.clone_from(&from.apart);
         self.hand = from.hand;
         self.free.clone_from(&from.free);
         self.listed = false;
@@ -388,6 +413,21 @@ impl SlotsState {
     /// Whether slot `a` was dead (reclaimed).
     pub(crate) fn is_dead(&self, a: usize) -> bool {
         a < self.len && is_set(&self.dead, a)
+    }
+
+    /// Makes the slots of derived entities dead ones that are never used
+    /// again: an arrangement doesn't hold derived entities.
+    pub(crate) fn without_apart(mut self) -> Self {
+        for a in std::mem::take(&mut self.apart) {
+            let a = a as usize;
+            self.live -= usize::from(take_bit(&mut self.occupied, a));
+            take_bit(&mut self.recent, a);
+            take_bit(&mut self.pinned, a);
+            set_bit(&mut self.dead, a);
+            self.dead_count += 1;
+            self.generations[a] = u32::MAX;
+        }
+        self
     }
 
     /// Appends this state to `out` for [`World::save_arrangement`](crate::World::save_arrangement).
@@ -461,6 +501,7 @@ impl SlotsState {
             live,
             pinned_count,
             dead_count,
+            apart: Vec::new(),
             hand,
             free,
         })

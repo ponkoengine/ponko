@@ -81,7 +81,7 @@ impl UiId {
 /// let button = ui.add(ponko::ui::UiWidget::Button, ponko::ui::UiLayout::auto());
 /// ui.set_text(button, "Buy");
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum UiWidget {
     /// Non-focusable container.
@@ -742,8 +742,8 @@ pub(super) struct Node {
     pub access_live: super::UiLive,
     /// The name it is found by ([`Ui::find`]); empty: none.
     pub name: String,
-    /// Which of the theme's looks its paint follows.
-    pub base: super::build::BaseLook,
+    /// Which of the looks its paint follows ([`Styles`](super::theme_file::Styles)).
+    pub look: u16,
     /// Its screen opens with it focused ([`Ui::set_initial_focus`]).
     pub initial_focus: bool,
     /// Pressing it also closes its screen ([`Ui::set_closes_screen`]).
@@ -958,6 +958,10 @@ pub struct Ui {
     /// Requests from assistive technology, applied by the next [`Ui::frame`].
     pub(super) access_actions: Vec<super::UiAccessAction>,
     pub(super) theme: super::UiTheme,
+    /// The named styles, and what each look is.
+    pub(super) styles: super::theme_file::Styles,
+    /// The theme of the node that is added.
+    pub(super) adding: u8,
     /// The fonts and images rich text names ([`Ui::set_inline_font`]).
     pub(super) rich_assets: super::rich::RichAssets,
     /// Scratch space for laying out rich text.
@@ -1065,6 +1069,8 @@ impl Default for Ui {
             used: UiUsed::default(),
             access_actions: Vec::new(),
             theme: super::UiTheme::default(),
+            styles: Default::default(),
+            adding: 0,
             rich_assets: Default::default(),
             rich_layout: Default::default(),
             layout_cache: Default::default(),
@@ -1121,7 +1127,13 @@ impl Ui {
             .tree
             .new_leaf_with_context(layout.style, id.slot())
             .expect("valid UI layout");
-        let paint = self.theme.paint(widget);
+        let look = self.styles.find(super::theme_file::Which {
+            theme: self.adding,
+            style: super::theme_file::NONE,
+            widget,
+            base: super::theme_file::Base::Widget,
+        });
+        let paint = self.styles.look(look).paint;
         self.nodes[id.slot()] = Some(Node {
             id,
             widget,
@@ -1151,7 +1163,7 @@ impl Ui {
             access_description: String::new(),
             access_live: super::UiLive::Off,
             name: String::new(),
-            base: Default::default(),
+            look,
             initial_focus: false,
             closes_screen: false,
             action: None,
@@ -1189,13 +1201,21 @@ impl Ui {
             .node(parent)
             .expect("UI parent is freed or absent; add a live parent in this UI first")
             .layout;
-        let id = self.add(widget, layout);
+        let id = self.add_for(parent, widget, layout);
         let node = self.node_mut(id).unwrap();
         node.parent = Some(parent);
         let layout = node.layout;
         self.tree.add_child(p, layout).expect("valid UI child");
         self.node_mut(parent).unwrap().children.push(id);
         self.refit(id);
+        id
+    }
+    /// [`add`](Self::add) for something that belongs to node `owner`: it has the
+    /// theme of its screen.
+    pub(super) fn add_for(&mut self, owner: UiId, widget: UiWidget, layout: UiLayout) -> UiId {
+        self.adding = self.node(owner).map_or(0, |n| self.styles.which(n.look).theme);
+        let id = self.add(widget, layout);
+        self.adding = 0;
         id
     }
     /// Remove a subtree. Stale IDs stay invalid; removing a screen drops it.
@@ -1257,7 +1277,13 @@ impl Ui {
     /// let mut ui = ponko::ui::Ui::default(); let id = ui.add(ponko::ui::UiWidget::Panel, ponko::ui::UiLayout::auto());
     /// ui.set_layout(id, ponko::ui::UiLayout::fixed(100.0, 40.0));
     /// ```
-    pub fn set_layout(&mut self, id: UiId, layout: UiLayout) {
+    pub fn set_layout(&mut self, id: UiId, mut layout: UiLayout) {
+        // The room of its style, unless it says its own.
+        if let Some(padding) = self.node(id).and_then(|n| self.styles.look(n.look).padding)
+            && layout.style.padding == taffy::Rect::zero()
+        {
+            layout.style.padding = super::theme_file::room(padding);
+        }
         self.fit_layout(id, layout);
         self.refit_children(id);
     }

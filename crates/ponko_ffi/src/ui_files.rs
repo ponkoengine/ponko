@@ -1,5 +1,6 @@
 //! Menus and HUDs from files (Rust's `Ui::open`, `Ui::open_hud`,
-//! `Ui::add_file`, `Ui::close`, `Ui::set` and `Ui::find_in`).
+//! `Ui::add_file`, `Ui::close`, `Ui::set` and `Ui::find_in`), theme files and
+//! named styles (`Ui::load_theme`, `Ui::set_style`).
 
 use std::ffi::c_char;
 
@@ -307,4 +308,51 @@ pub unsafe extern "C" fn ponko_ctx_ui_set_value_texture(
 ) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
     unsafe { set(ctx, target, screen, name, texture_from_c(value).into()) }
+}
+
+/// Gives a UI the theme of file `path`: its colours, its font and its named
+/// styles. A saved file changes the open screens; one that is missing or
+/// broken leaves the look as it is, and the log says why (Rust
+/// `Ui::load_theme`).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_load_theme(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, c"ui/main.theme.json".as_ptr()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `path` NUL-terminated.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_ui_load_theme(ctx: *mut PonkoCtx, target: u64, path: *const c_char) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let path = text(path)?;
+        with_ui(ctx, target, |ui| {
+            ui.load_theme(path);
+            Ok(())
+        })
+    })
+}
+
+/// Gives a node the look of a named style: one of the theme file's, or
+/// `primary` or `title`, which every theme has. An empty name takes it back
+/// (Rust `Ui::set_style`).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_set_style(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 0, c"danger".as_ptr()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `style` NUL-terminated.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_ui_set_style(
+    ctx: *mut PonkoCtx,
+    target: u64,
+    node: u64,
+    style: *const c_char,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let style = text(style)?;
+        with_ui(ctx, target, |ui| {
+            let node = existing(ui, node)?;
+            ui.set_style(node, style);
+            Ok(())
+        })
+    })
 }

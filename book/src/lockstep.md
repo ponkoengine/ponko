@@ -220,18 +220,23 @@ and the session every peer shares, with the server's:
 
 The world check covers every reflected component of every entity, and the
 engine reflects render components such as `Model` and `d3::Transform`
-(`Transform3D`). In a windowed game every peer's world holds things of its
-own: its camera, the models it draws, the terrain tiles it streams, its
-levels of detail, effects and UI. A headless server holds none. Checked
-with the world, those differ from the first check on, and a joiner is
-refused:
+(`Transform3D`). What the engine makes by itself from other state isn't
+in it: the tiles, patches and colliders of streamed ground, a water's
+surface, and effects of `play_effect`. Each peer has its own, around its own
+camera, and a joiner makes its own again.
+
+Entities that your game makes for one peer only (a marker over what this
+player picked, models a headless server doesn't draw) go the same way with
+[`World::spawn_derived`](ecs.md#derived-entities): they aren't checked or
+sent, and never take an id from the simulation's entities. Made with a plain
+`spawn`, they differ from the first check on, and a joiner is refused:
 
 ```text
 joining at tick 2 failed: the loaded state differs from the server's (desync with player 4 at tick 2: Model, Transform3D differ; ...)
 ```
 
-A game whose simulation lives in its own state (resources it hashes
-itself) says so with **`Lockstep::game_state_only()`** on every peer. The
+A game whose whole simulation lives in its own state (resources it hashes
+itself) can leave the world out altogether. It says so with **`Lockstep::game_state_only()`** on every peer. The
 checks then compare only its `StateHash` sections, and joins and resyncs
 send only its `JoinState`. A joiner's world, and a resynced player's,
 stays as it is, view entities and all; only the game's state is restored.

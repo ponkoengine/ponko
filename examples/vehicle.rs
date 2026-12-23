@@ -57,6 +57,7 @@ fn spawn_car(ctx: &mut Ctx, at: Vec3) -> Entity {
         Collider::cuboid(CAR),
         Velocity::default(),
         car,
+        CameraTarget,
     ))
 }
 // ANCHOR_END: car
@@ -153,18 +154,10 @@ fn place_wheels(ctx: &mut Ctx) {
 }
 // ANCHOR_END: wheels
 
-/// Every frame: the camera trails the car.
-fn chase(ctx: &mut Ctx) {
-    let car = ctx.world.resource::<Player>().car;
-    let Some(t) = ctx.world.get::<Transform>(car).copied() else {
-        return;
-    };
-    let back = -t.forward().with_y(0.0).normalize_or(Vec3::Z);
-    let eye = t.position + back * 9.0 + Vec3::Y * 3.5;
-    let k = (ctx.time.dt() * 4.0).min(1.0);
-    ctx.scene3d.camera.position = ctx.scene3d.camera.position.lerp(eye, k);
-    let look = Transform::at(ctx.scene3d.camera.position).looking_at(t.position + Vec3::Y);
-    ctx.scene3d.camera.rotation = look.rotation;
+/// Every frame: the mouse or the right stick looks around the car, and a
+/// second later the camera comes back behind it.
+fn look(ctx: &mut Ctx) {
+    ctx.world.resource_mut::<ThirdPersonCamera>().look_input(&ctx.input);
 }
 
 fn build_world(ctx: &mut Ctx, draw: bool) {
@@ -187,6 +180,10 @@ fn build_world(ctx: &mut Ctx, draw: bool) {
     if !draw {
         return;
     }
+    // The camera, which the engine keeps behind the `CameraTarget`.
+    let mut rig = ThirdPersonCamera::default();
+    (rig.behind, rig.distance) = (Some(Behind::vehicle()), 8.0);
+    ctx.world.insert_resource(rig);
     let look = grass(ctx);
     let tile = ctx.gfx.create_terrain_tile(&heights, SIZE, look);
     ctx.world.insert(terrain, tile);
@@ -302,10 +299,11 @@ fn main() {
         .add(Phase::BeforePhysics, drive) // sets the wheels' inputs for this tick's step
         .physics3d(vec3(0.0, -9.81, 0.0))
         .system(place_wheels)
-        .system(chase)
+        .system(look)
         // ANCHOR_END: setup
         .setup(|ctx| {
             build_world(ctx, true);
+            ctx.input.capture_mouse(true);
         })
         .run();
 }

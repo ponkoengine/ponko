@@ -159,7 +159,7 @@ macro_rules! effects_in {
                 );
                 let pool = take_pool(&mut ctx.effects.$pools, room);
                 let emitter = $d::ParticleEmitter::effect(self, seed, pool);
-                ctx.world.spawn((at, emitter, NotSaved))
+                ctx.world.spawn_derived((at, emitter, NotSaved))
             }
 
             fn turned(at: Self::At, direction: $Vec) -> Self::At {
@@ -310,8 +310,10 @@ impl Ctx {
     /// - Settings that loop play for one `duration`.
     /// - The effect isn't in saves, and its memory is used again for the
     ///   next ones.
-    /// - A run without a window has the same entities for the same time, so
-    ///   a server and its players agree on every entity.
+    /// - It is output, not part of the simulation: its entity has an id of
+    ///   its own kind ([`World::spawn_derived`](ponko_ecs::World::spawn_derived))
+    ///   and isn't in the world hash. So a player may see an effect that
+    ///   others don't, in a lockstep or rollback session too.
     ///
     /// # Panics
     /// For settings `ParticleEmitter::new` refuses.
