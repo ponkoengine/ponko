@@ -214,10 +214,8 @@ transparent and shares the other layers' frame timing.
 ```rust
 # fn sprites(ctx: &mut Ctx) -> Result<(), Error> {
 let atlas = ctx.gfx.try_load_aseprite("sprites/hero.json", false)?;
-let idle = atlas.animation("Idle", None)?;
-if let Some(frame) = idle.sprite_at(0.0) {
-    ctx.world.spawn((ponko::d2::Transform::at(vec2(120.0, 80.0)), frame, idle));
-}
+let hero = SpriteClips::aseprite(&atlas, None);
+ctx.world.spawn((ponko::d2::Transform::at(vec2(120.0, 80.0)), SpriteAnimator::new(hero, "Idle")));
 # Ok(())
 # }
 ```
@@ -232,13 +230,14 @@ if let Some(frame) = idle.sprite_at(0.0) {
 </div>
 </div>
 
-The built-in sprite animation system advances a tag using each frame's
-duration. Forward, reverse and both ping-pong directions and repeat counts
+Tags are [clips](tiles.md#characters-named-clips) like those of a sheet:
+`animator.play("Run")` changes between them. Each frame shows for as long as
+it does in Aseprite. Forward, reverse and both ping-pong directions and repeat counts
 are read from the export. Use an empty tag to loop the whole timeline.
 `atlas.sprite(0, None)` selects a static frame. A named slice's bounds,
 pivot and nine-slice center are available from `atlas.slice("Hitbox", frame)`
 in source canvas coordinates. The C API exposes `ponko_ctx_aseprite_frame`
-and `ponko_ctx_play_aseprite`. Slice metadata is available through the Rust
+and `ponko_ctx_play_sprite`. Slice metadata is available through the Rust
 atlas API.
 
 When [hot reload](#hot-reload) is on, edits to either disk file repack the

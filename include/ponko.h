@@ -11898,12 +11898,13 @@ enum PonkoStatus ponko_ctx_aseprite_frame(struct PonkoCtx *ctx,
                                           const char *layer,
                                           struct PonkoSprite *out_sprite);
 
-enum PonkoStatus ponko_ctx_play_aseprite(struct PonkoCtx *ctx,
-                                         uint64_t entity,
-                                         const char *path,
-                                         bool split_layers,
-                                         const char *tag,
-                                         const char *layer);
+enum PonkoStatus ponko_ctx_play_sprite(struct PonkoCtx *ctx,
+                                       uint64_t entity,
+                                       const char *path,
+                                       const char *layer,
+                                       const char *clip,
+                                       const char *then,
+                                       bool restart);
 
 float ponko_smooth_damp(float current, float target, float *velocity, float smooth_time, float dt);
 
