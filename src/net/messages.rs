@@ -66,6 +66,11 @@ const NETWORK_ANSWERS_PER_SECOND: u32 = 16;
 /// while every entry is in use, a new network has only the global budget.
 const NETWORK_BUDGETS: usize = 64;
 const INTERVAL: Duration = Duration::from_millis(100);
+/// Datagrams read in one poll at most: this many, and as many again for each
+/// peer. A client that sends in every one of its 60 frames has two waiting
+/// when a server polls 30 times a second; after a stall there are more.
+const READS: usize = 256;
+const READS_PER_PEER: usize = 32;
 /// Unread events from which a poll reports a backlog, and from which the
 /// queue forgets sessions that came and went unread.
 const EVENT_LIMIT: usize = 4096;
@@ -265,6 +270,13 @@ pub struct MessageStats {
     /// assert_eq!(ponko::net::MessageStats::default().bytes_received, 0);
     /// ```
     pub bytes_received: u64,
+    /// Polls that stopped before every waiting datagram was read, because
+    /// more came than its clients should send: the rest waits for the next
+    /// poll, and what the system can't keep until then is lost.
+    /// ```
+    /// assert_eq!(ponko::net::MessageStats::default().full_polls, 0);
+    /// ```
+    pub full_polls: u64,
     /// Datagrams the socket or transport refused with an error, such as an
     /// address it can't reach. Each affects only the peer it was for.
     /// ```
@@ -826,6 +838,9 @@ pub struct NetMessages {
     hosting: bool,
     max_clients: usize,
     links: BTreeMap<PeerId, Link>,
+    /// A host's clients by address, for every datagram that comes; some may
+    /// be gone already ([`peer_at`](Self::peer_at)).
+    by_addr: std::collections::HashMap<SocketAddr, PeerId>,
     next_peer: u64,
     now: Duration,
     last_poll: crate::perf::Instant,
@@ -911,6 +926,7 @@ impl NetMessages {
             hosting,
             max_clients,
             links: BTreeMap::new(),
+            by_addr: std::collections::HashMap::new(),
             next_peer: 1,
             now: Duration::ZERO,
             last_poll: crate::perf::Instant::now(),
@@ -1260,8 +1276,9 @@ impl NetMessages {
         }
         Ok(())
     }
-    /// Poll with elapsed wall time, once per game frame. Processes at most 256
-    /// incoming datagrams per call. The clock starts at the first poll. Later
+    /// Poll with elapsed wall time, once per game frame. It reads what arrived,
+    /// up to 256 datagrams and 32 for each peer
+    /// ([`MessageStats::full_polls`] counts when more waited). The clock starts at the first poll. Later
     /// gaps are bounded as in [`poll_elapsed`](Self::poll_elapsed).
     ///
     /// # Errors
@@ -1320,7 +1337,13 @@ impl NetMessages {
             *now = self.now;
         }
         let mut buf = [0u8; 1500];
-        for _ in 0..256 {
+        let mut reads = READS + READS_PER_PEER * self.links.len();
+        loop {
+            if reads == 0 {
+                self.stats.full_polls += 1;
+                break;
+            }
+            reads -= 1;
             let (addr, n) = match self.next_packet(&mut buf) {
                 Ok(Some(packet)) => packet,
                 Ok(None) => break,
@@ -1335,7 +1358,7 @@ impl NetMessages {
             self.receive(addr, &buf[..n]);
         }
         while let Some((addr, why)) = self.wire.departed() {
-            let Some(peer) = self.links.iter().find(|(_, l)| l.addr == addr).map(|(&p, _)| p) else {
+            let Some(peer) = self.peer_at(addr) else {
                 if self.hosting {
                     continue;
                 }
@@ -1352,6 +1375,11 @@ impl NetMessages {
         }
         links.retain(|_, link| !link.renet.is_disconnected());
         self.links = links;
+        if self.by_addr.len() > 2 * self.links.len() + 64 {
+            let links = &self.links;
+            self.by_addr
+                .retain(|addr, peer| links.get(peer).is_some_and(|l| l.addr == *addr));
+        }
         self.bound_unread();
         self.let_out(self.now);
         #[cfg(any(test, feature = "steam", feature = "webrtc", feature = "lobby"))]
@@ -1624,6 +1652,14 @@ impl NetMessages {
         let now = self.now;
         self.stranger_budget.as_mut().is_some_and(|b| b.take(now, addr))
     }
+    /// The peer whose datagrams come from `addr`.
+    fn peer_at(&self, addr: SocketAddr) -> Option<PeerId> {
+        if !self.hosting {
+            return self.links.iter().find(|(_, l)| l.addr == addr).map(|(&p, _)| p);
+        }
+        let peer = *self.by_addr.get(&addr)?;
+        self.links.get(&peer).filter(|l| l.addr == addr).map(|_| peer)
+    }
     fn receive(&mut self, addr: SocketAddr, data: &[u8]) {
         if data.len() < HEADER || &data[..3] != MAGIC_FAMILY {
             return;
@@ -1635,9 +1671,10 @@ impl NetMessages {
             return self.receive_other_version(addr, data[3], kind, cn);
         }
         if self.hosting && kind == HELLO && cn != 0 && sn == 0 {
-            if let Some((&peer, link)) = self.links.iter().find(|(_, l)| l.addr == addr) {
-                if link.client_nonce == cn {
-                    let mut link = self.links.remove(&peer).expect("link");
+            if let Some(peer) = self.peer_at(addr) {
+                if self.links[&peer].client_nonce == cn
+                    && let Some(mut link) = self.links.remove(&peer)
+                {
                     link.last_seen = self.now;
                     self.transmit(&link, WELCOME, &[]);
                     self.links.insert(peer, link);
@@ -1695,13 +1732,14 @@ impl NetMessages {
             }
             self.transmit(&link, WELCOME, &[]);
             self.links.insert(peer, link);
+            self.by_addr.insert(addr, peer);
             self.events.push_back(MessageEvent::Connected(peer));
             return;
         }
-        let Some((&peer, _)) = self.links.iter().find(|(_, l)| l.addr == addr && l.client_nonce == cn) else {
+        let Some(peer) = self.peer_at(addr) else { return };
+        let Some(link) = self.links.get_mut(&peer).filter(|l| l.client_nonce == cn) else {
             return;
         };
-        let link = self.links.get_mut(&peer).expect("link");
         if !self.hosting && !link.connected && kind == CHALLENGE && sn == 0 {
             // Echo the cookie at once: one extra round trip, no more.
             let Some(cookie) = data.get(HEADER..HEADER + COOKIE) else {
