@@ -186,7 +186,7 @@ fn a_v1_save_loads_with_its_entities_ids_and_components() {
 fn unsupported_save_versions_fail_usefully_and_change_nothing() {
     let mut w = reflected_world();
     let keep = w.spawn((Team(4),));
-    let before = w.save();
+    let before = w.save().unwrap();
 
     for version in [json!(0), json!(2), json!("1"), Value::Null] {
         let mut save = v1();
@@ -197,7 +197,7 @@ fn unsupported_save_versions_fail_usefully_and_change_nothing() {
             message.contains("unsupported save version") && message.contains("reads 1"),
             "version {version}: {message}"
         );
-        assert_eq!(w.save(), before, "version {version} changed the world");
+        assert_eq!(w.save().unwrap(), before, "version {version} changed the world");
     }
 
     let mut save = v1();
@@ -230,7 +230,7 @@ fn a_v1_save_survives_the_binary_format_unchanged() {
     let (mut from_json, mut from_binary) = (reflected_world(), reflected_world());
     from_json.load(&save).unwrap();
     from_binary.load(&back).unwrap();
-    assert_eq!(from_binary.save(), from_json.save());
+    assert_eq!(from_binary.save().unwrap(), from_json.save().unwrap());
 }
 
 /// The retained binary fixture, `world_v1.save`, is `world_v1.json` in the
@@ -330,7 +330,7 @@ fn write_v1_fixture() {
     w.insert_resource(Score { red: 3, blue: 7 });
     w.insert_resource(Round(12));
 
-    let text = serde_json::to_string_pretty(&w.save()).unwrap() + "\n";
+    let text = serde_json::to_string_pretty(&w.save().unwrap()).unwrap() + "\n";
     std::fs::write(out, text).unwrap();
 }
 
@@ -339,13 +339,13 @@ fn a_v1_save_resaves_with_the_same_identifier_and_entities() {
     let input = v1();
     let mut world = reflected_world();
     world.load(&input).unwrap();
-    let output = world.save();
+    let output = world.save().unwrap();
     assert_eq!(output["format"], "ponko-world");
     assert_eq!(output["version"], 1);
     assert_eq!(output["entities"], input["entities"]);
     let mut again = reflected_world();
     again.load(&output).unwrap();
-    assert_eq!(again.save(), output);
+    assert_eq!(again.save().unwrap(), output);
 }
 
 #[test]

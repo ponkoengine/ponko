@@ -227,7 +227,10 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
         assert_eq!(ponko_ctx_occlusion_culling(ctx, &mut culling), PONKO_OK);
         assert!(culling);
         assert_eq!(ponko_ctx_set_occlusion_culling(ctx, false), PONKO_OK);
-        let bad = PonkoCamera3D { near: 0.0, ..camera };
+        let bad = PonkoCamera3D {
+            near_plane: 0.0,
+            ..camera
+        };
         ids.errors.push(ponko_ctx_set_camera3d(ctx, &bad));
 
         let mut light = std::mem::zeroed::<PonkoLighting>();

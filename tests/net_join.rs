@@ -257,7 +257,7 @@ fn join_cost() {
         let _ = ponko::reflect::WorldHashParts::of(&world);
         let hash = t.elapsed();
         let t = Instant::now();
-        let save = world.save();
+        let save = world.save().unwrap();
         let saved = t.elapsed();
         let t = Instant::now();
         let mut arrangement = Vec::new();

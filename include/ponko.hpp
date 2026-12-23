@@ -1215,7 +1215,7 @@ inline animation animation_of(const sprite_sheet& s, std::uint32_t first, std::u
 inline std::uint32_t current_frame(const animation& a) {
     const float t = a.time * a.fps;
     const std::uint32_t n = t > 0 ? std::uint32_t(t) : 0;
-    return a.first + (a.looping ? n % a.frames : std::min(n, a.frames - 1));
+    return a.first + (a.looping ? n % a.frames : (std::min)(n, a.frames - 1));
 }
 /// Whether a non-looping animation has played to its end.
 inline bool finished(const animation& a) { return !a.looping && a.time * a.fps >= float(a.frames); }
@@ -2966,7 +2966,8 @@ public:
         valid();
         detail::check(ponko_resource_set_json(raw_, detail::type_name<T>().c_str(), json.c_str()));
     }
-    /// Every entity with reflected components as JSON, with its id.
+    /// Every entity with reflected components as JSON, with its id. Throws ponko::error (kind
+    /// PONKO_ERROR_JSON), naming the component and entity, if a value can't be written.
     std::string save() const {
         valid(); std::size_t len = 0;
         detail::check(ponko_world_save(raw_, nullptr, 0, &len));
@@ -3731,7 +3732,7 @@ public:
         std::size_t n = unacked(nullptr, nullptr, 0);
         std::vector<std::uint16_t> seqs(n);
         std::vector<Input> inputs(n);
-        n = std::min(n, unacked(seqs.data(), inputs.data(), n));
+        n = (std::min)(n, unacked(seqs.data(), inputs.data(), n));
         std::vector<std::pair<std::uint16_t, Input>> out;
         out.reserve(n);
         for (std::size_t i = 0; i < n; ++i) out.emplace_back(seqs[i], inputs[i]);
@@ -5007,6 +5008,12 @@ inline input default_input() { return ponko_ui_input_default(); }
 using input_ex = PonkoUiInputEx;
 /// Input with nothing happening, in the layout that can grow.
 inline input_ex default_input_ex() { input_ex i{}; i.struct_size = sizeof(input_ex); i.version = PONKO_UI_INPUT_EX_VERSION; detail::check(ponko_ui_input_ex_default(&i)); return i; }
+/// How the keyboard and gamepads drive a tree (Rust `UiNavigation`): the delay and rate of held keys, and
+/// the gamepad's confirm, cancel and menu buttons (`PonkoGamepadButton`). Change what `tree::navigation`
+/// returns, then `tree::set_navigation`.
+using navigation = PonkoUiNavigation;
+/// The engine's default navigation.
+inline navigation default_navigation() { navigation n{}; n.struct_size = sizeof(navigation); n.version = PONKO_UI_NAVIGATION_VERSION; detail::check(ponko_ui_navigation_default(&n)); return n; }
 /// An IME composition for `tree::frame` (Rust's `UiInput::preedit`,
 /// `preedit_cursor` and `composing`): a preedit string, its caret, and
 /// whether a composition went on this frame.
@@ -5361,6 +5368,11 @@ public:
     ui::theme_ex theme_ex() const { ui::theme_ex t = blank_theme_ex(); detail::check(ponko_ctx_ui_theme_ex(raw_, target_, &t)); return t; }
     /// Replaces the whole theme, tokens included.
     void set_theme(const ui::theme_ex& t) { detail::check(ponko_ctx_ui_set_theme_ex(raw_, target_, &t)); }
+
+    /// How the keyboard and gamepads drive the tree: held keys' repeat, the gamepad's buttons.
+    ui::navigation navigation() const { ui::navigation n = default_navigation(); detail::check(ponko_ctx_ui_navigation(raw_, target_, &n)); return n; }
+    /// Sets how the keyboard and gamepads drive the tree. World panels follow the screen's.
+    void set_navigation(const ui::navigation& n) { detail::check(ponko_ctx_ui_set_navigation(raw_, target_, &n)); }
 
     // Animation, on the UI clock (the frame time, running while the simulation is paused).
     /// Plays `t` on `node`: its property goes to `t.to`, replacing whatever moved it; an
@@ -7248,7 +7260,7 @@ enum class window_event_kind : std::uint32_t {
     close_requested = PONKO_WINDOW_EVENT_CLOSE_REQUESTED,            ///< The OS asked to close the window.
     file_dropped = PONKO_WINDOW_EVENT_FILE_DROPPED,                  ///< A file was dropped (`path`).
     scale_factor_changed = PONKO_WINDOW_EVENT_SCALE_FACTOR_CHANGED,  ///< The DPI scale changed (`scale_factor`).
-    suspended = PONKO_WINDOW_EVENT_SUSPENDED,                        ///< The app lost the screen (a phone's background): save now.
+    suspended = PONKO_WINDOW_EVENT_SUSPENDED,                        ///< The app lost the screen (a phone's background, a hidden web page): save now.
     resumed = PONKO_WINDOW_EVENT_RESUMED,                            ///< The app is in front again after a suspend.
     low_memory = PONKO_WINDOW_EVENT_LOW_MEMORY,                      ///< The system is short of memory: free what can be reloaded.
     back_requested = PONKO_WINDOW_EVENT_BACK_REQUESTED,              ///< Back was pressed (Android): the app leaves unless canceled.
@@ -7840,7 +7852,7 @@ public:
     std::vector<std::uint64_t> replication_clients() const {
         std::size_t n = 0; detail::check(ponko_ctx_replication_clients(raw_, nullptr, 0, &n));
         std::vector<std::uint64_t> peers(n); detail::check(ponko_ctx_replication_clients(raw_, peers.data(), peers.size(), &n));
-        peers.resize(std::min(n, peers.size())); return peers;
+        peers.resize((std::min)(n, peers.size())); return peers;
     }
     /// Server: where `peer` looks from, for interest; nullopt goes back to its own entities' positions.
     void set_viewer(std::uint64_t peer, std::optional<vec3> at) {
@@ -8516,7 +8528,7 @@ public:
         std::vector<std::string> names;
         std::size_t start = 0;
         while (start < text.size()) {
-            const std::size_t end = std::min(text.find('\n', start), text.size());
+            const std::size_t end = (std::min)(text.find('\n', start), text.size());
             names.emplace_back(text, start, end - start);
             start = end + 1;
         }
@@ -8535,7 +8547,7 @@ public:
         std::vector<std::string> names;
         std::size_t start = 0;
         while (start < text.size()) {
-            const std::size_t end = std::min(text.find('\n', start), text.size());
+            const std::size_t end = (std::min)(text.find('\n', start), text.size());
             names.emplace_back(text, start, end - start);
             start = end + 1;
         }
@@ -8555,7 +8567,7 @@ public:
         std::vector<std::string> slots;
         std::size_t start = 0;
         while (start < text.size()) {
-            const std::size_t end = std::min(text.find('\n', start), text.size());
+            const std::size_t end = (std::min)(text.find('\n', start), text.size());
             slots.emplace_back(text, start, end - start);
             start = end + 1;
         }
@@ -10152,7 +10164,7 @@ public:
         auto n = asset_handles_into(c, nullptr, 0);
         std::vector<ponko::asset_record> out(n);
         if (n) n = asset_handles_into(c, out.data(), out.size());
-        out.resize(std::min(n, out.size()));
+        out.resize((std::min)(n, out.size()));
         return out;
     }
     /// Copies the oldest handles into caller storage and returns the total count.
@@ -10348,7 +10360,7 @@ public:
     std::size_t models_drawn() const { std::size_t n = 0; detail::check(ponko_ctx_models_drawn(raw_, &n)); return n; }
     /// The 3D camera.
     ponko::camera3d camera3d() const { ponko::camera3d c{}; detail::check(ponko_ctx_camera3d(raw_, &c)); return c; }
-    /// fov_y between 0 and pi, 0 < near < far.
+    /// fov_y between 0 and pi, 0 < near_plane < far_plane.
     void set_camera3d(const ponko::camera3d& c) { detail::check(ponko_ctx_set_camera3d(raw_, &c)); }
     /// The 3D camera in its versioned form (camera3d_ex): everything camera3d() has, plus occlusion_culling
     /// and particles.
@@ -11147,6 +11159,14 @@ public:
     ponko::audio_session_category audio_session_category() const {
         std::uint32_t v = 0; detail::check(ponko_ctx_audio_session_category(raw_, &v));
         return static_cast<ponko::audio_session_category>(v);
+    }
+
+    /// Whether a browser game's sound plays on while its page is hidden (Rust `audio.set_play_while_hidden()`);
+    /// by default it pauses and goes on from the same place. Changes nothing in a native game.
+    void set_audio_play_while_hidden(bool play) { detail::check(ponko_ctx_audio_set_play_while_hidden(raw_, play)); }
+    /// Whether the sound plays on while the web page is hidden (Rust `audio.plays_while_hidden()`).
+    bool audio_plays_while_hidden() const {
+        bool v = false; detail::check(ponko_ctx_audio_plays_while_hidden(raw_, &v)); return v;
     }
 
     // Output devices and the offline mix.
@@ -12494,6 +12514,9 @@ public:
 
     /// Simulation ticks per second (default 60). Throws ponko::error for 0.
     game& fixed_hz(std::uint32_t hz) { return check(ponko_game_fixed_hz(raw_, hz)); }
+    /// How many seconds the simulation ticks of one frame may take before the ticks still due are dropped
+    /// and the game slows down (default 1/60). 0: one tick a frame at most.
+    game& max_sim_time_per_frame(double seconds) { return check(ponko_game_max_sim_time_per_frame(raw_, seconds)); }
     /// Seed of ctx::random (runs with the same seed and input repeat exactly).
     game& seed(std::uint64_t seed) { return check(ponko_game_seed(raw_, seed)); }
     /// Names the game for ctx::storage_*: its files go in the folder `app_id`
@@ -13113,7 +13136,7 @@ inline std::vector<entity> level_entities(ctx& c, entity root) {
     detail::check(ponko_level_entities(w, root, nullptr, 0, &n));
     std::vector<entity> out(n);
     detail::check(ponko_level_entities(w, root, out.data(), out.size(), &n));
-    out.resize(std::min(n, out.size()));
+    out.resize((std::min)(n, out.size()));
     return out;
 }
 /// The level object on `e`; throws if `e` is not one.
@@ -13196,7 +13219,7 @@ inline std::vector<rect> tilemap_solid_rects(ctx& c, entity map, const std::vect
     detail::check(ponko_tilemap_solid_rects(w, map, solid.data(), solid.size(), nullptr, 0, &n));
     std::vector<rect> out(n);
     detail::check(ponko_tilemap_solid_rects(w, map, solid.data(), solid.size(), out.data(), out.size(), &n));
-    out.resize(std::min(n, out.size()));
+    out.resize((std::min)(n, out.size()));
     return out;
 }
 /// Spawns fixed bodies for the cells showing one of `solid` tiles, merged
@@ -13795,7 +13818,7 @@ inline constexpr std::size_t counted_header =
     alignof(std::max_align_t);
 #endif
 inline void* counted_new(std::size_t n) {
-    if (n > std::numeric_limits<std::size_t>::max() - counted_header) throw std::bad_alloc();
+    if (n > (std::numeric_limits<std::size_t>::max)() - counted_header) throw std::bad_alloc();
     void* block = std::malloc(n + counted_header);
     if (!block) throw std::bad_alloc();
     std::memcpy(block, &n, sizeof n);

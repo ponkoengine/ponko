@@ -51,7 +51,7 @@ fn a_scene_and_the_texture_it_names_load_from_a_memory_source() {
         let mut sprite = Sprite::new(red);
         sprite.z = 2.0;
         ctx.world.spawn((Transform2D::at(vec2(4.0, 5.0)), sprite));
-        saved = serde_json::to_string(&ctx.world.save()).unwrap();
+        saved = serde_json::to_string(&ctx.world.save().unwrap()).unwrap();
     });
     let source = MemorySource::new("mem")
         .with("red.png", png(2, 2))
@@ -589,7 +589,7 @@ fn shop_scene(item: ShopItem) -> String {
     game().run_headless(0, |ctx| {
         ctx.world.reflect::<ShopItem>();
         ctx.world.spawn((item.clone(),));
-        saved = serde_json::to_string(&ctx.world.save()).unwrap();
+        saved = serde_json::to_string(&ctx.world.save().unwrap()).unwrap();
     });
     saved
 }
@@ -674,7 +674,7 @@ fn a_custom_asset_field_can_load_a_custom_decoded_asset() {
         ctx.world.spawn((Portal {
             level: "levels/two.tiles".into(),
         },));
-        scene = serde_json::to_string(&ctx.world.save()).unwrap();
+        scene = serde_json::to_string(&ctx.world.save().unwrap()).unwrap();
     });
     game().run_headless(0, |ctx| {
         // ANCHOR: scene_asset_field

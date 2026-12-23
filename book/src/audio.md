@@ -815,6 +815,27 @@ if !ctx.audio.unlocked() {
 # }
 ```
 
+Sound and music pause while the page is hidden (another tab, a minimized
+window, a locked phone) and go on from the same place when it is shown, like
+the [rest of the game](web.md#a-hidden-page). A game whose sound should go on
+in the background, such as a music player, asks for it once:
+
+```rust
+# use ponko::prelude::*;
+# fn setup(ctx: &mut Ctx) {
+ctx.audio.set_play_while_hidden(true);
+# }
+```
+
+No systems run meanwhile, so what is playing plays on, but nothing new starts:
+loop the music. (From C, `ponko_ctx_audio_set_play_while_hidden`; C++
+`ctx.set_audio_play_while_hidden(true)`.)
+
+The browser can pause a page's sound by itself, for example for a phone call.
+The engine starts it again at the player's next click, tap or key press, and
+when the page is shown; `ctx.audio.unlocked()` is `false` until then, so the
+prompt above comes back too.
+
 Some WebKit builds on Linux can report zero output channels while the
 sound device list is still being detected. The engine logs that once and
 tries stereo through the browser's default destination. If the browser

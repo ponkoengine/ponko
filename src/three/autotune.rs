@@ -767,7 +767,7 @@ mod regressions {
     fn scene_replacement_discards_the_old_scene_policy() {
         let mut ctx = Ctx::new(1.0 / 60.0, Vec2::ONE);
         ctx.scene3d.set_quality_autotune(Some(QualityAutotune::default()));
-        let save = ctx.world.save();
+        let save = ctx.world.save().unwrap();
         ctx.replace_world(&save).unwrap();
         assert!(ctx.quality_autotune_status().is_none());
     }

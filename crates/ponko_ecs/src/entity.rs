@@ -94,6 +94,11 @@ thread_local! {
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
+thread_local! {
+    /// The ids read since the running [`Entity::recording`] began.
+    static READ: std::cell::RefCell<Option<Vec<Entity>>> = const { std::cell::RefCell::new(None) };
+}
+
 /// Pops the innermost remap, also when `f` panics.
 struct PopRemap;
 impl Drop for PopRemap {
@@ -134,7 +139,30 @@ impl Entity {
     /// maps it; itself when none runs or its map doesn't name it.
     #[must_use]
     pub fn remapped(self) -> Entity {
+        READ.with(|r| {
+            if let Some(read) = r.borrow_mut().as_mut() {
+                read.push(self);
+            }
+        });
         REMAPS.with(|r| r.borrow().last().and_then(|m| m.get(&self).copied()).unwrap_or(self))
+    }
+
+    /// Runs `f`, and gives every id that was read as [`remapped`](Self::remapped)
+    /// reads one meanwhile on this thread, as written. For the engine's world
+    /// load; doesn't nest.
+    #[doc(hidden)]
+    pub fn recording<R>(f: impl FnOnce() -> R) -> (R, Vec<Entity>) {
+        /// Stops recording, also when `f` panics.
+        struct Stop;
+        impl Drop for Stop {
+            fn drop(&mut self) {
+                READ.with(|r| r.borrow_mut().take());
+            }
+        }
+        READ.with(|r| *r.borrow_mut() = Some(Vec::new()));
+        let _stop = Stop;
+        let out = f();
+        (out, READ.with(|r| r.borrow_mut().take()).unwrap_or_default())
     }
 }
 
