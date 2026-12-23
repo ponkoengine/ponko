@@ -49,7 +49,7 @@ use crate::reflect::{raw_json, short_name};
 /// let world = Game::new("events", 320, 240)
 ///     .sim_system(damage)
 ///     .sim_system(funerals)
-///     .run_headless(2, |ctx| {
+///     .run_headless_with(2, |ctx| {
 ///         ctx.world.spawn((Health(0),));
 ///         ctx.world.spawn((Health(5),));
 ///     });
@@ -143,7 +143,7 @@ impl Events {
     ///         let total: u32 = ctx.events.read::<Hit>().iter().map(|h| h.0).sum();
     ///         ctx.world.insert_resource(total);
     ///     })
-    ///     .run_headless(2, |_| {});
+    ///     .run_headless(2);
     /// assert_eq!(*world.resource::<u32>(), 7); // read once, then marked as seen
     /// ```
     pub fn send<T: Send + Sync + 'static>(&mut self, event: T) {
@@ -172,7 +172,7 @@ impl Events {
     ///         let total = ctx.world.get_resource::<u32>().copied().unwrap_or(0);
     ///         ctx.world.insert_resource(total + seen);
     ///     })
-    ///     .run_headless(4, |_| {});
+    ///     .run_headless(4);
     /// assert_eq!(*world.resource::<u32>(), 1);
     /// ```
     pub fn read<T: 'static>(&mut self) -> &[T] {
@@ -342,7 +342,7 @@ impl Events {
     /// #[derive(serde::Serialize)]
     /// struct Died { who: Entity }
     ///
-    /// Game::new("events", 320, 240).run_headless(0, |ctx| {
+    /// Game::new("events", 320, 240).run_headless_with(0, |ctx| {
     ///     ctx.events.reflect::<Died>();
     /// });
     /// ```

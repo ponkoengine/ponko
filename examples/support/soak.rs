@@ -48,7 +48,7 @@ struct Run {
 
 pub fn run(
     args: &[String],
-    game: impl FnOnce(Game) -> ConfiguredGame,
+    game: impl FnOnce(Game) -> Game,
     setup: impl FnOnce(&mut Ctx) + 'static,
     work: impl Fn(&Ctx) -> Work + 'static,
     title: &str,
@@ -62,7 +62,7 @@ pub fn run(
 
 fn run_inner(
     args: &[String],
-    game: impl FnOnce(Game) -> ConfiguredGame,
+    game: impl FnOnce(Game) -> Game,
     setup: impl FnOnce(&mut Ctx) + 'static,
     work: impl Fn(&Ctx) -> Work + 'static,
     title: &str,

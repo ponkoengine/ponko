@@ -34,7 +34,7 @@ use ponko_ecs::{Component, Entity};
 ///         ctx.world.query::<(&mut ponko::d2::Transform, &Tank)>().for_each(|(t, _)| t.position.x += 1.0);
 ///     })
 ///     .sim_system(systems::follow_attachments) // after the systems that move things
-///     .run_headless(10, |ctx| {
+///     .run_headless_with(10, |ctx| {
 ///         let tank = ctx.world.spawn((ponko::d2::Transform::at(vec2(0.0, 0.0)), Tank));
 ///         let on_top = ponko::attach::Attached::to(tank).offset(vec2(0.0, -4.0));
 ///         turret = Some(ctx.world.spawn((ponko::d2::Transform::default(), on_top)));
@@ -151,7 +151,7 @@ fn place(world: &World, a: Attached) -> Option<(Vec2, f32)> {
 /// let mut lamp = None;
 /// let world = Game::new("carts", 320, 240)
 ///     .sim_system(systems::follow_attachments)
-///     .run_headless(1, |ctx| {
+///     .run_headless_with(1, |ctx| {
 ///         let cart = ctx.world.spawn((Transform::at(vec3(10.0, 0.0, 0.0)).scaled(2.0),));
 ///         let on_top = Attached3D::to(cart).offset(Transform::at(vec3(0.0, 1.0, 0.0)));
 ///         lamp = Some(ctx.world.spawn((Transform::default(), on_top)));

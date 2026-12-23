@@ -100,5 +100,5 @@ fn play(endpoint: NetMessages, system: fn(&mut Ctx)) -> World {
         .messages(endpoint)
         .sim_system(system)
         .sim_system(|_: &mut Ctx| std::thread::sleep(Duration::from_millis(1)))
-        .run_headless(5000, |_| {})
+        .run_headless(5000)
 }

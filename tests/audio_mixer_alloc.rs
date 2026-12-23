@@ -63,7 +63,7 @@ fn fading_snapshots_and_bus_changes_allocate_nothing_per_frame() {
                 assert_eq!(ALLOCS.get(), 0, "allocations while the mix moved");
             }
         })
-        .run_headless(30, |ctx| {
+        .run_headless_with(30, |ctx| {
             ctx.audio
                 .apply_mixer_json(
                     r#"{"buses": [{"name": "master"},

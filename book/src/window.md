@@ -10,7 +10,7 @@
 > Missing: a run on Linux and Windows recorded under `check-results/` for
 > this release (#500, #528); the level is tested until it lands (#474).
 
-`Game::new("Play", 800, 600).run(...)` opens the ordinary window; nothing on this
+`Game::new("Play", 800, 600).run()` opens the ordinary window; nothing on this
 page is needed for that. When a game wants an options menu (fullscreen, a mode
 list, a custom cursor) or the clipboard, it calls `ctx.window`. Every call works
 in headless runs and in builds without the `window` feature too: there it does
@@ -106,7 +106,7 @@ screen. The engine never writes the file by itself.
 # let dir = std::env::temp_dir().join(format!("ponko-book-window-{}", std::process::id()));
 Game::new("Play", 800, 600)
 #   .data_dir(&dir)
-    .run_headless(0, |ctx| {
+    .run_headless_with(0, |ctx| {
         ctx.window.restore_settings(&ctx.storage).expect("window.json is readable");
     });
 # let _ = std::fs::remove_dir_all(dir);
@@ -129,7 +129,7 @@ Game::new("Play", 800, 600)
 #   .data_dir(&dir)
     .app_id("play")
     .restore_window_settings(true)
-    .run_headless(0, |ctx| {
+    .run_headless_with(0, |ctx| {
         // Already the saved settings here; save them again when they change.
         ctx.window.save_settings(&mut ctx.storage).expect("storage is writable");
     });

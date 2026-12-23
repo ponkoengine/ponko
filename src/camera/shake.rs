@@ -24,7 +24,7 @@ use glam::{Vec2, Vec3};
 /// use ponko::prelude::*;
 /// use ponko::camera::CameraShake;
 ///
-/// Game::new("Boom", 320, 180).run_headless(30, |ctx| {
+/// Game::new("Boom", 320, 180).run_headless_with(30, |ctx| {
 ///     let mut shake = CameraShake::default();
 ///     shake.add_trauma(0.6); // an explosion
 ///     shake.update(ctx.time.frame_dt());

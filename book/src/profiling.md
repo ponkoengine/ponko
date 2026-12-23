@@ -163,7 +163,7 @@ fn steering(ctx: &mut Ctx) {
         t.position.x += 1.0;
     });
 }
-# let (_w, report) = Game::new("t", 1, 1).sim_system(steering).profile_headless(1, 3, |_| {});
+# let (_w, report) = Game::new("t", 1, 1).sim_system(steering).profile_headless(1, 3);
 # let _ = report.scope("steering/agent").map(|s| s.allocs_per_frame);
 ```
 
@@ -404,7 +404,7 @@ and compare against it:
 
 ```rust
 # use ponko::prelude::*;
-# let (_w, report) = Game::new("t", 1, 1).profile_headless(0, 5, |_| {});
+# let (_w, report) = Game::new("t", 1, 1).profile_headless(0, 5);
 report.save("target/perf-now.json").unwrap();
 if let Ok(before) = ponko::perf::PerfReport::load("perf-baseline.json") {
     for slower in report.regressions(&before, 0.25) {

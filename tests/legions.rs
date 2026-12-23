@@ -24,7 +24,7 @@ fn fixture() -> PathBuf {
 }
 
 fn hash_of(game: Game, ticks: u64) -> (World, u64) {
-    let world = game.run_headless(ticks, |_| {});
+    let world = game.run_headless(ticks);
     let hash = world_hash(&world);
     (world, hash)
 }
@@ -90,7 +90,7 @@ fn sprites_do_not_change_the_battle() {
 fn arrows_fly_land_and_kill() {
     // One archer and one soldier, both holding, too far apart for the
     // soldier to charge: only arrows can settle it.
-    let mut world = headless(UNITS, 7).run_headless(400, |ctx| {
+    let mut world = headless(UNITS, 7).run_headless_with(400, |ctx| {
         let mut all = Vec::new();
         ctx.world.query::<(Entity, &Unit)>().for_each(|(e, _)| all.push(e));
         for e in all {
@@ -124,7 +124,7 @@ fn arrows_fly_land_and_kill() {
 
 #[test]
 fn in_a_full_battle_arrows_hit_and_both_armies_lose_units() {
-    let world = headless(UNITS, 7).run_headless(500, |_| {});
+    let world = headless(UNITS, 7).run_headless(500);
     let s = world.resource::<Score>();
     assert!(s.arrow_hits > 50, "{s:?}");
     assert!(s.fallen[0] > 50 && s.fallen[1] > 50, "{s:?}");
@@ -175,7 +175,7 @@ fn hold_keeps_the_red_army_in_place_and_rally_moves_it() {
 /// Whether `at` is open ground on the map of `seed`.
 fn nav_walkable(seed: u64, at: Vec2) -> bool {
     headless(UNITS, seed)
-        .run_headless(0, |_| {})
+        .run_headless(0)
         .resource::<Battle>()
         .nav
         .walkable(at)
@@ -183,7 +183,7 @@ fn nav_walkable(seed: u64, at: Vec2) -> bool {
 
 #[test]
 fn a_round_ends_and_the_next_begins() {
-    let world = headless(200, 9).run_headless(4000, |_| {});
+    let world = headless(200, 9).run_headless(4000);
     let s = world.resource::<Score>();
     assert!(s.round >= 2, "still round {}: {s:?}", s.round);
     assert!(s.rounds_won[0] + s.rounds_won[1] >= 1, "{s:?}");

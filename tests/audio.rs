@@ -5,7 +5,7 @@ use ponko::prelude::*;
 use ponko::scenario::InputScenario;
 
 fn in_tick(f: impl FnMut(&mut Ctx) + 'static) {
-    Game::new("audio", 1, 1).sim_system(f).run_headless(1, |_| {});
+    Game::new("audio", 1, 1).sim_system(f).run_headless(1);
 }
 
 // Decoding sound files needs the `audio` feature: without it a sound only
@@ -127,7 +127,7 @@ fn ima_adpcm(sample_rate: u32, blocks: u32, first: i16) -> Vec<u8> {
 #[test]
 fn aiff_files_load_and_play() {
     let path = temp_file("tone.aiff", &aiff(22_050, &vec![16_384; 22_050 / 4]));
-    Game::new("audio", 1, 1).run_headless(0, move |ctx| {
+    Game::new("audio", 1, 1).run_headless_with(0, move |ctx| {
         let tone = ctx.audio.load_sound(&path);
         assert!((tone.seconds() - 0.25).abs() < 0.01, "{}", tone.seconds());
         ctx.audio.open_offline(22_050);
@@ -141,7 +141,7 @@ fn aiff_files_load_and_play() {
 #[test]
 fn ima_adpcm_wav_files_load_and_play() {
     let path = temp_file("tone-adpcm.wav", &ima_adpcm(22_050, 11, 16_384));
-    Game::new("audio", 1, 1).run_headless(0, move |ctx| {
+    Game::new("audio", 1, 1).run_headless_with(0, move |ctx| {
         let tone = ctx.audio.load_sound(&path);
         assert!((tone.seconds() - 5555.0 / 22_050.0).abs() < 0.01, "{}", tone.seconds());
         ctx.audio.open_offline(22_050);
@@ -156,7 +156,7 @@ fn ima_adpcm_wav_files_load_and_play() {
 #[should_panic(expected = "is not a valid sound: it is a text file, not a sound")]
 fn files_that_are_not_sound_say_so() {
     let path = temp_file("bad.ogg", b"this is not audio");
-    Game::new("audio", 1, 1).run_headless(0, move |ctx| {
+    Game::new("audio", 1, 1).run_headless_with(0, move |ctx| {
         ctx.audio.load_sound(&path);
     });
 }
@@ -164,7 +164,7 @@ fn files_that_are_not_sound_say_so() {
 #[test]
 #[should_panic(expected = "not found in assets/")]
 fn missing_sounds_say_where_they_looked() {
-    Game::new("audio", 1, 1).run_headless(0, |ctx| {
+    Game::new("audio", 1, 1).run_headless_with(0, |ctx| {
         ctx.audio.load_sound("no-such-sound.ogg");
     });
 }

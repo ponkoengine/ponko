@@ -887,7 +887,7 @@ impl Graphics {
     /// ```
     /// # use ponko::prelude::*;
     /// use ponko::render::{InstanceBatchOptions, InstancePath, MaterialDesc, MeshData, PathMotion};
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let mat = ctx.gfx.create_material(MaterialDesc::default());
     ///     let car = ctx.gfx.create_mesh(&MeshData::cube(1.0), mat);
     ///     let ring = InstancePath::polyline(vec![
@@ -954,7 +954,7 @@ impl Graphics {
     /// ```
     /// # use ponko::prelude::*;
     /// use ponko::render::{InstanceBatchOptions, InstanceLevel, InstancePath, MaterialDesc, MeshData, PathMotion};
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let mat = ctx.gfx.create_material(MaterialDesc::default());
     ///     let detailed = ctx.gfx.create_mesh(&MeshData::sphere(1.0, 32), mat);
     ///     let cheap = ctx.gfx.create_mesh(&MeshData::cube(2.0), mat);
@@ -996,7 +996,7 @@ impl Graphics {
     /// ```
     /// # use ponko::prelude::*;
     /// # use ponko::render::{InstanceBatchOptions, InstancePath, MaterialDesc, MeshData, PathMotion};
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     /// #   let mat = ctx.gfx.create_material(MaterialDesc::default());
     /// #   let boat = ctx.gfx.create_mesh(&MeshData::cube(1.0), mat);
     ///     let lane = InstancePath::polyline(vec![Vec3::ZERO, vec3(50.0, 0.0, 0.0)]);
@@ -1044,7 +1044,7 @@ impl Graphics {
     /// ```
     /// # use ponko::prelude::*;
     /// # use ponko::render::{InstanceBatchOptions, InstancePath, MaterialDesc, MeshData, PathEnd, PathMotion};
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     /// #   let mat = ctx.gfx.create_material(MaterialDesc::default());
     /// #   let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), mat);
     ///     let road = InstancePath::polyline(vec![Vec3::ZERO, vec3(200.0, 0.0, 0.0)]);
@@ -1166,7 +1166,7 @@ impl Graphics {
     /// ```
     /// # use ponko::prelude::*;
     /// # use ponko::render::{InstanceBatchOptions, InstancePath, MaterialDesc, MeshData, PathMotion};
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     /// #   let mat = ctx.gfx.create_material(MaterialDesc::default());
     /// #   let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), mat);
     /// #   let road = InstancePath::polyline(vec![Vec3::ZERO, vec3(200.0, 0.0, 0.0)]);

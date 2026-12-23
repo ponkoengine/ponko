@@ -119,7 +119,7 @@ fn measure(game: Game, setup: impl FnOnce(&mut Ctx) + 'static) -> Measured {
             drop(out);
             last = Some(thread_alloc_counts().count);
         })
-        .run_headless(400, move |ctx| {
+        .run_headless_with(400, move |ctx| {
             ctx.world.track_changes::<Pos>();
             for i in 0..1000 {
                 ctx.world.spawn((Pos(i as f32),));

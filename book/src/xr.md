@@ -47,7 +47,7 @@ fn place_eyes(ctx: &mut Ctx, head: Vec3, rotation: Quat, ipd: f32) {
     ctx.scene3d.views.clear();
     ctx.scene3d.views.push(d3::View::new(right_eye));
 }
-# Game::new("Stereo", 1920, 1080).run_headless(1, |ctx| {
+# Game::new("Stereo", 1920, 1080).run_headless_with(1, |ctx| {
 #     place_eyes(ctx, vec3(0.0, 1.7, 4.0), Quat::IDENTITY, 0.063);
 #     assert_eq!(ctx.scene3d.views.len(), 1);
 # });

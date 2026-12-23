@@ -60,7 +60,7 @@ fn commands_are_not_visible_inside_the_recording_system() {
             let n = markers(ctx);
             log(ctx, format!("next {n} pending={}", ctx.commands.len()));
         })
-        .run_headless(1, setup);
+        .run_headless_with(1, setup);
     assert_eq!(lines(&world), ["recorder 0->0 pending=1", "next 1 pending=0"]);
 }
 
@@ -82,7 +82,7 @@ fn every_system_boundary_is_a_barrier_across_all_fixed_phases() {
         .add(Phase::BeforePhysics, spawn_and_count("before"))
         .add(Phase::Input, spawn_and_count("input"))
         .add(Phase::Input, spawn_and_count("input2"))
-        .run_headless(1, setup);
+        .run_headless_with(1, setup);
     assert_eq!(
         lines(&world),
         [
@@ -104,7 +104,7 @@ fn commands_from_setup_apply_before_the_first_tick() {
             let n = markers(ctx);
             log(ctx, format!("tick {} sees {n}", ctx.time.sim_tick()));
         })
-        .run_headless(1, |ctx| {
+        .run_headless_with(1, |ctx| {
             setup(ctx);
             ctx.commands.spawn((Marker(1),));
             ctx.commands.spawn((Marker(2),));
@@ -138,7 +138,7 @@ fn commands_apply_in_recorded_order() {
                 world.insert_resource(order);
             });
         })
-        .run_headless(1, setup);
+        .run_headless_with(1, setup);
     let mut rows: Vec<(u32, Option<u8>, Option<u16>)> =
         (world.query::<(&Marker, Option<&Small>, Option<&Wide>)>().iter())
             .map(|(m, a, b)| (m.0, a.map(|a| a.0), b.map(|b| b.0)))
@@ -164,7 +164,7 @@ fn systems_skipped_by_every_neither_run_nor_flush_anything() {
             let n = markers(ctx);
             log(ctx, format!("{}:{n}", ctx.time.sim_tick()));
         })
-        .run_headless(6, setup);
+        .run_headless_with(6, setup);
     assert_eq!(lines(&world), ["0:1", "1:1", "2:1", "3:2", "4:2", "5:2"]);
 }
 
@@ -185,7 +185,7 @@ fn events_and_commands_from_one_system_are_visible_together_to_later_systems() {
             let n = markers(ctx);
             log(ctx, format!("tick {} events={events} markers={n}", ctx.time.sim_tick()));
         })
-        .run_headless(2, setup);
+        .run_headless_with(2, setup);
     assert_eq!(
         lines(&world),
         ["tick 0 events=1 markers=1", "tick 1 events=1 markers=2"]
@@ -208,7 +208,7 @@ fn an_event_about_a_despawn_command_arrives_after_the_despawn() {
                 log(ctx, format!("died alive={alive}"));
             }
         })
-        .run_headless(2, |ctx| {
+        .run_headless_with(2, |ctx| {
             setup(ctx);
             ctx.world.spawn((Marker(0),));
         });
@@ -226,7 +226,7 @@ fn readers_in_earlier_phases_see_later_phase_events_next_tick() {
             let got: Vec<u32> = ctx.events.read::<Marker>().iter().map(|m| m.0).collect();
             log(ctx, format!("tick {} read {got:?}", ctx.time.sim_tick()));
         })
-        .run_headless(3, setup);
+        .run_headless_with(3, setup);
     assert_eq!(lines(&world), ["tick 0 read []", "tick 1 read [0]", "tick 2 read [1]"]);
 }
 
@@ -239,7 +239,7 @@ fn a_sender_reading_its_own_type_sees_its_own_events_once() {
             let got: Vec<u32> = ctx.events.read::<Marker>().iter().map(|m| m.0).collect();
             log(ctx, format!("{got:?}"));
         })
-        .run_headless(3, setup);
+        .run_headless_with(3, setup);
     assert_eq!(lines(&world), ["[0]", "[1]", "[2]"]);
 }
 
@@ -262,7 +262,7 @@ fn events_stay_readable_for_the_slowest_every_interval() {
             })
             .every(4),
         )
-        .run_headless(12, setup);
+        .run_headless_with(12, setup);
     let slow: Vec<u32> = lines(&world)
         .iter()
         .filter_map(|l| l.strip_prefix("slow "))
@@ -294,7 +294,7 @@ fn headless_events_expire_two_ticks_after_they_were_sent() {
             let kept = ctx.events.peek::<Marker>().len();
             log(ctx, format!("{}:{kept}", ctx.time.sim_tick()));
         })
-        .run_headless(4, setup);
+        .run_headless_with(4, setup);
     assert_eq!(lines(&world), ["0:1", "1:1", "2:0", "3:0"]);
 }
 
@@ -336,7 +336,7 @@ fn ctx_systems_keep_a_barrier_after_each_with_the_scheduler_on() {
                 let (n, pings) = (markers(ctx), ctx.events.read::<Ping>().len());
                 log(ctx, format!("next {n} pings={pings}"));
             })
-            .run_headless(2, setup);
+            .run_headless_with(2, setup);
         assert_eq!(
             lines(&world),
             ["recorder 0->0", "next 1 pings=1", "recorder 1->1", "next 2 pings=1"],
@@ -389,7 +389,7 @@ fn a_batch_is_one_barrier_between_the_ctx_systems_around_it() {
                 let pings: Vec<u32> = ctx.events.read::<Ping>().iter().map(|p| p.0).collect();
                 log(ctx, format!("after sees {n} pings={pings:?}"));
             })
-            .run_headless(2, setup);
+            .run_headless_with(2, setup);
         assert_eq!(
             lines(&world),
             [

@@ -28,7 +28,7 @@ use crate::texture::Texture;
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let mirror = ctx.gfx.create_render_target(256, 128);
 ///     ctx.scene3d.passes.target_cameras.push(ponko::render::TargetCamera::new(ctx.scene3d.camera, mirror));
 ///     // A material shows it as a texture.
@@ -67,7 +67,7 @@ impl RenderTarget {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let screen = ctx.gfx.create_render_target(64, 32);
     ///     let monitor = ponko::render::MaterialDesc::color(Color::BLACK).with_emissive_map(screen.texture());
     ///     assert_eq!(monitor.emissive_map, Some(screen.texture()));
@@ -97,7 +97,7 @@ impl RenderTarget {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let target = ctx.gfx.create_render_target(64, 32);
     ///     assert_eq!(target.size(), vec2(64.0, 32.0));
     /// });
@@ -253,7 +253,7 @@ impl TargetCamera {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("Lake", 640, 360).run_headless(0, |ctx| {
+    /// Game::new("Lake", 640, 360).run_headless_with(0, |ctx| {
     ///     let reflection = ctx.gfx.create_render_target(320, 180);
     ///     let material = ctx.gfx.default_material();
     ///     let fine = ctx.gfx.create_mesh(&ponko::render::MeshData::cube(1.0), material);
@@ -276,7 +276,7 @@ impl TargetCamera {
     /// ```
     /// # use ponko::prelude::*;
     /// use ponko::camera::RenderLayers;
-    /// Game::new("Lake", 640, 360).run_headless(0, |ctx| {
+    /// Game::new("Lake", 640, 360).run_headless_with(0, |ctx| {
     ///     let reflection = ctx.gfx.create_render_target(320, 180);
     ///     // Plants on layer 3 show in the mirror out to 500 units.
     ///     let camera = ponko::render::TargetCamera::new(ctx.scene3d.camera, reflection)
@@ -296,7 +296,7 @@ impl TargetCamera {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("Lake", 640, 360).run_headless(0, |ctx| {
+    /// Game::new("Lake", 640, 360).run_headless_with(0, |ctx| {
     ///     let reflection = ctx.gfx.create_render_target(320, 180);
     ///     let surface_in_view = false;
     ///     let camera = ponko::render::TargetCamera::new(ctx.scene3d.camera, reflection)
@@ -316,7 +316,7 @@ impl TargetCamera {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("Mirror", 640, 360).run_headless(0, |ctx| {
+    /// Game::new("Mirror", 640, 360).run_headless_with(0, |ctx| {
     ///     let mirror = ctx.gfx.create_render_target(256, 256);
     ///     // Only the bathroom shows in its mirror, not the rooms behind the wall.
     ///     let camera = ponko::render::TargetCamera::new(ctx.scene3d.camera, mirror)
@@ -337,7 +337,7 @@ impl TargetCamera {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("Lake", 640, 360).run_headless(0, |ctx| {
+    /// Game::new("Lake", 640, 360).run_headless_with(0, |ctx| {
     ///     let reflection = ctx.gfx.create_render_target(320, 180);
     ///     // The water fills the lower third of the screen.
     ///     let camera = ponko::render::TargetCamera::new(ctx.scene3d.camera, reflection)
@@ -358,7 +358,7 @@ impl TargetCamera {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("Icons", 640, 360).run_headless(0, |ctx| {
+    /// Game::new("Icons", 640, 360).run_headless_with(0, |ctx| {
     ///     let icon = ctx.gfx.create_render_target(64, 64);
     ///     // An item icon: the model on a see-through background.
     ///     let camera = ponko::render::TargetCamera::new(ctx.scene3d.camera, icon).with_clear(Color::TRANSPARENT);
@@ -420,7 +420,7 @@ impl TargetCamera {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("Monitor", 640, 360).run_headless(0, |ctx| {
+    /// Game::new("Monitor", 640, 360).run_headless_with(0, |ctx| {
     ///     let target = ctx.gfx.create_render_target(256, 256);
     ///     // A security camera that shows the room and the debug drawing, not the smoke.
     ///     let camera = ponko::render::TargetCamera::new(ctx.scene3d.camera, target)
@@ -443,7 +443,7 @@ impl TargetCamera {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("lake", 640, 360).run_headless(0, |ctx| {
+    /// Game::new("lake", 640, 360).run_headless_with(0, |ctx| {
     ///     let reflection = ctx.gfx.create_render_target(640, 360);
     ///     ctx.scene3d.camera.position = vec3(0.0, 5.0, 0.0);
     ///     let mirrored = ponko::render::TargetCamera::reflection(ctx.scene3d.camera, reflection, 1.0);
@@ -538,7 +538,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let err = ctx.gfx.try_create_render_target(0, 64).unwrap_err();
     ///     assert_eq!(err.kind(), ErrorKind::Invalid);
     /// });
@@ -563,7 +563,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("Mirror", 640, 360).run_headless(0, |ctx| {
+    /// Game::new("Mirror", 640, 360).run_headless_with(0, |ctx| {
     ///     let mirror = ctx.gfx.create_mipmapped_render_target(512, 512);
     ///     ctx.scene3d.passes.target_cameras.push(ponko::render::TargetCamera::new(ctx.scene3d.camera, mirror));
     ///     let glass = ctx.gfx.create_material(ponko::render::MaterialDesc::default().with_texture(mirror.texture()));
@@ -589,7 +589,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let err = ctx.gfx.try_create_mipmapped_render_target(64, 0).unwrap_err();
     ///     assert_eq!(err.kind(), ErrorKind::Invalid);
     /// });
@@ -652,7 +652,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let target = ctx.gfx.create_render_target(64, 64);
     ///     assert!(ctx.gfx.is_render_target(target.texture()));
     ///     let image = ctx.gfx.create_texture(1, 1, &[255; 4]);

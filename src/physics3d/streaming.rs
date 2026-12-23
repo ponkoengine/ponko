@@ -19,7 +19,7 @@ use ponko_ecs::{Component, Entity, World};
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// Game::new("t", 1, 1).physics3d(Vec3::ZERO).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).physics3d(Vec3::ZERO).run_headless_with(0, |ctx| {
 ///     let job = ponko::streaming::Job::spawn(|| ponko::d3::CollisionMeshData::heightfield(&[0.0; 33 * 33], 64.0));
 ///     let ground = ctx.physics3d.add_mesh(&job.wait());
 ///     assert!(ctx.physics3d.is_live(ground));
@@ -54,7 +54,7 @@ impl CollisionMeshData {
     /// ```
     /// use ponko::d3::{Collider, CollisionMeshData, Shape, Transform};
     /// use ponko::prelude::*;
-    /// Game::new("compound", 1, 1).physics3d(Vec3::ZERO).run_headless(1, |ctx| {
+    /// Game::new("compound", 1, 1).physics3d(Vec3::ZERO).run_headless_with(1, |ctx| {
     ///     let parts = [
     ///         (Vec3::NEG_X, Quat::IDENTITY, Shape::Sphere { radius: 0.5 }),
     ///         (Vec3::X, Quat::IDENTITY, Shape::Cuboid { size: Vec3::ONE }),
@@ -213,7 +213,7 @@ impl CollisionMeshData {
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// Game::new("t", 1, 1).physics3d(vec3(0.0, -9.81, 0.0)).run_headless(1, |ctx| {
+/// Game::new("t", 1, 1).physics3d(vec3(0.0, -9.81, 0.0)).run_headless_with(1, |ctx| {
 ///     let heights = [0.0; 33 * 33];
 ///     let ground = ctx.gfx.default_material();
 ///     let tile = ctx.gfx.create_terrain_tile(&heights, 64.0, ground);
@@ -296,7 +296,7 @@ impl Physics3D {
     /// fn heights() -> Vec<f32> {
     ///     vec![0.0; 33 * 33]
     /// }
-    /// Game::new("t", 1, 1).data_dir(&dir).physics3d(vec3(0.0, -9.81, 0.0)).run_headless(1, |ctx| {
+    /// Game::new("t", 1, 1).data_dir(&dir).physics3d(vec3(0.0, -9.81, 0.0)).run_headless_with(1, |ctx| {
     ///     ctx.physics3d.set_terrain_rebuild(|_world, _tile| Some(CollisionMeshData::heightfield(&heights(), 64.0)));
     ///     let ground = ctx.physics3d.heightfield(&heights(), 64.0);
     ///     ctx.world.spawn((Transform::default(), TerrainCollider::new(ground)));
@@ -466,7 +466,7 @@ impl Physics3D {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).physics3d(vec3(0.0, -9.81, 0.0)).run_headless(1, |ctx| {
+    /// Game::new("t", 1, 1).physics3d(vec3(0.0, -9.81, 0.0)).run_headless_with(1, |ctx| {
     ///     ctx.physics3d.stream_colliders(Some(16));
     ///     ctx.world.spawn((ponko::d3::Transform::default(), ponko::d3::Character::new(1.0, 0.3), ponko::d3::ColliderFocus::new(150.0, 200.0)));
     /// });

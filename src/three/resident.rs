@@ -33,7 +33,7 @@ impl crate::gfx::Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.gfx.set_residency_budget(ponko::streaming::ResidencyKind::Mesh, Some(256 << 20));
     ///     let house = ctx.gfx.resident_mesh("models/house.glb");
     ///     ctx.world.spawn((ponko::d3::Transform::default(), ponko::render::Model::new(house))); // kept while shown
@@ -95,7 +95,7 @@ impl crate::gfx::Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let hat = ctx.gfx.try_resident_mesh("models/hat.glb");
     ///     assert_eq!(hat.unwrap_err().kind(), ErrorKind::NotFound);
     ///     assert!(!ctx.gfx.is_resident(ponko::streaming::ResidencyKind::Mesh, "models/hat.glb"));

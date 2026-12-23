@@ -231,7 +231,7 @@ fn orbit(ctx: &mut Ctx) {
     }
 }
 
-pub fn game() -> ConfiguredGame {
+pub fn game() -> Game {
     Game::new("Ponko: crowd", 1280, 720)
         .sim_system(sections)
         .system(orbit)

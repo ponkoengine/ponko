@@ -28,7 +28,7 @@ fn follow_2d_at(hz: u32) -> Vec2 {
             follow.update(&mut ctx.camera, hero, ctx.time.frame_dt());
             *seen.borrow_mut() = ctx.camera.center();
         })
-        .run_headless(u64::from(hz) + 1, |_| {});
+        .run_headless(u64::from(hz) + 1);
     out.take()
 }
 
@@ -46,7 +46,7 @@ fn the_2d_follow_camera_is_where_it_was_at_30_60_and_144_hz() {
 
 #[test]
 fn pixel_perfect_follows_the_window_size() {
-    Game::new("retro", 1366, 768).run_headless(1, |ctx| {
+    Game::new("retro", 1366, 768).run_headless_with(1, |ctx| {
         let pixels = PixelPerfect::new(320.0, 180.0);
         ctx.camera.look_at(vec2(160.3, 90.7));
         pixels.apply(&mut ctx.camera);
@@ -83,7 +83,7 @@ fn a_shaken_camera_returns_to_rest_when_the_trauma_is_gone() {
                 assert!(moved > 1.0, "it shook first");
             }
         })
-        .run_headless(80, |_| {});
+        .run_headless(80);
 }
 
 #[test]
@@ -137,7 +137,7 @@ fn a_follow_camera_resource_follows_the_camera_target_with_no_camera_system() {
                 .position;
             seen.borrow_mut().push((hero, ctx.camera.center()));
         })
-        .run_headless(30, |ctx| {
+        .run_headless_with(30, |ctx| {
             ctx.world.insert_resource(FollowCamera::default().with_smooth_time(0.0));
             ctx.world
                 .spawn((d2::Transform::at(vec2(100.0, 50.0)), Runner, CameraTarget));
@@ -182,7 +182,7 @@ fn a_new_camera_target_is_cut_to_and_no_target_leaves_the_camera_alone() {
                 .map(|(t, _)| t.position);
             seen.borrow_mut().push((hero, ctx.camera.center()));
         })
-        .run_headless(40, |ctx| {
+        .run_headless_with(40, |ctx| {
             ctx.world.insert_resource(FollowCamera::default().with_smooth_time(0.5));
             ctx.world
                 .spawn((d2::Transform::at(vec2(100.0, 50.0)), Runner, CameraTarget));
@@ -207,7 +207,7 @@ fn a_new_camera_target_is_cut_to_and_no_target_leaves_the_camera_alone() {
 
 #[test]
 fn the_follow_camera_keeps_a_pixel_perfect_grid() {
-    Game::new("retro", 1280, 720).run_headless(1, |ctx| {
+    Game::new("retro", 1280, 720).run_headless_with(1, |ctx| {
         let mut follow = FollowCamera::default()
             .with_smooth_time(0.2)
             .with_pixel_perfect(PixelPerfect::new(320.0, 180.0))
@@ -257,7 +257,7 @@ mod three {
                 orbit.update(&mut other, dt);
                 *seen.borrow_mut() = (chase.0 + other.position, chase.1);
             })
-            .run_headless(u64::from(hz / 2) + 1, |_| {});
+            .run_headless(u64::from(hz / 2) + 1);
         out.take()
     }
 
@@ -272,7 +272,7 @@ mod three {
 
     #[test]
     fn world_and_screen_points_convert_both_ways_on_the_game_camera() {
-        Game::new("pick", 1280, 720).run_headless(1, |ctx| {
+        Game::new("pick", 1280, 720).run_headless_with(1, |ctx| {
             let cam = &mut ctx.scene3d.camera;
             cam.position = vec3(4.0, 8.0, 12.0);
             cam.look_at(Vec3::ZERO);
@@ -297,7 +297,7 @@ mod three {
         let mut rig = ThirdPersonCamera::default();
         rig.pitch = 0.0;
         rig.follow_smoothing = 0.0;
-        Game::new("room", 800, 600).run_headless(0, move |ctx| {
+        Game::new("room", 800, 600).run_headless_with(0, move |ctx| {
             let camera = &mut ctx.scene3d.camera;
             for _ in 0..240 {
                 rig.update_with(camera, Vec3::ZERO, 1.0 / 60.0, |from, dir, max| {
@@ -355,7 +355,7 @@ mod three {
                     }
                 }
             })
-            .run_headless(120, |ctx| {
+            .run_headless_with(120, |ctx| {
                 ctx.world.spawn((Transform::default(), Character::new(1.8, 0.35)));
                 // A wall whose near face is 2 units behind the hero's head.
                 let wall = Transform::at(vec3(0.0, 1.5, 2.5));
@@ -389,7 +389,7 @@ mod three {
                 fresh.update(&mut expected, at, 0.0);
                 *out.borrow_mut() = Some((ctx.scene3d.camera, expected));
             })
-            .run_headless(3, move |ctx| {
+            .run_headless_with(3, move |ctx| {
                 ctx.world.insert_resource(rig);
                 ctx.world.spawn((Transform::at(at), CameraTarget));
             });
@@ -410,7 +410,7 @@ mod three {
             .add(Phase::Late, move |ctx: &mut Ctx| {
                 *out.borrow_mut() = Some(ctx.scene3d.camera)
             })
-            .run_headless(2, move |ctx| {
+            .run_headless_with(2, move |ctx| {
                 let mut eyes = FirstPersonCamera::default();
                 eyes.yaw = 0.5;
                 ctx.world.insert_resource(eyes);
@@ -443,7 +443,7 @@ mod three {
             .add(Phase::Late, move |ctx: &mut Ctx| {
                 *out.borrow_mut() = Some(ctx.scene3d.camera.position)
             })
-            .run_headless(10, move |ctx| {
+            .run_headless_with(10, move |ctx| {
                 ctx.world.insert_resource(rig);
                 // The character's own capsule is around the pivot: not a wall.
                 ctx.world

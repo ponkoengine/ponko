@@ -35,7 +35,7 @@ fn data_dir(name: &str) -> PathBuf {
 /// saving and loading included, so it is an average over play, not a
 /// steady state; `worst` is the busiest frame (a level loading).
 fn walk_through(game: Game, ticks: u64, setup: impl FnOnce(&mut Ctx) + 'static) -> PerfReport {
-    let (_world, report) = game.headless_frames(true).profile_headless(60, ticks, setup);
+    let (_world, report) = game.headless_frames(true).profile_headless_with(60, ticks, setup);
     report
 }
 
@@ -76,7 +76,7 @@ fn skinned_3d() -> PerfReport {
             .for_each(|a| a.set_float(warden_anim::SPEED, 3.0));
     }
     let game = Game::new("skinned", 800, 600).system(walk).headless_frames(true);
-    let (_world, report) = game.profile_headless(120, 240, |ctx| {
+    let (_world, report) = game.profile_headless_with(120, 240, |ctx| {
         let skeleton = ctx.gfx.load_skeleton(WARDEN);
         let graph = warden_graph(&skeleton, &mut |name| ctx.gfx.load_clip(WARDEN, name));
         let mesh = ctx.gfx.load_mesh(WARDEN);

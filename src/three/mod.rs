@@ -407,7 +407,7 @@ impl Mesh {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let material = ctx.gfx.default_material();
     ///     let bush = ctx.gfx.create_mesh(&ponko::render::MeshData::cube(1.0), material);
     ///     ctx.world.spawn((ponko::d3::Transform::default(), ponko::render::Model::new(ponko::render::Mesh::NONE)));
@@ -925,7 +925,7 @@ impl MaterialDesc {
 /// ```
 /// use ponko::{d3::Transform, prelude::*, render::MeshData};
 ///
-/// Game::new("Models", 800, 600).run_headless(0, |ctx| {
+/// Game::new("Models", 800, 600).run_headless_with(0, |ctx| {
 ///     let white = ctx.gfx.default_material();
 ///     let cube = ctx.gfx.create_mesh(&MeshData::cube(1.0), white);
 ///     let red = ctx.world.spawn((Transform::default(), Model::new(cube).with_color(Color::RED)));
@@ -994,7 +994,7 @@ pub struct ShadowMesh(pub Option<Mesh>);
 /// ```
 /// # use ponko::prelude::*;
 /// # use ponko::render::{MaterialDesc, MeshData, Model, ModelEmissive};
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let bulb = MaterialDesc::default().with_emissive(Color::rgb(1.0, 0.9, 0.6));
 ///     let bulb_material = ctx.gfx.create_material(bulb);
 ///     let lamp = ctx.gfx.create_mesh(&MeshData::cube(0.3), bulb_material);
@@ -1052,7 +1052,7 @@ impl ModelEmissive {
 /// ```
 /// # use ponko::prelude::*;
 /// # use ponko::render::{MaterialDesc, MeshData, Model, ModelFade};
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let material = ctx.gfx.create_material(MaterialDesc::default());
 ///     let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
 ///     let old = ctx.world.spawn((ponko::d3::Transform::default(), Model::new(mesh)));
@@ -1233,7 +1233,7 @@ impl Model {
     /// ```
     /// use ponko::{prelude::*, render::MeshData};
     ///
-    /// Game::new("Models", 800, 600).run_headless(0, |ctx| {
+    /// Game::new("Models", 800, 600).run_headless_with(0, |ctx| {
     ///     let material = ctx.gfx.default_material();
     ///     let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
     ///     let model = Model::new(mesh);
@@ -1317,7 +1317,7 @@ pub struct Camera3D {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("Debug map", 640, 360).run_headless(0, |ctx| {
+    /// Game::new("Debug map", 640, 360).run_headless_with(0, |ctx| {
     ///     // A top-down map that shows the debug drawing without the smoke.
     ///     let map = ctx.gfx.create_render_target(256, 256);
     ///     let mut camera = ctx.scene3d.camera;
@@ -1390,7 +1390,7 @@ impl Camera3D {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("Race", 800, 600).run_headless(1, |ctx| {
+    /// Game::new("Race", 800, 600).run_headless_with(1, |ctx| {
     ///     assert_eq!(ctx.scene3d.camera.screen_rect(), Rect::new(0.0, 0.0, 800.0, 600.0));
     /// });
     /// ```

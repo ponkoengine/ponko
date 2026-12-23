@@ -55,7 +55,7 @@
 //!     }
 //! }
 //!
-//! Game::new("ui", 320, 240).sim_system(menu).run_headless(1, |ctx| {
+//! Game::new("ui", 320, 240).sim_system(menu).run_headless_with(1, |ctx| {
 //!     let click = ctx.audio.create(8000, &[0.0; 80]);
 //!     ctx.world.insert_resource(click);
 //!     let start = ctx.ui.add(ponko::ui::UiWidget::Button, ponko::ui::UiLayout::auto());

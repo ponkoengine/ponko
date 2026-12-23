@@ -66,7 +66,7 @@
 //! use ponko::prelude::*;
 //! use ponko::d2::{Occluder, PointLight};
 //!
-//! Game::new("Cave", 320, 240).run_headless(1, |ctx| {
+//! Game::new("Cave", 320, 240).run_headless_with(1, |ctx| {
 //!     ctx.gfx.set_ambient_light2d(Some(Color::rgb(0.1, 0.1, 0.15)));
 //!     ctx.world.spawn((
 //!         ponko::d2::Transform::at(vec2(160.0, 120.0)),

@@ -117,7 +117,7 @@ pub fn update_particles(ctx: &mut Ctx) {
 /// use ponko::d2::FollowCamera;
 ///
 /// let mut game = Game::new("Follow", 640, 360).headless_frames(true);
-/// game.run_headless(2, |ctx| {
+/// game.run_headless_with(2, |ctx| {
 ///     ctx.world.insert_resource(FollowCamera::default().with_smooth_time(0.0));
 ///     ctx.world.spawn((d2::Transform::at(vec2(900.0, 40.0)), CameraTarget));
 /// });
@@ -159,7 +159,7 @@ pub fn rebuild_spatial_grid(ctx: &mut Ctx) {
 /// ```no_run
 /// # use ponko::prelude::*;
 /// // Animations driven by your own clock instead:
-/// Game::new("t", 800, 600).remove(Systems::ANIMATE_SPRITES).run(|_| {});
+/// Game::new("t", 800, 600).remove(Systems::ANIMATE_SPRITES).run();
 /// ```
 pub fn animate_sprites(ctx: &mut Ctx) {
     crate::sheet::animate_sprites(ctx);
@@ -171,7 +171,7 @@ pub fn animate_sprites(ctx: &mut Ctx) {
 ///
 /// ```no_run
 /// # use ponko::prelude::*;
-/// Game::new("No maps here", 800, 600).remove(Systems::DRAW_TILEMAPS).run(|_| {});
+/// Game::new("No maps here", 800, 600).remove(Systems::DRAW_TILEMAPS).run();
 /// ```
 pub fn draw_tilemaps(ctx: &mut Ctx) {
     crate::tilemap::draw_tilemaps(ctx);

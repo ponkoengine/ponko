@@ -259,7 +259,7 @@ fn temp_file(name: &str, text: &str) -> PathBuf {
 
 #[test]
 fn try_load_strings_reports_a_missing_file_and_load_strings_adds_the_resource() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets.add_source(
             MemorySource::new("built-in")
                 .with("lang/en.json", EN)
@@ -291,7 +291,7 @@ fn run_reloading(path: &Path, edit: impl Fn() + 'static) -> Vec<String> {
                 common::reload::edit(&path, &edit);
             }
         })
-        .run_headless(5, move |ctx| ctx.assets.load_strings(&mut ctx.world, &name));
+        .run_headless_with(5, move |ctx| ctx.assets.load_strings(&mut ctx.world, &name));
     seen.lock().unwrap().clone()
 }
 
@@ -323,7 +323,7 @@ fn keyed_labels_follow_the_language_from_the_next_frame() {
                 ctx.world.resource_mut::<Strings>().set_language("ar");
             }
         })
-        .run_headless(3, |ctx| {
+        .run_headless_with(3, |ctx| {
             ctx.world.insert_resource(tables());
             let root = ctx.ui.root().id();
             let label = ctx.ui.label(root, "").name("coins").id();
@@ -339,7 +339,7 @@ fn keyed_labels_follow_the_language_from_the_next_frame() {
 fn a_keyed_node_uses_the_languages_font_and_its_own_without_one() {
     let mut strings = tables();
     let mut other = None;
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         other = Some(ctx.gfx.load_font("fonts/NotoSansArabic-Subset.ttf"));
     });
     let other = other.unwrap();
@@ -390,7 +390,7 @@ fn a_tables_font_file_is_loaded_for_its_language_with_the_built_in_font_behind_i
                 ));
             }
         })
-        .run_headless(3, move |ctx| {
+        .run_headless_with(3, move |ctx| {
             let ar = AR.replace("\"name\"", "\"font\": \"fonts/NotoSansArabic-Subset.ttf\", \"name\"");
             ctx.assets
                 .add_source(MemorySource::new("built-in").with("en.json", EN).with("ar.json", ar));
@@ -416,7 +416,7 @@ fn a_tables_font_file_is_loaded_for_its_language_with_the_built_in_font_behind_i
 #[test]
 #[should_panic(expected = "ponko:")]
 fn load_strings_panics_with_the_engine_message_for_a_missing_table() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| ctx.assets.load_strings(&mut ctx.world, "lang/none.json"));
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| ctx.assets.load_strings(&mut ctx.world, "lang/none.json"));
 }
 
 #[test]

@@ -26,7 +26,7 @@ fn position(world: &World, e: Entity) -> Vec2 {
 #[test]
 fn attachments_follow_their_entity_every_tick() {
     let (mut tank, mut bar) = (None, None);
-    let world = game().run_headless(5, |ctx| {
+    let world = game().run_headless_with(5, |ctx| {
         let t = ctx.world.spawn((Transform2D::at(vec2(100.0, 50.0)), Mover));
         bar = Some(ctx.world.spawn((
             Transform2D::default(),
@@ -41,7 +41,7 @@ fn attachments_follow_their_entity_every_tick() {
 #[test]
 fn offsets_turn_and_mirror_with_their_entity_but_scale_stays_own() {
     let mut ids = None;
-    let world = game().run_headless(1, |ctx| {
+    let world = game().run_headless_with(1, |ctx| {
         let turned = Transform2D::at(vec2(0.0, 0.0)).rotated(std::f32::consts::PI);
         let flipped = Transform2D::at(vec2(50.0, 0.0)).scaled(vec2(-1.0, 1.0));
         let a = ctx.world.spawn((turned,));
@@ -76,7 +76,7 @@ fn attachments_go_when_their_entity_goes_down_the_whole_chain() {
             }
         })
         .sim_system(systems::follow_attachments)
-        .run_headless(3, |ctx| {
+        .run_headless_with(3, |ctx| {
             let unit = ctx.world.spawn((Transform2D::default(),));
             let ring = ctx
                 .world
@@ -100,7 +100,7 @@ struct Doomed(Entity);
 
 #[test]
 fn many_attachments_are_placed_in_parallel() {
-    let world = game().run_headless(3, |ctx| {
+    let world = game().run_headless_with(3, |ctx| {
         for i in 0..50_000 {
             let base = ctx.world.spawn((Transform2D::at(vec2(i as f32, 0.0)), Mover));
             ctx.world.spawn((
@@ -140,7 +140,7 @@ fn turrets_ride_on_tanks() {
     let world = Game::new("tanks", 800, 600)
         .sim_system(drive)
         .sim_system(systems::follow_attachments) // after the systems that move things
-        .run_headless(10, |ctx| {
+        .run_headless_with(10, |ctx| {
             let tank = ctx.world.spawn((Transform2D::at(vec2(0.0, 0.0)), Tank { speed: 1.0 }));
             let on_top = ponko::attach::Attached::to(tank).offset(vec2(0.0, -4.0));
             turret = Some(ctx.world.spawn((Transform2D::default(), on_top)));
@@ -152,7 +152,7 @@ fn turrets_ride_on_tanks() {
 #[test]
 fn attachments_are_reflected_for_tools_and_saves() {
     let mut bar = None;
-    let world = game().run_headless(0, |ctx| {
+    let world = game().run_headless_with(0, |ctx| {
         let unit = ctx.world.spawn((Transform2D::default(),));
         bar = Some(ctx.world.spawn((
             Transform2D::default(),

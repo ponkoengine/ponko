@@ -26,7 +26,7 @@ fn drive<T: 'static>(
             let now = read(ctx);
             seen.borrow_mut().push(now);
         })
-        .run_headless_scenario(scenario.duration(frames), setup);
+        .run_headless_scenario_with(scenario.duration(frames), setup);
     report.assert_passed();
     log.take()
 }

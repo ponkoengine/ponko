@@ -28,7 +28,7 @@ fn game() -> Game {
 
 #[test]
 fn cooked_levels_load_as_the_full_mesh_and_cheaper_ones() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets.add_source(sources());
         let levels = ctx.gfx.load_mesh_levels("cooked/ball.glb");
         assert_eq!(levels.levels.len(), 4, "the full mesh and three levels");
@@ -71,7 +71,7 @@ fn cooked_levels_load_as_the_full_mesh_and_cheaper_ones() {
 
 #[test]
 fn a_model_without_levels_loads_as_the_full_mesh_alone() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets.add_source(sources());
         let levels = ctx.gfx.load_mesh_levels("source/ball.glb");
         assert_eq!(levels.levels.len(), 1);
@@ -84,7 +84,7 @@ fn a_model_without_levels_loads_as_the_full_mesh_alone() {
 
 #[test]
 fn a_model_loaded_with_load_mesh_first_keeps_its_mesh_as_the_first_level() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets.add_source(sources());
         let full = ctx.gfx.load_mesh("cooked/ball.glb");
         let levels = ctx.gfx.load_mesh_levels("cooked/ball.glb");
@@ -95,7 +95,7 @@ fn a_model_loaded_with_load_mesh_first_keeps_its_mesh_as_the_first_level() {
 
 #[test]
 fn unloading_the_model_frees_its_levels() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets.add_source(sources());
         let levels = ctx.gfx.load_mesh_levels("cooked/ball.glb");
         assert!(ctx.gfx.unload_mesh("cooked/ball.glb"));
@@ -112,7 +112,7 @@ fn unloading_the_model_frees_its_levels() {
 
 #[test]
 fn a_freed_level_is_made_again_on_the_next_load() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets.add_source(sources());
         let levels = ctx.gfx.load_mesh_levels("cooked/ball.glb");
         ctx.gfx.free(levels.levels[2].mesh);
@@ -126,7 +126,7 @@ fn a_freed_level_is_made_again_on_the_next_load() {
 
 #[test]
 fn a_missing_model_is_an_error() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         let err = ctx.gfx.try_load_mesh_levels("models/missing.glb").unwrap_err();
         assert_eq!(err.kind(), ErrorKind::NotFound);
     });

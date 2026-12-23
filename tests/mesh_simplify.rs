@@ -375,7 +375,7 @@ fn simplified_levels_make_a_lod_group_that_switches_by_their_error() {
     let half = ball.simplified(&options.with_ratio(0.5)).unwrap();
     let tenth = ball.simplified(&options.with_ratio(0.1)).unwrap();
     assert!(half.error < tenth.error);
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let white = ctx.gfx.default_material();
         let meshes = [&ball, &half.data, &tenth.data].map(|d| ctx.gfx.create_mesh(d, white));
         let levels = ponko::render::MeshLevels::new(

@@ -847,7 +847,7 @@ impl Input {
     /// use ponko::input::{FakeGamepads, JoystickInfo, JoystickKind};
     /// let fake = FakeGamepads::new();
     /// fake.connect_joystick(JoystickInfo::new("Wheel").kind(JoystickKind::Wheel).layout(3, 12, 1));
-    /// Game::new("t", 1, 1).gamepad_backend(fake).run_headless(1, |ctx| {
+    /// Game::new("t", 1, 1).gamepad_backend(fake).run_headless_with(1, |ctx| {
     ///     let wheel = ctx.input.joysticks()[0];
     ///     assert_eq!(ctx.input.joystick_info(wheel).unwrap().kind, JoystickKind::Wheel);
     /// });
@@ -884,7 +884,7 @@ impl Input {
     /// let fake = FakeGamepads::new();
     /// let device = fake.connect_joystick(JoystickInfo::new("Wheel").layout(3, 0, 0));
     /// fake.set_joystick_axis(device, 0, -0.25);
-    /// Game::new("t", 1, 1).gamepad_backend(fake).run_headless(1, |ctx| {
+    /// Game::new("t", 1, 1).gamepad_backend(fake).run_headless_with(1, |ctx| {
     ///     let wheel = ctx.input.joysticks()[0];
     ///     assert_eq!(ctx.input.joystick_axis(wheel, 0), -0.25);
     ///     assert_eq!(ctx.input.joystick_axis(wheel, 99), 0.0);
@@ -951,7 +951,7 @@ impl Input {
     ///         let wheel = ctx.input.joysticks()[0];
     ///         ctx.input.set_force_feedback(wheel, ForceFeedback::OFF.spring(0.5, 0.0));
     ///     })
-    ///     .run_headless(2, |_| {});
+    ///     .run_headless(2);
     /// assert_eq!(played.force_feedback(device).spring, 0.5);
     /// assert_eq!(played.force_feedback_changes(device), 1, "sent once, not every frame");
     /// ```

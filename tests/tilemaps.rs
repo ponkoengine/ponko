@@ -19,7 +19,7 @@ fn load(name: &str, options: &LevelOptions) -> Level {
     let mut level = None;
     let path = fixture(name);
     let options = options.clone();
-    Game::new("levels", 1, 1).run_headless(0, |ctx| {
+    Game::new("levels", 1, 1).run_headless_with(0, |ctx| {
         level = Some(ctx.assets.load_level(&path, &options).unwrap());
     });
     level.unwrap()
@@ -229,7 +229,7 @@ fn ldtk_levels_are_picked_by_name_and_read_from_their_own_files() {
     assert!(external.files.iter().any(|f| f.ends_with("split/Level_1.ldtkl")));
 
     let path = fixture("world.ldtk");
-    Game::new("levels", 1, 1).run_headless(0, |ctx| {
+    Game::new("levels", 1, 1).run_headless_with(0, |ctx| {
         let err = ctx
             .assets
             .load_level(&path, &LevelOptions::default().level("Nope"))
@@ -241,7 +241,7 @@ fn ldtk_levels_are_picked_by_name_and_read_from_their_own_files() {
 
 #[test]
 fn files_that_are_not_levels_are_refused_with_the_reason() {
-    Game::new("levels", 1, 1).run_headless(0, |ctx| {
+    Game::new("levels", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets.add_source(
             MemorySource::new("bad")
                 .with(
@@ -284,7 +284,7 @@ fn levels_whose_sizes_would_allocate_without_bound_are_refused() {
     let spaced_tileset_tmj = r#"{"type": "map", "width": 1, "height": 1, "tilewidth": 16, "tileheight": 16, "layers": [],
         "tilesets": [{"firstgid": 1, "name": "T", "image": "t.png", "tilewidth": 16000, "tileheight": 16000,
         "spacing": 1, "columns": 8, "tilecount": 64, "imagewidth": 1, "imageheight": 1}]}"#;
-    Game::new("levels", 1, 1).run_headless(0, |ctx| {
+    Game::new("levels", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets.add_source(
             MemorySource::new("huge")
                 .with("layer.ldtk", huge_layer_ldtk)
@@ -304,7 +304,7 @@ fn levels_whose_sizes_would_allocate_without_bound_are_refused() {
 
 fn spawned(name: &str, options: LevelOptions, at: Vec2) -> World {
     let path = fixture(name);
-    Game::new("levels", 1, 1).run_headless(0, move |ctx| {
+    Game::new("levels", 1, 1).run_headless_with(0, move |ctx| {
         ctx.spawn_level_with(&path, at, options).unwrap();
     })
 }
@@ -385,7 +385,7 @@ struct Pickup {
 #[test]
 fn objects_of_a_class_spawn_as_its_prefab_with_their_level_object() {
     let path = fixture("level.tmx");
-    let mut world = Game::new("levels", 1, 1).run_headless(0, move |ctx| {
+    let mut world = Game::new("levels", 1, 1).run_headless_with(0, move |ctx| {
         ctx.world.reflect::<Pickup>();
         let prefab = r#"{"format": "ponko-prefab", "version": 1, "components": {"Pickup": {"value": 1}}}"#;
         ctx.assets
@@ -405,7 +405,7 @@ fn objects_of_a_class_spawn_as_its_prefab_with_their_level_object() {
 #[test]
 fn spawned_ldtk_levels_split_stacked_tiles_into_maps_and_despawn_cleanly() {
     let path = fixture("world.ldtk");
-    let mut world = Game::new("levels", 1, 1).run_headless(0, move |ctx| {
+    let mut world = Game::new("levels", 1, 1).run_headless_with(0, move |ctx| {
         let root = ctx.spawn_level(&path, Vec2::ZERO).unwrap();
         let decor = ctx
             .world
@@ -454,7 +454,7 @@ fn ldtk_int_grid_values_and_tile_tags_are_solid_by_name() {
 
 #[test]
 fn tile_maps_merge_solid_tiles_into_few_rectangles() {
-    Game::new("solid", 1, 1).run_headless(0, |ctx| {
+    Game::new("solid", 1, 1).run_headless_with(0, |ctx| {
         let tex = ctx.gfx.create_texture(32, 16, &[255; 32 * 16 * 4]);
         let mut map = TileMap::new(SpriteSheet::new(tex, 16, 16), 10, 10);
         for i in 0..10 {
@@ -478,7 +478,7 @@ fn sheet(ctx: &mut Ctx) -> SpriteSheet {
 
 #[test]
 fn four_neighbour_autotiles_pick_frames_by_their_neighbours() {
-    Game::new("auto", 1, 1).run_headless(0, |ctx| {
+    Game::new("auto", 1, 1).run_headless_with(0, |ctx| {
         let rows = ["....", ".##.", ".#..", "...."];
         let filled = |x: u32, y: u32| rows[y as usize].as_bytes()[x as usize] == b'#';
         let rule = AutoTile::four(std::array::from_fn(|m| 100 + m as u16)).outside(false);
@@ -513,7 +513,7 @@ fn eight_neighbour_autotiles_ignore_corners_without_both_sides() {
 
 #[test]
 fn painting_an_autotile_redoes_its_neighbours() {
-    Game::new("auto", 1, 1).run_headless(0, |ctx| {
+    Game::new("auto", 1, 1).run_headless_with(0, |ctx| {
         let rule = AutoTile::four(std::array::from_fn(|m| 100 + m as u16)).outside(false);
         let mut map = TileMap::new(sheet(ctx), 3, 1);
         map.paint_autotile(&rule, 0, 0, true);
@@ -532,7 +532,7 @@ fn painting_an_autotile_redoes_its_neighbours() {
 
 #[test]
 fn parallax_maps_follow_the_camera_by_their_factor() {
-    Game::new("parallax", 800, 600).run_headless(1, |ctx| {
+    Game::new("parallax", 800, 600).run_headless_with(1, |ctx| {
         let s = sheet(ctx);
         let mut sky = TileMap::new(s, 10, 10);
         sky.tiles.fill(0);
@@ -549,7 +549,7 @@ fn parallax_maps_follow_the_camera_by_their_factor() {
 
 #[test]
 fn animated_and_flipped_tiles_draw_one_sprite_each() {
-    Game::new("anim", 800, 600).run_headless(1, |ctx| {
+    Game::new("anim", 800, 600).run_headless_with(1, |ctx| {
         let mut map = TileMap::new(sheet(ctx), 4, 4);
         map.tiles.fill(3);
         map.animate(3, &[(3, 0.1), (4, 0.1)]);
@@ -593,7 +593,7 @@ fn edit_and_run(dir: &std::path::Path, edit: impl Fn() + 'static) -> (Vec<u64>, 
                 edit();
             }
         })
-        .run_headless(5, move |ctx| {
+        .run_headless_with(5, move |ctx| {
             ctx.spawn_level(&path, Vec2::ZERO).unwrap();
         });
     let roots: Vec<LevelRoot> = world.query::<&LevelRoot>().iter().cloned().collect();
@@ -646,7 +646,7 @@ fn a_broken_edit_keeps_the_old_level() {
 
 #[test]
 fn the_example_level_loads_with_its_coins_and_animated_water() {
-    let mut world = Game::new("meadow", 1, 1).run_headless(0, |ctx| {
+    let mut world = Game::new("meadow", 1, 1).run_headless_with(0, |ctx| {
         ctx.spawn_level("levels/meadow.tmx", Vec2::ZERO).unwrap();
     });
     let coins = world
@@ -688,7 +688,7 @@ fn a_world_save_holds_the_gameplay_entities_not_the_level() {
     let path = fixture("level.tmx");
     let mut ids = Vec::new();
     let mut save = serde_json::Value::Null;
-    Game::new("levels", 1, 1).run_headless(0, |ctx| {
+    Game::new("levels", 1, 1).run_headless_with(0, |ctx| {
         coins(ctx);
         ctx.spawn_level_with(&path, Vec2::ZERO, coin_options()).unwrap();
         assert!(ctx.world.query::<&TileMap>().iter().count() > 0);
@@ -720,7 +720,7 @@ fn a_loaded_save_and_the_level_respawned_without_its_saved_objects_make_the_leve
     let path = fixture("level.tmx");
     let mut save = serde_json::Value::Null;
     let mut kept = None;
-    Game::new("levels", 1, 1).run_headless(0, |ctx| {
+    Game::new("levels", 1, 1).run_headless_with(0, |ctx| {
         coins(ctx);
         ctx.spawn_level_with(&path, Vec2::ZERO, coin_options()).unwrap();
         // One coin collected before the save.
@@ -731,13 +731,13 @@ fn a_loaded_save_and_the_level_respawned_without_its_saved_objects_make_the_leve
     });
     let reference_count = {
         let path = path.clone();
-        let mut world = Game::new("levels", 1, 1).run_headless(0, move |ctx| {
+        let mut world = Game::new("levels", 1, 1).run_headless_with(0, move |ctx| {
             coins(ctx);
             ctx.spawn_level_with(&path, Vec2::ZERO, coin_options()).unwrap();
         });
         world.query::<&TileMap>().iter().count()
     };
-    let mut world = Game::new("levels", 1, 1).run_headless(0, |ctx| {
+    let mut world = Game::new("levels", 1, 1).run_headless_with(0, |ctx| {
         coins(ctx);
         ctx.world.load(&save).unwrap();
         assert_eq!(ctx.world.query::<&TileMap>().iter().count(), 0, "the save has no level");
@@ -760,7 +760,7 @@ fn a_loaded_save_and_the_level_respawned_without_its_saved_objects_make_the_leve
 
 #[test]
 fn ldtk_world_layout_preserves_free_offsets_and_accumulates_linear_sizes() {
-    Game::new("layout", 1, 1).run_headless(0, |ctx| {
+    Game::new("layout", 1, 1).run_headless_with(0, |ctx| {
         let path = fixture("layout.ldtk");
         let worlds = ctx.assets.load_ldtk_worlds(&path).unwrap();
         assert_eq!((&worlds[0].identifier[..], &worlds[0].iid[..]), ("Hub", "hub"));
@@ -786,7 +786,7 @@ struct PickupStats {
 #[test]
 fn ldtk_fields_fill_reflected_components_at_the_authored_world_position() {
     use ponko::reflect::WorldReflect as _;
-    Game::new("layout", 1, 1).run_headless(0, |ctx| {
+    Game::new("layout", 1, 1).run_headless_with(0, |ctx| {
         ctx.world.reflect::<PickupStats>();
         let options = LevelOptions::default()
             .level("hub-room")
@@ -810,7 +810,7 @@ fn ldtk_fields_fill_reflected_components_at_the_authored_world_position() {
 
 #[test]
 fn ldtk_bad_reflection_leaves_no_partial_level() {
-    Game::new("layout", 1, 1).run_headless(0, |ctx| {
+    Game::new("layout", 1, 1).run_headless_with(0, |ctx| {
         let options = LevelOptions::default().reflect_entity("Pickup", "Missing");
         let err = ctx
             .spawn_level_with(&fixture("layout.ldtk"), Vec2::ZERO, options)
@@ -859,7 +859,7 @@ fn ldtk_reload_applies_world_placement_and_rolls_back_bad_reflected_fields() {
                 _ => {}
             }
         })
-        .run_headless(4, |ctx| {
+        .run_headless_with(4, |ctx| {
             ctx.world.reflect::<PickupStats>();
             let options = LevelOptions::default()
                 .at_ldtk_position()
@@ -903,7 +903,7 @@ fn ldtk_external_level_files_hot_reload_without_replacing_the_root() {
             2 => assert!(ctx.assets.reloaded_files().contains(&watched)),
             _ => {}
         })
-        .run_headless(3, |ctx| {
+        .run_headless_with(3, |ctx| {
             let world = &ctx.assets.load_ldtk_worlds(&name).unwrap()[0];
             assert_eq!(world.layout, ponko::tilemap::LdtkLayout::GridVania);
             assert_eq!(world.grid_size, UVec2::splat(32));

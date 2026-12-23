@@ -85,7 +85,7 @@ holds what every game needs (`Game`, `Ctx`, `World`, the math types such as
 
 ## Step 1: sprites and a level
 
-The whole game is a function, `game() -> ConfiguredGame`. Here it is as it
+The whole game is a function, `game() -> Game`. Here it is as it
 will look at the end; for now, add it with only the first plugin,
 `.plugin(Level)`, and add each other line when you reach its step:
 
@@ -93,8 +93,8 @@ will look at the end; for now, add it with only the first plugin,
 {{#include ../../examples/tutorial_2d/game.rs:game}}
 ```
 
-Like the template's, it returns a `ConfiguredGame`, a game ready to
-`run()` (a `Game` whose setup is finished): `.configured()` says the plugins hold all of its setup. So
+Like the template's, it returns a `Game` ready to `run()`; the plugins
+hold all of its setup. So
 `src/main.rs` stays as the template wrote it, calling `game().run()` (or
 `run_headless` without a window), and the tests in
 [step 6](#step-6-test-it) add their settings to the same `game()`.

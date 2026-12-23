@@ -32,7 +32,7 @@ fn timed(b: &mut Bench, name: &str, mut op: impl FnMut(&Ctx, &[String], &[ponko:
     const WARMUP: usize = 5;
     let names = names();
     let mut times = Vec::new();
-    Game::new("bench", 1, 1).run_headless(0, |ctx| {
+    Game::new("bench", 1, 1).run_headless_with(0, |ctx| {
         install(ctx, &names);
         let ids: Vec<_> = names.iter().map(|n| ctx.input.action_id(n)).collect();
         for _ in 0..WARMUP {

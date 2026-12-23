@@ -58,7 +58,7 @@ pub fn run(b: &mut Bench) {
         if b.skips(name) {
             continue;
         }
-        let mut world = Game::new("particles bench", 1280, 720).run_headless(0, move |ctx| {
+        let mut world = Game::new("particles bench", 1280, 720).run_headless_with(0, move |ctx| {
             for i in 0..emitters {
                 let s = settings(per, i as u64 + 1, kind);
                 ctx.world

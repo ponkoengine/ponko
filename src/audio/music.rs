@@ -40,7 +40,7 @@ pub enum Quantize {
 /// ```
 /// use ponko::prelude::*;
 /// use ponko::audio::Song;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let (base, drums) = (ctx.audio.create(8000, &[0.0; 8000]), ctx.audio.create(8000, &[0.0; 8000]));
 ///     let song = Song::new(base).layer(drums, 0.0).tempo(120.0, 4);
 ///     assert_eq!(song.layers(), &[(base, 1.0), (drums, 0.0)]);
@@ -73,7 +73,7 @@ impl Song {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::audio::Song;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let (pads, drums) = (ctx.audio.create(8000, &[0.0; 8000]), ctx.audio.create(8000, &[0.0; 8000]));
     ///     let song = Song::from_layers(&[(pads, 0.5), (drums, 0.0)]).unwrap();
     ///     assert_eq!(song.layers(), &[(pads, 0.5), (drums, 0.0)]);
@@ -237,7 +237,7 @@ impl Audio {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let music = ctx.audio.music_bus();
     ///     assert_eq!(music, ctx.audio.bus("music"));
     /// });
@@ -257,7 +257,7 @@ impl Audio {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let score = ctx.audio.bus("score");
     ///     ctx.audio.set_music_bus(score);
     ///     assert_eq!(ctx.audio.music_bus(), score);
@@ -275,7 +275,7 @@ impl Audio {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::audio::{Quantize, Song};
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let (calm, fight) = (ctx.audio.create(8000, &[0.0; 8000]), ctx.audio.create(8000, &[0.0; 8000]));
     ///     ctx.audio.play_music(Song::new(calm).tempo(120.0, 4), 0.0, Quantize::Now);
     ///     assert_eq!(ctx.audio.music().unwrap().layers()[0].0, calm);
@@ -311,7 +311,7 @@ impl Audio {
     /// ```
     /// # use ponko::prelude::*;
     /// # use ponko::audio::{Quantize, Song};
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let theme = ctx.audio.create(8000, &[0.0; 8000]);
     ///     ctx.audio.play_music(Song::new(theme), 0.0, Quantize::Now);
     ///     ctx.audio.stop_music(2.0, Quantize::Now);
@@ -333,7 +333,7 @@ impl Audio {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::audio::{Quantize, Song};
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let (base, drums) = (ctx.audio.create(8000, &[0.0; 8000]), ctx.audio.create(8000, &[0.0; 8000]));
     ///     ctx.audio.play_music(Song::new(base).layer(drums, 0.0), 0.0, Quantize::Now);
     ///     ctx.audio.set_music_layer(1, 1.0, 0.5, Quantize::Now);
@@ -355,7 +355,7 @@ impl Audio {
     /// ```
     /// # use ponko::prelude::*;
     /// # use ponko::audio::Quantize;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let fanfare = ctx.audio.create(8000, &[0.0; 800]);
     ///     let playing = ctx.audio.play_stinger(fanfare, Quantize::Bar);
     ///     assert_eq!(ctx.audio.started()[0].playing, playing);
@@ -380,7 +380,7 @@ impl Audio {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| ctx.audio.set_music_speed(1.1, 2.0));
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| ctx.audio.set_music_speed(1.1, 2.0));
     /// ```
     pub fn set_music_speed(&mut self, speed: f32, fade: f32) {
         let speed = finite(speed, 1.0).max(0.01);
@@ -403,7 +403,7 @@ impl Audio {
     /// # use ponko::prelude::*;
     /// # use ponko::audio::{Quantize, Song};
     /// let mut beat = 0.0;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let theme = ctx.audio.create(8000, &[0.0; 8000]);
     ///     ctx.audio.play_music(Song::new(theme).tempo(120.0, 4), 0.0, Quantize::Now);
     ///     beat = ctx.audio.music_beat();

@@ -492,7 +492,7 @@ fn the_engine_tells_physics_how_far_the_entity_moved_but_not_at_spawn() {
                     .query::<(&mut Transform, &Skeleton)>()
                     .for_each(|(t, _)| t.position.x += 5.0);
             })
-            .run_headless(frames, |ctx| {
+            .run_headless_with(frames, |ctx| {
                 let at = Transform::at(vec2(900.0, 0.0));
                 hero = Some(ctx.world.spawn((at, cape(|p| p.x = 1.0))));
             });

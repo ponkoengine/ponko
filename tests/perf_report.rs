@@ -29,7 +29,7 @@ fn steering(ctx: &mut Ctx) {
 fn steering_stays_within_budget() {
     let (_world, report) = Game::new("bench", 1, 1)
         .sim_system(steering)
-        .profile_headless(20, 200, |ctx| {
+        .profile_headless_with(20, 200, |ctx| {
             for _ in 0..100 {
                 ctx.world.spawn((Transform2D::default(),));
             }
@@ -72,14 +72,16 @@ fn perf_keys(ctx: &mut Ctx) {
 
 #[test]
 fn live_profiling_keys_run_headless() {
-    Game::new("t", 1, 1).sim_system(perf_keys).run_headless(2, |_| {});
+    Game::new("t", 1, 1).sim_system(perf_keys).run_headless(2);
 }
 
 #[test]
 fn a_headless_report_has_systems_scopes_and_the_worst_frames() {
-    let (_world, report) = Game::new("t", 1, 1).sim_system(nested).profile_headless(5, 50, |ctx| {
-        ctx.world.spawn((Transform2D::default(),));
-    });
+    let (_world, report) = Game::new("t", 1, 1)
+        .sim_system(nested)
+        .profile_headless_with(5, 50, |ctx| {
+            ctx.world.spawn((Transform2D::default(),));
+        });
     assert_eq!((report.frames, report.entities), (50, 1));
     assert!(report.render.is_none(), "no drawing in a headless run");
     let system = report.system("nested").expect("the system is listed");
@@ -101,9 +103,7 @@ fn a_headless_report_has_systems_scopes_and_the_worst_frames() {
 
 #[test]
 fn reports_survive_json_and_show_regressions() {
-    let (_w, before) = Game::new("t", 1, 1)
-        .sim_system(steering)
-        .profile_headless(2, 20, |_| {});
+    let (_w, before) = Game::new("t", 1, 1).sim_system(steering).profile_headless(2, 20);
     let loaded = PerfReport::from_json(&before.to_json()).unwrap();
     assert_eq!(loaded, before);
     let mut after = before.clone();
@@ -134,9 +134,7 @@ impl Drop for TempDir {
 
 #[test]
 fn a_saved_report_loads_back_equal() {
-    let (_w, report) = Game::new("t", 1, 1)
-        .sim_system(steering)
-        .profile_headless(2, 20, |_| {});
+    let (_w, report) = Game::new("t", 1, 1).sim_system(steering).profile_headless(2, 20);
     let dir = TempDir::new("save");
     let path = dir.0.join("report.json");
     report.save(&path).unwrap();
@@ -152,9 +150,7 @@ fn a_saved_report_loads_back_equal() {
 
 #[test]
 fn the_slowest_frame_limit_is_checked() {
-    let (_w, report) = Game::new("t", 1, 1)
-        .sim_system(steering)
-        .profile_headless(2, 20, |_| {});
+    let (_w, report) = Game::new("t", 1, 1).sim_system(steering).profile_headless(2, 20);
     let tight = report.check(&Budget::new().frame_max_ms(0.0));
     assert_eq!(tight.len(), 1, "{tight:?}");
     assert!(tight[0].what.contains("slowest"), "{tight:?}");

@@ -111,7 +111,7 @@ use ponko::net::{PeerId, Replicated};
 let world = Game::new("Arena server", 1, 1)
     // A real server hosts: .messages(NetMessages::host("0.0.0.0:7777", 16)?)
     .replication(Replication::new().component::<Fighter>())
-    .run_headless(3, |ctx| {
+    .run_headless_with(3, |ctx| {
         ctx.world.spawn((
             Fighter { x: 1.5, hp: 100 },
             // The first client to join controls it.

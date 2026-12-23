@@ -178,7 +178,7 @@ impl Net {
     /// let client = ponko::net::SteamClient::init_app(480).expect("is Steam running?"); // 480: Valve's test app
     /// Game::new("RTS", 1280, 720)
     ///     .lockstep(ponko::net::Net::steam_host(&client, 2))
-    ///     .run(|_| {});
+    ///     .run();
     /// ```
     ///
     /// # Panics
@@ -216,7 +216,7 @@ impl Net {
     ///     Some(lobby) => ponko::net::Net::steam_join(&client, lobby), // accepted an invite
     ///     None => ponko::net::Net::steam_host(&client, 2),
     /// };
-    /// Game::new("RTS", 1280, 720).lockstep(net).run(|_| {});
+    /// Game::new("RTS", 1280, 720).lockstep(net).run();
     /// ```
     #[must_use]
     pub fn steam_join(client: &SteamClient, lobby: SteamLobbyId) -> Net {
@@ -279,7 +279,7 @@ fn lobby_in_args(args: impl IntoIterator<Item = String>) -> Option<SteamLobbyId>
 /// let client = ponko::net::SteamClient::init_app(480).expect("is Steam running?");
 /// println!("accept your friend's invite in Steam...");
 /// if let Some(lobby) = ponko::net::steam_wait_for_invite(&client, std::time::Duration::from_secs(120)) {
-///     Game::new("RTS", 1280, 720).lockstep(ponko::net::Net::steam_join(&client, lobby)).run(|_| {});
+///     Game::new("RTS", 1280, 720).lockstep(ponko::net::Net::steam_join(&client, lobby)).run();
 /// }
 /// ```
 #[must_use]

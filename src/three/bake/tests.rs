@@ -582,7 +582,7 @@ fn world_room(ctx: &mut crate::ctx::Ctx, tpu: f32) -> (LightBakeScene, Vec<ponko
 
 #[test]
 fn a_world_bake_bakes_the_same_as_its_models_listed_by_hand() {
-    crate::game::Game::new("world bake", 1, 1).run_headless(0, |ctx| {
+    crate::game::Game::new("world bake", 1, 1).run_headless_with(0, |ctx| {
         ctx.scene3d.lighting.sun_direction = Vec3::new(-1.0, -1.0, 0.0);
         ctx.gfx.keep_bake_sources(true);
         let (hand, entities) = world_room(ctx, 2.0);
@@ -620,7 +620,7 @@ fn a_world_bake_bakes_the_same_as_its_models_listed_by_hand() {
 
 #[test]
 fn a_world_bake_needs_the_meshes_kept_and_skips_the_ones_made_before() {
-    crate::game::Game::new("world bake", 1, 1).run_headless(0, |ctx| {
+    crate::game::Game::new("world bake", 1, 1).run_headless_with(0, |ctx| {
         let mut scene = LightBakeScene::new(&ctx.scene3d.lighting, &ctx.scene3d.sky);
         let err = scene.add_world(&mut ctx.world, &ctx.gfx).unwrap_err();
         assert_eq!(err.kind(), ErrorKind::Invalid);
@@ -742,7 +742,7 @@ fn gltf_level() -> (AssetFile, AssetFile) {
 #[test]
 fn a_gltf_bake_takes_the_level_geometry_with_its_materials_and_lightmaps_the_spawned_scene() {
     let (level, _bin) = gltf_level();
-    crate::game::Game::new("gltf bake", 1, 1).run_headless(0, |ctx| {
+    crate::game::Game::new("gltf bake", 1, 1).run_headless_with(0, |ctx| {
         ctx.scene3d.lighting.sun_intensity = 0.0;
         ctx.scene3d.lighting.ambient_intensity = 1.0;
         ctx.scene3d.sky.sky_color = Color::WHITE;
@@ -867,7 +867,7 @@ fn each_half_of_a_textured_wall_bounces_its_own_color() {
 
 #[test]
 fn a_world_bake_reads_its_materials_textures() {
-    crate::game::Game::new("world bake", 1, 1).run_headless(0, |ctx| {
+    crate::game::Game::new("world bake", 1, 1).run_headless_with(0, |ctx| {
         ctx.gfx.keep_bake_sources(true);
         let texture = ctx.gfx.create_texture(1, 1, &[10, 200, 10, 255]);
         let green = ctx.gfx.create_material(MaterialDesc::default().with_texture(texture));
@@ -884,7 +884,7 @@ fn a_world_bake_reads_its_materials_textures() {
 
 #[test]
 fn a_world_bake_takes_each_copys_emissive_strength() {
-    crate::game::Game::new("world bake", 1, 1).run_headless(0, |ctx| {
+    crate::game::Game::new("world bake", 1, 1).run_headless_with(0, |ctx| {
         ctx.gfx.keep_bake_sources(true);
         let lamp = MaterialDesc {
             emissive: crate::color::Color::rgb(1.0, 1.0, 1.0),
@@ -923,7 +923,7 @@ fn bakes_run_on_the_frame_pool_inside_their_scope() {
             let s = settings().with_texels_per_unit(1.0).with_samples(2);
             std::hint::black_box(bake_lighting(&scene, &s).unwrap());
         })
-        .profile_headless(0, 2, |_| {});
+        .profile_headless(0, 2);
     let scope = report.scope("three/shared_bake");
     assert!(
         scope.is_some_and(|s| s.calls_per_frame >= 1.0),

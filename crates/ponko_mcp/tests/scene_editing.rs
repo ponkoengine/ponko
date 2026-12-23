@@ -51,7 +51,7 @@ fn start_game() -> (u16, thread::JoinHandle<World>) {
         Game::new("yard", 800, 600)
             .control_endpoint(true)
             .sim_system(systems::follow_attachments)
-            .run_headless(u64::MAX, move |ctx| {
+            .run_headless_with(u64::MAX, move |ctx| {
                 ctx.time.pause();
                 tx.send(ctx.control_addr().unwrap().port()).unwrap();
             })
