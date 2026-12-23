@@ -290,8 +290,10 @@ has a help line and a unique name. Names use lowercase ASCII letters, digits,
 underscores and dot-separated segments, such as `paths.show`. The name
 `help` is reserved. See the [developer console recipe](cookbook/menus.md#add-a-developer-console).
 
-Press **Backquote** to open or close the console, or pick another physical key
-with `Game::console_key`. Type `help` for the list or `help name` for one entry.
+Press **F8** (**Fn+F8** on many laptops) to open or close the console, or pick
+another physical key with `Game::console_key`. Backquote belongs to the
+[inspector](inspector.md), which is on in debug builds: a console given that
+key can't open then, and the game prints a warning. Type `help` for the list or `help name` for one entry.
 Use Enter to submit, Tab to complete a name, Up and Down to recall past commands,
 and the mouse wheel or Page Up and Page Down to scroll the output. Escape
 closes the console. The console uses a modal retained screen. Systems that

@@ -163,7 +163,8 @@ pub unsafe extern "C" fn ponko_game_developer_console(game: *mut PonkoGame, on: 
     unsafe { build(game, |game| ok(game.developer_console(on))) }
 }
 
-/// Choose the physical key (a PonkoKey value) that opens the console.
+/// Choose the physical key (a PonkoKey value) that opens the console; F8 by
+/// default. Backquote opens the inspector while that is on.
 /// # Safety
 /// `game` is null or a live game.
 #[unsafe(no_mangle)]
