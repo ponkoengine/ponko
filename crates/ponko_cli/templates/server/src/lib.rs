@@ -144,6 +144,8 @@ pub fn receive(ctx: &mut Ctx) {
                 ctx.world.resource_mut::<Lobby>().left += 1;
                 log(LogLevel::Info, "client_left", json!({ "peer": peer.to_bits(), "reason": reason }));
             }
+            // Later engine versions may add events: none this server needs.
+            _ => {}
         }
     }
 }
@@ -243,6 +245,7 @@ pub fn client(endpoint: NetMessages, name: &str, ticks: u64) -> ConfiguredGame {
                         None => {}
                     },
                     MessageEvent::Disconnected(_, reason) => report.error = Some(reason.clone()),
+                    _ => {}
                 }
             }
             let tick = ctx.time.sim_tick();
