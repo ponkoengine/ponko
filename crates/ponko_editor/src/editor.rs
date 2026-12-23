@@ -19,6 +19,7 @@ use crate::log::{Level as Weight, Log};
 use crate::palette::Palette;
 use crate::placing::Placer;
 use crate::preview::Preview;
+use crate::problems::Place;
 use crate::project::{AssetKind, Project};
 use crate::rearrange;
 use crate::runner::Runner;
@@ -100,6 +101,9 @@ pub struct Editor {
     pub thumbnails: Thumbnails,
     pub toasts: Vec<Toast>,
     pub palette: Option<Palette>,
+    pub new_component: Option<crate::new_component::Form>,
+    /// To be opened once it is known which program is for code.
+    pub code_wanted: Option<Place>,
     pub preview: Option<Preview>,
     /// The files the arrow keys go through in the preview.
     pub preview_among: Vec<String>,
@@ -168,6 +172,8 @@ impl Editor {
             thumbnails: Thumbnails::default(),
             toasts: Vec::new(),
             palette: None,
+            new_component: None,
+            code_wanted: None,
             preview: None,
             preview_among: Vec::new(),
             show_in_files: None,
@@ -218,7 +224,11 @@ impl Editor {
 
     /// Whether something lies over the window that has the keys.
     pub fn is_covered(&self) -> bool {
-        self.palette.is_some() || self.preview.is_some() || self.files.asking.is_some()
+        self.palette.is_some()
+            || self.preview.is_some()
+            || self.files.asking.is_some()
+            || self.new_component.is_some()
+            || self.code_wanted.is_some()
     }
 
     /// The Files panel has the keys in this frame.

@@ -1353,6 +1353,9 @@ impl Ui {
     }
 
     /// Whether `id` is the root of a screen going off as a modal.
+    pub(super) fn exiting(&self, id: UiId) -> bool {
+        self.motion.exiting.iter().any(|e| e.root == id)
+    }
     pub(super) fn exiting_modal(&self, id: UiId) -> bool {
         self.motion.exiting.iter().any(|e| e.root == id && e.modal)
     }

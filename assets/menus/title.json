@@ -1,0 +1,30 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "focus": "play",
+  "examples": { "best": 12, "played": true },
+  "root": {
+    "kind": "column",
+    "layout": { "align": "center", "spread": "center", "gap": 28 },
+    "children": [
+      {
+        "kind": "column",
+        "layout": { "align": "center", "gap": 6 },
+        "children": [
+          { "kind": "title", "text": "Falling Lights", "text_size": 60 },
+          { "kind": "label", "text": "Catch them before they touch the ground.", "color": "#c8d2e4" }
+        ]
+      },
+      {
+        "kind": "column",
+        "layout": { "width": 260 },
+        "children": [
+          { "kind": "button", "name": "play", "text": "Play", "style": "primary", "action": "play" },
+          { "kind": "button", "text": "Options", "action": "options" },
+          { "kind": "button", "text": "Quit", "action": "quit" }
+        ]
+      },
+      { "kind": "label", "text": "Best: {best}", "color": "accent", "shown": "{played}" }
+    ]
+  }
+}

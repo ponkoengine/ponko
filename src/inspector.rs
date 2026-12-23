@@ -1509,6 +1509,7 @@ impl Inspector {
 
     /// Runs the panels for this frame and hands their drawing to the renderer.
     pub fn frame(&mut self, window: &winit::window::Window, ctx: &mut Ctx) {
+        ctx.ui.overlay_open = self.open;
         ctx.ui.overlay_has_pointer = false;
         ctx.ui.overlay_wants_keyboard = false;
         if !self.open {

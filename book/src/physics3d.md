@@ -359,8 +359,9 @@ character with it and replays it when the server corrects it (see
 [client prediction](net-parts.md#your-own-player-at-once-client-prediction)).
 It reads the world as of the last step and pushes nothing.
 
-For mouse look, lock the cursor and turn the head by the raw mouse motion
-([input](input.md#mouse-look)) in a frame system:
+To look around, ask for the mouse once (`ctx.input.capture_mouse(true)`) and let
+a [camera rig](input.md#looking-around) read the mouse or a stick in a frame
+system:
 
 ```rust
 {{#include ../../examples/physics3d.rs:look}}

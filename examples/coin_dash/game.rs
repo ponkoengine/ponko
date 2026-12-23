@@ -50,7 +50,7 @@ use ponko::locale::{Arg, Strings};
 use ponko::prelude::*;
 use ponko::state::State;
 use ponko::storage::Storage;
-use ponko::ui::UiTransition;
+use ponko::ui::{ScreenMode, UiTransition};
 use serde::{Deserialize, Serialize};
 use settings::Settings;
 
@@ -169,6 +169,10 @@ pub fn strings(world: &World) -> &Strings {
     world.resource::<Strings>()
 }
 
+/// The pause menu: its texts, its buttons and where they are. [`rules`] asks
+/// what the player did in it.
+pub const PAUSE_MENU: &str = "coin_dash/ui/pause.json";
+
 /// Title, window, the id of the saves folder and what `ponko package` ships are
 /// in `assets/coin_dash/project.json`.
 fn project() -> Game {
@@ -268,6 +272,7 @@ impl Plugin for Rules {
         game.state(Screen::Title)
             .on_enter(Screen::Title, |ctx: &mut Ctx| ctx.world.clear())
             .on_enter(Screen::Playing, new_round)
+            .state_screen_file(Screen::Paused, PAUSE_MENU, ScreenMode::Modal)
             .add(Phase::AfterPhysics, rules)
     }
     fn setup(&self, ctx: &mut Ctx) {
@@ -343,8 +348,7 @@ pub fn bindings() -> ActionMap {
 pub fn show_touch_controls(ctx: &mut Ctx) {
     let on = screen(&ctx.world);
     let act = *ctx.world.resource::<Act>();
-    ctx.input
-        .set_touch_control_shown(act.pause, matches!(on, Screen::Playing | Screen::Paused));
+    ctx.input.set_touch_control_shown(act.pause, on == Screen::Playing);
     ctx.input.set_touch_control_shown(act.settings, on == Screen::Title);
     ctx.world.resource_mut::<Hints>().touch = ctx.input.touch_controls_shown();
 }
@@ -391,8 +395,10 @@ pub fn new_round(ctx: &mut Ctx) {
 /// | Result | play again | play again | title | title | |
 /// | Settings | | | | | |
 ///
-/// The settings screen is the retained UI's: only [`CloseSettings`] (its Back
-/// button or Escape) leaves it, see `settings::settings_ui`.
+/// The pause menu has a button for each of its three. "Resume", and Escape,
+/// close it and with it the state. The settings screen is the retained UI's:
+/// only [`CloseSettings`] (its Back button or Escape) leaves it, see
+/// `settings::settings_ui`.
 // ANCHOR: rules
 pub fn rules(ctx: &mut Ctx) {
     // A press is true in exactly one tick, however many frames are drawn.
@@ -403,6 +409,9 @@ pub fn rules(ctx: &mut Ctx) {
     let back = ctx.input.action_pressed(act.back);
     let settings = ctx.input.action_pressed(act.settings);
     let close_settings = !ctx.events.read::<CloseSettings>().is_empty();
+    let menu = ctx.ui.file_screen(PAUSE_MENU);
+    let mut chosen = |action| menu.is_some_and(|menu| ctx.ui.action(menu, action));
+    let (menu_restart, menu_title) = (chosen("restart"), chosen("title"));
 
     match *ctx.state::<Screen>() {
         Screen::Title => {
@@ -424,8 +433,8 @@ pub fn rules(ctx: &mut Ctx) {
         Screen::Playing if pause => ctx.push_state(Screen::Paused),
         Screen::Playing if restart => ctx.set_state(Screen::Playing),
         Screen::Playing => play(ctx, ctx.input.action_axis2(act.movement)),
-        Screen::Paused if back => ctx.set_state(Screen::Title),
-        Screen::Paused if restart => ctx.set_state(Screen::Playing),
+        Screen::Paused if back || menu_title => ctx.set_state(Screen::Title),
+        Screen::Paused if restart || menu_restart => ctx.set_state(Screen::Playing),
         Screen::Paused if pause || confirm => ctx.pop_state::<Screen>(),
         Screen::Result(_) if confirm || restart => ctx.set_state(Screen::Playing),
         Screen::Result(_) if pause || back => ctx.set_state(Screen::Title),
@@ -658,8 +667,9 @@ pub fn screen_lines(world: &World) -> Vec<Line> {
         )
     };
     let mut lines = match screen(world) {
-        // The settings screen is the retained UI's; a round shows only the HUD.
-        Screen::Playing | Screen::Settings => return Vec::new(),
+        // The settings and the pause menu are the retained UI's; a round shows
+        // only the HUD.
+        Screen::Playing | Screen::Settings | Screen::Paused => return Vec::new(),
         Screen::Title => {
             let goal = [
                 ("count", Arg::from(COINS)),
@@ -693,25 +703,6 @@ pub fn screen_lines(world: &World) -> Vec<Line> {
             lines.push(line(tr.format(keys, &args), 20.0, Color::WHITE));
             lines
         }
-        Screen::Paused => vec![
-            line(tr.get("paused.title"), 48.0, Color::WHITE),
-            line(
-                if touch {
-                    tr.get("paused.touch").into_owned()
-                } else {
-                    tr.format(
-                        "paused.keys",
-                        &[
-                            ("pause", key(C::Pause)),
-                            ("restart", key(C::Restart)),
-                            ("back", key(C::Back)),
-                        ],
-                    )
-                },
-                20.0,
-                Color::WHITE,
-            ),
-        ],
         Screen::Result(outcome) => {
             let round = world.resource::<Round>();
             let mut lines = match outcome {
@@ -804,7 +795,7 @@ pub fn hud(ctx: &mut Ctx) {
     let font = strings(&ctx.world).font().unwrap_or(Font::DEFAULT);
     let text = hud_text(ctx);
     // Over the arena, a screen's lines stand on a shade, not on the bright grass.
-    if matches!(screen(&ctx.world), Screen::Paused | Screen::Result(_)) {
+    if matches!(screen(&ctx.world), Screen::Result(_)) {
         let shade = 0.8 * ctx.world.resource::<MenuFade>().shown;
         let view = ctx.camera.visible_rect();
         ctx.gfx.draw_rect(view, Color::rgba(0.03, 0.05, 0.08, shade));
