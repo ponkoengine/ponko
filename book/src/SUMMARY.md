@@ -114,6 +114,7 @@
 - [The `ponko` command](cli.md)
 - [The inspector: look inside a running game](inspector.md)
 - [The editor: build scenes and prefabs](editor.md)
+- [The new editor](new-editor.md)
 - [Debug drawing](debug-draw.md)
 - [Changing code while the game runs](hot-patching.md)
 - [Performance and profiling](profiling.md)

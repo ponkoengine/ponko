@@ -136,6 +136,10 @@ impl Shape {
         self.points.iter().map(move |p| matrix.transform_point3(*p))
     }
 
+    pub fn corner_count(&self) -> usize {
+        self.points.len()
+    }
+
     /// The corners of its box put at `at`: the lower four, then the upper
     /// four above them.
     pub fn box_corners(&self, at: &d3::Transform) -> [Vec3; 8] {
