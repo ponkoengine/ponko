@@ -49,6 +49,7 @@ fn main() {
         .setup(|ctx| {
             ctx.scene3d.camera.position = vec3(0.0, 2.0, 9.0);
             ctx.scene3d.camera.look_at(vec3(0.0, 0.5, 0.0));
+            ctx.scene3d.sky.land_color = Color::hex(0x5A6B4A); // the ground goes on to the horizon
             let ground = ctx
                 .gfx
                 .create_material(MaterialDesc::color(Color::hex(0x5A6B4A)).with_roughness(0.9));

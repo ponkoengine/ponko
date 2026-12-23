@@ -2,6 +2,7 @@
 
 use std::mem::ManuallyDrop;
 
+use crate::entity::Derived;
 use crate::required::Requires;
 use crate::seal::Seal;
 use crate::storage::ComponentId;
@@ -200,6 +201,30 @@ pub unsafe trait Bundle: Send + Sync + 'static {
     fn component_ids(world: &mut World, out: &mut Vec<ComponentId>);
     #[doc(hidden)]
     unsafe fn write(self, f: &mut impl FnMut(usize, *const u8, usize));
+}
+
+/// The bundle of a derived entity: `B`, marked.
+pub(crate) struct AsDerived<B>(pub(crate) B);
+
+// SAFETY: `B` hands out its elements as the trait says, in order from 0; the
+// mark comes after them, as in `component_ids`.
+unsafe impl<B: Bundle> Bundle for AsDerived<B> {
+    const SEAL: Seal = Seal;
+    fn component_ids(world: &mut World, out: &mut Vec<ComponentId>) {
+        B::component_ids(world, out);
+        out.push(world.register::<Derived>());
+    }
+    unsafe fn write(self, f: &mut impl FnMut(usize, *const u8, usize)) {
+        let mut next = 0;
+        // SAFETY: the caller's contract, handed on.
+        unsafe {
+            self.0.write(&mut |i, value, size| {
+                next = i + 1;
+                f(i, value, size);
+            });
+        }
+        f(next, std::ptr::from_ref(&Derived).cast(), 0);
+    }
 }
 
 /// One component, or several in a tuple, to add to an entity that exists.

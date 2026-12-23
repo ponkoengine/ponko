@@ -12,9 +12,11 @@
 //! only where a GPU is found. Missing: a reference game that uses it.
 //!
 //! The rigs themselves are in the dimension modules: 2D
-//! [`d2::FollowCamera`](crate::d2::FollowCamera) and
+//! [`d2::FollowCamera`](crate::d2::FollowCamera),
+//! [`d2::MapCamera`](crate::d2::MapCamera) and
 //! [`d2::PixelPerfect`](crate::d2::PixelPerfect); 3D (feature `3d`)
-//! `d3::OrbitCamera`, `d3::FirstPersonCamera` and `d3::ThirdPersonCamera`.
+//! `d3::OrbitCamera`, `d3::MapCamera`, `d3::FirstPersonCamera` and
+//! `d3::ThirdPersonCamera`.
 //! Each is a plain struct you keep (as a resource, say) and update once a
 //! frame; each moves the camera the same way at every frame rate.
 
@@ -25,6 +27,7 @@ use glam::Vec2;
 mod damp;
 pub(crate) mod feed;
 pub(crate) mod follow2d;
+pub(crate) mod map;
 #[cfg(feature = "3d")]
 pub(crate) mod rigs3d;
 #[cfg(feature = "3d")]

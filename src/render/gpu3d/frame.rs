@@ -110,6 +110,8 @@ pub(super) struct FrameUniform {
     /// Baked lighting's lowest probe (xyz; w 0), measured from the render
     /// origin as every position here is (see `baked.wgsl`).
     pub(super) baked_probes: [f32; 4],
+    /// rgb: the land past the end of the level, linear (`Sky::land_color`).
+    pub(super) land: [f32; 4],
 }
 
 /// `m` (world to clip) as seen from `origin` instead of zero: `m` times the
@@ -307,6 +309,7 @@ mod tests {
             weather_map,
             weather_amounts,
             baked_probes,
+            land,
         );
         let names: Vec<&str> = rust.iter().map(|(name, _)| *name).collect();
         assert_eq!(names, declared_fields(), "every field of FrameUniform is listed here");
