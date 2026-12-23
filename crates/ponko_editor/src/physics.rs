@@ -186,7 +186,9 @@ fn switch_on(root: &Path, feature: &str) -> Result<Vec<String>, String> {
 /// Adds the call that starts physics to the game in `root`.
 fn add_call(root: &Path, call: &str) -> Result<Vec<String>, String> {
     for path in code::sources(root) {
-        let Ok(source) = std::fs::read_to_string(&path) else { continue };
+        let Ok(source) = std::fs::read_to_string(&path) else {
+            continue;
+        };
         let text = gravity(call, &source);
         if let Some((new, line)) = code::with_game_call(&source, &text, &[]) {
             let name = path.strip_prefix(root).unwrap_or(&path).display().to_string();
@@ -202,40 +204,50 @@ fn add_call(root: &Path, call: &str) -> Result<Vec<String>, String> {
 
 /// The question of [`Editor::ready_to_play`], as a bar under the top.
 pub fn bar(ui: &mut Ui, editor: &mut Editor) {
-    let Some(question) = editor.question.clone() else { return };
+    let Some(question) = editor.question.clone() else {
+        return;
+    };
     let t = theme(ui);
-    let frame = egui::Frame::new().fill(t.selected).inner_margin(Margin::symmetric(14, 8));
-    Panel::top("needs").frame(frame).show_separator_line(false).show(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.label(widgets::icon(icons::WARNING_CIRCLE).color(t.accent));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let mut play = false;
-                if widgets::main_button(ui, "", "Turn on and play").clicked() {
-                    editor.provide(&question.needs);
-                    play = true;
-                }
-                if ui.button("Play anyway").clicked() {
-                    // Not asked again until something else is missing.
-                    editor.waived.clone_from(&question.needs);
-                    play = true;
-                }
-                if play {
-                    editor.request(Request::Command("play.start"));
-                }
-                if play || ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                    editor.question = None;
-                }
-                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    ui.add(egui::Label::new(RichText::new(&question.text)).truncate());
+    let frame = egui::Frame::new()
+        .fill(t.selected)
+        .inner_margin(Margin::symmetric(14, 8));
+    Panel::top("needs")
+        .frame(frame)
+        .show_separator_line(false)
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(widgets::icon(icons::WARNING_CIRCLE).color(t.accent));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let mut play = false;
+                    if widgets::main_button(ui, "", "Turn on and play").clicked() {
+                        editor.provide(&question.needs);
+                        play = true;
+                    }
+                    if ui.button("Play anyway").clicked() {
+                        // Not asked again until something else is missing.
+                        editor.waived.clone_from(&question.needs);
+                        play = true;
+                    }
+                    if play {
+                        editor.request(Request::Command("play.start"));
+                    }
+                    if play || ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                        editor.question = None;
+                    }
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        ui.add(egui::Label::new(RichText::new(&question.text)).truncate());
+                    });
                 });
             });
         });
-    });
 }
 
 /// The collider that goes with body `name`.
 pub fn collider_of(name: &str) -> Option<&'static str> {
-    BODIES.iter().find(|(body, ..)| *body == name).map(|(_, collider, _)| *collider)
+    BODIES
+        .iter()
+        .find(|(body, ..)| *body == name)
+        .map(|(_, collider, _)| *collider)
 }
 
 /// Makes `value`, a new collider called `name`, as large as what entity

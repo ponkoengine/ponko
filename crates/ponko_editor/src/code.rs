@@ -56,7 +56,10 @@ pub fn with_engine_feature(manifest: &str, feature: &str) -> Result<String, Stri
     let list = table.entry("features").or_insert_with(|| value(Array::new()));
     let list = list.as_array_mut().ok_or("Cargo.toml: `features` is not a list")?;
     if !list.iter().any(|f| f.as_str() == Some(feature)) {
-        let last = list.iter().last().and_then(|f| f.decor().prefix()?.as_str().map(str::to_string));
+        let last = list
+            .iter()
+            .last()
+            .and_then(|f| f.decor().prefix()?.as_str().map(str::to_string));
         let mut new = Value::from(feature);
         // A list with a line for each stays one.
         if let Some(prefix) = last.filter(|p| p.contains('\n')) {
@@ -95,7 +98,13 @@ fn bare(source: &str) -> String {
     let mut chars = source.chars().peekable();
     let (mut text, mut comment) = (false, false);
     while let Some(c) = chars.next() {
-        let hide = |c: char| if c == '\n' { "\n".to_string() } else { " ".repeat(c.len_utf8()) };
+        let hide = |c: char| {
+            if c == '\n' {
+                "\n".to_string()
+            } else {
+                " ".repeat(c.len_utf8())
+            }
+        };
         if comment {
             comment = c != '\n';
             out.push_str(&hide(c));
@@ -134,7 +143,10 @@ fn bare(source: &str) -> String {
 pub fn calls(root: &Path, name: &str) -> bool {
     let call = format!(".{name}(");
     let read = |path: PathBuf| std::fs::read_to_string(path).ok();
-    sources(root).into_iter().filter_map(read).any(|s| bare(&s).contains(&call))
+    sources(root)
+        .into_iter()
+        .filter_map(read)
+        .any(|s| bare(&s).contains(&call))
 }
 
 /// Where the bracket opened at `open` is closed.
@@ -167,8 +179,12 @@ pub fn with_game_call(source: &str, call: &str, after: &[&str]) -> Option<(Strin
     loop {
         let rest = &bare[at..];
         let dot = rest.len() - rest.trim_start().len();
-        let Some(name) = rest[dot..].strip_prefix('.') else { break };
-        let long = name.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(name.len());
+        let Some(name) = rest[dot..].strip_prefix('.') else {
+            break;
+        };
+        let long = name
+            .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .unwrap_or(name.len());
         let open = at + dot + 1 + long;
         // `.sim_system::<..>(` and fields end the search, not the chain.
         if !bare[open..].starts_with('(') {
@@ -227,10 +243,16 @@ mod tests {
         let source = "// Game::new(\nfn game() -> Game {\n    Game::new(\"a) \\\" // b\", W as u32, h(2))\n        \
                       // first\n        .sim_system(walk)\n        .setup(|ctx| ctx.quit())\n}\n";
         let (new, line) = with_game_call(source, ".physics(DOWN)", &[]).unwrap();
-        assert!(new.contains("h(2))\n        .physics(DOWN)\n        // first\n"), "{new}");
+        assert!(
+            new.contains("h(2))\n        .physics(DOWN)\n        // first\n"),
+            "{new}"
+        );
         assert_eq!((line, new.lines().nth(3)), (4, Some("        .physics(DOWN)")));
         let (new, line) = with_game_call(source, ".sim_system(fly)", &["sim_system"]).unwrap();
-        assert!(new.contains("(walk)\n        .sim_system(fly)\n        .setup"), "{new}");
+        assert!(
+            new.contains("(walk)\n        .sim_system(fly)\n        .setup"),
+            "{new}"
+        );
         assert_eq!(line, 6);
         assert!(with_game_call("fn main() { run(\"Game::new(1)\") }", ".x()", &[]).is_none());
     }

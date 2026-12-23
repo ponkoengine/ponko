@@ -188,7 +188,11 @@ fn rows(ctx: &egui::Context, editor: &Editor, palette: &Palette) -> Vec<Row> {
                 None => (icons::PUZZLE_PIECE, None, ENGINE.to_string()),
                 // Solid things in a game that is all flat.
                 Some("3d" | "physics3d") if flat => continue,
-                Some(feature) => (icons::PUZZLE_PIECE, None, format!("Adds the {feature} feature to Cargo.toml")),
+                Some(feature) => (
+                    icons::PUZZLE_PIECE,
+                    None,
+                    format!("Adds the {feature} feature to Cargo.toml"),
+                ),
             };
             let run = Do::AddComponent(component.name.clone());
             add(icon, color, words(&component.name), &about, String::new(), run);
