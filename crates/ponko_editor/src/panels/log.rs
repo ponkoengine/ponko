@@ -414,18 +414,18 @@ fn beyond<'a>(text: &'a str, title: &str) -> &'a str {
 /// The message as the compiler or the game wrote it, and what it offers.
 fn message(ui: &mut Ui, problem: &Problem, wish: &mut Option<Do>) {
     let t = theme(ui);
-    let text = beyond(&problem.text, &problem.title);
-    if !text.is_empty() {
-        ScrollArea::horizontal().id_salt(&problem.text).show(ui, |ui| {
-            ui.add(Label::new(coloured(text, t.text_dim, t)).extend());
-        });
-    }
     for fix in &problem.fixes {
         ui.horizontal(|ui| {
             if widgets::button(ui, icons::LIGHTBULB, "Apply").clicked() {
                 *wish = Some(Do::Apply(fix.clone()));
             }
             ui.label(RichText::new(&fix.label).size(size::SMALL).color(t.text_dim));
+        });
+    }
+    let text = beyond(&problem.text, &problem.title);
+    if !text.is_empty() {
+        ScrollArea::horizontal().id_salt(&problem.text).show(ui, |ui| {
+            ui.add(Label::new(coloured(text, t.text_dim, t)).extend());
         });
     }
 }
@@ -460,20 +460,26 @@ fn missing_page(ui: &mut Ui, missing: Missing, wish: &mut Option<Do>) {
         ),
     };
     let t = theme(ui);
-    widgets::empty(ui, icons::DOWNLOAD_SIMPLE, title, text, |ui| {
-        ui.label(
-            RichText::new(command)
-                .font(theme::mono(size::SMALL + 0.5))
-                .color(t.text),
-        );
-        ui.add_space(space::M);
-        if widgets::button(ui, icons::COPY, "Copy the command").clicked() {
-            *wish = Some(Do::Copy(command.to_string()));
-        }
+    ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         ui.add_space(space::S);
-        if widgets::main_button(ui, icons::ARROW_CLOCKWISE, "It is installed, go on").clicked() {
-            *wish = Some(Do::Run("play.build"));
-        }
+        card(ui, t.accent, |ui| {
+            ui.label(RichText::new(title).font(theme::medium(size::BODY)).color(t.text));
+            ui.label(RichText::new(text).size(size::SMALL).color(t.text_dim));
+            ui.add_space(space::S);
+            ui.horizontal_wrapped(|ui| {
+                let command = RichText::new(command).font(theme::mono(size::SMALL + 0.5));
+                ui.add(Label::new(command.color(t.text)).selectable(true).wrap());
+            });
+            ui.add_space(space::S);
+            ui.horizontal(|ui| {
+                if widgets::button(ui, icons::COPY, "Copy the command").clicked() {
+                    *wish = Some(Do::Copy(command.to_string()));
+                }
+                if widgets::button(ui, icons::ARROW_CLOCKWISE, "It is installed, go on").clicked() {
+                    *wish = Some(Do::Run("play.build"));
+                }
+            });
+        });
     });
 }
 

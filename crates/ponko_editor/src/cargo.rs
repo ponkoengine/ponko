@@ -418,10 +418,11 @@ pub fn build(
                     found |= problem.level == crate::log::Level::Error;
                     say(Said::Problem(problem));
                 }
-            } else if message["reason"] == "compiler-artifact" && message["target"]["name"] == program.name.as_str() {
-                if let Some(program) = message["executable"].as_str() {
-                    file = Some(PathBuf::from(program));
-                }
+            } else if message["reason"] == "compiler-artifact"
+                && message["target"]["name"] == program.name.as_str()
+                && let Some(program) = message["executable"].as_str()
+            {
+                file = Some(PathBuf::from(program));
             }
         }
         errors.join().unwrap_or_default()

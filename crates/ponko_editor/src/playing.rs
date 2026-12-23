@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use eframe::egui::{self, Align2, Button, CornerRadius, RichText, Sense, Stroke, TextEdit, Ui, Vec2};
-use ponko::prelude::{Vec3, vec2};
 use serde::{Deserialize, Serialize};
 
 use crate::commands;
@@ -268,13 +267,12 @@ fn player(doc: &Document) -> Option<Id> {
 fn with_player_here(level: &Level) -> Option<Document> {
     let mut doc = Document::parse(&level.doc.text()).ok()?;
     let id = player(&doc)?;
-    let point: Vec3 = level.camera.pivot();
     doc.edit("Play Here", |tx| {
         if let Some(mut at) = transform::world_2d(tx.doc(), id) {
-            at.position = vec2(point.x, point.y);
+            at.position = level.camera.center;
             transform::place_2d(tx, id, &at);
         } else if let Some(mut at) = transform::world_3d(tx.doc(), id) {
-            at.position = point;
+            at.position = level.camera.pivot();
             transform::place_3d(tx, id, &at);
         }
     });
@@ -364,7 +362,7 @@ fn more(ui: &mut Ui, editor: &mut Editor) {
     egui::containers::menu::MenuButton::from_button(button)
         .config(egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside))
         .ui(ui, |ui| {
-            ui.set_min_width(260.0);
+            ui.set_width(300.0);
             for id in ["play.start", "play.here", "play.beginning", "play.old"] {
                 if commands::find(id).is_some_and(|c| id != "play.old" || (c.enabled)(editor)) {
                     widgets::command_item(ui, editor, id);
@@ -388,7 +386,9 @@ fn more(ui: &mut Ui, editor: &mut Editor) {
                     if play.players > 1 {
                         ui.label(RichText::new(format!("{}", i + 1)).color(t.accent));
                     }
-                    let edit = TextEdit::singleline(args).hint_text("Arguments, as in --join localhost");
+                    let edit = TextEdit::singleline(args)
+                        .hint_text("Arguments, as in --join localhost")
+                        .margin(egui::Margin::symmetric(8, 5));
                     ui.add(edit.desired_width(f32::INFINITY));
                 });
             }
