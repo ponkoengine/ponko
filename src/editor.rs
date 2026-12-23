@@ -879,6 +879,37 @@ impl Editor {
         Ok(())
     }
 
+    /// Switches `entities` themselves with component `name` (`"Hidden"` or
+    /// `"Disabled"`), as one undo step. What hangs off them follows.
+    #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
+    pub fn switch(
+        &mut self,
+        ctx: &mut Ctx,
+        entities: &[Entity],
+        name: &str,
+        on: bool,
+    ) -> Result<(), crate::error::Error> {
+        let mark = self.mark();
+        for &e in entities {
+            let now = ctx.world.get_json(e, name).ok();
+            let is = |field: &str| now.as_ref().is_some_and(|v| v[field] == json!(true));
+            if is("itself") == on {
+                continue;
+            }
+            let done = if on || is("parent") {
+                self.set(ctx, e, name, json!({ "itself": on, "parent": is("parent") }))
+            } else {
+                self.remove(ctx, e, name)
+            };
+            if let Err(err) = done {
+                self.roll_back(ctx, mark)?;
+                return Err(err);
+            }
+        }
+        self.group_since(mark);
+        Ok(())
+    }
+
     /// Spawns an empty entity attached to `parent`, on top of it (2D or 3D
     /// as `parent` is), as one undo step.
     #[cfg_attr(not(feature = "inspector"), allow(dead_code))]

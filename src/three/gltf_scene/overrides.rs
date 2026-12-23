@@ -261,6 +261,7 @@ impl Ctx {
         let roots: Vec<Entity> = self
             .world
             .query::<(Entity, &GltfRoot)>()
+            .include_disabled()
             .iter()
             .filter(|(_, r)| r.baseline.is_none())
             .map(|(e, _)| e)
@@ -314,6 +315,7 @@ impl Ctx {
         let roots: Vec<Entity> = self
             .world
             .query::<(Entity, &GltfRoot)>()
+            .include_disabled()
             .iter()
             .filter(|(_, r)| path.is_none_or(|p| r.path == p))
             .map(|(e, _)| e)
@@ -858,7 +860,7 @@ impl Ctx {
     pub(crate) fn gltf_nodes_back(&mut self, back: &[(Entity, Entity)]) {
         let mut touched: Vec<Entity> = Vec::new();
         let mut instances: Vec<(Entity, String, Entity)> = Vec::new();
-        for (root, scene) in self.world.query::<(Entity, &mut GltfRoot)>().iter() {
+        for (root, scene) in self.world.query::<(Entity, &mut GltfRoot)>().include_disabled().iter() {
             for node in &mut scene.nodes {
                 let Some(&(_, now)) = back.iter().find(|(was, _)| *was == node.entity) else {
                     continue;

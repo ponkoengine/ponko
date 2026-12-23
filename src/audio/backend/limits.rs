@@ -234,7 +234,7 @@ impl Audio {
                 ended.push(id);
                 continue;
             }
-            let paused = self.buses.paused(v.bus);
+            let paused = v.held || self.buses.paused(v.bus);
             // Music that waits for its beat stays where it is.
             if v.start.is_some_and(|p| !p.begun(clock)) {
                 continue;
@@ -294,7 +294,7 @@ impl Audio {
                 exempt_virtual |= v.real.is_none();
                 continue;
             }
-            if v.stopping {
+            if v.stopping || v.held {
                 continue;
             }
             if let Some(c) = self.candidate(id) {
