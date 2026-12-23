@@ -342,9 +342,10 @@ use ponko_ecs::{ComponentId, Entity, World};
 use std::alloc::Layout;
 use std::any::TypeId;
 use std::cell::RefCell;
-use std::ffi::{CStr, c_char, c_void};
+use std::ffi::{CStr, CString, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::LocalKey;
 
 /// Result of an ABI operation. Inspect `ponko_last_error` on failure.
 /// ```
@@ -504,9 +505,9 @@ pub(crate) fn kind_of_status(status: PonkoStatus) -> PonkoErrorKind {
 }
 
 thread_local! {
-    static LAST_ERROR: RefCell<[u8; 512]> = const { RefCell::new([0; 512]) };
+    static LAST_ERROR: RefCell<CString> = RefCell::default();
     static LAST_ERROR_KIND: std::cell::Cell<PonkoErrorKind> = const { std::cell::Cell::new(PonkoErrorKind::PONKO_ERROR_NONE) };
-    static LAST_ERROR_PATH: RefCell<[u8; 512]> = const { RefCell::new([0; 512]) };
+    static LAST_ERROR_PATH: RefCell<CString> = RefCell::default();
 }
 
 /// A failed call: its status, message, kind and (for a `ponko::prelude::Error` about
@@ -576,15 +577,18 @@ pub(crate) fn startup_error(e: ponko::prelude::Error) -> Failure {
     }
     failure
 }
-/// Copies `message` into a thread-local buffer, cut at a character boundary.
-fn save_text(cell: &RefCell<[u8; 512]>, message: &str) {
-    let mut buffer = cell.borrow_mut();
-    let mut n = message.len().min(buffer.len() - 1);
-    while !message.is_char_boundary(n) {
-        n -= 1;
-    }
-    buffer[..n].copy_from_slice(&message.as_bytes()[..n]);
-    buffer[n] = 0;
+type ErrorText = LocalKey<RefCell<CString>>;
+
+/// Keeps `message` as this thread's text in `slot`, whole. A NUL inside it,
+/// which would end the C string early, becomes a space. Does nothing while
+/// the thread is ending and its texts are gone.
+fn save_text(slot: &'static ErrorText, message: &str) {
+    let text = CString::new(message).or_else(|_| CString::new(message.replace('\0', " ")));
+    let _ = slot.try_with(|cell| cell.replace(text.unwrap_or_default()));
+}
+/// This thread's text in `slot`; an empty one while the thread is ending.
+fn saved_text(slot: &'static ErrorText) -> *const c_char {
+    slot.try_with(|cell| cell.borrow().as_ptr()).unwrap_or(c"".as_ptr())
 }
 /// Writes `text` for a `(buffer, capacity, out_len)` output: the length
 /// (without the NUL) always, the text only when it fits, an empty string
@@ -616,15 +620,15 @@ pub(crate) unsafe fn write_text(
     Ok(())
 }
 pub(crate) fn save_error(message: &str) {
-    LAST_ERROR.with(|cell| save_text(cell, message));
-    LAST_ERROR_PATH.with(|cell| save_text(cell, ""));
+    save_text(&LAST_ERROR, message);
+    save_text(&LAST_ERROR_PATH, "");
 }
 pub(crate) fn boundary(f: impl FnOnce() -> Result<(), Failure>) -> PonkoStatus {
     match catch_unwind(AssertUnwindSafe(f)) {
         Ok(Ok(())) => PONKO_OK,
         Ok(Err(Failure(status, message, kind, path))) => {
             save_error(&message);
-            LAST_ERROR_PATH.with(|cell| save_text(cell, path.as_deref().unwrap_or("")));
+            save_text(&LAST_ERROR_PATH, path.as_deref().unwrap_or(""));
             LAST_ERROR_KIND.with(|cell| cell.set(kind));
             status
         }
@@ -911,7 +915,8 @@ pub unsafe extern "C" fn ponko_world_free(world: *mut PonkoWorld) -> PonkoStatus
     })
 }
 
-/// Last error on this thread; valid until the next failed ABI call on this thread.
+/// The last error on this thread, whole, however long; valid until the next
+/// failed ABI call on this thread.
 /// Successful calls leave it unchanged. Never free the returned pointer.
 ///
 /// Ownership: the returned string is borrowed (thread-local) until the next
@@ -922,7 +927,7 @@ pub unsafe extern "C" fn ponko_world_free(world: *mut PonkoWorld) -> PonkoStatus
 /// ```
 #[unsafe(no_mangle)]
 pub extern "C" fn ponko_last_error() -> *const c_char {
-    LAST_ERROR.with(|cell| cell.as_ptr().cast())
+    saved_text(&LAST_ERROR)
 }
 
 /// The kind of the last failure on this thread ([`PonkoErrorKind`]), set
@@ -949,7 +954,7 @@ pub extern "C" fn ponko_last_error_kind() -> PonkoErrorKind {
 /// ```
 #[unsafe(no_mangle)]
 pub extern "C" fn ponko_last_error_path() -> *const c_char {
-    LAST_ERROR_PATH.with(|cell| cell.as_ptr().cast())
+    saved_text(&LAST_ERROR_PATH)
 }
 
 /// A short English name for a [`PonkoErrorKind`] value (`"not found"`,

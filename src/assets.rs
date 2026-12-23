@@ -1045,7 +1045,9 @@ pub(crate) fn write_path(roots: &[PathBuf], name: &str) -> Result<PathBuf, Strin
 
 /// Writes `name` (relative to `assets/`): over the file where [`resolve`]
 /// finds it, else into the first `assets/` folder that exists (or the first
-/// one, created). Returns where it went.
+/// one, created). Returns where it went. The file is replaced whole: a
+/// failure or a crash leaves the old one, and a hot reload never reads half
+/// of the new one.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn write(name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
     let path = write_path(&asset_roots(), name)?;
@@ -1060,7 +1062,7 @@ pub(crate) fn write(name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
             path.display()
         ));
     }
-    std::fs::write(&path, bytes).map_err(|e| format!("could not write {}: {e}", path.display()))?;
+    crate::storage::replace_file(&path, bytes).map_err(|e| format!("could not write {}: {e}", path.display()))?;
     Ok(path)
 }
 

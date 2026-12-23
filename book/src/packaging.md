@@ -163,6 +163,19 @@ codegen-units = 1
 opt-level = "s"
 ```
 
+### The symbols: reading crash reports later
+
+A shipped program is stripped, so a player's [crash
+report](crash-reports.md#reading-a-players-report) names places in it by offset
+only. The command builds with line tables, strips the program that ships as its
+profile asks (debug info always goes, unless the profile sets `debug` and no
+`strip`), and keeps what reads the offsets in `<package>-symbols/` beside the
+package: a dSYM for macOS and iOS (on a Mac), the program with its `.pdb` for
+Windows (MSVC), the unstripped program for Linux, MinGW and Android. Keep the
+folder with each version you release; it is not in the archive and not for
+players. `--no-symbols` builds as the profile says and keeps none, and so does
+`--no-build`; the web has none.
+
 ### Assets in one pack: `ponko pack`
 
 A shipped game reads its assets from one **asset pack**, `assets.pack`, where

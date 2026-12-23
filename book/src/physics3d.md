@@ -494,7 +494,9 @@ Try it: `cargo run --release --example vehicle --features physics3d`.
   shape sinks into each collider it overlaps, and the way out.
 - `apply_impulse(e, impulse)` and `apply_impulse_at(e, impulse, point)`:
   a push in kg × m/s (multiply by `mass(e)` for a speed change); at a point
-  it also spins the body.
+  it also spins the body. A `Velocity` written in the same tick, before or
+  after, is added to it. False for a character or a fixed or kinematic body,
+  which nothing pushes.
 
 Every query takes a `d3::QueryFilter` (C++ `ponko::filter3d`):
 `.exclude(e)` looks through one entity (the one asking), `.groups(g)` sees
