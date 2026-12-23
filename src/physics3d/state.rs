@@ -135,6 +135,7 @@ impl Physics3D {
         // remembers which of its selections the pipeline's buffer holds: a
         // new pipeline makes the next step select again.
         w.physics_pipeline = rp::PhysicsPipeline::new();
+        self.held.clear();
         self.joints.clone_from(&from.joints);
         self.links.clone_from(&from.links);
         self.fixed_changes += 1;
