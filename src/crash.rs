@@ -496,6 +496,16 @@ pub fn report(message: impl std::fmt::Display) -> Option<CrashReport> {
     Some(report)
 }
 
+/// Runs `work`, which catches its own panics: they get no report. Where a
+/// panic ends the process whatever catches it (`panic = "abort"`), it does.
+#[cfg(feature = "window")]
+pub(crate) fn without_report<R>(work: impl FnOnce() -> R) -> R {
+    let was_writing = WRITING.with(|w| w.replace(w.get() || cfg!(panic = "unwind")));
+    let done = work();
+    WRITING.with(|w| w.set(was_writing));
+    done
+}
+
 /// The engine's own fatal errors: a run that ends with an error.
 pub(crate) fn report_error(error: &crate::error::Error) {
     let _ = report(error);
@@ -821,6 +831,9 @@ pub(crate) fn start(
     if !config.is_on(headless) {
         return None;
     }
+    if !headless && !storage.is_available() {
+        warn_not_saved();
+    }
     let shared = Arc::new(Shared {
         storage: Mutex::new(storage.is_available().then(|| storage.reopen())),
         game: game.to_string(),
@@ -858,6 +871,20 @@ pub(crate) fn start(
         gpu_noted: false,
         vsync,
     })
+}
+
+/// Says once that this game's reports have no folder to go to, where a
+/// developer sees it.
+fn warn_not_saved() {
+    const WHY: &str = "ponko: crash reports can't be saved: the game has no app id. \
+                       Give it one with `Game::app_id(\"my-game\")`, or turn them off with `Game::crash_reports(false)`";
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        #[cfg(target_arch = "wasm32")]
+        web_sys::console::warn_1(&wasm_bindgen::JsValue::from_str(WHY));
+        #[cfg(not(target_arch = "wasm32"))]
+        eprintln!("{WHY}");
+    });
 }
 
 /// Keeps what a report says about the frame: the GPU (once) and the
@@ -980,7 +1007,8 @@ impl Running {
 }
 
 thread_local! {
-    /// This thread is writing a report: a panic inside it gets none.
+    /// This thread is writing a report, or catches its panics itself
+    /// (`without_report`): a panic inside gets none.
     static WRITING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -1019,7 +1047,8 @@ fn on_panic(info: &std::panic::PanicHookInfo<'_>) {
     let message = info
         .payload_as_str()
         .unwrap_or("Box<dyn Any> (a panic without a message)");
-    let backtrace = from_the_panic(&std::backtrace::Backtrace::force_capture().to_string());
+    let backtrace = native::panic_backtrace().unwrap_or_else(|| std::backtrace::Backtrace::force_capture().to_string());
+    let backtrace = from_the_panic(&backtrace);
     shared.write(
         CrashKind::Panic,
         message,

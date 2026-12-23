@@ -544,7 +544,7 @@ fn world_saves_restore_order_and_restart_propagation() {
     let (root, [a, b, c]) = family(&mut world);
     world.set_child_index(c, 0);
     world.update_hierarchy();
-    let save = world.save();
+    let save = world.save().unwrap();
     let mut loaded = reflected();
     loaded.load(&save).unwrap();
     loaded.get_mut::<T2>(root).unwrap().position.y = 9.0;

@@ -1084,7 +1084,7 @@ struct WithOutside(Outside);
 impl JoinState for WithOutside {
     fn capture(&mut self, world: &World, out: &mut Vec<u8>) {
         out.extend_from_slice(&self.0.lock().unwrap().to_le_bytes());
-        let save = crate::reflect::SaveFormat::Binary.encode(&world.save());
+        let save = crate::reflect::SaveFormat::Binary.encode(&world.save().unwrap());
         out.extend_from_slice(&(save.len() as u64).to_le_bytes());
         out.extend_from_slice(&save);
         world.save_arrangement(out);

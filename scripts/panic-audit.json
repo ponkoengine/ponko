@@ -1211,6 +1211,12 @@
     "reason": "Internal invariant: the loopback inbox lock is only held for a push or a pop, nothing panics while holding it, so it is never poisoned.",
     "site": "src/net/messages.rs:472"
   },
+  "src/net/messages.rs:1f0ee7cdc61c1c26": {
+    "classification": "invariant",
+    "construction": ".expect(\"link\")",
+    "reason": "the key was found in links just above",
+    "site": "src/net/messages.rs:1656"
+  },
   "src/net/messages.rs:26af48c2452f30a6": {
     "classification": "caller-contract",
     "construction": "assert!(!timeout.is_zero(), \"timeout must be positive\")",
@@ -1223,35 +1229,29 @@
     "reason": "Caller constraint given in the message (documented under Panics of loopback_lossy and loopback_link): 2..=1025 players.",
     "site": "src/net/messages.rs:696"
   },
-  "src/net/messages.rs:30a7d9cc767c741d": {
-    "classification": "invariant",
-    "construction": ".expect(\"sequence\")",
-    "reason": "Internal invariant: };                             let bytes = if lane == Lane::Unreliable {                                 let Some(seq) = message.get(..8) else { continue };                                 let seq = u64::from_le_bytes(seq.try_into().expect(\"sequence\"));",
-    "site": "src/net/messages.rs:789"
-  },
-  "src/net/messages.rs:77624beeee3c4998": {
-    "classification": "invariant",
-    "construction": ".expect(\"link\")",
-    "reason": "Internal invariant: let Some((&peer, _)) = self.links.iter().find(|(_, l)| l.addr == addr && l.client_nonce == cn) else {             return Ok(());         };         let link = self.links.get_mut(&peer).expect(\"link\");",
-    "site": "src/net/messages.rs:877"
-  },
   "src/net/messages.rs:875e6f045ece053e": {
     "classification": "invariant",
     "construction": ".expect(\"nonce\")",
     "reason": "Internal invariant: }         let kind = data[4];         let cn = u64::from_le_bytes(data[5..13].try_into().expect(\"nonce\"));         let sn = u64::from_le_bytes(data[13..21].try_into().expect(\"nonce\"));",
     "site": "src/net/messages.rs:846"
   },
-  "src/net/messages.rs:8cfa8be98eeafe5d": {
-    "classification": "invariant",
-    "construction": ".expect(\"nonce\")",
-    "reason": "Internal invariant: return Ok(());         }         let kind = data[4];         let cn = u64::from_le_bytes(data[5..13].try_into().expect(\"nonce\"));",
-    "site": "src/net/messages.rs:845"
-  },
   "src/net/messages.rs:cd5dbc75f40d9bee": {
     "classification": "invariant",
     "construction": ".expect(\"loopback inbox\")",
     "reason": "Internal invariant: the loopback inbox lock is only held for a push or a pop, nothing panics while holding it, so it is never poisoned.",
     "site": "src/net/messages.rs:436"
+  },
+  "src/net/messages.rs:eee1159e439f80a2": {
+    "classification": "invariant",
+    "construction": ".expect(\"sequence\")",
+    "reason": "the slice is the 8 bytes taken just above",
+    "site": "src/net/messages.rs:1438"
+  },
+  "src/net/messages.rs:f0887c298608d635": {
+    "classification": "invariant",
+    "construction": ".expect(\"nonce\")",
+    "reason": "data is at least HEADER bytes, checked at the top",
+    "site": "src/net/messages.rs:1605"
   },
   "src/net/messages.rs:f1db41b6067982c3": {
     "classification": "caller-contract",
@@ -1709,12 +1709,6 @@
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. #[track_caller]     pub fn with_wheel(mut self, wheel: Wheel3D) -> Self {         let n = self.wheels().len();         assert!(",
     "site": "src/physics3d/vehicle.rs:374"
   },
-  "src/reflect.rs:02689895202ead42": {
-    "classification": "invariant",
-    "construction": ".expect(\"checked: at least one component\")",
-    "reason": "Internal invariant: self.insert_resource(WorldLoads(loads));         for (e, parts) in plan {             let mut parts = parts.into_iter();             let (first, value) = parts.next().expect(\"checked: at least one component\");",
-    "site": "src/reflect.rs:1432"
-  },
   "src/reflect.rs:89f5d6c1f26246db": {
     "classification": "caller-contract",
     "construction": "assert!( names.insert(f.name.as_str()), \"World::reflect_fields: `{component}` has two fields named `{}`\", f.name )",
@@ -1852,12 +1846,6 @@
     "construction": ".expect(\"made above\")",
     "reason": "Internal invariant: self.hidden_target             .as_ref()             .map(|t| t.create_view(&wgpu::TextureViewDescriptor::default()))             .expect(\"made above\")",
     "site": "src/render/gpu.rs:384"
-  },
-  "src/render/gpu.rs:4a653a39d4e529ae": {
-    "classification": "invariant",
-    "construction": "panic!(\"ponko: lost the GPU surface: {e}\")",
-    "reason": "The window surface recovery path already owns a valid window and GPU instance. Failure to recreate its lost surface remains a fatal renderer error.",
-    "site": "src/render/gpu.rs:1901"
   },
   "src/render/gpu.rs:67b05819054d3a49": {
     "classification": "invariant",
@@ -2194,6 +2182,12 @@
     "construction": ".expect(\"listed in ALL\")",
     "reason": "Internal invariant: for pass in Pass::ALL {             for (cutout, transparent, full_prepass) in blend_and_prepass() {                 if let Some(role) = Self::for_pass(pass, cutout, transparent, coverage, full_prepass) {                     used[Self::ALL.iter().position(|&r| r == role).expect(\"listed in ALL\")] = true;",
     "site": "src/render/gpu3d/variants.rs:124"
+  },
+  "src/render/gpu_loss.rs:a5fb6b8a260d1211": {
+    "classification": "caller-contract",
+    "construction": "panic!(\"ponko: {}\", refused(error))",
+    "reason": "The message names the GPU call and the resource, says it is a bug in the engine or the game's shader or GPU data, and quotes the GPU's reason.",
+    "site": "src/render/gpu_loss.rs:84"
   },
   "src/render/gpu_textures.rs:2c9740b4802e7ad8": {
     "classification": "invariant",
@@ -3677,12 +3671,6 @@
     "reason": "Internal invariant: a new leaf in the layout tree has no children, so taffy cannot fail.",
     "site": "src/ui/retained.rs:721"
   },
-  "src/ui/retained.rs:2f4093f99ada845d": {
-    "classification": "invariant",
-    "construction": ".unwrap()",
-    "reason": "Internal invariant: /// `ime_keys`, a composition owns the keys: only committed text goes in.     fn edit(&mut self, input: &UiInput, ime_keys: bool) {         let id = self.focus.unwrap();         let n = self.node_mut(id).unwrap();",
-    "site": "src/ui/retained.rs:1832"
-  },
   "src/ui/retained.rs:32d055b61b67c6cd": {
     "classification": "invariant",
     "construction": ".unwrap()",
@@ -3820,12 +3808,6 @@
     "construction": ".unwrap()",
     "reason": "Internal invariant: if !self.interactive(id) {             return;         }         match self.node(id).unwrap().widget {",
     "site": "src/ui/retained.rs:1794"
-  },
-  "src/ui/retained.rs:bbadbd5000f35635": {
-    "classification": "invariant",
-    "construction": ".unwrap()",
-    "reason": "Internal invariant: /// Applies this frame's editing to the focused text input. With     /// `ime_keys`, a composition owns the keys: only committed text goes in.     fn edit(&mut self, input: &UiInput, ime_keys: bool) {         let id = self.focus.unwrap();",
-    "site": "src/ui/retained.rs:1831"
   },
   "src/ui/retained.rs:c3dbf7b74d6b2dfb": {
     "classification": "invariant",

@@ -49,7 +49,8 @@ pub enum PonkoWindowEventKind {
     /// The DPI scale changed; `scale_factor` is the new one.
     PONKO_WINDOW_EVENT_SCALE_FACTOR_CHANGED = 4,
     /// The app lost the screen to the system (a phone: background, a call,
-    /// the app switcher): save now; no frames run until it resumes.
+    /// the app switcher; a browser: its page was hidden): save now; no frames
+    /// run until it resumes.
     PONKO_WINDOW_EVENT_SUSPENDED = 5,
     /// The app is in front again after a suspend.
     PONKO_WINDOW_EVENT_RESUMED = 6,
@@ -59,6 +60,13 @@ pub enum PonkoWindowEventKind {
     /// to the background after this frame unless a system calls
     /// `ponko_ctx_window_cancel_back` in it.
     PONKO_WINDOW_EVENT_BACK_REQUESTED = 8,
+    /// The GPU can't draw any more (its driver crashed or was reset, it was
+    /// removed or ran out of memory); the reason is written to the path
+    /// buffer. Frame systems see it in the last frame: save now. Then
+    /// `ponko_game_run` ends with `PONKO_UNSUPPORTED` and
+    /// `ponko_last_error_kind()` `PONKO_ERROR_GPU_LOST`; a game that calls
+    /// `ponko_ctx_quit` in that frame ends as usual instead.
+    PONKO_WINDOW_EVENT_GPU_LOST = 9,
 }
 /// System cursors (`ponko_ctx_window_set_cursor_icon`), the CSS cursor set. Unknown values are rejected.
 #[repr(C)]
@@ -1103,7 +1111,7 @@ pub unsafe extern "C" fn ponko_ctx_window_feed_safe_insets(ctx: *mut PonkoCtx, i
 }
 /// Writes whether the app is suspended (Rust `WindowService::suspended`):
 /// between `PONKO_WINDOW_EVENT_SUSPENDED` and `PONKO_WINDOW_EVENT_RESUMED`;
-/// always false on desktops and the web.
+/// always false on desktops.
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_window_suspended(std::ptr::null_mut(), std::ptr::null_mut()) } as u32, 1);
 /// ```
@@ -1121,8 +1129,8 @@ pub unsafe extern "C" fn ponko_ctx_window_suspended(ctx: *mut PonkoCtx, value: *
 }
 /// Feeds a phone's lifecycle event as the platform reports it, for tests
 /// (Rust `WindowService::feed_event` and `ctx.events`): `kind` is
-/// `PONKO_WINDOW_EVENT_SUSPENDED`, `_RESUMED`, `_LOW_MEMORY` or
-/// `_BACK_REQUESTED`. The event
+/// `PONKO_WINDOW_EVENT_SUSPENDED`, `_RESUMED`, `_LOW_MEMORY`,
+/// `_BACK_REQUESTED` or `_GPU_LOST` (the event alone: the run goes on). It
 /// reaches the game's systems like the platform's own; a repeated suspend
 /// or resume changes nothing and sends nothing. Other kinds are
 /// `PONKO_INVALID_ARGUMENT`.
@@ -1140,9 +1148,10 @@ pub unsafe extern "C" fn ponko_ctx_window_feed_lifecycle(ctx: *mut PonkoCtx, kin
             6 => WindowEvent::Resumed,
             7 => WindowEvent::LowMemory,
             8 => WindowEvent::BackRequested,
+            9 => WindowEvent::GpuLost("fed by ponko_ctx_window_feed_lifecycle".into()),
             _ => {
                 return Err(invalid(
-                    "a lifecycle event is PONKO_WINDOW_EVENT_SUSPENDED, _RESUMED, _LOW_MEMORY or _BACK_REQUESTED",
+                    "a lifecycle event is PONKO_WINDOW_EVENT_SUSPENDED, _RESUMED, _LOW_MEMORY, _BACK_REQUESTED or _GPU_LOST",
                 ));
             }
         };
@@ -1379,7 +1388,8 @@ pub unsafe extern "C" fn ponko_ctx_window_state_ex(ctx: *mut PonkoCtx, desc: *mu
         })
     })
 }
-/// Read a non-consuming lifecycle event and optional dropped path. Path length excludes NUL; retry with length+1 bytes.
+/// Read a non-consuming lifecycle event and its text: a dropped file's path, or why the GPU was lost (else empty).
+/// The text's length excludes NUL; retry with length+1 bytes.
 /// # Safety
 /// Contexts must be null or live outside queries. Descriptor headers must be initialized;
 /// descriptors and buffers must be valid for their stated sizes, output pointers writable,
@@ -1429,6 +1439,10 @@ pub unsafe extern "C" fn ponko_ctx_window_event_ex(
                 WindowEvent::Resumed => d.kind = 6,
                 WindowEvent::LowMemory => d.kind = 7,
                 WindowEvent::BackRequested => d.kind = 8,
+                WindowEvent::GpuLost(why) => {
+                    d.kind = 9;
+                    dropped = Some(why.into());
+                }
                 _ => return Err(invalid("window event kind requires a newer native library")),
             }
             crate::write_text(path, capacity, length, dropped.as_deref().unwrap_or(""))?;

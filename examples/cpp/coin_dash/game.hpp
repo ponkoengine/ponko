@@ -598,7 +598,7 @@ inline std::string pad_name(ponko::gamepad_button b) {
 /// alternates, and the left stick.
 inline ponko::action_map bindings_for(const Controls& controls) {
     using ponko::action_binding;
-    const ponko::gamepad pad{0};
+    const ponko::gamepad pad = ponko::any_gamepad;
     ponko::action_map map;
     map.set("move", ponko::action::axis2({
                         action_binding::keys2(controls.key(Control::move_left), controls.key(Control::move_right),

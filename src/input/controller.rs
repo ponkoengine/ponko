@@ -9,6 +9,7 @@
 use glam::{Vec2, Vec3};
 
 use super::gamepad_extras::{GamepadOutput, GamepadTouchpadFinger};
+use super::since::Since;
 use super::{Gamepad, GamepadAxis, GamepadButton, Input, MAX_GAMEPADS};
 use crate::actions::PRESS_THRESHOLD;
 
@@ -475,26 +476,32 @@ pub(crate) struct Controllers {
     pub(crate) rumble: [ActiveRumble; MAX_GAMEPADS],
     pub(crate) output: [GamepadOutput; MAX_GAMEPADS],
     pub(crate) touchpad: [[GamepadTouchpadFinger; 2]; MAX_GAMEPADS],
-    pub(crate) touchpad_events: Vec<(Gamepad, u8, GamepadTouchpadFinger)>,
-    players: [Option<InputDevice>; MAX_PLAYERS],
+    pub(crate) touchpad_events: Since<Vec<(Gamepad, u8, GamepadTouchpadFinger)>>,
+    pub(super) players: crate::actions::Players,
     last_device: InputDevice,
-    last_device_changed: bool,
-    connected_now: [bool; MAX_GAMEPADS],
-    disconnected_now: [bool; MAX_GAMEPADS],
+    last_device_changed: Since<bool>,
+    connected_now: Since<[bool; MAX_GAMEPADS]>,
+    disconnected_now: Since<[bool; MAX_GAMEPADS]>,
 }
 
 impl Controllers {
     pub(super) fn end_frame(&mut self) {
-        self.last_device_changed = false;
-        self.touchpad_events.clear();
-        self.connected_now = [false; MAX_GAMEPADS];
-        self.disconnected_now = [false; MAX_GAMEPADS];
+        self.last_device_changed.frame = false;
+        self.touchpad_events.frame.clear();
+        self.connected_now.frame = [false; MAX_GAMEPADS];
+        self.disconnected_now.frame = [false; MAX_GAMEPADS];
+    }
+
+    pub(super) fn end_tick(&mut self) {
+        self.last_device_changed.tick = false;
+        self.connected_now.tick = [false; MAX_GAMEPADS];
+        self.disconnected_now.tick = [false; MAX_GAMEPADS];
     }
 
     pub(super) fn used(&mut self, device: InputDevice) {
         if self.last_device != device {
             self.last_device = device;
-            self.last_device_changed = true;
+            self.last_device_changed.both(|c| *c = true);
         }
     }
 
@@ -505,7 +512,7 @@ impl Controllers {
         self.rumble[slot] = ActiveRumble::default();
         self.output[slot] = GamepadOutput::default();
         self.touchpad[slot] = Default::default();
-        self.connected_now[slot] = true;
+        self.connected_now.both(|c| c[slot] = true);
     }
 
     pub(super) fn disconnected(&mut self, pad: Gamepad) {
@@ -515,7 +522,7 @@ impl Controllers {
         self.rumble[slot] = ActiveRumble::default();
         self.output[slot] = GamepadOutput::default();
         self.touchpad[slot] = Default::default();
-        self.disconnected_now[slot] = true;
+        self.disconnected_now.both(|c| c[slot] = true);
     }
 
     /// Counts the rumbles down by `dt` real seconds; those that end turn off.
@@ -605,7 +612,7 @@ impl Input {
     /// # }
     /// ```
     pub fn gamepads_connected(&self) -> impl Iterator<Item = Gamepad> + '_ {
-        slots_set(&self.controllers.connected_now)
+        slots_set(self.controllers.connected_now.of(self.reader))
     }
 
     /// The pads that disconnected this frame, by slot. Their held buttons
@@ -622,7 +629,7 @@ impl Input {
     /// # }
     /// ```
     pub fn gamepads_disconnected(&self) -> impl Iterator<Item = Gamepad> + '_ {
-        slots_set(&self.controllers.disconnected_now)
+        slots_set(self.controllers.disconnected_now.of(self.reader))
     }
 
     /// Starts `rumble` on `pad`, replacing what it was playing. It plays for
@@ -734,7 +741,7 @@ impl Input {
     /// ```
     #[must_use]
     pub fn last_device_changed(&self) -> bool {
-        self.controllers.last_device_changed
+        *self.controllers.last_device_changed.of(self.reader)
     }
 
     /// Gives `player` (`0..MAX_PLAYERS`) the `device`, taking it from any
@@ -764,6 +771,7 @@ impl Input {
             }
         }
         self.controllers.players[player] = Some(device);
+        self.refresh_actions_for(true);
         true
     }
 
@@ -781,6 +789,7 @@ impl Input {
         if let Some(p) = self.controllers.players.get_mut(player) {
             *p = None;
         }
+        self.refresh_actions_for(true);
     }
 
     /// The device `player` holds, if any.

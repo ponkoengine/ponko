@@ -22,6 +22,9 @@
 //! build is `web/build.sh --features navmesh,physics3d shard_grove`, and
 //! `?smoke=walkthrough` in its address plays the walk-through in the browser.
 
+// On Windows, a release build opens no console window beside the game.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod game;
 
 #[cfg(all(

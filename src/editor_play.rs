@@ -151,10 +151,10 @@ mod tests {
     fn stop_restores_the_exact_world_saved_at_play() {
         let (mut ctx, a, b) = game();
         ctx.edit(|ed, ctx| ed.set(ctx, a, "Speed", json!(3.0))).unwrap();
-        let before = ctx.world.save();
+        let before = ctx.world.save().unwrap();
         let (undo, dirty) = (ctx.editor.undo.len(), ctx.editor.dirty());
 
-        ctx.edit(|ed, ctx| ed.play(ctx));
+        ctx.edit(|ed, ctx| ed.play(ctx)).unwrap();
         for _ in 0..5 {
             tick(&mut ctx);
         }
@@ -165,7 +165,11 @@ mod tests {
         ctx.world.spawn((T2::default(),));
         ctx.edit(|ed, ctx| ed.stop(ctx)).unwrap();
 
-        assert_eq!(ctx.world.save(), before, "the whole world, byte for byte as saved");
+        assert_eq!(
+            ctx.world.save().unwrap(),
+            before,
+            "the whole world, byte for byte as saved"
+        );
         assert_eq!(ctx.editor.undo.len(), undo, "steps taken while playing are gone");
         assert_eq!(ctx.editor.dirty(), dirty);
         assert!(ctx.time.is_paused());
@@ -175,7 +179,7 @@ mod tests {
     fn edits_made_while_playing_are_listed_once_and_only_for_entities_from_before_play() {
         let (mut ctx, a, b) = game();
         ctx.edit(|ed, ctx| ed.set(ctx, a, "Speed", json!(3.0))).unwrap();
-        ctx.edit(|ed, ctx| ed.play(ctx));
+        ctx.edit(|ed, ctx| ed.play(ctx)).unwrap();
         assert!(
             ctx.editor.play_edits(&ctx).is_empty(),
             "edits before Play aren't listed"
@@ -197,7 +201,7 @@ mod tests {
     #[test]
     fn stop_keeping_writes_the_chosen_edits_back_as_one_undo_step() {
         let (mut ctx, a, b) = game();
-        ctx.edit(|ed, ctx| ed.play(ctx));
+        ctx.edit(|ed, ctx| ed.play(ctx)).unwrap();
         tick(&mut ctx);
         ctx.edit(|ed, ctx| ed.set(ctx, a, "Speed", json!(4.0))).unwrap();
         ctx.edit(|ed, ctx| ed.set(ctx, b, "Speed", json!(9.0))).unwrap();
@@ -233,7 +237,7 @@ mod tests {
     #[test]
     fn a_component_removed_while_playing_is_removed_again_when_kept() {
         let (mut ctx, a, _) = game();
-        ctx.edit(|ed, ctx| ed.play(ctx));
+        ctx.edit(|ed, ctx| ed.play(ctx)).unwrap();
         ctx.edit(|ed, ctx| ed.remove(ctx, a, "Speed")).unwrap();
         let edits = ctx.editor.play_edits(&ctx);
         assert_eq!(edits, [PlayEdit::Component(a, "Speed".into())]);

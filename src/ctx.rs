@@ -564,6 +564,25 @@ impl Ctx {
         self.perf.gpu_timing_every(autotune)
     }
 
+    /// Engine side, at the end of a frame: once the GPU is lost, sends the
+    /// game its [`GpuLost`](crate::window::WindowEvent::GpuLost) event, which
+    /// the next frame's systems see.
+    pub(crate) fn notice_gpu_loss(&mut self) {
+        if self.gfx.gpu_lost.is_none()
+            && let Some(message) = self.gfx.renderer.as_ref().and_then(Renderer::gpu_lost)
+        {
+            self.gfx.gpu_lost = Some(message.clone());
+            self.events.send(crate::window::WindowEvent::GpuLost(message));
+        }
+    }
+
+    /// Engine side, after a frame's systems: the error the run ends with if
+    /// the GPU is lost and these systems have been told.
+    pub(crate) fn gpu_loss_error(&self) -> Option<crate::error::Error> {
+        let why = self.gfx.gpu_lost.as_deref()?;
+        Some(crate::error::Error::new(crate::error::ErrorKind::GpuLost, why))
+    }
+
     /// Engine side: draw everything queued this frame, then reset the queue.
     pub(crate) fn render_frame(&mut self) -> FrameStatus {
         crate::crash::note_frame(self);
@@ -925,9 +944,20 @@ impl Ctx {
         self.time.set_sim_steps(steps);
     }
 
+    /// Tick `tick`'s systems have run: what input comes now is the next one's.
+    pub(crate) fn end_tick_input(&mut self, tick: u64) {
+        self.input.recording_tick_ends(tick);
+        self.input.end_tick();
+    }
+
     pub(crate) fn set_in_sim(&mut self, in_sim: bool) {
         self.time.set_in_sim(in_sim);
         self.debug.set_in_sim(in_sim);
+        self.input.set_reader(match in_sim {
+            false => crate::input::since::Reader::Frame,
+            true if self.net.is_resimulating() => crate::input::since::Reader::Again,
+            true => crate::input::since::Reader::Tick,
+        });
     }
 
     /// Random numbers for this system and tick: `ctx.random().of(entity)`
@@ -1478,6 +1508,13 @@ impl Ctx {
     }
 
     /// Closes the window and ends the game after this frame.
+    ///
+    /// A web page can't close itself: there the game and its sound stop, and
+    /// the page says that the game ended and starts it again on a click
+    /// ([The game ends](https://ponko.dev/guide/web.html#the-game-ends)).
+    /// Browser players leave by closing the tab, and Escape is how they
+    /// leave fullscreen, so a game for the web is better off without a quit
+    /// key there.
     ///
     /// ```
     /// # use ponko::prelude::*;

@@ -1,0 +1,148 @@
+//! How the keyboard and gamepads drive a retained UI (Rust's
+//! `UiNavigation`): the repeat of held keys and the gamepad's buttons.
+
+use std::mem::{offset_of, size_of};
+
+use ponko::ui::UiNavigation;
+
+use crate::descriptors::{Versioned, read_desc, write_desc};
+use crate::keys::{gamepad_button_from_c, gamepad_button_to_c};
+use crate::ui_retained::with_ui;
+use crate::{Failure, PonkoCtx, PonkoStatus, boundary, invalid};
+
+/// The version of `PonkoUiNavigation` this header describes.
+pub const PONKO_UI_NAVIGATION_VERSION: u32 = 1;
+
+/// How the keyboard and gamepads drive a UI (Rust `UiNavigation`). Fill it
+/// with `ponko_ctx_ui_navigation`, change what you like, then
+/// `ponko_ctx_ui_set_navigation`.
+///
+/// Version 1: all fields.
+/// ```
+/// use ponko_ffi::*;
+/// let mut n: PonkoUiNavigation = unsafe { std::mem::zeroed() };
+/// (n.struct_size, n.version) = (size_of::<PonkoUiNavigation>() as u32, PONKO_UI_NAVIGATION_VERSION);
+/// assert_eq!(unsafe { ponko_ui_navigation_default(&mut n) }, PonkoStatus::PONKO_OK);
+/// assert!(n.repeat_rate > 0.0 && n.left_stick);
+/// ```
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PonkoUiNavigation {
+    /// `sizeof(PonkoUiNavigation)` as the caller compiled it.
+    pub struct_size: u32,
+    /// `PONKO_UI_NAVIGATION_VERSION` as the caller compiled it.
+    pub version: u32,
+    /// Seconds an arrow key, d-pad direction, stick, Backspace or Delete is
+    /// held before it repeats.
+    pub repeat_delay: f32,
+    /// Repeats per second after the delay; 0: held keys don't repeat.
+    pub repeat_rate: f32,
+    /// The button that activates the focused control, a
+    /// `PonkoGamepadButton` (`PONKO_GAMEPAD_SOUTH` at first).
+    pub confirm: u32,
+    /// The button that closes the top screen (`PONKO_GAMEPAD_EAST` at first).
+    pub cancel: u32,
+    /// The button that opens the focused node's context menu
+    /// (`PONKO_GAMEPAD_NORTH` at first).
+    pub menu: u32,
+    /// Whether the left stick moves the focus as the d-pad does.
+    pub left_stick: bool,
+}
+const _: () = assert!(offset_of!(PonkoUiNavigation, struct_size) == 0 && offset_of!(PonkoUiNavigation, version) == 4);
+
+impl Versioned for PonkoUiNavigation {
+    const NAME: &'static str = "PonkoUiNavigation";
+    const VERSION: u32 = PONKO_UI_NAVIGATION_VERSION;
+    fn len_of(version: u32) -> Option<usize> {
+        match version {
+            1 => Some(offset_of!(Self, left_stick) + size_of::<bool>()),
+            _ => None,
+        }
+    }
+}
+
+fn navigation_to_c(n: &UiNavigation) -> PonkoUiNavigation {
+    PonkoUiNavigation {
+        struct_size: size_of::<PonkoUiNavigation>() as u32,
+        version: PONKO_UI_NAVIGATION_VERSION,
+        repeat_delay: n.repeat_delay,
+        repeat_rate: n.repeat_rate,
+        confirm: gamepad_button_to_c(n.confirm),
+        cancel: gamepad_button_to_c(n.cancel),
+        menu: gamepad_button_to_c(n.menu),
+        left_stick: n.left_stick,
+    }
+}
+
+fn navigation_from_c(n: &PonkoUiNavigation) -> Result<UiNavigation, Failure> {
+    if [n.repeat_delay, n.repeat_rate]
+        .iter()
+        .any(|v| !v.is_finite() || *v < 0.0)
+    {
+        return Err(invalid(
+            "the UI's repeat delay and rate must be finite and not negative",
+        ));
+    }
+    let button = |b| gamepad_button_from_c(b).ok_or_else(|| invalid("unknown gamepad button"));
+    Ok(UiNavigation::default()
+        .with_repeat_delay(n.repeat_delay)
+        .with_repeat_rate(n.repeat_rate)
+        .with_confirm(button(n.confirm)?)
+        .with_cancel(button(n.cancel)?)
+        .with_menu(button(n.menu)?)
+        .with_left_stick(n.left_stick))
+}
+
+/// Fills the fields of `out_navigation`'s version with the engine's
+/// defaults.
+/// # Safety
+/// `out_navigation` null or a writable descriptor with its header set.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ui_navigation_default(out_navigation: *mut PonkoUiNavigation) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe { write_desc(out_navigation, &navigation_to_c(&UiNavigation::default())) })
+}
+
+/// Writes how the keyboard and gamepads drive the UI `target` into the
+/// fields of `out_navigation`'s version (Rust `Ui::navigation`).
+/// # Safety
+/// `ctx` null or live; `out_navigation` null or a writable descriptor with
+/// its header set.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_ui_navigation(
+    ctx: *mut PonkoCtx,
+    target: u64,
+    out_navigation: *mut PonkoUiNavigation,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        if out_navigation.is_null() {
+            return Err(invalid("PonkoUiNavigation output is null"));
+        }
+        with_ui(ctx, target, |ui| {
+            write_desc(out_navigation, &navigation_to_c(ui.navigation()))
+        })
+    })
+}
+
+/// Sets how the keyboard and gamepads drive the UI `target` (Rust
+/// `Ui::set_navigation`): the delay and rate of held keys, and the gamepad's
+/// confirm, cancel and menu buttons. World panels follow the screen's UI.
+/// # Safety
+/// `ctx` null or live; `navigation` null or a readable descriptor with its
+/// header set.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_ui_set_navigation(
+    ctx: *mut PonkoCtx,
+    target: u64,
+    navigation: *const PonkoUiNavigation,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let navigation = navigation_from_c(&read_desc(navigation, navigation_to_c(&UiNavigation::default()))?)?;
+        with_ui(ctx, target, |ui| {
+            ui.set_navigation(navigation);
+            Ok(())
+        })
+    })
+}

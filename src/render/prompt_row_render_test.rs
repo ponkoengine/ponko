@@ -150,7 +150,7 @@ impl Rig {
     fn ctx(&self) -> Ctx {
         let mut ctx = Ctx::new(1.0 / 60.0, vec2(SIZE.0 as f32, SIZE.1 as f32));
         ctx.gfx.stand_in_textures();
-        let pad = Gamepad::from_slot(0).unwrap();
+        let pad = GamepadSelector::Any;
         let mut map = ActionMap::default();
         map.set(
             "jump",

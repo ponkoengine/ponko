@@ -292,9 +292,9 @@ fn a_slot_left_in_both_formats_loads_the_one_the_game_writes() {
     let mut world = World::new();
     world.reflect::<Health>();
     world.spawn((Health(10),));
-    let json = world.save();
+    let json = world.save().unwrap();
     world.spawn((Health(20),));
-    let binary = world.save();
+    let binary = world.save().unwrap();
     // What a save cut off between writing the new file and removing the
     // old one leaves.
     let mut files = Storage::in_folder(&dir);
@@ -320,7 +320,7 @@ fn a_damaged_binary_slot_is_refused_and_leaves_the_world_as_it_was() {
     let mut world = World::new();
     world.reflect::<Health>();
     world.spawn((Health(5),));
-    let mut bytes = SaveFormat::Binary.encode(&world.save());
+    let mut bytes = SaveFormat::Binary.encode(&world.save().unwrap());
     let middle = bytes.len() / 2;
     bytes[middle] ^= 0x55;
     Storage::in_folder(&dir).write("saves/bad.save", &bytes).unwrap();
@@ -422,6 +422,36 @@ fn a_background_save_without_storage_or_with_a_bad_slot_fails_at_once() {
         let err = ctx.storage.save_world_in_background(&ctx.world, "a/b").unwrap_err();
         assert_eq!(err.kind(), ErrorKind::Invalid);
         assert!(!ctx.storage.is_saving());
+    });
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_game_that_dropped_the_job_still_learns_that_its_background_save_failed() {
+    let dir = temp_dir("background-errors");
+    std::fs::create_dir_all(&dir).unwrap();
+    // A file where the slots' folder goes: no slot can be written.
+    std::fs::write(dir.join("saves"), b"").unwrap();
+    Game::new("t", 1, 1).data_dir(&dir).run_headless(0, |ctx| {
+        assert!(ctx.storage.take_write_errors().is_empty());
+        for _ in 0..2 {
+            ctx.storage.save_world_in_background(&ctx.world, "a").unwrap();
+        }
+        ctx.storage.save_world_by_region(&ctx.world, "b").unwrap();
+        ctx.storage.finish_saves();
+        assert!(!ctx.storage.is_saving());
+        let errors = ctx.storage.take_write_errors();
+        let paths: Vec<&str> = errors.iter().map(|e| e.path().unwrap()).collect();
+        assert_eq!(paths.len(), 2, "one for each file: {errors:?}");
+        assert_eq!(paths[0], "saves/a.json");
+        assert!(paths[1].starts_with("saves/b."), "{}", paths[1]);
+        assert!(errors.iter().all(|e| e.kind() == ErrorKind::Io));
+        assert!(ctx.storage.take_write_errors().is_empty(), "each is told once");
+
+        std::fs::remove_file(dir.join("saves")).unwrap();
+        ctx.storage.save_world_in_background(&ctx.world, "a").unwrap();
+        ctx.storage.finish_saves();
+        assert!(ctx.storage.take_write_errors().is_empty(), "this one was kept");
     });
     let _ = std::fs::remove_dir_all(dir);
 }

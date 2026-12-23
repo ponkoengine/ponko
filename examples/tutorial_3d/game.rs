@@ -88,7 +88,7 @@ actions! {
 
 /// Keys and a gamepad, bound to the same actions.
 pub fn bindings() -> ActionMap {
-    let pad = Gamepad::from_slot(0).expect("slot 0 exists");
+    let pad = GamepadSelector::Any; // whichever controller the player uses
     let mut map = ActionMap::default();
     map.set(
         "move",

@@ -293,6 +293,7 @@ fn main() {
     physics3d::run(&mut b);
     gltf_scenes::run(&mut b);
     nav3d::run(&mut b);
+    nav3d::moving_obstacle(&mut b);
     nav3d::carve(&mut b);
     nav3d::save_load(&mut b);
     extraction::run(&mut b);

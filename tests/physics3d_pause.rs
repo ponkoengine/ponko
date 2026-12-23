@@ -203,7 +203,7 @@ fn a_save_taken_while_3d_physics_is_paused_holds_the_paused_state() {
                     ctx.physics3d.set_paused(true);
                     out.held = (p, v);
                 }
-                20 => out.save = Some(ctx.world.save()),
+                20 => out.save = Some(ctx.world.save().unwrap()),
                 // Loading the save while paused keeps the pause and the pose.
                 25 => {
                     let save = out.save.clone().unwrap();

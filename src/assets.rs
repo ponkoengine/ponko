@@ -1045,7 +1045,9 @@ pub(crate) fn write_path(roots: &[PathBuf], name: &str) -> Result<PathBuf, Strin
 
 /// Writes `name` (relative to `assets/`): over the file where [`resolve`]
 /// finds it, else into the first `assets/` folder that exists (or the first
-/// one, created). Returns where it went.
+/// one, created). Returns where it went. The file is replaced whole: a
+/// failure or a crash leaves the old one, and a hot reload never reads half
+/// of the new one.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn write(name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
     let path = write_path(&asset_roots(), name)?;
@@ -1060,7 +1062,7 @@ pub(crate) fn write(name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
             path.display()
         ));
     }
-    std::fs::write(&path, bytes).map_err(|e| format!("could not write {}: {e}", path.display()))?;
+    crate::storage::replace_file(&path, bytes).map_err(|e| format!("could not write {}: {e}", path.display()))?;
     Ok(path)
 }
 
@@ -2351,9 +2353,12 @@ impl Assets {
     ///
     /// [`ErrorKind::Io`](crate::error::ErrorKind::Io) if the file can't be written
     /// ([`Unsupported`](crate::error::ErrorKind::Unsupported) in web builds
-    /// without the `editor` feature).
+    /// without the `editor` feature), and
+    /// [`Json`](crate::error::ErrorKind::Json), naming the component and its
+    /// entity (or the resource), if a value can't be saved. The old file
+    /// stays then.
     pub fn save_scene(&self, world: &World, path: &str) -> Result<(), crate::error::Error> {
-        let text = serde_json::to_string_pretty(&world.save())?;
+        let text = serde_json::to_string_pretty(&world.save()?)?;
         write_asset(path, text.as_bytes())
     }
 
@@ -2382,7 +2387,9 @@ impl Assets {
     /// [`ErrorKind::BadHandle`](crate::error::ErrorKind::BadHandle) if `e` is dead,
     /// [`Io`](crate::error::ErrorKind::Io) if the file can't be written
     /// ([`Unsupported`](crate::error::ErrorKind::Unsupported) in web builds
-    /// without the `editor` feature).
+    /// without the `editor` feature), and
+    /// [`Json`](crate::error::ErrorKind::Json), naming the component and its
+    /// entity, if a value can't be saved. The old file stays then.
     pub fn save_prefab(&mut self, world: &World, e: Entity, path: &str) -> Result<(), crate::error::Error> {
         let mut components = world.entity_json(e)?;
         if let Some(t) = components.get_mut("Transform2D") {

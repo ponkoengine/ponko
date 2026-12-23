@@ -56,18 +56,20 @@ the game needs an app id (or `Game::data_dir`): each one is
 `~/Library/Application Support/space-crab/crash-reports/2026-11-21_14-03-07.txt`.
 The newest ten are kept (`ponko::crash::KEPT`); writing one deletes the
 oldest beyond that. Without storage, the hook still gets the report, with no
-file.
+file, and a game with a window says once at its start that reports can't be
+saved. The 2D and 3D templates set the app id and the game's version.
 
 ## When a report is written
 
-- **A panic**, in the game's code or the engine's (a GPU validation error, a
-  lost surface): the engine's panic hook writes the report before the game
+- **A panic**, in the game's code or the engine's (a call the GPU
+  refused): the engine's panic hook writes the report before the game
   stops, then the panic goes on as before (the message on standard error, the
   unwinding or the abort). Only the first panic of a run gets a report; the
   ones that follow it (another thread that saw it) say less. A panic the game
   catches with `catch_unwind` gets one too.
 - **A fatal engine error**: `Game::run` or `try_run` ends with an error (no
-  usable GPU, the window couldn't be made, a setup callback failed), or a
+  usable GPU, the window couldn't be made, a setup callback failed, or
+  [the GPU stopped while the game ran](errors.md#the-gpu-stops-while-the-game-runs)), or a
   headless run's setup failed; in a browser, also the failures that stop a
   running game (the WebGL2 context lost, a worker thread that stopped). The
   report's kind is `error`.
@@ -139,7 +141,7 @@ machine name, no network address, no hardware serial numbers.
 | `os` | The operating system, its version and the CPU architecture, with the kernel's name and release on Unix (`macos 15.1 aarch64 (Darwin 24.1.0)`); in a browser, the browser's user agent. |
 | `gpu`, `gpu driver` | The GPU the renderer opened: its name, graphics API, type, and the driver's name and version where the driver reports them. `not opened` before the first frame and in headless runs. |
 | `settings` | The graphics settings at the last frame: the window's size, scale and mode, vsync, and in 3D builds the quality preset (or `custom`), render scale, multisampling, shadows, antialiasing, ambient occlusion and automatic quality. |
-| `backtrace` | Where the panic happened, frame by frame, from the panicking frame down. A release build without debug info shows fewer names (`debug = "line-tables-only"` in the release profile gives file names and lines for little size). For a `native` crash, the frames the handler walked, each with its module and offset ([below](#backtraces-of-a-native-crash)). |
+| `backtrace` | Where the panic happened, frame by frame, from the panicking frame down: its name, file and line where the program has them, and always its module and offset (`in <game>/my-game +0x1a2b4`), which the [symbols of the package](#reading-a-players-report) turn into a name later. For a `native` crash, the frames the handler walked ([below](#backtraces-of-a-native-crash)). |
 | `log` | The last 100 lines the game printed on standard output and error (Rust's `println!`, C's `printf` and the engine's messages), oldest first. Not kept in browsers. |
 
 The JSON form (`serde_json`) has the same fields, named `kind`, `message`,
@@ -159,6 +161,42 @@ or e-mail address puts it in its reports.
 To keep the log, the engine passes standard output and error through pipes
 while reports are on, the way the [control endpoint](control.md) does; the
 terminal still shows everything.
+
+## Reading a player's report
+
+A game that ships has few names in it: the `dist` profile strips them all, and
+a report from it holds modules and offsets only:
+
+```text
+backtrace:
+     4: <game>/my_game +0x1a2b4 (no symbols)
+     5: <game>/my_game +0x1a3f0 (no symbols)
+```
+
+`ponko package` therefore keeps the program's symbols beside the package, in
+`target/package/<name>-<version>-<platform>-symbols/` (`--no-symbols` leaves
+them out, for a shorter build). **Keep that folder for every version you
+release**: only the symbols of the same build read its reports, and building
+the same source again may give other offsets. Players don't need it, and it
+tells how the game is built, so don't put it in a download.
+
+Give the offset from the report to the platform's tool:
+
+```sh
+# macOS and iOS, on a Mac
+atos -i -o my_game.dSYM/Contents/Resources/DWARF/my_game -offset 0x1a2b4
+# Linux
+addr2line -Cfie my_game 0x1a2b4
+# Windows (LLVM's tool; the .pdb is beside the .exe)
+llvm-symbolizer --relative-address --obj=my_game.exe 0x1a2b4
+# Android (in the NDK, under toolchains/llvm/prebuilt/*/bin; the file is libmain.so before stripping)
+llvm-symbolizer --relative-address --obj=my_game 0x1a2b4
+```
+
+They print the function, the file and the line. An offset is where the call
+returns to, so the line can be the one after the call; one less than the
+offset names the call itself (not for frame 0 of a `native` crash, which is
+the instruction that crashed). A web build's reports have no frames.
 
 ## Crashes that are not panics
 
@@ -468,4 +506,5 @@ name a line, to read with `ponko_ctx_storage_read`; C++'s
 - In a browser, the log isn't kept, and a backtrace has no frames (wasm has
   no backtraces); the message and location are there.
 - A Windows game built for the GUI subsystem (`windows_subsystem = "windows"`)
-  has no standard output to keep unless its launcher gives it one.
+  and started from Explorer has no standard output: the report keeps what the
+  game and the engine print from Rust, not what C libraries print.

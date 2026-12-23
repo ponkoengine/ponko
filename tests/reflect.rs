@@ -256,7 +256,7 @@ fn save_world() -> (World, Entity, Entity) {
 #[test]
 fn save_then_load_restores_entities_with_their_ids() {
     let (w, leader, follower) = save_world();
-    let save = w.save();
+    let save = w.save().unwrap();
     assert_eq!(save["entities"].as_array().unwrap().len(), 2);
     assert_eq!(save["not_saved"], json!({ "Secret": 1 }));
 
@@ -273,7 +273,7 @@ fn save_then_load_restores_entities_with_their_ids() {
     assert_eq!(fresh.get::<Transform2D>(target).unwrap().position, vec2(3.0, 4.0));
     assert_eq!(fresh.get::<Health>(follower), Some(&Health { current: 2.0, max: 9.0 }));
     // Saving again gives the same entities (the unreflected one was never saved).
-    assert_eq!(fresh.save()["entities"], save["entities"]);
+    assert_eq!(fresh.save().unwrap()["entities"], save["entities"]);
     // New entities don't collide with loaded ids.
     let new = fresh.spawn((Team(9),));
     assert!(new != leader && new != follower);
@@ -282,14 +282,14 @@ fn save_then_load_restores_entities_with_their_ids() {
 #[test]
 fn loading_into_the_same_world_rolls_it_back() {
     let (mut w, leader, follower) = save_world();
-    let save = w.save();
+    let save = w.save().unwrap();
     w.despawn(leader);
     w.get_mut::<Health>(follower).unwrap().current = 0.0;
     w.spawn((Team(5),));
     w.load(&save).unwrap();
-    assert_eq!(w.save()["entities"], save["entities"]);
+    assert_eq!(w.save().unwrap()["entities"], save["entities"]);
     // Entities that weren't in the save (nothing reflected) are gone too.
-    assert_eq!(w.save()["not_saved"], json!({}));
+    assert_eq!(w.save().unwrap()["not_saved"], json!({}));
     assert!(w.is_alive(leader));
     assert_eq!(w.get::<Health>(follower).unwrap().current, 2.0);
 }
@@ -297,7 +297,7 @@ fn loading_into_the_same_world_rolls_it_back() {
 #[test]
 fn a_bad_save_leaves_the_world_untouched() {
     let (mut w, _, _) = save_world();
-    let before = w.save();
+    let before = w.save().unwrap();
     let good = before.clone();
     let mut cases = Vec::new();
     let mut bad_value = good.clone();
@@ -315,13 +315,13 @@ fn a_bad_save_leaves_the_world_untouched() {
     cases.push(("not a save", json!({ "hello": 1 })));
     for (what, save) in cases {
         assert!(w.load(&save).is_err(), "{what} should fail");
-        assert_eq!(w.save(), before, "{what} changed the world");
+        assert_eq!(w.save().unwrap(), before, "{what} changed the world");
     }
 }
 
 /// A save of one entity with the given id, as a corrupt or hostile file could hold.
 fn one_entity_save(id: u64) -> serde_json::Value {
-    let mut save = World::new().save();
+    let mut save = World::new().save().unwrap();
     save["entities"] = json!([ { "entity": id,
         "components": { "Transform2D": { "position": [0.0, 0.0], "rotation": 0.0, "scale": [1.0, 1.0] } } } ]);
     save
@@ -330,7 +330,7 @@ fn one_entity_save(id: u64) -> serde_json::Value {
 #[test]
 fn huge_entity_indices_are_errors_that_allocate_nothing() {
     let (mut w, _, _) = save_world();
-    let before = w.save();
+    let before = w.save().unwrap();
     let (len, slots, bytes) = (w.len(), w.entity_slots(), w.allocated_bytes());
     // One past the limit for a one-entity save into a small world, about 2^31,
     // the largest index, and a big index with a generation.
@@ -349,7 +349,7 @@ fn huge_entity_indices_are_errors_that_allocate_nothing() {
             (len, slots, bytes),
             "{id}"
         );
-        assert_eq!(w.save(), before, "{id} changed the world");
+        assert_eq!(w.save().unwrap(), before, "{id} changed the world");
     }
     // Gaps within the limit are fine.
     w.load(&one_entity_save(limit - 1_000_000)).unwrap();
@@ -399,11 +399,11 @@ fn saves_with_heavy_despawn_churn_load_back() {
             w.despawn(e);
         }
     }
-    let save = w.save();
+    let save = w.save().unwrap();
     assert_eq!(save["entities"].as_array().unwrap().len(), 100);
     let mut fresh = world();
     fresh.load(&save).unwrap();
-    assert_eq!(fresh.save(), save);
+    assert_eq!(fresh.save().unwrap(), save);
     assert!(fresh.is_alive(all[99_999]));
 }
 
@@ -433,7 +433,7 @@ fn a_save_on_all_cores_is_byte_identical_to_a_one_thread_save() {
             last = Some(e);
         }
     }
-    let text = || serde_json::to_string(&w.save()).unwrap();
+    let text = || serde_json::to_string(&w.save().unwrap()).unwrap();
     let one = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap();
     let alone = one.install(text);
     let shared = text();
@@ -448,7 +448,7 @@ fn a_world_always_loads_its_own_save_back() {
     let mut w = world();
     let far = Entity::from_bits(5_000_000 | 2 << 32);
     assert!(w.spawn_at(far, (Transform2D::default(),)));
-    let save = w.save();
+    let save = w.save().unwrap();
     w.load(&save).unwrap();
     assert!(w.is_alive(far));
     assert!(world().load(&save).is_err(), "a fresh world has no such slots");
@@ -523,7 +523,7 @@ fn resource_errors_say_what_went_wrong() {
 fn saves_carry_reflected_resources() {
     let mut w = resource_world();
     let e = w.spawn((Health { current: 1.0, max: 2.0 },));
-    let save = w.save();
+    let save = w.save().unwrap();
     assert_eq!(
         save["resources"],
         json!({ "Score": { "red": 2, "blue": 5 }, "Round": 3 })
@@ -545,7 +545,7 @@ fn saves_carry_reflected_resources() {
 #[test]
 fn saves_without_resources_still_load() {
     let mut w = resource_world();
-    let mut save = w.save();
+    let mut save = w.save().unwrap();
     save.as_object_mut().unwrap().remove("resources");
     w.insert_resource(Round(8));
     w.load(&save).unwrap();
@@ -556,7 +556,7 @@ fn saves_without_resources_still_load() {
 fn a_bad_resource_in_a_save_leaves_the_world_untouched() {
     let mut w = resource_world();
     w.spawn((Health { current: 1.0, max: 2.0 },));
-    let before = w.save();
+    let before = w.save().unwrap();
     for (what, resources) in [
         ("bad value", json!({ "Score": "lots" })),
         ("unknown resource", json!({ "Gold": 1 })),
@@ -565,7 +565,7 @@ fn a_bad_resource_in_a_save_leaves_the_world_untouched() {
         let mut save = before.clone();
         save["resources"] = resources;
         assert!(w.load(&save).is_err(), "{what} should fail");
-        assert_eq!(w.save(), before, "{what} changed the world");
+        assert_eq!(w.save().unwrap(), before, "{what} changed the world");
     }
 }
 
@@ -799,7 +799,7 @@ fn described_components_save_and_load_with_their_ids() {
             ..Default::default()
         },
     );
-    let save = world.save();
+    let save = world.save().unwrap();
     assert_eq!(save["not_saved"], serde_json::json!({}));
 
     let (mut loaded, id2) = c_world();
@@ -969,7 +969,7 @@ fn field_described_resources_read_write_and_save() {
     );
     assert!(w.set_resource_json("game::Score", json!({ "red": "lots" })).is_err());
 
-    let save = w.save();
+    let save = w.save().unwrap();
     assert_eq!(save["resources"]["game::Score"]["blue"], 9);
     w.set_resource_json("game::Score", json!({ "red": 0, "blue": 0 }))
         .unwrap();

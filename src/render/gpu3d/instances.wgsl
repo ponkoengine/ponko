@@ -12,7 +12,9 @@
 // A job culls one batch for one view and distance level; its cells take
 // `cells` consecutive workgroups starting at `first`.
 //
-//   header (depth[0..24]): the grid's width, height, camera distance, on,
+//   header (depth[0..24]): the picture's width and height in the grid's
+//                          cells (which has as many, rounded up), camera
+//                          distance, on,
 //                          its view-projection, where the views start,
 //                          where the probes start, how many, the size cut
 //   root (indices[0..8]): jobs, table, cell workgroups, side, scan groups, 0...
@@ -49,9 +51,9 @@ fn hidden(center:vec3<f32>, radius:f32) -> bool {
         lo=min(lo,clip.xy/clip.w); hi=max(hi,clip.xy/clip.w); nearest=max(nearest,clip.z/clip.w);
     }
     if any(lo < vec2<f32>(-1.0)) || any(hi > vec2<f32>(1.0)) || nearest > 1.0 {return false;}
-    let w=u32(depth[0]); let h=u32(depth[1]);
-    let a=min(vec2<u32>((vec2<f32>(lo.x,-hi.y)*0.5+0.5)*vec2<f32>(f32(w),f32(h))),vec2<u32>(w-1u,h-1u));
-    let b=min(vec2<u32>((vec2<f32>(hi.x,-lo.y)*0.5+0.5)*vec2<f32>(f32(w),f32(h))),vec2<u32>(w-1u,h-1u));
+    let size=vec2<f32>(depth[0],depth[1]); let w=u32(ceil(size.x)); let h=u32(ceil(size.y));
+    let a=min(vec2<u32>((vec2<f32>(lo.x,-hi.y)*0.5+0.5)*size),vec2<u32>(w-1u,h-1u));
+    let b=min(vec2<u32>((vec2<f32>(hi.x,-lo.y)*0.5+0.5)*size),vec2<u32>(w-1u,h-1u));
     for(var y=a.y;y<=b.y;y++) {for(var x=a.x;x<=b.x;x++) {if nearest >= depth[24u+y*w+x] {return false;}}}
     return true;
 }

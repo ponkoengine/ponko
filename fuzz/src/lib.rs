@@ -28,7 +28,7 @@ fn headless(ticks: u64, files: MemorySource, f: impl FnOnce(&mut Ctx)) {
 pub fn scene(data: &[u8]) {
     headless(2, MemorySource::new("fuzz").with("scene.json", data), |ctx| {
         if ctx.load_scene("scene.json").is_ok() {
-            let saved = ctx.world.save();
+            let saved = ctx.world.save().expect("a loaded world saves");
             if let Err(e) = ctx.world.load(&saved) {
                 panic!("a loaded scene must load again after a save: {e}\n{saved}");
             }
@@ -455,7 +455,7 @@ pub fn save(data: &[u8]) {
             ctx.storage.write(name, bytes).expect("the slot file writes");
         }
         if ctx.load_world("fuzz").is_ok() {
-            let saved = ctx.world.save();
+            let saved = ctx.world.save().expect("a loaded world saves");
             if let Err(e) = ctx.world.load(&saved) {
                 panic!("a loaded save must load again after a save: {e}\n{saved}");
             }

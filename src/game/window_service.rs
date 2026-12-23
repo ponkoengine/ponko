@@ -137,6 +137,13 @@ pub(super) fn fullscreen_on(monitors: &[MonitorHandle], mode: &WindowMode) -> Re
         }
     })
 }
+/// The icon in the program itself, where `ponko package` puts it.
+#[cfg(target_os = "windows")]
+pub(super) fn program_icon() -> Option<winit::window::Icon> {
+    use winit::platform::windows::IconExtWindows;
+    winit::window::Icon::from_resource(1, None).ok()
+}
+
 /// A connected display as the window service reports it; `primary` is the
 /// OS's primary display, if it names one.
 pub(super) fn monitor_info(m: &MonitorHandle, primary: Option<&MonitorHandle>) -> Monitor {
@@ -291,16 +298,24 @@ impl WindowBackend for Backend {
                 }
             }
             WindowRequest::Icon(i) => {
-                w.set_window_icon(
-                    i.as_ref()
-                        .map(|i| winit::window::Icon::from_rgba(i.rgba.clone(), i.width, i.height))
-                        .transpose()
-                        .map_err(|e| {
-                            unsupported(format!(
-                                "cannot set the window icon: {e}; pass width * height * 4 RGBA8 bytes, or None for the default"
-                            ))
-                        })?,
-                );
+                let icon = i
+                    .as_ref()
+                    .map(|i| winit::window::Icon::from_rgba(i.rgba.clone(), i.width, i.height))
+                    .transpose()
+                    .map_err(|e| {
+                        unsupported(format!(
+                            "cannot set the window icon: {e}; pass width * height * 4 RGBA8 bytes, or None for the default"
+                        ))
+                    })?;
+                // The taskbar has its own; the default is the program's.
+                #[cfg(target_os = "windows")]
+                let icon = {
+                    use winit::platform::windows::WindowExtWindows;
+                    let icon = icon.or_else(program_icon);
+                    w.set_taskbar_icon(icon.clone());
+                    icon
+                };
+                w.set_window_icon(icon);
             }
             WindowRequest::Cursor(Cursor::System(icon)) => {
                 *self.cursor.borrow_mut() = None;

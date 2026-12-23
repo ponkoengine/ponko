@@ -19,6 +19,8 @@
 //! Kept free of any windowing types so it can be unit tested directly.
 #![deny(missing_docs)]
 
+use std::time::Duration;
+
 use ponko_ecs::Entity;
 
 /// Longest frame delta the engine will accept, in seconds.
@@ -31,10 +33,40 @@ pub(crate) const MAX_FRAME_DT: f64 = 0.25;
 /// Default fixed update rate.
 pub(crate) const DEFAULT_FIXED_HZ: u32 = 60;
 
-/// Most simulation steps run in one frame. At high sim speeds, or when the
-/// simulation is too heavy to keep up, the backlog is dropped instead of
-/// freezing the window: the simulation just runs slower than asked.
+/// Most simulation steps run in one frame, however fast the simulation runs.
+/// The backlog is dropped.
 pub(crate) const MAX_STEPS_PER_FRAME: u32 = 64;
+
+/// How long the ticks of one frame may take before the frame starts no
+/// further one: the default of
+/// [`Game::max_sim_time_per_frame`](crate::game::Game::max_sim_time_per_frame).
+/// A frame of a 60 Hz display.
+pub(crate) const MAX_SIM_TIME_PER_FRAME: Duration = Duration::from_nanos(16_666_667);
+
+/// Fast-forward may take up to this many times as long per frame: the player
+/// asked for more ticks, at the cost of some frames.
+const FAST_FORWARD_BUDGET: f64 = 4.0;
+
+/// Runs up to `due` ticks and returns how many ran. A tick is started only
+/// while those before it took less than `limit` (times the `speed`, up to
+/// [`FAST_FORWARD_BUDGET`]), but the first always; `spent` tells how long
+/// they took so far. Without this a simulation a little too slow for real
+/// time runs ever more ticks per frame, up to [`MAX_FRAME_DT`]'s worth.
+/// `tick` returns false when no tick can run now.
+pub(crate) fn run_due(
+    due: u32,
+    limit: Duration,
+    speed: f64,
+    mut spent: impl FnMut() -> Duration,
+    mut tick: impl FnMut() -> bool,
+) -> u32 {
+    let limit = limit.as_secs_f64() * speed.clamp(1.0, FAST_FORWARD_BUDGET);
+    let mut ran = 0;
+    while ran < due && (ran == 0 || spent().as_secs_f64() < limit) && tick() {
+        ran += 1;
+    }
+    ran
+}
 
 /// Timing results for one rendered frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -101,6 +133,8 @@ struct SimClock {
     paused: bool,
     pending_steps: u32,
     tick: u64,
+    /// How many of this frame's steps were asked for with `step`.
+    asked: u32,
     /// Fixed step in seconds, full precision.
     step: f64,
 }
@@ -164,6 +198,7 @@ impl Time {
                 speed: 1.0,
                 paused: false,
                 pending_steps: 0,
+                asked: 0,
                 tick: 0,
                 step: fixed_dt,
             },
@@ -194,6 +229,21 @@ impl Time {
                 self.fps + (instant - self.fps) * 0.05
             };
         }
+    }
+
+    /// Engine side: how many of this frame's steps were asked for: they
+    /// all run, whatever they take.
+    pub(crate) fn asked_steps(&self) -> u32 {
+        self.sim.asked
+    }
+
+    pub(crate) fn set_asked_steps(&mut self, asked: u32) {
+        self.sim.asked = asked;
+    }
+
+    /// Engine side: how many of the frame's steps ran, when some couldn't.
+    pub(crate) fn set_fixed_steps(&mut self, ran: u32) {
+        self.timing.fixed_steps = ran;
     }
 
     /// Engine side: speed to feed the clock this frame (0 while paused).
@@ -336,6 +386,9 @@ impl Time {
     /// }
     /// # }
     /// ```
+    ///
+    /// In a frame system it is how many ran: fewer than were due when they
+    /// took too long ([`Game::max_sim_time_per_frame`](crate::game::Game::max_sim_time_per_frame)).
     #[must_use]
     pub fn fixed_steps(&self) -> u32 {
         self.timing.fixed_steps
@@ -528,7 +581,8 @@ impl Time {
     /// Sets how fast simulated time runs: `1.0` real time, `4.0` four times
     /// as fast, `0.5` half speed. Ticks stay the same length (the fixed step),
     /// so results don't depend on speed; only how many ticks run per frame
-    /// changes. If the simulation can't keep up, it runs as fast as it can.
+    /// changes. If the simulation can't keep up, it runs slower than asked,
+    /// within [`Game::max_sim_time_per_frame`](crate::game::Game::max_sim_time_per_frame).
     ///
     /// # Panics
     /// If `speed` is negative, NaN or infinite.
@@ -643,6 +697,49 @@ impl Turns {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Plays ten seconds of a game whose ticks take `tick` and drawing `draw`
+    /// milliseconds. Returns the frame rate and the game's speed.
+    fn play(tick: u64, draw: u64, speed: f64) -> (f64, f64) {
+        let mut clock = Clock::new(60);
+        let (mut now, mut frame_dt) = (Duration::ZERO, Duration::ZERO);
+        let (mut frames, mut ticks) = (0.0, 0);
+        while now < Duration::from_secs(10) {
+            let due = clock.advance(frame_dt.as_secs_f64(), speed).fixed_steps;
+            let spent = std::cell::Cell::new(Duration::ZERO);
+            ticks += run_due(
+                due,
+                MAX_SIM_TIME_PER_FRAME,
+                speed,
+                || spent.get(),
+                || {
+                    spent.set(spent.get() + Duration::from_millis(tick));
+                    true
+                },
+            );
+            frame_dt = spent.get() + Duration::from_millis(draw);
+            now += frame_dt;
+            frames += 1.0;
+        }
+        let seconds = now.as_secs_f64();
+        (frames / seconds, f64::from(ticks) / 60.0 / seconds)
+    }
+
+    #[test]
+    fn a_simulation_slower_than_real_time_slows_down_and_keeps_its_frame_rate() {
+        // Ticks of 20 ms, 60 a second: too much. It was 3 frames a second.
+        let (fps, speed) = play(20, 2, 1.0);
+        assert!(
+            (44.0..47.0).contains(&fps) && (0.74..0.78).contains(&speed),
+            "{fps} {speed}"
+        );
+        // One that keeps up drops nothing, also at 20 frames a second and in
+        // fast-forward.
+        for (tick, draw, times) in [(5, 5, 1.0), (4, 40, 1.0), (3, 3, 4.0), (1, 20, 8.0)] {
+            let (_, speed) = play(tick, draw, times);
+            assert!((speed / times - 1.0).abs() < 0.01, "{tick} {draw} {times}: {speed}");
+        }
+    }
 
     #[test]
     fn one_step_per_frame_when_rates_match() {

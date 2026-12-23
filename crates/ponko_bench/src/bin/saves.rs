@@ -90,9 +90,9 @@ fn main() {
     let one_thread = rayon::ThreadPoolBuilder::new().num_threads(1).build().expect("pool");
 
     // The parts.
-    let (m, f, save) = time(|| one_thread.install(|| w.save()));
+    let (m, f, save) = time(|| one_thread.install(|| w.save().unwrap()));
     row("snapshot (World::save), 1 thread", (m, f));
-    let (m, f, _) = time(|| w.save());
+    let (m, f, _) = time(|| w.save().unwrap());
     row(&format!("snapshot (World::save), {threads} threads"), (m, f));
     let (m, f, json) = time(|| SaveFormat::Json.encode(&save));
     row("encode JSON (pretty)", (m, f));
@@ -102,7 +102,7 @@ fn main() {
     row("decode JSON", (m, f));
     let (m, f, _) = time(|| SaveFormat::decode(&binary).expect("binary"));
     row("decode binary", (m, f));
-    let (m, f, _) = time(|| drop(w.save()));
+    let (m, f, _) = time(|| drop(w.save().unwrap()));
     row("snapshot and free it (freeing moves to the job)", (m, f));
     drop(save);
 

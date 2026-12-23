@@ -563,7 +563,9 @@ pub struct UiInput {
     /// let _ = ponko::ui::UiInput::default().previous;
     /// ```
     pub previous: bool,
-    /// Directional focus, caret or slider movement (-1..1 per axis).
+    /// Directional focus, caret or slider movement (-1..1 per axis), one
+    /// step this frame. Held keys go in [`keys_held`](Self::keys_held),
+    /// which steps and repeats by itself.
     /// ```
     /// use ponko::prelude::*;
     /// let _ = ponko::ui::UiInput::default().direction;
@@ -669,6 +671,13 @@ pub struct UiInput {
     /// let _ = ponko::ui::UiInput::default().captured;
     /// ```
     pub captured: Option<crate::actions::ButtonBinding>,
+    /// The arrows, d-pad, left stick, Backspace and Delete as they are held
+    /// now: the UI steps when one goes down and repeats while it stays down.
+    /// ```
+    /// use ponko::ui::{UiHeldInput, UiInput};
+    /// assert_eq!(UiInput::default().keys_held, UiHeldInput::default());
+    /// ```
+    pub keys_held: super::UiHeldInput,
 }
 
 pub(super) struct Node {
@@ -844,6 +853,10 @@ pub struct Ui {
     pub(super) widgets: super::widgets::WidgetState,
     /// The animations: the UI clock, playing tracks, screens going off.
     pub(super) motion: super::anim::Motion,
+    /// How keys and gamepads drive it ([`Ui::set_navigation`]).
+    pub(super) navigation: super::UiNavigation,
+    /// The keys held, and when they repeat.
+    pub(super) key_repeat: super::navigation::KeyRepeat,
     /// The floating windows and their desks.
     pub(super) windows: super::window::Windows,
     /// The colour pickers and colour buttons, and the recent colours.
@@ -945,6 +958,8 @@ impl Default for Ui {
             drag: None,
             widgets: Default::default(),
             motion: Default::default(),
+            navigation: Default::default(),
+            key_repeat: Default::default(),
             windows: Default::default(),
             pickers: Default::default(),
             scale: 1.0,
@@ -2417,6 +2432,7 @@ impl Ui {
         let access_moved_focus = self.apply_access_actions();
         // Mid-composition, Enter, Escape and the arrows belong to the IME.
         let ime_keys = self.ime_owns_keys(input);
+        let steps = self.key_steps(input, ime_keys);
         // A key-binding field that listens takes the whole frame's input.
         if self.capture_input(input) {
             self.end_frame(viewport, input);
@@ -2440,7 +2456,7 @@ impl Ui {
             self.end_frame(viewport, input);
             return;
         }
-        let direction = if ime_keys { Vec2::ZERO } else { input.direction };
+        let direction = steps.direction;
         self.window_keys(input);
         self.hovered = self.hit_test(input.pointer);
         if input.next || input.previous {
@@ -2575,14 +2591,14 @@ impl Ui {
         let focused = self.focus.and_then(|id| Some((id, self.node(id)?.widget)));
         let editing = focused.is_some_and(|(_, w)| w == UiWidget::TextInput);
         if editing && direction.y == 0.0 {
-            self.edit(input, ime_keys);
+            self.edit(input, steps, ime_keys);
         } else if let Some((id, UiWidget::NumberField)) = focused
             && !ime_keys
-            && self.type_number(id, input)
+            && self.type_number(id, input, steps.backspace)
         {
         } else if let Some((id, _)) = focused
             && direction != Vec2::ZERO
-            && self.widget_direction(id, direction)
+            && self.widget_direction(id, steps)
         {
         } else if direction != Vec2::ZERO && !self.desk_idle() {
             self.navigate(direction);
@@ -2735,12 +2751,12 @@ impl Ui {
     }
     /// Applies this frame's editing to the focused text input. With
     /// `ime_keys`, a composition owns the keys: only committed text goes in.
-    fn edit(&mut self, input: &UiInput, ime_keys: bool) {
+    fn edit(&mut self, input: &UiInput, steps: super::navigation::KeySteps, ime_keys: bool) {
         let id = self.focus.unwrap();
         let n = self.node_mut(id).unwrap();
         let mut changed = false;
         let keys = !ime_keys;
-        let (backspace, delete) = (keys && input.backspace, keys && input.delete);
+        let (backspace, delete) = (steps.backspace, steps.delete);
         if keys && input.select_all {
             n.anchor = 0;
             n.caret = n.text.len();
@@ -2757,8 +2773,8 @@ impl Ui {
                 n.anchor = n.caret;
             }
         }
-        if keys && input.direction.x != 0.0 {
-            n.caret = if input.direction.x < 0.0 {
+        if steps.direction.x != 0.0 {
+            n.caret = if steps.direction.x < 0.0 {
                 n.text[..n.caret].char_indices().next_back().map_or(0, |(i, _)| i)
             } else {
                 n.text[n.caret..]

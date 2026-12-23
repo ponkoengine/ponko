@@ -2026,6 +2026,7 @@ impl Server {
     }
 
     /// Every loaded client has every tick, or `end` passed.
+    #[cfg(not(target_arch = "wasm32"))]
     fn settled(&self) -> bool {
         let built = self.built();
         self.remotes.iter().all(|r| !r.loaded || r.acked >= built)

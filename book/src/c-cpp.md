@@ -153,9 +153,14 @@ executable, and put your textures in an `assets/` folder next to it (the
 example copies the repository's `assets/`). Rebuild against the matching
 header when you update the engine. Windows finds the library next to the
 executable by itself. On macOS and Linux, give the program an rpath to it:
-`-Wl,-rpath,@executable_path` on macOS (the release libraries' install name
-is `@rpath/libponko_ffi.dylib`) and `-Wl,-rpath,'$ORIGIN'` on Linux, or
+`-Wl,-rpath,@executable_path` on macOS (the library's install name is
+`@rpath/libponko_ffi.dylib`, from a release or your own build) and `-Wl,-rpath,'$ORIGIN'` on Linux, or
 CMake's `INSTALL_RPATH`.
+
+Both headers work before or after `windows.h`, with or without `NOMINMAX`: no
+name in them is one of its lowercase macros (`near`, `far`, `min`, `max`,
+`small`). The camera's clipping planes are `near_plane` and `far_plane` for
+that reason.
 
 ### The ABI version
 
@@ -403,7 +408,9 @@ don't treat it as freed. The C++ `ponko::world` destructor ignores the status
 Rust's `ponko::error::Error` has a kind, the asset path it is about (if any) and a
 message. C has the same three for the last failure on the thread:
 `ponko_last_error_kind()`, `ponko_last_error_path()` (empty when the failure
-names no asset) and `ponko_last_error()`; `ponko_error_kind_name(kind)` gives
+names no asset) and `ponko_last_error()`. Both texts are whole, however long,
+and valid until the next failed call on the thread; copy one to keep it.
+`ponko_error_kind_name(kind)` gives
 a short name for logs ("not found", "decode", ...). C++ throws
 `ponko::error`, with `kind()`, `path()` and `what()`, and `ponko::kind_name`.
 

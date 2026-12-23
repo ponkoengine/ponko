@@ -193,7 +193,7 @@ impl Editor {
             Kind::Prefab => {
                 // Read from the file, not a copy cached before it changed.
                 ctx.assets.prefabs.remove(path);
-                let before = ctx.world.save();
+                let before = ctx.world.save()?;
                 self.clear_world(ctx)?;
                 if let Err(e) = ctx.spawn_prefab(path, glam::Vec2::ZERO) {
                     ctx.replace_world(&before)?;
@@ -360,7 +360,7 @@ impl Editor {
 
     /// Empties the world, keeping reflected resources.
     fn clear_world(&mut self, ctx: &mut Ctx) -> Result<(), Error> {
-        let mut empty = ctx.world.save();
+        let mut empty = ctx.world.save()?;
         empty["entities"] = Value::Array(Vec::new());
         ctx.replace_world(&empty)
     }
@@ -471,7 +471,7 @@ mod tests {
         assert!(!ctx.editor.dirty(), "saved");
         assert_eq!(ctx.editor.doc.path.as_deref(), Some(file.name.as_str()));
         assert_eq!(ctx.scene_file.as_deref(), Some(file.name.as_str()));
-        let before = ctx.world.save();
+        let before = ctx.world.save().unwrap();
 
         // Change it, then open the file again: the change is gone.
         ctx.edit(|ed, ctx| ed.delete(ctx, a)).unwrap();
@@ -482,7 +482,7 @@ mod tests {
             !ctx.editor.dirty() && !ctx.editor.can_undo(),
             "opening starts a fresh history"
         );
-        assert_eq!(ctx.world.save()["entities"], before["entities"]);
+        assert_eq!(ctx.world.save().unwrap()["entities"], before["entities"]);
         assert_eq!(hp_of(&mut ctx), [4.0]);
     }
 
@@ -596,7 +596,7 @@ mod tests {
         );
 
         // Another program writes the file: with nothing unsaved, it's reopened.
-        let mut other = ctx.world.save();
+        let mut other = ctx.world.save().unwrap();
         other["entities"][0]["components"]["Hp"] = serde_json::json!(2.5);
         std::fs::write(&file.file, serde_json::to_string_pretty(&other).unwrap() + "\n\n").unwrap();
         let soon = t0 + CHECK_EVERY / 2;
@@ -673,7 +673,7 @@ mod tests {
         let on_disk = std::fs::read_to_string(&file.file).unwrap();
 
         // Played: the game hurts the entity, then Save is pressed.
-        ctx.edit(|ed, ctx| ed.play(ctx));
+        ctx.edit(|ed, ctx| ed.play(ctx)).unwrap();
         ctx.world.get_mut::<Hp>(a).unwrap().0 = 1.0;
         let saved = ctx.edit(|ed, ctx| ed.save(ctx));
         assert!(saved.is_err(), "the world playing made isn't the scene");
@@ -691,7 +691,7 @@ mod tests {
         assert!(!ctx.editor.dirty());
 
         // Kept: what playing made is the world now, and can be saved.
-        ctx.edit(|ed, ctx| ed.play(ctx));
+        ctx.edit(|ed, ctx| ed.play(ctx)).unwrap();
         ctx.world.get_mut::<Hp>(a).unwrap().0 = 1.0;
         ctx.editor.keep();
         assert!(ctx.editor.dirty());

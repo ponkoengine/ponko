@@ -38,7 +38,7 @@
 //! ```
 pub use crate::actions;
 pub use crate::actions::{
-    Action, ActionId, ActionMap, ActionRef, Axis2Binding, AxisBinding, ButtonBinding, PressedInput,
+    Action, ActionId, ActionMap, ActionRef, Axis2Binding, AxisBinding, ButtonBinding, GamepadSelector, PressedInput,
 };
 pub use crate::assets::Assets;
 pub use crate::audio::{AudioBus, Playing, Sound, SoundParams};
