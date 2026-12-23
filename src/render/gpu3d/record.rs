@@ -12,6 +12,7 @@
 //! passes are recorded by the post chain (`post.rs`).
 
 use super::*;
+use crate::three::MIRRORED;
 
 // Native command recording uses rayon; browser GPU handles stay on one thread.
 #[cfg(not(target_arch = "wasm32"))]
@@ -295,7 +296,7 @@ impl Renderer3D {
             return shader.prepass_normals(variant, role);
         }
         if kind == Kind::ViewModel && self.resources.material(id).cutout {
-            return Some(match self.stencil.view_model_cutout(id, variant.instancing) {
+            return Some(match self.stencil.view_model_cutout(id, variant) {
                 Some(pipeline) => pipeline,
                 None => shader.view_model_cutout(variant),
             });
@@ -303,12 +304,10 @@ impl Renderer3D {
         if matches!(
             kind,
             Kind::Opaque | Kind::Transparent | Kind::ViewModel | Kind::ViewModelBlended
-        ) && let Some(pipeline) = self.stencil.pipeline(
-            id,
-            variant.instancing,
-            role,
-            kind == Kind::Transparent && self.stencil_read_only,
-        ) {
+        ) && let Some(pipeline) =
+            self.stencil
+                .pipeline(id, variant, role, kind == Kind::Transparent && self.stencil_read_only)
+        {
             return Some(pipeline);
         }
         shader.variant(variant).for_kind(kind, role)
@@ -1660,6 +1659,7 @@ impl Renderer3D {
                     .flatten()
                     .flat_map(|b| b.levels.iter().map(|l| l.mesh.slot())),
             )
+            .chain(self.crowds.camera_meshes())
             .any(|mesh| {
                 self.resources.meshes[self.base(mesh) as usize]
                     .parts
@@ -1841,7 +1841,8 @@ impl Renderer3D {
         } = binds;
         for ((mesh, start, models), only_part) in runs {
             let fading = mesh & FADED != 0;
-            let mesh = mesh & !FADED;
+            let mirrored = mesh & MIRRORED != 0;
+            let mesh = mesh & !RUN_FLAGS;
             let run_mesh = mesh;
             let posed = (mesh as usize)
                 .checked_sub(self.resources.meshes.len())
@@ -1896,7 +1897,8 @@ impl Renderer3D {
                 // Crossfading instances dither in every pass (their
                 // pipelines are built the first time they're drawn, unless
                 // `warm_pipelines` built them while loading).
-                let variant = ShaderVariant::new(Sides::of(m.double_sided), Instancing::of(fading, storage.is_some()));
+                let variant = ShaderVariant::new(Sides::of(m.double_sided), Instancing::of(fading, storage.is_some()))
+                    .facing(mirrored);
                 lookups += 1;
                 let Some(pipeline) = self.draw_pipeline(shader, *material, variant, kind, role) else {
                     continue;

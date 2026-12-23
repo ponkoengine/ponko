@@ -1178,6 +1178,19 @@ impl UiBuilder<'_> {
         self.ui.set_initial_focus(self.id, true);
         self
     }
+    /// Gives it an action: the word a system asks for with [`Ui::action`],
+    /// so it needs no id.
+    /// ```
+    /// use ponko::prelude::*;
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let root = ui.root().id();
+    /// let quit = ui.button(root, "Quit").action("quit").id();
+    /// assert_eq!(ui.action_of(quit), Some("quit"));
+    /// ```
+    pub fn action(self, name: &str) -> Self {
+        self.ui.set_action(self.id, name);
+        self
+    }
     /// Pressing this button also closes its screen, as Escape would: a
     /// Back, Close or Resume button; see [`Ui::set_closes_screen`].
     /// ```

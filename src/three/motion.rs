@@ -5,7 +5,7 @@
 
 use std::hash::Hasher;
 
-use super::collect::Instance3D;
+use super::collect::{Instance3D, MIRRORED};
 
 /// Hashes entity ids (already well spread in their low bits) with one
 /// multiplication, mixing in whatever is written after them.
@@ -70,7 +70,8 @@ pub(crate) struct Motion {
     moved: Vec<(u32, u32, MovedInstance)>,
     /// The moved models, grouped by mesh...
     pub instances: Vec<MovedInstance>,
-    /// ...and their runs: (mesh, first instance, count).
+    /// ...and their runs: (mesh, with [`MIRRORED`] for mirrored models,
+    /// first instance, count).
     pub runs: Vec<(u32, u32, u32)>,
     /// How far the world origin moved since the last frame began (see
     /// `shift_origin`), and how far it moved before this one: the last
@@ -165,6 +166,7 @@ impl Motion {
             .and_then(|k| self.posed.get(k as usize))
             .copied()
             .unwrap_or(false);
+        let mesh = if instance.mirrored() { mesh | MIRRORED } else { mesh };
         if posed || self.every || previous != instance.model {
             self.moved.push((
                 mesh,

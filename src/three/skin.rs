@@ -1108,10 +1108,13 @@ fn add(
         }
         None => (0, 0, 0.0),
     };
+    let mut matrix = matrix;
     let bounds = match (assets.skin(m.mesh.id), s) {
         (Some(skin), Some(s)) => {
             let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
             let mut spheres = 0;
+            // Slots whose skin matrix mirrors, less those whose doesn't.
+            let mut mirrors = 0;
             let joints = s.matrices();
             // By index on the skeleton it was made with, else by name.
             let links = (!s.shares_joints(&skin.joints)).then(|| out.links.between(&skin.joints, s.shared_joints()));
@@ -1123,6 +1126,11 @@ fn add(
                     None => Mat4::IDENTITY, // no such joint: as modelled
                 };
                 out.matrices.push(skin_matrix);
+                mirrors += match skin_matrix.determinant() {
+                    d if d < 0.0 => 1,
+                    d if d > 0.0 => -1,
+                    _ => 0, // a hidden joint
+                };
                 let (center, radius) = skin.bounds[slot];
                 if radius >= 0.0 {
                     let c = skin_matrix.transform_point3(center);
@@ -1131,6 +1139,18 @@ fn add(
                     hi = hi.max(c + r);
                     spheres += 1;
                 }
+            }
+            // A skeleton that mirrors the mesh (a mirrored armature) turns its
+            // triangles around, which only the model matrix tells the
+            // renderer (`Instance3D::mirrored`): the mirroring moves there.
+            // The two still multiply to the same.
+            if mirrors > 0 {
+                let flip = Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0));
+                matrix *= flip;
+                for m in &mut out.matrices[first as usize..] {
+                    *m = flip * *m;
+                }
+                (lo.x, hi.x) = (-hi.x, -lo.x);
             }
             if spheres == 0 {
                 (Vec3::ZERO, -1.0)

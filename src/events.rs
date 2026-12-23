@@ -115,6 +115,18 @@ const FEED_READER: u32 = u32::MAX;
 /// Marks a system's second read position, the one of [`Events::batch`].
 pub(crate) const BATCH_READER: u32 = 1 << 31;
 
+thread_local! {
+    /// The system that runs on this thread and the number of its run.
+    static CURRENT: std::cell::Cell<(u32, u64)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+/// The id of the system that runs and which run it is, for queues of their
+/// own that are read like [`Events`] (`ctx.ui.events()`). Outside systems the
+/// id is 0.
+pub(crate) fn current_run() -> (u32, u64) {
+    CURRENT.get()
+}
+
 struct ReflectedEvent {
     name: String,
     type_id: TypeId,
@@ -503,10 +515,26 @@ impl Events {
     /// Engine side: a new frame starts at `frame`, after `tick` ticks. Drops
     /// events that every system has had its chance to read: at least one
     /// whole frame old and older than `keep_ticks` ticks.
+    /// System `id` runs now; 0: no system does.
+    #[inline]
+    pub(crate) fn enter(&mut self, id: u32) {
+        self.reader = id;
+        if id != 0 {
+            self.run += 1;
+        }
+        CURRENT.set((id, self.run));
+    }
+
+    /// The tick, and for how many ticks an event is kept.
+    pub(crate) fn clock(&self) -> (u64, u64) {
+        let keep = u64::from(self.keep_ticks.max(1)) + u64::from(self.hold_ticks);
+        (self.tick, keep)
+    }
+
     pub(crate) fn begin_frame(&mut self, frame: u64, tick: u64) {
         self.frame = frame;
         self.tick = tick;
-        let keep = u64::from(self.keep_ticks.max(1)) + u64::from(self.hold_ticks);
+        let keep = self.clock().1;
         for ch in &mut self.channels {
             ch.drop_old(frame, tick, keep);
         }
