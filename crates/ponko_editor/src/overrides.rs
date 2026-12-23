@@ -1120,10 +1120,10 @@ fn unpack_one(tx: &mut Tx, files: &mut Files, catalog: &Catalog, id: Id) -> Resu
         let own_2d = transform::whole(tx.doc(), made, "Transform2D").map(|at| transform::read_2d(&at));
         let own_3d = transform::whole(tx.doc(), made, "Transform3D").map(|at| transform::read_3d(&at));
         if let (Some(root), Some(own)) = (&flat, own_2d) {
-            transform::place_2d(tx, made, &transform::under_2d(root, &own));
+            transform::place_2d(tx, made, &root.to_world(&own));
         }
         if let (Some(root), Some(own)) = (&solid, own_3d) {
-            transform::place_3d(tx, made, &transform::under_3d(root, &own));
+            transform::place_3d(tx, made, &root.to_world(&own));
         }
         transform::set_parent(tx, made, Some(id));
     }

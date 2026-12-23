@@ -65,10 +65,10 @@ fn from_3d(at: &d3::Transform) -> d3::Transform {
 /// and `solid`.
 fn moved(camera: &Camera, flat: &d2::Transform, solid: &d3::Transform) -> Camera {
     let mut camera = *camera;
-    camera.center = transform::under_2d(flat, &d2::Transform::at(camera.center)).position;
+    camera.center = flat.to_world(&d2::Transform::at(camera.center)).position;
     camera.zoom /= even(&flat.scale.to_array());
     let ahead = solid.rotation * camera.forward();
-    let eye = transform::under_3d(solid, &d3::Transform::at(camera.position));
+    let eye = solid.to_world(&d3::Transform::at(camera.position));
     camera.position = eye.position;
     camera.pitch = ahead.y.clamp(-1.0, 1.0).asin().clamp(-1.55, 1.55);
     camera.yaw = (-ahead.x).atan2(-ahead.z);
@@ -144,8 +144,8 @@ pub fn enter(editor: &mut Editor, link: Id, part: Option<&str>) {
     let own_3d = given("Transform3D").map(transform::read_3d).unwrap_or_default();
     let flat = spot.as_ref().and_then(|s| s.flat);
     let solid = spot.as_ref().and_then(|s| s.solid);
-    let flat = flat.map_or_else(d2::Transform::default, |at| transform::under_2d(&own_2d, &from_2d(&at)));
-    let solid = solid.map_or_else(d3::Transform::default, |at| transform::under_3d(&own_3d, &from_3d(&at)));
+    let flat = flat.map_or_else(d2::Transform::default, |at| own_2d.to_world(&from_2d(&at)));
+    let solid = solid.map_or_else(d3::Transform::default, |at| own_3d.to_world(&from_3d(&at)));
     inner.camera = moved(&outer.camera, &flat, &solid);
     inner.framing = None;
     inner.within = Some(Within {
