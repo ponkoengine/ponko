@@ -217,6 +217,9 @@ const VACANT: u16 = u16::MAX;
 /// never more than `input_delay + 1` ticks apart, far less than this.
 const RING: usize = 256;
 const MAX_DELAY: u32 = 64;
+/// How far past the inputs it has a joiner's own may start: the ticks the
+/// host ran while the world was sent and loaded (over an hour at 60 a second).
+const MAX_ACTIVATE_AHEAD: u64 = 1 << 18;
 const PACKET: usize = 1400;
 /// An INPUTS packet with nothing in it yet is this long at most: magic,
 /// version, kind, player count, one acknowledgement per player, block count.
@@ -2425,6 +2428,13 @@ impl Session {
             (ACTIVATE, Role::Client(host)) if from == *host && self.late && self.loaded => {
                 let Some(tick) = r.u64() else { return };
                 if self.activated.is_none() {
+                    let have = self.streams[*settings.player].have;
+                    if tick.saturating_sub(have) > MAX_ACTIVATE_AHEAD {
+                        self.error = Some(format!(
+                            "the host starts this player's inputs at tick {tick}, but the game is near tick {have}"
+                        ));
+                        return;
+                    }
                     self.activated = Some(tick);
                     // Until `tick` the slot was vacant: the host relayed
                     // that much, and the rest is the same.

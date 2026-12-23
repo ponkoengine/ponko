@@ -13,7 +13,9 @@
 //! - bit 1: from the other peer (1) or a stranger's address (0);
 //! - bit 2: write a valid header first (the protocol's magic, version and,
 //!   for messages, a kind byte from the datagram and the link's nonces),
-//!   so mutations go to what follows.
+//!   so mutations go to what follows;
+//! - bit 3 (lockstep): the joiner came late, has loaded the world and waits
+//!   for its inputs to start.
 //!
 //! The clock moves 10 ms per datagram, and both peers run a tick or poll
 //! after each one, so resends, checksums and timeouts run too.
@@ -46,6 +48,11 @@ const STRANGER: SocketAddr = SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4
 
 /// Feeds lockstep datagrams to a running two-player session ([`Net`]).
 pub fn lockstep_packets(data: &[u8]) {
+    lockstep(data);
+}
+
+/// [`lockstep_packets`]; the peers after it.
+fn lockstep(data: &[u8]) -> Vec<Net> {
     let start = Instant::now();
     let mut nets = Net::loopback(2);
     for net in &mut nets {
@@ -88,6 +95,9 @@ pub fn lockstep_packets(data: &[u8]) {
         if net.state() != NetState::Lost
             && let Some(s) = net.session.as_deref_mut()
         {
+            if flags & 8 != 0 && to == 1 {
+                (s.late, s.loaded, s.activated) = (true, true, None);
+            }
             s.receive(
                 from,
                 &packet,
@@ -105,6 +115,7 @@ pub fn lockstep_packets(data: &[u8]) {
         now += Duration::from_millis(10);
         step(&mut nets, now, &mut ticks);
     }
+    nets
 }
 
 /// Feeds message-protocol datagrams to a connected host and client
@@ -311,6 +322,19 @@ mod tests {
         data.extend([3, 9, 0, b'x']);
         let got: Vec<_> = datagrams(&data).collect();
         assert_eq!(got, [(1, &b"abc"[..]), (6, &b""[..]), (3, &b"x"[..])]);
+    }
+
+    #[test]
+    fn a_joiner_starts_near_the_running_game_or_not_at_all() {
+        let start_at = |tick: u64| {
+            let mut activate = vec![super::super::ACTIVATE];
+            activate.extend_from_slice(&tick.to_le_bytes());
+            let nets = lockstep(&record(0b1111, &activate));
+            nets[1].error().map(str::to_string)
+        };
+        assert_eq!(start_at(1000), None);
+        let error = start_at(u64::MAX).expect("the joiner gives up");
+        assert!(error.contains("starts this player's inputs at tick"), "{error}");
     }
 
     #[test]
