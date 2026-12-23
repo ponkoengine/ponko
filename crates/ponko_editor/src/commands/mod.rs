@@ -120,6 +120,8 @@ pub fn keys_text(ctx: &egui::Context, keys: &KeyboardShortcut) -> String {
 /// Runs the commands whose shortcuts were pressed.
 pub fn handle_shortcuts(ctx: &egui::Context, editor: &mut Editor) {
     let typing = ctx.text_edit_focused();
+    // Escape closes a menu and ends a drag before it means anything else.
+    let busy = egui::Popup::is_any_open(ctx) || ctx.input(|i| i.pointer.any_down());
     let mut pressed: Vec<&Command> = Vec::new();
     ctx.input_mut(|input| {
         // While the right button flies the camera, W, E and the like steer.
@@ -135,7 +137,8 @@ pub fn handle_shortcuts(ctx: &egui::Context, editor: &mut Editor) {
                 keys.logical_key,
                 Key::A | Key::C | Key::V | Key::X | Key::Z | Key::Y | Key::Backspace
             );
-            if (typing && (plain || edits)) || (flying && plain) {
+            let ends = busy && keys.logical_key == Key::Escape;
+            if (typing && (plain || edits)) || (flying && plain) || ends {
                 continue;
             }
             if (command.enabled)(editor) && input.consume_shortcut(&keys) {

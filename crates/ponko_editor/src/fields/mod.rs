@@ -1,74 +1,271 @@
-//! The widgets of the inspector, one per kind of value. A field is shown
-//! by the widget with the highest priority that says it fits, so a widget
-//! for one field of one component can stand in for the general one.
+//! The widgets for values: one per kind, chosen by a value's JSON Schema
+//! and the notes in it. The inspector is made of them, and so can be any
+//! panel that has a JSON value and its schema: [`rows`] shows an object's
+//! fields, [`show`] one of them.
 //!
-//! To add one: write `my_field.rs` with an `inventory::submit! {
-//! FieldDef { .. } }`, and name the file below.
+//! A field is shown by the widget with the highest priority that says it
+//! fits, so a widget for one field of one component can stand in for the
+//! general one. To add one: write `my_field.rs` with an
+//! `inventory::submit! { FieldDef { .. } }`, and name the file below.
+//!
+//! A widget only shows and changes its value. The name, the help, the mark
+//! of what was changed, reset, copy, paste and the search are the same for
+//! all of them, and are here.
 
 mod asset;
 mod choice;
 mod color;
 mod entity;
-mod number;
+mod keys;
+mod layers;
+mod list;
+pub mod number;
 mod object;
+pub mod pick;
+mod plain;
+pub mod sums;
 mod text;
 mod transform;
 mod vector;
 
-pub use object::parts;
+pub use choice::fit;
+pub use entity::{picked, picking};
+pub use object::rows;
+pub use text::{KEYS, escaped, switch};
 
-use eframe::egui::{Response, RichText, Sense, Ui, Vec2};
+use std::collections::{BTreeMap, BTreeSet};
+
+use eframe::egui::{
+    self, Align, Color32, CornerRadius, CursorIcon, Id, Key, Layout, Modifiers, Popup, Rect, Response, RichText, Sense,
+    TextWrapMode, Ui, Vec2, WidgetText, pos2,
+};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::document::{Document, words};
 use crate::project::Project;
-use crate::theme::{size, space, theme};
+use crate::schema::accepts;
+use crate::theme::{self, size, space, theme};
 use crate::thumbnails::Thumbnails;
+use crate::{icons, widgets};
+
+/// What is remembered of how somebody works with fields.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Kept {
+    /// Which sections and groups are open, by component and path.
+    pub open: BTreeMap<String, bool>,
+    /// Fields kept at the top: component and path.
+    pub pinned: Vec<(String, String)>,
+    /// Kinds of components in the order somebody gave them.
+    pub order: Vec<String>,
+    /// The last colours picked, newest first.
+    pub colors: Vec<[f32; 4]>,
+    /// Whether a change to one part of a scale changes the others.
+    pub proportions: bool,
+    /// Whether what hangs off something shows its place in the world.
+    pub world_place: bool,
+}
+
+/// What a field asks for that isn't a change of its value.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Ask {
+    /// Select an entity and show it.
+    Go(u64),
+    /// Show an asset in the browser.
+    Show(String),
+    /// Play a sound, or stop it if it plays.
+    Hear(String),
+    /// Open the code of a component.
+    Code(String),
+    /// Say something in the corner.
+    Say(String),
+}
+
+/// What all fields of a panel share.
+pub struct Env<'e> {
+    /// The level whose entities can be named; without one, none.
+    pub doc: Option<&'e Document>,
+    pub project: Option<&'e Project>,
+    pub thumbnails: &'e mut Thumbnails,
+    pub kept: &'e mut Kept,
+    /// Only fields with all of these words are shown, in small letters.
+    pub search: Vec<String>,
+    /// How large what the entity shows is, and its model: shapes start as
+    /// these.
+    pub size: [f32; 3],
+    pub model: Option<String>,
+    /// The paths at which the selected entities differ.
+    pub mixed: BTreeSet<String>,
+    /// The sound that is playing.
+    pub heard: Option<String>,
+    /// Whether the code of the component can be opened.
+    pub code: bool,
+    /// Set by a field for the change that is going on to be taken back.
+    pub cancel: bool,
+    pub asks: Vec<Ask>,
+    /// The left edge of the rows, and where the values begin.
+    left: f32,
+    column: f32,
+}
+
+impl<'e> Env<'e> {
+    pub fn new(
+        doc: Option<&'e Document>,
+        project: Option<&'e Project>,
+        thumbnails: &'e mut Thumbnails,
+        kept: &'e mut Kept,
+    ) -> Self {
+        Self {
+            doc,
+            project,
+            thumbnails,
+            kept,
+            search: Vec::new(),
+            size: [1.0; 3],
+            model: None,
+            mixed: BTreeSet::new(),
+            heard: None,
+            code: false,
+            cancel: false,
+            asks: Vec::new(),
+            left: 0.0,
+            column: 0.0,
+        }
+    }
+
+    /// Has the rows in `ui` line up from here on.
+    pub fn line_up(&mut self, ui: &Ui) {
+        let rect = ui.available_rect_before_wrap();
+        self.left = rect.left();
+        self.column = rect.left() + GUTTER + (rect.width() * 0.36).clamp(70.0, 170.0);
+    }
+}
 
 /// A value to show, and what its widget may want to know.
-pub struct Field<'a> {
+pub struct Field<'a, 'e> {
     /// The component it is in: `Sprite`.
     pub component: &'a str,
     /// Where in the component it is: `region.min`; empty for the whole.
     pub path: String,
+    /// What to call it, if not by its path.
+    pub label: Option<String>,
     /// Its JSON Schema.
     pub schema: &'a Value,
-    pub doc: &'a Document,
-    pub project: Option<&'a Project>,
-    pub thumbnails: &'a mut Thumbnails,
+    /// What it is unless somebody changes it.
+    pub base: Option<&'a Value>,
+    /// Shown, but not to be changed.
+    pub fixed: bool,
+    pub env: &'a mut Env<'e>,
 }
 
-impl<'a> Field<'a> {
+impl<'a, 'e> Field<'a, 'e> {
+    pub fn new(component: &'a str, schema: &'a Value, base: Option<&'a Value>, env: &'a mut Env<'e>) -> Self {
+        Self {
+            component,
+            path: String::new(),
+            label: None,
+            schema,
+            base,
+            fixed: false,
+            env,
+        }
+    }
+
     /// The last part of its path.
     pub fn name(&self) -> &str {
         self.path.rsplit('.').next().unwrap_or(&self.path)
     }
 
+    /// Its name as it is shown.
+    fn title(&self) -> String {
+        self.label.clone().unwrap_or_else(|| words(self.name()))
+    }
+
+    /// Whether the selected entities differ here, or in number `i` of a
+    /// vector.
+    pub fn mixed(&self, i: Option<usize>) -> bool {
+        let mixed = &self.env.mixed;
+        !mixed.is_empty()
+            && (mixed.contains(&self.path) || i.is_some_and(|i| mixed.contains(&format!("{}.{i}", self.path))))
+    }
+
     /// The field called `name` inside this one.
-    pub fn part<'b>(&'b mut self, name: &str, schema: &'b Value) -> Field<'b> {
+    pub fn part<'b>(&'b mut self, name: &str, schema: &'b Value) -> Field<'b, 'e> {
         let path = if self.path.is_empty() {
             name.to_string()
         } else {
             format!("{}.{name}", self.path)
         };
+        let base = self.base.and_then(|base| match base {
+            Value::Object(map) => map.get(name),
+            // Rows of a list can be moved: none has a value of its own.
+            _ => None,
+        });
         Field {
             component: self.component,
             path,
+            label: None,
             schema,
-            doc: self.doc,
-            project: self.project,
-            thumbnails: self.thumbnails,
+            base,
+            fixed: self.fixed,
+            env: self.env,
         }
     }
 
-    /// Whether it is exactly this one, for a widget made for it.
-    #[allow(dead_code)] // The first such widget will use it.
-    pub fn is(&self, component: &str, path: &str) -> bool {
-        self.component == component && self.path == path
+    /// The same field as something more exact.
+    pub fn with<'b>(&'b mut self, schema: &'b Value) -> Field<'b, 'e> {
+        Field {
+            component: self.component,
+            path: self.path.clone(),
+            label: self.label.clone(),
+            schema,
+            base: self.base.filter(|base| !base.is_null()),
+            fixed: self.fixed,
+            env: self.env,
+        }
     }
 
     pub fn kind(&self) -> &str {
         self.schema["type"].as_str().unwrap_or("")
+    }
+
+    /// Whether `value` isn't what it would be by itself.
+    pub fn changed(&self, value: &Value) -> bool {
+        self.base.is_some_and(|base| differs(base, value))
+    }
+
+    /// Where the memory of its being open is.
+    fn key(&self) -> String {
+        format!("{}/{}", self.component, self.path)
+    }
+
+    pub fn is_open(&self, usually: bool) -> bool {
+        // What is searched for is never behind a closed door.
+        !self.env.search.is_empty() || *self.env.kept.open.get(&self.key()).unwrap_or(&usually)
+    }
+
+    pub fn set_open(&mut self, open: bool) {
+        self.env.kept.open.insert(self.key(), open);
+    }
+}
+
+/// Whether two values aren't the same; numbers as the engine keeps them.
+pub fn differs(base: &Value, value: &Value) -> bool {
+    match (base, value) {
+        (Value::Number(a), Value::Number(b)) => match (a.as_f64(), b.as_f64()) {
+            (Some(a), Some(b)) => (a - b).abs() > 1e-6 * a.abs().max(b.abs()).max(1e-3),
+            _ => a != b,
+        },
+        (Value::Array(a), Value::Array(b)) => a.len() != b.len() || a.iter().zip(b).any(|(a, b)| differs(a, b)),
+        (Value::Object(a), Value::Object(b)) => {
+            let missing = Value::Null;
+            // One of them may leave out what is empty.
+            let other = |map: &serde_json::Map<String, Value>, key: &String| !map.contains_key(key);
+            a.iter().any(|(key, a)| differs(a, b.get(key).unwrap_or(&missing)))
+                || b.iter().any(|(key, b)| other(a, key) && !b.is_null())
+        }
+        _ => base != value,
     }
 }
 
@@ -79,13 +276,16 @@ pub struct FieldDef {
     /// Asked in this order, highest first; the general ones have 0.
     pub priority: i32,
     pub fits: fn(&Field, &Value) -> bool,
-    /// Whether it takes the full width, under its name.
-    pub tall: bool,
+    /// Whether it draws its rows itself, with [`line`]. Others get what is
+    /// right of the name.
+    pub own: bool,
     pub show: Show,
 }
 
 inventory::collect!(FieldDef);
 
+/// The widget for `field`. There is one for everything: `plain` takes what
+/// no other does.
 fn find(field: &Field, value: &Value) -> Option<&'static FieldDef> {
     inventory::iter::<FieldDef>
         .into_iter()
@@ -93,80 +293,387 @@ fn find(field: &Field, value: &Value) -> Option<&'static FieldDef> {
         .max_by_key(|def| def.priority)
 }
 
-/// The part of a row the names take.
-const NAMES: f32 = 0.36;
+/// The place left of the names for the mark of a changed value.
+const GUTTER: f32 = 14.0;
 
-/// A row with a name on the left and `show` on the right.
-pub fn row<R>(ui: &mut Ui, name: &str, hint: &str, show: impl FnOnce(&mut Ui) -> R) -> R {
-    let t = theme(ui);
-    let width = ui.available_width();
-    let names = (width * NAMES).clamp(70.0, 150.0);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = space::S;
-        ui.allocate_ui_with_layout(
-            Vec2::new(names, space::ROW),
-            eframe::egui::Layout::left_to_right(eframe::egui::Align::Center),
-            |ui| {
-                ui.set_min_width(names);
-                let text = RichText::new(name).color(t.text_dim).size(size::BODY);
-                let label = ui.add(eframe::egui::Label::new(text).truncate().sense(Sense::hover()));
-                if !hint.is_empty() {
-                    label.on_hover_text(hint);
-                }
-            },
-        );
-        show(ui)
-    })
-    .inner
-}
-
-/// Shows `field` with its name; whether `value` changed. `mixed` marks a
-/// field in which the selected entities differ.
-pub fn show(ui: &mut Ui, field: &mut Field, value: &mut Value, mixed: bool) -> bool {
-    let mut name = words(field.name());
-    if mixed {
-        name.push_str(" ≠");
-    }
-    let hint = match (mixed, field.schema["description"].as_str()) {
-        (true, _) => "The selected entities have different values. A change sets it for all.",
-        (false, Some(text)) => text,
-        (false, None) => "",
-    }
-    .to_string();
-    let Some(def) = find(field, value) else {
-        return row(ui, &name, &hint, |ui| {
-            let t = theme(ui);
-            let text = value.to_string();
-            ui.add(eframe::egui::Label::new(RichText::new(text).color(t.text_faint)).truncate());
-            false
-        });
-    };
-    let id = (field.component.to_string(), field.path.clone());
-    ui.push_id(id, |ui| {
-        if def.tall {
-            (def.show)(ui, field, value)
-        } else {
-            row(ui, &name, &hint, |ui| (def.show)(ui, field, value))
+/// Shows `field` with its name; whether `value` changed.
+pub fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
+    let search = field.env.search.clone();
+    if !search.is_empty() {
+        let own = named(field.name(), field.schema, &search);
+        if !own && !inside(field.schema, value, &search, 0) {
+            return false;
         }
-    })
-    .inner
+        if own {
+            // Everything in what was found, not only what is called so too.
+            field.env.search.clear();
+        }
+    }
+    let Some(def) = find(field, value) else { return false };
+    let was = field.fixed;
+    field.fixed |= field.schema["readOnly"] == true;
+    let id = field.path.clone();
+    let changed = ui
+        .push_id(id, |ui| {
+            if def.own {
+                (def.show)(ui, field, value)
+            } else {
+                line(ui, field, value, None, def.show).changed
+            }
+        })
+        .inner;
+    field.fixed = was;
+    field.env.search = search;
+    changed
 }
 
 /// Shows the value of `field` alone, without its name.
 pub fn show_value(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
-    match find(field, value) {
-        Some(def) => (def.show)(ui, field, value),
-        None => {
-            ui.weak(value.to_string());
-            false
-        }
+    find(field, value).is_some_and(|def| (def.show)(ui, field, value))
+}
+
+/// Whether `field` takes more than the line behind its name.
+pub fn is_own(field: &Field, value: &Value) -> bool {
+    find(field, value).is_some_and(|def| def.own)
+}
+
+/// Whether what is searched for is in a field's name or help.
+fn named(name: &str, schema: &Value, search: &[String]) -> bool {
+    let help = schema["description"].as_str().unwrap_or("").to_lowercase();
+    let shown = words(name).to_lowercase();
+    let name = name.to_lowercase();
+    search
+        .iter()
+        .all(|word| shown.contains(word) || name.contains(word) || help.contains(word))
+}
+
+/// Whether a field somewhere inside `schema` is searched for.
+pub fn inside(schema: &Value, value: &Value, search: &[String], depth: usize) -> bool {
+    if depth > 6 {
+        return false;
+    }
+    let deeper = |schema: &Value, value: &Value| inside(schema, value, search, depth + 1);
+    if let Some(options) = schema["anyOf"].as_array() {
+        // Only what is chosen now can be shown.
+        let mut fits = options.iter().filter(|o| accepts(o, value));
+        return fits.any(|option| deeper(option, value));
+    }
+    if let Some(fields) = schema["properties"].as_object() {
+        let mut fields = fields.iter();
+        return fields.any(|(name, schema)| named(name, schema, search) || deeper(schema, &value[name.as_str()]));
+    }
+    match value {
+        Value::Array(items) => items.iter().take(200).any(|item| deeper(&schema["items"], item)),
+        Value::Object(fields) if schema["type"].is_null() => fields
+            .iter()
+            .any(|(name, value)| named(name, &Value::Null, search) || deeper(&Value::Null, value)),
+        _ => false,
     }
 }
 
-/// Fills the rest of the row with one widget of the usual height.
-pub fn fill(ui: &mut Ui, widget: impl eframe::egui::Widget) -> Response {
-    let size = Vec2::new(ui.available_width(), space::ROW);
-    ui.add_sized(size, widget)
+/// What came of a [`line`].
+#[derive(Default)]
+pub struct Line {
+    pub changed: bool,
+    /// The name was clicked, of a line that can be opened.
+    pub toggled: bool,
+}
+
+/// The copied value of a field, for others of its kind.
+#[derive(Clone)]
+struct Copied(Value);
+
+/// One row: the name with its help and its menu, the mark of a change, and
+/// `show` for the value. With `open`, the name has the arrow of something
+/// that opens.
+pub fn line(ui: &mut Ui, field: &mut Field, value: &mut Value, open: Option<bool>, show: Show) -> Line {
+    let id = ui.scope_id().with("line");
+    let mut out = Line::default();
+    let changed_before = field.changed(value);
+    // The menu by keyboard, while something in this row has the focus.
+    let focused = Id::unique("focused line");
+    let mut by_key = false;
+    if ui.data(|d| d.get_temp::<Id>(focused)) == Some(id) {
+        by_key = ui.input_mut(|i| i.consume_key(Modifiers::ALT, Key::ArrowDown));
+    }
+    let row = ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        let start = ui.cursor().left().max(field.env.left + GUTTER);
+        ui.add_space(start - ui.cursor().left());
+        let names = (field.env.column - start - space::S).max(36.0);
+        let sense = if open.is_some() { Sense::click() } else { Sense::hover() };
+        let (rect, name) = ui.allocate_exact_size(Vec2::new(names, space::ROW), sense);
+        out.toggled = title(ui, field, rect, &name, open, changed_before);
+        help(ui, field, &name);
+        ui.add_space(space::S);
+        let rest = ui.available_width().max(40.0);
+        let layout = Layout::left_to_right(Align::Min);
+        ui.allocate_ui_with_layout(Vec2::new(rest, space::ROW), layout, |ui| {
+            if field.fixed {
+                ui.disable();
+            }
+            out.changed = show(ui, field, value);
+        });
+    });
+    let rect = row.response.rect;
+    let full = Rect::from_min_max(pos2(field.env.left, rect.top()), rect.max);
+    if changed_before && !field.fixed {
+        let mark = Rect::from_min_size(full.min, Vec2::new(GUTTER, space::ROW));
+        if reset_mark(ui, mark, id, ui.rect_contains_pointer(full)) {
+            reset(field, value);
+            out.changed = true;
+        }
+    }
+    let focus = ui.memory(|m| m.focused());
+    if focus
+        .and_then(|focus| ui.ctx().read_response(focus))
+        .is_some_and(|r| full.contains(r.rect.center()) && r.layer_id == ui.layer_id())
+    {
+        ui.data_mut(|d| d.insert_temp(focused, id));
+    } else if ui.data(|d| d.get_temp::<Id>(focused)) == Some(id) && !Popup::is_any_open(ui.ctx()) {
+        ui.data_mut(|d| d.remove::<Id>(focused));
+    }
+    let clicked = row.response.container_secondary_clicked();
+    let popup = Popup::menu(&row.response).id(id.with("menu")).width(220.0);
+    let popup = if by_key || clicked {
+        popup.open_memory(Some(egui::SetOpenCommand::Bool(true)))
+    } else {
+        popup.open_memory(None)
+    };
+    let popup = if clicked { popup.at_pointer_fixed() } else { popup };
+    popup.show(|ui| out.changed |= menu(ui, field, value));
+    if out.toggled {
+        field.set_open(open != Some(true));
+    }
+    out
+}
+
+/// The name in a row; whether it was clicked.
+fn title(ui: &Ui, field: &Field, rect: Rect, name: &Response, open: Option<bool>, changed: bool) -> bool {
+    let t = theme(ui);
+    let mut left = rect.left();
+    if let Some(open) = open {
+        let caret = if open { icons::CARET_DOWN } else { icons::CARET_RIGHT };
+        let color = if name.hovered() || name.has_focus() {
+            t.text
+        } else {
+            t.text_faint
+        };
+        let at = pos2(left + 5.0, rect.center().y);
+        let font = theme::regular(size::SMALL - 1.0);
+        ui.painter().text(at, egui::Align2::CENTER_CENTER, caret, font, color);
+        left += 14.0;
+    }
+    let shown = field.title();
+    let color = match (changed, name.has_focus() || (open.is_some() && name.hovered())) {
+        (true, _) | (_, true) => t.text,
+        _ => t.text_dim,
+    };
+    let text = WidgetText::from(RichText::new(&shown).size(size::BODY).color(color));
+    let galley = text.into_galley(
+        ui,
+        Some(TextWrapMode::Truncate),
+        rect.right() - left,
+        egui::TextStyle::Body,
+    );
+    let at = pos2(left, rect.center().y - galley.size().y / 2.0);
+    ui.painter().galley(at, galley, color);
+    if let Some(open) = open {
+        let info = egui::WidgetInfo::selected(egui::Role::DisclosureTriangle, true, open, &shown);
+        name.widget_info(|| info.clone());
+    }
+    name.clicked()
+}
+
+/// What hovering a name says.
+fn help(ui: &Ui, field: &Field, name: &Response) {
+    let t = theme(ui);
+    name.clone().on_hover_ui(|ui| {
+        ui.spacing_mut().item_spacing.y = space::S;
+        ui.label(RichText::new(field.title()).font(theme::medium(size::BODY)));
+        if let Some(help) = field.schema["description"].as_str() {
+            ui.label(help);
+        }
+        let faint = |text: String| RichText::new(text).size(size::SMALL).color(t.text_dim);
+        let number = number::Number::of(field.schema, &Value::Null);
+        let mut facts = Vec::new();
+        let degrees = number.angle;
+        let say = |x: f64| number::short(if degrees { x.to_degrees() } else { x });
+        if let Some((from, to)) = number.range {
+            facts.push(format!("{} to {}", say(from), say(to)));
+        }
+        if !number.unit.is_empty() {
+            facts.push(format!("in {}", number.unit));
+        }
+        if let Some(base) = field.base.filter(|b| b.is_number() || b.is_string() || b.is_boolean()) {
+            let base = match base {
+                Value::Bool(on) => if *on { "on" } else { "off" }.to_string(),
+                Value::Number(n) => say(n.as_f64().unwrap_or(0.0)),
+                other => other.as_str().map_or_else(|| other.to_string(), str::to_string),
+            };
+            facts.push(format!("{base} by default"));
+        }
+        if !facts.is_empty() {
+            ui.label(faint(facts.join("  ·  ")));
+        }
+        if field.fixed {
+            ui.label(faint("The game works this out; it can't be set.".into()));
+        }
+        ui.label(
+            RichText::new(code_path(field))
+                .font(theme::mono(11.0))
+                .color(t.text_faint),
+        );
+    });
+}
+
+/// How code names a field: `collider.shape`, `vehicle.wheels[2].radius`.
+fn code_path(field: &Field) -> String {
+    let mut out = String::new();
+    for (i, c) in field.component.chars().enumerate() {
+        if c.is_uppercase() && i > 0 {
+            out.push('_');
+        }
+        out.extend(c.to_lowercase());
+    }
+    // `Transform2D` is `transform` to most people.
+    let mut out = out
+        .trim_end_matches("_2_d")
+        .trim_end_matches("_3_d")
+        .trim_end_matches("2_d")
+        .trim_end_matches("3_d")
+        .to_string();
+    for part in field.path.split('.').filter(|p| !p.is_empty()) {
+        match part.parse::<usize>() {
+            Ok(n) => out.push_str(&format!("[{}]", n.saturating_sub(1))),
+            Err(_) => {
+                out.push('.');
+                out.push_str(part);
+            }
+        }
+    }
+    out
+}
+
+/// The mark beside a changed value; an arrow back under the pointer.
+fn reset_mark(ui: &Ui, rect: Rect, id: Id, hot: bool) -> bool {
+    let t = theme(ui);
+    if !hot {
+        ui.painter().circle_filled(rect.center(), 2.5, t.accent);
+        return false;
+    }
+    let response = ui.interact(rect, id.with("reset"), Sense::CLICK);
+    let color = if response.hovered() { t.accent } else { t.text_dim };
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        icons::ARROW_COUNTER_CLOCKWISE,
+        theme::regular(size::BODY),
+        color,
+    );
+    let response = response.on_hover_cursor(CursorIcon::PointingHand);
+    response.on_hover_text("Back to the default").clicked()
+}
+
+fn reset(field: &Field, value: &mut Value) {
+    if let Some(base) = field.base {
+        *value = base.clone();
+    }
+}
+
+/// What can be done with any field; whether its value changed.
+fn menu(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
+    let copied = Id::unique("copied value");
+    let mut changed = false;
+    let item = |ui: &mut Ui, icon: &str, name: &str, on: bool| {
+        let clicked = widgets::menu_item(ui, icon, name, None, on).clicked();
+        if clicked {
+            ui.close();
+        }
+        clicked
+    };
+    ui.spacing_mut().item_spacing.y = 0.0;
+    if item(ui, icons::COPY, "Copy Value", true) {
+        let text = value.as_str().map_or_else(|| crate::json::write(value), str::to_string);
+        ui.ctx().copy_text(text.trim_end().to_string());
+        ui.data_mut(|d| d.insert_temp(copied, Copied(value.clone())));
+    }
+    let clip = ui.data(|d| d.get_temp::<Copied>(copied));
+    let clip = clip.filter(|clip| !field.fixed && accepts(field.schema, &clip.0));
+    if item(ui, icons::CLIPBOARD, "Paste Value", clip.is_some())
+        && let Some(clip) = clip
+    {
+        changed = *value != clip.0;
+        *value = clip.0;
+    }
+    let differs = field.changed(value) && !field.fixed;
+    if item(ui, icons::ARROW_COUNTER_CLOCKWISE, "Reset to Default", differs) {
+        reset(field, value);
+        changed = true;
+    }
+    ui.separator();
+    // Rows of a list have no name to be found by later.
+    let lasting = !field.path.is_empty() && field.path.split('.').all(|part| part.parse::<usize>().is_err());
+    let pin = (field.component.to_string(), field.path.clone());
+    let pinned = field.env.kept.pinned.contains(&pin);
+    let name = if pinned {
+        "Don't Keep at the Top"
+    } else {
+        "Keep at the Top"
+    };
+    if item(ui, icons::PUSH_PIN, name, lasting) {
+        if pinned {
+            field.env.kept.pinned.retain(|p| *p != pin);
+        } else {
+            field.env.kept.pinned.push(pin);
+        }
+    }
+    ui.separator();
+    if item(ui, icons::CODE, "Copy Path for Code", true) {
+        ui.ctx().copy_text(code_path(field));
+    }
+    if item(ui, icons::FILE_CODE, "Open the Code", field.env.code) {
+        field.env.asks.push(Ask::Code(field.component.to_string()));
+    }
+    changed
+}
+
+/// Rows that belong to the one above, a step to the right.
+pub fn inset<R>(ui: &mut Ui, field: &mut Field, add: impl FnOnce(&mut Ui, &mut Field) -> R) -> R {
+    let t = theme(ui);
+    let mut rect = ui.available_rect_before_wrap();
+    let line = rect.left().max(field.env.left + GUTTER) + 5.0;
+    rect.min.x = line + 9.0;
+    let top = rect.top();
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+    let out = add(&mut child, field);
+    let used = child.min_rect();
+    ui.painter()
+        .vline(line, top..=used.bottom(), egui::Stroke::new(1.0, t.line));
+    ui.allocate_rect(used, Sense::hover());
+    out
+}
+
+/// A button as wide as `width` that looks like a field.
+pub fn field_button(ui: &mut Ui, width: f32, lit: bool) -> (Rect, Response) {
+    let t = theme(ui);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, space::ROW), Sense::click());
+    let line = if lit || response.has_focus() {
+        egui::Stroke::new(if lit { 1.5 } else { 1.0 }, t.accent)
+    } else {
+        egui::Stroke::new(1.0, if response.hovered() { t.active } else { t.line })
+    };
+    let round = CornerRadius::same(space::ROUND);
+    ui.painter().rect(rect, round, t.field, line, egui::StrokeKind::Inside);
+    (rect, response)
+}
+
+/// Text in a field, cut off where `rect` ends.
+pub fn field_text(ui: &Ui, rect: Rect, text: &str, color: Color32) {
+    let text = WidgetText::from(RichText::new(text).size(size::BODY).color(color));
+    let galley = text.into_galley(ui, Some(TextWrapMode::Truncate), rect.width(), egui::TextStyle::Body);
+    let at = pos2(rect.left(), rect.center().y - galley.size().y / 2.0);
+    ui.painter().galley(at, galley, color);
 }
 
 /// The schema of an optional value: the one that isn't null.
@@ -177,5 +684,82 @@ pub fn optional(schema: &Value) -> Option<&Value> {
         (false, true) => Some(a),
         (true, false) => Some(b),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Runs `check` with a field of `schema`.
+    fn field(schema: &Value, mut check: impl FnMut(&Field)) {
+        let (mut thumbnails, mut kept) = (Thumbnails::default(), Kept::default());
+        let mut env = Env::new(None, None, &mut thumbnails, &mut kept);
+        check(&Field::new("Thing", schema, None, &mut env));
+    }
+
+    #[test]
+    fn only_real_changes_are_marked() {
+        assert!(!differs(&json!(0.1), &json!(0.100_000_001)));
+        assert!(!differs(&json!({ "a": 1 }), &json!({ "a": 1.0, "b": null })));
+        assert!(differs(&json!({ "a": 1 }), &json!({ "a": 1, "b": 0 })));
+        assert!(differs(&json!([1, 2]), &json!([1, 2, 3])));
+    }
+
+    #[test]
+    fn everything_the_engine_has_gets_a_widget_of_its_own() {
+        fn go(component: &str, path: &str, schema: &Value, value: &Value, out: &mut Vec<String>) {
+            field(schema, |f| {
+                let plain = find(f, value).is_none_or(|def| def.priority < 0);
+                if plain && schema["type"] != "null" {
+                    out.push(format!("{component}.{path}: {schema}"));
+                }
+            });
+            for (name, schema) in schema["properties"].as_object().into_iter().flatten() {
+                go(component, &format!("{path}.{name}"), schema, &value[name.as_str()], out);
+            }
+            for option in schema["anyOf"].as_array().into_iter().flatten() {
+                go(component, path, option, &crate::schema::blank(option), out);
+            }
+            if schema["items"].is_object() {
+                go(
+                    component,
+                    &format!("{path}[]"),
+                    &schema["items"],
+                    &crate::schema::blank(&schema["items"]),
+                    out,
+                );
+            }
+        }
+        let list = crate::stage::components();
+        let mut catalog = crate::schema::Catalog::default();
+        catalog.add(&list, false);
+        let mut missing = Vec::new();
+        for component in list["components"].as_array().unwrap() {
+            let name = component["name"].as_str().unwrap();
+            let mut schema = component["schema"].clone();
+            if schema.is_null() {
+                // Not described: read from its value. One without any is
+                // there or not, and has nothing to show.
+                let value = catalog.new_value(name);
+                if value.is_null() || value == json!({}) {
+                    continue;
+                }
+                schema = crate::schema::guess(&value);
+            }
+            go(name, "", &schema, &component["default"], &mut missing);
+        }
+        assert!(missing.is_empty(), "shown as raw data:\n{}", missing.join("\n"));
+    }
+
+    #[test]
+    fn code_paths_are_those_of_the_code() {
+        let schema = json!({});
+        let (mut thumbnails, mut kept) = (Thumbnails::default(), Kept::default());
+        let mut env = Env::new(None, None, &mut thumbnails, &mut kept);
+        let mut field = Field::new("RigidBody3D", &schema, None, &mut env);
+        field.path = "wheels.3.radius".into();
+        assert_eq!(code_path(&field), "rigid_body.wheels[2].radius");
     }
 }
