@@ -133,6 +133,54 @@ fn a_repeat_loses_none_in_slow_ticks_and_recent_forgets() {
 }
 
 #[test]
+fn a_repeat_that_rested_goes_on_with_one_and_a_rare_system_loses_none() {
+    #[derive(Component)]
+    struct Spawner(Repeat, Vec<u64>);
+    fn spawn(ctx: &mut Ctx) {
+        let (time, tick) = (&ctx.time, ctx.time.sim_tick());
+        ctx.world.query::<&mut Spawner>().for_each(|s| {
+            let due = s.0.due(time);
+            s.1.extend((0..due).map(|_| tick));
+        });
+    }
+    let run = |game: Game, every: f32, ticks: u64| {
+        let mut world = game.run_headless_with(ticks, move |ctx| {
+            ctx.world.spawn((Spawner(Repeat::new(every), Vec::new()),));
+        });
+        let made = world
+            .query::<&mut Spawner>()
+            .include_disabled()
+            .iter()
+            .next()
+            .map(|s| std::mem::take(&mut s.1));
+        made.unwrap()
+    };
+    // Disabled from 3 s to 63 s: one at once, then every two seconds again.
+    let game = Game::new("t", 1, 1).sim_system(spawn).sim_system(|ctx: &mut Ctx| {
+        let tick = ctx.time.sim_tick();
+        if tick == 180 || tick == 3780 {
+            let spawner = ctx
+                .world
+                .query::<(Entity, &Spawner)>()
+                .include_disabled()
+                .iter()
+                .next()
+                .unwrap()
+                .0;
+            ctx.world.set_disabled(spawner, tick == 180);
+        }
+    });
+    let made = run(game, 2.0, 3780 + 250);
+    assert_eq!(made.len(), 4, "{made:?}");
+    assert!(made[0] < 180 && (3780..=3782).contains(&made[1]), "{made:?}");
+    assert_eq!((made[2] - made[1], made[3] - made[2]), (120, 120));
+
+    // Its system runs twice a second, it is due ten times a second.
+    let made = run(Game::new("t", 1, 1).add(Phase::AfterPhysics, spawn.every(30)), 0.1, 601);
+    assert!((95..=100).contains(&made.len()), "{}", made.len());
+}
+
+#[test]
 #[should_panic(expected = "must be more than 0")]
 fn a_repeat_without_time_in_between_is_refused() {
     let _ = Repeat::new(0.0);
