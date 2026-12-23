@@ -69,7 +69,7 @@ fn filters(ctx: &mut Ctx) -> Vec<TextureFilter> {
         ctx.gfx.create_texture(1, 1, &[255; 4]),
     ];
     ctx.spawn_level(&level(), Vec2::ZERO).unwrap();
-    let maps = ctx.world.query::<&TileMap>();
+    let mut maps = ctx.world.query::<&TileMap>();
     textures.extend(maps.iter().map(|m| m.sheet.texture));
     assert!(textures.len() > 3, "tilesets with and without spacing");
     textures.iter().map(|&t| ctx.gfx.texture_filter(t)).collect()
