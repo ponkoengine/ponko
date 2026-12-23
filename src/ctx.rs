@@ -1364,7 +1364,7 @@ impl Ctx {
                 Asset::Sound(id) => {
                     let applied = assets::read(&file)
                         .map_err(|e| e.to_string())
-                        .and_then(|bytes| self.audio.backend.replace(id, bytes));
+                        .and_then(|bytes| self.audio.backend.replace(id, bytes, &name));
                     self.assets.report_reload(name, applied);
                     continue;
                 }

@@ -593,7 +593,9 @@ impl Audio {
     /// samples are decoded on Kira's worker thread as they play rather than
     /// held decoded in memory. A file from `assets/` is read as it plays; a
     /// source's bytes are kept in memory, still encoded. Loading the same
-    /// name again returns the same handle. Streams are never hot reloaded.
+    /// name again returns the same handle. Streams are never hot reloaded, but
+    /// each playback opens the file as it is then, with the loop points it has
+    /// (see [`load_sound`](Self::load_sound)).
     /// In a browser the fetched (or source) bytes are kept encoded and
     /// decoded a packet at a time as they play, on the page's thread.
     ///
@@ -652,6 +654,7 @@ impl Audio {
             });
             crate::audio::sound_error(path, &origin, &sniff, &e)
         })?;
+        self.backend.check_loop(id, path);
         let sound = Sound { id, seconds };
         self.sounds_live.insert(id);
         self.ledger.own(crate::inventory::AssetClass::Sound, id, path);

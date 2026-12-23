@@ -11644,7 +11644,8 @@ public:
     void set_sound_loop(sound s, float start, std::optional<float> end = std::nullopt) {
         detail::check(ponko_ctx_set_sound_loop(raw_, s, start, end.value_or(-1.0f)));
     }
-    /// The loop points set_sound_loop set: (0, std::nullopt), the whole sound, unless set.
+    /// The loop points set_sound_loop set, or else the ones the sound's file carries: (0, std::nullopt), the whole
+    /// sound, without either.
     std::pair<float, std::optional<float>> sound_loop(sound s) {
         float start = 0, end = -1; detail::check(ponko_ctx_sound_loop(raw_, s, &start, &end));
         return {start, end < 0 ? std::nullopt : std::optional<float>(end)};
