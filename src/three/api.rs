@@ -3247,14 +3247,24 @@ impl Ctx {
     /// game runs it after the frame systems, so draw systems (and the
     /// renderer) see this frame's pose.
     pub(crate) fn update_animators(&mut self) {
+        #[cfg(debug_assertions)]
+        self.world
+            .query::<(ponko_ecs::Entity, &super::Animator, &super::CharacterAnimator)>()
+            .for_each(|(e, ..)| {
+                panic!(
+                    "{e:?} has an Animator and a CharacterAnimator, and both pose its skeleton: remove the Animator to play clips by name, or the CharacterAnimator to use the graph"
+                )
+            });
         self.advance_animators(self.time.dt());
         super::gltf_motion::frame(self);
         self.gfx.write_animated_morphs(&mut self.world);
     }
 
-    /// Plays every [`Animator`](super::Animator) that isn't manual for `dt`
-    /// seconds and poses its skeleton.
+    /// Plays every [`Animator`](super::Animator) that isn't manual and every
+    /// [`CharacterAnimator`](super::CharacterAnimator) for `dt` seconds and
+    /// poses their skeletons.
     pub(crate) fn advance_animators(&mut self, dt: f32) {
+        self.load_characters();
         #[cfg(feature = "physics3d")]
         let mut finished: Vec<ponko_ecs::Entity> = Vec::new();
         #[cfg(feature = "physics3d")]
@@ -3280,11 +3290,21 @@ impl Ctx {
                     }
                 });
             self.world
-                .query::<(ponko_ecs::Entity, &mut Skeleton, &mut crate::d3::Ragdoll)>()
+                .query::<(
+                    ponko_ecs::Entity,
+                    Option<&mut super::CharacterAnimator>,
+                    &mut Skeleton,
+                    &mut crate::d3::Ragdoll,
+                )>()
                 .filter::<ponko_ecs::Without<super::Animator>>()
-                .for_each(|(e, skeleton, ragdoll)| {
-                    if ragdoll.is_blending() && crate::physics3d_impl::blend_back(ragdoll, skeleton, dt) {
-                        finished.push(e);
+                .for_each(|(e, animator, skeleton, ragdoll)| {
+                    if ragdoll.is_blending() {
+                        if let Some(animator) = animator {
+                            animator.update(dt, skeleton);
+                        }
+                        if crate::physics3d_impl::blend_back(ragdoll, skeleton, dt) {
+                            finished.push(e);
+                        }
                     }
                 });
             for e in finished.drain(..) {
@@ -3303,9 +3323,21 @@ impl Ctx {
             }
             animator.update(dt, skeleton);
             if let (true, Some(t)) = (animator.apply_root_motion, transform) {
-                let motion = animator.root_motion();
-                t.position += t.rotation * (motion.position * t.scale);
-                t.rotation = (t.rotation * motion.rotation).normalize();
+                animator.root_motion().apply(t);
+            }
+        });
+        #[allow(unused_mut)]
+        let mut characters = self.world.query::<(
+            &mut super::CharacterAnimator,
+            &mut Skeleton,
+            Option<&mut super::Transform3D>,
+        )>();
+        #[cfg(feature = "physics3d")]
+        let mut characters = characters.filter::<ponko_ecs::Without<crate::d3::Ragdoll>>();
+        characters.for_each(|(animator, skeleton, transform)| {
+            animator.update(dt, skeleton);
+            if let (true, Some(t)) = (animator.moves(), transform) {
+                animator.root_motion().apply(t);
             }
         });
     }

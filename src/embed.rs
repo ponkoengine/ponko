@@ -13,10 +13,11 @@
 //!
 //! The simulation stands still: a frame runs the frame, animation and
 //! drawing systems, and only [`Embedded::step`] runs ticks. An embedded game
-//! makes no sound and reads no input by itself: hand on what it should get
-//! with [`Input::feed`](crate::input::Input::feed), positions in points from
-//! the picture's top left corner. A click on its UI, or on a UI panel in its
-//! 3D world:
+//! makes no sound unless it is [allowed to](Embedded::open_audio), and reads
+//! no input by itself: hand on what it should get with
+//! [`Input::feed`](crate::input::Input::feed), positions in points from the
+//! picture's top left corner. A click on its UI, or on a UI panel in its 3D
+//! world:
 //!
 //! ```no_run
 //! use ponko::actions::InputEvent;
@@ -149,6 +150,24 @@ impl Embedded {
             renderer.resize_embedded(width, height, scale);
         }
         self.ctx.set_window_size(Vec2::new(width as f32, height as f32) / scale);
+    }
+
+    /// Lets the game be heard from now on: without this, what it plays runs
+    /// its length in silence. The sound device opens with the first sound, which goes on
+    /// while no frames are drawn; that it ended shows with the next frame.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn f(mut preview: ponko::embed::Embedded) -> Result<(), ponko::error::Error> {
+    /// preview.open_audio();
+    /// let audio = &mut preview.ctx().audio;
+    /// let snap = audio.try_load_sound("snap.ogg")?;
+    /// audio.play(snap);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn open_audio(&mut self) {
+        self.ctx.audio.set_headless(false);
     }
 
     /// Draws one frame, `dt` seconds after the last one: the frame,

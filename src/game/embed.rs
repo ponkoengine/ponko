@@ -22,9 +22,9 @@ impl Game {
     pub fn embed(mut self, gpu: &Gpu, width: u32, height: u32) -> Result<Embedded, Error> {
         let size = (width.max(1), height.max(1));
         (self.width, self.height) = size;
-        // Made without a window, sound or crash reporter, which stay the
-        // host's. The GPU is there: assets made in setup are real ones, and
-        // whatever draws only for a screen draws.
+        // Made without a window or crash reporter, which stay the host's, and
+        // without sound until the host opens it. The GPU is there: assets
+        // made in setup are real ones, and what draws only for a screen draws.
         let mut ctx = self.build_ctx(true);
         ctx.gfx.renderer = Some(Renderer::embedded(gpu, size));
         ctx.gfx.headless = false;

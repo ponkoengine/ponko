@@ -66,7 +66,8 @@ pub use crate::physics3d_impl::{
     interpolate_physics3d, interpolate_physics3d_access, step_physics3d, step_physics3d_access,
 };
 
-/// Advances every [`Animator`](crate::anim::Animator) that isn't in manual mode
+/// Advances every [`CharacterAnimator`](crate::anim::CharacterAnimator) and
+/// every [`Animator`](crate::anim::Animator) that isn't in manual mode
 /// by this frame's time and poses its [`Skeleton`](crate::anim::Skeleton); with
 /// `physics3d`, ragdolls pose theirs first. The game runs it at the end of
 /// [`Phase::Animate`](crate::game::Phase::Animate)
@@ -96,6 +97,10 @@ pub fn update_skeletons2d(ctx: &mut Ctx) {
 pub fn expire_lifetimes(ctx: &mut Ctx) {
     crate::timers::expire_lifetimes(ctx);
     crate::particles::end_effects(ctx);
+    #[cfg(feature = "3d")]
+    ctx.world
+        .query::<&mut crate::anim::CharacterAnimator>()
+        .for_each(|a| a.tick_ran());
 }
 
 /// Advances every 2D [`ParticleEmitter`](crate::d2::ParticleEmitter) and,

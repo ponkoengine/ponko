@@ -4,7 +4,8 @@
 //! its own width on the wire; the server compares words to find what
 //! changed, and both sides turn words back into values the same way.
 
-use std::f32::consts::TAU;
+use super::smoothing::{FLOATS, Floats};
+use std::f32::consts::{PI, TAU};
 
 use glam::{Quat, Vec2, Vec3};
 
@@ -105,8 +106,34 @@ pub(crate) struct FieldSpec {
 
 enum Mode<'a> {
     Describe(&'a mut Vec<FieldSpec>),
-    Write { out: &'a mut [u32], at: usize },
-    Read { from: &'a [u32], at: usize },
+    Write {
+        out: &'a mut [u32],
+        at: usize,
+    },
+    Read {
+        from: &'a [u32],
+        at: usize,
+    },
+    /// Every float as it is, and how many there are.
+    Floats {
+        out: &'a mut Floats,
+        n: &'a mut usize,
+    },
+    /// Every float set to `t` of the way from `from` to `to` (its own value
+    /// if there is none), and `offset` on top.
+    Blend {
+        from: &'a Floats,
+        to: Option<&'a Floats>,
+        t: f32,
+        offset: Option<&'a Floats>,
+        at: usize,
+    },
+    /// What each float lacks to be the one in `to`.
+    Way {
+        to: &'a Floats,
+        out: &'a mut Floats,
+        at: usize,
+    },
 }
 
 /// What [`Replicate::fields`] visits: one call per field, with how it
@@ -154,6 +181,89 @@ impl<'a> Fields<'a> {
         }
     }
 
+    pub(crate) fn floats(out: &'a mut Floats, n: &'a mut usize) -> Self {
+        Self {
+            mode: Mode::Floats { out, n },
+        }
+    }
+    pub(crate) fn blend(from: &'a Floats, t: f32, offset: &'a Floats) -> Self {
+        Self {
+            mode: Mode::Blend {
+                from,
+                to: None,
+                t,
+                offset: Some(offset),
+                at: 0,
+            },
+        }
+    }
+    pub(crate) fn blend_to(from: &'a Floats, to: &'a Floats, t: f32) -> Self {
+        Self {
+            mode: Mode::Blend {
+                from,
+                to: Some(to),
+                t,
+                offset: None,
+                at: 0,
+            },
+        }
+    }
+    pub(crate) fn way(to: &'a Floats, out: &'a mut Floats) -> Self {
+        Self {
+            mode: Mode::Way { to, out, at: 0 },
+        }
+    }
+
+    /// `N` floats that belong together, in the modes for drawing; false in
+    /// the others. Angles go the short way round, and a rotation's four
+    /// have the sign that is nearer.
+    fn drawn<const N: usize>(&mut self, value: &mut [f32; N], angle: bool) -> bool {
+        let four =
+            |all: &Floats, at: usize| std::array::from_fn::<f32, N, _>(|i| all.get(at + i).copied().unwrap_or(0.0));
+        let way = |a: &[f32; N], b: &[f32; N]| {
+            let apart = N == 4 && a.iter().zip(b).map(|(a, b)| a * b).sum::<f32>() < 0.0;
+            std::array::from_fn::<f32, N, _>(|i| {
+                let way = if apart { -b[i] - a[i] } else { b[i] - a[i] };
+                if angle { (way + PI).rem_euclid(TAU) - PI } else { way }
+            })
+        };
+        match &mut self.mode {
+            Mode::Floats { out, n } => {
+                for v in value {
+                    if let Some(slot) = out.get_mut(**n) {
+                        *slot = *v;
+                    }
+                    **n += 1;
+                }
+            }
+            Mode::Way { to, out, at } => {
+                for (slot, w) in out[(*at).min(FLOATS)..].iter_mut().zip(way(value, &four(to, *at))) {
+                    *slot = w;
+                }
+                *at += N;
+            }
+            Mode::Blend {
+                from,
+                to,
+                t,
+                offset,
+                at,
+            } => {
+                let a = four(from, *at);
+                let b = to.map_or(*value, |to| four(to, *at));
+                let offset = offset.map_or([0.0; N], |o| four(o, *at));
+                let way = way(&b, &a);
+                for i in 0..N {
+                    // From the end, so that all of the way is exactly `b`.
+                    value[i] = b[i] + way[i] * (1.0 - *t) + offset[i];
+                }
+                *at += N;
+            }
+            _ => return false,
+        }
+        true
+    }
+
     /// One word: describe it, hand out its current value, or take the new one.
     fn word(&mut self, name: impl FnOnce() -> String, bits: u32, get: impl FnOnce() -> u32) -> Option<u32> {
         match &mut self.mode {
@@ -176,6 +286,8 @@ impl<'a> Fields<'a> {
                 *at += 1;
                 word
             }
+            // Only floats are drawn between two values.
+            Mode::Floats { .. } | Mode::Blend { .. } | Mode::Way { .. } => None,
         }
     }
 
@@ -198,6 +310,9 @@ impl<'a> Fields<'a> {
     /// assert_eq!(ponko::net::replicated_bits::<Fuel>(), 8);
     /// ```
     pub fn f32(&mut self, name: &str, value: &mut f32, quantize: Quantize) {
+        if self.drawn(std::array::from_mut(value), matches!(quantize, Quantize::Angle { .. })) {
+            return;
+        }
         let bits = float_bits(name, quantize);
         let current = *value;
         if let Some(word) = self.word(|| name.to_string(), bits, || encode_f32(current, quantize)) {
@@ -247,6 +362,9 @@ impl<'a> Fields<'a> {
     }
 
     fn part(&mut self, name: &str, part: &str, value: &mut f32, quantize: Quantize) {
+        if self.drawn(std::array::from_mut(value), matches!(quantize, Quantize::Angle { .. })) {
+            return;
+        }
         let bits = float_bits(name, quantize);
         let current = *value;
         if let Some(word) = self.word(|| format!("{name}.{part}"), bits, || encode_f32(current, quantize)) {
@@ -276,6 +394,13 @@ impl<'a> Fields<'a> {
     /// assert_eq!(ponko::net::replicated_bits::<Facing>(), 29);
     /// ```
     pub fn quat(&mut self, name: &str, value: &mut Quat, quantize: Quantize) {
+        let mut parts = value.to_array();
+        if self.drawn(&mut parts, false) {
+            if matches!(self.mode, Mode::Blend { .. }) {
+                *value = Quat::from_array(parts).normalize();
+            }
+            return;
+        }
         match quantize {
             Quantize::Exact => {
                 let mut v = value.to_array();

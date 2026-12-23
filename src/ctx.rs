@@ -477,6 +477,11 @@ impl Ctx {
             crate::reflect::WorldReflect::reflect::<crate::three::HeldItem>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::three::TerrainFile>(&mut world);
         }
+        #[cfg(feature = "3d")]
+        {
+            world.on_add::<crate::anim::CharacterAnimator>(crate::three::character::dress);
+            crate::reflect::reflect_character(&mut world);
+        }
         crate::reflect::WorldReflect::reflect::<RenderLayers>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::camera::CameraTarget>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::storage::SaveRegion>(&mut world);
@@ -1512,8 +1517,7 @@ impl Ctx {
         self.headless = headless;
         self.perf.headless = headless;
         self.gfx.headless = headless;
-        self.audio.headless = headless;
-        self.audio.backend.set_headless(headless);
+        self.audio.set_headless(headless);
     }
 
     /// Queues the HUD's drawing for this frame (the game loop calls it

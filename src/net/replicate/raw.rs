@@ -194,7 +194,7 @@ impl PredictedKind<RawValue> for RawPredicted {
         unsent: Unapplied<'_, RawValue>,
         scratch: &mut Vec<u32>,
         stats: &mut ClientStats,
-    ) {
+    ) -> Option<f32> {
         scratch.resize(self.words, 0);
         let mut server = self.value_of(world, e);
         super::fields::read_words(&mut server, words);
@@ -227,28 +227,35 @@ impl PredictedKind<RawValue> for RawPredicted {
                 p.states.push(entry);
             }
             self.store(world, e, &state);
-            return;
+            return None;
         }
-        let Some(ack) = ack else { return };
-        let Some(ps) = world.get_mut::<RawPredictions>(e).and_then(|p| p.get_mut(self.kind)) else {
-            return;
-        };
+        let ack = ack?;
+        let ps = world.get_mut::<RawPredictions>(e).and_then(|p| p.get_mut(self.kind))?;
         if crate::net::parts::seq_diff(ack, ps.start) < 0 {
-            return;
+            return None;
         }
-        match ps
+        let corrected = match ps
             .prediction
             .reconcile(ack, server, |s, i| self.step_quantized(s, i, scratch))
         {
-            Reconciled::Confirmed => stats.confirmed += 1,
+            Reconciled::Confirmed => {
+                stats.confirmed += 1;
+                false
+            }
             Reconciled::Corrected { replayed, .. } => {
                 stats.corrections += 1;
                 stats.replayed += replayed as u64;
+                true
             }
-            Reconciled::Ignored => {}
-        }
+            Reconciled::Ignored => false,
+        };
         let state = ps.prediction.state().clone();
+        let from = unsent.place(world, e);
         self.store(world, e, &state);
+        corrected.then(|| match (from, unsent.place(world, e)) {
+            (Some(from), Some(to)) => from.distance(to),
+            _ => 0.0,
+        })
     }
 
     fn release(&self, world: &mut World, e: Entity) {

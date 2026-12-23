@@ -7,7 +7,19 @@ use ponko::embed::{self, Embedded, Gpu, wgpu};
 use ponko::prelude::*;
 use ponko::ui::{UiLayout, UiWindowOptions};
 
+/// The host's device; `None`, after saying so, on a machine without a GPU
+/// (a failure where `PONKO_REQUIRE_GPU` is set).
 fn gpu() -> Option<(wgpu::Device, wgpu::Queue, Gpu)> {
+    let gpu = open();
+    if gpu.is_none() {
+        let required = std::env::var("PONKO_REQUIRE_GPU").is_ok_and(|v| !v.is_empty() && v != "0");
+        assert!(!required, "no GPU, and PONKO_REQUIRE_GPU is set");
+        eprintln!("render test SKIPPED [embed]: no GPU");
+    }
+    gpu
+}
+
+fn open() -> Option<(wgpu::Device, wgpu::Queue, Gpu)> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).ok()?;
     let (device, queue) = pollster::block_on(adapter.request_device(&embed::device_descriptor(&adapter))).ok()?;
@@ -65,7 +77,6 @@ fn picture(game: &Embedded, device: &wgpu::Device, queue: &wgpu::Queue) -> Pictu
 #[test]
 fn an_embedded_game_draws_into_the_hosts_texture_and_follows_its_size() {
     let Some((device, queue, gpu)) = gpu() else {
-        eprintln!("no GPU: skipped");
         return;
     };
     let mut game = Game::new("Embedded", 1, 1).embed(&gpu, 128, 96).unwrap();
@@ -93,7 +104,6 @@ fn an_embedded_game_draws_into_the_hosts_texture_and_follows_its_size() {
 #[test]
 fn only_a_step_ticks_the_simulation() {
     let Some((_, _, gpu)) = gpu() else {
-        eprintln!("no GPU: skipped");
         return;
     };
     let mut game = Game::new("Embedded", 1, 1).embed(&gpu, 64, 64).unwrap();
@@ -104,9 +114,31 @@ fn only_a_step_ticks_the_simulation() {
 }
 
 #[test]
+fn an_embedded_game_plays_in_silence_until_its_host_opens_the_audio() {
+    let Some((_, _, gpu)) = gpu() else {
+        return;
+    };
+    let mut game = Game::new("Embedded", 1, 1).embed(&gpu, 16, 16).unwrap();
+    let audio = &mut game.ctx().audio;
+    let silence = audio.create(8_000, &[0.0; 8_000]);
+    let unheard = audio.play(silence);
+    assert!(audio.is_playing(unheard));
+    game.frame(1.0);
+    game.frame(1.0);
+    assert!(!game.ctx().audio.is_playing(unheard), "over after its second");
+    if cfg!(feature = "audio") {
+        // Not opened here: tests leave the sound device alone.
+        return;
+    }
+    game.open_audio();
+    let audio = &mut game.ctx().audio;
+    let heard = audio.play(silence);
+    assert!(audio.is_playing(heard));
+}
+
+#[test]
 fn debug_shapes_the_host_draws_between_two_frames_show_in_the_next_one_only() {
     let Some((device, queue, gpu)) = gpu() else {
-        eprintln!("no GPU: skipped");
         return;
     };
     let game = Game::new("Embedded", 1, 1).debug_draw(true);
@@ -133,7 +165,6 @@ fn debug_shapes_the_host_draws_between_two_frames_show_in_the_next_one_only() {
 #[test]
 fn a_ui_panel_in_the_world_is_drawn_and_takes_the_mouse_the_host_hands_on() {
     let Some((device, queue, gpu)) = gpu() else {
-        eprintln!("no GPU: skipped");
         return;
     };
     let mut game = Game::new("Embedded", 1, 1).embed(&gpu, 200, 100).unwrap();
@@ -180,7 +211,6 @@ fn a_scene_of_only_particles_is_not_empty() {
     use ponko::d3::{ParticleEmitter, ParticleSettings};
     use ponko::particles::ParticleGradient;
     let Some((device, queue, gpu)) = gpu() else {
-        eprintln!("no GPU: skipped");
         return;
     };
     let mut game = Game::new("Embedded", 1, 1).embed(&gpu, 128, 128).unwrap();
@@ -210,7 +240,6 @@ fn a_scene_of_only_particles_is_not_empty() {
 #[test]
 fn the_whole_ui_shows_at_any_scale_of_the_hosts_screen() {
     let Some((device, queue, gpu)) = gpu() else {
-        eprintln!("no GPU: skipped");
         return;
     };
     let mut game = Game::new("Embedded", 1, 1).embed(&gpu, 400, 300).unwrap();

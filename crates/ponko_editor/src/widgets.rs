@@ -218,6 +218,12 @@ pub fn main_button(ui: &mut Ui, icon: &str, text: &str) -> Response {
     ui.add(button)
 }
 
+/// A button for a place with little room.
+pub fn small_button(ui: &mut Ui, text: &str) -> Response {
+    let text = RichText::new(text).size(size::SMALL);
+    ui.add(egui::Button::new(text).min_size(Vec2::new(0.0, space::ROW - 4.0)))
+}
+
 /// A button with an icon and a name.
 pub fn button(ui: &mut Ui, icon: &str, text: &str) -> Response {
     ui.add(egui::Button::new(format!("{icon}  {text}")).min_size(Vec2::new(0.0, space::ROW + 2.0)))

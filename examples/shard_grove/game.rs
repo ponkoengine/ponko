@@ -37,7 +37,7 @@ pub mod smoke;
 
 use ponko::anim::{
     AnimationClip, AnimationCondition, AnimationGraph, AnimationParameter, AnimationState, AnimationTransition,
-    Animator, Motion, ParamId, Skeleton, StateId,
+    Animator, CharacterAnimator, Motion, ParamId, Skeleton, StateId,
 };
 use ponko::audio::{AudioEffects, AudioRolloff};
 use ponko::d3::*;
@@ -346,25 +346,14 @@ pub mod warden_anim {
     pub const FLINCH: StateId = StateId(3);
 }
 
-/// The crawlers' animation parameters and states.
-pub mod crawler_anim {
-    use super::*;
-    pub const MOVING: ParamId = ParamId(0);
-    pub const STUNNED: ParamId = ParamId(1);
-    pub const IDLE: StateId = StateId(0);
-    pub const CRAWL: StateId = StateId(1);
-    pub const DAZED: StateId = StateId(2);
-}
-
 /// Everything loaded once.
 #[derive(Clone)]
 pub struct GroveAssets {
     pub warden: Mesh,
     pub warden_skeleton: Skeleton,
     pub warden_graph: Arc<AnimationGraph>,
-    pub crawler: Mesh,
-    pub crawler_skeleton: Skeleton,
-    pub crawler_graph: Arc<AnimationGraph>,
+    /// Its clips play by name; the graph is for the warden's more.
+    pub crawler: CharacterAnimator,
     pub shard: Mesh,
     pub sounds: Sounds,
 }
@@ -440,41 +429,9 @@ pub fn warden_graph(skeleton: &Skeleton, clip: &mut dyn FnMut(&str) -> Animation
 }
 // ANCHOR_END: warden_graph
 
-/// The crawlers' state machine: idle and crawl switched by moving; dazed
-/// while stunned.
-pub fn crawler_graph(clip: &mut dyn FnMut(&str) -> AnimationClip) -> Arc<AnimationGraph> {
-    use crawler_anim::*;
-    let states = vec![
-        AnimationState::new(Motion::Clip(clip("idle"))),
-        AnimationState::new(Motion::Clip(clip("crawl"))),
-        AnimationState::new(Motion::Clip(clip("stunned"))),
-    ];
-    let when = |from, to, condition| {
-        AnimationTransition::new(from, to)
-            .with_condition(condition)
-            .with_duration(0.15)
-    };
-    let transitions = vec![
-        when(IDLE, CRAWL, AnimationCondition::Bool(MOVING, true)),
-        when(CRAWL, IDLE, AnimationCondition::Bool(MOVING, false)),
-        when(IDLE, DAZED, AnimationCondition::Bool(STUNNED, true)),
-        when(CRAWL, DAZED, AnimationCondition::Bool(STUNNED, true)),
-        when(DAZED, IDLE, AnimationCondition::Bool(STUNNED, false)),
-    ];
-    AnimationGraph::new(
-        vec![AnimationParameter::Bool(false), AnimationParameter::Bool(false)],
-        states,
-        transitions,
-        IDLE,
-    )
-    .expect("the crawlers' graph is valid")
-}
-
 fn load_assets(ctx: &mut Ctx) -> GroveAssets {
     let warden_skeleton = ctx.gfx.load_skeleton(WARDEN);
     let warden_graph = warden_graph(&warden_skeleton, &mut |name| ctx.gfx.load_clip(WARDEN, name));
-    let crawler_skeleton = ctx.gfx.load_skeleton(CRAWLER);
-    let crawler_graph = crawler_graph(&mut |name| ctx.gfx.load_clip(CRAWLER, name));
     let glow = MaterialDesc::color(Color::hex(0x9ff5ff)).with_emissive(Color::hex(0x49d8ff));
     let glow = ctx.gfx.create_material(glow);
     let shard = ctx.gfx.create_mesh(&MeshData::sphere(0.28, 4), glow);
@@ -494,9 +451,7 @@ fn load_assets(ctx: &mut Ctx) -> GroveAssets {
         warden: ctx.gfx.load_mesh(WARDEN),
         warden_skeleton,
         warden_graph,
-        crawler: ctx.gfx.load_mesh(CRAWLER),
-        crawler_skeleton,
-        crawler_graph,
+        crawler: ctx.gfx.load_character(CRAWLER),
         shard,
         sounds,
     }
@@ -890,9 +845,7 @@ pub fn start_run(ctx: &mut Ctx, run: Run, at: Vec3) {
         ctx.world.spawn((
             Transform::at(route[0]),
             agent,
-            Model::new(assets.crawler),
-            assets.crawler_skeleton.clone(),
-            Animator::new(assets.crawler_graph.clone()),
+            assets.crawler.clone(),
             AudioSource::new(assets.sounds.crawler, hum),
             Crawler {
                 route,
@@ -1097,8 +1050,8 @@ pub fn step_crawlers(ctx: &mut Ctx) {
     let dt = ctx.time.dt();
     let target = warden(&mut ctx.world).map(|(_, at)| at);
     ctx.world
-        .query::<(&Transform, &mut NavAgent, &mut Crawler, &mut Animator)>()
-        .for_each(|(t, agent, c, animator)| {
+        .query::<(&Transform, &mut NavAgent, &mut Crawler)>()
+        .for_each(|(t, agent, c)| {
             let at = t.position;
             if !c.stun.ready(&ctx.time) {
                 agent.destination = None;
@@ -1123,19 +1076,23 @@ pub fn step_crawlers(ctx: &mut Ctx) {
                     agent.destination = Some(c.route[c.leg]);
                 }
             }
-            animator.set_bool(crawler_anim::STUNNED, !c.stun.ready(&ctx.time));
         });
     systems::step_navmesh3d(ctx);
-    // Face the way they moved.
+    // Face the way they moved, and look it.
     ctx.world
-        .query::<(&mut Transform, &mut Crawler, &mut Animator)>()
-        .for_each(|(t, c, animator)| {
+        .query::<(&mut Transform, &mut Crawler, &mut CharacterAnimator)>()
+        .for_each(|(t, c, anim)| {
             let moved = t.position - c.last;
             let moving = vec2(moved.x, moved.z).length() > 0.2 * dt;
-            if moving && c.stun.ready(&ctx.time) {
+            let stunned = !c.stun.ready(&ctx.time);
+            if moving && !stunned {
                 t.turn_towards(moved, FACE_SPEED * dt);
             }
-            animator.set_bool(crawler_anim::MOVING, moving);
+            anim.play(match (stunned, moving) {
+                (true, _) => "stunned",
+                (_, true) => "crawl",
+                _ => "idle",
+            });
             c.last = t.position;
         });
 }

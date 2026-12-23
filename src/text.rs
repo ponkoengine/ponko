@@ -460,7 +460,8 @@ impl Text {
     }
 
     /// The side of a glyph atlas page (and of the signed-distance atlas to
-    /// begin with), in pixels.
+    /// begin with), in pixels: for what draws text without a renderer.
+    #[cfg(any(test, feature = "bench-internals"))]
     pub const ATLAS_SIZE: u32 = atlas::PAGE;
 
     /// As if the glyph atlas had been in use for a while, for tests.
@@ -474,8 +475,8 @@ impl Text {
         self.pages.len()
     }
 
-    /// The side of page `page` of the glyph atlas, in pixels: more than
-    /// [`ATLAS_SIZE`](Self::ATLAS_SIZE) for one that holds a huge glyph.
+    /// The side of page `page` of the glyph atlas, in pixels: larger
+    /// than the others for one that holds a huge glyph.
     pub fn page_side(&self, page: usize) -> u32 {
         self.pages.side(page)
     }
