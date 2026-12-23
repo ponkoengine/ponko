@@ -31,6 +31,17 @@ impl Quad {
         bounds(&self.corners)
     }
 
+    /// Lines around what can be seen of it, in the world.
+    pub fn outline(&self) -> Loops {
+        let [min, max] = self.region;
+        let loops = self.picture.as_ref().map(|picture| picture.outline(min, max));
+        let Some(loops) = loops.filter(|loops| !loops.is_empty()) else {
+            return vec![self.corners.to_vec()];
+        };
+        let placed = |line: &Vec<Vec2>| line.iter().map(|p| self.at_pixel(*p)).collect();
+        loops.iter().map(placed).collect()
+    }
+
     /// Whether something can be seen of it at `point` of the world.
     pub fn hit(&self, point: Vec2) -> bool {
         let [origin, right, _, down] = self.corners;

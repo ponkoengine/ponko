@@ -39,8 +39,8 @@ pub(super) enum ShapeJson {
     },
     /// Anywhere in a box, moving up.
     Box {
-        /// From the middle to the sides.
-        #[field(range = 0.0..=50.0, unit = "m")]
+        /// Its width, height and depth.
+        #[field(range = 0.0..=50.0, unit = "m", handle = "box")]
         size: Vec3,
     },
 }

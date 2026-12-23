@@ -20,6 +20,7 @@ use crate::components::{self, Edit};
 use crate::document::{Document, Id, words};
 use crate::editor::{Editor, Request};
 use crate::fields::{self, Ask, Env, Field, Kept};
+use crate::fit::As;
 use crate::level::Level;
 use crate::log::Level as Weight;
 use crate::many::{self, Began, How, Mixed};
@@ -27,7 +28,7 @@ use crate::overrides::{Difference, Files, What};
 use crate::palette::Palette;
 use crate::schema::{Catalog, guess};
 use crate::theme::{self, size, space, theme};
-use crate::{code, entities, icons, overrides, similar, widgets};
+use crate::{entities, fit, icons, overrides, similar, widgets};
 
 inventory::submit! {
     PanelDef {
@@ -203,10 +204,14 @@ enum Do {
     Answer(Answer),
     /// Give all that is other in a component to the prefab.
     Give(String),
+    /// Have a collider be as large as what is shown.
+    Fit(String, As),
     /// The first goes to where the second is.
     Move(String, String),
     /// One place up, or down.
     Shift(String, bool),
+    /// Show where it is written.
+    Code(String),
 }
 
 /// A component copied: `{ "format": "ponko-component", .. }`.
@@ -726,7 +731,7 @@ impl Inspector {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     ui.add_space(14.0);
-                    let text = RichText::new("From code that isn't compiled").size(size::SMALL);
+                    let text = RichText::new("Not built yet").size(size::SMALL);
                     ui.label(text.color(t.text_dim));
                     if editor.project.is_some()
                         && widgets::small_button(ui, "Build")
@@ -739,6 +744,16 @@ impl Inspector {
             }
             if section.name.starts_with("Transform") {
                 seen_from(ui, level, ids, kept);
+            }
+            if let Some(why) = section
+                .value
+                .get("layer")
+                .and_then(|layer| editor.catalog.touches_nothing(layer))
+            {
+                note(ui, icons::WARNING, t.warn, &why);
+            }
+            if matches!(section.name.as_str(), "Collider" | "Collider3D") && search.is_empty() {
+                fit_row(ui, &section.name, todo);
             }
             let world = kept.world_place;
             let mut env = self.env(&level.doc, editor, kept);
@@ -871,7 +886,15 @@ impl Inspector {
         let clip = clip_for(editor, name);
         let differs = self.shown.differences.iter().any(|d| d.is_in(name, ""));
         let give = self.shown.gives.first().filter(|_| differs);
+        let written = section.from_game || !section.known;
+        if written && head.double_clicked() {
+            *todo = Some(Do::Code(name.clone()));
+        }
         let mut items = |ui: &mut Ui| {
+            if written && widgets::menu_item(ui, icons::FILE_CODE, "Open the Code", None, true).clicked() {
+                *todo = Some(Do::Code(name.clone()));
+                ui.close();
+            }
             section_menu(ui, name, changed, given, clip, todo);
             if let Some(to) = give {
                 ui.separator();
@@ -1022,7 +1045,18 @@ impl Inspector {
                     overrides::take_back(level, id, &all);
                 }
             }
+            Do::Code(name) => editor.open_type(&name),
             Do::Answer(Answer::Give(all, to)) => self.give(editor, level, ids, &all, to),
+            Do::Fit(name, how) => {
+                let count = fit::fit(level, &editor.catalog, ids, &name, how);
+                if count == 0 {
+                    let text = match how {
+                        As::Capsule => "A capsule stands upright, and this is wider than it is high",
+                        _ => "There is no picture or model to fit it to",
+                    };
+                    editor.toast(Weight::Info, text);
+                }
+            }
             Do::Give(name) => {
                 let all = self.shown.differences.iter().filter(|d| d.is_in(&name, ""));
                 let all: Vec<Difference> = all.cloned().collect();
@@ -1187,6 +1221,48 @@ fn note(ui: &mut Ui, icon: &str, color: egui::Color32, text: &str) {
     });
 }
 
+/// Has a collider be as large as what its entity shows, in one of the
+/// shapes there are.
+fn fit_row(ui: &mut Ui, name: &str, todo: &mut Option<Do>) {
+    let solid = name.ends_with("3D");
+    let mut chosen = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = space::S;
+        ui.add_space(14.0);
+        let best =
+            widgets::small_button(ui, "Fit").on_hover_text("As large as what is shown, in the shape that fits best");
+        if best.clicked() {
+            chosen = Some(As::Best);
+        }
+        let ball = if solid { "A ball" } else { "A circle" };
+        let outline = if solid {
+            "The hull of the model"
+        } else {
+            "The outline, with up to eight corners"
+        };
+        for (icon, how, hint) in [
+            (icons::SQUARE, As::Box, "A box"),
+            (icons::CIRCLE, As::Ball, ball),
+            (icons::PILL, As::Capsule, "A capsule"),
+            (icons::POLYGON, As::Outline, outline),
+        ] {
+            if widgets::icon_button(
+                ui,
+                icon,
+                false,
+                &format!("Fit {}", hint[..1].to_lowercase() + &hint[1..]),
+            )
+            .clicked()
+            {
+                chosen = Some(how);
+            }
+        }
+    });
+    if let Some(how) = chosen {
+        *todo = Some(Do::Fit(name.to_string(), how));
+    }
+}
+
 /// Which place the numbers of something attached mean, and the other one.
 fn seen_from(ui: &mut Ui, level: &Level, ids: &[Id], kept: &mut Kept) {
     let above = |id: &Id| level.doc.entity(*id).and_then(|e| e.parent());
@@ -1313,14 +1389,7 @@ fn answer(editor: &mut Editor, level: &mut Level, asks: Vec<Ask>) -> Option<Id> 
                     editor.toast(Weight::Error, format!("Can't play {name}: {error}"));
                 }
             }
-            Ask::Code(name) => {
-                let source = editor.project.as_ref().map(|p| p.root.join("src"));
-                let found = source.and_then(|folder| code::find(&folder, &name));
-                match found {
-                    Some((file, line)) => editor.open_code(&crate::problems::Place { file, line, column: 1 }),
-                    None => editor.toast(Weight::Error, format!("Found no {name} in the game's code")),
-                }
-            }
+            Ask::Code(name) => editor.open_type(&name),
             Ask::Say(text) => editor.toast(Weight::Info, text),
             Ask::Copy | Ask::Give(..) => {} // The panel does these.
         }

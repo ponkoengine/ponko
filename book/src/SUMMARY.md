@@ -6,6 +6,7 @@
 
 - [Getting started](getting-started.md)
 - [Key concepts](key-concepts.md)
+- [Conventions: units, axes, names](conventions.md)
 - [Tutorial: a first 2D game](tutorial-2d.md)
 - [Tutorial: a first 3D game](tutorial-3d.md)
 - [Cookbook: small recipes](cookbook/index.md)

@@ -460,6 +460,36 @@ pub unsafe extern "C" fn ponko_ctx_feed_mouse_wheel(ctx: *mut PonkoCtx, lines: P
     })
 }
 
+/// Moves the mouse by `delta` raw device units (+y is down) for this frame,
+/// as if the mouse sent it (Rust `InputEvent::MouseMotion`): what
+/// `ponko_ctx_mouse_motion` and the camera rigs' `look_input` read. The
+/// pointer stays where it is. Not finite: `PONKO_INVALID_ARGUMENT`.
+/// ```
+/// let left = ponko_ffi::PonkoVec2 { x: -20.0, y: 0.0 };
+/// assert_ne!(unsafe { ponko_ffi::ponko_ctx_feed_mouse_motion(std::ptr::null_mut(), left) } as u32, 0);
+/// ```
+/// # Safety
+/// Context must be live in its callback, or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_feed_mouse_motion(ctx: *mut PonkoCtx, delta: PonkoVec2) -> PonkoStatus {
+    // SAFETY: caller supplies callback context.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            c.input.feed(motion_event(delta)?);
+            Ok(())
+        })
+    })
+}
+
+/// How far the mouse moved, checked to be finite.
+pub(crate) fn motion_event(delta: PonkoVec2) -> Result<InputEvent, Failure> {
+    let delta: ponko::prelude::Vec2 = to_c(delta);
+    if !delta.is_finite() {
+        return Err(invalid("the mouse's motion must be finite"));
+    }
+    Ok(InputEvent::MouseMotion(delta))
+}
+
 /// A pointer move (`movement`) or a wheel turn, checked to be finite.
 pub(crate) fn pointer_event(movement: bool, v: PonkoVec2) -> Result<InputEvent, Failure> {
     let v: ponko::prelude::Vec2 = to_c(v);

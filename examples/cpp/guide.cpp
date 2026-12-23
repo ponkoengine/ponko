@@ -5822,11 +5822,11 @@ static void camera_rigs_guide() {
         orbit.update(ctx, ctx.dt());
 
         ponko::first_person_camera eyes; // walking around
-        eyes.look(ctx.mouse_motion());
+        eyes.look_input(ctx); // mouse, stick or finger
         eyes.update(ctx, {player.x, player.y + 1.7f, player.z}, ctx.dt());
 
         ponko::third_person_camera chase; // behind a character, in front of walls
-        chase.look(ctx.mouse_motion());
+        chase.look_input(ctx);
         auto filter = ponko::query_filter_ex_defaults();
         filter.exclude = true; // not the character's own collider
         filter.exclude_entity = player_entity;

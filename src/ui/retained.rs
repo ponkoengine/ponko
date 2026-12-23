@@ -977,6 +977,8 @@ pub struct Ui {
     /// they are called) and their style. Only the screen's UI (`ctx.ui`)
     /// shows them; a `d3::UiPanel`'s tree leaves it unused.
     pub immediate: super::UiImmediate,
+    /// The inspector overlay is open.
+    pub(crate) overlay_open: bool,
     /// The mouse is over the inspector overlay.
     pub(crate) overlay_has_pointer: bool,
     /// The inspector overlay is typing (one of its text fields has the
@@ -1075,6 +1077,7 @@ impl Default for Ui {
             draw_cache: Default::default(),
             names: std::collections::HashMap::new(),
             immediate: super::UiImmediate::default(),
+            overlay_open: false,
             overlay_has_pointer: false,
             overlay_wants_keyboard: false,
             owner: PointerOwner::default(),

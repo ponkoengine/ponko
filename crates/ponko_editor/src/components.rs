@@ -240,6 +240,36 @@ fn depth(doc: &Document, id: Id) -> usize {
     std::iter::successors(up(&id), up).take(256).count()
 }
 
+/// Has component `name` of `id` be `value`, which has every field. Only
+/// those that change are written down, and what a prefab gives anyway isn't.
+pub fn put(tx: &mut Tx, catalog: &Catalog, id: Id, name: &str, new: Value) {
+    let doc = tx.doc();
+    let was = value(catalog, doc, id, name, false);
+    let given = is_given(doc, id, name);
+    let own = doc.component(id, name).cloned();
+    let (Value::Object(was), Value::Object(new)) = (was, &new) else {
+        tx.set(id, name, new);
+        return;
+    };
+    let base = base(catalog, doc, id, name).filter(|_| given);
+    let mut own = match own {
+        Some(Value::Object(own)) => own,
+        _ => Map::new(),
+    };
+    for (field, to) in new.iter().filter(|(field, to)| was.get(*field) != Some(to)) {
+        if base.as_ref().is_some_and(|base| base.get(field) == Some(to)) {
+            own.remove(field);
+        } else {
+            own.insert(field.clone(), to.clone());
+        }
+    }
+    if given && own.is_empty() {
+        tx.remove(id, name);
+    } else {
+        tx.set(id, name, Value::Object(own));
+    }
+}
+
 /// Sets component `name`; a transform through the entity's attachment.
 fn write(tx: &mut Tx, id: Id, name: &str, value: Value, world: bool) {
     let attached = tx.doc().entity(id).is_some_and(|e| e.parent().is_some());

@@ -878,9 +878,16 @@ impl Ctx {
     #[inline]
     pub(crate) fn frame_begin_services(&mut self) {
         self.update_retained_ui();
+        self.follow_menus();
         // What a system feeds from now on reaches the UI between systems.
         self.input.mark_ui_seen();
         self.update_touch_controls();
+    }
+
+    /// Engine side: the mouse is free while something on the screen is there
+    /// for it.
+    pub(crate) fn follow_menus(&mut self) {
+        self.input.set_menu_open(self.ui.has_menu());
     }
 
     /// Engine side: start a new frame with fresh timing.
@@ -889,6 +896,7 @@ impl Ctx {
         self.time.begin_frame(timing);
         self.poll_gamepads(timing.seconds as f32);
         self.input.begin_frame(self.time.elapsed());
+        self.input.set_steps(self.time.frame_dt(), self.time.fixed_dt());
         // Each camera's part of the window, for this frame's conversions
         // (headless frames too).
         self.place_cameras();

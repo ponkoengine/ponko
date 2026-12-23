@@ -45,6 +45,8 @@ The rest of this page is for people who work on it.
 | `overlay.rs`, `marks.rs`, `options.rs` | What floats over the view; icons of lights and the like; what is shown |
 | `tools/transform.rs`, `gizmo.rs`, `handles.rs` | The tool that moves, turns and scales; the maths of its handles for 2D and 3D; how they are drawn and hit |
 | `tools/drag.rs`, `motion.rs`, `typed.rs`, `guides.rs` | A drag from start to end: how far, along what, in which steps, typed or as far as something else reaches |
+| `dots/`, `tools/dots.rs` | What of a component can be dragged in the view: a radius, the sides of a box, points, angles. `dots/table.rs` has a row per component of the engine, `dots/marks.rs` reads the marks of a game's own; `tools/dots.rs` draws them and takes the drag |
+| `fit.rs` | Colliders as large as what is shown: the best shape, or one that was asked for |
 | `tools/arrange.rs`, `nudge.rs` | Lining up and spacing out; the arrow keys |
 | `entities.rs` | Adding, deleting, copying; names of copies and what they point at; the presets of the Add menu |
 | `arrange.rs`, `folders.rs` | Order, parents, groups and folders: every way to put rows of the hierarchy somewhere |
@@ -67,6 +69,7 @@ The rest of this page is for people who work on it.
 | `cargo.rs`, `problems.rs` | Running cargo; what the compiler and a panic say, with the place in the code |
 | `remote.rs` | The connection to a running game |
 | `code.rs` | Where a type is written; opening a line in the person's code editor |
+| `new_component.rs`, `new_code.rs` | The form for a new component of the game; the code it writes |
 | `dock.rs`, `settings.rs`, `recovery.rs` | Tabs and layout; what is remembered; unsaved work after a crash |
 | `about.rs` | One line of help for each of the engine's components, its group in the list to add, and what comes along with it |
 | `logo.rs` | The logo, from `assets/branding`, unchanged |

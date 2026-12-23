@@ -104,6 +104,8 @@ using color = PonkoColor;
 /// A texture handle (Rust `Texture`) from ctx::load_texture or ctx::create_texture: an id plus its size in
 /// pixels. Copyable; the engine owns the pixels. Never make one up.
 using texture = PonkoTexture;
+/// How the player likes to look around (Rust `input::LookSettings`), see ctx::look.
+using look_settings = PonkoLookSettings;
 /// A render target (Rust `RenderTarget`) from ctx::create_render_target: a texture the GPU draws into
 /// (target cameras, compute passes, target effects, UI panels). It is its own type, so a texture from
 /// load_texture doesn't compile where a render target is wanted. It is still a texture, with the same
@@ -1126,6 +1128,12 @@ inline joint_drive3d velocity_drive(float velocity, float damping) {
 /// A spring toward `position`.
 inline joint_drive3d spring_drive(float position, float stiffness, float damping) {
     return {true, position, 0, stiffness, damping, std::numeric_limits<float>::infinity()};
+}
+/// Gives a 2D body this mass, whatever its collider's density.
+inline rigid_body with_mass(rigid_body b, float mass) { b.mass = mass; return b; }
+/// Moves a 2D body's center of mass to `center`, in its own frame (a boat wants it low).
+inline rigid_body with_center_of_mass(rigid_body b, vec2 center) {
+    b.has_center_of_mass = true; b.center_of_mass = center; return b;
 }
 /// Gives a 3D body contact dominance: it pushes bodies with lower values without being pushed back.
 inline rigid_body3d with_dominance(rigid_body3d b, std::int8_t dominance) { b.dominance = dominance; return b; }
@@ -6936,7 +6944,8 @@ private:
 struct input_event {
     std::uint32_t kind, slot, input;
     float value;
-    /// The pointer position (mouse_move) or wheel lines (wheel); unused by the other kinds.
+    /// The pointer position (mouse_move), wheel lines (wheel) or raw motion (mouse_motion); unused by the
+    /// other kinds.
     vec2 point{};
     /// Key `k` going down or up.
     static input_event key(ponko::key k, bool down) { return {0, 0, static_cast<std::uint32_t>(k), down ? 1.0f : 0.0f}; }
@@ -6954,6 +6963,8 @@ struct input_event {
     static input_event mouse_move(vec2 at) { return {6, 0, 0, 0, at}; }
     /// The wheel turned by `lines` this frame; positive y is away from the user (Rust `InputEvent::MouseWheel`).
     static input_event wheel(vec2 lines) { return {7, 0, 0, 0, lines}; }
+    /// The mouse moved by `delta` raw units (Rust `InputEvent::MouseMotion`), for looking around.
+    static input_event mouse_motion(vec2 delta) { return {9, 0, 0, 0, delta}; }
     /// Gamepad `p` was plugged in (generic family), for tests and replays without a backend.
     static input_event connected(gamepad p) { return {8, p.slot, 0, 0}; }
 };
@@ -7087,6 +7098,7 @@ public:
         switch (e.kind) {
         case 6: return step(ponko_input_scenario_mouse_move(raw_, tick, e.point));
         case 7: return step(ponko_input_scenario_mouse_wheel(raw_, tick, e.point));
+        case 9: return step(ponko_input_scenario_mouse_motion(raw_, tick, e.point));
         default: return step(ponko_input_scenario_at(raw_, tick, e.kind, e.slot, e.input, e.value));
         }
     }
@@ -7556,11 +7568,10 @@ enum class window_mode_kind : std::uint32_t {
     borderless = PONKO_WINDOW_MODE_BORDERLESS,  ///< Borderless fullscreen on a monitor.
     exclusive = PONKO_WINDOW_MODE_EXCLUSIVE,    ///< Exclusive fullscreen in an advertised video mode.
 };
-/// Cursor capture (Rust `CursorGrab`).
+/// Whether the cursor may leave the window (Rust `CursorGrab`). To look around, ctx::capture_mouse.
 enum class cursor_grab : std::uint32_t {
     none = PONKO_CURSOR_GRAB_NONE,          ///< No capture.
     confined = PONKO_CURSOR_GRAB_CONFINED,  ///< Kept inside the window.
-    locked = PONKO_CURSOR_GRAB_LOCKED,      ///< Locked for relative motion (confined where the OS needs it).
 };
 /// System cursors (Rust `CursorIcon`), the CSS cursor set. `default_` has an underscore because
 /// `default` is a C++ keyword.
@@ -8580,6 +8591,7 @@ public:
         switch (e.kind) {
         case 6: detail::check(ponko_ctx_feed_mouse_move(raw_, e.point)); break;
         case 7: detail::check(ponko_ctx_feed_mouse_wheel(raw_, e.point)); break;
+        case 9: detail::check(ponko_ctx_feed_mouse_motion(raw_, e.point)); break;
         default: detail::check(ponko_ctx_feed_input(raw_, e.kind, e.slot, e.input, e.value));
         }
     }
@@ -8779,12 +8791,17 @@ public:
     /// Scroll this frame, in lines; positive y is away from the user.
     vec2 mouse_wheel() const { vec2 v{}; detail::check(ponko_ctx_mouse_wheel(raw_, &v)); return v; }
     /// How far the mouse moved this frame in raw device units (+y down),
-    /// even while the cursor is locked: for mouse look.
+    /// also while the mouse is captured: for looking around.
     vec2 mouse_motion() const { vec2 v{}; detail::check(ponko_ctx_mouse_motion(raw_, &v)); return v; }
-    /// Hides the cursor and holds it in the window (or lets it go), after this frame.
-    void set_cursor_locked(bool locked) { detail::check(ponko_ctx_set_cursor_locked(raw_, locked)); }
-    /// Whether the game asked for the cursor to be locked.
-    bool cursor_locked() const { bool b = false; detail::check(ponko_ctx_cursor_locked(raw_, &b)); return b; }
+    /// Asks for the mouse while the game is played, for looking around: the cursor is hidden and held, and
+    /// free while a screen of the UI is open. Once, in setup. In a browser the first click catches it.
+    void capture_mouse(bool capture) { detail::check(ponko_ctx_capture_mouse(raw_, capture)); }
+    /// Whether the mouse is caught now: the game asked for it, and no menu has it.
+    bool mouse_captured() const { bool b = false; detail::check(ponko_ctx_mouse_captured(raw_, &b)); return b; }
+    /// How the player likes to look around: speeds and inversion, for an options page.
+    look_settings look() const { look_settings l{}; detail::check(ponko_ctx_look_settings(raw_, &l)); return l; }
+    /// Sets how the player likes to look around.
+    void set_look(const look_settings& l) { detail::check(ponko_ctx_set_look_settings(raw_, l)); }
 
     // Key labels on the player's keyboard layout (Rust `input.key_labels()`): what is printed on the
     // key the player presses, for prompts. They follow the system's layout while the window is open.
@@ -13117,8 +13134,19 @@ struct first_person_camera : PonkoFirstPersonCamera {
         version = PONKO_FIRST_PERSON_CAMERA_VERSION;
         detail::check(ponko_first_person_camera_defaults(this));
     }
+    /// Turns the view with whatever the player uses: the mouse, the action "look" (or the right stick,
+    /// without one), a dragged finger, the gyro if the player turned it on. Once a frame; an open menu stops it.
+    void look_input(ctx& c) { detail::check(ponko_first_person_camera_look_input(this, c.raw())); }
+    /// look_input with only the devices of `player` (from 0), for a split screen.
+    void look_input(ctx& c, std::size_t player) { detail::check(ponko_first_person_camera_look_input_for(this, c.raw(), player)); }
     /// Turns by mouse motion (ctx::mouse_motion) times the sensitivity.
     void look(vec2 delta) { detail::check(ponko_first_person_camera_look(this, delta)); }
+    /// Turns for `dt` seconds at `rate` radians per second (right and down positive): a stick, or keys.
+    void look_rate(vec2 rate, float dt) { detail::check(ponko_first_person_camera_look_rate(this, rate, dt)); }
+    /// Kicks the view up by `up` radians, as a shot does: half of it comes back within `back_seconds`.
+    void kick(float up, float back_seconds) { kick(vec2{0, -up}, back_seconds); }
+    /// Kicks it to any side: right and down positive.
+    void kick(vec2 by, float back_seconds) { detail::check(ponko_first_person_camera_kick(this, by, back_seconds)); }
     /// Places the 3D camera at `eye`, turned to the view.
     void update(ctx& c, vec3 eye, float dt) { detail::check(ponko_first_person_camera_update(this, c.raw(), eye, dt)); }
     /// Level forward, for walking.
@@ -13151,8 +13179,19 @@ struct third_person_camera : PonkoThirdPersonCamera {
         version = PONKO_THIRD_PERSON_CAMERA_VERSION;
         detail::check(ponko_third_person_camera_defaults(this));
     }
-    /// Turns by mouse motion times the sensitivity.
+    /// Turns the view with whatever the player uses: the mouse, the action "look" (or the right stick,
+    /// without one), a dragged finger, the gyro if the player turned it on. Once a frame; an open menu stops it.
+    void look_input(ctx& c) { detail::check(ponko_third_person_camera_look_input(this, c.raw())); }
+    /// look_input with only the devices of `player` (from 0), for a split screen.
+    void look_input(ctx& c, std::size_t player) { detail::check(ponko_third_person_camera_look_input_for(this, c.raw(), player)); }
+    /// Turns by mouse motion (ctx::mouse_motion) times the sensitivity.
     void look(vec2 delta) { detail::check(ponko_third_person_camera_look(this, delta)); }
+    /// Turns for `dt` seconds at `rate` radians per second (right and down positive): a stick, or keys.
+    void look_rate(vec2 rate, float dt) { detail::check(ponko_third_person_camera_look_rate(this, rate, dt)); }
+    /// Kicks the view up by `up` radians, as a shot does: half of it comes back within `back_seconds`.
+    void kick(float up, float back_seconds) { kick(vec2{0, -up}, back_seconds); }
+    /// Kicks it to any side: right and down positive.
+    void kick(vec2 by, float back_seconds) { detail::check(ponko_third_person_camera_kick(this, by, back_seconds)); }
     /// Follows `target` and places the 3D camera, without checking for walls.
     void update(ctx& c, vec3 target, float dt) { detail::check(ponko_third_person_camera_update(this, c.raw(), target, dt)); }
     /// update, kept out of the 3D physics colliders (exclude the character in `filter`).
