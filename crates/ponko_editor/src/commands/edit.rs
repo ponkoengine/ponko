@@ -4,6 +4,7 @@ use eframe::egui::{Key, Modifiers};
 
 use super::{COMMAND_SHIFT, Command, Menu};
 use crate::editor::Editor;
+use crate::tools::arrange;
 use crate::{entities, icons};
 
 pub fn has_selection(editor: &Editor) -> bool {
@@ -78,12 +79,23 @@ inventory::submit! {
 }
 
 inventory::submit! {
+    Command::new("edit.repeat_copy", "Copy Once More", icons::COPY, |editor| {
+        if let (Some(level), catalog) = editor.level_and_catalog() {
+            arrange::copy_again(level, catalog);
+        }
+    })
+    .menu(Menu::Edit, 24)
+    .keys(Modifiers::SHIFT, Key::D)
+    .when(|editor| has_selection(editor) && editor.level().is_some_and(|l| l.again.is_some()))
+}
+
+inventory::submit! {
     Command::new("edit.delete", "Delete", icons::TRASH, |editor| {
         if let Some(level) = editor.level_mut() {
             entities::delete(level);
         }
     })
-    .menu(Menu::Edit, 24)
+    .menu(Menu::Edit, 25)
     .keys(Modifiers::NONE, Key::Delete)
     .when(has_selection)
 }

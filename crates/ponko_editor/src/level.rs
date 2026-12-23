@@ -11,6 +11,7 @@ use crate::marks::Marks;
 use crate::recovery::{self, Offer};
 use crate::settings::{self, LevelView};
 use crate::stage::{Gpu, Stage};
+use crate::tools::motion::Motion;
 use crate::view::{Camera, Kind};
 
 /// The selected entities in the order they were picked. The last one is
@@ -97,6 +98,8 @@ pub struct Parts<'l> {
     pub locked: &'l HashSet<Id>,
     pub hover: &'l mut Option<Id>,
     pub caught: &'l mut Option<(Vec2, f64)>,
+    pub copied: &'l mut Option<Vec<Id>>,
+    pub again: &'l mut Option<Motion>,
 }
 
 /// What another program wrote into a level's file.
@@ -130,6 +133,10 @@ pub struct Level {
     pub hover: Option<Id>,
     /// What is under the pointer, back to front, listed in a menu.
     pub listed: Vec<Id>,
+    /// What was selected before the copies that are dragged now were made.
+    pub copied: Option<Vec<Id>>,
+    /// How far the last copies were dragged.
+    pub again: Option<Motion>,
     /// Where a click only met something locked, and when.
     pub caught: Option<(Vec2, f64)>,
     pub camera: Camera,
@@ -186,6 +193,8 @@ impl Level {
             marks: Marks::default(),
             hover: None,
             listed: Vec::new(),
+            copied: None,
+            again: None,
             caught: None,
             camera,
             framing: Some(Framing::Start),
@@ -363,6 +372,8 @@ impl Level {
             locked: &self.locked,
             hover: &mut self.hover,
             caught: &mut self.caught,
+            copied: &mut self.copied,
+            again: &mut self.again,
         }
     }
 
@@ -455,8 +466,9 @@ impl Level {
                 },
                 Kind::Solid => match (&spot.body, &spot.solid) {
                     (Some(body), _) => {
-                        let around = Vec3::splat(body.radius);
-                        boxes.push((body.center - around, body.center + around));
+                        let corners = body.shape.box_corners(&body.at);
+                        let start = (corners[0], corners[0]);
+                        boxes.push(corners.iter().fold(start, |(a, b), p| (a.min(*p), b.max(*p))));
                     }
                     (None, Some(at)) => boxes.push((at.position - 0.5, at.position + 0.5)),
                     _ => {}
