@@ -2421,7 +2421,6 @@ impl Game {
     /// in a prefab), a query what it looks for with `layers(["wall"])`. See
     /// [`CollisionLayers`](crate::collision::CollisionLayers).
     #[cfg(any(feature = "physics", feature = "physics3d"))]
-    #[must_use]
     pub fn collision_layers(mut self, layers: crate::collision::CollisionLayers) -> Self {
         self.collision_layers = layers;
         self
