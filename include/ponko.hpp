@@ -12716,6 +12716,9 @@ public:
     }
     /// Registers a named debug toggle and its initial value.
     game& debug_toggle(const char* name, bool on) { return check(ponko_game_debug_toggle(raw_, name, on)); }
+    /// Pixel art drawn for `width` x `height` art pixels (Rust `Game::pixel_art`): textures are sharp, and the main
+    /// 2D camera shows every art pixel as the same whole number of the display's pixels.
+    game& pixel_art(std::uint32_t width, std::uint32_t height) { return check(ponko_game_pixel_art(raw_, width, height)); }
     /// Reload textures when their files change, under the same handles (on by
     /// default in debug builds of the engine; PONKO_HOT_RELOAD=1/0 overrides).
     game& hot_reload(bool on) { return check(ponko_game_hot_reload(raw_, on)); }

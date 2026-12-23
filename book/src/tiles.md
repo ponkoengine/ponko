@@ -41,7 +41,8 @@ Under the hood a sprite has a `region`, the part of its texture to show in
 texture pixels. `sheet.sprite(i)` is `Sprite::new(tex).with_region(sheet.frame(i))`,
 and `ctx.gfx.draw_ex` takes the same `region` in `DrawParams`.
 
-For pixel art, turn smoothing off so pixels stay square:
+For pixel art, turn smoothing off for the whole game with
+[`Game::pixel_art`](camera-ui.md#pixel-art), or for one texture:
 
 <div class="lang-pair">
 <div>
@@ -236,9 +237,6 @@ one call:
   into few rectangles, and for the collision shapes drawn on tiles.
 
 ### What a class becomes
-
-> **Not in 0.2.0.** On `main`, for 0.3.0. With 0.2.0 from crates.io,
-> [depend on `main`](getting-started.md#your-first-game) to use it now.
 
 Objects are plain data until you say, once per class, what they become:
 

@@ -787,9 +787,10 @@ impl Ctx {
     /// size, so views added with a camera made elsewhere know it too.
     pub(crate) fn place_cameras(&mut self) {
         let window = self.window_size;
-        self.camera.place(window);
+        let density = self.gfx.scale_factor;
+        self.camera.place(window, density);
         for view in &mut self.views2d {
-            view.camera.place(window);
+            view.camera.place(window, density);
         }
         #[cfg(feature = "3d")]
         {

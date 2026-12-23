@@ -14,8 +14,7 @@ released.
 
 **Start with actions.** Name what the player can do and bind keys and
 controller buttons to it once; the game then reads the name, works with a
-controller from the first day and can offer rebinding later (these short
-forms are [not in 0.2.0](actions.md)):
+controller from the first day and can offer rebinding later:
 
 ```rust
 # use ponko::prelude::*;

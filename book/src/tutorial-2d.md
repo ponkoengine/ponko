@@ -125,8 +125,10 @@ What happens here:
   them ([Required components](ecs.md#required-components)).
 - **`.physics(vec2(0.0, 900.0))`** turns physics on with gravity in pixels
   per second squared. In 2D, y points down.
-- **The camera** shows the world at twice the size (`zoom`). A
-  `FollowCamera` resource is a camera rig: every frame the engine eases it
+- **`.pixel_art(480, 270)`** shows 480 by 270 pixels of the world, twice
+  their size in this window, sharp and all the same size however the player
+  resizes it ([Pixel art](camera-ui.md#pixel-art)).
+- **The camera**: a `FollowCamera` resource is a camera rig: every frame the engine eases it
   toward the entity with a `CameraTarget`, here the crab, and its `bounds`
   keep it from showing past the level's edges. No camera code
   ([Camera rigs](camera-ui.md#camera-rigs)).

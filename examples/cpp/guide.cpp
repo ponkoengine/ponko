@@ -5494,6 +5494,10 @@ static void camera_rigs_guide() {
         // Every frame, after the hero moved:
         follow.update(ctx, hero, ctx.dt());
         // ANCHOR_END: follow_camera
+        // ANCHOR: pixel_art
+        ponko::game retro("Crab Quest", 1280, 720);
+        retro.pixel_art(320, 180); // the world is 320 x 180 art pixels, whatever the window
+        // ANCHOR_END: pixel_art
         // ANCHOR: pixel_perfect
         ponko::pixel_perfect pixels(320, 180);
         pixels.apply(ctx); // after the camera is placed: a whole zoom, whole pixels
