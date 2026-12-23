@@ -12494,6 +12494,9 @@ public:
 
     /// Simulation ticks per second (default 60). Throws ponko::error for 0.
     game& fixed_hz(std::uint32_t hz) { return check(ponko_game_fixed_hz(raw_, hz)); }
+    /// How many seconds the simulation ticks of one frame may take before the ticks still due are dropped
+    /// and the game slows down (default 1/60). 0: one tick a frame at most.
+    game& max_sim_time_per_frame(double seconds) { return check(ponko_game_max_sim_time_per_frame(raw_, seconds)); }
     /// Seed of ctx::random (runs with the same seed and input repeat exactly).
     game& seed(std::uint64_t seed) { return check(ponko_game_seed(raw_, seed)); }
     /// Names the game for ctx::storage_*: its files go in the folder `app_id`

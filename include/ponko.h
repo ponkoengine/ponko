@@ -6382,6 +6382,8 @@ void ponko_game_free(struct PonkoGame *game);
 
 enum PonkoStatus ponko_game_fixed_hz(struct PonkoGame *game, uint32_t hz);
 
+enum PonkoStatus ponko_game_max_sim_time_per_frame(struct PonkoGame *game, double seconds);
+
 enum PonkoStatus ponko_game_seed(struct PonkoGame *game, uint64_t seed);
 
 enum PonkoStatus ponko_game_vsync(struct PonkoGame *game, bool on);
