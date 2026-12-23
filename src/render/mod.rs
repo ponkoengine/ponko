@@ -19,6 +19,8 @@
 // The GPU side (wgpu setup, textures, the instanced sprite pass) lives in
 // `gpu`, behind the `window` feature; without it, `none` stands in.
 
+#[cfg(feature = "window")]
+mod acquire;
 pub(crate) mod batch;
 #[cfg(all(feature = "window", feature = "compressed-textures"))]
 pub(crate) mod blocks;
