@@ -26,6 +26,7 @@ mod overlay;
 mod palette;
 mod panels;
 mod places;
+mod prefabs;
 mod project;
 mod recovery;
 mod runner;

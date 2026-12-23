@@ -172,11 +172,7 @@ pub fn put(level: &mut Level, ids: &[Id], to: Put, numbers: bool) -> bool {
     } = home(doc, &shelves, to, &ids.iter().copied().collect());
     let fits = |id: &Id| {
         let Some(up) = up else { return true };
-        let can = match (doc.entity(*id), doc.entity(up)) {
-            (Some(child), Some(to)) => transform::can_hang(child, to),
-            _ => false,
-        };
-        can && !doc.is_under(up, *id)
+        transform::can_hang(doc, *id, up) && !doc.is_under(up, *id)
     };
     let ids: Vec<Id> = ids.into_iter().filter(fits).collect();
     if ids.is_empty() {
@@ -277,13 +273,13 @@ pub fn group(level: &mut Level) {
     let doc = &level.doc;
     let kind = ["Transform3D", "Transform2D"].into_iter().find(|kind| {
         let last = level.selection.ids().iter().rev().copied();
-        let placed = last.filter_map(|id| doc.entity(id));
-        let mut placed = placed.filter(|e| e.has("Transform2D") || e.has("Transform3D"));
-        placed.next().is_some_and(|e| e.has(kind))
+        let has = |id, kind| transform::has(doc, id, kind);
+        let mut placed = last.filter(|&id| has(id, "Transform2D") || has(id, "Transform3D"));
+        placed.next().is_some_and(|id| has(id, kind))
     });
     let Some(kind) = kind else { return };
     let joins = level.selection.ids().iter().copied();
-    let joins: Vec<Id> = joins.filter(|&id| doc.component(id, kind).is_some()).collect();
+    let joins: Vec<Id> = joins.filter(|&id| transform::has(doc, id, kind)).collect();
     let ids = in_order(doc, &topmost(doc, &joins));
     let Some(&first) = ids.first() else { return };
     let count = ids.len() as f32;
@@ -412,9 +408,9 @@ pub fn new_folder(level: &mut Level) -> FolderId {
 pub fn add_child(level: &mut Level) -> Option<Id> {
     let doc = &level.doc;
     let up = level.selection.primary()?;
-    let (kind, link) = match doc.entity(up)? {
-        e if e.has("Transform3D") => ("Transform3D", "Attached3D"),
-        e if e.has("Transform2D") => ("Transform2D", "Attached"),
+    let (kind, link) = match up {
+        up if transform::has(doc, up, "Transform3D") => ("Transform3D", "Attached3D"),
+        up if transform::has(doc, up, "Transform2D") => ("Transform2D", "Attached"),
         _ => return None,
     };
     let place = match kind {

@@ -47,6 +47,12 @@ A card game, a lobby or a chat has no world to keep in step: send
 release: [rollback](rollback.md), and the [parts](net-parts.md) replication is
 built from, for a protocol of your own.
 
+## Play it on a bad connection
+
+`PONKO_NET_LINK=mobile` starts your game on a phone's connection, whichever
+model it uses. [Which presets to play through before a
+release](replication.md#play-it-on-a-bad-connection).
+
 ## Transports
 
 Both models run over UDP (`Lockstep::host`, `NetMessages::host`), WebSocket

@@ -634,7 +634,7 @@ mod tests {
     use super::testing::RelayServer;
     use super::*;
     use crate::net::replication_conformance::{STEP, Session, declarations, exercise};
-    use crate::net::{LoopbackLink, MessageEvent, PeerId};
+    use crate::net::{LinkQuality, MessageEvent, PeerId};
 
     #[test]
     fn member_addresses_round_trip_and_stay_apart_from_other_transports() {
@@ -655,7 +655,7 @@ mod tests {
 
     /// The relay server and `clients` lobby clients in its one room, over
     /// in-memory links shaped by `link`, the room's host first.
-    fn room(clients: usize, link: LoopbackLink) -> (Arc<Mutex<RelayServer>>, Vec<LobbyClient>) {
+    fn room(clients: usize, link: LinkQuality) -> (Arc<Mutex<RelayServer>>, Vec<LobbyClient>) {
         let mut endpoints = NetMessages::loopback_link(clients + 1, link);
         let server = Arc::new(Mutex::new(RelayServer::new(endpoints.remove(0), clients)));
         let mut lobbies: Vec<LobbyClient> = endpoints.into_iter().map(LobbyClient::new).collect();
@@ -678,12 +678,8 @@ mod tests {
     /// Links that lose 5% of the datagrams and delay each by 17 to 47 ms,
     /// so they also arrive out of order; every datagram crosses two of
     /// them (to the server and on).
-    fn lossy() -> LoopbackLink {
-        LoopbackLink::new()
-            .loss(0.05)
-            .delay(Duration::from_millis(17))
-            .jitter(Duration::from_millis(30))
-            .seed(3)
+    fn lossy() -> LinkQuality {
+        LinkQuality::new().loss(0.05).delay_ms(17.0).jitter_ms(30.0).seed(3)
     }
 
     /// Message endpoints for `lobbies` (host first), and the server polled
@@ -735,7 +731,7 @@ mod tests {
 
     #[test]
     fn the_games_own_relay_bytes_still_reach_it_next_to_a_session() {
-        let (server, lobbies) = room(2, LoopbackLink::new());
+        let (server, lobbies) = room(2, LinkQuality::new());
         let mut nets = endpoints(lobbies);
         let mut heard = Vec::new();
         for _ in 0..200 {
@@ -768,7 +764,7 @@ mod tests {
     /// leaving disconnects every client.
     #[test]
     fn members_who_leave_the_room_are_disconnected_at_once() {
-        let (server, lobbies) = room(3, LoopbackLink::new());
+        let (server, lobbies) = room(3, LinkQuality::new());
         let mut nets = endpoints(lobbies);
         let step = |nets: &mut Vec<NetMessages>, server: &Arc<Mutex<RelayServer>>, steps: usize| {
             let mut gone = Vec::new();
@@ -808,7 +804,7 @@ mod tests {
 
     #[test]
     fn a_relay_endpoint_reports_a_lost_lobby_connection_from_poll() {
-        let (server, lobbies) = room(2, LoopbackLink::new());
+        let (server, lobbies) = room(2, LinkQuality::new());
         let mut nets = endpoints(lobbies);
         for _ in 0..100 {
             server.lock().unwrap().poll(STEP);
@@ -854,7 +850,7 @@ mod tests {
 
     #[test]
     fn joining_as_the_rooms_host_is_refused() {
-        let (_server, mut lobbies) = room(2, LoopbackLink::new());
+        let (_server, mut lobbies) = room(2, LinkQuality::new());
         let host = lobbies.remove(0);
         assert_eq!(
             NetMessages::join_relay(host).err().map(|e| e.kind()),

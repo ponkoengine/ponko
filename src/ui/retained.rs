@@ -833,6 +833,8 @@ pub struct Ui {
     pub(super) screens: Vec<Screen>,
     /// The HUD roots ([`Ui::show_hud`]), drawn below every screen, bottom first.
     pub(super) huds: Vec<UiId>,
+    /// Short messages, over every screen ([`Ui::toast`]).
+    pub(super) toasts: super::toast::Toasts,
     pub(super) visible: Vec<UiId>,
     /// The nodes that fade as one image ([`Ui::set_fade_as_group`]).
     pub(super) fade_groups: Vec<UiId>,
@@ -949,6 +951,7 @@ impl Default for Ui {
             free_ids: Vec::new(),
             screens: Vec::new(),
             huds: Vec::new(),
+            toasts: Default::default(),
             visible: Vec::new(),
             fade_groups: Vec::new(),
             events: std::collections::VecDeque::new(),
@@ -1829,7 +1832,7 @@ impl Ui {
             }
             match n.parent {
                 Some(parent) => at = parent,
-                None => return self.is_screen(at) || self.is_hud(at),
+                None => return self.is_screen(at) || self.is_hud(at) || self.toasts.root() == Some(at),
             }
         }
     }
@@ -2204,7 +2207,12 @@ impl Ui {
         let k = self.scale * self.pixels;
         // A screen going off keeps the layout it had on the stack: it costs
         // no layout work while it goes.
-        let roots = self.huds.iter().chain(self.screens.iter().map(|s| &s.root));
+        let over = self.toasts.root();
+        let roots = self
+            .huds
+            .iter()
+            .chain(self.screens.iter().map(|s| &s.root))
+            .chain(over.iter());
         let window = Rect::new(0.0, 0.0, viewport.x, viewport.y);
         for root in roots {
             let layout = nodes[root.slot()].as_ref().unwrap().layout;
@@ -2325,6 +2333,10 @@ impl Ui {
                 let origin = self.root_origin(root, viewport);
                 self.place(root, origin, window, (Xf::IDENTITY, window));
             }
+        }
+        if let Some(root) = self.toasts.root() {
+            let origin = self.root_origin(root, viewport);
+            self.place(root, origin, window, (Xf::IDENTITY, window));
         }
     }
     /// Where root `root`'s top left goes: the corner of the area it is
@@ -2450,6 +2462,7 @@ impl Ui {
         self.pointer = input.pointer;
         self.widgets.advance(if again { 0.0 } else { input.dt });
         self.advance_motion(self.widgets.dt);
+        self.frame_toasts(self.widgets.dt);
         self.layout(viewport);
         self.take_pointer_owner(input, again);
         let access_moved_focus = self.apply_access_actions();
@@ -2828,7 +2841,7 @@ impl Ui {
         self.external_fonts = false;
         std::mem::swap(&mut self.measure, text);
     }
-    pub(super) fn scale(&self) -> f32 {
+    pub(crate) fn scale(&self) -> f32 {
         self.scale
     }
     /// Physical pixels per layout unit, the size text is measured at.

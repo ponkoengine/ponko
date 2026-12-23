@@ -195,6 +195,9 @@ pub struct Document {
     serial: u64,
     revision: u64,
     next_id: Id,
+    /// What the prefabs in use give their root, by their file: a link's own
+    /// components say only what is different. Not part of the level.
+    given: HashMap<String, Arc<Map<String, Value>>>,
     /// Entities changed since the stage last asked.
     dirty: HashSet<Id>,
     tree: std::cell::RefCell<Option<(u64, Arc<Tree>)>>,
@@ -343,6 +346,31 @@ impl Document {
 
     pub fn component(&self, id: Id, name: &str) -> Option<&Value> {
         self.entities.get(&id)?.get(name)
+    }
+
+    /// What entity `id` has from its prefab, if it is a link to one that
+    /// was read.
+    pub fn given(&self, id: Id) -> Option<&Map<String, Value>> {
+        self.given.get(self.entity(id)?.prefab()?).map(|given| &**given)
+    }
+
+    /// Notes what prefab `file` gives its root; `None` once it changed.
+    pub fn give(&mut self, file: &str, components: Option<Map<String, Value>>) {
+        self.revision += 1;
+        match components {
+            Some(components) => drop(self.given.insert(file.to_string(), Arc::new(components))),
+            None => drop(self.given.remove(file)),
+        }
+    }
+
+    /// Forgets what prefabs give, before they are read again.
+    pub fn forget_given(&mut self) {
+        self.given.clear();
+        self.revision += 1;
+    }
+
+    pub fn is_given(&self, file: &str) -> bool {
+        self.given.contains_key(file)
     }
 
     /// The name shown for an entity.

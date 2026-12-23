@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 use web_time::Instant;
 
+use crate::sheet::SpriteSheet;
 use crate::texture::Texture;
+use glam::Vec2;
 
 /// Environment variable that turns hot reload on (`1`) or off (`0`),
 /// overriding [`Game::hot_reload`](crate::game::Game::hot_reload).
@@ -224,6 +226,77 @@ impl Watcher {
             if stamp.is_some() && stamp != f.stamp {
                 f.stamp = stamp;
                 out.push((f.asset, f.path.clone(), f.name.clone()));
+            }
+        }
+    }
+}
+
+impl crate::ctx::Ctx {
+    /// Image `name` had `was`'s size and has `now`'s: a map that is one tile
+    /// showing all of it follows, and one line says so when something is
+    /// left showing pixels it no longer has.
+    pub(crate) fn image_resized(&mut self, name: &str, was: Texture, now: Texture) {
+        use crate::ecs::Sprite;
+        use crate::sheet::Animation;
+        use crate::tilemap::TileMap;
+        crate::tilemap::image_resized(&mut self.world, was, now);
+        if now.width() >= was.width() && now.height() >= was.height() {
+            return;
+        }
+        let outside = |to: Vec2| to.cmpgt(now.size()).any();
+        let cut = |sheet: &SpriteSheet| {
+            let cells = glam::uvec2(sheet.columns, sheet.len.div_ceil(sheet.columns.max(1)));
+            sheet.texture == now && outside(cells.as_vec2() * sheet.frame_size)
+        };
+        let mut left = 0;
+        self.world
+            .query::<&Sprite>()
+            .filter::<ponko_ecs::Without<Animation>>()
+            .for_each(|s| {
+                left += usize::from(s.texture == now && s.region.is_some_and(|r| outside(r.max)));
+            });
+        self.world
+            .query::<&Animation>()
+            .for_each(|a| left += usize::from(cut(&a.sheet)));
+        self.world
+            .query::<&TileMap>()
+            .for_each(|m| left += usize::from(cut(&m.sheet)));
+        if left > 0 {
+            eprintln!(
+                "ponko: {left} of the sprites, animations and tile maps drawn with {name} use parts outside the \
+                 smaller image: those parts are cut off"
+            );
+        }
+    }
+
+    /// A normal map lines up with its image pixel for pixel: says so when one
+    /// of `resized`, images or normal maps, no longer has the other's size.
+    pub(crate) fn check_normal_map_sizes(&self, resized: &[Texture]) {
+        if resized.is_empty() {
+            return;
+        }
+        let gfx = &self.gfx;
+        for (&id, &map) in &gfx.lights2d.normal_maps {
+            if !resized.iter().any(|t| t.id == id || *t == map) {
+                continue;
+            }
+            let names = &gfx.texture_names;
+            let (Some(name), map_name) = (names.name(id), names.name(map.id)) else {
+                continue;
+            };
+            let (Some(image), map) = (names.get(&name), gfx.resized.now(map)) else {
+                continue;
+            };
+            if image.size() != map.size() {
+                eprintln!(
+                    "ponko: {name} is {} x {} and its normal map {} is {} x {}: save both at one size, so its bumps \
+                     stay in place",
+                    image.width(),
+                    image.height(),
+                    map_name.unwrap_or_default(),
+                    map.width(),
+                    map.height()
+                );
             }
         }
     }

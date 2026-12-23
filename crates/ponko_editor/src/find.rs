@@ -3,7 +3,7 @@
 
 use serde_json::Value;
 
-use crate::document::{Entity, Id};
+use crate::document::{Document, Id};
 use crate::entities;
 use crate::level::Level;
 
@@ -69,11 +69,11 @@ impl Search {
         let doc = &level.doc;
         let Some(entity) = doc.entity(id) else { return false };
         self.0.iter().all(|word| match word {
-            Word::Any(word) => contains(&entity.label(), word) || has(entity, word),
-            Word::Has(word) => has(entity, word),
+            Word::Any(word) => contains(&entity.label(), word) || has(doc, id, word),
+            Word::Has(word) => has(doc, id, word),
             Word::Uses(word) => {
-                entity.extra.get("prefab").is_some_and(|file| uses(file, word))
-                    || entity.components.values().any(|value| uses(value, word))
+                entity.prefab().is_some_and(|file| contains(file, word))
+                    || components(doc, id).any(|(_, value)| uses(value, word))
             }
             Word::Prefab => entity.prefab().is_some(),
             Word::Hidden => {
@@ -93,9 +93,15 @@ impl Search {
     }
 }
 
-/// Whether `entity` has a component whose name has `word` in it.
-fn has(entity: &Entity, word: &str) -> bool {
-    entity.components.keys().any(|name| contains(name, word))
+/// The components of `id`, its own and those it has from its prefab.
+fn components(doc: &Document, id: Id) -> impl Iterator<Item = (&String, &Value)> {
+    let own = doc.entity(id).into_iter().flat_map(|entity| &entity.components);
+    own.chain(doc.given(id).into_iter().flatten())
+}
+
+/// Whether `id` has a component whose name has `word` in it.
+fn has(doc: &Document, id: Id, word: &str) -> bool {
+    components(doc, id).any(|(name, _)| contains(name, word))
 }
 
 /// Whether a text somewhere in `value` has `word` in it.
@@ -123,7 +129,7 @@ fn contains(text: &str, word: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::document::Document;
+    use crate::document::Entity;
     use serde_json::json;
 
     #[test]
@@ -156,5 +162,14 @@ mod tests {
         assert_eq!(found("has:"), [0, 1, 2]);
         assert!(Search::new("ene").fits_folder("Enemies"));
         assert!(!Search::new("has:ene").fits_folder("Enemies"));
+        let link = json!("prefabs/lamp.json");
+        level.doc.edit("Link", |tx| {
+            tx.update(ids[0], |e| drop(e.extra.insert("prefab".into(), link)))
+        });
+        level
+            .doc
+            .give("prefabs/lamp.json", json!({ "SpotLight2D": {} }).as_object().cloned());
+        let lamp = |text: &str| Search::new(text).fits(&level, ids[0]);
+        assert!(lamp("is:prefab") && lamp("uses:lamp.json") && lamp("has:spot") && !lamp("has:point"));
     }
 }

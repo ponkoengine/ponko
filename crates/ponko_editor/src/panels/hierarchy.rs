@@ -628,7 +628,7 @@ impl Hierarchy {
             return;
         };
         let entity = match &load {
-            Load::File(file) => match stage::entity_for_asset(&file.0, level_view::middle(level)) {
+            Load::File(file) => match level.entity_for(&file.0, level_view::middle(level)) {
                 Some(entity) => Some(entity),
                 None => return,
             },
@@ -1095,8 +1095,10 @@ impl Hierarchy {
                 entities::set_off(level, &[id], switch, false);
             }
         }
-        let missing = level.stage_now().and_then(|stage| stage.missing_of(id));
-        let trouble = missing.map(|file| format!("{file} is missing"));
+        let stage = level.stage_now();
+        let prefab = stage.and_then(|stage| stage.problem(id, "prefab")).map(str::to_string);
+        let missing = stage.and_then(|stage| stage.missing_of(id));
+        let trouble = prefab.or_else(|| missing.map(|file| format!("{file} is missing")));
         if let Some(trouble) = trouble.or_else(|| problem.cloned()) {
             let around = Rect::from_center_size(at((end + 12.0).min(right - 8.0)), Vec2::splat(16.0));
             sign(ui, around.center(), icons::WARNING, size::SMALL, t.warn);

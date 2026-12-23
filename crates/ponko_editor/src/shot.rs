@@ -402,11 +402,7 @@ impl Studio {
         while still < 10 {
             self.frame(false)?;
             let editor = &self.app.editor;
-            // One behind another tab waits until it is drawn again.
-            let busy = editor.thumbnails.is_busy()
-                || editor
-                    .level()
-                    .is_some_and(|level| !level_view::is_settled(level.stage_now()));
+            let busy = editor.thumbnails.is_busy() || editor.levels().any(|l| !level_view::is_settled(&self.ctx, l));
             still = if busy { 0 } else { still + 1 };
             if busy {
                 std::thread::sleep(Duration::from_millis(5));

@@ -925,7 +925,11 @@ impl Section {
             before: value.clone(),
             value,
             schema,
-            base: known.and_then(|c| c.default.clone()),
+            // Without a change of its own a link has what its prefab says.
+            base: known.and_then(|c| c.default.clone()).map(|base| {
+                let given = level.doc.given(id).and_then(|given| given.get(&name));
+                given.map_or_else(|| base.clone(), |given| over(base.clone(), given))
+            }),
             mixed,
             problem: level.stage_now().and_then(|s| s.problem(id, &name)).map(str::to_string),
             known: known.is_some(),
@@ -977,14 +981,20 @@ fn rank(catalog: &Catalog, name: &str) -> usize {
     }
 }
 
-/// The place of something attached, in the world or from its parent; `None`
-/// for other components, and for what isn't attached.
+/// The place of something attached, in the world or from its parent, and of
+/// a link to a prefab; `None` for other components, and where the component
+/// itself says it.
 fn place(doc: &Document, id: Id, name: &str, world: bool) -> Option<Value> {
+    let link = || transform::of_link(doc, id, name);
     match name {
         "Transform2D" if world => transform::world_2d(doc, id).map(|at| transform::write_2d(&at)),
         "Transform3D" if world => transform::world_3d(doc, id).map(|at| transform::write_3d(&at)),
-        "Transform2D" => transform::local_2d(doc, id).map(|at| transform::write_2d(&at)),
-        "Transform3D" => transform::local_3d(doc, id).map(|at| transform::write_3d(&at)),
+        "Transform2D" => transform::local_2d(doc, id)
+            .map(|at| transform::write_2d(&at))
+            .or_else(link),
+        "Transform3D" => transform::local_3d(doc, id)
+            .map(|at| transform::write_3d(&at))
+            .or_else(link),
         _ => None,
     }
 }
@@ -1118,6 +1128,7 @@ fn write(tx: &mut Tx, id: Id, name: &str, value: Value, world: bool) {
     let attached = tx.doc().entity(id).is_some_and(|e| e.parent().is_some());
     match name {
         // Kept as it is otherwise: also what the editor doesn't know.
+        "Transform2D" | "Transform3D" if !attached => transform::set(tx, id, name, value),
         _ if !attached => tx.set(id, name, value),
         "Transform2D" if world => transform::place_2d(tx, id, &transform::read_2d(&value)),
         "Transform3D" if world => transform::place_3d(tx, id, &transform::read_3d(&value)),

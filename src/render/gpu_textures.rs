@@ -51,6 +51,15 @@ impl GpuTextures {
         }
     }
 
+    /// Texture `id` and its height, if it can be a lookup table of colors: a
+    /// strip of n squares of n x n.
+    #[cfg(feature = "3d")]
+    pub(super) fn lookup_table(&self, id: u32) -> Option<(u32, u32)> {
+        let size = self.live(id)?.texture.size();
+        let n = size.height;
+        ((2..=64).contains(&n) && size.width == n * n).then_some((id, n))
+    }
+
     /// Texture `id` if it is live (made and not freed).
     pub(super) fn live(&self, id: u32) -> Option<&GpuTexture> {
         let slot = self.ids.slot(id)?;

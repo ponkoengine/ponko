@@ -848,6 +848,15 @@ struct Hud {
     // ANCHOR_END: hot_reload
 }
 
+[[maybe_unused]] static void hot_reload_sheet(ponko::ctx& ctx, ponko::entity hero) {
+    // ANCHOR: hot_reload_sheet
+    if (ctx.was_reloaded("hero.png")) {
+        auto sheet = ponko::sheet_of(ctx.load_texture("hero.png"), 32, 32);
+        ctx.world().set(hero, ponko::animation_of(sheet, 0, sheet.len, 10));
+    }
+    // ANCHOR_END: hot_reload_sheet
+}
+
 // ---- Physics -----------------------------------------------------------------------
 // ANCHOR: physics_bodies
 struct Bell { float rang; };

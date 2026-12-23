@@ -114,11 +114,11 @@ pub fn add_from_menu(editor: &mut Editor, preset: &Preset, place: Option<Place>)
 
 /// Adds an instance of the prefab in `file` to the level in front.
 pub fn add_prefab(editor: &mut Editor, file: &str, place: Option<Place>) {
-    if let Some(level) = editor.level_mut() {
-        let mut entity = Entity::default();
-        entity.extra.insert("prefab".into(), json!(file));
-        let place = place.unwrap_or_else(|| level_view::middle(level));
-        add(level, entity, place);
+    let Some(level) = editor.level_mut() else { return };
+    let place = place.unwrap_or_else(|| level_view::middle(level));
+    match level.entity_for(file, place) {
+        Some(entity) => drop(add(level, entity, place)),
+        None => editor.toast(crate::log::Level::Warn, format!("{file} can't be put into this view.")),
     }
 }
 
@@ -248,10 +248,12 @@ pub fn copy(level: &Level) -> Option<String> {
             // Where it is in the world: pasted without its parent it stays
             // there.
             if let Some(at) = transform::world_2d(doc, id) {
-                components.insert("Transform2D".into(), transform::write_2d(&at));
+                let at = transform::different(doc, id, "Transform2D", transform::write_2d(&at));
+                components.insert("Transform2D".into(), at);
             }
             if let Some(at) = transform::world_3d(doc, id) {
-                components.insert("Transform3D".into(), transform::write_3d(&at));
+                let at = transform::different(doc, id, "Transform3D", transform::write_3d(&at));
+                components.insert("Transform3D".into(), at);
             }
             // An instance of a prefab says so beside its components.
             let mut entry = extra;
@@ -733,10 +735,10 @@ pub fn icon(entity: &Entity) -> (&'static str, Look) {
     let solid = || if has("Transform3D") { Look::Solid } else { Look::Flat };
     let light = entity.components.keys().any(|k| k.contains("Light"));
     let particles = entity.components.keys().any(|k| k.contains("Particle"));
-    if light {
-        (i::LIGHTBULB, Look::Light)
-    } else if entity.prefab().is_some() {
+    if entity.prefab().is_some() {
         (i::PACKAGE, Look::Group)
+    } else if light {
+        (i::LIGHTBULB, Look::Light)
     } else if has("Character2D") || has("Character3D") {
         (i::PERSON, solid())
     } else if has("Model") || has("SkinnedModel") {
