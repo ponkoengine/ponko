@@ -1292,7 +1292,7 @@ fn node_motion(
     // Its joints are the nodes, in the same order.
     let rig = Rig::new(gltf, pointers.json, scene, name)?;
     let (clips, _) = read_clips(gltf, buffers, &rig, &MeshData::default(), pointers, (name, warnings))?;
-    for i in 0..n {
+    for (i, bound) in skins.iter_mut().enumerate() {
         let Some(skin) = skin_of(i) else { continue };
         let mut joints = Vec::new();
         for joint in skin.joints() {
@@ -1310,7 +1310,7 @@ fn node_motion(
             .map(|m| m.map(|m| Mat4::from_cols_array_2d(&m)).collect())
             .unwrap_or_default();
         inverse.resize(joints.len(), Mat4::IDENTITY);
-        skins[i] = Some(NodeSkin::of(i, &joints, inverse, &rig.joints, &clips));
+        *bound = Some(NodeSkin::of(i, &joints, inverse, &rig.joints, &clips));
     }
     Ok(FileMotion::new(&parents, clips, skins, bones))
 }
