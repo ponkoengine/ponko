@@ -4226,6 +4226,7 @@ pub const ponko::game::Systems::DRAW_PARTICLES: ponko::game::SystemId
 pub const ponko::game::Systems::DRAW_SPRITES: ponko::game::SystemId
 pub const ponko::game::Systems::DRAW_TILEMAPS: ponko::game::SystemId
 pub const ponko::game::Systems::FOLLOW_ATTACHMENTS: ponko::game::SystemId
+pub const ponko::game::Systems::INTERPOLATE_PHYSICS: ponko::game::SystemId
 pub const ponko::game::Systems::INTERPOLATE_PHYSICS3D: ponko::game::SystemId
 pub const ponko::game::Systems::PHYSICS: ponko::game::SystemId
 pub const ponko::game::Systems::PHYSICS3D: ponko::game::SystemId
@@ -11069,6 +11070,7 @@ pub const ponko::game::Systems::DRAW_PARTICLES: ponko::game::SystemId
 pub const ponko::game::Systems::DRAW_SPRITES: ponko::game::SystemId
 pub const ponko::game::Systems::DRAW_TILEMAPS: ponko::game::SystemId
 pub const ponko::game::Systems::FOLLOW_ATTACHMENTS: ponko::game::SystemId
+pub const ponko::game::Systems::INTERPOLATE_PHYSICS: ponko::game::SystemId
 pub const ponko::game::Systems::INTERPOLATE_PHYSICS3D: ponko::game::SystemId
 pub const ponko::game::Systems::PHYSICS: ponko::game::SystemId
 pub const ponko::game::Systems::PHYSICS3D: ponko::game::SystemId

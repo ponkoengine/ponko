@@ -1341,10 +1341,22 @@ pub(crate) fn save_of(
     // Each entity's JSON on its own, in id order. The text is the same on
     // any number of threads.
     entities.sort_unstable_by_key(|e| e.to_bits());
+    // In a frame, 2D bodies are held where they're drawn: a save has the
+    // pose of the last step.
+    #[cfg(feature = "physics")]
+    let stepped = crate::physics::Drawn2D::stepped(world);
     // The first refusal by entity id, whichever thread meets it.
     let refused: Mutex<Option<(u64, ReflectError)>> = Mutex::new(None);
     let one = |&e: &Entity| match world.entity_json(e) {
-        Ok(Value::Object(components)) if !components.is_empty() => {
+        #[cfg_attr(not(feature = "physics"), allow(unused_mut))]
+        Ok(Value::Object(mut components)) if !components.is_empty() => {
+            #[cfg(feature = "physics")]
+            if let Some(t) = stepped.get(&e)
+                && let Some(saved) = components.get_mut("Transform2D")
+                && let Ok(t) = to_json(t)
+            {
+                *saved = t;
+            }
             Some(serde_json::json!({ "entity": e.to_bits(), "components": components }))
         }
         Ok(_) => None,
