@@ -211,6 +211,7 @@ impl From<crate::reflect::ReflectError> for Error {
     fn from(e: crate::reflect::ReflectError) -> Self {
         use crate::reflect::ReflectError as R;
         let kind = match &e {
+            R::NameClash { .. } => ErrorKind::Invalid,
             R::UnknownComponent(_) | R::MissingComponent { .. } | R::UnknownResource(_) | R::MissingResource(_) => {
                 ErrorKind::NotFound
             }

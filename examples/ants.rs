@@ -359,9 +359,6 @@ fn colonies(game: Game, bounds: Vec2) -> Game {
 
 /// Nests on a grid, one per `NEST_AREA`; ants and food around them.
 fn setup(ctx: &mut Ctx, bounds: Vec2, ants: usize, sprite: Option<Texture>) {
-    ctx.world.reflect::<Ant>();
-    ctx.world.reflect::<Nest>();
-    ctx.world.reflect::<Food>();
     ctx.world.insert_resource(Field::new(bounds));
     ctx.world.insert_resource(AntLook(sprite));
     let mut rng = ctx.random().stream(1);

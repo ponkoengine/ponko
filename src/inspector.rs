@@ -26,7 +26,6 @@ use crate::console::Console;
 use crate::d2::Sprite;
 use crate::d2::Transform as Transform2D;
 use crate::input::Key;
-use crate::reflect::short_name;
 use crate::{camera::Rect, ctx::Ctx, reflect::WorldReflect};
 
 #[cfg(feature = "editor")]
@@ -815,9 +814,9 @@ impl Panels {
                 .selected_text(label)
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut self.filter, None, "anything");
-                    for (i, info) in world.components().iter().enumerate() {
+                    for i in 0..world.components().len() {
                         let Some(id) = world.component_at(i) else { continue };
-                        ui.selectable_value(&mut self.filter, Some(id), short_name(info.name()));
+                        ui.selectable_value(&mut self.filter, Some(id), component_name(world, id));
                     }
                 });
             let pick = ui
@@ -883,7 +882,7 @@ impl Panels {
             let name = component_name(&ctx.world, id);
             if !self.reflected.contains(&name) {
                 ui.label(RichText::new(format!("{name} (not reflected)")).weak())
-                    .on_hover_text("world.reflect::<T>() makes it readable and editable here");
+                    .on_hover_text("derive Component, Serialize and Deserialize to read and edit it here");
                 continue;
             }
             let Ok(mut value) = ctx.world.get_json(e, &name) else {
@@ -981,7 +980,7 @@ impl Panels {
 
 /// Short name of component `id`, as reflection and the control endpoint name it.
 fn component_name(world: &World, id: ComponentId) -> String {
-    short_name(world.component_info(id).name())
+    crate::reflect::name_of(world, id)
 }
 
 /// The components of `e`, comma separated.

@@ -1715,6 +1715,12 @@
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. f.offset,                 f.ty.size()             );             assert!(",
     "site": "src/reflect.rs:448"
   },
+  "src/reflect.rs:923037db2c5376e9": {
+    "classification": "caller-contract",
+    "construction": "panic!( \"World::reflect: `{type_name}` and `{}` would both be named `{name}`: give one another name with \\ `#[component(name = \\\"..\\\")]`, or `world.reflect_as::<{type_name}>(\\\"..\\\")` for a type from another crate\", reg.list[i].type_name )",
+    "reason": "Two explicit reflect calls that take one name; the message names both types and both ways to rename.",
+    "site": "src/reflect.rs:430"
+  },
   "src/reflect.rs:9247392df9b2181d": {
     "classification": "caller-contract",
     "construction": "panic!( \"World::reflect_fields: `{name}` is already reflected as `{}`; use a unique name or its original schema\", reg.list[i].type_name )",
@@ -1732,12 +1738,6 @@
     "construction": ".unwrap()",
     "reason": "Internal invariant: reg.schemas.insert(         \"Collider3D\".into(),         (             builtin_schemas::builtin::<crate::d3::Collider>().unwrap(),",
     "site": "src/reflect.rs:2358"
-  },
-  "src/reflect.rs:c001ee6f6fd4e4b4": {
-    "classification": "caller-contract",
-    "construction": "assert_eq!( existing, type_name, \"World::reflect: `{type_name}` and `{existing}` would both be named `{name}`\" )",
-    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. let reg = self.resource_mut::<Registry>();         if let Some(&i) = reg.by_name.get(&name) {             let existing = &reg.list[i].type_name;             assert_eq!(",
-    "site": "src/reflect.rs:1012"
   },
   "src/reflect.rs:e433cebebda8d75b": {
     "classification": "caller-contract",
@@ -2777,12 +2777,6 @@
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. /// ```     pub fn set_bool(&mut self, parameter: ParamId, value: bool) {         self.try_set_bool(parameter, value)             .unwrap_or_else(|e| panic!(\"Animator::set_bool: {e}\"));",
     "site": "src/three/animator.rs:947"
   },
-  "src/three/animator.rs:ecd840b5ede2eaf7": {
-    "classification": "invariant",
-    "construction": ".unwrap()",
-    "reason": "Internal invariant: } else {                 Some((self.state, self.time))             };             let (_, _, snapshot) = self.buffers.as_mut().unwrap();",
-    "site": "src/three/animator.rs:1210"
-  },
   "src/three/api.rs:1570f66bbff9679e": {
     "classification": "invariant",
     "construction": ".unwrap()",
@@ -3712,12 +3706,6 @@
     "construction": ".unwrap()",
     "reason": "Internal invariant: }     fn reveal_focus(&mut self) {         let Some(id) = self.focus else { return };         let mut rect = self.node(id).unwrap().rect;",
     "site": "src/ui/retained.rs:1731"
-  },
-  "src/ui/retained.rs:529f3aef0331ff62": {
-    "classification": "invariant",
-    "construction": ".unwrap()",
-    "reason": "Internal invariant: self.drag = None;             if let Some(id) = self.hovered {                 self.focus = self.focusable(id).then_some(id);                 let n = self.node(id).unwrap();",
-    "site": "src/ui/retained.rs:1610"
   },
   "src/ui/retained.rs:5737b3fc18502abd": {
     "classification": "invariant",

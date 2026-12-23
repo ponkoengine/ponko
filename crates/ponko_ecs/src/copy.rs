@@ -181,6 +181,7 @@ impl WorldCopy {
                     type_id: None,
                     tracked: false,
                     clone: None,
+                    described: info.described,
                 }
             };
             world.infos.push(info);

@@ -442,8 +442,6 @@ fn setup(ctx: &mut Ctx, units: usize, seed: u64, sprite: Option<Texture>) {
     let scale = (units as f32 / UNITS_PER_MAP).max(1.0).sqrt();
     let size = (MAP.as_vec2() * scale).as_uvec2();
     let (nav, bases) = make_map(size, seed);
-    ctx.world.reflect::<Unit>();
-    ctx.world.reflect::<Base>();
     let max_hp = 400.0 * (units as f32 / 1000.0).sqrt();
     let base_entities = [Team::Red, Team::Blue].map(|team| {
         ctx.world.spawn((

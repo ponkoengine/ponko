@@ -232,9 +232,9 @@ headless game waits for requests and runs only the ticks you step.
 | `screenshot` | `path`?, `max_size`? | save the next frame as a PNG (windowed games only); returns `path`, `width`, `height` |
 | `game.quit` | | |
 
-Component values use [reflection](reflection.md): call
-`world.reflect::<T>()` for a component, `world.reflect_resource::<R>()` for
-a resource, to make it readable and writable.
+Component values use [reflection](reflection.md): a component that derives
+serde's traits is readable and writable; call `world.reflect_resource::<R>()`
+to make a resource so.
 Entity ids are the numbers from `Entity::to_bits`.
 
 ## The editor from an agent
@@ -362,8 +362,7 @@ supports, so a tool can check before sending a request that would fail:
   here (`screenshot` in a headless game), the same `reason` the refusal
   gives; `limited` notes calls that are accepted but do less.
 - `reflection`: reflected components and resources, each with a `schema`.
-  Serde can't say what a type serializes to, so a type registered with
-  `reflect::<T>()` is `"status": "opaque"` until the game describes it;
+  Serde can't say what a type serializes to, so a Rust type is `"status": "opaque"` until the game describes it;
   types described with `reflect_fields` get theirs from the fields:
 
 <div class="lang-pair">
@@ -371,7 +370,6 @@ supports, so a tool can check before sending a request that would fail:
 
 ```rust
 # #[derive(Component, serde::Serialize, serde::Deserialize)] struct Health(f32);
-ctx.world.reflect::<Health>();
 ctx.world.describe_component("Health", ponko::reflect::ValueSchema::object([
     ("current", ponko::reflect::ValueSchema::Number),
     ("max", ponko::reflect::ValueSchema::Number),

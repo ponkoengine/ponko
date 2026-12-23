@@ -418,7 +418,8 @@ impl Ctx {
         Box::new(Self::new(fixed_dt, window_size))
     }
 
-    /// A world with the engine's components reflected. Out of line: the
+    /// A world with the engine's components reflected, and the game's that
+    /// derive serde's traits. Out of line: the
     /// registrations' temporaries stay out of [`Ctx::new`]'s frame.
     #[inline(never)]
     fn engine_world() -> World {
@@ -477,6 +478,14 @@ impl Ctx {
         crate::reflect::reflect_particle_emitter3d(&mut world);
         crate::reflect::reflect_animation(&mut world);
         crate::reflect::reflect_skeleton2d(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::ai::Brain>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::ai::Blackboard>(&mut world);
+        #[cfg(feature = "3d")]
+        {
+            crate::reflect::WorldReflect::reflect::<crate::d3::ReflectionProbe>(&mut world);
+            crate::reflect::WorldReflect::reflect::<crate::d3::ReflectionRefresh>(&mut world);
+        }
+        crate::reflect::reflect_derived(&mut world);
         world
     }
 
@@ -1018,6 +1027,10 @@ impl Ctx {
     }
 
     pub(crate) fn set_in_setup(&mut self, in_setup: bool) {
+        if self.in_setup && !in_setup {
+            // Setup may still have renamed one (`reflect_as`).
+            crate::reflect::report_clashes(&self.world);
+        }
         self.in_setup = in_setup;
     }
 

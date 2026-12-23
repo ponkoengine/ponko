@@ -196,6 +196,11 @@ pub use snapshot::{SnapshotError, WorldSnapshot};
 pub mod __snapshot {
     pub use crate::snapshot::{CloneFn, NotClone, Probe, ViaClone};
 }
+/// What `#[derive(Component)]` tells the engine. Not part of the API.
+#[doc(hidden)]
+pub mod __derive {
+    pub use crate::storage::{Described, Reflect};
+}
 pub use storage::{Archetype, ComponentId, ComponentInfo, DropFn};
 pub use view::{QueryRef, ViewGroup, ViewQuery, ViewState, WorldView};
 pub use world::{Chunk, World};

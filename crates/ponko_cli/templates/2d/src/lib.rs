@@ -60,9 +60,8 @@ fn setup(ctx: &mut Ctx) {
         .load_resource::<Settings>(&mut ctx.world, "settings.json");
     ctx.world.insert_resource(Intent::default());
     ctx.input.set_actions(bindings());
-    // Reflected types are what agents can read and change through ponko-mcp.
-    ctx.world.reflect::<Player>();
-    ctx.world.reflect::<ponko::d2::Transform>();
+    // What agents can read and change through ponko-mcp: components that
+    // derive serde by themselves, resources when they are reflected here.
     ctx.world.reflect_resource::<Settings>();
     ctx.world.reflect_resource::<Intent>();
     ctx.world
