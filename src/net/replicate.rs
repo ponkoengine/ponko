@@ -60,6 +60,7 @@ pub use level::{LevelStart, LevelStarted, Shared};
 pub use smoothing::Corrected;
 mod prefabs;
 mod raw;
+mod saved;
 mod server;
 mod smoothing;
 #[cfg(test)]
@@ -656,6 +657,8 @@ struct Inner {
     over: bool,
     /// Server: players who left in this tick.
     leaving: Vec<PeerId>,
+    /// Server: who has a character from a save, and whose things wait.
+    returning: saved::Returning,
     server: server::Server,
     client: client::Client,
     outbox: Vec<(Target, u16, u64, Vec<u8>)>,
@@ -720,6 +723,7 @@ impl Inner {
             past: None,
             over: false,
             leaving: Vec::new(),
+            returning: saved::Returning::default(),
             server: server::Server::default(),
             client: client::Client::default(),
             outbox: Vec::new(),
@@ -847,6 +851,7 @@ impl Inner {
         self.outbox.clear();
         self.inbox.clear();
         self.leaving.clear();
+        self.returning = saved::Returning::default();
         self.hash = self.schema_hash();
         self.role = role;
         self.over = false;
@@ -899,6 +904,7 @@ impl Inner {
                 .map(|(&p, _)| p)
                 .collect();
             for &peer in &gone {
+                self.returning.left(peer);
                 self.server.remove_client(peer);
                 if let Some(i) = &mut self.inputs {
                     i.forget(peer);

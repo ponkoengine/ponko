@@ -2429,6 +2429,47 @@ static void physics_queries2d() {
     CHECK(read.memberships == terrain && read.filter == ~0u);
 }
 
+static void collision_layers() {
+    // One table of names for bodies, characters and queries, in 2D and 3D.
+    ponko::entity faller = 0, held = 0, wall = 0, solid = 0;
+    bool asked = false;
+    const ponko::world after = ponko::game("t", 1, 1)
+        .physics({0, 980})
+        .physics3d({0, -10, 0})
+        .collision_layers({"player", "enemy", "wall"}, {{"enemy", "wall"}})
+        .sim_system([&](ponko::ctx& ctx) {
+            if (ctx.sim_tick() == 60) {
+                asked = true;
+                CHECK(ctx.why_no_contact(faller, wall).find("\"enemy\" and \"wall\" pass through") != std::string::npos);
+                auto hit = ctx.cast_ray({0, 0}, {0, 1}, 1000, ponko::filter2d{}.layers({"wall"}));
+                CHECK(hit && ponko::bits(hit->entity) == wall);
+                CHECK(!ctx.cast_ray({0, 0}, {0, 1}, 1000, ponko::filter2d{}.layers({"player"})));
+                auto deep = ctx.cast_ray3d({0, 0, 0}, {0, -1, 0}, 100, ponko::filter3d{}.layers({"wall"}));
+                CHECK(deep && ponko::bits(deep->entity) == solid);
+                const auto world = ctx.world();
+                CHECK(world.get<ponko::transform2d>(faller).position.y > 150);
+                CHECK(world.get<ponko::transform2d>(held).position.y < 90);
+                ctx.set_layers_touch("player", "wall", false);
+                throws([&] { ctx.set_layers_touch("playr", "wall", false); });
+            }
+        })
+        .run_headless(120, [&](ponko::ctx& ctx) {
+            auto world = ctx.world();
+            wall = world.spawn(ponko::transform_at({0, 100}), ponko::rect_collider({400, 20}));
+            world.set_collider_layer(wall, "wall");
+            faller = world.spawn(ponko::transform_at({-50, 0}), ponko::dynamic_body(), ponko::circle_collider(5));
+            world.set_collider_layer(faller, "enemy");
+            held = world.spawn(ponko::transform_at({50, 0}), ponko::dynamic_body(), ponko::circle_collider(5));
+            world.set_collider_layer(held, "player");
+            auto floor = ponko::box_collider({10, 1, 10});
+            floor.groups = ponko::collision_layer("wall");
+            solid = world.spawn(ponko::transform3d_at({0, -5, 0}), floor);
+            throws([&] { (void)ponko::collision_layer(""); });
+        });
+    CHECK(asked);
+    CHECK(after.get<ponko::transform2d>(held).position.y > 150);
+}
+
 static void physics_queries3d() {
     // The 3D queries 2D also has, with the Rust rules (as tests/physics3d_queries.rs).
     constexpr std::uint32_t walls = 1u << 1, terrain = 1u << 2;
@@ -6465,6 +6506,7 @@ int main() {
     hierarchy_commands();
     physics();
     physics_queries2d();
+    collision_layers();
     physics_queries3d();
     physics_queries3d_inside_loops();
     joints3d();

@@ -45,9 +45,11 @@ pub struct PonkoCollisionMesh {
     pub id: u64,
 }
 
-/// Which colliders touch which: a collider is in the groups of
-/// `memberships` (a bit each) and touches colliders whose memberships share
-/// a bit with its `filter`; both sides must agree.
+/// Which colliders touch which: the name of a layer
+/// (`ponko_collision_layer("wall")`), or groups by hand. By hand a collider is
+/// in the groups of `memberships` (a bit each) and touches colliders whose
+/// memberships share a bit with its `filter`; both sides must agree.
+/// `ponko_collision_groups_all()` is the layer `"default"`.
 /// ```
 /// let all = ponko_ffi::ponko_collision_groups_all();
 /// assert_eq!(all.filter, u32::MAX);
@@ -383,7 +385,8 @@ pub(crate) struct QueryFilterArgs {
     pub sensors: bool,
 }
 
-/// In every group, touching every group (the default).
+/// In every group, touching every group: the layer `"default"`, where a
+/// collider is unless it says otherwise, and a query that sees all of them.
 /// ```
 /// assert_eq!(ponko_ffi::ponko_collision_groups_all().memberships, u32::MAX);
 /// ```
@@ -970,7 +973,6 @@ mod imp {
     use ponko::__ffi;
     use ponko::d3::Character as Character3D;
     use ponko::d3::Collider as Collider3D;
-    use ponko::d3::CollisionGroups;
     use ponko::d3::CollisionMesh;
     use ponko::d3::Hit as Hit3D;
     use ponko::d3::Joint as Joint3D;
@@ -984,6 +986,7 @@ mod imp {
     use ponko_ecs::Entity;
 
     use super::*;
+    use crate::collision_layers::{layer_from_c, layer_to_c, seen_from_c};
     use crate::ctx::{collect, ctx_access, out, physics3d_read};
     use crate::game::{build, ok};
     use crate::types::to_c;
@@ -1013,15 +1016,6 @@ mod imp {
     fn finite(v: PonkoVec3, what: &'static str) -> Result<Vec3, Failure> {
         let v: Vec3 = to_c(v);
         if v.is_finite() { Ok(v) } else { Err(invalid(what)) }
-    }
-    fn groups(g: PonkoCollisionGroups) -> CollisionGroups {
-        CollisionGroups::new(g.memberships, g.filter)
-    }
-    fn groups_to_c(g: CollisionGroups) -> PonkoCollisionGroups {
-        PonkoCollisionGroups {
-            memberships: g.memberships,
-            filter: g.filter,
-        }
     }
     fn kind_from_c(kind: u32) -> Result<BodyKind, Failure> {
         Ok(match kind {
@@ -1098,7 +1092,7 @@ mod imp {
                 .friction(non_negative(c.friction, AMOUNT)?)
                 .restitution(non_negative(c.restitution, AMOUNT)?)
                 .offset(finite(c.offset, "collider offset must be finite")?)
-                .groups(groups(c.groups)))
+                .layer(layer_from_c(c.groups)))
             .map(|b| if c.sensor { b.sensor() } else { b })
         }
         fn to_c(&self) -> PonkoCollider3D {
@@ -1116,7 +1110,7 @@ mod imp {
                 restitution: self.restitution,
                 sensor: self.sensor,
                 offset: to_c(self.offset),
-                groups: groups_to_c(self.groups),
+                groups: layer_to_c(self.layer),
                 ..base
             }
         }
@@ -1136,7 +1130,7 @@ mod imp {
                 return Err(invalid("gravity scale must be finite"));
             }
             ch.gravity_scale = c.gravity_scale;
-            ch.groups = groups(c.groups);
+            ch.layer = layer_from_c(c.groups);
             ch.velocity = finite(c.velocity, "character velocity must be finite")?;
             ch.grounded = c.grounded;
             Ok(ch)
@@ -1150,7 +1144,7 @@ mod imp {
                 snap_distance: self.snap_distance,
                 push_mass: self.push_mass,
                 gravity_scale: self.gravity_scale,
-                groups: groups_to_c(self.groups),
+                groups: layer_to_c(self.layer),
                 velocity: to_c(self.velocity),
                 grounded: self.grounded,
             }
@@ -1411,7 +1405,7 @@ mod imp {
     }
 
     fn filter_from_c(f: QueryFilterArgs) -> QueryFilter3D {
-        let mut q = QueryFilter3D::default().groups(groups(f.groups));
+        let mut q = QueryFilter3D::default().layers(seen_from_c(f.groups));
         if f.exclude {
             q = q.exclude(Entity::from_bits(f.exclude_entity));
         }

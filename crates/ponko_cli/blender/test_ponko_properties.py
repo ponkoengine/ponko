@@ -40,7 +40,7 @@ class SchemaFile(unittest.TestCase):
         self.assertLess(keys.index("ponko:prefab"), keys.index("ponko:Health"), "convention first")
         collider = self.schema.properties["ponko:collider"]
         self.assertEqual(collider.kind, "choice")
-        self.assertEqual(collider.choices, ["box", "sphere", "capsule", "hull", "trimesh"])
+        self.assertEqual(collider.choices, ["box", "sphere", "capsule", "hull", "trimesh", "children"])
         self.assertTrue(collider.description)
 
     def test_new_properties_start_with_values_that_pass(self):
@@ -73,7 +73,7 @@ class SchemaFile(unittest.TestCase):
 
     def test_wrong_values_say_what_the_property_takes(self):
         error = self.schema.check_property("ponko:collider", "cube")
-        self.assertIn("it takes one of box, sphere, capsule, hull, trimesh", error)
+        self.assertIn("it takes one of box, sphere, capsule, hull, trimesh, children", error)
         self.assertIn("ponko:body", self.schema.check_property("ponko:body", "flying"))
         self.assertIsNotNone(self.schema.check_property("ponko:layers", 40), "layers are 0-31")
         self.assertIsNotNone(self.schema.check_property("ponko:lod", [0.5, 2.0]), "screen heights are 0-1")
@@ -85,7 +85,7 @@ class SchemaFile(unittest.TestCase):
             "ponko:sensor": True,
             "ponko:hidden": 1,  # older Blender versions store booleans as 0 and 1
             "ponko:layers": "[1, 3]",  # JSON in a String property
-            "ponko:collides_with": [0, 1],
+            "ponko:collision_layer": "default",
             "ponko:spawn": "player",
             "ponko:play": "turn",
             "ponko:play_once": True,
@@ -222,7 +222,7 @@ class Project(unittest.TestCase):
 
 class Logic(unittest.TestCase):
     def test_suggestions_find_typos_and_case_slips_but_not_strangers(self):
-        known = ["collider", "collides_with", "Health", "prefab"]
+        known = ["collider", "collision_layer", "Health", "prefab"]
         self.assertEqual(suggestions("colider", known), ["collider"])
         self.assertEqual(suggestions("health", known), ["Health"])
         self.assertEqual(suggestions("perfab", known), ["prefab"])

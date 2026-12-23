@@ -1488,6 +1488,10 @@ pub(crate) fn remove_web_file(name: &str) {
 }
 
 #[cfg(target_arch = "wasm32")]
+#[cfg_attr(
+    not(feature = "editor"),
+    expect(dead_code, reason = "only the editor asks for paths in a browser")
+)]
 pub(crate) fn resolve(name: &str) -> Result<PathBuf, String> {
     find_file(name).map_err(|wrong| missing_message(name, wrong.as_deref(), &[]))
 }

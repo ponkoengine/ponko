@@ -148,7 +148,7 @@ pub(crate) unsafe fn penetrations3d(
 mod imp {
     use std::cell::RefCell;
 
-    use ponko::d3::{Collider, CollisionGroups, Hit, Penetration, QueryFilter};
+    use ponko::d3::{Collider, Hit, Penetration, QueryFilter};
     use ponko::prelude::{Quat, Vec3};
     use ponko_ecs::Entity;
 
@@ -160,7 +160,7 @@ mod imp {
     fn filter_from_c(f: QueryFilterArgs) -> QueryFilter {
         QueryFilter {
             exclude: f.exclude.then(|| Entity::from_bits(f.exclude_entity)),
-            groups: CollisionGroups::new(f.groups.memberships, f.groups.filter),
+            layers: crate::collision_layers::seen_from_c(f.groups),
             sensors: f.sensors,
         }
     }

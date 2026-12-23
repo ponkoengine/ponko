@@ -4114,6 +4114,11 @@ typedef struct PonkoPenetration3D {
   float depth;
 } PonkoPenetration3D;
 
+typedef struct PonkoLayerPair {
+  const char *a;
+  const char *b;
+} PonkoLayerPair;
+
 typedef struct PonkoMaterialGlobals {
   float values[16][4];
 } PonkoMaterialGlobals;
@@ -11521,6 +11526,28 @@ enum PonkoStatus ponko_ctx_penetrations3d_ex(struct PonkoCtx *ctx,
                                              struct PonkoPenetration3D *out_penetrations,
                                              size_t capacity,
                                              size_t *out_count);
+
+struct PonkoCollisionGroups ponko_collision_layer(const char *name);
+
+struct PonkoCollisionGroups ponko_collision_layers(const char *const *layers, size_t count);
+
+enum PonkoStatus ponko_game_collision_layers(struct PonkoGame *game,
+                                             const char *const *names,
+                                             size_t count,
+                                             const struct PonkoLayerPair *ignored,
+                                             size_t ignored_count);
+
+enum PonkoStatus ponko_ctx_set_layers_touch(struct PonkoCtx *ctx,
+                                            const char *a,
+                                            const char *b,
+                                            bool touch);
+
+enum PonkoStatus ponko_ctx_why_no_contact(struct PonkoCtx *ctx,
+                                          uint64_t a,
+                                          uint64_t b,
+                                          char *buffer,
+                                          size_t capacity,
+                                          size_t *out_len);
 
 enum PonkoStatus ponko_ctx_set_material_globals(struct PonkoCtx *ctx,
                                                 const struct PonkoMaterialGlobals *globals);

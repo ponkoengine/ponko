@@ -7,7 +7,8 @@ use rapier3d::parry::utils::Array2;
 use rapier3d::prelude as rp;
 use serde::{Deserialize, Serialize};
 
-use super::{CollisionGroups, CollisionMesh, Physics3D, Pose, Shape3D, pose_to_rp, to_rp};
+use super::{CollisionMesh, Physics3D, Pose, Shape3D, from_rp, pose_to_rp, to_rp};
+use crate::collision::CollisionLayer;
 use crate::d3::Transform as Transform3D;
 use glam::{Quat, Vec2, Vec3};
 use ponko_ecs::{Component, Entity, World};
@@ -44,7 +45,7 @@ impl std::fmt::Debug for CollisionMeshData {
 impl CollisionMeshData {
     /// Several primitive shapes as one collider. Each part gives a local
     /// offset, local rotation and sphere, cuboid or capsule. All parts
-    /// share the collider's material and collision groups. Returns `None`
+    /// share the collider's material and collision layer. Returns `None`
     /// for an empty list, a mesh part or a part without finite bounds.
     /// Register the result with [`Physics3D::add_mesh`] and attach it with
     /// [`Collider3D::mesh`](super::Collider3D::mesh). Set each primitive's
@@ -67,23 +68,52 @@ impl CollisionMeshData {
     /// ```
     #[must_use]
     pub fn compound(parts: &[(Vec3, Quat, Shape3D)]) -> Option<Self> {
+        let parts: Option<Vec<_>> = parts
+            .iter()
+            .map(|&(offset, rotation, shape)| Some((offset, rotation, Self::primitive(shape)?)))
+            .collect();
+        Self::joined(&parts?)
+    }
+
+    /// A sphere, cuboid or capsule alone, to join with others.
+    pub(crate) fn primitive(shape: Shape3D) -> Option<Self> {
+        Some(Self {
+            shape: shape.primitive_shape()?,
+            offset: Vec3::ZERO,
+        })
+    }
+
+    /// Primitives, hulls and triangle meshes, each moved and turned, as one
+    /// shape. With a triangle mesh among them all become triangles, as a
+    /// compound holds only solid shapes: right for what is never pushed.
+    /// `None` for an empty list or a part without finite bounds.
+    pub(crate) fn joined(parts: &[(Vec3, Quat, Self)]) -> Option<Self> {
         if parts.is_empty() {
             return None;
         }
         let mut shapes = Vec::with_capacity(parts.len());
-        for &(offset, rotation, shape) in parts {
-            let shape = shape.primitive_shape()?;
-            let pose = pose_to_rp(offset, rotation);
-            let bounds = shape.compute_aabb(&pose);
+        for (offset, rotation, part) in parts {
+            let pose = pose_to_rp(*offset, *rotation);
+            let bounds = part.shape.compute_aabb(&pose);
             if !bounds.mins.is_finite() || !bounds.maxs.is_finite() {
                 return None;
             }
-            shapes.push((pose, shape));
+            shapes.push((pose, part.shape.clone()));
         }
-        Some(Self {
-            shape: rp::SharedShape::compound(shapes),
-            offset: Vec3::ZERO,
-        })
+        if shapes.iter().all(|(_, s)| s.as_trimesh().is_none()) {
+            return Some(Self {
+                shape: rp::SharedShape::compound(shapes),
+                offset: Vec3::ZERO,
+            });
+        }
+        let (mut corners, mut triangles) = (Vec::new(), Vec::new());
+        for (offset, rotation, part) in parts {
+            let (points, faces) = triangles_of(&part.shape)?;
+            let first = corners.len() as u32;
+            corners.extend(points.into_iter().map(|p| *offset + *rotation * from_rp(p)));
+            triangles.extend(faces.into_iter().map(|f| f.map(|i| i + first)));
+        }
+        Self::trimesh(&corners, &triangles)
     }
 
     /// Ground for a terrain tile, from the same n × n heights and size as
@@ -202,6 +232,23 @@ impl CollisionMeshData {
     }
 }
 
+/// The surface of a solid shape or a triangle mesh as triangles, a round
+/// one in 24 steps around.
+fn triangles_of(shape: &rp::SharedShape) -> Option<(Vec<rp::Vector>, Vec<[u32; 3]>)> {
+    const AROUND: u32 = 24;
+    if let Some(mesh) = shape.as_trimesh() {
+        Some((mesh.vertices().to_vec(), mesh.indices().to_vec()))
+    } else if let Some(hull) = shape.as_convex_polyhedron() {
+        Some(hull.to_trimesh())
+    } else if let Some(cuboid) = shape.as_cuboid() {
+        Some(cuboid.to_trimesh())
+    } else if let Some(ball) = shape.as_ball() {
+        Some(ball.to_trimesh(AROUND, AROUND / 2))
+    } else {
+        shape.as_capsule().map(|c| c.to_trimesh(AROUND, AROUND / 4))
+    }
+}
+
 /// Makes an entity's terrain tile solid: a fixed collider of a
 /// [heightfield](Physics3D::heightfield) made from the tile's heights, at the
 /// entity's [`d3::Transform`](crate::d3::Transform) (the tile's corner),
@@ -237,8 +284,9 @@ pub struct TerrainCollider {
     /// Bounciness: 0 none (the default), 1 keeps all its speed.
     #[field(range = 0.0..=1.0)]
     pub restitution: f32,
-    /// Which colliders it touches. Default all.
-    pub groups: CollisionGroups,
+    /// What it is: the layer it is on, as a collider's.
+    #[serde(default)]
+    pub layer: CollisionLayer,
 }
 
 impl TerrainCollider {
@@ -256,7 +304,7 @@ impl TerrainCollider {
             mesh,
             friction: 0.5,
             restitution: 0.0,
-            groups: CollisionGroups::ALL,
+            layer: CollisionLayer::default(),
         }
     }
     /// With this friction.
@@ -269,10 +317,15 @@ impl TerrainCollider {
     pub fn restitution(self, restitution: f32) -> Self {
         Self { restitution, ..self }
     }
-    /// In these collision groups.
+    /// On the layer with this name (or with these
+    /// [`CollisionGroups`](crate::collision::CollisionGroups)), as
+    /// [`Collider3D::layer`](super::Collider3D::layer).
     #[must_use]
-    pub fn groups(self, groups: CollisionGroups) -> Self {
-        Self { groups, ..self }
+    pub fn layer(self, layer: impl Into<CollisionLayer>) -> Self {
+        Self {
+            layer: layer.into(),
+            ..self
+        }
     }
 }
 
@@ -282,7 +335,7 @@ pub(super) type TerrainRebuild = Box<dyn Fn(&World, Entity) -> Option<CollisionM
 impl Physics3D {
     /// Makes terrain tiles solid again after a world load. A saved world
     /// keeps each [`TerrainCollider`] (its friction, restitution and
-    /// groups) but not its heightfield, which was made in code: after
+    /// layer) but not its heightfield, which was made in code: after
     /// [`Ctx::load_world`](crate::ctx::Ctx::load_world) or
     /// [`load_scene`](crate::ctx::Ctx::load_scene), `rebuild` is called with
     /// the loaded world and each tile whose collider has no mesh, and the

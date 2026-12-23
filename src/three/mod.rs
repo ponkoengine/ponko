@@ -61,6 +61,7 @@ pub(crate) mod gltf;
 mod gltf_ext;
 pub(crate) mod gltf_levels;
 pub(crate) mod gltf_motion;
+mod gltf_parts;
 pub(crate) mod gltf_props;
 mod gltf_scene;
 mod ik;

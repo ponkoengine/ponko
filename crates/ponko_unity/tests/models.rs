@@ -61,6 +61,10 @@ fn import(name: &str, settings: &str) -> Mesh {
 
 /// Imports the prefab with model `fbx` as `Lid.fbx`; the `.glb` written.
 fn import_glb(name: &str, fbx: &[u8], settings: &str) -> Vec<u8> {
+    import_with_report(name, fbx, settings).0
+}
+
+fn import_with_report(name: &str, fbx: &[u8], settings: &str) -> (Vec<u8>, Report) {
     let dir = std::env::temp_dir().join(format!("ponko_unity_models_{name}_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let assets = dir.join("Assets");
@@ -79,11 +83,11 @@ fn import_glb(name: &str, fbx: &[u8], settings: &str) -> Vec<u8> {
     let hierarchy = Hierarchy::build(&file, &project).unwrap();
     let mut importer = Importer::new(&project, &out, "lid/");
     let scene = importer.scene(&hierarchy).unwrap();
-    importer.finish().unwrap();
+    let report = importer.finish().unwrap();
     let path = scene["entities"][0]["components"]["Model"]["mesh"].as_str().unwrap();
     let glb = std::fs::read(out.join(path.strip_prefix("lid/").unwrap())).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
-    glb
+    (glb, report)
 }
 
 /// The first primitive of a `.glb` the importer wrote (f32 vectors, u32
@@ -440,6 +444,112 @@ fn blend_shapes_become_named_morph_targets() {
     }
     assert_eq!(far_corners, 2, "{:?}", mesh.positions);
     assert!(target["NORMAL"].is_u64());
+}
+
+/// `lid_shape.fbx` with a take of one second: "Raise" goes from 0 to 100 %,
+/// the object slides 1 m and shows itself.
+fn lid_with_take() -> String {
+    let curve = |id: u32, from: f32, to: f32| {
+        format!(
+            "AnimationCurve: {id}, \"AnimCurve::\", \"\" {{\n Default: {from}\n KeyVer: 4008\n KeyTime: *2 {{\n a: 0,46186158000\n }}\n \
+             KeyValueFloat: *2 {{\n a: {from},{to}\n }}\n KeyAttrFlags: *1 {{\n a: 4\n }}\n KeyAttrDataFloat: *4 {{\n a: 0,0,0,0\n }}\n \
+             KeyAttrRefCount: *1 {{\n a: 2\n }}\n}}\n"
+        )
+    };
+    let node = |id: u32| format!("AnimationCurveNode: {id}, \"AnimCurveNode::\", \"\" {{\n}}\n");
+    let objects = [
+        "AnimationStack: 6000, \"AnimStack::Talk\", \"\" {\n Properties70: {\n P: \"LocalStart\", \"KTime\", \"Time\", \"\",0\n \
+         P: \"LocalStop\", \"KTime\", \"Time\", \"\",46186158000\n }\n}\n"
+            .to_string(),
+        "AnimationLayer: 6001, \"AnimLayer::Base\", \"\" {\n}\n".to_string(),
+        node(6010) + &curve(6011, 0.0, 100.0),
+        node(6020) + &curve(6021, 0.0, 1.0),
+        node(6030) + &curve(6031, 0.0, 1.0),
+        // The shape again as a property of the mesh, as Blender writes it.
+        node(6040) + &curve(6041, 0.0, 1.0),
+    ]
+    .concat();
+    let links = "Connections:  {\n\tC: \"OO\",6001,6000\n\
+        \tC: \"OO\",6010,6001\n\tC: \"OP\",6010,5000,\"DeformPercent\"\n\tC: \"OP\",6011,6010,\"d|DeformPercent\"\n\
+        \tC: \"OO\",6020,6001\n\tC: \"OP\",6020,2000,\"Lcl Translation\"\n\tC: \"OP\",6021,6020,\"d|X\"\n\
+        \tC: \"OO\",6030,6001\n\tC: \"OP\",6030,2000,\"Visibility\"\n\tC: \"OP\",6031,6030,\"d|Visibility\"\n\
+        \tC: \"OO\",6040,6001\n\tC: \"OP\",6040,1000,\"Raise\"\n\tC: \"OP\",6041,6040,\"d|Raise\"\n";
+    include_str!("fixtures/lid_shape.fbx")
+        .replace("Objects:  {\n", &format!("Objects:  {{\n{objects}"))
+        .replace("Connections:  {\n", links)
+}
+
+/// The weight curve of clip `name` in a `.glb`: first and last value.
+fn weights(glb: &[u8], name: &str) -> (f32, f32) {
+    let gltf = gltf::Gltf::from_slice(glb).unwrap();
+    let blob = gltf.blob.as_deref();
+    let clip = gltf.animations().find(|a| a.name() == Some(name)).expect("the take");
+    let channel = clip
+        .channels()
+        .find(|c| c.target().property() == gltf::animation::Property::MorphTargetWeights)
+        .expect("blend shape weights");
+    let reader = channel.reader(|_| blob);
+    assert_eq!(reader.read_inputs().unwrap().last(), Some(1.0));
+    let Some(gltf::animation::util::ReadOutputs::MorphTargetWeights(values)) = reader.read_outputs() else {
+        panic!("weights")
+    };
+    let values: Vec<f32> = values.into_f32().collect();
+    (values[0], *values.last().unwrap())
+}
+
+#[test]
+fn blend_shape_curves_in_a_models_take_come_along_without_a_skin() {
+    let (glb, report) = import_with_report("talk", lid_with_take().as_bytes(), "");
+    assert_eq!(weights(&glb, "Talk"), (0.0, 1.0));
+    let left_out: Vec<_> = report.skipped.keys().collect();
+    assert!(
+        left_out.iter().any(|w| w.contains("moves a whole object")),
+        "{left_out:?}"
+    );
+    assert!(
+        left_out.iter().any(|w| w.ends_with("animation of Visibility")),
+        "{left_out:?}"
+    );
+}
+
+#[test]
+fn blend_shape_curves_in_a_models_take_come_along_with_a_skin() {
+    // The skin of `skinned.fbx` around the talking plate.
+    let skinned = include_str!("fixtures/skinned.fbx");
+    let part = |from: &str, to: &str| {
+        let start = skinned.find(from).unwrap();
+        &skinned[start..start + skinned[start..].find(to).unwrap()]
+    };
+    let fbx = lid_with_take()
+        .replace(
+            "Objects:  {\n",
+            &format!("Objects:  {{\n{}", part("Model: 4000", "\tGeometry: 1000")),
+        )
+        .replace(
+            "Connections:  {\n",
+            &format!(
+                "Connections:  {{\n{}",
+                part("C: \"OO\",3000,1000", "\tC: \"OO\",2000,0")
+            ),
+        )
+        // Its skin deformer and the shape have one id.
+        .replace("\tGeometry: 3000,", "\tGeometry: 3500,")
+        .replace("C: \"OO\",3000,5000", "C: \"OO\",3500,5000")
+        .replace("\tDeformer: 4000,", "\tDeformer: 4500,")
+        .replace("\tC: \"OO\",4000,1000", "\tC: \"OO\",4500,1000")
+        .replace("C: \"OO\",5000,4000", "C: \"OO\",5000,4500");
+    let (glb, report) = import_with_report("talk_skinned", fbx.as_bytes(), "");
+    assert_eq!(weights(&glb, "Talk"), (0.0, 1.0));
+    let gltf = gltf::Gltf::from_slice(&glb).unwrap();
+    assert_eq!(
+        gltf.skins().next().unwrap().joints().next().unwrap().name(),
+        Some("RootBone")
+    );
+    let left_out: Vec<_> = report.skipped.keys().collect();
+    assert!(
+        !left_out.iter().any(|w| w.contains("moves a whole object")),
+        "{left_out:?}"
+    );
 }
 
 #[test]

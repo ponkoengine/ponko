@@ -804,7 +804,7 @@ mod imp {
                 sensor: c.sensor,
                 offset: finite(c.offset, "collider offset must be finite")?,
                 // PonkoCollider has no groups: ponko_set_collider_groups sets them.
-                groups: ponko::d2::CollisionGroups::ALL,
+                layer: Default::default(),
                 one_way: None,
             })
         }
