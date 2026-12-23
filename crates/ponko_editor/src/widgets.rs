@@ -137,6 +137,16 @@ pub fn menu_item(
     .inner
 }
 
+/// A line of a menu that opens another beside it.
+pub fn sub_menu(ui: &mut Ui, icon: &str, name: &str) -> Response {
+    let line = menu_item(ui, icon, name, None, true);
+    let at = egui::pos2(line.rect.right() - 10.0, line.rect.center().y);
+    let (font, color) = (theme::regular(size::SMALL), theme(ui).text_faint);
+    ui.painter()
+        .text(at, Align2::CENTER_CENTER, icons::CARET_RIGHT, font, color);
+    line
+}
+
 /// The strip of tools at the top of a panel.
 pub fn toolbar(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     let t = theme(ui);

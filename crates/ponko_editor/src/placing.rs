@@ -19,11 +19,12 @@ use crate::editor::{Editor, Request};
 use crate::log::Level as Weight;
 use crate::panels::files::DraggedFile;
 use crate::project::{AssetKind, Project};
-use crate::stage::Place;
+use crate::stage::{Place, Stage};
 use crate::theme::{self, size, space};
 use crate::tools::gizmo::Ray;
 use crate::tools::motion::round_to;
 use crate::tools::{View, pick};
+use crate::view::{Camera, Kind};
 use crate::{entities, transform};
 
 /// Joins the edits of one drag.
@@ -182,7 +183,7 @@ impl Placer {
         let mut fitting: Vec<(String, Thing)> = Vec::new();
         let mut why = None;
         for name in names {
-            match thing(view, project, name) {
+            match thing(view.stage, &view.camera, project, name) {
                 Ok(thing) => fitting.push((name.clone(), thing)),
                 Err(error) => drop(why.get_or_insert(error)),
             }
@@ -269,7 +270,7 @@ impl Placer {
         let mut things = Vec::new();
         let mut why = None;
         for name in &arrived.names {
-            match thing(view, project, name) {
+            match thing(view.stage, &view.camera, project, name) {
                 Ok(thing) if thing.kind != AssetKind::Level => things.push((name, thing)),
                 Ok(_) => {}
                 Err(error) => drop(why.get_or_insert(error)),
@@ -330,11 +331,11 @@ impl Held {
             Some(id) => id,
             None => {
                 let mut entity = thing.entity.clone();
-                entities::name_uniquely(view.doc, &mut entity);
+                entities::Names::of(view.doc).give(&mut entity);
                 if !view.is_solid() {
                     put_on_top(view, &mut entity, pointer);
                 }
-                view.doc.edit_merged(label, DRAG, |tx| tx.spawn(entity, None))
+                view.doc.edit_merged(label, DRAG, |tx| tx.spawn(entity))
             }
         };
         self.id = Some(id);
@@ -471,9 +472,9 @@ fn put_on_top(view: &View, entity: &mut Entity, pointer: Vec2) {
 ///
 /// # Errors
 /// Says why it can't be one.
-fn thing(view: &mut View, project: &Project, name: &str) -> Result<Thing, String> {
+fn thing(stage: &mut Stage, camera: &Camera, project: &Project, name: &str) -> Result<Thing, String> {
     let title = title(name);
-    let solid = view.is_solid();
+    let solid = camera.kind == Kind::Solid;
     if project.asset(name).is_some_and(|a| a.folder) {
         return Err(format!("{title} is a folder: drag the files in it"));
     }
@@ -491,7 +492,7 @@ fn thing(view: &mut View, project: &Project, name: &str) -> Result<Thing, String
             let [w, h] = facts.and_then(|f| f.pixels).unwrap_or([1, 1]);
             base.scale.x = w as f32 / h.max(1) as f32;
             let quarter = std::f32::consts::FRAC_PI_2;
-            let yaw = (view.camera.yaw / quarter).round() * quarter;
+            let yaw = (camera.yaw / quarter).round() * quarter;
             base.rotation = Quat::from_rotation_y(yaw) * Quat::from_rotation_x(quarter);
             json!({ "Model": { "mesh": "shape:plane" }, "ModelMaterial": { "texture": name } })
         }
@@ -511,9 +512,9 @@ fn thing(view: &mut View, project: &Project, name: &str) -> Result<Thing, String
         AssetKind::Prefab => {
             let (own, other) = (Place::Solid(Vec3::ZERO), Place::Flat(Vec2::ZERO));
             let (own, other) = if solid { (own, other) } else { (other, own) };
-            let entity = match view.stage.link_for(name, own) {
+            let entity = match stage.link_for(name, own) {
                 Some(entity) => entity,
-                None if view.stage.link_for(name, other).is_some() => {
+                None if stage.link_for(name, other).is_some() => {
                     let of = if solid { "2D" } else { "3D" };
                     return Err(format!("{title} is a {of} prefab: it needs a {of} view"));
                 }
@@ -536,6 +537,30 @@ fn thing(view: &mut View, project: &Project, name: &str) -> Result<Thing, String
         middle,
         kind,
     })
+}
+
+/// File `name` as an entity at a place of a level seen through `camera`.
+///
+/// # Errors
+/// Says why it can't be one.
+pub fn entity(stage: &mut Stage, camera: &Camera, project: &Project, name: &str, at: Place) -> Result<Entity, String> {
+    if project.kind(name) == AssetKind::Level {
+        return Err(format!("{} is a level: open it, or make a prefab of it", title(name)));
+    }
+    let thing = thing(stage, camera, project, name)?;
+    let mut entity = thing.entity;
+    let (component, place) = match at {
+        Place::Flat(at) => ("Transform2D", transform::write_2d(&d2::Transform::at(at))),
+        Place::Solid(at) => {
+            let position = at - thing.middle;
+            (
+                "Transform3D",
+                transform::write_3d(&d3::Transform { position, ..thing.base }),
+            )
+        }
+    };
+    entity.components.insert(component.into(), place);
+    Ok(entity)
 }
 
 /// Names it after its file.

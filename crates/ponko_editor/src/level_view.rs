@@ -236,6 +236,7 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         use_tool(&mut view, editor, flying, active);
         under_right_click(&mut view)
     };
+    let clicked = listed.as_ref().and_then(|_| Some(place_at(&view, view.pointer()?)));
     padlock(&mut view);
     placing::ui(&mut view, editor, &name);
     from_outside(&view, editor, &name);
@@ -253,6 +254,7 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     }
     if let Some(listed) = listed {
         level.listed = listed;
+        level.clicked = clicked;
     }
     Some((response, rect))
 }
@@ -608,6 +610,19 @@ fn from_outside(view: &View, editor: &Editor, level: &str) {
             &format!("Let go to add {what} to the project and place {what} here"),
             true,
         );
+    }
+}
+
+/// Where something put at `pointer` goes: onto what is there, or the
+/// ground.
+fn place_at(view: &View, pointer: Vec2) -> Place {
+    if view.is_solid() {
+        let ray = view.ray(pointer);
+        let ground = || ray.ground(0.0, view.camera.distance);
+        let on = pick::surface(view.doc, view.stage, &ray, |_| true).map(|(at, _)| at);
+        Place::Solid(on.unwrap_or_else(ground))
+    } else {
+        Place::Flat(view.world_2d(pointer).round())
     }
 }
 

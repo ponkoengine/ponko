@@ -218,7 +218,7 @@ pub fn put_on(
     // A ground without layers is white: its slopes would hardly show.
     scene.post.exposure = if kind == AssetKind::Terrain { -1.2 } else { 0.0 };
     let show = |doc: &mut Document, entity: Entity| {
-        doc.edit("Show", |tx| tx.spawn(entity, None));
+        doc.edit("Show", |tx| tx.spawn(entity));
     };
     match kind {
         AssetKind::Tilemap => {

@@ -9,9 +9,10 @@ use eframe::egui::{
 use crate::document;
 use crate::editor::{Editor, Request};
 use crate::project::AssetKind;
+use crate::stage::Place;
 use crate::theme::{self, size, space};
 use crate::view::Kind;
-use crate::{about, commands, entities, files, level_view, panels, schema};
+use crate::{about, commands, entities, files, panels, schema};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Of {
@@ -30,6 +31,8 @@ pub struct Palette {
     moved: bool,
     /// The rows, and what they were found for: many files take a while.
     rows: Option<(String, u64, Vec<Row>)>,
+    /// Where what is added goes, if not to the middle of the view.
+    place: Option<Place>,
 }
 
 impl Palette {
@@ -40,6 +43,7 @@ impl Palette {
             at: 0,
             moved: false,
             rows: None,
+            place: None,
         }
     }
 
@@ -64,6 +68,12 @@ impl Palette {
     /// Components to add to the selected entities.
     pub const fn components() -> Self {
         Self::of(Of::Components)
+    }
+
+    /// Has what is added go to `place`.
+    pub fn at(mut self, place: Option<Place>) -> Self {
+        self.place = place;
+        self
     }
 
     /// Types `text`, for pictures of it.
@@ -397,10 +407,11 @@ pub fn ui(ctx: &egui::Context, editor: &mut Editor) {
     });
     if !close {
         palette.rows = Some((found_for, revision, rows));
-        editor.palette = Some(palette);
     }
     if let Some(run) = run {
-        go(editor, run);
+        go(editor, run, palette.place);
+    } else if !close {
+        editor.palette = Some(palette);
     }
 }
 
@@ -457,20 +468,16 @@ fn show_row(ui: &mut Ui, row: &Row, on: bool) -> egui::Response {
     response
 }
 
-fn go(editor: &mut Editor, run: Do) {
+fn go(editor: &mut Editor, run: Do, place: Option<Place>) {
     match run {
         Do::Command(id) => editor.request(Request::Command(id)),
         Do::Open(name) => editor.request(Request::Open(name)),
         Do::Code(file) => files::open_outside(editor, &file),
         Do::Panel(id) => editor.request(Request::Panel(id)),
         Do::Add(name) => {
-            if let (Some(level), catalog) = editor.level_and_catalog()
-                && let Some(preset) = entities::presets(level.camera.kind)
-                    .into_iter()
-                    .find(|p| p.name == name)
-            {
-                let place = level_view::middle(level);
-                entities::add_preset(level, catalog, preset, place);
+            let presets = editor.level().map(|level| entities::presets(level.camera.kind));
+            if let Some(preset) = presets.into_iter().flatten().find(|p| p.name == name) {
+                entities::add_from_menu(editor, preset, place);
             }
         }
         Do::AddComponent(name) => add_component(editor, &name),

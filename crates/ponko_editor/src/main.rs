@@ -3,6 +3,7 @@
 
 mod about;
 mod app;
+mod arrange;
 mod code;
 mod commands;
 mod dock;
@@ -12,6 +13,8 @@ mod editors;
 mod entities;
 mod fields;
 mod files;
+mod find;
+mod folders;
 mod icons;
 mod import;
 mod index;

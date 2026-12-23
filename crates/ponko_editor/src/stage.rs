@@ -582,6 +582,27 @@ impl Stage {
         self.missing.iter().map(|(id, name)| (*id, name.as_str()))
     }
 
+    /// The missing image or model of `id`.
+    pub fn missing_of(&self, id: Id) -> Option<&str> {
+        self.missing.get(&id).map(String::as_str)
+    }
+
+    /// Whether something about `id` doesn't work.
+    pub fn trouble(&self, id: Id) -> bool {
+        let first = (id, String::new());
+        self.missing.contains_key(&id)
+            || self
+                .problems
+                .range(first..)
+                .next()
+                .is_some_and(|((of, _), _)| *of == id)
+    }
+
+    /// How many problems there are.
+    pub fn troubles(&self) -> usize {
+        self.missing.len() + self.problems.len()
+    }
+
     /// Which pixels of image `name` can be seen; reads it first, so `None`
     /// for a while.
     fn picture(&mut self, name: &str) -> Option<Arc<Picture>> {

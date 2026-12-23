@@ -12,6 +12,7 @@ use eframe::egui;
 use serde_json::Value;
 
 use crate::document::Id;
+use crate::folders::Item;
 use crate::import::{Import, Target};
 use crate::level::Level;
 use crate::log::{Level as Weight, Log};
@@ -62,6 +63,15 @@ pub enum Leaving {
     Window,
 }
 
+/// What the hierarchy has the keys for, while the pointer is over it.
+#[derive(Debug, Default)]
+pub struct Listing {
+    /// Letters jump to a name.
+    pub letters: bool,
+    /// The entities found by its search.
+    pub found: Option<Vec<Id>>,
+}
+
 /// A short message in the corner.
 pub struct Toast {
     pub weight: Weight,
@@ -105,8 +115,9 @@ pub struct Editor {
     pub opens_programs: bool,
     /// Asked for in a bar across the window.
     pub leaving: Option<Leaving>,
-    /// The entity whose name is being edited in the hierarchy.
-    pub renaming: Option<Id>,
+    /// The entity or folder whose name is being edited in the hierarchy.
+    pub renaming: Option<Item>,
+    pub listing: Listing,
     /// The last entities copied, and text the system just pasted.
     pub copied: Option<String>,
     pub paste_text: Option<String>,
@@ -152,6 +163,7 @@ impl Editor {
             opens_programs: true,
             leaving: None,
             renaming: None,
+            listing: Listing::default(),
             copied: None,
             paste_text: None,
             tool: "move",
@@ -225,6 +237,12 @@ impl Editor {
         let name = self.active.as_deref();
         let level = self.levels.iter_mut().find(|l| Some(l.name.as_str()) == name);
         (level, &self.catalog)
+    }
+
+    pub fn level_and_project(&mut self) -> (Option<&mut Level>, Option<&Project>) {
+        let name = self.active.as_deref();
+        let level = self.levels.iter_mut().find(|l| Some(l.name.as_str()) == name);
+        (level, self.project.as_ref())
     }
 
     pub fn level_is_active(&self, name: &str) -> bool {
@@ -645,7 +663,7 @@ mod tests {
     fn change(editor: &mut Editor) {
         let level = editor.level_mut().unwrap();
         let entity = Entity::new(serde_json::json!({ "Crab": 1 }));
-        level.doc.edit("Add", |tx| tx.spawn(entity, None));
+        level.doc.edit("Add", |tx| tx.spawn(entity));
     }
 
     #[test]

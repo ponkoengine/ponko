@@ -7,10 +7,13 @@ use std::path::{Path, PathBuf};
 use ponko::prelude::*;
 
 use crate::document::{Document, Id};
+use crate::folders::{FolderId, Item};
 use crate::marks::Marks;
+use crate::placing;
+use crate::project::Project;
 use crate::recovery::{self, Offer};
 use crate::settings::{self, LevelView};
-use crate::stage::{Gpu, Stage};
+use crate::stage::{Gpu, Place, Stage};
 use crate::tools::motion::Motion;
 use crate::view::{Camera, Kind};
 
@@ -20,6 +23,8 @@ use crate::view::{Camera, Kind};
 pub struct Selection {
     list: Vec<Id>,
     set: HashSet<Id>,
+    /// The folder whose contents these are, picked by its row.
+    folder: Option<FolderId>,
 }
 
 impl Selection {
@@ -46,6 +51,17 @@ impl Selection {
     pub fn clear(&mut self) {
         self.list.clear();
         self.set.clear();
+        self.folder = None;
+    }
+
+    /// Selects `folder` with the entities in it, `ids`.
+    pub fn set_folder(&mut self, folder: FolderId, ids: impl IntoIterator<Item = Id>) {
+        self.set(ids);
+        self.folder = Some(folder);
+    }
+
+    pub fn folder(&self) -> Option<FolderId> {
+        self.folder
     }
 
     pub fn set(&mut self, ids: impl IntoIterator<Item = Id>) {
@@ -55,6 +71,7 @@ impl Selection {
 
     /// Adds `ids`; the last of them becomes the primary.
     pub fn add(&mut self, ids: impl IntoIterator<Item = Id>) {
+        self.folder = None;
         for id in ids {
             if !self.set.insert(id) {
                 self.list.retain(|&other| other != id);
@@ -64,6 +81,7 @@ impl Selection {
     }
 
     pub fn toggle(&mut self, id: Id) {
+        self.folder = None;
         if self.set.remove(&id) {
             self.list.retain(|&other| other != id);
         } else {
@@ -128,11 +146,15 @@ pub struct Level {
     /// is part of the level: see [`LevelView`].
     pub hidden: HashSet<Id>,
     pub locked: HashSet<Id>,
+    /// Rows of the hierarchy whose contents aren't listed.
+    pub closed: HashSet<Item>,
     pub marks: Marks,
     /// What the pointer is over.
     pub hover: Option<Id>,
     /// What is under the pointer, back to front, listed in a menu.
     pub listed: Vec<Id>,
+    /// Where the right button was clicked in the view: new things go there.
+    pub clicked: Option<Place>,
     /// What was selected before the copies that are dragged now were made.
     pub copied: Option<Vec<Id>>,
     /// How far the last copies were dragged.
@@ -190,9 +212,11 @@ impl Level {
             selection: Selection::default(),
             hidden: HashSet::new(),
             locked: HashSet::new(),
+            closed: HashSet::new(),
             marks: Marks::default(),
             hover: None,
             listed: Vec::new(),
+            clicked: None,
             copied: None,
             again: None,
             caught: None,
@@ -377,6 +401,15 @@ impl Level {
         }
     }
 
+    /// A new entity showing file `name` of the project at a place.
+    ///
+    /// # Errors
+    /// Says why it can't be there.
+    pub fn entity_for(&mut self, project: &Project, name: &str, at: Place) -> Result<crate::document::Entity, String> {
+        let stage = self.stage.as_mut().ok_or("The level isn't there yet.")?;
+        placing::entity(stage, &self.camera, project, name, at)
+    }
+
     pub fn stage_now(&self) -> Option<&Stage> {
         self.stage.as_ref()
     }
@@ -387,6 +420,7 @@ impl Level {
             camera: (self.framing != Some(Framing::Start)).then_some(self.camera),
             hidden: self.hidden.iter().copied().collect(),
             locked: self.locked.iter().copied().collect(),
+            closed: self.closed.iter().copied().collect(),
         }
     }
 
@@ -397,6 +431,7 @@ impl Level {
             there.collect()
         };
         (self.hidden, self.locked) = (there(&view.hidden), there(&view.locked));
+        self.closed = view.closed.iter().copied().collect();
         if let Some(camera) = view.camera {
             self.camera = camera;
             self.framing = None;
@@ -419,6 +454,21 @@ impl Level {
             }
         }
         self.doc.touch(&ids);
+    }
+
+    /// Shows only `ids` with what is under them; everything, if that is so
+    /// already.
+    pub fn show_only(&mut self, ids: &[Id]) {
+        let shown: HashSet<Id> = self.with_descendants(ids).into_iter().collect();
+        let others = self.doc.ids().iter().copied().filter(|id| !shown.contains(id));
+        let others: HashSet<Id> = others.collect();
+        if self.hidden == others {
+            self.show_everything();
+        } else {
+            let changed: Vec<Id> = self.hidden.symmetric_difference(&others).copied().collect();
+            self.hidden = others;
+            self.doc.touch(&changed);
+        }
     }
 
     pub fn show_everything(&mut self) {
@@ -623,7 +673,7 @@ mod tests {
     fn file(name: &str) -> PathBuf {
         let path = settings::folder().unwrap().join(name).join("main.json");
         let mut doc = Document::new();
-        doc.edit("Add", |tx| tx.spawn(crab(1), None));
+        doc.edit("Add", |tx| tx.spawn(crab(1)));
         settings::write_file(&path, &doc.text()).unwrap();
         path
     }
@@ -633,7 +683,7 @@ mod tests {
     }
 
     fn add(level: &mut Level, at: u32) -> Id {
-        level.doc.edit("Add", |tx| tx.spawn(crab(at), None))
+        level.doc.edit("Add", |tx| tx.spawn(crab(at)))
     }
 
     #[test]
