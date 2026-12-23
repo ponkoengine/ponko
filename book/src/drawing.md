@@ -179,9 +179,10 @@ the engine stores sprites in a Rust layout. `d2::Transform` can.
 ### Built-in shapes
 
 Before you have art, load a shape the engine makes itself, by name like
-any file: `shape:square`, `shape:circle` and `shape:triangle`
+any file: `shape:square`, `shape:circle`, `shape:triangle` and `shape:glow`
 (`ponko::assets::BUILT_IN_TEXTURES`), white and 128 pixels a side, for the
-sprite's color and scale to change. With the `3d` feature,
+sprite's color and scale to change. `shape:glow` is a round dot that fades out
+towards its edge, for [particles](#particles). With the `3d` feature,
 `ctx.gfx.load_mesh` reads `shape:cube`, `shape:sphere`, `shape:plane`,
 `shape:cylinder`, `shape:cone` and `shape:capsule` the same way. Saved
 scenes name them, so they load again without a file.
@@ -456,7 +457,8 @@ follows the mouse and confetti on click.
   (`Additive` for fire and sparks), and `material` a `SpriteMaterial`; each
   emitter is one batch.
 - **Images**: without `texture`, particles are white squares tinted by the
-  gradient. `with_sheet(columns, rows)` plays a sprite sheet's frames over
+  gradient. `ctx.gfx.load_texture("shape:glow")` is a soft round dot for fire,
+  smoke and dust. `with_sheet(columns, rows)` plays a sprite sheet's frames over
   each particle's life. `size` is the width; the height follows the image's
   (or frame's) shape.
 - **World or local**: in `ParticleSpace::World` (the default), a particle

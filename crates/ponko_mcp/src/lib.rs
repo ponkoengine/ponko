@@ -805,6 +805,7 @@ fn tools() -> Vec<Tool> {
                     "package": { "type": "string", "description": "Run `-p <package>`" },
                     "release": { "type": "boolean", "description": "Release build (default true; debug is 10-50x slower)" },
                     "headless": { "type": "boolean", "description": "Set HEADLESS=1, which the engine's examples read (default true)" },
+                    "offscreen": { "type": "boolean", "description": "Draw every frame without opening a window, so `screenshot` works on a headless game (needs a GPU; default false)" },
                     "paused": { "type": "boolean", "description": "Start with the simulation paused (default true)" },
                     "env": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Extra environment variables, e.g. {\"BOIDS\": \"100000\"}" },
                     "args": { "type": "array", "items": { "type": "string" }, "description": "Arguments passed to the game" },
@@ -831,7 +832,7 @@ fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "screenshot",
-            description: "Capture the next frame of a windowed game and return it as an image, to check what the game looks like. Headless games have no frames; launch with headless: false.",
+            description: "Capture the next frame of a game and return it as an image, to check what the game looks like. A headless game draws only when launched with offscreen: true; a paused one is drawn as it stands, without a tick.",
             writes: false,
             params: || {
                 json!({
@@ -1940,6 +1941,9 @@ impl Server {
             .env("PONKO_INPUT_INJECTION", "1");
         if flag("headless") {
             cmd.env("HEADLESS", "1");
+        }
+        if args["offscreen"].as_bool().unwrap_or(false) {
+            cmd.env("PONKO_OFFSCREEN", "1");
         }
         if let Some(env) = args["env"].as_object() {
             apply_launch_env(&mut cmd, env);

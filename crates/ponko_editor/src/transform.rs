@@ -153,16 +153,18 @@ const DEPTH: usize = 256;
 pub fn world_2d(doc: &Document, id: Id) -> Option<d2::Transform> {
     fn at(doc: &Document, id: Id, depth: usize) -> Option<d2::Transform> {
         let entity = doc.entity(id)?;
-        let own = read_2d(&*whole(doc, id, "Transform2D")?);
+        let own = whole(doc, id, "Transform2D").map(|own| read_2d(&own));
         let Some(link) = entity.get("Attached") else {
-            return Some(own);
+            return own;
         };
         let parent = link.get("to").and_then(Value::as_u64).filter(|_| depth < DEPTH);
         let Some(parent) = parent.and_then(|parent| at(doc, parent, depth + 1)) else {
-            return Some(own);
+            return own;
         };
-        Some(hang_2d(&parent, link, &own))
+        // One without a transform hands on where it would be.
+        Some(hang_2d(&parent, link, &own.unwrap_or_default()))
     }
+    whole(doc, id, "Transform2D")?;
     at(doc, id, 0)
 }
 
@@ -170,16 +172,18 @@ pub fn world_2d(doc: &Document, id: Id) -> Option<d2::Transform> {
 pub fn world_3d(doc: &Document, id: Id) -> Option<d3::Transform> {
     fn at(doc: &Document, id: Id, depth: usize) -> Option<d3::Transform> {
         let entity = doc.entity(id)?;
-        let own = read_3d(&*whole(doc, id, "Transform3D")?);
+        let own = whole(doc, id, "Transform3D").map(|own| read_3d(&own));
         let Some(link) = entity.get("Attached3D") else {
-            return Some(own);
+            return own;
         };
         let parent = link.get("to").and_then(Value::as_u64).filter(|_| depth < DEPTH);
         let Some(parent) = parent.and_then(|parent| at(doc, parent, depth + 1)) else {
-            return Some(own);
+            return own;
         };
+        // One without a transform hands on where it would be.
         Some(hang_3d(&parent, link))
     }
+    whole(doc, id, "Transform3D")?;
     at(doc, id, 0)
 }
 

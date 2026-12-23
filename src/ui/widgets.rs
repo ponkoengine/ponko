@@ -713,6 +713,8 @@ impl Ui {
 
     /// Add a progress bar filled to its value, from 0 to 1 (set it with
     /// [`Ui::set_value`] or the builder's `.value(..)`). It takes no input.
+    /// The fill has the theme's accent color, or the bar's own
+    /// ([`accent`](super::UiBuilder::accent)).
     /// ```
     /// use ponko::ui::{Ui, UiLayout};
     /// let mut ui = Ui::default();
