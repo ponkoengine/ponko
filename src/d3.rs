@@ -98,6 +98,8 @@ pub use crate::three::Trail3D as Trail;
 #[doc(inline)]
 pub use crate::three::Transform3D as Transform;
 #[doc(inline)]
+pub use crate::three::flat_distance;
+#[doc(inline)]
 pub use crate::three::{
     GltfAnimation, GltfNode, GltfOptions, GltfRoot, GltfScene, GltfSceneNode, NodeBody, NodeCollider, NodeProperties,
     SpawnPoint, gltf_properties_schema,

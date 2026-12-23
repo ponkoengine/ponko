@@ -9211,6 +9211,16 @@ struct PonkoTransform3D ponko_transform3d_at(struct PonkoVec3 position);
 struct PonkoTransform3D ponko_transform3d_looking_at(struct PonkoTransform3D t,
                                                      struct PonkoVec3 target);
 
+struct PonkoVec3 ponko_transform3d_model_forward(struct PonkoTransform3D t);
+
+struct PonkoTransform3D ponko_transform3d_face(struct PonkoTransform3D t, struct PonkoVec3 target);
+
+struct PonkoTransform3D ponko_transform3d_turn_towards(struct PonkoTransform3D t,
+                                                       struct PonkoVec3 direction,
+                                                       float max_radians);
+
+struct PonkoVec3 ponko_walk_direction(float yaw, struct PonkoVec2 axis);
+
 struct PonkoVec3 ponko_transform3d_forward(struct PonkoTransform3D t);
 
 struct PonkoModel ponko_model(struct PonkoMesh mesh);
