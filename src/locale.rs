@@ -794,6 +794,30 @@ impl StringTable {
     /// Writes `value` with the table's separators and digits: `decimals`
     /// digits after the point, or `None` for as few as show it exactly.
     fn write_number(&self, out: &mut String, value: f64, decimals: Option<usize>) {
+        self.numerals().write_number(out, value, decimals);
+    }
+
+    fn numerals(&self) -> Numerals<'_> {
+        Numerals {
+            decimal: &self.decimal,
+            group: &self.group,
+            digits: self.digits,
+        }
+    }
+}
+
+/// How numbers are written: the separators and digits of a table or of a
+/// [`NumberStyle`].
+#[derive(Clone, Copy)]
+struct Numerals<'a> {
+    decimal: &'a str,
+    group: &'a str,
+    digits: Option<[char; 10]>,
+}
+
+impl Numerals<'_> {
+    /// As [`StringTable::write_number`].
+    fn write_number(self, out: &mut String, value: f64, decimals: Option<usize>) {
         match decimals {
             Some(d) => self.localize_digits(out, format_args!("{value:.d$}")),
             None => self.localize_digits(out, format_args!("{value}")),
@@ -805,11 +829,11 @@ impl StringTable {
     /// twice, once to measure its whole part and once to write it, so no
     /// text is kept in between: filling a number allocates nothing beyond
     /// `out`'s growth.
-    fn localize_digits(&self, out: &mut String, plain: std::fmt::Arguments<'_>) {
+    fn localize_digits(self, out: &mut String, plain: std::fmt::Arguments<'_>) {
         let mut shape = NumberShape::default();
         let _ = shape.write_fmt(plain);
         let _ = Localized {
-            table: self,
+            numerals: self,
             out,
             shape,
             at: 0,
@@ -862,9 +886,9 @@ impl std::fmt::Write for NumberShape {
     }
 }
 
-/// Writes a number into `out` as `table` writes numbers, as it is formatted.
+/// Writes a number into `out` as `numerals` say, as it is formatted.
 struct Localized<'a> {
-    table: &'a StringTable,
+    numerals: Numerals<'a>,
     out: &'a mut String,
     shape: NumberShape,
     /// Characters of the whole part written so far.
@@ -875,7 +899,7 @@ struct Localized<'a> {
 
 impl std::fmt::Write for Localized<'_> {
     fn write_str(&mut self, s: &str) -> std::fmt::Result {
-        let table = self.table;
+        let table = self.numerals;
         let digit = |c: char| match (table.digits, c.to_digit(10)) {
             (Some(d), Some(n)) => d[n as usize],
             _ => c,
@@ -890,13 +914,13 @@ impl std::fmt::Write for Localized<'_> {
                 continue;
             }
             if c == '.' {
-                self.out.push_str(&table.decimal);
+                self.out.push_str(table.decimal);
                 self.fraction = true;
                 continue;
             }
             let n = self.shape.whole;
             if self.at > 0 && !table.group.is_empty() && (n - self.at).is_multiple_of(3) && self.shape.digits {
-                self.out.push_str(&table.group);
+                self.out.push_str(table.group);
             }
             self.out.push(digit(c));
             self.at += c.len_utf8();
@@ -971,6 +995,18 @@ impl NumberStyle {
             plain.remove(0);
         }
         localize_digits(out, plain, (&self.decimal, &self.group, self.digits));
+    }
+
+    /// Writes `template`, a text that is in no table, to `out` with its
+    /// placeholders filled from `args`, as [`Strings::format`] fills one.
+    pub(crate) fn fill<'a>(&self, template: &str, args: impl Fn(&str) -> Option<&'a Arg>, out: &mut String) {
+        let numerals = Numerals {
+            decimal: &self.decimal,
+            group: &self.group,
+            digits: self.digits,
+        };
+        out.clear();
+        fill(template, args, numerals, out);
     }
 }
 
@@ -1443,13 +1479,31 @@ impl Strings {
             None => PluralCategory::Other,
         };
         let template = entry.form(form);
+        let find = |name: &str| args.iter().find(|(n, _)| *n == name).map(|(_, arg)| arg);
         if self.pseudo {
             let mut accented = String::new();
             pseudo(template, &mut accented);
-            fill(&accented, args, numbers, out);
+            fill(&accented, find, numbers.numerals(), out);
         } else {
-            fill(template, args, numbers, out);
+            fill(template, find, numbers.numerals(), out);
         }
+    }
+
+    /// Whether `key`'s text in the current language has a place for `arg`.
+    pub(crate) fn uses(&self, key: &str, arg: &str) -> bool {
+        let Some((_, entry)) = self.lookup(key) else {
+            return false;
+        };
+        let mut names = Vec::new();
+        match entry {
+            Entry::Text(text) => placeholders(text, &mut names),
+            Entry::Plural(forms) => {
+                // The count picks the form, shown or not.
+                names.push("count");
+                forms.iter().for_each(|(_, text)| placeholders(text, &mut names));
+            }
+        }
+        names.contains(&arg)
     }
 
     /// Writes `value` as the current language writes numbers: its decimal
@@ -1579,7 +1633,7 @@ impl Strings {
 }
 
 /// Collects the placeholder names in `text` (`{name}` and `{name:2}`).
-fn placeholders<'a>(text: &'a str, out: &mut Vec<&'a str>) {
+pub(crate) fn placeholders<'a>(text: &'a str, out: &mut Vec<&'a str>) {
     let mut rest = text;
     while let Some(open) = rest.find('{') {
         let after = &rest[open + 1..];
@@ -1595,7 +1649,7 @@ fn placeholders<'a>(text: &'a str, out: &mut Vec<&'a str>) {
 }
 
 /// Writes `template` to `out` with its placeholders filled from `args`.
-fn fill(template: &str, args: &[(&str, Arg)], numbers: &StringTable, out: &mut String) {
+fn fill<'a>(template: &str, args: impl Fn(&str) -> Option<&'a Arg>, numbers: Numerals<'_>, out: &mut String) {
     let mut rest = template;
     while let Some(at) = rest.find(['{', '}']) {
         out.push_str(&rest[..at]);
@@ -1626,13 +1680,13 @@ fn fill(template: &str, args: &[(&str, Arg)], numbers: &StringTable, out: &mut S
             ),
             None => (inner, None),
         };
-        match args.iter().find(|(n, _)| *n == name) {
-            Some((_, Arg::Text(t))) => out.push_str(t),
-            Some((_, Arg::Int(n))) => match decimals {
+        match args(name) {
+            Some(Arg::Text(t)) => out.push_str(t),
+            Some(Arg::Int(n)) => match decimals {
                 Some(_) => numbers.write_number(out, *n as f64, decimals),
                 None => numbers.localize_digits(out, format_args!("{n}")),
             },
-            Some((_, Arg::Number(n))) => numbers.write_number(out, *n, decimals),
+            Some(Arg::Number(n)) => numbers.write_number(out, *n, decimals),
             None => {
                 out.push('{');
                 out.push_str(inner);

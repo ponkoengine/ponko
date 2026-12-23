@@ -1707,6 +1707,7 @@ pub fn component_list(world: &World) -> Value {
         "files": [
             schema_item(crate::material_file::FORMAT, None, material),
             schema_item(crate::look::FORMAT, None, look),
+            schema_item(crate::ui::FILE_FORMAT, Some(&crate::ui::file_schema()), None),
         ],
     });
     name_layers(world, list)

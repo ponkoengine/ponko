@@ -602,6 +602,7 @@ impl Ctx {
             debug: crate::debug::DebugDraw::default(),
             storage: crate::storage::Storage::default(),
         };
+        ctx.gfx.ui_files.lend(&mut ctx.ui);
         ctx.window.set_logical_size(window_size);
         // On-screen controls are placed for the window from the start.
         ctx.input.touch.view = (Rect::new(0.0, 0.0, window_size.x, window_size.y), 1.0);
@@ -1418,6 +1419,11 @@ impl Ctx {
                     self.assets.report_reload(name, Ok(()));
                     continue;
                 }
+                Asset::UiFile => {
+                    let applied = self.reload_ui_file(&name);
+                    self.assets.report_reload(name, applied);
+                    continue;
+                }
                 Asset::Mixer => {
                     let applied = assets::read_to_string(&file)
                         .and_then(|text| self.audio.apply_mixer_json(&text).map_err(|e| e.message().to_string()));
@@ -1490,6 +1496,7 @@ impl Ctx {
                         );
                         self.image_resized(&name, was, now);
                         resized.push(now);
+                        self.each_ui(|ui| ui.picture_resized(now));
                     }
                     self.assets.reloaded_textures.push(now);
                     self.assets.reloaded_files.push(name);

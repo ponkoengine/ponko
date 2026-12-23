@@ -178,6 +178,8 @@ pub struct Graphics {
     pub(crate) asset_sources: assets::SharedSources,
     /// Hot reload's watch list, shared the same way.
     pub(crate) watcher: crate::hot_reload::SharedWatcher,
+    /// The same two for the UIs, which can't hold them.
+    pub(crate) ui_files: crate::ui::UiFilesHome,
     /// Textures loaded from files, by where they came from.
     pub(crate) loaded_textures: AssetCache<Texture>,
     /// The textures of level tilesets with a margin or spacing, by the
@@ -1600,6 +1602,7 @@ impl Graphics {
             default_filter: TextureFilter::default(),
             nearest: Default::default(),
             asset_ledger: Default::default(),
+            ui_files: crate::ui::UiFilesHome::new(asset_sources.clone(), watcher.clone()),
             asset_sources,
             watcher,
             loaded_textures: AssetCache::default(),

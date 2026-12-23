@@ -108,9 +108,31 @@ impl Ctx {
         self.update_ui_panels();
     }
 
+    /// The screen's UI, and those of the panels in the world.
+    pub(crate) fn each_ui(&mut self, mut f: impl FnMut(&mut Ui)) {
+        f(&mut self.ui);
+        #[cfg(feature = "3d")]
+        self.world
+            .query::<&mut super::panel3d::UiPanel3D>()
+            .for_each(|panel| f(&mut panel.ui));
+    }
+
+    /// Reads a UI file that changed again, for every screen made from it.
+    pub(crate) fn reload_ui_file(&mut self, name: &str) -> Result<(), String> {
+        let mut read = Ok(());
+        self.each_ui(|ui| {
+            if let Err(why) = ui.reload_file(name) {
+                read = Err(why);
+            }
+        });
+        read
+    }
+
     /// Keyed UI text follows the string tables (`Ui::localize`): the fonts
     /// tables name are loaded first, falling back to the built-in font.
+    /// What open UI files name is loaded, too.
     pub(crate) fn localize_ui(&mut self) {
+        super::load_ui_files(&mut self.gfx, &mut self.ui);
         let Some(strings) = self.world.get_resource_mut::<crate::locale::Strings>() else {
             return;
         };

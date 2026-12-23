@@ -1,0 +1,436 @@
+//! Menus and HUDs from files (`"format": "ponko-ui"`): opened by one line,
+//! driven by names, changed while they are open.
+
+mod common;
+
+use std::path::PathBuf;
+
+use ponko::locale::Strings;
+use ponko::prelude::*;
+use ponko::ui::{ScreenMode, Ui, UiFile, UiId, UiInput};
+
+const VIEW: Vec2 = Vec2::new(800.0, 600.0);
+
+/// A folder of its own for the files of one test.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(test: &str) -> Self {
+        let folder = std::env::temp_dir().join(format!("ponko-ui-files-{test}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        Self(folder)
+    }
+
+    /// Writes a file with this `root` and gives its name.
+    fn write(&self, name: &str, root: &str) -> String {
+        let path = self.0.join(name);
+        std::fs::write(&path, file(root)).unwrap();
+        path.to_str().unwrap().to_owned()
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.0.join(name)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn file(root: &str) -> String {
+    format!("{{ \"format\": \"ponko-ui\", \"version\": 1,\n\"root\": {root} }}")
+}
+
+fn frame(ui: &mut Ui, input: UiInput) {
+    ui.frame(VIEW, &input);
+}
+
+fn still(ui: &mut Ui) {
+    frame(ui, UiInput::default());
+}
+
+fn click(ui: &mut Ui, id: UiId) {
+    ui.layout(VIEW);
+    let pointer = ui.rect(id).unwrap().center();
+    let input = |pressed, released| UiInput {
+        pointer,
+        pressed,
+        held: pressed,
+        released,
+        ..Default::default()
+    };
+    frame(ui, input(true, false));
+    frame(ui, input(false, true));
+}
+
+const SHOP: &str = r##"{ "kind": "panel", "children": [
+  { "kind": "title", "text": "Shop" },
+  { "kind": "label", "name": "purse", "text": "{coins} coins" },
+  { "kind": "progress", "name": "bar", "value": "{full}" },
+  { "kind": "button", "name": "buy", "text": "Buy", "action": "buy", "enabled": "{can_buy}" },
+  { "kind": "label", "name": "warning", "text": "Too little", "shown": "{poor}" },
+  { "kind": "button", "name": "leave", "text": "Leave", "closes_screen": true }
+] }"##;
+
+#[test]
+fn a_menu_is_opened_by_one_line_and_driven_by_names() {
+    let folder = Folder::new("menu");
+    let path = folder.write("shop.json", SHOP);
+    let mut ui = Ui::default();
+    let shop = ui.open(&path, ScreenMode::Modal);
+    assert_eq!(ui.file_problems(&path), [""; 0]);
+    assert_eq!(ui.top_screen(), Some(shop));
+    let of = |ui: &mut Ui, name| ui.find_in(shop, name).unwrap();
+    let (purse, buy, warning, bar) = (
+        of(&mut ui, "purse"),
+        of(&mut ui, "buy"),
+        of(&mut ui, "warning"),
+        of(&mut ui, "bar"),
+    );
+    ui.set(shop, "coins", 12);
+    ui.set(shop, "full", 0.25);
+    ui.set(shop, "poor", true);
+    still(&mut ui);
+    assert_eq!(ui.text(purse), Some("12 coins"));
+    assert_eq!(ui.value(bar), Some(0.25));
+    assert!(ui.is_shown(warning));
+    // One that can't be used isn't.
+    click(&mut ui, buy);
+    assert!(!ui.action(shop, "buy"));
+    ui.set(shop, "can_buy", true);
+    ui.set(shop, "poor", false);
+    click(&mut ui, buy);
+    assert!(ui.action(shop, "buy"));
+    assert!(!ui.is_shown(warning));
+    // It is in the middle of the window.
+    let r = ui.rect(shop).unwrap();
+    assert!((r.center() - VIEW * 0.5).length() < 1.0, "{r:?}");
+    // By name, for tools.
+    assert_eq!(ui.find("buy"), Some(buy));
+}
+
+#[test]
+fn it_is_used_with_the_keyboard_and_closes_as_any_screen() {
+    let folder = Folder::new("keys");
+    let path = folder.write("shop.json", SHOP);
+    let mut ui = Ui::default();
+    let shop = ui.open(&path, ScreenMode::Modal);
+    ui.set(shop, "can_buy", true);
+    still(&mut ui);
+    assert_eq!(ui.focus(), ui.find_in(shop, "buy"), "the first that can be used");
+    frame(
+        &mut ui,
+        UiInput {
+            activate: true,
+            ..Default::default()
+        },
+    );
+    assert!(ui.action(shop, "buy"));
+    let leave = ui.find_in(shop, "leave").unwrap();
+    click(&mut ui, leave);
+    assert_eq!(ui.top_screen(), None);
+    // The systems that read it still can; then it is gone, and driving it on
+    // does nothing.
+    assert!(ui.widget(shop).is_some());
+    for _ in 0..40 {
+        still(&mut ui);
+    }
+    assert!(ui.widget(shop).is_none());
+    ui.set(shop, "coins", 5);
+    assert!(!ui.action(shop, "buy"));
+    // Again, by Escape.
+    let shop = ui.open(&path, ScreenMode::Modal);
+    still(&mut ui);
+    frame(
+        &mut ui,
+        UiInput {
+            cancel: true,
+            ..Default::default()
+        },
+    );
+    assert!(!ui.is_screen(shop));
+}
+
+#[test]
+fn two_copies_of_a_file_have_their_own_names_and_values() {
+    let folder = Folder::new("copies");
+    let path = folder.write("shop.json", SHOP);
+    let mut ui = Ui::default();
+    let desk = ui.root().id();
+    let (a, b) = (ui.add_file(desk, &path), ui.add_file(desk, &path));
+    ui.push_modeless(desk);
+    ui.set(a, "coins", 1);
+    ui.set(b, "coins", 2);
+    ui.set(b, "can_buy", true);
+    still(&mut ui);
+    let purses = [a, b].map(|s| ui.find_in(s, "purse").unwrap());
+    assert_eq!(purses.map(|p| ui.text(p).unwrap().to_owned()), ["1 coins", "2 coins"]);
+    let buy = ui.find_in(b, "buy").unwrap();
+    click(&mut ui, buy);
+    assert_eq!((ui.action(a, "buy"), ui.action(b, "buy")), (false, true));
+}
+
+#[test]
+fn a_hud_shows_values_and_takes_no_input() {
+    let folder = Folder::new("hud");
+    let path = folder.write(
+        "hud.json",
+        r#"{ "kind": "column", "children": [
+            { "kind": "label", "name": "score", "text": "{score}" },
+            { "kind": "label", "name": "time", "text": "{seconds:1} s", "layout": { "pin": "bottom_right" } } ] }"#,
+    );
+    let mut ui = Ui::default();
+    let hud = ui.open_hud(&path);
+    ui.set(hud, "seconds", 3.14159);
+    ui.set(hud, "score", "9 {not a value}");
+    still(&mut ui);
+    let [score, time] = ["score", "time"].map(|n| ui.find_in(hud, n).unwrap());
+    assert_eq!(ui.text(score), Some("9 {not a value}"));
+    assert_eq!(ui.text(time), Some("3.1 s"));
+    assert!(ui.is_hud(hud) && !ui.wants_keyboard());
+    let corner = ui.rect(time).unwrap().max;
+    assert!(corner.x > 750.0 && corner.y > 550.0, "{corner}");
+    ui.close(hud);
+    assert!(!ui.is_hud(hud));
+}
+
+/// What is wrong is said with its line, and the rest is there.
+#[test]
+fn a_mistake_is_told_and_the_rest_is_shown() {
+    let folder = Folder::new("mistakes");
+    let path = folder.write(
+        "menu.json",
+        r##"{ "kind": "panel", "children": [
+            { "kind": "buton", "text": "Play" },
+            { "kind": "button", "name": "quit", "text": "Quit", "colour": "#fff" },
+            { "kind": "label", "width": 30, "text": "Hi", "text_size": "big" },
+            { "kind": "button", "name": "quit", "text": "Again", "layout": { "align_self": "middle" } }
+        ] }"##,
+    );
+    let mut ui = Ui::default();
+    let menu = ui.open(&path, ScreenMode::Modal);
+    let problems = ui.file_problems(&path).join("\n");
+    for expected in [
+        "line 3: root > child 1: there is no kind \"buton\"; did you mean \"button\"?",
+        "line 4: root > quit: a \"button\" has no key \"colour\"; did you mean \"color\"?",
+        "line 5: root > child 3: a \"label\" has no key \"width\"; it belongs in \"layout\"",
+        "line 5: root > child 3: \"text_size\" is \"big\", but takes a number from 0 on",
+        "line 6: root > quit: another node is named \"quit\" already",
+        "line 6: root > quit > layout: \"align_self\" is \"middle\", but takes one of start, center, end, stretch",
+    ] {
+        assert!(problems.contains(expected), "{expected}\nis not in\n{problems}");
+    }
+    still(&mut ui);
+    let quit = ui.find_in(menu, "quit").unwrap();
+    assert_eq!(ui.text(quit), Some("Quit"));
+}
+
+#[test]
+fn a_missing_file_is_a_box_that_says_so() {
+    let folder = Folder::new("missing");
+    let path = folder.path("nothing.json").to_str().unwrap().to_owned();
+    let mut ui = Ui::default();
+    let menu = ui.open(&path, ScreenMode::Modal);
+    still(&mut ui);
+    assert!(ui.is_shown(menu) && ui.file_problems(&path).len() == 1);
+    assert!(ui.rect(menu).unwrap().size().min_element() > 40.0);
+    // It closes as the menu would.
+    frame(
+        &mut ui,
+        UiInput {
+            cancel: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(ui.top_screen(), None);
+}
+
+#[test]
+fn what_is_loaded_and_saved_is_the_same_file() {
+    let text = file(SHOP);
+    let mut shop = UiFile::parse(&text).unwrap();
+    assert_eq!(shop.to_text(), text);
+    let names = shop.names();
+    assert_eq!(names.values, ["coins", "full", "can_buy", "poor"]);
+    assert_eq!(names.actions, ["buy"]);
+    // One change is one place in the text.
+    shop.json_mut()["root"]["children"][1]["text"] = "{coins} gold".into();
+    assert_eq!(shop.to_text(), text.replace("{coins} coins", "{coins} gold"));
+    // An unknown key of a later version is kept.
+    let later = text.replace("\"text\": \"Shop\"", "\"text\": \"Shop\", \"glow\": 3");
+    let file = UiFile::parse(&later).unwrap();
+    assert_eq!((file.to_text() == later, file.problems().len()), (true, 1));
+}
+
+/// Texts by their names in the string tables take the same values.
+#[test]
+fn texts_of_the_string_tables_take_the_values() {
+    let folder = Folder::new("keys-of-tables");
+    let path = folder.write(
+        "shop.json",
+        r#"{ "kind": "panel", "children": [
+            { "kind": "label", "name": "purse", "text_key": "purse" },
+            { "kind": "dropdown", "name": "size", "item_keys": ["small", "big"], "selected": 1 } ] }"#,
+    );
+    let mut strings = Strings::new("en");
+    strings
+        .add_json("en", r#"{ "purse": "{coins} coins", "small": "Small", "big": "Big" }"#)
+        .unwrap();
+    strings
+        .add_json("de", r#"{ "purse": "{coins} Taler", "small": "Klein", "big": "Groß" }"#)
+        .unwrap();
+    let mut ui = Ui::default();
+    let shop = ui.open(&path, ScreenMode::Modal);
+    ui.set(shop, "coins", 3);
+    ui.localize(&strings);
+    let [purse, size] = ["purse", "size"].map(|n| ui.find_in(shop, n).unwrap());
+    assert_eq!(ui.text(purse), Some("3 coins"));
+    assert_eq!(ui.selected(size), Some(1));
+    ui.set(shop, "coins", 4);
+    strings.set_language("de");
+    ui.localize(&strings);
+    assert_eq!(ui.text(purse), Some("4 Taler"));
+    assert_eq!(ui.items(size).unwrap(), ["Klein", "Groß"]);
+    assert_eq!(ui.selected(size), Some(1));
+}
+
+const FORM: &str = r#"{ "kind": "panel", "children": [
+  { "kind": "text_input", "name": "name", "text": "Ada" },
+  { "kind": "slider", "name": "volume", "value": 0.5 },
+  { "kind": "scroll", "name": "log", "layout": { "height": 60 }, "children": [
+    { "kind": "label", "text": "one", "layout": { "height": 100 } },
+    { "kind": "label", "text": "two", "layout": { "height": 100 } } ] },
+  { "kind": "button", "text": "Go" }
+] }"#;
+
+/// A saved file changes the open screen, which stays as the player had it.
+#[test]
+fn a_saved_file_changes_the_screen_and_keeps_what_the_player_did() {
+    let folder = Folder::new("reload");
+    let path = folder.write("form.json", FORM);
+    let on_disk = folder.path("form.json");
+    let mut form = None;
+    Game::new("ui files", 800, 600)
+        .hot_reload(true)
+        .headless_frame_duration(common::reload::FRAME)
+        .sim_system(move |ctx: &mut Ctx| {
+            let tick = ctx.time.sim_tick();
+            let ui = &mut ctx.ui;
+            if form.is_none() {
+                let screen = ui.open(&path, ScreenMode::Modal);
+                form = Some([
+                    screen,
+                    ui.find("name").unwrap(),
+                    ui.find("volume").unwrap(),
+                    ui.find("log").unwrap(),
+                ]);
+            }
+            let [screen, input, volume, log] = form.unwrap();
+            let now = |ui: &mut Ui| {
+                assert_eq!(ui.focus(), Some(input));
+                assert_eq!(ui.text(input), Some("Grace"));
+                assert_eq!(ui.value(volume), Some(0.9));
+                assert_eq!(ui.scroll(log), Some(vec2(0.0, 30.0)));
+            };
+            match tick {
+                2 => {
+                    ui.set_focus(input);
+                    ui.set_text(input, "Grace");
+                    ui.set_value(volume, 0.9);
+                    ui.set_scroll(log, vec2(0.0, 30.0));
+                    // A new title, the button renamed and moved up.
+                    let changed = FORM
+                        .replace(
+                            r#""children": [
+  { "kind": "text_input""#,
+                            r#""children": [
+  { "kind": "title", "name": "title", "text": "New" },
+  { "kind": "button", "text": "Go on" },
+  { "kind": "text_input""#,
+                        )
+                        .replace(",\n  { \"kind\": \"button\", \"text\": \"Go\" }", "");
+                    assert_ne!(changed, FORM);
+                    common::reload::rewrite(&on_disk, file(&changed));
+                }
+                4 => {
+                    assert!(ui.find_in(screen, "title").is_some(), "the new file is shown");
+                    now(ui);
+                    common::reload::rewrite(&on_disk, "{ \"format\": ");
+                }
+                6 => {
+                    assert_eq!(ui.file_problems(&path).len(), 1, "what is wrong is told");
+                    assert!(ui.find_in(screen, "title").is_some(), "and the screen stays");
+                    now(ui);
+                    common::reload::rewrite(&on_disk, file(FORM));
+                }
+                8 => {
+                    assert!(ui.find("title").is_none() && ui.file_problems(&path).is_empty());
+                    now(ui);
+                }
+                _ => {}
+            }
+        })
+        .run_headless(9);
+}
+
+#[test]
+fn every_kind_of_node_is_made_and_made_again() {
+    let folder = Folder::new("kinds");
+    let all = r##"{ "kind": "column", "children": [
+        { "kind": "row", "children": [ { "kind": "image", "name": "image", "texture": "{face}" }, { "kind": "spinner" } ] },
+        { "kind": "grid", "layout": { "columns": 3, "gap": 4 }, "children": [
+            { "kind": "toggle", "name": "toggle", "text": "On", "value": true },
+            { "kind": "number_field", "name": "number", "value": 7, "min": 0, "max": 9 },
+            { "kind": "key_binding", "layout": { "span": 2 } } ] },
+        { "kind": "tabs", "name": "tabs", "selected": 1, "children": [
+            { "kind": "tab", "text": "A", "children": [ { "kind": "chart", "chart": "bars" } ] },
+            { "kind": "tab", "text": "B", "children": [ { "kind": "table", "headers": ["Name", "Score"] } ] } ] },
+        { "kind": "radio_group", "name": "radios", "selected": 1, "children": [
+            { "kind": "radio", "text": "Easy" }, { "kind": "radio", "text": "Hard" } ] },
+        { "kind": "split", "value": 0.3, "layout": { "flow": "column" }, "children": [
+            { "kind": "list", "name": "list", "items": ["a", "b"] }, { "kind": "color_picker", "value": "#ff0000" } ] },
+        { "kind": "window", "name": "window", "text": "Map", "layout": { "width": 300, "height": 200 }, "children": [
+            { "kind": "color_button", "name": "colour", "value": "{tint}" } ] },
+        { "kind": "dropdown", "items": ["x", "y"] }
+    ] }"##;
+    let path = folder.write("all.json", all);
+    let on_disk = folder.path("all.json");
+    let (mut opened, mut face) = (None, None);
+    Game::new("ui files", 800, 600)
+        .hot_reload(true)
+        .headless_frame_duration(common::reload::FRAME)
+        .sim_system(move |ctx: &mut Ctx| {
+            let tick = ctx.time.sim_tick();
+            let face = *face.get_or_insert_with(|| ctx.gfx.create_texture(20, 30, &[255; 20 * 30 * 4]));
+            let ui = &mut ctx.ui;
+            let screen = *opened.get_or_insert_with(|| ui.open(&path, ScreenMode::Modal));
+            ui.set(screen, "face", face);
+            ui.set(screen, "tint", Color::GREEN);
+            assert_eq!(ui.file_problems(&path), [""; 0]);
+            match tick {
+                2 | 5 => {
+                    let mut of = |name| ui.find_in(screen, name).unwrap();
+                    let [tabs, radios, number, colour, image] =
+                        ["tabs", "radios", "number", "colour", "image"].map(&mut of);
+                    assert_eq!((ui.selected(tabs), ui.selected(radios)), (Some(1), Some(1)));
+                    assert_eq!(ui.number(number), Some(7.0));
+                    assert_eq!(ui.color(colour), Some(Color::GREEN));
+                    assert_eq!(ui.rect(image).unwrap().size(), vec2(20.0, 30.0));
+                    if tick == 2 {
+                        let changed = all
+                            .replace("\"A\"", "\"First\"")
+                            .replace("columns\": 3", "columns\": 2");
+                        common::reload::rewrite(&on_disk, file(&changed));
+                    } else {
+                        let first = ui.tab_button(tabs, 0).unwrap();
+                        assert_eq!(ui.text(first), Some("First"));
+                    }
+                }
+                _ => {}
+            }
+        })
+        .run_headless(6);
+}

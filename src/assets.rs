@@ -828,6 +828,16 @@ impl SharedSources {
         self.0.borrow().locate(name)
     }
 
+    /// Where asset `name` is on the disk, or would be if it were there;
+    /// `None` for one in a pack.
+    pub(crate) fn place_of(&self, name: &str) -> Option<PathBuf> {
+        match self.locate(name) {
+            Some(Origin::File(file)) => Some(file),
+            Some(_) => None,
+            None => write_path(&asset_roots(), name).ok(),
+        }
+    }
+
     /// As [`Sources::has`].
     pub(crate) fn has(&self, id: &str) -> bool {
         self.0.borrow().has(id)

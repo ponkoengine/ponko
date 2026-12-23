@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use crate::assets::{self, Image};
+use crate::assets::Image;
 use crate::ctx::Ctx;
 use crate::error::Error;
 use crate::gfx::Graphics;
@@ -191,11 +191,7 @@ impl Graphics {
     /// Where asset `name` is on the disk, or would be if it were there;
     /// `None` for one in a pack.
     pub(crate) fn place_of(&self, name: &str) -> Option<PathBuf> {
-        match self.asset_sources.locate(name) {
-            Some(assets::Origin::File(file)) => Some(file),
-            Some(_) => None,
-            None => assets::write_path(&assets::asset_roots(), name).ok(),
-        }
+        self.asset_sources.place_of(name)
     }
 
     /// The values and images of a file's shader.

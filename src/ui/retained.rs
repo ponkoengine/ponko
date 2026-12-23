@@ -922,6 +922,8 @@ pub struct Ui {
     pub(super) key_repeat: super::navigation::KeyRepeat,
     /// The floating windows and their desks.
     pub(super) windows: super::window::Windows,
+    /// The screens made from files.
+    pub(super) files: super::file_tree::UiFiles,
     /// The colour pickers and colour buttons, and the recent colours.
     pub(super) pickers: super::color_picker::Pickers,
     pub(super) scale: f32,
@@ -1034,6 +1036,7 @@ impl Default for Ui {
             navigation: Default::default(),
             key_repeat: Default::default(),
             windows: Default::default(),
+            files: Default::default(),
             pickers: Default::default(),
             scale: 1.0,
             pixels: 1.0,
@@ -1900,6 +1903,23 @@ impl Ui {
         self.hovered = None;
         self.screen_left(screen.root, screen.modal);
         Some(screen.root)
+    }
+    /// Takes screen `root` out of the stack, wherever in it it is.
+    pub(super) fn take_out_screen(&mut self, root: UiId) {
+        let Some(at) = self.screens.iter().position(|s| s.root == root) else {
+            return;
+        };
+        if at + 1 == self.screens.len() {
+            self.pop_screen();
+            return;
+        }
+        let gone = self.screens.remove(at);
+        // The one above it gives the focus back to what had it before this.
+        self.screens[at].saved_focus = gone.saved_focus;
+        self.screen_left(root, gone.modal);
+        if let Some(going) = self.motion.exiting.iter_mut().find(|e| e.root == root) {
+            going.depth = at;
+        }
     }
     /// The node's parent, or `None` for a detached root and for stale IDs.
     /// ```
@@ -2843,6 +2863,7 @@ impl Ui {
         self.apply_composition(input);
         self.frame_widgets();
         self.frame_data_widgets(input);
+        self.files_frame();
     }
     /// Scrolls what the focused node is in until it shows.
     pub(super) fn reveal_focus(&mut self) {

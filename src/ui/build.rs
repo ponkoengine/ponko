@@ -1601,7 +1601,8 @@ impl Ui {
         }
     }
     /// The node named `name` ([`set_name`](Self::set_name), or `.name(..)`
-    /// on a builder), if there is one. A removed node's name is free again.
+    /// on a builder), or in the topmost open screen from a file, if there is
+    /// one. A removed node's name is free again.
     /// ```
     /// use ponko::prelude::*;
     /// let mut ui = ponko::ui::Ui::default();
@@ -1613,7 +1614,7 @@ impl Ui {
     /// assert_eq!((ui.find("shop"), ui.find("shop.buy")), (None, None));
     /// ```
     pub fn find(&self, name: &str) -> Option<UiId> {
-        self.names.get(name).copied()
+        self.names.get(name).copied().or_else(|| self.find_in_files(name))
     }
     /// [`find`](Self::find) for a node that must be there: resolve its
     /// name once (after building the screen) and keep the [`UiId`], so the
