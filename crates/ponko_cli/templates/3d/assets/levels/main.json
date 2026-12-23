@@ -8,7 +8,7 @@
     }
   },
   "entities": [
-    { "entity": 0, "components": {"EntityName": "Ground", "Transform3D": {"position": [0.0, -0.5, 0.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [20.0, 1.0, 20.0]}, "Model": {"mesh": "shape:plane", "color": {"r": 0.561, "g": 0.722, "b": 0.447, "a": 1.0}}} },
+    { "entity": 0, "components": {"EntityName": "Ground", "Transform3D": {"position": [0.0, -0.5, 0.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [20.0, 1.0, 20.0]}, "Model": {"mesh": "shape:plane", "color": {"r": 0.561, "g": 0.722, "b": 0.447, "a": 1.0}}, "Collider3D": {"shape": {"Cuboid": {"size": [20.0, 0.5, 20.0]}}, "offset": [0.0, -0.25, 0.0]}} },
     { "entity": 1, "components": {"EntityName": "Cube", "Transform3D": {"position": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0]}, "Model": {"mesh": "shape:cube", "color": {"r": 0.949, "g": 0.604, "b": 0.29, "a": 1.0}}, "Spin": null, "SmoothMotion": null} },
     { "entity": 2, "components": {"EntityName": "Pillar", "Transform3D": {"position": [-1.8, 0.25, -1.4], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [0.6, 1.5, 0.6]}, "Model": {"mesh": "shape:cylinder", "color": {"r": 0.788, "g": 0.831, "b": 0.878, "a": 1.0}}} },
     { "entity": 3, "components": {"EntityName": "Ball", "Transform3D": {"position": [1.7, -0.1, -0.9], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [0.8, 0.8, 0.8]}, "Model": {"mesh": "shape:sphere", "color": {"r": 0.373, "g": 0.659, "b": 0.91, "a": 1.0}}} }

@@ -36,6 +36,9 @@ pub fn game() -> Game {
         // the game is out.
         .app_id("{{project-name}}")
         .crash_reports(CrashReports::default().game_version(env!("CARGO_PKG_VERSION")))
+        // Bodies (a `RigidBody3D` and a `Collider3D`, added in the editor)
+        // fall. The simulation runs at 50 ticks a second with it.
+        .physics3d(vec3(0.0, -9.81, 0.0))
         .sim_system(spin)
         .system(controls)
         .setup(setup)

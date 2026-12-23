@@ -771,7 +771,8 @@ impl Server {
         let peers: Vec<PeerId> = self.clients.keys().copied().collect();
         for peer in peers {
             let input_ack = inputs.and_then(|i| i.ack(peer));
-            self.send_to(peer, endpoint, kinds, stride, settings, input_ack);
+            let applied = inputs.filter(|i| i.asks_level()).map(|i| i.applied_at(peer));
+            self.send_to(peer, endpoint, kinds, stride, settings, (input_ack, applied));
         }
     }
 
@@ -817,7 +818,7 @@ impl Server {
         kinds: &[Kind],
         stride: usize,
         settings: SendSettings,
-        input_ack: Option<u16>,
+        (input_ack, applied): (Option<u16>, Option<u32>),
     ) {
         let Self {
             slots,
@@ -1019,6 +1020,9 @@ impl Server {
             writer.write_bool(input_ack.is_some());
             if let Some(ack) = input_ack {
                 writer.write(u32::from(ack), 16);
+            }
+            if let Some(tick) = applied {
+                writer.write(tick, 32);
             }
             // Destroys go once, then again after the resend timeout until
             // a packet carrying them is acknowledged.

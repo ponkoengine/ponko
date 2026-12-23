@@ -527,7 +527,6 @@ impl Sources {
     /// Where asset `name` would be found, without reading it: the first
     /// added source that [has](AssetSource::contains) it, else the default
     /// source's file. `None` if nothing has it.
-    #[cfg_attr(not(feature = "3d"), allow(dead_code))]
     pub(crate) fn locate(&self, name: &str) -> Option<Origin> {
         match self.list.iter().map(Slot::get).find(|s| s.contains(name)) {
             Some(source) => Some(Origin::Source {
@@ -825,7 +824,6 @@ impl SharedSources {
     }
 
     /// As [`Sources::locate`].
-    #[cfg_attr(not(feature = "3d"), allow(dead_code))]
     pub(crate) fn locate(&self, name: &str) -> Option<Origin> {
         self.0.borrow().locate(name)
     }

@@ -20,13 +20,12 @@ file is written by the released code and not by the current one. It writes
   messages-refusal.bin     a message host's refusal of an unknown version
                            (releases that send one)
   lockstep-hello.bin       a lockstep client's first datagram
-  ponko.h                  the C header the release shipped
   manifest.json            tag, commit, version, toolchain, date, command and
                            the SHA-256 of every file above
 
 It refuses to overwrite a folder that exists: a release's fixtures are
-recorded once. `tests/release_compat.rs`, the protocol tests in `src/net`
-and `crates/ponko_ffi/tests/abi_compat.rs` read them.
+recorded once. `tests/release_compat.rs` and the protocol tests in `src/net` read
+them.
 
 `check` fails when a `v*` tag has no folder (other than the ones EXEMPT
 lists, with the reason), when a folder names no tag, when a manifest is
@@ -138,7 +137,6 @@ def generate(tag: str) -> None:
                 cwd=tree,
                 env=env,
             )
-        shutil.copy(tree / "include" / "ponko.h", staging / "ponko.h")
         rustc = run(["rustc", "--version"], cwd=tree, capture=True).strip()
         files = {p.name: sha256(p) for p in sorted(staging.iterdir())}
         manifest = {
@@ -177,7 +175,7 @@ def problems(tag_list: list[str], folders: dict[str, Path]) -> list[str]:
         if data.get("tag") != name:
             found.append(f"{name}: manifest.json names tag {data.get('tag')!r}")
         recorded = data.get("files", {})
-        for required in ("world.json", "prefab.json", "messages-hello.bin", "lockstep-hello.bin", "ponko.h"):
+        for required in ("world.json", "prefab.json", "messages-hello.bin", "lockstep-hello.bin"):
             if required not in recorded:
                 found.append(f"{name}: the manifest lists no {required}")
         present = {p.name for p in folder.iterdir() if p.name != "manifest.json"}
@@ -212,7 +210,7 @@ def selftest() -> int:
         root = Path(tmp)
         good = root / "v1.0.0"
         good.mkdir()
-        names = ("world.json", "prefab.json", "messages-hello.bin", "lockstep-hello.bin", "ponko.h")
+        names = ("world.json", "prefab.json", "messages-hello.bin", "lockstep-hello.bin")
         for n in names:
             (good / n).write_text(n)
         manifest = {"tag": "v1.0.0", "files": {n: sha256(good / n) for n in names}}

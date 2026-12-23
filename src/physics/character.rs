@@ -362,22 +362,36 @@ fn along(normal: Vec2, x: f32) -> Vec2 {
     Vec2::new(x, -x * normal.x / normal.y)
 }
 
-/// Whether the character of `body`, which starts the step at `pose`, meets
-/// `other`: always, unless it is one-way and the character isn't on its
-/// solid side.
+/// Who walks: a character of the world, or one that is only asked where it
+/// would get to.
+pub(super) struct Who<'a> {
+    pub entity: Entity,
+    /// Its own body, which it doesn't bump into.
+    pub body: Option<rp::RigidBodyHandle>,
+    pub groups: rp::InteractionGroups,
+    pub shape: &'a dyn rp::Shape,
+    /// Where its collider is when the step begins.
+    pub start: rp::Pose,
+    /// One-way colliders don't hold it.
+    pub falls: bool,
+}
+
+/// Whether `who` meets `other`: always, unless it is one-way and the
+/// character isn't on its solid side.
 fn meets(
     links: &LinkTable<Link>,
     dropping: &[Dropping],
     bodies: &rp::RigidBodySet,
-    (body, pose, shape): (Entity, &rp::Pose, &dyn rp::Shape),
+    who: &Who,
     other: &rp::Collider,
     dt: f32,
 ) -> bool {
+    let (pose, shape) = (&who.start, who.shape);
     let platform = Entity::from_bits(other.user_data as u64);
     let Some(up) = links.get(platform).and_then(|l| one_way::side(&l.shape)) else {
         return true;
     };
-    if dropping.contains(&(body, platform)) {
+    if who.falls || dropping.contains(&(who.entity, platform)) {
         return false;
     }
     let up = from_rp(other.position().rotation * to_rp(up));
@@ -451,25 +465,37 @@ fn move_character(
     pushes: &mut Vec<Push>,
 ) -> Option<(rp::RigidBodyHandle, Vec2)> {
     let link = physics.links.get(e)?;
-    let world = &physics.world;
-    let body = world.bodies.get(link.body)?;
-    let own = world.colliders.get(link.collider)?;
-    let start = *body.position() * own.position_wrt_parent().copied().unwrap_or_default();
-    let solid = |_: rp::ColliderHandle, other: &rp::Collider| {
-        let me = (e, &start, own.shape());
-        meets(&physics.links, &physics.dropping, &world.bodies, me, other, dt)
+    let body = physics.world.bodies.get(link.body)?;
+    let own = physics.world.colliders.get(link.collider)?;
+    let who = Who {
+        entity: e,
+        body: Some(link.body),
+        groups: own.collision_groups(),
+        shape: own.shape(),
+        start: *body.position() * own.position_wrt_parent().copied().unwrap_or_default(),
+        falls: false,
     };
-    let filter = rp::QueryFilter::default()
-        .exclude_rigid_body(link.body)
+    Some((link.body, walk(physics, &who, c, dt, pushes)))
+}
+
+/// One step of `who`; how far it gets.
+pub(super) fn walk(physics: &Physics, who: &Who, c: &mut Character2D, dt: f32, pushes: &mut Vec<Push>) -> Vec2 {
+    let world = &physics.world;
+    let start = who.start;
+    let solid = |_: rp::ColliderHandle, other: &rp::Collider| {
+        meets(&physics.links, &physics.dropping, &world.bodies, who, other, dt)
+    };
+    let mut filter = rp::QueryFilter::default()
         .exclude_sensors()
-        .groups(own.collision_groups())
+        .groups(who.groups)
         .predicate(&solid);
+    filter.exclude_rigid_body = who.body;
     let gravity = physics.gravity.y * c.gravity_scale;
     let mut walker = Walker {
         queries: world.query_pipeline_with_filter(filter),
         bodies: &world.bodies,
         colliders: &world.colliders,
-        shape: own.shape(),
+        shape: who.shape,
         rotation: start.rotation,
         at: from_rp(start.translation),
         up: Vec2::new(0.0, if gravity == 0.0 { 0.0 } else { -gravity.signum() }),
@@ -635,5 +661,5 @@ fn move_character(
         c.ground = None;
     }
     c.grounded = ground.is_some();
-    Some((link.body, walker.at - from_rp(start.translation)))
+    walker.at - from_rp(start.translation)
 }

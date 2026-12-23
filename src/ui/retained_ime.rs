@@ -3,8 +3,7 @@
 //! change interrupts a composition.
 
 use super::retained::{Node, Ui, UiId, UiInput, UiWidget};
-use crate::{camera::Rect, text::Font};
-use glam::Vec2;
+use crate::camera::Rect;
 
 /// What the retained UI keeps about the composition between frames.
 #[derive(Debug, Default)]
@@ -16,7 +15,7 @@ pub(super) struct UiImeState {
     /// The focused text input's caret, for the candidate window.
     pub(super) area: Option<Rect>,
     /// Reused for the shown text while measuring.
-    scratch: String,
+    pub(super) scratch: String,
 }
 
 /// A text input's text as it is shown: the preedit spliced in at the caret.
@@ -181,33 +180,23 @@ impl Ui {
     /// The caret of the text input `id` as it is drawn, in window units.
     fn caret_area(&mut self, id: UiId) -> Rect {
         let n = self.nodes[id.slot()].as_ref().unwrap();
-        let layout = self.tree.layout(n.layout).unwrap();
-        let font = if self.external_fonts {
-            n.paint.font
-        } else {
-            Font::DEFAULT
-        };
         let size = n.paint.font_size;
         let mut shown = std::mem::take(&mut self.ime.scratch);
         let at = n.shown_text(&mut shown);
-        let caret = at.caret.unwrap_or(at.preedit.end);
-        let inset = Vec2::new(
-            layout.padding.left + layout.border.left,
-            layout.padding.top + layout.border.top,
-        );
-        let available = n.rect.size().x / self.scale - inset.x - layout.padding.right - layout.border.right;
-        let rect_min = n.rect.min;
-        // Scrolled as drawn: the caret stays inside the field.
-        let k = self.text_pixels();
-        let caret_x = self.measure.caret_x(&shown, font, size * k, caret) / k;
-        let x = caret_x - (caret_x - available + 3.0).max(0.0);
         self.ime.scratch = shown;
+        let caret = at.caret.unwrap_or(at.preedit.end);
+        // As drawn: scrolled, and in the middle of the field's height.
+        let layout = self.tree.layout(n.layout).unwrap();
+        let (top, bottom) = (
+            layout.padding.top + layout.border.top,
+            layout.padding.bottom + layout.border.bottom,
+        );
+        let spare = n.rect.size().y / self.scale - top - bottom - size;
+        let y = top + spare.max(0.0) * 0.5;
+        let (left, _) = self.text_field_room(n);
+        let (rect_min, scroll) = (n.rect.min, n.text_scroll);
+        let x = left + self.text_field_x(id, caret) - scroll;
         let scale = self.scale;
-        Rect::new(
-            rect_min.x + (inset.x + x) * scale,
-            rect_min.y + inset.y * scale,
-            scale,
-            size * scale,
-        )
+        Rect::new(rect_min.x + x * scale, rect_min.y + y * scale, scale, size * scale)
     }
 }

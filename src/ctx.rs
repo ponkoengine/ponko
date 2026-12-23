@@ -239,6 +239,8 @@ pub struct Ctx {
     pub(crate) crash: Option<crate::crash::Running>,
     /// What level objects become, by class (`Game::level_class`).
     pub(crate) level_classes: crate::tilemap::classes::LevelClasses,
+    /// What [`on_exit`](Self::on_exit) runs when the game leaves a state.
+    pub(crate) exit_works: crate::state::ExitWorks,
     /// Where the control endpoint listens, if it's on.
     pub(crate) control_addr: Option<std::net::SocketAddr>,
     /// The control methods the game and its plugins added, and the
@@ -449,6 +451,7 @@ impl Ctx {
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::EntityName>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::PrefabInstance>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::smooth::SmoothMotion>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::moving_platform::MovingPlatform>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::Hidden>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::Disabled>(&mut world);
         #[cfg(feature = "3d")]
@@ -502,6 +505,10 @@ impl Ctx {
             crate::reflect::WorldReflect::reflect::<crate::d3::NavAgent>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::d3::NavObstacle>(&mut world);
         }
+        #[cfg(feature = "physics")]
+        crate::physics::reflect(&mut world);
+        #[cfg(feature = "physics3d")]
+        crate::physics3d_impl::reflect(&mut world);
         crate::reflect::reflect_derived(&mut world);
         world.snapshot_resource::<crate::timers::TimerClock>();
         crate::hierarchy::keep_in_snapshots(&mut world);
@@ -562,6 +569,7 @@ impl Ctx {
             headless: false,
             crash: None,
             level_classes: Default::default(),
+            exit_works: Default::default(),
             control_addr: None,
             extensions: crate::control::GameExtensions::default(),
             console: crate::console::Console::default(),

@@ -53,21 +53,28 @@ use crate::net::{InterestConfig, NetMessages, PeerId, SnapshotConfig, parts::Int
 mod bits;
 mod client;
 mod fields;
+mod globals;
 mod inputs;
 mod kinds;
 mod level;
-pub use globals::on_server;
-pub use level::{LevelStart, LevelStarted, Shared};
-pub use smoothing::Corrected;
-mod globals;
 mod prefabs;
 mod raw;
 mod saved;
 mod server;
 mod smoothing;
+pub(crate) mod walk;
 #[cfg(test)]
 pub(crate) use server::ResendRules;
 mod wire;
+
+pub use globals::on_server;
+pub use level::{LevelStart, LevelStarted, Shared};
+pub use smoothing::Corrected;
+pub use walk::Level;
+#[cfg(feature = "physics")]
+pub use walk::Mover2D;
+#[cfg(feature = "physics3d")]
+pub use walk::Mover3D;
 
 pub use fields::{Fields, Quantize, Replicate, ReplicateField, replicated_bits};
 pub use kinds::{RawField, RawType};
@@ -674,6 +681,8 @@ struct Inner {
     peers: Vec<PeerId>,
     message: Vec<u8>,
     looks: prefabs::Looks,
+    /// Server: ticks since the level began.
+    level_tick: u32,
     resources: Vec<Box<dyn globals::SharedResource>>,
     /// With the name each is declared by.
     states: Vec<(String, Box<dyn globals::SharedState>)>,
@@ -742,6 +751,7 @@ impl Inner {
             peers: Vec::new(),
             message: Vec::new(),
             looks: prefabs::Looks::default(),
+            level_tick: 0,
             resources: Vec::new(),
             states: Vec::new(),
             mine: Vec::new(),
@@ -822,6 +832,9 @@ impl Inner {
         }
         if let Some(inputs) = &self.inputs {
             h.str(inputs.name());
+            if inputs.asks_level() {
+                h.str("in level");
+            }
             for spec in inputs.specs() {
                 h.str(&spec.name);
                 h.u64(u64::from(spec.bits));
@@ -1064,6 +1077,7 @@ impl Inner {
         if let Some(inputs) = &mut self.inputs {
             inputs.server_tick(world, self.server.owned(), self.time, self.hz.max(1.0));
         }
+        self.level_tick = self.level_tick.wrapping_add(1);
         self.mine.clear();
         let owned = self.server.owned().iter();
         self.mine.extend(owned.filter(|o| o.0 == PeerId::HOST).map(|&(_, e)| e));
@@ -1495,8 +1509,9 @@ impl Replication {
     ///
     /// Both sides round the state to its quantization after every step, so
     /// a step that depends only on the state and the input predicts exactly.
-    /// Write the whole movement in `step` (walls included): changes other
-    /// systems make on the server arrive as corrections.
+    /// Write the whole movement in `step`: changes other systems make on the
+    /// server arrive as corrections. If it meets walls, use
+    /// [`predicted_in_level`](Self::predicted_in_level).
     ///
     /// # Panics
     /// As [`component`](Self::component) and [`input`](Self::input).
@@ -1511,8 +1526,59 @@ impl Replication {
             Some(k) => k,
             None => inner.add_kind(kinds::typed_kind::<S>()),
         };
-        let step: inputs::Step<S, I> = Arc::new(step);
+        let step: inputs::Step<S, I> = Arc::new(move |s, i, _| step(s, i));
         inner.inputs_of::<I>().steps.push(Box::new(Predicted::new(kind, step)));
+        self
+    }
+
+    /// [`predicted`](Self::predicted) with a step that also gets the
+    /// [`Level`]: walls, slopes and moving platforms, each where it was when
+    /// the input was given. No game code for collisions, and nothing to
+    /// correct as long as the character only meets the level.
+    ///
+    /// ```
+    /// use ponko::net::{Mover2D, Replicate, Replication};
+    /// use ponko::prelude::*;
+    /// use ponko::d2;
+    ///
+    /// #[derive(Replicate, Clone, Copy, Default)]
+    /// struct Pad {
+    ///     #[replicate(bits = 2)]
+    ///     run: i8,
+    ///     jump: bool,
+    /// }
+    ///
+    /// let r = Replication::new().predicted_in_level::<Mover2D, Pad>(|hero, pad, level| {
+    ///     hero.velocity.x = f32::from(pad.run) * 120.0;
+    ///     if pad.jump {
+    ///         hero.jump(320.0);
+    ///     }
+    ///     level.move_2d(hero, &d2::Collider::rect(vec2(12.0, 20.0)), &d2::Character::default());
+    /// });
+    /// # let _ = Game::new("t", 1, 1).physics(vec2(0.0, 980.0)).replication(r);
+    /// ```
+    ///
+    /// The level is what the game's physics has: add
+    /// [`Game::physics`](crate::game::Game::physics) or
+    /// [`Game::physics3d`](crate::game::Game::physics3d), with the same
+    /// gravity on both sides, and load the same level.
+    ///
+    /// # Panics
+    /// As [`component`](Self::component) and [`input`](Self::input).
+    #[must_use]
+    pub fn predicted_in_level<S, I>(mut self, step: impl Fn(&mut S, &I, &Level<'_>) + Send + Sync + 'static) -> Self
+    where
+        S: Replicate + Component + PartialEq,
+        I: Replicate,
+    {
+        let inner = self.declare();
+        let kind = match inner.kind_of::<S>() {
+            Some(k) => k,
+            None => inner.add_kind(kinds::typed_kind::<S>()),
+        };
+        let inputs = inner.inputs_of::<I>();
+        inputs.steps.push(Box::new(Predicted::new(kind, Arc::new(step))));
+        inputs.ask_level();
         self
     }
 
@@ -2245,6 +2311,9 @@ impl Replication {
         }
         inner.tick = tick;
         inner.hz = hz;
+        if let Some(inputs) = &mut inner.inputs {
+            inputs.set_time(inner.level_tick, hz.max(1.0));
+        }
         match (inner.role, endpoint) {
             (ReplicationRole::Client, Some(m)) => {
                 inner.local_time = tick as f64 / hz;
@@ -2312,6 +2381,23 @@ impl Replication {
             Some(inner) if inner.role == ReplicationRole::Client => inner.follow_world(world),
             Some(inner) if inner.role == ReplicationRole::Server => inner.left_level(),
             _ => {}
+        }
+    }
+
+    /// The level the predicted steps ask, if some do.
+    pub(crate) fn grounds(&mut self) -> Option<&mut walk::Grounds> {
+        let inner = self.inner.as_mut().filter(|i| i.role != ReplicationRole::Off)?;
+        inner.inputs.as_mut()?.grounds()
+    }
+
+    /// The time of the level in the tick that begins now, as the player here
+    /// sees it, in seconds; `None` without replication.
+    pub(crate) fn level_time(&self) -> Option<f64> {
+        let inner = self.inner.as_ref()?;
+        match (inner.role, &inner.inputs) {
+            (ReplicationRole::Client, Some(inputs)) if inputs.asks_level() => Some(inputs.next_time()),
+            (ReplicationRole::Server, _) => Some(f64::from(inner.level_tick) / inner.hz.max(1.0)),
+            _ => None,
         }
     }
 

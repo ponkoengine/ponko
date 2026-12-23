@@ -13,8 +13,7 @@ their names; instead this file is read by:
   api/<crate>/experimental.txt, so the other files of api/ are exactly the
   covered API;
 - scripts/semver-checks.py, which does not count a break whose every
-  `Failed in:` line names a listed item;
-- crates/ponko_ffi/tests/abi_compat.rs, which lets a listed C item change.
+  `Failed in:` line names a listed item.
 
 `check` fails when the list and the repository disagree:
 

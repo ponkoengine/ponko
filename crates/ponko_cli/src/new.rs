@@ -13,8 +13,9 @@ The project goes in the folder <path> (it must not exist, or be empty); its
 name is the folder's name.
 
 Templates:
-  --2d        A 2D game: a window, input, drawing (the default)
-  --3d        A 3D game: a mesh, a camera and a sun (the engine's `3d` feature)
+  --2d        A 2D game: a window, input, drawing, physics (the default)
+  --3d        A 3D game: a mesh, a camera, a sun, physics (the engine's
+              `3d` and `physics3d` features)
   --headless  A simulation without a window, GPU or sound
   --server    A dedicated game server: headless, a bot client, a Dockerfile
   --plugin    A plugin crate for other people's games: a library with a

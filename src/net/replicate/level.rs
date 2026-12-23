@@ -277,6 +277,7 @@ impl Inner {
             LevelStart::AtOnce => 0.0,
             LevelStart::WhenAllReady(seconds) => f64::from(seconds.max(0.0)),
         };
+        self.level_tick = 0;
         self.level = Level {
             number: self.level.number + 1,
             path: path.into(),

@@ -19,7 +19,7 @@ pub(super) const LEAN: f32 = 0.362_357_75;
 
 /// Bodies this near a platform (pixels) stand on it, and are still on their
 /// way through it while they drop.
-const NEAR: f32 = 1.0;
+pub(super) const NEAR: f32 = 1.0;
 
 /// A body passing down through a one-way collider: the body, the collider's
 /// entity.

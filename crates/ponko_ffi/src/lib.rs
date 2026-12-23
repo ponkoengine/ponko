@@ -28,7 +28,6 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 #[cfg(not(target_arch = "wasm32"))]
-mod abi2;
 mod access;
 mod actions;
 mod ai;
@@ -43,6 +42,7 @@ mod audio3d;
 mod audio_mixer;
 mod audio_music;
 mod changes;
+mod class_objects;
 mod console;
 mod contacts3d;
 mod controllers;
@@ -57,6 +57,7 @@ mod handles;
 mod hdr_output;
 mod timers;
 mod toasts;
+pub use class_objects::*;
 pub use hdr_output::*;
 mod headless_ui;
 mod hierarchy;

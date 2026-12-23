@@ -82,7 +82,7 @@ fn the_new_descriptors_refuse_a_bad_header_and_leave_the_caller_alone() {
         assert_eq!(c.camera, camera);
 
         let mut t: PonkoTargetCameraEx = header(PONKO_TARGET_CAMERA_EX_VERSION + 1);
-        let abi2 = PonkoTargetCamera {
+        let plain = PonkoTargetCamera {
             camera,
             target: PonkoTexture {
                 id: 0,
@@ -92,13 +92,13 @@ fn the_new_descriptors_refuse_a_bad_header_and_leave_the_caller_alone() {
             has_clip_plane: false,
             clip_plane: [0.0; 4],
         };
-        assert_eq!(ponko_target_camera_ex_from(&abi2, &mut t), PONKO_INVALID_ARGUMENT);
+        assert_eq!(ponko_target_camera_ex_from(&plain, &mut t), PONKO_INVALID_ARGUMENT);
     }
 }
 
 #[test]
 fn an_older_callers_post_descriptor_leaves_the_newer_fields_alone() {
-    // A caller built against a header with only the ABI 2 post (struct_size
+    // A caller built against a header with a shorter post (struct_size
     // short of version 1) is refused; a caller built against a later header
     // has a longer struct: the library ignores the tail.
     #[repr(C)]
@@ -341,7 +341,7 @@ fn transparent_reflections_reach_the_engine_in_version_5_and_older_callers_keep_
     });
 }
 
-/// `PonkoGraphicsQuality` (ABI 2) has no field for thin objects: they follow
+/// `PonkoGraphicsQuality` has no field for thin objects: they follow
 /// the preset the struct is, so ultra set from C is ultra, as in Rust (only
 /// ultra turns them on; high leaves them off).
 #[test]
@@ -385,7 +385,7 @@ fn a_post_descriptor_out_of_range_is_refused_and_changes_nothing() {
             ("infinite focus", |p| p.dof_focus_distance = f32::INFINITY),
             ("3 samples", |p| p.msaa = 3),
             ("0 samples", |p| p.msaa = 0),
-            ("an ABI 2 field", |p| p.post.render_scale = 9.0),
+            ("a field of the plain struct", |p| p.post.render_scale = 9.0),
         ];
         for (what, change) in cases {
             let mut bad = good;
