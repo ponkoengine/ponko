@@ -12146,7 +12146,7 @@ public:
         if (!found) return std::nullopt;
         return hit;
     }
-    /// Sweeps an upright capsule centered on `origin`: the first collider it touches.
+    /// Sweeps an upright capsule, `height` tall from end to end, centered on `origin`: the first collider it touches.
     std::optional<ray_hit> cast_capsule(vec2 origin, float height, float radius, vec2 direction, float max_distance,
                                         filter2d filter = {}) {
         const query_filter_ex f = query_filter_ex_of(filter);
@@ -12176,7 +12176,8 @@ public:
             return ponko_ctx_overlap_box2d_ex(raw_, center, size, rotation, &f, data, cap, n);
         });
     }
-    /// Entities whose 2D collider overlaps the upright capsule centered on `center`, into `out`.
+    /// Entities whose 2D collider overlaps the upright capsule centered on `center`, `height` tall from end to end,
+    /// into `out`.
     void overlap_capsule(vec2 center, float height, float radius, std::vector<PonkoEntity>& out,
                          filter2d filter = {}) {
         const query_filter_ex f = query_filter_ex_of(filter);
@@ -12440,7 +12441,7 @@ public:
         if (!found) return std::nullopt;
         return hit;
     }
-    /// Sweeps an upright capsule centered on `origin`.
+    /// Sweeps an upright capsule, `height` tall from end to end, centered on `origin`.
     std::optional<hit3d> cast_capsule3d(vec3 origin, float height, float radius, vec3 direction, float max_distance,
                                         filter3d filter = {}) {
         const query_filter_ex f = query_filter_ex_of(filter);
@@ -12463,7 +12464,7 @@ public:
             return ponko_ctx_overlap_box3d_ex(raw_, center, size, rotation, &f, data, cap, n);
         });
     }
-    /// Entities whose collider overlaps the upright capsule.
+    /// Entities whose collider overlaps the upright capsule, `height` tall from end to end.
     void overlap_capsule3d(vec3 center, float height, float radius, std::vector<PonkoEntity>& out, filter3d filter = {}) {
         const query_filter_ex f = query_filter_ex_of(filter);
         overlap3d(out, [&](PonkoEntity* data, std::size_t cap, std::size_t* n) {

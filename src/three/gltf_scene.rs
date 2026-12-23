@@ -279,11 +279,7 @@ fn without_scale(fitted: crate::d3::Collider, scale: Vec3) -> crate::d3::Collide
     let by = own.abs();
     let shape = match fitted.shape {
         Shape::Sphere { radius } => Collider::sphere(radius / by.max_element()),
-        Shape::Capsule { height, radius } => {
-            let tall = (height + 2.0 * radius) / by.y;
-            let radius = radius / by.x.max(by.z);
-            Collider::capsule((tall - 2.0 * radius).max(0.0), radius)
-        }
+        Shape::Capsule { height, radius } => Collider::capsule(height / by.y, radius / by.x.max(by.z)),
         _ => fitted,
     };
     shape.offset(fitted.offset / own)
@@ -807,7 +803,7 @@ pub(super) fn fit_primitive(kind: NodeCollider, corners: &[Vec3]) -> Option<crat
         }
         NodeCollider::Capsule => {
             let radius = (size.x.max(size.z) * 0.5).max(1e-3);
-            Collider::capsule((size.y - 2.0 * radius).max(0.0), radius)
+            Collider::capsule(size.y, radius)
         }
         NodeCollider::Hull | NodeCollider::Trimesh | NodeCollider::Children => return None,
     };
