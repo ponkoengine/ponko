@@ -5,7 +5,8 @@
 //!
 //! See [3D physics](https://ponko.dev/guide/physics3d.html) in the guide.
 //!
-//! [`d3::Transform`](crate::d3::Transform) stays the source of truth: set it and the body teleports;
+//! [`d3::Transform`](crate::d3::Transform) stays the source of truth: set it and the body teleports
+//! (a kinematic one moves there);
 //! moving bodies write their new pose back after every step, and between
 //! steps (in windowed games) a pose blended between the last two steps, so
 //! motion looks smooth at any frame rate.
@@ -167,8 +168,9 @@ impl RigidBody3D {
             ..Self::dynamic()
         }
     }
-    /// A body only you move, through its [`Velocity3D`] or [`d3::Transform`](crate::d3::Transform)
-    /// (platforms, doors). It pushes dynamic bodies and isn't pushed back.
+    /// A body only you move (platforms, lifts, doors), through its
+    /// [`d3::Transform`](crate::d3::Transform) or its [`Velocity3D`]. It
+    /// carries what stands on it: see [`BodyKind::Kinematic`].
     ///
     /// ```
     /// use ponko::prelude::*;
@@ -744,6 +746,9 @@ pub struct Physics3D {
     links: LinkTable<Link>,
     /// Entity indices to remove, sorted (reused).
     gone: Vec<u32>,
+    /// The kinematic bodies whose transform the game set, and where they are
+    /// after this step (reused; empty between steps).
+    moves: Vec<(Entity, Pose)>,
     /// The colliders this step took out and whose they were: rapier reports
     /// the collisions they end during the step, by collider. Empty between
     /// steps.
@@ -918,6 +923,7 @@ impl Physics3D {
             joint_slots: Default::default(),
             links: LinkTable::default(),
             gone: Vec::new(),
+            moves: Vec::new(),
             dropped: Vec::new(),
             held: Vec::new(),
             changes_seen: None,
@@ -2170,6 +2176,7 @@ pub fn interpolate_physics3d_access() -> crate::access::SystemAccess {
 /// supply exactly these inputs.
 fn step(physics: &mut Physics3D, world: &mut World, events: &mut Events, dt: f32) {
     physics.step += 1;
+    physics.world.integration_parameters.dt = dt;
     {
         crate::profile_scope!("physics3d/sync");
         sync_into(physics, world);
@@ -2181,7 +2188,6 @@ fn step(physics: &mut Physics3D, world: &mut World, events: &mut Events, dt: f32
     joints::sync(physics, world);
     contacts::sync(physics, world);
     physics.world.gravity = to_rp(physics.gravity);
-    physics.world.integration_parameters.dt = dt;
     {
         crate::profile_scope!("physics3d/characters");
         character::move_characters(physics, world, dt);
@@ -2203,6 +2209,7 @@ fn step(physics: &mut Physics3D, world: &mut World, events: &mut Events, dt: f32
     if physics.uses_dominance() {
         dominance::transfer_velocity(physics, dt);
     }
+    physics.end_moves();
     {
         crate::profile_scope!("physics3d/write_back");
         write_back(physics, world);
@@ -2318,6 +2325,42 @@ pub fn interpolate_physics3d(ctx: &mut Ctx) {
 fn at_step(link: &Link, t: &Transform3D) -> bool {
     link.curr.position == t.position
         && (matches!(link.kind, LinkKind::Character(_)) || link.curr.rotation == t.rotation)
+}
+
+/// A kinematic body whose transform the game set further than this away, in
+/// meters, is put there instead of moved.
+const FARTHEST_MOVE: f32 = 2.0;
+
+/// Gives a kinematic body the speed that takes it in one step to where the
+/// game put it, and as far as its `own` velocity takes it from there: so it
+/// carries and pushes. Gives where that is, or `None` if it is too far to be
+/// a move.
+fn start_move(body: &mut rp::RigidBody, to: Pose, own: Velocity3D, dt: f32) -> Option<Pose> {
+    let from = *body.position();
+    let turn = (to.rotation.normalize() * rot_from_rp(from.rotation).inverse()).normalize();
+    // The short way round.
+    let turn = if turn.w < 0.0 { -turn } else { turn };
+    let axis = Vec3::new(turn.x, turn.y, turn.z);
+    let angle = 2.0 * axis.length().atan2(turn.w);
+    let far = to.position.distance(from_rp(from.translation));
+    if !(dt > 0.0 && far <= FARTHEST_MOVE && angle <= std::f32::consts::FRAC_PI_2) {
+        return None;
+    }
+    // Bodies move by their center of mass, and turn around it.
+    let center = body.local_center_of_mass();
+    let put = pose_to_rp(to.position, to.rotation);
+    let reached = put.transform_point(center) + to_rp(own.linear * dt);
+    let velocity = Velocity3D {
+        linear: from_rp(reached - from.transform_point(center)) / dt,
+        angular: axis.normalize_or_zero() * angle / dt + own.angular,
+    };
+    set_velocity(body, velocity);
+    if own == Velocity3D::default() {
+        return Some(to);
+    }
+    let rotation = Quat::from_scaled_axis(own.angular * dt) * to.rotation;
+    let position = from_rp(reached) - rotation * from_rp(center);
+    Some(Pose { position, rotation })
 }
 
 /// What a body is made from: a change to any of these is something the
@@ -2533,7 +2576,16 @@ fn sync_one(
     // `bodies.get_mut` marks a body as changed (rapier then redoes its
     // broad phase and wakes it), so only touch bodies you changed.
     let moved = !at_step(link, t);
-    if moved && let Some(body) = physics.world.bodies.get_mut(link.body) {
+    let moves = matches!(kind, LinkKind::Body(rigid, _) if rigid.kind == BodyKind::Kinematic);
+    let own = velocity.unwrap_or(link.velocity);
+    if moved
+        && moves
+        && let Some(body) = physics.world.bodies.get_mut(link.body)
+        && let Some(to) = start_move(body, Pose::of(t), own, physics.world.integration_parameters.dt)
+    {
+        physics.moves.push((e, to));
+        link.velocity = own;
+    } else if moved && let Some(body) = physics.world.bodies.get_mut(link.body) {
         // A teleport isn't blended.
         link.curr = Pose::of(t);
         link.prev = link.curr;
@@ -2563,6 +2615,21 @@ fn sync_one(
         // streaming.
         let (collider, pose) = (link.collider, link.curr);
         physics.links.at_mut(k).rect = physics.rect_of(collider, pose);
+    }
+}
+
+impl Physics3D {
+    /// The bodies of `moves` are exactly where they were told to be, and only
+    /// have their own velocity left.
+    fn end_moves(&mut self) {
+        for &(e, to) in &self.moves {
+            if let Some(link) = self.links.get(e)
+                && let Some(body) = self.world.bodies.get_mut(link.body)
+            {
+                body.set_position(pose_to_rp(to.position, to.rotation), true);
+                set_velocity(body, link.velocity);
+            }
+        }
     }
 }
 
@@ -2618,6 +2685,17 @@ fn write_back(physics: &mut Physics3D, world: &mut World) {
             t.rotation = rotation;
         }
     }
+    // To the bit what the game wrote, so that it finds what it put there.
+    let mut moves = std::mem::take(&mut physics.moves);
+    for (e, to) in moves.drain(..) {
+        if let Some(link) = physics.links.get_mut(e)
+            && let Some(t) = world.get_mut::<Transform3D>(e)
+        {
+            link.curr = to;
+            (t.position, t.rotation) = (to.position, to.rotation);
+        }
+    }
+    physics.moves = moves;
 }
 
 #[cfg(test)]
