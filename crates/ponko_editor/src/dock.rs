@@ -1,0 +1,294 @@
+//! The tabs of the window: panels, levels and other assets, which can be
+//! dragged into any arrangement. The arrangement is kept per project.
+
+use std::collections::HashMap;
+
+use eframe::egui::{self, Id, RichText, Ui, WidgetText};
+use egui_dock::tab_viewer::OnCloseResponse;
+use egui_dock::{DockState, NodeIndex, TabViewer};
+use serde::{Deserialize, Serialize};
+
+use crate::editor::{Editor, Leaving, Request};
+use crate::editors::{self, AssetEditor};
+use crate::panels::{self, Panel, Place};
+use crate::project::{AssetKind, kind_of};
+use crate::theme;
+use crate::{icons, level_view, widgets};
+
+/// What a tab shows.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Tab {
+    /// A panel by its id.
+    Panel(String),
+    /// A level by its name.
+    Level(String),
+    /// Another asset by its name.
+    Asset(String),
+    /// The middle while nothing is open there.
+    Welcome,
+}
+
+/// The panels and asset editors that are open, with their state.
+#[derive(Default)]
+pub struct Open {
+    panels: HashMap<String, Box<dyn Panel>>,
+    assets: HashMap<String, Box<dyn AssetEditor>>,
+    /// Assets whose tabs go away after this frame.
+    closed: Vec<String>,
+}
+
+/// The arrangement a project starts with: the hierarchy left, the
+/// inspector right, files and log below, the levels in the middle.
+pub fn first_layout(size: egui::Vec2) -> DockState<Tab> {
+    let tabs = |place: Place| -> Vec<Tab> {
+        let list = panels::all()
+            .into_iter()
+            .filter(|p| p.place == place && p.open_by_default);
+        list.map(|p| Tab::Panel(p.id.to_string())).collect()
+    };
+    let part = |points: f32, of: f32| (points / of.max(1.0)).clamp(0.12, 0.45);
+    let mut dock = DockState::new(vec![Tab::Welcome]);
+    let tree = dock.main_surface_mut();
+    let mut middle = NodeIndex::root();
+    let right = tabs(Place::Right);
+    if !right.is_empty() {
+        [middle, _] = tree.split_right(middle, 1.0 - part(320.0, size.x), right);
+    }
+    let left = tabs(Place::Left);
+    if !left.is_empty() {
+        [middle, _] = tree.split_left(middle, part(250.0, size.x - 320.0), left);
+    }
+    let bottom = tabs(Place::Bottom);
+    if !bottom.is_empty() {
+        tree.split_below(middle, 1.0 - part(230.0, size.y), bottom);
+    }
+    dock
+}
+
+/// Brings `tab` to the front, opening it in the middle if it isn't open.
+pub fn show(dock: &mut DockState<Tab>, tab: Tab) {
+    if let Some(at) = dock.find_tab(&tab) {
+        let _ = dock.set_active_tab(at);
+        return;
+    }
+    if let Tab::Panel(id) = &tab {
+        // Beside another panel of its place, if there is one.
+        let place = panels::find(id).map(|p| p.place);
+        let beside = panels::all()
+            .into_iter()
+            .filter(|p| Some(p.place) == place && p.id != id)
+            .find_map(|p| dock.find_tab(&Tab::Panel(p.id.to_string())));
+        if let Some(at) = beside {
+            dock.set_focused_node_and_surface(at.node_path());
+            dock.push_to_focused_leaf(tab);
+            return;
+        }
+    } else {
+        if let Some((_, welcome)) = dock.iter_all_tabs_mut().find(|(_, open)| **open == Tab::Welcome) {
+            *welcome = tab;
+            return;
+        }
+        let beside = dock.find_tab_from(|open| !matches!(open, Tab::Panel(_)));
+        if let Some(at) = beside {
+            dock.set_focused_node_and_surface(at.node_path());
+            dock.push_to_focused_leaf(tab);
+            return;
+        }
+    }
+    dock.push_to_first_leaf(tab);
+}
+
+/// Gives the tabs of asset `from`, or of all in folder `from`, their new
+/// names.
+pub fn rename(dock: &mut DockState<Tab>, open: &mut Open, from: &str, to: &str) {
+    for (_, tab) in dock.iter_all_tabs_mut() {
+        if let Tab::Level(name) | Tab::Asset(name) = tab
+            && let Some(rest) = name.strip_prefix(from)
+            && (rest.is_empty() || rest.starts_with('/'))
+        {
+            // An asset's editor is made anew for the new name.
+            open.assets.remove(name.as_str());
+            *name = format!("{to}{rest}");
+        }
+    }
+}
+
+/// Shows the asset called `name` in its editor.
+pub fn open_asset(editor: &mut Editor, dock: &mut DockState<Tab>, name: &str) {
+    let level = editor.project.as_ref().is_some_and(|project| {
+        project
+            .assets
+            .iter()
+            .any(|a| a.name == name && a.kind == AssetKind::Level)
+    });
+    if level {
+        match editor.load_level(name) {
+            Ok(()) => show(dock, Tab::Level(name.to_string())),
+            Err(error) => editor.toast(crate::log::Level::Error, format!("Can't open {name}: {error}")),
+        }
+    } else if editors::for_kind(kind_of(name)).is_some() {
+        show(dock, Tab::Asset(name.to_string()));
+    } else if let Some(project) = &editor.project {
+        let file = project.file(name);
+        editor.request(Request::Reveal(file));
+    }
+}
+
+/// Draws all tabs into `ui`.
+pub fn ui(ui: &mut Ui, editor: &mut Editor, dock: &mut DockState<Tab>, open: &mut Open) {
+    let style = theme::dock_style(ui.ctx());
+    egui_dock::DockArea::new(dock)
+        .style(style)
+        .show_leaf_close_all_buttons(false)
+        .show_leaf_collapse_buttons(false)
+        .show_inside(ui, &mut Tabs { editor, open });
+}
+
+struct Tabs<'a> {
+    editor: &'a mut Editor,
+    open: &'a mut Open,
+}
+
+impl TabViewer for Tabs<'_> {
+    type Tab = Tab;
+
+    fn id(&mut self, tab: &mut Tab) -> Id {
+        Id::unique(("tab", &*tab))
+    }
+
+    fn title(&mut self, tab: &mut Tab) -> WidgetText {
+        let (icon, name, changed) = match tab {
+            Tab::Panel(id) => panels::find(id).map_or((icons::QUESTION, id.clone(), false), |p| {
+                (p.icon, p.title.to_string(), false)
+            }),
+            Tab::Level(name) => {
+                let level = self.editor.level_named(name);
+                let title = level.map_or(name.as_str(), |l| l.title()).to_string();
+                (icons::MAP_TRIFOLD, title, level.is_some_and(|l| l.doc.is_dirty()))
+            }
+            Tab::Asset(name) => {
+                let file = name.rsplit('/').next().unwrap_or(name).to_string();
+                (kind_of(name).icon(), file, false)
+            }
+            Tab::Welcome => (icons::MAP_TRIFOLD, "Levels".to_string(), false),
+        };
+        let mark = if changed { " •" } else { "" };
+        RichText::new(format!("{icon}  {name}{mark}")).into()
+    }
+
+    fn ui(&mut self, ui: &mut Ui, tab: &mut Tab) {
+        match tab {
+            Tab::Panel(id) => {
+                let Some(def) = panels::find(id) else {
+                    ui.label("This panel is gone.");
+                    return;
+                };
+                let panel = self.open.panels.entry(id.clone()).or_insert_with(def.make);
+                panel.ui(ui, self.editor);
+            }
+            Tab::Level(name) => level_view::ui(ui, self.editor, name),
+            Tab::Asset(name) => {
+                if let Some(def) = editors::for_kind(kind_of(name)) {
+                    let make = || (def.make)(name.clone());
+                    let shown = self.open.assets.entry(name.clone()).or_insert_with(make);
+                    shown.ui(ui, self.editor);
+                }
+            }
+            Tab::Welcome => welcome(ui, self.editor),
+        }
+    }
+
+    fn context_menu(&mut self, ui: &mut Ui, tab: &mut Tab, _: egui_dock::NodePath) {
+        let file = match tab {
+            Tab::Level(name) => {
+                self.editor.set_active(name);
+                widgets::command_item(ui, self.editor, "level.save");
+                Some(name)
+            }
+            Tab::Asset(name) => Some(name),
+            Tab::Panel(_) | Tab::Welcome => None,
+        };
+        let file = file.and_then(|name| Some(self.editor.project.as_ref()?.file(name)));
+        if let Some(file) = file
+            && widgets::menu_item(ui, icons::ARROW_SQUARE_OUT, "Show in Folder", None, true).clicked()
+        {
+            self.editor.request(Request::Reveal(file));
+            ui.close();
+        }
+    }
+
+    fn on_tab_button(&mut self, tab: &mut Tab, response: &egui::Response) {
+        if let Tab::Level(name) = tab
+            && response.clicked()
+        {
+            self.editor.set_active(name);
+        }
+    }
+
+    fn on_close(&mut self, tab: &mut Tab) -> OnCloseResponse {
+        // `tidy` takes the tab away, once what it shows is really closed.
+        match tab {
+            Tab::Level(name) => self.editor.leave(Leaving::Level(name.clone())),
+            Tab::Asset(name) => self.open.closed.push(name.clone()),
+            Tab::Panel(_) | Tab::Welcome => {}
+        }
+        OnCloseResponse::Ignore
+    }
+
+    fn is_closeable(&self, tab: &Tab) -> bool {
+        matches!(tab, Tab::Level(_) | Tab::Asset(_))
+    }
+
+    fn scroll_bars(&self, _: &Tab) -> [bool; 2] {
+        [false, false]
+    }
+}
+
+/// What the middle shows while nothing is open there: the project's levels.
+fn welcome(ui: &mut Ui, editor: &mut Editor) {
+    let levels = editor
+        .project
+        .as_ref()
+        .map_or_else(Vec::new, |p| p.of_kind(AssetKind::Level));
+    let (title, text) = if levels.is_empty() {
+        ("No levels yet", "A level holds the entities of a part of your game.")
+    } else {
+        ("Open a level", "")
+    };
+    widgets::empty(ui, icons::MAP_TRIFOLD, title, text, |ui| {
+        for name in levels.iter().take(8) {
+            if widgets::button(ui, icons::MAP_TRIFOLD, name).clicked() {
+                editor.request(Request::Open(name.clone()));
+            }
+        }
+        ui.add_space(theme::space::S);
+        if widgets::main_button(ui, icons::PLUS, "New level").clicked() {
+            editor.new_level("levels");
+        }
+    });
+}
+
+/// Takes away the tabs of what was closed. The last one in the middle
+/// becomes the welcome page, so the middle stays where it is.
+pub fn tidy(editor: &Editor, dock: &mut DockState<Tab>, open: &mut Open) {
+    let closed = std::mem::take(&mut open.closed);
+    for name in &closed {
+        open.assets.remove(name);
+    }
+    let stays = |tab: &Tab| match tab {
+        Tab::Level(name) => editor.level_named(name).is_some(),
+        Tab::Panel(id) => panels::find(id).is_some(),
+        Tab::Asset(name) => !closed.contains(name),
+        Tab::Welcome => true,
+    };
+    if dock.iter_all_tabs().all(|(_, tab)| stays(tab)) {
+        return;
+    }
+    let middle = |tab: &Tab| !matches!(tab, Tab::Panel(_));
+    if !dock.iter_all_tabs().any(|(_, tab)| middle(tab) && stays(tab))
+        && let Some((_, last)) = dock.iter_all_tabs_mut().find(|(_, tab)| middle(tab))
+    {
+        *last = Tab::Welcome;
+    }
+    dock.retain_tabs(|tab| stays(tab));
+}

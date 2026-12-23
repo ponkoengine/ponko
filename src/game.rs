@@ -280,6 +280,9 @@ impl Systems {
     /// Per-frame blending of 2D physics transforms between steps. Remove it
     /// to draw bodies where the last step left them.
     pub const INTERPOLATE_PHYSICS: SystemId = SystemId(16);
+    /// Despawns entities whose [`Lifetime`](crate::timers::Lifetime) is over.
+    /// Stays at the end of [`Phase::SimLast`].
+    pub const EXPIRE_LIFETIMES: SystemId = SystemId(17);
 }
 
 impl SystemId {
@@ -324,6 +327,7 @@ fn builtin_id(name: &str) -> Option<(SystemId, &'static str)> {
         (builtin!(draw_sprites), Systems::DRAW_SPRITES),
         (builtin!(draw_particles), Systems::DRAW_PARTICLES),
         (builtin!(update_particles), Systems::UPDATE_PARTICLES),
+        (builtin!(expire_lifetimes), Systems::EXPIRE_LIFETIMES),
         (builtin!(update_skeletons2d), Systems::UPDATE_SKELETONS2D),
         (builtin!(update_camera_rigs), Systems::UPDATE_CAMERA_RIGS),
         (builtin!(spatial::rebuild_spatial_grid), Systems::REBUILD_SPATIAL_GRID),
@@ -1095,6 +1099,7 @@ impl Game {
             gamepad_backend: None,
             crash: crate::crash::CrashReports::default(),
         };
+        game.insert_system(Phase::SimLast, System::last(crate::systems::expire_lifetimes));
         #[cfg(feature = "3d")]
         game.insert_system(Phase::Animate, System::last(crate::systems::update_animators));
         game.insert_system(Phase::Animate, System::last(crate::systems::update_skeletons2d));
@@ -4433,7 +4438,7 @@ mod tests {
             .spatial_grid(32.0)
             .remove(Systems::REBUILD_SPATIAL_GRID)
             .spatial_grid(64.0);
-        assert_eq!(game.sim_systems.len(), 1);
+        assert_eq!(game.system_count(Systems::REBUILD_SPATIAL_GRID), 1);
     }
 
     #[test]
@@ -4505,7 +4510,8 @@ mod tests {
             .remove(Systems::ANIMATE_SPRITES)
             .remove(Systems::DRAW_TILEMAPS)
             .remove(Systems::DRAW_SPRITES)
-            .remove(Systems::DRAW_PARTICLES);
+            .remove(Systems::DRAW_PARTICLES)
+            .remove(Systems::EXPIRE_LIFETIMES);
         assert!(game.sim_systems.is_empty());
         // Only positional audio (feature `3d`) is left in `Draw`.
         assert!(

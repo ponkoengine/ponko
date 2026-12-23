@@ -152,6 +152,8 @@
 
 #define PONKO_SYSTEM_UPDATE_SKELETONS2D 14
 
+#define PONKO_SYSTEM_EXPIRE_LIFETIMES 17
+
 #define PONKO_HANDLE_NONE UINT32_MAX
 
 #define PONKO_HDR_OUTPUT_VERSION 2
@@ -4916,6 +4918,12 @@ typedef struct PonkoAttached {
   float rotation;
 } PonkoAttached;
 
+typedef struct PonkoLifetime {
+  float seconds;
+  float fade;
+  double until;
+} PonkoLifetime;
+
 typedef struct PonkoAttached3D {
   struct PonkoEntity to;
   uint32_t reserved[2];
@@ -6671,6 +6679,10 @@ enum PonkoStatus ponko_ctx_set_hdr_output(struct PonkoCtx *ctx,
 /* Unstable: experimental (book/src/hdr.md) */
 enum PonkoStatus ponko_ctx_hdr_status(struct PonkoCtx *ctx,
                                       struct PonkoHdrStatus *out_status);
+
+enum PonkoStatus ponko_lifetime_component(struct PonkoWorld *world, uint32_t *out_id);
+
+enum PonkoStatus ponko_ctx_hold_timers(struct PonkoCtx *ctx, bool hold);
 
 enum PonkoStatus ponko_game_headless_frames(struct PonkoGame *game, bool on);
 

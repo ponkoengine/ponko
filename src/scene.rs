@@ -229,6 +229,7 @@ impl Ctx {
     pub(crate) fn replace_world_now(&mut self, save: &Value) -> Result<(), crate::error::Error> {
         #[cfg(feature = "3d")]
         self.gltf_before_world_load(save);
+        crate::timers::before_world_load(&mut self.world, save);
         // Migrated first, so the assets are found under the current names.
         let save = crate::reflect::migrate_save(&self.world, save)?;
         self.load_scene_assets(&save)?;
@@ -498,7 +499,9 @@ impl Ctx {
             entities.push(e);
         }
         including.pop();
-        Entity::with_remap(&map, || {
+        // An id the file doesn't hold names nobody: in this world it may be
+        // some unrelated entity's.
+        Entity::with_remap_only(&map, || {
             for (entry, &e) in file.entries.iter().zip(&entities) {
                 for (name, value) in &entry.components {
                     self.world

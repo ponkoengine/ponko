@@ -243,6 +243,9 @@ impl Audio {
         let when = self.music.when(at);
         self.next += 1;
         let id = self.next;
+        if self.gate.is_locked() {
+            return id; // dropped, as every one-shot before the first gesture
+        }
         let mut voice = Voice::new(sound, SoundParams::default(), bus, AudioEffects::default());
         voice.exempt = true;
         voice.start = Some(Planned::new(when, 0.0));

@@ -55,6 +55,7 @@ mod gltf_scenes;
 mod grid;
 mod handles;
 mod hdr_output;
+mod timers;
 pub use hdr_output::*;
 mod headless_ui;
 mod hierarchy;
@@ -326,6 +327,7 @@ pub use text_shaping::*;
 pub use text3d::*;
 pub use three::*;
 pub use tiles::*;
+pub use timers::*;
 pub use touch::*;
 pub use touch_layout::*;
 pub use types::*;
@@ -794,6 +796,7 @@ pub(crate) fn component(world: &World, id: u32) -> Result<(ComponentId, Kind), F
         Some(t) if t == TypeId::of::<Transform2D>() => Kind::Plain,
         // repr(C), layout checked against PonkoAttached; any bits are a valid value.
         Some(t) if t == TypeId::of::<ponko::attach::Attached>() => Kind::Plain,
+        Some(t) if t == TypeId::of::<ponko::timers::Lifetime>() => Kind::Plain,
         // repr(C), layout checked against PonkoAttached3D; any bits are a valid value.
         Some(t) if t == TypeId::of::<ponko::attach::Attached3D>() => Kind::Plain,
         // repr(C), layout checked against PonkoAnimation; `looping` must be 0 or 1.

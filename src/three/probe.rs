@@ -527,6 +527,7 @@ impl ProbeAssets {
     }
 }
 
+/// # Making reflection probes
 impl Graphics {
     /// Queue six 128² HDR scene views and GGX filtering on the next rendered
     /// frame, for the probe on `entity` of `world` (the game's is `ctx.world`). Calling again refreshes the same content. At most four captures
@@ -684,6 +685,7 @@ pub(crate) struct ProbeUniform {
     pub params: [f32; 4],
 }
 
+/// # Loading reflection probes
 impl Graphics {
     /// Load an HDR/EXR latitude-longitude image, from the [added asset
     /// sources](crate::assets::Assets::add_source) or `assets/`, as the baked content

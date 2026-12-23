@@ -267,8 +267,8 @@ static void scenes_and_prefabs() {
     auto offline = ponko::game("scenes", 1, 1).run_headless(0, [&](ponko::ctx& ctx) {
         ctx.world().reflect<game::Health>({ponko::field("value", &game::Health::value)});
         ctx.world().spawn(Tag{});
-        ctx.load_scene_lockstep("test-cpp-scene.json");
-        throws([&] { ctx.load_scene_lockstep("test-cpp-missing.json"); });
+        ctx.load_scene("test-cpp-scene.json");
+        throws([&] { ctx.load_scene("test-cpp-missing.json"); });
     });
     CHECK(offline.size() == 2 && offline.get<game::Health>(first).value == 9);
 }
@@ -1705,7 +1705,7 @@ static void lockstep() {
         g.sim_system([&seen](ponko::ctx& ctx) {
             if (ctx.sim_tick() == 50) {
                 ctx.world().spawn(ponko::transform_at({5, 6}));
-                ctx.load_scene_lockstep("test-cpp-lockstep.json");
+                ctx.load_scene("test-cpp-lockstep.json");
                 seen.loaded = ctx.world().size();
             }
             seen.player = ctx.player();

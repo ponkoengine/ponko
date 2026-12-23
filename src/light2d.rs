@@ -415,6 +415,7 @@ pub(crate) struct Lighting2D {
     pub(crate) frame: LightFrame2D,
 }
 
+/// # 2D lighting
 impl Graphics {
     /// Sets the light every place gets before the 2D lights add theirs
     /// (sRGB, alpha ignored), or `None` (the default). A color here turns

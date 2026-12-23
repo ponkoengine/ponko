@@ -71,6 +71,7 @@ impl StreamedLod {
     }
 }
 
+/// # Loading meshes in the background
 impl crate::gfx::Graphics {
     /// Mesh file `path`, streamed in without waiting: `None` the first time
     /// (it starts reading and decoding on a worker thread) and until it is
@@ -314,7 +315,7 @@ impl crate::gfx::Graphics {
                     let keys = gfx.image_keys(&loaded);
                     (*loaded, keys)
                 }
-                LoadedFile::Bytes(bytes) => gfx.decode_gltf(name, &bytes)?,
+                LoadedFile::Bytes(bytes) => gfx.decode_gltf(name, &bytes, false)?,
             };
             Ok(gfx.mesh_from_loaded(name, origin.clone(), loaded, image_keys))
         });

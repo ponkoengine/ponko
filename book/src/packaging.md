@@ -188,6 +188,10 @@ those folders. In development nothing changes: the loose files are found
 first, so they keep [hot reload](drawing.md#hot-reload), and a loose file
 beside a pack overrides the packed one.
 
+A pack compares names byte for byte: `Hero.png` isn't `hero.png`. You hear of
+a name in the wrong case while you develop, on every system
+([the message](errors.md#the-right-file-under-a-wrong-name)).
+
 `ponko pack` makes a pack on its own, for a pipeline of your own or a pack of
 downloadable content that the game adds as a source
 ([`PackSource`](asset-sources.md#packs)):

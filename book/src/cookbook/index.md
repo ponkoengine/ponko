@@ -36,6 +36,7 @@ A recipe is a system or two and the components they use. Add the system with `.s
 
 ## [Time and timers](time.md)
 
+- [Which timer for what](time.md#which-timer-for-what)
 - [A fuse that goes off](time.md#a-fuse-that-goes-off)
 - [Do something every few seconds](time.md#do-something-every-few-seconds)
 - [Slide something with easing](time.md#slide-something-with-easing)

@@ -32,6 +32,7 @@ use ponko_ecs::Entity;
 use serde_json::{Value, json};
 
 use super::{Editor, Undo, snapshot};
+use crate::assets::drop_references;
 use crate::ctx::Ctx;
 use crate::error::{Error, ErrorKind};
 use crate::hierarchy::PrefabInstance;
@@ -806,7 +807,7 @@ fn tree_json(ctx: &mut Ctx, path: &str, inst: &[Option<Entity>], added: &[Entity
         match slot {
             Slot::Own => {
                 if let Some(Some(e)) = inst.get(at) {
-                    entities.push(own_json(&ctx.world, *e, root, &inside)?);
+                    entities.push(own_json(&ctx.world, path, *e, root, &inside)?);
                 }
                 at += 1;
             }
@@ -816,12 +817,12 @@ fn tree_json(ctx: &mut Ctx, path: &str, inst: &[Option<Entity>], added: &[Entity
                 if slice.iter().all(Option::is_none) {
                     continue;
                 }
-                entities.push(included_json(ctx, &inner, &slice, root, &inside)?);
+                entities.push(included_json(ctx, path, &inner, &slice, root, &inside)?);
             }
         }
     }
     for &e in added {
-        entities.push(own_json(&ctx.world, e, root, &inside)?);
+        entities.push(own_json(&ctx.world, path, e, root, &inside)?);
     }
     Ok(match &entities[..] {
         [one] if one.get("prefab").is_none() => {
@@ -833,12 +834,19 @@ fn tree_json(ctx: &mut Ctx, path: &str, inst: &[Option<Entity>], added: &[Entity
     })
 }
 
-/// Entity `e` of a prefab with root `root` as a file entry: its components,
-/// placed relative to the root (the root at the origin), without a link to
-/// anything that isn't `inside` the prefab.
-fn own_json(world: &ponko_ecs::World, e: Entity, root: Entity, inside: &HashSet<Entity>) -> Result<Value, Error> {
+/// Entity `e` of prefab `path` with root `root` as a file entry: its components,
+/// placed relative to the root (the root at the origin), without a link or
+/// a reference to anything that isn't `inside` the prefab.
+fn own_json(
+    world: &ponko_ecs::World,
+    path: &str,
+    e: Entity,
+    root: Entity,
+    inside: &HashSet<Entity>,
+) -> Result<Value, Error> {
     let mut c = placed_json(world, e, root)?;
     drop_outside_links(world, e, inside, &mut c);
+    drop_references(world, path, e, inside, &mut c);
     if let Value::Object(map) = &mut c {
         for link in NOT_WRITTEN {
             map.remove(link);
@@ -864,11 +872,12 @@ fn placed_json(world: &ponko_ecs::World, e: Entity, root: Entity) -> Result<Valu
     Ok(c)
 }
 
-/// The entry of included prefab `inner` whose entities in the instance are
+/// The entry in prefab `path` of included prefab `inner` whose entities in the instance are
 /// `slice`: the link, its root's place and changed components, the
 /// components it lost (`remove`) and its parts' changes (`parts`).
 fn included_json(
     ctx: &mut Ctx,
+    path: &str,
     inner: &str,
     slice: &[Option<Entity>],
     root: Entity,
@@ -893,7 +902,13 @@ fn included_json(
         if link_target(&ctx.world, o.entity, &o.component).is_some_and(|to| !inside.contains(&to)) {
             continue;
         }
-        match (o.member, o.instance) {
+        let mut changed = o.instance;
+        if let Some(v) = &mut changed {
+            let mut one = json!({ o.component.as_str(): v.take() });
+            drop_references(&ctx.world, path, o.entity, inside, &mut one);
+            *v = one[o.component.as_str()].take();
+        }
+        match (o.member, changed) {
             (0, Some(v)) => drop(components.insert(o.component, v)),
             (0, None) => remove.push(o.component),
             (m, Some(v)) => drop(parts.entry(m - 1).or_default().0.insert(o.component, v)),
@@ -1050,6 +1065,28 @@ mod tests {
         let at = ctx.world.get::<T2>(root).unwrap().position;
         assert!(at.distance(vec2(100.0, 50.0)) < 1e-3, "{at}");
         assert!(compare(&mut ctx, root).unwrap().is_clean());
+    }
+
+    #[test]
+    fn apply_writes_no_reference_to_an_entity_outside_the_prefab() {
+        #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug, Component)]
+        struct Follows(Entity);
+        let mut files = TempAssets(Vec::new());
+        let path = TempAssets::name("follows");
+        files.write(&path, &cart());
+        let mut ctx = game();
+        ctx.world.reflect::<Follows>();
+        let player = ctx.world.spawn((T2::at(vec2(0.0, 200.0)),));
+        let root = place(&mut ctx, &path, Vec2::ZERO);
+        let other = place(&mut ctx, &path, vec2(300.0, 0.0));
+        let w = wheel(&ctx, root);
+        ctx.world.insert(root, Follows(player));
+        ctx.world.insert(w, Follows(root));
+        ctx.edit(|ed, ctx| ed.apply_to_prefab(ctx, root)).unwrap();
+        assert_eq!(ctx.world.get::<Follows>(root), Some(&Follows(player)), "its own stays");
+        assert_eq!(ctx.world.get::<Follows>(other), Some(&Follows(Entity::NOBODY)));
+        let w = wheel(&ctx, other);
+        assert_eq!(ctx.world.get::<Follows>(w), Some(&Follows(other)));
     }
 
     #[test]
