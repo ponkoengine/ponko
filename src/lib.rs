@@ -153,6 +153,8 @@ mod edit2d;
 #[cfg(feature = "3d")]
 mod edit3d;
 mod editor;
+#[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
+pub mod embed;
 pub mod error;
 pub mod events;
 pub mod flow;

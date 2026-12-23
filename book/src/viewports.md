@@ -308,3 +308,14 @@ The `split_screen` example (`cargo run --release --example split_screen
 In C and C++, `PonkoView2D` and `PonkoView3D` describe a view (versioned:
 start from `ponko_view2d_defaults()` / `ponko_view3d_defaults()`); see
 [C and C++](c-cpp.md) for the conventions.
+
+## Drawing inside another program
+
+With the `embed` feature a game draws into a texture of a program that has
+its own window and GPU device: a level editor's view, or a preview in a
+tool. Open the device with `ponko::embed::device_descriptor(&adapter)`, wrap
+it in a `Gpu`, and turn a `Game` into an `Embedded` one with
+`game.embed(&gpu, width, height)`. `Embedded::ctx` is its world and assets,
+`frame(dt)` draws it without ticking the simulation (`step` ticks it), and
+`view()` is what the host shows. The API page of `ponko::embed` has an
+example.
