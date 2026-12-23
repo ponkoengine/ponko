@@ -276,6 +276,10 @@ unsafe extern "C" fn edit_and_watch(ctx: *mut PonkoCtx, user: *mut c_void) {
             assert_eq!(ponko_ctx_load_texture(ctx, h.path.as_ptr(), &mut t), PONKO_OK);
             h.texture = Some(t);
         }
+        let t = h.texture.unwrap();
+        let mut size = std::mem::zeroed();
+        assert_eq!(ponko_ctx_texture_size(ctx, t, &mut size), PONKO_OK);
+        assert_eq!((size.x, size.y), (t.width as f32, t.height as f32));
         let (mut list, mut n) = (null(), 0);
         assert_eq!(ponko_ctx_reloaded_textures(ctx, &mut list, &mut n), PONKO_OK);
         if n > 0 {

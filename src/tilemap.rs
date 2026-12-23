@@ -49,11 +49,13 @@ use std::cell::RefCell;
 
 use glam::{UVec2, Vec2};
 
+use crate::camera::Rect;
 use crate::color::Color;
 use crate::ctx::Ctx;
 use crate::ecs::Transform2D;
 use crate::render::batch::{SpriteInstance, uv_region};
 use crate::sheet::SpriteSheet;
+use crate::texture::{Texture, inside};
 use ponko_ecs::Component;
 
 /// A grid of tiles, each a frame of `sheet` or empty. Put it on an entity
@@ -302,13 +304,24 @@ impl TileMap {
     }
 }
 
+/// The image of `was` has `now`'s size: a map that is one tile showing all of
+/// it (a level's image layer) shows all of it again, at its new size.
+pub(crate) fn image_resized(world: &mut ponko_ecs::World, was: Texture, now: Texture) {
+    world.query::<&mut TileMap>().for_each(|map| {
+        if map.sheet.texture == was && map.sheet.len == 1 && map.sheet.frame_size == was.size() {
+            map.sheet = SpriteSheet::new(now, now.width(), now.height());
+            map.tile_size *= now.size() / was.size();
+        }
+    });
+}
+
 /// The system behind [`systems::draw_tilemaps`](crate::systems::draw_tilemaps); it keeps
 /// this path for its name (`ponko::tilemap::draw_tilemaps`).
 pub(crate) fn draw_tilemaps(ctx: &mut Ctx) {
     let view = ctx.camera.visible_rect();
     let center = (view.min + view.max) * 0.5;
     let time = ctx.time.elapsed();
-    let list = &mut ctx.gfx.draw_list;
+    let (list, resized) = (&mut ctx.gfx.draw_list, &ctx.gfx.resized);
     ctx.world
         .query::<(&Transform2D, &TileMap)>()
         .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
@@ -325,7 +338,10 @@ pub(crate) fn draw_tilemaps(ctx: &mut Ctx) {
                 return;
             }
             let tex = map.sheet.texture;
-            let tex_size = tex.size().max(Vec2::ONE);
+            let now = resized.get(tex);
+            let tex_size = now.unwrap_or(tex).size().max(Vec2::ONE);
+            // A tile an image that got smaller no longer has isn't drawn.
+            let gone = |frame: Rect| now.is_some_and(|now| !inside(frame, now).size().cmpgt(Vec2::ZERO).all());
             let color = map.color.to_rgba8();
             let uv_size = (map.sheet.frame_size / tex_size).into();
             // Where the lines between tiles are: a tile's right edge is computed
@@ -342,6 +358,9 @@ pub(crate) fn draw_tilemaps(ctx: &mut Ctx) {
                             continue;
                         }
                         let frame = map.sheet.frame(u32::from(tile));
+                        if gone(frame) {
+                            continue;
+                        }
                         let (min, max) = (line(x, y), line(x + 1, y + 1));
                         let instance = SpriteInstance::new(min.into(), (max - min).into(), [0.0, 0.0], 0.0, color)
                             .with_uv(uv_region((frame.min / tex_size).into(), uv_size));
@@ -364,6 +383,9 @@ pub(crate) fn draw_tilemaps(ctx: &mut Ctx) {
                             tile = shown;
                         }
                         let frame = map.sheet.frame(u32::from(tile));
+                        if gone(frame) {
+                            continue;
+                        }
                         let uv = uv_region((frame.min / tex_size).into(), uv_size);
                         let flip = map.flips.get(i).copied().unwrap_or(0);
                         let (corner, size, rotation) = flipped(flip, line(x, y), line(x + 1, y + 1));

@@ -2441,6 +2441,13 @@ impl<H: Copy> Names<H> {
         table.by_name.insert(name.to_string(), handle);
     }
 
+    /// Puts `handle` in place of every named handle that `is` it.
+    pub(crate) fn replace(&self, is: impl Fn(&H) -> bool, handle: H) {
+        for named in self.table().by_name.values_mut().filter(|h| is(h)) {
+            *named = handle;
+        }
+    }
+
     /// Forgets handle `id` (it was freed).
     pub(crate) fn remove(&self, id: u32) {
         let mut table = self.table();
