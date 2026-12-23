@@ -169,10 +169,14 @@ mod world;
 pub use access::AccessLog;
 pub use arrangement::ArrangementError;
 pub use borrow::{Lookup, QueryLookup, QueryResources, ReadOnlyQueryData, ResourceSet, ResourceTuple};
+#[doc(hidden)]
+pub use bundle::InsertParts;
 pub use bundle::{Bundle, Component};
 pub use change::{Added, Changed, ChunkQuery, Tick};
 pub use commands::Commands;
 pub use copy::WorldCopy;
+#[doc(hidden)]
+pub use entity::DespawnWatch;
 pub use entity::Entity;
 pub use hooks::{DynamicHook, Hook, HookWorld, ReplaceHook};
 #[cfg(feature = "parallel")]

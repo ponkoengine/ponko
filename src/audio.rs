@@ -277,6 +277,7 @@ mod backend {
         PlaybackState,
         static_sound::{StaticSoundData, StaticSoundHandle},
     };
+    use music_out::Planned;
     // Kira streams on a decoder thread, which the web doesn't have: there
     // a stream is decoded a packet at a time as it plays (`chunked`), as is
     // a video's soundtrack everywhere.
@@ -394,6 +395,13 @@ mod backend {
         stopping: bool,
         /// Held where it is, silent (its entity is disabled).
         held: bool,
+        /// Music: what the mixer was asked to do on the beat or over a
+        /// time (come in, go out, move to its layer's new volume from the
+        /// one given), kept until done so that a voice whose bus is
+        /// rebuilt carries on with it.
+        start: Option<Planned>,
+        end: Option<Planned>,
+        level: Option<(Planned, f32)>,
     }
     impl Voice {
         fn new(sound: u32, params: SoundParams, bus: AudioBus, effects: AudioEffects) -> Self {
@@ -413,6 +421,30 @@ mod backend {
                 position: 0.0,
                 stopping: false,
                 held: false,
+                start: None,
+                end: None,
+                level: None,
+            }
+        }
+        /// Takes over the fades that were under way in a playback that is
+        /// gone: Kira can start a fade, but not in its middle.
+        fn take_over_fades(&mut self) {
+            if let Some(start) = self.start.take_if(|p| p.done > 0.0) {
+                self.gain.value *= start.fraction_db(0.0, 1.0);
+                self.gain.to(1.0, start.left());
+            }
+            if let Some(end) = self.end.take_if(|p| p.done > 0.0) {
+                self.gain.value *= end.fraction_db(1.0, 0.0);
+                self.gain.to(0.0, end.left());
+            }
+        }
+        /// Asks the mixer for the rest of a layer's volume change.
+        fn send_level(&mut self) {
+            if let Some((plan, _)) = &self.level
+                && let Some(real) = &mut self.real
+            {
+                real.handle
+                    .set_volume(self.params.volume * self.gain.value, plan.rest());
             }
         }
         /// The volume, pan and speed to play at now.
@@ -421,23 +453,26 @@ mod backend {
             if let Some([volume, pan, speed]) = self.spatial {
                 return (volume * self.gain.value, pan, speed * self.rate.value);
             }
+            let volume = match &self.level {
+                Some((plan, from)) => plan.fraction_db(*from, self.params.volume),
+                None => self.params.volume,
+            };
             (
-                self.params.volume * self.gain.value,
+                volume * self.gain.value,
                 0.0,
                 finite(self.params.speed, 1.0) * self.rate.value,
             )
         }
     }
     impl Handle {
-        /// Seconds into the sound; `None` for a sound decoded a packet at
-        /// a time (on the web, and a video's soundtrack), which can't tell.
-        fn position(&self) -> Option<f64> {
+        /// Seconds into the sound.
+        fn position(&self) -> f64 {
             match self {
-                Self::Static(h) => Some(h.position()),
+                Self::Static(h) => h.position(),
                 #[cfg(not(target_arch = "wasm32"))]
-                Self::Stream(h) => Some(h.position()),
+                Self::Stream(h) => h.position(),
                 #[cfg(any(target_arch = "wasm32", feature = "video"))]
-                Self::Chunked(_) => None,
+                Self::Chunked(h) => h.position(),
             }
         }
         fn state(&self) -> PlaybackState {
@@ -851,26 +886,30 @@ mod backend {
             }
             id
         }
-        /// Makes voice `id` heard now, from where it is, starting at
-        /// `when`. Whether it is real afterwards.
-        fn realize(&mut self, id: u64, when: StartTime, fade_in: Option<Tween>) -> bool {
-            let Some(v) = self.playing.get(&id) else {
+        /// Makes voice `id` heard from where it is, now or when its plan
+        /// says. Whether it is real afterwards.
+        fn realize(&mut self, id: u64) -> bool {
+            let Some(v) = self.playing.get_mut(&id) else {
                 return false;
             };
             if v.real.is_some() {
                 return true;
             }
-            let (sound, bus, effects, looping, exempt) = (v.sound, v.bus, v.effects, v.params.looping, v.exempt);
+            v.take_over_fades();
+            let when = v.start.map_or(StartTime::Immediate, |p| p.at);
+            let fade_in = v.start.filter(|p| p.seconds > 0.0).map(|p| p.rest());
+            let (sound, bus, effects, looping) = (v.sound, v.bus, v.effects, v.params.looping);
             let (volume, pan, speed) = v.heard();
+            let (position, ending) = (v.position, v.end.is_some());
             let meta = self.meta(sound);
-            let from = wrap(v.position, meta, looping);
+            let from = wrap(position, meta, looping);
             // Heard again from the middle of the sound (it was virtual, or
             // stole a voice, or an ambient loop came into earshot): a short
             // fade in, as going virtual fades out, so neither clicks. A
-            // sound from its start keeps its attack. Music schedules its
-            // own fades.
+            // sound from its start keeps its attack. A fade-out still to
+            // come replaces a fade in, and would start from its silence.
             let fade_in = match fade_in {
-                None if from > 0.0 && !exempt => Some(Tween {
+                None if from > 0.0 && !ending => Some(Tween {
                     duration: limits::VOICE_FADE,
                     ..Tween::default()
                 }),
@@ -976,7 +1015,11 @@ mod backend {
             };
             v.send_gain = gain;
             v.position = from;
+            if let Some(end) = &v.end {
+                handle.stop(end.rest());
+            }
             v.real = Some(Real { handle, track, filter });
+            v.send_level();
             true
         }
         /// Stops voice `id` being heard and keeps its place: it goes on
@@ -985,9 +1028,7 @@ mod backend {
             if let Some(v) = self.playing.get_mut(&id)
                 && let Some(real) = v.real.take()
             {
-                if let Some(at) = real.handle.position() {
-                    v.position = at;
-                }
+                v.position = real.handle.position();
                 self.retire(real, limits::VOICE_FADE);
             }
         }
@@ -1024,7 +1065,7 @@ mod backend {
                         continue;
                     }
                     self.virtualize(id);
-                    self.realize(id, StartTime::Immediate, None);
+                    self.realize(id);
                 }
             }
             self.tracks.push(&self.buses);
@@ -1046,7 +1087,7 @@ mod backend {
         #[cfg(test)]
         pub(crate) fn voice_position(&self, id: u64) -> Option<f64> {
             let v = self.playing.get(&id)?;
-            Some(v.real.as_ref().and_then(|r| r.handle.position()).unwrap_or(v.position))
+            Some(v.real.as_ref().map_or(v.position, |r| r.handle.position()))
         }
         pub fn effects(&mut self, id: u64, effects: AudioEffects) {
             if self.gate.set_effects(id, effects) {

@@ -122,7 +122,7 @@ pub(crate) struct TextFrame {
 
 impl TextFrame {
     /// Adds `t`'s glyph quads placed by `at`, laid out in `text` (whose
-    /// SDF atlas is `ATLAS` pixels wide).
+    /// SDF atlas its texture coordinates are in).
     pub(crate) fn push(&mut self, t: &Text3D, at: &Transform3D, camera: &Camera3D, text: &mut Text) {
         self.push_str(&t.text, t, at, camera, text, false);
     }
@@ -171,7 +171,7 @@ impl TextFrame {
         top_left: bool,
     ) {
         let block = text.layout_sdf(string, t.font);
-        let side = Text::ATLAS_SIZE as f32;
+        let side = text.sdf.side() as f32;
         let meters = t.size.max(0.0) / SDF_PX;
         let widths = text.line_widths();
         let place = |local: Vec2| -> Vec3 {
@@ -257,55 +257,63 @@ impl Ctx {
         if !texts && !labels {
             return;
         }
-        let atlas = match frame3d.particles.texts.atlas {
-            Some(t) => t,
-            None => {
-                let side = Text::ATLAS_SIZE;
-                let t = self.gfx.make_texture(side, side, &vec![0; (side * side * 4) as usize]);
-                self.gfx.frame3d.particles.texts.atlas = Some(t);
-                t
-            }
-        };
-        let (frame3d, text, world) = (&mut self.gfx.frame3d, &mut self.gfx.text, &mut self.world);
+        let max = self.gfx.renderer.as_ref().map_or(u32::MAX, |r| r.max_texture_size());
+        let (frame3d, world) = (&mut self.gfx.frame3d, &mut self.world);
         let lines = &frame3d.debug_lines;
         let main = &self.scene3d.camera;
         // Each frame's text is measured from where its particles are.
         let origin = frame3d.particles.origin;
         let labels_for = |on: bool| (labels && on).then_some(lines);
-        // The window's cameras draw the labels on top as screen text.
-        frame3d.particles.texts.lay_out(
-            world,
-            (main, origin),
-            (labels_for(!lines.hidden), false),
-            true,
-            text,
-            atlas,
-        );
-        for (frame, view) in frame3d.window_views.iter_mut().zip(&self.scene3d.views) {
-            let labels = labels_for(view.camera.draws_debug(false));
-            frame.particles.texts.lay_out(
-                world,
-                (&view.camera, frame.particles.origin),
-                (labels, false),
-                true,
-                text,
-                atlas,
-            );
-        }
-        for view in &mut frame3d.views {
-            // Its 3D text is drawn with its particles; its labels with its
-            // debug drawing, which has a flag of its own.
-            if let Some(eye) = view.eye.filter(|_| view.particles || view.debug) {
-                let labels = labels_for(view.debug);
-                view.frame.particles.texts.lay_out(
+        self.gfx.text.fit_sdf(max, |text| {
+            // The window's cameras draw the labels on top as screen text.
+            frame3d
+                .particles
+                .texts
+                .lay_out(world, (main, origin), (labels_for(!lines.hidden), false), true, text);
+            for (frame, view) in frame3d.window_views.iter_mut().zip(&self.scene3d.views) {
+                let labels = labels_for(view.camera.draws_debug(false));
+                frame.particles.texts.lay_out(
                     world,
-                    (&eye, view.frame.particles.origin),
-                    (labels, true),
-                    view.particles,
+                    (&view.camera, frame.particles.origin),
+                    (labels, false),
+                    true,
                     text,
-                    atlas,
                 );
             }
+            for view in &mut frame3d.views {
+                // Its 3D text is drawn with its particles; its labels with its
+                // debug drawing, which has a flag of its own.
+                if let Some(eye) = view.eye.filter(|_| view.particles || view.debug) {
+                    let labels = labels_for(view.debug);
+                    view.frame.particles.texts.lay_out(
+                        world,
+                        (&eye, view.frame.particles.origin),
+                        (labels, true),
+                        view.particles,
+                        text,
+                    );
+                }
+            }
+        });
+        // The atlas may have grown: a texture of its new size.
+        let side = self.gfx.text.sdf.side();
+        let made = self.gfx.frame3d.particles.texts.atlas;
+        let atlas = match made.filter(|t| t.width() == side) {
+            Some(t) => t,
+            None => {
+                if let Some(old) = made {
+                    self.gfx.free_made_texture(old);
+                }
+                self.gfx.make_texture(side, side, &vec![0; (side * side * 4) as usize])
+            }
+        };
+        let frame3d = &mut self.gfx.frame3d;
+        frame3d.particles.texts.atlas = Some(atlas);
+        for frame in &mut frame3d.window_views {
+            frame.particles.texts.atlas = Some(atlas);
+        }
+        for view in &mut frame3d.views {
+            view.frame.particles.texts.atlas = Some(atlas);
         }
         if let Some(renderer) = self.gfx.renderer.as_mut() {
             for (at, size, rgba) in self.gfx.text.sdf.uploads.drain(..) {
@@ -327,7 +335,7 @@ impl TextFrame {
     /// Lays out every [`Text3D`] in `world` for `camera` (with `texts`),
     /// farthest first, then `labels`' depth-tested labels and, with
     /// `on_top`, its labels on top last (the last [`on_top`](Self::on_top)
-    /// vertices), sampling `atlas`.
+    /// vertices).
     fn lay_out(
         &mut self,
         world: &mut ponko_ecs::World,
@@ -335,10 +343,8 @@ impl TextFrame {
         (labels, on_top): (Option<&crate::debug::GpuLines>, bool),
         texts: bool,
         text: &mut Text,
-        atlas: Texture,
     ) {
         self.vertices.clear();
-        self.atlas = Some(atlas);
         // Measured from `origin` (see `ParticleFrame::origin`): a glyph's
         // corners are small steps from its text's place.
         let camera = &super::collect::camera_from(camera, origin);

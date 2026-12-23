@@ -150,6 +150,22 @@ components and a `Replica` (its `id()`, `owner()`, `epoch()` and
 them, draw them and add their own local components to them. Components the
 server doesn't replicate never leave it.
 
+### Loading a level
+
+`ctx.load_scene` changes only the game that calls it.
+
+- **On a client** the level's file brings the ground, and the server's things
+  aren't in it. Their copies go with the old world and are put back at once,
+  from the state last received, whether they still change or not. Your own
+  player goes on being predicted. They are **new entities**, so look up what
+  you kept: `ctx.net.replication.entity(id)` gives the entity a `NetId` has
+  now, and components your systems had added to a copy have to be added again.
+  The level's own entities are never touched by the server. The same holds
+  after `world.reset()`, `world.clear()` or a new `World`.
+- **On the server** the new world decides: mark its doors and monsters
+  `Replicated`, and spawn the players again. The old copies leave the
+  clients.
+
 ## Host and join
 
 A game is a server or a client by its message endpoint:

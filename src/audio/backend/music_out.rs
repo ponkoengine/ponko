@@ -3,7 +3,7 @@
 //! virtual. Changes on the beat are scheduled at clock times, so they land
 //! on the same sample in every layer.
 
-use super::{Audio, AudioBus, AudioEffects, SoundParams, StartTime, Tween, Voice};
+use super::{Audio, AudioBus, AudioEffects, SoundParams, StartTime, Tween, Voice, volume_db};
 use crate::audio::music::{Quantize, boundary};
 use kira::clock::{ClockHandle, ClockSpeed, ClockTime};
 use std::time::Duration;
@@ -43,6 +43,69 @@ impl MusicOut {
         let beat = t.ticks as f64 + t.fraction + self.offset;
         let target = boundary(beat, at, self.beats_per_bar, self.bpm) - self.offset;
         StartTime::ClockTime(ClockTime::from_ticks_f64(clock.id(), target.max(0.0)))
+    }
+}
+
+/// Something the mixer was asked to do to a music voice, from a beat on and
+/// over a time, followed on the game side.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Planned {
+    pub at: StartTime,
+    pub seconds: f32,
+    /// Seconds of it that are over.
+    pub done: f32,
+}
+
+impl Planned {
+    fn new(at: StartTime, seconds: f32) -> Self {
+        Self {
+            at,
+            seconds: seconds.max(0.0),
+            done: 0.0,
+        }
+    }
+    /// Whether its beat has come, `clock` being the music's time now.
+    pub fn begun(&self, clock: Option<ClockTime>) -> bool {
+        match (self.at, clock) {
+            (StartTime::ClockTime(at), Some(now)) => now >= at,
+            _ => true,
+        }
+    }
+    /// One frame along. Whether it is over.
+    pub fn advance(&mut self, dt: f32, clock: Option<ClockTime>) -> bool {
+        if !self.begun(clock) {
+            return false;
+        }
+        self.done += dt;
+        self.done >= self.seconds
+    }
+    pub fn left(&self) -> f32 {
+        (self.seconds - self.done).max(0.0)
+    }
+    /// What is left of it, for a new playback.
+    pub fn rest(&self) -> Tween {
+        tween(self.at, self.left())
+    }
+    /// Where a fade between two linear volumes is now: Kira's fades run
+    /// evenly in decibels.
+    pub fn fraction_db(&self, from: f32, to: f32) -> f32 {
+        let (from, to) = (volume_db(from).0, volume_db(to).0);
+        let t = if self.seconds > 0.0 {
+            (self.done / self.seconds).min(1.0)
+        } else {
+            f32::from(self.done > 0.0)
+        };
+        kira::Decibels(from + (to - from) * t).as_amplitude()
+    }
+}
+
+impl Voice {
+    /// The music's clock is going away: what waited for it happens at once.
+    pub(super) fn forget_clock(&mut self) {
+        let level = self.level.as_mut().map(|(plan, _)| plan);
+        for plan in [self.start.as_mut(), self.end.as_mut(), level].into_iter().flatten() {
+            plan.at = StartTime::Immediate;
+        }
     }
 }
 
@@ -109,7 +172,6 @@ impl Audio {
                 self.music.offset = -at_tick;
             }
         }
-        let fade_in = (fade > 0.0).then(|| tween(start, fade));
         let speed = self.music.speed();
         let mut ids = Vec::with_capacity(layers.len());
         for &(sound, layer_volume) in layers {
@@ -126,8 +188,9 @@ impl Audio {
                 AudioEffects::default(),
             );
             voice.exempt = true;
+            voice.start = Some(Planned::new(start, fade));
             self.playing.insert(id, voice);
-            self.realize(id, start, fade_in);
+            self.realize(id);
             ids.push(id);
         }
         self.music.layers.clone_from(&ids);
@@ -143,7 +206,9 @@ impl Audio {
             match &mut v.real {
                 Some(real) => {
                     // A short fade at least, so the cut doesn't click.
-                    real.handle.stop(tween(when, fade.max(0.01)));
+                    let end = Planned::new(when, fade.max(0.01));
+                    real.handle.stop(end.rest());
+                    v.end = Some(end);
                     v.stopping = true;
                 }
                 None => {
@@ -165,10 +230,12 @@ impl Audio {
         };
         let song_volume = self.music.volume;
         if let Some(v) = self.playing.get_mut(&id) {
+            let from = v
+                .level
+                .map_or(v.params.volume, |(p, from)| p.fraction_db(from, v.params.volume));
             v.params.volume = volume * song_volume;
-            if let Some(real) = &mut v.real {
-                real.handle.set_volume(volume * song_volume, tween(when, fade));
-            }
+            v.level = Some((Planned::new(when, fade), from));
+            v.send_level();
         }
     }
 
@@ -178,8 +245,9 @@ impl Audio {
         let id = self.next;
         let mut voice = Voice::new(sound, SoundParams::default(), bus, AudioEffects::default());
         voice.exempt = true;
+        voice.start = Some(Planned::new(when, 0.0));
         self.playing.insert(id, voice);
-        self.realize(id, when, None);
+        self.realize(id);
         id
     }
 
@@ -200,6 +268,11 @@ impl Audio {
                 clock.set_speed(ticks, t);
             }
         }
+    }
+
+    /// The music clock's time.
+    pub(super) fn music_now(&self) -> Option<ClockTime> {
+        self.music.clock.as_ref().map(ClockHandle::time)
     }
 
     /// A clock for the music, started at `beat` of the song.
@@ -233,7 +306,8 @@ impl Audio {
     /// The first layer's place in its sound, for opening the output again.
     pub(super) fn music_position(&self) -> Option<f64> {
         let id = self.music.layers.first()?;
-        self.playing.get(id).map(|v| v.position)
+        let v = self.playing.get(id)?;
+        Some(v.real.as_ref().map_or(v.position, |r| r.handle.position()))
     }
 
     /// Holds the clock while the music's bus is paused, so the grid stays

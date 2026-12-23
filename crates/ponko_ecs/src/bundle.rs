@@ -202,8 +202,26 @@ pub unsafe trait Bundle: Send + Sync + 'static {
     unsafe fn write(self, f: &mut impl FnMut(usize, *const u8, usize));
 }
 
+/// One component, or several in a tuple, to add to an entity that exists.
+#[doc(hidden)]
+pub trait InsertParts {
+    /// Adds each component to `entity`, replacing one of the same type.
+    fn insert_into(self, world: &mut World, entity: crate::Entity);
+}
+
+impl<T: Component> InsertParts for T {
+    fn insert_into(self, world: &mut World, entity: crate::Entity) {
+        world.insert(entity, self);
+    }
+}
+
 macro_rules! bundle_tuple {
     ($($t:ident $i:tt),*) => {
+        impl<$($t: Component),*> InsertParts for ($($t,)*) {
+            fn insert_into(self, world: &mut World, entity: crate::Entity) {
+                $(world.insert(entity, self.$i);)*
+            }
+        }
         unsafe impl<$($t: Component),*> Bundle for ($($t,)*) {
             const SEAL: Seal = Seal;
             fn component_ids(world: &mut World, out: &mut Vec<ComponentId>) {

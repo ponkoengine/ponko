@@ -1095,6 +1095,8 @@ pub fn ponko::assets::PackSource::contains(&self, &str) -> bool
 pub fn ponko::assets::PackSource::id(&self) -> &str
 pub fn ponko::assets::PackSource::read(&self, &str) -> core::io::error::Result<alloc::vec::Vec<u8>>
 pub fn ponko::assets::PackSource::size(&self, &str) -> core::option::Option<u64>
+pub const ponko::assets::BUILT_IN_MESHES: [&str; 6]
+pub const ponko::assets::BUILT_IN_TEXTURES: [&str; 3]
 pub const ponko::assets::DEFAULT_GROUP_FRAME_BUDGET_MS: f32
 pub trait ponko::assets::AssetSource: 'static
 pub fn ponko::assets::AssetSource::contains(&self, &str) -> bool
@@ -9293,6 +9295,7 @@ pub fn ponko_ecs::world::World::save(&self) -> core::result::Result<ponko::refle
 pub fn ponko_ecs::world::World::set_json(&mut self, ponko_ecs::entity::Entity, &str, ponko::reflect::JsonValue) -> core::result::Result<(), ponko::reflect::ReflectError>
 pub fn ponko_ecs::world::World::set_resource_json(&mut self, &str, ponko::reflect::JsonValue) -> core::result::Result<(), ponko::reflect::ReflectError>
 pub fn ponko_ecs::world::World::spawn_json(&mut self, ponko::reflect::JsonValue) -> core::result::Result<ponko_ecs::entity::Entity, ponko::reflect::ReflectError>
+pub fn ponko::reflect::component_list(&mut ponko_ecs::world::World) -> serde_json::value::Value
 pub fn ponko::reflect::world_hash(&ponko_ecs::world::World) -> u64
 pub type ponko::reflect::JsonMap = serde_json::map::Map<alloc::string::String, serde_json::value::Value>
 pub type ponko::reflect::JsonValue = serde_json::value::Value

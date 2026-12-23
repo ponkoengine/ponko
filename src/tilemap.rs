@@ -26,6 +26,7 @@
 #![deny(missing_docs)]
 
 mod autotile;
+pub(crate) mod classes;
 mod colliders;
 mod ldtk;
 mod level;
@@ -33,6 +34,7 @@ mod tiled;
 mod xml;
 
 pub use autotile::{AutoTile, Neighbours};
+pub use classes::{ClassObject, LevelEntity};
 pub use ldtk::{LdtkLayout, LdtkLevel, LdtkWorld};
 pub(crate) use level::resolve as resolve_relative_asset;
 pub use level::{

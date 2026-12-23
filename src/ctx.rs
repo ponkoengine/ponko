@@ -218,6 +218,9 @@ pub struct Ctx {
     /// }
     /// ```
     pub events: Events,
+    /// Lists for the loops over [`touches`](Self::touches).
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    pub(crate) spare_touches: crate::collision::SpareTouches,
     /// Seed for `random()`.
     pub(crate) seed: u64,
     /// Index of the running system, so systems get different random streams.
@@ -226,6 +229,8 @@ pub struct Ctx {
     pub(crate) headless: bool,
     /// Crash reports for this run, when they are on (`Game::crash_reports`).
     pub(crate) crash: Option<crate::crash::Running>,
+    /// What level objects become, by class (`Game::level_class`).
+    pub(crate) level_classes: crate::tilemap::classes::LevelClasses,
     /// Where the control endpoint listens, if it's on.
     pub(crate) control_addr: Option<std::net::SocketAddr>,
     /// The control methods the game and its plugins added, and the
@@ -532,10 +537,13 @@ impl Ctx {
             physics3d: crate::d3::Physics::default(),
             net: crate::net::Networking::default(),
             events: Events::default(),
+            #[cfg(any(feature = "physics", feature = "physics3d"))]
+            spare_touches: Default::default(),
             seed: crate::random::DEFAULT_SEED,
             system_index: 0,
             headless: false,
             crash: None,
+            level_classes: Default::default(),
             control_addr: None,
             extensions: crate::control::GameExtensions::default(),
             console: crate::console::Console::default(),
@@ -825,7 +833,7 @@ impl Ctx {
         self.gfx.asset_ledger.now = self.time.frame();
         self.audio.ledger.now = self.time.frame();
         self.audio.forget_started();
-        self.gfx.text.begin_frame();
+        self.gfx.begin_text_frame();
         self.ui.immediate.begin_frame();
         self.debug.begin_frame(self.time.elapsed());
         #[cfg(feature = "3d")]

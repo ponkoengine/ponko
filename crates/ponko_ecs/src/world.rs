@@ -204,6 +204,8 @@ pub struct World {
     /// Unique per world, so a [`ViewState`](crate::ViewState) prepared on
     /// one world is never used to view another.
     pub(crate) uid: u64,
+    /// Times every entity was despawned at once ([`World::clear`]).
+    clears: u64,
     /// Names the layout of the archetype slots (which component set is in
     /// which slot): changes whenever an archetype is made or reclaimed, to
     /// a number this world never had before. A snapshot restore with the
@@ -298,6 +300,25 @@ impl World {
         self.uid
     }
 
+    /// How many times every entity went at once: by [`clear`](Self::clear)
+    /// or [`reset`](Self::reset), which loading a saved world does. Code
+    /// that keeps entities from tick to tick compares it (and
+    /// [`id`](Self::id)) to notice that they are gone, and that their
+    /// handles may name others now.
+    ///
+    /// ```
+    /// use ponko_ecs::World;
+    /// let mut world = World::new();
+    /// let before = world.clears();
+    /// world.reset();
+    /// assert_ne!(world.clears(), before);
+    /// ```
+    #[inline]
+    #[must_use]
+    pub fn clears(&self) -> u64 {
+        self.clears
+    }
+
     /// An empty world.
     ///
     /// ```
@@ -328,6 +349,7 @@ impl World {
             hooked: false,
             hooks: Default::default(),
             uid: crate::view::next_world_uid(),
+            clears: 0,
             layout: 0,
             layouts: 0,
             snapshot_resources: Vec::new(),
@@ -474,6 +496,7 @@ impl World {
     /// ```
     pub fn clear(&mut self) {
         self.recorder.note(|l| l.structural = true);
+        self.clears += 1;
         let all: Vec<Entity> = self
             .archetypes
             .iter()
@@ -725,6 +748,13 @@ impl World {
     #[must_use]
     pub fn is_alive(&self, e: Entity) -> bool {
         self.entities.get(e).is_some()
+    }
+
+    /// Engine side: tells later which entities were despawned from here on,
+    /// without borrowing the world, for iterators whose loop bodies change it.
+    #[doc(hidden)]
+    pub fn watch_despawns(&mut self) -> crate::DespawnWatch {
+        self.entities.watch_despawns()
     }
 
     /// Number of live entities.

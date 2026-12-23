@@ -476,15 +476,40 @@ impl MeshSkin {
             bounds: centers.into_iter().zip(radii).collect(),
         }
     }
+}
 
-    /// Per slot: the joint of `skeleton` it follows (by index when the
-    /// skeleton has the joints the mesh was made with, else by name).
-    fn joint_in(&self, skeleton: &Skeleton, slot: usize) -> Option<usize> {
-        let own = usize::from(self.slots[slot]);
-        if skeleton.shares_joints(&self.joints) {
-            return Some(own);
-        }
-        skeleton.find(&self.joints[own].name)
+/// Where the joints of one list are in another, by name, for the meshes that
+/// were made with another skeleton than the one they hang on. Found once for
+/// each pair and kept while both lists are in use.
+#[derive(Default)]
+struct JointLinks(std::collections::HashMap<(usize, usize), JointLink>);
+
+/// A pair of joint lists. The weak references keep the addresses it is found by
+/// from being given to other lists.
+struct JointLink {
+    lists: [std::sync::Weak<[SkeletonJoint]>; 2],
+    /// Per joint of the first list: its index in the second.
+    joints: Vec<Option<usize>>,
+}
+
+impl JointLinks {
+    /// Per joint of `from`: the joint of `to` with its name.
+    fn between(&mut self, from: &Arc<[SkeletonJoint]>, to: &Arc<[SkeletonJoint]>) -> &[Option<usize>] {
+        let address = |joints: &Arc<[SkeletonJoint]>| Arc::as_ptr(joints).cast::<()>() as usize;
+        let link = self.0.entry((address(from), address(to))).or_insert_with(|| JointLink {
+            lists: [Arc::downgrade(from), Arc::downgrade(to)],
+            joints: from
+                .iter()
+                .map(|j| to.iter().position(|other| other.name == j.name))
+                .collect(),
+        });
+        &link.joints
+    }
+
+    /// Forgets the pairs with a list that nothing uses any more.
+    fn forget_unused(&mut self) {
+        self.0
+            .retain(|_, link| link.lists.iter().all(|list| list.strong_count() > 0));
     }
 }
 
@@ -671,6 +696,7 @@ pub(crate) struct SkinFrame {
     attached: Vec<(usize, Entity, AttachToJoint)>,
     /// Whether attachments that hang from each other were reported.
     warned_loop: bool,
+    links: JointLinks,
     shared: Vec<(Model, Entity, Entity)>,
 }
 
@@ -683,6 +709,7 @@ impl SkinFrame {
         self.weights.clear();
         self.part_materials.clear();
         self.lod_groups.clear();
+        self.links.forget_unused();
         {
             crate::profile_scope!("render/collect/skins/pose");
             world.query::<&mut Skeleton>().par_for_each(Skeleton::update);
@@ -695,6 +722,7 @@ impl SkinFrame {
             matrices: &mut self.matrices,
             weights: &mut self.weights,
             part_materials: &mut self.part_materials,
+            links: &mut self.links,
         };
         world
             .query::<(
@@ -1012,6 +1040,7 @@ struct Out<'a> {
     matrices: &'a mut Vec<Mat4>,
     weights: &'a mut Vec<f32>,
     part_materials: &'a mut Vec<(u32, u32)>,
+    links: &'a mut JointLinks,
 }
 
 /// Adds model `m`, posed by `s` if its mesh is skinned, shaped by `w` if
@@ -1055,8 +1084,12 @@ fn add(
             let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
             let mut spheres = 0;
             let joints = s.matrices();
+            // By index on the skeleton it was made with, else by name.
+            let links = (!s.shares_joints(&skin.joints)).then(|| out.links.between(&skin.joints, s.shared_joints()));
             for slot in 0..skin.slots.len() {
-                let skin_matrix = match skin.joint_in(s, slot).and_then(|j| joints.get(j)) {
+                let own = usize::from(skin.slots[slot]);
+                let joint = links.map_or(Some(own), |links| links[own]);
+                let skin_matrix = match joint.and_then(|j| joints.get(j)) {
                     Some(joint) => *joint * skin.inverse_binds[slot],
                     None => Mat4::IDENTITY, // no such joint: as modelled
                 };
@@ -1237,6 +1270,28 @@ mod tests {
             assert_eq!(*world.get::<Transform3D>(lance).unwrap(), before);
             assert!(frame.warned_loop);
         }
+    }
+
+    #[test]
+    fn joints_of_another_skeleton_are_looked_up_once_and_forgotten_with_it() {
+        let body: Arc<[SkeletonJoint]> = arm().shared_joints().clone();
+        let coat: Arc<[SkeletonJoint]> = [SkeletonJoint::new("tip", None), SkeletonJoint::new("hood", 0)].into();
+        let mut links = JointLinks::default();
+        assert_eq!(links.between(&coat, &body), [Some(1), None]);
+        assert_eq!(links.between(&coat, &body).len(), 2);
+        assert_eq!(links.0.len(), 1);
+        links.forget_unused();
+        assert_eq!(links.0.len(), 1);
+        for _ in 0..100 {
+            let spawned: Arc<[SkeletonJoint]> = arm().shared_joints().clone();
+            links.between(&coat, &spawned);
+            drop(spawned);
+            links.forget_unused();
+        }
+        assert_eq!(links.0.len(), 1);
+        drop(coat);
+        links.forget_unused();
+        assert!(links.0.is_empty());
     }
 
     #[test]

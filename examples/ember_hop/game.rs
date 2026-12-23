@@ -52,7 +52,7 @@ use ponko::render::BlendMode;
 use ponko::sheet::Animation;
 use ponko::state::State;
 use ponko::storage::Storage;
-use ponko::tilemap::{AutoTile, LevelLayer, LevelObject, LevelOptions, LevelRoot, TileMap};
+use ponko::tilemap::{AutoTile, LevelLayer, LevelOptions, LevelRoot, TileMap};
 use ponko::ui::UiTransition;
 use serde::{Deserialize, Serialize};
 
@@ -200,6 +200,10 @@ pub struct Exit {}
 /// Spikes and water: a sensor made from the level's `Hazard` rectangles.
 #[derive(Component, Debug, Clone, Copy)]
 pub struct Hazard;
+
+/// Where a level puts the hero: its `Spawn` object.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct SpawnPoint;
 
 /// A one-shot particle burst, removed when its time is up.
 #[derive(Component, Debug, Clone, Copy)]
@@ -478,6 +482,12 @@ impl Plugin for Rules {
         game.state(Screen::Title)
             .on_enter(Screen::Playing, save_run)
             .physics(vec2(0.0, GRAVITY))
+            .level_class("Spawn", |e, _| {
+                e.insert(SpawnPoint);
+            })
+            .level_class("Hazard", |e, object| {
+                e.insert((Hazard, Collider::rect(object.size).sensor()));
+            })
             .add(Phase::BeforePhysics, hold_physics)
             .sim_system(rules)
     }
@@ -645,10 +655,10 @@ pub fn enter_level(ctx: &mut Ctx, index: usize) {
     ctx.world.resource_mut::<Run>().level_total = total;
     let start = ctx
         .world
-        .query::<&LevelObject>()
+        .query::<(&Transform, &SpawnPoint)>()
         .iter()
-        .find(|o| o.class == "Spawn")
-        .map_or(vec2(40.0, 40.0), |o| o.position);
+        .next()
+        .map_or(vec2(40.0, 40.0), |(t, _)| t.position);
     spawn_hero(ctx, start); // a new hero: the camera cuts to it
 }
 
@@ -671,9 +681,9 @@ pub fn spawn_hero(ctx: &mut Ctx, at: Vec2) -> Entity {
     ))
 }
 
-/// Spawns level `index` with its prefabs, autotiles its ground and makes
-/// its hazards sensors. After loading a save (`loaded`), without the prefab
-/// objects: the save has them, as they were.
+/// Spawns level `index` with its prefabs and autotiles its ground. After
+/// loading a save (`loaded`), without the prefab objects: the save has them,
+/// as they were.
 pub fn spawn_level(ctx: &mut Ctx, index: usize, loaded: bool) -> Result<Entity, Error> {
     // ANCHOR: spawn_level
     let mut options = LevelOptions::default()
@@ -699,20 +709,6 @@ pub fn spawn_level(ctx: &mut Ctx, index: usize, loaded: bool) -> Result<Entity, 
             }
         });
     // ANCHOR_END: spawn_level
-
-    // Spikes and water: the level's Hazard rectangles become sensors.
-    let hazards: Vec<(Entity, Vec2)> = ctx
-        .world
-        .query::<(Entity, &LevelObject)>()
-        .iter()
-        .filter(|(_, o)| o.class == "Hazard")
-        .map(|(e, o)| (e, o.size))
-        .collect();
-    for (e, size) in hazards {
-        ctx.world.insert(e, RigidBody::fixed());
-        ctx.world.insert(e, Collider::rect(size).sensor());
-        ctx.world.insert(e, Hazard);
-    }
 
     // Pixel art: no smoothing on the tileset either.
     let sheets: Vec<Texture> = ctx.world.query::<&TileMap>().iter().map(|m| m.sheet.texture).collect();
@@ -908,11 +904,7 @@ fn play(ctx: &mut Ctx, intent: &Intent, hits: &[CollisionStarted]) {
 
     let art = *ctx.world.resource::<Art>();
     for hit in hits {
-        let other = if hit.a == hero {
-            hit.b
-        } else if hit.b == hero {
-            hit.a
-        } else {
+        let Some(other) = hit.other(hero) else {
             continue;
         };
         if !ctx.world.is_alive(other) || !ctx.world.is_alive(hero) {

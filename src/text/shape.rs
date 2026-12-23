@@ -362,6 +362,9 @@ impl Text {
     }
 
     pub(super) fn rasterize_indexed(&mut self, font: Font, id: u16, px: f32, key_px: u32) -> Option<Glyph> {
+        if self.pages.is_full() {
+            return None;
+        }
         let (m, coverage) = if key_px & super::SLANTED == 0 {
             self.font(font).rasterize_indexed(id, px)
         } else {
@@ -374,6 +377,9 @@ impl Text {
     }
 
     pub(super) fn make_sdf_indexed(&mut self, font: Font, id: u16) -> Option<Glyph> {
+        if self.sdf.full {
+            return None;
+        }
         let (m, coverage) = self.font(font).rasterize_indexed(id, super::SDF_PX);
         let glyph = self.pack_sdf(&m, &coverage)?;
         self.shaper.sdf_glyphs.insert((font.0, id), glyph);
