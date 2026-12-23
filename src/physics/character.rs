@@ -499,10 +499,11 @@ pub(super) fn walk(physics: &Physics, who: &Who, c: &mut Character2D, dt: f32, p
         rotation: start.rotation,
         at: from_rp(start.translation),
         up: Vec2::new(0.0, if gravity == 0.0 { 0.0 } else { -gravity.signum() }),
-        steepest: c.max_slope.cos(),
+        steepest: c.max_slope.min(std::f32::consts::FRAC_PI_2).cos(),
         step_height: c.step_height,
     };
     let up = walker.up;
+    crate::collision::check_max_slope(c.max_slope);
     if !c.velocity.is_finite() {
         c.velocity = Vec2::ZERO;
     }

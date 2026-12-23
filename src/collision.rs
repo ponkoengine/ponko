@@ -39,6 +39,20 @@ pub(crate) fn capsule_half_line(height: f32, radius: f32) -> f32 {
     (height * 0.5 - radius).max(0.0)
 }
 
+/// Says once that a character's `max_slope` looks like degrees.
+pub(crate) fn check_max_slope(max_slope: f32) {
+    static SAID: std::sync::Once = std::sync::Once::new();
+    // A bit over, for a quarter turn that was computed.
+    if max_slope > std::f32::consts::FRAC_PI_2 + 1e-3 {
+        SAID.call_once(|| {
+            eprintln!(
+                "ponko: warning: Character::max_slope is in radians and is {max_slope}, more than a quarter turn, so \
+                 the character climbs every wall: use {max_slope}f32.to_radians()"
+            )
+        });
+    }
+}
+
 /// How a body moves.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]

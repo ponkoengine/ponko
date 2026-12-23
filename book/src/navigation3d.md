@@ -11,6 +11,39 @@ Enable `navmesh` for pure Rust Recast baking and Detour pathfinding. It implies
 with `--no-default-features --features navmesh`. The existing 2D `NavGrid` and
 `FlowField` are independent.
 
+Bake for the character that walks on it: `NavBakeSettings::for_character` takes
+its radius, height, steepest slope and highest step, so no path leads it to a
+step it can't climb.
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use ponko::prelude::*;
+# use ponko::render::MeshData;
+use ponko::d3::{Character, NavMesh, Transform};
+use ponko::nav::{NavBakeError, NavBakeSettings, NavSource};
+
+fn bake(level: &MeshData, hero: &Character) -> Result<NavMesh, NavBakeError> {
+    let level = NavSource::from_mesh(level, Transform::default());
+    NavMesh::bake(&[level], NavBakeSettings::for_character(hero))
+}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:nav_bake_for}}
+```
+
+</div>
+</div>
+
+For characters of several sizes on one mesh, bake for the largest radius and
+height and the smallest step and slope. Without the `physics3d` feature there is
+no `Character`: fill in `NavBakeSettings` yourself, as below.
+
 Gather static geometry as world-space `NavSource` triangle soups, or use
 `NavSource::from_mesh` with a `MeshData` and `d3::Transform`. Include solid walls,
 ceilings and platforms, not only floors. Floors face up with counter-clockwise
@@ -33,22 +66,26 @@ winding. Sources are copied: later mesh edits require another bake.
 </div>
 </div>
 
-Settings use world units, and `max_slope` uses degrees. Recast voxelizes triangles,
+Settings use world units, and `max_slope` is in radians, as every angle
+(`45f32.to_radians()`). Recast voxelizes triangles,
 filters low ceilings and ledges, erodes for the agent radius, partitions regions,
 and builds tiled polygons with detail heights. Radius and height round up to
-cells; climb rounds down. Smaller cells improve accuracy and cost more baking
+cells; `step_height` rounds down, so it must be at least `cell_height`. The baker
+sees a slope as small steps: one that rises more than `step_height` over two
+cells is not walkable, however large `max_slope` is. Smaller cells improve accuracy and cost more baking
 work and memory. Bake uses bounded backend budgets and returns `NavBakeError`
 on invalid inputs or resource exhaustion. A scene with no walkable surface may
 produce an empty mesh.
 
 ### Large levels
 
-The level is baked as a grid of square tiles, `tile_size` cells (default 32,
+The level is baked as a grid of square tiles, `tile_size` cells (default 40,
 6.4 m at the default cell size) on a side, and a navmesh holds at most 16,384
 tiles. When a level would need more, the baker grows `tile_size` for you, up to
 255 cells, so kilometre-wide terrain bakes with the default settings: 0.8 km
-square at the default cell size keeps 32-cell tiles, and the grown tiles reach
-about 6.5 km. Beyond that, raise `cell_size`; the error says which limit was hit
+square at the default cell size keeps 40-cell tiles, and the grown tiles reach
+about 5.2 km. It can be 8191 `cell_height`s high, 409 m at the
+default. Beyond that, raise `cell_size`; the error says which limit was hit
 and which setting to change. Bake time grows with the number of cells, about a
 second for a 500 m square at the defaults, so use a coarser `cell_size` and
 `cell_height` (for example 0.5 and 0.25) for the largest levels. Smaller tiles
@@ -63,7 +100,7 @@ before shifting.
 
 Sample explicitly when accepting a distant click or spawn position. Sampling
 uses Euclidean distance, including vertical distance. `find_path` accepts endpoints
-close to the surface (two cells horizontally and climb plus two cell heights
+close to the surface (two cells horizontally and a step plus two cell heights
 vertically) and returns string-pulled world-space corners, never a partial route.
 Without one it says why: `NavPathError::NoRoute` when nothing leads there, and
 `NavPathError::SearchLimit` when the search gave up at its cap of 8192

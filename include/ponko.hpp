@@ -4498,11 +4498,14 @@ public:
     void remove_peer(std::uint64_t peer) { detail::check(ponko_interest_remove_peer(raw_, peer)); }
 };
 
-/// How a navmesh is baked (Rust `NavBakeSettings`): agent radius and height, the steepest walkable slope,
-/// cell sizes in meters. Start from nav_bake_defaults().
+/// How a navmesh is baked (Rust `NavBakeSettings`): agent radius and height, the steepest walkable slope
+/// in radians, cell sizes in meters. Start from nav_bake_for(character) or nav_bake_defaults().
 using nav_bake_settings = PonkoNavBakeSettings;
 /// A 0.3 m wide, 1.8 m tall agent on 45 degree slopes.
 inline nav_bake_settings nav_bake_defaults() { return ponko_nav_bake_settings_default(); }
+/// The bake for this character (Rust `NavBakeSettings::for_character`): its radius, height, steepest slope and
+/// highest step, with cells small enough that no path leads it where it can't climb.
+inline nav_bake_settings nav_bake_for(const character3d& c) { return ponko_nav_bake_settings_for_character(&c); }
 
 /// Walkable geometry to bake into a navmesh (ctx::bake_navmesh).
 class nav_sources {

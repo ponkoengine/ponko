@@ -120,38 +120,47 @@ pub struct NavBakeSettings {
     /// assert_eq!(ponko::nav::NavBakeSettings::default().agent_height, 1.8);
     /// ```
     pub agent_height: f32,
-    /// Largest traversable step; defaults to 0.4.
+    /// The highest step on a path, as a character's
+    /// [`step_height`](crate::d3::Character::step_height); defaults to 0.35.
+    /// It counts in whole cells, rounded down, so it must be at least
+    /// `cell_height`.
     /// ```
     /// # use ponko::prelude::*;
-    /// assert_eq!(ponko::nav::NavBakeSettings::default().max_climb, 0.4);
+    /// assert_eq!(ponko::nav::NavBakeSettings::default().step_height, 0.35);
     /// ```
-    pub max_climb: f32,
-    /// Maximum walkable slope in degrees, strictly below 90; defaults to 45.
+    pub step_height: f32,
+    /// The steepest walkable slope in radians, below a quarter turn;
+    /// defaults to 45°.
+    ///
+    /// The baker sees a slope as small steps, one per cell: a slope that
+    /// rises more than `step_height` over two cells is left out as well, so
+    /// steep slopes need a small `cell_size`.
     /// ```
     /// # use ponko::prelude::*;
-    /// assert_eq!(ponko::nav::NavBakeSettings::default().max_slope, 45.0);
+    /// assert_eq!(ponko::nav::NavBakeSettings::default().max_slope, 45f32.to_radians());
     /// ```
     pub max_slope: f32,
-    /// Horizontal voxel width; defaults to 0.2.
+    /// Horizontal voxel width; defaults to 0.16.
     /// ```
     /// # use ponko::prelude::*;
-    /// assert_eq!(ponko::nav::NavBakeSettings::default().cell_size, 0.2);
+    /// assert_eq!(ponko::nav::NavBakeSettings::default().cell_size, 0.16);
     /// ```
     pub cell_size: f32,
-    /// Vertical voxel height; defaults to 0.1.
+    /// Vertical voxel height; defaults to 0.05. A level can be 8191 of them
+    /// high.
     /// ```
     /// # use ponko::prelude::*;
-    /// assert_eq!(ponko::nav::NavBakeSettings::default().cell_height, 0.1);
+    /// assert_eq!(ponko::nav::NavBakeSettings::default().cell_height, 0.05);
     /// ```
     pub cell_height: f32,
     /// Tile width in cells (8..=255); smaller tiles localize carving. Defaults to
-    /// 32 (6.4 m at the default cell size). A navmesh holds at most 16,384 tiles,
+    /// 40 (6.4 m at the default cell size). A navmesh holds at most 16,384 tiles,
     /// so this is a minimum: the baker grows it, up to 255, for levels that would
-    /// need more (about 0.8 km square at the defaults, up to 6.5 km). Beyond that,
+    /// need more (about 0.8 km square at the defaults, up to 5.2 km). Beyond that,
     /// raise `cell_size`.
     /// ```
     /// # use ponko::prelude::*;
-    /// assert_eq!(ponko::nav::NavBakeSettings::default().tile_size, 32);
+    /// assert_eq!(ponko::nav::NavBakeSettings::default().tile_size, 40);
     /// ```
     pub tile_size: u32,
     /// Keep per-tile heightfield layers so `NavObstacle3D::carve` can cut real
@@ -170,6 +179,57 @@ pub struct NavBakeSettings {
 }
 
 impl NavBakeSettings {
+    /// The settings for this character: its radius, height, steepest slope
+    /// and highest step, with cells small enough that no path leads it to a
+    /// step or a slope it can't climb.
+    ///
+    /// The baker measures heights in cells, so it is careful: a step a bit
+    /// lower than the highest one may count as too high. A character with a
+    /// `step_height` near 0 gets no steep slopes either, as the baker sees a
+    /// slope as small steps.
+    ///
+    /// For characters of several sizes on one mesh, give it the largest
+    /// radius and height and the smallest step and slope of them. The
+    /// scale of the character's entity isn't part of a [`Character`]: give
+    /// a character of the size it has in the world.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::nav::{NavBakeSettings, NavSource};
+    /// let hero = ponko::d3::Character::new(1.8, 0.3);
+    /// let floor = NavSource::from_mesh(&ponko::render::MeshData::plane(10.0), ponko::d3::Transform::default());
+    /// let nav = ponko::d3::NavMesh::bake(&[floor], NavBakeSettings::for_character(&hero)).unwrap();
+    /// assert!(nav.find_path(vec3(-3.0, 0.0, 0.0), vec3(3.0, 0.0, 0.0)).is_ok());
+    /// ```
+    ///
+    /// [`Character`]: crate::d3::Character
+    #[cfg(feature = "physics3d")]
+    #[must_use]
+    pub fn for_character(character: &crate::d3::Character) -> Self {
+        let usual = Self::default();
+        let step = character.step_height.max(0.0);
+        let cell_height = (step / 8.0).clamp(0.02, usual.cell_height);
+        // Heights are rounded to cells, so two that differ by `n` cells can
+        // be nearly `n + 1` apart.
+        let cells = ((step / cell_height + 1e-3).floor() - 1.0).max(0.0);
+        let climb = cells * cell_height;
+        // A slope may rise that much over two cells.
+        let slope = character.max_slope.tan().max(0.0);
+        let cell_size = (0.99 * climb / (2.0 * slope)).clamp(0.1, usual.cell_size);
+        let tile = usual.tile_size as f32 * usual.cell_size;
+        Self {
+            agent_radius: character.radius,
+            agent_height: character.height.max(2.0 * character.radius),
+            // The half keeps it from rounding to one cell less.
+            step_height: if cells > 0.0 { climb + 0.5 * cell_height } else { 0.0 },
+            max_slope: character.max_slope,
+            cell_size,
+            cell_height,
+            tile_size: (tile / cell_size).round() as u32,
+            ..usual
+        }
+    }
+
     /// The same, with [`agent_radius`](Self::agent_radius) set to `agent_radius`.
     #[must_use]
     pub const fn with_agent_radius(mut self, agent_radius: f32) -> Self {
@@ -184,14 +244,15 @@ impl NavBakeSettings {
         self
     }
 
-    /// The same, with [`max_climb`](Self::max_climb) set to `max_climb`.
+    /// The same, with [`step_height`](Self::step_height) set to `step_height`.
     #[must_use]
-    pub const fn with_max_climb(mut self, max_climb: f32) -> Self {
-        self.max_climb = max_climb;
+    pub const fn with_step_height(mut self, step_height: f32) -> Self {
+        self.step_height = step_height;
         self
     }
 
-    /// The same, with [`max_slope`](Self::max_slope) set to `max_slope`.
+    /// The same, with [`max_slope`](Self::max_slope) set to `max_slope`, in
+    /// radians.
     #[must_use]
     pub const fn with_max_slope(mut self, max_slope: f32) -> Self {
         self.max_slope = max_slope;
@@ -231,11 +292,11 @@ impl Default for NavBakeSettings {
         Self {
             agent_radius: 0.3,
             agent_height: 1.8,
-            max_climb: 0.4,
-            max_slope: 45.0,
-            cell_size: 0.2,
-            cell_height: 0.1,
-            tile_size: 32,
+            step_height: 0.35,
+            max_slope: 45f32.to_radians(),
+            cell_size: 0.16,
+            cell_height: 0.05,
+            tile_size: 40,
             carving: false,
         }
     }
@@ -284,6 +345,8 @@ fn error(value: impl std::fmt::Display) -> NavBakeError {
     NavBakeError(value.to_string())
 }
 
+/// Cells a level can be high (the backend keeps heights in 13 bits).
+const MAX_HEIGHT_CELLS: f32 = 8191.0;
 /// Most tiles one navmesh holds (the backend's tile reference layout).
 const MAX_TILES: usize = 1 << 14;
 /// Working memory one tile may use while baking.
@@ -320,7 +383,7 @@ fn check_settings(s: &NavBakeSettings) -> Result<(), NavBakeError> {
     if ![
         s.agent_radius,
         s.agent_height,
-        s.max_climb,
+        s.step_height,
         s.max_slope,
         s.cell_size,
         s.cell_height,
@@ -329,15 +392,28 @@ fn check_settings(s: &NavBakeSettings) -> Result<(), NavBakeError> {
     .all(|x| x.is_finite())
         || s.agent_radius < 0.0
         || s.agent_height <= 0.0
-        || s.max_climb < 0.0
-        || !(0.0..90.0).contains(&s.max_slope)
+        || s.step_height < 0.0
+        || s.max_slope < 0.0
+        || s.cell_size.max(s.cell_height) > 1.0e6
         || s.cell_size <= 0.0
         || s.cell_height <= 0.0
         || !(8..=255).contains(&s.tile_size)
     {
-        return Err(error("invalid navigation bake settings"));
+        return Err(error(format!("invalid navigation bake settings: {s:?}")));
+    }
+    if s.max_slope >= std::f32::consts::FRAC_PI_2 {
+        return Err(error(format!(
+            "NavBakeSettings::max_slope is in radians, below a quarter turn, and is {0}: use {0}f32.to_radians()",
+            s.max_slope
+        )));
     }
     Ok(())
+}
+
+/// The highest step in whole cells. Two numbers that divide evenly give the
+/// whole number, not one less for the rounding of floats.
+fn step_cells(s: &NavBakeSettings) -> i32 {
+    (s.step_height / s.cell_height + 1e-3).floor() as i32
 }
 
 /// Every polygon of every tile with its bounds, in tile order, into `out`.
@@ -517,7 +593,7 @@ impl NavMesh3D {
         state.sample_position(point + o, max_distance).map(|p| p - o)
     }
     /// Complete string-pulled corners; endpoints must be within two cells of a
-    /// surface horizontally and `max_climb + two cell heights` vertically.
+    /// surface horizontally and `step_height + two cell heights` vertically.
     /// Never Detour's partial route.
     ///
     /// # Errors
@@ -651,6 +727,25 @@ impl NavState {
         if tris.is_empty() {
             return Err(error("no source triangles"));
         }
+        let (low, high) = verts
+            .iter()
+            .skip(1)
+            .step_by(3)
+            .fold((f32::INFINITY, f32::NEG_INFINITY), |(a, b), &y| (a.min(y), b.max(y)));
+        if (high - low) / s.cell_height > MAX_HEIGHT_CELLS {
+            return Err(error(format!(
+                "the level is {} high, more than {MAX_HEIGHT_CELLS} cells of NavBakeSettings::cell_height (now {}): raise it",
+                high - low,
+                s.cell_height
+            )));
+        }
+        if s.step_height > 0.0 && step_cells(&s) == 0 {
+            eprintln!(
+                "ponko: warning: NavBakeSettings::cell_height ({}) is larger than step_height ({}): no path leads up a step or a slope. \
+                 Use NavBakeSettings::for_character, or a smaller cell_height",
+                s.cell_height, s.step_height
+            );
+        }
         // Baked from the middle of the sources, so far from zero the
         // mesh's numbers stay small (a whole grid step less is exact).
         let origin = origin.unwrap_or_else(|| bake_origin(&verts));
@@ -664,15 +759,15 @@ impl NavState {
         config.recast.ch = s.cell_height;
         config.recast.walkable_height = (s.agent_height / s.cell_height).ceil() as i32;
         config.recast.walkable_radius = (s.agent_radius / s.cell_size).ceil() as i32;
-        config.recast.walkable_climb = (s.max_climb / s.cell_height).floor() as i32;
-        config.recast.walkable_slope_angle = s.max_slope;
+        config.recast.walkable_climb = step_cells(&s);
+        config.recast.walkable_slope_angle = s.max_slope.to_degrees();
         config.recast.min_region_area = 0;
         config.recast.merge_region_area = 0;
         config.recast.detail_sample_dist = s.cell_size * 6.0;
         config.recast.detail_sample_max_error = s.cell_height;
         config.walkable_height = s.agent_height;
         config.walkable_radius = s.agent_radius;
-        config.walkable_climb = s.max_climb;
+        config.walkable_climb = s.step_height;
         config.strict_triangulation = true;
         let grid = carve::TileGrid::new(&verts, &s)?;
         config.recast.tile_size = grid.tile_size as i32;
@@ -840,7 +935,11 @@ impl<'a> Search<'a> {
             return Err(NavPathError::NoRoute);
         }
         let s = self.settings;
-        let ext = [s.cell_size * 2.0, s.max_climb + s.cell_height * 2.0, s.cell_size * 2.0];
+        let ext = [
+            s.cell_size * 2.0,
+            s.step_height + s.cell_height * 2.0,
+            s.cell_size * 2.0,
+        ];
         let filter = detour::DefaultFilter::default();
         let query = self.query()?;
         let nearest = |p: Vec3| match query.find_nearest_poly(&p.to_array(), &ext, &filter) {
