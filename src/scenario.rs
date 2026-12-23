@@ -1591,7 +1591,7 @@ fn evaluate(ctx: &Ctx, check: &ScenarioCheck) -> Result<(), Box<ScenarioFailure>
                 .filter(|a| {
                     a.component_ids()
                         .iter()
-                        .any(|&id| crate::diagnostics::short_name(world.component_info(id).name()) == component)
+                        .any(|&id| crate::reflect::name_of(world, id) == *component)
                 })
                 .map(|a| a.entities().len())
                 .sum();

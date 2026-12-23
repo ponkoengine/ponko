@@ -662,9 +662,6 @@ pub fn formations(units: usize, world: Vec2) -> [Rect; 2] {
 pub fn setup(ctx: &mut Ctx, units: usize, art: Option<Art>) {
     let seed = ctx.random().stream(0).u64();
     let (nav, zones) = make_map(units, seed);
-    ctx.world.reflect::<Unit>();
-    ctx.world.reflect::<Arrow>();
-    ctx.world.reflect::<Corpse>();
     ctx.world.reflect_resource::<Score>();
     let start = [zones[0].center(), zones[1].center()];
     ctx.world.insert_resource(Battle {

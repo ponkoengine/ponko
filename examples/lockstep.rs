@@ -249,7 +249,6 @@ fn game(net: Net) -> Game {
 }
 
 fn setup(ctx: &mut Ctx) {
-    ctx.world.reflect::<Crab>(); // compared between peers
     ctx.world.insert_resource(Fingerprint(None, [0; 8]));
 }
 // ANCHOR_END: play

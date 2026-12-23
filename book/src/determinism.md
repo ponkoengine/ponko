@@ -125,7 +125,8 @@ assert_ne!(world_hash(world), before);
   components were added in and the order types were reflected in don't
   matter. Entity ids do: the same spawns in the same order give the same ids.
 - **Only reflected state.** Components and resources that aren't reflected
-  are left out, so reflect what the game state is made of. Sprites are
+  are left out. A component that derives serde's traits is in, so mark one
+  that differs between peers (a camera's state) `#[component(no_reflect)]`. Sprites are
   hashed, so a view-only difference (a tint) shows up; hash a world
   without the view's components, or keep your own hash of the rules' state,
   when that matters.
@@ -180,7 +181,8 @@ ctx.world.load(&save)?;
   if anything is wrong, the world is left as it was and you get an error
   saying what.
 - **Only reflected components are saved.** The save's `"not_saved"` lists
-  the other components by name and count, so nothing goes missing silently.
+  the other components by name and count, and the log names each once, so
+  nothing goes missing silently.
   A reflected value that can't be written fails the save with an error
   naming the component and entity (see [What can't be
   saved](storage.md#what-cant-be-saved)).

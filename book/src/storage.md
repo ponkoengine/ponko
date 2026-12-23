@@ -161,8 +161,9 @@ runs, its clock stays. The save holds the tick: a game that changes its
 
 ### What can't be saved
 
-A save keeps every reflected component and resource or it fails: nothing is
-left out without a word. When a value can't be written, `World::save` and
+A save keeps every reflected component and resource or it fails. A component
+that [isn't reflected](reflection.md), because it lacks the serde derives, is
+left out, and the log names it the first time. When a value can't be written, `World::save` and
 everything built on it (the slots here, in the background and by region,
 `save_scene`, `save_prefab`, the editor's Play) returns an error that names
 the component and the entity, or the resource, and the old slot or file stays

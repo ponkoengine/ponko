@@ -138,11 +138,7 @@ pub(super) fn hierarchy(ctx: &Ctx) -> Value {
             let components: Vec<String> = ctx
                 .world
                 .components_of(n.entity)
-                .map(|ids| {
-                    ids.iter()
-                        .map(|&id| crate::reflect::short_name(ctx.world.component_info(id).name()))
-                        .collect()
-                })
+                .map(|ids| ids.iter().map(|&id| crate::reflect::name_of(&ctx.world, id)).collect())
                 .unwrap_or_default();
             json!({
                 "entity": n.entity.to_bits(),

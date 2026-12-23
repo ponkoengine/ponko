@@ -183,6 +183,7 @@ pub const TERRAIN_LODS: usize = 4;
 /// ```
 #[derive(Debug, Clone, Copy, Component)]
 #[repr(C)] // shared with C/C++ (`PonkoTerrainTile`): the meshes, then the distance
+#[component(no_reflect)]
 pub struct TerrainTile {
     /// The meshes, finest first.
     pub(crate) lods: [Mesh; TERRAIN_LODS],

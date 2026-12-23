@@ -27,6 +27,7 @@ use crate::three::{LodGroup, MaterialDesc, MeshData, Model, ModelMaterial, Model
 /// world.spawn((ponko::d3::Transform::default(), ponko::render::Unbaked));
 /// ```
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ponko_ecs::Component)]
+#[component(no_reflect)]
 pub struct Unbaked;
 
 /// A kept mesh and its parts' materials.

@@ -40,9 +40,8 @@ pub fn game() -> ConfiguredGame {
 fn setup(ctx: &mut Ctx) {
     ctx.assets
         .load_resource::<Settings>(&mut ctx.world, "settings.json");
-    // Reflected types are what agents can read and change through ponko-mcp.
-    ctx.world.reflect::<Spin>();
-    ctx.world.reflect::<Transform>();
+    // What agents can read and change through ponko-mcp: components that
+    // derive serde by themselves, resources when they are reflected here.
     ctx.world.reflect_resource::<Settings>();
 
     ctx.scene3d.camera.position = vec3(3.0, 2.5, 4.0);

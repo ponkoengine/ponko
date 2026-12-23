@@ -21,7 +21,7 @@ in their first hour, and how to choose between a panic and an `Error`.
 | Used a format or subsystem the build leaves out | the cargo feature to turn on | [A feature the build leaves out](#a-feature-the-build-leaves-out) |
 | Used a 3D, physics or networking name without its feature | a compiler error; the table names the feature | [The compiler can't find a 3D, physics or networking name](#the-compiler-cant-find-a-3d-physics-or-networking-name) |
 | Loaded a save slot that is missing, damaged or newer | which, the slots there are, how to get on | [A save that won't load](#a-save-that-wont-load) |
-| Named a component the game never registered | the entity, the call to register it, near names | [A component not registered for reflection](#a-component-not-registered-for-reflection) |
+| Named a component the game never registered | the entity, how to register it, near names | [A component not registered for reflection](#a-component-not-registered-for-reflection) |
 | Opened a scene as a prefab, or the other way round | what the file is and which call loads it | [A scene, save or prefab of the wrong kind](#a-scene-save-or-prefab-of-the-wrong-kind) |
 | Left a comma or a quote out of a scene or prefab | the file, line and column, the line with a caret, what JSON allows | [A scene or prefab that isn't valid JSON](#a-scene-or-prefab-that-isnt-valid-json) |
 | Added a plugin before one it needs | the plugin it needs, and whether to move or add its call | [Plugins: names, dependencies and duplicates](plugins.md#names-dependencies-and-duplicates) |
@@ -140,16 +140,17 @@ The error's kind is `ErrorKind::Decode`, and `path()` is the asset's name.
 ## A component not registered for reflection
 
 Scenes, prefabs, save slots, data files and the inspector see only
-reflected components. A file that names one that isn't registered says which
-call is missing, where the file names it, and the registered names closest to
+reflected components. A file that names one that isn't registered says how
+to register it, where the file names it, and the registered names closest to
 it, so a typo shows:
 
 ```text
-ponko: levels/one.json: no reflected component named `Helth`: register the type with `world.reflect::<Helth>()` in setup, or fix the name in the file (names are case-sensitive); entity 9 is the first in the file to name it; did you mean `Health`?
+ponko: levels/one.json: no reflected component named `Helth`: fix the name in the file (names are case-sensitive), or derive Component, Serialize and Deserialize for the type; a generic type also needs `world.reflect::<Helth>()` in setup; entity 9 is the first in the file to name it; did you mean `Health`?
 ```
 
-Call `ctx.world.reflect::<Health>()` (or `reflect_resource::<T>()` for a
-resource) in setup, or correct the name. When no registered name is close,
+Correct the name, or derive `Serialize` and `Deserialize` for the component
+(call `ctx.world.reflect_resource::<T>()` in setup for a resource; see
+[Reflection](reflection.md) for the few components that need a call). When no registered name is close,
 the message points to `world.reflected_components()`. A value that doesn't fit
 its type names the entity too:
 

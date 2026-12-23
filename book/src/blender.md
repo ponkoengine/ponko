@@ -138,8 +138,8 @@ Float Array**) for `ponko:lod`. Text that holds JSON is read as JSON
 (`[1, 3]`, `{"hp": 5}`), so a String property can hold anything,
 including a whole component.
 
-A `ponko:` key that isn't one of these must name a reflected component:
-reflect your types in setup, before spawning (`ctx.world.reflect::<Health>()`).
+A `ponko:` key that isn't one of these must name a
+[reflected](reflection.md) component: one that derives serde's traits.
 
 ## Mistakes are errors with suggestions
 

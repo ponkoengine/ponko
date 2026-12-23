@@ -6,10 +6,12 @@
 //! `tests/reflect.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests in the
 //! list of checks). Graphics: not involved. Missing: a reference game that uses it.
 //!
-//! Reflection is opt-in per component type and uses serde, so any type with
-//! `#[derive(Serialize, Deserialize)]` can be reflected. It is what tools use
-//! to look inside a running game: the agent (MCP) bridge, the inspector, and
-//! save/load.
+//! Reflection uses serde: a component that derives `Component`, `Serialize`
+//! and `Deserialize` is reflected in every game by itself. Generic types and
+//! types whose derive ran in a crate that doesn't use the engine need
+//! [`WorldReflect::reflect`], and so does a world made with `World::new()`.
+//! Reflection is what tools use to look inside a running game: the agent
+//! (MCP) bridge, the inspector, and save/load.
 #![deny(missing_docs)]
 
 use std::collections::HashMap;
@@ -25,6 +27,7 @@ use serde_json::{Value, json};
 mod animation;
 mod builtin_schemas;
 mod capture;
+mod derived;
 mod floats;
 mod hash;
 mod migrate;
@@ -35,6 +38,9 @@ mod save_format;
 mod skeleton2d;
 pub(crate) use animation::reflect_animation;
 pub use capture::WorldCapture;
+#[doc(hidden)]
+pub use derived::__derive;
+pub(crate) use derived::{default_name, name_of, reflect_derived, report_clashes};
 pub(crate) use floats::to_json;
 use floats::{f32_json, f64_json, from_json, json_f32, json_f64, read_json};
 pub use hash::{WorldHashParts, world_hash};
@@ -115,6 +121,15 @@ pub enum ReflectError {
         /// Why it can't be written.
         message: String,
     },
+    /// More than one component type wants this name, so it means none of
+    /// them: nothing is read or written by it, and a world with one of them
+    /// isn't saved.
+    NameClash {
+        /// The name.
+        name: String,
+        /// The Rust types that want it, with their paths.
+        types: Vec<String>,
+    },
     /// No reflected resource has this name.
     UnknownResource(String),
     /// The resource is reflected but not in the world right now.
@@ -141,9 +156,21 @@ impl fmt::Display for ReflectError {
         match self {
             Self::UnknownComponent(name) => write!(
                 f,
-                "no reflected component named `{name}`: register the type with `world.reflect::<{name}>()` \
-                 in setup, or fix the name in the file (names are case-sensitive)"
+                "no reflected component named `{name}`: fix the name in the file (names are case-sensitive), or \
+                 derive Component, Serialize and Deserialize for the type; a generic type also needs \
+                 `world.reflect::<{name}>()` in setup"
             ),
+            Self::NameClash { name, types } => {
+                let types: Vec<String> = types.iter().map(|t| format!("`{t}`")).collect();
+                write!(
+                    f,
+                    "the components {} are all named `{name}` in saves, prefabs and tools: give one another name with \
+                     `#[component(name = \"..\")]`, keep one out with `#[component(no_reflect)]`, or name one from \
+                     another crate with `ctx.world.reflect_as::<{}>(\"..\")` in setup",
+                    types.join(" and "),
+                    types.last().map_or("", |t| t.trim_matches('`')),
+                )
+            }
             Self::NoSuchEntity(e) => write!(
                 f,
                 "entity {} does not exist; use a live entity from this world",
@@ -257,6 +284,7 @@ pub(crate) fn world_loads(world: &World) -> u64 {
 /// assert_eq!(world.save().unwrap()["entities"].as_array().unwrap().len(), 1);
 /// ```
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Component)]
+#[component(no_reflect)]
 pub struct NotSaved;
 
 /// What reflection knows about one component type.
@@ -271,6 +299,15 @@ struct Reflected {
     spawn_at: SpawnAtFn,
     check: CheckFn,
     remove: RemoveFn,
+}
+
+/// Who asked for a component to be reflected.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Source {
+    /// Its derive.
+    Derive,
+    /// A call of the game's or the engine's.
+    Call,
 }
 
 type ResGetFn = Arc<dyn Fn(&World) -> Option<Result<Value, String>> + Send + Sync>;
@@ -295,7 +332,16 @@ struct ReflectedResource {
 #[derive(Clone, Default)]
 struct Registry {
     list: Vec<Reflected>,
+    /// Without the names in `clashes`.
     by_name: HashMap<String, usize>,
+    /// Names that several components want, with their places in `list`.
+    clashes: HashMap<String, Vec<usize>>,
+    /// The types in `list` that came from their derive, by type name.
+    derived: std::collections::HashSet<String>,
+    /// Names given with `reflect_as`, by type name.
+    renamed: HashMap<String, String>,
+    /// Components a save's log line already named.
+    told: derived::Told,
     resources: Vec<ReflectedResource>,
     resource_by_name: HashMap<String, usize>,
     /// Field layouts of components described with `reflect_fields`, by id:
@@ -310,6 +356,110 @@ struct Registry {
     hashers: HashMap<String, hash::HashFn>,
     /// The same for reflected resources.
     resource_hashers: HashMap<String, hash::HashFn>,
+}
+
+impl Registry {
+    /// Lists `c`. If its name is taken, the name becomes a clash: nobody has
+    /// it, and what needs it says so.
+    fn add(&mut self, c: Reflected) {
+        self.list.push(c);
+        self.take_name(self.list.len() - 1);
+    }
+
+    /// Gives entry `i` the name it says it has.
+    fn take_name(&mut self, i: usize) {
+        let name = self.list[i].name.clone();
+        if let Some(types) = self.clashes.get_mut(&name) {
+            types.push(i);
+        } else if let Some(first) = self.by_name.remove(&name) {
+            // What is known by name alone could be either's.
+            self.schemas.remove(&name);
+            self.hashers.remove(&name);
+            self.clashes.insert(name, vec![first, i]);
+        } else {
+            self.by_name.insert(name, i);
+        }
+    }
+
+    /// Renames entry `i`; the name it had goes to the other type that wants
+    /// it, if one is left.
+    fn rename(&mut self, i: usize, name: &str) {
+        let old = std::mem::replace(&mut self.list[i].name, name.to_string());
+        if let Some(types) = self.clashes.get_mut(&old) {
+            types.retain(|&t| t != i);
+            if let [only] = types[..] {
+                self.clashes.remove(&old);
+                self.by_name.insert(old, only);
+            }
+        } else {
+            self.by_name.remove(&old);
+            if let Some(schema) = self.schemas.remove(&old) {
+                self.schemas.insert(name.to_string(), schema);
+            }
+            if let Some(hasher) = self.hashers.remove(&old) {
+                self.hashers.insert(name.to_string(), hasher);
+            }
+        }
+        self.take_name(i);
+    }
+}
+
+/// Reflects `T`, as `name` if given (else as its derive or its type says).
+#[track_caller]
+fn add<T: Component + Serialize + DeserializeOwned>(world: &mut World, name: Option<&str>, source: Source) {
+    let type_name = std::any::type_name::<T>();
+    if world.get_resource::<Registry>().is_none() {
+        world.insert_resource(Registry::default());
+    }
+    let reg = world.resource_mut::<Registry>();
+    let known = reg.list.iter().position(|c| c.type_name == type_name);
+    let name = match (name, known) {
+        (Some(name), _) => name.to_string(),
+        (None, Some(_)) => return,
+        (None, None) => default_name::<T>(),
+    };
+    if known.is_some_and(|i| reg.list[i].name == name) {
+        return;
+    }
+    // Two calls that disagree are a mistake at the second. A component that
+    // reflected itself isn't: the game may be about to rename one.
+    if source == Source::Call
+        && let Some(&i) = reg.by_name.get(&name)
+        && !reg.derived.contains(&reg.list[i].type_name)
+    {
+        panic!(
+            "World::reflect: `{type_name}` and `{}` would both be named `{name}`: give one another name with \
+             `#[component(name = \"..\")]`, or `world.reflect_as::<{type_name}>(\"..\")` for a type from another crate",
+            reg.list[i].type_name
+        );
+    }
+    if let Some(i) = known {
+        reg.rename(i, &name);
+        reg.renamed.insert(type_name.to_string(), name);
+        return;
+    }
+    if name != default_name::<T>() {
+        reg.renamed.insert(type_name.to_string(), name.clone());
+    }
+    if source == Source::Derive {
+        reg.derived.insert(type_name.to_string());
+    }
+    reg.add(Reflected {
+        name: name.clone(),
+        type_name: type_name.to_string(),
+        get: Arc::new(get::<T>),
+        set: Arc::new(set::<T>),
+        spawn: Arc::new(spawn::<T>),
+        spawn_at: Arc::new(spawn_at::<T>),
+        check: Arc::new(check::<T>),
+        remove: Arc::new(remove::<T>),
+    });
+    if reg.by_name.contains_key(&name) {
+        if let Some(schema) = builtin_schemas::builtin::<T>() {
+            reg.schemas.insert(name.clone(), (schema, SchemaSource::Described));
+        }
+        reg.hashers.insert(name, hash::of::<T>());
+    }
 }
 
 /// The name of foreign component `id`, if it's described with `reflect_fields`.
@@ -729,8 +879,16 @@ fn write_field(f: &Field, v: &Value, at: &mut [u8]) -> Result<(), String> {
 /// Comes in with `use ponko::prelude::*;
 pub trait WorldReflect {
     /// Makes component `T` visible to reflection under its type name without
-    /// the module path (`my_game::Health` becomes `"Health"`).
+    /// the module path (`my_game::Health` becomes `"Health"`), or the name
+    /// `#[component(name = "..")]` gives it.
     /// Registering the same type again does nothing.
+    ///
+    /// **A game rarely needs this**: in the world of a [`Game`](crate::game::Game),
+    /// every component without generics that derives `Component`, `Serialize`
+    /// and `Deserialize` in a crate that uses `ponko` is reflected already.
+    /// Call it in setup for a generic type (`reflect::<Slot<Key>>()`), for
+    /// a type from a crate that uses only `ponko_ecs` or implements
+    /// `Component` by hand, and in a world made with `World::new()`.
     ///
     /// `Transform2D`, `Sprite`, `Animation` and `Attached` are reflected in
     /// every game by default (a sprite or a sprite-sheet animation with its
@@ -751,8 +909,33 @@ pub trait WorldReflect {
     /// ```
     ///
     /// # Panics
-    /// If a different type with the same short name is already reflected.
+    /// If a call reflected a different type under the same name before. (Two
+    /// components that reflect themselves under one name are a
+    /// [`ReflectError::NameClash`] where the name is used.)
     fn reflect<T: Component + Serialize + DeserializeOwned>(&mut self);
+
+    /// [`reflect`](Self::reflect) under another name, for a type from
+    /// another crate that has the same name as one of yours. Also renames a
+    /// type that is reflected already. Name your own types with
+    /// `#[component(name = "..")]` instead.
+    ///
+    /// Saves and prefabs hold the name, so keep it the same from one
+    /// version of the game to the next.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// # mod shop_plugin {
+    /// #     #[derive(ponko::prelude::Component, serde::Serialize, serde::Deserialize)] pub struct Door(pub u32);
+    /// # }
+    /// let mut world = World::new();
+    /// world.reflect_as::<shop_plugin::Door>("ShopDoor");
+    /// let e = world.spawn((shop_plugin::Door(3),));
+    /// assert_eq!(world.get_json(e, "ShopDoor").unwrap(), 3);
+    /// ```
+    ///
+    /// # Panics
+    /// As [`reflect`](Self::reflect).
+    fn reflect_as<T: Component + Serialize + DeserializeOwned>(&mut self, name: &str);
 
     /// Makes a component that has no Rust type (one registered with
     /// [`RawWorld::register_component`](crate::ecs_core::RawWorld::register_component),
@@ -894,8 +1077,9 @@ pub trait WorldReflect {
 
     /// The whole world as JSON: every entity that has reflected components,
     /// with its id, sorted by id. Components that aren't reflected are not
-    /// saved; `"not_saved"` counts them by name, so nothing goes missing
-    /// silently. Entities with [`NotSaved`] are left out (and not counted). Reflected resources ([`reflect_resource`](Self::reflect_resource))
+    /// saved; `"not_saved"` counts them by name, and the log names each once
+    /// with the reason, so nothing goes missing silently (except those
+    /// marked `#[component(no_reflect)]`, which are only counted). Entities with [`NotSaved`] are left out (and not counted). Reflected resources ([`reflect_resource`](Self::reflect_resource))
     /// are saved under `"resources"`; others are not.
     ///
     /// A save holds every reflected value or there is none: one that JSON
@@ -1149,6 +1333,9 @@ fn registry(world: &World) -> Option<&Registry> {
 }
 
 fn find(world: &World, name: &str) -> Result<Reflected, ReflectError> {
+    if let Some(error) = registry(world).and_then(|reg| derived::clash(reg, name)) {
+        return Err(error);
+    }
     registry(world)
         .and_then(|r| {
             let by_old_name = || r.by_name.get(&name_without_paths(name)?);
@@ -1213,7 +1400,7 @@ pub(crate) fn locate_load_error(world: &World, save: &Value, error: ReflectError
                 let close: Vec<String> = close.iter().map(|c| format!("`{c}`")).collect();
                 message.push_str(&format!("; did you mean {}?", close.join(" or ")));
             } else if known.is_empty() {
-                message.push_str("; the game has registered no component yet");
+                message.push_str("; this world has no reflected component");
             } else {
                 message.push_str("; `world.reflected_components()` lists the names registered");
             }
@@ -1317,7 +1504,10 @@ pub(crate) fn save_of(
     game_version: Option<u32>,
     on: SaveOn,
 ) -> Result<JsonValue, ReflectError> {
-    let reflected = world.reflected_components();
+    let reflected: std::collections::HashSet<&str> = registry(world).map_or_else(Default::default, |r| {
+        r.list.iter().map(|c| c.type_name.as_str()).collect()
+    });
+    let mut left: HashMap<ComponentId, usize> = HashMap::new();
     let mut entities: Vec<Entity> = Vec::new();
     let mut not_saved: std::collections::BTreeMap<String, usize> = Default::default();
     let left_out = world.component_id::<NotSaved>();
@@ -1328,15 +1518,14 @@ pub(crate) fn save_of(
         .filter(|a| !a.is_empty() && left_out.is_none_or(|id| !a.component_ids().contains(&id)))
     {
         for &id in a.component_ids() {
-            // Rust components are reflected under their short name, C ones
-            // under the name they were registered with ("game::Health").
-            let full = world.component_info(id).name();
-            let name = short_name(full);
-            if !reflected.contains(&name.as_str()) && !reflected.contains(&full) {
-                *not_saved.entry(name).or_default() += a.len();
+            if !reflected.contains(world.component_info(id).name()) {
+                *left.entry(id).or_default() += a.len();
             }
         }
         entities.extend_from_slice(a.entities());
+    }
+    for (&id, count) in &left {
+        *not_saved.entry(name_of(world, id)).or_default() += count;
     }
     // Each entity's JSON on its own, in id order. The text is the same on
     // any number of threads.
@@ -1371,6 +1560,9 @@ pub(crate) fn save_of(
     };
     if let Some((_, error)) = refused.into_inner().unwrap_or_else(PoisonError::into_inner) {
         return Err(error);
+    }
+    if !left.is_empty() {
+        derived::report_not_saved(world, &left.into_iter().collect::<Vec<_>>());
     }
     let mut save = serde_json::json!({
         "format": SAVE_FORMAT,
@@ -1459,36 +1651,12 @@ pub(crate) fn resources_json(world: &World) -> Result<serde_json::Map<String, Va
 impl WorldReflect for World {
     #[track_caller]
     fn reflect<T: Component + Serialize + DeserializeOwned>(&mut self) {
-        let type_name = std::any::type_name::<T>();
-        let name = short_name(type_name);
-        if self.get_resource::<Registry>().is_none() {
-            self.insert_resource(Registry::default());
-        }
-        let reg = self.resource_mut::<Registry>();
-        if let Some(&i) = reg.by_name.get(&name) {
-            let existing = &reg.list[i].type_name;
-            assert_eq!(
-                existing, type_name,
-                "World::reflect: `{type_name}` and `{existing}` would both be named `{name}`"
-            );
-            return;
-        }
-        if let Some(schema) = builtin_schemas::builtin::<T>() {
-            reg.schemas.insert(name.clone(), (schema, SchemaSource::Described));
-        }
-        reg.by_name.insert(name.clone(), reg.list.len());
-        reg.list.push(Reflected {
-            name,
-            type_name: type_name.to_string(),
-            get: Arc::new(get::<T>),
-            set: Arc::new(set::<T>),
-            spawn: Arc::new(spawn::<T>),
-            spawn_at: Arc::new(spawn_at::<T>),
-            check: Arc::new(check::<T>),
-            remove: Arc::new(remove::<T>),
-        });
-        reg.hashers
-            .insert(reg.list[reg.list.len() - 1].name.clone(), hash::of::<T>());
+        add::<T>(self, None, Source::Call);
+    }
+
+    #[track_caller]
+    fn reflect_as<T: Component + Serialize + DeserializeOwned>(&mut self, name: &str) {
+        add::<T>(self, Some(name), Source::Call);
     }
 
     #[track_caller]
@@ -1545,15 +1713,15 @@ impl WorldReflect for World {
                 "World::reflect_fields: `{name}` is already reflected as `{}`; use a unique name or its original schema",
                 reg.list[i].type_name
             ),
-            None => {
-                reg.by_name.insert(name.clone(), reg.list.len());
-                reg.list.push(entry(&name));
-            }
+            None => reg.add(entry(&name)),
         }
     }
 
     fn reflected_components(&self) -> Vec<&str> {
-        registry(self).map_or_else(Vec::new, |r| r.list.iter().map(|c| c.name.as_str()).collect())
+        registry(self).map_or_else(Vec::new, |r| {
+            let named = |c: &&Reflected| !r.clashes.contains_key(&c.name);
+            r.list.iter().filter(named).map(|c| c.name.as_str()).collect()
+        })
     }
 
     fn get_json(&self, e: Entity, name: &str) -> Result<JsonValue, ReflectError> {
@@ -1599,8 +1767,14 @@ impl WorldReflect for World {
             return Err(ReflectError::NoSuchEntity(e));
         }
         let mut out = serde_json::Map::new();
-        for c in registry(self).map_or(&[][..], |r| &r.list) {
+        let Some(reg) = registry(self) else {
+            return Ok(Value::Object(out));
+        };
+        for c in &reg.list {
             if let Some(v) = (c.get)(self, e) {
+                if let Some(error) = derived::clash(reg, &c.name) {
+                    return Err(error);
+                }
                 out.insert(c.name.clone(), v.map_err(not_saveable(Some(e), &c.name))?);
             }
         }
@@ -2926,7 +3100,8 @@ pub(crate) fn reflect_collider(world: &mut World) {
         world.insert_resource(Registry::default());
     }
     let reg = world.resource_mut::<Registry>();
-    if reg.by_name.contains_key("Collider3D") {
+    let type_name = std::any::type_name::<crate::d3::Collider>();
+    if reg.list.iter().any(|c| c.type_name == type_name) {
         return;
     }
     reg.schemas.insert(
@@ -2936,10 +3111,9 @@ pub(crate) fn reflect_collider(world: &mut World) {
             SchemaSource::Described,
         ),
     );
-    reg.by_name.insert("Collider3D".into(), reg.list.len());
-    reg.list.push(Reflected {
+    reg.add(Reflected {
         name: "Collider3D".into(),
-        type_name: std::any::type_name::<crate::d3::Collider>().into(),
+        type_name: type_name.into(),
         get: Arc::new(|w: &World, e| w.get::<crate::d3::Collider>(e).and_then(|c| collider_json(w, c))),
         set: Arc::new(|w: &mut World, e, v| {
             let c = collider_from_json(w, v)?;
