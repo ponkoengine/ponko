@@ -201,6 +201,7 @@ fn games_reflect_the_builtin_components_by_default() {
         "Disabled",
         "EntityName",
         "Hidden",
+        "MovingPlatform",
         "Occluder2D",
         "ParticleEmitter2D",
         "PointLight2D",

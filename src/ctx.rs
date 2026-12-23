@@ -447,6 +447,7 @@ impl Ctx {
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::EntityName>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::PrefabInstance>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::smooth::SmoothMotion>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::moving_platform::MovingPlatform>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::Hidden>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::Disabled>(&mut world);
         #[cfg(feature = "3d")]

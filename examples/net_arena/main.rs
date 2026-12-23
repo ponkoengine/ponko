@@ -185,7 +185,8 @@ fn overlay(ctx: &mut Ctx) {
         Match::Playing => format!("Round {}   {:.0}", round.number, round.seconds_left.ceil()),
         Match::Over => format!("Round {} is over", round.number),
     };
-    ctx.gfx.draw_text(&clock, vec2(-HALF, HALF + 24.0), 18.0, Color::WHITE);
+    let top = ctx.camera.world_to_screen(vec2(-50.0, -HALF)) + vec2(0.0, 8.0);
+    ctx.gfx.draw_text(&clock, top, 18.0, Color::WHITE);
     let net = &ctx.net;
     ctx.world
         .query::<(Entity, &Player, &Score, Option<&Replica>, Option<&Replicated>)>()
