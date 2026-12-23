@@ -39,6 +39,7 @@ impl Game {
     /// One frame of an embedded game, as the window's loop runs its frames.
     pub(crate) fn embedded_frame(&mut self, ctx: &mut Ctx, dt: f32, ticks: u32) {
         let dt = if dt.is_finite() { dt.clamp(0.0, 1.0) } else { 0.0 };
+        ctx.debug.keep_for_next_frame();
         ctx.begin_frame(FrameTiming {
             dt,
             seconds: f64::from(dt),
@@ -51,6 +52,7 @@ impl Game {
         self.run_systems_within(ctx, ticks, Duration::MAX);
         ctx.input.end_frame();
         ctx.render_frame();
+        ctx.debug.forget_frame();
         ctx.notice_gpu_loss();
     }
 }

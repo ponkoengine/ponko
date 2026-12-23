@@ -958,6 +958,59 @@ impl Graphics {
         &self,
         path: &str,
     ) -> Result<(MeshData, assets::Origin, Vec<String>), crate::error::Error> {
+        let (loaded, origin) = self.read_gltf(path)?;
+        Ok((loaded.data, origin, loaded.files))
+    }
+
+    /// [`try_load_mesh_data`](Self::try_load_mesh_data) of a skinned model
+    /// with its corners and normals where `skeleton`'s pose puts them, in
+    /// the entity's own space: to find what a click hits on a figure as it
+    /// stands, or to draw around it. The result has no joints. `skeleton`
+    /// is one made from the same file; a model without a skin is returned
+    /// as it is.
+    ///
+    /// Reads the file each time; keep the result for as long as the pose is
+    /// the same.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`try_load_mesh_data`](Self::try_load_mesh_data).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// fn figure(ctx: &mut Ctx) -> Result<ponko::render::MeshData, Error> {
+    ///     let skeleton = ctx.gfx.try_load_skeleton("models/fox.glb")?;
+    ///     ctx.gfx.try_load_posed_mesh_data("models/fox.glb", &skeleton)
+    /// }
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| assert!(figure(ctx).is_err()));
+    /// ```
+    pub fn try_load_posed_mesh_data(&self, path: &str, skeleton: &Skeleton) -> Result<MeshData, crate::error::Error> {
+        let (loaded, _) = self.read_gltf(path)?;
+        let mut data = loaded.data;
+        if let Some(skin) = &loaded.skin {
+            let there = skeleton.joints().len();
+            let slot = |(joint, bind): (&u16, &glam::Mat4)| match usize::from(*joint) {
+                joint if joint < there => skeleton.joint_matrix(joint) * *bind,
+                _ => glam::Mat4::IDENTITY, // no such joint: as modelled
+            };
+            let slots: Vec<glam::Mat4> = skin.slots.iter().zip(&skin.inverse_binds).map(slot).collect();
+            for (i, (joints, weights)) in data.joints.iter().zip(&data.weights).enumerate() {
+                let by = super::skin::blend(&slots, *joints, super::skin::normalized(*weights));
+                if let Some(at) = data.positions.get_mut(i) {
+                    *at = by.transform_point3(*at);
+                }
+                if let Some(normal) = data.normals.get_mut(i) {
+                    *normal = by.transform_vector3(*normal).normalize_or(*normal);
+                }
+            }
+            data.joints.clear();
+            data.weights.clear();
+        }
+        Ok(data)
+    }
+
+    /// Reads and checks a glTF file, making nothing of it on the GPU.
+    fn read_gltf(&self, path: &str) -> Result<(gltf::Loaded, assets::Origin), crate::error::Error> {
         let found = self.asset_sources.find(path)?;
         let origin = found.origin.clone();
         let bytes = found.into_bytes().map_err(|e| e.with_path(path))?;
@@ -968,7 +1021,7 @@ impl Graphics {
                 gltf::load(path, &bytes, &mut |name| sources.read(name), &|_| true)
             })
             .map_err(|e| crate::error::Error::decode(path, e))?;
-        Ok((loaded.data, origin, loaded.files))
+        Ok((loaded, origin))
     }
 
     /// The index of `mesh`'s morph target called `name`, for
