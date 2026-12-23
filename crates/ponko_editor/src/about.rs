@@ -68,6 +68,7 @@ use For::{Any, Flat, Solid};
 pub const ALL: &[About] = &[
     about("Sprite", "Look", Flat, "Shows a picture", &[]),
     about("Animation", "Look", Flat, "Plays the frames of a sprite sheet", &["Sprite"]),
+    about("SpriteMaterial", "Look", Flat, "Draws the picture with a shader: glowing, dissolving", &["Sprite"]),
     about("Skeleton2D", "Look", Flat, "Moves pictures with bones", &[]),
     about("Model", "Look", Solid, "Shows a 3D model", &[]),
     about("ModelMaterial", "Look", Solid, "Paints the whole model with another material", &["Model"]),

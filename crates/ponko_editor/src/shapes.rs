@@ -16,6 +16,8 @@ pub struct Hit {
     pub distance: f32,
     /// Of the surface there, in the world, towards where the ray is from.
     pub normal: Vec3,
+    /// The model's triangle that is there, by its number in the file.
+    pub face: u32,
 }
 
 /// A line between two corners, and the one or two triangles at it.
@@ -34,6 +36,8 @@ pub struct Shape {
     pub max: Vec3,
     points: Vec<Vec3>,
     faces: Vec<[u32; 3]>,
+    /// The number of each face in the file, where some had no area.
+    numbers: Vec<u32>,
     /// Each face's normal and how far its plane is from the middle.
     planes: Vec<(Vec3, f32)>,
     edges: Vec<Edge>,
@@ -79,7 +83,8 @@ impl Shape {
             .collect();
         let mut faces = Vec::with_capacity(data.indices.len() / 3);
         let mut planes = Vec::with_capacity(data.indices.len() / 3);
-        for face in data.indices.as_chunks::<3>().0 {
+        let mut numbers = Vec::with_capacity(data.indices.len() / 3);
+        for (number, face) in data.indices.as_chunks::<3>().0.iter().enumerate() {
             let [Some(a), Some(b), Some(c)] = face.map(|i| joined.get(i as usize).copied()) else {
                 continue;
             };
@@ -88,6 +93,7 @@ impl Shape {
             if normal != Vec3::ZERO {
                 faces.push([a, b, c]);
                 planes.push((normal, normal.dot(pa)));
+                numbers.push(number as u32);
             }
         }
         let mut edges: Vec<Edge> = Vec::with_capacity(faces.len() * 3 / 2);
@@ -113,6 +119,7 @@ impl Shape {
             max: used(Vec3::max)?,
             points,
             faces,
+            numbers,
             planes,
             edges,
             ground: None,
@@ -138,7 +145,8 @@ impl Shape {
             // A terrain is neither turned nor scaled.
             let (distance, normal) = meets_ground(ground, from, along, part)?;
             let normal = if normal.dot(dir) > 0.0 { -normal } else { normal };
-            return Some(Hit { distance, normal });
+            let face = NO_FACE;
+            return Some(Hit { distance, normal, face });
         }
         let mut best: Option<(f32, usize)> = None;
         for (i, face) in self.faces.iter().enumerate() {
@@ -154,7 +162,8 @@ impl Shape {
         let normal = to_local.transpose().transform_vector3(self.planes[face].0);
         let normal = normal.normalize_or(-dir);
         let normal = if normal.dot(dir) > 0.0 { -normal } else { normal };
-        Some(Hit { distance, normal })
+        let face = self.numbers[face];
+        Some(Hit { distance, normal, face })
     }
 
     /// The corners of the shape put at `at`.

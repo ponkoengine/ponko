@@ -1463,11 +1463,11 @@ fn recolored(ctx: &mut Ctx, house: Mesh, gold: Material, rust: Material) {
     ctx.world.spawn((at(0.0), Model::new(ball))); // plain white
     ctx.world.spawn((at(1.0), Model::new(ball), ModelMaterial(gold)));
     ctx.world.spawn((at(2.0), Model::new(ball), ModelMaterial(rust)));
-    // Part 1 only; the other parts keep the materials from the file.
+    // The roof only; the walls keep the material from the file.
     ctx.world.spawn((
         at(6.0),
         Model::new(house),
-        ponko::render::ModelMaterials::new(&[(1, rust)]),
+        ponko::render::ModelMaterials::new(&[("roof", rust)]),
     ));
 }
 // ANCHOR_END: model_material
@@ -1558,7 +1558,7 @@ fn one_plain_mesh_is_drawn_in_each_models_material() {
             .iter()
             .flat_map(|m| m.parts().collect::<Vec<_>>())
             .collect();
-        assert_eq!(listed, vec![(1, rust)]);
+        assert_eq!(listed, vec![(ponko::render::ModelPart::from("roof"), rust)]);
         // Bad data is an error before anything is made.
         let mut broken = MeshData::cube(1.0);
         broken.indices.pop();

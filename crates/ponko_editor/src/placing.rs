@@ -47,6 +47,16 @@ struct Held {
     wheel: f32,
     /// Alt was held at the drop: it goes on without the button.
     more: bool,
+    /// Of a material: what shows it now.
+    painted: Option<Painted>,
+}
+
+/// An entity with a material held over it: the part of it, or all.
+#[derive(Clone, PartialEq)]
+struct Painted {
+    id: Id,
+    part: Option<Value>,
+    all: bool,
 }
 
 /// A file as an entity.
@@ -132,6 +142,7 @@ impl Placer {
         let Some(pointer) = at.filter(|_| view.response.contains_pointer()) else {
             // Out of the view, but Alt is still held.
             view.doc.take_back(DRAG);
+            held.painted = None;
             held.id = None;
             self.held.insert(level.to_string(), held);
             return;
@@ -144,6 +155,34 @@ impl Placer {
                 if dropped {
                     editor.request(Request::Open(held.name));
                     return;
+                }
+            }
+            Ok(thing) if thing.kind == AssetKind::Material => {
+                match paint(view, &held.name, pointer, &mut held.painted) {
+                    Ok((id, text)) => {
+                        *view.hover = Some(id);
+                        view.ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+                        note(view, &text, true);
+                        if dropped || (held.more && pressed) {
+                            view.doc.seal();
+                            held.painted = None;
+                            view.response.request_focus();
+                            editor.set_active(level);
+                            editor.workspace.files.used(&held.name);
+                            editor.drawer = false;
+                            held.more = alt;
+                            if !alt {
+                                view.selection.set([id]);
+                                return;
+                            }
+                        }
+                    }
+                    Err(why) => {
+                        note(view, &why, false);
+                        if dropped {
+                            return;
+                        }
+                    }
                 }
             }
             Ok(_) => {
@@ -205,6 +244,7 @@ impl Placer {
             turn,
             wheel: 0.0,
             more: false,
+            painted: None,
         })
     }
 
@@ -271,7 +311,9 @@ impl Placer {
         let mut why = None;
         for name in &arrived.names {
             match thing(view.stage, &view.camera, project, name) {
-                Ok(thing) if thing.kind != AssetKind::Level => things.push((name, thing)),
+                Ok(thing) if !matches!(thing.kind, AssetKind::Level | AssetKind::Material) => {
+                    things.push((name, thing))
+                }
                 Ok(_) => {}
                 Err(error) => drop(why.get_or_insert(error)),
             }
@@ -291,6 +333,7 @@ impl Placer {
                 turn: 0.0,
                 wheel: 0.0,
                 more: false,
+                painted: None,
             };
             let pointer = view.local(first + egui_vec(i as f32 * SPREAD));
             let on = held.show_as(view, pointer, &label);
@@ -308,6 +351,96 @@ impl Placer {
             editor.toast(Weight::Info, why);
         }
     }
+}
+
+/// Has what is under the pointer show material `file`: the part of a model,
+/// or with Shift all of it. Joined into one edit until the drop. What it was
+/// put on, and what to say.
+///
+/// # Errors
+/// Says why it can't be put there.
+fn paint(view: &mut View, file: &str, pointer: Vec2, painted: &mut Option<Painted>) -> Result<(Id, String), String> {
+    let found = paintable(view, file, pointer);
+    let to = found.as_ref().ok().map(|(to, _)| to);
+    if to != painted.as_ref() {
+        view.doc.take_back(DRAG);
+        *painted = to.cloned();
+        if let Some(to) = to {
+            put_material(view, file, to);
+        }
+    }
+    found.map(|(to, text)| (to.id, text))
+}
+
+/// What under the pointer would show material `file`, and how to say it.
+fn paintable(view: &mut View, file: &str, pointer: Vec2) -> Result<(Painted, String), String> {
+    let title = title(file).strip_suffix(".json").unwrap_or(title(file));
+    let solid = view.is_solid();
+    let (id, face) = if solid {
+        let locked = view.locked;
+        let hit = pick::hit(view.doc, view.stage, &view.ray(pointer), |id| !locked.contains(&id));
+        hit.map(|(id, hit)| (id, hit.face))
+    } else {
+        pick::under(view, pointer).first().map(|&id| (id, 0))
+    }
+    .ok_or_else(|| format!("Drop {title} onto something"))?;
+    let name = view.doc.label(id);
+    let Some(shown) = value_of(view, id, if solid { "Model" } else { "Sprite" }) else {
+        return Err(match view.doc.entity(id).and_then(|e| e.prefab().map(str::to_string)) {
+            Some(prefab) => format!("That is inside the prefab {prefab}: open it to paint its parts"),
+            None => format!("{name} has nothing that shows a material"),
+        });
+    };
+    let all = view.ui.input(|i| i.modifiers.shift);
+    let mesh = shown["mesh"].as_str().unwrap_or_default();
+    let part = if solid && !all {
+        view.stage.part_of(mesh, face)
+    } else {
+        None
+    };
+    let text = match &part {
+        Some(Value::String(part)) => format!("Paint “{part}” of {name} with {title}. Shift: all of it"),
+        Some(part) => format!("Paint part {part} of {name} with {title}. Shift: all of it"),
+        None => format!("Paint {name} with {title}"),
+    };
+    Ok((Painted { id, part, all }, text))
+}
+
+/// A component of an entity, or what its prefab gives it.
+fn value_of(view: &View, id: Id, component: &str) -> Option<Value> {
+    let own = view.doc.component(id, component);
+    own.or_else(|| view.doc.given(id)?.get(component)).cloned()
+}
+
+fn put_material(view: &mut View, file: &str, to: &Painted) {
+    let id = to.id;
+    let label = format!("Paint {}", view.doc.label(id));
+    let parts = value_of(view, id, "ModelMaterials");
+    let Some(part) = &to.part else {
+        let component = if view.is_solid() {
+            "ModelMaterial"
+        } else {
+            "SpriteMaterial"
+        };
+        view.doc.edit_merged(label, DRAG, |tx| {
+            tx.set(id, component, json!({ "file": file }));
+            // The materials of its parts would still be seen.
+            if to.all && parts.is_some() {
+                tx.remove(id, "ModelMaterials");
+            }
+        });
+        return;
+    };
+    let mut materials = parts.unwrap_or_else(|| json!({ "parts": [] }));
+    if let Some(parts) = materials["parts"].as_array_mut() {
+        let new = json!({ "part": part, "file": file });
+        match parts.iter_mut().find(|p| p["part"] == *part) {
+            Some(old) => *old = new,
+            None => parts.push(new),
+        }
+    }
+    view.doc
+        .edit_merged(label, DRAG, |tx| tx.set(id, "ModelMaterials", materials));
 }
 
 /// How far apart several files are put down, in points.
@@ -528,6 +661,15 @@ fn thing(stage: &mut Stage, camera: &Camera, project: &Project, name: &str) -> R
             });
         }
         AssetKind::Level => json!({}),
+        AssetKind::Material => {
+            let flat = crate::studio::is_for_sprites(&project.file(name));
+            if flat && solid {
+                return Err(format!("{title} is a material for sprites: it needs a 2D view"));
+            } else if !flat && !solid {
+                return Err(format!("{title} is a material for models: it needs a 3D view"));
+            }
+            json!({})
+        }
         AssetKind::Tilemap => return Err(format!("A map is loaded by the code: ctx.spawn_level(\"{name}\", …)")),
         _ => return Err(format!("{title} can't be in a level")),
     };
@@ -544,8 +686,10 @@ fn thing(stage: &mut Stage, camera: &Camera, project: &Project, name: &str) -> R
 /// # Errors
 /// Says why it can't be one.
 pub fn entity(stage: &mut Stage, camera: &Camera, project: &Project, name: &str, at: Place) -> Result<Entity, String> {
-    if project.kind(name) == AssetKind::Level {
-        return Err(format!("{} is a level: open it, or make a prefab of it", title(name)));
+    match project.kind(name) {
+        AssetKind::Level => return Err(format!("{} is a level: open it instead", title(name))),
+        AssetKind::Material => return Err(format!("Drag {} onto something in the view", title(name))),
+        _ => {}
     }
     let thing = thing(stage, camera, project, name)?;
     let mut entity = thing.entity;

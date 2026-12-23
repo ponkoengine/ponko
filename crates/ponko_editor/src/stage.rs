@@ -221,6 +221,8 @@ pub struct Stage {
     frames: u32,
     /// Seconds that pass with the next frame drawn; in a level, none.
     passing: f32,
+    /// The triangles and names of the parts of models, once asked for.
+    parts: HashMap<String, Vec<(std::ops::Range<u32>, String)>>,
     /// The sound that plays, and its file.
     heard: Option<(String, Sound, Playing)>,
 }
@@ -266,6 +268,7 @@ impl Stage {
             drawn: None,
             frames: 0,
             passing: 0.0,
+            parts: HashMap::new(),
             heard: None,
         })
     }
@@ -1044,6 +1047,24 @@ impl Stage {
         let shape = ground.and_then(Shape::of_ground).map(Arc::new);
         self.shapes.insert(name.to_string(), shape.clone());
         shape
+    }
+
+    /// The part of model `name` that triangle `face` is of: its name, or its
+    /// number where it has none. `None` if the model is all of one.
+    pub fn part_of(&mut self, name: &str, face: u32) -> Option<Value> {
+        let gfx = &self.game.ctx().gfx;
+        let parts = self
+            .parts
+            .entry(name.to_string())
+            .or_insert_with(|| gfx.try_load_mesh_parts(name).unwrap_or_default());
+        if parts.len() < 2 {
+            return None;
+        }
+        let at = parts
+            .iter()
+            .position(|(indices, _)| indices.contains(&face.saturating_mul(3)))?;
+        let name = &parts[at].1;
+        Some(if name.is_empty() { json!(at) } else { json!(name) })
     }
 
     /// The shape of mesh `name`, once that is loaded.

@@ -46,6 +46,12 @@ pub(crate) enum Asset {
     Data(usize),
     /// A sprite shader id.
     SpriteShader(u32),
+    /// A material file for sprites, one it is based on, or an image or
+    /// shader it misses; the watched name is the material file's path.
+    SpriteMaterial,
+    /// The same for models, and images it puts together.
+    #[cfg(feature = "3d")]
+    Material,
     /// A 3D material shader id.
     #[cfg(feature = "3d")]
     Shader(u32),
@@ -139,7 +145,6 @@ impl SharedWatcher {
 
     /// Watches `files` for the asset loaded as `name`, and stops watching
     /// files it was made from before and isn't now.
-    #[cfg(feature = "3d")]
     pub(crate) fn watch_files(&self, name: &str, files: Vec<PathBuf>, asset: Asset) {
         let mut watcher = self.0.borrow_mut();
         watcher

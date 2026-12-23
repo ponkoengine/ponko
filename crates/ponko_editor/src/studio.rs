@@ -243,6 +243,22 @@ pub fn put_on(
             let sprite = json!({ "Transform2D": {}, "Sprite": { "texture": name } });
             show(doc, Entity::new(sprite));
         }
+        AssetKind::Material if inside(assets, name).is_some_and(|f| is_for_sprites(&f)) => {
+            let sprite = json!({
+                "Transform2D": {},
+                "Sprite": { "texture": "shape:square" },
+                "SpriteMaterial": { "file": name },
+            });
+            show(doc, Entity::new(sprite));
+        }
+        AssetKind::Material => {
+            let ball = json!({
+                "Transform3D": {},
+                "Model": { "mesh": "shape:sphere" },
+                "ModelMaterial": { "file": name },
+            });
+            show(doc, Entity::new(ball));
+        }
         AssetKind::Terrain => {
             let terrain = json!({ "Transform3D": {}, "TerrainFile": { "path": name } });
             show(doc, Entity::new(terrain));
@@ -253,6 +269,27 @@ pub fn put_on(
         }
     }
     Ok(None)
+}
+
+/// Whether the material in `file` has a shader for sprites: its own, or that
+/// of the one it is based on.
+pub fn is_for_sprites(file: &Path) -> bool {
+    let mut file = file.to_path_buf();
+    // One based on itself comes to no end.
+    for _ in 0..8 {
+        let text = std::fs::read_to_string(&file).unwrap_or_default();
+        let Ok((material, _)) = ponko::assets::MaterialFile::parse(&text) else {
+            return false;
+        };
+        let beside = |name: String| file.with_file_name("").join(name);
+        if let Some(shader) = material.shader {
+            let shader = std::fs::read_to_string(beside(shader)).unwrap_or_default();
+            return shader.contains("SpritePixel");
+        }
+        let Some(other) = material.based_on else { return false };
+        file = beside(other);
+    }
+    false
 }
 
 pub fn is_solid(doc: &Document) -> bool {
@@ -267,6 +304,9 @@ pub fn inside(assets: &Path, name: &str) -> Option<PathBuf> {
         .all(|part| matches!(part, std::path::Component::Normal(_)));
     plain.then(|| assets.join(path))
 }
+
+/// A model with more corners than this is framed by its box.
+const EXACT: usize = 20_000;
 
 /// Points `camera` at everything in `doc` that is drawn; whether anything
 /// is.
@@ -288,7 +328,14 @@ pub fn fit(camera: &mut Camera, stage: &Stage, doc: &Document, size: Vec2) -> bo
     let corners: Vec<Vec3> = bodies
         .iter()
         .filter(|b| b.radius <= usual)
-        .flat_map(|b| b.shape.box_corners(&b.at))
+        .flat_map(|b| {
+            // A ball is much smaller than the box around it.
+            if b.shape.corner_count() <= EXACT {
+                b.shape.corners(&b.at).collect()
+            } else {
+                b.shape.box_corners(&b.at).to_vec()
+            }
+        })
         .collect();
     let Some(min) = corners.iter().copied().reduce(Vec3::min) else {
         return false;

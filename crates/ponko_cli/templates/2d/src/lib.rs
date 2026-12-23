@@ -1,9 +1,9 @@
 //! The game's rules, shared by the game (`src/main.rs`) and its tests
 //! (`tests/game.rs`).
 //!
-//! The rules live in sim systems that read an [`Intent`] instead of the
-//! keyboard, so a headless test (or an agent driving the game through
-//! `ponko-mcp`) can play the game without a window.
+//! The rules live in sim systems that read named actions, so a headless test
+//! (or an agent driving the game through `ponko-mcp`) can press the same keys
+//! and play the game without a window.
 
 use ponko::crash::CrashReports;
 use ponko::prelude::*;
@@ -22,11 +22,6 @@ pub struct Settings {
     /// How fast the player moves, in world units per second.
     pub speed: f32,
 }
-
-/// Where the player wants to go this tick, -1 to 1 on each axis. The
-/// `move` action sets it in a window; tests and agents set it directly.
-#[derive(Default, Serialize, Deserialize)]
-pub struct Intent(pub Vec2);
 
 /// The entity the player controls. Give it to one with a `Sprite`, and with a
 /// `SmoothMotion`, so frames between two ticks draw it where it is by then.
@@ -68,7 +63,7 @@ pub fn game() -> Game {
         // size, 320 x 180 of them in a window of any size.
         .sim_system(movement)
         .sim_system(collect)
-        .system(read_input)
+        .system(quit)
         .system(draw)
         .setup(setup)
 }
@@ -84,13 +79,11 @@ fn bindings() -> ActionMap {
 fn setup(ctx: &mut Ctx) {
     ctx.assets
         .load_resource::<Settings>(&mut ctx.world, "settings.json");
-    ctx.world.insert_resource(Intent::default());
     ctx.world.insert_resource(Score::default());
     ctx.input.set_actions(bindings());
     // What agents can read and change through ponko-mcp: components that
     // derive serde by themselves, resources when they are reflected here.
     ctx.world.reflect_resource::<Settings>();
-    ctx.world.reflect_resource::<Intent>();
     ctx.world.reflect_resource::<Score>();
     let level = std::env::var("PONKO_LEVEL").unwrap_or_else(|_| LEVEL.to_string());
     if let Err(error) = ctx.load_scene(&level) {
@@ -98,9 +91,9 @@ fn setup(ctx: &mut Ctx) {
     }
 }
 
-/// Sim system: moves the player by the intent, inside the arena.
+/// Sim system: the `move` action moves the player, inside the arena.
 pub fn movement(ctx: &mut Ctx) {
-    let step = ctx.world.resource::<Intent>().0.clamp_length_max(1.0)
+    let step = ctx.input.action_axis2("move").clamp_length_max(1.0)
         * ctx.world.resource::<Settings>().speed
         * ctx.time.dt();
     let half = Vec2::splat(PLAYER_SIZE / 2.0);
@@ -131,10 +124,9 @@ pub fn collect(ctx: &mut Ctx) {
     }
 }
 
-/// Frame system: the `move` action sets the intent. Escape quits, but not in a
-/// browser, where it leaves fullscreen.
-fn read_input(ctx: &mut Ctx) {
-    ctx.world.resource_mut::<Intent>().0 = ctx.input.action_axis2("move");
+/// Frame system: Escape quits, but not in a browser, where it leaves
+/// fullscreen.
+fn quit(ctx: &mut Ctx) {
     if cfg!(not(target_arch = "wasm32")) && ctx.input.action_pressed("quit") {
         ctx.quit();
     }

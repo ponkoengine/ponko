@@ -561,7 +561,12 @@ impl Editor {
             let kind = project.map_or_else(|| crate::project::kind_of(name), |p| p.kind(name));
             matches!(
                 kind,
-                AssetKind::Image | AssetKind::Model | AssetKind::Terrain | AssetKind::Other
+                AssetKind::Image
+                    | AssetKind::Model
+                    | AssetKind::Material
+                    | AssetKind::Shader
+                    | AssetKind::Terrain
+                    | AssetKind::Other
             )
         };
         if touched.iter().any(drawn) {

@@ -169,6 +169,7 @@ pub fn build(root: &Path, assets: &[Asset], code: &[Asset], before: &Index) -> I
         facts.insert(path, read);
     }
     let names: HashSet<&str> = assets.iter().filter(|a| !a.folder).map(|a| a.name.as_str()).collect();
+    let kinds: HashMap<String, AssetKind> = assets.iter().map(|a| (format!("assets/{}", a.name), a.kind)).collect();
     let mut index = Index {
         code: code.iter().map(|c| c.name.clone()).collect(),
         changed: changed(root).unwrap_or_default(),
@@ -183,7 +184,7 @@ pub fn build(root: &Path, assets: &[Asset], code: &[Asset], before: &Index) -> I
                 line: *line,
                 times: *times,
             };
-            match resolve(name, path, &names) {
+            match resolve(name, path, from_itself(path, kinds.get(path)), &names) {
                 Named::Files(files) => {
                     for file in files.into_iter().filter(|f| path.strip_prefix("assets/") != Some(f)) {
                         if let Some(asset) = path.strip_prefix("assets/") {
@@ -214,18 +215,24 @@ pub enum Named {
     Nothing,
 }
 
+/// Whether file `path` names others from the folder it is in, not from the
+/// assets folder: the formats of other programs do, materials and terrains.
+pub fn from_itself(path: &str, kind: Option<&AssetKind>) -> bool {
+    let ending = path.rsplit('.').next().unwrap_or("");
+    matches!(ending, "gltf" | "glb" | "tmx" | "tsx" | "tmj" | "tsj" | "ldtk")
+        || matches!(kind, Some(AssetKind::Material | AssetKind::Terrain))
+}
+
 /// What `text` means in file `from` (its path in the project), given the
-/// names of all assets.
-pub fn resolve(text: &str, from: &str, names: &HashSet<&str>) -> Named {
+/// names of all assets. `outside`: it names them [`from_itself`].
+pub fn resolve(text: &str, from: &str, outside: bool, names: &HashSet<&str>) -> Named {
     let in_assets = from.strip_prefix("assets/");
     let direct = text.strip_prefix("assets/").unwrap_or(text);
     let direct = direct.strip_prefix("./").unwrap_or(direct);
     let ending = from.rsplit('.').next().unwrap_or("");
-    let outside = matches!(ending, "gltf" | "glb" | "tmx" | "tsx" | "tmj" | "tsj" | "ldtk");
     let beside = in_assets.and_then(|from| beside(from, text));
     let mut tries = [Some(direct.to_string()), beside];
     if outside {
-        // The formats of other programs name files from where they are.
         tries.swap(0, 1);
     }
     if let Some(name) = tries.iter().flatten().find(|name| names.contains(name.as_str())) {
@@ -543,7 +550,7 @@ mod tests {
             "levels/1.json",
             "levels/2.json",
         ]);
-        let of = |text, from| resolve(text, from, &names);
+        let of = |text, from| resolve(text, from, from_itself(from, None), &names);
         let one = |name: &str| Named::Files(vec![name.to_string()]);
         assert_eq!(of("crab.png", "assets/levels/1.json"), one("crab.png"));
         assert_eq!(of("assets/crab.png", "src/main.rs"), one("crab.png"));

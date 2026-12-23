@@ -78,6 +78,24 @@ inventory::submit! {
 
 inventory::submit! {
     NewFile {
+        name: "Material",
+        icon: icons::PALETTE,
+        order: 22,
+        file: "material",
+        ending: ".json",
+        opens: false,
+        make: |_, _| {
+            let mut material = ponko::assets::MaterialFile::default();
+            material.base_color = Some(ponko::prelude::Color::rgb(0.8, 0.8, 0.8));
+            material.roughness = Some(0.6);
+            material.metallic = Some(0.0);
+            vec![("", crate::json::write(&material.to_json()).into_bytes())]
+        },
+    }
+}
+
+inventory::submit! {
+    NewFile {
         name: "Terrain",
         icon: icons::MOUNTAINS,
         order: 40,

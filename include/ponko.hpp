@@ -8048,6 +8048,11 @@ public:
         float ready = -1.0f; detail::check(ponko_ctx_net_level_loading(raw_, &ready));
         return ready < 0.0f ? std::nullopt : std::optional<float>(ready);
     }
+    /// Whether `e` belongs to the player at this machine, on a client, on the host and alone (Rust `ctx.net.is_mine`).
+    bool is_mine(entity e) const { bool m = false; detail::check(ponko_ctx_net_is_mine(raw_, e, &m)); return m; }
+    /// The first thing the player at this machine owns, usually their character; 0 before it is there (Rust
+    /// `ctx.net.my_player`).
+    entity my_player() const { entity e = 0; detail::check(ponko_ctx_net_my_player(raw_, &e)); return e; }
     /// Where the connection is, whichever model the game uses (Rust `ctx.net.status`).
     net_status_info net_status() const {
         net_status_info s{PONKO_NET_STATUS_OFFLINE, 0, {}};
@@ -9250,6 +9255,13 @@ public:
     result<ponko::sprite_shader> try_create_sprite_shader(const char* name, const char* source) {
         ponko::sprite_shader x{}; const PonkoStatus status = ponko_ctx_create_sprite_shader(raw_, name, source, &x); return detail::attempt(status, x);
     }
+    /// Loads a material file for sprites, one that names a sprite shader (Rust
+    /// `Ctx::load_sprite_material`); material_problems says what is missing in it.
+    ponko::sprite_material load_sprite_material(const char* path) { return try_load_sprite_material(path).value(); }
+    /// load_sprite_material that returns the error instead of throwing.
+    result<ponko::sprite_material> try_load_sprite_material(const char* path) {
+        ponko::sprite_material x{}; const PonkoStatus status = ponko_ctx_load_sprite_material(raw_, path, &x); return detail::attempt(status, x);
+    }
     /// Makes a sprite material. Throws ponko::error for a shader this game didn't make.
     ponko::sprite_material create_sprite_material(const sprite_material_desc& d) {
         ponko::sprite_material m{}; detail::check(ponko_ctx_create_sprite_material(raw_, &d, &m)); return m;
@@ -9735,6 +9747,25 @@ public:
     mesh load_mesh(const char* path) { return try_load_mesh(path).value(); }
     /// Loads a glTF model's first mesh, or says why not, without throwing (Rust's `try_load_mesh`).
     result<mesh> try_load_mesh(const char* path) { mesh x{}; const PonkoStatus status = ponko_ctx_try_load_mesh(raw_, path, &x); return detail::attempt(status, x); }
+    /// Loads a material file for models (Rust `Ctx::load_material`): what a surface looks like, in a
+    /// file many things can use. Put it on a model with set_model_material. The same file again gives
+    /// the same material; a missing image in it shows as squares (material_problems says so).
+    material load_material(const char* path) { return try_load_material(path).value(); }
+    /// load_material that returns the error instead of throwing.
+    result<material> try_load_material(const char* path) { material x{}; const PonkoStatus status = ponko_ctx_load_material(raw_, path, &x); return detail::attempt(status, x); }
+    /// What is wrong in a material file that was loaded, one line each (empty: nothing).
+    std::string material_problems(const char* path) const {
+        return detail::read_text([&](char* b, std::size_t c, std::size_t* n) { return ponko_ctx_material_problems(raw_, path, b, c, n); });
+    }
+    /// The number of the part of `m` whose material the model's file calls `name`, for
+    /// set_model_part_materials; none if it has no such part.
+    std::optional<std::uint32_t> mesh_part(mesh m, const char* name) const {
+        std::uint32_t part = 0;
+        const PonkoStatus status = ponko_ctx_mesh_part(raw_, m, name, &part);
+        if (status == PONKO_NOT_FOUND) return std::nullopt;
+        detail::check(status);
+        return part;
+    }
     /// A texture array of `width` x `height` images, one after another in
     /// `rgba` (4 bytes a pixel).
     texture_array create_texture_array(std::uint32_t width, std::uint32_t height, const std::vector<std::uint8_t>& rgba, texture_kind kind) {

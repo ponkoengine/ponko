@@ -1162,14 +1162,9 @@ fn add(
         morph_first,
         morph_count,
         material: material.map_or(u32::MAX, |m| m.0.id),
-        parts: match parts.map(ModelMaterials::raw) {
-            Some(list) if !list.is_empty() => {
-                let start = out.part_materials.len() as u32;
-                out.part_materials.extend(list.iter().map(|&(part, m)| (part, m.id)));
-                (start, list.len() as u32)
-            }
-            _ => (0, 0),
-        },
+        parts: parts.map_or((0, 0), |p| {
+            p.numbered(assets.part_keys(m.mesh.slot()), out.part_materials)
+        }),
         lod: NOT_LOD,
         posed_motion: false,
     });

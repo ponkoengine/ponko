@@ -952,6 +952,35 @@ impl Graphics {
         self.read_mesh_data(path).map(|(data, ..)| data)
     }
 
+    /// The parts of the model in `path`: which of the indices of its
+    /// [`try_load_mesh_data`](Self::try_load_mesh_data) are of each, and the
+    /// name of its material, as [`mesh_parts`](Self::mesh_parts) lists them.
+    /// For finding the part a click hits.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`try_load_mesh_data`](Self::try_load_mesh_data).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     let parts = ctx.gfx.try_load_mesh_parts("models/house.glb").unwrap();
+    ///     let (indices, _) = parts.iter().find(|(_, name)| name == "roof").unwrap();
+    ///     let house = ctx.gfx.try_load_mesh_data("models/house.glb").unwrap();
+    ///     let corner = house.positions[house.indices[indices.start as usize] as usize];
+    ///     assert!(corner.y > 1.0, "the roof is up there");
+    /// });
+    /// ```
+    pub fn try_load_mesh_parts(&self, path: &str) -> Result<Vec<(std::ops::Range<u32>, String)>, crate::error::Error> {
+        let (loaded, _) = self.read_gltf(path)?;
+        let name = |i: usize| loaded.materials.get(i).map(|m| m.name.clone()).unwrap_or_default();
+        Ok(loaded
+            .parts
+            .into_iter()
+            .map(|(indices, i)| (indices, name(i)))
+            .collect())
+    }
+
     /// [`try_load_mesh_data`](Self::try_load_mesh_data), where the file was
     /// found, and the files its buffers came from.
     pub(crate) fn read_mesh_data(
@@ -1066,6 +1095,24 @@ impl Graphics {
         let mut out = Vec::new();
         self.loaded_materials_into(name, &mut out);
         out
+    }
+
+    /// What the parts of `mesh` are called: the names their materials have in
+    /// the file it was loaded from, for a
+    /// [`ModelMaterials`](crate::render::ModelMaterials). Empty for a mesh
+    /// made in code, and for a part without a name.
+    ///
+    /// ```no_run
+    /// # fn f(ctx: &mut ponko::Ctx) {
+    /// let door = ctx.gfx.load_mesh("door.glb");
+    /// assert_eq!(ctx.gfx.mesh_parts(door), ["Wood", "Glass"]);
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn mesh_parts(&self, mesh: Mesh) -> &[String] {
+        let slot = self.assets3d.mesh_slot(mesh.id);
+        let parts = slot.and_then(|slot| self.assets3d.mesh_parts.get(slot)?.as_ref());
+        parts.map_or(&[], |p| &p.names)
     }
 
     /// Replaces `out` with what [`loaded_materials`](Self::loaded_materials)
@@ -1337,6 +1384,24 @@ impl Graphics {
         }
         self.assets3d.material_descs.insert(id, desc);
         Ok(Material { id })
+    }
+
+    /// What `material` is made of now, to change a part of it. `None` for a
+    /// freed one.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) -> Result<(), ponko::error::Error> {
+    /// let stone = ctx.load_material("materials/stone.json")?.0;
+    /// if let Some(desc) = ctx.gfx.material_desc(stone) {
+    ///     let wet = ctx.gfx.create_material(desc.with_roughness(0.1));
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn material_desc(&self, material: Material) -> Option<MaterialDesc> {
+        self.assets3d.material_descs.get(&material.id).copied()
     }
 
     /// Changes a material: every model drawn with it changes too. Handy for
@@ -2166,6 +2231,7 @@ impl Graphics {
         if self.assets3d.default_material == Some(Material { id }) {
             self.assets3d.default_material = None;
         }
+        self.forget_file_material(id);
         self.material_names.remove(id);
         for materials in self.assets3d.loaded_materials.values_mut() {
             materials.retain(|(m, _)| m.id != id);
@@ -2966,6 +3032,7 @@ impl Graphics {
             [(range, material)] if range.start == 0 && range.end as usize == data.indices.len() => Some(*material),
             _ => None,
         };
+        self.assets3d.name_parts(slot, parts);
         let posed = skin.is_some() || !data.morph_targets.is_empty();
         if let Some(skin) = skin {
             if self.assets3d.skins.len() <= slot {
@@ -3011,6 +3078,9 @@ impl Graphics {
         }
         if let Some(material) = self.assets3d.mesh_materials.get_mut(slot) {
             *material = None;
+        }
+        if let Some(parts) = self.assets3d.mesh_parts.get_mut(slot) {
+            *parts = None;
         }
         self.assets3d.gpu_mesh_bounds.remove(&mesh.slot());
         self.assets3d.mesh_ids.release(mesh.id);

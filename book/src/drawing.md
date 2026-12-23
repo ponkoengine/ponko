@@ -380,6 +380,9 @@ if let Some(desc) = ctx.gfx.sprite_material_desc(burn) {
 </div>
 </div>
 
+A [material file](materials.md#sprites) says the same without code, for levels
+and prefabs.
+
 What a sprite shader can use:
 
 - `p.color`: what the built-in look would draw (texture × tint), and its
