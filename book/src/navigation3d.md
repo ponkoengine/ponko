@@ -66,6 +66,25 @@ winding. Sources are copied: later mesh edits require another bake.
 </div>
 </div>
 
+A level made of solid things (from a [level file](scenes.md) or spawned in
+code) needs no list of meshes: with the `physics3d` feature, `bake_level` takes
+every collider that stands still, terrain included, so foes walk where the
+player can and around what stops them. Bake again after loading another level:
+
+```rust
+# use ponko::prelude::*;
+# use ponko::nav::NavBakeSettings;
+fn enter(ctx: &mut Ctx, level: &str) -> Result<(), Error> {
+    ctx.load_scene(level)?;
+    let settings = NavBakeSettings::default().with_agent_radius(0.5);
+    let mesh = d3::NavMesh::bake_level(ctx, settings).expect("a level with a floor");
+    ctx.world.insert_resource(mesh);
+    Ok(())
+}
+```
+
+C and C++ have no `bake_level` yet: they pass their triangles.
+
 Settings use world units, and `max_slope` is in radians, as every angle
 (`45f32.to_radians()`). Recast voxelizes triangles,
 filters low ceilings and ledges, erodes for the agent radius, partitions regions,
@@ -132,7 +151,9 @@ There is no automatic navigation update. Insert a `d3::NavMesh` resource, then s
 entities with `d3::Transform` and `d3::NavAgent`. This works in `run_headless` and obeys
 the simulation clock. Put destination/obstacle systems before the navigation step.
 With physics in the game, [who runs when](systems.md#physics-navigation-characters-and-interpolation-who-runs-when)
-says where the step goes; `systems::step_navmesh3d_access()` is its access declaration.
+says where the step goes; `systems::step_navmesh3d_access()` is its access declaration. An agent's `radius` may not be
+larger than the one the mesh was baked for: it stands still then, and the log
+says so.
 
 <div class="lang-pair">
 <div>

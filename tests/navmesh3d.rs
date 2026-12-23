@@ -1203,3 +1203,30 @@ fn a_slope_in_degrees_is_refused_with_what_to_write() {
     let message = NavMesh3D::bake(&[floor()], settings).err().unwrap().to_string();
     assert!(message.contains("45f32.to_radians()"), "{message}");
 }
+
+#[cfg(feature = "physics3d")]
+#[test]
+fn a_level_bakes_from_its_standing_colliders() {
+    use ponko::d3::{Collider, RigidBody};
+    Game::new("level", 1, 1)
+        .physics3d(Vec3::ZERO)
+        .run_headless_with(0, |ctx| {
+            let settings = NavBakeSettings::default();
+            assert!(NavMesh3D::bake_level(ctx, settings).is_err(), "nothing to walk on");
+            let floor = Collider::cuboid(vec3(20.0, 1.0, 20.0));
+            ctx.world.spawn((Transform3D::at(vec3(0.0, -0.5, 0.0)), floor));
+            // As large as its entity.
+            let mut at = Transform3D::at(vec3(0.0, 2.0, 0.0));
+            at.scale = vec3(1.0, 4.0, 12.0);
+            ctx.world.spawn((at, Collider::cuboid(Vec3::ONE), RigidBody::fixed()));
+            // Neither a trigger nor a crate that may be pushed away is a wall.
+            let side = Collider::cuboid(vec3(1.0, 4.0, 4.0));
+            ctx.world.spawn((Transform3D::at(vec3(0.0, 2.0, 8.0)), side.sensor()));
+            ctx.world
+                .spawn((Transform3D::at(vec3(0.0, 2.0, -8.0)), side, RigidBody::dynamic()));
+            let mesh = NavMesh3D::bake_level(ctx, settings).unwrap();
+            assert!(mesh.sample_position(vec3(5.0, 0.0, 0.0), 0.3).is_some());
+            let path = mesh.find_path(vec3(-5.0, 0.0, 0.0), vec3(5.0, 0.0, 0.0)).unwrap();
+            assert!(path.iter().any(|p| p.z.abs() > 6.0), "around the wall: {path:?}");
+        });
+}
