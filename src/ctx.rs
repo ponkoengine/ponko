@@ -981,7 +981,7 @@ impl Ctx {
         // Residency tells ticks apart by this (it is also set before each
         // system), so loads between ticks see the new one.
         self.gfx.sim_tick = tick;
-        self.storage.sim_tick = Some(tick);
+        self.storage.beside.sim_tick = Some(tick);
     }
 
     /// The clock goes on from a loaded save's `tick`. What the game was
@@ -1493,7 +1493,7 @@ impl Ctx {
         // finger, or none once that finger is lifted.
         self.ui.set_pointer(self.input.ui_pointer_shown().unwrap_or(Vec2::NAN));
         self.gfx.sim_tick = self.time.sim_tick();
-        self.storage.sim_tick = Some(self.time.sim_tick());
+        self.storage.beside.sim_tick = Some(self.time.sim_tick());
     }
 
     #[cfg(feature = "3d")]

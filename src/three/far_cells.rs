@@ -250,10 +250,10 @@ impl MeshData {
     }
 }
 
-/// A fast hash for grid keys and corner ids: an FxHash-style multiply and
-/// rotate. The keys are small integers the map only needs spread out.
+/// A fast hash for grid keys, corner and mesh ids: an FxHash-style multiply
+/// and rotate. The keys are small integers the map only needs spread out.
 #[derive(Default)]
-struct GridHasher(u64);
+pub(super) struct GridHasher(u64);
 
 impl Hasher for GridHasher {
     fn finish(&self) -> u64 {
@@ -270,6 +270,9 @@ impl Hasher for GridHasher {
     fn write_u32(&mut self, i: u32) {
         self.mix(u64::from(i));
     }
+    fn write_u64(&mut self, i: u64) {
+        self.mix(i);
+    }
     fn write_i32(&mut self, i: i32) {
         self.mix(u64::from(i.cast_unsigned()));
     }
@@ -284,7 +287,7 @@ impl GridHasher {
     }
 }
 
-type Fast = BuildHasherDefault<GridHasher>;
+pub(super) type Fast = BuildHasherDefault<GridHasher>;
 
 /// Which of six directions a face mostly faces: corners of faces facing
 /// different ways stay apart.

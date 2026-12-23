@@ -1063,7 +1063,7 @@ pub struct Look {
 pub fn grid_step(camera: &Camera, options: &Options) -> f32 {
     let (step, seen) = match camera.kind {
         Kind::Flat => (options.step_2d, 7.0 / camera.zoom),
-        Kind::Solid => (options.step_3d, camera.distance.max(0.1) / 24.0),
+        Kind::Solid => (options.step_3d, camera.distance.max(0.1) / 45.0),
     };
     let step = step.max(1e-3);
     step * 10f32.powf((seen / step).log10().ceil().max(0.0))

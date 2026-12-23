@@ -381,9 +381,10 @@ pub(crate) struct Overrides {
     /// Each distinct per-part list's place in `parts`.
     sets: Vec<(u32, u32)>,
     /// A list's hash to its number in `sets` (a clash takes the next hash).
-    set_index: std::collections::HashMap<u64, u32>,
-    /// (mesh, material, list number) to its place in `list`.
-    index: std::collections::HashMap<(u32, u32, u32), u32>,
+    set_index: std::collections::HashMap<u64, u32, super::far_cells::Fast>,
+    /// (mesh, material, list number) to its place in `list`. Looked up for
+    /// every model with an override on every frame, so with a fast hash.
+    index: std::collections::HashMap<(u32, u32, u32), u32, super::far_cells::Fast>,
 }
 
 impl Overrides {

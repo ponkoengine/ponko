@@ -114,7 +114,12 @@ const fn key(key: Key) -> Option<KeyboardShortcut> {
 switches! {
     "view.grid" "Grid" GRID_FOUR grid Some((Menu::View, 30)), key(Key::G);
     "view.snap" "Snap to Steps" MAGNET snap Some((Menu::View, 31)), key(Key::N);
-    "view.local" "Handles along Own Axes" GLOBE_SIMPLE own_axes Some((Menu::View, 32)), key(Key::X);
+    "view.guides" "Line Up with Others" ALIGN_LEFT guides Some((Menu::View, 32)), None;
+    "view.local" "Handles along Own Axes" GLOBE_SIMPLE own_axes Some((Menu::View, 33)), key(Key::X);
+    "view.own_points" "Each about Its Own Point" CIRCLES_THREE own_points Some((Menu::View, 34)), key(Key::Z);
+    "view.surface" "Stand on What Is Below" DOWNLOAD_SIMPLE surface Some((Menu::View, 35)), None;
+    "view.lean" "Lean with the Slope" ANGLE lean None, None;
+    "view.from_here" "Steps from Where It Stands" RULER from_here None, None;
     "view.names" "Names" TEXT_T names None, None;
     "view.sounds" "Sounds" SPEAKER_HIGH sounds None, None;
     "view.lights" "Reach of Lights" LIGHTBULB lights None, None;

@@ -10,6 +10,8 @@ use crate::entities;
 use crate::folders::Item;
 use crate::icons;
 use crate::palette::Palette;
+use crate::tools::arrange::{self as line_up, Line};
+use crate::view::Kind;
 
 inventory::submit! {
     Command::new("entity.add", "Add Entity…", icons::PLUS, |editor| editor.palette = Some(Palette::entities()))
@@ -111,6 +113,63 @@ inventory::submit! {
             l.selection.ids().iter().any(attached)
         })
     })
+}
+
+inventory::submit! {
+    Command::new("entity.drop", "Drop to the Ground", icons::ARROW_LINE_DOWN, |editor| {
+        if let Some(level) = editor.level_mut() {
+            line_up::drop(level);
+        }
+    })
+    .menu(Menu::Entity, 24)
+    .keys(Modifiers::NONE, Key::End)
+    .when(|editor| has_selection(editor) && editor.level().is_some_and(|l| l.camera.kind == Kind::Solid))
+}
+
+fn several(editor: &Editor, least: usize) -> bool {
+    let flat = |l: &&crate::level::Level| l.camera.kind == Kind::Flat;
+    editor.level().filter(flat).is_some_and(|l| l.selection.len() >= least)
+}
+
+/// What puts several 2D things in line with the one selected last.
+macro_rules! align {
+    ($($id:literal $name:literal $icon:ident $axis:literal $line:ident;)*) => {
+        $(inventory::submit! {
+            Command::new($id, $name, icons::$icon, |editor| {
+                if let Some(level) = editor.level_mut() {
+                    line_up::in_line(level, $name, |areas| line_up::align(areas, $axis, Line::$line), $axis);
+                }
+            })
+            .when(|editor| several(editor, 2))
+        })*
+    };
+}
+
+align! {
+    "arrange.left" "Align Left" ALIGN_LEFT 0 Start;
+    "arrange.center" "Align Centers" ALIGN_CENTER_HORIZONTAL 0 Middle;
+    "arrange.right" "Align Right" ALIGN_RIGHT 0 End;
+    "arrange.top" "Align Top" ALIGN_TOP 1 Start;
+    "arrange.middle" "Align Middles" ALIGN_CENTER_VERTICAL 1 Middle;
+    "arrange.bottom" "Align Bottom" ALIGN_BOTTOM 1 End;
+}
+
+macro_rules! distribute {
+    ($($id:literal $name:literal $icon:ident $axis:literal;)*) => {
+        $(inventory::submit! {
+            Command::new($id, $name, icons::$icon, |editor| {
+                if let Some(level) = editor.level_mut() {
+                    line_up::in_line(level, $name, |areas| line_up::distribute(areas, $axis), $axis);
+                }
+            })
+            .when(|editor| several(editor, 3))
+        })*
+    };
+}
+
+distribute! {
+    "arrange.gaps_x" "Equal Gaps Across" ARROWS_OUT_LINE_HORIZONTAL 0;
+    "arrange.gaps_y" "Equal Gaps Down" ARROWS_OUT_LINE_VERTICAL 1;
 }
 
 inventory::submit! {

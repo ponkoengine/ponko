@@ -1,7 +1,7 @@
 # Levels in multiplayer
 
 > **Maturity: [tested](maturity.md).** Game: none. Tests:
-> `tests/net_levels.rs`, over UDP on one machine. Platforms: Linux, macOS and
+> `tests/net_levels.rs` and `tests/net_saves.rs`, over UDP on one machine. Platforms: Linux, macOS and
 > Windows, headless (the workspace tests in the list of checks). Graphics: not
 > involved. Missing: a reference game and a run over a real network.
 
@@ -87,6 +87,51 @@ fn spawn_players(ctx: &mut Ctx) {
   a resource on the server, by player id: the load takes everything in the
   world away, characters included.
 - **In a game played alone** the same call is an ordinary load.
+
+## Go on from a save
+
+A campaign goes on where you stopped. The host saves and loads, with the same
+two calls as in a [game played alone](storage.md#save-slots):
+
+```rust
+fn checkpoints(ctx: &mut Ctx) {
+    if !ctx.net.is_server() {
+        return;
+    }
+    if ctx.input.key_pressed(Key::F5) {
+        ctx.save_world("campaign").expect("saved");
+    }
+    if ctx.input.key_pressed(Key::F9) {
+        ctx.load_world("campaign").expect("loaded");
+    }
+}
+# let _ = Game::new("Reef", 800, 600).sim_system(checkpoints);
+```
+
+The load takes everybody along: to the level the save was made in, with its
+shared doors and chests as they were, and with everything else that was
+replicated. No code marks anything again.
+
+- **Who may load.** Only the server: on a client `load_world` is an error. From
+  a menu, call `ctx.net.host(..)` or `ctx.net.play_offline()` first, then load.
+  A game that waits for a code from the lobby server loads once
+  `ctx.net.status()` is `Online`.
+- **Each player has the character they had.** Guests are known by their name,
+  so it works the next evening too, as long as they join under the same one.
+  The host's character is always the host's.
+- **Who isn't there** has a character that waits where it was saved. It is
+  switched off ([`Disabled`](hierarchy.md)): nobody sees it, and no system moves
+  it. It is there again when its player joins, and it stays in the next save
+  until then.
+- **Who has no character in the save** gets a `SpawnPlayer`, at the load or when
+  they join, and nobody else does. A character is a thing made for its player
+  (`Replicated::owned_by`) that doesn't [stay](replication.md#when-a-player-leaves).
+- **A house that stays** is there without its owner, and theirs when they join.
+- **Your own components** are saved if they are [reflected](reflection.md), as
+  in any save. `on_spawn` runs again for each thing, for the look it adds.
+
+If the level's file changed since the save, the load goes by the new one: what
+is shared in it and isn't in the save counts as gone.
 
 ## A loading screen
 

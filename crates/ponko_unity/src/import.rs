@@ -755,10 +755,13 @@ impl<'p> Importer<'p> {
                 }
             }
         } else if MODEL_FILES.contains(&ext.as_str()) {
-            let mesh = match self.model_file(guid) {
-                Ok(model) => model.mesh(mesh.file_id),
-                Err(e) => Err(e.clone()),
+            let (mesh, left_out) = match self.model_file(guid) {
+                Ok(model) => (model.mesh(mesh.file_id), model.left_out(mesh.file_id)),
+                Err(e) => (Err(e.clone()), Vec::new()),
             };
+            for what in left_out {
+                self.report.skip(what);
+            }
             match mesh {
                 Ok(m) => m,
                 Err(e) => {
@@ -908,19 +911,7 @@ impl<'p> Importer<'p> {
                     if self.animation_clips.is_empty() || mesh.blend_shapes.is_empty() {
                         return None;
                     }
-                    Some(crate::MeshSkin {
-                        nodes: vec![crate::SkinNode {
-                            name: "Root".into(),
-                            parent: None,
-                            matrix: Mat4::IDENTITY.to_cols_array(),
-                        }],
-                        root: Some(0),
-                        joints: vec![0],
-                        inverse_binds: vec![Mat4::IDENTITY.to_cols_array()],
-                        indices: vec![[0; 4]; mesh.positions.len()],
-                        weights: vec![[1., 0., 0., 0.]; mesh.positions.len()],
-                        ..Default::default()
-                    })
+                    Some(crate::MeshSkin::one_joint(mesh.positions.len()))
                 })
                 .map(|mut skin| {
                     let root = clip_root

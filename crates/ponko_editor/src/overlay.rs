@@ -108,11 +108,15 @@ pub fn word_button(ui: &mut Ui, text: &str, on: bool) -> Response {
     ui.add(button)
 }
 
+/// How wide the menus over the view are.
+const MENU: f32 = 220.0;
+
 /// A button that opens a menu.
 pub fn menu_button(ui: &mut Ui, text: &str, add: impl FnOnce(&mut Ui)) {
     let button = word_button(ui, &format!("{text} {}", icons::CARET_DOWN), false);
     egui::Popup::menu(&button).show(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
+        ui.set_max_width(MENU);
         add(ui);
     });
 }
@@ -151,6 +155,111 @@ fn show_menu(ui: &mut Ui, editor: &mut Editor, kind: Kind) {
         ui.separator();
         widgets::command_item(ui, editor, "view.show_all");
         widgets::command_item(ui, editor, "view.unlock_all");
+    });
+}
+
+/// How the move, turn and scale tools work, beside the tools.
+pub fn transform_bar(ui: &mut Ui, editor: &mut Editor) {
+    let options = editor.workspace.options;
+    let kind = editor.level().map_or(Kind::Flat, |level| level.camera.kind);
+    line(ui);
+    let axes = if options.own_axes { "Own" } else { "World" };
+    choice(
+        ui,
+        editor,
+        axes,
+        "view.local",
+        options.own_axes,
+        ["Along the World", "Along Own Axes"],
+    );
+    let points = if options.own_points { "Each" } else { "Middle" };
+    let ways = ["About the Middle of All", "Each about Its Own Point"];
+    choice(ui, editor, points, "view.own_points", options.own_points, ways);
+    line(ui);
+    widgets::command_button(ui, editor, "view.snap", options.snap);
+    let step = match (editor.tool, kind) {
+        ("rotate", _) => format!("{}°", options.angle),
+        ("scale", Kind::Solid) => format!("{}x", options.scale),
+        // In 2D the edges of the frame go in steps.
+        (_, Kind::Flat) => format!("{} px", options.step_2d),
+        (_, Kind::Solid) => format!("{} m", options.step_3d),
+    };
+    menu_button(ui, &step, |ui| steps_menu(ui, editor, kind));
+    if kind == Kind::Solid {
+        widgets::command_button(ui, editor, "view.surface", options.surface);
+    } else {
+        menu_button(ui, "Arrange", |ui| {
+            for id in ["arrange.left", "arrange.center", "arrange.right"] {
+                widgets::command_item(ui, editor, id);
+            }
+            ui.separator();
+            for id in ["arrange.top", "arrange.middle", "arrange.bottom"] {
+                widgets::command_item(ui, editor, id);
+            }
+            ui.separator();
+            for id in ["arrange.gaps_x", "arrange.gaps_y"] {
+                widgets::command_item(ui, editor, id);
+            }
+        });
+    }
+}
+
+/// A menu with the two sides of a switch, each by its name.
+fn choice(ui: &mut Ui, editor: &mut Editor, text: &str, id: &str, on: bool, names: [&str; 2]) {
+    let Some(command) = commands::find(id) else { return };
+    menu_button(ui, text, |ui| {
+        for (name, is) in names.into_iter().zip([false, true]) {
+            let icon = if is == on { icons::CHECK } else { "" };
+            // The shortcut goes to the other one.
+            let keys = command.keys.as_ref().filter(|_| is != on);
+            if widgets::menu_item(ui, icon, name, keys, true).clicked() && is != on {
+                editor.request(Request::Command(command.id));
+            }
+        }
+    });
+}
+
+/// How long a step is, and what it counts from.
+fn steps_menu(ui: &mut Ui, editor: &mut Editor, kind: Kind) {
+    // As wide as the rows of steps are.
+    ui.set_max_width(310.0);
+    let options = &mut editor.workspace.options;
+    match kind {
+        Kind::Flat => row(ui, "Move", &mut options.step_2d, &[1.0, 4.0, 8.0, 16.0, 32.0, 64.0], ""),
+        Kind::Solid => row(ui, "Move", &mut options.step_3d, &[0.1, 0.25, 0.5, 1.0, 2.0, 5.0], ""),
+    }
+    row(ui, "Turn", &mut options.angle, &[1.0, 5.0, 15.0, 30.0, 45.0, 90.0], "°");
+    row(ui, "Scale", &mut options.scale, &[0.01, 0.05, 0.1, 0.25, 0.5, 1.0], "");
+    ui.separator();
+    let options = editor.workspace.options;
+    switch(ui, editor, "view.from_here", options.from_here);
+    if kind == Kind::Solid {
+        switch(ui, editor, "view.surface", options.surface);
+        switch(ui, editor, "view.lean", options.lean);
+    } else {
+        switch(ui, editor, "view.guides", options.guides);
+    }
+}
+
+/// Steps to choose from, and a field for any other.
+fn row(ui: &mut Ui, name: &str, value: &mut f32, steps: &[f32], unit: &str) {
+    let t = theme(ui);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = space::XS;
+        let label = RichText::new(name).size(size::SMALL).color(t.text_faint);
+        ui.add_sized([42.0, space::ROW], egui::Label::new(label));
+        for step in steps {
+            let on = (*step - *value).abs() < 1e-6;
+            if word_button(ui, &format!("{step}{unit}"), on).clicked() {
+                *value = *step;
+            }
+        }
+        let field = egui::DragValue::new(value)
+            .speed(0.01)
+            .range(0.001..=10_000.0)
+            // As it is written in the row beside it: 15, not 15.00.
+            .custom_formatter(|n, _| ((n * 1000.0).round() / 1000.0).to_string());
+        ui.add_sized([52.0, space::ROW], field.suffix(unit));
     });
 }
 
