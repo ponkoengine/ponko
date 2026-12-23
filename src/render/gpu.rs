@@ -2701,7 +2701,6 @@ impl Renderer {
             three.set_frame_generation(generating);
             three.set_hdr_headroom(self.hdr.tonemap_headroom());
             three.set_background(clear.to_linear_wgpu());
-            let lut = lut;
             let input = super::gpu3d::Prepare3D { scene, lut, size };
             three.prepare(&self.device, &self.queue, &input);
         }

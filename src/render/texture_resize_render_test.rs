@@ -11,7 +11,7 @@ use crate::prelude::*;
 use crate::render::{MaterialDesc, MeshData, Model};
 use crate::sheet::SpriteSheet;
 use crate::tilemap::TileMap;
-use crate::ui::UiLayout;
+use crate::ui::{UiInput, UiLayout};
 
 const SIZE: (u32, u32) = (96, 32);
 const RED: [u8; 3] = [255, 0, 0];
@@ -36,6 +36,7 @@ fn colors<const N: usize>(ctx: &mut Ctx, at: [(u32, u32); N]) -> [[u8; 3]; N] {
     let shot = std::env::temp_dir().join(format!("ponko-resize-shot-{}.png", std::process::id()));
     crate::systems::draw_tilemaps(ctx);
     crate::systems::draw_sprites(ctx);
+    ctx.ui.frame(vec2(SIZE.0 as f32, SIZE.1 as f32), &UiInput::default());
     ctx.gfx.queue_screenshot(shot.clone(), 0, None);
     assert_eq!(ctx.render_frame(), crate::render::FrameStatus::Offscreen);
     let image = image::open(&shot).expect("the frame was captured").to_rgba8();
@@ -74,6 +75,7 @@ fn an_image_saved_at_another_size_shows_everywhere_it_is_drawn() {
     // The whole image in the UI, 24 pixels high whatever its size.
     let root = ctx.ui.root().layout(UiLayout::fill()).id();
     ctx.ui.image(root, texture).layout(UiLayout::fixed(8.0, 24.0));
+    ctx.ui.show_hud(root);
     // And on a 3D box that fills the right half, seen from the front.
     let mut look = MaterialDesc::color(Color::WHITE);
     look.unlit = true;
@@ -102,7 +104,8 @@ fn an_image_saved_at_another_size_shows_everywhere_it_is_drawn() {
         let mut found = Vec::new();
         for y in 0..SIZE.1 {
             let [c] = colors(ctx, [(75, y)]);
-            if c != BLACK && found.last() != Some(&c) {
+            // Where two cells meet, filtering mixes them.
+            if [RED, GREEN, BLUE].contains(&c) && found.last() != Some(&c) {
                 found.push(c);
             }
         }
