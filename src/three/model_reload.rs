@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 
-use super::{AnimationClip, AttachToJoint, Mesh, MeshSkin, SharedImage, Skeleton};
+use super::{AnimationClip, AttachToJoint, CharacterAnimator, Mesh, MeshSkin, SharedImage, Skeleton};
 use crate::assets::{self, Origin};
 use crate::ctx::Ctx;
 use crate::gfx::Graphics;
@@ -314,7 +314,11 @@ impl Ctx {
         let mut notes = None;
         if what.model {
             match self.gfx.reload_model(path)? {
-                Some(reloaded) => notes = Some(self.follow_skeleton(reloaded)),
+                Some(reloaded) => {
+                    notes = Some(self.follow_skeleton(reloaded));
+                    self.gfx.assets3d.characters.clear();
+                    self.world.query::<&mut CharacterAnimator>().for_each(|a| a.reload());
+                }
                 None => self.assets.watcher.forget_named(path, Asset::Model),
             }
         }

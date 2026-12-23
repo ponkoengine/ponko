@@ -5,8 +5,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use eframe::egui::{
-    self, Align2, Color32, CursorIcon, Event, Key, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Rect,
-    Response, RichText, Sense, Stroke, StrokeKind, Ui,
+    self, Align2, Color32, CornerRadius, CursorIcon, Event, Key, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2,
+    Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui,
 };
 use ponko::prelude::*;
 
@@ -16,7 +16,7 @@ use crate::level::{Level, Parts};
 use crate::log::Level as Weight;
 use crate::panels::files::DraggedFile;
 use crate::stage::{self, Look, Place, Stage, entity_for_asset};
-use crate::theme::{self, size, theme};
+use crate::theme::{self, size, space, theme};
 use crate::tools::{self, Tool, View, gizmo3d, pick};
 use crate::view::{Camera, Kind};
 use crate::{icons, marks, overlay};
@@ -200,8 +200,14 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     }
     missing(&view);
     marks::draw(&view);
-    use_tool(&mut view, editor, flying, active);
-    let listed = under_right_click(&mut view);
+    let picks = crate::fields::picking(view.ui.ctx());
+    let listed = if let Some(what) = &picks {
+        pick_for_field(&mut view, what);
+        None
+    } else {
+        use_tool(&mut view, editor, flying, active);
+        under_right_click(&mut view)
+    };
     padlock(&mut view);
     drop_file(&mut view, editor);
     if view.doc.has_changes() {
@@ -213,6 +219,28 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         level.listed = listed;
     }
     Some((response, rect))
+}
+
+/// Lets a click choose the entity a field of the inspector is to name.
+fn pick_for_field(view: &mut View, what: &str) {
+    let t = view.theme;
+    let hovered = view.pointer().and_then(|at| pick::under(view, at).first().copied());
+    *view.hover = hovered;
+    let banner = match hovered {
+        Some(id) => format!("{what}: {}", view.doc.label(id)),
+        None => format!("Click the entity for {what}, or press Escape"),
+    };
+    let galley = view.painter().layout_no_wrap(banner, theme::medium(size::BODY), t.text);
+    let place = view.rect.center_top() + egui::vec2(0.0, 58.0);
+    let rect = Align2::CENTER_CENTER.anchor_size(place, galley.size() + egui::vec2(24.0, 12.0));
+    let round = CornerRadius::same(space::ROUND);
+    let line = Stroke::new(1.0, t.accent);
+    view.painter().rect(rect, round, t.raised, line, StrokeKind::Inside);
+    view.painter().galley(rect.min + egui::vec2(12.0, 6.0), galley, t.text);
+    view.ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
+    if view.response.clicked() && hovered.is_some() {
+        crate::fields::picked(view.ui.ctx(), hovered);
+    }
 }
 
 /// Gives the tool the pointer, and Escape.

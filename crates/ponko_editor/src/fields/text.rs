@@ -1,23 +1,41 @@
 //! Words, and yes or no.
 
-use eframe::egui::{Align2, CornerRadius, Sense, Stroke, TextEdit, Ui, Vec2, pos2};
+use eframe::egui::{
+    self, Align2, CornerRadius, EventFilter, Key, Margin, Modifiers, Response, Sense, Stroke, TextEdit, Ui, Vec2, pos2,
+};
 use serde_json::json;
 
-use super::{FieldDef, fill};
-use crate::theme::{space, theme};
+use super::FieldDef;
+use crate::theme::{size, space, theme};
 
 inventory::submit! {
     FieldDef {
         priority: 0,
         fits: |field, value| field.kind() == "string" || (field.kind().is_empty() && value.is_string()),
-        tall: false,
-        show: |ui, _, value| {
+        own: false,
+        show: |ui, field, value| {
             let mut text = value.as_str().unwrap_or("").to_string();
-            let changed = fill(ui, TextEdit::singleline(&mut text).align(eframe::egui::Align2::LEFT_CENTER)).changed();
-            if changed {
+            // Return ends it, Shift and Return begin a new line; it grows
+            // with what is in it.
+            let edit = TextEdit::multiline(&mut text)
+                .desired_rows(1)
+                .desired_width(ui.available_width())
+                .margin(Margin::symmetric(8, 4))
+                .min_size(Vec2::new(0.0, space::ROW))
+                .return_key(egui::KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter))
+                .event_filter(KEYS);
+            let edit = ui.add(edit);
+            if edit.has_focus() && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
+                edit.surrender_focus();
+            }
+            if escaped(ui, &edit) {
+                field.env.cancel = true;
+                return false;
+            }
+            if edit.changed() {
                 *value = json!(text);
             }
-            changed
+            edit.changed()
         },
     }
 }
@@ -25,8 +43,8 @@ inventory::submit! {
 inventory::submit! {
     FieldDef {
         priority: 0,
-        fits: |field, value| field.kind() == "boolean" || value.is_boolean(),
-        tall: false,
+        fits: |field, value| field.kind() == "boolean" || (field.kind().is_empty() && value.is_boolean()),
+        own: false,
         show: |ui, _, value| {
             let mut on = value.as_bool().unwrap_or(false);
             let changed = switch(ui, &mut on);
@@ -38,41 +56,55 @@ inventory::submit! {
     }
 }
 
+/// The keys a text box keeps for itself: Escape takes back what was typed.
+pub const KEYS: EventFilter = EventFilter {
+    horizontal_arrows: true,
+    vertical_arrows: true,
+    escape: true,
+    tab: false,
+};
+
+/// Whether Escape was pressed in `edit`, which leaves it then.
+pub fn escaped(ui: &Ui, edit: &Response) -> bool {
+    let escape = edit.has_focus() && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
+    if escape {
+        edit.surrender_focus();
+    }
+    escape
+}
+
 /// A square to tick.
 pub fn switch(ui: &mut Ui, on: &mut bool) -> bool {
     let t = theme(ui);
-    let (rect, mut response) = ui.allocate_exact_size(Vec2::splat(space::ROW), Sense::click());
+    let (rect, mut response) = ui.allocate_exact_size(Vec2::new(18.0, space::ROW), Sense::click());
     if response.clicked() {
         *on = !*on;
         response.mark_changed();
     }
     let checked = *on;
-    let info = eframe::egui::WidgetInfo::selected(eframe::egui::Role::CheckBox, ui.is_enabled(), checked, "");
+    let info = egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), checked, "");
     response.widget_info(|| info.clone());
-    let tick = eframe::egui::Rect::from_center_size(pos2(rect.left() + 8.0, rect.center().y), Vec2::splat(16.0));
+    let tick = egui::Rect::from_center_size(pos2(rect.left() + 8.0, rect.center().y), Vec2::splat(16.0));
     let round = CornerRadius::same(4);
     let line = if response.hovered() || response.has_focus() {
         t.accent
     } else {
         t.active
     };
-    let (fill, line) = if checked { (t.accent, t.accent) } else { (t.field, line) };
-    ui.painter().rect(
-        tick,
-        round,
-        fill,
-        Stroke::new(1.0, line),
-        eframe::egui::StrokeKind::Inside,
-    );
+    let (fill, line) = if checked && !response.has_focus() {
+        (t.accent, t.accent)
+    } else if checked {
+        (t.accent, t.text)
+    } else {
+        (t.field, line)
+    };
+    ui.painter()
+        .rect(tick, round, fill, Stroke::new(1.0, line), egui::StrokeKind::Inside);
     if checked {
-        let font = crate::theme::regular(11.0);
-        ui.painter().text(
-            tick.center(),
-            Align2::CENTER_CENTER,
-            crate::icons::CHECK,
-            font,
-            t.on_accent,
-        );
+        let font = crate::theme::regular(size::SMALL - 0.5);
+        let icon = crate::icons::CHECK;
+        ui.painter()
+            .text(tick.center(), Align2::CENTER_CENTER, icon, font, t.on_accent);
     }
     response.changed()
 }

@@ -6,7 +6,7 @@
 > involved. The ground-layer recipe's shader is also drawn by a GPU test
 > (`src/render/terrain_height_render_test.rs`, skipped without a GPU).
 
-Clicking a 3D object, walking a character with a third-person camera, with 3D physics (`Game::physics3d`), and laying a layer on the terrain.
+Clicking a 3D object, walking a character with a third-person camera, with 3D physics (`Game::physics3d`), animating it, and laying a layer on the terrain.
 
 ## Click a 3D object
 
@@ -45,6 +45,27 @@ Walk relative to the camera, which follows from behind and comes in front of wal
 
 ```cpp
 {{#include ../../../examples/cpp/cookbook.cpp:walk_3d}}
+```
+
+</div>
+</div>
+
+## Animate a character
+
+`load_character` reads a glTF file with a skeleton and clips; after that, say every tick which clip to see. A clip played once lies over what loops, on the whole body or from one joint down, and gives way again ([A character and its clips](../3d.md#a-character-and-its-clips)).
+
+<div class="lang-pair">
+<div>
+
+```rust
+{{#include ../../../tests/cookbook_3d.rs:character}}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../../examples/cpp/cookbook.cpp:character}}
 ```
 
 </div>

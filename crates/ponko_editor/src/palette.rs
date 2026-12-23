@@ -5,13 +5,12 @@ use eframe::egui::{
     self, Align2, Color32, CornerRadius, Frame, Id, Key, Margin, Modifiers, Order, RichText, ScrollArea, Sense, Stroke,
     TextEdit, Ui, Vec2,
 };
-use serde_json::json;
 
-use crate::document::words;
+use crate::document;
 use crate::editor::{Editor, Request};
 use crate::theme::{self, size, space};
 use crate::view::Kind;
-use crate::{commands, entities, icons, level_view, panels, schema};
+use crate::{about, commands, entities, level_view, panels, schema};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Of {
@@ -88,6 +87,8 @@ struct Row {
     keys: String,
     run: Do,
     score: i32,
+    /// Its heading, in lists that have them.
+    group: &'static str,
 }
 
 fn rows(ctx: &egui::Context, editor: &Editor, palette: &Palette) -> Vec<Row> {
@@ -106,6 +107,7 @@ fn rows(ctx: &egui::Context, editor: &Editor, palette: &Palette) -> Vec<Row> {
                 keys,
                 run,
                 score,
+                group: "",
             });
         }
     };
@@ -172,25 +174,61 @@ fn rows(ctx: &egui::Context, editor: &Editor, palette: &Palette) -> Vec<Row> {
         }
     }
     if palette.of == Of::Components {
-        let has = |name: &str| {
-            let level = editor.level();
-            level.is_some_and(|l| l.selection.ids().iter().all(|&id| l.doc.component(id, name).is_some()))
-        };
-        let internal = |name: &str| schema::INTERNAL.contains(&name);
-        for component in editor.catalog.iter().filter(|c| !internal(&c.name) && !has(&c.name)) {
-            let (icon, color, about) = if component.from_game {
-                (icons::GAME_CONTROLLER, Some(t.accent), "This game")
-            } else {
-                (icons::PUZZLE_PIECE, None, "Engine")
-            };
-            let run = Do::AddComponent(component.name.clone());
-            add(icon, color, words(&component.name), about, String::new(), run);
-        }
+        rows = component_rows(editor, &palette.text, t.accent);
     }
     // Without a word typed, the lists keep the order they were made in.
     rows.sort_by_key(|row| std::cmp::Reverse(row.score));
-    if palette.of == Of::Components && palette.text.is_empty() {
-        rows.sort_by_key(|row| row.about != "This game");
+    rows
+}
+
+/// The components the selected entities don't all have, by group.
+fn component_rows(editor: &Editor, typed: &str, accent: Color32) -> Vec<Row> {
+    let Some(level) = editor.level() else { return Vec::new() };
+    let ids = level.selection.ids();
+    let has = |id: document::Id, name: &str| level.doc.component(id, name).is_some();
+    let flat = ids.iter().any(|&id| has(id, "Transform2D"));
+    let solid = ids.iter().any(|&id| has(id, "Transform3D"));
+    let mut rows = Vec::new();
+    for group in about::GROUPS {
+        for component in editor.catalog.iter() {
+            let name = &component.name;
+            let internal = schema::INTERNAL.contains(&name.as_str());
+            if internal || about::group(component) != group || ids.iter().all(|&id| has(id, name)) {
+                continue;
+            }
+            // What only does something in the other kind of level can be
+            // found by its name, but isn't in the way.
+            let fits = (!flat || about::fits(component, Kind::Flat)) && (!solid || about::fits(component, Kind::Solid));
+            let title = about::title(name);
+            let help = about::help(component);
+            let score = match typed.trim() {
+                "" => fits.then_some(0),
+                _ => score(typed, &title)
+                    .map(|score| score + 20)
+                    .or_else(|| score(typed, name))
+                    .or_else(|| {
+                        help.to_lowercase()
+                            .contains(&typed.trim().to_lowercase())
+                            .then_some(-20)
+                    })
+                    .map(|score| if fits { score } else { score - 200 }),
+            };
+            let Some(score) = score else { continue };
+            rows.push(Row {
+                icon: about::icon(name, component.from_game),
+                color: component.from_game.then_some(accent),
+                name: title,
+                about: if fits {
+                    help
+                } else {
+                    "Not for this kind of entity".into()
+                },
+                keys: String::new(),
+                run: Do::AddComponent(name.clone()),
+                score,
+                group,
+            });
+        }
     }
     rows
 }
@@ -319,7 +357,12 @@ pub fn ui(ctx: &egui::Context, editor: &mut Editor) {
             ScrollArea::vertical()
                 .max_height((window.height() * 0.6).min(430.0))
                 .show(ui, |ui| {
+                    let mut group = "";
                     for (i, row) in rows.iter().take(200).enumerate() {
+                        if palette.text.trim().is_empty() && row.group != group {
+                            group = row.group;
+                            heading(ui, group);
+                        }
                         let response = show_row(ui, row, i == palette.at);
                         if i == palette.at && palette.moved {
                             response.scroll_to_me(None);
@@ -344,6 +387,14 @@ pub fn ui(ctx: &egui::Context, editor: &mut Editor) {
     if let Some(run) = run {
         go(editor, run);
     }
+}
+
+fn heading(ui: &mut Ui, text: &str) {
+    let t = theme::theme(ui);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 26.0), Sense::hover());
+    let font = theme::medium(size::SMALL);
+    let at = egui::pos2(rect.left() + 10.0, rect.bottom() - 4.0);
+    ui.painter().text(at, Align2::LEFT_BOTTOM, text, font, t.text_faint);
 }
 
 fn show_row(ui: &mut Ui, row: &Row, on: bool) -> egui::Response {
@@ -376,13 +427,11 @@ fn show_row(ui: &mut Ui, row: &Row, on: bool) -> egui::Response {
         t.text,
     );
     let small = theme::regular(size::SMALL);
-    painter.text(
-        at(name.right() + 10.0),
-        Align2::LEFT_CENTER,
-        &row.about,
-        small.clone(),
-        t.text_faint,
-    );
+    let left = name.right() + 10.0;
+    let mut about = egui::text::LayoutJob::simple_singleline(row.about.clone(), small.clone(), t.text_faint);
+    about.wrap = egui::text::TextWrapping::truncate_at_width((rect.right() - 60.0 - left).max(0.0));
+    let about = painter.layout_job(about);
+    painter.galley(at(left) - Vec2::new(0.0, about.size().y / 2.0), about, t.text_faint);
     painter.text(
         at(rect.right() - 10.0),
         Align2::RIGHT_CENTER,
@@ -417,16 +466,7 @@ pub fn add_component(editor: &mut Editor, name: &str) {
     let (Some(level), catalog) = editor.level_and_catalog() else {
         return;
     };
-    let value = catalog.new_value(name);
-    let value = if value.is_null() { json!({}) } else { value };
-    let ids = level.selection.ids().to_vec();
-    level.doc.edit(format!("Add {}", words(name)), |tx| {
-        for id in ids {
-            if tx.doc().component(id, name).is_none() {
-                tx.set(id, name, value.clone());
-            }
-        }
-    });
+    entities::add_component(level, catalog, name);
 }
 
 #[cfg(test)]
