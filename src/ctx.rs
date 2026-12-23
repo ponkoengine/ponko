@@ -925,9 +925,20 @@ impl Ctx {
         self.time.set_sim_steps(steps);
     }
 
+    /// Tick `tick`'s systems have run: what input comes now is the next one's.
+    pub(crate) fn end_tick_input(&mut self, tick: u64) {
+        self.input.recording_tick_ends(tick);
+        self.input.end_tick();
+    }
+
     pub(crate) fn set_in_sim(&mut self, in_sim: bool) {
         self.time.set_in_sim(in_sim);
         self.debug.set_in_sim(in_sim);
+        self.input.set_reader(match in_sim {
+            false => crate::input::since::Reader::Frame,
+            true if self.net.is_resimulating() => crate::input::since::Reader::Again,
+            true => crate::input::since::Reader::Tick,
+        });
     }
 
     /// Random numbers for this system and tick: `ctx.random().of(entity)`

@@ -1853,11 +1853,11 @@
     "reason": "Internal invariant: self.hidden_target             .as_ref()             .map(|t| t.create_view(&wgpu::TextureViewDescriptor::default()))             .expect(\"made above\")",
     "site": "src/render/gpu.rs:384"
   },
-  "src/render/gpu.rs:4a653a39d4e529ae": {
+  "src/render/gpu.rs:56a258d23564f507": {
     "classification": "invariant",
-    "construction": "panic!(\"ponko: lost the GPU surface: {e}\")",
+    "construction": "panic!(\"ponko: lost the GPU surface: {why}\")",
     "reason": "The window surface recovery path already owns a valid window and GPU instance. Failure to recreate its lost surface remains a fatal renderer error.",
-    "site": "src/render/gpu.rs:1901"
+    "site": "src/render/gpu.rs:3669"
   },
   "src/render/gpu.rs:67b05819054d3a49": {
     "classification": "invariant",
