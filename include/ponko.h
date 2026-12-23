@@ -8095,6 +8095,20 @@ enum PonkoStatus ponko_ctx_replication_resend_stats(struct PonkoCtx *ctx,
 enum PonkoStatus ponko_ctx_replication_client_stats(struct PonkoCtx *ctx,
                                                     struct PonkoReplicationClientStats *out_stats);
 
+enum PonkoStatus ponko_ctx_replication_prefab(struct PonkoCtx *ctx, const char *path);
+
+enum PonkoStatus ponko_ctx_spawn_replicated(struct PonkoCtx *ctx,
+                                            const char *path,
+                                            struct PonkoVec2 at,
+                                            const struct PonkoReplicated *how,
+                                            uint64_t *out_entity);
+
+enum PonkoStatus ponko_ctx_spawn_replicated3d(struct PonkoCtx *ctx,
+                                              const char *path,
+                                              struct PonkoVec3 at,
+                                              const struct PonkoReplicated *how,
+                                              uint64_t *out_entity);
+
 enum PonkoStatus ponko_component_require(struct PonkoWorld *world,
                                          uint32_t component,
                                          uint32_t required,

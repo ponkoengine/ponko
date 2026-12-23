@@ -386,8 +386,7 @@ impl Ctx {
                 .map(drop)
                 .map_err(|e| crate::error::Error::new(crate::error::ErrorKind::NotFound, e));
         }
-        self.prefab_file(path)
-            .map(drop)
+        self.read_prefab_files(path)
             .map_err(|e| e.context(path).with_path(path))
     }
 

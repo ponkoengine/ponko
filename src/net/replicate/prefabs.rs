@@ -10,11 +10,14 @@ use crate::ctx::Ctx;
 use crate::error::{Error, ErrorKind};
 use crate::scene::{Placement, PrefabParts};
 
+/// What a game does with an entity that appeared.
+type Dress = Arc<dyn Fn(&mut Ctx, Entity) + Send + Sync>;
+
 /// What [`Replication::on_spawn`] runs.
 #[derive(Clone)]
 pub(super) struct Hook {
     has: fn(&World, Entity) -> bool,
-    run: Arc<dyn Fn(&mut Ctx, Entity) + Send + Sync>,
+    run: Dress,
 }
 
 #[cfg(feature = "3d")]
