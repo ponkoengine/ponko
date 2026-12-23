@@ -172,7 +172,6 @@ pub fn game() -> Game {
 pub fn setup(ctx: &mut Ctx, guards: usize) {
     ctx.assets.load_behavior_tree(&mut ctx.world, TREE);
     ctx.world.insert_resource(Tally::default());
-    ctx.world.reflect::<Guard>();
     ctx.world
         .spawn((Transform::at(intruder_path(0.0)), Intruder::default()));
     for i in 0..guards {

@@ -75,7 +75,6 @@ fn main() {
         .try_setup(|ctx| {
             let smoke = smoke::Smoke::new("web_editor_save");
             let crab = ctx.gfx.try_load_texture("crab.png")?;
-            ctx.world.reflect::<Palm>();
             let found = shipped(ctx);
             let mut fixture = Fixture {
                 smoke,

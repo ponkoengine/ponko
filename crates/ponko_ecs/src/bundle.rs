@@ -100,6 +100,12 @@ use crate::world::World;
 /// [`Requires`] for the rules, and [`World::require`] to add a
 /// requirement to a type you don't own.
 ///
+/// In a game (a crate that depends on `ponko`), a type without generics that
+/// also derives serde's `Serialize` and `Deserialize` is reflected by itself:
+/// it is in saves, prefabs and the inspector. Two options say otherwise:
+/// `#[component(name = "Door")]` gives it another name there than the
+/// type's, and `#[component(no_reflect)]` keeps it out.
+///
 /// The derive takes no other options; unknown ones are rejected:
 ///
 /// ```compile_fail
@@ -148,6 +154,13 @@ pub trait Component: Send + Sync + 'static {
     #[doc(hidden)]
     fn __snapshot_clone() -> Option<crate::snapshot::CloneFn> {
         None
+    }
+
+    /// What `#[derive(Component)]` tells the engine's reflection about this
+    /// type. Not part of the API.
+    #[doc(hidden)]
+    fn __described() -> crate::storage::Described {
+        crate::storage::Described::default()
     }
 }
 

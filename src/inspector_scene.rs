@@ -284,7 +284,7 @@ pub(super) fn label(ctx: &Ctx, e: Entity) -> String {
         .components_of(e)
         .map(|ids| {
             ids.iter()
-                .map(|&id| crate::reflect::short_name(ctx.world.component_info(id).name()))
+                .map(|&id| crate::reflect::name_of(&ctx.world, id))
                 .filter(|n| {
                     !matches!(
                         n.as_str(),

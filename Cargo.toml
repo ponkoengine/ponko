@@ -150,6 +150,10 @@ subtle = { version = "2.6.1", default-features = false }
 ponko_ecs = { path = "crates/ponko_ecs", version = "0.2.0", features = ["serde", "derive"] }
 # `#[derive(Replicate)]` (exported as `ponko::net::Replicate`).
 ponko_macros = { path = "crates/ponko_macros", version = "0.2.0" }
+# The list of components that reflect themselves (`src/reflect/derived.rs`),
+# made at link time: small, no dependencies of its own, and works on every
+# platform the engine ships for, browsers and static C libraries included.
+inventory = "0.3.27"
 half = { version = "2.7.1", optional = true }
 # The CPU's FFT for the water kit's waves from a spectrum (feature `3d`):
 # the most used Rust FFT, with NEON and SSE/AVX paths picked at run time;

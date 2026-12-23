@@ -521,11 +521,6 @@ impl Plugin for Rules {
             .sim_system(rules)
     }
     fn setup(&self, ctx: &mut Ctx) {
-        ctx.world.reflect::<Player>();
-        ctx.world.reflect::<Spark>();
-        ctx.world.reflect::<Drip>();
-        ctx.world.reflect::<Checkpoint>();
-        ctx.world.reflect::<Exit>();
         ctx.world.reflect_resource::<Run>();
         let art = load_art(ctx);
         ctx.world.insert_resource(art);

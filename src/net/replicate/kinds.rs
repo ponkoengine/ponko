@@ -94,6 +94,7 @@ impl<T: Replicate + Component> KindAccess for Typed<T> {
 /// Component on a client's copy of a remote entity: the received values of
 /// an interpolated kind, shown a little in the past.
 #[derive(Component)]
+#[component(no_reflect)]
 pub(crate) struct NetBuffer<T: Interpolate + Send + Sync + 'static> {
     pub(crate) buffer: SnapshotBuffer<T>,
 }
