@@ -24,6 +24,7 @@ use glam::Vec2;
 use ponko_ecs::{Component, Entity, With, World};
 
 mod character;
+pub(crate) mod level;
 mod one_way;
 mod query;
 mod state;
@@ -526,6 +527,8 @@ pub struct Physics {
     /// The game's table as of the last step.
     layers: CollisionLayers,
     gravity: Vec2,
+    /// Goes up whenever a fixed collider comes, goes or changes.
+    fixed_changes: u64,
     step: u64,
     /// From `set_paused`: the built-in step does nothing while set.
     paused: bool,
@@ -586,6 +589,7 @@ impl Physics {
             pushes: Vec::new(),
             layers: CollisionLayers::default(),
             gravity,
+            fixed_changes: 0,
             step: 0,
             paused: false,
             world_loads: 0,
@@ -860,6 +864,7 @@ impl Physics {
         character: bool,
         velocity: Velocity,
     ) {
+        self.fixed_changes += u64::from(rigid.kind == BodyKind::Fixed);
         let body = self.world.insert_body(body_of(t, rigid, velocity));
         let groups = self.layers.groups(shape.layer);
         let collider = collider_of(shape, groups, character, e);
@@ -885,6 +890,7 @@ impl Physics {
 
     /// Takes the body of a removed link out.
     fn drop_body(&mut self, link: &Link) {
+        self.fixed_changes += u64::from(link.rigid.kind == BodyKind::Fixed);
         if let Some(e) = self.entity_of(link.collider) {
             self.dropped.push((link.collider, e));
         }
@@ -1318,6 +1324,7 @@ fn sync_into(physics: &mut Physics, world: &mut World) {
             link.seen = step;
             if link.off {
                 link.off = false;
+                physics.fixed_changes += 1;
                 if let Some(body) = physics.world.bodies.get_mut(link.body) {
                     body.set_enabled(true);
                     body.wake_up(true);
@@ -1326,6 +1333,8 @@ fn sync_into(physics: &mut Physics, world: &mut World) {
             if link.rigid != *rigid || link.shape != *shape || link.character != character {
                 // Rare (a door that becomes dynamic, a resized collider).
                 // The body stays: it keeps its speed and what it touches.
+                let fixed = [link.rigid.kind, rigid.kind].contains(&BodyKind::Fixed);
+                physics.fixed_changes += u64::from(fixed);
                 if let Some(body) = physics.world.bodies.get_mut(link.body) {
                     set_body(body, *rigid);
                     if link.rigid.kind != rigid.kind {
@@ -1348,6 +1357,7 @@ fn sync_into(physics: &mut Physics, world: &mut World) {
                 && let Some(body) = physics.world.bodies.get_mut(link.body)
             {
                 body.set_position(rp::Pose::new(to_rp(t.position), t.rotation), true);
+                physics.fixed_changes += u64::from(link.rigid.kind == BodyKind::Fixed);
                 link.transform = *t;
             }
             if let Some(&v) = velocity
@@ -1370,6 +1380,7 @@ fn sync_into(physics: &mut Physics, world: &mut World) {
             link.seen = step;
             if !link.off {
                 link.off = true;
+                physics.fixed_changes += 1;
                 link.pushed = Vec2::ZERO;
                 link.prev = (link.transform.position, link.transform.rotation);
                 if let Some(body) = physics.world.bodies.get_mut(link.body) {

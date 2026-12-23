@@ -1853,6 +1853,8 @@ typedef struct PonkoBrain PonkoBrain;
 
 typedef struct PonkoCellStreamer PonkoCellStreamer;
 
+typedef struct PonkoClassObject PonkoClassObject;
+
 typedef struct PonkoClip PonkoClip;
 
 typedef struct PonkoCollisionMeshData PonkoCollisionMeshData;
@@ -2113,6 +2115,23 @@ typedef struct PonkoQueryOptions {
   uint64_t since;
 } PonkoQueryOptions;
 
+typedef void (*PonkoLevelClassFn)(struct PonkoCtx *ctx,
+                                  uint64_t entity,
+                                  const struct PonkoClassObject *object,
+                                  void *user);
+
+typedef struct PonkoColor {
+  float r;
+  float g;
+  float b;
+  float a;
+} PonkoColor;
+
+typedef struct PonkoTouchPair {
+  uint64_t a;
+  uint64_t b;
+} PonkoTouchPair;
+
 typedef struct PonkoConsoleArg {
   const char *name;
   uint32_t kind;
@@ -2178,13 +2197,6 @@ typedef struct PonkoTexture {
   uint32_t width;
   uint32_t height;
 } PonkoTexture;
-
-typedef struct PonkoColor {
-  float r;
-  float g;
-  float b;
-  float a;
-} PonkoColor;
 
 typedef struct PonkoGamepadExtras {
   bool light;
@@ -6192,6 +6204,45 @@ enum PonkoStatus ponko_query_with(struct PonkoWorld *world,
                                   PonkoQueryFn callback,
                                   void *user);
 
+enum PonkoStatus ponko_game_level_class(struct PonkoGame *game,
+                                        const char *class_,
+                                        PonkoLevelClassFn make,
+                                        void *user);
+
+enum PonkoStatus ponko_class_object_text(const struct PonkoClassObject *object,
+                                         const char *property,
+                                         char *buffer,
+                                         size_t capacity,
+                                         size_t *out_len);
+
+enum PonkoStatus ponko_class_object_f32(const struct PonkoClassObject *object,
+                                        const char *property,
+                                        float *out_value);
+
+enum PonkoStatus ponko_class_object_i64(const struct PonkoClassObject *object,
+                                        const char *property,
+                                        int64_t *out_value);
+
+enum PonkoStatus ponko_class_object_bool(const struct PonkoClassObject *object,
+                                         const char *property,
+                                         bool *out_value);
+
+enum PonkoStatus ponko_class_object_color(const struct PonkoClassObject *object,
+                                          const char *property,
+                                          struct PonkoColor *out_value);
+
+enum PonkoStatus ponko_ctx_touch_pairs(struct PonkoCtx *ctx,
+                                       uint32_t a,
+                                       uint32_t b,
+                                       const struct PonkoTouchPair **out_pairs,
+                                       size_t *out_count);
+
+enum PonkoStatus ponko_ctx_touched_by(struct PonkoCtx *ctx,
+                                      uint64_t entity,
+                                      uint32_t component,
+                                      const uint64_t **out_entities,
+                                      size_t *out_count);
+
 enum PonkoStatus ponko_game_developer_console(struct PonkoGame *game, bool on);
 
 enum PonkoStatus ponko_game_console_key(struct PonkoGame *game, uint32_t key);
@@ -6715,6 +6766,8 @@ enum PonkoStatus ponko_ctx_control_port(struct PonkoCtx *ctx, uint16_t *out_port
 enum PonkoStatus ponko_game_debug_toggle(struct PonkoGame *game, const char *toggle, bool on);
 
 enum PonkoStatus ponko_game_pixel_art(struct PonkoGame *game, uint32_t width, uint32_t height);
+
+enum PonkoStatus ponko_game_default_texture_filter(struct PonkoGame *game, bool nearest);
 
 enum PonkoStatus ponko_game_hot_reload(struct PonkoGame *game, bool on);
 

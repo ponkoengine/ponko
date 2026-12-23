@@ -18,6 +18,7 @@ use super::ClientStats;
 use super::fields::{Fields, Quantize, Replicate, quantize_in_place};
 use super::inputs::{PredictedKind, Unapplied};
 use super::kinds::{KindAccess, Raw, RawField, RawType, visit_raw};
+use super::walk::{Grounds, Level};
 use crate::net::{
     Interpolate, SnapshotConfig,
     parts::{Prediction, Reconciled, SnapshotBuffer},
@@ -161,7 +162,7 @@ impl PredictedKind<RawValue> for RawPredicted {
         self.kind
     }
 
-    fn server_step(&self, world: &mut World, e: Entity, input: &RawValue, scratch: &mut Vec<u32>) {
+    fn server_step(&self, world: &mut World, e: Entity, input: &RawValue, _: &Level<'_>, scratch: &mut Vec<u32>) {
         scratch.resize(self.words, 0);
         if world.raw_ref().get_dynamic(e, self.raw.id).is_none() {
             return;
@@ -171,7 +172,14 @@ impl PredictedKind<RawValue> for RawPredicted {
         self.store(world, e, &state);
     }
 
-    fn client_predict(&self, world: &mut World, e: Entity, input: &RawValue, seq: u16, scratch: &mut Vec<u32>) {
+    fn client_predict(
+        &self,
+        world: &mut World,
+        e: Entity,
+        (input, seq): (&RawValue, u16),
+        _: &Level<'_>,
+        scratch: &mut Vec<u32>,
+    ) {
         scratch.resize(self.words, 0);
         let Some(ps) = world.get_mut::<RawPredictions>(e).and_then(|p| p.get_mut(self.kind)) else {
             return;
@@ -192,6 +200,7 @@ impl PredictedKind<RawValue> for RawPredicted {
         ack: Option<u16>,
         epoch: u16,
         unsent: Unapplied<'_, RawValue>,
+        _: &mut Grounds,
         scratch: &mut Vec<u32>,
         stats: &mut ClientStats,
     ) -> Option<f32> {

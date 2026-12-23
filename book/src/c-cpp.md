@@ -758,6 +758,8 @@ binding arrives:
 | `LobbyClient::join_web` | [Lobbies, matchmaking and relays](lobby.md#the-client) | C and C++ lobby clients join over UDP, so a C or C++ web game has none |
 | `Signaling` | [Peer to peer over WebRTC](webrtc.md#with-any-signaling-channel) | C and C++ WebRTC endpoints are signaled through a lobby client (`ponko_net_messages_rtc_host`, `_rtc_join`) |
 | `Replication::on_spawn`, `server_only` | [Prefabs for everyone](replication.md#spawn-prefabs-for-everyone) | Not bound yet: put the look in the prefab's file, and what only the server needs on after spawning |
+| `Replication::predicted_in_level`, `Mover2D`, `Mover3D` | [Walls, slopes and moving platforms](replication.md#walls-slopes-and-moving-platforms) | Not bound yet: a predicted step written in C gets the state and the input, not the level |
+| `MovingPlatform` | [Moving platforms](physics.md#moving-platforms) | Not bound yet: put it in the level's file, or set the `Velocity` of a kinematic body |
 | `Replication::smooth_corrections`, `Corrected` | [Corrections](replication.md#corrections-that-do-not-jump) | Not bound yet: a component declared from C jumps to the server's value |
 | `RtcConfig::turn`, `RtcConfig::relay_only`, `RtcConfig::turn_servers` | [Peer to peer over WebRTC](webrtc.md#stun-turn-and-nats) | Not bound yet: C and C++ WebRTC endpoints take STUN servers only (`stun_urls`) |
 | `Lockstep::host_relay`, `Lockstep::join_relay`, `Lockstep::relay_lobby`, `NetMessages::host_relay`, `NetMessages::join_relay`, `NetMessages::relay_lobby` | [Lobbies, matchmaking and relays](lobby.md#game-sessions-through-the-relay) | Not bound yet; C and C++ games relay their own packets with `ponko_lobby_relay` |

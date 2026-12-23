@@ -37,6 +37,7 @@ mod files;
 pub use files::CollisionMeshOptions;
 pub(crate) use files::collect as collider_files;
 mod joints;
+pub(crate) mod level;
 pub use joints::{Joint3D, JointAxis3D, JointDrive3D, JointMotion3D};
 mod query;
 mod ragdoll;
@@ -700,6 +701,8 @@ pub struct Physics3D {
     /// The game's table as of the last step.
     layers: CollisionLayers,
     gravity: Vec3,
+    /// Goes up whenever a fixed collider comes, goes or changes.
+    fixed_changes: u64,
     step: u64,
     /// From `set_paused`: the built-in step does nothing while set.
     paused: bool,
@@ -850,6 +853,7 @@ impl Physics3D {
             dominance: false,
             layers: CollisionLayers::default(),
             gravity,
+            fixed_changes: 0,
             step: 0,
             paused: false,
             world_loads: 0,
@@ -1582,6 +1586,7 @@ impl Physics3D {
     /// `pose` is where, `t` the transform it has now.
     fn insert_link(&mut self, e: Entity, pose: Pose, kind: LinkKind, velocity: Velocity3D) {
         self.moving_dirty = true;
+        self.fixed_changes += u64::from(!kind.moves());
         let active = kind.moves() || self.streaming.is_none();
         let (body, collider) = match kind {
             LinkKind::Body(rigid, shape) => {
@@ -1662,6 +1667,7 @@ impl Physics3D {
     fn remove(&mut self, index: u32) {
         if let Some(link) = self.links.remove_index(index) {
             self.moving_dirty = true;
+            self.fixed_changes += u64::from(!link.kind.moves());
             self.dropped.push((link.collider, link.entity));
             self.world.remove_body(link.body);
         }
@@ -1703,6 +1709,7 @@ impl Physics3D {
         }
         self.links.at_mut(k).kind = kind;
         self.moving_dirty = true;
+        self.fixed_changes += u64::from(!(kind.moves() && link.kind.moves()));
         if kind.moves() && !link.active {
             // Streaming only leaves out what stands still.
             self.set_active(k, true);
@@ -1748,6 +1755,7 @@ impl Physics3D {
         if delta == Vec3::ZERO {
             return;
         }
+        self.fixed_changes += 1;
         let d = to_rp(delta);
         for (_, body) in self.world.bodies.iter_mut() {
             let mut pose = *body.position();
@@ -2368,6 +2376,7 @@ fn sync_one(
             LinkKind::Character(_) => Quat::IDENTITY,
         };
         body.set_position(pose_to_rp(link.curr.position, rotation), true);
+        physics.fixed_changes += u64::from(!kind.moves());
     }
     if let Some(v) = velocity
         && link.velocity != v
