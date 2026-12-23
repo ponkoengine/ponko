@@ -124,3 +124,4 @@ Ui::window                       ui-widgets.md     # same
 UiWindowLayout                   ui-widgets.md     # same
 Ui::color_picker                 ui-widgets.md     # not bound yet: C and C++ build a picker from sliders and a text field
 Ui::color_button                 ui-widgets.md     # same
+Ctx::project                     project.md        # not bound yet: the control endpoint's `capabilities` has the same

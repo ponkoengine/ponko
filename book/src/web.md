@@ -441,7 +441,7 @@ tells the compressed size). The asset pack comes next: the
 with its bytes as they arrive. Files listed in `assets/index.json` aren't
 counted. A page of your own can start from
 [`web/index.html`](../../web/index.html), which does both;
-[`web-page`](packaging.md#your-own-web-page) puts it in the package.
+[`web_page`](packaging.md#your-own-web-page) puts it in the package.
 
 Custom pages can subscribe using the `onPonkoStartup(callback)` export from
 the generated `game.js`. Register it after calling `init()` and handling

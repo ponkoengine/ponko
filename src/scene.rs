@@ -354,6 +354,9 @@ impl Ctx {
         }
         self.commands = self.world.commands();
         self.scene_loads += 1;
+        // The camera rigs cut to the hero of the new world, who may have the
+        // id of the old one.
+        self.world.remove_resource::<crate::camera::feed::FedTarget>();
         #[cfg(feature = "3d")]
         self.gltf_after_world_load(&save);
         // Characters are whole when this returns: the game hangs a sword in
@@ -730,11 +733,7 @@ fn compose(world: &mut ponko_ecs::World, part: Entity, parent: Entity) {
     if let Some(&p) = world.get::<T2>(parent)
         && let Some(t) = world.get_mut::<T2>(part)
     {
-        *t = T2 {
-            position: p.position + Vec2::from_angle(p.rotation).rotate(t.position * p.scale),
-            rotation: p.rotation + t.rotation,
-            scale: p.scale * t.scale,
-        };
+        *t = p.to_world(t);
     }
     #[cfg(feature = "3d")]
     if let Some(&p) = world.get::<crate::d3::Transform>(parent)
@@ -747,12 +746,7 @@ fn compose(world: &mut ponko_ecs::World, part: Entity, parent: Entity) {
 /// `t` relative to `r`: the inverse of [`compose`], exact unless a scale is
 /// zero, or non-uniform and rotated.
 fn relative2d(r: &crate::d2::Transform, t: &crate::d2::Transform) -> crate::d2::Transform {
-    let scale = Vec2::select(r.scale.cmpeq(Vec2::ZERO), Vec2::ONE, r.scale);
-    crate::d2::Transform {
-        position: Vec2::from_angle(-r.rotation).rotate(t.position - r.position) / scale,
-        rotation: t.rotation - r.rotation,
-        scale: t.scale / scale,
-    }
+    r.to_local(t)
 }
 
 /// [`relative2d`] in 3D.

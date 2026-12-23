@@ -1,0 +1,10 @@
+{
+  "format": "ponko-project",
+  "version": 1,
+  "title": "ponko-lobby",
+  "id": "dev.ponko.lobby",
+  "package": {
+    "assets": [],
+    "files": [{ "from": "../../LICENSE-MIT", "to": "LICENSE-MIT" }, { "from": "../../LICENSE-APACHE", "to": "LICENSE-APACHE" }, { "from": "../../NOTICE", "to": "NOTICE" }]
+  }
+}

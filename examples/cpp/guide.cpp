@@ -32,6 +32,17 @@ static void my_game() {
 }
 // ANCHOR_END: first_game_full
 
+static void swim(ponko::ctx&) {}
+
+// ANCHOR: project
+static void game_from_its_project() {
+    ponko::game::from_project()        // assets/project.json
+        .vsync(false)                  // code has the last word
+        .sim_system(swim)
+        .run();
+}
+// ANCHOR_END: project
+
 // ANCHOR: action_map
 static void action_map_snippet() {
     ponko::action_map bindings;
@@ -6206,6 +6217,7 @@ int main() {
     (void)&multiplayer;
     (void)&score_point;
     (void)&my_game;
+    (void)&game_from_its_project;
     (void)&controls;
     ponko::game("gpu buffers", 1, 1).run_headless(0, gpu_particles);
     ponko::game("handles", 1, 1).run_headless(0, stream_out);

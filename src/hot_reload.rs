@@ -94,6 +94,8 @@ pub(crate) enum Asset {
     CollisionMesh,
     /// A look file the level's look is based on.
     Look,
+    /// The project file (`Game::from_project`), or its file of keys.
+    Project,
     /// A mixer file (`Audio::load_mixer`), applied again whole.
     Mixer,
 }

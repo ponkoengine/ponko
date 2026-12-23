@@ -446,8 +446,8 @@ impl WaterGlint {
         let high = Vec4::new(power, peak, strength(self.strength), 0.0);
         let low = match self.low_sun {
             Some(low) => {
-                let below = if low.elevation.is_finite() {
-                    low.elevation.clamp(0.0, 90.0).to_radians()
+                let below = if low.elevation_degrees.is_finite() {
+                    low.elevation_degrees.clamp(0.0, 90.0).to_radians()
                 } else {
                     0.0
                 };
@@ -495,7 +495,7 @@ fn strength(v: f32) -> f32 {
 }
 
 /// How the sun's glint changes while the sun is low ([`WaterGlint::low_sun`]):
-/// from [`elevation`](Self::elevation) degrees above the horizon down to
+/// from [`elevation_degrees`](Self::elevation_degrees) above the horizon down to
 /// the horizon it eases from the glint's own strength and sharpness to
 /// these, smoothly, so a sunrise or a sunset lays a broad, soft shimmer
 /// over the water instead of a narrow, burning column. Above that
@@ -504,9 +504,9 @@ fn strength(v: f32) -> f32 {
 /// ```
 /// use ponko::water::{LowSunGlint, WaterGlint};
 /// // Below 20 degrees, ease to a third of the strength and an exponent of 60.
-/// let low = LowSunGlint::default().with_elevation(20.0).with_strength(0.33).with_sharpness(60.0);
+/// let low = LowSunGlint::default().with_elevation_degrees(20.0).with_strength(0.33).with_sharpness(60.0);
 /// let glint = WaterGlint::default().with_low_sun(low);
-/// assert_eq!(glint.low_sun.unwrap().elevation, 20.0);
+/// assert_eq!(glint.low_sun.unwrap().elevation_degrees, 20.0);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -515,7 +515,7 @@ pub struct LowSunGlint {
     /// The sun's elevation, in degrees above the horizon, below which the
     /// glint starts to change (held between 0 and 90; 0 or one that isn't
     /// finite: never). Default 15.
-    pub elevation: f32,
+    pub elevation_degrees: f32,
     /// The glint's strength with the sun on the horizon (as
     /// [`WaterGlint::strength`]). Default 0.6.
     pub strength: f32,
@@ -531,7 +531,7 @@ impl Default for LowSunGlint {
     /// light (0.6), spread out.
     fn default() -> Self {
         Self {
-            elevation: 15.0,
+            elevation_degrees: 15.0,
             strength: 0.6,
             sharpness: 60.0,
         }
@@ -539,10 +539,13 @@ impl Default for LowSunGlint {
 }
 
 impl LowSunGlint {
-    /// The same, starting below `elevation` degrees.
+    /// The same, starting at this many degrees above the horizon.
     #[must_use]
-    pub fn with_elevation(self, elevation: f32) -> Self {
-        Self { elevation, ..self }
+    pub fn with_elevation_degrees(self, degrees: f32) -> Self {
+        Self {
+            elevation_degrees: degrees,
+            ..self
+        }
     }
 
     /// The same, reaching `strength` at the horizon.
@@ -2659,14 +2662,21 @@ mod tests {
     #[test]
     fn odd_low_sun_values_are_held_to_what_the_shader_can_take() {
         let with = |low: LowSunGlint| WaterGlint::default().with_low_sun(low).inputs()[1];
-        assert_eq!(with(LowSunGlint::default().with_elevation(0.0)).z, 0.0, "0: never");
         assert_eq!(
-            with(LowSunGlint::default().with_elevation(f32::NAN)).z,
+            with(LowSunGlint::default().with_elevation_degrees(0.0)).z,
+            0.0,
+            "0: never"
+        );
+        assert_eq!(
+            with(LowSunGlint::default().with_elevation_degrees(f32::NAN)).z,
             0.0,
             "NaN: never"
         );
-        assert_eq!(with(LowSunGlint::default().with_elevation(-10.0)).z, 0.0);
-        assert_eq!(with(LowSunGlint::default().with_elevation(400.0)).z, 90f32.to_radians());
+        assert_eq!(with(LowSunGlint::default().with_elevation_degrees(-10.0)).z, 0.0);
+        assert_eq!(
+            with(LowSunGlint::default().with_elevation_degrees(400.0)).z,
+            90f32.to_radians()
+        );
         let low = with(LowSunGlint::default().with_strength(-1.0).with_sharpness(0.0));
         assert_eq!((low.x, low.y), (1.0, 0.0), "exponent at least 1, strength not negative");
         let low = with(

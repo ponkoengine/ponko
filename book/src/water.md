@@ -146,14 +146,14 @@ With one setting for the whole day, a glint that looks right at noon
 burns a tall, narrow column into the sea at sunrise and sunset: at a
 grazing angle the same tight highlight stretches towards the horizon.
 `WaterGlint::with_low_sun(LowSunGlint)` makes the glint follow the sun:
-below `elevation` degrees above the horizon it eases, smoothly, towards
+below `elevation_degrees` above the horizon it eases, smoothly, towards
 the low sun's `strength` and `sharpness`, reaching them with the sun on
 the horizon. Above that elevation the glint is exactly its own, so the
 setting changes nothing at midday. It is off by default.
 
 | `LowSunGlint` field | Default | What it does |
 |---|---|---|
-| `elevation` | `15.0` | the sun's height in degrees below which the glint starts to change (0: never) |
+| `elevation_degrees` | `15.0` | the sun's height in degrees below which the glint starts to change (0: never) |
 | `strength` | `0.6` | the glint's strength with the sun on the horizon |
 | `sharpness` | `60.0` | its sharpness there: about three times as wide as the default glint, and with the strength a seventeenth as bright at its peak |
 
@@ -169,7 +169,7 @@ glint (left) and `WaterGlint::default().with_low_sun(LowSunGlint::default())`
 # use ponko::prelude::*;
 # use ponko::water::{LowSunGlint, Water, WaterDesc, WaterGlint};
 # Game::new("sea", 320, 180).run_headless_with(0, |ctx| {
-let dusk = WaterGlint::default().with_low_sun(LowSunGlint::default().with_elevation(12.0));
+let dusk = WaterGlint::default().with_low_sun(LowSunGlint::default().with_elevation_degrees(12.0));
 let sea = Water::spawn_with_glint(ctx, WaterDesc::sea(0.0, vec2(-0.8, 0.5), 1.2), dusk);
 # assert_eq!(ctx.world.get::<Water>(sea).unwrap().glint(), dusk);
 # });

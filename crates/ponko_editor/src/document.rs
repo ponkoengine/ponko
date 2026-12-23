@@ -5,7 +5,10 @@
 //! kept as it is. The world the views draw is made from it (`stage.rs`).
 //!
 //! All changes go through [`Document::edit`], which makes one undo step of
-//! whatever happens inside.
+//! whatever happens inside, files that are written with it included.
+//!
+//! A prefab opened to be changed is a document too: its first entity is the
+//! one the others hang off.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -165,6 +168,40 @@ struct Step {
     entities: Vec<Touched>,
     order: Option<Change<Arc<Vec<Id>>>>,
     rest: Option<Change<Rest>>,
+    files: Vec<FileChange>,
+}
+
+/// A file of the project that a step writes, by its name in the assets
+/// folder; `None` where it isn't there.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FileChange {
+    pub name: String,
+    pub before: Option<Arc<str>>,
+    pub after: Option<Arc<str>>,
+}
+
+impl FileChange {
+    fn back(&self) -> Self {
+        Self {
+            name: self.name.clone(),
+            before: self.after.clone(),
+            after: self.before.clone(),
+        }
+    }
+}
+
+/// What a document's file is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Format {
+    #[default]
+    Level,
+    Prefab {
+        /// The entity the others belong to: written first.
+        root: Id,
+        /// Whether the file is written in the short way of one that is a
+        /// single entity.
+        short: bool,
+    },
 }
 
 /// What a level has beside its entities.
@@ -221,6 +258,7 @@ pub struct Given {
 /// An open level.
 #[derive(Debug, Default)]
 pub struct Document {
+    format: Format,
     entities: HashMap<Id, Arc<Entity>>,
     order: Arc<Vec<Id>>,
     rest: Rest,
@@ -240,6 +278,8 @@ pub struct Document {
     given: HashMap<String, Arc<Given>>,
     /// Entities changed since the stage last asked.
     dirty: HashSet<Id>,
+    /// Files the last steps want written, for [`take_files`](Self::take_files).
+    to_write: Vec<FileChange>,
     tree: std::cell::RefCell<Option<(u64, Arc<Tree>)>>,
 }
 
@@ -267,7 +307,39 @@ impl Document {
         doc
     }
 
-    /// Reads a level file (`ponko-world`).
+    /// A prefab of `entities`, the root first, under the ids they are to have.
+    pub fn new_prefab(entities: Vec<(Id, Entity)>) -> Self {
+        let mut doc = Self::new();
+        let order: Vec<Id> = entities.iter().map(|(id, _)| *id).collect();
+        doc.format = Format::Prefab {
+            root: order.first().copied().unwrap_or(0),
+            short: false,
+        };
+        doc.next_id = order.iter().max().map_or(0, |id| id + 1);
+        doc.dirty = order.iter().copied().collect();
+        doc.order = Arc::new(order);
+        doc.entities = entities
+            .into_iter()
+            .map(|(id, entity)| (id, Arc::new(entity)))
+            .collect();
+        doc
+    }
+
+    /// The entity a prefab's others belong to; `None` in a level.
+    pub fn root(&self) -> Option<Id> {
+        let Format::Prefab { root, .. } = self.format else {
+            return None;
+        };
+        // Once that is deleted, the next one takes its place.
+        let there = self.entities.contains_key(&root);
+        there.then_some(root).or_else(|| self.order.first().copied())
+    }
+
+    pub fn is_prefab(&self) -> bool {
+        self.format != Format::Level
+    }
+
+    /// Reads a level file (`ponko-world`) or a prefab (`ponko-prefab`).
     ///
     /// # Errors
     /// Says what is wrong with the file.
@@ -276,12 +348,21 @@ impl Document {
         let Value::Object(mut top) = value else {
             return Err("not a level: expected a JSON object".into());
         };
-        match top.remove("format").as_ref().and_then(Value::as_str) {
-            Some("ponko-world") => {}
-            Some("ponko-prefab") => return Err("a prefab, not a level; prefabs can't be opened yet".into()),
+        let prefab = match top.remove("format").as_ref().and_then(Value::as_str) {
+            Some("ponko-world") => false,
+            Some("ponko-prefab") => true,
             _ => return Err("not a level: it has no \"format\": \"ponko-world\"".into()),
-        }
+        };
+        let mut short = false;
         match top.remove("version").as_ref().and_then(Value::as_u64) {
+            Some(1) if prefab => {
+                // One entity, without a list around it.
+                let components = top.remove("components").unwrap_or_else(|| json!({}));
+                let entity = json!({ "entity": 1, "components": components });
+                top.insert("entities".into(), json!([entity]));
+                short = true;
+            }
+            Some(2) if prefab => {}
             Some(1) => {}
             Some(newer) => return Err(format!("saved by a newer engine (version {newer})")),
             None => return Err("it has no version".into()),
@@ -320,6 +401,10 @@ impl Document {
                 return Err(format!("entity {id} is there twice"));
             }
             order.push(id);
+        }
+        if prefab {
+            let root = *order.first().ok_or("it has no entities")?;
+            doc.format = Format::Prefab { root, short };
         }
         doc.next_id = order.iter().map(|id| (id & 0xffff_ffff) + 1).max().unwrap_or(0);
         doc.dirty = order.iter().copied().collect();
@@ -361,9 +446,20 @@ impl Document {
 
     /// The level as the file's text.
     pub fn text(&self) -> String {
-        let entities: Vec<Value> = self
-            .order
+        let mut top = self.rest.extra.clone();
+        let root = self.root();
+        if let (Format::Prefab { short: true, .. }, [only]) = (self.format, &**self.order)
+            && let Some(entity) = self.entities.get(only).filter(|e| e.extra.is_empty())
+        {
+            top.insert("format".into(), json!("ponko-prefab"));
+            top.insert("version".into(), json!(1));
+            top.insert("components".into(), Value::Object(entity.components.clone()));
+            return crate::json::write(&Value::Object(top));
+        }
+        let others = self.order.iter().filter(|id| Some(**id) != root);
+        let entities: Vec<Value> = root
             .iter()
+            .chain(others)
             .filter_map(|id| Some((id, self.entities.get(id)?)))
             .map(|(id, entity)| {
                 let mut entry = entity.extra.clone();
@@ -372,9 +468,13 @@ impl Document {
                 Value::Object(entry)
             })
             .collect();
-        let mut top = self.rest.extra.clone();
-        top.insert("format".into(), json!("ponko-world"));
-        top.insert("version".into(), json!(1));
+        let (format, version) = if root.is_some() {
+            ("ponko-prefab", 2)
+        } else {
+            ("ponko-world", 1)
+        };
+        top.insert("format".into(), json!(format));
+        top.insert("version".into(), json!(version));
         top.insert("entities".into(), Value::Array(entities));
         if !self.rest.resources.is_empty() {
             top.insert("resources".into(), Value::Object(self.rest.resources.clone()));
@@ -544,6 +644,7 @@ impl Document {
     /// same in both are left alone.
     pub fn replace(&mut self, label: impl Into<String>, other: Self) {
         self.next_id = self.next_id.max(other.next_id);
+        self.format = other.format;
         self.edit(label, |tx| {
             let gone: Vec<Id> = tx.doc.order.iter().copied().collect();
             for id in gone.into_iter().filter(|id| !other.entities.contains_key(id)) {
@@ -581,6 +682,7 @@ impl Document {
         let mut tx = Tx {
             order: self.order.clone(),
             rest: None,
+            files: Vec::new(),
             before: Vec::new(),
             seen: HashSet::new(),
             only_values: true,
@@ -590,6 +692,7 @@ impl Document {
         let Tx {
             order: order_before,
             rest: rest_before,
+            files,
             before,
             only_values,
             ..
@@ -617,9 +720,10 @@ impl Document {
         let rest = rest_before
             .filter(|before| *before != self.rest)
             .map(|before| (before, self.rest.clone()));
-        if entities.is_empty() && order.is_none() && rest.is_none() {
+        if entities.is_empty() && order.is_none() && rest.is_none() && files.is_empty() {
             return result;
         }
+        self.to_write.extend(files.iter().cloned());
         self.dirty.extend(entities.iter().map(|(id, ..)| *id));
         self.revision += 1;
         if !only_values || order.is_some() || rest.is_some() {
@@ -634,6 +738,7 @@ impl Document {
             entities,
             order,
             rest,
+            files,
         };
         // A step the file has must stay one to come back to.
         let joins = merge.is_some() && self.saved != Some(self.at());
@@ -757,9 +862,22 @@ impl Document {
         if let Some((before, after)) = &step.rest {
             self.rest = if forwards { after.clone() } else { before.clone() };
         }
+        if forwards {
+            self.to_write.extend(step.files.iter().cloned());
+        } else {
+            self.to_write.extend(step.files.iter().rev().map(FileChange::back));
+        }
         self.changed();
         let there = |(id, ..): &(Id, _, _)| self.entities.contains_key(id).then_some(*id);
         step.entities.iter().filter_map(there).collect()
+    }
+}
+
+impl Document {
+    /// The files that steps made, undone or done again since the last call
+    /// want written.
+    pub fn take_files(&mut self) -> Vec<FileChange> {
+        std::mem::take(&mut self.to_write)
     }
 }
 
@@ -859,6 +977,14 @@ impl Document {
             for (id, before, after) in &mut step.entities {
                 for at in [before, after].into_iter().flatten() {
                     entity(*id, at);
+                }
+            }
+        }
+        let way = [Way::Key("prefab".into())];
+        for step in self.undo.iter_mut().chain(&mut self.redo).chain(&mut self.set_aside) {
+            for file in &mut step.files {
+                if let Some(new) = change(None, &way, &file.name) {
+                    file.name = new;
                 }
             }
         }
@@ -966,6 +1092,12 @@ impl Step {
             let first = self.rest.take().map_or(before, |(first, _)| first);
             self.rest = Some((first, after));
         }
+        for file in later.files {
+            match self.files.iter_mut().find(|f| f.name == file.name) {
+                Some(first) => first.after = file.after,
+                None => self.files.push(file),
+            }
+        }
     }
 }
 
@@ -974,6 +1106,7 @@ pub struct Tx<'d> {
     doc: &'d mut Document,
     order: Arc<Vec<Id>>,
     rest: Option<Rest>,
+    files: Vec<FileChange>,
     before: Vec<(Id, Option<Arc<Entity>>)>,
     seen: HashSet<Id>,
     /// Nothing else changed so far; see [`Document::outline`].
@@ -1024,6 +1157,18 @@ impl Tx<'_> {
             _ => self.update(id, |e| {
                 e.components.insert(name.to_string(), value);
             }),
+        }
+    }
+
+    /// Has file `name` of the project written with this step, and put back
+    /// when it is undone.
+    pub fn write_file(&mut self, name: &str, before: Option<String>, after: Option<String>) {
+        if before != after {
+            self.files.push(FileChange {
+                name: name.to_string(),
+                before: before.map(Into::into),
+                after: after.map(Into::into),
+            });
         }
     }
 
@@ -1168,7 +1313,42 @@ mod tests {
         let mut again: Value = serde_json::from_str(&doc.text()).unwrap();
         assert_eq!(again, serde_json::from_str::<Value>(text).unwrap());
         assert_eq!(again["entities"][0]["components"]["Walker"]["speed"].take(), json!(2.5));
-        assert!(Document::parse(r#"{ "format": "ponko-prefab", "version": 1 }"#).is_err());
+        assert!(Document::parse(r#"{ "format": "ponko-prefab", "version": 2 }"#).is_err());
+    }
+
+    #[test]
+    fn a_prefab_comes_back_in_the_way_it_was_written_with_its_root_first() {
+        let short = json!({ "format": "ponko-prefab", "version": 1, "components": { "Crab": {} } });
+        let mut doc = Document::parse(&short.to_string()).unwrap();
+        let written = |doc: &Document| serde_json::from_str::<Value>(&doc.text()).unwrap();
+        assert_eq!(written(&doc), short);
+        let root = doc.root().unwrap();
+        let hat = doc.edit("Add", |tx| tx.spawn(sprite(1.0)));
+        doc.edit("Move up", |tx| tx.place(&[hat], Spot::Before(root)));
+        let long = written(&doc);
+        assert_eq!(
+            (&long["version"], &long["entities"][0]["entity"]),
+            (&json!(2), &json!(root))
+        );
+        doc.undo();
+        doc.undo();
+        assert_eq!(written(&doc), short);
+    }
+
+    #[test]
+    fn the_files_of_a_step_go_back_and_forth_with_it() {
+        let mut doc = Document::new();
+        let text = |t: &str| Some(t.to_string());
+        doc.edit("Make", |tx| tx.write_file("a.json", None, text("1")));
+        doc.edit("Give", |tx| tx.write_file("a.json", text("1"), text("2")));
+        doc.join_since(0);
+        doc.take_files();
+        doc.undo();
+        let back = doc.take_files();
+        assert_eq!(back.len(), 1);
+        assert_eq!((back[0].before.as_deref(), back[0].after.as_deref()), (Some("2"), None));
+        doc.redo();
+        assert_eq!(doc.take_files()[0].after.as_deref(), Some("2"));
     }
 
     #[test]

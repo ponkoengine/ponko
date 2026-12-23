@@ -169,18 +169,17 @@ pub fn strings(world: &World) -> &Strings {
     world.resource::<Strings>()
 }
 
-/// The name of the game's folder in the player's data folder, where
-/// `ctx.storage` keeps [`PROGRESS_FILE`] and the settings.
-pub const APP_ID: &str = "coin-dash";
+/// Title, window, the id of the saves folder and what `ponko package` ships are
+/// in `assets/coin_dash/project.json`.
+fn project() -> Game {
+    Game::from_project(ponko::project!("assets/coin_dash/project.json"))
+}
 
 /// The game without a window, ready for `run` or `run_headless`: the
 /// [`CoinDash`] plugin with progress and settings in the player's data
 /// folder (`PONKO_DATA_DIR` moves it, handy for tests and smoke runs).
 pub fn build() -> Game {
-    Game::new("Coin Dash", ARENA.x as u32, ARENA.y as u32)
-        .seed(SEED)
-        .app_id(APP_ID)
-        .plugin(CoinDash)
+    project().seed(SEED).plugin(CoinDash)
 }
 
 // ANCHOR: plugins

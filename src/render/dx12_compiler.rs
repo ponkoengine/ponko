@@ -11,7 +11,7 @@
 //! on Windows, so development builds and the tests find a DXC on almost
 //! every Windows machine that builds a game. The SDK's DLL is only loaded
 //! from where it is installed, never copied: packages carry their own
-//! (`ponko package`, `windows-dxc`).
+//! (`ponko package`, `"windows_dxc"`).
 //!
 //! - `WGPU_DX12_COMPILER` (`fxc`, `dxc`, `static-dxc`) still decides when set.
 //! - A `dxcompiler.dll` on the search path is left to wgpu, exactly as before.

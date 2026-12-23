@@ -275,3 +275,65 @@ fn one_camera_submits_only_the_tiles_it_sees() {
     game.frame(0.0);
     assert_eq!(game.ctx().perf.render_stats().sprites, 12);
 }
+
+/// A map of 8 x 1 letters with a green ground on every cell and one object
+/// layer over it with `attributes`, and what is on it.
+fn over_ground(attributes: &str, objects: &str) -> String {
+    format!(
+        r#"<map orientation="orthogonal" width="8" height="1" tilewidth="8" tileheight="8">
+        <tileset firstgid="1" name="t" tilewidth="8" tileheight="8" tilecount="2" columns="2">
+        <image source="tiles.png" width="16" height="8"/></tileset>
+        <objectgroup name="Below"/>
+        <layer name="Ground" width="8" height="1"><data encoding="csv">2,2,2,2,2,2,2,2</data></layer>
+        <objectgroup name="Things" {attributes}>{objects}</objectgroup></map>"#
+    )
+}
+
+#[test]
+fn placed_tiles_are_drawn_like_their_layer() {
+    let tile = r#"<object id="1" gid="1" x="8" y="8" width="8" height="8"/>"#;
+    let files = || MemorySource::new("maps").with("tiles.png", image(&["RG"]));
+    let hidden = files().with("map.tmx", over_ground(r#"visible="0""#, tile));
+    let shown = draw((8, 1), hidden, |ctx| {
+        ctx.spawn_level("map.tmx", Vec2::ZERO).unwrap();
+        let objects = ctx.world.query::<&ponko::tilemap::LevelObject>().iter().count();
+        assert_eq!(objects, 1, "its entity is there");
+    });
+    assert_picture(&shown, &["GGGGGGGG"]);
+
+    // In each half's middle 16 pixels from the world's origin, or 1016.
+    let far = files().with("map.tmx", over_ground(r#"parallaxx="0.5""#, tile));
+    let shown = draw((8, 1), far, |ctx| {
+        ctx.spawn_level("map.tmx", Vec2::ZERO).unwrap();
+        ctx.camera.rect = ponko::camera::Viewport::split(2, 0);
+        let mut second = ctx.camera;
+        second.rect = ponko::camera::Viewport::split(2, 1);
+        second.position.x = 32.0;
+        ctx.views2d.push(ponko::d2::View::new(second));
+    });
+    // Drawn 8 pixels further right for the first camera, 24 for the second.
+    assert_picture(&shown, &["GGRGRGGG"]);
+}
+
+#[test]
+fn prefab_objects_are_above_the_layers_below_theirs() {
+    let coin = r#"<object id="1" type="Coin" x="8" y="0" width="8" height="8"/>"#;
+    let prefab = r#"{"format": "ponko-prefab", "version": 2, "entities": [
+        {"entity": 1, "components": {"Transform2D": {}, "Sprite": {"texture": "coin.png"}}},
+        {"entity": 2, "components": {"Transform2D": {}, "Sprite": {"texture": "coin.png", "z": 0.1},
+            "Attached": {"to": 1, "offset": [16.0, 0.0], "rotation": 0.0}}}]}"#;
+    let files = MemorySource::new("maps")
+        .with("tiles.png", image(&["RG"]))
+        .with("coin.png", image(&["Y"]))
+        .with("coin.json", prefab)
+        .with("map.tmx", over_ground("", coin));
+    let shown = draw((8, 1), files, |ctx| {
+        let options = ponko::tilemap::LevelOptions::default()
+            .prefab("Coin", "coin.json")
+            .at_z(3.0);
+        ctx.spawn_level_with("map.tmx", Vec2::ZERO, options).unwrap();
+        // The shine to its place on the coin.
+        ctx.world.update_hierarchy();
+    });
+    assert_picture(&shown, &["GYGYGGGG"]);
+}
