@@ -1,5 +1,5 @@
 //! The `coin_dash` reference game's menus, played headlessly with frames
-//! (`Game::headless_frames`): the real input mapping (`read_input`), the
+//! (`Game::headless_frames`): the real input mapping, the
 //! retained-UI settings screen and the HUD all run, with no window or GPU.
 //! An input scenario presses keys and clicks the settings screen's buttons
 //! by name, and checks the UI tree at every step: title, settings, back to
@@ -59,8 +59,8 @@ fn coin_dash_menus_lead_into_play_and_back_with_the_ui_checked_at_each_step() {
     let mut scenario = InputScenario::new()
         // Title: the settings screen is not built yet.
         .expect(5, settings().exists(false));
-    // O opens the settings: read_input sees it in frame 10, the rules
-    // change the screen in tick 11, and the screen is pushed in frame 11.
+    // O opens the settings: the rules change the screen in tick 10, and the
+    // settings are up when the next tick starts.
     scenario = tap(scenario, 10, Key::O)
         .expect(11, settings().shown(true))
         .expect(

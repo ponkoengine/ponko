@@ -46,11 +46,11 @@ cargo test --test ember_hop --features physics       # 22 headless tests
 `main.rs` only opens the window. Everything else is in `game.rs`, as four
 plugins, so the tests can build the same game without a window:
 
-1. `Controls`: a frame system turns actions into an `Intent` resource (what
-   the player wants this tick).
+1. `Controls`: the actions by name, and the keys, buttons and on-screen
+   controls bound to them.
 2. `Rules`: one sim system, after the physics step, is the whole game. It
-   reads only the `Intent`, the world and the physics results, so a test can
-   write the `Intent` itself and get the same game on every run.
+   reads only the actions, the world and the physics results, so a test that
+   presses the same keys gets the same game on every run.
 3. `Presentation`: the glows, the fade between levels, the text (the camera
    is the engine's, see below).
    None of it changes the game.
@@ -63,12 +63,9 @@ The input side names actions once and binds keys and buttons to them (see
 {{#include ../../examples/ember_hop/game.rs:controls}}
 ```
 
-Presses are latched into the `Intent` by the frame system, and the rules use
-them up, so a press between two ticks is never lost:
-
-```rust
-{{#include ../../examples/ember_hop/game.rs:read_input}}
-```
+The rules read the actions where they need them. A press between two ticks is
+never lost, and no tick sees it twice, so nothing has to be copied or
+remembered on the way (see [Input](input.md)).
 
 The rules are a small state machine over the screens (title, playing, paused,
 dying, the fade between levels, the end), kept in the engine's
@@ -191,7 +188,7 @@ Vorbis loop streamed with `ctx.audio.load_stream`.
 ## Tests without a window
 
 `tests/ember_hop.rs` includes `game.rs` and plays it headless. Most tests
-write the `Intent` from a sim system that runs before the rules:
+press keys from a sim system that runs before the rules:
 
 ```rust
 {{#include ../../tests/ember_hop.rs:script}}

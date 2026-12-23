@@ -12,9 +12,9 @@ name = "{{project-name}}"            # the name players see
 assets = ["assets"]                  # shipped next to the program
 
 [dependencies]
-# The engine with its default features: a window, sound, gamepads and the
-# inspector. https://ponko.dev/guide/
-ponko = { version = "0.2" }
+# The engine with its default features (a window, sound, gamepads and the
+# inspector) plus 2D physics. https://ponko.dev/guide/
+ponko = { version = "0.2", features = ["physics"] }
 serde = { version = "1", features = ["derive"] }
 
 # Fast debug builds: your code with light optimization, the engine and the

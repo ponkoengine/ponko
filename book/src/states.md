@@ -92,9 +92,10 @@ changes right away:
 
 `Game::on_enter(state, work)` and `Game::on_exit(state, work)` run `&mut
 Ctx` functions when a state starts and ends: spawn the level when
-`Playing` starts, despawn the menu when `Title` ends. They run at the
-change, in registration order, with their commands applied after each
-one. Inside on-exit work the state is still the old one; inside on-enter
+`Playing` starts, save the run when it ends. They run at the change, in
+registration order, with their commands applied after each one. What a
+state spawned needs no on-exit work: [it goes with the
+state](#what-belongs-to-a-state). Inside on-exit work the state is still the old one; inside on-enter
 work it is the new one.
 
 - The first state's on-enter work runs at the start of the first tick.
@@ -107,6 +108,61 @@ work it is the new one.
   a tick, moves on at that tick's end.
   `Game::loading_state` makes a loading state that loads an [asset
   group](loading.md) and moves on once it is ready.
+
+## What belongs to a state
+
+A menu, a level, the enemies in it and the bullets they fired should all be
+gone when their state is. Put `DespawnOnExit(state)` on an entity, and it is
+despawned when the game leaves that state. `ctx.on_exit(state, work)` ends
+what isn't an entity, said right where it was started:
+
+<div class="lang-pair">
+<div>
+
+```rust
+{{#include ../../tests/states.rs:belongs}}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:states_belong}}
+```
+
+</div>
+</div>
+
+An entity takes everything that came with it: its [children](hierarchy.md)
+and theirs, and if it is the root of a [level](tiles.md), a
+[prefab](scenes.md) or a [glTF scene](3d.md), all of that, with the levels
+and prefabs inside. So mark the root only.
+
+| What | How it ends with its state |
+|---|---|
+| Entities, with their bodies, joints, lights and positional sounds | `DespawnOnExit(state)` |
+| A level, a prefab, a glTF scene | `DespawnOnExit(state)` on its root |
+| A sound played with `ctx.audio`, music | `ctx.on_exit(state, move \|ctx\| ctx.audio.stop(rain))`, `ctx.audio.stop_music(..)` |
+| A UI screen | [`state_screen`](#a-screen-for-a-state) |
+| Other UI nodes | `ctx.on_exit(state, move \|ctx\| { ctx.ui.remove(node); })` |
+| The textures, sounds and models of a level | [`free_group`](loading.md#freeing-a-level) |
+| Cooldowns and timers | they are values in components: they go with their entity |
+
+It all happens after the state's `on_exit` work, which still finds
+everything in place, and before the next state's `on_enter`:
+
+- **Push and pop.** A state pushed over another doesn't leave it, so the
+  level stays under the pause menu. A pop takes what belongs to the menu; a
+  set takes what belongs to every state on the stack.
+- **A restart** (setting the state it is in) takes what the last round left,
+  before `on_enter` starts the new one.
+- **Levels one after the other.** A state that carries data is one state per
+  value: `Playing { level: 1 }` is left for `Playing { level: 2 }`. For a
+  level inside a level (a house on the map), push a state for it, or make it
+  a child of the outer level.
+- **Saves** hold the mark with its entity, so it works on after a load.
+  `ctx.on_exit` work isn't saved, but it still runs when loading a save takes
+  the game to another state: the rain doesn't go on over the title screen.
 
 ## A stack: pause over play
 
@@ -292,11 +348,13 @@ class screen : std::uint32_t` casts to it): `ponko_game_state`,
 `ponko_game_add_system_in_state`, `ponko_game_add_system_in_stack`, and in
 systems `ponko_ctx_state`, `ponko_ctx_set_state`, `ponko_ctx_push_state`,
 `ponko_ctx_pop_state`, `ponko_ctx_state_in_stack` and
-`ponko_ctx_state_ticks`, and `ponko_game_state_screen`. The C++ wrapper
+`ponko_ctx_state_ticks`, and `ponko_game_state_screen`. What belongs to a
+state goes with `ponko_despawn_on_exit(world, entity, state)` and
+`ponko_ctx_on_exit(ctx, state, fn, user, free_user)`. The C++ wrapper
 has the same as `game::state`, `on_enter`, `on_exit`, `state_screen`,
 `add_in_state`, `add_in_stack` and
 `ctx::state<S>()`, `set_state`, `push_state`, `pop_state`,
-`in_state_stack`, `state_ticks`.
+`in_state_stack`, `state_ticks`, `on_exit` and `world.despawn_on_exit`.
 
 A condition of your own is a callback: `ponko_game_add_system_if` takes a
 `PonkoConditionFn` (`bool (*)(PonkoCtx*, void*)`) checked right before the

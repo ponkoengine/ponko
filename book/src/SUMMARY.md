@@ -61,6 +61,7 @@
 # 3D
 
 - [3D: meshes, materials and the sun](3d.md)
+- [Materials as files](materials.md)
 - [3D physics: bodies, terrain, characters and vehicles](physics3d.md)
 - [3D navigation meshes](navigation3d.md)
 - [Crowds: thousands of animated characters](crowds.md)
