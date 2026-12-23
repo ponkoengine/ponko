@@ -6748,6 +6748,8 @@ enum PonkoStatus ponko_flow_view(const struct PonkoFlowField *flow, struct Ponko
 
 struct PonkoGame *ponko_game_new(const char *title, uint32_t width, uint32_t height);
 
+struct PonkoGame *ponko_game_from_project(const char *file);
+
 void ponko_game_free(struct PonkoGame *game);
 
 enum PonkoStatus ponko_game_fixed_hz(struct PonkoGame *game, uint32_t hz);
@@ -8871,6 +8873,8 @@ enum PonkoStatus ponko_ctx_load_scene(struct PonkoCtx *ctx, const char *path);
 enum PonkoStatus ponko_ctx_load_scene_with(struct PonkoCtx *ctx,
                                            const char *path,
                                            float fade_seconds);
+
+enum PonkoStatus ponko_ctx_load_start_level(struct PonkoCtx *ctx);
 
 enum PonkoStatus ponko_ctx_show_look(struct PonkoCtx *ctx, const char *look, float fade_seconds);
 

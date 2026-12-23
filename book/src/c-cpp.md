@@ -768,6 +768,7 @@ binding arrives:
 | `Assets::browser_saves`, `Assets::revert_browser_save`, `Assets::browser_saves_persistent` | [Saving in a browser](editor.md#saving-in-a-browser) | A C or C++ web game keeps no files in a browser yet |
 | `SkeletonData::add_bone`, `SpineAtlas` | [2D skeletons](skeleton2d.md#from-c-and-c) | Skeletons come from files (Ponko's format or a Spine export and its atlas) through the assets; a memory source holds files kept in memory |
 | `Plugin::dependencies` | [Plugins for other crates](plugins.md#from-c-and-c) | C plugins (`ponko_game_plugin`) have no names or dependencies and are never duplicates |
+| `Ctx::project` | [The project file](project.md#code-has-the-last-word) | Not bound yet: a tool reads the same from the control endpoint's `capabilities` |
 
 System phases, system ids, setup callbacks and plugins are not on this
 list. They have C and C++ calls, described in
@@ -775,6 +776,7 @@ list. They have C and C++ calls, described in
 
 | Rust | C++ | C |
 |---|---|---|
+| `Game::from_project(project!())`, `ctx.load_start_level()` | `game::from_project()`, `ctx.load_start_level()` | `ponko_game_from_project`, `ponko_ctx_load_start_level` |
 | `Game::add(phase, f)` | `game::add(ponko::phase::..., f)` | `ponko_game_add_system` |
 | `Game::add_system(phase, f)` → `SystemId` | `game::add_system` → `ponko::system_id` | `ponko_game_add_system_id` |
 | `Game::remove(id)`, `Systems::DRAW_SPRITES` | `game::remove(id)`, `ponko::systems::draw_sprites` | `ponko_game_remove`, `PONKO_SYSTEM_DRAW_SPRITES` |

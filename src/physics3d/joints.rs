@@ -310,6 +310,11 @@ pub(super) fn sync(physics: &mut Physics3D, world: &mut World) {
         let (Some(a), Some(b)) = (physics.link(config.body_a), physics.link(config.body_b)) else {
             return;
         };
+        // A disabled body is out of the step, and what joins it with it: the
+        // solver takes a joint to hold a body that is simulated.
+        if a.off || b.off {
+            return;
+        }
         let (a, b) = (a.body, b.body);
         if a == b {
             return;

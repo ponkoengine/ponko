@@ -1,5 +1,11 @@
 # The look of a level
 
+> **Maturity: [tested](maturity.md).** Game: none. Tests:
+> `tests/level_looks.rs`. Platforms: Linux, macOS and
+> Windows, headless (the workspace tests in the list of checks). Graphics: not covered by an
+> image test of its own.
+> Missing: a reference game that uses it.
+
 The mood of a level is its light: noon on the beach, blue in the cave. A level
 keeps its own sun, sky, fog, weather, picture and start camera, and loading
 it shows them, without a line of code:
