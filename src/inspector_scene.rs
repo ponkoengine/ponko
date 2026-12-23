@@ -15,6 +15,7 @@ use ponko_ecs::Entity;
 use super::Panels;
 use crate::ctx::Ctx;
 use crate::editor::{self, AssetList};
+use crate::hierarchy::{Disabled, Hidden};
 use crate::reflect::WorldReflect;
 
 /// Where Ctrl+D puts a 3D copy, from the original (world units).
@@ -54,6 +55,8 @@ enum RowAction {
     Delete(Entity),
     NewChild(Entity),
     Detach(Entity),
+    /// Switches it (or the selection it is in) with this component.
+    Switch(Entity, &'static str, bool),
 }
 
 /// An entity dragged in the hierarchy, to be dropped on its new parent.
@@ -67,8 +70,12 @@ struct HierarchyDrag(Entity);
 /// drag-only area over the label, and egui gives a click to nothing where
 /// a drag-only widget lies on top of a click-only one, so no click on a
 /// row ever selected it.
-fn hierarchy_row(ui: &mut Ui, e: Entity, selected: bool, text: &str) -> egui::Response {
-    let row = ui.add(egui::Button::selectable(selected, text).sense(Sense::click_and_drag()));
+///
+/// `weak`: hidden or disabled, so drawn fainter.
+fn hierarchy_row(ui: &mut Ui, e: Entity, selected: bool, text: &str, weak: bool) -> egui::Response {
+    let shown = RichText::new(text);
+    let shown = if weak { shown.weak() } else { shown };
+    let row = ui.add(egui::Button::selectable(selected, shown).sense(Sense::click_and_drag()));
     if row.dragged() {
         egui::DragAndDrop::set_payload(ui.ctx(), HierarchyDrag(e));
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
@@ -296,6 +303,8 @@ pub(super) fn label(ctx: &Ctx, e: Entity) -> String {
                             | "PrefabInstance"
                             | "Children"
                             | "EntityName"
+                            | "Hidden"
+                            | "Disabled"
                     )
                 })
                 .take(3)
@@ -683,11 +692,37 @@ impl Panels {
                     {
                         text = format!("{text}  ({})", link.name().replace('_', " "));
                     }
+                    let hidden = ctx.world.get::<Hidden>(e).copied();
+                    let disabled = ctx.world.get::<Disabled>(e).copied();
+                    if disabled.is_some() {
+                        text.push_str("  (disabled)");
+                    } else if hidden.is_some() {
+                        text.push_str("  (hidden)");
+                    }
+                    let weak = hidden.is_some() || disabled.is_some();
                     let selected = selection.contains(&e);
                     let found = matches.contains(&e);
                     ui.horizontal(|ui| {
+                        let shown = !hidden.is_some_and(|h| h.itself);
+                        let eye = RichText::new("👁");
+                        let eye = if hidden.is_some() { eye.weak() } else { eye };
+                        if ui
+                            .add(egui::Button::new(eye).frame(false))
+                            .on_hover_text("Shown. Off: not drawn, with what hangs off it, but still simulated")
+                            .clicked()
+                        {
+                            action = Some(RowAction::Switch(e, "Hidden", shown));
+                        }
+                        let mut enabled = !disabled.is_some_and(|d| d.itself);
+                        if ui
+                            .checkbox(&mut enabled, "")
+                            .on_hover_text("Enabled. Off: out of the game with what hangs off it, until it is enabled")
+                            .changed()
+                        {
+                            action = Some(RowAction::Switch(e, "Disabled", !enabled));
+                        }
                         ui.add_space(indent);
-                        let row = hierarchy_row(ui, e, selected, &format!("{text}  #{}", e.to_bits()));
+                        let row = hierarchy_row(ui, e, selected, &format!("{text}  #{}", e.to_bits()), weak);
                         if found {
                             ui.painter().rect_stroke(
                                 row.rect,
@@ -726,6 +761,12 @@ impl Panels {
                             if n.parent.is_some() {
                                 pick(ui, "Detach", RowAction::Detach(e));
                             }
+                            let hide = !hidden.is_some_and(|h| h.itself);
+                            let text = if hide { "Hide" } else { "Show" };
+                            pick(ui, text, RowAction::Switch(e, "Hidden", hide));
+                            let disable = !disabled.is_some_and(|d| d.itself);
+                            let text = if disable { "Disable" } else { "Enable" };
+                            pick(ui, text, RowAction::Switch(e, "Disabled", disable));
                         });
                     });
                 }
@@ -836,6 +877,11 @@ impl Panels {
                 }
             }
             RowAction::Detach(e) => self.reparent(ctx, e, None),
+            RowAction::Switch(e, name, on) => {
+                let entities = self.dragged_with_selection(e);
+                let switched = ctx.edit(|ed, ctx| ed.switch(ctx, &entities, name, on));
+                self.report(switched);
+            }
         }
     }
 

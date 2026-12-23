@@ -7,6 +7,7 @@ use super::{LodGroup, LodShadow, Mesh, Model, ShadowMesh};
 use crate::streaming::ResidencyKind;
 use ponko_ecs::World;
 
+/// # Loading meshes within a budget
 impl crate::gfx::Graphics {
     /// The mesh in file `path`, loaded now if it isn't resident, under the
     /// [mesh budget](Self::set_residency_budget). Ask for it each tick or
@@ -184,15 +185,15 @@ impl crate::gfx::Graphics {
     fn shown_meshes(&mut self, world: &mut World) -> HashSet<u32> {
         let mut ids = std::mem::take(&mut self.residency.shown);
         ids.clear();
-        world.query::<&Model>().for_each(|m| {
+        world.query::<&Model>().include_disabled().for_each(|m| {
             ids.insert(m.mesh.id);
         });
-        world.query::<&ShadowMesh>().for_each(|s| {
+        world.query::<&ShadowMesh>().include_disabled().for_each(|s| {
             if let Some(m) = s.0 {
                 ids.insert(m.id);
             }
         });
-        world.query::<&LodGroup>().for_each(|g| {
+        world.query::<&LodGroup>().include_disabled().for_each(|g| {
             for level in &g.levels {
                 let casters = match &level.shadow {
                     LodShadow::Casters(c) => c.as_slice(),

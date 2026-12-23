@@ -7,15 +7,19 @@
 
 use bytemuck::{Pod, Zeroable};
 use glam::Vec2;
-use ponko_ecs::{Component, World};
+use ponko_ecs::{Component, Without, World};
 
 use crate::camera::Rect;
 use crate::color::Color;
 use crate::ecs::Transform2D;
 use crate::gfx::Graphics;
 use crate::handle::Handle as _;
+use crate::hierarchy::Hidden;
 use crate::texture::Texture;
 use crate::tilemap::TileMap;
+
+/// Lights and occluders of hidden entities do nothing.
+type Shown = Without<Hidden>;
 
 /// A light shining from its entity's [`d2::Transform`](crate::d2::Transform) position in every
 /// direction, out to `radius` world units. Rotation and scale are ignored.
@@ -411,6 +415,7 @@ pub(crate) struct Lighting2D {
     pub(crate) frame: LightFrame2D,
 }
 
+/// # 2D lighting
 impl Graphics {
     /// Sets the light every place gets before the 2D lights add theirs
     /// (sRGB, alpha ignored), or `None` (the default). A color here turns
@@ -580,9 +585,9 @@ impl LightFrame2D {
         self.edges.clear();
         self.shadowed.clear();
         self.free = 0;
-        let any = world.query::<(&Transform2D, &PointLight2D)>().count()
-            + world.query::<(&Transform2D, &SpotLight2D)>().count()
-            + world.query::<&DirectionalLight2D>().count();
+        let any = world.query::<(&Transform2D, &PointLight2D)>().filter::<Shown>().count()
+            + world.query::<(&Transform2D, &SpotLight2D)>().filter::<Shown>().count()
+            + world.query::<&DirectionalLight2D>().filter::<Shown>().count();
         self.on = any > 0 || ambient.is_some();
         if !self.on {
             return;
@@ -597,42 +602,49 @@ impl LightFrame2D {
                 lights.push(light)
             }
         };
-        world.query::<(&Transform2D, &PointLight2D)>().for_each(|(t, l)| {
-            if !(l.intensity > 0.0 && l.radius > 0.0 && circle_in_any(view, t.position, l.radius)) {
-                return;
-            }
-            let c = light_color(l.color, l.intensity * 0.5);
-            push(
-                LightInstance {
-                    place: [t.position.x, t.position.y, l.radius, l.height.max(0.0)],
-                    color: [c[0], c[1], c[2], l.falloff.max(0.0)],
-                    cone: [1.0, 0.0, -2.0, -1.0],
-                    toward: [0.0; 4],
-                },
-                l.shadows,
-            );
-        });
-        world.query::<(&Transform2D, &SpotLight2D)>().for_each(|(t, l)| {
-            if !(l.intensity > 0.0 && l.radius > 0.0 && l.angle > 0.0 && circle_in_any(view, t.position, l.radius)) {
-                return;
-            }
-            let c = light_color(l.color, l.intensity * 0.5);
-            let dir = Vec2::from_angle(t.rotation);
-            let outer = l.angle.min(std::f32::consts::PI);
-            let inner = outer * (1.0 - l.softness.clamp(0.0, 1.0));
-            // A hard edge still needs the inner cosine above the outer.
-            let (cos_outer, cos_inner) = (outer.cos(), inner.cos().max(outer.cos() + 1e-4));
-            push(
-                LightInstance {
-                    place: [t.position.x, t.position.y, l.radius, l.height.max(0.0)],
-                    color: [c[0], c[1], c[2], l.falloff.max(0.0)],
-                    cone: [dir.x, dir.y, cos_outer, cos_inner],
-                    toward: [0.0; 4],
-                },
-                l.shadows,
-            );
-        });
-        world.query::<&DirectionalLight2D>().for_each(|l| {
+        world
+            .query::<(&Transform2D, &PointLight2D)>()
+            .filter::<Shown>()
+            .for_each(|(t, l)| {
+                if !(l.intensity > 0.0 && l.radius > 0.0 && circle_in_any(view, t.position, l.radius)) {
+                    return;
+                }
+                let c = light_color(l.color, l.intensity * 0.5);
+                push(
+                    LightInstance {
+                        place: [t.position.x, t.position.y, l.radius, l.height.max(0.0)],
+                        color: [c[0], c[1], c[2], l.falloff.max(0.0)],
+                        cone: [1.0, 0.0, -2.0, -1.0],
+                        toward: [0.0; 4],
+                    },
+                    l.shadows,
+                );
+            });
+        world
+            .query::<(&Transform2D, &SpotLight2D)>()
+            .filter::<Shown>()
+            .for_each(|(t, l)| {
+                if !(l.intensity > 0.0 && l.radius > 0.0 && l.angle > 0.0 && circle_in_any(view, t.position, l.radius))
+                {
+                    return;
+                }
+                let c = light_color(l.color, l.intensity * 0.5);
+                let dir = Vec2::from_angle(t.rotation);
+                let outer = l.angle.min(std::f32::consts::PI);
+                let inner = outer * (1.0 - l.softness.clamp(0.0, 1.0));
+                // A hard edge still needs the inner cosine above the outer.
+                let (cos_outer, cos_inner) = (outer.cos(), inner.cos().max(outer.cos() + 1e-4));
+                push(
+                    LightInstance {
+                        place: [t.position.x, t.position.y, l.radius, l.height.max(0.0)],
+                        color: [c[0], c[1], c[2], l.falloff.max(0.0)],
+                        cone: [dir.x, dir.y, cos_outer, cos_inner],
+                        toward: [0.0; 4],
+                    },
+                    l.shadows,
+                );
+            });
+        world.query::<&DirectionalLight2D>().filter::<Shown>().for_each(|l| {
             let Some(dir) = l.direction.try_normalize() else {
                 return;
             };
@@ -664,36 +676,39 @@ impl LightFrame2D {
         let directional = self.shadowed.iter().any(|l| l.place[2] == 0.0);
         let (shadowed, views) = (&self.shadowed, &self.views);
         let edges = &mut self.edges;
-        world.query::<(&Transform2D, &Occluder2D)>().for_each(|(t, o)| {
-            let scale = t.scale;
-            let reach = o.reach * scale.abs().max_element();
-            let near = |l: &LightInstance| {
-                let at = Vec2::new(l.place[0], l.place[1]);
-                l.place[2] == 0.0 || at.distance(t.position) <= l.place[2] + reach
-            };
-            // Directional shadows reach the view from anywhere; others
-            // only from occluders within a shadowed light's reach.
-            let wanted = if directional {
-                shadowed.iter().any(near) || views.iter().any(|&v| circle_in(grow(v, ENDLESS), t.position, reach))
-            } else {
-                shadowed.iter().any(near)
-            };
-            if !wanted {
-                return;
-            }
-            let (sin, cos) = t.rotation.sin_cos();
-            let place = |p: Vec2| {
-                let p = p * scale;
-                t.position + Vec2::new(p.x * cos - p.y * sin, p.x * sin + p.y * cos)
-            };
-            // A mirror (one negative scale) turns the outside to the
-            // right: swap the ends back.
-            let mirrored = scale.x * scale.y < 0.0;
-            edges.extend(o.edges.iter().map(|&[a, b]| {
-                let (a, b) = (place(a), place(b));
-                if mirrored { [b, a] } else { [a, b] }
-            }));
-        });
+        world
+            .query::<(&Transform2D, &Occluder2D)>()
+            .filter::<Shown>()
+            .for_each(|(t, o)| {
+                let scale = t.scale;
+                let reach = o.reach * scale.abs().max_element();
+                let near = |l: &LightInstance| {
+                    let at = Vec2::new(l.place[0], l.place[1]);
+                    l.place[2] == 0.0 || at.distance(t.position) <= l.place[2] + reach
+                };
+                // Directional shadows reach the view from anywhere; others
+                // only from occluders within a shadowed light's reach.
+                let wanted = if directional {
+                    shadowed.iter().any(near) || views.iter().any(|&v| circle_in(grow(v, ENDLESS), t.position, reach))
+                } else {
+                    shadowed.iter().any(near)
+                };
+                if !wanted {
+                    return;
+                }
+                let (sin, cos) = t.rotation.sin_cos();
+                let place = |p: Vec2| {
+                    let p = p * scale;
+                    t.position + Vec2::new(p.x * cos - p.y * sin, p.x * sin + p.y * cos)
+                };
+                // A mirror (one negative scale) turns the outside to the
+                // right: swap the ends back.
+                let mirrored = scale.x * scale.y < 0.0;
+                edges.extend(o.edges.iter().map(|&[a, b]| {
+                    let (a, b) = (place(a), place(b));
+                    if mirrored { [b, a] } else { [a, b] }
+                }));
+            });
     }
 
     /// Each shadowed light's volumes, from the edges facing away from it.

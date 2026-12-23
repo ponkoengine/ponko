@@ -3,8 +3,13 @@ use super::collect::{frustum_planes, sphere_touches_box, sphere_visible};
 use super::shadow_atlas::{MIN_TILE, Tile, fit, floor_pow2, pack, round_pow2};
 use super::{Camera3D, Transform3D, linear};
 use crate::color::Color;
+use crate::hierarchy::Hidden;
 use glam::{Mat4, Vec3, Vec4};
-use ponko_ecs::{Component, Entity, World};
+use ponko_ecs::{Component, Entity, Without, World};
+
+/// The lights that shine: every pass over them uses it, so a light has the
+/// same number in each.
+type Shown = Without<Hidden>;
 
 /// Omnidirectional light at its entity's [`Transform3D::position`]. Scale is ignored.
 /// Intensity is linear radiant intensity; distance attenuation is inverse-square,
@@ -284,6 +289,7 @@ impl LightGrid {
         let proj = camera.view_proj() * view.inverse();
         for (t, p, physical) in world
             .query::<(&Transform3D, &PointLight3D, Option<&PhotometricLight>)>()
+            .filter::<Shown>()
             .iter()
         {
             let first = views.next().unwrap_or((-1, 0.0));
@@ -291,6 +297,7 @@ impl LightGrid {
         }
         for (t, s, physical) in world
             .query::<(&Transform3D, &SpotLight3D, Option<&PhotometricLight>)>()
+            .filter::<Shown>()
             .iter()
         {
             let first = views.next().unwrap_or((-1, 0.0));
@@ -446,6 +453,7 @@ impl LightGrid {
         };
         for (i, (light, t, p)) in world
             .query::<(Entity, &Transform3D, &PointLight3D)>()
+            .filter::<Shown>()
             .iter()
             .enumerate()
         {
@@ -455,7 +463,12 @@ impl LightGrid {
             }
         }
         let points = self.first_view.len();
-        for (i, (light, t, s)) in world.query::<(Entity, &Transform3D, &SpotLight3D)>().iter().enumerate() {
+        for (i, (light, t, s)) in world
+            .query::<(Entity, &Transform3D, &SpotLight3D)>()
+            .filter::<Shown>()
+            .iter()
+            .enumerate()
+        {
             self.first_view.push(-1);
             if budget > 0
                 && s.shadows
@@ -495,7 +508,12 @@ impl LightGrid {
         candidates.sort_unstable_by_key(|c| (c.spot, c.index));
         self.sides.clear();
         let mut next = candidates.iter().peekable();
-        for (i, (t, p)) in world.query::<(&Transform3D, &PointLight3D)>().iter().enumerate() {
+        for (i, (t, p)) in world
+            .query::<(&Transform3D, &PointLight3D)>()
+            .filter::<Shown>()
+            .iter()
+            .enumerate()
+        {
             if let Some(c) = next.next_if(|c| !c.spot && c.index == i as u32) {
                 self.first_view[i] = self.shadow_views.len() as i32;
                 self.faded[i] = c.faded;
@@ -505,7 +523,12 @@ impl LightGrid {
                 self.sides.extend([c.side; 6]);
             }
         }
-        for (i, (t, s)) in world.query::<(&Transform3D, &SpotLight3D)>().iter().enumerate() {
+        for (i, (t, s)) in world
+            .query::<(&Transform3D, &SpotLight3D)>()
+            .filter::<Shown>()
+            .iter()
+            .enumerate()
+        {
             if let Some(c) = next.next_if(|c| c.spot && c.index == i as u32) {
                 self.first_view[points + i] = self.shadow_views.len() as i32;
                 self.faded[points + i] = c.faded;

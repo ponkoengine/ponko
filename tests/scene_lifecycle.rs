@@ -20,7 +20,7 @@ use ponko::d3::{NavAgent as NavAgent3D, NavMesh as NavMesh3D};
 #[cfg(feature = "navmesh")]
 use ponko::nav::{NavBakeSettings, NavSource};
 #[allow(unused_imports)]
-use ponko::net::{Desync, Net, NetState};
+use ponko::net::{Desync, Lockstep, LockstepState};
 use ponko::prelude::*;
 #[allow(unused_imports)]
 #[cfg(feature = "3d")]
@@ -498,26 +498,26 @@ fn loads_in_setup_and_simulation_systems_run_on_every_lockstep_peer() {
         ctx.world.spawn((Tag(7),));
         ctx.save_scene(file.0).unwrap();
     });
-    let runs: Vec<_> = Net::loopback(2)
+    let runs: Vec<_> = Lockstep::loopback(2)
         .into_iter()
         .map(|net| {
             std::thread::spawn(move || {
                 let mut world = Game::new("t", 1, 1)
                     .lockstep(net.checksum_every(5))
                     .sim_system(|ctx: &mut Ctx| {
-                        ctx.net.set_input(&Step(ctx.time.sim_tick() as u32));
+                        ctx.net.lockstep.set_input(&Step(ctx.time.sim_tick() as u32));
                         if ctx.time.sim_tick() == 10 {
                             assert_eq!(ctx.world.query::<&Tag>().iter().next().unwrap().0, 1);
                             ctx.load_scene(unique("test-lifecycle-lockstep.json")).unwrap();
                         }
                         if ctx.time.sim_tick() == 29 {
-                            let desync = ctx.net.desync().cloned();
+                            let desync = ctx.net.lockstep.desync().cloned();
                             ctx.world.insert_resource(Some(desync));
                         }
                     })
                     .run_headless_with(30, |ctx| {
                         ctx.world.reflect::<Tag>();
-                        assert_eq!(ctx.net.state(), NetState::Connecting);
+                        assert_eq!(ctx.net.lockstep.state(), LockstepState::Connecting);
                         // Setup runs on every peer before the first tick.
                         ctx.load_scene(unique("test-lifecycle-lockstep.json")).unwrap();
                         ctx.world.query::<&mut Tag>().for_each(|t| t.0 = 1);

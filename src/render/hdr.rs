@@ -374,6 +374,7 @@ pub(crate) fn expand_highlights(c: [f32; 3], headroom: f32) -> [f32; 3] {
     c.map(|x| x * expanded / m)
 }
 
+/// # Screen and quality settings: HDR
 impl Graphics {
     /// The HDR output settings ([`HdrOutput`]): what
     /// [`Game::hdr_output`](crate::game::Game::hdr_output) or

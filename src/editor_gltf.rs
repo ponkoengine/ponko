@@ -19,6 +19,7 @@ pub(crate) fn scene_of(ctx: &mut Ctx, e: Entity) -> Option<Entity> {
     ctx.world.get::<crate::d3::GltfNode>(e)?;
     ctx.world
         .query::<(Entity, &GltfRoot)>()
+        .include_disabled()
         .iter()
         .find(|(_, r)| r.entities().any(|(_, n)| n == e))
         .map(|(root, _)| root)

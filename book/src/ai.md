@@ -378,7 +378,7 @@ Thinking reads only blackboards and signals, counts time in ticks
 (`wait`, `cooldown`) and draws random numbers from the game's seed, and
 each brain thinks on its own, so the same seed and inputs give the same
 choices on any machine and any number of cores: safe for
-[lockstep](networking.md) and replays.
+[lockstep](lockstep.md) and replays.
 
 ## Saves
 

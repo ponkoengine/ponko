@@ -114,6 +114,10 @@ selected), or onto the *drop here to detach* line to make it follow
 nothing; it stays where it is either way, and loops are refused.
 Double-click a row or press F2 to rename it (an `EntityName` component);
 right-click it to rename, duplicate, add a child, detach or delete it.
+The eye in front of a row hides the entity and the checkbox disables it,
+each with what hangs off it (see [Hidden and
+disabled](hierarchy.md#hidden-and-disabled)); a click in the view doesn't
+pick what isn't drawn.
 In 3D the link is an `Attached3D`, in 2D an `Attached`.
 
 **Assets** lists what is in `assets/`: glTF meshes (`.glb`, `.gltf`),

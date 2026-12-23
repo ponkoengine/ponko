@@ -222,57 +222,63 @@ impl StripFrame {
         self.vertices.clear();
         self.runs.clear();
         let (vertices, runs, points) = (&mut self.vertices, &mut self.runs, &mut self.points);
-        world.query::<(&Trail3D, &Transform3D)>().for_each(|(t, at)| {
-            points.clear();
-            let n = t.points.len();
-            if n == 0 {
-                return;
-            }
-            let lifetime = t.lifetime.max(1e-4);
-            // The newest end follows the entity even between kept points.
-            let head = at.position - origin;
-            let mut add = |p: Vec3, age: f32| {
-                let a = (age / lifetime).clamp(0.0, 1.0);
-                points.push((p, t.width.sample(a), super::linear(t.color.sample(a)), a));
-            };
-            if t.emitting && t.points.back().is_some_and(|p| p.0 != at.position) {
-                add(head, 0.0);
-            }
-            for &(p, age) in t.points.iter().rev() {
-                add(p - origin, age);
-            }
-            build(vertices, runs, points, camera, t.texture, t.blend);
-        });
-        world.query::<(&Line3D, &Transform3D)>().for_each(|(l, at)| {
-            points.clear();
-            if l.points.len() < 2 {
-                return;
-            }
-            let matrix = super::collect::transform_from(at, origin).matrix();
-            let width = l.width * at.scale.abs().max_element();
-            let color = super::linear(l.color);
-            let total: f32 = l
-                .points
-                .windows(2)
-                .map(|w| matrix.transform_vector3(w[1] - w[0]).length())
-                .sum();
-            let mut along = 0.0;
-            let mut last = None;
-            for &p in &l.points {
-                let p = matrix.transform_point3(p);
-                if let Some(q) = last {
-                    along += p.distance(q);
+        world
+            .query::<(&Trail3D, &Transform3D)>()
+            .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
+            .for_each(|(t, at)| {
+                points.clear();
+                let n = t.points.len();
+                if n == 0 {
+                    return;
                 }
-                last = Some(p);
-                let u = if l.texture_length > 0.0 {
-                    along / l.texture_length
-                } else {
-                    along / total.max(1e-6)
+                let lifetime = t.lifetime.max(1e-4);
+                // The newest end follows the entity even between kept points.
+                let head = at.position - origin;
+                let mut add = |p: Vec3, age: f32| {
+                    let a = (age / lifetime).clamp(0.0, 1.0);
+                    points.push((p, t.width.sample(a), super::linear(t.color.sample(a)), a));
                 };
-                points.push((p, width, color, u));
-            }
-            build(vertices, runs, points, camera, l.texture, l.blend);
-        });
+                if t.emitting && t.points.back().is_some_and(|p| p.0 != at.position) {
+                    add(head, 0.0);
+                }
+                for &(p, age) in t.points.iter().rev() {
+                    add(p - origin, age);
+                }
+                build(vertices, runs, points, camera, t.texture, t.blend);
+            });
+        world
+            .query::<(&Line3D, &Transform3D)>()
+            .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
+            .for_each(|(l, at)| {
+                points.clear();
+                if l.points.len() < 2 {
+                    return;
+                }
+                let matrix = super::collect::transform_from(at, origin).matrix();
+                let width = l.width * at.scale.abs().max_element();
+                let color = super::linear(l.color);
+                let total: f32 = l
+                    .points
+                    .windows(2)
+                    .map(|w| matrix.transform_vector3(w[1] - w[0]).length())
+                    .sum();
+                let mut along = 0.0;
+                let mut last = None;
+                for &p in &l.points {
+                    let p = matrix.transform_point3(p);
+                    if let Some(q) = last {
+                        along += p.distance(q);
+                    }
+                    last = Some(p);
+                    let u = if l.texture_length > 0.0 {
+                        along / l.texture_length
+                    } else {
+                        along / total.max(1e-6)
+                    };
+                    points.push((p, width, color, u));
+                }
+                build(vertices, runs, points, camera, l.texture, l.blend);
+            });
         runs.sort_unstable_by(|a, b| b.depth.total_cmp(&a.depth));
     }
 }

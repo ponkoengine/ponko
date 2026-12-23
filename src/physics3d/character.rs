@@ -121,6 +121,9 @@ impl Capsule {
         rp::ColliderBuilder::new(rp::SharedShape::new(self.shape()))
             .translation(rp::Vector::new(0.0, self.center(), 0.0))
             .collision_groups(self.groups.to_rp())
+            // Two characters that bump into each other are reported. Not
+            // the ground and walls: they would be, on every landing.
+            .active_collision_types(rp::ActiveCollisionTypes::default() | rp::ActiveCollisionTypes::KINEMATIC_KINEMATIC)
             .active_events(rp::ActiveEvents::COLLISION_EVENTS)
             .user_data(u128::from(e.to_bits()))
             .build()
@@ -288,7 +291,7 @@ impl Physics3D {
     /// physics step moves a [`Character3D`], and nothing else: for client
     /// prediction, which runs the same step for its own character ahead of
     /// the server, and replays it for the inputs the server hasn't confirmed
-    /// when a correction arrives (see [`net::Prediction`](crate::net::Prediction)).
+    /// when a correction arrives (see [`net::parts::Prediction`](crate::net::parts::Prediction)).
     ///
     /// From the same feet, character and world, the result is the one the
     /// step would give, bit for bit: it updates `character.velocity` and

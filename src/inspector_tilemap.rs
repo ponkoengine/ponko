@@ -285,6 +285,7 @@ impl Panels {
     fn tile_level(ctx: &mut Ctx, path: &str) -> Option<Vec2> {
         ctx.world
             .query::<(&crate::d2::Transform, &LevelRoot)>()
+            .include_disabled()
             .iter()
             .find(|(_, r)| r.path == path)
             .map(|(t, _)| t.position)

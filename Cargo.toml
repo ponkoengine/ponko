@@ -279,7 +279,7 @@ rav1d = { package = "re_rav1d", version = "0.1.3", optional = true, default-feat
 # built for wasm32-unknown-unknown, so a web build of the feature reads
 # every other compressed texture and reports UASTC files as unsupported.
 basis-universal = { version = "0.3.1", optional = true }
-# Browser players over WebSocket (`Net::accept_web`, `NetMessages::accept_web`,
+# Browser players over WebSocket (`Lockstep::accept_web`, `NetMessages::accept_web`,
 # and the desktop side of `join_web`): the RFC 6455 handshake and framing on
 # std sockets, polled from the game thread like the UDP transports (no async
 # runtime). Plain `ws://` only; put a TLS proxy in front for `wss://`. The
@@ -569,7 +569,7 @@ physics = ["dep:rapier2d"]
 # Velocity3D / Character3D components, collision events, ray and shape
 # queries, a character controller. Off: no rapier3d in the build.
 physics3d = ["3d", "dep:rapier3d"]
-# Networking over Steam (`Net` and `NetMessages`): Steam's relays
+# Networking over Steam (`Lockstep` and `NetMessages`): Steam's relays
 # and lobbies, so friends join from the overlay. Ponko's own Steam types;
 # the raw `steamworks` crate is `net::unstable_steamworks` (unstable).
 # Ship the Steamworks redistributable (libsteam_api) next to the game.

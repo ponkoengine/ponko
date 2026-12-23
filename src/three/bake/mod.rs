@@ -482,10 +482,18 @@ impl LightBakeScene {
     /// [`d3::Transform`](crate::d3::Transform)) where it is now.
     pub fn add_lights_from(&mut self, world: &mut ponko_ecs::World) {
         use crate::three::Transform3D;
-        for (t, light) in world.query::<(&Transform3D, &PointLight3D)>().iter() {
+        for (t, light) in world
+            .query::<(&Transform3D, &PointLight3D)>()
+            .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
+            .iter()
+        {
             self.add_point_light(t.position, light);
         }
-        for (t, light) in world.query::<(&Transform3D, &SpotLight3D)>().iter() {
+        for (t, light) in world
+            .query::<(&Transform3D, &SpotLight3D)>()
+            .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
+            .iter()
+        {
             self.add_spot_light(t.position, t.rotation * Vec3::NEG_Z, light);
         }
     }
@@ -1160,6 +1168,7 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// # Baked lighting
 impl crate::gfx::Graphics {
     /// Draws with `baked` lighting from now on (`None`: without any).
     /// Models with a [`Lightmapped`] component take their indirect light

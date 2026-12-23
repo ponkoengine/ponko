@@ -196,10 +196,12 @@ pub struct Ctx {
     /// [`Game::physics3d`](crate::game::Game::physics3d) (feature `physics3d`).
     #[cfg(feature = "physics3d")]
     pub physics3d: crate::d3::Physics,
-    /// Networking: the lockstep session (`ctx.net.lockstep`, which
-    /// `ctx.net.set_input(..)` and the other per-tick calls reach directly),
-    /// the message endpoint (`ctx.net.messages`), snapshot streams and
-    /// interest. Offline and empty unless the game was given a session with
+    /// Networking: replication (`ctx.net.replication`), the lockstep session
+    /// (`ctx.net.lockstep`), the message endpoint (`ctx.net.messages`), and
+    /// where the connection is, whichever is used
+    /// ([`ctx.net.status()`](crate::net::Networking::status)). Offline and
+    /// empty unless the game was given a session with
+    /// [`Game::replication`](crate::game::Game::replication),
     /// [`Game::lockstep`](crate::game::Game::lockstep) or
     /// [`Game::messages`](crate::game::Game::messages).
     pub net: crate::net::Networking,
@@ -438,6 +440,8 @@ impl Ctx {
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::Children>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::EntityName>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::PrefabInstance>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::hierarchy::Hidden>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::hierarchy::Disabled>(&mut world);
         let _ = crate::reflect::WorldReflect::describe_component(
             &mut world,
             "EntityName",
@@ -1065,6 +1069,7 @@ impl Ctx {
 
     /// Queues every `(Transform2D, Sprite)` entity for drawing.
     pub(crate) fn draw_world_sprites(&mut self) {
+        use crate::hierarchy::Hidden;
         use crate::sprite_material::{BlendMode, SpriteMaterial};
         use ponko_ecs::Without;
         let draw_list = &mut self.gfx.draw_list;
@@ -1074,6 +1079,7 @@ impl Ctx {
             Without<BlendMode>,
             Without<SpriteMaterial>,
             Without<RenderLayers>,
+            Without<Hidden>,
         )>();
         let n = query.count();
         if n < SPRITES_PARALLEL_MIN {
@@ -1098,13 +1104,16 @@ impl Ctx {
     fn draw_layered_sprites(&mut self) {
         use crate::sprite_material::{BlendMode, SpriteMaterial, style_key};
         let draw_list = &mut self.gfx.draw_list;
-        let mut layered = self.world.query::<(
-            &Transform2D,
-            &Sprite,
-            &RenderLayers,
-            Option<&BlendMode>,
-            Option<&SpriteMaterial>,
-        )>();
+        let mut layered = self
+            .world
+            .query::<(
+                &Transform2D,
+                &Sprite,
+                &RenderLayers,
+                Option<&BlendMode>,
+                Option<&SpriteMaterial>,
+            )>()
+            .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>();
         if layered.count() == 0 {
             return;
         }
@@ -1131,6 +1140,7 @@ impl Ctx {
             .filter::<(
                 Or<(With<BlendMode>, With<SpriteMaterial>)>,
                 Without<crate::camera::RenderLayers>,
+                Without<crate::hierarchy::Hidden>,
             )>();
         let n = styled.count();
         if n == 0 {

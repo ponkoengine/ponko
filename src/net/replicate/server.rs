@@ -13,7 +13,10 @@ use super::inputs::InputStream;
 use super::kinds::Kind;
 use super::wire::{self, ACK_WINDOW, HISTORY, MAX_PACKET, Meta, View};
 use super::{PeerStats, Replicated, ResendStats};
-use crate::net::{Interest, InterestEntity, InterestViewer, NetMessages, PeerId};
+use crate::net::{
+    NetMessages, PeerId,
+    parts::{Interest, InterestEntity, InterestViewer},
+};
 
 const NONE: u8 = 0;
 const CREATING: u8 = 1;
@@ -360,22 +363,25 @@ impl Server {
             let slots = &mut self.slots;
             let found = &mut self.found;
             let fresh = &mut self.fresh;
-            world.query::<(Entity, &Replicated)>().for_each(|(e, rep)| {
-                match rep.id.and_then(|id| slots.get_mut(id as usize).map(|slot| (id, slot))) {
-                    Some((id, slot)) if slot.alive && slot.entity == e => {
-                        slot.seen = stamp;
-                        if slot.meta.owner != rep.owner {
-                            // A handoff: a new authority epoch (as `Authority::handoff`).
-                            slot.meta.owner = rep.owner;
-                            slot.meta.epoch = slot.meta.epoch.wrapping_add(1);
-                            fresh.push(id);
+            world
+                .query::<(Entity, &Replicated)>()
+                .include_disabled()
+                .for_each(|(e, rep)| {
+                    match rep.id.and_then(|id| slots.get_mut(id as usize).map(|slot| (id, slot))) {
+                        Some((id, slot)) if slot.alive && slot.entity == e => {
+                            slot.seen = stamp;
+                            if slot.meta.owner != rep.owner {
+                                // A handoff: a new authority epoch (as `Authority::handoff`).
+                                slot.meta.owner = rep.owner;
+                                slot.meta.epoch = slot.meta.epoch.wrapping_add(1);
+                                fresh.push(id);
+                            }
+                            slot.priority = rep.priority;
+                            slot.global = rep.global;
                         }
-                        slot.priority = rep.priority;
-                        slot.global = rep.global;
+                        _ => found.push(e),
                     }
-                    _ => found.push(e),
-                }
-            });
+                });
         }
         for i in 0..self.found.len() {
             let e = self.found[i];
@@ -448,7 +454,11 @@ impl Server {
                 for &id in &t.ids {
                     // Only replicated entities: the archetypes with both.
                     let ids = [id, t.replicated];
-                    let query = ChunkQuery::new(&ids).writes(0).changed(1).since(t.since);
+                    let query = ChunkQuery::new(&ids)
+                        .writes(0)
+                        .changed(1)
+                        .since(t.since)
+                        .include_disabled();
                     let touched = &mut self.touched;
                     world
                         .raw()

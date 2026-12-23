@@ -843,7 +843,10 @@ impl crate::ctx::Ctx {
 
     /// Adds every 2D emitter's particles to this frame's sprites.
     pub(crate) fn draw_particles2d(&mut self) {
-        let mut emitters = self.world.query::<(&ParticleEmitter2D, &Transform2D)>();
+        let mut emitters = self
+            .world
+            .query::<(&ParticleEmitter2D, &Transform2D)>()
+            .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>();
         if emitters.count() == 0 {
             return;
         }

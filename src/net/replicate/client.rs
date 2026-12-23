@@ -10,7 +10,10 @@ use super::inputs::InputStream;
 use super::kinds::Kind;
 use super::wire::{self, HISTORY, MAX_IDS, Meta, View};
 use super::{ClientStats, NetId, Replica};
-use crate::net::{ClockSync, NetMessages, PeerId, seq_diff, seq_newer};
+use crate::net::{
+    NetMessages, PeerId,
+    parts::{ClockSync, seq_diff, seq_newer},
+};
 
 /// The most destroys one packet may carry (the server sends at most 64).
 const MAX_DESTROYS: u64 = 1024;
