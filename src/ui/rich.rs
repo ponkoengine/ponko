@@ -72,6 +72,8 @@ pub(crate) struct RichText {
 pub(crate) struct RichAssets {
     fonts: HashMap<String, Font>,
     images: HashMap<String, Texture>,
+    /// The names the theme has for colours.
+    colors: HashMap<String, Color>,
     /// The [`Resized::changes`](crate::texture::Resized::changes) the images' sizes are from; `None` after a
     /// new name.
     sizes_from: Option<u64>,
@@ -84,6 +86,7 @@ impl Default for RichAssets {
         Self {
             fonts: HashMap::new(),
             images: HashMap::new(),
+            colors: HashMap::new(),
             sizes_from: None,
             revision: 1,
         }
@@ -200,6 +203,22 @@ impl RichAssets {
             self.sizes_from = None;
             self.revision += 1;
         }
+    }
+
+    /// The colours that `[color=danger]` can name.
+    pub(crate) fn set_colors(&mut self, named: &[(String, Color)], theme: &crate::ui::UiTheme) {
+        let own = super::file::THEME_COLORS
+            .into_iter()
+            .filter_map(|word| Some((word, theme.word(word)?)));
+        let named = named.iter().map(|(name, color)| (name.as_str(), *color));
+        let mut changed = false;
+        for (name, color) in own.chain(named) {
+            if self.colors.get(name) != Some(&color) {
+                self.colors.insert(name.to_string(), color);
+                changed = true;
+            }
+        }
+        self.revision += u64::from(changed);
     }
 
     /// Gives the images the sizes they have now.
@@ -387,7 +406,7 @@ impl RichText {
         };
         let before = *style;
         match (tag, value) {
-            ("color", Some(v)) => match parse_color(v) {
+            ("color", Some(v)) => match assets.colors.get(v).copied().or_else(|| parse_color(v)) {
                 Some(c) => style.color = Some(c),
                 None => return false,
             },
@@ -848,7 +867,7 @@ impl Ui {
     ///
     /// | Markup | Shows |
     /// |---|---|
-    /// | `[color=#ffcc00]…[/color]` | the text in a color: `#rgb`, `#rrggbb`, `#rrggbbaa`, or `white`, `black`, `gray`, `red`, `green`, `blue`, `yellow` |
+    /// | `[color=#ffcc00]…[/color]` | the text in a color: `#rgb`, `#rrggbb`, `#rrggbbaa`, or `white`, `black`, `gray`, `red`, `green`, `blue`, `yellow`, or a name that the theme has for a color: `accent`, or one of its file's ([`Ui::load_theme`]) |
     /// | `[b]…[/b]` | bold: the font named `bold` ([`Ui::set_inline_font`]), else the node's font drawn heavier |
     /// | `[i]…[/i]` | italic: the font named `italic`, else the run's own font slanted |
     /// | `[font=name]…[/font]` | the font set under `name` |

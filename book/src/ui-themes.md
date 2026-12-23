@@ -1,0 +1,146 @@
+# Themes and styles
+
+> **Maturity: [tested](maturity.md).** Game: Shard Grove (its menus and HUD).
+> Tests: `tests/ui_themes.rs`. Platforms: Linux, macOS and Windows, headless
+> (the workspace tests in the list of checks). Graphics: not covered by an
+> image test of its own.
+
+A game's menus look like the game when they have its colours, its font and its
+kind of buttons. All of that is one file, `assets/ui/main.theme.json`:
+
+```json
+{
+  "format": "ponko-ui-theme",
+  "version": 1,
+  "base": "dark",
+  "colors": { "accent": "#f28c28", "danger": "#c0392b" }
+}
+```
+
+```rust,no_run
+# use ponko::prelude::*;
+# fn setup(ctx: &mut Ctx) {
+ctx.ui.load_theme("ui/main.theme.json");
+# }
+```
+
+That is a whole theme already. Everything it doesn't say comes from its `base`,
+the engine's `dark` or `light` look. Leave the game running and save the file
+with another `accent`: every open menu changes.
+
+## Styles
+
+A second kind of button is an entry in the file and a word where it is used:
+
+```json
+"styles": {
+  "danger": { "background": "danger" },
+  "card": { "texture": "ui/card.png", "slice": 12, "padding": 16 }
+}
+```
+
+```json
+{ "kind": "button", "text_key": "save.delete", "style": "danger" }
+```
+
+```rust,no_run
+# use ponko::prelude::*;
+# fn build(ctx: &mut Ctx, root: ponko::ui::UiId) {
+ctx.ui.button(root, "Delete save").style("danger");
+# }
+```
+
+A style says only what it changes. `danger` gives a colour, and the rest
+follows from it: under the pointer it is a little lighter or darker, and its
+text is black or white, whichever can be read. Say `hover`, `pressed` or
+`color`, and that counts instead.
+
+A style named like a widget is the look of every such widget: `button`,
+`label`, `panel`, `slider`, `list_item`, `window` and so on.
+
+```json
+"button": {
+  "radius": 10,
+  "focused": { "background": "#2f4a47", "border": "accent" },
+  "pressed": { "scale": 0.95 }
+}
+```
+
+`primary`, the one button a screen is about, and `title`, its heading, are
+always there. A file can change them too.
+
+## Where a value comes from
+
+There are no selectors and no rules that reach into another screen. To know why
+something is blue, read this once from top to bottom; the first that says it
+counts:
+
+| | | |
+|---|---|---|
+| 1 | the node | `"background": "#223"` in the UI file, `.background(..)` in code |
+| 2 | its style | `"style": "danger"`, `.style("danger")` |
+| 3 | what that is `based_on`, and so on | `"danger": { "based_on": "button" }` |
+| 4 | the style named like the widget | `"button"` |
+| 5 | the theme | `"colors"`, `"radius"`, `"text_size"`, then its `base` |
+
+## States
+
+`hover`, `pressed`, `focused`, `disabled` and `checked` (a ticked box, an open
+tab, a chosen row) are each a colour for the box, or an object with
+`background`, `color`, `border`, `border_width`, `texture` and `scale`.
+
+Without a look of its own, what has the focus looks as it does under the
+pointer, with a ring in the accent colour. Players with a controller see
+nothing but the focus, so it is worth one line. In `focused`, `border` and
+`border_width` are the ring's.
+
+Colours go from one state to the next in `transition` seconds, 0.1 unless the
+theme says otherwise.
+
+## Colours
+
+`colors` gives names to colours. Some names are the theme's own words: `panel`,
+`control`, `hover`, `pressed`, `disabled`, `accent`, `border`, `text` and
+`title`. All others are yours. A name can stand wherever a colour can: in a
+style, on a node of a UI file, and in [rich text](ui.md#rich-text), as
+`[color=danger]`. In code it is `ctx.ui.theme_color("danger")`.
+
+Of a `control` colour alone the theme makes those for its states, and on a light
+`panel` the text gets dark.
+
+## All keys
+
+| Of the theme | |
+|---|---|
+| `base` | `dark` or `light`. |
+| `colors` | Colours by name. |
+| `font`, `text_size`, `title_size` | The font of every text, how high a line is, and a title's. |
+| `radius`, `border_width`, `spacing`, `control_height` | Corners, the edge of controls, the room between things, the least height of a control. |
+| `transition`, `press_scale`, `tooltip_delay` | Seconds from one state to the next, the size of a pressed control, seconds until a tooltip shows. |
+| `styles` | Looks by name. |
+
+| Of a style | |
+|---|---|
+| `based_on` | The style it is a change of. |
+| `background`, `color`, `accent` | The box, the text, what is marked or filled. |
+| `border`, `border_width`, `radius` | The edge and the corners. |
+| `font`, `text_size`, `text_align` | The text. |
+| `texture`, `slice` | A picture as the background, and how many pixels of its edge keep their size. Without colours for them, its states tint it. |
+| `padding` | Room inside, for a panel or a card. |
+| `hover`, `pressed`, `focused`, `disabled`, `checked` | The states. |
+
+## More than one
+
+`load_theme` with another file changes the whole game at once: day and night, a
+high-contrast look from the options page. What the player typed and where the
+focus is stay.
+
+A single screen can have a theme of its own, `"theme": "ui/shop.theme.json"` at
+the top of its [UI file](ui-files.md).
+
+`ctx.ui.set_theme(UiTheme { .. })` sets the same values from code and keeps the
+file's styles.
+
+A mistake in the file is told with its line and the nearest word, and what is
+right counts. A style that a node has and no theme is told once, and the node
+looks as its widget does.

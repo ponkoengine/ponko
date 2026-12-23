@@ -48,6 +48,7 @@
 - [Camera, text and UI](camera-ui.md)
 - [Retained game UI](ui.md)
   - [Menus as files](ui-files.md)
+  - [Themes and styles](ui-themes.md)
   - [Widget gallery](ui-widgets.md)
   - [UI animation](ui-animation.md)
   - [Localization](localization.md)
