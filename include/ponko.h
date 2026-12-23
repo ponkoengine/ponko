@@ -10375,6 +10375,13 @@ enum PonkoStatus ponko_ctx_ui_set_value_texture(struct PonkoCtx *ctx,
                                                 const char *name,
                                                 struct PonkoTexture value);
 
+enum PonkoStatus ponko_ctx_ui_load_theme(struct PonkoCtx *ctx, uint64_t target, const char *path);
+
+enum PonkoStatus ponko_ctx_ui_set_style(struct PonkoCtx *ctx,
+                                        uint64_t target,
+                                        uint64_t node,
+                                        const char *style);
+
 enum PonkoStatus ponko_ctx_ui_set_focus(struct PonkoCtx *ctx, uint64_t target, uint64_t id);
 
 enum PonkoStatus ponko_ctx_ui_clear_focus(struct PonkoCtx *ctx, uint64_t target);

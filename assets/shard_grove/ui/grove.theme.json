@@ -1,0 +1,29 @@
+{
+  "format": "ponko-ui-theme",
+  "version": 1,
+  "base": "dark",
+  "colors": {
+    "accent": "#6fe3f5",
+    "panel": "#131c1af2",
+    "control": "#26352f",
+    "border": "#7fb8a055",
+    "text": "#eaf3ec",
+    "title": "#c9f4e2",
+    "ember": "#ffb765"
+  },
+  "text_size": 19,
+  "title_size": 32,
+  "radius": 10,
+  "control_height": 44,
+  "styles": {
+    "panel": { "border": "border" },
+    "button": {
+      "border": "border",
+      "hover": "#35493f",
+      "focused": { "background": "#2f4a47", "border": "accent" }
+    },
+    "primary": { "focused": { "background": "#a5f1fc", "border": "text" } },
+    "hud": { "text_size": 20, "color": "text" },
+    "warning": { "based_on": "hud", "color": "ember" }
+  }
+}

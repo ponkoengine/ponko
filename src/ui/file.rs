@@ -138,6 +138,10 @@ pub(super) enum Takes {
     Layout,
     Children,
     KindName,
+    /// The colours that a theme names.
+    Colors,
+    /// The styles of a theme.
+    Styles,
 }
 
 pub(super) struct Key {
@@ -217,8 +221,8 @@ pub(super) const NODE_KEYS: &[Key] = {
         "text" Text, false, Kind::has_text,
             "What it says. `{coins}` is a value of the game, `{seconds:1}` a number with one decimal; `{{` is a brace.";
         "text_key" Text, false, Kind::has_text, "Its text by its name in the string tables, instead of `text`.";
-        "style" Word(&["primary"]), false, |k| k == Kind::Button,
-            "The look it has: `primary` is the one button a screen is about.";
+        "style" Text, false, drawn,
+            "The look it has, by its name in the theme file. `primary` is the one button a screen is about, and is always there.";
         "action" Text, false, acts, "The word code asks for when the player used it.";
         "closes_screen" Flag, false, |k| k == Kind::Button, "Pressing it closes the screen, as Escape does.";
         "shown" Flag, true, all, "Whether it is there. One that isn't takes no room.";
@@ -313,9 +317,13 @@ pub(super) const LAYOUT_KEYS: &[Key] = {
 };
 
 /// The keys of a file, in the order they are written.
-const FILE_KEYS: [(&str, &str); 6] = [
+const FILE_KEYS: [(&str, &str); 7] = [
     ("format", "What the file is."),
     ("version", "The version of the format."),
+    (
+        "theme",
+        "The theme file of this screen alone. Without, it has the game's.",
+    ),
     (
         "focus",
         "The name of the node that has the focus when the screen opens.",
@@ -347,7 +355,7 @@ pub(super) fn bound_name(text: &str) -> Option<&str> {
 
 impl Takes {
     /// What is wrong with `value` for this key: what it should be.
-    fn refuses(self, value: &Value) -> Option<String> {
+    pub(super) fn refuses(self, value: &Value) -> Option<String> {
         let number = |v: &Value| v.as_f64().is_some_and(|n| (n as f32).is_finite());
         let positive = |v: &Value| number(v) && v.as_f64().is_some_and(|n| n >= 0.0);
         let numbers = |sizes: &[usize], ok: &dyn Fn(&Value) -> bool| match value {
@@ -363,7 +371,7 @@ impl Takes {
             Takes::File(_) => (value.as_str().is_some_and(|s| !s.is_empty()), "the name of a file"),
             Takes::Color => (
                 value.as_str().is_some_and(known_color),
-                "a colour: \"#rrggbb\", \"#rrggbbaa\" or a word of the theme such as \"accent\"",
+                "a colour: \"#rrggbb\", \"#rrggbbaa\" or a name that the theme has for one, such as \"accent\"",
             ),
             Takes::Word(words) => {
                 let given = value.as_str().unwrap_or_default();
@@ -409,12 +417,17 @@ impl Takes {
             Takes::Layout => (value.is_object(), "an object, { \"width\": 300 }"),
             Takes::Children => (value.is_array(), "a list of nodes"),
             Takes::KindName => (value.is_string(), "a word"),
+            Takes::Colors => (value.is_object(), "an object, { \"danger\": \"#c0392b\" }"),
+            Takes::Styles => (
+                value.is_object(),
+                "an object, { \"danger\": { \"background\": \"#c0392b\" } }",
+            ),
         };
         (!good).then(|| what.to_string())
     }
 
     /// Its shape, for tools.
-    fn schema(self) -> ValueSchema {
+    pub(super) fn schema(self) -> ValueSchema {
         let words = |w: &[&str]| ValueSchema::enum_of(w.iter().copied());
         let numbers = || ValueSchema::array(ValueSchema::Number);
         match self {
@@ -437,6 +450,8 @@ impl Takes {
             Takes::Layout => ValueSchema::strict_object(fields_of(LAYOUT_KEYS, all)),
             // A node of any of the kinds: the schema of the file has them.
             Takes::Children => ValueSchema::array(ValueSchema::Opaque),
+            Takes::Colors => ValueSchema::map(Takes::Color.schema()),
+            Takes::Styles => ValueSchema::map(ValueSchema::Opaque),
         }
     }
 }
@@ -446,8 +461,18 @@ pub(super) const THEME_COLORS: [&str; 9] = [
     "panel", "control", "hover", "pressed", "disabled", "accent", "border", "text", "title",
 ];
 
+/// Whether `text` can be a colour. A theme can have any name for one: whether
+/// it has is known once the screen is open.
 fn known_color(text: &str) -> bool {
-    text == "transparent" || THEME_COLORS.contains(&text) || text.starts_with('#') && text.parse::<Color>().is_ok()
+    match text.strip_prefix('#') {
+        Some(_) => text.parse::<Color>().is_ok(),
+        None => {
+            !text.is_empty()
+                && text
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.'))
+        }
+    }
 }
 
 /// A length that isn't a plain number.
@@ -508,7 +533,7 @@ pub(crate) fn schema() -> ValueSchema {
     let shape = |key: &str| match key {
         "format" => ValueSchema::enum_of([FORMAT]),
         "version" => ValueSchema::Unsigned,
-        "focus" => ValueSchema::optional(ValueSchema::String),
+        "focus" | "theme" => ValueSchema::optional(ValueSchema::String),
         "safe_area" => ValueSchema::optional(ValueSchema::Bool),
         "examples" => ValueSchema::optional(ValueSchema::map(ValueSchema::Opaque)),
         _ => nodes.clone(),
@@ -560,7 +585,7 @@ impl UiFile {
     /// [`problems`](Self::problems).
     pub fn parse(text: &str) -> Result<Self, Error> {
         let json: Value = serde_json::from_str(text).map_err(|e| Error::new(ErrorKind::Json, e.to_string()))?;
-        check_format(&json)?;
+        check_format(&json, FORMAT, VERSION, "a UI file").map_err(|why| Error::new(ErrorKind::Json, why))?;
         Ok(Self {
             text: text.to_string(),
             was: json.clone(),
@@ -660,23 +685,24 @@ pub struct UiFileNames {
     pub nodes: Vec<String>,
 }
 
-fn check_format(json: &Value) -> Result<(), Error> {
-    let not = |why: String| Err(Error::new(ErrorKind::Json, why));
+/// Whether `json` is a file of this format and of a version that is read here;
+/// `what` it should be, "a UI file".
+pub(super) fn check_format(json: &Value, format: &str, version: u64, what: &str) -> Result<(), String> {
     let Value::Object(keys) = json else {
-        return not(format!(
-            "a UI file is a JSON object: {{ \"format\": \"{FORMAT}\", \"version\": {VERSION}, \"root\": .. }}"
+        return Err(format!(
+            "{what} is a JSON object: {{ \"format\": \"{format}\", \"version\": {version}, .. }}"
         ));
     };
-    let format = keys.get("format").unwrap_or(&Value::Null);
-    if format != FORMAT {
-        return not(match format {
-            Value::Null => format!("a UI file starts with \"format\": \"{FORMAT}\""),
-            other => format!("this is no UI file: its \"format\" is {other}, not \"{FORMAT}\""),
+    let given = keys.get("format").unwrap_or(&Value::Null);
+    if given != format {
+        return Err(match given {
+            Value::Null => format!("{what} starts with \"format\": \"{format}\""),
+            other => format!("this isn't {what}: its \"format\" is {other}, not \"{format}\""),
         });
     }
-    if let Some(newer) = keys.get("version").and_then(Value::as_u64).filter(|v| *v > VERSION) {
-        return not(format!(
-            "this file has version {newer} of the format; ponko {} reads version {VERSION}: a newer ponko is needed",
+    if let Some(newer) = keys.get("version").and_then(Value::as_u64).filter(|v| *v > version) {
+        return Err(format!(
+            "this file has version {newer} of the format; ponko {} reads version {version}: a newer ponko is needed",
             env!("CARGO_PKG_VERSION")
         ));
     }
@@ -734,6 +760,7 @@ impl FileNode {
 /// A file as it is made into nodes.
 pub(super) struct ReadFile {
     pub root: FileNode,
+    pub theme: Option<String>,
     pub focus: Option<String>,
     pub safe_area: Option<bool>,
     pub problems: Vec<String>,
@@ -750,6 +777,7 @@ impl ReadFile {
         };
         let root = json.get("root");
         let mut focus = None;
+        let mut theme = None;
         let mut safe_area = None;
         for (key, value) in json.as_object().into_iter().flatten() {
             let at = spot.member(key).map_or(0, |m| m.start);
@@ -760,6 +788,8 @@ impl ReadFile {
                 ("focus", Value::String(name)) => focus = Some((at, name.clone())),
                 ("safe_area", Value::Bool(on)) => safe_area = Some(*on),
                 ("examples", Value::Object(_)) => {}
+                ("theme", Value::String(path)) => theme = Some(path.clone()),
+                ("theme", _) => check.say(at, "", "\"theme\" takes the name of a theme file".into()),
                 ("focus", _) => check.say(at, "", "\"focus\" takes the name of a node".into()),
                 ("safe_area", _) => check.say(at, "", "\"safe_area\" takes true or false".into()),
                 ("examples", _) => check.say(at, "", "\"examples\" takes an object of values".into()),
@@ -822,6 +852,7 @@ impl ReadFile {
         }
         Self {
             root,
+            theme,
             focus: focus.map(|f| f.1),
             safe_area,
             problems: check.problems,

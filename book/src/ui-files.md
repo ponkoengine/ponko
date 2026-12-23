@@ -222,10 +222,13 @@ Everything about places is in `layout`, in units that follow the UI's scale:
 
 ## What it looks like
 
-A colour is `"#rrggbb"`, `"#rrggbbaa"`, `"transparent"` or a word of the
-[theme](ui.md): `panel`, `control`, `hover`, `pressed`, `disabled`, `accent`,
-`border`, `text`, `title`. With a word, the menu follows when the theme
-changes.
+What the whole game has in common belongs in a [theme](ui-themes.md): one file
+with its colours, its font and its named styles, `"style": "danger"`. What a
+node says itself comes before both.
+
+A colour is `"#rrggbb"`, `"#rrggbbaa"`, `"transparent"`, a word of the theme
+(`panel`, `control`, `accent`, `text` ..) or a name from its `colors`. With a
+word or a name, the menu follows when the theme changes.
 
 | Key | |
 |---|---|
@@ -237,7 +240,9 @@ changes.
 | `turn`, `clip`, `pointer_events` | Drawn turned, in degrees; what sticks out is cut off; `false` lets the pointer through. |
 | `tooltip`, `accessible_name`, `accessible_description`, `live` | What is said about it, to everyone and to a screen reader. |
 
-`"style": "primary"` marks the one button a screen is about.
+`"style": "primary"` marks the one button a screen is about, without any theme
+file. `"theme": "ui/shop.theme.json"` at the top of the file gives this one
+screen a theme of its own.
 
 Files are named from the `assets` folder, as in code; one that starts with
 `./` or `../` is looked for beside the UI file. A picture that is missing is
@@ -256,4 +261,4 @@ names code uses, and writes it back: what wasn't changed stays as it was
 written, and so do keys it doesn't know.
 
 `ponko package` takes the files along like every other asset. `ponko cook`
-also reads them, and says when a picture or a font they name isn't there.
+also reads them and the themes, and says when a picture or a font they name isn't there.
