@@ -9,6 +9,7 @@ use crate::gfx::Graphics;
 /// does (hot reload): a plain grey-blue sky.
 const SKY_STAND_IN: &str = "fn sky(dir: vec3<f32>) -> vec3<f32> { return vec3<f32>(0.35, 0.42, 0.5); }";
 
+/// # Sky shaders
 impl Graphics {
     /// Loads a sky shader (WGSL) from an [added asset
     /// source](crate::assets::Assets::add_source) or `assets/`. It defines

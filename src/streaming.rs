@@ -745,6 +745,7 @@ impl Ctx {
     }
 }
 
+/// # Loading textures in the background
 impl crate::gfx::Graphics {
     /// Texture `path`, streamed in without waiting: `None` the first time
     /// (it starts loading on a worker thread) and until a small stand-in
@@ -1348,7 +1349,7 @@ impl crate::gfx::Graphics {
     fn shown_textures(&mut self, world: &mut World) -> std::collections::HashSet<u32> {
         let mut ids = std::mem::take(&mut self.residency.shown);
         ids.clear();
-        world.query::<&crate::d2::Sprite>().for_each(|s| {
+        world.query::<&crate::d2::Sprite>().include_disabled().for_each(|s| {
             ids.insert(s.texture.id);
         });
         ids
@@ -1548,6 +1549,7 @@ impl crate::gfx::Graphics {
     }
 }
 
+/// # Budgets and diagnostics: streamed assets
 impl crate::gfx::Graphics {
     /// Texture `id` was freed (`Ctx::free`): forget its stream and its
     /// bytes in the texture budget now, not when its name is next asked for.

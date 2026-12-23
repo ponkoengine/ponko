@@ -99,6 +99,7 @@ fn has_lightmap_uvs(mesh: &MeshData) -> bool {
     mesh.uvs1.len() == mesh.positions.len() && mesh.uvs1.iter().any(|&uv| uv != mesh.uvs1[0])
 }
 
+/// # Baked lighting: what a bake reads
 impl Graphics {
     /// Keeps (`true`) or drops (`false`) a copy of every mesh's triangles,
     /// every material's description and every texture made from pixels
@@ -261,6 +262,7 @@ impl LightBakeScene {
                 Option<&Unbaked>,
                 Option<&super::super::ModelEmissive>,
             )>()
+            .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
             .iter()
             .filter(|(_, _, m, _, _, unbaked, _)| unbaked.is_none() && assets.skin(m.mesh.id).is_none())
             .map(|(e, t, m, own, parts, _, emissive)| {
@@ -290,6 +292,7 @@ impl LightBakeScene {
                 Option<&Unbaked>,
                 Option<&super::super::ModelEmissive>,
             )>()
+            .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
             .iter()
             .filter(|g| g.5.is_none())
             .map(|(e, t, g, own, parts, _, emissive)| {

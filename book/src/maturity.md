@@ -29,7 +29,7 @@ are written in `STABILITY.md`; here they are again:
   `python3 scripts/maturity.py` fails when a chapter or a top-level module
   has no level, and regenerates the list and the module docs (`--write`).
 
-Chapters: 0 proven, 84 tested, 7 experimental.
+Chapters: 0 proven, 85 tested, 9 experimental.
 
 ## Chapters
 
@@ -100,7 +100,10 @@ Chapters: 0 proven, 84 tested, 7 experimental.
 | [Headless runs and testing](headless.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS), headless from their packages | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
 | [Multiplayer: pick a model](multiplayer.md) | **tested** | none | a reference game and a run over a real network |
 | [Replication: the server owns the world](replication.md) | **tested** | none | a reference game and a run over a real network |
-| [Lockstep, rollback and your own protocol](networking.md) | **tested** | none | a reference game and a run over a real network |
+| [Lockstep: every machine runs the game](lockstep.md) | **tested** | none | a reference game and a run over a real network |
+| [Application messages](messages.md) | **tested** | none | a reference game and a run over a real network |
+| [Rollback](rollback.md) | **experimental** | none | a game that uses it, and hosting, joining and a relay: the game carries the packets itself. It may become a setting of lockstep or go |
+| [Parts for your own protocol](net-parts.md) | **experimental** | none | a game that writes its own protocol with them |
 | [Dedicated servers](servers.md) | **tested** | none | a reference game and a deployed server |
 | [Lobbies, matchmaking and relays](lobby.md) | **tested** | none | a reference game and a public deployment |
 | [Peer to peer over WebRTC](webrtc.md) | **experimental** | none | the browser side never ran in a browser, and no real NAT, public STUN or TURN server was used (the chapter's "Not checked") |
@@ -211,6 +214,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 - [Migrating from 0.0.1 to 0.1.0](migrating-to-0.1.md): A migration guide for one release.
 - [What's new in 0.2](release-0.2.md): The release notes of one release.
 - [Migrating from 0.1 to 0.2](migrating-to-0.2.md): A migration guide for one release.
+- [Migrating from 0.2 to 0.3](migrating-to-0.3.md): A migration guide for one release.
 - [Contributing](contributing.md): How to contribute.
 - [GPU regression tests](render-tests.md): How the GPU regression tests are written and run.
 - [Well-known content](known-content.md): How the 3D loader and renderer are checked against content other people made.

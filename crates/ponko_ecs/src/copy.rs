@@ -182,6 +182,7 @@ impl WorldCopy {
                     tracked: false,
                     clone: None,
                     described: info.described,
+                    disables: info.disables,
                 }
             };
             world.infos.push(info);

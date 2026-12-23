@@ -199,7 +199,7 @@ Game::new("Colony", 1280, 720)
 is how many ran; a loop over it in a frame system does its own work and isn't
 limited.
 
-In a [lockstep](networking.md) game the others wait for the slowest machine.
+In a [lockstep](lockstep.md) game the others wait for the slowest machine.
 
 ## Doing work less often
 

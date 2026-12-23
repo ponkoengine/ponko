@@ -1,6 +1,6 @@
-//! Finding desyncs in a lockstep session ([`Net`](super::Net)) and the
+//! Finding desyncs in a lockstep session ([`Lockstep`](super::Lockstep)) and the
 //! game's own part of the check: the [`StateHash`] hook, the check a peer
-//! sends every [`checksum_every`](super::Net::checksum_every) ticks, and
+//! sends every [`checksum_every`](super::Lockstep::checksum_every) ticks, and
 //! the report written when two checks differ.
 //!
 //! # The check
@@ -33,9 +33,9 @@ const SECTION: &str = "game:";
 /// The game's own part of the lockstep check, for a simulation whose state
 /// lives outside the ECS world (a graph, a grid, an economy in a resource
 /// the engine doesn't reflect): give it with
-/// [`Net::state_hash`](super::Net::state_hash) on every peer.
+/// [`Lockstep::state_hash`](super::Lockstep::state_hash) on every peer.
 ///
-/// Every [`checksum_every`](super::Net::checksum_every) ticks, after the
+/// Every [`checksum_every`](super::Lockstep::checksum_every) ticks, after the
 /// tick, [`hash`](Self::hash) adds named sections to the check. The peers
 /// compare them together with the world's reflected components, and a
 /// [`Desync`] names the sections that differ. A game that keeps a hash up
@@ -43,14 +43,14 @@ const SECTION: &str = "game:";
 /// to nothing; otherwise it can give bytes for the engine to hash.
 ///
 /// [`dump`](Self::dump) is optional: with
-/// [`Net::desync_reports`](super::Net::desync_reports) the engine writes
+/// [`Lockstep::desync_reports`](super::Lockstep::desync_reports) the engine writes
 /// it into the report of a desync, so two peers' reports can be compared
 /// line by line.
 ///
 /// A closure `FnMut(&World, &mut StateSections)` is a `StateHash` too.
 ///
 /// ```
-/// use ponko::net::{Net, StateHash, StateSections};
+/// use ponko::net::{Lockstep, StateHash, StateSections};
 /// use ponko::prelude::*;
 ///
 /// /// The simulation: kept outside the ECS, in a resource.
@@ -75,7 +75,7 @@ const SECTION: &str = "game:";
 ///     }
 /// }
 ///
-/// let net = Net::host("127.0.0.1:0", 4).unwrap().state_hash(GridHash);
+/// let net = Lockstep::host("127.0.0.1:0", 4).unwrap().state_hash(GridHash);
 /// # let _ = net;
 /// ```
 pub trait StateHash: Send + 'static {
@@ -85,7 +85,7 @@ pub trait StateHash: Send + 'static {
     fn hash(&mut self, world: &World, sections: &mut StateSections);
 
     /// After a checked tick, only with
-    /// [`desync_reports`](super::Net::desync_reports): a readable account
+    /// [`desync_reports`](super::Lockstep::desync_reports): a readable account
     /// of the game's state (text is easiest to compare) for a report, should
     /// this tick turn out to differ. Writes nothing by default.
     fn dump(&mut self, world: &World, out: &mut Vec<u8>) {
@@ -112,7 +112,7 @@ impl<F: FnMut(&World, &mut StateSections) + Send + 'static> StateHash for F {
 #[derive(Clone, Debug, Default)]
 pub struct StateSections {
     parts: Vec<(&'static str, u64)>,
-    /// The session's [`Net::game_state_only`](super::Net::game_state_only):
+    /// The session's [`Lockstep::game_state_only`](super::Lockstep::game_state_only):
     /// the world is left out of the check, the sections are all of it.
     pub(super) game_only: bool,
 }
@@ -181,7 +181,7 @@ pub(super) fn full_hash(
 }
 
 /// The world's hash parts for a check: none when the session checks the
-/// game's own state only ([`Net::game_state_only`](super::Net::game_state_only)).
+/// game's own state only ([`Lockstep::game_state_only`](super::Lockstep::game_state_only)).
 pub(super) fn world_parts(world: &World, game_only: bool) -> WorldHashParts {
     if game_only {
         WorldHashParts::default()
@@ -359,11 +359,11 @@ pub(super) fn desync(tick: u64, player: usize, ours: (u64, &WorldHashParts), the
 /// The desyncs a peer found, and where its reports go.
 #[derive(Default)]
 pub(super) struct DesyncLog {
-    /// The first desync since the last resync (what `Net::desync` says).
+    /// The first desync since the last resync (what `Lockstep::desync` says).
     pub(super) first: Option<Desync>,
     /// Found since the last tick ran.
     found: Vec<Desync>,
-    /// Found before the tick that ran last (what `Net::desyncs` says).
+    /// Found before the tick that ran last (what `Lockstep::desyncs` says).
     pub(super) events: Vec<Desync>,
     /// Where reports go, if anywhere.
     pub(super) reports: Option<PathBuf>,
@@ -420,8 +420,8 @@ fn write_report(dir: &Path, desync: &Desync, own: &Check, theirs: &Check, me: us
         own.hash.total, theirs.hash.total
     );
     if own.world == 0 && theirs.world == 0 {
-        // Net::game_state_only: a hashed world is never 0 in practice.
-        let _ = writeln!(text, "world (ECS): not checked (Net::game_state_only)");
+        // Lockstep::game_state_only: a hashed world is never 0 in practice.
+        let _ = writeln!(text, "world (ECS): not checked (Lockstep::game_state_only)");
     } else {
         let _ = writeln!(
             text,

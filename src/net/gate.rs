@@ -1,5 +1,5 @@
-//! Proof of address for lockstep hosts ([`Net::host`](super::Net::host) and
-//! [`Net::serve`](super::Net::serve)): the cookies of the message protocol
+//! Proof of address for lockstep hosts ([`Lockstep::host`](super::Lockstep::host) and
+//! [`Lockstep::serve`](super::Lockstep::serve)): the cookies of the message protocol
 //! ([`Cookies`]), checked before a hello gets a slot, a capture or any
 //! answer larger than itself. Only UDP needs it: the other transports know
 //! who is on the other end.

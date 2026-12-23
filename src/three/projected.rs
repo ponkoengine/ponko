@@ -242,7 +242,11 @@ impl DecalGrid {
         let view = camera.view();
         let proj = camera.view_proj() * view.inverse();
         let mut seq = 0u32;
-        for (t, d) in world.query::<(&Transform3D, &Decal3D)>().iter() {
+        for (t, d) in world
+            .query::<(&Transform3D, &Decal3D)>()
+            .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
+            .iter()
+        {
             seq += 1;
             let key = (d.order, seq);
             if let Some(c) = candidate(t, d, key, camera, view, proj, near, far, depth[1], layers) {
