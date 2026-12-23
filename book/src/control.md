@@ -51,6 +51,16 @@ on for the whole build when any crate in it asks for it, so check
 `PONKO_START_PAUSED=1` starts the simulation paused, so a tool can set
 things up and step it tick by tick.
 
+Builds that listen to `PONKO_CONTROL` also do what the editor's Play asks of
+the game it starts. Your own tools can use the same variables:
+
+| Variable | What it does |
+|---|---|
+| `PONKO_LEVEL=levels/cave.json` | The game's first `load_scene` loads this level instead |
+| `PONKO_EDITS=<folder>` | This folder is searched before `assets/`: levels that aren't saved yet |
+| `PONKO_PLAY_KEYS=1` | F8 ends the game, F7 pauses it, F10 goes one tick on; with Shift the keys are the game's |
+| `PONKO_WINDOW_PLACE=2/3` | The second of three windows side by side |
+
 ## Controlling a browser tab
 
 Build the game with Ponko's `web-control` feature and serve it over HTTP
@@ -229,7 +239,7 @@ headless game waits for requests and runs only the ticks you step.
 | `shaders.status` | | each custom shader's last compile or hot reload result (`compiled`, `reloaded`, `failed`, `reload_failed`), reload count, frame, and errors with line and column in the game's own WGSL, cause and GPU variant |
 | `camera.get` | | position, zoom, center, visible rect |
 | `camera.set` | `position`?, `zoom`?, `look_at`? | move the camera; returns `camera.get` |
-| `screenshot` | `path`?, `max_size`? | save the next frame as a PNG (windowed games only); returns `path`, `width`, `height` |
+| `screenshot` | `path`?, `max_size`? | save the next frame as a PNG (a game with a window, or one that [draws without one](headless.md#pictures-without-a-window)); returns `path`, `width`, `height` |
 | `game.quit` | | |
 
 Component values use [reflection](reflection.md): a component that derives

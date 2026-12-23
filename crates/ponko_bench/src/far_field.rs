@@ -2,7 +2,7 @@
 //! buildings and forests of trees out to 20 km, drawn six ways (every copy
 //! in full, the copies only near, per-copy simplified far levels, per-copy
 //! plain cards, per-copy baked impostor cards, and merged far cells). Offscreen through
-//! a game's own frame (`Game::bench_offscreen`); needs a GPU and the
+//! a game's own frame (`Game::draw_offscreen`); needs a GPU and the
 //! `render` feature:
 //!
 //! ```sh
@@ -640,7 +640,7 @@ pub fn run(b: &mut Bench) {
         let waiting = Rc::new(RefCell::new(Vec::<Deferred>::new()));
         let wait = waiting.clone();
         let result = Game::new("far field", SIZE.0, SIZE.1)
-            .bench_offscreen()
+            .draw_offscreen(true)
             .system(move |ctx: &mut Ctx| {
                 let frame = ctx.time.frame();
                 camera(ctx, frame);

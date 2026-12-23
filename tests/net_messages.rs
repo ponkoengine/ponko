@@ -132,6 +132,26 @@ fn disconnect_and_silent_timeout_are_reported_once() {
     assert_eq!(nets[1].next_event(), None);
 }
 
+/// A game that quits just drops its endpoint: whoever is left hears it at
+/// the next poll, after what the other said last.
+#[test]
+fn a_dropped_client_or_host_is_reported_at_once() {
+    for gone in [0, 1] {
+        let mut nets = NetMessages::loopback(2);
+        let client = connected(&mut nets);
+        let peer = if gone == 0 { client } else { PeerId::HOST };
+        nets[gone].send(peer, Lane::Reliable, b"bye").unwrap();
+        nets[gone].poll_elapsed(Duration::from_millis(20)).unwrap();
+        drop(nets.remove(gone));
+        nets[0].poll_elapsed(Duration::from_millis(20)).unwrap();
+        let events: Vec<_> = nets[0].events().collect();
+        let Some(MessageEvent::Disconnected(_, why)) = events.last() else {
+            panic!("not told: {events:?}");
+        };
+        assert_eq!(why, "peer disconnected");
+    }
+}
+
 #[test]
 fn udp_connects_and_moves_bytes_both_ways() {
     let host = NetMessages::host("127.0.0.1:0", 1).unwrap();
@@ -250,7 +270,13 @@ fn web_endpoints_check_their_role_and_url() {
 }
 
 #[test]
-fn a_closed_web_host_disconnects_its_client() {
+fn closing_a_web_connection_is_reported_on_both_sides() {
+    for gone in [0, 1] {
+        closed_web_connection(gone);
+    }
+}
+
+fn closed_web_connection(gone: usize) {
     let host = NetMessages::host("127.0.0.1:0", 1)
         .unwrap()
         .accept_web("127.0.0.1:0")
@@ -264,18 +290,20 @@ fn a_closed_web_host_disconnects_its_client() {
             break;
         }
     }
-    drop(nets.remove(0));
-    let mut error = None;
+    nets[0].events();
+    drop(nets.remove(gone));
+    let mut why = None;
+    // Protocol time stands still: no timeout can be what ends it.
     let deadline = Instant::now() + WEB_WAIT;
-    while Instant::now() < deadline {
+    while why.is_none() && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(2));
-        if let Err(e) = nets[0].poll_elapsed(Duration::from_millis(20)) {
-            error = Some(e);
-            break;
-        }
+        let _ = nets[0].poll_elapsed(Duration::ZERO);
+        why = nets[0].events().find_map(|e| match e {
+            MessageEvent::Disconnected(_, why) => Some(why),
+            _ => None,
+        });
     }
-    let error = error.expect("the closed connection is reported");
-    assert_eq!(error.kind(), ponko::error::ErrorKind::Network, "{error}");
+    assert_eq!(why.as_deref(), Some("peer disconnected"));
 }
 
 #[test]

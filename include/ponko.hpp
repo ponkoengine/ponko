@@ -2288,9 +2288,13 @@ public:
     std::uint32_t height() const noexcept { return map_.height; }
     /// All tiles, row by row (`width() * height()`); tile_empty is a hole.
     std::uint16_t* tiles() const noexcept { return map_.tiles; }
-    /// Sets one tile (ignored outside the map); tile_empty clears it.
+    /// Sets one tile, not flipped (ignored outside the map); tile_empty clears it. tilemap_set_flipped places
+    /// a mirrored or turned one; take the tilemap from the world again after it.
     void set(std::uint32_t x, std::uint32_t y, std::uint16_t frame) noexcept {
-        if (x < map_.width && y < map_.height) map_.tiles[std::size_t(y) * map_.width + x] = frame;
+        if (x >= map_.width || y >= map_.height) return;
+        const std::size_t i = std::size_t(y) * map_.width + x;
+        map_.tiles[i] = frame;
+        if (map_.flips) map_.flips[i] = 0;
     }
     /// The frame at (x, y), or nothing for holes and outside the map.
     std::optional<std::uint16_t> get(std::uint32_t x, std::uint32_t y) const noexcept {
@@ -4494,11 +4498,14 @@ public:
     void remove_peer(std::uint64_t peer) { detail::check(ponko_interest_remove_peer(raw_, peer)); }
 };
 
-/// How a navmesh is baked (Rust `NavBakeSettings`): agent radius and height, the steepest walkable slope,
-/// cell sizes in meters. Start from nav_bake_defaults().
+/// How a navmesh is baked (Rust `NavBakeSettings`): agent radius and height, the steepest walkable slope
+/// in radians, cell sizes in meters. Start from nav_bake_for(character) or nav_bake_defaults().
 using nav_bake_settings = PonkoNavBakeSettings;
 /// A 0.3 m wide, 1.8 m tall agent on 45 degree slopes.
 inline nav_bake_settings nav_bake_defaults() { return ponko_nav_bake_settings_default(); }
+/// The bake for this character (Rust `NavBakeSettings::for_character`): its radius, height, steepest slope and
+/// highest step, with cells small enough that no path leads it where it can't climb.
+inline nav_bake_settings nav_bake_for(const character3d& c) { return ponko_nav_bake_settings_for_character(&c); }
 
 /// Walkable geometry to bake into a navmesh (ctx::bake_navmesh).
 class nav_sources {

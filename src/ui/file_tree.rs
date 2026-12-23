@@ -260,7 +260,7 @@ impl UiFiles {
     fn read(&self, path: &str) -> Result<String, Error> {
         HOMES.with_borrow(|homes| match homes.iter().find(|h| Some(h.id) == self.home) {
             Some(home) => {
-                if let Some(place) = home.sources.place_of(path) {
+                if let Some(place) = crate::assets::place_of(&home.sources, path) {
                     home.watcher.watch(path, place, crate::hot_reload::Asset::UiFile);
                 }
                 home.sources.find(path)?.into_text(path)

@@ -1603,6 +1603,7 @@ const FEATURE_COMPONENTS: [(&str, &[&str]); 4] = [
             "CharacterAnimator",
             "Decal3D",
             "HeldItem",
+            "HeldLayers",
             "LodFadeTime",
             "LodGroup",
             "LodHysteresis",
@@ -1935,6 +1936,15 @@ pub(crate) fn entities_to_save(world: &World) -> (Vec<Entity>, HashMap<Component
         .filter(|a| !a.is_empty() && left_out.is_none_or(|id| !a.component_ids().contains(&id)))
     {
         for &id in a.component_ids() {
+            // A character's skeleton comes back with its files.
+            #[cfg(feature = "3d")]
+            if world.component_id::<crate::anim::Skeleton>() == Some(id)
+                && world
+                    .component_id::<crate::anim::CharacterAnimator>()
+                    .is_some_and(|c| a.component_ids().contains(&c))
+            {
+                continue;
+            }
             if !reflected.contains(world.component_info(id).name()) {
                 *left.entry(id).or_default() += a.len();
             }
@@ -2779,7 +2789,6 @@ impl<H: Copy> Names<H> {
     }
 
     /// Names handle `id` after file `name`, over what was there.
-    #[cfg(feature = "3d")]
     pub(crate) fn set(&self, id: u32, name: &str, handle: H) {
         let mut table = self.table();
         table.by_id.insert(id, name.to_string());
@@ -3569,6 +3578,8 @@ pub(crate) fn reflect_model(world: &mut World) {
 pub(crate) struct ColliderFiles {
     pub(crate) by_mesh: HashMap<crate::physics3d_impl::CollisionMesh, Value>,
     pub(crate) by_file: HashMap<String, crate::physics3d_impl::CollisionMesh>,
+    /// Those of files that aren't there: cubes.
+    pub(crate) stand_ins: std::collections::HashSet<crate::physics3d_impl::CollisionMesh>,
 }
 
 /// A collider's mesh description as a lookup key: the same for every way

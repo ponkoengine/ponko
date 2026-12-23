@@ -1089,6 +1089,18 @@ impl UiBuilder<'_> {
         }
         self
     }
+    /// The color a progress bar and a slider are filled with, and a toggle's
+    /// mark: red for health, blue for mana.
+    /// ```
+    /// use ponko::prelude::*;
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let root = ui.root().id();
+    /// let health = ui.progress_bar(root).accent(Color::RED).value(0.7).id();
+    /// assert_eq!(ui.paint(health).unwrap().accent, Color::RED);
+    /// ```
+    pub fn accent(self, color: Color) -> Self {
+        self.paint_with(|p| p.accent = color)
+    }
     /// Border color and thickness in logical units.
     /// ```
     /// use ponko::prelude::*;

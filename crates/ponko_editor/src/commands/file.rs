@@ -1,10 +1,11 @@
 //! The File menu: projects and levels.
 
 use eframe::egui::{Key, Modifiers};
+use serde_json::Value;
 
 use super::{COMMAND_SHIFT, Command, Menu};
 use crate::editor::{Editor, Leaving, Request};
-use crate::icons;
+use crate::{icons, rearrange};
 
 fn has_project(editor: &Editor) -> bool {
     editor.project.is_some()
@@ -97,6 +98,57 @@ inventory::submit! {
     })
     .menu(Menu::File, 80)
     .when(has_project)
+}
+
+inventory::submit! {
+    Command::new("project.check", "Check Project", icons::CHECK_CIRCLE, |editor| {
+        editor.request(Request::Panel("check"));
+    })
+    .menu(Menu::File, 81)
+    .when(has_project)
+}
+
+inventory::submit! {
+    Command::new("files.uses", "Find Uses", icons::LINK, |editor| {
+        if let Some(name) = shown_file(editor) {
+            editor.files.uses_of = Some(name);
+        }
+        editor.request(Request::Panel("uses"));
+    })
+    .menu(Menu::Edit, 62)
+    .keys(Modifiers::ALT, Key::F12)
+    .when(has_project)
+}
+
+inventory::submit! {
+    Command::new("files.undo", "Undo the Last Change of Files", icons::ARROW_COUNTER_CLOCKWISE, |editor| {
+        rearrange::undo(editor, false);
+    })
+    .when(rearrange::can_undo)
+}
+
+inventory::submit! {
+    Command::new("files.redo", "Redo the Last Change of Files", icons::ARROW_CLOCKWISE, |editor| {
+        rearrange::undo(editor, true);
+    })
+    .when(rearrange::can_redo)
+}
+
+/// The file that the selected entity is made of or shows.
+fn shown_file(editor: &Editor) -> Option<String> {
+    fn first(value: &Value, is_file: &dyn Fn(&str) -> bool) -> Option<String> {
+        match value {
+            Value::String(text) => is_file(text).then(|| text.clone()),
+            Value::Array(list) => list.iter().find_map(|value| first(value, is_file)),
+            Value::Object(map) => map.values().find_map(|value| first(value, is_file)),
+            _ => None,
+        }
+    }
+    let (level, project) = (editor.level()?, editor.project.as_ref()?);
+    let entity = level.doc.entity(level.selection.primary()?)?;
+    let is_file = |name: &str| project.asset(name).is_some_and(|a| !a.folder);
+    let shown = || entity.components.values().find_map(|value| first(value, &is_file));
+    entity.prefab().map(str::to_string).or_else(shown)
 }
 
 inventory::submit! {

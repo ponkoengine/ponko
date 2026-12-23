@@ -17,6 +17,7 @@ use crate::render::batch::SpriteInstance;
 use crate::render::batch::{FULL_UV, uv_region};
 use crate::render::{FrameStatus, Renderer, Screenshot};
 use crate::spatial::SpatialGrid;
+use crate::stand_in::{Missing, Named};
 use crate::text::Font;
 use crate::texture::{Resized, Texture, inside};
 use crate::time::{FrameTiming, Time};
@@ -484,6 +485,9 @@ impl Ctx {
         crate::reflect::WorldReflect::reflect::<RenderLayers>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::camera::CameraTarget>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::storage::SaveRegion>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::interact::Usable>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::interact::Uses>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::timers::Lifetime>(&mut world);
         crate::reflect::reflect_sprite(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::light2d::PointLight2D>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::light2d::SpotLight2D>(&mut world);
@@ -638,6 +642,12 @@ impl Ctx {
     pub(crate) fn gpu_loss_error(&self) -> Option<crate::error::Error> {
         let why = self.gfx.gpu_lost.as_deref()?;
         Some(crate::error::Error::new(crate::error::ErrorKind::GpuLost, why))
+    }
+
+    /// Whether frames are drawn: in a window, or without one
+    /// ([`Game::draw_offscreen`](crate::Game::draw_offscreen)).
+    pub(crate) fn draws_frames(&self) -> bool {
+        !self.headless || self.gfx.renderer.is_some()
     }
 
     /// Engine side: draw everything queued this frame, then reset the queue.
@@ -1205,7 +1215,7 @@ impl Ctx {
         }
     }
 
-    /// The GPU a [`Game::bench_offscreen`](crate::Game::bench_offscreen) run
+    /// The GPU a [`Game::draw_offscreen`](crate::Game::draw_offscreen) run
     /// draws on (name and backend), or `None` without a renderer. Unstable
     /// (`bench-internals`).
     #[doc(hidden)]
@@ -1299,17 +1309,28 @@ impl Ctx {
     ///
     /// Loading them is what makes a component that names one readable from
     /// JSON; [`Ctx::load_scene`] does it by itself. A file that is missing is
-    /// an error that names it; a missing [material
-    /// file](crate::assets::MaterialFile) is logged and drawn as squares.
+    /// an error that names it, while a scene shows something else in its
+    /// place; a missing [material file](crate::assets::MaterialFile) is
+    /// logged and drawn as squares.
     ///
     /// ```no_run
     /// # fn f(ctx: &mut ponko::Ctx) -> Result<(), ponko::error::Error> {
-    /// let crab = ponko::json!({ "Sprite": { "texture": "crab.png" } });
+    /// let crab = ponko::prelude::json!({ "Sprite": { "texture": "crab.png" } });
     /// ctx.load_scene_assets(&crab)?;
     /// # Ok(())
     /// # }
     /// ```
     pub fn load_scene_assets(&mut self, json: &serde_json::Value) -> Result<(), crate::error::Error> {
+        self.load_assets_named(json, Missing::Fails)
+    }
+
+    /// Loads the assets `json` names, as a level or a prefab that is opened
+    /// does with [`Missing::StandsIn`].
+    pub(crate) fn load_assets_named(
+        &mut self,
+        json: &serde_json::Value,
+        missing: Missing,
+    ) -> Result<(), crate::error::Error> {
         #[cfg(feature = "3d")]
         use crate::reflect::MATERIALS;
         let mut names = Vec::new();
@@ -1317,11 +1338,11 @@ impl Ctx {
         crate::reflect::asset_names(json, "ParticleEmitter2D", "texture", &mut names);
         crate::reflect::asset_names(json, "Animation", "texture", &mut names);
         for name in names.drain(..) {
-            self.gfx.try_load_texture(&name)?;
+            self.load_named(Named::Texture, &name, missing)?;
         }
         crate::reflect::asset_names(json, "Skeleton2D", "skeleton", &mut names);
         for name in names.drain(..) {
-            self.try_load_skeleton2d(&name)?;
+            self.load_named(Named::Skeleton2d, &name, missing)?;
         }
         crate::reflect::asset_names(json, "SpriteMaterial", "file", &mut names);
         for name in names.drain(..) {
@@ -1335,11 +1356,11 @@ impl Ctx {
             names.sort_unstable();
             names.dedup();
             for name in names.drain(..) {
-                self.gfx.try_load_mesh(&name)?;
+                self.load_named(Named::Mesh, &name, missing)?;
             }
             crate::reflect::names_within(json, &MATERIALS, "texture", &mut names);
             for name in names.drain(..) {
-                self.gfx.texture_material(&name)?;
+                self.load_named(Named::ModelTexture, &name, missing)?;
             }
             crate::reflect::names_within(json, &MATERIALS, "file", &mut names);
             for name in names.drain(..) {
@@ -1347,12 +1368,12 @@ impl Ctx {
             }
             crate::reflect::asset_names(json, "AudioSource3D", "sound", &mut names);
             for name in names {
-                self.audio.try_load_sound(&name)?;
+                self.load_named(Named::Sound, &name, missing)?;
             }
         }
         #[cfg(feature = "physics3d")]
-        self.load_collider_files(json)?;
-        self.load_scene_asset_fields(json)
+        self.load_collider_files(json, missing)?;
+        self.load_scene_asset_fields(json, missing)
     }
 
     /// Reloads textures, fonts, sounds and data files that changed (checked a few times a second).

@@ -1499,6 +1499,7 @@ fn write_temp(path: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
     let temp = with_suffix(path, TEMP);
     let mut file = std::fs::File::create(&temp)?;
     let written = file.write_all(bytes).and_then(|()| file.sync_all());
+    #[cfg_attr(target_arch = "wasm32", allow(clippy::drop_non_drop))]
     drop(file);
     if let Err(e) = written {
         let _ = std::fs::remove_file(&temp);

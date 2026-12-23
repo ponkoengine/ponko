@@ -334,6 +334,9 @@ mod physics3d_impl;
 #[cfg(any(feature = "physics", feature = "physics3d"))]
 mod physics_links;
 mod platform;
+// Windows beside each other and a folder of edits: not in a browser.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+mod played;
 mod profiler;
 #[cfg(any(all(target_arch = "wasm32", feature = "window"), test))]
 mod query;
@@ -351,6 +354,7 @@ pub mod sheet;
 pub mod skeleton2d;
 pub mod spatial;
 mod sprite_material;
+mod stand_in;
 pub mod state;
 #[cfg(feature = "steam")]
 pub mod steam;

@@ -5,7 +5,7 @@ mod common;
 
 use std::path::PathBuf;
 
-use ponko::locale::Strings;
+use ponko::locale::{StringTable, Strings};
 use ponko::prelude::*;
 use ponko::ui::{ScreenMode, Ui, UiFile, UiId, UiInput};
 
@@ -124,7 +124,7 @@ fn it_is_used_with_the_keyboard_and_closes_as_any_screen() {
     frame(
         &mut ui,
         UiInput {
-            activate: true,
+            confirm: true,
             ..Default::default()
         },
     );
@@ -275,13 +275,14 @@ fn texts_of_the_string_tables_take_the_values() {
             { "kind": "label", "name": "purse", "text_key": "purse" },
             { "kind": "dropdown", "name": "size", "item_keys": ["small", "big"], "selected": 1 } ] }"#,
     );
-    let mut strings = Strings::new("en");
-    strings
-        .add_json("en", r#"{ "purse": "{coins} coins", "small": "Small", "big": "Big" }"#)
-        .unwrap();
-    strings
-        .add_json("de", r#"{ "purse": "{coins} Taler", "small": "Klein", "big": "Groß" }"#)
-        .unwrap();
+    let mut strings = Strings::default();
+    for table in [
+        r#"{ "language": "en", "strings": { "purse": "{coins} coins", "small": "Small", "big": "Big" } }"#,
+        r#"{ "language": "de", "strings": { "purse": "{coins} Taler", "small": "Klein", "big": "Groß" } }"#,
+    ] {
+        strings.insert(StringTable::from_json(table).unwrap());
+    }
+    strings.set_language("en");
     let mut ui = Ui::default();
     let shop = ui.open(&path, ScreenMode::Modal);
     ui.set(shop, "coins", 3);

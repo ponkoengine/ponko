@@ -207,6 +207,7 @@ pub struct Graphics {
     pub(crate) gpu_lost: Option<String>,
     /// What material files said.
     pub(crate) material_files: crate::material_load::MaterialFiles,
+    pub(crate) stand_ins: crate::stand_in::StandIns,
     /// Sprite shaders and materials.
     pub(crate) sprites: crate::sprite_material::SpriteAssets,
     /// 2D lighting: the ambient light, normal maps and this frame's lights.
@@ -618,7 +619,11 @@ impl Graphics {
             }
         };
         let texture = self.resized.now(texture);
-        self.texture_names.add(texture.id, path, texture);
+        if self.stand_ins.textures.remove(path).is_some() {
+            self.texture_names.set(texture.id, path, texture);
+        } else {
+            self.texture_names.add(texture.id, path, texture);
+        }
         Ok(texture)
     }
 
@@ -1545,7 +1550,8 @@ impl Graphics {
     }
 
     /// Saves the next frame as a PNG at `path`, once it has been drawn.
-    /// Does nothing in headless runs (there is no frame). Errors are printed.
+    /// Does nothing in headless runs, which draw nothing, unless they
+    /// [draw without a window](crate::Game::draw_offscreen). Errors are printed.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -1619,6 +1625,7 @@ impl Graphics {
             renderer: None,
             gpu_lost: None,
             material_files: Default::default(),
+            stand_ins: Default::default(),
             sprites: Default::default(),
             lights2d: Default::default(),
             shader_statuses: Vec::new(),
@@ -2143,6 +2150,12 @@ impl Graphics {
             return;
         }
         self.renderer().update_texture(texture.id, w, h, rgba);
+    }
+
+    /// Whether a picture of the next frame was asked for.
+    #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+    pub(crate) fn screenshot_waits(&self) -> bool {
+        !self.screenshots.is_empty()
     }
 
     pub(crate) fn queue_screenshot(

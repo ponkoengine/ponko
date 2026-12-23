@@ -13,7 +13,7 @@ use ponko::prelude::*;
 fn main() {
     let started = Instant::now();
     let world = Game::new("first frame", 1280, 720)
-        .bench_offscreen()
+        .draw_offscreen(true)
         .run_headless_with(1, |ctx| {
             let texture = ctx.gfx.create_texture(32, 32, &[255; 32 * 32 * 4]);
             ctx.world

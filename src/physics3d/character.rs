@@ -322,6 +322,7 @@ fn plan_from(
     dt: f32,
     hit: impl FnMut(CharacterCollision),
 ) -> Plan {
+    crate::collision::check_max_slope(c.max_slope);
     let gravity = physics.gravity;
     let up = Vec3::Y;
     let controller = KinematicCharacterController {

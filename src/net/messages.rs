@@ -587,6 +587,9 @@ enum Wire {
     #[cfg(any(test, feature = "steam", feature = "webrtc", feature = "lobby"))]
     Custom(Box<dyn PacketTransport>),
     Udp(UdpSocket),
+    /// Between two others, for a moment ([`NetMessages::accept_web`]).
+    #[cfg(not(target_arch = "wasm32"))]
+    Closed,
     /// A UDP host that also takes browser clients over WebSocket.
     #[cfg(not(target_arch = "wasm32"))]
     UdpWeb(UdpSocket, Box<super::websocket::WebListener>, bool),
@@ -609,6 +612,8 @@ impl Wire {
             Self::Custom(_) => Err(io::Error::other("no UDP address")),
             Self::Udp(s) => s.local_addr(),
             #[cfg(not(target_arch = "wasm32"))]
+            Self::Closed => Err(io::Error::other("no address")),
+            #[cfg(not(target_arch = "wasm32"))]
             Self::UdpWeb(s, ..) => s.local_addr(),
             Self::Web(_) => Err(io::Error::other("no UDP address")),
             Self::Local { me, .. } => Ok(local_addr(*me)),
@@ -619,6 +624,8 @@ impl Wire {
             #[cfg(any(test, feature = "steam", feature = "webrtc", feature = "lobby"))]
             Self::Custom(t) => t.send(addr, bytes),
             Self::Udp(s) => udp_send(s, addr, bytes),
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Closed => Ok(false),
             #[cfg(not(target_arch = "wasm32"))]
             Self::UdpWeb(s, web, _) => {
                 if super::websocket::WebListener::owns(addr) {
@@ -643,7 +650,8 @@ impl Wire {
                 let Some(due) = link.arrival(*me, *sent, *now) else {
                     return Ok(true);
                 };
-                let mut queues = inboxes.lock().expect("loopback inbox");
+                // An endpoint also says goodbye while a panic unwinds.
+                let mut queues = inboxes.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 if let Some(queue) = queues.get_mut(usize::from(addr.port() - 1))
                     && queue.len() < 4096
                 {
@@ -659,6 +667,8 @@ impl Wire {
             Self::Custom(t) => t.recv(buf),
             Self::Udp(s) => udp_recv(s, buf),
             #[cfg(not(target_arch = "wasm32"))]
+            Self::Closed => Ok(None),
+            #[cfg(not(target_arch = "wasm32"))]
             Self::UdpWeb(s, web, web_first) => {
                 // Alternate, so neither side starves the other.
                 *web_first = !*web_first;
@@ -671,10 +681,14 @@ impl Wire {
                 }
             }
             Self::Web(client) => {
-                if let Some(e) = client.take_error() {
-                    return Err(io::Error::new(io::ErrorKind::ConnectionAborted, e));
+                // What arrived before the connection closed comes first.
+                if let Some(n) = client.recv(buf) {
+                    return Ok(Some((super::websocket::HOST, n)));
                 }
-                Ok(client.recv(buf).map(|n| (super::websocket::HOST, n)))
+                match client.take_error() {
+                    Some(e) => Err(io::Error::new(io::ErrorKind::ConnectionAborted, e)),
+                    None => Ok(None),
+                }
             }
             Self::Local { me, inboxes, now, .. } => {
                 // Reverse arrival intentionally exercises packet reordering:
@@ -690,6 +704,20 @@ impl Wire {
                         (addr, bytes.len())
                     }))
             }
+        }
+    }
+
+    /// A peer whose connection the carrier knows is closed, and why.
+    fn departed(&mut self) -> Option<(SocketAddr, &'static str)> {
+        match self {
+            #[cfg(any(test, feature = "steam", feature = "webrtc", feature = "lobby"))]
+            Self::Custom(t) => t.departed(),
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::UdpWeb(_, web, _) => web.departed().map(|addr| (addr, "the connection closed")),
+            Self::Web(client) => client
+                .is_closed()
+                .then_some((super::websocket::HOST, "the connection closed")),
+            _ => None,
         }
     }
 }
@@ -1090,10 +1118,10 @@ impl NetMessages {
                 return Err(invalid("only a UDP host accepts browser clients"));
             }
             let web = super::bind::web(addr)?;
-            let Wire::Udp(socket) = self.wire else {
-                unreachable!("checked above");
+            self.wire = match std::mem::replace(&mut self.wire, Wire::Closed) {
+                Wire::Udp(socket) => Wire::UdpWeb(socket, Box::new(web), false),
+                other => other,
             };
-            self.wire = Wire::UdpWeb(socket, Box::new(web), false);
             Ok(self)
         }
         #[cfg(target_arch = "wasm32")]
@@ -1279,14 +1307,15 @@ impl NetMessages {
             self.stats.bytes_received += n as u64;
             self.receive(addr, &buf[..n]);
         }
-        #[cfg(any(test, feature = "steam", feature = "webrtc", feature = "lobby"))]
-        while let Wire::Custom(t) = &mut self.wire
-            && let Some((addr, why)) = t.departed()
-        {
-            if let Some(peer) = self.links.iter().find(|(_, l)| l.addr == addr).map(|(&p, _)| p) {
-                self.links.remove(&peer);
-                self.lost(peer, why.into());
-            }
+        while let Some((addr, why)) = self.wire.departed() {
+            let Some(peer) = self.links.iter().find(|(_, l)| l.addr == addr).map(|(&p, _)| p) else {
+                if self.hosting {
+                    continue;
+                }
+                break;
+            };
+            self.links.remove(&peer);
+            self.lost(peer, why.into());
         }
         // Reuse the peer map allocation; remove expired links with retain after
         // collecting all work, without a per-frame peer snapshot.
@@ -1674,7 +1703,10 @@ impl NetMessages {
         match kind {
             DATA => link.renet.process_packet(&data[HEADER..]),
             BYE => {
-                self.links.remove(&peer);
+                // What it said before it left arrives first.
+                if let Some(mut link) = self.links.remove(&peer) {
+                    let _ = self.take_messages(peer, &mut link);
+                }
                 self.lost(peer, "peer disconnected".into());
             }
             _ => {}
@@ -1780,7 +1812,7 @@ impl NetMessages {
         Ok(())
     }
     /// Ends every connection and tells the peers, before the endpoint goes.
-    pub(crate) fn close(&mut self) {
+    fn close(&mut self) {
         let peers: Vec<PeerId> = self.links.keys().copied().collect();
         for peer in peers {
             let _ = self.disconnect(peer);
@@ -1946,6 +1978,15 @@ impl NetMessages {
             self.internal
                 .push_back((peer, reliable, renet::Bytes::copy_from_slice(bytes)));
         }
+    }
+}
+
+impl Drop for NetMessages {
+    /// The peers hear at once that this side is gone (the game quit, the
+    /// server stopped), as after [`disconnect`](Self::disconnect). It never
+    /// waits; a peer that gets none of the goodbyes finds out by timeout.
+    fn drop(&mut self) {
+        self.close();
     }
 }
 
