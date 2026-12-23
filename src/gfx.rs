@@ -116,6 +116,22 @@ enum Layer {
 ///   write entities take `&mut World`, so `ctx.gfx` borrows apart from
 ///   `ctx.world`.
 ///
+/// # Finding a call
+///
+/// The calls below stand in titled groups, everyday ones first:
+///
+/// | To | Start with |
+/// |---|---|
+/// | draw this frame | [`draw`](Self::draw), [`draw_text`](Self::draw_text), [`draw_rect`](Self::draw_rect) |
+/// | load a file | [`load_texture`](Self::load_texture), [`load_font`](Self::load_font), and with `3d` `load_mesh`, `load_clip`, `load_shader` |
+/// | make an asset in code | [`create_texture`](Self::create_texture), and with `3d` `create_mesh`, `create_material` |
+/// | show many copies of one mesh | `create_instance_batch`, `create_crowd` (`3d`) |
+/// | set up the screen | [`set_vsync`](Self::set_vsync), [`set_hdr_output`](Self::set_hdr_output) |
+/// | see what it costs | [`video_memory`](Self::video_memory), [`sprite_count`](Self::sprite_count), and with `3d` `mesh_costs` |
+///
+/// Every `load_*` has a `try_load_*` twin that returns the error instead of
+/// stopping the game.
+///
 /// ```
 /// use ponko::prelude::*;
 ///
@@ -264,455 +280,10 @@ pub struct PresentSupport {
     pub mailbox: bool,
 }
 
+/// # Everyday drawing
+///
+/// Sprites, text and shapes, queued for this frame: call these every frame.
 impl Graphics {
-    pub(crate) fn new(
-        asset_sources: assets::SharedSources,
-        watcher: crate::hot_reload::SharedWatcher,
-        texture_names: crate::reflect::TextureNames,
-        #[cfg(feature = "3d")] mesh_names: crate::reflect::MeshNames,
-        #[cfg(feature = "3d")] material_names: crate::reflect::MaterialNames,
-    ) -> Self {
-        Self {
-            residency: Default::default(),
-            streaming: Default::default(),
-            sim_tick: 0,
-            headless: false,
-            frame: 0,
-            headless_textures: crate::handle::SlotCounter::starting_at(1),
-            textures_live: Default::default(),
-            default_filter: TextureFilter::default(),
-            nearest: Default::default(),
-            asset_ledger: Default::default(),
-            asset_sources,
-            watcher,
-            loaded_textures: AssetCache::default(),
-            packed_tilesets: Default::default(),
-            aseprite: Default::default(),
-            loaded_fonts: AssetCache::default(),
-            texture_names,
-            #[cfg(feature = "3d")]
-            mesh_names,
-            #[cfg(feature = "3d")]
-            material_names,
-            renderer: None,
-            gpu_lost: None,
-            sprites: Default::default(),
-            lights2d: Default::default(),
-            shader_statuses: Vec::new(),
-            screenshots: Vec::new(),
-            #[cfg(feature = "3d")]
-            frame_generation: false,
-            draw_list: DrawList::default(),
-            ui_list: DrawList::default(),
-            cameras2d: Vec::new(),
-            clear_color: Color::PONKO_DARK,
-            hdr_output: crate::render::HdrOutput::default(),
-            text: Text::new(),
-            selection_scratch: Vec::new(),
-            glyph_scratch: Vec::new(),
-            font_pages: Vec::new(),
-            scale_factor: 1.0,
-            white: None,
-            circle: None,
-            #[cfg(feature = "3d")]
-            assets3d: Default::default(),
-            // The main view's frame looks only at the models that changed:
-            // the game loop keeps the removal logs it reads.
-            #[cfg(feature = "3d")]
-            world_origin: crate::origin::WorldOrigin::default(),
-            #[cfg(feature = "3d")]
-            camera_relative: false,
-            #[cfg(feature = "3d")]
-            frame3d: {
-                let mut frame = crate::three::Frame3D::default();
-                frame.follow_changes(true);
-                frame
-            },
-            #[cfg(feature = "3d")]
-            icons: Vec::new(),
-            #[cfg(feature = "3d")]
-            autotune: None,
-            #[cfg(feature = "compressed-textures")]
-            compressed: Default::default(),
-            #[cfg(feature = "3d")]
-            texture_mip_limit: 0,
-            #[cfg(feature = "3d")]
-            anisotropy: crate::render::DEFAULT_ANISOTROPY,
-            vsync: true,
-            adaptive_vsync: false,
-            present_rate: None,
-        }
-    }
-
-    /// What the operating system says about the GPU's own memory (VRAM)
-    /// for this game: the card's size, how much the game may use before
-    /// the system moves some of it to system memory (every frame then
-    /// waits on it), and how much it uses now. For a settings screen that
-    /// warns when the chosen quality won't fit (compare an estimate built
-    /// from [`gpu_memory`](Self::gpu_memory) against `budget`).
-    ///
-    /// Where it comes from: DXGI on Windows (whichever backend draws);
-    /// Metal's recommended working set and allocated size on macOS and iOS;
-    /// `VK_EXT_memory_budget` on the Vulkan backend elsewhere, so `None` on
-    /// a Vulkan driver without that extension (or one wgpu keeps it off on,
-    /// such as Mesa's RADV for now). `None` too on OpenGL, WebGPU and
-    /// WebGL, headless, and when the system doesn't say.
-    /// [`VideoMemory::shared`](crate::perf::VideoMemory::shared) says
-    /// whether the GPU has memory of its own. It asks the system each call:
-    /// a few times a second at most, not every frame.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-    ///     assert!(ctx.gfx.video_memory().is_none(), "no GPU when headless");
-    /// });
-    /// ```
-    pub fn video_memory(&self) -> Option<crate::perf::VideoMemory> {
-        self.renderer.as_ref().filter(|_| !self.headless)?.video_memory()
-    }
-
-    /// The GPU memory the engine holds for this game, by class (textures,
-    /// meshes, shadows, frame targets, ...), as the performance report
-    /// counts it: [`GpuMemory`](crate::perf::GpuMemory). Built when asked
-    /// for, walking every texture and buffer: not every frame. `None`
-    /// headless.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-    ///     assert!(ctx.gfx.gpu_memory().is_none(), "no GPU when headless");
-    /// });
-    /// ```
-    pub fn gpu_memory(&self) -> Option<crate::perf::GpuMemory> {
-        self.renderer.as_ref().filter(|_| !self.headless)?.gpu_memory()
-    }
-
-    /// Makes 3D textures loaded from now on drop their `levels` largest mip
-    /// levels before they reach the GPU, as Unity's texture mipmap limit
-    /// does: each level halves their width and height and quarters their
-    /// video memory. Use it on GPUs with little video memory, where a world
-    /// that doesn't fit spills into system memory and every frame waits on
-    /// it. 0 (the default) keeps full resolution; at most 4.
-    ///
-    /// It applies to images loaded from files for 3D: the images of model
-    /// files (`load_mesh`, scenes and their materials) and texture arrays
-    /// loaded with `load_texture_array`, RGBA and block-compressed alike.
-    /// Textures keep at least 32 pixels on each side, so small masks and
-    /// lookup strips don't change. Never changed: textures and arrays made
-    /// from pixels in code (`create_texture`, `create_texture_array`),
-    /// which are often data a shader reads texel by texel at the size it
-    /// was made (a weight map, a packed table), textures loaded with
-    /// `load_texture` (sprites, UI) and render targets. Already loaded
-    /// textures keep their size: set it before loading the world, or reload
-    /// what should change.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-    ///     ctx.gfx.set_texture_mip_limit(1); // half resolution, a quarter of the memory
-    ///     assert_eq!(ctx.gfx.texture_mip_limit(), 1);
-    /// });
-    /// ```
-    #[cfg(feature = "3d")]
-    pub fn set_texture_mip_limit(&mut self, levels: u32) {
-        self.texture_mip_limit = levels.min(crate::mip_limit::MAX_LIMIT);
-    }
-
-    /// The limit [`set_texture_mip_limit`](Self::set_texture_mip_limit) set.
-    #[cfg(feature = "3d")]
-    pub fn texture_mip_limit(&self) -> u32 {
-        self.texture_mip_limit
-    }
-
-    /// How sharp 3D textures stay when seen at a slant (a road or a floor
-    /// toward the horizon): anisotropic filtering with up to `level` samples
-    /// per pixel, as a graphics settings screen offers it: 1 (off: plain
-    /// trilinear filtering, blurry at grazing angles), 2, 4, 8 (the
-    /// default) or 16 (the sharpest). Any other value takes the nearest of
-    /// these below it (0 counts as 1, above 16 as 16). It applies to every
-    /// material's images, terrain's included, from the next frame: the
-    /// materials are bound to a new sampler, nothing is loaded again. Higher
-    /// levels cost more texture reads at slanted surfaces only; 16 over 8
-    /// costs little on desktop GPUs. GPUs without anisotropic filtering
-    /// (some WebGL2 and older mobile ones) filter plainly at any level.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-    ///     assert_eq!(ctx.gfx.anisotropic_filtering(), 8);
-    ///     ctx.gfx.set_anisotropic_filtering(16);
-    ///     assert_eq!(ctx.gfx.anisotropic_filtering(), 16);
-    ///     ctx.gfx.set_anisotropic_filtering(12); // the nearest level below
-    ///     assert_eq!(ctx.gfx.anisotropic_filtering(), 8);
-    /// });
-    /// ```
-    #[cfg(feature = "3d")]
-    pub fn set_anisotropic_filtering(&mut self, level: u32) {
-        self.anisotropy = anisotropy_level(level);
-        #[cfg(feature = "window")]
-        if let Some(renderer) = &mut self.renderer {
-            renderer.follow_anisotropy(self.anisotropy);
-        }
-    }
-
-    /// The level [`set_anisotropic_filtering`](Self::set_anisotropic_filtering)
-    /// set: 1, 2, 4, 8 (the default) or 16.
-    #[cfg(feature = "3d")]
-    pub fn anisotropic_filtering(&self) -> u32 {
-        u32::from(self.anisotropy)
-    }
-
-    /// Turns vsync on or off while the game runs, as a settings screen
-    /// does: with it, frames are shown at the display's refresh rate without
-    /// tearing; without it, as fast as the game draws them (tearing where
-    /// the platform shows frames at once). [`Game::vsync`](crate::game::Game::vsync)
-    /// chooses how the window opens; this changes it from the next frame by
-    /// configuring the window's surface again (nothing else is made again).
-    /// On the web the browser paces frames either way. Headless, it only
-    /// keeps the setting.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-    ///     assert!(ctx.gfx.vsync(), "on by default");
-    ///     ctx.gfx.set_vsync(false);
-    ///     assert!(!ctx.gfx.vsync());
-    /// });
-    /// ```
-    pub fn set_vsync(&mut self, on: bool) {
-        self.vsync = on;
-        #[cfg(feature = "window")]
-        if let Some(renderer) = &mut self.renderer {
-            renderer.set_vsync(on, self.adaptive_vsync);
-        }
-    }
-
-    /// Adaptive vsync, while vsync is on: a frame ready in time waits for
-    /// the display's refresh as with vsync, and a late one is shown at once
-    /// (it may tear) instead of waiting for the next refresh, so a frame
-    /// rate a little under the refresh rate doesn't fall to half of it.
-    /// This is the swap chain's relaxed FIFO mode; where the window's
-    /// surface doesn't offer it ([`PresentSupport::adaptive`]), frames are
-    /// presented with plain vsync. On macOS (3D builds), in fullscreen on a
-    /// display with a variable refresh range (ProMotion, Adaptive-Sync),
-    /// frames are presented paced instead
-    /// (`presentDrawable:afterMinimumDuration:`), at the rate
-    /// [`set_present_rate`](Self::set_present_rate) asks for;
-    /// [`presented_intervals_ms`](Self::presented_intervals_ms) shows what
-    /// the display did. Off by default.
-    ///
-    /// Variable refresh displays (G-Sync, FreeSync, Adaptive-Sync) need
-    /// nothing here: the driver or the OS varies the refresh to the frames
-    /// presented with vsync on in a fullscreen or borderless window; keep the
-    /// frame rate a little under the display's highest refresh rate so it
-    /// stays inside the variable range
-    /// ([`Monitor::variable_refresh`](crate::window::Monitor::variable_refresh),
-    /// [`RefreshRange::frame_cap_hz`](crate::window::RefreshRange::frame_cap_hz)).
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-    ///     ctx.gfx.set_adaptive_vsync(true);
-    ///     assert!(ctx.gfx.adaptive_vsync() && ctx.gfx.vsync());
-    /// });
-    /// ```
-    pub fn set_adaptive_vsync(&mut self, on: bool) {
-        self.adaptive_vsync = on;
-        #[cfg(feature = "window")]
-        if let Some(renderer) = &mut self.renderer {
-            renderer.set_vsync(self.vsync, on);
-        }
-    }
-
-    /// The rate frames are presented at, at most, where the platform paces
-    /// presentation itself: macOS with adaptive vsync
-    /// ([`set_adaptive_vsync`](Self::set_adaptive_vsync)) on a variable
-    /// refresh display in fullscreen, where each frame then stays on screen
-    /// at least `1 / rate` seconds, so frames that take a little less reach
-    /// the screen at an even pace instead of whenever each is done (the
-    /// display shows each frame at its own steps: a 120 Hz ProMotion panel
-    /// steps in 4.17 ms, so 240 divided by a whole number, such as 60, 48 or
-    /// 40, paces exactly, and other rates round down to the next of those).
-    /// `None` (the default) shows frames as they come. Elsewhere it does
-    /// nothing: hold the game's own frame rate there (a frame cap).
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-    ///     ctx.gfx.set_present_rate(Some(48.0));
-    ///     assert_eq!(ctx.gfx.present_rate(), Some(48.0));
-    /// });
-    /// ```
-    pub fn set_present_rate(&mut self, rate: Option<f32>) {
-        self.present_rate = rate;
-        #[cfg(feature = "window")]
-        if let Some(renderer) = &mut self.renderer {
-            renderer.set_present_rate(rate);
-        }
-    }
-
-    /// What [`set_present_rate`](Self::set_present_rate) set last.
-    pub fn present_rate(&self) -> Option<f32> {
-        self.present_rate
-    }
-
-    /// What [`set_adaptive_vsync`](Self::set_adaptive_vsync) set last.
-    pub fn adaptive_vsync(&self) -> bool {
-        self.adaptive_vsync
-    }
-
-    /// Which presentation modes the window's surface offers (all `false`
-    /// headless or before the window opens).
-    pub fn present_support(&self) -> PresentSupport {
-        #[cfg(feature = "window")]
-        if let Some(renderer) = &self.renderer {
-            return renderer.present_support();
-        }
-        PresentSupport::default()
-    }
-
-    /// Whether frames are presented with vsync: what
-    /// [`Game::vsync`](crate::game::Game::vsync) or
-    /// [`set_vsync`](Self::set_vsync) set last.
-    pub fn vsync(&self) -> bool {
-        self.vsync
-    }
-
-    /// Turns frame generation on or off: one generated frame is shown
-    /// between each two the game draws, so the window shows about twice as
-    /// many frames as are drawn. Each generated frame is made from the two
-    /// drawn frames around it, their depth and motion, with this frame's UI
-    /// laid over it unchanged, so text and the HUD don't smear.
-    ///
-    /// Frames are then presented with vsync, whatever
-    /// [`set_vsync`](Self::set_vsync) says, so the display shows the
-    /// generated and drawn frames on consecutive refreshes: evenly when the
-    /// game draws at half the display's rate or a little less. Each drawn
-    /// frame reaches the screen one refresh later than without it, and
-    /// what moves fast between two frames can show artifacts in the
-    /// generated one, more so the lower the drawn rate: it suits games that
-    /// already draw 50 to 60 frames a second or more.
-    ///
-    /// Where this device can't generate frames
-    /// ([`GpuFeature::FrameGeneration`](crate::render::GpuFeature::FrameGeneration)
-    /// in [`gpu_capabilities`](Self::gpu_capabilities): MetalFX's
-    /// interpolator on macOS 26 or later, else AMD's FSR frame generation,
-    /// which needs compute shaders), frames are drawn and shown as without it. Not
-    /// while a screenshot is taken, with HDR output, or with 3D window
-    /// views. Headless, it only keeps the setting.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-    ///     ctx.gfx.set_frame_generation(true);
-    ///     assert!(ctx.gfx.frame_generation());
-    ///     assert_eq!(ctx.gfx.frame_generation_stats().shown, 0, "headless: nothing is shown");
-    /// });
-    /// ```
-    #[cfg(feature = "3d")]
-    pub fn set_frame_generation(&mut self, on: bool) {
-        self.frame_generation = on;
-        #[cfg(feature = "window")]
-        if let Some(renderer) = &mut self.renderer {
-            renderer.set_frame_generation(on);
-        }
-    }
-
-    /// Whether frame generation is asked for: what
-    /// [`set_frame_generation`](Self::set_frame_generation) set last.
-    #[cfg(feature = "3d")]
-    pub fn frame_generation(&self) -> bool {
-        self.frame_generation
-    }
-
-    /// Frames drawn and shown since frame generation was turned on, and
-    /// whether the last frame showed a generated one: shown over drawn is
-    /// how many frames the window gets for each one drawn.
-    #[cfg(feature = "3d")]
-    pub fn frame_generation_stats(&mut self) -> crate::render::FrameGenerationStats {
-        #[cfg(feature = "window")]
-        if let Some(renderer) = &mut self.renderer {
-            let (drawn, shown, generating) = renderer.frame_generation_counts();
-            let shown_intervals_ms = renderer.frame_generation_shown_intervals();
-            let generation_gpu_ms = renderer.frame_generation_gpu_ms();
-            return crate::render::FrameGenerationStats {
-                drawn,
-                shown,
-                generating,
-                shown_intervals_ms,
-                generation_gpu_ms,
-            };
-        }
-        crate::render::FrameGenerationStats::default()
-    }
-
-    /// The intervals between the last frames that reached the screen, in
-    /// milliseconds, oldest first (up to about two seconds' worth), where
-    /// their real presentation times are known: macOS with frame
-    /// generation, or with adaptive vsync on a variable refresh display
-    /// ([`set_adaptive_vsync`](Self::set_adaptive_vsync)). Empty elsewhere
-    /// and headless. What the display really did, not what was drawn.
-    #[cfg(feature = "3d")]
-    pub fn presented_intervals_ms(&mut self) -> Vec<f32> {
-        #[cfg(feature = "window")]
-        if let Some(renderer) = &mut self.renderer {
-            return renderer.frame_generation_shown_intervals();
-        }
-        Vec::new()
-    }
-
-    /// Saves the next generated frame (with frame generation on) as a PNG
-    /// at `path`, instead of a drawn one: for looking at what generation
-    /// makes between two frames. Without frame generation it waits.
-    #[cfg(feature = "3d")]
-    pub fn save_generated_frame(&mut self, path: impl Into<PathBuf>) {
-        #[cfg(feature = "window")]
-        if let Some(renderer) = &mut self.renderer {
-            renderer.shoot_generated_frame();
-        }
-        self.save_screenshot(path);
-    }
-
-    /// Sets the background color. It stays until you change it. In 3D it
-    /// shows only behind a flat sky (`ctx.scene3d.sky.atmosphere` off): the
-    /// default atmosphere draws the whole sky itself.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn setup(ctx: &mut Ctx) {
-    /// ctx.gfx.clear(Color::hex(0x203040));
-    /// # }
-    /// ```
-    pub fn clear(&mut self, color: Color) {
-        self.clear_color = color;
-    }
-
-    /// Puts what is drawn in the world from now on (this frame) on
-    /// `layers`: a 2D camera ([`ctx.camera`](crate::ctx::Ctx::camera) or a
-    /// [`d2::View`](crate::d2::View)'s) draws it only if its
-    /// [`layers`](crate::d2::Camera::layers) share one. Each frame starts
-    /// on [`RenderLayers::DEFAULT`](crate::camera::RenderLayers::DEFAULT),
-    /// which every camera draws unless told otherwise. Sprite entities
-    /// take theirs from a [`RenderLayers`](crate::camera::RenderLayers)
-    /// component instead. Screen UI is drawn over every camera, whatever
-    /// its layers. Sprites off the default layer batch like clipped ones:
-    /// a little extra work for each sprite drawn while it is set.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// use ponko::camera::RenderLayers;
-    /// # fn update(ctx: &mut Ctx, crab: Texture, marker: Texture) {
-    /// ctx.gfx.draw(crab, vec2(400.0, 300.0)); // every camera
-    /// ctx.gfx.set_layers(RenderLayers::layer(1));
-    /// ctx.gfx.draw(marker, vec2(400.0, 300.0)); // the minimap only
-    /// ctx.gfx.set_layers(RenderLayers::DEFAULT);
-    /// ctx.camera.layers = RenderLayers::ALL.without(1);
-    /// # }
-    /// ```
-    pub fn set_layers(&mut self, layers: crate::camera::RenderLayers) {
-        self.draw_list.set_layers(layers.0);
-    }
-
     /// Draws `texture` centered at `pos`, in world units (window pixels until
     /// you move or zoom [`camera`](crate::ctx::Ctx::camera)).
     ///
@@ -822,120 +393,6 @@ impl Graphics {
         self.glyph_scratch = quads;
     }
 
-    /// Lays `text` out at `size` window pixels per line, as
-    /// [`draw_text_ex`](Self::draw_text_ex) draws it, appending its glyphs
-    /// to `out` (missing ones go into the atlas) for
-    /// [`push_glyphs`](Self::push_glyphs) to draw wherever the text goes.
-    /// Headless, it only measures. Returns the size, as
-    /// [`measure_text_ex`](Self::measure_text_ex) does. `slanted` gives
-    /// the glyphs leaning right from the baseline (italic text with no
-    /// italic font); the size stays the upright text's.
-    pub(crate) fn lay_out_glyphs(
-        &mut self,
-        text: &str,
-        font: Font,
-        size: f32,
-        slanted: bool,
-        out: &mut Vec<GlyphQuad>,
-    ) -> Vec2 {
-        let scale = self.scale_factor;
-        if self.headless || text.is_empty() {
-            return self.text.layout(text, font, size * scale, false) / scale;
-        }
-        if self.font_pages.is_empty()
-            && let Some(renderer) = &self.renderer
-        {
-            self.text.set_max_page_side(renderer.max_texture_size());
-        }
-        let measured = self.text.layout_styled(text, font, size * scale, true, slanted) / scale;
-        // A test rig draws from one stand-in page, with no renderer to make more.
-        while self.font_pages.len() < self.text.atlas_pages() && (self.renderer.is_some() || self.font_pages.is_empty())
-        {
-            let side = self.text.page_side(self.font_pages.len());
-            let page = self.make_texture(side, side, &vec![0; (side * side * 4) as usize]);
-            self.font_pages.push(page);
-        }
-        if !self.text.uploads.is_empty()
-            && let Some(renderer) = self.renderer.as_mut()
-        {
-            for (page, at, size, rgba) in self.text.uploads.drain(..) {
-                renderer.update_texture_region(self.font_pages[page].id, at, size, &rgba);
-            }
-        }
-        out.extend(self.text.placed().iter().filter_map(|p| {
-            let at = p.glyph.at?;
-            let side = self.text.page_side(p.glyph.page.into()) as f32;
-            let size = Vec2::new(p.glyph.size[0] as f32, p.glyph.size[1] as f32);
-            Some(GlyphQuad {
-                pos: p.pos,
-                size: (size / scale).into(),
-                uv: uv_region([at[0] as f32 / side, at[1] as f32 / side], (size / side).into()),
-                page: p.glyph.page,
-            })
-        }));
-        measured
-    }
-
-    /// Draws glyphs [`lay_out_glyphs`](Self::lay_out_glyphs) laid out, with
-    /// their run's origin at `pos` (snapped to a physical pixel), in
-    /// `params`' color and depth (its font and size are the layout's).
-    pub(crate) fn push_glyphs(&mut self, quads: &[GlyphQuad], pos: Vec2, params: TextParams) {
-        if self.headless {
-            return;
-        }
-        let scale = self.scale_factor;
-        let color = params.color.to_rgba8();
-        // Glyphs are rasterized for whole physical pixels and placed at
-        // whole-pixel offsets from the run's origin; the origin goes on the
-        // physical pixel grid too, or the linearly filtered atlas would
-        // smear every glyph across two pixels.
-        let origin = snap_to_pixels(pos, scale) * scale;
-        for q in quads {
-            // `SpriteInstance::new` with a top-left pivot, whose `f16`
-            // bits are zeros.
-            let instance = SpriteInstance {
-                pos: ((origin + q.pos) / scale).into(),
-                size: q.size,
-                pivot: [0; 2],
-                rotation: 0.0,
-                color,
-                uv: q.uv,
-            };
-            if let Some(page) = self.font_pages.get(usize::from(q.page)) {
-                self.ui_list.push(page.id, params.z, instance);
-            }
-        }
-    }
-
-    /// Start of a frame: the glyph atlas starts over or gives pages back
-    /// when it should ([`Text::begin_frame`]).
-    pub(crate) fn begin_text_frame(&mut self) {
-        self.text.begin_frame();
-        for page in self
-            .font_pages
-            .split_off(self.font_pages.len().min(self.text.atlas_pages()))
-        {
-            self.free_made_texture(page);
-        }
-    }
-
-    /// Frees a texture [`make_texture`](Self::make_texture) made.
-    pub(crate) fn free_made_texture(&mut self, texture: Texture) {
-        self.asset_ledger.textures.remove(&texture.id);
-        self.asset_ledger
-            .freed(crate::inventory::AssetClass::Texture, texture.id);
-        if self.headless {
-            self.headless_textures.release(texture.id);
-        } else if let Some(renderer) = self.renderer.as_mut() {
-            renderer.free_texture(texture.id);
-        }
-    }
-
-    /// `pos`, in window pixels, moved to the nearest physical pixel.
-    pub(crate) fn snap_to_pixels(&self, pos: Vec2) -> Vec2 {
-        snap_to_pixels(pos, self.scale_factor)
-    }
-
     /// The size `text` would take with [`draw_text`](Self::draw_text) at
     /// `size`, in window pixels. Works headless too.
     ///
@@ -965,309 +422,117 @@ impl Graphics {
         self.text.layout(text, font, size * scale, false) / scale
     }
 
-    /// `text` drawn in `font` at `px` pixels per line into an RGBA image of
-    /// its own: `color` where the letters are, transparent around them
-    /// (straight alpha, the coverage times `color`'s alpha), lines starting
-    /// at the left. Make it a texture with [`create_texture`](Self::create_texture)
-    /// to print words on things: a label on a box, a sign, writing baked
-    /// into an icon. Works headless; an empty text is 0 by 0.
+    /// Fills `rect` (world units) with `color`, at draw order `z = 0`.
     ///
     /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-    ///     let label = ctx.gfx.text_image("MEAT", Font::DEFAULT, 48.0, Color::RED);
-    ///     assert!(label.width > label.height && label.height > 0);
-    ///     assert_eq!(label.rgba.len(), (label.width * label.height * 4) as usize);
-    ///     let texture = ctx.gfx.create_texture(label.width, label.height, &label.rgba);
-    /// #   let _ = texture;
+    /// use ponko::prelude::*;
+    ///
+    /// Game::new("Bars", 800, 600).run_headless_with(0, |ctx| {
+    ///     let health = Rect::new(0.0, 0.0, 200.0, 20.0);
+    ///     ctx.gfx.draw_rect(health, Color::hex(0x3a5a40));
+    ///     assert_eq!(ctx.gfx.sprite_count(), 1);
     /// });
     /// ```
-    pub fn text_image(&mut self, text: &str, font: Font, px: f32, color: Color) -> crate::text::TextImage {
-        let (width, height, coverage) = self.text.rasterize_text(text, font, px.max(1.0));
-        let [r, g, b, a] = color.to_rgba8();
-        let rgba = coverage
-            .iter()
-            .flat_map(|&c| [r, g, b, ((u16::from(c) * u16::from(a) + 127) / 255) as u8])
-            .collect();
-        crate::text::TextImage { width, height, rgba }
+    pub fn draw_rect(&mut self, rect: Rect, color: Color) {
+        let white = self.white_texture().id;
+        self.shape(Layer::World, white, rect.min, rect.size(), 0.0, Vec2::ZERO, color, 0.0);
     }
 
-    /// Sets how `texture` is sampled when it is drawn in 2D. The default is
-    /// smooth, or sharp in a game with
-    /// [`pixel_art`](crate::game::Game::pixel_art); a texture that should
-    /// be the exception says so here.
+    /// A line from `a` to `b`, `width` world units thick.
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// # fn setup(ctx: &mut Ctx) {
-    /// let tiles = ctx.gfx.load_texture("crab.png");
-    /// ctx.gfx.set_texture_filter(tiles, TextureFilter::Nearest);
+    /// # fn f(ctx: &mut Ctx, from: Vec2, to: Vec2) {
+    /// ctx.gfx.draw_line(from, to, 2.0, Color::RED);
     /// # }
     /// ```
-    pub fn set_texture_filter(&mut self, texture: Texture, filter: TextureFilter) {
-        if !self.textures_live.contains(texture.id) {
-            return;
-        }
-        let nearest = filter == TextureFilter::Nearest;
-        if nearest {
-            self.nearest.insert(texture.id);
-        } else {
-            self.nearest.remove(&texture.id);
-        }
-        if let Some(r) = self.renderer.as_mut() {
-            r.set_filter(texture.id, nearest);
-        }
+    pub fn draw_line(&mut self, a: Vec2, b: Vec2, width: f32, color: Color) {
+        let white = self.white_texture().id;
+        let d = b - a;
+        self.shape(
+            Layer::World,
+            white,
+            a,
+            Vec2::new(d.length(), width),
+            d.to_angle(),
+            Vec2::new(0.0, 0.5),
+            color,
+            0.0,
+        );
     }
 
-    /// How `texture` is sampled: what
-    /// [`set_texture_filter`](Self::set_texture_filter) said last, or the
-    /// game's default ([`Game::default_texture_filter`](crate::game::Game::default_texture_filter)).
+    /// A filled circle around `center`, `radius` world units wide, at draw
+    /// order `z = 0`.
     ///
     /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).pixel_art(320, 180).run_headless_with(0, |ctx| {
-    ///     let crab = ctx.gfx.load_texture("crab.png");
-    ///     assert_eq!(ctx.gfx.texture_filter(crab), TextureFilter::Nearest);
+    /// use ponko::prelude::*;
+    ///
+    /// Game::new("Towers", 800, 600).run_headless_with(0, |ctx| {
+    ///     let tower = vec2(300.0, 200.0);
+    ///     ctx.gfx.draw_circle(tower, 120.0, Color::BLUE.with_alpha(0.2)); // its range
+    ///     assert_eq!(ctx.gfx.sprite_count(), 1);
     /// });
     /// ```
-    #[must_use]
-    pub fn texture_filter(&self, texture: Texture) -> TextureFilter {
-        if self.nearest.contains(&texture.id) {
-            TextureFilter::Nearest
-        } else {
-            TextureFilter::Linear
-        }
+    pub fn draw_circle(&mut self, center: Vec2, radius: f32, color: Color) {
+        let circle = self.circle_texture().id;
+        self.shape(
+            Layer::World,
+            circle,
+            center,
+            Vec2::splat(radius * 2.0),
+            0.0,
+            Vec2::splat(0.5),
+            color,
+            0.0,
+        );
     }
 
-    /// Counts `texture` as the game's, sampled the way its textures are
-    /// unless it says otherwise.
-    pub(crate) fn add_game_texture(&mut self, texture: Texture) {
-        self.textures_live.insert(texture.id);
-        if self.default_filter == TextureFilter::Nearest {
-            self.set_texture_filter(texture, TextureFilter::Nearest);
-        }
-    }
-
-    /// Loads a TrueType or OpenType font from the `assets/` folder.
-    /// Loading the same file again returns the same handle.
-    ///
-    /// # Panics
-    /// With a clear message if the file is missing or isn't a font.
-    ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # fn setup(ctx: &mut Ctx) {
-    /// let title = ctx.gfx.load_font("fonts/Title.ttf");
-    /// # let _ = title;
-    /// # }
-    /// ```
-    #[track_caller]
-    pub fn load_font(&mut self, path: &str) -> Font {
-        self.try_load_font(path).or_panic()
-    }
-
-    /// [`load_font`](Self::load_font) with errors as values.
-    ///
-    /// # Errors
-    ///
-    /// [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound),
-    /// [`Io`](crate::error::ErrorKind::Io), or [`Decode`](crate::error::ErrorKind::Decode)
-    /// if it isn't a font.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-    ///     let title = ctx.gfx.try_load_font("fonts/Fancy.ttf").unwrap_or(Font::DEFAULT);
-    ///     # let _ = title;
-    /// });
-    /// ```
-    pub fn try_load_font(&mut self, path: &str) -> Result<Font, crate::error::Error> {
-        let found = match self.loaded_fonts.lookup(&self.asset_sources, path, AssetKind::Font)? {
-            assets::Lookup::Cached(_, font) => return Ok(font),
-            assets::Lookup::Found(found) => found,
-        };
-        let origin = found.origin.clone();
-        let bytes = found.into_bytes().map_err(|e| e.with_path(path))?;
-        let font = self.text.add_font(&bytes).map_err(|e| {
-            let what = match &origin {
-                assets::Origin::File(file) => file.display().to_string(),
-                assets::Origin::Source { .. } => origin.describe(path),
-            };
-            crate::error::Error::decode(path, format!("{what}: {}", e.message()))
-        })?;
-        self.loaded_fonts.insert(origin.clone(), AssetKind::Font, font);
-        if let assets::Origin::File(file) = origin {
-            self.watcher.watch(path, file, Asset::Font(font.0));
-        }
-        Ok(font)
-    }
-
-    /// Sets the fonts tried, in order, for characters `font` has no glyph
-    /// for: a game localized into Arabic, Hindi and Japanese gives its UI
-    /// font one font per script. Replaces the chain set before; an empty
-    /// one turns fallback off. A freed font in the chain is skipped.
-    ///
-    /// Fallback works with or without the `text-shaping` feature: without
-    /// it each character is drawn on its own, which is right for scripts
-    /// whose letters don't join (Japanese, Chinese, Korean); Arabic and
-    /// Devanagari need shaping.
-    ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # fn setup(ctx: &mut Ctx) {
-    /// let arabic = ctx.gfx.load_font("fonts/NotoSansArabic.ttf");
-    /// let japanese = ctx.gfx.load_font("fonts/NotoSansJP.otf");
-    /// ctx.gfx.set_font_fallbacks(Font::DEFAULT, &[arabic, japanese]);
-    /// ctx.gfx.draw_text("スコア: 120", vec2(16.0, 16.0), 24.0, Color::WHITE);
-    /// # }
-    /// ```
-    pub fn set_font_fallbacks(&mut self, font: Font, fallbacks: &[Font]) {
-        self.text.set_fallbacks(font, fallbacks);
-    }
-
-    /// `font`'s fallback chain (see
-    /// [`set_font_fallbacks`](Self::set_font_fallbacks)), with the system
-    /// fonts found for it.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-    ///     assert!(ctx.gfx.font_fallbacks(Font::DEFAULT).is_empty());
-    /// });
-    /// ```
-    pub fn font_fallbacks(&self, font: Font) -> &[Font] {
-        self.text.fallbacks(font)
-    }
-
-    /// Sets how far italic text without an italic font leans: the angle
-    /// from upright, in degrees (12 to start with; kept between 0 and 45).
-    /// It applies to all slanted text: `[i]` in rich text and
-    /// [`Ui::set_italic`](crate::ui::Ui::set_italic). Set it once at
-    /// startup to match a design; text is measured and drawn again when
-    /// it changes.
+    /// Sets the background color. It stays until you change it. In 3D it
+    /// shows only behind a flat sky (`ctx.scene3d.sky.atmosphere` off): the
+    /// default atmosphere draws the whole sky itself.
     ///
     /// ```
     /// # use ponko::prelude::*;
     /// # fn setup(ctx: &mut Ctx) {
-    /// ctx.gfx.set_italic_slant(18.0);
-    /// assert!((ctx.gfx.italic_slant() - 18.0).abs() < 1e-3);
+    /// ctx.gfx.clear(Color::hex(0x203040));
     /// # }
     /// ```
-    pub fn set_italic_slant(&mut self, degrees: f32) {
-        self.text.set_italic_slant(degrees);
+    pub fn clear(&mut self, color: Color) {
+        self.clear_color = color;
     }
 
-    /// The angle italic text without an italic font leans at, in degrees
-    /// from upright.
-    pub fn italic_slant(&self) -> f32 {
-        self.text.italic_slant().atan().to_degrees()
-    }
-
-    /// Sets which strings are shaped with the `text-shaping` feature (see
-    /// [`TextShaping`]). Without the feature nothing is shaped.
+    /// Puts what is drawn in the world from now on (this frame) on
+    /// `layers`: a 2D camera ([`ctx.camera`](crate::ctx::Ctx::camera) or a
+    /// [`d2::View`](crate::d2::View)'s) draws it only if its
+    /// [`layers`](crate::d2::Camera::layers) share one. Each frame starts
+    /// on [`RenderLayers::DEFAULT`](crate::camera::RenderLayers::DEFAULT),
+    /// which every camera draws unless told otherwise. Sprite entities
+    /// take theirs from a [`RenderLayers`](crate::camera::RenderLayers)
+    /// component instead. Screen UI is drawn over every camera, whatever
+    /// its layers. Sprites off the default layer batch like clipped ones:
+    /// a little extra work for each sprite drawn while it is set.
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// # fn setup(ctx: &mut Ctx) {
-    /// ctx.gfx.set_text_shaping(TextShaping::Always);
-    /// assert_eq!(ctx.gfx.text_shaping(), TextShaping::Always);
+    /// use ponko::camera::RenderLayers;
+    /// # fn update(ctx: &mut Ctx, crab: Texture, marker: Texture) {
+    /// ctx.gfx.draw(crab, vec2(400.0, 300.0)); // every camera
+    /// ctx.gfx.set_layers(RenderLayers::layer(1));
+    /// ctx.gfx.draw(marker, vec2(400.0, 300.0)); // the minimap only
+    /// ctx.gfx.set_layers(RenderLayers::DEFAULT);
+    /// ctx.camera.layers = RenderLayers::ALL.without(1);
     /// # }
     /// ```
-    pub fn set_text_shaping(&mut self, shaping: TextShaping) {
-        self.text.set_shaping(shaping);
+    pub fn set_layers(&mut self, layers: crate::camera::RenderLayers) {
+        self.draw_list.set_layers(layers.0);
     }
+}
 
-    /// Which strings are shaped; [`TextShaping::Auto`] unless set.
-    pub fn text_shaping(&self) -> TextShaping {
-        self.text.shaping()
-    }
-
-    /// Loads a font installed on the computer by family name ("Noto Sans
-    /// Arabic", "Arial"), its regular face if it has one. Needs the
-    /// `system-fonts` feature and a desktop system; the font folders are
-    /// read on the first call. Loading the same family again returns the
-    /// same handle.
-    ///
-    /// # Panics
-    /// With a clear message if there is no such font, or no system fonts.
-    ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # fn setup(ctx: &mut Ctx) {
-    /// let arial = ctx.gfx.load_system_font("Arial");
-    /// # let _ = arial;
-    /// # }
-    /// ```
-    #[track_caller]
-    pub fn load_system_font(&mut self, family: &str) -> Font {
-        self.try_load_system_font(family).or_panic()
-    }
-
-    /// [`load_system_font`](Self::load_system_font) with errors as values.
-    ///
-    /// # Errors
-    ///
-    /// [`NotFound`](crate::error::ErrorKind::NotFound) if no installed font
-    /// has that family,
-    /// [`Unsupported`](crate::error::ErrorKind::Unsupported) without the
-    /// `system-fonts` feature and on the web.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-    ///     let ui = ctx.gfx.try_load_system_font("Noto Sans").unwrap_or(Font::DEFAULT);
-    ///     # let _ = ui;
-    /// });
-    /// ```
-    pub fn try_load_system_font(&mut self, family: &str) -> Result<Font, crate::error::Error> {
-        self.text.system_font(family)
-    }
-
-    /// With `on`, a character that neither a font nor its fallback chain
-    /// has is looked up among the computer's fonts; the first one with a
-    /// glyph for it is loaded and appended to the chain (feature
-    /// `system-fonts`, desktop). For text the game can't know in advance,
-    /// such as player names in chat. Each character is searched once; the
-    /// first search reads the font folders. Returns whether system fonts
-    /// can be searched in this build.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn setup(ctx: &mut Ctx) {
-    /// if !ctx.gfx.set_system_font_fallback(true) {
-    ///     // Ship fonts for every language and chain them instead.
-    /// }
-    /// # }
-    /// ```
-    pub fn set_system_font_fallback(&mut self, on: bool) -> bool {
-        self.text.system_fallback(on)
-    }
-
-    /// The caret's x in window pixels before byte `index` of the one-line
-    /// `text` drawn at `size` (see [`Text::caret_x`]).
-    pub(crate) fn caret_x(&mut self, text: &str, font: Font, size: f32, index: usize) -> f32 {
-        let scale = self.scale_factor;
-        self.text.caret_x(text, font, size * scale, index) / scale
-    }
-
-    /// The window-pixel spans that show bytes `lo..hi` of `text` selected
-    /// (see [`Text::selection`]).
-    pub(crate) fn selection_spans(
-        &mut self,
-        text: &str,
-        font: Font,
-        size: f32,
-        lo: usize,
-        hi: usize,
-        out: &mut Vec<[f32; 2]>,
-    ) {
-        let scale = self.scale_factor;
-        self.text.selection(text, font, size * scale, lo, hi, out);
-        for span in out {
-            *span = [span[0] / scale, span[1] / scale];
-        }
-    }
-
+/// # Loading
+///
+/// Textures and fonts from files. A file is read once, then cached by name.
+/// `load_*` stops the game with the reason, `try_load_*` returns it.
+impl Graphics {
     /// Loads an image from the `assets/` folder: PNG, and JPEG with the
     /// default `image-jpeg` feature. WebP, BMP, TGA, GIF, TIFF, ICO, QOI,
     /// PNM, DDS, HDR and EXR each have an opt-in `image-*` cargo feature
@@ -1391,6 +656,1122 @@ impl Graphics {
         crate::assets::with_image_limits(limits, || self.texture_from_file(bytes, name, &what))
     }
 
+    /// Loads a TrueType or OpenType font from the `assets/` folder.
+    /// Loading the same file again returns the same handle.
+    ///
+    /// # Panics
+    /// With a clear message if the file is missing or isn't a font.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn setup(ctx: &mut Ctx) {
+    /// let title = ctx.gfx.load_font("fonts/Title.ttf");
+    /// # let _ = title;
+    /// # }
+    /// ```
+    #[track_caller]
+    pub fn load_font(&mut self, path: &str) -> Font {
+        self.try_load_font(path).or_panic()
+    }
+
+    /// [`load_font`](Self::load_font) with errors as values.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound),
+    /// [`Io`](crate::error::ErrorKind::Io), or [`Decode`](crate::error::ErrorKind::Decode)
+    /// if it isn't a font.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     let title = ctx.gfx.try_load_font("fonts/Fancy.ttf").unwrap_or(Font::DEFAULT);
+    ///     # let _ = title;
+    /// });
+    /// ```
+    pub fn try_load_font(&mut self, path: &str) -> Result<Font, crate::error::Error> {
+        let found = match self.loaded_fonts.lookup(&self.asset_sources, path, AssetKind::Font)? {
+            assets::Lookup::Cached(_, font) => return Ok(font),
+            assets::Lookup::Found(found) => found,
+        };
+        let origin = found.origin.clone();
+        let bytes = found.into_bytes().map_err(|e| e.with_path(path))?;
+        let font = self.text.add_font(&bytes).map_err(|e| {
+            let what = match &origin {
+                assets::Origin::File(file) => file.display().to_string(),
+                assets::Origin::Source { .. } => origin.describe(path),
+            };
+            crate::error::Error::decode(path, format!("{what}: {}", e.message()))
+        })?;
+        self.loaded_fonts.insert(origin.clone(), AssetKind::Font, font);
+        if let assets::Origin::File(file) = origin {
+            self.watcher.watch(path, file, Asset::Font(font.0));
+        }
+        Ok(font)
+    }
+
+    /// Sets the fonts tried, in order, for characters `font` has no glyph
+    /// for: a game localized into Arabic, Hindi and Japanese gives its UI
+    /// font one font per script. Replaces the chain set before; an empty
+    /// one turns fallback off. A freed font in the chain is skipped.
+    ///
+    /// Fallback works with or without the `text-shaping` feature: without
+    /// it each character is drawn on its own, which is right for scripts
+    /// whose letters don't join (Japanese, Chinese, Korean); Arabic and
+    /// Devanagari need shaping.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn setup(ctx: &mut Ctx) {
+    /// let arabic = ctx.gfx.load_font("fonts/NotoSansArabic.ttf");
+    /// let japanese = ctx.gfx.load_font("fonts/NotoSansJP.otf");
+    /// ctx.gfx.set_font_fallbacks(Font::DEFAULT, &[arabic, japanese]);
+    /// ctx.gfx.draw_text("スコア: 120", vec2(16.0, 16.0), 24.0, Color::WHITE);
+    /// # }
+    /// ```
+    pub fn set_font_fallbacks(&mut self, font: Font, fallbacks: &[Font]) {
+        self.text.set_fallbacks(font, fallbacks);
+    }
+
+    /// `font`'s fallback chain (see
+    /// [`set_font_fallbacks`](Self::set_font_fallbacks)), with the system
+    /// fonts found for it.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     assert!(ctx.gfx.font_fallbacks(Font::DEFAULT).is_empty());
+    /// });
+    /// ```
+    pub fn font_fallbacks(&self, font: Font) -> &[Font] {
+        self.text.fallbacks(font)
+    }
+
+    /// Loads a font installed on the computer by family name ("Noto Sans
+    /// Arabic", "Arial"), its regular face if it has one. Needs the
+    /// `system-fonts` feature and a desktop system; the font folders are
+    /// read on the first call. Loading the same family again returns the
+    /// same handle.
+    ///
+    /// # Panics
+    /// With a clear message if there is no such font, or no system fonts.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn setup(ctx: &mut Ctx) {
+    /// let arial = ctx.gfx.load_system_font("Arial");
+    /// # let _ = arial;
+    /// # }
+    /// ```
+    #[track_caller]
+    pub fn load_system_font(&mut self, family: &str) -> Font {
+        self.try_load_system_font(family).or_panic()
+    }
+
+    /// [`load_system_font`](Self::load_system_font) with errors as values.
+    ///
+    /// # Errors
+    ///
+    /// [`NotFound`](crate::error::ErrorKind::NotFound) if no installed font
+    /// has that family,
+    /// [`Unsupported`](crate::error::ErrorKind::Unsupported) without the
+    /// `system-fonts` feature and on the web.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     let ui = ctx.gfx.try_load_system_font("Noto Sans").unwrap_or(Font::DEFAULT);
+    ///     # let _ = ui;
+    /// });
+    /// ```
+    pub fn try_load_system_font(&mut self, family: &str) -> Result<Font, crate::error::Error> {
+        self.text.system_font(family)
+    }
+
+    /// With `on`, a character that neither a font nor its fallback chain
+    /// has is looked up among the computer's fonts; the first one with a
+    /// glyph for it is loaded and appended to the chain (feature
+    /// `system-fonts`, desktop). For text the game can't know in advance,
+    /// such as player names in chat. Each character is searched once; the
+    /// first search reads the font folders. Returns whether system fonts
+    /// can be searched in this build.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn setup(ctx: &mut Ctx) {
+    /// if !ctx.gfx.set_system_font_fallback(true) {
+    ///     // Ship fonts for every language and chain them instead.
+    /// }
+    /// # }
+    /// ```
+    pub fn set_system_font_fallback(&mut self, on: bool) -> bool {
+        self.text.system_fallback(on)
+    }
+}
+
+/// # Making assets in code
+///
+/// Textures from pixels the game computes, and changing them later.
+impl Graphics {
+    /// Creates a texture from raw RGBA pixels (4 bytes per pixel, row by row,
+    /// top row first). Handy for generated images.
+    ///
+    /// # Panics
+    /// If `rgba.len()` isn't `width * height * 4`, or the size is 0 or larger
+    /// than the GPU supports.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    ///
+    /// Game::new("Checkerboard", 1, 1).run_headless_with(0, |ctx| {
+    ///     // A 2x2 checkerboard.
+    ///     let w = [255, 255, 255, 255];
+    ///     let b = [0, 0, 0, 255];
+    ///     let pixels = [w, b, b, w].concat();
+    ///     let checker = ctx.gfx.create_texture(2, 2, &pixels);
+    ///     assert_eq!(checker.size(), vec2(2.0, 2.0));
+    /// });
+    /// ```
+    pub fn create_texture(&mut self, width: u32, height: u32, rgba: &[u8]) -> Texture {
+        let texture = self.make_texture(width, height, rgba);
+        self.add_game_texture(texture);
+        #[cfg(feature = "3d")]
+        if let Some(sources) = self.assets3d.bake_sources.as_mut() {
+            sources.texture_made(texture.id, width, height, rgba);
+        }
+        texture
+    }
+
+    /// Replaces every pixel of `texture` with `rgba` (same size as it was
+    /// created with, 4 bytes per pixel). For images that change while the
+    /// game runs: a minimap, a heat map, a simulated field. Cheap enough to
+    /// do every frame for textures up to a few megapixels.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) {
+    /// let mut pixels = vec![0u8; 64 * 64 * 4];
+    /// let heat = ctx.gfx.create_texture(64, 64, &pixels);
+    /// pixels[0..4].copy_from_slice(&[255, 0, 0, 255]); // top-left pixel red
+    /// ctx.gfx.update_texture(heat, &pixels);
+    /// # }
+    /// ```
+    ///
+    /// # Panics
+    /// If `rgba` isn't `width * height * 4` bytes, or `texture` is a render
+    /// target's; [`try_update_texture`](Self::try_update_texture) returns
+    /// those as errors.
+    #[track_caller]
+    pub fn update_texture(&mut self, texture: Texture, rgba: &[u8]) {
+        if let Err(e) = self.try_update_texture(texture, rgba) {
+            panic!("{e}");
+        }
+    }
+
+    /// [`update_texture`](Self::update_texture) with errors as values, for
+    /// pixels and textures that come from outside the game's own code (a
+    /// tool, a script, the C API).
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::Invalid`](crate::error::ErrorKind::Invalid) if `rgba`
+    /// isn't `width * height * 4` bytes, or if `texture` is a render
+    /// target's (its target camera draws it). Nothing changes then.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     let t = ctx.gfx.create_texture(2, 2, &[255; 16]);
+    ///     assert!(ctx.gfx.try_update_texture(t, &[0; 16]).is_ok());
+    ///     let err = ctx.gfx.try_update_texture(t, &[0; 4]).unwrap_err();
+    ///     assert_eq!(err.kind(), ErrorKind::Invalid);
+    /// });
+    /// ```
+    pub fn try_update_texture(&mut self, texture: Texture, rgba: &[u8]) -> Result<(), crate::error::Error> {
+        let (w, h) = (texture.width(), texture.height());
+        let expected = w as usize * h as usize * 4;
+        if rgba.len() != expected {
+            return Err(crate::error::Error::new(
+                crate::error::ErrorKind::Invalid,
+                format!("a {w} x {h} texture needs {expected} bytes of RGBA, got {}", rgba.len()),
+            ));
+        }
+        #[cfg(feature = "3d")]
+        if self.is_render_target(texture) {
+            return Err(crate::error::Error::new(
+                crate::error::ErrorKind::Invalid,
+                "a render target is drawn by its target camera, not updated with pixels",
+            ));
+        }
+        self.write_texture_pixels(texture, rgba);
+        Ok(())
+    }
+
+    /// `text` drawn in `font` at `px` pixels per line into an RGBA image of
+    /// its own: `color` where the letters are, transparent around them
+    /// (straight alpha, the coverage times `color`'s alpha), lines starting
+    /// at the left. Make it a texture with [`create_texture`](Self::create_texture)
+    /// to print words on things: a label on a box, a sign, writing baked
+    /// into an icon. Works headless; an empty text is 0 by 0.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     let label = ctx.gfx.text_image("MEAT", Font::DEFAULT, 48.0, Color::RED);
+    ///     assert!(label.width > label.height && label.height > 0);
+    ///     assert_eq!(label.rgba.len(), (label.width * label.height * 4) as usize);
+    ///     let texture = ctx.gfx.create_texture(label.width, label.height, &label.rgba);
+    /// #   let _ = texture;
+    /// });
+    /// ```
+    pub fn text_image(&mut self, text: &str, font: Font, px: f32, color: Color) -> crate::text::TextImage {
+        let (width, height, coverage) = self.text.rasterize_text(text, font, px.max(1.0));
+        let [r, g, b, a] = color.to_rgba8();
+        let rgba = coverage
+            .iter()
+            .flat_map(|&c| [r, g, b, ((u16::from(c) * u16::from(a) + 127) / 255) as u8])
+            .collect();
+        crate::text::TextImage { width, height, rgba }
+    }
+
+    /// Sets how `texture` is sampled when it is drawn in 2D. The default is
+    /// smooth, or sharp in a game with
+    /// [`pixel_art`](crate::game::Game::pixel_art); a texture that should
+    /// be the exception says so here.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn setup(ctx: &mut Ctx) {
+    /// let tiles = ctx.gfx.load_texture("crab.png");
+    /// ctx.gfx.set_texture_filter(tiles, TextureFilter::Nearest);
+    /// # }
+    /// ```
+    pub fn set_texture_filter(&mut self, texture: Texture, filter: TextureFilter) {
+        if !self.textures_live.contains(texture.id) {
+            return;
+        }
+        let nearest = filter == TextureFilter::Nearest;
+        if nearest {
+            self.nearest.insert(texture.id);
+        } else {
+            self.nearest.remove(&texture.id);
+        }
+        if let Some(r) = self.renderer.as_mut() {
+            r.set_filter(texture.id, nearest);
+        }
+    }
+
+    /// How `texture` is sampled: what
+    /// [`set_texture_filter`](Self::set_texture_filter) said last, or the
+    /// game's default ([`Game::default_texture_filter`](crate::game::Game::default_texture_filter)).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).pixel_art(320, 180).run_headless_with(0, |ctx| {
+    ///     let crab = ctx.gfx.load_texture("crab.png");
+    ///     assert_eq!(ctx.gfx.texture_filter(crab), TextureFilter::Nearest);
+    /// });
+    /// ```
+    #[must_use]
+    pub fn texture_filter(&self, texture: Texture) -> TextureFilter {
+        if self.nearest.contains(&texture.id) {
+            TextureFilter::Nearest
+        } else {
+            TextureFilter::Linear
+        }
+    }
+
+    /// Replaces a `width` x `height` block of `texture`'s pixels whose top
+    /// left corner is at `(x, y)`, from `rgba` (`width * height * 4` bytes,
+    /// row by row). For a large texture of which a little changes each
+    /// frame: only the block is uploaded (and its mipmaps remade with the
+    /// next frame), where [`update_texture`](Self::update_texture) uploads
+    /// every pixel.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) {
+    /// let map = ctx.gfx.create_texture(1024, 1024, &vec![0u8; 1024 * 1024 * 4]);
+    /// // The first row only: 1024 x 1 texels.
+    /// ctx.gfx.update_texture_region(map, 0, 0, 1024, 1, &vec![255u8; 1024 * 4]);
+    /// # }
+    /// ```
+    ///
+    /// # Panics
+    /// On the errors [`try_update_texture_region`](Self::try_update_texture_region) returns.
+    #[track_caller]
+    pub fn update_texture_region(&mut self, texture: Texture, x: u32, y: u32, width: u32, height: u32, rgba: &[u8]) {
+        if let Err(e) = self.try_update_texture_region(texture, x, y, width, height, rgba) {
+            panic!("{e}");
+        }
+    }
+
+    /// [`update_texture_region`](Self::update_texture_region) with errors as
+    /// values. Nothing changes on an error.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::Invalid`](crate::error::ErrorKind::Invalid) if the
+    /// block is empty or reaches past the texture, if `rgba` isn't
+    /// `width * height * 4` bytes, if `texture` is a render target's, or if
+    /// it is block-compressed or streamed at less than full resolution
+    /// (those take whole images: [`update_texture`](Self::update_texture)).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     let t = ctx.gfx.create_texture(4, 4, &[255; 64]);
+    ///     assert!(ctx.gfx.try_update_texture_region(t, 2, 1, 2, 3, &[0; 24]).is_ok());
+    ///     let past = ctx.gfx.try_update_texture_region(t, 3, 0, 2, 1, &[0; 8]).unwrap_err();
+    ///     assert_eq!(past.kind(), ErrorKind::Invalid);
+    ///     let short = ctx.gfx.try_update_texture_region(t, 0, 0, 2, 2, &[0; 4]).unwrap_err();
+    ///     assert_eq!(short.kind(), ErrorKind::Invalid);
+    /// });
+    /// ```
+    pub fn try_update_texture_region(
+        &mut self,
+        texture: Texture,
+        x: u32,
+        y: u32,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) -> Result<(), crate::error::Error> {
+        let invalid = |message: String| Err(crate::error::Error::new(crate::error::ErrorKind::Invalid, message));
+        let (w, h) = (texture.width(), texture.height());
+        if width == 0
+            || height == 0
+            || x.checked_add(width).is_none_or(|r| r > w)
+            || y.checked_add(height).is_none_or(|b| b > h)
+        {
+            return invalid(format!(
+                "a {width} x {height} block at ({x}, {y}) isn't inside the {w} x {h} texture"
+            ));
+        }
+        let expected = width as usize * height as usize * 4;
+        if rgba.len() != expected {
+            return invalid(format!(
+                "a {width} x {height} block needs {expected} bytes of RGBA, got {}",
+                rgba.len()
+            ));
+        }
+        #[cfg(feature = "3d")]
+        if self.is_render_target(texture) {
+            return invalid("a render target is drawn by its target camera, not updated with pixels".into());
+        }
+        // A freed texture (or `Texture::NONE`) has no pixels of its own.
+        if !self.textures_live.contains(texture.id) {
+            return Ok(());
+        }
+        #[cfg(feature = "compressed-textures")]
+        let compressed = self.compressed.contains_key(&texture.id);
+        #[cfg(not(feature = "compressed-textures"))]
+        let compressed = false;
+        if compressed || self.streaming.reduced_size(texture.id).is_some() {
+            return invalid(
+                "a block-compressed texture, or one streamed at less than full resolution, takes whole images: \
+                 use update_texture"
+                    .into(),
+            );
+        }
+        if !self.headless {
+            self.renderer()
+                .update_texture_region(texture.id, [x, y], [width, height], rgba);
+        }
+        Ok(())
+    }
+}
+
+/// # Screen and quality settings
+///
+/// How frames reach the display, and how text and textures look on it.
+impl Graphics {
+    /// Turns vsync on or off while the game runs, as a settings screen
+    /// does: with it, frames are shown at the display's refresh rate without
+    /// tearing; without it, as fast as the game draws them (tearing where
+    /// the platform shows frames at once). [`Game::vsync`](crate::game::Game::vsync)
+    /// chooses how the window opens; this changes it from the next frame by
+    /// configuring the window's surface again (nothing else is made again).
+    /// On the web the browser paces frames either way. Headless, it only
+    /// keeps the setting.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     assert!(ctx.gfx.vsync(), "on by default");
+    ///     ctx.gfx.set_vsync(false);
+    ///     assert!(!ctx.gfx.vsync());
+    /// });
+    /// ```
+    pub fn set_vsync(&mut self, on: bool) {
+        self.vsync = on;
+        #[cfg(feature = "window")]
+        if let Some(renderer) = &mut self.renderer {
+            renderer.set_vsync(on, self.adaptive_vsync);
+        }
+    }
+
+    /// Whether frames are presented with vsync: what
+    /// [`Game::vsync`](crate::game::Game::vsync) or
+    /// [`set_vsync`](Self::set_vsync) set last.
+    pub fn vsync(&self) -> bool {
+        self.vsync
+    }
+
+    /// Adaptive vsync, while vsync is on: a frame ready in time waits for
+    /// the display's refresh as with vsync, and a late one is shown at once
+    /// (it may tear) instead of waiting for the next refresh, so a frame
+    /// rate a little under the refresh rate doesn't fall to half of it.
+    /// This is the swap chain's relaxed FIFO mode; where the window's
+    /// surface doesn't offer it ([`PresentSupport::adaptive`]), frames are
+    /// presented with plain vsync. On macOS (3D builds), in fullscreen on a
+    /// display with a variable refresh range (ProMotion, Adaptive-Sync),
+    /// frames are presented paced instead
+    /// (`presentDrawable:afterMinimumDuration:`), at the rate
+    /// [`set_present_rate`](Self::set_present_rate) asks for;
+    /// [`presented_intervals_ms`](Self::presented_intervals_ms) shows what
+    /// the display did. Off by default.
+    ///
+    /// Variable refresh displays (G-Sync, FreeSync, Adaptive-Sync) need
+    /// nothing here: the driver or the OS varies the refresh to the frames
+    /// presented with vsync on in a fullscreen or borderless window; keep the
+    /// frame rate a little under the display's highest refresh rate so it
+    /// stays inside the variable range
+    /// ([`Monitor::variable_refresh`](crate::window::Monitor::variable_refresh),
+    /// [`RefreshRange::frame_cap_hz`](crate::window::RefreshRange::frame_cap_hz)).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     ctx.gfx.set_adaptive_vsync(true);
+    ///     assert!(ctx.gfx.adaptive_vsync() && ctx.gfx.vsync());
+    /// });
+    /// ```
+    pub fn set_adaptive_vsync(&mut self, on: bool) {
+        self.adaptive_vsync = on;
+        #[cfg(feature = "window")]
+        if let Some(renderer) = &mut self.renderer {
+            renderer.set_vsync(self.vsync, on);
+        }
+    }
+
+    /// What [`set_adaptive_vsync`](Self::set_adaptive_vsync) set last.
+    pub fn adaptive_vsync(&self) -> bool {
+        self.adaptive_vsync
+    }
+
+    /// Which presentation modes the window's surface offers (all `false`
+    /// headless or before the window opens).
+    pub fn present_support(&self) -> PresentSupport {
+        #[cfg(feature = "window")]
+        if let Some(renderer) = &self.renderer {
+            return renderer.present_support();
+        }
+        PresentSupport::default()
+    }
+
+    /// Makes 3D textures loaded from now on drop their `levels` largest mip
+    /// levels before they reach the GPU, as Unity's texture mipmap limit
+    /// does: each level halves their width and height and quarters their
+    /// video memory. Use it on GPUs with little video memory, where a world
+    /// that doesn't fit spills into system memory and every frame waits on
+    /// it. 0 (the default) keeps full resolution; at most 4.
+    ///
+    /// It applies to images loaded from files for 3D: the images of model
+    /// files (`load_mesh`, scenes and their materials) and texture arrays
+    /// loaded with `load_texture_array`, RGBA and block-compressed alike.
+    /// Textures keep at least 32 pixels on each side, so small masks and
+    /// lookup strips don't change. Never changed: textures and arrays made
+    /// from pixels in code (`create_texture`, `create_texture_array`),
+    /// which are often data a shader reads texel by texel at the size it
+    /// was made (a weight map, a packed table), textures loaded with
+    /// `load_texture` (sprites, UI) and render targets. Already loaded
+    /// textures keep their size: set it before loading the world, or reload
+    /// what should change.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     ctx.gfx.set_texture_mip_limit(1); // half resolution, a quarter of the memory
+    ///     assert_eq!(ctx.gfx.texture_mip_limit(), 1);
+    /// });
+    /// ```
+    #[cfg(feature = "3d")]
+    pub fn set_texture_mip_limit(&mut self, levels: u32) {
+        self.texture_mip_limit = levels.min(crate::mip_limit::MAX_LIMIT);
+    }
+
+    /// The limit [`set_texture_mip_limit`](Self::set_texture_mip_limit) set.
+    #[cfg(feature = "3d")]
+    pub fn texture_mip_limit(&self) -> u32 {
+        self.texture_mip_limit
+    }
+
+    /// How sharp 3D textures stay when seen at a slant (a road or a floor
+    /// toward the horizon): anisotropic filtering with up to `level` samples
+    /// per pixel, as a graphics settings screen offers it: 1 (off: plain
+    /// trilinear filtering, blurry at grazing angles), 2, 4, 8 (the
+    /// default) or 16 (the sharpest). Any other value takes the nearest of
+    /// these below it (0 counts as 1, above 16 as 16). It applies to every
+    /// material's images, terrain's included, from the next frame: the
+    /// materials are bound to a new sampler, nothing is loaded again. Higher
+    /// levels cost more texture reads at slanted surfaces only; 16 over 8
+    /// costs little on desktop GPUs. GPUs without anisotropic filtering
+    /// (some WebGL2 and older mobile ones) filter plainly at any level.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     assert_eq!(ctx.gfx.anisotropic_filtering(), 8);
+    ///     ctx.gfx.set_anisotropic_filtering(16);
+    ///     assert_eq!(ctx.gfx.anisotropic_filtering(), 16);
+    ///     ctx.gfx.set_anisotropic_filtering(12); // the nearest level below
+    ///     assert_eq!(ctx.gfx.anisotropic_filtering(), 8);
+    /// });
+    /// ```
+    #[cfg(feature = "3d")]
+    pub fn set_anisotropic_filtering(&mut self, level: u32) {
+        self.anisotropy = anisotropy_level(level);
+        #[cfg(feature = "window")]
+        if let Some(renderer) = &mut self.renderer {
+            renderer.follow_anisotropy(self.anisotropy);
+        }
+    }
+
+    /// The level [`set_anisotropic_filtering`](Self::set_anisotropic_filtering)
+    /// set: 1, 2, 4, 8 (the default) or 16.
+    #[cfg(feature = "3d")]
+    pub fn anisotropic_filtering(&self) -> u32 {
+        u32::from(self.anisotropy)
+    }
+
+    /// The rate frames are presented at, at most, where the platform paces
+    /// presentation itself: macOS with adaptive vsync
+    /// ([`set_adaptive_vsync`](Self::set_adaptive_vsync)) on a variable
+    /// refresh display in fullscreen, where each frame then stays on screen
+    /// at least `1 / rate` seconds, so frames that take a little less reach
+    /// the screen at an even pace instead of whenever each is done (the
+    /// display shows each frame at its own steps: a 120 Hz ProMotion panel
+    /// steps in 4.17 ms, so 240 divided by a whole number, such as 60, 48 or
+    /// 40, paces exactly, and other rates round down to the next of those).
+    /// `None` (the default) shows frames as they come. Elsewhere it does
+    /// nothing: hold the game's own frame rate there (a frame cap).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     ctx.gfx.set_present_rate(Some(48.0));
+    ///     assert_eq!(ctx.gfx.present_rate(), Some(48.0));
+    /// });
+    /// ```
+    pub fn set_present_rate(&mut self, rate: Option<f32>) {
+        self.present_rate = rate;
+        #[cfg(feature = "window")]
+        if let Some(renderer) = &mut self.renderer {
+            renderer.set_present_rate(rate);
+        }
+    }
+
+    /// What [`set_present_rate`](Self::set_present_rate) set last.
+    pub fn present_rate(&self) -> Option<f32> {
+        self.present_rate
+    }
+
+    /// Turns frame generation on or off: one generated frame is shown
+    /// between each two the game draws, so the window shows about twice as
+    /// many frames as are drawn. Each generated frame is made from the two
+    /// drawn frames around it, their depth and motion, with this frame's UI
+    /// laid over it unchanged, so text and the HUD don't smear.
+    ///
+    /// Frames are then presented with vsync, whatever
+    /// [`set_vsync`](Self::set_vsync) says, so the display shows the
+    /// generated and drawn frames on consecutive refreshes: evenly when the
+    /// game draws at half the display's rate or a little less. Each drawn
+    /// frame reaches the screen one refresh later than without it, and
+    /// what moves fast between two frames can show artifacts in the
+    /// generated one, more so the lower the drawn rate: it suits games that
+    /// already draw 50 to 60 frames a second or more.
+    ///
+    /// Where this device can't generate frames
+    /// ([`GpuFeature::FrameGeneration`](crate::render::GpuFeature::FrameGeneration)
+    /// in [`gpu_capabilities`](Self::gpu_capabilities): MetalFX's
+    /// interpolator on macOS 26 or later, else AMD's FSR frame generation,
+    /// which needs compute shaders), frames are drawn and shown as without it. Not
+    /// while a screenshot is taken, with HDR output, or with 3D window
+    /// views. Headless, it only keeps the setting.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     ctx.gfx.set_frame_generation(true);
+    ///     assert!(ctx.gfx.frame_generation());
+    ///     assert_eq!(ctx.gfx.frame_generation_stats().shown, 0, "headless: nothing is shown");
+    /// });
+    /// ```
+    #[cfg(feature = "3d")]
+    pub fn set_frame_generation(&mut self, on: bool) {
+        self.frame_generation = on;
+        #[cfg(feature = "window")]
+        if let Some(renderer) = &mut self.renderer {
+            renderer.set_frame_generation(on);
+        }
+    }
+
+    /// Whether frame generation is asked for: what
+    /// [`set_frame_generation`](Self::set_frame_generation) set last.
+    #[cfg(feature = "3d")]
+    pub fn frame_generation(&self) -> bool {
+        self.frame_generation
+    }
+
+    /// Sets how far italic text without an italic font leans: the angle
+    /// from upright, in degrees (12 to start with; kept between 0 and 45).
+    /// It applies to all slanted text: `[i]` in rich text and
+    /// [`Ui::set_italic`](crate::ui::Ui::set_italic). Set it once at
+    /// startup to match a design; text is measured and drawn again when
+    /// it changes.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn setup(ctx: &mut Ctx) {
+    /// ctx.gfx.set_italic_slant(18.0);
+    /// assert!((ctx.gfx.italic_slant() - 18.0).abs() < 1e-3);
+    /// # }
+    /// ```
+    pub fn set_italic_slant(&mut self, degrees: f32) {
+        self.text.set_italic_slant(degrees);
+    }
+
+    /// The angle italic text without an italic font leans at, in degrees
+    /// from upright.
+    pub fn italic_slant(&self) -> f32 {
+        self.text.italic_slant().atan().to_degrees()
+    }
+
+    /// Sets which strings are shaped with the `text-shaping` feature (see
+    /// [`TextShaping`]). Without the feature nothing is shaped.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn setup(ctx: &mut Ctx) {
+    /// ctx.gfx.set_text_shaping(TextShaping::Always);
+    /// assert_eq!(ctx.gfx.text_shaping(), TextShaping::Always);
+    /// # }
+    /// ```
+    pub fn set_text_shaping(&mut self, shaping: TextShaping) {
+        self.text.set_shaping(shaping);
+    }
+
+    /// Which strings are shaped; [`TextShaping::Auto`] unless set.
+    pub fn text_shaping(&self) -> TextShaping {
+        self.text.shaping()
+    }
+
+    /// The render scales (`Post::render_scale`) Apple's MetalFX temporal
+    /// scaler (`Upscaler::MetalFxTemporal`) takes on this GPU: on Apple
+    /// silicon MetalFX states 1x to 3x, so 0.33 to 1. `None` where it can't
+    /// run (another platform, a GPU MetalFX doesn't support, a build
+    /// without the `3d` feature), in headless runs and before the window
+    /// opens; [`GpuFeature::MetalFxTemporalUpscaling`](crate::render::GpuFeature::MetalFxTemporalUpscaling)
+    /// in [`gpu_capabilities`](Self::gpu_capabilities) says why.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// // Whether half the window's resolution can be handed to MetalFX.
+    /// fn half_fits(ctx: &Ctx) -> bool {
+    ///     ctx.gfx.metalfx_temporal_render_scale().is_some_and(|r| r.contains(0.5))
+    /// }
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     assert!(!half_fits(ctx));
+    ///     // No GPU is opened without a window.
+    ///     assert!(ctx.gfx.metalfx_temporal_render_scale().is_none());
+    /// });
+    /// ```
+    #[must_use]
+    pub fn metalfx_temporal_render_scale(&self) -> Option<crate::render::RenderScaleRange> {
+        self.renderer.as_ref().and_then(Renderer::metalfx_temporal_render_scale)
+    }
+}
+
+/// # Budgets and diagnostics
+///
+/// What the GPU can do, what the frame and the assets cost, and screenshots.
+impl Graphics {
+    /// What the operating system says about the GPU's own memory (VRAM)
+    /// for this game: the card's size, how much the game may use before
+    /// the system moves some of it to system memory (every frame then
+    /// waits on it), and how much it uses now. For a settings screen that
+    /// warns when the chosen quality won't fit (compare an estimate built
+    /// from [`gpu_memory`](Self::gpu_memory) against `budget`).
+    ///
+    /// Where it comes from: DXGI on Windows (whichever backend draws);
+    /// Metal's recommended working set and allocated size on macOS and iOS;
+    /// `VK_EXT_memory_budget` on the Vulkan backend elsewhere, so `None` on
+    /// a Vulkan driver without that extension (or one wgpu keeps it off on,
+    /// such as Mesa's RADV for now). `None` too on OpenGL, WebGPU and
+    /// WebGL, headless, and when the system doesn't say.
+    /// [`VideoMemory::shared`](crate::perf::VideoMemory::shared) says
+    /// whether the GPU has memory of its own. It asks the system each call:
+    /// a few times a second at most, not every frame.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     assert!(ctx.gfx.video_memory().is_none(), "no GPU when headless");
+    /// });
+    /// ```
+    pub fn video_memory(&self) -> Option<crate::perf::VideoMemory> {
+        self.renderer.as_ref().filter(|_| !self.headless)?.video_memory()
+    }
+
+    /// The GPU memory the engine holds for this game, by class (textures,
+    /// meshes, shadows, frame targets, ...), as the performance report
+    /// counts it: [`GpuMemory`](crate::perf::GpuMemory). Built when asked
+    /// for, walking every texture and buffer: not every frame. `None`
+    /// headless.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     assert!(ctx.gfx.gpu_memory().is_none(), "no GPU when headless");
+    /// });
+    /// ```
+    pub fn gpu_memory(&self) -> Option<crate::perf::GpuMemory> {
+        self.renderer.as_ref().filter(|_| !self.headless)?.gpu_memory()
+    }
+
+    /// Frames drawn and shown since frame generation was turned on, and
+    /// whether the last frame showed a generated one: shown over drawn is
+    /// how many frames the window gets for each one drawn.
+    #[cfg(feature = "3d")]
+    pub fn frame_generation_stats(&mut self) -> crate::render::FrameGenerationStats {
+        #[cfg(feature = "window")]
+        if let Some(renderer) = &mut self.renderer {
+            let (drawn, shown, generating) = renderer.frame_generation_counts();
+            let shown_intervals_ms = renderer.frame_generation_shown_intervals();
+            let generation_gpu_ms = renderer.frame_generation_gpu_ms();
+            return crate::render::FrameGenerationStats {
+                drawn,
+                shown,
+                generating,
+                shown_intervals_ms,
+                generation_gpu_ms,
+            };
+        }
+        crate::render::FrameGenerationStats::default()
+    }
+
+    /// The intervals between the last frames that reached the screen, in
+    /// milliseconds, oldest first (up to about two seconds' worth), where
+    /// their real presentation times are known: macOS with frame
+    /// generation, or with adaptive vsync on a variable refresh display
+    /// ([`set_adaptive_vsync`](Self::set_adaptive_vsync)). Empty elsewhere
+    /// and headless. What the display really did, not what was drawn.
+    #[cfg(feature = "3d")]
+    pub fn presented_intervals_ms(&mut self) -> Vec<f32> {
+        #[cfg(feature = "window")]
+        if let Some(renderer) = &mut self.renderer {
+            return renderer.frame_generation_shown_intervals();
+        }
+        Vec::new()
+    }
+
+    /// Saves the next generated frame (with frame generation on) as a PNG
+    /// at `path`, instead of a drawn one: for looking at what generation
+    /// makes between two frames. Without frame generation it waits.
+    #[cfg(feature = "3d")]
+    pub fn save_generated_frame(&mut self, path: impl Into<PathBuf>) {
+        #[cfg(feature = "window")]
+        if let Some(renderer) = &mut self.renderer {
+            renderer.shoot_generated_frame();
+        }
+        self.save_screenshot(path);
+    }
+
+    /// How many sprites have been drawn so far this frame, in the world and
+    /// on the screen. Shapes such as [`draw_rect`](Self::draw_rect) count
+    /// as one sprite each.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    ///
+    /// Game::new("Count", 800, 600).run_headless_with(0, |ctx| {
+    ///     let before = ctx.gfx.sprite_count();
+    ///     ctx.gfx.draw_rect(Rect::new(0.0, 0.0, 10.0, 10.0), Color::RED);
+    ///     ctx.gfx.draw_circle(vec2(50.0, 50.0), 8.0, Color::BLUE);
+    ///     assert_eq!(ctx.gfx.sprite_count(), before + 2);
+    /// });
+    /// ```
+    pub fn sprite_count(&self) -> usize {
+        self.draw_list.len() + self.ui_list.len()
+    }
+
+    /// Saves the next frame as a PNG at `path`, once it has been drawn.
+    /// Does nothing in headless runs (there is no frame). Errors are printed.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// fn photo_mode(ctx: &mut Ctx) {
+    ///     if ctx.input.key_pressed(Key::F12) {
+    ///         ctx.gfx.save_screenshot("screenshot.png");
+    ///     }
+    /// }
+    /// # Game::new("t", 1, 1).system(photo_mode).run_headless(1);
+    /// ```
+    pub fn save_screenshot(&mut self, path: impl Into<PathBuf>) {
+        if !self.headless {
+            self.queue_screenshot(path.into(), 0, None);
+        }
+    }
+
+    /// What the GPU can do: the adapter, its main limits, and for each
+    /// device-dependent renderer feature (compute passes, TAA, SSR, global
+    /// illumination, GPU timestamps, ...) whether it's available and, if
+    /// not, the fallback used and why. `None` in headless runs and before
+    /// the window opens. See [`GpuCapabilities`](crate::render::GpuCapabilities).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     // No GPU is opened without a window.
+    ///     assert!(ctx.gfx.gpu_capabilities().is_none());
+    /// });
+    /// ```
+    #[must_use]
+    pub fn gpu_capabilities(&self) -> Option<&crate::render::GpuCapabilities> {
+        self.renderer.as_ref().map(Renderer::capabilities)
+    }
+}
+
+// What the engine itself calls.
+impl Graphics {
+    pub(crate) fn new(
+        asset_sources: assets::SharedSources,
+        watcher: crate::hot_reload::SharedWatcher,
+        texture_names: crate::reflect::TextureNames,
+        #[cfg(feature = "3d")] mesh_names: crate::reflect::MeshNames,
+        #[cfg(feature = "3d")] material_names: crate::reflect::MaterialNames,
+    ) -> Self {
+        Self {
+            residency: Default::default(),
+            streaming: Default::default(),
+            sim_tick: 0,
+            headless: false,
+            frame: 0,
+            headless_textures: crate::handle::SlotCounter::starting_at(1),
+            textures_live: Default::default(),
+            default_filter: TextureFilter::default(),
+            nearest: Default::default(),
+            asset_ledger: Default::default(),
+            asset_sources,
+            watcher,
+            loaded_textures: AssetCache::default(),
+            packed_tilesets: Default::default(),
+            aseprite: Default::default(),
+            loaded_fonts: AssetCache::default(),
+            texture_names,
+            #[cfg(feature = "3d")]
+            mesh_names,
+            #[cfg(feature = "3d")]
+            material_names,
+            renderer: None,
+            gpu_lost: None,
+            sprites: Default::default(),
+            lights2d: Default::default(),
+            shader_statuses: Vec::new(),
+            screenshots: Vec::new(),
+            #[cfg(feature = "3d")]
+            frame_generation: false,
+            draw_list: DrawList::default(),
+            ui_list: DrawList::default(),
+            cameras2d: Vec::new(),
+            clear_color: Color::PONKO_DARK,
+            hdr_output: crate::render::HdrOutput::default(),
+            text: Text::new(),
+            selection_scratch: Vec::new(),
+            glyph_scratch: Vec::new(),
+            font_pages: Vec::new(),
+            scale_factor: 1.0,
+            white: None,
+            circle: None,
+            #[cfg(feature = "3d")]
+            assets3d: Default::default(),
+            // The main view's frame looks only at the models that changed:
+            // the game loop keeps the removal logs it reads.
+            #[cfg(feature = "3d")]
+            world_origin: crate::origin::WorldOrigin::default(),
+            #[cfg(feature = "3d")]
+            camera_relative: false,
+            #[cfg(feature = "3d")]
+            frame3d: {
+                let mut frame = crate::three::Frame3D::default();
+                frame.follow_changes(true);
+                frame
+            },
+            #[cfg(feature = "3d")]
+            icons: Vec::new(),
+            #[cfg(feature = "3d")]
+            autotune: None,
+            #[cfg(feature = "compressed-textures")]
+            compressed: Default::default(),
+            #[cfg(feature = "3d")]
+            texture_mip_limit: 0,
+            #[cfg(feature = "3d")]
+            anisotropy: crate::render::DEFAULT_ANISOTROPY,
+            vsync: true,
+            adaptive_vsync: false,
+            present_rate: None,
+        }
+    }
+
+    /// Lays `text` out at `size` window pixels per line, as
+    /// [`draw_text_ex`](Self::draw_text_ex) draws it, appending its glyphs
+    /// to `out` (missing ones go into the atlas) for
+    /// [`push_glyphs`](Self::push_glyphs) to draw wherever the text goes.
+    /// Headless, it only measures. Returns the size, as
+    /// [`measure_text_ex`](Self::measure_text_ex) does. `slanted` gives
+    /// the glyphs leaning right from the baseline (italic text with no
+    /// italic font); the size stays the upright text's.
+    pub(crate) fn lay_out_glyphs(
+        &mut self,
+        text: &str,
+        font: Font,
+        size: f32,
+        slanted: bool,
+        out: &mut Vec<GlyphQuad>,
+    ) -> Vec2 {
+        let scale = self.scale_factor;
+        if self.headless || text.is_empty() {
+            return self.text.layout(text, font, size * scale, false) / scale;
+        }
+        if self.font_pages.is_empty()
+            && let Some(renderer) = &self.renderer
+        {
+            self.text.set_max_page_side(renderer.max_texture_size());
+        }
+        let measured = self.text.layout_styled(text, font, size * scale, true, slanted) / scale;
+        // A test rig draws from one stand-in page, with no renderer to make more.
+        while self.font_pages.len() < self.text.atlas_pages() && (self.renderer.is_some() || self.font_pages.is_empty())
+        {
+            let side = self.text.page_side(self.font_pages.len());
+            let page = self.make_texture(side, side, &vec![0; (side * side * 4) as usize]);
+            self.font_pages.push(page);
+        }
+        if !self.text.uploads.is_empty()
+            && let Some(renderer) = self.renderer.as_mut()
+        {
+            for (page, at, size, rgba) in self.text.uploads.drain(..) {
+                renderer.update_texture_region(self.font_pages[page].id, at, size, &rgba);
+            }
+        }
+        out.extend(self.text.placed().iter().filter_map(|p| {
+            let at = p.glyph.at?;
+            let side = self.text.page_side(p.glyph.page.into()) as f32;
+            let size = Vec2::new(p.glyph.size[0] as f32, p.glyph.size[1] as f32);
+            Some(GlyphQuad {
+                pos: p.pos,
+                size: (size / scale).into(),
+                uv: uv_region([at[0] as f32 / side, at[1] as f32 / side], (size / side).into()),
+                page: p.glyph.page,
+            })
+        }));
+        measured
+    }
+
+    /// Draws glyphs [`lay_out_glyphs`](Self::lay_out_glyphs) laid out, with
+    /// their run's origin at `pos` (snapped to a physical pixel), in
+    /// `params`' color and depth (its font and size are the layout's).
+    pub(crate) fn push_glyphs(&mut self, quads: &[GlyphQuad], pos: Vec2, params: TextParams) {
+        if self.headless {
+            return;
+        }
+        let scale = self.scale_factor;
+        let color = params.color.to_rgba8();
+        // Glyphs are rasterized for whole physical pixels and placed at
+        // whole-pixel offsets from the run's origin; the origin goes on the
+        // physical pixel grid too, or the linearly filtered atlas would
+        // smear every glyph across two pixels.
+        let origin = snap_to_pixels(pos, scale) * scale;
+        for q in quads {
+            // `SpriteInstance::new` with a top-left pivot, whose `f16`
+            // bits are zeros.
+            let instance = SpriteInstance {
+                pos: ((origin + q.pos) / scale).into(),
+                size: q.size,
+                pivot: [0; 2],
+                rotation: 0.0,
+                color,
+                uv: q.uv,
+            };
+            if let Some(page) = self.font_pages.get(usize::from(q.page)) {
+                self.ui_list.push(page.id, params.z, instance);
+            }
+        }
+    }
+
+    /// Start of a frame: the glyph atlas starts over or gives pages back
+    /// when it should ([`Text::begin_frame`]).
+    pub(crate) fn begin_text_frame(&mut self) {
+        self.text.begin_frame();
+        for page in self
+            .font_pages
+            .split_off(self.font_pages.len().min(self.text.atlas_pages()))
+        {
+            self.free_made_texture(page);
+        }
+    }
+
+    /// Frees a texture [`make_texture`](Self::make_texture) made.
+    pub(crate) fn free_made_texture(&mut self, texture: Texture) {
+        self.asset_ledger.textures.remove(&texture.id);
+        self.asset_ledger
+            .freed(crate::inventory::AssetClass::Texture, texture.id);
+        if self.headless {
+            self.headless_textures.release(texture.id);
+        } else if let Some(renderer) = self.renderer.as_mut() {
+            renderer.free_texture(texture.id);
+        }
+    }
+
+    /// `pos`, in window pixels, moved to the nearest physical pixel.
+    pub(crate) fn snap_to_pixels(&self, pos: Vec2) -> Vec2 {
+        snap_to_pixels(pos, self.scale_factor)
+    }
+
+    /// Counts `texture` as the game's, sampled the way its textures are
+    /// unless it says otherwise.
+    pub(crate) fn add_game_texture(&mut self, texture: Texture) {
+        self.textures_live.insert(texture.id);
+        if self.default_filter == TextureFilter::Nearest {
+            self.set_texture_filter(texture, TextureFilter::Nearest);
+        }
+    }
+
+    /// The caret's x in window pixels before byte `index` of the one-line
+    /// `text` drawn at `size` (see [`Text::caret_x`]).
+    pub(crate) fn caret_x(&mut self, text: &str, font: Font, size: f32, index: usize) -> f32 {
+        let scale = self.scale_factor;
+        self.text.caret_x(text, font, size * scale, index) / scale
+    }
+
+    /// The window-pixel spans that show bytes `lo..hi` of `text` selected
+    /// (see [`Text::selection`]).
+    pub(crate) fn selection_spans(
+        &mut self,
+        text: &str,
+        font: Font,
+        size: f32,
+        lo: usize,
+        hi: usize,
+        out: &mut Vec<[f32; 2]>,
+    ) {
+        let scale = self.scale_factor;
+        self.text.selection(text, font, size * scale, lo, hi, out);
+        for span in out {
+            *span = [span[0] / scale, span[1] / scale];
+        }
+    }
+
     /// Decodes a texture file's bytes and makes a game texture of it: a
     /// block-compressed one for KTX2 and DDS files the GPU samples (feature
     /// `compressed-textures`), RGBA8 otherwise.
@@ -1489,35 +1870,6 @@ impl Graphics {
         self.asset_ledger.made(crate::inventory::AssetClass::Texture, id);
         self.compressed.insert(id, image.normal);
         Texture::new(id, width, height)
-    }
-
-    /// Creates a texture from raw RGBA pixels (4 bytes per pixel, row by row,
-    /// top row first). Handy for generated images.
-    ///
-    /// # Panics
-    /// If `rgba.len()` isn't `width * height * 4`, or the size is 0 or larger
-    /// than the GPU supports.
-    ///
-    /// ```
-    /// use ponko::prelude::*;
-    ///
-    /// Game::new("Checkerboard", 1, 1).run_headless_with(0, |ctx| {
-    ///     // A 2x2 checkerboard.
-    ///     let w = [255, 255, 255, 255];
-    ///     let b = [0, 0, 0, 255];
-    ///     let pixels = [w, b, b, w].concat();
-    ///     let checker = ctx.gfx.create_texture(2, 2, &pixels);
-    ///     assert_eq!(checker.size(), vec2(2.0, 2.0));
-    /// });
-    /// ```
-    pub fn create_texture(&mut self, width: u32, height: u32, rgba: &[u8]) -> Texture {
-        let texture = self.make_texture(width, height, rgba);
-        self.add_game_texture(texture);
-        #[cfg(feature = "3d")]
-        if let Some(sources) = self.assets3d.bake_sources.as_mut() {
-            sources.texture_made(texture.id, width, height, rgba);
-        }
-        texture
     }
 
     /// [`create_texture`](Self::create_texture) with its mip chain made by
@@ -1639,171 +1991,6 @@ impl Graphics {
         self.watcher.forget(|a| matches!(a, Asset::Font(f) if *f == id));
     }
 
-    /// Replaces every pixel of `texture` with `rgba` (same size as it was
-    /// created with, 4 bytes per pixel). For images that change while the
-    /// game runs: a minimap, a heat map, a simulated field. Cheap enough to
-    /// do every frame for textures up to a few megapixels.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx) {
-    /// let mut pixels = vec![0u8; 64 * 64 * 4];
-    /// let heat = ctx.gfx.create_texture(64, 64, &pixels);
-    /// pixels[0..4].copy_from_slice(&[255, 0, 0, 255]); // top-left pixel red
-    /// ctx.gfx.update_texture(heat, &pixels);
-    /// # }
-    /// ```
-    ///
-    /// # Panics
-    /// If `rgba` isn't `width * height * 4` bytes, or `texture` is a render
-    /// target's; [`try_update_texture`](Self::try_update_texture) returns
-    /// those as errors.
-    #[track_caller]
-    pub fn update_texture(&mut self, texture: Texture, rgba: &[u8]) {
-        if let Err(e) = self.try_update_texture(texture, rgba) {
-            panic!("{e}");
-        }
-    }
-
-    /// [`update_texture`](Self::update_texture) with errors as values, for
-    /// pixels and textures that come from outside the game's own code (a
-    /// tool, a script, the C API).
-    ///
-    /// # Errors
-    ///
-    /// [`ErrorKind::Invalid`](crate::error::ErrorKind::Invalid) if `rgba`
-    /// isn't `width * height * 4` bytes, or if `texture` is a render
-    /// target's (its target camera draws it). Nothing changes then.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-    ///     let t = ctx.gfx.create_texture(2, 2, &[255; 16]);
-    ///     assert!(ctx.gfx.try_update_texture(t, &[0; 16]).is_ok());
-    ///     let err = ctx.gfx.try_update_texture(t, &[0; 4]).unwrap_err();
-    ///     assert_eq!(err.kind(), ErrorKind::Invalid);
-    /// });
-    /// ```
-    pub fn try_update_texture(&mut self, texture: Texture, rgba: &[u8]) -> Result<(), crate::error::Error> {
-        let (w, h) = (texture.width(), texture.height());
-        let expected = w as usize * h as usize * 4;
-        if rgba.len() != expected {
-            return Err(crate::error::Error::new(
-                crate::error::ErrorKind::Invalid,
-                format!("a {w} x {h} texture needs {expected} bytes of RGBA, got {}", rgba.len()),
-            ));
-        }
-        #[cfg(feature = "3d")]
-        if self.is_render_target(texture) {
-            return Err(crate::error::Error::new(
-                crate::error::ErrorKind::Invalid,
-                "a render target is drawn by its target camera, not updated with pixels",
-            ));
-        }
-        self.write_texture_pixels(texture, rgba);
-        Ok(())
-    }
-
-    /// Replaces a `width` x `height` block of `texture`'s pixels whose top
-    /// left corner is at `(x, y)`, from `rgba` (`width * height * 4` bytes,
-    /// row by row). For a large texture of which a little changes each
-    /// frame: only the block is uploaded (and its mipmaps remade with the
-    /// next frame), where [`update_texture`](Self::update_texture) uploads
-    /// every pixel.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx) {
-    /// let map = ctx.gfx.create_texture(1024, 1024, &vec![0u8; 1024 * 1024 * 4]);
-    /// // The first row only: 1024 x 1 texels.
-    /// ctx.gfx.update_texture_region(map, 0, 0, 1024, 1, &vec![255u8; 1024 * 4]);
-    /// # }
-    /// ```
-    ///
-    /// # Panics
-    /// On the errors [`try_update_texture_region`](Self::try_update_texture_region) returns.
-    #[track_caller]
-    pub fn update_texture_region(&mut self, texture: Texture, x: u32, y: u32, width: u32, height: u32, rgba: &[u8]) {
-        if let Err(e) = self.try_update_texture_region(texture, x, y, width, height, rgba) {
-            panic!("{e}");
-        }
-    }
-
-    /// [`update_texture_region`](Self::update_texture_region) with errors as
-    /// values. Nothing changes on an error.
-    ///
-    /// # Errors
-    ///
-    /// [`ErrorKind::Invalid`](crate::error::ErrorKind::Invalid) if the
-    /// block is empty or reaches past the texture, if `rgba` isn't
-    /// `width * height * 4` bytes, if `texture` is a render target's, or if
-    /// it is block-compressed or streamed at less than full resolution
-    /// (those take whole images: [`update_texture`](Self::update_texture)).
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-    ///     let t = ctx.gfx.create_texture(4, 4, &[255; 64]);
-    ///     assert!(ctx.gfx.try_update_texture_region(t, 2, 1, 2, 3, &[0; 24]).is_ok());
-    ///     let past = ctx.gfx.try_update_texture_region(t, 3, 0, 2, 1, &[0; 8]).unwrap_err();
-    ///     assert_eq!(past.kind(), ErrorKind::Invalid);
-    ///     let short = ctx.gfx.try_update_texture_region(t, 0, 0, 2, 2, &[0; 4]).unwrap_err();
-    ///     assert_eq!(short.kind(), ErrorKind::Invalid);
-    /// });
-    /// ```
-    pub fn try_update_texture_region(
-        &mut self,
-        texture: Texture,
-        x: u32,
-        y: u32,
-        width: u32,
-        height: u32,
-        rgba: &[u8],
-    ) -> Result<(), crate::error::Error> {
-        let invalid = |message: String| Err(crate::error::Error::new(crate::error::ErrorKind::Invalid, message));
-        let (w, h) = (texture.width(), texture.height());
-        if width == 0
-            || height == 0
-            || x.checked_add(width).is_none_or(|r| r > w)
-            || y.checked_add(height).is_none_or(|b| b > h)
-        {
-            return invalid(format!(
-                "a {width} x {height} block at ({x}, {y}) isn't inside the {w} x {h} texture"
-            ));
-        }
-        let expected = width as usize * height as usize * 4;
-        if rgba.len() != expected {
-            return invalid(format!(
-                "a {width} x {height} block needs {expected} bytes of RGBA, got {}",
-                rgba.len()
-            ));
-        }
-        #[cfg(feature = "3d")]
-        if self.is_render_target(texture) {
-            return invalid("a render target is drawn by its target camera, not updated with pixels".into());
-        }
-        // A freed texture (or `Texture::NONE`) has no pixels of its own.
-        if !self.textures_live.contains(texture.id) {
-            return Ok(());
-        }
-        #[cfg(feature = "compressed-textures")]
-        let compressed = self.compressed.contains_key(&texture.id);
-        #[cfg(not(feature = "compressed-textures"))]
-        let compressed = false;
-        if compressed || self.streaming.reduced_size(texture.id).is_some() {
-            return invalid(
-                "a block-compressed texture, or one streamed at less than full resolution, takes whole images: \
-                 use update_texture"
-                    .into(),
-            );
-        }
-        if !self.headless {
-            self.renderer()
-                .update_texture_region(texture.id, [x, y], [width, height], rgba);
-        }
-        Ok(())
-    }
-
     /// Puts a video frame's planes into `texture` (a live RGBA texture of
     /// their size, made by `create_texture` and never streamed or
     /// compressed), converted to RGBA on the GPU. Nothing to do headless.
@@ -1846,42 +2033,6 @@ impl Graphics {
         self.renderer().update_texture(texture.id, w, h, rgba);
     }
 
-    /// How many sprites have been drawn so far this frame, in the world and
-    /// on the screen. Shapes such as [`draw_rect`](Self::draw_rect) count
-    /// as one sprite each.
-    ///
-    /// ```
-    /// use ponko::prelude::*;
-    ///
-    /// Game::new("Count", 800, 600).run_headless_with(0, |ctx| {
-    ///     let before = ctx.gfx.sprite_count();
-    ///     ctx.gfx.draw_rect(Rect::new(0.0, 0.0, 10.0, 10.0), Color::RED);
-    ///     ctx.gfx.draw_circle(vec2(50.0, 50.0), 8.0, Color::BLUE);
-    ///     assert_eq!(ctx.gfx.sprite_count(), before + 2);
-    /// });
-    /// ```
-    pub fn sprite_count(&self) -> usize {
-        self.draw_list.len() + self.ui_list.len()
-    }
-
-    /// Saves the next frame as a PNG at `path`, once it has been drawn.
-    /// Does nothing in headless runs (there is no frame). Errors are printed.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// fn photo_mode(ctx: &mut Ctx) {
-    ///     if ctx.input.key_pressed(Key::F12) {
-    ///         ctx.gfx.save_screenshot("screenshot.png");
-    ///     }
-    /// }
-    /// # Game::new("t", 1, 1).system(photo_mode).run_headless(1);
-    /// ```
-    pub fn save_screenshot(&mut self, path: impl Into<PathBuf>) {
-        if !self.headless {
-            self.queue_screenshot(path.into(), 0, None);
-        }
-    }
-
     pub(crate) fn queue_screenshot(
         &mut self,
         path: PathBuf,
@@ -1916,49 +2067,6 @@ impl Graphics {
         self.renderer
             .as_mut()
             .expect("ponko: textures can only be created once the game is running (in setup or update)")
-    }
-
-    /// What the GPU can do: the adapter, its main limits, and for each
-    /// device-dependent renderer feature (compute passes, TAA, SSR, global
-    /// illumination, GPU timestamps, ...) whether it's available and, if
-    /// not, the fallback used and why. `None` in headless runs and before
-    /// the window opens. See [`GpuCapabilities`](crate::render::GpuCapabilities).
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-    ///     // No GPU is opened without a window.
-    ///     assert!(ctx.gfx.gpu_capabilities().is_none());
-    /// });
-    /// ```
-    #[must_use]
-    pub fn gpu_capabilities(&self) -> Option<&crate::render::GpuCapabilities> {
-        self.renderer.as_ref().map(Renderer::capabilities)
-    }
-
-    /// The render scales (`Post::render_scale`) Apple's MetalFX temporal
-    /// scaler (`Upscaler::MetalFxTemporal`) takes on this GPU: on Apple
-    /// silicon MetalFX states 1x to 3x, so 0.33 to 1. `None` where it can't
-    /// run (another platform, a GPU MetalFX doesn't support, a build
-    /// without the `3d` feature), in headless runs and before the window
-    /// opens; [`GpuFeature::MetalFxTemporalUpscaling`](crate::render::GpuFeature::MetalFxTemporalUpscaling)
-    /// in [`gpu_capabilities`](Self::gpu_capabilities) says why.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// // Whether half the window's resolution can be handed to MetalFX.
-    /// fn half_fits(ctx: &Ctx) -> bool {
-    ///     ctx.gfx.metalfx_temporal_render_scale().is_some_and(|r| r.contains(0.5))
-    /// }
-    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-    ///     assert!(!half_fits(ctx));
-    ///     // No GPU is opened without a window.
-    ///     assert!(ctx.gfx.metalfx_temporal_render_scale().is_none());
-    /// });
-    /// ```
-    #[must_use]
-    pub fn metalfx_temporal_render_scale(&self) -> Option<crate::render::RenderScaleRange> {
-        self.renderer.as_ref().and_then(Renderer::metalfx_temporal_render_scale)
     }
 
     /// Engine side: forget queued draws (headless runs never render).
@@ -2023,71 +2131,6 @@ impl Graphics {
             Layer::World => self.draw_list.push(texture, z, instance),
             Layer::Screen => self.ui_list.push(texture, z, instance),
         }
-    }
-
-    /// Fills `rect` (world units) with `color`, at draw order `z = 0`.
-    ///
-    /// ```
-    /// use ponko::prelude::*;
-    ///
-    /// Game::new("Bars", 800, 600).run_headless_with(0, |ctx| {
-    ///     let health = Rect::new(0.0, 0.0, 200.0, 20.0);
-    ///     ctx.gfx.draw_rect(health, Color::hex(0x3a5a40));
-    ///     assert_eq!(ctx.gfx.sprite_count(), 1);
-    /// });
-    /// ```
-    pub fn draw_rect(&mut self, rect: Rect, color: Color) {
-        let white = self.white_texture().id;
-        self.shape(Layer::World, white, rect.min, rect.size(), 0.0, Vec2::ZERO, color, 0.0);
-    }
-
-    /// A line from `a` to `b`, `width` world units thick.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx, from: Vec2, to: Vec2) {
-    /// ctx.gfx.draw_line(from, to, 2.0, Color::RED);
-    /// # }
-    /// ```
-    pub fn draw_line(&mut self, a: Vec2, b: Vec2, width: f32, color: Color) {
-        let white = self.white_texture().id;
-        let d = b - a;
-        self.shape(
-            Layer::World,
-            white,
-            a,
-            Vec2::new(d.length(), width),
-            d.to_angle(),
-            Vec2::new(0.0, 0.5),
-            color,
-            0.0,
-        );
-    }
-
-    /// A filled circle around `center`, `radius` world units wide, at draw
-    /// order `z = 0`.
-    ///
-    /// ```
-    /// use ponko::prelude::*;
-    ///
-    /// Game::new("Towers", 800, 600).run_headless_with(0, |ctx| {
-    ///     let tower = vec2(300.0, 200.0);
-    ///     ctx.gfx.draw_circle(tower, 120.0, Color::BLUE.with_alpha(0.2)); // its range
-    ///     assert_eq!(ctx.gfx.sprite_count(), 1);
-    /// });
-    /// ```
-    pub fn draw_circle(&mut self, center: Vec2, radius: f32, color: Color) {
-        let circle = self.circle_texture().id;
-        self.shape(
-            Layer::World,
-            circle,
-            center,
-            Vec2::splat(radius * 2.0),
-            0.0,
-            Vec2::splat(0.5),
-            color,
-            0.0,
-        );
     }
 
     /// A filled screen-space rectangle (UI building block).

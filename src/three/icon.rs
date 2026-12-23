@@ -293,6 +293,7 @@ impl Graphics {
     }
 }
 
+/// # Making item icons
 impl Graphics {
     /// Draws `mesh` into a new square render target that keeps the picture,
     /// for a UI image: an item icon (feature `3d`). Show it with `target.texture()`, as

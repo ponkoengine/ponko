@@ -730,6 +730,9 @@ fn affine(instance: &Instance3D) -> Mat4 {
     Mat4::from_cols_array_2d(&model)
 }
 
+/// # Instances and crowds
+///
+/// Many copies of one mesh in one draw.
 impl Graphics {
     /// Uploads transforms once; the mesh retains its normal materials.
     /// See [`InstanceBatch`] for an example. Empty batches are valid. For

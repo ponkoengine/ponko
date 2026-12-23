@@ -77,6 +77,7 @@ impl TextureArray {
     }
 }
 
+/// # Texture arrays and decals
 impl Graphics {
     /// Makes a [`TextureArray`] from images of `width` × `height` RGBA
     /// pixels (4 bytes each), one per layer.

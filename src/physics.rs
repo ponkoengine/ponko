@@ -873,7 +873,10 @@ fn set_collider(collider: &mut rp::Collider, new: &rp::Collider, density: f32) {
     collider.set_friction(new.friction());
     collider.set_restitution(new.restitution());
     collider.set_sensor(new.is_sensor());
+    collider.set_active_collision_types(new.active_collision_types());
     collider.set_collision_groups(new.collision_groups());
+    // Has the broad phase look around again too, for the pairs a sensor
+    // meets and a solid collider doesn't.
     collider.set_translation_wrt_parent(new.translation());
 }
 
@@ -929,6 +932,12 @@ fn collider_of(c: Collider, e: Entity) -> rp::Collider {
             })
         }
     };
+    let mut types = rp::ActiveCollisionTypes::default();
+    if c.sensor {
+        // rapier leaves out pairs without a dynamic body: let a hero moved
+        // as a kinematic body pick up coins and open doors.
+        types |= rp::ActiveCollisionTypes::KINEMATIC_FIXED | rp::ActiveCollisionTypes::KINEMATIC_KINEMATIC;
+    }
     builder
         .density(c.density)
         .friction(c.friction)
@@ -936,6 +945,7 @@ fn collider_of(c: Collider, e: Entity) -> rp::Collider {
         .sensor(c.sensor)
         .translation(to_rp(c.offset))
         .collision_groups(c.groups.to_rp())
+        .active_collision_types(types)
         .active_events(rp::ActiveEvents::COLLISION_EVENTS)
         .user_data(u128::from(e.to_bits()))
         .build()
