@@ -829,7 +829,7 @@ fn logs_get(params: &Value) -> Result<Value, String> {
 }
 
 fn answer(ctx: &mut Ctx, req: Request) {
-    if req.method == "screenshot" && !ctx.headless {
+    if req.method == "screenshot" && ctx.draws_frames() {
         // Answered after the next frame is drawn.
         match screenshot_path(&req.params) {
             Ok(claimed) => {
@@ -1392,7 +1392,7 @@ pub(crate) const METHODS: &[(&str, &str)] = &[
     ),
     (
         "screenshot",
-        "save the next frame as a PNG (windowed games only); params: path? (a new .png file relative to the game's folder; default: a temp file), max_size? (scale down to fit, 0 = full size). Returns path, width, height",
+        "save the next frame as a PNG (games with a window, or started with PONKO_OFFSCREEN=1); params: path? (a new .png file relative to the game's folder; default: a temp file), max_size? (scale down to fit, 0 = full size). Returns path, width, height",
     ),
     (
         "shaders.status",

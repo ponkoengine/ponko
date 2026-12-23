@@ -272,7 +272,10 @@ impl NavMesh3D {
     /// assert!(message.contains("format version 0") && message.contains("reads version 3"), "{message}");
     /// ```
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
-        NavState::from_bytes(bytes).map(|state| Self { state: Some(state) })
+        NavState::from_bytes(bytes).map(|state| Self {
+            state: Some(state),
+            stepped: false,
+        })
     }
 
     /// Loads a navmesh saved with [`to_bytes`](Self::to_bytes) from an added

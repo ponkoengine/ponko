@@ -2428,10 +2428,11 @@ impl Ui {
                                 }
                             });
                             let width = known.width.unwrap_or_else(|| match available.width {
-                                AvailableSpace::Definite(w) if n.paint.wrap => natural.x.min(w.max(0.0)),
+                                AvailableSpace::Definite(w) if n.paint.wrap => whole(natural.x).min(w.max(0.0)),
                                 AvailableSpace::MinContent if n.paint.wrap => {
                                     sizes.min_content(|| text.min_content_width(&n.text, font, px) / k + lean)
                                 }
+                                _ if n.paint.wrap => whole(natural.x),
                                 _ => natural.x,
                             });
                             // Wrapped, its height for each of the last few
@@ -3151,6 +3152,12 @@ pub(super) fn intersect(a: Rect, b: Rect) -> Rect {
 }
 
 /// A rich node's size for Taffy, as plain text is measured: wrapped at the
+/// The width a text that may wrap asks for: whole units, as the layout rounds
+/// a node to them, and one a fraction too narrow would wrap its last word.
+fn whole(width: f32) -> f32 {
+    width.ceil()
+}
+
 /// width it is given when it wraps.
 fn rich_size(
     rich: &super::rich::RichText,
@@ -3172,8 +3179,9 @@ fn rich_size(
     };
     let natural = sizes.natural(|| rich.layout(base, None, Align::MEASURE, text, scratch));
     let width = known.width.unwrap_or_else(|| match available.width {
-        AvailableSpace::Definite(w) if n.paint.wrap => natural.x.min(w.max(0.0)),
+        AvailableSpace::Definite(w) if n.paint.wrap => whole(natural.x).min(w.max(0.0)),
         AvailableSpace::MinContent if n.paint.wrap => sizes.min_content(|| rich.min_content(base, text)),
+        _ if n.paint.wrap => whole(natural.x),
         _ => natural.x,
     });
     let mut height = if n.paint.wrap {
