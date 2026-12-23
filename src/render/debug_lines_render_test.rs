@@ -274,7 +274,7 @@ fn draw_lines(debug: &mut crate::debug::DebugDraw, lines: Lines) {
 /// for 8 rounds, so a busy GPU slows them alike; the median and the spread
 /// (min, p90) of the timed frames are printed. Ignored by default (a
 /// timing); `ponko_bench -- debug/` measures the CPU side. Run it with
-/// `cargo test -p ponko --lib --features 3d hundred_thousand_lines_gpu_time -- --ignored --nocapture`.
+/// `cargo test -p ponko --lib --features gpu-tests hundred_thousand_lines_gpu_time -- --ignored --nocapture`.
 #[test]
 #[ignore = "a timing: run on purpose, on a quiet machine"]
 fn hundred_thousand_lines_gpu_time() {

@@ -9977,12 +9977,13 @@ public:
     }
     /// The water's height at ground point `at` (x, z) and time `t`, the level included.
     float water_height(entity water, vec2 at, float t) { return water_sample(water, at, t).height; }
-    /// Starts a ring of contact ripples on the water at `at` (x, z); `strength` about metres high.
+    /// Starts a ring of contact ripples on the water at `at` (x, z); `strength` about metres high. Does
+    /// nothing outside the ripple area: around the camera for water that follows it, else around its centre.
     void water_touch(entity water, vec2 at, float radius, float strength) {
         detail::check(ponko_ctx_water_touch(raw_, water, at, radius, strength));
     }
     /// How many contact ripples wait on `water` for its next update: the rings water_touch and floating
-    /// bodies crossing the surface started (each update takes three; a body whose ripple switch is off
+    /// bodies crossing the surface started (three start per ripple step, 60 steps a second; a body whose ripple switch is off
     /// starts none). Read it in a system after physics to see a body's ripples by their effect.
     std::uint32_t water_waiting_contacts(entity water) {
         std::uint32_t n = 0;

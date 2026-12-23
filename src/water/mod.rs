@@ -61,7 +61,7 @@ pub use buoyancy::{Buoyancy, float_bodies};
 pub use spectrum::{SPECTRUM_PERIOD, WaveSpectrum};
 pub use waves::{MAX_WAVES, WAVE_GRAVITY, Wave, WaveSample, Waves};
 
-use glam::{DVec2, DVec3, Vec2, Vec3, Vec4};
+use glam::{DVec2, DVec3, IVec2, Vec2, Vec3, Vec4};
 use ponko_ecs::{Component, Entity};
 
 use crate::color::Color;
@@ -542,8 +542,9 @@ pub struct WaterDesc {
     /// How much work the shader and passes do.
     pub quality: WaterQuality,
     /// Contact ripples ([`Water::touch`]): a ripple simulation over a
-    /// square of `ripple_area` metres around `center`, in a compute pass,
-    /// or on the CPU on a GPU without compute shaders (WebGL2).
+    /// square of `ripple_area` metres around `center` (around the camera
+    /// with [`follow_camera`](Self::follow_camera)), in a compute pass, or
+    /// on the CPU on a GPU without compute shaders (WebGL2).
     pub ripples: bool,
     /// The side of the ripple square, in metres.
     pub ripple_area: f32,
@@ -670,11 +671,11 @@ impl WaterDesc {
         }
     }
 
-    /// Where the planar reflection, the ripple field and the mesh are, in
-    /// numbers the shaders take.
-    fn ripple_region(&self) -> Vec4 {
+    /// The ripple square around `center`: its -x, -z corner, its side, and
+    /// how strongly its ripples show.
+    fn ripple_region(&self, center: Vec2) -> Vec4 {
         let side = self.ripple_area.max(1.0);
-        Vec4::new(self.center.x - side / 2.0, self.center.y - side / 2.0, side, 1.0)
+        Vec4::new(center.x - side / 2.0, center.y - side / 2.0, side, 1.0)
     }
 }
 
@@ -697,7 +698,8 @@ pub(crate) struct WaterParts {
 pub(crate) struct RippleParts {
     pub compute: Option<Compute>,
     pub target: RenderTarget,
-    pub material: Material,
+    /// The values of the frame's steps, one each, in order.
+    pub materials: [Material; ripples::MAX_STEPS],
 }
 
 /// The most FFT passes a spectrum takes: the spectrum, then eight stages
@@ -724,9 +726,9 @@ pub(crate) struct SpectrumPasses {
     pub count: usize,
 }
 
-/// How many ripple contacts one frame's simulation step takes; more wait
-/// for the next frames.
-const CONTACTS_PER_FRAME: usize = 3;
+/// How many ripple contacts one step of the simulation takes; more wait
+/// for the next steps.
+const CONTACTS_PER_STEP: usize = 3;
 /// How many contacts may wait; older ones are dropped past it.
 const MAX_WAITING_CONTACTS: usize = 64;
 
@@ -758,13 +760,17 @@ pub struct Water {
     cpu_ripples: Option<ripples::CpuRipples>,
     /// The spectrum's field as uploaded, where the CPU works it out.
     field_upload: Vec<u16>,
-    /// Whether the ripple material carries contacts now.
-    contacts_sent: bool,
+    /// The middle of the ripple square: `center`, or near the camera with
+    /// `follow_camera`, moved by whole texels.
+    ripple_center: Vec2,
+    /// The ripple simulation's step the field is at (see [`ripple_step`]).
+    /// `None` before the first frame.
+    ripple_step: Option<i64>,
     /// Whether the underwater effect is in the frame's passes now.
     under: bool,
-    /// The ripple material as last updated (the GPU tests hand it to
-    /// their renderer).
-    pub(crate) ripple_sent: Option<MaterialDesc>,
+    /// The ripple steps' values as last given to the GPU (the GPU tests
+    /// hand them to their renderer).
+    pub(crate) ripple_sent: [Option<MaterialDesc>; ripples::MAX_STEPS],
     /// The steps the spectrum's field was last drawn between, and whether
     /// the CPU's upload blended their moments: a paused game draws the
     /// same field again, so nothing is worked out or sent.
@@ -859,11 +865,14 @@ impl Water {
             let target = ctx
                 .gfx
                 .try_create_render_target(spec.ripple_texels, spec.ripple_texels)?;
-            let material = ctx.gfx.try_create_material(ripple_material(&desc, &[]))?;
+            let mut materials = [<Material as crate::handle::Handle>::NONE; ripples::MAX_STEPS];
+            for material in &mut materials {
+                *material = ctx.gfx.try_create_material(MaterialDesc::default())?;
+            }
             Some(RippleParts {
                 compute,
                 target,
-                material,
+                materials,
             })
         } else {
             None
@@ -895,17 +904,6 @@ impl Water {
         } else {
             None
         };
-        if let Some(RippleParts {
-            compute: Some(compute),
-            target,
-            material,
-        }) = ripples
-        {
-            ctx.scene3d
-                .passes
-                .compute
-                .push(ComputePass::new(compute, target).with_material(material));
-        }
         if let Some(SpectrumParts { field, gpu: Some(gpu) }) = spectrum {
             ctx.scene3d
                 .passes
@@ -929,7 +927,12 @@ impl Water {
         let mut water = Water::from_parts(desc, parts, surface);
         water.glint = glint;
         water.origin = origin;
+        if water.desc.follow_camera {
+            let camera = ctx.scene3d.camera.position;
+            water.ripple_center = Vec2::new(camera.x, camera.z);
+        }
         water.set_waves_drawn(&mut ctx.gfx, table_time(&ctx.time));
+        ctx.gfx.assets3d.water_parts.push(parts);
         Ok(ctx.world.spawn((Transform3D::at(at), Model::new(mesh), water)))
     }
 
@@ -941,6 +944,7 @@ impl Water {
             .filter(|r| r.compute.is_none())
             .map(|r| ripples::CpuRipples::new(r.target.width()));
         Self {
+            ripple_center: desc.center,
             desc,
             glint: WaterGlint::default(),
             look_changed: false,
@@ -950,9 +954,9 @@ impl Water {
             contacts_started: 0,
             cpu_ripples,
             field_upload: Vec::new(),
-            contacts_sent: false,
+            ripple_step: None,
             under: false,
-            ripple_sent: None,
+            ripple_sent: [None; ripples::MAX_STEPS],
             field_drawn: None,
             waves_drawn: None,
             origin: DVec3::ZERO,
@@ -1128,13 +1132,16 @@ impl Water {
 
     /// Starts a ring of ripples at `at` (x, z): `radius` metres across at
     /// first, `strength` how high (about metres; negative pulls the water
-    /// down). Three contacts start per frame; more wait their turn. Does
-    /// nothing outside the ripple area or without ripples.
+    /// down). Its rings spread at about 3 m/s on the simulation's clock.
+    /// Three contacts start per step of the ripples (60 a second); more
+    /// wait their turn. Does nothing without ripples or outside the ripple
+    /// area: [`ripple_area`](WaterDesc::ripple_area) metres across, around
+    /// the camera for water that follows it, else around its centre.
     pub fn touch(&mut self, at: Vec2, radius: f32, strength: f32) {
         if self.parts.ripples.is_none() || !radius.is_finite() || !strength.is_finite() {
             return;
         }
-        let region = self.desc.ripple_region();
+        let region = self.desc.ripple_region(self.ripple_center);
         let local = at - Vec2::new(region.x, region.y);
         if local.cmplt(Vec2::ZERO).any() || local.cmpgt(Vec2::splat(region.z)).any() {
             return;
@@ -1173,20 +1180,18 @@ impl Water {
 
     /// One frame's upkeep: the mirror camera follows the camera, waiting
     /// contacts go to the ripple simulation, and the underwater effect is
-    /// on exactly while the camera may be under. `t` is the frame's clock;
-    /// waves from a spectrum are drawn between the fixed `steps` instead
-    /// (see [`drawn_steps`]), from their moments if the CPU uploads the
-    /// field (`floating`: buoyancy asks for them too). Returns where the
-    /// mesh goes now.
+    /// on exactly while the camera may be under. Waves from a spectrum are
+    /// drawn from their moments if the CPU uploads the field (`floating`:
+    /// buoyancy asks for them too). Returns where the mesh goes now.
     pub(crate) fn update(
         &mut self,
         gfx: &mut crate::gfx::Graphics,
         scene: &mut crate::render::SceneSettings,
         window: Vec2,
-        t: f32,
-        steps: spectrum::DrawnSteps,
+        clock: WaterClock,
         floating: bool,
     ) -> Vec3 {
+        let WaterClock { t, steps, ripple_step } = clock;
         let origin = gfx.world_origin().position();
         if origin != self.origin {
             self.follow_origin(gfx, scene, origin - self.origin);
@@ -1217,32 +1222,7 @@ impl Water {
                 None => passes.push(mirror),
             }
         }
-        if let (Some(r), Some(sim)) = (self.parts.ripples, self.cpu_ripples.as_mut()) {
-            // The CPU's simulation: a step a frame, as the compute pass.
-            let take = self.contacts.len().min(CONTACTS_PER_FRAME);
-            let mut now = [Vec4::ZERO; CONTACTS_PER_FRAME];
-            for (slot, c) in now.iter_mut().zip(self.contacts.drain(..take)) {
-                *slot = c;
-            }
-            let region = ripple_material(&self.desc, &[]).custom[0];
-            if sim.step(region, &now[..take]) {
-                gfx.write_render_target(r.target, &sim.upload);
-            }
-        } else if let Some(r) = self.parts.ripples {
-            let take = self.contacts.len().min(CONTACTS_PER_FRAME);
-            // A frame without contacts after one with them clears them;
-            // otherwise the material stays as it is.
-            if take > 0 || self.contacts_sent {
-                let mut now = [Vec4::ZERO; CONTACTS_PER_FRAME];
-                for (slot, c) in now.iter_mut().zip(self.contacts.drain(..take)) {
-                    *slot = c;
-                }
-                let desc = ripple_material(&self.desc, &now[..take]);
-                gfx.update_material(r.material, desc);
-                self.ripple_sent = Some(desc);
-                self.contacts_sent = take > 0;
-            }
-        }
+        self.run_ripples(gfx, scene, ripple_step);
         if let (Some(SpectrumParts { field, gpu }), Some(spectrum)) =
             (self.parts.spectrum, self.desc.waves.spectrum_field())
         {
@@ -1283,7 +1263,73 @@ impl Water {
             }
             self.under = under;
         }
+        keep_parts(gfx, self.parts);
         mesh_position(&self.desc, camera.position, self.origin)
+    }
+
+    /// Takes the ripple simulation on to step `to`: as many steps as the
+    /// simulation's clock went by since the last frame (none while it
+    /// stands still), [`ripples::MAX_STEPS`] at most, each with the
+    /// contacts whose turn it is. The square of water that follows the
+    /// camera moves with it first, by whole texels, and its field the other
+    /// way, so the rings stay where they are on the water.
+    fn run_ripples(&mut self, gfx: &mut crate::gfx::Graphics, scene: &mut crate::render::SceneSettings, to: i64) {
+        let Some(r) = self.parts.ripples else {
+            return;
+        };
+        let from = self.ripple_step.replace(to).unwrap_or(to);
+        let steps = (to - from).clamp(0, ripples::MAX_STEPS as i64) as usize;
+        let texels = r.target.width();
+        let mut shift = IVec2::ZERO;
+        if steps > 0 && self.desc.follow_camera {
+            let texel = self.desc.ripple_area.max(1.0) / texels as f32;
+            let camera = Vec2::new(scene.camera.position.x, scene.camera.position.z);
+            let moved = ((camera - self.ripple_center) / texel).round();
+            if moved.is_finite() {
+                // Farther than its side, nothing of the field is left.
+                let side = texels as f32;
+                shift = moved.clamp(Vec2::splat(-side), Vec2::splat(side)).as_ivec2();
+                self.ripple_center += moved * texel;
+            }
+        }
+        let region = self.desc.ripple_region(self.ripple_center);
+        if steps > 0 && self.surface.custom[3] != region {
+            self.surface.custom[3] = region;
+            gfx.update_material(self.parts.material, self.surface);
+        }
+        let mut changed = false;
+        for i in 0..steps {
+            let take = self.contacts.len().min(CONTACTS_PER_STEP);
+            let mut now = [Vec4::ZERO; CONTACTS_PER_STEP];
+            for (slot, c) in now.iter_mut().zip(self.contacts.drain(..take)) {
+                *slot = c;
+            }
+            let step = ripples::Step::new(region, texels, std::mem::take(&mut shift), now);
+            if let Some(sim) = self.cpu_ripples.as_mut() {
+                changed |= sim.step(&step);
+            } else {
+                let desc = step.material();
+                if self.ripple_sent[i] != Some(desc) {
+                    gfx.update_material(r.materials[i], desc);
+                    self.ripple_sent[i] = Some(desc);
+                }
+            }
+        }
+        if let Some(sim) = self.cpu_ripples.as_mut() {
+            if changed {
+                gfx.write_render_target(r.target, sim.upload());
+            }
+        } else if let Some(compute) = r.compute {
+            let passes = &mut scene.passes.compute;
+            if passes.iter().filter(|c| c.target == r.target).count() != steps {
+                passes.retain(|c| c.target != r.target);
+                passes.extend(
+                    r.materials[..steps]
+                        .iter()
+                        .map(|&m| ComputePass::new(compute, r.target).with_material(m)),
+                );
+            }
+        }
     }
 
     /// Follows a world origin shift by `delta` (see
@@ -1306,10 +1352,7 @@ impl Water {
             c.x -= d.x;
             c.y -= d.z;
         }
-        // The ripple material takes the moved area at the next upkeep.
-        if self.parts.ripples.is_some() && self.cpu_ripples.is_none() {
-            self.contacts_sent = true;
-        }
+        self.ripple_center -= Vec2::new(d.x, d.z);
         let source = shaders::surface(
             &self.desc,
             self.parts.reflection.is_some(),
@@ -1320,8 +1363,7 @@ impl Water {
             self.parts.shader = shader;
             self.surface.shader = Some(shader);
         }
-        let strength = self.surface.custom[3].w;
-        self.surface.custom[3] = self.desc.ripple_region().truncate().extend(strength);
+        self.surface.custom[3] -= Vec4::new(d.x, d.z, 0.0, 0.0);
         gfx.update_material(self.parts.material, self.surface);
         if let Some((old, material)) = self.parts.underwater {
             gfx.update_material(material, self.underwater_desc());
@@ -1341,6 +1383,12 @@ impl Water {
         under.texture = self.parts.spectrum.map(|s| s.field.texture());
         under.custom[2].x = self.waves_drawn.map_or(0.0, |[now, _]| now);
         under
+    }
+
+    /// The ripple square as it is drawn: its -x, -z corner and side.
+    #[cfg(test)]
+    pub(crate) fn ripple_square(&self) -> Vec3 {
+        self.surface.custom[3].truncate()
     }
 
     /// What the surface's shader reads as `custom_extra`.
@@ -1520,6 +1568,7 @@ impl Water {
             if self.cpu_ripples.is_some() {
                 self.cpu_ripples = Some(ripples::CpuRipples::new(t.width()));
             }
+            self.ripple_sent = [None; ripples::MAX_STEPS];
             self.surface.custom_textures[1] = Some(t.texture());
         }
         gfx.free(old.shader);
@@ -1535,12 +1584,14 @@ impl Water {
             gfx.set_mesh_gpu_bounds(mesh, center, radius);
         }
         self.desc = next;
+        keep_parts(gfx, self.parts);
         Ok(())
     }
 
     /// Takes what the water draws besides its surface (the planar
     /// reflection, the underwater effect) out of the frame's passes: it is
     /// hidden or disabled. The next [`update`](Self::update) puts it back.
+    /// Disabled water's ripples stand still too.
     fn leave_passes(&mut self, scene: &mut crate::render::SceneSettings) {
         if let Some(target) = self.parts.reflection {
             scene.passes.target_cameras.retain(|c| c.target != target);
@@ -1554,48 +1605,80 @@ impl Water {
     /// Takes the water out of the frame's passes and frees everything it
     /// made. The entity is left (despawn it, or spawn water anew).
     pub fn free(&mut self, ctx: &mut Ctx) {
-        let parts = self.parts;
-        let passes = &mut ctx.scene3d.passes;
-        if let Some(target) = parts.reflection {
-            passes.target_cameras.retain(|c| c.target != target);
-            ctx.gfx.free(target);
-        }
-        if let Some(r) = parts.ripples {
-            passes.compute.retain(|c| c.target != r.target);
-            if let Some(compute) = r.compute {
-                ctx.gfx.free(compute);
-            }
-            ctx.gfx.free(r.target);
-            ctx.gfx.free(r.material);
-        }
-        if let Some(s) = parts.spectrum {
-            passes.compute.retain(|c| c.target != s.field);
-            if let Some(gpu) = s.gpu {
-                ctx.gfx.free(gpu.spectrum);
-                ctx.gfx.free(gpu.butterfly);
-                ctx.gfx.free(gpu.start);
-                for &m in &gpu.materials[..gpu.count] {
-                    ctx.gfx.free(m);
-                }
-            }
-            ctx.gfx.free(s.field);
-        }
-        if let Some((effect, material)) = parts.underwater {
-            passes.effects.retain(|e| e.effect != effect);
-            ctx.gfx.free(effect);
-            ctx.gfx.free(material);
-        }
-        if let Some(flow) = parts.flow {
-            ctx.gfx.free(flow);
-        }
-        ctx.gfx.free(parts.mesh);
-        ctx.gfx.free(parts.material);
-        ctx.gfx.free(parts.shader);
+        release_parts(&mut ctx.gfx, &mut ctx.scene3d, &self.parts);
         self.contacts.clear();
-        self.contacts_sent = false;
         self.under = false;
         self.cpu_ripples = None;
     }
+}
+
+/// Remembers `parts` as its water has them now, for [`release_gone`].
+fn keep_parts(gfx: &mut crate::gfx::Graphics, parts: WaterParts) {
+    let kept = &mut gfx.assets3d.water_parts;
+    if let Some(kept) = kept.iter_mut().find(|k| k.material == parts.material) {
+        *kept = parts;
+    }
+}
+
+/// Takes water that is gone from the world without a [`Water::free`] (a
+/// scene load, a plain despawn) out of the frame's passes, and frees what
+/// it made. `bodies` are the entities with a [`Water`].
+fn release_gone(ctx: &mut Ctx, bodies: &[Entity]) {
+    let mut i = 0;
+    while let Some(&parts) = ctx.gfx.assets3d.water_parts.get(i) {
+        let lives = bodies
+            .iter()
+            .filter_map(|&e| ctx.world.get::<Water>(e))
+            .any(|w| w.parts.material == parts.material);
+        if lives {
+            i += 1;
+        } else {
+            release_parts(&mut ctx.gfx, &mut ctx.scene3d, &parts);
+        }
+    }
+}
+
+/// Takes a water body's `parts` out of the frame's passes and frees them.
+fn release_parts(gfx: &mut crate::gfx::Graphics, scene: &mut crate::render::SceneSettings, parts: &WaterParts) {
+    gfx.assets3d.water_parts.retain(|p| p.material != parts.material);
+    let passes = &mut scene.passes;
+    if let Some(target) = parts.reflection {
+        passes.target_cameras.retain(|c| c.target != target);
+        gfx.free(target);
+    }
+    if let Some(r) = parts.ripples {
+        passes.compute.retain(|c| c.target != r.target);
+        if let Some(compute) = r.compute {
+            gfx.free(compute);
+        }
+        gfx.free(r.target);
+        for m in r.materials {
+            gfx.free(m);
+        }
+    }
+    if let Some(s) = parts.spectrum {
+        passes.compute.retain(|c| c.target != s.field);
+        if let Some(gpu) = s.gpu {
+            gfx.free(gpu.spectrum);
+            gfx.free(gpu.butterfly);
+            gfx.free(gpu.start);
+            for &m in &gpu.materials[..gpu.count] {
+                gfx.free(m);
+            }
+        }
+        gfx.free(s.field);
+    }
+    if let Some((effect, material)) = parts.underwater {
+        passes.effects.retain(|e| e.effect != effect);
+        gfx.free(effect);
+        gfx.free(material);
+    }
+    if let Some(flow) = parts.flow {
+        gfx.free(flow);
+    }
+    gfx.free(parts.mesh);
+    gfx.free(parts.material);
+    gfx.free(parts.shader);
 }
 
 /// Makes the field of waves from a spectrum: on the GPU its start and its
@@ -1735,7 +1818,9 @@ pub fn rebuild_water(
 
 /// Keeps every [`Water`] up to date for the frame: the sea's mesh follows
 /// the camera, planar reflections follow it mirrored, contact ripples go to
-/// the simulation and the underwater effect turns on and off. Added by
+/// the simulation and the underwater effect turns on and off. Water that
+/// left the world without [`despawn_water`] (a scene load, a plain despawn)
+/// leaves the frame's passes, and what it made is freed. Added by
 /// [`WaterPlugin`] in [`Phase::Late`](crate::game::Phase::Late).
 pub fn update_water(ctx: &mut Ctx) {
     let mut bodies = ctx
@@ -1745,8 +1830,13 @@ pub fn update_water(ctx: &mut Ctx) {
         .unwrap_or_default();
     bodies.clear();
     (ctx.world.query::<(Entity, &Water)>().include_disabled()).for_each(|(e, _)| bodies.push(e));
-    let (window, t) = (ctx.window_size(), table_time(&ctx.time));
-    let steps = drawn_steps(&ctx.time);
+    release_gone(ctx, &bodies);
+    let window = ctx.window_size();
+    let clock = WaterClock {
+        t: table_time(&ctx.time),
+        steps: drawn_steps(&ctx.time),
+        ripple_step: ripple_step(&ctx.time),
+    };
     #[cfg(feature = "physics3d")]
     let floating = ctx.world.query::<&Buoyancy>().iter().next().is_some();
     #[cfg(not(feature = "physics3d"))]
@@ -1759,9 +1849,12 @@ pub fn update_water(ctx: &mut Ctx) {
         };
         if disabled {
             water.leave_passes(&mut ctx.scene3d);
+            if let Some(r) = water.parts.ripples {
+                ctx.scene3d.passes.compute.retain(|c| c.target != r.target);
+            }
             continue;
         }
-        let at = water.update(&mut ctx.gfx, &mut ctx.scene3d, window, t, steps, floating);
+        let at = water.update(&mut ctx.gfx, &mut ctx.scene3d, window, clock, floating);
         if hidden {
             water.leave_passes(&mut ctx.scene3d);
         }
@@ -1783,6 +1876,28 @@ pub fn update_water(ctx: &mut Ctx) {
 fn table_time(time: &crate::time::Time) -> f32 {
     let between = f64::from(time.fixed_alpha().clamp(0.0, 1.0));
     ((time.sim_tick() as f64 + between) * time.sim_step()) as f32
+}
+
+/// What a frame's water is drawn at.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct WaterClock {
+    /// The time of the wave table and the shaders (see [`table_time`]).
+    t: f32,
+    /// The steps waves from a spectrum are drawn between (see
+    /// [`drawn_steps`]).
+    steps: spectrum::DrawnSteps,
+    /// The step the contact ripples go on to (see [`ripple_step`]).
+    ripple_step: i64,
+}
+
+/// The contact ripples' step the drawn frame is at: they take
+/// [`ripples::STEPS_PER_SECOND`] on the simulation's clock, whatever the
+/// frame rate and the length of a tick, and none while the game is paused.
+fn ripple_step(time: &crate::time::Time) -> i64 {
+    let between = f64::from(time.fixed_alpha().clamp(0.0, 1.0));
+    let seconds = (time.sim_tick() as f64 + between) * time.sim_step();
+    // A hair on, so a step that falls on a tick isn't rounded to before it.
+    (seconds * f64::from(ripples::STEPS_PER_SECOND) + 1e-3).floor() as i64
 }
 
 /// The two fixed steps the drawn frame sits between on the simulation's
@@ -1921,7 +2036,7 @@ pub(crate) fn surface_material(
     ripples: Option<RenderTarget>,
     flow: Option<TextureArray>,
 ) -> MaterialDesc {
-    let region = desc.ripple_region();
+    let region = desc.ripple_region(desc.center);
     let max_flow = desc.flow_map.as_ref().map_or(0.0, FlowMap::max_speed);
     let mut out = MaterialDesc {
         color: Color::WHITE,
@@ -1969,25 +2084,6 @@ pub(crate) fn underwater_material(desc: &WaterDesc) -> MaterialDesc {
             Vec4::ZERO,
             Vec4::ZERO,
         ],
-        ..Default::default()
-    }
-}
-
-/// The ripple simulation's values: its region and damping, and up to
-/// three contacts (x, z, radius, strength).
-pub(crate) fn ripple_material(desc: &WaterDesc, contacts: &[Vec4]) -> MaterialDesc {
-    let region = desc.ripple_region();
-    let mut custom = [
-        Vec4::new(region.x, region.y, region.z, 0.985),
-        Vec4::ZERO,
-        Vec4::ZERO,
-        Vec4::ZERO,
-    ];
-    for (slot, c) in custom[1..].iter_mut().zip(contacts) {
-        *slot = *c;
-    }
-    MaterialDesc {
-        custom,
         ..Default::default()
     }
 }

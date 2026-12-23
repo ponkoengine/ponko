@@ -2105,6 +2105,9 @@ pub(crate) struct Assets3D {
     /// Baked lighting set with `Graphics::set_baked_lighting` that the
     /// renderer hasn't taken yet: `Some(None)` takes it away.
     pub(crate) baked_upload: Option<Option<bake::BakedLayers>>,
+    /// What each water body made, for `water::update_water` to free when
+    /// the body is gone.
+    pub(crate) water_parts: Vec<crate::water::WaterParts>,
     /// Meshes' and materials' data kept for world bakes
     /// (`Graphics::keep_bake_sources`); `None` while off.
     pub(crate) bake_sources: Option<bake::BakeSources>,

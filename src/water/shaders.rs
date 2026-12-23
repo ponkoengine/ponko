@@ -9,10 +9,9 @@ use super::waves::{Waves, lit};
 use super::{WaterDesc, WaterReflection};
 
 /// The contact ripple simulation, a compute pass over the ripple target:
-/// red is the height now, green the height one step ago (the wave
-/// equation on a grid, damped). `material.custom[0]`: the region's −x,
-/// −z corner, its side and the damping; `[1]` to `[3]`: contacts (x, z,
-/// radius, strength), radius 0 for none.
+/// red is the height, green how far it rose in the last step (the wave
+/// equation on a grid, damped). Its material holds a step's values
+/// (see [`ripples::Step`](super::ripples::Step)).
 pub(crate) const RIPPLES: &str = include_str!("ripples.wgsl");
 
 /// Waves from a spectrum: the spectrum at the frame's time (a compute pass

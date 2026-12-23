@@ -29,11 +29,13 @@ pub(super) fn offscreen(size: (u32, u32), tier: Option<GpuTier>, timestamps: boo
         };
         Ok(wgpu::DeviceDescriptor {
             required_limits: tier.map_or(engine.clone(), |t| t.device_limits(engine)),
-            required_features: if timestamps {
-                adapter.features() & wgpu::Features::TIMESTAMP_QUERY
-            } else {
-                wgpu::Features::empty()
-            },
+            // Block-compressed textures as a desktop game has them.
+            required_features: adapter.features()
+                & match (timestamps, tier) {
+                    (true, _) => wgpu::Features::TIMESTAMP_QUERY,
+                    (false, None) => wgpu::Features::TEXTURE_COMPRESSION_BC,
+                    (false, Some(_)) => wgpu::Features::empty(),
+                },
             ..Default::default()
         })
     })?;
@@ -703,7 +705,7 @@ fn ring(texels: &[[f32; 4]], side: usize, r: f32) -> f32 {
 
 #[test]
 fn contact_ripples_spread_on_a_webgl2_class_gpu() {
-    let Some((texels, compute, side)) = touched_lake(Some(GpuTier::WebGl2), Vec2::ZERO, 20) else {
+    let Some((texels, compute, side)) = touched_lake(Some(GpuTier::WebGl2), Vec2::ZERO, 60) else {
         return;
     };
     assert!(!compute, "no compute pass on WebGL2: the CPU runs the ripples");
@@ -715,7 +717,7 @@ fn contact_ripples_spread_on_a_webgl2_class_gpu() {
         .map(|(i, v)| (i + 2, *v))
         .unwrap();
     let far = rings[rings.len() - 8..].iter().copied().fold(0.0, f32::max);
-    eprintln!("WebGL2 ripples after 20 frames: strongest ring {peak} texels out ({strongest}), {far} at the edge");
+    eprintln!("WebGL2 ripples after 60 frames: strongest ring {peak} texels out ({strongest}), {far} at the edge");
     assert!(strongest > 0.005, "the ring carries the touch: {strongest}");
     assert!((8..=24).contains(&peak), "the ring is on its way out: {peak} texels");
     assert!(far < strongest * 0.05, "it hasn't reached the edge: {far}");
@@ -755,11 +757,135 @@ fn the_cpu_ripples_leave_what_the_compute_pass_does() {
     );
 }
 
+/// The ripple field of `e`: each texel's height, and where it is.
+fn ripples_of(ctx: &Ctx, e: Entity) -> Vec<(Vec2, f32)> {
+    let water = ctx.world.get::<Water>(e).unwrap();
+    let desktop = !ctx.gfx.computes_as_fragments();
+    assert_eq!(
+        water.parts.ripples.unwrap().compute.is_some(),
+        desktop,
+        "the pass, or the CPU"
+    );
+    let (target, square) = (water.ripple_target().unwrap(), water.ripple_square());
+    let side = target.width();
+    let texel = square.z / side as f32;
+    (read_target(ctx, target).iter().enumerate())
+        .map(|(i, t)| {
+            let at = vec2((i as u32 % side) as f32 + 0.5, (i as u32 / side) as f32 + 0.5);
+            (square.truncate() + at * texel, t[0])
+        })
+        .collect()
+}
+
+/// How far out from `centre` the ring is: its texels' distance, weighed by
+/// how high they stand, squared.
+fn ring_radius(field: &[(Vec2, f32)], centre: Vec2) -> f32 {
+    let (mut far, mut all) = (0.0, 0.0);
+    for (at, h) in field {
+        far += at.distance(centre) * h * h;
+        all += h * h;
+    }
+    far / all
+}
+
+#[test]
+fn rings_spread_as_fast_at_any_frame_rate_and_stop_with_the_game() {
+    for tier in [None, Some(GpuTier::WebGl2)] {
+        let mut radii = Vec::new();
+        for fps in [30.0, 60.0, 144.0] {
+            let Some(mut ctx) = offscreen((160, 160), tier, false) else {
+                return;
+            };
+            ctx.scene3d.camera.position = vec3(0.0, 3.5, 9.0);
+            ctx.scene3d.camera.look_at(Vec3::ZERO);
+            let desc = WaterDesc::lake(Vec2::ZERO, vec2(20.0, 20.0), 0.0)
+                .with_reflection(WaterReflection::Sky)
+                .with_waves(Waves::none());
+            let e = Water::spawn(&mut ctx, desc);
+            let mut clock = crate::time::Clock::new(60);
+            clocked_frame(&mut ctx, &mut clock, 1.0 / fps);
+            ctx.world.get_mut::<Water>(e).unwrap().touch(Vec2::ZERO, 0.8, 0.3);
+            for _ in 0..(1.5 * fps) as usize {
+                clocked_frame(&mut ctx, &mut clock, 1.0 / fps);
+            }
+            image(&mut ctx, &format!("ring at {fps} fps"));
+            let field = ripples_of(&ctx, e);
+            radii.push(ring_radius(&field, Vec2::ZERO));
+            if fps == 60.0 {
+                ctx.time.pause();
+                for _ in 0..30 {
+                    clocked_frame(&mut ctx, &mut clock, 1.0 / fps);
+                }
+                assert_eq!(ripples_of(&ctx, e), field, "paused, the rings stand still");
+                ctx.time.resume();
+                ctx.time.set_speed(0.5);
+                for _ in 0..60 {
+                    clocked_frame(&mut ctx, &mut clock, 1.0 / fps);
+                }
+                let (slow, before) = (ring_radius(&ripples_of(&ctx, e), Vec2::ZERO), radii[1]);
+                eprintln!("a second at half speed: {before} m to {slow} m");
+                assert!(
+                    (0.8..2.2).contains(&(slow - before)),
+                    "half as far in a second of slow motion"
+                );
+            }
+        }
+        eprintln!("ring after 1.5 s at 30, 60 and 144 fps: {radii:?} m");
+        assert!(
+            radii
+                .iter()
+                .all(|r| (r - radii[1]).abs() < 0.25 && (3.0..5.5).contains(r)),
+            "the same ring: {radii:?}"
+        );
+    }
+}
+
+#[test]
+fn rings_on_a_sea_are_near_the_camera_and_stay_where_they_are() {
+    for tier in [None, Some(GpuTier::WebGl2)] {
+        let Some(mut ctx) = offscreen((240, 160), tier, false) else {
+            return;
+        };
+        let at = vec2(300.0, -120.0);
+        ctx.scene3d.camera.position = vec3(at.x - 1.5, 3.5, at.y + 8.0);
+        ctx.scene3d.camera.look_at(vec3(at.x, 0.0, at.y));
+        let desc = WaterDesc::sea(0.0, Vec2::X, 0.5)
+            .with_reflection(WaterReflection::Sky)
+            .with_waves(Waves::none());
+        let e = Water::spawn(&mut ctx, desc);
+        frame(&mut ctx);
+        ctx.world.get_mut::<Water>(e).unwrap().touch(at, 1.0, 0.3);
+        // The camera flies on to the side while the ring spreads.
+        for i in 0..60 {
+            ctx.scene3d.camera.position.x += 0.05;
+            if i == 20 {
+                image(&mut ctx, "ring on the sea");
+            } else {
+                frame(&mut ctx);
+            }
+        }
+        let field = ripples_of(&ctx, e);
+        let (mut middle, mut all) = (Vec2::ZERO, 0.0);
+        for (p, h) in &field {
+            middle += (*p - at) * (h * h);
+            all += h * h;
+        }
+        let (middle, radius) = (middle / all, ring_radius(&field, at));
+        eprintln!("the ring's middle moved {middle} m, {radius} m wide");
+        assert!(all > 0.01, "a ring by the camera: {all}");
+        assert!(
+            middle.length() < 0.2,
+            "it stays round where the touch was: {middle} m off"
+        );
+        assert!((1.5..4.5).contains(&radius), "and spreads: {radius} m");
+    }
+}
+
 /// What waves from a spectrum add to a frame at each size: the GPU's FFT
 /// passes (the whole frame's GPU time against the same sea with Gerstner
 /// waves, 1280 x 720) and the CPU's FFT (the height query's, and on
 /// WebGL2 each frame's), interleaved run after run. Run by hand in release:
-/// `cargo test -p ponko --lib --features 3d --release spectrum_waves_cost -- --ignored --nocapture`.
+/// `cargo test -p ponko --lib --features gpu-tests --release spectrum_waves_cost -- --ignored --nocapture`.
 #[test]
 #[ignore]
 fn spectrum_waves_cost() {

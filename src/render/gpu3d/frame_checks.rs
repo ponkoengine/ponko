@@ -593,7 +593,7 @@ mod tests {
 
 /// Offscreen frames, checked against the frame's description as they are
 /// drawn (`draw` does, in debug builds).
-#[cfg(test)]
+#[cfg(all(test, feature = "gpu-tests"))]
 mod render_tests {
     use super::*;
     use crate::d3::Transform as Transform3D;
