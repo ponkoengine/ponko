@@ -192,8 +192,8 @@ fn bad_arguments_are_refused_and_draw_nothing() {
             position: v3(0.0, 0.0, 0.0),
             rotation: ponko_quat_identity(),
             fov_y: 0.0,
-            near: 0.1,
-            far: 100.0,
+            near_plane: 0.1,
+            far_plane: 100.0,
         };
         assert_eq!(
             ponko_ctx_debug_frustum3d(ctx, &no_fov, RED, null()),

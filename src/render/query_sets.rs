@@ -150,7 +150,7 @@ impl Drop for Lease {
         // work used before it runs these callbacks. If the device is idle,
         // the poll gives it back now.
         queue.on_submitted_work_done(move || drop(back));
-        let _ = device.poll(wgpu::PollType::Poll);
+        crate::render::gpu_loss::poll(&device, wgpu::PollType::Poll);
     }
 }
 
@@ -200,7 +200,7 @@ pub(crate) fn lease_quietly(device: &wgpu::Device, queue: &wgpu::Queue) -> Optio
 fn lease_with(device: &wgpu::Device, queue: &wgpu::Queue, what: Option<&str>) -> Option<Lease> {
     let mut lease = if device.adapter_info().backend == wgpu::Backend::Metal {
         let poll = || {
-            let _ = device.poll(wgpu::PollType::Poll);
+            crate::render::gpu_loss::poll(device, wgpu::PollType::Poll);
         };
         match METAL.take(wait(), poll) {
             Ok(lease) => lease,

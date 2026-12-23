@@ -8615,6 +8615,9 @@ pub fn ponko::prelude::Ui::localize(&mut self, &ponko::locale::Strings)
 pub fn ponko::prelude::Ui::set_text_key(&mut self, ponko::prelude::UiId, &str, &[(&str, ponko::locale::Arg)])
 pub fn ponko::prelude::Ui::text_key(&self, ponko::prelude::UiId) -> core::option::Option<&str>
 impl ponko::prelude::Ui
+pub fn ponko::prelude::Ui::navigation(&self) -> &ponko::ui::UiNavigation
+pub fn ponko::prelude::Ui::set_navigation(&mut self, ponko::ui::UiNavigation)
+impl ponko::prelude::Ui
 pub fn ponko::prelude::Ui::scroll_to_row(&mut self, ponko::prelude::UiId, usize)
 pub fn ponko::prelude::Ui::set_table_cells(&mut self, ponko::prelude::UiId, usize, impl core::ops::function::Fn(&mut ponko::prelude::Ui, ponko::prelude::UiId) -> ponko::prelude::UiId + core::marker::Send + core::marker::Sync + 'static)
 pub fn ponko::prelude::Ui::set_table_columns(&mut self, ponko::prelude::UiId, impl core::iter::traits::collect::IntoIterator<Item = ponko::ui::UiColumn>)
@@ -12169,6 +12172,9 @@ pub fn ponko::prelude::Ui::localize(&mut self, &ponko::locale::Strings)
 pub fn ponko::prelude::Ui::set_text_key(&mut self, ponko::prelude::UiId, &str, &[(&str, ponko::locale::Arg)])
 pub fn ponko::prelude::Ui::text_key(&self, ponko::prelude::UiId) -> core::option::Option<&str>
 impl ponko::prelude::Ui
+pub fn ponko::prelude::Ui::navigation(&self) -> &ponko::ui::UiNavigation
+pub fn ponko::prelude::Ui::set_navigation(&mut self, ponko::ui::UiNavigation)
+impl ponko::prelude::Ui
 pub fn ponko::prelude::Ui::scroll_to_row(&mut self, ponko::prelude::UiId, usize)
 pub fn ponko::prelude::Ui::set_table_cells(&mut self, ponko::prelude::UiId, usize, impl core::ops::function::Fn(&mut ponko::prelude::Ui, ponko::prelude::UiId) -> ponko::prelude::UiId + core::marker::Send + core::marker::Sync + 'static)
 pub fn ponko::prelude::Ui::set_table_columns(&mut self, ponko::prelude::UiId, impl core::iter::traits::collect::IntoIterator<Item = ponko::ui::UiColumn>)
@@ -12425,6 +12431,26 @@ impl core::fmt::Debug for ponko::ui::UiDrawn
 pub fn ponko::ui::UiDrawn::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::ui::UiDrawn
 impl core::marker::StructuralPartialEq for ponko::ui::UiDrawn
+#[non_exhaustive] pub struct ponko::ui::UiHeldInput
+pub ponko::ui::UiHeldInput::backspace: bool
+pub ponko::ui::UiHeldInput::delete: bool
+pub ponko::ui::UiHeldInput::direction: glam::f32::vec2::Vec2
+pub ponko::ui::UiHeldInput::stick: glam::f32::vec2::Vec2
+impl ponko::ui::UiHeldInput
+pub fn ponko::ui::UiHeldInput::with_backspace(self, bool) -> Self
+pub fn ponko::ui::UiHeldInput::with_delete(self, bool) -> Self
+pub fn ponko::ui::UiHeldInput::with_direction(self, glam::f32::vec2::Vec2) -> Self
+pub fn ponko::ui::UiHeldInput::with_stick(self, glam::f32::vec2::Vec2) -> Self
+impl core::clone::Clone for ponko::ui::UiHeldInput
+pub fn ponko::ui::UiHeldInput::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::ui::UiHeldInput
+pub fn ponko::ui::UiHeldInput::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::ui::UiHeldInput
+pub fn ponko::ui::UiHeldInput::default() -> Self
+impl core::fmt::Debug for ponko::ui::UiHeldInput
+pub fn ponko::ui::UiHeldInput::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::ui::UiHeldInput
+impl core::marker::StructuralPartialEq for ponko::ui::UiHeldInput
 pub struct ponko::ui::UiId(_)
 impl ponko::prelude::UiId
 pub const fn ponko::prelude::UiId::bits(self) -> u64
@@ -12476,6 +12502,7 @@ pub ponko::ui::UiInput::dt: f32
 pub ponko::ui::UiInput::end: bool
 pub ponko::ui::UiInput::held: bool
 pub ponko::ui::UiInput::home: bool
+pub ponko::ui::UiInput::keys_held: ponko::ui::UiHeldInput
 pub ponko::ui::UiInput::menu: bool
 pub ponko::ui::UiInput::next: bool
 pub ponko::ui::UiInput::pointer: glam::f32::vec2::Vec2
@@ -12531,6 +12558,30 @@ pub fn ponko::prelude::UiLayout::default() -> Self
 impl core::fmt::Debug for ponko::prelude::UiLayout
 pub fn ponko::prelude::UiLayout::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::prelude::UiLayout
+#[non_exhaustive] pub struct ponko::ui::UiNavigation
+pub ponko::ui::UiNavigation::cancel: ponko::input::GamepadButton
+pub ponko::ui::UiNavigation::confirm: ponko::input::GamepadButton
+pub ponko::ui::UiNavigation::left_stick: bool
+pub ponko::ui::UiNavigation::menu: ponko::input::GamepadButton
+pub ponko::ui::UiNavigation::repeat_delay: f32
+pub ponko::ui::UiNavigation::repeat_rate: f32
+impl ponko::ui::UiNavigation
+pub fn ponko::ui::UiNavigation::with_cancel(self, ponko::input::GamepadButton) -> Self
+pub fn ponko::ui::UiNavigation::with_confirm(self, ponko::input::GamepadButton) -> Self
+pub fn ponko::ui::UiNavigation::with_left_stick(self, bool) -> Self
+pub fn ponko::ui::UiNavigation::with_menu(self, ponko::input::GamepadButton) -> Self
+pub fn ponko::ui::UiNavigation::with_repeat_delay(self, f32) -> Self
+pub fn ponko::ui::UiNavigation::with_repeat_rate(self, f32) -> Self
+impl core::clone::Clone for ponko::ui::UiNavigation
+pub fn ponko::ui::UiNavigation::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::ui::UiNavigation
+pub fn ponko::ui::UiNavigation::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::ui::UiNavigation
+pub fn ponko::ui::UiNavigation::default() -> Self
+impl core::fmt::Debug for ponko::ui::UiNavigation
+pub fn ponko::ui::UiNavigation::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::ui::UiNavigation
+impl core::marker::StructuralPartialEq for ponko::ui::UiNavigation
 pub struct ponko::ui::UiPaint
 pub ponko::ui::UiPaint::align: ponko::text::TextAlign
 pub ponko::ui::UiPaint::background: ponko::color::Color

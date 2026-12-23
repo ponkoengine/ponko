@@ -4108,6 +4108,8 @@ impl Game {
         S: FnOnce(&mut Ctx) -> U,
         U: SetupResult,
     {
+        #[cfg(windows)]
+        crate::logs::attach_console();
         connect_hotpatch();
         let fixed_dt = Clock::new(self.fixed_hz).fixed_dt();
         let mut ctx = self.build_ctx(true);
@@ -4217,7 +4219,14 @@ impl Game {
                 not(target_arch = "wasm32")
             ))]
             if self.bench_offscreen {
+                if !ctx.quit_requested()
+                    && let Some(error) = ctx.gpu_loss_error()
+                {
+                    crate::crash::report_error(&error);
+                    return Err(error);
+                }
                 ctx.render_frame();
+                ctx.notice_gpu_loss();
                 if let Some(renderer) = &ctx.gfx.renderer {
                     renderer.bench_wait();
                 }
@@ -4288,8 +4297,10 @@ impl Game {
     ///
     /// # Panics
     /// If the operating system refuses to create the event loop or window,
-    /// or no usable GPU is found, and always when the `window` feature is
-    /// off (except in a smoke run).
+    /// or no usable GPU is found, if the GPU is lost or runs out of memory
+    /// while the game runs (after a
+    /// [`WindowEvent::GpuLost`](crate::window::WindowEvent::GpuLost)), and
+    /// always when the `window` feature is off (except in a smoke run).
     #[track_caller]
     pub fn run<S, U>(self, setup: S)
     where
@@ -4301,10 +4312,12 @@ impl Game {
 
     /// Runs with recoverable startup failures. Native builds return event-loop,
     /// window, surface, adapter and device initialization errors, plus errors
-    /// from stored setup callbacks/plugins. User panics and later device loss
-    /// are not recovered. Startup failures return directly without invoking the
-    /// panic hook, including in `panic = "abort"` builds. Mid-game surface loss
-    /// ("lost the GPU surface") is not covered by this startup result.
+    /// from stored setup callbacks/plugins. Startup failures return directly
+    /// without invoking the panic hook, including in `panic = "abort"` builds.
+    /// A GPU lost while the game runs ends the run with an error of kind
+    /// [`GpuLost`](crate::error::ErrorKind::GpuLost), after the game saw
+    /// [`WindowEvent::GpuLost`](crate::window::WindowEvent::GpuLost) in its
+    /// last frame. User panics are not recovered.
     ///
     /// In browsers, only event-loop construction errors can return here. Once
     /// submitted, winit transfers control to the browser using a JavaScript
@@ -4316,13 +4329,16 @@ impl Game {
     ///
     /// # Errors
     /// Event-loop, window, surface, adapter or device initialization fails
-    /// (or the `window` feature is off and this is not a smoke run), or a
-    /// stored setup callback or plugin fails.
+    /// (or the `window` feature is off and this is not a smoke run), a
+    /// stored setup callback or plugin fails, or the GPU is lost or runs out
+    /// of memory while the game runs.
     pub fn try_run<S, U>(self, setup: S) -> Result<(), crate::error::Error>
     where
         S: FnOnce(&mut Ctx) -> U,
         U: SetupResult,
     {
+        #[cfg(windows)]
+        crate::logs::attach_console();
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(out) = std::env::var_os(ENV_SCHEMA).filter(|v| !v.is_empty()) {
             return self.write_schema(std::path::Path::new(&out), setup);

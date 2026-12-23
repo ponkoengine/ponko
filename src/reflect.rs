@@ -25,6 +25,7 @@ use serde_json::{Value, json};
 mod animation;
 mod builtin_schemas;
 mod capture;
+mod floats;
 mod hash;
 mod migrate;
 mod particles;
@@ -34,6 +35,8 @@ mod save_format;
 mod skeleton2d;
 pub(crate) use animation::reflect_animation;
 pub use capture::WorldCapture;
+pub(crate) use floats::to_json;
+use floats::{f32_json, f64_json, from_json, json_f32, json_f64, read_json};
 pub use hash::{WorldHashParts, world_hash};
 pub(crate) use migrate::migrate as migrate_save;
 pub use migrate::{Migration, SaveMigrations};
@@ -326,41 +329,37 @@ pub(crate) unsafe fn raw_json(world: &World, id: ComponentId, p: *const u8) -> O
 }
 
 fn get_resource<R: Send + Sync + 'static + Serialize>(world: &World) -> Option<Result<Value, String>> {
-    world
-        .get_resource::<R>()
-        .map(|v| serde_json::to_value(v).map_err(|err| err.to_string()))
+    world.get_resource::<R>().map(to_json)
 }
 
 fn set_resource<R: Send + Sync + 'static + DeserializeOwned>(world: &mut World, value: Value) -> Result<(), String> {
-    let value: R = serde_json::from_value(value).map_err(|err| err.to_string())?;
+    let value: R = from_json(value)?;
     world.insert_resource(value);
     Ok(())
 }
 
 fn get<T: Component + Serialize>(world: &World, e: Entity) -> Option<Result<Value, String>> {
-    world
-        .get::<T>(e)
-        .map(|v| serde_json::to_value(v).map_err(|err| err.to_string()))
+    world.get::<T>(e).map(to_json)
 }
 
 fn set<T: Component + DeserializeOwned>(world: &mut World, e: Entity, value: Value) -> Result<(), String> {
-    let value: T = serde_json::from_value(value).map_err(|err| err.to_string())?;
+    let value: T = from_json(value)?;
     world.insert(e, value);
     Ok(())
 }
 
 fn spawn<T: Component + DeserializeOwned>(world: &mut World, value: Value) -> Result<Entity, String> {
-    let value: T = serde_json::from_value(value).map_err(|err| err.to_string())?;
+    let value: T = from_json(value)?;
     Ok(world.spawn((value,)))
 }
 
 fn spawn_at<T: Component + DeserializeOwned>(world: &mut World, e: Entity, value: Value) -> Result<bool, String> {
-    let value: T = serde_json::from_value(value).map_err(|err| err.to_string())?;
+    let value: T = from_json(value)?;
     Ok(world.spawn_at(e, (value,)))
 }
 
 fn check<T: DeserializeOwned>(value: &Value) -> Result<(), String> {
-    T::deserialize(value).map(drop).map_err(|err| err.to_string())
+    read_json::<T>(value).map(drop)
 }
 
 fn remove<T: Component>(world: &mut World, e: Entity) -> bool {
@@ -531,8 +530,10 @@ impl FieldLayout {
             // SAFETY: inside the value (checked in `new`).
             let p = unsafe { p.add(f.offset) };
             let v = match f.ty {
-                FieldType::F32 => num!(p, f32),
-                FieldType::F64 => num!(p, f64),
+                // SAFETY: as in `num!`.
+                FieldType::F32 => f32_json(unsafe { p.cast::<f32>().read_unaligned() }),
+                // SAFETY: as in `num!`.
+                FieldType::F64 => f64_json(unsafe { p.cast::<f64>().read_unaligned() }),
                 FieldType::I8 => num!(p, i8),
                 FieldType::I16 => num!(p, i16),
                 FieldType::I32 => num!(p, i32),
@@ -546,12 +547,12 @@ impl FieldLayout {
                 FieldType::Vec2 => {
                     // SAFETY: as in `num!`.
                     let [x, y] = [0, 4].map(|o| unsafe { p.add(o).cast::<f32>().read_unaligned() });
-                    serde_json::json!([x, y])
+                    Value::Array(vec![f32_json(x), f32_json(y)])
                 }
                 FieldType::Color => {
                     // SAFETY: as in `num!`.
                     let [r, g, b, a] = [0, 4, 8, 12].map(|o| unsafe { p.add(o).cast::<f32>().read_unaligned() });
-                    serde_json::json!({ "r": r, "g": g, "b": b, "a": a })
+                    serde_json::json!({ "r": f32_json(r), "g": f32_json(g), "b": f32_json(b), "a": f32_json(a) })
                 }
             };
             out.insert(f.name.clone(), v);
@@ -594,12 +595,15 @@ fn write_field(f: &Field, v: &Value, at: &mut [u8]) -> Result<(), String> {
             _ => Err(bad()),
         }
     }
-    fn float(v: &Value) -> Result<f64, String> {
-        v.as_f64().ok_or_else(|| format!("expected a number, got {v}"))
+    fn float(v: &Value) -> Result<f32, String> {
+        json_f32(v).ok_or_else(|| format!("expected a number, got {v}"))
     }
     match f.ty {
-        FieldType::F32 => at.copy_from_slice(&(float(v)? as f32).to_ne_bytes()),
-        FieldType::F64 => at.copy_from_slice(&float(v)?.to_ne_bytes()),
+        FieldType::F32 => at.copy_from_slice(&float(v)?.to_ne_bytes()),
+        FieldType::F64 => {
+            let v = json_f64(v).ok_or_else(|| format!("expected a number, got {v}"))?;
+            at.copy_from_slice(&v.to_ne_bytes());
+        }
         FieldType::I8 => at.copy_from_slice(&int::<i8>(v)?.to_ne_bytes()),
         FieldType::I16 => at.copy_from_slice(&int::<i16>(v)?.to_ne_bytes()),
         FieldType::I32 => at.copy_from_slice(&int::<i32>(v)?.to_ne_bytes()),
@@ -620,7 +624,7 @@ fn write_field(f: &Field, v: &Value, at: &mut [u8]) -> Result<(), String> {
                 .filter(|a| a.len() == 2)
                 .ok_or_else(|| format!("expected [x, y], got {v}"))?;
             for (i, c) in xy.iter().enumerate() {
-                at[i * 4..i * 4 + 4].copy_from_slice(&(float(c)? as f32).to_ne_bytes());
+                at[i * 4..i * 4 + 4].copy_from_slice(&float(c)?.to_ne_bytes());
             }
         }
         FieldType::Color => {
@@ -630,7 +634,7 @@ fn write_field(f: &Field, v: &Value, at: &mut [u8]) -> Result<(), String> {
             for (i, k) in ["r", "g", "b", "a"].iter().enumerate() {
                 // Missing channels keep their current value (zero in new values).
                 if let Some(c) = rgba.get(*k) {
-                    at[i * 4..i * 4 + 4].copy_from_slice(&(float(c)? as f32).to_ne_bytes());
+                    at[i * 4..i * 4 + 4].copy_from_slice(&float(c)?.to_ne_bytes());
                 }
             }
             if let Some(k) = rgba.keys().find(|k| !["r", "g", "b", "a"].contains(&k.as_str())) {
@@ -817,6 +821,8 @@ pub trait WorldReflect {
     ///
     /// A save holds every reflected value or there is none: one that JSON
     /// can't hold (a map whose keys aren't text or numbers) is an error.
+    /// Infinity and NaN, which JSON has no word for, are kept as
+    /// `{ "$float": "inf" }`, `"-inf"` and `"nan"`.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -840,7 +846,10 @@ pub trait WorldReflect {
     /// error the world is untouched.
     ///
     /// Old handles may match loaded entities afterwards (the save's ids
-    /// take over), which is the point.
+    /// take over), which is the point. A value that refers to an entity the
+    /// save doesn't hold (one with [`NotSaved`], or despawned before the
+    /// save) keeps its id, and no entity spawned later gets that id: it
+    /// stays dead.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -1686,6 +1695,8 @@ impl WorldReflect for World {
         // Check everything first, so a bad save leaves the world as it was.
         let mut plan = Vec::with_capacity(list.len());
         let mut seen = std::collections::HashSet::with_capacity(list.len());
+        // The entities the values refer to.
+        let mut named = Vec::new();
         let mut highest: Option<u64> = None;
         for item in list {
             let id = item["entity"]
@@ -1703,7 +1714,9 @@ impl WorldReflect for World {
             let mut parts = Vec::with_capacity(components.len());
             for (name, value) in components {
                 let c = find(self, name)?;
-                (c.check)(value).map_err(bad_value(name))?;
+                let (fits, read) = Entity::recording(|| (c.check)(value));
+                fits.map_err(bad_value(name))?;
+                named.extend(read);
                 parts.push((c, value.clone()));
             }
             plan.push((Entity::from_bits(id), parts));
@@ -1734,30 +1747,72 @@ impl WorldReflect for World {
                 .ok_or_else(|| bad("\"resources\" is not an object".into()))?;
             for (name, value) in saved {
                 let r = find_resource(self, name)?;
-                (r.check)(value).map_err(bad_value(name))?;
+                let (fits, read) = Entity::recording(|| (r.check)(value));
+                fits.map_err(bad_value(name))?;
+                named.extend(read);
                 resource_plan.push((r, value.clone()));
             }
         }
+        named.retain(|e| !seen.contains(&e.to_bits()) && e.index() != u32::MAX);
+        let (gone, never) = unsaved_references(named, &plan, allowed);
 
         self.reset();
+        for e in gone {
+            self.retire_id(e);
+        }
         // Counted as soon as the old entities are gone, so linked services
         // never keep them.
         let loads = world_loads(self) + 1;
         self.insert_resource(WorldLoads(loads));
-        for (e, parts) in plan {
-            let mut parts = parts.into_iter();
-            let (first, value) = parts.next().expect("checked: at least one component");
-            let placed = (first.spawn_at)(self, e, value).map_err(bad_value(&first.name))?;
-            debug_assert!(placed, "ids are unique and the world was reset");
-            for (c, value) in parts {
-                (c.set)(self, e, value).map_err(bad_value(&c.name))?;
+        let apply = || {
+            for (e, parts) in plan {
+                let mut parts = parts.into_iter();
+                let (first, value) = parts.next().expect("checked: at least one component");
+                let placed = (first.spawn_at)(self, e, value).map_err(bad_value(&first.name))?;
+                debug_assert!(placed, "ids are unique and the world was reset");
+                for (c, value) in parts {
+                    (c.set)(self, e, value).map_err(bad_value(&c.name))?;
+                }
             }
+            for (r, value) in resource_plan {
+                (r.set)(self, value).map_err(bad_value(&r.name))?;
+            }
+            Ok(())
+        };
+        if never.is_empty() {
+            apply()
+        } else {
+            Entity::with_remap(&never, apply)
         }
-        for (r, value) in resource_plan {
-            (r.set)(self, value).map_err(bad_value(&r.name))?;
-        }
-        Ok(())
     }
+}
+
+/// What to do about `named`, the ids a save refers to but doesn't hold, so
+/// that none is ever given to an entity spawned after the load: those to
+/// mark as despawned, in order, and those to read as an id no entity can
+/// have. The second are only in damaged files: past the slots a load may
+/// use, or newer than the saved entity in their slot.
+fn unsaved_references<T>(
+    mut named: Vec<Entity>,
+    saved: &[(Entity, T)],
+    slots: usize,
+) -> (Vec<Entity>, HashMap<Entity, Entity>) {
+    let mut never = HashMap::new();
+    if named.is_empty() {
+        return (named, never);
+    }
+    named.sort_unstable_by_key(|e| e.to_bits());
+    named.dedup();
+    let held: HashMap<u32, u64> = saved.iter().map(|(e, _)| (e.index(), e.to_bits())).collect();
+    named.retain(|&e| match held.get(&e.index()) {
+        Some(&bits) if e.to_bits() < bits => false, // its slot moved on: it stays dead
+        None if (e.index() as usize) < slots => true,
+        _ => {
+            never.insert(e, Entity::from_bits(u64::MAX));
+            false
+        }
+    });
+    (named, never)
 }
 
 #[cfg(test)]
@@ -1898,11 +1953,11 @@ fn sprite_json(world: &World, s: &crate::d2::Sprite) -> Option<Result<Value, Str
         flip_x: s.flip_x,
         flip_y: s.flip_y,
     };
-    Some(serde_json::to_value(json).map_err(|err| err.to_string()))
+    Some(to_json(&json))
 }
 
 fn sprite_from_json(world: &World, value: Value) -> Result<crate::d2::Sprite, String> {
-    let json: SpriteJson = serde_json::from_value(value).map_err(|err| err.to_string())?;
+    let json: SpriteJson = from_json(value)?;
     let name = json
         .texture
         .ok_or("a sprite needs \"texture\": an image in assets/, like \"crab.png\"")?;
@@ -1995,12 +2050,12 @@ fn model_json(world: &World, m: &crate::render::Model) -> Option<Result<Value, S
         mesh: Some(name),
         color: m.color,
     };
-    Some(serde_json::to_value(json).map_err(|err| err.to_string()))
+    Some(to_json(&json))
 }
 
 #[cfg(feature = "3d")]
 fn model_from_json(world: &World, value: Value) -> Result<crate::render::Model, String> {
-    let json: ModelJson = serde_json::from_value(value).map_err(|err| err.to_string())?;
+    let json: ModelJson = from_json(value)?;
     let name = json
         .mesh
         .ok_or("a model needs \"mesh\": a glTF file in assets/, like \"tree.glb\"")?;
@@ -2027,12 +2082,12 @@ fn shadow_mesh_json(world: &World, s: &crate::render::ShadowMesh) -> Option<Resu
         Some(mesh) => Some(world.get_resource::<MeshNames>()?.name(mesh.id)?),
         None => None,
     };
-    Some(serde_json::to_value(ShadowMeshJson { mesh }).map_err(|err| err.to_string()))
+    Some(to_json(&ShadowMeshJson { mesh }))
 }
 
 #[cfg(feature = "3d")]
 fn shadow_mesh_from_json(world: &World, value: Value) -> Result<crate::render::ShadowMesh, String> {
-    let json: ShadowMeshJson = serde_json::from_value(value).map_err(|err| err.to_string())?;
+    let json: ShadowMeshJson = from_json(value)?;
     let Some(name) = json.mesh else {
         return Ok(crate::render::ShadowMesh(None));
     };
@@ -2247,12 +2302,12 @@ enum MaterialRef {
 #[cfg(feature = "3d")]
 fn model_material_json(world: &World, m: &crate::render::ModelMaterial) -> Option<Result<Value, String>> {
     let json = world.get_resource::<MaterialNames>()?.named(m.0)?;
-    Some(serde_json::to_value(json).map_err(|err| err.to_string()))
+    Some(to_json(&json))
 }
 
 #[cfg(feature = "3d")]
 fn model_material_from_json(world: &World, value: Value) -> Result<crate::render::ModelMaterial, String> {
-    let json: MaterialJson = serde_json::from_value(value).map_err(|err| err.to_string())?;
+    let json: MaterialJson = from_json(value)?;
     let names = world.get_resource::<MaterialNames>();
     let material = names.map_or_else(|| MaterialNames::default().find(&json), |n| n.find(&json))?;
     Ok(crate::render::ModelMaterial(material))
@@ -2296,12 +2351,12 @@ fn model_materials_json(world: &World, m: &crate::render::ModelMaterials) -> Opt
             Some(PartMaterialJson { part, mesh, material })
         })
         .collect::<Option<Vec<_>>>()?;
-    Some(serde_json::to_value(ModelMaterialsJson { parts }).map_err(|err| err.to_string()))
+    Some(to_json(&ModelMaterialsJson { parts }))
 }
 
 #[cfg(feature = "3d")]
 fn model_materials_from_json(world: &World, value: Value) -> Result<crate::render::ModelMaterials, String> {
-    let json: ModelMaterialsJson = serde_json::from_value(value).map_err(|err| err.to_string())?;
+    let json: ModelMaterialsJson = from_json(value)?;
     let none = MaterialNames::default();
     let names = world.get_resource::<MaterialNames>().unwrap_or(&none);
     let parts = json
@@ -2422,12 +2477,12 @@ fn lod_group_json(world: &World, g: &crate::render::LodGroup) -> Option<Result<V
         center: g.center,
         levels,
     };
-    Some(serde_json::to_value(json).map_err(|err| err.to_string()))
+    Some(to_json(&json))
 }
 
 #[cfg(feature = "3d")]
 fn lod_group_from_json(world: &World, value: Value) -> Result<crate::render::LodGroup, String> {
-    let json: LodGroupJson = serde_json::from_value(value).map_err(|err| err.to_string())?;
+    let json: LodGroupJson = from_json(value)?;
     let renderers = |list: Vec<LodRendererJson>| -> Result<Vec<crate::render::LodRenderer>, String> {
         list.into_iter()
             .map(|r| {
@@ -2709,9 +2764,9 @@ fn collider_json(world: &World, c: &crate::d3::Collider) -> Option<Result<Value,
         })),
         _ => None,
     };
-    let mut value = match serde_json::to_value(c) {
+    let mut value = match to_json(c) {
         Ok(v) => v,
-        Err(err) => return Some(Err(err.to_string())),
+        Err(err) => return Some(Err(err)),
     };
     if let Some(shape) = shape {
         value["shape"] = shape;
@@ -2753,8 +2808,7 @@ fn without_mesh_file(mut value: Value) -> Value {
 #[cfg(feature = "physics3d")]
 fn collider_from_json(world: &World, value: Value) -> Result<crate::d3::Collider, String> {
     let mesh = collider_mesh_json(world, &value)?;
-    let mut collider: crate::d3::Collider =
-        serde_json::from_value(without_mesh_file(value)).map_err(|err| err.to_string())?;
+    let mut collider: crate::d3::Collider = from_json(without_mesh_file(value))?;
     if let Some(mesh) = mesh {
         collider.shape = match collider.shape {
             crate::d3::Shape::ScaledMesh { scale, .. } => crate::d3::Shape::ScaledMesh { mesh, scale },

@@ -11,6 +11,7 @@ use ponko_ecs::World;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::floats::{from_json, read_json, to_json};
 use super::{Reflected, Registry, SchemaSource, remove};
 use crate::anim::AnimationParameter;
 use crate::color::Color;
@@ -102,11 +103,11 @@ fn skeleton_json(s: &Skeleton) -> Option<Result<Value, String>> {
         parameters,
         manual: s.manual,
     };
-    Some(serde_json::to_value(json).map_err(|e| e.to_string()))
+    Some(to_json(&json))
 }
 
 fn skeleton_from_json(world: &World, value: Value) -> Result<Skeleton, String> {
-    let json: SkeletonJson = serde_json::from_value(value).map_err(|e| e.to_string())?;
+    let json: SkeletonJson = from_json(value)?;
     json.check()?;
     let data = world
         .get_resource::<SkeletonLibrary>()
@@ -153,7 +154,7 @@ fn skeleton_from_json(world: &World, value: Value) -> Result<Skeleton, String> {
 }
 
 fn check(value: &Value) -> Result<(), String> {
-    SkeletonJson::deserialize(value).map_err(|e| e.to_string())?.check()
+    read_json::<SkeletonJson>(value)?.check()
 }
 
 /// The skeleton's JSON shape.

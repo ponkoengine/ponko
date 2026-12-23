@@ -375,7 +375,7 @@ impl UploadTimer {
         if let Some(i) = self.created.take() {
             self.finish(i);
         }
-        let _ = self.device.poll(wgpu::PollType::Poll);
+        crate::render::gpu_loss::poll(&self.device, wgpu::PollType::Poll);
         for slot in &mut self.slots {
             if slot.state.load(Ordering::Acquire) != READY {
                 continue;

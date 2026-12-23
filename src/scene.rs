@@ -789,7 +789,7 @@ pub(crate) fn relative_to(world: &ponko_ecs::World, part: Entity, root: Entity, 
             scale: Vec2::new(divide(local.scale.x, r.scale.x), divide(local.scale.y, r.scale.y)),
             ..local
         };
-        if let Ok(v) = serde_json::to_value(local) {
+        if let Ok(v) = crate::reflect::to_json(&local) {
             json["Transform2D"] = v;
         }
     }
@@ -804,7 +804,7 @@ pub(crate) fn relative_to(world: &ponko_ecs::World, part: Entity, root: Entity, 
             rotation: r.rotation.inverse() * t.rotation,
             scale: d(t.scale),
         };
-        if let Ok(v) = serde_json::to_value(local) {
+        if let Ok(v) = crate::reflect::to_json(&local) {
             json["Transform3D"] = v;
         }
     }
