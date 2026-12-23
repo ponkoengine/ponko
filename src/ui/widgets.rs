@@ -1520,6 +1520,7 @@ impl Ui {
         ) else {
             return false;
         };
+        self.note_moved(layout);
         if let Some(old) = old.and_then(|old| self.node_mut(old)) {
             old.children.retain(|&c| c != id);
             let old_layout = old.layout;
@@ -2311,6 +2312,9 @@ impl Ui {
         // top to bottom), whatever layout the list was given. One line of
         // rows lays out cheaper than a line per row.
         let flow = self.restyle(list, |s| {
+            if s.display == Display::Grid {
+                s.display = Display::Flex;
+            }
             if columns > 1 {
                 s.flex_direction = FlexDirection::Row;
                 s.flex_wrap = FlexWrap::Wrap;
