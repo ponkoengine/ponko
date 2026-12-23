@@ -467,6 +467,32 @@ pub enum WindowEvent {
     /// background, and comes back where it was. Cancel it to close a menu
     /// or ask "quit?" first. Sent on Android only.
     BackRequested,
+    /// The GPU can't draw any more, with the reason: its driver crashed or
+    /// was reset or updated, the GPU was removed or ran out of memory, or
+    /// the window's drawing surface is gone for good. Frame systems see it
+    /// in the next frame, which draws nothing and is the last one: save
+    /// here what must not be lost (simulation systems run in that frame
+    /// only if a tick is due). Then the run ends:
+    /// [`Game::try_run`](crate::game::Game::try_run) returns an error of kind
+    /// [`GpuLost`](crate::error::ErrorKind::GpuLost) with the same reason,
+    /// `run` panics with it, and a crash report is written where they are
+    /// on. A game that calls [`ctx.quit()`](crate::ctx::Ctx::quit) in that
+    /// frame ends as usual instead. Never sent in browsers, where the page
+    /// is told (`ponko::web::on_failure`).
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::window::WindowEvent;
+    ///
+    /// fn save_on_gpu_loss(ctx: &mut Ctx) {
+    ///     let events = ctx.events.read::<WindowEvent>();
+    ///     if events.iter().any(|event| matches!(event, WindowEvent::GpuLost(_))) {
+    ///         let _ = ctx.storage.write("autosave.txt", b"level 3");
+    ///     }
+    /// }
+    /// # Game::new("t", 1, 1).system(save_on_gpu_loss).run_headless(1, |_| {});
+    /// ```
+    GpuLost(String),
 }
 /// Last observed display state (requests are not proof the OS accepted them).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

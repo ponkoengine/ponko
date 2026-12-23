@@ -67,6 +67,10 @@ The part in brackets is the graphics library's own reason. What to try:
   window and no GPU. A `ponko new` project does this with
   `HEADLESS=1 cargo run`. See [Headless runs and testing](headless.md).
 
+If the game started and stopped later with "the GPU device was lost" or "the
+GPU ran out of memory", see
+[The GPU stops while the game runs](errors.md#the-gpu-stops-while-the-game-runs).
+
 Two related messages come from the same start-up step:
 
 - **"could not create a GPU surface (...): the window was refused a drawing

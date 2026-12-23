@@ -7252,6 +7252,7 @@ enum class window_event_kind : std::uint32_t {
     resumed = PONKO_WINDOW_EVENT_RESUMED,                            ///< The app is in front again after a suspend.
     low_memory = PONKO_WINDOW_EVENT_LOW_MEMORY,                      ///< The system is short of memory: free what can be reloaded.
     back_requested = PONKO_WINDOW_EVENT_BACK_REQUESTED,              ///< Back was pressed (Android): the app leaves unless canceled.
+    gpu_lost = PONKO_WINDOW_EVENT_GPU_LOST,                          ///< The GPU stopped (`path` says why): save now, the run ends after this frame.
 };
 /// How the game's sound shares the device with other apps and a phone's silent switch (Rust
 /// `AudioSessionCategory`): iOS's audio session categories; kept and without effect elsewhere.
@@ -7268,7 +7269,7 @@ struct window_event {
     bool value = false;
     /// The new DPI scale, for scale_factor_changed.
     float scale_factor = 1.0;
-    /// The dropped file's path, for file_dropped.
+    /// The dropped file's path, for file_dropped; the reason, for gpu_lost.
     std::string path;
 };
 namespace detail {
@@ -7672,8 +7673,8 @@ public:
     /// Whether the app is suspended (Rust `window.suspended()`): between window_event_kind::suspended and
     /// resumed; always false on desktops and the web.
     bool window_suspended() const { bool v = false; detail::check(ponko_ctx_window_suspended(raw_, &v)); return v; }
-    /// Feeds a phone's lifecycle event (suspended, resumed, low_memory or back_requested) as the platform reports it, as a
-    /// test does; a repeated suspend or resume changes nothing and sends nothing.
+    /// Feeds a lifecycle event (suspended, resumed, low_memory, back_requested or gpu_lost) as the platform reports it,
+    /// as a test does; a repeated suspend or resume changes nothing and sends nothing.
     void window_feed_lifecycle(window_event_kind kind) {
         detail::check(ponko_ctx_window_feed_lifecycle(raw_, static_cast<std::uint32_t>(kind)));
     }

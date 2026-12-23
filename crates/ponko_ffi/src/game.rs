@@ -952,8 +952,10 @@ pub unsafe extern "C" fn ponko_game_profile_headless(
 /// On macOS it must be called from the main thread. When the game can't
 /// start on this machine (no usable GPU or graphics device, no window or
 /// event loop, a build without the `window` feature) it returns
-/// `PONKO_UNSUPPORTED` and `ponko_last_error()` says why; other failures
-/// keep their statuses. In a browser it doesn't return once the game is
+/// `PONKO_UNSUPPORTED` and `ponko_last_error()` says why; so it does when the
+/// GPU stops while the game runs (`PONKO_WINDOW_EVENT_GPU_LOST`), with
+/// `ponko_last_error_kind()` `PONKO_ERROR_GPU_LOST`. Other failures keep
+/// their statuses. In a browser it doesn't return once the game is
 /// running: the game's frames stay as they are while it plays (the guide's
 /// "C and C++" section of the web chapter).
 ///

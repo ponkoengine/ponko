@@ -455,6 +455,13 @@ impl App<'_> {
             event_loop.exit();
             return;
         }
+        // The systems had their frame to act on it: nothing can be drawn
+        // from here on.
+        if let Some(error) = self.ctx.gpu_loss_error() {
+            self.error = Some(error);
+            event_loop.exit();
+            return;
+        }
         // Back that no system canceled: the app leaves, as Android apps do.
         #[cfg(target_os = "android")]
         if self.ctx.window.take_back() {
@@ -475,6 +482,7 @@ impl App<'_> {
         self.ctx.draw_perf_hud();
         let render_start = Instant::now();
         let status = self.ctx.render_frame();
+        self.ctx.notice_gpu_loss();
         let render_ms = render_start.elapsed().as_secs_f32() * 1000.0;
         #[cfg(all(target_arch = "wasm32", feature = "web-control"))]
         if let Some(control) = &self.browser_control {

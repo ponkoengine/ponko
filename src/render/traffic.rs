@@ -730,7 +730,7 @@ impl Uploading<'_, wgpu::Device> {
         } else {
             None
         };
-        let buffer = unmapped.unwrap_or_else(|| self.to.create_buffer_init(desc));
+        let buffer = unmapped.unwrap_or_else(|| init_mapped(self.to, desc));
         created(buffer.size());
         add(self.kind, desc.contents.len() as u64);
         buffer
@@ -819,6 +819,27 @@ pub(crate) fn init_unmapped(
         queue.write_buffer(&buffer, 0, &padded);
     }
     Some(buffer)
+}
+
+/// `DeviceExt::create_buffer_init`, which panics when the buffer couldn't be
+/// made: on a lost device, or one out of memory, the buffer is as dead as
+/// everything else, and the game hears of that (see `gpu_loss`).
+fn init_mapped(device: &wgpu::Device, desc: &wgpu::util::BufferInitDescriptor<'_>) -> wgpu::Buffer {
+    let len = desc.contents.len();
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: desc.label,
+        size: (len as u64).next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT),
+        usage: desc.usage,
+        mapped_at_creation: len > 0,
+    });
+    if len > 0
+        && let Ok(mut mapped) = buffer.get_mapped_range_mut(..)
+    {
+        mapped.slice(..len).copy_from_slice(desc.contents);
+        drop(mapped);
+        buffer.unmap();
+    }
+    buffer
 }
 
 /// `Device::create_buffer`, counted.

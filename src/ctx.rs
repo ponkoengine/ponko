@@ -564,6 +564,25 @@ impl Ctx {
         self.perf.gpu_timing_every(autotune)
     }
 
+    /// Engine side, at the end of a frame: once the GPU is lost, sends the
+    /// game its [`GpuLost`](crate::window::WindowEvent::GpuLost) event, which
+    /// the next frame's systems see.
+    pub(crate) fn notice_gpu_loss(&mut self) {
+        if self.gfx.gpu_lost.is_none()
+            && let Some(message) = self.gfx.renderer.as_ref().and_then(Renderer::gpu_lost)
+        {
+            self.gfx.gpu_lost = Some(message.clone());
+            self.events.send(crate::window::WindowEvent::GpuLost(message));
+        }
+    }
+
+    /// Engine side, after a frame's systems: the error the run ends with if
+    /// the GPU is lost and these systems have been told.
+    pub(crate) fn gpu_loss_error(&self) -> Option<crate::error::Error> {
+        let why = self.gfx.gpu_lost.as_deref()?;
+        Some(crate::error::Error::new(crate::error::ErrorKind::GpuLost, why))
+    }
+
     /// Engine side: draw everything queued this frame, then reset the queue.
     pub(crate) fn render_frame(&mut self) -> FrameStatus {
         crate::crash::note_frame(self);

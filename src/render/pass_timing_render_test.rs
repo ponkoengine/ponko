@@ -249,9 +249,7 @@ fn a_frame_without_gpu_time_says_why() {
     assert_eq!(ctx.perf.gpu_untimed(), None);
     // As the device-lost callback does when the driver resets.
     let renderer = ctx.gfx.renderer.as_ref().expect("an offscreen renderer");
-    renderer
-        .device_lost_flag()
-        .store(true, std::sync::atomic::Ordering::Release);
+    renderer.loss().mark();
     frame(&mut ctx);
     assert_eq!(ctx.perf.gpu_untimed(), Some(GpuUntimed::DeviceLost));
 }
