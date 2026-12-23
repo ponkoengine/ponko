@@ -121,6 +121,14 @@ pub struct SoundParams {
     pub speed: f32,
     /// Start over at the end, for music and ambience. Default `false`.
     pub looping: bool,
+    /// Where it is heard between the speakers: -1 left, 0 (default) the
+    /// middle, 1 right. A sound in the 3D world has its place instead, as
+    /// far as its `spatial_blend` goes.
+    pub pan: f32,
+    /// Seconds into the sound to start from, with a 10 ms fade in so it
+    /// doesn't click. Default 0. Past the end, a one-shot ends at once and a
+    /// looping sound wraps into its loop.
+    pub start: f32,
 }
 
 impl Default for SoundParams {
@@ -129,6 +137,8 @@ impl Default for SoundParams {
             volume: 1.0,
             speed: 1.0,
             looping: false,
+            pan: 0.0,
+            start: 0.0,
         }
     }
 }
@@ -157,6 +167,30 @@ impl SoundParams {
     #[must_use]
     pub const fn with_looping(mut self, looping: bool) -> Self {
         self.looping = looping;
+        self
+    }
+
+    /// The same, heard from `pan`: -1 left, 0 the middle, 1 right.
+    #[must_use]
+    pub const fn with_pan(mut self, pan: f32) -> Self {
+        self.pan = pan;
+        self
+    }
+
+    /// The same, starting `seconds` into the sound.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx, rain: Sound) {
+    /// // Two rains of one recording, left and right, not in step.
+    /// let rainy = SoundParams::default().with_looping(true);
+    /// ctx.audio.play_ex(rain, rainy.with_pan(-0.6));
+    /// ctx.audio.play_ex(rain, rainy.with_pan(0.6).with_start(rain.seconds() / 2.0));
+    /// # }
+    /// ```
+    #[must_use]
+    pub const fn with_start(mut self, seconds: f32) -> Self {
+        self.start = seconds;
         self
     }
 }
@@ -380,14 +414,17 @@ mod backend {
         bus: AudioBus,
         effects: AudioEffects,
         params: SoundParams,
-        /// The last positional volume, pan and speed.
+        /// The last positional volume, pan and speed, and how much of the
+        /// pan is the place's (the rest is its own).
         #[cfg(feature = "3d")]
-        spatial: Option<[f32; 3]>,
+        spatial: Option<[f32; 4]>,
         /// The reverb send's gain as last set.
         send_gain: f32,
         /// `set_volume` and `set_speed` (1: as played), moved each frame.
         gain: Fade,
         rate: Fade,
+        /// `set_pan`, moved each frame.
+        pan: Fade,
         priority: u8,
         /// Music: never virtual and not counted against the limits.
         exempt: bool,
@@ -418,6 +455,7 @@ mod backend {
                 send_gain: 1.0,
                 gain: Fade::new(1.0),
                 rate: Fade::new(1.0),
+                pan: Fade::new(finite(params.pan, 0.0).clamp(-1.0, 1.0)),
                 priority: super::DEFAULT_PRIORITY,
                 exempt: false,
                 position: 0.0,
@@ -458,7 +496,8 @@ mod backend {
         /// The volume, pan and speed to play at now.
         fn heard(&self) -> (f32, f32, f32) {
             #[cfg(feature = "3d")]
-            if let Some([volume, pan, speed]) = self.spatial {
+            if let Some([volume, pan, speed, blend]) = self.spatial {
+                let pan = super::spatial::mix(self.pan.value, pan, blend);
                 return (volume * self.gain.value, pan, speed * self.rate.value);
             }
             let volume = match &self.level {
@@ -467,7 +506,7 @@ mod backend {
             };
             (
                 volume * self.gain.value,
-                0.0,
+                self.pan.value,
                 finite(self.params.speed, 1.0) * self.rate.value,
             )
         }
@@ -1118,9 +1157,36 @@ mod backend {
                 }
             }
         }
-        /// For tests: seconds into voice `id`.
-        #[cfg(test)]
-        pub(crate) fn voice_position(&self, id: u64) -> Option<f64> {
+        /// Moves voice `id` to `seconds` into its sound, wherever it is
+        /// decoded from: a new playback from there takes over with a short
+        /// fade. Not a music layer: it would leave the others and the beat.
+        pub fn seek(&mut self, id: u64, seconds: f64) {
+            let Some(v) = self.playing.get(&id) else {
+                return;
+            };
+            if v.exempt && v.params.looping {
+                return;
+            }
+            let meta = self.meta(v.sound);
+            // Past the end of a one-shot: it is over.
+            if !v.params.looping && meta.seconds > 0.0 && seconds >= meta.seconds {
+                if let Some(real) = self.end(id, false).and_then(|v| v.real) {
+                    self.retire(real, limits::VOICE_FADE);
+                }
+                return;
+            }
+            let position = wrap(seconds, meta, v.params.looping);
+            let heard = v.real.is_some();
+            self.virtualize(id);
+            if let Some(v) = self.playing.get_mut(&id) {
+                v.position = position;
+            }
+            if heard {
+                self.realize(id);
+            }
+        }
+        /// Seconds into voice `id`; `None` once it ended.
+        pub fn voice_position(&self, id: u64) -> Option<f64> {
             let v = self.playing.get(&id)?;
             Some(v.real.as_ref().map_or(v.position, |r| r.handle.position()))
         }
@@ -1141,9 +1207,9 @@ mod backend {
             }
         }
         #[cfg(feature = "3d")]
-        pub fn spatialize(&mut self, id: u64, volume: f32, pan: f32, speed: f32) {
+        pub fn spatialize(&mut self, id: u64, volume: f32, pan: f32, speed: f32, blend: f32) {
             if let Some(v) = self.playing.get_mut(&id) {
-                v.spatial = Some([volume, pan, speed]);
+                v.spatial = Some([volume, pan, speed, blend]);
                 let (volume, pan, speed) = v.heard();
                 if let Some(real) = &mut v.real {
                     real.handle.apply(volume, pan, speed);
@@ -1560,7 +1626,7 @@ mod backend {
         pub fn sync_buses(&mut self) {}
         pub fn effects(&mut self, _id: u64, _effects: AudioEffects) {}
         #[cfg(feature = "3d")]
-        pub fn spatialize(&mut self, _id: u64, _volume: f32, _pan: f32, _speed: f32) {}
+        pub fn spatialize(&mut self, _id: u64, _volume: f32, _pan: f32, _speed: f32, _blend: f32) {}
         #[cfg(feature = "3d")]
         pub fn hold(&mut self, id: u64, held: bool) {
             if let Some(v) = self.playing.get_mut(&id) {
@@ -1571,6 +1637,22 @@ mod backend {
             self.end(id, true);
         }
         pub fn set_loop(&mut self, _id: u32, _start: f64, _end: Option<f64>) {}
+        pub fn set_pan(&mut self, _id: u64, _pan: f32, _seconds: f32) {}
+        pub fn seek(&mut self, id: u64, seconds: f64) {
+            if let Some(v) = self.playing.get_mut(&id) {
+                v.left = v.sound.seconds() - seconds as f32;
+            }
+        }
+        pub fn voice_position(&self, id: u64) -> Option<f64> {
+            let v = self.playing.get(&id)?;
+            let length = v.sound.seconds();
+            // A looping one goes round and round.
+            Some(f64::from(if length > 0.0 {
+                (length - v.left).rem_euclid(length)
+            } else {
+                0.0
+            }))
+        }
         /// Moves the sounds along: each ends when it would have.
         pub fn update(&mut self, dt: f32) {
             let mut over = Vec::new();
@@ -1938,7 +2020,7 @@ impl Audio {
         self.play_ex(sound, SoundParams::default())
     }
 
-    /// Plays `sound` with a volume, speed, or looping.
+    /// Plays `sound` with a volume, speed, pan or start, or looping.
     ///
     /// ```
     /// # use ponko::prelude::*;

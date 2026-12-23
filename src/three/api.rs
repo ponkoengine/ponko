@@ -2505,7 +2505,7 @@ impl Graphics {
         let materials = self.file_materials(path, &file, &loaded.materials, images, image_keys, refresh);
         // Nodes of one glTF mesh share one uploaded mesh.
         let mut meshes: Vec<Option<Mesh>> = Vec::with_capacity(loaded.nodes.len());
-        for node in &loaded.nodes {
+        for (i, node) in loaded.nodes.iter().enumerate() {
             let mesh = match node.same_mesh_as {
                 Some(first) => meshes[first],
                 None => node.mesh.as_ref().map(|m| {
@@ -2514,7 +2514,11 @@ impl Graphics {
                         .iter()
                         .map(|(range, i)| (range.clone(), materials[*i]))
                         .collect();
-                    let mesh = self.mesh_from_parts(&m.data, &parts, None, m.morph_defaults.clone());
+                    let skin = loaded.motion.skin(i).map(|s| {
+                        let joints = std::sync::Arc::clone(&s.joints);
+                        MeshSkin::new(joints, s.slots.clone(), s.inverse_binds.clone(), &m.data)
+                    });
+                    let mesh = self.mesh_from_parts(&m.data, &parts, skin, m.morph_defaults.clone());
                     self.asset_ledger.own(crate::inventory::AssetClass::Mesh, mesh.id, path);
                     mesh
                 }),
@@ -3292,6 +3296,7 @@ impl Ctx {
                 t.rotation = (t.rotation * motion.rotation).normalize();
             }
         });
+        super::gltf_motion::frame(self);
         self.gfx.write_animated_morphs(&mut self.world);
     }
 
