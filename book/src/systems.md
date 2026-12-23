@@ -211,7 +211,8 @@ What follows from that:
   same tick, wherever you put it.
 - **The blend is for drawing.** `interpolate_physics3d` runs before your
   frame systems, so cameras, animation and drawing see the smooth pose. It
-  only changes `d3::Transform`; `ctx.physics3d.position(e)` stays the
+  only changes `d3::Transform`, of the bodies and of what is
+  [attached](hierarchy.md#transforms) to them; `ctx.physics3d.position(e)` stays the
   stepped pose. Simulation systems *after* the step always read the stepped
   pose. One *before* the step reads whatever the last frame drew, which in
   a window is the blend, a little behind the stepped pose (headless runs

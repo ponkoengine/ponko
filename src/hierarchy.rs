@@ -1842,6 +1842,80 @@ pub(crate) fn settle(world: &mut World) {
     update(world, Mode::Settle);
 }
 
+/// A child placed for drawing: where the last tick put it, and where a
+/// frame drew it.
+#[cfg(feature = "physics3d")]
+#[derive(Clone, Copy)]
+pub(crate) struct Drawn3D {
+    child: Entity,
+    stepped: T3,
+    drawn: T3,
+}
+
+/// Places what hangs off `root`, in 3D, from the pose `at` a frame draws it
+/// at, and notes it in `out` for [`undraw`]. Only children that
+/// [`update`] has placed before: a game that never does keeps them where it
+/// put them.
+#[cfg(feature = "physics3d")]
+pub(crate) fn draw_children_at(world: &mut World, root: Entity, at: T3, out: &mut Vec<Drawn3D>) {
+    let seen = world.get::<Children>(root).and_then(|c| c.seen.d3);
+    if seen.is_none_or(|seen| seen == at) {
+        return;
+    }
+    // Links that loop are despawned by the next update: don't follow them.
+    let end = out.len() + world.len();
+    let (mut parent, mut at, mut next) = (root, at, out.len());
+    loop {
+        for i in 0.. {
+            let Some(&child) = world.get::<Children>(parent).and_then(|c| c.list.get(i)) else {
+                break;
+            };
+            if child == parent || out.len() == end {
+                continue;
+            }
+            if let Some(Link::D3(a)) = link(world, child)
+                && a.to == parent
+                && let Some(t) = world.get_mut::<T3>(child)
+            {
+                let drawn = crate::attach::compose3d(&at, &a.offset);
+                out.push(Drawn3D {
+                    child,
+                    stepped: *t,
+                    drawn,
+                });
+                *t = drawn;
+            }
+        }
+        let Some(d) = out.get(next) else { return };
+        (parent, at) = (d.child, d.drawn);
+        next += 1;
+    }
+}
+
+/// Puts the children of [`draw_children_at`] back where the last tick had
+/// them, so no simulation step sees where a frame drew them. One that moved
+/// since is left alone.
+#[cfg(feature = "physics3d")]
+pub(crate) fn undraw(world: &mut World, children: &mut Vec<Drawn3D>) {
+    // Last first: a child listed twice gets its first note.
+    for d in children.drain(..).rev() {
+        if let Some(t) = world.get_mut::<T3>(d.child)
+            && *t == d.drawn
+        {
+            *t = d.stepped;
+        }
+    }
+}
+
+/// Moves the notes with the world, for [`origin::shift`](crate::origin::shift).
+#[cfg(feature = "physics3d")]
+pub(crate) fn shift_drawn(children: &mut [Drawn3D], delta: glam::Vec3) {
+    for d in children {
+        d.stepped.position -= delta;
+        d.drawn.position -= delta;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
