@@ -358,7 +358,7 @@ fn parked(
             let at = ctx.world.get::<Transform3D>(car).unwrap().position;
             samples.borrow_mut().push((at, ctx.physics3d.is_body_sleeping(car)));
         })
-        .run_headless(ticks, move |ctx| {
+        .run_headless_with(ticks, move |ctx| {
             let mut c = car(vec3(0.0, REST_HEIGHT, 0.0));
             for wheel in c.4.wheels_mut() {
                 wheel.brake_torque = 5000.0;
