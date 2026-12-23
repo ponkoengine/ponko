@@ -415,8 +415,9 @@ nowhere; panics appear in the browser's developer console and on the page
 
 ## Startup errors
 
-The generated page keeps “Loading…” visible until window creation, graphics
-initialization and setup finish. It displays the engine's error if neither
+The generated page keeps “Loading…” (“Starting…” once everything has arrived)
+visible until window creation, graphics initialization and setup finish, with a
+bar for how much of the game has arrived. It displays the engine's error if neither
 WebGPU nor WebGL2 can start, the WebGL2 context or the WebGPU device is lost
 during startup, or setup returns an error. (A WebGPU device lost after the
 engine chose WebGPU but before setup ran can't fall back to WebGL2 any more,
@@ -434,6 +435,16 @@ Game::new("My Game", 800, 600)
     })
     .run();
 ```
+
+**How far the download is.** A web build is often 5 MB or more, so show how
+much has arrived. The generated page counts the bytes of `game_bg.wasm` as it
+fetches it, against the size the build wrote into the page (a server only
+tells the compressed size). The asset pack comes next: the
+`onPonkoProgress(callback)` export of `game.js` calls `callback(loaded, total)`
+with its bytes as they arrive. Files listed in `assets/index.json` aren't
+counted. A page of your own can start from
+[`web/index.html`](../../web/index.html), which does both;
+[`web-page`](packaging.md#your-own-web-page) puts it in the package.
 
 Custom pages can subscribe using the `onPonkoStartup(callback)` export from
 the generated `game.js`. Register it after calling `init()` and handling
