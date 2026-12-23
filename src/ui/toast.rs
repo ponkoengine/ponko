@@ -97,6 +97,14 @@ struct Toast {
     going: Option<f32>,
 }
 
+impl Toast {
+    /// Whether both say the same: the same text, or the same key with the
+    /// same values.
+    fn says(&self, other: &Toast) -> bool {
+        self.key == other.key && (self.key.is_some() || self.text == other.text)
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Shown {
     card: UiId,
@@ -126,42 +134,62 @@ impl Toasts {
         self.most.unwrap_or(3)
     }
 
-    /// The message `id` names: its place among those up, then the waiting.
-    fn get(&mut self, at: usize) -> Option<&mut Toast> {
-        let up = self.up.len();
-        if at < up {
-            self.up.get_mut(at)
-        } else {
-            self.waiting.get_mut(at - up)
-        }
-    }
-
     fn all(&self) -> impl Iterator<Item = &Toast> {
         self.up.iter().chain(&self.waiting)
     }
 
-    /// Takes a place among those that wait; the oldest goes if there are
-    /// too many.
-    fn push(&mut self, toast: Toast) -> usize {
-        self.waiting.push_back(toast);
+    /// Takes in a new message, complete with its values: it replaces the one
+    /// with its name, counts on the one that says the same, or waits. The
+    /// oldest goes if too many wait.
+    fn say(&mut self, new: Toast) {
+        let there = |t: &&mut Toast| t.going.is_none();
+        let mut all: Vec<&mut Toast> = self.up.iter_mut().chain(&mut self.waiting).filter(there).collect();
+        let named = |t: &&mut Toast| new.name.is_some() && t.name == new.name;
+        let at = all
+            .iter()
+            .position(named)
+            .or_else(|| all.iter().position(|t| t.says(&new)));
+        if let Some(at) = at {
+            let old = &mut *all[at];
+            let again = old.says(&new);
+            let (text, name) = (std::mem::take(&mut old.text), old.name.take());
+            *old = Toast {
+                shown: old.shown,
+                count: if again { old.count + 1 } else { 1 },
+                // A text by key is looked up already.
+                text: if again { text } else { new.text },
+                name: new.name.or(name),
+                ..new
+            };
+            return;
+        }
+        self.waiting.push_back(new);
         if self.waiting.len() > MOST_WAITING {
             self.waiting.pop_front();
         }
-        self.up.len() + self.waiting.len() - 1
     }
 }
 
-/// The message [`Ui::toast`] just said, to say more about it.
+/// The message [`Ui::toast`] says, to say more about it. It is said when
+/// this goes: at the end of the statement.
 pub struct ToastBuilder<'a> {
     toasts: &'a mut Toasts,
-    at: Option<usize>,
+    /// `None` while messages are muted.
+    toast: Option<Toast>,
+}
+
+impl Drop for ToastBuilder<'_> {
+    fn drop(&mut self) {
+        if let Some(toast) = self.toast.take() {
+            self.toasts.say(toast);
+        }
+    }
 }
 
 impl ToastBuilder<'_> {
-    fn with(self, change: impl FnOnce(&mut Toast)) -> Self {
-        if let Some(t) = self.at.and_then(|at| self.toasts.get(at)) {
+    fn with(mut self, change: impl FnOnce(&mut Toast)) -> Self {
+        if let Some(t) = &mut self.toast {
             change(t);
-            t.changed = true;
         }
         self
     }
@@ -191,29 +219,8 @@ impl ToastBuilder<'_> {
     /// ui.toast("Wood: 5").replacing("wood");
     /// assert_eq!(ui.toasts().collect::<Vec<_>>(), ["Wood: 5"]);
     /// ```
-    pub fn replacing(mut self, name: &str) -> Self {
-        let Some(at) = self.at else { return self };
-        let older = self
-            .toasts
-            .all()
-            .position(|t| t.name.as_deref() == Some(name) && t.going.is_none())
-            .filter(|&older| older != at);
-        if let Some(older) = older {
-            // The new one is the last that waits: it just came.
-            let new = self.toasts.waiting.pop_back();
-            if let (Some(new), Some(old)) = (new, self.toasts.get(older)) {
-                *old = Toast {
-                    shown: old.shown,
-                    name: old.name.take(),
-                    ..new
-                };
-                old.changed = true;
-            }
-            self.at = Some(older);
-            self
-        } else {
-            self.with(|t| t.name = Some(name.to_string()))
-        }
+    pub fn replacing(self, name: &str) -> Self {
+        self.with(|t| t.name = Some(name.to_string()))
     }
 
     /// Fills in `{name}` of a text given by key ([`Ui::toast_key`]).
@@ -256,7 +263,8 @@ impl Ui {
 
     /// [`toast`](Self::toast) with a text from the string tables
     /// ([`Strings`](crate::locale::Strings)). It follows the language, and
-    /// [`ToastBuilder::arg`] fills in its values.
+    /// [`ToastBuilder::arg`] fills in its values. The same key with the same
+    /// values counts, as the same text does.
     /// ```
     /// let mut ui = ponko::ui::Ui::default();
     /// ui.toast_key("shop.no_money").arg("price", 40).kind(ponko::ui::ToastKind::Warning);
@@ -266,37 +274,23 @@ impl Ui {
     }
 
     fn say(&mut self, text: String, key: Option<(String, Vec<(String, Arg)>)>) -> ToastBuilder<'_> {
-        let toasts = &mut self.toasts;
-        if toasts.muted {
-            return ToastBuilder { toasts, at: None };
-        }
-        // A keyed text may differ in its values, which aren't known yet.
-        let same = toasts
-            .all()
-            .position(|t| key.is_none() && t.key.is_none() && t.going.is_none() && t.text == text);
-        let at = if let Some(at) = same {
-            if let Some(t) = toasts.get(at) {
-                t.count += 1;
-                t.left = t.seconds;
-                t.changed = true;
-            }
-            at
-        } else {
-            toasts.push(Toast {
-                text,
-                key,
-                icon: None,
-                kind: ToastKind::Info,
-                name: None,
-                seconds: SECONDS,
-                count: 1,
-                left: SECONDS,
-                changed: true,
-                shown: None,
-                going: None,
-            })
+        let toast = Toast {
+            text,
+            key,
+            icon: None,
+            kind: ToastKind::Info,
+            name: None,
+            seconds: SECONDS,
+            count: 1,
+            left: SECONDS,
+            changed: true,
+            shown: None,
+            going: None,
         };
-        ToastBuilder { toasts, at: Some(at) }
+        ToastBuilder {
+            toast: (!self.toasts.muted).then_some(toast),
+            toasts: &mut self.toasts,
+        }
     }
 
     /// Where messages stand, and how many are up at once (at least one).

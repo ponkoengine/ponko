@@ -54,6 +54,8 @@ pub struct Theme {
     pub error: Color32,
     /// The axes, X, Y and Z, everywhere they are shown.
     pub axes: [Color32; 3],
+    /// Lines that show what something is in line with.
+    pub guide: Color32,
     /// Icons of things that are drawn in 2D, in 3D, that give light, and
     /// that hold others.
     pub kind_2d: Color32,
@@ -92,6 +94,7 @@ impl Theme {
         warn: rgb(0xe3b04b),
         error: rgb(0xee6a5f),
         axes: [rgb(0xe8585c), rgb(0x78c257), rgb(0x4f8ff0)],
+        guide: rgb(0xf062b4),
         kind_2d: rgb(0x79a8f5),
         kind_3d: rgb(0xf0a06f),
         kind_light: rgb(0xedc95e),
@@ -119,6 +122,7 @@ impl Theme {
         warn: rgb(0xa46d05),
         error: rgb(0xc93a30),
         axes: [rgb(0xcf3338), rgb(0x3f8f22), rgb(0x2867cf)],
+        guide: rgb(0xc92a86),
         kind_2d: rgb(0x2f68c8),
         kind_3d: rgb(0xb95a1e),
         kind_light: rgb(0x977107),

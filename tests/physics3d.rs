@@ -17,9 +17,6 @@ use ponko::d3::{
     Character as Character3D, Collider as Collider3D, Physics as Physics3D, QueryFilter as QueryFilter3D,
     RigidBody as RigidBody3D, Velocity as Velocity3D,
 };
-#[allow(unused_imports)]
-#[cfg(feature = "physics3d")]
-use ponko::d3::{CollisionGroups, CollisionMesh};
 use ponko::prelude::*;
 #[allow(unused_imports)]
 #[cfg(feature = "3d")]
@@ -27,6 +24,9 @@ use ponko::render::Mesh;
 #[allow(unused_imports)]
 #[cfg(feature = "3d")]
 use ponko::terrain::Heightfield;
+#[allow(unused_imports)]
+#[cfg(feature = "physics3d")]
+use ponko::{collision::CollisionGroups, d3::CollisionMesh};
 
 const GRAVITY: Vec3 = Vec3::new(0.0, -9.81, 0.0);
 
@@ -395,12 +395,11 @@ fn collision_groups_let_bodies_pass_through_each_other() {
     let (mut ghost, mut ball) = (None, None);
     let mut world = Game::new("t", 1, 1).physics3d(GRAVITY).run_headless_with(60, |ctx| {
         let (t, r, c) = floor();
-        ctx.world
-            .spawn((t, r, c.groups(CollisionGroups::new(GROUND, u32::MAX))));
+        ctx.world.spawn((t, r, c.layer(CollisionGroups::new(GROUND, u32::MAX))));
         ghost = Some(ctx.world.spawn((
             Transform3D::at(vec3(0.0, 2.0, 0.0)),
             RigidBody3D::dynamic(),
-            Collider3D::sphere(0.5).groups(CollisionGroups::new(GHOST, !GROUND)),
+            Collider3D::sphere(0.5).layer(CollisionGroups::new(GHOST, !GROUND)),
         )));
         ball = Some(ctx.world.spawn((
             Transform3D::at(vec3(3.0, 2.0, 0.0)),
@@ -516,7 +515,7 @@ fn shape_casts_stop_where_the_shape_first_touches() {
             ctx.world.spawn((
                 Transform3D::at(vec3(5.0, 0.0, 0.0)),
                 RigidBody3D::fixed(),
-                Collider3D::cuboid(vec3(1.0, 4.0, 4.0)).groups(CollisionGroups::new(1, u32::MAX)),
+                Collider3D::cuboid(vec3(1.0, 4.0, 4.0)).layer(CollisionGroups::new(1, u32::MAX)),
             ));
         },
         |ctx| {
@@ -533,7 +532,7 @@ fn shape_casts_stop_where_the_shape_first_touches() {
                     0.5,
                     Vec3::X,
                     100.0,
-                    f.groups(CollisionGroups::new(u32::MAX, 1 << 3)),
+                    f.layers(CollisionGroups::new(u32::MAX, 1 << 3)),
                 ),
             )
         },

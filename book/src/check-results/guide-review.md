@@ -130,7 +130,11 @@ not measured again.
 | `headless.md` | — | | | | |
 | `multiplayer.md` | — | | | | |
 | `replication.md` | — | | | | |
+| `shared-levels.md` | — | | | | |
 | `lockstep.md` | — | | | | |
+| `messages.md` | — | | | | |
+| `rollback.md` | — | | | | |
+| `net-parts.md` | — | | | | |
 | `servers.md` | — | | | | |
 | `lobby.md` | — | | | | |
 | `webrtc.md` | — | | | | |
@@ -138,6 +142,7 @@ not measured again.
 | `cli.md` | — | | | | |
 | `inspector.md` | — | | | | |
 | `editor.md` | — | | | | |
+| `new-editor.md` | — | | | | |
 | `debug-draw.md` | — | | | | |
 | `hot-patching.md` | — | | | | |
 | `profiling.md` | 0.2.1 | `9ea329d7` | an agent | profiler history (1,800 / 50,000 frames), mesh arena quarter headroom, GPU memory count twice a second, `system.every`, `turns`, MSAA field match |  |
@@ -162,6 +167,7 @@ not measured again.
 | `migrating-to-0.1.md` | — | | | | |
 | `release-0.2.md` | — | | | | |
 | `migrating-to-0.2.md` | — | | | | |
+| `migrating-to-0.3.md` | — | | | | |
 | `contributing.md` | — | | | | |
 | `render-tests.md` | 0.2.1 | `9ea329d7` | an agent | tolerances (`REFERENCE` 12 levels / 0.75 %, `EFFECT_REFERENCE` 16 / 1.5 %, edge 1), the script's limits (32 levels, 15 %, 2 px), one device at a time by default match; `check-reference-images.py` passes; the Windows timings are a dated record |  |
 | `known-content.md` | — | | | | |

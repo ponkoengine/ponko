@@ -58,6 +58,9 @@ mod gltf_panel;
 pub(crate) mod graph_panel;
 #[path = "inspector_keys.rs"]
 pub(crate) mod keys;
+#[cfg(any(feature = "physics", feature = "physics3d"))]
+#[path = "inspector_layers.rs"]
+mod layers_panel;
 #[cfg(all(feature = "editor", feature = "3d"))]
 #[path = "inspector_material.rs"]
 pub(crate) mod material_panel;
@@ -313,6 +316,10 @@ impl Panels {
                     CollapsingHeader::new("GPU passes")
                         .default_open(false)
                         .show(ui, |ui| gpu_passes(ui, ctx));
+                    #[cfg(any(feature = "physics", feature = "physics3d"))]
+                    CollapsingHeader::new("Collision layers")
+                        .default_open(false)
+                        .show(ui, |ui| layers_panel::panel(ui, ctx));
                     let toggles = ctx.debug.toggles().next().is_some();
                     CollapsingHeader::new("Debug drawing")
                         .default_open(toggles)
@@ -796,7 +803,8 @@ impl Panels {
                 .id_salt(("resource", &name))
                 .show(ui, |ui| {
                     let before = value.clone();
-                    if edit_value(ui, &mut value) {
+                    let schema = crate::reflect::resource_schema(&ctx.world, &name);
+                    if edit_value(ui, &mut value, &schema) {
                         let set = set_edited(&before, value, |value| {
                             ctx.edit(|ed, ctx| ed.set_resource_merged(ctx, &name, value))
                         });
@@ -900,7 +908,9 @@ impl Panels {
                 .show(ui, |ui| {
                     // What is being typed belongs to this entity's field,
                     // not to the next selected one's.
-                    let changed = !no_fields && ui.push_id(e.to_bits(), |ui| edit_value(ui, &mut value)).inner;
+                    let schema = crate::reflect::component_schema(&ctx.world, &name);
+                    let edit = |ui: &mut Ui| edit_value(ui, &mut value, &schema);
+                    let changed = !no_fields && ui.push_id(e.to_bits(), edit).inner;
                     if changed {
                         let set = set_edited(&before, value, |value| {
                             ctx.edit(|ed, ctx| ed.set_merged(ctx, e, &name, value))
@@ -950,6 +960,16 @@ impl Panels {
             self.report(added);
         }
         crate::ai::debug_view::show(ui, &ctx.world, e);
+        #[cfg(any(feature = "physics", feature = "physics3d"))]
+        if let [other] = self.others[..] {
+            CollapsingHeader::new("Why don't they touch?")
+                .default_open(false)
+                .show(ui, |ui| {
+                    for reason in ctx.why_no_contact(e, other) {
+                        ui.label(format!("• {reason}"));
+                    }
+                });
+        }
     }
 
     /// A ring around each selected entity, in the world (the primary one
@@ -1061,9 +1081,43 @@ fn pick(ctx: &mut Ctx, at: Vec2) -> Option<Entity> {
     best.map(|(_, e)| e)
 }
 
-/// Edits a JSON value in place with the widget that fits it. Returns whether it changed.
-fn edit_value(ui: &mut Ui, value: &mut Value) -> bool {
+/// The names a value of `schema` can be, if it is one of a few.
+fn choices(schema: &Value) -> Vec<&str> {
+    let forms = schema["anyOf"].as_array().into_iter().flatten();
+    [schema]
+        .into_iter()
+        .chain(forms)
+        .filter_map(|form| form["enum"].as_array())
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect()
+}
+
+/// The schema of the field `key`: null when nothing describes it.
+fn field_schema<'a>(schema: &'a Value, key: &str) -> &'a Value {
+    let forms = schema["anyOf"].as_array().into_iter().flatten();
+    [schema]
+        .into_iter()
+        .chain(forms)
+        .find_map(|form| form["properties"].get(key))
+        .unwrap_or(&Value::Null)
+}
+
+/// Edits a JSON value in place with the widget that fits it and its JSON
+/// Schema (null when it has none). Returns whether it changed.
+fn edit_value(ui: &mut Ui, value: &mut Value, schema: &Value) -> bool {
     match value {
+        Value::String(s) if !choices(schema).is_empty() => {
+            let mut changed = false;
+            egui::ComboBox::from_id_salt(ui.next_auto_id())
+                .selected_text(s.as_str())
+                .show_ui(ui, |ui| {
+                    for name in choices(schema) {
+                        changed |= ui.selectable_value(s, name.to_owned(), name).changed();
+                    }
+                });
+            changed
+        }
         Value::Null => match new_value(ui, "none: type a value") {
             Some(new) => {
                 *value = new;
@@ -1134,7 +1188,7 @@ fn edit_value(ui: &mut Ui, value: &mut Value) -> bool {
                         ui.push_id(i, |ui| {
                             ui.horizontal(|ui| {
                                 ui.label(i.to_string());
-                                changed |= edit_value(ui, item);
+                                changed |= edit_value(ui, item, &schema["items"]);
                                 if ui.small_button("×").on_hover_text("Remove this item").clicked() {
                                     edit = Some(ListEdit::Remove(i));
                                 }
@@ -1159,7 +1213,7 @@ fn edit_value(ui: &mut Ui, value: &mut Value) -> bool {
                 .show(ui, |ui| {
                     for (key, field) in fields.iter_mut() {
                         ui.label(key);
-                        ui.push_id(key, |ui| changed |= edit_value(ui, field));
+                        ui.push_id(key, |ui| changed |= edit_value(ui, field, field_schema(schema, key)));
                         ui.end_row();
                     }
                 });
@@ -1752,7 +1806,10 @@ mod tests {
         let egui = egui::Context::default();
         let mut value = json!({ "current": 2.5, "max": 7, "offset": -3, "name": "crab", "on": true });
         egui.run_ui(egui::RawInput::default(), |ui| {
-            assert!(!edit_value(ui, &mut value), "nothing changes without input");
+            assert!(
+                !edit_value(ui, &mut value, &Value::Null),
+                "nothing changes without input"
+            );
         })
         .drop_without_applying_deltas();
         assert_eq!(
@@ -1815,7 +1872,7 @@ mod tests {
                         2 => ui.memory_mut(|m| field.into_iter().for_each(|id| m.surrender_focus(id))),
                         _ => {}
                     }
-                    changed |= edit_value(ui, value);
+                    changed |= edit_value(ui, value, &Value::Null);
                 })
                 .drop_without_applying_deltas();
             }
@@ -2060,6 +2117,8 @@ mod tests {
             "Systems",
             "GPU passes",
             "Debug drawing",
+            #[cfg(any(feature = "physics", feature = "physics3d"))]
+            "Collision layers",
         ];
         for game in ["empty", "small"] {
             for section in sections {

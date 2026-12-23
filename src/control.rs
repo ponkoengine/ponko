@@ -1419,6 +1419,10 @@ pub(crate) const METHODS: &[(&str, &str)] = &[
         "run a developer console command or read/set a variable; params: line (string); returns output (string)",
     ),
     (
+        "physics.why_no_contact",
+        "why two colliders don't touch (2D or 3D), in words, one sentence for each thing that keeps them apart: collision layers that pass through each other, a layer name the game doesn't declare, two bodies that never move, a sensor, a missing component, how far apart they are; params: a, b (entity ids). Returns reasons, a list of strings that is never empty (it says so when they do touch)",
+    ),
+    (
         "debug.draw",
         "debug drawing (the game's ctx.debug lines, shapes and labels) and the engine's own debug views: turn them on or off and see what is drawn; params: on? (bool: debug drawing on or off), views? (object of view name to bool; views: colliders, navmesh, bounds, lights, hierarchy), clear? (true drops everything drawn, timed shapes too). Returns on, views (each view's state) and drawn (lines_2d, lines_3d, labels the next frame shows, before the views add theirs)",
     ),
@@ -1817,6 +1821,17 @@ fn param<'a>(params: &'a Value, name: &str) -> Result<&'a Value, String> {
     params.get(name).ok_or_else(|| format!("missing param `{name}`"))
 }
 
+#[cfg(any(feature = "physics", feature = "physics3d"))]
+fn why_no_contact(ctx: &Ctx, a: Entity, b: Entity) -> Vec<String> {
+    ctx.why_no_contact(a, b)
+}
+
+/// Refused before it gets here (`capabilities::unavailable`).
+#[cfg(not(any(feature = "physics", feature = "physics3d")))]
+fn why_no_contact(_: &Ctx, _: Entity, _: Entity) -> Vec<String> {
+    Vec::new()
+}
+
 fn entity_param(params: &Value) -> Result<Entity, String> {
     param(params, "entity")?
         .as_u64()
@@ -2195,6 +2210,15 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
         "debug.console.run" => {
             let line = param(params, "line")?.as_str().ok_or("`line` must be a string")?;
             json!({ "output": crate::console::Console::run(ctx, line).map_err(String::from)? })
+        }
+        "physics.why_no_contact" => {
+            let [a, b] = ["a", "b"].map(|name| {
+                param(params, name)?
+                    .as_u64()
+                    .map(Entity::from_bits)
+                    .ok_or_else(|| format!("`{name}` must be an entity id (a non-negative integer)"))
+            });
+            json!({ "reasons": why_no_contact(ctx, a?, b?) })
         }
         "debug.draw" => crate::debug::control::handle(ctx, params)?,
         "quality.set" => quality_set(ctx, params)?,

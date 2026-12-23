@@ -8,11 +8,17 @@
 //! To add one: write `my_tool.rs` with a type that is a [`Tool`] and an
 //! `inventory::submit! { ToolDef { .. } }`, and name the file below.
 
-pub mod gizmo2d;
-pub mod gizmo3d;
+pub mod arrange;
+mod drag;
+pub mod gizmo;
+mod guides;
+mod handles;
+pub mod motion;
+pub mod nudge;
 pub mod pick;
 mod select;
-mod transform;
+pub mod transform;
+mod typed;
 
 use eframe::egui::{Key, Painter, Pos2, Rect, Response, Ui};
 use ponko::d3;
@@ -26,8 +32,8 @@ use crate::options::Options;
 use crate::stage::{Place, Stage};
 use crate::theme::Theme;
 use crate::view::{self, Camera, Kind};
-use gizmo2d::{Snap, Space};
-use gizmo3d::Ray;
+use gizmo::Ray;
+use motion::{Motion, Steps};
 
 /// A level view, as a tool sees it. Points of the view are in points from
 /// its top left corner.
@@ -45,6 +51,10 @@ pub struct View<'a> {
     pub hover: &'a mut Option<Id>,
     /// Where a click only met something locked, and when.
     pub caught: &'a mut Option<(Vec2, f64)>,
+    /// What was selected before the copies a tool asked for were made.
+    pub copied: &'a mut Option<Vec<Id>>,
+    /// How far the last copies were dragged, to repeat it.
+    pub again: &'a mut Option<Motion>,
     pub camera: Camera,
     /// The engine's camera for 3D, for rays.
     pub lens: d3::Camera,
@@ -94,8 +104,22 @@ impl View<'_> {
         }
     }
 
+    /// The point of the view of a point in a level of either kind; one of
+    /// a 2D level has no Z.
+    pub fn project_point(&self, at: Vec3) -> Option<Vec2> {
+        self.project(if self.is_solid() {
+            Place::Solid(at)
+        } else {
+            Place::Flat(at.truncate())
+        })
+    }
+
     pub fn ray(&self, at: Vec2) -> Ray {
-        Ray::from_screen(&self.lens, at)
+        if self.is_solid() {
+            Ray::from_screen(&self.lens, at)
+        } else {
+            Ray::flat(self.world_2d(at))
+        }
     }
 
     pub fn world_2d(&self, at: Vec2) -> Vec2 {
@@ -104,26 +128,19 @@ impl View<'_> {
 
     /// The steps things move by. The command key turns them on or off for
     /// as long as it is held.
-    pub fn snap(&self) -> Snap {
+    pub fn steps(&self) -> Option<Steps> {
         let options = &self.options;
-        Snap {
-            on: options.snap != self.ui.input(|i| i.modifiers.command),
-            step: if self.is_solid() {
+        let on = options.snap != self.ui.input(|i| i.modifiers.command);
+        on.then(|| Steps {
+            length: if self.is_solid() {
                 options.step_3d
             } else {
                 options.step_2d
             },
             angle: options.angle.to_radians(),
-            scale: options.scale,
-        }
-    }
-
-    pub fn space(&self) -> Space {
-        if self.options.own_axes {
-            Space::Local
-        } else {
-            Space::World
-        }
+            factor: options.scale,
+            on_grid: !options.from_here,
+        })
     }
 
     pub fn painter(&self) -> Painter {
@@ -137,6 +154,17 @@ pub trait Tool {
 
     /// Whether it is in the middle of something.
     fn is_busy(&self) -> bool {
+        false
+    }
+
+    /// Whether it waits for a copy of the selection, to drag that.
+    fn wants_copy(&self) -> bool {
+        false
+    }
+
+    /// Whether the pointer is on a handle: then dragging is for the tool,
+    /// not for the camera.
+    fn has_handle(&self) -> bool {
         false
     }
 
