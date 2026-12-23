@@ -35,7 +35,7 @@
  *
  * Enums (PonkoKey, PonkoMouseButton, PonkoGamepadButton, PonkoGamepadAxis,
  * PonkoControllerFamily, PonkoDeviceKind, PonkoGlyphKind, PonkoConsoleType,
- * PonkoTextAlign3D, PonkoBodyKind, PonkoShapeKind, PonkoShape3DKind, PonkoNetState, PonkoPhase, PonkoService, PonkoHandleKind, PonkoAssetClass, PonkoAssetOwner, PonkoResidencyKind, PonkoAssetState, PonkoAssetGroupState, PonkoAssetGroupKind, PonkoGpuTier, PonkoGpuFeature, PonkoScenarioStatus, PonkoWaterQuality, PonkoWaterReflection, PonkoHookKind, PonkoCloudQuality, PonkoJointChannel, PonkoEventTarget, PonkoCrashReportsMode, PonkoCrashKind, PonkoNavAgentStatus, PonkoNavPathResult, PonkoGltfPlay, and the
+ * PonkoTextAlign3D, PonkoBodyKind, PonkoShapeKind, PonkoShape3DKind, PonkoNetState, PonkoPhase, PonkoService, PonkoHandleKind, PonkoAssetClass, PonkoAssetOwner, PonkoResidencyKind, PonkoAssetState, PonkoAssetGroupState, PonkoAssetGroupKind, PonkoGpuTier, PonkoGpuFeature, PonkoScenarioStatus, PonkoWaterQuality, PonkoWaterReflection, PonkoHookKind, PonkoCloudQuality, PonkoJointChannel, PonkoEventTarget, PonkoCrashReportsMode, PonkoCrashKind, PonkoNavAgentStatus, PonkoNavPathResult, PonkoGltfPlay, PonkoToastKind, PonkoToastPlace, and the
  * PonkoUi* layout and paint enums) are passed as uint32_t.
  * Last-error text is thread-local, borrowed until the next failed call;
  * successful calls leave it unchanged.
@@ -1811,6 +1811,22 @@ enum PonkoLightShaftMode
 #ifndef __cplusplus
 typedef uint32_t PonkoLightShaftMode;
 #endif // __cplusplus
+
+typedef enum PonkoToastKind {
+  PONKO_TOAST_INFO = 0,
+  PONKO_TOAST_SUCCESS = 1,
+  PONKO_TOAST_WARNING = 2,
+  PONKO_TOAST_ERROR = 3,
+} PonkoToastKind;
+
+typedef enum PonkoToastPlace {
+  PONKO_TOASTS_TOP_LEFT = 0,
+  PONKO_TOASTS_TOP = 1,
+  PONKO_TOASTS_TOP_RIGHT = 2,
+  PONKO_TOASTS_BOTTOM_LEFT = 3,
+  PONKO_TOASTS_BOTTOM = 4,
+  PONKO_TOASTS_BOTTOM_RIGHT = 5,
+} PonkoToastPlace;
 
 typedef struct PonkoAccess PonkoAccess;
 
