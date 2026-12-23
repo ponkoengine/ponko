@@ -146,6 +146,11 @@ impl UiImmediate {
             .any(|r| r.contains(point))
     }
 
+    /// Whether `point` (window pixels) is on something filled this frame.
+    fn on_panel(&self, point: Vec2) -> bool {
+        self.this_frame.iter().any(|r| r.contains(point))
+    }
+
     /// The implementation behind [`UiImmediateFrame::panel`].
     pub(crate) fn panel_on(&mut self, gfx: &mut Graphics, rect: Rect) {
         let rect = self.px(rect);
@@ -165,7 +170,8 @@ impl UiImmediate {
                 size,
                 color: style.text,
                 z: 1.0,
-                italic: false,
+                halo: !self.on_panel(pos * scale),
+                ..Default::default()
             },
         );
         gfx.measure_text_ex(text, self.font, size) / scale
@@ -214,7 +220,8 @@ impl UiImmediate {
                 size: text_size,
                 color: style.text,
                 z: 1.0,
-                italic: false,
+                halo: false,
+                ..Default::default()
             },
         );
         self.this_frame.push(rect);
@@ -256,7 +263,8 @@ impl UiImmediate {
                 size: text_size,
                 color: style.text,
                 z: 1.0,
-                italic: false,
+                halo: !self.on_panel(at),
+                ..Default::default()
             },
         );
         self.this_frame.push(rect);

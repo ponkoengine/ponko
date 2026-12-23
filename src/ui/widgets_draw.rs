@@ -4,7 +4,7 @@
 //! a dragged item and where it would land).
 
 use super::retained::{Drag, Ui, UiId, UiPaint, UiWidget};
-use crate::{camera::Rect, color::Color, ctx::Ctx, text::TextParams};
+use crate::{camera::Rect, color::Color, ctx::Ctx, gfx::TextPart, text::TextParams};
 use glam::{Vec2, vec2};
 
 impl Ui {
@@ -282,7 +282,7 @@ impl Ctx {
                 if n.value > 0.5 {
                     gfx.ui_fill_rounded(mark, accent, z + 0.4, radius);
                     // The tick.
-                    let on = super::build::readable_on(n.paint.accent);
+                    let on = crate::color::contrast_of(n.paint.accent);
                     let on = faint(on, if n.enabled { 1.0 } else { DISABLED_INK });
                     let at = |x: f32, y: f32| mark.min + vec2(x, y) * side;
                     let (a, b, c) = (at(0.26, 0.53), at(0.43, 0.70), at(0.75, 0.32));
@@ -458,11 +458,14 @@ impl Ctx {
                 color: n.paint.color,
                 z: z + 0.3,
                 italic: false,
+                halo: false,
+                ..Default::default()
             };
             // Its text in the middle, as on the item.
             let drag = kept.slot(epoch, |k| &mut k.drag);
             let size = drag.lay_out(&mut self.gfx, epoch, &n.text, params);
-            self.gfx.push_glyphs(&drag.quads, ghost.center() - size * 0.5, params);
+            self.gfx
+                .push_glyphs(&drag.quads, ghost.center() - size * 0.5, params, TextPart::All);
         }
         if let Some((id, rect)) = ui.shown_tooltip()
             && let Some(text) = ui.tooltip(id)
@@ -480,6 +483,8 @@ impl Ctx {
                 color: theme.text,
                 z: z + 1.2,
                 italic: false,
+                halo: false,
+                ..Default::default()
             };
             let tooltip = kept.slot(epoch, |k| &mut k.tooltip);
             tooltip.lay_out(&mut self.gfx, epoch, text, params);
@@ -487,6 +492,7 @@ impl Ctx {
                 &tooltip.quads,
                 rect.min + vec2(theme.spacing, theme.spacing * 0.5) * scale,
                 params,
+                TextPart::All,
             );
         }
     }
@@ -530,11 +536,11 @@ impl KeptText {
     /// the last time while nothing it depends on changed in `epoch`
     /// (`None`: laid out again). Returns its size, in window pixels.
     fn lay_out(&mut self, gfx: &mut crate::gfx::Graphics, epoch: Option<u64>, text: &str, params: TextParams) -> Vec2 {
-        let (font, size) = (params.font, params.size);
+        let TextParams { font, size, .. } = params;
         let kept = epoch == Some(self.epoch) && self.font == font && self.size == size && self.text == text;
         if !kept {
             self.quads.clear();
-            self.measured = gfx.lay_out_glyphs(text, font, size, false, &mut self.quads);
+            self.measured = gfx.lay_out_glyphs(text, params, &mut self.quads);
             self.epoch = epoch.unwrap_or(0);
             (self.font, self.size) = (font, size);
             self.text.clear();

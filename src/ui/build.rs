@@ -6,7 +6,7 @@
 //! tree except the theme, which gives new nodes their [`UiPaint`].
 
 use super::retained::{Ui, UiId, UiPaint, UiWidget};
-use crate::text::TextAlign;
+use crate::text::{TextAlign, TextOutline, TextShadow};
 use crate::ui::UiStyle;
 use crate::{color::Color, text::Font, texture::Texture};
 use taffy::prelude::*;
@@ -624,6 +624,27 @@ pub struct UiTheme {
     /// assert_ne!(theme.palette, ponko::ui::UiTheme::light().palette);
     /// ```
     pub palette: [Color; 8],
+    /// A line around the letters of every text. Default none.
+    /// ```
+    /// use ponko::{text::TextOutline, ui::UiTheme};
+    /// assert_eq!(UiTheme::default().text_outline, TextOutline::NONE);
+    /// ```
+    pub text_outline: TextOutline,
+    /// A shadow behind the letters of every text. Default none.
+    /// ```
+    /// use ponko::{prelude::*, text::TextShadow, ui::UiTheme};
+    /// let comic = UiTheme { text_shadow: TextShadow::new(vec2(2.0, 2.0), Color::BLACK), ..Default::default() };
+    /// # let _ = comic;
+    /// ```
+    pub text_shadow: TextShadow,
+    /// Text that stands straight on the game's picture gets a thin soft
+    /// edge, dark around light text and light around dark text, so a HUD can
+    /// be read over a bright sky as well as over a cave. Text on a panel or a
+    /// control, and text with an outline or a shadow, has none. Default true.
+    /// ```
+    /// assert!(ponko::ui::UiTheme::default().text_halo);
+    /// ```
+    pub text_halo: bool,
 }
 
 /// The Okabe-Ito colors, lightest first: for dark panels.
@@ -661,22 +682,11 @@ impl Default for UiTheme {
             transition: super::UiTransition::new(0.1),
             press_scale: 0.97,
             palette: PALETTE_DARK.map(Color::hex),
+            text_outline: TextOutline::NONE,
+            text_shadow: TextShadow::NONE,
+            text_halo: true,
         }
     }
-}
-
-/// Black or white, whichever reads better on `fill`.
-pub(super) fn readable_on(fill: Color) -> Color {
-    let linear = |c: f32| {
-        if c <= 0.04045 {
-            c / 12.92
-        } else {
-            ((c + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    let light = 0.2126 * linear(fill.r) + 0.7152 * linear(fill.g) + 0.0722 * linear(fill.b);
-    // Where the contrast with black and with white is the same.
-    if light > 0.18 { Color::BLACK } else { Color::WHITE }
 }
 
 /// `color` moved towards `to` by `t` (0 to 1), its alpha kept.
@@ -810,6 +820,9 @@ impl UiTheme {
             color: self.text,
             font: self.font,
             font_size: self.text_size,
+            text_outline: self.text_outline,
+            text_shadow: self.text_shadow,
+            text_halo: self.text_halo,
             align,
             ..UiPaint::default()
         }
@@ -824,7 +837,7 @@ impl UiTheme {
     /// ```
     pub fn primary_paint(&self) -> UiPaint {
         // White text would fade on a lighter fill.
-        let color = readable_on(self.accent);
+        let color = crate::color::contrast_of(self.accent);
         let (hover, pressed) = if color == Color::WHITE {
             (towards(self.accent, 0.0, 0.12), towards(self.accent, 0.0, 0.25))
         } else {
@@ -894,7 +907,10 @@ fn follow_look(paint: &mut UiPaint, from: &UiPaint, to: &UiPaint) {
         align,
         texture,
         slice,
-        radius
+        radius,
+        text_outline,
+        text_shadow,
+        text_halo
     );
 }
 
@@ -1056,6 +1072,49 @@ impl UiBuilder<'_> {
     /// ```
     pub fn color(self, color: Color) -> Self {
         self.paint_with(|p| p.color = color)
+    }
+    /// Sets a line in `color` around the letters, reaching `width` logical
+    /// units out from them.
+    /// ```
+    /// use ponko::prelude::*;
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let root = ui.root().id();
+    /// let score = ui.label(root, "120").text_outline(Color::BLACK, 2.0).id();
+    /// assert_eq!(ui.paint(score).unwrap().text_outline.width, 2.0);
+    /// ```
+    pub fn text_outline(self, color: Color, width: f32) -> Self {
+        self.paint_with(|p| p.text_outline = TextOutline::new(color, width))
+    }
+    /// Sets the shadow behind the letters: `offset` logical units right and
+    /// down of them, in `color`. A soft one: [`UiPaint::text_shadow`] with a
+    /// [`blur`](TextShadow::blur).
+    /// ```
+    /// use ponko::prelude::*;
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let root = ui.root().id();
+    /// let title = ui.label(root, "PAUSED").text_shadow(vec2(0.0, 3.0), Color::BLACK).id();
+    /// assert_eq!(ui.paint(title).unwrap().text_shadow.offset, vec2(0.0, 3.0));
+    /// ```
+    pub fn text_shadow(self, offset: glam::Vec2, color: Color) -> Self {
+        self.paint_with(|p| {
+            p.text_shadow = TextShadow {
+                offset,
+                color,
+                ..p.text_shadow
+            }
+        })
+    }
+    /// Whether its text gets the thin soft edge that keeps it readable
+    /// straight on the game's picture ([`UiTheme::text_halo`]).
+    /// ```
+    /// use ponko::prelude::*;
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let root = ui.root().id();
+    /// let plain = ui.label(root, "plain").text_halo(false).id();
+    /// assert!(!ui.paint(plain).unwrap().text_halo);
+    /// ```
+    pub fn text_halo(self, halo: bool) -> Self {
+        self.paint_with(|p| p.text_halo = halo)
     }
     /// Normal background.
     /// ```

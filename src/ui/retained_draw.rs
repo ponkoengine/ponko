@@ -1,7 +1,7 @@
 use super::retained::*;
 use crate::input::{GamepadButton, GamepadStick, MouseButton};
 use crate::render::batch::{SpriteInstance, uv_region};
-use crate::{camera::Rect, color::Color, ctx::Ctx, input::Key, text::TextAlign, text::TextParams};
+use crate::{camera::Rect, color::Color, ctx::Ctx, gfx::TextPart, input::Key, text::TextAlign, text::TextParams};
 use glam::Vec2;
 
 /// A click an input scenario asked for: where, and the text typed after it.
@@ -436,7 +436,8 @@ impl Ctx {
             // fits in it needs only the clip, and then batches with the
             // nodes around it.
             if let Some(n) = ui.node(id).filter(|n| n.turn == 0.0) {
-                let inner = intersect(n.motion.shown_clip, n.motion.xf.map_rect(n.rect));
+                let reach = edge_reach(ui, id, n) * n.motion.xf.scale;
+                let inner = intersect(n.motion.shown_clip, n.motion.xf.map_rect(n.rect).expand(reach));
                 self.gfx
                     .ui_list
                     .widen_clips_from(start, inner, Some(n.motion.shown_clip));
@@ -512,9 +513,8 @@ impl Ctx {
         }
         // Turned, it reaches past its own box.
         if n.turn == 0.0 {
-            self.gfx
-                .ui_list
-                .set_clip(Some(intersect(n.motion.shown_clip, xf.map_rect(n.rect))));
+            let inner = xf.map_rect(n.rect).expand(edge_reach(ui, id, n) * xf.scale);
+            self.gfx.ui_list.set_clip(Some(intersect(n.motion.shown_clip, inner)));
         }
         // Every node in the tree has a Taffy node.
         let Ok(layout) = ui.tree.layout(n.layout) else { return };
@@ -567,7 +567,8 @@ impl Ctx {
             size: font_size,
             color: ink,
             z: z + 0.7,
-            italic: false,
+            italic: n.italic && n.rich().is_none(),
+            ..text_edges(ui, id, n)
         };
         // A text field keeps its text at its left edge, where its caret
         // and selection are measured from; labels and buttons align
@@ -616,6 +617,13 @@ impl Ctx {
             fit,
             italic: n.italic,
             rich: n.rich.as_deref().map(|r| r.parsed),
+            // Which shapes its letters have under them, and how wide.
+            edges: [
+                params.outline.width,
+                params.shadow.blur,
+                f32::from(u8::from(params.shadow.color.a > 0.0)),
+                f32::from(u8::from(params.halo)),
+            ],
         });
         // The width as its wrapping compares widths: rich text's in window
         // pixels, plain text's in physical pixels.
@@ -631,13 +639,13 @@ impl Ctx {
         if kept.is_none() {
             fresh.clear();
             match n.rich() {
-                Some(rich) => self.lay_out_rich(rich, (&n.paint, n.italic), width, scale, &mut fresh),
+                Some(rich) => self.lay_out_rich(rich, (&n.paint, n.italic), params, width, scale, &mut fresh),
                 None => {
                     if let Some(fit) = fit {
                         params.size = self.fitted_label_size(text, params, fit, n.paint.wrap);
                         fresh.fitted_size = Some(params.size);
                     }
-                    self.lay_out_plain(text, width, params, (flags.0, flags.1, slanted), &mut fresh);
+                    self.lay_out_plain(text, width, params, flags, &mut fresh);
                 }
             }
         }
@@ -645,7 +653,7 @@ impl Ctx {
         if let Some(rich) = n.rich() {
             let rect = glyphs.rich_rect(text_rect, centred, n.label_vertical_center);
             let paint = crate::ui::UiPaint { color: ink, ..n.paint };
-            self.push_rich(rich, (&paint, n.italic), glyphs, rect, scale, params.z);
+            self.push_rich(rich, (&paint, n.italic), glyphs, rect, scale, params);
         } else {
             params.size = glyphs.fitted_size.unwrap_or(font_size);
             let mut origin = glyphs.origin(text_rect, centred, center_label);
@@ -818,7 +826,7 @@ impl Ctx {
         text: &str,
         width: f32,
         params: TextParams,
-        (wrap, directional, slanted): (bool, bool, bool),
+        (wrap, directional): (bool, bool),
         out: &mut Glyphs,
     ) {
         // Measured at the drawn size, in physical pixels.
@@ -835,9 +843,7 @@ impl Ctx {
                 };
                 let line = &rest[..end];
                 let start = out.quads.len() as u32;
-                let size = self
-                    .gfx
-                    .lay_out_glyphs(line, params.font, params.size, slanted, &mut out.quads);
+                let size = self.gfx.lay_out_glyphs(line, params, &mut out.quads);
                 out.lines.push(Line {
                     size,
                     rtl,
@@ -855,19 +861,22 @@ impl Ctx {
     /// Draws plain text laid out in `glyphs`, its first line's top at
     /// `origin`, its lines aligned in `width`.
     fn push_plain(&mut self, glyphs: &Glyphs, origin: Vec2, width: f32, params: TextParams, align: TextAlign) {
-        let mut y = origin.y;
-        for line in &glyphs.lines {
-            let w = line.size.x;
-            // Start and End follow the paragraph's direction: a
-            // right-to-left paragraph starts at the right.
-            let x = origin.x
-                + match (align, line.rtl) {
-                    (TextAlign::Start, false) | (TextAlign::End, true) => 0.0,
-                    (TextAlign::Center, _) => (width - w) * 0.5,
-                    (TextAlign::End, false) | (TextAlign::Start, true) => width - w,
-                };
-            self.gfx.push_glyphs(glyphs.run(line.glyphs), Vec2::new(x, y), params);
-            y += line.size.y;
+        for part in TextPart::BOTH {
+            let mut y = origin.y;
+            for line in &glyphs.lines {
+                let w = line.size.x;
+                // Start and End follow the paragraph's direction: a
+                // right-to-left paragraph starts at the right.
+                let x = origin.x
+                    + match (align, line.rtl) {
+                        (TextAlign::Start, false) | (TextAlign::End, true) => 0.0,
+                        (TextAlign::Center, _) => (width - w) * 0.5,
+                        (TextAlign::End, false) | (TextAlign::Start, true) => width - w,
+                    };
+                self.gfx
+                    .push_glyphs(glyphs.run(line.glyphs), Vec2::new(x, y), params, part);
+                y += line.size.y;
+            }
         }
     }
 
@@ -880,6 +889,7 @@ impl Ctx {
         &mut self,
         rich: &super::rich::RichText,
         (paint, italic): (&crate::ui::UiPaint, bool),
+        params: TextParams,
         width: f32,
         scale: f32,
         out: &mut Glyphs,
@@ -899,8 +909,13 @@ impl Ctx {
             let run = &rich.text[item.start as usize..item.end as usize];
             if span.image.is_none() && !run.is_empty() && !self.gfx.headless {
                 let (font, size) = rich.font_size(span, base);
-                let slanted = rich.slanted(span, base);
-                self.gfx.lay_out_glyphs(run, font, size, slanted, &mut out.quads);
+                let run_params = TextParams {
+                    font,
+                    size,
+                    italic: rich.slanted(span, base),
+                    ..params
+                };
+                self.gfx.lay_out_glyphs(run, run_params, &mut out.quads);
             }
             out.items.push((*item, [start, out.quads.len() as u32]));
         }
@@ -918,15 +933,22 @@ impl Ctx {
         glyphs: &Glyphs,
         rect: Rect,
         scale: f32,
-        z: f32,
+        text: TextParams,
     ) {
         use super::rich::bold_offset;
+        let z = text.z;
         let base = rich_base(paint, italic, scale, self.gfx.scale_factor);
-        for &(item, run) in &glyphs.items {
+        for (part, &(item, run)) in TextPart::BOTH
+            .into_iter()
+            .flat_map(|p| glyphs.items.iter().map(move |i| (p, i)))
+        {
             let span = &rich.spans[item.span as usize];
             let (font, size) = rich.font_size(span, base);
             let color = span.style.color.unwrap_or(paint.color);
             let at = rect.min + Vec2::new(item.at.x + item.line_x(rect.size().x), item.at.y);
+            if part == TextPart::Under && (span.image.is_some() || !text.has_edges()) {
+                continue;
+            }
             if let Some(image) = span.image {
                 // Images keep their own colors, and their edges go on
                 // physical pixels like the text around them.
@@ -947,21 +969,20 @@ impl Ctx {
                     font,
                     size,
                     color,
-                    z,
-                    italic: false,
+                    ..text
                 };
                 let at = Vec2::new(
                     at.x,
                     self.rich_run_top(rect.min.y + item.baseline, item.baseline - item.at.y),
                 );
                 let quads = glyphs.run(run);
-                self.gfx.push_glyphs(quads, at, params);
+                self.gfx.push_glyphs(quads, at, params, part);
                 if span.style.bold {
                     self.gfx
-                        .push_glyphs(quads, at + Vec2::new(bold_offset(size), 0.0), params);
+                        .push_glyphs(quads, at + Vec2::new(bold_offset(size), 0.0), params, part);
                 }
             }
-            if span.style.underline {
+            if span.style.underline && part == TextPart::Letters {
                 let thick = (size / 16.0).max(1.0);
                 let y = rect.min.y + item.baseline + thick;
                 self.gfx.ui_fill(Rect::new(at.x, y, item.width, thick), color, z);
@@ -1032,6 +1053,50 @@ fn rich_base(paint: &crate::ui::UiPaint, italic: bool, scale: f32, pixels: f32) 
     }
 }
 
+/// The outline, shadow and halo of node `id`'s text, in window pixels. The
+/// halo is for text straight on the game's picture: a node drawn on its own
+/// fill or on a panel has none.
+fn text_edges(ui: &crate::ui::Ui, id: UiId, n: &Node) -> TextParams {
+    let (scale, paint) = (ui.scale(), &n.paint);
+    TextParams {
+        outline: crate::text::TextOutline {
+            width: paint.text_outline.width * scale,
+            ..paint.text_outline
+        },
+        shadow: crate::text::TextShadow {
+            offset: paint.text_shadow.offset * scale,
+            blur: paint.text_shadow.blur * scale,
+            ..paint.text_shadow
+        },
+        halo: paint.text_halo && !n.text.is_empty() && !on_fill(ui, id),
+        size: paint.font_size * scale,
+        ..Default::default()
+    }
+}
+
+/// Whether node `id` or one it is in covers the game's picture behind it.
+fn on_fill(ui: &crate::ui::Ui, id: UiId) -> bool {
+    let mut at = Some(id);
+    while let Some(id) = at {
+        if let Some(n) = ui.node(id)
+            && (n.paint.background.a >= 0.5 || (n.paint.texture.is_some() && n.paint.color.a >= 0.5))
+        {
+            return true;
+        }
+        at = ui.parent(id);
+    }
+    false
+}
+
+/// How far node `id`'s text may draw past its box: its letters' edges. A
+/// text field's scrolled text stays inside.
+fn edge_reach(ui: &crate::ui::Ui, id: UiId, n: &Node) -> f32 {
+    if n.text.is_empty() || n.widget == UiWidget::TextInput {
+        return 0.0;
+    }
+    text_edges(ui, id, n).edge_reach()
+}
+
 /// What a key-binding field shows while it listens.
 const LISTENING: &str = "Press a key";
 
@@ -1080,6 +1145,8 @@ pub(super) struct DrawKey {
     focused: bool,
     capturing: bool,
     paint: crate::ui::UiPaint,
+    /// Its text gets a halo: it stands straight on the game's picture.
+    halo: bool,
     texture_state_tint: bool,
     label_fit: Option<f32>,
     label_vertical_center: bool,
@@ -1121,6 +1188,7 @@ impl DrawKey {
             focused: ui.focus == Some(id),
             capturing: ui.is_capturing(id),
             paint: n.paint,
+            halo: text_edges(ui, id, n).halo,
             texture_state_tint: n.texture_state_tint,
             label_fit: n.label_fit,
             label_vertical_center: n.label_vertical_center,
@@ -1255,6 +1323,9 @@ struct GlyphKey {
     italic: bool,
     /// The revision a rich node's markup was parsed with.
     rich: Option<u64>,
+    /// The outline's width, the shadow's blur, and whether it has a shadow
+    /// and a halo.
+    edges: [f32; 4],
 }
 
 /// One line of a node's plain text, laid out.

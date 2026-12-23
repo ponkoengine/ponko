@@ -403,8 +403,8 @@ impl Graphics {
         }
         let mut quads = std::mem::take(&mut self.glyph_scratch);
         quads.clear();
-        self.lay_out_glyphs(text, params.font, params.size, params.italic, &mut quads);
-        self.push_glyphs(&quads, pos, params);
+        self.lay_out_glyphs(text, params, &mut quads);
+        self.push_glyphs(&quads, pos, params, TextPart::All);
         self.glyph_scratch = quads;
     }
 
@@ -1680,22 +1680,21 @@ impl Graphics {
         }
     }
 
-    /// Lays `text` out at `size` window pixels per line, as
+    /// Lays `text` out in `params`' font and size, as
     /// [`draw_text_ex`](Self::draw_text_ex) draws it, appending its glyphs
+    /// and the shapes under them (its shadow, outline or halo)
     /// to `out` (missing ones go into the atlas) for
     /// [`push_glyphs`](Self::push_glyphs) to draw wherever the text goes.
     /// Headless, it only measures. Returns the size, as
-    /// [`measure_text_ex`](Self::measure_text_ex) does. `slanted` gives
-    /// the glyphs leaning right from the baseline (italic text with no
-    /// italic font); the size stays the upright text's.
-    pub(crate) fn lay_out_glyphs(
-        &mut self,
-        text: &str,
-        font: Font,
-        size: f32,
-        slanted: bool,
-        out: &mut Vec<GlyphQuad>,
-    ) -> Vec2 {
+    /// [`measure_text_ex`](Self::measure_text_ex) does: an italic text's is
+    /// the upright text's, and what is under the letters doesn't count.
+    pub(crate) fn lay_out_glyphs(&mut self, text: &str, params: TextParams, out: &mut Vec<GlyphQuad>) -> Vec2 {
+        let TextParams {
+            font,
+            size,
+            italic: slanted,
+            ..
+        } = params;
         let scale = self.scale_factor;
         if self.headless || text.is_empty() {
             return self.text.layout(text, font, size * scale, false) / scale;
@@ -1706,6 +1705,35 @@ impl Graphics {
             self.text.set_max_page_side(renderer.max_texture_size());
         }
         let measured = self.text.layout_styled(text, font, size * scale, true, slanted) / scale;
+        let start = out.len();
+        if params.has_edges() {
+            let hard = self.text.pixel_font(font, size * scale);
+            for (i, under) in params.under(scale, hard).into_iter().enumerate() {
+                let Some(under) = under else { continue };
+                for k in 0..self.text.placed().len() {
+                    let p = &self.text.placed()[k];
+                    // The glyph's own top left corner; its edge is larger
+                    // by the same on every side.
+                    let (source, pos, own) = (p.source, p.pos, p.glyph);
+                    let glyph = if under.edge.is_none() {
+                        Some(own)
+                    } else {
+                        self.text.edge_glyph(source, size * scale, slanted, under.edge, hard)
+                    };
+                    if let Some(glyph) = glyph.filter(|g| g.at.is_some()) {
+                        let pad = (glyph.size[0] as f32 - own.size[0] as f32) * 0.5;
+                        out.push(GlyphQuad::unplaced(&glyph, pos - pad, 1 + i as u8));
+                    }
+                }
+            }
+        }
+        out.extend(
+            self.text
+                .placed()
+                .iter()
+                .filter(|p| p.glyph.at.is_some())
+                .map(|p| GlyphQuad::unplaced(&p.glyph, p.pos, 0)),
+        );
         // A test rig draws from one stand-in page, with no renderer to make more.
         while self.font_pages.len() < self.text.atlas_pages() && (self.renderer.is_some() || self.font_pages.is_empty())
         {
@@ -1720,39 +1748,54 @@ impl Graphics {
                 renderer.update_texture_region(self.font_pages[page].id, at, size, &rgba);
             }
         }
-        out.extend(self.text.placed().iter().filter_map(|p| {
-            let at = p.glyph.at?;
-            let side = self.text.page_side(p.glyph.page.into()) as f32;
-            let size = Vec2::new(p.glyph.size[0] as f32, p.glyph.size[1] as f32);
-            Some(GlyphQuad {
-                pos: p.pos,
-                size: (size / scale).into(),
-                uv: uv_region([at[0] as f32 / side, at[1] as f32 / side], (size / side).into()),
-                page: p.glyph.page,
-            })
-        }));
+        // The pages have their sizes now.
+        for q in &mut out[start..] {
+            let side = self.text.page_side(q.page.into()) as f32;
+            let (at, size) = (Vec2::from(q.at), Vec2::from(q.size));
+            q.uv = uv_region((at / side).into(), (size / side).into());
+            q.size = (size / scale).into();
+        }
         measured
     }
 
     /// Draws glyphs [`lay_out_glyphs`](Self::lay_out_glyphs) laid out, with
     /// their run's origin at `pos` (snapped to a physical pixel), in
-    /// `params`' color and depth (its font and size are the layout's).
-    pub(crate) fn push_glyphs(&mut self, quads: &[GlyphQuad], pos: Vec2, params: TextParams) {
+    /// `params`' colors and depth (the rest is the layout's). A text of
+    /// several runs draws the shapes under all of them first, or one run's
+    /// shadow would fall on its neighbor's letters.
+    pub(crate) fn push_glyphs(&mut self, quads: &[GlyphQuad], pos: Vec2, params: TextParams, part: TextPart) {
         if self.headless {
             return;
         }
         let scale = self.scale_factor;
-        let color = params.color.to_rgba8();
+        let under = if params.has_edges() {
+            let hard = self.text.pixel_font(params.font, params.size * scale);
+            params.under(scale, hard)
+        } else {
+            [None; 2]
+        };
+        // How each layer of the text is tinted and moved: its letters, then
+        // what is under them.
+        let layers = [
+            (params.color.to_rgba8(), Vec2::ZERO),
+            under[0].map_or(([0; 4], Vec2::ZERO), |u| (u.color.to_rgba8(), u.offset)),
+            under[1].map_or(([0; 4], Vec2::ZERO), |u| (u.color.to_rgba8(), u.offset)),
+        ]
+        .map(|(color, offset)| (color, (offset * scale).round()));
         // Glyphs are rasterized for whole physical pixels and placed at
         // whole-pixel offsets from the run's origin; the origin goes on the
         // physical pixel grid too, or the linearly filtered atlas would
         // smear every glyph across two pixels.
         let origin = snap_to_pixels(pos, scale) * scale;
         for q in quads {
+            if !part.has(q.layer) {
+                continue;
+            }
+            let (color, offset) = layers[usize::from(q.layer)];
             // `SpriteInstance::new` with a top-left pivot, whose `f16`
             // bits are zeros.
             let instance = SpriteInstance {
-                pos: ((origin + q.pos) / scale).into(),
+                pos: ((origin + q.pos + offset) / scale).into(),
                 size: q.size,
                 pivot: [0; 2],
                 rotation: 0.0,
@@ -2491,6 +2534,46 @@ pub(crate) struct GlyphQuad {
     uv: [u16; 4],
     /// The atlas page it is on.
     page: u16,
+    /// Where on it, in pixels.
+    at: [f32; 2],
+    /// 0: a letter; 1 and 2: a shape under one, in the order of
+    /// [`TextParams::under`].
+    layer: u8,
+}
+
+impl GlyphQuad {
+    /// `glyph` at `pos`, its size in atlas pixels and its `uv` not known yet.
+    fn unplaced(glyph: &crate::text::Glyph, pos: Vec2, layer: u8) -> Self {
+        Self {
+            pos,
+            size: glyph.size.map(|v| v as f32),
+            uv: [0; 4],
+            page: glyph.page,
+            at: glyph.at.unwrap_or_default().map(|v| v as f32),
+            layer,
+        }
+    }
+}
+
+/// Which of a laid out text's quads to draw ([`Graphics::push_glyphs`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TextPart {
+    All,
+    /// Its shadow, outline or halo.
+    Under,
+    Letters,
+}
+
+impl TextPart {
+    pub(crate) const BOTH: [Self; 2] = [Self::Under, Self::Letters];
+
+    fn has(self, layer: u8) -> bool {
+        match self {
+            Self::All => true,
+            Self::Under => layer != 0,
+            Self::Letters => layer == 0,
+        }
+    }
 }
 
 /// `pos`, in window pixels, moved to the nearest of the physical pixels

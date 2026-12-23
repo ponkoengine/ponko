@@ -1402,7 +1402,8 @@ impl crate::ctx::Ctx {
             size: state.label_px,
             color: Color::rgba(ink.r, ink.g, ink.b, ink.a * 0.8),
             z,
-            italic: false,
+            halo: false,
+            ..Default::default()
         };
         // Pushed in order of depth, back to front (grid, axes, series,
         // legend, dots, labels, tooltip), so the draw list stays in order
@@ -1474,9 +1475,9 @@ impl crate::ctx::Ctx {
                 };
                 glyphs.clear();
                 let p = params(z + 0.7);
+                self.gfx.lay_out_glyphs(tick_label(state, t), p, &mut glyphs);
                 self.gfx
-                    .lay_out_glyphs(tick_label(state, t), p.font, p.size, false, &mut glyphs);
-                self.gfx.push_glyphs(&glyphs, vec2(x, y - state.label_px * 0.5), p);
+                    .push_glyphs(&glyphs, vec2(x, y - state.label_px * 0.5), p, crate::gfx::TextPart::All);
             }
             // The x axis's numbers, or the categories (as many as fit).
             let y = plot.max.y + theme.spacing * 0.5 * scale;
@@ -1488,9 +1489,9 @@ impl crate::ctx::Ctx {
                     let left = (x - t.width * 0.5).min(content.max.x - t.width).max(content.min.x);
                     glyphs.clear();
                     let p = params(z + 0.7);
+                    self.gfx.lay_out_glyphs(tick_label(state, t), p, &mut glyphs);
                     self.gfx
-                        .lay_out_glyphs(tick_label(state, t), p.font, p.size, false, &mut glyphs);
-                    self.gfx.push_glyphs(&glyphs, vec2(left, y), p);
+                        .push_glyphs(&glyphs, vec2(left, y), p, crate::gfx::TextPart::All);
                 }
             } else {
                 let count = bar_count(state);
@@ -1499,14 +1500,15 @@ impl crate::ctx::Ctx {
                 for (c, name) in state.categories.iter().enumerate().take(count) {
                     glyphs.clear();
                     let p = params(z + 0.7);
-                    let size = self.gfx.lay_out_glyphs(name, p.font, p.size, false, &mut glyphs);
+                    let size = self.gfx.lay_out_glyphs(name, p, &mut glyphs);
                     let left = plot.min.x + (c as f32 + 0.5) * slot - size.x * 0.5;
                     // A name that would run into the last one shown is left out.
                     if left < right_of_last + 4.0 * scale {
                         continue;
                     }
                     right_of_last = left + size.x;
-                    self.gfx.push_glyphs(&glyphs, vec2(left, y), p);
+                    self.gfx
+                        .push_glyphs(&glyphs, vec2(left, y), p, crate::gfx::TextPart::All);
                 }
             }
         }
@@ -1525,9 +1527,10 @@ impl crate::ctx::Ctx {
                 size: theme.text_size * scale,
                 color: theme.text,
                 z: z + 2.8,
-                italic: false,
+                halo: false,
+                ..Default::default()
             };
-            let size = self.gfx.lay_out_glyphs(&state.tip, p.font, p.size, false, &mut glyphs);
+            let size = self.gfx.lay_out_glyphs(&state.tip, p, &mut glyphs);
             let pad = vec2(theme.spacing, theme.spacing * 0.5) * scale;
             let boxed = size + pad * 2.0;
             let anchor = at.unwrap_or(plot.center());
@@ -1543,7 +1546,7 @@ impl crate::ctx::Ctx {
             self.gfx.ui_fill_rounded(r, theme.accent, z + 2.6, radius);
             self.gfx
                 .ui_fill_rounded(r.expand(-scale), back, z + 2.7, (radius - scale).max(0.0));
-            self.gfx.push_glyphs(&glyphs, min + pad, p);
+            self.gfx.push_glyphs(&glyphs, min + pad, p, crate::gfx::TextPart::All);
         }
         self.ui_state.chart_glyphs = glyphs;
     }
