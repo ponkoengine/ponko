@@ -286,7 +286,7 @@ fn a_paused_game_reports_its_capabilities_before_any_tick() {
         .iter()
         .find(|r| r["name"] == "Counter")
         .unwrap();
-    assert_eq!(counter["schema"]["status"], "opaque");
+    assert_eq!(counter["schema"]["status"], "described");
     assert_eq!(c.call("info", json!({})).unwrap()["tick"], 0, "asking ran nothing");
     c.call("game.quit", json!({})).unwrap();
     game.join().unwrap();
@@ -376,7 +376,7 @@ fn reflected_resources_are_read_and_written_over_tcp() {
     assert_eq!(world.resource::<Weather>().0, "rain");
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Ping {
     tick: u64,
 }
@@ -412,7 +412,8 @@ fn subscribers_get_reflected_events_with_their_ticks() {
 
     assert!(c.call("events.take", json!({})).unwrap_err().contains("subscribe"));
     let list = c.call("events.list", json!({})).unwrap();
-    assert_eq!(list, json!([{ "name": "Ping", "kept": 0 }]));
+    assert_eq!((&list[0]["name"], &list[0]["kept"]), (&json!("Ping"), &json!(0)));
+    assert_eq!(list[0]["schema"]["required"], json!(["tick"]));
 
     // A misspelled type is named in the reply, with the game's types.
     let typo = c.call("events.subscribe", json!({ "types": ["Pong"] })).unwrap();

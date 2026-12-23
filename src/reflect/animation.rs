@@ -2,17 +2,15 @@
 //! image by file name, like a sprite's, and the frame size), which frames
 //! it plays and how far it got, so prefabs, scenes and saves hold it.
 
-use std::sync::Arc;
-
 use glam::Vec2;
 use ponko_ecs::World;
+use ponko_macros::Describe;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::floats::{from_json, read_json, to_json};
 use super::hash::{self, Words};
-use super::{Reflected, Registry, SchemaSource, TextureNames, remove};
-use crate::schema::ValueSchema;
+use super::{ByFile, Registry, TextureNames, add_by_file};
 use crate::sheet::{Animation, SpriteSheet};
 use crate::texture::Texture;
 
@@ -23,22 +21,38 @@ pub(crate) const NAME: &str = "Animation";
 /// `fps`; the rest has defaults: the sheet's grid (`columns`, `len`) from the
 /// image's size, the frames from `first` to the end of the sheet, looping,
 /// from the start. Saves write every field.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Describe, Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct AnimationJson {
+    /// The image with the frames in a grid.
+    #[field(asset = "image")]
     texture: String,
+    /// How big one frame is.
+    #[field(range = 1.0.., unit = "px")]
     frame_size: Vec2,
+    /// Frames in a row; worked out from the image if left out.
+    #[field(range = 1.0..)]
     #[serde(default)]
     columns: Option<u32>,
+    /// Frames in the whole image; worked out from it if left out.
+    #[field(range = 1.0..)]
     #[serde(default)]
     len: Option<u32>,
+    /// The first frame to play, counted from 0.
     #[serde(default)]
     first: Option<u32>,
+    /// How many to play, from the first; all of them if left out.
+    #[field(range = 1.0..)]
     #[serde(default)]
     frames: Option<u32>,
+    /// How fast it plays.
+    #[field(range = 0.0..=60.0, unit = "frames/s")]
     fps: f32,
+    /// Start over at the end, instead of stopping on the last frame.
     #[serde(default)]
     looping: Option<bool>,
+    /// How far it has played.
+    #[field(unit = "s")]
     #[serde(default)]
     time: Option<f32>,
 }
@@ -126,22 +140,6 @@ fn check(value: &Value) -> Result<(), String> {
     read_json::<AnimationJson>(value)?.check()
 }
 
-/// The animation's JSON shape.
-pub(super) fn schema() -> ValueSchema {
-    let optional = |s| ValueSchema::optional(s);
-    ValueSchema::strict_object([
-        ("texture", ValueSchema::String),
-        ("frame_size", ValueSchema::Vec2),
-        ("columns", optional(ValueSchema::Unsigned)),
-        ("len", optional(ValueSchema::Unsigned)),
-        ("first", optional(ValueSchema::Unsigned)),
-        ("frames", optional(ValueSchema::Unsigned)),
-        ("fps", ValueSchema::Number),
-        ("looping", optional(ValueSchema::Bool)),
-        ("time", optional(ValueSchema::Number)),
-    ])
-}
-
 /// What an animation plays, without how far it is: frames advance that.
 fn hash_words(a: &Animation, h: &mut Words) {
     h.value(&(
@@ -170,43 +168,20 @@ pub(crate) fn reflect_animation(world: &mut World) {
     if world.get_resource::<TextureNames>().is_none() {
         world.insert_resource(TextureNames::default());
     }
-    if world.get_resource::<Registry>().is_none() {
-        world.insert_resource(Registry::default());
-    }
-    let reg = world.resource_mut::<Registry>();
-    if reg.by_name.contains_key(NAME) {
-        return;
-    }
-    reg.schemas.insert(NAME.into(), (schema(), SchemaSource::Described));
-    reg.hashers
+    let mut how = ByFile::<_, AnimationJson>::new(animation_json, animation_from_json);
+    how.check = check;
+    add_by_file(world, NAME, &how);
+    world
+        .resource_mut::<Registry>()
+        .hashers
         .insert(NAME.into(), hash::of_played::<Animation>(hash_words));
-    reg.by_name.insert(NAME.into(), reg.list.len());
-    reg.list.push(Reflected {
-        name: NAME.into(),
-        type_name: std::any::type_name::<Animation>().into(),
-        get: Arc::new(|w: &World, e| w.get::<Animation>(e).and_then(|a| animation_json(w, a))),
-        set: Arc::new(|w: &mut World, e, v| {
-            let animation = animation_from_json(w, v)?;
-            w.insert(e, animation);
-            Ok(())
-        }),
-        spawn: Arc::new(|w: &mut World, v| {
-            let animation = animation_from_json(w, v)?;
-            Ok(w.spawn((animation,)))
-        }),
-        spawn_at: Arc::new(|w: &mut World, e, v| {
-            let animation = animation_from_json(w, v)?;
-            Ok(w.spawn_at(e, (animation,)))
-        }),
-        check: Arc::new(check),
-        remove: Arc::new(remove::<Animation>),
-    });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::reflect::WorldReflect;
+    use crate::reflect::shape::shape_of;
     use serde_json::json;
 
     /// A world with `strip.png`, 64 x 32: 4 x 2 frames of 16 x 16.
@@ -285,6 +260,6 @@ mod tests {
     fn the_schema_matches_the_json() {
         let (mut world, texture) = world();
         let e = world.spawn((Animation::new(SpriteSheet::new(texture, 16, 16), 0..4, 6.0),));
-        super::super::builtin_schemas::tests::validate(&schema(), &world.get_json(e, NAME).unwrap());
+        super::super::asset_shapes::tests::validate(&shape_of::<AnimationJson>(), &world.get_json(e, NAME).unwrap());
     }
 }
