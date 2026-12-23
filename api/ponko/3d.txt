@@ -7298,6 +7298,7 @@ pub fn ponko::net::Replication::interpolated<T: ponko::net::Replicate + ponko_ec
 pub fn ponko::net::Replication::interpolated_with<T: ponko::net::Replicate + ponko_ecs::bundle::Component + ponko::net::Interpolate>(self, ponko::net::SnapshotConfig) -> Self
 pub fn ponko::net::Replication::is_active(&self) -> bool
 pub fn ponko::net::Replication::is_joined(&self) -> bool
+pub fn ponko::net::Replication::max_client_hz(self, f64) -> Self
 pub fn ponko::net::Replication::me(&self) -> core::option::Option<ponko::net::PeerId>
 pub fn ponko::net::Replication::new() -> Self
 pub fn ponko::net::Replication::peer_stats(&self, ponko::net::PeerId) -> core::option::Option<ponko::net::PeerStats>

@@ -556,6 +556,9 @@ struct Inner {
     inputs: Option<Box<dyn InputStream>>,
     events: Vec<EventType>,
     budget: u32,
+    /// The fastest client the server takes, in ticks a second (`None`: 60,
+    /// or the server's rate if that is higher).
+    max_client_hz: Option<f64>,
     interest: Option<InterestConfig>,
     position: PositionFn,
     hash: u64,
@@ -566,6 +569,8 @@ struct Inner {
     inbox: Vec<(u16, PeerId, u64, Vec<u8>)>,
     hz: f64,
     tick: u64,
+    /// Server: how far it is, for the inputs its clients may send.
+    time: inputs::ServerTime,
     /// Client: this game's clock, in seconds of ticks.
     local_time: f64,
     peers: Vec<PeerId>,
@@ -605,6 +610,7 @@ impl Inner {
             inputs: None,
             events: Vec::new(),
             budget: DEFAULT_BUDGET,
+            max_client_hz: None,
             interest: None,
             position: Arc::new(default_position),
             hash: 0,
@@ -615,6 +621,7 @@ impl Inner {
             inbox: Vec::new(),
             hz: 60.0,
             tick: 0,
+            time: inputs::ServerTime::default(),
             local_time: 0.0,
             peers: Vec::new(),
             message: Vec::new(),
@@ -669,7 +676,8 @@ impl Inner {
     fn schema_hash(&self) -> u64 {
         let mut h = Fnv::new();
         // 2: events in MessagePack (1 sent JSON).
-        h.str("ponko-replication-2");
+        // 3: `READY` says the client's tick rate.
+        h.str("ponko-replication-3");
         for kind in &self.kinds {
             h.str(&kind.name);
             for spec in &kind.specs {
@@ -736,7 +744,9 @@ impl Inner {
     // Server.
 
     fn server_begin(&mut self, endpoint: Option<&mut NetMessages>, events: &mut Events) {
+        self.time.ticks += 1.0 / self.hz.max(1.0);
         if let Some(m) = endpoint {
+            self.time.clock = m.clock().as_secs_f64();
             // Who is connected: new peers get a hello, gone ones are forgotten.
             self.peers.clear();
             self.peers.extend(m.peer_ids());
@@ -787,19 +797,32 @@ impl Inner {
         };
         match kind {
             wire::READY => {
-                let theirs = rest
-                    .get(..8)
-                    .map(|b| u64::from_le_bytes(b.try_into().unwrap_or([0; 8])));
-                if theirs == Some(self.hash) {
-                    conn.ready = true;
-                } else {
-                    conn.rejected = true;
-                    let mut reply = vec![wire::REJECT];
-                    reply.extend_from_slice(
-                        b"the server replicates different components, inputs or events (a different build?)",
-                    );
-                    let _ = m.send_internal(peer, true, &reply);
+                if conn.ready {
+                    return;
                 }
+                let word = |at: usize| rest.get(at..at + 8).and_then(|b| b.try_into().ok());
+                let theirs = word(0).map(u64::from_le_bytes);
+                let hz = word(8).map_or(f64::NAN, f64::from_le_bytes);
+                let most = self.max_client_hz.unwrap_or(self.hz.max(60.0));
+                let refused = if theirs != Some(self.hash) {
+                    "the server replicates different components, inputs or events (a different build?)".to_string()
+                } else if !(1.0..=most).contains(&hz) {
+                    format!(
+                        "this game runs {hz} ticks a second; the server, at {}, takes clients at 1 to {most} \
+                         (Replication::max_client_hz)",
+                        self.hz
+                    )
+                } else {
+                    conn.ready = true;
+                    if let Some(inputs) = &mut self.inputs {
+                        inputs.joined(peer, hz, self.time);
+                    }
+                    return;
+                };
+                conn.rejected = true;
+                let mut reply = vec![wire::REJECT];
+                reply.extend_from_slice(refused.as_bytes());
+                let _ = m.send_internal(peer, true, &reply);
             }
             wire::EVENT if conn.ready => {
                 if let Some((index, tick, payload)) = read_event(rest)
@@ -815,7 +838,7 @@ impl Inner {
     fn server_end(&mut self, endpoint: Option<&mut NetMessages>, world: &mut World) {
         self.server.refresh(world);
         if let Some(inputs) = &mut self.inputs {
-            inputs.server_tick(world, self.server.owned());
+            inputs.server_tick(world, self.server.owned(), self.time, self.hz.max(1.0));
         }
         let Some(m) = endpoint else {
             // Offline: only the host's own deliveries.
@@ -915,6 +938,7 @@ impl Inner {
                 self.message.clear();
                 self.message.push(wire::READY);
                 self.message.extend_from_slice(&self.hash.to_le_bytes());
+                self.message.extend_from_slice(&self.hz.to_le_bytes());
                 let _ = m.send_internal(PeerId::HOST, true, &self.message);
                 if hash == self.hash {
                     self.client.joined = true;
@@ -1309,6 +1333,34 @@ impl Replication {
     #[must_use]
     pub fn budget(mut self, bytes_per_second: u32) -> Self {
         self.declare().budget = bytes_per_second;
+        self
+    }
+
+    /// The fastest client the server takes, in ticks a second
+    /// ([`Game::fixed_hz`](crate::game::Game::fixed_hz)). A client may run
+    /// at another rate than the server: it says its own when it joins, and
+    /// the server applies that many of its inputs a second, and no more. One
+    /// that runs faster than this is refused with an
+    /// [`error`](Self::error) that names both rates.
+    ///
+    /// By default 60, or the server's own rate if that is higher. A
+    /// predicted step moves by one input, so a client with more ticks moves
+    /// further: if your game runs slower than 60, give its rate here.
+    ///
+    /// # Panics
+    /// If `hz` isn't a number of at least 1.
+    ///
+    /// ```
+    /// // A 20 Hz server for a game that runs at 30.
+    /// let replication = ponko::net::Replication::new().max_client_hz(30.0);
+    /// ```
+    #[must_use]
+    pub fn max_client_hz(mut self, hz: f64) -> Self {
+        assert!(
+            hz.is_finite() && hz >= 1.0,
+            "Replication::max_client_hz: {hz} isn't a tick rate; give a number of at least 1"
+        );
+        self.declare().max_client_hz = Some(hz);
         self
     }
 
