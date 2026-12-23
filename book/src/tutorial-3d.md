@@ -142,9 +142,11 @@ Then the walker:
   of any wall between them ([Camera rigs](3d.md#camera-rigs)). There is no
   camera system.
 - `control` is a frame system: it turns the rig by the `turn` axis, walks
-  the way the camera faces on the ground (the rig's `flat_forward` and
-  `flat_right`), and jumps only from the ground. The physics owns the
-  position; the rotation is ours to set.
+  relative to the camera (the rig's `walk_direction` makes the way on the
+  ground from the stick), and jumps only from the ground. The physics owns
+  the position; the rotation is ours to set, and `turn_towards` turns the
+  walker's front to where it walks, a little each frame
+  ([Which way is forward](3d.md#which-way-is-forward)).
 
 Add `.plugin(Walker)`. Walk up the ramp onto the platform and up the stairs;
 the walls and the pillar stop you.

@@ -31,7 +31,7 @@ A ray from the camera through the pointer, cast into the 3D physics world: the f
 
 ## Walk with a third-person camera
 
-Walk relative to the camera, which follows from behind and comes in front of walls. `flat_forward` and `flat_right` are the camera's directions with the tilt taken out.
+Walk relative to the camera, which follows from behind and comes in front of walls. `walk_direction` turns the stick into a way along the ground, and `turn_towards` turns the model's front there. See [Which way is forward](../3d.md#which-way-is-forward).
 
 <div class="lang-pair">
 <div>

@@ -64,7 +64,7 @@ if bpy is not None:
                 return {"CANCELLED"}
             prop = sch.properties[self.key]
             if self.key not in obj.keys():
-                obj[self.key] = prop.default()
+                obj[self.key] = prop.default(project.first_clip(obj))
                 obj.id_properties_ui(self.key).update(description=prop.description[:200])
             return {"FINISHED"}
 

@@ -1019,6 +1019,17 @@ inline attached3d attach3d_to(entity to, transform3d offset = ponko_transform3d_
 inline transform3d looking_at(const transform3d& t, vec3 target) { return ponko_transform3d_looking_at(t, target); }
 /// The direction `t` faces: its -Z axis.
 inline vec3 forward(const transform3d& t) { return ponko_transform3d_forward(t); }
+/// The way a glTF model at `t` looks: its +Z axis.
+inline vec3 model_forward(const transform3d& t) { return ponko_transform3d_model_forward(t); }
+/// Turns a character's front (+Z) to `target`, at once and upright.
+inline void face(transform3d& t, vec3 target) { t = ponko_transform3d_face(t, target); }
+/// Turns a character's front (+Z) towards `direction` by at most `max_radians`, the shorter way round and
+/// upright. Call it every tick with the way it walks and `speed * dt`; a zero direction leaves it as it is.
+inline void turn_towards(transform3d& t, vec3 direction, float max_radians) {
+    t = ponko_transform3d_turn_towards(t, direction, max_radians);
+}
+/// The distance between two places on the ground: without the height.
+inline float flat_distance(vec3 a, vec3 b) { return std::hypot(a.x - b.x, a.z - b.z); }
 /// 3D physics bodies (game::physics3d), like the 2D ones.
 ///@{
 inline rigid_body3d dynamic_body3d() { return ponko_rigid_body3d(PONKO_BODY_DYNAMIC); }
@@ -11285,6 +11296,11 @@ public:
     playing play_sound(sound s) { playing p{}; detail::check(ponko_ctx_play_sound(raw_, s, nullptr, &p)); return p; }
     /// Plays `s` with `params`. Silent in headless runs.
     playing play_sound(sound s, const sound_params& params) { playing p{}; detail::check(ponko_ctx_play_sound(raw_, s, &params, &p)); return p; }
+    /// Plays `s` from `start` seconds into it, heard from `pan` (-1 left, 1 right), on bus `b` (sfx unless
+    /// given). Rust `SoundParams::with_start` and `with_pan`.
+    playing play_sound_from(sound s, float start, float pan = 0, const sound_params& params = sound_defaults(), PonkoAudioBus b = {}) {
+        playing p{}; detail::check(ponko_ctx_play_sound_from(raw_, s, &params, b, start, pan, &p)); return p;
+    }
     /// Stops a playback; stopping one that already ended does nothing.
     void stop_sound(playing p) { detail::check(ponko_ctx_stop_sound(raw_, p)); }
     /// A long sound (music) streamed from disk as it plays.
@@ -11464,6 +11480,22 @@ public:
     void set_sound_speed(playing p, float speed, float seconds = 0) {
         detail::check(ponko_ctx_set_sound_speed(raw_, p, speed, seconds));
     }
+    /// Moves playback `p` between the speakers, -1 left to 1 right, over `seconds` (Rust `Audio::set_pan`).
+    void set_sound_pan(playing p, float pan, float seconds = 0) {
+        detail::check(ponko_ctx_set_sound_pan(raw_, p, pan, seconds));
+    }
+    /// Moves playback `p` to `seconds` into its sound, with a short crossfade (Rust `Audio::seek`).
+    void seek_sound(playing p, float seconds) { detail::check(ponko_ctx_seek_sound(raw_, p, seconds)); }
+    /// How far into its sound playback `p` is, in seconds; std::nullopt once it ended (Rust `Audio::position`).
+    std::optional<float> sound_position(playing p) {
+        float s = 0; bool on = false; detail::check(ponko_ctx_sound_position(raw_, p, &s, &on));
+        return on ? std::optional<float>(s) : std::nullopt;
+    }
+    /// How much a positional sound comes from its place: 1 fully, 0 like a plain sound (Rust
+    /// `Audio::set_spatial_blend`).
+    void set_sound_spatial_blend(playing p, float blend) {
+        detail::check(ponko_ctx_set_sound_spatial_blend(raw_, p, blend));
+    }
     /// Fades playback `p` out over `seconds`, then stops it.
     void fade_out_sound(playing p, float seconds) { detail::check(ponko_ctx_fade_out_sound(raw_, p, seconds)); }
     /// How important playback `p` is against the voice limits: 0-255, higher first, 128 unless set.
@@ -11496,6 +11528,10 @@ public:
     std::pair<float, std::optional<float>> sound_loop(sound s) {
         float start = 0, end = -1; detail::check(ponko_ctx_sound_loop(raw_, s, &start, &end));
         return {start, end < 0 ? std::nullopt : std::optional<float>(end)};
+    }
+    /// set_sound_spatial_blend for `e`'s positional sound, at any time (Rust `source.settings.spatial_blend`).
+    void set_audio_source3d_spatial_blend(entity e, float blend) {
+        detail::check(ponko_ctx_set_audio_source3d_spatial_blend(raw_, e, blend));
     }
     /// The priority `e`'s positional sound starts at; set it right after set_audio_source3d.
     void set_audio_source3d_priority(entity e, std::uint8_t priority) {
@@ -12588,6 +12624,9 @@ struct orbit_camera : PonkoOrbitCamera {
     void mouse_controls(ctx& c) { detail::check(ponko_orbit_camera_mouse_controls(this, c.raw())); }
     /// Eases toward the goal and places the 3D camera.
     void update(ctx& c, float dt) { detail::check(ponko_orbit_camera_update(this, c.raw(), dt)); }
+    /// Where a stick or the keys (`action_axis2` of a move2d action, y down) want to walk, along the ground,
+    /// relative to the view. At most 1 long: multiply by the speed.
+    vec3 walk_direction(vec2 axis) const { return ponko_walk_direction(yaw, axis); }
     /// Keeps a copy of this rig in the world for the engine to update every frame toward the entity
     /// marked with ctx::set_camera_target (Rust: the rig as a resource), replacing the one kept before.
     void keep(ctx& c) const { detail::check(ponko_ctx_set_orbit_camera_rig(c.raw(), this)); }
@@ -12616,6 +12655,9 @@ struct first_person_camera : PonkoFirstPersonCamera {
     void update(ctx& c, vec3 eye, float dt) { detail::check(ponko_first_person_camera_update(this, c.raw(), eye, dt)); }
     /// Level forward, for walking.
     vec3 flat_forward() const { vec3 v{}; detail::check(ponko_first_person_camera_flat_forward(this, &v)); return v; }
+    /// Where a stick or the keys (`action_axis2` of a move2d action, y down) want to walk, along the ground,
+    /// relative to the view. At most 1 long: multiply by the speed.
+    vec3 walk_direction(vec2 axis) const { return ponko_walk_direction(yaw, axis); }
     /// Level right, for strafing.
     vec3 flat_right() const { vec3 v{}; detail::check(ponko_first_person_camera_flat_right(this, &v)); return v; }
     /// Keeps a copy of this rig in the world for the engine to update every frame toward the entity
@@ -12651,6 +12693,9 @@ struct third_person_camera : PonkoThirdPersonCamera {
     }
     /// Level forward (the way the camera faces), for moving the character.
     vec3 flat_forward() const { vec3 v{}; detail::check(ponko_third_person_camera_flat_forward(this, &v)); return v; }
+    /// Where a stick or the keys (`action_axis2` of a move2d action, y down) want to walk, along the ground,
+    /// relative to the view. At most 1 long: multiply by the speed.
+    vec3 walk_direction(vec2 axis) const { return ponko_walk_direction(yaw, axis); }
     /// Level right, for strafing.
     vec3 flat_right() const { vec3 v{}; detail::check(ponko_third_person_camera_flat_right(this, &v)); return v; }
     /// Keeps a copy of this rig in the world for the engine to update every frame toward the entity
@@ -13425,6 +13470,33 @@ inline std::optional<entity> gltf_node(ctx& c, entity root, const char* path) {
 /// Every custom property of the node `e` was spawned from, as a JSON object.
 inline std::string gltf_node_extras(ctx& c, entity e) {
     return detail::read_text([&](char* b, std::size_t n, std::size_t* len) { return ponko_gltf_node_extras(ponko_ctx_world(c.raw()), e, b, n, len); });
+}
+/// How gltf_play plays a clip: over and over; once, staying at its end; or
+/// once back to its start from where it is.
+enum class gltf_how : std::uint32_t {
+    loop = PONKO_GLTF_PLAY_LOOP,
+    once = PONKO_GLTF_PLAY_ONCE,
+    once_backwards = PONKO_GLTF_PLAY_ONCE_BACKWARDS,
+};
+/// Plays the file's clip `clip` on node `e` and everything below it that the
+/// clip has keys for (on the scene's root: on every node). Asking again for
+/// what it does already changes nothing. False if no such clip moves it.
+inline bool gltf_play(ctx& c, entity e, const char* clip, gltf_how how = gltf_how::loop, float speed = 1) {
+    const PonkoStatus s = ponko_gltf_play(ponko_ctx_world(c.raw()), e, clip, std::uint32_t(how), speed);
+    if (s == PONKO_NOT_FOUND) return false;
+    detail::check(s);
+    return true;
+}
+/// Stops what plays on node `e`, where it is; false if no clip moves it.
+inline bool gltf_stop(ctx& c, entity e) { return gltf_play(c, e, nullptr); }
+/// What plays on node `e`: its time, length and speed, and whether it runs or
+/// has finished. Empty if no clip moves it.
+inline std::optional<PonkoGltfClip> gltf_clip(ctx& c, entity e) {
+    PonkoGltfClip clip{};
+    const PonkoStatus s = ponko_gltf_clip(ponko_ctx_world(c.raw()), e, &clip);
+    if (s == PONKO_NOT_FOUND) return std::nullopt;
+    detail::check(s);
+    return clip;
 }
 /// The name of the spawn point `e` (a node with ponko:spawn); throws if it is not one.
 inline std::string spawn_point_name(ctx& c, entity e) {
