@@ -11,10 +11,10 @@ use eframe::egui;
 use egui_wgpu::wgpu;
 use ponko::anim::Skeleton;
 use ponko::assets::{AssetGroup, AssetSource, GroupId, GroupState};
+use ponko::debug::DebugView;
 use ponko::embed::{self, Embedded};
 use ponko::prelude::*;
 use ponko::render::Lighting;
-use ponko::debug::DebugView;
 use ponko::{d2, d3};
 use serde_json::{Value, json};
 
@@ -289,7 +289,10 @@ impl Stage {
             let shape = if self.missing.contains_key(&id) {
                 self.shape("shape:cube")
             } else {
-                model.get("mesh").and_then(Value::as_str).and_then(|mesh| self.shape(mesh))
+                model
+                    .get("mesh")
+                    .and_then(Value::as_str)
+                    .and_then(|mesh| self.shape(mesh))
             };
             spot.body = shape.map(|shape| Body::new(*at, shape));
         }
@@ -494,7 +497,12 @@ impl Stage {
     /// What it is still busy with, in words for whoever waits in vain.
     pub fn busy_with(&self) -> Option<String> {
         let running = |l: &Loading| matches!(l, Loading::Running(_));
-        let mut what: Vec<String> = self.loading.iter().filter(|(_, l)| running(l)).map(|((_, n), _)| n.clone()).collect();
+        let mut what: Vec<String> = self
+            .loading
+            .iter()
+            .filter(|(_, l)| running(l))
+            .map(|((_, n), _)| n.clone())
+            .collect();
         if self.reading > 0 {
             what.push(format!("the outlines of {} images", self.reading));
         }
@@ -548,7 +556,11 @@ impl Stage {
         ctx.gfx.set_ambient_light2d(ambient);
         let usual = Lighting::default();
         let lighting = &mut ctx.scene3d.lighting;
-        lighting.sun_intensity = if options.sun && !unlit { usual.sun_intensity } else { 0.0 };
+        lighting.sun_intensity = if options.sun && !unlit {
+            usual.sun_intensity
+        } else {
+            0.0
+        };
         lighting.ambient_intensity = if unlit { 1.6 } else { usual.ambient_intensity };
         let mut lights: Vec<Entity> = Vec::new();
         lights.extend(ctx.world.query::<(Entity, &d3::PointLight)>().iter().map(|(e, _)| e));

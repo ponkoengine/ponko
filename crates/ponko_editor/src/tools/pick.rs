@@ -1,8 +1,6 @@
 //! What is under the pointer or inside a rectangle, as it is drawn: the
 //! triangles of models, and the pixels of images that can be seen.
 
-use std::collections::HashSet;
-
 use ponko::prelude::*;
 
 use super::View;
@@ -104,15 +102,6 @@ pub fn surface(view: &View, at: Vec2, skip: impl Fn(Id) -> bool) -> Option<(Vec3
     best.map(|hit| (ray.at(hit.distance), hit.normal))
 }
 
-/// `ids` with the parts of prefabs standing for the whole, each once.
-pub fn wholes(view: &mut View, ids: impl IntoIterator<Item = Id>) -> Vec<Id> {
-    let mut seen = HashSet::new();
-    ids.into_iter()
-        .map(|id| view.prefabs.whole(view.doc, id, *view.inside))
-        .filter(|&id| seen.insert(id))
-        .collect()
-}
-
 /// The entities in the rectangle from `a` to `b` of the view: those that
 /// are all in it, or with `touching` those with an edge in it, too. What
 /// lies under all of it, as a ground does, isn't meant.
@@ -195,7 +184,12 @@ mod tests {
         assert!(crosses(rect, vec2(12.0, 12.0), vec2(13.0, 18.0)), "inside");
         assert!(!crosses(rect, vec2(0.0, 15.0), vec2(9.0, 15.0)), "ends before it");
         assert!(!crosses(rect, vec2(0.0, 25.0), vec2(25.0, 50.0)), "passes a corner");
-        let ground = [vec2(-90.0, -90.0), vec2(90.0, -90.0), vec2(90.0, 90.0), vec2(-90.0, 90.0)];
+        let ground = [
+            vec2(-90.0, -90.0),
+            vec2(90.0, -90.0),
+            vec2(90.0, 90.0),
+            vec2(-90.0, 90.0),
+        ];
         let touched = (0..4).any(|i| crosses(rect, ground[i], ground[(i + 1) % 4]));
         assert!(!touched, "it lies under all of it");
     }

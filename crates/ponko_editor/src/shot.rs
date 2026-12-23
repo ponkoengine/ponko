@@ -285,7 +285,9 @@ impl Studio {
         const FRAMES: usize = 120;
         self.settle()?;
         let (what, with) = what.split_once(':').unwrap_or((what, ""));
-        let line = with.split_once('>').map(|(a, b)| Ok::<_, String>((point(a)?, point(b)?)));
+        let line = with
+            .split_once('>')
+            .map(|(a, b)| Ok::<_, String>((point(a)?, point(b)?)));
         let line = line.transpose()?;
         let start = self.pointer;
         if let Some((from, _)) = line {

@@ -126,7 +126,11 @@ pub fn quad(sprite: &Value, at: &d2::Transform, region: [Vec2; 2]) -> Quad {
         corners: corners.map(|c| at.position + turn.rotate((c - pivot) * size * at.scale)),
         z: sprite.get("z").and_then(Value::as_f64).unwrap_or(0.0) as f32,
         region,
-        image: sprite.get("texture").and_then(Value::as_str).unwrap_or_default().to_string(),
+        image: sprite
+            .get("texture")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
         picture: None,
     }
 }

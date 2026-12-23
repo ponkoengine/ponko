@@ -307,7 +307,12 @@ impl Picture {
             }
         }
         // Specks say nothing beside a large outline.
-        let length = |l: &Vec<Vec2>| l.iter().zip(l.iter().cycle().skip(1)).map(|(a, b)| a.distance(*b)).sum::<f32>();
+        let length = |l: &Vec<Vec2>| {
+            l.iter()
+                .zip(l.iter().cycle().skip(1))
+                .map(|(a, b)| a.distance(*b))
+                .sum::<f32>()
+        };
         loops.sort_by(|a, b| length(b).total_cmp(&length(a)));
         let longest = loops.first().map_or(0.0, length);
         loops.retain(|l| l.len() >= 3 && length(l) >= longest * 0.04);

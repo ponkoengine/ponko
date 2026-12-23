@@ -1,6 +1,6 @@
-//! Click to select, click again for what is behind, double click to go into
-//! a prefab, drag to select what is in a rectangle. This tool never moves
-//! anything. The other basic tools pass on to it what they don't use.
+//! Click to select, click again for what is behind, drag to select what is
+//! in a rectangle. This tool never moves anything. The other basic tools
+//! pass on to it what they don't use.
 
 use eframe::egui::{CornerRadius, Key, PointerButton, Rect, Shape, Stroke, StrokeKind};
 use ponko::prelude::*;
@@ -48,12 +48,7 @@ impl Tool for Select {
     fn ui(&mut self, view: &mut View) {
         let how = how(view);
         let pointer = view.pointer();
-        if view.response.double_clicked_by(PointerButton::Primary)
-            && let Some(at) = pointer
-            && enter(view, at)
-        {
-            self.last = None;
-        } else if view.response.clicked_by(PointerButton::Primary)
+        if view.response.clicked_by(PointerButton::Primary)
             && let Some(at) = pointer
         {
             self.click(view, at, how);
@@ -68,7 +63,6 @@ impl Tool for Select {
             draw(view, from, now, touching, how);
             if view.response.drag_stopped() {
                 let found = pick::in_rect(view, from, now, touching);
-                let found = pick::wholes(view, found);
                 match how {
                     How::Instead => view.selection.set(found),
                     How::Add => view.selection.add(found),
@@ -84,10 +78,9 @@ impl Tool for Select {
             }
         }
         let resting = view.response.contains_pointer() && !view.ui.input(|i| i.pointer.any_down());
-        *view.hover = pointer.filter(|_| resting).and_then(|at| {
-            let first = *pick::under(view, at).first()?;
-            Some(view.prefabs.whole(view.doc, first, *view.inside))
-        });
+        *view.hover = pointer
+            .filter(|_| resting)
+            .and_then(|at| pick::under(view, at).first().copied());
     }
 
     fn is_busy(&self) -> bool {
@@ -97,21 +90,6 @@ impl Tool for Select {
     fn cancel(&mut self, _view: &mut View) {
         self.from = None;
     }
-}
-
-/// Goes into the prefab under `at`, to the part there.
-fn enter(view: &mut View, at: Vec2) -> bool {
-    let Some(&part) = pick::under(view, at).first() else {
-        return false;
-    };
-    let whole = view.prefabs.whole(view.doc, part, *view.inside);
-    if whole == part {
-        return false;
-    }
-    *view.inside = Some(whole);
-    let part = view.prefabs.whole(view.doc, part, *view.inside);
-    view.selection.set([part]);
-    true
 }
 
 impl Select {
@@ -127,13 +105,7 @@ impl Select {
             }
             return;
         }
-        let mut under = pick::under(view, at);
-        if let (Some(prefab), Some(&first)) = (*view.inside, under.first())
-            && !view.prefabs.is_in(view.doc, first, prefab)
-        {
-            *view.inside = None;
-        }
-        under = pick::wholes(view, under);
+        let under = pick::under(view, at);
         let now = view.selection.primary();
         let next = under.iter().position(|id| Some(*id) == now).filter(|_| again);
         let hit = next

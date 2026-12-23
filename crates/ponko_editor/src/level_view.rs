@@ -5,8 +5,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use eframe::egui::{
-    self, Align2, Color32, CursorIcon, Event, Key, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Rect, Response, RichText,
-    Sense, Stroke, StrokeKind, Ui,
+    self, Align2, Color32, CursorIcon, Event, Key, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Rect,
+    Response, RichText, Sense, Stroke, StrokeKind, Ui,
 };
 use ponko::prelude::*;
 
@@ -169,8 +169,6 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         selection,
         stage,
         locked,
-        inside,
-        prefabs,
         hover,
         caught,
         ..
@@ -183,8 +181,6 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         selection,
         stage: stage?,
         locked,
-        inside,
-        prefabs,
         hover,
         caught,
         camera,
@@ -248,8 +244,6 @@ fn use_tool(view: &mut View, editor: &mut Editor, flying: bool, active: bool) {
         let basic = tools::all().iter().any(|d| d.id == editor.tool && d.basic);
         if !basic {
             editor.tool = "select";
-        } else if let Some(prefab) = view.inside.take() {
-            view.selection.set([prefab]);
         } else {
             view.selection.clear();
         }
@@ -267,7 +261,6 @@ fn under_right_click(view: &mut View) -> Option<Vec<Id>> {
         return Some(pick::under_that(view, at, |_| true));
     }
     let under = pick::under(view, at);
-    let under = pick::wholes(view, under);
     if let Some(&first) = under.first()
         && !under.iter().any(|&id| view.selection.contains(id))
     {
@@ -291,7 +284,13 @@ fn padlock(view: &mut View) {
     let painter = view.painter();
     painter.circle_filled(at, 13.0, t.raised.gamma_multiply(fade));
     let font = theme::regular(size::ICON);
-    painter.text(at, Align2::CENTER_CENTER, icons::LOCK, font, t.warn.gamma_multiply(fade));
+    painter.text(
+        at,
+        Align2::CENTER_CENTER,
+        icons::LOCK,
+        font,
+        t.warn.gamma_multiply(fade),
+    );
     view.ui.ctx().request_repaint();
 }
 
@@ -408,7 +407,12 @@ fn missing(view: &View) {
             })
         };
         if let Some(at) = at.and_then(|at| view.project(at)) {
-            marks::name(view, at + vec2(0.0, 4.0), &format!("{name} is missing"), view.theme.error);
+            marks::name(
+                view,
+                at + vec2(0.0, 4.0),
+                &format!("{name} is missing"),
+                view.theme.error,
+            );
         }
     }
 }
@@ -595,10 +599,11 @@ mod tests {
                 ..Default::default()
             };
             let (camera, flying) = (&mut self.camera, &mut self.flying);
-            let _ = self.ctx.run_ui(input, |ui| {
-                let response = ui.interact(whole, egui::Id::new("view"), Sense::click_and_drag());
+            let mut output = self.ctx.run_ui(input, |ui| {
+                let response = ui.interact(whole, egui::Id::unique("view"), Sense::click_and_drag());
                 *flying = steer(ui, &response, camera, whole);
             });
+            output.textures_delta.clear();
             self.camera
         }
 
@@ -638,7 +643,7 @@ mod tests {
             let modifiers = self.keys;
             self.does([Event::MouseWheel {
                 unit: MouseWheelUnit::Point,
-                delta: egui::vec2(0.0, by),
+                delta: egui::vec2(by / 2.0, by),
                 phase: TouchPhase::Move,
                 source,
                 modifiers,

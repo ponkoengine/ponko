@@ -210,11 +210,6 @@ fn questions(ui: &mut Ui, editor: &mut Editor, level: &mut Level, free: Rect) {
         {
             editor.toast(Weight::Error, format!("Can't restore it: {error}"));
         }
-    } else if let Some(prefab) = level.inside {
-        let text = format!("Inside {}", level.doc.label(prefab));
-        if notice(ui, free, icons::PACKAGE, t.accent, &text, &["Leave"]).is_some() {
-            level.leave_prefab();
-        }
     } else if level.doc.is_empty() {
         let at = free.center();
         let title = theme::medium(size::TITLE);

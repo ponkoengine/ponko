@@ -36,7 +36,6 @@ pub struct Mark {
 struct From {
     revision: u64,
     hidden: usize,
-    inside: Option<Id>,
     sounds: bool,
     kind: Kind,
 }
@@ -65,7 +64,6 @@ impl Marks {
         let from = From {
             revision: level.doc.revision(),
             hidden: level.hidden.len(),
-            inside: *level.inside,
             sounds: options.sounds,
             kind: camera.kind,
         };
@@ -104,15 +102,6 @@ fn wanted(level: &mut crate::level::Parts, kind: Kind, options: &Options) -> Vec
             "Transform3D"
         });
         if !there || picture(id) || level.hidden.contains(&id) {
-            continue;
-        }
-        // The parts of a prefab have theirs once one looks inside, and a
-        // prefab has none if its parts can be seen.
-        if level.prefabs.whole(doc, id, *level.inside) != id {
-            continue;
-        }
-        let parts = entity.get("PrefabParts").and_then(serde_json::Value::as_array);
-        if parts.is_some_and(|parts| parts.iter().filter_map(serde_json::Value::as_u64).any(picture)) {
             continue;
         }
         if !options.sounds && entities::icon(entity).0 == icons::SPEAKER_HIGH {

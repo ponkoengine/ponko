@@ -122,7 +122,6 @@ impl Transform {
         }
         let Some(at) = view.pressed_at() else { return false };
         let under = pick::under(view, at);
-        let under = pick::wholes(view, under);
         let Some(&first) = under.first() else { return false };
         if !under.iter().any(|&id| view.selection.contains(id)) {
             // A background fills the view: over it one draws a rectangle.

@@ -8,7 +8,6 @@ use ponko::prelude::*;
 
 use crate::document::{Document, Id};
 use crate::marks::Marks;
-use crate::prefabs::Prefabs;
 use crate::recovery::{self, Offer};
 use crate::settings::{self, LevelView};
 use crate::stage::{Gpu, Stage};
@@ -96,8 +95,6 @@ pub struct Parts<'l> {
     pub stage: Option<&'l mut Stage>,
     pub hidden: &'l HashSet<Id>,
     pub locked: &'l HashSet<Id>,
-    pub inside: &'l mut Option<Id>,
-    pub prefabs: &'l mut Prefabs,
     pub hover: &'l mut Option<Id>,
     pub caught: &'l mut Option<(Vec2, f64)>,
 }
@@ -128,9 +125,6 @@ pub struct Level {
     /// is part of the level: see [`LevelView`].
     pub hidden: HashSet<Id>,
     pub locked: HashSet<Id>,
-    /// The prefab whose parts can be selected.
-    pub inside: Option<Id>,
-    prefabs: Prefabs,
     pub marks: Marks,
     /// What the pointer is over.
     pub hover: Option<Id>,
@@ -187,8 +181,6 @@ impl Level {
             selection: Selection::default(),
             hidden: HashSet::new(),
             locked: HashSet::new(),
-            inside: None,
-            prefabs: Prefabs::default(),
             marks: Marks::default(),
             hover: None,
             listed: Vec::new(),
@@ -340,7 +332,6 @@ impl Level {
         }
         let doc = &mut self.doc;
         self.selection.keep(|id| doc.entity(id).is_some());
-        self.inside = self.inside.filter(|&id| doc.entity(id).is_some());
         let stage = self.stage.as_mut()?;
         stage.sync(doc, &self.hidden);
         Some(stage)
@@ -359,17 +350,8 @@ impl Level {
             stage: self.stage.as_mut(),
             hidden: &self.hidden,
             locked: &self.locked,
-            inside: &mut self.inside,
-            prefabs: &mut self.prefabs,
             hover: &mut self.hover,
             caught: &mut self.caught,
-        }
-    }
-
-    /// Goes back out of the prefab that was gone into.
-    pub fn leave_prefab(&mut self) {
-        if let Some(prefab) = self.inside.take() {
-            self.selection.set([prefab]);
         }
     }
 

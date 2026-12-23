@@ -144,7 +144,9 @@ impl Project {
             root,
             name,
             assets,
-            solid: manifest.lines().any(|l| l.trim_start().starts_with("ponko") && l.contains("\"3d\"")),
+            solid: manifest
+                .lines()
+                .any(|l| l.trim_start().starts_with("ponko") && l.contains("\"3d\"")),
             window,
             news,
             found: Vec::new(),

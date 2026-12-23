@@ -23,7 +23,6 @@ use crate::editor::Editor;
 use crate::level::Selection;
 use crate::marks::Mark;
 use crate::options::Options;
-use crate::prefabs::Prefabs;
 use crate::stage::{Place, Stage};
 use crate::theme::Theme;
 use crate::view::{self, Camera, Kind};
@@ -42,9 +41,6 @@ pub struct View<'a> {
     pub stage: &'a mut Stage,
     /// Entities a click goes through.
     pub locked: &'a std::collections::HashSet<Id>,
-    /// The prefab whose parts can be selected.
-    pub inside: &'a mut Option<Id>,
-    pub prefabs: &'a mut Prefabs,
     /// What the pointer is over: it gets a faint outline.
     pub hover: &'a mut Option<Id>,
     /// Where a click only met something locked, and when.

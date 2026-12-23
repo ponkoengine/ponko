@@ -100,7 +100,10 @@ fn debug_shapes_the_host_draws_between_two_frames_show_in_the_next_one_only() {
     let mut game = game.embed(&gpu, 64, 64).unwrap();
     game.ctx().gfx.clear(Color::BLUE);
     let camera = &game.ctx().scene3d.camera;
-    let (across, side) = (camera.position + camera.forward() * 5.0, camera.rotation * Vec3::X * 5.0);
+    let (across, side) = (
+        camera.position + camera.forward() * 5.0,
+        camera.rotation * Vec3::X * 5.0,
+    );
     game.ctx()
         .debug
         .line(across - side, across + side, Color::RED)
