@@ -143,6 +143,7 @@ impl Game {
         let mut ran: u64 = 0;
         let mut stopping: Option<(StopReason, Instant)> = None;
         let mut signals_at_stop = 0;
+        let mut network = NetworkLog::default();
         self.begin_timings(&mut ctx);
 
         let reason = loop {
@@ -180,6 +181,7 @@ impl Game {
             // Wait for the tick's time; tools and packets are served first.
             let now = ctx.time.elapsed();
             ctx.net.begin_frame(now);
+            network.watch(&ctx.net);
             if let Some(control) = &control {
                 control.poll(&mut ctx);
                 if ctx.quit_requested() {
@@ -203,6 +205,7 @@ impl Game {
                 // Packets that came in while sleeping reach this tick.
                 let now = ctx.time.elapsed();
                 ctx.net.begin_frame(now);
+                network.watch(&ctx.net);
             }
 
             let tick_start = Instant::now();
@@ -297,6 +300,31 @@ impl Game {
         );
         self.sim_system(|ctx: &mut Ctx| ctx.world.resource_mut::<ServerStatus>().tick += 1)
             .run_headless(ticks, setup)
+    }
+}
+
+/// Logs the errors of the server's message endpoint, which show only in
+/// `ctx.net` otherwise: each once, and again if it is still there or back
+/// ten seconds later.
+#[derive(Default)]
+struct NetworkLog {
+    last: Option<(String, Instant)>,
+}
+
+impl NetworkLog {
+    fn watch(&mut self, net: &crate::net::Networking) {
+        let Some(error) = net.message_error() else {
+            return;
+        };
+        let error = error.to_string();
+        if let Some((last, at)) = &self.last
+            && *last == error
+            && at.elapsed() < Duration::from_secs(10)
+        {
+            return;
+        }
+        server::log(LogLevel::Warn, "message_error", json!({ "error": error }));
+        self.last = Some((error, Instant::now()));
     }
 }
 

@@ -582,6 +582,12 @@ using gamepad_button = PonkoGamepadButton;
 using gamepad_axis = PonkoGamepadAxis;
 /// A gamepad, by slot (0 is player one): `for (ponko::gamepad pad : ctx.gamepads())`.
 struct gamepad { std::uint32_t slot; };
+/// For action bindings: every connected gamepad (Rust `GamepadSelector::Any`), the form for single-player games.
+/// Not a slot: other calls refuse it.
+inline constexpr gamepad any_gamepad{PONKO_PAD_ANY};
+/// For action bindings: the gamepad player `player` holds (ctx::assign_player), whichever it is. Not a slot:
+/// other calls refuse it.
+constexpr gamepad player_gamepad(std::uint32_t player) { return {PONKO_PAD_PLAYER + player}; }
 /// The connected gamepads (ctx::gamepads), oldest slot first. No allocation.
 struct gamepad_list {
     std::array<gamepad, PONKO_MAX_GAMEPADS> pads{};
@@ -5008,6 +5014,12 @@ inline input default_input() { return ponko_ui_input_default(); }
 using input_ex = PonkoUiInputEx;
 /// Input with nothing happening, in the layout that can grow.
 inline input_ex default_input_ex() { input_ex i{}; i.struct_size = sizeof(input_ex); i.version = PONKO_UI_INPUT_EX_VERSION; detail::check(ponko_ui_input_ex_default(&i)); return i; }
+/// How the keyboard and gamepads drive a tree (Rust `UiNavigation`): the delay and rate of held keys, and
+/// the gamepad's confirm, cancel and menu buttons (`PonkoGamepadButton`). Change what `tree::navigation`
+/// returns, then `tree::set_navigation`.
+using navigation = PonkoUiNavigation;
+/// The engine's default navigation.
+inline navigation default_navigation() { navigation n{}; n.struct_size = sizeof(navigation); n.version = PONKO_UI_NAVIGATION_VERSION; detail::check(ponko_ui_navigation_default(&n)); return n; }
 /// An IME composition for `tree::frame` (Rust's `UiInput::preedit`,
 /// `preedit_cursor` and `composing`): a preedit string, its caret, and
 /// whether a composition went on this frame.
@@ -5362,6 +5374,11 @@ public:
     ui::theme_ex theme_ex() const { ui::theme_ex t = blank_theme_ex(); detail::check(ponko_ctx_ui_theme_ex(raw_, target_, &t)); return t; }
     /// Replaces the whole theme, tokens included.
     void set_theme(const ui::theme_ex& t) { detail::check(ponko_ctx_ui_set_theme_ex(raw_, target_, &t)); }
+
+    /// How the keyboard and gamepads drive the tree: held keys' repeat, the gamepad's buttons.
+    ui::navigation navigation() const { ui::navigation n = default_navigation(); detail::check(ponko_ctx_ui_navigation(raw_, target_, &n)); return n; }
+    /// Sets how the keyboard and gamepads drive the tree. World panels follow the screen's.
+    void set_navigation(const ui::navigation& n) { detail::check(ponko_ctx_ui_set_navigation(raw_, target_, &n)); }
 
     // Animation, on the UI clock (the frame time, running while the simulation is paused).
     /// Plays `t` on `node`: its property goes to `t.to`, replacing whatever moved it; an
@@ -6134,6 +6151,14 @@ struct action {
     static action axis(std::initializer_list<action_binding> sources) { return make(1, sources); }
     /// A vector axis action (each component -1 to 1, length at most 1).
     static action axis2(std::initializer_list<action_binding> sources) { return make(2, sources); }
+    /// The same action with every gamepad source reading `p`: a slot, any_gamepad or player_gamepad(n) (Rust
+    /// `Action::for_pad`). Write the bindings once, then install a copy per player.
+    action for_pad(gamepad p) const {
+        action a = *this;
+        for (auto& b : a.bindings)
+            if (b.kind == PONKO_ACTION_GAMEPAD_BUTTON || b.kind == PONKO_ACTION_GAMEPAD_AXIS || b.kind == PONKO_ACTION_GAMEPAD_STICK) b.pad = p.slot;
+        return a;
+    }
 private:
     static action make(std::uint32_t kind, std::initializer_list<action_binding> sources) {
         action a{kind, {}};
@@ -7253,6 +7278,7 @@ enum class window_event_kind : std::uint32_t {
     resumed = PONKO_WINDOW_EVENT_RESUMED,                            ///< The app is in front again after a suspend.
     low_memory = PONKO_WINDOW_EVENT_LOW_MEMORY,                      ///< The system is short of memory: free what can be reloaded.
     back_requested = PONKO_WINDOW_EVENT_BACK_REQUESTED,              ///< Back was pressed (Android): the app leaves unless canceled.
+    gpu_lost = PONKO_WINDOW_EVENT_GPU_LOST,                          ///< The GPU stopped (`path` says why): save now, the run ends after this frame.
 };
 /// How the game's sound shares the device with other apps and a phone's silent switch (Rust
 /// `AudioSessionCategory`): iOS's audio session categories; kept and without effect elsewhere.
@@ -7269,7 +7295,7 @@ struct window_event {
     bool value = false;
     /// The new DPI scale, for scale_factor_changed.
     float scale_factor = 1.0;
-    /// The dropped file's path, for file_dropped.
+    /// The dropped file's path, for file_dropped; the reason, for gpu_lost.
     std::string path;
 };
 namespace detail {
@@ -7673,8 +7699,8 @@ public:
     /// Whether the app is suspended (Rust `window.suspended()`): between window_event_kind::suspended and
     /// resumed; always false on desktops and the web.
     bool window_suspended() const { bool v = false; detail::check(ponko_ctx_window_suspended(raw_, &v)); return v; }
-    /// Feeds a phone's lifecycle event (suspended, resumed, low_memory or back_requested) as the platform reports it, as a
-    /// test does; a repeated suspend or resume changes nothing and sends nothing.
+    /// Feeds a lifecycle event (suspended, resumed, low_memory, back_requested or gpu_lost) as the platform reports it,
+    /// as a test does; a repeated suspend or resume changes nothing and sends nothing.
     void window_feed_lifecycle(window_event_kind kind) {
         detail::check(ponko_ctx_window_feed_lifecycle(raw_, static_cast<std::uint32_t>(kind)));
     }
@@ -8568,6 +8594,19 @@ public:
     bool storage_is_persistent() { bool p = false; detail::check(ponko_ctx_storage_is_persistent(raw_, &p)); return p; }
     /// Whether writes are still on their way to the disk (on the web); always false on the desktop.
     bool storage_is_saving() { bool s = false; detail::check(ponko_ctx_storage_is_saving(raw_, &s)); return s; }
+    /// The writes that failed after their call returned, each as "<file>: <reason>", told once: on the web, when the
+    /// browser rejected one later (usually because the site's storage is full). Ask once a frame and tell the player.
+    std::vector<std::string> storage_take_write_errors() {
+        const std::string text = detail::read_text([&](char* b, std::size_t c, std::size_t* n) { return ponko_ctx_storage_take_write_errors(raw_, b, c, n); });
+        std::vector<std::string> errors;
+        std::size_t start = 0;
+        while (start < text.size()) {
+            const std::size_t end = std::min(text.find('\n', start), text.size());
+            errors.emplace_back(text, start, end - start);
+            start = end + 1;
+        }
+        return errors;
+    }
 private:
     /// Reads bytes a C function writes into a buffer (asks for the size, then
     /// fills it; asks again if it grew); nothing for PONKO_NOT_FOUND.

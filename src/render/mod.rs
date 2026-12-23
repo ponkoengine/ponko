@@ -52,6 +52,8 @@ mod gpu;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod gpu3d;
 #[cfg(feature = "window")]
+pub(crate) mod gpu_loss;
+#[cfg(feature = "window")]
 mod gpu_textures;
 pub(crate) mod hdr;
 #[cfg(feature = "window")]
@@ -568,6 +570,8 @@ mod frame_alloc_render_test;
 mod frame_bench;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod gi_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
+mod gpu_loss_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod gpu_memory_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]

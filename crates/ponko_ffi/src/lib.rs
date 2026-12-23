@@ -128,6 +128,7 @@ mod ui_access;
 mod ui_animation;
 pub use ui_animation::*;
 mod ui_focus_hud;
+mod ui_navigation;
 mod ui_panel3d;
 mod ui_retained;
 mod ui_widgets;
@@ -327,6 +328,7 @@ pub use types::*;
 pub use ui_access::*;
 pub use ui_focus_hud::*;
 pub use ui_immediate::*;
+pub use ui_navigation::*;
 pub use ui_panel3d::*;
 pub use ui_retained::*;
 pub use vehicle3d::*;
@@ -468,6 +470,9 @@ pub enum PonkoErrorKind {
     /// Anything else: a borrowed world, a caught panic, a kind newer than
     /// this header.
     PONKO_ERROR_OTHER = 10,
+    /// The GPU stopped while the game ran (`PONKO_WINDOW_EVENT_GPU_LOST`);
+    /// `ponko_last_error()` says why.
+    PONKO_ERROR_GPU_LOST = 11,
 }
 impl From<ponko::prelude::ErrorKind> for PonkoErrorKind {
     fn from(kind: ponko::prelude::ErrorKind) -> Self {
@@ -482,6 +487,7 @@ impl From<ponko::prelude::ErrorKind> for PonkoErrorKind {
             K::Json => PonkoErrorKind::PONKO_ERROR_JSON,
             K::Limit => PonkoErrorKind::PONKO_ERROR_LIMIT,
             K::Invalid => PonkoErrorKind::PONKO_ERROR_INVALID,
+            K::GpuLost => PonkoErrorKind::PONKO_ERROR_GPU_LOST,
             _ => PonkoErrorKind::PONKO_ERROR_OTHER,
         }
     }
@@ -559,10 +565,12 @@ pub(crate) fn engine_error(e: ponko::prelude::Error) -> Failure {
 }
 /// A startup failure of `ponko_game_run`: `PONKO_UNSUPPORTED` when the
 /// engine says this machine or build can't run the game
-/// (`ErrorKind::Unsupported`: no GPU, device, window or event loop), else as
+/// (`ErrorKind::Unsupported`: no GPU, device, window or event loop) or its
+/// GPU stopped while the game ran (`ErrorKind::GpuLost`), else as
 /// [`engine_error`].
 pub(crate) fn startup_error(e: ponko::prelude::Error) -> Failure {
-    let unsupported = e.kind() == ponko::prelude::ErrorKind::Unsupported;
+    use ponko::prelude::ErrorKind;
+    let unsupported = matches!(e.kind(), ErrorKind::Unsupported | ErrorKind::GpuLost);
     let mut failure = engine_error(e);
     if unsupported {
         failure.0 = PONKO_UNSUPPORTED;
@@ -963,7 +971,7 @@ pub extern "C" fn ponko_last_error_path() -> *const c_char {
 #[unsafe(no_mangle)]
 pub extern "C" fn ponko_error_kind_name(kind: u32) -> *const c_char {
     use PonkoErrorKind::*;
-    const KINDS: [(PonkoErrorKind, &std::ffi::CStr); 11] = [
+    const KINDS: [(PonkoErrorKind, &std::ffi::CStr); 12] = [
         (PONKO_ERROR_NONE, c"none"),
         (PONKO_ERROR_NOT_FOUND, c"not found"),
         (PONKO_ERROR_IO, c"io"),
@@ -975,6 +983,7 @@ pub extern "C" fn ponko_error_kind_name(kind: u32) -> *const c_char {
         (PONKO_ERROR_LIMIT, c"limit"),
         (PONKO_ERROR_INVALID, c"invalid"),
         (PONKO_ERROR_OTHER, c"other"),
+        (PONKO_ERROR_GPU_LOST, c"gpu lost"),
     ];
     KINDS
         .iter()

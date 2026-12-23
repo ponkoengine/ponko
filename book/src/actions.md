@@ -394,7 +394,8 @@ if *waiting_for_jump {
     // The first key, mouse button or gamepad button that went down this frame.
     let pressed = ctx.input.pressed_this_frame().find_map(|p| p.button().cloned());
     if let Some(binding) = pressed {
-        ctx.input.set_action("jump", Action::Button(vec![binding]));
+        // On whichever pad the player uses, not only the one it was pressed on.
+        ctx.input.set_action("jump", Action::Button(vec![binding]).for_pad(GamepadSelector::Any));
         *waiting_for_jump = false;
     }
 }
@@ -415,14 +416,16 @@ if *waiting_for_jump {
   and a tap that goes down and up inside one frame still appears (like
   `key_pressed`). A stick or trigger counts when it was under the threshold
   at the start of the frame and reached it during the frame; flicking it out
-  and back within one frame still counts. A simulation system that runs
-  several ticks in a frame sees the same answer in each.
+  and back within one frame still counts. A simulation system sees each
+  press in one tick, also when a frame runs several.
 - **What comes back.** `PressedInput::Button` holds a `ButtonBinding` (key,
-  mouse button or gamepad slot and button) for an `Action::Button`;
+  mouse button or gamepad button) for an `Action::Button`;
   `PressedInput::Axis` holds an `AxisBinding::Gamepad` for an `Action::Axis`,
   with a deadzone of `DEFAULT_DEADZONE` (0.15). `p.button()` and `p.axis()`
   pick one kind. To bind a stick to a vector action, wrap the axis's stick in
-  `Axis2Binding::Gamepad` yourself.
+  `Axis2Binding::Gamepad` yourself. A gamepad's binding names the slot it was
+  pressed on; `Action::for_pad` changes that to any pad, or the pad of a
+  player.
 - **Axis threshold.** `PRESS_THRESHOLD` is 0.5; `pressed_this_frame_with_threshold(t)`
   takes another.
 - **Order.** Keys, then mouse buttons, then each gamepad slot's buttons, then
@@ -459,7 +462,11 @@ fn label(binding: &ButtonBinding) -> String {
     match binding {
         ButtonBinding::Key(key) => format!("Key {key:?}"),
         ButtonBinding::Mouse(button) => format!("Mouse {button:?}"),
-        ButtonBinding::Gamepad { pad, button } => format!("Pad {} {button:?}", pad.slot()),
+        ButtonBinding::Gamepad { pad, button } => match pad {
+            GamepadSelector::Player(player) => format!("Player {} {button:?}", player + 1),
+            GamepadSelector::Slot(pad) => format!("Pad {} {button:?}", pad.slot()),
+            _ => format!("Pad {button:?}"),
+        },
         _ => "Other input".into(),
     }
 }
