@@ -1401,14 +1401,7 @@ fn resolve_bone(scene: &Hierarchy, bone: &Value) -> Option<usize> {
 /// same names as in the scene).
 fn animator_node(skin: &crate::mesh::MeshSkin, scene: &Hierarchy, renderer: usize, bones: &[Value]) -> Option<usize> {
     let objects = &scene.objects;
-    let mut at = Some(renderer);
-    let animator = loop {
-        let i = at?;
-        if objects[i].component(ANIMATOR).is_some() || objects[i].component(ANIMATION).is_some() {
-            break i;
-        }
-        at = objects[i].parent;
-    };
+    let animator = animated_object(scene, renderer)?;
     for (bone, &joint) in bones.iter().zip(&skin.joints) {
         let Some(mut object) = resolve_bone(scene, bone) else {
             continue;
@@ -1428,6 +1421,36 @@ fn animator_node(skin: &crate::mesh::MeshSkin, scene: &Hierarchy, renderer: usiz
         }
     }
     None
+}
+
+/// The object with the Animator (or legacy Animation) nearest to `renderer`,
+/// at or above it.
+fn animated_object(scene: &Hierarchy, renderer: usize) -> Option<usize> {
+    let objects = &scene.objects;
+    std::iter::successors(Some(renderer), |&i| objects[i].parent)
+        .find(|&i| objects[i].component(ANIMATOR).is_some() || objects[i].component(ANIMATION).is_some())
+}
+
+/// The object that is the character skinned renderer `renderer` is part of,
+/// standing upright: the animated one, or without an Animator the nearest
+/// above the renderer and all its bones that isn't tilted in its parent (an
+/// armature from Blender lies on its back).
+fn model_object(scene: &Hierarchy, world: &[Mat4], renderer: usize, bones: &[Value]) -> usize {
+    if let Some(animator) = animated_object(scene, renderer) {
+        return animator;
+    }
+    let up = |from: usize| std::iter::successors(Some(from), |&i| scene.objects[i].parent);
+    let bones: Vec<usize> = bones.iter().filter_map(|b| resolve_bone(scene, b)).collect();
+    let tilted = |i: usize| {
+        let parent = scene.objects[i].parent.map_or(Mat4::IDENTITY, |p| world[p]);
+        let (_, rotation, _) = (parent.inverse() * world[i]).to_scale_rotation_translation();
+        (rotation * glam::Vec3::Y).y < 0.99
+    };
+    up(renderer)
+        .filter(|&i| bones.iter().all(|&b| up(b).any(|above| above == i)))
+        .find(|&i| !tilted(i))
+        .or_else(|| up(renderer).last())
+        .unwrap_or(renderer)
 }
 
 /// The GUID of the model whose avatar the Animator above `renderer` uses
@@ -1459,6 +1482,11 @@ fn apply_scene_bones(
     let resolve = |bone: &Value| resolve_bone(scene, bone);
     let root = resolve(root);
     let resolved: Vec<_> = bones.iter().map(resolve).collect();
+    // Without any of its bones here, the skeleton stays the model file's.
+    if resolved.iter().any(Option::is_some) {
+        let model = model_object(scene, world, renderer, bones);
+        skin.to_model = Some((world[model].inverse() * world[renderer]).to_cols_array());
+    }
     let joints: Option<Vec<_>> = resolved.iter().copied().collect();
     let Some(joints) = joints.filter(|j| j.len() == skin.joints.len()) else {
         // Preserve unknown joints and influence indices, applying each known
@@ -1650,6 +1678,64 @@ mod tests {
         assert!(!sample(1).abs_diff_eq(posed * bind.inverse() * key, 1e-3));
         // The root, now relative to another frame, keeps its place.
         assert!(sample(0).abs_diff_eq(root_rest, 1e-6));
+    }
+
+    /// A character placed in a scene the way Blender's files come in: its
+    /// armature and mesh object lie on their backs, a hundred times larger.
+    #[test]
+    fn a_placed_skin_knows_where_its_mesh_object_is_in_the_character() {
+        let object = |id: u32, name: &str, father: u32, place: &str, more: &str| {
+            format!(
+                "--- !u!1 &{id}\nGameObject:\n  m_Name: {name}\n  m_IsActive: 1\n  m_Component:\n  - component: {{fileID: {}}}\n  - component: {{fileID: {}}}\n\
+                 --- !u!4 &{}\nTransform:\n  m_GameObject: {{fileID: {id}}}\n  m_Father: {{fileID: {father}}}\n{place}{more}",
+                id + 1,
+                id + 2,
+                id + 1
+            )
+        };
+        let lying = "  m_LocalRotation: {x: -0.70710677, y: 0, z: 0, w: 0.70710677}\n  m_LocalScale: {x: 100, y: 100, z: 100}\n";
+        let lies = Mat4::from_scale_rotation_translation(
+            Vec3::splat(100.0),
+            Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2),
+            Vec3::ZERO,
+        );
+        // The character itself may stand anywhere, turned any way.
+        let placed = "  m_LocalPosition: {x: 5, y: 1, z: 2}\n  m_LocalRotation: {x: 0, y: 0.6, z: 0, w: 0.8}\n";
+        for animator in ["", "--- !u!95 &12\nAnimator:\n  m_GameObject: {fileID: 10}\n"] {
+            let text = [
+                object(10, "Hero", 0, placed, animator),
+                object(20, "Armature", 11, lying, ""),
+                object(30, "Hips", 21, "  m_LocalPosition: {x: 0, y: 0, z: 0.01}\n", ""),
+                object(40, "Body", 11, lying, ""),
+            ]
+            .concat();
+            let dir = std::env::temp_dir().join(format!("ponko_unity_placed_skin_{}", std::process::id()));
+            std::fs::create_dir_all(dir.join("Assets")).unwrap();
+            let project = Project::open(&dir).unwrap();
+            let scene = Hierarchy::build(&UnityFile::parse(&text).unwrap(), &project).unwrap();
+            let mut world: Vec<Mat4> = Vec::new();
+            for o in &scene.objects {
+                let local = Mat4::from_scale_rotation_translation(
+                    o.local_scale().into(),
+                    Quat::from_array(o.local_rotation()),
+                    o.local_position().into(),
+                );
+                world.push(o.parent.map_or(local, |p| world[p] * local));
+            }
+            let body = scene.objects.iter().position(|o| o.name == "Body").unwrap();
+            let mut skin = crate::mesh::MeshSkin {
+                nodes: vec![node("Hips", None, Mat4::IDENTITY)],
+                joints: vec![0],
+                inverse_binds: vec![Mat4::IDENTITY.to_cols_array()],
+                ..Default::default()
+            };
+            let bones = crate::value::parse("bones: [{fileID: 31}]\nroot: {fileID: 31}\n").unwrap_or_default();
+            let list = bones["bones"].as_seq().unwrap();
+            apply_scene_bones(&mut skin, &scene, &world, body, list, &bones["root"]);
+            let to_model = Mat4::from_cols_array(&skin.to_model.unwrap());
+            assert!(to_model.abs_diff_eq(lies, 1e-3), "{to_model}");
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 
     #[test]

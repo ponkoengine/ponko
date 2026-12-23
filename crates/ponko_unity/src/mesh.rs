@@ -168,6 +168,11 @@ pub struct MeshSkin {
     pub animations: Vec<SkinAnimation>,
     /// Skeleton nodes, including non-bone ancestors.
     pub nodes: Vec<SkinNode>,
+    /// Where the mesh's object is in its model: the column-major matrix from
+    /// its space to the model's, in which the character stands with +Y up
+    /// and faces +Z. `None`: they are the same. Blender's FBX files turn and
+    /// scale the object, and humanoid clips need the model's directions.
+    pub to_model: Option<[f32; 16]>,
     /// Node indices in the order used by vertex influences.
     pub joints: Vec<usize>,
     /// Inverse bind matrices in joint order.

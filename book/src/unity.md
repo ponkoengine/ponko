@@ -305,11 +305,12 @@ How a muscle becomes a rotation:
   stretch 1, upper leg front-back 0.6, lower leg stretch 1, the rest 0. A
   rig that rests in another pose (an A-pose) says so with
   `avatar.set_rest_muscle("Left Arm Down-Up", 0.0)`.
-- The axes come from the rest pose, the character facing +Z with +Y up
-  as Unity's avatars do: each bone's direction (towards the next human
-  bone, or its child), the body's sideways axis for bends to the front and
-  back, its forward axis for raising arms. So joint names and joint axes
-  may differ from Unity's own.
+- The axes come from the rest pose, the character facing +Z with +Y up as
+  Unity's avatars do: each bone's direction (towards the next human bone, or
+  its child), the body's sideways axis for bends to the front and back, its
+  forward axis for raising arms. So joint names and joint axes may differ
+  from Unity's own. "Up" is up in the whole model: a mesh object turned and
+  scaled in it, as in files from Blender, changes nothing.
 - The body's position goes to the hips, scaled by the hips' rest height
   (Unity's human scale); its rotation turns the hips from their rest. Set
   the `Animator`'s `root_joint` to the hips for root motion.
