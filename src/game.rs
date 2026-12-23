@@ -896,8 +896,7 @@ fn run_one(s: &mut System, ctx: &mut Ctx, timing_index: usize) {
     let allocs_before = ctx.perf.state.on.then(crate::perf::thread_alloc_counts);
     let start = Instant::now();
     ctx.system_index = timing_index;
-    ctx.events.reader = s.id;
-    ctx.events.run += 1;
+    ctx.events.enter(s.id);
     // Change filters in this system report what happened since it last ran.
     ctx.world.set_changes_since(s.changes_seen.in_world(&ctx.world));
     ctx.sync_services();
@@ -917,7 +916,7 @@ fn run_one(s: &mut System, ctx: &mut Ctx, timing_index: usize) {
     if let Some(access) = check {
         crate::access::end_check(ctx, s.name, access);
     }
-    ctx.events.reader = 0;
+    ctx.events.enter(0);
     ctx.apply_commands();
     // The system's own changes (and its commands, just applied) belong to
     // the tick that ends here, so it won't be shown them next time; every

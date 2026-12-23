@@ -10278,6 +10278,17 @@ enum PonkoStatus ponko_ctx_ui_set_initial_focus(struct PonkoCtx *ctx,
                                                 uint64_t id,
                                                 bool on);
 
+enum PonkoStatus ponko_ctx_ui_set_action(struct PonkoCtx *ctx,
+                                         uint64_t target,
+                                         uint64_t id,
+                                         const char *action);
+
+enum PonkoStatus ponko_ctx_ui_action(struct PonkoCtx *ctx,
+                                     uint64_t target,
+                                     uint64_t screen,
+                                     const char *action,
+                                     bool *out_used);
+
 enum PonkoStatus ponko_ctx_ui_set_closes_screen(struct PonkoCtx *ctx,
                                                 uint64_t target,
                                                 uint64_t id,
