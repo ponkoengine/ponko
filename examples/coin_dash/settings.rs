@@ -483,11 +483,13 @@ impl SettingsUi {
         let strip = ui.panel(root).layout(UiLayout::row(34.0).gap(8.0)).id();
         ui.label(strip, "")
             .text_key("settings.scale")
-            .layout(UiLayout::fixed(150.0, 34.0));
+            .layout(UiLayout::fixed(150.0, 34.0))
+            .label_vertical_center(true);
         let scale_down = ui.button(strip, "-").layout(UiLayout::fixed(40.0, 34.0)).id();
         let scale_label = ui
             .label(strip, "")
             .layout(UiLayout::fixed(70.0, 34.0))
+            .label_vertical_center(true)
             .name("settings.scale")
             .id();
         let scale_up = ui
@@ -499,7 +501,8 @@ impl SettingsUi {
         let strip = ui.panel(root).layout(UiLayout::row(34.0).gap(8.0)).id();
         ui.label(strip, "")
             .text_key("settings.volume")
-            .layout(UiLayout::fixed(150.0, 34.0));
+            .layout(UiLayout::fixed(150.0, 34.0))
+            .label_vertical_center(true);
         let volume = ui
             .slider(strip)
             .layout(UiLayout::fixed(240.0, 34.0))
@@ -509,7 +512,8 @@ impl SettingsUi {
         let strip = ui.panel(root).layout(UiLayout::row(34.0).gap(8.0)).id();
         ui.label(strip, "")
             .text_key("settings.language")
-            .layout(UiLayout::fixed(150.0, 34.0));
+            .layout(UiLayout::fixed(150.0, 34.0))
+            .label_vertical_center(true);
         let language = ui
             .button(strip, "")
             .layout(UiLayout::fixed(160.0, 34.0))
@@ -531,12 +535,14 @@ impl SettingsUi {
             let strip = ui.panel(list).layout(UiLayout::row(32.0).gap(8.0)).id();
             ui.label(strip, "")
                 .text_key(control.key())
-                .layout(UiLayout::fixed(150.0, 32.0));
+                .layout(UiLayout::fixed(150.0, 32.0))
+                .label_vertical_center(true);
             let key = ui.button(strip, "").layout(UiLayout::fixed(120.0, 32.0)).id();
             let pad = if control.is_movement() {
                 ui.label(strip, "")
                     .text_key("settings.left_stick")
-                    .layout(UiLayout::fixed(120.0, 32.0));
+                    .layout(UiLayout::fixed(120.0, 32.0))
+                    .label_vertical_center(true);
                 None
             } else {
                 Some(ui.button(strip, "").layout(UiLayout::fixed(120.0, 32.0)).id())

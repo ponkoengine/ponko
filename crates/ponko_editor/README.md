@@ -46,6 +46,8 @@ The rest of this page is for people who work on it.
 | `project.rs` | The open project, its assets, new projects from templates |
 | `runner.rs` | Builds and runs the game, and talks to it |
 | `dock.rs`, `settings.rs`, `recovery.rs` | Tabs and layout; what is remembered; unsaved work after a crash |
+| `about.rs` | One line of help for each of the engine's components, its group in the list to add, and what comes along with it |
+| `code.rs` | Finds a component in the game's code and opens it |
 | `logo.rs` | The logo, from `assets/branding`, unchanged |
 | `theme.rs`, `icons.rs`, `widgets.rs` | Colours, sizes and fonts; icons; buttons, rows, empty states |
 | `shot.rs` | Pictures of the editor without a window |
@@ -86,7 +88,8 @@ doc.edit("Rename Lamp", |tx| tx.set(id, "EntityName", json!("Porch")));
 A step stores the touched entities before and after; undo puts them back and
 selects them. For a drag use `edit_merged(label, key, ..)`: steps with the
 same key join into one until the mouse is released. The label is what
-"Undo Move Lamp" shows.
+"Undo Move Lamp" shows. `cancel` takes back a change that is still going on,
+as Escape does during a drag.
 
 There is no other way to change a document, so there is nothing a new panel
 can forget: the unsaved mark, recovery files and the drawing follow from it.
@@ -124,7 +127,26 @@ that isn't `basic`.
 **A field widget** (`fields/`): submit a `FieldDef`. `fits` looks at the
 component, the path, the schema and the value; the highest `priority` wins.
 So a widget for `Sprite.region` alone is a file with
-`fits: |field, _| field.is("Sprite", "region")`.
+`fits: |field, _| field.component == "Sprite" && field.path == "region"`. A
+widget draws and changes the value and nothing else: the name, the help,
+the mark of a changed value, reset, copy, paste, pinning and the search are
+the same for all of them, and come from `fields/mod.rs`. One that needs rows
+of its own says `own: true` and draws them with `line` and `inset`.
+
+What a field is comes from its schema: `x-ponko-range`, `x-ponko-unit`,
+`x-ponko-angle`, `x-ponko-asset`, `x-ponko-order`, `"format": "entity"` and
+`description`. A component that reads badly is put right there, in the
+engine or the game, not with a special case here.
+
+Any panel can show a JSON value and its schema with the same widgets:
+
+```rust,ignore
+let mut env = Env::new(Some(&level.doc), project, thumbnails, &mut workspace.fields);
+env.line_up(ui);
+let changed = fields::rows(ui, &mut Field::new("Rules", &schema, Some(&default), &mut env), &mut value);
+// `env.cancel`: Escape was pressed, take the change back (`Document::cancel`).
+// `env.asks`: go to an entity, show a file, open the code.
+```
 
 **An asset editor** (`editors/`): implement `AssetEditor` and submit an
 `EditorDef` for an `AssetKind`. It opens in a tab beside the levels.

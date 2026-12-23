@@ -119,6 +119,9 @@ impl std::fmt::Display for WindowRenderSizes {
 
 pub(crate) struct Renderer {
     window_surface: Option<WindowSurface>,
+    /// Pixels to a point where there is no window to ask: the host's scale
+    /// for an embedded game, else 1.
+    host_scale: f32,
     /// Android: the window's surface was destroyed with its native window
     /// while the app is in the background; what makes it again.
     #[cfg(target_os = "android")]
@@ -628,16 +631,17 @@ impl Renderer {
         // With HDR output it can be read back (the GPU tests check what the
         // output pass wrote; the plain frame too, in tests, to compare
         // with); its format follows HDR switched on and off.
-        let mut usage = if self.hdr.pass.is_some() || cfg!(test) {
+        let usage = if self.hdr.pass.is_some() || cfg!(test) {
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC
         } else {
             wgpu::TextureUsages::RENDER_ATTACHMENT
         };
         // An embedded game's frame is shown by its host (`embed.rs`).
         #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
-        if self.sampled_frame.is_some() {
-            usage |= wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC;
-        }
+        let usage = match self.sampled_frame {
+            Some(_) => usage | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+            None => usage,
+        };
         #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
         let view_formats = self.sampled_frame.unwrap_or(&[]);
         #[cfg(not(all(feature = "embed", not(target_arch = "wasm32"))))]
@@ -705,8 +709,8 @@ impl Renderer {
         }
     }
 
-    /// The device (tests).
-    #[cfg(all(test, feature = "3d"))]
+    /// The device (the tests of a lost GPU and of Direct3D's shaders).
+    #[cfg(all(test, feature = "gpu-tests", any(windows, feature = "bench-internals")))]
     pub(crate) fn device(&self) -> &wgpu::Device {
         &self.device
     }
@@ -1506,6 +1510,7 @@ impl Renderer {
 
         Self {
             window_surface,
+            host_scale: 1.0,
             #[cfg(target_os = "android")]
             released_surface: None,
             lifecycle: Default::default(),
@@ -3681,6 +3686,14 @@ impl Renderer {
         }
     }
 
+    /// As [`resize`](Self::resize) for an embedded game, whose host says how
+    /// many pixels a point has: the UI's clip rectangles are in points.
+    #[cfg(feature = "embed")]
+    pub(crate) fn resize_embedded(&mut self, width: u32, height: u32, scale: f32) {
+        self.host_scale = scale;
+        self.resize(width, height);
+    }
+
     /// Call when the window's physical size changes.
     pub fn resize(&mut self, width: u32, height: u32) {
         self.surface_event(super::surface_lifecycle::SurfaceEvent::Occluded(
@@ -4276,7 +4289,7 @@ impl Renderer {
             scale: self
                 .window_surface
                 .as_ref()
-                .map_or(1.0, |s| s.window.scale_factor() as f32),
+                .map_or(self.host_scale, |s| s.window.scale_factor() as f32),
             pipeline: &self.pipeline,
             instances: &self.instance_buffer,
             textures: &self.textures,

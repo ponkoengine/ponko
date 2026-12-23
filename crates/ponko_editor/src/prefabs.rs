@@ -238,17 +238,21 @@ impl Prefabs {
 /// Finds what each part hangs off, by the names of their file.
 fn hang(parts: &mut [Part]) {
     let names: HashMap<String, usize> = parts.iter().enumerate().map(|(i, p)| (p.name.clone(), i)).collect();
-    for i in 1..parts.len() {
-        if parts[i].hangs {
-            continue; // In the prefab it comes from.
+    let on = |(i, part): (usize, &Part)| {
+        if i == 0 || part.hangs {
+            return None; // In the prefab it comes from.
         }
-        let to = LINKS.iter().find_map(|link| parts[i].components.get(*link)?.get("to"));
-        let name = to.and_then(|to| match to {
-            Value::String(name) => Some(name.clone()),
-            other => other.as_u64().map(|id| id.to_string()),
-        });
-        if let Some(&on) = name.and_then(|name| names.get(&name)).filter(|&&on| on != i) {
-            (parts[i].on, parts[i].hangs) = (on, true);
+        let to = LINKS.iter().find_map(|link| part.components.get(*link)?.get("to"))?;
+        let name = match to {
+            Value::String(name) => name.clone(),
+            other => other.as_u64()?.to_string(),
+        };
+        names.get(&name).copied().filter(|&on| on != i)
+    };
+    let ties: Vec<Option<usize>> = parts.iter().enumerate().map(on).collect();
+    for (part, on) in parts.iter_mut().zip(ties) {
+        if let Some(on) = on {
+            (part.on, part.hangs) = (on, true);
         }
     }
 }

@@ -42,6 +42,7 @@ pub struct Workspace {
     pub options: Options,
     /// How each level was looked at.
     pub views: BTreeMap<String, LevelView>,
+    pub fields: crate::fields::Kept,
 }
 
 /// How a level is looked at: the person's own, never part of the level.

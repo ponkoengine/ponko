@@ -384,9 +384,10 @@ let replication = Replication::new().interpolated::<ponko::d2::Transform>();
 Clients then show the component 0.1 s in the past, between the two values
 around that time. Past the newest value it holds still, so something that
 stopped doesn't drift on. `interpolated_with(SnapshotConfig { .. })` sets
-the delay, the buffer and how far to extrapolate. Your own type implements
-`Interpolate` (Orb Arena's `Orb` does). A client's own predicted entities
-are never delayed.
+the delay, the buffer and how far to extrapolate. It works for any component
+with up to 32 floats: positions, speeds, angles (the short way round) and
+rotations move smoothly, whole numbers and flags change when their time has
+come. A client's own predicted entities are never delayed.
 
 ## Your own player at once: prediction
 
@@ -431,7 +432,7 @@ let game = Game::new("Runner", 800, 600)
 2. `predicted::<S, I>(step)` replicates `S` and names the step that applies
    an input to it. The owner runs `step` at once; the server runs it when
    the input arrives, once per input and in order. Other clients see `S`
-   as a plain component.
+   as a plain component, or smoothly with `.interpolated::<S>()` before it.
 3. When the server's state for an input differs from the prediction, the
    client takes the server's and replays its newer inputs on top.
 
@@ -441,10 +442,38 @@ predicts **exactly**: no corrections, even under loss. Orb Arena's test
 checks that (`corrections == 0`). Two rules keep it that way:
 
 - Put the whole movement in `step`, walls included. Changes other server
-  systems make (a knockback, a teleport) arrive as corrections, which is
-  right for them but shows as a snap.
+  systems make (a knockback, a teleport) arrive as [corrections](#corrections-that-do-not-jump).
 - Read nothing else in `step`: no time, no random numbers, no other
   entities.
+
+### Corrections that do not jump
+
+The server has the last word: someone pushes your player, a door closes, a
+teleporter takes it elsewhere. Your machine didn't predict that, so it is put
+right, and without help the character jumps on the screen. One line lets it
+slide there:
+
+```rust
+# use ponko::net::{Replicate, Replication};
+# #[derive(Component, Replicate, Clone, Copy, Default, PartialEq)]
+# struct Runner(Vec2);
+# #[derive(Replicate, Clone, Copy, Default)]
+# struct Stick(Vec2);
+# fn run(r: &mut Runner, s: &Stick) { r.0 += s.0; }
+let replication = Replication::new()
+    .predicted::<Runner, Stick>(run)
+    .smooth_corrections::<Runner>(0.1, 80.0); // seconds, and the farthest it slides
+# let _ = replication;
+```
+
+The simulation has the right value from the first tick: `.sim_system`s read
+that one. Systems that run once a frame, with `.system`, read the value to
+draw, which catches up, and also moves evenly at 144 frames a second. What
+goes farther than the distance jumps, because a teleport should look like one.
+
+The event `Corrected` says which entity was corrected, which component and how
+far, for a sound or a shake of the camera. If you see many and nobody pushed,
+the step isn't the same on both sides: it reads something it shouldn't.
 
 **Tick rates may differ.** A client sends one input per tick of *its* game
 and says its rate when it joins; the server applies that many a second,
@@ -722,11 +751,12 @@ cargo run --example net_arena -- join 127.0.0.1:7777  # join one
 cargo run --example net_arena -- join 127.0.0.1:7777 --bot   # let a bot play
 ```
 
-Move with the arrow keys or WASD, dash with Shift, wave with Space.
+Move with the arrow keys or WASD, dash with Shift, wave with Space. While you
+play the keys steer, so click Leave to go.
 `tests/net_arena.rs` plays it with no window: a dedicated server and two
 bots over a lossy network, checking that both bots see the same players
 and scores as the server, that every collection reaches every bot once and
-in order, and that prediction was never corrected.
+in order, and that prediction is corrected only when players bump into each other.
 
 Everything that replicates, declared once in `game.rs`:
 

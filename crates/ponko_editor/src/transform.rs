@@ -8,7 +8,7 @@ use ponko::d3;
 use ponko::prelude::{Quat, Vec2, Vec3};
 use serde_json::{Value, json};
 
-use crate::document::{Document, Entity, Id, Tx};
+use crate::document::{Document, Id, Tx};
 use crate::json::{num, nums};
 use crate::prefabs;
 
@@ -67,16 +67,46 @@ fn whole<'d>(doc: &'d Document, id: Id, name: &str) -> Option<Cow<'d, Value>> {
 
 /// `value` without what a link has from its prefab anyway. The position is
 /// always the link's own.
-fn different(doc: &Document, id: Id, name: &str, mut value: Value) -> Value {
-    let given = doc.given(id).and_then(|given| given.get(name));
-    if let (Some(given), Some(fields)) = (given, value.as_object_mut()) {
-        let plain = match name {
-            "Transform2D" => write_2d(&read_2d(given)),
-            _ => write_3d(&read_3d(given)),
-        };
-        fields.retain(|field, value| field == "position" || plain.get(field) != Some(value));
+pub fn different(doc: &Document, id: Id, name: &str, mut value: Value) -> Value {
+    let Some(prefab) = doc.entity(id).and_then(|e| e.prefab()) else {
+        return value;
+    };
+    let given = doc.given(id).and_then(|given| given.get(name)).unwrap_or(&Value::Null);
+    let plain = match name {
+        "Transform2D" => write_2d(&read_2d(given)),
+        _ => write_3d(&read_3d(given)),
+    };
+    // Of a prefab that can't be read nothing is known: what the link says
+    // itself stays.
+    let own = doc.component(id, name).filter(|_| !doc.is_given(prefab));
+    let own = |field: &str| own.is_some_and(|own| own.get(field).is_some());
+    if let Some(fields) = value.as_object_mut() {
+        fields.retain(|field, value| field == "position" || plain.get(field) != Some(value) || own(field));
     }
     value
+}
+
+/// Sets the transform `name` of `id` itself, whatever it hangs off.
+pub fn set(tx: &mut Tx, id: Id, name: &str, value: Value) {
+    let value = different(tx.doc(), id, name, value);
+    tx.set(id, name, value);
+}
+
+/// Whether `id` has component `name`, itself or from its prefab.
+pub fn has(doc: &Document, id: Id, name: &str) -> bool {
+    whole(doc, id, name).is_some()
+}
+
+/// The transform `name` that a link to a prefab has on its own, with every
+/// field: the prefab's where the link says nothing.
+pub fn of_link(doc: &Document, id: Id, name: &str) -> Option<Value> {
+    doc.entity(id)?.prefab()?;
+    let whole = whole(doc, id, name)?;
+    match name {
+        "Transform2D" => Some(write_2d(&read_2d(&whole))),
+        "Transform3D" => Some(write_3d(&read_3d(&whole))),
+        _ => None,
+    }
 }
 
 /// What hangs off `parent` by `link`, in 2D.
@@ -176,8 +206,7 @@ pub fn place_2d(tx: &mut Tx, id: Id, to: &d2::Transform) {
         let link = json!({ "to": up, "offset": nums(&offset), "rotation": num(to.rotation - parent.rotation) });
         tx.set(id, "Attached", link);
     }
-    let value = different(tx.doc(), id, "Transform2D", write_2d(to));
-    tx.set(id, "Transform2D", value);
+    set(tx, id, "Transform2D", write_2d(to));
 }
 
 /// Puts `id` at `to` in the 3D world: through its attachment if it has one.
@@ -202,8 +231,50 @@ pub fn place_3d(tx: &mut Tx, id: Id, to: &d3::Transform) {
         };
         tx.set(id, "Attached3D", json!({ "to": up, "offset": write_3d(&offset) }));
     }
-    let value = different(tx.doc(), id, "Transform3D", write_3d(to));
-    tx.set(id, "Transform3D", value);
+    set(tx, id, "Transform3D", write_3d(to));
+}
+
+/// Where `id` is as seen from what it hangs off, if it hangs off anything.
+/// In 2D its size is its own.
+pub fn local_2d(doc: &Document, id: Id) -> Option<d2::Transform> {
+    let link = doc.component(id, "Attached")?;
+    Some(d2::Transform {
+        position: floats(link.get("offset"), [0.0; 2]).into(),
+        rotation: link.get("rotation").and_then(Value::as_f64).unwrap_or(0.0) as f32,
+        scale: read_2d(&*whole(doc, id, "Transform2D")?).scale,
+    })
+}
+
+/// As [`local_2d`], in 3D.
+pub fn local_3d(doc: &Document, id: Id) -> Option<d3::Transform> {
+    whole(doc, id, "Transform3D")?;
+    let link = doc.component(id, "Attached3D")?;
+    Some(link.get("offset").map_or_else(d3::Transform::default, read_3d))
+}
+
+/// Puts `id` at `to` as seen from what it hangs off.
+pub fn place_local_2d(tx: &mut Tx, id: Id, to: &d2::Transform) {
+    let Some(mut link) = tx.doc().component(id, "Attached").cloned() else {
+        return place_2d(tx, id, to);
+    };
+    link["offset"] = nums(&to.position.to_array());
+    link["rotation"] = num(to.rotation);
+    tx.set(id, "Attached", link);
+    if let Some(mut at) = world_2d(tx.doc(), id) {
+        at.scale = to.scale;
+        set(tx, id, "Transform2D", write_2d(&at));
+    }
+}
+
+pub fn place_local_3d(tx: &mut Tx, id: Id, to: &d3::Transform) {
+    let Some(mut link) = tx.doc().component(id, "Attached3D").cloned() else {
+        return place_3d(tx, id, to);
+    };
+    link["offset"] = write_3d(to);
+    tx.set(id, "Attached3D", link);
+    if let Some(at) = world_3d(tx.doc(), id) {
+        set(tx, id, "Transform3D", write_3d(&at));
+    }
 }
 
 /// Hangs `id` off `parent` (or off nothing), leaving it where it is.
@@ -218,14 +289,13 @@ pub fn set_parent(tx: &mut Tx, id: Id, parent: Option<Id>) {
             tx.remove(id, link);
         }
     }
-    let has = |tx: &Tx, id: Id, name: &str| whole(tx.doc(), id, name).is_some();
     if let Some(at) = solid {
-        if let Some(parent) = parent.filter(|&parent| has(tx, parent, "Transform3D")) {
+        if let Some(parent) = parent.filter(|&parent| has(tx.doc(), parent, "Transform3D")) {
             tx.set(id, "Attached3D", json!({ "to": parent }));
         }
         place_3d(tx, id, &at);
     } else if let Some(at) = flat {
-        if let Some(parent) = parent.filter(|&parent| has(tx, parent, "Transform2D")) {
+        if let Some(parent) = parent.filter(|&parent| has(tx.doc(), parent, "Transform2D")) {
             tx.set(id, "Attached", json!({ "to": parent }));
         }
         place_2d(tx, id, &at);
@@ -233,15 +303,16 @@ pub fn set_parent(tx: &mut Tx, id: Id, parent: Option<Id>) {
 }
 
 /// Whether `child` could hang off `parent`: both flat, or both solid.
-pub fn can_hang(child: &Entity, parent: &Entity) -> bool {
+pub fn can_hang(doc: &Document, child: Id, parent: Id) -> bool {
     ["Transform2D", "Transform3D"]
         .iter()
-        .any(|name| child.has(name) && parent.has(name))
+        .any(|name| has(doc, child, name) && has(doc, parent, name))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::document::Entity;
 
     #[test]
     fn moving_a_child_moves_its_attachment_and_unparenting_leaves_it_in_place() {
@@ -262,6 +333,38 @@ mod tests {
         doc.edit("Detach", |tx| set_parent(tx, wheel, None));
         assert_eq!(doc.entity(wheel).unwrap().parent(), None);
         assert!((world_2d(&doc, wheel).unwrap().position - to.position).length() < 1e-4);
+    }
+
+    #[test]
+    fn hanging_a_link_off_something_and_taking_it_away_leaves_its_size_to_the_prefab() {
+        let mut doc = Document::new();
+        for (kind, turned) in [
+            ("Transform2D", json!({ "rotation": 0.5, "scale": [2.0, 2.0] })),
+            (
+                "Transform3D",
+                json!({ "rotation": [0.0, 1.0, 0.0, 0.0], "scale": [2.0, 2.0, 2.0] }),
+            ),
+        ] {
+            let file = format!("{kind}.json");
+            let at = &[1.0, 2.0, 3.0][..if kind == "Transform2D" { 2 } else { 3 }];
+            let own = json!({ kind: { "position": at } });
+            let base = doc.edit("Add", |tx| tx.spawn(Entity::new(own.clone()), None));
+            let mut palm = Entity::new(own.clone());
+            palm.extra.insert("prefab".into(), file.clone().into());
+            let palm = doc.edit("Add", |tx| tx.spawn(palm, None));
+            // Not read yet: nothing is made up for it.
+            doc.edit("Set", |tx| set(tx, palm, kind, of_link(tx.doc(), palm, kind).unwrap()));
+            assert_eq!(doc.component(palm, kind), Some(&own[kind]));
+            doc.give(&file, json!({ kind: turned }).as_object().cloned());
+            assert!(can_hang(&doc, palm, base));
+            let before = of_link(&doc, palm, kind).unwrap();
+            assert_eq!(before["scale"], turned["scale"]);
+            for parent in [Some(base), None] {
+                doc.edit("Attach", |tx| set_parent(tx, palm, parent));
+                assert_eq!(of_link(&doc, palm, kind).unwrap(), before);
+                assert_eq!(doc.component(palm, kind), Some(&own[kind]), "only where it is");
+            }
+        }
     }
 
     #[test]

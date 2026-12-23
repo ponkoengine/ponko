@@ -48,7 +48,7 @@ use serde::de::DeserializeOwned;
 
 use crate::error::{Error, ErrorKind};
 use crate::events::Events;
-use crate::net::{InterestConfig, Interpolate, NetMessages, PeerId, SnapshotConfig, parts::Interest};
+use crate::net::{InterestConfig, NetMessages, PeerId, SnapshotConfig, parts::Interest};
 
 mod bits;
 mod client;
@@ -57,9 +57,11 @@ mod inputs;
 mod kinds;
 mod level;
 pub use level::{LevelStart, LevelStarted, Shared};
+pub use smoothing::Corrected;
 mod prefabs;
 mod raw;
 mod server;
+mod smoothing;
 #[cfg(test)]
 pub(crate) use server::ResendRules;
 mod wire;
@@ -510,7 +512,18 @@ fn despawn_replicated(world: &mut World, later: &mut Vec<Entity>, which: impl Fn
     }
 }
 
-type PositionFn = Arc<dyn Fn(&World, Entity) -> Option<Vec3> + Send + Sync>;
+/// Whether a `T` can be shown between two values.
+fn check_floats<T: Replicate>(call: &str) {
+    let n = smoothing::floats_in::<T>();
+    assert!(
+        n <= smoothing::FLOATS,
+        "Replication::{call}: `{}` has {n} floats, and {} is the most",
+        crate::reflect::short_name(std::any::type_name::<T>()),
+        smoothing::FLOATS
+    );
+}
+
+pub(crate) type PositionFn = Arc<dyn Fn(&World, Entity) -> Option<Vec3> + Send + Sync>;
 
 /// An event type declared with [`Replication::event`] or
 /// [`Replication::raw_event`].
@@ -599,6 +612,8 @@ struct Inner {
     interest: Option<InterestConfig>,
     position: PositionFn,
     hash: u64,
+    /// The game's time at the last frame, seconds.
+    drawn_at: f64,
     role: ReplicationRole,
     /// The session ended ([`Replication::end_session`]).
     over: bool,
@@ -661,6 +676,7 @@ impl Inner {
             interest: None,
             position: Arc::new(default_position),
             hash: 0,
+            drawn_at: 0.0,
             role: ReplicationRole::Off,
             over: false,
             server: server::Server::default(),
@@ -780,7 +796,9 @@ impl Inner {
         self.level = level::Level::default();
         if let Some(i) = &mut self.inputs {
             i.reset();
+            i.measure_by(self.position.clone());
         }
+        self.drawn_at = 0.0;
         self.outbox.clear();
         self.inbox.clear();
         self.hash = self.schema_hash();
@@ -789,6 +807,16 @@ impl Inner {
     }
 
     fn deliver(&mut self, events: &mut Events) {
+        if let Some(inputs) = &mut self.inputs {
+            for (kind, entity, distance) in inputs.corrections().drain(..) {
+                let component = self.kinds[kind].name.clone();
+                events.send(Corrected {
+                    entity,
+                    component,
+                    distance,
+                });
+            }
+        }
         for (index, from, tick, bytes) in self.inbox.drain(..) {
             match self.events.get(usize::from(index)).map(|t| &t.delivery) {
                 Some(Delivery::Typed { deliver, .. }) => {
@@ -1271,7 +1299,9 @@ impl Replication {
     /// Replicates component `T`, shown on clients between the values
     /// received, 0.1 s in the past: smooth movement from a few packets per
     /// second. Past the newest value it holds still (nothing more arrives
-    /// for an entity that stopped, so it mustn't drift on); a client's own
+    /// for an entity that stopped, so it mustn't drift on). Every float of it
+    /// moves smoothly, angles and rotations the short way round; whole
+    /// numbers and flags change when their time has come. A client's own
     /// entities aren't delayed.
     ///
     /// # Panics
@@ -1284,7 +1314,7 @@ impl Replication {
     /// # let _ = r;
     /// ```
     #[must_use]
-    pub fn interpolated<T: Replicate + Component + Interpolate>(self) -> Self {
+    pub fn interpolated<T: Replicate + Component + Copy>(self) -> Self {
         self.interpolated_with::<T>(SnapshotConfig {
             max_extrapolation: 0.0,
             ..SnapshotConfig::default()
@@ -1301,10 +1331,11 @@ impl Replication {
     /// As [`component`](Self::component), and if `config` isn't valid
     /// ([`SnapshotConfig::validate`]).
     #[must_use]
-    pub fn interpolated_with<T: Replicate + Component + Interpolate>(mut self, config: SnapshotConfig) -> Self {
+    pub fn interpolated_with<T: Replicate + Component + Copy>(mut self, config: SnapshotConfig) -> Self {
         if let Err(e) = config.validate() {
             panic!("Replication::interpolated_with: {e}");
         }
+        check_floats::<T>("interpolated");
         self.declare().add_kind(kinds::interpolated_kind::<T>(config));
         self
     }
@@ -1350,6 +1381,53 @@ impl Replication {
         };
         let step: inputs::Step<S, I> = Arc::new(step);
         inner.inputs_of::<I>().steps.push(Box::new(Predicted::new(kind, step)));
+        self
+    }
+
+    /// Shows a [`predicted`](Self::predicted) component smoothly: when the
+    /// server puts it elsewhere than predicted (a push, another player in the
+    /// way), it is drawn on its way there for about `seconds`, and drawn
+    /// between its ticks at any frame rate. The simulation has the right
+    /// value at once. Beyond `farthest`, in the unit of your positions
+    /// ([`position`](Self::position)), it jumps: a teleport should look like
+    /// one.
+    ///
+    /// Simulation systems read the simulated value, and what runs once a
+    /// frame ([`Game::system`](crate::game::Game::system)) the drawn one.
+    /// [`Corrected`] tells of each correction.
+    ///
+    /// ```
+    /// use ponko::net::{Replicate, Replication};
+    /// use ponko::prelude::*;
+    ///
+    /// #[derive(Component, Replicate, Clone, Copy, Default, PartialEq)]
+    /// struct Runner(Vec2);
+    /// #[derive(Replicate, Clone, Copy, Default)]
+    /// struct Stick(Vec2);
+    ///
+    /// let replication = Replication::new()
+    ///     .predicted::<Runner, Stick>(|runner, stick| runner.0 += stick.0 * 3.0)
+    ///     .smooth_corrections::<Runner>(0.1, 80.0);
+    /// # let _ = replication;
+    /// ```
+    ///
+    /// # Panics
+    /// Unless `S` was declared with `predicted` before, or if it has more
+    /// than 32 floats.
+    #[must_use]
+    pub fn smooth_corrections<S: Replicate + Component>(mut self, seconds: f32, farthest: f32) -> Self {
+        check_floats::<S>("smooth_corrections");
+        let inner = self.declare();
+        let fade = smoothing::Fade { seconds, farthest };
+        let known = inner.kind_of::<S>().is_some_and(|kind| match &mut inner.inputs {
+            Some(inputs) => inputs.smooth(kind, fade),
+            None => false,
+        });
+        assert!(
+            known,
+            "Replication::smooth_corrections: declare `.predicted::<{}, _>(..)` before it",
+            crate::reflect::short_name(std::any::type_name::<S>())
+        );
         self
     }
 
@@ -1942,6 +2020,9 @@ impl Replication {
     ) {
         self.follow_session(endpoint.as_deref(), world, away);
         let Some(inner) = &mut self.inner else { return };
+        if let Some(inputs) = &inner.inputs {
+            inputs.undraw(world);
+        }
         inner.tick = tick;
         inner.hz = hz;
         match (inner.role, endpoint) {
@@ -2063,6 +2144,12 @@ impl Replication {
         if inner.role == ReplicationRole::Client && inner.client.joined {
             let now = inner.local_time + alpha / inner.hz.max(1.0);
             inner.client.sample(world, &inner.kinds, now);
+        }
+        let now = (inner.tick as f64 + alpha) / inner.hz.max(1.0);
+        let dt = (now - inner.drawn_at).clamp(0.0, 1.0);
+        inner.drawn_at = now;
+        if let Some(inputs) = &inner.inputs {
+            inputs.draw(world, alpha as f32, dt as f32);
         }
     }
 }
