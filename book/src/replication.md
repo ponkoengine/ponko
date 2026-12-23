@@ -392,6 +392,10 @@ with `PONKO_LOBBY=127.0.0.1:7700`.
 different (`Jo`, `Jo 2`). Every machine hears of everyone who comes and goes in
 the events `PlayerJoined` and `PlayerLeft`: a line in the chat.
 
+`ctx.net.kick(player, "You were away for ten minutes.")` on the server takes
+someone out; `ctx.net.status()` on their machine says why. If they come back,
+their `id` is the same.
+
 The server gets one more event, `SpawnPlayer`, for each player who needs a
 character:
 

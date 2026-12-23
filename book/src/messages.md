@@ -87,6 +87,13 @@ for every peer, so a game that quits and a server that stops are noticed at
 once, without a line of code. So is a browser player who closes the page:
 their connection closes with it. Only when the notifications are lost, or the
 machine or its network fails, do the others have to wait for the timeout.
+`disconnect_because(peer, "The server restarts.")` sends a line along, which
+is the reason in the other side's event.
+
+`quality(peer)` says how good the connection is: the round trip, its jitter
+and the share of the peer's packets that got lost, measured ten times a second
+by the endpoint itself, over every transport and on both sides.
+
 A full host refuses new connections with a disconnection event, and so
 does a host of another protocol version (the reason starts with "version
 mismatch"; hosts and clients from before message protocol 2 can't send

@@ -213,6 +213,24 @@ pub unsafe extern "C" fn ponko_ctx_net_leave(ctx: *mut PonkoCtx) -> PonkoStatus 
     })
 }
 
+/// Server: takes a player out of the game and shows them `why` (Rust
+/// `ctx.net.kick`).
+/// # Safety
+/// Live ctx; `why` NUL-terminated.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_net_kick(std::ptr::null_mut(), 1, c"Bye".as_ptr()) } as u32, 1);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_net_kick(ctx: *mut PonkoCtx, player: u64, why: *const c_char) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let why = text(why)?;
+        ctx_access(ctx, |c| {
+            c.net.kick(PeerId::from_bits(player), why).map_err(invalid_owned)
+        })
+    })
+}
+
 /// Plays alone, after `ponko_ctx_net_leave` (Rust `ctx.net.play_offline`).
 /// # Safety
 /// Live ctx.
