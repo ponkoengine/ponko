@@ -12,9 +12,9 @@ use eframe::egui;
 use serde_json::Value;
 
 use crate::document::Id;
+use crate::import::{Import, Target};
 use crate::level::Level;
 use crate::log::{Level as Weight, Log};
-use crate::import::{Import, Target};
 use crate::palette::Palette;
 use crate::placing::Placer;
 use crate::preview::Preview;

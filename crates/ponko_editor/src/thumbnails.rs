@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use eframe::egui::{self, Color32, ColorImage, Rect, TextureHandle, TextureOptions, Vec2};
-use serde_json::Value;
 
 use crate::project::{AssetKind, Project};
 use crate::settings;
@@ -23,7 +22,7 @@ const AT_ONCE: usize = 4;
 /// The most pictures kept on the graphics card.
 const KEPT: usize = 700;
 /// Counts up when the pictures of old files must be made again.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 /// A picture as shown.
 #[derive(Clone)]
@@ -244,7 +243,8 @@ impl Thumbnails {
             let mut used: Vec<u64> = self.list.values().map(used).collect();
             used.sort_unstable();
             let old = used[used.len() / 4].min(self.frame.saturating_sub(2));
-            self.list.retain(|_, e| matches!(e, Entry::Making) || used_since(e, old));
+            self.list
+                .retain(|_, e| matches!(e, Entry::Making) || used_since(e, old));
         }
         // Pixel art stays sharp.
         let options = if made.size[0].max(made.size[1]) <= SIDE && !made.mask {
@@ -347,15 +347,15 @@ fn keep(file: Option<&Path>, made: &Made) {
 fn make(name: &str, kind: AssetKind, file: &Path) -> Option<Made> {
     match kind {
         AssetKind::Image => {
-            let image = match shape(name) {
-                Some(shape) => shape,
-                None => open_image(file).ok()?,
-            };
+            let built_in = shape(name);
+            let mask = built_in.is_some();
+            let image = built_in.or_else(|| open_image(file).ok())?;
             let size = [image.width(), image.height()];
             Some(Made {
                 image: shrink(image),
                 size,
-                mask: false,
+                // White on white can't be seen.
+                mask,
             })
         }
         AssetKind::Sound => {
@@ -463,7 +463,10 @@ pub fn write(font: &fontdue::Font, text: &str, size: f32) -> Option<image::RgbaI
     let bottom = glyphs.iter().map(|(_, m, _)| m.ymin).min()?;
     let left = glyphs.iter().map(|(x, ..)| *x as i32).min()?;
     let right = glyphs.iter().map(|(x, m, _)| *x as i32 + m.width as i32).max()?;
-    let (width, height) = ((right - left).clamp(1, 4096) as u32, (top - bottom).clamp(1, 1024) as u32);
+    let (width, height) = (
+        (right - left).clamp(1, 4096) as u32,
+        (top - bottom).clamp(1, 1024) as u32,
+    );
     let mut image = image::RgbaImage::from_pixel(width, height, image::Rgba([255, 255, 255, 0]));
     for (x, about, pixels) in glyphs {
         for (i, alpha) in pixels.iter().enumerate() {
@@ -479,23 +482,17 @@ pub fn write(font: &fontdue::Font, text: &str, size: f32) -> Option<image::RgbaI
 
 /// A terrain from above, lit from the top left.
 fn hills(file: &Path) -> Option<image::RgbaImage> {
-    let about: Value = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
-    let number = |key: &str, usual: f32| about[key].as_f64().map_or(usual, |v| v as f32);
-    let heights = file.parent()?.join(about["heights"].as_str()?);
-    let heights = image::ImageReader::open(heights).ok()?.with_guessed_format().ok()?;
-    let heights = heights.decode().ok()?.into_luma16();
-    let steep = (number("high", 1.0) - number("low", 0.0)).abs() / number("size", 1.0).max(1e-3);
-    let (w, h) = heights.dimensions();
+    let ground = crate::project::read_ground(file)?;
+    let (size, heights) = (ground.size(), ground.heights());
+    let low = heights.iter().copied().reduce(f32::min)?;
+    let high = heights.iter().copied().reduce(f32::max)?.max(low + 1e-3);
+    let steep = (high - low) / size;
+    let w = heights.len().isqrt();
     let at = |x: f32, y: f32| {
-        // Between the points, so that a small one isn't blocky.
-        let (x, y) = (x.clamp(0.0, 1.0) * (w - 1) as f32, y.clamp(0.0, 1.0) * (h - 1) as f32);
-        let of = |x: u32, y: u32| f32::from(heights.get_pixel(x.min(w - 1), y.min(h - 1)).0[0]) / 65535.0;
-        let (x0, y0) = (x as u32, y as u32);
-        let (fx, fy) = (x.fract(), y.fract());
-        let row = |y: u32| of(x0, y) * (1.0 - fx) + of(x0 + 1, y) * fx;
-        row(y0) * (1.0 - fy) + row(y0 + 1) * fy
+        let height = ground.height_at(x.clamp(0.0, 1.0) * size, y.clamp(0.0, 1.0) * size);
+        (height.unwrap_or(low) - low) / (high - low)
     };
-    let step = (1.0 / SIDE as f32).max(0.5 / w.max(1) as f32);
+    let step = (1.0 / SIDE as f32).max(0.5 / w as f32);
     Some(image::RgbaImage::from_fn(SIDE, SIDE, |px, py| {
         let (x, y) = (px as f32 / SIDE as f32, py as f32 / SIDE as f32);
         let height = at(x, y);

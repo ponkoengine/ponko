@@ -8,6 +8,8 @@
 //! `click:800,300`, `double:800,300`, `right:800,300`, `move:800,300`,
 //! `drag:10,10>200,90` (or `press` and `release` to stay in the middle),
 //! `wait` (until everything is loaded), `sleep:1.5`, `until:playing`,
+//! `preview:props/barrel.glb`, `hover:/tmp/a.png,/tmp/b.ogg@800,300` (files
+//! from outside over that place) and `drop:` alike,
 //! `palette:words`, `new:my-game`, `theme:light`, `3d`, `2d`, `quit` (writes
 //! down what closing the window would, for the next picture).
 //!
@@ -149,9 +151,9 @@ impl egui::DroppedFile for Dropped {
     }
 }
 
-fn hovered(file: &PathBuf) -> egui::HoveredFile {
+fn hovered(file: &std::path::Path) -> egui::HoveredFile {
     egui::HoveredFile {
-        path: Some(file.clone()),
+        path: Some(file.to_path_buf()),
         ..Default::default()
     }
 }
@@ -458,8 +460,12 @@ impl Studio {
             time: Some(f64::from(self.frames) / 20.0),
             events,
             focused: true,
-            hovered_files: self.held.iter().map(hovered).collect(),
-            dropped_files: self.dropped.drain(..).map(|file| Arc::new(Dropped(file)) as _).collect(),
+            hovered_files: self.held.iter().map(|file| hovered(file)).collect(),
+            dropped_files: self
+                .dropped
+                .drain(..)
+                .map(|file| Arc::new(Dropped(file)) as _)
+                .collect(),
             ..Default::default()
         };
         if let Some(viewport) = input.viewports.get_mut(&egui::ViewportId::ROOT) {

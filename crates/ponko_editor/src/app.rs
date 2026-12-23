@@ -124,7 +124,9 @@ impl App {
             return;
         }
         let t = theme::of(ctx);
-        let area = egui::Area::new(Id::unique("files drawer")).order(Order::Middle).fixed_pos(place.min);
+        let area = egui::Area::new(Id::unique("files drawer"))
+            .order(Order::Middle)
+            .fixed_pos(place.min);
         area.show(ctx, |ui| {
             let frame = Frame::new()
                 .fill(t.panel)

@@ -138,7 +138,10 @@ impl Files {
             Vec2::splat(side),
         );
         self.picture(ui, editor, item, picture, true);
-        let below = Rect::from_min_max(Pos2::new(rect.left() + 3.0, rect.bottom() - 24.0), rect.max - Vec2::splat(3.0));
+        let below = Rect::from_min_max(
+            Pos2::new(rect.left() + 3.0, rect.bottom() - 24.0),
+            rect.max - Vec2::splat(3.0),
+        );
         self.name(ui, editor, item, below, Align::Center);
         self.answer(ui, editor, i, item, &response);
     }
@@ -178,11 +181,18 @@ impl Files {
             shown.paint(&painter, room, if on(self, item) { t.text } else { t.text_dim });
         } else {
             let (icon, color) = icon(item, &t);
-            let size = if large { (room.width() * 0.56).clamp(26.0, 64.0) } else { size::ICON };
+            let size = if large {
+                (room.width() * 0.56).clamp(26.0, 64.0)
+            } else {
+                size::ICON
+            };
             painter.text(room.center(), Align2::CENTER_CENTER, icon, theme::regular(size), color);
         }
         // What it is, where the picture alone doesn't say it.
-        let tells = matches!(item.kind, AssetKind::Prefab | AssetKind::Level | AssetKind::Tilemap | AssetKind::Terrain);
+        let tells = matches!(
+            item.kind,
+            AssetKind::Prefab | AssetKind::Level | AssetKind::Tilemap | AssetKind::Terrain
+        );
         let (sign, color) = match &item.state {
             State::Broken(_) => (icons::WARNING, t.error),
             _ if shown.is_some() && tells => icon(item, &t),
@@ -220,9 +230,13 @@ impl Files {
         let cell = |from: f32, text: String, color: egui::Color32| {
             let at = Pos2::new(rect.left() + from, rect.center().y);
             let room = Rect::from_min_max(Pos2::new(at.x, rect.top()), rect.max);
-            ui.painter()
-                .with_clip_rect(room.intersect(ui.clip_rect()))
-                .text(at, Align2::LEFT_CENTER, text, small.clone(), color);
+            ui.painter().with_clip_rect(room.intersect(ui.clip_rect())).text(
+                at,
+                Align2::LEFT_CENTER,
+                text,
+                small.clone(),
+                color,
+            );
         };
         let mut note = item.note.clone();
         let mut note_color = t.text_dim;
@@ -233,6 +247,8 @@ impl Files {
         }
         if !note.is_empty() {
             cell(columns.name + 8.0, note, note_color);
+        } else if let Some(at) = columns.kind.filter(|_| item.is_built_in()) {
+            cell(at, item.kind.name().to_string(), t.text_dim);
         } else if let Some((project, asset)) = facts {
             if let Some(at) = columns.kind {
                 let kind = if asset.folder { "Folder" } else { asset.kind.name() };
@@ -270,7 +286,11 @@ impl Files {
             let Some(at) = at else { continue };
             let mut shown = text.to_string();
             if sort == Some(looks.sort) {
-                let caret = if looks.backwards { icons::CARET_UP } else { icons::CARET_DOWN };
+                let caret = if looks.backwards {
+                    icons::CARET_UP
+                } else {
+                    icons::CARET_DOWN
+                };
                 shown = format!("{text}  {caret}");
             }
             let font = theme::regular(size::SMALL);
@@ -315,14 +335,26 @@ impl Files {
         let (icon, below, size) = if row {
             let icon = Rect::from_min_size(rect.min + Vec2::new(4.0, 2.0), Vec2::splat(rect.height() - 4.0));
             let right = Pos2::new(rect.left() + 280.0, rect.bottom());
-            (icon, Rect::from_min_max(Pos2::new(icon.right() + 6.0, rect.top()), right), size::ICON)
+            (
+                icon,
+                Rect::from_min_max(Pos2::new(icon.right() + 6.0, rect.top()), right),
+                size::ICON,
+            )
         } else {
             let icon = Rect::from_min_max(rect.min, rect.max - Vec2::new(0.0, 26.0));
-            let below = Rect::from_min_max(Pos2::new(rect.left() + 3.0, rect.bottom() - 24.0), rect.max - Vec2::splat(3.0));
+            let below = Rect::from_min_max(
+                Pos2::new(rect.left() + 3.0, rect.bottom() - 24.0),
+                rect.max - Vec2::splat(3.0),
+            );
             (icon, below, 34.0)
         };
-        ui.painter()
-            .text(icon.center(), Align2::CENTER_CENTER, new.icon, theme::regular(size), t.accent);
+        ui.painter().text(
+            icon.center(),
+            Align2::CENTER_CENTER,
+            new.icon,
+            theme::regular(size),
+            t.accent,
+        );
         match name_box(ui, below, ("new", "file"), &mut name) {
             Typing::Goes => self.making = Some((new, name)),
             Typing::Done => self.make(editor, new, &name),
@@ -336,7 +368,11 @@ impl Files {
         let one = self.picked.len() < 2;
         let real = item.is_real();
         let entry = |ui: &mut Ui, icon: &str, text: &str, key: Option<Key>, command: bool| {
-            let modifiers = if command { egui::Modifiers::COMMAND } else { egui::Modifiers::NONE };
+            let modifiers = if command {
+                egui::Modifiers::COMMAND
+            } else {
+                egui::Modifiers::NONE
+            };
             let keys = key.map(|key| egui::KeyboardShortcut::new(modifiers, key));
             let clicked = widgets::menu_item(ui, icon, text, keys.as_ref(), true).clicked();
             if clicked {
@@ -358,7 +394,13 @@ impl Files {
             }
             if !item.is_built_in() && entry(ui, icons::FOLDER_OPEN, "Show in File Manager", None, false) {
                 let project = editor.project.as_ref();
-                let file = project.map(|p| if real { p.file(&item.name) } else { p.root.join(&item.name) });
+                let file = project.map(|p| {
+                    if real {
+                        p.file(&item.name)
+                    } else {
+                        p.root.join(&item.name)
+                    }
+                });
                 if let Some(file) = file {
                     editor.request(Request::Reveal(file));
                 }
@@ -382,7 +424,11 @@ impl Files {
         }
         let looks = &mut editor.workspace.files;
         let favourite = looks.favourites.contains(&item.name);
-        let text = if favourite { "Remove from Favourites" } else { "Add to Favourites" };
+        let text = if favourite {
+            "Remove from Favourites"
+        } else {
+            "Add to Favourites"
+        };
         if one && entry(ui, icons::STAR, text, None, false) {
             if favourite {
                 looks.favourites.retain(|n| *n != item.name);
@@ -408,7 +454,9 @@ impl Files {
     /// The folders at the left.
     pub(super) fn tree(&mut self, ui: &mut Ui, editor: &mut Editor) {
         let t = theme(ui);
-        let frame = egui::Frame::new().fill(t.panel).inner_margin(egui::Margin::symmetric(4, 4));
+        let frame = egui::Frame::new()
+            .fill(t.panel)
+            .inner_margin(egui::Margin::symmetric(4, 4));
         egui::Panel::left(ui.scope_id().with("folders"))
             .frame(frame)
             .default_size(176.0)
@@ -417,11 +465,19 @@ impl Files {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let area = ScrollArea::vertical().auto_shrink(false).id_salt("folders");
                 area.show(ui, |ui| {
-                    for (folder, icon) in [(FAVOURITES, icons::STAR), (RECENT, icons::CLOCK), (BUILT_IN, icons::SHAPES)] {
+                    for (folder, icon) in [
+                        (FAVOURITES, icons::STAR),
+                        (RECENT, icons::CLOCK),
+                        (BUILT_IN, icons::SHAPES),
+                    ] {
                         self.branch(ui, editor, folder, special_title(folder), icon, 0, None);
                     }
                     ui.add_space(space::S);
-                    let name = editor.project.as_ref().map_or("assets", |p| p.name.as_str()).to_string();
+                    let name = editor
+                        .project
+                        .as_ref()
+                        .map_or("assets", |p| p.name.as_str())
+                        .to_string();
                     self.branch(ui, editor, "", &name, icons::FOLDER, 0, None);
                     self.branches(ui, editor, "", 1);
                 });
@@ -436,7 +492,11 @@ impl Files {
         inside.sort_by(|a, b| list::natural(&a.0, &b.0));
         for (name, more) in inside {
             let open = self.open.contains(&name);
-            let icon = if open && more { icons::FOLDER_OPEN } else { icons::FOLDER };
+            let icon = if open && more {
+                icons::FOLDER_OPEN
+            } else {
+                icons::FOLDER
+            };
             self.branch(ui, editor, &name, list::title(&name), icon, depth, more.then_some(open));
             if open {
                 self.branches(ui, editor, &name, depth + 1);
@@ -473,8 +533,13 @@ impl Files {
         if let Some(open) = open {
             let at = Rect::from_center_size(Pos2::new(left + 5.0, rect.center().y), Vec2::new(16.0, 23.0));
             let caret = if open { icons::CARET_DOWN } else { icons::CARET_RIGHT };
-            ui.painter()
-                .text(at.center(), Align2::CENTER_CENTER, caret, theme::regular(10.0), t.text_faint);
+            ui.painter().text(
+                at.center(),
+                Align2::CENTER_CENTER,
+                caret,
+                theme::regular(10.0),
+                t.text_faint,
+            );
             if ui.interact(at, response.id.with("open"), Sense::click()).clicked() && !self.open.remove(folder) {
                 self.open.insert(folder.to_string());
             }
@@ -508,7 +573,9 @@ impl Files {
     /// What is selected, or how much there is.
     pub(super) fn footer(&mut self, ui: &mut Ui, editor: &Editor) {
         let t = theme(ui);
-        let frame = egui::Frame::new().fill(t.panel).inner_margin(egui::Margin::symmetric(12, 0));
+        let frame = egui::Frame::new()
+            .fill(t.panel)
+            .inner_margin(egui::Margin::symmetric(12, 0));
         egui::Panel::bottom(ui.scope_id().with("about"))
             .exact_size(22.0)
             .frame(frame)
@@ -523,12 +590,18 @@ impl Files {
                     }
                     let mut picked = self.items.iter().filter(|i| self.picked.contains(&i.name));
                     let (Some(item), None) = (picked.next().cloned(), picked.next()) else {
-                        let count = |n: usize| match n {
-                            1 => "1 file".to_string(),
-                            n => format!("{n} files"),
+                        let count = |n: usize, one: &str| match n {
+                            0 => None,
+                            1 => Some(format!("1 {one}")),
+                            n => Some(format!("{n} {one}s")),
                         };
-                        let files = self.items.iter().filter(|i| !i.folder).count();
-                        let mut text = count(files);
+                        let folders = self.items.iter().filter(|i| i.folder).count();
+                        let files = count(
+                            self.items.len() - folders,
+                            if self.folder == BUILT_IN { "shape" } else { "file" },
+                        );
+                        let parts: Vec<String> = count(folders, "folder").into_iter().chain(files).collect();
+                        let mut text = parts.join(", ");
                         if self.picked.len() > 1 {
                             text = format!("{} selected of {text}", self.picked.len());
                         }
@@ -553,7 +626,9 @@ impl Files {
                         None => return,
                     };
                     ui.label(small("  ·  ").color(t.text_dim));
-                    let used = Label::new(small(&used).color(t.text_dim)).sense(Sense::click()).truncate();
+                    let used = Label::new(small(&used).color(t.text_dim))
+                        .sense(Sense::click())
+                        .truncate();
                     let used = ui.add(used).on_hover_text("Show where");
                     if used.hovered() {
                         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
@@ -656,7 +731,11 @@ fn about(project: &Project, item: &Item) -> Option<String> {
     let asset = project.asset(&item.name);
     if item.folder {
         let inside = list::children(&project.assets, &item.name).count();
-        return Some(if inside == 1 { "1 file".into() } else { format!("{inside} files") });
+        return Some(if inside == 1 {
+            "1 file".into()
+        } else {
+            format!("{inside} files")
+        });
     }
     let asset = asset?;
     let mut parts = Vec::new();
@@ -695,7 +774,11 @@ fn ghost(ui: &Ui, item: &Item, count: usize) {
     };
     let layer = egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("dragged file"));
     let painter = ui.ctx().layer_painter(layer);
-    let more = if count > 1 { format!("  and {} more", count - 1) } else { String::new() };
+    let more = if count > 1 {
+        format!("  and {} more", count - 1)
+    } else {
+        String::new()
+    };
     let text = format!("{}  {}{more}", item.kind.icon(), item.title);
     let galley = painter.layout_no_wrap(text, theme::regular(size::BODY), t.text);
     let card = Rect::from_min_size(at + Vec2::new(12.0, 8.0), galley.size() + Vec2::new(16.0, 8.0));

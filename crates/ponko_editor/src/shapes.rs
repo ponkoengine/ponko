@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use ponko::d3;
 use ponko::prelude::*;
 use ponko::render::MeshData;
+use ponko::terrain::Heightfield;
 
 /// Where a ray meets a shape.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -36,9 +37,30 @@ pub struct Shape {
     /// Each face's normal and how far its plane is from the middle.
     planes: Vec<(Vec3, f32)>,
     edges: Vec<Edge>,
+    /// Of a terrain: its triangles here are coarse, a ray meets these.
+    ground: Option<Heightfield>,
 }
 
+/// The most squares along a side of a terrain that are drawn around.
+const COARSE: usize = 48;
+
 impl Shape {
+    /// The shape of a terrain, from its corner.
+    pub fn of_ground(ground: Heightfield) -> Option<Self> {
+        let n = ground.heights().len().isqrt();
+        let cells = (n - 1).min(COARSE);
+        let line = |j: usize| (0..=cells).map(move |i| [i * (n - 1) / cells, j * (n - 1) / cells]);
+        let points = (0..=cells).flat_map(line).map(|[x, z]| ground.heights()[z * n + x]);
+        // It has no room for holes: the ray knows of them.
+        let coarse: Vec<f32> = points.map(|h| if h.is_nan() { 0.0 } else { h }).collect();
+        let mut shape = Self::new(&MeshData::heightfield(&coarse, ground.size(), 1))?;
+        let heights = || ground.heights().iter().copied().filter(|h| !h.is_nan());
+        shape.min.y = heights().reduce(f32::min)?;
+        shape.max.y = heights().reduce(f32::max)?;
+        shape.ground = Some(ground);
+        Some(shape)
+    }
+
     /// `None` for a model without triangles.
     pub fn new(data: &MeshData) -> Option<Self> {
         let mut at: HashMap<[u32; 3], u32> = HashMap::with_capacity(data.positions.len());
@@ -93,6 +115,7 @@ impl Shape {
             faces,
             planes,
             edges,
+            ground: None,
         })
     }
 
@@ -110,8 +133,12 @@ impl Shape {
         let matrix = at.matrix();
         let to_local = matrix.inverse();
         let (from, along) = (to_local.transform_point3(from), to_local.transform_vector3(dir));
-        if !meets_box(from, along, self.min, self.max) {
-            return None;
+        let part = in_box(from, along, self.min, self.max)?;
+        if let Some(ground) = &self.ground {
+            // A terrain is neither turned nor scaled.
+            let (distance, normal) = meets_ground(ground, from, along, part)?;
+            let normal = if normal.dot(dir) > 0.0 { -normal } else { normal };
+            return Some(Hit { distance, normal });
         }
         let mut best: Option<(f32, usize)> = None;
         for (i, face) in self.faces.iter().enumerate() {
@@ -178,13 +205,13 @@ impl Shape {
     }
 }
 
-/// Whether the ray goes through the box between two corners.
-fn meets_box(from: Vec3, dir: Vec3, min: Vec3, max: Vec3) -> bool {
+/// The part of the ray in the box between two corners.
+fn in_box(from: Vec3, dir: Vec3, min: Vec3, max: Vec3) -> Option<[f32; 2]> {
     let (mut near, mut far) = (0.0f32, f32::INFINITY);
     for i in 0..3 {
         if dir[i].abs() < 1e-20 {
             if from[i] < min[i] || from[i] > max[i] {
-                return false;
+                return None;
             }
             continue;
         }
@@ -194,7 +221,54 @@ fn meets_box(from: Vec3, dir: Vec3, min: Vec3, max: Vec3) -> bool {
         near = near.max(a.min(b) - room);
         far = far.min(a.max(b) + room);
     }
-    near <= far
+    (near <= far).then_some([near, far])
+}
+
+/// Where the part from `near` to `far` of a ray goes through the ground, and
+/// the way that faces.
+fn meets_ground(ground: &Heightfield, from: Vec3, dir: Vec3, [near, far]: [f32; 2]) -> Option<(f32, Vec3)> {
+    let at = |t: f32| from + dir * t;
+    let above = |t: f32| {
+        let at = at(t);
+        let size = ground.size();
+        // A hair's breadth beside it is still on it.
+        let on = |v: f32| {
+            if (v - v.clamp(0.0, size)).abs() < size * 1e-3 {
+                v.clamp(0.0, size)
+            } else {
+                v
+            }
+        };
+        ground.height_at(on(at.x), on(at.z)).map(|h| at.y - h)
+    };
+    let found = |t: f32| {
+        let at = at(t).clamp(Vec3::ZERO, Vec3::splat(ground.size()));
+        Some((t, ground.normal_at(at.x, at.z).unwrap_or(Vec3::Y)))
+    };
+    // Every half square it passes over.
+    let square = ground.size() / (ground.heights().len().isqrt() - 1) as f32;
+    let over = vec2(dir.x, dir.z).length() * (far - near);
+    let steps = (over / (square * 0.5)).ceil().clamp(1.0, 20_000.0) as usize;
+    let mut last: Option<(f32, f32)> = None;
+    for i in 0..=steps {
+        let t = near + (far - near) * i as f32 / steps as f32;
+        let now = above(t).map(|high| (t, high));
+        if let (Some((mut a, high)), Some((mut b, low))) = (last, now)
+            && (high > 0.0) != (low > 0.0)
+        {
+            for _ in 0..24 {
+                let middle = (a + b) / 2.0;
+                if above(middle).is_some_and(|h| (h > 0.0) == (high > 0.0)) {
+                    a = middle;
+                } else {
+                    b = middle;
+                }
+            }
+            return found((a + b) / 2.0);
+        }
+        last = now;
+    }
+    None
 }
 
 fn ray_triangle(from: Vec3, dir: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Option<f32> {
@@ -354,6 +428,24 @@ fn simpler(points: &[Vec2], room: f32) -> Vec<Vec2> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_ray_meets_a_terrain_at_its_full_detail() {
+        // 101 heights a side, far finer than what is drawn around: one peak.
+        let mut heights = vec![1.0; 101 * 101];
+        heights[50 * 101 + 51] = 9.0;
+        let shape = Shape::of_ground(Heightfield::new(&heights, 100.0)).unwrap();
+        assert_eq!((shape.min.y, shape.max.y), (1.0, 9.0));
+        let at = d3::Transform::at(vec3(-50.0, 2.0, -50.0));
+        let hit = |from: Vec3, dir: Vec3| shape.hit(&at, from, dir).map(|hit| from + dir * hit.distance);
+        let near = |a: Option<Vec3>, b: Vec3| assert!(a.unwrap().distance(b) < 0.02, "{a:?} is not {b}");
+        near(hit(vec3(1.0, 50.0, 0.0), Vec3::NEG_Y), vec3(1.0, 11.0, 0.0));
+        near(hit(vec3(20.0, 50.0, 0.0), Vec3::NEG_Y), vec3(20.0, 3.0, 0.0));
+        // From the side, halfway up the peak.
+        near(hit(vec3(-40.0, 7.0, 0.0), Vec3::X), vec3(0.5, 7.0, 0.0));
+        assert_eq!(hit(vec3(60.0, 50.0, 0.0), Vec3::NEG_Y), None, "beside it");
+        assert_eq!(hit(vec3(-40.0, 12.0, 0.0), Vec3::X), None, "over it");
+    }
 
     #[test]
     fn a_ray_meets_the_near_side_of_a_scaled_and_turned_cube() {

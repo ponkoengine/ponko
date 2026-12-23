@@ -7,7 +7,9 @@
 
 use std::collections::HashMap;
 
-use eframe::egui::{Align2, CornerRadius, CursorIcon, Event, Key, MouseWheelSource, MouseWheelUnit, Stroke, StrokeKind};
+use eframe::egui::{
+    Align2, CornerRadius, CursorIcon, Event, Key, MouseWheelSource, MouseWheelUnit, Stroke, StrokeKind,
+};
 use ponko::prelude::*;
 use ponko::{d2, d3};
 use serde_json::{Value, json};
@@ -100,12 +102,21 @@ impl Placer {
         let dropped = over.is_some() && view.response.dnd_release_payload::<DraggedFile>().is_some();
         let (alt, escape, pressed, at) = view.ui.input(|i| {
             let escape = i.key_pressed(Key::Escape);
-            (i.modifiers.alt, escape, i.pointer.primary_pressed(), i.pointer.hover_pos())
+            (
+                i.modifiers.alt,
+                escape,
+                i.pointer.primary_pressed(),
+                i.pointer.hover_pos(),
+            )
         });
         let mut held = self.held.remove(level);
         if let Some(old) = &mut held {
             let other = over.as_ref().is_some_and(|o| o.1 != old.names);
-            let ends = if old.more { over.is_none() && (!alt || escape) } else { over.is_none() };
+            let ends = if old.more {
+                over.is_none() && (!alt || escape)
+            } else {
+                over.is_none()
+            };
             if other || ends {
                 view.doc.take_back(DRAG);
                 held = None;
@@ -146,11 +157,9 @@ impl Placer {
                 note(view, &hint, true);
                 if dropped || (held.more && pressed) {
                     self.land(view, editor, level, &held, on);
-                    if alt {
-                        if let Some(mut next) = self.pick(view, editor, &held.names, held.turn) {
-                            next.more = true;
-                            self.held.insert(level.to_string(), next);
-                        }
+                    if alt && let Some(mut next) = self.pick(view, editor, &held.names, held.turn) {
+                        next.more = true;
+                        self.held.insert(level.to_string(), next);
                     }
                     view.ui.ctx().request_repaint();
                     return;
@@ -395,8 +404,7 @@ impl Held {
 fn surface(view: &View, pointer: Vec2, ground: bool, own: Id) -> On {
     let ray = view.ray(pointer);
     let hit = pick::surface(view, &ray, |id| id == own).filter(|_| !ground);
-    let (mut point, mut normal) =
-        hit.unwrap_or_else(|| (ground_point(&ray, 0.0, view.camera.distance), Vec3::Y));
+    let (mut point, mut normal) = hit.unwrap_or_else(|| (ground_point(&ray, 0.0, view.camera.distance), Vec3::Y));
     if normal.dot(ray.dir) > 0.0 {
         normal = -normal;
     }
@@ -553,11 +561,15 @@ pub fn note(view: &View, text: &str, good: bool) {
     let font = theme::medium(size::BODY);
     let galley = view.painter().layout(text.to_string(), font, color, most);
     let place = view.rect.center_top() + eframe::egui::vec2(0.0, 58.0);
-    let rect = Align2::CENTER_TOP.anchor_size(place - eframe::egui::vec2(0.0, 15.0), galley.size() + eframe::egui::vec2(24.0, 12.0));
+    let rect = Align2::CENTER_TOP.anchor_size(
+        place - eframe::egui::vec2(0.0, 15.0),
+        galley.size() + eframe::egui::vec2(24.0, 12.0),
+    );
     let line = Stroke::new(1.0, if good { t.accent } else { t.warn });
     let round = CornerRadius::same(space::ROUND);
     view.painter().rect(rect, round, t.raised, line, StrokeKind::Inside);
-    view.painter().galley(rect.min + eframe::egui::vec2(12.0, 6.0), galley, color);
+    view.painter()
+        .galley(rect.min + eframe::egui::vec2(12.0, 6.0), galley, color);
 }
 
 #[cfg(test)]

@@ -16,8 +16,8 @@ use eframe::egui::{
 };
 use serde::{Deserialize, Serialize};
 
-use self::list::{Item, Query, Sort, State};
 pub use self::draw::bytes;
+use self::list::{Item, Query, Sort, State};
 pub use self::new::NewFile;
 use super::{Panel, PanelDef, Place};
 use crate::editor::{Editor, Request};
@@ -184,9 +184,12 @@ impl Files {
             self.folder = parent(&self.folder).to_string();
         }
         let looks = &editor.workspace.files;
-        let same = self.made_from.as_ref().is_some_and(|(revision, folder, search, before)| {
-            *revision == project.revision && *folder == self.folder && *search == self.search && before == looks
-        });
+        let same = self
+            .made_from
+            .as_ref()
+            .is_some_and(|(revision, folder, search, before)| {
+                *revision == project.revision && *folder == self.folder && *search == self.search && before == looks
+            });
         if same {
             return;
         }
@@ -346,14 +349,17 @@ impl Files {
         if !back && pressed(Key::Backspace) {
             if self.search.is_empty() {
                 let from = self.folder.clone();
-                self.go_to(&parent(&from).to_string());
+                self.go_to(parent(&from));
                 self.pick(&from);
             } else {
                 self.search.clear();
             }
         }
         let real = |files: &Self| {
-            let items = files.items.iter().filter(|i| files.picked.contains(&i.name) && i.is_real());
+            let items = files
+                .items
+                .iter()
+                .filter(|i| files.picked.contains(&i.name) && i.is_real());
             items.map(|i| i.name.clone()).collect::<Vec<_>>()
         };
         if back || pressed(Key::Delete) {
@@ -498,7 +504,11 @@ impl Files {
     fn bar(&mut self, ui: &mut Ui, editor: &mut Editor) {
         let width = ui.available_width();
         widgets::toolbar(ui, |ui| {
-            let search = if width > 620.0 { 220.0 } else { (width * 0.32).clamp(90.0, 170.0) };
+            let search = if width > 620.0 {
+                220.0
+            } else {
+                (width * 0.32).clamp(90.0, 170.0)
+            };
             let slider = width > 760.0 && !editor.workspace.files.rows;
             let right = search + 130.0 + if slider { 86.0 } else { 0.0 };
             self.path(ui, editor, width - right - 24.0);
@@ -622,7 +632,9 @@ impl Files {
             if let Some(i) = self.index_of(self.at.as_ref()) {
                 let at = grid.place(i + extra);
                 let room = ui.available_height();
-                let to = self.scroll.clamp((at.bottom() + edge - room).min(at.top() - edge), at.top() - edge);
+                let to = self
+                    .scroll
+                    .clamp((at.bottom() + edge - room).min(at.top() - edge), at.top() - edge);
                 area = area.vertical_scroll_offset(to.max(0.0));
             }
         }
@@ -712,10 +724,13 @@ impl Files {
                     format!("Nothing uses {}", list::title(name)),
                     "No level, prefab or line of code names it.",
                 ),
-                None if self.search.trim() == "unused" => {
-                    ("Nothing is unused".into(), "Every file is named by a level, a prefab or the code.")
+                None if self.search.trim() == "unused" => (
+                    "Nothing is unused".into(),
+                    "Every file is named by a level, a prefab or the code.",
+                ),
+                None if self.search.trim() == "missing" => {
+                    ("Nothing is missing".into(), "Every file that is named is there.")
                 }
-                None if self.search.trim() == "missing" => ("Nothing is missing".into(), "Every file that is named is there."),
                 None => ("Nothing found".into(), "No file in the project fits this search."),
             };
             widgets::empty(ui, icons::MAGNIFYING_GLASS, &title, text, |ui| {
@@ -757,7 +772,7 @@ impl Panel for Files {
             if let Some(uses) = shown.strip_prefix("uses:") {
                 self.search = list::search_uses(uses);
             } else {
-                self.go_to(&parent(&shown).to_string());
+                self.go_to(parent(&shown));
                 self.look(editor);
                 self.pick(&shown);
                 self.show = true;

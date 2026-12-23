@@ -113,7 +113,7 @@ impl Studio {
             ask: ask.clone(),
             step: Step::Loading,
             since: Instant::now(),
-            camera: camera(solid),
+            camera: camera(solid, ask.kind == AssetKind::Terrain),
             map,
         });
         Ok(())
@@ -190,12 +190,12 @@ impl Studio {
     }
 }
 
-/// From the side and a little above, in 3D.
-pub fn camera(solid: bool) -> Camera {
+/// From the side and a little above, in 3D: more so for a ground.
+pub fn camera(solid: bool, ground: bool) -> Camera {
     Camera {
         kind: if solid { Kind::Solid } else { Kind::Flat },
         yaw: 0.66,
-        pitch: -0.42,
+        pitch: if ground { -0.8 } else { -0.42 },
         ..Camera::default()
     }
 }
@@ -213,7 +213,10 @@ pub fn put_on(
     doc: &mut Document,
 ) -> Result<Option<(ponko::prelude::Entity, Vec2)>, String> {
     // The colour behind it is the theme's.
-    stage.engine().scene3d.sky.atmosphere = false;
+    let scene = &mut stage.engine().scene3d;
+    scene.sky.atmosphere = false;
+    // A ground without layers is white: its slopes would hardly show.
+    scene.post.exposure = if kind == AssetKind::Terrain { -1.2 } else { 0.0 };
     let show = |doc: &mut Document, entity: Entity| {
         doc.edit("Show", |tx| tx.spawn(entity, None));
     };

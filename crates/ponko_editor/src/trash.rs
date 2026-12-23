@@ -140,7 +140,10 @@ mod tests {
 
     #[test]
     fn a_file_in_the_trash_says_where_it_was_and_two_of_a_name_both_stay() {
-        assert_eq!([date(0), date(11_016), date(20_810)], [[1970, 1, 1], [2000, 2, 29], [2026, 12, 23]]);
+        assert_eq!(
+            [date(0), date(11_016), date(20_810)],
+            [[1970, 1, 1], [2000, 2, 29], [2026, 12, 23]]
+        );
         let root = crate::settings::folder().unwrap().join("trash");
         let _ = std::fs::remove_dir_all(&root);
         let (file, trash) = (root.join("a crab.png"), root.join("Trash"));
@@ -152,6 +155,9 @@ mod tests {
         let read = |name: &str| std::fs::read_to_string(trash.join(name)).unwrap();
         assert_eq!([read("files/a crab.png"), read("files/a crab.png.2")], ["one", "two"]);
         let note = read("info/a crab.png.2.trashinfo");
-        assert!(note.contains("/a%20crab.png\nDeletionDate=2026-12-23T10:00:00\n"), "{note}");
+        assert!(
+            note.contains("/a%20crab.png\nDeletionDate=2026-12-23T10:00:00\n"),
+            "{note}"
+        );
     }
 }

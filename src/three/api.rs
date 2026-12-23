@@ -2053,8 +2053,8 @@ impl Graphics {
 
 // What the engine itself calls.
 impl Graphics {
-    /// The material of image `path` alone (white, otherwise the default
-    /// material), made once and kept: what a scene's `"ModelMaterial": {
+    /// The material of image `path` alone (white, with what is see-through
+    /// in it cut out, otherwise the default material), made once and kept: what a scene's `"ModelMaterial": {
     /// "texture": path }` draws with, and what the editor puts on a model
     /// an image is dropped on.
     pub(crate) fn texture_material(&mut self, path: &str) -> Result<Material, crate::error::Error> {
@@ -2064,7 +2064,10 @@ impl Graphics {
             return Ok(material);
         }
         let texture = self.try_load_texture(path)?;
-        let material = self.try_create_material(MaterialDesc::default().with_texture(texture))?;
+        let material = MaterialDesc::default()
+            .with_texture(texture)
+            .with_blend(super::Blend::Cutout);
+        let material = self.try_create_material(material)?;
         self.material_names.add_texture(path, material);
         Ok(material)
     }

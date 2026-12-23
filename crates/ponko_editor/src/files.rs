@@ -107,7 +107,11 @@ pub fn used_in_words(project: &Project, names: &[String]) -> Option<String> {
 pub fn delete(editor: &mut Editor, names: &[String]) {
     let Some(project) = &mut editor.project else { return };
     // What is in a folder goes with it.
-    let inside = |name: &str| names.iter().any(|n| name.strip_prefix(n.as_str()).is_some_and(|r| r.starts_with('/')));
+    let inside = |name: &str| {
+        names
+            .iter()
+            .any(|n| name.strip_prefix(n.as_str()).is_some_and(|r| r.starts_with('/')))
+    };
     let top: Vec<&String> = names.iter().filter(|n| !inside(n)).collect();
     let files: Vec<_> = top.iter().map(|n| project.file(n)).collect();
     let all = with_contents(project, names);
@@ -223,9 +227,9 @@ pub fn duplicate(editor: &mut Editor, names: &[String]) -> Vec<String> {
         let folder = project.asset(name).is_some_and(|a| a.folder);
         let (stem, ending) = if folder { (title(name), "") } else { split(title(name)) };
         // `crab-2` becomes `crab-3`, not `crab-2-2`.
-        let base = stem.rsplit_once('-').filter(|(base, n)| {
-            !base.is_empty() && !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())
-        });
+        let base = stem
+            .rsplit_once('-')
+            .filter(|(base, n)| !base.is_empty() && !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
         let copy = project.free_name(parent(name), base.map_or(stem, |(base, _)| base), ending);
         match copy_all(&project.file(name), &project.file(&copy)) {
             Ok(()) => copies.push(copy),
@@ -286,7 +290,10 @@ const STARTER: [(&str, &[u8]); 8] = [
     ("player.png", include_bytes!("../../../assets/coin_dash/player.png")),
     ("coin.png", include_bytes!("../../../assets/coin_dash/coin.png")),
     ("house.glb", include_bytes!("../../../assets/models/house.glb")),
-    ("pickup.ogg", include_bytes!("../../../assets/coin_dash/sounds/pickup.ogg")),
+    (
+        "pickup.ogg",
+        include_bytes!("../../../assets/coin_dash/sounds/pickup.ogg"),
+    ),
     ("win.ogg", include_bytes!("../../../assets/coin_dash/sounds/win.ogg")),
     ("lose.ogg", include_bytes!("../../../assets/coin_dash/sounds/lose.ogg")),
     ("CC0-1.0.txt", include_bytes!("../../../assets/CC0-1.0.txt")),
@@ -337,7 +344,10 @@ mod tests {
     #[test]
     fn a_new_name_keeps_the_ending_and_takes_no_other_file() {
         let mut editor = editor("file_names");
-        assert_eq!(rename(&mut editor, "sea/fish.png", "shark"), Ok(Some("sea/shark.png".into())));
+        assert_eq!(
+            rename(&mut editor, "sea/fish.png", "shark"),
+            Ok(Some("sea/shark.png".into()))
+        );
         assert_eq!(rename(&mut editor, "sea", "ocean"), Ok(Some("ocean".into())));
         assert_eq!(rename(&mut editor, "crab.png", "Crab"), Ok(Some("Crab.png".into())));
         assert_eq!(rename(&mut editor, "Crab.png", "Crab.png"), Ok(None));

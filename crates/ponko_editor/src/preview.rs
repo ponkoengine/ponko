@@ -9,7 +9,7 @@ use eframe::egui::{
     self, Align, Align2, Color32, ColorImage, CornerRadius, Frame, Id, Key, Layout, Margin, Modifiers, Order,
     PointerButton, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, TextureHandle, TextureOptions, Ui, UiBuilder, Vec2,
 };
-use ponko::prelude::{Color, Vec2 as Point, vec3};
+use ponko::prelude::{Color, Vec2 as Point};
 use serde_json::{Value, json};
 
 use crate::document::Document;
@@ -39,7 +39,7 @@ enum Show {
     Reading(Receiver<Result<Read, String>>),
     Image(TextureHandle),
     Scene(Box<Scene>),
-    Sound(Sound),
+    Sound(Box<Sound>),
     Font(Vec<TextureHandle>),
     Text(String),
     Not(String),
@@ -134,7 +134,11 @@ impl Preview {
             ctx.request_repaint();
         };
         let started = std::thread::Builder::new().name("preview".into()).spawn(work).is_ok();
-        self.show = if started { Show::Reading(ready) } else { Show::Not("It can't be read now".into()) };
+        self.show = if started {
+            Show::Reading(ready)
+        } else {
+            Show::Not("It can't be read now".into())
+        };
     }
 
     fn take(&mut self, ctx: &egui::Context, plays: bool) {
@@ -160,13 +164,13 @@ impl Preview {
                 };
                 Show::Image(texture(&image, options))
             }
-            Ok(Read::Sound { peaks, seconds }) => Show::Sound(Sound {
+            Ok(Read::Sound { peaks, seconds }) => Show::Sound(Box::new(Sound {
                 peaks,
                 seconds,
                 stage: None,
                 plays,
                 at: 0.0,
-            }),
+            })),
             Ok(Read::Font(lines)) => {
                 Show::Font(lines.iter().map(|line| texture(line, TextureOptions::LINEAR)).collect())
             }
@@ -183,7 +187,11 @@ impl Preview {
             parts.push(format!("{w} × {h}"));
         }
         if let Some(count) = facts.map(|f| f.entities).filter(|count| *count > 0) {
-            parts.push(if count == 1 { "1 entity".into() } else { format!("{count} entities") });
+            parts.push(if count == 1 {
+                "1 entity".into()
+            } else {
+                format!("{count} entities")
+            });
         }
         if let Show::Sound(sound) = &self.show {
             parts.push(time(sound.seconds));
@@ -245,7 +253,9 @@ fn read_text(file: &Path, _: &str) -> Result<Read, String> {
     use std::io::Read as _;
     let mut bytes = Vec::new();
     let open = std::fs::File::open(file).map_err(|e| e.to_string())?;
-    open.take(LONGEST as u64).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    open.take(LONGEST as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
     if bytes.contains(&0) {
         return Err("This isn't a text".into());
     }
@@ -259,10 +269,14 @@ impl Scene {
         let mut stage = Stage::new(gpu, Some(&assets))?;
         let mut doc = Document::new();
         let map = studio::put_on(&mut stage, &assets, name, kind, &mut doc)?;
-        let clips = if kind == AssetKind::Model { clips(&project.file(name)) } else { Vec::new() };
+        let clips = if kind == AssetKind::Model {
+            clips(&project.file(name))
+        } else {
+            Vec::new()
+        };
         let mut scene = Self {
             stage,
-            camera: studio::camera(studio::is_solid(&doc)),
+            camera: studio::camera(studio::is_solid(&doc), kind == AssetKind::Terrain),
             doc,
             map: map.map(|(_, size)| size),
             framed: false,
@@ -270,25 +284,12 @@ impl Scene {
             clip: None,
             plays: true,
         };
-        if kind == AssetKind::Terrain {
-            scene.look_at_terrain(&project.file(name));
-        }
-        if let Some(first) = scene.clips.first().cloned() {
+        // Standing still says most of a figure.
+        let idle = scene.clips.iter().find(|clip| clip.to_lowercase().contains("idle"));
+        if let Some(first) = idle.or(scene.clips.first()).cloned() {
             scene.play(name, Some(first));
         }
         Ok(scene)
-    }
-
-    fn look_at_terrain(&mut self, file: &Path) {
-        let about: Value = std::fs::read(file)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
-        let number = |key: &str| about[key].as_f64().unwrap_or(0.0) as f32;
-        let (size, low, high) = (number("size"), number("low"), number("high"));
-        let middle = vec3(size / 2.0, low + (high - low) / 4.0, size / 2.0);
-        self.camera.frame_solid(middle, size * 0.55);
-        self.framed = true;
     }
 
     /// Plays `clip` of model `name`, or has it stand still.
@@ -391,7 +392,11 @@ impl Scene {
             .show_separator_line(false)
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    let (icon, hint) = if self.plays { (icons::PAUSE, "Pause") } else { (icons::PLAY, "Play") };
+                    let (icon, hint) = if self.plays {
+                        (icons::PAUSE, "Pause")
+                    } else {
+                        (icons::PLAY, "Play")
+                    };
                     if widgets::icon_button(ui, icon, false, hint).clicked() {
                         self.plays = !self.plays;
                     }
@@ -415,7 +420,11 @@ impl Scene {
 /// The names of the clips in a glTF file.
 fn clips(file: &Path) -> Vec<String> {
     let binary = file.extension().is_some_and(|e| e.eq_ignore_ascii_case("glb"));
-    let json = if binary { index::glb_json(file) } else { std::fs::read(file).ok() };
+    let json = if binary {
+        index::glb_json(file)
+    } else {
+        std::fs::read(file).ok()
+    };
     let json: Option<Value> = json.and_then(|j| serde_json::from_slice(&j).ok());
     let list = json.as_ref().and_then(|j| j["animations"].as_array());
     let names = list.into_iter().flatten().filter_map(|a| a["name"].as_str());
@@ -426,10 +435,16 @@ impl Sound {
     fn ui(&mut self, ui: &mut Ui, editor: &Editor, name: &str) -> Result<(), String> {
         let t = theme::theme(ui);
         let rect = ui.available_rect_before_wrap();
-        let wave = Rect::from_center_size(rect.center() - Vec2::new(0.0, 24.0), Vec2::new(rect.width() * 0.86, 170.0));
+        let wave = Rect::from_center_size(
+            rect.center() - Vec2::new(0.0, 24.0),
+            Vec2::new(rect.width() * 0.86, 170.0),
+        );
         let response = ui.interact(wave, ui.scope_id().with("wave"), Sense::click_and_drag());
         let mut seek = None;
-        if let Some(at) = response.interact_pointer_pos().filter(|_| response.clicked() || response.dragged()) {
+        if let Some(at) = response
+            .interact_pointer_pos()
+            .filter(|_| response.clicked() || response.dragged())
+        {
             let part = ((at.x - wave.left()) / wave.width()).clamp(0.0, 1.0);
             self.at = part * self.seconds;
             seek = Some(self.at);
@@ -456,11 +471,37 @@ impl Sound {
         }
         let small = theme::regular(size::SMALL);
         let under = wave.bottom() + 12.0;
-        painter.text(egui::pos2(wave.left(), under), Align2::LEFT_TOP, time(self.at), small.clone(), t.text_dim);
-        painter.text(egui::pos2(wave.right(), under), Align2::RIGHT_TOP, time(self.seconds), small, t.text_dim);
-        painter.circle_filled(button.center(), 22.0, if click.hovered() { t.accent.gamma_multiply(0.85) } else { t.accent });
+        painter.text(
+            egui::pos2(wave.left(), under),
+            Align2::LEFT_TOP,
+            time(self.at),
+            small.clone(),
+            t.text_dim,
+        );
+        painter.text(
+            egui::pos2(wave.right(), under),
+            Align2::RIGHT_TOP,
+            time(self.seconds),
+            small,
+            t.text_dim,
+        );
+        painter.circle_filled(
+            button.center(),
+            22.0,
+            if click.hovered() {
+                t.accent.gamma_multiply(0.85)
+            } else {
+                t.accent
+            },
+        );
         let icon = if self.plays { icons::PAUSE } else { icons::PLAY };
-        painter.text(button.center(), Align2::CENTER_CENTER, icon, theme::regular(20.0), t.on_accent);
+        painter.text(
+            button.center(),
+            Align2::CENTER_CENTER,
+            icon,
+            theme::regular(20.0),
+            t.on_accent,
+        );
         Ok(())
     }
 
@@ -524,7 +565,12 @@ pub fn ui(ctx: &egui::Context, editor: &mut Editor) {
     let mut step = 0isize;
     ctx.input_mut(|i| {
         close = i.consume_key(Modifiers::NONE, Key::Escape) || i.consume_key(Modifiers::NONE, Key::Space);
-        for (key, by) in [(Key::ArrowLeft, -1), (Key::ArrowUp, -1), (Key::ArrowRight, 1), (Key::ArrowDown, 1)] {
+        for (key, by) in [
+            (Key::ArrowLeft, -1),
+            (Key::ArrowUp, -1),
+            (Key::ArrowRight, 1),
+            (Key::ArrowDown, 1),
+        ] {
             if i.consume_key(Modifiers::NONE, key) {
                 step = by;
             }
@@ -542,7 +588,9 @@ pub fn ui(ctx: &egui::Context, editor: &mut Editor) {
     let side = |all: f32, most: f32| (all - 48.0).min(most).max(200.0);
     let card = Vec2::new(side(window.width(), 1100.0), side(window.height(), 780.0));
     let card = Rect::from_center_size(window.center(), card);
-    let area = egui::Area::new(Id::unique("preview")).order(Order::Foreground).fixed_pos(card.min);
+    let area = egui::Area::new(Id::unique("preview"))
+        .order(Order::Foreground)
+        .fixed_pos(card.min);
     area.show(ctx, |ui| {
         let frame = Frame::new()
             .fill(t.raised)
@@ -552,7 +600,11 @@ pub fn ui(ctx: &egui::Context, editor: &mut Editor) {
         ui.painter().add(frame.paint(card));
         // Clicks beside the buttons stay here.
         ui.allocate_rect(card, Sense::click());
-        let mut ui = ui.new_child(UiBuilder::new().max_rect(card.shrink(12.0)).layout(Layout::top_down(Align::Min)));
+        let mut ui = ui.new_child(
+            UiBuilder::new()
+                .max_rect(card.shrink(12.0))
+                .layout(Layout::top_down(Align::Min)),
+        );
         close |= head(&mut ui, editor, &preview, &mut step);
         ui.add_space(space::S);
         let name = preview.name.clone();
@@ -620,7 +672,11 @@ fn head(ui: &mut Ui, editor: &mut Editor, preview: &Preview, step: &mut isize) -
                     *step = -1;
                 }
             }
-            if editor.project.as_ref().is_some_and(|p| p.asset(&preview.name).is_some()) {
+            if editor
+                .project
+                .as_ref()
+                .is_some_and(|p| p.asset(&preview.name).is_some())
+            {
                 let level = preview.kind == AssetKind::Level;
                 let own = crate::editors::for_kind(preview.kind).is_some() || level;
                 let text = if own { "Open" } else { "Open in its program" };

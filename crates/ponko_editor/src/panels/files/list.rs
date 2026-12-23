@@ -224,7 +224,11 @@ pub fn items(project: &Project, folder: &str, query: &Query, looks: &Looks) -> V
             return BUILT_IN_TEXTURES.iter().chain(&BUILT_IN_MESHES).map(shape).collect();
         }
         FAVOURITES | RECENT => {
-            let names = if folder == RECENT { &looks.recent } else { &looks.favourites };
+            let names = if folder == RECENT {
+                &looks.recent
+            } else {
+                &looks.favourites
+            };
             let there = names.iter().filter_map(|name| project.asset(name));
             return there.map(|a| Item::of(a, project)).collect();
         }

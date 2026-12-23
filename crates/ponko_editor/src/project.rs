@@ -371,6 +371,20 @@ fn kind_of_json(path: &Path) -> AssetKind {
     kind.unwrap_or(AssetKind::Text)
 }
 
+/// The heights in a terrain file.
+pub fn read_ground(file: &Path) -> Option<ponko::terrain::Heightfield> {
+    let about: serde_json::Value = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
+    let number = |key: &str| about[key].as_f64().map(|v| v as f32);
+    let (size, low, high) = (number("size")?, number("low").unwrap_or(0.0), number("high")?);
+    let image = image::ImageReader::open(file.parent()?.join(about["heights"].as_str()?)).ok()?;
+    let image = image.with_guessed_format().ok()?.decode().ok()?.into_luma16();
+    if image.width() != image.height() || image.width() < 2 || !(size.is_finite() && size > 0.0) {
+        return None;
+    }
+    let heights = image.pixels().map(|p| low + (high - low) * f32::from(p.0[0]) / 65535.0);
+    Some(ponko::terrain::Heightfield::new(&heights.collect::<Vec<_>>(), size))
+}
+
 /// The text called `format` at the top of a JSON file, wherever it stands
 /// there. Reads no further than that, and keeps nothing else of the file.
 fn format_of(file: impl std::io::BufRead) -> Option<String> {
@@ -464,7 +478,10 @@ fn watch(
 
 /// Changes with every commit: when git last wrote its list of files.
 fn last_commit(root: &Path) -> Option<SystemTime> {
-    let git = root.ancestors().map(|folder| folder.join(".git")).find(|f| f.exists())?;
+    let git = root
+        .ancestors()
+        .map(|folder| folder.join(".git"))
+        .find(|f| f.exists())?;
     // In a worktree it is a file that says where the folder is.
     let folder = match std::fs::read_to_string(&git) {
         Ok(text) => PathBuf::from(text.trim().strip_prefix("gitdir: ")?),

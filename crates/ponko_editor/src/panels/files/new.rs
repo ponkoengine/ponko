@@ -22,8 +22,11 @@ pub struct NewFile {
     /// What is in it, given its name without folders and ending: the file
     /// itself (with an empty name) and others beside it, by what comes
     /// after its stem. A folder has nothing.
-    pub make: fn(&str, &Editor) -> Vec<(&'static str, Vec<u8>)>,
+    pub make: fn(&str, &Editor) -> Parts,
 }
+
+/// The files of a new one: what comes after its stem, and what is in it.
+pub type Parts = Vec<(&'static str, Vec<u8>)>;
 
 inventory::collect!(NewFile);
 
@@ -179,9 +182,19 @@ impl Files {
         let folder = self.real_folder().to_string();
         let Some(project) = &mut editor.project else { return };
         let within = |title: &str| {
-            if folder.is_empty() { title.to_string() } else { format!("{folder}/{title}") }
+            if folder.is_empty() {
+                title.to_string()
+            } else {
+                format!("{folder}/{title}")
+            }
         };
-        let full = |after: &str| if after.is_empty() { title.clone() } else { format!("{stem}{after}") };
+        let full = |after: &str| {
+            if after.is_empty() {
+                title.clone()
+            } else {
+                format!("{stem}{after}")
+            }
+        };
         let made = files::check_title(&title).and_then(|()| {
             let titles = std::iter::once(title.clone()).chain(contents.iter().map(|(after, _)| full(after)));
             for title in titles {

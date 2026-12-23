@@ -563,6 +563,12 @@ impl Stage {
             };
             spot.body = shape.map(|shape| Body::new(*at, shape));
         }
+        if let (Some(at), Some(file)) = (&spot.solid, entity.get("TerrainFile"))
+            && let Some(shape) = file.get("path").and_then(Value::as_str).and_then(|p| self.ground(p))
+        {
+            // The engine only moves it.
+            spot.body = Some(Body::new(d3::Transform::at(at.position), shape));
+        }
         self.spots.insert(id, spot);
     }
 
@@ -1005,6 +1011,18 @@ impl Stage {
         }
         let texture = self.game.ctx().gfx.try_load_texture(name).ok()?;
         Some([Vec2::ZERO, vec2(texture.width() as f32, texture.height() as f32)])
+    }
+
+    /// The shape of terrain file `name`.
+    fn ground(&mut self, name: &str) -> Option<Arc<Shape>> {
+        if let Some(known) = self.shapes.get(name) {
+            return known.clone();
+        }
+        let file = crate::studio::inside(self.assets.as_deref()?, name)?;
+        let ground = crate::project::read_ground(&file);
+        let shape = ground.and_then(Shape::of_ground).map(Arc::new);
+        self.shapes.insert(name.to_string(), shape.clone());
+        shape
     }
 
     /// The shape of mesh `name`, once that is loaded.

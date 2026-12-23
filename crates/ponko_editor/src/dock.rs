@@ -60,7 +60,7 @@ pub fn first_layout(size: egui::Vec2) -> DockState<Tab> {
     }
     let bottom = tabs(Place::Bottom);
     if !bottom.is_empty() {
-        tree.split_below(middle, 1.0 - part(230.0, size.y), bottom);
+        tree.split_below(middle, 1.0 - part(300.0, size.y), bottom);
     }
     dock
 }
@@ -279,9 +279,7 @@ pub fn tidy(editor: &Editor, dock: &mut DockState<Tab>, open: &mut Open) {
     let stays = |tab: &Tab| match tab {
         Tab::Level(name) => editor.level_named(name).is_some(),
         Tab::Panel(id) => panels::find(id).is_some(),
-        Tab::Asset(name) => {
-            !closed.contains(name) && editor.project.as_ref().is_some_and(|p| p.asset(name).is_some())
-        }
+        Tab::Asset(name) => !closed.contains(name) && editor.project.as_ref().is_some_and(|p| p.asset(name).is_some()),
         Tab::Welcome => true,
     };
     if dock.iter_all_tabs().all(|(_, tab)| stays(tab)) {

@@ -409,10 +409,11 @@ fn read(path: &Path, file: &Asset) -> Facts {
         None
     };
     let Some(text) = text else { return facts };
-    if lang == Lang::Json && !file.name.ends_with(".toml") {
-        if let Err(error) = serde_json::from_slice::<IgnoredAny>(&text) {
-            facts.broken = Some(format!("Its JSON is wrong: {error}"));
-        }
+    if lang == Lang::Json
+        && !file.name.ends_with(".toml")
+        && let Err(error) = serde_json::from_slice::<IgnoredAny>(&text)
+    {
+        facts.broken = Some(format!("Its JSON is wrong: {error}"));
     }
     let mut seen: HashMap<String, usize> = HashMap::new();
     let holds_entities = matches!(file.kind, AssetKind::Level | AssetKind::Prefab);
@@ -461,7 +462,11 @@ pub fn glb_json(path: &Path) -> Option<Vec<u8>> {
 
 fn size_of_image(path: &Path, head: &[u8]) -> Result<[u32; 2], String> {
     if head.starts_with(KTX2) {
-        let number = |at: usize| head.get(at..at + 4).and_then(|b| b.try_into().ok()).map(u32::from_le_bytes);
+        let number = |at: usize| {
+            head.get(at..at + 4)
+                .and_then(|b| b.try_into().ok())
+                .map(u32::from_le_bytes)
+        };
         return Ok([number(20).unwrap_or(0), number(24).unwrap_or(0)]);
     }
     let reader = image::ImageReader::open(path).and_then(image::ImageReader::with_guessed_format);
@@ -531,7 +536,13 @@ mod tests {
 
     #[test]
     fn a_name_means_the_file_it_would_load() {
-        let names = HashSet::from(["crab.png", "maps/sand.png", "maps/a.tmx", "levels/1.json", "levels/2.json"]);
+        let names = HashSet::from([
+            "crab.png",
+            "maps/sand.png",
+            "maps/a.tmx",
+            "levels/1.json",
+            "levels/2.json",
+        ]);
         let of = |text, from| resolve(text, from, &names);
         let one = |name: &str| Named::Files(vec![name.to_string()]);
         assert_eq!(of("crab.png", "assets/levels/1.json"), one("crab.png"));
@@ -540,9 +551,19 @@ mod tests {
         assert_eq!(of("../crab.png", "assets/maps/a.tmx"), one("crab.png"));
         let both = Named::Files(vec!["levels/1.json".into(), "levels/2.json".into()]);
         assert_eq!(of("levels/{n}.json", "src/main.rs"), both);
-        assert_eq!(of("claw.png", "assets/levels/1.json"), Named::Missing("claw.png".into()));
-        assert_eq!(of("claw.png", "assets/maps/a.tmx"), Named::Missing("maps/claw.png".into()));
-        assert_eq!(of("claw.png", "src/main.rs"), Named::Nothing, "code may write files, too");
+        assert_eq!(
+            of("claw.png", "assets/levels/1.json"),
+            Named::Missing("claw.png".into())
+        );
+        assert_eq!(
+            of("claw.png", "assets/maps/a.tmx"),
+            Named::Missing("maps/claw.png".into())
+        );
+        assert_eq!(
+            of("claw.png", "src/main.rs"),
+            Named::Nothing,
+            "code may write files, too"
+        );
         assert_eq!(path_beside("maps/a.tmx", "maps/sand.png"), "sand.png");
         assert_eq!(path_beside("maps/in/a.tmx", "crab.png"), "../../crab.png");
     }
@@ -561,7 +582,11 @@ mod tests {
             wrong(&file("crab.png"), page).as_deref(),
             Some("Not a PNG: it starts with <html>")
         );
-        assert_eq!(wrong(&file("crab.png"), b"\xff\xd8\xff\xe0"), None, "a JPEG can be read");
+        assert_eq!(
+            wrong(&file("crab.png"), b"\xff\xd8\xff\xe0"),
+            None,
+            "a JPEG can be read"
+        );
         assert!(wrong(&file("a.ogg"), b"").unwrap().ends_with("empty"));
         assert_eq!(wrong(&file("a.gltf"), b"\n {}"), None);
     }
@@ -583,7 +608,10 @@ mod tests {
         for name in ["crab.png", "snap.ogg", "old.png"] {
             write(&format!("assets/{name}"), "?");
         }
-        write("assets/cook.json", r#"{ "assets": { "old*": "skip", "old.png": "skip" } }"#);
+        write(
+            "assets/cook.json",
+            r#"{ "assets": { "old*": "skip", "old.png": "skip" } }"#,
+        );
         let assets = crate::project::scan(&root.join("assets"), &[]);
         let index = build(&root, &assets, &code_files(&root), &Index::default());
         let place = |file: &str, line, times| Use {

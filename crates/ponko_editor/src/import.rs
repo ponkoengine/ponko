@@ -108,7 +108,10 @@ impl Import {
     }
 
     fn target_at(&self, at: Option<Pos2>) -> Target {
-        let under = self.before.iter().filter(|(rect, _)| at.is_some_and(|at| rect.contains(at)));
+        let under = self
+            .before
+            .iter()
+            .filter(|(rect, _)| at.is_some_and(|at| rect.contains(at)));
         // The smallest is the one on top: a folder in the panel.
         let smallest = under.min_by(|a, b| a.0.area().total_cmp(&b.0.area()));
         smallest.map_or_else(|| Target::Folder(self.folder.clone()), |(_, target)| target.clone())
@@ -251,10 +254,16 @@ fn hear(ctx: &egui::Context, editor: &mut Editor) {
         for problem in &done.problems {
             editor.toast(Weight::Warn, problem.clone());
         }
-        let Some(first) = done.names.first().cloned() else { continue };
+        let Some(first) = done.names.first().cloned() else {
+            continue;
+        };
         if done.copied > 0 {
             let many = done.copied;
-            let what = if many == 1 { "1 file".to_string() } else { format!("{many} files") };
+            let what = if many == 1 {
+                "1 file".to_string()
+            } else {
+                format!("{many} files")
+            };
             let folder = first.rsplit_once('/').map_or("the assets folder", |(folder, _)| folder);
             editor.toast(Weight::Info, format!("{what} added to {folder}"));
         }
@@ -300,7 +309,11 @@ fn carry_out(plan: Plan, answer: Answer, assets: &Path, count: &AtomicUsize) -> 
                 continue;
             }
             // What is replaced can be had back.
-            let old = if to.exists() { trash::put(std::slice::from_ref(&to)) } else { Ok(()) };
+            let old = if to.exists() {
+                trash::put(std::slice::from_ref(&to))
+            } else {
+                Ok(())
+            };
             match old.and_then(|()| copy_file(from, &to).map_err(|e| e.to_string())) {
                 Ok(()) => done.copied += 1,
                 Err(why) => {
@@ -321,7 +334,10 @@ fn carry_out(plan: Plan, answer: Answer, assets: &Path, count: &AtomicUsize) -> 
 fn beside(bundle: &Bundle, assets: &Path) -> Bundle {
     let title = bundle.name.rsplit('/').next().unwrap_or(&bundle.name);
     let parent = bundle.name.strip_suffix(title).unwrap_or("");
-    let folder = bundle.files.iter().all(|(_, name)| name.starts_with(&format!("{}/", bundle.name)));
+    let folder = bundle
+        .files
+        .iter()
+        .all(|(_, name)| name.starts_with(&format!("{}/", bundle.name)));
     let (stem, ending) = if folder { (title, "") } else { split(title) };
     let alone = !folder && bundle.files.len() == 1;
     let free = |ending: &str| {
@@ -337,18 +353,30 @@ fn beside(bundle: &Bundle, assets: &Path) -> Bundle {
         };
     }
     let new = free("");
-    let old = if folder { format!("{}/", bundle.name) } else { parent.to_string() };
+    let old = if folder {
+        format!("{}/", bundle.name)
+    } else {
+        parent.to_string()
+    };
     let into = |name: &str| format!("{new}/{}", name.strip_prefix(&old).unwrap_or(name));
     Bundle {
         name: if folder { new.clone() } else { into(&bundle.name) },
-        files: bundle.files.iter().map(|(from, name)| (from.clone(), into(name))).collect(),
+        files: bundle
+            .files
+            .iter()
+            .map(|(from, name)| (from.clone(), into(name)))
+            .collect(),
     }
 }
 
 /// Looks at dropped `files` that are to go into `folder`.
 fn plan(files: &[PathBuf], folder: &str, assets: &Path) -> Plan {
     let mut plan = Plan::default();
-    let at_top = if folder.is_empty() { String::new() } else { format!("{folder}/") };
+    let at_top = if folder.is_empty() {
+        String::new()
+    } else {
+        format!("{folder}/")
+    };
     let real_assets = assets.canonicalize().unwrap_or_else(|_| assets.to_path_buf());
     let mut known: BTreeSet<String> = BTreeSet::new();
     let mut bundles: Vec<Bundle> = Vec::new();
@@ -388,11 +416,20 @@ fn plan(files: &[PathBuf], folder: &str, assets: &Path) -> Plan {
     for mut bundle in bundles {
         let whole = bundle.files.is_empty();
         bundle.files.retain(|(_, name)| known.insert(name.clone()));
-        if whole || bundle.files.iter().any(|(_, name)| *name == bundle.name || name.starts_with(&bundle.name)) {
+        if whole
+            || bundle
+                .files
+                .iter()
+                .any(|(_, name)| *name == bundle.name || name.starts_with(&bundle.name))
+        {
             plan.bundles.push(bundle);
         }
     }
-    let order = |b: &Bundle| files.iter().position(|f| f.file_name().is_some_and(|n| b.name.ends_with(&*n.to_string_lossy())));
+    let order = |b: &Bundle| {
+        files
+            .iter()
+            .position(|f| f.file_name().is_some_and(|n| b.name.ends_with(&*n.to_string_lossy())))
+    };
     plan.bundles.sort_by_key(order);
     for (from, name) in plan.bundles.iter().flat_map(|b| &b.files) {
         let to = assets.join(name);
@@ -417,7 +454,9 @@ fn walk(folder: &Path, name: &str, depth: usize, files: &mut Vec<(PathBuf, Strin
     let mut entries: Vec<_> = std::fs::read_dir(folder).into_iter().flatten().flatten().collect();
     entries.sort_by_key(std::fs::DirEntry::file_name);
     for entry in entries {
-        let Ok(title) = entry.file_name().into_string() else { continue };
+        let Ok(title) = entry.file_name().into_string() else {
+            continue;
+        };
         if title.starts_with('.') || depth > DEEP {
             continue;
         }
@@ -450,13 +489,21 @@ fn companions(file: &Path, at_top: &str, files: &mut Vec<(PathBuf, String)>) {
         for literal in literals(&bytes, lang) {
             let text = literal.text.replace("%20", " ");
             let path = Path::new(&text);
-            let plain = !text.is_empty() && path.components().all(|p| matches!(p, Component::Normal(_) | Component::CurDir));
+            let plain = !text.is_empty()
+                && path
+                    .components()
+                    .all(|p| matches!(p, Component::Normal(_) | Component::CurDir));
             let there = next.parent().unwrap_or(folder).join(path);
             if !plain || !there.is_file() {
                 continue;
             }
-            let own = there.strip_prefix(folder).ok().map(|p| p.components().filter(|c| *c != Component::CurDir).collect::<PathBuf>());
-            let Some(name) = own.as_deref().and_then(slashes) else { continue };
+            let own = there
+                .strip_prefix(folder)
+                .ok()
+                .map(|p| p.components().filter(|c| *c != Component::CurDir).collect::<PathBuf>());
+            let Some(name) = own.as_deref().and_then(slashes) else {
+                continue;
+            };
             let name = format!("{at_top}{name}");
             if !files.iter().any(|(_, n)| *n == name) {
                 files.push((there.clone(), name));
@@ -509,7 +556,9 @@ pub fn question(ui: &mut Ui, editor: &mut Editor) {
     let Some(at) = editor.import.jobs.iter().position(|j| j.plan.is_some()) else {
         return;
     };
-    let Some(plan) = &editor.import.jobs[at].plan else { return };
+    let Some(plan) = &editor.import.jobs[at].plan else {
+        return;
+    };
     let t = theme(ui);
     let all: usize = plan.bundles.iter().map(|b| b.files.len()).sum();
     let first = plan.taken.first().cloned().unwrap_or_default();
@@ -560,7 +609,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         for (file, text) in [
             ("from/crab.png", "a crab"),
-            ("from/boat.gltf", r#"{"buffers":[{"uri":"boat.bin"}],"images":[{"uri":"skins/wood.png"}]}"#),
+            (
+                "from/boat.gltf",
+                r#"{"buffers":[{"uri":"boat.bin"}],"images":[{"uri":"skins/wood.png"}]}"#,
+            ),
             ("from/boat.bin", "numbers"),
             ("from/skins/wood.png", "wood"),
             ("from/song.aiff", "la"),
@@ -574,7 +626,11 @@ mod tests {
     }
 
     fn names(plan: &Plan) -> Vec<&str> {
-        plan.bundles.iter().flat_map(|b| &b.files).map(|(_, n)| n.as_str()).collect()
+        plan.bundles
+            .iter()
+            .flat_map(|b| &b.files)
+            .map(|(_, n)| n.as_str())
+            .collect()
     }
 
     #[test]
@@ -583,7 +639,10 @@ mod tests {
         let from = |name: &str| root.join("from").join(name);
         let files = [from("boat.bin"), from("boat.gltf"), from("song.aiff"), from("pack")];
         let plan = plan(&files, "art", &root.join("assets"));
-        assert_eq!(names(&plan), ["art/boat.gltf", "art/boat.bin", "art/skins/wood.png", "art/pack/a.png"]);
+        assert_eq!(
+            names(&plan),
+            ["art/boat.gltf", "art/boat.bin", "art/skins/wood.png", "art/pack/a.png"]
+        );
         let whole: Vec<&str> = plan.bundles.iter().map(|b| b.name.as_str()).collect();
         assert_eq!(whole, ["art/boat.gltf", "art/pack"], "the parts are none of their own");
         assert_eq!(plan.refused, ["Ponko can't read song.aiff: save it as .ogg or .wav"]);
@@ -601,7 +660,10 @@ mod tests {
         let done = carry_out(drop(), Answer::KeepBoth, &assets, &count);
         assert_eq!((done.names, done.copied), (vec!["art/crab-2.png".to_string()], 1));
         let read = |name: &str| std::fs::read_to_string(assets.join(name)).unwrap();
-        assert_eq!([read("art/crab.png"), read("art/crab-2.png")], ["another crab", "a crab"]);
+        assert_eq!(
+            [read("art/crab.png"), read("art/crab-2.png")],
+            ["another crab", "a crab"]
+        );
         // Dropped again after that, only the one of another content asks.
         std::fs::rename(assets.join("art/crab-2.png"), assets.join("art/crab.png")).unwrap();
         let again = drop();
@@ -609,7 +671,10 @@ mod tests {
         assert_eq!(carry_out(again, Answer::Replace, &assets, &count).copied, 0);
         // One of the project's own is only shown.
         let own = plan(&[assets.join("art/crab.png")], "", &assets);
-        assert_eq!((own.bundles[0].name.as_str(), own.bundles[0].files.len()), ("art/crab.png", 0));
+        assert_eq!(
+            (own.bundles[0].name.as_str(), own.bundles[0].files.len()),
+            ("art/crab.png", 0)
+        );
     }
 
     #[test]

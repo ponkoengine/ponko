@@ -370,7 +370,8 @@ fn a_sound_with_a_place_is_saved_by_its_file() {
         let e = ctx.world.spawn((ponko::d3::Transform::default(),));
         let error = ctx.world.set_json(e, "AudioSource3D", wind.clone()).unwrap_err();
         assert!(error.to_string().contains("isn't loaded"), "{error}");
-        ctx.load_scene_assets(&json!({ "AudioSource3D": wind.clone() })).unwrap();
+        ctx.load_scene_assets(&json!({ "AudioSource3D": wind.clone() }))
+            .unwrap();
         ctx.world.set_json(e, "AudioSource3D", wind).unwrap();
         let saved = ctx.world.get_json(e, "AudioSource3D").unwrap();
         assert_eq!(saved["sound"], "coin_dash/sounds/win.ogg");

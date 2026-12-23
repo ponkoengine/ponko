@@ -8,9 +8,9 @@ use eframe::egui::{
 
 use crate::document;
 use crate::editor::{Editor, Request};
+use crate::project::AssetKind;
 use crate::theme::{self, size, space};
 use crate::view::Kind;
-use crate::project::AssetKind;
 use crate::{about, commands, entities, files, level_view, panels, schema};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

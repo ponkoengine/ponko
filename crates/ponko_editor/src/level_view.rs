@@ -5,15 +5,15 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use eframe::egui::{
-    self, Align2, Color32, CursorIcon, Event, Key, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2,
-    Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui,
+    self, Align2, Color32, CursorIcon, Event, Key, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Rect,
+    Response, RichText, Sense, Stroke, StrokeKind, Ui,
 };
 use ponko::prelude::*;
 
 use crate::document::Id;
 use crate::editor::Editor;
-use crate::level::{Level, Parts};
 use crate::import::Target;
+use crate::level::{Level, Parts};
 use crate::stage::{self, Look, Place};
 use crate::theme::{self, size, theme};
 use crate::tools::{self, Tool, View, gizmo3d, pick};
@@ -74,8 +74,7 @@ pub fn ui(ui: &mut Ui, editor: &mut Editor, name: &str) {
 
 /// The letters of the tools.
 fn tool_keys(ui: &Ui, editor: &mut Editor, name: &str) {
-    let quiet =
-        !ui.ctx().text_edit_focused() && !editor.is_covered() && !editor.panel_has_keys() && !editor.tool_busy;
+    let quiet = !ui.ctx().text_edit_focused() && !editor.is_covered() && !editor.panel_has_keys() && !editor.tool_busy;
     let steady = ui.input(|i| !i.pointer.secondary_down() && i.modifiers.is_none());
     if quiet && steady && editor.level_is_active(name) {
         for def in tools::all() {
@@ -143,6 +142,10 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         line: color(t.grid),
         axes: t.axes.map(color),
     };
+    if placing {
+        // A line would hide much of what is put down.
+        level.hover = None;
+    }
     let around = around(level, &t);
     let mut icons = std::mem::take(&mut level.marks);
     let mut parts = level.at_hand();
@@ -554,7 +557,11 @@ fn from_outside(view: &View, editor: &Editor, level: &str) {
         let line = Stroke::new(2.0, view.theme.accent);
         view.painter().rect_stroke(view.rect, 0.0, line, StrokeKind::Inside);
         let what = if count == 1 { "it" } else { "them" };
-        placing::note(view, &format!("Let go to add {what} to the project and place {what} here"), true);
+        placing::note(
+            view,
+            &format!("Let go to add {what} to the project and place {what} here"),
+            true,
+        );
     }
 }
 
