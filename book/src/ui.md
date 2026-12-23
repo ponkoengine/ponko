@@ -18,6 +18,25 @@ The engine handles layout/input before frame systems and draws the tree above
 scene sprites. The retained tree is the game's UI: menus, HUDs, shops, dialogs.
 The immediate widgets, `ctx.immediate_ui().panel`, `label` and `button`
 ([Camera and UI](camera-ui.md#ui)), are for debug overlays and quick prototypes.
+
+```rust
+use ponko::ui::UiLayout;
+
+let menu = ctx.ui.root().layout(UiLayout::centered(300.0, 214.0).padding(24.0).gap(10.0)).id();
+ctx.ui.title(menu, "Paused");
+ctx.ui.button(menu, "Continue").primary().focused();
+ctx.ui.button(menu, "Options");
+ctx.ui.button(menu, "Quit to title");
+ctx.ui.push_modal(menu);
+```
+
+![A dark panel with round corners: the title Paused, an orange button and two grey ones](images/ui-default-look.png)
+
+This is what a menu looks like before anyone styles it. Text is easy to read
+on every part, controls light up under the pointer and give a little when
+they are pressed, the focused one has a ring, and on a touch screen they are
+big enough for a finger. `.primary()` marks the one button a screen is about.
+
 A node can hold a string table key instead of text and follow the game's
 language ([Localization](localization.md)).
 

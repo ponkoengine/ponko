@@ -23,7 +23,7 @@ pub fn build(ctx: &mut Ctx) {
     ui.toggle(root, "Gift wrap")
         .layout(UiLayout::fixed(220.0, 28.0))
         .name("gift");
-    let buy = ui.button(root, "Buy selected item");
+    let buy = ui.button(root, "Buy selected item").primary();
     buy.layout(UiLayout::fixed(220.0, 40.0)).enabled(false).name("buy");
     ui.set_name(root, "shop");
     ui.push_modeless(root);
@@ -37,7 +37,7 @@ pub fn build(ctx: &mut Ctx) {
     ui.label(dialog, "")
         .layout(UiLayout::fixed(320.0, 40.0))
         .name("message");
-    let confirm = ui.button(dialog, "Confirm purchase");
+    let confirm = ui.button(dialog, "Confirm purchase").primary();
     confirm.layout(UiLayout::fixed(240.0, 36.0)).name("confirm");
     ui.button(dialog, "Back")
         .layout(UiLayout::fixed(240.0, 30.0))

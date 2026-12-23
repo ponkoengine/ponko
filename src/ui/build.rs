@@ -662,11 +662,7 @@ pub(super) fn readable_on(fill: Color) -> Color {
     };
     let light = 0.2126 * linear(fill.r) + 0.7152 * linear(fill.g) + 0.0722 * linear(fill.b);
     // Where the contrast with black and with white is the same.
-    if light > 0.18 {
-        Color::rgb(0.07, 0.08, 0.10)
-    } else {
-        Color::WHITE
-    }
+    if light > 0.18 { Color::BLACK } else { Color::WHITE }
 }
 
 /// `color` moved towards `to` by `t` (0 to 1), its alpha kept.
@@ -813,11 +809,18 @@ impl UiTheme {
     /// assert_eq!(theme.primary_paint().background, theme.accent);
     /// ```
     pub fn primary_paint(&self) -> UiPaint {
+        // White text would fade on a lighter fill.
+        let color = readable_on(self.accent);
+        let (hover, pressed) = if color == Color::WHITE {
+            (towards(self.accent, 0.0, 0.12), towards(self.accent, 0.0, 0.25))
+        } else {
+            (towards(self.accent, 1.0, 0.18), towards(self.accent, 0.0, 0.18))
+        };
         UiPaint {
             background: self.accent,
-            hover: towards(self.accent, 1.0, 0.18),
-            pressed: towards(self.accent, 0.0, 0.18),
-            color: readable_on(self.accent),
+            hover,
+            pressed,
+            color,
             // The ring has to show on the accent color too.
             accent: self.text,
             border_width: 0.0,

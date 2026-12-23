@@ -148,7 +148,7 @@ pub(super) fn framed(widget: UiWidget) -> bool {
 }
 
 /// How much of its text's color a disabled control keeps.
-const DISABLED_INK: f32 = 0.5;
+const DISABLED_INK: f32 = 0.55;
 
 /// Room for a slider's knob at each end, in UI units.
 const SLIDER_END: f32 = 12.0;
@@ -279,7 +279,7 @@ impl Ctx {
                 text.max.x -= w + 6.0 * scale;
             }
             UiWidget::Toggle => {
-                let radius = ui.theme().radius.max(0.0).min(MARK * 0.25) * scale;
+                let radius = ui.theme().radius.clamp(0.0, MARK * 0.25) * scale;
                 if n.value > 0.5 {
                     gfx.ui_fill_rounded(mark, accent, z + 0.4, radius);
                     // The tick.
