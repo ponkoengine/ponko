@@ -239,11 +239,14 @@ impl Files {
         }
     }
 
-    fn read(&self, name: &str) -> std::io::Result<Vec<u8>> {
+    fn read(&self, name: &str) -> Result<Vec<u8>, crate::error::Error> {
         match self {
             Files::Pack(p) => p.read(name),
             Files::Memory(m) => m.get(name).map(|b| b.to_vec()).ok_or_else(|| {
-                std::io::Error::new(std::io::ErrorKind::NotFound, format!("\"{name}\" is not in the mod"))
+                crate::error::Error::new(
+                    crate::error::ErrorKind::NotFound,
+                    format!("\"{name}\" is not in the mod"),
+                )
             }),
         }
     }
@@ -1116,11 +1119,11 @@ impl AssetSource for ModSource {
         self.mods[slot].files.size(name)
     }
 
-    fn read(&self, name: &str) -> std::io::Result<Vec<u8>> {
+    fn read(&self, name: &str) -> Result<Vec<u8>, crate::error::Error> {
         match self.files.get(name) {
             Some(&slot) => self.mods[slot].files.read(name),
-            None => Err(std::io::Error::new(
-                std::io::ErrorKind::NotFound,
+            None => Err(crate::error::Error::new(
+                crate::error::ErrorKind::NotFound,
                 format!("\"{name}\" is in no mod"),
             )),
         }

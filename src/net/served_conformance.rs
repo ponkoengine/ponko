@@ -52,7 +52,7 @@ impl JoinState for Counted {
         self.captures.fetch_add(1, Ordering::SeqCst);
         self.inner.capture(world, out);
     }
-    fn restore(&mut self, world: &mut World, bytes: &[u8]) -> Result<(), String> {
+    fn restore(&mut self, world: &mut World, bytes: &[u8]) -> Result<(), crate::error::Error> {
         self.inner.restore(world, bytes)?;
         if self.bad {
             *self.inner.0.lock().unwrap() += 1;
@@ -159,7 +159,7 @@ fn large_commands_arrive_atomically_under_loss_during_a_join() {
     let player = v.s.nets[1].player();
     assert_eq!(v.s.nets[1].input_limit(), limit);
     let error = v.s.nets[1].try_set_input_bytes(&vec![0; limit + 1]).unwrap_err();
-    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    assert_eq!(error.kind(), crate::error::ErrorKind::Invalid);
     assert!(error.to_string().contains(&format!("{limit}")));
 
     let sizes = [1, MAX_INPUT_BYTES, MAX_INPUT_BYTES + 1, limit];
@@ -576,7 +576,7 @@ impl JoinState for CounterOnly {
     fn capture(&mut self, _world: &World, out: &mut Vec<u8>) {
         out.extend_from_slice(&self.0.lock().unwrap().to_le_bytes());
     }
-    fn restore(&mut self, _world: &mut World, bytes: &[u8]) -> Result<(), String> {
+    fn restore(&mut self, _world: &mut World, bytes: &[u8]) -> Result<(), crate::error::Error> {
         let counter = bytes.first_chunk::<8>().ok_or("short")?;
         *self.0.lock().unwrap() = i64::from_le_bytes(*counter);
         Ok(())

@@ -14,6 +14,8 @@ use std::time::Duration;
 use renet::{ChannelConfig, ConnectionConfig, RenetClient, SendType};
 use serde::{Serialize, de::DeserializeOwned};
 
+use crate::error::{Error, ErrorKind};
+
 /// Maximum application payload, in either lane (1 MiB).
 /// ```
 /// assert_eq!(ponko::net::MAX_MESSAGE_BYTES, 1024 * 1024);
@@ -830,8 +832,8 @@ fn nonce() -> u64 {
     h.write_u8(1);
     h.finish().max(1)
 }
-fn invalid(message: &str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidInput, message)
+fn invalid(message: &str) -> Error {
+    Error::new(ErrorKind::Invalid, message)
 }
 
 /// A game-owned, explicitly polled message endpoint. Hosts talk to clients;
@@ -950,18 +952,17 @@ impl NetMessages {
     ///
     /// # Errors
     ///
-    /// `InvalidInput` if `max_clients` is outside 1..=1024, or the error of
+    /// `Invalid` if `max_clients` is outside 1..=1024, or the error of
     /// binding or configuring the socket.
     ///
     /// ```
     /// let host = ponko::net::NetMessages::host("127.0.0.1:0", 4).unwrap();
     /// ```
-    pub fn host(addr: impl ToSocketAddrs, max_clients: usize) -> io::Result<Self> {
+    pub fn host(addr: impl ToSocketAddrs, max_clients: usize) -> Result<Self, Error> {
         if !(1..=1024).contains(&max_clients) {
             return Err(invalid("max_clients must be 1..=1024"));
         }
-        let socket = UdpSocket::bind(addr)?;
-        socket.set_nonblocking(true)?;
+        let socket = super::bind::udp(addr)?;
         let mut net = Self::new(Wire::Udp(socket), true, max_clients);
         net.cookies = Some(Cookies::new());
         Ok(net)
@@ -971,21 +972,17 @@ impl NetMessages {
     ///
     /// # Errors
     ///
-    /// `InvalidInput` if `addr` resolves to no address, or the error of
+    /// `Invalid` if `addr` resolves to no address, or the error of
     /// resolving it or binding the local socket. They are returned at once;
     /// a host that never answers shows up later as `Disconnected`.
     ///
     /// ```
     /// let client = ponko::net::NetMessages::join("127.0.0.1:7777").unwrap();
     /// ```
-    pub fn join(addr: impl ToSocketAddrs) -> io::Result<Self> {
-        let addr = addr
-            .to_socket_addrs()?
-            .next()
-            .ok_or_else(|| invalid("no host address"))?;
+    pub fn join(addr: impl ToSocketAddrs) -> Result<Self, Error> {
+        let addr = super::bind::resolve(addr)?[0];
         let bind = if addr.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" };
-        let socket = UdpSocket::bind(bind)?;
-        socket.set_nonblocking(true)?;
+        let socket = super::bind::udp(bind)?;
         let mut net = Self::new(Wire::Udp(socket), false, 1);
         net.links.insert(PeerId::HOST, Link::new(addr, nonce(), 0, net.now));
         Ok(net)
@@ -1107,7 +1104,7 @@ impl NetMessages {
     }
     /// A game's poll, once a frame: on the wall clock, or on the game's
     /// (`game_time`, seconds) with [`game_clock`](Self::game_clock).
-    pub(crate) fn poll_frame(&mut self, game_time: f64) -> io::Result<()> {
+    pub(crate) fn poll_frame(&mut self, game_time: f64) -> Result<(), Error> {
         if !self.game_clock {
             return self.poll();
         }
@@ -1151,16 +1148,16 @@ impl NetMessages {
     /// let host = ponko::net::NetMessages::host("127.0.0.1:0", 4).unwrap().accept_web("127.0.0.1:0").unwrap();
     /// ```
     /// # Errors
-    /// `InvalidInput` unless this is a UDP host (or it already accepts
+    /// `Invalid` unless this is a UDP host (or it already accepts
     /// browser clients); `Unsupported` in a browser; the socket's error if
     /// `addr` can't be bound.
-    pub fn accept_web(mut self, addr: impl ToSocketAddrs) -> io::Result<Self> {
+    pub fn accept_web(mut self, addr: impl ToSocketAddrs) -> Result<Self, Error> {
         #[cfg(not(target_arch = "wasm32"))]
         {
             if !self.hosting || !matches!(self.wire, Wire::Udp(_)) {
                 return Err(invalid("only a UDP host accepts browser clients"));
             }
-            let web = super::websocket::WebListener::bind(addr)?;
+            let web = super::bind::web(addr)?;
             let Wire::Udp(socket) = self.wire else {
                 unreachable!("checked above");
             };
@@ -1170,10 +1167,7 @@ impl NetMessages {
         #[cfg(target_arch = "wasm32")]
         {
             let _ = (&mut self, addr);
-            Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "a browser can't accept connections",
-            ))
+            Err(Error::new(ErrorKind::Unsupported, "a browser can't accept connections"))
         }
     }
     /// Start joining a host over WebSocket at `url`, such as
@@ -1185,31 +1179,31 @@ impl NetMessages {
     /// let client = ponko::net::NetMessages::join_web("ws://127.0.0.1:7778").unwrap();
     /// ```
     /// # Errors
-    /// `InvalidInput` for a URL that isn't `ws://` (or `wss://` in a browser)
+    /// `Invalid` for a URL that isn't `ws://` (or `wss://` in a browser)
     /// with a host; `Unsupported` for `wss://` on the desktop.
-    pub fn join_web(url: &str) -> io::Result<Self> {
+    pub fn join_web(url: &str) -> Result<Self, Error> {
         let client = super::websocket::WebClient::connect(url)?;
         let mut net = Self::new(Wire::Web(Box::new(client)), false, 1);
         net.links
             .insert(PeerId::HOST, Link::new(super::websocket::HOST, nonce(), 0, net.now));
         Ok(net)
     }
-    /// Queue bytes for a connected peer. Returns `NotConnected` for unknown or
-    /// joining peers, `InvalidInput` above 1 MiB and `WouldBlock` when the lane's
+    /// Queue bytes for a connected peer. Returns `Network` for unknown or
+    /// joining peers, `Invalid` above 1 MiB and `Limit` when the lane's
     /// 4 MiB send budget is exhausted. Reliable messages remain queued until acked.
     ///
     /// # Errors
     ///
-    /// `NotConnected` for an unknown or still joining peer, `InvalidInput`
+    /// `Network` for an unknown or still joining peer, `Invalid`
     /// for more than 1 MiB (or an exhausted unreliable sequence), and
-    /// `WouldBlock` when the lane's 4 MiB send budget is full.
+    /// `Limit` when the lane's 4 MiB send budget is full.
     ///
     /// ```
     /// use ponko::prelude::*;
     /// let mut nets = ponko::net::NetMessages::loopback(2);
     /// assert!(nets[1].send(ponko::net::PeerId::HOST, ponko::net::Lane::Reliable, b"hi").is_err());
     /// ```
-    pub fn send(&mut self, peer: PeerId, lane: Lane, bytes: &[u8]) -> io::Result<()> {
+    pub fn send(&mut self, peer: PeerId, lane: Lane, bytes: &[u8]) -> Result<(), Error> {
         if bytes.len() > MAX_MESSAGE_BYTES {
             return Err(invalid("message exceeds 1 MiB"));
         }
@@ -1217,10 +1211,10 @@ impl NetMessages {
             .links
             .get_mut(&peer)
             .filter(|l| l.connected)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "peer is not connected"))?;
+            .ok_or_else(|| Error::new(ErrorKind::Network, "peer is not connected"))?;
         let extra = if lane == Lane::Unreliable { 8 } else { 0 };
         if !link.renet.can_send_message(lane.channel(), bytes.len() + extra) {
-            return Err(io::Error::new(io::ErrorKind::WouldBlock, "message lane is full"));
+            return Err(Error::new(ErrorKind::Limit, "message lane is full"));
         }
         let mut payload = Vec::with_capacity(bytes.len() + extra);
         if lane == Lane::Unreliable {
@@ -1246,8 +1240,8 @@ impl NetMessages {
     /// let mut nets = ponko::net::NetMessages::loopback(2);
     /// let _ = nets[1].send_serde(ponko::net::PeerId::HOST, ponko::net::Lane::Reliable, &42u32);
     /// ```
-    pub fn send_serde<T: Serialize>(&mut self, peer: PeerId, lane: Lane, value: &T) -> io::Result<()> {
-        let bytes = serde_json::to_vec(value).map_err(io::Error::other)?;
+    pub fn send_serde<T: Serialize>(&mut self, peer: PeerId, lane: Lane, value: &T) -> Result<(), Error> {
+        let bytes = serde_json::to_vec(value)?;
         self.send(peer, lane, &bytes)
     }
     /// Queue a message for all connected peers. Stops on the first error;
@@ -1255,14 +1249,14 @@ impl NetMessages {
     ///
     /// # Errors
     ///
-    /// `InvalidInput` for more than 1 MiB, or the first error of
+    /// `Invalid` for more than 1 MiB, or the first error of
     /// [`send`](Self::send) for a connected peer.
     ///
     /// ```
     /// use ponko::prelude::*;
     /// ponko::net::NetMessages::loopback(2)[0].send_to_all(ponko::net::Lane::Reliable, b"hello").unwrap();
     /// ```
-    pub fn send_to_all(&mut self, lane: Lane, bytes: &[u8]) -> io::Result<()> {
+    pub fn send_to_all(&mut self, lane: Lane, bytes: &[u8]) -> Result<(), Error> {
         if bytes.len() > MAX_MESSAGE_BYTES {
             return Err(invalid("message exceeds 1 MiB"));
         }
@@ -1286,7 +1280,7 @@ impl NetMessages {
     /// # Errors
     ///
     /// The first error of the socket, or of sending to one of the peers, and
-    /// `WouldBlock` while thousands of events wait unread: read
+    /// `Limit` while thousands of events wait unread: read
     /// [`events`](Self::events). Every peer was served all the same, so go
     /// on polling. Errors of answering a stranger are only counted
     /// ([`MessageStats::send_errors`]).
@@ -1295,7 +1289,7 @@ impl NetMessages {
     /// let mut nets = ponko::net::NetMessages::loopback(2);
     /// nets[0].poll().unwrap();
     /// ```
-    pub fn poll(&mut self) -> io::Result<()> {
+    pub fn poll(&mut self) -> Result<(), Error> {
         let delta = self.last_poll.elapsed();
         self.poll_elapsed(delta)
     }
@@ -1317,7 +1311,7 @@ impl NetMessages {
     /// let mut nets = ponko::net::NetMessages::loopback(2);
     /// nets[0].poll_elapsed(std::time::Duration::from_millis(16)).unwrap();
     /// ```
-    pub fn poll_elapsed(&mut self, elapsed: Duration) -> io::Result<()> {
+    pub fn poll_elapsed(&mut self, elapsed: Duration) -> Result<(), Error> {
         self.last_poll = crate::perf::Instant::now();
         let elapsed = if self.has_polled {
             elapsed.min((self.timeout / 2).max(Duration::from_nanos(1)))
@@ -1376,11 +1370,11 @@ impl NetMessages {
             t.flush();
         }
         if let Some(e) = self.failure.take() {
-            return Err(e);
+            return Err(Error::socket(e));
         }
         if self.events.len() >= EVENT_LIMIT || self.unread.bytes >= CHANNEL_MEMORY {
-            return Err(io::Error::new(
-                io::ErrorKind::WouldBlock,
+            return Err(Error::new(
+                ErrorKind::Limit,
                 "message events are not being read: read them every frame, \
                  a peer with too many unread messages is disconnected",
             ));
@@ -1764,7 +1758,7 @@ impl NetMessages {
     ///
     /// # Errors
     ///
-    /// `NotConnected` for an unknown peer, or the socket's error while
+    /// `Network` for an unknown peer, or the socket's error while
     /// sending the notifications.
     ///
     /// ```
@@ -1772,15 +1766,16 @@ impl NetMessages {
     /// let mut nets = ponko::net::NetMessages::loopback(2);
     /// nets[1].disconnect(ponko::net::PeerId::HOST).unwrap();
     /// ```
-    pub fn disconnect(&mut self, peer: PeerId) -> io::Result<()> {
+    pub fn disconnect(&mut self, peer: PeerId) -> Result<(), Error> {
         let link = self
             .links
             .remove(&peer)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "unknown peer"))?;
+            .ok_or_else(|| Error::new(ErrorKind::Network, "unknown peer"))?;
         self.events
             .push_back(MessageEvent::Disconnected(peer, "disconnected locally".into()));
         for _ in 0..3 {
-            self.send_raw(link.addr, BYE, link.client_nonce, link.server_nonce, &[])?;
+            self.send_raw(link.addr, BYE, link.client_nonce, link.server_nonce, &[])
+                .map_err(Error::socket)?;
         }
         Ok(())
     }
@@ -1860,7 +1855,7 @@ impl NetMessages {
     }
 
     /// Queues `bytes` on an internal lane (the replication layer's).
-    pub(crate) fn send_internal(&mut self, peer: PeerId, reliable: bool, bytes: &[u8]) -> io::Result<()> {
+    pub(crate) fn send_internal(&mut self, peer: PeerId, reliable: bool, bytes: &[u8]) -> Result<(), Error> {
         if bytes.len() > MAX_MESSAGE_BYTES {
             return Err(invalid("message exceeds 1 MiB"));
         }
@@ -1868,14 +1863,14 @@ impl NetMessages {
             .links
             .get_mut(&peer)
             .filter(|l| l.connected)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "peer is not connected"))?;
+            .ok_or_else(|| Error::new(ErrorKind::Network, "peer is not connected"))?;
         let channel = if reliable {
             INTERNAL_RELIABLE
         } else {
             INTERNAL_UNRELIABLE
         };
         if !link.renet.can_send_message(channel, bytes.len()) {
-            return Err(io::Error::new(io::ErrorKind::WouldBlock, "message lane is full"));
+            return Err(Error::new(ErrorKind::Limit, "message lane is full"));
         }
         link.renet.send_message(channel, bytes.to_vec());
         Ok(())

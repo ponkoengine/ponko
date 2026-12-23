@@ -160,7 +160,7 @@ impl JoinState for BigState {
         self.captures.fetch_add(1, Ordering::SeqCst);
         *self.capture_time.lock().unwrap() += started.elapsed();
     }
-    fn restore(&mut self, world: &mut World, bytes: &[u8]) -> Result<(), String> {
+    fn restore(&mut self, world: &mut World, bytes: &[u8]) -> Result<(), Error> {
         let (hash, data) = bytes.split_first_chunk::<8>().ok_or("too short")?;
         world.insert_resource(Big {
             data: data.to_vec(),

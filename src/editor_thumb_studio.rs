@@ -38,12 +38,12 @@ impl crate::assets::AssetSource for Files {
         "editor-thumbnails"
     }
 
-    fn read(&self, name: &str) -> std::io::Result<Vec<u8>> {
+    fn read(&self, name: &str) -> Result<Vec<u8>, crate::error::Error> {
         self.0
             .borrow()
             .get(name)
             .cloned()
-            .ok_or_else(|| std::io::ErrorKind::NotFound.into())
+            .ok_or_else(|| crate::error::Error::new(crate::error::ErrorKind::NotFound, format!("no {name:?}")))
     }
 }
 

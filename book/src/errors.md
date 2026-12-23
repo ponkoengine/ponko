@@ -61,6 +61,42 @@ fn icon(ctx: &mut Ctx, name: &str) -> Texture {
 # let _ = icon(ctx, "icons/coin.png");
 ```
 
+### One error type, and `?`
+
+Every call a game makes fails with `ponko::Error` (it is in the prelude), and
+`?` turns the other errors startup code meets into one: `std::io::Error`,
+`serde_json::Error`, a `String` or a `&str`. So a setup with files,
+settings and a network session needs no conversions
+([`try_setup`](getting-started.md#when-loading-fails) takes it):
+
+```rust,no_run
+use ponko::net::NetMessages;
+
+fn host(ctx: &mut Ctx) -> Result<(), Error> {
+    ctx.load_scene("arena.json")?;
+    let port: u16 = serde_json::from_str(&std::fs::read_to_string("port.json")?)?;
+    if port < 1024 {
+        return Err("choose a port from 1024 on".into());
+    }
+    ctx.net.messages = Some(NetMessages::host(("0.0.0.0", port), 8)?);
+    Ok(())
+}
+# Game::new("t", 1, 1).try_setup(host).run();
+```
+
+A connection that fails has the kind `ErrorKind::Network`, and the message
+says what to do:
+
+```text
+ponko: port 7777 is in use: another copy of the game may be running (port 0 takes any free one)
+```
+
+`ErrorKind::Limit` from `send` or `poll` means a queue is full for now: read
+the events that wait, or send again next frame. A `String` or `&str` becomes
+`ErrorKind::Invalid`; use `Error::new(kind, message)` for another kind. A few
+modules have a type of their own that carries more (`AnimationGraphError`
+names the state, `ModError` the mod); `?` turns those into `Error` too.
+
 C and C++ get the same message, kind and path through `ponko_last_error()`,
 `ponko_last_error_kind()` and `ponko_last_error_path()` after a call that
 fails.

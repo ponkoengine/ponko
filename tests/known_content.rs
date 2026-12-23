@@ -29,13 +29,13 @@ impl ponko::assets::AssetSource for Folder {
         "known-content"
     }
 
-    fn read(&self, name: &str) -> std::io::Result<Vec<u8>> {
+    fn read(&self, name: &str) -> Result<Vec<u8>, Error> {
         // Asset names here come from the cache's own files: refuse any
         // that climbs out of it.
         if name.split(['/', '\\']).any(|part| part == "..") {
-            return Err(std::io::ErrorKind::NotFound.into());
+            return Err(Error::new(ErrorKind::NotFound, format!("no {name:?}")));
         }
-        std::fs::read(self.0.join(name))
+        Ok(std::fs::read(self.0.join(name))?)
     }
 }
 

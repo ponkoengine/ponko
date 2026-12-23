@@ -4,8 +4,9 @@
 //! crate itself stays reachable as [`unstable_steamworks`](super::unstable_steamworks).
 
 use std::fmt;
-use std::io;
 use std::str::FromStr;
+
+use crate::error::{Error, ErrorKind};
 
 /// A started Steam client for one app (feature `steam`). Start it once, at
 /// launch, and pass it to [`Net::steam_host`](super::Net::steam_host),
@@ -36,7 +37,7 @@ impl SteamClient {
     ///
     /// # Errors
     ///
-    /// `NotConnected` when Steam isn't running (or not logged in), another
+    /// `Network` when Steam isn't running (or not logged in), another
     /// error when Steam refuses for another reason (an outdated client, an
     /// app the account doesn't own). The message says which.
     ///
@@ -44,7 +45,7 @@ impl SteamClient {
     /// let client = ponko::net::SteamClient::init_app(480)?;
     /// # Ok::<(), std::io::Error>(())
     /// ```
-    pub fn init_app(app_id: u32) -> io::Result<SteamClient> {
+    pub fn init_app(app_id: u32) -> Result<SteamClient, Error> {
         steamworks::Client::init_app(app_id)
             .map(|inner| SteamClient { inner })
             .map_err(init_error)
@@ -61,7 +62,7 @@ impl SteamClient {
     /// let client = ponko::net::SteamClient::init()?;
     /// # Ok::<(), std::io::Error>(())
     /// ```
-    pub fn init() -> io::Result<SteamClient> {
+    pub fn init() -> Result<SteamClient, Error> {
         steamworks::Client::init()
             .map(|inner| SteamClient { inner })
             .map_err(init_error)
@@ -146,12 +147,12 @@ impl fmt::Debug for SteamClient {
     }
 }
 
-fn init_error(e: steamworks::SteamAPIInitError) -> io::Error {
+fn init_error(e: steamworks::SteamAPIInitError) -> Error {
     let kind = match e {
-        steamworks::SteamAPIInitError::NoSteamClient(_) => io::ErrorKind::NotConnected,
-        _ => io::ErrorKind::Other,
+        steamworks::SteamAPIInitError::NoSteamClient(_) => ErrorKind::Network,
+        _ => ErrorKind::Unsupported,
     };
-    io::Error::new(
+    Error::new(
         kind,
         format!("could not start Steam (is it running and logged in?): {e}"),
     )
@@ -287,9 +288,9 @@ mod tests {
     #[test]
     fn init_errors_say_steam_is_missing() {
         let e = init_error(steamworks::SteamAPIInitError::NoSteamClient("no client".into()));
-        assert_eq!(e.kind(), io::ErrorKind::NotConnected);
+        assert_eq!(e.kind(), ErrorKind::Network);
         assert!(e.to_string().contains("is it running"), "{e}");
         let e = init_error(steamworks::SteamAPIInitError::VersionMismatch("old".into()));
-        assert_eq!(e.kind(), io::ErrorKind::Other);
+        assert_eq!(e.kind(), ErrorKind::Unsupported);
     }
 }

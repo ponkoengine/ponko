@@ -249,7 +249,7 @@ desktop build joins over UDP, a web build over `wss://`:
 use ponko::net::lobby::LobbyClient;
 use ponko::net::rtc::RtcConfig;
 
-# fn run() -> std::io::Result<()> {
+# fn run() -> Result<(), ponko::prelude::Error> {
 let lobby = if cfg!(target_arch = "wasm32") {
     LobbyClient::join_web("wss://lobby.example.org")?
 } else {
