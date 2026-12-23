@@ -6,7 +6,7 @@ Read [the conventions](README.md#conventions) first. Do it once per OS you have 
 
 ## K1. The editor's menus
 
-- **Run:** `ponko editor --example editor` (from the repository), then `ponko editor --example editor --features 3d` for the 3D one.
+- **Run:** `ponko editor --old --example editor` (from the repository), then `ponko editor --old --example editor --features 3d` for the 3D one.
 - **Look for:** **File**, **Edit**, **Author**, **Window** and **Help** each open next to their button, inside the window, with no entry cut off or overlapping. A shortcut is written beside each entry that has one (⌘ on macOS, Ctrl elsewhere), the same key the **Help → Shortcuts** list shows. Entries that can't act now (Undo with no history, Reload from disk for an untitled scene, Save selection as prefab with nothing selected) are greyed out, and nothing else is. **Open recent** shows a submenu once a file was opened. **Window → Assets panel** hides the asset panel and shows it again, and the view re-centres each time.
 - **Record:** date ______ · hardware ______ · OS and scale ______ · result ______ · issue # if it failed ______
 

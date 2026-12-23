@@ -231,6 +231,11 @@ spawned from it, a moment after the file changes:
 - a file that doesn't load, or breaks the convention, keeps the old scene
   and prints why.
 
+Painting over a picture the file uses (a `.png` next to a `.gltf`) updates
+the scenes too, without another export. Models the game loads by name from
+the same file, characters and their clips follow as well
+([Models while the game runs](3d.md#models-while-the-game-runs)).
+
 `ctx.assets.reloaded_files()` lists the file that frame. Renaming an
 object, or moving it under another parent, is a new node to the engine:
 the old entity goes and a new one comes.

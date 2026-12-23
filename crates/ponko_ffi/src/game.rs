@@ -674,6 +674,8 @@ pub const PONKO_SYSTEM_UPDATE_AUDIO3D: u32 = 12;
 pub const PONKO_SYSTEM_DRAW_PARTICLES: u32 = 13;
 /// 2D skeletons advancing and posing, at the end of `PONKO_PHASE_ANIMATE`.
 pub const PONKO_SYSTEM_UPDATE_SKELETONS2D: u32 = 14;
+/// Despawning what a `PonkoLifetime` ends, at the end of `PONKO_PHASE_SIM_LAST`.
+pub const PONKO_SYSTEM_EXPIRE_LIFETIMES: u32 = 17;
 
 /// Removes systems by id (Rust's `Game::remove`): an id from
 /// `ponko_game_add_system_id`, or a `PONKO_SYSTEM_*` constant for a

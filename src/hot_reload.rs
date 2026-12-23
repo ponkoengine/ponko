@@ -65,6 +65,19 @@ pub(crate) enum Asset {
     /// A glTF file spawned as a scene (`GltfRoot::spawn`); the watched name is its path.
     #[cfg(feature = "3d")]
     GltfScene,
+    /// A glTF file loaded with `load_mesh`, `load_clips` and the like, or a
+    /// file its geometry is in; the watched name is the glTF file's path.
+    #[cfg(feature = "3d")]
+    Model,
+    /// An image a glTF file names, for its materials; the watched name is the
+    /// glTF file's path.
+    #[cfg(feature = "3d")]
+    ModelImage,
+    /// A glTF file made solid (`Ctx::load_collision_mesh`, or a scene's
+    /// collider), or a file its geometry is in; the watched name is the glTF
+    /// file's path.
+    #[cfg(feature = "physics3d")]
+    CollisionMesh,
     /// A mixer file (`Audio::load_mixer`), applied again whole.
     Mixer,
 }
@@ -120,14 +133,19 @@ impl SharedWatcher {
         self.0.borrow_mut().watch(name, path, asset);
     }
 
-    /// Whether `path` is watched for an asset `matches` picks.
+    /// Watches `files` for the asset loaded as `name`, and stops watching
+    /// files it was made from before and isn't now.
     #[cfg(feature = "3d")]
-    pub(crate) fn watching(&self, path: &Path, matches: impl Fn(&Asset) -> bool) -> bool {
-        self.0
-            .borrow()
+    pub(crate) fn watch_files(&self, name: &str, files: Vec<PathBuf>, asset: Asset) {
+        let mut watcher = self.0.borrow_mut();
+        watcher
             .files
-            .iter()
-            .any(|f| f.path == path && matches(&f.asset))
+            .retain(|f| f.name != name || f.asset != asset || files.contains(&f.path));
+        for file in files {
+            // One already watched keeps its stamp: a change since it was
+            // read is still seen.
+            watcher.watch(name, file, asset);
+        }
     }
 
     /// Stops watching the previous dependencies of this named asset.

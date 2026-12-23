@@ -354,6 +354,7 @@ pub mod text;
 pub mod texture;
 pub mod tilemap;
 mod time;
+pub mod timers;
 pub mod ui;
 #[cfg(feature = "video")]
 pub mod video;

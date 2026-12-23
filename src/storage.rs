@@ -954,6 +954,7 @@ impl crate::ctx::Ctx {
     /// The simulation clock goes on from `save`'s tick. Saves from before
     /// they had one leave it alone.
     fn resume_clock(&mut self, save: &serde_json::Value) {
+        crate::timers::clock_loaded(&mut self.world, save);
         // More than `sim_time` can count (2^53) is a damaged file's.
         if let Some(tick) = save[SIM_TICK].as_u64().filter(|&tick| tick <= 1 << 53) {
             self.resume_sim_tick(tick);

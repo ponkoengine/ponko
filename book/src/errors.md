@@ -137,13 +137,26 @@ Check spelling and case, or place the file under one of these assets/ folders. N
 Hint: names are relative to the assets/ folder, so drop the leading `assets/`: try "crab.png" (it exists there)
 ```
 
+### The right file under a wrong name
+
+The disks of macOS and Windows take `Hero.png` for `hero.png`, and Windows
+takes `props\crate.png` too. A packaged game, a web page and Linux don't, so
+the engine refuses such a name on every system, and says which one to write:
+
+```text
+ponko: "Hero.png" not found in assets/: the file there is called "hero.png", so write that name. This system's disk takes both for the same file; a packaged game, a web page and Linux don't.
+```
+
+This goes for every kind of asset, and for the files that a glTF model, a
+tile map or a skeleton names. A name that a packaged game doesn't find lists
+the names in its pack that are like it.
+
 ### Started from another folder
 
 A game started on its own (from an IDE, a file manager or
 `target/debug/my_game`) has no `Cargo.toml` to go by: it looks next to the
 program and in the folder it was started from. When none of the folders
-exists, the name is not the problem, and the message says so (**not in
-0.2.0**):
+exists, the name is not the problem, and the message says so:
 
 ```text
 ponko: "crab.png" not found in assets/. Looked in:

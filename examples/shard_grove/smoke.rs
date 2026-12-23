@@ -287,7 +287,7 @@ pub fn autopilot(ctx: &mut Ctx, goal: Goal) {
         .world
         .query::<(&Transform, &Crawler)>()
         .iter()
-        .any(|(t, c)| c.stun <= 0.0 && flat_distance(t.position, at) < 3.5);
+        .any(|(t, c)| c.stun.ready(&ctx.time) && flat_distance(t.position, at) < 3.5);
     let intent = ctx.world.resource_mut::<Intent>();
     intent.movement = vec2(local.x, -local.z);
     intent.pulse |= danger;

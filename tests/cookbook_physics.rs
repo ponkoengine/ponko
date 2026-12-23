@@ -327,16 +327,15 @@ const COYOTE_SECS: f32 = 0.1; // a jump still works this long after running off 
 const JUMP_BUFFER_SECS: f32 = 0.12; // a press this long before landing is remembered
 const JUMP_SPEED: f32 = 450.0;
 
-/// The seconds left in each window, on the player.
+/// What was true a moment ago, on the player.
 #[derive(Component, Default)]
 struct JumpWindows {
-    coyote: f32, // full while standing on something, then runs down
-    buffer: f32, // full when jump is pressed, then runs down
+    grounded: Recent,
+    pressed: Recent,
 }
 
 /// Replaces `platformer_controls`: the same walk, and a jump with a grace window on each side.
 fn forgiving_controls(ctx: &mut Ctx) {
-    let dt = ctx.time.dt();
     let Move(movement) = *ctx.world.resource::<Move>();
     let run = ctx.input.action_axis2(movement).x;
     let pressed = ctx.input.key_pressed(Key::Space);
@@ -349,24 +348,12 @@ fn forgiving_controls(ctx: &mut Ctx) {
                 .physics
                 .cast_ray(feet, Vec2::Y, 4.0, QueryFilter::default().exclude(me))
                 .is_some();
-            // Standing refills the coyote window (not while rising from a jump);
-            // a press refills the buffer. Both run down with time.
-            let rising = v.linear.y < -1.0;
-            w.coyote = if grounded && !rising {
-                COYOTE_SECS
-            } else {
-                (w.coyote - dt).max(0.0)
-            };
-            w.buffer = if pressed {
-                JUMP_BUFFER_SECS
-            } else {
-                (w.buffer - dt).max(0.0)
-            };
-            // Jump when both are open, and use them up so one press is one jump.
-            if w.coyote > 0.0 && w.buffer > 0.0 {
+            let rising = v.linear.y < -1.0; // leaving the ground in a jump isn't standing
+            w.grounded.set(&ctx.time, grounded && !rising);
+            w.pressed.set(&ctx.time, pressed);
+            if w.grounded.within(&ctx.time, COYOTE_SECS) && w.pressed.within(&ctx.time, JUMP_BUFFER_SECS) {
                 v.linear.y = -JUMP_SPEED;
-                w.coyote = 0.0;
-                w.buffer = 0.0;
+                *w = JumpWindows::default(); // used up, so one press is one jump
             }
         });
 }
@@ -375,7 +362,7 @@ fn forgiving_controls(ctx: &mut Ctx) {
 /// What a run of the forgiving player did, tick by tick.
 #[derive(Default)]
 struct Frames {
-    standing: Vec<bool>, // the coyote window was refilled this tick
+    standing: Vec<bool>, // on the ground this tick
     jumped_at: Vec<u64>, // ticks on which the jump fired
 }
 
@@ -411,7 +398,7 @@ fn run_forgiving(ledge: bool, keys: InputScenario, ticks: u64) -> Frames {
             let tick = ctx.time.sim_tick();
             let mut now = (false, false);
             ctx.world.query::<(&JumpWindows, &Velocity)>().for_each(|(w, v)| {
-                now = (w.coyote == COYOTE_SECS, v.linear.y == -JUMP_SPEED);
+                now = (w.grounded.within(&ctx.time, 0.0), v.linear.y == -JUMP_SPEED);
             });
             let frames = ctx.world.resource_mut::<Frames>();
             frames.standing.push(now.0);

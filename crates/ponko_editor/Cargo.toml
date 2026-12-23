@@ -1,0 +1,35 @@
+[package]
+name = "ponko_editor"
+version = "0.2.0"
+description = "The Ponko editor: projects, levels, assets and play mode for the Ponko game engine"
+keywords = ["gamedev", "editor", "level-editor", "engine"]
+categories = ["game-development", "development-tools"]
+readme = "README.md"
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+# Not built with the engine: `cargo build` at the root builds the engine
+# only, and no other crate depends on this one.
+
+[dependencies]
+# Its public API only. `embed` draws levels into the editor's window.
+ponko = { path = "../..", version = "0.2.0", default-features = false, features = ["window", "embed", "3d", "physics", "physics3d", "image-jpeg", "image-webp"] }
+# The project templates of `ponko new`.
+ponko_cli = { path = "../ponko_cli", version = "0.2.0", default-features = false }
+eframe = { version = "0.37", default-features = false, features = ["accesskit", "default_fonts", "wayland", "x11", "wgpu_no_default_features"] }
+egui-wgpu = { version = "0.37", default-features = false }
+egui_dock = { version = "0.22", features = ["serde"] }
+rfd = "0.18"
+glam = "0.34"
+# Panels, tools, field widgets, commands and asset editors register
+# themselves from their own files.
+inventory = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+pollster = "1.0"

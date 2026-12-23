@@ -17,6 +17,8 @@
   hold the game logic and read no input directly, so tests and agents can
   drive them headless.
 - `src/main.rs`: starts it.
+- `assets/levels/main.json`: the level the game starts with, made in the
+  editor (`ponko editor`): its entities and their components.
 - `assets/`: files the game loads by name (`settings.json` holds the numbers
   to tune).
 

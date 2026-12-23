@@ -223,6 +223,8 @@ pub struct Ctx {
     /// Lists for the loops over [`touches`](Self::touches).
     #[cfg(any(feature = "physics", feature = "physics3d"))]
     pub(crate) spare_touches: crate::collision::SpareTouches,
+    /// List for the entities whose `Lifetime` ends in a tick.
+    pub(crate) spare_expired: Vec<ponko_ecs::Entity>,
     /// Seed for `random()`.
     pub(crate) seed: u64,
     /// Index of the running system, so systems get different random streams.
@@ -495,6 +497,7 @@ impl Ctx {
             crate::reflect::WorldReflect::reflect::<crate::d3::ReflectionRefresh>(&mut world);
         }
         crate::reflect::reflect_derived(&mut world);
+        world.snapshot_resource::<crate::timers::TimerClock>();
         world
     }
 
@@ -541,6 +544,7 @@ impl Ctx {
             events: Events::default(),
             #[cfg(any(feature = "physics", feature = "physics3d"))]
             spare_touches: Default::default(),
+            spare_expired: Vec::new(),
             seed: crate::random::DEFAULT_SEED,
             system_index: 0,
             headless: false,
@@ -960,6 +964,7 @@ impl Ctx {
     /// ticks.
     pub(crate) fn set_sim_tick(&mut self, tick: u64) {
         self.time.set_sim_tick(tick);
+        self.time.set_held_ticks(crate::timers::held_ticks(&self.world));
         self.events.set_tick(tick);
         // Residency tells ticks apart by this (it is also set before each
         // system), so loads between ticks see the new one.
@@ -982,6 +987,7 @@ impl Ctx {
 
     pub(crate) fn advance_tick(&mut self) {
         self.time.advance_tick();
+        crate::timers::tick_ran(&mut self.world);
         self.set_sim_tick(self.time.sim_tick());
         self.debug.end_tick();
         self.audio.forget_started();
@@ -1253,7 +1259,19 @@ impl Ctx {
 
     /// Loads the textures of sprites and meshes of models that `json` (a
     /// scene, a prefab, or components) names, so they can be spawned.
-    pub(crate) fn load_scene_assets(&mut self, json: &serde_json::Value) -> Result<(), crate::error::Error> {
+    ///
+    /// Loading them is what makes a component that names one readable from
+    /// JSON; [`Ctx::load_scene`] does it by itself. A file that is missing is
+    /// an error that names it.
+    ///
+    /// ```no_run
+    /// # fn f(ctx: &mut ponko::Ctx) -> Result<(), ponko::error::Error> {
+    /// let crab = ponko::json!({ "Sprite": { "texture": "crab.png" } });
+    /// ctx.load_scene_assets(&crab)?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn load_scene_assets(&mut self, json: &serde_json::Value) -> Result<(), crate::error::Error> {
         let mut names = Vec::new();
         crate::reflect::asset_names(json, "Sprite", "texture", &mut names);
         crate::reflect::asset_names(json, "ParticleEmitter2D", "texture", &mut names);
@@ -1294,6 +1312,8 @@ impl Ctx {
         }
         let mut changed = std::mem::take(&mut self.assets.reload_pending);
         self.assets.watcher.changed(now, &mut changed);
+        #[cfg(feature = "3d")]
+        self.reload_models(&mut changed);
         for (asset, file, name) in changed.drain(..) {
             let texture = match asset {
                 Asset::Texture(t) => t,
@@ -1349,12 +1369,11 @@ impl Ctx {
                     self.assets.report_reload(name, applied);
                     continue;
                 }
+                // Taken out and applied together by `reload_models`.
                 #[cfg(feature = "3d")]
-                Asset::GltfScene => {
-                    let applied = self.reload_gltf(&name);
-                    self.assets.report_reload(name, applied);
-                    continue;
-                }
+                Asset::Model | Asset::ModelImage | Asset::GltfScene => continue,
+                #[cfg(feature = "physics3d")]
+                Asset::CollisionMesh => continue,
                 #[cfg(feature = "3d")]
                 Asset::Shader(id) => {
                     let applied =

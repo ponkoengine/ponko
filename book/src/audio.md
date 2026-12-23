@@ -802,10 +802,11 @@ pressed a key. The engine opens its audio output at that first gesture, and
 `ctx.audio.unlocked()` becomes `true` when that output starts (on the desktop
 it is always `true`). Before the gesture:
 
-- Looping sounds (music, ambience) wait and start at the gesture, with the
-  volume, bus and effects they were given. Their handles work meanwhile:
-  `stop` cancels one, `set_effects` changes it.
-- One-shots are dropped: a click or a footstep heard seconds late would be
+- Looping sounds and music wait and start at the gesture. Their handles work
+  meanwhile: `stop` cancels one, `set_volume`, `set_speed`, `set_priority`
+  and `set_effects` change what it starts with, and a fade goes on from
+  where it is by then. `music_beat()` stays at 0 until the song starts.
+- One-shots and stingers are dropped: a click or a footstep heard seconds late would be
   out of place.
 
 So a game starts its music in setup as it does on the desktop. If the

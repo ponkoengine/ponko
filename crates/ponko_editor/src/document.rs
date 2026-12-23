@@ -1,0 +1,701 @@
+//! A level as it is saved, and every way to change it.
+//!
+//! The document is the truth: JSON components per entity, exactly what the
+//! file holds, so a component of the game's that the editor doesn't know is
+//! kept as it is. The world the views draw is made from it (`stage.rs`).
+//!
+//! All changes go through [`Document::edit`], which makes one undo step of
+//! whatever happens inside.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use serde_json::{Map, Value, json};
+
+/// An entity's id: the one it has in the file, and in the drawn world.
+pub type Id = u64;
+
+/// The components that attach an entity to its parent, 2D and 3D.
+pub const LINKS: [&str; 2] = ["Attached", "Attached3D"];
+
+/// One entity as saved.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Entity {
+    /// Its components by name.
+    pub components: Map<String, Value>,
+    /// Whatever else its entry in the file holds.
+    pub extra: Map<String, Value>,
+}
+
+impl Entity {
+    pub fn new(components: Value) -> Self {
+        Self {
+            components: match components {
+                Value::Object(map) => map,
+                _ => Map::new(),
+            },
+            extra: Map::new(),
+        }
+    }
+
+    pub fn get(&self, component: &str) -> Option<&Value> {
+        self.components.get(component)
+    }
+
+    pub fn has(&self, component: &str) -> bool {
+        self.components.contains_key(component)
+    }
+
+    /// The entity it hangs off.
+    pub fn parent(&self) -> Option<Id> {
+        LINKS.iter().find_map(|link| self.get(link)?.get("to")?.as_u64())
+    }
+
+    /// What to call it: its name, else what it shows.
+    pub fn label(&self) -> String {
+        if let Some(name) = self.get("EntityName").and_then(Value::as_str)
+            && !name.is_empty()
+        {
+            return name.to_string();
+        }
+        let asset = |component: &str, field: &str| self.get(component)?.get(field)?.as_str().map(file_stem);
+        asset("Sprite", "texture")
+            .or_else(|| asset("Model", "mesh"))
+            .or_else(|| asset("PrefabInstance", "path"))
+            .or_else(|| {
+                let shown = self
+                    .components
+                    .keys()
+                    .find(|name| !name.starts_with("Transform") && !LINKS.contains(&name.as_str()));
+                shown.map(|name| words(name))
+            })
+            .unwrap_or_else(|| "Entity".to_string())
+    }
+}
+
+fn file_stem(path: &str) -> String {
+    let file = path.rsplit(['/', ':']).next().unwrap_or(path);
+    let stem = file.split('.').next().unwrap_or(file);
+    let mut letters = stem.chars();
+    letters
+        .next()
+        .map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+}
+
+/// A Rust name as words: `PointLight2D` is "Point Light 2D", `max_speed`
+/// "Max speed".
+pub fn words(name: &str) -> String {
+    let mut out = String::new();
+    let chars: Vec<char> = name.chars().collect();
+    for (i, &c) in chars.iter().enumerate() {
+        let before = i.checked_sub(1).map(|i| chars[i]);
+        let new_word = match before {
+            Some('_') => true,
+            Some(b) => {
+                (c.is_uppercase() && b.is_lowercase())
+                    || (c.is_ascii_digit() && b.is_alphabetic())
+                    || (c.is_uppercase() && b.is_uppercase() && chars.get(i + 1).is_some_and(|n| n.is_lowercase()))
+            }
+            None => false,
+        };
+        if c == '_' {
+            continue;
+        }
+        if new_word {
+            out.push(' ');
+        }
+        // The first word, and axes: "Flip X".
+        let alone = new_word && matches!(chars.get(i + 1), None | Some('_'));
+        if out.is_empty() || alone {
+            out.extend(c.to_uppercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Something before and after a step.
+type Change<T> = (T, T);
+
+/// An entity before and after a step; `None` where it isn't there.
+type Touched = (Id, Option<Arc<Entity>>, Option<Arc<Entity>>);
+
+/// One undo step: what the entities it touched were before and after.
+#[derive(Debug, Clone)]
+struct Step {
+    serial: u64,
+    label: String,
+    merge: Option<u64>,
+    entities: Vec<Touched>,
+    order: Option<Change<Arc<Vec<Id>>>>,
+    resources: Option<Change<Map<String, Value>>>,
+}
+
+/// Who is whose child, in the order they are listed.
+#[derive(Debug, Default)]
+pub struct Tree {
+    pub roots: Vec<Id>,
+    children: HashMap<Id, Vec<Id>>,
+}
+
+impl Tree {
+    pub fn children(&self, id: Id) -> &[Id] {
+        self.children.get(&id).map_or(&[], Vec::as_slice)
+    }
+
+    /// `id` and everything under it, parents first.
+    pub fn with_descendants(&self, id: Id) -> Vec<Id> {
+        let mut out = vec![id];
+        let mut at = 0;
+        while at < out.len() {
+            out.extend_from_slice(self.children(out[at]));
+            at += 1;
+        }
+        out
+    }
+}
+
+/// An open level.
+#[derive(Debug, Default)]
+pub struct Document {
+    entities: HashMap<Id, Arc<Entity>>,
+    order: Arc<Vec<Id>>,
+    resources: Map<String, Value>,
+    /// Top-level keys the editor doesn't know, kept.
+    extra: Map<String, Value>,
+    undo: Vec<Step>,
+    redo: Vec<Step>,
+    /// The step the file on disk has, 0 being the file as opened.
+    saved: Option<u64>,
+    serial: u64,
+    revision: u64,
+    next_id: Id,
+    /// Entities changed since the stage last asked.
+    dirty: HashSet<Id>,
+    tree: std::cell::RefCell<Option<(u64, Arc<Tree>)>>,
+}
+
+impl Document {
+    /// An empty level.
+    pub fn new() -> Self {
+        Self {
+            saved: Some(0),
+            ..Self::default()
+        }
+    }
+
+    /// Reads a level file (`ponko-world`).
+    ///
+    /// # Errors
+    /// Says what is wrong with the file.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let value: Value = serde_json::from_str(text).map_err(|e| format!("not valid JSON: {e}"))?;
+        let Value::Object(mut top) = value else {
+            return Err("not a level: expected a JSON object".into());
+        };
+        match top.remove("format").as_ref().and_then(Value::as_str) {
+            Some("ponko-world") => {}
+            Some("ponko-prefab") => return Err("a prefab, not a level; prefabs can't be opened yet".into()),
+            _ => return Err("not a level: it has no \"format\": \"ponko-world\"".into()),
+        }
+        match top.remove("version").as_ref().and_then(Value::as_u64) {
+            Some(1) => {}
+            Some(newer) => return Err(format!("saved by a newer engine (version {newer})")),
+            None => return Err("it has no version".into()),
+        }
+        let mut doc = Self::new();
+        if let Some(Value::Object(resources)) = top.remove("resources") {
+            doc.resources = resources;
+        }
+        let list = match top.remove("entities") {
+            Some(Value::Array(list)) => list,
+            None => Vec::new(),
+            Some(_) => return Err("its \"entities\" is not a list".into()),
+        };
+        // Written by the engine for the save it came from; never true of ours.
+        top.remove("not_saved");
+        doc.extra = top;
+        let mut order = Vec::with_capacity(list.len());
+        for (i, entry) in list.into_iter().enumerate() {
+            let Value::Object(mut entry) = entry else {
+                return Err(format!("entity number {i} is not an object"));
+            };
+            let id = entry
+                .remove("entity")
+                .and_then(|v| v.as_u64())
+                .ok_or_else(|| format!("entity number {i} has no id"))?;
+            let components = match entry.remove("components") {
+                Some(Value::Object(map)) => map,
+                None => Map::new(),
+                Some(_) => return Err(format!("the components of entity {id} are not an object")),
+            };
+            let entity = Entity {
+                components,
+                extra: entry,
+            };
+            if doc.entities.insert(id, Arc::new(entity)).is_some() {
+                return Err(format!("entity {id} is there twice"));
+            }
+            order.push(id);
+        }
+        doc.next_id = order.iter().map(|id| (id & 0xffff_ffff) + 1).max().unwrap_or(0);
+        doc.dirty = order.iter().copied().collect();
+        doc.order = Arc::new(order);
+        Ok(doc)
+    }
+
+    /// The level as the file's text.
+    pub fn text(&self) -> String {
+        let entities: Vec<Value> = self
+            .order
+            .iter()
+            .filter_map(|id| Some((id, self.entities.get(id)?)))
+            .map(|(id, entity)| {
+                let mut entry = entity.extra.clone();
+                entry.insert("entity".into(), json!(id));
+                entry.insert("components".into(), Value::Object(entity.components.clone()));
+                Value::Object(entry)
+            })
+            .collect();
+        let mut top = self.extra.clone();
+        top.insert("format".into(), json!("ponko-world"));
+        top.insert("version".into(), json!(1));
+        top.insert("entities".into(), Value::Array(entities));
+        if !self.resources.is_empty() {
+            top.insert("resources".into(), Value::Object(self.resources.clone()));
+        }
+        crate::json::write(&Value::Object(top))
+    }
+
+    /// The entities, in the file's order.
+    pub fn ids(&self) -> &[Id] {
+        &self.order
+    }
+
+    pub fn len(&self) -> usize {
+        self.order.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.order.is_empty()
+    }
+
+    pub fn entity(&self, id: Id) -> Option<&Arc<Entity>> {
+        self.entities.get(&id)
+    }
+
+    pub fn component(&self, id: Id, name: &str) -> Option<&Value> {
+        self.entities.get(&id)?.get(name)
+    }
+
+    /// The name shown for an entity.
+    pub fn label(&self, id: Id) -> String {
+        self.entity(id).map_or_else(|| "(gone)".into(), |e| e.label())
+    }
+
+    /// Goes up with every change, undo and redo included.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub fn is_dirty(&self) -> bool {
+        self.saved != Some(self.at())
+    }
+
+    fn at(&self) -> u64 {
+        self.undo.last().map_or(0, |step| step.serial)
+    }
+
+    /// Notes that the file has what the document has.
+    pub fn mark_saved(&mut self) {
+        self.saved = Some(self.at());
+        self.seal();
+    }
+
+    /// Notes that the file has something else, as after a recovery.
+    pub fn mark_unsaved(&mut self) {
+        self.saved = None;
+    }
+
+    /// The hierarchy; made again only after a change.
+    pub fn tree(&self) -> Arc<Tree> {
+        if let Some((revision, tree)) = &*self.tree.borrow()
+            && *revision == self.revision
+        {
+            return tree.clone();
+        }
+        let mut tree = Tree::default();
+        for &id in self.order.iter() {
+            match self.entities[&id].parent().filter(|p| self.entities.contains_key(p)) {
+                Some(parent) if parent != id && !self.is_under(parent, id) => {
+                    tree.children.entry(parent).or_default().push(id);
+                }
+                _ => tree.roots.push(id),
+            }
+        }
+        let tree = Arc::new(tree);
+        *self.tree.borrow_mut() = Some((self.revision, tree.clone()));
+        tree
+    }
+
+    /// Whether `id` is `above` or somewhere under it.
+    pub fn is_under(&self, id: Id, above: Id) -> bool {
+        let mut at = Some(id);
+        for _ in 0..256 {
+            match at {
+                Some(e) if e == above => return true,
+                Some(e) => at = self.entities.get(&e).and_then(|e| e.parent()),
+                None => return false,
+            }
+        }
+        false
+    }
+
+    /// Has the stage look at `ids` again, though they didn't change.
+    pub fn touch(&mut self, ids: &[Id]) {
+        self.dirty.extend(ids);
+    }
+
+    /// Has the stage make every entity new.
+    pub fn touch_all(&mut self) {
+        self.dirty.extend(self.order.iter());
+    }
+
+    /// The entities changed since the last call.
+    pub fn take_changes(&mut self) -> HashSet<Id> {
+        std::mem::take(&mut self.dirty)
+    }
+
+    /// Makes every change `change` asks for one undo step called `label`
+    /// ("Move Crab"). Nothing is recorded if nothing changed.
+    pub fn edit<R>(&mut self, label: impl Into<String>, change: impl FnOnce(&mut Tx) -> R) -> R {
+        self.record(label.into(), None, change)
+    }
+
+    /// As [`edit`](Self::edit), joining the step before it if that was made
+    /// with the same `merge` key: a drag, or typing in one field. A
+    /// [`seal`](Self::seal) ends the joining.
+    pub fn edit_merged<R>(&mut self, label: impl Into<String>, merge: u64, change: impl FnOnce(&mut Tx) -> R) -> R {
+        self.record(label.into(), Some(merge), change)
+    }
+
+    /// The next edit starts a step of its own.
+    pub fn seal(&mut self) {
+        if let Some(step) = self.undo.last_mut() {
+            step.merge = None;
+        }
+    }
+
+    fn record<R>(&mut self, label: String, merge: Option<u64>, change: impl FnOnce(&mut Tx) -> R) -> R {
+        let mut tx = Tx {
+            order: self.order.clone(),
+            resources: None,
+            before: Vec::new(),
+            seen: HashSet::new(),
+            doc: self,
+        };
+        let result = change(&mut tx);
+        let Tx {
+            order: order_before,
+            resources: resources_before,
+            before,
+            ..
+        } = tx;
+        let entities: Vec<_> = before
+            .into_iter()
+            .map(|(id, before)| (id, before, self.entities.get(&id).cloned()))
+            .filter(|(_, before, after)| before != after)
+            .collect();
+        let order = (order_before != self.order).then(|| (order_before, self.order.clone()));
+        let resources = resources_before
+            .filter(|before| *before != self.resources)
+            .map(|before| (before, self.resources.clone()));
+        if entities.is_empty() && order.is_none() && resources.is_none() {
+            return result;
+        }
+        self.dirty.extend(entities.iter().map(|(id, ..)| *id));
+        self.revision += 1;
+        self.redo.clear();
+        self.serial += 1;
+        let step = Step {
+            serial: self.serial,
+            label,
+            merge,
+            entities,
+            order,
+            resources,
+        };
+        // A step the file has must stay one to come back to.
+        let joins = merge.is_some() && self.saved != Some(self.at());
+        match self.undo.last_mut() {
+            Some(last) if joins && last.merge == merge => last.join(step),
+            _ => self.undo.push(step),
+        }
+        result
+    }
+
+    /// The label of the step [`undo`](Self::undo) would take back.
+    pub fn undo_label(&self) -> Option<&str> {
+        self.undo.last().map(|step| step.label.as_str())
+    }
+
+    pub fn redo_label(&self) -> Option<&str> {
+        self.redo.last().map(|step| step.label.as_str())
+    }
+
+    /// Takes the last step back; returns the entities it touched that are
+    /// there now, to select.
+    pub fn undo(&mut self) -> Option<Vec<Id>> {
+        let step = self.undo.pop()?;
+        let touched = self.apply(&step, false);
+        self.redo.push(step);
+        self.seal();
+        Some(touched)
+    }
+
+    pub fn redo(&mut self) -> Option<Vec<Id>> {
+        let step = self.redo.pop()?;
+        let touched = self.apply(&step, true);
+        self.undo.push(step);
+        self.seal();
+        Some(touched)
+    }
+
+    fn apply(&mut self, step: &Step, forwards: bool) -> Vec<Id> {
+        for (id, before, after) in &step.entities {
+            match if forwards { after } else { before } {
+                Some(entity) => {
+                    self.entities.insert(*id, entity.clone());
+                }
+                None => {
+                    self.entities.remove(id);
+                }
+            }
+            self.dirty.insert(*id);
+        }
+        if let Some((before, after)) = &step.order {
+            self.order = if forwards { after.clone() } else { before.clone() };
+        }
+        if let Some((before, after)) = &step.resources {
+            self.resources = if forwards { after.clone() } else { before.clone() };
+        }
+        self.revision += 1;
+        let there = |(id, ..): &(Id, _, _)| self.entities.contains_key(id).then_some(*id);
+        step.entities.iter().filter_map(there).collect()
+    }
+}
+
+impl Step {
+    /// Takes in `later`, a step that follows this one.
+    fn join(&mut self, later: Step) {
+        self.serial = later.serial;
+        let mut at: HashMap<Id, usize> = self.entities.iter().enumerate().map(|(i, e)| (e.0, i)).collect();
+        for (id, before, after) in later.entities {
+            match at.get(&id) {
+                Some(&i) => self.entities[i].2 = after,
+                None => {
+                    at.insert(id, self.entities.len());
+                    self.entities.push((id, before, after));
+                }
+            }
+        }
+        if let Some((before, after)) = later.order {
+            let first = self.order.take().map_or(before, |(first, _)| first);
+            self.order = Some((first, after));
+        }
+        if let Some((before, after)) = later.resources {
+            let first = self.resources.take().map_or(before, |(first, _)| first);
+            self.resources = Some((first, after));
+        }
+    }
+}
+
+/// The changes of one undo step being made; see [`Document::edit`].
+pub struct Tx<'d> {
+    doc: &'d mut Document,
+    order: Arc<Vec<Id>>,
+    resources: Option<Map<String, Value>>,
+    before: Vec<(Id, Option<Arc<Entity>>)>,
+    seen: HashSet<Id>,
+}
+
+impl Tx<'_> {
+    /// The document as changed so far.
+    pub fn doc(&self) -> &Document {
+        self.doc
+    }
+
+    fn note(&mut self, id: Id) {
+        *self.doc.tree.borrow_mut() = None;
+        if self.seen.insert(id) {
+            self.before.push((id, self.doc.entities.get(&id).cloned()));
+        }
+    }
+
+    /// Changes entity `id` in place; nothing happens if it is gone.
+    pub fn update(&mut self, id: Id, change: impl FnOnce(&mut Entity)) {
+        self.note(id);
+        if let Some(entity) = self.doc.entities.get_mut(&id) {
+            change(Arc::make_mut(entity));
+        }
+    }
+
+    /// Gives `id` component `name`, or replaces it.
+    pub fn set(&mut self, id: Id, name: &str, value: Value) {
+        if self.doc.component(id, name) != Some(&value) {
+            self.update(id, |e| {
+                e.components.insert(name.to_string(), value);
+            });
+        }
+    }
+
+    pub fn remove(&mut self, id: Id, name: &str) {
+        self.update(id, |e| {
+            e.components.remove(name);
+        });
+    }
+
+    /// Adds `entity` right after `after`, or at the end.
+    pub fn spawn(&mut self, entity: Entity, after: Option<Id>) -> Id {
+        let id = self.doc.next_id;
+        self.doc.next_id += 1;
+        self.note(id);
+        self.doc.entities.insert(id, Arc::new(entity));
+        let order = Arc::make_mut(&mut self.doc.order);
+        let at = after.and_then(|after| order.iter().position(|&e| e == after));
+        order.insert(at.map_or(order.len(), |at| at + 1), id);
+        id
+    }
+
+    /// Removes `ids` with everything under them.
+    pub fn despawn(&mut self, ids: &[Id]) {
+        let tree = self.doc.tree();
+        let gone: HashSet<Id> = ids.iter().flat_map(|&id| tree.with_descendants(id)).collect();
+        for &id in &gone {
+            self.note(id);
+            self.doc.entities.remove(&id);
+        }
+        Arc::make_mut(&mut self.doc.order).retain(|id| !gone.contains(id));
+        self.forget_children(&gone);
+    }
+
+    /// Takes `gone` out of the children lists saved with their parents.
+    fn forget_children(&mut self, gone: &HashSet<Id>) {
+        let listed = |value: &Value| value.as_u64().is_some_and(|id| gone.contains(&id));
+        let parents: Vec<Id> = self
+            .doc
+            .order
+            .iter()
+            .copied()
+            .filter(|&id| {
+                let list = self.doc.component(id, "Children").and_then(Value::as_array);
+                list.is_some_and(|list| list.iter().any(listed))
+            })
+            .collect();
+        for id in parents {
+            self.update(id, |e| {
+                if let Some(Value::Array(list)) = e.components.get_mut("Children") {
+                    list.retain(|child| !listed(child));
+                }
+            });
+        }
+    }
+
+    /// Tells the parents' saved children lists that `child` left them.
+    pub fn unlist_child(&mut self, child: Id) {
+        self.forget_children(&HashSet::from([child]));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sprite(x: f32) -> Entity {
+        Entity::new(json!({ "Transform2D": { "position": [x, 0.0] } }))
+    }
+
+    fn x(doc: &Document, id: Id) -> f64 {
+        doc.component(id, "Transform2D").unwrap()["position"][0]
+            .as_f64()
+            .unwrap()
+    }
+
+    fn move_to(doc: &mut Document, id: Id, x: f64, merge: Option<u64>) {
+        let value = json!({ "position": [x, 0.0] });
+        match merge {
+            Some(key) => doc.edit_merged("Move", key, |tx| tx.set(id, "Transform2D", value)),
+            None => doc.edit("Move", |tx| tx.set(id, "Transform2D", value)),
+        }
+    }
+
+    #[test]
+    fn a_file_comes_back_with_what_the_editor_does_not_know() {
+        let text = r#"{ "format": "ponko-world", "version": 1, "mine": { "a": 1 },
+            "entities": [ { "entity": 4294967303, "note": "hi", "components": { "Walker": { "speed": 2.5 } } } ],
+            "resources": { "Score": 3 } }"#;
+        let doc = Document::parse(text).unwrap();
+        let mut again: Value = serde_json::from_str(&doc.text()).unwrap();
+        assert_eq!(again, serde_json::from_str::<Value>(text).unwrap());
+        assert_eq!(again["entities"][0]["components"]["Walker"]["speed"].take(), json!(2.5));
+        assert!(Document::parse(r#"{ "format": "ponko-prefab", "version": 1 }"#).is_err());
+    }
+
+    #[test]
+    fn undo_and_redo_go_through_spawns_moves_and_deletes() {
+        let mut doc = Document::new();
+        let a = doc.edit("Add", |tx| tx.spawn(sprite(1.0), None));
+        let b = doc.edit("Add", |tx| tx.spawn(sprite(2.0), Some(a)));
+        doc.edit("Attach", |tx| tx.set(b, "Attached", json!({ "to": a })));
+        move_to(&mut doc, a, 5.0, None);
+        assert_eq!(doc.tree().children(a), [b]);
+        doc.edit("Delete", |tx| tx.despawn(&[a]));
+        assert!(doc.is_empty(), "with its child");
+        let before = doc.text();
+        doc.undo().unwrap();
+        assert_eq!((doc.ids().to_vec(), x(&doc, a)), (vec![a, b], 5.0));
+        doc.undo().unwrap();
+        assert_eq!(x(&doc, a), 1.0);
+        while doc.redo().is_some() {}
+        assert_eq!(doc.text(), before);
+        while doc.undo().is_some() {}
+        assert!(doc.is_empty() && !doc.is_dirty(), "as it was opened");
+    }
+
+    #[test]
+    fn a_drag_is_one_step_and_does_not_swallow_a_save() {
+        let mut doc = Document::new();
+        let a = doc.edit("Add", |tx| tx.spawn(sprite(0.0), None));
+        for to in 1..5 {
+            move_to(&mut doc, a, f64::from(to), Some(7));
+        }
+        doc.mark_saved();
+        assert!(!doc.is_dirty());
+        move_to(&mut doc, a, 9.0, Some(7));
+        assert!(doc.is_dirty());
+        doc.undo();
+        assert_eq!(x(&doc, a), 4.0);
+        assert!(!doc.is_dirty(), "back at what was saved");
+        doc.undo();
+        assert_eq!(x(&doc, a), 0.0, "the whole drag");
+    }
+
+    #[test]
+    fn an_edit_that_changes_nothing_is_no_step() {
+        let mut doc = Document::new();
+        let a = doc.edit("Add", |tx| tx.spawn(sprite(3.0), None));
+        let same = doc.component(a, "Transform2D").unwrap().clone();
+        doc.edit("Nothing", |tx| tx.set(a, "Transform2D", same));
+        assert_eq!(doc.undo_label(), Some("Add"));
+    }
+
+    #[test]
+    fn names_read_as_words() {
+        assert_eq!(words("PointLight2D"), "Point Light 2D");
+        assert_eq!(words("max_speed"), "Max speed");
+        assert_eq!(words("HUDText"), "HUD Text");
+        let crab = Entity::new(json!({ "Transform2D": {}, "Sprite": { "texture": "art/crab.png" } }));
+        assert_eq!(crab.label(), "Crab");
+    }
+}
