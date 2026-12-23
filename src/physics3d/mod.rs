@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::collision::{
     BodyKind, CollisionGroups, CollisionLayer, CollisionLayers, CollisionStarted, CollisionStopped, Pair, Side,
+    capsule_half_line,
 };
 use crate::d3::Transform as Transform3D;
 use crate::hierarchy::Disabled;
@@ -253,9 +254,10 @@ pub enum Shape3D {
         #[field(range = 0.0..=20.0, unit = "m", handle = "box")]
         size: Vec3,
     },
-    /// An upright capsule: `height` between the centers of its round ends.
+    /// An upright capsule, `height` tall from end to end. One less than
+    /// twice the radius tall is a ball of that radius.
     Capsule {
-        /// Distance between the centers of the round ends.
+        /// The whole height, from end to end.
         #[field(range = 0.0..=10.0, unit = "m")]
         height: f32,
         /// Radius of the round ends.
@@ -301,7 +303,9 @@ impl Shape3D {
                 let half = (size * 0.5).max(Vec3::splat(tiny));
                 rp::SharedShape::cuboid(half.x, half.y, half.z)
             }
-            Self::Capsule { height, radius } => rp::SharedShape::capsule_y((height * 0.5).max(0.0), radius.max(tiny)),
+            Self::Capsule { height, radius } => {
+                rp::SharedShape::capsule_y(capsule_half_line(height, radius), radius.max(tiny))
+            }
             Self::Mesh(_) | Self::ScaledMesh { .. } => return None,
         })
     }
@@ -402,13 +406,13 @@ impl Collider3D {
     pub fn cuboid(size: Vec3) -> Self {
         Self::of(Shape3D::Cuboid { size })
     }
-    /// An upright capsule: `height` between the centers of its round ends
-    /// (so `height + 2 × radius` tall).
+    /// An upright capsule, `height` tall from end to end, round ends
+    /// included. One less than twice the radius tall is a ball of that radius.
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// let hero = ponko::d3::Collider::capsule(1.0, 0.3);
-    /// assert_eq!(hero.shape, ponko::d3::Shape::Capsule { height: 1.0, radius: 0.3 });
+    /// let hero = ponko::d3::Collider::capsule(1.8, 0.3);
+    /// assert_eq!(hero.shape, ponko::d3::Shape::Capsule { height: 1.8, radius: 0.3 });
     /// ```
     #[must_use]
     pub fn capsule(height: f32, radius: f32) -> Self {
@@ -483,14 +487,10 @@ impl Collider3D {
                 radius: radius * by.max_element(),
             },
             Shape3D::Cuboid { size } => Shape3D::Cuboid { size: size * by },
-            Shape3D::Capsule { height, radius } => {
-                let whole = (height + 2.0 * radius) * by.y;
-                let radius = radius * by.x.max(by.z);
-                Shape3D::Capsule {
-                    height: (whole - 2.0 * radius).max(0.0),
-                    radius,
-                }
-            }
+            Shape3D::Capsule { height, radius } => Shape3D::Capsule {
+                height: height * by.y,
+                radius: radius * by.x.max(by.z),
+            },
             Shape3D::Mesh(mesh) => Shape3D::ScaledMesh { mesh, scale },
             Shape3D::ScaledMesh { mesh, scale: own } => Shape3D::ScaledMesh {
                 mesh,
