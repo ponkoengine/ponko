@@ -832,6 +832,9 @@ despawned there and spawned again, in full, when it comes back. Where an
 entity is comes from its `d2::Transform` or `d3::Transform`, or from your
 `position(|world, entity| ...)` function. Where a client is comes from the
 entities it owns, or `set_viewer(peer, Some(at))` for a spectator camera.
+A player whose character died owns nothing for a moment: they go on seeing
+what is around the place they were last, until they own something again.
+Before the first character is there, a client sees only what goes to everyone.
 Entities without a position, and `global()` ones, go to everyone. The
 engine's `Interest` (with hysteresis, so things at the edge don't flicker
 in and out) does the deciding.
