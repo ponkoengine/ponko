@@ -60,7 +60,9 @@ A `WaterDesc` is plain data. Its presets:
 
 Spawn one with `Water::spawn(ctx, desc)` (`try_spawn` returns the error
 when the GPU can't make its textures) and add `WaterPlugin` to the game.
-`despawn_water(ctx, entity)` frees everything it made. To change the
+`despawn_water(ctx, entity)` frees everything it made. So does the plugin,
+on the next frame, for water that left the world any other way: with
+`load_scene`, or a plain despawn. To change the
 quality or the reflection of running water, call
 `rebuild_water(ctx, entity, quality, reflection)`: it keeps the entity
 (see [Changing running water](#changing-running-water)); the example does
