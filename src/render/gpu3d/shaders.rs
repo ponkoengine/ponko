@@ -308,7 +308,7 @@ impl Shaders {
     }
 
     /// The variants frames drew beyond each shader's plain ones
-    /// (crossfading and buffer-driven instances), as (hash of the shader's
+    /// (crossfading, buffer-driven and mirrored instances), as (hash of the shader's
     /// code, index in [`ShaderVariant::ALL`]): what play needed so far,
     /// whether a frame or warming built it, for a
     /// [`PipelineManifest`](crate::render::PipelineManifest).
@@ -317,7 +317,7 @@ impl Shaders {
         for (key, set) in self.cache.live() {
             let hash = crate::render::PipelineManifest::hash_code(&key.module.source);
             for (at, &variant) in ShaderVariant::ALL.iter().enumerate() {
-                if variant.instancing != Instancing::Plain && set.drawn(variant) {
+                if set.lazy(variant).is_some() && set.drawn(variant) {
                     out.push((hash, at as u8));
                 }
             }
@@ -370,7 +370,7 @@ impl Shaders {
         if !self.parts_settled() {
             self.settle_parts(deadline.map_or(Wait::Done, Wait::Until), adopt, with);
             if !self.parts_settled() {
-                let per_set = ShaderVariant::ALL.len();
+                let per_set = ShaderVariant::warmed().count();
                 let (built, total) = self.parts_progress().unwrap_or((0, 1));
                 return (built * per_set, total.max(built + 1) * per_set);
             }
@@ -384,8 +384,7 @@ impl Shaders {
         let todo: Vec<(&ShaderPipelines, ShaderVariant)> = sets
             .iter()
             .flat_map(|set| {
-                ShaderVariant::ALL
-                    .into_iter()
+                ShaderVariant::warmed()
                     .filter(|&v| set.has_own_set(v) && !set.built(v))
                     .map(move |v| (&***set, v))
             })
@@ -393,9 +392,12 @@ impl Shaders {
         build_variants(&todo, deadline);
         let total = sets
             .iter()
-            .map(|set| ShaderVariant::ALL.iter().filter(|&&v| set.has_own_set(v)).count())
+            .map(|set| ShaderVariant::warmed().filter(|&v| set.has_own_set(v)).count())
             .sum();
-        let built = sets.iter().map(|set| set.built_count()).sum();
+        let built = sets
+            .iter()
+            .map(|set| ShaderVariant::warmed().filter(|&v| set.built(v)).count())
+            .sum();
         (built, total)
     }
 
@@ -841,6 +843,10 @@ pub(super) struct ShaderPipelines {
     /// a shader that reads them; built when first drawn. A shader that
     /// doesn't read them draws such instances with its plain set.
     pub(super) custom: [std::sync::OnceLock<Pipelines>; 2],
+    /// Draws whose transforms mirror the mesh, by [`Instancing`], one-sided
+    /// and double-sided: built when first drawn (the plain ones also by
+    /// [`Renderer3D::warm_pipelines`]).
+    pub(super) mirrored: [[std::sync::OnceLock<Pipelines>; 2]; 4],
     /// The view model's cut-out held items (see `view_model.rs`), one per
     /// [`ShaderVariant::ALL`]: lit, cutting their own holes and writing
     /// their own depth. Built the first time one is drawn; never without
@@ -854,7 +860,7 @@ pub(super) struct ShaderPipelines {
     pub(super) builder: SideBuilder,
     /// The non-plain variants a frame drew, one bit per index in
     /// [`ShaderVariant::ALL`] (for the run's `PipelineManifest`).
-    pub(super) drawn: std::sync::atomic::AtomicU8,
+    pub(super) drawn: std::sync::atomic::AtomicU16,
     /// The cache's counters: builds, misses, and the sets this one drops.
     pub(super) counters: Arc<pipeline_cache::Counters>,
     /// Whether shaders draw with it: sets built for code the GPU then
@@ -885,16 +891,12 @@ impl ShaderPipelines {
     /// The pipelines of `variant`, built now if needed; `drawing`: a
     /// frame needs them (a miss), not warming.
     pub(super) fn lookup(&self, variant: ShaderVariant, drawing: bool) -> &Pipelines {
-        let side = variant.sides.index();
-        let lazy = match variant.instancing {
-            Instancing::Plain => return &self.sides[side],
-            Instancing::Crossfade => &self.fade[side],
-            Instancing::Shared => &self.shared[side],
-            Instancing::Custom if !self.builder.custom => return &self.sides[side],
-            Instancing::Custom => &self.custom[side],
+        let variant = self.own(variant);
+        let Some(lazy) = self.lazy(variant) else {
+            return &self.sides[variant.sides.index()];
         };
         if drawing {
-            let bit = 1u8 << variant_index(variant);
+            let bit = 1u16 << variant_index(variant);
             if self.drawn.load(std::sync::atomic::Ordering::Relaxed) & bit == 0 {
                 self.drawn.fetch_or(bit, std::sync::atomic::Ordering::Relaxed);
             }
@@ -907,6 +909,34 @@ impl ShaderPipelines {
         })
     }
 
+    /// The variant whose set draws `variant`: itself, or for custom values
+    /// a shader doesn't read, the plain one.
+    fn own(&self, variant: ShaderVariant) -> ShaderVariant {
+        if self.has_own_set(variant) {
+            variant
+        } else {
+            ShaderVariant {
+                instancing: Instancing::Plain,
+                ..variant
+            }
+        }
+    }
+
+    /// Where `variant`'s set is built when first needed; `None` for the
+    /// plain unmirrored ones, built with the shader.
+    fn lazy(&self, variant: ShaderVariant) -> Option<&std::sync::OnceLock<Pipelines>> {
+        let side = variant.sides.index();
+        if variant.mirrored {
+            return Some(&self.mirrored[variant.instancing as usize][side]);
+        }
+        match variant.instancing {
+            Instancing::Plain => None,
+            Instancing::Crossfade => Some(&self.fade[side]),
+            Instancing::Shared => Some(&self.shared[side]),
+            Instancing::Custom => Some(&self.custom[side]),
+        }
+    }
+
     /// A set like this one, built by `builder`: its plain variants now,
     /// the others when first drawn.
     fn rebuilt_with(&self, builder: SideBuilder, counters: &Arc<pipeline_cache::Counters>) -> ShaderPipelines {
@@ -915,9 +945,10 @@ impl ShaderPipelines {
             fade: Default::default(),
             shared: Default::default(),
             custom: Default::default(),
+            mirrored: Default::default(),
             view_model_cutout: Default::default(),
             prepass_normals: Default::default(),
-            drawn: std::sync::atomic::AtomicU8::new(self.drawn.load(std::sync::atomic::Ordering::Relaxed)),
+            drawn: std::sync::atomic::AtomicU16::new(self.drawn.load(std::sync::atomic::Ordering::Relaxed)),
             builder,
             counters: counters.clone(),
             in_use: true,
@@ -930,7 +961,7 @@ impl ShaderPipelines {
 
     /// Whether a frame drew `variant` (not only warming built it).
     pub(super) fn drawn(&self, variant: ShaderVariant) -> bool {
-        self.drawn.load(std::sync::atomic::Ordering::Relaxed) & (1u8 << variant_index(variant)) != 0
+        self.drawn.load(std::sync::atomic::Ordering::Relaxed) & (1u16 << variant_index(variant)) != 0
     }
 
     /// The view model's cut-out pipeline of `variant`, built now the
@@ -962,15 +993,9 @@ impl ShaderPipelines {
 
     /// Whether `variant` is built.
     pub(super) fn built(&self, variant: ShaderVariant) -> bool {
-        let side = variant.sides.index();
-        match variant.instancing {
-            Instancing::Plain => true,
-            Instancing::Crossfade => self.fade[side].get().is_some(),
-            Instancing::Shared => self.shared[side].get().is_some(),
-            // A shader that doesn't read the custom value draws it with its
-            // plain set: it has no set of its own.
-            Instancing::Custom => self.builder.custom && self.custom[side].get().is_some(),
-        }
+        // A shader that doesn't read the custom value draws it with its
+        // plain set: it has no set of its own.
+        self.has_own_set(variant) && self.lazy(variant).is_none_or(|lazy| lazy.get().is_some())
     }
 
     /// Whether `variant` draws with a set of its own: all but the Custom
@@ -979,9 +1004,10 @@ impl ShaderPipelines {
         variant.instancing != Instancing::Custom || self.builder.custom
     }
 
-    /// Builds every variant not built yet.
+    /// Builds every variant warming builds (see [`ShaderVariant::warmed`])
+    /// that isn't built yet.
     pub(super) fn warm(&self) {
-        for variant in ShaderVariant::ALL {
+        for variant in ShaderVariant::warmed() {
             self.lookup(variant, false);
         }
     }
@@ -1775,6 +1801,7 @@ pub(super) fn build_pipelines(
         fade: Default::default(),
         shared: Default::default(),
         custom: Default::default(),
+        mirrored: Default::default(),
         view_model_cutout: Default::default(),
         prepass_normals: Default::default(),
         drawn: Default::default(),
@@ -1910,10 +1937,7 @@ impl SideBuilder {
                 compilation_options: Default::default(),
                 buffers,
             },
-            primitive: wgpu::PrimitiveState {
-                cull_mode: variant.sides.cull(),
-                ..Default::default()
-            },
+            primitive: variant.primitive(),
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: self.depth,
                 depth_write_enabled: Some(write),
@@ -1972,10 +1996,7 @@ impl SideBuilder {
                 compilation_options: Default::default(),
                 buffers,
             },
-            primitive: wgpu::PrimitiveState {
-                cull_mode: variant.sides.cull(),
-                ..Default::default()
-            },
+            primitive: variant.primitive(),
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: self.depth,
                 depth_write_enabled: Some(true),
@@ -2058,10 +2079,7 @@ impl SideBuilder {
                 compilation_options: Default::default(),
                 buffers,
             },
-            primitive: wgpu::PrimitiveState {
-                cull_mode: variant.sides.cull(),
-                ..Default::default()
-            },
+            primitive: variant.primitive(),
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: self.depth,
                 depth_write_enabled: Some(true),
@@ -2101,7 +2119,12 @@ impl SideBuilder {
     /// dithering fragment entry points; each role's entry points come from
     /// [`PipelineRole`].
     pub(super) fn build(&self, variant: ShaderVariant) -> Pipelines {
-        let cull = variant.sides.cull();
+        let culled = variant.primitive();
+        // Both faces cast shadows; `front_facing` still tells them apart.
+        let unculled = wgpu::PrimitiveState {
+            cull_mode: None,
+            ..culled
+        };
         let shared = variant.instancing.shared() || self.crowd;
         let vs = |role: PipelineRole| self.vertex_entry(role.vertex_entry(), variant);
         let fs = |role: PipelineRole| role.fragment_entry(variant.instancing);
@@ -2141,7 +2164,7 @@ impl SideBuilder {
                         layout: &wgpu::PipelineLayout,
                         vertex: &str,
                         fragment: Option<&str>,
-                        cull: Option<wgpu::Face>,
+                        primitive: wgpu::PrimitiveState,
                         depth_stencil,
                         multisample,
                         targets: &[Option<wgpu::ColorTargetState>]| {
@@ -2154,10 +2177,7 @@ impl SideBuilder {
                     compilation_options: Default::default(),
                     buffers,
                 },
-                primitive: wgpu::PrimitiveState {
-                    cull_mode: cull,
-                    ..Default::default()
-                },
+                primitive,
                 depth_stencil,
                 multisample,
                 fragment: fragment.map(|fragment| wgpu::FragmentState {
@@ -2196,7 +2216,7 @@ impl SideBuilder {
                     layout,
                     "vs_velocity_still",
                     fs(PipelineRole::Velocity),
-                    cull,
+                    culled,
                     depth(false, wgpu::CompareFunction::Equal, Default::default()),
                     msaa,
                     &velocity_target,
@@ -2211,10 +2231,7 @@ impl SideBuilder {
                         compilation_options: Default::default(),
                         buffers: &moved_buffers,
                     },
-                    primitive: wgpu::PrimitiveState {
-                        cull_mode: cull,
-                        ..Default::default()
-                    },
+                    primitive: culled,
                     depth_stencil: depth(false, wgpu::CompareFunction::Equal, Default::default()),
                     multisample: msaa,
                     fragment: Some(wgpu::FragmentState {
@@ -2241,7 +2258,7 @@ impl SideBuilder {
                 layout,
                 vs(role),
                 fs(role),
-                cull,
+                culled,
                 depth(true, super::SCENE_DEPTH_NEARER, Default::default()),
                 msaa,
                 &[],
@@ -2255,7 +2272,7 @@ impl SideBuilder {
                 shadow_layout,
                 vs(role),
                 fs(role),
-                None,
+                unculled,
                 Some(wgpu::DepthStencilState {
                     format: DEPTH_FORMAT,
                     depth_write_enabled: Some(true),
@@ -2282,7 +2299,7 @@ impl SideBuilder {
                 layout,
                 vs(PipelineRole::PrepassCoverage),
                 fs(PipelineRole::PrepassCoverage),
-                cull,
+                culled,
                 depth(true, super::SCENE_DEPTH_NEARER, Default::default()),
                 coverage_msaa,
                 &unwritten,
@@ -2294,7 +2311,7 @@ impl SideBuilder {
                 layout,
                 vs(PipelineRole::OpaqueCoverage),
                 fs(PipelineRole::OpaqueCoverage),
-                cull,
+                culled,
                 depth(false, wgpu::CompareFunction::Equal, Default::default()),
                 coverage_msaa,
                 &opaque_target,
@@ -2307,7 +2324,7 @@ impl SideBuilder {
                 layout,
                 vs(PipelineRole::Opaque),
                 fs(PipelineRole::Opaque),
-                cull,
+                culled,
                 depth(false, wgpu::CompareFunction::Equal, Default::default()),
                 msaa,
                 &opaque_target,
@@ -2319,7 +2336,7 @@ impl SideBuilder {
                 layout,
                 vs(PipelineRole::OpaqueSolid),
                 fs(PipelineRole::OpaqueSolid),
-                cull,
+                culled,
                 depth(true, super::SCENE_DEPTH_NEARER, Default::default()),
                 msaa,
                 &opaque_target,
@@ -2332,7 +2349,7 @@ impl SideBuilder {
                 layout,
                 vs(PipelineRole::Transparent),
                 fs(PipelineRole::Transparent),
-                cull,
+                culled,
                 depth(false, super::SCENE_DEPTH_NEARER, Default::default()),
                 msaa,
                 &transparent_target,
@@ -2347,7 +2364,7 @@ impl SideBuilder {
                 layout,
                 self.vertex_entry("vs_velocity_still", variant),
                 fs(PipelineRole::Velocity),
-                cull,
+                culled,
                 depth(false, wgpu::CompareFunction::Equal, Default::default()),
                 msaa,
                 &velocity_target,

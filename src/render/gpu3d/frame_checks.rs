@@ -5,7 +5,7 @@
 //! counts it declares. Release builds do none of it.
 
 use super::passes::{self, Features, Format, Resource, Samples};
-use super::{DEPTH_FORMAT, FADED, HDR_FORMAT, MAX_CASCADES, Part, Renderer3D, Run, Targets};
+use super::{DEPTH_FORMAT, HDR_FORMAT, MAX_CASCADES, Part, RUN_FLAGS, Renderer3D, Run, Targets};
 
 /// What only the main camera's frame records, for every window view (see
 /// `views.rs`): posing, the sky's maps, buffer pasts, occlusion and the
@@ -198,31 +198,38 @@ fn check_texture(
 
 impl Renderer3D {
     /// Whether a cut-out prepass over `runs` (and, with `batches`, the
-    /// static batches) has anything to draw. `coverage_prepass` records one
+    /// static batches and the crowds) has anything to draw. `coverage_prepass` records one
     /// when it does, and the frame's features say so.
     pub(super) fn has_cutouts(&self, runs: &[Run], batches: bool) -> bool {
         if self.samples <= 1 {
             return false;
         }
-        runs.iter().any(|&(mesh, _, _)| {
-            self.resources.meshes[self.base(mesh & !FADED) as usize]
-                .parts
-                .iter()
-                .enumerate()
-                .any(|(part, &(_, m))| self.resources.material(self.part_material(mesh, part, m)).cutout)
-        }) || (batches
-            && self.static_batches.iter().flatten().any(|b| {
-                b.levels.iter().any(|l| {
-                    self.resources.meshes[l.mesh.slot() as usize]
-                        .parts
+        let cut_out = |mesh: u32| {
+            self.resources
+                .meshes
+                .get(self.base(mesh & !RUN_FLAGS) as usize)
+                .is_some_and(|m| {
+                    m.parts
                         .iter()
-                        .any(|(_, m)| {
-                            self.resources
-                                .material_slot(*m)
-                                .is_some_and(|slot| self.resources.material(slot).cutout)
-                        })
+                        .enumerate()
+                        .any(|(part, &(_, m))| self.resources.material(self.part_material(mesh, part, m)).cutout)
                 })
-            }))
+        };
+        runs.iter().any(|&(mesh, _, _)| cut_out(mesh))
+            || (batches && self.crowds.camera_meshes().any(cut_out))
+            || (batches
+                && self.static_batches.iter().flatten().any(|b| {
+                    b.levels.iter().any(|l| {
+                        self.resources.meshes[l.mesh.slot() as usize]
+                            .parts
+                            .iter()
+                            .any(|(_, m)| {
+                                self.resources
+                                    .material_slot(*m)
+                                    .is_some_and(|slot| self.resources.material(slot).cutout)
+                            })
+                    })
+                }))
     }
 
     /// What the frame made of `parts` does (see [`Features`]).

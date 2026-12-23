@@ -11,7 +11,7 @@ use eframe::egui::{
 use serde_json::{Value, json};
 
 use super::number::{self, Number};
-use super::{Env, FieldDef};
+use super::{DIFFER, Env, FieldDef};
 use crate::icons;
 use crate::json::num;
 use crate::schema::is_color;
@@ -23,7 +23,10 @@ inventory::submit! {
         priority: 10,
         fits: |field, _| is_color(field.schema),
         own: false,
-        show: |ui, field, value| show(ui, field.env, value),
+        show: |ui, field, value| {
+            let mixed = field.mixed();
+            show(ui, field.env, value, mixed)
+        },
     }
 }
 
@@ -126,6 +129,16 @@ pub fn checkers(ui: &Ui, rect: Rect) {
     }
 }
 
+/// In place of values that aren't the same.
+pub fn dash(ui: &Ui, rect: Rect, line: Stroke) {
+    let t = theme(ui);
+    let round = CornerRadius::same(space::ROUND - 1);
+    ui.painter().rect(rect, round, t.field, line, StrokeKind::Inside);
+    let font = theme::regular(size::BODY);
+    ui.painter()
+        .text(rect.center(), Align2::CENTER_CENTER, DIFFER, font, t.text_dim);
+}
+
 /// A colour as a tile: opaque on the left, as it is on the right.
 fn swatch(ui: &Ui, rect: Rect, color: Rgba, line: Stroke) {
     if color[3] < 1.0 {
@@ -144,7 +157,7 @@ fn swatch(ui: &Ui, rect: Rect, color: Rgba, line: Stroke) {
     );
 }
 
-fn show(ui: &mut Ui, env: &mut Env, value: &mut Value) -> bool {
+fn show(ui: &mut Ui, env: &mut Env, value: &mut Value, mixed: bool) -> bool {
     let t = theme(ui);
     let mut color = read(value);
     let mut changed = false;
@@ -154,7 +167,11 @@ fn show(ui: &mut Ui, env: &mut Env, value: &mut Value) -> bool {
     response.widget_info(|| info.clone());
     let hot = response.hovered() || response.has_focus();
     let line = Stroke::new(1.0, if hot { t.accent } else { t.active });
-    swatch(ui, rect.shrink(2.0), color, line);
+    if mixed {
+        dash(ui, rect.shrink(1.0), line);
+    } else {
+        swatch(ui, rect.shrink(2.0), color, line);
+    }
 
     let kept = response.id.with("open");
     let was_open = ui.data(|d| d.get_temp::<bool>(kept)).unwrap_or(false);
@@ -184,9 +201,9 @@ fn show(ui: &mut Ui, env: &mut Env, value: &mut Value) -> bool {
     }
 
     let brightness = split(color).1;
-    let glow = if brightness > 1.0 { 44.0 } else { 0.0 };
+    let glow = if brightness > 1.0 && !mixed { 44.0 } else { 0.0 };
     let width = ui.available_width() - glow;
-    if let Some(typed) = hex_box(ui, env, color, width) {
+    if let Some(typed) = hex_box(ui, env, color, width, mixed) {
         // The brightness isn't part of the code: it stays.
         let [r, g, b, a] = typed;
         color = [r * brightness, g * brightness, b * brightness, a];
@@ -217,15 +234,16 @@ fn remember(env: &mut Env, color: Rgba) {
 }
 
 /// The hex code; returns another one that was typed.
-fn hex_box(ui: &mut Ui, env: &mut Env, color: Rgba, width: f32) -> Option<Rgba> {
+fn hex_box(ui: &mut Ui, env: &mut Env, color: Rgba, width: f32, mixed: bool) -> Option<Rgba> {
     let t = theme(ui);
     // The text being typed is kept until it is a colour.
     let id = ui.scope_id().with("hex");
     let kept = ui.data(|d| d.get_temp::<String>(id));
-    let mut text = kept.unwrap_or_else(|| hex(color));
-    let wrong = parse(&text).is_none();
+    let mut text = kept.unwrap_or_else(|| if mixed { String::new() } else { hex(color) });
+    let wrong = parse(&text).is_none() && !text.is_empty();
     let edit = TextEdit::singleline(&mut text)
         .font(theme::mono(12.0))
+        .hint_text(if mixed { DIFFER } else { "" })
         .text_color(if wrong { t.error } else { t.text })
         .min_size(Vec2::new(0.0, space::ROW))
         .desired_width(width)
@@ -318,7 +336,7 @@ pub fn editor(ui: &mut Ui, env: &mut Env, color: &mut Rgba, pipette: Option<&mut
     });
     ui.horizontal(|ui| {
         let button = if pipette.is_some() { 26.0 + space::S } else { 0.0 };
-        if let Some(typed) = hex_box(ui, env, base, width - button) {
+        if let Some(typed) = hex_box(ui, env, base, width - button, false) {
             base = typed;
         }
         if let Some(pipette) = pipette {

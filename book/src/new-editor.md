@@ -78,6 +78,53 @@ The search above the list takes words from names and components, and:
 
 **Command+A** (Ctrl+A) with the pointer over the list selects everything found.
 
+## The inspector
+
+The panel on the right shows what the selection is made of. A dot marks what
+is other than the default, or than its [prefab](scenes.md); a click on it
+puts that back. Hold the pointer over a name to read what the field does, and
+click it with the right button to copy, paste or reset it, or to keep it at the
+top.
+
+Numbers take sums: `3*4`, `90/2`, `+1` or `*2` on what is there, `=-1` for
+exactly that. Drag them to change them, with Shift ten times finer.
+
+**Prefabs** say how many changes this one has. The list behind that shows each
+with what the prefab says, and takes it back. A component you remove here is
+left out of this one only, and can be brought back.
+
+### Many at once
+
+Select several things, and what you change changes in all of them, as one step
+for Undo.
+
+- What differs shows as **—**, and stays as it is until you touch it. Type a
+  value and all get it. Drag it, or type `+1`, `-1`, `*2` or `/2`, and each one
+  goes on from its own.
+- **Spread**, with a right click on a number, goes from the first to the last
+  in even steps, or gives each a random one.
+- Components only some of them have are listed at the bottom. A click goes on
+  with those.
+- If one of them can't take the value, nothing changes, and the panel says
+  which it was.
+
+**Select Similar** (Command+Shift+L, Ctrl+Shift+L) finds what is like the thing
+selected last: from the same prefab, with the same name but for its number,
+or with the same picture. A right click in the hierarchy lists all the ways.
+
+### Copying values
+
+The menu of a component copies the whole component, the menu of a field one
+value. Command and a click (Ctrl) on the names picks several fields to copy
+together. Paste them with any number of things selected.
+
+### Comparing two things
+
+The **padlock** keeps the panel on what it shows while you select something
+else, for example to drag it from the hierarchy into a field. **View > New
+Inspector** opens a second panel, locked on the selection. Fields that differ
+between the two are tinted.
+
 ## Moving, turning, scaling
 
 **W**, **E** and **R** choose the tool. Drag an arrow to go along one axis, a
@@ -113,3 +160,34 @@ In the middle of a drag:
 own point.
 
 Every drag is one step for **Undo**, however many things it moved.
+
+## Files
+
+The **Files** panel shows the project's `assets/`. Drag a file into the view
+or onto a field to use it, drop files from outside to copy them in, and press
+**Space** for a large preview.
+
+**F2** renames a file or folder, and dragging it onto a folder moves it.
+Levels, prefabs, materials, maps, sprite sheets and `cook.json` name files by
+their path, so the editor changes those too. It first shows what it is going
+to change:
+
+![Moving a folder that is in use](images/new-editor-move.jpg)
+
+- Fields of your own components are changed when they are marked as a file
+  (`x-ponko-asset` in their schema). Other text that looks like the file is
+  listed with a box to tick.
+- Code is never changed. The lines that name the file are listed, and a click
+  opens them.
+- **Undo** puts the files and everything that names them back.
+- **Delete** moves files to the system's trash. If something still uses them,
+  it says what, and can put another file in their place.
+
+**Find Uses** (Alt+F12, or a right click) lists everything that names a file.
+
+If a file was renamed outside of the editor, it is recognised by its content
+and a bar offers to follow it. Nothing changes until you say so.
+
+**Check Project** in the File menu lists what is missing, broken or unused,
+names that only work on some systems because of their capitals, and files that
+are too large for the web, with a way to put each right.

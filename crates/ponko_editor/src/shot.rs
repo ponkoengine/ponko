@@ -7,8 +7,9 @@
 //! `type:grid`, `key:F`, `down:V` and `up:V`, `hold:shift alt` (and `hold:`
 //! for none),
 //! `click:800,300`, `double:800,300`, `right:800,300`, `move:800,300`,
-//! `drag:10,10>200,90` (or `press` and `release` to stay in the middle),
+//! `scroll:0,-300`, `drag:10,10>200,90` (or `press` and `release` to stay in the middle),
 //! `wait` (until everything is loaded), `sleep:1.5`, `until:playing`,
+//! `until:building`, `until:idle`,
 //! `preview:props/barrel.glb`, `hover:/tmp/a.png,/tmp/b.ogg@800,300` (files
 //! from outside over that place) and `drop:` alike,
 //! `palette:words`, `new:my-game`, `theme:light`, `3d`, `2d`, `quit` (writes
@@ -30,7 +31,6 @@ use crate::app::App;
 use crate::editor::Request;
 use crate::level_view;
 use crate::palette::Palette;
-use crate::runner::State;
 use crate::settings::Settings;
 use crate::stage::Gpu;
 use crate::theme::{self, Mode};
@@ -95,8 +95,9 @@ pub fn take(options: &Options, project: Option<PathBuf>, open: Option<String>) -
     let size = Vec2::new(options.size[0] as f32, options.size[1] as f32) / options.scale;
     let settings = Settings::load();
     let mut app = App::new(&ctx, Some(gpu), settings, size);
-    app.editor.reads_components = false;
+    app.editor.builds_ahead = false;
     app.editor.opens_programs = false;
+    crate::trash::ASIDE.store(true, std::sync::atomic::Ordering::Relaxed);
     let mut studio = Studio {
         ctx,
         app,
@@ -128,7 +129,7 @@ pub fn take(options: &Options, project: Option<PathBuf>, open: Option<String>) -
     }
     studio.settle()?;
     let image = studio.frame(true)?.ok_or("nothing was drawn")?;
-    studio.app.editor.runner.stop();
+    studio.app.editor.runner.close();
     if let Some(folder) = options.file.parent() {
         std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
     }
@@ -256,9 +257,16 @@ impl Studio {
                     some => some.split(',').map(str::to_string).collect(),
                 };
                 for name in names.iter().filter(|name| !internal(name)) {
-                    crate::palette::add_component(editor, name);
+                    crate::palette::add_component(editor, name, None);
                 }
             }
+            "scroll" => self.events.push(Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: point(with)?.to_vec2(),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+                modifiers: self.modifiers,
+            }),
             "down" | "up" => self.events.push(Event::Key {
                 key: egui::Key::from_name(with).ok_or_else(|| format!("no key {with}"))?,
                 physical_key: None,
@@ -321,17 +329,20 @@ impl Studio {
                 let end = Instant::now() + Duration::from_secs(900);
                 loop {
                     self.frame(false)?;
-                    let state = &self.app.editor.runner.state;
+                    let runner = &self.app.editor.runner;
+                    let idle = !runner.is_playing() && runner.building().is_none();
                     let there = match with {
-                        "playing" => matches!(state, State::Running(game) if game.connected),
-                        _ => *state == State::Idle,
+                        "playing" => runner.game().is_some_and(|game| game.connected),
+                        "building" => runner.building().is_some_and(|b| b.parts.is_some()),
+                        _ => idle,
                     };
                     if there {
                         break;
                     }
-                    if Instant::now() > end || (with == "playing" && *state == State::Idle) {
+                    if Instant::now() > end || (with == "playing" && idle) {
                         let log = self.app.editor.log.lines().iter().rev().take(12);
-                        let log: Vec<&str> = log.map(|l| l.text.as_str()).collect();
+                        let problems = self.app.editor.log.problems.iter().map(|p| p.text.as_str());
+                        let log: Vec<&str> = problems.chain(log.map(|l| l.text.as_str())).collect();
                         return Err(format!("it never came to {with}:\n{}", log.join("\n")));
                     }
                     std::thread::sleep(Duration::from_millis(50));

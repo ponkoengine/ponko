@@ -32,6 +32,15 @@ fn names(schema: &Value, value: &Value) -> Vec<String> {
         Some(order) => {
             let at = |name: &String| order.iter().position(|o| o == name.as_str()).unwrap_or(order.len());
             names.sort_by_key(at);
+            // The engine keeps a turn before a place, for the processor's
+            // sake; people ask where something is first.
+            let find = |of: &str| names.iter().position(|name| name == of);
+            if let (Some(turn), Some(place)) = (find("rotation"), find("position"))
+                && turn < place
+            {
+                let place = names.remove(place);
+                names.insert(turn, place);
+            }
         }
         None => names.sort_by_key(|name| order(name)),
     }

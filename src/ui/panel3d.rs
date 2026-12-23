@@ -21,6 +21,10 @@ use ponko_ecs::{Component, Entity};
 /// plane, centered on it, facing +Z (what [`mesh`](Self::mesh) makes). The
 /// mouse uses the nearest panel the camera ray through it hits, unless the
 /// screen's own UI has it; the panel clicked last also gets the keyboard.
+/// It answers from the side it is drawn on, within its [`reach`](Self::reach),
+/// and with 3D physics only while nothing solid is in the way (sensors and
+/// the player's own body aren't).
+///
 /// [`Graphics::create_ui_panel`](crate::gfx::Graphics::create_ui_panel) makes the render target, material and mesh at once.
 ///
 /// ```
@@ -45,6 +49,13 @@ pub struct UiPanel3D {
     pub size: Vec2,
     /// Whether the mouse and keyboard can use it. Default true.
     pub interactive: bool,
+    /// How far away the player can use it, in meters: from the entity with
+    /// [`CameraTarget`](crate::camera::CameraTarget), or from where the ray
+    /// starts (the camera, or [`Ui::set_pointer_ray`]'s origin) when there
+    /// is none. Default [`UiPanel3D::REACH`]. Set it higher for a big sign,
+    /// a camera high above the level or a laser pointer in VR;
+    /// `f32::INFINITY` is any distance.
+    pub reach: f32,
     /// Where the mouse is on it this frame, in its pixels.
     pointer: Option<Vec2>,
 }
@@ -55,12 +66,16 @@ impl std::fmt::Debug for UiPanel3D {
             .field("target", &self.target)
             .field("size", &self.size)
             .field("interactive", &self.interactive)
+            .field("reach", &self.reach)
             .field("pointer", &self.pointer)
             .finish_non_exhaustive()
     }
 }
 
 impl UiPanel3D {
+    /// The usual [`reach`](Self::reach): a terminal used by hand.
+    pub const REACH: f32 = 4.0;
+
     /// A panel drawn into `target`, `size` meters in the world. Show
     /// `target.texture()` on [`mesh`](Self::mesh) with a material.
     /// ```
@@ -78,6 +93,7 @@ impl UiPanel3D {
             target,
             size,
             interactive: true,
+            reach: Self::REACH,
             pointer: None,
         }
     }
@@ -125,27 +141,27 @@ impl UiPanel3D {
         self.pointer
     }
 
-    /// Where the ray from `origin` along `direction` hits the panel placed
-    /// by `matrix`: its distance along the ray and the pixel.
-    fn hit(&self, matrix: Mat4, origin: Vec3, direction: Vec3) -> Option<(f32, Vec2)> {
+    /// Where the ray from `origin` along `direction` hits the front of the
+    /// panel placed by `matrix`: its place in the world and the pixel.
+    fn hit(&self, matrix: Mat4, origin: Vec3, direction: Vec3) -> Option<(Vec3, Vec2)> {
         let to_local = matrix.inverse();
         if !to_local.is_finite() {
             return None;
         }
         let (o, d) = (to_local.transform_point3(origin), to_local.transform_vector3(direction));
-        if d.z.abs() < 1e-9 {
+        // Only from in front, going towards it: its back isn't drawn.
+        if o.z <= 0.0 || d.z > -1e-9 {
             return None;
         }
         let k = -o.z / d.z;
         let at = o + d * k;
         let half = self.size * 0.5;
-        if k <= 0.0 || at.x.abs() > half.x || at.y.abs() > half.y {
+        if at.x.abs() > half.x || at.y.abs() > half.y {
             return None;
         }
-        let distance = (matrix.transform_point3(at) - origin).length();
         let pixels = self.target.size();
         let uv = Vec2::new(at.x / self.size.x + 0.5, 0.5 - at.y / self.size.y);
-        Some((distance, uv * pixels))
+        Some((matrix.transform_point3(at), uv * pixels))
     }
 }
 
@@ -163,6 +179,9 @@ pub(crate) struct Panels {
     /// drawn, made once and kept (`mem::take` would build a new one, with
     /// its text, layout tree and locale state, per panel per frame).
     spare: Option<Ui>,
+    /// Scratch: what is between the eye and the panel.
+    #[cfg(feature = "physics3d")]
+    hits: Vec<crate::d3::Hit>,
 }
 
 impl Panels {
@@ -256,6 +275,35 @@ impl Ctx {
         }
     }
 
+    /// Whether something solid keeps the pointer at `eye` from the spot `at`
+    /// on `panel`. The player's body doesn't, nor does the thing the panel
+    /// is built into.
+    #[cfg(feature = "physics3d")]
+    fn panel_is_covered(&mut self, panel: Entity, player: Option<Entity>, eye: Vec3, at: Vec3) -> bool {
+        use crate::hierarchy::{WorldHierarchy, hangs_off};
+        /// A screen lies on a surface or a little inside it.
+        const SKIN: f32 = 0.02;
+        /// How deep a screen may sit in its own case, whose collider is
+        /// often one box around everything.
+        const CASE: f32 = 0.5;
+        let (line, world) = (at - eye, &self.world);
+        let distance = line.length();
+        let hits = &mut self.ui_state.panels.hits;
+        self.physics3d
+            .cast_ray_all(eye, line, distance - SKIN, crate::d3::QueryFilter::default(), hits);
+        // The eye is inside the player's body in first person, or in a car.
+        let around = hits.iter().take_while(|h| h.normal == Vec3::ZERO).count();
+        let (around, hits) = hits.split_at(around);
+        let case = WorldHierarchy::parent(world, panel).unwrap_or(panel);
+        hits.iter().any(|h| {
+            let players = player.is_some_and(|p| hangs_off(world, h.entity, p))
+                || around.iter().any(|a| hangs_off(world, h.entity, a.entity));
+            let own =
+                distance - h.distance < CASE && (hangs_off(world, h.entity, case) || hangs_off(world, panel, h.entity));
+            !players && !own
+        })
+    }
+
     /// Gives every [`UiPanel3D`] this frame's input: the mouse to the
     /// nearest one it's over, the keyboard to the one clicked last.
     pub(crate) fn update_ui_panels(&mut self) {
@@ -278,7 +326,15 @@ impl Ctx {
             .unwrap_or_else(|| self.scene3d.camera.screen_ray(self.input.mouse_pos()));
         // The screen's UI comes first.
         let screen_has_it = self.ui.screen_wants_pointer();
-        let mut nearest: Option<(Entity, f32, Vec2)> = None;
+        let player = self
+            .world
+            .query::<(Entity, &Transform3D)>()
+            .filter::<ponko_ecs::With<crate::camera::CameraTarget>>()
+            .iter()
+            .next()
+            .map(|(e, t)| (e, t.position));
+        let stands = player.map_or(origin, |(_, at)| at);
+        let mut nearest: Option<(Entity, Vec3, Vec2)> = None;
         for &e in &entities {
             let (Some(panel), Some(at)) = (self.world.get::<UiPanel3D>(e), self.world.get::<Transform3D>(e)) else {
                 continue;
@@ -286,11 +342,23 @@ impl Ctx {
             if !panel.interactive || screen_has_it {
                 continue;
             }
-            if let Some((distance, pixel)) = panel.hit(at.matrix(), origin, direction)
-                && nearest.is_none_or(|n| distance < n.1)
+            if let Some((spot, pixel)) = panel.hit(at.matrix(), origin, direction)
+                && nearest.is_none_or(|n| spot.distance_squared(origin) < n.1.distance_squared(origin))
             {
-                nearest = Some((e, distance, pixel));
+                nearest = Some((e, spot, pixel));
             }
+        }
+        // A panel too far away still hides those behind it.
+        nearest = nearest.filter(|&(e, spot, _)| {
+            self.world
+                .get::<UiPanel3D>(e)
+                .is_some_and(|p| stands.distance(spot) <= p.reach)
+        });
+        #[cfg(feature = "physics3d")]
+        if let Some((e, spot, _)) = nearest
+            && self.panel_is_covered(e, player.map(|p| p.0), origin, spot)
+        {
+            nearest = None;
         }
         if self.input.mouse_pressed(MouseButton::Left) {
             self.ui_state.panels.active = nearest.map(|n| n.0);
@@ -330,9 +398,16 @@ impl Ctx {
             let viewport = panel.target.size();
             panel.pointer = pointer;
             ui.navigation = self.ui.navigation;
+            ui.events.clock = Some(self.events.clock());
             ui.frame_with_text(viewport, &input, &mut self.gfx.text);
-            // On one of its widgets, or a press or drag on it held.
-            over_panel |= ui.wants_pointer();
+            self.input.take_used(ui.used());
+            // On one of its widgets, or a press or drag on it held. (A
+            // panel's modal screen doesn't take a pointer that is elsewhere.)
+            over_panel |= if pointer.is_some() {
+                ui.wants_pointer()
+            } else {
+                ui.holds_pointer()
+            };
             typing |= active == Some(e)
                 && ui
                     .focus()
@@ -408,8 +483,8 @@ mod tests {
         let p = panel();
         let at = Transform3D::at(vec3(0.0, 0.0, -5.0));
         // Straight at the center.
-        let (distance, pixel) = p.hit(at.matrix(), Vec3::ZERO, -Vec3::Z).unwrap();
-        assert!((distance - 5.0).abs() < 1e-5);
+        let (spot, pixel) = p.hit(at.matrix(), Vec3::ZERO, -Vec3::Z).unwrap();
+        assert!(spot.abs_diff_eq(vec3(0.0, 0.0, -5.0), 1e-5));
         assert!(pixel.abs_diff_eq(V2::new(100.0, 50.0), 1e-3));
         // The top-left quarter.
         let (_, pixel) = p.hit(at.matrix(), vec3(-0.5, 0.25, 0.0), -Vec3::Z).unwrap();
@@ -418,6 +493,8 @@ mod tests {
         assert!(p.hit(at.matrix(), vec3(3.0, 0.0, 0.0), -Vec3::Z).is_none());
         assert!(p.hit(at.matrix(), Vec3::ZERO, Vec3::Z).is_none());
         assert!(p.hit(at.matrix(), Vec3::ZERO, Vec3::X).is_none());
+        // From behind, where it isn't drawn.
+        assert!(p.hit(at.matrix(), vec3(0.0, 0.0, -9.0), Vec3::Z).is_none());
     }
 
     #[test]
@@ -426,8 +503,8 @@ mod tests {
         // Turned to face +X, 3 m along X.
         let mut at = Transform3D::at(vec3(3.0, 0.0, 0.0));
         at.rotation = glam::Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
-        let (distance, pixel) = p.hit(at.matrix(), vec3(6.0, 0.0, 0.0), -Vec3::X).unwrap();
-        assert!((distance - 3.0).abs() < 1e-5);
+        let (spot, pixel) = p.hit(at.matrix(), vec3(6.0, 0.0, 0.0), -Vec3::X).unwrap();
+        assert!(spot.abs_diff_eq(vec3(3.0, 0.0, 0.0), 1e-5));
         assert!(pixel.abs_diff_eq(V2::new(100.0, 50.0), 1e-3));
     }
 
@@ -448,7 +525,7 @@ mod tests {
             (ctx.world.spawn((Transform3D::at(vec3(0.0, 0.0, z)), p)), button)
         };
         let (near, near_button) = spawn(-3.0);
-        let (far, _) = spawn(-6.0);
+        let (far, _) = spawn(-3.5);
         let mut ctx = ctx;
         // Lay out once, then click in the middle of the screen.
         ctx.update_ui_panels();
@@ -478,6 +555,61 @@ mod tests {
         ctx.ui.set_pointer_ray(Some((Vec3::ZERO, Vec3::X)));
         ctx.update_ui_panels();
         assert!(ctx.world.get::<UiPanel3D>(near).unwrap().pointer().is_none());
+    }
+
+    #[test]
+    fn a_panel_out_of_reach_leaves_the_press_to_the_game() {
+        let mut ctx = Ctx::new(1.0 / 60.0, V2::new(800.0, 600.0));
+        ctx.ui.set_pointer_ray(Some((Vec3::ZERO, -Vec3::Z)));
+        let mut p = panel();
+        let button = p.ui.root().id();
+        p.ui.push_modal(button); // modal: takes every press on the panel
+        let e = ctx.world.spawn((Transform3D::at(vec3(0.0, 0.0, -10.0)), p));
+        let over = |ctx: &mut Ctx| {
+            ctx.update_ui_panels();
+            let on = ctx.world.get::<UiPanel3D>(e).unwrap().pointer().is_some();
+            assert_eq!(ctx.ui.wants_pointer(), on);
+            on
+        };
+        assert!(!over(&mut ctx), "10 m away");
+        ctx.world.get_mut::<UiPanel3D>(e).unwrap().reach = f32::INFINITY;
+        assert!(over(&mut ctx));
+        // Counted from the player where there is one.
+        ctx.world.get_mut::<UiPanel3D>(e).unwrap().reach = 4.0;
+        ctx.world
+            .spawn((Transform3D::at(vec3(0.0, -1.0, -8.0)), crate::camera::CameraTarget));
+        assert!(over(&mut ctx));
+    }
+
+    #[cfg(feature = "physics3d")]
+    #[test]
+    fn walls_cover_panels_but_the_player_and_the_panels_case_do_not() {
+        use crate::d3::{Collider, RigidBody};
+        let mut ctx = Ctx::new(1.0 / 60.0, V2::new(800.0, 600.0));
+        ctx.ui.set_pointer_ray(Some((Vec3::ZERO, -Vec3::Z)));
+        let mut solid = |at: Vec3, size: Vec3| {
+            ctx.world
+                .spawn((Transform3D::at(at), RigidBody::fixed(), Collider::cuboid(size)))
+        };
+        // The player around the eye, and the case with the screen sunk in it.
+        solid(Vec3::ZERO, vec3(0.6, 1.8, 0.6));
+        let case = solid(vec3(0.0, 0.0, -3.0), vec3(2.0, 2.0, 0.4));
+        let e = ctx.world.spawn((Transform3D::at(vec3(0.0, 0.0, -3.0)), panel()));
+        crate::hierarchy::WorldHierarchy::set_parent(&mut ctx.world, e, case).unwrap();
+        let over = |ctx: &mut Ctx| {
+            crate::physics3d_impl::step_physics3d(ctx);
+            ctx.update_ui_panels();
+            ctx.world.get::<UiPanel3D>(e).unwrap().pointer().is_some()
+        };
+        assert!(over(&mut ctx));
+        let wall = ctx.world.spawn((
+            Transform3D::at(vec3(0.0, 0.0, -1.5)),
+            RigidBody::fixed(),
+            Collider::cuboid(vec3(4.0, 4.0, 0.2)),
+        ));
+        assert!(!over(&mut ctx), "a wall is in between");
+        ctx.world.despawn(wall);
+        assert!(over(&mut ctx));
     }
 
     #[test]

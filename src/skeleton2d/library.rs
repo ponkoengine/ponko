@@ -1,11 +1,15 @@
 //! Loading skeleton files through the asset system, with hot reload.
 
 use crate::error::OrPanic as _;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::{Skeleton, SkeletonData, SpineAtlas};
 use crate::ctx::Ctx;
+use crate::stand_in::{Missing, Named};
+
+/// A skeleton with nothing to show.
+const BONE: &str = r#"{ "format": "ponko-skeleton2d", "version": 1, "bones": [{ "name": "root" }] }"#;
 
 /// The skeleton files loaded so far, by asset name, and the ones parsed
 /// (on first load or a hot reload) whose images still need loading.
@@ -18,6 +22,8 @@ pub(crate) struct SkeletonLibrary {
     sources: HashMap<String, (String, Option<String>)>,
     /// Spine atlases read so far, by asset name.
     atlases: HashMap<String, Arc<SpineAtlas>>,
+    /// Those of `loaded` whose file or images aren't there.
+    stand_ins: HashSet<String>,
 }
 
 /// Says `message` where a developer sees it: stderr, or the browser's
@@ -99,7 +105,8 @@ impl Ctx {
     /// image, [`Decode`](crate::error::ErrorKind::Decode) for a file that
     /// isn't a skeleton or an image that doesn't decode.
     pub fn try_load_skeleton2d(&mut self, path: &str) -> Result<Arc<SkeletonData>, crate::error::Error> {
-        if let Some(data) = library(&mut self.world).get(path) {
+        let known = library(&mut self.world);
+        if let Some(data) = known.get(path).filter(|_| !known.stand_ins.contains(path)) {
             return Ok(data.clone());
         }
         // A Spine export reads the atlas next to it, if there is one.
@@ -145,13 +152,47 @@ impl Ctx {
             path,
             Box::new(move |world, text| parse(world, &name, text, atlas.as_deref())),
         )?;
-        self.finish_skeleton_loads()?;
+        self.finish_skeleton_loads(Missing::Fails)?;
+        library(&mut self.world).stand_ins.remove(path);
         Ok(library(&mut self.world).get(path).expect("just loaded").clone())
+    }
+
+    /// Has something stand for skeleton file `path`: itself with squares for
+    /// the images that are missing, or a single bone. Whether it is new.
+    pub(crate) fn stand_in_skeleton2d(&mut self, path: &str) -> bool {
+        let library = library(&mut self.world);
+        if !library.stand_ins.insert(path.to_string()) {
+            return false;
+        }
+        library.pending.retain(|(name, _)| name != path);
+        if let Some((text, atlas)) = library.sources.get(path).cloned() {
+            // It was read, so only its images can be missing.
+            let parsed = parse(&mut self.world, path, &text, atlas.as_deref());
+            if parsed
+                .and_then(|()| self.finish_skeleton_loads(Missing::StandsIn))
+                .is_ok()
+            {
+                return true;
+            }
+        }
+        let mut data = SkeletonData::from_json(BONE, path).expect("invariant: one bone is a skeleton");
+        data.name = Some(path.into());
+        crate::skeleton2d::library::library(&mut self.world)
+            .loaded
+            .insert(path.to_string(), Arc::new(data));
+        if let Some(place) = self.gfx.place_of(path) {
+            let name = path.to_string();
+            let read = move |world: &mut ponko_ecs::World, text: &str| parse(world, &name, text, None);
+            self.assets.data_loaders.push(Box::new(read));
+            let asset = crate::hot_reload::Asset::Data(self.assets.data_loaders.len() - 1);
+            self.assets.watcher.watch(path, place, asset);
+        }
+        true
     }
 
     /// Loads the images of parsed skeleton files and makes them the loaded
     /// data; returns the names that replaced older data (hot reloads).
-    fn finish_skeleton_loads(&mut self) -> Result<Vec<String>, crate::error::Error> {
+    fn finish_skeleton_loads(&mut self, missing: Missing) -> Result<Vec<String>, crate::error::Error> {
         let pending = std::mem::take(&mut library(&mut self.world).pending);
         let mut replaced = Vec::new();
         for (name, mut data) in pending {
@@ -159,7 +200,8 @@ impl Ctx {
                 if let Some((image, texture)) = a.attachment.texture_mut()
                     && !image.is_empty()
                 {
-                    *texture = self.gfx.try_load_texture(image)?;
+                    self.load_named(Named::Texture, image, missing)?;
+                    *texture = self.gfx.texture_names.get(image).expect("just loaded");
                 }
             }
             for image in &data.nearest {
@@ -191,7 +233,7 @@ impl Ctx {
             .get_resource::<SkeletonLibrary>()
             .is_some_and(|l| !l.pending.is_empty());
         if reloads {
-            match self.finish_skeleton_loads() {
+            match self.finish_skeleton_loads(Missing::Fails) {
                 Ok(names) if !names.is_empty() => {
                     let library = self.world.resource::<SkeletonLibrary>();
                     let fresh: Vec<Arc<SkeletonData>> = names.iter().map(|n| library.loaded[n].clone()).collect();

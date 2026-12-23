@@ -111,7 +111,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering}
 
 use glam::{Quat, Vec3};
 
-use super::collect::{Culler, FADED, Instance3D, MAX_CASCADES, MAX_SHADOW_VIEWS};
+use super::collect::{Culler, FADED, Instance3D, MAX_CASCADES, MAX_SHADOW_VIEWS, MIRRORED};
 use super::motion::{IdHasher, Motion, NO_KEY};
 use super::{
     Assets3D, Model, ModelMaterial, ModelMaterials, ReceivesDecals, SLOT_MASK, ShadowMesh, ShadowOnly, Skeleton,
@@ -128,6 +128,15 @@ const VIEW_BITS: u32 = (1 << VIEWS) - 1;
 /// Set in [`Applied::flags`] of a crossfading instance (see
 /// [`Instance3D::with_fade`]): it is drawn in runs of its own.
 const FADING: u32 = 1 << 31;
+/// Set in [`Applied::flags`] of an instance whose transform mirrors its
+/// mesh (see [`Instance3D::mirrored`]): it is drawn in runs of its own.
+const MIRRORING: u32 = 1 << 30;
+const _: () = assert!(VIEWS <= 30, "the view bits stay clear of MIRRORING and FADING");
+/// The blocks of one mesh in one view, by [`Applied::bucket`], with what
+/// their runs' mesh ids are flagged with: whole and crossfading, each as
+/// made and mirrored. In the order they are drawn.
+const KINDS: usize = 4;
+const RUN_KINDS: [(usize, u32); KINDS] = [(0, 0), (2, MIRRORED), (1, FADED), (3, FADED | MIRRORED)];
 const NONE: u32 = u32::MAX;
 
 /// The mesh a thing draws in the camera's view, then in each sun cascade
@@ -141,7 +150,7 @@ type Run = (u32, u32, u32);
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Applied {
     meshes: Meshes,
-    /// Bit `view` for each view that draws it, and [`FADING`].
+    /// Bit `view` for each view that draws it, [`FADING`] and [`MIRRORING`].
     flags: u32,
 }
 
@@ -157,21 +166,22 @@ impl Applied {
             return NOWHERE;
         }
         let fading = if instance.fade() != 0.0 { FADING } else { 0 };
+        let mirrored = if instance.mirrored() { MIRRORING } else { 0 };
         Self {
             meshes: *meshes,
-            flags: flags | fading,
+            flags: flags | fading | mirrored,
         }
     }
 
-    /// The block `view` draws it in: one per mesh, and another for the
-    /// mesh's crossfading instances.
+    /// The block `view` draws it in: one per mesh for each of its
+    /// [`RUN_KINDS`].
     fn bucket(&self, view: usize) -> usize {
         let mesh = match view {
             0 => self.meshes[0],
             v if v <= MAX_CASCADES => self.meshes[v],
             _ => self.meshes[1],
         };
-        mesh as usize * 2 + usize::from(self.flags & FADING != 0)
+        mesh as usize * KINDS + usize::from(self.flags & FADING != 0) + 2 * usize::from(self.flags & MIRRORING != 0)
     }
 }
 
@@ -193,6 +203,9 @@ struct ViewList {
     slots: Vec<u32>,
     /// How many instances the view draws.
     count: u32,
+    /// Which of the [`RUN_KINDS`] it had blocks for since it was built
+    /// from nothing (bit `kind` each): most views only ever have one.
+    kinds: u8,
 }
 
 /// Each view's instances, kept between frames: see the module docs.
@@ -257,6 +270,7 @@ impl Lists {
             self.owners.clear();
             for view in &mut self.views {
                 view.blocks.clear();
+                view.kinds = 0;
             }
         }
     }
@@ -362,6 +376,7 @@ impl Lists {
         if list.blocks.len() <= bucket {
             list.blocks.resize(bucket + 1, Block::default());
         }
+        list.kinds |= 1 << (bucket % KINDS);
         if list.slots.len() < ids {
             list.slots.resize(ids, NONE);
         }
@@ -452,8 +467,11 @@ impl Lists {
         packed.clear();
         owners.clear();
         for list in &mut self.views {
-            for faded in 0..2 {
-                for bucket in (faded..list.blocks.len()).step_by(2) {
+            for (kind, _) in RUN_KINDS {
+                if list.kinds & (1 << kind) == 0 {
+                    continue;
+                }
+                for bucket in (kind..list.blocks.len()).step_by(KINDS) {
                     let block = &mut list.blocks[bucket];
                     let (from, n) = (block.start as usize, block.len as usize);
                     if n == 0 {
@@ -516,15 +534,19 @@ impl Lists {
     }
 
     /// Replaces `runs` with `view`'s: its meshes' whole instances in mesh
-    /// order, then its crossfading ones (with [`FADED`] set in the mesh id).
+    /// order, then the mirrored ones ([`MIRRORED`] set in the mesh id),
+    /// then the crossfading ones of both ([`FADED`] set).
     pub fn runs(&self, view: usize, runs: &mut Vec<Run>) {
         runs.clear();
-        let blocks = &self.views[view].blocks;
-        for (first, faded) in [(0, 0), (1, FADED)] {
-            for bucket in (first..blocks.len()).step_by(2) {
+        let ViewList { blocks, kinds, .. } = &self.views[view];
+        for (kind, flags) in RUN_KINDS {
+            if kinds & (1 << kind) == 0 {
+                continue;
+            }
+            for bucket in (kind..blocks.len()).step_by(KINDS) {
                 let block = blocks[bucket];
                 if block.len > 0 {
-                    runs.push(((bucket / 2) as u32 | faded, block.start, block.len));
+                    runs.push(((bucket / KINDS) as u32 | flags, block.start, block.len));
                 }
             }
         }

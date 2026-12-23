@@ -135,6 +135,7 @@ impl Physics3D {
         // remembers which of its selections the pipeline's buffer holds: a
         // new pipeline makes the next step select again.
         w.physics_pipeline = rp::PhysicsPipeline::new();
+        self.held.clear();
         self.joints.clone_from(&from.joints);
         self.links.clone_from(&from.links);
         self.fixed_changes += 1;
@@ -218,7 +219,7 @@ mod tests {
             let link = world.spawn((
                 Transform3D::at(vec3(-4.0 + (i + 1) as f32, 5.0, 0.0)),
                 RigidBody3D::dynamic(),
-                Collider3D::capsule(0.6, 0.15),
+                Collider3D::capsule(0.9, 0.15),
             ));
             world.spawn((Joint3D::spherical(last, link),));
             entities.push(link);

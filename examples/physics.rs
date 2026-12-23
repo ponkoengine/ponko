@@ -217,7 +217,7 @@ fn draw(ctx: &mut Ctx) {
                 }
             }
             Shape::Capsule { height, radius } => {
-                let up = Vec2::from_angle(t.rotation + std::f32::consts::FRAC_PI_2) * height / 2.0;
+                let up = Vec2::from_angle(t.rotation + std::f32::consts::FRAC_PI_2) * (height / 2.0 - radius).max(0.0);
                 ctx.gfx.draw_line(t.position - up, t.position + up, radius * 2.0, color);
             }
             Shape::Polygon { .. } => {

@@ -14,13 +14,13 @@ use super::files::DraggedFile;
 use super::{Panel, PanelDef, Place};
 use crate::arrange::{self, Put};
 use crate::document::{Document, Entity, Id, Tree};
-use crate::editor::{Editor, Listing, Request};
+use crate::editor::{Editor, Request};
 use crate::find::{self, Search};
 use crate::folders::{self, FolderId, Item, Shelves};
 use crate::level::{Framing, Level};
 use crate::palette::Palette;
 use crate::theme::{self, Theme, size, space, theme};
-use crate::{commands, entities, icons, level_view, stage, widgets};
+use crate::{commands, components, entities, icons, level_view, similar, stage, widgets};
 
 inventory::submit! {
     PanelDef {
@@ -77,10 +77,8 @@ struct Hierarchy {
     sweep: Option<Sweep>,
     /// The closed row something is held over, and since when.
     held: Option<(Item, f64)>,
-    /// The start of a name that was typed, and when.
-    typed: (String, f64),
-    /// The last click was in here.
-    clicked: bool,
+    /// The row that is to have the keys.
+    focus: Option<Item>,
 }
 
 /// The mouse button held down in one of the columns: what it does to one
@@ -127,8 +125,6 @@ const EYE: f32 = 34.0;
 const LOCK: f32 = 14.0;
 /// How long a closed row is held over before it opens, in seconds.
 const OPENS: f64 = 0.6;
-/// How long letters belong to one name.
-const NAME: f64 = 0.9;
 
 /// The rows drawn this frame, for what comes after them.
 struct Drawn {
@@ -145,7 +141,12 @@ impl Hierarchy {
         let marks = [level.hidden.len(), level.locked.len(), troubles];
         let now = Made {
             level: level.name.clone(),
-            revision: doc.revision(),
+            // A search may ask for values.
+            revision: if search.is_empty() {
+                doc.outline()
+            } else {
+                doc.revision()
+            },
             folds: self.folds,
             marks: if search.is_empty() { [0; 3] } else { marks },
             search,
@@ -285,10 +286,8 @@ impl Hierarchy {
         still.and_then(|item| self.at(item)).or_else(|| self.at(picked))
     }
 
-    /// The arrow keys, Enter and letters, while the pointer or the focus
-    /// is here.
+    /// The arrow keys and Enter, while the pointer or the focus is here.
     fn keys(&mut self, ui: &Ui, editor: &mut Editor, level: &mut Level) {
-        self.type_ahead(ui, level);
         if self.rows.is_empty() {
             return;
         }
@@ -334,38 +333,6 @@ impl Hierarchy {
             }
         } else if pressed(Modifiers::NONE, Key::Enter) {
             editor.renaming = Some(row.item);
-        }
-    }
-
-    /// Letters typed one after the other go to the next name that starts
-    /// with them.
-    fn type_ahead(&mut self, ui: &Ui, level: &mut Level) {
-        let (now, text) = ui.input(|i| {
-            let text = i.events.iter().filter_map(|event| match event {
-                egui::Event::Text(text) if !i.modifiers.command && !i.modifiers.alt => Some(text.as_str()),
-                _ => None,
-            });
-            (i.time, text.collect::<String>())
-        });
-        if text.is_empty() || self.rows.is_empty() || !self.clicked {
-            return;
-        }
-        let goes_on = now - self.typed.1 < NAME;
-        if !goes_on {
-            self.typed.0.clear();
-        }
-        self.typed.0.push_str(&text.to_lowercase());
-        self.typed.1 = now;
-        let typed = self.typed.0.clone();
-        let from = self.current(level).map_or(0, |at| if goes_on { at } else { at + 1 });
-        let count = self.rows.len();
-        let named = |at: &usize| {
-            let name = name_of(&level.doc, &self.shelves, self.rows[*at].item);
-            name.to_lowercase().starts_with(&typed)
-        };
-        if let Some(at) = (from..from + count).map(|at| at % count).find(named) {
-            self.select(level, self.rows[at].item);
-            self.scroll_to(at, ui.available_height());
         }
     }
 
@@ -432,7 +399,10 @@ impl Panel for Hierarchy {
                 .show(|ui| add_menu(ui, editor, None));
             let width = ui.available_width();
             let search = widgets::search(ui, &mut self.search, "Search", width);
-            jump = search.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+            jump = search.lost_focus() && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
+            if std::mem::take(&mut editor.finding) {
+                widgets::go_to(ui, &search, &self.search);
+            }
             search.on_hover_text(find::HELP);
         });
         let problems = editor.problems();
@@ -442,7 +412,9 @@ impl Panel for Hierarchy {
         self.list(&level);
         if jump && let Some(row) = self.rows.iter().find(|row| row.found) {
             // Enter in the search box goes on with the first it found.
-            self.select(&mut level, row.item);
+            let item = row.item;
+            self.select(&mut level, item);
+            self.focus = Some(item);
         }
         let empty = level.doc.is_empty() && self.shelves.folders.is_empty();
         if !empty && self.rows.is_empty() {
@@ -493,8 +465,8 @@ impl Hierarchy {
         let t = theme(ui);
         let body = ui.available_rect_before_wrap();
         let over = ui.rect_contains_pointer(body);
-        if ui.input(|i| i.pointer.any_pressed()) {
-            self.clicked = over;
+        if let Some(item) = self.focus.take() {
+            ui.memory_mut(|m| m.request_focus(ui.scope_id().with(item)));
         }
         let quiet = !ui.ctx().text_edit_focused() && editor.palette.is_none() && !egui::Popup::is_any_open(ui.ctx());
         let focused = ui.memory(|m| m.focused());
@@ -503,7 +475,7 @@ impl Hierarchy {
         if (over || focused) && quiet {
             self.keys(ui, editor, level);
             self.list(level);
-            let found = (!self.search.trim().is_empty()).then(|| {
+            editor.found = (!self.search.trim().is_empty()).then(|| {
                 let found = self.rows.iter().filter(|row| row.found);
                 let ids = found.filter_map(|row| match row.item {
                     Item::Entity(id) => Some(id),
@@ -511,10 +483,6 @@ impl Hierarchy {
                 });
                 ids.collect()
             });
-            editor.listing = Listing {
-                letters: self.clicked,
-                found,
-            };
         }
         // Something picked in the view comes into sight here.
         let primary = level.selection.primary();
@@ -865,7 +833,10 @@ impl Hierarchy {
                 }
             }
         }
-        let look = Look::of(level, &self.shelves, item, entity.as_deref(), found);
+        let mut look = Look::of(level, &self.shelves, item, entity.as_deref(), found);
+        if let (Item::Entity(id), true) = (item, entity.as_deref().is_some_and(may_differ)) {
+            look.differs = !components::differences(&editor.catalog, &level.doc, id).is_empty();
+        }
         let (icon, color) = match &entity {
             Some(entity) => {
                 let (icon, look) = entities::icon(entity);
@@ -1084,7 +1055,7 @@ impl Hierarchy {
                 .on_hover_text(trouble);
             end = around.right();
         }
-        if entity.is_some_and(differs) {
+        if look.differs {
             let dot = at(end + 10.0);
             painter.circle_filled(dot, 2.5, t.accent);
             let around = Rect::from_center_size(dot, Vec2::splat(14.0));
@@ -1183,6 +1154,8 @@ struct Look {
     /// One of the two of something above it.
     off_above: bool,
     found: bool,
+    /// From its prefab.
+    differs: bool,
 }
 
 impl Look {
@@ -1194,6 +1167,7 @@ impl Look {
             unseen: false,
             off_above: false,
             found,
+            differs: false,
         };
         match item {
             Item::Entity(id) if entity.is_some() => {
@@ -1219,10 +1193,10 @@ impl Look {
     }
 }
 
-/// Whether an instance of a prefab has something of its own but its name
-/// and its place.
-fn differs(entity: &Entity) -> bool {
-    let place = ["EntityName", "Transform2D", "Transform3D", "Attached", "Attached3D"];
+/// Whether an instance of a prefab has anything of its own but its place,
+/// which [`components::differences`] then looks at closely.
+fn may_differ(entity: &Entity) -> bool {
+    let place = ["Attached", "Attached3D"];
     entity.prefab().is_some()
         && (entity.components.keys().any(|name| !place.contains(&name.as_str()))
             || entity.extra.contains_key("remove")
@@ -1242,7 +1216,8 @@ fn load(ctx: &egui::Context) -> Option<Load> {
     if let Some(folder) = DragAndDrop::payload::<DraggedFolder>(ctx) {
         return Some(Load::Folder(folder.0));
     }
-    DragAndDrop::payload::<DraggedFile>(ctx).map(Load::File)
+    let files = DragAndDrop::payload::<DraggedFile>(ctx);
+    files.filter(|files| !files.1.is_empty()).map(Load::File)
 }
 
 /// What can be added to the level in front: the presets, and the prefabs it
@@ -1280,6 +1255,29 @@ fn add_menu(ui: &mut Ui, editor: &mut Editor, place: Option<stage::Place>) {
     if widgets::menu_item(ui, icons::MAGNIFYING_GLASS, "Find by Name…", keys.as_ref(), true).clicked() {
         editor.palette = Some(Palette::entities().at(place));
         ui.close();
+    }
+}
+
+/// What others can have in common with the entity selected last, with how
+/// many there are.
+fn similar_menu(ui: &mut Ui, editor: &mut Editor) {
+    ui.set_max_width(260.0);
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let Some(level) = editor.level() else { return };
+    let Some(id) = level.selection.primary() else { return };
+    let ways: Vec<_> = similar::ways(&level.doc, id)
+        .into_iter()
+        .map(|way| (similar::find(&level.doc, &way), way))
+        .collect();
+    for (found, way) in ways {
+        let text = format!("{} ({})", way.text(), found.len());
+        let icon = way.icon(editor);
+        if widgets::menu_item(ui, icon, &text, None, found.len() > 1).clicked() {
+            if let Some(level) = editor.level_mut() {
+                similar::select_all(level, id, found);
+            }
+            ui.close();
+        }
     }
 }
 
@@ -1323,6 +1321,10 @@ pub fn menu(ui: &mut Ui, editor: &mut Editor, place: Option<stage::Place>) {
         }
         for id in *group {
             widgets::command_item(ui, editor, id);
+        }
+        if i == 3 {
+            let line = widgets::sub_menu(ui, icons::SELECTION_ALL, "Select Similar");
+            egui::containers::menu::SubMenu::new().show(ui, &line, |ui| similar_menu(ui, editor));
         }
     }
 }

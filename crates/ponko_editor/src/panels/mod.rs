@@ -4,14 +4,21 @@
 //! To add one: write `my_panel.rs` with a type that is a [`Panel`] and an
 //! `inventory::submit! { PanelDef { .. } }`, and name the file below.
 
+mod check;
 pub mod files;
 pub mod hierarchy;
 mod inspector;
 mod log;
+mod uses;
 
 use eframe::egui::Ui;
 
 use crate::editor::Editor;
+
+/// The number of panel `id` among those of its kind, if it isn't the first.
+pub fn number(id: &str) -> Option<&str> {
+    id.split_once('#').map(|(_, number)| number)
+}
 
 pub trait Panel {
     fn ui(&mut self, ui: &mut Ui, editor: &mut Editor);
@@ -46,6 +53,8 @@ pub fn all() -> Vec<&'static PanelDef> {
     list
 }
 
+/// The panel `id` is one of: `inspector` and `inspector#2` are the same.
 pub fn find(id: &str) -> Option<&'static PanelDef> {
+    let id = id.split('#').next().unwrap_or(id);
     inventory::iter::<PanelDef>.into_iter().find(|p| p.id == id)
 }

@@ -2125,10 +2125,20 @@ impl Graphics {
     pub(crate) fn texture_material(&mut self, path: &str) -> Result<Material, crate::error::Error> {
         if let Some(material) = self.material_names.textured(path)
             && self.assets3d.materials_live.contains(material.id)
+            && !self.stand_ins.textures.contains_key(path)
         {
             return Ok(material);
         }
         let texture = self.try_load_texture(path)?;
+        self.material_with(path, texture)
+    }
+
+    /// The material named after image `path` that shows `texture`.
+    pub(crate) fn material_with(
+        &mut self,
+        path: &str,
+        texture: crate::texture::Texture,
+    ) -> Result<Material, crate::error::Error> {
         let material = MaterialDesc::default()
             .with_texture(texture)
             .with_blend(super::Blend::Cutout);
@@ -3324,9 +3334,12 @@ impl Ctx {
         self.world
             .query::<(ponko_ecs::Entity, &super::Animator, &super::CharacterAnimator)>()
             .for_each(|(e, ..)| {
-                panic!(
-                    "{e:?} has an Animator and a CharacterAnimator, and both pose its skeleton: remove the Animator to play clips by name, or the CharacterAnimator to use the graph"
-                )
+                // Said, not a panic: a level file or the editor can put a
+                // CharacterAnimator on an entity the game animates itself.
+                static TOLD: std::sync::Once = std::sync::Once::new();
+                TOLD.call_once(|| eprintln!(
+                    "ponko: {e:?} has an Animator and a CharacterAnimator, and both pose its skeleton: remove the Animator to play clips by name, or the CharacterAnimator to use the graph"
+                ));
             });
         self.advance_animators(self.time.dt());
         super::gltf_motion::frame(self);

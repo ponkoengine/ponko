@@ -13,6 +13,7 @@ use serde_json::{Map, Value, json};
 use super::choice::start;
 use super::{Env, Field, FieldDef, field_text, inset, is_own, line, rows, show, show_value};
 use crate::document::words;
+use crate::many::{self, Ends, How, Row};
 use crate::schema::{blank, guess, is_color};
 use crate::theme::{self, size, space, theme};
 use crate::{icons, widgets};
@@ -81,8 +82,20 @@ pub fn counted(ui: &mut Ui, field: &mut Field, object: &mut Value, name: &str, c
         schema.insert("items".into(), item.clone());
     }
     let mut shown = Value::Array(whole.iter().take(used).cloned().collect());
+    // Rows past the number that counts are there in the file, but not used.
+    let beside = field.path.rsplit_once('.').map_or("", |(up, _)| up);
+    let own = field.path.clone();
+    field.env.mixed.count_by(&own, &many::join(beside, count), used);
     if !show(ui, &mut field.with(&schema), &mut shown) {
         return false;
+    }
+    if let Some(How::Row(row)) = field.env.how.get(&own).cloned() {
+        let how = How::Counted {
+            count: count.to_string(),
+            row,
+            blank: blank(item),
+        };
+        field.env.how.insert(own, how);
     }
     let mut new = shown.as_array().cloned().unwrap_or_default();
     new.truncate(room);
@@ -128,6 +141,16 @@ enum Do {
 #[derive(Clone, Copy)]
 struct Carried(Id, usize);
 
+/// "3 rows"; "2 – 5 rows" for lists that aren't as long.
+fn rows_text(field: &Field, n: usize) -> String {
+    match field.env.mixed.ends(&field.path) {
+        Some(Ends { least, most }) if field.env.many > 1 => format!("{least} – {most} rows"),
+        // Of maps only some have the same names.
+        _ if field.kinds() || field.env.many > 1 && field.env.mixed.is(&field.path) => super::DIFFER.into(),
+        _ => count_text(n),
+    }
+}
+
 fn count_text(n: usize) -> String {
     match n {
         0 => "Empty".into(),
@@ -158,7 +181,7 @@ fn head(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
             add = ui.add_enabled_ui(count < most, button).inner.clicked();
         }
         let rest = ui.available_rect_before_wrap();
-        field_text(ui, rest, &count_text(count), t.text_faint);
+        field_text(ui, rest, &rows_text(field, count), t.text_faint);
     });
     if !add {
         return false;
@@ -174,11 +197,16 @@ fn head(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
         };
         let free = (1..).map(|n| if n == 1 { "new".to_string() } else { format!("new {n}") });
         if let Some(name) = free.into_iter().find(|name| !map.contains_key(name)) {
-            map.insert(name, start(&field.schema["additionalProperties"], field.env));
+            let new = start(&field.schema["additionalProperties"], field.env);
+            if field.env.many > 1 {
+                field.env.how.insert(many::join(&field.path, &name), How::Set);
+            }
+            map.insert(name, new);
         }
     } else {
         let new = value.as_array().and_then(|a| a.last()).cloned();
         let new = new.unwrap_or_else(|| start(&field.schema["items"], field.env));
+        field.each(How::Row(Row::Add(new.clone())));
         match value {
             Value::Array(items) => items.push(new),
             other => *other = Value::Array(vec![new]),
@@ -267,6 +295,14 @@ fn list_rows(ui: &mut Ui, id: Id, field: &mut Field, items: &mut Vec<Value>) -> 
         }
     };
     for (i, item) in items.iter_mut().enumerate() {
+        if field.env.many > 1
+            && field
+                .env
+                .mixed
+                .is_absent(&many::join(&field.path, &(i + 1).to_string()))
+        {
+            break; // Only what all of them have can be changed in all.
+        }
         let is_open = state.open.contains(&i);
         let high = if is_open {
             state.high.get(&i).copied()
@@ -315,6 +351,13 @@ fn list_rows(ui: &mut Ui, id: Id, field: &mut Field, items: &mut Vec<Value>) -> 
         if !ui.input(|i| i.pointer.any_down()) || ui.input(|i| i.key_pressed(Key::Escape)) {
             ui.data_mut(|d| d.remove::<Carried>(Id::unique("carried row")));
         }
+    }
+    if let Some(ask) = ask {
+        field.each(How::Row(match ask {
+            Do::Remove(at) => Row::Remove(at),
+            Do::Double(at) => Row::Double(at),
+            Do::Move(from, to) => Row::Move(from, to),
+        }));
     }
     // Which rows are open goes with the rows.
     let moved: Option<Box<dyn Fn(usize) -> Option<usize>>> = match ask {
@@ -573,6 +616,9 @@ fn map(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
         let mut changed = false;
         let taken: Vec<String> = entries.keys().cloned().collect();
         for (key, value) in entries.iter_mut() {
+            if field.env.many > 1 && field.env.mixed.is_absent(&many::join(&field.path, key)) {
+                continue;
+            }
             ui.push_id(key, |ui| {
                 let mut part = field.part(key, schema);
                 let own = is_own(&part, value);
@@ -638,14 +684,16 @@ fn map(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
         }
         changed
     });
-    if let Some(value) = gone.and_then(|key| entries.remove(&key)) {
-        drop(value);
-        changed = true;
-    }
-    if let Some((from, to)) = rename
+    let change = gone
+        .map(|key| (key, None))
+        .or(rename.map(|(from, to)| (from, Some(to))));
+    if let Some((from, to)) = change
         && let Some(value) = entries.remove(&from)
     {
-        entries.insert(to, value);
+        if let Some(to) = &to {
+            entries.insert(to.clone(), value);
+        }
+        field.each(How::Key { from, to });
         changed = true;
     }
     changed

@@ -455,6 +455,8 @@ pub(crate) struct TouchState {
     pointer: Vec2,
     /// The primary finger went down / lifted (not cancelled).
     pointer_edges: Since<Edge>,
+    /// The UI used this frame's tap.
+    gestures_taken: bool,
     /// A finger was the last pointer used (not the mouse).
     pub(crate) pointer_is_touch: bool,
     /// The player's arrangement of the controls.
@@ -545,6 +547,7 @@ impl Default for TouchState {
             primary: None,
             pointer: Vec2::ZERO,
             pointer_edges: Since::default(),
+            gestures_taken: false,
             pointer_is_touch: false,
             layout: Default::default(),
             editing: false,
@@ -663,8 +666,9 @@ impl TouchState {
     /// Whether `gesture` holds now or happened this frame. One that only
     /// happens (a tap) holds until the frame ends, for ticks too: an action
     /// bound to it goes down and up once.
-    pub(crate) fn down(&self, gesture: Gesture) -> bool {
-        self.fired.frame[gesture as usize]
+    /// Not for ticks when the UI used it.
+    pub(crate) fn down(&self, gesture: Gesture, reader: Reader) -> bool {
+        (self.fired.frame[gesture as usize] && (reader == Reader::Frame || !self.gestures_taken))
             || match gesture {
                 Gesture::Drag => self.drag.is_some(),
                 Gesture::LongPress => self.touches.iter().any(|t| t.long_pressed && t.claim.is_none()),
@@ -1066,11 +1070,19 @@ impl TouchState {
         self.pointer_edges.frame = Edge::default();
         self.events.frame.clear();
         self.fired.frame = [false; Gesture::COUNT];
+        self.gestures_taken = false;
         self.amounts.frame = Amounts::NONE;
         for t in &mut self.touches {
             t.frame_start = t.position;
         }
         self.set_reader(self.reader);
+    }
+
+    /// The UI used the finger's tap: it is no gesture in the world.
+    pub(crate) fn take_gestures(&mut self) {
+        self.gestures_taken = true;
+        self.events.tick.clear();
+        self.fired.tick = [false; Gesture::COUNT];
     }
 
     /// Simulation systems have seen the gestures.
@@ -1733,13 +1745,16 @@ mod tests {
         assert!(gestures(&i).is_empty());
         frame(&mut i, 0.5);
         assert_eq!(gestures(&i), [Gesture::LongPress]);
-        assert!(i.touch.down(Gesture::LongPress));
+        assert!(i.touch.down(Gesture::LongPress, Reader::Frame));
         frame(&mut i, 0.6);
         assert!(gestures(&i).is_empty(), "reported once");
-        assert!(i.touch.down(Gesture::LongPress), "held while the finger stays");
+        assert!(
+            i.touch.down(Gesture::LongPress, Reader::Frame),
+            "held while the finger stays"
+        );
         i.feed_touch(1, TouchPhase::Ended, Vec2::new(10.0, 10.0));
         assert!(gestures(&i).is_empty(), "no tap after a long press");
-        assert!(!i.touch.down(Gesture::LongPress));
+        assert!(!i.touch.down(Gesture::LongPress, Reader::Frame));
     }
 
     #[test]
@@ -1747,18 +1762,21 @@ mod tests {
         let mut i = input();
         i.feed_touch(1, TouchPhase::Started, Vec2::new(0.0, 0.0));
         i.feed_touch(1, TouchPhase::Moved, Vec2::new(8.0, 0.0));
-        assert!(!i.touch.down(Gesture::Drag), "inside the tap distance");
+        assert!(!i.touch.down(Gesture::Drag, Reader::Frame), "inside the tap distance");
         i.feed_touch(1, TouchPhase::Moved, Vec2::new(12.0, 0.0));
         assert_eq!(gestures(&i), [Gesture::Drag]);
         assert_eq!(i.drag_delta(), Vec2::new(12.0, 0.0));
         frame(&mut i, 1.0);
         i.feed_touch(1, TouchPhase::Moved, Vec2::new(12.0, 30.0));
         assert_eq!(i.drag_delta(), Vec2::new(0.0, 30.0));
-        assert!(i.touch.down(Gesture::Drag));
+        assert!(i.touch.down(Gesture::Drag, Reader::Frame));
         frame(&mut i, 1.1);
-        assert!(!i.touch.down(Gesture::LongPress), "a moved finger never long-presses");
+        assert!(
+            !i.touch.down(Gesture::LongPress, Reader::Frame),
+            "a moved finger never long-presses"
+        );
         i.feed_touch(1, TouchPhase::Ended, Vec2::new(12.0, 30.0));
-        assert!(!i.touch.down(Gesture::Drag));
+        assert!(!i.touch.down(Gesture::Drag, Reader::Frame));
         assert!(gestures(&i).is_empty(), "slow: no swipe");
     }
 
@@ -1790,17 +1808,20 @@ mod tests {
         let mut i = input();
         i.feed_touch(1, TouchPhase::Started, Vec2::new(100.0, 100.0));
         i.feed_touch(1, TouchPhase::Moved, Vec2::new(130.0, 100.0));
-        assert!(i.touch.down(Gesture::Drag));
+        assert!(i.touch.down(Gesture::Drag, Reader::Frame));
         i.feed_touch(2, TouchPhase::Started, Vec2::new(230.0, 100.0));
         assert!(i.touch.drag.is_none(), "a second finger ends the drag");
         frame(&mut i, 0.1);
-        assert!(!i.touch.down(Gesture::Drag), "...and the frame it began in is over");
+        assert!(
+            !i.touch.down(Gesture::Drag, Reader::Frame),
+            "...and the frame it began in is over"
+        );
         // 100 apart; 10 farther is under the threshold.
         i.feed_touch(2, TouchPhase::Moved, Vec2::new(240.0, 100.0));
-        assert!(!i.touch.down(Gesture::Pinch));
+        assert!(!i.touch.down(Gesture::Pinch, Reader::Frame));
         assert_eq!(i.pinch_scale(), 1.0);
         i.feed_touch(2, TouchPhase::Moved, Vec2::new(250.0, 100.0));
-        assert!(i.touch.down(Gesture::Pinch));
+        assert!(i.touch.down(Gesture::Pinch, Reader::Frame));
         i.feed_touch(2, TouchPhase::Moved, Vec2::new(310.0, 100.0));
         assert!((i.pinch_scale() - 1.8).abs() < 1e-5, "from where the fingers went down");
         assert_eq!(i.touch.axis(GestureAxis::Pinch), i.pinch_scale() - 1.0);
@@ -1808,7 +1829,7 @@ mod tests {
         assert_eq!(i.pinch_scale(), 1.0, "a per-frame change");
         // Turn the second finger a quarter turn around the first.
         i.feed_touch(2, TouchPhase::Moved, Vec2::new(130.0, 280.0));
-        assert!(i.touch.down(Gesture::Rotate));
+        assert!(i.touch.down(Gesture::Rotate, Reader::Frame));
         assert!(
             (i.rotation_delta() - std::f32::consts::FRAC_PI_2).abs() < 1e-4,
             "clockwise on screen: {}",
@@ -1817,7 +1838,7 @@ mod tests {
         i.feed_touch(1, TouchPhase::Ended, Vec2::new(130.0, 100.0));
         assert!(i.touch.two.is_none(), "a lifted finger ends the pinch");
         frame(&mut i, 0.25);
-        assert!(!i.touch.down(Gesture::Pinch) && !i.touch.down(Gesture::Rotate));
+        assert!(!i.touch.down(Gesture::Pinch, Reader::Frame) && !i.touch.down(Gesture::Rotate, Reader::Frame));
         i.feed_touch(2, TouchPhase::Ended, Vec2::new(130.0, 280.0));
         assert!(gestures(&i).is_empty(), "the fingers of a pinch make no tap");
     }

@@ -930,3 +930,15 @@ fn bakes_run_on_the_frame_pool_inside_their_scope() {
         "three/shared_bake didn't run: {report}"
     );
 }
+
+#[test]
+fn a_mirrored_models_triangles_still_face_out() {
+    for signs in [Vec3::ONE, Vec3::new(-1.0, 1.0, 1.0), Vec3::splat(-1.0)] {
+        let model = BakeModel::new(&MeshData::cube(1.0), Mat4::from_scale(signs));
+        for [a, b, c] in model.triangles() {
+            let p = &model.positions;
+            let face = (p[b] - p[a]).cross(p[c] - p[a]);
+            assert!(face.dot(model.normals[a]) > 0.0, "scale {signs}: a triangle faces in");
+        }
+    }
+}
