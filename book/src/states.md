@@ -276,6 +276,14 @@ desync. Changes apply on the same tick for every peer as long as the
 systems that ask for them are simulation systems driven by the players'
 inputs (`ctx.net.lockstep.input`), as everything in a lockstep game is.
 
+**A [rollback](rollback.md) brings the state back** with its stack, its tick
+counts and the change still waiting; there is nothing to register. On-enter
+and on-exit work is part of the tick, so it runs again with it: what it
+spawns comes back the same, and its sounds aren't played twice. State
+screens follow the state as it is when the frame is drawn. Ask for changes
+in simulation systems: one that a frame system asked for is forgotten when a
+tick before it runs again, and the other player never hears of it.
+
 ## From C and C++
 
 C games have one state machine whose states are `uint32_t` (a C++ `enum
