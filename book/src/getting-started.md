@@ -324,7 +324,7 @@ Match on `e.kind()` (`NotFound`, `Io`, `Decode`, `Shader`, `Invalid`,
 Calls that can fail in normal play return `Result<_, ponko::error::Error>` under
 their plain name and have no panicking twin: loading a scene and spawning a
 prefab (`ctx.load_scene`, `ctx.spawn_prefab`), saving them
-(`ctx.assets.save_scene`, `save_prefab`), loading JSON into a component or
+(`ctx.save_scene`, `save_prefab`), loading JSON into a component or
 resource (`ctx.assets.load_reflected_component_json`, `load_reflected_resource_json`), starting a ragdoll,
 baking a reflection probe, and your own decoders (`ctx.assets.load_with`).
 In C and C++, `ponko_last_error_kind()` and `ponko::error::kind()` give the

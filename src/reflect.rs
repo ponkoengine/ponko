@@ -235,8 +235,8 @@ pub(crate) fn world_loads(world: &World) -> u64 {
 
 /// Leaves its entity out of world saves: [`WorldReflect::save`] skips
 /// every entity that has it, and so do the saves built on it
-/// ([`Storage::save_world`](crate::storage::Storage::save_world),
-/// [`save_scene`](crate::assets::Assets::save_scene), the editor and the
+/// ([`Ctx::save_world`](crate::ctx::Ctx::save_world),
+/// [`save_scene`](crate::ctx::Ctx::save_scene), the editor and the
 /// control endpoint's `world.save`). Loading a save replaces every entity,
 /// these too, so the game spawns them again after a load.
 ///
@@ -1171,7 +1171,7 @@ fn not_a_world_save(file: &Value) -> String {
     };
     format!(
         "not a world save (expected \"format\": \"{SAVE_FORMAT}\"): {what}. \
-         A scene or save slot is written by `save_scene`, `Storage::save_world` or the editor"
+         A scene or save slot is written by `save_scene`, `Ctx::save_world` or the editor"
     )
 }
 
@@ -1341,10 +1341,22 @@ pub(crate) fn save_of(
     // Each entity's JSON on its own, in id order. The text is the same on
     // any number of threads.
     entities.sort_unstable_by_key(|e| e.to_bits());
+    // In a frame, 2D bodies are held where they're drawn: a save has the
+    // pose of the last step.
+    #[cfg(feature = "physics")]
+    let stepped = crate::physics::Drawn2D::stepped(world);
     // The first refusal by entity id, whichever thread meets it.
     let refused: Mutex<Option<(u64, ReflectError)>> = Mutex::new(None);
     let one = |&e: &Entity| match world.entity_json(e) {
-        Ok(Value::Object(components)) if !components.is_empty() => {
+        #[cfg_attr(not(feature = "physics"), allow(unused_mut))]
+        Ok(Value::Object(mut components)) if !components.is_empty() => {
+            #[cfg(feature = "physics")]
+            if let Some(t) = stepped.get(&e)
+                && let Some(saved) = components.get_mut("Transform2D")
+                && let Ok(t) = to_json(t)
+            {
+                *saved = t;
+            }
             Some(serde_json::json!({ "entity": e.to_bits(), "components": components }))
         }
         Ok(_) => None,

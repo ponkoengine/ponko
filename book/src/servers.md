@@ -175,7 +175,10 @@ development machine.
 
 With [replication](replication.md) there is no protocol to write: the
 server is the same game as the client, hosting instead of joining, and
-`run_server` is all a dedicated server adds. This is the one in the
+`run_server` is all a dedicated server adds. Its `fixed_hz` may be lower
+than the clients' (30 or 20 to their 60) or higher; only
+[`max_client_hz`](replication.md#your-own-player-at-once-prediction) limits
+theirs. This is the one in the
 [Orb Arena](replication.md#orb-arena-the-reference-game) example:
 
 ```rust,no_run

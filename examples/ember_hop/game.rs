@@ -26,7 +26,7 @@
 //! The hero is a dynamic physics body; sparks, drips, hazards, braziers and the
 //! way out are sensors whose `CollisionStarted` events are the game's rules.
 //! The title is a scene file (`ctx.load_scene`). Lighting a brazier saves the
-//! world in a save slot (`ctx.storage.save_world`): the hero and the prefab
+//! world in a save slot (`ctx.save_world`): the hero and the prefab
 //! objects with their state and animations, not the level, which the engine
 //! leaves out of saves. Falling, spikes, water or a drip load it again
 //! (`ctx.load_world`) and spawn the level around it. Progress (best time, most
@@ -583,7 +583,7 @@ fn load_art(ctx: &mut Ctx) -> Art {
 }
 
 fn load_sounds(ctx: &mut Ctx) -> Sounds {
-    let mut sound = |name: &str| ctx.audio.load(&format!("ember_hop/sounds/{name}.ogg"));
+    let mut sound = |name: &str| ctx.audio.load_sound(&format!("ember_hop/sounds/{name}.ogg"));
     Sounds {
         jump: sound("jump"),
         spark: sound("spark"),
@@ -805,7 +805,7 @@ pub fn rehydrate(ctx: &mut Ctx) {
 
 /// Saves the run in its slot. A failed write is shown, and play goes on.
 pub fn save_run(ctx: &mut Ctx) {
-    match ctx.storage.save_world(&ctx.world, RUN_SLOT) {
+    match ctx.save_world(RUN_SLOT) {
         Ok(()) => ctx.world.resource_mut::<Tally>().saves += 1,
         Err(e) if e.kind() == ErrorKind::Unsupported => {} // no storage: a demo without saves
         Err(e) => notice(ctx, format!("Couldn't save: {e}")),

@@ -15,6 +15,9 @@ use crate::net::{ClockSync, NetMessages, PeerId, seq_diff, seq_newer};
 /// The most destroys one packet may carry (the server sends at most 64).
 const MAX_DESTROYS: u64 = 1024;
 
+/// An id without a record yet.
+const NO_ROW: u32 = u32::MAX;
+
 /// One id as this client knows it.
 #[derive(Clone, Copy, Default)]
 struct Slot {
@@ -43,6 +46,7 @@ struct Hist {
 /// packet decoded.
 struct Pending {
     id: u32,
+    row: usize,
     present: u64,
     meta: Meta,
     /// Offset of its words in `Client::decoded_words`.
@@ -59,6 +63,10 @@ pub(crate) struct Client {
     pub(crate) joined: bool,
     /// Why the server (or this client) refused the session.
     pub(crate) error: Option<String>,
+    /// Per net id, its row in `slots`, `hist` and `hist_words`, or
+    /// [`NO_ROW`]: an id takes memory for its history only once a record of
+    /// it came, however high its number.
+    rows: Vec<u32>,
     slots: Vec<Slot>,
     hist: Vec<[Hist; HISTORY]>,
     hist_words: Vec<u32>,
@@ -105,16 +113,29 @@ impl Client {
 
     /// The entity replicating net id `id` here, if there is one.
     pub(crate) fn entity(&self, id: NetId) -> Option<Entity> {
-        self.slots.get(id.0 as usize).and_then(|s| s.entity)
+        self.slots[self.row(id.0)?].entity
     }
 
-    fn grow(&mut self, id: usize, stride: usize) {
-        if id >= self.slots.len() {
-            let n = id + 1;
-            self.slots.resize(n, Slot::default());
-            self.hist.resize(n, [Hist::default(); HISTORY]);
-            self.hist_words.resize(n * HISTORY * stride, 0);
+    /// The row of an id that had a record.
+    fn row(&self, id: u32) -> Option<usize> {
+        let row = self.rows.get(id as usize).copied();
+        row.filter(|&row| row != NO_ROW).map(|row| row as usize)
+    }
+
+    /// The row of `id`, a new one if it had no record yet.
+    fn grow(&mut self, id: u32, stride: usize) -> usize {
+        if let Some(row) = self.row(id) {
+            return row;
         }
+        let row = self.slots.len();
+        if id as usize >= self.rows.len() {
+            self.rows.resize(id as usize + 1, NO_ROW);
+        }
+        self.rows[id as usize] = row as u32;
+        self.slots.push(Slot::default());
+        self.hist.push([Hist::default(); HISTORY]);
+        self.hist_words.resize((row + 1) * HISTORY * stride, 0);
+        row
     }
 
     /// A packet's 16-bit sequence as a 64-bit one that never wraps: the
@@ -127,14 +148,14 @@ impl Client {
         }
     }
 
-    /// Where the record of `id` from packet `seq` is in its history ring,
+    /// Where the record of row `id` from packet `seq` is in its history ring,
     /// if it is still kept.
     fn baseline(&self, id: usize, seq: u64) -> Option<usize> {
         let ring = self.hist.get(id)?;
         (0..HISTORY).find(|&i| ring[i].valid && ring[i].seq == seq)
     }
 
-    /// Keeps the decoded record at `at` as a possible baseline of `id`, in
+    /// Keeps the decoded record at `at` as a possible baseline of row `id`, in
     /// place of its oldest one. The ring keeps the newest records, however
     /// late they arrive: the server names only recent ones.
     fn remember(&mut self, id: usize, seq: u64, present: u64, meta: Meta, at: usize, stride: usize) {
@@ -162,7 +183,7 @@ impl Client {
         self.hist_words[to..to + stride].copy_from_slice(&self.decoded_words[at..at + stride]);
     }
 
-    /// Forgets the entity of `id`, destroyed in packet `seq`. Its history
+    /// Forgets the entity of row `id`, destroyed in packet `seq`. Its history
     /// stays: a late packet may still name those records as baselines
     /// (records of a later entity with this id have newer sequences).
     fn forget(&mut self, id: usize, seq: u64) {
@@ -172,7 +193,7 @@ impl Client {
         };
     }
 
-    /// Whether packet `seq` is newer than everything applied to `id`.
+    /// Whether packet `seq` is newer than everything applied to row `id`.
     fn is_news(&self, id: usize, seq: u64) -> bool {
         self.slots[id].seq.is_none_or(|last| seq > last)
     }
@@ -253,10 +274,10 @@ impl Client {
         }
 
         for k in 0..self.destroys.len() {
-            let id = self.destroys[k] as usize;
-            let Some(slot) = self.slots.get(id).copied() else {
+            let Some(id) = self.row(self.destroys[k]) else {
                 continue;
             };
+            let slot = self.slots[id];
             if !self.is_news(id, seq) {
                 continue;
             }
@@ -275,7 +296,7 @@ impl Client {
         let predicted = inputs.as_deref().map_or(0, |i| i.predicted());
         let pending = std::mem::take(&mut self.pending);
         for p in &pending {
-            let id = p.id as usize;
+            let id = p.row;
             if !self.is_news(id, seq) {
                 continue;
             }
@@ -340,7 +361,7 @@ impl Client {
         }
         // The records become possible baselines.
         for p in &pending {
-            self.remember(p.id as usize, seq, p.present, p.meta, p.at, stride);
+            self.remember(p.row, seq, p.present, p.meta, p.at, stride);
         }
         self.pending = pending;
     }
@@ -371,15 +392,15 @@ impl Client {
             if id >= MAX_IDS {
                 return None;
             }
-            self.grow(id as usize, stride);
+            let row = self.grow(id, stride);
             let at = self.decoded_words.len();
             self.decoded_words.resize(at + stride, 0);
             // The baseline is copied out first: the history ring and the
             // decoded words both live in `self`.
             let base = if record == wire::DELTA {
-                let i = self.baseline(id as usize, seq.checked_sub(u64::from(distance))?)?;
-                let h = self.hist[id as usize][i];
-                let from = (id as usize * HISTORY + i) * stride;
+                let i = self.baseline(row, seq.checked_sub(u64::from(distance))?)?;
+                let h = self.hist[row][i];
+                let from = (row * HISTORY + i) * stride;
                 self.base_words.clear();
                 self.base_words.extend_from_slice(&self.hist_words[from..from + stride]);
                 Some((h.present, h.meta))
@@ -398,6 +419,7 @@ impl Client {
             }
             self.pending.push(Pending {
                 id,
+                row,
                 present: d.present,
                 meta: d.meta,
                 at,
@@ -426,8 +448,9 @@ impl Client {
         match inputs {
             Some(i) => {
                 self.mine.clear();
-                self.mine
-                    .extend(self.slots.iter().filter(|s| s.mine).filter_map(|s| s.entity));
+                // In the order of the ids.
+                let slots = self.rows.iter().filter_map(|&row| self.slots.get(row as usize));
+                self.mine.extend(slots.filter(|s| s.mine).filter_map(|s| s.entity));
                 i.client_tick(world, &self.mine, w);
             }
             None => w.write_varint(0),
@@ -447,5 +470,23 @@ impl Client {
         for kind in kinds {
             kind.access.sample(world, remote_now);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_id_takes_memory_for_itself_only_however_high_it_is() {
+        let mut c = Client::default();
+        let last = MAX_IDS - 1;
+        let row = c.grow(last, 8);
+        assert_eq!(c.grow(last, 8), row, "one row for one id");
+        assert_eq!((c.row(last), c.row(0)), (Some(row), None));
+        assert_eq!(c.slots.len(), 1);
+        assert_eq!(c.hist_words.len(), HISTORY * 8);
+        assert_eq!(c.grow(0, 8), 1);
+        assert!(c.entity(NetId(0)).is_none() && c.entity(NetId(MAX_IDS)).is_none());
     }
 }

@@ -27,7 +27,7 @@ fn a_saved_scene_loads_back_with_the_same_entities() {
         ctx.world.reflect::<Palm>();
         first = Some(ctx.world.spawn((Transform2D::at(vec2(1.0, 2.0)), Palm { height: 3.0 })));
         ctx.world.spawn((Transform2D::at(vec2(5.0, 6.0)),));
-        ctx.assets.save_scene(&ctx.world, file.name()).unwrap();
+        ctx.save_scene(file.name()).unwrap();
     });
     let world = game().run_headless(0, |ctx| {
         ctx.world.reflect::<Palm>();
@@ -48,7 +48,7 @@ fn prefabs_spawn_where_asked_with_their_saved_components() {
         let model = ctx
             .world
             .spawn((Transform2D::at(vec2(70.0, 80.0)).rotated(0.5), Palm { height: 9.0 }));
-        ctx.assets.save_prefab(&ctx.world, model, file.name()).unwrap();
+        ctx.save_prefab(model, file.name()).unwrap();
         ctx.world.despawn(model);
         for x in 0..3 {
             ctx.spawn_prefab(file.name(), vec2(x as f32 * 10.0, 100.0)).unwrap();
@@ -107,11 +107,7 @@ fn bad_files_are_errors_that_change_nothing() {
         assert_eq!(ctx.world.len(), 0);
         let dead = ctx.world.spawn((Transform2D::default(),));
         ctx.world.despawn(dead);
-        assert!(
-            ctx.assets
-                .save_prefab(&ctx.world, dead, "test-never-written.json")
-                .is_err()
-        );
+        assert!(ctx.save_prefab(dead, "test-never-written.json").is_err());
     });
 }
 
@@ -181,7 +177,7 @@ fn sprites_are_saved_by_their_image_name_and_load_it() {
         let mut sprite = Sprite::new(crab);
         sprite.z = 3.0;
         let model = ctx.world.spawn((Transform2D::default(), sprite));
-        ctx.assets.save_prefab(&ctx.world, model, file.name()).unwrap();
+        ctx.save_prefab(model, file.name()).unwrap();
     });
     let text = file.read();
     assert!(text.contains(r#""texture": "crab.png""#), "{text}");
@@ -203,7 +199,7 @@ fn prefabs_and_saves_keep_a_sprites_flip() {
         let flipped = Sprite::new(crab).with_flip_x(true).with_flip_y(true);
         let hero = ctx.world.spawn((Transform2D::default(), flipped.with_flip_y(false)));
         let plain = ctx.world.spawn((Transform2D::default(), Sprite::new(crab)));
-        ctx.assets.save_prefab(&ctx.world, hero, file.name()).unwrap();
+        ctx.save_prefab(hero, file.name()).unwrap();
         // Unflipped sprites save as before: no flip fields at all.
         let json = ctx.world.entity_json(plain).unwrap();
         assert!(json["Sprite"].get("flip_x").is_none(), "{json}");
@@ -217,7 +213,7 @@ fn prefabs_and_saves_keep_a_sprites_flip() {
         ctx.world.despawn(plain);
         ctx.world.despawn(hero);
         ctx.world.spawn((Transform2D::default(), flipped));
-        ctx.assets.save_scene(&ctx.world, scene.name()).unwrap();
+        ctx.save_scene(scene.name()).unwrap();
     });
     let text = file.read();
     assert!(text.contains(r#""flip_x": true"#), "{text}");
@@ -283,7 +279,7 @@ fn both_prefab_spellings_load_and_resave_with_primary_identifier() {
             ctx.world.reflect::<Palm>();
             let entity = ctx.spawn_prefab(file.name(), Vec2::ZERO).unwrap();
             assert_eq!(ctx.world.get::<Palm>(entity).unwrap().height, 7.0);
-            ctx.assets.save_prefab(&ctx.world, entity, file.name()).unwrap();
+            ctx.save_prefab(entity, file.name()).unwrap();
             let output: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
             assert_eq!(output["format"], "ponko-prefab");
             assert_eq!(output["version"], 1);
@@ -372,7 +368,7 @@ fn a_two_level_prefab_spawns_saves_reloads_and_despawns_with_its_children() {
     game().run_headless(0, |ctx| {
         reflect_tree_types(ctx);
         let model = build_cart(ctx, vec2(300.0, 300.0));
-        ctx.assets.save_prefab(&ctx.world, model, prefab.name()).unwrap();
+        ctx.save_prefab(model, prefab.name()).unwrap();
     });
     let saved: serde_json::Value = serde_json::from_str(&prefab.read()).unwrap();
     assert_eq!(saved["version"], 2);
@@ -395,7 +391,7 @@ fn a_two_level_prefab_spawns_saves_reloads_and_despawns_with_its_children() {
             cart_parts(&ctx.world, carts[0].0).1,
             cart_parts(&ctx.world, carts[1].0).1
         );
-        ctx.assets.save_scene(&ctx.world, scene.name()).unwrap();
+        ctx.save_scene(scene.name()).unwrap();
     });
 
     // A saved world keeps the trees: same ids, same parts, same references.
@@ -414,7 +410,7 @@ fn a_two_level_prefab_spawns_saves_reloads_and_despawns_with_its_children() {
         assert_eq!(ctx.world.len(), 4, "the other cart stays whole");
         assert_cart(&ctx.world, carts[1].0, carts[1].1);
         // Saving a spawned root saves the whole tree again.
-        ctx.assets.save_prefab(&ctx.world, carts[1].0, prefab.name()).unwrap();
+        ctx.save_prefab(carts[1].0, prefab.name()).unwrap();
         let again = ctx.spawn_prefab(prefab.name(), vec2(1.0, 2.0)).unwrap();
         assert_cart(&ctx.world, again, vec2(1.0, 2.0));
     });
@@ -689,7 +685,7 @@ fn a_3d_prefab_keeps_its_skin_targets_and_joint_attachments() {
             T3::at(vec3(5.0, 0.0, -2.0)),
             AttachToJoint::new(body, 3).with_offset(T3::at(vec3(0.0, 0.1, 0.0))),
         ));
-        ctx.assets.save_prefab(&ctx.world, body, file.name()).unwrap();
+        ctx.save_prefab(body, file.name()).unwrap();
         for e in [body, hat, cup] {
             ctx.world.despawn(e);
         }
@@ -718,7 +714,7 @@ fn a_3d_prefabs_joints_join_its_new_bodies() {
         let frame = ctx.world.spawn((T3::at(vec3(1.0, 0.0, 0.0)), RigidBody::fixed()));
         let hinge = ctx.world.spawn((Joint::spherical(frame, door),));
         ctx.world.insert(door, PrefabParts(vec![frame]));
-        ctx.assets.save_prefab(&ctx.world, door, file.name()).unwrap();
+        ctx.save_prefab(door, file.name()).unwrap();
         for e in [door, frame, hinge] {
             ctx.world.despawn(e);
         }
@@ -857,7 +853,7 @@ fn a_scene_keeps_each_animations_frame() {
         let mut walk = ponko::sheet::Animation::new(sheet, 1..4, 6.0).once();
         walk.time = 0.4;
         crab = Some(ctx.world.spawn((Transform2D::default(), sheet.sprite(1), walk)));
-        ctx.assets.save_scene(&ctx.world, file.name()).unwrap();
+        ctx.save_scene(file.name()).unwrap();
     });
     let crab = crab.unwrap();
     let before = saved.get::<ponko::sheet::Animation>(crab).unwrap().clone();
@@ -905,7 +901,7 @@ fn an_override_can_change_an_enum_to_another_variant() {
         ctx.world.reflect::<Ai>();
         ctx.world.reflect::<Stock>();
         ctx.spawn_prefab(over.name(), vec2(0.0, 0.0)).unwrap();
-        ctx.assets.save_scene(&ctx.world, scene.name()).unwrap();
+        ctx.save_scene(scene.name()).unwrap();
         ctx.load_scene(scene.name()).unwrap();
         let e = ctx.world.query::<(Entity, &Ai)>().iter().next().unwrap().0;
         assert_eq!(ctx.world.get::<Ai>(e), Some(&Ai::Chase { target: 7 }));

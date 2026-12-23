@@ -275,6 +275,9 @@ impl Systems {
     /// [`CameraTarget`](crate::camera::CameraTarget). Stays at the end of
     /// [`Phase::Animate`], after the particles.
     pub const UPDATE_CAMERA_RIGS: SystemId = SystemId(15);
+    /// Per-frame blending of 2D physics transforms between steps. Remove it
+    /// to draw bodies where the last step left them.
+    pub const INTERPOLATE_PHYSICS: SystemId = SystemId(16);
 }
 
 impl SystemId {
@@ -325,6 +328,8 @@ fn builtin_id(name: &str) -> Option<(SystemId, &'static str)> {
         (builtin!(attach::follow_attachments), Systems::FOLLOW_ATTACHMENTS),
         #[cfg(feature = "physics")]
         (builtin!(step_physics), Systems::PHYSICS),
+        #[cfg(feature = "physics")]
+        (builtin!(interpolate_physics), Systems::INTERPOLATE_PHYSICS),
         // Listed under their 0.1 paths, which the module that defines them
         // no longer spells: names in plans and `remove_system` stay.
         #[cfg(feature = "physics3d")]
@@ -2743,6 +2748,9 @@ impl Game {
     /// [`CollisionStarted`](crate::collision::CollisionStarted) events; `ctx.physics`
     /// casts rays and finds overlaps.
     ///
+    /// In a window, moving bodies are drawn blended between ticks
+    /// ([`interpolate_physics`](crate::systems::interpolate_physics), a
+    /// `Frame` system).
     /// The step is the built-in [`step_physics`](crate::systems::step_physics) sim
     /// system in [`Phase::Physics`], independent of builder call order.
     /// Use [`Phase::BeforePhysics`] for work that must run before the step.
@@ -2765,6 +2773,11 @@ impl Game {
             self = self.add(
                 Phase::Physics,
                 crate::systems::step_physics.access(crate::systems::step_physics_access()),
+            );
+        }
+        if self.system_count(Systems::INTERPOLATE_PHYSICS) == 0 {
+            self.add_first_in_frame(
+                crate::systems::interpolate_physics.access(crate::systems::interpolate_physics_access()),
             );
         }
         self
@@ -2810,17 +2823,23 @@ impl Game {
                 crate::systems::step_physics3d.access(crate::systems::step_physics3d_access()),
             );
         }
-        if !self
-            .systems
-            .iter()
-            .any(|s| s.builtin == Some(Systems::INTERPOLATE_PHYSICS3D))
-        {
-            self = self.add(
-                Phase::Frame,
+        if self.system_count(Systems::INTERPOLATE_PHYSICS3D) == 0 {
+            self.add_first_in_frame(
                 crate::systems::interpolate_physics3d.access(crate::systems::interpolate_physics3d_access()),
             );
         }
         self
+    }
+
+    /// Adds the physics blend before every other frame system, wherever the
+    /// game turns physics on: they all see where bodies are drawn.
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    fn add_first_in_frame(&mut self, blend: SystemConfig) {
+        let mut s = System::from_config(blend);
+        s.stage = Phase::Frame;
+        self.exec.invalidate();
+        let first = self.systems.partition_point(|x| x.stage < Phase::Frame);
+        self.systems.insert(first, s);
     }
 
     /// Turns on the built-in [`SpatialGrid`](crate::spatial::SpatialGrid) with square
@@ -3689,6 +3708,8 @@ impl Game {
     /// One simulation tick: every sim system once, then the tick counter.
     fn run_sim_tick(&mut self, ctx: &mut Ctx) {
         self.ensure_schedule();
+        #[cfg(feature = "physics")]
+        crate::physics::undraw(&mut ctx.world);
         let tick = ctx.time.sim_tick();
         self.install_input_scenario(ctx);
         ctx.scenario_begin_tick();

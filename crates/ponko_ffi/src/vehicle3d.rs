@@ -93,7 +93,8 @@ pub struct PonkoWheel3D {
     pub spin: f32,
     /// Output: the wheel's center in the chassis's frame, suspension travel included.
     pub local_position: PonkoVec3,
-    /// Unused; keeps the Rust size.
+    /// The engine's: the inputs the last step saw, by which a sleeping car
+    /// notices new ones. Leave them as they are.
     pub reserved: [f32; 3],
 }
 
@@ -340,6 +341,7 @@ mod imp {
         assert!(offset_of!(PonkoWheel3D, sideways_slip) == offset_of!(Wheel3D, sideways_slip));
         assert!(offset_of!(PonkoWheel3D, spin) == offset_of!(Wheel3D, spin));
         assert!(offset_of!(PonkoWheel3D, local_position) == offset_of!(Wheel3D, local_position));
+        assert!(offset_of!(PonkoWheel3D, reserved) == offset_of!(Wheel3D, last_inputs));
 
         assert!(size_of::<PonkoVehicle3D>() == size_of::<Vehicle3D>());
         assert!(offset_of!(PonkoVehicle3D, wheels) == offset_of!(Vehicle3D, wheels));

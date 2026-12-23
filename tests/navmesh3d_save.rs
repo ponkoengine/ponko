@@ -67,7 +67,7 @@ fn answers(nav: &NavMesh) -> Vec<Option<Vec<[u32; 3]>>> {
     for (i, &a) in points.iter().enumerate() {
         out.push(nav.sample_position(a, 3.0).map(|p| vec![bits(p)]));
         for &b in points.iter().skip(i + 1).step_by(7) {
-            out.push(nav.find_path(a, b).map(|p| p.into_iter().map(bits).collect()));
+            out.push(nav.find_path(a, b).ok().map(|p| p.into_iter().map(bits).collect()));
         }
     }
     out
@@ -112,7 +112,7 @@ fn a_loaded_navmesh_blocks_and_reopens_with_obstacles_as_the_baked_one_does() {
     for nav in [&mut baked, &mut loaded] {
         nav.set_obstacles(&wall);
     }
-    assert!(baked.find_path(vec3(-5.0, 0.0, 0.0), vec3(5.0, 0.0, 0.0)).is_some());
+    assert!(baked.find_path(vec3(-5.0, 0.0, 0.0), vec3(5.0, 0.0, 0.0)).is_ok());
     assert_eq!(answers(&baked), answers(&loaded));
     for nav in [&mut baked, &mut loaded] {
         nav.set_obstacles(&[]);
@@ -160,7 +160,7 @@ fn saving_after_carving_saves_the_bake_not_the_carved_tiles() {
     hole.carve = true;
     baked.set_obstacles(&[hole]);
     drain(&mut baked);
-    assert!(baked.find_path(vec3(-10.0, 0.0, 6.0), vec3(2.0, 0.0, 6.0)).is_some());
+    assert!(baked.find_path(vec3(-10.0, 0.0, 6.0), vec3(2.0, 0.0, 6.0)).is_ok());
     assert!(baked.sample_position(vec3(-4.0, 0.0, 6.0), 0.2).is_none(), "carved");
     assert_eq!(baked.to_bytes(), before, "the file is the bake, carved or not");
     // A mesh loaded from it is the uncarved one; the obstacles come back

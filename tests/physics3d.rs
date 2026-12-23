@@ -950,7 +950,7 @@ fn scenes_make_mesh_colliders_from_mesh_files_and_save_them_by_file() {
         Vec3::ZERO,
         move |ctx| {
             ctx.load_scene(&file_name).unwrap();
-            ctx.assets.save_scene(&ctx.world, &saved_name).unwrap();
+            ctx.save_scene(&saved_name).unwrap();
         },
         |ctx| {
             let top = |x: f32| {
@@ -1024,8 +1024,8 @@ fn world_saves_and_scenes_keep_scaled_mesh_colliders_by_mesh_file_and_scale() {
                 RigidBody3D::fixed(),
                 Collider3D::scaled_mesh(made, Vec3::splat(2.0)),
             ));
-            ctx.storage.save_world(&ctx.world, "scaled").unwrap();
-            ctx.assets.save_scene(&ctx.world, &name).unwrap();
+            ctx.save_world("scaled").unwrap();
+            ctx.save_scene(&name).unwrap();
         });
     let json: serde_json::Value = serde_json::from_str(&scene_file.read()).unwrap();
     let mut shapes: Vec<_> = json["entities"]
@@ -1110,7 +1110,7 @@ fn load_collision_mesh_makes_a_gltf_file_solid_in_one_call() {
                     Collider3D::mesh(mesh),
                 ));
             }
-            ctx.assets.save_scene(&ctx.world, &saved_name).unwrap();
+            ctx.save_scene(&saved_name).unwrap();
             // Each file and options once: loading again, or a scene naming the
             // same file, gives the same mesh.
             let again = ctx.load_collision_mesh("models/house.glb");

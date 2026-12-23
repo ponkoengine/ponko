@@ -1766,7 +1766,7 @@ mod tests {
         let part = ctx
             .world
             .spawn((Transform2D::default(), crate::attach::Attached::to(root)));
-        let saved = ctx.assets.save_prefab(&ctx.world, root, &path);
+        let saved = ctx.save_prefab(root, &path);
         ctx.world.despawn(root);
         ctx.world.despawn(part);
         let placed = saved.and_then(|()| ed.spawn_prefab(&mut ctx, &path, vec2(5.0, 5.0)));

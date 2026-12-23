@@ -1,10 +1,10 @@
 //! Punctual lights and retained, conservative CPU froxel lists.
+use super::collect::{frustum_planes, sphere_touches_box, sphere_visible};
 use super::shadow_atlas::{MIN_TILE, Tile, fit, floor_pow2, pack, round_pow2};
 use super::{Camera3D, Transform3D, linear};
 use crate::color::Color;
-use glam::{Mat4, Vec3};
-use ponko_ecs::Component;
-use ponko_ecs::World;
+use glam::{Mat4, Vec3, Vec4};
+use ponko_ecs::{Component, Entity, World};
 
 /// Omnidirectional light at its entity's [`Transform3D::position`]. Scale is ignored.
 /// Intensity is linear radiant intensity; distance attenuation is inverse-square,
@@ -121,6 +121,12 @@ pub(crate) const MIN_LIGHT_SHADOW_RESOLUTION: u32 = 128;
 pub(crate) const MAX_LIGHT_SHADOW_RESOLUTION: u32 = 2048;
 
 pub(crate) const GRID: [usize; 3] = [16, 9, 24];
+/// How far outside a view a light still counts as near it, as a share of its
+/// distance to the camera: about 11 degrees of turning.
+const NEAR_VIEW: f32 = 0.2;
+/// Seconds a light on screen takes to lose its shadow to a nearer one, or to
+/// gain one.
+pub(crate) const SHADOW_FADE: f32 = 0.25;
 const CELLS: usize = GRID[0] * GRID[1] * GRID[2];
 pub(crate) const LIST_WIDTH: usize = 1024;
 
@@ -133,9 +139,61 @@ pub(super) struct PhotometricLight;
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct GpuLight {
     pub position_range: [f32; 4],
+    /// Linear, times the intensity. w: how far its shadow is faded out (0:
+    /// all of it, 1: none), while it passes to or from another light.
     pub color: [f32; 4],
     pub direction_outer: [f32; 4],
     pub inner: [f32; 4],
+}
+
+/// What a [`LightGrid`] may give the shadowed lights.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LightShadows {
+    /// How many shadow views, all lights together (0: none).
+    pub budget: usize,
+    /// The widest tile, in texels.
+    pub size: u32,
+    /// The atlas's width and height in texels.
+    pub atlas: u32,
+    /// Seconds since the last `collect`, for shadows that fade. `None`: no
+    /// clock, so they change at once.
+    pub dt: Option<f32>,
+    /// The box global illumination's probes see, which shows shadows that
+    /// no camera does.
+    pub probes: Option<(Vec3, Vec3)>,
+}
+
+/// A light that asks for shadow views, in one `plan_shadows`.
+#[derive(Clone, Copy, Debug)]
+struct Candidate {
+    /// Its reach touches a camera's view: the others only take the views
+    /// these leave.
+    seen: bool,
+    /// From the nearest camera to its reach.
+    distance: f32,
+    spot: bool,
+    /// In its kind's query.
+    index: u32,
+    side: u32,
+    light: Entity,
+    /// How far its shadow was faded out in the last plan, if that knew it.
+    before: Option<f32>,
+    /// Picked by rank; `given` this frame's views.
+    wanted: bool,
+    given: bool,
+    /// How far its shadow is faded out, once `given`.
+    faded: f32,
+}
+
+impl Candidate {
+    fn views(&self) -> usize {
+        if self.spot { 1 } else { 6 }
+    }
+
+    /// Whether it had shadow views in the last plan.
+    fn held(&self) -> bool {
+        self.before.is_some_and(|faded| faded < 1.0)
+    }
 }
 
 #[derive(Default)]
@@ -153,9 +211,14 @@ pub(crate) struct LightGrid {
     pub shadow_tiles: Vec<Tile>,
     /// The atlas's width and height in texels, as of the last `collect`.
     pub atlas: u32,
-    /// Shadowed lights by priority: (camera distance to the light's reach,
-    /// point (0) or spot (1), index in that query, tile side).
-    candidates: Vec<(f32, u8, u32, u32)>,
+    /// Lights that ask for shadows, by priority.
+    candidates: Vec<Candidate>,
+    /// The lights on screen that asked in the last plan, and any others that
+    /// got shadows, in order (an entity may have a point and a spot light):
+    /// how far each one's shadow was faded out (1: it had none).
+    held: Vec<((Entity, bool), f32)>,
+    /// Per view: the frustum and position of each camera that shows shadows.
+    frustums: Vec<([Vec4; 6], Vec3)>,
     /// Scratch for fitting and packing the tiles.
     fitting: Vec<(u32, u32)>,
     sides: Vec<u32>,
@@ -163,6 +226,8 @@ pub(crate) struct LightGrid {
     /// The first shadow view of each point light, then each spot light, in
     /// query order (-1: unshadowed).
     first_view: Vec<i32>,
+    /// How far each light's shadow is faded out, in the same order.
+    faded: Vec<f32>,
     /// Whether `first_view` and `shadow_tiles` were taken from another grid
     /// (see [`share_shadows`](Self::share_shadows)) for the next `collect`.
     shared: bool,
@@ -181,43 +246,36 @@ impl LightGrid {
     /// a tile of an `atlas`² shadow atlas up to `size` texels wide.
     #[cfg(test)]
     pub fn collect(&mut self, world: &mut World, camera: &Camera3D, budget: usize, size: u32, atlas: u32) {
-        self.collect_for(world, camera, &[], budget, size, atlas);
+        let shadows = LightShadows {
+            budget,
+            size,
+            atlas,
+            dt: None,
+            probes: None,
+        };
+        self.collect_for(world, camera, &[], shadows);
     }
 
-    /// Lists the lights each of `camera`'s clusters sees. Shadow views (up
-    /// to `budget`, tiles of an `atlas`² atlas up to `size` texels wide) go
-    /// to the shadowed lights nearest any of `camera` and `others` (each
-    /// light's tiles sized for the camera nearest it), so every view gets
-    /// the shadows near it from one shared atlas (see
-    /// [`share_with_view`](Self::share_with_view)).
-    pub fn collect_for(
-        &mut self,
-        world: &mut World,
-        camera: &Camera3D,
-        others: &[Camera3D],
-        budget: usize,
-        size: u32,
-        atlas: u32,
-    ) {
+    /// Lists the lights each of `camera`'s clusters sees, and gives `shadows`
+    /// to the shadowed lights whose reach touches the view of `camera` or of
+    /// one of `others`, nearest first (each light's tiles sized for the
+    /// camera nearest it), so every view gets the shadows near it from one
+    /// shared atlas (see [`share_with_view`](Self::share_with_view)).
+    pub fn collect_for(&mut self, world: &mut World, camera: &Camera3D, others: &[Camera3D], shadows: LightShadows) {
         self.lights.clear();
         self.bounds.clear();
-        self.atlas = floor_pow2(atlas.max(MIN_TILE));
+        self.atlas = floor_pow2(shadows.atlas.max(MIN_TILE));
         if std::mem::take(&mut self.shared) {
             // Another grid's views: it draws them, this one only reads them.
             self.shadow_views.clear();
             self.shadow_positions.clear();
             self.shadow_ranges.clear();
         } else {
-            self.plan_shadows(
-                world,
-                camera,
-                others,
-                budget,
-                floor_pow2(size.max(MIN_TILE)).min(self.atlas),
-            );
+            self.plan_shadows(world, camera, others, shadows);
         }
         let first_view = std::mem::take(&mut self.first_view);
-        let mut first_views = first_view.iter().copied();
+        let faded = std::mem::take(&mut self.faded);
+        let mut views = first_view.iter().copied().zip(faded.iter().copied());
         let near = camera.near.max(f32::MIN_POSITIVE);
         let far = camera.far.max(near * 1.001);
         self.depth = [near, GRID[2] as f32 / (far / near).ln(), 0.0, 0.0];
@@ -227,14 +285,14 @@ impl LightGrid {
             .query::<(&Transform3D, &PointLight3D, Option<&PhotometricLight>)>()
             .iter()
         {
-            let first = first_views.next().unwrap_or(-1);
+            let first = views.next().unwrap_or((-1, 0.0));
             self.add(t, *p, None, physical.is_some(), first, view, proj, far);
         }
         for (t, s, physical) in world
             .query::<(&Transform3D, &SpotLight3D, Option<&PhotometricLight>)>()
             .iter()
         {
-            let first = first_views.next().unwrap_or(-1);
+            let first = views.next().unwrap_or((-1, 0.0));
             if !s.inner_angle.is_finite()
                 || !s.outer_angle.is_finite()
                 || s.inner_angle < 0.0
@@ -261,6 +319,7 @@ impl LightGrid {
             );
         }
         self.first_view = first_view;
+        self.faded = faded;
         self.counts.resize(CELLS, 0);
         self.counts.fill(0);
         for &(lo, hi) in &self.bounds {
@@ -293,6 +352,8 @@ impl LightGrid {
     pub fn share_shadows(&mut self, main: &LightGrid) {
         self.first_view.clear();
         self.first_view.extend_from_slice(&main.first_view);
+        self.faded.clear();
+        self.faded.extend_from_slice(&main.faded);
         self.shadow_tiles.clear();
         self.shadow_tiles.extend_from_slice(&main.shadow_tiles);
         self.shared = true;
@@ -311,112 +372,150 @@ impl LightGrid {
         self.atlas = main.atlas;
     }
 
-    /// Gives shadowed lights shadow views, nearest the camera first, while
-    /// views are left, sizes each light's tiles (see [`tile_side`]), fits and
-    /// packs them into the atlas, and works out each view's matrix. Fills
-    /// `first_view` for every point light, then every spot light, in query
+    /// Gives the shadowed lights whose reach touches a camera's view shadow
+    /// views, nearest its camera first, while views are left; then those just
+    /// outside one, and those only the probes see. The others show no shadow
+    /// anywhere and get none. A light on screen that loses its views to a
+    /// nearer one that came into view fades its shadow out first, and the
+    /// other's fades in after.
+    ///
+    /// Then sizes each light's tiles (see [`tile_side`]), fits and packs them
+    /// into the atlas, and works out each view's matrix. Fills `first_view`
+    /// and `faded` for every point light, then every spot light, in query
     /// order.
-    fn plan_shadows(
-        &mut self,
-        world: &mut World,
-        camera: &Camera3D,
-        others: &[Camera3D],
-        budget: usize,
-        max_side: u32,
-    ) {
-        let shadows = budget > 0;
+    fn plan_shadows(&mut self, world: &mut World, camera: &Camera3D, others: &[Camera3D], shadows: LightShadows) {
+        let budget = shadows.budget.min(MAX_LIGHT_SHADOW_VIEWS);
+        let max_side = floor_pow2(shadows.size.max(MIN_TILE)).min(self.atlas);
         self.shadow_views.clear();
         self.shadow_positions.clear();
         self.shadow_ranges.clear();
         self.shadow_tiles.clear();
-        self.candidates.clear();
         self.first_view.clear();
-        // Each light is judged from the camera nearest it.
-        let nearest = |at: Vec3| {
-            others.iter().fold(camera, |best, c| {
+        self.faded.clear();
+        self.frustums.clear();
+        self.frustums.extend(
+            [camera]
+                .into_iter()
+                .chain(others)
+                .map(|c| (frustum_planes(c.view_proj()), c.position)),
+        );
+        let mut candidates = std::mem::take(&mut self.candidates);
+        candidates.clear();
+        let candidate = |t: &Transform3D, light: Entity, range: f32, hint: u32, spot: bool, index: usize| {
+            let at = t.position;
+            let before = self
+                .held
+                .binary_search_by_key(&(light, spot), |h| h.0)
+                .ok()
+                .map(|i| self.held[i].1);
+            let (mut seen, mut near) = (false, false);
+            for (planes, eye) in &self.frustums {
+                seen |= sphere_visible(planes, at, range);
+                near |= sphere_visible(planes, at, range + NEAR_VIEW * at.distance(*eye));
+            }
+            // One with a shadow counts as seen until it is well outside, so a
+            // camera that shakes doesn't pass it back and forth.
+            seen |= near && before.is_some_and(|faded| faded < 1.0);
+            let probes = shadows
+                .probes
+                .is_some_and(|(min, max)| sphere_touches_box(at, range, min, max));
+            if !(near || probes) {
+                return None;
+            }
+            // Each light is judged from the camera nearest it.
+            let nearest = others.iter().fold(camera, |best, c| {
                 if c.position.distance_squared(at) < best.position.distance_squared(at) {
                     c
                 } else {
                     best
                 }
+            });
+            Some(Candidate {
+                seen,
+                distance: at.distance(nearest.position) - range,
+                spot,
+                index: index as u32,
+                side: tile_side(at, range, hint, nearest, max_side),
+                light,
+                before,
+                wanted: false,
+                given: false,
+                faded: 0.0,
             })
         };
-        let reach = |t: &Transform3D, range: f32| t.position.distance(nearest(t.position).position) - range;
-        let side =
-            |t: &Transform3D, range: f32, hint: u32| tile_side(t.position, range, hint, nearest(t.position), max_side);
-        for (i, (t, p)) in world.query::<(&Transform3D, &PointLight3D)>().iter().enumerate() {
+        for (i, (light, t, p)) in world
+            .query::<(Entity, &Transform3D, &PointLight3D)>()
+            .iter()
+            .enumerate()
+        {
             self.first_view.push(-1);
-            if shadows && p.shadows && shadow_light_ok(t, p.range, p.intensity) {
-                let side = side(t, p.range, p.shadow_resolution);
-                self.candidates.push((reach(t, p.range), 0, i as u32, side));
+            if budget > 0 && p.shadows && shadow_light_ok(t, p.range, p.intensity) {
+                candidates.extend(candidate(t, light, p.range, p.shadow_resolution, false, i));
             }
         }
         let points = self.first_view.len();
-        for (i, (t, s)) in world.query::<(&Transform3D, &SpotLight3D)>().iter().enumerate() {
+        for (i, (light, t, s)) in world.query::<(Entity, &Transform3D, &SpotLight3D)>().iter().enumerate() {
             self.first_view.push(-1);
-            if shadows
+            if budget > 0
                 && s.shadows
                 && shadow_light_ok(t, s.range, s.intensity)
                 && s.outer_angle.is_finite()
                 && s.outer_angle > 0.0
                 && s.outer_angle < std::f32::consts::FRAC_PI_2
             {
-                let side = side(t, s.range, s.shadow_resolution);
-                self.candidates.push((reach(t, s.range), 1, i as u32, side));
+                candidates.extend(candidate(t, light, s.range, s.shadow_resolution, true, i));
             }
         }
-        if self.candidates.is_empty() {
-            return;
-        }
-        self.candidates
-            .sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
-        let mut taken = 0;
-        let mut chosen = std::mem::take(&mut self.candidates);
-        chosen.retain(|&(_, kind, _, _)| {
-            let views = if kind == 0 { 6 } else { 1 };
-            if taken + views > budget.min(MAX_LIGHT_SHADOW_VIEWS) {
-                return false;
-            }
-            taken += views;
-            true
+        self.faded.resize(self.first_view.len(), 0.0);
+        candidates.sort_unstable_by(|a, b| {
+            b.seen
+                .cmp(&a.seen)
+                .then(a.distance.total_cmp(&b.distance))
+                .then(a.spot.cmp(&b.spot))
+                .then(a.index.cmp(&b.index))
         });
-        // Then shrink tiles (or drop the least important lights) until
-        // they fit the atlas.
+        pass_on(&mut candidates, budget, shadows.dt);
+        // Shrink the tiles until they fit the atlas.
         self.fitting.clear();
-        self.fitting.extend(
-            chosen
-                .iter()
-                .map(|&(_, kind, _, side)| (side, if kind == 0 { 6 } else { 1 })),
-        );
+        let given = candidates.iter().filter(|c| c.given);
+        self.fitting.extend(given.map(|c| (c.side, c.views() as u32)));
         let kept = fit(&mut self.fitting, self.atlas);
-        chosen.truncate(kept);
-        for (c, &(side, _)) in chosen.iter_mut().zip(&self.fitting) {
-            c.3 = side;
+        for (i, c) in candidates.iter_mut().filter(|c| c.given).enumerate() {
+            c.given = i < kept;
+            c.side = self.fitting[i].0;
         }
+        self.held.clear();
+        let known = candidates.iter().filter(|c| c.seen || c.given);
+        self.held
+            .extend(known.map(|c| ((c.light, c.spot), if c.given { c.faded } else { 1.0 })));
+        self.held.sort_unstable_by_key(|h| h.0);
         // Then take them in query order, so matrices come from one pass per kind.
-        chosen.sort_unstable_by_key(|&(_, kind, i, _)| (kind, i));
+        candidates.retain(|c| c.given);
+        candidates.sort_unstable_by_key(|c| (c.spot, c.index));
         self.sides.clear();
-        let mut next = chosen.iter().peekable();
+        let mut next = candidates.iter().peekable();
         for (i, (t, p)) in world.query::<(&Transform3D, &PointLight3D)>().iter().enumerate() {
-            if let Some(c) = next.next_if(|c| c.1 == 0 && c.2 == i as u32) {
+            if let Some(c) = next.next_if(|c| !c.spot && c.index == i as u32) {
                 self.first_view[i] = self.shadow_views.len() as i32;
+                self.faded[i] = c.faded;
                 self.shadow_views.extend(point_shadow_views(t.position, p.range));
                 self.shadow_positions.extend([t.position; 6]);
                 self.shadow_ranges.extend([p.range; 6]);
-                self.sides.extend([c.3; 6]);
+                self.sides.extend([c.side; 6]);
             }
         }
         for (i, (t, s)) in world.query::<(&Transform3D, &SpotLight3D)>().iter().enumerate() {
-            if let Some(c) = next.next_if(|c| c.1 == 1 && c.2 == i as u32) {
+            if let Some(c) = next.next_if(|c| c.spot && c.index == i as u32) {
                 self.first_view[points + i] = self.shadow_views.len() as i32;
+                self.faded[points + i] = c.faded;
                 self.shadow_views.push(spot_shadow_view(t, s));
                 self.shadow_positions.push(t.position);
                 self.shadow_ranges.push(s.range);
-                self.sides.push(c.3);
+                self.sides.push(c.side);
             }
         }
         pack(&self.sides, self.atlas, &mut self.order, &mut self.shadow_tiles);
-        self.candidates = chosen;
+        self.candidates = candidates;
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -426,7 +525,7 @@ impl LightGrid {
         p: PointLight3D,
         spot: Option<SpotLight3D>,
         physical: bool,
-        first_view: i32,
+        (first_view, faded): (i32, f32),
         view: Mat4,
         proj: Mat4,
         far: f32,
@@ -491,7 +590,12 @@ impl LightGrid {
             .map_or(1, |t| t[2].max(1));
         self.lights.push(GpuLight {
             position_range: t.position.extend(r).to_array(),
-            color: [rgba[0] * p.intensity, rgba[1] * p.intensity, rgba[2] * p.intensity, 0.0],
+            color: [
+                rgba[0] * p.intensity,
+                rgba[1] * p.intensity,
+                rgba[2] * p.intensity,
+                faded,
+            ],
             direction_outer: direction.extend(outer).to_array(),
             // y: the first shadow view (-1: none); z: its world texel size
             // per unit of distance from the light (a cube face's, or the cone's).
@@ -505,6 +609,41 @@ impl LightGrid {
         self.bounds.push((lo, hi));
     }
 }
+/// Gives up to `budget` shadow views to `lights` (most important first),
+/// `dt` seconds after the last time: sets `given` and `faded`. A light on
+/// screen never gets or loses its whole shadow in one step, unless there is
+/// no clock (`dt` is `None`) or it only just came into view.
+fn pass_on(lights: &mut [Candidate], budget: usize, dt: Option<f32>) {
+    let step = dt.map_or(1.0, |dt| (dt / SHADOW_FADE).clamp(0.0, 1.0));
+    let mut ranked = 0;
+    for light in lights.iter_mut() {
+        light.wanted = ranked + light.views() <= budget;
+        if light.wanted {
+            ranked += light.views();
+        }
+    }
+    let mut used = 0;
+    let mut give = |light: &mut Candidate, faded: f32| {
+        if faded < 1.0 && used + light.views() <= budget {
+            used += light.views();
+            light.given = true;
+            light.faded = faded;
+        }
+    };
+    // Those that keep theirs, those on screen that pass theirs on, and into
+    // what is left those that get theirs.
+    for light in lights.iter_mut().filter(|l| l.wanted && l.held()) {
+        give(light, (light.before.unwrap_or(0.0) - step).max(0.0));
+    }
+    for light in lights.iter_mut().filter(|l| !l.wanted && l.held() && l.seen) {
+        give(light, light.before.unwrap_or(0.0) + step);
+    }
+    for light in lights.iter_mut().filter(|l| l.wanted && !l.held()) {
+        // On screen without a shadow until now: it fades in.
+        give(light, light.before.map_or(0.0, |before| before - step));
+    }
+}
+
 /// How wide a light's shadow tiles are: its `hint` when it has one, else
 /// `max_side` times how much of the screen's height the light's reach can
 /// cover from the camera (all of it from inside the reach), to the nearest
@@ -524,7 +663,13 @@ fn tile_side(position: Vec3, range: f32, hint: u32, camera: &Camera3D, max_side:
 }
 
 fn shadow_light_ok(t: &Transform3D, range: f32, intensity: f32) -> bool {
-    t.position.is_finite() && range.is_finite() && range > 0.0 && intensity.is_finite() && intensity > 0.0
+    // One of no size is hidden (see `LightGrid::add`).
+    t.position.is_finite()
+        && t.scale != Vec3::ZERO
+        && range.is_finite()
+        && range > 0.0
+        && intensity.is_finite()
+        && intensity > 0.0
 }
 
 /// A shadow view's field of view: a spot light's cone, or a cube face's 90
@@ -667,6 +812,8 @@ pub(crate) mod tests {
         (result, ALLOCS.with(|n| n.replace(None).unwrap()))
     }
 
+    use glam::vec3;
+
     fn camera() -> Camera3D {
         let mut c = Camera3D::new(glam::Vec2::new(800.0, 600.0));
         c.position = Vec3::ZERO;
@@ -718,14 +865,7 @@ pub(crate) mod tests {
         let mut g = LightGrid::default();
         g.collect(&mut w, &camera(), 6, LIGHT_SHADOW_SIZE, LIGHT_SHADOW_ATLAS_SIZE);
         assert_eq!(g.first_view, [0, -1], "the main camera alone: the light near it");
-        g.collect_for(
-            &mut w,
-            &camera(),
-            &[other],
-            6,
-            LIGHT_SHADOW_SIZE,
-            LIGHT_SHADOW_ATLAS_SIZE,
-        );
+        g.collect_for(&mut w, &camera(), &[other], allow(6, None));
         assert_eq!(g.first_view, [-1, 0], "the light nearest any camera");
         // A view's grid reads the main grid's shadows.
         let mut view = LightGrid::default();
@@ -887,7 +1027,6 @@ pub(crate) mod tests {
 
     #[test]
     fn nearest_shadowed_lights_get_views_until_they_run_out() {
-        use glam::vec3;
         use ponko_ecs::Entity;
         let mut w = World::new();
         let shadowed = PointLight3D {
@@ -928,9 +1067,175 @@ pub(crate) mod tests {
         assert_eq!(g.shadow_positions[6], vec3(0.0, 0.0, -70.0));
     }
 
+    fn allow(budget: usize, dt: Option<f32>) -> LightShadows {
+        LightShadows {
+            budget,
+            size: LIGHT_SHADOW_SIZE,
+            atlas: LIGHT_SHADOW_ATLAS_SIZE,
+            dt,
+            probes: None,
+        }
+    }
+
+    /// Shadowed point lights that reach 3 units.
+    fn lamps(at: &[[f32; 3]]) -> World {
+        let mut w = World::new();
+        for &at in at {
+            w.spawn((
+                Transform3D::at(Vec3::from_array(at)),
+                PointLight3D {
+                    range: 3.0,
+                    shadows: true,
+                    ..Default::default()
+                },
+            ));
+        }
+        w
+    }
+
+    /// The camera turned `degrees` to the left.
+    fn turned(degrees: f32) -> Camera3D {
+        let mut c = camera();
+        c.rotation = glam::Quat::from_rotation_y(degrees.to_radians());
+        c
+    }
+
+    /// How much of its shadow each light shows, 0 to 1.
+    fn shown(g: &LightGrid) -> Vec<f32> {
+        let faded = g.faded.iter().zip(&g.first_view);
+        faded.map(|(f, &v)| if v < 0 { 0.0 } else { 1.0 - f }).collect()
+    }
+
+    #[test]
+    fn lights_no_view_reaches_leave_their_shadow_views_to_those_on_screen() {
+        // Two lamps behind the camera, one beside it, and one far ahead.
+        let mut w = lamps(&[[0.0, 0.0, 6.0], [2.0, 0.0, 8.0], [-30.0, 0.0, 0.0], [0.0, 0.0, -40.0]]);
+        let mut g = LightGrid::default();
+        for budget in [12, MAX_LIGHT_SHADOW_VIEWS] {
+            g.collect_for(&mut w, &camera(), &[], allow(budget, None));
+            assert_eq!(g.first_view, [-1, -1, -1, 0], "budget {budget}: the one on screen only");
+        }
+        // A lamp behind the camera whose reach comes into view keeps its
+        // place, and a second camera's lamps have theirs.
+        let mut near = lamps(&[[0.0, 0.0, 1.0], [0.0, 0.0, -40.0]]);
+        g.collect_for(&mut near, &camera(), &[], allow(6, None));
+        assert_eq!(g.first_view, [0, -1]);
+        g.collect_for(&mut w, &camera(), &[turned(180.0)], allow(12, None));
+        assert_eq!(g.first_view, [0, 6, -1, -1], "nearest first, in either view");
+    }
+
+    #[test]
+    fn lights_only_the_probes_see_take_the_shadow_views_left_over() {
+        let mut w = lamps(&[[0.0, 0.0, 6.0], [0.0, 0.0, 60.0], [0.0, 0.0, -40.0]]);
+        let mut g = LightGrid::default();
+        let gi = super::super::GlobalIllumination::default();
+        let mut allowed = allow(6, None);
+        allowed.probes = Some(gi.reach(Vec3::ZERO));
+        g.collect_for(&mut w, &camera(), &[], allowed);
+        assert_eq!(g.first_view, [-1, -1, 0], "the one on screen first");
+        allowed.budget = MAX_LIGHT_SHADOW_VIEWS;
+        g.collect_for(&mut w, &camera(), &[], allowed);
+        assert_eq!(g.first_view, [0, -1, 6], "then the one the probes see");
+    }
+
+    #[test]
+    fn a_hidden_light_takes_no_shadow_views() {
+        let mut w = lamps(&[[0.0, 0.0, -5.0], [0.0, 0.0, -10.0]]);
+        for (t, _) in w.query::<(&mut Transform3D, &PointLight3D)>().iter().take(1) {
+            t.scale = Vec3::ZERO;
+        }
+        let mut g = LightGrid::default();
+        g.collect_for(&mut w, &camera(), &[], allow(6, None));
+        assert_eq!(g.first_view, [-1, 0]);
+    }
+
+    #[test]
+    fn turning_the_camera_never_makes_a_shadow_pop() {
+        const DT: f32 = 1.0 / 60.0;
+        // Lamps all around, more than the budget holds, and few enough for it.
+        let ring: Vec<[f32; 3]> = (0..12)
+            .map(|i| {
+                let (sin, cos) = (i as f32 * 0.55).sin_cos();
+                let far = 8.0 + 3.0 * (i % 5) as f32;
+                [sin * far, 0.0, cos * far]
+            })
+            .collect();
+        for (lamps_at, budget) in [(&ring[..], 12), (&ring[..4], 24)] {
+            let mut w = lamps(lamps_at);
+            let mut g = LightGrid::default();
+            let on_screen = |c: &Camera3D| -> Vec<bool> {
+                let planes = frustum_planes(c.view_proj());
+                let seen = |at: &[f32; 3]| sphere_visible(&planes, Vec3::from_array(*at), 3.0);
+                lamps_at.iter().map(seen).collect()
+            };
+            let (mut before, mut seen_before) = (vec![], vec![false; lamps_at.len()]);
+            let mut crowded = false;
+            // Once around and back, a degree a frame, shaking.
+            for frame in 0..720i32 {
+                let turn = if frame < 360 { frame } else { 720 - frame };
+                let camera = turned(turn as f32 + if frame % 2 == 0 { 0.7 } else { 0.0 });
+                g.collect_for(&mut w, &camera, &[], allow(budget, Some(DT)));
+                assert!(g.shadow_views.len() <= budget);
+                let (now, seen) = (shown(&g), on_screen(&camera));
+                for i in 0..lamps_at.len() {
+                    if seen[i] && seen_before[i] {
+                        let step: f32 = now[i] - before[i];
+                        assert!(
+                            step.abs() <= DT / SHADOW_FADE + 1e-4,
+                            "frame {frame}, lamp {i}: from {} to {}",
+                            before[i],
+                            now[i]
+                        );
+                    }
+                    if budget == 24 && seen[i] {
+                        assert_eq!(now[i], 1.0, "frame {frame}, lamp {i}: there is room for all");
+                    }
+                }
+                crowded |= (0..now.len()).any(|i| seen[i] && now[i] < 1.0);
+                (before, seen_before) = (now, seen);
+            }
+            assert_eq!(crowded, budget == 12, "the budget is short only for the ring");
+        }
+    }
+
+    #[test]
+    fn a_shadow_passes_to_a_nearer_light_that_comes_into_view_within_half_a_second() {
+        let mut w = lamps(&[[0.0, 0.0, -40.0], [12.0, 0.0, 0.0]]);
+        let mut g = LightGrid::default();
+        // Ten frames a second: the far lamp's shadow fades out in three,
+        // then the near one's fades in in three.
+        let mut look = |degrees: f32| {
+            g.collect_for(&mut w, &turned(degrees), &[], allow(6, Some(0.1)));
+            assert!(g.shadow_views.len() <= 6);
+            shown(&g)
+        };
+        assert_eq!(look(0.0), [1.0, 0.0], "the first frame starts with all of it");
+        let close = |a: Vec<f32>, b: [f32; 2]| {
+            assert!(
+                a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-4),
+                "{a:?} instead of {b:?}"
+            );
+        };
+        // Both are in view from here.
+        for expected in [[0.6, 0.0], [0.2, 0.0], [0.0, 0.4], [0.0, 0.8], [0.0, 1.0], [0.0, 1.0]] {
+            close(look(-40.0), expected);
+        }
+        // The near one barely leaves the view: it keeps its shadow. Well
+        // out of it, the far one gets it back.
+        assert!(!sphere_visible(
+            &frustum_planes(turned(-27.0).view_proj()),
+            vec3(12.0, 0.0, 0.0),
+            3.0
+        ));
+        close(look(-27.0), [0.0, 1.0]);
+        close(look(0.0), [0.4, 0.0]);
+        // Without a clock they pass at once.
+        g.collect_for(&mut w, &turned(-40.0), &[], allow(6, None));
+        assert_eq!(shown(&g), [0.0, 1.0]);
+    }
+
     #[test]
     fn shadow_tiles_shrink_with_distance_and_follow_hints() {
-        use glam::vec3;
         let mut w = World::new();
         let spot = |z: f32, hint: u32| {
             (
@@ -954,15 +1259,17 @@ pub(crate) mod tests {
         for light in lights {
             w.spawn(light);
         }
+        let mut camera = camera();
+        camera.far = 2000.0;
         let mut g = LightGrid::default();
-        g.collect(&mut w, &camera(), 12, LIGHT_SHADOW_SIZE, LIGHT_SHADOW_ATLAS_SIZE);
+        g.collect(&mut w, &camera, 12, LIGHT_SHADOW_SIZE, LIGHT_SHADOW_ATLAS_SIZE);
         let sides: Vec<u32> = g.shadow_tiles.iter().map(|t| t[2]).collect();
         // 1024 * 5 / (15 tan 30°) = 591, 1024 * 5 / (60 tan 30°) = 148.
         assert_eq!(sides, [1024, 512, 128, MIN_TILE, 512]);
         // A light's texel size follows its tile.
         assert!((g.lights[1].inner[2] / g.lights[0].inner[2] - 2.0).abs() < 1e-4);
         // A smaller atlas holds them too, smaller.
-        g.collect(&mut w, &camera(), 12, 2048, 1024);
+        g.collect(&mut w, &camera, 12, 2048, 1024);
         assert_eq!(g.atlas, 1024);
         let area: u32 = g.shadow_tiles.iter().map(|t| t[2] * t[2]).sum();
         assert!(area <= 1024 * 1024 && g.shadow_tiles.len() == 5, "{:?}", g.shadow_tiles);
@@ -975,7 +1282,6 @@ pub(crate) mod tests {
 
     #[test]
     fn shadowed_light_collection_does_not_allocate_once_warm() {
-        use glam::vec3;
         let mut w = World::new();
         for i in 0..40 {
             let at = Transform3D::at(vec3((i % 8) as f32 * 3.0 - 12.0, 1.0, -3.0 - i as f32 * 2.0));
@@ -1022,7 +1328,6 @@ pub(crate) mod tests {
 
     #[test]
     fn shadow_views_look_where_their_lights_shine() {
-        use glam::vec3;
         let light = vec3(1.0, 2.0, 3.0);
         let faces = point_shadow_views(light, 10.0);
         let dirs = [Vec3::X, Vec3::NEG_X, Vec3::Y, Vec3::NEG_Y, Vec3::Z, Vec3::NEG_Z];

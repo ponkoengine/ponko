@@ -648,8 +648,7 @@ impl Panels {
             {
                 let path = self.prefab_path.clone();
                 let saved = ctx
-                    .assets
-                    .save_prefab(&ctx.world, e, &path)
+                    .save_prefab(e, &path)
                     .map_err(String::from)
                     .map(|()| format!("saved {path}"));
                 self.status = self.report(saved);

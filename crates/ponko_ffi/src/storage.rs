@@ -247,11 +247,7 @@ pub unsafe extern "C" fn ponko_ctx_storage_dir(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_save_world(ctx: *mut PonkoCtx, slot: *const c_char) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
-    boundary(|| unsafe {
-        ctx_access(ctx, |c| {
-            c.storage.save_world(&c.world, text(slot)?).map_err(engine_error)
-        })
-    })
+    boundary(|| unsafe { ctx_access(ctx, |c| c.save_world(text(slot)?).map_err(engine_error)) })
 }
 
 /// Replaces the world with the save slot `slot` (as `ponko_ctx_load_scene`

@@ -4,14 +4,14 @@ use std::sync::{Arc, OnceLock};
 use glam::Vec3;
 use image::Rgb32FImage;
 
-use crate::error::{Error, ErrorKind};
+use crate::error::{Error, ErrorKind, OrPanic as _};
 use crate::gfx::Graphics;
 
 use super::probe::cube_direction;
 
 /// An HDR environment for [`SceneSettings::environment`](super::SceneSettings::environment).
-/// Create one from a [panorama](Graphics::try_load_environment), six
-/// [cube faces](Graphics::try_load_environment_cube), or [a neutral studio](Self::studio).
+/// Create one from a [panorama](Graphics::load_environment), six
+/// [cube faces](Graphics::load_environment_cube), or [a neutral studio](Self::studio).
 /// Cloning shares the image. The renderer prefilters it for reflections and
 /// diffuse lighting when it is first used.
 #[derive(Clone)]
@@ -86,9 +86,26 @@ fn bilinear(image: &Rgb32FImage, u: f32, v: f32, wrap_x: bool) -> Vec3 {
 }
 
 impl Graphics {
-    /// Load a linear HDR or EXR environment image from the asset sources
+    /// Loads a linear HDR or EXR environment image from the asset sources
     /// or `assets/`. The latitude-longitude image is 2:1, with +Y at the
     /// top and +X at the center.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn setup(ctx: &mut Ctx) {
+    /// ctx.scene3d.environment = Some(ctx.gfx.load_environment("studio.hdr"));
+    /// # }
+    /// ```
+    ///
+    /// # Panics
+    /// If the image is missing or isn't a 2:1 panorama;
+    /// [`try_load_environment`](Self::try_load_environment) returns the error.
+    #[track_caller]
+    pub fn load_environment(&self, path: &str) -> EnvironmentMap {
+        self.try_load_environment(path).or_panic()
+    }
+
+    /// [`load_environment`](Self::load_environment) with errors as values.
     ///
     /// # Errors
     ///
@@ -108,10 +125,22 @@ impl Graphics {
         }))
     }
 
-    /// Load a linear HDR or EXR cubemap as six images, in the order
+    /// Loads a linear HDR or EXR cubemap as six images, in the order
     /// +X, -X, +Y, -Y, +Z, -Z. At each face center the directions to
     /// the right and up are respectively (-Z, +Y), (+Z, +Y), (+X, -Z),
     /// (+X, +Z), (+X, +Y) and (-X, +Y).
+    ///
+    /// # Panics
+    /// If a face is missing or the faces aren't equal-size squares;
+    /// [`try_load_environment_cube`](Self::try_load_environment_cube)
+    /// returns the error.
+    #[track_caller]
+    pub fn load_environment_cube(&self, paths: [&str; 6]) -> EnvironmentMap {
+        self.try_load_environment_cube(paths).or_panic()
+    }
+
+    /// [`load_environment_cube`](Self::load_environment_cube) with errors as
+    /// values.
     ///
     /// # Errors
     ///

@@ -387,7 +387,7 @@ fn saved_scenes_keep_the_children_order() {
         let (root, [a, b, c]) = family(&mut ctx.world);
         ctx.world.set_child_index(c, 0);
         ids = Some((root, [c, a, b]));
-        ctx.assets.save_scene(&ctx.world, file.name()).unwrap();
+        ctx.save_scene(file.name()).unwrap();
     });
     let world = Game::new("hierarchy", 1, 1)
         .sim_system(systems::follow_attachments)
@@ -406,7 +406,7 @@ fn prefabs_with_children_spawn_with_their_children_lists() {
         let (root, [a, _, c]) = family(&mut ctx.world);
         ctx.world.set_child_index(c, 0);
         ctx.world.set_parent(a, c).unwrap();
-        ctx.assets.save_prefab(&ctx.world, root, file.name()).unwrap();
+        ctx.save_prefab(root, file.name()).unwrap();
     });
     let mut spawned = Vec::new();
     let world = Game::new("hierarchy", 1, 1)

@@ -3,7 +3,7 @@
 
 use glam::{Mat4, Vec3, Vec4};
 
-use super::lights::MAX_LIGHT_SHADOW_VIEWS;
+use super::lights::{LightShadows, MAX_LIGHT_SHADOW_VIEWS};
 use super::retained::{self, Lists, OverrideIds, Tracked, Transients};
 use super::{
     Assets3D, Camera3D, Lighting, LodFadeTime, LodGroup, LodHysteresis, LodPick, LodRenderer, LodSettings, LodShadow,
@@ -330,8 +330,9 @@ pub(crate) struct Frame3D {
     /// target) keeps its own.
     lod_held: Vec<(Option<ponko_ecs::Entity>, LodPick)>,
     /// Seconds since this frame was last collected, for groups with a
-    /// [`LodFadeTime`] (set by the engine each frame). `None`: no clock,
-    /// so they switch at once.
+    /// [`LodFadeTime`] and light shadows that pass from one light to another
+    /// (set by the engine each frame). `None`: no clock, so they switch at
+    /// once.
     pub lod_dt: Option<f32>,
 }
 
@@ -618,14 +619,14 @@ impl Frame3D {
             0
         };
         if !self.models_only {
-            self.lights.collect_for(
-                world,
-                camera,
-                &self.shadow_views,
-                self.light_budget,
-                self.light_shadow_size,
-                self.light_atlas,
-            );
+            let shadows = LightShadows {
+                budget: self.light_budget,
+                size: self.light_shadow_size,
+                atlas: self.light_atlas,
+                dt: self.lod_dt,
+                probes: (assets.gi_supported && lighting.gi.active()).then(|| lighting.gi.reach(camera.position)),
+            };
+            self.lights.collect_for(world, camera, &self.shadow_views, shadows);
         }
         self.decals.records.clear();
         self.decals.lists.clear();
@@ -1930,13 +1931,13 @@ fn cropped(m: Mat4, rect: Option<(glam::Vec2, glam::Vec2)>) -> Mat4 {
 /// The six planes of a view volume (`xyz` normal pointing in, `w`
 /// distance), from a projection-times-view matrix with 0..1 depth: left,
 /// right, bottom, top, near, far.
-fn frustum_planes(m: Mat4) -> [Vec4; 6] {
+pub(crate) fn frustum_planes(m: Mat4) -> [Vec4; 6] {
     let r = [m.row(0), m.row(1), m.row(2), m.row(3)];
     let planes = [r[3] + r[0], r[3] - r[0], r[3] + r[1], r[3] - r[1], r[2], r[3] - r[2]];
     planes.map(|p| p / p.truncate().length().max(f32::MIN_POSITIVE))
 }
 
-fn sphere_visible(planes: &[Vec4], center: Vec3, radius: f32) -> bool {
+pub(crate) fn sphere_visible(planes: &[Vec4], center: Vec3, radius: f32) -> bool {
     planes.iter().all(|p| p.truncate().dot(center) + p.w >= -radius)
 }
 

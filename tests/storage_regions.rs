@@ -1,4 +1,4 @@
-//! Region saves (`Storage::save_world_by_region`): a slot saved region by
+//! Region saves (`Ctx::save_world_by_region`): a slot saved region by
 //! region loads back as the world; only regions and sections that changed
 //! are written again; files of regions that are gone are deleted.
 
@@ -60,11 +60,7 @@ fn populate(world: &mut World) {
 }
 
 fn save(ctx: &mut Ctx) -> RegionSaveStats {
-    ctx.storage
-        .save_world_by_region(&ctx.world, "world")
-        .unwrap()
-        .wait()
-        .expect("written")
+    ctx.save_world_by_region("world").unwrap().wait().expect("written")
 }
 
 fn files(dir: &Path) -> Vec<String> {
@@ -178,7 +174,7 @@ fn a_region_slot_and_a_single_file_slot_replace_each_other() {
         save(ctx);
         // A single-file save of the slot makes the region save old.
         ctx.world.spawn((Health(-5),));
-        ctx.storage.save_world(&ctx.world, "world").unwrap();
+        ctx.save_world("world").unwrap();
         assert!(files(&dir).is_empty(), "{:?}", files(&dir));
         assert_eq!(ctx.storage.world_slots().unwrap(), ["world"]);
         // And back.

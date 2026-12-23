@@ -5,7 +5,7 @@
 //!
 //! A scene document is the whole world. A prefab document is a world that
 //! holds the prefab alone: one root entity and what hangs off it, saved
-//! back with [`Assets::save_prefab`](crate::assets::Assets::save_prefab).
+//! back with [`Ctx::save_prefab`](crate::ctx::Ctx::save_prefab).
 //!
 //! The editor knows a change is unsaved by its undo history: every change
 //! moves the world to a new state, undo and redo move it back and forth,
@@ -303,12 +303,12 @@ impl Editor {
                 // How its glTF scenes were edited goes in their records.
                 #[cfg(feature = "3d")]
                 ctx.record_gltf_overrides(None);
-                ctx.assets.save_scene(&ctx.world, path)?;
+                ctx.save_scene(path)?;
                 ctx.scene_file = Some(path.to_string());
             }
             Kind::Prefab => {
                 let root = single_root(ctx)?;
-                ctx.assets.save_prefab(&ctx.world, root, path)?;
+                ctx.save_prefab(root, path)?;
                 if ctx.scene_file.as_deref() == Some(path) {
                     ctx.scene_file = None;
                 }
@@ -510,7 +510,7 @@ mod tests {
         let part = ctx.world.spawn((T2::at(vec2(54.0, 0.0)), Hp(2.0)));
         ctx.edit(|ed, ctx| ed.set_parent(ctx, part, Some(root))).unwrap();
         ctx.world.spawn((T2::default(), Hp(99.0))); // another root: not in the prefab
-        ctx.assets.save_prefab(&ctx.world, root, &file.name).unwrap();
+        ctx.save_prefab(root, &file.name).unwrap();
 
         let kind = ctx.edit(|ed, ctx| ed.open(ctx, &file.name)).unwrap();
         assert_eq!(kind, Kind::Prefab);
@@ -654,7 +654,7 @@ mod tests {
         let file = TempAsset::new("loaded");
         let mut ctx = ctx();
         ctx.world.spawn((Hp(1.0),));
-        ctx.assets.save_scene(&ctx.world, &file.name).unwrap();
+        ctx.save_scene(&file.name).unwrap();
         ctx.edit(|ed, ctx| ed.spawn_empty(ctx, vec2(0.0, 0.0)));
         ctx.load_scene(&file.name).unwrap(); // the game, or the control endpoint
         ctx.edit(|_, _| ());

@@ -1433,7 +1433,7 @@ fn models_of_loaded_meshes_save_and_load_by_file_name() {
         let white = ctx.gfx.default_material();
         let cube = ctx.gfx.create_mesh(&MeshData::cube(1.0), white);
         ctx.world.spawn((Transform::default(), Model::new(cube)));
-        ctx.assets.save_scene(&ctx.world, file).unwrap();
+        ctx.save_scene(file).unwrap();
     });
     let result = std::panic::catch_unwind(|| {
         Game::new("t", 1, 1).run_headless(0, |ctx| {
@@ -1608,7 +1608,7 @@ fn model_material_overrides_save_and_load_by_file_and_material_name() {
         );
         assert!(ctx.world.get_json(painted, "ModelMaterial").is_err());
         assert!(ctx.world.get_json(painted, "ModelMaterials").is_err());
-        ctx.assets.save_scene(&ctx.world, file).unwrap();
+        ctx.save_scene(file).unwrap();
     });
     let result = std::panic::catch_unwind(|| {
         Game::new("t", 1, 1).run_headless(0, |ctx| {
@@ -1796,7 +1796,7 @@ fn lod_groups_of_loaded_meshes_save_and_load_by_file_name() {
             Transform::default(),
             LodGroup::new(1.0, vec![LodLevel::new(0.1, vec![LodRenderer::new(cube)])]),
         ));
-        ctx.assets.save_scene(&ctx.world, file).unwrap();
+        ctx.save_scene(file).unwrap();
     });
     let result = std::panic::catch_unwind(move || {
         Game::new("t", 1, 1).run_headless(0, move |ctx| {

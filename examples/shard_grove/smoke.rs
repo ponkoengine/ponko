@@ -276,6 +276,7 @@ pub fn autopilot(ctx: &mut Ctx, goal: Goal) {
     let from = nav.sample_position(at, 2.0).unwrap_or(at);
     let corner = nav
         .find_path(from, target)
+        .ok()
         .and_then(|path| path.into_iter().find(|c| flat_distance(*c, at) > 0.3))
         .unwrap_or(target);
     let toward = vec3(corner.x - at.x, 0.0, corner.z - at.z).normalize_or_zero();

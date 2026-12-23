@@ -14,7 +14,7 @@
 //! prefab and sprite sheet) and replace the game's own by using the same
 //! path (`prefabs/slime.json`): the game loads assets by name as always and
 //! gets the mod's. A data-only mod runs no code; what it can change is what
-//! the game reads from files: [prefabs and scenes](crate::assets::Assets::save_prefab)
+//! the game reads from files: [prefabs and scenes](crate::ctx::Ctx::save_prefab)
 //! made of [reflected](crate::reflect::WorldReflect) components, data files,
 //! art and sound.
 //!
@@ -140,7 +140,9 @@ use crate::reflect::ReflectError;
 #[cfg(feature = "mods-wasm")]
 mod code;
 #[cfg(feature = "mods-wasm")]
-pub use code::{CodeLimits, ModCode, ModFn, ModValue, REFUSED_ENTITY, REFUSED_FIELD, REFUSED_VALUE, with_code};
+pub use code::{
+    CodeLimits, ModCode, ModFn, ModValue, REFUSED_ENTITY, REFUSED_FIELD, REFUSED_LIMIT, REFUSED_VALUE, with_code,
+};
 
 /// What checking a mod's code needs: the engine it compiles with.
 #[cfg(feature = "mods-wasm")]
