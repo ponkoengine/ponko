@@ -1553,7 +1553,8 @@ impl Graphics {
     }
 
     /// Saves the next frame as a PNG at `path`, once it has been drawn.
-    /// Does nothing in headless runs (there is no frame). Errors are printed.
+    /// Does nothing in headless runs, which draw nothing, unless they
+    /// [draw without a window](crate::Game::draw_offscreen). Errors are printed.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -2155,6 +2156,12 @@ impl Graphics {
             return;
         }
         self.renderer().update_texture(texture.id, w, h, rgba);
+    }
+
+    /// Whether a picture of the next frame was asked for.
+    #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+    pub(crate) fn screenshot_waits(&self) -> bool {
+        !self.screenshots.is_empty()
     }
 
     pub(crate) fn queue_screenshot(

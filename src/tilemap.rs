@@ -40,8 +40,8 @@ pub use classes::{ClassObject, LevelEntity};
 pub use ldtk::{LdtkLayout, LdtkLevel, LdtkWorld};
 pub(crate) use level::resolve as resolve_relative_asset;
 pub use level::{
-    Layer, LayerKind, Level, LevelLayer, LevelObject, LevelOptions, LevelRoot, ObjectShape, PlacedTile, Properties,
-    TileInfo, TileLayer, Tileset,
+    Layer, LayerKind, Level, LevelLayer, LevelObject, LevelOptions, LevelRoot, ObjectPicture, ObjectShape, PlacedTile,
+    Properties, TileInfo, TileLayer, Tileset,
 };
 pub(crate) use level::{TilePacking, repack};
 #[cfg(feature = "editor")]
@@ -182,6 +182,31 @@ impl TileAnimation {
         }
         first
     }
+}
+
+/// On an object of a level that shows an animated tile: its
+/// [`Sprite`](crate::d2::Sprite) plays the tile's animation, in step with the
+/// same tile on the level's tile layers. Take it off to stop the animation.
+#[derive(Debug, Clone, PartialEq, Component)]
+#[non_exhaustive]
+pub struct AnimatedTile {
+    /// The tileset's image.
+    pub sheet: SpriteSheet,
+    /// The tile and its frames.
+    pub animation: TileAnimation,
+}
+
+/// Shows the current frame of every [`AnimatedTile`].
+pub(crate) fn animate_tile_objects(ctx: &mut Ctx) {
+    let time = ctx.time.elapsed();
+    ctx.world
+        .query::<(&AnimatedTile, &mut crate::ecs::Sprite)>()
+        .for_each(|(tile, sprite)| {
+            let frame = tile.sheet.frame(u32::from(tile.animation.frame_at(time)));
+            if sprite.region != Some(frame) {
+                sprite.region = Some(frame);
+            }
+        });
 }
 
 impl TileMap {

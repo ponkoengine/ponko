@@ -238,6 +238,7 @@ impl Animation {
 pub(crate) fn animate_sprites(ctx: &mut Ctx) {
     let dt = ctx.time.dt();
     advance_sprites(ctx, dt);
+    crate::tilemap::animate_tile_objects(ctx);
 }
 
 /// Plays every [`Animation`] and [`SpriteAnimator`] for `dt` seconds.
