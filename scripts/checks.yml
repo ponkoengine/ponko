@@ -2386,6 +2386,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target/templates
+      # The templates' own setting is a folder in Cargo's home.
+      CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/target/templates
     steps:
       - uses: actions/checkout@v7
       - name: Install ALSA and udev headers (audio, gamepads)
@@ -2407,6 +2409,8 @@ jobs:
     timeout-minutes: 40
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target/templates
+      # The templates' own setting is a folder in Cargo's home.
+      CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/target/templates
     steps:
       - uses: actions/checkout@v7
         with:
