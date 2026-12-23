@@ -67,8 +67,8 @@ use super::scripted::{Network, Shared, addr, port};
 use crate::error::ErrorKind;
 use crate::events::Events;
 use crate::net::{
-    Corrected, InterestConfig, InterestTier, MAX_RAW_EVENT_BYTES, MessageEvent, NetEvent, NetMessages, PeerId,
-    Quantize, RawEvent, RawField, RawType, Replica, Replicate, Replicated, Replication, ReplicationRole, ResendStats,
+    Corrected, InterestConfig, InterestTier, MAX_EVENT_BYTES, MessageEvent, NetEvent, NetMessages, PeerId, Quantize,
+    RawEvent, RawField, RawType, Replica, Replicate, Replicated, Replication, ReplicationRole, ResendStats,
 };
 
 pub(super) const HZ: f64 = 60.0;
@@ -1898,16 +1898,64 @@ fn raw_and_typed_events_keep_one_order() {
     assert_eq!(order, (0..20).collect::<Vec<_>>());
 }
 
+/// Both ways: events too large for one message, more bytes than the lane
+/// holds, and thousands in one tick.
+#[test]
+fn every_event_arrives_in_order_however_large_and_many() {
+    #[derive(Serialize, Deserialize, Clone, PartialEq)]
+    struct Map(u32, String);
+    // The loopback delivers the newest datagram first.
+    let mut s = Session::over(NetMessages::loopback(2), || declarations().event::<Map>(), false);
+    s.join(400);
+    let sizes = [1_100_000, 5_000_000].into_iter().chain([900_000; 4]);
+    let maps: Vec<Map> = sizes.enumerate().map(|(i, n)| Map(i as u32, "x".repeat(n))).collect();
+    let mut heard = [Vec::new(), Vec::new()];
+    let mut shouts = [Vec::new(), Vec::new()];
+    let mut sent = false;
+    s.run(400, |i, side| {
+        if i < 2 && !(i == 0 && sent) && (i == 0 || !sent) {
+            for map in &maps {
+                match i {
+                    0 => side.rep.to_clients(map),
+                    _ => side.rep.to_server(map),
+                }
+            }
+            for n in 0..5000 {
+                match i {
+                    0 => side.rep.to_clients(&Shout(n)),
+                    _ => side.rep.to_server(&Shout(n)),
+                }
+            }
+            sent |= i == 1;
+        }
+        let maps = side.events.read::<NetEvent<Map>>().iter();
+        heard[i].extend(maps.map(|e| (e.event.0, e.event.1.len())));
+        shouts[i].extend(side.events.read::<NetEvent<Shout>>().iter().map(|e| e.event.0));
+    });
+    for side in 0..2 {
+        let want: Vec<_> = maps.iter().map(|m| (m.0, m.1.len())).collect();
+        assert_eq!(heard[side], want, "side {side}");
+        assert_eq!(shouts[side], (0..5000).collect::<Vec<_>>(), "side {side}");
+    }
+}
+
+#[test]
+#[should_panic(expected = "send it in parts")]
+fn an_event_larger_than_the_limit_is_refused() {
+    let mut r = Replication::new().event::<String>();
+    r.to_server(&"x".repeat(MAX_EVENT_BYTES));
+}
+
 #[test]
 fn raw_events_that_cannot_go_are_refused() {
-    let mut s = Session::scripted(1, || declarations().raw_event("blob"), |_| {});
+    let mut s = Session::over(NetMessages::loopback(2), || declarations().raw_event("blob"), false);
     s.join(400);
     let errors = {
         let client = &mut s.sides[1].rep;
         [
             client.to_server_raw("nope", b"x").unwrap_err().kind(),
             client
-                .to_server_raw("blob", &vec![0; MAX_RAW_EVENT_BYTES + 1])
+                .to_server_raw("blob", &vec![0; MAX_EVENT_BYTES + 1])
                 .unwrap_err()
                 .kind(),
             client.to_client_raw(PeerId::HOST, "nope", b"x").unwrap_err().kind(),
@@ -1915,14 +1963,11 @@ fn raw_events_that_cannot_go_are_refused() {
     };
     assert_eq!(errors, [ErrorKind::NotFound, ErrorKind::Limit, ErrorKind::NotFound]);
     assert!(
-        s.sides[1]
-            .rep
-            .to_server_raw("blob", &vec![7; MAX_RAW_EVENT_BYTES])
-            .is_ok(),
+        s.sides[1].rep.to_server_raw("blob", &vec![7; MAX_EVENT_BYTES]).is_ok(),
         "the longest one goes"
     );
     let mut heard = 0;
-    s.run(60, |i, side| {
+    s.run(200, |i, side| {
         if i == 0 {
             heard += side.events.read::<NetEvent<RawEvent>>().len();
         }

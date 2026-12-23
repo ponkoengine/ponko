@@ -28,6 +28,12 @@ pub(crate) const HELLO: u8 = 1;
 pub(crate) const READY: u8 = 2;
 pub(crate) const REJECT: u8 = 3;
 pub(crate) const EVENT: u8 = 4;
+/// Either way: a piece of an `EVENT` message too large for one, the last one
+/// of its own kind.
+pub(crate) const EVENT_PART: u8 = 11;
+pub(crate) const EVENT_END: u8 = 12;
+/// How large the pieces are.
+pub(crate) const PIECE: usize = 256 * 1024;
 /// Unreliable packets.
 pub(crate) const STATE: u32 = 5;
 pub(crate) const CLIENT: u32 = 6;

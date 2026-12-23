@@ -119,6 +119,8 @@ pub(crate) struct Client {
     pub(crate) hz: f64,
     /// The server accepted this client's declarations.
     pub(crate) joined: bool,
+    /// The pieces of a large event that came so far.
+    pub(crate) pieces: Vec<u8>,
     /// Why the server (or this client) refused the session.
     pub(crate) error: Option<String>,
     /// Per net id, its row in `slots`, `hist` and `hist_words`, or
@@ -776,7 +778,7 @@ impl Client {
             None => w.write_varint(0),
         }
         let bytes = w.finish();
-        if endpoint.send_internal(PeerId::HOST, false, bytes).is_ok() {
+        if endpoint.send_internal(PeerId::HOST, false, bytes.to_vec()).is_ok() {
             self.stats.packets_sent += 1;
             self.stats.bytes_sent += bytes.len() as u64;
         }

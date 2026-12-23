@@ -501,9 +501,8 @@ pub enum PonkoEventTarget {
 /// bytes, reliable and in order (Rust `Replication::to_server_raw`,
 /// `to_client_raw`, `to_clients_raw`). `target` is a `PonkoEventTarget`;
 /// `peer` is read for `PONKO_EVENT_TO_CLIENT`. Sending to clients from a
-/// client does nothing. A kind that wasn't declared, more than
-/// Rust `MAX_RAW_EVENT_BYTES` bytes, or 4096 events already waiting to
-/// be sent is `PONKO_INVALID_ARGUMENT`, and nothing is sent.
+/// client does nothing. A kind that wasn't declared or more than 8 MiB (Rust
+/// `MAX_EVENT_BYTES`) is `PONKO_INVALID_ARGUMENT`, and nothing is sent.
 ///
 /// Ownership: `data` is copied during the call.
 /// ```
