@@ -4109,6 +4109,13 @@ static void widget_gallery(ponko::ctx& ctx) {
     if (tree.navigation().confirm != PONKO_GAMEPAD_EAST) std::abort();
     tree.set_navigation(ui::default_navigation());
 
+    // ANCHOR: ui_neighbor
+    // Up from the first control wraps around to the last one.
+    tree.set_neighbor(quality, ui::direction::up, fov);
+    // ANCHOR_END: ui_neighbor
+    if (tree.neighbor(quality, ui::direction::up) != fov) std::abort();
+    tree.set_neighbor(quality, ui::direction::up, std::nullopt);
+
     // Drive it by hand, as a headless test would.
     const ponko::vec2 window{900, 700};
     auto in = ui::default_input_ex();

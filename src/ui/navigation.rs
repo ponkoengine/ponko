@@ -1,13 +1,15 @@
 //! How keys, d-pads and sticks drive the retained UI: the player's settings
 //! ([`UiNavigation`]), the held state a frame's input carries
-//! ([`UiHeldInput`]) and the repeat of what is held.
+//! ([`UiHeldInput`]), the repeat of what is held, and which control the
+//! focus goes to in a direction ([`UiDirection`]).
 //!
 //! The repeat lives here and not in the window's key events: it runs on the
 //! UI clock over held state, so the keyboard, every gamepad and a headless
 //! test repeat alike, whatever the operating system is set to.
 
 use super::Ui;
-use super::retained::{UiId, UiInput};
+use super::retained::{UiId, UiInput, UiWidget, intersect};
+use crate::camera::Rect;
 use crate::input::GamepadButton;
 use glam::Vec2;
 
@@ -398,5 +400,207 @@ impl Ui {
             return KeySteps::default();
         }
         steps
+    }
+}
+
+/// Which way the focus moves, for [`Ui::set_neighbor`].
+/// ```
+/// use ponko::ui::{Ui, UiDirection};
+/// let mut ui = Ui::default();
+/// let root = ui.root().id();
+/// assert_eq!(ui.neighbor(root, UiDirection::Down), None);
+/// ```
+///
+/// Exhaustive on purpose, so a `match` on it needs no `_` arm: it is a
+/// closed set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum UiDirection {
+    /// Up: the Up arrow, d-pad up, the stick pushed up.
+    Up,
+    /// Down.
+    Down,
+    /// Left.
+    Left,
+    /// Right.
+    Right,
+}
+
+impl UiDirection {
+    /// The direction `v` points along most; `None` for zero.
+    fn of(v: Vec2) -> Option<Self> {
+        if v == Vec2::ZERO {
+            None
+        } else if v.x.abs() > v.y.abs() {
+            Some(if v.x < 0.0 { Self::Left } else { Self::Right })
+        } else {
+            Some(if v.y < 0.0 { Self::Up } else { Self::Down })
+        }
+    }
+
+    /// How a rectangle lies along this direction: its span along it, near
+    /// edge first, and its span across it.
+    fn spans(self, r: Rect) -> ([f32; 2], [f32; 2]) {
+        let (x, y) = ([r.min.x, r.max.x], [r.min.y, r.max.y]);
+        match self {
+            Self::Down => (y, x),
+            Self::Up => ([-y[1], -y[0]], x),
+            Self::Right => (x, y),
+            Self::Left => ([-x[1], -x[0]], y),
+        }
+    }
+}
+
+/// How much of two spans is shared; negative: the gap between them.
+fn shared(a: [f32; 2], b: [f32; 2]) -> f32 {
+    a[1].min(b[1]) - a[0].max(b[0])
+}
+
+fn middle(a: [f32; 2]) -> f32 {
+    (a[0] + a[1]) * 0.5
+}
+
+impl Ui {
+    /// Names the node the focus goes to from `id` in `direction`, for a
+    /// layout where the nearest control isn't the one the player expects;
+    /// `None` goes back to choosing by position. Naming `id` itself keeps
+    /// the focus where it is. One way only: name both nodes to go back and
+    /// forth. While the named node can't take the focus (hidden, disabled,
+    /// removed), the choice is by position. A widget that uses a direction
+    /// itself (left and right on a slider) keeps it.
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::ui::{Ui, UiDirection, UiInput, UiLayout};
+    /// let mut ui = Ui::default();
+    /// let root = ui.root().layout(UiLayout::fill()).id();
+    /// let first = ui.button(root, "First").layout(UiLayout::row(30.0)).id();
+    /// ui.button(root, "Second").layout(UiLayout::row(30.0));
+    /// let last = ui.button(root, "Last").layout(UiLayout::row(30.0)).id();
+    /// ui.set_neighbor(first, UiDirection::Up, Some(last)); // wraps around
+    /// ui.push_modeless(root);
+    /// ui.set_focus(first);
+    /// ui.frame(vec2(320.0, 240.0), &UiInput { direction: vec2(0.0, -1.0), ..Default::default() });
+    /// assert_eq!(ui.focus(), Some(last));
+    /// ```
+    pub fn set_neighbor(&mut self, id: UiId, direction: UiDirection, neighbor: Option<UiId>) {
+        if self.node(id).is_some()
+            && (neighbor.is_some() || self.extra(id).is_some())
+            && let Some(e) = self.extra_mut(id)
+        {
+            e.neighbors[direction as usize] = neighbor;
+        }
+    }
+
+    /// The node named as `id`'s neighbour in `direction`
+    /// ([`set_neighbor`](Self::set_neighbor)).
+    /// ```
+    /// use ponko::ui::{Ui, UiDirection};
+    /// let mut ui = Ui::default();
+    /// let root = ui.root().id();
+    /// let (a, b) = (ui.button(root, "A").id(), ui.button(root, "B").id());
+    /// ui.set_neighbor(a, UiDirection::Right, Some(b));
+    /// assert_eq!(ui.neighbor(a, UiDirection::Right), Some(b));
+    /// ```
+    pub fn neighbor(&self, id: UiId, direction: UiDirection) -> Option<UiId> {
+        self.extra(id)?.neighbors[direction as usize]
+    }
+
+    /// Moves the focus from the focused node `direction`'s way: to its named
+    /// neighbour, else to the nearest control in line with it (sharing some
+    /// of its width when going up or down, of its height when going
+    /// sideways), else to the nearest one off to the side.
+    pub(super) fn navigate(&mut self, direction: Vec2) {
+        let Some(way) = UiDirection::of(direction) else { return };
+        let Some((focus, from)) = self.focus.and_then(|id| Some((id, self.rect(id)?))) else {
+            self.tab_focus(false);
+            return;
+        };
+        if let Some(named) = self.neighbor(focus, way)
+            && self.focusable(named)
+        {
+            self.focus = Some(named);
+            return;
+        }
+        let (along, across) = way.spans(from);
+        // Two controls whose edges merely touch are not in line.
+        let touch = self.scale;
+        // A candidate's span along the way, how far its middle is along and
+        // across, and whether it is in line.
+        let place = |ui: &Self, id: UiId| {
+            if id == focus || !ui.focusable(id) {
+                return None;
+            }
+            let n = ui.node(id)?;
+            // Scrolled out of an area the focus isn't in: not on screen.
+            if ui.scroll_around(id).is_some_and(|a| !ui.is_inside(focus, a))
+                && intersect(n.rect, n.clip).size().cmple(Vec2::ZERO).any()
+            {
+                return None;
+            }
+            let (mut span, side) = way.spans(n.rect);
+            let hidden = ui.hidden_before(focus, id, way);
+            span = span.map(|v| v + hidden);
+            let ahead = middle(span) - middle(along);
+            let aside = (middle(side) - middle(across)).abs();
+            (ahead > 0.0).then_some((span, ahead, aside, shared(across, side) > touch))
+        };
+        // The nearest control in line, whose row (or column) is the next one.
+        let mut row: Option<([f32; 2], f32)> = None;
+        for &id in &self.visible {
+            if let Some((span, ahead, _, true)) = place(self, id)
+                && row.is_none_or(|(_, best)| ahead < best)
+            {
+                row = Some((span, ahead));
+            }
+        }
+        let mut best = None;
+        let mut score = f32::INFINITY;
+        for &id in &self.visible {
+            let Some((span, ahead, aside, in_line)) = place(self, id) else {
+                continue;
+            };
+            // Of the controls in line, only those beside the nearest one.
+            if row.is_some_and(|(r, _)| !in_line || shared(r, span) <= touch) {
+                continue;
+            }
+            let cost = ahead + aside * 4.0;
+            if cost < score {
+                (best, score) = (Some(id), cost);
+            }
+        }
+        if best.is_some() {
+            self.focus = best;
+        }
+    }
+
+    /// How far the scroll areas around `focus` that `id` isn't in still
+    /// scroll `way`: what they hide there comes before `id`.
+    fn hidden_before(&self, focus: UiId, id: UiId, way: UiDirection) -> f32 {
+        let mut hidden = 0.0;
+        let mut at = self.scroll_around(focus);
+        while let Some(area) = at.filter(|&a| !self.is_inside(id, a))
+            && let Some(n) = self.node(area)
+        {
+            let left = n.max_scroll - n.scroll;
+            hidden += match way {
+                UiDirection::Up => n.scroll.y,
+                UiDirection::Down => left.y,
+                UiDirection::Left => n.scroll.x,
+                UiDirection::Right => left.x,
+            };
+            at = self.scroll_around(area);
+        }
+        hidden * self.scale
+    }
+
+    /// The nearest scroll area around `id`.
+    fn scroll_around(&self, id: UiId) -> Option<UiId> {
+        let mut at = self.parent(id);
+        while let Some(a) = at {
+            if self.widget(a) == Some(UiWidget::Scroll) {
+                return Some(a);
+            }
+            at = self.parent(a);
+        }
+        None
     }
 }
