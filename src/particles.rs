@@ -246,9 +246,8 @@ effects_in!(
     // Up is -Y, a quarter turn before +X.
     |direction: Vec2| direction.to_angle() + std::f32::consts::FRAC_PI_2,
     |parent: &d2::Transform, offset: &d2::Transform| d2::Transform {
-        position: parent.position + Vec2::from_angle(parent.rotation).rotate(offset.position * parent.scale),
-        rotation: parent.rotation + offset.rotation,
         scale: offset.scale,
+        ..parent.to_world(offset)
     }
 );
 #[cfg(feature = "3d")]
