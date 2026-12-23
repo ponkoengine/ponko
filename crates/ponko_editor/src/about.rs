@@ -97,6 +97,8 @@ pub const ALL: &[About] = &[
     about("Collider3D", "Physics", Solid, "Things bump into it, or trigger it", &[]),
     about("Velocity3D", "Physics", Solid, "How fast the body moves", &["RigidBody3D", "Collider3D"]),
     about("Joint3D", "Physics", Solid, "Holds two bodies together: a hinge, a rope, a slider", &[]),
+    about("ContactModifier3D", "Physics", Solid, "Lets things through from one side, or carries them like a conveyor belt", &["Collider3D"]),
+    about("Buoyancy", "Physics", Solid, "Floats on water", &["RigidBody3D", "Collider3D"]),
     about("TerrainCollider", "Physics", Solid, "Makes the ground of a terrain file solid", &["TerrainFile"]),
     about("ColliderFocus", "Physics", Solid, "Keeps the colliders around it loaded, in a circle", &[]),
     about("SquareColliderFocus", "Physics", Solid, "Keeps the colliders around it loaded, in a square", &[]),
