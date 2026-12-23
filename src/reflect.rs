@@ -14,7 +14,7 @@
 
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use ponko_ecs::{Component, ComponentId, Entity, World};
 use rayon::prelude::*;
@@ -102,6 +102,16 @@ pub enum ReflectError {
         /// What didn't fit.
         message: String,
     },
+    /// The save can't hold this value, so there is no save: a component of
+    /// an entity, or a resource (`entity` is `None`).
+    NotSaveable {
+        /// The entity whose component it is; `None` for a resource.
+        entity: Option<Entity>,
+        /// The component's or resource's reflected name.
+        name: String,
+        /// Why it can't be written.
+        message: String,
+    },
     /// No reflected resource has this name.
     UnknownResource(String),
     /// The resource is reflected but not in the world right now.
@@ -142,6 +152,20 @@ impl fmt::Display for ReflectError {
             // `<save>` and `<world>` stand for the file as a whole: no component to name.
             Self::BadValue { component, message } if component.starts_with('<') => write!(f, "{message}"),
             Self::BadValue { component, message } => write!(f, "bad value for `{component}`: {message}"),
+            Self::NotSaveable { entity, name, message } => {
+                match entity {
+                    Some(e) => write!(f, "`{name}` on entity {} can't be saved: {message}", e.to_bits())?,
+                    None => write!(f, "resource `{name}` can't be saved: {message}")?,
+                }
+                // serde_json's words for a map key that isn't text or a number.
+                if message.contains("key must be a string") {
+                    f.write_str(
+                        "; a map's keys have to be text or whole numbers: save the map as a list of pairs \
+                         (see \"What can't be saved\" in the guide's Saves and settings)",
+                    )?;
+                }
+                Ok(())
+            }
             Self::UnknownResource(name) => write!(
                 f,
                 "no reflected resource named `{name}`: register the type with `world.reflect_resource::<{name}>()` \
@@ -227,7 +251,7 @@ pub(crate) fn world_loads(world: &World) -> u64 {
 /// world.reflect::<ponko::d2::Transform>();
 /// world.spawn((ponko::d2::Transform::at(vec2(1.0, 2.0)),)); // the player
 /// world.spawn((ponko::d2::Transform::default(), NotSaved)); // scenery from a file
-/// assert_eq!(world.save()["entities"].as_array().unwrap().len(), 1);
+/// assert_eq!(world.save().unwrap()["entities"].as_array().unwrap().len(), 1);
 /// ```
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Component)]
 pub struct NotSaved;
@@ -791,15 +815,23 @@ pub trait WorldReflect {
     /// silently. Entities with [`NotSaved`] are left out (and not counted). Reflected resources ([`reflect_resource`](Self::reflect_resource))
     /// are saved under `"resources"`; others are not.
     ///
+    /// A save holds every reflected value or there is none: one that JSON
+    /// can't hold (a map whose keys aren't text or numbers) is an error.
+    ///
     /// ```
     /// # use ponko::prelude::*;
     /// let mut world = World::new();
     /// world.reflect::<ponko::d2::Transform>();
     /// world.spawn((ponko::d2::Transform::at(vec2(1.0, 2.0)),));
-    /// let save = world.save();
+    /// let save = world.save().unwrap();
     /// assert_eq!(save["entities"].as_array().unwrap().len(), 1);
     /// ```
-    fn save(&self) -> JsonValue;
+    ///
+    /// # Errors
+    ///
+    /// [`ReflectError::NotSaveable`] with the component, its entity and the
+    /// reason (or the resource) if a value can't be written as JSON.
+    fn save(&self) -> Result<JsonValue, ReflectError>;
 
     /// Replaces every entity with those in `save` (from [`save`](Self::save)),
     /// **with the same ids**, so components that refer to entities stay
@@ -815,7 +847,7 @@ pub trait WorldReflect {
     /// let mut world = World::new();
     /// world.reflect::<ponko::d2::Transform>();
     /// let e = world.spawn((ponko::d2::Transform::at(vec2(1.0, 2.0)),));
-    /// let save = world.save();
+    /// let save = world.save().unwrap();
     ///
     /// world.get_mut::<ponko::d2::Transform>(e).unwrap().position = vec2(9.0, 9.0);
     /// world.load(&save).unwrap();
@@ -1164,16 +1196,31 @@ fn bad_value(component: &str) -> impl FnOnce(String) -> ReflectError + '_ {
     }
 }
 
+/// The error for a value that can't be written: `entity`'s component, or a
+/// resource.
+fn not_saveable(entity: Option<Entity>, name: &str) -> impl FnOnce(String) -> ReflectError + '_ {
+    move |message| ReflectError::NotSaveable {
+        entity,
+        name: name.to_owned(),
+        message,
+    }
+}
+
 /// [`WorldReflect::save`] of `world`'s entities, with its reflected
 /// resources (`resources`, from [`resources_json`]) and game version given:
 /// a [`WorldCapture`] makes those at the capture, from the world it copied,
 /// and the entities later, from its copy.
+///
+/// # Errors
+///
+/// [`ReflectError::NotSaveable`] for a component that can't be written (of
+/// the first entity, by id, that has one, on any number of threads).
 pub(crate) fn save_of(
     world: &World,
     resources: serde_json::Map<String, Value>,
     game_version: Option<u32>,
     on: SaveOn,
-) -> JsonValue {
+) -> Result<JsonValue, ReflectError> {
     let reflected = world.reflected_components();
     let mut entities: Vec<Entity> = Vec::new();
     let mut not_saved: std::collections::BTreeMap<String, usize> = Default::default();
@@ -1198,19 +1245,26 @@ pub(crate) fn save_of(
     // Each entity's JSON on its own, in id order. The text is the same on
     // any number of threads.
     entities.sort_unstable_by_key(|e| e.to_bits());
+    // The first refusal by entity id, whichever thread meets it.
+    let refused: Mutex<Option<(u64, ReflectError)>> = Mutex::new(None);
     let one = |&e: &Entity| match world.entity_json(e) {
         Ok(Value::Object(components)) if !components.is_empty() => {
             Some(serde_json::json!({ "entity": e.to_bits(), "components": components }))
         }
-        _ => None,
+        Ok(_) => None,
+        Err(error) => {
+            let mut first = refused.lock().unwrap_or_else(PoisonError::into_inner);
+            if first.as_ref().is_none_or(|(id, _)| e.to_bits() < *id) {
+                *first = Some((e.to_bits(), error));
+            }
+            None
+        }
     };
-    if on == SaveOn::OwnThreads {
-        let entities = on_own_threads(&entities, one);
-        return assemble(entities, resources, not_saved, game_version);
-    }
     // On the frame pool, as parallel queries run, where the threads
     // allocate without waiting for each other (see `SAVE_SHARED`).
-    let entities: Vec<Value> = if crate::frame_pool::share(|| SAVE_SHARED) {
+    let entities: Vec<Value> = if on == SaveOn::OwnThreads {
+        on_own_threads(&entities, one)
+    } else if crate::frame_pool::share(|| SAVE_SHARED) {
         crate::frame_pool::run(|| {
             crate::profile_scope!("reflect/shared_save");
             entities.par_iter().filter_map(one).collect()
@@ -1219,16 +1273,9 @@ pub(crate) fn save_of(
         crate::profile_scope!("reflect/save");
         entities.iter().filter_map(one).collect()
     };
-    assemble(entities, resources, not_saved, game_version)
-}
-
-/// The save around its entities' JSON.
-fn assemble(
-    entities: Vec<Value>,
-    resources: serde_json::Map<String, Value>,
-    not_saved: std::collections::BTreeMap<String, usize>,
-    game_version: Option<u32>,
-) -> JsonValue {
+    if let Some((_, error)) = refused.into_inner().unwrap_or_else(PoisonError::into_inner) {
+        return Err(error);
+    }
     let mut save = serde_json::json!({
         "format": SAVE_FORMAT,
         "version": SAVE_VERSION,
@@ -1239,7 +1286,7 @@ fn assemble(
     if let Some(version) = game_version {
         save[migrate::GAME_VERSION] = version.into();
     }
-    save
+    Ok(save)
 }
 
 /// Where [`save_of`] turns entities into JSON.
@@ -1298,14 +1345,19 @@ fn on_own_threads(entities: &[Entity], one: impl Fn(&Entity) -> Option<Value> + 
 }
 
 /// `world`'s reflected resources as JSON, by name, as a save holds them.
-pub(crate) fn resources_json(world: &World) -> serde_json::Map<String, Value> {
+///
+/// # Errors
+///
+/// [`ReflectError::NotSaveable`] for the first that can't be written.
+pub(crate) fn resources_json(world: &World) -> Result<serde_json::Map<String, Value>, ReflectError> {
     let mut resources = serde_json::Map::new();
     for r in registry(world).map_or(&[][..], |r| &r.resources) {
-        if let Some(Ok(v)) = (r.get)(world) {
-            resources.insert(r.name.clone(), v);
+        if let Some(value) = (r.get)(world) {
+            let value = value.map_err(not_saveable(None, &r.name))?;
+            resources.insert(r.name.clone(), value);
         }
     }
-    resources
+    Ok(resources)
 }
 
 impl WorldReflect for World {
@@ -1414,7 +1466,7 @@ impl WorldReflect for World {
             return Err(ReflectError::NoSuchEntity(e));
         }
         match (c.get)(self, e) {
-            Some(v) => v.map_err(bad_value(name)),
+            Some(v) => v.map_err(not_saveable(Some(e), name)),
             None => Err(ReflectError::MissingComponent {
                 entity: e,
                 component: name.to_string(),
@@ -1429,7 +1481,7 @@ impl WorldReflect for World {
         }
         let value = match (c.get)(self, e) {
             Some(current) if value.is_object() => {
-                let mut current = current.map_err(bad_value(name))?;
+                let mut current = current.map_err(not_saveable(Some(e), name))?;
                 merge(&mut current, value);
                 current
             }
@@ -1453,7 +1505,7 @@ impl WorldReflect for World {
         let mut out = serde_json::Map::new();
         for c in registry(self).map_or(&[][..], |r| &r.list) {
             if let Some(v) = (c.get)(self, e) {
-                out.insert(c.name.clone(), v.map_err(bad_value(&c.name))?);
+                out.insert(c.name.clone(), v.map_err(not_saveable(Some(e), &c.name))?);
             }
         }
         Ok(Value::Object(out))
@@ -1525,7 +1577,7 @@ impl WorldReflect for World {
     fn resource_json(&self, name: &str) -> Result<JsonValue, ReflectError> {
         let r = find_resource(self, name)?;
         match (r.get)(self) {
-            Some(v) => v.map_err(bad_value(name)),
+            Some(v) => v.map_err(not_saveable(None, name)),
             None => Err(ReflectError::MissingResource(name.to_string())),
         }
     }
@@ -1534,7 +1586,7 @@ impl WorldReflect for World {
         let r = find_resource(self, name)?;
         let value = match (r.get)(self) {
             Some(current) if value.is_object() => {
-                let mut current = current.map_err(bad_value(name))?;
+                let mut current = current.map_err(not_saveable(None, name))?;
                 merge(&mut current, value);
                 current
             }
@@ -1605,10 +1657,10 @@ impl WorldReflect for World {
         Ok(())
     }
 
-    fn save(&self) -> JsonValue {
+    fn save(&self) -> Result<JsonValue, ReflectError> {
         save_of(
             self,
-            resources_json(self),
+            resources_json(self)?,
             migrate::game_version(self),
             SaveOn::FramePool,
         )
