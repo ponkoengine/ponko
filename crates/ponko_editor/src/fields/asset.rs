@@ -176,15 +176,9 @@ fn item(ui: &mut Ui, field: &mut Field, name: &str, kind: AssetKind, on: bool) -
 
 fn picture(ui: &Ui, field: &mut Field, name: &str, kind: AssetKind, at: Rect) {
     let t = theme(ui);
-    let file = field
-        .project
-        .map(|p| p.file(name))
-        .filter(|_| kind == AssetKind::Image && !name.is_empty());
-    if let Some(picture) = file.and_then(|file| field.thumbnails.get(ui.ctx(), name, file)) {
-        let fit = Rect::from_center_size(at.center(), picture.fit(at.size(), 100.0));
-        let whole = Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
-        ui.painter()
-            .image(picture.texture.id(), fit, whole, egui::Color32::WHITE);
+    let project = field.project.filter(|_| !name.is_empty());
+    if let Some(picture) = project.and_then(|project| field.thumbnails.get(ui.ctx(), project, name)) {
+        picture.paint(ui.painter(), at, t.text_dim);
     } else {
         ui.painter().text(
             at.center(),

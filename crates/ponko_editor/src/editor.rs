@@ -447,7 +447,10 @@ impl Editor {
             self.request(Request::OpenProject(folder));
         }
         if let Some(changes) = self.project.as_mut().and_then(Project::poll) {
-            self.assets_changed(&changes.written);
+            self.assets_changed(&changes.written, &changes.gone);
+        }
+        if let Some(project) = &self.project {
+            self.thumbnails.work(&self.ctx, self.gpu.as_ref(), project);
         }
         for event in self.runner.poll() {
             self.take(event);
@@ -464,9 +467,12 @@ impl Editor {
         }
     }
 
-    fn assets_changed(&mut self, written: &[String]) {
+    fn assets_changed(&mut self, written: &[String], gone: &[String]) {
+        let touched = [written, gone].concat();
+        if let Some(project) = self.project.as_ref().filter(|_| !touched.is_empty()) {
+            self.thumbnails.forget(&project.index.affected(&touched));
+        }
         for name in written {
-            self.thumbnails.forget(name);
             if let Some(level) = self.levels.iter_mut().find(|l| l.name == *name) {
                 level.look_at_file();
             }
@@ -477,7 +483,7 @@ impl Editor {
                 AssetKind::Image | AssetKind::Model | AssetKind::Other
             )
         };
-        if written.iter().any(drawn) {
+        if touched.iter().any(drawn) {
             for level in &mut self.levels {
                 level.redraw();
             }

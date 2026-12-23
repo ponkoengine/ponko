@@ -4193,6 +4193,7 @@ dependencies = [
  "eframe",
  "egui-wgpu",
  "egui_dock",
+ "fontdue",
  "glam 0.34.2",
  "image",
  "inventory",

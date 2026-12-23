@@ -1,0 +1,323 @@
+//! Draws pictures of models, prefabs, levels and tilemaps: the engine shows
+//! each on a stage of its own, one after the other, a step in every frame
+//! of the window.
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, channel};
+use std::time::Instant;
+
+use egui_wgpu::wgpu;
+use ponko::prelude::*;
+use serde_json::json;
+
+use crate::document::{Document, Entity};
+use crate::options::Options;
+use crate::project::AssetKind;
+use crate::stage::{Gpu, Look, Stage};
+use crate::view::{Camera, Kind};
+use crate::{expand, view};
+
+/// The most pictures one engine draws: it keeps the images and models it
+/// has loaded.
+const PER_STAGE: u32 = 40;
+/// Something that takes longer than this many seconds has no picture.
+const PATIENCE: f32 = 20.0;
+
+/// What to draw.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ask {
+    pub name: String,
+    pub kind: AssetKind,
+    /// Behind it.
+    pub background: Color,
+    /// In pixels.
+    pub side: u32,
+}
+
+enum Step {
+    /// Its files are loading.
+    Loading,
+    /// The camera is set; so many frames are still to be drawn.
+    Drawing(u32),
+    Copying(wgpu::Buffer, Receiver<bool>),
+}
+
+struct Job {
+    ask: Ask,
+    step: Step,
+    since: Instant,
+    camera: Camera,
+    /// A tilemap: what the engine made for it, and its size.
+    map: Option<(ponko::prelude::Entity, Vec2)>,
+}
+
+#[derive(Default)]
+pub struct Studio {
+    stage: Option<Stage>,
+    /// What is on the stage.
+    doc: Document,
+    drawn: u32,
+    job: Option<Job>,
+    waiting: Vec<Ask>,
+}
+
+/// What came out of an [`Ask`].
+pub type Shot = (Ask, Result<image::RgbaImage, String>);
+
+impl Studio {
+    /// Asks for a picture. The last one asked for is drawn first: it is
+    /// what someone looks at now.
+    pub fn ask(&mut self, ask: Ask) {
+        self.waiting.push(ask);
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.job.is_some() || !self.waiting.is_empty()
+    }
+
+    /// Forgets the files it has loaded: one of them has changed.
+    pub fn start_over(&mut self) {
+        self.stage = None;
+        self.waiting.extend(self.job.take().map(|job| job.ask));
+    }
+
+    /// Does the next bit of work; what is finished with it.
+    pub fn work(&mut self, gpu: &Gpu, assets: &Path) -> Option<Shot> {
+        if self.job.is_none() {
+            let ask = self.waiting.pop()?;
+            if self.drawn >= PER_STAGE {
+                self.stage = None;
+            }
+            if let Err(error) = self.begin(gpu, assets, &ask) {
+                self.clear();
+                return Some((ask, Err(error)));
+            }
+        }
+        let done = self.go_on(gpu)?;
+        let ask = self.job.take()?.ask;
+        self.drawn += 1;
+        self.clear();
+        Some((ask, done))
+    }
+
+    fn begin(&mut self, gpu: &Gpu, assets: &Path, ask: &Ask) -> Result<(), String> {
+        if self.stage.is_none() {
+            self.stage = Some(Stage::new(gpu, Some(assets))?);
+            self.drawn = 0;
+        }
+        let stage = self.stage.as_mut().ok_or("no stage")?;
+        let mut map = None;
+        let mut doc = Document::new();
+        match ask.kind {
+            AssetKind::Tilemap => {
+                let ctx = stage.engine();
+                let options = ponko::tilemap::LevelOptions::default();
+                let level = ctx.assets.load_level(&ask.name, &options).map_err(|e| e.to_string())?;
+                let root = ctx.spawn_level(&ask.name, Vec2::ZERO).map_err(|e| e.to_string())?;
+                map = Some((root, level.size.as_vec2() * level.cell_size));
+            }
+            AssetKind::Level | AssetKind::Prefab => {
+                let file = |name: &str| std::fs::read_to_string(inside(assets, name)?).ok();
+                let text = file(&ask.name).ok_or("it can't be read")?;
+                doc = expand::document(&text, &mut |name| file(name))?;
+            }
+            AssetKind::Image => {
+                let sprite = json!({ "Transform2D": {}, "Sprite": { "texture": ask.name } });
+                doc.edit("Show", |tx| tx.spawn(Entity::new(sprite), None));
+            }
+            _ => {
+                let model = json!({ "Transform3D": {}, "Model": { "mesh": ask.name } });
+                doc.edit("Show", |tx| tx.spawn(Entity::new(model), None));
+            }
+        }
+        let solid = doc.ids().iter().any(|&id| doc.component(id, "Transform3D").is_some());
+        self.doc = doc;
+        self.job = Some(Job {
+            ask: ask.clone(),
+            step: Step::Loading,
+            since: Instant::now(),
+            camera: Camera {
+                kind: if solid { Kind::Solid } else { Kind::Flat },
+                yaw: 0.66,
+                pitch: -0.42,
+                ..Camera::default()
+            },
+            map,
+        });
+        Ok(())
+    }
+
+    fn go_on(&mut self, gpu: &Gpu) -> Option<Result<image::RgbaImage, String>> {
+        let (Some(stage), Some(job)) = (&mut self.stage, &mut self.job) else {
+            return Some(Err("no stage".into()));
+        };
+        if job.since.elapsed().as_secs_f32() > PATIENCE {
+            return Some(Err("it takes too long to load".into()));
+        }
+        let side = job.ask.side;
+        if let Step::Copying(buffer, there) = &job.step {
+            let _ = gpu.device.poll(wgpu::PollType::Poll);
+            return match there.try_recv() {
+                Ok(true) => Some(read(buffer, side)),
+                Ok(false) => Some(Err("the graphics card didn't give the picture".into())),
+                Err(_) => None,
+            };
+        }
+        stage.sync(&mut self.doc, &std::collections::HashSet::new());
+        let look = Look {
+            background: job.ask.background,
+            options: Options {
+                grid: false,
+                ..Options::default()
+            },
+            line: Color::WHITE,
+            axes: [Color::WHITE; 3],
+        };
+        stage.draw(&job.camera, [side, side], 1.0, &look, Vec::new());
+        match &mut job.step {
+            Step::Loading if stage.progress().is_none() => {
+                let size = Vec2::splat(side as f32);
+                let seen = match job.map {
+                    Some((_, map)) => {
+                        fit_flat(&mut job.camera, Vec2::ZERO, map, size);
+                        true
+                    }
+                    None => fit(&mut job.camera, stage, &self.doc, size),
+                };
+                if !seen {
+                    return Some(Err("nothing in it can be seen".into()));
+                }
+                job.step = Step::Drawing(3);
+            }
+            Step::Drawing(0) => {
+                let Some(picture) = stage.picture_drawn() else {
+                    return Some(Err("nothing was drawn".into()));
+                };
+                let (buffer, there) = copy(gpu, picture, side);
+                job.step = Step::Copying(buffer, there);
+            }
+            Step::Drawing(left) => {
+                *left -= 1;
+                stage.go_on(0.0);
+            }
+            Step::Loading | Step::Copying(..) => {}
+        }
+        None
+    }
+
+    /// Takes everything off the stage.
+    fn clear(&mut self) {
+        let map = self.job.take().and_then(|job| job.map);
+        let Some(stage) = &mut self.stage else { return };
+        if let Some((root, _)) = map {
+            stage.engine().despawn_level(root);
+        }
+        let ids = self.doc.ids().to_vec();
+        self.doc.edit("Clear", |tx| tx.despawn(&ids));
+        stage.sync(&mut self.doc, &std::collections::HashSet::new());
+    }
+}
+
+/// The file of asset `name`, if that stays in the folder.
+pub fn inside(assets: &Path, name: &str) -> Option<PathBuf> {
+    let path = Path::new(name);
+    let plain = path
+        .components()
+        .all(|part| matches!(part, std::path::Component::Normal(_)));
+    plain.then(|| assets.join(path))
+}
+
+/// Points `camera` at everything in `doc` that is drawn; whether anything
+/// is.
+pub fn fit(camera: &mut Camera, stage: &Stage, doc: &Document, size: Vec2) -> bool {
+    let spots = || doc.ids().iter().filter_map(|&id| stage.spot(id));
+    if camera.kind == Kind::Flat {
+        let quads = spots().filter_map(|s| s.quad.as_ref()).map(|q| q.bounds());
+        let Some([min, max]) = quads.reduce(|[a, b], [c, d]| [a.min(c), b.max(d)]) else {
+            return false;
+        };
+        fit_flat(camera, min, max, size);
+        return true;
+    }
+    let bodies: Vec<_> = spots().filter_map(|s| s.body.as_ref()).collect();
+    // A ground much larger than all the rest doesn't count.
+    let mut reach: Vec<f32> = bodies.iter().map(|b| b.radius).collect();
+    reach.sort_by(f32::total_cmp);
+    let usual = reach.get(reach.len() / 2).copied().unwrap_or(1.0) * 12.0;
+    let corners: Vec<Vec3> = bodies
+        .iter()
+        .filter(|b| b.radius <= usual)
+        .flat_map(|b| b.shape.box_corners(&b.at))
+        .collect();
+    let Some(min) = corners.iter().copied().reduce(Vec3::min) else {
+        return false;
+    };
+    let max = corners.iter().copied().fold(min, Vec3::max);
+    camera.look_at((min + max) / 2.0);
+    let radius = (max - min).length().max(1e-3) / 2.0;
+    camera.distance = radius * 2.6;
+    camera.look_at((min + max) / 2.0);
+    // As near as all corners stay in the picture.
+    let half = view::half_view() * 0.92;
+    let (turn, pivot) = (camera.rotation().inverse(), camera.pivot());
+    let mut near = radius * 0.02;
+    for corner in &corners {
+        let at = turn * (*corner - pivot);
+        near = near.max(at.x.abs().max(at.y.abs()) / half + at.z);
+    }
+    camera.distance = near;
+    camera.look_at(pivot);
+    true
+}
+
+fn fit_flat(camera: &mut Camera, min: Vec2, max: Vec2, size: Vec2) {
+    let extent = (max - min).max(Vec2::splat(1e-3));
+    camera.zoom = (size * 0.92 / extent).min_element();
+    camera.center = (min + max) / 2.0;
+}
+
+/// Asks the graphics card for a picture; the receiver hears when it is
+/// there.
+fn copy(gpu: &Gpu, picture: &wgpu::Texture, side: u32) -> (wgpu::Buffer, Receiver<bool>) {
+    let row = (side * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+    let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("picture"),
+        size: u64::from(row) * u64::from(side),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    encoder.copy_texture_to_buffer(
+        picture.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(row),
+                rows_per_image: None,
+            },
+        },
+        wgpu::Extent3d {
+            width: side,
+            height: side,
+            depth_or_array_layers: 1,
+        },
+    );
+    gpu.queue.submit([encoder.finish()]);
+    let (send, there) = channel();
+    buffer.slice(..).map_async(wgpu::MapMode::Read, move |done| {
+        let _ = send.send(done.is_ok());
+    });
+    (buffer, there)
+}
+
+fn read(buffer: &wgpu::Buffer, side: u32) -> Result<image::RgbaImage, String> {
+    let row = (side * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+    let bytes = buffer.slice(..).get_mapped_range().map_err(|e| e.to_string())?;
+    Ok(image::RgbaImage::from_fn(side, side, |x, y| {
+        let at = (y * row + x * 4) as usize;
+        image::Rgba([bytes[at], bytes[at + 1], bytes[at + 2], 255])
+    }))
+}

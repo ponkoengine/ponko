@@ -18,7 +18,7 @@ homepage.workspace = true
 
 [dependencies]
 # Its public API only. `embed` draws levels into the editor's window.
-ponko = { path = "../..", version = "0.2.0", default-features = false, features = ["window", "embed", "3d", "physics", "physics3d", "image-jpeg", "image-webp"] }
+ponko = { path = "../..", version = "0.2.0", default-features = false, features = ["window", "embed", "3d", "physics", "physics3d", "audio", "image-jpeg", "image-webp"] }
 # The project templates of `ponko new`.
 ponko_cli = { path = "../ponko_cli", version = "0.2.0", default-features = false }
 eframe = { version = "0.37", default-features = false, features = ["accesskit", "default_fonts", "wayland", "x11", "wgpu_no_default_features"] }
@@ -32,4 +32,5 @@ inventory = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
+fontdue = "0.9.5"
 pollster = "1.0"

@@ -30,6 +30,7 @@ use crate::view::{Camera, Kind};
 pub struct Gpu {
     engine: embed::Gpu,
     pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
     pub renderer: Arc<egui::mutex::RwLock<egui_wgpu::Renderer>>,
 }
 
@@ -41,7 +42,8 @@ impl Gpu {
         renderer: Arc<egui::mutex::RwLock<egui_wgpu::Renderer>>,
     ) -> Self {
         Self {
-            engine: embed::Gpu::new(adapter, device.clone(), queue),
+            engine: embed::Gpu::new(adapter, device.clone(), queue.clone()),
+            queue,
             device,
             renderer,
         }
@@ -160,6 +162,8 @@ pub struct Stage {
     drawn: Option<Drawn>,
     /// Frames still to draw although nothing changes.
     frames: u32,
+    /// Seconds that pass with the next frame drawn; in a level, none.
+    passing: f32,
 }
 
 impl Stage {
@@ -198,6 +202,7 @@ impl Stage {
             texture: None,
             drawn: None,
             frames: 0,
+            passing: 0.0,
         })
     }
 
@@ -579,7 +584,7 @@ impl Stage {
             }
             self.lines(camera, look);
         }
-        self.game.frame(0.0);
+        self.game.frame(std::mem::take(&mut self.passing));
         let view = self.game.view()?;
         let mut renderer = self.gpu.renderer.write();
         let filter = wgpu::FilterMode::Linear;
@@ -636,6 +641,23 @@ impl Stage {
                 }
             }
         }
+    }
+
+    /// Lets time pass in the next frame, for clips that play.
+    pub fn go_on(&mut self, seconds: f32) {
+        self.passing = seconds;
+        self.frames = self.frames.max(1);
+    }
+
+    /// The engine behind it, for what no level holds. Asks for a new frame.
+    pub fn engine(&mut self) -> &mut Ctx {
+        self.frames = self.frames.max(2);
+        self.game.ctx()
+    }
+
+    /// The picture last drawn, to copy it.
+    pub fn picture_drawn(&self) -> Option<&wgpu::Texture> {
+        self.game.texture()
     }
 
     /// The engine's 3D camera as last drawn with, for rays and projections

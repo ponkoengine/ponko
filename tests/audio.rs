@@ -343,3 +343,19 @@ fn every_sound_that_ends_is_told_once_and_whether_it_was_cut_off() {
     assert!(matches!(of(faded)[..], [(_, true, 11..=15)]), "{told:?}");
     assert!(of(looping).is_empty(), "{told:?}");
 }
+
+#[cfg(feature = "audio")]
+#[test]
+fn a_sound_file_in_memory_plays_and_shows_its_samples() {
+    use ponko::audio::SoundSamples;
+    let bytes = wav(1000, &[0, i16::MAX, 0, i16::MIN]);
+    let samples = SoundSamples::decode(bytes.clone()).unwrap();
+    assert_eq!((samples.rate, samples.frames.len()), (1000, 4));
+    assert!(samples.frames[1][0] > 0.99 && samples.frames[3][1] < -0.99);
+    assert!(SoundSamples::decode(b"<html>".to_vec()).is_err());
+    in_tick(move |ctx| {
+        let sound = ctx.audio.load_sound_bytes(bytes.clone()).unwrap();
+        assert!((sound.seconds() - 0.004).abs() < 1e-6);
+        assert!(ctx.audio.load_sound_bytes(b"<html>".to_vec()).is_err());
+    });
+}
