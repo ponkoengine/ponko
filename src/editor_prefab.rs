@@ -1116,7 +1116,7 @@ mod tests {
     }
 
     #[test]
-    fn apply_refuses_an_instance_missing_parts_of_an_included_prefab() {
+    fn apply_leaves_out_a_deleted_part_of_an_included_prefab() {
         let mut files = TempAssets(Vec::new());
         let inner = TempAssets::name("missing-inner");
         let outer = TempAssets::name("missing-outer");
@@ -1126,11 +1126,11 @@ mod tests {
         let a = place(&mut ctx, &outer, vec2(0.0, 0.0));
         let wheel_a = ctx.world.get::<PrefabParts>(a).unwrap().0[1];
         ctx.world.despawn(wheel_a);
-        let before = ctx.assets.read_text(&outer).unwrap().1;
-        let err = ctx.edit(|ed, ctx| ed.apply_to_prefab(ctx, a)).unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::Unsupported);
-        assert!(err.to_string().contains("can't leave out parts"), "{err}");
-        assert_eq!(ctx.assets.read_text(&outer).unwrap().1, before, "nothing written");
+        ctx.edit(|ed, ctx| ed.apply_to_prefab(ctx, a)).unwrap();
+        let file: Value = serde_json::from_str(&ctx.assets.read_text(&outer).unwrap().1).unwrap();
+        assert_eq!(file["entities"][1]["parts"], json!({ "2": { "gone": true } }));
+        let b = place(&mut ctx, &outer, vec2(300.0, 0.0));
+        assert_eq!(ctx.world.get::<PrefabParts>(b).unwrap().0.len(), 1);
     }
 
     #[test]

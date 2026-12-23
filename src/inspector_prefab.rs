@@ -1,6 +1,5 @@
 //! The editor app's prefab panel: for a selected prefab instance, where it
-//! differs from its prefab, with Revert and Apply (see `editor_prefab.rs`);
-//! for an open prefab document, Apply to scenes.
+//! differs from its prefab, with Revert and Apply (see `editor_prefab.rs`).
 
 use egui::{Color32, RichText, Ui};
 use ponko_ecs::Entity;
