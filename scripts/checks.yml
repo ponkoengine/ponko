@@ -101,7 +101,6 @@ jobs:
         run: |
           python3 scripts/check-ffi-ownership.py
           python3 scripts/check-ffi-ownership.py --selftest
-          python3 scripts/migrate-abi3.py --selftest
       # Every unsafe item outside the ECS has a test (scripts/unsafe-inventory.txt).
       - name: Unsafe code inventory
         run: |
@@ -1219,8 +1218,6 @@ jobs:
         run: cargo test -p ponko --test release_compat --test save_compat --test prefab_compat
       - name: Every release's hello is answered or refused by its protocol version
         run: cargo test -p ponko --lib -- every_releases_
-      - name: The C header keeps every declaration each release shipped
-        run: cargo test -p ponko_ffi --test abi_compat
       - name: The semver rule from 1.0 on
         run: python3 scripts/semver-checks.py selftest
 

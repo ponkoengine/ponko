@@ -49,7 +49,7 @@ pub(crate) trait Versioned: Copy {
 }
 
 /// Added to the errors a struct without its header gives.
-const NO_HEADER: &str = ". A program built against C ABI 2 has to be rebuilt with this version's ponko.h";
+const NO_HEADER: &str = ", or rebuild the program if it was built with another version's ponko.h";
 
 /// The size and version a caller put in a descriptor's header, checked:
 /// returns how many bytes of it to read or write.
@@ -70,7 +70,7 @@ unsafe fn checked_len<T: Versioned>(ptr: *const T) -> Result<usize, Failure> {
     // float's most often.
     if version > u32::from(u16::MAX) {
         return Err(invalid_owned(format!(
-            "{}: its struct_size and version aren't set{NO_HEADER}",
+            "{}: its struct_size and version aren't set; set them to its sizeof and PONKO_..._VERSION from the header{NO_HEADER}",
             T::NAME
         )));
     }
