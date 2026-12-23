@@ -1603,6 +1603,7 @@ const FEATURE_COMPONENTS: [(&str, &[&str]); 4] = [
             "CharacterAnimator",
             "Decal3D",
             "HeldItem",
+            "HeldLayers",
             "LodFadeTime",
             "LodGroup",
             "LodHysteresis",
