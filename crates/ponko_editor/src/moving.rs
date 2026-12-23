@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use crate::asset_settings;
 use crate::files::copy_all;
 use crate::index::{COOK, code_files};
 use crate::project::{Asset, AssetKind, Project};
@@ -297,6 +298,8 @@ enum Op {
     Moved(PathBuf, PathBuf),
     /// The file, what it had, and what it has.
     Wrote(PathBuf, Vec<u8>, Vec<u8>),
+    /// The same of a file that wasn't there before or isn't now.
+    Put(PathBuf, Option<Vec<u8>>, Option<Vec<u8>>),
     /// It is in the trash, with a copy here to take it back.
     Trashed(PathBuf, Option<PathBuf>),
     /// It is back, from this copy.
@@ -374,6 +377,29 @@ impl Doing<'_> {
         Ok(())
     }
 
+    /// Has `file` hold `new`, or be gone.
+    fn put(&mut self, file: &Path, new: Option<Vec<u8>>) -> Result<(), String> {
+        let old = std::fs::read(file).ok();
+        if old == new {
+            return Ok(());
+        }
+        match (&old, &new) {
+            (_, Some(new)) => {
+                if let Some(folder) = file.parent() {
+                    self.folder(folder)?;
+                }
+                if file.metadata().is_ok_and(|about| about.permissions().readonly()) {
+                    return Err(format!("{} can't be written: it is locked", title(file)));
+                }
+                write_bytes(file, new)
+            }
+            (_, None) => std::fs::remove_file(file),
+        }
+        .map_err(|e| format!("{}: {e}", title(file)))?;
+        self.ops.push(Op::Put(file.to_path_buf(), old, new));
+        Ok(())
+    }
+
     fn trash(&mut self, file: &Path, kept: Option<PathBuf>) -> Result<(), String> {
         let kept = kept.filter(|k| k.exists()).or_else(|| keep(self.project, file));
         crate::trash::put_one(file).map_err(|why| format!("{}: {why}", title(file)))?;
@@ -401,6 +427,12 @@ impl Doing<'_> {
                 let changed = || format!("{} was changed since", title(&file));
                 let old = rewrite(&file, &now).ok_or_else(changed)?;
                 self.write(&file, now, old)
+            }
+            Op::Put(file, old, new) => {
+                if std::fs::read(&file).ok() != new {
+                    return Err(format!("{} was changed since", title(&file)));
+                }
+                self.put(&file, old)
             }
             Op::Trashed(file, kept) => {
                 let gone = || format!("{} can only be taken back from the trash itself", title(&file));
@@ -533,6 +565,19 @@ fn all_of(doing: &mut Doing, catalog: &Catalog, plan: &Plan, ticked: &BTreeSet<M
             texts.push((project.file(&to), old, new));
         }
     }
+    let said = if plan.what == What::Replace {
+        Vec::new()
+    } else {
+        let back = plan.renames.back();
+        asset_settings::follow(
+            project,
+            &|now| match plan.what {
+                What::Follow => (back.new_name(now).unwrap_or_else(|| now.to_string()), now.to_string()),
+                _ => (now.to_string(), after(now)),
+            },
+            &after,
+        )
+    };
     if plan.what == What::Move {
         for over in &plan.over {
             doing.trash(&project.file(over), None)?;
@@ -544,9 +589,32 @@ fn all_of(doing: &mut Doing, catalog: &Catalog, plan: &Plan, ticked: &BTreeSet<M
     for (file, old, new) in texts {
         doing.write(&file, old, new)?;
     }
+    for (file, new) in said {
+        doing.put(&project.file(&file), new)?;
+    }
     plan.gone
         .iter()
         .try_for_each(|name| doing.trash(&project.file(name), None))
+}
+
+/// Writes files as a step, each with what it has then, or takes it away.
+///
+/// # Errors
+/// Says what failed; then all are as they were.
+pub fn write(project: &Project, files: Vec<(String, Option<Vec<u8>>)>, label: String) -> Result<Step, String> {
+    let mut doing = Doing {
+        project,
+        ops: Vec::new(),
+    };
+    let mut files = files.into_iter();
+    let done = files.try_for_each(|(name, new)| doing.put(&project.file(&name), new));
+    Ok(Step {
+        label,
+        what: What::Move,
+        renames: Renames::default(),
+        ticked: BTreeSet::new(),
+        ops: doing.end(done)?,
+    })
 }
 
 /// Moves files to the trash as a step.

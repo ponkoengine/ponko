@@ -111,6 +111,12 @@ fn a_model_is_the_size_its_settings_say_with_its_clips_and_its_collider() {
         let (middle, _) = ctx.gfx.mesh_bounds(mesh).unwrap();
         near(middle, vec3(0.5, 1.0, -0.5));
 
+        // One object of the file, by its name.
+        let part = ctx.gfx.load_mesh("props/tower.glb#Tower");
+        near(ctx.gfx.mesh_bounds(part).unwrap().0, middle);
+        let none = ctx.gfx.try_load_mesh("props/tower.glb#Door").unwrap_err().to_string();
+        assert!(none.contains("it has: Tower"), "{none}");
+
         let skeleton = ctx.gfx.load_skeleton("props/tower.glb");
         let posed = ctx.gfx.try_load_posed_mesh_data("props/tower.glb", &skeleton).unwrap();
         let high = posed.positions.iter().copied().reduce(Vec3::max).unwrap();

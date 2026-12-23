@@ -109,6 +109,10 @@ impl Reader<'_> {
     /// the project's folder on before the renaming, that has to change.
     /// With no renames, everything that names a file.
     pub fn read(&self, path: &str, kind: AssetKind, bytes: &[u8]) -> Vec<Found> {
+        // Its entries go along by themselves.
+        if index::is_settings(path) {
+            return Vec::new();
+        }
         let glb = path.to_ascii_lowercase().ends_with(".glb");
         let Some(lang) = Lang::of(path).or(glb.then_some(Lang::Json)) else {
             return Vec::new();

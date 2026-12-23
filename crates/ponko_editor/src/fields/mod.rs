@@ -25,7 +25,7 @@ pub mod pick;
 mod plain;
 mod spread;
 pub mod sums;
-mod text;
+pub mod text;
 mod transform;
 mod vector;
 

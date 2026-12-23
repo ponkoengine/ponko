@@ -77,6 +77,7 @@ use crate::reflect::WorldReflect;
 
 pub(crate) mod group;
 pub(crate) mod pack;
+pub(crate) mod parts;
 mod shapes;
 pub(crate) mod sniff;
 
@@ -487,8 +488,12 @@ impl Sources {
                 return Ok(Lookup::Cached(origin, value));
             }
         }
-        if shapes::is(name)
-            && let origin = shape_origin(name)
+        let made = if shapes::is(name) {
+            Some(shape_origin(name))
+        } else {
+            parts::split(name).map(|_| part_origin(name))
+        };
+        if let Some(origin) = made
             && let Some(value) = cached(&origin)
         {
             return Ok(Lookup::Cached(origin, value));
@@ -534,6 +539,7 @@ impl Sources {
                 name: name.to_string(),
             }),
             None if shapes::is(name) => Some(shape_origin(name)),
+            None if let Some((file, _)) = parts::split(name) => self.locate(file).map(|_| part_origin(name)),
             None => find_file(name).ok().map(Origin::File).or_else(|| {
                 self.packs()
                     .iter()
@@ -631,6 +637,14 @@ fn shape_origin(name: &str) -> Origin {
     }
 }
 
+/// Where `name`, an object of a model, is said to come from.
+fn part_origin(name: &str) -> Origin {
+    Origin::Source {
+        source: parts::SOURCE.to_string(),
+        name: name.to_string(),
+    }
+}
+
 /// Finds asset `name`: in `sources` in order, then the default source,
 /// then `packs`; `ids` lists the added sources for the message.
 fn search<'a>(
@@ -639,6 +653,14 @@ fn search<'a>(
     packs: &[PackSource],
     ids: &dyn Fn() -> Vec<String>,
 ) -> Result<Found, crate::error::Error> {
+    if let Some((file, _)) = parts::split(name) {
+        // What is read of it is picked from the whole file.
+        let found = search(file, sources, packs, ids)?;
+        return Ok(Found {
+            origin: part_origin(name),
+            bytes: Some(found.into_bytes()?),
+        });
+    }
     for source in sources {
         match source.read(name) {
             Ok(bytes) => {

@@ -247,6 +247,11 @@ pub fn build(root: &Path, assets: &[Asset], code: &[Asset], before: &Index) -> I
     index
 }
 
+/// Whether `path` is an `import.json`, which says how files are used.
+pub fn is_settings(path: &str) -> bool {
+    path.rsplit('/').next() == Some(ponko::import::FILE)
+}
+
 /// What a text in a file means.
 #[derive(Debug, PartialEq)]
 pub enum Named {
@@ -520,6 +525,10 @@ fn read(path: &Path, file: &Asset) -> Facts {
         && let Err(error) = serde_json::from_slice::<IgnoredAny>(&text)
     {
         facts.broken = Some(format!("Its JSON is wrong: {error}"));
+    }
+    // What is said of a file is no use of it.
+    if is_settings(&file.name) {
+        return facts;
     }
     let mut seen: HashMap<String, usize> = HashMap::new();
     let gltf = is_gltf(&file.name);

@@ -68,7 +68,11 @@ impl Graphics {
         buffers: &[String],
         image_sources: &[Option<String>],
     ) {
-        let Origin::File(at) = file else { return };
+        // Of an object of a file, that file.
+        let whole = assets::parts::split(path).and_then(|(file, _)| self.asset_sources.locate(file));
+        let Origin::File(at) = whole.as_ref().unwrap_or(file) else {
+            return;
+        };
         if !self.watcher.on() {
             return;
         }
@@ -97,8 +101,12 @@ impl Graphics {
     /// Reads the materials of glTF file `path` again: an image it names
     /// changed. `false` if nothing of the file is left.
     fn reload_model_images(&mut self, path: &str) -> Result<bool, String> {
-        let at = assets::resolve(path)?;
-        let file = Origin::File(at.clone());
+        let at = assets::resolve(assets::parts::file(path))?;
+        let file = if assets::parts::split(path).is_some() {
+            self.asset_sources.locate(path).ok_or("it isn't there any more")?
+        } else {
+            Origin::File(at.clone())
+        };
         if !self.assets3d.file_materials.contains_key(&file) {
             return Ok(false);
         }
@@ -115,8 +123,12 @@ impl Graphics {
     /// cameras. `None` if the game freed its mesh. On an error nothing
     /// changed.
     fn reload_model(&mut self, path: &str) -> Result<Option<Reloaded>, String> {
-        let at = assets::resolve(path)?;
-        let file = Origin::File(at.clone());
+        let at = assets::resolve(assets::parts::file(path))?;
+        let file = if assets::parts::split(path).is_some() {
+            self.asset_sources.locate(path).ok_or("it isn't there any more")?
+        } else {
+            Origin::File(at.clone())
+        };
         let stand_in = self.stand_ins.meshes.get(path).filter(|m| self.is_live(**m));
         let Some(mesh) = self.assets3d.loaded.get(&file).or(stand_in).copied() else {
             return Ok(None);

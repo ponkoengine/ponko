@@ -21,15 +21,31 @@ use crate::rearrange;
 /// A file of settings as it was read, and what that belongs to.
 type Text = (Option<(u64, Option<SystemTime>)>, Option<Rc<str>>);
 
+/// A value that is being typed or dragged. It is written once that ends,
+/// also when what shows it goes away in the middle of it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Typing {
+    pub of: In,
+    pub names: Vec<String>,
+    pub path: Vec<String>,
+    pub value: Value,
+    pub label: String,
+    /// The frame it was last shown in.
+    pub frame: u64,
+}
+
 /// The files of settings that were read.
 #[derive(Default)]
-pub struct Texts(RefCell<HashMap<String, Text>>);
+pub struct Texts {
+    known: RefCell<HashMap<String, Text>>,
+    pub typing: RefCell<Option<Typing>>,
+}
 
 impl Texts {
     /// What is in settings file `name`; `None` if there is none.
     fn get(&self, project: &Project, name: &str) -> Option<Rc<str>> {
         let stamp = project.asset(name).map(|a| (a.size, a.changed));
-        let mut known = self.0.borrow_mut();
+        let mut known = self.known.borrow_mut();
         if let Some((of, text)) = known.get(name)
             && *of == stamp
         {
@@ -41,8 +57,15 @@ impl Texts {
         text
     }
 
-    pub fn forget(&self) {
-        self.0.borrow_mut().clear();
+    /// `said` with what is being typed for `name` right now.
+    pub fn with_typing(&self, of: In, name: &str, all: &mut Map<String, Value>) {
+        if let Some(typing) = &*self.typing.borrow()
+            && typing.of == of
+            && typing.names.iter().any(|n| n == name)
+        {
+            let path: Vec<&str> = typing.path.iter().map(String::as_str).collect();
+            put(all, &path, Some(typing.value.clone()));
+        }
     }
 }
 
@@ -93,8 +116,10 @@ pub fn at<'v>(map: &'v Map<String, Value>, path: &[&str]) -> Option<&'v Value> {
 
 /// Puts `value` there, or takes away what is there, with the objects that
 /// are empty then.
-fn put(map: &mut Map<String, Value>, path: &[&str], value: Option<Value>) {
-    let Some((first, rest)) = path.split_first() else { return };
+pub fn put(map: &mut Map<String, Value>, path: &[&str], value: Option<Value>) {
+    let Some((first, rest)) = path.split_first() else {
+        return;
+    };
     if rest.is_empty() {
         match value {
             Some(value) => drop(map.insert((*first).to_string(), value)),
@@ -157,6 +182,21 @@ fn packed(whole: &Value, name: &str) -> Map<String, Value> {
     }
 }
 
+/// Writes what was being typed once its box is gone, or `now`.
+pub fn settle(editor: &mut Editor, now: bool) {
+    let frame = editor.ctx.cumulative_frame_nr();
+    let mut typing = editor.asset_settings.typing.borrow_mut();
+    if !typing.as_ref().is_some_and(|t| now || t.frame + 2 < frame) {
+        return;
+    }
+    let Some(t) = typing.take() else { return };
+    drop(typing);
+    let path: Vec<&str> = t.path.iter().map(String::as_str).collect();
+    change(editor, t.of, &t.names, t.label, &|_| {
+        vec![(&path, Some(t.value.clone()))]
+    });
+}
+
 /// One value that is set, or taken away.
 pub type Set<'a> = (&'a [&'a str], Option<Value>);
 
@@ -200,29 +240,29 @@ impl Change<'_> {
             .as_object_mut()
             .ok_or_else(|| format!("what {file} says of {key} isn't an object"))
     }
+}
 
-    /// What is written.
-    fn texts(self) -> Vec<(String, Option<Vec<u8>>)> {
-        let texts = self.files.into_iter().map(|(file, mut whole)| {
-            let list = if file == index::COOK { "assets" } else { "files" };
-            let entries = whole.get_mut(list).and_then(Value::as_object_mut);
-            if let Some(entries) = entries {
-                entries.retain(|_, entry| entry.as_object().is_none_or(|e| !e.is_empty()));
-                for entry in entries.values_mut() {
-                    if let Some(word) = entry.get("rule").cloned() {
-                        *entry = word;
-                    }
+/// What is written into each file of settings; one that says nothing any
+/// more goes, if nothing else is in it.
+fn texts(files: BTreeMap<String, Value>) -> Vec<(String, Option<Vec<u8>>)> {
+    let texts = files.into_iter().map(|(file, mut whole)| {
+        let list = if file == index::COOK { "assets" } else { "files" };
+        let entries = whole.get_mut(list).and_then(Value::as_object_mut);
+        if let Some(entries) = entries {
+            entries.retain(|_, entry| entry.as_object().is_none_or(|e| !e.is_empty()));
+            for entry in entries.values_mut() {
+                if let Some(word) = entry.get("rule").cloned() {
+                    *entry = word;
                 }
             }
-            // One that says nothing any more goes, if nothing else is in it.
-            let empty = whole[list].as_object().is_some_and(Map::is_empty);
-            let ours = |key: &String| ["format", "version", list].contains(&key.as_str());
-            let gone = empty && whole.as_object().is_some_and(|w| w.keys().all(ours));
-            let text = (!gone).then(|| crate::json::write(&whole).into_bytes());
-            (file, text)
-        });
-        texts.collect()
-    }
+        }
+        let empty = whole[list].as_object().is_some_and(Map::is_empty);
+        let ours = |key: &String| ["format", "version", list].contains(&key.as_str());
+        let gone = empty && whole.as_object().is_some_and(|w| w.keys().all(ours));
+        let text = (!gone).then(|| crate::json::write(&whole).into_bytes());
+        (file, text)
+    });
+    texts.collect()
 }
 
 /// Changes what is said of `names`, as one step to undo. `sets` gives the
@@ -236,14 +276,25 @@ pub fn change<'a>(editor: &mut Editor, of: In, names: &[String], label: String, 
     let mut fill = || {
         for name in names {
             let (file, key) = of.place(name);
+            if of == In::Pack {
+                // One of its own counts alone: it begins with what the
+                // pattern said that counted so far.
+                let before = {
+                    change.entries(of, &file)?;
+                    packed(&change.files[&file], name)
+                };
+                *change.entry(of, &file, key)? = before;
+            }
             for (path, value) in sets(name) {
                 put(change.entry(of, &file, key)?, path, value);
             }
         }
-        Ok(())
+        Ok::<(), String>(())
     };
-    match fill() {
-        Ok(()) => write(editor, of, change, names, label),
+    let filled = fill();
+    let files = change.files;
+    match filled {
+        Ok(()) => write(editor, of, files, names, label),
         Err(why) => editor.toast(Weight::Error, format!("Nothing was changed. {why}")),
     }
 }
@@ -296,22 +347,24 @@ pub fn use_for_folder(editor: &mut Editor, names: &[String], not: &[&[&str]]) {
                 folder.trim_end_matches('/').to_string()
             });
         }
-        Ok(())
+        Ok::<(), String>(())
     };
-    match fill() {
+    let filled = fill();
+    let files = change.files;
+    match filled {
         Ok(()) => {
             let folders = told.into_iter().collect::<Vec<_>>().join(", ");
             let label = format!("Use for all in {folders}");
-            write(editor, In::Use, change, names, label.clone());
+            write(editor, In::Use, files, names, label.clone());
             editor.toast_with(Weight::Info, label, Some(("Undo", "files.undo")));
         }
         Err(why) => editor.toast(Weight::Error, format!("Nothing was changed. {why}")),
     }
 }
 
-fn write(editor: &mut Editor, of: In, change: Change, names: &[String], label: String) {
-    let project = change.project;
-    let texts = change.texts();
+fn write(editor: &mut Editor, of: In, files: BTreeMap<String, Value>, names: &[String], label: String) {
+    let Some(project) = &editor.project else { return };
+    let texts = texts(files);
     if of == In::Use {
         // What the engine would refuse isn't written.
         let after = |file: &str| match texts.iter().find(|(f, _)| f == file) {
@@ -331,11 +384,77 @@ fn write(editor: &mut Editor, of: In, change: Change, names: &[String], label: S
     rearrange::write_files(editor, texts, label);
 }
 
+/// What the files of settings have to say once files have other names, by
+/// the name each file of settings has then. `names` gives the old and the
+/// new name of a file that is in the project now.
+pub fn follow(
+    project: &Project,
+    names: &dyn Fn(&str) -> (String, String),
+    new_name: &dyn Fn(&str) -> String,
+) -> Vec<(String, Option<Vec<u8>>)> {
+    let folder = |file: &str| file[..file.rfind('/').map_or(0, |at| at + 1)].to_string();
+    let mut files: BTreeMap<String, Value> = BTreeMap::new();
+    let mut changed = BTreeSet::new();
+    let mut moved: Vec<(String, String, Value)> = Vec::new();
+    for asset in project.assets.iter().filter(|a| index::is_settings(&a.name)) {
+        let text = std::fs::read(project.file(&asset.name)).unwrap_or_default();
+        let Ok(mut whole) = serde_json::from_slice::<Value>(&text) else {
+            continue;
+        };
+        let (old, new) = names(&asset.name);
+        let (before, after) = (folder(&old), folder(&new));
+        if let Some(entries) = whole.get_mut("files").and_then(Value::as_object_mut) {
+            for (key, says) in std::mem::take(entries) {
+                // Of a pattern, the folder in front of the first star.
+                let whole = match key.split_once('*') {
+                    Some((start, _)) => start.rfind('/').map_or("", |at| &key[..at]),
+                    None => key.as_str(),
+                };
+                let is = format!("{before}{whole}");
+                let becomes = if whole.is_empty() { is.clone() } else { new_name(&is) };
+                let stays = !key.contains('/') && folder(&becomes) == after;
+                let key = match becomes.strip_prefix(&after) {
+                    _ if becomes == is => key,
+                    Some(rest) if stays || key.contains('/') => format!("{rest}{}", &key[whole.len()..]),
+                    _ if key.contains('*') => key,
+                    _ => {
+                        let title = becomes.rsplit('/').next().unwrap_or(&becomes).to_string();
+                        moved.push((format!("{}{}", folder(&becomes), import::FILE), title, says));
+                        changed.insert(new.clone());
+                        continue;
+                    }
+                };
+                if becomes != is {
+                    changed.insert(new.clone());
+                }
+                entries.insert(key, says);
+            }
+        }
+        files.insert(new, whole);
+    }
+    for (file, title, says) in moved {
+        let whole = files
+            .entry(file.clone())
+            .or_insert_with(|| json!({ "format": import::FORMAT, "version": import::VERSION, "files": {} }));
+        if let Some(entries) = whole.get_mut("files").and_then(Value::as_object_mut) {
+            entries.insert(title, says);
+            changed.insert(file);
+        }
+    }
+    files.retain(|name, _| changed.contains(name));
+    texts(files)
+}
+
 /// What `import.json` is about: the assets that change with it.
 pub fn assets_of<'p>(project: &'p Project, file: &str) -> impl Iterator<Item = &'p String> {
     let folder = Path::new(file).file_name().filter(|f| *f == import::FILE);
     let folder = folder.map(|_| file[..file.len() - import::FILE.len()].to_string());
-    let used = |kind| matches!(kind, AssetKind::Image | AssetKind::Model | AssetKind::Sound | AssetKind::Other);
+    let used = |kind| {
+        matches!(
+            kind,
+            AssetKind::Image | AssetKind::Model | AssetKind::Sound | AssetKind::Other
+        )
+    };
     let all = project.assets.iter().filter(move |a| !a.folder && used(a.kind));
     all.filter(move |a| folder.as_ref().is_some_and(|f| a.name.starts_with(f)))
         .map(|a| &a.name)
@@ -350,7 +469,10 @@ mod tests {
         let mut map = json!({ "mine": 1, "sheet": { "frame": [8, 8], "clips": { "run": { "frames": [1] } } } });
         let map = map.as_object_mut().unwrap();
         put(map, &["sheet", "clips", "run"], None);
-        assert_eq!(Value::Object(map.clone()), json!({ "mine": 1, "sheet": { "frame": [8, 8] } }));
+        assert_eq!(
+            Value::Object(map.clone()),
+            json!({ "mine": 1, "sheet": { "frame": [8, 8] } })
+        );
         put(map, &["sheet", "frame"], None);
         put(map, &["scale"], Some(json!(2)));
         assert_eq!(Value::Object(map.clone()), json!({ "mine": 1, "scale": 2 }));

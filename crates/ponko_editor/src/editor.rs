@@ -29,7 +29,7 @@ use crate::start::Start;
 use crate::theme::size;
 use crate::thumbnails::Thumbnails;
 use crate::view::Kind;
-use crate::{commands, recovery};
+use crate::{asset_settings, commands, recovery};
 
 /// Something to do once the current frame is drawn.
 pub enum Request {
@@ -106,6 +106,8 @@ pub struct Editor {
     pub import: Import,
     /// What was done with files, and is asked before it is.
     pub files: rearrange::Files,
+    /// The files that say how assets are used, as they were read.
+    pub asset_settings: asset_settings::Texts,
     /// What is dragged over a level's view.
     pub placer: Placer,
     /// The frame in which the Files panel last had the keys.
@@ -169,6 +171,7 @@ impl Editor {
             drawer: false,
             import: Import::default(),
             files: rearrange::Files::default(),
+            asset_settings: asset_settings::Texts::default(),
             placer: Placer::default(),
             keys_at: None,
             opens_programs: true,
@@ -385,6 +388,7 @@ impl Editor {
 
     /// Saves level `name`; whether that worked.
     pub fn save(&mut self, name: &str) -> bool {
+        asset_settings::settle(self, true);
         let Some(level) = self.levels.iter_mut().find(|l| l.name == name) else {
             return true;
         };
@@ -398,6 +402,7 @@ impl Editor {
     }
 
     pub fn save_all(&mut self) -> bool {
+        asset_settings::settle(self, true);
         let unsaved = self.levels.iter().filter(|l| l.doc.is_dirty());
         let names: Vec<String> = unsaved.map(|l| l.name.clone()).collect();
         self.save_each(&names)
@@ -422,6 +427,7 @@ impl Editor {
 
     /// Closes `what`, asking first if something in it is unsaved.
     pub fn leave(&mut self, what: Leaving) {
+        asset_settings::settle(self, true);
         if self.unsaved_in(&what).is_empty() {
             self.leave_now(&what);
         } else {
@@ -540,6 +546,7 @@ impl Editor {
             self.assets_changed(&changes.written, &changes.gone);
             rearrange::look(self);
         }
+        asset_settings::settle(self, false);
         if let Some(project) = &self.project {
             self.thumbnails.work(&self.ctx, self.gpu.as_ref(), project);
         }
@@ -561,7 +568,14 @@ impl Editor {
     }
 
     fn assets_changed(&mut self, written: &[String], gone: &[String]) {
-        let touched = [written, gone].concat();
+        let mut touched = [written, gone].concat();
+        if let Some(project) = &self.project {
+            // What is said of files changed: they look different.
+            let said = touched.iter().filter(|name| crate::index::is_settings(name));
+            let about = said.flat_map(|file| asset_settings::assets_of(project, file).cloned());
+            let about: Vec<String> = about.collect();
+            touched.extend(about);
+        }
         if let Some(project) = self.project.as_ref().filter(|_| !touched.is_empty()) {
             self.thumbnails.forget(&project.index.affected(&touched));
         }

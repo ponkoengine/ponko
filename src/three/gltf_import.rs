@@ -34,6 +34,79 @@ impl Up {
     }
 }
 
+/// Keeps only the object that `name` names, if it names one, with what is
+/// under it: turned and as large as it is in the file, at the middle.
+pub(super) fn pick(name: &str, document: &mut Value) -> Result<(), String> {
+    let Some((file, object)) = crate::assets::parts::split(name) else {
+        return Ok(());
+    };
+    let nodes = document["nodes"].as_array().map_or(&[][..], Vec::as_slice);
+    let Some(at) = nodes.iter().position(|node| node["name"] == object) else {
+        let names: Vec<&str> = objects(document).collect();
+        let more = if names.len() > 20 { ", ..." } else { "" };
+        let names = names[..names.len().min(20)].join(", ");
+        return Err(format!("{file} has no object \"{object}\"; it has: {names}{more}"));
+    };
+    let above = |of: usize| nodes.iter().position(|n| children(n).any(|child| child == of));
+    let mut matrix = Mat4::IDENTITY;
+    let mut next = Some(at);
+    // A file whose nodes go in circles is refused later.
+    for _ in 0..nodes.len() {
+        let Some(node) = next else { break };
+        matrix = matrix_of(&nodes[node]) * matrix;
+        next = above(node);
+    }
+    matrix.w_axis = Vec4::W;
+    // Clips would move it back to where it is in the file.
+    if let Some(document) = document.as_object_mut() {
+        document.remove("animations");
+        document.remove("skins");
+    }
+    for node in document["nodes"].as_array_mut().into_iter().flatten() {
+        if let Some(node) = node.as_object_mut() {
+            node.remove("skin");
+        }
+    }
+    if let Some(node) = document["nodes"][at].as_object_mut() {
+        for key in ["translation", "rotation", "scale"] {
+            node.remove(key);
+        }
+        node.insert("matrix".into(), json!(matrix.to_cols_array()));
+    }
+    document["scenes"] = json!([{ "nodes": [at] }]);
+    document["scene"] = json!(0);
+    Ok(())
+}
+
+fn children(node: &Value) -> impl Iterator<Item = usize> {
+    let list = node["children"].as_array().into_iter().flatten();
+    list.filter_map(|i| i.as_u64()).map(|i| i as usize)
+}
+
+/// The names of the nodes that show something.
+fn objects(document: &Value) -> impl Iterator<Item = &str> {
+    let nodes = document["nodes"].as_array().into_iter().flatten();
+    nodes
+        .filter(|n| !n["mesh"].is_null())
+        .filter_map(|n| n["name"].as_str())
+}
+
+fn numbers<const N: usize>(value: &Value, otherwise: [f32; N]) -> [f32; N] {
+    let read = value.as_array().filter(|a| a.len() == N);
+    read.map_or(otherwise, |a| {
+        std::array::from_fn(|i| a[i].as_f64().unwrap_or(0.0) as f32)
+    })
+}
+
+fn matrix_of(node: &Value) -> Mat4 {
+    if !node["matrix"].is_null() {
+        return Mat4::from_cols_array(&numbers(&node["matrix"], Mat4::IDENTITY.to_cols_array()));
+    }
+    let scale = Vec3::from(numbers(&node["scale"], [1.0; 3]));
+    let turn = Quat::from_array(numbers(&node["rotation"], [0.0, 0.0, 0.0, 1.0]));
+    Mat4::from_scale_rotation_translation(scale, turn, numbers(&node["translation"], [0.0; 3]).into())
+}
+
 impl ModelSettings {
     /// The size and the turn it is given.
     pub(super) fn placed(&self) -> Mat4 {

@@ -284,6 +284,8 @@ struct Said {
 /// The entries about asset `name`, what counts most last, given what `open`
 /// finds in each settings file.
 fn entries(name: &str, open: &mut dyn FnMut(&str) -> Result<Option<Rc<Folder>>, Error>) -> Result<Vec<Said>, Error> {
+    // What is said of a model is said of each object in it.
+    let name = crate::assets::parts::file(name);
     let mut rules = Vec::new();
     let mut own = Vec::new();
     for file in files_of(name) {

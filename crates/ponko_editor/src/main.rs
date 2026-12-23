@@ -4,6 +4,7 @@
 mod about;
 mod app;
 mod arrange;
+mod asset_settings;
 mod cargo;
 mod code;
 mod commands;

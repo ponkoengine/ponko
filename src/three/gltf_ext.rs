@@ -303,6 +303,7 @@ impl Start {
                  transforms aren't readable (a sparse accessor, or a type the extension doesn't allow)"
             ));
         }
+        super::gltf_import::pick(name, &mut json)?;
         warnings.append(&mut super::gltf_import::place(name, &mut json, &mut buffers, &settings));
         let pointers = pointer_channels(&json);
         drop_channels_without_nodes(&mut json);

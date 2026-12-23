@@ -7,6 +7,7 @@
 //! below.
 
 mod image;
+pub mod said;
 
 pub use self::image::squares;
 
