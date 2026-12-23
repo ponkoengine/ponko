@@ -989,11 +989,11 @@ impl Graphics {
         let mut data = loaded.data;
         if let Some(skin) = &loaded.skin {
             let there = skeleton.joints().len();
-            let slot = |(joint, bind): (&u16, &Mat4)| match usize::from(*joint) {
+            let slot = |(joint, bind): (&u16, &glam::Mat4)| match usize::from(*joint) {
                 joint if joint < there => skeleton.joint_matrix(joint) * *bind,
-                _ => Mat4::IDENTITY, // no such joint: as modelled
+                _ => glam::Mat4::IDENTITY, // no such joint: as modelled
             };
-            let slots: Vec<Mat4> = skin.slots.iter().zip(&skin.inverse_binds).map(slot).collect();
+            let slots: Vec<glam::Mat4> = skin.slots.iter().zip(&skin.inverse_binds).map(slot).collect();
             for (i, (joints, weights)) in data.joints.iter().zip(&data.weights).enumerate() {
                 let by = super::skin::blend(&slots, *joints, super::skin::normalized(*weights));
                 if let Some(at) = data.positions.get_mut(i) {

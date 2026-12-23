@@ -15,18 +15,6 @@ pub enum Shading {
     Wireframe,
 }
 
-impl Shading {
-    pub const ALL: [Self; 3] = [Self::Lit, Self::Unlit, Self::Wireframe];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Lit => "Lit",
-            Self::Unlit => "Unlit",
-            Self::Wireframe => "Wireframe",
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 #[expect(clippy::struct_excessive_bools, reason = "each is a switch in a menu")]

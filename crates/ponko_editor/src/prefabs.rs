@@ -58,12 +58,6 @@ impl Prefabs {
         }
         false
     }
-
-    /// The prefab `id` is a part of.
-    pub fn owner(&mut self, doc: &Document, id: Id) -> Option<Id> {
-        self.learn(doc);
-        self.owners.get(&id).copied()
-    }
 }
 
 #[cfg(test)]

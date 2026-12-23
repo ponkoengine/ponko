@@ -5,8 +5,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use eframe::egui::{
-    self, Align2, Color32, CursorIcon, Event, Key, MouseWheelUnit, PointerButton, Pos2, Rect, Response, RichText,
-    Sense, Shape, Stroke, StrokeKind, Ui,
+    self, Align2, Color32, CursorIcon, Event, Key, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Rect, Response, RichText,
+    Sense, Stroke, StrokeKind, Ui,
 };
 use ponko::prelude::*;
 
@@ -142,7 +142,7 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     };
     let around = around(level, &t);
     let mut icons = std::mem::take(&mut level.marks);
-    let mut parts = level.parts();
+    let mut parts = level.at_hand();
     let stage = parts.stage.as_deref_mut()?;
     let lines = if camera.kind == Kind::Solid {
         around.iter().map(|&(id, c)| (id, color(c))).collect()
@@ -334,21 +334,34 @@ fn steer(ui: &Ui, response: &Response, camera: &mut Camera, rect: Rect) -> bool 
         camera.zoom_by(pinch, pointer);
         return flying;
     }
-    let wheel: Vec<(MouseWheelUnit, egui::Vec2)> = ui.input(|i| {
+    // Whether two fingers did it, and how far.
+    let wheel: Vec<(bool, egui::Vec2)> = ui.input(|i| {
         let wheel = |event: &Event| match event {
-            Event::MouseWheel { unit, delta, .. } => Some((*unit, *delta)),
+            Event::MouseWheel {
+                unit, delta, source, ..
+            } => {
+                let points = *unit == MouseWheelUnit::Point;
+                Some(match source {
+                    // Smooth wheels count in points, about 20 a notch.
+                    MouseWheelSource::Wheel if points => (false, *delta / 20.0),
+                    _ => (points, *delta),
+                })
+            }
             _ => None,
         };
         i.events.iter().filter_map(wheel).collect()
     });
-    for (unit, by) in wheel {
-        match unit {
-            // While it flies, how fast.
-            _ if flying => camera.speed = (camera.speed * 1.12f32.powf(by.y.clamp(-3.0, 3.0))).clamp(0.05, 50.0),
-            // A mouse's wheel zooms; two fingers on a trackpad slide.
-            MouseWheelUnit::Line | MouseWheelUnit::Page => camera.zoom_by(1.12f32.powf(by.y), pointer),
-            MouseWheelUnit::Point if solid && !keys.shift => camera.orbit(vec2(by.x, by.y)),
-            MouseWheelUnit::Point => camera.pan(vec2(by.x, by.y), rect.height()),
+    for (fingers, by) in wheel {
+        if flying {
+            // How fast.
+            let notches = if fingers { by.y / 20.0 } else { by.y };
+            camera.speed = (camera.speed * 1.12f32.powf(notches.clamp(-3.0, 3.0))).clamp(0.05, 50.0);
+        } else if !fingers {
+            camera.zoom_by(1.12f32.powf(by.y), pointer);
+        } else if solid && !keys.shift {
+            camera.orbit(vec2(by.x, by.y));
+        } else {
+            camera.pan(vec2(by.x, by.y), rect.height());
         }
     }
     flying
@@ -481,7 +494,12 @@ fn outlines(view: &mut View, around: &[(Id, Color32)]) {
                 .iter()
                 .map(|at| view.on_screen(view.camera.to_view(*at, view.size())))
                 .collect();
-            painter.add(Shape::closed_line(points, Stroke::new(1.5, color)));
+            // One by one: where a line turns back on itself, a joined one
+            // would have a long thorn.
+            let line = Stroke::new(1.5, color);
+            for (i, &from) in points.iter().enumerate() {
+                painter.line_segment([from, points[(i + 1) % points.len()]], line);
+            }
         }
     }
 }
@@ -534,4 +552,173 @@ fn drop_file(view: &mut View, editor: &mut Editor) {
 /// Whether the stage has nothing left to load or draw.
 pub fn is_settled(stage: Option<&Stage>) -> bool {
     stage.is_none_or(|stage| !stage.is_busy())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use MouseWheelSource::{Trackpad, Wheel};
+    use eframe::egui::{Modifiers, RawInput, TouchPhase};
+
+    const MIDDLE: Pos2 = Pos2::new(400.0, 300.0);
+
+    /// A hand at an empty view of 800 by 600.
+    struct Hand {
+        ctx: egui::Context,
+        camera: Camera,
+        keys: Modifiers,
+        flying: bool,
+    }
+
+    impl Hand {
+        fn new(kind: Kind) -> Self {
+            let camera = Camera {
+                kind,
+                ..Camera::default()
+            };
+            let mut hand = Self {
+                ctx: egui::Context::default(),
+                camera,
+                keys: Modifiers::NONE,
+                flying: false,
+            };
+            hand.does([Event::PointerMoved(MIDDLE)]);
+            hand
+        }
+
+        /// What `events` made of the camera.
+        fn does(&mut self, events: impl IntoIterator<Item = Event>) -> Camera {
+            let whole = Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0));
+            let input = RawInput {
+                screen_rect: Some(whole),
+                events: events.into_iter().collect(),
+                ..Default::default()
+            };
+            let (camera, flying) = (&mut self.camera, &mut self.flying);
+            let _ = self.ctx.run_ui(input, |ui| {
+                let response = ui.interact(whole, egui::Id::new("view"), Sense::click_and_drag());
+                *flying = steer(ui, &response, camera, whole);
+            });
+            self.camera
+        }
+
+        fn holds(mut self, keys: Modifiers) -> Self {
+            self.keys = keys;
+            self.does([Event::ModifiersChanged(keys)]);
+            self
+        }
+
+        fn key(&mut self, key: Key) -> Camera {
+            let modifiers = self.keys;
+            self.does([Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            }])
+        }
+
+        fn presses(&mut self, button: PointerButton) {
+            let modifiers = self.keys;
+            self.does([Event::PointerButton {
+                pos: MIDDLE,
+                button,
+                pressed: true,
+                modifiers,
+            }]);
+        }
+
+        fn drags(&mut self, button: PointerButton) -> Camera {
+            self.presses(button);
+            self.does([Event::PointerMoved(MIDDLE + egui::vec2(40.0, 20.0))])
+        }
+
+        fn scrolls(&mut self, source: MouseWheelSource, by: f32) -> Camera {
+            let modifiers = self.keys;
+            self.does([Event::MouseWheel {
+                unit: MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, by),
+                phase: TouchPhase::Move,
+                source,
+                modifiers,
+            }])
+        }
+    }
+
+    #[test]
+    fn a_2d_view_moves_under_the_hand_and_zooms_at_the_pointer() {
+        let before = Hand::new(Kind::Flat).camera;
+        let moved = |now: Camera| now.center != before.center && now.zoom == before.zoom;
+        let hand = || Hand::new(Kind::Flat);
+        assert!(moved(hand().drags(PointerButton::Middle)));
+        let mut space = hand();
+        space.key(Key::Space);
+        assert!(moved(space.drags(PointerButton::Primary)), "with Space");
+        assert_eq!(hand().drags(PointerButton::Primary), before, "that is the tool's");
+        assert!(moved(hand().scrolls(Trackpad, 30.0)), "two fingers");
+        let off_centre = MIDDLE + egui::vec2(100.0, 0.0);
+        for zooms in [
+            Event::Zoom(1.5),
+            Event::MouseWheel {
+                unit: MouseWheelUnit::Line,
+                delta: egui::vec2(0.0, 2.0),
+                phase: TouchPhase::Move,
+                source: MouseWheelSource::Unknown,
+                modifiers: Modifiers::NONE,
+            },
+        ] {
+            let mut hand = hand();
+            hand.does([Event::PointerMoved(off_centre)]);
+            let now = hand.does([zooms]);
+            assert!(now.zoom > before.zoom);
+            let (at, size) = (vec2(500.0, 300.0), vec2(800.0, 600.0));
+            assert!((now.to_world(at, size) - before.to_world(at, size)).length() < 0.01);
+        }
+    }
+
+    #[test]
+    fn a_3d_view_looks_flies_orbits_slides_and_comes_closer() {
+        let before = Hand::new(Kind::Solid).camera;
+        let hand = || Hand::new(Kind::Solid);
+        let near = |a: Vec3, b: Vec3| (a - b).length() < 1e-3;
+        let turned = |now: Camera| now.yaw != before.yaw && now.pitch != before.pitch;
+        let orbits = |now: Camera| turned(now) && near(now.pivot(), before.pivot());
+        let slides = |now: Camera| !turned(now) && !near(now.position, before.position);
+        let looks = hand().drags(PointerButton::Secondary);
+        assert!(turned(looks) && near(looks.position, before.position));
+        assert!(orbits(hand().holds(Modifiers::ALT).drags(PointerButton::Primary)));
+        assert!(slides(hand().drags(PointerButton::Middle)));
+        assert!(orbits(hand().scrolls(Trackpad, 30.0)), "two fingers");
+        let mut shift = hand().holds(Modifiers::SHIFT);
+        assert!(slides(shift.scrolls(Trackpad, 30.0)), "with Shift");
+        assert!(hand().scrolls(Wheel, 40.0).distance < before.distance);
+        assert!(hand().does([Event::Zoom(1.5)]).distance < before.distance, "a pinch");
+        assert_eq!(hand().drags(PointerButton::Primary), before, "that is the tool's");
+    }
+
+    #[test]
+    fn with_the_right_button_the_keys_fly_and_the_wheel_sets_the_speed() {
+        let flown = |keys: Modifiers, key: Key| {
+            let mut hand = Hand::new(Kind::Solid).holds(keys);
+            hand.presses(PointerButton::Secondary);
+            let before = hand.camera;
+            let step = hand.key(key).position - before.position;
+            assert!(hand.flying);
+            (step, before)
+        };
+        let (ahead, camera) = flown(Modifiers::NONE, Key::W);
+        assert!(ahead.normalize().dot(camera.forward()) > 0.99);
+        assert!(flown(Modifiers::NONE, Key::S).0.dot(camera.forward()) < 0.0);
+        assert!(flown(Modifiers::NONE, Key::E).0.y > 0.0);
+        assert!(flown(Modifiers::NONE, Key::Q).0.y < 0.0);
+        let (right, left) = (flown(Modifiers::NONE, Key::D).0, flown(Modifiers::NONE, Key::A).0);
+        assert!(right.dot(camera.rotation() * Vec3::X) > 0.0 && right.dot(left) < 0.0);
+        assert!(flown(Modifiers::SHIFT, Key::W).0.length() > ahead.length() * 2.0);
+        let mut hand = Hand::new(Kind::Solid);
+        hand.presses(PointerButton::Secondary);
+        let before = hand.camera;
+        let now = hand.scrolls(Wheel, 40.0);
+        assert!(now.speed > before.speed && now.distance == before.distance);
+    }
 }

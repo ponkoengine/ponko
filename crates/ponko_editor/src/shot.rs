@@ -3,9 +3,12 @@
 //! and is drawn into a texture.
 //!
 //! Steps are separated by `;`: `select:Crab`, `run:edit.duplicate`,
-//! `type:grid`, `click:800,300`, `drag:10,10>200,90`, `move:800,300`,
+//! `type:grid`, `key:F`, `hold:shift alt` (and `hold:` for none),
+//! `click:800,300`, `double:800,300`, `right:800,300`, `move:800,300`,
+//! `drag:10,10>200,90` (or `press` and `release` to stay in the middle),
 //! `wait` (until everything is loaded), `sleep:1.5`, `until:playing`,
-//! `palette:words`, `new:my-game`, `theme:light`, `3d`, `2d`.
+//! `palette:words`, `new:my-game`, `theme:light`, `3d`, `2d`, `quit` (writes
+//! down what closing the window would, for the next picture).
 //!
 //! `bench:still` (or `pan`, `zoom`, `hover`, `drag:10,10>200,90`) says how
 //! long a frame takes, and `idle` whether a still window asks for frames.
@@ -58,6 +61,8 @@ struct Studio {
     frames: u32,
     events: Vec<Event>,
     pointer: Pos2,
+    /// Where the interface last heard it is.
+    pointed: Option<Pos2>,
     modifiers: Modifiers,
     /// How long the last frame took, drawing the level included.
     took: Duration,
@@ -92,6 +97,7 @@ pub fn take(options: &Options, project: Option<PathBuf>, open: Option<String>) -
         frames: 0,
         events: Vec::new(),
         pointer: Pos2::ZERO,
+        pointed: None,
         modifiers: Modifiers::NONE,
         took: Duration::ZERO,
         again: Duration::MAX,
@@ -128,6 +134,7 @@ impl Studio {
         let editor = &mut self.app.editor;
         match what {
             "wait" => {}
+            "quit" => self.app.remember(),
             "run" => editor.run(with),
             "open" => editor.request(Request::Open(with.to_string())),
             "panel" => {
@@ -179,22 +186,50 @@ impl Studio {
             }
             "type" => self.events.push(Event::Text(with.to_string())),
             "move" => self.pointer = point(with)?,
-            "click" => {
-                self.pointer = point(with)?;
-                self.frame(false)?;
-                self.button(true)?;
-                self.button(false)?;
-            }
-            "drag" => {
-                let (from, to) = with.split_once('>').ok_or("drag:1,2>3,4")?;
-                let (from, to) = (point(from)?, point(to)?);
-                self.pointer = from;
-                self.frame(false)?;
-                self.button(true)?;
-                for i in 1..=8 {
-                    self.pointer = from + (to - from) * (i as f32 / 8.0);
+            "key" => {
+                let key = egui::Key::from_name(with).ok_or_else(|| format!("no key {with}"))?;
+                for pressed in [true, false] {
+                    self.events.push(Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed,
+                        repeat: false,
+                        modifiers: self.modifiers,
+                    });
                     self.frame(false)?;
                 }
+            }
+            "hold" => {
+                let held = |name: &str| with.split(' ').any(|w| w == name);
+                self.modifiers = Modifiers {
+                    alt: held("alt"),
+                    shift: held("shift"),
+                    command: held("command"),
+                    ..Modifiers::NONE
+                };
+                self.events.push(Event::ModifiersChanged(self.modifiers));
+            }
+            "click" | "double" | "right" => {
+                self.pointer = point(with)?;
+                self.frame(false)?;
+                let button = if what == "right" {
+                    PointerButton::Secondary
+                } else {
+                    PointerButton::Primary
+                };
+                for _ in 0..if what == "double" { 2 } else { 1 } {
+                    self.press(button, true)?;
+                    self.press(button, false)?;
+                }
+            }
+            "press" => {
+                let (from, to) = with.split_once('>').ok_or("press:1,2>3,4")?;
+                self.pull(point(from)?, point(to)?)?;
+            }
+            "release" => self.button(false)?,
+            "drag" => {
+                let (from, to) = with.split_once('>').ok_or("drag:1,2>3,4")?;
+                self.pull(point(from)?, point(to)?)?;
                 self.button(false)?;
             }
             "sleep" => {
@@ -234,6 +269,11 @@ impl Studio {
                     asked += u32::from(self.again < Duration::from_secs(1));
                 }
                 println!("idle: {asked} of 60 still frames ask for another");
+                if asked > 0 {
+                    for cause in self.ctx.repaint_causes() {
+                        println!("  {cause}");
+                    }
+                }
             }
             _ => return Err(format!("no step is called {what}")),
         }
@@ -292,10 +332,26 @@ impl Studio {
         Ok(())
     }
 
+    /// Presses the left button at `from` and moves to `to`.
+    fn pull(&mut self, from: Pos2, to: Pos2) -> Result<(), String> {
+        self.pointer = from;
+        self.frame(false)?;
+        self.button(true)?;
+        for i in 1..=8 {
+            self.pointer = from + (to - from) * (i as f32 / 8.0);
+            self.frame(false)?;
+        }
+        Ok(())
+    }
+
     fn button(&mut self, pressed: bool) -> Result<(), String> {
+        self.press(PointerButton::Primary, pressed)
+    }
+
+    fn press(&mut self, button: PointerButton, pressed: bool) -> Result<(), String> {
         self.events.push(Event::PointerButton {
             pos: self.pointer,
-            button: PointerButton::Primary,
+            button,
             pressed,
             modifiers: self.modifiers,
         });
@@ -316,7 +372,14 @@ impl Studio {
                 std::thread::sleep(Duration::from_millis(5));
             }
             if Instant::now() > end {
-                return Err("something never stopped loading".into());
+                let mut what: Vec<String> = editor
+                    .levels()
+                    .filter_map(|l| Some(format!("{}: {}", l.name, l.stage_now()?.busy_with()?)))
+                    .collect();
+                if editor.thumbnails.is_busy() {
+                    what.push("pictures of files".into());
+                }
+                return Err(format!("still not done after a minute: {}", what.join("; ")));
             }
         }
         Ok(())
@@ -325,13 +388,16 @@ impl Studio {
     fn frame(&mut self, keep: bool) -> Result<Option<image::RgbaImage>, String> {
         self.frames += 1;
         let size = Vec2::new(self.size[0] as f32, self.size[1] as f32) / self.scale;
-        let mut events = vec![Event::PointerMoved(self.pointer)];
+        let mut events = Vec::new();
+        if self.pointed != Some(self.pointer) {
+            self.pointed = Some(self.pointer);
+            events.push(Event::PointerMoved(self.pointer));
+        }
         events.append(&mut self.events);
         let mut input = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
             time: Some(f64::from(self.frames) / 20.0),
             events,
-            modifiers: self.modifiers,
             focused: true,
             ..Default::default()
         };

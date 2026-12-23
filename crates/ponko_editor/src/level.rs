@@ -346,8 +346,13 @@ impl Level {
         Some(stage)
     }
 
-    /// The stage as it is, with the parts of the level tools work on.
-    pub fn parts(&mut self) -> Parts<'_> {
+    /// The stage as it is, beside the document and the selection.
+    pub fn parts(&mut self) -> (&mut Document, &mut Selection, Option<&mut Stage>) {
+        (&mut self.doc, &mut self.selection, self.stage.as_mut())
+    }
+
+    /// What a tool works on.
+    pub fn at_hand(&mut self) -> Parts<'_> {
         Parts {
             doc: &mut self.doc,
             selection: &mut self.selection,

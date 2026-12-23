@@ -13,6 +13,7 @@ use ponko::anim::Skeleton;
 use ponko::assets::{AssetGroup, AssetSource, GroupId, GroupState};
 use ponko::embed::{self, Embedded};
 use ponko::prelude::*;
+use ponko::render::Lighting;
 use ponko::debug::DebugView;
 use ponko::{d2, d3};
 use serde_json::{Value, json};
@@ -490,6 +491,19 @@ impl Stage {
         self.frames > 0 || self.reading > 0 || self.progress().is_some()
     }
 
+    /// What it is still busy with, in words for whoever waits in vain.
+    pub fn busy_with(&self) -> Option<String> {
+        let running = |l: &Loading| matches!(l, Loading::Running(_));
+        let mut what: Vec<String> = self.loading.iter().filter(|(_, l)| running(l)).map(|((_, n), _)| n.clone()).collect();
+        if self.reading > 0 {
+            what.push(format!("the outlines of {} images", self.reading));
+        }
+        if self.frames > 0 {
+            what.push("drawing it again and again".into());
+        }
+        (!what.is_empty()).then(|| what.join(", "))
+    }
+
     /// Draws the world through `camera` at `size` pixels, if anything
     /// changed since the last time, and returns the picture. In 3D, `around`
     /// are the entities to draw a line around.
@@ -511,6 +525,10 @@ impl Stage {
         if self.drawn.as_ref() != Some(&now) {
             self.frames = self.frames.max(1);
             self.drawn = Some(now);
+        }
+        if self.progress().is_some() {
+            // The engine takes in models piece by piece, in its frames.
+            self.frames = self.frames.max(1);
         }
         if self.frames == 0 {
             return self.texture;
@@ -705,7 +723,7 @@ pub struct Look {
 /// ten times that and so on from further away.
 pub fn grid_step(camera: &Camera, options: &Options) -> f32 {
     let (step, seen) = match camera.kind {
-        Kind::Flat => (options.step_2d, 9.0 / camera.zoom),
+        Kind::Flat => (options.step_2d, 7.0 / camera.zoom),
         Kind::Solid => (options.step_3d, camera.distance.max(0.1) / 24.0),
     };
     let step = step.max(1e-3);

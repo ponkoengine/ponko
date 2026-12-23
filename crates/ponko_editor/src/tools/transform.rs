@@ -125,6 +125,15 @@ impl Transform {
         let under = pick::wholes(view, under);
         let Some(&first) = under.first() else { return false };
         if !under.iter().any(|&id| view.selection.contains(id)) {
+            // A background fills the view: over it one draws a rectangle.
+            let quad = view.stage.spot(first).and_then(|s| s.quad.as_ref());
+            let large = quad.is_some_and(|quad| {
+                let [min, max] = quad.bounds();
+                ((max - min) * view.camera.zoom).cmpgt(view.size() * 0.6).any()
+            });
+            if large {
+                return false;
+            }
             view.selection.set([first]);
         }
         let (starts, at) = (starts_2d(view), view.world_2d(at));

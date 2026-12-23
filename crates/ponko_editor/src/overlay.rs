@@ -2,7 +2,7 @@
 //! shows, the axes, questions about the level, and where things are.
 
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, Frame, Key, Margin, Pos2, Rect, Response, RichText, Sense, Stroke, Ui,
+    self, Align2, Color32, CornerRadius, Frame, Margin, Pos2, Rect, Response, RichText, Sense, Stroke, Ui,
 };
 use ponko::prelude::*;
 
@@ -171,6 +171,7 @@ pub fn context_menu(ui: &mut Ui, editor: &mut Editor, name: &str) {
         return;
     }
     let t = theme(ui);
+    ui.set_max_width(260.0);
     ui.label(RichText::new("Under the pointer").size(size::SMALL).color(t.text_faint));
     for (id, icon, label) in listed.iter().take(24) {
         if widgets::menu_item(ui, icon, label, None, true).clicked() {

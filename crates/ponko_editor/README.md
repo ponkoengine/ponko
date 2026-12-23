@@ -36,7 +36,11 @@ The rest of this page is for people who work on it.
 | `editor.rs` | `Editor`, the state everything gets as `&mut Editor`, and `Request` |
 | `document.rs` | `Document`: a level as saved, `edit`, undo and redo |
 | `level.rs` | `Level`: a document with its file, selection, camera and stage |
-| `stage.rs` | `Stage`: draws a document with the engine, and knows shapes for picking |
+| `stage.rs` | `Stage`: draws a document with the engine, and keeps where everything is |
+| `places.rs`, `shapes.rs` | Where an entity is and what can be seen of it: a model's triangles, an image's pixels |
+| `level_view.rs`, `view.rs` | The view of a level and its camera |
+| `overlay.rs`, `marks.rs`, `options.rs` | What floats over the view; icons of lights and the like; what is shown |
+| `prefabs.rs` | Which entities a click takes as one |
 | `entities.rs` | Adding, deleting, copying, grouping; the presets of the Add menu |
 | `schema.rs` | `Catalog`: which components there are, their JSON Schemas and defaults |
 | `project.rs` | The open project, its assets, new projects from templates |
@@ -106,7 +110,10 @@ panel is first shown.
 **A view tool** (`tools/`): implement `Tool` and submit a `ToolDef` with an
 icon and a key. It gets a `View`: the pointer, the camera, the document and
 painters, for 2D and 3D alike. `pick.rs` says what is under a point. A tool
-that doesn't use a click passes it on to `Select`.
+that doesn't use a click passes it on to `Select`. While `is_busy` says it is
+in the middle of something, no letter runs a command, and Escape (or a second
+mouse button) calls `cancel`. Its options go into `bar`. Escape ends a tool
+that isn't `basic`.
 
 **A field widget** (`fields/`): submit a `FieldDef`. `fits` looks at the
 component, the path, the schema and the value; the highest `priority` wins.
@@ -170,7 +177,8 @@ PONKO_CONFIG_DIR=target/shots cargo run -p ponko_editor -- my-game \
   --do "select:Player; run:entity.frame; palette:dup"
 ```
 
-The steps are listed at the top of `shot.rs`. Look at it in both themes
+The steps are listed at the top of `shot.rs`; `bench:pan` says how long a
+frame takes, and `idle` whether a still window sleeps. Look at it in both themes
 (`theme:light`) and at 1280x800 before you call something done.
 
 What makes it look like one program: colours, spacing and type sizes come

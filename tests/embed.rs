@@ -89,3 +89,27 @@ fn only_a_step_ticks_the_simulation() {
     game.step(0.05, 3);
     assert_eq!(game.ctx().time.sim_tick(), 3);
 }
+
+#[test]
+fn debug_shapes_the_host_draws_between_two_frames_show_in_the_next_one_only() {
+    let Some((device, queue, gpu)) = gpu() else {
+        eprintln!("no GPU: skipped");
+        return;
+    };
+    let game = Game::new("Embedded", 1, 1).debug_draw(true);
+    let mut game = game.embed(&gpu, 64, 64).unwrap();
+    game.ctx().gfx.clear(Color::BLUE);
+    let camera = &game.ctx().scene3d.camera;
+    let (across, side) = (camera.position + camera.forward() * 5.0, camera.rotation * Vec3::X * 5.0);
+    game.ctx()
+        .debug
+        .line(across - side, across + side, Color::RED)
+        .width(9.0)
+        .on_top();
+    game.frame(0.0);
+    let [r, _, b, _] = middle(&game, &device, &queue);
+    assert!(r > 200 && b < 50, "the line: red {r}, blue {b}");
+    game.frame(0.0);
+    let [r, _, b, _] = middle(&game, &device, &queue);
+    assert!(b > 200 && r < 50, "only the background: red {r}, blue {b}");
+}

@@ -140,9 +140,7 @@ pub fn in_rect(view: &View, a: Vec2, b: Vec2, touching: bool) -> Vec<Id> {
                 let nearest = at.clamp(rect[0], rect[1]);
                 nearest.distance(at) > reach * 1.5 + 8.0
             });
-            let all = |points: &mut dyn Iterator<Item = Vec3>| {
-                points.all(|at| project(at).is_some_and(|at| inside(rect, at)))
-            };
+            let within = |at: Vec3| project(at).is_some_and(|at| inside(rect, at));
             let mut edge = false;
             if !far && touching {
                 body.shape.outline(&body.at, view.camera.eye(), |a, b| {
@@ -152,8 +150,8 @@ pub fn in_rect(view: &View, a: Vec2, b: Vec2, touching: bool) -> Vec<Id> {
                 });
             }
             !far && (edge
-                || all(&mut body.shape.box_corners(&body.at).into_iter())
-                || all(&mut body.shape.corners(&body.at)))
+                || body.shape.box_corners(&body.at).into_iter().all(within)
+                || body.shape.corners(&body.at).all(within))
         } else {
             false
         };
