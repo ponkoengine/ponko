@@ -12,6 +12,7 @@ use crate::error::{Error, ErrorKind};
 use crate::hierarchy::PrefabInstance;
 use crate::look::show::Show;
 use crate::look::{LevelLook, LookChange};
+use crate::stand_in::Missing;
 use crate::{ctx::Ctx, reflect::WorldReflect};
 use glam::Vec2;
 use ponko_ecs::{Component, Entity};
@@ -125,12 +126,16 @@ impl Ctx {
     ///
     /// [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound) if the file is
     /// missing or names a component or resource that isn't reflected,
-    /// [`Json`](crate::error::ErrorKind::Json) if it isn't a scene, the error of an
-    /// asset it names that can't be loaded (its kind and path), and
+    /// [`Json`](crate::error::ErrorKind::Json) if it isn't a scene, and
     /// [`Unsupported`](crate::error::ErrorKind::Unsupported) when a lockstep session
     /// runs and the load would change only this peer (see above). The world,
     /// commands, physics and every other service are unchanged then; assets
     /// the scene named that did load before the failure stay cached.
+    ///
+    /// An image, model or sound the scene names that can't be loaded is no
+    /// error: it is logged once, and pink squares, a pink cube or silence
+    /// stand in for it. The name is kept, so saving the scene loses nothing,
+    /// and the file takes its place when it appears (hot reload).
     pub fn load_scene(&mut self, path: &str) -> Result<(), crate::error::Error> {
         self.load_scene_with(path, LevelLook::fade(0.0))
     }
@@ -259,7 +264,7 @@ impl Ctx {
             .map_err(|e| crate::error::json_syntax(&text, &e).context(path).with_path(path))?;
         let level = self.expand_level(&scene).map_err(in_scene)?;
         let save = crate::reflect::migrate_save(&self.world, &level.world).map_err(|e| in_scene(e.into()))?;
-        self.load_scene_assets(&save).map_err(in_scene)?;
+        self.load_assets_named(&save, Missing::StandsIn).map_err(in_scene)?;
         let mut world = crate::reflect::scratch(&self.world);
         world
             .load(&save)
@@ -334,7 +339,7 @@ impl Ctx {
         crate::timers::before_world_load(&mut self.world, save);
         // Migrated first, so the assets are found under the current names.
         let save = crate::reflect::migrate_save(&self.world, save)?;
-        self.load_scene_assets(&save)?;
+        self.load_assets_named(&save, Missing::StandsIn)?;
         #[cfg(feature = "3d")]
         let terrain = crate::three::prepare_scene_terrain(self, &save)?;
         // Out of the way: a load changes only what the scene says of it.
@@ -426,8 +431,9 @@ impl Ctx {
     /// [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound) if the file (or one
     /// it includes) is missing or a component isn't reflected,
     /// [`Json`](crate::error::ErrorKind::Json) if it isn't a prefab, a component
-    /// doesn't fit, or prefabs include each other in a loop, and the error of
-    /// an asset it names that can't be loaded. A glTF file's errors are
+    /// doesn't fit, or prefabs include each other in a loop. An image, model or
+    /// sound it names that can't be loaded is logged and stood in for, as in
+    /// [`load_scene`](Self::load_scene). A glTF file's errors are
     /// `GltfRoot::spawn`'s, and
     /// [`Unsupported`](crate::error::ErrorKind::Unsupported) for a 2D `at`
     /// or without the `3d` feature. The error's path is `path`; nothing is
@@ -657,9 +663,9 @@ impl Ctx {
         let json: Value = serde_json::from_str(&text).map_err(|e| crate::error::json_syntax(&text, &e))?;
         let file = PrefabFile::parse(&json).map_err(|e| Error::new(ErrorKind::Json, e))?;
         for entry in &file.entries {
-            self.load_scene_assets(&Value::Object(entry.components.clone()))?;
+            self.load_assets_named(&Value::Object(entry.components.clone()), Missing::StandsIn)?;
             for part in &entry.parts {
-                self.load_scene_assets(&Value::Object(part.components.clone()))?;
+                self.load_assets_named(&Value::Object(part.components.clone()), Missing::StandsIn)?;
             }
         }
         Ok(std::rc::Rc::new(file))
@@ -912,7 +918,11 @@ impl crate::assets::Assets {
 impl Ctx {
     /// Loads the assets that fields registered with
     /// [`scene_asset_field`](crate::assets::Assets::scene_asset_field) name anywhere in `json`.
-    pub(crate) fn load_scene_asset_fields(&mut self, json: &Value) -> Result<(), crate::error::Error> {
+    pub(crate) fn load_scene_asset_fields(
+        &mut self,
+        json: &Value,
+        missing: Missing,
+    ) -> Result<(), crate::error::Error> {
         for i in 0..self.assets.scene_asset_fields.len() {
             let f = &self.assets.scene_asset_fields[i];
             let (component, field, load) = (f.component.clone(), f.field.clone(), f.load.clone());
@@ -921,7 +931,11 @@ impl Ctx {
             names.sort_unstable();
             names.dedup();
             for name in names {
-                load(self, &name).map_err(|e| e.context(format!("{component}.{field} \"{name}\"")))?;
+                let Err(e) = load(self, &name) else { continue };
+                let e = e.context(format!("{component}.{field} \"{name}\""));
+                if missing == Missing::Fails || !self.stand_in_for(&name, &e) {
+                    return Err(e);
+                }
             }
         }
         Ok(())
