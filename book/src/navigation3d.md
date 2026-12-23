@@ -128,10 +128,16 @@ your model origin is above its feet. Bake for the largest agent radius and heigh
 components with radius larger than the bake radius stop.
 
 `d3::NavObstacle` is a world-space obstacle component. The sim system gathers
-all obstacles each tick. Changed, moved or removed obstacles invalidate cached paths, as
-does replacing the mesh resource, changing a destination or teleporting an agent.
-Unreachable agents wait until one of these changes. An agent trapped inside a
-newly blocked polygon stops; it is not automatically pushed out.
+all obstacles each tick. An agent plans a new route when its destination
+changes, when it is teleported, when the mesh resource is replaced, and when an
+obstacle that was added, moved or removed can affect its route: a polygon on
+the route closed or was carved again, or one opened that could make the way
+shorter. The other agents walk on, so one moving obstacle doesn't make a whole
+level plan again. A replan keeps the agent's speed (a teleported agent starts
+from a standstill), so an agent can follow a target that moves every tick.
+Unreachable agents wait until their destination changes or something opens. An
+agent trapped inside a newly blocked polygon stops; it is not automatically
+pushed out.
 
 Dynamic obstacles **block entire overlapping polygons**, tested against the
 obstacle's real footprint grown by the agent radius, and vertically from the
@@ -144,7 +150,10 @@ For manual queries without the sim system, call `set_obstacles`; when registered
 the system owns the obstacle list and replaces it from ECS components.
 
 With avoidance disabled, no path queries or heap allocations occur in steady agent movement; replans build
-paths and sample their heights. Baking and obstacle scans are synchronous, so
+paths and sample their heights.
+With 200 agents crossing a 100 m level of 100 pillars while one obstacle moves
+every tick in a corner, the median tick took 0.012 ms, and 1.1 ms with
+avoidance (`cargo run -p ponko_bench -- nav3d/200`, Apple M4 Max). Baking and obstacle scans are synchronous, so
 schedule large bakes outside latency-sensitive ticks. Ordered source geometry,
 settings and updates are deterministic; the backend enables `libm` for consistent
 math. This does not establish cross-platform determinism for the rest of a game.
@@ -348,12 +357,13 @@ overlaps, narrow passages and opposing bottlenecks can cause penetration or
 stalling. Stopped agents can be displaced by overlap correction. Several agents
 sharing one destination settle in a region around it: nonzero discs cannot all
 arrive at one exact point. Give agents distinct reachable targets when precise
-arrival is required. Moving obstacles invalidate crowd corridors. Carving is available as described above;
+arrival is required. Carving is available as described above;
 there is no predictive obstacle velocity.
 
 Slots and corridors persist across ticks. Capacity grows in powers of two up to
-16383 agents; excess agents wait. Mesh or obstacle changes rebuild the crowd,
-and teleports recreate the affected slot. The backend currently allocates query
+16383 agents; excess agents wait. Obstacle changes make the same agents plan
+again as without avoidance, and those next to something that opened; a teleport
+recreates the agent's slot. The backend currently allocates query
 scratch during updates; avoid assuming allocation-free crowd simulation. The
 original follower retains its allocation-free steady path. Baking, full-route
 validation on a new target, and crowd updates are synchronous and headless.
