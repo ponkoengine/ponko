@@ -14,6 +14,7 @@
 //! | Each spawn reaches a client at most once (one that dies before any packet with it gets through never needs to), each despawn removes its replica | `spawns_and_despawns_reach_every_client_once` |
 //! | Changes travel as deltas against acknowledged baselines, much smaller than full states; an idle world sends headers only | `small_changes_travel_as_small_deltas`, `an_idle_world_sends_only_packet_headers` |
 //! | Bytes per client stay within the budget; higher priority entities are fresher | `the_budget_caps_bandwidth_and_sends_the_most_important_first` |
+//! | A client whose line carries less than the budget gets less, and what it sees stays under a second old; the others get theirs | `a_slow_client_sees_a_young_world_and_the_others_the_whole_of_it` |
 //! | Interest: only entities near a client's own reach it; ones that leave are despawned there | `interest_sends_nearby_entities_and_despawns_ones_that_leave` |
 //! | Owned entities are predicted exactly under loss and jitter (no corrections), and agree with the server | `owned_entities_predict_exactly_under_loss_and_jitter` |
 //! | What the server moves is simulated in the tick it arrives, drawn as a slide (or at once when it is far) and told as `Corrected` | `a_push_is_simulated_at_once_and_drawn_as_a_slide` |
@@ -67,8 +68,8 @@ use super::scripted::{Network, Shared, addr, port};
 use crate::error::ErrorKind;
 use crate::events::Events;
 use crate::net::{
-    Corrected, InterestConfig, InterestTier, MAX_RAW_EVENT_BYTES, MessageEvent, NetEvent, NetMessages, PeerId,
-    Quantize, RawEvent, RawField, RawType, Replica, Replicate, Replicated, Replication, ReplicationRole, ResendStats,
+    Corrected, InterestConfig, InterestTier, MAX_EVENT_BYTES, MessageEvent, NetEvent, NetMessages, PeerId, Quantize,
+    RawEvent, RawField, RawType, Replica, Replicate, Replicated, Replication, ReplicationRole, ResendStats,
 };
 
 pub(super) const HZ: f64 = 60.0;
@@ -612,6 +613,73 @@ fn interest_sends_nearby_entities_and_despawns_ones_that_leave() {
     s.run(30, |_, _| {});
     assert_converged(&mut s, |_, w, e| seen(w, e, 300.0));
     assert_eq!(s.sides[1].rep.client_stats().despawned, 5);
+    // It dies: only its body goes, until it is back somewhere else.
+    s.sides[0].world.despawn(viewer);
+    s.run(60, |_, _| {});
+    assert_converged(&mut s, |_, w, e| seen(w, e, 300.0));
+    assert_eq!(s.sides[1].rep.client_stats().despawned, 6);
+    let back = (Body { at: vec2(0.0, 0.0) }, Replicated::owned_by(peer));
+    s.sides[0].world.spawn(back);
+    s.run(30, |_, _| {});
+    assert_converged(&mut s, |_, w, e| seen(w, e, 0.0));
+}
+
+/// More packets than an acknowledgement's first word covers go out within one
+/// round trip: they are acknowledged all the same.
+#[test]
+fn a_big_budget_over_a_long_round_trip_still_sends_deltas() {
+    for budget in [256_000, 1_000_000] {
+        let mut s = Session::scripted(1, || declarations().budget(budget), |n| n.delay = 6);
+        for i in 0..1000 {
+            let at = vec2(i as f32, 0.0);
+            s.sides[0].world.spawn((Pos { at }, Replicated::new()));
+        }
+        s.join(200);
+        let walk = |i: usize, side: &mut Side| {
+            if i == 0 {
+                side.world.query::<&mut Pos>().for_each(|p| p.at.y += 0.25);
+            }
+        };
+        s.run(120, walk);
+        let peer = s.me(1);
+        let before = s.sides[0].rep.peer_stats(peer).unwrap();
+        s.run(180, walk);
+        let after = s.sides[0].rep.peer_stats(peer).unwrap();
+        let sent = after.packets_sent - before.packets_sent;
+        let acked = after.packets_acked - before.packets_acked;
+        assert!(acked * 100 >= sent * 95, "{budget}: {acked} of {sent}");
+        let deltas = after.deltas_sent - before.deltas_sent;
+        let full = after.creates_sent + after.fulls_sent - before.creates_sent - before.fulls_sent;
+        assert!(deltas > 10_000 && full == 0, "{budget}: {deltas} deltas, {full} full");
+        assert_eq!(after.acks_too_late, 0);
+    }
+}
+
+#[test]
+fn a_despawn_that_overtakes_the_spawn_leaves_no_ghost() {
+    let mut overtaken = 0;
+    // Ticks alive, and the most a packet comes late.
+    for (life, jitter) in [(4, 5), (4, 7), (8, 12), (15, 18)] {
+        for seed in 0..20 {
+            let mut s = Session::scripted(1, declarations, |n| {
+                n.delay = 3;
+                n.jitter = jitter;
+                n.submitted = seed * 1000;
+            });
+            s.join(200);
+            let spawned: Vec<Entity> = (0..20)
+                .map(|_| s.sides[0].world.spawn((Hp(1), Replicated::new())))
+                .collect();
+            s.run(life, |_, _| {});
+            for e in spawned {
+                s.sides[0].world.despawn(e);
+            }
+            s.run(120, |_, _| {});
+            assert_converged(&mut s, |_, _, _| true);
+            overtaken += u64::from(s.sides[1].rep.client_stats().spawned < 20);
+        }
+    }
+    assert!(overtaken > 0, "no despawn overtook its spawn");
 }
 
 #[test]
@@ -1831,16 +1899,64 @@ fn raw_and_typed_events_keep_one_order() {
     assert_eq!(order, (0..20).collect::<Vec<_>>());
 }
 
+/// Both ways: events too large for one message, more bytes than the lane
+/// holds, and thousands in one tick.
+#[test]
+fn every_event_arrives_in_order_however_large_and_many() {
+    #[derive(Serialize, Deserialize, Clone, PartialEq)]
+    struct Map(u32, String);
+    // The loopback delivers the newest datagram first.
+    let mut s = Session::over(NetMessages::loopback(2), || declarations().event::<Map>(), false);
+    s.join(400);
+    let sizes = [1_100_000, 5_000_000].into_iter().chain([900_000; 4]);
+    let maps: Vec<Map> = sizes.enumerate().map(|(i, n)| Map(i as u32, "x".repeat(n))).collect();
+    let mut heard = [Vec::new(), Vec::new()];
+    let mut shouts = [Vec::new(), Vec::new()];
+    let mut sent = false;
+    s.run(400, |i, side| {
+        if i < 2 && !(i == 0 && sent) && (i == 0 || !sent) {
+            for map in &maps {
+                match i {
+                    0 => side.rep.to_clients(map),
+                    _ => side.rep.to_server(map),
+                }
+            }
+            for n in 0..5000 {
+                match i {
+                    0 => side.rep.to_clients(&Shout(n)),
+                    _ => side.rep.to_server(&Shout(n)),
+                }
+            }
+            sent |= i == 1;
+        }
+        let maps = side.events.read::<NetEvent<Map>>().iter();
+        heard[i].extend(maps.map(|e| (e.event.0, e.event.1.len())));
+        shouts[i].extend(side.events.read::<NetEvent<Shout>>().iter().map(|e| e.event.0));
+    });
+    for side in 0..2 {
+        let want: Vec<_> = maps.iter().map(|m| (m.0, m.1.len())).collect();
+        assert_eq!(heard[side], want, "side {side}");
+        assert_eq!(shouts[side], (0..5000).collect::<Vec<_>>(), "side {side}");
+    }
+}
+
+#[test]
+#[should_panic(expected = "send it in parts")]
+fn an_event_larger_than_the_limit_is_refused() {
+    let mut r = Replication::new().event::<String>();
+    r.to_server(&"x".repeat(MAX_EVENT_BYTES));
+}
+
 #[test]
 fn raw_events_that_cannot_go_are_refused() {
-    let mut s = Session::scripted(1, || declarations().raw_event("blob"), |_| {});
+    let mut s = Session::over(NetMessages::loopback(2), || declarations().raw_event("blob"), false);
     s.join(400);
     let errors = {
         let client = &mut s.sides[1].rep;
         [
             client.to_server_raw("nope", b"x").unwrap_err().kind(),
             client
-                .to_server_raw("blob", &vec![0; MAX_RAW_EVENT_BYTES + 1])
+                .to_server_raw("blob", &vec![0; MAX_EVENT_BYTES + 1])
                 .unwrap_err()
                 .kind(),
             client.to_client_raw(PeerId::HOST, "nope", b"x").unwrap_err().kind(),
@@ -1848,14 +1964,11 @@ fn raw_events_that_cannot_go_are_refused() {
     };
     assert_eq!(errors, [ErrorKind::NotFound, ErrorKind::Limit, ErrorKind::NotFound]);
     assert!(
-        s.sides[1]
-            .rep
-            .to_server_raw("blob", &vec![7; MAX_RAW_EVENT_BYTES])
-            .is_ok(),
+        s.sides[1].rep.to_server_raw("blob", &vec![7; MAX_EVENT_BYTES]).is_ok(),
         "the longest one goes"
     );
     let mut heard = 0;
-    s.run(60, |i, side| {
+    s.run(200, |i, side| {
         if i == 0 {
             heard += side.events.read::<NetEvent<RawEvent>>().len();
         }
@@ -2145,4 +2258,54 @@ fn a_client_whose_rate_the_server_does_not_take_is_refused_with_both_rates() {
     assert!(error.contains("60 ticks") && error.contains("1 to 20"), "{error}");
     let error = refused(20.0, 60.0, || declarations().max_client_hz(30.0));
     assert!(error.contains("60 ticks") && error.contains("1 to 30"), "{error}");
+}
+
+/// A tick a second, sent to everyone: how old the world of a client is.
+#[derive(Component, Replicate, Clone, Copy, Default, PartialEq, Debug)]
+struct Now(u32);
+
+#[test]
+fn a_slow_client_sees_a_young_world_and_the_others_the_whole_of_it() {
+    // 300 things move all the time: 64 KB/s for everyone, but the line to
+    // client 1 carries 30, and keeps the rest in a queue.
+    let mut s = Session::scripted(
+        2,
+        || declarations().component::<Now>(),
+        |n| {
+            n.delay = 1;
+            n.narrow.insert(addr(1), (30_000.0 / HZ, 0.0));
+        },
+    );
+    s.join(200);
+    for i in 0..300 {
+        s.sides[0].world.spawn((
+            Pos {
+                at: vec2(i as f32, 0.0),
+            },
+            Replicated::new(),
+        ));
+    }
+    s.sides[0]
+        .world
+        .spawn((Now(0), Replicated::new().with_priority(1000.0)));
+    let (slow, fast) = (s.me(1), s.me(2));
+    let mut oldest = [0; 3];
+    for tick in 0..60 * 35u32 {
+        s.step(|side, game| {
+            if side == 0 {
+                game.world.query::<&mut Pos>().for_each(|p| p.at += vec2(0.37, 0.11));
+                game.world.query::<&mut Now>().for_each(|n| n.0 = tick);
+            } else if tick > 120 {
+                let mut age = tick;
+                game.world.query::<&Now>().for_each(|n| age = tick - n.0);
+                oldest[side] = oldest[side].max(age);
+            }
+        });
+    }
+    assert!(oldest[1] < 60, "client 1 sees the world {} ticks late", oldest[1]);
+    assert!(oldest[2] < 15, "client 2 sees the world {} ticks late", oldest[2]);
+    let server = &s.sides[0].rep;
+    let rate = |peer| server.peer_stats(peer).unwrap().rate;
+    assert!((8_000..50_000).contains(&rate(slow)), "{}", rate(slow));
+    assert_eq!(rate(fast), crate::net::DEFAULT_BUDGET);
 }

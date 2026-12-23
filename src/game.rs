@@ -430,6 +430,10 @@ pub struct Game {
     width: u32,
     height: u32,
     fixed_hz: u32,
+    /// What [`say_what_nothing_moves`](Self::say_what_nothing_moves) said:
+    /// attachments, navigation agents.
+    #[cfg(debug_assertions)]
+    said_unmoved: (bool, bool),
     max_sim_time: Duration,
     /// `fixed_hz` was called: `physics3d` keeps that rate.
     fixed_hz_set: bool,
@@ -484,14 +488,9 @@ pub struct Game {
     /// From `headless_frames`: headless runs also run frames and the UI.
     headless_frames: bool,
     headless_frame_duration: Option<Duration>,
-    /// From `bench_offscreen`: headless frames are drawn offscreen.
-    #[cfg(all(
-        feature = "bench-internals",
-        feature = "window",
-        feature = "3d",
-        not(target_arch = "wasm32")
-    ))]
-    bench_offscreen: bool,
+    /// From `draw_offscreen`: headless frames are drawn, without a window.
+    #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+    draw_offscreen: bool,
     #[cfg(all(feature = "bench-internals", not(target_arch = "wasm32")))]
     bench_after_frame: Option<BenchAfterFrame>,
     /// From `parallel_systems`: batches of view systems may use other threads.
@@ -878,7 +877,12 @@ fn forget_seen_removals<'a>(ctx: &mut Ctx, systems: impl Iterator<Item = &'a Sys
     let renderer = ctx.gfx.frame3d.changes_seen(&ctx.world);
     #[cfg(not(feature = "3d"))]
     let renderer: Option<ponko_ecs::Tick> = None;
-    if let Some(oldest) = systems.into_iter().chain(replication).min() {
+    // And the 3D physics step, whose own run ends after it has read them.
+    #[cfg(feature = "physics3d")]
+    let physics = ctx.physics3d.changes_seen();
+    #[cfg(not(feature = "physics3d"))]
+    let physics: Option<ponko_ecs::Tick> = None;
+    if let Some(oldest) = systems.into_iter().chain(replication).chain(physics).min() {
         ctx.world
             .forget_removed(renderer.map_or(oldest, |seen| seen.min(oldest)));
     }
@@ -1111,6 +1115,8 @@ impl Game {
             width,
             height,
             fixed_hz: DEFAULT_FIXED_HZ,
+            #[cfg(debug_assertions)]
+            said_unmoved: (false, false),
             max_sim_time: crate::time::MAX_SIM_TIME_PER_FRAME,
             fixed_hz_set: false,
             seed: crate::random::DEFAULT_SEED,
@@ -1151,13 +1157,8 @@ impl Game {
             input_injection: false,
             headless_frames: false,
             headless_frame_duration: None,
-            #[cfg(all(
-                feature = "bench-internals",
-                feature = "window",
-                feature = "3d",
-                not(target_arch = "wasm32")
-            ))]
-            bench_offscreen: false,
+            #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+            draw_offscreen: false,
             #[cfg(all(feature = "bench-internals", not(target_arch = "wasm32")))]
             bench_after_frame: None,
             parallel: false,
@@ -2629,24 +2630,36 @@ impl Game {
         self
     }
 
-    /// Benchmarks: a headless run that runs whole frames
-    /// ([`headless_frames`](Self::headless_frames)) and draws each one with
-    /// the window's renderer into an offscreen target of the game's size
-    /// (4x multisampling, no present), waiting for the GPU before the next
-    /// frame. The cross-engine benchmarks in `bench/compare` measure games
-    /// this way. Without a GPU the run fails (`run_headless` panics with the
-    /// reason, `try_run_headless` returns it). Unstable
-    /// (`bench-internals`).
-    #[doc(hidden)]
-    #[cfg(all(
-        feature = "bench-internals",
-        feature = "window",
-        feature = "3d",
-        not(target_arch = "wasm32")
-    ))]
-    pub fn bench_offscreen(mut self) -> Self {
-        self.headless_frames = true;
-        self.bench_offscreen = true;
+    /// A headless run that also draws: whole frames
+    /// ([`headless_frames`](Self::headless_frames)) go through the window's
+    /// renderer into a picture of the game's size that is never shown, so
+    /// [`Graphics::save_screenshot`](crate::Graphics::save_screenshot) and the
+    /// tools' `screenshot` work without a window. Each frame waits for the
+    /// GPU. Without a GPU the run fails: `run_headless` panics with the
+    /// reason, `try_run_headless` returns it.
+    ///
+    /// The environment variable `PONKO_OFFSCREEN=1` does the same to any game
+    /// without a change to its code: headless runs draw, and
+    /// [`run`](Self::run) opens no window and goes on until the game quits, or
+    /// for the ticks in `PONKO_SMOKE`.
+    ///
+    /// ```no_run
+    /// use ponko::prelude::*;
+    ///
+    /// // A picture of the game after two seconds, in a test or a script.
+    /// Game::new("Yard", 1280, 720)
+    ///     .draw_offscreen(true)
+    ///     .sim_system(|ctx: &mut Ctx| {
+    ///         if ctx.time.sim_tick() == 120 {
+    ///             ctx.gfx.save_screenshot("yard.png");
+    ///         }
+    ///     })
+    ///     .run_headless(121);
+    /// ```
+    #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+    pub fn draw_offscreen(mut self, on: bool) -> Self {
+        self.headless_frames |= on;
+        self.draw_offscreen = on;
         self
     }
 
@@ -3416,7 +3429,8 @@ impl Game {
     fn run_systems_within(&mut self, ctx: &mut Ctx, fixed_steps: u32, max_sim_time: Duration) {
         self.ensure_schedule();
         let now = ctx.time.elapsed();
-        ctx.net.begin_frame(now, &mut ctx.world, &mut ctx.events);
+        ctx.net
+            .begin_frame(now, &mut ctx.world, &mut ctx.events, &mut ctx.storage);
         ctx.enter_level();
         ctx.dress_replicas();
         ctx.frame_begin_services();
@@ -3505,6 +3519,41 @@ impl Game {
         }
     }
 
+    /// Attachments and navigation agents move only in a game that runs their
+    /// systems. Says so once, in a debug build, when it has some of them,
+    /// they should have moved and no such system is there.
+    #[cfg(debug_assertions)]
+    fn say_what_nothing_moves(&mut self, ctx: &Ctx) {
+        let runs = |id| self.sim_systems.iter().any(|s| s.key == id || s.builtin == Some(id));
+        let name = |e| match ctx.world.get::<crate::hierarchy::EntityName>(e) {
+            Some(name) => format!("{:?}", name.as_str()),
+            None => format!("{e:?}"),
+        };
+        if !self.said_unmoved.0
+            && !runs(Systems::FOLLOW_ATTACHMENTS)
+            && let Some(e) = crate::hierarchy::left_behind(&ctx.world)
+        {
+            self.said_unmoved.0 = true;
+            eprintln!(
+                "ponko: {} is attached to another entity but doesn't go along with it: this game doesn't run \
+                 `systems::follow_attachments`. Add `.add(Phase::SimLast, systems::follow_attachments)` to it",
+                name(e)
+            );
+        }
+        #[cfg(feature = "navmesh")]
+        if !self.said_unmoved.1
+            && !runs(Systems::STEP_NAVMESH3D)
+            && let Some(e) = crate::nav3d::left_standing(&ctx.world)
+        {
+            self.said_unmoved.1 = true;
+            eprintln!(
+                "ponko: {} has a NavAgent with a destination but nothing moves it: this game doesn't run \
+                 `systems::step_navmesh3d`. Add `.sim_system(systems::step_navmesh3d)` to it",
+                name(e)
+            );
+        }
+    }
+
     /// Lockstep: loads the state a player joining a running session
     /// downloaded, then says whether the next tick can run.
     fn lockstep_ready(&mut self, ctx: &mut Ctx) -> bool {
@@ -3533,6 +3582,10 @@ impl Game {
     /// unless the session stalls. True if the clock already moved on (the
     /// session ticks it).
     fn run_sim_list(&mut self, ctx: &mut Ctx, tick: u64) -> bool {
+        #[cfg(debug_assertions)]
+        if tick % 64 == 32 {
+            self.say_what_nothing_moves(ctx);
+        }
         let Some(mut session) = ctx.net.rollback.take() else {
             ctx.events.hold_ticks = 0;
             before_tick(ctx, tick);
@@ -3618,6 +3671,20 @@ impl Game {
             ctx.advance_tick();
         }
         ctx.set_in_sim(false);
+        self.run_headless_frame_systems(ctx);
+        if ran {
+            // A frame system may have loaded a save too.
+            if !ticked {
+                tick = ctx.time.sim_tick().wrapping_sub(1);
+            }
+            let checked = ctx.scenario_check_tick(tick);
+            ctx.scenario_end_tick(checked);
+        }
+    }
+
+    /// The part of a headless frame after its tick: the frame, late and draw
+    /// systems.
+    fn run_headless_frame_systems(&mut self, ctx: &mut Ctx) {
         ctx.net.frame_times.frame(ctx.time.dt());
         let n_sim = self.sim_systems.len();
         let n_frame = self.systems.len();
@@ -3635,14 +3702,6 @@ impl Game {
         // A window's frame localizes keyed UI text before drawing it; with no
         // drawing, do it here, so the scenario's checks see the drawn text.
         ctx.localize_ui();
-        if ran {
-            // A frame system may have loaded a save too.
-            if !ticked {
-                tick = ctx.time.sim_tick().wrapping_sub(1);
-            }
-            let checked = ctx.scenario_check_tick(tick);
-            ctx.scenario_end_tick(checked);
-        }
     }
 
     /// Adds the closure a `setup` returned as the last frame system.
@@ -3974,16 +4033,15 @@ impl Game {
         crate::logs::attach_console();
         connect_hotpatch();
         let fixed_dt = Clock::new(self.fixed_hz).fixed_dt();
+        #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+        if offscreen_asked() {
+            self = self.draw_offscreen(true);
+        }
         let mut ctx = self.build_ctx(true);
-        #[cfg(all(
-            feature = "bench-internals",
-            feature = "window",
-            feature = "3d",
-            not(target_arch = "wasm32")
-        ))]
-        if self.bench_offscreen {
+        #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+        if self.draw_offscreen {
             let size = (self.width.max(1), self.height.max(1));
-            match crate::render::Renderer::offscreen_bench(size) {
+            match crate::render::Renderer::without_window(size) {
                 Ok(renderer) => {
                     ctx.gfx.renderer = Some(renderer);
                     // Only the window and audio device are absent. Setup
@@ -3993,7 +4051,7 @@ impl Game {
                 Err(why) => {
                     return Err(crate::error::Error::new(
                         crate::error::ErrorKind::Unsupported,
-                        format!("bench_offscreen: {why}"),
+                        format!("can't draw without a window: {why}"),
                     ));
                 }
             }
@@ -4038,7 +4096,8 @@ impl Game {
             // Messages are polled every pass: while paused, and while
             // lockstep waits for inputs.
             let now = ctx.time.elapsed();
-            ctx.net.begin_frame(now, &mut ctx.world, &mut ctx.events);
+            ctx.net
+                .begin_frame(now, &mut ctx.world, &mut ctx.events, &mut ctx.storage);
             ctx.enter_level();
             ctx.dress_replicas();
             if let Some(control) = &control {
@@ -4048,6 +4107,21 @@ impl Game {
                 }
                 // A paused game runs only the ticks tools ask for.
                 if ctx.time.is_paused() && !ctx.take_one_step() {
+                    #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+                    if self.draw_offscreen && ctx.gfx.screenshot_waits() {
+                        // A picture of the world as it stands: a frame without a tick.
+                        ctx.begin_frame(FrameTiming {
+                            fixed_steps: 0,
+                            ..timing
+                        });
+                        ctx.frame_prepare_services(frame_clock.unwrap_or_else(Instant::now));
+                        ctx.frame_begin_services();
+                        self.begin_timings(&mut ctx);
+                        self.run_headless_frame_systems(&mut ctx);
+                        crate::interact::show_prompts(&mut ctx);
+                        ctx.render_frame();
+                        ctx.input.end_frame();
+                    }
                     control.wait(&mut ctx, Duration::from_millis(50));
                     continue;
                 }
@@ -4078,13 +4152,8 @@ impl Game {
                 // Only simulation systems run here, so only they hold removals back.
                 forget_seen_removals(&mut ctx, self.sim_systems.iter());
             }
-            #[cfg(all(
-                feature = "bench-internals",
-                feature = "window",
-                feature = "3d",
-                not(target_arch = "wasm32")
-            ))]
-            if self.bench_offscreen {
+            #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+            if self.draw_offscreen {
                 if !ctx.quit_requested()
                     && let Some(error) = ctx.gpu_loss_error()
                 {
@@ -4094,7 +4163,7 @@ impl Game {
                 ctx.render_frame();
                 ctx.notice_gpu_loss();
                 if let Some(renderer) = &ctx.gfx.renderer {
-                    renderer.bench_wait();
+                    renderer.wait_for_gpu();
                 }
             }
             ctx.gfx.discard_draws();
@@ -4205,6 +4274,10 @@ impl Game {
             eprintln!("ponko: smoke run passed: {ticks} ticks, {} entities", world.len());
             return Ok(());
         }
+        #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+        if offscreen_asked() {
+            return self.try_run_headless(u64::MAX).map(drop);
+        }
         #[cfg(feature = "window")]
         {
             window::run(self)
@@ -4218,6 +4291,12 @@ impl Game {
             ))
         }
     }
+}
+
+/// `PONKO_OFFSCREEN=1`: draw without a window ([`Game::draw_offscreen`]).
+#[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+fn offscreen_asked() -> bool {
+    std::env::var("PONKO_OFFSCREEN").is_ok_and(|v| !v.is_empty() && v != "0")
 }
 
 /// `PONKO_COMPONENTS=<file>`: [`Game::run`] runs the setup headless, writes

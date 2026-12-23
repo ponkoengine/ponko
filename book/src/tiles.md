@@ -113,6 +113,97 @@ A prefab with both spawns animating. Saves also write the sheet's grid
 (`columns`, `len`), `looping` and `time`; an animation whose image was
 made in code has no file to name and isn't saved, like its sprite.
 
+## Characters: named clips
+
+What stands, runs and jumps has a `SpriteAnimator`. Say in every tick what it
+does; the animation changes only when that does:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# fn spawn(ctx: &mut Ctx) {
+let sheet = SpriteSheet::new(ctx.gfx.load_texture("hero.png"), 16, 16);
+let hero = SpriteClips::new(sheet)
+    .clip("idle", 0..2, 3.0)
+    .clip("run", 2..6, 10.0)
+    .once("jump", 6..8, 8.0)
+    .event("run", 3, "step"); // when its fourth frame shows
+ctx.world.spawn((ponko::d2::Transform::at(vec2(100.0, 100.0)), SpriteAnimator::new(hero, "idle")));
+# }
+# fn pose(animator: &mut SpriteAnimator, grounded: bool, moving: bool) {
+
+animator.play(if !grounded { "jump" } else if moving { "run" } else { "idle" });
+# }
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:sprite_clips}}
+```
+
+</div>
+</div>
+
+`restart("jump")` begins a clip again, and `play_then("attack", "idle")` plays
+one to its end and goes on with the other. A name that isn't there is said
+once in the log, with the one you may have meant, and what plays goes on.
+
+An event reaches your systems like any other, once each time its frame is
+passed:
+
+```rust
+# fn footsteps(ctx: &mut Ctx, step: Sound) {
+for event in ctx.events.read::<SpriteEvent>() {
+    if event.is("step") {
+        ctx.audio.play(step);
+    }
+}
+# }
+```
+
+Sprites are played by the frames that are drawn, on every machine at its own
+times, and not at all by a server without a window. What all players of a
+[lockstep game](determinism.md) must agree on is better counted in ticks.
+
+### Clips in a file
+
+With the clips in a file beside the image they can be tuned while the game
+runs, levels and saves can name them, and the code is one line:
+`SpriteAnimator::new(ctx.gfx.load_sprite_clips("hero.png"), "idle")`. The file
+is called `import.json` and speaks for every image of its folder:
+
+```json
+{
+  "format": "ponko-import",
+  "version": 1,
+  "files": {
+    "hero.png": {
+      "sheet": {
+        "frame": [16, 16],
+        "clips": {
+          "idle": { "frames": [0, 1], "fps": 3 },
+          "run": { "frames": [2, 3, 4, 5], "fps": 10, "events": { "3": "step" } },
+          "jump": { "frames": [6, 7], "fps": 8, "once": true }
+        }
+      }
+    }
+  }
+}
+```
+
+`load_sprite_clips("hero.aseprite")` does the same with the tags of an
+[Aseprite file](drawing.md#sprites-and-animations-from-aseprite); `events` can
+be added to them in the same place. In a level or a prefab:
+
+```json
+"SpriteAnimator": { "file": "hero.png", "clip": "idle" }
+```
+
+Clips made in code have no file to name, so a save leaves their animator out.
+
 ## Tilemaps
 
 A `TileMap` is a grid of sheet frames on an entity with a `d2::Transform`
@@ -248,7 +339,9 @@ one call:
   shape (rectangle, ellipse, point, polygon, polyline), tile and custom
   properties. Objects that show a tile get a `Sprite`, placed by the object
   alignment of the tileset; if the tile is animated, an `AnimatedTile` plays
-  it in step with the painted ones.
+  it in step with the painted ones. LDtk entities show their whole picture,
+  also one of several tiles, as their tile render mode says; "Repeat" and
+  "Nine-slice" pictures are stretched.
 - with the `physics` feature, fixed colliders for the
   [solid tiles and ledges](#solid-tiles-and-ledges), merged into few
   rectangles, and for the collision shapes drawn on tiles.
@@ -498,6 +591,13 @@ Not supported yet: isometric, staggered and hexagonal maps, and Tiled's
 zstd compression. The editors' own painting rules (Tiled's Wang sets,
 LDtk's auto-layer rules) don't run in the engine: the tiles they painted,
 which the editors save, are spawned.
+
+The tiles placed on an object layer are drawn like the layer: with its
+opacity, tint and parallax, and not at all if it is hidden. Their entities are
+there either way. Prefab objects are added to the layer's `z`, so what they
+draw is above the layers below; they are drawn on hidden layers too, and they
+stay in the world on a layer with parallax (which is printed
+once).
 
 ## Autotiling and colliders for maps built in code
 

@@ -509,7 +509,7 @@ fn game_text(game: &Game) -> (Look, String) {
 
 fn building_text(now: &Building, last: Option<f32>) -> String {
     if now.waiting {
-        return "Another cargo is building in this folder; waiting for it".into();
+        return "Another cargo is building; this waits for it".into();
     }
     let seconds = |s: f32| {
         if s < 90.0 {

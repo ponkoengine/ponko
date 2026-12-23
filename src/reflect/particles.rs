@@ -39,7 +39,7 @@ pub(super) enum ShapeJson {
     Rect {
         /// From the middle to the sides.
         #[field(range = 0.0..=1000.0, unit = "px")]
-        half_extents: Vec2,
+        size: Vec2,
     },
 }
 
@@ -141,7 +141,7 @@ fn to_json(s: &ParticleSettings2D, texture: Option<String>) -> Option<EmitterJso
         ParticleShape2D::Point => ShapeJson::Point,
         ParticleShape2D::Circle { radius } => ShapeJson::Circle { radius },
         ParticleShape2D::Cone { angle } => ShapeJson::Cone { angle },
-        ParticleShape2D::Rect { half_extents } => ShapeJson::Rect { half_extents },
+        ParticleShape2D::Rect { size } => ShapeJson::Rect { size },
     };
     let blend = match s.blend {
         BlendMode::Alpha => BlendJson::Alpha,
@@ -223,7 +223,7 @@ fn emitter_from_json(world: &World, value: Value) -> Result<ParticleEmitter2D, S
             ShapeJson::Point => ParticleShape2D::Point,
             ShapeJson::Circle { radius } => ParticleShape2D::Circle { radius },
             ShapeJson::Cone { angle } => ParticleShape2D::Cone { angle },
-            ShapeJson::Rect { half_extents } => ParticleShape2D::Rect { half_extents },
+            ShapeJson::Rect { size } => ParticleShape2D::Rect { size },
         },
         gravity: j.gravity,
         drag: j.drag,
@@ -348,9 +348,7 @@ mod tests {
         );
         let filled = EmitterJson {
             texture: Some("spark.png".into()),
-            shape: ShapeJson::Rect {
-                half_extents: Vec2::ONE,
-            },
+            shape: ShapeJson::Rect { size: Vec2::splat(2.0) },
             ..EmitterJson::default()
         };
         super::super::asset_shapes::tests::validate(&shape_of::<EmitterJson>(), &serde_json::to_value(filled).unwrap());

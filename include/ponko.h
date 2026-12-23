@@ -528,6 +528,7 @@ typedef enum PonkoLobbyEventKind {
   PONKO_LOBBY_REFUSED = 9,
   PONKO_LOBBY_RELAYED = 10,
   PONKO_LOBBY_DISCONNECTED = 11,
+  PONKO_LOBBY_RELAY_LIMITED = 12,
 } PonkoLobbyEventKind;
 
 typedef enum PonkoLane {
@@ -2542,7 +2543,7 @@ typedef struct PonkoLevelObject {
 typedef struct PonkoPointLight2D {
   struct PonkoColor color;
   float intensity;
-  float radius;
+  float range;
   float falloff;
   float height;
   bool shadows;
@@ -2551,10 +2552,10 @@ typedef struct PonkoPointLight2D {
 typedef struct PonkoSpotLight2D {
   struct PonkoColor color;
   float intensity;
-  float radius;
+  float range;
   float falloff;
   float height;
-  float angle;
+  float outer_angle;
   float softness;
   bool shadows;
 } PonkoSpotLight2D;
@@ -2588,6 +2589,7 @@ typedef struct PonkoLobbyEvent {
   const char *text;
   enum PonkoLobbyError error;
   enum PonkoLobbyLeaveReason reason;
+  uint64_t dropped;
 } PonkoLobbyEvent;
 
 typedef struct PonkoLobbyState {
@@ -2646,6 +2648,12 @@ typedef struct PonkoMessageEvent {
   size_t len;
   const char *reason;
 } PonkoMessageEvent;
+
+typedef struct PonkoPeerQuality {
+  float round_trip;
+  float jitter;
+  float loss;
+} PonkoPeerQuality;
 
 typedef struct PonkoMessageStats {
   uint64_t packets_sent;
@@ -3127,6 +3135,7 @@ typedef struct PonkoReplicationPeerStats {
   uint64_t deltas_sent;
   uint64_t destroys_sent;
   uint64_t deferred;
+  uint32_t rate;
 } PonkoReplicationPeerStats;
 
 typedef struct PonkoReplicationResendStats {
@@ -4440,7 +4449,7 @@ typedef struct PonkoFollowCamera2D {
   struct PonkoVec2 look_ahead;
   float look_ahead_speed;
   struct PonkoVec2 offset;
-  float smooth_time;
+  float smoothing;
   bool has_bounds;
   struct PonkoRect bounds;
   struct PonkoVec2 center;
@@ -4990,9 +4999,9 @@ typedef struct PonkoWindowPropertiesEx {
   uint32_t struct_size;
   uint32_t version;
   struct PonkoVec2 size;
-  int32_t position_x;
-  int32_t position_y;
-  bool has_position;
+  int32_t physical_position_x;
+  int32_t physical_position_y;
+  bool has_physical_position;
   struct PonkoVec2 min_size;
   struct PonkoVec2 max_size;
   bool has_min_size;
@@ -7484,6 +7493,15 @@ enum PonkoStatus ponko_net_messages_next_event(struct PonkoNetMessages *endpoint
 
 enum PonkoStatus ponko_net_messages_disconnect(struct PonkoNetMessages *endpoint, uint64_t peer);
 
+enum PonkoStatus ponko_net_messages_disconnect_because(struct PonkoNetMessages *endpoint,
+                                                       uint64_t peer,
+                                                       const char *why);
+
+enum PonkoStatus ponko_net_messages_quality(struct PonkoNetMessages *endpoint,
+                                            uint64_t peer,
+                                            struct PonkoPeerQuality *out_quality,
+                                            bool *out_found);
+
 enum PonkoStatus ponko_net_messages_stats(struct PonkoNetMessages *endpoint,
                                           struct PonkoMessageStats *out_stats);
 
@@ -7666,12 +7684,12 @@ enum PonkoStatus ponko_ctx_set_nav_destination(struct PonkoCtx *ctx,
 enum PonkoStatus ponko_ctx_set_nav_obstacle(struct PonkoCtx *ctx,
                                             uint64_t entity_bits,
                                             struct PonkoVec3 center,
-                                            struct PonkoVec3 half_extents);
+                                            struct PonkoVec3 size);
 
 enum PonkoStatus ponko_ctx_set_nav_carve_obstacle(struct PonkoCtx *ctx,
                                                   uint64_t entity_bits,
                                                   struct PonkoVec3 center,
-                                                  struct PonkoVec3 half_extents);
+                                                  struct PonkoVec3 size);
 
 enum PonkoStatus ponko_ctx_navmesh_update_carving(struct PonkoCtx *ctx,
                                                   size_t budget,
@@ -8158,6 +8176,8 @@ enum PonkoStatus ponko_ctx_net_host(struct PonkoCtx *ctx, const struct PonkoHost
 enum PonkoStatus ponko_ctx_net_join(struct PonkoCtx *ctx, const char *to, const char *name);
 
 enum PonkoStatus ponko_ctx_net_leave(struct PonkoCtx *ctx);
+
+enum PonkoStatus ponko_ctx_net_kick(struct PonkoCtx *ctx, uint64_t player, const char *why);
 
 enum PonkoStatus ponko_ctx_net_play_offline(struct PonkoCtx *ctx);
 
@@ -11898,12 +11918,13 @@ enum PonkoStatus ponko_ctx_aseprite_frame(struct PonkoCtx *ctx,
                                           const char *layer,
                                           struct PonkoSprite *out_sprite);
 
-enum PonkoStatus ponko_ctx_play_aseprite(struct PonkoCtx *ctx,
-                                         uint64_t entity,
-                                         const char *path,
-                                         bool split_layers,
-                                         const char *tag,
-                                         const char *layer);
+enum PonkoStatus ponko_ctx_play_sprite(struct PonkoCtx *ctx,
+                                       uint64_t entity,
+                                       const char *path,
+                                       const char *layer,
+                                       const char *clip,
+                                       const char *then,
+                                       bool restart);
 
 float ponko_smooth_damp(float current, float target, float *velocity, float smooth_time, float dt);
 
@@ -12778,7 +12799,7 @@ enum PonkoStatus ponko_ctx_window_set_title(struct PonkoCtx *ctx, const char *va
 
 enum PonkoStatus ponko_ctx_window_set_size(struct PonkoCtx *ctx, struct PonkoVec2 size);
 
-enum PonkoStatus ponko_ctx_window_set_position(struct PonkoCtx *ctx, int32_t x, int32_t y);
+enum PonkoStatus ponko_ctx_window_set_physical_position(struct PonkoCtx *ctx, int32_t x, int32_t y);
 
 enum PonkoStatus ponko_ctx_window_set_resize_limits(struct PonkoCtx *ctx,
                                                     const struct PonkoVec2 *min,

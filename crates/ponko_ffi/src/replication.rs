@@ -248,6 +248,9 @@ pub struct PonkoReplicationPeerStats {
     pub deltas_sent: u64,
     pub destroys_sent: u64,
     pub deferred: u64,
+    /// Bytes a second it gets at most now: less than the budget while its
+    /// connection carries less.
+    pub rate: u32,
 }
 
 /// How the server resends to one client (Rust `ResendStats`, from
@@ -780,6 +783,7 @@ pub unsafe extern "C" fn ponko_ctx_replication_peer_stats(
                     deltas_sent: s.deltas_sent,
                     destroys_sent: s.destroys_sent,
                     deferred: s.deferred,
+                    rate: s.rate,
                 },
             )
         }

@@ -332,6 +332,10 @@ impl PacketTransport for RelayTransport {
     fn relay_lobby(&mut self) -> Option<&mut LobbyClient> {
         Some(&mut self.lobby)
     }
+
+    fn carries(&self) -> Option<u32> {
+        Some(self.lobby.server_limits().relay_bytes_per_second).filter(|&n| n > 0)
+    }
 }
 
 impl Lockstep {
@@ -346,7 +350,7 @@ impl Lockstep {
     /// The session owns the lobby client from now on and polls it itself
     /// (also while a tick waits for inputs); read its events through
     /// [`relay_lobby`](Self::relay_lobby). The relay forwards within the
-    /// server's relay budget per address (256 KiB a second by default).
+    /// server's relay budget per address (1.25 MiB a second by default).
     ///
     /// ```
     /// use ponko::net::{Lockstep, NetMessages};
@@ -531,7 +535,7 @@ pub(in crate::net) mod testing {
                         let member = MemberId::from_bits(u32::try_from(peer.to_bits()).unwrap());
                         self.members.insert(peer, member);
                         self.order.push(member);
-                        let limits = ServerLimits::new(self.max_relay_bytes, 16, 256, 60_000);
+                        let limits = ServerLimits::new(self.max_relay_bytes, 16, 256, 60_000, 0);
                         let welcome = Reply::Welcome {
                             version: protocol::VERSION,
                             member,

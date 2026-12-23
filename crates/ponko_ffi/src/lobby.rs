@@ -59,6 +59,9 @@ pub enum PonkoLobbyEventKind {
     PONKO_LOBBY_RELAYED = 10,
     /// The connection is gone; `text` says why.
     PONKO_LOBBY_DISCONNECTED = 11,
+    /// This player's address sends more through the relay than the server
+    /// forwards: `dropped` messages were left out.
+    PONKO_LOBBY_RELAY_LIMITED = 12,
 }
 
 /// Why the server refused a request (Rust `LobbyError`).
@@ -147,6 +150,8 @@ pub struct PonkoLobbyEvent {
     pub error: PonkoLobbyError,
     /// Why the client left its room.
     pub reason: PonkoLobbyLeaveReason,
+    /// Relayed messages the server left out.
+    pub dropped: u64,
 }
 impl Default for PonkoLobbyEvent {
     fn default() -> Self {
@@ -159,6 +164,7 @@ impl Default for PonkoLobbyEvent {
             text: c"".as_ptr(),
             error: PonkoLobbyError::PONKO_LOBBY_NO_ERROR,
             reason: PonkoLobbyLeaveReason::PONKO_LOBBY_LEFT_NONE,
+            dropped: 0,
         }
     }
 }
@@ -262,6 +268,7 @@ fn named(event: &LobbyEvent) -> bool {
             | LobbyEvent::Unqueued
             | LobbyEvent::Refused(_)
             | LobbyEvent::Relayed { .. }
+            | LobbyEvent::RelayLimited { .. }
             | LobbyEvent::Disconnected(_)
     )
 }
@@ -392,6 +399,9 @@ pub unsafe extern "C" fn ponko_lobby_next_event(
                 e.lane = c_lane(*lane);
                 e.bytes = bytes.as_ptr();
                 e.len = bytes.len();
+            }
+            LobbyEvent::RelayLimited { dropped } => {
+                (e.kind, e.dropped) = (K::PONKO_LOBBY_RELAY_LIMITED, *dropped);
             }
             LobbyEvent::Disconnected(why) => {
                 e.kind = K::PONKO_LOBBY_DISCONNECTED;

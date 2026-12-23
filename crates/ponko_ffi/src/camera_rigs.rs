@@ -375,9 +375,9 @@ pub struct PonkoFollowCamera2D {
     pub look_ahead_speed: f32,
     /// Always added to where the camera looks. Default zero.
     pub offset: PonkoVec2,
-    /// Roughly how long the camera takes to catch up, seconds; 0 sticks.
-    /// Default 0.15.
-    pub smooth_time: f32,
+    /// How softly it follows: the half-life in seconds; 0 sticks. Default
+    /// 0.126.
+    pub smoothing: f32,
     /// Whether `bounds` applies. Default false.
     pub has_bounds: bool,
     /// The part of the world the camera may show, with `has_bounds`.
@@ -407,7 +407,7 @@ fn follow_to_c(f: &FollowCamera) -> PonkoFollowCamera2D {
         look_ahead: to_c(f.look_ahead),
         look_ahead_speed: f.look_ahead_speed,
         offset: to_c(f.offset),
-        smooth_time: f.smooth_time,
+        smoothing: f.smoothing,
         has_bounds: f.bounds.is_some(),
         bounds: to_c(f.bounds.unwrap_or_default()),
         center: to_c(f.center),
@@ -426,7 +426,7 @@ fn follow_from_c(c: &PonkoFollowCamera2D) -> FollowCamera {
     f.look_ahead = v2(c.look_ahead);
     f.look_ahead_speed = c.look_ahead_speed;
     f.offset = v2(c.offset);
-    f.smooth_time = c.smooth_time;
+    f.smoothing = c.smoothing;
     f.bounds = c.has_bounds.then(|| to_c::<PonkoRect, Rect>(c.bounds));
     f.center = v2(c.center);
     f.velocity = v2(c.velocity);
@@ -464,7 +464,7 @@ unsafe fn with_follow(
 /// let mut f: PonkoFollowCamera2D = unsafe { std::mem::zeroed() };
 /// (f.struct_size, f.version) = (size_of::<PonkoFollowCamera2D>() as u32, PONKO_FOLLOW_CAMERA2D_VERSION);
 /// assert_eq!(unsafe { ponko_follow_camera2d_defaults(&mut f) }, PonkoStatus::PONKO_OK);
-/// assert_eq!((f.smooth_time, f.has_bounds, f.started), (0.15, false, false));
+/// assert_eq!((f.smoothing, f.has_bounds, f.started), (0.126, false, false));
 /// ```
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_follow_camera2d_defaults(rig: *mut PonkoFollowCamera2D) -> PonkoStatus {

@@ -66,6 +66,25 @@ winding. Sources are copied: later mesh edits require another bake.
 </div>
 </div>
 
+A level made of solid things (from a [level file](scenes.md) or spawned in
+code) needs no list of meshes: with the `physics3d` feature, `bake_level` takes
+every collider that stands still, terrain included, so foes walk where the
+player can and around what stops them. Bake again after loading another level:
+
+```rust
+# use ponko::prelude::*;
+# use ponko::nav::NavBakeSettings;
+fn enter(ctx: &mut Ctx, level: &str) -> Result<(), Error> {
+    ctx.load_scene(level)?;
+    let settings = NavBakeSettings::default().with_agent_radius(0.5);
+    let mesh = d3::NavMesh::bake_level(ctx, settings).expect("a level with a floor");
+    ctx.world.insert_resource(mesh);
+    Ok(())
+}
+```
+
+C and C++ have no `bake_level` yet: they pass their triangles.
+
 Settings use world units, and `max_slope` is in radians, as every angle
 (`45f32.to_radians()`). Recast voxelizes triangles,
 filters low ceilings and ledges, erodes for the agent radius, partitions regions,
@@ -128,11 +147,14 @@ route leaves the agent stopped.
 </div>
 
 Register `systems::step_navmesh3d` with `Game::sim_system` (C++: `game::navmesh3d()`), like an exposed physics step.
-There is no automatic navigation update. Insert a `d3::NavMesh` resource, then spawn
+There is no automatic navigation update; a debug build says so in the log when an
+agent has a destination and no step runs. Insert a `d3::NavMesh` resource, then spawn
 entities with `d3::Transform` and `d3::NavAgent`. This works in `run_headless` and obeys
 the simulation clock. Put destination/obstacle systems before the navigation step.
 With physics in the game, [who runs when](systems.md#physics-navigation-characters-and-interpolation-who-runs-when)
-says where the step goes; `systems::step_navmesh3d_access()` is its access declaration.
+says where the step goes; `systems::step_navmesh3d_access()` is its access declaration. An agent's `radius` may not be
+larger than the one the mesh was baked for: it stands still then, and the log
+says so.
 
 <div class="lang-pair">
 <div>
@@ -234,26 +256,26 @@ a Bevy plugin. The C API and C++ wrapper expose baking, queries, agents, avoidan
 
 ### Obstacle shapes
 
-An obstacle is an upright prism `center.y ± half_extents.y` tall. Its
+An obstacle is an upright prism, `size.y` tall, around `center`. Its
 `shape` (`d3::NavObstacleShape`) picks the footprint and `yaw` turns it
 around world Y, in radians, the way `Quat::from_rotation_y(yaw)` turns a
 model:
 
 | Shape | Constructor | Footprint |
 |---|---|---|
-| `Box` (default) | `NavObstacle::new(center, half_extents)` | `half_extents.x` by `half_extents.z`, turned by `yaw` |
-| `Cylinder` | `NavObstacle::cylinder(center, radius, half_height)` | radius `half_extents.x` along the obstacle's X and `half_extents.z` along its Z |
-| `Convex(polygon)` | `NavObstacle::convex(center, points, half_height)` | a convex polygon of 3 to 8 `(x, z)` offsets from `center` (`d3::NavConvexPolygon`), turned by `yaw` |
+| `Box` (default) | `NavObstacle::cuboid(center, size)` | `size.x` by `size.z`, turned by `yaw` |
+| `Cylinder` | `NavObstacle::cylinder(center, height, radius)` | `size.x` wide along the obstacle's X and `size.z` along its Z |
+| `Convex(polygon)` | `NavObstacle::convex(center, points, height)` | a convex polygon of 3 to 8 `(x, z)` offsets from `center` (`d3::NavConvexPolygon`), turned by `yaw` |
 
 ```rust
 # use ponko::prelude::*;
 # fn add(ctx: &mut Ctx) {
-let mut crate_box = ponko::d3::NavObstacle::new(vec3(4.0, 0.5, 0.0), vec3(1.0, 0.5, 0.5));
+let mut crate_box = ponko::d3::NavObstacle::cuboid(vec3(4.0, 0.5, 0.0), vec3(2.0, 1.0, 1.0));
 crate_box.yaw = 0.6;
-let pillar = ponko::d3::NavObstacle::cylinder(vec3(-3.0, 1.5, 2.0), 0.4, 1.5);
+let pillar = ponko::d3::NavObstacle::cylinder(vec3(-3.0, 1.5, 2.0), 3.0, 0.4);
 let ramp = [vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(0.0, 1.5)];
 // None when the points are not a convex polygon.
-let wedge = ponko::d3::NavObstacle::convex(vec3(0.0, 0.5, 5.0), &ramp, 0.5).unwrap();
+let wedge = ponko::d3::NavObstacle::convex(vec3(0.0, 0.5, 5.0), &ramp, 1.0).unwrap();
 ctx.world.spawn((crate_box,));
 ctx.world.spawn((pillar,));
 ctx.world.spawn((wedge,));
@@ -490,7 +512,7 @@ updates never rasterize source triangles again.
 # use ponko::prelude::*;
 # fn add(ctx: &mut Ctx) {
 // Bake with layers: ponko::nav::NavBakeSettings::default().with_carving(true).
-let mut obstacle = ponko::d3::NavObstacle::new(vec3(6.0, 1.0, 6.0), Vec3::ONE);
+let mut obstacle = ponko::d3::NavObstacle::cuboid(vec3(6.0, 1.0, 6.0), Vec3::splat(2.0));
 obstacle.carve = true;
 ctx.world.spawn((obstacle,));
 // step_navmesh3d gathers components and rebuilds one cached layer per tick.

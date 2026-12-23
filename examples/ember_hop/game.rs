@@ -108,16 +108,6 @@ pub const SEED: u64 = 374;
 // The reflected ones (serde) are in the save slot and in the prefab files, with
 // the engine's (sprites, animations, bodies).
 
-/// What the hero shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum Pose {
-    #[default]
-    Idle,
-    Run,
-    Jump,
-    Fall,
-}
-
 /// The hero, an ember spirit. Its position is its `Transform`, how it moves
 /// its `Character`; this is the rest of its state.
 #[derive(Component, Debug, Clone, Serialize, Deserialize)]
@@ -126,7 +116,6 @@ pub struct Player {
     /// 1 right, -1 left.
     pub facing: f32,
     pub flare: Cooldown,
-    pub pose: Pose,
 }
 
 impl Default for Player {
@@ -134,7 +123,6 @@ impl Default for Player {
         Self {
             facing: 1.0,
             flare: Cooldown::new(FLARE_COOLDOWN),
-            pose: Pose::Idle,
         }
     }
 }
@@ -258,7 +246,6 @@ pub struct Tally {
 /// The pictures and their frames, loaded once.
 #[derive(Clone, Copy)]
 pub struct Art {
-    pub hero: SpriteSheet,
     pub spark: SpriteSheet,
     pub drip: SpriteSheet,
     pub brazier: SpriteSheet,
@@ -463,7 +450,6 @@ pub fn hold_physics(ctx: &mut Ctx) {
 fn load_art(ctx: &mut Ctx) -> Art {
     let sheet = |ctx: &mut Ctx, path: &str, w, h| SpriteSheet::new(ctx.gfx.load_texture(path), w, h);
     let art = Art {
-        hero: sheet(ctx, HERO_PNG, 16, 16),
         spark: sheet(ctx, "ember_hop/sprites/spark.png", 16, 16),
         drip: sheet(ctx, "ember_hop/sprites/drip.png", 16, 16),
         brazier: sheet(ctx, "ember_hop/sprites/brazier.png", 16, 16),
@@ -590,10 +576,12 @@ pub fn enter_level(ctx: &mut Ctx, index: usize) {
 /// The hero at `at`.
 pub fn spawn_hero(ctx: &mut Ctx, at: Vec2) -> Entity {
     let art = *ctx.world.resource::<Art>();
+    // Its clips are cut and timed in the `import.json` beside the image.
+    let clips = ctx.gfx.load_sprite_clips(HERO_PNG);
     ctx.world.spawn((
         Transform::at(at),
-        art.hero.sprite(0).with_z(0.5),
-        Animation::new(art.hero, 0..2, 3.0),
+        clips.sprite("idle").with_z(0.5),
+        SpriteAnimator::new(clips, "idle"),
         Collider::rect(HERO_SIZE).offset(HERO_OFFSET),
         Character::default(),
         Player::default(),
@@ -869,7 +857,7 @@ fn play(ctx: &mut Ctx, hits: &[CollisionStarted]) {
         lose_hero(ctx, hero);
         return;
     }
-    pose_hero(ctx, hero, art);
+    pose_hero(ctx, hero);
 }
 
 /// Runs, jumps and faces where it goes.
@@ -971,32 +959,18 @@ fn crawl_drips(ctx: &mut Ctx, dt: f32) {
     }
 }
 
-/// The hero's animation follows what it does.
-fn pose_hero(ctx: &mut Ctx, hero: Entity, art: Art) {
+/// The hero shows what it does.
+fn pose_hero(ctx: &mut Ctx, hero: Entity) {
     let Some(body) = ctx.world.get::<Character>(hero).copied() else {
         return;
     };
-    let Some(player) = ctx.world.get::<Player>(hero).cloned() else {
-        return;
-    };
-    let pose = if !body.grounded {
-        if body.velocity.y < 0.0 { Pose::Jump } else { Pose::Fall }
-    } else if body.velocity.x.abs() > 12.0 {
-        Pose::Run
-    } else {
-        Pose::Idle
-    };
-    if pose != player.pose {
-        let animation = match pose {
-            Pose::Idle => Animation::new(art.hero, 0..2, 3.0),
-            Pose::Run => Animation::new(art.hero, 2..6, 10.0),
-            Pose::Jump => Animation::new(art.hero, 6..7, 1.0),
-            Pose::Fall => Animation::new(art.hero, 7..8, 1.0),
-        };
-        ctx.world.insert(hero, animation);
-        if let Some(p) = ctx.world.get_mut::<Player>(hero) {
-            p.pose = pose;
-        }
+    if let Some(animator) = ctx.world.get_mut::<SpriteAnimator>(hero) {
+        animator.play(match body {
+            _ if body.grounded && body.velocity.x.abs() > 12.0 => "run",
+            _ if body.grounded => "idle",
+            _ if body.velocity.y < 0.0 => "jump",
+            _ => "fall",
+        });
     }
 }
 
@@ -1042,9 +1016,7 @@ fn flames(ember: Texture) -> ParticleSettings {
         .with_rate(20.0)
         .with_lifetime(0.3, 0.7)
         .with_speed(10.0, 25.0)
-        .with_shape(ParticleShape::Rect {
-            half_extents: vec2(3.0, 1.0),
-        })
+        .with_shape(ParticleShape::Rect { size: vec2(6.0, 2.0) })
         .with_gravity(vec2(0.0, -40.0))
         .with_size(2.0, 4.0)
         .with_color_over_life(ember_colors(Color::hex(0xff7a1f)))

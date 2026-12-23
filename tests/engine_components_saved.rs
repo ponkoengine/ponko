@@ -70,7 +70,7 @@ fn patrol(at: u64, then: fn(&mut Ctx)) -> Vec<Vec<Vec3>> {
             ctx.world.insert_resource(Seen::default());
             ctx.world.insert_resource(ground(false));
             ctx.world
-                .spawn((NavObstacle::new(vec3(0.0, 0.5, 0.0), vec3(1.0, 1.0, 3.0)),));
+                .spawn((NavObstacle::cuboid(vec3(0.0, 0.5, 0.0), vec3(2.0, 2.0, 6.0)),));
             for z in [0.3, 1.0] {
                 let agent = NavAgent {
                     destination: Some(vec3(7.0, 0.0, z)),
@@ -209,7 +209,7 @@ fn prefabs_and_tools_hold_them_and_a_file_names_only_what_it_changes() {
                 "Buoyancy": { "points": [[0.0, 0.0, 0.0]], "volume": 2.0, "height": 1.0 },
                 "ContactModifier3D": { "surface_velocity": [0.0, 0.0, 3.0] },
                 "NavAgent3D": { "speed": 2.0 },
-                "NavObstacle3D": { "center": [1.0, 0.0, 0.0], "half_extents": [1.0, 1.0, 1.0] },
+                "NavObstacle3D": { "center": [1.0, 0.0, 0.0], "size": [2.0, 2.0, 2.0] },
             },
         })
         .to_string(),
@@ -227,7 +227,7 @@ fn prefabs_and_tools_hold_them_and_a_file_names_only_what_it_changes() {
                 (agent.speed, agent.radius, agent.status()),
                 (2.0, 0.3, NavAgentStatus::Idle)
             );
-            let block = NavObstacle::new(Vec3::X, Vec3::ONE);
+            let block = NavObstacle::cuboid(Vec3::X, Vec3::splat(2.0));
             assert_eq!(ctx.world.get::<NavObstacle>(e), Some(&block));
 
             save_and_join(ctx);
@@ -251,4 +251,31 @@ fn prefabs_and_tools_hold_them_and_a_file_names_only_what_it_changes() {
             let error = ctx.world.set_json(e, "NavObstacle3D", wedge).unwrap_err();
             assert!(error.to_string().contains("3 to 8 points"), "{error}");
         });
+}
+
+/// Hangs a cup in the character's hand, as a game does after a load.
+fn hand_over(ctx: &mut Ctx, who: Entity) {
+    let skeleton = ctx
+        .world
+        .get::<ponko::anim::Skeleton>(who)
+        .expect("a skeleton right after the load");
+    let hand = skeleton.find("Wrist.R").unwrap();
+    ctx.world
+        .spawn((Transform::default(), ponko::anim::AttachToJoint::new(who, hand)));
+}
+
+#[test]
+fn a_loaded_character_has_its_skeleton_at_once_and_the_save_says_nothing_is_missing() {
+    let dir = std::env::temp_dir().join(format!("ponko-saved-character-{}", std::process::id()));
+    Game::new("hero", 1, 1).data_dir(&dir).run_headless_with(0, |ctx| {
+        let look = ctx.gfx.load_character("shard_grove/warden.glb");
+        let who = ctx.world.spawn((Transform::default(), look));
+        hand_over(ctx, who);
+        assert_eq!(ctx.world.save().unwrap()["not_saved"], json!({}));
+        ctx.save_world("run").unwrap();
+        ctx.world.despawn(who);
+        ctx.load_world("run").unwrap();
+        hand_over(ctx, who);
+    });
+    let _ = std::fs::remove_dir_all(dir);
 }

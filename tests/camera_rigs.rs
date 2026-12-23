@@ -138,7 +138,7 @@ fn a_follow_camera_resource_follows_the_camera_target_with_no_camera_system() {
             seen.borrow_mut().push((hero, ctx.camera.center()));
         })
         .run_headless_with(30, |ctx| {
-            ctx.world.insert_resource(FollowCamera::default().with_smooth_time(0.0));
+            ctx.world.insert_resource(FollowCamera::default().with_smoothing(0.0));
             ctx.world
                 .spawn((d2::Transform::at(vec2(100.0, 50.0)), Runner, CameraTarget));
         });
@@ -183,7 +183,7 @@ fn a_new_camera_target_is_cut_to_and_no_target_leaves_the_camera_alone() {
             seen.borrow_mut().push((hero, ctx.camera.center()));
         })
         .run_headless_with(40, |ctx| {
-            ctx.world.insert_resource(FollowCamera::default().with_smooth_time(0.5));
+            ctx.world.insert_resource(FollowCamera::default().with_smoothing(0.42));
             ctx.world
                 .spawn((d2::Transform::at(vec2(100.0, 50.0)), Runner, CameraTarget));
         });
@@ -209,7 +209,7 @@ fn a_new_camera_target_is_cut_to_and_no_target_leaves_the_camera_alone() {
 fn the_follow_camera_keeps_a_pixel_perfect_grid() {
     Game::new("retro", 1280, 720).run_headless_with(1, |ctx| {
         let mut follow = FollowCamera::default()
-            .with_smooth_time(0.2)
+            .with_smoothing(0.17)
             .with_pixel_perfect(PixelPerfect::new(320.0, 180.0))
             .with_bounds(Rect::new(0.0, 0.0, 1000.0, 180.0));
         follow.update(&mut ctx.camera, vec2(10.3, 90.0), 0.0);

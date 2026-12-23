@@ -57,6 +57,7 @@ mod globals;
 mod inputs;
 mod kinds;
 mod level;
+mod pace;
 mod prefabs;
 mod raw;
 mod saved;
@@ -401,10 +402,11 @@ impl RawEvent {
     }
 }
 
-/// The longest raw event, in bytes: a reliable message
-/// ([`MAX_MESSAGE_BYTES`](crate::net::MAX_MESSAGE_BYTES)) less the event's
-/// header.
-pub const MAX_RAW_EVENT_BYTES: usize = crate::net::MAX_MESSAGE_BYTES - 16;
+/// The largest event, in bytes (8 MiB): what it takes once it is serialized,
+/// or the bytes of a raw one. Send a larger thing in parts.
+pub const MAX_EVENT_BYTES: usize = 8 * 1024 * 1024;
+/// The largest `EVENT` message: with the longest event type and tick.
+const MAX_EVENT_MESSAGE: usize = MAX_EVENT_BYTES + 16;
 
 /// What the server sent one client ([`Replication::peer_stats`]).
 ///
@@ -420,8 +422,12 @@ pub struct PeerStats {
     pub bytes_sent: u64,
     /// State packets the client acknowledged.
     pub packets_acked: u64,
-    /// State packets never acknowledged within the window of 64.
+    /// State packets nobody acknowledged within two seconds (longer on a
+    /// link with longer round trips).
     pub packets_lost: u64,
+    /// Acknowledgements that came for a packet already counted as lost.
+    /// More than a few: the link is much slower than it was.
+    pub acks_too_late: u64,
     /// Entity records sent (creates, full states and deltas). A change goes
     /// once; it goes again if it changed again meanwhile, at once if the
     /// client acknowledged later packets but not its one, or if the client
@@ -440,6 +446,10 @@ pub struct PeerStats {
     /// Changed entities left for a later tick by the budget, summed over
     /// ticks.
     pub deferred: u64,
+    /// Bytes a second the server sends it at most now: the
+    /// [budget](Replication::budget), or less while its connection carries
+    /// less.
+    pub rate: u32,
 }
 
 /// How the server resends to one client ([`Replication::resend_stats`]):
@@ -448,11 +458,6 @@ pub struct PeerStats {
 /// A resend is a record (a spawn, a state or a despawn) that goes again
 /// with nothing changed since it last went, because its acknowledgement
 /// didn't come. A changed entity's new state is not a resend: it is new.
-///
-/// [`PeerStats`] can't take these as new fields: it isn't
-/// `#[non_exhaustive]`, so code that builds one with a struct literal would
-/// stop compiling, and the C API copies it field by field. This struct is
-/// `#[non_exhaustive]`, so it can grow without breaking anything.
 ///
 /// ```
 /// let s = ponko::net::ResendStats::default();
@@ -606,8 +611,9 @@ enum Target {
     Clients,
 }
 
-/// Events queued at most before the session can take them.
-const OUTBOX_LIMIT: usize = 4096;
+/// Bytes of events that wait at most on a client while it goes to another
+/// level. A server that sends more is left.
+const MAX_INBOX: usize = 64 * 1024 * 1024;
 
 /// The game's replication: what is replicated (declared once, the same on
 /// every side), and the running session: [`ctx.net.replication`](crate::net::Networking::replication).
@@ -814,7 +820,8 @@ impl Inner {
         // 4: records say which prefab an entity is.
         // 5: packets say which level they are about.
         // 6: resources and states.
-        h.str("ponko-replication-6");
+        // 7: acknowledgements of up to 1024 packets, large events in pieces.
+        h.str("ponko-replication-7");
         for (name, _) in &self.states {
             h.str("state");
             h.str(name);
@@ -957,7 +964,7 @@ impl Inner {
                     self.message.extend_from_slice(&self.hash.to_le_bytes());
                     self.message.extend_from_slice(&peer.to_bits().to_le_bytes());
                     self.message.extend_from_slice(&self.hz.to_le_bytes());
-                    let _ = m.send_internal(peer, true, &self.message);
+                    let _ = m.send_internal(peer, true, self.message.clone());
                 }
             }
             while let Some((peer, reliable, bytes)) = m.next_internal() {
@@ -1015,16 +1022,19 @@ impl Inner {
                 conn.rejected = true;
                 let mut reply = vec![wire::REJECT];
                 reply.extend_from_slice(refused.as_bytes());
-                let _ = m.send_internal(peer, true, &reply);
+                let _ = m.send_internal(peer, true, reply.clone());
             }
             wire::IN_LEVEL if conn.ready => self.is_in_level(peer, rest),
             wire::EVENT if conn.ready => {
-                if let Some((index, tick, payload)) = read_event(rest)
-                    && self.inbox.len() < OUTBOX_LIMIT
-                {
+                if let Some((index, tick, payload)) = read_event(rest) {
                     self.inbox.push((index, peer, tick, payload.to_vec()));
                 }
             }
+            wire::EVENT_PART | wire::EVENT_END if conn.ready => match join_pieces(&mut conn.pieces, kind, rest) {
+                Ok(None) => {}
+                Ok(Some(whole)) => self.server_message(m, peer, &whole),
+                Err(TooLarge) => _ = m.disconnect(peer),
+            },
             _ => {}
         }
     }
@@ -1055,7 +1065,7 @@ impl Inner {
         self.message.clear();
         self.message.extend_from_slice(&[wire::GAME_STATE, i as u8]);
         self.message.extend_from_slice(message);
-        let _ = m.send_internal(peer, true, &self.message);
+        let _ = m.send_internal(peer, true, self.message.clone());
     }
 
     fn server_end(&mut self, mut endpoint: Option<&mut NetMessages>, world: &mut World) {
@@ -1098,33 +1108,34 @@ impl Inner {
                 Target::Server | Target::Client(PeerId::HOST) => {
                     self.inbox.push((index, PeerId::HOST, tick, payload));
                 }
-                Target::Client(peer) => self.send_event(m, peer, index, tick, &payload),
+                Target::Client(peer) => {
+                    if self.server.clients.get(&peer).is_some_and(|c| c.ready) {
+                        send_all(m, peer, &event_messages(index, tick, &payload));
+                    }
+                }
                 Target::Clients => {
-                    self.peers.clear();
-                    self.peers.extend(self.server.clients.keys().copied());
-                    for i in 0..self.peers.len() {
-                        self.send_event(m, self.peers[i], index, tick, &payload);
+                    let messages = event_messages(index, tick, &payload);
+                    for (&peer, _) in self.server.clients.iter().filter(|(_, c)| c.ready) {
+                        send_all(m, peer, &messages);
                     }
                 }
             }
         }
         if any_ready {
+            // A relay takes so much from this host, for all clients together;
+            // a part is for events, headers and acknowledgements.
+            let clients = self.server.clients.values().filter(|c| c.entered).count();
+            let share = m
+                .carries()
+                .map(|all| (f64::from(all) * 0.85 / clients.max(1) as f64) as u32);
             let settings = server::SendSettings {
-                budget: self.budget,
+                budget: share.map_or(self.budget, |share| share.min(self.budget)),
                 hz: self.hz,
                 tick: self.tick,
                 level: self.level.number,
             };
             self.server
                 .send(m, &self.kinds, self.stride, settings, self.inputs.as_deref());
-        }
-    }
-
-    /// Sends an event to a client that joined.
-    fn send_event(&mut self, m: &mut NetMessages, peer: PeerId, index: u16, tick: u64, payload: &[u8]) {
-        if self.server.clients.get(&peer).is_some_and(|c| c.ready) {
-            write_event(&mut self.message, index, tick, payload);
-            let _ = m.send_internal(peer, true, &self.message);
         }
     }
 
@@ -1199,7 +1210,7 @@ impl Inner {
                 self.message.push(wire::READY);
                 self.message.extend_from_slice(&self.hash.to_le_bytes());
                 self.message.extend_from_slice(&self.hz.to_le_bytes());
-                let _ = m.send_internal(PeerId::HOST, true, &self.message);
+                let _ = m.send_internal(PeerId::HOST, true, self.message.clone());
                 if hash == self.hash {
                     self.client.joined = true;
                     self.client.error = None;
@@ -1223,12 +1234,19 @@ impl Inner {
                 self.client.error = Some(String::from_utf8_lossy(rest).into_owned());
             }
             wire::EVENT => {
-                if let Some((index, tick, payload)) = read_event(rest)
-                    && self.inbox.len() < OUTBOX_LIMIT
-                {
+                if let Some((index, tick, payload)) = read_event(rest) {
                     self.inbox.push((index, PeerId::HOST, tick, payload.to_vec()));
                 }
+                if self.inbox.iter().map(|e| e.3.len()).sum::<usize>() > MAX_INBOX {
+                    self.inbox.clear();
+                    let _ = m.disconnect(PeerId::HOST);
+                }
             }
+            wire::EVENT_PART | wire::EVENT_END => match join_pieces(&mut self.client.pieces, kind, rest) {
+                Ok(None) => {}
+                Ok(Some(whole)) => self.client_message(m, world, &whole, events),
+                Err(TooLarge) => _ = m.disconnect(PeerId::HOST),
+            },
             _ => {}
         }
     }
@@ -1236,12 +1254,15 @@ impl Inner {
     fn client_end(&mut self, m: &mut NetMessages, world: &mut World) {
         self.follow_world(world);
         if !self.client.joined {
+            // Events wait for the join, if there can be one.
+            if self.client.error.is_some() {
+                self.outbox.clear();
+            }
             return;
         }
         for (target, index, tick, payload) in std::mem::take(&mut self.outbox) {
             if target == Target::Server {
-                write_event(&mut self.message, index, tick, &payload);
-                let _ = m.send_internal(PeerId::HOST, true, &self.message);
+                send_all(m, PeerId::HOST, &event_messages(index, tick, &payload));
             }
         }
         self.client.send(m, world, self.inputs.as_deref_mut());
@@ -1255,11 +1276,16 @@ impl Inner {
                 crate::reflect::short_name(std::any::type_name::<T>())
             );
         };
-        if self.outbox.len() >= OUTBOX_LIMIT {
-            return;
-        }
         match encode_event(event) {
-            Ok(payload) => self.queue_payload(target, index, payload),
+            Ok(payload) => {
+                assert!(
+                    payload.len() <= MAX_EVENT_BYTES,
+                    "Replication: event `{}` takes {} bytes, more than MAX_EVENT_BYTES ({MAX_EVENT_BYTES}); send it in parts",
+                    self.events[index].name,
+                    payload.len()
+                );
+                self.queue_payload(target, index, payload);
+            }
             Err(e) => panic!(
                 "Replication: event `{}` doesn't serialize: {e}",
                 std::any::type_name::<T>()
@@ -1271,19 +1297,13 @@ impl Inner {
         let Some(index) = self.events.iter().position(|e| e.is_raw(name)) else {
             return Err(undeclared_raw(name));
         };
-        if bytes.len() > MAX_RAW_EVENT_BYTES {
+        if bytes.len() > MAX_EVENT_BYTES {
             return Err(Error::new(
                 ErrorKind::Limit,
                 format!(
-                    "Replication: raw event `{name}` has {} bytes, more than {MAX_RAW_EVENT_BYTES}",
+                    "Replication: raw event `{name}` has {} bytes, more than {MAX_EVENT_BYTES}",
                     bytes.len()
                 ),
-            ));
-        }
-        if self.outbox.len() >= OUTBOX_LIMIT {
-            return Err(Error::new(
-                ErrorKind::Limit,
-                format!("Replication: {OUTBOX_LIMIT} events wait to be sent already; raw event `{name}` was dropped"),
             ));
         }
         self.queue_payload(target, index, bytes.to_vec());
@@ -1332,13 +1352,50 @@ fn encode_event<T: Serialize>(event: &T) -> Result<Vec<u8>, rmp_serde::encode::E
 }
 
 /// An `EVENT` message: the kind, the event type and the tick as varints,
-/// then the payload.
-fn write_event(out: &mut Vec<u8>, index: u16, tick: u64, payload: &[u8]) {
-    out.clear();
-    out.push(wire::EVENT);
-    push_varint(out, u64::from(index));
-    push_varint(out, tick);
-    out.extend_from_slice(payload);
+/// then the payload. A large one is cut into pieces, which are sent in order.
+fn event_messages(index: u16, tick: u64, payload: &[u8]) -> Vec<renet::Bytes> {
+    let mut whole = Vec::with_capacity(payload.len() + 16);
+    whole.push(wire::EVENT);
+    push_varint(&mut whole, u64::from(index));
+    push_varint(&mut whole, tick);
+    whole.extend_from_slice(payload);
+    if whole.len() <= wire::PIECE {
+        return vec![whole.into()];
+    }
+    let pieces = whole.chunks(wire::PIECE);
+    let last = pieces.len() - 1;
+    pieces
+        .enumerate()
+        .map(|(i, piece)| {
+            let kind = if i == last { wire::EVENT_END } else { wire::EVENT_PART };
+            [&[kind], piece].concat().into()
+        })
+        .collect()
+}
+
+fn send_all(m: &mut NetMessages, peer: PeerId, messages: &[renet::Bytes]) {
+    for message in messages {
+        // Fails only for a peer that just left.
+        let _ = m.send_internal(peer, true, message.clone());
+    }
+}
+
+/// The other side sends an event no honest one would.
+struct TooLarge;
+
+/// One more piece of an event; the whole `EVENT` message with the last one.
+fn join_pieces(pieces: &mut Vec<u8>, kind: u8, piece: &[u8]) -> Result<Option<Vec<u8>>, TooLarge> {
+    if pieces.len() + piece.len() > MAX_EVENT_MESSAGE {
+        *pieces = Vec::new();
+        return Err(TooLarge);
+    }
+    pieces.extend_from_slice(piece);
+    if kind != wire::EVENT_END {
+        return Ok(None);
+    }
+    let whole = std::mem::take(pieces);
+    // Pieces of pieces would never end.
+    Ok((whole.first() == Some(&wire::EVENT)).then_some(whole))
 }
 
 fn read_event(bytes: &[u8]) -> Option<(u16, u64, &[u8])> {
@@ -1790,6 +1847,13 @@ impl Replication {
     /// each waiting entity gains its [priority](Replicated::with_priority)
     /// (scaled by its interest ring) every tick, and the highest go first.
     /// A client's own entities are always sent.
+    ///
+    /// A client whose connection carries less gets less: the server notices
+    /// when packets begin to queue on their way, and sends what the
+    /// connection takes, the newest state first, so that a slow player sees
+    /// fewer updates instead of old ones. A host behind a lobby server's relay
+    /// shares what that forwards between its clients. [`PeerStats::rate`] is what each
+    /// gets now.
     #[must_use]
     pub fn budget(mut self, bytes_per_second: u32) -> Self {
         self.declare().budget = bytes_per_second;
@@ -1828,7 +1892,8 @@ impl Replication {
     /// Sends each client only the entities near it, nearer ones more often
     /// (rings and rates from `config`; see [`Interest`]). A client's
     /// position is its owned entities' (or what
-    /// [`set_viewer`](Self::set_viewer) gave); entities without a position
+    /// [`set_viewer`](Self::set_viewer) gave), and while it owns nothing
+    /// (its character died) where it was last. Entities without a position
     /// and [global](Replicated::global) ones go to everyone.
     ///
     /// # Panics
@@ -2165,13 +2230,14 @@ impl Replication {
         }
     }
 
-    /// Sends `event` to the server (reliable, ordered). On the server
+    /// Sends `event` to the server: it arrives, after the ones sent before
+    /// it, unless the connection ends. On the server
     /// itself (the host's own player, or offline) it arrives there too, at
     /// the start of the next tick.
     ///
     /// # Panics
     /// If `T` isn't a declared event ([`event`](Self::event)), or the value
-    /// doesn't serialize (JSON: a map needs string keys).
+    /// doesn't serialize or takes more than [`MAX_EVENT_BYTES`].
     pub fn to_server<T: Serialize + 'static>(&mut self, event: &T) {
         self.declare().queue_event(Target::Server, event);
     }
@@ -2206,8 +2272,7 @@ impl Replication {
     /// # Errors
     /// [`ErrorKind::NotFound`] if `name` isn't a declared raw event
     /// ([`raw_event`](Self::raw_event)), [`ErrorKind::Limit`] past
-    /// [`MAX_RAW_EVENT_BYTES`] or when 4096 events wait to be sent already.
-    /// Nothing is sent then.
+    /// [`MAX_EVENT_BYTES`]. Nothing is sent then.
     pub fn to_server_raw(&mut self, name: &str, bytes: &[u8]) -> Result<(), Error> {
         match &mut self.inner {
             Some(inner) => inner.queue_raw(Target::Server, name, bytes),
@@ -2244,7 +2309,8 @@ impl Replication {
     }
 
     /// Server: where `peer` looks from, for interest (a spectator camera);
-    /// `None` goes back to its owned entities' positions.
+    /// `None` goes back to its owned entities' positions, and stays where it
+    /// is while it owns none.
     pub fn set_viewer(&mut self, peer: PeerId, position: Option<Vec3>) {
         if let Some(conn) = self.inner.as_mut().and_then(|i| i.server.clients.get_mut(&peer)) {
             conn.viewer = position;
@@ -2408,7 +2474,8 @@ impl Replication {
         match (inner.role, endpoint) {
             (ReplicationRole::Client, Some(m)) => inner.client_end(m, world),
             (ReplicationRole::Server, endpoint) => inner.server_end(endpoint, world),
-            _ => {}
+            // Nobody is there, or will be, to take them.
+            _ => inner.outbox.clear(),
         }
     }
 
@@ -2517,9 +2584,7 @@ mod tests {
     }
 
     fn binary_message<T: Serialize>(event: &T, tick: u64) -> Vec<u8> {
-        let mut out = Vec::new();
-        write_event(&mut out, 3, tick, &encode_event(event).unwrap());
-        out
+        event_messages(3, tick, &encode_event(event).unwrap())[0].to_vec()
     }
 
     fn round_trip<T: Serialize + DeserializeOwned + Send + Sync + Clone + PartialEq + std::fmt::Debug + 'static>(

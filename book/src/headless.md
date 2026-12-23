@@ -260,7 +260,7 @@ What it doesn't do:
 
 - **No pixels.** Draw calls are dropped, so text a system draws with
   `draw_text` (coin_dash's title and HUD) can't be checked: check the state
-  it is drawn from, or use an [offscreen GPU test](render-tests.md).
+  it is drawn from, or take a [picture without a window](#pictures-without-a-window).
 - **One tick per frame**, at a fixed size. A window runs as many ticks per
   frame as its clock says (one while a scenario runs), and can be resized.
 - **UI steps need frames.** In a window, a UI step lands in the frame after
@@ -317,6 +317,43 @@ fn the_hud_keeps_clear_of_the_notch_when_the_phone_turns() {
     report.assert_passed();
 }
 ```
+
+## Pictures without a window
+
+A headless run can also draw: the frames go through the same renderer as in a
+window, into a picture nobody sees. Then a test, a script or an
+[agent](agents.md) can look at the game without a window opening. It needs a
+GPU and the `window` feature, and works on desktop.
+
+For any game, without a change to its code, set `PONKO_OFFSCREEN=1`. Headless
+runs draw, and a game that calls `run()` opens no window: it goes on until it
+quits. With the [control endpoint](control.md) open, a tool steps it and asks
+for a `screenshot`, also while it is paused:
+
+```sh
+PONKO_OFFSCREEN=1 PONKO_CONTROL=1 PONKO_START_PAUSED=1 cargo run
+```
+
+In code it is `draw_offscreen`, which also turns on
+[headless frames](#menus-and-the-ui-headless-frames):
+
+```rust,no_run
+use ponko::prelude::*;
+
+Game::new("Yard", 1280, 720)
+    .draw_offscreen(true)
+    .sim_system(|ctx: &mut Ctx| {
+        if ctx.time.sim_tick() == 120 {
+            ctx.gfx.save_screenshot("yard.png");
+        }
+    })
+    .run_headless(121);
+```
+
+The picture is of the game's size, at one tick per frame, and sound stays
+off. Every frame waits for the GPU, so such a run is slower than one that
+draws nothing. To compare pictures against references in a test, use the
+[GPU regression tests](render-tests.md).
 
 ## The pointer, sounds and quitting
 

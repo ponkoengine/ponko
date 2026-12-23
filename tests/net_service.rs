@@ -149,8 +149,8 @@ fn an_endpoint_can_be_set_and_dropped_while_the_game_runs() {
             0 => ctx.net.messages = Some(NetMessages::loopback(2).remove(0)),
             1 => {
                 let messages = ctx.net.messages.as_ref().expect("set last tick");
-                // Polled by the engine: nothing to hear, nothing went wrong.
-                assert_eq!(messages.stats().packets_received, 0);
+                // Polled by the engine: it heard the other end being dropped.
+                assert!(messages.stats().packets_received > 0);
                 assert!(ctx.net.message_error().is_none());
                 ctx.net.messages = None;
             }

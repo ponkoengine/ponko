@@ -263,7 +263,7 @@ fn lit_scene(ctx: &mut Ctx, shadows: bool) {
     ctx.world.spawn((
         Transform2D::at(vec2(40.0, 32.0)),
         PointLight2D {
-            radius: 30.0,
+            range: 30.0,
             falloff: 0.5,
             shadows,
             ..Default::default()

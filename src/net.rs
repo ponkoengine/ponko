@@ -88,7 +88,9 @@ mod lockstep_conformance;
 mod message_conformance;
 mod messages;
 pub mod parts;
+mod player_key;
 mod players;
+mod quality;
 #[cfg(test)]
 mod raw_replication_conformance;
 #[cfg(test)]
@@ -97,6 +99,7 @@ mod replication_conformance;
 mod scripted;
 pub use link::LinkQuality;
 pub use messages::{Lane, MAX_MESSAGE_BYTES, MessageEvent, MessageStats, NetMessages, PeerId};
+pub use quality::PeerQuality;
 
 mod bind;
 mod desync;
@@ -141,7 +144,7 @@ pub use replicate::Mover2D;
 #[cfg(feature = "physics3d")]
 pub use replicate::Mover3D;
 pub use replicate::{
-    ClientStats, Corrected, DEFAULT_BUDGET, Fields, LevelStart, LevelStarted, LevelView, MAX_RAW_EVENT_BYTES, NetEvent,
+    ClientStats, Corrected, DEFAULT_BUDGET, Fields, LevelStart, LevelStarted, LevelView, MAX_EVENT_BYTES, NetEvent,
     NetId, PeerStats, Quantize, RawEvent, RawField, RawType, Replica, Replicate, ReplicateField, Replicated,
     Replication, ReplicationRole, ResendStats, Shared, on_server, replicated_bits,
 };

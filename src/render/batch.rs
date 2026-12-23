@@ -148,6 +148,9 @@ pub(crate) struct Batch {
     /// The render layers its sprites are on (`RenderLayers` bits): a 2D
     /// camera draws it if they share one with the camera's.
     pub layers: u32,
+    /// The 2D cameras that draw it ([`view_bit`]s): most sprites are for
+    /// every one, what a camera culls or places for itself for one.
+    pub views: u32,
     /// Blend mode and material (`sprite_material::style_key`); 0 for plain sprites.
     pub material: u32,
     /// The entries are triangle-list vertices ([`MESH`]), not sprites.
@@ -156,6 +159,24 @@ pub(crate) struct Batch {
     pub start: u32,
     pub end: u32,
 }
+
+impl Batch {
+    /// Whether the camera `view` ([`view_bit`]) with these render layers
+    /// draws it.
+    #[cfg_attr(not(feature = "window"), allow(dead_code))]
+    pub fn drawn_by(&self, layers: u32, view: u32) -> bool {
+        self.layers & layers != 0 && self.views & view != 0
+    }
+}
+
+/// The bit in [`Batch::views`] of the frame's 2D camera `index` (the main
+/// one is 0). Cameras from the 32nd on share the last.
+pub(crate) fn view_bit(index: usize) -> u32 {
+    1 << index.min(31)
+}
+
+/// Every 2D camera.
+pub(crate) const ALL_VIEWS: u32 = u32::MAX;
 
 /// A sprite as it was pushed on a [`DrawList`], with its clip and style:
 /// kept to push it again ([`DrawList::replay`]).
@@ -192,15 +213,16 @@ pub(crate) struct DrawList {
     /// 0 for plain sprites.
     states: Vec<u32>,
     /// This frame's clipped states (clipped or not on the default layer):
-    /// the clip, the style key and the render layers.
+    /// the clip, the style key, the render layers and the views.
     clipped: Vec<Clipped>,
     /// Where each of `clipped` is, by its bits: a UI pushes a clip of its
     /// own for many nodes, and looking each up along the list cost more
     /// than drawing them. Keeps its memory when cleared.
     clipped_at: std::collections::HashMap<ClipKey, u32, std::hash::BuildHasherDefault<ClipHasher>>,
     clip: Option<crate::camera::Rect>,
-    /// The render layers sprites are pushed on; `None`: the default one.
-    layers: Option<u32>,
+    /// The render layers and views sprites are pushed for; `None`: the
+    /// default layer in every view.
+    layers: Option<(u32, u32)>,
     /// True once a sprite was pushed deeper than the one before it this
     /// frame: the list must be sorted by depth to draw.
     needs_sort: bool,
@@ -282,25 +304,27 @@ impl Slots {
     }
 }
 
-/// A sprite state that is not one style key: its clip, style key and render
-/// layers.
-type Clipped = (Option<crate::camera::Rect>, u32, u32);
+/// A sprite state that is not one style key: its clip, style key, render
+/// layers and views.
+type Clipped = (Option<crate::camera::Rect>, u32, u32, u32);
 
 /// A [`Clipped`] state by its bits, to look it up in a map: the same
-/// rectangle, style and layers give the same key.
+/// rectangle, style, layers and views give the same key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct ClipKey {
     clip: Option<[u32; 4]>,
     style: u32,
     layers: u32,
+    views: u32,
 }
 
 impl ClipKey {
-    fn of((clip, style, layers): Clipped) -> Self {
+    fn of((clip, style, layers, views): Clipped) -> Self {
         Self {
             clip: clip.map(|c| [c.min.x, c.min.y, c.max.x, c.max.y].map(f32::to_bits)),
             style,
             layers,
+            views,
         }
     }
 }
@@ -408,12 +432,22 @@ impl DrawList {
     /// The render layers the sprites pushed from now on are on (until
     /// [`clear`](Self::clear)); `RenderLayers::DEFAULT` is the default.
     pub fn set_layers(&mut self, layers: u32) {
-        self.layers = (layers != DEFAULT_LAYERS).then_some(layers);
+        self.set_layers_and_views(layers, self.layers.map_or(ALL_VIEWS, |(_, views)| views));
+    }
+
+    /// The 2D cameras ([`view_bit`]s) that draw the sprites pushed from now
+    /// on (until [`clear`](Self::clear)); [`ALL_VIEWS`] is the default.
+    pub fn set_views(&mut self, views: u32) {
+        self.set_layers_and_views(self.layers(), views);
+    }
+
+    fn set_layers_and_views(&mut self, layers: u32, views: u32) {
+        self.layers = ((layers, views) != (DEFAULT_LAYERS, ALL_VIEWS)).then_some((layers, views));
     }
 
     /// The render layers sprites are pushed on now.
     pub fn layers(&self) -> u32 {
-        self.layers.unwrap_or(DEFAULT_LAYERS)
+        self.layers.map_or(DEFAULT_LAYERS, |(layers, _)| layers)
     }
     #[inline]
     pub fn push(&mut self, texture: u32, z: f32, instance: SpriteInstance) {
@@ -437,7 +471,8 @@ impl DrawList {
         let state = if self.clip.is_none() && self.layers.is_none() {
             style
         } else {
-            self.clipped_state(self.clip, style, self.layers.unwrap_or(DEFAULT_LAYERS))
+            let (layers, views) = self.layers.unwrap_or((DEFAULT_LAYERS, ALL_VIEWS));
+            self.clipped_state((self.clip, style, layers, views))
         };
         self.states.push(state);
         self.instances.push(instance);
@@ -461,8 +496,7 @@ impl DrawList {
     /// line: most sprites aren't clipped, and the push loop stays small.
     #[cold]
     #[inline(never)]
-    fn clipped_state(&mut self, clip: Option<crate::camera::Rect>, style: u32, layers: u32) -> u32 {
-        let wanted = (clip, style, layers);
+    fn clipped_state(&mut self, wanted: Clipped) -> u32 {
         if let Some(last) = self.clipped.last()
             && *last == wanted
         {
@@ -476,15 +510,24 @@ impl DrawList {
         CLIPPED | at
     }
 
-    /// The clip, style and render layers of `state`.
+    /// The batch of sprites `start..end` with `state` and `texture`.
     #[inline]
-    fn resolve(clipped: &[Clipped], state: u32) -> (Option<crate::camera::Rect>, u32, bool, u32) {
-        let (clip, style, layers) = if state & CLIPPED == 0 {
-            (None, state, DEFAULT_LAYERS)
+    fn batch(clipped: &[Clipped], state: u32, texture: u32, start: usize, end: usize) -> Batch {
+        let (clip, style, layers, views) = if state & CLIPPED == 0 {
+            (None, state, DEFAULT_LAYERS, ALL_VIEWS)
         } else {
             clipped[(state & !CLIPPED) as usize]
         };
-        (clip, style & !MESH, style & MESH != 0, layers)
+        Batch {
+            clip,
+            layers,
+            views,
+            material: style & !MESH,
+            mesh: style & MESH != 0,
+            texture,
+            start: start as u32,
+            end: end as u32,
+        }
     }
 
     /// Whether any sprite this frame has a blend mode or material other
@@ -543,7 +586,7 @@ impl DrawList {
             let (clip, style) = if state & CLIPPED == 0 {
                 (None, state)
             } else {
-                let (clip, style, _) = self.clipped[(state & !CLIPPED) as usize];
+                let (clip, style, ..) = self.clipped[(state & !CLIPPED) as usize];
                 (clip, style)
             };
             Recorded {
@@ -599,7 +642,7 @@ impl DrawList {
         };
         let mut any = false;
         for i in start..self.instances.len() {
-            if let Some((_, style, _)) = clipped_inner(self.states[i], &self.clipped) {
+            if let Some((_, style, ..)) = clipped_inner(self.states[i], &self.clipped) {
                 if !inside(&self.instances[i], style) {
                     return;
                 }
@@ -610,11 +653,11 @@ impl DrawList {
             return;
         }
         for i in start..self.instances.len() {
-            if let Some((_, style, layers)) = clipped_inner(self.states[i], &self.clipped) {
-                self.states[i] = if outer.is_none() && layers == DEFAULT_LAYERS {
+            if let Some((_, style, layers, views)) = clipped_inner(self.states[i], &self.clipped) {
+                self.states[i] = if outer.is_none() && (layers, views) == (DEFAULT_LAYERS, ALL_VIEWS) {
                     style
                 } else {
-                    self.clipped_state(outer, style, layers)
+                    self.clipped_state((outer, style, layers, views))
                 };
             }
         }
@@ -633,7 +676,12 @@ impl DrawList {
     pub fn drawn_bounds(&self) -> Option<crate::camera::Rect> {
         let (mut min, mut max) = ([f32::INFINITY; 2], [f32::NEG_INFINITY; 2]);
         for (s, &state) in self.instances.iter().zip(&self.states) {
-            let (clip, style, mesh, _) = Self::resolve(&self.clipped, state);
+            let Batch {
+                clip,
+                material: style,
+                mesh,
+                ..
+            } = Self::batch(&self.clipped, state, 0, 0, 0);
             // A plain sprite tinted fully transparent (a UI node's clear
             // fill) leaves its pixels as they were.
             if style == 0 && s.color[3] == 0 {
@@ -790,22 +838,12 @@ impl DrawList {
         for (i, &(_, src)) in self.order.iter().enumerate() {
             let texture = textures[src as usize];
             let state = self.states[src as usize];
-            let i = i as u32;
             match &mut run {
-                Some(b) if b.texture == texture && run_state == state => b.end = i + 1,
+                Some(b) if b.texture == texture && run_state == state => b.end = i as u32 + 1,
                 _ => {
                     batches.extend(run);
-                    let (clip, material, mesh, layers) = Self::resolve(&self.clipped, state);
                     run_state = state;
-                    run = Some(Batch {
-                        clip,
-                        layers,
-                        material,
-                        mesh,
-                        texture,
-                        start: i,
-                        end: i + 1,
-                    });
+                    run = Some(Self::batch(&self.clipped, state, texture, i, i + 1));
                 }
             }
         }
@@ -823,16 +861,7 @@ impl DrawList {
                 .zip(&states[start..])
                 .position(|(&t, &s)| t != texture || s != state)
                 .unwrap_or(textures.len() - start);
-            let (clip, material, mesh, layers) = Self::resolve(clipped, state);
-            batches.push(Batch {
-                clip,
-                layers,
-                material,
-                mesh,
-                texture,
-                start: start as u32,
-                end: (start + len) as u32,
-            });
+            batches.push(Self::batch(clipped, state, texture, start, start + len));
             start += len;
         }
     }
@@ -1033,6 +1062,7 @@ mod tests {
                 Batch {
                     clip: None,
                     layers: 1,
+                    views: ALL_VIEWS,
                     material: 0,
                     mesh: false,
                     texture: 1,
@@ -1042,6 +1072,7 @@ mod tests {
                 Batch {
                     clip: None,
                     layers: 1,
+                    views: ALL_VIEWS,
                     material: 0,
                     mesh: false,
                     texture: 2,
@@ -1208,6 +1239,7 @@ mod tests {
                 Batch {
                     clip: None,
                     layers: 1,
+                    views: ALL_VIEWS,
                     material: 0,
                     mesh: false,
                     texture: 1,
@@ -1217,6 +1249,7 @@ mod tests {
                 Batch {
                     clip: None,
                     layers: 1,
+                    views: ALL_VIEWS,
                     material: 0,
                     mesh: false,
                     texture: 2,
@@ -1244,6 +1277,7 @@ mod tests {
             &[Batch {
                 clip: None,
                 layers: 1,
+                views: ALL_VIEWS,
                 material: 0,
                 mesh: false,
                 texture: 7,
@@ -1268,6 +1302,7 @@ mod tests {
                 Batch {
                     clip: None,
                     layers: 1,
+                    views: ALL_VIEWS,
                     material: 0,
                     mesh: false,
                     texture: 1,
@@ -1277,6 +1312,7 @@ mod tests {
                 Batch {
                     clip: None,
                     layers: 1,
+                    views: ALL_VIEWS,
                     material: 0,
                     mesh: false,
                     texture: 2,
@@ -1286,6 +1322,7 @@ mod tests {
                 Batch {
                     clip: None,
                     layers: 1,
+                    views: ALL_VIEWS,
                     material: 0,
                     mesh: false,
                     texture: 1,
@@ -1312,6 +1349,7 @@ mod tests {
                 Batch {
                     clip: None,
                     layers: 1,
+                    views: ALL_VIEWS,
                     material: 0,
                     mesh: false,
                     texture: 1,
@@ -1321,6 +1359,7 @@ mod tests {
                 Batch {
                     clip: None,
                     layers: 1,
+                    views: ALL_VIEWS,
                     material: 0,
                     mesh: false,
                     texture: 2,
@@ -1346,6 +1385,7 @@ mod tests {
             &[Batch {
                 clip: None,
                 layers: 1,
+                views: ALL_VIEWS,
                 material: 0,
                 mesh: false,
                 texture: 3,

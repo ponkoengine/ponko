@@ -485,6 +485,9 @@ impl Ctx {
         crate::reflect::WorldReflect::reflect::<RenderLayers>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::camera::CameraTarget>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::storage::SaveRegion>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::interact::Usable>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::interact::Uses>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::timers::Lifetime>(&mut world);
         crate::reflect::reflect_sprite(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::light2d::PointLight2D>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::light2d::SpotLight2D>(&mut world);
@@ -494,6 +497,7 @@ impl Ctx {
         #[cfg(feature = "3d")]
         crate::reflect::reflect_particle_emitter3d(&mut world);
         crate::reflect::reflect_animation(&mut world);
+        world.on_add::<crate::sheet::SpriteAnimator>(crate::sheet::dress);
         crate::reflect::reflect_sprite_material(&mut world);
         crate::reflect::WorldReflect::reflect_resource::<crate::look::LevelLook>(&mut world);
         crate::reflect::reflect_skeleton2d(&mut world);
@@ -535,6 +539,7 @@ impl Ctx {
             watcher.clone(),
             world.resource::<crate::reflect::TextureNames>().clone(),
             world.resource::<crate::reflect::SpriteMaterialNames>().clone(),
+            world.resource::<crate::import::ClipFiles>().clone(),
             #[cfg(feature = "3d")]
             world.resource::<crate::reflect::MeshNames>().clone(),
             #[cfg(feature = "3d")]
@@ -638,6 +643,12 @@ impl Ctx {
     pub(crate) fn gpu_loss_error(&self) -> Option<crate::error::Error> {
         let why = self.gfx.gpu_lost.as_deref()?;
         Some(crate::error::Error::new(crate::error::ErrorKind::GpuLost, why))
+    }
+
+    /// Whether frames are drawn: in a window, or without one
+    /// ([`Game::draw_offscreen`](crate::Game::draw_offscreen)).
+    pub(crate) fn draws_frames(&self) -> bool {
+        !self.headless || self.gfx.renderer.is_some()
     }
 
     /// Engine side: draw everything queued this frame, then reset the queue.
@@ -820,6 +831,20 @@ impl Ctx {
         }
         cameras.push(Camera2DFrame::of(&self.camera, None));
         cameras.extend(self.views2d.iter().map(|v| Camera2DFrame::of(&v.camera, v.clear)));
+    }
+
+    /// The 2D camera `index` (0 is the main one), and what to push sprites
+    /// for it alone with ([`DrawList::set_views`]). A camera without others
+    /// isn't told apart: its sprites are for every view.
+    ///
+    /// [`DrawList::set_views`]: crate::render::batch::DrawList::set_views
+    pub(crate) fn view2d(&self, index: usize) -> Option<(u32, crate::camera2d::Camera2D)> {
+        use crate::render::batch::{ALL_VIEWS, view_bit};
+        match index {
+            0 if self.views2d.is_empty() => Some((ALL_VIEWS, self.camera)),
+            0 => Some((view_bit(0), self.camera)),
+            _ => self.views2d.get(index - 1).map(|v| (view_bit(index), v.camera)),
+        }
     }
 
     /// Tells every camera the window's size (each takes its part of it
@@ -1108,6 +1133,7 @@ impl Ctx {
     pub(crate) fn draw_world_sprites(&mut self) {
         use crate::hierarchy::Hidden;
         use crate::sprite_material::{BlendMode, SpriteMaterial};
+        use crate::tilemap::Parallax;
         use ponko_ecs::Without;
         let (draw_list, resized) = (&mut self.gfx.draw_list, &self.gfx.resized);
         // Plain sprites first, on the same path as before blend modes and
@@ -1116,6 +1142,7 @@ impl Ctx {
             Without<BlendMode>,
             Without<SpriteMaterial>,
             Without<RenderLayers>,
+            Without<Parallax>,
             Without<Hidden>,
         )>();
         let n = query.count();
@@ -1134,6 +1161,7 @@ impl Ctx {
         }
         self.draw_styled_sprites();
         self.draw_layered_sprites();
+        self.draw_parallax_sprites();
         crate::skeleton2d::draw_skeletons(self);
     }
 
@@ -1152,7 +1180,10 @@ impl Ctx {
                 Option<&BlendMode>,
                 Option<&SpriteMaterial>,
             )>()
-            .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>();
+            .filter::<(
+                ponko_ecs::Without<crate::tilemap::Parallax>,
+                ponko_ecs::Without<crate::hierarchy::Hidden>,
+            )>();
         if layered.count() == 0 {
             return;
         }
@@ -1163,6 +1194,47 @@ impl Ctx {
             draw_list.push_styled(s.texture.id, style, s.z, sprite_instance(resized, t, s));
         });
         draw_list.set_layers(before);
+    }
+
+    /// The sprites with [`Parallax`](crate::tilemap::Parallax), for each
+    /// camera at their place for it; most games have none.
+    #[inline(never)]
+    fn draw_parallax_sprites(&mut self) {
+        use crate::sprite_material::{BlendMode, SpriteMaterial, style_key};
+        use crate::tilemap::Parallax;
+        let before = self.gfx.draw_list.layers();
+        let mut index = 0;
+        while let Some((views, camera)) = self.view2d(index) {
+            index += 1;
+            let center = camera.visible_rect().center();
+            let (draw_list, resized) = (&mut self.gfx.draw_list, &self.gfx.resized);
+            let mut query = self
+                .world
+                .query::<(
+                    &Transform2D,
+                    &Sprite,
+                    &Parallax,
+                    Option<&RenderLayers>,
+                    Option<&BlendMode>,
+                    Option<&SpriteMaterial>,
+                )>()
+                .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>();
+            if query.count() == 0 {
+                return;
+            }
+            draw_list.set_views(views);
+            query.for_each(|(t, s, parallax, layers, blend, material)| {
+                draw_list.set_layers(layers.map_or(before, |l| l.0));
+                let style = style_key(blend.copied().unwrap_or_default(), material.copied());
+                let shown = Transform2D {
+                    position: t.position + parallax.shift(center),
+                    ..*t
+                };
+                draw_list.push_styled(s.texture.id, style, s.z, sprite_instance(resized, &shown, s));
+            });
+            draw_list.set_layers(before);
+        }
+        self.gfx.draw_list.set_views(crate::render::batch::ALL_VIEWS);
     }
 
     /// The sprites with a [`BlendMode`](crate::render::BlendMode) or a
@@ -1179,6 +1251,7 @@ impl Ctx {
             .filter::<(
                 Or<(With<BlendMode>, With<SpriteMaterial>)>,
                 Without<crate::camera::RenderLayers>,
+                Without<crate::tilemap::Parallax>,
                 Without<crate::hierarchy::Hidden>,
             )>();
         let n = styled.count();
@@ -1205,7 +1278,7 @@ impl Ctx {
         }
     }
 
-    /// The GPU a [`Game::bench_offscreen`](crate::Game::bench_offscreen) run
+    /// The GPU a [`Game::draw_offscreen`](crate::Game::draw_offscreen) run
     /// draws on (name and backend), or `None` without a renderer. Unstable
     /// (`bench-internals`).
     #[doc(hidden)]
@@ -1330,6 +1403,7 @@ impl Ctx {
         for name in names.drain(..) {
             self.load_named(Named::Texture, &name, missing)?;
         }
+        self.load_clips_named(json, missing)?;
         crate::reflect::asset_names(json, "Skeleton2D", "skeleton", &mut names);
         for name in names.drain(..) {
             self.load_named(Named::Skeleton2d, &name, missing)?;
@@ -1443,6 +1517,16 @@ impl Ctx {
                     self.assets.report_reload(name, applied.map_err(String::from));
                     continue;
                 }
+                Asset::Import => {
+                    let applied = self.gfx.reload_import(&name);
+                    self.assets.report_reload(name, applied.map_err(String::from));
+                    continue;
+                }
+                Asset::Clips => {
+                    let applied = self.gfx.reload_sprite_clips(|path| path == name);
+                    self.assets.report_reload(name, applied.map_err(String::from));
+                    continue;
+                }
                 Asset::Prefab => {
                     let applied = self.reload_prefab(&name);
                     self.assets.report_reload(name, applied);
@@ -1501,6 +1585,10 @@ impl Ctx {
                             was.height()
                         );
                         self.image_resized(&name, was, now);
+                        // Cut again; what no longer fits is said where it is played.
+                        if let Err(e) = self.gfx.reload_sprite_clips(|path| path == name) {
+                            eprintln!("ponko: {e}");
+                        }
                         resized.push(now);
                     }
                     self.assets.reloaded_textures.push(now);

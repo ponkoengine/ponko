@@ -376,6 +376,18 @@ fn ponko_elapsed_time_wrapped(period_seconds: u32) -> f32 {
     return f32(frame.time_seconds[i] % max(period_seconds, 1u)) + frame.time_fraction[i];
 }
 
+// The normal (X along +u, Y up the image, Z out of the surface) in a texel
+// of a normal map. The two-channel formats (BC5, EAC RG11), which packaged
+// normal maps have, store X and Y only and read 0 in blue, which no normal
+// map with a Z has: there Z is the rest of the unit length.
+fn ponko_normal_from_map(texel: vec3<f32>) -> vec3<f32> {
+    let m = texel * 2.0 - 1.0;
+    if texel.b == 0.0 {
+        return vec3<f32>(m.xy, sqrt(max(1.0 - dot(m.xy, m.xy), 0.0)));
+    }
+    return m;
+}
+
 // The unit direction from `p` towards whoever is looking: the camera, or
 // the sun when drawing shadow maps. Billboards face it in their `vertex`
 // function, so their shadows are cast by the side the sun sees.
@@ -1372,7 +1384,7 @@ fn fill_layers(s: Surface, uv: vec2<f32>, uv1: vec2<f32>, steps: ScreenSteps, ge
     l.clearcoat_roughness = clamp(values[0].y * layer_map(MAP_CLEARCOAT_ROUGHNESS, vec4<f32>(1.0)).g, 0.03, 1.0);
     l.clearcoat_normal = geometric;
     if has_layer_map(MAP_CLEARCOAT_NORMAL) {
-        var m = layer_map(MAP_CLEARCOAT_NORMAL, vec4<f32>(0.5, 0.5, 1.0, 1.0)).xyz * 2.0 - 1.0;
+        var m = ponko_normal_from_map(layer_map(MAP_CLEARCOAT_NORMAL, vec4<f32>(0.5, 0.5, 1.0, 1.0)).xyz);
         m = vec3<f32>(m.xy * values[0].z, m.z);
         // glTF: +Y up the image, along -v (see `surface_at`).
         var coat_basis = basis;

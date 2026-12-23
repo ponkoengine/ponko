@@ -1270,12 +1270,12 @@
         "falloff": 2.0,
         "height": 64.0,
         "intensity": 1.0,
-        "radius": 200.0,
+        "range": 200.0,
         "shadows": false
       },
       "name": "PointLight2D",
       "schema": {
-        "description": "A light shining from its entity's d2::Transform position in every direction, out to radius world units. Rotation and scale are ignored.",
+        "description": "A light shining from its entity's d2::Transform position in every direction, out to range world units. Rotation and scale are ignored.",
         "properties": {
           "color": {
             "description": "sRGB color (alpha ignored). Default white.",
@@ -1290,7 +1290,7 @@
             "x-ponko-order": ["r", "g", "b", "a"]
           },
           "falloff": {
-            "description": "How fast the light fades toward radius: the light is (1 - distance / radius) ^ falloff. 1 fades evenly, 2 (the default) keeps a bright core.",
+            "description": "How fast the light fades toward range: the light is (1 - distance / range) ^ falloff. 1 fades evenly, 2 (the default) keeps a bright core.",
             "type": "number",
             "x-ponko-range": [0.1, 4.0]
           },
@@ -1304,7 +1304,7 @@
             "type": "number",
             "x-ponko-range": [0.0, 4.0]
           },
-          "radius": {
+          "range": {
             "description": "Reach in world units: no light beyond it. Default 200.",
             "type": "number",
             "x-ponko-handle": "radius",
@@ -1317,18 +1317,18 @@
         },
         "required": [],
         "type": "object",
-        "x-ponko-order": ["color", "intensity", "radius", "falloff", "height", "shadows"]
+        "x-ponko-order": ["color", "intensity", "range", "falloff", "height", "shadows"]
       },
       "source": { "file": "src/light2d.rs", "line": 38, "package": "ponko" }
     },
     {
       "default": {
-        "angle": 0.5235987901687622,
+        "outer_angle": 0.5235987901687622,
         "color": { "a": 1.0, "b": 1.0, "g": 1.0, "r": 1.0 },
         "falloff": 2.0,
         "height": 64.0,
         "intensity": 1.0,
-        "radius": 300.0,
+        "range": 300.0,
         "shadows": false,
         "softness": 0.20000000298023224
       },
@@ -1336,8 +1336,8 @@
       "schema": {
         "description": "A cone of light from its entity's d2::Transform position, pointing along its rotation (rotation 0 points right, along +x; positive turns clockwise on screen, as sprites do). Fades like a PointLight.",
         "properties": {
-          "angle": {
-            "description": "Half the cone's width, in radians (0 to π). Default π/6 (a 60° cone).",
+          "outer_angle": {
+            "description": "Half the cone's width, in radians (0 to π), as the 3D spot light's. Default π/6 (a 60° cone).",
             "type": "number",
             "x-ponko-angle": true,
             "x-ponko-range": [0.0, 3.1415927410125732]
@@ -1355,7 +1355,7 @@
             "x-ponko-order": ["r", "g", "b", "a"]
           },
           "falloff": {
-            "description": "How fast the light fades toward radius: 1 evenly, 2 (the default) keeps a bright core.",
+            "description": "How fast the light fades toward range: 1 evenly, 2 (the default) keeps a bright core.",
             "type": "number",
             "x-ponko-range": [0.1, 4.0]
           },
@@ -1369,7 +1369,7 @@
             "type": "number",
             "x-ponko-range": [0.0, 4.0]
           },
-          "radius": {
+          "range": {
             "description": "Reach in world units. Default 300.",
             "type": "number",
             "x-ponko-handle": "radius",
@@ -1390,10 +1390,10 @@
         "x-ponko-order": [
           "color",
           "intensity",
-          "radius",
+          "range",
           "falloff",
           "height",
-          "angle",
+          "outer_angle",
           "softness",
           "shadows"
         ]
@@ -1657,7 +1657,7 @@
                   "rect": {
                     "additionalProperties": false,
                     "properties": {
-                      "half_extents": {
+                      "size": {
                         "description": "From the middle to the sides.",
                         "items": { "type": "number" },
                         "maxItems": 2,
@@ -1667,7 +1667,7 @@
                         "x-ponko-unit": "px"
                       }
                     },
-                    "required": ["half_extents"],
+                    "required": ["size"],
                     "type": "object"
                   }
                 },
@@ -1966,7 +1966,7 @@
                   "box": {
                     "additionalProperties": false,
                     "properties": {
-                      "half_extents": {
+                      "size": {
                         "description": "From the middle to the sides.",
                         "items": { "type": "number" },
                         "maxItems": 3,
@@ -1976,7 +1976,7 @@
                         "x-ponko-unit": "m"
                       }
                     },
-                    "required": ["half_extents"],
+                    "required": ["size"],
                     "type": "object"
                   }
                 },
