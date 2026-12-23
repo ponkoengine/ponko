@@ -88,9 +88,10 @@ systems, the engine moves each sound to its entity and sets its volume,
 panning and doppler from where the listener is. The listener follows
 `ctx.scene3d.camera`; to hear from somewhere else, such as the player in a
 third-person game, call `ctx.audio.set_listener(Some(..))`.
-Positions use world units; doppler assumes metres and takes velocities
-from frame to frame. Set `doppler: 0.0` to turn it off, for example for
-something that teleports.
+Positions use world units; doppler assumes metres and works out how fast the
+listener and each sound move from their positions, smoothed over about a
+tenth of a second. A jump (a camera cut, a respawn, a teleport) isn't a
+movement and doesn't change the pitch. Set `doppler: 0.0` to turn it off.
 
 <div class="lang-pair">
 <div>
