@@ -431,8 +431,13 @@ pub fn new_component(level: &Level, catalog: &Catalog, id: Id, name: &str) -> Va
         return json!({});
     }
     let (size, model) = size_of(level, id);
+    let picture = level
+        .doc
+        .component(id, "Sprite")
+        .and_then(|s| s.get("texture")?.as_str());
     // A box is nearest to most things.
     match name {
+        "Collider" if picture == Some("shape:circle") => value["shape"] = json!({ "Circle": { "radius": 0.0 } }),
         "Collider" => value["shape"] = json!({ "Rect": { "size": [0.0, 0.0] } }),
         "Collider3D" if model.as_deref() == Some("shape:sphere") => {
             value["shape"] = json!({ "Sphere": { "radius": 0.0 } });
@@ -441,6 +446,14 @@ pub fn new_component(level: &Level, catalog: &Catalog, id: Id, name: &str) -> Va
         _ => {}
     }
     crate::fields::fit(&mut value, size, model.as_deref());
+    // The ground: some depth under it, or things fall through.
+    let tall = value.pointer_mut("/shape/Cuboid/size/1");
+    if name == "Collider3D"
+        && let Some(tall) = tall.filter(|tall| tall.as_f64().is_some_and(|y| y < 0.05))
+    {
+        *tall = json!(0.5);
+        value["offset"] = json!([0.0, -0.25, 0.0]);
+    }
     value
 }
 

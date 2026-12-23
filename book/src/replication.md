@@ -547,13 +547,95 @@ let game = Game::new("Runner", 800, 600)
 
 Both sides round the state and the input to their quantization after
 every step, so a step that depends only on the state and the input
-predicts **exactly**: no corrections, even under loss. Orb Arena's test
-checks that (`corrections == 0`). Two rules keep it that way:
+predicts **exactly**: no corrections, even under loss. Two rules keep it that
+way:
 
-- Put the whole movement in `step`, walls included. Changes other server
+- Put the whole movement in `step`. Changes other server
   systems make (a knockback, a teleport) arrive as [corrections](#corrections-that-do-not-jump).
-- Read nothing else in `step`: no time, no random numbers, no other
-  entities.
+- Read nothing else in `step`: no clock, no random numbers, no other
+  entities. Walls and moving platforms are the exception, and come next.
+
+### Walls, slopes and moving platforms
+
+Most characters walk into things. `predicted_in_level` gives the step the level
+as well, and a `Mover2D` or `Mover3D` walks through it as a
+[physics character](physics.md#a-character-that-runs-and-jumps) does, with no
+collision code of yours:
+
+```rust
+use ponko::d2;
+use ponko::net::{Level, Mover2D, Replicate, Replicated, Replication, SpawnPlayer};
+
+#[derive(Replicate, Clone, Copy, Default)]
+struct Pad {
+    #[replicate(bits = 2)]
+    run: i8,
+    jump: bool,
+}
+
+fn run(hero: &mut Mover2D, pad: &Pad, level: &Level<'_>) {
+    hero.velocity.x = f32::from(pad.run) * 120.0;
+    if pad.jump {
+        hero.jump(320.0);
+    }
+    // What it walks as, and how: slopes, steps, coyote time.
+    level.move_2d(hero, &d2::Collider::rect(vec2(12.0, 20.0)), &d2::Character::default());
+}
+
+fn spawn_heroes(ctx: &mut Ctx) {
+    for new in ctx.events.read::<SpawnPlayer>() {
+        ctx.commands.spawn((Mover2D::at(vec2(40.0, 80.0)), Replicated::owned_by(new.player)));
+    }
+}
+
+/// Every frame: the sprite goes where its hero is.
+fn show(ctx: &mut Ctx) {
+    ctx.world
+        .query::<(&Mover2D, &mut d2::Transform)>()
+        .for_each(|(hero, at)| at.position = hero.position);
+}
+
+let game = Game::new("Crab Cliffs", 960, 640)
+    .physics(vec2(0.0, 980.0))
+    .replication(
+        Replication::new()
+            .interpolated::<Mover2D>()
+            .predicted_in_level::<Mover2D, Pad>(run)
+            .smooth_corrections::<Mover2D>(0.1, 80.0),
+    )
+    .sim_system(spawn_heroes)
+    .system(show);
+# let _ = game;
+```
+
+- **The level is every fixed collider** that is no sensor: tilemaps
+  (`map.colliders(..)`), boxes, meshes, terrain. Load it on every side, from the
+  same file; the ids and the order may differ. When one goes away or appears (a
+  door), the step sees it from the next tick on.
+- **Moving platforms** go along a [`MovingPlatform`](physics.md#moving-platforms):
+  where it is depends only on the time, so nobody sends it, and your machine
+  knows where it will be when the server gets your input. Riding one is exact.
+- **Whatever else moves isn't in it**: other players, crates, cars. Your machine
+  can't know where they will be. Let a system on the server push the hero back
+  (that is a [correction](#corrections-that-do-not-jump), and it slides), or let
+  players pass through each other.
+- `level.physics()` and `level.physics3d()` answer rays and overlaps as
+  `ctx.physics` does, for a wall jump or a ledge to hang on. `level.time` is
+  the server's clock since the level began.
+- A state of your own can have more than the mover: put a `Mover2D` in your
+  component and call its `fields` in your `Replicate::fields`.
+
+In [`tests/net_walk.rs`](https://github.com/ponkoengine/ponko/blob/main/tests/net_walk.rs) a hero
+runs, jumps, drops through planks and rides platforms for 36 seconds, 100 ms
+from the server and with 2% of the packets lost. It answers in the same tick, and
+nothing is corrected.
+
+**What it costs**, on an Apple M4 Max with other work running: ten steps of one
+player, about what a client replays when it is corrected, took 9 µs in 2D and up
+to 91 µs in 3D. A server that moves sixteen players took 14 µs a tick in 2D and
+up to 172 µs in 3D. The levels are small (113 tiles, 12 boxes);
+`cargo test --release --features physics,physics3d --test net_walk -- --ignored --nocapture` measures it on
+your machine, and your own level goes in there easily.
 
 ### Corrections that do not jump
 
@@ -589,7 +671,7 @@ and says its rate when it joins; the server applies that many a second,
 whatever its own `fixed_hz` is, so 60 Hz clients can play on a 30 or 20 Hz
 server that allows it with `max_client_hz(60.0)`. After a hitch it applies up to twice as many until the backlog is
 gone, but over time never more than the client's rate, however many arrive.
-Since a step moves by one input and not by time, a client with more ticks
+Unless a step uses `level.dt`, it moves by one input and not by time, and a client with more ticks
 moves further: run every client at the same rate, and give that rate to
 `Replication::max_client_hz(hz)` if the server runs slower. The default
 follows the tick rate. A client above it is refused, and
@@ -888,6 +970,26 @@ arrive once, changes travel as deltas, the budget holds, interest
 despawns what leaves, prediction is exact, events arrive once and in
 order. It runs again over the lossy loopback, UDP, WebSocket and the Steam
 relay (`--features steam`).
+
+## Two Crabs: a whole co-op game
+
+Two coins lie far apart and can only be picked up at the same moment, one crab
+at each. How many pairs do two players get in a minute? The game is one short
+file, with nothing left out: hosting, joining, a crab for everyone who plays,
+shared rules and a shared clock.
+
+```sh
+cargo run --example two_crabs                    # host, and wait for a friend
+cargo run --example two_crabs -- join 127.0.0.1  # join, here or with the host's address
+```
+
+What it declares and what the host decides:
+
+```rust,no_run
+{{#include ../../examples/two_crabs.rs:game}}
+```
+
+`tests/two_crabs.rs` has two bots play it over the network.
 
 ## Orb Arena: the reference game
 

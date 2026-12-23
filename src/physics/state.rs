@@ -117,6 +117,7 @@ impl Physics {
         // new pipeline makes the next step select again.
         w.physics_pipeline = rp::PhysicsPipeline::new();
         self.links.clone_from(&from.links);
+        self.fixed_changes += 1;
         self.dropping.clone_from(&from.dropping);
         self.gravity = from.gravity;
         self.step = from.step;
