@@ -40,8 +40,8 @@ pub use classes::{ClassObject, LevelEntity};
 pub use ldtk::{LdtkLayout, LdtkLevel, LdtkWorld};
 pub(crate) use level::resolve as resolve_relative_asset;
 pub use level::{
-    Layer, LayerKind, Level, LevelLayer, LevelObject, LevelOptions, LevelRoot, ObjectShape, PlacedTile, Properties,
-    TileInfo, TileLayer, Tileset,
+    Layer, LayerKind, Level, LevelLayer, LevelObject, LevelOptions, LevelRoot, ObjectPicture, ObjectShape, PlacedTile,
+    Properties, TileInfo, TileLayer, Tileset,
 };
 pub(crate) use level::{TilePacking, repack};
 #[cfg(feature = "editor")]

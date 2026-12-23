@@ -771,6 +771,7 @@ fn read_object(
         rotation,
         shape,
         tile,
+        picture: None,
         visible: flag(o, "visible", true),
         properties,
     })
