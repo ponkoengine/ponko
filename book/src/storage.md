@@ -115,6 +115,12 @@ out. A [level spawned from Tiled or LDtk](tiles.md#levels-and-saves) is, all
 but its prefab objects; after `load_world`, spawn it again with
 `LevelOptions::without_saved_objects`.
 
+A component that refers to an entity the save doesn't hold, because that one
+has `NotSaved` or was despawned before, keeps the reference, and it is dead
+after the load: `world.get` gives `None`, and no entity spawned later ever
+gets that id. So check a loaded target as you would any other, and find or
+spawn again what isn't saved.
+
 A save slot is one player's file, so `load_world` is refused while a
 [lockstep session](networking.md) is connecting or running: the other peers
 don't have it.

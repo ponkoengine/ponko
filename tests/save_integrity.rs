@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use ponko::prelude::*;
-use ponko::reflect::SaveFormat;
+use ponko::reflect::{NotSaved, SaveFormat};
 use serde::{Deserialize, Serialize};
 
 /// Explored tiles by position: JSON has no such keys.
@@ -120,6 +120,43 @@ fn infinity_and_nan_come_back_from_both_formats_and_the_backup() {
                 assert_eq!(format!("{:?}", ctx.world.save().unwrap()), want);
             }
         }
+    });
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[derive(Component, Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Targets(Vec<Entity>);
+
+#[test]
+fn a_reference_to_an_entity_that_was_not_saved_never_finds_a_later_one() {
+    let dir = std::env::temp_dir().join(format!("ponko-save-references-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    // A cart that lost a part, and a turret that aims at two entities the
+    // save doesn't hold.
+    let mut ids = None;
+    Game::new("t", 1, 1).data_dir(&dir).run_headless(0, |ctx| {
+        ctx.world.reflect::<Targets>();
+        let cart = ctx.spawn_prefab("prefabs/cart.json", vec2(0.0, 0.0)).unwrap();
+        let part = ctx.world.get::<PrefabParts>(cart).unwrap().0[0];
+        ctx.world.despawn(part);
+        let scenery = ctx.world.spawn((NotSaved,));
+        let shot = ctx.world.spawn((Targets(vec![]),));
+        ctx.world.despawn(shot);
+        let turret = ctx.world.spawn((Targets(vec![scenery, shot, cart]),));
+        ctx.storage.save_world(&ctx.world, "s").unwrap();
+        ids = Some((cart, turret, vec![scenery, shot, cart]));
+    });
+    let (cart, turret, aims) = ids.unwrap();
+    Game::new("t", 1, 1).data_dir(&dir).run_headless(0, |ctx| {
+        ctx.world.reflect::<Targets>();
+        ctx.load_world("s").unwrap();
+        let later: Vec<Entity> = (0..20).map(|_| ctx.world.spawn((Targets(vec![]),))).collect();
+        let targets = ctx.world.get::<Targets>(turret).unwrap().0.clone();
+        assert_eq!(targets, aims, "references read back as they were");
+        let alive: Vec<bool> = targets.iter().map(|&e| ctx.world.is_alive(e)).collect();
+        assert_eq!(alive, [false, false, true]);
+        ctx.despawn_prefab(cart);
+        assert!(later.iter().all(|&e| ctx.world.is_alive(e)), "only the cart is gone");
     });
     let _ = std::fs::remove_dir_all(dir);
 }
