@@ -216,6 +216,46 @@ fn letting_go_early_makes_a_short_hop() {
 }
 
 #[test]
+fn the_planks_are_climbed_from_below_and_dropped_through() {
+    let dir = data_dir("planks");
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let heights = seen.clone();
+    scripted(&dir, move |ctx| {
+        let tick = ctx.time.sim_tick();
+        match tick {
+            1 => {
+                enter_level(ctx, 1);
+                ctx.set_state(Screen::Playing);
+            }
+            // Under the planks, away from the brazier.
+            5 => teleport(ctx, vec2(580.0, 152.0)),
+            20 | 80 => intent(ctx).jump = true,
+            140 | 200 => {
+                intent(ctx).jump = true;
+                intent(ctx).down = true;
+            }
+            _ => {}
+        }
+        intent(ctx).jump_held = (20..130).contains(&tick);
+        if let Some((_, at)) = hero(ctx) {
+            heights.borrow_mut().push((tick, at.y));
+        }
+    })
+    .run_headless(260);
+    let seen = seen.borrow();
+    let y = |tick: u64| seen.iter().find(|(t, _)| *t == tick).expect("a hero").1;
+    let ground = y(19);
+    for (tick, up) in [(79, 32.0), (139, 64.0), (199, 32.0), (259, 0.0)] {
+        assert!(
+            (ground - y(tick) - up).abs() < 1.0,
+            "tick {tick}: {} up",
+            ground - y(tick)
+        );
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn touching_a_spark_collects_it() {
     let dir = data_dir("spark");
     let world = scripted(&dir, |ctx| {

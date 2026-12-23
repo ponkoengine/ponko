@@ -146,6 +146,8 @@ fn ldtk_options_pick_the_level_and_name_solid_values() {
             prefab_count: 0,
             solid: solid.as_ptr(),
             solid_count: 1,
+            one_way: null(),
+            one_way_count: 0,
             level: c"Level_1".as_ptr(),
             no_colliders: false,
             z: 0.0,
@@ -375,6 +377,11 @@ fn tilemap_solid_tiles_merge_into_rects_and_colliders() {
             PONKO_OK
         );
         assert_eq!(spawned, 1);
+        assert_eq!(
+            ponko_tilemap_spawn_one_way_colliders(w, e, solid.as_ptr(), 1, &mut spawned),
+            PONKO_OK
+        );
+        assert_eq!(spawned, 3, "one for each row");
         assert_eq!(
             ponko_tilemap_solid_rects(w, e, null(), 1, rects.as_mut_ptr(), 4, &mut n),
             PONKO_INVALID_ARGUMENT

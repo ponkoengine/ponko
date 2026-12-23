@@ -1,8 +1,8 @@
 //! Versioned collision descriptors (STABILITY.md, "Versioned descriptors";
 //! the reading rules are in `descriptors.rs`).
 //!
-//! - `PonkoColliderEx`: a 2D collider with its collision groups and, for a
-//!   polygon, its corners, set or read in one call. ABI 2's `PonkoCollider`
+//! - `PonkoColliderEx`: a 2D collider with its collision groups, the side it
+//!   is solid from and, for a polygon, its corners, set or read in one call. ABI 2's `PonkoCollider`
 //!   has no groups (`ponko_set_collider_groups` sets them separately) and
 //!   can't describe a polygon (`ponko_set_polygon_collider`).
 //! - `PonkoQueryFilterEx`: one query filter for 2D and 3D queries, with
@@ -42,7 +42,7 @@ pub const PONKO_COLLIDER_EX_VERSION: u32 = 1;
 /// ponko_set_collider_ex(world, entity, &c);
 /// ```
 ///
-/// Version 1: `collider`, `groups`, `point_count`, `points`.
+/// Version 1: `collider`, `groups`, `point_count`, `points`, `one_way`.
 /// ```
 /// use ponko_ffi::*;
 /// let mut c: PonkoColliderEx = unsafe { std::mem::zeroed() };
@@ -69,6 +69,9 @@ pub struct PonkoColliderEx {
     /// A polygon's corners around the entity's position (their convex hull is
     /// used), in any order.
     pub points: [PonkoVec2; 8],
+    /// The side it is solid from, `{0, 0}` (the default) for all of them:
+    /// see `ponko_set_collider_one_way`.
+    pub one_way: PonkoVec2,
 }
 const _: () = assert!(offset_of!(PonkoColliderEx, struct_size) == 0 && offset_of!(PonkoColliderEx, version) == 4);
 
@@ -77,7 +80,7 @@ impl Versioned for PonkoColliderEx {
     const VERSION: u32 = PONKO_COLLIDER_EX_VERSION;
     fn len_of(version: u32) -> Option<usize> {
         match version {
-            1 => Some(end_of!(Self, points: [PonkoVec2; 8])),
+            1 => Some(end_of!(Self, one_way: PonkoVec2)),
             _ => None,
         }
     }
@@ -91,6 +94,7 @@ fn collider_ex(collider: PonkoCollider) -> PonkoColliderEx {
         groups: ponko_collision_groups_all(),
         point_count: 0,
         points: [PonkoVec2::default(); 8],
+        one_way: PonkoVec2::default(),
     }
 }
 
@@ -173,7 +177,8 @@ pub unsafe extern "C" fn ponko_set_collider_ex(
                     size_of::<PonkoCollider>(),
                 ))?;
             }
-            step(ponko_set_collider_groups(world, entity, c.groups))
+            step(ponko_set_collider_groups(world, entity, c.groups))?;
+            step(ponko_set_collider_one_way(world, entity, c.one_way))
         }
     };
     run().err().unwrap_or(PonkoStatus::PONKO_OK)
@@ -219,6 +224,7 @@ pub unsafe extern "C" fn ponko_collider_ex(
                 &mut c.point_count,
             ))?;
             step(ponko_collider_groups(world, entity, &mut c.groups))?;
+            step(ponko_collider_one_way(world, entity, &mut c.one_way))?;
             step(boundary(|| write_desc(out, &c)))
         }
     };

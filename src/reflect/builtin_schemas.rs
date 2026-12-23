@@ -166,6 +166,7 @@ fn collider() -> ValueSchema {
         ("sensor", Bool),
         ("offset", Vec2),
         ("groups", collisiongroups()),
+        ("one_way", ValueSchema::optional(Vec2)),
     ])
 }
 #[cfg(feature = "physics")]

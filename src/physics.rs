@@ -23,6 +23,7 @@ use crate::{ctx::Ctx, events::Events};
 use glam::Vec2;
 use ponko_ecs::{Component, Entity, With, World};
 
+mod one_way;
 mod query;
 mod state;
 pub use query::{Penetration, PointHit, QueryFilter, RayHit};
@@ -213,6 +214,11 @@ pub struct Collider {
     /// by default). Saves written before this field load with every group.
     #[serde(default)]
     pub groups: CollisionGroups,
+    /// Solid only from the side this direction points to, in the entity's
+    /// own frame ([`one_way`](Self::one_way)); from anywhere else bodies
+    /// pass through. `None` (the default): solid all round.
+    #[serde(default)]
+    pub one_way: Option<Vec2>,
 }
 
 // Collider defaults for fields missing from JSON, as in `Collider::of`.
@@ -233,6 +239,7 @@ impl Collider {
             sensor: false,
             offset: Vec2::ZERO,
             groups: CollisionGroups::ALL,
+            one_way: None,
         }
     }
     /// A circle.
@@ -375,6 +382,26 @@ impl Collider {
     #[must_use]
     pub fn groups(self, groups: CollisionGroups) -> Self {
         Self { groups, ..self }
+    }
+    /// Solid only from the side `up` points to (y is down, so
+    /// `Vec2::NEG_Y` is a floor): a platform you jump up through and then
+    /// stand on. A body that is partly inside keeps passing until it is out.
+    /// The direction turns with the entity; a zero one is solid all round.
+    ///
+    /// [`Physics::drop_through`] lets a body fall down through it again.
+    /// Queries (rays, casts, overlaps) see it from every side.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// let ledge = ponko::d2::Collider::rect(vec2(96.0, 8.0)).one_way(Vec2::NEG_Y);
+    /// assert_eq!(ledge.one_way, Some(Vec2::NEG_Y));
+    /// ```
+    #[must_use]
+    pub fn one_way(self, up: Vec2) -> Self {
+        Self {
+            one_way: Some(up),
+            ..self
+        }
     }
 }
 
@@ -542,6 +569,8 @@ pub struct Physics {
     /// the collisions they end during the step, by collider. Empty between
     /// steps.
     dropped: Vec<(rp::ColliderHandle, Entity)>,
+    /// The bodies on their way down through a one-way collider.
+    dropping: Vec<one_way::Dropping>,
     gravity: Vec2,
     step: u64,
     /// From `set_paused`: the built-in step does nothing while set.
@@ -591,6 +620,7 @@ impl Physics {
             links: LinkTable::default(),
             gone: Vec::new(),
             dropped: Vec::new(),
+            dropping: Vec::new(),
             gravity,
             step: 0,
             paused: false,
@@ -827,6 +857,7 @@ impl Physics {
         self.remove_where(|_| true);
         // Their ids mean nothing now: nobody hears of the collisions they were in.
         self.dropped.clear();
+        self.dropping.clear();
     }
 }
 
@@ -871,6 +902,7 @@ fn set_collider(collider: &mut rp::Collider, new: &rp::Collider, density: f32) {
     collider.set_restitution(new.restitution());
     collider.set_sensor(new.is_sensor());
     collider.set_collision_groups(new.collision_groups());
+    collider.set_active_hooks(new.active_hooks());
     collider.set_translation_wrt_parent(new.translation());
 }
 
@@ -926,7 +958,14 @@ fn collider_of(c: Collider, e: Entity) -> rp::Collider {
             })
         }
     };
+    // Only contacts with a one-way collider ask the hook.
+    let hooks = if one_way::side(&c).is_some() {
+        rp::ActiveHooks::MODIFY_SOLVER_CONTACTS
+    } else {
+        rp::ActiveHooks::empty()
+    };
     builder
+        .active_hooks(hooks)
         .density(c.density)
         .friction(c.friction)
         .restitution(c.restitution)
@@ -1018,7 +1057,12 @@ fn step(physics: &mut Physics, world: &mut World, events: &mut Events, dt: f32) 
     sync_into(physics, world);
     physics.world.gravity = to_rp(physics.gravity);
     physics.world.integration_parameters.dt = dt;
-    physics.world.step_with_events(&(), &physics.collector);
+    let hooks = one_way::Hooks {
+        links: &physics.links,
+        dropping: &physics.dropping,
+    };
+    physics.world.step_with_events(&hooks, &physics.collector);
+    physics.end_drops();
     write_back(physics, world);
     physics.dropped.sort_unstable_by_key(|(c, _)| c.into_raw_parts());
     while let Ok(event) = physics.collisions.try_recv() {

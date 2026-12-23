@@ -882,6 +882,20 @@ static void ring_the_bell(ponko::ctx& ctx) {
 }
 // ANCHOR_END: physics_collisions
 
+// ANCHOR: physics_one_way
+static void build_ledge(ponko::world_view world) {
+    const ponko::entity ledge =
+        world.spawn(ponko::transform_at({400, 500}), ponko::fixed_body(), ponko::rect_collider({200, 12}));
+    world.set_collider_one_way(ledge, {0, -1}); // y is down: solid from above
+}
+
+static void jump(ponko::ctx& ctx, ponko::entity player) {
+    const bool down = ctx.key_down(ponko::key::down);
+    if (!ctx.key_pressed(ponko::key::space) || (down && ctx.drop_through(player))) return;
+    ctx.world().get<ponko::velocity>(player).linear.y = -420;
+}
+// ANCHOR_END: physics_one_way
+
 // ANCHOR: physics_queries
 static void blast(ponko::ctx& ctx, ponko::vec2 center) {
     std::vector<PonkoEntity> near;

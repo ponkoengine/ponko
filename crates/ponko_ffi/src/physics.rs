@@ -653,6 +653,7 @@ mod imp {
                 offset: finite(c.offset, "collider offset must be finite")?,
                 // PonkoCollider has no groups (ABI 2): ponko_set_collider_groups sets them.
                 groups: ponko::d2::CollisionGroups::ALL,
+                one_way: None,
             })
         }
         fn to_c(&self) -> PonkoCollider {

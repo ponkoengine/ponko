@@ -303,7 +303,8 @@ pub struct Level {
 /// spawns every layer and object, and colliders (feature `physics`) for
 /// the layers named `collision` or `collisions` (any case), layers with
 /// the boolean property `solid` or `collides`, and tiles with that property
-/// or with collision shapes.
+/// or with collision shapes. A layer or tile with the boolean property
+/// `one_way` is a ledge instead: things jump up through it and stand on it.
 ///
 /// ```
 /// # use ponko::prelude::*;
@@ -311,6 +312,7 @@ pub struct Level {
 /// let options = LevelOptions::default()
 ///     .prefab("Coin", "prefabs/coin.json") // objects of class Coin are this prefab
 ///     .solid("Walls") // and the Walls layer (or IntGrid value, or tile tag) is solid
+///     .one_way("Ledges") // and Ledges are jumped up through
 ///     .level("Level_1"); // LDtk: this level of the project
 /// ```
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -321,6 +323,9 @@ pub struct LevelOptions {
     /// More solid things by name: layers, LDtk IntGrid values, tile classes
     /// and tags.
     pub solid: Vec<String>,
+    /// One-way things by name: layers, LDtk IntGrid values, tile classes
+    /// and tags.
+    pub one_way: Vec<String>,
     /// The LDtk level to spawn (identifier or iid); the first one if `None`.
     pub level: Option<String>,
     /// Add the selected LDtk level's world position to the spawn origin.
@@ -367,6 +372,15 @@ impl LevelOptions {
     #[must_use]
     pub fn solid(mut self, name: impl Into<String>) -> Self {
         self.solid.push(name.into());
+        self
+    }
+    /// Layers, LDtk IntGrid values, tile classes or tile tags named `name`
+    /// (any case) are solid only from above: ledges to jump up through and
+    /// stand on, as the boolean property `one_way` makes a layer or tile.
+    /// This wins where something is solid as well.
+    #[must_use]
+    pub fn one_way(mut self, name: impl Into<String>) -> Self {
+        self.one_way.push(name.into());
         self
     }
     /// For an LDtk project: spawn the level with this identifier or iid.
@@ -434,10 +448,18 @@ impl LevelOptions {
     }
 
     fn names_solid(&self, name: &str) -> bool {
-        name.eq_ignore_ascii_case("collision")
-            || name.eq_ignore_ascii_case("collisions")
-            || self.solid.iter().any(|s| s.eq_ignore_ascii_case(name))
+        name.eq_ignore_ascii_case("collision") || name.eq_ignore_ascii_case("collisions") || has_name(&self.solid, name)
     }
+}
+
+/// Whether `names` has `name`, in any case.
+fn has_name(names: &[String], name: &str) -> bool {
+    names.iter().any(|n| n.eq_ignore_ascii_case(name))
+}
+
+/// Whether a tile's class or one of its tags is in `names`.
+fn tile_named(names: &[String], info: &TileInfo) -> bool {
+    has_name(names, &info.class) || info.tags.iter().any(|tag| has_name(names, tag))
 }
 
 /// On the root entity of a spawned level: where it came from and what was
@@ -705,11 +727,7 @@ impl Level {
         let size = self.tilesets[usize::from(t.tileset)].tile_size.as_vec2();
         info.properties.bool("solid") == Some(true)
             || info.properties.bool("collides") == Some(true)
-            || (!info.class.is_empty() && options.solid.iter().any(|s| s.eq_ignore_ascii_case(&info.class)))
-            || info
-                .tags
-                .iter()
-                .any(|tag| options.solid.iter().any(|s| s.eq_ignore_ascii_case(tag)))
+            || tile_named(&options.solid, info)
             || info.shapes.iter().any(|s| covers(s, size))
     }
 
@@ -719,35 +737,84 @@ impl Level {
             || layer.properties.bool("collides") == Some(true)
     }
 
+    fn layer_is_one_way(layer: &Layer, options: &LevelOptions) -> bool {
+        has_name(&options.one_way, &layer.name) || layer.properties.bool("one_way") == Some(true)
+    }
+
+    /// Whether a tile is solid only from above: a one-way layer, the
+    /// boolean property `one_way`, or a class or tag `options` names.
+    fn tile_is_one_way(&self, layer_one_way: bool, t: &PlacedTile, options: &LevelOptions) -> bool {
+        layer_one_way
+            || self
+                .tile_info(t.tileset, t.id)
+                .is_some_and(|info| info.properties.bool("one_way") == Some(true) || tile_named(&options.one_way, info))
+    }
+
+    /// Whether a one-way tile has shapes that say which part of it holds: a
+    /// thin plank at its top.
+    fn has_partial_shapes(&self, t: &PlacedTile) -> bool {
+        let size = self.tilesets[usize::from(t.tileset)].tile_size.as_vec2();
+        self.tile_info(t.tileset, t.id)
+            .is_some_and(|info| !info.shapes.is_empty() && !info.shapes.iter().any(|s| covers(s, size)))
+    }
+
     /// The solid parts of the level as rectangles in level pixels, merged
     /// into few per layer (see [`LevelOptions`] for what is solid). For
     /// your own collision; with the `physics` feature
     /// [`Ctx::spawn_level`] makes colliders of them.
     ///
     /// Tiles with collision shapes that don't cover them are left out
-    /// here; spawned levels give each such shape its own collider.
+    /// here; spawned levels give such shapes their own colliders. So are
+    /// one-way tiles: see [`one_way_rects`](Self::one_way_rects).
     #[must_use]
     pub fn solid_rects(&self, options: &LevelOptions) -> Vec<Rect> {
+        self.cell_rects(options, false)
+    }
+
+    /// The parts of the level that hold only from above, as
+    /// [`solid_rects`](Self::solid_rects) gives the solid ones: one
+    /// rectangle for each run of such tiles in a row.
+    #[must_use]
+    pub fn one_way_rects(&self, options: &LevelOptions) -> Vec<Rect> {
+        self.cell_rects(options, true)
+    }
+
+    fn cell_rects(&self, options: &LevelOptions, one_way: bool) -> Vec<Rect> {
         let mut out = Vec::new();
         for layer in &self.layers {
             let LayerKind::Tiles(tiles) = &layer.kind else {
                 continue;
             };
             let layer_solid = Self::layer_is_solid(layer, options);
+            let layer_one_way = Self::layer_is_one_way(layer, options);
             let (w, h) = (tiles.size.x, tiles.size.y);
-            let mut solid = vec![false; (w * h) as usize];
+            let mut picked = vec![false; (w * h) as usize];
             for t in &tiles.tiles {
-                if t.cell.x < w && t.cell.y < h && self.tile_is_solid(layer_solid, t, options) {
-                    solid[(t.cell.y * w + t.cell.x) as usize] = true;
+                let ledge = self.tile_is_one_way(layer_one_way, t, options);
+                let fills = if ledge {
+                    !self.has_partial_shapes(t)
+                } else {
+                    self.tile_is_solid(layer_solid, t, options)
+                };
+                if t.cell.x < w && t.cell.y < h && fills && ledge == one_way {
+                    picked[(t.cell.y * w + t.cell.x) as usize] = true;
                 }
             }
             for (i, &v) in tiles.int_grid.iter().enumerate() {
-                let named = tiles.int_grid_names.get(&v).is_some_and(|n| options.names_solid(n));
-                if v != 0 && (layer_solid || named) && i < solid.len() {
-                    solid[i] = true;
+                let name = tiles.int_grid_names.get(&v);
+                let ledge = layer_one_way || name.is_some_and(|n| has_name(&options.one_way, n));
+                let fills = ledge || layer_solid || name.is_some_and(|n| options.names_solid(n));
+                if v != 0 && fills && ledge == one_way && i < picked.len() {
+                    picked[i] = true;
                 }
             }
-            for [x, y, cw, ch] in super::colliders::merge_cells(w, h, |x, y| solid[(y * w + x) as usize]) {
+            let picked = |x, y| picked[(y * w + x) as usize];
+            let rects = if one_way {
+                super::colliders::merge_rows(w, h, picked)
+            } else {
+                super::colliders::merge_cells(w, h, picked)
+            };
+            for [x, y, cw, ch] in rects {
                 let min = layer.offset + Vec2::new(x as f32, y as f32) * tiles.cell_size;
                 out.push(Rect {
                     min,
@@ -757,6 +824,25 @@ impl Level {
         }
         out
     }
+}
+
+/// Joins rectangles of the same kind and height that stand side by side.
+#[cfg(feature = "physics")]
+fn join_rows(mut rects: Vec<(bool, Rect)>) -> Vec<(bool, Rect)> {
+    let key = |(kind, r): &(bool, Rect)| (*kind, r.min.y, r.max.y, r.min.x);
+    rects.sort_by(|a, b| key(a).partial_cmp(&key(b)).unwrap_or(std::cmp::Ordering::Equal));
+    let mut out: Vec<(bool, Rect)> = Vec::with_capacity(rects.len());
+    for (kind, r) in rects {
+        match out.last_mut() {
+            Some((k, last))
+                if *k == kind && (last.min.y, last.max.y) == (r.min.y, r.max.y) && r.min.x <= last.max.x + 0.01 =>
+            {
+                last.max.x = last.max.x.max(r.max.x);
+            }
+            _ => out.push((kind, r)),
+        }
+    }
+    out
 }
 
 /// Whether collision shape `s` covers a whole `size` tile.
@@ -951,7 +1037,8 @@ impl Ctx {
     ///   [`LevelObject`]: the prefab [`LevelOptions::prefab`] names for its
     ///   class, or else a `Sprite` if it shows a tile;
     /// - with the `physics` feature, fixed colliders for the solid tiles
-    ///   (see [`LevelOptions`]), merged into few rectangles.
+    ///   (see [`LevelOptions`]), merged into few rectangles, and one-way
+    ///   ones for its ledges.
     ///
     /// Everything but the prefab objects carries [`NotSaved`]: world saves
     /// hold the prefab objects (the game's state), not what the file
@@ -1214,8 +1301,8 @@ impl Ctx {
         Ok(Some(e))
     }
 
-    /// Fixed colliders: merged rectangles for the solid cells, and the
-    /// collision shapes of tiles whose shapes don't cover them.
+    /// Fixed colliders: merged rectangles for the solid and the one-way
+    /// cells, and the collision shapes of tiles whose shapes don't cover them.
     #[cfg(feature = "physics")]
     fn spawn_level_colliders(&mut self, level: &Level, at: Vec2, options: &LevelOptions, spawned: &mut Vec<Entity>) {
         use crate::physics::{Collider, RigidBody};
@@ -1223,14 +1310,24 @@ impl Ctx {
             let (transform, body, collider) = super::colliders::rect_body(at, r);
             spawned.push(self.world.spawn((transform, body, collider, NotSaved)));
         }
+        for r in level.one_way_rects(options) {
+            let (transform, body, collider) = super::colliders::rect_body(at, r);
+            let collider = collider.one_way(Vec2::NEG_Y);
+            spawned.push(self.world.spawn((transform, body, collider, NotSaved)));
+        }
         for layer in &level.layers {
             let LayerKind::Tiles(tiles) = &layer.kind else {
                 continue;
             };
             let layer_solid = Level::layer_is_solid(layer, options);
+            let layer_one_way = Level::layer_is_one_way(layer, options);
+            // Upright rectangles, to join the ones side by side: a body that
+            // slides along doesn't catch on an edge between two tiles.
+            let mut flat: Vec<(bool, Rect)> = Vec::new();
             for t in &tiles.tiles {
-                if level.tile_is_solid(layer_solid, t, options) {
-                    continue;
+                let ledge = level.tile_is_one_way(layer_one_way, t, options);
+                if !ledge && level.tile_is_solid(layer_solid, t, options) {
+                    continue; // it fills its cell, as above
                 }
                 let Some(info) = level.tile_info(t.tileset, t.id) else {
                     continue;
@@ -1239,7 +1336,24 @@ impl Ctx {
                 // Shapes are in the tileset's pixels; the cell may be bigger.
                 let scale = tiles.cell_size / set.tile_size.as_vec2().max(Vec2::ONE);
                 let cell = at + layer.offset + t.cell.as_vec2() * tiles.cell_size;
+                if ledge && !level.has_partial_shapes(t) {
+                    continue; // as above
+                }
                 for s in &info.shapes {
+                    if s.shape == ObjectShape::Rect && s.rotation == 0.0 {
+                        let (center, half) = (
+                            layer.offset + t.cell.as_vec2() * tiles.cell_size + s.position * scale,
+                            s.size * scale * 0.5,
+                        );
+                        flat.push((
+                            ledge,
+                            Rect {
+                                min: center - half,
+                                max: center + half,
+                            },
+                        ));
+                        continue;
+                    }
                     let collider = match &s.shape {
                         ObjectShape::Rect => Collider::rect(s.size * scale),
                         ObjectShape::Ellipse => Collider::circle((s.size * scale).min_element() * 0.5),
@@ -1255,8 +1369,21 @@ impl Ctx {
                         rotation: s.rotation,
                         ..Transform2D::at(cell + s.position * scale)
                     };
+                    let collider = Collider {
+                        // Up in the world, whichever way the shape is turned.
+                        one_way: ledge.then(|| Vec2::from_angle(-s.rotation).rotate(Vec2::NEG_Y)),
+                        ..collider
+                    };
                     spawned.push(self.world.spawn((transform, RigidBody::fixed(), collider, NotSaved)));
                 }
+            }
+            for (ledge, r) in join_rows(flat) {
+                let (transform, body, collider) = super::colliders::rect_body(at, r);
+                let collider = Collider {
+                    one_way: ledge.then_some(Vec2::NEG_Y),
+                    ..collider
+                };
+                spawned.push(self.world.spawn((transform, body, collider, NotSaved)));
             }
         }
     }
