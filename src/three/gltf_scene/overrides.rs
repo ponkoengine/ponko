@@ -65,6 +65,17 @@ impl NodeOverrides {
         self.components.is_empty() && self.remove.is_empty() && !self.deleted && self.parent.is_none()
     }
 
+    /// Leaves out where the node is, but for what `before` says of it.
+    fn keep_place(&mut self, before: Option<&NodeOverrides>) {
+        for name in ["Attached3D", "Transform3D", "Velocity3D"] {
+            self.components.remove(name);
+            self.remove.retain(|n| n != name);
+            if let Some(value) = before.and_then(|b| b.components.get(name)) {
+                self.components.insert(name.to_string(), value.clone());
+            }
+        }
+    }
+
     fn deleted() -> Self {
         Self {
             deleted: true,
@@ -348,6 +359,11 @@ impl Ctx {
         let scene = self.world.get::<GltfRoot>(root)?;
         let baseline = scene.baseline.clone()?;
         let now = self.gltf_nodes_now(root);
+        let record = self.world.get_resource::<GltfSceneSaves>();
+        let record = record.and_then(|s| s.scenes.iter().find(|s| s.root == Some(root)));
+        // Where a clip put a node is no edit: what was recorded before stays.
+        let clips = self.world.get::<super::GltfMotion>(root);
+        let played: std::collections::HashSet<Entity> = clips.iter().flat_map(|m| m.moved_entities()).collect();
         let mut out = BTreeMap::new();
         for node in &scene.nodes {
             let o = match now.get(&node.path) {
@@ -358,6 +374,10 @@ impl Ctx {
                     };
                     let mut o = node_overrides(file, now);
                     o.parent = self.parent_override(root, scene, &node.path, file, now);
+                    if o.parent.is_none() && played.contains(&node.entity) {
+                        let before = record.and_then(|r| r.overrides.get(&node.path));
+                        o.keep_place(before);
+                    }
                     if o.parent.is_some()
                         && let Some(Value::Object(link)) = now.get("Attached3D")
                     {
@@ -976,7 +996,7 @@ impl Ctx {
                 .reload_gltf(&path)
                 .map_err(|e| crate::error::Error::new(crate::error::ErrorKind::Decode, e).with_path(&path));
         };
-        self.apply_gltf(root, &path, &read.nodes, &mut share, false, false)?;
+        self.apply_gltf(root, &path, &read, &mut share, false, false, false)?;
         self.gltf_shared().0.insert(path, share);
         Ok(())
     }

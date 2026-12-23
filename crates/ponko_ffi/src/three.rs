@@ -812,6 +812,65 @@ pub extern "C" fn ponko_transform3d_looking_at(t: PonkoTransform3D, target: Ponk
     transform_to_c(transform_from_c(t).looking_at(to_c(target)))
 }
 
+/// The way a glTF model at `t` looks: its +Z axis (Rust
+/// `Transform::model_forward`).
+/// ```
+/// let f = ponko_ffi::ponko_transform3d_model_forward(ponko_ffi::ponko_transform3d_at(Default::default()));
+/// assert_eq!(f.z, 1.0);
+/// ```
+#[unsafe(no_mangle)]
+pub extern "C" fn ponko_transform3d_model_forward(t: PonkoTransform3D) -> PonkoVec3 {
+    to_c(transform_from_c(t).model_forward())
+}
+
+/// `t` with a character's front (+Z) turned to `target`, upright (Rust
+/// `Transform::face`).
+/// ```
+/// use ponko_ffi::*;
+/// let t = ponko_transform3d_face(ponko_transform3d_at(Default::default()), PonkoVec3 { x: 2.0, y: 1.0, z: 0.0 });
+/// assert!((ponko_transform3d_model_forward(t).x - 1.0).abs() < 1e-5);
+/// ```
+#[unsafe(no_mangle)]
+pub extern "C" fn ponko_transform3d_face(t: PonkoTransform3D, target: PonkoVec3) -> PonkoTransform3D {
+    let mut t = transform_from_c(t);
+    t.face(to_c(target));
+    transform_to_c(t)
+}
+
+/// `t` with a character's front (+Z) turned towards `direction` by at most
+/// `max_radians`, the shorter way round and upright; a zero direction leaves
+/// it as it is (Rust `Transform::turn_towards`).
+/// ```
+/// use ponko_ffi::*;
+/// let t = ponko_transform3d_at(Default::default());
+/// let t = ponko_transform3d_turn_towards(t, PonkoVec3 { x: 1.0, y: 0.0, z: 0.0 }, 4.0);
+/// assert!((ponko_transform3d_model_forward(t).x - 1.0).abs() < 1e-5);
+/// ```
+#[unsafe(no_mangle)]
+pub extern "C" fn ponko_transform3d_turn_towards(
+    t: PonkoTransform3D,
+    direction: PonkoVec3,
+    max_radians: f32,
+) -> PonkoTransform3D {
+    let mut t = transform_from_c(t);
+    t.turn_towards(to_c(direction), max_radians);
+    transform_to_c(t)
+}
+
+/// Where a stick or the keys want to walk, along the ground, seen from a
+/// camera turned by `yaw` (a rig's): `axis` has y down, and the result is at
+/// most 1 long (Rust `ThirdPersonCamera::walk_direction`).
+/// ```
+/// let w = ponko_ffi::ponko_walk_direction(0.0, ponko_ffi::PonkoVec2 { x: 0.0, y: -1.0 });
+/// assert_eq!(w.z, -1.0);
+/// ```
+#[unsafe(no_mangle)]
+pub extern "C" fn ponko_walk_direction(yaw: f32, axis: crate::PonkoVec2) -> PonkoVec3 {
+    let mut rig = ponko::d3::ThirdPersonCamera::default();
+    rig.yaw = yaw;
+    to_c(rig.walk_direction(to_c(axis)))
+}
+
 /// The direction `t` faces: its -Z axis.
 /// ```
 /// let f = ponko_ffi::ponko_transform3d_forward(ponko_ffi::ponko_transform3d_at(Default::default()));

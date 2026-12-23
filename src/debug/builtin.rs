@@ -329,6 +329,15 @@ fn hierarchy(world: &mut World, debug: &mut DebugDraw, axes_2d: f32) {
             debug.axes(t.position, t.rotation, AXES_3D);
             placed.push((e, t.position));
         });
+        // Which way a character's model looks: not the way of `forward`.
+        #[cfg(feature = "physics3d")]
+        world
+            .query::<(&crate::d3::Transform, &crate::d3::Character)>()
+            .filter::<ponko_ecs::With<crate::render::Model>>()
+            .for_each(|(t, c)| {
+                let chest = t.position + Vec3::Y * c.height * 0.6;
+                debug.arrow(chest, chest + t.model_forward(), Color::YELLOW);
+            });
         for &(e, at) in &placed {
             if let Some(parent) = parent_3d(world, e).and_then(|p| world.get::<crate::d3::Transform>(p)) {
                 debug.line(parent.position, at, LINK);
