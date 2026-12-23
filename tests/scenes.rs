@@ -864,3 +864,71 @@ fn a_scene_keeps_each_animations_frame() {
     assert_eq!(after, &before);
     assert_eq!(after.current_frame(), 3);
 }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Component)]
+enum Ai {
+    Patrol { speed: f32, radius: f32 },
+    Chase { target: u32 },
+}
+
+/// A map with one entry looks like an enum variant in JSON, and still merges.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Component)]
+struct Stock(std::collections::BTreeMap<String, u32>);
+
+/// A game's enum, a map, and with physics an enum of the engine.
+#[test]
+fn an_override_can_change_an_enum_to_another_variant() {
+    use serde_json::json;
+    let mut ball = json!({
+        "Transform2D": {},
+        "Ai": { "Patrol": { "speed": 1.0, "radius": 9.0 } },
+        "Stock": { "apple": 1 } });
+    let mut over = json!({ "Ai": { "Chase": { "target": 7 } }, "Stock": { "pear": 2 } });
+    if cfg!(feature = "physics") {
+        ball["Collider"] = json!({ "shape": { "Circle": { "radius": 3.0 } }, "friction": 0.25 });
+        over["Collider"] = json!({ "shape": { "Rect": { "size": [4.0, 4.0] } } });
+    }
+    let ball = json!({ "format": "ponko-prefab", "version": 1, "components": ball });
+    let ball = TempAsset::with_contents("test-prefab-ball.json", &ball.to_string());
+    let over = json!({ "format": "ponko-prefab", "version": 2,
+        "entities": [{ "entity": 0, "prefab": ball.name(), "components": over }] });
+    let over = TempAsset::with_contents("test-prefab-over.json", &over.to_string());
+    let scene = TempAsset::new("test-scene-variants.json");
+    let game = game();
+    #[cfg(feature = "physics")]
+    let game = game.physics(Vec2::ZERO);
+    game.run_headless(0, |ctx| {
+        ctx.world.reflect::<Ai>();
+        ctx.world.reflect::<Stock>();
+        ctx.spawn_prefab(over.name(), vec2(0.0, 0.0)).unwrap();
+        ctx.assets.save_scene(&ctx.world, scene.name()).unwrap();
+        ctx.load_scene(scene.name()).unwrap();
+        let e = ctx.world.query::<(Entity, &Ai)>().iter().next().unwrap().0;
+        assert_eq!(ctx.world.get::<Ai>(e), Some(&Ai::Chase { target: 7 }));
+        assert_eq!(ctx.world.get::<Stock>(e).unwrap().0.len(), 2, "a map keeps its entry");
+        let mut set = |name: &str, value| ctx.world.set_json(e, name, value).unwrap();
+        set("Ai", json!({ "Patrol": { "speed": 1.0, "radius": 9.0 } }));
+        set("Ai", json!({ "Patrol": { "speed": 2.0 } }));
+        let ai = ctx.world.get::<Ai>(e);
+        assert_eq!(
+            ai,
+            Some(&Ai::Patrol {
+                speed: 2.0,
+                radius: 9.0
+            }),
+            "one field of the variant"
+        );
+
+        #[cfg(feature = "physics")]
+        {
+            use ponko::d2::{Collider, Shape};
+            let collider = *ctx.world.get::<Collider>(e).unwrap();
+            assert_eq!(collider.shape, Shape::Rect { size: vec2(4.0, 4.0) });
+            assert_eq!(collider.friction, 0.25, "the rest as the ball has it");
+            let circle = json!({ "shape": { "Circle": { "radius": 1.0 } } });
+            ctx.world.set_json(e, "Collider", circle).unwrap();
+            let shape = ctx.world.get::<Collider>(e).unwrap().shape;
+            assert_eq!(shape, Shape::Circle { radius: 1.0 });
+        }
+    });
+}

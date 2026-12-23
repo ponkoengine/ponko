@@ -139,7 +139,9 @@ An entity of a prefab can be another prefab: give it `"prefab"` with that
 file instead of all its components. Its `"components"` then change the
 included prefab's root for this use, field by field, like the
 inspector's edits: the cart's wheels are the `wheel.json` prefab, each with
-its own place.
+its own place. A field that is an enum can get another variant, written whole:
+`"Collider": { "shape": { "Rect": { "size": [4.0, 4.0] } } }` makes a round
+collider square and keeps the rest of it.
 
 ```json
 {{#include ../../assets/prefabs/cart.json}}
