@@ -961,7 +961,8 @@ impl ScenarioReport {
 #[derive(Debug, Clone)]
 pub(crate) struct ScenarioRun {
     scenario: InputScenario,
-    /// The simulation tick that is the scenario's tick 0.
+    /// The simulation tick that is the scenario's tick 0. It wraps below 0
+    /// when an earlier save is loaded during the run: see [`ticks_since`].
     start: u64,
     next_input: usize,
     next_check: usize,
@@ -1017,7 +1018,25 @@ pub(crate) struct Scenarios {
     pub(crate) recording: Option<Box<record::Recording>>,
 }
 
+/// The ticks from `start` to `tick`; None before `start`.
+fn ticks_since(start: u64, tick: u64) -> Option<u64> {
+    let ticks = tick.wrapping_sub(start);
+    (ticks <= i64::MAX as u64).then_some(ticks)
+}
+
 impl crate::input::Input {
+    /// The clock goes on from `to` instead of `from`: a running scenario and
+    /// a recording go on where they are.
+    pub(crate) fn clock_moved(&mut self, from: u64, to: u64) {
+        let by = to.wrapping_sub(from);
+        if let Some(run) = &mut self.scenarios.run {
+            run.start = run.start.wrapping_add(by);
+        }
+        if let Some(recording) = &mut self.scenarios.recording {
+            recording.clock_moved(by);
+        }
+    }
+
     /// Starts `scenario` from inside or outside a tick: the engine side of
     /// [`Ctx::start_scenario`](crate::ctx::Ctx::start_scenario).
     pub(crate) fn start_scenario(&mut self, world: &mut World, time: &mut Time, scenario: InputScenario) {
@@ -1213,11 +1232,10 @@ impl Ctx {
             return;
         };
         // Started by a system during an earlier tick: tick 0 is still to come.
-        if self.time.sim_tick() < run.start {
+        let Some(rel) = ticks_since(run.start, self.time.sim_tick()) else {
             self.input.scenarios.run = Some(run);
             return;
-        }
-        let rel = self.time.sim_tick() - run.start;
+        };
         let mut fed = 0;
         while let Some(&(tick, step, event)) = run.scenario.inputs.get(run.next_input) {
             if tick > rel {
@@ -1289,11 +1307,10 @@ impl Ctx {
     /// to [`scenario_end_tick`](Self::scenario_end_tick).
     pub(crate) fn scenario_check_tick(&mut self, sim_tick: u64) -> Option<CheckedTick> {
         let mut run = self.input.scenarios.run.take()?;
-        if sim_tick < run.start {
+        let Some(rel) = ticks_since(run.start, sim_tick) else {
             self.input.scenarios.run = Some(run);
             return None;
-        }
-        let rel = sim_tick - run.start;
+        };
         run.ticks_done += 1;
         let mut passed = 0;
         let mut failure = run

@@ -112,6 +112,18 @@ pub struct Storage {
     spare: Arc<Mutex<Option<WorldCapture>>>,
     /// Large state saved beside the world by region saves.
     sections: regions::Sections,
+    /// The game's simulation tick, for the saves; None outside a game.
+    pub(crate) sim_tick: Option<u64>,
+}
+
+/// A slot save's simulation tick, beside the world's `"entities"`.
+const SIM_TICK: &str = "sim_tick";
+
+/// Notes the clock in a world save.
+fn put_sim_tick(save: &mut serde_json::Value, tick: Option<u64>) {
+    if let Some(tick) = tick {
+        save[SIM_TICK] = tick.into();
+    }
 }
 
 #[derive(Debug, Default, Clone)]
@@ -205,6 +217,7 @@ impl Storage {
             scratch: Mutex::default(),
             spare: Arc::default(),
             sections: regions::Sections::default(),
+            sim_tick: None,
         }
     }
 
@@ -597,7 +610,8 @@ impl Storage {
     /// had on any error.
     pub fn save_world(&mut self, world: &ponko_ecs::World, slot: &str) -> Result<(), Error> {
         let (file, other) = self.slot_files(slot)?;
-        let save = crate::reflect::WorldReflect::save(world)?;
+        let mut save = crate::reflect::WorldReflect::save(world)?;
+        put_sim_tick(&mut save, self.sim_tick);
         let folder = regions::folder_of_file(&file);
         self.queue.wait_for(|n| n == file || n == other || n == folder);
         self.backend.write_slot(&file, &other, &self.format.encode(&save))
@@ -661,14 +675,17 @@ impl Storage {
         }
         let mut capture = lock_spare(&self.spare).take().unwrap_or_default();
         capture.capture(world);
-        let (format, backend) = (self.format, self.backend.clone());
+        let (format, backend, tick) = (self.format, self.backend.clone(), self.sim_tick);
         let folder = regions::folder_of_file(&file);
         let ticket = self.queue.ticket(vec![file.clone(), other.clone(), folder]);
         let spare = Arc::clone(&self.spare);
         // In a browser the database belongs to the page's thread, so the
         // save runs there, at once, even when the game has threads.
         Ok(Job::spawn_on_web_page(move || {
-            let save = capture.save();
+            let mut save = capture.save();
+            if let Ok(save) = &mut save {
+                put_sim_tick(save, tick);
+            }
             *lock_spare(&spare) = Some(capture);
             // The save is freed here too, not on the game's thread.
             let bytes = save.map(|save| format.encode(&save));
@@ -851,7 +868,11 @@ impl crate::ctx::Ctx {
     /// Replaces the world with the save slot `slot` written by
     /// [`Storage::save_world`]: the same load as
     /// [`load_scene`](Self::load_scene) (its table says what is replaced and
-    /// what is kept), from the player's storage instead of the assets.
+    /// what is kept), from the player's storage instead of the assets. The
+    /// simulation clock goes on from where it was at the save
+    /// ([`Time::sim_tick`](crate::time::Time::sim_tick), `sim_time`), so a moment a
+    /// component stores means the same as before; with a replication session
+    /// running the clock is the session's and stays.
     ///
     /// A save is this player's own, so loading one is refused while a
     /// lockstep session is connecting or running: the other peers don't have
@@ -910,7 +931,18 @@ impl crate::ctx::Ctx {
             } else {
                 e.context(&which).with_path(name)
             }
-        })
+        })?;
+        self.resume_clock(save);
+        Ok(())
+    }
+
+    /// The simulation clock goes on from `save`'s tick. Saves from before
+    /// they had one leave it alone.
+    fn resume_clock(&mut self, save: &serde_json::Value) {
+        // More than `sim_time` can count (2^53) is a damaged file's.
+        if let Some(tick) = save[SIM_TICK].as_u64().filter(|&tick| tick <= 1 << 53) {
+            self.resume_sim_tick(tick);
+        }
     }
 }
 
@@ -933,6 +965,7 @@ impl crate::ctx::Ctx {
             }
         }
         self.replace_world(&loaded.save).map_err(|e| e.context(&which))?;
+        self.resume_clock(&loaded.save);
         let sections = self.storage.sections.clone();
         for (name, bytes) in &loaded.sections {
             let Some((_, section)) = sections.0.iter().find(|(n, _)| n == name) else {
