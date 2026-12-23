@@ -182,6 +182,42 @@ own point.
 
 Every drag is one step for **Undo**, however many things it moved.
 
+### Shapes and reach
+
+Select one thing, and what it reaches is drawn as thin lines with dots to drag:
+the sides of a collider, the range and the cone of a light, how far a sound
+carries, where particles begin, the path of a platform, the limits of a joint.
+
+- The number shows beside the mouse and can be typed. **Shift** keeps the
+  proportions, **Alt** the middle.
+- A click on the line of a polygon or a path adds a point, **Delete** takes
+  the clicked one away.
+- **Fit**, at the top of a collider in the inspector, makes it as large as the
+  picture or model. The icons beside it do so as a box, a circle, a capsule
+  or an outline.
+- With nothing selected, the camera the level starts with can be dragged, and
+  a small picture shows what it sees. **View > Start the Game from This View**
+  puts it where you look from.
+
+Fields of your own components get dots with
+[`#[field(handle = "..")]`](reflection.md).
+
+### In front and behind
+
+In 2D the **z** of a sprite says what is drawn over what. You need not type it:
+
+- **Page Up** and **Page Down** bring the selection past the next thing it
+  overlaps, with **Shift** past everything. Several things, and the parts of a
+  prefab, keep their order among each other.
+- What you drag into the view lands in front of what it is dropped on.
+- The **Layers** panel lists everything from front to back. Drag a row to
+  another place, or onto a layer.
+
+**Add layers** there makes Background, Ground, Things and Front. A layer is a
+name for a range of z: hide or lock all in it with the eye and the padlock,
+and click it to have new things go there. The names are kept in
+[`project.json`](project.md), for all levels.
+
 ## Files
 
 The **Files** panel shows the project's `assets/`. Drag a file into the view

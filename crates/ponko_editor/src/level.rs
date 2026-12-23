@@ -501,6 +501,16 @@ impl Level {
         self.doc.touch(&ids);
     }
 
+    /// Shows or hides `ids` alone, whatever is under them.
+    pub fn hide_these(&mut self, ids: &[Id], hide: bool) {
+        if hide {
+            self.hidden.extend(ids);
+        } else {
+            self.hidden.retain(|id| !ids.contains(id));
+        }
+        self.doc.touch(ids);
+    }
+
     /// Shows only `ids` with what is under them; everything, if that is so
     /// already.
     pub fn show_only(&mut self, ids: &[Id]) {
