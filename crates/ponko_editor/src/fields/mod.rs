@@ -429,7 +429,7 @@ pub fn line(ui: &mut Ui, field: &mut Field, value: &mut Value, open: Option<bool
         ui.data_mut(|d| d.remove::<Id>(focused));
     }
     let clicked = row.response.container_secondary_clicked();
-    let popup = Popup::menu(&row.response).id(id.with("menu"));
+    let popup = Popup::menu(&row.response).id(id.with("menu")).width(220.0);
     let popup = if by_key || clicked {
         popup.open_memory(Some(egui::SetOpenCommand::Bool(true)))
     } else {

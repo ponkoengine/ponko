@@ -33,19 +33,24 @@ struct Now {
 /// Shows `list` under `response` while it is open: a click on it, Return or
 /// the space bar opens it. Returns what was picked.
 pub fn list(ui: &Ui, response: &Response, list: List) -> Option<usize> {
-    list_at(ui, response, Popup::default_response_id(response), list)
+    under(ui, response, Popup::default_response_id(response), true, list)
 }
 
-/// As [`list`], opened with [`Popup::open_id`] for `id` too.
-pub fn list_at(ui: &Ui, response: &Response, id: Id, mut list: List) -> Option<usize> {
+/// As [`list`], but opened only with [`Popup::open_id`] for `id`.
+pub fn list_at(ui: &Ui, response: &Response, id: Id, list: List) -> Option<usize> {
+    under(ui, response, id, false, list)
+}
+
+fn under(ui: &Ui, response: &Response, id: Id, by_click: bool, mut list: List) -> Option<usize> {
     let kept = id.with("list");
     if !Popup::is_id_open(ui.ctx(), id) && !response.clicked() {
         ui.data_mut(|d| d.remove::<Now>(kept));
         return None;
     }
     let mut picked = None;
-    Popup::menu(response)
-        .id(id)
+    let popup = Popup::menu(response).id(id);
+    let popup = if by_click { popup } else { popup.open_memory(None) };
+    popup
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
         .width(response.rect.width().max(220.0))
         .show(|ui| {

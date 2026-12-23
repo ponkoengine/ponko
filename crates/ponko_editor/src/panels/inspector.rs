@@ -343,7 +343,10 @@ impl Inspector {
             }
             if !section.known {
                 ui.horizontal(|ui| {
-                    note(ui, icons::CODE, t.text_dim, "From code that isn't compiled");
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    ui.add_space(14.0);
+                    let text = RichText::new("From code that isn't compiled").size(size::SMALL);
+                    ui.label(text.color(t.text_dim));
                     if editor.project.is_some()
                         && widgets::small_button(ui, "Build")
                             .on_hover_text("Builds the game and asks it for its components")
@@ -445,7 +448,7 @@ impl Inspector {
         let clip = copied(editor).is_some_and(|(of, _)| of == *name);
         let mut items = |ui: &mut Ui| section_menu(ui, name, changed, clip, todo);
         Popup::menu(&dots).show(&mut items);
-        head.context_menu(&mut items);
+        Popup::context_menu(&head).width(220.0).show(&mut items);
         head
     }
 

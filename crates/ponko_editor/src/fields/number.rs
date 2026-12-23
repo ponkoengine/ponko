@@ -331,13 +331,12 @@ fn type_in(
     let left = if number.tag.is_some() { 5 } else { 8 };
     let edit = TextEdit::singleline(&mut typing.text)
         .id(id)
-        .frame(egui::Frame::new())
-        .margin(Margin {
+        .frame(egui::Frame::new().inner_margin(Margin {
             left,
             right: 4,
             top: 0,
             bottom: 0,
-        })
+        }))
         .text_color(color)
         .font(theme::regular(size::BODY))
         .align(Align2::LEFT_CENTER)

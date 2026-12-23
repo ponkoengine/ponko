@@ -56,6 +56,8 @@ struct Studio {
     frames: u32,
     events: Vec<Event>,
     pointer: Pos2,
+    /// Where the interface knows it is.
+    moved: Pos2,
 }
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -85,6 +87,7 @@ pub fn take(options: &Options, project: Option<PathBuf>, open: Option<String>) -
         frames: 0,
         events: Vec::new(),
         pointer: Pos2::ZERO,
+        moved: Pos2::new(-1.0, -1.0),
     };
     if let Some(project) = project {
         studio.app.editor.request(Request::OpenProject(project));
@@ -297,7 +300,12 @@ impl Studio {
     fn frame(&mut self, keep: bool) -> Result<Option<image::RgbaImage>, String> {
         self.frames += 1;
         let size = Vec2::new(self.size[0] as f32, self.size[1] as f32) / self.scale;
-        let mut events = vec![Event::PointerMoved(self.pointer)];
+        let mut events = Vec::new();
+        if self.moved != self.pointer {
+            // Only then: hints wait for it to be still.
+            self.moved = self.pointer;
+            events.push(Event::PointerMoved(self.pointer));
+        }
         events.append(&mut self.events);
         let mut input = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
@@ -311,6 +319,15 @@ impl Studio {
         }
         let app = &mut self.app;
         let mut output = self.ctx.run_ui(input, |ui| app.frame(ui));
+        // The pipette asks for a picture of the window.
+        let commands = output.viewport_output.values().flat_map(|v| &v.commands);
+        let asked: Vec<_> = commands
+            .filter_map(|command| match command {
+                egui::ViewportCommand::Screenshot(callback) => Some(callback.clone()),
+                _ => None,
+            })
+            .collect();
+        let shown = keep || !asked.is_empty();
         let jobs = self.ctx.tessellate(output.shapes, output.pixels_per_point);
         let screen = egui_wgpu::ScreenDescriptor {
             size_in_pixels: self.size,
@@ -326,7 +343,7 @@ impl Studio {
             }
         }
         let mut image = None;
-        if keep {
+        if shown {
             let extra = renderer.update_buffers(&self.device, &self.queue, &mut encoder, &jobs, &screen);
             let extent = wgpu::Extent3d {
                 width: self.size[0],
@@ -399,6 +416,13 @@ impl Studio {
             renderer.free_texture(id);
         }
         output.textures_delta.clear();
+        if let Some(image) = image.as_ref().filter(|_| !asked.is_empty()) {
+            let size = [image.width() as usize, image.height() as usize];
+            let picture = Arc::new(egui::ColorImage::from_rgba_unmultiplied(size, image));
+            for callback in asked {
+                callback.complete(picture.clone());
+            }
+        }
         Ok(image)
     }
 }
