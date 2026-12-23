@@ -574,9 +574,9 @@ impl StrangerBudget {
 }
 
 /// A cookie key: from the OS's secure random source where there is one.
-fn secret() -> [u8; 16] {
+pub(super) fn secret() -> [u8; 16] {
     let mut key = [0; 16];
-    #[cfg(any(unix, windows))]
+    #[cfg(any(unix, windows, target_arch = "wasm32"))]
     if getrandom::fill(&mut key).is_ok() {
         return key;
     }
@@ -831,6 +831,11 @@ pub(super) fn random_u64() -> u64 {
     nonce()
 }
 fn nonce() -> u64 {
+    // In a browser RandomState begins the same for everybody.
+    #[cfg(target_arch = "wasm32")]
+    if let Ok(n) = getrandom::u64() {
+        return n.max(1);
+    }
     // RandomState seeds each hasher from OS randomness. This is a session
     // discriminator, not authentication or a cryptographic key.
     let mut h = std::collections::hash_map::RandomState::new().build_hasher();

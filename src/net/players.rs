@@ -5,9 +5,11 @@ use std::collections::BTreeMap;
 
 use ponko_ecs::World;
 
+use super::player_key::{self, Key};
 use super::{NetMessages, NetStatus, PeerId, Replication};
 use crate::error::{Error, ErrorKind};
 use crate::events::Events;
+use crate::storage::Storage;
 
 /// The UDP port games host on unless [`HostOptions::port`] says otherwise.
 pub const DEFAULT_PORT: u16 = 7777;
@@ -211,6 +213,51 @@ enum Change {
     Left(PeerId, String),
 }
 
+/// To a client: the number of the world it plays in.
+const WORLD: u8 = 0x42;
+/// To the server: what the player shows that world ([`player_key`]).
+const KEY: u8 = 0x43;
+
+/// Who a thing of a save belongs to, in words that still mean the same
+/// player in another session.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Owner {
+    /// The player at the server's own machine.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    host: bool,
+    /// Tells players apart; what a player's [key](player_key) turns into.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    key: Option<String>,
+    /// What they were called, to tell two games on one machine apart.
+    #[serde(default)]
+    name: String,
+}
+
+/// Which of `owners` each of `players` (who, their key and name) is. A
+/// player is one of them at most, and nobody is two players.
+pub(crate) fn who_is_who(owners: &[Owner], players: &[(PeerId, Option<&str>, &str)]) -> Vec<(Owner, PeerId)> {
+    let mut found: Vec<(Owner, PeerId)> = Vec::new();
+    let same_key = |o: &Owner, key: Option<&str>| key.is_some() && o.key.as_deref() == key;
+    // The surest first: a player may have changed their name, and somebody
+    // else may host the save now.
+    for sure in 0..4 {
+        for owner in owners {
+            for &(peer, key, name) in players {
+                let fits = match sure {
+                    0 => same_key(owner, key) && owner.name == name,
+                    1 => same_key(owner, key) && owner.host && peer == PeerId::HOST,
+                    2 => same_key(owner, key),
+                    _ => owner.host && peer == PeerId::HOST,
+                };
+                if fits && !found.iter().any(|(o, p)| o == owner || *p == peer) {
+                    found.push((owner.clone(), peer));
+                }
+            }
+        }
+    }
+    found
+}
+
 /// A client's list from the server: which one it is, and every player.
 #[derive(serde::Serialize, serde::Deserialize)]
 struct List {
@@ -238,9 +285,17 @@ pub(crate) struct Session {
     /// The same for every session of this run of the game, so that the host
     /// knows a player who comes back.
     identity: Option<super::messages::Identity>,
+    /// This player's secret, once it was needed.
+    secret: Option<Key>,
     players: Vec<NetPlayer>,
     /// What everyone who was in this game was called last.
     names: BTreeMap<PeerId, String>,
+    /// The number of the world played in, on the server; made when needed.
+    world: Option<Key>,
+    /// Told to these clients.
+    told_world: BTreeMap<PeerId, u64>,
+    /// What everyone who was in this world showed it, as a save keeps it.
+    keys: BTreeMap<PeerId, String>,
     /// The link of each player but the host, to notice a new one.
     links: BTreeMap<PeerId, u64>,
     /// Clients that said their name and aren't let in yet.
@@ -368,6 +423,7 @@ impl Session {
         *self = Self {
             name: std::mem::take(&mut self.name),
             identity: self.identity,
+            secret: self.secret,
             dedicated: self.dedicated,
             lobby_addr: self.lobby_addr.take(),
             ..Self::default()
@@ -605,10 +661,11 @@ impl Session {
         place: impl Fn(PeerId) -> (bool, Option<u32>),
         now: f64,
         events: &mut Events,
+        storage: &mut Storage,
     ) {
         match messages {
             Some(m) if m.is_host() => self.update_host(m, ready, &place, now),
-            Some(m) => self.update_client(m),
+            Some(m) => self.update_client(m, storage),
             // A game played alone has its one player.
             None if replicated && !self.is_away() && !self.dedicated => _ = self.add_me(),
             None => {}
@@ -625,9 +682,13 @@ impl Session {
     /// character a save kept for them, or the game is asked for one.
     pub(crate) fn place_players(&mut self, replication: &mut Replication, world: &mut World, events: &mut Events) {
         for p in &self.players {
+            let key = self.keys.get(&p.id).map(String::as_str);
+            if key.is_none() && !p.is_host && replication.keeps_things() {
+                continue; // one of them may be theirs: they say so in a moment
+            }
             if let (_, Some(level)) = replication.place_of(p.id)
                 && self.placed.insert(p.id, level) != Some(level)
-                && !replication.welcome_back(p.id, &p.name, world)
+                && !replication.welcome_back((p.id, key, &p.name), world)
             {
                 events.send(SpawnPlayer {
                     player: p.id,
@@ -637,19 +698,47 @@ impl Session {
         }
     }
 
-    /// What `peer` is called, also after they left.
-    pub(crate) fn name_of(&self, peer: PeerId) -> Option<&str> {
-        self.names.get(&peer).map(String::as_str)
+    /// `peer` as a save says it, also after they left.
+    pub(crate) fn owner(&self, peer: PeerId) -> Option<Owner> {
+        let host = peer == PeerId::HOST;
+        let name = self.names.get(&peer);
+        (host || name.is_some()).then(|| Owner {
+            host,
+            key: self.keys.get(&peer).cloned(),
+            name: name.cloned().unwrap_or_default(),
+        })
     }
 
-    /// The guest called `name`, if they are in the game, or the host's own
-    /// player.
-    pub(crate) fn who_is(&self, name: Option<&str>) -> Option<PeerId> {
-        let Some(name) = name else {
-            return (!self.dedicated).then_some(PeerId::HOST);
-        };
-        let guests = &mut self.players.iter().filter(|p| !p.is_host);
-        guests.find(|p| p.name == name).map(|p| p.id)
+    /// Which of `owners` is in the game, as whom.
+    pub(crate) fn who_is_who(&self, owners: &[Owner]) -> Vec<(Owner, PeerId)> {
+        let key = |id| self.keys.get(&id).map(String::as_str);
+        let mut players: Vec<_> = self.players.iter().map(|p| (p.id, key(p.id), &*p.name)).collect();
+        if !self.dedicated && !players.iter().any(|p| p.0 == PeerId::HOST) {
+            players.push((PeerId::HOST, key(PeerId::HOST), ""));
+        }
+        who_is_who(owners, &players)
+    }
+
+    /// Server: the number of this world, to keep in its saves.
+    pub(crate) fn world(&mut self, storage: &mut Storage) -> String {
+        let world = *self.world.get_or_insert_with(super::messages::secret);
+        if !self.dedicated && !self.keys.contains_key(&PeerId::HOST) {
+            let mine = player_key::shown(&player_key::secret(storage), &world);
+            self.keys.insert(PeerId::HOST, player_key::kept(&mine));
+        }
+        player_key::to_text(&world)
+    }
+
+    /// Server: the world is one of a save, with this number. Everybody shows
+    /// it their key, unless they did.
+    pub(crate) fn enter_world(&mut self, world: &str, storage: &mut Storage) {
+        let world = player_key::from_text(world);
+        if world.is_none() || self.world != world {
+            self.world = world;
+            self.told_world.clear();
+            self.keys.clear();
+        }
+        self.world(storage);
     }
 
     fn add(&mut self, id: PeerId, name: String, is_me: bool) {
@@ -711,6 +800,20 @@ impl Session {
             {
                 self.links.insert(peer, link);
                 self.waiting.insert(peer, clean(&String::from_utf8_lossy(&bytes[1..])));
+            } else if bytes.first() == Some(&KEY)
+                && let Some(key) = self.key_for_this_world(&bytes[1..])
+            {
+                self.keys.entry(peer).or_insert(key);
+            }
+        }
+        for (&peer, &link) in &self.links {
+            if self.told_world.get(&peer) == Some(&link) {
+                continue;
+            }
+            let mut bytes = vec![WORLD];
+            bytes.extend_from_slice(self.world.get_or_insert_with(super::messages::secret));
+            if m.send_internal(peer, true, bytes).is_ok() {
+                self.told_world.insert(peer, link);
             }
         }
         let admitted: Vec<PeerId> = self.waiting.keys().copied().filter(|&p| ready(p)).collect();
@@ -733,6 +836,14 @@ impl Session {
         }
     }
 
+    /// A `KEY` message's key, as a save keeps it: the world's number, so that
+    /// one shown to the world before this one doesn't count, then the key.
+    fn key_for_this_world(&self, message: &[u8]) -> Option<String> {
+        let (world, key) = message.split_at_checked(16)?;
+        (self.world.as_ref()? == world).then_some(())?;
+        Some(player_key::kept(key.try_into().ok()?))
+    }
+
     fn send_list(&self, m: &mut NetMessages) {
         let mut list = List {
             you: PeerId::HOST,
@@ -751,7 +862,7 @@ impl Session {
         }
     }
 
-    fn update_client(&mut self, m: &mut NetMessages) {
+    fn update_client(&mut self, m: &mut NetMessages, storage: &mut Storage) {
         let link = m.link_of(PeerId::HOST);
         if link.is_some() && link != self.greeted {
             let mut bytes = vec![NAME];
@@ -765,6 +876,16 @@ impl Session {
             self.players.clear();
         }
         while let Some((_, bytes)) = m.next_session() {
+            if let Some((&WORLD, world)) = bytes.split_first()
+                && let Ok(world) = Key::try_from(world)
+            {
+                let secret = *self.secret.get_or_insert_with(|| player_key::secret(storage));
+                let mut bytes = vec![KEY];
+                bytes.extend_from_slice(&world);
+                bytes.extend_from_slice(&player_key::shown(&secret, &world));
+                let _ = m.send_internal(PeerId::HOST, true, bytes);
+                continue;
+            }
             let Some((&PLAYERS, list)) = bytes.split_first() else {
                 continue;
             };
@@ -816,6 +937,34 @@ fn cant_find(to: &str) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_save_knows_its_players_by_their_keys_whatever_they_are_called() {
+        let owner = |host, key: &str, name: &str| Owner {
+            host,
+            key: Some(key.into()),
+            name: name.into(),
+        };
+        let (a, jo, mo) = (
+            owner(true, "a", "Ana"),
+            owner(false, "j", "Jo"),
+            owner(false, "j", "Mo"),
+        );
+        let save = [a.clone(), jo.clone(), mo.clone()];
+        let (host, one, two) = (PeerId::HOST, PeerId::from_bits(1), PeerId::from_bits(2));
+        let who = |players: &[_]| who_is_who(&save, players);
+        // Somebody else called Jo is not Jo, and Jo is Jo with another name.
+        assert_eq!(who(&[(one, Some("x"), "Jo"), (two, None, "Jo")]), []);
+        assert_eq!(who(&[(one, Some("j"), "Jojo")]), [(jo.clone(), one)]);
+        // Two games on one machine: each by its name.
+        let both = who(&[(one, Some("j"), "Mo"), (two, Some("j"), "Jo")]);
+        assert_eq!(both, [(jo.clone(), two), (mo, one)]);
+        // Jo hosts Ana's save: Ana finds her character when she joins.
+        let jo_hosts = who(&[(host, Some("j"), "Jo"), (one, Some("a"), "Ana")]);
+        assert_eq!(jo_hosts, [(a.clone(), one), (jo, host)]);
+        // Somebody new hosts it.
+        assert_eq!(who(&[(host, Some("n"), "Nil")]), [(a, host)]);
+    }
 
     #[test]
     fn names_are_one_short_line_and_nobody_shares_one() {

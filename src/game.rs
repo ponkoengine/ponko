@@ -3424,7 +3424,8 @@ impl Game {
     fn run_systems_within(&mut self, ctx: &mut Ctx, fixed_steps: u32, max_sim_time: Duration) {
         self.ensure_schedule();
         let now = ctx.time.elapsed();
-        ctx.net.begin_frame(now, &mut ctx.world, &mut ctx.events);
+        ctx.net
+            .begin_frame(now, &mut ctx.world, &mut ctx.events, &mut ctx.storage);
         ctx.enter_level();
         ctx.dress_replicas();
         ctx.frame_begin_services();
@@ -4090,7 +4091,8 @@ impl Game {
             // Messages are polled every pass: while paused, and while
             // lockstep waits for inputs.
             let now = ctx.time.elapsed();
-            ctx.net.begin_frame(now, &mut ctx.world, &mut ctx.events);
+            ctx.net
+                .begin_frame(now, &mut ctx.world, &mut ctx.events, &mut ctx.storage);
             ctx.enter_level();
             ctx.dress_replicas();
             if let Some(control) = &control {

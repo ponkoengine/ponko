@@ -606,7 +606,13 @@ impl Networking {
     /// Once per frame, before any system: polls the message endpoint
     /// (`game_time`: the game's clock, seconds, for
     /// [`NetMessages::game_clock`]) and keeps the list of players.
-    pub(crate) fn begin_frame(&mut self, game_time: f64, world: &mut World, events: &mut Events) {
+    pub(crate) fn begin_frame(
+        &mut self,
+        game_time: f64,
+        world: &mut World,
+        events: &mut Events,
+        storage: &mut crate::storage::Storage,
+    ) {
         #[cfg(feature = "lobby")]
         if let Some(messages) = self.session.enter_room() {
             self.messages = Some(messages);
@@ -629,6 +635,7 @@ impl Networking {
             |peer| replication.place_of(peer),
             game_time,
             events,
+            storage,
         );
         if self.messages.as_ref().is_none_or(NetMessages::is_host) {
             self.session.place_players(&mut self.replication, world, events);
