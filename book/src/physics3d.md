@@ -271,6 +271,7 @@ name: `d3::Collider::sphere(0.1).layer("bullet")`. The game's table is one for
 `ctx.touched_by::<Coin>(player)` and `ctx.touches::<Bullet, Enemy>()` tell what
 began to touch, as [in 2D](physics.md#collisions), and so do the
 `CollisionStarted` and `CollisionStopped` events (C++:
+`ctx.touched_by<Coin>(player)`, `ctx.touches<Bullet, Enemy>()` and
 `ctx.collisions_started()`). As there, an entity in a stop
 event may be [gone already](physics.md#collisions).
 A pair with no dynamic body in it is reported only if one of the two is a

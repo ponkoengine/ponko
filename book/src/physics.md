@@ -149,6 +149,9 @@ Ask what touched what by component. `touched_by` gives everything of one kind
 that an entity began to touch, `touches` every pair of two kinds, always in the
 order you name them:
 
+<div class="lang-pair">
+<div>
+
 ```rust
 # use ponko::prelude::*;
 # #[derive(Component)]
@@ -170,6 +173,16 @@ fn pickups_and_hits(ctx: &mut Ctx) {
 }
 ```
 
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:physics_touches}}
+```
+
+</div>
+</div>
+
 They work in 2D and 3D, for sensors and solid colliders, in a
 [simulation system](systems.md) (it runs after the physics step) or a frame
 system. The loop's body may change the world: an entity despawned earlier in
@@ -179,7 +192,6 @@ Underneath are events. When two colliders start or stop touching, the step
 sends a `CollisionStarted` or `CollisionStopped`, with the two entities in no
 particular order: `hit.other(player)` is the one that isn't the player, if the
 player is in it. `sensor` tells overlaps with a sensor apart from real contacts.
-In C++ and C the events are what there is:
 
 <div class="lang-pair">
 <div>

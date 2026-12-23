@@ -715,6 +715,25 @@ static ponko::entity spawn_meadow(ponko::ctx& ctx) {
 }
 // ANCHOR_END: level_spawn
 
+// ANCHOR: level_classes
+struct Coin {};
+struct Door { char to[32]; };
+
+static void level_classes(ponko::game& game) {
+    game.level_class("Coin", [](ponko::ctx& ctx, ponko::entity e, const ponko::class_object&) {
+            auto shape = ponko::circle_collider(6);
+            shape.sensor = true;
+            ctx.world().set(e, Coin{});
+            ctx.world().set(e, shape);
+        })
+        .level_class("Door", [](ponko::ctx& ctx, ponko::entity e, const ponko::class_object& object) {
+            Door door{};
+            object.text("to").copy(door.to, sizeof door.to - 1);
+            ctx.world().set(e, door);
+        });
+}
+// ANCHOR_END: level_classes
+
 // ANCHOR: level_objects
 static ponko::vec2 start_position(ponko::ctx& ctx, ponko::entity level) {
     for (ponko::entity e : ponko::level_entities(ctx, level)) {
@@ -754,6 +773,7 @@ static void build_wall(ponko::ctx& ctx, ponko::entity walls, std::uint32_t x, st
 
 static void levels_guide(ponko::ctx& ctx) {
     const ponko::entity level = spawn_meadow(ctx);
+    if (ctx.world().count<Coin>() != 6) { std::fprintf(stderr, "level classes\n"); std::abort(); }
     const ponko::vec2 start = start_position(ctx, level);
     if (start.x != 48.0f) { std::fprintf(stderr, "level start\n"); std::abort(); }
     // ANCHOR: tile_extras
@@ -881,6 +901,19 @@ static void build_level(ponko::world_view world) {
 }
 // ANCHOR_END: physics_bodies
 
+// ANCHOR: physics_touches
+struct Arrow {};
+struct Target { int health; };
+
+static void hits(ponko::ctx& ctx) {
+    auto world = ctx.world();
+    for (const auto& [arrow, target] : ctx.touches<Arrow, Target>()) {
+        world.set(target, Target{world.get<Target>(target).health - 1});
+        world.despawn(arrow); // hits no second target
+    }
+}
+// ANCHOR_END: physics_touches
+
 // ANCHOR: physics_collisions
 static void ring_the_bell(ponko::ctx& ctx) {
     auto world = ctx.world();
@@ -986,6 +1019,7 @@ static bool physics_snippets() {
         .physics({0, 980})   // pixels/s², y is down
         .sim_system(ring_the_bell, "bell")
         // ANCHOR_END: physics_setup
+        .sim_system(hits, "hits")
         .sim_system([&](ponko::ctx& ctx) {
             if (ctx.sim_tick() == 100) blast(ctx, {300, 690});
             if (ctx.sim_tick() == 1) {
@@ -5912,7 +5946,9 @@ int main() {
         } catch (const std::exception&) {}
         if (report_shader_errors(ctx) != 1 || ctx.shader_status()[0].info.line != 3) std::abort();
     });
-    ponko::game("level guide", 1, 1).physics({0, 700}).data_dir("guide-storage").run_headless(0, levels_guide);
+    ponko::game levels("level guide", 1, 1);
+    level_classes(levels);
+    levels.physics({0, 700}).data_dir("guide-storage").run_headless(0, levels_guide);
     ponko::game("skinning guide", 1, 1).run_headless(0, skinned_tentacle);
     ponko::game("morph guide", 1, 1).run_headless(0, morphed_sheet);
     ponko::game("joint guide", 1, 1).physics3d({0, 0, 0}).run_headless(5, joints_and_dominance);
