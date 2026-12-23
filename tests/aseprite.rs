@@ -70,11 +70,11 @@ fn aseprite_tags_use_authored_frame_lengths_and_directions_per_layer() {
         assert_eq!(clips("Body").sprite_at("Back", 0.0), atlas.sprite(2, Some("Body")));
         assert_eq!(clips("Body").sprite_at("Back", 0.200), atlas.sprite(1, Some("Body")));
         assert_eq!(
-            reverse_clips("Hat").sprite_at("Bounce", 0.350),
+            clips("Body").sprite_at("ReverseBounce", 0.350),
             atlas.sprite(0, Some("Body"))
         );
         assert_eq!(
-            reverse_clips("Hat").sprite_at("Bounce", 0.410),
+            clips("Body").sprite_at("ReverseBounce", 0.410),
             atlas.sprite(1, Some("Body"))
         );
         assert_eq!(atlas.slice("Hitbox", 1).unwrap().pivot, Some(IVec2::new(0, 1)));
@@ -120,26 +120,17 @@ fn aseprite_hot_reload_updates_existing_playback_and_keeps_last_good_export() {
             let playback = current.as_ref().unwrap();
             match ctx.time.sim_tick() {
                 1 => {
-                    assert_eq!(
-                        playclips("Body").sprite_at("Back", 0.09),
-                        playclips("Body").sprite_at("Back", 0.0)
-                    );
+                    assert_eq!(playback.sprite_at("Run", 0.09), playback.sprite_at("Run", 0.0));
                     common::reload::rewrite(&json, COMPOSITE.replace("\"duration\":100", "\"duration\":25"));
                 }
                 2 => {
                     assert!(ctx.assets.reloaded_files().contains(&asset_name));
-                    assert_ne!(
-                        playclips("Body").sprite_at("Back", 0.09),
-                        playclips("Body").sprite_at("Back", 0.0)
-                    );
+                    assert_ne!(playback.sprite_at("Run", 0.09), playback.sprite_at("Run", 0.0));
                     common::reload::rewrite(&image, b"bad PNG");
                 }
                 3 => {
                     assert!(ctx.assets.reloaded_files().is_empty());
-                    assert_ne!(
-                        playclips("Body").sprite_at("Back", 0.09),
-                        playclips("Body").sprite_at("Back", 0.0)
-                    );
+                    assert_ne!(playback.sprite_at("Run", 0.09), playback.sprite_at("Run", 0.0));
                     let mut changed = png();
                     changed.extend_from_slice(&[0; 32]);
                     common::reload::rewrite(&image, changed);

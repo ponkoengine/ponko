@@ -46,8 +46,8 @@ struct Settings {
 pub(crate) struct Sheet {
     /// The size of a frame.
     frame: Option<[u32; 2]>,
-    #[serde(default, deserialize_with = "in_order")]
-    clips: Vec<(String, ClipSettings)>,
+    #[serde(default)]
+    clips: BTreeMap<String, ClipSettings>,
 }
 
 #[derive(Deserialize)]
@@ -68,25 +68,6 @@ struct ClipSettings {
 
 /// The speed of a clip that says none.
 const FPS: f32 = 10.0;
-
-/// An object as a list, in the order of the file.
-fn in_order<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(from: D) -> Result<Vec<(String, T)>, D::Error> {
-    struct Visit<T>(std::marker::PhantomData<T>);
-    impl<'de, T: Deserialize<'de>> serde::de::Visitor<'de> for Visit<T> {
-        type Value = Vec<(String, T)>;
-        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.write_str("an object")
-        }
-        fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-            let mut out = Vec::new();
-            while let Some(entry) = map.next_entry()? {
-                out.push(entry);
-            }
-            Ok(out)
-        }
-    }
-    from.deserialize_map(Visit(std::marker::PhantomData))
-}
 
 /// The settings of the folders that were looked at so far.
 #[derive(Clone, Default)]
@@ -135,7 +116,8 @@ fn read(sources: &SharedSources, file: &str) -> Result<Option<Folder>, Error> {
         Err(e) => return Err(e),
     };
     let wrong = |why: String| Error::new(ErrorKind::Json, why).with_path(file);
-    let folder: Folder = serde_json::from_str(&text).map_err(|e| crate::error::json_syntax(&text, &e).with_path(file))?;
+    let folder: Folder =
+        serde_json::from_str(&text).map_err(|e| crate::error::json_syntax(&text, &e).with_path(file))?;
     if folder.format != FORMAT || folder.version != VERSION {
         return Err(wrong(format!(
             "its \"format\" must be \"{FORMAT}\" and its \"version\" {VERSION}"

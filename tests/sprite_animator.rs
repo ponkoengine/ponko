@@ -10,10 +10,6 @@ use ponko::d2::{Sprite, Transform};
 use ponko::prelude::*;
 use ponko::reflect::WorldReflect;
 
-/// What was heard, in order.
-#[derive(Default)]
-struct Heard(Vec<String>);
-
 fn png(w: u32, h: u32) -> Vec<u8> {
     let mut bytes = Cursor::new(Vec::new());
     let image = image::RgbaImage::from_pixel(w, h, image::Rgba([255; 4]));
@@ -31,9 +27,11 @@ fn hero(ctx: &mut Ctx) -> SpriteClips {
         .event("jump", 0, "off")
 }
 
+type Ask = fn(&mut SpriteAnimator);
+
 /// Runs `asks` for one frame of `dt` seconds after the other, and returns
 /// the frame of the sheet each shows and the events.
-fn played(dt: f32, asks: &'static [fn(&mut SpriteAnimator)]) -> (Vec<u32>, Vec<String>) {
+fn played(dt: f32, asks: Vec<Ask>) -> (Vec<u32>, Vec<String>) {
     let mut shown = Vec::new();
     let mut heard = Vec::new();
     Game::new("clips", 1, 1).run_headless_with(0, |ctx| {
@@ -56,18 +54,18 @@ fn played(dt: f32, asks: &'static [fn(&mut SpriteAnimator)]) -> (Vec<u32>, Vec<S
 
 #[test]
 fn asking_for_the_clip_that_plays_changes_nothing() {
-    let run = |a: &mut SpriteAnimator| a.play("run");
-    let (shown, heard) = played(0.1, &[run, run, run, run, run]);
+    let run: Ask = |a| a.play("run");
+    let (shown, heard) = played(0.1, vec![run, run, run, run, run]);
     assert_eq!(shown, [3, 4, 5, 2, 3]);
     assert_eq!(heard, ["run:step"]);
-    let (shown, _) = played(0.1, &[run, run, |a| a.restart("run"), run]);
+    let (shown, _) = played(0.1, vec![run, run, |a| a.restart("run"), run]);
     assert_eq!(shown, [3, 4, 3, 4], "restart begins it again");
 }
 
 #[test]
 fn an_event_comes_once_each_time_its_frame_is_passed() {
     // Ten rounds of four frames in one long frame, and none again after it.
-    let (_, heard) = played(4.0, &[|a| a.play("run")]);
+    let (_, heard) = played(4.0, vec![|a| a.play("run")]);
     assert_eq!(heard.len(), 10);
     // Many short frames pass it as often.
     let mut count = 0;
@@ -85,17 +83,15 @@ fn an_event_comes_once_each_time_its_frame_is_passed() {
 
 #[test]
 fn a_clip_played_once_holds_its_end_or_hands_over() {
-    let jump = |a: &mut SpriteAnimator| a.play("jump");
-    let (shown, heard) = played(0.1, &[jump, jump, jump, |a| assert!(a.finished())]);
+    let jump: Ask = |a| a.play("jump");
+    let (shown, heard) = played(0.1, vec![jump, jump, jump, |a| assert!(a.finished())]);
     assert_eq!(shown, [7, 7, 7, 7]);
     assert_eq!(heard, ["jump:off"], "also of its first frame");
     let (shown, _) = played(
         0.1,
-        &[
-            |a| a.play_then("jump", "idle"),
-            |a| a.play_then("jump", "idle"),
-            |a| assert_eq!(a.clip(), "idle"),
-        ],
+        vec![|a| a.play_then("jump", "idle"), |a| a.play_then("jump", "idle"), |a| {
+            assert_eq!(a.clip(), "idle")
+        }],
     );
     assert_eq!(shown, [7, 0, 1]);
 }
@@ -104,7 +100,7 @@ fn a_clip_played_once_holds_its_end_or_hands_over() {
 fn a_name_that_is_not_there_leaves_what_plays() {
     let (shown, _) = played(
         0.1,
-        &[|a| a.play("run"), |a| a.play("rnu"), |a| a.play_then("jump", "nowhere")],
+        vec![|a| a.play("run"), |a| a.play("rnu"), |a| a.play_then("jump", "nowhere")],
     );
     assert_eq!(shown, [3, 4, 5]);
 }
@@ -133,7 +129,7 @@ fn a_file_says_the_clips_of_an_image_and_the_events_of_an_aseprite_file() {
     Game::new("clips", 1, 1).run_headless_with(0, |ctx| {
         add_files(ctx);
         let hero = ctx.gfx.load_sprite_clips("a/hero.png");
-        assert_eq!(hero.names(), ["stand", "go"], "in the order of the file");
+        assert_eq!(hero.names(), ["go", "stand"]);
         let art = ctx.gfx.load_sprite_clips("a/art.json");
         assert!(art.names().contains(&"Run".to_string()));
         for (clips, clip) in [(hero, "go"), (art, "Run")] {
@@ -210,6 +206,6 @@ fn edits_of_the_file_show_while_the_game_runs() {
         });
     std::fs::remove_dir_all(folder).unwrap();
     let seen = seen.lock().unwrap();
-    assert_eq!(seen.first().unwrap(), &["stand", "go"]);
-    assert_eq!(seen.last().unwrap(), &["standing", "go"]);
+    assert_eq!(seen.first().unwrap(), &["go", "stand"]);
+    assert_eq!(seen.last().unwrap(), &["go", "standing"]);
 }

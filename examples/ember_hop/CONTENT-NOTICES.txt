@@ -15,6 +15,7 @@ LICENSE-APACHE in this package).
 Pictures
 --------
 assets/ember_hop/sprites/hero.png       the ember spirit: 8 frames of 16 x 16
+assets/ember_hop/sprites/import.json    its frames and clips
 assets/ember_hop/sprites/drip.png       the cave slime: 4 frames of 16 x 16
 assets/ember_hop/sprites/spark.png      the spark: 4 frames of 16 x 16
 assets/ember_hop/sprites/brazier.png    the brazier, unlit and lit: 3 frames

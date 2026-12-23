@@ -246,7 +246,6 @@ pub struct Tally {
 /// The pictures and their frames, loaded once.
 #[derive(Clone, Copy)]
 pub struct Art {
-    pub hero: SpriteSheet,
     pub spark: SpriteSheet,
     pub drip: SpriteSheet,
     pub brazier: SpriteSheet,
