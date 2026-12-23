@@ -9,9 +9,11 @@ use crate::texture::Texture;
 use glam::Vec3;
 use ponko_ecs::{Component, Entity, World};
 
-/// A local environment at an entity's [`Transform3D::position`]. Rotation and
-/// scale are ignored. Four baked environments can be resident; zero content
-/// falls back to sky lighting. Capture excludes transparent objects.
+/// A local environment at an entity's [`Transform3D::position`].
+///
+/// Rotation and scale are ignored. Four baked environments can be resident;
+/// zero content falls back to sky lighting. Capture excludes transparent
+/// objects.
 /// ```
 /// use ponko::prelude::*;
 /// let probe = ponko::d3::ReflectionProbe { size: vec3(12.0, 4.0, 8.0), ..Default::default() };
@@ -22,12 +24,16 @@ use ponko_ecs::{Component, Entity, World};
 #[serde(default)]
 pub struct ReflectionProbe3D {
     /// Full axis-aligned box size in world units. Default 10 on each axis.
+    #[field(range = 0.0.., unit = "m", handle = "box")]
     pub size: Vec3,
     /// Fade width inside the box. Default 1; zero gives a hard boundary.
+    #[field(range = 0.0..=10.0, unit = "m")]
     pub blend_distance: f32,
     /// Multiplier on captured linear radiance. Default 1.
+    #[field(range = 0.0..=4.0)]
     pub intensity: f32,
     /// Opaque environment index assigned by the context; zero means unbaked.
+    #[field(read_only)]
     pub content: u32,
     /// Correct reflections for the box's walls. Default true.
     pub box_projection: bool,
@@ -103,7 +109,7 @@ impl ReflectionProbe3D {
 /// let every = ProbeRefresh::Every(2.0); // seconds
 /// assert_ne!(every, ProbeRefresh::default());
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+#[derive(ponko_macros::Describe, Debug, Clone, Copy, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub enum ProbeRefresh {
     /// Never: the probe holds what the game baked or loaded.
@@ -117,10 +123,12 @@ pub enum ProbeRefresh {
     Every(f32),
     /// Again when the sun or the sky's light has changed by more than this
     /// share since the previous capture (0.02 is about one degree of sun or
-    /// two percent of a light's color). A sky shader counts as the sky's
-    /// light: switching [`Sky::shader`](crate::render::Sky::shader), or a
-    /// change of its [`shader_params`](crate::render::Sky::shader_params),
-    /// refreshes the probe too.
+    /// two percent of a light's color).
+    ///
+    /// A sky shader counts as the sky's light: switching
+    /// [`Sky::shader`](crate::render::Sky::shader), or a change of its
+    /// [`shader_params`](crate::render::Sky::shader_params), refreshes the
+    /// probe too.
     LightingChanged(f32),
 }
 
@@ -158,6 +166,7 @@ pub struct ReflectionRefresh3D {
     pub when: ProbeRefresh,
     /// Seconds the probe takes to blend from its old capture to a new one.
     /// Default 1; zero switches at once.
+    #[field(range = 0.0..=5.0, unit = "s")]
     pub blend_seconds: f32,
 }
 

@@ -249,13 +249,16 @@ fn triangles_of(shape: &rp::SharedShape) -> Option<(Vec<rp::Vector>, Vec<[u32; 3
 }
 
 /// Makes an entity's terrain tile solid: a fixed collider of a
-/// [heightfield](Physics3D::heightfield) made from the tile's heights, at
-/// the entity's [`d3::Transform`](crate::d3::Transform) (the tile's corner), turned and scaled with
-/// it, so it matches the drawn ground triangle for triangle. Holes are open.
-/// Put it on the entity with the [`TerrainTile`](crate::terrain::TerrainTile) (not
-/// with a [`RigidBody3D`](super::RigidBody3D)): despawning the tile removes
-/// its collider, and giving it a new mesh after an edit swaps the collider
-/// at the next physics step.
+/// [heightfield](Physics3D::heightfield) made from the tile's heights, at the
+/// entity's [`d3::Transform`](crate::d3::Transform) (the tile's corner),
+/// turned and scaled with it, so it matches the drawn ground triangle for
+/// triangle.
+///
+/// Holes are open. Put it on the entity with the
+/// [`TerrainTile`](crate::terrain::TerrainTile) (not with a
+/// [`RigidBody3D`](super::RigidBody3D)): despawning the tile removes its
+/// collider, and giving it a new mesh after an edit swaps the collider at the
+/// next physics step.
 ///
 /// ```
 /// # use ponko::prelude::*;
@@ -275,8 +278,10 @@ pub struct TerrainCollider {
     #[serde(with = "super::unsaved_mesh")]
     pub mesh: CollisionMesh,
     /// 0 ice, 1 rubber. Default 0.5.
+    #[field(range = 0.0..=1.0)]
     pub friction: f32,
     /// Bounciness: 0 none (the default), 1 keeps all its speed.
+    #[field(range = 0.0..=1.0)]
     pub restitution: f32,
     /// Which colliders it touches. Default all.
     pub groups: CollisionGroups,
@@ -391,10 +396,12 @@ impl Physics3D {
 
 /// Keeps static colliders around an entity (the player, a vehicle) once
 /// [`Physics3D::stream_colliders`] is on: the colliders of fixed bodies and
-/// [`TerrainCollider`]s within `radius` of it (on the ground, X and Z) are
-/// in the physics world, nearest first, and stay until they're beyond
-/// `keep_radius` of every focus. The gap between the two stops a collider
-/// at the edge from coming and going as the focus moves back and forth.
+/// [`TerrainCollider`]s within `radius` of it (on the ground, X and Z) are in
+/// the physics world, nearest first, and stay until they're beyond
+/// `keep_radius` of every focus.
+///
+/// The gap between the two stops a collider at the edge from coming and going
+/// as the focus moves back and forth.
 ///
 /// ```
 /// # use ponko::prelude::*;
@@ -405,8 +412,10 @@ impl Physics3D {
 #[repr(C)] // shared with C/C++ (`PonkoColliderFocus`)
 pub struct ColliderFocus {
     /// Colliders nearer than this come in.
+    #[field(range = 0.0.., unit = "m", handle = "radius")]
     pub radius: f32,
     /// Colliders beyond this from every focus go (raised to `radius` when less).
+    #[field(range = 0.0.., unit = "m")]
     pub keep_radius: f32,
 }
 
@@ -430,8 +439,10 @@ impl ColliderFocus {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Component)]
 pub struct SquareColliderFocus {
     /// Half-width of the square that loads colliders.
+    #[field(range = 0.0.., unit = "m")]
     pub radius: f32,
     /// Half-width of the square that keeps colliders loaded. At least `radius`.
+    #[field(range = 0.0.., unit = "m")]
     pub keep_radius: f32,
 }
 

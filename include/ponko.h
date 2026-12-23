@@ -2970,6 +2970,19 @@ typedef struct PonkoField {
   size_t offset;
 } PonkoField;
 
+typedef struct PonkoFieldNotes {
+  const char *help;
+  const char *unit;
+  const char *asset;
+  const char *handle;
+  double min;
+  double max;
+  bool limit;
+  bool angle;
+  bool layers;
+  bool read_only;
+} PonkoFieldNotes;
+
 typedef struct PonkoUpdateStamp {
   uint16_t epoch;
   uint16_t seq;
@@ -8119,6 +8132,10 @@ enum PonkoStatus ponko_component_reflect(struct PonkoWorld *world,
                                          const struct PonkoField *fields,
                                          size_t len);
 
+enum PonkoStatus ponko_component_set_default(struct PonkoWorld *world,
+                                             uint32_t component_id,
+                                             const void *value);
+
 enum PonkoStatus ponko_world_save(struct PonkoWorld *world,
                                   char *buffer,
                                   size_t capacity,
@@ -8127,6 +8144,13 @@ enum PonkoStatus ponko_world_save(struct PonkoWorld *world,
 enum PonkoStatus ponko_world_hash(struct PonkoWorld *world, uint64_t *out_hash);
 
 enum PonkoStatus ponko_world_load(struct PonkoWorld *world, const char *json);
+
+enum PonkoStatus ponko_world_describe_field(struct PonkoWorld *world,
+                                            const char *name,
+                                            const char *field,
+                                            const struct PonkoFieldNotes *notes);
+
+enum PonkoStatus ponko_ctx_write_schema(const struct PonkoCtx *ctx, const char *path);
 
 enum PonkoStatus ponko_world_describe_component(struct PonkoWorld *world,
                                                 const char *name,

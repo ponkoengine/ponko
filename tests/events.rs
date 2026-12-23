@@ -139,7 +139,7 @@ fn old_events_are_dropped() {
 }
 
 // ANCHOR: events_reflect
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Scored {
     points: u32,
 }
@@ -161,7 +161,7 @@ fn reflecting_an_event_type_twice_is_fine() {
 }
 
 mod other {
-    #[derive(serde::Serialize)]
+    #[derive(serde::Serialize, serde::Deserialize)]
     pub struct Scored;
 }
 

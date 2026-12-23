@@ -77,8 +77,10 @@ pub struct Usable {
     pub text: String,
     /// How far away its user may be, from one `Transform`'s position to the
     /// other's; 0 (the default) is 2 units in 3D and 48 pixels in 2D.
+    #[field(range = 0.0..=1000.0, handle = "radius")]
     pub within: f32,
     /// Seconds the button must be held; 0 (the default) uses it at once.
+    #[field(range = 0.0..=10.0, unit = "s")]
     pub hold: f32,
     /// How high above its position the prompt stands, in world units; `None`
     /// (the default) is just above its collider, or a usual height without
@@ -188,28 +190,38 @@ impl Usable {
 pub struct Uses {
     /// The action that uses things. Its key or button is in the prompt.
     pub action: String,
-    /// Which player this is on a shared screen, from 0: the prompt shows the
-    /// button of [their device](crate::input::Input::player_device) and
+    /// Which player this is on a shared screen, from 0.
+    ///
+    /// The prompt shows the button of [their device](crate::input::Input::player_device) and
     /// stands in their view, the main camera for 0 and `views[player - 1]`
     /// for the others. Its nodes in `ctx.ui` are named `interact.0.keys` and
     /// `interact.0.text`, with the player's number.
     pub player: usize,
     /// Where it looks, if the engine shouldn't work that out: only what lies
     /// that way counts. In 2D the x and y.
+    #[field(read_only)]
     pub looking: Option<Vec3>,
     /// Whether the button is down, for someone whose input isn't this
     /// machine's: a player on the server, a bot. Set it every tick; `None`
     /// (the default) asks the action.
+    #[field(read_only)]
     pub down: Option<bool>,
     /// No prompt: you draw your own over [`target`](Self::target).
     pub no_prompt: bool,
+    /// What would be used now.
+    #[field(read_only)]
     target: Option<Entity>,
     /// Seconds the button was held for the target.
+    #[field(read_only, unit = "s")]
     held: f32,
     /// Whether the button was down in the last tick; `None` before the first.
+    #[field(read_only)]
     was_down: Option<bool>,
-    /// Where it stood in the last tick, and which way it went last (2D).
+    /// Where it stood in the last tick (2D).
+    #[field(read_only)]
     stood: Option<Vec2>,
+    /// Which way it went last (2D).
+    #[field(read_only)]
     went: Vec2,
 }
 

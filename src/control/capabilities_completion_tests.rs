@@ -33,7 +33,7 @@ fn protocol_describes_every_registered_builtin_without_sampling_instances() {
 }
 
 #[test]
-fn custom_type_named_like_builtin_remains_opaque() {
+fn a_type_named_like_a_builtin_has_its_own_shape() {
     #[derive(serde::Serialize, serde::Deserialize, Component)]
     struct Velocity(u32);
     let mut ctx = Ctx::new(1.0 / 60.0, glam::Vec2::ZERO);
@@ -45,7 +45,7 @@ fn custom_type_named_like_builtin_remains_opaque() {
         .iter()
         .find(|v| v["name"] == "Velocity")
         .unwrap();
-    assert_eq!(component["schema"]["status"], "opaque");
+    assert_eq!(component["schema"]["json_schema"]["type"], "integer");
 }
 
 #[cfg(all(feature = "window", feature = "3d"))]

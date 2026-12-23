@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug, Component)]
+#[serde(deny_unknown_fields)]
 struct Health {
     hp: f32,
 }
@@ -542,24 +543,26 @@ fn the_properties_schema_lists_the_convention_and_reflected_components() {
 
 #[test]
 fn a_schema_setting_writes_the_schema_with_the_setups_components_and_returns() {
-    // `PONKO_SCHEMA=<file>`: `Game::run` opens no window, runs the setup,
+    // `PONKO_COMPONENTS=<file>`: `Game::run` opens no window, runs the setup,
     // writes the schema there and returns (what `ponko schema` does).
     let out = std::env::temp_dir().join(format!("ponko-schema-{}.json", std::process::id()));
     let result = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "schema_child", "--nocapture"])
         .env("PONKO_SCHEMA_CHILD", "1")
-        .env("PONKO_SCHEMA", &out)
+        .env("PONKO_COMPONENTS", &out)
         .env_remove("PONKO_SMOKE")
         .env_remove("PONKO_CONTROL")
         .output()
         .unwrap();
     let stderr = String::from_utf8_lossy(&result.stderr);
     assert!(result.status.success(), "{stderr}");
-    assert!(stderr.contains("ponko: wrote the glTF properties schema"), "{stderr}");
+    assert!(stderr.contains("ponko: wrote the schema to"), "{stderr}");
     let schema: Value = serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
     let _ = std::fs::remove_file(&out);
-    assert!(schema["properties"]["ponko:Health"].is_object(), "reflected in setup");
-    assert!(schema["properties"]["ponko:prefab"].is_object());
+    assert_eq!(schema["format"], "ponko-schema");
+    let components = schema["components"].as_array().unwrap();
+    assert!(components.iter().any(|c| c["name"] == "Health"), "reflected in setup");
+    assert!(schema["gltf"]["prefab"].is_object());
 }
 
 #[test]
@@ -1403,28 +1406,21 @@ fn an_old_save_loads_without_doubling_its_prefab_instances() {
 
 /// Writes `crates/ponko_cli/blender/fixtures/ponko-schema.json`, the schema the
 /// Blender add-on's tests read: what `ponko schema` writes for a game that
-/// reflects `Health` (described: `{"hp": number}`, nothing else) and
-/// `Barrel`. Run again when the convention changes:
+/// reflects `Health` and `Barrel`. Run again when the convention changes:
 /// `PONKO_SCHEMA_FIXTURE_OUT=$PWD/crates/ponko_cli/blender/fixtures/ponko-schema.json
 /// cargo test -p ponko --features 3d --test gltf_scenes -- --ignored --exact write_blender_schema_fixture`.
 #[test]
 #[ignore = "writes the Blender add-on's test schema"]
 fn write_blender_schema_fixture() {
-    use ponko::reflect::ValueSchema;
     let out = std::env::var("PONKO_SCHEMA_FIXTURE_OUT").expect("set PONKO_SCHEMA_FIXTURE_OUT to the file to write");
     game().run_headless_with(0, move |ctx| {
         reflect(ctx);
-        ctx.world
-            .describe_component("Health", ValueSchema::strict_object([("hp", ValueSchema::Number)]))
-            .unwrap();
-        let schema = ponko::d3::gltf_properties_schema(&ctx.world);
-        std::fs::write(&out, serde_json::to_string_pretty(&schema).unwrap() + "\n").unwrap();
+        ctx.write_schema(&out).unwrap();
     });
 }
 
 #[test]
 fn the_blender_add_on_test_schema_matches_what_the_engine_writes() {
-    use ponko::reflect::ValueSchema;
     let fixture = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/crates/ponko_cli/blender/fixtures/ponko-schema.json"
@@ -1432,27 +1428,27 @@ fn the_blender_add_on_test_schema_matches_what_the_engine_writes() {
     let saved: Value = serde_json::from_str(&std::fs::read_to_string(fixture).unwrap()).unwrap();
     game().run_headless_with(0, move |ctx| {
         reflect(ctx);
-        ctx.world
-            .describe_component("Health", ValueSchema::strict_object([("hp", ValueSchema::Number)]))
-            .unwrap();
-        let now = ponko::d3::gltf_properties_schema(&ctx.world);
+        let now = ctx.schema();
+        let component = |schema: &Value, name: &str| {
+            let all = schema["components"].as_array().unwrap();
+            let mut found = all.iter().find(|c| c["name"] == name).unwrap().clone();
+            // Lines move with every edit here.
+            found["source"].take();
+            found
+        };
         // The convention's keys and the game's components; the engine's own
         // reflected components may come and go.
-        for key in [
-            "ponko:collider",
-            "ponko:body",
-            "ponko:lod",
-            "ponko:layers",
-            "ponko:play",
-            "ponko:play_once",
-            "ponko:Health",
-            "ponko:Barrel",
-        ] {
+        for name in ["Health", "Barrel"] {
             assert_eq!(
-                saved["properties"][key], now["properties"][key],
-                "{key}: regenerate the fixture with write_blender_schema_fixture"
+                component(&saved, name),
+                component(&now, name),
+                "{name}: regenerate the fixture with write_blender_schema_fixture"
             );
         }
+        assert_eq!(
+            saved["gltf"], now["gltf"],
+            "regenerate the fixture with write_blender_schema_fixture"
+        );
     });
 }
 
@@ -1538,6 +1534,7 @@ fn a_table_stands_on_its_legs_a_ball_rolls_under_it_and_it_falls_as_one() {
                 ctx.world.insert(table, push);
             }
         })
+        .sim_system(systems::follow_attachments)
         .run_headless_with(300, |ctx| {
             ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
             ctx.world.spawn((

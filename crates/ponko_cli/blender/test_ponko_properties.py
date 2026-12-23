@@ -69,7 +69,7 @@ class SchemaFile(unittest.TestCase):
     def test_misspelt_names_suggest_the_right_one(self):
         self.assertIn('did you mean "ponko:collider"', self.schema.check_property("ponko:colider", "box"))
         self.assertIn('did you mean "ponko:Health"', self.schema.check_property("ponko:Helth", "{}"))
-        self.assertIn("reflect it", self.schema.check_property("ponko:Velocity", "{}"))
+        self.assertIn("reflect it", self.schema.check_property("ponko:Quicksand", "{}"))
 
     def test_wrong_values_say_what_the_property_takes(self):
         error = self.schema.check_property("ponko:collider", "cube")
@@ -251,6 +251,8 @@ class Logic(unittest.TestCase):
     def test_a_file_that_is_not_a_schema_is_refused(self):
         with self.assertRaises(ValueError):
             Schema({"type": "object"})
+        with self.assertRaisesRegex(ValueError, "3d"):
+            Schema({"format": "ponko-schema", "version": 1, "components": []})
 
 
 if __name__ == "__main__":
