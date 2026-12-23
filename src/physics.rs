@@ -1281,7 +1281,9 @@ mod tests {
         let hat = ctx.world.spawn((Transform2D::default(), hat));
         let tick = |ctx: &mut Ctx| {
             undraw(&mut ctx.world);
+            ctx.set_in_sim(true);
             step_physics(ctx);
+            ctx.set_in_sim(false);
             ctx.world.update_hierarchy();
         };
         let frame = |ctx: &mut Ctx, alpha| {
