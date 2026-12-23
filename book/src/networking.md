@@ -298,7 +298,9 @@ stays deterministic.
 
 #### How a join works
 
-1. The host welcomes the joiner into a free slot and, at the end of the
+1. The host checks that the joiner receives at its address (over UDP: a
+   cookie it has to send back, see [forged hellos](security.md#forged-hellos)),
+   welcomes it into a free slot and, at the end of the
    next tick it runs, **captures** the state before tick `C`: the world's
    hash, its reflected components and resources (`World::save`, the same
    as a saved game) and its **arrangement** (`World::save_arrangement`:

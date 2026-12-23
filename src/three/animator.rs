@@ -396,7 +396,8 @@ impl Motion {
 }
 impl Motion {
     /// Horizontal root translation and yaw between two unwrapped clock times,
-    /// counting whole loops, blended with the same weights as the pose.
+    /// counting whole loops, blended with the same weights as the pose. The
+    /// translation is relative to the way the root faced at `from`.
     pub(crate) fn root_delta(
         &self,
         from: f64,
@@ -439,27 +440,41 @@ impl Motion {
         };
         match self {
             Self::Clip(c) => {
+                let Some(rest) = skeleton.joints().get(root).map(|j| j.rest.rotation) else {
+                    return;
+                };
                 let at = |t: f32| {
                     let pose = c.sample_joint(t, skeleton, root);
-                    (pose.position * Vec3::new(1., 0., 1.), yaw(pose.rotation))
+                    (pose.position * Vec3::new(1., 0., 1.), turn(pose.rotation, rest))
                 };
-                let d = c.duration();
                 let between = |a: f32, b: f32| {
                     let (pa, ya) = at(a);
                     let (pb, yb) = at(b);
-                    (pb - pa, angle_delta(ya, yb))
+                    // As the model stood at `a`: the pose has this turn
+                    // taken out, and the entity has it instead.
+                    Step {
+                        position: Quat::from_rotation_y(-ya) * (pb - pa),
+                        angle: angle_delta(ya, yb),
+                    }
                 };
-                let (position, angle) = if looping && d > 0. {
+                let d = c.duration();
+                let step = if looping && d > 0. {
                     let d64 = f64::from(d);
-                    let loops = ((to / d64).floor() - (from / d64).floor()) as f32;
-                    let (lp, ly) = between(0., d);
-                    let (pp, py) = between(from.rem_euclid(d64) as f32, to.rem_euclid(d64) as f32);
-                    (pp + lp * loops, py + ly * loops)
+                    let loops = ((to / d64).floor() - (from / d64).floor()).max(0.) as u64;
+                    let (a, b) = (from.rem_euclid(d64) as f32, to.rem_euclid(d64) as f32);
+                    if loops == 0 {
+                        between(a, b)
+                    } else {
+                        // Each loop goes on from where the last one faced.
+                        between(a, d)
+                            .then(between(0., d).repeated(loops - 1))
+                            .then(between(0., b))
+                    }
                 } else {
                     between(from as f32, to as f32)
                 };
-                sum.0 += position * weight;
-                sum.1 += angle * weight;
+                sum.0 += step.position * weight;
+                sum.1 += step.angle * weight;
             }
             Self::Blend1D { parameter, children } => {
                 let v = float_parameter(p, *parameter);
@@ -699,9 +714,11 @@ impl AnimationLayer {
     }
 }
 
-/// Horizontal translation in skeleton-local axes and yaw for the latest update.
-/// Vertical motion and pitch/roll stay in the pose. Apply translation using the
-/// entity's pre-update orientation, then postmultiply its rotation.
+/// Horizontal translation and yaw for the latest update, relative to the way the
+/// model faced at its start: a clip that walks a curve gives steps straight
+/// ahead and turns. Vertical motion and pitch/roll stay in the pose. Apply
+/// translation using the entity's pre-update orientation, then postmultiply its
+/// rotation.
 /// ```
 /// use ponko::prelude::*;
 /// let delta = ponko::anim::RootMotion::default();
@@ -723,9 +740,44 @@ impl Default for RootMotion {
         }
     }
 }
-fn yaw(q: Quat) -> f32 {
-    let forward = q * Vec3::Z;
-    forward.x.atan2(forward.z)
+/// Horizontal root movement and the turn made during it, seen from the way
+/// the root faced at its start.
+#[derive(Clone, Copy)]
+struct Step {
+    position: Vec3,
+    angle: f32,
+}
+impl Step {
+    /// This step, then `next` from where it ended.
+    fn then(self, next: Self) -> Self {
+        Self {
+            position: self.position + Quat::from_rotation_y(self.angle) * next.position,
+            angle: self.angle + next.angle,
+        }
+    }
+    /// The step made `times` times in a row.
+    fn repeated(self, mut times: u64) -> Self {
+        let mut square = self;
+        let mut all = Self {
+            position: Vec3::ZERO,
+            angle: 0.,
+        };
+        while times > 0 {
+            if times & 1 == 1 {
+                all = all.then(square);
+            }
+            square = square.then(square);
+            times >>= 1;
+        }
+        all
+    }
+}
+/// How far `q` is turned about the vertical axis from `rest`: the yaw left
+/// when the tilt is taken out. It doesn't depend on which way the joint's own
+/// axes point, and holds through a forward roll.
+fn turn(q: Quat, rest: Quat) -> f32 {
+    let from_rest = q * rest.inverse();
+    2. * from_rest.y.atan2(from_rest.w)
 }
 fn angle_delta(a: f32, b: f32) -> f32 {
     (b - a + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI
@@ -1205,7 +1257,7 @@ impl Animator {
             if let (Some(rest), Some(pose)) = (rest, skeleton.pose.get_mut(self.root_joint)) {
                 pose.position.x = rest.position.x;
                 pose.position.z = rest.position.z;
-                pose.rotation = Quat::from_rotation_y(yaw(rest.rotation) - yaw(pose.rotation)) * pose.rotation;
+                pose.rotation = Quat::from_rotation_y(-turn(pose.rotation, rest.rotation)) * pose.rotation;
             }
         }
     }
@@ -1463,6 +1515,60 @@ mod tests {
         near(a.root_motion().position.x, 1.25);
         a.update(2., &mut s);
         near(a.root_motion().position.x, 8.);
+    }
+    /// Walks a circle of radius 1 for `turn` radians, facing along it, the
+    /// root turned by `start` from its rest pose at the first key.
+    fn curve(s: &Skeleton, turn: f32, start: f32) -> AnimationClip {
+        let angles: Vec<f32> = (0..=32).map(|i| turn * i as f32 / 32.).collect();
+        let times: Vec<f32> = (0..=32).map(|i| i as f32 / 32.).collect();
+        AnimationClip::new(
+            "curve",
+            s,
+            vec![
+                JointAnimation::new(0, "root")
+                    .with_translation(AnimationTrack::new(
+                        times.clone(),
+                        angles
+                            .iter()
+                            .map(|a| (Quat::from_rotation_y(start) * Vec3::new(1. - a.cos(), 0., a.sin())).extend(0.))
+                            .collect(),
+                        Interpolation::Linear,
+                    ))
+                    .with_rotation(AnimationTrack::new(
+                        times,
+                        angles
+                            .iter()
+                            .map(|a| Vec4::from_array(Quat::from_rotation_y(start + a).to_array()))
+                            .collect(),
+                        Interpolation::Linear,
+                    )),
+            ],
+        )
+    }
+    #[test]
+    fn root_motion_follows_a_clip_that_turns_while_it_walks() {
+        use std::f32::consts::FRAC_PI_2;
+        // Whatever yaw the clip starts at, the model faces +z at first.
+        for start in [0., 1.] {
+            for dt in [0.05, 0.3, 2.3] {
+                let mut s = skeleton();
+                let mut a = animator(&s, Motion::Clip(curve(&s, FRAC_PI_2, start)), vec![]);
+                a.extract_root_motion = true;
+                let (mut position, mut rotation, mut time) = (Vec3::ZERO, Quat::IDENTITY, 0.);
+                while time < 5. {
+                    a.update(dt, &mut s);
+                    time += dt;
+                    position += rotation * a.root_motion().position;
+                    rotation *= a.root_motion().rotation;
+                    // A quarter circle per loop, a whole one in four.
+                    let angle = time * FRAC_PI_2;
+                    let want = Vec3::new(1. - angle.cos(), 0., angle.sin());
+                    assert!(position.distance(want) < 5e-3, "{start} {dt} {time}: {position} {want}");
+                    assert!((rotation * Vec3::Z).distance(Vec3::new(angle.sin(), 0., angle.cos())) < 1e-3);
+                    assert!(s.pose[0].rotation.abs_diff_eq(Quat::IDENTITY, 1e-3));
+                }
+            }
+        }
     }
     #[test]
     fn idle_walk_run_use_ordered_transitions_and_fixed_time_weights() {

@@ -300,6 +300,9 @@ pub struct Game {
     pub orientation: Orientation,
     /// Include the DX12 shader compiler in Windows packages.
     pub windows_dxc: bool,
+    /// The game's own web page (the text of the `web-page` file), in place
+    /// of the engine's.
+    pub web_page: Option<String>,
 }
 
 /// The `orientation` key: which ways a phone or tablet (iOS, Android) may
@@ -373,6 +376,8 @@ pub struct Metadata {
     pub orientation: Option<Orientation>,
     /// Windows packages bundle DXC unless explicitly disabled.
     pub windows_dxc: Option<bool>,
+    /// `web-page`: the game's own page for web packages.
+    pub web_page: Option<String>,
 }
 
 /// The `pack` key: `true`, `false` or `{ exclude = [...], textures = true,
@@ -408,6 +413,7 @@ const KEYS: &[&str] = &[
     "pack",
     "orientation",
     "windows-dxc",
+    "web-page",
     "examples",
 ];
 
@@ -434,7 +440,7 @@ impl Metadata {
         for key in object.keys() {
             if !KEYS.contains(&key.as_str()) || (key == "examples" && at.contains(".examples.")) {
                 return Err(format!(
-                    "{at}: unknown key `{key}` (the keys are name, id, icon, assets, files, pack, orientation, windows-dxc{})",
+                    "{at}: unknown key `{key}` (the keys are name, id, icon, assets, files, pack, orientation, windows-dxc, web-page{})",
                     if at.contains(".examples.") { "" } else { " and examples" }
                 ));
             }
@@ -455,6 +461,9 @@ impl Metadata {
         }
         if let Some(v) = string("icon")? {
             self.icon = Some(v);
+        }
+        if let Some(v) = string("web-page")? {
+            self.web_page = Some(v);
         }
         if let Some(v) = string("orientation")? {
             self.orientation = Some(Orientation::parse(&v).map_err(|e| format!("{at} orientation: {e}"))?);
@@ -732,9 +741,16 @@ pub fn plan(
                     executable: false,
                 });
             }
-            let mut page = web_index(&game.name, icon_png.is_some());
-            if pack.is_some() {
-                page = with_web_pack(&page);
+            // Without the file (a test's plan) the page shows no bar.
+            let wasm_bytes = std::fs::metadata(dir.join("game_bg.wasm")).map_or(0, |m| m.len());
+            let mut page = web_index(
+                game.web_page.as_deref().unwrap_or(WEB_INDEX),
+                &game.name,
+                wasm_bytes,
+                icon_png.is_some(),
+            );
+            if let Some(pack) = pack {
+                page = with_web_pack(&page, pack.len());
             }
             if isolation_worker {
                 page = with_isolation_worker(&page);
@@ -1299,10 +1315,12 @@ pub fn ios_info_plist(game: &Game, platform: &Platform, icon: bool) -> String {
     out
 }
 
-/// The web page that starts the game: the engine's `web/index.html`
-/// (embedded; a test keeps the copies equal), titled, with the icon.
-pub fn web_index(name: &str, icon: bool) -> String {
-    let page = WEB_INDEX.replace("{{TITLE}}", &xml(name));
+/// The web page that starts the game: `template` with its title, the size
+/// of the wasm (for its progress bar) and the icon.
+pub fn web_index(template: &str, name: &str, wasm_bytes: u64, icon: bool) -> String {
+    let page = template
+        .replace("{{TITLE}}", &xml(name))
+        .replace("{{WASM_BYTES}}", &wasm_bytes.to_string());
     if icon {
         page.replace(
             "<link rel=\"icon\" href=\"data:,\">",
@@ -1313,7 +1331,33 @@ pub fn web_index(name: &str, icon: bool) -> String {
     }
 }
 
+/// The engine's page, `web/index.html` (embedded; a test keeps the copies
+/// equal).
 pub const WEB_INDEX: &str = include_str!("index.html");
+
+/// Checks a game's own page (`web-page`) for what the package fills in and
+/// starts.
+pub fn check_web_page(page: &str) -> Result<(), String> {
+    for (needed, why) in [
+        (
+            CANVAS_ID,
+            "the canvas the game draws on, `<canvas id=\"ponko\" tabindex=\"0\"></canvas>`",
+        ),
+        (
+            "game.js",
+            "the module that starts the game, `import init from \"./game.js\"`",
+        ),
+        ("</head>", "a closed `<head>`"),
+    ] {
+        if !page.contains(needed) {
+            return Err(format!("the page has no `{needed}`: it needs {why}"));
+        }
+    }
+    Ok(())
+}
+
+/// How a page names the game's canvas.
+const CANVAS_ID: &str = "id=\"ponko\"";
 
 /// The worker script of a web build with threads: the engine's
 /// `web/ponko-worker.js` (embedded; a test keeps the copies equal).
@@ -1367,14 +1411,13 @@ pub fn web_header_files() -> Vec<(&'static str, String)> {
 }
 
 /// The page with the game's canvas naming its asset pack (`data-pack`),
-/// which the engine fetches, with HTTP range requests, before setup.
-pub fn with_web_pack(page: &str) -> String {
+/// which the engine fetches, with HTTP range requests, before setup, and the
+/// pack's size for the progress bar.
+pub fn with_web_pack(page: &str, bytes: usize) -> String {
+    let pack = crate::pack::DEFAULT_PACK;
     page.replacen(
-        "<canvas id=\"ponko\" tabindex=\"0\">",
-        &format!(
-            "<canvas id=\"ponko\" tabindex=\"0\" data-pack=\"{}\">",
-            crate::pack::DEFAULT_PACK
-        ),
+        CANVAS_ID,
+        &format!("{CANVAS_ID} data-pack=\"{pack}\" data-pack-bytes=\"{bytes}\""),
         1,
     )
 }
@@ -1429,6 +1472,7 @@ mod tests {
             ],
             orientation: Orientation::Any,
             windows_dxc: true,
+            web_page: None,
         }
     }
 
@@ -1743,7 +1787,7 @@ mod tests {
         assert_eq!(text("index.json"), r#"["a.json","coin_dash/coin.png"]"#);
         let page = text("index.html");
         assert!(
-            page.contains("<title>Coin Dash · Ponko</title>") && page.contains("href=\"icon.png\""),
+            page.contains("<title>Coin Dash</title>") && page.contains("href=\"icon.png\""),
             "{page}"
         );
         assert!(page.contains("import init, * as game from \"./game.js\""));
@@ -1751,6 +1795,27 @@ mod tests {
         for extra in ["ponko-worker.js", "_headers", "vercel.json", ".htaccess"] {
             assert!(!p.iter().any(|f| f.ends_with(extra)), "{extra} in {p:#?}");
         }
+    }
+
+    #[test]
+    fn a_games_own_web_page_is_filled_in_like_the_engines() {
+        let meta = Metadata::from_cargo(&json!({"ponko": {"web-page": "web/index.html"}}), None).unwrap();
+        assert_eq!(meta.web_page.as_deref(), Some("web/index.html"));
+
+        let own = "<head><title>{{TITLE}}</title></head><canvas id=\"ponko\" class=\"big\"></canvas>\
+                   <p data-size=\"{{WASM_BYTES}}\"><script type=\"module\">import init from \"./game.js\"; init();</script>";
+        check_web_page(own).unwrap();
+        check_web_page(WEB_INDEX).unwrap();
+        let err = check_web_page("<head></head>").unwrap_err();
+        assert!(err.contains("<canvas id=\"ponko\""), "{err}");
+
+        let page = with_web_pack(&web_index(own, "Crabs & Co", 1234, false), 56);
+        assert!(page.contains("<title>Crabs &amp; Co</title>"), "{page}");
+        assert!(page.contains("data-size=\"1234\""), "{page}");
+        assert!(
+            page.contains("<canvas id=\"ponko\" data-pack=\"assets.pack\" data-pack-bytes=\"56\" class=\"big\">"),
+            "{page}"
+        );
     }
 
     #[test]
@@ -1872,7 +1937,7 @@ mod tests {
             other => panic!("{other:?}"),
         };
         assert!(
-            page.contains(r#"<canvas id="ponko" tabindex="0" data-pack="assets.pack">"#),
+            page.contains(r#"<canvas id="ponko" data-pack="assets.pack" data-pack-bytes=""#),
             "{page}"
         );
     }

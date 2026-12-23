@@ -471,6 +471,68 @@ fn header(kind: u8) -> Vec<u8> {
     p
 }
 
+/// A hello from an address that never answers its challenge, or nothing but
+/// the wrong nonce for other kinds.
+fn unproven(kind: u8, nonce: u64) -> Vec<u8> {
+    let mut p = header(kind);
+    if kind == super::HELLO {
+        super::gate::Hello::write(&mut p, SEED, 0, nonce, &[0xAB; super::messages::COOKIE]);
+    } else {
+        p.extend_from_slice(&nonce.to_le_bytes());
+        p.push(3);
+    }
+    p
+}
+
+/// Players join and stay, whatever comes from addresses that don't prove
+/// themselves or without a session's nonce.
+fn only_proven_addresses_count(mut s: Session) {
+    const STRANGERS: std::ops::Range<usize> = 10..18;
+    s.script(|n| {
+        n.unproven = true;
+        for i in STRANGERS {
+            n.inject(addr(i), addr(0), unproven(super::HELLO, i as u64));
+        }
+    });
+    s.run_to(40);
+    let hello = unproven(super::HELLO, 1).len();
+    let answers: Vec<Vec<u8>> = {
+        let net = s.net.lock().unwrap();
+        let to = |a: SocketAddr| STRANGERS.clone().any(|i| addr(i) == a);
+        net.log.iter().filter(|d| to(d.to)).map(|d| d.bytes.clone()).collect()
+    };
+    assert!(!answers.is_empty(), "a hello is answered");
+    for answer in &answers {
+        assert_eq!(answer[5], super::CHALLENGE, "no slot, no welcome");
+        assert!(answer.len() <= hello, "an answer is no larger than the hello");
+    }
+    s.script(|n| {
+        for i in 1..3 {
+            for kind in [super::BYE, super::REJECT] {
+                n.inject(addr(i), addr(0), unproven(kind, 5));
+                n.inject(addr(0), addr(i), unproven(kind, 5));
+            }
+        }
+    });
+    let at = s.ticks[0];
+    s.run_to(at + 40);
+    assert!(
+        s.states().iter().all(|&state| state == NetState::Running),
+        "{:?}",
+        s.errors()
+    );
+    let guests = [1, 2].map(|i| s.nets[i].player());
+    assert!(
+        guests.iter().all(|&p| s.nets[0].is_present(p)),
+        "both guests still play"
+    );
+}
+
+#[test]
+fn an_address_proves_itself_before_it_gets_a_slot() {
+    only_proven_addresses_count(Session::new(3, |n| n, |_| {}));
+}
+
 /// An INPUTS packet carrying one tick of `stream`, acknowledging nothing.
 fn forged_inputs(players: usize, stream: u8, tick: u64, data: &[u8]) -> Vec<u8> {
     let mut p = header(INPUTS);
