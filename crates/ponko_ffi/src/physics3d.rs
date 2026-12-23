@@ -906,8 +906,10 @@ pub(crate) unsafe fn overlap_capsule3d(
     }
 }
 
-/// Pushes a dynamic 3D body once (kg × m/s). `PONKO_NOT_FOUND` if
-/// `entity` isn't a 3D body (yet: bodies join at the next physics step).
+/// Pushes a dynamic 3D body once (kg × m/s). A velocity written in the same
+/// tick, before or after, is added to it. `PONKO_NOT_FOUND` if nothing was
+/// pushed: `entity` isn't a 3D body (yet: bodies join at the next physics
+/// step), or is a character or a fixed or kinematic body.
 /// # Safety
 /// Live ctx, outside query callbacks.
 /// ```

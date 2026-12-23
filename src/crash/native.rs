@@ -465,6 +465,8 @@ pub(crate) struct Left {
     pub output: Vec<String>,
     /// The frames the handler walked, the crashing instruction first.
     pub frames: Vec<LeftFrame>,
+    /// A panic's: the first frame is a return address, as the others are.
+    pub panic: bool,
     /// The modules the frames fell into.
     pub modules: Vec<LeftModule>,
 }
@@ -620,6 +622,53 @@ pub(crate) fn describe_frames(left: &Left) -> String {
     frames_text(left, &sys::modules(), &mut resolve_here)
 }
 
+/// The calling thread's backtrace, for a panic: each frame with its module
+/// and offset, which name it later where this program has no symbols. `None`
+/// on a system whose modules aren't known here.
+#[cfg(any(unix, windows))]
+pub(crate) fn panic_backtrace() -> Option<String> {
+    let modules = sys::modules();
+    if modules.is_empty() {
+        return None;
+    }
+    let mut left = Left {
+        panic: true,
+        ..Left::default()
+    };
+    backtrace::trace(|frame| {
+        let address = frame.ip() as usize;
+        let module = modules.iter().position(|m| (m.start..m.end).contains(&address));
+        left.frames.push(LeftFrame {
+            address,
+            module: module.map(|index| (index, address - modules[index].start)),
+        });
+        left.frames.len() < 512
+    });
+    for (index, module) in modules.iter().enumerate() {
+        if left.frames.iter().any(|f| f.module.is_some_and(|(at, _)| at == index)) {
+            left.modules.push(LeftModule {
+                index,
+                start: module.start,
+                id: module.id.clone(),
+                path: module.path.clone(),
+            });
+        }
+    }
+    Some(frames_text(&left, &modules, &mut resolve_here))
+}
+
+#[cfg(not(any(unix, windows)))]
+pub(crate) fn panic_backtrace() -> Option<String> {
+    None
+}
+
+/// Whether `name` is not a function: the start of a Mac program or library
+/// (`__mh_execute_header`), the nearest name in one without symbols.
+fn is_image_header(name: &str) -> bool {
+    let name = name.trim_start_matches('_');
+    name.starts_with("mh_execute_header") || name.starts_with("mh_dylib_header")
+}
+
 /// Names the instruction at `address` (in this process) from the debug
 /// info, or from the exported symbols when there is none.
 #[cfg(any(unix, windows))]
@@ -634,6 +683,9 @@ fn resolve_here(address: usize) -> Vec<Symbol> {
     backtrace::resolve(address.wrapping_add(back) as *mut std::ffi::c_void, |symbol| {
         let name = symbol.name().map(|n| format!("{n:#}")).unwrap_or_default();
         let file = symbol.filename().map(|f| f.display().to_string());
+        if is_image_header(&name) {
+            return;
+        }
         if !name.is_empty() || file.is_some() {
             found.push(Symbol {
                 name: if name.is_empty() { "?".to_string() } else { name },
@@ -644,7 +696,7 @@ fn resolve_here(address: usize) -> Vec<Symbol> {
         }
     });
     if found.is_empty()
-        && let Some(name) = sys::exported_name(address)
+        && let Some(name) = sys::exported_name(address).filter(|name| !is_image_header(name))
     {
         found.push(Symbol {
             name,
@@ -687,7 +739,7 @@ fn frames_text(left: &Left, current: &[Module], resolve: &mut dyn FnMut(usize) -
             .find(|c| module.id != "-" && c.id == module.id && c.path == module.path);
         let symbols = match here {
             // A return address points after its call: look up the call.
-            Some(here) => resolve((here.start + offset).saturating_sub(usize::from(n > 0))),
+            Some(here) => resolve((here.start + offset).saturating_sub(usize::from(n > 0 || left.panic))),
             None => Vec::new(),
         };
         if symbols.is_empty() {

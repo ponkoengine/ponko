@@ -479,6 +479,9 @@ struct Link {
     shape: Collider,
     transform: Transform2D,
     velocity: Velocity,
+    /// The speed impulses gave the body since the last step: added to a
+    /// [`Velocity`] written in the same tick, so both count.
+    pushed: Vec2,
     seen: u64,
 }
 
@@ -699,7 +702,12 @@ impl Physics {
     }
 
     /// Pushes a dynamic body once (an explosion, a kick), in mass ×
-    /// pixels/s. Returns false if `e` isn't a physics body.
+    /// pixels/s. Returns false if nothing was pushed: `e` isn't a physics
+    /// body (yet: bodies join at the next physics step), or is a fixed or
+    /// kinematic one, which nothing pushes.
+    ///
+    /// A push and a [`Velocity`] written in the same tick both count, in
+    /// either order: the body gets the speed you wrote plus the push.
     ///
     /// ```
     /// use ponko::prelude::*;
@@ -717,15 +725,16 @@ impl Physics {
     /// assert!(world.resource::<Kicked>().0);
     /// ```
     pub fn apply_impulse(&mut self, e: Entity, impulse: Vec2) -> bool {
-        let Some(link) = self.link(e) else { return false };
-        let handle = link.body;
-        match self.world.bodies.get_mut(handle) {
-            Some(body) => {
-                body.apply_impulse(to_rp(impulse), true);
-                true
-            }
-            None => false,
-        }
+        let Some(link) = self.links.get_mut(e).filter(|l| l.rigid.kind == BodyKind::Dynamic) else {
+            return false;
+        };
+        let Some(body) = self.world.bodies.get_mut(link.body) else {
+            return false;
+        };
+        let before = body.linvel();
+        body.apply_impulse(to_rp(impulse), true);
+        link.pushed += from_rp(body.linvel() - before);
+        true
     }
 
     /// The mass of a body (from its collider's density and area).
@@ -767,6 +776,7 @@ impl Physics {
                 shape,
                 transform: *t,
                 velocity,
+                pushed: Vec2::ZERO,
                 seen: self.step,
             },
         );
@@ -1021,6 +1031,7 @@ fn sync_into(physics: &mut Physics, world: &mut World) {
                     set_body(body, *rigid);
                     if link.rigid.kind != rigid.kind {
                         link.velocity = velocity.copied().unwrap_or(link.velocity);
+                        link.pushed = Vec2::ZERO;
                         set_velocity(body, link.velocity);
                     }
                 }
@@ -1042,9 +1053,11 @@ fn sync_into(physics: &mut Physics, world: &mut World) {
                 && link.velocity != v
                 && let Some(body) = physics.world.bodies.get_mut(link.body)
             {
-                set_velocity(body, v);
+                let linear = v.linear + link.pushed;
+                set_velocity(body, Velocity { linear, ..v });
                 link.velocity = v;
             }
+            link.pushed = Vec2::ZERO;
         });
     // Despawned entities and ones that lost a physics component, in index
     // order so runs stay deterministic.

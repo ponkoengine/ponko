@@ -24,6 +24,9 @@ pub(crate) struct OcclusionGrid {
     pub view_proj: Mat4,
     /// Where the camera was.
     pub camera: Vec3,
+    /// The picture's size in cells of level 0. A fraction where the last
+    /// column or row of cells reaches past the picture's edge.
+    picture: Vec2,
     /// Each level's size and depths (reverse-Z: 1 near, 0 far), row by row from the top;
     /// level 0 is the grid the GPU made, each next one half its size.
     levels: Vec<(u32, u32, Vec<f32>)>,
@@ -49,21 +52,32 @@ impl OcclusionGrid {
     pub(crate) fn levels(&self) -> &[(u32, u32, Vec<f32>)] {
         &self.levels
     }
-    /// A grid of `width` x `height` farthest depths, row by row from the top.
+
+    /// The picture's size in cells of `level`; that level has as many cells,
+    /// rounded up.
+    pub(crate) fn picture(&self, level: usize) -> Vec2 {
+        self.picture / (1u32 << level) as f32
+    }
+
+    /// A grid of `width` x `height` farthest depths, row by row from the top,
+    /// that end where the picture does.
     #[cfg(test)]
     pub fn new(view_proj: Mat4, camera: Vec3, width: u32, height: u32, depth: Vec<f32>) -> Self {
         let mut grid = Self::default();
-        grid.rebuild(view_proj, camera, width, height, &depth);
+        grid.rebuild(view_proj, camera, Vec2::new(width as f32, height as f32), &depth);
         grid
     }
 
     /// Makes this the grid [`new`](Self::new) makes, in the storage it
     /// already has: a grid read back every frame allocates nothing once
-    /// its levels have grown.
-    pub fn rebuild(&mut self, view_proj: Mat4, camera: Vec3, width: u32, height: u32, depth: &[f32]) {
+    /// its levels have grown. `picture`: its size in cells, whose last
+    /// column and row may be partly past it.
+    pub fn rebuild(&mut self, view_proj: Mat4, camera: Vec3, picture: Vec2, depth: &[f32]) {
+        let (width, height) = (picture.x.ceil() as u32, picture.y.ceil() as u32);
         assert_eq!(depth.len(), (width * height) as usize);
         self.view_proj = view_proj;
         self.camera = camera;
+        self.picture = picture;
         let levels = &mut self.levels;
         if levels.is_empty() {
             levels.push((0, 0, Vec::new()));
@@ -130,12 +144,11 @@ impl OcclusionGrid {
         if lo.x < -1.0 || lo.y < -1.0 || hi.x > 1.0 || hi.y > 1.0 || nearest > 1.0 {
             return false;
         }
-        let (w0, h0, _) = &self.levels[0];
         // Cells of level 0 the box covers (y down from the top).
-        let x0 = (lo.x * 0.5 + 0.5) * *w0 as f32;
-        let x1 = (hi.x * 0.5 + 0.5) * *w0 as f32;
-        let y0 = (0.5 - hi.y * 0.5) * *h0 as f32;
-        let y1 = (0.5 - lo.y * 0.5) * *h0 as f32;
+        let x0 = (lo.x * 0.5 + 0.5) * self.picture.x;
+        let x1 = (hi.x * 0.5 + 0.5) * self.picture.x;
+        let y0 = (0.5 - hi.y * 0.5) * self.picture.y;
+        let y1 = (0.5 - lo.y * 0.5) * self.picture.y;
         let span = (x1 - x0).max(y1 - y0).max(1.0);
         let level = ((span / MAX_CELLS as f32).log2().ceil().max(0.0) as usize).min(self.levels.len() - 1);
         let (w, h, depth) = &self.levels[level];
@@ -250,5 +263,96 @@ mod tests {
         assert_eq!(grid.levels.len(), 3);
         assert_eq!(grid.levels[1].2, vec![0.5, 0.4, 0.2, 0.1]);
         assert_eq!(grid.levels[2].2, vec![0.1]);
+    }
+
+    /// A picture of `size` pixels as the renderer shrinks it: each tile's
+    /// farthest depth, the tiles at the right and bottom cut by its edge.
+    fn shrunk(size: (u32, u32), tile: u32, depth: impl Fn(u32, u32) -> f32) -> OcclusionGrid {
+        let (w, h) = (size.0.div_ceil(tile), size.1.div_ceil(tile));
+        let mut cells = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                let (xs, ys) = (
+                    x * tile..((x + 1) * tile).min(size.0),
+                    y * tile..((y + 1) * tile).min(size.1),
+                );
+                let depths = ys.flat_map(|y| xs.clone().map(move |x| (x, y)));
+                cells.push(depths.map(|(x, y)| depth(x, y)).fold(1.0, f32::min));
+            }
+        }
+        let mut grid = OcclusionGrid::default();
+        // The world is the screen: x and y from -1 to 1, z the depth.
+        grid.rebuild(
+            Mat4::IDENTITY,
+            Vec3::ZERO,
+            Vec2::new(size.0 as f32, size.1 as f32) / tile as f32,
+            &cells,
+        );
+        grid
+    }
+
+    /// The box over the pixels `lo` to `hi` (from the top left), at depth 0.2.
+    fn box_over(size: (u32, u32), lo: Vec2, hi: Vec2) -> (Vec3, Vec3) {
+        let ndc = |p: Vec2| (p / Vec2::new(size.0 as f32, size.1 as f32) * 2.0 - 1.0) * Vec2::new(1.0, -1.0);
+        let (a, b) = (ndc(lo), ndc(hi));
+        (a.min(b).extend(0.2), a.max(b).extend(0.2))
+    }
+
+    #[test]
+    fn a_box_beside_a_wall_is_seen_in_a_picture_that_is_not_whole_tiles() {
+        // 97 pixels are 12 tiles of 8 and one pixel more. A wall hides
+        // everything from pixel 80 on, the tenth tile.
+        let size = (97, 97);
+        let right = shrunk(size, 8, |x, _| if x >= 80 { 0.5 } else { 0.0 });
+        let (min, max) = box_over(size, Vec2::new(77.0, 40.0), Vec2::new(79.5, 42.0));
+        assert!(!right.hides(min, max, Vec3::ZERO), "left of the wall's edge");
+        let (min, max) = box_over(size, Vec2::new(81.0, 40.0), Vec2::new(83.0, 42.0));
+        assert!(right.hides(min, max, Vec3::ZERO), "behind the wall");
+        let bottom = shrunk(size, 8, |_, y| if y >= 80 { 0.5 } else { 0.0 });
+        let (min, max) = box_over(size, Vec2::new(40.0, 77.0), Vec2::new(42.0, 79.5));
+        assert!(!bottom.hides(min, max, Vec3::ZERO), "above the wall's edge");
+        let (min, max) = box_over(size, Vec2::new(40.0, 81.0), Vec2::new(42.0, 96.5));
+        assert!(
+            bottom.hides(min, max, Vec3::ZERO),
+            "behind the wall, to the picture's edge"
+        );
+    }
+
+    #[test]
+    fn no_box_with_a_pixel_in_the_open_is_hidden_at_any_size() {
+        let mut seed = 7u32;
+        let mut random = move |below: u32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) % below
+        };
+        let (mut hidden, mut seen) = (0, 0);
+        for _ in 0..4000 {
+            let size = (1 + random(200), 1 + random(200));
+            let tile = 1 + random(12);
+            // A wall from one corner of the picture or another.
+            let edge = (random(size.0 + 1), random(size.1 + 1));
+            let (right, bottom) = (random(2) == 0, random(2) == 0);
+            let wall = |x: u32, y: u32| (x >= edge.0) == right && (y >= edge.1) == bottom;
+            let grid = shrunk(size, tile, |x, y| if wall(x, y) { 0.5 } else { 0.0 });
+            let lo = (random(size.0), random(size.1));
+            let hi = (lo.0 + 1 + random(size.0 - lo.0), lo.1 + 1 + random(size.1 - lo.1));
+            // Inside the outermost pixels, clear of rounding.
+            let (min, max) = box_over(
+                size,
+                Vec2::new(lo.0 as f32, lo.1 as f32) + 0.1,
+                Vec2::new(hi.0 as f32, hi.1 as f32) - 0.1,
+            );
+            if grid.hides(min, max, Vec3::ZERO) {
+                hidden += 1;
+                let open = (lo.1..hi.1).any(|y| (lo.0..hi.0).any(|x| !wall(x, y)));
+                assert!(
+                    !open,
+                    "{size:?} in tiles of {tile}, wall from {edge:?}: {lo:?} to {hi:?}"
+                );
+            } else {
+                seen += 1;
+            }
+        }
+        assert!(hidden > 200 && seen > 200, "{hidden} hidden, {seen} seen");
     }
 }

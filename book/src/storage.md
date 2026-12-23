@@ -101,6 +101,10 @@ to offer "the save before" when the newest one is damaged by something else.
 The engine's tests simulate a crash between each step and check that the old
 save is read back whole.
 
+The scenes, prefabs and other files saved into `assets/` (`save_scene`,
+`save_prefab`, the editor) are written the same way, but without the `.bak`:
+version control keeps those.
+
 ## Save slots
 
 `ctx.storage.save_world(&ctx.world, slot)` saves the world's reflected
@@ -467,7 +471,7 @@ What a `Migration` can change:
 | Anything else | `entities(\|components\| ...)` for each entity, `save(\|save\| ...)` for the whole save |
 
 Names are the names in the save: a component's reflected name (its type name
-without the module path, or the name C++ gave it) and its serde field names.
+without module paths, or the name C++ gave it) and its serde field names.
 Each change skips entities that don't have the component, so one step suits
 every save of its version. Changes of one step run in the order you added
 them, so a field of a renamed component goes by its new name.

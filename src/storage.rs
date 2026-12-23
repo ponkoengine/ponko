@@ -1371,15 +1371,9 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 
 /// The safe write: temporary file (flushed), backup of the old file, rename.
 fn write_file(path: &Path, bytes: &[u8], crash: Crash) -> std::io::Result<()> {
-    use std::io::Write;
     let dir = path.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir)?;
-    let temp = with_suffix(path, TEMP);
-    {
-        let mut file = std::fs::File::create(&temp)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-    }
+    let temp = write_temp(path, bytes)?;
     if crash == Crash::AfterTemp {
         return Err(std::io::Error::other("simulated crash after the temporary file"));
     }
@@ -1389,13 +1383,61 @@ fn write_file(path: &Path, bytes: &[u8], crash: Crash) -> std::io::Result<()> {
     if crash == Crash::AfterBackup {
         return Err(std::io::Error::other("simulated crash before the rename"));
     }
-    // Atomic on every desktop system: the name is the old file or the new one.
-    // (On Windows, std's rename replaces an existing file.)
-    if let Err(e) = std::fs::rename(&temp, path) {
+    put_in_place(&temp, path)
+}
+
+/// Replaces the file at `path` (or makes it, in a folder that exists) as
+/// safely, without a backup: for the files a game's author saves. A failure
+/// leaves the old file as it was and nothing beside it. A link's target is
+/// replaced, the link stays; the old file's permissions stay, and a
+/// read-only file is refused, as a plain write refuses it.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub(crate) fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let target = match std::fs::symlink_metadata(path) {
+        Ok(m) if m.is_symlink() => std::fs::canonicalize(path)?,
+        _ => path.to_path_buf(),
+    };
+    let permissions = std::fs::metadata(&target).ok().map(|m| m.permissions());
+    if permissions.as_ref().is_some_and(|p| p.readonly()) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "the file is read-only",
+        ));
+    }
+    let temp = write_temp(&target, bytes)?;
+    if let Some(permissions) = permissions
+        && let Err(e) = std::fs::set_permissions(&temp, permissions)
+    {
         let _ = std::fs::remove_file(&temp);
         return Err(e);
     }
-    sync_dir(dir);
+    put_in_place(&temp, &target)
+}
+
+/// Writes `bytes` to the temporary file of `path`, flushed to the disk, and
+/// gives its path. Nothing is left of one that couldn't be written whole.
+fn write_temp(path: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
+    use std::io::Write;
+    let temp = with_suffix(path, TEMP);
+    let mut file = std::fs::File::create(&temp)?;
+    let written = file.write_all(bytes).and_then(|()| file.sync_all());
+    drop(file);
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&temp);
+        return Err(e);
+    }
+    Ok(temp)
+}
+
+/// Renames `temp` to `path`. Atomic on every desktop system: the name is the
+/// old file or the new one. (On Windows, std's rename replaces an existing
+/// file.)
+fn put_in_place(temp: &Path, path: &Path) -> std::io::Result<()> {
+    if let Err(e) = std::fs::rename(temp, path) {
+        let _ = std::fs::remove_file(temp);
+        return Err(e);
+    }
+    sync_dir(path.parent().unwrap_or(Path::new(".")));
     Ok(())
 }
 

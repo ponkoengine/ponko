@@ -840,6 +840,57 @@ fn a_crowd_behind_a_wall_draws_none_of_it() {
     }
 }
 
+#[test]
+fn a_crowd_beside_a_walls_edge_is_kept_in_a_picture_that_is_not_whole_tiles() {
+    for compute in [true, false] {
+        let Some(mut rig) = BatchRig::new(RigSetup {
+            compute,
+            ..Default::default()
+        }) else {
+            return;
+        };
+        rig.ctx.scene3d.camera.position = vec3(0.0, 1.0, 0.0);
+        rig.ctx.scene3d.camera.look_at(vec3(0.0, 1.0, -1.0));
+        let camera = rig.ctx.scene3d.camera;
+        // A picture of 4.25 by 4.25 tiles, a wall over the last two columns
+        // and rows of tiles: from 0.706 of the picture on.
+        let wall = camera.view_proj().project_point3(vec3(0.0, 1.0, -10.0)).z;
+        let depths: Vec<f32> = (0..25)
+            .map(|i| if i % 5 >= 3 || i / 5 >= 3 { wall } else { 0.0 })
+            .collect();
+        let mut grid = crate::three::occlusion::OcclusionGrid::default();
+        grid.rebuild(camera.view_proj(), camera.position, Vec2::splat(4.25), &depths);
+        let (skeleton, data) = figure();
+        let mesh = skinned_mesh(&mut rig, &data, glow(Color::rgb(1.0, 0.0, 0.0)), &skeleton);
+        let animation = CrowdAnimation::bake(&skeleton, &[bend(&skeleton).into()], 30.0);
+        // Two beside the wall's edges, then three behind it.
+        let people: Vec<CrowdInstance> = [(0.65, 0.3), (0.3, 0.65), (0.8, 0.3), (0.3, 0.8), (0.9, 0.9)]
+            .map(|(x, y)| {
+                let at = super::static_batch_render_test::seen_at(&camera, (1, 1), vec2(x, y), 100.0);
+                CrowdInstance::new(Mat4::from_translation(at))
+            })
+            .to_vec();
+        let c = crowd(
+            &mut rig,
+            &animation,
+            &[CrowdLevel::new(mesh, 0.0, f32::INFINITY)],
+            &people,
+            CrowdOptions::default(),
+        );
+        let drawn = |rig: &BatchRig| {
+            rig.renderer
+                .crowd_drawn(&rig.gpu.device, &rig.gpu.queue, c.id, 0)
+                .expect("the crowd")
+        };
+        rig.frame();
+        assert_eq!(drawn(&rig), 5, "compute {compute}: no occlusion culling, all in view");
+        rig.ctx.scene3d.camera.occlusion_culling = true;
+        rig.grid = Some(grid);
+        rig.frame();
+        assert_eq!(drawn(&rig), 2, "compute {compute}: the two beside the wall are kept");
+    }
+}
+
 /// A skinned unit cube (every corner on the one joint of `skeleton`).
 fn skinned_cube() -> (Skeleton, MeshData) {
     let skeleton = Skeleton::new(vec![SkeletonJoint::new("root", None)]);

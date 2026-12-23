@@ -97,8 +97,11 @@ under its type name with namespaces (`game::Score`); C names it in
 ## Names
 
 A component's name is its type name without the module path:
-`my_game::units::Health` is `"Health"`. Reflecting two different types with
-the same short name panics and names both, so a name always means one type.
+`my_game::units::Health` is `"Health"`, and
+`State<my_game::screens::Screen>` is `"State<Screen>"`, so moving a type to
+another module keeps its saves. Names with the paths inside, as saves had them
+before, still load. Reflecting two different types with the same short name
+panics and names both, so a name always means one type.
 
 `Transform2D`, `Sprite`, `Animation`, `ParticleEmitter2D` and `Attached` are
 reflected in every game already. A sprite's texture is written as the name
@@ -125,6 +128,10 @@ All of them come from `WorldReflect`, which `use ponko::prelude::*;` brings in.
 | `reflected_resources()` | names of all reflected resources |
 | `resource_json(name)` | one resource as JSON |
 | `set_resource_json(name, value)` | writes it; inserts it if missing; objects merge field by field |
+
+Merging goes into an enum too: `{ "Patrol": { "speed": 2.0 } }` changes the
+speed of an `Ai` that is patrolling and keeps its other fields. Another variant
+(`{ "Chase": { "target": 7 } }`) replaces the old one, so it has to be complete.
 
 `entity_json` and `spawn_json` round-trip, so a snapshot of an entity can be
 copied, saved, or sent over the wire:

@@ -686,7 +686,7 @@ fn developer_console_draws_and_clips_scrollback_above_the_game_ui() {
                 .join("\n"))
         })
         .unwrap();
-    ctx.input.set_key(Key::Backquote, true);
+    ctx.input.set_key(crate::console::DEFAULT_KEY, true);
     ctx.update_retained_ui();
     ctx.input.end_frame();
     ctx.input.insert_text("dump");

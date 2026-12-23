@@ -15,6 +15,7 @@ mod licenses;
 mod notices;
 mod pe;
 mod smoke;
+mod symbols;
 mod tools;
 
 use layout::{Built, FileCopy, Format, Game, Metadata, Os, PackMeta, Platform, Source};
@@ -40,7 +41,8 @@ check it runs. The files under assets/ ship as one asset pack, assets.pack
 would be. The pack holds them cooked (as `ponko cook` makes them: textures
 compressed when the game reads KTX2, meshes optimized, sounds in FLAC,
 shaders checked), under the same names. What goes in comes from `[package.metadata.ponko]` in the game's
-Cargo.toml (name, id, icon, assets, files, pack, orientation, windows-dxc); see the guide's
+Cargo.toml (name, id, icon, assets, files, pack, orientation, windows-dxc,
+web-page); see the guide's
 packaging chapter.
 
 What it makes, by platform (the host's unless --target or --web):
@@ -85,6 +87,9 @@ Options:
   --profile <name>                The Cargo profile (default: release)
   --locked                        As for cargo build
   --no-build                      Package the program as already built
+  --no-symbols                    Don't keep the program's symbols, which read
+                                  crash reports, in <package>-symbols/
+                                  (a shorter build)
   --no-pack                       Ship the assets as loose files in assets/
                                   instead of one assets.pack (cooked too)
   --no-cook                       Ship the source files as they are
@@ -150,6 +155,8 @@ pub struct Options {
     pub profile: Option<String>,
     pub locked: bool,
     pub no_build: bool,
+    /// `--no-symbols`: build as the profile says and keep none.
+    pub no_symbols: bool,
     pub no_pack: bool,
     pub no_cook: bool,
     pub formats: Option<Vec<Format>>,
@@ -210,6 +217,7 @@ impl Options {
                 "--release" => o.profile = Some("release".into()),
                 "--locked" => o.locked = true,
                 "--no-build" => o.no_build = true,
+                "--no-symbols" => o.no_symbols = true,
                 "--no-pack" => o.no_pack = true,
                 "--no-cook" => o.no_cook = true,
                 "--format" => o.formats = Some(Format::parse_list(&value()?)?),
@@ -564,6 +572,15 @@ fn game(
         }
         None => None,
     };
+    let web_page = match &meta.web_page {
+        Some(file) => {
+            let at = format!("[package.metadata.ponko] web-page `{file}`");
+            let page = std::fs::read_to_string(dir.join(file)).map_err(|e| format!("{at}: can't read it: {e}"))?;
+            layout::check_web_page(&page).map_err(|e| format!("{at}: {e}"))?;
+            Some(page)
+        }
+        None => None,
+    };
     let game = Game {
         name,
         slug,
@@ -575,6 +592,7 @@ fn game(
         files,
         orientation: meta.orientation.unwrap_or_default(),
         windows_dxc: meta.windows_dxc.unwrap_or(true),
+        web_page,
     };
     Ok((game, icon.map(|i| i.1), meta.pack.unwrap_or_default()))
 }
@@ -724,6 +742,8 @@ struct BuildOutput {
     /// and linked (Valve's `libsteam_api` for the `steam` feature): the
     /// program needs them beside it.
     libraries: Vec<PathBuf>,
+    /// The files that hold the program's symbols.
+    symbols: Vec<PathBuf>,
 }
 
 /// The rustc arguments that give this machine's folders short names in the
@@ -739,9 +759,7 @@ fn remap_flags(options: &Options, project: &Project, triple: &str) -> Result<Vec
     if let Some(dir) = cargo_home.or_else(|| Some(home?.join(".cargo"))) {
         folders.add(&dir, "/cargo");
     }
-    let mut rustc = build_rustc(options);
-    rustc.current_dir(&project.cwd).args(["--print", "sysroot"]);
-    folders.add(Path::new(output(rustc, "rustc --print sysroot")?.trim()), "/rust");
+    folders.add(&sysroot(options, project)?, "/rust");
     folders.add(&project.target_dir, "/target");
     let name = project.package["name"].as_str().unwrap_or("game");
     folders.add(&project.workspace_root, &format!("/{name}"));
@@ -779,11 +797,11 @@ fn private_path_note(program: &Path) -> Option<String> {
 fn build(
     options: &Options,
     project: &Project,
-    target: &str,
-    example: bool,
+    (target, example): (&str, bool),
     triple: &str,
     explicit: bool,
     android: Option<&android::Tools>,
+    keep: Option<&symbols::Keep>,
 ) -> Result<BuildOutput, String> {
     let profile = options.profile.as_deref().unwrap_or("release");
     let package = project.package["name"].as_str().unwrap_or_default();
@@ -807,6 +825,7 @@ fn build(
                 program: exe,
                 engine: None,
                 libraries: Vec::new(),
+                symbols: Vec::new(),
             })
         } else {
             Err(format!(
@@ -848,6 +867,14 @@ fn build(
     if Platform::from_triple(triple)?.os.is_ios() && std::env::var_os("IPHONEOS_DEPLOYMENT_TARGET").is_none() {
         cmd.env("IPHONEOS_DEPLOYMENT_TARGET", layout::IOS_MINIMUM);
     }
+    let mut strip = symbols::Strip::Nothing;
+    if let Some(keep) = keep {
+        let (config, what) = keep.build(profile, &unit_graph(&cmd, options)?);
+        strip = what;
+        for value in config {
+            cmd.args(["--config", &value]);
+        }
+    }
     if let Some(tools) = android {
         for (key, value) in android::build_env(tools, triple)? {
             if std::env::var_os(&key).is_none() {
@@ -866,6 +893,7 @@ fn build(
         .spawn()
         .map_err(|e| format!("can't run cargo build: {e}"))?;
     let mut found = None;
+    let mut files = Vec::new();
     let mut engine = None;
     let mut libraries = Vec::new();
     let platform = Platform::from_triple(triple)?;
@@ -891,6 +919,8 @@ fn build(
         if !ours {
             continue;
         }
+        let made = msg["filenames"].as_array().into_iter().flatten();
+        files = made.filter_map(Value::as_str).map(PathBuf::from).collect();
         if let Some(exe) = msg["executable"].as_str() {
             found = Some(PathBuf::from(exe));
         } else if let Some(wasm) = msg["filenames"]
@@ -905,11 +935,45 @@ fn build(
         return Err(format!("cargo build failed ({status})"));
     }
     let found = found.ok_or_else(|| format!("cargo build made no program for `{target}`"))?;
+    let (program, symbols) = match keep {
+        Some(keep) => {
+            let dir = project.target_dir.join("ponko-package").join("stripped").join(triple);
+            keep.split(found, &files, strip, &sysroot(options, project)?, &dir)?
+        }
+        None => (found, Vec::new()),
+    };
     Ok(BuildOutput {
-        program: found,
+        program,
         engine,
         libraries,
+        symbols,
     })
+}
+
+/// What `build` would compile, with each crate's profile as cargo resolved
+/// it. The option is still marked unstable, as `cargo config` is.
+fn unit_graph(build: &Command, options: &Options) -> Result<Value, String> {
+    let mut cmd = build_cargo(options);
+    if let Some(dir) = build.get_current_dir() {
+        cmd.current_dir(dir);
+    }
+    for (key, value) in build.get_envs() {
+        match value {
+            Some(value) => cmd.env(key, value),
+            None => cmd.env_remove(key),
+        };
+    }
+    cmd.args(build.get_args())
+        .args(["--unit-graph", "-Zunstable-options"])
+        .env("RUSTC_BOOTSTRAP", "1");
+    json(&output(cmd, "cargo build --unit-graph")?, "cargo build --unit-graph")
+}
+
+/// The folder of the toolchain that builds the program.
+fn sysroot(options: &Options, project: &Project) -> Result<PathBuf, String> {
+    let mut rustc = build_rustc(options);
+    rustc.current_dir(&project.cwd).args(["--print", "sysroot"]);
+    Ok(output(rustc, "rustc --print sysroot")?.trim().into())
 }
 
 /// The dynamic libraries a build script put in its output folder and linked,
@@ -1303,18 +1367,28 @@ pub fn package_command(options: &Options, cwd: &Path) -> Result<String, String> 
     tools::check(options, &project, &platform, &host, explicit, sealed)?;
     let dxc = dxc::for_package(&platform, game.windows_dxc, &project.target_dir)?;
 
+    // A browser's backtrace has no frames to name.
+    let keep = if options.no_build || options.no_symbols || platform.os == Os::Web {
+        None
+    } else {
+        symbols::Keep::new(&platform, &host, &sysroot(options, &project)?)
+            .map_err(|why| notes.push(why))
+            .ok()
+    };
+
     let BuildOutput {
         program: built,
         engine,
         libraries,
+        symbols,
     } = build(
         options,
         &project,
-        &target,
-        example,
+        (&target, example),
         &triple,
         explicit,
         android_tools.as_ref(),
+        keep.as_ref(),
     )?;
     // Packed or cooked after the build: the cook asks what the engine was
     // built to read.
@@ -1430,6 +1504,15 @@ pub fn package_command(options: &Options, cwd: &Path) -> Result<String, String> 
         None if loose_line.is_some() => report.extend(loose_line.clone()),
         None if !game.assets.is_empty() => report.push("assets: loose files, not cooked".into()),
         None => {}
+    }
+
+    let symbols_dir = out.join(format!("{folder}-symbols"));
+    symbols::store(&symbols, &symbols_dir)?;
+    if !symbols.is_empty() {
+        report.push(format!(
+            "symbols: {} (keep them to read this version's crash reports; players don't need them)",
+            symbols_dir.display()
+        ));
     }
 
     // Signing: the hook, else an ad-hoc seal for a macOS app made on a Mac.
@@ -1650,6 +1733,7 @@ mod tests {
             files: Vec::new(),
             orientation: Default::default(),
             windows_dxc: true,
+            web_page: None,
         };
         let settings = crate::cook::Settings {
             platform: crate::cook::Platform::Desktop,
