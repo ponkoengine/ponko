@@ -260,6 +260,15 @@ pub(crate) fn world_loads(world: &World) -> u64 {
     world.get_resource::<WorldLoads>().map_or(0, |l| l.0)
 }
 
+/// Whether the entities kept from earlier calls with this `seen` are gone,
+/// their ids perhaps given to others: a load replaced the world's entities,
+/// or `world` is another one. `false` on the first call.
+#[cfg(feature = "3d")]
+pub(crate) fn entities_replaced(world: &World, seen: &mut Option<(u64, u64)>) -> bool {
+    let now = (world.id(), world_loads(world));
+    seen.replace(now).is_some_and(|seen| seen != now)
+}
+
 /// Leaves its entity out of world saves: [`WorldReflect::save`] skips
 /// every entity that has it, and so do the saves built on it
 /// ([`Ctx::save_world`](crate::ctx::Ctx::save_world),
