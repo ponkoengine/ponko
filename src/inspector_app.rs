@@ -728,6 +728,10 @@ impl Panels {
                 .default_open(false)
                 .show(ui, |ui| self.resources(ui, ctx));
         }
+        #[cfg(any(feature = "physics", feature = "physics3d"))]
+        egui::CollapsingHeader::new("Collision layers")
+            .default_open(false)
+            .show(ui, |ui| super::layers_panel::panel(ui, ctx));
         egui::CollapsingHeader::new("Performance")
             .default_open(false)
             .show(ui, |ui| {

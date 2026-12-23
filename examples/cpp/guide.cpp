@@ -898,6 +898,25 @@ static void move_character(ponko::ctx& ctx, ponko::entity hero) {
 }
 // ANCHOR_END: physics_character
 
+// ANCHOR: collision_layers
+static void set_up(ponko::game& game) {
+    game.physics({0, 980})
+        .collision_layers({"player", "enemy", "bullet", "wall"},
+                          {{"bullet", "bullet"}, {"bullet", "player"}});
+}
+
+static void shoot(ponko::ctx& ctx, ponko::vec2 from, ponko::vec2 at) {
+    // No shot through a wall.
+    const auto walls = ponko::filter2d{}.layers({"wall"});
+    if (ctx.cast_ray(from, at - from, ponko::length(at - from), walls)) return;
+    ponko::velocity speed{};
+    speed.linear = ponko::normalize_or(at - from, {0, 0}) * 600;
+    const ponko::entity shot = ctx.world().spawn(ponko::transform_at(from), ponko::dynamic_body(),
+                                                 ponko::circle_collider(4), speed);
+    ctx.world().set_collider_layer(shot, "bullet");
+}
+// ANCHOR_END: collision_layers
+
 // ANCHOR: physics_one_way
 static void build_ledge(ponko::world_view world) {
     const ponko::entity ledge =

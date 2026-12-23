@@ -90,6 +90,19 @@ impl Character3D {
             grounded: false,
         }
     }
+
+    /// On this [collision layer](crate::collision::CollisionLayers), which
+    /// decides what it stands on and bumps into.
+    ///
+    /// ```
+    /// let hero = ponko::d3::Character::new(1.8, 0.3).layer("player");
+    /// assert_eq!(hero.layer.name(), Some("player"));
+    /// ```
+    #[must_use]
+    pub fn layer(mut self, layer: impl Into<CollisionLayer>) -> Self {
+        self.layer = layer.into();
+        self
+    }
 }
 
 /// What a character's body is made of: change these and it's rebuilt.

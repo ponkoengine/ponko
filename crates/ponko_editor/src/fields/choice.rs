@@ -29,6 +29,15 @@ inventory::submit! {
 
 inventory::submit! {
     FieldDef {
+        priority: 5,
+        fits: |field, value| value.is_string() && collision_layer(field.schema).is_some(),
+        tall: false,
+        show: layers,
+    }
+}
+
+inventory::submit! {
+    FieldDef {
         priority: 4,
         fits: |field, _| field.schema["anyOf"].is_array(),
         tall: false,
@@ -49,6 +58,29 @@ fn names(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
             }
         });
     changed
+}
+
+/// The name in the schema of a collision layer, which can also be groups by
+/// hand. `None` if `schema` isn't one.
+fn collision_layer(schema: &Value) -> Option<&Value> {
+    let name = schema["anyOf"].get(0)?;
+    (name["format"] == "collision-layer").then_some(name)
+}
+
+/// The game's collision layers; a name to type until the game told them.
+fn layers(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
+    let Some(schema) = collision_layer(field.schema) else {
+        return false;
+    };
+    let mut inner = Field {
+        component: field.component,
+        path: field.path.clone(),
+        schema,
+        doc: field.doc,
+        project: field.project,
+        thumbnails: field.thumbnails,
+    };
+    show_value(ui, &mut inner, value)
 }
 
 /// A tick for whether there is a value, and the value beside it.

@@ -79,15 +79,15 @@ pub(crate) const DEFAULT_LAYER: &str = "default";
 const LONGEST: usize = 64;
 /// How many different names, and lists of names, one run keeps: far more than
 /// any game has. It bounds what files with made-up names can cost.
-const MOST_NAMES: usize = 1 << 16;
+const MOST_NAMES: usize = 1 << 16; // `NAMED` leaves 16 bits
 
 /// Every layer name this process met, and every list of names a query was
 /// given, so a collider and a filter hold a number and stay `Copy`. Number 0
-/// is no name at all: groups by hand.
+/// is no name at all.
 struct Names {
     list: Vec<&'static [&'static str]>,
     index: HashMap<&'static [&'static str], u32>,
-    /// Those an error was logged about.
+    /// Those an error was printed about.
     reported: Vec<u32>,
 }
 
@@ -147,7 +147,7 @@ fn names_of(id: u32) -> &'static [&'static str] {
     all.list.get(id as usize).copied().unwrap_or_default()
 }
 
-/// Logs what is wrong with the names of `id`, once for each.
+/// Prints what is wrong with the names of `id`, once for each.
 fn report(id: u32, message: &str) {
     let mut names = NAMES.write().unwrap_or_else(PoisonError::into_inner);
     if !names.reported.contains(&id) {
@@ -175,37 +175,71 @@ fn report(id: u32, message: &str) {
 /// A name that isn't declared is an error on stderr with the closest one
 /// that is, when the collider enters the physics world; the collider is on
 /// `"default"` then.
+///
+/// [`CollisionGroups::ALL`] by hand and `"default"` are the same.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-#[repr(C)] // C sees it as PonkoCollisionGroups.
-pub struct CollisionLayer {
-    /// What counts when there is no name; else zero.
-    groups: CollisionGroups,
-    /// Its number in `NAMES`, or 0.
-    id: u32,
+#[repr(transparent)] // C sees it as PonkoCollisionGroups.
+pub struct CollisionLayer(CollisionGroups);
+
+/// A name in the place of groups: this in the high half of `memberships`,
+/// its number in the low one, and an empty `filter`. By hand such groups
+/// would touch nothing, whatever `memberships` is.
+const NAMED: u32 = 0x9A3E_0000;
+
+fn named(id: u32) -> CollisionGroups {
+    CollisionGroups::new(NAMED | id, 0)
+}
+
+/// The number of the name that [`named`] put there.
+fn id_in(groups: CollisionGroups) -> Option<u32> {
+    (groups.filter == 0 && groups.memberships & 0xFFFF_0000 == NAMED).then_some(groups.memberships & 0xFFFF)
 }
 
 impl CollisionLayer {
-    fn named(id: u32) -> Self {
-        Self {
-            groups: CollisionGroups::NONE,
-            id,
-        }
+    fn numbered(id: u32) -> Self {
+        Self(if id == DEFAULT_ID {
+            CollisionGroups::ALL
+        } else {
+            named(id)
+        })
     }
+
+    fn id(self) -> Option<u32> {
+        if self.0 == CollisionGroups::ALL {
+            return Some(DEFAULT_ID);
+        }
+        id_in(self.0)
+    }
+
     /// The layer's name, or `None` for [`CollisionGroups`] given by hand.
     #[must_use]
     pub fn name(self) -> Option<&'static str> {
-        names_of(self.id).first().copied()
+        self.id().and_then(|id| names_of(id).first().copied())
     }
+
     /// The groups given by hand, or `None` for a name.
     #[must_use]
     pub fn groups(self) -> Option<CollisionGroups> {
-        (self.id == 0).then_some(self.groups)
+        self.id().is_none().then_some(self.0)
+    }
+
+    /// [`From<&str>`](Self::from) without the panic, for C.
+    #[doc(hidden)]
+    pub fn try_named(name: &str) -> Result<Self, String> {
+        id_of(&[name]).map(Self::numbered)
+    }
+
+    /// What C holds: `From<CollisionGroups>` takes it back.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn to_raw(self) -> CollisionGroups {
+        self.0
     }
 }
 
 impl Default for CollisionLayer {
     fn default() -> Self {
-        Self::named(DEFAULT_ID)
+        Self::numbered(DEFAULT_ID)
     }
 }
 
@@ -215,16 +249,13 @@ impl Default for CollisionLayer {
 impl From<&str> for CollisionLayer {
     #[track_caller]
     fn from(name: &str) -> Self {
-        match id_of(&[name]) {
-            Ok(id) => Self::named(id),
-            Err(why) => panic!("{why}"),
-        }
+        Self::try_named(name).unwrap_or_else(|why| panic!("{why}"))
     }
 }
 
 impl From<CollisionGroups> for CollisionLayer {
     fn from(groups: CollisionGroups) -> Self {
-        Self { groups, id: 0 }
+        Self(groups)
     }
 }
 
@@ -232,7 +263,7 @@ impl fmt::Debug for CollisionLayer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.name() {
             Some(name) => write!(f, "{name:?}"),
-            None => self.groups.fmt(f),
+            None => self.0.fmt(f),
         }
     }
 }
@@ -241,7 +272,7 @@ impl Serialize for CollisionLayer {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self.name() {
             Some(name) => serializer.serialize_str(name),
-            None => self.groups.serialize(serializer),
+            None => self.0.serialize(serializer),
         }
     }
 }
@@ -255,7 +286,7 @@ impl<'de> Deserialize<'de> for CollisionLayer {
             Groups(CollisionGroups),
         }
         match Form::deserialize(deserializer)? {
-            Form::Name(name) => id_of(&[&name]).map(Self::named).map_err(serde::de::Error::custom),
+            Form::Name(name) => Self::try_named(&name).map_err(serde::de::Error::custom),
             Form::Groups(groups) => Ok(groups.into()),
         }
     }
@@ -271,17 +302,33 @@ impl<'de> Deserialize<'de> for CollisionLayer {
 /// assert_ne!(solid, SeenLayers::default());
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(C)] // C sees it as PonkoCollisionGroups.
-pub struct SeenLayers {
-    /// What counts when there are no names.
-    groups: CollisionGroups,
-    /// The names' number in `NAMES`, or 0.
-    id: u32,
+#[repr(transparent)] // C sees it as PonkoCollisionGroups.
+pub struct SeenLayers(CollisionGroups);
+
+impl SeenLayers {
+    /// Every layer: the default.
+    pub const ALL: Self = Self(CollisionGroups::ALL);
+
+    /// [`From<&[&str]>`](Self::from) without the panic, for C.
+    #[doc(hidden)]
+    pub fn try_named(names: &[&str]) -> Result<Self, String> {
+        if names.is_empty() {
+            return Ok(CollisionGroups::NONE.into());
+        }
+        id_of(names).map(|id| Self(named(id)))
+    }
+
+    /// What C holds: `From<CollisionGroups>` takes it back.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn to_raw(self) -> CollisionGroups {
+        self.0
+    }
 }
 
 impl Default for SeenLayers {
     fn default() -> Self {
-        CollisionGroups::ALL.into()
+        Self::ALL
     }
 }
 
@@ -292,16 +339,7 @@ impl Default for SeenLayers {
 impl From<&[&str]> for SeenLayers {
     #[track_caller]
     fn from(names: &[&str]) -> Self {
-        if names.is_empty() {
-            return CollisionGroups::NONE.into();
-        }
-        match id_of(names) {
-            Ok(id) => Self {
-                groups: CollisionGroups::NONE,
-                id,
-            },
-            Err(why) => panic!("{why}"),
-        }
+        Self::try_named(names).unwrap_or_else(|why| panic!("{why}"))
     }
 }
 
@@ -314,7 +352,7 @@ impl<const N: usize> From<[&str; N]> for SeenLayers {
 
 impl From<CollisionGroups> for SeenLayers {
     fn from(groups: CollisionGroups) -> Self {
-        Self { groups, id: 0 }
+        Self(groups)
     }
 }
 
@@ -510,18 +548,16 @@ impl CollisionLayers {
     }
 
     /// The bits of a collider on `layer`; those of `"default"`, and an error
-    /// in the log, when its name isn't declared.
+    /// on stderr, when its name isn't declared.
     pub(crate) fn groups(&self, layer: CollisionLayer) -> CollisionGroups {
-        if layer.id == 0 {
-            return layer.groups;
-        }
-        let names = names_of(layer.id);
+        let Some(id) = layer.id() else { return layer.0 };
+        let names = names_of(id);
         let index = match names {
             [name] => self.index(name),
             _ => Err(format!("a collider is on one collision layer, not on {names:?}")),
         };
         let index = index.unwrap_or_else(|why| {
-            report(layer.id, &why);
+            report(id, &why);
             self.names.len()
         });
         if self.filters.len() == 1 && self.filters[0] == u32::MAX {
@@ -534,14 +570,12 @@ impl CollisionLayers {
     /// The bits of a query that sees `layers`. A name that isn't declared
     /// sees nothing, with an error on stderr.
     pub(crate) fn seen(&self, layers: SeenLayers) -> CollisionGroups {
-        if layers.id == 0 {
-            return layers.groups;
-        }
-        let names = names_of(layers.id);
+        let Some(id) = id_in(layers.0) else { return layers.0 };
+        let names = names_of(id);
         let filter = names.iter().fold(0, |filter, name| match self.index(name) {
             Ok(index) => filter | self.bits(index),
             Err(why) => {
-                report(layers.id, &why);
+                report(id, &why);
                 filter
             }
         });
@@ -599,5 +633,9 @@ mod tests {
         let why = serde_json::from_str::<CollisionLayer>("3").unwrap_err().to_string();
         assert!(why.contains("name of a collision layer"), "{why}");
         assert!(serde_json::from_str::<CollisionLayer>("\"\"").is_err());
+        // Through C, which holds the two numbers.
+        assert_eq!(CollisionLayer::from(layer.to_raw()), layer);
+        assert_eq!(CollisionLayer::from(CollisionGroups::ALL).name(), Some("default"));
+        assert_eq!(CollisionLayer::from(CollisionGroups::NONE).name(), None);
     }
 }

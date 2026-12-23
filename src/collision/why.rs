@@ -58,21 +58,24 @@ impl Ctx {
     /// use ponko::d2::{Collider, RigidBody, Transform};
     /// use ponko::prelude::*;
     ///
-    /// let layers = CollisionLayers::new(["bullet", "enemy"]).ignore("bullet", "enemy");
-    /// Game::new("t", 1, 1).physics(Vec2::ZERO).collision_layers(layers).run_headless_with(2, |ctx| {
-    ///     let shot = ctx.world.spawn((Transform::default(), RigidBody::dynamic(), Collider::circle(4.0).layer("bullet")));
-    ///     let crab = ctx.world.spawn((Transform::default(), Collider::circle(9.0).layer("enemy")));
-    ///     ctx.world.insert_resource([shot, crab]);
-    /// });
-    /// # let game = Game::new("t", 1, 1).physics(Vec2::ZERO).collision_layers(CollisionLayers::new(["bullet", "enemy"]).ignore("bullet", "enemy"));
-    /// // In a system:
-    /// # fn system(ctx: &mut Ctx) {
-    /// # let [shot, crab] = *ctx.world.resource::<[Entity; 2]>();
-    /// for reason in ctx.why_no_contact(shot, crab) {
-    ///     println!("{reason}"); // the layers "bullet" and "enemy" pass through each other ...
+    /// fn main_scene(ctx: &mut Ctx) {
+    ///     ctx.world.spawn((Transform::default(), RigidBody::dynamic(), Collider::circle(4.0).layer("bullet")));
+    ///     ctx.world.spawn((Transform::default(), Collider::circle(9.0).layer("enemy")));
     /// }
-    /// # }
-    /// # let _ = (game, system);
+    ///
+    /// fn debug_shots(ctx: &mut Ctx) {
+    ///     let found: Vec<Entity> = ctx.world.query::<(Entity, &Collider)>().iter().map(|(e, _)| e).collect();
+    ///     for reason in ctx.why_no_contact(found[0], found[1]) {
+    ///         println!("{reason}"); // the layers "bullet" and "enemy" pass through each other
+    /// #       assert!(reason.contains("pass through each other"), "{reason}");
+    ///     }
+    /// }
+    /// # Game::new("t", 1, 1)
+    /// #     .physics(Vec2::ZERO)
+    /// #     .collision_layers(CollisionLayers::new(["bullet", "enemy"]).ignore("bullet", "enemy"))
+    /// #     .setup(main_scene)
+    /// #     .sim_system_in(Phase::SimLast, debug_shots)
+    /// #     .run_headless(2);
     /// ```
     #[must_use]
     pub fn why_no_contact(&self, a: Entity, b: Entity) -> Vec<String> {

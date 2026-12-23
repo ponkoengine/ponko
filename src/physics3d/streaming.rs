@@ -45,7 +45,7 @@ impl std::fmt::Debug for CollisionMeshData {
 impl CollisionMeshData {
     /// Several primitive shapes as one collider. Each part gives a local
     /// offset, local rotation and sphere, cuboid or capsule. All parts
-    /// share the collider's material and collision groups. Returns `None`
+    /// share the collider's material and collision layer. Returns `None`
     /// for an empty list, a mesh part or a part without finite bounds.
     /// Register the result with [`Physics3D::add_mesh`] and attach it with
     /// [`Collider3D::mesh`](super::Collider3D::mesh). Set each primitive's

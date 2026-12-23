@@ -1899,47 +1899,11 @@
             "trimesh"
           ]
         },
-        "collides_with": {
-          "anyOf": [
-            {
-              "maximum": 31,
-              "minimum": 0,
-              "type": "integer"
-            },
-            {
-              "items": {
-                "maximum": 31,
-                "minimum": 0,
-                "type": "integer"
-              },
-              "type": "array"
-            },
-            {
-              "type": "string"
-            }
-          ],
-          "description": "collision groups (0 to 31) the collider touches"
-        },
-        "collision_layers": {
-          "anyOf": [
-            {
-              "maximum": 31,
-              "minimum": 0,
-              "type": "integer"
-            },
-            {
-              "items": {
-                "maximum": 31,
-                "minimum": 0,
-                "type": "integer"
-              },
-              "type": "array"
-            },
-            {
-              "type": "string"
-            }
-          ],
-          "description": "collision groups (0 to 31) the collider is in"
+        "collision_layer": {
+          "description": "what the collider is, by the name of its collision layer",
+          "format": "collision-layer",
+          "minLength": 1,
+          "type": "string"
         },
         "hidden": {
           "anyOf": [
@@ -3947,47 +3911,11 @@
         "trimesh"
       ]
     },
-    "ponko:collides_with": {
-      "anyOf": [
-        {
-          "maximum": 31,
-          "minimum": 0,
-          "type": "integer"
-        },
-        {
-          "items": {
-            "maximum": 31,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "type": "array"
-        },
-        {
-          "type": "string"
-        }
-      ],
-      "description": "collision groups (0 to 31) the collider touches"
-    },
-    "ponko:collision_layers": {
-      "anyOf": [
-        {
-          "maximum": 31,
-          "minimum": 0,
-          "type": "integer"
-        },
-        {
-          "items": {
-            "maximum": 31,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "type": "array"
-        },
-        {
-          "type": "string"
-        }
-      ],
-      "description": "collision groups (0 to 31) the collider is in"
+    "ponko:collision_layer": {
+      "description": "what the collider is, by the name of its collision layer",
+      "format": "collision-layer",
+      "minLength": 1,
+      "type": "string"
     },
     "ponko:hidden": {
       "anyOf": [
@@ -4177,8 +4105,7 @@
           "ponko:Transform3D",
           "ponko:body",
           "ponko:collider",
-          "ponko:collides_with",
-          "ponko:collision_layers",
+          "ponko:collision_layer",
           "ponko:hidden",
           "ponko:layers",
           "ponko:lod",

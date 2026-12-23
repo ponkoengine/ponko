@@ -1,7 +1,7 @@
 //! What components there are, and the shape of each: the engine's own, and
 //! the game's once it told us (`project.rs` runs it for the list).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, btree_map::Entry};
 
 use serde_json::{Map, Value, json};
 
@@ -37,7 +37,9 @@ pub const INTERNAL: [&str; 7] = [
 
 impl Catalog {
     /// Adds the components of a list as `ponko::reflect::component_list`
-    /// makes it. The engine's are added first; the game's list repeats them.
+    /// makes it. The engine's are added first; the game's list repeats them,
+    /// with what only the game knows in their schemas, such as the names of
+    /// its collision layers.
     pub fn add(&mut self, list: &Value, from_game: bool) {
         for item in list["components"].as_array().into_iter().flatten() {
             let Some(name) = item["name"].as_str() else { continue };
@@ -48,7 +50,14 @@ impl Catalog {
                 default: known(&item["default"]),
                 from_game,
             };
-            self.list.entry(name.to_string()).or_insert(component);
+            match self.list.entry(component.name.clone()) {
+                Entry::Vacant(free) => drop(free.insert(component)),
+                Entry::Occupied(mut engine) => {
+                    if component.schema.is_some() {
+                        engine.get_mut().schema = component.schema;
+                    }
+                }
+            }
         }
     }
 

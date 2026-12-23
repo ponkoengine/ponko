@@ -1333,31 +1333,56 @@ pub(crate) fn describe_transform2d(world: &mut World) {
     let _ = world.describe_component("Transform2D", schema);
 }
 
+/// The JSON Schema of the reflected component `name`; null when nothing
+/// describes it.
+#[cfg(feature = "inspector")]
+pub(crate) fn component_schema(world: &World, name: &str) -> Value {
+    json_schema(world, registry(world).and_then(|reg| reg.schemas.get(name)))
+}
+
+/// [`component_schema`] of a resource.
+#[cfg(feature = "inspector")]
+pub(crate) fn resource_schema(world: &World, name: &str) -> Value {
+    json_schema(world, registry(world).and_then(|reg| reg.resource_schemas.get(name)))
+}
+
+#[cfg(feature = "inspector")]
+fn json_schema(world: &World, known: Option<&(ValueSchema, SchemaSource)>) -> Value {
+    let mut schema = known.map_or(Value::Null, |(schema, _)| schema.to_json_schema());
+    name_layers(world, [&mut schema]);
+    schema
+}
+
+/// Lists the game's collision layers in each of `schemas`.
+fn name_layers<'a>(world: &World, schemas: impl IntoIterator<Item = &'a mut Value>) {
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    if let Some(layers) = world.get_resource::<crate::collision::CollisionLayers>() {
+        let names: Vec<&str> = layers.names().collect();
+        for schema in schemas {
+            crate::schema::fill_in_layers(schema, &names);
+        }
+    }
+    #[cfg(not(any(feature = "physics", feature = "physics3d")))]
+    let _ = (world, schemas);
+}
+
 /// Every reflected component and resource with its schema status, for the
 /// control endpoint's `capabilities`.
 pub(crate) fn reflected_schemas(world: &World) -> (Vec<Value>, Vec<Value>) {
     let Some(reg) = registry(world) else {
         return (Vec::new(), Vec::new());
     };
-    #[allow(unused_mut)] // without physics
     let mut components: Vec<Value> = reg
         .list
         .iter()
         .map(|c| json!({ "name": c.name, "schema": schema_json(reg.schemas.get(&c.name)) }))
         .collect();
-    #[allow(unused_mut)]
     let mut resources: Vec<Value> = reg
         .resources
         .iter()
         .map(|r| json!({ "name": r.name, "schema": schema_json(reg.resource_schemas.get(&r.name)) }))
         .collect();
-    #[cfg(any(feature = "physics", feature = "physics3d"))]
-    if let Some(layers) = world.get_resource::<crate::collision::CollisionLayers>() {
-        let names: Vec<&str> = layers.names().collect();
-        for item in components.iter_mut().chain(&mut resources) {
-            crate::schema::fill_in_layers(item, &names);
-        }
-    }
+    name_layers(world, components.iter_mut().chain(&mut resources));
     (components, resources)
 }
 

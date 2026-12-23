@@ -167,6 +167,7 @@ mod debug;
 // Versioned descriptors, retargeting and prediction (gl#18). Last: they use
 // structs the header defines in the modules above.
 mod collision_ex;
+mod collision_layers;
 mod descriptors;
 mod descriptors_render;
 mod prediction;
@@ -248,6 +249,7 @@ pub use camera_rigs::*;
 pub use changes::*;
 pub use collision_ex::*;
 pub use collision_files::*;
+pub use collision_layers::*;
 pub use console::*;
 pub use contacts3d::*;
 pub use crowd::*;

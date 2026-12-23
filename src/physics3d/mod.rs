@@ -636,9 +636,9 @@ impl rp::EventHandler for Collector {
 ///   query with two hits at exactly the same distance returns either one.
 /// - **Sizes.** A radius or size below `f32::EPSILON` (or NaN) counts as
 ///   that tiny shape.
-/// - **Filter.** Every query takes a [`QueryFilter3D`]: solid colliders in
-///   every group by default, no sensors. `.exclude(e)` looks through one
-///   entity, `.groups(g)` sees what a collider in those groups would touch,
+/// - **Filter.** Every query takes a [`QueryFilter3D`]: solid colliders on
+///   every layer by default, no sensors. `.exclude(e)` looks through one
+///   entity, `.layers(["wall"])` sees only what is on these layers,
 ///   `.with_sensors()` sees sensors too.
 /// - **Timing.** Queries see the world as the last physics step left it: a
 ///   body spawned or moved this tick is seen after the next step.

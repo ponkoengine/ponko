@@ -59,7 +59,7 @@ def _kind(name, schema):
         return "choice"
     if name in ("sensor", "hidden", "navmesh", "shadows"):
         return "flag"
-    if name in ("collision_layers", "collides_with", "layers"):
+    if name == "layers":
         return "layers"
     if name == "spawn":
         return "spawn"

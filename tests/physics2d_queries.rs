@@ -50,7 +50,7 @@ static ALLOCATOR: Counting = Counting;
 
 const NO_FILTER: QueryFilter = QueryFilter {
     exclude: None,
-    groups: CollisionGroups::ALL,
+    layers: SeenLayers::ALL,
     sensors: false,
 };
 
@@ -549,18 +549,18 @@ fn query_groups_see_only_the_colliders_they_touch() {
             let player = w.spawn((
                 Transform::at(vec2(100.0, 0.0)),
                 RigidBody::fixed(),
-                Collider::circle(10.0).groups(CollisionGroups::new(PLAYER, u32::MAX)),
+                Collider::circle(10.0).layer(CollisionGroups::new(PLAYER, u32::MAX)),
             ));
             let ground = w.spawn((
                 Transform::at(vec2(200.0, 0.0)),
                 RigidBody::fixed(),
-                Collider::circle(10.0).groups(CollisionGroups::new(TERRAIN, u32::MAX)),
+                Collider::circle(10.0).layer(CollisionGroups::new(TERRAIN, u32::MAX)),
             ));
             [player, ground]
         },
         |p| {
             let ask = |groups| {
-                let filter = NO_FILTER.groups(groups);
+                let filter = NO_FILTER.layers(groups);
                 let mut hits = Vec::new();
                 let mut out = Vec::new();
                 p.cast_ray_all(Vec2::ZERO, Vec2::X, 1000.0, filter, &mut hits);
@@ -597,7 +597,7 @@ fn a_collider_seen_by_no_query_group_is_skipped_both_ways() {
                 Transform::at(vec2(100.0, 0.0)),
                 RigidBody::fixed(),
                 // Touches only players.
-                Collider::circle(10.0).groups(CollisionGroups::new(TERRAIN, PLAYER)),
+                Collider::circle(10.0).layer(CollisionGroups::new(TERRAIN, PLAYER)),
             ))
         },
         |p| {
@@ -605,7 +605,7 @@ fn a_collider_seen_by_no_query_group_is_skipped_both_ways() {
                 Vec2::ZERO,
                 Vec2::X,
                 1000.0,
-                NO_FILTER.groups(CollisionGroups::new(ENEMY, u32::MAX)),
+                NO_FILTER.layers(CollisionGroups::new(ENEMY, u32::MAX)),
             )
         },
     );
@@ -621,7 +621,7 @@ fn colliders_in_groups_that_dont_touch_pass_through_each_other() {
             let ghost = ctx.world.spawn((
                 Transform::at(vec2(0.0, 0.0)),
                 RigidBody::dynamic(),
-                Collider::circle(10.0).groups(CollisionGroups::new(ENEMY, PLAYER)),
+                Collider::circle(10.0).layer(CollisionGroups::new(ENEMY, PLAYER)),
             ));
             let solid = ctx.world.spawn((
                 Transform::at(vec2(50.0, 0.0)),
@@ -632,7 +632,7 @@ fn colliders_in_groups_that_dont_touch_pass_through_each_other() {
             ctx.world.spawn((
                 Transform::at(vec2(0.0, 100.0)),
                 RigidBody::fixed(),
-                Collider::rect(vec2(400.0, 20.0)).groups(CollisionGroups::new(TERRAIN, u32::MAX)),
+                Collider::rect(vec2(400.0, 20.0)).layer(CollisionGroups::new(TERRAIN, u32::MAX)),
             ));
             bodies = Some((ghost, solid));
         });
@@ -1216,15 +1216,13 @@ fn queries_with_reused_buffers_dont_allocate() {
 }
 
 #[test]
-fn colliders_saved_without_groups_load_with_every_group() {
+fn groups_by_hand_survive_a_save() {
     let c: Collider = serde_json::from_str(r#"{"shape":{"Circle":{"radius":4.0}}}"#).unwrap();
-    assert_eq!(c.groups, CollisionGroups::ALL);
-    assert_eq!(Collider::circle(1.0).groups, CollisionGroups::ALL);
-    let back: Collider = serde_json::from_str(
-        &serde_json::to_string(&Collider::circle(1.0).groups(CollisionGroups::new(1, 2))).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(back.groups, CollisionGroups::new(1, 2));
+    assert_eq!(c.layer.name(), Some("default"));
+    let back: Collider =
+        serde_json::from_str(&serde_json::to_string(&Collider::circle(1.0).layer(CollisionGroups::new(1, 2))).unwrap())
+            .unwrap();
+    assert_eq!(back.layer.groups(), Some(CollisionGroups::new(1, 2)));
 }
 
 #[test]
@@ -1232,13 +1230,13 @@ fn query_filter_builders_set_their_field() {
     let e = Entity::from_bits(42);
     let f = QueryFilter::default()
         .exclude(e)
-        .groups(CollisionGroups::new(1, 2))
+        .layers(CollisionGroups::new(1, 2))
         .with_sensors();
     assert_eq!(
         f,
         QueryFilter {
             exclude: Some(e),
-            groups: CollisionGroups::new(1, 2),
+            layers: CollisionGroups::new(1, 2).into(),
             sensors: true
         }
     );

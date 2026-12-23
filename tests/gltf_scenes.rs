@@ -106,7 +106,7 @@ fn yard(prefab: &str) -> String {
             { "name": "Lamp", "translation": [0.0, 2.5, 0.0], "extensions": { "KHR_lights_punctual": { "light": 0 } },
               "extras": { "ponko:shadows": true } },
             { "name": "Blocker", "mesh": 0, "translation": [3.0, 0.0, -3.0],
-              "extras": { "ponko": { "hidden": true, "collider": "hull", "collision_layers": [2], "collides_with": "[0, 1]" } } },
+              "extras": { "ponko": { "hidden": true, "collider": "hull", "collision_layer": "fence" } } },
             { "name": "Icon", "mesh": 0, "extras": { "ponko:layers": 1 } },
             { "name": "Barrel", "mesh": 0, "translation": [2.0, 0.0, 2.0], "extras": { "ponko:prefab": prefab } }
         ]),
@@ -390,7 +390,7 @@ fn colliders_fit_the_node_meshes_with_their_scale() {
         world.get::<Collider>(e)
     }
     .unwrap();
-    assert_eq!((blocker.groups.memberships, blocker.groups.filter), (0b100, 0b11));
+    assert_eq!(blocker.layer.name(), Some("fence"));
 }
 
 // ---- hot reload ----------------------------------------------------------------
