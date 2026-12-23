@@ -174,6 +174,10 @@ pub(crate) struct Conn {
     /// state below).
     resends: ResendStats,
     pub(crate) viewer: Option<Vec3>,
+    /// Where it last looked from, and the tick: a player who died, and owns
+    /// nothing for now, still sees what is around that place.
+    seen_from: Vec<Vec3>,
+    seen_at: u64,
     /// Smoothed round trip in ticks, and its mean deviation (as TCP's
     /// RFC 6298), from the acknowledgements; `None` before the first.
     rtt: Option<(f32, f32)>,
@@ -210,6 +214,8 @@ impl Conn {
             stats: PeerStats::default(),
             resends: ResendStats::default(),
             viewer: None,
+            seen_from: Vec::new(),
+            seen_at: 0,
             rtt: None,
             newest_acked: 0,
             reorder: 0,
@@ -217,6 +223,16 @@ impl Conn {
             backoff: 0,
             backed_off_at: 0,
         }
+    }
+
+    /// It looks from `position` in tick `now`, and no longer from where it
+    /// did before.
+    fn look_from(&mut self, position: Vec3, now: u64) {
+        if self.seen_at != now {
+            self.seen_at = now;
+            self.seen_from.clear();
+        }
+        self.seen_from.push(position);
     }
 
     /// The resend timeout now: [`resend_ticks`](Self::resend_ticks),
@@ -780,12 +796,10 @@ impl Server {
         let Some(interest) = &mut self.interest else { return };
         self.viewers.clear();
         self.entities.clear();
-        for (peer, conn) in &self.clients {
-            if !conn.entered {
-                continue;
-            }
+        let now = self.sync_count;
+        for conn in self.clients.values_mut() {
             if let Some(position) = conn.viewer {
-                self.viewers.push(InterestViewer { peer: *peer, position });
+                conn.look_from(position, now);
             }
         }
         for (id, slot) in self.slots.iter().enumerate() {
@@ -794,12 +808,9 @@ impl Server {
             }
             let Some(position) = slot.position else { continue };
             if let Some(owner) = slot.meta.owner
-                && self
-                    .clients
-                    .get(&owner)
-                    .is_some_and(|c| c.entered && c.viewer.is_none())
+                && let Some(conn) = self.clients.get_mut(&owner).filter(|c| c.viewer.is_none())
             {
-                self.viewers.push(InterestViewer { peer: owner, position });
+                conn.look_from(position, now);
             }
             if !slot.global {
                 self.entities.push(InterestEntity {
@@ -807,6 +818,11 @@ impl Server {
                     position,
                 });
             }
+        }
+        for (&peer, conn) in self.clients.iter().filter(|(_, c)| c.entered) {
+            let from = conn.seen_from.iter();
+            self.viewers
+                .extend(from.map(|&position| InterestViewer { peer, position }));
         }
         interest.update(tick, &self.viewers, &self.entities);
     }

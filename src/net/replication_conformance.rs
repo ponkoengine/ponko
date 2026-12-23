@@ -612,6 +612,15 @@ fn interest_sends_nearby_entities_and_despawns_ones_that_leave() {
     s.run(30, |_, _| {});
     assert_converged(&mut s, |_, w, e| seen(w, e, 300.0));
     assert_eq!(s.sides[1].rep.client_stats().despawned, 5);
+    // It dies: only its body goes, until it is back somewhere else.
+    s.sides[0].world.despawn(viewer);
+    s.run(60, |_, _| {});
+    assert_converged(&mut s, |_, w, e| seen(w, e, 300.0));
+    assert_eq!(s.sides[1].rep.client_stats().despawned, 6);
+    let back = (Body { at: vec2(0.0, 0.0) }, Replicated::owned_by(peer));
+    s.sides[0].world.spawn(back);
+    s.run(30, |_, _| {});
+    assert_converged(&mut s, |_, w, e| seen(w, e, 0.0));
 }
 
 #[test]

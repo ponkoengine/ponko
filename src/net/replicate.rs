@@ -1828,7 +1828,8 @@ impl Replication {
     /// Sends each client only the entities near it, nearer ones more often
     /// (rings and rates from `config`; see [`Interest`]). A client's
     /// position is its owned entities' (or what
-    /// [`set_viewer`](Self::set_viewer) gave); entities without a position
+    /// [`set_viewer`](Self::set_viewer) gave), and while it owns nothing
+    /// (its character died) where it was last. Entities without a position
     /// and [global](Replicated::global) ones go to everyone.
     ///
     /// # Panics
@@ -2244,7 +2245,8 @@ impl Replication {
     }
 
     /// Server: where `peer` looks from, for interest (a spectator camera);
-    /// `None` goes back to its owned entities' positions.
+    /// `None` goes back to its owned entities' positions, and stays where it
+    /// is while it owns none.
     pub fn set_viewer(&mut self, peer: PeerId, position: Option<Vec3>) {
         if let Some(conn) = self.inner.as_mut().and_then(|i| i.server.clients.get_mut(&peer)) {
             conn.viewer = position;
