@@ -32,15 +32,16 @@ claude mcp add ponko-view -- ponko-mcp --read-only
 Other clients take the same command (`ponko-mcp`, stdio transport) in their
 MCP config.
 
-Then make the components you want agents to see reflected (C++ lists the
-fields, so tools also get their schema; C: `ponko_component_reflect`):
+Agents see [reflected](reflection.md) components: in Rust, those that derive
+serde's traits (C++ lists the fields, so tools also get their schema; C:
+`ponko_component_reflect`):
 
 <div class="lang-pair">
 <div>
 
 ```rust
-# #[derive(Component, serde::Serialize, serde::Deserialize)] struct Health(f32);
-ctx.world.reflect::<Health>();
+#[derive(Component, serde::Serialize, serde::Deserialize)]
+struct Health(f32);
 ```
 
 </div>
@@ -321,7 +322,7 @@ deliveries in that time from 328 to 1,747.
 
 ## Making your game agent-friendly
 
-- Reflect the components that matter for gameplay, the resources that
+- Derive serde for the components that matter for gameplay, and reflect the resources that
   hold game-wide state (`world.reflect_resource::<Score>()`), so an agent
   can ask "who's winning?" without counting entities, and the events
   (`ctx.events.reflect::<Died>()`), so it can see what happened, not only

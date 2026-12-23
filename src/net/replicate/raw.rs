@@ -94,6 +94,7 @@ struct RawPredictionState {
 /// Component on a client's own predicted entity, for kinds declared at run
 /// time: the prediction of each of its predicted kinds.
 #[derive(Component, Default)]
+#[component(no_reflect)]
 pub(crate) struct RawPredictions {
     states: Vec<RawPredictionState>,
 }
@@ -323,6 +324,7 @@ impl Interpolate for RawSnap {
 /// Client copies of interpolated kinds declared at run time: one buffer
 /// per kind, keyed by the component's id.
 #[derive(Component, Default)]
+#[component(no_reflect)]
 pub(crate) struct RawNetBuffers {
     buffers: Vec<(ComponentId, SnapshotBuffer<RawSnap>)>,
 }

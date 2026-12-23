@@ -1,8 +1,9 @@
 //! Reflects the 2D [`Skeleton`] as `"Skeleton2D"`: the skeleton file it
 //! plays (by name, like a sprite's image), what plays and how far, its
-//! parameters, skin and look, so prefabs, scenes, saves and the inspector
-//! keep an animated skeleton. A fade in progress isn't kept: a loaded
-//! skeleton plays the fade's target.
+//! parameters, skin and look, the attachments and IK mixes the game set, so
+//! prefabs, scenes, saves and the inspector keep an animated skeleton. A fade
+//! in progress isn't kept (a loaded skeleton plays the fade's target), nor are
+//! IK targets, which games set as they go.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -56,6 +57,12 @@ struct SkeletonJson {
     skin: Option<String>,
     #[serde(default)]
     parameters: BTreeMap<String, Value>,
+    /// What the game put in slots, by the slot's name; `null`: nothing.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    attachments: BTreeMap<String, Option<String>>,
+    /// The IK mixes the game set, by the constraint's name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    ik_mix: BTreeMap<String, f32>,
     #[serde(default = "one", skip_serializing_if = "is_one")]
     physics_movement: f32,
     #[serde(default)]
@@ -70,6 +77,9 @@ impl SkeletonJson {
         let numbers = [self.time, self.speed, self.z, self.physics_movement];
         if !numbers.iter().all(|v| v.is_finite()) {
             return Err("time, speed, z and physics_movement must be numbers".into());
+        }
+        if !self.ik_mix.values().all(|v| v.is_finite()) {
+            return Err("an ik_mix must be a number".into());
         }
         for (name, v) in &self.parameters {
             if !(v.is_boolean() || v.as_f64().is_some_and(f64::is_finite)) {
@@ -107,6 +117,11 @@ fn skeleton_json(s: &Skeleton) -> Option<Result<Value, String>> {
         color: Some(s.color),
         skin: Some(s.skin().to_string()),
         parameters,
+        attachments: s
+            .set_attachments()
+            .map(|(slot, name)| (slot.to_string(), name.map(str::to_string)))
+            .collect(),
+        ik_mix: s.set_ik_mixes().map(|(ik, mix)| (ik.to_string(), mix)).collect(),
         physics_movement: s.physics_movement,
         manual: s.manual,
     };
@@ -140,6 +155,20 @@ fn skeleton_from_json(world: &World, value: Value) -> Result<Skeleton, String> {
             (Some(AnimationParameter::Trigger(_)), Value::Bool(b)) => s.set_trigger(p, *b),
             _ => return Err(format!("parameter \"{name}\" has the wrong kind of value")),
         }
+    }
+    for (slot, name) in &json.attachments {
+        let i = s
+            .data()
+            .slot(slot)
+            .ok_or_else(|| format!("skeleton \"{}\" has no slot \"{slot}\"", json.skeleton))?;
+        s.set_attachment(i, Some(name.as_deref()));
+    }
+    for (ik, mix) in &json.ik_mix {
+        let i = s
+            .data()
+            .ik_constraint(ik)
+            .ok_or_else(|| format!("skeleton \"{}\" has no IK constraint \"{ik}\"", json.skeleton))?;
+        s.set_ik_mix(i, *mix);
     }
     let restored = match (&json.clip, &json.state) {
         (Some(clip), None) => Some((false, clip)),
@@ -179,6 +208,8 @@ pub(super) fn schema() -> ValueSchema {
         ("color", optional(ValueSchema::Color)),
         ("skin", optional(ValueSchema::String)),
         ("parameters", optional(ValueSchema::Opaque)),
+        ("attachments", optional(ValueSchema::Opaque)),
+        ("ik_mix", optional(ValueSchema::Opaque)),
         ("physics_movement", optional(ValueSchema::Number)),
         ("manual", optional(ValueSchema::Bool)),
     ])

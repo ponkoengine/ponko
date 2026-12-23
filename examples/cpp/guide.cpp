@@ -35,14 +35,9 @@ static void my_game() {
 // ANCHOR: action_map
 static void action_map_snippet() {
     ponko::action_map bindings;
-    bindings.set("jump", ponko::action::button({
-        ponko::action_binding::key(PONKO_KEY_SPACE),
-        ponko::action_binding::button(ponko::any_gamepad, PONKO_GAMEPAD_SOUTH)}));
-    bindings.set("move", ponko::action::axis2({
-        ponko::action_binding::keys2(PONKO_KEY_A, PONKO_KEY_D, PONKO_KEY_W, PONKO_KEY_S),
-        ponko::action_binding::stick(ponko::any_gamepad, ponko::stick::left, 0.2f)}));
-    bindings.set("throttle", ponko::action::axis({
-        ponko::action_binding::axis(ponko::any_gamepad, PONKO_GAMEPAD_RIGHT_TRIGGER_AXIS, 0.1f)}));
+    bindings.button("jump", {PONKO_KEY_SPACE, PONKO_GAMEPAD_SOUTH});
+    bindings.move2d("move");  // WASD, arrow keys, left stick and d-pad
+    bindings.axis("throttle", {ponko::action_binding::keys(PONKO_KEY_Q, PONKO_KEY_E), PONKO_GAMEPAD_RIGHT_TRIGGER_AXIS});
     const std::string saved = bindings.to_json();
     auto restored = ponko::action_map::from_json(saved);
     ponko::game("actions", 1, 1).run_headless(0, [&](ponko::ctx& ctx) {
@@ -55,7 +50,7 @@ static void action_map_snippet() {
         ctx.feed_input(ponko::input_event::key(PONKO_KEY_SPACE, false));
         if (!ctx.action_released("jump")) throw std::runtime_error("missing action release");
         auto changed = ctx.actions();
-        changed.set("jump", ponko::action::button({ponko::action_binding::key(PONKO_KEY_ENTER)}));
+        changed.button("jump", {PONKO_KEY_ENTER});
         ctx.set_actions(changed);
         if (ctx.action_pressed("jump")) throw std::runtime_error("rebinding generated a press");
     });
@@ -92,7 +87,7 @@ static void rebind_jump_to_k(ponko::ctx& ctx) {
 static void pressed_this_frame_snippet() {
     ponko::game("rebind", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
         ponko::action_map bindings;
-        bindings.set("jump", ponko::action::button({ponko::action_binding::key(PONKO_KEY_SPACE)}));
+        bindings.button("jump", {PONKO_KEY_SPACE});
         ctx.set_actions(bindings);
         if (rebind_jump(ctx)) throw std::runtime_error("nothing was pressed yet");
         ctx.feed_input(ponko::input_event::key(PONKO_KEY_K, true));
@@ -101,8 +96,7 @@ static void pressed_this_frame_snippet() {
     });
     ponko::game("set action", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
         ponko::action_map bindings;
-        bindings.set("jump", ponko::action::button({ponko::action_binding::key(PONKO_KEY_SPACE),
-                                                    ponko::action_binding::button(ponko::any_gamepad, PONKO_GAMEPAD_SOUTH)}));
+        bindings.button("jump", {PONKO_KEY_SPACE, PONKO_GAMEPAD_SOUTH});
         ctx.set_actions(bindings);
         const auto id = ctx.action_id("jump");
         rebind_jump_to_k(ctx);
@@ -4905,8 +4899,8 @@ static bool shoots(ponko::ctx& ctx, const player_controls& c) {
 static void action_ids_run() {
     ponko::game("ids", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
         ponko::action_map bindings;
-        bindings.set("jump", ponko::action::button({ponko::action_binding::key(PONKO_KEY_SPACE)}));
-        bindings.set("fire", ponko::action::button({ponko::action_binding::key(PONKO_KEY_F)}));
+        bindings.button("jump", {PONKO_KEY_SPACE});
+        bindings.button("fire", {PONKO_KEY_F});
         ctx.set_actions(bindings);
         const player_controls c = resolve_controls(ctx);
         ctx.feed_input(ponko::input_event::key(PONKO_KEY_F, true));
@@ -4925,7 +4919,7 @@ static void jump_once() {
         .expect(12, scenario_check::action("jump").released(true));
     auto run = ponko::game("test", 1, 1).run_headless_scenario(scenario, [](ponko::ctx& ctx) {
         ponko::action_map bindings;
-        bindings.set("jump", ponko::action::button({ponko::action_binding::key(PONKO_KEY_SPACE)}));
+        bindings.button("jump", {PONKO_KEY_SPACE});
         ctx.set_actions(bindings);
     });
     if (!run.report.passed()) throw std::runtime_error(run.world.scenario_report_json());
@@ -5604,10 +5598,10 @@ static void viewports_guide() {
 static void touch_setup(ponko::ctx& ctx) {
     using ponko::action;
     using ponko::action_binding;
-    ctx.set_action("fire", action::button({action_binding::key(PONKO_KEY_SPACE), action_binding::gesture(ponko::gesture::tap)}));
+    ctx.set_action("fire", action::button({PONKO_KEY_SPACE, action_binding::gesture(ponko::gesture::tap)}));
     ctx.set_action("zoom", action::axis({action_binding::gesture_axis(ponko::gesture_axis::pinch)}));
     ctx.set_action("pan", action::axis2({action_binding::drag()}));
-    ctx.set_action("move", action::axis2({action_binding::keys2(PONKO_KEY_A, PONKO_KEY_D, PONKO_KEY_W, PONKO_KEY_S)}));
+    ctx.set_action("move", action::move2d());
     ctx.set_touch_controls(ponko::touch_controls().stick("move").button("fire", "Fire").corner_button("pause", "II"));
 }
 // ANCHOR_END: touch

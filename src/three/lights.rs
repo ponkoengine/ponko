@@ -132,6 +132,7 @@ pub(crate) const LIST_WIDTH: usize = 1024;
 
 /// An imported local light using glTF attenuation.
 #[derive(Clone, Copy, Component)]
+#[component(no_reflect)]
 pub(super) struct PhotometricLight;
 
 /// Four RGBA32Float texels, one row per light.
