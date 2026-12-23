@@ -137,6 +137,9 @@ struct SimClock {
     asked: u32,
     /// Fixed step in seconds, full precision.
     step: f64,
+    /// Ticks the timers' clock is behind `tick`: those that ran while
+    /// `Ctx::hold_timers` held it.
+    held: u64,
 }
 
 /// The clocks of a game: `ctx.time`.
@@ -201,6 +204,7 @@ impl Time {
                 asked: 0,
                 tick: 0,
                 step: fixed_dt,
+                held: 0,
             },
             timing: FrameTiming {
                 dt: 0.0,
@@ -500,6 +504,17 @@ impl Time {
     #[must_use]
     pub fn sim_time(&self) -> f64 {
         self.sim.tick as f64 * self.sim.step
+    }
+
+    /// The clock of the [`timers`](crate::timers): `sim_time` without the
+    /// ticks that ran while [`Ctx::hold_timers`](crate::ctx::Ctx::hold_timers) held it.
+    pub(crate) fn timer_time(&self) -> f64 {
+        self.sim.tick.saturating_sub(self.sim.held) as f64 * self.sim.step
+    }
+
+    /// From the world's `TimerClock`: through `Ctx::set_sim_tick`.
+    pub(crate) fn set_held_ticks(&mut self, held: u64) {
+        self.sim.held = held;
     }
 
     /// Stops simulation systems from running (frame systems and drawing go on).

@@ -764,12 +764,17 @@ impl Ctx {
             // before keep their meshes and shapes until they go.
             self.release_gltf(path, old.held(), None);
         }
-        if let Some(file) = file
-            && !self.assets.watcher.watching(&file, |a| matches!(a, Asset::GltfScene))
-        {
-            self.assets.watcher.watch(path, file, Asset::GltfScene);
-        }
+        self.watch_gltf(path, file, &loaded);
         Ok(root)
+    }
+
+    /// Watches the file of a scene and the files it was read from.
+    fn watch_gltf(&self, path: &str, file: Option<std::path::PathBuf>, read: &super::gltf::ReadNodes) {
+        if let Some(file) = file {
+            let file = crate::assets::Origin::File(file);
+            self.gfx
+                .watch_model(path, &file, Asset::GltfScene, &read.buffer_files(), &read.image_sources);
+        }
     }
 
     /// Despawns the scene whose root is `root` (see [`GltfRoot::spawn`]):
@@ -815,7 +820,8 @@ impl Ctx {
             let reuse = fresh.as_ref().map(|f| f.meshes.as_slice());
             let read = fresh.as_ref().and_then(|f| f.read.as_ref());
             let loaded = self.gfx.load_node_meshes(path, fresh.is_none(), reuse, read);
-            let applied = loaded.and_then(|(loaded, meshes, _)| {
+            let applied = loaded.and_then(|(loaded, meshes, file)| {
+                self.watch_gltf(path, file, &loaded);
                 let mut share = match &fresh {
                     Some(f) if f.meshes == meshes => f.clone(),
                     _ => FileShare::new(meshes),
@@ -895,6 +901,7 @@ impl Ctx {
             }
         }
         if !path_alive {
+            self.assets.watcher.forget_named(path, Asset::GltfScene);
             self.gfx.release_file_materials(path);
         }
     }

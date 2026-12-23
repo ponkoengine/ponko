@@ -71,7 +71,7 @@ unsafe extern "C" fn play(ctx: *mut PonkoCtx, user: *mut c_void) {
             prefab_count: 1,
             solid: std::ptr::null(),
             solid_count: 0,
-            one_way: null(),
+            one_way: std::ptr::null(),
             one_way_count: 0,
             level: std::ptr::null(),
             no_colliders: false,

@@ -5,7 +5,7 @@ use ponko::actions::InputEvent;
 use ponko::prelude::*;
 use ponko::scenario::InputScenario;
 
-use {{crate_name}}::{ARENA, Intent, Player, game};
+use {{crate_name}}::{ARENA, Coin, Intent, Player, Score, game};
 
 fn player_position(world: &mut World) -> Vec2 {
     let mut at = Vec::new();
@@ -31,6 +31,17 @@ fn holding_right_moves_the_player_right() {
     let moved = player_position(&mut world) - ARENA / 2.0;
     assert!(moved.x > 1.0, "moved right: {moved}");
     assert!(moved.y.abs() < 1e-3, "not up or down: {moved}");
+}
+
+#[test]
+fn a_coin_the_player_touches_is_collected() {
+    let mut world = game()
+        .setup(|ctx| {
+            let coin = Coin { value: 5 };
+            ctx.world.spawn((coin, ponko::d2::Transform::at(ARENA / 2.0)));
+        })
+        .run_headless(1);
+    assert_eq!(world.resource::<Score>().0, 5);
 }
 
 #[test]

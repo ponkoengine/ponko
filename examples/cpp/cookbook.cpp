@@ -177,7 +177,7 @@ static void the_player_turns_toward_the_pointer() {
 // ---- Fighting and collecting ------------------------------------------------------
 // ANCHOR: shoot
 struct Gun { float cooldown; float ready_at; };
-struct Bullet { ponko::vec2 velocity; float dies_at; };
+struct Bullet { ponko::vec2 velocity; };
 
 static void shoot(ponko::ctx& ctx) {
     const double now = ctx.sim_time();
@@ -185,18 +185,15 @@ static void shoot(ponko::ctx& ctx) {
     ctx.world().each([&](const ponko::transform2d& t, Gun& gun) {
         if (!firing || now < gun.ready_at) return;
         gun.ready_at = static_cast<float>(now) + gun.cooldown;
-        ctx.spawn_later(ponko::transform_at(t.position), Bullet{{400, 0}, static_cast<float>(now) + 1.0f});
+        ctx.spawn_later(ponko::transform_at(t.position), Bullet{{400, 0}},
+                        ponko::lifetime_seconds(1)); // then it is gone, by itself
     });
 }
 // ANCHOR_END: shoot
 
 // ANCHOR: bullet_life
-static void bullets_fly_and_expire(ponko::ctx& ctx) {
-    const double now = ctx.sim_time();
-    ctx.world().each([&](ponko::entity e, ponko::transform2d& t, const Bullet& bullet) {
-        t.position += bullet.velocity * ctx.dt();
-        if (now >= bullet.dies_at) ctx.despawn_later(e);
-    });
+static void fly_bullets(ponko::ctx& ctx) {
+    ctx.world().each([&](ponko::transform2d& t, const Bullet& bullet) { t.position += bullet.velocity * ctx.dt(); });
 }
 // ANCHOR_END: bullet_life
 
@@ -204,7 +201,7 @@ static void a_held_trigger_fires_at_the_guns_rate_and_bullets_expire() {
     std::size_t most = 0;
     auto world = ponko::game("shoot", 640, 480)
         .sim_system(shoot, "shoot")
-        .sim_system(bullets_fly_and_expire, "bullets")
+        .sim_system(fly_bullets, "bullets")
         .sim_system([&](ponko::ctx& ctx) {
             if (ctx.sim_tick() == 0) ctx.feed_input(ponko::input_event::key(PONKO_KEY_SPACE, true));
             if (ctx.sim_tick() == 29) ctx.feed_input(ponko::input_event::key(PONKO_KEY_SPACE, false));

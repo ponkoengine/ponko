@@ -7,7 +7,6 @@
 use ponko::d3::*;
 use ponko::crash::CrashReports;
 use ponko::prelude::*;
-use ponko::render::{MaterialDesc, MeshData};
 use serde::{Deserialize, Serialize};
 
 /// Numbers to tune without recompiling, loaded from `assets/settings.json`.
@@ -21,6 +20,10 @@ pub struct Settings {
 /// Turns its entity around the Y axis at `Settings::spin_speed`.
 #[derive(Component, Serialize, Deserialize)]
 pub struct Spin;
+
+/// The level the game starts with, made in the editor (`ponko editor`).
+/// The editor's Play sets `PONKO_LEVEL` to the level it has open.
+pub const LEVEL: &str = "levels/main.json";
 
 /// The window title (and the name agents see).
 pub const TITLE: &str = "{{project-name}}";
@@ -57,19 +60,10 @@ fn setup(ctx: &mut Ctx) {
     ctx.scene3d.camera.look_at(Vec3::ZERO);
     ctx.scene3d.lighting.sun_direction = vec3(-0.6, -1.0, -0.4);
 
-    let grass = ctx
-        .gfx
-        .create_material(MaterialDesc::color(Color::rgb(0.37, 0.55, 0.29)));
-    let ground = ctx.gfx.create_mesh(&MeshData::plane(20.0), grass);
-    ctx.world
-        .spawn((Transform::at(vec3(0.0, -0.5, 0.0)), Model::new(ground)));
-
-    let orange = ctx
-        .gfx
-        .create_material(MaterialDesc::color(Color::rgb(0.95, 0.55, 0.2)));
-    let cube = ctx.gfx.create_mesh(&MeshData::cube(1.0), orange);
-    ctx.world
-        .spawn((Transform::default(), Model::new(cube), Spin));
+    let level = std::env::var("PONKO_LEVEL").unwrap_or_else(|_| LEVEL.to_string());
+    if let Err(error) = ctx.load_scene(&level) {
+        panic!("can't load the level: {error}");
+    }
 }
 
 /// Sim system: turns every `Spin` entity.

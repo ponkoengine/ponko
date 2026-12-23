@@ -121,6 +121,9 @@ using transform2d = PonkoTransform2D;
 /// The built-in `Attached` component (Rust `Attached`): keeps an entity at `offset` from another; see
 /// attach_to. Same layout as Rust, so it is a query column.
 using attached = PonkoAttached;
+/// The built-in `Lifetime` component (Rust `Lifetime`): despawns its entity after a while, with everything
+/// attached to it; see lifetime_seconds. Same layout as Rust, so it is a query column.
+using lifetime = PonkoLifetime;
 /// The built-in `Sprite` component (Rust `Sprite`): a texture or a region of one, drawn at the entity's
 /// transform2d. Get and set it like any component; it can't be a query column (the engine stores it in a Rust
 /// layout).
@@ -723,6 +726,8 @@ inline constexpr system_id update_audio3d{PONKO_SYSTEM_UPDATE_AUDIO3D};
 inline constexpr system_id draw_particles{PONKO_SYSTEM_DRAW_PARTICLES};
 /// 2D skeletons advancing and posing; stays at the end of phase::animate.
 inline constexpr system_id update_skeletons2d{PONKO_SYSTEM_UPDATE_SKELETONS2D};
+/// Despawning what a ponko::lifetime ends; stays at the end of phase::sim_last.
+inline constexpr system_id expire_lifetimes{PONKO_SYSTEM_EXPIRE_LIFETIMES};
 } // namespace systems
 /// Engine services an access declaration can name (see ponko::access).
 enum class service : uint32_t {
@@ -960,6 +965,8 @@ constexpr color white{1, 1, 1, 1}, black{0, 0, 0, 1}, gray{.5f, .5f, .5f, 1}, re
 /// Follows `to` at `offset` (in its space: turned by its rotation, stretched
 /// by its scale), turned `rotation` more. Needs game::follow_attachments().
 inline attached attach_to(entity to, vec2 offset = {0, 0}, float rotation = 0) { return {entity_of(to), offset, rotation}; }
+/// Gone after `seconds`, by itself; its sprite fades out over the last `fade` of them.
+inline lifetime lifetime_seconds(float seconds, float fade = 0) { return {seconds, fade, 0}; }
 /// A transform at `position`, no rotation, scale 1.
 inline transform2d transform_at(vec2 position, float rotation = 0, vec2 scale = {1, 1}) { return {position, rotation, scale}; }
 /// A sprite showing all of `t`, centered, white, z 0.
@@ -2369,6 +2376,7 @@ protected:
         else if constexpr (std::is_same<T, sprite_blend>::value) status = ponko_blend_mode_component(world, &id);
         else if constexpr (std::is_same<T, sprite_material>::value) status = ponko_sprite_material_component(world, &id);
         else if constexpr (std::is_same<T, attached>::value) status = ponko_attached_component(world, &id);
+        else if constexpr (std::is_same<T, lifetime>::value) status = ponko_lifetime_component(world, &id);
         else if constexpr (std::is_same<T, attached3d>::value) status = ponko_attached3d_component(world, &id);
         else if constexpr (std::is_same<T, animation>::value) status = ponko_animation_component(world, &id);
         else if constexpr (std::is_same<T, rigid_body>::value) status = ponko_rigid_body_component(world, &id);
@@ -11717,6 +11725,9 @@ public:
     // query callbacks; the casts, overlaps, closest_point3d and penetrations3d are (not in each_par).
     /// Changes 3D gravity, in m/s².
     void set_gravity3d(vec3 gravity) { detail::check(ponko_ctx_set_gravity3d(raw_, gravity)); }
+    /// Holds the clock every ponko::lifetime runs on (`true`) or lets it go on (Rust `Ctx::hold_timers`): for
+    /// a pause menu that is a state of the game, under which the simulation goes on.
+    void hold_timers(bool hold) { detail::check(ponko_ctx_hold_timers(raw_, hold)); }
     /// Holds the 3D physics step (`true`) or lets it run again; every other system keeps
     /// running. While held, bodies and characters stay put, keeping their velocity, and no
     /// collision events are sent. The 3D counterpart of `set_physics_paused`.

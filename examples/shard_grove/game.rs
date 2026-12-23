@@ -265,7 +265,7 @@ pub struct Tally {
 #[derive(Debug, Clone, Default)]
 pub struct Notice {
     pub text: String,
-    pub seconds: f32,
+    pub showing: Cooldown,
 }
 
 /// The way the camera looks, around the warden (0 looks along -Z).
@@ -278,18 +278,29 @@ pub struct View {
 
 /// The player's character. Its position is its `Transform`, its motion its
 /// `Character`; this is the rest of its state.
-#[derive(Component, Debug, Clone, Default)]
+#[derive(Component, Debug, Clone)]
 pub struct Warden {
     /// The way it faces: a turn about +Y (0 looks along +Z, see
     /// [`facing_of`]).
     pub facing: f32,
-    /// Seconds of knockback left, and its velocity.
-    pub knocked: f32,
+    /// Thrown back until this is ready again, with this velocity.
+    pub knocked: Cooldown,
     pub knock: Vec3,
-    /// Seconds in which nothing hurts.
-    pub invulnerable: f32,
-    /// Seconds until the next pulse.
-    pub cooldown: f32,
+    /// A hit counts when this is ready.
+    pub hurt: Cooldown,
+    pub pulse: Cooldown,
+}
+
+impl Default for Warden {
+    fn default() -> Self {
+        Self {
+            facing: 0.0,
+            knocked: Cooldown::new(KNOCKBACK_TIME),
+            knock: Vec3::ZERO,
+            hurt: Cooldown::new(INVULNERABLE),
+            pulse: Cooldown::new(PULSE_COOLDOWN),
+        }
+    }
 }
 
 /// An enemy: walks its route, chases the warden, hurts on touch.
@@ -298,8 +309,8 @@ pub struct Crawler {
     pub route: [Vec3; 2],
     /// The point of the route it walks to.
     pub leg: usize,
-    /// Seconds of stun left.
-    pub stun: f32,
+    /// Stunned until this is ready again.
+    pub stun: Cooldown,
     pub chasing: bool,
     /// Where it was last tick, to face the way it moves.
     pub last: Vec3,
@@ -709,10 +720,6 @@ pub fn rules(ctx: &mut Ctx) {
         held.movement = intent.movement;
         held.turn = intent.turn;
     }
-    {
-        let notice = ctx.world.resource_mut::<Notice>();
-        notice.seconds = (notice.seconds - dt).max(0.0);
-    }
     let screen = *ctx.world.resource::<Screen>();
     if let Some(menu) = intent.menu {
         choose(ctx, screen, menu);
@@ -730,6 +737,12 @@ pub fn rules(ctx: &mut Ctx) {
     // Rules run after the step, so this holds from the next tick on.
     let playing = *ctx.world.resource::<Screen>() == Screen::Playing;
     ctx.physics3d.set_paused(!playing);
+    // Under the pause menu the pulse doesn't recharge either.
+    let paused = matches!(
+        ctx.world.resource::<Screen>(),
+        Screen::Paused | Screen::Settings { from_pause: true }
+    );
+    ctx.hold_timers(paused);
 }
 
 /// A menu choice, on the screen it was made on.
@@ -779,9 +792,11 @@ pub fn set_screen(ctx: &mut Ctx, screen: Screen) {
 }
 
 fn notice(ctx: &mut Ctx, text: impl Into<String>) {
+    let mut showing = Cooldown::new(2.5);
+    showing.start(&ctx.time);
     *ctx.world.resource_mut::<Notice>() = Notice {
         text: text.into(),
-        seconds: 2.5,
+        showing,
     };
 }
 
@@ -896,7 +911,7 @@ pub fn start_run(ctx: &mut Ctx, run: Run, at: Vec3) {
             Crawler {
                 route,
                 leg: 1,
-                stun: 0.0,
+                stun: Cooldown::new(STUN),
                 chasing: false,
                 last: route[0],
             },
@@ -970,22 +985,16 @@ fn play(ctx: &mut Ctx, intent: &Intent, dt: f32) {
     let wish = Quat::from_rotation_y(yaw) * vec3(intent.movement.x, 0.0, -intent.movement.y);
     let wish = wish.clamp_length_max(1.0);
     let mut state = ctx.world.get::<Warden>(hero).expect("the warden").clone();
-    state.invulnerable = (state.invulnerable - dt).max(0.0);
-    state.cooldown = (state.cooldown - dt).max(0.0);
-    state.knocked = (state.knocked - dt).max(0.0);
+    let knocked = !state.knocked.ready(&ctx.time);
     if wish.length_squared() > 0.01 {
         state.facing = facing_of(wish);
     }
     let mut speed = 0.0;
     if let Some(c) = ctx.world.get_mut::<Character>(hero) {
-        let planar = if state.knocked > 0.0 {
-            state.knock
-        } else {
-            wish * WALK_SPEED
-        };
+        let planar = if knocked { state.knock } else { wish * WALK_SPEED };
         c.velocity.x = planar.x;
         c.velocity.z = planar.z;
-        if intent.jump && c.grounded && state.knocked <= 0.0 {
+        if intent.jump && c.grounded && !knocked {
             c.velocity.y = JUMP_SPEED;
         }
         speed = vec2(c.velocity.x, c.velocity.z).length();
@@ -998,12 +1007,11 @@ fn play(ctx: &mut Ctx, intent: &Intent, dt: f32) {
     }
 
     // The pulse stuns every crawler close by.
-    if intent.pulse && state.cooldown <= 0.0 {
-        state.cooldown = PULSE_COOLDOWN;
+    if intent.pulse && state.pulse.try_use(&ctx.time) {
         let mut stunned = 0;
         ctx.world.query::<(&Transform, &mut Crawler)>().for_each(|(t, c)| {
             if flat_distance(t.position, at) <= PULSE_RADIUS {
-                c.stun = STUN;
+                c.stun.start(&ctx.time);
                 c.chasing = false;
                 stunned += 1;
             }
@@ -1024,17 +1032,16 @@ fn play(ctx: &mut Ctx, intent: &Intent, dt: f32) {
     // A crawler's touch hurts and throws the warden back.
     let mut hit_from = None;
     ctx.world.query::<(&Transform, &Crawler)>().for_each(|(t, c)| {
-        if c.stun <= 0.0 && flat_distance(t.position, at) < TOUCH && (t.position.y - at.y).abs() < 1.2 {
+        if c.stun.ready(&ctx.time) && flat_distance(t.position, at) < TOUCH && (t.position.y - at.y).abs() < 1.2 {
             hit_from = Some(t.position);
         }
     });
     if let Some(from) = hit_from
-        && state.invulnerable <= 0.0
+        && state.hurt.try_use(&ctx.time)
     {
         let away = vec3(at.x - from.x, 0.0, at.z - from.z).normalize_or(Vec3::Z);
         state.knock = away * KNOCKBACK;
-        state.knocked = KNOCKBACK_TIME;
-        state.invulnerable = INVULNERABLE;
+        state.knocked.start(&ctx.time);
         ctx.world.resource_mut::<Tally>().hits += 1;
         let run = ctx.world.resource_mut::<Run>();
         run.health = run.health.saturating_sub(1);
@@ -1129,8 +1136,7 @@ pub fn step_crawlers(ctx: &mut Ctx) {
         .query::<(&Transform, &mut NavAgent, &mut Crawler, &mut Animator)>()
         .for_each(|(t, agent, c, animator)| {
             let at = t.position;
-            if c.stun > 0.0 {
-                c.stun = (c.stun - dt).max(0.0);
+            if !c.stun.ready(&ctx.time) {
                 agent.destination = None;
             } else {
                 let near = target.map(|w| (w, flat_distance(w, at)));
@@ -1153,7 +1159,7 @@ pub fn step_crawlers(ctx: &mut Ctx) {
                     agent.destination = Some(c.route[c.leg]);
                 }
             }
-            animator.set_bool(crawler_anim::STUNNED, c.stun > 0.0);
+            animator.set_bool(crawler_anim::STUNNED, !c.stun.ready(&ctx.time));
         });
     systems::step_navmesh3d(ctx);
     // Face the way they moved.
@@ -1162,7 +1168,7 @@ pub fn step_crawlers(ctx: &mut Ctx) {
         .for_each(|(t, c, animator)| {
             let moved = t.position - c.last;
             let moving = vec2(moved.x, moved.z).length() > 0.2 * dt;
-            if moving && c.stun <= 0.0 {
+            if moving && c.stun.ready(&ctx.time) {
                 t.rotation = Quat::from_rotation_y(facing_of(moved));
             }
             animator.set_bool(crawler_anim::MOVING, moving);
@@ -1657,13 +1663,13 @@ pub fn update_screens(ctx: &mut Ctx) {
 
     let run = ctx.world.resource::<Run>().clone();
     let notice = ctx.world.resource::<Notice>().clone();
-    let message = if notice.seconds > 0.0 {
+    let message = if !notice.showing.ready(&ctx.time) {
         notice.text.clone()
     } else {
         String::new()
     };
     let cooldown = warden(&mut ctx.world)
-        .and_then(|(e, _)| ctx.world.get::<Warden>(e).map(|w| w.cooldown))
+        .and_then(|(e, _)| ctx.world.get::<Warden>(e).map(|w| w.pulse.left(&ctx.time)))
         .unwrap_or(0.0);
     let has_save = has_save(&ctx.storage);
     let records = ctx.world.resource::<Records>().clone();

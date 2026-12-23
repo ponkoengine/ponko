@@ -9,6 +9,9 @@ fn transform2d() -> ValueSchema {
 fn attached() -> ValueSchema {
     ValueSchema::object([("to", Entity), ("offset", Vec2), ("rotation", Number)])
 }
+fn lifetime() -> ValueSchema {
+    ValueSchema::object([("seconds", Number), ("fade", Number), ("until", Number)])
+}
 fn pointlight2d() -> ValueSchema {
     ValueSchema::object([
         ("color", Color),
@@ -296,6 +299,9 @@ pub(super) fn builtin<T: 'static>() -> Option<ValueSchema> {
     }
     if id == std::any::TypeId::of::<crate::attach::Attached>() {
         return Some(attached());
+    }
+    if id == std::any::TypeId::of::<crate::timers::Lifetime>() {
+        return Some(lifetime());
     }
     if id == std::any::TypeId::of::<crate::light2d::PointLight2D>() {
         return Some(pointlight2d());
@@ -726,6 +732,7 @@ pub(in crate::reflect) mod tests {
             crate::attach::Attached,
             crate::attach::Attached::to(ponko_ecs::Entity::from_bits(0))
         );
+        check!(crate::timers::Lifetime, crate::timers::Lifetime::seconds(2.0).fade(0.5));
         check!(crate::light2d::PointLight2D, crate::light2d::PointLight2D::default());
         check!(crate::light2d::SpotLight2D, crate::light2d::SpotLight2D::default());
         check!(

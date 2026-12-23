@@ -99,8 +99,9 @@ and a hot-reloaded file no longer touches it. Loading a freed file again
 What loads by name is cached by name: loading the same file again returns
 the same handle and reads nothing. Freeing the handle also forgets the
 cache entry and stops hot reload watching the file, so the next load reads
-it afresh. Hot reload replaces an edited texture, sound, font or shader in
-place, under the same handle, without making anything new.
+it afresh. Hot reload replaces an edited texture, sound, font, shader or
+[model](3d.md#models-while-the-game-runs) in place, under the same handle,
+without making anything new.
 
 A glTF model is more than its mesh. `load_mesh` also makes the file's
 materials and the textures they use, and they outlive the mesh:

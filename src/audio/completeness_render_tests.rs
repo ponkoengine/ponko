@@ -670,6 +670,57 @@ fn without_a_device_one_shots_end_and_only_what_should_sound_now_is_heard_later(
     assert!(amplitude(&mix, 600.0) < 0.01, "the old click isn't");
 }
 
+#[test]
+fn music_asked_for_before_the_first_gesture_starts_at_it_with_its_beat() {
+    let (mut audio, devices) = devices();
+    audio.backend.lock();
+    let (song, _) = song(&mut audio);
+    audio.play_music(song, 0.0, Quantize::Now);
+    for _ in 0..60 {
+        audio.advance_mixer(1.0 / 60.0);
+    }
+    assert!(devices.lock().unwrap().opened.is_empty(), "no output before a gesture");
+    assert_eq!(audio.music_beat(), 0.0, "it waits");
+    assert!(!audio.unlocked());
+    audio.backend.user_gesture();
+    assert!(audio.unlocked());
+    let (_, out) = latest(&devices);
+    let mix = run(&mut audio, &out, 0.5);
+    assert!(amplitude(&mix, 200.0) > 0.25, "heard from the gesture");
+    let beat = audio.backend.music_clock_beat().unwrap();
+    assert!((beat - 1.0).abs() < 0.05, "{beat}");
+    assert!(
+        (audio.music_beat() - beat).abs() < 0.05,
+        "{} {beat}",
+        audio.music_beat()
+    );
+}
+
+#[test]
+fn a_sound_that_waited_for_the_gesture_starts_as_it_was_last_set() {
+    let (mut audio, devices) = devices();
+    audio.backend.lock();
+    let (tone, hum) = (sine(&mut audio, 400.0, 0.4, 1.0), sine(&mut audio, 1000.0, 0.4, 1.0));
+    let voice = audio.play_ex(tone, LOOP);
+    audio.set_volume(voice, 0.0, 0.0);
+    audio.set_volume(voice, 1.0, 1.0);
+    audio.set_speed(voice, 1.5, 0.0);
+    let silent = audio.play_ex(hum, LOOP);
+    audio.set_volume(silent, 0.0, 0.0);
+    // Half of the fade is over at the gesture, the rest follows.
+    for _ in 0..30 {
+        audio.advance_mixer(1.0 / 60.0);
+    }
+    audio.backend.user_gesture();
+    let (_, out) = latest(&devices);
+    let early = run(&mut audio, &out, 0.1);
+    let heard = amplitude(&early, 600.0);
+    assert!(heard > 0.15 && heard < 0.3, "fading in at its speed: {heard}");
+    let late = run(&mut audio, &out, 0.5);
+    assert!(amplitude(&late, 600.0) > 0.35, "the fade went on");
+    assert!(amplitude(&late, 1000.0) < 0.01, "set to silent before: silent");
+}
+
 fn out_of(o: &Output) -> Output {
     Output {
         renderer: o.renderer.clone(),

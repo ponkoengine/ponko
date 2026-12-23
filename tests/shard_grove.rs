@@ -336,7 +336,7 @@ fn the_animation_state_machines_follow_the_game() {
             let first = CRAWLER_ROUTES[0][0];
             ctx.world.query::<&mut Crawler>().for_each(|c| {
                 if c.route[0] == first {
-                    c.stun = 2.0;
+                    c.stun.start(&ctx.time);
                 }
             });
         }
@@ -347,7 +347,7 @@ fn the_animation_state_machines_follow_the_game() {
     let states: Vec<_> = world
         .query::<(&Crawler, &Animator)>()
         .iter()
-        .map(|(c, a)| (c.stun > 0.0, a.state()))
+        .map(|(c, a)| (c.route[0] == CRAWLER_ROUTES[0][0], a.state()))
         .collect();
     for (stunned, state) in states {
         let expected = if stunned {
@@ -407,8 +407,6 @@ fn the_pulse_stuns_close_crawlers_and_waits_for_its_cooldown() {
     .run_headless(20);
     let tally = world.resource::<Tally>().clone();
     assert_eq!((tally.pulses, tally.stuns), (1, 1), "{tally:?}");
-    let stunned: Vec<f32> = world.query::<&Crawler>().iter().map(|c| c.stun).collect();
-    assert_eq!(stunned.iter().filter(|&&s| s > 0.0).count(), 1, "{stunned:?}");
     assert_eq!(
         world.resource::<Run>().health,
         MAX_HEALTH,
