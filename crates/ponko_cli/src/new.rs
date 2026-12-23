@@ -216,7 +216,7 @@ pub fn crate_name(name: &str) -> Result<String, String> {
 }
 
 /// A TOML basic string.
-fn toml_string(s: &str) -> String {
+pub fn toml_string(s: &str) -> String {
     let mut out = String::from("\"");
     for c in s.chars() {
         match c {
