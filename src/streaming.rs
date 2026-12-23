@@ -1265,11 +1265,11 @@ impl crate::gfx::Graphics {
         #[cfg(feature = "compressed-textures")]
         if let Some(blocks) = &level.blocks {
             let small = self.make_compressed_texture(blocks);
-            self.textures_live.insert(small.id);
+            self.add_game_texture(small);
             return Texture::new(small.id, logical.0, logical.1);
         }
         let small = self.make_texture(level.width, level.height, &level.rgba);
-        self.textures_live.insert(small.id);
+        self.add_game_texture(small);
         Texture::new(small.id, logical.0, logical.1)
     }
 

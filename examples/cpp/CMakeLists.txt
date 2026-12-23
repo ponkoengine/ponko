@@ -87,13 +87,15 @@ ponko_native(ponko_c_capability_schema capability_schema.c)
 ponko_native(ponko_cpp_capability_schema capability_schema.cpp)
 add_test(NAME c_capability_schema COMMAND ponko_c_capability_schema)
 add_test(NAME cpp_capability_schema COMMAND ponko_cpp_capability_schema)
-# A client written against the retained ABI-2 baseline header, linked to the current library.
+# A client written against the retained ABI 3 baseline header, linked to the current library.
 ponko_native(ponko_c_abi_baseline abi_baseline.c)
 target_include_directories(ponko_c_abi_baseline PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../crates/ponko_ffi/tests/fixtures/abi")
 add_test(NAME c_abi_baseline COMMAND ponko_c_abi_baseline)
-# The calls ABI 3 renames link and agree under both names (book/src/c-abi-1.0.md).
-ponko_native(ponko_c_abi3_names abi3_names.c)
-add_test(NAME c_abi3_names COMMAND ponko_c_abi3_names)
+# A program built against the ponko.h v0.2.0 shipped (C ABI 2) is refused with a
+# clear message (book/src/c-abi-1.0.md). BEFORE: ahead of the current ponko.h.
+ponko_native(ponko_c_abi2_client abi2_client.c)
+target_include_directories(ponko_c_abi2_client BEFORE PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../tests/fixtures/releases/v0.2.0")
+add_test(NAME c_abi2_client COMMAND ponko_c_abi2_client)
 # A shipped game: a program with a relative rpath loads the library next to it,
 # not the one in the build folder it was linked against.
 if(UNIX)

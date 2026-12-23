@@ -1,7 +1,7 @@
 <!-- area: UI, text and input -->
 ### Breaking changes
 - `Ui::push_screen(root, bool)` and the C++ `ponko::ui::tree::push_screen(id, bool)` overload are removed.
-  0.2.0 deprecated the `bool` for a named mode. The C function `ponko_ctx_ui_push_screen` stays exported, unchanged, until ABI 3, because within ABI 2 releases only add functions (STABILITY.md, "Planned for ABI 3"); a program built against the ABI 2 header keeps working.
+  0.2.0 deprecated the `bool` for a named mode. The C function `ponko_ctx_ui_push_screen` goes with ABI 3.
   Instead: `push_modal(root)` for a dialog, `push_modeless(root)` for a menu or page, or `push_screen_with_mode(root, mode)` (C++: `push_screen(root, ponko::ui::screen_mode::modal)`; C: `ponko_ctx_ui_push_screen_with_mode`).
   Before:
   ```rust

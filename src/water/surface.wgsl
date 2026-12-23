@@ -8,6 +8,7 @@
 // custom_extra[0]: the sun's glint: exponent, peak, strength (see WaterGlint)
 // custom_extra[1]: a low sun's glint: exponent, strength, and the sun's
 // elevation in radians below which it takes over (0: never)
+// custom_extra[2]: the times the waves are drawn at, now and last frame
 // custom_texture0: the planar reflection; custom_texture1: the ripple field;
 // custom_array0: the flow map.
 
@@ -214,9 +215,10 @@ fn water_ambient() -> vec3<f32> {
 
 fn surface(s: Surface) -> Surface {
     var out = s;
+    // The small detail and the foam move on the frame's clock.
     let t = frame.time.x;
     let footprint = water_footprint(s.world, s.view);
-    let wave = water_wave_seen(s.uv1, t, footprint);
+    let wave = water_wave_seen(s.uv1, water_time(), footprint);
     // Where the surface is on the ground (camera-relative rendering draws
     // from `ponko_render_origin()`): the patterns are fixed there.
     let ground = s.world.xz + ponko_render_origin().xz;

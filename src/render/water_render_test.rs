@@ -473,6 +473,9 @@ fn glow(color: Color) -> MaterialDesc {
 /// range where half floats are finest (x and z over 16 m, height over
 /// 4 m, plus one so the water is never zero).
 const PROBE_SURFACE: &str = "
+fn water_time() -> f32 {
+    return frame.time.x;
+}
 fn surface(s: Surface) -> Surface {
     var out = s;
     out.unlit = true;

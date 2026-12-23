@@ -122,7 +122,7 @@ pub struct PonkoTouchControlsDesc {
     pub struct_size: u32,
     /// `PONKO_TOUCH_CONTROLS_DESC_VERSION` as the caller compiled it.
     pub version: u32,
-    /// The controls, in the order they are placed (as `ponko_ctx_set_touch_controls`).
+    /// The controls, in the order they are placed (as `ponko_ctx_set_touch_controls_ex`).
     pub controls: *const PonkoTouchControl,
     /// How many `controls` there are.
     pub count: usize,

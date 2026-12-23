@@ -185,9 +185,8 @@ pass (#736), mesh sweeps (#744) and per-instance emissive (#743).
   (#904) and no clashes between the documented glob imports (#905).
 
 What real games find after 0.2.0 joins this list. 0.3.0 is the last minor
-whose breaks are not mechanical, so the C ABI decision of 1.0 (#390) is
-prepared beside it: new names land additively in 0.3.0, and the old ones go
-with ABI 3 in 0.4.0 (#1192), so that 1.0 breaks nothing.
+whose breaks are not mechanical, so the C ABI decision of 1.0 (#390)
+ships with it: ABI 3 (#1192), the one 1.0 freezes, so that 1.0 breaks nothing.
 
 ### 0.4.0: a small team can make a real game
 
@@ -202,7 +201,6 @@ the release:
   (#1152).
 - **Shipping:** crash reports from released games that can be read
   (#1186).
-- **C and C++:** ABI 3, the one 1.0 freezes (#1192).
 - **Agent tools** that answer a wrong name with an error (#1197).
 - **People:** ten outside the project finish something (#1218).
 

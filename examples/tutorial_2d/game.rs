@@ -57,7 +57,9 @@ pub struct Level;
 
 impl Plugin for Level {
     fn build(&self, game: Game) -> Game {
-        game.physics(vec2(0.0, 900.0)) // gravity: 900 pixels/s², y is down
+        // Pixel art: 480 x 270 pixels of it fill the window, sharp.
+        game.pixel_art(480, 270)
+            .physics(vec2(0.0, 900.0)) // gravity: 900 pixels/s², y is down
             // What an object of class "Spawn" in the level editor becomes.
             .level_class("Spawn", |e, _| {
                 e.insert(SpawnPoint);
@@ -66,7 +68,6 @@ impl Plugin for Level {
 
     fn setup(&self, ctx: &mut Ctx) {
         ctx.gfx.clear(Color::hex(0x8ec8f0)); // the sky
-        ctx.camera.zoom = 2.0; // 16-pixel tiles, drawn twice as big
         // A camera rig: it follows the entity with a `CameraTarget` (the
         // crab), without showing past the level's edges.
         let level = Rect::new(0.0, 0.0, LEVEL_SIZE.x, LEVEL_SIZE.y);

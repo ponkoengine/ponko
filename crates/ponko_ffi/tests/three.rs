@@ -1,7 +1,12 @@
 //! 3D from C: transforms and models as plain components and query columns,
 //! meshes and materials, the camera and the light.
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
+#[path = "common/short.rs"]
+mod short;
 use ponko_ffi::*;
+use short::{
+    create_material, get_camera3d, get_lighting, get_post, set_camera3d, set_lighting, set_post, set_target_camera,
+    update_material,
+};
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 
@@ -42,7 +47,7 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
 
         let mut stone = PonkoMaterial::default();
         let desc = ponko_material_desc(WHITE);
-        assert_eq!(ponko_ctx_create_material(ctx, &desc, &mut stone), PONKO_OK);
+        assert_eq!(create_material(ctx, &desc, &mut stone), PONKO_OK);
         let cube = ponko_mesh_data_cube(1.0);
         assert_eq!(ponko_ctx_create_mesh(ctx, cube, stone, &mut ids.mesh), PONKO_OK);
         let mut batch = PonkoInstanceBatch::default();
@@ -204,7 +209,7 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
             .push(ponko_ctx_create_mesh(ctx, cube, PonkoMaterial { id: 99 }, &mut other));
         ponko_mesh_data_free(cube);
         let shiny = PonkoMaterialDesc { metallic: 2.0, ..desc };
-        ids.errors.push(ponko_ctx_create_material(ctx, &shiny, &mut stone));
+        ids.errors.push(create_material(ctx, &shiny, &mut stone));
 
         for i in 0..3 {
             let t = ponko_transform3d_at(v3(i as f32 * 2.0, 0.0, 0.0));
@@ -216,9 +221,9 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
         }
 
         let mut camera = std::mem::zeroed::<PonkoCamera3D>();
-        assert_eq!(ponko_ctx_camera3d(ctx, &mut camera), PONKO_OK);
+        assert_eq!(get_camera3d(ctx, &mut camera), PONKO_OK);
         camera.position = v3(0.0, 5.0, 10.0);
-        assert_eq!(ponko_ctx_set_camera3d(ctx, &camera), PONKO_OK);
+        assert_eq!(set_camera3d(ctx, &camera), PONKO_OK);
         assert_eq!(ponko_ctx_camera3d_look_at(ctx, v3(0.0, 0.0, 0.0)), PONKO_OK);
         let mut culling = true;
         assert_eq!(ponko_ctx_occlusion_culling(ctx, &mut culling), PONKO_OK);
@@ -231,18 +236,18 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
             near_plane: 0.0,
             ..camera
         };
-        ids.errors.push(ponko_ctx_set_camera3d(ctx, &bad));
+        ids.errors.push(set_camera3d(ctx, &bad));
 
         let mut light = std::mem::zeroed::<PonkoLighting>();
-        assert_eq!(ponko_ctx_lighting(ctx, &mut light), PONKO_OK);
+        assert_eq!(get_lighting(ctx, &mut light), PONKO_OK);
         assert!(light.shadows);
         light.sun_intensity = 5.0;
-        assert_eq!(ponko_ctx_set_lighting(ctx, &light), PONKO_OK);
+        assert_eq!(set_lighting(ctx, &light), PONKO_OK);
         let dark = PonkoLighting {
             sun_intensity: -1.0,
             ..light
         };
-        ids.errors.push(ponko_ctx_set_lighting(ctx, &dark));
+        ids.errors.push(set_lighting(ctx, &dark));
         assert_eq!((light.shadow_cascades, light.shadow_refresh), (4, 2));
         assert_eq!(light.shadow_filter, 3);
         assert!(!light.has_equator);
@@ -256,26 +261,26 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
             },
             ..light
         };
-        assert_eq!(ponko_ctx_set_lighting(ctx, &trilight), PONKO_OK);
+        assert_eq!(set_lighting(ctx, &trilight), PONKO_OK);
         let mut back = std::mem::zeroed::<PonkoLighting>();
-        assert_eq!(ponko_ctx_lighting(ctx, &mut back), PONKO_OK);
+        assert_eq!(get_lighting(ctx, &mut back), PONKO_OK);
         assert!(back.has_equator && back.equator_color.g == 1.0);
         // The ambient colors are the sky's in Rust: setting the sky keeps them.
         let mut sky_now = std::mem::zeroed::<PonkoSky>();
         assert_eq!(ponko_ctx_sky(ctx, &mut sky_now), PONKO_OK);
         assert_eq!(ponko_ctx_set_sky(ctx, &sky_now), PONKO_OK);
-        assert_eq!(ponko_ctx_lighting(ctx, &mut back), PONKO_OK);
+        assert_eq!(get_lighting(ctx, &mut back), PONKO_OK);
         assert!(back.has_equator && back.equator_color.g == 1.0);
         assert_eq!(
             (back.sky_color, back.ground_color),
             (light.sky_color, light.ground_color)
         );
-        assert_eq!(ponko_ctx_set_lighting(ctx, &light), PONKO_OK);
+        assert_eq!(set_lighting(ctx, &light), PONKO_OK);
         let many = PonkoLighting {
             shadow_cascades: 5,
             ..light
         };
-        ids.errors.push(ponko_ctx_set_lighting(ctx, &many));
+        ids.errors.push(set_lighting(ctx, &many));
         // Global illumination: off by default; its settings are checked
         // only when it's on.
         assert!(!light.gi_enabled);
@@ -294,8 +299,8 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
             gi_probes_per_frame: 8,
             ..light
         };
-        assert_eq!(ponko_ctx_set_lighting(ctx, &bounced), PONKO_OK);
-        assert_eq!(ponko_ctx_lighting(ctx, &mut back), PONKO_OK);
+        assert_eq!(set_lighting(ctx, &bounced), PONKO_OK);
+        assert_eq!(get_lighting(ctx, &mut back), PONKO_OK);
         assert!(back.gi_enabled && back.gi_spacing == 1.5 && back.gi_probes_per_frame == 8);
         for bad in [
             PonkoLighting {
@@ -315,14 +320,14 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
                 ..bounced
             },
         ] {
-            assert_eq!(ponko_ctx_set_lighting(ctx, &bad), PONKO_INVALID_ARGUMENT);
+            assert_eq!(set_lighting(ctx, &bad), PONKO_INVALID_ARGUMENT);
             let off = PonkoLighting {
                 gi_enabled: false,
                 ..bad
             };
-            assert_eq!(ponko_ctx_set_lighting(ctx, &off), PONKO_OK);
+            assert_eq!(set_lighting(ctx, &off), PONKO_OK);
         }
-        assert_eq!(ponko_ctx_set_lighting(ctx, &light), PONKO_OK);
+        assert_eq!(set_lighting(ctx, &light), PONKO_OK);
 
         let mut sky = std::mem::zeroed::<PonkoSky>();
         assert_eq!(ponko_ctx_sky(ctx, &mut sky), PONKO_OK);
@@ -360,11 +365,11 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
         assert!(ponko_sun_direction_at(12.0).y < -0.8);
 
         let mut post = std::mem::zeroed::<PonkoPost>();
-        assert_eq!(ponko_ctx_post(ctx, &mut post), PONKO_OK);
+        assert_eq!(get_post(ctx, &mut post), PONKO_OK);
         assert_eq!((post.tonemap, post.contrast, post.has_lut), (0, 1.0, false));
         post.tonemap = 1;
         post.bloom = 0.3;
-        assert_eq!(ponko_ctx_set_post(ctx, &post), PONKO_OK);
+        assert_eq!(set_post(ctx, &post), PONKO_OK);
         assert!(!post.ao_enabled);
         assert_eq!(post.anti_aliasing, 0);
         post.ao_enabled = true;
@@ -374,9 +379,9 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
         post.ao_slices = 4;
         post.ao_steps = 8;
         post.anti_aliasing = 2;
-        assert_eq!(ponko_ctx_set_post(ctx, &post), PONKO_OK);
+        assert_eq!(set_post(ctx, &post), PONKO_OK);
         assert_ne!(
-            ponko_ctx_set_post(
+            set_post(
                 ctx,
                 &PonkoPost {
                     anti_aliasing: 4,
@@ -386,7 +391,7 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
             PONKO_OK
         );
         assert_ne!(
-            ponko_ctx_set_post(
+            set_post(
                 ctx,
                 &PonkoPost {
                     taa_sharpness: 2.0,
@@ -396,7 +401,7 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
             PONKO_OK
         );
         assert_ne!(
-            ponko_ctx_set_post(
+            set_post(
                 ctx,
                 &PonkoPost {
                     contact_shadows: -1.0,
@@ -409,9 +414,9 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
             contact_shadows: 0.3,
             ..post
         };
-        assert_eq!(ponko_ctx_set_post(ctx, &contact), PONKO_OK);
+        assert_eq!(set_post(ctx, &contact), PONKO_OK);
         let mut back = std::mem::zeroed::<PonkoPost>();
-        assert_eq!(ponko_ctx_post(ctx, &mut back), PONKO_OK);
+        assert_eq!(get_post(ctx, &mut back), PONKO_OK);
         assert_eq!(back.contact_shadows, 0.3);
         // Screen-space reflections: off by default, 0 to 1, a positive reach.
         assert_eq!((post.ssr, post.ssr_max_distance), (0.0, 30.0));
@@ -420,8 +425,8 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
             ssr_max_distance: 12.0,
             ..post
         };
-        assert_eq!(ponko_ctx_set_post(ctx, &reflections), PONKO_OK);
-        assert_eq!(ponko_ctx_post(ctx, &mut back), PONKO_OK);
+        assert_eq!(set_post(ctx, &reflections), PONKO_OK);
+        assert_eq!(get_post(ctx, &mut back), PONKO_OK);
         assert_eq!((back.ssr, back.ssr_max_distance), (0.8, 12.0));
         for bad in [
             PonkoPost { ssr: 1.5, ..post },
@@ -436,7 +441,7 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
                 ..post
             },
         ] {
-            assert_eq!(ponko_ctx_set_post(ctx, &bad), PONKO_INVALID_ARGUMENT);
+            assert_eq!(set_post(ctx, &bad), PONKO_INVALID_ARGUMENT);
         }
         // Temporal antialiasing, sharpened less, and a camera cut.
         let taa = PonkoPost {
@@ -446,11 +451,11 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
             ao_temporal: true,
             ..post
         };
-        assert_eq!(ponko_ctx_set_post(ctx, &taa), PONKO_OK);
+        assert_eq!(set_post(ctx, &taa), PONKO_OK);
         assert_eq!(ponko_ctx_reset_temporal_history(ctx), PONKO_OK);
-        assert_eq!(ponko_ctx_set_post(ctx, &post), PONKO_OK);
+        assert_eq!(set_post(ctx, &post), PONKO_OK);
         assert_ne!(
-            ponko_ctx_set_post(
+            set_post(
                 ctx,
                 &PonkoPost {
                     ao_radius: f32::NAN,
@@ -459,9 +464,9 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
             ),
             PONKO_OK
         );
-        assert_ne!(ponko_ctx_set_post(ctx, &PonkoPost { ao_steps: 0, ..post }), PONKO_OK);
+        assert_ne!(set_post(ctx, &PonkoPost { ao_steps: 0, ..post }), PONKO_OK);
         let mut back = std::mem::zeroed::<PonkoPost>();
-        assert_eq!(ponko_ctx_post(ctx, &mut back), PONKO_OK);
+        assert_eq!(get_post(ctx, &mut back), PONKO_OK);
         assert_eq!(back, post);
         assert_eq!(post.render_scale, 1.0);
         assert_eq!(post.sharpen, 0.0);
@@ -480,17 +485,17 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
             },
             PonkoPost { sharpen: 1.5, ..post },
         ] {
-            assert_eq!(ponko_ctx_set_post(ctx, &bad), PONKO_INVALID_ARGUMENT);
+            assert_eq!(set_post(ctx, &bad), PONKO_INVALID_ARGUMENT);
         }
         let scaled = PonkoPost {
             render_scale: 0.5,
             sharpen: 0.4,
             ..post
         };
-        assert_eq!(ponko_ctx_set_post(ctx, &scaled), PONKO_OK);
-        assert_eq!(ponko_ctx_post(ctx, &mut back), PONKO_OK);
+        assert_eq!(set_post(ctx, &scaled), PONKO_OK);
+        assert_eq!(get_post(ctx, &mut back), PONKO_OK);
         assert_eq!(back, scaled);
-        assert_eq!(ponko_ctx_set_post(ctx, &post), PONKO_OK);
+        assert_eq!(set_post(ctx, &post), PONKO_OK);
 
         // Graphics quality: presets, reading back, tweaking, validation.
         let mut q = std::mem::zeroed::<PonkoGraphicsQuality>();
@@ -510,7 +515,7 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
             assert_eq!(read, q);
         }
         // Ultra is applied: the lighting and post structs show it.
-        assert_eq!(ponko_ctx_lighting(ctx, &mut light), PONKO_OK);
+        assert_eq!(get_lighting(ctx, &mut light), PONKO_OK);
         assert_eq!(
             (
                 light.shadow_resolution,
@@ -521,8 +526,8 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
             (4096, 24, 8192, 4)
         );
         assert_eq!(light.shadow_filter, 4, "ultra has contact-hardening sun shadows");
-        assert_eq!(ponko_ctx_set_lighting(ctx, &light), PONKO_OK, "and C can set them back");
-        assert_eq!(ponko_ctx_post(ctx, &mut back), PONKO_OK);
+        assert_eq!(set_lighting(ctx, &light), PONKO_OK, "and C can set them back");
+        assert_eq!(get_post(ctx, &mut back), PONKO_OK);
         assert!(
             back.ao_half_resolution
                 && back.ao_temporal
@@ -533,7 +538,7 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
         );
         assert!(q.gi, "ultra has global illumination");
         let mut lit = std::mem::zeroed::<PonkoLighting>();
-        assert_eq!(ponko_ctx_lighting(ctx, &mut lit), PONKO_OK);
+        assert_eq!(get_lighting(ctx, &mut lit), PONKO_OK);
         assert!(lit.gi_enabled);
         // A tweak makes it custom.
         q.shadow_cascades = 2;
@@ -596,7 +601,7 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
             PONKO_INVALID_ARGUMENT
         );
         // Lighting validates the new fields as it does the others.
-        assert_eq!(ponko_ctx_lighting(ctx, &mut light), PONKO_OK);
+        assert_eq!(get_lighting(ctx, &mut light), PONKO_OK);
         for bad in [
             PonkoLighting {
                 shadow_resolution: 128,
@@ -631,7 +636,7 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
                 ..light
             },
         ] {
-            assert_eq!(ponko_ctx_set_lighting(ctx, &bad), PONKO_INVALID_ARGUMENT);
+            assert_eq!(set_lighting(ctx, &bad), PONKO_INVALID_ARGUMENT);
         }
         // The tent filters (5x5 and 7x7) go through and come back, in the
         // lighting and in the quality settings.
@@ -640,9 +645,9 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
                 shadow_filter: filter,
                 ..light
             };
-            assert_eq!(ponko_ctx_set_lighting(ctx, &tent), PONKO_OK);
+            assert_eq!(set_lighting(ctx, &tent), PONKO_OK);
             let mut back = std::mem::zeroed::<PonkoLighting>();
-            assert_eq!(ponko_ctx_lighting(ctx, &mut back), PONKO_OK);
+            assert_eq!(get_lighting(ctx, &mut back), PONKO_OK);
             assert_eq!(back.shadow_filter, filter);
             let tent = PonkoGraphicsQuality {
                 shadow_filter: filter,
@@ -654,7 +659,7 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
             assert_eq!(back.shadow_filter, filter);
             assert_eq!(ponko_ctx_set_graphics_quality(ctx, &before), PONKO_OK);
         }
-        assert_eq!(ponko_ctx_set_lighting(ctx, &light), PONKO_OK);
+        assert_eq!(set_lighting(ctx, &light), PONKO_OK);
         assert_eq!(
             [
                 PONKO_SHADOW_FILTER_SHARP,
@@ -668,9 +673,8 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
             "the C values are Rust's discriminants"
         );
         // Back to the defaults for the rest of the test.
-        assert_eq!(ponko_ctx_set_post(ctx, &post), PONKO_OK);
-        ids.errors
-            .push(ponko_ctx_set_post(ctx, &PonkoPost { tonemap: 7, ..post }));
+        assert_eq!(set_post(ctx, &post), PONKO_OK);
+        ids.errors.push(set_post(ctx, &PonkoPost { tonemap: 7, ..post }));
 
         let mut wind = PonkoShader::default();
         let source = c"fn vertex(v: Vertex) -> Vertex { var o = v; o.position.x += material.custom[0].x; return o; }";
@@ -684,11 +688,11 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
         desc.shader = wind;
         desc.double_sided = true;
         desc.custom[0] = 0.2;
-        assert_eq!(ponko_ctx_create_material(ctx, &desc, &mut leaves), PONKO_OK);
+        assert_eq!(create_material(ctx, &desc, &mut leaves), PONKO_OK);
         desc.blend = 1;
-        assert_eq!(ponko_ctx_update_material(ctx, leaves, &desc), PONKO_OK);
+        assert_eq!(update_material(ctx, leaves, &desc), PONKO_OK);
         desc.blend = 2; // cut out
-        assert_eq!(ponko_ctx_update_material(ctx, leaves, &desc), PONKO_OK);
+        assert_eq!(update_material(ctx, leaves, &desc), PONKO_OK);
         let broken = c"fn surface(s: Surface) -> Surface { return 1; }";
         ids.errors.push(ponko_ctx_create_shader(
             ctx,
@@ -697,7 +701,7 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
             &mut wind,
         ));
         desc.shader = PonkoShader { id: 42 };
-        ids.errors.push(ponko_ctx_create_material(ctx, &desc, &mut leaves));
+        ids.errors.push(create_material(ctx, &desc, &mut leaves));
     }
 }
 
@@ -789,10 +793,7 @@ unsafe extern "C" fn terrain(ctx: *mut PonkoCtx, user: *mut c_void) {
         assert_eq!(ponko_transform3d_component(w, &mut transform), PONKO_OK);
         assert_eq!(ponko_terrain_tile_component(w, &mut tile_id), PONKO_OK);
         let mut ground = PonkoMaterial::default();
-        assert_eq!(
-            ponko_ctx_create_material(ctx, &ponko_material_desc(WHITE), &mut ground),
-            PONKO_OK
-        );
+        assert_eq!(create_material(ctx, &ponko_material_desc(WHITE), &mut ground), PONKO_OK);
         let heights: Vec<f32> = (0..81).map(|i| (i % 9) as f32 * 0.5).collect();
         let mut tile = std::mem::zeroed::<PonkoTerrainTile>();
         assert_eq!(
@@ -1067,10 +1068,7 @@ unsafe extern "C" fn effects(ctx: *mut PonkoCtx, user: *mut c_void) {
             PONKO_OK
         );
         let mut values = PonkoMaterial::default();
-        assert_eq!(
-            ponko_ctx_create_material(ctx, &ponko_material_desc(WHITE), &mut values),
-            PONKO_OK
-        );
+        assert_eq!(create_material(ctx, &ponko_material_desc(WHITE), &mut values), PONKO_OK);
         let list = [
             PonkoScreenEffect {
                 effect: grey,
@@ -1123,7 +1121,7 @@ unsafe extern "C" fn target_cameras(ctx: *mut PonkoCtx, user: *mut c_void) {
         assert_eq!(ponko_ctx_create_render_target(ctx, 64, 32, &mut mirror), PONKO_OK);
         assert_eq!((mirror.width, mirror.height), (64, 32));
         let mut eye = std::mem::zeroed::<PonkoCamera3D>();
-        assert_eq!(ponko_ctx_camera3d(ctx, &mut eye), PONKO_OK);
+        assert_eq!(get_camera3d(ctx, &mut eye), PONKO_OK);
         eye.position = PonkoVec3 { x: 0.0, y: 4.0, z: 0.0 };
         let mut below = std::mem::zeroed::<PonkoTargetCamera>();
         assert_eq!(
@@ -1132,7 +1130,7 @@ unsafe extern "C" fn target_cameras(ctx: *mut PonkoCtx, user: *mut c_void) {
         );
         assert_eq!(below.camera.position.y, -2.0);
         assert!(below.has_clip_plane && below.clip_plane == [0.0, 1.0, 0.0, -1.0]);
-        assert_eq!(ponko_ctx_set_target_cameras(ctx, &below, 1), PONKO_OK);
+        assert_eq!(set_target_camera(ctx, &below), PONKO_OK);
         let mut back = [below; 2];
         let mut n = 0;
         assert_eq!(ponko_ctx_target_cameras(ctx, back.as_mut_ptr(), 2, &mut n), PONKO_OK);
@@ -1146,12 +1144,12 @@ unsafe extern "C" fn target_cameras(ctx: *mut PonkoCtx, user: *mut c_void) {
             PONKO_OK
         );
         let wrong = PonkoTargetCamera { target: plain, ..below };
-        errors.push(ponko_ctx_set_target_cameras(ctx, &wrong, 1));
+        errors.push(set_target_camera(ctx, &wrong));
         let flat = PonkoTargetCamera {
             clip_plane: [0.0; 4],
             ..below
         };
-        errors.push(ponko_ctx_set_target_cameras(ctx, &flat, 1));
+        errors.push(set_target_camera(ctx, &flat));
         errors.push(ponko_ctx_create_render_target(ctx, 0, 8, &mut plain));
         assert_eq!(ponko_ctx_target_cameras(ctx, back.as_mut_ptr(), 2, &mut n), PONKO_OK);
         assert_eq!(n, 1, "failed calls change nothing");
@@ -1299,14 +1297,14 @@ unsafe extern "C" fn target_camera_extras(ctx: *mut PonkoCtx, user: *mut c_void)
         assert_eq!((mirror.width, mirror.height), (64, 32));
         errors.push(ponko_ctx_create_mipmapped_render_target(ctx, 0, 32, &mut mirror));
         let mut eye = std::mem::zeroed::<PonkoCamera3D>();
-        assert_eq!(ponko_ctx_camera3d(ctx, &mut eye), PONKO_OK);
+        assert_eq!(get_camera3d(ctx, &mut eye), PONKO_OK);
         let flat = PonkoTargetCamera {
             camera: eye,
             target: mirror,
             has_clip_plane: false,
             clip_plane: [0.0; 4],
         };
-        assert_eq!(ponko_ctx_set_target_cameras(ctx, &flat, 1), PONKO_OK);
+        assert_eq!(set_target_camera(ctx, &flat), PONKO_OK);
         // Its own screen effects, set and read by index.
         let mut grey = PonkoEffect::default();
         let source = c"fn effect(p: Pixel) -> vec3<f32> { return vec3<f32>(p.color.g); }";
@@ -1331,7 +1329,7 @@ unsafe extern "C" fn target_camera_extras(ctx: *mut PonkoCtx, user: *mut c_void)
         assert_eq!(ponko_ctx_effects(ctx, back.as_mut_ptr(), 4, &mut n), PONKO_OK);
         assert_eq!(n, 0);
         // Setting the cameras again keeps them for the same target.
-        assert_eq!(ponko_ctx_set_target_cameras(ctx, &flat, 1), PONKO_OK);
+        assert_eq!(set_target_camera(ctx, &flat), PONKO_OK);
         assert_eq!(
             ponko_ctx_target_camera_effects(ctx, 0, back.as_mut_ptr(), 4, &mut n),
             PONKO_OK
@@ -1447,7 +1445,7 @@ unsafe extern "C" fn materials(ctx: *mut PonkoCtx, user: *mut c_void) {
         );
         ds[0].has_shader = true;
         ds[0].shader = tint;
-        let updated = ponko_ctx_update_material(ctx, ms[0], &ds[0]) == PONKO_OK;
+        let updated = update_material(ctx, ms[0], &ds[0]) == PONKO_OK;
         found.push((count, updated));
         assert_eq!(
             ponko_ctx_loaded_materials(ctx, c"nothing".as_ptr(), null_mut(), null_mut(), 0, &mut count),
@@ -1597,10 +1595,10 @@ unsafe extern "C" fn lod(ctx: *mut PonkoCtx, user: *mut c_void) {
         let mut pick = PonkoLodPick::default();
         errors.push(ponko_ctx_lod_pick(ctx, bare, &mut pick));
         let mut camera = std::mem::zeroed();
-        assert_eq!(ponko_ctx_camera3d(ctx, &mut camera), PONKO_OK);
+        assert_eq!(get_camera3d(ctx, &mut camera), PONKO_OK);
         let mut at = |d: f32| {
             camera.position = v3(0.0, 0.0, d);
-            assert_eq!(ponko_ctx_set_camera3d(ctx, &camera), PONKO_OK);
+            assert_eq!(set_camera3d(ctx, &camera), PONKO_OK);
             assert_eq!(ponko_ctx_camera3d_look_at(ctx, v3(0.0, 0.0, 0.0)), PONKO_OK);
             let mut pick = PonkoLodPick::default();
             assert_eq!(ponko_ctx_lod_pick(ctx, e, &mut pick), PONKO_OK);
@@ -1658,8 +1656,8 @@ unsafe extern "C" fn overrides(ctx: *mut PonkoCtx, user: *mut c_void) {
         assert_eq!(ponko_model_component(w, &mut model), PONKO_OK);
         let desc = ponko_material_desc(WHITE);
         let (mut gold, mut wood) = (PonkoMaterial::default(), PonkoMaterial::default());
-        assert_eq!(ponko_ctx_create_material(ctx, &desc, &mut gold), PONKO_OK);
-        assert_eq!(ponko_ctx_create_material(ctx, &desc, &mut wood), PONKO_OK);
+        assert_eq!(create_material(ctx, &desc, &mut gold), PONKO_OK);
+        assert_eq!(create_material(ctx, &desc, &mut wood), PONKO_OK);
 
         // A mesh with no material of its own.
         let cube = ponko_mesh_data_cube(1.0);

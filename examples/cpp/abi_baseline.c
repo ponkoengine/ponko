@@ -1,14 +1,13 @@
-/* Old-header client: compiled against the retained ABI-2 baseline header
- * (crates/ponko_ffi/tests/fixtures/abi/ponko_abi2.h), linked against the
+/* Old-header client: compiled against the retained ABI 3 baseline header
+ * (crates/ponko_ffi/tests/fixtures/abi/ponko_abi3.h), linked against the
  * current library. If a struct layout, a function signature or a startup
  * check changed incompatibly, this program fails.
  *
- * The baseline header is a copy from the engine's main branch at a recorded
- * revision, not a header from a published release: it shows that the current
- * library honors what that revision's header promised, nothing about earlier
- * binary releases. See the README next to the header.
+ * The baseline header is a copy from the engine's main branch when it moved to
+ * ABI 3, not a header from a published release. See the README next to the
+ * header. Programs built against ABI 2 are refused: abi2_client.c.
  */
-#include "ponko_abi2.h"
+#include "ponko_abi3.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -49,7 +48,7 @@ static void setup(struct PonkoCtx *ctx, void *user) { (void)ctx; (void)user; }
 
 int main(void) {
     /* Startup check STABILITY.md tells dynamic loaders to make. */
-    CHECK(ponko_abi_version() == 2);
+    CHECK(ponko_abi_version() == 3);
 
     /* Plain values, ids and status codes. */
     struct PonkoWorld *w = ponko_world_new();

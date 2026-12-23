@@ -40,6 +40,7 @@
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::Serialize;
@@ -496,14 +497,23 @@ pub fn report(message: impl std::fmt::Display) -> Option<CrashReport> {
     Some(report)
 }
 
-/// Runs `work`, which catches its own panics: they get no report. Where a
-/// panic ends the process whatever catches it (`panic = "abort"`), it does.
-#[cfg(feature = "window")]
+/// Runs `work`; a panic in it gets no report. Where a panic ends the
+/// process whatever catches it (`panic = "abort"`), it does.
 pub(crate) fn without_report<R>(work: impl FnOnce() -> R) -> R {
-    let was_writing = WRITING.with(|w| w.replace(w.get() || cfg!(panic = "unwind")));
-    let done = work();
-    WRITING.with(|w| w.set(was_writing));
-    done
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            WRITING.with(|w| w.set(self.0));
+        }
+    }
+    let _restore = Restore(WRITING.with(|w| w.replace(w.get() || cfg!(panic = "unwind"))));
+    work()
+}
+
+/// `catch_unwind` for work whose panics the engine expects and handles, such
+/// as a decoder's on a damaged file: they are logged, not reported.
+pub(crate) fn caught<R>(work: impl FnOnce() -> R) -> std::thread::Result<R> {
+    without_report(|| std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)))
 }
 
 /// The engine's own fatal errors: a run that ends with an error.
@@ -526,9 +536,64 @@ pub(crate) struct Shared {
     paths: PathScrubber,
     /// Updated at each frame.
     snapshot: Mutex<Snapshot>,
-    /// A panic was reported: the panics that follow it in this run (a
-    /// thread that saw it, an abort) say less, and get none.
-    panicked: std::sync::atomic::AtomicBool,
+    panicked: Panicked,
+}
+
+/// Whether a panic was reported and the game may still be ending because of
+/// it: the panics that follow it (a thread that saw it, an abort) say less,
+/// and get no report. Once the game carried on, the next one does.
+struct Panicked {
+    /// [`ARMED`], [`WRITING_ONE`], [`HERE`] or [`ELSEWHERE`].
+    state: AtomicU8,
+    /// When the last panic was reported, in milliseconds of the run.
+    at_ms: AtomicU64,
+    /// The thread the game runs on.
+    game_thread: std::thread::ThreadId,
+    /// The panics reported so far, as hashes of their place and message: a
+    /// mod that panics each frame gets one report, not one a frame.
+    seen: Mutex<Vec<(u64, u64)>>,
+}
+
+/// The next panic is reported.
+const ARMED: u8 = 0;
+/// A panic is being reported now.
+const WRITING_ONE: u8 = 1;
+/// The game's thread panicked: when it starts another tick or frame, the
+/// panic was caught.
+const HERE: u8 = 2;
+/// Another thread panicked: the game's thread may trip over what that left
+/// for a while.
+const ELSEWHERE: u8 = 3;
+/// How long after another thread's panic the game counts as carrying on.
+const SETTLED_MS: u64 = 1000;
+/// How many reports one place in the code gets in a run.
+const SAME_PLACE: usize = 3;
+
+impl Panicked {
+    fn new() -> Self {
+        Self {
+            state: AtomicU8::new(ARMED),
+            at_ms: AtomicU64::new(0),
+            game_thread: std::thread::current().id(),
+            seen: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// Whether this panic says something new: not the message its place
+    /// gave before, nor one of many from there (a message with a counter).
+    fn is_new(&self, info: &std::panic::PanicHookInfo<'_>) -> bool {
+        use std::hash::BuildHasher;
+        let hasher = std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default();
+        let place = hasher.hash_one(info.location());
+        let message = hasher.hash_one(info.payload_as_str());
+        let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        let from_there = seen.iter().filter(|(p, _)| *p == place).count();
+        let new = from_there < SAME_PLACE && !seen.contains(&(place, message));
+        if new {
+            seen.push((place, message));
+        }
+        new
+    }
 }
 
 /// What the last frame left for a report.
@@ -846,7 +911,7 @@ pub(crate) fn start(
             .map_or(0, |d| d.as_millis() as u64),
         paths: PathScrubber::for_game(storage.dir()),
         snapshot: Mutex::new(Snapshot::default()),
-        panicked: std::sync::atomic::AtomicBool::new(false),
+        panicked: Panicked::new(),
     });
     install_panic_hook();
     *ACTIVE.lock().unwrap_or_else(PoisonError::into_inner) = Some(shared.clone());
@@ -885,6 +950,25 @@ fn warn_not_saved() {
         #[cfg(not(target_arch = "wasm32"))]
         eprintln!("{WHY}");
     });
+}
+
+/// The game starts a tick or a frame: a panic reported before was caught, so
+/// the next panic or native crash is another one and gets its own report.
+pub(crate) fn carried_on(ctx: &Ctx) {
+    let Some(running) = &ctx.crash else { return };
+    let panicked = &running.shared.panicked;
+    match panicked.state.load(Ordering::Acquire) {
+        ARMED | WRITING_ONE => return,
+        ELSEWHERE => {
+            let now = running.shared.started.elapsed().as_millis() as u64;
+            if now.saturating_sub(panicked.at_ms.load(Ordering::Relaxed)) < SETTLED_MS {
+                return;
+            }
+        }
+        _ => {}
+    }
+    native::panic_was_caught();
+    panicked.state.store(ARMED, Ordering::Release);
 }
 
 /// Keeps what a report says about the frame: the GPU (once) and the
@@ -989,7 +1073,7 @@ impl Running {
                 started_ms: 0,
                 paths: PathScrubber::default(),
                 snapshot: Mutex::new(Snapshot::default()),
-                panicked: std::sync::atomic::AtomicBool::new(false),
+                panicked: Panicked::new(),
             }),
             _logs: None,
             native: None,
@@ -1007,7 +1091,7 @@ impl Running {
 }
 
 thread_local! {
-    /// This thread is writing a report, or catches its panics itself
+    /// This thread is writing a report, or the engine handles its panics
     /// (`without_report`): a panic inside gets none.
     static WRITING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
@@ -1038,11 +1122,33 @@ fn on_panic(info: &std::panic::PanicHookInfo<'_>) {
     let Some(shared) = active() else {
         return;
     };
-    if shared.panicked.swap(true, std::sync::atomic::Ordering::AcqRel) {
+    let panicked = &shared.panicked;
+    if panicked
+        .state
+        .compare_exchange(ARMED, WRITING_ONE, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
         return;
     }
     // The abort that may follow (panic = "abort") is this crash, reported.
     native::panic_reported();
+    if !panicked.is_new(info) {
+        // Caught before, so it is now: it hides nothing that follows it.
+        if cfg!(panic = "unwind") {
+            native::panic_was_caught();
+        }
+        panicked.state.store(ARMED, Ordering::Release);
+        return;
+    }
+    report_panic(info, &shared);
+    let now = shared.started.elapsed().as_millis() as u64;
+    panicked.at_ms.store(now, Ordering::Relaxed);
+    let here = std::thread::current().id() == panicked.game_thread;
+    let state = if here { HERE } else { ELSEWHERE };
+    panicked.state.store(state, Ordering::Release);
+}
+
+fn report_panic(info: &std::panic::PanicHookInfo<'_>, shared: &Shared) {
     WRITING.with(|w| w.set(true));
     let message = info
         .payload_as_str()

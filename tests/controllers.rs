@@ -845,7 +845,7 @@ fn a_touchpad_finger_from_the_backend_is_down_where_it_touches_until_it_lifts() 
     let log = seen.clone();
     Game::new("controllers", 1, 1)
         .gamepad_backend(Touched(0))
-        .system(move |ctx: &mut Ctx| {
+        .sim_system(move |ctx: &mut Ctx| {
             let [first, second] = ctx.input.gamepad_touchpad(pad(0)).expect("the pad is connected");
             log.lock().unwrap().push((first.x, first.y, first.down, second.down));
         })

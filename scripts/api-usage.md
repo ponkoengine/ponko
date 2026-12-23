@@ -7,28 +7,28 @@ test, binding or other crate. The freeze review (#478) reads it next to the name
 shapes. `scripts/api-usage.py`'s docstring says what counts as a call; matching is by
 name, so the list errs on the side of "called".
 
-7862 covered items (types, traits, functions, methods, constants, statics, macros;
+7806 covered items (types, traits, functions, methods, constants, statics, macros;
 not fields, variants or trait impls' methods):
 
 | Status | Items |
 |---|---|
-| called | 7389 |
-| reached: a type or trait no one names, but a called item takes or returns it | 135 |
+| called | 7349 |
+| reached: a type or trait no one names, but a called item takes or returns it | 132 |
 | a trait's method: part of its trait, which is called or reached | 15 |
-| ambiguous: only a name other types share is called | 171 |
-| not called | 152 |
+| ambiguous: only a name other types share is called | 169 |
+| not called | 141 |
 
 Items called from each kind of place (an item can count in several):
 
 | Place | Items |
 |---|---|
 | game | 460 |
-| example | 1941 |
-| cookbook | 404 |
-| guide | 4222 |
-| test | 6787 |
-| binding | 5494 |
-| tool | 1410 |
+| example | 1938 |
+| cookbook | 399 |
+| guide | 4159 |
+| test | 6790 |
+| binding | 5467 |
+| tool | 1409 |
 
 52 more items are outside the promise already (experimental, or named `unstable_`) and are not listed.
 
@@ -322,21 +322,10 @@ one needs a decision before the freeze.
 
 | Item | Kind | Decision |
 |---|---|---|
-| `ponko_ffi::PONKO_LEVEL_SHAPE_ELLIPSE` | const | **keep**: a constant or enum of the C header that the C examples and the C++ wrapper don't name (they pass the values); C games use them through `ponko.h` |
-| `ponko_ffi::PONKO_LEVEL_SHAPE_POLYGON` | const | **keep**: a constant or enum of the C header that the C examples and the C++ wrapper don't name (they pass the values); C games use them through `ponko.h` |
-| `ponko_ffi::PONKO_LEVEL_SHAPE_POLYLINE` | const | **keep**: a constant or enum of the C header that the C examples and the C++ wrapper don't name (they pass the values); C games use them through `ponko.h` |
-| `ponko_ffi::PONKO_PREDICTION_DEFAULT_CAPACITY` | const | **keep**: a constant or enum of the C header that the C examples and the C++ wrapper don't name (they pass the values); C games use them through `ponko.h` |
-| `ponko_ffi::PONKO_SHADER_COMPUTE` | const | **keep**: a constant or enum of the C header that the C examples and the C++ wrapper don't name (they pass the values); C games use them through `ponko.h` |
-| `ponko_ffi::PONKO_SHADER_RELOADED` | const | **keep**: a constant or enum of the C header that the C examples and the C++ wrapper don't name (they pass the values); C games use them through `ponko.h` |
-| `ponko_ffi::PONKO_SHADER_RELOAD_FAILED` | const | **keep**: a constant or enum of the C header that the C examples and the C++ wrapper don't name (they pass the values); C games use them through `ponko.h` |
-| `ponko_ffi::PonkoCursorGrab` | type | **keep**: a constant or enum of the C header that the C examples and the C++ wrapper don't name (they pass the values); C games use them through `ponko.h` |
-| `ponko_ffi::PonkoGpuTier` | type | **keep**: a constant or enum of the C header that the C examples and the C++ wrapper don't name (they pass the values); C games use them through `ponko.h` |
 | `ponko_ffi::PonkoJoystickHatDirection` | type | **keep**: a constant or enum of the C header that the C examples and the C++ wrapper don't name (they pass the values); C games use them through `ponko.h` |
 | `ponko_ffi::PonkoJoystickKind` | type | **keep**: a constant or enum of the C header that the C examples and the C++ wrapper don't name (they pass the values); C games use them through `ponko.h` |
 | `ponko_ffi::PonkoTextAlign3D` | type | **keep**: a constant or enum of the C header that the C examples and the C++ wrapper don't name (they pass the values); C games use them through `ponko.h` |
 | `ponko_ffi::PonkoTriggerEffectKind` | type | **keep**: a constant or enum of the C header that the C examples and the C++ wrapper don't name (they pass the values); C games use them through `ponko.h` |
-| `ponko_ffi::PonkoWindowModeKind` | type | **keep**: a constant or enum of the C header that the C examples and the C++ wrapper don't name (they pass the values); C games use them through `ponko.h` |
-| `ponko_ffi::ponko_ctx_load_scene_lockstep` | fn | **keep**: a constant or enum of the C header that the C examples and the C++ wrapper don't name (they pass the values); C games use them through `ponko.h` |
 
 ### `ponko_lobby`
 
@@ -373,11 +362,11 @@ review can look at any it doubts with `api-usage.py item <path>`.
 - `ponko::hierarchy`: `EntityName::new`, `PrefabInstance::new`
 - `ponko::input`: `GamepadEvents::axis`, `GamepadEvents::button`, `Glyph::all`
 - `ponko::inventory`: `AssetInventory::get`
-- `ponko::net`: `ClockSync::offset`, `ClockSync::reset`, `Fields::f32`, `InputQueue::is_empty`, `LatestWins::is_empty`, `NetSnapshots::accept`, `NetSnapshots::clear`, `NetSnapshots::get`, `NetSnapshots::ids`, `NetSnapshots::is_empty`, `NetSnapshots::len`, `NetSnapshots::remove`, `NetSnapshots::sample`, `NetSnapshots::stream`, `Networking::desync`, `Networking::input_bytes`, `Networking::input_limit`, `Networking::local_addr`, `Networking::player`, `Networking::players`, `Networking::set_input`, `Networking::set_input_bytes`, `Networking::stats`, `Networking::try_set_input_bytes`, `PendingInput::bytes`, `PendingInput::id`, `PendingInput::input`, `ServeOptions::new`, `SnapshotBuffer::is_empty`, `SnapshotBuffer::with_config`, `SteamClient::app_id`, `WebPeer::new`
+- `ponko::net`: `ClockSync::offset`, `ClockSync::reset`, `Fields::f32`, `InputQueue::is_empty`, `LatestWins::is_empty`, `NetSnapshots::accept`, `NetSnapshots::clear`, `NetSnapshots::get`, `NetSnapshots::ids`, `NetSnapshots::is_empty`, `NetSnapshots::len`, `NetSnapshots::remove`, `NetSnapshots::sample`, `NetSnapshots::stream`, `Networking::desync`, `Networking::input_bytes`, `Networking::input_limit`, `Networking::local_addr`, `Networking::player`, `Networking::players`, `Networking::set_input`, `Networking::set_input_bytes`, `Networking::try_set_input_bytes`, `PendingInput::bytes`, `PendingInput::id`, `PendingInput::input`, `ServeOptions::new`, `SnapshotBuffer::is_empty`, `SnapshotBuffer::with_config`, `SteamClient::app_id`, `WebPeer::new`
 - `ponko::origin`: `WorldOrigin::position`, `WorldOrigin::to_local`
 - `ponko::particles`: `ParticleCurve::keys`, `ParticleGradient::keys`
 - `ponko::perf`: `GpuUntimed::message`
-- `ponko::planet`: `GlobeCamera::pose`, `GlobePose::forward`, `MapProjection::new`, `Planet::update_from`
+- `ponko::planet`: `GlobeCamera::pose`, `GlobePose::forward`, `MapProjection::new`
 - `ponko::render`: `CloudQuality::steps`, `GltfBake::insert_lightmaps`, `GltfBake::nodes`, `IconPart::with_materials`, `InstancePath::with_samples`, `ModelCamera::apply`, `ModelCamera::placed`, `ModelLight::placed`, `PathMotion::with_path`, `PostVolume::weight`, `Precipitation::with_kind`, `RenderScaleRange::contains`, `TextureTransform::matrix`, `TextureTransformOverrides::get`, `TextureTransformOverrides::set`, `WorldBake::entries`, `WorldBake::insert_lightmaps`
 - `ponko::schedule`: `SchedulePlan::names`
 - `ponko::server`: `StopHandle::stop`

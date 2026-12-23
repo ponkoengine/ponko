@@ -1322,15 +1322,24 @@ fn sleeping_queries_track_the_body_and_report_false_for_missing_bodies() {
         .sim_system(|ctx: &mut Ctx| {
             let entity = ctx.world.resource::<SleepingTestBody>().0;
             if ctx.physics3d.is_body_sleeping(entity) {
+                let velocity = ctx.world.get::<Velocity3D>(entity);
+                assert_eq!(velocity, Some(&Velocity3D::default()), "a sleeping body stands still");
                 assert!(ctx.physics3d.apply_impulse(entity, Vec3::X));
                 assert!(!ctx.physics3d.is_body_sleeping(entity));
                 ctx.world.resource_mut::<SleepingTestBody>().1 = true;
             }
         })
         .run_headless_with(160, |ctx| {
-            let entity = ctx
-                .world
-                .spawn((Transform3D::default(), RigidBody3D::dynamic(), Collider3D::sphere(0.5)));
+            let entity = ctx.world.spawn((
+                Transform3D::default(),
+                // Too slow to see: it falls asleep like this.
+                Velocity3D {
+                    linear: Vec3::X * 0.01,
+                    ..Velocity3D::default()
+                },
+                RigidBody3D::dynamic(),
+                Collider3D::sphere(0.5),
+            ));
             assert!(!ctx.physics3d.is_body_sleeping(entity));
             ctx.world.insert_resource(SleepingTestBody(entity, false));
         });

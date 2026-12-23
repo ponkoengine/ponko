@@ -696,11 +696,10 @@ pub unsafe extern "C" fn ponko_ctx_water_sample(
 }
 
 /// The time water body `entity` is drawn at this frame (seconds), to pass
-/// to `ponko_ctx_water_sample` for what the player sees: for waves from a
-/// spectrum the simulation's clock between its two fixed steps (it stops
-/// while the game is paused and follows its speed; within the sea's
-/// period), for other waves the frame's clock (`ponko_ctx_time`). Rust
-/// `Water::drawn_time`.
+/// to `ponko_ctx_water_sample` for what the player sees: the simulation's
+/// clock between its two fixed steps, which floating bodies ride the waves
+/// on (it stops while the game is paused and follows its speed; within the
+/// sea's period for waves from a spectrum). Rust `Water::drawn_time`.
 /// ```
 /// let mut t = 0.0f32;
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_water_drawn_time(std::ptr::null(), 0, &mut t) } as u32, 1);

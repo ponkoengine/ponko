@@ -238,6 +238,7 @@ unsafe extern "C" fn load_in_session(ctx: *mut PonkoCtx, user: *mut c_void) {
         if ponko_ctx_sim_tick(ctx) == 3 {
             let file = run.file.unwrap().as_ptr();
             run.statuses.push(ponko_ctx_load_scene(ctx, file));
+            run.statuses.push(ponko_ctx_load_scene_lockstep(ctx, file));
         }
     }
 }
@@ -300,7 +301,7 @@ fn loads_in_setup_and_sim_systems_work_in_a_lockstep_session_from_c() {
     for statuses in [host.join().unwrap(), guest] {
         assert_eq!(
             statuses,
-            [PONKO_OK, PONKO_OK],
+            [PONKO_OK, PONKO_OK, PONKO_OK],
             "every peer runs setup and sim systems: both loads are taken"
         );
     }
