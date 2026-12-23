@@ -381,7 +381,11 @@ on it: events sent in the tick before `C` and not yet read, physics state
 `physics` should send its own state through a `JoinState` or accept that
 its contacts start over), `Changed` / `Added` filters (every component
 counts as seen when the joiner starts), state kept in systems
-(`Local`-style closures) and components that aren't reflected. Every peer
+(`Local`-style closures), [components that aren't
+reflected](scenes.md#engine-components-a-save-leaves-out), and what the
+navigation mesh keeps: a nav agent walks on along its path, but one with
+`avoidance`, or on a mesh that obstacles `carve`, may go on a little
+differently on the joiner's machine. Every peer
 must register the same reflected components and resources.
 
 ### Leaving and coming back
