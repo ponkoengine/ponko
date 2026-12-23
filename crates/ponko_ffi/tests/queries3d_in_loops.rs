@@ -72,7 +72,7 @@ unsafe extern "C" fn probe(chunk: *const PonkoChunk, user: *mut c_void) {
                 ctx, origin, 0.5, right, 50.0, &solid, &mut found, &mut hit,
             ));
             s.statuses.push(ponko_ctx_cast_capsule3d_ex(
-                ctx, origin, 1.0, 0.5, right, 50.0, &solid, &mut found, &mut hit,
+                ctx, origin, 2.0, 0.5, right, 50.0, &solid, &mut found, &mut hit,
             ));
             s.statuses.push(ponko_ctx_cast_box3d_ex(
                 ctx,
@@ -96,7 +96,7 @@ unsafe extern "C" fn probe(chunk: *const PonkoChunk, user: *mut c_void) {
             let status =
                 ponko_ctx_overlap_box3d_ex(ctx, at_wall, v3(1.0, 1.0, 1.0), q, &solid, near.as_mut_ptr(), 4, &mut n);
             count(status, n);
-            let status = ponko_ctx_overlap_capsule3d_ex(ctx, at_wall, 1.0, 0.5, &solid, near.as_mut_ptr(), 4, &mut n);
+            let status = ponko_ctx_overlap_capsule3d_ex(ctx, at_wall, 2.0, 0.5, &solid, near.as_mut_ptr(), 4, &mut n);
             count(status, n);
             let status = ponko_ctx_overlap_point3d_ex(ctx, at_wall, &solid, near.as_mut_ptr(), 4, &mut n);
             count(status, n);

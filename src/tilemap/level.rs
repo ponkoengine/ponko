@@ -102,9 +102,37 @@ pub struct Tileset {
     pub margin: u32,
     /// Pixels between tiles.
     pub spacing: u32,
+    /// How far its tiles are drawn from their place, in pixels (Tiled's
+    /// drawing offset).
+    pub offset: Vec2,
+    /// Whether tiles are drawn as large as the map's cells (Tiled's tile
+    /// render size "grid") and not at their own size.
+    pub fits_cell: bool,
+    /// Whether a tile drawn at another size than its own keeps its
+    /// proportions (Tiled's fill mode "preserve aspect").
+    pub keeps_aspect: bool,
     /// What the editor says about single tiles (only tiles it says
     /// something about), by tile id.
     pub tiles: BTreeMap<u32, TileInfo>,
+}
+
+impl Tileset {
+    /// Where its tiles are drawn on cells of `cell` pixels, from the cell's
+    /// top-left corner. A tile of another size sits on the cell with its
+    /// `pivot` on the cell's.
+    fn image_rect(&self, cell: Vec2, pivot: Vec2) -> Rect {
+        let tile = self.tile_size.as_vec2().max(Vec2::ONE);
+        let scale = if self.fits_cell { cell / tile } else { Vec2::ONE };
+        let scale = if self.keeps_aspect {
+            Vec2::splat(scale.min_element())
+        } else {
+            scale
+        };
+        let size = tile * scale;
+        let pivot = if self.fits_cell { Vec2::splat(0.5) } else { pivot };
+        let min = (cell - size) * pivot + self.offset * scale;
+        Rect { min, max: min + size }
+    }
 }
 
 /// What the editor says about one tile of a [`Tileset`].
@@ -146,6 +174,9 @@ pub struct TileLayer {
     pub size: UVec2,
     /// Size of a cell in pixels.
     pub cell_size: Vec2,
+    /// The point where a tile of another size than the cell sits on it, from
+    /// `(0, 0)` for the top-left corners to `(1, 1)`: `(0, 1)` in Tiled.
+    pub tile_pivot: Vec2,
     /// The tiles, in no set order. A cell may hold more than one (LDtk
     /// stacks them); later ones are on top.
     pub tiles: Vec<PlacedTile>,
@@ -1189,12 +1220,22 @@ impl Ctx {
                                 let s = sheet(self, t.tileset)?;
                                 let mut map = TileMap::new(s, tiles.size.x, tiles.size.y);
                                 map.tile_size = tiles.cell_size;
+                                let set = &level.tilesets[usize::from(t.tileset)];
+                                let cell = tiles.cell_size;
+                                let image = set.image_rect(cell, tiles.tile_pivot);
+                                // Turned tiles don't fill cells that aren't square.
+                                if image
+                                    != (Rect {
+                                        min: Vec2::ZERO,
+                                        max: cell,
+                                    })
+                                    || cell.x != cell.y
+                                {
+                                    map.image_rect = Some(image);
+                                }
                                 map.parallax = layer.parallax;
                                 map.parallax_origin = parallax_origin;
                                 map.color = color;
-                                // Stacked maps go just above their layer.
-                                map.z = z + maps.len() as f32 * 1e-3;
-                                let set = &level.tilesets[usize::from(t.tileset)];
                                 for (&id, tile) in &set.tiles {
                                     if !tile.animation.is_empty() && id < u32::from(TileMap::EMPTY) {
                                         let frames: Vec<(u16, f32)> =
@@ -1209,7 +1250,12 @@ impl Ctx {
                         let frame = u16::try_from(t.id).ok().filter(|&f| f != TileMap::EMPTY);
                         maps[i].1.set_flipped(t.cell.x, t.cell.y, frame, t.flip);
                     }
-                    for (_, map) in maps {
+                    // Stacked maps go just above their layer, those whose
+                    // tiles stick out over the rows above them last.
+                    let over = |map: &TileMap| map.image_rect.map_or(0.0, |r| -r.min.y);
+                    maps.sort_by(|(_, a), (_, b)| over(a).total_cmp(&over(b)));
+                    for (i, (_, mut map)) in maps.into_iter().enumerate() {
+                        map.z = z + i as f32 * 1e-3;
                         spawned.push(self.world.spawn((Transform2D::at(origin), map, info.clone(), NotSaved)));
                     }
                 }

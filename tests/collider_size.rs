@@ -99,7 +99,7 @@ fn compounds_and_characters_take_the_scale() {
             let parts = [
                 part(2.0, d3::Shape::Cuboid { size: Vec3::ONE }),
                 part(0.0, d3::Shape::Sphere { radius: 0.5 }),
-                part(-3.0, d3::Collider::capsule(1.0, 0.5).shape),
+                part(-3.0, d3::Collider::capsule(2.0, 0.5).shape),
             ];
             let parts = parts.map(|(t, shape)| (t.position, t.rotation, shape));
             let data = d3::CollisionMeshData::compound(&parts).unwrap();
@@ -120,4 +120,69 @@ fn compounds_and_characters_take_the_scale() {
         });
     let x = world.get::<d3::Transform>(hero.unwrap()).unwrap().position.x;
     assert!((x - -0.6).abs() < 0.1, "stopped by the ceiling's edge: {x}");
+}
+
+/// Whoever is asked, a capsule of 1.8 is 1.8 from end to end: under a ceiling
+/// at 2.0 there is room for 0.2 more.
+#[test]
+fn a_capsule_is_as_tall_as_its_height_for_everyone() {
+    Game::new("t", 1, 1)
+        .physics(Vec2::ZERO)
+        .physics3d(Vec3::ZERO)
+        .sim_system(|ctx: &mut Ctx| {
+            if ctx.time.sim_tick() != 2 {
+                return;
+            }
+            let all = d3::QueryFilter::default();
+            let near = |a: f32, b: f32| assert!((a - b).abs() < 1e-3, "{a} is not {b}");
+            let up = ctx
+                .physics3d
+                .cast_capsule(vec3(0.0, 0.95, 0.0), 1.8, 0.3, Vec3::Y, 9.0, all);
+            near(up.unwrap().distance, 0.15);
+            let mut found = Vec::new();
+            ctx.physics3d
+                .overlap_capsule(vec3(0.0, 1.0, 0.0), 1.99, 0.3, all, &mut found);
+            assert!(found.is_empty());
+            ctx.physics3d
+                .overlap_capsule(vec3(0.0, 1.0, 0.0), 2.01, 0.3, all, &mut found);
+            assert_eq!(found.len(), 2, "the floor and the ceiling");
+            // A collider and a character of 1.8 m, seen by a ray from above.
+            for x in [20.0, 30.0] {
+                let hit = ctx.physics3d.cast_ray(vec3(x, 9.0, 0.0), Vec3::NEG_Y, 20.0, all);
+                near(hit.unwrap().point.y, 1.8);
+            }
+            // Less tall than it is wide: a ball.
+            let ball = ctx.physics3d.cast_ray(vec3(40.0, 9.0, 0.0), Vec3::NEG_Y, 20.0, all);
+            near(ball.unwrap().point.y, 0.5);
+            let flat = d2::QueryFilter::default();
+            let up = ctx.physics.cast_capsule(Vec2::ZERO, 40.0, 8.0, Vec2::Y, 900.0, flat);
+            near(up.unwrap().distance, 80.0);
+
+            let tall = d3::Character::new(1.8, 0.3);
+            let fits = |c: d3::Character, at: Vec3| c.fits(&ctx.physics3d, None, at);
+            assert!(fits(tall, Vec3::ZERO));
+            assert!(!fits(d3::Character::new(2.1, 0.3), Vec3::ZERO));
+            assert!(!fits(tall, vec3(20.0, 0.0, 0.0)), "somebody is there");
+            // A character looks through itself.
+            let mut me = None;
+            ctx.world
+                .query::<(Entity, &d3::Character)>()
+                .for_each(|(e, _)| me = Some(e));
+            assert!(tall.fits(&ctx.physics3d, me, vec3(30.0, 0.0, 0.0)));
+            assert!(!fits(tall, vec3(30.0, 0.0, 0.0)));
+        })
+        .run_headless_with(3, |ctx| {
+            let slab = d3::Collider::cuboid(vec3(10.0, 1.0, 10.0));
+            for y in [-0.5, 2.5] {
+                ctx.world.spawn((d3::Transform::at(vec3(0.0, y, 0.0)), slab));
+            }
+            let hero = d3::Character::new(1.8, 0.3);
+            ctx.world
+                .spawn((d3::Transform::at(vec3(20.0, 0.0, 0.0)), hero.collider()));
+            ctx.world.spawn((d3::Transform::at(vec3(30.0, 0.0, 0.0)), hero));
+            let ball = d3::Collider::capsule(0.2, 0.5);
+            ctx.world.spawn((d3::Transform::at(vec3(40.0, 0.0, 0.0)), ball));
+            let wall = d2::Collider::rect(vec2(100.0, 10.0));
+            ctx.world.spawn((d2::Transform::at(vec2(0.0, 105.0)), wall));
+        });
 }

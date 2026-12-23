@@ -458,7 +458,7 @@ pub fn fit(value: &mut Value, size: [f32; 3], model: Option<&str>) {
         map.insert("radius".into(), num(radius));
     }
     if zero(map.get("height")) {
-        map.insert("height".into(), num((h - 2.0 * radius).max(0.0)));
+        map.insert("height".into(), num(h));
     }
     for (key, sizes) in [("size", [w, h, d]), ("scale", [1.0; 3])] {
         let long = map.get(key).and_then(Value::as_array).map(Vec::len);
@@ -516,7 +516,7 @@ mod tests {
         env.size = [40.0, 100.0, 0.0];
         let number = json!({ "type": "number" });
         let capsule = json!({ "type": "object", "properties": { "height": number, "radius": number } });
-        assert_eq!(start(&capsule, &env), json!({ "height": 60.0, "radius": 20.0 }));
+        assert_eq!(start(&capsule, &env), json!({ "height": 100.0, "radius": 20.0 }));
         let two = json!({ "type": "array", "items": number, "minItems": 2, "maxItems": 2 });
         let rect =
             json!({ "type": "object", "properties": { "Rect": { "type": "object", "properties": { "size": two } } } });

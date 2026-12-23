@@ -163,7 +163,7 @@ fn any_non_zero_direction_is_normalized() {
                 p.cast_ray(Vec2::ZERO, vec2(1e-3, 0.0), 1000.0, NO_FILTER),
                 p.cast_circle(Vec2::ZERO, 5.0, vec2(40.0, 0.0), 1000.0, NO_FILTER),
                 p.cast_box(Vec2::ZERO, vec2(10.0, 10.0), 0.0, vec2(40.0, 0.0), 1000.0, NO_FILTER),
-                p.cast_capsule(Vec2::ZERO, 0.0, 5.0, vec2(40.0, 0.0), 1000.0, NO_FILTER),
+                p.cast_capsule(Vec2::ZERO, 10.0, 5.0, vec2(40.0, 0.0), 1000.0, NO_FILTER),
             ]
             .map(|h| h.expect("hits").distance)
         },
@@ -183,7 +183,7 @@ fn a_zero_or_non_finite_direction_finds_nothing() {
                 all.push(p.cast_ray(Vec2::ZERO, dir, 1000.0, NO_FILTER).is_some());
                 all.push(p.cast_circle(Vec2::ZERO, 5.0, dir, 1000.0, NO_FILTER).is_some());
                 all.push(p.cast_box(Vec2::ZERO, Vec2::ONE, 0.0, dir, 1000.0, NO_FILTER).is_some());
-                all.push(p.cast_capsule(Vec2::ZERO, 4.0, 2.0, dir, 1000.0, NO_FILTER).is_some());
+                all.push(p.cast_capsule(Vec2::ZERO, 8.0, 2.0, dir, 1000.0, NO_FILTER).is_some());
                 p.cast_ray_all(Vec2::ZERO, dir, 1000.0, NO_FILTER, &mut any);
                 all.push(!any.is_empty());
             }
@@ -287,7 +287,7 @@ fn a_shape_cast_starting_inside_hits_at_distance_zero_with_a_push_out_normal() {
             [
                 p.cast_circle(at, 10.0, Vec2::X, 100.0, NO_FILTER),
                 p.cast_box(at, vec2(20.0, 20.0), 0.0, Vec2::X, 100.0, NO_FILTER),
-                p.cast_capsule(at, 20.0, 10.0, Vec2::X, 100.0, NO_FILTER),
+                p.cast_capsule(at, 40.0, 10.0, Vec2::X, 100.0, NO_FILTER),
                 // Moving away from the wall still reports the overlap.
                 p.cast_circle(at, 10.0, Vec2::NEG_X, 100.0, NO_FILTER),
             ]
@@ -323,8 +323,8 @@ fn shape_casts_report_where_the_shape_first_touches() {
                     1000.0,
                     NO_FILTER,
                 ),
-                // Height 20 between the end centers, radius 5: 15 below the center.
-                p.cast_capsule(Vec2::ZERO, 20.0, 5.0, Vec2::Y, 1000.0, NO_FILTER),
+                // 30 tall: 15 below the center.
+                p.cast_capsule(Vec2::ZERO, 30.0, 5.0, Vec2::Y, 1000.0, NO_FILTER),
             ]
         },
     );
@@ -362,9 +362,9 @@ fn overlap_box_and_capsule_find_what_they_cover() {
                 NO_FILTER,
                 &mut turned,
             );
-            // An upright capsule 70 tall (60 + 2 × 5) reaches the lower post.
-            p.overlap_capsule(Vec2::ZERO, 60.0, 5.0, NO_FILTER, &mut capsule);
-            p.overlap_capsule(Vec2::ZERO, 20.0, 5.0, NO_FILTER, &mut short);
+            // An upright capsule 70 tall reaches the lower post.
+            p.overlap_capsule(Vec2::ZERO, 70.0, 5.0, NO_FILTER, &mut capsule);
+            p.overlap_capsule(Vec2::ZERO, 30.0, 5.0, NO_FILTER, &mut short);
             (plain, turned, capsule, short)
         },
     );
@@ -439,7 +439,7 @@ fn penetrations_report_depth_and_way_out_deepest_first() {
 
 #[test]
 fn moving_by_the_deepest_penetration_frees_the_shape() {
-    let shape = Collider::capsule(20.0, 6.0).shape;
+    let shape = Collider::capsule(32.0, 6.0).shape;
     let (_, (before, just_out, clear)) = ask(
         |w| w.spawn(wall(vec2(50.0, 0.0), vec2(100.0, 400.0))),
         move |p| {
@@ -473,7 +473,7 @@ fn penetrations_work_for_every_shape() {
                 Shape::Circle { radius: 10.0 },
                 Shape::Rect { size: vec2(20.0, 20.0) },
                 Shape::Capsule {
-                    height: 10.0,
+                    height: 30.0,
                     radius: 10.0,
                 },
                 polygon,
@@ -508,7 +508,7 @@ fn sensors_are_seen_only_with_sensors_on() {
                         .map(|h| h.entity),
                     p.cast_box(Vec2::ZERO, Vec2::ONE, 0.0, Vec2::X, 1000.0, filter)
                         .map(|h| h.entity),
-                    p.cast_capsule(Vec2::ZERO, 4.0, 2.0, Vec2::X, 1000.0, filter)
+                    p.cast_capsule(Vec2::ZERO, 8.0, 2.0, Vec2::X, 1000.0, filter)
                         .map(|h| h.entity),
                     p.closest_point(Vec2::ZERO, 1000.0, filter).map(|h| h.entity),
                 ];
@@ -520,7 +520,7 @@ fn sensors_are_seen_only_with_sensors_on() {
                 seen.push(out.first().copied());
                 p.overlap_box(vec2(100.0, 0.0), Vec2::ONE, 0.0, filter, &mut out);
                 seen.push(out.first().copied());
-                p.overlap_capsule(vec2(100.0, 0.0), 2.0, 1.0, filter, &mut out);
+                p.overlap_capsule(vec2(100.0, 0.0), 4.0, 1.0, filter, &mut out);
                 seen.push(out.first().copied());
                 p.penetrations(
                     Shape::Circle { radius: 2.0 },
@@ -670,7 +670,7 @@ fn exclude_looks_through_one_entity_in_every_query() {
                     .map(|h| h.entity),
                 p.cast_box(Vec2::ZERO, Vec2::ONE, 0.0, Vec2::X, 1000.0, filter)
                     .map(|h| h.entity),
-                p.cast_capsule(Vec2::ZERO, 2.0, 1.0, Vec2::X, 1000.0, filter)
+                p.cast_capsule(Vec2::ZERO, 4.0, 1.0, Vec2::X, 1000.0, filter)
                     .map(|h| h.entity),
                 p.closest_point(Vec2::ZERO, 1000.0, filter).map(|h| h.entity),
             ];
@@ -682,7 +682,7 @@ fn exclude_looks_through_one_entity_in_every_query() {
             seen.push((out.len() == 1).then(|| out[0]));
             p.overlap_box(vec2(102.0, 0.0), Vec2::ONE, 0.0, filter, &mut out);
             seen.push((out.len() == 1).then(|| out[0]));
-            p.overlap_capsule(vec2(102.0, 0.0), 2.0, 1.0, filter, &mut out);
+            p.overlap_capsule(vec2(102.0, 0.0), 4.0, 1.0, filter, &mut out);
             seen.push((out.len() == 1).then(|| out[0]));
             p.penetrations(
                 Shape::Circle { radius: 1.0 },
@@ -769,10 +769,10 @@ fn answers_2d(p: &Physics) -> Answers {
         "box cast nan turn",
         hit(p.cast_box(left, Vec2::ONE, f32::NAN, Vec2::X, 1000.0, f)),
     ));
-    a.push(("capsule cast", hit(p.cast_capsule(left, 20.0, 5.0, Vec2::X, 1000.0, f))));
+    a.push(("capsule cast", hit(p.cast_capsule(left, 30.0, 5.0, Vec2::X, 1000.0, f))));
     a.push((
         "capsule cast inside",
-        hit(p.cast_capsule(inside, 20.0, 10.0, Vec2::X, 100.0, f)),
+        hit(p.cast_capsule(inside, 40.0, 10.0, Vec2::X, 100.0, f)),
     ));
     for (name, at) in [
         ("overlap_point posts", vec2(200.0, 0.0)),
@@ -790,7 +790,7 @@ fn answers_2d(p: &Physics) -> Answers {
     a.push(("box overlap turned", ids(&out)));
     p.overlap_box(vec2(130.0, 0.0), vec2(140.0, 4.0), f32::NAN, f, &mut out);
     a.push(("box overlap nan turn", ids(&out)));
-    p.overlap_capsule(vec2(125.0, 0.0), 0.0, 70.0, f, &mut out);
+    p.overlap_capsule(vec2(125.0, 0.0), 140.0, 70.0, f, &mut out);
     a.push(("capsule overlap", ids(&out)));
     let near = |h: Option<ponko::d2::PointHit>| {
         h.map_or(vec![-1.0], |h| {
@@ -907,10 +907,10 @@ fn answers_3d(p: &ponko::d3::Physics) -> Answers {
         "box cast nan turn",
         hit(p.cast_box(left, Vec3::ONE, nan_turn, Vec3::X, 1000.0, f)),
     ));
-    a.push(("capsule cast", hit(p.cast_capsule(left, 20.0, 5.0, Vec3::X, 1000.0, f))));
+    a.push(("capsule cast", hit(p.cast_capsule(left, 30.0, 5.0, Vec3::X, 1000.0, f))));
     a.push((
         "capsule cast inside",
-        hit(p.cast_capsule(inside, 20.0, 10.0, Vec3::X, 100.0, f)),
+        hit(p.cast_capsule(inside, 40.0, 10.0, Vec3::X, 100.0, f)),
     ));
     for (name, at) in [
         ("overlap_point posts", vec3(200.0, 0.0, 0.0)),
@@ -929,7 +929,7 @@ fn answers_3d(p: &ponko::d3::Physics) -> Answers {
     a.push(("box overlap turned", ids(&out)));
     p.overlap_box(vec3(130.0, 0.0, 0.0), bar, nan_turn, f, &mut out);
     a.push(("box overlap nan turn", ids(&out)));
-    p.overlap_capsule(vec3(125.0, 0.0, 0.0), 0.0, 70.0, f, &mut out);
+    p.overlap_capsule(vec3(125.0, 0.0, 0.0), 140.0, 70.0, f, &mut out);
     a.push(("capsule overlap", ids(&out)));
     let near = |h: Option<PointHit3>| {
         h.map_or(vec![-1.0], |h| {
@@ -1085,7 +1085,7 @@ fn shape_casts_starting_inside_every_collider_hit_at_zero_in_both_directions() {
     for collider in [
         Collider::circle(10.0),
         Collider::rect(Vec2::splat(20.0)),
-        Collider::capsule(10.0, 10.0),
+        Collider::capsule(30.0, 10.0),
         polygon(),
     ] {
         let (entity, hits) = ask(
@@ -1097,7 +1097,7 @@ fn shape_casts_starting_inside_every_collider_hit_at_zero_in_both_directions() {
                         let origin = vec2(-9.0, 0.0);
                         hits.push(p.cast_circle(origin, 2.0, direction, range, NO_FILTER));
                         hits.push(p.cast_box(origin, Vec2::splat(4.0), 0.2, direction, range, NO_FILTER));
-                        hits.push(p.cast_capsule(origin, 4.0, 2.0, direction, range, NO_FILTER));
+                        hits.push(p.cast_capsule(origin, 8.0, 2.0, direction, range, NO_FILTER));
                     }
                 }
                 hits
@@ -1131,7 +1131,7 @@ fn nonfinite_directions_and_rotations_find_nothing_and_clear_outputs() {
                         .is_none()
                 );
                 assert!(
-                    p.cast_capsule(Vec2::ZERO, 2.0, 1.0, direction, 100.0, NO_FILTER)
+                    p.cast_capsule(Vec2::ZERO, 4.0, 1.0, direction, 100.0, NO_FILTER)
                         .is_none()
                 );
             }
@@ -1169,7 +1169,7 @@ fn queries_with_reused_buffers_dont_allocate() {
                 let collider = match i % 4 {
                     0 => Collider::circle(10.0),
                     1 => Collider::rect(Vec2::splat(20.0)),
-                    2 => Collider::capsule(10.0, 10.0),
+                    2 => Collider::capsule(30.0, 10.0),
                     _ => polygon(),
                 };
                 w.spawn((Transform::at(vec2(30.0 * i as f32, 0.0)), RigidBody::fixed(), collider));
@@ -1184,12 +1184,12 @@ fn queries_with_reused_buffers_dont_allocate() {
                 let _ = p.cast_ray(vec2(-50.0, 0.0), Vec2::X, 10_000.0, NO_FILTER);
                 let _ = p.cast_circle(vec2(-50.0, 0.0), 5.0, Vec2::X, 10_000.0, NO_FILTER);
                 let _ = p.cast_box(vec2(-50.0, 0.0), Vec2::ONE, 0.3, Vec2::X, 10_000.0, NO_FILTER);
-                let _ = p.cast_capsule(vec2(-50.0, 0.0), 4.0, 2.0, Vec2::X, 10_000.0, NO_FILTER);
+                let _ = p.cast_capsule(vec2(-50.0, 0.0), 8.0, 2.0, Vec2::X, 10_000.0, NO_FILTER);
                 let _ = p.closest_point(vec2(15.0, 30.0), 100.0, NO_FILTER);
                 p.overlap_point(vec2(30.0, 0.0), NO_FILTER, &mut out);
                 p.overlap_circle(vec2(300.0, 0.0), 100.0, NO_FILTER, &mut out);
                 p.overlap_box(vec2(300.0, 0.0), vec2(200.0, 20.0), 0.2, NO_FILTER, &mut out);
-                p.overlap_capsule(vec2(300.0, 0.0), 20.0, 10.0, NO_FILTER, &mut out);
+                p.overlap_capsule(vec2(300.0, 0.0), 40.0, 10.0, NO_FILTER, &mut out);
                 p.penetrations(
                     Shape::Rect { size: vec2(100.0, 8.0) },
                     vec2(300.0, 0.0),
@@ -1197,7 +1197,7 @@ fn queries_with_reused_buffers_dont_allocate() {
                     NO_FILTER,
                     &mut pushes,
                 );
-                for shape in [Collider::circle(8.0).shape, Collider::capsule(10.0, 8.0).shape] {
+                for shape in [Collider::circle(8.0).shape, Collider::capsule(26.0, 8.0).shape] {
                     p.penetrations(shape, vec2(328.0, 0.0), 0.2, NO_FILTER, &mut pushes);
                     assert!(!pushes.is_empty());
                 }

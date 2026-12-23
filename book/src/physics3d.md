@@ -93,7 +93,7 @@ is what you see:
 | `d3::RigidBody::kinematic()` | `ponko::kinematic_body3d()` | moved only by you; pushes, isn't pushed |
 | `d3::Collider::sphere(r)` | `ponko::sphere_collider(r)` | |
 | `d3::Collider::cuboid(size)` | `ponko::box_collider(size)` | full width, height, depth |
-| `d3::Collider::capsule(h, r)` | `ponko::capsule_collider3d(h, r)` | upright; `h` between the centers of its ends |
+| `d3::Collider::capsule(h, r)` | `ponko::capsule_collider3d(h, r)` | upright; `h` tall from end to end |
 | `d3::Collider::mesh(m)` | `ponko::mesh_collider(m)` | a heightfield, convex hull or triangle mesh |
 | `d3::Collider::scaled_mesh(m, scale)` | `ponko::scaled_mesh_collider(m, scale)` | that mesh scaled where it is used; a negative component mirrors it |
 | `.density(d)`, `.friction(f)`, `.restitution(r)` | fields of the same name | kg/m³ (default 1000), 0 ice..1 rubber, bounciness |
@@ -316,13 +316,40 @@ and read `grounded`; the step adds gravity while it's in the air:
 
 | Field | Default | |
 |---|---|---|
-| `height`, `radius` | 1.8, 0.3 | feet to head; the capsule's width |
+| `height`, `radius` | 1.8, 0.3 | feet to head; half as wide as it is |
 | `max_slope` | 45° | steeper ground is a wall |
 | `step_height` | 0.35 m | 0: no stepping |
 | `snap_distance` | 0.3 m | how far down it follows the ground |
 | `push_mass` | 80 kg | 0: doesn't push |
 | `gravity_scale` | 1 | 0: floats |
 | `layer` | `"default"` | what it is: [its layer](physics.md#collision-layers) decides what it walks on and bumps into |
+
+To **crouch**, make `height` smaller. Before the character stands up again,
+ask whether there is room: `fits` says so for its feet at a place, looking
+through the character itself.
+
+```rust
+# use ponko::prelude::*;
+use ponko::d3::{Character, Transform};
+
+fn crouch(ctx: &mut Ctx) {
+    let down = ctx.input.key_down(Key::KeyC);
+    let Ctx { world, physics3d, .. } = ctx;
+    world.query::<(Entity, &Transform, &mut Character)>().for_each(|(e, t, hero)| {
+        let height = if down { 1.0 } else { 1.8 };
+        let next = Character { height, ..*hero };
+        if height <= hero.height || next.fits(physics3d, e, t.position) {
+            *hero = next;
+        }
+    });
+}
+```
+
+`fits` answers for a teleport and for a place to spawn at as well (`None`
+instead of the entity). `hero.collider()` is the collider that covers what the
+character does, for a dead body or a hit test. Both are Rust-only; in C++ ask
+`ctx.overlap_capsule3d` with the character's `height` and `radius` around the
+middle of it.
 
 For client prediction in a networked game, `ctx.physics3d.move_character(entity,
 &mut character, feet, dt)` (Rust-only) runs one tick of that walk from any
@@ -579,7 +606,7 @@ is the nearest wall":
 ```rust
 # use ponko::prelude::*;
 fn unstick(ctx: &mut Ctx, me: Entity) {
-    let shape = ponko::d3::Collider::capsule(1.2, 0.3).shape;
+    let shape = ponko::d3::Collider::capsule(1.8, 0.3).shape;
     let Some(at) = ctx.world.get::<d3::Transform>(me).map(|t| t.position) else {
         return;
     };
