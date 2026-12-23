@@ -380,10 +380,10 @@ fn pause_menu(ctx: &mut Ctx) {
     let tick = ctx.time.sim_tick();
     *ctx.world.resource_mut::<u64>() += 1;
     if tick == 10 {
-        ctx.physics.set_paused(true);
+        ctx.physics.pause();
     }
     if tick == 30 {
-        ctx.physics.set_paused(false);
+        ctx.physics.resume();
     }
 }
 
@@ -443,7 +443,9 @@ fn no_collision_events_arrive_while_physics_is_paused() {
             })
             .run_headless_with(30, |ctx| {
                 ctx.world.insert_resource(0_u32);
-                ctx.physics.set_paused(paused);
+                if paused {
+                    ctx.physics.pause();
+                }
                 entity = Some(ctx.world.spawn(ball(vec2(0.0, 185.0))));
                 ctx.world.spawn(ground(vec2(0.0, 200.0)));
             });

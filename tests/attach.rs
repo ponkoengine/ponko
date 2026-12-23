@@ -43,10 +43,10 @@ fn offsets_turn_and_mirror_with_their_entity_but_scale_stays_own() {
     let mut ids = None;
     let world = game().run_headless_with(1, |ctx| {
         let turned = Transform2D::at(vec2(0.0, 0.0)).rotated(std::f32::consts::PI);
-        let flipped = Transform2D::at(vec2(50.0, 0.0)).scaled(vec2(-1.0, 1.0));
+        let flipped = Transform2D::at(vec2(50.0, 0.0)).stretched(vec2(-1.0, 1.0));
         let a = ctx.world.spawn((turned,));
         let b = ctx.world.spawn((flipped,));
-        let small = Transform2D::default().scaled(Vec2::splat(0.5));
+        let small = Transform2D::default().scaled(0.5);
         let on_a = ctx.world.spawn((
             small,
             ponko::attach::Attached::to(a).offset(vec2(4.0, 0.0)).rotated(0.25),

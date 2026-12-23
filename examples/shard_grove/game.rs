@@ -640,7 +640,11 @@ pub fn rules(ctx: &mut Ctx) {
     // goes on), and the crawlers are not stepped (see [`step_crawlers`]).
     // Rules run after the step, so this holds from the next tick on.
     let playing = *ctx.world.resource::<Screen>() == Screen::Playing;
-    ctx.physics3d.set_paused(!playing);
+    if playing {
+        ctx.physics3d.resume();
+    } else {
+        ctx.physics3d.pause();
+    }
     // Under the pause menu the pulse doesn't recharge either.
     let paused = matches!(
         ctx.world.resource::<Screen>(),
