@@ -1255,6 +1255,21 @@ pub(crate) fn read(path: &Path) -> std::io::Result<Vec<u8>> {
     std::fs::read(path)
 }
 
+/// Where asset `name` is on the disk, or would be if it were there; `None`
+/// for one in a pack.
+pub(crate) fn place_of(sources: &SharedSources, name: &str) -> Option<PathBuf> {
+    match sources.locate(name) {
+        Some(Origin::File(file)) => Some(file),
+        Some(_) => None,
+        #[cfg(target_arch = "wasm32")]
+        None => None,
+        #[cfg(not(target_arch = "wasm32"))]
+        None if Path::new(name).is_absolute() => Some(name.into()),
+        #[cfg(not(target_arch = "wasm32"))]
+        None => write_path(&asset_roots(), name).ok(),
+    }
+}
+
 /// Where [`write`] puts `name` given asset folders `roots`: over the first
 /// existing file, else into the first folder that exists (or the first one).
 #[cfg(not(target_arch = "wasm32"))]
@@ -1494,10 +1509,6 @@ pub(crate) fn remove_web_file(name: &str) {
 }
 
 #[cfg(target_arch = "wasm32")]
-#[cfg_attr(
-    not(feature = "editor"),
-    expect(dead_code, reason = "only the editor asks for paths in a browser")
-)]
 pub(crate) fn resolve(name: &str) -> Result<PathBuf, String> {
     find_file(name).map_err(|wrong| missing_message(name, wrong.as_deref(), &[]))
 }

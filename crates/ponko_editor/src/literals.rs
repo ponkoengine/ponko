@@ -13,6 +13,8 @@ pub enum Lang {
     Xml,
     /// Rust and WGSL, with comments and raw texts.
     Code,
+    /// The atlas of a skeleton: no quotes, a name has a line of its own.
+    Lines,
 }
 
 impl Lang {
@@ -23,15 +25,16 @@ impl Lang {
             "json" | "gltf" | "tmj" | "tsj" | "ldtk" | "toml" => Self::Json,
             "tmx" | "tsx" | "xml" => Self::Xml,
             "rs" | "wgsl" => Self::Code,
+            "atlas" => Self::Lines,
             _ => return None,
         })
     }
 
     /// `text` as it stands between quotes.
-    #[cfg_attr(not(test), expect(dead_code, reason = "renaming files needs it"))]
     pub fn quoted(self, text: &str) -> String {
         match self {
             Self::Xml => text.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;"),
+            Self::Lines => text.to_string(),
             Self::Json | Self::Code => text.replace('\\', "\\\\").replace('"', "\\\""),
         }
     }
@@ -51,6 +54,9 @@ const LONGEST: usize = 400;
 
 /// The quoted texts of a file that are short enough to be names.
 pub fn literals(bytes: &[u8], lang: Lang) -> Vec<Literal> {
+    if lang == Lang::Lines {
+        return lines(bytes);
+    }
     let mut found = Vec::new();
     let mut line = 1;
     let mut i = 0;
@@ -119,6 +125,21 @@ pub fn literals(bytes: &[u8], lang: Lang) -> Vec<Literal> {
     found
 }
 
+/// The lines that aren't `key: value`.
+fn lines(bytes: &[u8]) -> Vec<Literal> {
+    let mut found = Vec::new();
+    let mut start = 0;
+    for (n, line) in bytes.split(|b| *b == b'\n').enumerate() {
+        let text = line.trim_ascii();
+        if !text.is_empty() && !text.contains(&b':') {
+            let at = start + (line.len() - line.trim_ascii_start().len());
+            push(&mut found, bytes, at..at + text.len(), n as u32 + 1, Lang::Lines);
+        }
+        start += line.len() + 1;
+    }
+    found
+}
+
 const fn is_word(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
 }
@@ -173,6 +194,9 @@ mod tests {
         assert_eq!(names, expected.map(|(n, l)| (n.to_string(), l)));
         let json = "{ \"texture\":\n \"sch\\u00f6n.png\" }";
         assert_eq!(found(json, Lang::Json)[1], ("schön.png".to_string(), 2));
+        let atlas = "\nhero.png\r\nsize: 64, 64\narm\n";
+        let first = &literals(atlas.as_bytes(), Lang::Lines)[0];
+        assert_eq!((&atlas[first.at.clone()], first.line), ("hero.png", 2));
         let xml = "<image source=\"a&amp;b.png\" width='3'/>";
         assert_eq!(found(xml, Lang::Xml)[0].0, "a&b.png");
         let one = &literals(xml.as_bytes(), Lang::Xml)[0];

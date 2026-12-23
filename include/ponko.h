@@ -2673,13 +2673,31 @@ typedef struct PonkoModBytes {
 typedef struct PonkoNavBakeSettings {
   float agent_radius;
   float agent_height;
-  float max_climb;
+  float step_height;
   float max_slope;
   float cell_size;
   float cell_height;
   uint32_t tile_size;
   bool carving;
 } PonkoNavBakeSettings;
+
+typedef struct PonkoCollisionGroups {
+  uint32_t memberships;
+  uint32_t filter;
+} PonkoCollisionGroups;
+
+typedef struct PonkoCharacter3D {
+  float height;
+  float radius;
+  float max_slope;
+  float step_height;
+  float snap_distance;
+  float push_mass;
+  float gravity_scale;
+  struct PonkoCollisionGroups groups;
+  struct PonkoVec3 velocity;
+  bool grounded;
+} PonkoCharacter3D;
 
 typedef struct PonkoNavCrowdStats {
   uint32_t struct_size;
@@ -2882,11 +2900,6 @@ typedef struct PonkoJoint3D {
   float swing_cone;
 } PonkoJoint3D;
 
-typedef struct PonkoCollisionGroups {
-  uint32_t memberships;
-  uint32_t filter;
-} PonkoCollisionGroups;
-
 typedef struct PonkoRigidBody3D {
   uint32_t kind;
   float gravity_scale;
@@ -2917,19 +2930,6 @@ typedef struct PonkoCollider3D {
   bool sensor;
   struct PonkoCollisionGroups groups;
 } PonkoCollider3D;
-
-typedef struct PonkoCharacter3D {
-  float height;
-  float radius;
-  float max_slope;
-  float step_height;
-  float snap_distance;
-  float push_mass;
-  float gravity_scale;
-  struct PonkoCollisionGroups groups;
-  struct PonkoVec3 velocity;
-  bool grounded;
-} PonkoCharacter3D;
 
 typedef struct PonkoTerrainCollider {
   struct PonkoCollisionMesh mesh;
@@ -7602,6 +7602,8 @@ enum PonkoStatus ponko_clip_set_morph_track(struct PonkoClip *clip,
 enum PonkoStatus ponko_ctx_write_animated_morphs(struct PonkoCtx *ctx);
 
 struct PonkoNavBakeSettings ponko_nav_bake_settings_default(void);
+
+struct PonkoNavBakeSettings ponko_nav_bake_settings_for_character(const struct PonkoCharacter3D *character);
 
 struct PonkoNavSources *ponko_nav_sources_new(void);
 

@@ -8,7 +8,7 @@ use glam::{UVec2, Vec2};
 use ponko_ecs::{Component, Entity};
 use serde_json::Value;
 
-use super::{LdtkLevel, LdtkWorld, TileMap};
+use super::{AnimatedTile, LdtkLevel, LdtkWorld, TileAnimation, TileMap};
 use crate::assets::{Assets, Origin};
 use crate::camera::Rect;
 use crate::color::Color;
@@ -111,9 +111,23 @@ pub struct Tileset {
     /// Whether a tile drawn at another size than its own keeps its
     /// proportions (Tiled's fill mode "preserve aspect").
     pub keeps_aspect: bool,
+    /// The point of an object showing one of its tiles that is at the
+    /// object's place in Tiled: `(0, 1)`, the bottom-left corner, unless the
+    /// tileset has another object alignment. It is already part of
+    /// [`LevelObject::position`].
+    pub object_pivot: Vec2,
     /// What the editor says about single tiles (only tiles it says
     /// something about), by tile id.
     pub tiles: BTreeMap<u32, TileInfo>,
+}
+
+impl TileInfo {
+    /// Its animation, as the tile `id` of a [`TileMap`].
+    fn animation(&self, id: u32) -> Option<TileAnimation> {
+        let tile = u16::try_from(id).ok().filter(|&t| t != TileMap::EMPTY)?;
+        let frames: Vec<(u16, f32)> = self.animation.iter().map(|&(f, d)| (f as u16, d)).collect();
+        (!frames.is_empty()).then_some(TileAnimation { tile, frames })
+    }
 }
 
 impl Tileset {
@@ -227,7 +241,8 @@ pub struct LevelObject {
     pub id: u64,
     /// Its name (Tiled); LDtk entities have none.
     pub name: String,
-    /// Its class or type (Tiled), or its entity identifier (LDtk).
+    /// Its class or type (Tiled), or its entity identifier (LDtk). A Tiled
+    /// object without one that shows a tile has the tile's class.
     pub class: String,
     /// The name of its layer.
     pub layer: String,
@@ -246,6 +261,8 @@ pub struct LevelObject {
     /// Shown in the editor.
     pub visible: bool,
     /// Custom properties (LDtk fields), plus `"iid"` and `"tags"` for LDtk.
+    /// A Tiled object that shows a tile also has the tile's properties, where
+    /// it doesn't set them itself.
     pub properties: Properties,
 }
 
@@ -1331,11 +1348,7 @@ impl Ctx {
                                 map.parallax_origin = parallax_origin;
                                 map.color = color;
                                 for (&id, tile) in &set.tiles {
-                                    if !tile.animation.is_empty() && id < u32::from(TileMap::EMPTY) {
-                                        let frames: Vec<(u16, f32)> =
-                                            tile.animation.iter().map(|&(f, d)| (f as u16, d)).collect();
-                                        map.animate(id as u16, &frames);
-                                    }
+                                    map.animations.extend(tile.animation(id));
                                 }
                                 maps.push((t.tileset, map));
                                 maps.len() - 1
@@ -1446,13 +1459,22 @@ impl Ctx {
         };
         let mut transform = transform;
         let mut sprite = None;
+        let (mut animated, mut sheet_of_tile) = (None, None);
         if let Some((set, id, flip)) = obj.tile
             && obj.visible
             && usize::from(set) < level.tilesets.len()
         {
             let s = sheet(self, set)?;
             sprite = Some(s.sprite(id).with_z(z).with_color(color));
+            let set = &level.tilesets[usize::from(set)];
             let mut scale = obj.size / s.frame_size.max(Vec2::ONE);
+            if set.keeps_aspect {
+                scale = Vec2::splat(scale.min_element());
+            }
+            animated = set.tiles.get(&id).and_then(|tile| tile.animation(id));
+            if animated.is_some() {
+                sheet_of_tile = Some(s);
+            }
             if flip & TileMap::FLIP_X != 0 {
                 scale.x = -scale.x;
             }
@@ -1464,6 +1486,9 @@ impl Ctx {
         let e = self.world.spawn((transform, obj.clone(), NotSaved));
         if let Some(sprite) = sprite {
             self.world.insert(e, sprite);
+        }
+        if let (Some(animation), Some(sheet)) = (animated, sheet_of_tile) {
+            self.world.insert(e, AnimatedTile { sheet, animation });
         }
         Ok(Some(e))
     }
