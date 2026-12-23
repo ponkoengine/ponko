@@ -229,6 +229,56 @@ fn zooming_at_a_point_keeps_the_world_point_under_it() {
     });
 }
 
+#[test]
+fn the_camera_fits_a_field_into_the_window() {
+    let rect = |x, y, right, bottom| PonkoRect {
+        min: v2(x, y),
+        max: v2(right, bottom),
+    };
+    with_ctx(|ctx| unsafe {
+        let mut camera = PonkoCamera {
+            position: v2(0.0, 0.0),
+            zoom: 1.0,
+        };
+        let field = rect(0.0, 0.0, 100.0, 300.0);
+        assert_eq!(ponko_ctx_camera_fit(ctx, field, rect(0.0, 0.0, 800.0, 600.0)), PONKO_OK);
+        assert_eq!(ponko_ctx_camera(ctx, &mut camera), PONKO_OK);
+        assert_eq!(camera.zoom, 2.0);
+        let mut corner = v2(0.0, 0.0);
+        assert_eq!(ponko_ctx_world_to_screen(ctx, v2(0.0, 0.0), &mut corner), PONKO_OK);
+        assert_eq!(corner, v2(300.0, 0.0), "centered");
+        // A minimized window has no room, and keeps the camera.
+        assert_eq!(ponko_ctx_camera_fit(ctx, field, rect(0.0, 0.0, 0.0, 0.0)), PONKO_OK);
+        let nan = rect(0.0, 0.0, f32::NAN, 1.0);
+        assert_eq!(ponko_ctx_camera_fit(ctx, field, nan), PONKO_INVALID_ARGUMENT);
+        assert_eq!(ponko_ctx_camera(ctx, &mut camera), PONKO_OK);
+        assert_eq!(camera.zoom, 2.0);
+    });
+}
+
+#[test]
+fn smooth_motion_goes_on_and_off() {
+    unsafe {
+        let world = ponko_world_new();
+        let mut e = 0;
+        assert_eq!(ponko_spawn(world, null(), 0, &mut e), PONKO_OK);
+        let mut on = true;
+        for wanted in [false, true, true, false] {
+            assert_eq!(ponko_world_set_smooth_motion(world, e, wanted), PONKO_OK);
+            assert_eq!(ponko_world_is_smooth_motion(world, e, &mut on), PONKO_OK);
+            assert_eq!(on, wanted);
+        }
+        assert_eq!(
+            ponko_world_is_smooth_motion(world, e, null_mut()),
+            PONKO_INVALID_ARGUMENT
+        );
+        assert_eq!(ponko_despawn(world, e), PONKO_OK);
+        assert_eq!(ponko_world_set_smooth_motion(world, e, true), PONKO_NOT_FOUND);
+        assert_eq!(ponko_world_is_smooth_motion(world, e, &mut on), PONKO_NOT_FOUND);
+        ponko_world_free(world);
+    }
+}
+
 struct Visit {
     ctx: *mut PonkoCtx,
     sound: PonkoSound,

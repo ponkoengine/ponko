@@ -417,6 +417,9 @@ the phone needs no restart:
 The camera part is one call in a frame system, and a new project from
 `ponko new` has it too:
 
+<div class="lang-pair">
+<div>
+
 ```rust
 # use ponko::prelude::*;
 fn draw(ctx: &mut Ctx) {
@@ -426,6 +429,16 @@ fn draw(ctx: &mut Ctx) {
     ctx.gfx.draw_rect(field, Color::rgb(0.13, 0.14, 0.18));
 }
 ```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:camera_fit}}
+```
+
+</div>
+</div>
 
 For pixel art, `Game::pixel_art` fits by whole numbers instead. The text part
 is in `examples/common/fit2d.rs`, which both games share. Their tests
