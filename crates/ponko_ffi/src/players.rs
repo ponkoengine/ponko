@@ -30,6 +30,8 @@ pub struct PonkoNetPlayer {
     pub is_host: bool,
     /// Whether it is the player at this machine.
     pub is_me: bool,
+    /// Whether they are still loading the shared level.
+    pub loading: bool,
     /// What they are called: UTF-8, ends with a NUL, different for everyone.
     pub name: [c_char; PONKO_PLAYER_NAME_BYTES],
 }
@@ -41,6 +43,7 @@ impl Default for PonkoNetPlayer {
             ping_ms: 0,
             is_host: false,
             is_me: false,
+            loading: false,
             name: [0; PONKO_PLAYER_NAME_BYTES],
         }
     }
@@ -64,6 +67,7 @@ fn row(p: &NetPlayer) -> PonkoNetPlayer {
         ping_ms: p.ping_ms,
         is_host: p.is_host,
         is_me: p.is_me,
+        loading: p.loading,
         ..player(p.id, &p.name)
     }
 }
@@ -396,5 +400,41 @@ pub unsafe extern "C" fn ponko_ctx_net_spawn_players(
         })?;
         out(out_players, ptr)?;
         out(out_count, len)
+    })
+}
+
+/// Server: takes every player to the level at `path`, those who join later
+/// included (Rust `Ctx::load_shared_level`). In a game played alone it is
+/// `ponko_ctx_load_scene`.
+/// # Safety
+/// Live ctx; `path` NUL-terminated.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_load_shared_level(std::ptr::null_mut(), c"levels/two.json".as_ptr()) } as u32, 1);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_load_shared_level(ctx: *mut PonkoCtx, path: *const c_char) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let path = text(path)?;
+        ctx_access(ctx, |c| c.load_shared_level(path).map_err(invalid_owned))
+    })
+}
+
+/// While players load a shared level: the part of them that is ready, from 0
+/// to 1; -1 once it is played (Rust `ctx.net.level_loading`).
+/// `PonkoNetPlayer::loading` says who isn't there yet.
+/// # Safety
+/// Live ctx; writable output.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_net_level_loading(std::ptr::null_mut(), std::ptr::null_mut()) } as u32, 1);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_net_level_loading(ctx: *mut PonkoCtx, out_ready: *mut f32) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        out(
+            out_ready,
+            ctx_access(ctx, |c| Ok(c.net.level_loading().unwrap_or(-1.0)))?,
+        )
     })
 }

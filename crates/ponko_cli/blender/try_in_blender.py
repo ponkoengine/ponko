@@ -206,6 +206,28 @@ def run(folder):
     assert corners("Ground") == (plain_ground[0], True) and corners("Rope") != arrays[1]
     assert [p[1] for p in export.last.problems] == ["Ground", "Rope"], export.last.problems
 
+    # Each object's action is a clip of its own, which starts at 0 whatever
+    # frame it starts on in Blender; ponko:play starts as its name.
+    ground.modifiers.clear()
+    for obj, action in ((typo, "turn"), (rope, "sway")):
+        for frame, z in ((1, 0), (25, 1)):
+            obj.rotation_euler.z = z
+            obj.keyframe_insert("rotation_euler", frame=frame)
+        obj.animation_data.action.name = action
+        bpy.context.view_layer.objects.active = obj
+        bpy.ops.ponko.add_property(key="ponko:play")
+        assert obj["ponko:play"] == action, obj["ponko:play"]
+    bpy.ops.wm.save_mainfile()
+    assert export.last.problems == [], export.last.problems
+    found, gltf = nodes(level)
+    clips = {a["name"]: a for a in gltf["animations"]}
+    assert set(clips) == {"turn", "sway"}, sorted(clips)
+    for name, node in (("turn", "Crate"), ("sway", "Rope")):
+        moved = {gltf["nodes"][c["target"]["node"]]["name"] for c in clips[name]["channels"]}
+        times = [gltf["accessors"][s["input"]] for s in clips[name]["samplers"]]
+        assert moved == {node} and found[node]["extras"]["ponko:play"] == name, (name, moved)
+        assert all(t["min"] == [0] for t in times) and max(t["max"][0] for t in times) == 1, times
+
     # Choosing a target keeps it in the file, and exports there.
     bpy.ops.ponko.choose_target(target="assets/maps/yard")
     assert (game / "assets" / "maps" / "yard.glb").is_file()

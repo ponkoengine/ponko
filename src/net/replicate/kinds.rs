@@ -53,6 +53,16 @@ impl Kind {
     pub(crate) fn words(&self) -> usize {
         self.specs.len()
     }
+
+    /// Whether it may say where an entity is: a transform, or something
+    /// declared at run time.
+    pub(crate) fn places(&self) -> bool {
+        #[cfg(feature = "3d")]
+        if self.type_id == Some(TypeId::of::<crate::d3::Transform>()) {
+            return true;
+        }
+        self.type_id.is_none_or(|t| t == TypeId::of::<crate::d2::Transform>())
+    }
 }
 
 /// A Rust component.
@@ -384,4 +394,17 @@ pub(crate) fn interpolated_kind<T: Replicate + Component + Interpolate>(config: 
         access: Box::new(Interpolated::<T>::new(config)),
         ..typed_kind::<T>()
     }
+}
+/// Reads every declared component of `e` into `out`: which it has, as a mask.
+pub(crate) fn read_all(kinds: &[Kind], world: &World, e: Entity, out: &mut [u32]) -> u64 {
+    let mut present = 0;
+    for (k, kind) in kinds.iter().enumerate() {
+        let out = &mut out[kind.offset..kind.offset + kind.words()];
+        if kind.access.read(world, e, out) {
+            present |= 1 << k;
+        } else {
+            out.fill(0);
+        }
+    }
+    present
 }

@@ -20,6 +20,7 @@ SETTINGS = {
     "export_yup": True,
     "export_apply": True,  # modifiers
     "export_animations": True,
+    "export_anim_slide_to_zero": True,  # or clips start with a still frame
     "export_skins": True,
     "export_morph": True,
     "export_influence_nb": 4,

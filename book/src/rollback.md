@@ -183,9 +183,16 @@ The session's settings, packets, stalls and stats are `Rollback`'s
   are forgotten (send input through the session instead).
 - **Sounds** started while a tick runs again are dropped: they were heard
   the first time. `ctx.net.is_resimulating()` tells your own one-shot
-  output (particle bursts, rumble, log lines) to skip too. A wrong
+  output (rumble, log lines) to skip too. A wrong
   prediction's sound has been heard; a tick that runs again doesn't add
   the corrected one.
+- **Animations and particles:** frames play sprite animations, 2D
+  skeletons, 3D animators, particle emitters and trails, and no frame runs
+  again. After each tick that does, the engine plays them for as long as the
+  frames between it and the next tick took, so they go on where they were.
+  Start them and burst particles in a simulation system as in any other game,
+  also in a tick that runs again: an attack that was predicted right doesn't
+  start over.
 - **The clock:** the sim tick goes back with the state, so `ctx.random()`,
   `sim_time()` and `every(n)` systems repeat exactly. Timers and cooldowns
   are components or resources, so they are restored with them.

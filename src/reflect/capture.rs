@@ -125,7 +125,8 @@ impl WorldCapture {
     pub fn capture(&mut self, world: &World) {
         crate::profile_scope!("reflect/capture");
         self.whole = None;
-        // The reflected components and the `NotSaved` mark are copied.
+        // The reflected components are copied, and what saving and hashing
+        // read besides.
         self.keep.clear();
         self.keep.resize(world.components().len(), false);
         if let Some(reg) = registry(world) {
@@ -135,7 +136,12 @@ impl WorldCapture {
                 }
             }
         }
-        if let Some(id) = world.component_id::<NotSaved>() {
+        // The hash of a sprite reads what plays on it.
+        let read = [
+            world.component_id::<NotSaved>(),
+            world.component_id::<crate::aseprite::AsepriteAnimation>(),
+        ];
+        for id in read.into_iter().flatten() {
             self.keep[id.index()] = true;
         }
         let keep = &self.keep;

@@ -1896,6 +1896,14 @@ static ponko::entity courtyard(ponko::ctx& ctx) {
 }
 // ANCHOR_END: courtyard
 
+// ANCHOR: courtyard_door
+/// Slides the courtyard's door open or shut, from wherever it is.
+static void move_door(ponko::ctx& ctx, ponko::entity level, bool open) {
+    if (const auto door = ponko::gltf_node(ctx, level, "Gate/Door"))
+        ponko::gltf_play(ctx, *door, "open", open ? ponko::gltf_how::once : ponko::gltf_how::once_backwards);
+}
+// ANCHOR_END: courtyard_door
+
 // ANCHOR: courtyard_read
 /// Reads the courtyard without spawning it: its nodes and spawn points as
 /// JSON, and the schema of the properties this game reads.
@@ -1912,6 +1920,8 @@ static void the_courtyard_spawns() {
         read_courtyard(ctx);
         const ponko::entity root = courtyard(ctx);
         if (!ponko::gltf_node(ctx, root, "Gate/Door") || ponko::gltf_node(ctx, root, "Nowhere")) std::abort();
+        move_door(ctx, root, true);
+        if (!ponko::gltf_clip(ctx, *ponko::gltf_node(ctx, root, "Gate/Door"))->playing) std::abort();
         if (!ponko::despawn_gltf(ctx, root) || ponko::despawn_gltf(ctx, root)) std::abort();
     });
 }
@@ -3473,6 +3483,17 @@ static void loops_and_crossfades(ponko::ctx& ctx, ponko::sound theme, ponko::sou
 }
 // ANCHOR_END: audio_loops
 
+// ANCHOR: audio_pan_seek
+static void pan_and_seek(ponko::ctx& ctx, ponko::sound story) {
+    // Go on where the player stopped, a little to the left.
+    auto telling = ctx.play_sound_from(story, 12.5f, -0.5f);
+    ctx.set_sound_pan(telling, 0.5f, 3.0f); // walks across the stage
+    if (auto at = ctx.sound_position(telling)) {
+        ctx.seek_sound(telling, *at + 10.0f); // skip ten seconds
+    }
+}
+// ANCHOR_END: audio_pan_seek
+
 // ANCHOR: audio_dialogue
 struct dialogue {
     std::vector<ponko::sound> lines; // still to say
@@ -3486,6 +3507,19 @@ static void next_line(ponko::ctx& ctx, dialogue& talk) {
         }
 }
 // ANCHOR_END: audio_dialogue
+
+// ANCHOR: audio_blend
+struct car {
+    ponko::entity id;
+    bool inside_view = false;
+    float inside = 0; // 0 outside, 1 inside
+};
+static void engine_sound(ponko::ctx& ctx, car& car) {
+    const float to = car.inside_view ? 1.0f : 0.0f;
+    car.inside += (to - car.inside) * std::min(ctx.dt() * 4.0f, 1.0f); // about half a second
+    ctx.set_audio_source3d_spatial_blend(car.id, 1.0f - car.inside);
+}
+// ANCHOR_END: audio_blend
 
 // ANCHOR: audio_music
 static void adaptive_music(ponko::ctx& ctx, ponko::sound pads, ponko::sound drums, ponko::sound sting) {
@@ -5402,6 +5436,28 @@ static void replication_runs() {
     if (!*id) { std::fprintf(stderr, "replication guide: no net id\n"); std::abort(); }
 }
 
+// ANCHOR: replication_prefab
+// In setup on every side, after ctx.replication(...):
+static void declare_prefabs(ponko::ctx& ctx) {
+    ctx.replication_prefab("prefabs/crab.json");
+}
+// On the server:
+static void spawn_players(ponko::ctx& ctx) {
+    for (const ponko::net_player& player : ctx.net_spawn_players()) {
+        PonkoReplicated how = ponko_replicated_default();
+        how.has_owner = true;
+        how.owner = player.id;
+        ctx.spawn_replicated("prefabs/crab.json", ponko::vec2{0, 0}, how);
+    }
+}
+// ANCHOR_END: replication_prefab
+static void replicated_prefabs() {
+    ponko::game game("Prefabs", 1, 1);
+    game.setup([](ponko::ctx& ctx) { declare_replication(ctx); declare_prefabs(ctx); });
+    game.sim_system(spawn_players);
+    game.run_headless(3);
+}
+
 // ANCHOR: replication_inputs
 struct Stick { float dx = 0, dy = 0; };   // the input: every control in one struct
 struct Pacer { float x = 0, y = 0; };    // a component the input moves
@@ -5674,6 +5730,7 @@ int main() {
     camera_rigs_guide();
     builder_setup_runs_headless();
     replication_runs();
+    replicated_prefabs();
     replication_inputs_run();
     bad_network_runs();
     baked_runs();
@@ -5739,6 +5796,13 @@ int main() {
     if (!replication_snippets()) { std::fprintf(stderr, "replication snippets failed\n"); std::abort(); }
     ponko::game("sound guide", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
         sound3d(ctx);
+        {
+            car driven{ctx.world().spawn(ponko::transform3d_at({3, 0, 0})), true};
+            const std::vector<float> quiet(100);
+            ctx.set_audio_source3d(driven.id, ctx.create_sound(1000, quiet.data(), quiet.size()));
+            engine_sound(ctx, driven);
+            if (driven.inside <= 0) std::abort();
+        }
         float silence[16] = {};
         buses_and_effects(ctx, ctx.create_sound(44100, silence, 16));
     });
@@ -5772,6 +5836,7 @@ int main() {
         auto b = ctx.create_sound(48000, tone.data(), tone.size());
         mix_in_a_test(ctx, a);
         loops_and_crossfades(ctx, a, b);
+        pan_and_seek(ctx, a);
         if (ctx.sound_loop(a).first != 2.0f || ctx.sound_loop(a).second) std::abort();
         adaptive_music(ctx, a, b, a);
         if (!ctx.music_beat() || ctx.music_layer_volume(1) != 1.0f) std::abort(); // beat 0 is on a bar line

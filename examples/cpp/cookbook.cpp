@@ -1710,7 +1710,9 @@ static void walk_and_follow(ponko::ctx& ctx, ponko::third_person_camera& rig) {
     const float dt = ctx.dt();
     const ponko::vec2 stick = ctx.action_axis2(ctx.world().resource<Move>().id); // y is down: W is -1
     ctx.world().each([&](ponko::entity me, const Hero&, ponko::transform3d& t) {
-        t.position += (rig.flat_forward() * -stick.y + rig.flat_right() * stick.x) * 5.0f * dt;
+        const ponko::vec3 wish = rig.walk_direction(stick);
+        t.position += wish * 5.0f * dt;
+        ponko::turn_towards(t, wish, 10 * dt); // the model's front, the shorter way round
         auto not_me = ponko::query_filter_ex_defaults();
         not_me.exclude = true;
         not_me.exclude_entity = me; // the camera looks through the hero's own collider
