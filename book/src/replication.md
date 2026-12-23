@@ -739,6 +739,13 @@ field is which and drops the event. Send the `Option` as it is instead. A client
 newest server tick it had seen when it sent the event: what it was looking
 at, for judging what it aimed at.
 
+**Every event arrives**, in the order it was sent, or the connection ends. An
+event may take up to 8 MiB once it is packed (`MAX_EVENT_BYTES`), enough for a
+whole map or everybody's inventory when a player joins; sending a larger one
+panics and says so. When a game sends more than the connection carries, the
+rest waits its turn on the sender. A player for whom more than 64 MiB wait is
+disconnected: they would never catch up.
+
 ### Raw events: bytes you encode
 
 An event type can also be declared by name, with plain bytes for events:
@@ -777,8 +784,8 @@ let game = Game::new("Ping", 800, 600)
 ```
 
 Raw events share the typed events' lane: reliable, ordered (one order
-with typed events), delivered at the start of a tick. One carries at most
-`MAX_RAW_EVENT_BYTES` (1 MiB less a 16-byte header). Both sides declare
+with typed events), delivered at the start of a tick, at most
+`MAX_EVENT_BYTES` each; a larger one is an error. Both sides declare
 it, in the same place among the events; a raw `"Chat"` never matches a
 typed `Chat`, and the server refuses a client whose declarations differ
 that way.

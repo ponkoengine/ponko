@@ -85,7 +85,8 @@ const TOTAL_UNREAD: Unread = Unread {
 const INTERNAL_RELIABLE: u8 = 3;
 const INTERNAL_UNRELIABLE: u8 = 4;
 /// Internal messages of one peer kept for the replication layer. Past it an
-/// unreliable one is dropped, and a reliable one ends the connection.
+/// unreliable one is dropped, and a reliable one waits in the lane, which
+/// ends the connection once it is full.
 const INTERNAL_UNREAD: Unread = Unread {
     count: EVENT_LIMIT,
     bytes: CHANNEL_MEMORY,
@@ -97,6 +98,10 @@ const INTERNAL_UNREAD: Unread = Unread {
 pub(crate) type Identity = [u8; 16];
 /// The identities a host remembers.
 const KNOWN: usize = 1024;
+/// Reliable messages of the replication layer that wait for one peer while its
+/// lane is full. A peer further behind than that is given up.
+const MAX_BACKLOG: usize = 64 * MAX_MESSAGE_BYTES;
+const TOO_FAR_BEHIND: &str = "too far behind: too much waits to be sent to this peer";
 const LEFT: &str = "disconnected locally";
 const TOO_MANY_UNREAD: &str = "too many unread messages from this peer";
 
@@ -307,6 +312,10 @@ struct Link {
     unread: Unread,
     /// This peer's messages in the endpoint's `internal`.
     internal: Unread,
+    /// Reliable internal messages that wait for room in the lane, in order,
+    /// and their bytes.
+    backlog: VecDeque<renet::Bytes>,
+    backlog_bytes: usize,
 }
 impl Link {
     fn new(addr: SocketAddr, client_nonce: u64, server_nonce: u64, now: Duration) -> Self {
@@ -360,6 +369,20 @@ impl Link {
             cookie: [0; COOKIE],
             unread: Unread::default(),
             internal: Unread::default(),
+            backlog: VecDeque::new(),
+            backlog_bytes: 0,
+        }
+    }
+    /// Moves what waits into the lane as far as there is room.
+    fn send_backlog(&mut self) {
+        while let Some(message) = self.backlog.front() {
+            if !self.renet.can_send_message(INTERNAL_RELIABLE, message.len()) {
+                return;
+            }
+            self.backlog_bytes -= message.len();
+            if let Some(message) = self.backlog.pop_front() {
+                self.renet.send_message(INTERNAL_RELIABLE, message);
+            }
         }
     }
     /// A hello's payload: the cookie, who asks, then zeros up to
@@ -1384,7 +1407,13 @@ impl NetMessages {
             return;
         }
         if link.connected {
-            if let Err(why) = self.take_messages(peer, link) {
+            link.send_backlog();
+            let taken = if link.backlog_bytes > MAX_BACKLOG {
+                Err(TOO_FAR_BEHIND)
+            } else {
+                self.take_messages(peer, link)
+            };
+            if let Err(why) = taken {
                 self.transmit(link, BYE, &[]);
                 link.renet.disconnect();
                 self.lost(peer, why.into());
@@ -1443,11 +1472,10 @@ impl NetMessages {
             }
         }
         for (channel, reliable) in [(INTERNAL_RELIABLE, true), (INTERNAL_UNRELIABLE, false)] {
-            while let Some(message) = link.renet.receive_message(channel) {
+            while !(reliable && link.internal.reached(INTERNAL_UNREAD))
+                && let Some(message) = link.renet.receive_message(channel)
+            {
                 if link.internal.reached(INTERNAL_UNREAD) {
-                    if reliable {
-                        return Err(TOO_MANY_UNREAD);
-                    }
                     continue;
                 }
                 link.internal.add(message.len());
@@ -1907,8 +1935,16 @@ impl NetMessages {
         self.links.iter().filter(|(_, l)| l.connected).map(|(&p, _)| p)
     }
 
-    /// Queues `bytes` on an internal lane (the replication layer's).
-    pub(crate) fn send_internal(&mut self, peer: PeerId, reliable: bool, bytes: &[u8]) -> Result<(), Error> {
+    /// Queues `bytes` on an internal lane (the replication layer's). A
+    /// reliable message waits when the lane is full; it arrives, or the
+    /// connection ends.
+    pub(crate) fn send_internal(
+        &mut self,
+        peer: PeerId,
+        reliable: bool,
+        bytes: impl Into<renet::Bytes>,
+    ) -> Result<(), Error> {
+        let bytes = bytes.into();
         if bytes.len() > MAX_MESSAGE_BYTES {
             return Err(invalid("message exceeds 1 MiB"));
         }
@@ -1917,15 +1953,16 @@ impl NetMessages {
             .get_mut(&peer)
             .filter(|l| l.connected)
             .ok_or_else(|| Error::new(ErrorKind::Network, "peer is not connected"))?;
-        let channel = if reliable {
-            INTERNAL_RELIABLE
-        } else {
-            INTERNAL_UNRELIABLE
-        };
-        if !link.renet.can_send_message(channel, bytes.len()) {
+        if reliable {
+            link.backlog_bytes += bytes.len();
+            link.backlog.push_back(bytes);
+            link.send_backlog();
+            return Ok(());
+        }
+        if !link.renet.can_send_message(INTERNAL_UNRELIABLE, bytes.len()) {
             return Err(Error::new(ErrorKind::Limit, "message lane is full"));
         }
-        link.renet.send_message(channel, bytes.to_vec());
+        link.renet.send_message(INTERNAL_UNRELIABLE, bytes);
         Ok(())
     }
 

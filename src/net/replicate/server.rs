@@ -185,6 +185,8 @@ pub(crate) struct Conn {
     forgotten: VecDeque<(u64, u64)>,
     tokens: f64,
     pub(crate) stats: PeerStats,
+    /// The pieces of a large event that came so far.
+    pub(crate) pieces: Vec<u8>,
     /// The resend counters (the rest of `ResendStats` is read from the
     /// state below).
     resends: ResendStats,
@@ -229,6 +231,7 @@ impl Conn {
             forgotten: VecDeque::new(),
             tokens: 0.0,
             stats: PeerStats::default(),
+            pieces: Vec::new(),
             resends: ResendStats::default(),
             viewer: None,
             seen_from: Vec::new(),
@@ -1178,7 +1181,7 @@ impl Server {
             writer.write_bool(false);
             let bytes = writer.finish();
             let sent = bytes.len();
-            if endpoint.send_internal(peer, false, bytes).is_err() {
+            if endpoint.send_internal(peer, false, bytes.to_vec()).is_err() {
                 record_unsent(&mut record, &mut conn.views);
                 conn.records.push_back(record);
                 break;

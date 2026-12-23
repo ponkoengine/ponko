@@ -739,7 +739,7 @@ impl Session {
             list.you = p.id;
             let mut bytes = vec![PLAYERS];
             if rmp_serde::encode::write(&mut bytes, &list).is_ok() {
-                let _ = m.send_internal(p.id, true, &bytes);
+                let _ = m.send_internal(p.id, true, bytes);
             }
         }
     }
@@ -749,7 +749,7 @@ impl Session {
         if link.is_some() && link != self.greeted {
             let mut bytes = vec![NAME];
             bytes.extend_from_slice(clean(&self.name).as_bytes());
-            if m.send_internal(PeerId::HOST, true, &bytes).is_ok() {
+            if m.send_internal(PeerId::HOST, true, bytes).is_ok() {
                 self.greeted = link;
             }
         }
