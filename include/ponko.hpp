@@ -8956,6 +8956,9 @@ public:
     /// In a lockstep session call it from a sim system or setup, which every
     /// peer runs; it throws from a frame system there.
     void load_scene(const char* path) { detail::check(ponko_ctx_load_scene(raw_, path)); }
+    /// Loads the level the project starts with (ponko::game::from_project): in a setup that puts more into it,
+    /// or later to begin again (Rust `Ctx::load_start_level`). Throws if there is no project or no "start" in it.
+    void load_start_level() { detail::check(ponko_ctx_load_start_level(raw_)); }
     /// load_scene that says what happens to the look (its light, sky, fog, weather and picture):
     /// look_change::fade(1.5f) goes over to that of the new level, look_change::keep() leaves it.
     void load_scene(const char* path, look_change look) { detail::check(ponko_ctx_load_scene_with(raw_, path, look.seconds)); }
@@ -13398,6 +13401,11 @@ class game {
         PonkoGame* g = raw_; raw_ = nullptr; return g;
     }
     game& check(PonkoStatus s) { if (!raw_) throw std::logic_error("game was already run"); detail::check(s); return *this; }
+    explicit game(const char* project) : raw_(nullptr) {
+        detail::check_abi_version();
+        raw_ = ponko_game_from_project(project);
+        if (!raw_) throw std::runtime_error(ponko_last_error());
+    }
 public:
     /// A game with a window `title` and size in pixels (ignored when headless), with the built-in systems
     /// (Rust `Game::new`). Throws ponko::error if the library's ABI version differs from this header's,
@@ -13407,6 +13415,11 @@ public:
         raw_ = ponko_game_new(title, width, height);
         if (!raw_) throw std::runtime_error(ponko_last_error());
     }
+    /// A game from its project file, `name` in assets/: title, window, physics, keys, languages and the first level
+    /// (Rust `Game::from_project`). What is set after this counts more than the file. The level is loaded after the
+    /// setups; one that spawns entities calls ctx.load_start_level() first. Throws like the constructor, and
+    /// std::runtime_error if there is no such file.
+    static game from_project(const char* name = "project.json") { return game(name); }
     ~game() { ponko_game_free(raw_); }
     /// Not copyable: run() and run_headless() use the game up.
     ///@{

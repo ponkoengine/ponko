@@ -1,5 +1,11 @@
 # The project file
 
+> **Maturity: [tested](maturity.md).** Game: Coin Dash and
+> Ember Hop take their title, window and package from it. Tests:
+> `tests/project_file.rs`. Platforms: Linux, macOS and
+> Windows, headless (the workspace tests in the list of checks). Graphics: none of its own.
+> Missing: a reference game with a first level, layers and languages in it.
+
 `assets/project.json` says what a game is: its title, its icon, how big the
 window is, how things fall and which level comes first. The game, the editor
 and `ponko package` all read it, so changing the title is one line in one place
@@ -78,8 +84,9 @@ settings page or a test. Tools read the same from `capabilities`.
 ## The first level
 
 It is loaded after the game's setups, so they can register and prepare what it
-needs. A setup that wants to change something in the level loads it itself, and
-the game doesn't do it twice:
+needs. A level replaces what was in the world, so a setup that spawns something,
+or changes something in the level, loads it first. The game doesn't do it twice,
+and stops with a message if a setup forgot:
 
 ```rust,no_run
 # extern crate ponko;
@@ -89,6 +96,7 @@ the game doesn't do it twice:
 fn setup(ctx: &mut Ctx) -> Result<(), ponko::error::Error> {
     ctx.load_start_level()?;
     ctx.world.query::<&mut Door>().for_each(|door| door.open = true);
+    ctx.world.spawn(Door { open: false });
     Ok(())
 }
 # fn main() { Game::from_project(ponko::project!("assets/coin_dash/project.json")).try_setup(setup).run(); }
@@ -113,9 +121,7 @@ The editor's Play starts in the level that is open there.
 ## C and C++
 
 ```cpp
-ponko::game::from_project()      // assets/project.json
-    .sim_system(walk)
-    .run();
+{{#include ../../examples/cpp/guide.cpp:project}}
 ```
 
 In C it is `ponko_game_from_project("project.json")`. The file is read when the

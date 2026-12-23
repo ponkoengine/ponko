@@ -282,6 +282,19 @@ static void scenes_and_prefabs() {
     });
 }
 
+static void project_file_test() {
+    // A project of the engine's repository. It names no first level.
+    ponko::game::from_project("coin_dash/project.json").run_headless(0, [&](ponko::ctx& ctx) {
+        CHECK(ctx.window_size().x == 800.0f);
+        bool threw = false;
+        try { ctx.load_start_level(); } catch (const ponko::error&) { threw = true; }
+        CHECK(threw);
+    });
+    bool threw = false;
+    try { auto none = ponko::game::from_project("no/project.json"); } catch (const std::runtime_error&) { threw = true; }
+    CHECK(threw);
+}
+
 // A mod pack as `ponko pack` writes it (version 1, files stored as they are).
 static std::vector<std::uint8_t> mod_pack(std::vector<std::pair<std::string, std::string>> files) {
     std::sort(files.begin(), files.end());
@@ -6523,6 +6536,7 @@ int main() {
     data_files();
     described_schemas_reach_capabilities();
     scenes_and_prefabs();
+    project_file_test();
     mods();
     code_mods();
     world_text();

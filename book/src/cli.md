@@ -89,7 +89,7 @@ Run in the game's folder: builds the game in release, collects its assets
 (cooked, in one `assets.pack`), licenses and notices, lays them out for the
 platform, archives them and starts the result once headless to check it
 runs. [Packaging any game](packaging.md#packaging-any-game-ponko-package)
-explains each step and the `[package.metadata.ponko]` table.
+explains each step and what the [project file](project.md) says about it.
 
 | Option | Does |
 |---|---|

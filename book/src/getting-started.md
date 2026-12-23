@@ -48,9 +48,10 @@ change on the same machine. If the build or the window fails, see
 
 Each project has:
 
-- `Cargo.toml` with the engine, a fast debug profile (below) and the
-  `[package.metadata.ponko]` table that tells `ponko package` what goes in the
-  game's download ([Packaging any game](packaging.md#packaging-any-game-ponko-package));
+- `Cargo.toml` with the engine and a fast debug profile (below);
+- `assets/project.json` with the title, the window, the gravity and the level it
+  starts with, which the game, the editor and `ponko package` read
+  ([The project file](project.md));
 - `src/lib.rs` with the rules as sim systems, `src/main.rs` that starts the
   game (`HEADLESS=1 cargo run` runs it without a window), and headless tests
   in `tests/` ([Headless runs and testing](headless.md));

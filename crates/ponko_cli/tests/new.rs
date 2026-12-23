@@ -74,6 +74,7 @@ fn every_template_generates_a_project_that_builds_against_this_engine() {
                 "Cargo.toml",
                 ".mcp.json",
                 "AGENTS.md",
+                "assets/project.json",
                 "assets/settings.json",
                 "src/lib.rs",
                 "src/main.rs",

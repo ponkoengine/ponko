@@ -13,6 +13,11 @@
 //!
 //! A game starts from it with [`Game::from_project`](crate::Game::from_project)
 //! and [`project!`](crate::project!); what code sets after that counts.
+//!
+//! **Maturity: tested**, from the guide chapter `project.md`. Game: Coin Dash and Ember Hop take
+//! their title, window and package from it. Tests: `tests/project_file.rs`. Platforms: Linux, macOS
+//! and Windows, headless (the workspace tests in the list of checks). Graphics: none of its own.
+//! Missing: a reference game with a first level, layers and languages in it.
 
 use glam::{UVec2, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
@@ -420,7 +425,7 @@ impl ProjectFile {
     }
 }
 
-/// `value` on one line, with spaces.
+/// `value` on one line, with spaces, and whole numbers as a person writes them.
 fn spaced(value: &Value) -> String {
     match value {
         Value::Array(list) => format!("[{}]", list.iter().map(spaced).collect::<Vec<_>>().join(", ")),
@@ -431,6 +436,10 @@ fn spaced(value: &Value) -> String {
                 .map(|(k, v)| format!("{}: {}", Value::from(k.as_str()), spaced(v)));
             format!("{{ {} }}", inner.collect::<Vec<_>>().join(", "))
         }
+        Value::Number(n) => match n.as_f64() {
+            Some(whole) if whole.fract() == 0.0 && whole.abs() < 1e15 => (whole as i64).to_string(),
+            _ => n.to_string(),
+        },
         value => value.to_string(),
     }
 }
@@ -690,7 +699,7 @@ mod tests {
   },
   "physics": {
     "apart": [["enemy", "enemy"]],
-    "gravity": [0.0, 980.0],
+    "gravity": [0, 980],
     "layers": ["player", "enemy", "wall"]
   },
   "languages": ["en", "de"],

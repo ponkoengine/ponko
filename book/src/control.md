@@ -361,6 +361,8 @@ supports, so a tool can check before sending a request that would fail:
 - `methods`: every method with `available` and, when it would be refused
   here (`screenshot` in a headless game), the same `reason` the refusal
   gives; `limited` notes calls that are accepted but do less.
+- `project`: what the [project file](project.md) says, what is wrong in it and
+  what code set to something else; `null` for a game without one.
 - `reflection`: reflected components, resources and events, each with a
   `schema`: its fields with their types, help, ranges and units, as
   [JSON Schema](reflection.md#what-tools-know-of-a-field):

@@ -26,11 +26,11 @@ struct Shell(u32);
 
 fn beach(shells: u32) -> String {
     json!({ "format": "ponko-world", "version": 1, "resources": {},
-        "entities": [{ "id": 0, "components": { "Shell": shells } }] })
+        "entities": [{ "entity": 0, "components": { "Shell": shells } }] })
     .to_string()
 }
 
-fn shells(ctx: &Ctx) -> Vec<u32> {
+fn shells(ctx: &mut Ctx) -> Vec<u32> {
     ctx.world.query::<&Shell>().iter().map(|s| s.0).collect()
 }
 
@@ -42,7 +42,7 @@ fn the_file_makes_the_window_and_the_ticks() {
     game.run_headless_with(0, |ctx| {
         assert_eq!(ctx.window_size(), vec2(640.0, 360.0));
         assert_eq!(ctx.time.fixed_dt(), 1.0 / 30.0);
-        assert_eq!(ctx.camera.pixel_art().map(|p| p.resolution), Some(vec2(320.0, 180.0)));
+        assert_eq!(ctx.camera.zoom, 2.0, "640 x 360 shows 320 x 180 pixels");
         let project = ctx.project().unwrap();
         assert_eq!(project.file.title.as_deref(), Some("Crab Cove"));
         assert!(
@@ -112,7 +112,7 @@ fn the_first_level_is_loaded_after_the_setups() {
         .run_headless_with(0, |ctx| assert_eq!(shells(ctx), [2]));
 
     let lost = files(start(), &levels)
-        .setup(|ctx| drop(ctx.world.spawn(Shell(5))))
+        .setup(|ctx| drop(ctx.world.spawn((Shell(5),))))
         .try_run_headless(1)
         .err()
         .unwrap();
@@ -198,7 +198,7 @@ fn the_file_on_the_disk_counts_and_its_changes_do_while_it_runs() {
             let title = ctx.project().unwrap().file.title.clone().unwrap();
             let layers = ctx.world.resource::<ponko::collision::CollisionLayers>();
             log.borrow_mut()
-                .push((title, ctx.physics.gravity().y, layers.names().count()));
+                .push((title, ctx.physics.gravity().y, layers.names().any(|n| n == "crab")));
             if ctx.time.sim_tick() == 2 {
                 common::reload::rewrite(
                     &edited,
@@ -209,8 +209,8 @@ fn the_file_on_the_disk_counts_and_its_changes_do_while_it_runs() {
         .run_headless(5);
     let _ = std::fs::remove_file(&file);
     let seen = seen.borrow();
-    assert_eq!(seen[0], ("On the disk".to_string(), 100.0, 0));
-    assert_eq!(seen[4], ("Changed".to_string(), -50.0, 1));
+    assert_eq!(seen[0], ("On the disk".to_string(), 100.0, false));
+    assert_eq!(seen[4], ("Changed".to_string(), -50.0, true));
 }
 
 #[test]

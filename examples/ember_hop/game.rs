@@ -94,8 +94,6 @@ pub const EXIT_PREFAB: &str = "ember_hop/prefabs/exit.json";
 pub const TITLE_SCENE: &str = "ember_hop/scenes/title.json";
 pub const MUSIC: &str = "ember_hop/music/cave.ogg";
 
-/// The name of the game's folder in the player's data folder.
-pub const APP_ID: &str = "ember-hop";
 /// The save slot the run is kept in: written at the start of each level and
 /// at every brazier, read when the hero is lost and by "continue".
 pub const RUN_SLOT: &str = "run";
@@ -285,13 +283,16 @@ pub const HERO_PNG: &str = "ember_hop/sprites/hero.png";
 
 // ---- the game --------------------------------------------------------------------
 
+/// Title, window, the id of the saves folder and what `ponko package` ships are
+/// in `assets/ember_hop/project.json`.
+fn project() -> Game {
+    Game::from_project(ponko::project!("assets/ember_hop/project.json"))
+}
+
 /// The game without a window, ready for `run` or `run_headless`, with its
 /// files in the player's data folder (`PONKO_DATA_DIR` moves it).
 pub fn build() -> Game {
-    Game::new("Ember Hop", WINDOW.x as u32, WINDOW.y as u32)
-        .seed(SEED)
-        .app_id(APP_ID)
-        .plugin(EmberHop)
+    project().seed(SEED).plugin(EmberHop)
 }
 
 /// The whole game: physics and its layers.

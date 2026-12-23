@@ -72,6 +72,10 @@ macro_rules! template {
             ("CLAUDE.md", include_str!(concat!("../templates/", $dir, "/CLAUDE.md"))),
             ("README.md", include_str!(concat!("../templates/", $dir, "/README.md"))),
             (
+                "assets/project.json",
+                include_str!(concat!("../templates/", $dir, "/assets/project.json")),
+            ),
+            (
                 "assets/settings.json",
                 include_str!(concat!("../templates/", $dir, "/assets/settings.json")),
             ),
