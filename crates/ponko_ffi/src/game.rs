@@ -110,6 +110,29 @@ pub unsafe extern "C" fn ponko_game_fixed_hz(game: *mut PonkoGame, hz: u32) -> P
         })
     }
 }
+/// How many seconds the simulation ticks of one frame may take before the
+/// frame starts no further one and drops those still due (default 1/60). 0
+/// runs one tick a frame at most, infinity drops only what the clock does.
+/// Must not be negative or NaN. Headless runs drop none.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_game_max_sim_time_per_frame(std::ptr::null_mut(), 0.05) } as u32, 1);
+/// ```
+/// # Safety
+/// `game` must be null or a live game.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_game_max_sim_time_per_frame(game: *mut PonkoGame, seconds: f64) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        build(game, |g| {
+            if seconds.is_nan() || seconds < 0.0 {
+                reject(g, "seconds must be 0 or more")
+            } else {
+                let time = std::time::Duration::try_from_secs_f64(seconds).unwrap_or(std::time::Duration::MAX);
+                ok(g.max_sim_time_per_frame(time))
+            }
+        })
+    }
+}
 /// Seed of `ponko_ctx_random_bits` streams (runs with the same seed repeat exactly).
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_game_seed(std::ptr::null_mut(), 7) } as u32, 1);
@@ -952,8 +975,10 @@ pub unsafe extern "C" fn ponko_game_profile_headless(
 /// On macOS it must be called from the main thread. When the game can't
 /// start on this machine (no usable GPU or graphics device, no window or
 /// event loop, a build without the `window` feature) it returns
-/// `PONKO_UNSUPPORTED` and `ponko_last_error()` says why; other failures
-/// keep their statuses. In a browser it doesn't return once the game is
+/// `PONKO_UNSUPPORTED` and `ponko_last_error()` says why; so it does when the
+/// GPU stops while the game runs (`PONKO_WINDOW_EVENT_GPU_LOST`), with
+/// `ponko_last_error_kind()` `PONKO_ERROR_GPU_LOST`. Other failures keep
+/// their statuses. In a browser it doesn't return once the game is
 /// running: the game's frames stay as they are while it plays (the guide's
 /// "C and C++" section of the web chapter).
 ///

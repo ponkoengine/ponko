@@ -139,6 +139,10 @@ child, change its offset (or move its parent), not its transform. A write
 to an attached entity's transform lasts until its subtree is placed again.
 Chains can be as deep as you like; there is no depth limit.
 
+Between two physics steps, 3D bodies are [drawn at a blend](systems.md) of
+their last two poses. What is attached to them is drawn there too, so a
+turret or a hat doesn't jitter against its body; you add nothing for it.
+
 ## Cost
 
 `cargo run --release -p ponko_bench -- hierarchy`, Apple M4 Max (14

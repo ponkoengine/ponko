@@ -429,6 +429,17 @@ impl World {
         true
     }
 
+    /// Makes `e` an id that was despawned here, so no later spawn gets it.
+    /// Does nothing if its slot is in use or past that generation. For the
+    /// engine's world load.
+    #[doc(hidden)]
+    pub fn retire_id(&mut self, e: Entity) {
+        self.recorder.note(|l| l.structural = true);
+        if self.entities.alloc_at(e) {
+            self.entities.free(e);
+        }
+    }
+
     /// Memory held for entity data: component columns and handles of every
     /// archetype, including spare capacity and the buffers of reclaimed
     /// archetypes kept for new ones. Doesn't count resources or the

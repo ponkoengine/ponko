@@ -111,7 +111,7 @@ pub(crate) fn binding_from_c(b: &PonkoActionBinding) -> Result<ButtonBinding, Fa
         0 => ButtonBinding::Key(crate::actions::key(b.first)?),
         1 => ButtonBinding::Mouse(crate::actions::mouse(b.first)?),
         2 => ButtonBinding::Gamepad {
-            pad: crate::actions::pad(b.pad)?,
+            pad: crate::actions::pads(b.pad)?,
             button: crate::actions::button(b.first)?,
         },
         _ => return Err(invalid("a key binding is a key, a mouse button or a gamepad button")),
@@ -1410,14 +1410,15 @@ pub unsafe extern "C" fn ponko_ctx_ui_set_theme_ex(
 // ---- input ----------------------------------------------------------------------
 
 /// The version of `PonkoUiInputEx` this header describes.
-pub const PONKO_UI_INPUT_EX_VERSION: u32 = 1;
+pub const PONKO_UI_INPUT_EX_VERSION: u32 = 2;
 
 /// One frame of input with everything the widget set reads, in a layout
 /// that can grow, for `ponko_ctx_ui_frame_ex`. Fill it with
 /// `ponko_ui_input_ex_default`.
 ///
 /// Version 1: `input`, `dt`, `secondary`, `menu`, `has_captured`,
-/// `captured`.
+/// `captured`. Version 2 adds `held_direction`, `held_stick`,
+/// `held_backspace` and `held_delete`.
 /// ```
 /// use ponko_ffi::*;
 /// let mut i: PonkoUiInputEx = unsafe { std::mem::zeroed() };
@@ -1447,6 +1448,16 @@ pub struct PonkoUiInputEx {
     pub has_captured: bool,
     /// The key, mouse or gamepad button pressed this frame.
     pub captured: PonkoActionBinding,
+    /// The arrow keys' and d-pads' direction as held now (-1..1 per axis, y
+    /// down): the UI steps when it goes down and repeats while it stays
+    /// (`PonkoUiNavigation`). `input.direction` is one step (version 2).
+    pub held_direction: PonkoVec2,
+    /// The left stick as it stands (-1..1 per axis, y down; version 2).
+    pub held_stick: PonkoVec2,
+    /// Backspace is down (version 2).
+    pub held_backspace: bool,
+    /// Delete is down (version 2).
+    pub held_delete: bool,
 }
 const _: () = assert!(offset_of!(PonkoUiInputEx, struct_size) == 0 && offset_of!(PonkoUiInputEx, version) == 4);
 
@@ -1456,6 +1467,7 @@ impl Versioned for PonkoUiInputEx {
     fn len_of(version: u32) -> Option<usize> {
         match version {
             1 => Some(end_of!(Self, captured: PonkoActionBinding)),
+            2 => Some(end_of!(Self, held_delete: bool)),
             _ => None,
         }
     }
@@ -1479,6 +1491,10 @@ fn input_ex_default() -> PonkoUiInputEx {
             fourth: 0,
             deadzone: 0.0,
         },
+        held_direction: PonkoVec2::default(),
+        held_stick: PonkoVec2::default(),
+        held_backspace: false,
+        held_delete: false,
     }
 }
 
@@ -1518,6 +1534,11 @@ pub unsafe extern "C" fn ponko_ctx_ui_frame_ex(
                     secondary: i.secondary,
                     menu: i.menu,
                     captured: i.has_captured.then(|| binding_from_c(&i.captured)).transpose()?,
+                    keys_held: ponko::ui::UiHeldInput::default()
+                        .with_direction(to_c(i.held_direction))
+                        .with_stick(to_c(i.held_stick))
+                        .with_backspace(i.held_backspace)
+                        .with_delete(i.held_delete),
                     ..ui_input_from_c(&i.input)?
                 }
             }

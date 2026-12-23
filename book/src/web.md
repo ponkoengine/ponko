@@ -331,6 +331,33 @@ dropped, and `ctx.audio.unlocked()` says whether browser audio is ready. Music
 loaded with `load_stream` is decoded as it plays rather than all at once
 (see [Sound in a browser](audio.md#in-a-browser)).
 
+<a id="a-hidden-page"></a>
+**A hidden page suspends the game.** When the player switches to another tab,
+minimizes the window, locks the phone or leaves the page, the browser stops
+giving the game frames. The engine runs one last frame, in which systems read
+`WindowEvent::Suspended`: save there, as [on a
+phone](ios.md#lifecycle-sent-away-and-brought-back), because a closed page
+sends nothing more. (Chromium keeps a save made while the page is being
+closed; Safari may drop it, so save at other good moments too.) Then the simulation, the sound and the music stop. When
+the page is shown again the game gets `WindowEvent::Resumed` and everything
+goes on from the same place, the first frame with a clamped time step.
+`ctx.audio.set_play_while_hidden(true)` keeps the sound playing meanwhile
+([Sound in a browser](audio.md#in-a-browser)).
+
+```rust
+# use ponko::prelude::*;
+use ponko::window::WindowEvent;
+# fn save_when_hidden(ctx: &mut Ctx) {
+for event in ctx.events.read::<WindowEvent>() {
+    if matches!(event, WindowEvent::Suspended)
+        && let Err(e) = ctx.storage.save_world(&ctx.world, "autosave")
+    {
+        eprintln!("not saved: {e}");
+    }
+}
+# }
+```
+
 **Typing with an IME.** Browsers send composition events only to text
 boxes, so while a text input (or your own widget, through
 `ctx.input.set_ime_allowed`) wants IME, the engine focuses a hidden

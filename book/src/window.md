@@ -206,6 +206,13 @@ startup.
 `CloseRequested`, `FileDropped(path)` and `ScaleFactorChanged(scale)`. A dropped
 path comes from the OS: check it before loading it.
 
+`Suspended` and `Resumed` say that the player can't see the game and that it
+is back: a phone sent it to the background ([iOS](ios.md#lifecycle-sent-away-and-brought-back),
+[Android](android.md)), or in a browser its page was hidden (another tab, a
+minimized window, a locked phone, a closed page; see [A hidden
+page](web.md#a-hidden-page)). Save on `Suspended`: its systems run in one last
+frame, and there may be no other. A desktop window never sends them.
+
 When the player closes the window, `ctx.window.close_requested()` is true for
 the rest of the frame and the game stops after its systems ran, unless a system
 calls `ctx.window.cancel_close()`, for example to ask "Quit without saving?".

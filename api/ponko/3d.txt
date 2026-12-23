@@ -124,7 +124,7 @@ impl ponko::actions::Action
 pub fn ponko::actions::Action::axes(&self) -> &[ponko::actions::AxisBinding]
 pub fn ponko::actions::Action::axes2(&self) -> &[ponko::actions::Axis2Binding]
 pub fn ponko::actions::Action::buttons(&self) -> &[ponko::actions::ButtonBinding]
-pub fn ponko::actions::Action::for_pad(&self, ponko::input::Gamepad) -> ponko::actions::Action
+pub fn ponko::actions::Action::for_pad(&self, impl core::convert::Into<ponko::actions::GamepadSelector>) -> ponko::actions::Action
 impl core::clone::Clone for ponko::actions::Action
 pub fn ponko::actions::Action::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::actions::Action
@@ -141,7 +141,7 @@ pub ponko::actions::Axis2Binding::Drag
 pub ponko::actions::Axis2Binding::Drag::scale: f32
 pub ponko::actions::Axis2Binding::Gamepad
 pub ponko::actions::Axis2Binding::Gamepad::deadzone: f32
-pub ponko::actions::Axis2Binding::Gamepad::pad: ponko::input::Gamepad
+pub ponko::actions::Axis2Binding::Gamepad::pad: ponko::actions::GamepadSelector
 pub ponko::actions::Axis2Binding::Gamepad::stick: ponko::input::GamepadStick
 pub ponko::actions::Axis2Binding::Keys
 pub ponko::actions::Axis2Binding::Keys::down: ponko::input::Key
@@ -163,7 +163,7 @@ pub fn ponko::actions::Axis2Binding::deserialize<__D>(__D) -> core::result::Resu
 pub ponko::actions::AxisBinding::Gamepad
 pub ponko::actions::AxisBinding::Gamepad::axis: ponko::input::GamepadAxis
 pub ponko::actions::AxisBinding::Gamepad::deadzone: f32
-pub ponko::actions::AxisBinding::Gamepad::pad: ponko::input::Gamepad
+pub ponko::actions::AxisBinding::Gamepad::pad: ponko::actions::GamepadSelector
 pub ponko::actions::AxisBinding::Gesture
 pub ponko::actions::AxisBinding::Gesture::axis: ponko::input::GestureAxis
 pub ponko::actions::AxisBinding::Gesture::scale: f32
@@ -191,7 +191,7 @@ pub fn ponko::actions::AxisBinding::deserialize<__D>(__D) -> core::result::Resul
 #[non_exhaustive] pub enum ponko::actions::ButtonBinding
 pub ponko::actions::ButtonBinding::Gamepad
 pub ponko::actions::ButtonBinding::Gamepad::button: ponko::input::GamepadButton
-pub ponko::actions::ButtonBinding::Gamepad::pad: ponko::input::Gamepad
+pub ponko::actions::ButtonBinding::Gamepad::pad: ponko::actions::GamepadSelector
 pub ponko::actions::ButtonBinding::Gesture(ponko::prelude::Gesture)
 pub ponko::actions::ButtonBinding::Joystick
 pub ponko::actions::ButtonBinding::Joystick::button: usize
@@ -227,6 +227,27 @@ impl core::hash::Hash for ponko::actions::ButtonState
 pub fn ponko::actions::ButtonState::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::actions::ButtonState
 impl core::marker::StructuralPartialEq for ponko::actions::ButtonState
+#[non_exhaustive] pub enum ponko::actions::GamepadSelector
+pub ponko::actions::GamepadSelector::Any
+pub ponko::actions::GamepadSelector::Player(usize)
+pub ponko::actions::GamepadSelector::Slot(ponko::input::Gamepad)
+impl core::clone::Clone for ponko::actions::GamepadSelector
+pub fn ponko::actions::GamepadSelector::clone(&self) -> Self
+impl core::cmp::Eq for ponko::actions::GamepadSelector
+impl core::cmp::PartialEq for ponko::actions::GamepadSelector
+pub fn ponko::actions::GamepadSelector::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::input::Gamepad> for ponko::actions::GamepadSelector
+pub fn ponko::actions::GamepadSelector::from(ponko::input::Gamepad) -> Self
+impl core::fmt::Debug for ponko::actions::GamepadSelector
+pub fn ponko::actions::GamepadSelector::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for ponko::actions::GamepadSelector
+pub fn ponko::actions::GamepadSelector::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for ponko::actions::GamepadSelector
+impl core::marker::StructuralPartialEq for ponko::actions::GamepadSelector
+impl serde_core::ser::Serialize for ponko::actions::GamepadSelector
+pub fn ponko::actions::GamepadSelector::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::GamepadSelector
+pub fn ponko::actions::GamepadSelector::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 #[non_exhaustive] pub enum ponko::actions::HatDirection
 pub ponko::actions::HatDirection::Down
 pub ponko::actions::HatDirection::Left
@@ -1849,7 +1870,9 @@ pub fn ponko::audio::Audio::stop_music(&mut self, f32, ponko::audio::Quantize)
 impl ponko::audio::Audio
 pub fn ponko::audio::Audio::play_at(&mut self, ponko::audio::Sound, glam::f32::vec3::Vec3, ponko::d3::AudioSettings) -> ponko::audio::Playing
 impl ponko::audio::Audio
+pub fn ponko::audio::Audio::plays_while_hidden(&self) -> bool
 pub fn ponko::audio::Audio::session_category(&self) -> ponko::audio::AudioSessionCategory
+pub fn ponko::audio::Audio::set_play_while_hidden(&mut self, bool)
 pub fn ponko::audio::Audio::set_session_category(&mut self, ponko::audio::AudioSessionCategory) -> core::result::Result<(), ponko::error::Error>
 impl core::default::Default for ponko::audio::Audio
 pub fn ponko::audio::Audio::default() -> Self
@@ -4077,6 +4100,7 @@ pub fn ponko::game::ConfiguredGame::input_injection(self, bool) -> Self
 pub fn ponko::game::ConfiguredGame::input_scenario(self, ponko::scenario::InputScenario) -> Self
 pub fn ponko::game::ConfiguredGame::inspector(self, bool) -> Self
 pub fn ponko::game::ConfiguredGame::lockstep(self, ponko::net::Net) -> Self
+pub fn ponko::game::ConfiguredGame::max_sim_time_per_frame(self, core::time::Duration) -> Self
 pub fn ponko::game::ConfiguredGame::messages(self, ponko::net::NetMessages) -> Self
 pub fn ponko::game::ConfiguredGame::on_enter<S: ponko::state::States>(self, S, impl core::ops::function::FnMut(&mut ponko::prelude::Ctx) + 'static) -> Self
 pub fn ponko::game::ConfiguredGame::on_exit<S: ponko::state::States>(self, S, impl core::ops::function::FnMut(&mut ponko::prelude::Ctx) + 'static) -> Self
@@ -4139,6 +4163,7 @@ pub fn ponko::game::Game::input_injection(self, bool) -> Self
 pub fn ponko::game::Game::input_scenario(self, ponko::scenario::InputScenario) -> Self
 pub fn ponko::game::Game::inspector(self, bool) -> Self
 pub fn ponko::game::Game::lockstep(self, ponko::net::Net) -> Self
+pub fn ponko::game::Game::max_sim_time_per_frame(self, core::time::Duration) -> Self
 pub fn ponko::game::Game::messages(self, ponko::net::NetMessages) -> Self
 pub fn ponko::game::Game::new(impl core::convert::Into<alloc::string::String>, u32, u32) -> Self
 pub fn ponko::game::Game::on_enter<S: ponko::state::States>(self, S, impl core::ops::function::FnMut(&mut ponko::prelude::Ctx) + 'static) -> Self
@@ -6831,6 +6856,7 @@ pub ponko::net::MessageStats::bytes_received: u64
 pub ponko::net::MessageStats::bytes_sent: u64
 pub ponko::net::MessageStats::packets_received: u64
 pub ponko::net::MessageStats::packets_sent: u64
+pub ponko::net::MessageStats::send_errors: u64
 impl core::clone::Clone for ponko::net::MessageStats
 pub fn ponko::net::MessageStats::clone(&self) -> Self
 impl core::cmp::Eq for ponko::net::MessageStats
@@ -8498,7 +8524,7 @@ impl ponko::actions::Action
 pub fn ponko::actions::Action::axes(&self) -> &[ponko::actions::AxisBinding]
 pub fn ponko::actions::Action::axes2(&self) -> &[ponko::actions::Axis2Binding]
 pub fn ponko::actions::Action::buttons(&self) -> &[ponko::actions::ButtonBinding]
-pub fn ponko::actions::Action::for_pad(&self, ponko::input::Gamepad) -> ponko::actions::Action
+pub fn ponko::actions::Action::for_pad(&self, impl core::convert::Into<ponko::actions::GamepadSelector>) -> ponko::actions::Action
 impl core::clone::Clone for ponko::actions::Action
 pub fn ponko::actions::Action::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::actions::Action
@@ -8515,7 +8541,7 @@ pub ponko::prelude::actions::Axis2Binding::Drag
 pub ponko::prelude::actions::Axis2Binding::Drag::scale: f32
 pub ponko::prelude::actions::Axis2Binding::Gamepad
 pub ponko::prelude::actions::Axis2Binding::Gamepad::deadzone: f32
-pub ponko::prelude::actions::Axis2Binding::Gamepad::pad: ponko::input::Gamepad
+pub ponko::prelude::actions::Axis2Binding::Gamepad::pad: ponko::actions::GamepadSelector
 pub ponko::prelude::actions::Axis2Binding::Gamepad::stick: ponko::input::GamepadStick
 pub ponko::prelude::actions::Axis2Binding::Keys
 pub ponko::prelude::actions::Axis2Binding::Keys::down: ponko::input::Key
@@ -8537,7 +8563,7 @@ pub fn ponko::actions::Axis2Binding::deserialize<__D>(__D) -> core::result::Resu
 pub ponko::prelude::actions::AxisBinding::Gamepad
 pub ponko::prelude::actions::AxisBinding::Gamepad::axis: ponko::input::GamepadAxis
 pub ponko::prelude::actions::AxisBinding::Gamepad::deadzone: f32
-pub ponko::prelude::actions::AxisBinding::Gamepad::pad: ponko::input::Gamepad
+pub ponko::prelude::actions::AxisBinding::Gamepad::pad: ponko::actions::GamepadSelector
 pub ponko::prelude::actions::AxisBinding::Gesture
 pub ponko::prelude::actions::AxisBinding::Gesture::axis: ponko::input::GestureAxis
 pub ponko::prelude::actions::AxisBinding::Gesture::scale: f32
@@ -8565,7 +8591,7 @@ pub fn ponko::actions::AxisBinding::deserialize<__D>(__D) -> core::result::Resul
 #[non_exhaustive] pub enum ponko::prelude::actions::ButtonBinding
 pub ponko::prelude::actions::ButtonBinding::Gamepad
 pub ponko::prelude::actions::ButtonBinding::Gamepad::button: ponko::input::GamepadButton
-pub ponko::prelude::actions::ButtonBinding::Gamepad::pad: ponko::input::Gamepad
+pub ponko::prelude::actions::ButtonBinding::Gamepad::pad: ponko::actions::GamepadSelector
 pub ponko::prelude::actions::ButtonBinding::Gesture(ponko::prelude::Gesture)
 pub ponko::prelude::actions::ButtonBinding::Joystick
 pub ponko::prelude::actions::ButtonBinding::Joystick::button: usize
@@ -8601,6 +8627,27 @@ impl core::hash::Hash for ponko::actions::ButtonState
 pub fn ponko::actions::ButtonState::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::actions::ButtonState
 impl core::marker::StructuralPartialEq for ponko::actions::ButtonState
+#[non_exhaustive] pub enum ponko::prelude::actions::GamepadSelector
+pub ponko::prelude::actions::GamepadSelector::Any
+pub ponko::prelude::actions::GamepadSelector::Player(usize)
+pub ponko::prelude::actions::GamepadSelector::Slot(ponko::input::Gamepad)
+impl core::clone::Clone for ponko::actions::GamepadSelector
+pub fn ponko::actions::GamepadSelector::clone(&self) -> Self
+impl core::cmp::Eq for ponko::actions::GamepadSelector
+impl core::cmp::PartialEq for ponko::actions::GamepadSelector
+pub fn ponko::actions::GamepadSelector::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::input::Gamepad> for ponko::actions::GamepadSelector
+pub fn ponko::actions::GamepadSelector::from(ponko::input::Gamepad) -> Self
+impl core::fmt::Debug for ponko::actions::GamepadSelector
+pub fn ponko::actions::GamepadSelector::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for ponko::actions::GamepadSelector
+pub fn ponko::actions::GamepadSelector::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for ponko::actions::GamepadSelector
+impl core::marker::StructuralPartialEq for ponko::actions::GamepadSelector
+impl serde_core::ser::Serialize for ponko::actions::GamepadSelector
+pub fn ponko::actions::GamepadSelector::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::GamepadSelector
+pub fn ponko::actions::GamepadSelector::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 #[non_exhaustive] pub enum ponko::prelude::actions::HatDirection
 pub ponko::prelude::actions::HatDirection::Down
 pub ponko::prelude::actions::HatDirection::Left
@@ -9851,7 +9898,7 @@ impl ponko::actions::Action
 pub fn ponko::actions::Action::axes(&self) -> &[ponko::actions::AxisBinding]
 pub fn ponko::actions::Action::axes2(&self) -> &[ponko::actions::Axis2Binding]
 pub fn ponko::actions::Action::buttons(&self) -> &[ponko::actions::ButtonBinding]
-pub fn ponko::actions::Action::for_pad(&self, ponko::input::Gamepad) -> ponko::actions::Action
+pub fn ponko::actions::Action::for_pad(&self, impl core::convert::Into<ponko::actions::GamepadSelector>) -> ponko::actions::Action
 impl core::clone::Clone for ponko::actions::Action
 pub fn ponko::actions::Action::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::actions::Action
@@ -9868,7 +9915,7 @@ pub ponko::prelude::Axis2Binding::Drag
 pub ponko::prelude::Axis2Binding::Drag::scale: f32
 pub ponko::prelude::Axis2Binding::Gamepad
 pub ponko::prelude::Axis2Binding::Gamepad::deadzone: f32
-pub ponko::prelude::Axis2Binding::Gamepad::pad: ponko::input::Gamepad
+pub ponko::prelude::Axis2Binding::Gamepad::pad: ponko::actions::GamepadSelector
 pub ponko::prelude::Axis2Binding::Gamepad::stick: ponko::input::GamepadStick
 pub ponko::prelude::Axis2Binding::Keys
 pub ponko::prelude::Axis2Binding::Keys::down: ponko::input::Key
@@ -9890,7 +9937,7 @@ pub fn ponko::actions::Axis2Binding::deserialize<__D>(__D) -> core::result::Resu
 pub ponko::prelude::AxisBinding::Gamepad
 pub ponko::prelude::AxisBinding::Gamepad::axis: ponko::input::GamepadAxis
 pub ponko::prelude::AxisBinding::Gamepad::deadzone: f32
-pub ponko::prelude::AxisBinding::Gamepad::pad: ponko::input::Gamepad
+pub ponko::prelude::AxisBinding::Gamepad::pad: ponko::actions::GamepadSelector
 pub ponko::prelude::AxisBinding::Gesture
 pub ponko::prelude::AxisBinding::Gesture::axis: ponko::input::GestureAxis
 pub ponko::prelude::AxisBinding::Gesture::scale: f32
@@ -9918,7 +9965,7 @@ pub fn ponko::actions::AxisBinding::deserialize<__D>(__D) -> core::result::Resul
 #[non_exhaustive] pub enum ponko::prelude::ButtonBinding
 pub ponko::prelude::ButtonBinding::Gamepad
 pub ponko::prelude::ButtonBinding::Gamepad::button: ponko::input::GamepadButton
-pub ponko::prelude::ButtonBinding::Gamepad::pad: ponko::input::Gamepad
+pub ponko::prelude::ButtonBinding::Gamepad::pad: ponko::actions::GamepadSelector
 pub ponko::prelude::ButtonBinding::Gesture(ponko::prelude::Gesture)
 pub ponko::prelude::ButtonBinding::Joystick
 pub ponko::prelude::ButtonBinding::Joystick::button: usize
@@ -10050,6 +10097,27 @@ impl serde_core::ser::Serialize for ponko::input::GamepadStick
 pub fn ponko::input::GamepadStick::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::input::GamepadStick
 pub fn ponko::input::GamepadStick::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+#[non_exhaustive] pub enum ponko::prelude::GamepadSelector
+pub ponko::prelude::GamepadSelector::Any
+pub ponko::prelude::GamepadSelector::Player(usize)
+pub ponko::prelude::GamepadSelector::Slot(ponko::input::Gamepad)
+impl core::clone::Clone for ponko::actions::GamepadSelector
+pub fn ponko::actions::GamepadSelector::clone(&self) -> Self
+impl core::cmp::Eq for ponko::actions::GamepadSelector
+impl core::cmp::PartialEq for ponko::actions::GamepadSelector
+pub fn ponko::actions::GamepadSelector::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::input::Gamepad> for ponko::actions::GamepadSelector
+pub fn ponko::actions::GamepadSelector::from(ponko::input::Gamepad) -> Self
+impl core::fmt::Debug for ponko::actions::GamepadSelector
+pub fn ponko::actions::GamepadSelector::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for ponko::actions::GamepadSelector
+pub fn ponko::actions::GamepadSelector::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for ponko::actions::GamepadSelector
+impl core::marker::StructuralPartialEq for ponko::actions::GamepadSelector
+impl serde_core::ser::Serialize for ponko::actions::GamepadSelector
+pub fn ponko::actions::GamepadSelector::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::GamepadSelector
+pub fn ponko::actions::GamepadSelector::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 #[non_exhaustive] pub enum ponko::prelude::Gesture
 pub ponko::prelude::Gesture::DoubleTap
 pub ponko::prelude::Gesture::Drag
@@ -10518,6 +10586,7 @@ pub fn ponko::game::ConfiguredGame::input_injection(self, bool) -> Self
 pub fn ponko::game::ConfiguredGame::input_scenario(self, ponko::scenario::InputScenario) -> Self
 pub fn ponko::game::ConfiguredGame::inspector(self, bool) -> Self
 pub fn ponko::game::ConfiguredGame::lockstep(self, ponko::net::Net) -> Self
+pub fn ponko::game::ConfiguredGame::max_sim_time_per_frame(self, core::time::Duration) -> Self
 pub fn ponko::game::ConfiguredGame::messages(self, ponko::net::NetMessages) -> Self
 pub fn ponko::game::ConfiguredGame::on_enter<S: ponko::state::States>(self, S, impl core::ops::function::FnMut(&mut ponko::prelude::Ctx) + 'static) -> Self
 pub fn ponko::game::ConfiguredGame::on_exit<S: ponko::state::States>(self, S, impl core::ops::function::FnMut(&mut ponko::prelude::Ctx) + 'static) -> Self
@@ -10741,6 +10810,7 @@ pub fn ponko::game::Game::input_injection(self, bool) -> Self
 pub fn ponko::game::Game::input_scenario(self, ponko::scenario::InputScenario) -> Self
 pub fn ponko::game::Game::inspector(self, bool) -> Self
 pub fn ponko::game::Game::lockstep(self, ponko::net::Net) -> Self
+pub fn ponko::game::Game::max_sim_time_per_frame(self, core::time::Duration) -> Self
 pub fn ponko::game::Game::messages(self, ponko::net::NetMessages) -> Self
 pub fn ponko::game::Game::new(impl core::convert::Into<alloc::string::String>, u32, u32) -> Self
 pub fn ponko::game::Game::on_enter<S: ponko::state::States>(self, S, impl core::ops::function::FnMut(&mut ponko::prelude::Ctx) + 'static) -> Self
@@ -11294,6 +11364,9 @@ impl ponko::prelude::Ui
 pub fn ponko::prelude::Ui::localize(&mut self, &ponko::locale::Strings)
 pub fn ponko::prelude::Ui::set_text_key(&mut self, ponko::prelude::UiId, &str, &[(&str, ponko::locale::Arg)])
 pub fn ponko::prelude::Ui::text_key(&self, ponko::prelude::UiId) -> core::option::Option<&str>
+impl ponko::prelude::Ui
+pub fn ponko::prelude::Ui::navigation(&self) -> &ponko::ui::UiNavigation
+pub fn ponko::prelude::Ui::set_navigation(&mut self, ponko::ui::UiNavigation)
 impl ponko::prelude::Ui
 pub fn ponko::prelude::Ui::scroll_to_row(&mut self, ponko::prelude::UiId, usize)
 pub fn ponko::prelude::Ui::set_table_cells(&mut self, ponko::prelude::UiId, usize, impl core::ops::function::Fn(&mut ponko::prelude::Ui, ponko::prelude::UiId) -> ponko::prelude::UiId + core::marker::Send + core::marker::Sync + 'static)
@@ -15806,6 +15879,7 @@ pub fn ponko::storage::Storage::save_world(&mut self, &ponko_ecs::world::World, 
 pub fn ponko::storage::Storage::save_world_by_region(&mut self, &ponko_ecs::world::World, &str) -> core::result::Result<ponko::streaming::Job<core::result::Result<ponko::storage::RegionSaveStats, ponko::error::Error>>, ponko::error::Error>
 pub fn ponko::storage::Storage::save_world_in_background(&mut self, &ponko_ecs::world::World, &str) -> core::result::Result<ponko::streaming::Job<core::result::Result<(), ponko::error::Error>>, ponko::error::Error>
 pub fn ponko::storage::Storage::set_save_format(&mut self, ponko::reflect::SaveFormat)
+pub fn ponko::storage::Storage::take_write_errors(&mut self) -> alloc::vec::Vec<ponko::error::Error>
 pub fn ponko::storage::Storage::world_slots(&self) -> core::result::Result<alloc::vec::Vec<alloc::string::String>, ponko::error::Error>
 pub fn ponko::storage::Storage::write(&mut self, &str, &[u8]) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::storage::Storage::write_json<T: serde_core::ser::Serialize + ?core::marker::Sized>(&mut self, &str, &T) -> core::result::Result<(), ponko::error::Error>
@@ -17426,6 +17500,9 @@ pub fn ponko::prelude::Ui::localize(&mut self, &ponko::locale::Strings)
 pub fn ponko::prelude::Ui::set_text_key(&mut self, ponko::prelude::UiId, &str, &[(&str, ponko::locale::Arg)])
 pub fn ponko::prelude::Ui::text_key(&self, ponko::prelude::UiId) -> core::option::Option<&str>
 impl ponko::prelude::Ui
+pub fn ponko::prelude::Ui::navigation(&self) -> &ponko::ui::UiNavigation
+pub fn ponko::prelude::Ui::set_navigation(&mut self, ponko::ui::UiNavigation)
+impl ponko::prelude::Ui
 pub fn ponko::prelude::Ui::scroll_to_row(&mut self, ponko::prelude::UiId, usize)
 pub fn ponko::prelude::Ui::set_table_cells(&mut self, ponko::prelude::UiId, usize, impl core::ops::function::Fn(&mut ponko::prelude::Ui, ponko::prelude::UiId) -> ponko::prelude::UiId + core::marker::Send + core::marker::Sync + 'static)
 pub fn ponko::prelude::Ui::set_table_columns(&mut self, ponko::prelude::UiId, impl core::iter::traits::collect::IntoIterator<Item = ponko::ui::UiColumn>)
@@ -17682,6 +17759,26 @@ impl core::fmt::Debug for ponko::ui::UiDrawn
 pub fn ponko::ui::UiDrawn::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::ui::UiDrawn
 impl core::marker::StructuralPartialEq for ponko::ui::UiDrawn
+#[non_exhaustive] pub struct ponko::ui::UiHeldInput
+pub ponko::ui::UiHeldInput::backspace: bool
+pub ponko::ui::UiHeldInput::delete: bool
+pub ponko::ui::UiHeldInput::direction: glam::f32::vec2::Vec2
+pub ponko::ui::UiHeldInput::stick: glam::f32::vec2::Vec2
+impl ponko::ui::UiHeldInput
+pub fn ponko::ui::UiHeldInput::with_backspace(self, bool) -> Self
+pub fn ponko::ui::UiHeldInput::with_delete(self, bool) -> Self
+pub fn ponko::ui::UiHeldInput::with_direction(self, glam::f32::vec2::Vec2) -> Self
+pub fn ponko::ui::UiHeldInput::with_stick(self, glam::f32::vec2::Vec2) -> Self
+impl core::clone::Clone for ponko::ui::UiHeldInput
+pub fn ponko::ui::UiHeldInput::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::ui::UiHeldInput
+pub fn ponko::ui::UiHeldInput::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::ui::UiHeldInput
+pub fn ponko::ui::UiHeldInput::default() -> Self
+impl core::fmt::Debug for ponko::ui::UiHeldInput
+pub fn ponko::ui::UiHeldInput::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::ui::UiHeldInput
+impl core::marker::StructuralPartialEq for ponko::ui::UiHeldInput
 pub struct ponko::ui::UiId(_)
 impl ponko::prelude::UiId
 pub const fn ponko::prelude::UiId::bits(self) -> u64
@@ -17733,6 +17830,7 @@ pub ponko::ui::UiInput::dt: f32
 pub ponko::ui::UiInput::end: bool
 pub ponko::ui::UiInput::held: bool
 pub ponko::ui::UiInput::home: bool
+pub ponko::ui::UiInput::keys_held: ponko::ui::UiHeldInput
 pub ponko::ui::UiInput::menu: bool
 pub ponko::ui::UiInput::next: bool
 pub ponko::ui::UiInput::pointer: glam::f32::vec2::Vec2
@@ -17788,6 +17886,30 @@ pub fn ponko::prelude::UiLayout::default() -> Self
 impl core::fmt::Debug for ponko::prelude::UiLayout
 pub fn ponko::prelude::UiLayout::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::prelude::UiLayout
+#[non_exhaustive] pub struct ponko::ui::UiNavigation
+pub ponko::ui::UiNavigation::cancel: ponko::input::GamepadButton
+pub ponko::ui::UiNavigation::confirm: ponko::input::GamepadButton
+pub ponko::ui::UiNavigation::left_stick: bool
+pub ponko::ui::UiNavigation::menu: ponko::input::GamepadButton
+pub ponko::ui::UiNavigation::repeat_delay: f32
+pub ponko::ui::UiNavigation::repeat_rate: f32
+impl ponko::ui::UiNavigation
+pub fn ponko::ui::UiNavigation::with_cancel(self, ponko::input::GamepadButton) -> Self
+pub fn ponko::ui::UiNavigation::with_confirm(self, ponko::input::GamepadButton) -> Self
+pub fn ponko::ui::UiNavigation::with_left_stick(self, bool) -> Self
+pub fn ponko::ui::UiNavigation::with_menu(self, ponko::input::GamepadButton) -> Self
+pub fn ponko::ui::UiNavigation::with_repeat_delay(self, f32) -> Self
+pub fn ponko::ui::UiNavigation::with_repeat_rate(self, f32) -> Self
+impl core::clone::Clone for ponko::ui::UiNavigation
+pub fn ponko::ui::UiNavigation::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::ui::UiNavigation
+pub fn ponko::ui::UiNavigation::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::ui::UiNavigation
+pub fn ponko::ui::UiNavigation::default() -> Self
+impl core::fmt::Debug for ponko::ui::UiNavigation
+pub fn ponko::ui::UiNavigation::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::ui::UiNavigation
+impl core::marker::StructuralPartialEq for ponko::ui::UiNavigation
 pub struct ponko::ui::UiPaint
 pub ponko::ui::UiPaint::align: ponko::text::TextAlign
 pub ponko::ui::UiPaint::background: ponko::color::Color
