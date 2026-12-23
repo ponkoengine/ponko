@@ -6,6 +6,7 @@
 
 - [Getting started](getting-started.md)
 - [Key concepts](key-concepts.md)
+- [Conventions: units, axes, names](conventions.md)
 - [Tutorial: a first 2D game](tutorial-2d.md)
 - [Tutorial: a first 3D game](tutorial-3d.md)
 - [Cookbook: small recipes](cookbook/index.md)
@@ -46,6 +47,7 @@
 - [Touch: gestures and on-screen controls](touch.md)
 - [Camera, text and UI](camera-ui.md)
 - [Retained game UI](ui.md)
+  - [Menus as files](ui-files.md)
   - [Widget gallery](ui-widgets.md)
   - [UI animation](ui-animation.md)
   - [Localization](localization.md)

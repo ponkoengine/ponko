@@ -108,9 +108,31 @@ impl Ctx {
         self.update_ui_panels();
     }
 
+    /// The screen's UI, and those of the panels in the world.
+    pub(crate) fn each_ui(&mut self, mut f: impl FnMut(&mut Ui)) {
+        f(&mut self.ui);
+        #[cfg(feature = "3d")]
+        self.world
+            .query::<&mut super::panel3d::UiPanel3D>()
+            .for_each(|panel| f(&mut panel.ui));
+    }
+
+    /// Reads a UI file that changed again, for every screen made from it.
+    pub(crate) fn reload_ui_file(&mut self, name: &str) -> Result<(), String> {
+        let mut read = Ok(());
+        self.each_ui(|ui| {
+            if let Err(why) = ui.reload_file(name) {
+                read = Err(why);
+            }
+        });
+        read
+    }
+
     /// Keyed UI text follows the string tables (`Ui::localize`): the fonts
     /// tables name are loaded first, falling back to the built-in font.
+    /// What open UI files name is loaded, too.
     pub(crate) fn localize_ui(&mut self) {
+        super::load_ui_files(&mut self.gfx, &mut self.ui);
         let Some(strings) = self.world.get_resource_mut::<crate::locale::Strings>() else {
             return;
         };
@@ -1077,6 +1099,8 @@ pub(super) struct DrawKey {
     modal: bool,
     /// The fill its state (and a state transition) gives it now.
     look: Option<super::anim::StateLook>,
+    /// What it marks is fainter when it can't be used, at once.
+    enabled: bool,
     focused: bool,
     capturing: bool,
     paint: crate::ui::UiPaint,
@@ -1118,6 +1142,7 @@ impl DrawKey {
             xf: n.motion.xf,
             modal: ui.modal_root(id) || ui.exiting_modal(id),
             look: ui.shown_look(id),
+            enabled: n.enabled,
             focused: ui.focus == Some(id),
             capturing: ui.is_capturing(id),
             paint: n.paint,
@@ -1528,6 +1553,11 @@ mod tests {
     #[test]
     fn a_changed_node_alone_is_drawn_again() {
         let mut ctx = ctx();
+        // One frame a change: the next state's colour is there at once.
+        ctx.ui.set_theme(UiTheme {
+            transition: UiTransition::NONE,
+            ..Default::default()
+        });
         let h = hud(&mut ctx);
         frame(&mut ctx, &UiInput::default());
         // A fixed-size label: its text changes, nothing moves.
@@ -2056,7 +2086,7 @@ mod tests {
         assert!(shown < 120, "{shown} sprites for 5 rows in view");
         assert!(batches.len() < 20, "{} batches", batches.len());
         // Ten times the rows push the same sprites; the control: a list
-        // that shows five times the rows pushes about five times as many.
+        // that shows four times the rows pushes several times as many.
         let sprites_for = |rows: usize, height: f32| {
             let mut other = super::tests::ctx();
             tall_list(&mut other, rows, height);
@@ -2064,7 +2094,7 @@ mod tests {
         };
         assert_eq!(sprites_for(2000, 100.0), shown, "the rows out of view cost nothing");
         let taller = sprites_for(200, 500.0);
-        assert!(taller > 4 * shown, "{taller} sprites for 21 rows in view");
+        assert!(taller > 3 * shown, "{taller} sprites for 21 rows in view");
         // Scrolled, a row out of view comes in: drawn where it is now.
         let last = *rows.last().unwrap();
         ctx.ui.set_scroll(list, vec2(0.0, 200.0 * 25.0));

@@ -349,10 +349,20 @@ impl Transform3D {
     /// ```
     #[must_use]
     pub fn scaled(self, scale: f32) -> Self {
-        Self {
-            scale: Vec3::splat(scale),
-            ..self
-        }
+        self.stretched(Vec3::splat(scale))
+    }
+
+    /// The same, with its own `scale` along each axis; a negative one mirrors
+    /// it.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let plank = ponko::d3::Transform::default().stretched(vec3(4.0, 0.2, 1.0));
+    /// assert_eq!(plank.scale.x, 4.0);
+    /// ```
+    #[must_use]
+    pub fn stretched(self, scale: Vec3) -> Self {
+        Self { scale, ..self }
     }
 
     /// `local`, given as seen from this transform, in the world: turned,

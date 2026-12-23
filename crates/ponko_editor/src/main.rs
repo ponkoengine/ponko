@@ -33,6 +33,8 @@ mod manifest;
 mod many;
 mod marks;
 mod moving;
+mod new_code;
+mod new_component;
 mod options;
 mod overlay;
 mod overrides;

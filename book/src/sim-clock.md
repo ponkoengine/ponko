@@ -55,7 +55,7 @@ hold the world in a test too, hold only physics, as below.
 
 `ctx.time.pause()` stops every sim system, including the one that would
 read the "resume" press. A pause screen that keeps its rules in sim systems
-holds only the physics step instead, with `ctx.physics.set_paused(true)`:
+holds only the physics step instead, with `ctx.physics.pause()`:
 
 <div class="lang-pair">
 <div>
@@ -63,8 +63,11 @@ holds only the physics step instead, with `ctx.physics.set_paused(true)`:
 ```rust
 fn pause_menu(ctx: &mut Ctx) {
     if ctx.input.key_pressed(Key::Escape) {
-        let held = ctx.physics.is_paused();
-        ctx.physics.set_paused(!held); // the step only
+        if ctx.physics.is_paused() {
+            ctx.physics.resume();
+        } else {
+            ctx.physics.pause(); // the step only
+        }
     }
 }
 
@@ -105,8 +108,11 @@ this way.
 ```rust
 fn pause_menu(ctx: &mut Ctx) {
     if ctx.input.key_pressed(Key::Escape) {
-        let held = ctx.physics3d.is_paused();
-        ctx.physics3d.set_paused(!held); // the 3D step only
+        if ctx.physics3d.is_paused() {
+            ctx.physics3d.resume();
+        } else {
+            ctx.physics3d.pause(); // the 3D step only
+        }
     }
 }
 
@@ -141,9 +147,9 @@ Why one call per world and not one call for both: the two physics worlds
 are separate services with their own steps (`step_physics` and
 `step_physics3d`), and a game that has both may want to hold just one of
 them (a 2D minimap game inside a 3D world, say). Each world's flag sits
-next to its gravity and its queries, so `ctx.physics3d.set_paused` reads
-like `ctx.physics.set_paused`, and C and C++ follow the same pattern
-(`ponko_ctx_set_physics3d_paused`, `ctx.set_physics3d_paused`). Holding
+next to its gravity and its queries, so `ctx.physics3d.pause()` reads
+like `ctx.physics.pause()`, and C and C++ follow the same pattern
+(`ponko_ctx_pause_physics3d`, `ctx.pause_physics3d`). Holding
 both is two calls.
 
 ## What the clock guarantees

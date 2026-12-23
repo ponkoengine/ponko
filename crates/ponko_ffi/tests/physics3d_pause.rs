@@ -53,8 +53,8 @@ unsafe extern "C" fn menu(ctx: *mut PonkoCtx, user: *mut c_void) {
     unsafe {
         let run = &mut *user.cast::<Run>();
         match ponko_ctx_sim_tick(ctx) {
-            10 => assert_eq!(ponko_ctx_set_physics3d_paused(ctx, true), PONKO_OK),
-            30 => assert_eq!(ponko_ctx_set_physics3d_paused(ctx, false), PONKO_OK),
+            10 => assert_eq!(ponko_ctx_pause_physics3d(ctx), PONKO_OK),
+            30 => assert_eq!(ponko_ctx_resume_physics3d(ctx), PONKO_OK),
             _ => {}
         }
         let mut held = false;
@@ -109,7 +109,7 @@ fn c_games_hold_only_the_3d_physics_step() {
 #[test]
 fn holding_3d_physics_needs_a_live_ctx_and_an_output() {
     unsafe {
-        assert_eq!(ponko_ctx_set_physics3d_paused(null_mut(), true), PONKO_INVALID_ARGUMENT);
+        assert_eq!(ponko_ctx_pause_physics3d(null_mut()), PONKO_INVALID_ARGUMENT);
         assert_eq!(
             ponko_ctx_is_physics3d_paused(null_mut(), null_mut()),
             PONKO_INVALID_ARGUMENT

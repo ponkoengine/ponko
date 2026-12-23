@@ -98,7 +98,10 @@ that touches next to nothing, and an error in the log that names the entity.
 
 A rigid body also has `gravity_scale`, `linear_damping`, `angular_damping`,
 `lock_rotation` (characters that shouldn't tip over) and `ccd` (continuous
-collision detection, so bullets don't pass through thin walls).
+collision detection, so bullets don't pass through thin walls). `.mass(900.0)`
+gives it a mass of its own instead of density × area, and `.center_of_mass(v)`
+says where that sits, in the body's frame: low for a boat (C++:
+`ponko::with_mass(body, 900)`, `ponko::with_center_of_mass(body, v)`).
 
 **`d2::Transform` stays the source of truth.** After each step, dynamic bodies
 write their new position and rotation into it, so sprites, attachments, the
@@ -516,12 +519,14 @@ sees sensors too (they're skipped by default). Lists go into a `Vec` you keep,
 so queries don't allocate. The C and C++ `cast_ray`, `entities_at` and
 `entities_in_circle` take no filter and see sensors too.
 - `apply_impulse(e, impulse)`: a one-off push in mass × pixels/s (multiply by
-  `mass(e)` to get a speed change).
+  `mass(e)` to get a speed change). `apply_impulse_at(e, impulse, point)` pushes
+  at a point of the world, a kick at the edge of a crate, and so spins the body
+  too (Rust only). `velocity_at(e, point)` is how fast that point moves.
   A `Velocity` written in the same tick, before or after, is added to it, so
   a body you steer still feels an explosion. False for a fixed or kinematic
   body, which nothing pushes.
 - `set_gravity(g)`: change the pull for everyone.
-- `set_paused(true)`: hold the step while the other sim systems run, for a
+- `pause()`, `resume()`: hold the step while the other sim systems run, for a
   pause screen ([Pausing only physics](sim-clock.md#pausing-only-physics)).
 
 New bodies join at the next step, so a query in the tick you spawned them

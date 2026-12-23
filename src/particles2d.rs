@@ -1156,7 +1156,7 @@ mod tests {
         let at = Transform2D::at(Vec2::new(10.0, 20.0));
         world.update(0.0, &at);
         local.update(0.0, &at);
-        let moved = Transform2D::at(Vec2::new(100.0, 50.0)).scaled(Vec2::splat(3.0));
+        let moved = Transform2D::at(Vec2::new(100.0, 50.0)).scaled(3.0);
         let mut sprites = Vec::new();
         world.for_each_sprite(&Default::default(), &moved, |s| sprites.push(s));
         local.for_each_sprite(&Default::default(), &moved, |s| sprites.push(s));

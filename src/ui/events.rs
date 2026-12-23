@@ -113,6 +113,11 @@ impl UiEvents {
         self.items.iter_mut().find(|k| k.event.is_some_and(&f))?.event.take()
     }
 
+    /// Whether an event that is still kept is about a node `f` picks.
+    pub fn any_about(&self, f: impl Fn(UiId) -> bool) -> bool {
+        self.items.iter().any(|k| k.event.is_some_and(|e| f(e.node())))
+    }
+
     /// Takes back the events of a node that is gone.
     pub fn forget(&mut self, id: UiId) {
         for kept in &mut self.items {
