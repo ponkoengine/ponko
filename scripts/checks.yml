@@ -1606,6 +1606,7 @@ jobs:
           web/build.sh --features text-shaping coin_dash
           web/build.sh --features physics ember_hop
           web/build.sh lights2d
+          web/build.sh web_lifecycle
           web/build.sh --features editor web_editor_save
           web/build.sh --features editor,3d web_editor_unloaded
           web/build.sh lockstep
@@ -1703,6 +1704,16 @@ jobs:
         timeout-minutes: 5
         if: ${{ !cancelled() }}
         run: node web/smoke/runtime-failures.mjs
+      # The page's lifecycle (web/smoke/lifecycle.mjs, examples/web_lifecycle):
+      # hiding the page must give the game one last frame with `Suspended`
+      # (whose save is kept) and pause its sound, showing it must give
+      # `Resumed` and go on from the same place, a game can keep its sound
+      # playing meanwhile, and sound the browser paused must come back at a
+      # click, a key and when the page is shown.
+      - name: Chromium, a hidden page and paused sound
+        timeout-minutes: 5
+        if: ${{ !cancelled() }}
+        run: node web/smoke/lifecycle.mjs
       # Key labels in a browser (web/smoke/key-labels.mjs): with a French
       # keyboard layout map, with no map and with a refused one, the labels
       # come from the map or are learned from key presses. Uses the web_smoke

@@ -49,7 +49,8 @@ pub enum PonkoWindowEventKind {
     /// The DPI scale changed; `scale_factor` is the new one.
     PONKO_WINDOW_EVENT_SCALE_FACTOR_CHANGED = 4,
     /// The app lost the screen to the system (a phone: background, a call,
-    /// the app switcher): save now; no frames run until it resumes.
+    /// the app switcher; a browser: its page was hidden): save now; no frames
+    /// run until it resumes.
     PONKO_WINDOW_EVENT_SUSPENDED = 5,
     /// The app is in front again after a suspend.
     PONKO_WINDOW_EVENT_RESUMED = 6,
@@ -1103,7 +1104,7 @@ pub unsafe extern "C" fn ponko_ctx_window_feed_safe_insets(ctx: *mut PonkoCtx, i
 }
 /// Writes whether the app is suspended (Rust `WindowService::suspended`):
 /// between `PONKO_WINDOW_EVENT_SUSPENDED` and `PONKO_WINDOW_EVENT_RESUMED`;
-/// always false on desktops and the web.
+/// always false on desktops.
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_window_suspended(std::ptr::null_mut(), std::ptr::null_mut()) } as u32, 1);
 /// ```

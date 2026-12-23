@@ -41,6 +41,8 @@ impl std::ops::Deref for ShaderCode {
     }
 }
 
+// A browser's shader module belongs to the page's thread.
+#[cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
 impl ShaderCode {
     /// `device.create_shader_module` of `wgsl`, keeping the code for the cache.
     pub fn new(device: &wgpu::Device, label: Option<&str>, wgsl: impl Into<Cow<'static, str>>) -> Self {

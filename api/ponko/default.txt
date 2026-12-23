@@ -1223,7 +1223,9 @@ pub fn ponko::audio::Audio::set_music_layer(&mut self, usize, f32, f32, ponko::a
 pub fn ponko::audio::Audio::set_music_speed(&mut self, f32, f32)
 pub fn ponko::audio::Audio::stop_music(&mut self, f32, ponko::audio::Quantize)
 impl ponko::audio::Audio
+pub fn ponko::audio::Audio::plays_while_hidden(&self) -> bool
 pub fn ponko::audio::Audio::session_category(&self) -> ponko::audio::AudioSessionCategory
+pub fn ponko::audio::Audio::set_play_while_hidden(&mut self, bool)
 pub fn ponko::audio::Audio::set_session_category(&mut self, ponko::audio::AudioSessionCategory) -> core::result::Result<(), ponko::error::Error>
 impl core::default::Default for ponko::audio::Audio
 pub fn ponko::audio::Audio::default() -> Self
@@ -2707,6 +2709,7 @@ pub fn ponko::game::ConfiguredGame::input_injection(self, bool) -> Self
 pub fn ponko::game::ConfiguredGame::input_scenario(self, ponko::scenario::InputScenario) -> Self
 pub fn ponko::game::ConfiguredGame::inspector(self, bool) -> Self
 pub fn ponko::game::ConfiguredGame::lockstep(self, ponko::net::Net) -> Self
+pub fn ponko::game::ConfiguredGame::max_sim_time_per_frame(self, core::time::Duration) -> Self
 pub fn ponko::game::ConfiguredGame::messages(self, ponko::net::NetMessages) -> Self
 pub fn ponko::game::ConfiguredGame::on_enter<S: ponko::state::States>(self, S, impl core::ops::function::FnMut(&mut ponko::prelude::Ctx) + 'static) -> Self
 pub fn ponko::game::ConfiguredGame::on_exit<S: ponko::state::States>(self, S, impl core::ops::function::FnMut(&mut ponko::prelude::Ctx) + 'static) -> Self
@@ -2769,6 +2772,7 @@ pub fn ponko::game::Game::input_injection(self, bool) -> Self
 pub fn ponko::game::Game::input_scenario(self, ponko::scenario::InputScenario) -> Self
 pub fn ponko::game::Game::inspector(self, bool) -> Self
 pub fn ponko::game::Game::lockstep(self, ponko::net::Net) -> Self
+pub fn ponko::game::Game::max_sim_time_per_frame(self, core::time::Duration) -> Self
 pub fn ponko::game::Game::messages(self, ponko::net::NetMessages) -> Self
 pub fn ponko::game::Game::new(impl core::convert::Into<alloc::string::String>, u32, u32) -> Self
 pub fn ponko::game::Game::on_enter<S: ponko::state::States>(self, S, impl core::ops::function::FnMut(&mut ponko::prelude::Ctx) + 'static) -> Self
@@ -7853,6 +7857,7 @@ pub fn ponko::game::ConfiguredGame::input_injection(self, bool) -> Self
 pub fn ponko::game::ConfiguredGame::input_scenario(self, ponko::scenario::InputScenario) -> Self
 pub fn ponko::game::ConfiguredGame::inspector(self, bool) -> Self
 pub fn ponko::game::ConfiguredGame::lockstep(self, ponko::net::Net) -> Self
+pub fn ponko::game::ConfiguredGame::max_sim_time_per_frame(self, core::time::Duration) -> Self
 pub fn ponko::game::ConfiguredGame::messages(self, ponko::net::NetMessages) -> Self
 pub fn ponko::game::ConfiguredGame::on_enter<S: ponko::state::States>(self, S, impl core::ops::function::FnMut(&mut ponko::prelude::Ctx) + 'static) -> Self
 pub fn ponko::game::ConfiguredGame::on_exit<S: ponko::state::States>(self, S, impl core::ops::function::FnMut(&mut ponko::prelude::Ctx) + 'static) -> Self
@@ -8071,6 +8076,7 @@ pub fn ponko::game::Game::input_injection(self, bool) -> Self
 pub fn ponko::game::Game::input_scenario(self, ponko::scenario::InputScenario) -> Self
 pub fn ponko::game::Game::inspector(self, bool) -> Self
 pub fn ponko::game::Game::lockstep(self, ponko::net::Net) -> Self
+pub fn ponko::game::Game::max_sim_time_per_frame(self, core::time::Duration) -> Self
 pub fn ponko::game::Game::messages(self, ponko::net::NetMessages) -> Self
 pub fn ponko::game::Game::new(impl core::convert::Into<alloc::string::String>, u32, u32) -> Self
 pub fn ponko::game::Game::on_enter<S: ponko::state::States>(self, S, impl core::ops::function::FnMut(&mut ponko::prelude::Ctx) + 'static) -> Self

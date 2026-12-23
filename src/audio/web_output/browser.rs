@@ -43,7 +43,30 @@ impl BrowserStatus {
         self.0
             .borrow()
             .upgrade()
-            .is_some_and(|stream| stream.ready.get() && stream.context.state() == AudioContextState::Running)
+            .is_some_and(|stream| stream.ready.get() && stream.running())
+    }
+
+    /// Stops the page's sound where it is, until [`resume`](Self::resume).
+    pub(in crate::audio) fn pause(&self) {
+        if let Some(stream) = self.0.borrow().upgrade()
+            && let Ok(paused) = stream.context.suspend()
+        {
+            spawn_local(async move {
+                let _ = JsFuture::from(paused).await;
+            });
+        }
+    }
+
+    /// Lets the sound go on: after [`pause`](Self::pause), or after the
+    /// browser itself paused it (a call or a locked screen on a phone).
+    /// Does nothing while it plays.
+    pub(in crate::audio) fn resume(&self) {
+        if let Some(stream) = self.0.borrow().upgrade()
+            && !stream.running()
+            && let Err(error) = stream.resume()
+        {
+            warn_unavailable(&error);
+        }
     }
 }
 
@@ -80,7 +103,6 @@ impl Backend for BrowserOutput {
                 .map_err(web_error("creating the output buffer"))
         };
         let buffers = [make_buffer()?, make_buffer()?];
-        let resumed = context.resume().map_err(web_error("resuming AudioContext"))?;
         let stream = Rc::new_cyclic(|weak: &Weak<Stream>| Stream {
             context: context.clone(),
             ready: Cell::new(false),
@@ -107,21 +129,8 @@ impl Backend for BrowserOutput {
                 })
             }),
         });
-        let weak = Rc::downgrade(&stream);
-        *self.status.0.borrow_mut() = weak.clone();
-        spawn_local(async move {
-            let result = JsFuture::from(resumed).await;
-            if let Some(stream) = weak.upgrade() {
-                match result
-                    .map_err(web_error("resuming AudioContext"))
-                    .and_then(|_| stream.schedule(0))
-                    .and_then(|_| stream.schedule(1))
-                {
-                    Ok(()) => stream.ready.set(true),
-                    Err(error) => stream.fail(&error),
-                }
-            }
-        });
+        *self.status.0.borrow_mut() = Rc::downgrade(&stream);
+        stream.resume()?;
         self.stream = Some(stream);
         Ok(())
     }
@@ -158,6 +167,32 @@ struct Mix {
 }
 
 impl Stream {
+    fn running(&self) -> bool {
+        self.context.state() == AudioContextState::Running
+    }
+
+    /// Asks the browser to run the context. The first time it does, the
+    /// first buffers are scheduled; from then on each one that ends
+    /// schedules the next, across pauses too.
+    fn resume(self: &Rc<Self>) -> Result<(), String> {
+        let resumed = self.context.resume().map_err(web_error("resuming AudioContext"))?;
+        let weak = Rc::downgrade(self);
+        spawn_local(async move {
+            let result = JsFuture::from(resumed).await;
+            let Some(stream) = weak.upgrade() else { return };
+            if let Err(error) = result {
+                // The next gesture asks again.
+                warn_unavailable(&web_error("resuming AudioContext")(error));
+            } else if !stream.ready.get() {
+                match stream.schedule(0).and_then(|()| stream.schedule(1)) {
+                    Ok(()) => stream.ready.set(true),
+                    Err(error) => stream.fail(&error),
+                }
+            }
+        });
+        Ok(())
+    }
+
     fn schedule(&self, slot: usize) -> Result<(), String> {
         let mut mix = self.mix.borrow_mut();
         let Mix {

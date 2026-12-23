@@ -5846,6 +5846,10 @@ enum PonkoStatus ponko_ctx_audio_set_session_category(struct PonkoCtx *ctx, uint
 
 enum PonkoStatus ponko_ctx_audio_session_category(struct PonkoCtx *ctx, uint32_t *category);
 
+enum PonkoStatus ponko_ctx_audio_set_play_while_hidden(struct PonkoCtx *ctx, bool play);
+
+enum PonkoStatus ponko_ctx_audio_plays_while_hidden(struct PonkoCtx *ctx, bool *out_plays);
+
 enum PonkoStatus ponko_ctx_set_audio_output_device(struct PonkoCtx *ctx, const char *device);
 
 enum PonkoStatus ponko_ctx_audio_output_device(struct PonkoCtx *ctx,
@@ -6381,6 +6385,8 @@ struct PonkoGame *ponko_game_new(const char *title, uint32_t width, uint32_t hei
 void ponko_game_free(struct PonkoGame *game);
 
 enum PonkoStatus ponko_game_fixed_hz(struct PonkoGame *game, uint32_t hz);
+
+enum PonkoStatus ponko_game_max_sim_time_per_frame(struct PonkoGame *game, double seconds);
 
 enum PonkoStatus ponko_game_seed(struct PonkoGame *game, uint64_t seed);
 

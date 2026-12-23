@@ -56,8 +56,14 @@ fn a_web_package_names_no_folder_of_the_machine_that_built_it() {
     let projects = std::env::temp_dir().join(format!("ponko-package-web-{}", std::process::id()));
     std::fs::create_dir_all(&projects).unwrap();
     let _projects = Remove(projects.clone());
-    let target =
-        std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| root.join("target/ponko-package-e2e"), PathBuf::from);
+    let (target, _target) = match std::env::var_os("CARGO_TARGET_DIR") {
+        Some(dir) => (PathBuf::from(dir), None),
+        None => {
+            // Not the other test's folder: it deletes its own.
+            let dir = root.join("target/ponko-package-web-e2e");
+            (dir.clone(), Some(Remove(dir)))
+        }
+    };
     let ponko = |dir: &Path, args: &[&str]| {
         let out = Command::new(env!("CARGO_BIN_EXE_ponko"))
             .current_dir(dir)

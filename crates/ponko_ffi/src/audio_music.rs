@@ -696,6 +696,43 @@ pub unsafe extern "C" fn ponko_ctx_audio_session_category(ctx: *mut PonkoCtx, ca
     })
 }
 
+/// Whether a browser game's sound plays on while its page is hidden (Rust
+/// `Audio::set_play_while_hidden`). By default it pauses and goes on from
+/// the same place. Changes nothing in a native game.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_audio_set_play_while_hidden(std::ptr::null_mut(), true) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_audio_set_play_while_hidden(ctx: *mut PonkoCtx, play: bool) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            c.audio.set_play_while_hidden(play);
+            Ok(())
+        })
+    })
+}
+
+/// Writes whether the sound plays on while the web page is hidden (Rust
+/// `Audio::plays_while_hidden`).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_audio_plays_while_hidden(std::ptr::null_mut(), std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `out_plays` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_audio_plays_while_hidden(ctx: *mut PonkoCtx, out_plays: *mut bool) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        if out_plays.is_null() {
+            return Err(invalid("out_plays is null"));
+        }
+        ctx_access(ctx, |c| out(out_plays, c.audio.plays_while_hidden()))
+    })
+}
+
 /// Plays on the device with this id or name from now on; null follows the
 /// system's default (Rust `Audio::set_output_device`). An unknown device is
 /// `PONKO_NOT_FOUND`.

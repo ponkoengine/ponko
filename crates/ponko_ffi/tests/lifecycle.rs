@@ -143,6 +143,24 @@ fn the_keyboard_inset_is_what_was_fed_and_nonsense_counts_as_none() {
 }
 
 #[test]
+fn sound_pauses_with_a_hidden_page_unless_the_game_keeps_it() {
+    unsafe {
+        run_ctx(|ctx| {
+            let mut plays = true;
+            assert_eq!(ponko_ctx_audio_plays_while_hidden(ctx, &mut plays), PONKO_OK);
+            assert!(!plays, "the default");
+            assert_eq!(ponko_ctx_audio_set_play_while_hidden(ctx, true), PONKO_OK);
+            assert_eq!(ponko_ctx_audio_plays_while_hidden(ctx, &mut plays), PONKO_OK);
+            assert!(plays);
+            assert_eq!(
+                ponko_ctx_audio_plays_while_hidden(ctx, null_mut()),
+                PONKO_INVALID_ARGUMENT
+            );
+        });
+    }
+}
+
+#[test]
 fn the_audio_session_category_is_kept_and_unknown_ones_are_refused() {
     use PonkoAudioSessionCategory::*;
     unsafe {
