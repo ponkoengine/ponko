@@ -181,33 +181,54 @@ fn a_scene_with_an_unreflected_component_changes_nothing() {
     );
 }
 
+/// Missing files, one of every kind that a level can name.
 #[test]
-fn a_scene_with_a_missing_texture_changes_nothing_but_keeps_loaded_ones() {
+fn a_level_opens_without_its_files_and_keeps_their_names() {
     let file = TempAsset(unique("test-lifecycle-missing-asset.json"));
-    let sprite =
-        |texture: &str| serde_json::json!({ "texture": texture, "size": [8.0, 8.0], "color": [1.0, 1.0, 1.0, 1.0] });
+    #[cfg_attr(not(feature = "3d"), expect(unused_mut, reason = "only 3D adds more"))]
+    let mut entities = vec![
+        serde_json::json!({ "entity": 0, "components": { "Sprite": { "texture": "crab.png" } } }),
+        serde_json::json!({ "entity": 1, "components": { "Sprite": { "texture": "no/such.png" } } }),
+        serde_json::json!({ "entity": 2, "components": { "Skeleton2D": { "skeleton": "no/bones.json" } } }),
+    ];
+    #[cfg(feature = "3d")]
+    entities.push(serde_json::json!({ "entity": 3, "components": {
+        "Model": { "mesh": "no/house.glb" },
+        "ModelMaterial": { "texture": "no/wall.png" },
+        "AudioSource3D": { "sound": "no/wind.ogg" },
+    } }));
+    #[cfg(feature = "physics3d")]
+    entities.push(serde_json::json!({ "entity": 4, "components": {
+        "Collider3D": { "shape": { "Mesh": { "file": "no/rock.glb" } } },
+    } }));
     write_asset(
         file.0,
-        &serde_json::json!({
-            "format": "ponko-world", "version": 1,
-            "entities": [
-                { "entity": 0, "components": { "Sprite": sprite("crab.png") } },
-                { "entity": 1, "components": { "Sprite": sprite("no-such-texture.png") } },
-            ],
-        }),
+        &serde_json::json!({ "format": "ponko-world", "version": 1, "entities": entities }),
     );
-    let mut world = Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-        ctx.world.reflect::<Tag>();
+    let mut world = Game::new("t", 1, 1).run_headless_with(2, |ctx| {
         ctx.world.spawn((Tag(4),));
-        let err = ctx.load_scene(file.0).unwrap_err();
-        assert!(err.message().contains("no-such-texture.png"), "{err}");
-        // Preloading is not undone: the texture that did load is cached and
-        // named, so loading it again gives the same handle.
-        let crab = ctx.gfx.load_texture("crab.png");
-        assert_eq!(ctx.gfx.load_texture("crab.png"), crab);
+        ctx.load_scene(file.0).unwrap();
+        let saved = ctx.world.save().unwrap().to_string();
+        for name in ["crab.png", "no/such.png", "no/bones.json"] {
+            assert!(saved.contains(name), "{name}: {saved}");
+        }
+        #[cfg(feature = "3d")]
+        for name in ["no/house.glb", "no/wall.png", "no/wind.ogg"] {
+            assert!(saved.contains(name), "{name}: {saved}");
+        }
+        #[cfg(feature = "physics3d")]
+        assert!(saved.contains("no/rock.glb"), "{saved}");
+        // Whoever loads one by hand still hears that it isn't there.
+        assert!(ctx.gfx.try_load_texture("no/such.png").is_err());
+        assert!(ctx.try_load_skeleton2d("no/bones.json").is_err());
+        #[cfg(feature = "3d")]
+        assert!(ctx.gfx.try_load_mesh("no/house.glb").is_err() && ctx.audio.try_load_sound("no/wind.ogg").is_err());
+        #[cfg(feature = "physics3d")]
+        assert!(ctx.try_load_collision_mesh("no/rock.glb").is_err());
+        ctx.load_scene(file.0).unwrap();
     });
-    assert_eq!(world.query::<&Tag>().iter().map(|t| t.0).collect::<Vec<_>>(), [4]);
-    assert_eq!(world.query::<&Sprite>().iter().count(), 0);
+    assert_eq!(world.query::<&Tag>().iter().count(), 0);
+    assert_eq!(world.query::<&Sprite>().iter().count(), 2);
 }
 
 #[cfg(feature = "physics")]

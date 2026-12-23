@@ -467,6 +467,59 @@ mod floating {
     }
 
     #[test]
+    fn a_beach_ball_dropped_into_water_bobs_and_settles() {
+        #[derive(Default)]
+        struct Path(Vec<(f32, f32)>);
+        // The last is the same ball, made small and scaled up.
+        for (density, drag, radius) in [(3.0, 4.0, 0.2), (12.0, 4.0, 0.2), (3.0, 100.0, 0.2), (3.0, 4.0, 0.1)] {
+            let world = Game::new("ball", 64, 64)
+                .physics3d(vec3(0.0, -9.81, 0.0))
+                .plugin(WaterPlugin)
+                .sim_system(|ctx: &mut Ctx| {
+                    let ball = ctx
+                        .world
+                        .query::<(Entity, &Buoyancy)>()
+                        .iter()
+                        .map(|b| b.0)
+                        .next()
+                        .unwrap();
+                    let speed = ctx.world.get::<ponko::d3::Velocity>(ball).unwrap().linear.y;
+                    if let Some(at) = ctx.physics3d.position(ball) {
+                        ctx.world.resource_mut::<Path>().0.push((at.y, speed));
+                    }
+                })
+                .run_headless_with(1200, move |ctx| {
+                    ctx.world.insert_resource(Path::default());
+                    Water::spawn(
+                        ctx,
+                        WaterDesc::lake(Vec2::ZERO, vec2(40.0, 40.0), 2.0).with_waves(Waves::none()),
+                    );
+                    ctx.world.spawn((
+                        Transform {
+                            position: vec3(0.0, 7.0, 0.0),
+                            scale: Vec3::splat(0.2 / radius),
+                            ..Transform::default()
+                        },
+                        RigidBody::dynamic(),
+                        Collider::sphere(radius).density(density),
+                        Buoyancy::sphere(radius).with_drag(drag),
+                        ponko::d3::Velocity::default(),
+                    ));
+                });
+            let path = &world.resource::<Path>().0;
+            let hit = path.iter().position(|p| p.0 < 2.2).unwrap();
+            let (into, out) = path[hit..]
+                .iter()
+                .fold((0.0f32, 0.0f32), |(i, o), p| (i.max(-p.1), o.max(p.1)));
+            let top = path[hit + 1..].iter().fold(0.0f32, |top, p| top.max(p.0));
+            let what = format!("{density} kg/m³, drag {drag}: in at {into}, out at {out}, up to {top}");
+            assert!(out < into && top < 2.8, "{what}");
+            let end = path.last().unwrap();
+            assert!((end.0 - 2.2).abs() < 0.05 && end.1.abs() < 0.01, "{what}, now {end:?}");
+        }
+    }
+
+    #[test]
     fn a_body_with_many_sample_points_floats_as_high_as_one_with_eight() {
         let size = vec3(2.0, 0.8, 2.0);
         // The box's own layers, each point four by four finer: 128 in all.

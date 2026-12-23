@@ -496,7 +496,9 @@ impl<const N: usize> Edges<N> {
 #[derive(Debug, Clone)]
 pub(super) struct ButtonStates<const N: usize> {
     pub(super) down: [bool; N],
-    /// Which were down when the last tick ended.
+    /// Which the UI used and has until they are let go: up for ticks.
+    pub(super) taken: [bool; N],
+    /// Which were down, for ticks, when the last tick ended.
     down_at_tick: [bool; N],
     edges: Since<Edges<N>>,
 }
@@ -505,6 +507,7 @@ impl<const N: usize> ButtonStates<N> {
     const fn new() -> Self {
         Self {
             down: [false; N],
+            taken: [false; N],
             down_at_tick: [false; N],
             edges: Since::new(Edges::NONE),
         }
@@ -513,10 +516,30 @@ impl<const N: usize> ButtonStates<N> {
     fn set(&mut self, i: usize, is_down: bool) {
         match (self.down[i], is_down) {
             (false, true) => self.edges.both(|e| e.pressed[i] = true),
+            (true, false) if self.taken[i] => self.edges.frame.released[i] = true,
             (true, false) => self.edges.both(|e| e.released[i] = true),
             _ => {}
         }
         self.down[i] = is_down;
+        self.taken[i] &= is_down;
+    }
+
+    /// Whether button `i` is down for `reader`.
+    #[inline]
+    pub(super) fn down_for(&self, i: usize, reader: Reader) -> bool {
+        self.down[i] && (reader == Reader::Frame || !self.taken[i])
+    }
+
+    /// The UI used button `i`: ticks see neither its press nor its release,
+    /// and see it up until it is let go and pressed again.
+    fn take(&mut self, i: usize) {
+        self.taken[i] = self.down[i];
+        if !self.down[i] {
+            self.down_at_tick[i] = false;
+        }
+        self.edges.tick.pressed[i] = false;
+        // Held since before (another press): for ticks it ended here.
+        self.edges.tick.released[i] = self.down_at_tick[i];
     }
 
     fn release_all(&mut self) {
@@ -531,14 +554,17 @@ impl<const N: usize> ButtonStates<N> {
 
     fn end_tick(&mut self) {
         self.edges.tick = Edges::NONE;
-        self.down_at_tick = self.down;
+        for i in 0..N {
+            self.down_at_tick[i] = self.down[i] && !self.taken[i];
+        }
     }
 
     /// The simulation is paused: as [`since::Button::paused`].
     fn paused(&mut self) {
         for i in 0..N {
-            self.edges.tick.pressed[i] = self.down[i] && !self.down_at_tick[i];
-            self.edges.tick.released[i] = !self.down[i] && self.down_at_tick[i];
+            let down = self.down[i] && !self.taken[i];
+            self.edges.tick.pressed[i] = down && !self.down_at_tick[i];
+            self.edges.tick.released[i] = !down && self.down_at_tick[i];
         }
     }
 }
@@ -560,7 +586,10 @@ impl<const N: usize> ButtonStates<N> {
 ///   tick of a frame doesn't see it again. After a pause, the next tick sees
 ///   how the pause ended: a key still held is pressed, one let go is
 ///   released, and what was pressed and let go meanwhile (a click on
-///   "Resume") is not seen. A system that runs [`every`](crate::game::IntoSystem::every) few ticks
+///   "Resume") is not seen. A button, key or click the retained UI used (it
+///   pressed the focused button, closed a screen) is not seen by simulation
+///   systems at all: for them it is up until it is let go and pressed again.
+///   A system that runs [`every`](crate::game::IntoSystem::every) few ticks
 ///   sees only the presses of its own ticks.
 ///   Install bindings with [`set_actions`](Self::set_actions) in setup.
 /// - **What it needs:** a window for live input (feature `window`) and the
@@ -978,7 +1007,7 @@ impl Input {
     /// ```
     #[must_use]
     pub fn key_down(&self, key: Key) -> bool {
-        self.keys.down[key as usize]
+        self.keys.down_for(key as usize, self.reader)
     }
 
     /// `true` only on the frame `key` went down. Good for jumps, menus, toggles.
@@ -1040,7 +1069,7 @@ impl Input {
     /// ```
     #[must_use]
     pub fn mouse_down(&self, button: MouseButton) -> bool {
-        self.mouse.down[button as usize]
+        self.mouse.down_for(button as usize, self.reader)
     }
 
     /// `true` only on the frame `button` went down; on the next frame it is
@@ -1177,7 +1206,7 @@ impl Input {
     /// ```
     #[must_use]
     pub fn gamepad_down(&self, pad: Gamepad, button: GamepadButton) -> bool {
-        self.pads[pad.slot()].buttons.down[button as usize]
+        self.pads[pad.slot()].buttons.down_for(button as usize, self.reader)
     }
 
     /// `true` only on the frame `button` went down on `pad`.
@@ -1406,7 +1435,7 @@ impl Input {
     /// # }
     /// ```
     pub fn action_down(&self, action: impl crate::actions::ActionRef) -> bool {
-        self.actions.down(action)
+        self.actions.down(action, self.reader)
     }
 
     /// Whether a named button became held this frame. An unknown name, or

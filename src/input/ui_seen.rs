@@ -8,6 +8,8 @@ use glam::Vec2;
 
 use super::since::Reader;
 use super::{Edges, GamepadButton, Input, Key, MAX_GAMEPADS, MouseButton};
+use crate::actions::ButtonBinding;
+use crate::ui::UiUsed;
 
 /// The frame's edges: pressed and released this frame, for every button
 /// the UI reads, plus the wheel and how much text was typed.
@@ -139,6 +141,77 @@ impl Input {
             .set_pointer_edges(held_back.pointer_pressed, held_back.pointer_released);
         self.mark_ui_seen();
         self.set_reader(self.ui_seen.reader);
+    }
+
+    /// The UI used some of this frame's input to press a button or close
+    /// something: that is no press in the world. Simulation systems see those
+    /// buttons up until they are let go and pressed again; frame systems see
+    /// them as they are and ask `Ui::wants_keyboard` and `Ui::wants_pointer`.
+    pub(crate) fn take_used(&mut self, used: &UiUsed) {
+        if !used.any() {
+            return;
+        }
+        let buttons = used.buttons;
+        let fingers = used.pointer && self.touch.pointer_is_touch;
+        let mouse = |b| match b {
+            MouseButton::Left => used.pointer && !fingers,
+            MouseButton::Right => used.secondary,
+            _ => false,
+        };
+        let key = |k| match k {
+            Key::Enter | Key::Space => used.confirm,
+            Key::Escape => used.cancel,
+            Key::F10 => used.menu,
+            _ => false,
+        };
+        let pad = |b| {
+            (used.confirm && b == buttons.confirm)
+                || (used.cancel && b == buttons.cancel)
+                || (used.menu && b == buttons.menu)
+        };
+        // Only what changed now: a Space held in the game when Enter
+        // pressed the button stays held.
+        let (keys, mice) = (self.keys.edges.frame, self.mouse.edges.frame);
+        for (i, &k) in Key::ALL.iter().enumerate() {
+            debug_assert_eq!(k as usize, i);
+            if keys.pressed[i] && (key(k) || used.captured == Some(ButtonBinding::Key(k))) {
+                self.keys.take(i);
+            }
+        }
+        for &b in &MouseButton::ALL {
+            let i = b as usize;
+            if (mice.pressed[i] || mice.released[i]) && (mouse(b) || used.captured == Some(ButtonBinding::Mouse(b))) {
+                self.mouse.take(i);
+            }
+        }
+        for state in &mut self.pads {
+            for &b in &GamepadButton::ALL {
+                let captured = matches!(used.captured, Some(ButtonBinding::Gamepad { button, .. }) if button == b);
+                if state.buttons.edges.frame.pressed[b as usize] && (pad(b) || captured) {
+                    state.buttons.take(b as usize);
+                }
+            }
+        }
+        if fingers {
+            self.touch.take_gestures();
+        }
+        self.refresh_actions();
+        // The actions bound to one of them: their press is gone as well.
+        let (now_keys, now_mice, pads) = (&self.keys, &self.mouse, &self.pads);
+        self.actions.taken(|binding| match *binding {
+            ButtonBinding::Key(k) => keys.pressed[k as usize] && !now_keys.edges.tick.pressed[k as usize],
+            ButtonBinding::Mouse(b) => {
+                let i = b as usize;
+                (mice.pressed[i] && !now_mice.edges.tick.pressed[i])
+                    || (mice.released[i] && !now_mice.edges.tick.released[i])
+            }
+            ButtonBinding::Gamepad { button, .. } => pads.iter().any(|p| {
+                let (i, edges) = (button as usize, &p.buttons.edges);
+                edges.frame.pressed[i] && !edges.tick.pressed[i]
+            }),
+            ButtonBinding::Gesture(_) => fingers,
+            _ => false,
+        });
     }
 
     /// The frame's input is cleared: the next frame's UI pass takes it anew.

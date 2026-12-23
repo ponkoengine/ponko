@@ -83,26 +83,51 @@ paint, and end with `.id()` when you need the id again. `ui.root()` makes a
 detached panel to push as a screen. The builders are shorthand for `add_child`
 plus the setters, which keep working.
 
-`UiLayout` names the common shapes, so no screen needs its own layout helpers:
-`row(height)` and `column(width)` strips, `fill()`, `fixed(w, h)`,
-`anchored(x, y, w, h)` in fractions of the parent (of the window for a screen
-root), `centered(w, h)` for dialogs and `grid(columns, row_height)` for
-inventories, refined with `gap`, `padding`, `grow`, `horizontal`/`vertical` and
-`width`/`height`, and placed in points with `top(y)` and `left(x)` (a
-centered dialog near the top: `UiLayout::centered(360.0, 180.0).top(180.0)`).
+`UiLayout` has the words for where things go, so no screen needs its own
+layout helpers:
+
+| You want | You write |
+|---|---|
+| a menu in the middle, a clock in a corner | `UiLayout::auto().pin(UiPin::Center)`, `.pin(UiPin::TopRight).offset(-16.0, 16.0)` |
+| a size | `.width(300.0)`, `.height(40.0)`, `.width_fraction(0.5)`, `.fill_width()`, `.fill_height()`; `fixed(w, h)` never shrinks |
+| limits, a fixed shape | `.min_width(..)`, `.max_width(..)`, `.min_height(..)`, `.max_height(..)`, `.aspect(16.0 / 9.0)` |
+| children below each other or side by side | `.vertical()`, `.horizontal()`, `.wrapping()` to go on in the next line |
+| a grid | `UiLayout::columns(4)`, columns of different widths with `columns_of([3.0, 1.0])`, rows of one height with `grid(4, 48.0)`; a child over several cells: `.spanning(2, 1)` |
+| space | `.gap(8.0)` between children, `.padding(16.0)` inside the edge, `.margins(l, t, r, b)` outside it; `.gaps(x, y)` and `.paddings(l, t, r, b)` for each side |
+| children in the middle, at the end | `.align(UiAlign::Center)` across the flow, `.spread(UiSpread::Between)` along it, `.align_self(..)` for one child |
+| the space that is left | `.grow(1.0)` |
+
+`fill()`, `row(height)`, `column(width)`, `centered(w, h)` and
+`anchored(x, y, w, h)` (in fractions of the parent, of the window for a screen
+root) are shapes to start from. A pinned node is out of the flow: it takes no
+room from its siblings.
+
+```rust
+use ponko::ui::{UiLayout, UiPin, UiSpread};
+
+let screen = ctx.ui.root().layout(UiLayout::fill()).id();
+let bar = UiLayout::auto().pin(UiPin::Top).fill_width().horizontal().spread(UiSpread::Between).padding(12.0);
+let bar = ctx.ui.panel(screen).layout(bar).id();
+ctx.ui.label(bar, "Level 3");
+ctx.ui.label(bar, "120 coins");
+let map = UiLayout::auto().height(320.0).aspect(1.5).pin(UiPin::Center);
+let map = ctx.ui.panel(screen).layout(map).id();
+let town = UiLayout::fixed(20.0, 20.0).pin(UiPin::TopLeft).offset(150.0, 90.0);
+ctx.ui.button(map, "").layout(town).radius(10.0);
+ctx.ui.label(map, "Old road").rotated(-0.6).layout(UiLayout::auto().pin(UiPin::Center));
+```
+
 `hidden()` takes a node and its subtree out of layout, drawing, input and the
 accessibility tree; set the layout again without it to show the node.
-Preset containers anchor absolute children to their own box. When providing
-a custom Taffy style for a container, use `Position::Relative` to give its
-absolute children the same behavior. Children stack top to bottom, except in
-a row. For a Taffy setting the presets don't cover (named grid lines,
-templates), the escape hatch is
-`UiLayout::unstable_custom(style)`, which wraps a `ui::unstable_taffy::Style`,
-with `unstable_style()`, `unstable_style_mut()` and `into_unstable_style()` to
-read and edit one. That module is the Taffy crate itself, and the `unstable_`
-in each name says what STABILITY.md promises: nothing. These change when ponko
-upgrades Taffy; use the presets in code that must keep compiling. (The old
-names `custom`, `style`, `style_mut` and `into_style` were removed in 0.3.0.)
+
+What these words don't cover (named grid lines, templates) goes through
+`UiLayout::unstable_custom(style)`, a style of the layout library
+([Taffy](https://docs.rs/taffy/0.15.1/taffy/)) as it is, with
+`unstable_style()`, `unstable_style_mut()` and `into_unstable_style()` to read
+and edit one. The `unstable_` in each name says that it changes when ponko
+moves to another version of that library. In such a style, `Position::Relative`
+makes a container the box its pinned children are placed in.
+
 To crop a panel's children to its rectangle, use the Rust builder
 `.clip_children(true)`. It clips both drawing and pointer hit tests
 while leaving the children's layout and positions intact. For decoration
@@ -116,7 +141,21 @@ content dragging and a vertical scrollbar. `set_scroll` uses unscaled layout
 units and clamps offsets during layout. Nested scroll views intersect clips.
 Navigation scrolls the focused widget into view.
 
-Set the theme's `radius` for rounded panel and button fills. For a Rust
+The theme's `radius` rounds panels and controls; `.radius(18.0)` gives one node
+its own corners, and `.radius(UiCorners::top(8.0))` or
+`.radius([8.0, 8.0, 0.0, 0.0])` (clockwise from the top left) each corner its
+own. `.rotated(angle)` draws a node turned about its middle: names on a map, a
+dial's hand. Its place in the layout, where it is clicked and its children stay.
+
+A text field shows `.placeholder("Your name")` until something is typed, and
+`.max_length(16)` stops typing and pasting at 16 characters.
+
+A press on a label, a picture or a panel inside a button is a press on that
+button, so a card with a picture and a price in it is one button. For a
+picture or a label that lies over other things and is not part of them, use
+`.pointer_events(false)`.
+
+For a Rust
 textured button whose image should show hover or pressed colors, enable
 `.texture_state_tint(true)`. The state color multiplies the texture's
 normal tint, including alpha, and follows the theme's state transition.
@@ -1290,7 +1329,19 @@ it hits, unless the screen's own UI wants the pointer. Clicking a panel also
 gives it the keyboard (typing, Tab, Enter) until another is clicked; the others
 only see the pointer. `panel.pointer()` is where the aim is on it this frame, in
 its pixels (`None` when it is off the panel), and `panel.interactive = false`
-turns its input off. Events, focus and the screen stack belong to each panel's
+turns its input off.
+
+A panel answers only to a player who could use it: from the side it is drawn
+on, within `panel.reach`, and with 3D physics only while nothing solid is in
+between (sensors, the player's own body and the case the panel is built into
+don't count). A press that reaches no panel is the game's, so
+`ctx.ui.wants_pointer()` is false and the shot is fired. The reach is 4 m,
+counted from the entity with `CameraTarget`, or from the camera when there is
+none. Set it higher for a big sign, for a camera high above the level or for a
+laser pointer in VR; `f32::INFINITY` is any distance. In C++:
+`ctx.set_ui_panel_reach(entity, meters)`.
+
+Events, focus and the screen stack belong to each panel's
 own `Ui`: read them from it.
 
 When the cursor is locked (a first-person game) or the aim isn't the mouse (a

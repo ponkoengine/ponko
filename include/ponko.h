@@ -350,7 +350,7 @@
 
 #define PONKO_FIRST_PERSON_CAMERA_VERSION 1
 
-#define PONKO_THIRD_PERSON_CAMERA_VERSION 1
+#define PONKO_THIRD_PERSON_CAMERA_VERSION 2
 
 #define PONKO_VIEW_MODEL_VERSION 1
 
@@ -2673,13 +2673,31 @@ typedef struct PonkoModBytes {
 typedef struct PonkoNavBakeSettings {
   float agent_radius;
   float agent_height;
-  float max_climb;
+  float step_height;
   float max_slope;
   float cell_size;
   float cell_height;
   uint32_t tile_size;
   bool carving;
 } PonkoNavBakeSettings;
+
+typedef struct PonkoCollisionGroups {
+  uint32_t memberships;
+  uint32_t filter;
+} PonkoCollisionGroups;
+
+typedef struct PonkoCharacter3D {
+  float height;
+  float radius;
+  float max_slope;
+  float step_height;
+  float snap_distance;
+  float push_mass;
+  float gravity_scale;
+  struct PonkoCollisionGroups groups;
+  struct PonkoVec3 velocity;
+  bool grounded;
+} PonkoCharacter3D;
 
 typedef struct PonkoNavCrowdStats {
   uint32_t struct_size;
@@ -2882,11 +2900,6 @@ typedef struct PonkoJoint3D {
   float swing_cone;
 } PonkoJoint3D;
 
-typedef struct PonkoCollisionGroups {
-  uint32_t memberships;
-  uint32_t filter;
-} PonkoCollisionGroups;
-
 typedef struct PonkoRigidBody3D {
   uint32_t kind;
   float gravity_scale;
@@ -2917,19 +2930,6 @@ typedef struct PonkoCollider3D {
   bool sensor;
   struct PonkoCollisionGroups groups;
 } PonkoCollider3D;
-
-typedef struct PonkoCharacter3D {
-  float height;
-  float radius;
-  float max_slope;
-  float step_height;
-  float snap_distance;
-  float push_mass;
-  float gravity_scale;
-  struct PonkoCollisionGroups groups;
-  struct PonkoVec3 velocity;
-  bool grounded;
-} PonkoCharacter3D;
 
 typedef struct PonkoTerrainCollider {
   struct PonkoCollisionMesh mesh;
@@ -3698,6 +3698,7 @@ typedef struct PonkoTileMap {
   float z;
   struct PonkoColor color;
   uint16_t *tiles;
+  uint8_t *flips;
 } PonkoTileMap;
 
 typedef struct PonkoUiAccessChanges {
@@ -3896,6 +3897,7 @@ typedef struct PonkoUiPaint {
   bool has_texture;
   struct PonkoTexture texture;
   float slice;
+  float radius[4];
 } PonkoUiPaint;
 
 typedef struct PonkoUiInput {
@@ -4510,6 +4512,9 @@ typedef struct PonkoThirdPersonCamera {
   float current_distance;
   struct PonkoVec3 last_pivot;
   bool started;
+  struct PonkoCollisionGroups walls;
+  bool stopped_by_bodies;
+  float shoulder_in;
 } PonkoThirdPersonCamera;
 
 typedef struct PonkoViewModel {
@@ -7149,6 +7154,11 @@ enum PonkoStatus ponko_tilemap_set_parallax(struct PonkoWorld *world,
                                             struct PonkoVec2 parallax,
                                             struct PonkoVec2 origin);
 
+enum PonkoStatus ponko_tilemap_set_repeat(struct PonkoWorld *world,
+                                          uint64_t entity,
+                                          bool repeat_x,
+                                          bool repeat_y);
+
 enum PonkoStatus ponko_tilemap_animate(struct PonkoWorld *world,
                                        uint64_t entity,
                                        uint16_t tile,
@@ -7592,6 +7602,8 @@ enum PonkoStatus ponko_clip_set_morph_track(struct PonkoClip *clip,
 enum PonkoStatus ponko_ctx_write_animated_morphs(struct PonkoCtx *ctx);
 
 struct PonkoNavBakeSettings ponko_nav_bake_settings_default(void);
+
+struct PonkoNavBakeSettings ponko_nav_bake_settings_for_character(const struct PonkoCharacter3D *character);
 
 struct PonkoNavSources *ponko_nav_sources_new(void);
 
@@ -10376,6 +10388,10 @@ enum PonkoStatus ponko_ctx_set_ui_panel_interactive(struct PonkoCtx *ctx,
                                                     uint64_t entity_bits,
                                                     bool interactive);
 
+enum PonkoStatus ponko_ctx_set_ui_panel_reach(struct PonkoCtx *ctx,
+                                              uint64_t entity_bits,
+                                              float reach);
+
 enum PonkoStatus ponko_ctx_ui_panel_pointer(struct PonkoCtx *ctx,
                                             uint64_t entity_bits,
                                             bool *out_over,
@@ -10800,6 +10816,21 @@ enum PonkoStatus ponko_ctx_ui_set_tooltip(struct PonkoCtx *ctx,
                                           uint64_t target,
                                           uint64_t id,
                                           const char *text);
+
+enum PonkoStatus ponko_ctx_ui_set_placeholder(struct PonkoCtx *ctx,
+                                              uint64_t target,
+                                              uint64_t id,
+                                              const char *text);
+
+enum PonkoStatus ponko_ctx_ui_set_max_length(struct PonkoCtx *ctx,
+                                             uint64_t target,
+                                             uint64_t id,
+                                             size_t characters);
+
+enum PonkoStatus ponko_ctx_ui_set_rotation(struct PonkoCtx *ctx,
+                                           uint64_t target,
+                                           uint64_t id,
+                                           float angle);
 
 enum PonkoStatus ponko_ctx_ui_tooltip(struct PonkoCtx *ctx,
                                       uint64_t target,

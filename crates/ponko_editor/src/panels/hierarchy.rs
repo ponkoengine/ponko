@@ -14,7 +14,7 @@ use super::files::DraggedFile;
 use super::{Panel, PanelDef, Place};
 use crate::arrange::{self, Put};
 use crate::document::{Document, Entity, Id, Tree};
-use crate::editor::{Editor, Listing, Request};
+use crate::editor::{Editor, Request};
 use crate::find::{self, Search};
 use crate::folders::{self, FolderId, Item, Shelves};
 use crate::level::{Framing, Level};
@@ -77,10 +77,8 @@ struct Hierarchy {
     sweep: Option<Sweep>,
     /// The closed row something is held over, and since when.
     held: Option<(Item, f64)>,
-    /// The start of a name that was typed, and when.
-    typed: (String, f64),
-    /// The last click was in here.
-    clicked: bool,
+    /// The row that is to have the keys.
+    focus: Option<Item>,
 }
 
 /// The mouse button held down in one of the columns: what it does to one
@@ -127,8 +125,6 @@ const EYE: f32 = 34.0;
 const LOCK: f32 = 14.0;
 /// How long a closed row is held over before it opens, in seconds.
 const OPENS: f64 = 0.6;
-/// How long letters belong to one name.
-const NAME: f64 = 0.9;
 
 /// The rows drawn this frame, for what comes after them.
 struct Drawn {
@@ -290,10 +286,8 @@ impl Hierarchy {
         still.and_then(|item| self.at(item)).or_else(|| self.at(picked))
     }
 
-    /// The arrow keys, Enter and letters, while the pointer or the focus
-    /// is here.
+    /// The arrow keys and Enter, while the pointer or the focus is here.
     fn keys(&mut self, ui: &Ui, editor: &mut Editor, level: &mut Level) {
-        self.type_ahead(ui, level);
         if self.rows.is_empty() {
             return;
         }
@@ -339,38 +333,6 @@ impl Hierarchy {
             }
         } else if pressed(Modifiers::NONE, Key::Enter) {
             editor.renaming = Some(row.item);
-        }
-    }
-
-    /// Letters typed one after the other go to the next name that starts
-    /// with them.
-    fn type_ahead(&mut self, ui: &Ui, level: &mut Level) {
-        let (now, text) = ui.input(|i| {
-            let text = i.events.iter().filter_map(|event| match event {
-                egui::Event::Text(text) if !i.modifiers.command && !i.modifiers.alt => Some(text.as_str()),
-                _ => None,
-            });
-            (i.time, text.collect::<String>())
-        });
-        if text.is_empty() || self.rows.is_empty() || !self.clicked {
-            return;
-        }
-        let goes_on = now - self.typed.1 < NAME;
-        if !goes_on {
-            self.typed.0.clear();
-        }
-        self.typed.0.push_str(&text.to_lowercase());
-        self.typed.1 = now;
-        let typed = self.typed.0.clone();
-        let from = self.current(level).map_or(0, |at| if goes_on { at } else { at + 1 });
-        let count = self.rows.len();
-        let named = |at: &usize| {
-            let name = name_of(&level.doc, &self.shelves, self.rows[*at].item);
-            name.to_lowercase().starts_with(&typed)
-        };
-        if let Some(at) = (from..from + count).map(|at| at % count).find(named) {
-            self.select(level, self.rows[at].item);
-            self.scroll_to(at, ui.available_height());
         }
     }
 
@@ -437,7 +399,10 @@ impl Panel for Hierarchy {
                 .show(|ui| add_menu(ui, editor, None));
             let width = ui.available_width();
             let search = widgets::search(ui, &mut self.search, "Search", width);
-            jump = search.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+            jump = search.lost_focus() && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
+            if std::mem::take(&mut editor.finding) {
+                widgets::go_to(ui, &search, &self.search);
+            }
             search.on_hover_text(find::HELP);
         });
         let problems = editor.problems();
@@ -447,7 +412,9 @@ impl Panel for Hierarchy {
         self.list(&level);
         if jump && let Some(row) = self.rows.iter().find(|row| row.found) {
             // Enter in the search box goes on with the first it found.
-            self.select(&mut level, row.item);
+            let item = row.item;
+            self.select(&mut level, item);
+            self.focus = Some(item);
         }
         let empty = level.doc.is_empty() && self.shelves.folders.is_empty();
         if !empty && self.rows.is_empty() {
@@ -498,8 +465,8 @@ impl Hierarchy {
         let t = theme(ui);
         let body = ui.available_rect_before_wrap();
         let over = ui.rect_contains_pointer(body);
-        if ui.input(|i| i.pointer.any_pressed()) {
-            self.clicked = over;
+        if let Some(item) = self.focus.take() {
+            ui.memory_mut(|m| m.request_focus(ui.scope_id().with(item)));
         }
         let quiet = !ui.ctx().text_edit_focused() && editor.palette.is_none() && !egui::Popup::is_any_open(ui.ctx());
         let focused = ui.memory(|m| m.focused());
@@ -508,7 +475,7 @@ impl Hierarchy {
         if (over || focused) && quiet {
             self.keys(ui, editor, level);
             self.list(level);
-            let found = (!self.search.trim().is_empty()).then(|| {
+            editor.found = (!self.search.trim().is_empty()).then(|| {
                 let found = self.rows.iter().filter(|row| row.found);
                 let ids = found.filter_map(|row| match row.item {
                     Item::Entity(id) => Some(id),
@@ -516,10 +483,6 @@ impl Hierarchy {
                 });
                 ids.collect()
             });
-            editor.listing = Listing {
-                letters: self.clicked,
-                found,
-            };
         }
         // Something picked in the view comes into sight here.
         let primary = level.selection.primary();
@@ -1253,7 +1216,8 @@ fn load(ctx: &egui::Context) -> Option<Load> {
     if let Some(folder) = DragAndDrop::payload::<DraggedFolder>(ctx) {
         return Some(Load::Folder(folder.0));
     }
-    DragAndDrop::payload::<DraggedFile>(ctx).map(Load::File)
+    let files = DragAndDrop::payload::<DraggedFile>(ctx);
+    files.filter(|files| !files.1.is_empty()).map(Load::File)
 }
 
 /// What can be added to the level in front: the presets, and the prefabs it

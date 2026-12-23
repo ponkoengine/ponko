@@ -36,16 +36,16 @@ pub struct PonkoNavBakeSettings {
     pub agent_radius: f32,
     /// The headroom agents need. Default 1.8.
     pub agent_height: f32,
-    /// The highest step agents climb. Default 0.4.
-    pub max_climb: f32,
-    /// The steepest walkable slope, in degrees. Default 45.
+    /// The highest step agents climb. Default 0.35.
+    pub step_height: f32,
+    /// The steepest walkable slope, in radians, below a quarter turn. Default 45 degrees.
     pub max_slope: f32,
-    /// Sampling size across the ground; smaller is finer and slower. Default 0.2.
+    /// Sampling size across the ground; smaller is finer and slower. Default 0.16.
     pub cell_size: f32,
-    /// Sampling size in height. Default 0.1.
+    /// Sampling size in height. Default 0.05.
     pub cell_height: f32,
     /// Cells per tile side (8 to 255), grown automatically for very large levels
-    /// (a navmesh holds at most 16,384 tiles). Default 32.
+    /// (a navmesh holds at most 16,384 tiles). Default 40.
     pub tile_size: u32,
     /// Keep cached layers so carving obstacles can cut real holes. Costs bake
     /// time and memory; without it carving obstacles block like ordinary ones.
@@ -55,17 +55,42 @@ pub struct PonkoNavBakeSettings {
 
 /// The default bake: a 0.3 m wide, 1.8 m tall agent on 45° slopes.
 /// ```
-/// assert_eq!(ponko_ffi::ponko_nav_bake_settings_default().max_slope, 45.0);
+/// assert_eq!(ponko_ffi::ponko_nav_bake_settings_default().max_slope, 45f32.to_radians());
 /// ```
 #[unsafe(no_mangle)]
 pub extern "C" fn ponko_nav_bake_settings_default() -> PonkoNavBakeSettings {
     settings_to_c(NavBakeSettings::default())
 }
+/// The bake for this character (Rust `NavBakeSettings::for_character`): its
+/// radius, height, steepest slope and highest step, with cells small enough
+/// that no path leads it where it can't climb. A null `character` gives the
+/// defaults.
+/// ```
+/// let hero = ponko_ffi::ponko_character3d(1.8, 0.3);
+/// let settings = unsafe { ponko_ffi::ponko_nav_bake_settings_for_character(&hero) };
+/// assert!(settings.step_height <= hero.step_height);
+/// ```
+/// # Safety
+/// `character` is null or readable.
+#[cfg(feature = "physics3d")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_nav_bake_settings_for_character(
+    character: *const crate::physics3d::PonkoCharacter3D,
+) -> PonkoNavBakeSettings {
+    // SAFETY: null or readable, by the caller's contract.
+    let Some(c) = (unsafe { character.as_ref() }) else {
+        return ponko_nav_bake_settings_default();
+    };
+    let mut hero = ponko::d3::Character::new(c.height, c.radius);
+    hero.max_slope = c.max_slope;
+    hero.step_height = c.step_height;
+    settings_to_c(NavBakeSettings::for_character(&hero))
+}
 fn settings_to_c(s: NavBakeSettings) -> PonkoNavBakeSettings {
     PonkoNavBakeSettings {
         agent_radius: s.agent_radius,
         agent_height: s.agent_height,
-        max_climb: s.max_climb,
+        step_height: s.step_height,
         max_slope: s.max_slope,
         cell_size: s.cell_size,
         cell_height: s.cell_height,
@@ -77,7 +102,7 @@ fn settings_from_c(s: &PonkoNavBakeSettings) -> NavBakeSettings {
     NavBakeSettings::default()
         .with_agent_radius(s.agent_radius)
         .with_agent_height(s.agent_height)
-        .with_max_climb(s.max_climb)
+        .with_step_height(s.step_height)
         .with_max_slope(s.max_slope)
         .with_cell_size(s.cell_size)
         .with_cell_height(s.cell_height)
