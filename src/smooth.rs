@@ -49,8 +49,7 @@ use crate::three::Transform3D as T3;
 /// lockstep and rollback games have the exact one. A teleport is drawn at
 /// once: a move that is more than four times as long as the entity moved in
 /// a tick before counts as one. So is a transform that a frame system wrote.
-/// A physics body needs no `SmoothMotion`, unless it is a kinematic one that you
-/// move by its transform.
+/// A physics body needs no `SmoothMotion`: physics draws it smoothly.
 ///
 /// Reflected as `SmoothMotion`, so scenes, prefabs and saves can have it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Component, serde::Serialize, serde::Deserialize)]

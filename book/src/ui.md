@@ -37,6 +37,10 @@ on every part, controls light up under the pointer and give a little when
 they are pressed, the focused one has a ring, and on a touch screen they are
 big enough for a finger. `.primary()` marks the one button a screen is about.
 
+A menu can also be a file, that you change while the game runs and open with
+one line: [Menus as files](ui-files.md). This chapter is about what both are
+made of.
+
 A node can hold a string table key instead of text and follow the game's
 language ([Localization](localization.md)).
 

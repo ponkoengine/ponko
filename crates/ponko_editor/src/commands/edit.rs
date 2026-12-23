@@ -172,6 +172,10 @@ inventory::submit! {
 }
 
 fn delete(editor: &mut Editor) {
+    // The point of a polygon that was clicked, not what it is of.
+    if crate::level_view::remove_point(editor) {
+        return;
+    }
     let more = editor.level_mut().and_then(entities::delete);
     if let Some(more) = more {
         editor.toast(Weight::Info, more);

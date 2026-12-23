@@ -242,7 +242,8 @@ impl Graphics {
         }
         let target = self.try_create_render_target(width, height)?;
         let texture = target.texture();
-        let panel = UiPanel3D::new(target, size);
+        let mut panel = UiPanel3D::new(target, size);
+        self.ui_files.lend(&mut panel.ui);
         let material = self.create_material(crate::render::MaterialDesc {
             color: crate::color::Color::BLACK,
             texture: Some(texture),
@@ -374,6 +375,7 @@ impl Ctx {
             let Some(mut ui) = self.take_panel_ui(e) else {
                 continue;
             };
+            super::load_ui_files(&mut self.gfx, &mut ui);
             let pointer = nearest.filter(|n| n.0 == e).map(|n| n.2);
             let full = self.retained_input(&ui, String::new());
             let mut input = if active == Some(e) {
@@ -455,6 +457,7 @@ impl Ctx {
             draw.size = [texture.width(), texture.height()];
             draw.list.clear();
             std::mem::swap(&mut self.gfx.ui_list, &mut draw.list);
+            super::load_ui_files(&mut self.gfx, &mut ui);
             self.draw_ui_tree(&mut ui, Vec2::new(texture.width() as f32, texture.height() as f32));
             std::mem::swap(&mut self.gfx.ui_list, &mut draw.list);
             self.ui_state.panels.draws[used] = draw;

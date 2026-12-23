@@ -49,6 +49,16 @@ fn turned(event: &InputEvent) -> Option<(InputEvent, bool)> {
 
 impl Recording {
     fn push(&mut self, event: InputEvent) {
+        // The mouse's movement between two ticks is one sum.
+        if let InputEvent::MouseMotion(by) = event
+            && let Some(sum) = self.pending.iter_mut().find_map(|e| match e {
+                Recorded::Input(InputEvent::MouseMotion(sum)) => Some(sum),
+                _ => None,
+            })
+        {
+            *sum += by;
+            return;
+        }
         // Pointer moves and stick readings between two ticks: only the last
         // one matters, so a busy mouse doesn't grow the scenario per event.
         let replaces = match (self.pending.last(), &event) {
@@ -80,7 +90,8 @@ impl Recording {
         let mut kept: Vec<Recorded> = Vec::with_capacity(self.pending.len());
         for event in self.pending.drain(..) {
             match &event {
-                Recorded::Input(InputEvent::MouseWheel(_)) | Recorded::Ime(ImeEvent::Commit(_)) => continue,
+                Recorded::Input(InputEvent::MouseWheel(_) | InputEvent::MouseMotion(_))
+                | Recorded::Ime(ImeEvent::Commit(_)) => continue,
                 Recorded::Input(InputEvent::FocusLost) => kept.retain(|e| {
                     !matches!(
                         e,

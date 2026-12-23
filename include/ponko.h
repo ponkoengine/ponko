@@ -1519,7 +1519,6 @@ typedef enum PonkoWindowModeKind {
 typedef enum PonkoCursorGrab {
   PONKO_CURSOR_GRAB_NONE = 0,
   PONKO_CURSOR_GRAB_CONFINED = 1,
-  PONKO_CURSOR_GRAB_LOCKED = 2,
 } PonkoCursorGrab;
 
 typedef enum PonkoWindowEventKind {
@@ -2232,6 +2231,15 @@ typedef struct PonkoGamepadTouchpadEvent {
   struct PonkoGamepadTouchpadFinger contact;
 } PonkoGamepadTouchpadEvent;
 
+typedef struct PonkoLookSettings {
+  float mouse;
+  float stick;
+  float touch;
+  float gyro;
+  bool invert_mouse_y;
+  bool invert_stick_y;
+} PonkoLookSettings;
+
 typedef struct PonkoDrawParams {
   uint32_t struct_size;
   uint32_t version;
@@ -2850,6 +2858,9 @@ typedef struct PonkoRigidBody {
   float angular_damping;
   bool lock_rotation;
   bool ccd;
+  float mass;
+  bool has_center_of_mass;
+  struct PonkoVec2 center_of_mass;
 } PonkoRigidBody;
 
 typedef struct PonkoCollider {
@@ -4510,10 +4521,28 @@ typedef struct PonkoFirstPersonCamera {
   float max_pitch;
   float sensitivity;
   float smoothing;
+  struct PonkoVec2 stick_speed;
+  float height;
+  float stick_at_edge;
+  struct PonkoVec2 kicked;
+  struct PonkoVec2 kick_recover;
+  float look_still;
   struct PonkoVec2 current;
   struct PonkoVec2 last_goal;
   bool started;
 } PonkoFirstPersonCamera;
+
+typedef struct PonkoBehind {
+  float half_life;
+  float delay;
+  float min_speed;
+  bool front;
+  bool has_pitch;
+  float pitch;
+  float lead;
+  float fov_kick;
+  float top_speed;
+} PonkoBehind;
 
 typedef struct PonkoThirdPersonCamera {
   uint32_t struct_size;
@@ -4526,9 +4555,22 @@ typedef struct PonkoThirdPersonCamera {
   float min_pitch;
   float max_pitch;
   float sensitivity;
+  struct PonkoVec2 stick_speed;
+  bool has_behind;
+  struct PonkoBehind behind;
   float follow_smoothing;
   float collision_radius;
   float recover_smoothing;
+  float stick_at_edge;
+  struct PonkoVec2 kicked;
+  struct PonkoVec2 kick_recover;
+  float look_still;
+  float backing;
+  float behind_yaw;
+  struct PonkoVec3 lead_now;
+  float wider;
+  float fov;
+  struct PonkoVec3 last_target;
   struct PonkoVec3 current_pivot;
   float current_distance;
   struct PonkoVec3 last_pivot;
@@ -5269,6 +5311,8 @@ enum PonkoStatus ponko_ctx_feed_input(struct PonkoCtx *ctx,
 enum PonkoStatus ponko_ctx_feed_mouse_move(struct PonkoCtx *ctx, struct PonkoVec2 position);
 
 enum PonkoStatus ponko_ctx_feed_mouse_wheel(struct PonkoCtx *ctx, struct PonkoVec2 lines);
+
+enum PonkoStatus ponko_ctx_feed_mouse_motion(struct PonkoCtx *ctx, struct PonkoVec2 delta);
 
 enum PonkoStatus ponko_ctx_action_down(struct PonkoCtx *ctx, const char *name, bool *value);
 
@@ -6571,9 +6615,15 @@ enum PonkoStatus ponko_ctx_mouse_wheel(struct PonkoCtx *ctx, struct PonkoVec2 *o
 
 enum PonkoStatus ponko_ctx_mouse_motion(struct PonkoCtx *ctx, struct PonkoVec2 *out_motion);
 
-enum PonkoStatus ponko_ctx_set_cursor_locked(struct PonkoCtx *ctx, bool locked);
+enum PonkoStatus ponko_ctx_capture_mouse(struct PonkoCtx *ctx, bool capture);
 
-enum PonkoStatus ponko_ctx_cursor_locked(struct PonkoCtx *ctx, bool *out_locked);
+enum PonkoStatus ponko_ctx_mouse_captured(struct PonkoCtx *ctx, bool *out_captured);
+
+enum PonkoStatus ponko_ctx_set_look_settings(struct PonkoCtx *ctx,
+                                             struct PonkoLookSettings settings);
+
+enum PonkoStatus ponko_ctx_look_settings(struct PonkoCtx *ctx,
+                                         struct PonkoLookSettings *out_settings);
 
 enum PonkoStatus ponko_ctx_load_texture(struct PonkoCtx *ctx,
                                         const char *path,
@@ -8065,11 +8115,15 @@ enum PonkoStatus ponko_loaded_world_get(const struct PonkoLoadedWorld *world,
                                         void *out_data,
                                         size_t size);
 
-enum PonkoStatus ponko_ctx_set_physics_paused(struct PonkoCtx *ctx, bool paused);
+enum PonkoStatus ponko_ctx_pause_physics(struct PonkoCtx *ctx);
+
+enum PonkoStatus ponko_ctx_resume_physics(struct PonkoCtx *ctx);
 
 enum PonkoStatus ponko_ctx_is_physics_paused(struct PonkoCtx *ctx, bool *out_paused);
 
-enum PonkoStatus ponko_ctx_set_physics3d_paused(struct PonkoCtx *ctx, bool paused);
+enum PonkoStatus ponko_ctx_pause_physics3d(struct PonkoCtx *ctx);
+
+enum PonkoStatus ponko_ctx_resume_physics3d(struct PonkoCtx *ctx);
 
 enum PonkoStatus ponko_ctx_is_physics3d_paused(struct PonkoCtx *ctx, bool *out_paused);
 
@@ -8830,6 +8884,10 @@ enum PonkoStatus ponko_input_scenario_mouse_move(struct PonkoInputScenario *scen
 enum PonkoStatus ponko_input_scenario_mouse_wheel(struct PonkoInputScenario *scenario,
                                                   uint64_t tick,
                                                   struct PonkoVec2 lines);
+
+enum PonkoStatus ponko_input_scenario_mouse_motion(struct PonkoInputScenario *scenario,
+                                                   uint64_t tick,
+                                                   struct PonkoVec2 delta);
 
 enum PonkoStatus ponko_input_scenario_expect_action(struct PonkoInputScenario *scenario,
                                                     uint64_t tick,
@@ -10316,6 +10374,79 @@ enum PonkoStatus ponko_ctx_ui_clock(struct PonkoCtx *ctx, uint64_t target, doubl
 enum PonkoStatus ponko_ctx_ui_set_reduced_motion(struct PonkoCtx *ctx, uint64_t target, bool on);
 
 enum PonkoStatus ponko_ctx_ui_reduced_motion(struct PonkoCtx *ctx, uint64_t target, bool *out_on);
+
+enum PonkoStatus ponko_ctx_ui_open(struct PonkoCtx *ctx,
+                                   uint64_t target,
+                                   const char *path,
+                                   uint32_t mode,
+                                   uint64_t *out_screen);
+
+enum PonkoStatus ponko_ctx_ui_open_hud(struct PonkoCtx *ctx,
+                                       uint64_t target,
+                                       const char *path,
+                                       uint64_t *out_screen);
+
+enum PonkoStatus ponko_ctx_ui_add_file(struct PonkoCtx *ctx,
+                                       uint64_t target,
+                                       uint64_t parent,
+                                       const char *path,
+                                       uint64_t *out_screen);
+
+enum PonkoStatus ponko_ctx_ui_file_screen(struct PonkoCtx *ctx,
+                                          uint64_t target,
+                                          const char *path,
+                                          uint64_t *out_screen);
+
+enum PonkoStatus ponko_ctx_ui_close(struct PonkoCtx *ctx, uint64_t target, uint64_t screen);
+
+enum PonkoStatus ponko_ctx_ui_find_in(struct PonkoCtx *ctx,
+                                      uint64_t target,
+                                      uint64_t screen,
+                                      const char *name,
+                                      uint64_t *out_id);
+
+enum PonkoStatus ponko_ctx_ui_set_value_text(struct PonkoCtx *ctx,
+                                             uint64_t target,
+                                             uint64_t screen,
+                                             const char *name,
+                                             const char *value);
+
+enum PonkoStatus ponko_ctx_ui_set_value_int(struct PonkoCtx *ctx,
+                                            uint64_t target,
+                                            uint64_t screen,
+                                            const char *name,
+                                            int64_t value);
+
+enum PonkoStatus ponko_ctx_ui_set_value_number(struct PonkoCtx *ctx,
+                                               uint64_t target,
+                                               uint64_t screen,
+                                               const char *name,
+                                               double value);
+
+enum PonkoStatus ponko_ctx_ui_set_value_flag(struct PonkoCtx *ctx,
+                                             uint64_t target,
+                                             uint64_t screen,
+                                             const char *name,
+                                             bool value);
+
+enum PonkoStatus ponko_ctx_ui_set_value_color(struct PonkoCtx *ctx,
+                                              uint64_t target,
+                                              uint64_t screen,
+                                              const char *name,
+                                              struct PonkoColor value);
+
+enum PonkoStatus ponko_ctx_ui_set_value_texture(struct PonkoCtx *ctx,
+                                                uint64_t target,
+                                                uint64_t screen,
+                                                const char *name,
+                                                struct PonkoTexture value);
+
+enum PonkoStatus ponko_ctx_ui_load_theme(struct PonkoCtx *ctx, uint64_t target, const char *path);
+
+enum PonkoStatus ponko_ctx_ui_set_style(struct PonkoCtx *ctx,
+                                        uint64_t target,
+                                        uint64_t node,
+                                        const char *style);
 
 enum PonkoStatus ponko_ctx_ui_set_focus(struct PonkoCtx *ctx, uint64_t target, uint64_t id);
 
@@ -12016,6 +12147,21 @@ enum PonkoStatus ponko_first_person_camera_defaults(struct PonkoFirstPersonCamer
 enum PonkoStatus ponko_first_person_camera_look(struct PonkoFirstPersonCamera *rig,
                                                 struct PonkoVec2 delta);
 
+enum PonkoStatus ponko_first_person_camera_look_input(struct PonkoFirstPersonCamera *rig,
+                                                      struct PonkoCtx *ctx);
+
+enum PonkoStatus ponko_first_person_camera_look_input_for(struct PonkoFirstPersonCamera *rig,
+                                                          struct PonkoCtx *ctx,
+                                                          size_t player);
+
+enum PonkoStatus ponko_first_person_camera_look_rate(struct PonkoFirstPersonCamera *rig,
+                                                     struct PonkoVec2 rate,
+                                                     float dt);
+
+enum PonkoStatus ponko_first_person_camera_kick(struct PonkoFirstPersonCamera *rig,
+                                                struct PonkoVec2 by,
+                                                float back_seconds);
+
 enum PonkoStatus ponko_first_person_camera_flat_forward(const struct PonkoFirstPersonCamera *rig,
                                                         struct PonkoVec3 *out_forward);
 
@@ -12027,16 +12173,43 @@ enum PonkoStatus ponko_first_person_camera_update(struct PonkoFirstPersonCamera 
                                                   struct PonkoVec3 eye,
                                                   float dt);
 
+struct PonkoBehind ponko_behind_character(void);
+
+struct PonkoBehind ponko_behind_vehicle(void);
+
 enum PonkoStatus ponko_third_person_camera_defaults(struct PonkoThirdPersonCamera *rig);
 
 enum PonkoStatus ponko_third_person_camera_look(struct PonkoThirdPersonCamera *rig,
                                                 struct PonkoVec2 delta);
+
+enum PonkoStatus ponko_third_person_camera_look_input(struct PonkoThirdPersonCamera *rig,
+                                                      struct PonkoCtx *ctx);
+
+enum PonkoStatus ponko_third_person_camera_look_input_for(struct PonkoThirdPersonCamera *rig,
+                                                          struct PonkoCtx *ctx,
+                                                          size_t player);
+
+enum PonkoStatus ponko_third_person_camera_look_rate(struct PonkoThirdPersonCamera *rig,
+                                                     struct PonkoVec2 rate,
+                                                     float dt);
+
+enum PonkoStatus ponko_third_person_camera_kick(struct PonkoThirdPersonCamera *rig,
+                                                struct PonkoVec2 by,
+                                                float back_seconds);
 
 enum PonkoStatus ponko_third_person_camera_flat_forward(const struct PonkoThirdPersonCamera *rig,
                                                         struct PonkoVec3 *out_forward);
 
 enum PonkoStatus ponko_third_person_camera_flat_right(const struct PonkoThirdPersonCamera *rig,
                                                       struct PonkoVec3 *out_right);
+
+enum PonkoStatus ponko_third_person_camera_face(struct PonkoThirdPersonCamera *rig, float yaw);
+
+enum PonkoStatus ponko_third_person_camera_follow(struct PonkoThirdPersonCamera *rig,
+                                                  struct PonkoCtx *ctx,
+                                                  const struct PonkoTransform3D *target,
+                                                  struct PonkoVec3 velocity,
+                                                  float dt);
 
 enum PonkoStatus ponko_third_person_camera_update(struct PonkoThirdPersonCamera *rig,
                                                   struct PonkoCtx *ctx,

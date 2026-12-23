@@ -380,10 +380,10 @@ fn pause_menu(ctx: &mut Ctx) {
     let tick = ctx.time.sim_tick();
     *ctx.world.resource_mut::<u64>() += 1;
     if tick == 10 {
-        ctx.physics.set_paused(true);
+        ctx.physics.pause();
     }
     if tick == 30 {
-        ctx.physics.set_paused(false);
+        ctx.physics.resume();
     }
 }
 
@@ -443,7 +443,9 @@ fn no_collision_events_arrive_while_physics_is_paused() {
             })
             .run_headless_with(30, |ctx| {
                 ctx.world.insert_resource(0_u32);
-                ctx.physics.set_paused(paused);
+                if paused {
+                    ctx.physics.pause();
+                }
                 entity = Some(ctx.world.spawn(ball(vec2(0.0, 185.0))));
                 ctx.world.spawn(ground(vec2(0.0, 200.0)));
             });
@@ -540,5 +542,88 @@ fn a_kinematic_body_sets_off_fixed_and_kinematic_sensors_once() {
                     .spawn((Transform2D::at(vec2(100.0, 0.0)), RigidBody::fixed(), wall));
             });
         assert_eq!(*heard.borrow(), [("start", true), ("stop", true)], "{coin:?}");
+    }
+}
+
+#[test]
+fn a_body_has_its_own_mass_and_center_and_spins_when_pushed_at_its_edge() {
+    let mut world = Game::new("t", 1, 1)
+        .physics(Vec2::ZERO)
+        .sim_system(|ctx: &mut Ctx| {
+            if ctx.time.sim_tick() != 2 {
+                return;
+            }
+            let mut found = Vec::new();
+            ctx.world
+                .query::<(Entity, &RigidBody)>()
+                .for_each(|(e, body)| found.push((e, body.mass.is_some())));
+            for (e, own) in found {
+                assert_eq!(ctx.physics.mass(e), Some(if own { 50.0 } else { 400.0 }));
+                assert!(ctx.physics.apply_impulse_at(e, vec2(0.0, 500.0), vec2(10.0, 0.0)));
+                // The speed at a point is the body's and its spin's.
+                let speed = |x: f32| ctx.physics.velocity_at(e, vec2(x, 0.0)).unwrap().y;
+                let center = if own { 10.0 } else { 0.0 };
+                assert!((speed(center) - 500.0 / if own { 50.0 } else { 400.0 }).abs() < 1e-3);
+                assert_eq!(
+                    speed(10.0) > speed(0.0) + 0.1,
+                    !own,
+                    "pushed at its center it doesn't spin"
+                );
+            }
+        })
+        .run_headless_with(4, |ctx| {
+            let crate_ = Collider::rect(vec2(20.0, 20.0)).layer("ghost");
+            let own = RigidBody::dynamic().mass(50.0).center_of_mass(vec2(10.0, 0.0));
+            for body in [RigidBody::dynamic(), own] {
+                ctx.world.spawn((Transform2D::default(), body, crate_));
+            }
+            let layers = CollisionLayers::new(["ghost"]).ignore("ghost", "ghost");
+            ctx.world.insert_resource(layers);
+        });
+    world.query::<(&RigidBody, &Velocity)>().for_each(|(body, v)| {
+        assert_eq!(v.angular.abs() > 0.01, body.mass.is_none(), "{v:?}");
+    });
+}
+
+/// How far a crate goes with a platform that goes `way` in two seconds, moved
+/// by its transform.
+#[test]
+fn a_platform_moved_by_its_transform_carries_a_crate() {
+    #[derive(Clone, Copy, Component)]
+    struct Platform(Vec2);
+    for way in [vec2(120.0, 0.0), vec2(0.0, 120.0), vec2(0.0, -120.0)] {
+        let mut world = Game::new("t", 1, 1)
+            .physics(vec2(0.0, 980.0))
+            .sim_system(move |ctx: &mut Ctx| {
+                // It rests for a second first: a sleeping crate wakes up.
+                let gone = ((ctx.time.sim_time() as f32 - 1.0) / 2.0).clamp(0.0, 1.0);
+                ctx.world
+                    .query::<(&Platform, &mut Transform2D)>()
+                    .for_each(|(p, t)| t.position = p.0 + way * gone);
+            })
+            .run_headless_with(200, move |ctx| {
+                let at = vec2(0.0, 100.0);
+                ctx.world.spawn((
+                    Transform2D::at(at),
+                    Platform(at),
+                    RigidBody::kinematic(),
+                    Collider::rect(vec2(80.0, 10.0)),
+                ));
+                ctx.world.spawn((
+                    Transform2D::at(vec2(0.0, 85.0)),
+                    RigidBody::dynamic(),
+                    Collider::rect(vec2(20.0, 20.0)),
+                ));
+            });
+        let mut found = [Vec2::ZERO; 2];
+        world
+            .query::<(&Transform2D, Option<&Platform>, &Velocity)>()
+            .for_each(|(t, p, v)| {
+                found[usize::from(p.is_none())] = t.position;
+                assert!(v.linear.length() < 1.0, "all is at rest at the end");
+            });
+        assert_eq!(found[0], vec2(0.0, 100.0) + way, "exactly where it was put");
+        let gone = found[1] - vec2(0.0, 85.0);
+        assert!((gone - way).length() < 12.0, "{way}: the crate went {gone}");
     }
 }

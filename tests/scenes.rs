@@ -494,7 +494,7 @@ fn parts_without_attachments_follow_the_roots_rotation_and_scale() {
     game().run_headless_with(0, |ctx| {
         let turned = Transform2D::at(vec2(100.0, 100.0))
             .rotated(std::f32::consts::FRAC_PI_2)
-            .scaled(vec2(3.0, 3.0));
+            .scaled(3.0);
         let root = ctx.spawn_prefab(file.name(), turned).unwrap();
         assert_eq!(*ctx.world.get::<Transform2D>(root).unwrap(), turned);
         let part = ctx.world.get::<PrefabParts>(root).unwrap().0[0];

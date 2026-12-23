@@ -138,6 +138,7 @@ EXAMPLES = {
     "tutorial_2d": {"keys": ["Right", "Space", "Left"], "quit": "control"},
     "tutorial_3d": {"keys": ["W", "Q", "Space"]},
     "ui": {"keys": []},
+    "menus": {"keys": ["Enter", "Right", "Escape", "Down", "Enter"]},
     "ui_menu": {"keys": ["Tab", "Down", "Enter", "Escape"]},
     "ui_panel": {"keys": []},
     "ui_shop": {"keys": ["Tab", "Right", "Enter", "Escape"]},

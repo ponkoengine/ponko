@@ -68,9 +68,26 @@ impl Transform2D {
         Self { rotation, ..self }
     }
 
-    /// Same transform, scaled by `scale`.
+    /// The same, `scale` times as large as it is made.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// assert_eq!(ponko::d2::Transform::default().scaled(2.0).scale, Vec2::splat(2.0));
+    /// ```
     #[must_use]
-    pub fn scaled(self, scale: Vec2) -> Self {
+    pub fn scaled(self, scale: f32) -> Self {
+        self.stretched(Vec2::splat(scale))
+    }
+
+    /// The same, with its own `scale` along each axis; a negative one mirrors
+    /// it.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// assert_eq!(ponko::d2::Transform::default().stretched(vec2(-1.0, 1.0)).scale.x, -1.0);
+    /// ```
+    #[must_use]
+    pub fn stretched(self, scale: Vec2) -> Self {
         Self { scale, ..self }
     }
 
@@ -80,7 +97,7 @@ impl Transform2D {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// let hero = ponko::d2::Transform::at(vec2(100.0, 0.0)).scaled(vec2(-1.0, 1.0)); // faces left
+    /// let hero = ponko::d2::Transform::at(vec2(100.0, 0.0)).stretched(vec2(-1.0, 1.0)); // faces left
     /// let muzzle = hero.to_world(&ponko::d2::Transform::at(vec2(20.0, -4.0)).rotated(0.5));
     /// assert_eq!((muzzle.position, muzzle.rotation), (vec2(80.0, -4.0), -0.5));
     /// ```
@@ -99,7 +116,7 @@ impl Transform2D {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// let tank = ponko::d2::Transform::at(vec2(10.0, 0.0)).scaled(vec2(2.0, 2.0));
+    /// let tank = ponko::d2::Transform::at(vec2(10.0, 0.0)).scaled(2.0);
     /// let local = tank.to_local(&ponko::d2::Transform::at(vec2(14.0, 0.0)));
     /// assert_eq!(local.position, vec2(2.0, 0.0));
     /// ```

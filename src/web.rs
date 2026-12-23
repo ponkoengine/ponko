@@ -389,3 +389,21 @@ fn describe(value: JsValue) -> String {
 pub(crate) fn log_error(message: &str) {
     web_sys::console::error_1(&JsValue::from_str(message));
 }
+
+/// Whether the browser holds the mouse for the page.
+pub(crate) fn has_pointer_lock() -> bool {
+    let document = web_sys::window().and_then(|w| w.document());
+    document.is_some_and(|d| {
+        js_sys::Reflect::get(&d, &"pointerLockElement".into()).is_ok_and(|e| !e.is_null() && !e.is_undefined())
+    })
+}
+
+/// Says once that a browser gives the mouse only for a click.
+pub(crate) fn say_click_captures() {
+    static SAID: std::sync::Once = std::sync::Once::new();
+    SAID.call_once(|| {
+        web_sys::console::log_1(
+            &"ponko: click the game to catch the mouse (a browser gives it only for a click)".into(),
+        )
+    });
+}

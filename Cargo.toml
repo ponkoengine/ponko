@@ -883,6 +883,9 @@ name = "ui_panel"
 required-features = ["3d"]
 
 [[example]]
+name = "menus"
+
+[[example]]
 name = "ui_shop"
 
 [[example]]

@@ -6,9 +6,14 @@
 //! tree except the theme, which gives new nodes their [`UiPaint`].
 
 use super::retained::{Ui, UiId, UiPaint, UiWidget};
+use super::theme_file::{Base, Which};
 use crate::text::{TextAlign, TextOutline, TextShadow};
 use crate::ui::UiStyle;
-use crate::{color::Color, text::Font, texture::Texture};
+use crate::{
+    color::{Color, contrast_of},
+    text::Font,
+    texture::Texture,
+};
 use taffy::prelude::*;
 
 /// A node's layout: the one layout type of the retained [`Ui`], with presets
@@ -689,6 +694,29 @@ impl Default for UiTheme {
     }
 }
 
+/// Whether text of this colour is hard to read on `fill`; a see-through one
+/// says nothing about that.
+pub(super) fn reads_badly(ink: Color, fill: Color) -> bool {
+    fill.a > 0.5 && contrast(ink, fill) < 3.0
+}
+
+/// How far two colours are apart in lightness, 1 to 21, as WCAG measures it.
+fn contrast(a: Color, b: Color) -> f32 {
+    let (a, b) = (a.lightness(), b.lightness());
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// The colours of a control under the pointer and while it is pressed, for one
+/// with this fill.
+pub(super) fn shades(fill: Color) -> (Color, Color) {
+    if contrast_of(fill) == Color::WHITE {
+        // White text would fade on a lighter fill.
+        (towards(fill, 0.0, 0.12), towards(fill, 0.0, 0.25))
+    } else {
+        (towards(fill, 1.0, 0.18), towards(fill, 0.0, 0.18))
+    }
+}
+
 /// `color` moved towards `to` by `t` (0 to 1), its alpha kept.
 fn towards(color: Color, to: f32, t: f32) -> Color {
     let mix = |c: f32| c + (to - c) * t;
@@ -836,13 +864,8 @@ impl UiTheme {
     /// assert_eq!(theme.primary_paint().background, theme.accent);
     /// ```
     pub fn primary_paint(&self) -> UiPaint {
-        // White text would fade on a lighter fill.
-        let color = crate::color::contrast_of(self.accent);
-        let (hover, pressed) = if color == Color::WHITE {
-            (towards(self.accent, 0.0, 0.12), towards(self.accent, 0.0, 0.25))
-        } else {
-            (towards(self.accent, 1.0, 0.18), towards(self.accent, 0.0, 0.18))
-        };
+        let color = contrast_of(self.accent);
+        let (hover, pressed) = shades(self.accent);
         UiPaint {
             background: self.accent,
             hover,
@@ -852,15 +875,6 @@ impl UiTheme {
             accent: self.text,
             border_width: 0.0,
             ..self.paint(UiWidget::Button)
-        }
-    }
-
-    /// The paint a node of this widget and look gets.
-    pub(super) fn look(&self, widget: UiWidget, base: BaseLook) -> UiPaint {
-        match base {
-            BaseLook::Widget => self.paint(widget),
-            BaseLook::Title => self.title_paint(),
-            BaseLook::Primary => self.primary_paint(),
         }
     }
 
@@ -884,7 +898,7 @@ impl UiTheme {
 
 /// Gives `paint` the look `to` where it still has the look `from`: what was
 /// set on the node stays.
-fn follow_look(paint: &mut UiPaint, from: &UiPaint, to: &UiPaint) {
+pub(super) fn follow_look(paint: &mut UiPaint, from: &UiPaint, to: &UiPaint) {
     macro_rules! follow {
         ($($field:ident),*) => {$(
             if paint.$field == from.$field {
@@ -912,18 +926,6 @@ fn follow_look(paint: &mut UiPaint, from: &UiPaint, to: &UiPaint) {
         text_shadow,
         text_halo
     );
-}
-
-/// Which of the theme's looks a node has.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(super) enum BaseLook {
-    /// Its widget's ([`UiTheme::paint`]).
-    #[default]
-    Widget,
-    /// A title's ([`UiTheme::title_paint`]).
-    Title,
-    /// The primary button's ([`UiTheme::primary_paint`]).
-    Primary,
 }
 
 /// A node being built: each method changes it right away, and [`UiBuilder::id`]
@@ -1140,12 +1142,18 @@ impl UiBuilder<'_> {
     /// assert_eq!(ui.paint(play).unwrap().background, ui.theme().accent);
     /// ```
     pub fn primary(self) -> Self {
-        let theme = self.ui.theme;
-        if let Some(n) = self.ui.node_mut(self.id) {
-            let from = theme.look(n.widget, n.base);
-            n.base = BaseLook::Primary;
-            follow_look(&mut n.paint, &from, &theme.primary_paint());
-        }
+        self.style("primary")
+    }
+    /// The look of a named style, one of the theme file's
+    /// ([`Ui::load_theme`]): "danger", "card". See [`Ui::set_style`].
+    /// ```no_run
+    /// # fn f(ui: &mut ponko::ui::Ui, root: ponko::ui::UiId) {
+    /// ui.load_theme("ui/main.theme.json");
+    /// ui.button(root, "Delete").style("danger");
+    /// # }
+    /// ```
+    pub fn style(self, name: &str) -> Self {
+        self.ui.set_style(self.id, name);
         self
     }
     /// The color a progress bar and a slider are filled with, and a toggle's
@@ -1497,10 +1505,16 @@ impl Ui {
     /// assert_eq!((paint.color, paint.font_size), (Color::YELLOW, 30.0));
     /// ```
     pub fn title(&mut self, parent: UiId, text: impl AsRef<str>) -> UiBuilder<'_> {
-        let paint = self.theme.title_paint();
-        let builder = self.build(parent, UiWidget::Label).text(text).paint(paint);
-        if let Some(n) = builder.ui.node_mut(builder.id) {
-            n.base = BaseLook::Title;
+        let builder = self.build(parent, UiWidget::Label).text(text);
+        if let Some(n) = builder.ui.node(builder.id) {
+            let which = builder.ui.styles.which(n.look);
+            builder.ui.set_which(
+                builder.id,
+                Which {
+                    base: Base::Title,
+                    ..which
+                },
+            );
         }
         builder
     }
@@ -1605,9 +1619,16 @@ impl Ui {
     /// assert_eq!(ui.paint(plain).unwrap().color, Color::YELLOW);
     /// assert_eq!(ui.paint(red).unwrap().color, Color::RED);
     /// ```
+    ///
+    /// The styles and named colours of a theme file
+    /// ([`load_theme`](Self::load_theme)) stay.
     pub fn set_theme(&mut self, theme: UiTheme) {
-        let old = std::mem::replace(&mut self.theme, theme);
-        // The immediate widgets follow the same way.
+        self.restyle(Some(theme));
+    }
+
+    /// The immediate widgets go from theme `old` to the one there is now.
+    pub(super) fn immediate_follows(&mut self, old: &UiTheme) {
+        let theme = self.theme;
         let (from, to) = (old.style(), theme.style());
         let style = &mut self.immediate.style;
         macro_rules! follow_style {
@@ -1626,10 +1647,6 @@ impl Ui {
         }
         if immediate.border_width == old.border_width {
             immediate.border_width = theme.border_width;
-        }
-        for n in self.nodes.iter_mut().flatten() {
-            let (from, to) = (old.look(n.widget, n.base), theme.look(n.widget, n.base));
-            follow_look(&mut n.paint, &from, &to);
         }
     }
     /// Names a node, so code that didn't build it finds it with
@@ -1672,7 +1689,8 @@ impl Ui {
         }
     }
     /// The node named `name` ([`set_name`](Self::set_name), or `.name(..)`
-    /// on a builder), if there is one. A removed node's name is free again.
+    /// on a builder), or in the topmost open screen from a file, if there is
+    /// one. A removed node's name is free again.
     /// ```
     /// use ponko::prelude::*;
     /// let mut ui = ponko::ui::Ui::default();
@@ -1684,7 +1702,7 @@ impl Ui {
     /// assert_eq!((ui.find("shop"), ui.find("shop.buy")), (None, None));
     /// ```
     pub fn find(&self, name: &str) -> Option<UiId> {
-        self.names.get(name).copied()
+        self.names.get(name).copied().or_else(|| self.find_in_files(name))
     }
     /// [`find`](Self::find) for a node that must be there: resolve its
     /// name once (after building the screen) and keep the [`UiId`], so the

@@ -64,6 +64,8 @@ constexpr std::uint64_t SEED = 2024;
 constexpr const char* APP_ID = "coin-dash-cpp";
 /// The coin's file, relative to assets/.
 constexpr const char* COIN_ASSET = "coin_dash/coin.png";
+/// The pause menu: its texts, its buttons and where they are. rules asks what the player did in it.
+constexpr const char* PAUSE_MENU = "coin_dash/ui/pause.json";
 /// The string tables, English (the reference) first.
 constexpr std::array<const char*, 2> LANGUAGES{"coin_dash/lang/en.json", "coin_dash/lang/ar.json"};
 
@@ -1159,8 +1161,9 @@ inline void play(ponko::ctx& c, vec2 direction) {
 /// | result   | play again | play again | title  | title |               |
 /// | settings |            |            |        |       |               |
 ///
-/// The settings screen is the retained UI's: only CloseSettings (its Back
-/// button or Escape) leaves it, see settings_ui.
+/// The pause menu has a button for each of its three. "Resume", and Escape,
+/// close it and with it the state. The settings screen is the retained UI's:
+/// only CloseSettings (its Back button or Escape) leaves it, see settings_ui.
 inline void rules(ponko::ctx& c) {
     // A press is true in exactly one tick, however many frames are drawn.
     const Act act = res<Act>(c);
@@ -1168,6 +1171,9 @@ inline void rules(ponko::ctx& c) {
     const bool pause = c.action_pressed(act.pause), back = c.action_pressed(act.back);
     const bool settings = c.action_pressed(act.settings);
     const bool close_settings = !c.read<CloseSettings>().empty();
+    auto t = c.ui_retained();
+    const auto menu = t.file_screen(PAUSE_MENU);
+    const bool menu_restart = menu && t.action(*menu, "restart"), menu_title = menu && t.action(*menu, "title");
 
     const Screen on = screen(c);
     switch (on) {
@@ -1191,8 +1197,8 @@ inline void rules(ponko::ctx& c) {
         else play(c, c.action_axis2(act.movement));
         break;
     case Screen::paused:
-        if (back) c.set_state(Screen::title);
-        else if (restart) c.set_state(Screen::playing);
+        if (back || menu_title) c.set_state(Screen::title);
+        else if (restart || menu_restart) c.set_state(Screen::playing);
         else if (pause || confirm) c.pop_state();
         break;
     case Screen::result_won:
@@ -1231,7 +1237,7 @@ inline void chase_nearest_coin(ponko::ctx& c) {
 inline void show_touch_controls(ponko::ctx& c) {
     const Screen on = screen(c);
     const Act act = res<Act>(c);
-    c.set_touch_control_shown(act.pause, on == Screen::playing || on == Screen::paused);
+    c.set_touch_control_shown(act.pause, on == Screen::playing);
     c.set_touch_control_shown(act.settings, on == Screen::title);
 }
 
@@ -1299,9 +1305,10 @@ inline std::vector<Line> screen_lines(ponko::ctx& c) {
     std::vector<Line> lines;
     const Screen on = screen(c);
     switch (on) {
-    // The settings screen is the retained UI's; a round shows only the HUD.
+    // The settings and the pause menu are the retained UI's; a round shows only the HUD.
     case Screen::playing:
     case Screen::settings:
+    case Screen::paused:
         return {};
     case Screen::title: {
         lines.push_back({c.format("title.name"), 56, gold});
@@ -1312,14 +1319,6 @@ inline std::vector<Line> screen_lines(ponko::ctx& c) {
         const std::string confirm = key(Control::confirm), open = key(Control::settings), pause = key(Control::pause);
         lines.push_back({c.format("title.keys_quit", {arg("confirm", confirm.c_str()), arg("settings", open.c_str()),
                                                       arg("pause", pause.c_str())}),
-                         20, white});
-        break;
-    }
-    case Screen::paused: {
-        const std::string pause = key(Control::pause), restart = key(Control::restart), back = key(Control::back);
-        lines.push_back({c.format("paused.title"), 48, white});
-        lines.push_back({c.format("paused.keys", {arg("pause", pause.c_str()), arg("restart", restart.c_str()),
-                                                  arg("back", back.c_str())}),
                          20, white});
         break;
     }
@@ -1457,6 +1456,7 @@ struct Rules {
         g.state(Screen::title)
             .on_enter(Screen::title, [](ponko::ctx& c) { c.world().clear(); })
             .on_enter(Screen::playing, new_round)
+            .state_screen_file(Screen::paused, PAUSE_MENU, ui::screen_mode::modal)
             .add(ponko::phase::after_physics, rules, "coin_dash::rules");
     }
     void setup(ponko::ctx& c) {

@@ -472,7 +472,7 @@ impl Ctx {
     /// the menu. `ctx.time.pause()` needs none of it.
     ///
     /// Call it once when the pause begins and once when it ends, or every
-    /// tick. It goes with [`Physics::set_paused`](https://ponko.dev/guide/sim-clock.html),
+    /// tick. It goes with [`Physics::pause`](https://ponko.dev/guide/sim-clock.html),
     /// which holds the bodies.
     ///
     /// ```

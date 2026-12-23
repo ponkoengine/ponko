@@ -135,7 +135,7 @@ fn every_system_cursor_and_custom_image_visibility_and_capture_reach_backend() {
     for v in [false, true] {
         w.set_cursor_visible(v).unwrap();
     }
-    for g in [CursorGrab::None, CursorGrab::Confined, CursorGrab::Locked] {
+    for g in [CursorGrab::None, CursorGrab::Confined] {
         w.set_cursor_grab(g).unwrap();
     }
     assert_eq!(f.borrow().requests.len(), CursorIcon::ALL.len() + 8);

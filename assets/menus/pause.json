@@ -1,0 +1,16 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "focus": "continue",
+  "examples": { "caught": 7 },
+  "root": {
+    "kind": "panel",
+    "children": [
+      { "kind": "title", "text": "Paused" },
+      { "kind": "label", "text": "Lights caught: {caught}" },
+      { "kind": "button", "name": "continue", "text": "Continue", "style": "primary", "closes_screen": true },
+      { "kind": "button", "text": "Options", "action": "options" },
+      { "kind": "button", "text": "Back to the title", "action": "title" }
+    ]
+  }
+}

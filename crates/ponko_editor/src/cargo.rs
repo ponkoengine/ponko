@@ -122,12 +122,14 @@ struct Slot {
 }
 
 impl Handle {
-    /// Starts `command`, unless this was stopped already.
-    pub fn start(&self, command: &mut Command) -> std::io::Result<Option<(impl Read + use<>, impl Read + use<>)>> {
-        command
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+    /// Starts `command`, unless this was stopped already. With `Stdio::piped`
+    /// as its `input`, that ends when the editor does.
+    pub fn start(
+        &self,
+        command: &mut Command,
+        input: Stdio,
+    ) -> std::io::Result<Option<(impl Read + use<>, impl Read + use<>)>> {
+        command.stdin(input).stdout(Stdio::piped()).stderr(Stdio::piped());
         // A group of its own, so that what cargo started ends with it.
         #[cfg(unix)]
         std::os::unix::process::CommandExt::process_group(command, 0);
@@ -231,7 +233,7 @@ fn path_of_shell() -> Option<Vec<PathBuf>> {
     let mut command = Command::new(shell);
     // It may greet first, so the path is marked.
     command.args(["-l", "-i", "-c", "printf '\\nponko-path=%s\\n' \"$PATH\""]);
-    let (out, _err) = handle.start(&mut command).ok()??;
+    let (out, _err) = handle.start(&mut command, Stdio::null()).ok()??;
     let (send, answer) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut lines = BufReader::new(out).lines().map_while(Result::ok);
@@ -294,7 +296,7 @@ pub fn about(root: &Path, handle: &Handle) -> Result<About, Unknown> {
     command.args(["metadata", "--no-deps", "--format-version=1"]);
     let failed = |lines: &[String]| Problem::of_cargo(lines, root).map_or(Unknown::Stopped, Unknown::Problem);
     let (mut out, mut err) = handle
-        .start(&mut command)
+        .start(&mut command, Stdio::null())
         .map_err(|error| failed(&[format!("can't run cargo: {error}")]))?
         .ok_or(Unknown::Stopped)?;
     let errors = std::thread::spawn(move || {
@@ -401,7 +403,7 @@ pub fn build(
     command.env("CARGO_TERM_COLOR", "always");
     let begun = SystemTime::now();
     let Some((out, err)) = handle
-        .start(&mut command)
+        .start(&mut command, Stdio::null())
         .map_err(|e| format!("Can't run cargo: {e}"))?
     else {
         return Ok(Outcome::Stopped);

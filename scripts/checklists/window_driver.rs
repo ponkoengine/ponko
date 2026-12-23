@@ -53,8 +53,8 @@ fn main() {
                 println!("set_always_on_top({on_top}) -> {:?}", ctx.window.set_always_on_top(on_top));
             }
             if ctx.input.key_pressed(Key::F4) {
-                grab = (grab + 1) % 3;
-                let mode = [CursorGrab::None, CursorGrab::Confined, CursorGrab::Locked][grab];
+                grab = (grab + 1) % 2;
+                let mode = [CursorGrab::None, CursorGrab::Confined][grab];
                 println!("set_cursor_grab({mode:?}) -> {:?}", ctx.window.set_cursor_grab(mode));
             }
             if ctx.input.key_pressed(Key::F5) {

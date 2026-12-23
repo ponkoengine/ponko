@@ -9,6 +9,7 @@ use crate::editor::Editor;
 use crate::entities;
 use crate::folders::Item;
 use crate::icons;
+use crate::new_component::Form;
 use crate::palette::Palette;
 use crate::tools::arrange::{self as line_up, Line};
 use crate::view::Kind;
@@ -40,6 +41,14 @@ inventory::submit! {
     .menu(Menu::Entity, 2)
     .keys(COMMAND_SHIFT, Key::A)
     .when(has_selection)
+}
+
+inventory::submit! {
+    Command::new("entity.new_component", "New Component…", icons::FILE_CODE, |editor| {
+        editor.new_component = Some(Form::new(editor, "", None));
+    })
+    .menu(Menu::Entity, 3)
+    .when(|editor| editor.project.is_some())
 }
 
 inventory::submit! {

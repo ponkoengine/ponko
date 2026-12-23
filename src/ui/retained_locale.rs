@@ -13,6 +13,8 @@ pub(crate) struct TextKey {
     args: Vec<(String, Arg)>,
     /// The node's font when the key was set: used by a language with no font.
     own_font: Font,
+    /// An argument changed since its text was made.
+    stale: bool,
 }
 
 /// Which tables the keyed nodes show.
@@ -84,9 +86,24 @@ impl Ui {
             key: key.to_string(),
             args: args.iter().map(|(name, arg)| (name.to_string(), arg.clone())).collect(),
             own_font,
+            stale: true,
         }));
         self.locale.dirty = true;
         self.parse_rich_node(id);
+    }
+
+    /// Changes one argument of the node's string table key, or adds it.
+    pub(super) fn set_text_arg(&mut self, id: UiId, name: &str, arg: &Arg) {
+        let Some(key) = self.node_mut(id).and_then(|n| n.key.as_deref_mut()) else {
+            return;
+        };
+        match key.args.iter_mut().find(|(n, _)| n == name) {
+            Some((_, old)) if old == arg => return,
+            Some((_, old)) => old.clone_from(arg),
+            None => key.args.push((name.to_string(), arg.clone())),
+        }
+        key.stale = true;
+        self.locale.dirty = true;
     }
 
     /// The string table key the node's text comes from, if it has one.
@@ -112,10 +129,13 @@ impl Ui {
     /// when the world has a [`Strings`] resource; a host that drives a `Ui`
     /// itself (a test, a `d3::UiPanel`'s tree) calls it.
     pub fn localize(&mut self, strings: &Strings) {
+        self.file_values_in(strings);
         if !self.locale.dirty && self.locale.revision == strings.revision() {
             return;
         }
         self.locale.dirty = false;
+        // With the same tables only what got a new key or argument changes.
+        let all = self.locale.revision != strings.revision();
         self.locale.revision = strings.revision();
         let numbers = strings.number_style();
         if self.locale.numbers != numbers {
@@ -126,7 +146,10 @@ impl Ui {
         let mut text = String::new();
         for n in self.nodes.iter_mut().flatten() {
             n.localize_placeholder(strings);
-            let Some(key) = n.key.take() else { continue };
+            let Some(mut key) = n.key.take_if(|key| all || key.stale) else {
+                continue;
+            };
+            key.stale = false;
             // Rich text's text arguments are escaped: they show as they are.
             let rich = n.rich.is_some();
             let args: Vec<(&str, Arg)> = key
@@ -155,6 +178,7 @@ impl Ui {
         // The widgets' own words: window buttons, picker fields.
         self.localize_windows(strings);
         self.localize_pickers(strings);
+        self.localize_files(strings, all);
         self.parse_rich();
     }
 }

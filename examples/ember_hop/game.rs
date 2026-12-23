@@ -444,7 +444,11 @@ pub fn hold_physics(ctx: &mut Ctx) {
         screen(&ctx.world),
         Screen::Playing | Screen::Dying | Screen::Transition { .. }
     );
-    ctx.physics.set_paused(!moving);
+    if moving {
+        ctx.physics.resume();
+    } else {
+        ctx.physics.pause();
+    }
     ctx.hold_timers(screen(&ctx.world) == Screen::Paused);
 }
 

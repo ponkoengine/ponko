@@ -74,7 +74,7 @@ impl Attached {
         Self { offset, ..self }
     }
 
-    /// Same attachment, turned by `rotation` radians more.
+    /// Same attachment, turned to `rotation` radians, whatever its turn was.
     #[must_use]
     pub fn rotated(self, rotation: f32) -> Self {
         Self { rotation, ..self }
