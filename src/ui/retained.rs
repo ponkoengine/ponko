@@ -13,6 +13,11 @@ use crate::{camera::Rect, color::Color, text::Font, texture::Texture};
 use glam::{Vec2, vec2};
 use taffy::prelude::*;
 
+/// Whether the layout goes to `node` from `holder`, which it is placed in.
+fn in_list(tree: &TaffyTree<usize>, holder: NodeId, node: NodeId) -> bool {
+    tree.hoisted_children(holder).is_ok_and(|list| list.contains(&node))
+}
+
 /// Stable node identity, never reused within a UI.
 /// ```
 /// use ponko::prelude::*;
@@ -887,6 +892,12 @@ impl UiUsed {
 /// ```
 pub struct Ui {
     pub(super) tree: TaffyTree<usize>,
+    /// Layout nodes of removed widgets that the layout still goes to, each
+    /// after the one whose list it is in: see [`Ui::drop_layout`].
+    leftovers: Vec<(NodeId, NodeId)>,
+    /// Those of widgets that were moved out from under the one whose list
+    /// they are in, in the same way.
+    moved: Vec<(NodeId, NodeId)>,
     pub(super) nodes: Vec<Option<Node>>,
     /// Ids of removed nodes whose slots are used next, under a new
     /// generation (see [`SLOT_BITS`]).
@@ -1014,6 +1025,8 @@ impl Default for Ui {
     fn default() -> Self {
         Self {
             tree: TaffyTree::new(),
+            leftovers: Vec::new(),
+            moved: Vec::new(),
             nodes: Vec::new(),
             free_ids: Vec::new(),
             screens: Vec::new(),
@@ -1198,7 +1211,7 @@ impl Ui {
             if let Some(parent) = n.parent.and_then(|p| self.node_mut(p)) {
                 parent.children.retain(|&c| c != id);
             }
-            let _ = self.tree.remove(n.layout);
+            self.drop_layout(n.layout);
             if self.names.get(&n.name) == Some(&id) {
                 self.names.remove(&n.name);
             }
@@ -2307,11 +2320,79 @@ impl Ui {
         if self.mark_layout_changes(key) {
             self.layout_cache.passes += 1;
             self.run_taffy(viewport);
+            self.free_leftovers();
         }
         // Placing is a cheap walk: it runs every time, so scrolling and
         // animations move nodes without a layout.
         self.place_roots(viewport);
     }
+    /// Removes the layout node of a removed widget. Taffy lists an absolutely
+    /// placed node with the node it is placed in, makes that list anew only
+    /// when it lays that one out, which it doesn't while it is hidden, and
+    /// goes through the list all the same. So a node that is in one stays,
+    /// on its own, until it isn't.
+    fn drop_layout(&mut self, layout: NodeId) {
+        let listed = |&holder: &NodeId| in_list(&self.tree, holder, layout);
+        let above = std::iter::successors(self.tree.parent(layout), |&at| self.tree.parent(at));
+        let moved = self.moved.iter().filter(|(_, node)| *node == layout);
+        let mut holders: Vec<NodeId> = Vec::new();
+        for holder in above.chain(moved.map(|&(holder, _)| holder)).filter(listed) {
+            if !holders.contains(&holder) {
+                holders.push(holder);
+            }
+        }
+        if holders.is_empty() {
+            return self.free_layout(layout);
+        }
+        if let Some(parent) = self.tree.parent(layout) {
+            let _ = self.tree.remove_child(parent, layout);
+        }
+        self.leftovers
+            .extend(holders.into_iter().map(|holder| (holder, layout)));
+    }
+
+    /// Notes which nodes in and under `layout` are in the list of one above
+    /// it, before it moves to another parent.
+    pub(super) fn note_moved(&mut self, layout: NodeId) {
+        let above = |of| std::iter::successors(self.tree.parent(of), |&at| self.tree.parent(at));
+        for holder in above(layout) {
+            for &node in self.tree.hoisted_children(holder).unwrap_or_default() {
+                if node == layout || above(node).any(|at| at == layout) {
+                    self.moved.push((holder, node));
+                }
+            }
+        }
+    }
+
+    /// Frees a layout node, and those that stayed only for its list.
+    fn free_layout(&mut self, layout: NodeId) {
+        let mut free = vec![layout];
+        while let Some(layout) = free.pop() {
+            let _ = self.tree.remove(layout);
+            self.moved.retain(|&(holder, node)| holder != layout && node != layout);
+            let left = self.leftovers.extract_if(.., |(holder, _)| *holder == layout);
+            let left: Vec<NodeId> = left.map(|(_, node)| node).collect();
+            free.extend(left.into_iter().filter(|node| !self.is_left(*node)));
+        }
+    }
+
+    /// Whether `node` stays for some list.
+    fn is_left(&self, node: NodeId) -> bool {
+        self.leftovers.iter().any(|(_, left)| *left == node)
+    }
+
+    /// Frees the layout nodes that are in no list any more.
+    fn free_leftovers(&mut self) {
+        let tree = &self.tree;
+        self.moved.retain(|&(holder, node)| in_list(tree, holder, node));
+        while let Some(i) = (self.leftovers.iter()).position(|&(holder, node)| !in_list(&self.tree, holder, node)) {
+            let (_, node) = self.leftovers.swap_remove(i);
+            if !self.is_left(node) {
+                self.free_layout(node);
+            }
+        }
+    }
+
     /// Taffy's layout of every shown root with something dirty, text
     /// measured with the engine's font layout (headlessly too).
     fn run_taffy(&mut self, viewport: Vec2) {

@@ -1325,3 +1325,27 @@ fn a_screen_reports_how_it_was_built() {
     assert_eq!(ponko::ui::binding_label(&ButtonBinding::Key(Key::Space)), "Space");
     assert_eq!(ponko::ui::binding_label(&ButtonBinding::Key(Key::Num1)), "1");
 }
+
+/// The columns of a list are its own: a layout with columns leaves its rows
+/// as wide as they are, in every frame.
+#[test]
+fn a_list_with_a_grid_layout_stays_as_wide_as_it_is() {
+    let mut ui = Ui::default();
+    let root = ui.root().layout(UiLayout::fill()).id();
+    ui.push_modeless(root);
+    let page = ui.panel(root).layout(UiLayout::grid(2, 4.0)).id();
+    let list = ui
+        .list(page, 20.0)
+        .items(["a", "b", "c"])
+        .layout(UiLayout::grid(3, 4.0))
+        .id();
+    let mut width = |frames| {
+        for _ in 0..frames {
+            ui.frame(vec2(800.0, 600.0), &UiInput::default());
+        }
+        ui.rect(list).unwrap().size().x
+    };
+    let first = width(3);
+    assert!(first <= 800.0, "{first}");
+    assert_eq!(width(60), first);
+}
