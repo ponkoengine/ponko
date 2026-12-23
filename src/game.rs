@@ -670,6 +670,7 @@ impl RollbackRunner<'_> {
                 .iter()
                 .map(|s| (s.changes_seen.world == world).then(|| now - s.changes_seen.tick.to_bits())),
         );
+        into.links = crate::hierarchy::Links::age(&ctx.world);
         ctx.events.save_state(&mut into.events);
     }
 
@@ -690,6 +691,9 @@ impl RollbackRunner<'_> {
                 },
                 None => ChangesSeen::default(),
             };
+        }
+        if let Some(age) = from.links {
+            crate::hierarchy::Links::set_age(&mut ctx.world, age);
         }
         let systems = &*self.systems;
         ctx.events.restore_state(&from.events, |reader| {
@@ -2065,6 +2069,8 @@ impl Game {
             Box::new(move |ctx: &mut Ctx| {
                 use crate::reflect::WorldReflect;
                 ctx.world.reflect_resource::<crate::state::State<S>>();
+                // A rollback brings it back.
+                ctx.world.snapshot_resource::<crate::state::State<S>>();
                 ctx.world.insert_resource(crate::state::State::new(initial));
                 Ok(None)
             }),

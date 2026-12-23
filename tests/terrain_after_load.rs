@@ -1,6 +1,7 @@
-//! What a load does to the ground that streams itself: `LargeTerrain` (with
-//! its colliders), `Planet` and `FarTerrain` draw again at their next
-//! update, with what they built before, and leave the save's entities alone.
+//! What a load and a rollback do to the ground that streams itself:
+//! `LargeTerrain` (with its colliders), `Planet` and `FarTerrain` draw again
+//! at their next update, with what they built before, and leave the other
+//! entities alone.
 #![cfg(all(feature = "3d", feature = "physics3d"))]
 
 use ponko::d3::{QueryFilter, Transform};
@@ -51,6 +52,9 @@ fn markers(ctx: &mut Ctx) -> Vec<Transform> {
 /// one more update each time.
 fn check_load(ctx: &mut Ctx, mut update: impl FnMut(&mut Ctx) -> bool, clear: impl FnOnce(&mut Ctx)) {
     let mut saved = spawn_markers(ctx, 0);
+    let mut early = ponko::ecs_core::WorldSnapshot::new();
+    ctx.world.save_snapshot(&mut early).unwrap();
+    let first = drawn(ctx);
     let mut waited = 0;
     while !update(ctx) {
         waited += 1;
@@ -60,6 +64,21 @@ fn check_load(ctx: &mut Ctx, mut update: impl FnMut(&mut Ctx) -> bool, clear: im
     saved.extend(spawn_markers(ctx, 40));
     let before = drawn(ctx);
     assert!(!before.is_empty());
+    // A rollback to now changes nothing.
+    let entities = ctx.world.len();
+    let mut now = ponko::ecs_core::WorldSnapshot::new();
+    ctx.world.save_snapshot(&mut now).unwrap();
+    ctx.world.restore_snapshot(&now).unwrap();
+    assert!(update(ctx));
+    assert_eq!((drawn(ctx), ctx.world.len()), (before.clone(), entities));
+    // One to before the ground came takes it away, and gives its ids to
+    // what the game spawns next.
+    ctx.world.restore_snapshot(&early).unwrap();
+    assert_eq!(drawn(ctx), first, "the rollback took what came since");
+    spawn_markers(ctx, 40);
+    assert!(update(ctx), "nothing is built again");
+    assert_eq!((drawn(ctx), ctx.world.len()), (before.clone(), entities));
+    assert_eq!(markers(ctx), saved, "the game's entities are untouched");
     let save = ctx.world.save().unwrap();
     assert_eq!(
         save["entities"].as_array().unwrap().len(),

@@ -511,6 +511,9 @@ impl Ctx {
         }
         crate::reflect::reflect_derived(&mut world);
         world.snapshot_resource::<crate::timers::TimerClock>();
+        crate::hierarchy::keep_in_snapshots(&mut world);
+        #[cfg(feature = "3d")]
+        world.snapshot_resource::<crate::three::GroundVersions>();
         world
     }
 
