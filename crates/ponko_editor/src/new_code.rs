@@ -278,7 +278,7 @@ impl Draft {
             return (out, line as u32 + 1);
         }
         let place = if self.solid {
-            "Transform"
+            "ponko::d3::Transform"
         } else {
             "ponko::d2::Transform"
         };

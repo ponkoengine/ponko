@@ -253,14 +253,19 @@ pub fn modal(ctx: &egui::Context, id: &str, width: f32, add: impl FnOnce(&mut Ui
             .inner_margin(egui::Margin::same(16));
         frame.show(ui, |ui| {
             ui.set_width(width - 32.0);
+            let room = window.bottom() - top.y - 48.0;
+            // As high as what is in it, also when that has just grown.
             egui::ScrollArea::vertical()
-                .max_height(window.bottom() - top.y - 48.0)
+                .max_height(room)
+                .min_scrolled_height(room)
                 .show(ui, add);
         });
     });
-    // A list that hangs out of it is not beside it.
-    ctx.move_to_top(shown.response.layer_id);
+    // Nothing but a list of its own is over it.
     let menu = egui::Popup::is_any_open(ctx);
+    if !menu {
+        ctx.move_to_top(shown.response.layer_id);
+    }
     !menu && (shade.inner.clicked() || ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)))
 }
 

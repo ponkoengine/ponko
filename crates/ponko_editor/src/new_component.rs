@@ -4,14 +4,15 @@
 
 use std::path::Path;
 
-use eframe::egui::{self, DragValue, Key, Modifiers, RichText, TextEdit, Ui, Vec2};
-use serde_json::{Value, json};
+use eframe::egui::{self, Key, Modifiers, RichText, TextEdit, Ui, Vec2};
 
 use crate::document::Id;
 use crate::editor::Editor;
+use crate::fields::{self, Env, pick};
 use crate::log::Level as Weight;
 use crate::new_code::{self, Draft, Field, Kind};
 use crate::problems::Place;
+use crate::schema::guess;
 use crate::theme::{self, size, space, theme};
 use crate::{code, components, icons, manifest, settings, widgets};
 
@@ -69,12 +70,12 @@ impl Form {
         let file = self.draft.file();
         let wrong = match known {
             _ if now.0.is_empty() => None,
-            Some(c) if c.from_game => Some(format!("The game has a `{}` already", now.0)),
-            Some(_) => Some(format!("The engine has a `{}` already", now.0)),
+            Some(c) if c.from_game => Some(format!("The game has a {} already", now.0)),
+            Some(_) => Some(format!("The engine has a {} already", now.0)),
             None if root.join(&file).exists() || root.join(file.replace(".rs", "/mod.rs")).exists() => {
                 Some(format!("There is a {file} already"))
             }
-            None => code::find(&root.join("src"), &now.0).map(|_| format!("The game has a `{}` already", now.0)),
+            None => code::find(&root.join("src"), &now.0).map(|_| format!("The game has a {} already", now.0)),
         };
         self.plan = Plan {
             root: place_for(root, &self.draft),
@@ -123,6 +124,11 @@ impl Editor {
         }
         self.log
             .say(Weight::Info, format!("Wrote {} for `{name}`", draft.file()));
+        if form.plan.root.is_none() {
+            let lines = draft.lines().join("  and  ");
+            let text = format!("To make {name} part of the game, add to its code:  {lines}");
+            self.log.say(Weight::Warn, text);
+        }
         self.open_code(&Place { file, line, column: 13 });
         self.runner.build();
         Ok(())
@@ -136,15 +142,14 @@ pub fn ui(ctx: &egui::Context, editor: &mut Editor) {
     };
     form.plan(editor);
     let ready = form.draft.is_ready() && form.plan.wrong.is_none();
-    let enter = ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Enter) || i.key_pressed(Key::Enter));
-    let mut create = ready && enter;
+    let mut create = ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Enter));
     let mut cancel = false;
     let closed = widgets::modal(ctx, "new component", 460.0, |ui| {
         ui.label(RichText::new("New component").font(theme::medium(size::TITLE)));
         ui.add_space(space::S);
-        name(ui, &mut form);
+        create |= name(ui, &mut form);
         ui.add_space(space::S);
-        fields(ui, &mut form.draft);
+        create |= list(ui, editor, &mut form.draft);
         ui.add_space(space::S);
         ui.checkbox(
             &mut form.draft.system,
@@ -163,7 +168,7 @@ pub fn ui(ctx: &egui::Context, editor: &mut Editor) {
             });
         });
     });
-    if create {
+    if create && ready {
         match editor.create_component(&form) {
             Ok(()) => return,
             Err(why) => editor.toast(Weight::Error, why),
@@ -192,7 +197,13 @@ fn wrong(ui: &mut Ui, text: &str) {
     });
 }
 
-fn name(ui: &mut Ui, form: &mut Form) {
+/// Return in a name creates it. In a value it only ends the typing there.
+fn is_done(ui: &Ui, edit: &egui::Response) -> bool {
+    edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))
+}
+
+fn name(ui: &mut Ui, form: &mut Form) -> bool {
+    let mut done = false;
     ui.horizontal(|ui| {
         label(ui, "Name");
         let edit = TextEdit::singleline(&mut form.draft.name)
@@ -203,14 +214,21 @@ fn name(ui: &mut Ui, form: &mut Form) {
         if std::mem::take(&mut form.fresh) {
             edit.request_focus();
         }
+        done = is_done(ui, &edit);
     });
     if let Some(text) = &form.plan.wrong {
         wrong(ui, text);
     }
+    done
 }
 
-fn fields(ui: &mut Ui, draft: &mut Draft) {
+fn list(ui: &mut Ui, editor: &mut Editor, draft: &mut Draft) -> bool {
+    let mut done = false;
     let mut gone = None;
+    let bin = space::ROW + 2.0;
+    // The names, the kinds and the values: a column each.
+    let room = ui.available_width() - LABEL - bin - 4.0 * ui.spacing().item_spacing.x;
+    let name = (room * 0.32).floor();
     for i in 0..draft.fields.len() {
         let solid = draft.solid;
         ui.horizontal(|ui| {
@@ -219,33 +237,38 @@ fn fields(ui: &mut Ui, draft: &mut Draft) {
             let edit = TextEdit::singleline(&mut field.name)
                 .hint_text("speed")
                 .margin(egui::Margin::symmetric(8, 5))
-                .desired_width(110.0);
+                .desired_width(name);
             let id = ui.scope_id().with(("field", i));
             let edit = ui.add(edit.id(id));
             // One that was just added is to be named.
             if ui.data_mut(|d| d.remove_temp::<bool>(id)).is_some() {
                 edit.request_focus();
             }
-            let before = field.kind;
-            egui::ComboBox::from_id_salt(("kind", i))
-                .selected_text(field.kind.name())
-                .width(110.0)
-                .show_ui(ui, |ui| {
-                    for kind in Kind::ALL {
-                        ui.selectable_value(&mut field.kind, kind, kind.name());
-                    }
-                });
-            if field.kind != before {
+            done |= is_done(ui, &edit);
+            let kinds = pick::List {
+                count: Kind::ALL.len(),
+                now: Kind::ALL.iter().position(|&kind| kind == field.kind),
+                name: &|i| Kind::ALL[i].name().into(),
+                about: &|_| String::new(),
+                icon: None,
+            };
+            let head = pick::head(ui, name, field.kind.name(), false);
+            if let Some(i) = pick::list(ui, &head, kinds) {
+                field.kind = Kind::ALL[i];
                 field.value = field.kind.start(solid);
             }
-            let bin = 26.0;
-            ui.allocate_ui(
-                Vec2::new(ui.available_width() - bin - space::S, space::ROW + 4.0),
-                |ui| {
-                    ui.horizontal_centered(|ui| value(ui, field.kind, &mut field.value));
-                    ui.set_min_width(ui.available_width());
-                },
-            );
+            let size = Vec2::new(room - 2.0 * name, space::ROW);
+            ui.allocate_ui(size, |ui| {
+                ui.set_width(size.x);
+                ui.push_id((i, field.kind.name()), |ui| {
+                    let kept = &mut editor.workspace.fields;
+                    let mut env = Env::new(None, editor.project.as_ref(), &mut editor.thumbnails, kept);
+                    let schema = guess(&field.kind.start(solid));
+                    let mut shown = fields::Field::new("", &schema, None, &mut env);
+                    shown.path.clone_from(&field.name);
+                    fields::show_value(ui, &mut shown, &mut field.value);
+                });
+            });
             if widgets::icon_button(ui, icons::TRASH, false, "Remove the field").clicked() {
                 gone = Some(i);
             }
@@ -272,65 +295,14 @@ fn fields(ui: &mut Ui, draft: &mut Draft) {
             });
         }
     });
-}
-
-fn value(ui: &mut Ui, kind: Kind, value: &mut Value) {
-    let number = |ui: &mut Ui, value: &mut Value, width: f32| {
-        let mut now = value.as_f64().unwrap_or(0.0);
-        let drag = DragValue::new(&mut now).speed(0.1).max_decimals(3);
-        if ui.add_sized(Vec2::new(width, space::ROW), drag).changed() {
-            *value = json!(now);
-        }
-    };
-    let width = ui.available_width();
-    match kind {
-        Kind::Number => number(ui, value, width),
-        Kind::Whole => {
-            let mut now = value.as_i64().unwrap_or(0) as i32;
-            if ui
-                .add_sized(Vec2::new(width, space::ROW), DragValue::new(&mut now).speed(0.1))
-                .changed()
-            {
-                *value = json!(now);
-            }
-        }
-        Kind::Switch => {
-            let mut now = value == &json!(true);
-            if ui.checkbox(&mut now, "").changed() {
-                *value = json!(now);
-            }
-        }
-        Kind::Text => {
-            let mut now = value.as_str().unwrap_or_default().to_string();
-            let edit = TextEdit::singleline(&mut now).margin(egui::Margin::symmetric(8, 5));
-            if ui.add(edit.desired_width(width)).changed() {
-                *value = json!(now);
-            }
-        }
-        Kind::Vector => {
-            let all = value.as_array_mut().map_or(&mut [][..], Vec::as_mut_slice);
-            ui.spacing_mut().item_spacing.x = space::XS;
-            let each = (width - space::XS * all.len() as f32) / all.len().max(1) as f32;
-            for part in all {
-                number(ui, part, each);
-            }
-        }
-        Kind::Color => {
-            let part = |name: &str| value[name].as_f64().unwrap_or(1.0) as f32;
-            let mut now = [part("r"), part("g"), part("b"), part("a")];
-            if ui.color_edit_button_rgba_unmultiplied(&mut now).changed() {
-                let [r, g, b, a] = now.map(|c| (f64::from(c) * 1000.0).round() / 1000.0);
-                *value = json!({ "r": r, "g": g, "b": b, "a": a });
-            }
-        }
-    }
+    done
 }
 
 /// Which files are written, or what to do by hand.
 fn what_happens(ui: &mut Ui, form: &Form) {
     let t = theme(ui);
     let small = |text: String| RichText::new(text).size(size::SMALL).color(t.text_dim);
-    if new_code::type_name(&form.draft.name).is_empty() {
+    if form.plan.wrong.is_some() || new_code::type_name(&form.draft.name).is_empty() {
         return;
     }
     let lines = form.draft.lines();
@@ -351,6 +323,7 @@ fn what_happens(ui: &mut Ui, form: &Form) {
             "the first in the file with the game, the second where the game is put together."
         }
     )));
+    ui.add_space(space::S);
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
             for line in &lines {
@@ -365,6 +338,8 @@ fn what_happens(ui: &mut Ui, form: &Form) {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
     use crate::settings::Settings;
 

@@ -287,4 +287,30 @@ mod tests {
         assert_eq!(declared(text, "CrabHouse"), Some(3));
         assert_eq!(declared(text, "Fish"), None);
     }
+
+    /// With spaces in the path, which no shell may take apart.
+    #[cfg(unix)]
+    #[test]
+    fn a_command_of_ones_own_gets_the_file_and_the_line() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = crate::settings::folder().unwrap().join("own code editor");
+        std::fs::create_dir_all(&folder).unwrap();
+        let (script, said) = (folder.join("edit"), folder.join("said"));
+        let _ = std::fs::remove_file(&said);
+        std::fs::write(
+            &script,
+            "#!/bin/sh\nprintf '%s|%s' \"$1\" \"$2\" > half && mv half said\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, PermissionsExt::from_mode(0o755)).unwrap();
+        let with = format!("\"{}\" --at {{file}}:{{line}}:{{column}}", script.display());
+        let file = folder.join("src/patrol.rs");
+        open(&with, &folder, &file, 25, 13).unwrap();
+        let begun = std::time::Instant::now();
+        while !said.exists() && begun.elapsed().as_secs() < 10 {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let said = std::fs::read_to_string(&said).unwrap();
+        assert_eq!(said, format!("--at|{}:25:13", file.display()));
+    }
 }
