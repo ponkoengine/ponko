@@ -337,6 +337,7 @@ impl Plugin for Hud {
         ui.title(done, "Every lantern is lit!").layout(UiLayout::row(40.0));
         let again = ui
             .button(done, "Play again")
+            .primary()
             .layout(UiLayout::row(44.0))
             .name("hud.again")
             .focused() // Enter plays again

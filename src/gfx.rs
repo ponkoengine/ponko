@@ -57,7 +57,7 @@
 #![deny(missing_docs)]
 
 use crate::error::OrPanic as _;
-use glam::Vec2;
+use glam::{Vec2, vec2};
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
@@ -235,6 +235,8 @@ pub struct Graphics {
     white: Option<Texture>,
     /// A white circle with a soft edge, for circles.
     circle: Option<Texture>,
+    /// The UI's round borders, by outer radius and width in half pixels.
+    rings: std::collections::HashMap<(u16, u16), Texture>,
     #[cfg(feature = "3d")]
     pub(crate) assets3d: crate::three::Assets3D,
     #[cfg(feature = "3d")]
@@ -1632,6 +1634,7 @@ impl Graphics {
             scale_factor: 1.0,
             white: None,
             circle: None,
+            rings: Default::default(),
             #[cfg(feature = "3d")]
             assets3d: Default::default(),
             // The main view's frame looks only at the models that changed:
@@ -2288,6 +2291,75 @@ impl Graphics {
         }
     }
 
+    /// The outline of a screen-space rectangle, `width` thick inside it, with
+    /// corners `radius` round: for borders of see-through boxes, where a
+    /// smaller box over a full one would show.
+    pub(crate) fn ui_ring(&mut self, rect: Rect, color: Color, z: f32, radius: f32, width: f32) {
+        let size = rect.size();
+        let r = radius.min(size.x * 0.5).min(size.y * 0.5).max(0.0);
+        if width <= 0.0 || size.cmple(Vec2::ZERO).any() || color.to_rgba8()[3] == 0 {
+            return;
+        }
+        let (min, max, w) = (rect.min, rect.max, width);
+        // Between the corners: straight strips.
+        let side = r.max(w);
+        self.ui_fill(Rect::new(min.x + r, min.y, size.x - 2.0 * r, w), color, z);
+        self.ui_fill(Rect::new(min.x + r, max.y - w, size.x - 2.0 * r, w), color, z);
+        self.ui_fill(Rect::new(min.x, min.y + side, w, size.y - 2.0 * side), color, z);
+        self.ui_fill(Rect::new(max.x - w, min.y + side, w, size.y - 2.0 * side), color, z);
+        if r < 0.5 {
+            return;
+        }
+        let ring = self.ring_texture(r, w).id;
+        for (at, uv) in [
+            (min, [0.0, 0.0]),
+            (vec2(max.x - r, min.y), [0.5, 0.0]),
+            (vec2(min.x, max.y - r), [0.0, 0.5]),
+            (max - Vec2::splat(r), [0.5, 0.5]),
+        ] {
+            self.ui_list.push(
+                ring,
+                z,
+                SpriteInstance::new(at.into(), [r, r], [0.0, 0.0], 0.0, color.to_rgba8())
+                    .with_uv(crate::render::batch::uv_region(uv, [0.5, 0.5])),
+            );
+        }
+    }
+
+    /// A white ring of this outer radius and width, in window pixels: made
+    /// once for each pair, in half physical pixels.
+    fn ring_texture(&mut self, radius: f32, width: f32) -> crate::texture::Texture {
+        let half = |v: f32| (v * self.scale_factor * 2.0).round().clamp(1.0, 1024.0) as u16;
+        let key = (half(radius), half(width));
+        if let Some(&t) = self.rings.get(&key) {
+            return t;
+        }
+        #[cfg(any(test, feature = "bench-internals"))]
+        if let (Some(white), Some(circle)) = (self.white, self.circle)
+            && (white.id, circle.id) == (0, 2)
+        {
+            // A rig with stand-in textures has no place for another one.
+            return circle;
+        }
+        let t = {
+            let (r, w) = (f32::from(key.0) * 0.5, f32::from(key.1) * 0.5);
+            let side = (r * 2.0).ceil().max(2.0) as u32;
+            let mut rgba = Vec::with_capacity((side * side * 4) as usize);
+            let middle = Vec2::splat(side as f32 * 0.5);
+            for y in 0..side {
+                for x in 0..side {
+                    let d = (vec2(x as f32 + 0.5, y as f32 + 0.5) - middle).length();
+                    let inside = |r: f32| (r - d + 0.5).clamp(0.0, 1.0);
+                    let alpha = inside(r) - if r > w { inside(r - w) } else { 0.0 };
+                    rgba.extend_from_slice(&[255, 255, 255, (alpha * 255.0) as u8]);
+                }
+            }
+            self.make_texture(side, side, &rgba)
+        };
+        self.rings.insert(key, t);
+        t
+    }
+
     /// A screen-space line from `a` to `b`, `width` thick (UI building
     /// block): one quad of the white texture, turned along the line.
     pub(crate) fn ui_line(&mut self, a: Vec2, b: Vec2, width: f32, color: Color, z: f32) {
@@ -2390,7 +2462,6 @@ fn snap_to_pixels(pos: Vec2, scale: f32) -> Vec2 {
 
 #[cfg(test)]
 mod tests {
-    use glam::{Vec2, vec2};
 
     use crate::ctx::Ctx;
     use crate::text::TextParams;

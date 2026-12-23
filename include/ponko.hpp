@@ -5072,10 +5072,12 @@ public:
     paint& pressed(ponko::color c) { c_.pressed = c; return *this; }
     /// Background while disabled.
     paint& disabled(ponko::color c) { c_.disabled = c; return *this; }
-    /// Border and focus-ring color, and thickness in points.
+    /// Border color, and thickness in points.
     paint& border(ponko::color c, float width) { c_.border = c; c_.border_width = width; return *this; }
     /// Border thickness in points, in the default border color.
     paint& border_width(float width) { c_.border_width = width; return *this; }
+    /// Focus ring, a slider's fill and a toggle's tick.
+    paint& accent(ponko::color c) { c_.accent = c; return *this; }
     /// Text and image tint.
     paint& color(ponko::color c) { c_.color = c; return *this; }
     /// Text font (from `ctx::load_font`) and line height in points.
@@ -5112,8 +5114,8 @@ inline layout centered(float width, float height) { return layout(ponko_ui_layou
 using theme = PonkoUiTheme;
 /// The engine's default theme.
 inline theme default_theme() { return ponko_ui_theme_default(); }
-/// A whole theme (Rust `UiTheme`): `theme` plus spacing, corner radius and
-/// tooltip delay. Start from `dark_theme()` or `light_theme()`, change what
+/// A whole theme (Rust `UiTheme`): `theme` plus spacing, corner radius, the
+/// height of controls and the tooltip delay. Start from `dark_theme()` or `light_theme()`, change what
 /// you like (a custom theme), then `tree::set_theme`.
 using theme_ex = PonkoUiThemeEx;
 /// An empty `theme_ex` with its header set, for the calls that fill one.
