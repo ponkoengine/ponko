@@ -24,7 +24,9 @@ fn surface(s: Surface) -> Surface {
     let bent = s.screen + out.normal.xz * 25.0;
     let depth = max(scene_distance(bent) - distance(s.world, frame.camera.xyz), 0.0);
     let seen = exp(-depth * material.custom[0].w);
-    let fresnel = pow(1.0 - max(dot(out.normal, s.view), 0.0), 5.0);
+    // At most 1: the cosine can round past it, and `pow` of a negative
+    // number isn't a number on some GPUs.
+    let fresnel = pow(1.0 - clamp(dot(out.normal, s.view), 0.0, 1.0), 5.0);
 
     // The bottom shows through as light of its own; the water's color and
     // the sky's reflection are lit as usual.
