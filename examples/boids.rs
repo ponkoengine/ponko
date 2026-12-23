@@ -111,7 +111,7 @@ pub fn spawn_boids(ctx: &mut Ctx, n: usize, bounds: Vec2) {
         let vel = Vec2::from_angle(rand() * std::f32::consts::TAU) * MIN_SPEED;
         let tint = Color::rgb(0.5 + rand() * 0.5, 0.7 + rand() * 0.3, 0.9);
         batch.push((
-            d2::Transform::at(pos).scaled(Vec2::splat(0.5)),
+            d2::Transform::at(pos).scaled(0.5),
             Sprite::new(tex).with_color(tint),
             Vel(vel),
         ));

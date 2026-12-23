@@ -633,7 +633,7 @@ query sees convex hulls, triangle meshes and heightfield terrain. From C:
 `ctx::cast_box3d`, `overlap_point3d`, `closest_point3d` and
 `penetrations3d`.
 
-`ctx.physics3d.set_paused(true)` holds the step while the other sim systems
+`ctx.physics3d.pause()` holds the step while the other sim systems
 run, for a pause screen
 ([Pausing only 3D physics](sim-clock.md#pausing-only-3d-physics)).
 

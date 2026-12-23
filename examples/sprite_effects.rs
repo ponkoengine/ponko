@@ -66,14 +66,12 @@ fn main() {
             // Additive glow: an entity with a blend mode, behind a crab.
             let left = vec2(200.0, 300.0);
             ctx.world.spawn((
-                Transform::at(left).scaled(Vec2::splat(4.0)),
+                Transform::at(left).scaled(4.0),
                 Sprite::new(glow).with_color(Color::rgb(1.0, 0.55, 0.15)),
                 BlendMode::Additive,
             ));
-            ctx.world.spawn((
-                Transform::at(left).scaled(Vec2::splat(4.0)),
-                Sprite::new(crab).with_z(1.0),
-            ));
+            ctx.world
+                .spawn((Transform::at(left).scaled(4.0), Sprite::new(crab).with_z(1.0)));
 
             // Outline: a sprite material with a shader and two parameters.
             let outline = ctx.gfx.load_sprite_shader("shaders/sprite_outline.wgsl");
@@ -83,7 +81,7 @@ fn main() {
                     .with_param(1, vec4(1.0, 0.0, 0.0, 0.0)),
             );
             ctx.world.spawn((
-                Transform::at(vec2(400.0, 300.0)).scaled(Vec2::splat(4.0)),
+                Transform::at(vec2(400.0, 300.0)).scaled(4.0),
                 Sprite::new(crab),
                 outlined,
             ));
@@ -95,7 +93,7 @@ fn main() {
                 .with_texture(0, noise);
             let burning = ctx.gfx.create_sprite_material(burn);
             ctx.world.spawn((
-                Transform::at(vec2(600.0, 300.0)).scaled(Vec2::splat(4.0)),
+                Transform::at(vec2(600.0, 300.0)).scaled(4.0),
                 Sprite::new(crab),
                 burning,
             ));
