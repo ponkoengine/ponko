@@ -11,6 +11,10 @@ use crate::three::Camera3D;
 /// and up, where yaw would lose its meaning.
 const PITCH_LIMIT: f32 = 1.5;
 
+/// How far the third-person camera's sideways move stops short of a wall:
+/// touching it, the way back would be blocked from the start.
+const SIDE_GAP: f32 = 0.01;
+
 /// The camera's rotation for `yaw` (about +Y; 0 looks along -Z, positive
 /// turns left) and `pitch` (positive looks up).
 fn look_rotation(yaw: f32, pitch: f32) -> Quat {
@@ -505,7 +509,8 @@ pub struct ThirdPersonCamera {
     /// the shoulders). Default 1.5.
     pub height: f32,
     /// How far right of the pivot the camera sits (over the shoulder;
-    /// negative is the left shoulder). Default 0.
+    /// negative is the left shoulder). Beside a wall, and where that leaves
+    /// more room behind, it is closer to the head. Default 0.
     pub shoulder: f32,
     /// The lowest pitch. Default -1.2.
     pub min_pitch: f32,
@@ -541,6 +546,9 @@ pub struct ThirdPersonCamera {
     pub current_distance: f32,
     /// State: the pivot wanted at the last update.
     pub last_pivot: Vec3,
+    /// State: how much closer to the head than
+    /// [`shoulder`](Self::shoulder) the camera is now, for a wall.
+    pub shoulder_in: f32,
     /// State: whether the camera has been placed yet.
     pub started: bool,
 }
@@ -566,6 +574,7 @@ impl Default for ThirdPersonCamera {
             current_pivot: Vec3::ZERO,
             current_distance: 0.0,
             last_pivot: Vec3::ZERO,
+            shoulder_in: 0.0,
             started: false,
         }
     }
@@ -651,7 +660,7 @@ impl ThirdPersonCamera {
     }
 
     /// The point the camera turns around and looks past now: the followed
-    /// pivot, moved to the shoulder.
+    /// pivot, moved to the shoulder as far as walls let it.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -660,7 +669,45 @@ impl ThirdPersonCamera {
     /// ```
     #[must_use]
     pub fn pivot(&self) -> Vec3 {
-        self.current_pivot + look_rotation(self.yaw, self.pitch) * Vec3::X * self.shoulder
+        self.beside(self.shoulder.abs() - self.shoulder_in)
+    }
+
+    /// The point `far` from the head to the shoulder's side.
+    fn beside(&self, far: f32) -> Vec3 {
+        let side = look_rotation(self.yaw, self.pitch) * Vec3::X * self.shoulder.signum();
+        self.current_pivot + side * far.max(0.0)
+    }
+
+    /// How far to the shoulder's side the camera can go: no farther than a
+    /// wall there, and not where it would have less room behind than from
+    /// closer to the head (up to `want`).
+    fn shoulder_room(&self, want: f32, obstacle: &mut impl FnMut(Vec3, Vec3, f32) -> Option<f32>) -> f32 {
+        let wide = self.shoulder.abs();
+        let rotation = look_rotation(self.yaw, self.pitch);
+        let side = rotation * Vec3::X * self.shoulder.signum();
+        let side_room = obstacle(self.current_pivot, side, wide).map_or(wide, |d| (d - SIDE_GAP).clamp(0.0, wide));
+        let mut behind = |far: f32| {
+            let room = obstacle(self.beside(far), rotation * Vec3::Z, want);
+            room.map_or(want, |d| d.clamp(0.0, want))
+        };
+        if side_room == 0.0 || behind(side_room) >= want {
+            return side_room;
+        }
+        let enough = behind(0.0) - SIDE_GAP;
+        if behind(side_room) >= enough {
+            return side_room;
+        }
+        // The farthest that keeps the room there is at the head.
+        let (mut good, mut bad) = (0.0, side_room);
+        for _ in 0..4 {
+            let middle = (good + bad) * 0.5;
+            if behind(middle) >= enough {
+                good = middle;
+            } else {
+                bad = middle;
+            }
+        }
+        good
     }
 
     /// Follows `target` (the character's position) by `dt` seconds and
@@ -677,9 +724,11 @@ impl ThirdPersonCamera {
     }
 
     /// [`update`](Self::update), asking `obstacle(from, direction,
-    /// max_distance)` how far the camera can go from the pivot along
+    /// max_distance)` how far the camera can go from a point along
     /// `direction` (a unit vector) before it touches something: `None` if
-    /// nothing is within `max_distance`. A sphere cast of
+    /// nothing is within `max_distance`. It is asked for the way back, and
+    /// with a [`shoulder`](Self::shoulder) first for the way to the side; a
+    /// few times each beside a wall. A sphere cast of
     /// [`collision_radius`](Self::collision_radius) answers it exactly; a
     /// ray cast's distance minus the radius is close.
     ///
@@ -718,9 +767,19 @@ impl ThirdPersonCamera {
         }
         self.last_pivot = want_pivot;
         let rotation = look_rotation(self.yaw, self.pitch);
-        let pivot = self.pivot();
         let back = rotation * Vec3::Z;
         let want = self.distance.max(0.0);
+        let short = if self.shoulder.abs() > 0.0 {
+            self.shoulder.abs() - self.shoulder_room(want, &mut obstacle)
+        } else {
+            0.0
+        };
+        self.shoulder_in = if first || short > self.shoulder_in || !self.shoulder_in.is_finite() {
+            short
+        } else {
+            super::damp::damp(self.shoulder_in, short, self.recover_smoothing, dt)
+        };
+        let pivot = self.pivot();
         let free = obstacle(pivot, back, want).map_or(want, |d| d.clamp(0.0, want));
         if first || free < self.current_distance {
             self.current_distance = free;
@@ -938,6 +997,62 @@ mod tests {
             "half way back out after one half-life: {}",
             t.current_distance
         );
+    }
+
+    /// A wall whose face is the line through `at` facing `normal`, asked as
+    /// a ball of radius 0.2 would.
+    fn flat_wall(at: Vec3, normal: Vec3) -> impl Fn(Vec3, Vec3, f32) -> Option<f32> {
+        move |from, dir, max| {
+            let gap = (from - at).dot(normal) - 0.2;
+            let speed = -dir.dot(normal);
+            if gap <= 0.0 {
+                return Some(0.0);
+            }
+            (speed > 1e-6).then(|| gap / speed).filter(|&d| d < max)
+        }
+    }
+
+    #[test]
+    fn a_wall_beside_the_shoulder_pushes_the_camera_to_the_head() {
+        for side in [1.0, -1.0] {
+            let mut c = cam();
+            let mut t = ThirdPersonCamera {
+                shoulder: 0.5 * side,
+                pitch: 0.0,
+                ..ThirdPersonCamera::default()
+            };
+            t.update(&mut c, Vec3::ZERO, 0.016);
+            assert!((c.position.x - 0.5 * side).abs() < 1e-6);
+            let wall = flat_wall(Vec3::X * 0.35 * side, Vec3::NEG_X * side);
+            t.update_with(&mut c, Vec3::ZERO, 0.016, &wall);
+            assert!((c.position.x * side - 0.14).abs() < 1e-4, "at once: {}", c.position);
+            assert!((c.position.z - 5.0).abs() < 1e-3, "all the way back: {}", c.position);
+            // Half of the way back out after one half-life.
+            t.update(&mut c, Vec3::ZERO, t.recover_smoothing);
+            assert!((c.position.x * side - 0.32).abs() < 1e-3, "{}", c.position);
+        }
+    }
+
+    #[test]
+    fn a_wall_at_an_angle_costs_the_shoulder_before_the_distance() {
+        // Turned towards the wall by 5 degrees: from the shoulder there is
+        // next to no room behind, from the head there is some.
+        let normal = Quat::from_rotation_y(0.087) * Vec3::NEG_X;
+        let wall = flat_wall(Vec3::X * 0.35, normal);
+        let at = |shoulder: f32| {
+            let mut c = cam();
+            let mut t = ThirdPersonCamera {
+                shoulder,
+                pitch: 0.0,
+                ..ThirdPersonCamera::default()
+            };
+            t.update_with(&mut c, Vec3::ZERO, 0.016, &wall);
+            assert!((c.position - Vec3::X * 0.35).dot(normal) >= 0.2 - 1e-4, "in the wall");
+            t.current_distance
+        };
+        let (left, middle, right) = (at(-0.5), at(0.0), at(0.5));
+        assert!(middle > 1.0 && right > middle - 0.02, "{right} next to {middle}");
+        assert!(left >= middle, "{left}");
     }
 
     #[test]
