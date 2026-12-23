@@ -136,6 +136,11 @@ fn served_with_options(
 }
 
 #[test]
+fn a_server_checks_the_addresses_of_joiners() {
+    only_proven_addresses_count(served(3, 2, 0, None, &[]).s);
+}
+
+#[test]
 fn large_commands_arrive_atomically_under_loss_during_a_join() {
     let limit = MAX_SERVED_INPUT_BYTES;
     let options = ServeOptions::default()

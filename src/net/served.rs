@@ -50,7 +50,7 @@
 //!
 //! | Kind | Way | Body |
 //! |---|---|---|
-//! | `WELCOME` (12) | server → client | player `u16`, players `u16`, the server's player `u16` (players for a dedicated one), input delay `u32`, checksum interval `u32`, rejoin token `u64`, input limit `u32`, connection `u32` |
+//! | `WELCOME` (12) | server → client | the client's nonce `u64`, player `u16`, players `u16`, the server's player `u16` (players for a dedicated one), input delay `u32`, checksum interval `u32`, rejoin token `u64`, input limit `u32`, connection `u32` |
 //! | `TICKS` (13) | server → client | next input number expected `u32`, input delay `u8`, time stamp `u32` (0: none), first tick `u64`, tick count `u8`, then per tick its length `u16` and its body |
 //! | `ORDERS` (14) | client → server | first tick missing `u64`, next tick to run `u64`, flags `u8` (1 loaded, 2 caught up), the resyncs the client started `u32` (the server ignores the first three from before its last), echoed stamp `u32`, first input number `u32`, input count `u8`, then per input the tick it asks for `u64`, length `u16`, bytes |
 //! | `STATE` (15) | server → client | capture `u32`, tick `u64`, total length `u64`, chunk index `u32`, roster (a bit per slot, 32 bytes), chunk |
@@ -68,7 +68,8 @@
 //! acknowledgements pass it once all of it arrived. The server builds a
 //! tick larger than a packet only once every client has the last one.
 //! Clients acknowledge state chunks with the classic `SNAP_ACK`, and
-//! both sides use the classic `HELLO`, `CHECK`, `REJECT` and `BYE`.
+//! both sides use the classic `HELLO`, `CHALLENGE`, `CHECK`, `REJECT` and
+//! `BYE` ([`gate`]).
 
 use std::collections::VecDeque;
 use std::io;
@@ -82,7 +83,7 @@ use super::desync::{Check, DesyncLog, StateHash, StateSections};
 use super::{
     BYE, CHECK, CHUNK_RESEND, FLUSH_PACKETS, HELLO, JoinProgress, Local, LoopbackLink, MAGIC, MAX_DELAY,
     MAX_INPUT_BYTES, Net, NetState, NetStats, PACKET, PlayerChange, REJECT, RESEND, Reader, Role, SNAP_ACK, Session,
-    Transport, Udp, VERSION, WINDOW, desync, join, random_secret,
+    Transport, Udp, VERSION, WINDOW, desync, gate, join, random_secret,
 };
 use crate::perf::Instant;
 
@@ -764,6 +765,8 @@ struct Queued {
 /// A client, as the server sees it.
 struct Remote {
     addr: SocketAddr,
+    /// The client's nonce, from its hello.
+    nonce: u64,
     player: usize,
     connection: u32,
     /// Its slot counts from a capture on; before, it waits for one.
@@ -829,6 +832,7 @@ impl Remote {
     fn new(addr: SocketAddr, player: usize, delay: u32, now: Instant) -> Remote {
         Remote {
             addr,
+            nonce: 0,
             player,
             connection: 0,
             member: false,
@@ -989,7 +993,9 @@ pub(super) struct Server {
     /// Which client gets state chunks first in the next flush.
     chunks_first: usize,
     /// Addresses dropped lately, with the refusal they get when they send.
-    dropped: VecDeque<(SocketAddr, u8, u64, u64)>,
+    dropped: VecDeque<(SocketAddr, u64, u8, u64, u64)>,
+    /// Checks the addresses of joiners, where the transport doesn't.
+    gate: Option<Box<gate::Gate>>,
     own_checks: VecDeque<Check>,
     their_checks: VecDeque<(usize, Check)>,
     out: Vec<u8>,
@@ -1056,6 +1062,7 @@ impl Server {
             max_resyncs: 0,
             chunks_first: 0,
             dropped: VecDeque::new(),
+            gate: None,
             own_checks: VecDeque::new(),
             their_checks: VecDeque::new(),
             out: Vec::with_capacity(PACKET),
@@ -1200,14 +1207,15 @@ impl Server {
                 }
                 self.own_checks = own_checks;
             }
-            (BYE, Some(i)) => {
+            (BYE, Some(i)) if r.u64() == Some(self.remotes[i].nonce) => {
                 eprintln!("ponko lockstep: player {} left", self.remotes[i].player);
                 self.remove(i, None);
             }
             (ORDERS | ORDER_PART | SNAP_ACK | CHECK, None) => {
                 // A client we dropped, still sending: tell it why.
-                if let Some(&(_, why, behind, limit)) = self.dropped.iter().find(|d| d.0 == from) {
+                if let Some(&(_, nonce, why, behind, limit)) = self.dropped.iter().find(|d| d.0 == from) {
                     self.begin(REJECT);
+                    self.out.extend_from_slice(&nonce.to_le_bytes());
                     self.out.push(why);
                     self.out.extend_from_slice(&behind.to_le_bytes());
                     self.out.extend_from_slice(&limit.to_le_bytes());
@@ -1220,10 +1228,21 @@ impl Server {
 
     /// A client asks to join, or to rejoin its slot with a token.
     fn hello(&mut self, from: SocketAddr, mut r: Reader, now: Instant, checksum_every: u32) {
-        let Some(seed) = r.u64() else { return };
-        let rejoin = r.u64().unwrap_or(0);
-        if seed != self.seed {
+        let Some(hello) = gate::Hello::read(&mut r) else { return };
+        let known = self.remotes.iter().any(|p| p.addr == from && p.nonce == hello.nonce);
+        if !known && !self.transport.proves(from) {
+            let gate = self.gate.get_or_insert_with(|| gate::Gate::new(now));
+            if !gate.admits(now, from, &hello, &mut self.out) {
+                if !self.out.is_empty() {
+                    self.emit(from);
+                }
+                return;
+            }
+        }
+        let rejoin = hello.rejoin;
+        if hello.seed != self.seed {
             self.begin(REJECT);
+            self.out.extend_from_slice(&hello.nonce.to_le_bytes());
             self.out.push(1);
             self.emit(from);
             return;
@@ -1245,6 +1264,7 @@ impl Server {
                 let Some(slot) = mine.or_else(|| free.clone().find(|&s| self.tokens[s] == 0).or_else(|| free.min()))
                 else {
                     self.begin(REJECT);
+                    self.out.extend_from_slice(&hello.nonce.to_le_bytes());
                     self.out.push(2);
                     self.emit(from);
                     return;
@@ -1269,8 +1289,11 @@ impl Server {
                 at
             }
         };
+        // The same address again may be a new attempt.
+        self.remotes[i].nonce = hello.nonce;
         let (player, delay) = (self.remotes[i].player, self.remotes[i].delay);
         self.begin(WELCOME);
+        self.out.extend_from_slice(&hello.nonce.to_le_bytes());
         self.out.extend_from_slice(&(player as u16).to_le_bytes());
         self.out
             .extend_from_slice(&(self.options.max_players as u16).to_le_bytes());
@@ -1442,13 +1465,14 @@ impl Server {
                 DropReason::InputTooLarge { bytes, limit } => (DROPPED_INPUT_LIMIT, bytes as u64, limit as u64),
                 DropReason::TickHistoryLimit => (DROPPED_HISTORY_LIMIT, 0, 0),
             };
-            self.dropped.push_back((r.addr, why, behind, limit));
+            self.dropped.push_back((r.addr, r.nonce, why, behind, limit));
             if self.dropped.len() > MAX_SERVED_PLAYERS {
                 self.dropped.pop_front();
             }
             self.dropping.push(drop);
             // Tell it now, too: it may never send again.
             self.begin(REJECT);
+            self.out.extend_from_slice(&r.nonce.to_le_bytes());
             self.out.push(why);
             self.out.extend_from_slice(&behind.to_le_bytes());
             self.out.extend_from_slice(&limit.to_le_bytes());
@@ -2097,6 +2121,8 @@ pub(super) struct Client {
     players: usize,
     token: u64,
     connection: u32,
+    /// This session's nonce, from its hello.
+    nonce: u64,
     input_limit: usize,
     delay: u32,
     welcomed: Instant,
@@ -2180,6 +2206,7 @@ impl Client {
             players: MAX_SERVED_PLAYERS,
             token,
             connection: 0,
+            nonce: 0,
             input_limit: MAX_INPUT_BYTES,
             delay: delay.min(MAX_DELAY),
             welcomed: now,
@@ -2441,6 +2468,9 @@ impl Client {
                 }
             }
             REJECT => {
+                if r.u64() != Some(self.nonce) {
+                    return;
+                }
                 let why = r.u8();
                 let (behind, limit) = (r.u64().unwrap_or(0), r.u64().unwrap_or(0));
                 self.error = Some(match why {
@@ -2466,7 +2496,7 @@ impl Client {
                     _ => "the session is full".into(),
                 });
             }
-            BYE => self.host_left = true,
+            BYE => self.host_left |= r.u64() == Some(self.nonce),
             _ => {}
         }
     }
@@ -2910,7 +2940,8 @@ impl Net {
     /// client, on the same transport.
     pub(super) fn become_served_client(&mut self, welcome: &[u8], now: Instant) {
         let mut r = Reader(welcome);
-        let _header = r.take(6);
+        // The header and the nonce, which the session checked.
+        let _header = r.take(6 + 8);
         let (
             Some(player),
             Some(players),
@@ -2949,6 +2980,7 @@ impl Net {
         client.players = players;
         client.input_limit = limit;
         client.connection = connection;
+        client.nonce = session.nonce;
         client.stats = session.stats;
         client.server = usize::from(server);
         self.served = Some(Served::Client(Box::new(client)));
@@ -3154,8 +3186,9 @@ impl Net {
                 #[cfg(target_arch = "wasm32")]
                 let _ = (timeout, linger);
                 for i in 0..s.remotes.len() {
-                    let addr = s.remotes[i].addr;
+                    let (addr, nonce) = (s.remotes[i].addr, s.remotes[i].nonce);
                     s.begin(BYE);
+                    s.out.extend_from_slice(&nonce.to_le_bytes());
                     s.emit(addr);
                 }
                 s.transport.flush(Instant::now());
@@ -3164,6 +3197,7 @@ impl Net {
             // server frees the slot at once.
             Some(Served::Client(c)) => {
                 c.begin(BYE);
+                c.out.extend_from_slice(&c.nonce.to_le_bytes());
                 c.emit();
                 c.transport.flush(Instant::now());
             }
@@ -3548,7 +3582,9 @@ mod tests {
         let mut c = Client::new(Box::new(super::super::Gone), host, 2, 77, 3, Instant::now());
         let mut packet = Vec::new();
         packet.extend_from_slice(&MAGIC);
-        packet.extend([VERSION, REJECT, DROPPED_BEHIND]);
+        packet.extend([VERSION, REJECT]);
+        packet.extend_from_slice(&c.nonce.to_le_bytes());
+        packet.push(DROPPED_BEHIND);
         packet.extend_from_slice(&45u64.to_le_bytes());
         packet.extend_from_slice(&30u64.to_le_bytes());
         let mut desync = DesyncLog::default();
