@@ -311,8 +311,9 @@ fn the_drawn_spectrum_waves_are_where_the_cpu_height_query_says() {
             ..water.desc().clone()
         };
         let source = format!(
-            "{}{}{PROBE_SURFACE}",
+            "// ponko: material inputs\n{}{}{}{PROBE_SURFACE}",
             shaders::wave_library(&desc.waves),
+            shaders::WAVES_TIME,
             shaders::VERTEX
         );
         let shader = ctx.gfx.create_shader("water probe", &source);
@@ -369,6 +370,91 @@ fn the_drawn_spectrum_waves_are_where_the_cpu_height_query_says() {
         assert!(hi - lo > 0.5, "{tier:?}: and it has waves: {lo} to {hi}");
         assert!(later > 0.2, "{tier:?}: a different time's waves are off: {later} m");
     }
+}
+
+#[test]
+fn waves_of_the_table_are_drawn_on_the_simulations_clock() {
+    let Some(mut ctx) = offscreen((64, 64), None, false) else {
+        return;
+    };
+    ctx.scene3d.sky.sky_color = Color::BLACK;
+    ctx.scene3d.sky.ground_color = Color::BLACK;
+    ctx.gfx.clear(Color::BLACK);
+    // As above: the sea itself is hidden, a patch of it is drawn by the
+    // kit's vertex hook with the values the sea's own material has.
+    let e = Water::spawn(&mut ctx, WaterDesc::sea(0.0, vec2(0.8, -0.6), 1.5));
+    ctx.world.remove::<Model>(e);
+    let desc = WaterDesc {
+        follow_camera: false,
+        center: Vec2::ZERO,
+        size: vec2(28.0, 28.0),
+        ..ctx.world.get::<Water>(e).unwrap().desc().clone()
+    };
+    let source = format!(
+        "// ponko: material inputs\n{}{}{}{PROBE_SURFACE}",
+        shaders::wave_library(&desc.waves),
+        shaders::WAVES_TIME,
+        shaders::VERTEX
+    );
+    let shader = ctx.gfx.create_shader("water probe", &source);
+    let mut material = MaterialDesc {
+        shader: Some(shader),
+        double_sided: true,
+        custom_inputs: ctx.world.get::<Water>(e).unwrap().surface_inputs(),
+        ..Default::default()
+    };
+    let probe = ctx.gfx.create_material(material);
+    let mesh = ctx.gfx.create_mesh(&water_mesh(&desc), probe);
+    ctx.world.spawn((Transform3D::default(), Model::new(mesh)));
+    let target = ctx.gfx.create_render_target(96, 96);
+    let mut camera = ctx.scene3d.camera;
+    camera.position = vec3(0.0, 60.0, 0.0);
+    camera.look_at(vec3(0.0, 0.0, -0.001));
+    camera.fov_y = 0.3;
+    ctx.scene3d
+        .passes
+        .target_cameras
+        .push(TargetCamera::new(camera, target));
+    let mut clock = crate::time::Clock::new(60);
+    let mut check = |ctx: &mut Ctx, when: &str| {
+        // The frame that shows the values of the last update.
+        material.custom_inputs = ctx.world.get::<Water>(e).unwrap().surface_inputs();
+        ctx.gfx.update_material(probe, material);
+        assert_eq!(ctx.render_frame(), FrameStatus::Offscreen);
+        let water = ctx.world.get::<Water>(e).unwrap();
+        let drawn = read_target(ctx, target);
+        let off = |t: f32| {
+            drawn
+                .iter()
+                .filter(|p| p[1] > 0.5)
+                .map(|p| {
+                    let at = vec2((p[0] - 0.5) * 32.0, (p[2] - 0.5) * 32.0);
+                    ((p[1] - 1.0) * 8.0 - water.height_at(at, t)).abs()
+                })
+                .fold(0.0f32, f32::max)
+        };
+        let t = water.drawn_time(&ctx.time);
+        let (now, frame_clock) = (off(t), off(ctx.time.elapsed() as f32));
+        eprintln!("{when}: drawn at {t} s, off {now} m (at the frame's time: {frame_clock} m)");
+        assert!(now < 0.04, "{when}: off by {now} m");
+        frame_clock
+    };
+    for _ in 0..40 {
+        clocked_frame(&mut ctx, &mut clock, 1.0 / 90.0);
+    }
+    check(&mut ctx, "running");
+    ctx.time.pause();
+    for _ in 0..100 {
+        clocked_frame(&mut ctx, &mut clock, 1.0 / 90.0);
+    }
+    let frame_clock = check(&mut ctx, "paused 1.1 s");
+    assert!(frame_clock > 0.2, "the frame's clock went on: {frame_clock} m");
+    ctx.time.resume();
+    ctx.time.set_speed(2.0);
+    for _ in 0..50 {
+        clocked_frame(&mut ctx, &mut clock, 1.0 / 90.0);
+    }
+    check(&mut ctx, "at double speed");
 }
 
 /// How much the water's brightness changes at the scale of waves (as the

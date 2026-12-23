@@ -4,6 +4,7 @@
 
 use glam::{Mat4, Vec2, vec4};
 
+use crate::camera::follow2d::PixelPerfect2D;
 use crate::camera::{Rect, RenderLayers, Viewport};
 
 /// Which part of the world the window shows: [`ctx.camera`](crate::ctx::Ctx::camera).
@@ -41,6 +42,10 @@ pub struct Camera2D {
     /// The window's size in logical pixels, kept up to date by the engine;
     /// its part of it comes from `rect`.
     window: Vec2,
+    /// Physical pixels per logical pixel of the window.
+    density: f32,
+    /// The size the game's art is drawn for (`Game::pixel_art`).
+    pixel_art: Option<PixelPerfect2D>,
 }
 
 impl Camera2D {
@@ -54,13 +59,50 @@ impl Camera2D {
             rect: Viewport::FULL,
             layers: RenderLayers::ALL,
             window: viewport,
+            density: 1.0,
+            pixel_art: None,
         }
     }
 
     /// Learns the window's size (its part of it comes from its
     /// [`rect`](Self::rect)).
-    pub(crate) fn place(&mut self, window: Vec2) {
+    pub(crate) fn place(&mut self, window: Vec2, density: f32) {
+        if self.window == window && self.density == density {
+            return;
+        }
+        let Some(pixels) = self.pixel_art else {
+            self.window = window;
+            self.density = density;
+            return;
+        };
+        // The same world point stays in the middle, and what the game
+        // zoomed in by stays too.
+        let center = self.center();
+        let zoomed = self.zoom / pixels.zoom_at_density(self.window, self.density);
         self.window = window;
+        self.density = density;
+        self.zoom = pixels.zoom_at_density(window, density) * zoomed;
+        self.look_at(center);
+    }
+
+    /// Shows the world in whole window pixels per art pixel from now on
+    /// (`Game::pixel_art`), with the art's first screen in the middle.
+    pub(crate) fn set_pixel_art(&mut self, pixels: PixelPerfect2D) {
+        self.pixel_art = Some(pixels);
+        self.zoom = pixels.zoom_at_density(self.window, self.density);
+        self.look_at(pixels.resolution / 2.0);
+    }
+
+    /// Where the world is drawn from: the art pixel nearest to `position`,
+    /// so nothing shimmers while the camera moves by less than one.
+    fn drawn_position(&self) -> Vec2 {
+        self.pixel_art
+            .map_or(self.position, |p| p.snap_point(self.position, self.zoom))
+    }
+
+    /// Physical pixels per logical pixel of the window.
+    pub(crate) fn density(&self) -> f32 {
+        self.density
     }
 
     /// Its part of the window's top-left corner, in logical pixels.
@@ -110,7 +152,7 @@ impl Camera2D {
     /// ```
     #[must_use]
     pub fn screen_to_world(&self, screen: Vec2) -> Vec2 {
-        self.position + (screen - self.origin()) / self.zoom
+        self.drawn_position() + (screen - self.origin()) / self.zoom
     }
 
     /// The window pixel where world point `world` appears.
@@ -124,7 +166,7 @@ impl Camera2D {
     /// ```
     #[must_use]
     pub fn world_to_screen(&self, world: Vec2) -> Vec2 {
-        self.origin() + (world - self.position) * self.zoom
+        self.origin() + (world - self.drawn_position()) * self.zoom
     }
 
     /// The world point in the middle of the window.
@@ -185,9 +227,10 @@ impl Camera2D {
     /// ```
     #[must_use]
     pub fn visible_rect(&self) -> Rect {
+        let min = self.drawn_position();
         Rect {
-            min: self.position,
-            max: self.position + self.viewport() / self.zoom,
+            min,
+            max: min + self.viewport() / self.zoom,
         }
     }
 
@@ -195,14 +238,18 @@ impl Camera2D {
     pub(crate) fn view_proj(&self) -> Mat4 {
         let size = self.viewport().max(Vec2::ONE);
         let (sx, sy) = (2.0 * self.zoom / size.x, -2.0 * self.zoom / size.y);
+        let position = self.drawn_position();
         Mat4::from_cols(
             vec4(sx, 0.0, 0.0, 0.0),
             vec4(0.0, sy, 0.0, 0.0),
             vec4(0.0, 0.0, 1.0, 0.0),
-            vec4(-1.0 - self.position.x * sx, 1.0 - self.position.y * sy, 0.0, 1.0),
+            vec4(-1.0 - position.x * sx, 1.0 - position.y * sy, 0.0, 1.0),
         )
     }
 }
+
+#[cfg(test)]
+mod pixel_art_tests;
 
 #[cfg(test)]
 mod tests {
@@ -225,7 +272,7 @@ mod tests {
     fn a_camera_in_part_of_the_window_converts_from_that_part() {
         let mut c = cam();
         c.rect = Viewport::split(2, 1);
-        c.place(Vec2::new(800.0, 600.0));
+        c.place(Vec2::new(800.0, 600.0), 1.0);
         assert_eq!(c.viewport(), Vec2::new(400.0, 600.0));
         assert_eq!(c.screen_rect(), Rect::new(400.0, 0.0, 400.0, 600.0));
         c.position = Vec2::new(10.0, 20.0);

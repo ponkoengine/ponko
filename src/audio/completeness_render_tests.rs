@@ -556,9 +556,10 @@ fn a_held_output_closes_and_its_sounds_go_on_from_where_they_were() {
     assert!(audio.backend.output_held());
     assert_eq!(audio.backend.device_state(), "failed", "no stream while held");
     // Frames that still run (a call in front) open nothing, and a sound
-    // played meanwhile waits.
+    // played meanwhile is virtual.
     audio.advance_mixer(1.0 / 60.0);
-    audio.play_ex(tone, LOOP);
+    let other = sine(&mut audio, 600.0, 0.4, 4.0);
+    audio.play_ex(other, LOOP);
     assert_eq!(devices.lock().unwrap().opened.len(), 1, "nothing opened while held");
     // Back in front: opened again, the voice from where it was.
     audio.hold_output(false);
@@ -567,10 +568,9 @@ fn a_held_output_closes_and_its_sounds_go_on_from_where_they_were() {
     let position = audio.backend.voice_position(voice.0).unwrap();
     assert!((position - 0.5).abs() < 0.05, "from where it was: {position}");
     let (_, again) = latest(&devices);
-    assert!(
-        amplitude(&run(&mut audio, &out_of(&again), 0.2), 400.0) > 0.35,
-        "heard again"
-    );
+    let mix = run(&mut audio, &out_of(&again), 0.2);
+    assert!(amplitude(&mix, 400.0) > 0.35, "heard again");
+    assert!(amplitude(&mix, 600.0) > 0.35, "and the one played meanwhile");
     // Held before anything opened: it stays closed until used.
     let (mut fresh, devices) = self::devices();
     fresh.hold_output(true);
@@ -638,6 +638,36 @@ fn a_lost_device_moves_sound_to_the_default_and_back_when_it_returns() {
     let (id, b) = latest(&devices);
     assert_eq!(id, "B");
     assert!(amplitude(&run(&mut audio, &b, 0.2), 400.0) > 0.35);
+}
+
+#[test]
+fn without_a_device_one_shots_end_and_only_what_should_sound_now_is_heard_later() {
+    let (mut audio, devices) = devices();
+    let list = std::mem::take(&mut devices.lock().unwrap().list);
+    // Started without any device: a click, and a loop.
+    let (click, hum) = (sine(&mut audio, 600.0, 0.3, 0.3), sine(&mut audio, 400.0, 0.3, 4.0));
+    let shot = audio.play(click);
+    let looping = audio.play_ex(hum, LOOP);
+    for _ in 0..30 {
+        audio.advance_mixer(1.0 / 60.0);
+    }
+    assert!(!audio.is_virtual(shot), "it ended after its 0.3 s");
+    assert_eq!(audio.voice_count().virtualized, 1);
+    // A device is plugged in: found within the next tries.
+    devices.lock().unwrap().list = list;
+    let mut frames = 30;
+    while devices.lock().unwrap().opened.is_empty() {
+        audio.advance_mixer(1.0 / 60.0);
+        frames += 1;
+        assert!(frames < 300, "never opened");
+    }
+    let at = audio.backend.voice_position(looping.0).unwrap();
+    let expected = f64::from(frames) / 60.0 % 4.0;
+    assert!((at - expected).abs() < 0.05, "the loop kept its place: {at} {expected}");
+    let (_, out) = latest(&devices);
+    let mix = run(&mut audio, &out, 0.2);
+    assert!(amplitude(&mix, 400.0) > 0.25, "the loop is heard");
+    assert!(amplitude(&mix, 600.0) < 0.01, "the old click isn't");
 }
 
 fn out_of(o: &Output) -> Output {

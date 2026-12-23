@@ -1000,7 +1000,7 @@ selection as byte offsets. Names never change layout, focus or events.
 New widgets bring new roles, and assistive technology can ask for more than
 today's requests, so `UiRole`, `UiAccessValue` and `UiAccessAction` are
 `#[non_exhaustive]`: a `match` on one needs a `_` arm (`role.as_str()` names
-any role). From C, a role or value that has no ABI-2 constant yet reads as
+any role). From C, a role or value that has no C constant yet reads as
 `PONKO_UI_ROLE_GROUP` or `PONKO_UI_ACCESS_VALUE_NONE`; the text from
 `ponko_ctx_ui_access_text` names the real role.
 

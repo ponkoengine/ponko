@@ -41,17 +41,6 @@
 #include <variant>
 #include <vector>
 
-// The wrapper calls C functions that ponko.h marks deprecated (the ones ABI 3
-// replaces; see the guide's "The 1.0 C ABI"), behind methods that stay. Keep
-// those marks from warning in programs that define PONKO_WARN_DEPRECATED.
-#if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-#elif defined(_MSC_VER)
-#pragma warning(push)
-#pragma warning(disable : 4996)
-#endif
-
 // ---- math on the C types (global, so it works without `using namespace`) ----
 /// Component-wise arithmetic on the C vector types (global, so it works without `using namespace ponko`);
 /// `==` compares exactly, with no tolerance.
@@ -94,6 +83,9 @@ inline PonkoVec3 operator*(PonkoQuat q, PonkoVec3 v) {
 }
 
 namespace ponko {
+namespace detail {
+inline void check(PonkoStatus status);
+}
 /// An entity id (Rust `Entity::to_bits`): generation in the high 32 bits, index in the low 32. Ids of
 /// despawned entities stay dead; never make one up.
 using entity = std::uint64_t;
@@ -419,7 +411,10 @@ using crowd_level = PonkoCrowdLevel;
 /// blends to, and how fast its clips play on. Start from crowd_instance_at.
 using crowd_instance = PonkoCrowdInstance;
 /// Settings of a crowd (Rust `CrowdOptions`).
-using crowd_options = PonkoCrowdOptions;
+struct crowd_options {
+    /// Casts sun, point-light and spot-light shadows from the levels that cast them.
+    bool cast_shadows = true;
+};
 /// What a navmesh's crowd has done since it was baked (Rust `NavCrowdStats`), from ctx::navmesh_crowd_stats:
 /// crowd steps, agents moved and the backend's work, all only growing.
 using nav_crowd_stats = PonkoNavCrowdStats;
@@ -863,8 +858,17 @@ using collision_mesh = PonkoCollisionMesh;
 /// each) and touches colliders whose memberships share a bit with its `filter`; both sides must agree. See
 /// groups() and collision_groups_all().
 using collision_groups = PonkoCollisionGroups;
-/// The C form of a 3D query filter; build one with ponko::filter3d.
-using query_filter3d = PonkoQueryFilter3D;
+/// What a filter3d holds; build one with ponko::filter3d.
+struct query_filter3d {
+    /// Look through `exclude_entity`.
+    bool exclude = false;
+    /// The entity to look through, when `exclude`.
+    std::uint64_t exclude_entity = 0;
+    /// The query touches colliders as a collider with these groups would.
+    collision_groups groups = ponko_collision_groups_all();
+    /// Sees sensors as well.
+    bool sensors = false;
+};
 /// What a 3D ray or shape cast hit (Rust `Hit3D`): entity, point, normal and distance in meters.
 using hit3d = PonkoHit3D;
 /// The nearest point of a 3D collider to a point (ctx::closest_point3d; Rust `d3::PointHit`).
@@ -967,10 +971,17 @@ inline sprite sprite_of(texture t, color tint = colors::white, float z = 0) {
 enum class draw_space { world, screen };
 /// Returns `params` drawing in `space`, leaving every other setting as it was (Rust `DrawParams::with_space`).
 inline draw_params with_space(draw_params params, draw_space space) {
-    return ponko_draw_params_with_space(params, space == draw_space::screen ? PONKO_DRAW_SPACE_SCREEN : PONKO_DRAW_SPACE_WORLD);
+    params.screen = space == draw_space::screen;
+    return params;
 }
 /// The default draw options for ctx::draw_ex: white, no rotation, scale 1, centered, whole texture, z 0.
-inline draw_params draw_defaults() { return ponko_draw_params_default(); }
+inline draw_params draw_defaults() {
+    draw_params p{};
+    p.struct_size = sizeof p;
+    p.version = PONKO_DRAW_PARAMS_VERSION;
+    detail::check(ponko_draw_params_defaults(&p));
+    return p;
+}
 
 // 3D (Rust `Transform3D`, `Model`, `MaterialDesc`, `Quat`).
 /// A rotation of `angle` radians around `axis` (Rust `Quat::from_axis_angle`).
@@ -1141,7 +1152,7 @@ struct filter2d {
 
 /// What a 3D query sees: every solid collider (no sensors) by default.
 struct filter3d {
-    query_filter3d raw = ponko_query_filter3d();
+    query_filter3d raw{};
     /// Looks through `e` (say, the one casting).
     filter3d& exclude(entity e) { raw.exclude = true; raw.exclude_entity = e; return *this; }
     /// Sees what a collider in these groups would touch.
@@ -1192,7 +1203,13 @@ inline target_effect target_effect_of(effect e, render_target target, material m
 /// with no clip plane.
 inline target_camera target_camera_of(const camera3d& c, render_target target) { return {c, target, false, {0, 0, 0, 0}}; }
 /// Built-in font, 16 px, white.
-inline text_params text_defaults() { return ponko_text_params_default(); }
+inline text_params text_defaults() {
+    text_params p{};
+    p.struct_size = sizeof p;
+    p.version = PONKO_TEXT_PARAMS_VERSION;
+    detail::check(ponko_text_params_defaults(&p));
+    return p;
+}
 /// Full volume, normal speed, once.
 inline sound_params sound_defaults() { return ponko_sound_params_default(); }
 /// No low-pass, no reverb.
@@ -4454,7 +4471,7 @@ public:
         turbulence_scroll_ = scroll;
         return *this;
     }
-    /// The C settings (ABI 2: without softness); its key pointers live as long as this object.
+    /// The C settings (without softness); its key pointers live as long as this object.
     PonkoParticleSettings3D raw() const {
         PonkoParticleSettings3D c = c_;
         c.size_keys = size_keys_.data();
@@ -5169,9 +5186,9 @@ public:
     /// The node's paint as drawn: the theme's, plus what was set on it.
     PonkoUiPaint resolved_paint(id node) const { PonkoUiPaint p = ponko_ui_paint_default(); detail::check(ponko_ctx_ui_paint(raw_, target_, node, &p)); return p; }
     /// The tree's theme.
-    ui::theme theme() const { ui::theme t = default_theme(); detail::check(ponko_ctx_ui_theme(raw_, target_, &t)); return t; }
-    /// Replaces the theme; nodes keep the paint fields set on them.
-    void set_theme(const ui::theme& t) { detail::check(ponko_ctx_ui_set_theme(raw_, target_, &t)); }
+    ui::theme theme() const { return theme_ex().theme; }
+    /// Replaces the theme, keeping the tokens only theme_ex() has; nodes keep the paint fields set on them.
+    void set_theme(const ui::theme& t) { ui::theme_ex x = theme_ex(); x.theme = t; set_theme(x); }
     /// Names a node, so code that didn't build it finds it: no list of ids to keep.
     /// A name belongs to one node; an empty name takes it off.
     void set_name(id node, const char* name) { detail::check(ponko_ctx_ui_set_name(raw_, target_, node, name)); }
@@ -5543,7 +5560,7 @@ public:
     /// Lays out the tree for a `viewport` in points, without handling input.
     void layout_for(vec2 viewport) { detail::check(ponko_ctx_ui_layout(raw_, target_, viewport)); }
     /// Lays out and handles one frame of `in`; this drops unread events.
-    void frame(vec2 viewport, const input& in = default_input()) { detail::check(ponko_ctx_ui_frame(raw_, target_, viewport, &in)); }
+    void frame(vec2 viewport, const input& in = default_input()) { input_ex x = default_input_ex(); x.input = in; frame(viewport, x); }
     /// Lays out and handles one frame of `in` with the widget set's input (frame time, secondary button,
     /// menu key, a captured press).
     void frame(vec2 viewport, const input_ex& in) { detail::check(ponko_ctx_ui_frame_ex(raw_, target_, viewport, &in)); }
@@ -7113,6 +7130,15 @@ public:
         s.space = space == draw_space::screen ? PONKO_DRAW_SPACE_SCREEN : PONKO_DRAW_SPACE_WORLD;
         return s;
     }
+    /// `s` in its versioned form, which the 2D shapes take.
+    static debug_style_ex style_ex_of(const debug_style& s) {
+        debug_style_ex x = style_ex(s.screen ? draw_space::screen : draw_space::world);
+        x.seconds = s.seconds;
+        x.width = s.width;
+        x.size = s.size;
+        x.on_top = s.on_top;
+        return x;
+    }
     /// Turns drawing on or off (off forgets everything drawn).
     void set_enabled(bool on) { detail::check(ponko_ctx_debug_set_enabled(raw_, on)); }
     /// Whether drawing is on.
@@ -7135,35 +7161,35 @@ public:
     debug_stats stats() const { debug_stats s{}; detail::check(ponko_ctx_debug_stats(raw_, &s)); return s; }
 
     /// A line from a to b.
-    void line(vec2 a, vec2 b, color c, const debug_style& s = style()) { detail::check(ponko_ctx_debug_line2d(raw_, a, b, c, &s)); }
+    void line(vec2 a, vec2 b, color c, const debug_style& s = style()) { line_ex(a, b, c, style_ex_of(s)); }
     /// A line from a to b.
     void line(vec3 a, vec3 b, color c, const debug_style& s = style()) { detail::check(ponko_ctx_debug_line3d(raw_, a, b, c, &s)); }
     /// A line from origin along direction.
-    void ray(vec2 origin, vec2 direction, color c, const debug_style& s = style()) { detail::check(ponko_ctx_debug_ray2d(raw_, origin, direction, c, &s)); }
+    void ray(vec2 origin, vec2 direction, color c, const debug_style& s = style()) { ray_ex(origin, direction, c, style_ex_of(s)); }
     /// A line from origin along direction.
     void ray(vec3 origin, vec3 direction, color c, const debug_style& s = style()) { detail::check(ponko_ctx_debug_ray3d(raw_, origin, direction, c, &s)); }
     /// An arrow from from to to, its head at to.
-    void arrow(vec2 from, vec2 to, color c, const debug_style& s = style()) { detail::check(ponko_ctx_debug_arrow2d(raw_, from, to, c, &s)); }
+    void arrow(vec2 from, vec2 to, color c, const debug_style& s = style()) { arrow_ex(from, to, c, style_ex_of(s)); }
     /// An arrow from from to to, its head at to.
     void arrow(vec3 from, vec3 to, color c, const debug_style& s = style()) { detail::check(ponko_ctx_debug_arrow3d(raw_, from, to, c, &s)); }
     /// A rectangle of size around center.
-    void box(vec2 center, vec2 size, color c, const debug_style& s = style()) { detail::check(ponko_ctx_debug_box2d(raw_, center, size, c, &s)); }
+    void box(vec2 center, vec2 size, color c, const debug_style& s = style()) { box_ex(center, size, c, style_ex_of(s)); }
     /// A box of size around center, turned by rotation.
     void box(vec3 center, vec3 size, quat rotation, color c, const debug_style& s = style()) { detail::check(ponko_ctx_debug_box3d(raw_, center, size, rotation, c, &s)); }
     /// A circle.
-    void circle(vec2 center, float radius, color c, const debug_style& s = style()) { detail::check(ponko_ctx_debug_circle2d(raw_, center, radius, c, &s)); }
+    void circle(vec2 center, float radius, color c, const debug_style& s = style()) { circle_ex(center, radius, c, style_ex_of(s)); }
     /// A sphere: a ring around each axis.
     void sphere(vec3 center, float radius, color c, const debug_style& s = style()) { detail::check(ponko_ctx_debug_sphere3d(raw_, center, radius, c, &s)); }
     /// The points within radius of the segment from a to b.
-    void capsule(vec2 a, vec2 b, float radius, color c, const debug_style& s = style()) { detail::check(ponko_ctx_debug_capsule2d(raw_, a, b, radius, c, &s)); }
+    void capsule(vec2 a, vec2 b, float radius, color c, const debug_style& s = style()) { capsule_ex(a, b, radius, c, style_ex_of(s)); }
     /// The points within radius of the segment from a to b.
     void capsule(vec3 a, vec3 b, float radius, color c, const debug_style& s = style()) { detail::check(ponko_ctx_debug_capsule3d(raw_, a, b, radius, c, &s)); }
     /// Lines through count points, back to the first when closed.
-    void polyline(const vec2* points, std::size_t count, bool closed, color c, const debug_style& s = style()) { detail::check(ponko_ctx_debug_polyline2d(raw_, points, count, closed, c, &s)); }
+    void polyline(const vec2* points, std::size_t count, bool closed, color c, const debug_style& s = style()) { polyline_ex(points, count, closed, c, style_ex_of(s)); }
     /// Lines through count points, back to the first when closed.
     void polyline(const vec3* points, std::size_t count, bool closed, color c, const debug_style& s = style()) { detail::check(ponko_ctx_debug_polyline3d(raw_, points, count, closed, c, &s)); }
     /// A grid of cells by cells squares of side cell around center (on the ground in 3D).
-    void grid(vec2 center, float cell, std::uint32_t cells, color c, const debug_style& s = style()) { detail::check(ponko_ctx_debug_grid2d(raw_, center, cell, cells, c, &s)); }
+    void grid(vec2 center, float cell, std::uint32_t cells, color c, const debug_style& s = style()) { grid_ex(center, cell, cells, c, style_ex_of(s)); }
     /// A grid of cells by cells squares of side cell around center (on the ground in 3D).
     void grid(vec3 center, float cell, std::uint32_t cells, color c, const debug_style& s = style()) { detail::check(ponko_ctx_debug_grid3d(raw_, center, cell, cells, c, &s)); }
     /// What the scene's camera sees.
@@ -7171,7 +7197,7 @@ public:
     /// What camera sees.
     void frustum(const camera3d& camera, color c, const debug_style& s = style()) { detail::check(ponko_ctx_debug_frustum3d(raw_, &camera, c, &s)); }
     /// A label whose top-left corner is at a point.
-    void text(vec2 at, const char* label, color c, const debug_style& s = style()) { detail::check(ponko_ctx_debug_text2d(raw_, at, label, c, &s)); }
+    void text(vec2 at, const char* label, color c, const debug_style& s = style()) { text_ex(at, label, c, style_ex_of(s)); }
     /// A label whose top-left corner is where a 3D point is on the screen.
     void text(vec3 at, const char* label, color c, const debug_style& s = style()) { detail::check(ponko_ctx_debug_text3d(raw_, at, label, c, &s)); }
     /// A 3D label hidden behind nearer surfaces, facing the camera, its top-left corner at a point (Rust `DebugShape::depth_tested`).
@@ -8671,7 +8697,7 @@ public:
         std::vector<std::string> errors;
         std::size_t start = 0;
         while (start < text.size()) {
-            const std::size_t end = std::min(text.find('\n', start), text.size());
+            const std::size_t end = (std::min)(text.find('\n', start), text.size());
             errors.emplace_back(text, start, end - start);
             start = end + 1;
         }
@@ -9028,9 +9054,9 @@ public:
 
     // 3D: meshes, materials, the camera and the sun.
     /// Puts a material on the GPU (roughness and metallic 0 to 1).
-    material create_material(const material_desc& d) { material m{}; detail::check(ponko_ctx_create_material(raw_, &d, &m)); return m; }
+    material create_material(const material_desc& d) { return create_material(material_desc_ex_of(d)); }
     /// Changes a material: every model drawn with it changes too.
-    void update_material(material m, const material_desc& d) { detail::check(ponko_ctx_update_material(raw_, m, &d)); }
+    void update_material(material m, const material_desc& d) { update_material(m, material_desc_ex_of(d)); }
     /// A material with a stencil state (see the guide's "Stencil").
     material create_material(const material_desc& d, const stencil& s) { material m{}; detail::check(ponko_ctx_create_material_with_stencil(raw_, &d, &s, &m)); return m; }
     /// Changes a material and its stencil state; update_material without one takes it off.
@@ -9149,10 +9175,7 @@ public:
     /// unskinned mesh, a bad band or influence count, or a character the engine rejects.
     crowd create_crowd(const crowd_animation& animation, const std::vector<crowd_level>& levels,
         const std::vector<crowd_instance>& people, crowd_options options = {true}) {
-        crowd c{};
-        detail::check(ponko_ctx_create_crowd(raw_, animation.raw(), levels.data(), levels.size(), people.data(),
-            people.size(), options, &c));
-        return c;
+        return create_crowd(animation, levels, std::vector<float>(levels.size(), 0.0f), people, options);
     }
     /// The same with crossfades between the levels (Rust `CrowdLevel::with_fade`): `fades[k]` is how far
     /// before level `k`'s far distance it dithers into the next, 0 to switch at once; one per level. Throws
@@ -9352,9 +9375,18 @@ public:
         detail::check(ponko_ctx_target_cameras(raw_, list.data(), list.size(), &n));
         return list;
     }
-    /// Replaces the target cameras drawn each frame (empty: none).
+    /// Replaces the target cameras drawn each frame (empty: none). Each draws particles and debug drawing if the
+    /// 3D camera does; set_target_cameras_ex says it for each one.
     void set_target_cameras(const std::vector<target_camera>& list) {
-        detail::check(ponko_ctx_set_target_cameras(raw_, list.data(), list.size()));
+        const ponko::camera3d_ex main = camera3d_ex();
+        std::vector<ponko::target_camera_ex> versioned;
+        versioned.reserve(list.size());
+        for (const target_camera& t : list) {
+            versioned.push_back(target_camera_ex_of(t));
+            versioned.back().particles = main.particles;
+            versioned.back().debug_draw = main.debug_draw;
+        }
+        set_target_cameras_ex(versioned);
     }
     /// The target camera `index` (counting from 0, up to target_cameras().size()) in its versioned form
     /// (target_camera_ex), with whether it draws particles and debug drawing. Throws for an index past the end.
@@ -9651,7 +9683,9 @@ public:
     void draw_skeleton(entity e, color c) { detail::check(ponko_ctx_draw_skeleton(raw_, e, c)); }
     /// Bakes `sources` into this context's navmesh (agents replan). Throws with the reason on bad geometry.
     void bake_navmesh(const nav_sources& sources, const nav_bake_settings& settings = nav_bake_defaults()) {
-        detail::check(ponko_ctx_bake_navmesh(raw_, sources.raw(), &settings));
+        nav_bake_settings_ex x = nav_bake_ex_defaults();
+        x.settings = settings;
+        bake_navmesh(sources, x);
     }
     /// The baked navmesh as bytes for a file (Rust `NavMesh::to_bytes`). It holds the bake only: obstacles
     /// and carving are not in it. Throws ponko::error with no navmesh.
@@ -9723,7 +9757,7 @@ public:
         return true;
     }
     /// The time `water` is drawn at this frame (seconds), for water_sample and water_height: the
-    /// simulation's clock for waves from a spectrum (it stops while paused), the frame's otherwise.
+    /// simulation's clock, which floating bodies use too (it stops while paused).
     float water_drawn_time(entity water) const {
         float t = 0;
         detail::check(ponko_ctx_water_drawn_time(raw_, water, &t));
@@ -10277,7 +10311,7 @@ public:
     }
     /// How many handles of each kind are live now (Rust `Ctx::live_counts`).
     ponko::live_counts live_counts() const {
-        ponko::live_counts c{}; detail::check(ponko_ctx_live_counts(raw_, &c)); return c;
+        return live_counts_ex().counts;
     }
     /// Live handles of `c` and their estimated bytes (Rust `Ctx::asset_inventory`).
     ponko::asset_count asset_count(asset_class c) const {
@@ -10396,7 +10430,7 @@ public:
     void set_deterministic_uploads(bool on) { detail::check(ponko_ctx_set_deterministic_uploads(raw_, on)); }
     /// The upload queue's budget and counters.
     ponko::upload_stats upload_stats() const {
-        ponko::upload_stats u{}; detail::check(ponko_ctx_upload_stats(raw_, &u)); return u;
+        return upload_stats_ex().stats;
     }
     /// The upload queue's counters with the GPU's own upload times (Rust `UploadStats::gpu_created_ms`,
     /// `gpu_upload_ms`): the has_gpu_* flags say whether a time arrived yet.
@@ -10484,9 +10518,9 @@ public:
     /// How many 3D models were drawn last frame.
     std::size_t models_drawn() const { std::size_t n = 0; detail::check(ponko_ctx_models_drawn(raw_, &n)); return n; }
     /// The 3D camera.
-    ponko::camera3d camera3d() const { ponko::camera3d c{}; detail::check(ponko_ctx_camera3d(raw_, &c)); return c; }
-    /// fov_y between 0 and pi, 0 < near_plane < far_plane.
-    void set_camera3d(const ponko::camera3d& c) { detail::check(ponko_ctx_set_camera3d(raw_, &c)); }
+    ponko::camera3d camera3d() const { return camera3d_ex().camera; }
+    /// fov_y between 0 and pi, 0 < near_plane < far_plane. What only camera3d_ex() has stays as it is.
+    void set_camera3d(const ponko::camera3d& c) { ponko::camera3d_ex x = camera3d_ex(); x.camera = c; set_camera3d(x); }
     /// The 3D camera in its versioned form (camera3d_ex): everything camera3d() has, plus occlusion_culling
     /// and particles.
     ponko::camera3d_ex camera3d_ex() const {
@@ -10603,13 +10637,13 @@ public:
         return p;
     }
     /// The sun, sky light, shadows and global illumination.
-    ponko::lighting lighting() const { ponko::lighting l{}; detail::check(ponko_ctx_lighting(raw_, &l)); return l; }
+    ponko::lighting lighting() const { return lighting_ex().lighting; }
     /// Intensities and the shadow distance can't be negative; shadow_cascades is 1 to 4,
     /// shadow_refresh 1 to 8, shadow_filter 1 to 6; shadow_resolution is 256 to 4096, light_shadow_resolution
     /// 128 to 2048, light_shadow_views 0 to 24 and light_shadow_atlas a power of two
     /// from 1024 to 8192. With gi_enabled, gi_extent and gi_spacing must be above
-    /// zero, gi_probes_per_frame 1 to 16 and gi_intensity not negative.
-    void set_lighting(const ponko::lighting& l) { detail::check(ponko_ctx_set_lighting(raw_, &l)); }
+    /// zero, gi_probes_per_frame 1 to 16 and gi_intensity not negative. What only lighting_ex() has stays as it is.
+    void set_lighting(const ponko::lighting& l) { ponko::lighting_ex x = lighting_ex(); x.lighting = l; set_lighting(x); }
     /// The lighting in its versioned form (lighting_ex): everything lighting() has, plus shadow_sun_size,
     /// shadow_sun_step and shadow_strength.
     ponko::lighting_ex lighting_ex() const {
@@ -10694,13 +10728,13 @@ public:
         return has;
     }
     /// Exposure, bloom, color grading and tone mapping of the 3D frame.
-    ponko::post post() const { ponko::post p{}; detail::check(ponko_ctx_post(raw_, &p)); return p; }
+    ponko::post post() const { return post_ex().post; }
     /// GTAO ao_half_resolution uses bilateral upsampling; ao_temporal accumulates
     /// camera-reprojected history independently of TAA. Contact shadows stay full resolution.
     /// Bloom, its threshold, contrast and saturation can't be negative; render_scale is
     /// 0.25 to 2 and sharpen 0 to 1; contact_shadows can't be negative; ssr is 0 to 1 and
-    /// ssr_max_distance above zero.
-    void set_post(const ponko::post& p) { detail::check(ponko_ctx_set_post(raw_, &p)); }
+    /// ssr_max_distance above zero. What only post_ex() has stays as it is.
+    void set_post(const ponko::post& p) { ponko::post_ex x = post_ex(); x.post = p; set_post(x); }
     /// The post-processing in its versioned form (post_ex): everything post() has, plus split toning, depth
     /// of field and the sample count.
     ponko::post_ex post_ex() const {
@@ -11455,8 +11489,9 @@ public:
     /// The closest collider a ray hits within `max_distance`, seen through `filter` (Rust
     /// `d2::Physics::cast_ray`).
     std::optional<ray_hit> cast_ray(vec2 origin, vec2 direction, float max_distance, filter2d filter) {
+        const query_filter_ex f = query_filter_ex_of(filter);
         bool found = false; ray_hit hit{};
-        detail::check(ponko_ctx_cast_ray2d(raw_, origin, direction, max_distance, filter.raw, filter.raw_groups,
+        detail::check(ponko_ctx_cast_ray2d_ex(raw_, origin, direction, max_distance, &f,
                                            &found, &hit));
         if (!found) return std::nullopt;
         return hit;
@@ -11464,69 +11499,75 @@ public:
     /// Every collider a ray hits within `max_distance`, nearest first (equal distances by entity id), into
     /// `out` (reusing its capacity).
     void cast_ray_all(vec2 origin, vec2 direction, float max_distance, std::vector<ray_hit>& out, filter2d filter = {}) {
+        const query_filter_ex f = query_filter_ex_of(filter);
         fill_list(out, [&](ray_hit* data, std::size_t cap, std::size_t* n) {
-            return ponko_ctx_cast_ray2d_all(raw_, origin, direction, max_distance, filter.raw, filter.raw_groups,
+            return ponko_ctx_cast_ray2d_all_ex(raw_, origin, direction, max_distance, &f,
                                             data, cap, n);
         });
     }
     /// Sweeps a circle: the first collider it touches within `max_distance`.
     std::optional<ray_hit> cast_circle(vec2 origin, float radius, vec2 direction, float max_distance,
                                        filter2d filter = {}) {
+        const query_filter_ex f = query_filter_ex_of(filter);
         bool found = false; ray_hit hit{};
-        detail::check(ponko_ctx_cast_circle2d(raw_, origin, radius, direction, max_distance, filter.raw,
-                                              filter.raw_groups, &found, &hit));
+        detail::check(ponko_ctx_cast_circle2d_ex(raw_, origin, radius, direction, max_distance, &f, &found, &hit));
         if (!found) return std::nullopt;
         return hit;
     }
     /// Sweeps a rectangle of `size` turned by `rotation` radians: the first collider it touches.
     std::optional<ray_hit> cast_box(vec2 origin, vec2 size, float rotation, vec2 direction, float max_distance,
                                     filter2d filter = {}) {
+        const query_filter_ex f = query_filter_ex_of(filter);
         bool found = false; ray_hit hit{};
-        detail::check(ponko_ctx_cast_box2d(raw_, origin, size, rotation, direction, max_distance, filter.raw,
-                                           filter.raw_groups, &found, &hit));
+        detail::check(ponko_ctx_cast_box2d_ex(raw_, origin, size, rotation, direction, max_distance, &f, &found, &hit));
         if (!found) return std::nullopt;
         return hit;
     }
     /// Sweeps an upright capsule centered on `origin`: the first collider it touches.
     std::optional<ray_hit> cast_capsule(vec2 origin, float height, float radius, vec2 direction, float max_distance,
                                         filter2d filter = {}) {
+        const query_filter_ex f = query_filter_ex_of(filter);
         bool found = false; ray_hit hit{};
-        detail::check(ponko_ctx_cast_capsule2d(raw_, origin, height, radius, direction, max_distance, filter.raw,
-                                               filter.raw_groups, &found, &hit));
+        detail::check(ponko_ctx_cast_capsule2d_ex(raw_, origin, height, radius, direction, max_distance, &f, &found, &hit));
         if (!found) return std::nullopt;
         return hit;
     }
     /// Entities whose 2D collider contains `point`, into `out`.
     void overlap_point(vec2 point, std::vector<PonkoEntity>& out, filter2d filter = {}) {
+        const query_filter_ex f = query_filter_ex_of(filter);
         fill_list(out, [&](PonkoEntity* data, std::size_t cap, std::size_t* n) {
-            return ponko_ctx_overlap_point2d(raw_, point, filter.raw, filter.raw_groups, data, cap, n);
+            return ponko_ctx_overlap_point2d_ex(raw_, point, &f, data, cap, n);
         });
     }
     /// Entities whose 2D collider overlaps the circle, into `out`.
     void overlap_circle(vec2 center, float radius, std::vector<PonkoEntity>& out, filter2d filter = {}) {
+        const query_filter_ex f = query_filter_ex_of(filter);
         fill_list(out, [&](PonkoEntity* data, std::size_t cap, std::size_t* n) {
-            return ponko_ctx_overlap_circle2d(raw_, center, radius, filter.raw, filter.raw_groups, data, cap, n);
+            return ponko_ctx_overlap_circle2d_ex(raw_, center, radius, &f, data, cap, n);
         });
     }
     /// Entities whose 2D collider overlaps the rectangle of `size` turned by `rotation` radians, into `out`.
     void overlap_box(vec2 center, vec2 size, float rotation, std::vector<PonkoEntity>& out, filter2d filter = {}) {
+        const query_filter_ex f = query_filter_ex_of(filter);
         fill_list(out, [&](PonkoEntity* data, std::size_t cap, std::size_t* n) {
-            return ponko_ctx_overlap_box2d(raw_, center, size, rotation, filter.raw, filter.raw_groups, data, cap, n);
+            return ponko_ctx_overlap_box2d_ex(raw_, center, size, rotation, &f, data, cap, n);
         });
     }
     /// Entities whose 2D collider overlaps the upright capsule centered on `center`, into `out`.
     void overlap_capsule(vec2 center, float height, float radius, std::vector<PonkoEntity>& out,
                          filter2d filter = {}) {
+        const query_filter_ex f = query_filter_ex_of(filter);
         fill_list(out, [&](PonkoEntity* data, std::size_t cap, std::size_t* n) {
-            return ponko_ctx_overlap_capsule2d(raw_, center, height, radius, filter.raw, filter.raw_groups, data,
+            return ponko_ctx_overlap_capsule2d_ex(raw_, center, height, radius, &f, data,
                                                cap, n);
         });
     }
     /// The nearest 2D collider to `point` within `max_distance` and its nearest point; a point inside a
     /// collider is its own nearest point.
     std::optional<point_hit2d> closest_point(vec2 point, float max_distance, filter2d filter = {}) {
+        const query_filter_ex f = query_filter_ex_of(filter);
         bool found = false; point_hit2d hit{};
-        detail::check(ponko_ctx_closest_point2d(raw_, point, max_distance, filter.raw, filter.raw_groups, &found,
+        detail::check(ponko_ctx_closest_point2d_ex(raw_, point, max_distance, &f, &found,
                                                 &hit));
         if (!found) return std::nullopt;
         return hit;
@@ -11535,8 +11576,9 @@ public:
     /// by `rotation` radians, overlaps: how deep and which way out, deepest first, into `out`.
     void penetrations(const collider& shape, vec2 position, float rotation, std::vector<penetration2d>& out,
                       filter2d filter = {}) {
+        const query_filter_ex f = query_filter_ex_of(filter);
         fill_list(out, [&](penetration2d* data, std::size_t cap, std::size_t* n) {
-            return ponko_ctx_penetrations2d(raw_, shape, position, rotation, filter.raw, filter.raw_groups, data,
+            return ponko_ctx_penetrations2d_ex(raw_, shape, position, rotation, &f, data,
                                             cap, n);
         });
     }
@@ -11707,76 +11749,86 @@ public:
     }
     /// The closest collider a ray hits within `max_distance`.
     std::optional<hit3d> cast_ray3d(vec3 origin, vec3 direction, float max_distance, filter3d filter = {}) {
+        const query_filter_ex f = query_filter_ex_of(filter);
         bool found = false; hit3d hit{};
-        detail::check(ponko_ctx_cast_ray3d(raw_, origin, direction, max_distance, filter.raw, &found, &hit));
+        detail::check(ponko_ctx_cast_ray3d_ex(raw_, origin, direction, max_distance, &f, &found, &hit));
         if (!found) return std::nullopt;
         return hit;
     }
     /// Every collider a ray hits within `max_distance`, nearest first, into `out`.
     void cast_ray3d_all(vec3 origin, vec3 direction, float max_distance, std::vector<hit3d>& out, filter3d filter = {}) {
+        const query_filter_ex f = query_filter_ex_of(filter);
         std::size_t n = 0;
         out.resize(out.capacity());
-        detail::check(ponko_ctx_cast_ray3d_all(raw_, origin, direction, max_distance, filter.raw, out.data(), out.size(), &n));
+        detail::check(ponko_ctx_cast_ray3d_all_ex(raw_, origin, direction, max_distance, &f, out.data(), out.size(), &n));
         if (n > out.size()) {
             out.resize(n);
-            detail::check(ponko_ctx_cast_ray3d_all(raw_, origin, direction, max_distance, filter.raw, out.data(), out.size(), &n));
+            detail::check(ponko_ctx_cast_ray3d_all_ex(raw_, origin, direction, max_distance, &f, out.data(), out.size(), &n));
         }
         out.resize(n);
     }
     /// Sweeps a ball: the first collider it touches within `max_distance`.
     std::optional<hit3d> cast_sphere3d(vec3 origin, float radius, vec3 direction, float max_distance, filter3d filter = {}) {
+        const query_filter_ex f = query_filter_ex_of(filter);
         bool found = false; hit3d hit{};
-        detail::check(ponko_ctx_cast_sphere3d(raw_, origin, radius, direction, max_distance, filter.raw, &found, &hit));
+        detail::check(ponko_ctx_cast_sphere3d_ex(raw_, origin, radius, direction, max_distance, &f, &found, &hit));
         if (!found) return std::nullopt;
         return hit;
     }
     /// Sweeps an upright capsule centered on `origin`.
     std::optional<hit3d> cast_capsule3d(vec3 origin, float height, float radius, vec3 direction, float max_distance,
                                         filter3d filter = {}) {
+        const query_filter_ex f = query_filter_ex_of(filter);
         bool found = false; hit3d hit{};
-        detail::check(ponko_ctx_cast_capsule3d(raw_, origin, height, radius, direction, max_distance, filter.raw, &found, &hit));
+        detail::check(ponko_ctx_cast_capsule3d_ex(raw_, origin, height, radius, direction, max_distance, &f, &found, &hit));
         if (!found) return std::nullopt;
         return hit;
     }
     /// Entities whose collider overlaps the ball, into `out`.
     void overlap_sphere3d(vec3 center, float radius, std::vector<PonkoEntity>& out, filter3d filter = {}) {
+        const query_filter_ex f = query_filter_ex_of(filter);
         overlap3d(out, [&](PonkoEntity* data, std::size_t cap, std::size_t* n) {
-            return ponko_ctx_overlap_sphere3d(raw_, center, radius, filter.raw, data, cap, n);
+            return ponko_ctx_overlap_sphere3d_ex(raw_, center, radius, &f, data, cap, n);
         });
     }
     /// Entities whose collider overlaps the box of `size` turned by `rotation`.
     void overlap_box3d(vec3 center, vec3 size, quat rotation, std::vector<PonkoEntity>& out, filter3d filter = {}) {
+        const query_filter_ex f = query_filter_ex_of(filter);
         overlap3d(out, [&](PonkoEntity* data, std::size_t cap, std::size_t* n) {
-            return ponko_ctx_overlap_box3d(raw_, center, size, rotation, filter.raw, data, cap, n);
+            return ponko_ctx_overlap_box3d_ex(raw_, center, size, rotation, &f, data, cap, n);
         });
     }
     /// Entities whose collider overlaps the upright capsule.
     void overlap_capsule3d(vec3 center, float height, float radius, std::vector<PonkoEntity>& out, filter3d filter = {}) {
+        const query_filter_ex f = query_filter_ex_of(filter);
         overlap3d(out, [&](PonkoEntity* data, std::size_t cap, std::size_t* n) {
-            return ponko_ctx_overlap_capsule3d(raw_, center, height, radius, filter.raw, data, cap, n);
+            return ponko_ctx_overlap_capsule3d_ex(raw_, center, height, radius, &f, data, cap, n);
         });
     }
     /// Sweeps a box of `size` turned by `rotation`: the first collider it touches within `max_distance`
     /// (Rust `d3::Physics::cast_box`).
     std::optional<hit3d> cast_box3d(vec3 origin, vec3 size, quat rotation, vec3 direction, float max_distance,
                                     filter3d filter = {}) {
+        const query_filter_ex f = query_filter_ex_of(filter);
         bool found = false; hit3d hit{};
-        detail::check(ponko_ctx_cast_box3d(raw_, origin, size, rotation, direction, max_distance, filter.raw, &found,
+        detail::check(ponko_ctx_cast_box3d_ex(raw_, origin, size, rotation, direction, max_distance, &f, &found,
                                            &hit));
         if (!found) return std::nullopt;
         return hit;
     }
     /// Entities whose 3D collider contains `point`, into `out`.
     void overlap_point3d(vec3 point, std::vector<PonkoEntity>& out, filter3d filter = {}) {
+        const query_filter_ex f = query_filter_ex_of(filter);
         overlap3d(out, [&](PonkoEntity* data, std::size_t cap, std::size_t* n) {
-            return ponko_ctx_overlap_point3d(raw_, point, filter.raw, data, cap, n);
+            return ponko_ctx_overlap_point3d_ex(raw_, point, &f, data, cap, n);
         });
     }
     /// The nearest 3D collider to `point` within `max_distance` and its nearest point; a point inside a
     /// collider is its own nearest point (Rust `d3::Physics::closest_point`).
     std::optional<point_hit3d> closest_point3d(vec3 point, float max_distance, filter3d filter = {}) {
+        const query_filter_ex f = query_filter_ex_of(filter);
         bool found = false; point_hit3d hit{};
-        detail::check(ponko_ctx_closest_point3d(raw_, point, max_distance, filter.raw, &found, &hit));
+        detail::check(ponko_ctx_closest_point3d_ex(raw_, point, max_distance, &f, &found, &hit));
         if (!found) return std::nullopt;
         return hit;
     }
@@ -11785,8 +11837,9 @@ public:
     /// `d3::Physics::penetrations`).
     void penetrations3d(const collider3d& shape, vec3 position, quat rotation, std::vector<penetration3d>& out,
                         filter3d filter = {}) {
+        const query_filter_ex f = query_filter_ex_of(filter);
         fill_list(out, [&](penetration3d* data, std::size_t cap, std::size_t* n) {
-            return ponko_ctx_penetrations3d(raw_, shape, position, rotation, filter.raw, data, cap, n);
+            return ponko_ctx_penetrations3d_ex(raw_, shape, position, rotation, &f, data, cap, n);
         });
     }
     /// Pushes a dynamic 3D body once (kg × m/s); false if `e` isn't one. A velocity written in the
@@ -12726,6 +12779,9 @@ public:
     }
     /// Registers a named debug toggle and its initial value.
     game& debug_toggle(const char* name, bool on) { return check(ponko_game_debug_toggle(raw_, name, on)); }
+    /// Pixel art drawn for `width` x `height` art pixels (Rust `Game::pixel_art`): textures are sharp, and the main
+    /// 2D camera shows every art pixel as the same whole number of the display's pixels.
+    game& pixel_art(std::uint32_t width, std::uint32_t height) { return check(ponko_game_pixel_art(raw_, width, height)); }
     /// Reload textures when their files change, under the same handles (on by
     /// default in debug builds of the engine; PONKO_HOT_RELOAD=1/0 overrides).
     game& hot_reload(bool on) { return check(ponko_game_hot_reload(raw_, on)); }
@@ -13976,9 +14032,4 @@ inline void counted_delete(void* p) noexcept {
     void operator delete[](void* p) noexcept { ::ponko::detail::counted_delete(p); } \
     void operator delete(void* p, std::size_t) noexcept { ::ponko::detail::counted_delete(p); } \
     void operator delete[](void* p, std::size_t) noexcept { ::ponko::detail::counted_delete(p); }
-#if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic pop
-#elif defined(_MSC_VER)
-#pragma warning(pop)
-#endif
 #endif

@@ -13,6 +13,7 @@ use crate::camera::Rect;
 use crate::color::Color;
 use crate::ecs::Transform2D;
 use crate::gfx::Graphics;
+use crate::handle::Handle as _;
 use crate::hierarchy::Hidden;
 use crate::texture::Texture;
 use crate::tilemap::TileMap;
@@ -402,12 +403,14 @@ impl TileMap {
     }
 }
 
+/// The normal map of each texture that has one, by texture id.
+pub(crate) type NormalMaps = std::collections::HashMap<u32, Texture>;
+
 /// The game's 2D lighting settings (`ctx.gfx.lights2d`).
 #[derive(Default)]
 pub(crate) struct Lighting2D {
     pub(crate) ambient: Option<Color>,
-    /// The normal map of each texture, by texture id.
-    pub(crate) normal_maps: Vec<Option<Texture>>,
+    pub(crate) normal_maps: NormalMaps,
     /// What this frame draws, filled just before it is drawn.
     pub(crate) frame: LightFrame2D,
 }
@@ -449,7 +452,8 @@ impl Graphics {
     /// The normal map lines up with `texture` texel for texel (same size,
     /// same atlas layout), tangent-space with green pointing up the image,
     /// as most tools export it. Rotated and flipped sprites shade
-    /// correctly. Sprites without one are lit flat.
+    /// correctly. Sprites without one are lit flat, also once the normal map
+    /// is [freed](crate::ctx::Ctx::free). [`Texture::NONE`] never has one.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -460,15 +464,11 @@ impl Graphics {
     /// # }
     /// ```
     pub fn set_normal_map(&mut self, texture: Texture, normal_map: Option<Texture>) {
-        let index = texture.id as usize;
         let maps = &mut self.lights2d.normal_maps;
-        if maps.len() <= index {
-            if normal_map.is_none() {
-                return;
-            }
-            maps.resize(index + 1, None);
-        }
-        maps[index] = normal_map;
+        match normal_map {
+            Some(map) if texture != Texture::NONE => maps.insert(texture.id, map),
+            _ => maps.remove(&texture.id),
+        };
     }
 
     /// The normal map given to `texture` with
@@ -486,7 +486,7 @@ impl Graphics {
     /// ```
     #[must_use]
     pub fn normal_map(&self, texture: Texture) -> Option<Texture> {
-        self.lights2d.normal_maps.get(texture.id as usize).copied().flatten()
+        self.lights2d.normal_maps.get(&texture.id).copied()
     }
 }
 
@@ -776,6 +776,28 @@ fn grow(r: Rect, by: f32) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn freeing_textures_forgets_their_normal_maps() {
+        let mut ctx = crate::ctx::Ctx::new(0.02, Vec2::new(200.0, 100.0));
+        ctx.gfx.headless = true;
+        let make = |ctx: &mut crate::ctx::Ctx| ctx.gfx.create_texture(1, 1, &[128; 4]);
+        for _ in 0..50 {
+            let (bricks, bumps) = (make(&mut ctx), make(&mut ctx));
+            ctx.gfx.set_normal_map(bricks, Some(bumps));
+            ctx.free(bricks);
+            assert!(ctx.gfx.lights2d.normal_maps.is_empty());
+            ctx.free(bumps);
+        }
+        // Without its normal map a texture is lit flat.
+        let (bricks, bumps) = (make(&mut ctx), make(&mut ctx));
+        ctx.gfx.set_normal_map(bricks, Some(bumps));
+        assert_eq!(ctx.gfx.normal_map(bricks), Some(bumps));
+        ctx.free(bumps);
+        assert_eq!(ctx.gfx.normal_map(bricks), None);
+        ctx.gfx.set_normal_map(Texture::NONE, Some(bricks));
+        assert_eq!(ctx.gfx.normal_map(Texture::NONE), None);
+    }
 
     fn view() -> Rect {
         Rect {

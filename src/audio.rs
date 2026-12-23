@@ -653,6 +653,9 @@ mod backend {
         fn manager(&mut self) -> Option<&mut Manager> {
             if self.manager.is_none() {
                 let opened = self.output.open_chosen();
+                if opened.is_none() {
+                    self.output.keep_trying();
+                }
                 self.manager = Some(opened);
             }
             self.manager.as_mut()?.as_mut()

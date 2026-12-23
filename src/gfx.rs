@@ -152,6 +152,10 @@ pub struct Graphics {
     pub(crate) headless_textures: crate::handle::SlotCounter,
     /// The textures the game made and hasn't freed.
     pub(crate) textures_live: crate::handle::SlotLiveSet,
+    /// How the game's textures are sampled from when they are made.
+    pub(crate) default_filter: TextureFilter,
+    /// The textures sampled with [`TextureFilter::Nearest`].
+    nearest: std::collections::HashSet<u32>,
     /// What the live assets cost (see `Ctx::asset_inventory`).
     pub(crate) asset_ledger: crate::inventory::Ledger,
     /// Shared with the other services that load files.
@@ -276,6 +280,8 @@ impl Graphics {
             frame: 0,
             headless_textures: crate::handle::SlotCounter::starting_at(1),
             textures_live: Default::default(),
+            default_filter: TextureFilter::default(),
+            nearest: Default::default(),
             asset_ledger: Default::default(),
             asset_sources,
             watcher,
@@ -986,8 +992,10 @@ impl Graphics {
         crate::text::TextImage { width, height, rgba }
     }
 
-    /// Sets how `texture` is sampled. Use [`TextureFilter::Nearest`] for pixel
-    /// art and tilesets; the default is smooth.
+    /// Sets how `texture` is sampled when it is drawn in 2D. The default is
+    /// smooth, or sharp in a game with
+    /// [`pixel_art`](crate::game::Game::pixel_art); a texture that should
+    /// be the exception says so here.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -1000,8 +1008,43 @@ impl Graphics {
         if !self.textures_live.contains(texture.id) {
             return;
         }
+        let nearest = filter == TextureFilter::Nearest;
+        if nearest {
+            self.nearest.insert(texture.id);
+        } else {
+            self.nearest.remove(&texture.id);
+        }
         if let Some(r) = self.renderer.as_mut() {
-            r.set_filter(texture.id, filter == TextureFilter::Nearest);
+            r.set_filter(texture.id, nearest);
+        }
+    }
+
+    /// How `texture` is sampled: what
+    /// [`set_texture_filter`](Self::set_texture_filter) said last, or the
+    /// game's default ([`Game::default_texture_filter`](crate::game::Game::default_texture_filter)).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).pixel_art(320, 180).run_headless_with(0, |ctx| {
+    ///     let crab = ctx.gfx.load_texture("crab.png");
+    ///     assert_eq!(ctx.gfx.texture_filter(crab), TextureFilter::Nearest);
+    /// });
+    /// ```
+    #[must_use]
+    pub fn texture_filter(&self, texture: Texture) -> TextureFilter {
+        if self.nearest.contains(&texture.id) {
+            TextureFilter::Nearest
+        } else {
+            TextureFilter::Linear
+        }
+    }
+
+    /// Counts `texture` as the game's, sampled the way its textures are
+    /// unless it says otherwise.
+    pub(crate) fn add_game_texture(&mut self, texture: Texture) {
+        self.textures_live.insert(texture.id);
+        if self.default_filter == TextureFilter::Nearest {
+            self.set_texture_filter(texture, TextureFilter::Nearest);
         }
     }
 
@@ -1363,7 +1406,7 @@ impl Graphics {
                 crate::compressed::Decoded::Rgba(image) => self.create_texture(image.width, image.height, &image.rgba),
                 crate::compressed::Decoded::Blocks(image) => {
                     let texture = self.make_compressed_texture(&image);
-                    self.textures_live.insert(texture.id);
+                    self.add_game_texture(texture);
                     texture
                 }
             });
@@ -1469,7 +1512,7 @@ impl Graphics {
     /// ```
     pub fn create_texture(&mut self, width: u32, height: u32, rgba: &[u8]) -> Texture {
         let texture = self.make_texture(width, height, rgba);
-        self.textures_live.insert(texture.id);
+        self.add_game_texture(texture);
         #[cfg(feature = "3d")]
         if let Some(sources) = self.assets3d.bake_sources.as_mut() {
             sources.texture_made(texture.id, width, height, rgba);
@@ -1558,6 +1601,7 @@ impl Graphics {
         if !self.textures_live.remove(id) {
             return;
         }
+        self.nearest.remove(&id);
         self.asset_ledger.textures.remove(&id);
         self.asset_ledger.freed(crate::inventory::AssetClass::Texture, id);
         #[cfg(feature = "compressed-textures")]
@@ -1570,6 +1614,9 @@ impl Graphics {
         self.watcher
             .forget(|a| matches!(a, Asset::Texture(t) | Asset::PackedTileset(t, _) if t.id == id));
         self.texture_names.remove(id);
+        self.lights2d
+            .normal_maps
+            .retain(|&texture, map| texture != id && map.id != id);
         #[cfg(feature = "3d")]
         {
             self.assets3d.render_targets.retain(|t| t.id != id);

@@ -142,6 +142,7 @@ pub(crate) mod text3d;
 pub use text3d::Text3D;
 mod far_cells;
 mod far_terrain;
+mod ground_entity;
 pub(crate) mod large_terrain;
 pub use far_cells::FarCellBuilder;
 #[cfg(all(feature = "mesh-simplify", not(target_arch = "wasm32")))]

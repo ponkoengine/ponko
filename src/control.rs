@@ -705,25 +705,30 @@ fn handle_request(msg: &Value, tx: &Sender<Request>, connection: u64) -> Value {
 #[derive(Clone, Copy)]
 struct Found<'a> {
     names: &'a [String],
-    jsons: &'a [Value],
+    /// `None` where the entity's can't be written.
+    jsons: &'a [Option<Value>],
 }
 
 impl<'a> Found<'a> {
     fn get(&self, component: &str) -> Option<&'a Value> {
-        self.names.iter().position(|n| n == component).map(|i| &self.jsons[i])
+        self.names
+            .iter()
+            .position(|n| n == component)
+            .and_then(|i| self.jsons[i].as_ref())
     }
 }
 
 /// Calls `f` for every entity that has the `with` components, the ones the
 /// `fields` name, and passes every `where` condition. `f` gets the entity,
 /// its archetype's component names, and a lookup of the JSON of the
-/// components named in conditions and fields.
+/// components named in conditions and fields. An entity whose named
+/// component has no JSON is left out and counted in what this returns.
 fn for_each_matching(
     world: &ponko_ecs::World,
     params: &Value,
     fields: &[FieldPath],
     mut f: impl FnMut(Entity, &[&str], Found) -> Result<(), String>,
-) -> Result<(), String> {
+) -> Result<LeftOut, String> {
     let mut with: Vec<String> = match params.get("with") {
         None | Some(Value::Null) => Vec::new(),
         Some(v) => serde_json::from_value(v.clone()).map_err(|_| "`with` must be a list of component names")?,
@@ -744,7 +749,8 @@ fn for_each_matching(
         ));
     }
     with.extend(needed.iter().cloned());
-    let mut jsons: Vec<Value> = Vec::with_capacity(needed.len());
+    let mut jsons: Vec<Option<Value>> = Vec::with_capacity(needed.len());
+    let mut left_out = LeftOut::default();
     for a in world.raw_ref().archetypes().iter().filter(|a| !a.is_empty()) {
         let names: Vec<&str> = a
             .component_ids()
@@ -756,22 +762,64 @@ fn for_each_matching(
         }
         for &e in a.entities() {
             jsons.clear();
+            // The first component that can't be written as JSON.
+            let mut unwritten = None;
             for n in &needed {
-                jsons.push(world.get_json(e, n).map_err(|e| e.to_string())?);
+                match world.get_json(e, n) {
+                    Ok(json) => jsons.push(Some(json)),
+                    Err(error) => {
+                        jsons.push(None);
+                        unwritten.get_or_insert((n, error));
+                    }
+                }
             }
             let found = Found {
                 names: &needed,
                 jsons: &jsons,
             };
+            // A component without JSON decides nothing; the others may.
             if conditions
                 .iter()
-                .all(|c| found.get(&c.path.component).is_some_and(|j| c.holds(j)))
+                .all(|c| found.get(&c.path.component).is_none_or(|j| c.holds(j)))
             {
+                if let Some((component, error)) = unwritten {
+                    left_out.add(component, error);
+                    continue;
+                }
                 f(e, &names, found)?;
             }
         }
     }
-    Ok(())
+    Ok(left_out)
+}
+
+/// The entities a question couldn't be asked of, as a component it names
+/// has no JSON there, by component and reason.
+#[derive(Default)]
+struct LeftOut(std::collections::BTreeMap<(String, String), u64>);
+
+impl LeftOut {
+    fn add(&mut self, component: &str, error: crate::reflect::ReflectError) {
+        use crate::reflect::ReflectError as R;
+        // The reason without the entity, so the same ones are counted together.
+        let why = match error {
+            R::MadeInCode { .. } => crate::reflect::MADE_IN_CODE.to_string(),
+            R::NotSaveable { message, .. } => message,
+            other => other.to_string(),
+        };
+        *self.0.entry((component.to_string(), why)).or_default() += 1;
+    }
+
+    /// Adds `left_out` to `answer`, if there is anything to say.
+    fn tell(self, answer: &mut Value) {
+        if self.0.is_empty() {
+            return;
+        }
+        let list = self.0.into_iter();
+        answer["left_out"] = list
+            .map(|((component, why), entities)| json!({ "component": component, "entities": entities, "why": why }))
+            .collect();
+    }
 }
 
 fn logs_get(params: &Value) -> Result<Value, String> {
@@ -1860,7 +1908,7 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
             let world = &ctx.world;
             let reflected = world.reflected_components();
             let (mut total, mut out) = (0, Vec::new());
-            for_each_matching(world, params, &[], |e, names, _| {
+            let left_out = for_each_matching(world, params, &[], |e, names, _| {
                 if total >= offset && out.len() < limit {
                     let components = world.entity_json(e).map_err(err)?;
                     let other: Vec<&str> = names.iter().copied().filter(|n| !reflected.contains(n)).collect();
@@ -1869,14 +1917,16 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
                 total += 1;
                 Ok(())
             })?;
-            json!({ "total": total, "offset": offset, "entities": out })
+            let mut answer = json!({ "total": total, "offset": offset, "entities": out });
+            left_out.tell(&mut answer);
+            answer
         }
         "entities.stats" => {
             // No `fields`: just count the matching entities.
             let fields = query::list(params, "fields", FieldPath::parse)?;
             let mut stats: Vec<FieldStats> = fields.iter().map(|_| FieldStats::default()).collect();
             let mut count = 0u64;
-            for_each_matching(&ctx.world, params, &fields, |_, _, found| {
+            let left_out = for_each_matching(&ctx.world, params, &fields, |_, _, found| {
                 count += 1;
                 for (f, s) in fields.iter().zip(&mut stats) {
                     if let Some(v) = found.get(&f.component).and_then(|c| f.get(c)) {
@@ -1890,7 +1940,9 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
                 .zip(&stats)
                 .map(|(f, s)| (f.text().to_string(), s.to_json()))
                 .collect();
-            json!({ "entities": count, "fields": by_field })
+            let mut answer = json!({ "entities": count, "fields": by_field });
+            left_out.tell(&mut answer);
+            answer
         }
         "entity.get" => ctx.world.entity_json(entity_param(params)?).map_err(err)?,
         "entity.spawn" => {
@@ -2506,6 +2558,50 @@ mod tests {
         handle(&mut ctx, "sim.speed", &json!({ "speed": 4.0 })).unwrap();
         assert_eq!(ctx.time.speed(), 4.0);
         assert!(handle(&mut ctx, "sim.speed", &json!({ "speed": -1.0 })).is_err());
+    }
+
+    #[test]
+    fn questions_leave_out_what_was_made_in_code_and_say_so() {
+        use crate::d2::Sprite;
+        let mut ctx = ctx();
+        ctx.gfx.headless = true;
+        let [named, code] = [(); 2].map(|()| ctx.gfx.create_texture(1, 1, &[255; 4]));
+        ctx.gfx.texture_names.add(named.id, "crab.png", named);
+        for i in 0..5 {
+            let texture = if i < 2 { named } else { code };
+            let at = Transform2D::at(vec2(i as f32, 0.0));
+            ctx.world.spawn((
+                at,
+                Sprite {
+                    z: i as f32,
+                    ..Sprite::new(texture)
+                },
+            ));
+        }
+        let stats = handle(&mut ctx, "entities.stats", &json!({ "fields": ["Sprite.z"] })).unwrap();
+        assert_eq!(stats["entities"], 2);
+        assert_eq!(stats["fields"]["Sprite.z"]["max"], json!(1.0));
+        let left = json!([{ "component": "Sprite", "entities": 3, "why": crate::reflect::MADE_IN_CODE }]);
+        assert_eq!(stats["left_out"], left);
+        // Only those that the other conditions don't rule out count.
+        let ask = json!({ "where": ["Sprite.z >= 0", "Transform2D.position.0 < 3"] });
+        let list = handle(&mut ctx, "entities.list", &ask).unwrap();
+        assert_eq!(list["total"], 2);
+        assert_eq!(list["left_out"][0]["entities"], 1);
+        // Nothing left out, nothing said.
+        let list = handle(&mut ctx, "entities.list", &json!({ "with": ["Sprite"] })).unwrap();
+        assert_eq!((&list["total"], list.get("left_out")), (&json!(5), None));
+        // Reading it from the entity says why too.
+        let mut unnamed = None;
+        ctx.world.query::<(Entity, &Sprite)>().for_each(|(e, s)| {
+            if s.texture == code {
+                unnamed = Some(e);
+            }
+        });
+        let e = unnamed.unwrap();
+        let error = ctx.world.get_json(e, "Sprite").unwrap_err();
+        assert!(matches!(&error, crate::reflect::ReflectError::MadeInCode { component, .. } if component == "Sprite"));
+        assert!(error.to_string().contains("made in code"), "{error}");
     }
 
     #[test]
