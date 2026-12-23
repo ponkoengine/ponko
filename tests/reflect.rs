@@ -152,6 +152,15 @@ fn errors_say_what_went_wrong() {
     assert_eq!(w.set_json(e, "Team", json!(1)), Err(ReflectError::NoSuchEntity(e)));
 }
 
+#[cfg(feature = "physics")]
+#[test]
+fn a_level_with_bodies_loads_in_a_game_that_never_turns_physics_on() {
+    let world = Game::new("Reef", 640, 360).run_headless(0);
+    for name in ["RigidBody", "Collider"] {
+        assert!(world.reflected_components().iter().any(|c| c == name), "{name}");
+    }
+}
+
 #[cfg(not(feature = "physics"))]
 #[test]
 fn a_component_of_a_feature_that_is_off_names_the_feature() {

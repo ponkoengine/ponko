@@ -1026,16 +1026,20 @@ fn collider_of(c: Collider, character: bool, e: Entity) -> rp::Collider {
         .build()
 }
 
-/// Sets up `ctx.physics` for a game that uses physics, and makes its
-/// components visible to the inspector, saves and agents.
-pub(crate) fn start(ctx: &mut Ctx, gravity: Vec2) {
+/// Makes the components visible to the inspector, saves and agents, also in
+/// a game that doesn't turn physics on: its levels load all the same.
+pub(crate) fn reflect(world: &mut World) {
     use crate::reflect::WorldReflect;
+    world.reflect::<RigidBody>();
+    world.reflect::<Collider>();
+    world.reflect::<Velocity>();
+    world.reflect::<Character2D>();
+}
+
+/// Sets up `ctx.physics` for a game that uses physics.
+pub(crate) fn start(ctx: &mut Ctx, gravity: Vec2) {
     ctx.physics = Physics::new(gravity);
     Drawn2D::install(&mut ctx.world);
-    ctx.world.reflect::<RigidBody>();
-    ctx.world.reflect::<Collider>();
-    ctx.world.reflect::<Velocity>();
-    ctx.world.reflect::<Character2D>();
 }
 
 /// Says so, once, if the level just loaded from `path` has 2D bodies and nothing

@@ -1812,23 +1812,27 @@ fn set_velocity(body: &mut rp::RigidBody, v: Velocity3D) {
     body.set_angvel(to_rp(v.angular), true);
 }
 
-/// Sets up `ctx.physics3d` for a game that uses 3D physics, and makes its
-/// components visible to the inspector, saves and agents.
-pub(crate) fn start(ctx: &mut Ctx, gravity: Vec3) {
+/// Makes the components visible to the inspector, saves and agents, also in
+/// a game that doesn't turn physics on: its levels load all the same.
+pub(crate) fn reflect(world: &mut World) {
     use crate::reflect::WorldReflect;
+    world.reflect::<RigidBody3D>();
+    crate::reflect::reflect_collider(world);
+    world.reflect::<Velocity3D>();
+    world.reflect::<Character3D>();
+    world.reflect::<Vehicle3D>();
+    world.reflect::<ColliderFocus>();
+    world.reflect::<SquareColliderFocus>();
+    world.reflect::<TerrainCollider>();
+    world.reflect::<Joint3D>();
+    world.reflect::<ContactModifier3D>();
+    world.reflect::<crate::water::Buoyancy>();
+}
+
+/// Sets up `ctx.physics3d` for a game that uses 3D physics.
+pub(crate) fn start(ctx: &mut Ctx, gravity: Vec3) {
     ctx.physics3d = Physics3D::new(gravity);
     Drawn3D::install(&mut ctx.world);
-    ctx.world.reflect::<RigidBody3D>();
-    crate::reflect::reflect_collider(&mut ctx.world);
-    ctx.world.reflect::<Velocity3D>();
-    ctx.world.reflect::<Character3D>();
-    ctx.world.reflect::<Vehicle3D>();
-    ctx.world.reflect::<ColliderFocus>();
-    ctx.world.reflect::<SquareColliderFocus>();
-    ctx.world.reflect::<TerrainCollider>();
-    ctx.world.reflect::<Joint3D>();
-    ctx.world.reflect::<ContactModifier3D>();
-    ctx.world.reflect::<crate::water::Buoyancy>();
 }
 
 /// Says so, once, if the level just loaded from `path` has 3D bodies and nothing

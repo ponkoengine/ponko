@@ -498,6 +498,10 @@ impl Ctx {
             crate::reflect::WorldReflect::reflect::<crate::d3::NavAgent>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::d3::NavObstacle>(&mut world);
         }
+        #[cfg(feature = "physics")]
+        crate::physics::reflect(&mut world);
+        #[cfg(feature = "physics3d")]
+        crate::physics3d_impl::reflect(&mut world);
         crate::reflect::reflect_derived(&mut world);
         world.snapshot_resource::<crate::timers::TimerClock>();
         crate::hierarchy::keep_in_snapshots(&mut world);

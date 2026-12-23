@@ -278,12 +278,38 @@ mod tests {
             .iter()
             .map(|c| c["name"].as_str().unwrap());
         let (some, all): (Vec<&str>, Vec<&str>) = names.partition(|name| ponko::reflect::feature_of(name).is_some());
-        println!("with a feature: {some:?}\nin every engine: {all:?}");
         assert!(some.contains(&"Collider") && some.contains(&"Transform3D"));
-        let forgotten: Vec<&&str> = all.iter().filter(|name| name.ends_with("3D")).collect();
+        // What an engine without features has.
+        const EVERY: [&str; 23] = [
+            "Animation",
+            "Attached",
+            "Blackboard",
+            "Brain",
+            "CameraTarget",
+            "Children",
+            "DirectionalLight2D",
+            "Disabled",
+            "EntityName",
+            "Hidden",
+            "Occluder2D",
+            "ParticleEmitter2D",
+            "PointLight2D",
+            "PrefabInstance",
+            "PrefabParts",
+            "RenderLayers",
+            "SaveRegion",
+            "Shared",
+            "Skeleton2D",
+            "SmoothMotion",
+            "SpotLight2D",
+            "Sprite",
+            "Transform2D",
+        ];
+        let forgotten: Vec<&&str> = all.iter().filter(|name| !EVERY.contains(name)).collect();
         assert!(
             forgotten.is_empty(),
-            "add these to FEATURE_COMPONENTS of the engine: {forgotten:?}"
+            "new components: say which feature has them, in FEATURE_COMPONENTS of the engine, or add them here if \
+             every engine has them: {forgotten:?}"
         );
     }
 
