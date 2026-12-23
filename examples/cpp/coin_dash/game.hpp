@@ -4,10 +4,10 @@
 //
 // Three layers, each a plugin and testable on its own, as in the Rust game:
 //
-// 1. PlayerInput: read_input (frame system) turns keys, gamepad and touch
-//    into an Intent resource.
-// 2. Rules: rules (sim system) is the whole game. It reads only the Intent and
-//    the world, so a test can replace step 1 with a script.
+// 1. PlayerInput: the named actions with their keys, gamepad buttons and
+//    on-screen controls.
+// 2. Rules: rules (sim system) is the whole game. It reads only the actions
+//    and the world, so a test that presses the same keys gets the same result.
 // 3. Drawing: the engine's built-in sprite system draws the entities; hud
 //    adds the text. Neither changes the game.
 //
@@ -110,16 +110,9 @@ struct Round {
     bool new_best = false;
 };
 
-/// What the player asked for since the last simulation tick. The sim reads
-/// this, never the keyboard, so a test can write it directly. The buttons are
-/// latched until the sim takes them, so a tap between two ticks isn't lost.
-struct Intent {
-    /// Movement, each axis in -1..1; y is positive down.
-    vec2 direction{0, 0};
-    bool confirm = false, restart = false, pause = false, back = false, settings = false;
-    /// Leave the settings (its Back button or the Escape key).
-    bool close_settings = false;
-};
+/// An event: the player is done with the settings screen (its Back button or
+/// the Escape key).
+struct CloseSettings {};
 
 /// The action names, resolved once at startup: queries by id are an array index.
 struct Act {
@@ -940,7 +933,7 @@ inline std::string refusal(ponko::ctx& c, Refused refused, const std::string& na
 inline void click(ponko::ctx& c, SettingsUi& s, ui::id id) {
     auto t = c.ui_retained();
     if (id == s.back) {
-        edit<Intent>(c, [](Intent& i) { i.close_settings = true; });
+        c.send(CloseSettings{});
     } else if (id == s.scale_down || id == s.scale_up) {
         Settings settings = res<Settings>(c);
         settings.ui_scale = step_scale(settings.ui_scale, id == s.scale_up ? 1 : -1);
@@ -1024,7 +1017,7 @@ inline void capture_press(ponko::ctx& c, SettingsUi& s) {
 /// Frame system: the settings screen. Runs after the engine has processed this
 /// frame's UI input, so the focus has moved and the events are waiting. It
 /// opens the screen when the game is on Screen::settings, turns the UI's
-/// events into changes of the Settings (and Intent::close_settings for Back or
+/// events into changes of the Settings (and a CloseSettings for Back or
 /// Escape), runs the rebinding prompt, and closes the screen again when the
 /// game has left it.
 inline void settings_ui(ponko::ctx& c) {
@@ -1038,7 +1031,7 @@ inline void settings_ui(ponko::ctx& c) {
     auto t = c.ui_retained();
     if (!on_screen) {
         if (s.open) {
-            // Left through the Back button (or Intent): take the screens off the stack.
+            // Left through the Back button (or Escape): take the screens off the stack.
             while (t.top_screen()) t.pop_screen();
             s.open = false;
             s.capturing = false;
@@ -1064,7 +1057,7 @@ inline void settings_ui(ponko::ctx& c) {
         } else if (event->kind == ui::event_kind::screen_popped && event->node == s.root) {
             // Escape (or East) on the settings screen: leave, as the Back button does.
             s.open = false;
-            edit<Intent>(c, [](Intent& i) { i.close_settings = true; });
+            c.send(CloseSettings{});
         }
     }
     if (s.capturing) capture_press(c, s);
@@ -1166,47 +1159,60 @@ inline void play(ponko::ctx& c, vec2 direction) {
 /// | result   | play again | play again | title  | title |               |
 /// | settings |            |            |        |       |               |
 ///
-/// The settings screen is the retained UI's: only close_settings (its Back
+/// The settings screen is the retained UI's: only CloseSettings (its Back
 /// button or Escape) leaves it, see settings_ui.
 inline void rules(ponko::ctx& c) {
-    const Intent in = res<Intent>(c);
-    // Take the latched buttons; keep the held direction for the next tick.
-    Intent kept;
-    kept.direction = in.direction;
-    put(c, kept);
+    // A press is true in exactly one tick, however many frames are drawn.
+    const Act act = res<Act>(c);
+    const bool confirm = c.action_pressed(act.confirm), restart = c.action_pressed(act.restart);
+    const bool pause = c.action_pressed(act.pause), back = c.action_pressed(act.back);
+    const bool settings = c.action_pressed(act.settings);
+    const bool close_settings = !c.read<CloseSettings>().empty();
 
     const Screen on = screen(c);
     switch (on) {
     case Screen::title:
-        if (in.confirm) {
+        if (confirm) {
             sfx(c, &Sounds::select);
             c.set_state(Screen::playing);
-        } else if (in.settings) {
+        } else if (settings) {
             sfx(c, &Sounds::select);
             c.set_state(Screen::settings);
-        } else if (in.pause || in.back) {
+        } else if (pause || back) {
             c.quit();
         }
         break;
     case Screen::settings:
-        if (in.close_settings) leave_settings(c);
+        if (close_settings) leave_settings(c);
         break;
     case Screen::playing:
-        if (in.pause) c.push_state(Screen::paused);
-        else if (in.restart) c.set_state(Screen::playing);
-        else play(c, in.direction);
+        if (pause) c.push_state(Screen::paused);
+        else if (restart) c.set_state(Screen::playing);
+        else play(c, c.action_axis2(act.movement));
         break;
     case Screen::paused:
-        if (in.back) c.set_state(Screen::title);
-        else if (in.restart) c.set_state(Screen::playing);
-        else if (in.pause || in.confirm) c.pop_state();
+        if (back) c.set_state(Screen::title);
+        else if (restart) c.set_state(Screen::playing);
+        else if (pause || confirm) c.pop_state();
         break;
     case Screen::result_won:
     case Screen::result_lost:
-        if (in.confirm || in.restart) c.set_state(Screen::playing);
-        else if (in.pause || in.back) c.set_state(Screen::title);
+        if (confirm || restart) c.set_state(Screen::playing);
+        else if (pause || back) c.set_state(Screen::title);
         break;
     }
+}
+
+/// Taps key: rules sees the press later in this tick.
+inline void press(ponko::ctx& c, ponko::key key) {
+    c.feed_input(ponko::input_event::key(key, true));
+    c.feed_input(ponko::input_event::key(key, false));
+}
+
+/// Holds the left stick this way until the next call.
+inline void steer(ponko::ctx& c, vec2 direction) {
+    c.feed_input(ponko::input_event::axis(ponko::gamepad{0}, ponko::gamepad_axis::PONKO_GAMEPAD_LEFT_STICK_X, direction.x));
+    c.feed_input(ponko::input_event::axis(ponko::gamepad{0}, ponko::gamepad_axis::PONKO_GAMEPAD_LEFT_STICK_Y, direction.y));
 }
 
 /// Walks straight to the nearest coin: the scripted player of the smoke run and the tests.
@@ -1218,23 +1224,15 @@ inline void chase_nearest_coin(ponko::ctx& c) {
     w.each<ponko::with<Coin>>([&](const ponko::transform2d& t) {
         if (!nearest || distance(t.position, player) < distance(*nearest, player)) nearest = t.position;
     });
-    edit<Intent>(c, [&](Intent& i) { i.direction = nearest ? ponko::normalize_or(*nearest - player, {0, 0}) : vec2{0, 0}; });
+    steer(c, nearest ? ponko::normalize_or(*nearest - player, {0, 0}) : vec2{0, 0});
 }
 
-/// Frame system: named actions to Intent. Runs once per rendered frame.
-inline void read_input(ponko::ctx& c) {
+/// Frame system: shows the on-screen buttons that do something on this screen.
+inline void show_touch_controls(ponko::ctx& c) {
     const Screen on = screen(c);
     const Act act = res<Act>(c);
     c.set_touch_control_shown(act.pause, on == Screen::playing || on == Screen::paused);
     c.set_touch_control_shown(act.settings, on == Screen::title);
-    Intent intent = res<Intent>(c);
-    intent.direction = c.action_axis2(act.movement);
-    intent.confirm |= c.action_pressed(act.confirm);
-    intent.restart |= c.action_pressed(act.restart);
-    intent.pause |= c.action_pressed(act.pause);
-    intent.back |= c.action_pressed(act.back);
-    intent.settings |= c.action_pressed(act.settings);
-    put(c, intent);
 }
 
 // ---- Drawing ----------------------------------------------------------------------
@@ -1418,15 +1416,14 @@ inline void hud(ponko::ctx& c) {
 
 // ---- Plugins -------------------------------------------------------------------
 
-/// Layer 1: keys, gamepad and touch to an Intent, once per rendered frame.
+/// Layer 1: the controls. The rules read them by name, see rules.
 struct PlayerInput {
-    void build(ponko::game& g) { g.add(ponko::phase::frame, read_input, "coin_dash::read_input"); }
+    void build(ponko::game& g) { g.add(ponko::phase::frame, show_touch_controls, "coin_dash::show_touch_controls"); }
     void setup(ponko::ctx& c) {
         // The default controls; the ids stay valid when the settings (or a rebinding) replace them.
         c.set_actions(bindings());
         put(c, Act{c.action_id("move"), c.action_id("confirm"), c.action_id("restart"), c.action_id("pause"),
                    c.action_id("back"), c.action_id("settings")});
-        put(c, Intent{});
         c.set_touch_controls(touch_controls());
     }
 };

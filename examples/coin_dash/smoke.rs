@@ -7,12 +7,14 @@
 //! report, the saved files and the notices.
 //!
 //! The player here is [`autoplay`], a simulation system like the scripted
-//! players in `tests/coin_dash.rs`: it writes the player's requests into
-//! [`Intent`] and watches the [`Screen`]. In the headless mode the game runs
+//! players in `tests/coin_dash.rs`: it presses the player's keys and watches
+//! the [`Screen`]. In the headless mode the game runs
 //! without a window or a GPU; in the window mode a real window opens, so the
 //! asset loading, drawing and the retained UI screen are used for real.
 
 use super::*;
+use ponko::actions::InputEvent;
+use ponko::input::{Gamepad, GamepadAxis};
 use std::path::PathBuf;
 
 /// What happened, written as JSON when the walk-through ends.
@@ -151,15 +153,15 @@ pub fn autoplay(ctx: &mut Ctx) {
     let mut next = step;
     match step {
         Step::OpenSettings if screen == Screen::Title && waited => {
-            ctx.world.resource_mut::<Intent>().settings = true;
+            press(ctx, Key::O);
             next = Step::CloseSettings;
         }
         Step::CloseSettings if screen == Screen::Settings && waited => {
-            ctx.world.resource_mut::<Intent>().close_settings = true;
+            ctx.events.send(CloseSettings); // as the Back button does
             next = Step::Start;
         }
         Step::Start if screen == Screen::Title && waited => {
-            ctx.world.resource_mut::<Intent>().confirm = true;
+            press(ctx, Key::Enter);
             next = Step::Play;
         }
         Step::Play => match screen {
@@ -175,7 +177,7 @@ pub fn autoplay(ctx: &mut Ctx) {
             _ => {}
         },
         Step::Leave if waited => {
-            ctx.world.resource_mut::<Intent>().back = true;
+            press(ctx, Key::Q);
             next = Step::Done;
         }
         Step::Done if screen == Screen::Title => {
@@ -191,6 +193,23 @@ pub fn autoplay(ctx: &mut Ctx) {
     }
 }
 
+/// Taps `key`: `rules` sees the press later in this tick.
+pub fn press(ctx: &mut Ctx, key: Key) {
+    ctx.input.feed(InputEvent::Key(key, true));
+    ctx.input.feed(InputEvent::Key(key, false));
+}
+
+/// Holds the left stick this way until the next call.
+pub fn steer(ctx: &mut Ctx, direction: Vec2) {
+    let pad = Gamepad::from_slot(0).expect("the first gamepad slot");
+    for (axis, value) in [
+        (GamepadAxis::LeftStickX, direction.x),
+        (GamepadAxis::LeftStickY, direction.y),
+    ] {
+        ctx.input.feed(InputEvent::GamepadAxis(pad, axis, value));
+    }
+}
+
 /// Walks straight to the nearest coin.
 fn chase(ctx: &mut Ctx) {
     let mut player = Vec2::ZERO;
@@ -203,7 +222,7 @@ fn chase(ctx: &mut Ctx) {
         .iter()
         .map(|(t, _)| t.position)
         .min_by(|a, b| a.distance(player).total_cmp(&b.distance(player)));
-    ctx.world.resource_mut::<Intent>().direction = nearest.map_or(Vec2::ZERO, |c| (c - player).normalize_or_zero());
+    steer(ctx, nearest.map_or(Vec2::ZERO, |c| (c - player).normalize_or_zero()));
 }
 
 /// Frame system: counts the frames drawn, for the report.
