@@ -229,15 +229,8 @@ fn make_sensors(ctx: &mut Ctx) {
 /// Sim system, after the physics step: what the crab touched.
 fn touch(ctx: &mut Ctx) {
     let crab = ctx.world.resource::<Stage>().crab;
-    let touched: Vec<Entity> = ctx
-        .events
-        .read::<CollisionStarted>()
-        .iter()
-        .filter(|c| c.sensor && (c.a == crab || c.b == crab))
-        .map(|c| if c.a == crab { c.b } else { c.a })
-        .collect();
     let sounds = *ctx.world.resource::<Sounds>();
-    for thing in touched {
+    for thing in ctx.touched_by::<LevelObject>(crab) {
         let class = ctx.world.get::<LevelObject>(thing).map(|o| o.class.clone());
         match class.as_deref() {
             Some("Coin") => {
