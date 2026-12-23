@@ -139,6 +139,9 @@ pub struct Networking {
     pub(crate) rollback: Option<Box<dyn super::RollbackSession>>,
     /// Every player's input for the tick running: a `Vec<I>`.
     rollback_inputs: Option<Box<dyn std::any::Any + Send + Sync>>,
+    /// The frame time between the last ticks, for the ones a rollback runs
+    /// again.
+    pub(crate) frame_times: crate::frame_times::FrameTimes,
     /// A rollback runs a tick again.
     pub(crate) resimulating: bool,
     /// A tick runs through the rollback session (it is out of `rollback`).
@@ -400,7 +403,8 @@ impl Networking {
 
     /// Whether the tick running is one a rollback runs again. Sounds are
     /// dropped then by the engine; skip other one-shot output yourself
-    /// (particle bursts, rumble, log lines), as it happened the first time.
+    /// (rumble, log lines), as it happened the first time. Not particle
+    /// bursts and animations: the load took those back, so start them again.
     #[must_use]
     pub fn is_resimulating(&self) -> bool {
         self.resimulating
