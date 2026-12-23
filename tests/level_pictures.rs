@@ -31,6 +31,11 @@ fn image(rows: &[&str]) -> Vec<u8> {
 /// A window of `size` letters after `setup`, whose top-left corner is the
 /// world's origin.
 fn draw(size: (u32, u32), files: MemorySource, setup: impl FnOnce(&mut Ctx)) -> Vec<String> {
+    draw_after(0.0, size, files, setup)
+}
+
+/// The same after `seconds`.
+fn draw_after(seconds: f32, size: (u32, u32), files: MemorySource, setup: impl FnOnce(&mut Ctx)) -> Vec<String> {
     let Some((device, queue, gpu)) = picture::gpu() else {
         return Vec::new();
     };
@@ -39,7 +44,7 @@ fn draw(size: (u32, u32), files: MemorySource, setup: impl FnOnce(&mut Ctx)) -> 
     ctx.gfx.clear(Color::BLACK);
     ctx.assets.add_source(files);
     setup(ctx);
-    game.frame(0.0);
+    game.frame(seconds);
     let shot = picture::picture(&game, &device, &queue);
     let letter = |[r, g, b, _]: [u8; 4]| {
         let near = |c: &[u8; 4]| [r, g, b].iter().zip(c).all(|(a, b)| a.abs_diff(*b) < 8);
@@ -123,4 +128,99 @@ fn ldtk_tiles_bigger_than_the_grid_sit_on_the_layers_pivot() {
         ctx.spawn_level("bottom.ldtk", vec2(24.0, 0.0)).unwrap();
     });
     assert_picture(&shown, &["....RG", ".RG.BY", ".BY..."]);
+}
+
+#[test]
+fn tiled_objects_hang_from_the_alignment_of_their_tileset() {
+    let tileset = |gid: u32, attributes: &str| {
+        format!(
+            r#"<tileset firstgid="{gid}" name="t{gid}" tilewidth="16" tileheight="32" tilecount="1" columns="1" {attributes}>
+            <image source="tall.png" width="16" height="32"/></tileset>"#
+        )
+    };
+    let map = format!(
+        r#"<map orientation="orthogonal" width="4" height="4" tilewidth="16" tileheight="16">{}{}{}<objectgroup name="Trees">
+        <object id="1" gid="1" x="0" y="0" width="16" height="32"/>
+        <object id="2" gid="1" x="64" y="40" width="16" height="32" rotation="90"/>
+        <object id="3" gid="2" x="32" y="24" width="16" height="32"/>
+        <object id="4" gid="3" x="48" y="32" width="16" height="32"/></objectgroup></map>"#,
+        tileset(1, r#"objectalignment="topleft""#),
+        tileset(2, r#"objectalignment="center""#),
+        tileset(3, ""),
+    );
+    let files = MemorySource::new("maps").with("tall.png", tall()).with("map.tmx", map);
+    let shown = draw((8, 7), files, |ctx| {
+        ctx.spawn_level("map.tmx", Vec2::ZERO).unwrap();
+    });
+    assert_picture(
+        &shown,
+        &[
+            "RG....RG", "BY.RG.BY", "WR.BY.WR", "GB.WR.GB", "...GB...", "....GWBR", "....BRYG",
+        ],
+    );
+}
+
+#[test]
+fn a_placed_animated_tile_plays_in_step_with_a_painted_one() {
+    let map = r#"<map orientation="orthogonal" width="2" height="1" tilewidth="8" tileheight="8">
+        <tileset firstgid="1" name="torch" tilewidth="8" tileheight="8" tilecount="2" columns="2">
+        <image source="torch.png" width="16" height="8"/>
+        <tile id="0"><animation><frame tileid="0" duration="20"/><frame tileid="1" duration="20"/></animation></tile></tileset>
+        <layer name="Painted" width="2" height="1"><data encoding="csv">1,0</data></layer>
+        <objectgroup name="Placed"><object id="1" gid="1" x="8" y="8" width="8" height="8"/></objectgroup></map>"#;
+    for (seconds, wanted) in [(0.0, "RR"), (0.03, "GG")] {
+        let files = MemorySource::new("maps")
+            .with("torch.png", image(&["RG"]))
+            .with("map.tmx", map);
+        let shown = draw_after(seconds, (2, 1), files, |ctx| {
+            ctx.spawn_level("map.tmx", Vec2::ZERO).unwrap();
+        });
+        assert_picture(&shown, &[wanted]);
+    }
+}
+
+#[test]
+fn ldtk_entities_show_their_whole_picture() {
+    let modes = ["FitInside", "Cover", "FullSizeCropped", "FullSizeUncropped", "Stretch"];
+    let defs: Vec<String> = (modes.iter().enumerate())
+        .map(|(uid, mode)| format!(r#"{{"uid": {uid}, "tileRenderMode": "{mode}"}}"#))
+        .collect();
+    // The mode, the point, the pivot and the size of an entity, and the part
+    // of the tileset it shows.
+    type Entity = (usize, [u32; 2], [f32; 2], [u32; 2], (u32, [u32; 4]));
+    let entities: [Entity; 8] = [
+        (0, [4, 16], [0.5, 1.0], [8, 16], (1, [0, 0, 8, 16])),
+        (0, [16, 0], [0.0, 0.0], [16, 16], (1, [8, 0, 16, 16])),
+        (0, [44, 24], [0.5, 1.0], [8, 24], (1, [0, 0, 8, 16])),
+        (1, [56, 16], [0.0, 0.0], [8, 8], (1, [8, 0, 16, 8])),
+        (2, [56, 8], [0.0, 1.0], [8, 8], (1, [0, 0, 8, 16])),
+        (3, [0, 40], [0.0, 1.0], [8, 8], (1, [0, 0, 8, 16])),
+        (4, [16, 32], [0.0, 0.0], [16, 8], (1, [16, 8, 8, 8])),
+        // Two tiles of the tileset with gaps, and the gap.
+        (0, [32, 16], [0.0, 0.0], [8, 24], (2, [0, 0, 8, 24])),
+    ];
+    let entities: Vec<String> = (entities.iter())
+        .map(|(mode, px, pivot, [w, h], (set, [x, y, tw, th]))| {
+            format!(
+                r#"{{"__identifier": "E", "iid": "e", "defUid": {mode}, "px": {px:?}, "__pivot": {pivot:?}, "width": {w}, "height": {h},
+                "__tile": {{"tilesetUid": {set}, "x": {x}, "y": {y}, "w": {tw}, "h": {th}}}}}"#
+            )
+        })
+        .collect();
+    let project = format!(
+        r#"{{"jsonVersion": "1.5.3", "defs": {{"entities": [{}], "tilesets": [
+        {{"identifier": "T", "uid": 1, "relPath": "tiles.png", "tileGridSize": 8, "__cWid": 4, "__cHei": 3}},
+        {{"identifier": "S", "uid": 2, "relPath": "tiles.png", "tileGridSize": 8, "spacing": 8, "__cWid": 2, "__cHei": 2}}]}},
+        "levels": [{{"identifier": "L", "iid": "l", "layerInstances": [{{"__identifier": "Entities", "__type": "Entities",
+        "__cWid": 8, "__cHei": 5, "__gridSize": 8, "entityInstances": [{}]}}]}}]}}"#,
+        defs.join(","),
+        entities.join(",")
+    );
+    let files = MemorySource::new("maps")
+        .with("tiles.png", image(&["RGBY", "BYWR", "WRGB"]))
+        .with("map.ldtk", project);
+    let shown = draw((8, 5), files, |ctx| {
+        ctx.spawn_level("map.ldtk", Vec2::ZERO).unwrap();
+    });
+    assert_picture(&shown, &["R.GB...B", "B.YW.R..", "....RB.G", "R...B...", "B.WWW..."]);
 }

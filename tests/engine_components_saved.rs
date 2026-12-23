@@ -252,3 +252,30 @@ fn prefabs_and_tools_hold_them_and_a_file_names_only_what_it_changes() {
             assert!(error.to_string().contains("3 to 8 points"), "{error}");
         });
 }
+
+/// Hangs a cup in the character's hand, as a game does after a load.
+fn hand_over(ctx: &mut Ctx, who: Entity) {
+    let skeleton = ctx
+        .world
+        .get::<ponko::anim::Skeleton>(who)
+        .expect("a skeleton right after the load");
+    let hand = skeleton.find("Wrist.R").unwrap();
+    ctx.world
+        .spawn((Transform::default(), ponko::anim::AttachToJoint::new(who, hand)));
+}
+
+#[test]
+fn a_loaded_character_has_its_skeleton_at_once_and_the_save_says_nothing_is_missing() {
+    let dir = std::env::temp_dir().join(format!("ponko-saved-character-{}", std::process::id()));
+    Game::new("hero", 1, 1).data_dir(&dir).run_headless_with(0, |ctx| {
+        let look = ctx.gfx.load_character("shard_grove/warden.glb");
+        let who = ctx.world.spawn((Transform::default(), look));
+        hand_over(ctx, who);
+        assert_eq!(ctx.world.save().unwrap()["not_saved"], json!({}));
+        ctx.save_world("run").unwrap();
+        ctx.world.despawn(who);
+        ctx.load_world("run").unwrap();
+        hand_over(ctx, who);
+    });
+    let _ = std::fs::remove_dir_all(dir);
+}

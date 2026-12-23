@@ -485,6 +485,9 @@ impl Ctx {
         crate::reflect::WorldReflect::reflect::<RenderLayers>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::camera::CameraTarget>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::storage::SaveRegion>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::interact::Usable>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::interact::Uses>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::timers::Lifetime>(&mut world);
         crate::reflect::reflect_sprite(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::light2d::PointLight2D>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::light2d::SpotLight2D>(&mut world);
@@ -638,6 +641,12 @@ impl Ctx {
     pub(crate) fn gpu_loss_error(&self) -> Option<crate::error::Error> {
         let why = self.gfx.gpu_lost.as_deref()?;
         Some(crate::error::Error::new(crate::error::ErrorKind::GpuLost, why))
+    }
+
+    /// Whether frames are drawn: in a window, or without one
+    /// ([`Game::draw_offscreen`](crate::Game::draw_offscreen)).
+    pub(crate) fn draws_frames(&self) -> bool {
+        !self.headless || self.gfx.renderer.is_some()
     }
 
     /// Engine side: draw everything queued this frame, then reset the queue.
@@ -1205,7 +1214,7 @@ impl Ctx {
         }
     }
 
-    /// The GPU a [`Game::bench_offscreen`](crate::Game::bench_offscreen) run
+    /// The GPU a [`Game::draw_offscreen`](crate::Game::draw_offscreen) run
     /// draws on (name and backend), or `None` without a renderer. Unstable
     /// (`bench-internals`).
     #[doc(hidden)]

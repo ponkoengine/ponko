@@ -246,7 +246,11 @@ one call:
 - every object (Tiled) or entity (LDtk) as an entity with a `d2::Transform` at
   its center and a `LevelObject`: its name, class, layer, size, rotation,
   shape (rectangle, ellipse, point, polygon, polyline), tile and custom
-  properties. Objects that show a tile get a `Sprite`.
+  properties. Objects that show a tile get a `Sprite`, placed by the object
+  alignment of the tileset; if the tile is animated, an `AnimatedTile` plays
+  it in step with the painted ones. LDtk entities show their whole picture,
+  also one of several tiles, as their tile render mode says; "Repeat" and
+  "Nine-slice" pictures are stretched.
 - with the `physics` feature, fixed colliders for the
   [solid tiles and ledges](#solid-tiles-and-ledges), merged into few
   rectangles, and for the collision shapes drawn on tiles.
@@ -288,7 +292,10 @@ Game::new("Crab Quest", 1280, 720)
 </div>
 
 From there on it is `query::<(Entity, &Coin)>()`, not a string. The class is
-the one in Tiled, or the entity's identifier in LDtk.
+the one in Tiled, or the entity's identifier in LDtk. A tile placed as an
+object in Tiled has the class of its tile if it has none itself, and the
+tile's properties where it doesn't set its own: give the coin tile its class
+and value once in the tileset.
 
 - It holds for every level, and runs again when the level spawns again or its
   file is saved while the game runs.
