@@ -145,7 +145,12 @@ impl Hierarchy {
         let marks = [level.hidden.len(), level.locked.len(), troubles];
         let now = Made {
             level: level.name.clone(),
-            revision: doc.revision(),
+            // A search may ask for values.
+            revision: if search.is_empty() {
+                doc.outline()
+            } else {
+                doc.revision()
+            },
             folds: self.folds,
             marks: if search.is_empty() { [0; 3] } else { marks },
             search,

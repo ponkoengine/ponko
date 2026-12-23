@@ -5,6 +5,7 @@ use crate::about;
 use crate::components;
 use crate::document::{Document, Entity, Id};
 use crate::editor::Editor;
+use crate::fields::asset;
 use crate::icons;
 use crate::log::Level as Weight;
 
@@ -26,7 +27,7 @@ impl Way {
         match self {
             Self::Prefab(name) => format!("Same prefab: {}", file(name).trim_end_matches(".json")),
             Self::Name(name) => format!("Same name: {name}"),
-            Self::Look(name) => format!("Same look: {}", file(name)),
+            Self::Look(name) => format!("Same look: {}", asset::title(name)),
             Self::Component(name) => format!("With {}", about::title(name)),
         }
     }

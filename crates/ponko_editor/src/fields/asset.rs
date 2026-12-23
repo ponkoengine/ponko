@@ -110,7 +110,8 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
         (_, true) => t.error,
         _ => t.text,
     };
-    let inside = Rect::from_min_max(pos2(tile.right() + 6.0, rect.top()), rect.max - Vec2::new(20.0, 0.0));
+    let left = if mixed { rect.left() + 8.0 } else { tile.right() + 6.0 };
+    let inside = Rect::from_min_max(pos2(left, rect.top()), rect.max - Vec2::new(20.0, 0.0));
     field_text(ui, inside, &shown, color);
     pick::caret(ui, rect);
     if let Some(file) = response.dnd_release_payload::<DraggedFile>().filter(|f| fits(f)) {
@@ -215,7 +216,7 @@ fn moved(names: &[String], name: &str) -> Option<String> {
 }
 
 /// A file's name without its folder.
-fn title(name: &str) -> String {
+pub fn title(name: &str) -> String {
     if let Some(shape) = name.strip_prefix("shape:") {
         return words(shape);
     }
@@ -255,7 +256,13 @@ fn picture(ui: &Ui, env: &mut Env, name: &str, kind: AssetKind, at: Rect) {
     if let Some(picture) = file.and_then(|file| env.thumbnails.get(ui.ctx(), name, file)) {
         let fit = Rect::from_center_size(at.center(), picture.fit(at.size(), 100.0));
         let whole = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
-        ui.painter().image(picture.texture.id(), fit, whole, Color32::WHITE);
+        // White shapes would be lost on a light field.
+        let tint = if name.starts_with("shape:") {
+            t.text
+        } else {
+            Color32::WHITE
+        };
+        ui.painter().image(picture.texture.id(), fit, whole, tint);
         return;
     }
     let missing = is_missing(env.project, name);

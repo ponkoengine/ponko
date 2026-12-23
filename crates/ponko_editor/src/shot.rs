@@ -7,7 +7,7 @@
 //! `type:grid`, `key:F`, `down:V` and `up:V`, `hold:shift alt` (and `hold:`
 //! for none),
 //! `click:800,300`, `double:800,300`, `right:800,300`, `move:800,300`,
-//! `drag:10,10>200,90` (or `press` and `release` to stay in the middle),
+//! `scroll:0,-300`, `drag:10,10>200,90` (or `press` and `release` to stay in the middle),
 //! `wait` (until everything is loaded), `sleep:1.5`, `until:playing`,
 //! `palette:words`, `new:my-game`, `theme:light`, `3d`, `2d`, `quit` (writes
 //! down what closing the window would, for the next picture).
@@ -216,6 +216,13 @@ impl Studio {
                     crate::palette::add_component(editor, name, None);
                 }
             }
+            "scroll" => self.events.push(Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: point(with)?.to_vec2(),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+                modifiers: self.modifiers,
+            }),
             "down" | "up" => self.events.push(Event::Key {
                 key: egui::Key::from_name(with).ok_or_else(|| format!("no key {with}"))?,
                 physical_key: None,

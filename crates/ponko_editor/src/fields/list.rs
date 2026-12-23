@@ -145,7 +145,8 @@ struct Carried(Id, usize);
 fn rows_text(field: &Field, n: usize) -> String {
     match field.env.mixed.ends(&field.path) {
         Some(Ends { least, most }) if field.env.many > 1 => format!("{least} – {most} rows"),
-        _ if field.kinds() => super::DIFFER.into(),
+        // Of maps only some have the same names.
+        _ if field.kinds() || field.env.many > 1 && field.env.mixed.is(&field.path) => super::DIFFER.into(),
         _ => count_text(n),
     }
 }

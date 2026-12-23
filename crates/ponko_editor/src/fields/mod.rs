@@ -12,9 +12,9 @@
 //! of what was changed, reset, copy, paste and the search are the same for
 //! all of them, and are here.
 
-mod asset;
+pub mod asset;
 mod choice;
-mod color;
+pub mod color;
 mod entity;
 mod keys;
 mod layers;
@@ -684,10 +684,10 @@ fn reset_mark(ui: &Ui, rect: Rect, id: Id, hot: bool, prefab: bool) -> bool {
     let response = ui.interact(rect, id.with("reset"), Sense::CLICK);
     let color = if response.hovered() { t.accent } else { t.text_dim };
     ui.painter().text(
-        rect.center(),
+        rect.center() - Vec2::new(1.0, 0.0),
         egui::Align2::CENTER_CENTER,
         icons::ARROW_COUNTER_CLOCKWISE,
-        theme::regular(size::BODY),
+        theme::regular(size::SMALL),
         color,
     );
     let response = response.on_hover_cursor(CursorIcon::PointingHand);

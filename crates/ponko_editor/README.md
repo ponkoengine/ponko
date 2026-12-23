@@ -46,6 +46,8 @@ The rest of this page is for people who work on it.
 | `tools/arrange.rs`, `nudge.rs` | Lining up and spacing out; the arrow keys |
 | `entities.rs` | Adding, deleting, copying; names of copies and what they point at; the presets of the Add menu |
 | `arrange.rs`, `folders.rs` | Order, parents, groups and folders: every way to put rows of the hierarchy somewhere |
+| `components.rs`, `many.rs` | Changing a component of many entities at once, prefab instances included; which values differ among them, and how one change reaches each |
+| `similar.rs` | What an entity has in common with others, to select them |
 | `find.rs` | The search of the hierarchy: `has:Light`, `uses:crab.png`, `is:prefab` |
 | `schema.rs` | `Catalog`: which components there are, their JSON Schemas and defaults |
 | `project.rs` | The open project, its assets, new projects from templates |
@@ -142,6 +144,11 @@ widget draws and changes the value and nothing else: the name, the help,
 the mark of a changed value, reset, copy, paste, pinning and the search are
 the same for all of them, and come from `fields/mod.rs`. One that needs rows
 of its own says `own: true` and draws them with `line` and `inset`.
+
+Several entities may be selected. Then `value` is that of the last one, and
+`field.mixed()` says that others have another: show `DIFFER` in its place. A
+change of `value` goes to all of them; for one that goes on from what each has,
+say how with `field.each(How::…)`.
 
 What a field is comes from its schema: `x-ponko-range`, `x-ponko-unit`,
 `x-ponko-angle`, `x-ponko-asset`, `x-ponko-order`, `"format": "entity"` and

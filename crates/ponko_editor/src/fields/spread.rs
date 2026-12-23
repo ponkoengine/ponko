@@ -8,7 +8,6 @@ use super::number::{self, Number, serial};
 use super::{Field, transform, vector};
 use crate::many::{self, How};
 use crate::theme::{size, space, theme};
-use crate::widgets;
 
 /// What was typed: the place in the list, the first and the last number.
 #[derive(Clone, Copy)]
@@ -85,8 +84,14 @@ pub fn menu(ui: &mut Ui, field: &mut Field, value: &Value) -> bool {
             }
         });
         ui.horizontal(|ui| {
-            let even = widgets::small_button(ui, "Even steps").on_hover_text("In the order of the hierarchy");
-            let random = widgets::small_button(ui, "Random").on_hover_text("Click again for other numbers");
+            let wide = (ui.available_width() - space::S) / 2.0;
+            // A menu draws its buttons as plain words.
+            let button = |ui: &mut Ui, text| {
+                let text = RichText::new(text).size(size::SMALL);
+                ui.add_sized([wide, space::ROW], egui::Button::new(text).fill(t.active))
+            };
+            let even = button(ui, "Even steps").on_hover_text("In the order of the hierarchy");
+            let random = button(ui, "Random").on_hover_text("Click again for other numbers");
             let seed = random.clicked().then(seed);
             if even.clicked() || seed.is_some() {
                 state.ends = Some((from, to));

@@ -637,7 +637,11 @@ fn paint(ui: &Ui, rect: Rect, number: &Number, shown: f64, refused: Option<&Typi
         let small = theme::regular(size::SMALL);
         let (least, most) = (number.out(least), number.out(most));
         let ends = line(
-            format!("{} … {}{}", short(least), short(most), number.unit),
+            if number.unit.is_empty() || number.unit == "°" {
+                format!("{} … {}{}", short(least), short(most), number.unit)
+            } else {
+                format!("{} … {} {}", short(least), short(most), number.unit)
+            },
             small,
             t.text_faint,
         );

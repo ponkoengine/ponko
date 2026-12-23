@@ -312,16 +312,18 @@ impl Stage {
                 self.problems.insert((id, "EntityName".into()), why);
             }
         }
-        for &id in &ids {
+        ids.retain(|&id| {
             let entity = doc.entity(id).cloned().filter(|_| !hidden.contains(&id));
             match entity {
                 Some(link) if link.prefab().is_some() => self.put_together(doc, id, &link),
                 entity => {
                     self.take_apart(id);
-                    self.apply(id, entity.as_ref());
+                    let stays = self.apply(id, entity.as_ref());
+                    return !stays || !self.spots.contains_key(&id);
                 }
             }
-        }
+            true
+        });
         self.game.ctx().world.update_hierarchy();
         // What hangs off them moved along.
         let tree = doc.tree();
@@ -633,9 +635,13 @@ impl Stage {
 
     /// Makes entity `id` of the world what `now` says. A removed or hidden
     /// one stays without components: its id must be free to come back.
-    fn apply(&mut self, id: Id, now: Option<&Arc<document::Entity>>) {
+    /// Returns whether it is where it was and shows what it did.
+    fn apply(&mut self, id: Id, now: Option<&Arc<document::Entity>>) -> bool {
         let entity = Entity::from_bits(id);
-        let before = self.applied.remove(&id).unwrap_or_default();
+        let before = self.applied.remove(&id);
+        let mut stays = before.is_some() && now.is_some();
+        let before = before.unwrap_or_default();
+        let seen = |name: &String| PLACES.contains(&name.as_str()) || matches!(name.as_str(), "Sprite" | "Model");
         let empty = Arc::default();
         let after = now.unwrap_or(&empty);
         // What failed is tried again.
@@ -649,22 +655,25 @@ impl Stage {
                 other
             });
         }
-        self.missing.remove(&id);
+        stays &= self.missing.remove(&id).is_none();
         let ctx = self.game.ctx();
         if !ctx.world.is_alive(entity) {
-            return;
+            return false;
         }
         for name in before.components.keys() {
+            stays &= after.has(name) || !seen(name);
             if !after.has(name) && self.reflected.contains(name) {
                 let _ = ctx.world.remove_json(entity, name);
             }
         }
         let mut held_back = Vec::new();
         for (name, value) in &after.components {
+            let same = before.get(name) == Some(value);
+            stays &= same || !seen(name);
             if !self.reflected.contains(name) || NOT_DRAWN.contains(&name.as_str()) {
                 continue;
             }
-            if before.get(name) == Some(value) && !failed.contains(name) {
+            if same && !failed.contains(name) {
                 continue;
             }
             // One that names no file yet: loading nothing would only fail.
@@ -741,6 +750,7 @@ impl Stage {
             }
             self.applied.insert(id, applied);
         }
+        stays && !self.missing.contains_key(&id)
     }
 
     /// Whether `component` must wait for an asset; starts loading it.
@@ -1125,12 +1135,10 @@ const TIES: [&str; 4] = ["Attached", "Attached3D", "SkinOf", "AttachToJoint"];
 
 /// Whether a link is as it was but for where it is.
 fn moved_only(before: &Arc<document::Entity>, now: &Arc<document::Entity>) -> bool {
-    let rest = |e: &'_ document::Entity| {
-        let rest = e.components.iter().filter(|(name, _)| !PLACES.contains(&name.as_str()));
-        rest.map(|(name, value)| (name.clone(), value.clone()))
-            .collect::<Vec<_>>()
-    };
-    Arc::ptr_eq(before, now) || (before.extra == now.extra && rest(before) == rest(now))
+    fn rest(e: &document::Entity) -> impl Iterator<Item = (&String, &Value)> {
+        e.components.iter().filter(|(name, _)| !PLACES.contains(&name.as_str()))
+    }
+    Arc::ptr_eq(before, now) || (before.extra == now.extra && rest(before).eq(rest(now)))
 }
 
 /// A link to prefab `path`, with nothing different.

@@ -127,6 +127,13 @@ struct Section {
 }
 
 /// What was read of the selected entities: read again only after a change.
+struct Partly {
+    name: String,
+    /// How many of the selected do.
+    have: usize,
+    from_game: bool,
+}
+
 #[derive(Default)]
 struct Shown {
     made: Option<Made>,
@@ -136,8 +143,8 @@ struct Shown {
     /// When it was read last, and how long that took.
     took: Option<(Instant, Duration)>,
     sections: Vec<Section>,
-    /// Components only some of the selected have, and how many do.
-    some: Vec<(String, usize)>,
+    /// Components only some of the selected have.
+    some: Vec<Partly>,
     /// Components switched off in at least one of them.
     off: BTreeSet<String>,
     /// Components of their prefab that at least one of them leaves out.
@@ -468,7 +475,7 @@ impl Inspector {
         let button = button.on_hover_text("What is other here than in the prefab");
         Popup::menu(&button)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .width(300.0)
+            .width(340.0)
             .show(|ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
@@ -480,13 +487,17 @@ impl Inspector {
                             if widgets::icon_button(ui, icons::ARROW_COUNTER_CLOCKWISE, false, hint).clicked() {
                                 *todo = Some(Do::TakeBack(vec![difference.clone()]));
                             }
-                            ui.label(of);
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 let small = |text: String, color| RichText::new(text).size(size::SMALL).color(color);
-                                ui.add(egui::Label::new(small(now, t.text)).truncate());
+                                ui.label(small(now, t.text));
                                 if !was.is_empty() {
                                     ui.label(small(format!("{was} {}", icons::ARROW_RIGHT), t.text_faint));
                                 }
+                                let rest = ui.available_size();
+                                ui.allocate_ui_with_layout(rest, Layout::left_to_right(Align::Center), |ui| {
+                                    ui.set_min_width(rest.x);
+                                    ui.add(egui::Label::new(of).truncate());
+                                });
                             });
                         });
                     }
@@ -542,7 +553,7 @@ impl Inspector {
             .font(theme::medium(14.0))
             .margin(Margin::symmetric(8, 4))
             .event_filter(fields::KEYS)
-            .desired_width(width - 16.0);
+            .desired_width(width);
         let edit = ui.add(edit);
         if fields::escaped(ui, &edit) {
             level.doc.cancel();
@@ -870,7 +881,7 @@ impl Inspector {
         ui.add_space(space::M);
         heading(ui, icons::DOTS_THREE, "Only some of them have");
         let mut chosen = None;
-        for (name, have) in &self.shown.some {
+        for Partly { name, have, from_game } in &self.shown.some {
             let size = Vec2::new(ui.available_width(), 26.0);
             let (rect, response) = ui.allocate_exact_size(size, Sense::click());
             let label = title(name);
@@ -882,12 +893,11 @@ impl Inspector {
             }
             let at = |x: f32| pos2(x, rect.center().y);
             let color = if hot { t.text } else { t.text_dim };
-            let from_game = false;
             let font = theme::regular(size::BODY);
             ui.painter().text(
                 at(rect.left() + 17.0),
                 Align2::CENTER_CENTER,
-                icon(name, from_game),
+                icon(name, *from_game),
                 font.clone(),
                 color,
             );
@@ -1146,6 +1156,7 @@ fn section_menu(ui: &mut Ui, name: &str, changed: bool, given: bool, clip: bool,
             ui.close();
         }
     };
+    ui.set_max_width(200.0);
     ui.spacing_mut().item_spacing.y = 0.0;
     let own = || name.to_string();
     item(ui, icons::COPY, "Copy Component", true, Do::Copy(own()));
@@ -1305,8 +1316,13 @@ impl Shown {
         };
         let all = |count: usize| count == ids.len();
         let some = counts.iter().filter(|(_, count)| !all(**count));
-        self.some = some.map(|(name, count)| (name.to_string(), *count)).collect();
-        self.some.sort();
+        let some = some.map(|(name, count)| Partly {
+            name: name.to_string(),
+            have: *count,
+            from_game: editor.catalog.get(name).is_some_and(|c| c.from_game),
+        });
+        self.some = some.collect();
+        self.some.sort_by(|a, b| a.name.cmp(&b.name));
         let order = &editor.workspace.fields.order;
         let mut names: Vec<String> = counts
             .into_iter()
@@ -1330,6 +1346,9 @@ impl Shown {
 /// "8 Lamp, 4 Torch": what most of them are called comes first.
 fn who_text(who: HashMap<String, usize>) -> String {
     let mut who: Vec<(String, usize)> = who.into_iter().collect();
+    if let [(name, _)] = who.as_slice() {
+        return name.clone();
+    }
     who.sort_by(|(a, n), (b, m)| m.cmp(n).then_with(|| a.cmp(b)));
     let rest: usize = who.iter().skip(3).map(|(_, n)| n).sum();
     let mut out: Vec<String> = who.iter().take(3).map(|(name, n)| format!("{n} {name}")).collect();
@@ -1390,13 +1409,28 @@ fn rank(catalog: &Catalog, name: &str) -> usize {
     }
 }
 
+/// The start of a long text.
+fn clipped(text: &str) -> String {
+    match text.char_indices().nth(16) {
+        Some((end, _)) => format!("{}…", text[..end].trim_end()),
+        None => text.to_string(),
+    }
+}
+
 /// A change of an instance in words: what, what it was, and what it is.
 fn say(doc: &Document, id: Id, difference: &Difference) -> (String, String, String) {
     let short = |value: &Value| match value {
         Value::Number(n) => fields::number::short(n.as_f64().unwrap_or(0.0)),
-        Value::String(text) => text.rsplit('/').next().unwrap_or(text).to_string(),
+        Value::String(text) => clipped(&fields::asset::title(text)),
         Value::Bool(on) => if *on { "on" } else { "off" }.to_string(),
         Value::Null => "nothing".to_string(),
+        Value::Array(list) if list.len() <= 4 && list.iter().all(Value::is_number) => {
+            let each = list.iter().filter_map(Value::as_f64);
+            each.map(fields::number::short).collect::<Vec<_>>().join(", ")
+        }
+        Value::Object(fields) if ["r", "g", "b"].iter().all(|c| fields.contains_key(*c)) => {
+            fields::color::hex(fields::color::read(value))
+        }
         Value::Array(_) | Value::Object(_) => "other".to_string(),
     };
     let of = difference
@@ -1563,6 +1597,7 @@ mod tests {
     fn what_is_selected_is_said_in_a_few_words() {
         let who = [("Torch", 4), ("Lamp", 8)].map(|(name, n)| (name.to_string(), n));
         assert_eq!(who_text(who.into()), "8 Lamp, 4 Torch");
+        assert_eq!(who_text([("Lamp".to_string(), 8)].into()), "Lamp");
         let who = (0..6).map(|i| (format!("Thing{i}"), 1));
         assert_eq!(who_text(who.collect()), "1 Thing0, 1 Thing1, 1 Thing2, 3 others");
     }

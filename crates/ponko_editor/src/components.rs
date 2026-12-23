@@ -554,7 +554,7 @@ mod tests {
         let root = json!({
             "Crab": { "speed": 4.5, "legs": [1, 2], "mood": { "Calm": { "for": 3 } } },
             "Shadow": { "size": 1 },
-            "Transform2D": { "scale": [2.0, 2.0] },
+            "Transform2D": { "position": [0.0, 0.0], "scale": [2.0, 2.0] },
         });
         let claw = json!({ "EntityName": "Claw", "Sprite": { "z": 1.0, "color": 5 } });
         let given = Given {
@@ -637,7 +637,7 @@ mod tests {
         assert_eq!(claw.what, field("Sprite", "z", json!(1.0), json!(3.0)));
         assert_eq!(part_name(&level.doc, id, "2"), "Claw");
         take_back(&mut level, id, &all);
-        assert!(differences(&Catalog::default(), &level.doc, id).is_empty());
+        assert_eq!(differences(&Catalog::default(), &level.doc, id), []);
         let entity = level.doc.entity(id).unwrap();
         assert_eq!(entity.extra.keys().collect::<Vec<_>>(), ["prefab"]);
         assert_eq!(entity.get("Transform2D"), Some(&json!({ "position": [5.0, 5.0] })));
