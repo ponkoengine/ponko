@@ -2018,7 +2018,7 @@ impl Ui {
             {
                 PointerOwner::Ui
             } else {
-                // Or a panel's: `press_on_panel`, once it is known.
+                // Or a panel's: `panel_took_press`, once it is known.
                 PointerOwner::Game
             };
         } else if !input.held && !input.released {
