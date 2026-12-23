@@ -12,9 +12,10 @@ use ponko::prelude::Ctx;
 
 use crate::ctx::{ctx_access, out, text};
 use crate::media::{PonkoFont, PonkoSound, font_to_c, sound_to_c};
-use crate::three::PonkoMesh;
+use crate::sprite_material::PonkoSpriteMaterial;
+use crate::three::{PonkoMaterial, PonkoMesh};
 use crate::types::{PonkoTexture, texture_to_c, to_c};
-use crate::{PonkoCtx, PonkoStatus, boundary, engine_error};
+use crate::{PonkoCtx, PonkoStatus, boundary, engine_error, write_text};
 
 /// Loads through `load` and writes the result: the shared body of the
 /// `try_` loaders.
@@ -133,4 +134,104 @@ pub unsafe extern "C" fn ponko_ctx_try_load_mesh(
 ) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
     unsafe { try_load(ctx, path, out_mesh, |c, p| c.gfx.try_load_mesh(p), to_c) }
+}
+
+/// Loads a material file for models, such as `materials/stone.json` (Rust
+/// `Ctx::load_material`): what a surface looks like, in a file many things
+/// can use. Put it on an entity's model with `ponko_ctx_set_model_material`,
+/// or make meshes with it. The same file again gives the same material, and
+/// with hot reload on a changed file changes it everywhere. A missing image
+/// in it is no failure: it shows as squares, and
+/// `ponko_ctx_material_problems` says so. Failures are reported as
+/// `ponko_ctx_try_load_texture` does.
+/// ```
+/// let mut m = ponko_ffi::PonkoMaterial { id: 0 };
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_load_material(std::ptr::null_mut(), c"a.json".as_ptr(), &mut m) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `path` NUL-terminated; `out_material` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_load_material(
+    ctx: *mut PonkoCtx,
+    path: *const c_char,
+    out_material: *mut PonkoMaterial,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe { try_load(ctx, path, out_material, |c, p| c.load_material(p), |m| to_c(m.0)) }
+}
+
+/// Loads a material file for sprites, one that names a sprite shader (Rust
+/// `Ctx::load_sprite_material`); otherwise as `ponko_ctx_load_material`.
+/// ```
+/// let mut m = ponko_ffi::PonkoSpriteMaterial { id: 0 };
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_load_sprite_material(std::ptr::null_mut(), c"a.json".as_ptr(), &mut m) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `path` NUL-terminated; `out_material` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_load_sprite_material(
+    ctx: *mut PonkoCtx,
+    path: *const c_char,
+    out_material: *mut PonkoSpriteMaterial,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe { try_load(ctx, path, out_material, |c, p| c.load_sprite_material(p), to_c) }
+}
+
+/// What is wrong in material file `path`, which was loaded (Rust
+/// `Ctx::material_problems`): a line for each missing image and each key no
+/// material has, or no text at all. Writes into `buffer` as
+/// `ponko_ctx_perf_report` does: the length goes to `out_len`, and the text
+/// (NUL-terminated) only if it fits.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_material_problems(std::ptr::null_mut(), c"a.json".as_ptr(), std::ptr::null_mut(), 0, std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `path` NUL-terminated; `buffer` holds `capacity`
+/// bytes; `out_len` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_material_problems(
+    ctx: *mut PonkoCtx,
+    path: *const c_char,
+    buffer: *mut c_char,
+    capacity: usize,
+    out_len: *mut usize,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let lines = c.material_problems(text(path)?).join("\n");
+            write_text(buffer, capacity, out_len, &lines)
+        })
+    })
+}
+
+/// The number of the part of `mesh` whose material is called `name` in the
+/// model's file (Rust `Graphics::mesh_parts`), for
+/// `ponko_ctx_set_model_part_materials`. `PONKO_NOT_FOUND` if it has none.
+/// ```
+/// let mesh = Default::default();
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_mesh_part(std::ptr::null_mut(), mesh, c"Glass".as_ptr(), std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `name` NUL-terminated; `out_part` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_mesh_part(
+    ctx: *mut PonkoCtx,
+    mesh: PonkoMesh,
+    name: *const c_char,
+    out_part: *mut u32,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let name = text(name)?;
+            let parts = c.gfx.mesh_parts(to_c(mesh));
+            let part = parts.iter().position(|p| p == name).ok_or_else(|| {
+                let why = format!("no part called \"{name}\"; the mesh has {parts:?}");
+                engine_error(ponko::prelude::Error::new(ponko::error::ErrorKind::NotFound, why))
+            })?;
+            out(out_part, part as u32)
+        })
+    })
 }

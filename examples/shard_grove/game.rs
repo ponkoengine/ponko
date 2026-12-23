@@ -3,13 +3,12 @@
 //!
 //! Five layers, each a [`Plugin`], gathered by [`ShardGrove`]:
 //!
-//! 1. [`Controls`]: `read_input` (frame system) turns named actions from the
-//!    keyboard and gamepad into an [`Intent`]; `menus` turns clicks on the
-//!    retained UI's buttons into [`Menu`] choices on the same `Intent`.
+//! 1. [`Controls`]: the actions by name, and the keys, buttons and on-screen
+//!    controls bound to them.
 //! 2. [`Rules`]: `rules` (sim system) is the whole game. It reads only the
-//!    `Intent`, the world and the physics results, so a test can write the
-//!    `Intent` itself. `step_crawlers` moves the enemies on the navigation
-//!    mesh while the game is being played.
+//!    actions, the [`Menu`] events, the world and the physics results, so a
+//!    test can play it with the same input. `step_crawlers` moves the enemies
+//!    on the navigation mesh while the game is being played.
 //! 3. [`Presentation`]: the cameras, the spinning shards, the gate, the
 //!    enemies' hum and the pulse's sparks. None of it changes the game.
 //! 4. [`Screens`]: the title, pause, settings and end menus and the HUD
@@ -146,7 +145,7 @@ pub enum Screen {
     Lost,
 }
 
-/// A choice on a menu: a button, or Escape.
+/// An event: a choice on a menu, a button or Escape. `menus` sends it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Menu {
     NewGame,
@@ -159,20 +158,6 @@ pub enum Menu {
     CycleQuality,
     CycleVolume,
     Back,
-}
-
-/// What the player wants this tick. Presses are latched until the rules
-/// use them; the axes are what is held.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct Intent {
-    /// x right, y forward, relative to the view.
-    pub movement: Vec2,
-    /// Turns the view: positive to the right.
-    pub turn: f32,
-    pub jump: bool,
-    pub pulse: bool,
-    pub pause: bool,
-    pub menu: Option<Menu>,
 }
 
 /// The run: what a save holds.
@@ -505,18 +490,17 @@ pub fn bindings() -> ActionMap {
     map
 }
 
-/// Layer 1: input to [`Intent`].
+/// Layer 1: the controls. The rules read them by name, see [`rules`].
 pub struct Controls;
 
 impl Plugin for Controls {
     fn build(&self, game: Game) -> Game {
-        game.system(read_input)
+        game
     }
     fn setup(&self, ctx: &mut Ctx) {
         ctx.input.set_actions(bindings());
         let act = Act::resolve(ctx);
         ctx.world.insert_resource(act);
-        ctx.world.insert_resource(Intent::default());
         ctx.input.set_touch_controls(touch_controls());
     }
 }
@@ -531,25 +515,6 @@ pub fn touch_controls() -> ponko::ui::touch::TouchControls {
         .button("jump", "Jump")
         .button("pulse", "Pulse")
         .corner_button("pause", "II")
-}
-
-/// Frame system: the actions into the [`Intent`]. The pause key only
-/// pauses: on a menu, Escape belongs to the UI (it goes back).
-pub fn read_input(ctx: &mut Ctx) {
-    let act = *ctx.world.resource::<Act>();
-    let playing = *ctx.world.resource::<Screen>() == Screen::Playing;
-    let input = &ctx.input;
-    let movement = input.action_axis2(act.movement); // y is down: W is -1
-    let turn = input.action_axis(act.turn);
-    let jump = input.action_pressed(act.jump);
-    let pulse = input.action_pressed(act.pulse);
-    let pause = playing && input.action_pressed(act.pause);
-    let intent = ctx.world.resource_mut::<Intent>();
-    intent.movement = vec2(movement.x, -movement.y);
-    intent.turn = turn;
-    intent.jump |= jump;
-    intent.pulse |= pulse;
-    intent.pause |= pause;
 }
 
 // ---- layer 2: the rules ------------------------------------------------------------
@@ -654,22 +619,16 @@ fn spawn_fixtures(ctx: &mut Ctx) {
 /// Sim system: the whole game.
 pub fn rules(ctx: &mut Ctx) {
     let dt = ctx.time.dt();
-    let intent = std::mem::take(ctx.world.resource_mut::<Intent>());
-    // The latched presses are used up; what is held stays.
-    {
-        let held = ctx.world.resource_mut::<Intent>();
-        held.movement = intent.movement;
-        held.turn = intent.turn;
-    }
     let screen = *ctx.world.resource::<Screen>();
-    if let Some(menu) = intent.menu {
+    if let Some(menu) = ctx.events.read::<Menu>().last().copied() {
         choose(ctx, screen, menu);
     }
+    // On a menu the pause key does nothing here: Escape is the UI's (back).
     if screen == Screen::Playing && *ctx.world.resource::<Screen>() == Screen::Playing {
-        if intent.pause {
+        if ctx.input.action_pressed(ctx.world.resource::<Act>().pause) {
             set_screen(ctx, Screen::Paused);
         } else {
-            play(ctx, &intent, dt);
+            play(ctx, dt);
         }
     }
     // Nothing moves on a menu: the 3D physics step is held, so the warden
@@ -873,21 +832,22 @@ pub fn warden(world: &mut World) -> Option<(Entity, Vec3)> {
 }
 
 /// One tick of play.
-fn play(ctx: &mut Ctx, intent: &Intent, dt: f32) {
+fn play(ctx: &mut Ctx, dt: f32) {
+    let act = *ctx.world.resource::<Act>();
     let Some((hero, at)) = warden(&mut ctx.world) else {
         return;
     };
     ctx.world.resource_mut::<Run>().time += dt;
     let yaw = {
         let view = ctx.world.resource_mut::<View>();
-        view.yaw -= intent.turn * TURN_SPEED * dt;
+        view.yaw -= ctx.input.action_axis(act.turn) * TURN_SPEED * dt;
         view.yaw
     };
 
     // Moving, relative to the view.
     let chase = ctx.world.resource_mut::<ThirdPersonCamera>();
     chase.yaw = yaw;
-    let wish = chase.walk_direction(vec2(intent.movement.x, -intent.movement.y));
+    let wish = chase.walk_direction(ctx.input.action_axis2(act.movement));
     let mut state = ctx.world.get::<Warden>(hero).expect("the warden").clone();
     let knocked = !state.knocked.ready(&ctx.time);
     let mut speed = 0.0;
@@ -895,7 +855,7 @@ fn play(ctx: &mut Ctx, intent: &Intent, dt: f32) {
         let planar = if knocked { state.knock } else { wish * WALK_SPEED };
         c.velocity.x = planar.x;
         c.velocity.z = planar.z;
-        if intent.jump && c.grounded && !knocked {
+        if ctx.input.action_pressed(act.jump) && c.grounded && !knocked {
             c.velocity.y = JUMP_SPEED;
         }
         speed = vec2(c.velocity.x, c.velocity.z).length();
@@ -908,7 +868,7 @@ fn play(ctx: &mut Ctx, intent: &Intent, dt: f32) {
     }
 
     // The pulse stuns every crawler close by.
-    if intent.pulse && state.pulse.try_use(&ctx.time) {
+    if ctx.input.action_pressed(act.pulse) && state.pulse.try_use(&ctx.time) {
         let mut stunned = 0;
         ctx.world.query::<(&Transform, &mut Crawler)>().for_each(|(t, c)| {
             if flat_distance(t.position, at) <= PULSE_RADIUS {
@@ -1502,7 +1462,7 @@ fn build_screens(ctx: &mut Ctx) -> ScreenUi {
     }
 }
 
-/// Frame system: clicks (and Escape) on the menus to [`Menu`] choices.
+/// Frame system: clicks (and Escape) on the menus to [`Menu`] events.
 pub fn menus(ctx: &mut Ctx) {
     let ids = *ctx.world.resource::<ScreenUi>();
     let mut choice = None;
@@ -1524,7 +1484,7 @@ pub fn menus(ctx: &mut Ctx) {
         };
     }
     if let Some(choice) = choice {
-        ctx.world.resource_mut::<Intent>().menu = Some(choice);
+        ctx.events.send(choice);
     }
 }
 

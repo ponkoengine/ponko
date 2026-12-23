@@ -2559,6 +2559,14 @@ typedef struct PonkoFont {
   uint32_t id;
 } PonkoFont;
 
+typedef struct PonkoMaterial {
+  uint32_t id;
+} PonkoMaterial;
+
+typedef struct PonkoSpriteMaterial {
+  uint32_t id;
+} PonkoSpriteMaterial;
+
 typedef struct PonkoLobbyEvent {
   enum PonkoLobbyEventKind kind;
   uint32_t member;
@@ -2717,10 +2725,6 @@ typedef struct PonkoParticleSettings3D {
   uint32_t space;
   uint64_t seed;
 } PonkoParticleSettings3D;
-
-typedef struct PonkoSpriteMaterial {
-  uint32_t id;
-} PonkoSpriteMaterial;
 
 typedef struct PonkoParticleSettings2D {
   float rate;
@@ -3206,10 +3210,6 @@ typedef struct PonkoLargeTerrainDesc {
   uint32_t max_uploads;
   bool shadows;
 } PonkoLargeTerrainDesc;
-
-typedef struct PonkoMaterial {
-  uint32_t id;
-} PonkoMaterial;
 
 typedef struct PonkoTerrainRegion {
   uint32_t level;
@@ -7225,6 +7225,25 @@ enum PonkoStatus ponko_ctx_try_load_stream(struct PonkoCtx *ctx,
 enum PonkoStatus ponko_ctx_try_load_mesh(struct PonkoCtx *ctx,
                                          const char *path,
                                          struct PonkoMesh *out_mesh);
+
+enum PonkoStatus ponko_ctx_load_material(struct PonkoCtx *ctx,
+                                         const char *path,
+                                         struct PonkoMaterial *out_material);
+
+enum PonkoStatus ponko_ctx_load_sprite_material(struct PonkoCtx *ctx,
+                                                const char *path,
+                                                struct PonkoSpriteMaterial *out_material);
+
+enum PonkoStatus ponko_ctx_material_problems(struct PonkoCtx *ctx,
+                                             const char *path,
+                                             char *buffer,
+                                             size_t capacity,
+                                             size_t *out_len);
+
+enum PonkoStatus ponko_ctx_mesh_part(struct PonkoCtx *ctx,
+                                     struct PonkoMesh mesh,
+                                     const char *name,
+                                     uint32_t *out_part);
 
 enum PonkoStatus ponko_lobby_join(const char *addr, struct PonkoLobby **out_lobby);
 

@@ -48,12 +48,13 @@ cargo test --test shard_grove --features navmesh,physics3d   # 19 headless tests
 plugins gathered by `ShardGrove`, so the tests build the same game without a
 window:
 
-1. `Controls`: a frame system turns actions into an `Intent` resource, and
-   another turns clicks on the menus' buttons into a `Menu` choice on it.
+1. `Controls`: the actions by name, and the keys, buttons and on-screen
+   controls bound to them.
 2. `Rules`: one sim system is the whole game (moving the warden, the pulse,
    hits, shards, shrines, the gate, the menus' effects). A second moves the
    crawlers on the navigation mesh while the game is played. They read only
-   the `Intent` and the world, so a test writes the `Intent` itself.
+   the actions, the menus' `Menu` events and the world, so a test plays with
+   the same input.
 3. `Presentation`: the camera behind the warden, the shards' spin, the
    gate's glow, the crawlers' hum. None of it changes the game.
 4. `Screens`: the title, pause, settings and end menus and the HUD, built
@@ -175,7 +176,8 @@ the best time and the wins in `records.json`.
 ## Tests without a window
 
 `tests/shard_grove.rs` includes the game's module and plays it with a script
-that writes the `Intent` before the rules run:
+that uses the controls and picks menu entries (`Menu` events) before the
+rules run:
 
 ```rust
 {{#include ../../tests/shard_grove.rs:script}}

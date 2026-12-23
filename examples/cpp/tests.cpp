@@ -1935,6 +1935,14 @@ static void handle_lifecycle() {
         ctx.free(pixel);
         auto house = ctx.load_mesh("models/house.glb");
         CHECK(ctx.asset_owner_name(ponko::asset_class::mesh, house.id) == "models/house.glb");
+        CHECK(!ctx.mesh_part(house, "no such part"));
+        ctx.add_asset_source(ponko::memory_source("materials")
+            .with("stone.json", std::string(R"({"format":"ponko-material","version":1,"roughness":0.3,"metalic":1})"))
+            .with("plain.json", std::string(R"({"format":"ponko-material","version":1})")));
+        auto stone = ctx.load_material("stone.json");
+        CHECK(ctx.is_live(stone) && ctx.load_material("stone.json").id == stone.id);
+        CHECK(ctx.material_problems("stone.json").find("metallic") != std::string::npos);
+        CHECK(ctx.is_live(ctx.load_sprite_material("plain.json")) && ctx.material_problems("plain.json").empty());
         CHECK(ctx.unload_mesh("models/house.glb") && !ctx.is_live(house));
         CHECK(!ctx.unload_mesh("models/house.glb"));
         throws([&] { ctx.asset_count(static_cast<ponko::asset_class>(99)); });
@@ -3937,6 +3945,7 @@ static void native_coverage() {
         CHECK(missing.value_or(ponko::texture{}).id == 0);
         CHECK(!ctx.try_load_font("no/such.ttf") && !ctx.try_load_sound("no/such.ogg"));
         CHECK(!ctx.try_load_stream("no/such.ogg") && !ctx.try_load_mesh("no/such.glb"));
+        CHECK(!ctx.try_load_material("no/such.json") && !ctx.try_load_sprite_material("no/such.json"));
         bool thrown = false;
         try { ctx.load_texture("no/such.png"); } catch (const ponko::error& e) {
             thrown = e.kind() == PONKO_ERROR_NOT_FOUND && e.path() == "no/such.png";

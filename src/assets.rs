@@ -80,6 +80,7 @@ pub(crate) mod pack;
 mod shapes;
 pub(crate) mod sniff;
 
+pub use crate::material_file::{MaterialBlend, MaterialFile, MaterialParam, ParamValue};
 pub use group::{
     AssetGroup, DEFAULT_GROUP_FRAME_BUDGET_MS, GroupId, GroupProgress, GroupState, GroupStats, SliceLoader,
 };
