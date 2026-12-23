@@ -291,6 +291,13 @@ impl Default for Transform3D {
     }
 }
 
+impl From<Vec3> for Transform3D {
+    /// [`Transform3D::at`].
+    fn from(position: Vec3) -> Self {
+        Self::at(position)
+    }
+}
+
 impl Transform3D {
     /// Places the entity at `position` with identity rotation and unit scale.
     /// The position is in 3D world units.

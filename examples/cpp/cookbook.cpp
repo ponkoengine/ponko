@@ -344,6 +344,37 @@ static void a_sure_drop_always_leaves_a_coin_and_no_chance_never_does() {
     check(run(0.0f) == 0, "loot: chance 0 never does");
 }
 
+// ANCHOR: effect
+// What the effect looks like: made once, played as often as you like.
+static const ponko::particle_settings2d& puff() {
+    static const auto settings = ponko::particle_settings2d().rate(0).burst(20).circle(4).lifetime(0.2f, 0.5f);
+    return settings;
+}
+
+// A puff of smoke where something died.
+static void puff_at_deaths(ponko::ctx& ctx) {
+    for (const Died& d : ctx.read<Died>()) {
+        const auto t = ctx.world().try_get<ponko::transform2d>(d.who);
+        if (t) ctx.play_effect(puff(), t->position); // gone by itself when it is over
+    }
+}
+// ANCHOR_END: effect
+
+static void a_puff_plays_where_something_died_and_leaves_nothing_behind() {
+    auto run = [](std::uint32_t ticks) {
+        return ponko::game("effect", 640, 480)
+            .sim_system([](ponko::ctx& ctx) {
+                if (ctx.sim_tick() != 1) return;
+                ctx.world().each([&](ponko::entity e, const ponko::transform2d&) { ctx.send(Died{e}); });
+            }, "deaths")
+            .sim_system(puff_at_deaths, "puffs")
+            .run_headless(ticks, [](ponko::ctx& ctx) { ctx.world().spawn(ponko::transform_at({30, 40})); })
+            .size();
+    };
+    check(run(10) == 2, "effect: the puff is in the world while it plays");
+    check(run(60) == 1, "effect: and gone when it is over");
+}
+
 // ---- Time ---------------------------------------------------------------------------
 // ANCHOR: fuse
 struct Fuse { float explodes_at; };
@@ -1844,6 +1875,7 @@ int main() {
     damage_adds_up_and_the_last_hit_removes_the_victim();
     an_enemy_closes_in_and_stops_at_arms_length();
     a_sure_drop_always_leaves_a_coin_and_no_chance_never_does();
+    a_puff_plays_where_something_died_and_leaves_nothing_behind();
     a_jump_leaves_the_floor_once_and_lands();
     a_dash_is_ready_again_after_its_cooldown();
     the_next_key_pressed_becomes_the_jump_key();

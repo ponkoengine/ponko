@@ -475,6 +475,36 @@ follows the mouse and confetti on click.
   with the emitters at two different `z`, sorting the frame's sprites made it
   2.0 ms.
 
+### Effects that play once
+
+Dust on landing, sparks on a hit, a puff when an enemy goes:
+
+```rust
+# use ponko::prelude::*;
+# fn f(ctx: &mut Ctx, puff: &ponko::d2::ParticleSettings, feet: Vec2, wall: Vec2, normal: Vec2, torch: Entity) {
+ctx.play_effect(puff, feet);
+ctx.play_effect(puff, wall).facing(normal); // up points along the normal
+ctx.play_effect(puff, Vec2::ZERO).attached_to(torch); // follows it, at this offset
+# }
+```
+
+The effect's entity goes away by itself once the last particle is gone, and
+its memory is used again for the next effects. Settings that loop play for one
+`duration`. In 3D the call is the same with `d3::ParticleSettings` and a `Vec3`
+or a `d3::Transform` (+Y points along the normal). If the entity an effect
+follows goes away, the effect finishes where it was. In C++:
+`ctx.play_effect(puff, feet)`, `ctx.play_effect(puff, wall, normal)` and
+`ctx.play_effect_on(torch, puff)`.
+
+An emitter you spawn yourself does the same with
+`ParticleEmitter::new(settings).then_despawn()`; `stop()` ends its emission and
+lets the living particles finish, and `is_finished()` says when they have.
+
+The simulation counts the time until such an entity goes, by the longest
+lifetime in the settings. So it goes in the same tick on every machine, on a
+server and in headless runs too, which lockstep needs. Effects aren't in
+saves, and one that began in ticks a rollback runs again starts again.
+
 Emitters are reflected as `"ParticleEmitter2D"`, so the inspector, the MCP
 tools and scenes see and edit their settings; the image is saved by its file
 name like a sprite's. Living particles aren't saved (a loaded emitter starts
