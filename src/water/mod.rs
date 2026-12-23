@@ -932,6 +932,7 @@ impl Water {
             water.ripple_center = Vec2::new(camera.x, camera.z);
         }
         water.set_waves_drawn(&mut ctx.gfx, table_time(&ctx.time));
+        ctx.gfx.assets3d.water_parts.push(parts);
         Ok(ctx.world.spawn((Transform3D::at(at), Model::new(mesh), water)))
     }
 
@@ -1262,6 +1263,7 @@ impl Water {
             }
             self.under = under;
         }
+        keep_parts(gfx, self.parts);
         mesh_position(&self.desc, camera.position, self.origin)
     }
 
@@ -1582,6 +1584,7 @@ impl Water {
             gfx.set_mesh_gpu_bounds(mesh, center, radius);
         }
         self.desc = next;
+        keep_parts(gfx, self.parts);
         Ok(())
     }
 
@@ -1609,8 +1612,35 @@ impl Water {
     }
 }
 
+/// Remembers `parts` as its water has them now, for [`release_gone`].
+fn keep_parts(gfx: &mut crate::gfx::Graphics, parts: WaterParts) {
+    let kept = &mut gfx.assets3d.water_parts;
+    if let Some(kept) = kept.iter_mut().find(|k| k.material == parts.material) {
+        *kept = parts;
+    }
+}
+
+/// Takes water that is gone from the world without a [`Water::free`] (a
+/// scene load, a plain despawn) out of the frame's passes, and frees what
+/// it made. `bodies` are the entities with a [`Water`].
+fn release_gone(ctx: &mut Ctx, bodies: &[Entity]) {
+    let mut i = 0;
+    while let Some(&parts) = ctx.gfx.assets3d.water_parts.get(i) {
+        let lives = bodies
+            .iter()
+            .filter_map(|&e| ctx.world.get::<Water>(e))
+            .any(|w| w.parts.material == parts.material);
+        if lives {
+            i += 1;
+        } else {
+            release_parts(&mut ctx.gfx, &mut ctx.scene3d, &parts);
+        }
+    }
+}
+
 /// Takes a water body's `parts` out of the frame's passes and frees them.
 fn release_parts(gfx: &mut crate::gfx::Graphics, scene: &mut crate::render::SceneSettings, parts: &WaterParts) {
+    gfx.assets3d.water_parts.retain(|p| p.material != parts.material);
     let passes = &mut scene.passes;
     if let Some(target) = parts.reflection {
         passes.target_cameras.retain(|c| c.target != target);
@@ -1788,7 +1818,9 @@ pub fn rebuild_water(
 
 /// Keeps every [`Water`] up to date for the frame: the sea's mesh follows
 /// the camera, planar reflections follow it mirrored, contact ripples go to
-/// the simulation and the underwater effect turns on and off. Added by
+/// the simulation and the underwater effect turns on and off. Water that
+/// left the world without [`despawn_water`] (a scene load, a plain despawn)
+/// leaves the frame's passes, and what it made is freed. Added by
 /// [`WaterPlugin`] in [`Phase::Late`](crate::game::Phase::Late).
 pub fn update_water(ctx: &mut Ctx) {
     let mut bodies = ctx
@@ -1798,6 +1830,7 @@ pub fn update_water(ctx: &mut Ctx) {
         .unwrap_or_default();
     bodies.clear();
     (ctx.world.query::<(Entity, &Water)>().include_disabled()).for_each(|(e, _)| bodies.push(e));
+    release_gone(ctx, &bodies);
     let window = ctx.window_size();
     let clock = WaterClock {
         t: table_time(&ctx.time),

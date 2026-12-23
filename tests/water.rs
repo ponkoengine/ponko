@@ -8,6 +8,8 @@
 //! `src/render/water_render_test.rs`.
 #![cfg(feature = "3d")]
 
+mod common;
+
 use ponko::prelude::*;
 use ponko::render::Model;
 use ponko::water::{
@@ -307,6 +309,65 @@ fn a_sea_that_follows_the_camera_takes_contacts_near_it() {
         sea.touch(Vec2::ZERO, 0.5, 0.1);
         assert_eq!(sea.contacts_started(), 1, "too far from it to see");
     });
+}
+
+/// What the water of a level left in the frame and on the GPU.
+fn left_behind(ctx: &Ctx) -> ([usize; 3], [usize; 7]) {
+    let (p, live) = (&ctx.scene3d.passes, ctx.gfx.live_counts());
+    (
+        [p.effects.len(), p.target_cameras.len(), p.compute.len()],
+        [
+            live.materials,
+            live.shaders,
+            live.meshes,
+            live.render_targets,
+            live.computes,
+            live.effects,
+            live.texture_arrays,
+        ],
+    )
+}
+
+#[test]
+fn water_that_went_with_its_level_leaves_the_frame_and_the_gpu() {
+    // A level without water, loaded over one whose lake the camera is in.
+    let dry = common::TempAsset::new("test-water-level.json");
+    for load in [true, false] {
+        Game::new("level", 320, 180)
+            .plugin(WaterPlugin)
+            .run_headless_with(0, |ctx| {
+                ctx.save_scene(dry.name()).unwrap();
+                ctx.scene3d.camera.position = vec3(0.0, -1.0, 0.0);
+                let flow = FlowMap::from_fn(4, 4, 1.0, |_| Vec2::X);
+                let lake = WaterDesc::lake(Vec2::ZERO, vec2(20.0, 20.0), 0.0)
+                    .with_reflection(WaterReflection::Planar)
+                    .with_flow_map(flow);
+                let gone = Water::spawn(ctx, lake.clone());
+                ponko::water::update_water(ctx);
+                assert!(rebuild_water(ctx, gone, WaterQuality::High, WaterReflection::Planar).unwrap());
+                ponko::water::update_water(ctx);
+                let ([effects, mirrors, _], [materials, ..]) = left_behind(ctx);
+                assert_eq!((effects, mirrors), (1, 1), "the lake's view from below, and its mirror");
+                assert!(materials > 0);
+                if load {
+                    ctx.load_scene(dry.name()).unwrap();
+                } else {
+                    ctx.world.despawn(gone);
+                }
+                // The next level's own lake.
+                let next = Water::spawn(ctx, lake.clone());
+                ponko::water::update_water(ctx);
+                let ([effects, mirrors, _], _) = left_behind(ctx);
+                assert_eq!((effects, mirrors), (1, 1), "the new lake's only");
+                assert!(ponko::water::despawn_water(ctx, next));
+                ponko::water::update_water(ctx);
+                assert_eq!(
+                    left_behind(ctx),
+                    ([0; 3], [0; 7]),
+                    "nothing is left (level load: {load})"
+                );
+            });
+    }
 }
 
 #[test]
