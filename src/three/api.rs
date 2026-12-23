@@ -51,9 +51,7 @@ pub(crate) struct MaterialUniform {
     /// roughness, metallic, normal map strength, alpha cutoff.
     pub params: [f32; 4],
     /// Which maps it has (1/0): normal, ORM, emissive; then whether the
-    /// model's tint is masked by the vertex colour's alpha (1/0). A
-    /// two-channel normal map is 2 (X and Y in red and green) or 3 (in red
-    /// and alpha): the shader rebuilds Z.
+    /// model's tint is masked by the vertex colour's alpha (1/0).
     pub maps: [u32; 4],
     /// For custom shaders.
     pub custom: [[f32; 4]; 4],
@@ -2179,14 +2177,6 @@ impl Graphics {
             *array = array
                 .filter(|&id| self.assets3d.arrays_live.contains(id))
                 .map(|id| id & INDEX_MASK);
-        }
-        #[cfg(feature = "compressed-textures")]
-        if let Some(normal) = gpu.textures[1] {
-            gpu.uniform.maps[0] = match self.compressed.get(&normal) {
-                Some(crate::compressed::NormalChannels::Rg) => 2,
-                Some(crate::compressed::NormalChannels::Ra) => 3,
-                _ => 1,
-            };
         }
         gpu
     }

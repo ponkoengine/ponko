@@ -835,7 +835,7 @@ over patterns, and a longer pattern over a shorter one):
 |---|---|---|
 | `color` (the default) | colors, read as sRGB | BC7 sRGB |
 | `linear` | data that isn't a color: ORM, flow maps | BC7 |
-| `normal` | normal maps | BC5: X and Y; the shader rebuilds Z |
+| `normal` | normal maps, of 3D materials, terrain, decals and [2D lights](#2d-lights-and-shadows) | BC5: X and Y; the engine's shaders rebuild Z (in your own: [`ponko_normal_from_map`](3d.md#custom-shaders)) |
 | `mask` | one channel, in red | BC4 |
 | `ui` | UI and pixel art, which must stay sharp | RGBA8, no mipmaps |
 | `skip` | images the game reads as pixels | not converted |
@@ -848,8 +848,8 @@ much memory as a PNG.
 
 For a game that also runs on phones, `"basis": true` keeps a texture as
 Basis Universal UASTC instead, and the engine transcodes it at load to
-what the GPU samples: BC7 or BC5 on desktops, ASTC or ETC2 on phones,
-RGBA8 where there is none. That needs the `basis-universal` feature (the
+what the GPU samples: BC7 or BC5 on desktops, ASTC or ETC2 on phones
+(EAC RG11 for normal maps), RGBA8 where there is none. That needs the `basis-universal` feature (the
 Basis Universal transcoder, C++ built with your C++ compiler) and costs
 time at load: in the measurement below, transcoding made loading slower
 than the PNGs. **Web builds have no Basis Universal transcoder**: there a

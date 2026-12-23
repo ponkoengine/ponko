@@ -124,23 +124,6 @@ impl GpuFormats {
     };
 }
 
-/// Where a normal map keeps its X and Y. A two-channel normal map has no Z:
-/// the material shader rebuilds it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub(crate) enum NormalChannels {
-    /// X, Y and Z in red, green and blue (any RGB normal map).
-    #[default]
-    Rgb,
-    /// X in red, Y in green (BC5, EAC RG11).
-    Rg,
-    /// X in red, Y in alpha (a two-channel UASTC file transcoded to RGBA).
-    #[cfg_attr(
-        not(all(feature = "basis-universal", not(target_arch = "wasm32"))),
-        allow(dead_code, reason = "only UASTC transcoding makes it")
-    )]
-    Ra,
-}
-
 /// A texture in a GPU block format, as the file had it (or as UASTC was
 /// transcoded to).
 #[derive(Clone, Debug, PartialEq)]
@@ -152,8 +135,6 @@ pub(crate) struct CompressedImage {
     pub srgb: bool,
     /// Mip levels, largest first: each one's blocks, row by row.
     pub levels: Vec<Vec<u8>>,
-    /// Where a normal map's channels are.
-    pub normal: NormalChannels,
 }
 
 impl CompressedImage {
@@ -177,7 +158,6 @@ impl CompressedImage {
             format: self.format,
             srgb: self.srgb,
             levels: self.levels[first..].to_vec(),
-            normal: self.normal,
         }
     }
 }
@@ -905,11 +885,6 @@ fn choose_for_gpu(file: File, path: &str, what: &str, gpu: GpuFormats) -> Result
                     height: file.height,
                     format,
                     srgb: file.srgb && format.has_srgb(),
-                    normal: if format.two_channel() {
-                        NormalChannels::Rg
-                    } else {
-                        NormalChannels::Rgb
-                    },
                     levels: file.levels,
                 })))
             } else {
@@ -941,8 +916,8 @@ pub(crate) fn decode_blocks(format: BlockFormat, width: u32, height: u32, blocks
         BlockFormat::Bc7 => t::decode_bc7(blocks, w, h, &mut pixels),
         BlockFormat::Etc2Rgb8 => t::decode_etc2_rgb(blocks, w, h, &mut pixels),
         BlockFormat::Etc2Rgba8 => t::decode_etc2_rgba8(blocks, w, h, &mut pixels),
-        BlockFormat::EacR11 => t::decode_eacr(blocks, w, h, &mut pixels),
-        BlockFormat::EacRg11 => t::decode_eacrg(blocks, w, h, &mut pixels),
+        BlockFormat::EacR11 => decode_eac(blocks, w, h, 1, &mut pixels),
+        BlockFormat::EacRg11 => decode_eac(blocks, w, h, 2, &mut pixels),
         BlockFormat::Astc4x4 => t::decode_astc_4_4(blocks, w, h, &mut pixels),
     };
     decoded.map_err(|e| format!("its {} blocks don't decode: {e}", format.name()))?;
@@ -956,6 +931,55 @@ pub(crate) fn decode_blocks(format: BlockFormat, width: u32, height: u32, blocks
         rebuild_normal_z(&mut rgba);
     }
     Ok(Image { width, height, rgba })
+}
+
+/// Decodes EAC R11 (`channels` 1) and RG11 (2) into red and green, as the
+/// other decoders write pixels (B, G, R, A). `texture2ddecoder` reads the
+/// indices of these two formats in the wrong byte order.
+fn decode_eac(blocks: &[u8], w: usize, h: usize, channels: usize, pixels: &mut [u32]) -> Result<(), &'static str> {
+    // OpenGL ES 3.2, table C.12.
+    const MODIFIERS: [[i32; 8]; 16] = [
+        [-3, -6, -9, -15, 2, 5, 8, 14],
+        [-3, -7, -10, -13, 2, 6, 9, 12],
+        [-2, -5, -8, -13, 1, 4, 7, 12],
+        [-2, -4, -6, -13, 1, 3, 5, 12],
+        [-3, -6, -8, -12, 2, 5, 7, 11],
+        [-3, -7, -9, -11, 2, 6, 8, 10],
+        [-4, -7, -8, -11, 3, 6, 7, 10],
+        [-3, -5, -8, -11, 2, 4, 7, 10],
+        [-2, -6, -8, -10, 1, 5, 7, 9],
+        [-2, -5, -8, -10, 1, 4, 7, 9],
+        [-2, -4, -8, -10, 1, 3, 7, 9],
+        [-2, -5, -7, -10, 1, 4, 6, 9],
+        [-3, -4, -7, -10, 2, 3, 6, 9],
+        [-1, -2, -3, -10, 0, 1, 2, 9],
+        [-4, -6, -8, -9, 3, 5, 7, 8],
+        [-3, -5, -7, -9, 2, 4, 6, 8],
+    ];
+    let columns = w.div_ceil(4);
+    let (blocks, _) = blocks.as_chunks::<8>();
+    if blocks.len() < columns * h.div_ceil(4) * channels {
+        return Err("too few blocks");
+    }
+    pixels.fill(0xFF00_0000);
+    for (n, block) in blocks.iter().take(columns * h.div_ceil(4) * channels).enumerate() {
+        let (at, channel) = (n / channels, n % channels);
+        let (left, top) = (at % columns * 4, at / columns * 4);
+        // A base byte, a multiplier and a table, then 3 bits a pixel,
+        // column by column from the top left, the highest bits first.
+        let bits = u64::from_be_bytes(*block);
+        let base = i32::from(block[0]) * 8 + 4;
+        let step = (i32::from(block[1] >> 4) * 8).max(1);
+        let table = &MODIFIERS[usize::from(block[1] & 15)];
+        for i in 0..16 {
+            let (x, y) = (left + i / 4, top + i % 4);
+            if x < w && y < h {
+                let value = (base + step * table[(bits >> (45 - 3 * i) & 7) as usize]).clamp(0, 2047) as u32;
+                pixels[y * w + x] |= ((value * 255 + 1023) / 2047) << (16 - 8 * channel);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Fills blue with a two-channel normal map's Z (from X in red and Y in
@@ -979,7 +1003,6 @@ struct Transcode {
     has_alpha: bool,
     to: basis_universal::TranscoderBlockFormat,
     format: BlockFormat,
-    normal: NormalChannels,
     /// RGBA8 of level 0, not blocks.
     cpu: bool,
     /// Levels done, the level being made, and its next block row.
@@ -1052,7 +1075,6 @@ impl Transcode {
             format: self.format,
             srgb: self.file.srgb && self.format.has_srgb(),
             levels: std::mem::take(&mut self.levels),
-            normal: self.normal,
         })))
     }
 }
@@ -1066,26 +1088,19 @@ fn transcode_uastc(
     gpu: GpuFormats,
 ) -> Result<Result<Decoded, GpuWork>, Error> {
     use basis_universal::TranscoderBlockFormat as T;
-    // Two-channel files: X and Y (red and alpha) into BC5 or EAC RG11's two
-    // channels, else into an RGBA format that keeps them in red and alpha.
+    // Two-channel files (X and Y of a normal map, in red and alpha) go into
+    // BC5 or EAC RG11, so that every shader finds them in red and green with
+    // blue 0 (`ponko_normal_from_map`). ASTC has no format like that; GPUs
+    // with it have EAC too.
     let rrrg = channels == UastcChannels::Rrrg;
-    let two = |rg| if rrrg { rg } else { NormalChannels::Rgb };
-    let target = if gpu.bc {
-        Some(if rrrg {
-            (T::BC5, BlockFormat::Bc5, NormalChannels::Rg)
-        } else {
-            (T::BC7, BlockFormat::Bc7, two(NormalChannels::Ra))
-        })
-    } else if gpu.astc {
-        Some((T::ASTC_4x4, BlockFormat::Astc4x4, two(NormalChannels::Ra)))
-    } else if gpu.etc2 {
-        Some(if rrrg {
-            (T::ETC2_EAC_RG11, BlockFormat::EacRg11, NormalChannels::Rg)
-        } else {
-            (T::ETC2_RGBA, BlockFormat::Etc2Rgba8, NormalChannels::Rgb)
-        })
-    } else {
-        None
+    let target = match (rrrg, gpu) {
+        (true, GpuFormats { bc: true, .. }) => Some((T::BC5, BlockFormat::Bc5)),
+        (true, GpuFormats { etc2: true, .. }) => Some((T::ETC2_EAC_RG11, BlockFormat::EacRg11)),
+        (true, _) => None,
+        (false, GpuFormats { bc: true, .. }) => Some((T::BC7, BlockFormat::Bc7)),
+        (false, GpuFormats { astc: true, .. }) => Some((T::ASTC_4x4, BlockFormat::Astc4x4)),
+        (false, GpuFormats { etc2: true, .. }) => Some((T::ETC2_RGBA, BlockFormat::Etc2Rgba8)),
+        (false, _) => None,
     };
     let target = target.filter(|_| block_aligned(file.width, file.height));
     let has_alpha = matches!(channels, UastcChannels::Rgba | UastcChannels::Rrrg);
@@ -1094,17 +1109,16 @@ fn transcode_uastc(
     // output: the `basis-universal` crate sizes its buffer for that with a
     // row pitch a quarter of the width, which the C++ transcoder then
     // writes past.
-    let (to, format, normal, cpu) = match target {
-        Some((to, format, normal)) => (to, format, normal, false),
-        None if rrrg => (T::BC5, BlockFormat::Bc5, NormalChannels::Rgb, true),
-        None => (T::BC7, BlockFormat::Bc7, NormalChannels::Rgb, true),
+    let (to, format, cpu) = match target {
+        Some((to, format)) => (to, format, false),
+        None if rrrg => (T::BC5, BlockFormat::Bc5, true),
+        None => (T::BC7, BlockFormat::Bc7, true),
     };
     Ok(Err(GpuWork::Uastc(Box::new(Transcode {
         file,
         has_alpha,
         to,
         format,
-        normal,
         cpu,
         levels: Vec::new(),
         current: Vec::new(),
@@ -1433,6 +1447,29 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn eac_blocks_decode_pixel_by_pixel() {
+        // Base 100, multiplier 2, table 0; the first pixel takes index 7
+        // (+14), the one under it index 3 (-15), the rest 4 (+2).
+        let mut bits = 0u64;
+        for i in 0..16 {
+            bits = bits << 3 | [7, 3, 4][i.min(2)];
+        }
+        let red = (100u64 << 56 | 0x20 << 48 | bits).to_be_bytes();
+        // Multiplier 0 steps by one 2047th: every pixel close to 50.
+        let green = [50, 0, 0, 0, 0, 0, 0, 0];
+        let rgba = decode_blocks(BlockFormat::EacRg11, 4, 3, &[red, green].concat())
+            .unwrap()
+            .rgba;
+        let red: Vec<u8> = rgba.chunks(4).map(|p| p[0]).collect();
+        assert_eq!((red[0], red[4], red[1], red[8]), (128, 70, 104, 104));
+        assert!(rgba.chunks(4).all(|p| p[1] == 50 && p[3] == 255));
+        assert!(
+            decode_blocks(BlockFormat::EacR11, 8, 4, &[0; 8]).is_err(),
+            "a block is missing"
+        );
+    }
+
+    #[test]
     fn two_channel_normal_maps_are_marked_and_their_cpu_decode_gets_z() {
         // BC5: red 255 (X = 1), green 128 (Y = 0) in every pixel.
         let channel = |v: u8| [v, v, 0, 0, 0, 0, 0, 0];
@@ -1441,7 +1478,7 @@ pub(crate) mod tests {
         let Some(Ok(Decoded::Blocks(image))) = decode(&file, "n.ktx2", "n", GpuFormats::ALL) else {
             panic!("blocks");
         };
-        assert_eq!(image.normal, NormalChannels::Rg);
+        assert!(image.format.two_channel());
         assert!(!image.srgb, "BC5 has no sRGB variant");
         let Some(Ok(Decoded::Rgba(flat))) = decode(&file, "n.ktx2", "n", GpuFormats::default()) else {
             panic!("rgba");
@@ -1615,49 +1652,41 @@ pub(crate) mod tests {
 
     #[cfg(all(feature = "basis-universal", not(target_arch = "wasm32")))]
     #[test]
-    fn two_channel_uastc_goes_to_bc5_or_keeps_y_in_alpha() {
+    fn two_channel_uastc_keeps_x_and_y_in_red_and_green_on_every_gpu() {
         // A normal map from `ponko textures` with "basis": true (RRRG).
         let file = include_bytes!("../tests/fixtures/textures/bumps_uastc.ktx2");
         let source = image::load_from_memory(include_bytes!("../tests/fixtures/textures/bumps.png"))
             .unwrap()
             .into_rgba8()
             .into_raw();
-        let xy_error = |rgba: &[u8], y: usize| {
+        let xy_error = |rgba: &[u8]| {
             let sum: f32 = rgba
                 .chunks(4)
                 .zip(source.chunks(4))
-                .map(|(p, q)| (f32::from(p[0]) - f32::from(q[0])).abs() + (f32::from(p[y]) - f32::from(q[1])).abs())
+                .map(|(p, q)| (f32::from(p[0]) - f32::from(q[0])).abs() + (f32::from(p[1]) - f32::from(q[1])).abs())
                 .sum();
             sum / (rgba.len() / 4 * 2) as f32
         };
-        let bc = GpuFormats {
-            bc: true,
-            ..Default::default()
-        };
-        let Decoded::Blocks(bc5) = decode(file, "b", "b", bc).unwrap().unwrap() else {
-            panic!("blocks")
-        };
-        assert_eq!(
-            (bc5.format, bc5.normal, bc5.srgb),
-            (BlockFormat::Bc5, NormalChannels::Rg, false)
-        );
-        let error = xy_error(&decode_blocks(bc5.format, 64, 64, &bc5.levels[0]).unwrap().rgba, 1);
-        assert!(error < 3.0, "BC5: {error}");
-        let astc = GpuFormats {
-            astc: true,
-            ..Default::default()
-        };
-        let Decoded::Blocks(rgba) = decode(file, "b", "b", astc).unwrap().unwrap() else {
-            panic!("blocks")
-        };
-        assert_eq!((rgba.format, rgba.normal), (BlockFormat::Astc4x4, NormalChannels::Ra));
-        let error = xy_error(&decode_blocks(rgba.format, 64, 64, &rgba.levels[0]).unwrap().rgba, 3);
-        assert!(error < 3.0, "ASTC, Y in alpha: {error}");
+        let (bc, etc2, astc) = (true, true, true);
+        let phone = GpuFormats { bc: false, etc2, astc };
+        let old_phone = GpuFormats { astc: false, ..phone };
+        for (gpu, format) in [
+            (GpuFormats { bc, etc2, astc }, BlockFormat::Bc5),
+            (phone, BlockFormat::EacRg11),
+            (old_phone, BlockFormat::EacRg11),
+        ] {
+            let Decoded::Blocks(blocks) = decode(file, "b", "b", gpu).unwrap().unwrap() else {
+                panic!("blocks")
+            };
+            assert_eq!((blocks.format, blocks.srgb), (format, false));
+            let error = xy_error(&decode_blocks(format, 64, 64, &blocks.levels[0]).unwrap().rgba);
+            assert!(error < 3.0, "{format:?}: {error}");
+        }
         // No block format: RGBA8 with X, Y and the rebuilt Z, like the source.
         let Decoded::Rgba(flat) = decode(file, "b", "b", GpuFormats::default()).unwrap().unwrap() else {
             panic!("rgba")
         };
-        assert!(xy_error(&flat.rgba, 1) < 3.0);
+        assert!(xy_error(&flat.rgba) < 3.0);
         let z: f32 = flat
             .rgba
             .chunks(4)
@@ -1680,7 +1709,6 @@ pub(crate) mod tests {
             format: BlockFormat::Bc1,
             srgb: true,
             levels: levels.clone(),
-            normal: NormalChannels::Rgb,
         };
         let half = image.starting_at_level(1);
         assert_eq!((half.width, half.height), (8, 4));
