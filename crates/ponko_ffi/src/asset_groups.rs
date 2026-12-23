@@ -38,6 +38,8 @@ pub enum PonkoAssetGroupState {
     PONKO_GROUP_FAILED = 2,
     /// Cancelled before it was ready.
     PONKO_GROUP_CANCELLED = 3,
+    /// Freed with `ponko_ctx_free_asset_group`: what it loaded is gone.
+    PONKO_GROUP_FREED = 4,
 }
 
 /// How far an asset group got (Rust's `GroupProgress`), from
@@ -140,6 +142,7 @@ fn state_to_c(state: GroupState) -> u32 {
         GroupState::Ready => PonkoAssetGroupState::PONKO_GROUP_READY,
         GroupState::Failed => PonkoAssetGroupState::PONKO_GROUP_FAILED,
         GroupState::Cancelled => PonkoAssetGroupState::PONKO_GROUP_CANCELLED,
+        GroupState::Freed => PonkoAssetGroupState::PONKO_GROUP_FREED,
         _ => PonkoAssetGroupState::PONKO_GROUP_LOADING,
     }) as u32
 }
@@ -384,6 +387,27 @@ pub unsafe extern "C" fn ponko_ctx_cancel_asset_group(ctx: *mut PonkoCtx, id: u3
         ctx_access(ctx, |c| {
             let id = group_id(c, id)?;
             c.assets.cancel_group(id);
+            Ok(())
+        })
+    })
+}
+
+/// Frees everything group `id` loaded, at the start of the next frame
+/// (Rust's `Assets::free_group`): for a level that is over. What another
+/// group has too stays until that one is freed, and so does what the game
+/// had loaded itself before. A group still loading is cancelled first.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_free_asset_group(std::ptr::null_mut(), 1) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_free_asset_group(ctx: *mut PonkoCtx, id: u32) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let id = group_id(c, id)?;
+            c.assets.free_group(id);
             Ok(())
         })
     })

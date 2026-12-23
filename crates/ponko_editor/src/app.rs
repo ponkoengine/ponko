@@ -80,6 +80,7 @@ impl App {
             status_bar(ui, &mut self.editor);
             question(ui, &mut self.editor);
             import::question(ui, &mut self.editor);
+            crate::physics::bar(ui, &mut self.editor);
             let around = Frame::new().fill(theme(ui).base).inner_margin(Margin::same(4));
             let shown = egui::CentralPanel::no_frame().show(ui, |ui| {
                 around.show(ui, |ui| dock::ui(ui, &mut self.editor, &mut self.dock, &mut self.open));

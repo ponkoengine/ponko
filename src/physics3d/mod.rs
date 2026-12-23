@@ -37,6 +37,7 @@ mod files;
 pub use files::CollisionMeshOptions;
 pub(crate) use files::collect as collider_files;
 mod joints;
+pub(crate) mod level;
 pub use joints::{Joint3D, JointAxis3D, JointDrive3D, JointMotion3D};
 mod query;
 mod ragdoll;
@@ -331,49 +332,44 @@ impl Shape3D {
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Component)]
 #[component(requires(RigidBody3D = RigidBody3D::fixed()))]
+#[serde(default)]
 pub struct Collider3D {
     /// Sphere, box, capsule or a mesh.
     pub shape: Shape3D,
     /// Mass per cubic meter (mass = density × volume). Default 1000, water.
-    #[serde(default = "water")]
     #[field(range = 0.0..=10_000.0, unit = "kg/m³")]
     pub density: f32,
     /// 0 ice, 1 rubber. Default 0.5.
-    #[serde(default = "half")]
     #[field(range = 0.0..=1.0)]
     pub friction: f32,
     /// Bounciness: 0 none, 1 keeps all its speed. Default 0.
-    #[serde(default)]
     #[field(range = 0.0..=1.0)]
     pub restitution: f32,
     /// Detects overlaps (sends [`CollisionStarted`]) but doesn't push.
-    #[serde(default)]
     pub sensor: bool,
     /// Where the shape sits relative to the entity's position, in its frame.
-    #[serde(default)]
     #[field(unit = "m", handle = "point")]
     pub offset: Vec3,
     /// What it is: the layer it is on. Which layers touch, the game says once
     /// with [`Game::collision_layers`](crate::game::Game::collision_layers).
     /// `"default"` if nothing says otherwise.
-    #[serde(default)]
     pub layer: CollisionLayer,
 }
 
-// Collider defaults for fields missing from JSON, as in `Collider3D::of`.
-fn water() -> f32 {
-    1000.0
-}
-fn half() -> f32 {
-    0.5
+impl Default for Collider3D {
+    /// A solid box as large as the built-in `shape:cube`. Fields a file
+    /// leaves out are as here.
+    fn default() -> Self {
+        Self::cuboid(Vec3::ONE)
+    }
 }
 
 impl Collider3D {
     fn of(shape: Shape3D) -> Self {
         Self {
             shape,
-            density: water(),
-            friction: half(),
+            density: 1000.0,
+            friction: 0.5,
             restitution: 0.0,
             sensor: false,
             offset: Vec3::ZERO,
@@ -705,6 +701,8 @@ pub struct Physics3D {
     /// The game's table as of the last step.
     layers: CollisionLayers,
     gravity: Vec3,
+    /// Goes up whenever a fixed collider comes, goes or changes.
+    fixed_changes: u64,
     step: u64,
     /// From `set_paused`: the built-in step does nothing while set.
     paused: bool,
@@ -855,6 +853,7 @@ impl Physics3D {
             dominance: false,
             layers: CollisionLayers::default(),
             gravity,
+            fixed_changes: 0,
             step: 0,
             paused: false,
             world_loads: 0,
@@ -1587,6 +1586,7 @@ impl Physics3D {
     /// `pose` is where, `t` the transform it has now.
     fn insert_link(&mut self, e: Entity, pose: Pose, kind: LinkKind, velocity: Velocity3D) {
         self.moving_dirty = true;
+        self.fixed_changes += u64::from(!kind.moves());
         let active = kind.moves() || self.streaming.is_none();
         let (body, collider) = match kind {
             LinkKind::Body(rigid, shape) => {
@@ -1667,6 +1667,7 @@ impl Physics3D {
     fn remove(&mut self, index: u32) {
         if let Some(link) = self.links.remove_index(index) {
             self.moving_dirty = true;
+            self.fixed_changes += u64::from(!link.kind.moves());
             self.dropped.push((link.collider, link.entity));
             self.world.remove_body(link.body);
         }
@@ -1708,6 +1709,7 @@ impl Physics3D {
         }
         self.links.at_mut(k).kind = kind;
         self.moving_dirty = true;
+        self.fixed_changes += u64::from(!(kind.moves() && link.kind.moves()));
         if kind.moves() && !link.active {
             // Streaming only leaves out what stands still.
             self.set_active(k, true);
@@ -1753,6 +1755,7 @@ impl Physics3D {
         if delta == Vec3::ZERO {
             return;
         }
+        self.fixed_changes += 1;
         let d = to_rp(delta);
         for (_, body) in self.world.bodies.iter_mut() {
             let mut pose = *body.position();
@@ -1867,24 +1870,42 @@ fn set_velocity(body: &mut rp::RigidBody, v: Velocity3D) {
     body.set_angvel(to_rp(v.angular), true);
 }
 
-/// Sets up `ctx.physics3d` for a game that uses 3D physics, and makes its
-/// components visible to the inspector, saves and agents.
-pub(crate) fn start(ctx: &mut Ctx, gravity: Vec3) {
+/// Makes the components visible to the inspector, saves and agents, also in
+/// a game that doesn't turn physics on: its levels load all the same.
+pub(crate) fn reflect(world: &mut World) {
     use crate::reflect::WorldReflect;
+    world.reflect::<RigidBody3D>();
+    crate::reflect::reflect_collider(world);
+    world.reflect::<Velocity3D>();
+    world.reflect::<Character3D>();
+    world.reflect::<Vehicle3D>();
+    world.reflect::<ColliderFocus>();
+    world.reflect::<SquareColliderFocus>();
+    world.reflect::<TerrainCollider>();
+    world.reflect::<Joint3D>();
+    world.reflect::<ContactModifier3D>();
+    world.reflect::<crate::water::Buoyancy>();
+}
+
+/// Sets up `ctx.physics3d` for a game that uses 3D physics.
+pub(crate) fn start(ctx: &mut Ctx, gravity: Vec3) {
     ctx.physics3d = Physics3D::new(gravity);
     ctx.physics3d.sync_layers(&ctx.world);
     Drawn3D::install(&mut ctx.world);
-    ctx.world.reflect::<RigidBody3D>();
-    crate::reflect::reflect_collider(&mut ctx.world);
-    ctx.world.reflect::<Velocity3D>();
-    ctx.world.reflect::<Character3D>();
-    ctx.world.reflect::<Vehicle3D>();
-    ctx.world.reflect::<ColliderFocus>();
-    ctx.world.reflect::<SquareColliderFocus>();
-    ctx.world.reflect::<TerrainCollider>();
-    ctx.world.reflect::<Joint3D>();
-    ctx.world.reflect::<ContactModifier3D>();
-    ctx.world.reflect::<crate::water::Buoyancy>();
+}
+
+/// Says so, once, if the level just loaded from `path` has 3D bodies and nothing
+/// moves them: the game never called [`Game::physics3d`](crate::game::Game::physics3d).
+pub(crate) fn warn_if_off(ctx: &mut Ctx, path: &str) {
+    static SAID: std::sync::Once = std::sync::Once::new();
+    if ctx.world.get_resource::<Drawn3D>().is_none() && ctx.world.query::<&RigidBody3D>().iter().next().is_some() {
+        SAID.call_once(|| {
+            eprintln!(
+                "ponko: warning: {path} has 3D bodies, but the game doesn't turn physics on, so they stay where they \
+                 are: add `.physics3d(vec3(0.0, -9.81, 0.0))` after `Game::new(..)`"
+            )
+        });
+    }
 }
 
 /// Steps the 3D physics world one simulation tick: picks up new, changed
@@ -2355,6 +2376,7 @@ fn sync_one(
             LinkKind::Character(_) => Quat::IDENTITY,
         };
         body.set_position(pose_to_rp(link.curr.position, rotation), true);
+        physics.fixed_changes += u64::from(!kind.moves());
     }
     if let Some(v) = velocity
         && link.velocity != v

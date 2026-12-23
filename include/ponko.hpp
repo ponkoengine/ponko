@@ -267,7 +267,7 @@ using upload_stats_ex = PonkoUploadStatsEx;
 /// Where an asset group is (Rust `GroupState`).
 enum class group_state : std::uint32_t {
     loading = PONKO_GROUP_LOADING, ready = PONKO_GROUP_READY, failed = PONKO_GROUP_FAILED,
-    cancelled = PONKO_GROUP_CANCELLED,
+    cancelled = PONKO_GROUP_CANCELLED, freed = PONKO_GROUP_FREED,
 };
 /// How far an asset group got: assets and bytes loaded (Rust `GroupProgress`).
 using group_progress = PonkoAssetGroupProgress;
@@ -2749,6 +2749,11 @@ public:
     void set_child_index(entity child, std::size_t index) { valid(); detail::check(ponko_set_child_index(raw_, child, index)); }
     /// Despawns `e` and everything under it; returns how many entities that was.
     std::size_t despawn_recursive(entity e) { valid(); std::size_t n = 0; detail::check(ponko_despawn_recursive(raw_, e, &n)); return n; }
+    /// Despawns `e` when the game leaves state `s` (Rust `DespawnOnExit`), with everything that came with it:
+    /// its children, and all of a level, a prefab or a glTF scene when it is their root.
+    template<class S> void despawn_on_exit(entity e, S s) {
+        valid(); detail::check(ponko_despawn_on_exit(raw_, e, static_cast<std::uint32_t>(s)));
+    }
     /// Brings children lists and the transforms of changed subtrees up to date now
     /// (game::follow_attachments() does it once per tick).
     void update_hierarchy() { valid(); detail::check(ponko_update_hierarchy(raw_)); }
@@ -6200,6 +6205,46 @@ public:
     bool empty() const noexcept { return size_ == 0; }
     /// Event `i` (unchecked: `i` must be below size()).
     const T& operator[](std::size_t i) const noexcept { return data_[i]; }
+};
+
+/// Two entities that began to touch, from ctx::touches: `a` has the first component, `b` the second.
+using touch_pair = PonkoTouchPair;
+
+/// What began to touch, from ctx::touches and ctx::touched_by, for a range-for loop. The loop's body may change the
+/// world: what is despawned by the time the loop gets there is left out. Valid until the system returns.
+template<class T> class touch_view {
+    const T* data_;
+    std::size_t size_;
+    world_view world_;
+    entity toucher_; // of touched_by; none for touches
+    bool there(const PonkoTouchPair& t) const { return world_.alive(t.a) && world_.alive(t.b); }
+    bool there(entity e) const { return world_.alive(e) && world_.alive(toucher_); }
+public:
+    /// ctx::touches and ctx::touched_by make these.
+    touch_view(const T* data, std::size_t size, world_view world, entity toucher)
+        : data_(data), size_(size), world_(std::move(world)), toucher_(toucher) {}
+    /// Goes over those that are still there.
+    class iterator {
+        const touch_view* view_;
+        std::size_t at_;
+        void skip() { while (at_ < view_->size_ && !view_->there(view_->data_[at_])) ++at_; }
+    public:
+        /// Starts at `at`, or the first after it that is still there.
+        iterator(const touch_view* view, std::size_t at) : view_(view), at_(at) { skip(); }
+        /// The current one.
+        const T& operator*() const { return view_->data_[at_]; }
+        /// Goes on to the next that is still there.
+        iterator& operator++() { ++at_; skip(); return *this; }
+        /// Whether both are at the same place.
+        bool operator==(const iterator& other) const { return at_ == other.at_; }
+        /// Whether they are not.
+        bool operator!=(const iterator& other) const { return at_ != other.at_; }
+    };
+    /// For range-for.
+    ///@{
+    iterator begin() const { return iterator(this, 0); }
+    iterator end() const { return iterator(this, size_); }
+    ///@}
 };
 
 /// One cell of a cell_streamer's grid: it covers x * cell_size to
@@ -10874,6 +10919,9 @@ public:
     /// Stops loading group `id`; what loaded stays loaded. A failed group is cancelled too, dropping
     /// what it kept for a restart.
     void cancel_asset_group(std::uint32_t id) { detail::check(ponko_ctx_cancel_asset_group(raw_, id)); }
+    /// Frees everything group `id` loaded, for a level that is over (Rust `Assets::free_group`). What
+    /// another group has too stays until that one is freed.
+    void free_asset_group(std::uint32_t id) { detail::check(ponko_ctx_free_asset_group(raw_, id)); }
     /// Loads the rest of a failed or cancelled group `id`: only what had not loaded is read again.
     void restart_asset_group(std::uint32_t id) { detail::check(ponko_ctx_restart_asset_group(raw_, id)); }
     /// Takes the bytes of asset `path` of group `id` (added with `asset_group::bytes`) and returns
@@ -11986,6 +12034,22 @@ public:
     template<class S> void push_state(S s) { detail::check(ponko_ctx_push_state(raw_, static_cast<std::uint32_t>(s))); }
     /// Asks to leave the current state for the one it was pushed over.
     void pop_state() { detail::check(ponko_ctx_pop_state(raw_)); }
+    /// Runs `fn(ctx&)` once, the next time the game leaves `s` (Rust `Ctx::on_exit`): for what belongs to
+    /// the state and isn't an entity, such as the rain it started or its asset group. Entities go by
+    /// themselves with world::despawn_on_exit.
+    template<class S, class F> void on_exit(S s, F fn) {
+        struct holder { F fn; std::shared_ptr<detail::identity> owner; };
+        auto h = std::make_unique<holder>(holder{std::move(fn), owner_});
+        auto call = [](PonkoCtx* raw, void* user) noexcept {
+            auto& self = *static_cast<holder*>(user);
+            if (self.owner->hook_error.set.load()) return;
+            try { ctx c(raw, self.owner); self.fn(c); c.run_after_system(); }
+            catch (...) { self.owner->hook_error.capture(); }
+        };
+        auto free = [](void* user) noexcept { delete static_cast<holder*>(user); };
+        detail::check(ponko_ctx_on_exit(raw_, static_cast<std::uint32_t>(s), call, h.get(), free));
+        h.release();
+    }
 
     // Physics (game::physics), as of the last physics step. Changing physics is not allowed inside query
     // callbacks; the casts, overlaps, closest_point and penetrations are (not in each_par).
@@ -12171,6 +12235,25 @@ public:
         if (status == PONKO_NOT_FOUND) return std::nullopt;
         detail::check(status);
         return m;
+    }
+    /// The entities with a `T` that `e` began to touch, in 2D or 3D (Rust `Ctx::touched_by`):
+    /// `for (entity coin : ctx.touched_by<Coin>(player)) ctx.world().despawn(coin);`
+    /// Not inside query callbacks.
+    template<class T> touch_view<entity> touched_by(entity e) {
+        const entity* data = nullptr;
+        std::size_t count = 0;
+        const auto w = world();
+        detail::check(ponko_ctx_touched_by(raw_, e, w.template id<T>(), &data, &count));
+        return {data, count, w, e};
+    }
+    /// Every pair of an entity with an `A` and one with a `B` that began to touch, always in this order (Rust
+    /// `Ctx::touches`): `for (auto [bullet, enemy] : ctx.touches<Bullet, Enemy>())`. Not inside query callbacks.
+    template<class A, class B> touch_view<touch_pair> touches() {
+        const touch_pair* data = nullptr;
+        std::size_t count = 0;
+        const auto w = world();
+        detail::check(ponko_ctx_touch_pairs(raw_, w.template id<A>(), w.template id<B>(), &data, &count));
+        return {data, count, w, entity{}};
     }
     /// Pairs that started touching since this system last asked (sensor
     /// overlaps too), oldest first; valid until the system returns.
@@ -13110,6 +13193,40 @@ template<class P>
 struct has_setup<P, std::void_t<decltype(std::declval<P&>().setup(std::declval<ctx&>()))>> : std::true_type {};
 } // namespace detail
 
+/// An object of a level as the level editor has it, in a function of game::level_class (Rust `ClassObject`). These
+/// read the custom properties the class needs: one that is missing or has another type fails the level, and the error
+/// names the level, the object and the property. What else the object has is on the entity: level_object_of,
+/// level_object_name, and level_property_json for a property that may be missing.
+class class_object {
+    const PonkoClassObject* raw_;
+    template<class T, class F> T read(F f, const char* property, T missing) const {
+        T value = missing;
+        const PonkoStatus status = f(raw_, property, &value);
+        if (status != PONKO_NOT_FOUND) detail::check(status);
+        return value;
+    }
+public:
+    /// Wraps the C object; game::level_class makes these.
+    explicit class_object(const PonkoClassObject* raw) : raw_(raw) {}
+    /// A text property (also a file, an enum value or a color, as text).
+    std::string text(const char* property) const {
+        return detail::read_text([&](char* b, std::size_t c, std::size_t* n) {
+            const PonkoStatus status = ponko_class_object_text(raw_, property, b, c, n);
+            return status == PONKO_NOT_FOUND ? PONKO_OK : status;
+        });
+    }
+    /// A number property.
+    float number(const char* property) const { return read(ponko_class_object_f32, property, 0.0f); }
+    /// A whole-number property.
+    std::int64_t integer(const char* property) const { return read(ponko_class_object_i64, property, std::int64_t{0}); }
+    /// A true or false property.
+    bool boolean(const char* property) const { return read(ponko_class_object_bool, property, false); }
+    /// A color property.
+    ponko::color color(const char* property) const {
+        return read(ponko_class_object_color, property, ponko::color{1, 1, 1, 1});
+    }
+};
+
 /// The game builder (Rust `Game`). Add systems, then run() or run_headless().
 class game {
     struct shared_state {
@@ -13138,6 +13255,11 @@ class game {
         shared_state* st;
     };
     std::vector<std::unique_ptr<group_holder>> groups_;
+    struct class_holder {
+        std::function<void(ctx&, entity, const class_object&)> fn;
+        shared_state* st;
+    };
+    std::vector<std::unique_ptr<class_holder>> classes_;
     struct control_holder {
         std::function<std::string(ctx&, std::string_view)> fn;
         shared_state* st;
@@ -13189,6 +13311,15 @@ class game {
         auto& h = *static_cast<group_holder*>(user);
         if (h.st->error.set.load()) return;
         try { ctx c(raw, h.st->owner); asset_group g = asset_group::borrowed(group); h.fn(c, g); }
+        catch (...) { h.st->error.capture(); (void)ponko_ctx_quit(raw); }
+    }
+
+    // What a level's object becomes: nothing once the game has failed. What it leaves for after the system runs
+    // after the system that spawns the level.
+    static void class_trampoline(PonkoCtx* raw, std::uint64_t e, const PonkoClassObject* object, void* user) noexcept {
+        auto& h = *static_cast<class_holder*>(user);
+        if (h.st->error.set.load()) return;
+        try { ctx c(raw, h.st->owner); h.fn(c, e, class_object(object)); }
         catch (...) { h.st->error.capture(); (void)ponko_ctx_quit(raw); }
     }
 
@@ -13340,6 +13471,18 @@ public:
     /// Pixel art drawn for `width` x `height` art pixels (Rust `Game::pixel_art`): textures are sharp, and the main
     /// 2D camera shows every art pixel as the same whole number of the display's pixels.
     game& pixel_art(std::uint32_t width, std::uint32_t height) { return check(ponko_game_pixel_art(raw_, width, height)); }
+    /// How textures are sampled in 2D unless ctx::set_texture_filter says otherwise (Rust
+    /// `Game::default_texture_filter`): smooth by default. pixel_art sets it and the camera.
+    game& default_texture_filter(texture_filter f) {
+        return check(ponko_game_default_texture_filter(raw_, f == texture_filter::nearest));
+    }
+    /// Says what the objects of a class in Tiled and LDtk levels become (Rust `Game::level_class`):
+    /// `make(ctx, entity, object)` gives the entity of each of them its components, whichever level it is in, when
+    /// the level spawns and again when its file changes. Use the ctx it gets, not that of the system around it.
+    template<class F> game& level_class(const char* name, F make) {
+        classes_.push_back(std::make_unique<class_holder>(class_holder{std::move(make), state_.get()}));
+        return check(ponko_game_level_class(raw_, name, class_trampoline, classes_.back().get()));
+    }
     /// Reload textures when their files change, under the same handles (on by
     /// default in debug builds of the engine; PONKO_HOT_RELOAD=1/0 overrides).
     game& hot_reload(bool on) { return check(ponko_game_hot_reload(raw_, on)); }
@@ -13465,7 +13608,7 @@ public:
     }
     /// Makes `loading` a loading screen (Rust `Game::loading_state`): entering it starts a group called
     /// `name` that `build(ctx, group)` fills; once it is ready the game moves to `then`. Leaving `loading`
-    /// first cancels it; a failed group keeps the game in `loading`.
+    /// first frees it; a failed group keeps the game in `loading`.
     template<class S, class F> game& loading_state(S loading, const char* name, F build, S then) {
         groups_.push_back(std::make_unique<group_holder>(group_holder{std::move(build), state_.get()}));
         return check(ponko_game_loading_state(raw_, static_cast<std::uint32_t>(loading), name, group_trampoline,

@@ -21,6 +21,8 @@ homepage.workspace = true
 ponko = { path = "../..", version = "0.2.0", default-features = false, features = ["window", "embed", "3d", "physics", "physics3d", "audio", "image-jpeg", "image-webp"] }
 # The project templates of `ponko new`.
 ponko_cli = { path = "../ponko_cli", version = "0.2.0", default-features = false }
+# Changes one line of a project's Cargo.toml and leaves the rest as it is.
+toml_edit = "0.25"
 eframe = { version = "0.37", default-features = false, features = ["accesskit", "default_fonts", "wayland", "x11", "wgpu_no_default_features"] }
 egui-wgpu = { version = "0.37", default-features = false }
 egui_dock = { version = "0.22", features = ["serde"] }

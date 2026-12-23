@@ -2125,13 +2125,24 @@ impl Audio {
         Ok(Sound { id, seconds })
     }
 
+    /// Whether [`load_sound`](Self::load_sound) has the file at `origin`.
+    pub(crate) fn has_loaded(&self, origin: &crate::assets::Origin) -> bool {
+        self.loaded.get(origin, crate::asset_cache::AssetKind::Sound).is_some()
+    }
+
     /// Adds a sound an asset group read and [decoded](decode_sound)
     /// on a worker, as [`try_load_sound`](Self::try_load_sound) would have: cached by
     /// where it came from (one loaded meanwhile is kept instead), and
     /// watched if it came from `assets/`.
-    pub(crate) fn adopt_decoded(&mut self, path: &str, origin: crate::assets::Origin, data: DecodedSound) -> Sound {
-        if let Some(sound) = self.loaded.get(&origin, crate::asset_cache::AssetKind::Sound) {
-            return sound;
+    /// Returns the sound if this made it, `None` if it was loaded already.
+    pub(crate) fn adopt_decoded(
+        &mut self,
+        path: &str,
+        origin: crate::assets::Origin,
+        data: DecodedSound,
+    ) -> Option<Sound> {
+        if self.has_loaded(&origin) {
+            return None;
         }
         let (id, seconds) = self.backend.load_decoded(data);
         self.backend.check_loop(id, path);
@@ -2145,7 +2156,7 @@ impl Audio {
         if let crate::assets::Origin::File(file) = origin {
             self.watcher.watch(path, file, crate::hot_reload::Asset::Sound(id));
         }
-        sound
+        Some(sound)
     }
 
     /// Makes a sound from mono samples in -1..1 at `sample_rate` Hz, for

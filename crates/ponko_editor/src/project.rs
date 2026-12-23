@@ -12,8 +12,8 @@ use ponko::assets::{BUILT_IN_MESHES, BUILT_IN_TEXTURES};
 use ponko_cli::new::{Engine, Options, generate};
 use ponko_cli::templates::Kind;
 
-use crate::icons;
 use crate::index::{self, Index};
+use crate::{icons, manifest};
 
 /// What a file is, from its name, and of JSON files from their format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -178,6 +178,8 @@ pub struct Project {
     pub solid: bool,
     /// The size of the game's window, for the frame drawn in 2D levels.
     pub window: Option<[f32; 2]>,
+    /// The features of the engine it is built with, if its manifest says.
+    pub engine_features: Option<BTreeSet<String>>,
     news: Receiver<News>,
     /// Wakes the watching thread.
     wake: Sender<()>,
@@ -222,11 +224,19 @@ impl Project {
                 .lines()
                 .any(|l| l.trim_start().starts_with("ponko") && l.contains("\"3d\"")),
             window,
+            engine_features: manifest::engine_features(&manifest),
             news,
             wake,
             found: None,
             _open: open,
         })
+    }
+
+    /// Reads `Cargo.toml` again, after a change to it.
+    pub fn read_manifest(&mut self) {
+        if let Ok(manifest) = std::fs::read_to_string(self.root.join("Cargo.toml")) {
+            self.engine_features = manifest::engine_features(&manifest);
+        }
     }
 
     pub fn assets_folder(&self) -> PathBuf {

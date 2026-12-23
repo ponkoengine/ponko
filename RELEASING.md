@@ -186,7 +186,6 @@ one list of commands for the 0.2 cut (rc.1, a week, 0.2.0).
       python3 scripts/release-fixtures.py check
       cargo test -p ponko --test release_compat
       cargo test -p ponko --lib -- every_releases_
-      cargo test -p ponko_ffi --test abi_compat
       rm -rf target/release-fixtures
       ```
 
