@@ -88,7 +88,39 @@ impl Folder {
 /// The components of the engine itself, physics included.
 pub fn components() -> Value {
     let game = Game::new("Components", 1, 1).physics(Vec2::ZERO).physics3d(Vec3::ZERO);
-    ponko::reflect::component_list(&mut game.run_headless(0))
+    let mut world = game.run_headless(0);
+    let mut list = ponko::reflect::component_list(&mut world);
+    for item in list["components"].as_array_mut().into_iter().flatten() {
+        if item["default"].is_null()
+            && let Some(name) = item["name"].as_str()
+        {
+            item["default"] = defaults(&mut world, name, &item["schema"]).unwrap_or_default();
+        }
+    }
+    list
+}
+
+/// What the fields of component `name` are when they are left out, for one
+/// that has no default as a whole because some can't be: a collider has a
+/// friction, but no shape until it is given one.
+fn defaults(world: &mut World, name: &str, schema: &Value) -> Option<Value> {
+    let mut least = crate::schema::blank(schema);
+    let entity = world.spawn((OnStage,));
+    world.set_json(entity, name, least.clone()).ok()?;
+    let fields: Vec<String> = least.as_object()?.keys().cloned().collect();
+    for field in fields {
+        let value = least.as_object_mut()?.remove(&field)?;
+        // What is there already would lend its fields.
+        let _ = world.remove_json(entity, name);
+        if world.set_json(entity, name, least.clone()).is_err() {
+            least.as_object_mut()?.insert(field, value);
+        }
+    }
+    let _ = world.remove_json(entity, name);
+    world.set_json(entity, name, least.clone()).ok()?;
+    let mut whole: Value = world.get_json(entity, name).ok()?;
+    whole.as_object_mut()?.retain(|field, _| least.get(field).is_none());
+    Some(whole)
 }
 
 /// Marks the stage's entities, so one without components can be there.
@@ -160,6 +192,8 @@ pub struct Stage {
     drawn: Option<Drawn>,
     /// Frames still to draw although nothing changes.
     frames: u32,
+    /// The sound that plays, and its file.
+    heard: Option<(String, Sound, Playing)>,
 }
 
 impl Stage {
@@ -198,6 +232,7 @@ impl Stage {
             texture: None,
             drawn: None,
             frames: 0,
+            heard: None,
         })
     }
 
@@ -373,6 +408,14 @@ impl Stage {
                 continue;
             }
             if before.get(name) == Some(value) {
+                continue;
+            }
+            // One that names no file yet: loading nothing would only fail.
+            if ["path", "file"]
+                .iter()
+                .any(|key| value.get(key).is_some_and(|file| file == ""))
+            {
+                let _ = self.game.ctx().world.remove_json(entity, name);
                 continue;
             }
             if self.wants_asset(name, value) {
@@ -588,6 +631,37 @@ impl Stage {
             None => self.texture = Some(renderer.register_native_texture(&self.gpu.device, &view, filter)),
         }
         self.texture
+    }
+
+    /// Plays the sound of file `name`, or stops it if it is what plays.
+    pub fn hear(&mut self, name: &str) -> Result<(), String> {
+        let ctx = self.game.ctx();
+        if let Some((before, sound, playing)) = self.heard.take() {
+            let on = ctx.audio.is_playing(playing);
+            ctx.audio.stop(playing);
+            // Read again next time: the file may have changed.
+            ctx.free(sound);
+            if on && before == name {
+                return Ok(());
+            }
+        }
+        self.game.open_audio();
+        let audio = &mut self.game.ctx().audio;
+        let sound = audio.try_load_stream(name).map_err(|e| e.to_string())?;
+        let playing = audio.play(sound);
+        self.heard = Some((name.to_string(), sound, playing));
+        Ok(())
+    }
+
+    /// The file of the sound that plays.
+    pub fn heard(&mut self) -> Option<&str> {
+        let (name, _, playing) = self.heard.as_ref()?;
+        if !self.game.ctx().audio.is_playing(*playing) {
+            return None;
+        }
+        // The mixer notices the end with a frame.
+        self.frames = self.frames.max(1);
+        Some(name)
     }
 
     /// Draws the lines around entities, and those of all models as a

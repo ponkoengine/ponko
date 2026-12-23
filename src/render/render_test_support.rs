@@ -1708,7 +1708,7 @@ mod reference_workflow {
     }
 
     /// The files that may open a GPU device themselves, and why.
-    const OWN_DEVICE: [(&str, &str); 13] = [
+    const OWN_DEVICE: [(&str, &str); 14] = [
         ("src/render/gpu.rs", "the engine's own device"),
         (
             "src/render/hdr_metadata.rs",
@@ -1753,6 +1753,10 @@ mod reference_workflow {
             "src/render/dlss.rs",
             "opens the window's GPU on a Vulkan instance with the extensions NGX asks for (made from wgpu-hal);              without NGX, which is the usual case, it steps aside and says so",
         ),
+        (
+            "tests/embed.rs",
+            "a host with its own device, outside the crate: the helpers aren't within its reach",
+        ),
     ];
 
     /// Not only the `*_render_test.rs` suites: a GPU test inside any module
@@ -1778,6 +1782,14 @@ mod reference_workflow {
             if name == "src/render/browser_gpu.rs" || name == "src/render/render_test_support.rs" {
                 continue; // the browser's device (no native tests), and the helpers
             }
+            if name.starts_with("tests/") {
+                let text = &files.iter().find(|(file, _)| file == name).unwrap().1;
+                assert!(
+                    text.contains("PONKO_REQUIRE_GPU"),
+                    "{name} ({why}) must fail without a GPU when PONKO_REQUIRE_GPU is set"
+                );
+                continue; // places are for the many tests of the engine's own process
+            }
             let text = &files.iter().find(|(file, _)| file == name).unwrap().1;
             // An instance is made with `Instance::new`, or from wgpu-hal's
             // own (`Instance::from_hal`).
@@ -1798,9 +1810,11 @@ mod reference_workflow {
             if OWN_DEVICE.iter().any(|(file, _)| file == name) {
                 continue;
             }
+            // Comments may show how it is done.
+            let code = text.lines().filter(|line| !line.trim_start().starts_with("//"));
             for direct in ["request_adapter", "request_device", "wgpu::Instance::new"] {
                 assert!(
-                    !text.contains(direct),
+                    !code.clone().any(|line| line.contains(direct)),
                     "{name} calls {direct} itself: open the device with render_test_support::gpu or gpu_with, \
                      so a missing adapter is logged, PONKO_REQUIRE_GPU fails it and PONKO_GPU_TIER applies"
                 );

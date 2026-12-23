@@ -166,8 +166,18 @@ impl Files {
     }
 }
 
+/// Has the panel show asset `name` and pick it.
+pub fn show(ctx: &egui::Context, name: &str) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("file to show"), name.to_string()));
+}
+
 impl Panel for Files {
     fn ui(&mut self, ui: &mut Ui, editor: &mut Editor) {
+        if let Some(name) = ui.data_mut(|d| d.remove_temp::<String>(egui::Id::unique("file to show"))) {
+            self.search.clear();
+            self.folder = name.rsplit_once('/').map_or(String::new(), |(folder, _)| folder.into());
+            self.picked = Some(name);
+        }
         widgets::toolbar(ui, |ui| {
             self.path(ui, editor);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
