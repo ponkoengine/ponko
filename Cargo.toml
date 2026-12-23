@@ -42,7 +42,7 @@ include = [
 [package.metadata.docs.rs]
 # Everything public. Left out: `hotpatch` (a dev tool, no API) and
 # `bench-internals` (unstable, not part of the API).
-features = ["physics", "physics3d", "physics-determinism", "steam", "3d", "navmesh", "accessibility", "control-env", "profiling", "video", "lobby", "webrtc", "mods-wasm", "mesh-simplify"]
+features = ["physics", "physics3d", "physics-determinism", "steam", "3d", "navmesh", "accessibility", "control-env", "profiling", "video", "lobby", "webrtc", "mods-wasm", "mesh-simplify", "embed"]
 targets = ["x86_64-unknown-linux-gnu"]
 rustdoc-args = ["--cfg", "docsrs"]
 
@@ -150,6 +150,10 @@ subtle = { version = "2.6.1", default-features = false }
 ponko_ecs = { path = "crates/ponko_ecs", version = "0.2.0", features = ["serde", "derive"] }
 # `#[derive(Replicate)]` (exported as `ponko::net::Replicate`).
 ponko_macros = { path = "crates/ponko_macros", version = "0.2.0" }
+# The list of components that reflect themselves (`src/reflect/derived.rs`),
+# made at link time: small, no dependencies of its own, and works on every
+# platform the engine ships for, browsers and static C libraries included.
+inventory = "0.3.27"
 half = { version = "2.7.1", optional = true }
 # The CPU's FFT for the water kit's waves from a spectrum (feature `3d`):
 # the most used Rust FFT, with NEON and SSE/AVX paths picked at run time;
@@ -522,6 +526,10 @@ inspector = ["window", "dep:egui", "dep:egui-wgpu", "dep:egui-winit"]
 # edit-mode code is in the build. The in-game inspector is the `inspector`
 # feature.
 editor = ["inspector", "dep:rfd"]
+# A game drawn inside another program's window (`ponko::embed`): the host
+# opens the GPU device, the game draws into a texture the host shows. For
+# editors and tools. Does nothing on the web.
+embed = ["window"]
 # Screen-reader support for the retained UI (`ctx.ui`): roles, names, values
 # and focus are given to the system's accessibility API, and its requests
 # (press, focus, set value) reach the UI. macOS (VoiceOver), Windows (UI

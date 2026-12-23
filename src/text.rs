@@ -26,6 +26,7 @@ use glam::Vec2;
 
 use crate::color::Color;
 
+mod atlas;
 #[cfg(feature = "text-shaping")]
 mod shape;
 #[cfg(all(feature = "system-fonts", not(target_arch = "wasm32")))]
@@ -221,11 +222,6 @@ pub enum TextAlign {
     End,
 }
 
-/// Atlas side length in pixels.
-const ATLAS: u32 = 1024;
-/// Pixels of empty space around each glyph, so linear filtering doesn't
-/// bleed neighbors in.
-const PAD: u32 = 1;
 /// How far right a slanted glyph leans for each unit above the baseline
 /// (and left below it) unless the game sets another slant
 /// ([`Text::set_italic_slant`]): the tangent of 12 degrees. Text with no
@@ -241,8 +237,10 @@ const SLANT_SAMPLES: u32 = 4;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Glyph {
-    /// Where in the atlas, in pixels (`None` for glyphs with no pixels, like space).
+    /// Where on its atlas page, in pixels (`None` for glyphs with no pixels, like space).
     pub at: Option<[u32; 2]>,
+    /// Which page of the atlas it is on.
+    pub page: u16,
     /// Bitmap size in physical pixels.
     pub size: [u32; 2],
     /// Bitmap offset from the pen position: x right, y up from the baseline.
@@ -266,6 +264,13 @@ pub(crate) const SDF_PX: f32 = 64.0;
 #[cfg_attr(not(feature = "3d"), allow(dead_code))]
 pub(crate) const SDF_SPREAD: u32 = 8;
 
+/// The longest side the signed-distance atlas grows to, in pixels: 64 MiB on
+/// the GPU, about 2,600 Chinese characters.
+const SDF_MAX_SIDE: u32 = 4096;
+/// Frames the signed-distance atlas stays full at its largest before it
+/// starts over, so letters left out don't mean making the others each frame.
+const SDF_FULL_FRAMES: u32 = 120;
+
 /// Signed-distance glyphs, made once per font and character at
 /// [`SDF_PX`] and drawn at any size: the alpha channel is the distance to
 /// the glyph's edge, 0.5 on it, more inside.
@@ -273,13 +278,18 @@ pub(crate) const SDF_SPREAD: u32 = 8;
 #[derive(Default)]
 pub(crate) struct SdfAtlas {
     glyphs: HashMap<(u32, char), Glyph>,
-    cursor: [u32; 2],
-    row: u32,
-    /// The atlas is full: start over next frame.
+    shelves: atlas::Shelves,
+    /// A glyph found no room: nothing is made until it starts over.
     full: bool,
+    /// Frames it has been full at its largest.
+    full_for: u32,
+    warned: bool,
     /// Glyphs made but not yet on the GPU: atlas position, size, RGBA.
     pub uploads: Vec<([u32; 2], [u32; 2], Vec<u8>)>,
 }
+
+/// A glyph for the GPU: its atlas page, its position on it, its size, RGBA.
+pub(crate) type GlyphUpload = (usize, [u32; 2], [u32; 2], Vec<u8>);
 
 pub(crate) struct Text {
     /// Fonts by slot; a freed font's slot goes to the next one loaded,
@@ -289,13 +299,10 @@ pub(crate) struct Text {
     /// Which fonts are live (the built-in one always is).
     live: crate::handle::SlotLiveSet,
     glyphs: HashMap<(u32, char, u32), Glyph>,
-    /// Shelf packer: next free spot and the current row's height.
-    cursor: [u32; 2],
-    row: u32,
-    /// The atlas is full: start over next frame.
-    full: bool,
-    /// Glyphs rasterized but not yet on the GPU: atlas position, size, RGBA.
-    pub uploads: Vec<([u32; 2], [u32; 2], Vec<u8>)>,
+    /// Where they go.
+    pages: atlas::Pages,
+    /// Glyphs rasterized but not yet on the GPU.
+    pub uploads: Vec<GlyphUpload>,
     /// Reused per draw call.
     placed: Vec<Placed>,
     /// Each line's width in the last layout, in its pixels.
@@ -381,6 +388,14 @@ fn check_font_name(bytes: &[u8], index: u32) -> Result<(), &'static str> {
     }
 }
 
+impl SdfAtlas {
+    /// The atlas's side in pixels.
+    #[cfg_attr(not(feature = "3d"), allow(dead_code))]
+    pub fn side(&self) -> u32 {
+        self.shelves.side
+    }
+}
+
 impl Text {
     pub fn new() -> Self {
         Self {
@@ -396,9 +411,7 @@ impl Text {
                 live
             },
             glyphs: HashMap::new(),
-            cursor: [PAD, PAD],
-            row: 0,
-            full: false,
+            pages: atlas::Pages::default(),
             uploads: Vec::new(),
             placed: Vec::new(),
             line_widths: Vec::new(),
@@ -446,7 +459,32 @@ impl Text {
         self.revision
     }
 
-    pub const ATLAS_SIZE: u32 = ATLAS;
+    /// The side of a glyph atlas page (and of the signed-distance atlas to
+    /// begin with), in pixels.
+    pub const ATLAS_SIZE: u32 = atlas::PAGE;
+
+    /// As if the glyph atlas had been in use for a while, for tests.
+    #[cfg(test)]
+    pub fn settle_atlas(&mut self) {
+        self.pages.settle();
+    }
+
+    /// How many pages the glyph atlas has.
+    pub fn atlas_pages(&self) -> usize {
+        self.pages.len()
+    }
+
+    /// The side of page `page` of the glyph atlas, in pixels: more than
+    /// [`ATLAS_SIZE`](Self::ATLAS_SIZE) for one that holds a huge glyph.
+    pub fn page_side(&self, page: usize) -> u32 {
+        self.pages.side(page)
+    }
+
+    /// Lets the atlas have pages as large as the GPU's largest texture, for
+    /// glyphs that need them.
+    pub fn set_max_page_side(&mut self, side: u32) {
+        self.pages.max_side = side;
+    }
 
     /// Whether `font` is the built-in one or a loaded one not freed.
     pub fn has_font(&self, font: Font) -> bool {
@@ -622,27 +660,64 @@ impl Text {
     }
 
     /// Call once per frame before drawing: forgets every glyph if the atlas
-    /// filled up last frame, so it fills again with what's in use now.
+    /// filled up with ones no longer shown (`atlas::Pages::begin_frame`), so
+    /// it fills again with what's in use now.
     pub fn begin_frame(&mut self) -> bool {
         if self.sdf.full {
-            self.sdf.full = false;
-            self.sdf.glyphs.clear();
-            #[cfg(feature = "text-shaping")]
-            self.shaper.sdf_glyphs.clear();
-            self.sdf.cursor = [PAD, PAD];
-            self.sdf.row = 0;
+            self.sdf.full_for += 1;
+            if self.sdf.full_for > SDF_FULL_FRAMES {
+                self.sdf_start_over();
+            }
         }
-        if !self.full {
+        if !self.pages.begin_frame() {
             return false;
         }
-        self.full = false;
         self.glyphs.clear();
         #[cfg(feature = "text-shaping")]
         self.shaper.glyphs.clear();
-        self.cursor = [PAD, PAD];
-        self.row = 0;
         self.atlas_resets += 1;
         true
+    }
+
+    /// Forgets every signed-distance glyph.
+    fn sdf_start_over(&mut self) {
+        self.sdf.glyphs.clear();
+        #[cfg(feature = "text-shaping")]
+        self.shaper.sdf_glyphs.clear();
+        self.sdf.shelves = atlas::Shelves::new(self.sdf.shelves.side);
+        self.sdf.uploads.clear();
+        (self.sdf.full, self.sdf.full_for) = (false, 0);
+    }
+
+    /// Lays out this frame's signed-distance text with `lay_out`, again if
+    /// the atlas fills up: first with only the glyphs this frame shows, then
+    /// in an atlas twice as wide, up to `max_side` and [`SDF_MAX_SIDE`]. At
+    /// that size the glyphs that don't fit are left out.
+    #[cfg_attr(not(feature = "3d"), allow(dead_code))]
+    pub fn fit_sdf(&mut self, max_side: u32, mut lay_out: impl FnMut(&mut Self)) {
+        // Full already: at its largest, with letters left out.
+        let mut fresh = self.sdf.full;
+        lay_out(self);
+        while self.sdf.full && self.sdf.full_for == 0 {
+            if fresh {
+                let side = self.sdf.shelves.side * 2;
+                if side > max_side.min(SDF_MAX_SIDE) {
+                    self.sdf.full_for = 1;
+                    if !std::mem::replace(&mut self.sdf.warned, true) {
+                        eprintln!(
+                            "ponko: the 3D text on screen has more different letters than its {0} x {0} glyph \
+                             atlas holds, so some are not drawn",
+                            side / 2
+                        );
+                    }
+                    return;
+                }
+                self.sdf.shelves.side = side;
+            }
+            fresh = true;
+            self.sdf_start_over();
+            lay_out(self);
+        }
     }
 
     /// How many times [`begin_frame`](Self::begin_frame) emptied the glyph
@@ -976,6 +1051,9 @@ impl Text {
     }
 
     fn rasterize(&mut self, font: Font, c: char, px: f32, key_px: u32) -> Option<Glyph> {
+        if self.pages.is_full() {
+            return None;
+        }
         let (m, coverage) = if key_px & SLANTED == 0 {
             self.font(font).rasterize(c, px)
         } else {
@@ -988,30 +1066,21 @@ impl Text {
     }
 
     /// Packs a rasterized glyph into the atlas and queues its upload;
-    /// `None` if the atlas is full.
+    /// `None` if the atlas is full. A glyph larger than the GPU's largest
+    /// texture is kept, with no pixels.
     fn pack(&mut self, m: &fontdue::Metrics, coverage: &[u8]) -> Option<Glyph> {
         let size = [m.width as u32, m.height as u32];
         let offset = [m.xmin as f32, m.ymin as f32];
-        let at = if size[0] == 0 || size[1] == 0 {
-            None
+        let (page, at) = if size[0] == 0 || size[1] == 0 || !self.pages.can_hold(size) {
+            (0, None)
         } else {
-            if self.cursor[0] + size[0] + PAD > ATLAS {
-                self.cursor = [PAD, self.cursor[1] + self.row + PAD];
-                self.row = 0;
-            }
-            if self.cursor[1] + size[1] + PAD > ATLAS {
-                self.full = true;
-                return None;
-            }
-            let at = self.cursor;
-            self.cursor[0] += size[0] + PAD;
-            self.row = self.row.max(size[1]);
+            let (page, at) = self.pages.place(size)?;
             // White pixels, coverage as alpha: the sprite's color tints it.
             let rgba = coverage.iter().flat_map(|&a| [255, 255, 255, a]).collect();
-            self.uploads.push((at, size, rgba));
-            Some(at)
+            self.uploads.push((page, at, size, rgba));
+            (page as u16, Some(at))
         };
-        Some(Glyph { at, size, offset })
+        Some(Glyph { at, page, size, offset })
     }
 }
 
@@ -1081,6 +1150,9 @@ impl Text {
     /// Makes `c`'s signed-distance glyph and packs it into the SDF atlas.
     #[cfg_attr(not(feature = "3d"), allow(dead_code))]
     fn make_sdf(&mut self, font: Font, c: char) -> Option<Glyph> {
+        if self.sdf.full {
+            return None;
+        }
         let (m, coverage) = self.font(font).rasterize(c, SDF_PX);
         let glyph = self.pack_sdf(&m, &coverage)?;
         self.sdf.glyphs.insert((font.0, c), glyph);
@@ -1103,26 +1175,21 @@ impl Text {
             None
         } else {
             let atlas = &mut self.sdf;
-            if atlas.cursor == [0, 0] {
-                atlas.cursor = [PAD, PAD];
-            }
-            if atlas.cursor[0] + size[0] + PAD > ATLAS {
-                atlas.cursor = [PAD, atlas.cursor[1] + atlas.row + PAD];
-                atlas.row = 0;
-            }
-            if atlas.cursor[1] + size[1] + PAD > ATLAS {
+            let Some(at) = atlas.shelves.place(size) else {
                 atlas.full = true;
                 return None;
-            }
-            let at = atlas.cursor;
-            atlas.cursor[0] += size[0] + PAD;
-            atlas.row = atlas.row.max(size[1]);
+            };
             let distance = signed_distance(coverage, w, h, spread);
             let rgba = distance.iter().flat_map(|&a| [255, 255, 255, a]).collect();
             atlas.uploads.push((at, size, rgba));
             Some(at)
         };
-        Some(Glyph { at, size, offset })
+        Some(Glyph {
+            at,
+            page: 0,
+            size,
+            offset,
+        })
     }
 }
 
@@ -1338,7 +1405,7 @@ mod tests {
         t.layout("abca", Font::DEFAULT, 32.0, true);
         assert_eq!(t.uploads.len(), 3, "a, b, c once each");
         assert_eq!(t.placed().len(), 4);
-        let spots: Vec<_> = t.uploads.iter().map(|(at, size, _)| (*at, *size)).collect();
+        let spots: Vec<_> = t.uploads.iter().map(|(_, at, size, _)| (*at, *size)).collect();
         for (i, (a, sa)) in spots.iter().enumerate() {
             for (b, sb) in &spots[i + 1..] {
                 let apart =
@@ -1351,19 +1418,59 @@ mod tests {
         assert!(t.uploads.is_empty(), "cached");
     }
 
+    /// 600 different characters.
+    fn six_hundred() -> String {
+        ('\u{4e00}'..).take(600).collect()
+    }
+
     #[test]
-    fn a_full_atlas_starts_over_next_frame() {
+    fn a_screen_of_600_large_glyphs_has_all_of_them_and_draws_them_once() {
         let mut t = Text::new();
-        // Huge glyphs fill the atlas quickly.
-        let many: String = ('A'..='Z').chain('a'..='z').collect();
-        t.layout(&many, Font::DEFAULT, 400.0, true);
-        assert!(t.full);
-        assert_eq!(t.atlas_resets(), 0);
+        let text = six_hundred();
+        for frame in 0..6 {
+            t.begin_frame();
+            t.layout(&text, Font::DEFAULT, 64.0, true);
+            assert!(t.placed().len() == 600 && t.placed().iter().all(|p| p.glyph.at.is_some()));
+            let made = std::mem::take(&mut t.uploads).len();
+            assert_eq!(made, if frame == 0 { 600 } else { 0 }, "frame {frame}");
+        }
+        // Opened on a long-lived atlas, it is drawn once more to drop what
+        // is no longer shown, then never again.
+        t.pages.settle();
+        t.layout(&text, Font::DEFAULT, 63.0, true);
+        t.uploads.clear();
         assert!(t.begin_frame());
-        assert!(!t.full && t.glyphs.is_empty());
-        assert_eq!(t.atlas_resets(), 1, "what was drawn before must be drawn again");
-        assert!(!t.begin_frame());
-        assert_eq!(t.atlas_resets(), 1);
+        assert_eq!((t.atlas_resets(), t.glyphs.len()), (1, 0));
+        t.layout(&text, Font::DEFAULT, 63.0, true);
+        assert_eq!(std::mem::take(&mut t.uploads).len(), 600);
+        for _ in 0..200 {
+            assert!(!t.begin_frame());
+            t.layout(&text, Font::DEFAULT, 63.0, true);
+        }
+        assert!(t.uploads.is_empty());
+    }
+
+    #[test]
+    fn the_distance_atlas_grows_to_a_frames_glyphs_and_makes_them_once() {
+        let mut t = Text::new();
+        let text = six_hundred();
+        let mut complete = false;
+        let mut frame = |t: &mut Text, max| {
+            t.begin_frame();
+            t.fit_sdf(max, |t| {
+                t.layout_sdf(&text, Font::DEFAULT);
+                complete = t.placed().len() == 600;
+            });
+            (complete, std::mem::take(&mut t.sdf.uploads).len())
+        };
+        assert_eq!(frame(&mut t, 8192), (true, 600));
+        assert!(t.sdf.side() > Text::ATLAS_SIZE);
+        assert_eq!(frame(&mut t, 8192), (true, 0), "a steady screen makes nothing");
+        // A GPU with smaller textures leaves letters out, and doesn't make
+        // the others again each frame.
+        let mut t = Text::new();
+        assert!(!frame(&mut t, 1024).0);
+        assert_eq!(frame(&mut t, 1024), (false, 0));
     }
 
     #[test]
@@ -1409,7 +1516,7 @@ mod tests {
         let mut t = Text::new();
         let w = t.layout("a a", Font::DEFAULT, 20.0, true).x;
         assert!(w > t.layout("aa", Font::DEFAULT, 20.0, true).x);
-        assert!(t.uploads.iter().all(|(_, size, _)| size[0] > 0));
+        assert!(t.uploads.iter().all(|(_, _, size, _)| size[0] > 0));
     }
 
     /// A bar 2 pixels wide from 12 pixels above the baseline to 4 below,

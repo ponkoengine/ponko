@@ -176,6 +176,16 @@ In C++, `Sprite` values are `ponko::sprite` (`sprite_of(texture, tint, z)`).
 They can be spawned, read and set, but not used as query columns, because
 the engine stores sprites in a Rust layout. `d2::Transform` can.
 
+### Built-in shapes
+
+Before you have art, load a shape the engine makes itself, by name like
+any file: `shape:square`, `shape:circle` and `shape:triangle`
+(`ponko::assets::BUILT_IN_TEXTURES`), white and 128 pixels a side, for the
+sprite's color and scale to change. With the `3d` feature,
+`ctx.gfx.load_mesh` reads `shape:cube`, `shape:sphere`, `shape:plane`,
+`shape:cylinder`, `shape:cone` and `shape:capsule` the same way. Saved
+scenes name them, so they load again without a file.
+
 ## Sprites and animations from Aseprite
 
 Ponko reads Aseprite's **JSON Array** sprite sheet export plus its PNG.

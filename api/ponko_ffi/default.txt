@@ -3,6 +3,8 @@ pub mod ponko_ffi
 pub ponko_ffi::PonkoActionSource::PONKO_ACTION_DRAG = 9
 pub ponko_ffi::PonkoActionSource::PONKO_ACTION_GAMEPAD_AXIS = 4
 pub ponko_ffi::PonkoActionSource::PONKO_ACTION_GAMEPAD_BUTTON = 2
+pub ponko_ffi::PonkoActionSource::PONKO_ACTION_GAMEPAD_BUTTONS = 10
+pub ponko_ffi::PonkoActionSource::PONKO_ACTION_GAMEPAD_BUTTONS2 = 11
 pub ponko_ffi::PonkoActionSource::PONKO_ACTION_GAMEPAD_STICK = 6
 pub ponko_ffi::PonkoActionSource::PONKO_ACTION_GESTURE = 7
 pub ponko_ffi::PonkoActionSource::PONKO_ACTION_GESTURE_AXIS = 8

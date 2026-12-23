@@ -298,7 +298,7 @@ enumeration is available in Rust.
 Pass `at_ldtk_position()` to add the selected level's offset when spawning
 it. To spawn more than one level in the same world, give them the same world
 origin and select each by iid. External `.ldtkl` files load on demand.
-Register your component with reflection and match LDtk field identifiers to
+Derive serde's traits for your component and match LDtk field identifiers to
 its JSON keys. A mapping applies the fields to both prefab and plain
 entities of that class. The synthetic `iid` and `tags` entries stay on
 `LevelObject` along with the original data.
@@ -307,14 +307,12 @@ entities of that class. The synthetic `iid` and `tags` entries stay on
 <div>
 
 ```rust
-# use ponko::reflect::WorldReflect;
 # use ponko::tilemap::LevelOptions;
 #[derive(Component, serde::Serialize, serde::Deserialize)]
 struct PickupStats {
     value: u32,
 }
 # fn places(ctx: &mut Ctx) -> Result<(), Error> {
-ctx.world.reflect::<PickupStats>();
 let options = LevelOptions::default()
     .level("Cavern")
     .at_ldtk_position()

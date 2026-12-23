@@ -37,12 +37,20 @@ pub fn game() -> Game {
         .setup(setup)
 }
 
+/// What the player can do, and the keys and controller buttons that do it.
+fn bindings() -> ActionMap {
+    let mut map = ActionMap::default();
+    map.button("pause", (Key::Space, GamepadButton::Start));
+    map.button("quit", Key::Escape);
+    map
+}
+
 fn setup(ctx: &mut Ctx) {
     ctx.assets
         .load_resource::<Settings>(&mut ctx.world, "settings.json");
-    // Reflected types are what agents can read and change through ponko-mcp.
-    ctx.world.reflect::<Spin>();
-    ctx.world.reflect::<Transform>();
+    ctx.input.set_actions(bindings());
+    // What agents can read and change through ponko-mcp: components that
+    // derive serde by themselves, resources when they are reflected here.
     ctx.world.reflect_resource::<Settings>();
 
     ctx.scene3d.camera.position = vec3(3.0, 2.5, 4.0);
@@ -72,17 +80,17 @@ pub fn spin(ctx: &mut Ctx) {
         .for_each(|(t, _)| t.rotation = turn * t.rotation);
 }
 
-/// Frame system: Space pauses the simulation, Escape quits, but
+/// Frame system: Space (or Start) pauses the simulation, Escape quits, but
 /// not in a browser, where it leaves fullscreen.
 fn controls(ctx: &mut Ctx) {
-    if ctx.input.key_pressed(Key::Space) {
+    if ctx.input.action_pressed("pause") {
         if ctx.time.is_paused() {
             ctx.time.resume();
         } else {
             ctx.time.pause();
         }
     }
-    if cfg!(not(target_arch = "wasm32")) && ctx.input.key_pressed(Key::Escape) {
+    if cfg!(not(target_arch = "wasm32")) && ctx.input.action_pressed("quit") {
         ctx.quit();
     }
 }

@@ -2639,6 +2639,23 @@ impl Graphics {
         }
     }
 
+    /// The sphere `mesh`'s geometry fits in, in the mesh's own space: its
+    /// center and radius. `None` for a freed mesh or one never made. For
+    /// framing a model with a camera, or picking one with a ray.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    ///     let ball = ctx.gfx.load_mesh("shape:sphere");
+    ///     let (center, radius) = ctx.gfx.mesh_bounds(ball).unwrap();
+    ///     assert!(center.length() < 1e-3 && (radius - 0.5).abs() < 1e-3);
+    /// });
+    /// ```
+    #[must_use]
+    pub fn mesh_bounds(&self, mesh: Mesh) -> Option<(Vec3, f32)> {
+        self.assets3d.live_bounds(mesh.id)
+    }
+
     /// What each mesh cost to draw in the last frame: the models and
     /// triangles the camera drew with it, and the same for the shadow maps,
     /// most triangles first. For finding what makes a frame slow; it

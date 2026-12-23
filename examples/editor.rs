@@ -67,7 +67,6 @@ fn main() {
         .sim_system(walk)
         .setup(|ctx| {
             ctx.gfx.clear(Color::hex(0x24323F));
-            ctx.world.reflect::<Walker>();
             if ctx.load_scene(LEVEL).is_ok() {
                 println!("loaded assets/{LEVEL}");
                 return;

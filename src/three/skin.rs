@@ -384,6 +384,10 @@ pub struct SkinOf(pub Entity);
 /// [`Skeleton`], moved by `offset` in the joint's space: a gun in a hand, a
 /// hat on a head. The engine sets it just before drawing, so systems see
 /// last frame's place; [`Skeleton::joint_matrix`] gives this frame's.
+/// Attachments can hang from attached models (a lance in the hand of a rider
+/// on a horse): each is placed after what it hangs from, in the same frame.
+/// Entities attached to each other in a loop stay where they are, with a
+/// warning.
 ///
 /// ```no_run
 /// # use ponko::prelude::*;
@@ -471,15 +475,40 @@ impl MeshSkin {
             bounds: centers.into_iter().zip(radii).collect(),
         }
     }
+}
 
-    /// Per slot: the joint of `skeleton` it follows (by index when the
-    /// skeleton has the joints the mesh was made with, else by name).
-    fn joint_in(&self, skeleton: &Skeleton, slot: usize) -> Option<usize> {
-        let own = usize::from(self.slots[slot]);
-        if skeleton.shares_joints(&self.joints) {
-            return Some(own);
-        }
-        skeleton.find(&self.joints[own].name)
+/// Where the joints of one list are in another, by name, for the meshes that
+/// were made with another skeleton than the one they hang on. Found once for
+/// each pair and kept while both lists are in use.
+#[derive(Default)]
+struct JointLinks(std::collections::HashMap<(usize, usize), JointLink>);
+
+/// A pair of joint lists. The weak references keep the addresses it is found by
+/// from being given to other lists.
+struct JointLink {
+    lists: [std::sync::Weak<[SkeletonJoint]>; 2],
+    /// Per joint of the first list: its index in the second.
+    joints: Vec<Option<usize>>,
+}
+
+impl JointLinks {
+    /// Per joint of `from`: the joint of `to` with its name.
+    fn between(&mut self, from: &Arc<[SkeletonJoint]>, to: &Arc<[SkeletonJoint]>) -> &[Option<usize>] {
+        let address = |joints: &Arc<[SkeletonJoint]>| Arc::as_ptr(joints).cast::<()>() as usize;
+        let link = self.0.entry((address(from), address(to))).or_insert_with(|| JointLink {
+            lists: [Arc::downgrade(from), Arc::downgrade(to)],
+            joints: from
+                .iter()
+                .map(|j| to.iter().position(|other| other.name == j.name))
+                .collect(),
+        });
+        &link.joints
+    }
+
+    /// Forgets the pairs with a list that nothing uses any more.
+    fn forget_unused(&mut self) {
+        self.0
+            .retain(|_, link| link.lists.iter().all(|list| list.strong_count() > 0));
     }
 }
 
@@ -661,8 +690,12 @@ pub(crate) struct SkinFrame {
     pub previous_weights: Vec<f32>,
     /// The last frame's poses, by draw key (see [`PoseKey`]).
     history: PoseHistory,
-    attached: Vec<(Entity, AttachToJoint)>,
-    moved: Vec<(Entity, Transform3D)>,
+    /// What hangs from joints, and how many attachments up its skeleton's own
+    /// place is settled.
+    attached: Vec<(usize, Entity, AttachToJoint)>,
+    /// Whether attachments that hang from each other were reported.
+    warned_loop: bool,
+    links: JointLinks,
     shared: Vec<(Model, Entity, Entity)>,
 }
 
@@ -675,59 +708,20 @@ impl SkinFrame {
         self.weights.clear();
         self.part_materials.clear();
         self.lod_groups.clear();
+        self.links.forget_unused();
         {
             crate::profile_scope!("render/collect/skins/pose");
             world.query::<&mut Skeleton>().par_for_each(Skeleton::update);
         }
 
-        // Attachments, in two steps: the query can't look at other entities.
-        self.attached.clear();
-        world
-            .query::<(Entity, &AttachToJoint)>()
-            .for_each(|(e, a)| self.attached.push((e, *a)));
-        self.moved.clear();
-        for &(e, a) in &self.attached {
-            let (Some(s), Some(t)) = (world.get::<Skeleton>(a.skeleton), world.get::<Transform3D>(a.skeleton)) else {
-                continue;
-            };
-            let Some(joint) = s.matrices().get(a.joint) else {
-                continue;
-            };
-            if *joint == Mat4::ZERO {
-                // A hidden joint: what hangs from it has no size (and a
-                // light no light) until it shows again.
-                if let Some(&mine) = world.get::<Transform3D>(e) {
-                    self.moved.push((
-                        e,
-                        Transform3D {
-                            scale: Vec3::ZERO,
-                            ..mine
-                        },
-                    ));
-                }
-                continue;
-            }
-            let (scale, rotation, position) = (t.matrix() * *joint * a.offset.matrix()).to_scale_rotation_translation();
-            self.moved.push((
-                e,
-                Transform3D {
-                    rotation,
-                    position,
-                    scale,
-                },
-            ));
-        }
-        for &(e, t) in &self.moved {
-            if let Some(mine) = world.get_mut::<Transform3D>(e) {
-                *mine = t;
-            }
-        }
+        self.attach(world);
 
         let out = &mut Out {
             draws: &mut self.draws,
             matrices: &mut self.matrices,
             weights: &mut self.weights,
             part_materials: &mut self.part_materials,
+            links: &mut self.links,
         };
         world
             .query::<(
@@ -866,6 +860,66 @@ impl SkinFrame {
         self.remember();
     }
 
+    /// Moves what is attached to joints: first what hangs from a skeleton that
+    /// is attached to nothing, then what hangs from those, and so on, so a
+    /// whole chain is in this frame's place.
+    fn attach(&mut self, world: &mut World) {
+        self.attached.clear();
+        world
+            .query::<(Entity, &AttachToJoint)>()
+            .for_each(|(e, a)| self.attached.push((0, e, *a)));
+        let count = self.attached.len();
+        let mut looped = None;
+        self.attached.retain_mut(|(depth, e, a)| {
+            let mut up = a.skeleton;
+            while let Some(next) = world.get::<AttachToJoint>(up) {
+                *depth += 1;
+                if *depth > count {
+                    looped = Some(*e);
+                    return false;
+                }
+                up = next.skeleton;
+            }
+            true
+        });
+        if let Some(e) = looped
+            && !std::mem::replace(&mut self.warned_loop, true)
+        {
+            eprintln!(
+                "ponko: entity {e:?} is attached to a joint of something that is attached to it in turn \
+                 (AttachToJoint): what hangs in such a loop stays where it is"
+            );
+        }
+        if self.attached.iter().any(|(depth, ..)| *depth > 0) {
+            self.attached.sort_unstable_by_key(|(depth, ..)| *depth);
+        }
+        for (_, e, a) in &self.attached {
+            let (Some(s), Some(t)) = (world.get::<Skeleton>(a.skeleton), world.get::<Transform3D>(a.skeleton)) else {
+                continue;
+            };
+            let Some(joint) = s.matrices().get(a.joint) else {
+                continue;
+            };
+            // On a hidden joint, or a model hidden so itself: no size (and a
+            // light no light) until it shows again.
+            let hidden = *joint == Mat4::ZERO || t.scale == Vec3::ZERO;
+            let at = t.matrix() * *joint * a.offset.matrix();
+            let Some(mine) = world.get_mut::<Transform3D>(*e) else {
+                continue;
+            };
+            if hidden {
+                mine.scale = Vec3::ZERO;
+            } else {
+                let (scale, rotation, position) = at.to_scale_rotation_translation();
+                *mine = Transform3D {
+                    rotation,
+                    position,
+                    scale,
+                };
+            }
+        }
+    }
+
     /// Matches this frame's draws with the last frame's poses (with
     /// `motion` on), and keeps this frame's for the next.
     fn remember(&mut self) {
@@ -978,6 +1032,7 @@ struct Out<'a> {
     matrices: &'a mut Vec<Mat4>,
     weights: &'a mut Vec<f32>,
     part_materials: &'a mut Vec<(u32, u32)>,
+    links: &'a mut JointLinks,
 }
 
 /// Adds model `m`, posed by `s` if its mesh is skinned, shaped by `w` if
@@ -1021,8 +1076,12 @@ fn add(
             let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
             let mut spheres = 0;
             let joints = s.matrices();
+            // By index on the skeleton it was made with, else by name.
+            let links = (!s.shares_joints(&skin.joints)).then(|| out.links.between(&skin.joints, s.shared_joints()));
             for slot in 0..skin.slots.len() {
-                let skin_matrix = match skin.joint_in(s, slot).and_then(|j| joints.get(j)) {
+                let own = usize::from(skin.slots[slot]);
+                let joint = links.map_or(Some(own), |links| links[own]);
+                let skin_matrix = match joint.and_then(|j| joints.get(j)) {
                     Some(joint) => *joint * skin.inverse_binds[slot],
                     None => Mat4::IDENTITY, // no such joint: as modelled
                 };
@@ -1166,6 +1225,65 @@ mod tests {
         frame.motion = true;
         assert!(!posed(&mut frame, 8, 1, &[c, c, c], &[0.75]).posed_motion);
         assert_eq!(frame.previous, [c, c, c]);
+    }
+
+    #[test]
+    fn a_chain_of_attachments_moves_in_one_frame_whatever_the_spawn_order() {
+        let assets = Assets3D::default();
+        for backwards in [false, true] {
+            let mut world = World::new();
+            let mut frame = SkinFrame::default();
+            let spawn = |world: &mut World| world.spawn((Transform3D::default(), arm()));
+            let (horse, rider, lance) = if backwards {
+                let lance = spawn(&mut world);
+                let rider = spawn(&mut world);
+                (spawn(&mut world), rider, lance)
+            } else {
+                (spawn(&mut world), spawn(&mut world), spawn(&mut world))
+            };
+            // Inserted in either order too, so the query meets the lance first.
+            let mut links = [(rider, horse), (lance, rider)];
+            if backwards {
+                links.reverse();
+            }
+            for (e, on) in links {
+                world.insert(e, AttachToJoint::new(on, 1));
+            }
+            for x in [0.0, 5.0] {
+                world.get_mut::<Transform3D>(horse).unwrap().position.x = x;
+                frame.collect(&mut world, &assets);
+                assert_eq!(world.get::<Transform3D>(lance).unwrap().position, vec3(x, 2.0, 0.0));
+            }
+            // In a loop: no hang, and nothing moves.
+            world.insert(horse, AttachToJoint::new(lance, 1));
+            let before = *world.get::<Transform3D>(lance).unwrap();
+            frame.collect(&mut world, &assets);
+            frame.collect(&mut world, &assets);
+            assert_eq!(*world.get::<Transform3D>(lance).unwrap(), before);
+            assert!(frame.warned_loop);
+        }
+    }
+
+    #[test]
+    fn joints_of_another_skeleton_are_looked_up_once_and_forgotten_with_it() {
+        let body: Arc<[SkeletonJoint]> = arm().shared_joints().clone();
+        let coat: Arc<[SkeletonJoint]> = [SkeletonJoint::new("tip", None), SkeletonJoint::new("hood", 0)].into();
+        let mut links = JointLinks::default();
+        assert_eq!(links.between(&coat, &body), [Some(1), None]);
+        assert_eq!(links.between(&coat, &body).len(), 2);
+        assert_eq!(links.0.len(), 1);
+        links.forget_unused();
+        assert_eq!(links.0.len(), 1);
+        for _ in 0..100 {
+            let spawned: Arc<[SkeletonJoint]> = arm().shared_joints().clone();
+            links.between(&coat, &spawned);
+            drop(spawned);
+            links.forget_unused();
+        }
+        assert_eq!(links.0.len(), 1);
+        drop(coat);
+        links.forget_unused();
+        assert!(links.0.is_empty());
     }
 
     #[test]

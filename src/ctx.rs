@@ -218,6 +218,9 @@ pub struct Ctx {
     /// }
     /// ```
     pub events: Events,
+    /// Lists for the loops over [`touches`](Self::touches).
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    pub(crate) spare_touches: crate::collision::SpareTouches,
     /// Seed for `random()`.
     pub(crate) seed: u64,
     /// Index of the running system, so systems get different random streams.
@@ -418,7 +421,8 @@ impl Ctx {
         Box::new(Self::new(fixed_dt, window_size))
     }
 
-    /// A world with the engine's components reflected. Out of line: the
+    /// A world with the engine's components reflected, and the game's that
+    /// derive serde's traits. Out of line: the
     /// registrations' temporaries stay out of [`Ctx::new`]'s frame.
     #[inline(never)]
     fn engine_world() -> World {
@@ -477,6 +481,14 @@ impl Ctx {
         crate::reflect::reflect_particle_emitter3d(&mut world);
         crate::reflect::reflect_animation(&mut world);
         crate::reflect::reflect_skeleton2d(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::ai::Brain>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::ai::Blackboard>(&mut world);
+        #[cfg(feature = "3d")]
+        {
+            crate::reflect::WorldReflect::reflect::<crate::d3::ReflectionProbe>(&mut world);
+            crate::reflect::WorldReflect::reflect::<crate::d3::ReflectionRefresh>(&mut world);
+        }
+        crate::reflect::reflect_derived(&mut world);
         world
     }
 
@@ -521,6 +533,8 @@ impl Ctx {
             physics3d: crate::d3::Physics::default(),
             net: crate::net::Networking::default(),
             events: Events::default(),
+            #[cfg(any(feature = "physics", feature = "physics3d"))]
+            spare_touches: Default::default(),
             seed: crate::random::DEFAULT_SEED,
             system_index: 0,
             headless: false,
@@ -814,7 +828,7 @@ impl Ctx {
         self.gfx.asset_ledger.now = self.time.frame();
         self.audio.ledger.now = self.time.frame();
         self.audio.forget_started();
-        self.gfx.text.begin_frame();
+        self.gfx.begin_text_frame();
         self.ui.immediate.begin_frame();
         self.debug.begin_frame(self.time.elapsed());
         #[cfg(feature = "3d")]
@@ -1018,6 +1032,10 @@ impl Ctx {
     }
 
     pub(crate) fn set_in_setup(&mut self, in_setup: bool) {
+        if self.in_setup && !in_setup {
+            // Setup may still have renamed one (`reflect_as`).
+            crate::reflect::report_clashes(&self.world);
+        }
         self.in_setup = in_setup;
     }
 
@@ -1264,6 +1282,14 @@ impl Ctx {
         for (asset, file, name) in changed.drain(..) {
             let texture = match asset {
                 Asset::Texture(t) => t,
+                Asset::PackedTileset(texture, packing) => {
+                    let applied = assets::load_image_at(&file, &name).map(|image| {
+                        crate::tilemap::repack(&mut self.gfx, texture, packing, &image);
+                        self.assets.reloaded_textures.push(texture);
+                    });
+                    self.assets.report_reload(name, applied);
+                    continue;
+                }
                 Asset::Font(id) => {
                     let applied = assets::read(&file)
                         .map_err(|e| e.to_string())

@@ -118,49 +118,13 @@ pub const JUMP_SPEED: f32 = 330.0;
 
 /// Keys and a gamepad, bound to the same three actions.
 pub fn bindings() -> ActionMap {
-    let pad = GamepadSelector::Any; // whichever controller the player uses
     let mut map = ActionMap::default();
-    map.set(
+    map.axis(
         "walk",
-        Action::Axis(vec![
-            AxisBinding::Keys {
-                negative: Key::Left,
-                positive: Key::Right,
-            },
-            AxisBinding::Keys {
-                negative: Key::A,
-                positive: Key::D,
-            },
-            AxisBinding::Gamepad {
-                pad,
-                axis: GamepadAxis::LeftStickX,
-                deadzone: 0.2,
-            },
-        ]),
+        ([Key::Left, Key::Right], [Key::A, Key::D], GamepadAxis::LeftStickX),
     );
-    map.set(
-        "jump",
-        Action::Button(vec![
-            ButtonBinding::Key(Key::Space),
-            ButtonBinding::Key(Key::Up),
-            ButtonBinding::Key(Key::W),
-            ButtonBinding::Gamepad {
-                pad,
-                button: GamepadButton::South,
-            },
-        ]),
-    );
-    // Opens the title screen (step 4).
-    map.set(
-        "menu",
-        Action::Button(vec![
-            ButtonBinding::Key(Key::Escape),
-            ButtonBinding::Gamepad {
-                pad,
-                button: GamepadButton::Start,
-            },
-        ]),
-    );
+    map.button("jump", (Key::Space, Key::Up, Key::W, GamepadButton::South));
+    map.button("menu", (Key::Escape, GamepadButton::Start)); // the title screen (step 4)
     map
 }
 
@@ -265,15 +229,8 @@ fn make_sensors(ctx: &mut Ctx) {
 /// Sim system, after the physics step: what the crab touched.
 fn touch(ctx: &mut Ctx) {
     let crab = ctx.world.resource::<Stage>().crab;
-    let touched: Vec<Entity> = ctx
-        .events
-        .read::<CollisionStarted>()
-        .iter()
-        .filter(|c| c.sensor && (c.a == crab || c.b == crab))
-        .map(|c| if c.a == crab { c.b } else { c.a })
-        .collect();
     let sounds = *ctx.world.resource::<Sounds>();
-    for thing in touched {
+    for thing in ctx.touched_by::<LevelObject>(crab) {
         let class = ctx.world.get::<LevelObject>(thing).map(|o| o.class.clone());
         match class.as_deref() {
             Some("Coin") => {

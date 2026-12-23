@@ -52,9 +52,7 @@ struct Move { ponko::action_id id; };
 
 static void bind_move(ponko::ctx& ctx) {
     ponko::action_map bindings;
-    bindings.set("move", ponko::action::axis2({
-        ponko::action_binding::keys2(PONKO_KEY_A, PONKO_KEY_D, PONKO_KEY_W, PONKO_KEY_S),
-        ponko::action_binding::keys2(PONKO_KEY_LEFT, PONKO_KEY_RIGHT, PONKO_KEY_UP, PONKO_KEY_DOWN)}));
+    bindings.move2d("move"); // WASD, arrow keys, left stick and d-pad
     ctx.set_actions(bindings);
     ctx.world().set_resource(Move{ctx.action_id("move")});
 }
@@ -86,9 +84,9 @@ static void wasd_moves_the_player() {
 // ANCHOR: gamepad
 static void bind_move_with_a_stick(ponko::ctx& ctx) {
     ponko::action_map bindings;
-    bindings.set("move", ponko::action::axis2({
-        ponko::action_binding::keys2(PONKO_KEY_A, PONKO_KEY_D, PONKO_KEY_W, PONKO_KEY_S),
-        ponko::action_binding::stick(ponko::any_gamepad, ponko::stick::left, 0.2f)})); // 20% dead zone
+    // Small wobbles around the centre of the stick read as zero.
+    bindings.axis2("move", {ponko::action_binding::keys2(PONKO_KEY_A, PONKO_KEY_D, PONKO_KEY_W, PONKO_KEY_S),
+                            ponko::stick::left});
     ctx.set_actions(bindings);
     ctx.world().set_resource(Move{ctx.action_id("move")});
 }

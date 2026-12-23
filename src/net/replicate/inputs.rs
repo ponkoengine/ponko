@@ -155,6 +155,7 @@ pub(crate) type Step<S, I> = Arc<dyn Fn(&mut S, &I) + Send + Sync>;
 /// Component on a client's own predicted entity: its prediction, and the
 /// authority epoch it was started under.
 #[derive(Component)]
+#[component(no_reflect)]
 pub(crate) struct PredictionState<S: Send + Sync + 'static, I: Send + Sync + 'static> {
     prediction: Prediction<S, I>,
     epoch: u16,

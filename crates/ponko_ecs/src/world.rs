@@ -727,6 +727,13 @@ impl World {
         self.entities.get(e).is_some()
     }
 
+    /// Engine side: tells later which entities were despawned from here on,
+    /// without borrowing the world, for iterators whose loop bodies change it.
+    #[doc(hidden)]
+    pub fn watch_despawns(&mut self) -> crate::DespawnWatch {
+        self.entities.watch_despawns()
+    }
+
     /// Number of live entities.
     ///
     /// ```
@@ -1823,6 +1830,9 @@ impl World {
             type_id: Some(TypeId::of::<T>()),
             tracked: false,
             clone: T::__snapshot_clone(),
+            // Also what keeps the type's entry in the engine's list of
+            // components when a C linker picks objects from a static library.
+            described: T::__described(),
         });
         self.by_type.insert(TypeId::of::<T>(), id);
         T::requires(&mut crate::required::Requires::new(self, id));
@@ -1854,6 +1864,7 @@ impl World {
             type_id: None,
             tracked: false,
             clone: None,
+            described: Default::default(),
         })
     }
 

@@ -111,6 +111,54 @@ fn loop_end_turns_around_before_the_end_of_the_sound() {
 }
 
 #[test]
+fn loop_points_that_make_no_loop_play_the_whole_sound() {
+    let (mut audio, out) = mixer();
+    // Empty at 0, empty, reversed, past the end, and an end past the end.
+    for (start, end) in [
+        (0.0, Some(0.0)),
+        (0.2, Some(0.2)),
+        (0.3, Some(0.1)),
+        (0.9, None),
+        (0.0, Some(9.0)),
+    ] {
+        let song = two_tones(&mut audio, 400.0, 0.3, 600.0, 0.3);
+        audio.set_loop(song, start, end);
+        let voice = audio.play_ex(song, LOOP);
+        for _ in 0..2 {
+            let first = run(&mut audio, &out, 0.25);
+            assert!(amplitude(&first, 400.0) > 0.35, "{start} {end:?}");
+            let second = run(&mut audio, &out, 0.35);
+            assert!(
+                amplitude(&second[..second.len() - 2400], 600.0) > 0.35,
+                "{start} {end:?}"
+            );
+        }
+        audio.stop(voice);
+        run(&mut audio, &out, 0.1);
+    }
+    // A sound without a sample has nothing to loop: it ends.
+    let empty = audio.create(RATE, &[]);
+    audio.play_ex(empty, LOOP);
+    run(&mut audio, &out, 0.1);
+}
+
+#[test]
+fn a_loop_past_the_end_of_a_reloaded_shorter_file_plays_all_of_it() {
+    let (mut audio, out) = mixer();
+    let song = two_tones(&mut audio, 400.0, 0.3, 600.0, 0.3);
+    audio.set_loop(song, 0.35, Some(0.5));
+    // Hot reload brings 0.2 s of another tone.
+    let shorter: Vec<i16> = (0..RATE / 5)
+        .map(|i| ((i as f32 * 900.0 * std::f32::consts::TAU / RATE as f32).sin() * 13_000.0) as i16)
+        .collect();
+    let file = super::stream_decoder::tests::wav(RATE, &shorter);
+    audio.backend.replace(song.id, file.to_vec()).unwrap();
+    audio.play_ex(song, LOOP);
+    let mix = run(&mut audio, &out, 1.0);
+    assert!(amplitude(&mix, 900.0) > 0.35, "it loops whole");
+}
+
+#[test]
 fn volume_fades_over_the_time_given_then_holds() {
     let (mut audio, out) = mixer();
     let tone = sine(&mut audio, 400.0, 0.5, 1.0);
@@ -352,6 +400,62 @@ fn a_song_change_crossfades_on_the_bar_line() {
         "the game side agrees: {}",
         audio.music_beat()
     );
+}
+
+/// A bus whose effects change is built again.
+fn rebuild(audio: &mut Audio, bus: AudioBus) {
+    let effects = [BusEffect::PitchShift(PitchShiftEffect::semitones(0.0))];
+    let on = audio.bus_effects(bus).is_empty();
+    audio.set_bus_effects(bus, if on { &effects } else { &[] });
+}
+
+#[test]
+fn a_song_fading_out_goes_on_fading_when_its_bus_is_rebuilt() {
+    let (mut audio, out) = mixer();
+    let (calm, bus) = song(&mut audio);
+    let fight = sine(&mut audio, 440.0, 0.3, 8.0);
+    audio.play_music(calm, 0.0, Quantize::Now);
+    run(&mut audio, &out, 0.3);
+    // In the frame the crossfade begins, and in its middle.
+    audio.play_music(Song::new(fight).tempo(120.0, 4), 0.6, Quantize::Now);
+    rebuild(&mut audio, bus);
+    let middle = run(&mut audio, &out, 0.3);
+    let (old, new) = (amplitude(&middle, 200.0), amplitude(&middle, 440.0));
+    assert!(old > 0.001 && old < 0.1, "fading out: {old}");
+    assert!(new > 0.001 && new < 0.1, "fading in: {new}");
+    rebuild(&mut audio, bus);
+    let end = run(&mut audio, &out, 0.5);
+    assert!(amplitude(&end, 200.0) < 0.001, "the old song ended");
+    assert!(amplitude(&end, 440.0) > 0.25, "the new one plays");
+    assert!(amplitude(&run(&mut audio, &out, 2.0), 200.0) < 0.001, "and stays away");
+}
+
+#[test]
+fn a_song_and_a_layer_waiting_for_the_bar_still_wait_when_the_bus_is_rebuilt() {
+    let (mut audio, out) = mixer();
+    let (calm, bus) = song(&mut audio);
+    let fight = sine(&mut audio, 440.0, 0.3, 8.0);
+    audio.play_music(calm, 0.0, Quantize::Now);
+    run(&mut audio, &out, 0.3);
+    // The next beat is at 0.5 s.
+    audio.set_music_layer(1, 1.0, 0.0, Quantize::Beat);
+    rebuild(&mut audio, bus);
+    assert!(
+        amplitude(&run(&mut audio, &out, 0.15), 700.0) < 0.01,
+        "not before the beat"
+    );
+    assert!(
+        amplitude(&run(&mut audio, &out, 0.2), 700.0) > 0.25,
+        "the layer came in"
+    );
+    audio.play_music(Song::new(fight).tempo(120.0, 4), 0.0, Quantize::Bar);
+    rebuild(&mut audio, bus);
+    let before = run(&mut audio, &out, 1.2);
+    assert!(amplitude(&before, 440.0) < 0.01, "not before the bar line at 2 s");
+    assert!(amplitude(&before, 200.0) > 0.25, "the old song plays until then");
+    let after = run(&mut audio, &out, 0.35);
+    assert!(amplitude(&after, 440.0) > 0.25);
+    assert!(amplitude(&after, 200.0) < 0.01);
 }
 
 #[test]

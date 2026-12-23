@@ -173,6 +173,8 @@ pub use bundle::{Bundle, Component};
 pub use change::{Added, Changed, ChunkQuery, Tick};
 pub use commands::Commands;
 pub use copy::WorldCopy;
+#[doc(hidden)]
+pub use entity::DespawnWatch;
 pub use entity::Entity;
 pub use hooks::{DynamicHook, Hook, HookWorld, ReplaceHook};
 #[cfg(feature = "parallel")]
@@ -195,6 +197,11 @@ pub use snapshot::{SnapshotError, WorldSnapshot};
 #[doc(hidden)]
 pub mod __snapshot {
     pub use crate::snapshot::{CloneFn, NotClone, Probe, ViaClone};
+}
+/// What `#[derive(Component)]` tells the engine. Not part of the API.
+#[doc(hidden)]
+pub mod __derive {
+    pub use crate::storage::{Described, Reflect};
 }
 pub use storage::{Archetype, ComponentId, ComponentInfo, DropFn};
 pub use view::{QueryRef, ViewGroup, ViewQuery, ViewState, WorldView};
