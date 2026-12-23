@@ -332,6 +332,8 @@ fn prefab_objects_are_above_the_layers_below_theirs() {
             .prefab("Coin", "coin.json")
             .at_z(3.0);
         ctx.spawn_level_with("map.tmx", Vec2::ZERO, options).unwrap();
+        // The shine to its place on the coin.
+        ctx.world.update_hierarchy();
     });
     assert_picture(&shown, &["GYGYGGGG"]);
 }

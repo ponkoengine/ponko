@@ -505,7 +505,8 @@ The tiles placed on an object layer are drawn like the layer: with its
 opacity, tint and parallax, and not at all if it is hidden. Their entities are
 there either way. Prefab objects are added to the layer's `z`, so what they
 draw is above the layers below; they are drawn on hidden layers too, and they
-stay in the world on a layer with parallax (a debug build says so once).
+stay in the world on a layer with parallax (which is printed
+once).
 
 ## Autotiling and colliders for maps built in code
 
