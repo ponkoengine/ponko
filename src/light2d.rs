@@ -40,16 +40,20 @@ pub struct PointLight2D {
     pub color: Color,
     /// Brightness multiplier. Default 1. The lit scene saturates at twice
     /// a pixel's own color, so lights can brighten as well as reveal.
+    #[field(range = 0.0..=4.0)]
     pub intensity: f32,
     /// Reach in world units: no light beyond it. Default 200.
+    #[field(range = 0.0..=1000.0, handle = "radius")]
     pub radius: f32,
     /// How fast the light fades toward `radius`: the light is
     /// `(1 - distance / radius) ^ falloff`. 1 fades evenly, 2 (the default)
     /// keeps a bright core.
+    #[field(range = 0.1..=4.0)]
     pub falloff: f32,
     /// How high above the scene the light hangs, in world units. Only
     /// normal-mapped sprites and tiles see it: low lights graze their
     /// bumps, high lights light them flat. Default 64.
+    #[field(range = 0.0..=500.0)]
     pub height: f32,
     /// Whether [`Occluder`](crate::d2::Occluder)s in reach cast shadows from this light.
     /// Default false.
@@ -90,18 +94,24 @@ pub struct SpotLight2D {
     /// sRGB color (alpha ignored). Default white.
     pub color: Color,
     /// Brightness multiplier. Default 1.
+    #[field(range = 0.0..=4.0)]
     pub intensity: f32,
     /// Reach in world units. Default 300.
+    #[field(range = 0.0..=1000.0, handle = "radius")]
     pub radius: f32,
     /// As [`PointLight::falloff`](crate::d2::PointLight::falloff). Default 2.
+    #[field(range = 0.1..=4.0)]
     pub falloff: f32,
     /// As [`PointLight::height`](crate::d2::PointLight::height). Default 64.
+    #[field(range = 0.0..=500.0)]
     pub height: f32,
     /// Half the cone's width, in radians (0 to π). Default π/6 (a 60°
     /// cone).
+    #[field(angle, range = 0.0..=std::f32::consts::PI)]
     pub angle: f32,
     /// How much of the cone's edge fades out instead of ending sharply,
     /// 0 (hard) to 1 (fades from the center line). Default 0.2.
+    #[field(range = 0.0..=1.0)]
     pub softness: f32,
     /// Whether [`Occluder`](crate::d2::Occluder)s in reach cast shadows. Default false.
     pub shadows: bool,
@@ -145,12 +155,14 @@ pub struct DirectionalLight2D {
     /// sRGB color (alpha ignored). Default white.
     pub color: Color,
     /// Brightness multiplier. Default 1.
+    #[field(range = 0.0..=4.0)]
     pub intensity: f32,
     /// Where the light travels, in world units (any length; y is down).
     /// Default `(0, 1)`: from the top of the screen downward.
     pub direction: Vec2,
     /// The light's angle above the scene in radians, for normal maps: near
     /// 0 grazes, π/2 shines straight down at the screen. Default π/4.
+    #[field(angle, range = 0.0..=std::f32::consts::FRAC_PI_2)]
     pub elevation: f32,
     /// Whether [`Occluder`](crate::d2::Occluder)s cast shadows. Default false.
     pub shadows: bool,

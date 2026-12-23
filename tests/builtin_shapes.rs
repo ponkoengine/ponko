@@ -62,9 +62,9 @@ fn built_in_meshes_face_outwards_and_fit_their_bounds() {
 
 #[test]
 fn the_component_list_names_each_component_with_its_default() {
-    let mut world = Game::new("t", 1, 1).run_headless(0);
+    let world = Game::new("t", 1, 1).run_headless(0);
     let entities = world.len();
-    let list = ponko::reflect::component_list(&mut world);
+    let list = ponko::reflect::component_list(&world);
     let component = |name: &str| {
         let all = list["components"].as_array().unwrap();
         all.iter().find(|c| c["name"] == name).unwrap().clone()

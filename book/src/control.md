@@ -361,51 +361,29 @@ supports, so a tool can check before sending a request that would fail:
 - `methods`: every method with `available` and, when it would be refused
   here (`screenshot` in a headless game), the same `reason` the refusal
   gives; `limited` notes calls that are accepted but do less.
-- `reflection`: reflected components and resources, each with a `schema`.
-  Serde can't say what a type serializes to, so a Rust type is `"status": "opaque"` until the game describes it;
-  types described with `reflect_fields` get theirs from the fields:
+- `reflection`: reflected components, resources and events, each with a
+  `schema`: its fields with their types, help, ranges and units, as
+  [JSON Schema](reflection.md#what-tools-know-of-a-field):
 
-<div class="lang-pair">
-<div>
-
-```rust
-# #[derive(Component, serde::Serialize, serde::Deserialize)] struct Health(f32);
-ctx.world.describe_component("Health", ponko::reflect::ValueSchema::object([
-    ("current", ponko::reflect::ValueSchema::Number),
-    ("max", ponko::reflect::ValueSchema::Number),
-])).unwrap();
-// capabilities → { "name": "Health", "schema": { "status": "described",
-//   "json_schema": { "type": "object", "properties": { "current": { "type": "number" }, ... },
-//                    "required": ["current", "max"] } } }
+```json
+{ "name": "Health", "schema": { "status": "described", "json_schema": {
+  "type": "object", "description": "What it can take.",
+  "properties": { "current": { "type": "number", "x-ponko-range": [0.0, 100.0] }, "max": { "type": "number" } },
+  "required": ["current", "max"] } } }
 ```
 
-</div>
-<div>
-
-```cpp
-{{#include ../../examples/cpp/guide.cpp:describe_component}}
-```
-
-</div>
-</div>
-
-`ValueSchema` has a constructor for each kind of shape: `object` (fields
-not marked `optional` are `required`), `strict_object` (an object that
-refuses other fields: `"additionalProperties": false`), `enum_of` (one of
-some strings), `any_of` (one of some shapes, like an enum's variants that
-carry data), `array`, `optional`, and scalars such as `Number`, `Vec2` and
-`Entity`. The game itself can read the same answer with
-`ctx.capabilities_json()`.
+A type that reads any JSON and sees what fits is `"status": "opaque"`; say its
+shape with `world.describe_component("Name", ValueSchema::..)`. The game itself
+can read the same answer with `ctx.capabilities_json()`.
 
 The MCP tool `instance_capabilities` returns this plus `mcp.tools`: each
 tool's availability for that game and server (a read-only server marks the
 tools that change games unavailable). Against an engine from before this
 method it reports `"supported": false` instead of guessing.
 
-Components reflected from C and C++ with fields get schemas from those
-fields. `ponko_world_describe_component` / `world.describe_component`
-describe any other shape, and `ponko_ctx_capabilities_json` /
-`ctx.capabilities_json()` return the answer (see [Agents](agents.md)).
+Components of C and C++ get theirs from the fields they list, with the help and
+ranges given there. `ponko_ctx_capabilities_json` / `ctx.capabilities_json()`
+return the answer.
 
 ## Questions about many entities
 

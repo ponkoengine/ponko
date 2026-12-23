@@ -436,7 +436,6 @@ impl Ctx {
     fn engine_world() -> World {
         let mut world = World::new();
         crate::reflect::WorldReflect::reflect::<crate::d2::Transform>(&mut world);
-        crate::reflect::describe_transform2d(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::attach::Attached>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::scene::PrefabParts>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::Children>(&mut world);
@@ -444,16 +443,6 @@ impl Ctx {
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::PrefabInstance>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::Hidden>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::Disabled>(&mut world);
-        let _ = crate::reflect::WorldReflect::describe_component(
-            &mut world,
-            "EntityName",
-            crate::reflect::ValueSchema::String,
-        );
-        let _ = crate::reflect::WorldReflect::describe_component(
-            &mut world,
-            "PrefabInstance",
-            crate::reflect::ValueSchema::object([("path", crate::reflect::ValueSchema::String)]),
-        );
         #[cfg(feature = "3d")]
         crate::reflect::WorldReflect::reflect::<crate::d3::Transform>(&mut world);
         #[cfg(feature = "3d")]
@@ -476,11 +465,6 @@ impl Ctx {
         crate::reflect::WorldReflect::reflect::<RenderLayers>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::camera::CameraTarget>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::storage::SaveRegion>(&mut world);
-        let _ = crate::reflect::WorldReflect::describe_component(
-            &mut world,
-            "SaveRegion",
-            crate::reflect::ValueSchema::Unsigned,
-        );
         crate::reflect::reflect_sprite(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::light2d::PointLight2D>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::light2d::SpotLight2D>(&mut world);

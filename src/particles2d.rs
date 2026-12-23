@@ -571,15 +571,17 @@ impl ParticleSettings2D {
     }
 }
 
-/// A 2D particle pool component, paired with a [`d2::Transform`](crate::d2::Transform). The
-/// engine advances it after the frame systems (the end of
+/// A 2D particle pool component, paired with a
+/// [`d2::Transform`](crate::d2::Transform).
+///
+/// The engine advances it after the frame systems (the end of
 /// [`Phase::Animate`](crate::game::Phase::Animate),
-/// [`Systems::UPDATE_PARTICLES`](crate::game::Systems::UPDATE_PARTICLES))
-/// and draws it with the sprites
-/// ([`Systems::DRAW_PARTICLES`](crate::game::Systems::DRAW_PARTICLES)):
-/// one sprite per particle at the emitter's `z`, so particles sort with
-/// sprites and tilemaps by `z`, and an emitter's particles keep their
-/// spawn order. `run_headless` skips this visual frame phase (unless
+/// [`Systems::UPDATE_PARTICLES`](crate::game::Systems::UPDATE_PARTICLES)) and
+/// draws it with the sprites
+/// ([`Systems::DRAW_PARTICLES`](crate::game::Systems::DRAW_PARTICLES)): one
+/// sprite per particle at the emitter's `z`, so particles sort with sprites
+/// and tilemaps by `z`, and an emitter's particles keep their spawn order.
+/// `run_headless` skips this visual frame phase (unless
 /// [`Game::headless_frames`](crate::game::Game::headless_frames) is on).
 /// Cloning copies the live particles and RNG state. Capped emission is
 /// discarded.

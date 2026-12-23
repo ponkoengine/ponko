@@ -39,11 +39,14 @@ use crate::error::{Error, ErrorKind};
 use crate::reflect::SaveFormat;
 use crate::streaming::Job;
 
-/// The region an entity is saved in by [`Ctx::save_world_by_region`](crate::ctx::Ctx::save_world_by_region):
-/// a key of the game's choosing, such as a map chunk's coordinates packed
-/// into a number. Entities without one are saved with the world's
-/// resources. Reflected in every game (as `"SaveRegion"`), so it is saved
-/// with the entity and the entity stays in its region after a load.
+/// The region an entity is saved in by
+/// [`Ctx::save_world_by_region`](crate::ctx::Ctx::save_world_by_region): a key
+/// of the game's choosing, such as a map chunk's coordinates packed into a
+/// number.
+///
+/// Entities without one are saved with the world's resources. Reflected in
+/// every game (as `"SaveRegion"`), so it is saved with the entity and the
+/// entity stays in its region after a load.
 ///
 /// ```
 /// use ponko::storage::SaveRegion;

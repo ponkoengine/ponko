@@ -92,8 +92,9 @@ pub use switch::{Disabled, Hidden};
 
 /// A name for an entity, for people: the editor's hierarchy shows it and
 /// renames it, and scenes and prefabs save it (it is reflected as
-/// `EntityName`, a string). The engine never looks entities up by it, and
-/// names needn't be unique.
+/// `EntityName`, a string).
+///
+/// The engine never looks entities up by it, and names needn't be unique.
 ///
 /// ```
 /// use ponko::hierarchy::EntityName;
@@ -130,10 +131,11 @@ impl std::fmt::Display for EntityName {
 /// [`Ctx::spawn_prefab`](crate::ctx::Ctx::spawn_prefab) puts it on the root
 /// (with [`PrefabParts`](crate::scene::PrefabParts) listing the rest), and
 /// [`Ctx::load_scene`](crate::ctx::Ctx::load_scene) on the root of every
-/// prefab a level links to. With it
-/// [`Ctx::save_scene`](crate::ctx::Ctx::save_scene) writes the link and what
-/// is different here, not a copy, and hot reload finds the instances of a
-/// prefab file that changed. Remove it to cut an instance loose from its
+/// prefab a level links to.
+///
+/// With it [`Ctx::save_scene`](crate::ctx::Ctx::save_scene) writes the link
+/// and what is different here, not a copy, and hot reload finds the instances
+/// of a prefab file that changed. Remove it to cut an instance loose from its
 /// file: from then on it is saved whole.
 ///
 /// ```no_run

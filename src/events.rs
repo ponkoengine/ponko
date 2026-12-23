@@ -121,6 +121,7 @@ struct ReflectedEvent {
     /// Calls back with (tick, JSON) for each event `reader` hasn't seen.
     drain: fn(&mut Events, u32, &mut dyn FnMut(u64, Value)),
     kept: fn(&Events) -> usize,
+    form: crate::reflect::shape::Form,
 }
 
 /// Events collected for a tool: the newest `capacity`, oldest first.
@@ -360,10 +361,14 @@ impl Events {
 
     /// Lets tools (the control endpoint, the MCP server) see `T` events as
     /// JSON: list them and subscribe to them. Named by the type's short name.
+    /// Its `Deserialize` tells them what an event looks like before the first
+    /// one was sent; add [`Describe`](crate::reflect::Describe) for the help
+    /// and units of its fields.
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// #[derive(serde::Serialize)]
+    /// /// Something ran out of health.
+    /// #[derive(Describe, serde::Serialize, serde::Deserialize)]
     /// struct Died { who: Entity }
     ///
     /// Game::new("events", 320, 240).run_headless_with(0, |ctx| {
@@ -375,7 +380,7 @@ impl Events {
     ///
     /// If another reflected event type has the same short name.
     #[track_caller]
-    pub fn reflect<T: Serialize + 'static>(&mut self) {
+    pub fn reflect<T: Serialize + serde::de::DeserializeOwned + 'static>(&mut self) {
         let type_name = std::any::type_name::<T>();
         let name = short_name(type_name);
         if let Some(r) = self.reflected.iter().find(|r| r.name == name) {
@@ -401,6 +406,7 @@ impl Events {
             type_id: TypeId::of::<T>(),
             drain: drain::<T>,
             kept: kept::<T>,
+            form: crate::reflect::shape::Form::of::<T>(),
         });
     }
 
@@ -408,7 +414,7 @@ impl Events {
     /// events whose type is a component described with `reflect_fields`.
     pub(crate) fn reflected_json(&self, world: &ponko_ecs::World) -> Vec<Value> {
         let mut out: Vec<Value> = (self.reflected.iter())
-            .map(|r| json!({ "name": r.name, "kept": (r.kept)(self) }))
+            .map(|r| json!({ "name": r.name, "kept": (r.kept)(self), "schema": r.form.shape().to_json_schema() }))
             .collect();
         for ch in &self.channels {
             if let Some(raw) = ch.as_any().downcast_ref::<Raw>()
@@ -418,6 +424,13 @@ impl Events {
             }
         }
         out
+    }
+
+    /// The reflected event types as the schema file has them. A C event's is
+    /// the component it is named by.
+    pub(crate) fn schema_items(&self) -> Vec<Value> {
+        let item = |r: &ReflectedEvent| crate::reflect::schema_item(&r.name, None, Some(r.form));
+        self.reflected.iter().map(item).collect()
     }
 
     /// Engine side: moves new events of subscribed types into the feed.
@@ -1006,7 +1019,7 @@ mod tests {
     fn feeds_collect_reflected_rust_and_c_events() {
         use crate::reflect::{Field, FieldType, WorldReflect};
         use ponko_ecs::World;
-        #[derive(serde::Serialize)]
+        #[derive(serde::Serialize, serde::Deserialize)]
         struct Ping(u32);
         struct Hidden;
 

@@ -341,11 +341,14 @@ impl Recent {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Component)]
 #[repr(C)] // shared with C/C++ (`PonkoLifetime`)
 pub struct Lifetime {
+    #[field(range = 0.0..=60.0, unit = "s")]
     seconds: f32,
     #[serde(default)]
+    #[field(range = 0.0..=10.0, unit = "s")]
     fade: f32,
     /// The simulation time of its end; 0 until the engine first sees it.
     #[serde(default)]
+    #[field(read_only, unit = "s")]
     until: f64,
 }
 

@@ -400,9 +400,11 @@ impl ParticleSettings3D {
 
 type Particle = crate::particles2d::Particle<Vec3>;
 
-/// A CPU particle pool component, paired with `Transform3D`. Simulation runs after
-/// frame systems; no meshes are required. `run_headless` skips this visual frame phase.
-/// Cloning copies the live particles and RNG state. Capped emission is discarded.
+/// A CPU particle pool component, paired with `Transform3D`. Simulation runs
+/// after frame systems; no meshes are required.
+///
+/// `run_headless` skips this visual frame phase. Cloning copies the live
+/// particles and RNG state. Capped emission is discarded.
 /// ```
 /// use ponko::prelude::*;
 /// let mut world = World::new();

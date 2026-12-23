@@ -20,7 +20,6 @@ mod prefab;
 mod text;
 pub(crate) use prefab::{PrefabEntry, PrefabFile, PrefabFiles};
 use prefab::{Spawner, Spawning};
-#[cfg(feature = "editor")]
 pub(crate) use text::write as file_text;
 
 /// Loads one asset a scene names (`Assets::scene_asset_field`).
@@ -528,10 +527,12 @@ impl Ctx {
 }
 
 /// The other entities [`Ctx::spawn_prefab`] spawned with a prefab's root: its
-/// parts, and the entities of the prefabs it includes. Reflected, so saved
-/// worlds and scenes keep it; [`Ctx::despawn_prefab`] removes them with the
-/// root, and [`save_prefab`](crate::ctx::Ctx::save_prefab) on the root
-/// saves them with it. A prefab of one entity has none.
+/// parts, and the entities of the prefabs it includes.
+///
+/// Reflected, so saved worlds and scenes keep it; [`Ctx::despawn_prefab`]
+/// removes them with the root, and
+/// [`save_prefab`](crate::ctx::Ctx::save_prefab) on the root saves them with
+/// it. A prefab of one entity has none.
 ///
 /// ```no_run
 /// # use ponko::prelude::*;

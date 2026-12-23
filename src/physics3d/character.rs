@@ -9,12 +9,14 @@ use super::{CollisionGroups, LinkKind, Physics3D, from_rp, to_rp};
 use glam::Vec3;
 use ponko_ecs::{Component, Entity, World};
 
-/// A walking character (a player, a person): an upright capsule moved by
-/// its [`velocity`](Self::velocity) that slides along walls, climbs slopes
-/// up to [`max_slope`](Self::max_slope) and steps up to
+/// A walking character (a player, a person): an upright capsule moved by its
+/// [`velocity`](Self::velocity) that slides along walls, climbs slopes up to
+/// [`max_slope`](Self::max_slope) and steps up to
 /// [`step_height`](Self::step_height), stays on the ground going downhill,
-/// falls by gravity and pushes dynamic bodies. Needs a
-/// [`d3::Transform`](crate::d3::Transform), whose position is at its feet.
+/// falls by gravity and pushes dynamic bodies.
+///
+/// Needs a [`d3::Transform`](crate::d3::Transform), whose position is at its
+/// feet.
 ///
 /// Set `velocity`'s X and Z each tick to walk; Y keeps falling speed (set
 /// it to jump). After the step, `grounded` says whether it stands on
@@ -34,28 +36,37 @@ use ponko_ecs::{Component, Entity, World};
 #[serde(default)]
 pub struct Character3D {
     /// From feet to head, in meters (at least twice the radius).
+    #[field(range = 0.5..=3.0, unit = "m")]
     pub height: f32,
     /// The capsule's radius.
+    #[field(range = 0.1..=1.0, unit = "m")]
     pub radius: f32,
     /// The steepest ground it walks up, in radians (default 45°). It slides
     /// down anything steeper.
+    #[field(angle, range = 0.0..=std::f32::consts::FRAC_PI_2)]
     pub max_slope: f32,
     /// The highest step it climbs without jumping (default 0.35 m); 0 for none.
+    #[field(range = 0.0..=1.0, unit = "m")]
     pub step_height: f32,
     /// How far down it follows the ground (down slopes and stairs) instead
     /// of flying off it (default 0.3 m); 0 for never.
+    #[field(range = 0.0..=1.0, unit = "m")]
     pub snap_distance: f32,
     /// How hard it pushes dynamic bodies it walks into, as a mass in kg
     /// (default 80); 0 for not at all.
+    #[field(range = 0.0..=500.0, unit = "kg")]
     pub push_mass: f32,
     /// 1 falls by the world's gravity, 0 floats.
+    #[field(range = 0.0..=4.0)]
     pub gravity_scale: f32,
     /// Which colliders it touches.
     pub groups: CollisionGroups,
     /// Meters per second. Yours to set; the step adds gravity and clears
     /// the fall on landing and on hitting a ceiling.
+    #[field(unit = "m/s")]
     pub velocity: Vec3,
     /// Stands on something, as of the last step.
+    #[field(read_only)]
     pub grounded: bool,
 }
 

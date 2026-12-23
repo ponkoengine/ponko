@@ -40,6 +40,8 @@ src/reflect.rs | raw_json | src/events.rs::feeds_collect_reflected_rust_and_c_ev
 src/reflect.rs | FieldLayout::read | tests/reflect.rs::described_components_read_as_json_objects | miri
 src/reflect.rs | macro num! | tests/reflect.rs::described_components_read_as_json_objects | miri
 src/reflect.rs | FieldLayout::bytes | tests/reflect.rs::described_components_spawn_and_add_with_missing_fields_zeroed | miri
+src/reflect.rs | FieldLayout::default_json | crates/ponko_ffi/tests/schema.rs::a_c_component_has_its_notes_and_default_in_the_schema_file | sanitizers
+src/reflect.rs | World::reflect_default | tests/reflect.rs::described_components_start_from_the_default_they_were_given | miri
 src/reflect.rs | World::reflect_fields | tests/reflect.rs::described_components_spawn_and_add_with_missing_fields_zeroed | miri
 src/reflect.rs | World::reflect_resource_fields | tests/reflect.rs::field_described_resources_read_write_and_save | miri
 src/reflect/hash.rs | of_layout | tests/world_hash.rs::described_c_components_hash_their_fields_only | miri

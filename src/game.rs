@@ -4002,11 +4002,10 @@ impl Game {
     /// browsers.
     ///
     /// # Schema runs
-    /// With `PONKO_SCHEMA=<file>`, `run` opens no window either: it runs
-    /// the setup headless, writes the JSON Schema of the glTF custom
-    /// properties this game reads (`gltf_properties_schema`,
-    /// with the components the setup reflected) to `file` and returns. This
-    /// is what `ponko schema` does. It needs the `3d` feature.
+    /// With `PONKO_COMPONENTS=<file>`, `run` opens no window either: it runs
+    /// the setup headless, writes the components, resources and events the
+    /// game reflects to `file` ([`Ctx::write_schema`]) and returns. This is
+    /// what `ponko schema` and the editor do.
     ///
     /// # Panics
     /// If the operating system refuses to create the event loop or window,
@@ -4045,10 +4044,6 @@ impl Game {
         #[cfg(windows)]
         crate::logs::attach_console();
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(out) = std::env::var_os(ENV_SCHEMA).filter(|v| !v.is_empty()) {
-            return self.write_schema(std::path::Path::new(&out));
-        }
-        #[cfg(not(target_arch = "wasm32"))]
         if let Some(out) = std::env::var_os(ENV_COMPONENTS).filter(|v| !v.is_empty()) {
             return self.write_components(std::path::Path::new(&out));
         }
@@ -4073,15 +4068,9 @@ impl Game {
     }
 }
 
-/// `PONKO_SCHEMA=<file>`: [`Game::run`] runs the setup headless, writes the
-/// glTF properties schema of the game's reflected components there and
-/// returns (what `ponko schema` does).
-#[cfg(not(target_arch = "wasm32"))]
-const ENV_SCHEMA: &str = "PONKO_SCHEMA";
-
 /// `PONKO_COMPONENTS=<file>`: [`Game::run`] runs the setup headless, writes
-/// [`component_list`](crate::reflect::component_list) there and returns, so
-/// an editor knows the game's own components.
+/// what the game reflects there ([`Ctx::write_schema`]) and returns, so an
+/// editor knows the game's own components.
 #[cfg(not(target_arch = "wasm32"))]
 const ENV_COMPONENTS: &str = "PONKO_COMPONENTS";
 
@@ -4089,60 +4078,25 @@ const ENV_COMPONENTS: &str = "PONKO_COMPONENTS";
 impl Game {
     /// The run of `PONKO_COMPONENTS`: setup only, no window.
     fn write_components(self, out: &std::path::Path) -> Result<(), crate::error::Error> {
-        let mut world = self.try_run_headless(0)?;
-        let list = crate::reflect::component_list(&mut world);
-        std::fs::write(out, list.to_string()).map_err(|e| {
-            crate::error::Error::new(
-                crate::error::ErrorKind::Io,
-                format!("can't write the component list to {}: {e}", out.display()),
-            )
-        })
-    }
-
-    /// The schema run of `PONKO_SCHEMA`: setup only, no window, then the
-    /// schema of [`gltf_properties_schema`](crate::d3::gltf_properties_schema)
-    /// written to `out`.
-    fn write_schema(self, out: &std::path::Path) -> Result<(), crate::error::Error> {
-        #[cfg(feature = "3d")]
-        {
-            let world = self.try_run_headless(0)?;
-            let schema = crate::d3::gltf_properties_schema(&world);
-            let text = serde_json::to_string_pretty(&schema)? + "\n";
-            std::fs::write(out, text).map_err(|e| {
-                crate::error::Error::new(
-                    crate::error::ErrorKind::Io,
-                    format!("can't write the schema to {}: {e}", out.display()),
-                )
-            })?;
-            eprintln!("ponko: wrote the glTF properties schema to {}", out.display());
-            Ok(())
-        }
-        #[cfg(not(feature = "3d"))]
-        {
-            drop(self);
-            Err(crate::error::Error::new(
-                crate::error::ErrorKind::Unsupported,
-                format!(
-                    "{ENV_SCHEMA} is set ({}), but the glTF properties schema needs the `3d` feature",
-                    out.display()
-                ),
-            ))
-        }
+        let mut written = Ok(());
+        self.try_run_headless_with(0, |ctx| written = ctx.write_schema(out))?;
+        written?;
+        eprintln!("ponko: wrote the schema to {}", out.display());
+        Ok(())
     }
 }
 
-/// Leaves the schema of the glTF properties the game reads in `project`'s
+/// Leaves what the game reflects ([`Ctx::schema`]) in `project`'s
 /// `target/ponko-schema.json`, where the Blender add-on looks for it, when it
 /// isn't there yet or changed. A help for development: what goes wrong is
 /// said and stops nothing.
 #[cfg(all(feature = "3d", feature = "window", not(target_arch = "wasm32")))]
-fn leave_schema(world: &World, project: &std::path::Path) {
+fn leave_schema(ctx: &Ctx, project: &std::path::Path) {
     let folder = project.join("target");
     let file = folder.join("ponko-schema.json");
-    let schema = crate::d3::gltf_properties_schema(world);
+    let schema = crate::scene::file_text(&ctx.schema());
     let write = || {
-        let text = serde_json::to_string_pretty(&schema)? + "\n";
-        if std::fs::read_to_string(&file).is_ok_and(|there| there == text) {
+        if std::fs::read_to_string(&file).is_ok_and(|there| there == schema) {
             return Ok(());
         }
         if !folder.is_dir() {
@@ -4150,7 +4104,7 @@ fn leave_schema(world: &World, project: &std::path::Path) {
             // A C++ game's version control may not leave out `target/`.
             std::fs::write(folder.join(".gitignore"), "*\n")?;
         }
-        std::fs::write(&file, text)
+        std::fs::write(&file, &schema)
     };
     if let Err(e) = write() {
         eprintln!("ponko: can't write {} for the Blender add-on: {e}", file.display());
@@ -4193,21 +4147,21 @@ mod tests {
         std::fs::create_dir_all(&project).unwrap();
         let file = project.join("target/ponko-schema.json");
         let read = || std::fs::read_to_string(&file).unwrap();
-        let mut world = World::new();
-        leave_schema(&world, &project);
-        assert!(read().contains("ponko:collider") && !read().contains("ponko:Lever"));
+        let mut ctx = ctx();
+        leave_schema(&ctx, &project);
+        assert!(read().contains("\"collider\"") && !read().contains("\"Lever\""));
         assert_eq!(
             std::fs::read_to_string(project.join("target/.gitignore")).unwrap(),
             "*\n"
         );
         let written = std::fs::metadata(&file).unwrap().modified().unwrap();
         std::thread::sleep(std::time::Duration::from_millis(20));
-        leave_schema(&world, &project);
+        leave_schema(&ctx, &project);
         let again = std::fs::metadata(&file).unwrap().modified().unwrap();
         assert_eq!(written, again, "the same schema isn't written again");
-        world.reflect::<Lever>();
-        leave_schema(&world, &project);
-        assert!(read().contains("ponko:Lever"));
+        ctx.world.reflect::<Lever>();
+        leave_schema(&ctx, &project);
+        assert!(read().contains("\"Lever\""));
         std::fs::remove_dir_all(&project).unwrap();
     }
 

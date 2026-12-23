@@ -107,12 +107,24 @@ impl<'de> serde::Deserialize<'de> for Entity {
                     .ok_or_else(|| E::invalid_value(serde::de::Unexpected::Str(name), &self))
             }
         }
-        // Only files that name entities by text say what they hold; the
-        // compact formats of the network don't.
-        if EntityNames::current(|_| ()).is_some() {
-            return d.deserialize_any(Named);
+        // Says that it is an entity before the number: a format has no use
+        // for it, but `ponko`'s schemas are made this way.
+        struct Id;
+        impl<'de> serde::de::Visitor<'de> for Id {
+            type Value = Entity;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                Named.expecting(f)
+            }
+            fn visit_newtype_struct<D: serde::Deserializer<'de>>(self, d: D) -> Result<Entity, D::Error> {
+                // Only files that name entities by text say what they hold;
+                // the compact formats of the network don't.
+                if EntityNames::current(|_| ()).is_some() {
+                    return d.deserialize_any(Named);
+                }
+                <u64 as serde::Deserialize>::deserialize(d).map(|bits| Entity::from_bits(bits).remapped())
+            }
         }
-        u64::deserialize(d).map(|bits| Entity::from_bits(bits).remapped())
+        d.deserialize_newtype_struct("Entity", Id)
     }
 }
 

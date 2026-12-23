@@ -83,7 +83,7 @@ impl Folder {
 /// The components of the engine itself, physics included.
 pub fn components() -> Value {
     let game = Game::new("Components", 1, 1).physics(Vec2::ZERO).physics3d(Vec3::ZERO);
-    ponko::reflect::component_list(&mut game.run_headless(0))
+    ponko::reflect::component_list(&game.run_headless(0))
 }
 
 /// Marks the stage's entities, so one without components can be there.
