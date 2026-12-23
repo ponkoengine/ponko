@@ -42,8 +42,9 @@ Game::new("Colony", 1280, 720).sim_system(ants).system(controls);
 </div>
 </div>
 
-Put controls in a frame `system`: frame systems keep running while the sim is
-paused.
+Put these controls in a frame `system`: frame systems keep running while the
+sim is paused. The game's own controls (jump, shoot) can be read in simulation
+systems, which see [each press in one tick](input.md#presses-in-simulation-systems).
 
 [Headless runs](headless.md#what-runs) ignore `ctx.time.pause()` (unless
 the [control endpoint](control.md) is on, which waits for tools): every tick

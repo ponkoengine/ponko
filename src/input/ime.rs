@@ -15,6 +15,7 @@
 //! [`Input::set_ime_allowed`] and [`Input::set_ime_cursor_area`].
 
 use super::Input;
+use super::since::Since;
 use crate::camera::Rect;
 
 /// One step of an IME composition, as the window system reports it. Feed
@@ -87,9 +88,9 @@ pub(crate) struct ImeState {
     /// The composition so far; empty when nothing is being composed.
     preedit: String,
     preedit_cursor: Option<(usize, usize)>,
-    /// A composition was going on at some point this frame (also one that
-    /// was committed or cancelled during it).
-    composed_this_frame: bool,
+    /// A composition was going on at some point since the last frame or tick
+    /// (also one that was committed or cancelled meanwhile).
+    composed: Since<bool>,
     /// The game or UI wants the window system to compose text.
     allowed: bool,
     /// Where the window system should put its candidate window.
@@ -105,7 +106,11 @@ pub(crate) struct ImeState {
 
 impl ImeState {
     pub(crate) fn end_frame(&mut self) {
-        self.composed_this_frame = !self.preedit.is_empty();
+        self.composed.frame = !self.preedit.is_empty();
+    }
+
+    pub(crate) fn end_tick(&mut self) {
+        self.composed.tick = !self.preedit.is_empty();
     }
 }
 
@@ -135,12 +140,13 @@ impl Input {
                 let valid = |i: usize| i <= text.len() && text.is_char_boundary(i);
                 ime.preedit_cursor = cursor.filter(|&(a, b)| a <= b && valid(a) && valid(b));
                 ime.preedit = text;
-                ime.composed_this_frame |= !ime.preedit.is_empty();
+                let composing = !ime.preedit.is_empty();
+                ime.composed.both(|c| *c |= composing);
             }
             ImeEvent::Commit(text) => {
                 ime.preedit.clear();
                 ime.preedit_cursor = None;
-                ime.composed_this_frame = true;
+                ime.composed.both(|c| *c = true);
                 self.add_text(&text);
             }
             ImeEvent::Disabled => {
@@ -180,7 +186,7 @@ impl Input {
     /// widget should not also act on them.
     #[must_use]
     pub fn composing(&self) -> bool {
-        self.ime.composed_this_frame || !self.ime.preedit.is_empty()
+        *self.ime.composed.of(self.reader) || !self.ime.preedit.is_empty()
     }
 
     /// Lets the window system compose text with an IME (`true`) or not.
