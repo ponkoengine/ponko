@@ -3,6 +3,7 @@
 
 use glam::{Quat, Vec2, Vec3};
 use ponko_ecs::{Component, Entity};
+use serde::{Deserialize, Serialize};
 
 use super::Water;
 use crate::ctx::Ctx;
@@ -27,7 +28,7 @@ use crate::ctx::Ctx;
 /// assert!((crate_.height - 0.3).abs() < 1e-6);
 /// assert!((crate_.volume - 0.6).abs() < 1e-6);
 /// ```
-#[derive(Debug, Clone, PartialEq, Component)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Component)]
 pub struct Buoyancy {
     /// Where the body samples the water, in its own space.
     pub points: Vec<Vec3>,
@@ -36,17 +37,32 @@ pub struct Buoyancy {
     /// The height of the column each point stands for, in metres.
     pub height: f32,
     /// The water's density, in kg/m³ (fresh water: 1000).
+    #[serde(default = "fresh_water")]
     pub water_density: f32,
     /// How strongly the water drags the body towards its own motion: the
     /// force is the velocity difference times `drag` times the mass of the
     /// water it displaces now. A floating body (whose displaced water
     /// weighs what it does) so closes `drag` of the gap per second.
+    #[serde(default = "some_drag")]
     pub drag: f32,
     /// Bodies crossing the surface start contact ripples on it.
+    #[serde(default = "yes")]
     pub ripples: bool,
     /// How much of the body was under water at the last step (0 to 1).
     /// Written by [`float_bodies`].
+    #[serde(default)]
     pub submerged: f32,
+}
+
+// What `Buoyancy::points` picks, for a file that doesn't say.
+fn fresh_water() -> f32 {
+    1000.0
+}
+fn some_drag() -> f32 {
+    4.0
+}
+fn yes() -> bool {
+    true
 }
 
 impl Buoyancy {
@@ -92,9 +108,9 @@ impl Buoyancy {
             points,
             volume,
             height: height.max(1e-3),
-            water_density: 1000.0,
-            drag: 4.0,
-            ripples: true,
+            water_density: fresh_water(),
+            drag: some_drag(),
+            ripples: yes(),
             submerged: 0.0,
         }
     }

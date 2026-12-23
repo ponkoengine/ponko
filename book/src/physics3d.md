@@ -101,14 +101,13 @@ is what you see:
 | `d3::RigidBody::dynamic().mass(kg)` | `ponko::with_mass(body, kg)` | a mass of its own instead of density × volume |
 | `.center_of_mass(v)` | `ponko::with_center_of_mass(body, v)` | center of mass in the body's frame (low for cars) |
 
-In Rust, use `d3::CollisionMeshData::compound` to build one fixed collider
+A model from Blender says its shapes itself ([a table](blender.md#a-table-one-collider-of-several-shapes)). In Rust, use `d3::CollisionMeshData::compound` to build one fixed collider
 from several spheres, boxes or capsules. Give each piece a local offset,
 rotation and shape. Register the data with `ctx.physics3d.add_mesh` and
 attach it with `d3::Collider::mesh`. The pieces share the collider's
 surface settings and groups. Give the primitives their final dimensions
 when creating the compound. Its runtime handle must be recreated when
-loading a world. The collider debug overlay currently draws individual
-primitive colliders and regular meshes.
+loading a world. The collider debug overlay draws every piece.
 
 Collision meshes are made once and shared by any number of colliders:
 

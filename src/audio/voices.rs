@@ -324,6 +324,11 @@ impl Audio {
     /// and repeats, so an intro plays once and the rest loops seamlessly.
     /// Seconds into the sound; applies to playbacks started from now on.
     ///
+    /// A sound file can carry its loop points: those a sound program wrote
+    /// into a WAV file, or the tags `LOOPSTART` with `LOOPLENGTH` or `LOOPEND`,
+    /// in samples, of an OGG Vorbis or FLAC file. They need no call; points set
+    /// here are used instead of them, also after hot reload brought a new file.
+    ///
     /// An `end` past the end of the sound is the end of the sound. Points
     /// that make no loop (`end` at or before `start`, or `start` past the end
     /// of the sound, also after hot reload brought a shorter file) are
@@ -345,10 +350,13 @@ impl Audio {
         self.backend.set_loop(sound.id, f64::from(start), end.map(f64::from));
     }
 
-    /// The loop points [`set_loop`](Self::set_loop) set: `(0, None)`, the
-    /// whole sound, unless set.
+    /// The loop points [`set_loop`](Self::set_loop) set, or else the ones the
+    /// sound's file carries: `(0, None)`, the whole sound, without either.
     #[must_use]
     pub fn sound_loop(&self, sound: Sound) -> (f32, Option<f32>) {
-        self.loops.get(&sound.id).copied().unwrap_or((0.0, None))
+        self.loops.get(&sound.id).copied().unwrap_or_else(|| {
+            let (start, end) = self.backend.loop_points(sound.id);
+            (start as f32, end.map(|end| end as f32))
+        })
     }
 }

@@ -790,6 +790,54 @@ impl Default for Physics3D {
     }
 }
 
+/// Calls `edge` with the lines that show one part of a compound: a hull's
+/// and a box's edges, three circles of a sphere, and two circles and four
+/// half ones of a capsule. For [`Physics3D::mesh_edges_near`].
+fn part_edges(shape: &rp::SharedShape, mut edge: impl FnMut(rp::Vector, rp::Vector)) {
+    use std::f32::consts::{FRAC_PI_2, PI, TAU};
+    let mut arc = |center: Vec3, x: Vec3, y: Vec3, angle: f32| {
+        let steps = (angle / TAU * 24.0).round() as u32;
+        let at = |k: u32| {
+            let (sin, cos) = (angle * k as f32 / steps as f32).sin_cos();
+            to_rp(center + x * cos + y * sin)
+        };
+        (0..steps).for_each(|k| edge(at(k), at(k + 1)));
+    };
+    if let Some(ball) = shape.as_ball() {
+        let [x, y, z] = [Vec3::X, Vec3::Y, Vec3::Z].map(|v| v * ball.radius);
+        arc(Vec3::ZERO, x, y, TAU);
+        arc(Vec3::ZERO, y, z, TAU);
+        arc(Vec3::ZERO, z, x, TAU);
+    } else if let Some(capsule) = shape.as_capsule() {
+        let r = capsule.radius;
+        for (end, up) in [(capsule.segment.b, 1.0), (capsule.segment.a, -1.0)] {
+            let end = from_rp(end);
+            arc(end, Vec3::X * r, Vec3::Z * r, TAU);
+            arc(end, Vec3::X * r, Vec3::Y * (r * up), PI);
+            arc(end, Vec3::Z * r, Vec3::Y * (r * up), PI);
+        }
+        for k in 0..4 {
+            let side = Quat::from_rotation_y(FRAC_PI_2 * k as f32) * Vec3::X * r;
+            edge(capsule.segment.a + to_rp(side), capsule.segment.b + to_rp(side));
+        }
+    } else if let Some(cuboid) = shape.as_cuboid() {
+        let half = from_rp(cuboid.half_extents);
+        let corner = |i: usize| to_rp(half * Vec3::from([0, 1, 2].map(|b| if i >> b & 1 == 1 { 1.0 } else { -1.0 })));
+        for i in 0..8 {
+            for bit in [1, 2, 4] {
+                if i & bit == 0 {
+                    edge(corner(i), corner(i | bit));
+                }
+            }
+        }
+    } else if let Some(hull) = shape.as_convex_polyhedron() {
+        for e in hull.edges() {
+            let [a, b] = e.vertices.map(|v| hull.points()[v as usize]);
+            edge(a, b);
+        }
+    }
+}
+
 pub(crate) fn to_rp(v: Vec3) -> rp::Vector {
     rp::Vector::new(v.x, v.y, v.z)
 }
@@ -1294,7 +1342,7 @@ impl Physics3D {
     /// Calls `edge` with the edges of `mesh` scaled by `scale` (mirrored by
     /// a negative component, but a heightfield's Y), in the collider's
     /// frame (the entity's, before its rotation and position):
-    /// every edge of a convex hull, and of triangle meshes and heightfields
+    /// every edge of a convex hull and of a compound's parts, and of triangle meshes and heightfields
     /// the three edges of each triangle within `reach` of `near` (in that
     /// frame too), found through the mesh's own tree or grid, so a big mesh
     /// costs what is near. For debug drawing's colliders view; allocates
@@ -1349,6 +1397,12 @@ impl Physics3D {
             for e in hull.edges() {
                 let [a, b] = e.vertices;
                 edge(place(points[a as usize]), place(points[b as usize]));
+            }
+        } else if let Some(compound) = shape.as_compound() {
+            for (pose, part) in compound.shapes() {
+                part_edges(part, |a, b| {
+                    edge(place(pose.transform_point(a)), place(pose.transform_point(b)));
+                });
             }
         }
         true
@@ -1778,6 +1832,8 @@ pub(crate) fn start(ctx: &mut Ctx, gravity: Vec3) {
     ctx.world.reflect::<SquareColliderFocus>();
     ctx.world.reflect::<TerrainCollider>();
     ctx.world.reflect::<Joint3D>();
+    ctx.world.reflect::<ContactModifier3D>();
+    ctx.world.reflect::<crate::water::Buoyancy>();
 }
 
 /// Steps the 3D physics world one simulation tick: picks up new, changed
