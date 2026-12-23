@@ -905,7 +905,9 @@ impl Stage {
         } else {
             0.0
         };
+        // Without light, colors as they were chosen.
         lighting.ambient_intensity = if unlit { 1.6 } else { usual.ambient_intensity };
+        lighting.ambient_saturation = if unlit { 0.0 } else { usual.ambient_saturation };
         let mut lights: Vec<Entity> = Vec::new();
         lights.extend(ctx.world.query::<(Entity, &d3::PointLight)>().iter().map(|(e, _)| e));
         lights.extend(ctx.world.query::<(Entity, &d3::SpotLight)>().iter().map(|(e, _)| e));

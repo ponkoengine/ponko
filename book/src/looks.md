@@ -81,7 +81,7 @@ under the resource `LevelLook`. Angles are in degrees, colours are
 | Part | Keys |
 |---|---|
 | `sun` | `height` above the horizon (below 0 it is night) and `turn` (0 is -Z, 90 is +X), `color`, `strength`, `shadows` |
-| `sky` | `kind`: `"clear"`, `"clouds"` or `"flat"`; `light`, `haze`, `sun_size`, `stars`, `night_light`. With clouds: `clouds`, `cloud_height`, `cloud_wind`, `moon`. Flat: `above`, `around`, `below` |
+| `sky` | `kind`: `"clear"`, `"clouds"` or `"flat"`; `light`, `haze`, `sun_size`, `stars`, `night_light`, `land`. With clouds: `clouds`, `cloud_height`, `cloud_wind`, `moon`. Flat: `above`, `around`, `below` |
 | `fog` | On the ground: `density`, `height`, `falloff`. In the distance: `start`, `end`. `color` (under a flat sky), `sun_glow`, `beams` |
 | `weather` | `kind`: `"dry"`, `"rain"` or `"snow"`; `strength`, `wind` |
 | `picture` | `exposure`, `auto_exposure`, `curve`, `glow`, `contrast`, `saturation`, `temperature`, `tint`, `vignette`, `grain`, `colors` (a [LUT](3d.md#post-processing)) |

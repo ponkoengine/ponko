@@ -425,10 +425,11 @@ pub struct LightBakeScene {
 }
 
 impl LightBakeScene {
-    /// No models yet, lit by `lighting`'s sun and the sky's ambient light
-    /// as the renderer draws it: the sky, ground (and equator) colors of
-    /// `sky` times [`Lighting::ambient_intensity`], also with an atmosphere
-    /// (whose own light the bake doesn't model).
+    /// No models yet, lit by `lighting`'s sun and the sky's light as the
+    /// renderer lights with them: through the air with an atmosphere or a
+    /// sky kit (without its clouds), else with the sky, ground and equator
+    /// colors of `sky`. A sky shader can't run here: those colors stand in
+    /// for it.
     #[must_use]
     pub fn new(lighting: &Lighting, sky: &Sky) -> Self {
         let rgb = |c: Color| {
@@ -437,15 +438,25 @@ impl LightBakeScene {
         };
         let ambient = lighting.ambient_intensity.max(0.0);
         let towards = -lighting.sun_direction.normalize_or_zero();
-        let sun_light = rgb(lighting.sun_color) * lighting.sun_intensity.max(0.0);
+        let worked_out =
+            (sky.atmosphere || sky.kit.is_some()) && sky.shader.is_none() && !(sky.kit.is_some() && sky.authored_ambient);
+        let sun_light = if (sky.atmosphere || sky.kit.is_some()) && sky.shader.is_none() {
+            crate::three::SkyLight::new(lighting, sky).sun.max(Vec3::ZERO)
+        } else {
+            rgb(lighting.sun_color) * lighting.sun_intensity.max(0.0)
+        };
         Self {
             models: Vec::new(),
             lamps: Vec::new(),
             sun: (towards != Vec3::ZERO && sun_light != Vec3::ZERO).then_some((towards, sun_light)),
-            sky: SkyLight {
-                sky: rgb(sky.sky_color) * ambient,
-                ground: rgb(sky.ground_color) * ambient,
-                equator: sky.equator_color.map(|c| rgb(c) * ambient),
+            sky: if worked_out {
+                SkyLight::Worked(crate::three::sky::SkyTable::new(lighting, sky).into(), ambient)
+            } else {
+                SkyLight::Colors {
+                    sky: rgb(sky.sky_color) * ambient,
+                    ground: rgb(sky.ground_color) * ambient,
+                    equator: sky.equator_color.map(|c| rgb(c) * ambient),
+                }
             },
         }
     }
@@ -1700,7 +1711,7 @@ fn trace_scene(scene: &LightBakeScene, bounces: u32) -> (TraceScene, Vec<Tri>, V
         (maps, tri_uvs),
         scene.sun,
         scene.lamps.clone(),
-        scene.sky,
+        scene.sky.clone(),
         bounces,
     );
     (trace, tris, first_tri)

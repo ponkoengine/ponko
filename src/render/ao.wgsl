@@ -134,8 +134,8 @@ fn contact_shadow(p: vec2<i32>, center: vec3<f32>) -> f32 {
     return 0.0;
 }
 
-// A 4x4 ordered (Bayer) pattern of sixteenths, one per traced pixel: with
-// temporal accumulation it offsets each pixel's slice turn so neighbouring
+// A 4x4 ordered (Bayer) pattern of sixteenths, one per traced pixel: it
+// offsets each pixel's slice turn so neighbouring
 // pixels sample different turns and the bilateral filter averages them.
 // Turning every pixel in lockstep made the whole frame's estimate depend on
 // the turn: on grazing ground far away, the open field read darker on some
@@ -171,7 +171,17 @@ fn interleave(p: vec2<i32>) -> f32 {
     // slices point (dividing by the slice count read grazing ground as
     // occluded on some turns and not on others).
     var open = 0.0;
-    let turn = fract(settings.temporal.y + select(0.0, interleave(vec2<i32>(in.at.xy)), settings.temporal.w > 0.0));
+    // Neighbouring pixels look along other slices and, in a still image, at
+    // other distances: the filter averages them, so a few samples a pixel
+    // leave no bands beside a wall. At half resolution it reads the four
+    // pixels around: a pattern of four.
+    let traced_at = vec2<i32>(in.at.xy);
+    let still = settings.temporal.w == 0.0;
+    var turn = interleave(traced_at);
+    if still && settings.temporal.z > 0.0 { turn = floor(turn * 4.0) * 0.25; }
+    turn = fract(settings.temporal.y + turn);
+    let quad = traced_at & vec2<i32>(1);
+    let nearer = select(0.0, f32(quad.x + 2 * quad.y) * 0.25, still);
     for (var slice = 0u; slice < u32(settings.params.z); slice++) {
         let phi = (f32(slice) + 0.5 + turn) * 3.14159265 / settings.params.z;
         let direction = vec2<f32>(cos(phi), sin(phi));
@@ -196,7 +206,7 @@ fn interleave(p: vec2<i32>) -> f32 {
             // through a dynamic index without unrolling the dynamic loop below.
             var best = -1.0;
             for (var step = 1u; step <= u32(settings.params.w); step++) {
-                let offset = direction * sign_side * max(1.0, pixel_radius * pow(f32(step) / settings.params.w, 2.0));
+                let offset = direction * sign_side * max(1.0, pixel_radius * pow((f32(step) - nearer) / settings.params.w, 2.0));
                 let at = p + vec2<i32>(round(offset));
                 if any(at < vec2<i32>(0)) || any(at >= vec2<i32>(textureDimensions(depth))) || is_sky(z_at(at)) { continue; }
                 let delta = position(at) - center;
@@ -238,13 +248,17 @@ fn shorter(best: vec3<f32>, candidate: vec3<f32>, valid: bool) -> vec3<f32> {
 // along the ground, and weighting by that distance alone left the far
 // field unfiltered (and the interleaved turns unaveraged).
 fn neighbour_weight(p: vec2<i32>, q: vec2<i32>, scale: i32, tap: vec4<f32>, center: vec3<f32>, surface: Surface, near: f32) -> f32 {
-    if tap.w == 0.0 { return 0.0; }
     let at = coordinate(q * scale + vec2<i32>(scale / 2));
     let screen = vec2<f32>(at - p) / f32(scale);
+    return exp(-dot(screen, screen) * 0.25) * surface_weight(tap, scale, center, surface, near);
+}
+// The part of it that is about the surface, not the place on screen.
+fn surface_weight(tap: vec4<f32>, scale: i32, center: vec3<f32>, surface: Surface, near: f32) -> f32 {
+    if tap.w == 0.0 { return 0.0; }
     let delta = tap.xyz - center;
     let off_plane = dot(delta, surface.normal);
     let along = max(near, f32(scale * scale) * surface.footprint * surface.footprint);
-    return exp(-dot(screen, screen) * 0.25) * exp(-off_plane * off_plane / near - dot(delta, delta) / along);
+    return exp(-off_plane * off_plane / near - dot(delta, delta) / along);
 }
 // Blue 1 marks screen-space reflections in the target's second level, alpha
 // is their cone's spread (an RG8 target drops both; see ssr.rs).
@@ -293,6 +307,26 @@ fn resolve_ao(in: Full) -> Resolved {
         sum = textureLoad(image, q00, 0).rg * w00 + textureLoad(image, q10, 0).rg * w10
             + textureLoad(image, q01, 0).rg * w01 + textureLoad(image, q11, 0).rg * w11;
         total = w00 + w10 + w01 + w11;
+        if settings.temporal.w == 0.0 {
+            // A still image has only this frame to average the pattern of
+            // four (see `fs_ao`): the sixteen traced pixels around, with
+            // weights that fall off evenly to two of them away, count each
+            // of the four alike wherever between them `p` lies.
+            sum = vec2<f32>(0.0);
+            total = 0.0;
+            let middle = (vec2<f32>(p) + 0.5) / 2.0 - 0.5;
+            for (var y = -1; y <= 2; y++) {
+                for (var x = -1; x <= 2; x++) {
+                    let q = vec2<i32>(floor(middle)) + vec2<i32>(x, y);
+                    if any(q < vec2<i32>(0)) || any(q > limit) { continue; }
+                    let tap = traced(q);
+                    let tent = max(2.0 - abs(vec2<f32>(q) - middle), vec2<f32>(0.0));
+                    let w = tent.x * tent.y * surface_weight(tap, 2, center, surface, near);
+                    sum += textureLoad(image, q, 0).rg * w;
+                    total += w;
+                }
+            }
+        }
     } else {
         let surface = surface_at(p, center, view);
         let size = vec2<i32>(textureDimensions(image));

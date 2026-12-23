@@ -491,8 +491,11 @@ pub struct PonkoLighting {
     pub sky_color: PonkoColor,
     /// Light from below, on surfaces facing down.
     pub ground_color: PonkoColor,
-    /// Brightness of sky and ground light.
+    /// Brightness of sky and ground light. Default 1.5.
     pub ambient_intensity: f32,
+    /// How much of the sky's color is in its light, 0 (grey) to 1 (as blue
+    /// as the sky). Default 0.4. Only with an atmosphere.
+    pub ambient_saturation: f32,
     /// Whether the sun casts shadows.
     pub shadows: bool,
     /// How far from the camera shadows reach.
@@ -560,6 +563,8 @@ pub struct PonkoSky {
     pub stars: f32,
     /// Light at night.
     pub night_light: PonkoColor,
+    /// The land past the end of the level, up to the horizon.
+    pub land_color: PonkoColor,
     /// Fog thickness near the ground, per world unit; 0 is none.
     pub fog_density: f32,
     /// The height the fog lies at.
@@ -2627,6 +2632,7 @@ pub(crate) fn lighting_to_c(l: &ponko::render::Lighting, sky: &Sky) -> PonkoLigh
         sky_color: to_c(sky.sky_color),
         ground_color: to_c(sky.ground_color),
         ambient_intensity: l.ambient_intensity,
+        ambient_saturation: l.ambient_saturation,
         shadows: l.shadows,
         shadow_distance: l.shadow_distance,
         shadow_cascades: l.shadow_cascades,
@@ -2702,6 +2708,7 @@ pub(crate) unsafe fn set_lighting(ctx: *mut PonkoCtx, lighting: *const PonkoLigh
             lighting.sun_color = color(l.sun_color);
             lighting.sun_intensity = l.sun_intensity;
             lighting.ambient_intensity = l.ambient_intensity;
+            lighting.ambient_saturation = l.ambient_saturation;
             lighting.shadows = l.shadows;
             lighting.shadow_distance = l.shadow_distance;
             lighting.shadow_cascades = l.shadow_cascades;
@@ -2740,6 +2747,7 @@ pub unsafe extern "C" fn ponko_ctx_sky(ctx: *mut PonkoCtx, out_sky: *mut PonkoSk
                     sun_size: s.sun_size,
                     stars: s.stars,
                     night_light: to_c(s.night_light),
+                    land_color: to_c(s.land_color),
                     fog_density: s.fog_density,
                     fog_height: s.fog_height,
                     fog_falloff: s.fog_falloff,
@@ -2811,6 +2819,7 @@ pub unsafe extern "C" fn ponko_ctx_set_sky(ctx: *mut PonkoCtx, sky: *const Ponko
             sky.sun_size = s.sun_size;
             sky.stars = s.stars;
             sky.night_light = to_c(s.night_light);
+            sky.land_color = to_c(s.land_color);
             sky.fog_density = s.fog_density;
             sky.fog_height = s.fog_height;
             sky.fog_falloff = s.fog_falloff;

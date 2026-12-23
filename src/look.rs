@@ -90,6 +90,10 @@ part! {
         /// The light at night: moon and stars.
         #[serde(with = "hex")]
         night_light: Color,
+        /// The land past the end of the level, up to the horizon: with the
+        /// colour of the ground, the level seems to go on.
+        #[serde(with = "hex")]
+        land: Color,
         /// `clouds` only: how much of the sky they cover.
         #[field(limit = 0.0..=1.0)]
         clouds: f32,

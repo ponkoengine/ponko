@@ -1758,7 +1758,7 @@ pub(crate) fn linear_depth(depth: f32, near: f32, far: f32) -> f32 {
 /// # Defaults and cost
 ///
 /// [`Default`] is a warm sun of intensity 3 shining down and a little
-/// sideways, ambient light at the sky's own brightness, bounced light off,
+/// sideways, ambient light a little brighter and much greyer than the sky, bounced light off,
 /// and shadows on: the sun's cast out to 60 world units in 4 cascades of
 /// 2048 x 2048 texels (`4 * resolution² * cascades` bytes: 64 MiB), the
 /// far cascades refitted every 2 frames, and up to 12 point and spot light
@@ -1778,8 +1778,18 @@ pub struct Lighting {
     pub sun_intensity: f32,
     /// How bright the ambient light from the sky and the ground is: 1 is as
     /// bright as the sky makes it (or the [`Sky`]'s flat colors, without
-    /// an atmosphere). Default 1.
+    /// an atmosphere). Above 1 it brightens the shade, and what reflects
+    /// the sky still shows it as it is. Default 1.5: a picture shows less of
+    /// the difference between sun and shade than an eye sees outside.
     pub ambient_intensity: f32,
+    /// How much of the sky's color is in its light: 1 lights the shade as
+    /// blue as a clear sky really does, 0 is grey light of the same
+    /// brightness. An eye gets used to the blue and a picture doesn't, so
+    /// the default is 0.4. Only for the light worked out from the sun: the
+    /// colors of a flat sky, a sky shader, an environment map and
+    /// [`Sky::night_light`] stay as they were chosen. The sky itself looks
+    /// the same.
+    pub ambient_saturation: f32,
     /// Whether the sun casts shadows, and point and spot lights with
     /// `shadows` set too (off turns every shadow off). Default on.
     pub shadows: bool,
@@ -1926,7 +1936,8 @@ impl Default for Lighting {
             sun_direction: Vec3::new(-0.4, -1.0, -0.3),
             sun_color: Color::hex(0xFFF4E0),
             sun_intensity: 3.0,
-            ambient_intensity: 1.0,
+            ambient_intensity: 1.5,
+            ambient_saturation: 0.4,
             shadows: true,
             shadow_distance: 60.0,
             shadow_cascades: 4,
@@ -1947,6 +1958,15 @@ impl Default for Lighting {
 }
 
 impl Lighting {
+    /// [`ambient_saturation`](Self::ambient_saturation) in its range (1
+    /// where it isn't a number).
+    pub(crate) fn ambient_saturation(&self) -> f32 {
+        if self.ambient_saturation.is_nan() {
+            1.0
+        } else {
+            self.ambient_saturation.clamp(0.0, 1.0)
+        }
+    }
     /// The sun's shadow map size, clamped to what the GPU can make (`limit`
     /// 0: no limit known).
     pub(crate) fn shadow_size(&self, limit: u32) -> u32 {

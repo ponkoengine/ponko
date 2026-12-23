@@ -25,6 +25,8 @@ pub(super) struct Environment {
     buffers: Vec<wgpu::Buffer>,
     /// What `buffers[0]` (the sky settings) holds: only changes are uploaded.
     settings_mirror: crate::render::traffic::Mirror,
+    /// What it holds.
+    settings: Settings,
     groups: Vec<wgpu::BindGroup>,
     cube: wgpu::RenderPipeline,
     filter: wgpu::RenderPipeline,
@@ -69,8 +71,8 @@ pub(super) struct Environment {
 
 /// What the sky's maps are baked from: the sun and sky light (22 values),
 /// then whether a sky shader draws the sky, and its id, authored-ambient
-/// flag and sixteen parameters.
-type SkyKey = [f32; 41];
+/// flag and sixteen parameters; last how much color its light keeps.
+type SkyKey = [f32; 42];
 
 /// A refreshing probe's own textures: its cube strip, kept over the frames
 /// its faces are filtered in, and the copy of its maps that is filtered into
@@ -141,6 +143,39 @@ fn budgeted_rebake(baked: Option<&SkyKey>, key: &SkyKey, stale: u32, since_bake:
     (bake, next)
 }
 
+/// What the bakes read (`Config` in environment.wgsl).
+type Settings = [[f32; 4]; 6];
+
+/// Slot `slot`'s settings before the first sky, its maps moved up by `up` rows.
+fn settings_of(slot: f32, up: f32) -> Settings {
+    let mut settings = [[0.0; 4]; 6];
+    settings[0] = [slot, 0.0, 1.0, up];
+    settings[4][3] = 1.0;
+    settings[5] = [1.0, 1.0, 0.0, 0.0];
+    settings
+}
+
+/// How the light the sky gives differs from the sky as it is seen
+/// (`Lighting::ambient_intensity` and `ambient_saturation`).
+#[derive(Clone, Copy)]
+pub(super) struct SoftSky {
+    pub intensity: f32,
+    pub saturation: f32,
+    /// What of the sky's light is the night's, which keeps its color.
+    pub night: [f32; 3],
+}
+
+impl SoftSky {
+    /// `soften` and `strength` in environment.wgsl. Light may be stronger
+    /// than the sky looks; what reflects the sky shows it no brighter than
+    /// it is.
+    pub fn settings(self) -> [[f32; 4]; 2] {
+        let [r, g, b] = self.night;
+        let reflected = self.intensity.min(1.0);
+        [[r, g, b, self.saturation], [self.intensity, reflected, 0.0, 0.0]]
+    }
+}
+
 impl Environment {
     pub fn new(device: &wgpu::Device, sky: &wgpu::TextureView) -> Self {
         let texture = |label, width, height| {
@@ -209,7 +244,7 @@ impl Environment {
                     .uploading(Upload::Uniforms)
                     .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                         label: Some("IBL config"),
-                        contents: bytemuck::cast_slice(&[[slot as f32, 0.0, 1.0, 0.0], [0.0; 4], [0.0; 4], [0.0; 4]]),
+                        contents: bytemuck::cast_slice(&settings_of(slot as f32, 0.0)),
                         usage: wgpu::BufferUsages::UNIFORM
                             | wgpu::BufferUsages::COPY_DST
                             | crate::render::traffic::MIRRORED,
@@ -326,6 +361,7 @@ impl Environment {
             sky_group,
             buffers,
             settings_mirror: Default::default(),
+            settings: settings_of(0.0, 0.0),
             groups,
             brdf_pending: AtomicBool::new(true),
             dirty: AtomicBool::new(true),
@@ -387,18 +423,19 @@ impl Environment {
         &mut self,
         queue: &wgpu::Queue,
         lighting: [f32; 22],
+        soft: SoftSky,
         shader: Option<[f32; 18]>,
         atmosphere: bool,
-        intensity: f32,
         authored_ambient: bool,
         // Sky, ground and equator light (w 1 to use the equator).
         [mut sky, mut ground, equator]: [[f32; 4]; 3],
     ) {
-        let mut key = [0.0; 41];
+        let mut key = [0.0; 42];
+        key[41] = soft.saturation;
         key[..22].copy_from_slice(&lighting);
         if let Some(shader) = shader {
             key[22] = 1.0;
-            key[23..].copy_from_slice(&shader);
+            key[23..41].copy_from_slice(&shader);
         }
         self.since_bake = self.since_bake.saturating_add(1);
         let (bake, stale) = budgeted_rebake(self.key.as_ref(), &key, self.stale, self.since_bake);
@@ -412,11 +449,43 @@ impl Environment {
         let authored_map = self.map.is_some();
         sky[3] = f32::from(authored_ambient && !authored_map);
         ground[3] = f32::from(authored_map);
-        let intensity = if authored_map { self.map_intensity } else { intensity };
-        let settings = [[0.0, f32::from(atmosphere), intensity, 0.0], sky, ground, equator];
-        let settings = bytemuck::cast_slice(&settings);
+        let intensity = if authored_map { self.map_intensity } else { soft.intensity };
+        let [soften, strength] = SoftSky { intensity, ..soft }.settings();
+        let settings = [
+            [0.0, f32::from(atmosphere), strength[1], 0.0],
+            sky,
+            ground,
+            equator,
+            soften,
+            strength,
+        ];
         self.settings_mirror
-            .upload(queue, Upload::Uniforms, &self.buffers[0], 0, settings);
+            .upload(queue, Upload::Uniforms, &self.buffers[0], 0, bytemuck::cast_slice(&settings));
+        if self.settings != settings {
+            // The probes', which see the same sky behind their scene.
+            self.settings = settings;
+            for slot in 1..self.buffers.len() as u32 {
+                let own = self.probe_settings(slot, 0.0);
+                queue
+                    .uploading(Upload::Uniforms)
+                    .write_buffer(&self.buffers[slot as usize], 0, bytemuck::cast_slice(&own));
+                if let Some(Some(staging)) = self.staging.get(slot as usize - 1) {
+                    let own = self.probe_settings(slot, 128.0 + slot as f32 * 256.0);
+                    queue
+                        .uploading(Upload::Uniforms)
+                        .write_buffer(&staging.config, 0, bytemuck::cast_slice(&own));
+                }
+            }
+        }
+    }
+    /// Probe slot `slot`'s settings: the sky's, but what it sees of it isn't
+    /// scaled yet. `up`: how many rows its maps are moved up.
+    fn probe_settings(&self, slot: u32, up: f32) -> Settings {
+        let mut own = self.settings;
+        own[0] = [slot as f32, own[0][1], 1.0, up];
+        own[2][3] = 0.0;
+        own[5][1] = 1.0;
+        own
     }
     fn draw(
         encoder: &mut wgpu::CommandEncoder,
@@ -678,13 +747,8 @@ impl Environment {
             .uploading(Upload::Uniforms)
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("probe refresh config"),
-                contents: bytemuck::cast_slice(&[
-                    [slot as f32, 0.0, 1.0, 128.0 + slot as f32 * 256.0],
-                    [0.0; 4],
-                    [0.0; 4],
-                    [0.0; 4],
-                ]),
-                usage: wgpu::BufferUsages::UNIFORM,
+                contents: bytemuck::cast_slice(&self.probe_settings(slot, 128.0 + slot as f32 * 256.0)),
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             });
         let group = |texture: &wgpu::Texture| {
             let view = texture.create_view(&Default::default());
@@ -878,7 +942,7 @@ mod tests {
 
     #[test]
     fn slow_sky_drift_rebakes_once_a_second_and_visible_changes_at_once() {
-        let mut key = [0.5; 41];
+        let mut key = [0.5; 42];
         assert_eq!(rebake(None, &key, 0), (true, 0));
         let baked = key;
         assert_eq!(rebake(Some(&baked), &key, 0), (false, 0));
@@ -911,7 +975,7 @@ mod tests {
     #[test]
     fn a_sky_shaders_changes_bake_on_a_budget_and_a_new_sky_at_once() {
         let budget = crate::three::SkyShader::REBUILD_FRAMES;
-        let mut atmosphere = [0.5; 41];
+        let mut atmosphere = [0.5; 42];
         atmosphere[22..].fill(0.0);
         let mut shader = atmosphere;
         shader[22] = 1.0; // a sky shader, id 0

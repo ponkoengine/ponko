@@ -71,6 +71,10 @@ struct Updates {
     params: [f32; 4],
     /// Probes along each axis, and the spacing.
     grid: [f32; 4],
+    /// The night's light, and how much color the rest of the sky's keeps.
+    soften: [f32; 4],
+    /// How bright the sky's light is, and how bright its maps already are.
+    strength: [f32; 4],
 }
 
 pub(super) struct Gi {
@@ -434,7 +438,14 @@ impl Gi {
 
     /// Makes the atlas fit `frame`'s grid (true when it's a new one: the
     /// frame bind groups must take it), and writes this frame's updates.
-    pub fn prepare(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, frame: &GiFrame) -> bool {
+    pub fn prepare(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        frame: &GiFrame,
+        sky: super::environment::SoftSky,
+    ) -> bool {
+        let [soften, strength] = sky.settings();
         let slots = frame.grid.total();
         let remade = slots != self.slots;
         if remade {
@@ -460,6 +471,8 @@ impl Gi {
             list: [ProbeUpdate::default(); MAX_UPDATES as usize],
             params: [frame.near, frame.far, self.rows as f32, VIEW_SIZE as f32],
             grid: frame.grid.counts.as_vec3().extend(frame.grid.spacing).to_array(),
+            soften,
+            strength,
         };
         for (u, out) in frame.updates.iter().zip(&mut updates.list) {
             let (column, row) = (u.slot % COLUMNS, u.slot / COLUMNS);

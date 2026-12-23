@@ -27,22 +27,30 @@ pub(super) struct Lamp {
     pub cone: Option<(Vec3, f32, f32)>,
 }
 
-/// The sky's light from each direction: as the renderer's ambient light
-/// without an atmosphere (sky above, ground below, an optional equator
-/// color on the horizon), times the ambient intensity.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct SkyLight {
-    pub sky: Vec3,
-    pub ground: Vec3,
-    pub equator: Option<Vec3>,
+/// The sky's light from each direction, as the renderer's ambient light:
+/// times the ambient intensity.
+#[derive(Clone, Debug)]
+pub(super) enum SkyLight {
+    /// Without an atmosphere: sky above, ground below, an optional equator
+    /// color on the horizon.
+    Colors {
+        sky: Vec3,
+        ground: Vec3,
+        equator: Option<Vec3>,
+    },
+    /// The atmosphere, worked out from the sun, and how bright its light is.
+    Worked(std::sync::Arc<crate::three::sky::SkyTable>, f32),
 }
 
 impl SkyLight {
     pub fn radiance(&self, d: Vec3) -> Vec3 {
-        match self.equator {
-            Some(e) if d.y >= 0.0 => e.lerp(self.sky, d.y),
-            Some(e) => e.lerp(self.ground, -d.y),
-            None => self.ground.lerp(self.sky, d.y * 0.5 + 0.5),
+        match self {
+            Self::Worked(sky, strength) => sky.light(d) * *strength,
+            &Self::Colors { sky, ground, equator } => match equator {
+                Some(e) if d.y >= 0.0 => e.lerp(sky, d.y),
+                Some(e) => e.lerp(ground, -d.y),
+                None => ground.lerp(sky, d.y * 0.5 + 0.5),
+            },
         }
     }
 }

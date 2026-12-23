@@ -149,6 +149,8 @@ shown! { c, v;
     #[cfg(feature = "3d")]
     night_light: Color { c.scene3d.sky.night_light } { c.scene3d.sky.night_light = v }
     #[cfg(feature = "3d")]
+    land: Color { c.scene3d.sky.land_color } { c.scene3d.sky.land_color = v }
+    #[cfg(feature = "3d")]
     above: Color { c.scene3d.sky.sky_color } { c.scene3d.sky.sky_color = v }
     #[cfg(feature = "3d")]
     around: Option<Color> { c.scene3d.sky.equator_color } { c.scene3d.sky.equator_color = v }
@@ -550,6 +552,7 @@ impl Shown {
         set(&mut self.sun_size, sky.sun_size);
         set(&mut self.stars, sky.stars);
         set(&mut self.night_light, sky.night_light);
+        set(&mut self.land, sky.land);
         set(&mut self.above, sky.above);
         set(&mut self.below, sky.below);
         if sky.around.is_some() {

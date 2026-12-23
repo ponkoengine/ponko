@@ -54,7 +54,8 @@ fn kit_key_dir(key: vec4<f32>) -> vec3<f32> {
 
 // Light from the sky around the clouds (the ambient light).
 fn kit_cloud_ambient() -> vec3<f32> {
-    return max(frame.sky.rgb, frame.night.rgb) + kit_moonlight() * 0.5;
+    // As the sky is, not as strong as it lights the ground (`frame.sky.w`).
+    return max(frame.sky.rgb / max(frame.sky.w, 1e-3), frame.night.rgb) + kit_moonlight() * 0.5;
 }
 
 // The moon in direction `dir`: its glow everywhere, its face in the
@@ -157,7 +158,7 @@ fn kit_sun(dir: vec3<f32>) -> vec3<f32> {
     if frame.sky_kit[6].w > 0.5 {
         color = transmittance(vec3<f32>(0.0, GROUND + 0.002, 0.0), kit_sun_dir()) * kit_sun_light();
     }
-    return color * disk * 40.0 * step(-0.02, dir.y);
+    return color * disk * 40.0 * smoothstep(-0.012, 0.0, dir.y);
 }
 
 // How much an overcast layer shades the air under it from the sun, 0
@@ -170,8 +171,7 @@ fn kit_overcast() -> f32 {
 // The light of the air alone in direction `dir`: the atmosphere (shaded by
 // an overcast) and the night's glow.
 fn kit_air(dir: vec3<f32>) -> vec3<f32> {
-    let air = scattered(dir, kit_sun_dir()) * kit_sun_light() * SKY_GAIN * (1.0 - kit_overcast());
-    return air + frame.night.rgb * 0.5;
+    return air_and_land(dir, kit_sun_dir(), kit_sun_light(), 1.0 - kit_overcast());
 }
 
 // Where the air's lookup texture is in the IBL atlas (`sky_texture`): 256 x

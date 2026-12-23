@@ -140,7 +140,12 @@ impl Renderer3D {
         let gi_frame = frame.gi.as_deref().filter(|_| self.frame_sources.gi);
         {
             crate::profile_scope!("render/prepare/gi");
-            self.prepare_gi(device, queue, gi_frame, view.origin);
+            let mut soft = self.soft_sky(scene.lighting, scene.sky);
+            if frame.environment.is_some() {
+                soft.saturation = 1.0;
+                soft.night = [0.0; 3];
+            }
+            self.prepare_gi(device, queue, gi_frame, soft, view.origin);
         }
         // A reload changes every view's shading: each window view drops
         // its history too, the next time it draws.
@@ -867,6 +872,20 @@ impl Renderer3D {
         }
     }
 
+    /// How the light the sky gives differs from the sky as it is seen. What
+    /// is worked out from the sun is softened; colors somebody chose (a flat
+    /// sky, a sky shader, an environment map, the night) are not.
+    fn soft_sky(&self, lighting: &crate::three::Lighting, sky: &crate::three::Sky) -> crate::render::environment::SoftSky {
+        let worked_out = self.atmosphere && self.sky_shader.is_none();
+        let [r, g, b, _] = linear(sky.night_light);
+        crate::render::environment::SoftSky {
+            intensity: lighting.ambient_intensity.max(0.0),
+            saturation: if worked_out { lighting.ambient_saturation() } else { 1.0 },
+            // Half of it is in the sky as it is drawn (`fs_lut`).
+            night: if worked_out { [r * 0.5, g * 0.5, b * 0.5] } else { [0.0; 3] },
+        }
+    }
+
     /// Step 2: global illumination's probes, made when first on and bound to
     /// every frame (again when their atlas is remade).
     /// `origin`: the main view's render origin (camera-relative rendering;
@@ -876,6 +895,7 @@ impl Renderer3D {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         gi_frame: Option<&crate::three::gi::GiFrame>,
+        soft: crate::render::environment::SoftSky,
         origin: Vec3,
     ) {
         // Global illumination: the probes are made when first on, and their
@@ -897,7 +917,7 @@ impl Renderer3D {
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(gi.resolve.clone());
             }
-            let mut remade = gi.prepare(device, queue, g) || gi.face_groups.is_empty();
+            let mut remade = gi.prepare(device, queue, g, soft) || gi.face_groups.is_empty();
             remade |= gi
                 .lights
                 .upload(device, queue, &g.capture.lights, &g.capture.decals, origin);
@@ -1692,7 +1712,6 @@ impl Renderer3D {
             let [r, g, b, _] = linear(c);
             [r * k, g * k, b * k, 0.0]
         };
-        let ambient = |light: Vec3| (light * lighting.ambient_intensity).extend(0.0).to_array();
         let sun = (-lighting.sun_direction).try_normalize().unwrap_or(Vec3::Y);
         let mut light_view_proj = [Mat4::IDENTITY.to_cols_array_2d(); MAX_LIGHT_SHADOW_VIEWS];
         for (mine, theirs) in light_view_proj.iter_mut().zip(&frame.lights.shadow_views) {
@@ -1744,8 +1763,9 @@ impl Renderer3D {
             // w: how much of the sun a shadow takes away
             // (`Lighting::shadow_strength`).
             sun_color: light.sun.extend(lighting.shadow_strength()).to_array(),
-            sky: ambient(light.sky),
-            ground: ambient(light.ground),
+            // w: its strength, which is already in it.
+            sky: (light.sky * lighting.ambient_intensity).extend(lighting.ambient_intensity).to_array(),
+            ground: (light.ground * lighting.ambient_intensity).extend(0.0).to_array(),
             // The shadow lookup moves out along the normal by 1.5 texels,
             // against acne on surfaces facing away from the sun (by the
             // kernel's radius with the tent filters).
@@ -1815,6 +1835,7 @@ impl Renderer3D {
             weather_map: frame.weather_map.area,
             weather_amounts: frame.weather_map.amounts,
             baked_probes: self.baked_probes.extend(0.0).to_array(),
+            land: scaled(sky.land_color, 1.0),
         };
         if self.screen.ssr_transparent {
             // Reflections on transparent surfaces: their strength and reach.
@@ -1852,6 +1873,7 @@ impl Renderer3D {
         };
         self.environment
             .prepare_map(queue, frame.environment.as_ref(), lighting.ambient_intensity);
+        let soft = self.soft_sky(lighting, sky);
         self.environment.prepare(
             queue,
             [
@@ -1878,6 +1900,7 @@ impl Renderer3D {
                 equator[2],
                 equator[3],
             ],
+            soft,
             self.sky_shader
                 .map(|id| {
                     let mut key = [0.0; 18];
@@ -1901,7 +1924,6 @@ impl Renderer3D {
                     Some(key)
                 }),
             self.atmosphere,
-            lighting.ambient_intensity,
             authored_ambient && self.atmosphere,
             [uniform.sky, uniform.ground, equator],
         );
@@ -1961,6 +1983,8 @@ impl Renderer3D {
             // Captures use sky IBL only, preventing recursive probe feedback.
             if self.environment.is_capture(view.target) {
                 theirs.probes.fill(Default::default());
+                // The sky leaves its alpha at 0 there (see `fs_sky`).
+                theirs.gi[0][2] = 1.0;
             }
             // An icon, of a world of its own: none of the game world's
             // shadows, fog, probes or global illumination.

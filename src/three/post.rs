@@ -181,19 +181,20 @@ pub(crate) const MIN_RENDER_SCALE: f32 = 0.25;
 pub(crate) const MAX_RENDER_SCALE: f32 = 2.0;
 
 /// Ground-truth ambient occlusion. Radius is in world units; quality controls
-/// angular slices and horizon steps. Disabled by default to preserve scenes.
+/// angular slices and horizon steps. On by default, so that things stand on
+/// the ground instead of floating over it.
 /// ```
 /// use ponko::render::AmbientOcclusion;
-/// let ao = ponko::render::AmbientOcclusion { enabled: true, radius: 1.0, ..Default::default() };
-/// assert_eq!(ao.slices, 3);
+/// let ao = ponko::render::AmbientOcclusion { radius: 2.0, ..Default::default() };
+/// assert!(ao.enabled);
 /// ```
 ///
 /// # Defaults and cost
 ///
-/// [`Default`] is off, with a radius of 1, an intensity of 1, 3 slices and 6
-/// steps. While off it costs nothing. On, it adds a full-screen pass before
+/// [`Default`] is on, with a radius of 1, an intensity of 1, 2 slices and 4
+/// steps, at half resolution. While off it costs nothing. On, it adds a full-screen pass before
 /// the opaque lighting (shared with contact shadows, [`Post::contact_shadows`]),
-/// in which each pixel takes about `slices × steps × 2` depth samples (36 at
+/// in which each pixel takes about `slices × steps × 2` depth samples (16 at
 /// the default); [`Post::ao_half_resolution`] traces a quarter of the pixels
 /// and [`Post::ao_temporal`] adds a history image. It needs compute shaders:
 /// WebGL2 draws without it.
@@ -206,19 +207,19 @@ pub struct AmbientOcclusion {
     pub radius: f32,
     /// Occlusion strength, default 1. Zero preserves ambient light.
     pub intensity: f32,
-    /// Angular slices, clamped to 1..=8; default 3.
+    /// Angular slices, clamped to 1..=8; default 2.
     pub slices: u32,
-    /// Horizon samples in each direction, clamped to 1..=16; default 6.
+    /// Horizon samples in each direction, clamped to 1..=16; default 4.
     pub steps: u32,
 }
 impl Default for AmbientOcclusion {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: true,
             radius: 1.0,
             intensity: 1.0,
-            slices: 3,
-            steps: 6,
+            slices: 2,
+            steps: 4,
         }
     }
 }
@@ -635,7 +636,7 @@ pub struct Post {
     /// Ambient-only GTAO, before opaque lighting.
     pub ambient_occlusion: AmbientOcclusion,
     /// Trace GTAO at half width and height, then bilaterally upsample.
-    /// Contact shadows remain full resolution. Default false. Only matters
+    /// Contact shadows remain full resolution. Default true. Only matters
     /// where ambient occlusion runs (not on WebGL2).
     pub ao_half_resolution: bool,
     /// Accumulate GTAO over frames with rotating slices, following the
@@ -864,7 +865,7 @@ impl Default for Post {
             sharpen: 0.0,
             upscaler: Upscaler::Bilinear,
             ambient_occlusion: AmbientOcclusion::default(),
-            ao_half_resolution: false,
+            ao_half_resolution: true,
             ao_temporal: false,
             contact_shadows: 0.0,
             ssr: 0.0,
@@ -1733,7 +1734,13 @@ mod tests {
 
     #[test]
     fn lerp_fades_an_effect_that_one_end_has_off() {
-        let off = Post::default();
+        let off = Post {
+            ambient_occlusion: AmbientOcclusion {
+                enabled: false,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
         let on = Post {
             depth_of_field: DepthOfField {
                 enabled: true,

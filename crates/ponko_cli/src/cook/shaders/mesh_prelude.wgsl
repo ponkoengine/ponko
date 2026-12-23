@@ -80,6 +80,7 @@ struct Frame {
     weather_map: array<vec4<f32>, 2>,
     weather_amounts: array<vec4<f32>, 64>, // 16 to a row
     baked_probes: vec4<f32>, // xyz: baked lighting's lowest probe (see baked.wgsl); w: 0
+    land: vec4<f32>,       // rgb: the land past the end of the level (`Sky::land_color`), linear; w: 0
 };
 
 struct MaterialData {

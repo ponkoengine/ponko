@@ -30,6 +30,7 @@ use super::linear;
 ///   [`fog_color`](Self::fog_color).
 ///
 /// Those four colors are only for the flat sky; the atmosphere makes its own.
+/// Below its horizon lies land of [`land_color`](Self::land_color).
 ///
 /// Or a sky of the game's own: a [`SkyShader`] in [`shader`](Self::shader)
 /// (stylized gradients, painted clouds, a night sky) takes the place of
@@ -71,6 +72,18 @@ pub struct Sky {
     /// [`ground_color`](Self::ground_color) and
     /// [`equator_color`](Self::equator_color)). Default on.
     pub atmosphere: bool,
+    /// With an atmosphere or a sky kit: the land past the end of your level,
+    /// from its edge to the horizon, where it fades into the haze. The sun
+    /// and the sky light it as they light a floor of this color, so with
+    /// the color of your floor the level seems to go on. It also tints the
+    /// light bounced up at things. Default a muted grey green.
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) {
+    /// ctx.scene3d.sky.land_color = Color::hex(0xC9A86A); // a level in the desert
+    /// # }
+    /// ```
+    pub land_color: Color,
     /// Flat sky only: light from the sky, on surfaces facing up. With an
     /// atmosphere, the sky's own light is used instead. Default a grey blue.
     pub sky_color: Color,
@@ -361,13 +374,14 @@ impl Default for Sky {
     fn default() -> Self {
         Self {
             atmosphere: true,
+            land_color: Color::hex(0x868A7C),
             sky_color: Color::hex(0x869BB0),
             ground_color: Color::hex(0x4D4135),
             equator_color: None,
             haze: 1.0,
             sun_size: 1.5,
             stars: 1.0,
-            night_light: Color::hex(0x2C3A56),
+            night_light: Color::hex(0x46546E),
             fog_density: 0.0,
             fog_height: 0.0,
             fog_falloff: 50.0,
@@ -419,8 +433,8 @@ const OZONE: Vec3 = Vec3::new(0.650e-3, 1.881e-3, 0.085e-3);
 /// How bright the sky is for the sun's brightness: makes up for the light
 /// scattered more than once, which the model leaves out. In sky.wgsl too.
 pub(crate) const SKY_GAIN: f32 = 4.0;
-/// How much of the light reaching the ground it reflects.
-const GROUND_ALBEDO: f32 = 0.25;
+/// How fast the land comes out of the haze below the horizon (sky.wgsl too).
+const LAND_CLEARS: f32 = 9.0;
 
 /// How much light the air takes away per kilometer, at height `h` (km).
 fn extinction(h: f32, haze: f32) -> Vec3 {
@@ -493,6 +507,39 @@ fn radiance(dir: Vec3, sun: Vec3, haze: f32) -> Vec3 {
     light
 }
 
+/// `light` with `saturation` of its color, as bright as before
+/// (`Lighting::ambient_saturation`; `soft_sky` in environment.wgsl).
+pub(crate) fn soften(light: Vec3, saturation: f32) -> Vec3 {
+    let grey = light.dot(Vec3::new(0.2126, 0.7152, 0.0722));
+    Vec3::splat(grey).lerp(light, saturation)
+}
+
+/// The sun the sky is drawn for, which its light comes from: which way it is
+/// and its light before the air. The sky kit's own while the directional
+/// light is something else (the moon).
+fn seen_sun(lighting: &Lighting, sky: &Sky) -> (Vec3, Vec3) {
+    let (direction, color, intensity) = match sky.kit.and_then(|k| k.sun) {
+        Some(own) => (own.direction, own.color, own.intensity.max(0.0)),
+        None => (lighting.sun_direction, lighting.sun_color, lighting.sun_intensity),
+    };
+    let [r, g, b, _] = linear(color);
+    let to_sun = (-direction).try_normalize().unwrap_or(Vec3::Y);
+    (to_sun, Vec3::new(r, g, b) * intensity)
+}
+
+/// What is seen in direction `dir` of light `sunlight` from `sun`: the air
+/// with the night's glow, and below the horizon land that gives off `land` (`air_and_land` in
+/// sky.wgsl, from the ground).
+fn seen(dir: Vec3, sun: Vec3, sunlight: Vec3, night: Vec3, haze: f32, land: Vec3) -> Vec3 {
+    let air = |dir| radiance(dir, sun, haze) * sunlight * SKY_GAIN + night;
+    if dir.y >= 0.0 {
+        return air(dir);
+    }
+    let horizon = Vec3::new(dir.x, 0.0, dir.z).normalize_or(Vec3::X);
+    let hazy = (dir.y * LAND_CLEARS).exp();
+    land.lerp(air((horizon + Vec3::Y * 0.002).normalize()), hazy)
+}
+
 /// The sun and ambient light the atmosphere gives: `lighting` with the
 /// sun's color dimmed and reddened by the air it comes through, and its sky
 /// and ground light worked out from the sky. Colors are linear.
@@ -531,16 +578,7 @@ impl SkyLight {
         let haze = sky.haze.max(0.0);
         // The directional light through the air.
         let direct = light_out * transmittance(ground, to_light, haze);
-        // The sky's light comes from the sun it is drawn for: the sky kit's
-        // own while the directional light is something else (the moon).
-        let (to_sun, sun_out) = match sky.kit.and_then(|k| k.sun) {
-            Some(own) => {
-                let [r, g, b, _] = linear(own.color);
-                let to_sun = (-own.direction).try_normalize().unwrap_or(Vec3::Y);
-                (to_sun, Vec3::new(r, g, b) * own.intensity.max(0.0))
-            }
-            None => (to_light, light_out),
-        };
+        let (to_sun, sun_out) = seen_sun(lighting, sky);
         // Cosine-weighted average of the sky over the upper half: four
         // rings of eight directions.
         let mut total = Vec3::ZERO;
@@ -557,13 +595,72 @@ impl SkyLight {
         }
         let [nr, ng, nb, _] = linear(sky.night_light);
         let night = Vec3::new(nr, ng, nb);
-        let sky_light = total / weights * sun_out * SKY_GAIN + night;
-        let ground_light = GROUND_ALBEDO * (direct * to_light.y.max(0.0) / std::f32::consts::PI + sky_light);
+        let day = total / weights * sun_out * SKY_GAIN;
+        let saturation = lighting.ambient_saturation();
+        let sky_light = soften(day, saturation) + night;
+        // The land as the sky texture has it: lit as a floor of its color is.
+        let [r, g, b, _] = linear(sky.land_color);
+        let above =
+            direct * to_light.y.max(0.0) / std::f32::consts::PI + sky_light * lighting.ambient_intensity.max(0.0);
+        let ground_light = Vec3::new(r, g, b) * above;
         Self {
             sun: direct,
             sky: sky_light,
             ground: ground_light,
         }
+    }
+}
+
+/// The light the atmosphere gives from every direction, as the renderer's
+/// sky texture has it (softened, before `ambient_intensity`), for light
+/// worked out on the CPU: baked lighting.
+#[derive(Debug)]
+pub(crate) struct SkyTable {
+    /// Rows from straight up to straight down, evenly by height (`y`).
+    light: Vec<Vec3>,
+}
+
+impl SkyTable {
+    pub const AROUND: usize = 48;
+    pub const ROWS: usize = 32;
+
+    pub fn new(lighting: &Lighting, sky: &Sky) -> Self {
+        let (to_sun, sun_out) = seen_sun(lighting, sky);
+        let haze = sky.haze.max(0.0);
+        let [r, g, b, _] = linear(sky.night_light);
+        let night = Vec3::new(r, g, b) * 0.5; // as `fs_lut` in sky.wgsl
+        let saturation = lighting.ambient_saturation();
+        let land = SkyLight::new(lighting, sky).ground;
+        let mut light = Vec::with_capacity(Self::AROUND * Self::ROWS);
+        for row in 0..Self::ROWS {
+            let y = 1.0 - (row as f32 + 0.5) / Self::ROWS as f32 * 2.0;
+            let flat = (1.0 - y * y).sqrt();
+            for column in 0..Self::AROUND {
+                let (s, c) = ((column as f32 + 0.5) / Self::AROUND as f32 * std::f32::consts::TAU).sin_cos();
+                let whole = seen(Vec3::new(flat * c, y, flat * s), to_sun, sun_out, night, haze, land);
+                light.push(soften(whole - night, saturation) + night);
+            }
+        }
+        Self { light }
+    }
+
+    /// The light row by row, each around from +X towards +Z.
+    pub fn texels(&self) -> &[Vec3] {
+        &self.light
+    }
+
+    /// The light from unit direction `d`.
+    pub fn light(&self, d: Vec3) -> Vec3 {
+        let around = d.z.atan2(d.x) / std::f32::consts::TAU;
+        let x = around.rem_euclid(1.0) * Self::AROUND as f32 - 0.5;
+        let y = ((1.0 - d.y) * 0.5 * Self::ROWS as f32 - 0.5).clamp(0.0, (Self::ROWS - 1) as f32);
+        let (column, row) = (x.floor(), y as usize);
+        let at = |column: f32, row: usize| {
+            let column = column.rem_euclid(Self::AROUND as f32) as usize % Self::AROUND;
+            self.light[row.min(Self::ROWS - 1) * Self::AROUND + column]
+        };
+        let line = |row| at(column, row).lerp(at(column + 1.0, row), x - column);
+        line(row).lerp(line(row + 1), y - row as f32)
     }
 }
 
