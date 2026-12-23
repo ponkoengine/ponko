@@ -333,13 +333,13 @@ fn a_sound_loads_by_name_from_a_memory_source() {
     game().run_headless(0, |ctx| {
         ctx.assets
             .add_source(MemorySource::new("mem").with("sfx/tone.wav", wav(8000, 4000)));
-        let tone = ctx.audio.load("sfx/tone.wav");
+        let tone = ctx.audio.load_sound("sfx/tone.wav");
         // Without the `audio` feature nothing is decoded and sounds last 0 s.
         if cfg!(feature = "audio") {
             assert!((tone.seconds() - 0.5).abs() < 0.01, "{}", tone.seconds());
         }
         assert_eq!(
-            ctx.audio.load("sfx/tone.wav"),
+            ctx.audio.load_sound("sfx/tone.wav"),
             tone,
             "loading again returns the same handle"
         );
@@ -366,9 +366,9 @@ fn repeated_sound_loads_read_a_source_once() {
     let counted = reads.clone();
     game().run_headless(0, move |ctx| {
         ctx.assets.add_source(CountingSounds(counted.clone()));
-        let first = ctx.audio.load("tone.wav");
+        let first = ctx.audio.load_sound("tone.wav");
         for _ in 0..3 {
-            assert_eq!(ctx.audio.load("tone.wav"), first);
+            assert_eq!(ctx.audio.load_sound("tone.wav"), first);
         }
     });
     assert_eq!(reads.get(), 1);
@@ -381,7 +381,7 @@ fn the_same_sound_name_in_two_sources_is_two_sounds_and_the_first_wins() {
             .add_source(MemorySource::new("first").with("tone.wav", wav(8000, 800)));
         ctx.assets
             .add_source(MemorySource::new("second").with("tone.wav", wav(8000, 8000)));
-        let tone = ctx.audio.load("tone.wav");
+        let tone = ctx.audio.load_sound("tone.wav");
         if cfg!(feature = "audio") {
             assert!((tone.seconds() - 0.1).abs() < 0.01, "the first source wins");
         }
@@ -393,7 +393,7 @@ fn a_missing_sound_reports_the_sources_and_folders_searched() {
     let caught = std::panic::catch_unwind(|| {
         game().run_headless(0, |ctx| {
             ctx.assets.add_source(MemorySource::new("mem"));
-            ctx.audio.load("nowhere.wav");
+            ctx.audio.load_sound("nowhere.wav");
         });
     })
     .unwrap_err();
@@ -413,7 +413,7 @@ fn corrupt_sound_bytes_name_the_asset_and_its_source() {
     game().run_headless(0, |ctx| {
         ctx.assets
             .add_source(MemorySource::new("mem").with("broken.wav", b"not audio".to_vec()));
-        ctx.audio.load("broken.wav");
+        ctx.audio.load_sound("broken.wav");
     });
 }
 
@@ -488,7 +488,7 @@ fn music_streams_by_name_from_a_memory_source() {
             "loading again returns the same handle"
         );
         assert_ne!(
-            ctx.audio.load("music/theme.wav"),
+            ctx.audio.load_sound("music/theme.wav"),
             theme,
             "the same name decoded whole is another sound"
         );

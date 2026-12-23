@@ -107,7 +107,7 @@ pub(crate) struct TerrainData {
 /// # fn f(ctx: &mut Ctx) -> Result<(), ponko::error::Error> {
 /// let hill = TerrainTile::spawn_from_file(ctx, "terrain/hill.json", vec3(-32.0, 0.0, -32.0))?;
 /// assert_eq!(ctx.world.get::<TerrainFile>(hill).unwrap().path, "terrain/hill.json");
-/// ctx.assets.save_scene(&ctx.world, "levels/one.json")?; // the hill is in it
+/// ctx.save_scene("levels/one.json")?; // the hill is in it
 /// # Ok(()) }
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, Component, Serialize, Deserialize)]

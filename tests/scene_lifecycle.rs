@@ -86,7 +86,7 @@ fn commands_queued_before_a_load_are_dropped_and_later_ones_apply() {
         .run_headless(2, |ctx| {
             ctx.world.reflect::<Tag>();
             kept = Some(ctx.world.spawn((Tag(1),)));
-            ctx.assets.save_scene(&ctx.world, file.0).unwrap();
+            ctx.save_scene(file.0).unwrap();
         });
     let e = kept.unwrap();
     assert_eq!(
@@ -127,7 +127,7 @@ fn events_sent_before_a_load_can_still_be_read() {
         .run_headless(2, |ctx| {
             ctx.world.reflect::<Tag>();
             ctx.world.spawn((Tag(1),));
-            ctx.assets.save_scene(&ctx.world, file.0).unwrap();
+            ctx.save_scene(file.0).unwrap();
         });
     assert_eq!(got.get(), Some(7));
 }
@@ -140,7 +140,7 @@ fn reflected_resources_follow_the_scene_and_other_state_stays() {
         ctx.world.reflect_resource::<Level>();
         ctx.world.insert_resource(Level(1));
         ctx.world.spawn((Tag(1),));
-        ctx.assets.save_scene(&ctx.world, file.0).unwrap();
+        ctx.save_scene(file.0).unwrap();
 
         ctx.world.insert_resource(Level(5));
         ctx.world.insert_resource(Coins(42));
@@ -234,9 +234,9 @@ mod physics {
             RigidBody::dynamic(),
             Collider::circle(10.0),
         ));
-        ctx.assets.save_scene(&ctx.world, a).unwrap();
+        ctx.save_scene(a).unwrap();
         ctx.world.get_mut::<Transform2D>(ball).unwrap().position = vec2(500.0, 0.0);
-        ctx.assets.save_scene(&ctx.world, b).unwrap();
+        ctx.save_scene(b).unwrap();
         ctx.load_scene(a).unwrap();
         ball
     }
@@ -333,13 +333,9 @@ mod physics {
                 let ball = ctx
                     .world
                     .spawn((Transform2D::at(Vec2::ZERO), RigidBody::fixed(), Collider::circle(10.0)));
-                ctx.assets
-                    .save_scene(&ctx.world, unique("test-lifecycle-query-a.json"))
-                    .unwrap();
+                ctx.save_scene(unique("test-lifecycle-query-a.json")).unwrap();
                 ctx.world.get_mut::<Transform2D>(ball).unwrap().position = vec2(500.0, 0.0);
-                ctx.assets
-                    .save_scene(&ctx.world, unique("test-lifecycle-query-b.json"))
-                    .unwrap();
+                ctx.save_scene(unique("test-lifecycle-query-b.json")).unwrap();
                 ctx.load_scene(unique("test-lifecycle-query-a.json")).unwrap();
             });
         drop((a, b));
@@ -376,7 +372,7 @@ mod physics {
                     RigidBody::dynamic(),
                     Collider::circle(10.0),
                 ));
-                ctx.assets.save_scene(&ctx.world, file.0).unwrap();
+                ctx.save_scene(file.0).unwrap();
             });
     }
 }
@@ -404,9 +400,9 @@ mod physics3d {
                     RigidBody3D::dynamic(),
                     Collider3D::sphere(0.5),
                 ));
-                ctx.assets.save_scene(&ctx.world, a.0).unwrap();
+                ctx.save_scene(a.0).unwrap();
                 ctx.world.get_mut::<Transform3D>(ball).unwrap().position = vec3(50.0, 0.0, 0.0);
-                ctx.assets.save_scene(&ctx.world, b.0).unwrap();
+                ctx.save_scene(b.0).unwrap();
                 ctx.load_scene(a.0).unwrap();
             });
         let p = world
@@ -429,9 +425,9 @@ fn prefabs_stay_cached_across_a_load() {
     let mut world = Game::new("t", 1, 1).run_headless(0, |ctx| {
         ctx.world.reflect::<Tag>();
         let model = ctx.world.spawn((Transform2D::default(), Tag(5)));
-        ctx.assets.save_prefab(&ctx.world, model, prefab.0).unwrap();
+        ctx.save_prefab(model, prefab.0).unwrap();
         ctx.spawn_prefab(prefab.0, vec2(1.0, 0.0)).unwrap();
-        ctx.assets.save_scene(&ctx.world, scene.0).unwrap();
+        ctx.save_scene(scene.0).unwrap();
         // The file is gone, but the prefab was read before the load.
         std::fs::remove_file(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -470,14 +466,14 @@ fn attachments_follow_the_new_scenes_entities() {
             let ring = ctx
                 .world
                 .spawn((Transform2D::default(), ponko::attach::Attached::to(other)));
-            ctx.assets.save_scene(&ctx.world, a.0).unwrap();
+            ctx.save_scene(a.0).unwrap();
             // Scene B: the same ids; the tank moved, the turret sits elsewhere
             // on it, and the ring's entity isn't in it.
             ctx.world.get_mut::<Transform2D>(tank).unwrap().position = vec2(100.0, 0.0);
             *ctx.world.get_mut::<ponko::attach::Attached>(turret).unwrap() =
                 ponko::attach::Attached::to(tank).offset(vec2(10.0, 0.0));
             ctx.world.despawn(other);
-            ctx.assets.save_scene(&ctx.world, b.0).unwrap();
+            ctx.save_scene(b.0).unwrap();
             ctx.load_scene(a.0).unwrap();
             ids = Some((turret, ring));
         });
@@ -500,7 +496,7 @@ fn loads_in_setup_and_simulation_systems_run_on_every_lockstep_peer() {
     Game::new("t", 1, 1).run_headless(0, |ctx| {
         ctx.world.reflect::<Tag>();
         ctx.world.spawn((Tag(7),));
-        ctx.assets.save_scene(&ctx.world, file.0).unwrap();
+        ctx.save_scene(file.0).unwrap();
     });
     let runs: Vec<_> = Net::loopback(2)
         .into_iter()
@@ -523,7 +519,7 @@ fn loads_in_setup_and_simulation_systems_run_on_every_lockstep_peer() {
                         ctx.world.reflect::<Tag>();
                         assert_eq!(ctx.net.state(), NetState::Connecting);
                         // Setup runs on every peer before the first tick.
-                        ctx.load_scene_lockstep(unique("test-lifecycle-lockstep.json")).unwrap();
+                        ctx.load_scene(unique("test-lifecycle-lockstep.json")).unwrap();
                         ctx.world.query::<&mut Tag>().for_each(|t| t.0 = 1);
                     });
                 let desync = world
@@ -597,9 +593,9 @@ mod navigation {
                     .insert_resource(NavMesh3D::bake(&[plane], NavBakeSettings::default()).unwrap());
                 let w = ctx.world.spawn((Transform3D::at(vec3(-6.0, 0.0, 0.0)), Tag(1)));
                 let blocker = ctx.world.spawn((Transform3D::at(vec3(0.0, 0.0, 0.05)), Tag(2)));
-                ctx.assets.save_scene(&ctx.world, a).unwrap();
+                ctx.save_scene(a).unwrap();
                 ctx.world.despawn(blocker);
-                ctx.assets.save_scene(&ctx.world, b).unwrap();
+                ctx.save_scene(b).unwrap();
                 ctx.load_scene(a).unwrap();
                 // Scene A's crowd before the load: both agents stand.
                 ctx.world.insert(w, crowd_agent());
@@ -639,7 +635,7 @@ mod navigation {
             ctx.world
                 .insert_resource(NavMesh3D::bake(&[plane], NavBakeSettings::default()).unwrap());
             ctx.world.spawn((Tag(1),));
-            ctx.assets.save_scene(&ctx.world, file.0).unwrap();
+            ctx.save_scene(file.0).unwrap();
             ctx.load_scene(file.0).unwrap();
         });
         let nav = world.resource::<NavMesh3D>();

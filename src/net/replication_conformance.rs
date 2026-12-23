@@ -135,6 +135,8 @@ pub(super) struct Side {
     pub(super) net: Option<NetMessages>,
     pub(super) rep: Replication,
     pub(super) tick: u64,
+    /// Its ticks a second.
+    hz: f64,
 }
 
 impl Side {
@@ -145,17 +147,22 @@ impl Side {
             net,
             rep,
             tick: 0,
+            hz: HZ,
         }
     }
     /// A tick, as the engine runs one: replication takes what arrived,
     /// the game runs, replication sends.
     fn tick(&mut self, game: impl FnOnce(&mut Self)) {
+        self.tick_after(STEP, game);
+    }
+    /// A tick `elapsed` after the last one.
+    fn tick_after(&mut self, elapsed: Duration, game: impl FnOnce(&mut Self)) {
         if let Some(net) = &mut self.net {
-            let _ = net.poll_elapsed(STEP);
+            let _ = net.poll_elapsed(elapsed);
             net.events().for_each(drop);
         }
         self.rep
-            .begin_tick(self.net.as_mut(), &mut self.world, &mut self.events, self.tick, HZ);
+            .begin_tick(self.net.as_mut(), &mut self.world, &mut self.events, self.tick, self.hz);
         game(self);
         self.rep.end_tick(self.net.as_mut(), &mut self.world);
         self.rep.frame(&mut self.world, 0.0);
@@ -1908,4 +1915,118 @@ fn raw_components_declared_from_c_replicate_every_field_type() {
         "the change arrived"
     );
     assert_eq!(s.sides[1].rep.client_stats().packets_bad, 0);
+}
+
+// ---- Tick rates -----------------------------------------------------------
+
+/// A server and a client whose games run at these rates.
+fn at_rates(server: f64, client: f64, rep: impl FnMut() -> Replication) -> Session {
+    let mut s = Session::over(NetMessages::loopback(2), rep, false);
+    (s.sides[0].hz, s.sides[1].hz) = (server, client);
+    s
+}
+
+/// The inputs the client made and the server applied, from how far each
+/// moved the client's body: every input is the same small step.
+struct Walk {
+    session: Session,
+    server_body: Entity,
+    /// Client ticks for each server tick, and since the last one.
+    per_tick: u64,
+    since: u64,
+}
+
+impl Walk {
+    const STRIDE: f32 = 0.02;
+
+    fn new(server_hz: f64, rep: impl FnMut() -> Replication) -> Self {
+        let mut session = at_rates(server_hz, HZ, rep);
+        session.join(100);
+        let mut owned = Replicated::new();
+        owned.set_owner(Some(session.me(1)));
+        let start = Body { at: vec2(-500.0, 0.0) };
+        let server_body = session.sides[0].world.spawn((start, owned));
+        Self {
+            session,
+            server_body,
+            per_tick: (HZ / server_hz) as u64,
+            since: 0,
+        }
+    }
+
+    /// One 60th of a second, in which the client runs `ticks`; the server
+    /// runs when it is due, unless it `hangs`.
+    fn step(&mut self, ticks: u64, hangs: bool) {
+        for _ in 0..ticks {
+            self.session.sides[1].tick_after(STEP / ticks as u32, |side| {
+                side.rep.set_input(Stick { dir: vec2(0.01, 0.0) });
+            });
+        }
+        self.since += 1;
+        if !hangs && self.since >= self.per_tick {
+            self.session.sides[0].tick_after(STEP * self.since as u32, |_| {});
+            self.since = 0;
+        }
+    }
+
+    fn applied(&self) -> f32 {
+        let body = self.session.sides[0].world.get::<Body>(self.server_body).unwrap();
+        (body.at.x + 500.0) / Self::STRIDE
+    }
+
+    fn lag(&mut self) -> f32 {
+        let mut made = None;
+        self.session.sides[1]
+            .world
+            .query::<&Body>()
+            .for_each(|b| made = Some((b.at.x + 500.0) / Self::STRIDE));
+        made.expect("the client has its body") - self.applied()
+    }
+}
+
+#[test]
+fn a_faster_client_is_back_to_its_usual_lag_after_a_server_hitch() {
+    for server_hz in [60.0, 30.0, 20.0] {
+        let mut walk = Walk::new(server_hz, declarations);
+        (0..600).for_each(|_| walk.step(1, false));
+        let usual = walk.lag();
+        assert!(usual < 10.0, "at {server_hz}: {usual} inputs behind");
+        for _ in 0..3 {
+            (0..30).for_each(|_| walk.step(1, true));
+            (0..120).for_each(|_| walk.step(1, false));
+            // The hitch moved the server's ticks: up to one of them more.
+            let lag = walk.lag();
+            assert!(
+                lag < usual + walk.per_tick as f32 + 0.5,
+                "at {server_hz}: {lag} inputs behind, {usual} before"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_client_sending_twice_its_inputs_moves_at_its_rate() {
+    for server_hz in [60.0, 20.0] {
+        let mut walk = Walk::new(server_hz, declarations);
+        (0..30).for_each(|_| walk.step(1, false));
+        let before = walk.applied();
+        (0..600).for_each(|_| walk.step(2, false));
+        let moved = walk.applied() - before;
+        // Ten seconds of inputs, and the second it may be ahead.
+        assert!((600.0..680.0).contains(&moved), "at {server_hz}: {moved} inputs");
+    }
+}
+
+#[test]
+fn a_client_whose_rate_the_server_does_not_take_is_refused_with_both_rates() {
+    let refused = |server: f64, client: f64, rep: fn() -> Replication| {
+        let mut s = at_rates(server, client, rep);
+        s.run(30, |_, _| {});
+        assert!(s.sides[0].rep.clients().is_empty());
+        s.sides[1].rep.error().expect("refused").to_string()
+    };
+    let error = refused(30.0, 240.0, declarations);
+    assert!(error.contains("240 ticks") && error.contains("at 30,"), "{error}");
+    let error = refused(20.0, 60.0, || declarations().max_client_hz(30.0));
+    assert!(error.contains("60 ticks") && error.contains("1 to 30"), "{error}");
 }

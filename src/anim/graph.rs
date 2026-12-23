@@ -141,7 +141,8 @@ pub enum AnimationParameter {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct AnimationEvent {
-    /// Normalized time in [0, 1); zero fires on loop wrap, not initial entry.
+    /// Normalized time in [0, 1). Zero fires as the clip or state is entered at
+    /// its start, and again at each loop.
     pub time: f32,
     /// Shared event name; reporting clones the Arc without allocating.
     pub name: Arc<str>,
@@ -276,6 +277,64 @@ impl AnimationTransition {
     pub fn with_offset(mut self, offset: f32) -> Self {
         self.offset = offset;
         self
+    }
+}
+
+/// Events kept until the game reads them; later ones are dropped.
+pub(crate) const MAX_EVENTS: usize = 64;
+
+/// The stretch of a clip one update played, in normalized time that counts
+/// whole loops. Shared by the 3D animator and 2D skeletons, so events mean the
+/// same in both.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Played {
+    pub from: f64,
+    pub to: f64,
+    pub looping: bool,
+    /// The clip was entered at `from`: what is keyed right there counts. It
+    /// was already crossed otherwise.
+    pub entered: bool,
+    /// The clip is left at `to`: a loop that would begin there doesn't.
+    pub left: bool,
+}
+
+impl Played {
+    /// Whether it crossed what is keyed at `time` (0 to 1) of loop `cycle`.
+    fn crosses_in(&self, cycle: f64, time: f32) -> bool {
+        let at = cycle + f64::from(time);
+        if at == self.from {
+            return self.entered;
+        }
+        let next_loop = self.left && self.looping && time == 0.;
+        at > self.from && (at < self.to || at == self.to && !next_loop)
+    }
+
+    /// Whether it crossed what is keyed at `time` in any loop.
+    pub fn crosses(&self, time: f32) -> bool {
+        let first = if self.looping { self.from.floor() } else { 0. };
+        // Longer than a loop: the second one crosses everything.
+        self.crosses_in(first, time) || self.looping && self.crosses_in(first + 1., time)
+    }
+
+    /// Adds the names of the events it crossed to `out`, in the order they
+    /// came. `events` are sorted by time.
+    pub fn collect(&self, events: &[AnimationEvent], out: &mut Vec<Arc<str>>) {
+        if events.is_empty() {
+            return;
+        }
+        let mut cycle = if self.looping { self.from.floor() } else { 0. };
+        while cycle <= self.to && out.len() < MAX_EVENTS {
+            for e in events {
+                if out.len() < MAX_EVENTS && self.crosses_in(cycle, e.time) {
+                    out.push(e.name.clone());
+                }
+            }
+            // Past 2^53 loops the next one is the same number.
+            if !self.looping || cycle + 1. == cycle {
+                break;
+            }
+            cycle += 1.;
+        }
     }
 }
 

@@ -75,7 +75,7 @@ fn indexed_queries_see_the_loaded_world() {
     Game::new("scene index", 1, 1).run_headless(0, |ctx| {
         reflect(&mut ctx.world);
         fill(&mut ctx.world, |bits| bits % 2 == 1 && bits % 3 != 0);
-        ctx.assets.save_scene(&ctx.world, file.name()).unwrap();
+        ctx.save_scene(file.name()).unwrap();
         saved = answers(&mut ctx.world)[2].clone();
     });
     assert!(!saved.is_empty());

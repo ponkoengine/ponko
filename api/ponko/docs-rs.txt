@@ -1377,8 +1377,6 @@ pub fn ponko::assets::Assets::load_with<T>(&self, &str, impl core::ops::function
 pub fn ponko::assets::Assets::reloaded_files(&self) -> &[alloc::string::String]
 pub fn ponko::assets::Assets::reloaded_textures(&self) -> &[ponko::texture::Texture]
 pub fn ponko::assets::Assets::revert_browser_save(&self, &str) -> core::result::Result<bool, ponko::error::Error>
-pub fn ponko::assets::Assets::save_prefab(&mut self, &ponko_ecs::world::World, ponko_ecs::entity::Entity, &str) -> core::result::Result<(), ponko::error::Error>
-pub fn ponko::assets::Assets::save_scene(&self, &ponko_ecs::world::World, &str) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::assets::Assets::set_image_limits(&mut self, ponko::assets::ImageLimits)
 pub fn ponko::assets::Assets::set_source_image_limits(&mut self, &str, ponko::assets::ImageLimits)
 pub fn ponko::assets::Assets::source_image_limits(&self, &str) -> core::option::Option<ponko::assets::ImageLimits>
@@ -1843,12 +1841,12 @@ pub fn ponko::audio::Audio::render_offline(&mut self, f32) -> alloc::vec::Vec<[f
 pub fn ponko::audio::Audio::set_output_device(&mut self, core::option::Option<&str>) -> core::result::Result<(), ponko::error::Error>
 impl ponko::audio::Audio
 pub fn ponko::audio::Audio::create(&mut self, u32, &[f32]) -> ponko::audio::Sound
-pub fn ponko::audio::Audio::load(&mut self, &str) -> ponko::audio::Sound
+pub fn ponko::audio::Audio::load_sound(&mut self, &str) -> ponko::audio::Sound
 pub fn ponko::audio::Audio::play(&mut self, ponko::audio::Sound) -> ponko::audio::Playing
 pub fn ponko::audio::Audio::play_ex(&mut self, ponko::audio::Sound, ponko::audio::SoundParams) -> ponko::audio::Playing
 pub fn ponko::audio::Audio::started(&self) -> &[ponko::audio::SoundStarted]
 pub fn ponko::audio::Audio::stop(&mut self, ponko::audio::Playing)
-pub fn ponko::audio::Audio::try_load(&mut self, &str) -> core::result::Result<ponko::audio::Sound, ponko::error::Error>
+pub fn ponko::audio::Audio::try_load_sound(&mut self, &str) -> core::result::Result<ponko::audio::Sound, ponko::error::Error>
 pub fn ponko::audio::Audio::unlocked(&self) -> bool
 impl ponko::audio::Audio
 pub fn ponko::audio::Audio::free(&mut self, ponko::audio::Sound)
@@ -4533,6 +4531,7 @@ pub ponko::d3::Wheel::force_app_point_distance: f32
 pub ponko::d3::Wheel::forward_friction: ponko::d3::FrictionCurve
 pub ponko::d3::Wheel::forward_slip: f32
 pub ponko::d3::Wheel::grounded: bool
+pub ponko::d3::Wheel::last_inputs: [f32; 3]
 pub ponko::d3::Wheel::local_position: glam::f32::vec3::Vec3
 pub ponko::d3::Wheel::local_rotation: glam::f32::sse2::quat::Quat
 pub ponko::d3::Wheel::mass: f32
@@ -4954,6 +4953,7 @@ pub mod ponko::error
 #[non_exhaustive] pub enum ponko::error::ErrorKind
 pub ponko::error::ErrorKind::BadHandle
 pub ponko::error::ErrorKind::Decode
+pub ponko::error::ErrorKind::GpuLost
 pub ponko::error::ErrorKind::Invalid
 pub ponko::error::ErrorKind::Io
 pub ponko::error::ErrorKind::Json
@@ -5228,6 +5228,7 @@ pub const ponko::game::Systems::DRAW_PARTICLES: ponko::game::SystemId
 pub const ponko::game::Systems::DRAW_SPRITES: ponko::game::SystemId
 pub const ponko::game::Systems::DRAW_TILEMAPS: ponko::game::SystemId
 pub const ponko::game::Systems::FOLLOW_ATTACHMENTS: ponko::game::SystemId
+pub const ponko::game::Systems::INTERPOLATE_PHYSICS: ponko::game::SystemId
 pub const ponko::game::Systems::INTERPOLATE_PHYSICS3D: ponko::game::SystemId
 pub const ponko::game::Systems::PHYSICS: ponko::game::SystemId
 pub const ponko::game::Systems::PHYSICS3D: ponko::game::SystemId
@@ -5560,7 +5561,9 @@ pub fn ponko::gfx::Graphics::shader_status(&self) -> &[ponko::render::ShaderStat
 impl ponko::gfx::Graphics
 pub fn ponko::gfx::Graphics::stream_mesh(&mut self, &str) -> core::option::Option<ponko::render::Mesh>
 impl ponko::gfx::Graphics
+pub fn ponko::gfx::Graphics::load_environment(&self, &str) -> ponko::render::EnvironmentMap
 pub fn ponko::gfx::Graphics::try_load_environment(&self, &str) -> core::result::Result<ponko::render::EnvironmentMap, ponko::error::Error>
+pub fn ponko::gfx::Graphics::load_environment_cube(&self, [&str; 6]) -> ponko::render::EnvironmentMap
 pub fn ponko::gfx::Graphics::try_load_environment_cube(&self, [&str; 6]) -> core::result::Result<ponko::render::EnvironmentMap, ponko::error::Error>
 #[non_exhaustive] pub struct ponko::gfx::PresentSupport
 pub ponko::gfx::PresentSupport::adaptive: bool
@@ -6342,6 +6345,8 @@ pub fn ponko::input::Gamepad::clone(&self) -> Self
 impl core::cmp::Eq for ponko::input::Gamepad
 impl core::cmp::PartialEq for ponko::input::Gamepad
 pub fn ponko::input::Gamepad::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::input::Gamepad> for ponko::actions::GamepadSelector
+pub fn ponko::actions::GamepadSelector::from(ponko::input::Gamepad) -> Self
 impl core::convert::From<ponko::input::Gamepad> for u8
 pub fn u8::from(ponko::input::Gamepad) -> u8
 impl core::convert::TryFrom<u8> for ponko::input::Gamepad
@@ -7252,6 +7257,8 @@ pub fn ponko::mods::ModValue::fmt(&self, &mut core::fmt::Formatter<'_>) -> core:
 impl core::marker::Copy for ponko::mods::ModValue
 impl core::marker::StructuralPartialEq for ponko::mods::ModValue
 pub struct ponko::mods::CodeLimits
+pub ponko::mods::CodeLimits::entities_alive: u32
+pub ponko::mods::CodeLimits::entities_per_call: u32
 pub ponko::mods::CodeLimits::fuel_per_call: u64
 pub ponko::mods::CodeLimits::memory_bytes: u64
 impl core::clone::Clone for ponko::mods::CodeLimits
@@ -7387,6 +7394,7 @@ pub fn ponko::mods::Mods::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt
 pub const ponko::mods::MANIFEST: &str
 pub const ponko::mods::REFUSED_ENTITY: i32
 pub const ponko::mods::REFUSED_FIELD: i32
+pub const ponko::mods::REFUSED_LIMIT: i32
 pub const ponko::mods::REFUSED_VALUE: i32
 pub const ponko::mods::SOURCE_ID: &str
 pub fn ponko::mods::with_code<R>(&mut ponko::prelude::Ctx, impl core::ops::function::FnOnce(&mut ponko::mods::ModCode) -> R) -> core::option::Option<R>
@@ -8739,6 +8747,7 @@ pub fn ponko::net::Replication::interpolated<T: ponko::net::Replicate + ponko_ec
 pub fn ponko::net::Replication::interpolated_with<T: ponko::net::Replicate + ponko_ecs::bundle::Component + ponko::net::Interpolate>(self, ponko::net::SnapshotConfig) -> Self
 pub fn ponko::net::Replication::is_active(&self) -> bool
 pub fn ponko::net::Replication::is_joined(&self) -> bool
+pub fn ponko::net::Replication::max_client_hz(self, f64) -> Self
 pub fn ponko::net::Replication::me(&self) -> core::option::Option<ponko::net::PeerId>
 pub fn ponko::net::Replication::new() -> Self
 pub fn ponko::net::Replication::peer_stats(&self, ponko::net::PeerId) -> core::option::Option<ponko::net::PeerStats>
@@ -12316,6 +12325,7 @@ pub ponko::prelude::d3::Wheel::force_app_point_distance: f32
 pub ponko::prelude::d3::Wheel::forward_friction: ponko::d3::FrictionCurve
 pub ponko::prelude::d3::Wheel::forward_slip: f32
 pub ponko::prelude::d3::Wheel::grounded: bool
+pub ponko::prelude::d3::Wheel::last_inputs: [f32; 3]
 pub ponko::prelude::d3::Wheel::local_position: glam::f32::vec3::Vec3
 pub ponko::prelude::d3::Wheel::local_rotation: glam::f32::sse2::quat::Quat
 pub ponko::prelude::d3::Wheel::mass: f32
@@ -12358,8 +12368,10 @@ pub fn ponko::prelude::systems::draw_particles(&mut ponko::prelude::Ctx)
 pub fn ponko::prelude::systems::draw_sprites(&mut ponko::prelude::Ctx)
 pub fn ponko::prelude::systems::draw_tilemaps(&mut ponko::prelude::Ctx)
 pub fn ponko::prelude::systems::follow_attachments(&mut ponko::prelude::Ctx)
+pub fn ponko::prelude::systems::interpolate_physics(&mut ponko::prelude::Ctx)
 pub fn ponko::prelude::systems::interpolate_physics3d(&mut ponko::prelude::Ctx)
 pub fn ponko::prelude::systems::interpolate_physics3d_access() -> ponko::access::SystemAccess
+pub fn ponko::prelude::systems::interpolate_physics_access() -> ponko::access::SystemAccess
 pub fn ponko::prelude::systems::rebuild_spatial_grid(&mut ponko::prelude::Ctx)
 pub fn ponko::prelude::systems::step_navmesh3d(&mut ponko::prelude::Ctx)
 pub fn ponko::prelude::systems::step_navmesh3d_access() -> ponko::access::SystemAccess
@@ -12507,6 +12519,7 @@ impl core::marker::StructuralPartialEq for ponko::prelude::DrawSpace
 #[non_exhaustive] pub enum ponko::prelude::ErrorKind
 pub ponko::prelude::ErrorKind::BadHandle
 pub ponko::prelude::ErrorKind::Decode
+pub ponko::prelude::ErrorKind::GpuLost
 pub ponko::prelude::ErrorKind::Invalid
 pub ponko::prelude::ErrorKind::Io
 pub ponko::prelude::ErrorKind::Json
@@ -12580,24 +12593,6 @@ impl serde_core::ser::Serialize for ponko::input::GamepadButton
 pub fn ponko::input::GamepadButton::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::input::GamepadButton
 pub fn ponko::input::GamepadButton::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
-pub enum ponko::prelude::GamepadStick
-pub ponko::prelude::GamepadStick::Left
-pub ponko::prelude::GamepadStick::Right
-impl core::clone::Clone for ponko::input::GamepadStick
-pub fn ponko::input::GamepadStick::clone(&self) -> Self
-impl core::cmp::Eq for ponko::input::GamepadStick
-impl core::cmp::PartialEq for ponko::input::GamepadStick
-pub fn ponko::input::GamepadStick::eq(&self, &Self) -> bool
-impl core::fmt::Debug for ponko::input::GamepadStick
-pub fn ponko::input::GamepadStick::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::hash::Hash for ponko::input::GamepadStick
-pub fn ponko::input::GamepadStick::hash<__H: core::hash::Hasher>(&self, &mut __H)
-impl core::marker::Copy for ponko::input::GamepadStick
-impl core::marker::StructuralPartialEq for ponko::input::GamepadStick
-impl serde_core::ser::Serialize for ponko::input::GamepadStick
-pub fn ponko::input::GamepadStick::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
-impl<'de> serde_core::de::Deserialize<'de> for ponko::input::GamepadStick
-pub fn ponko::input::GamepadStick::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 #[non_exhaustive] pub enum ponko::prelude::GamepadSelector
 pub ponko::prelude::GamepadSelector::Any
 pub ponko::prelude::GamepadSelector::Player(usize)
@@ -12619,6 +12614,24 @@ impl serde_core::ser::Serialize for ponko::actions::GamepadSelector
 pub fn ponko::actions::GamepadSelector::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::GamepadSelector
 pub fn ponko::actions::GamepadSelector::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+pub enum ponko::prelude::GamepadStick
+pub ponko::prelude::GamepadStick::Left
+pub ponko::prelude::GamepadStick::Right
+impl core::clone::Clone for ponko::input::GamepadStick
+pub fn ponko::input::GamepadStick::clone(&self) -> Self
+impl core::cmp::Eq for ponko::input::GamepadStick
+impl core::cmp::PartialEq for ponko::input::GamepadStick
+pub fn ponko::input::GamepadStick::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::input::GamepadStick
+pub fn ponko::input::GamepadStick::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for ponko::input::GamepadStick
+pub fn ponko::input::GamepadStick::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for ponko::input::GamepadStick
+impl core::marker::StructuralPartialEq for ponko::input::GamepadStick
+impl serde_core::ser::Serialize for ponko::input::GamepadStick
+pub fn ponko::input::GamepadStick::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for ponko::input::GamepadStick
+pub fn ponko::input::GamepadStick::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 #[non_exhaustive] pub enum ponko::prelude::Gesture
 pub ponko::prelude::Gesture::DoubleTap
 pub ponko::prelude::Gesture::Drag
@@ -12957,8 +12970,6 @@ pub fn ponko::assets::Assets::load_with<T>(&self, &str, impl core::ops::function
 pub fn ponko::assets::Assets::reloaded_files(&self) -> &[alloc::string::String]
 pub fn ponko::assets::Assets::reloaded_textures(&self) -> &[ponko::texture::Texture]
 pub fn ponko::assets::Assets::revert_browser_save(&self, &str) -> core::result::Result<bool, ponko::error::Error>
-pub fn ponko::assets::Assets::save_prefab(&mut self, &ponko_ecs::world::World, ponko_ecs::entity::Entity, &str) -> core::result::Result<(), ponko::error::Error>
-pub fn ponko::assets::Assets::save_scene(&self, &ponko_ecs::world::World, &str) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::assets::Assets::set_image_limits(&mut self, ponko::assets::ImageLimits)
 pub fn ponko::assets::Assets::set_source_image_limits(&mut self, &str, ponko::assets::ImageLimits)
 pub fn ponko::assets::Assets::source_image_limits(&self, &str) -> core::option::Option<ponko::assets::ImageLimits>
@@ -13190,7 +13201,6 @@ pub fn ponko::prelude::Ctx::spawn_level_with(&mut self, &str, glam::f32::vec2::V
 impl ponko::prelude::Ctx
 pub fn ponko::prelude::Ctx::despawn_prefab(&mut self, ponko_ecs::entity::Entity) -> usize
 pub fn ponko::prelude::Ctx::load_scene(&mut self, &str) -> core::result::Result<(), ponko::error::Error>
-pub fn ponko::prelude::Ctx::load_scene_lockstep(&mut self, &str) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::prelude::Ctx::spawn_prefab(&mut self, &str, impl core::convert::Into<ponko::prelude::Placement>) -> core::result::Result<ponko_ecs::entity::Entity, ponko::error::Error>
 impl ponko::prelude::Ctx
 pub fn ponko::prelude::Ctx::draw_skeleton(&mut self, ponko_ecs::entity::Entity, ponko::color::Color)
@@ -13220,6 +13230,11 @@ pub fn ponko::prelude::Ctx::set_state<S: ponko::state::States>(&mut self, S)
 pub fn ponko::prelude::Ctx::state<S: ponko::state::States>(&self) -> &S
 impl ponko::prelude::Ctx
 pub fn ponko::prelude::Ctx::quality_autotune_status(&self) -> core::option::Option<ponko::render::QualityAutotuneStatus>
+pub fn ponko::prelude::Ctx::save_prefab(&mut self, ponko_ecs::entity::Entity, &str) -> core::result::Result<(), ponko::error::Error>
+pub fn ponko::prelude::Ctx::save_scene(&self, &str) -> core::result::Result<(), ponko::error::Error>
+pub fn ponko::prelude::Ctx::save_world(&mut self, &str) -> core::result::Result<(), ponko::error::Error>
+pub fn ponko::prelude::Ctx::save_world_by_region(&mut self, &str) -> core::result::Result<ponko::streaming::Job<core::result::Result<ponko::storage::RegionSaveStats, ponko::error::Error>>, ponko::error::Error>
+pub fn ponko::prelude::Ctx::save_world_in_background(&mut self, &str) -> core::result::Result<ponko::streaming::Job<core::result::Result<(), ponko::error::Error>>, ponko::error::Error>
 impl ponko::prelude::Ctx
 pub fn ponko::prelude::Ctx::start_ragdoll(&mut self, ponko_ecs::entity::Entity, &[ponko::d3::RagdollBone]) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::prelude::Ctx::stop_ragdoll(&mut self, ponko_ecs::entity::Entity, f32)
@@ -13398,6 +13413,8 @@ pub fn ponko::input::Gamepad::clone(&self) -> Self
 impl core::cmp::Eq for ponko::input::Gamepad
 impl core::cmp::PartialEq for ponko::input::Gamepad
 pub fn ponko::input::Gamepad::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::input::Gamepad> for ponko::actions::GamepadSelector
+pub fn ponko::actions::GamepadSelector::from(ponko::input::Gamepad) -> Self
 impl core::convert::From<ponko::input::Gamepad> for u8
 pub fn u8::from(ponko::input::Gamepad) -> u8
 impl core::convert::TryFrom<u8> for ponko::input::Gamepad
@@ -13609,6 +13626,7 @@ pub const ponko::game::Systems::DRAW_PARTICLES: ponko::game::SystemId
 pub const ponko::game::Systems::DRAW_SPRITES: ponko::game::SystemId
 pub const ponko::game::Systems::DRAW_TILEMAPS: ponko::game::SystemId
 pub const ponko::game::Systems::FOLLOW_ATTACHMENTS: ponko::game::SystemId
+pub const ponko::game::Systems::INTERPOLATE_PHYSICS: ponko::game::SystemId
 pub const ponko::game::Systems::INTERPOLATE_PHYSICS3D: ponko::game::SystemId
 pub const ponko::game::Systems::PHYSICS: ponko::game::SystemId
 pub const ponko::game::Systems::PHYSICS3D: ponko::game::SystemId
@@ -13933,6 +13951,8 @@ pub fn ponko::prelude::Ui::table_row_of(&self, ponko::prelude::UiId) -> core::op
 pub fn ponko::prelude::Ui::table_selection(&self, ponko::prelude::UiId) -> core::ops::range::Range<usize>
 pub fn ponko::prelude::Ui::table_shown(&self, ponko::prelude::UiId) -> core::ops::range::Range<usize>
 pub fn ponko::prelude::Ui::table_sort(&self, ponko::prelude::UiId) -> core::option::Option<(usize, ponko::ui::UiSortDirection)>
+impl ponko::prelude::Ui
+pub fn ponko::prelude::Ui::set_scroll_focus(&mut self, ponko::prelude::UiId, bool)
 impl core::default::Default for ponko::prelude::Ui
 pub fn ponko::prelude::Ui::default() -> Self
 impl core::marker::Send for ponko::prelude::Ui
@@ -18552,9 +18572,6 @@ pub fn ponko::storage::Storage::read(&self, &str) -> core::result::Result<alloc:
 pub fn ponko::storage::Storage::read_backup(&self, &str) -> core::result::Result<alloc::vec::Vec<u8>, ponko::error::Error>
 pub fn ponko::storage::Storage::read_json<T: serde_core::de::DeserializeOwned>(&self, &str) -> core::result::Result<T, ponko::error::Error>
 pub fn ponko::storage::Storage::save_format(&self) -> ponko::reflect::SaveFormat
-pub fn ponko::storage::Storage::save_world(&mut self, &ponko_ecs::world::World, &str) -> core::result::Result<(), ponko::error::Error>
-pub fn ponko::storage::Storage::save_world_by_region(&mut self, &ponko_ecs::world::World, &str) -> core::result::Result<ponko::streaming::Job<core::result::Result<ponko::storage::RegionSaveStats, ponko::error::Error>>, ponko::error::Error>
-pub fn ponko::storage::Storage::save_world_in_background(&mut self, &ponko_ecs::world::World, &str) -> core::result::Result<ponko::streaming::Job<core::result::Result<(), ponko::error::Error>>, ponko::error::Error>
 pub fn ponko::storage::Storage::set_save_format(&mut self, ponko::reflect::SaveFormat)
 pub fn ponko::storage::Storage::take_write_errors(&mut self) -> alloc::vec::Vec<ponko::error::Error>
 pub fn ponko::storage::Storage::world_slots(&self) -> core::result::Result<alloc::vec::Vec<alloc::string::String>, ponko::error::Error>
@@ -18761,8 +18778,10 @@ pub fn ponko::systems::draw_particles(&mut ponko::prelude::Ctx)
 pub fn ponko::systems::draw_sprites(&mut ponko::prelude::Ctx)
 pub fn ponko::systems::draw_tilemaps(&mut ponko::prelude::Ctx)
 pub fn ponko::systems::follow_attachments(&mut ponko::prelude::Ctx)
+pub fn ponko::systems::interpolate_physics(&mut ponko::prelude::Ctx)
 pub fn ponko::systems::interpolate_physics3d(&mut ponko::prelude::Ctx)
 pub fn ponko::systems::interpolate_physics3d_access() -> ponko::access::SystemAccess
+pub fn ponko::systems::interpolate_physics_access() -> ponko::access::SystemAccess
 pub fn ponko::systems::rebuild_spatial_grid(&mut ponko::prelude::Ctx)
 pub fn ponko::systems::step_navmesh3d(&mut ponko::prelude::Ctx)
 pub fn ponko::systems::step_navmesh3d_access() -> ponko::access::SystemAccess
@@ -20250,6 +20269,8 @@ pub fn ponko::prelude::Ui::table_row_of(&self, ponko::prelude::UiId) -> core::op
 pub fn ponko::prelude::Ui::table_selection(&self, ponko::prelude::UiId) -> core::ops::range::Range<usize>
 pub fn ponko::prelude::Ui::table_shown(&self, ponko::prelude::UiId) -> core::ops::range::Range<usize>
 pub fn ponko::prelude::Ui::table_sort(&self, ponko::prelude::UiId) -> core::option::Option<(usize, ponko::ui::UiSortDirection)>
+impl ponko::prelude::Ui
+pub fn ponko::prelude::Ui::set_scroll_focus(&mut self, ponko::prelude::UiId, bool)
 impl core::default::Default for ponko::prelude::Ui
 pub fn ponko::prelude::Ui::default() -> Self
 impl core::marker::Send for ponko::prelude::Ui
@@ -20503,11 +20524,15 @@ impl core::marker::StructuralPartialEq for ponko::ui::UiDrawn
 pub ponko::ui::UiHeldInput::backspace: bool
 pub ponko::ui::UiHeldInput::delete: bool
 pub ponko::ui::UiHeldInput::direction: glam::f32::vec2::Vec2
+pub ponko::ui::UiHeldInput::page: f32
+pub ponko::ui::UiHeldInput::right_stick: glam::f32::vec2::Vec2
 pub ponko::ui::UiHeldInput::stick: glam::f32::vec2::Vec2
 impl ponko::ui::UiHeldInput
 pub fn ponko::ui::UiHeldInput::with_backspace(self, bool) -> Self
 pub fn ponko::ui::UiHeldInput::with_delete(self, bool) -> Self
 pub fn ponko::ui::UiHeldInput::with_direction(self, glam::f32::vec2::Vec2) -> Self
+pub fn ponko::ui::UiHeldInput::with_page(self, f32) -> Self
+pub fn ponko::ui::UiHeldInput::with_right_stick(self, glam::f32::vec2::Vec2) -> Self
 pub fn ponko::ui::UiHeldInput::with_stick(self, glam::f32::vec2::Vec2) -> Self
 impl core::clone::Clone for ponko::ui::UiHeldInput
 pub fn ponko::ui::UiHeldInput::clone(&self) -> Self
@@ -21280,6 +21305,7 @@ pub ponko::window::WindowEvent::BackRequested
 pub ponko::window::WindowEvent::CloseRequested
 pub ponko::window::WindowEvent::FileDropped(std::path::PathBuf)
 pub ponko::window::WindowEvent::Focused(bool)
+pub ponko::window::WindowEvent::GpuLost(alloc::string::String)
 pub ponko::window::WindowEvent::LowMemory
 pub ponko::window::WindowEvent::Minimized(bool)
 pub ponko::window::WindowEvent::Resumed

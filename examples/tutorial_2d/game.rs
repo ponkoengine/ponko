@@ -239,8 +239,8 @@ impl Plugin for Pickups {
 
     fn setup(&self, ctx: &mut Ctx) {
         let sounds = Sounds {
-            coin: ctx.audio.load("tutorial_2d/coin.wav"),
-            flag: ctx.audio.load("tutorial_2d/flag.wav"),
+            coin: ctx.audio.load_sound("tutorial_2d/coin.wav"),
+            flag: ctx.audio.load_sound("tutorial_2d/flag.wav"),
         };
         ctx.world.insert_resource(sounds);
         ctx.world.insert_resource(Score::default());

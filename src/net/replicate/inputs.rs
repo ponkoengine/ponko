@@ -17,10 +17,63 @@ use super::fields::{FieldSpec, Replicate, quantize_in_place, read_words, schema_
 use super::wire::INPUT_REDUNDANCY;
 use crate::net::{InputPush, InputQueue, PeerId, Prediction, Reconciled};
 
-/// Inputs a server applies for one client in one tick at most: enough to
-/// catch up after a late packet, few enough that a client sending too many
-/// can't move much faster than everyone else.
-pub(crate) const MAX_INPUTS_PER_TICK: usize = 2;
+/// How much faster than its rate a client's inputs may come: its clock and
+/// the server's differ a little.
+const DRIFT: f64 = 1.01;
+/// Seconds of inputs a client may be ahead of its rate: what arrives at
+/// once after a hitch.
+const AHEAD: f64 = 1.0;
+/// Seconds of inputs that may wait without allowance; older ones are
+/// skipped, so that the client doesn't stay behind.
+const WAITING: f64 = 0.1;
+
+/// The inputs a client may still have applied: it earns them with time, at
+/// its tick rate, so each runs the simulation once per tick of its game and
+/// sending more doesn't move it faster.
+struct Allowance {
+    /// The client's tick rate, from its `READY`.
+    hz: f64,
+    inputs: f64,
+    /// The server's time ([`ServerTime`]) when the client joined, and the
+    /// time since then that was counted.
+    joined: ServerTime,
+    counted: f64,
+}
+
+/// How far the server is, both ways of telling: a slow server's ticks lag
+/// behind the clock, a headless one's run ahead of it.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct ServerTime {
+    /// Seconds on the endpoint's clock.
+    pub(crate) clock: f64,
+    /// Seconds of ticks run.
+    pub(crate) ticks: f64,
+}
+
+impl Allowance {
+    fn new(hz: f64, now: ServerTime) -> Self {
+        Self {
+            hz,
+            inputs: hz * AHEAD,
+            joined: now,
+            counted: 0.0,
+        }
+    }
+
+    fn earn(&mut self, now: ServerTime) {
+        let passed = (now.clock - self.joined.clock).max(now.ticks - self.joined.ticks);
+        let new = (passed - self.counted).max(0.0);
+        self.counted += new;
+        self.inputs = (self.inputs + new * self.hz * DRIFT).min(self.hz * AHEAD);
+    }
+
+    /// The most inputs for one tick at `server_hz`: twice what arrives, to
+    /// catch up after a hitch without a jump.
+    fn per_tick(&self, server_hz: f64) -> usize {
+        ((2.0 * self.hz / server_hz).ceil() as usize).max(2)
+    }
+}
+
 /// Inputs a client keeps for resending until the server applies them.
 const UNACKED: usize = 256;
 
@@ -37,9 +90,11 @@ pub(crate) trait InputStream: Send + Sync {
     fn receive(&mut self, peer: PeerId, first: u16, count: usize, r: &mut BitReader<'_>) -> Option<()>;
     /// Server: the last input applied for `peer`.
     fn ack(&self, peer: PeerId) -> Option<u16>;
+    /// Server: `peer` joined; its game runs `hz` ticks a second.
+    fn joined(&mut self, peer: PeerId, hz: f64, now: ServerTime);
     /// Server: applies waiting inputs to the entities their senders own,
-    /// and the host's own input to the host's.
-    fn server_tick(&mut self, world: &mut World, owned: &[(PeerId, Entity)]);
+    /// and the host's own input to the host's. `hz` is the server's rate.
+    fn server_tick(&mut self, world: &mut World, owned: &[(PeerId, Entity)], now: ServerTime, hz: f64);
     /// Server: `peer` left.
     fn forget(&mut self, peer: PeerId);
 
@@ -248,6 +303,7 @@ pub(crate) struct Inputs<I: Replicate> {
     unacked: VecDeque<(u16, I)>,
     // Server.
     queues: BTreeMap<PeerId, InputQueue<I>>,
+    allowances: BTreeMap<PeerId, Allowance>,
     pub(crate) current: BTreeMap<PeerId, I>,
     /// The host's own input for the next tick.
     pub(crate) local: Option<I>,
@@ -277,6 +333,7 @@ impl<I: Replicate> Inputs<I> {
             next_seq: 0,
             unacked: VecDeque::new(),
             queues: BTreeMap::new(),
+            allowances: BTreeMap::new(),
             current: BTreeMap::new(),
             local: None,
             proto,
@@ -334,18 +391,34 @@ impl<I: Replicate> InputStream for Inputs<I> {
         self.queues.get(&peer)?.ack()
     }
 
-    fn server_tick(&mut self, world: &mut World, owned: &[(PeerId, Entity)]) {
+    fn joined(&mut self, peer: PeerId, hz: f64, now: ServerTime) {
+        self.allowances.insert(peer, Allowance::new(hz, now));
+    }
+
+    fn server_tick(&mut self, world: &mut World, owned: &[(PeerId, Entity)], now: ServerTime, hz: f64) {
         // Remote clients: each input once, in order.
-        let peers: Vec<PeerId> = self.queues.keys().copied().collect();
-        for peer in peers {
-            for _ in 0..MAX_INPUTS_PER_TICK {
+        let mut allowances = std::mem::take(&mut self.allowances);
+        for (&peer, allowance) in &mut allowances {
+            allowance.earn(now);
+            for _ in 0..allowance.per_tick(hz) {
+                if allowance.inputs < 1.0 {
+                    break;
+                }
                 let Some((_, input)) = self.queues.get_mut(&peer).and_then(InputQueue::pop) else {
                     break;
                 };
+                allowance.inputs -= 1.0;
                 self.apply(world, owned, peer, &input);
                 self.current.insert(peer, input);
             }
+            if let Some(queue) = self.queues.get_mut(&peer) {
+                let may_wait = (allowance.inputs + allowance.hz * WAITING) as usize + INPUT_REDUNDANCY;
+                while queue.len() > may_wait {
+                    queue.skip();
+                }
+            }
         }
+        self.allowances = allowances;
         // The host's own player: one input every tick ("nothing pressed"
         // when the game set none), as an offline game would.
         let mut input = self.local.take().unwrap_or_else(|| self.proto.clone());
@@ -357,6 +430,7 @@ impl<I: Replicate> InputStream for Inputs<I> {
 
     fn forget(&mut self, peer: PeerId) {
         self.queues.remove(&peer);
+        self.allowances.remove(&peer);
         self.current.remove(&peer);
     }
 
@@ -441,6 +515,7 @@ impl<I: Replicate> InputStream for Inputs<I> {
         self.next_seq = 0;
         self.unacked.clear();
         self.queues.clear();
+        self.allowances.clear();
         self.current.clear();
         self.local = None;
     }

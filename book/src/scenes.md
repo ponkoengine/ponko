@@ -60,8 +60,8 @@ agents and your own code write them like any other file.
 The [inspector's editor](inspector.md#editing-build-levels-in-the-game)
 saves and loads scenes and places prefabs with the mouse. From code:
 
-`save_scene(path)` writes the world (its reflected components and
-resources) and `save_prefab(entity, path)` writes an entity, without its
+`ctx.save_scene(path)` writes the world (its reflected components and
+resources) and `ctx.save_prefab(entity, path)` writes an entity, without its
 position, with its [children](#prefabs-with-children) if it has any. Both
 write over the file in `assets/` if it's there, else create it (and its
 folders). Web builds can't save files there; for the player's saves, use
@@ -70,8 +70,8 @@ browser.
 
 ```rust
 # let palm = ctx.world.spawn((ponko::d2::Transform::default(),));
-ctx.assets.save_scene(&ctx.world, "levels/beach.json")?;
-ctx.assets.save_prefab(&ctx.world, palm, "prefabs/palm.json")?;
+ctx.save_scene("levels/beach.json")?;
+ctx.save_prefab(palm, "prefabs/palm.json")?;
 ```
 
 C++: `ctx.save_scene(path)` and `ctx.save_prefab(e, path)`, which throw on
@@ -204,14 +204,12 @@ In a [lockstep session](networking.md) every peer runs the same
 simulation, so a load must happen on every peer at the same tick. Two
 places guarantee that: setup, which every peer runs before the first tick,
 and simulation systems, which every peer runs at the same ticks from the
-same inputs. Load there with `load_scene`, or with `load_scene_lockstep`,
-the same call named so the call site says it is part of the shared
-simulation:
+same inputs. Load there with `load_scene`:
 
 ```rust
 // In a simulation system: every peer reaches this tick with the same world.
 if ctx.time.sim_tick() == 600 {
-    ctx.load_scene_lockstep("levels/two.json")?;
+    ctx.load_scene("levels/two.json")?;
 }
 ```
 
@@ -221,9 +219,8 @@ from frame, late and draw systems, the inspector's Load button, the
 editor's Stop, and the control endpoint's `scene.load` and `world.load`.
 Offline, and after a session is lost, every load works as usual. The peers
 still compare their worlds, so a load that only some peers make (one
-behind an `if` on local state) shows up as a desync. C++:
-`ctx.load_scene_lockstep(path)`; C: `ponko_ctx_load_scene_lockstep`, with
-the same rules as `ponko_ctx_load_scene`.
+behind an `if` on local state) shows up as a desync. C++
+(`ctx.load_scene(path)`) and C (`ponko_ctx_load_scene`) follow the same rules.
 
 ## The files
 

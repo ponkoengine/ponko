@@ -278,7 +278,7 @@ fn edited_fonts_reload_and_broken_ones_are_kept() {
 #[test]
 fn edited_sounds_reload() {
     let load = |ctx: &mut Ctx, f: &str| {
-        ctx.audio.load(f);
+        ctx.audio.load_sound(f);
     };
     assert_eq!(reload_ticks("beep.wav", &wav(800, 1000), wav(1600, 2000), load), [2]);
 }
@@ -345,7 +345,7 @@ fn repeated_edits_reload_in_place_without_growth() {
         })
         .run_headless(2 * EDITS + 2, move |ctx| {
             let _ = ctx.gfx.load_texture(&loads[0]);
-            let _ = ctx.audio.load(&loads[1]);
+            let _ = ctx.audio.load_sound(&loads[1]);
             #[cfg(feature = "3d")]
             let _ = ctx.gfx.load_shader(&loads[2]);
         });

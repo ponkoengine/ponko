@@ -15,7 +15,6 @@ use std::time::{Duration, Instant};
 use ponko::prelude::*;
 use ponko::reflect::NotSaved;
 use ponko::reflect::{SaveFormat, WorldCapture, WorldHashParts};
-use ponko::storage::Storage;
 use ponko::streaming::Job;
 use serde::{Deserialize, Serialize};
 
@@ -128,22 +127,27 @@ fn header(title: &str) {
     println!("|{:-<60}|{:->11}|{:->11}|", "", "", "");
 }
 
-fn bench(n: usize, dir: &std::path::Path) {
+fn bench(ctx: &mut Ctx, n: usize, dir: &std::path::Path) {
     let threads = rayon::current_num_threads();
-    let mut w = world(n);
+    ctx.world = world(n);
     println!(
         "\n## {n} entities, {} archetypes, {threads} threads, {RUNS} runs each",
-        w.raw_ref().archetypes().iter().filter(|a| !a.is_empty()).count()
+        ctx.world
+            .raw_ref()
+            .archetypes()
+            .iter()
+            .filter(|a| !a.is_empty())
+            .count()
     );
 
     header("Stages of today's capture (all on the game thread unless noted)");
-    let (m, f, save) = time(|| w.save().unwrap());
+    let (m, f, save) = time(|| ctx.world.save().unwrap());
     row("World::save (reflected JSON values)", (m, f));
-    let (m, f, _) = time(|| WorldHashParts::of(&w));
+    let (m, f, _) = time(|| WorldHashParts::of(&ctx.world));
     row("WorldHashParts::of (join capture)", (m, f));
     let (m, f, arrangement) = time(|| {
         let mut out = Vec::new();
-        w.save_arrangement(&mut out);
+        ctx.world.save_arrangement(&mut out);
         out
     });
     row("World::save_arrangement (join capture)", (m, f));
@@ -156,7 +160,7 @@ fn bench(n: usize, dir: &std::path::Path) {
         std::fs::rename(&tmp, &file).expect("rename");
     });
     row("write file (write + rename), job thread", (m, f));
-    let (m, f, _) = time(|| drop(w.save().unwrap()));
+    let (m, f, _) = time(|| drop(ctx.world.save().unwrap()));
     row("World::save and free it", (m, f));
     println!(
         "\nsave {:.1} MiB binary, arrangement {:.1} MiB",
@@ -168,9 +172,9 @@ fn bench(n: usize, dir: &std::path::Path) {
     header("Candidate: a column copy of archetype storage");
     let mut snapshot = ponko::ecs_core::WorldSnapshot::new();
     let t = Instant::now();
-    w.save_snapshot(&mut snapshot).expect("cloneable");
+    ctx.world.save_snapshot(&mut snapshot).expect("cloneable");
     row("World::save_snapshot, first (allocates)", (t.elapsed(), t.elapsed()));
-    let (m, f, ()) = time(|| w.save_snapshot(&mut snapshot).expect("cloneable"));
+    let (m, f, ()) = time(|| ctx.world.save_snapshot(&mut snapshot).expect("cloneable"));
     row("World::save_snapshot, again (memory reused)", (m, f));
     println!(
         "\nsnapshot {:.1} MiB (every component)",
@@ -181,13 +185,13 @@ fn bench(n: usize, dir: &std::path::Path) {
     header("After: WorldCapture (copy of the reflected columns)");
     let (m, f, _) = time(|| {
         let mut capture = WorldCapture::new();
-        capture.capture(&w);
+        capture.capture(&ctx.world);
         capture
     });
     row("WorldCapture::capture, new capture (join: the pause)", (m, f));
     let mut capture = WorldCapture::new();
-    capture.capture(&w);
-    let (m, f, ()) = time(|| capture.capture(&w));
+    capture.capture(&ctx.world);
+    let (m, f, ()) = time(|| capture.capture(&ctx.world));
     row("WorldCapture::capture, reused (autosave: the pause)", (m, f));
     assert!(capture.uncopied().is_none());
     // The rest runs on a job, as the engine runs it: in the job pool.
@@ -229,21 +233,20 @@ fn bench(n: usize, dir: &std::path::Path) {
     drop(capture);
 
     header("The game thread's pause, before and after");
-    let mut storage = Storage::in_folder(dir);
-    storage.set_save_format(SaveFormat::Binary);
-    let (m, f, ()) = time(|| drop(w.save().unwrap()));
+    ctx.storage.set_save_format(SaveFormat::Binary);
+    let (m, f, ()) = time(|| drop(ctx.world.save().unwrap()));
     row("before: background save (World::save on the game thread)", (m, f));
     let (m, f, ()) = time(|| {
-        drop(w.save().unwrap());
-        drop(WorldHashParts::of(&w));
+        drop(ctx.world.save().unwrap());
+        drop(WorldHashParts::of(&ctx.world));
         let mut out = Vec::new();
-        w.save_arrangement(&mut out);
+        ctx.world.save_arrangement(&mut out);
     });
     row("before: lockstep join capture (save + hash + arrangement)", (m, f));
     let (mut calls, mut written) = (Vec::new(), Vec::new());
     for _ in 0..RUNS {
         let start = Instant::now();
-        let job = storage.save_world_in_background(&w, "slot").expect("started");
+        let job = ctx.save_world_in_background("slot").expect("started");
         calls.push(start.elapsed());
         job.wait().expect("written");
         written.push(start.elapsed());
@@ -254,7 +257,7 @@ fn bench(n: usize, dir: &std::path::Path) {
     row("after: ... until the file is written", (written[RUNS / 2], written[0]));
     let (m, f, _) = time(|| {
         let mut capture = WorldCapture::new();
-        capture.capture(&w);
+        capture.capture(&ctx.world);
         capture
     });
     row("after: lockstep join capture (a new WorldCapture)", (m, f));
@@ -267,13 +270,13 @@ fn bench(n: usize, dir: &std::path::Path) {
         w.query::<&mut Health>().for_each(|h| h.current += 1.0);
         t.elapsed()
     };
-    let mut idle: Vec<Duration> = (0..20).map(|_| pass(&mut w)).collect();
+    let mut idle: Vec<Duration> = (0..20).map(|_| pass(&mut ctx.world)).collect();
     idle.sort();
     let mut busy = Vec::new();
     for _ in 0..3 {
-        let job = storage.save_world_in_background(&w, "slot").expect("started");
-        while storage.is_saving() {
-            busy.push(pass(&mut w));
+        let job = ctx.save_world_in_background("slot").expect("started");
+        while ctx.storage.is_saving() {
+            busy.push(pass(&mut ctx.world));
         }
         job.wait().expect("written");
     }
@@ -300,7 +303,7 @@ fn bench(n: usize, dir: &std::path::Path) {
         }
         let start = Instant::now();
         while control.len() < busy.len() && start.elapsed() < Duration::from_secs(10) {
-            control.push(pass(&mut w));
+            control.push(pass(&mut ctx.world));
         }
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
     });
@@ -333,7 +336,9 @@ fn main() {
     let dir = std::env::temp_dir().join(format!("ponko-bench-capture-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("temp dir");
     for n in sizes {
-        bench(n, &dir);
+        Game::new("capture", 1, 1)
+            .data_dir(&dir)
+            .run_headless(0, |ctx| bench(ctx, n, &dir));
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

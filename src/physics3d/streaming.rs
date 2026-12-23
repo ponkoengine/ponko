@@ -300,7 +300,7 @@ impl Physics3D {
     ///     ctx.physics3d.set_terrain_rebuild(|_world, _tile| Some(CollisionMeshData::heightfield(&heights(), 64.0)));
     ///     let ground = ctx.physics3d.heightfield(&heights(), 64.0);
     ///     ctx.world.spawn((Transform::default(), TerrainCollider::new(ground)));
-    ///     ctx.storage.save_world(&ctx.world, "slot").unwrap();
+    ///     ctx.save_world("slot").unwrap();
     ///     ctx.load_world("slot").unwrap();
     ///     let loaded = *ctx.world.query::<(Entity, &TerrainCollider)>().iter().next().unwrap().1;
     ///     assert!(ctx.physics3d.is_live(loaded.mesh), "solid again");

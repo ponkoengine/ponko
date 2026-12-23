@@ -22,6 +22,10 @@
 //! Text arguments (`path`, `len`) are UTF-8 bytes in the module's exported
 //! `memory`, at most 256 bytes. Every refusal also adds a line starting
 //! with `refused:` to [`ModCode::take_log`].
+//!
+//! A host call costs fuel for the work it does, not only for the call: more
+//! for a longer text, a larger component or a prefab of more entities, so
+//! that a call's fuel limits its time whatever it spends it on.
 
 use std::collections::HashSet;
 use std::fmt;
@@ -31,7 +35,8 @@ use glam::vec2;
 use ponko_ecs::Entity;
 use serde_json::Value as Json;
 use wasmi::{
-    Caller, Config, Engine, Extern, Func, Instance, Linker, Module, Store, StoreLimits, StoreLimitsBuilder, Val,
+    Caller, Config, Engine, Extern, Func, Instance, Linker, Module, Store, StoreLimits, StoreLimitsBuilder, TrapCode,
+    Val,
 };
 
 use super::{ModError, ModProblem};
@@ -71,6 +76,28 @@ pub const REFUSED_FIELD: i32 = -2;
 /// doesn't fit it (a fraction for an integer field, NaN, out of range); also
 /// the answer to text that isn't readable UTF-8 within 256 bytes.
 pub const REFUSED_VALUE: i32 = -3;
+/// `spawn_prefab`'s answer when the mod reached
+/// [`CodeLimits::entities_per_call`] or [`CodeLimits::entities_alive`].
+pub const REFUSED_LIMIT: i32 = -4;
+
+/// What the host functions cost, in fuel. An instruction takes a unit and
+/// about 0.4 ns; these are what the work takes at that rate, rounded up.
+mod cost {
+    /// `dt` and `random`.
+    pub(super) const SMALL: u64 = 20;
+    /// `log`, before its bytes (one each).
+    pub(super) const LOG: u64 = 500;
+    pub(super) const CAST_RAY: u64 = 2_000;
+    /// `get_field` and `set_field`, before the component's values.
+    pub(super) const GET: u64 = 1_000;
+    pub(super) const SET: u64 = 2_000;
+    /// Each value in the component read or written.
+    pub(super) const VALUE: u64 = 100;
+    /// `spawn_prefab`, before the entities: reading and checking the prefab.
+    pub(super) const SPAWN: u64 = 20_000;
+    /// Each entity spawned.
+    pub(super) const ENTITY: u64 = 10_000;
+}
 
 /// What a code mod may use: the same for every call and every mod.
 ///
@@ -82,13 +109,20 @@ pub const REFUSED_VALUE: i32 = -3;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CodeLimits {
     /// Fuel one call gets (and starting a module, at mount): about one unit
-    /// per WebAssembly instruction. A call that runs out stops with a
+    /// per WebAssembly instruction, and more for a host function's work. A call that runs out stops with a
     /// [`ModProblem::Trap`]. Default 10 000 000 (a few milliseconds).
     pub fuel_per_call: u64,
     /// Bytes a module's linear memory may grow to; a module that asks for
     /// more is refused at mount, and `memory.grow` past it fails. Default
     /// 16 MiB.
     pub memory_bytes: u64,
+    /// Entities a mod may spawn in one call; more are refused
+    /// ([`REFUSED_LIMIT`]). What a call spawned goes again if the call
+    /// fails. Default 1000.
+    pub entities_per_call: u32,
+    /// Entities a mod may have alive at once, of those it spawned. Default
+    /// 10 000.
+    pub entities_alive: u32,
 }
 
 impl Default for CodeLimits {
@@ -96,6 +130,8 @@ impl Default for CodeLimits {
         Self {
             fuel_per_call: 10_000_000,
             memory_bytes: 16 << 20,
+            entities_per_call: 1_000,
+            entities_alive: 10_000,
         }
     }
 }
@@ -200,6 +236,22 @@ struct Host {
     prefabs: HashSet<String>,
     /// Each mod's id and random number generator, by slot.
     rngs: Vec<(String, Rng)>,
+    /// The prefabs the mods spawned and, as far as we know, still have.
+    spawned: Vec<Spawned>,
+    /// Entities the running call spawned.
+    spawned_now: u32,
+    entities_per_call: u32,
+    entities_alive: u32,
+}
+
+/// A prefab a mod spawned.
+struct Spawned {
+    slot: usize,
+    root: Entity,
+    /// Its entities, the root included.
+    entities: u32,
+    /// By the call that runs now: gone again if that call fails.
+    now: bool,
 }
 
 /// The game, as [`with_code`] handed it to its `ModCode`: the pointer and
@@ -281,6 +333,50 @@ impl Host {
         Some(f(ctx, &mut self.exposed, &self.prefabs))
     }
 
+    /// Entities the current mod spawned that may still be alive.
+    fn alive(&self) -> u32 {
+        let mine = self.spawned.iter().filter(|s| s.slot == self.current);
+        mine.fold(0, |n, s| n.saturating_add(s.entities))
+    }
+
+    /// Whether the current mod may spawn another prefab, or why not.
+    fn may_spawn(&mut self) -> Result<(), String> {
+        if self.spawned_now >= self.entities_per_call {
+            return Err(format!(
+                "a call may spawn {} entities at most (CodeLimits::entities_per_call)",
+                self.entities_per_call
+            ));
+        }
+        if self.alive() >= self.entities_alive {
+            // Forget those the game despawned since.
+            let mut spawned = std::mem::take(&mut self.spawned);
+            self.with_ctx(|ctx, exposed, _| {
+                spawned.retain(|s| ctx.world.is_alive(s.root));
+                exposed.retain(|&e| ctx.world.is_alive(e));
+            });
+            self.spawned = spawned;
+            if self.alive() >= self.entities_alive {
+                return Err(format!(
+                    "a mod may have {} entities alive at most (CodeLimits::entities_alive)",
+                    self.entities_alive
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// The running call failed: what it spawned goes again.
+    fn undo_spawns(&mut self) {
+        let failed: Vec<Entity> = self.spawned.iter().filter(|s| s.now).map(|s| s.root).collect();
+        self.spawned.retain(|s| !s.now);
+        self.with_ctx(|ctx, exposed, _| {
+            for root in failed {
+                exposed.remove(&root);
+                ctx.despawn_prefab(root);
+            }
+        });
+    }
+
     /// Notes a refusal in the log for the game to see.
     fn refuse(&mut self, why: String) {
         if self.log.len() < MAX_LOG_LINES {
@@ -296,6 +392,24 @@ fn rng_for(seed: u64, id: &str) -> Rng {
         (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
     });
     Rng::new(seed ^ hash)
+}
+
+/// Takes `fuel` from the running call; without that much left, the call stops
+/// as it does when its own instructions run out.
+fn charge(caller: &mut Caller<'_, Host>, fuel: u64) -> Result<(), wasmi::Error> {
+    let left = caller.get_fuel()?.checked_sub(fuel);
+    caller.set_fuel(left.unwrap_or(0))?;
+    left.map(|_| ()).ok_or_else(|| TrapCode::OutOfFuel.into())
+}
+
+/// The values in a component's JSON, for its cost.
+fn values(json: &Json) -> u64 {
+    1 + match json {
+        Json::Object(map) => map.values().map(values).sum(),
+        Json::Array(items) => items.iter().map(values).sum(),
+        Json::String(text) => text.len() as u64 / 16,
+        _ => 0,
+    }
 }
 
 /// Text from the calling module's `memory`: at most [`MAX_PATH_BYTES`], UTF-8.
@@ -369,8 +483,16 @@ fn number(json: &Json) -> Result<f64, FieldRefusal> {
     }
 }
 
-fn get_field(world: &ponko_ecs::World, exposed: &HashSet<Entity>, bits: i64, path: &str) -> Result<f64, FieldRefusal> {
+/// The field's value; `size` becomes the number of values in its component.
+fn get_field(
+    world: &ponko_ecs::World,
+    exposed: &HashSet<Entity>,
+    bits: i64,
+    path: &str,
+    size: &mut u64,
+) -> Result<f64, FieldRefusal> {
     let (_, _, mut json, rest) = component_at(world, exposed, bits, path)?;
+    *size = values(&json);
     number(walk(&mut json, &rest).ok_or(FieldRefusal::Field)?)
 }
 
@@ -380,8 +502,10 @@ fn set_field(
     bits: i64,
     path: &str,
     value: f64,
+    size: &mut u64,
 ) -> Result<(), FieldRefusal> {
     let (e, component, mut json, rest) = component_at(world, exposed, bits, path)?;
+    *size = values(&json);
     let slot = walk(&mut json, &rest).ok_or(FieldRefusal::Field)?;
     *slot = match &*slot {
         Json::Bool(_) => Json::Bool(value != 0.0),
@@ -436,80 +560,103 @@ pub(super) fn compile(engine: &Engine, bytes: &[u8]) -> Result<Module, ModProble
 
 fn linker(engine: &Engine) -> Linker<Host> {
     let mut linker = Linker::new(engine);
-    let log = |mut caller: Caller<'_, Host>, ptr: i32, len: i32| {
-        let Some(Extern::Memory(memory)) = caller.get_export("memory") else {
-            return;
-        };
+    let log = |mut caller: Caller<'_, Host>, ptr: i32, len: i32| -> Result<(), wasmi::Error> {
         let len = (len.max(0) as usize).min(MAX_LOG_BYTES);
+        charge(&mut caller, cost::LOG + len as u64)?;
+        let Some(Extern::Memory(memory)) = caller.get_export("memory") else {
+            return Ok(());
+        };
         let mut buf = vec![0; len];
         if memory.read(&caller, ptr.max(0) as usize, &mut buf).is_err() {
-            return;
+            return Ok(());
         }
         let host = caller.data_mut();
         if host.log.len() < MAX_LOG_LINES {
             host.log
                 .push((host.current, String::from_utf8_lossy(&buf).into_owned()));
         }
+        Ok(())
     };
-    let dt = |caller: Caller<'_, Host>| caller.data().dt;
-    let cast_ray = |mut caller: Caller<'_, Host>, ox: f32, oy: f32, dx: f32, dy: f32, max: f32| -> f32 {
-        #[cfg(feature = "physics")]
-        {
-            let hit = caller.data_mut().with_ctx(|ctx, _, _| {
-                ctx.physics
-                    .cast_ray(vec2(ox, oy), vec2(dx, dy), max, crate::d2::QueryFilter::default())
-                    .map(|h| h.distance)
-            });
-            hit.flatten().unwrap_or(-1.0)
-        }
-        #[cfg(not(feature = "physics"))]
-        {
-            let _ = (&mut caller, ox, oy, dx, dy, max);
-            -1.0
-        }
+    let dt = |mut caller: Caller<'_, Host>| -> Result<f32, wasmi::Error> {
+        charge(&mut caller, cost::SMALL)?;
+        Ok(caller.data().dt)
     };
-    let get = |mut caller: Caller<'_, Host>, entity: i64, ptr: i32, len: i32| -> f64 {
+    let cast_ray =
+        |mut caller: Caller<'_, Host>, ox: f32, oy: f32, dx: f32, dy: f32, max: f32| -> Result<f32, wasmi::Error> {
+            charge(&mut caller, cost::CAST_RAY)?;
+            #[cfg(feature = "physics")]
+            {
+                let hit = caller.data_mut().with_ctx(|ctx, _, _| {
+                    ctx.physics
+                        .cast_ray(vec2(ox, oy), vec2(dx, dy), max, crate::d2::QueryFilter::default())
+                        .map(|h| h.distance)
+                });
+                Ok(hit.flatten().unwrap_or(-1.0))
+            }
+            #[cfg(not(feature = "physics"))]
+            {
+                let _ = (ox, oy, dx, dy, max);
+                Ok(-1.0)
+            }
+        };
+    let get = |mut caller: Caller<'_, Host>, entity: i64, ptr: i32, len: i32| -> Result<f64, wasmi::Error> {
+        charge(&mut caller, cost::GET)?;
         let Some(path) = read_text(&caller, ptr, len) else {
             caller
                 .data_mut()
                 .refuse("get_field: the path isn't UTF-8 text of at most 256 bytes".into());
-            return f64::NAN;
+            return Ok(f64::NAN);
         };
         let host = caller.data_mut();
-        match host.with_ctx(|ctx, exposed, _| get_field(&ctx.world, exposed, entity, &path)) {
+        let mut size = 0;
+        let value = match host.with_ctx(|ctx, exposed, _| get_field(&ctx.world, exposed, entity, &path, &mut size)) {
             Some(Ok(v)) => v,
             Some(Err(why)) => {
                 host.refuse(field_refusal("get_field", entity, &path, &why));
                 f64::NAN
             }
             None => f64::NAN,
-        }
-    };
-    let set = |mut caller: Caller<'_, Host>, entity: i64, ptr: i32, len: i32, value: f64| -> i32 {
-        let Some(path) = read_text(&caller, ptr, len) else {
-            caller
-                .data_mut()
-                .refuse("set_field: the path isn't UTF-8 text of at most 256 bytes".into());
-            return REFUSED_VALUE;
         };
-        let host = caller.data_mut();
-        match host.with_ctx(|ctx, exposed, _| set_field(&mut ctx.world, exposed, entity, &path, value)) {
-            Some(Ok(())) => 0,
-            Some(Err(why)) => {
-                host.refuse(field_refusal("set_field", entity, &path, &why));
-                why.code()
-            }
-            None => REFUSED_ENTITY,
-        }
+        charge(&mut caller, size * cost::VALUE)?;
+        Ok(value)
     };
-    let spawn = |mut caller: Caller<'_, Host>, ptr: i32, len: i32, x: f32, y: f32| -> i64 {
+    let set =
+        |mut caller: Caller<'_, Host>, entity: i64, ptr: i32, len: i32, value: f64| -> Result<i32, wasmi::Error> {
+            charge(&mut caller, cost::SET)?;
+            let Some(path) = read_text(&caller, ptr, len) else {
+                caller
+                    .data_mut()
+                    .refuse("set_field: the path isn't UTF-8 text of at most 256 bytes".into());
+                return Ok(REFUSED_VALUE);
+            };
+            let host = caller.data_mut();
+            let mut size = 0;
+            let written =
+                host.with_ctx(|ctx, exposed, _| set_field(&mut ctx.world, exposed, entity, &path, value, &mut size));
+            let answer = match written {
+                Some(Ok(())) => 0,
+                Some(Err(why)) => {
+                    host.refuse(field_refusal("set_field", entity, &path, &why));
+                    why.code()
+                }
+                None => REFUSED_ENTITY,
+            };
+            charge(&mut caller, size * cost::VALUE)?;
+            Ok(answer)
+        };
+    let spawn = |mut caller: Caller<'_, Host>, ptr: i32, len: i32, x: f32, y: f32| -> Result<i64, wasmi::Error> {
+        charge(&mut caller, cost::SPAWN)?;
         let Some(path) = read_text(&caller, ptr, len) else {
             caller
                 .data_mut()
                 .refuse("spawn_prefab: the path isn't UTF-8 text of at most 256 bytes".into());
-            return REFUSED_VALUE.into();
+            return Ok(REFUSED_VALUE.into());
         };
         let host = caller.data_mut();
+        if let Err(why) = host.may_spawn() {
+            host.refuse(format!("spawn_prefab: {why}"));
+            return Ok(REFUSED_LIMIT.into());
+        }
         let spawned = host.with_ctx(|ctx, exposed, prefabs| {
             if !prefabs.contains(&path) {
                 return Err((
@@ -517,24 +664,40 @@ fn linker(engine: &Engine) -> Linker<Host> {
                     format!("spawn_prefab: \"{path}\" isn't a prefab the game exposed"),
                 ));
             }
+            let before = ctx.world.len();
             let root = ctx
                 .spawn_prefab(&path, vec2(x, y))
                 .map_err(|e| (REFUSED_FIELD, format!("spawn_prefab: \"{path}\" didn't spawn: {e}")))?;
             exposed.insert(root);
-            Ok(root)
+            let entities = ctx.world.len().saturating_sub(before).max(1);
+            Ok((root, u32::try_from(entities).unwrap_or(u32::MAX)))
         });
-        match spawned {
-            Some(Ok(root)) => root.to_bits() as i64,
+        let mut entities = 0;
+        let answer = match spawned {
+            Some(Ok((root, count))) => {
+                entities = count;
+                host.spawned_now = host.spawned_now.saturating_add(count);
+                host.spawned.push(Spawned {
+                    slot: host.current,
+                    root,
+                    entities: count,
+                    now: true,
+                });
+                root.to_bits() as i64
+            }
             Some(Err((code, why))) => {
                 host.refuse(why);
                 code.into()
             }
             None => REFUSED_ENTITY.into(),
-        }
+        };
+        charge(&mut caller, u64::from(entities) * cost::ENTITY)?;
+        Ok(answer)
     };
-    let random = |mut caller: Caller<'_, Host>| -> f32 {
+    let random = |mut caller: Caller<'_, Host>| -> Result<f32, wasmi::Error> {
+        charge(&mut caller, cost::SMALL)?;
         let host = caller.data_mut();
-        host.rngs.get_mut(host.current).map_or(0.0, |(_, rng)| rng.f32())
+        Ok(host.rngs.get_mut(host.current).map_or(0.0, |(_, rng)| rng.f32()))
     };
     // The names are fixed and the closures' types fit: defining them can't fail.
     let defined = linker
@@ -603,6 +766,10 @@ impl ModCode {
             exposed: HashSet::new(),
             prefabs: HashSet::new(),
             rngs: modules.iter().map(|(id, _)| (id.clone(), rng_for(0, id))).collect(),
+            spawned: Vec::new(),
+            spawned_now: 0,
+            entities_per_call: limits.entities_per_call,
+            entities_alive: limits.entities_alive,
         };
         let mut store = Store::new(engine, host);
         store.limiter(|host| &mut host.limits);
@@ -655,7 +822,8 @@ impl ModCode {
     /// # Errors
     /// A [`ModProblem::Trap`] naming the mod: the arguments don't fit the
     /// function's parameters, it returns more than one value, or it stopped:
-    /// out of fuel, out of memory, a WebAssembly trap. The mod stays usable;
+    /// out of fuel, out of memory, a WebAssembly trap. The prefabs it spawned
+    /// go again; fields it wrote stay written. The mod stays usable;
     /// what a game does with a mod that fails (turn it off, report it) is
     /// its choice.
     pub fn call(&mut self, f: ModFn, args: &[ModValue]) -> Result<Option<ModValue>, ModError> {
@@ -680,12 +848,20 @@ impl ModCode {
         // Once per call: the game, if the `with_code` call that handed this
         // code out is still the one running here.
         host.ctx = GamePtr(self.ctx.live());
+        host.spawned_now = 0;
         let fueled = self.store.set_fuel(self.fuel_per_call);
         debug_assert!(fueled.is_ok(), "fuel is on in `engine()`");
         // The pointer stays in the host after the call: the next call sets
         // it again, from the live check, before any module code runs.
-        if let Err(e) = f.func.call(&mut self.store, &self.args, &mut self.results) {
+        let called = f.func.call(&mut self.store, &self.args, &mut self.results);
+        let host = self.store.data_mut();
+        if let Err(e) = called {
+            host.undo_spawns();
             return Err(trap(self, e.to_string()));
+        }
+        // They are the last ones, if there are any.
+        for s in host.spawned.iter_mut().rev().take_while(|s| s.now) {
+            s.now = false;
         }
         Ok(self.results.first().and_then(ModValue::from_val))
     }

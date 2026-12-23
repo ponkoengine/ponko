@@ -126,7 +126,7 @@ fn keep(ctx: &mut Ctx) -> (String, bool) {
     ctx.world.clear();
     ctx.world
         .spawn((ponko::d2::Transform::at(vec2(400.0, 300.0)), EntityName(MARK.into())));
-    if let Err(e) = ctx.assets.save_scene(&ctx.world, KEPT) {
+    if let Err(e) = ctx.save_scene(KEPT) {
         return (format!("Error: {e}"), false);
     }
     let read_back = ctx.load_scene(KEPT).is_ok() && marked(ctx);
@@ -154,7 +154,7 @@ fn save_over(ctx: &mut Ctx) -> bool {
     ctx.world.clear();
     ctx.world
         .spawn((ponko::d2::Transform::at(vec2(100.0, 100.0)), EntityName(OVER.into())));
-    if ctx.assets.save_scene(&ctx.world, SHIPPED).is_err() {
+    if ctx.save_scene(SHIPPED).is_err() {
         return false;
     }
     ctx.load_scene(SHIPPED).is_ok() && named(ctx, OVER) && palms(ctx) == 0

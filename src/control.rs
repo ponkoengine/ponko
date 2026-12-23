@@ -1955,7 +1955,7 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
         }
         "scene.save" => {
             let path = asset_path_param(params)?;
-            ctx.assets.save_scene(&ctx.world, path)?;
+            ctx.save_scene(path)?;
             ctx.scene_file = Some(path.to_string());
             json!({ "path": path, "entities": ctx.world.len() })
         }
@@ -1996,7 +1996,7 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
         "prefab.save" => {
             let e = entity_param(params)?;
             let path = asset_path_param(params)?;
-            ctx.assets.save_prefab(&ctx.world, e, path)?;
+            ctx.save_prefab(e, path)?;
             json!({ "path": path })
         }
         "world.load" => {

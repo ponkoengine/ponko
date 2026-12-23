@@ -20,7 +20,7 @@
 //! |---|---|
 //! | `world.json` | `World::save` of the world below, as JSON |
 //! | `world.save` | the same world in the binary save format |
-//! | `prefab.json` | `Assets::save_prefab` of one entity |
+//! | `prefab.json` | `Ctx::save_prefab` of one entity |
 //! | `messages-hello.bin` | the first datagram a `NetMessages` client sends |
 //! | `messages-refusal.bin` | a `NetMessages` host's answer to a hello of an unknown version |
 //! | `lockstep-hello.bin` | the first datagram a lockstep `Net` client sends |
@@ -189,7 +189,7 @@ fn saves(dir: &Path) {
     write(dir, "world.save", &ponko::reflect::SaveFormat::Binary.encode(&w.save().json()));
 }
 
-/// `Assets::save_prefab` writes under the asset root; the script points
+/// `Ctx::save_prefab` writes under the asset root; the script points
 /// `CARGO_MANIFEST_DIR` at a scratch folder, so the root is its `assets/`.
 fn prefab(dir: &Path) {
     let root = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("the script sets CARGO_MANIFEST_DIR"));
@@ -215,7 +215,7 @@ fn prefab(dir: &Path) {
             },
             Mood::Alert { since: 7 },
         ));
-        ctx.assets.save_prefab(&ctx.world, model, name).unwrap();
+        ctx.save_prefab(model, name).unwrap();
     });
     let bytes = std::fs::read(&saved).unwrap_or_else(|e| panic!("can't read {}: {e}", saved.display()));
     std::fs::remove_file(&saved).unwrap();

@@ -59,7 +59,7 @@ task links to.
 | `Changed<T>`, `Added<T>`, `RemovedComponents` | `Changed<T>`, `Added<T>`, `world.removed::<T>()` | Opt in per type with `track_changes::<T>()`. [Change detection](ecs.md#change-detection). |
 | Required components (`#[require(...)]`) | `#[component(requires(...))]` | [Required components](ecs.md#required-components). |
 | `States`, `init_state`, `NextState::set`, `OnEnter`, `OnExit`, `in_state` | `Game::state`, `ctx.set_state`, `on_enter`, `on_exit`, `in_state`, `in_stack` | Plus a stack (`push_state`, `pop_state`) for pause menus. [Game states](states.md). |
-| `Handle<T>`, `AssetServer::load` | Small `Copy` handles: `Texture`, `Sound`, `Font`, ...; `ctx.gfx.load_texture`, `ctx.audio.load` | Loaded in the call; background loading with [asset groups](loading.md) and [streaming](streaming.md); freeing in [Handles](handles.md). |
+| `Handle<T>`, `AssetServer::load` | Small `Copy` handles: `Texture`, `Sound`, `Font`, ...; `ctx.gfx.load_texture`, `ctx.audio.load_sound` | Loaded in the call; background loading with [asset groups](loading.md) and [streaming](streaming.md); freeing in [Handles](handles.md). |
 | Scenes (`bsn!`, world serialization with reflection) | JSON scenes and prefabs of reflected components, `load_scene`, `spawn_prefab` | [Scenes and prefabs](scenes.md); a visual [editor](editor.md) writes them. |
 | `Reflect`, Bevy Remote Protocol | [Reflection](reflection.md), the [control endpoint](control.md) and [`ponko-mcp`](agents.md) | |
 | `Transform`, `GlobalTransform` | `d2::Transform` (`position`, `rotation`, `scale`) and `d3::Transform` | One transform: a child's is written from its parent's. |
@@ -473,10 +473,10 @@ keep up to date. A retained label is `ctx.ui.label(parent, text)`, changed with
 <div>
 
 ```rust
-let hit = ctx.audio.load("hit.ogg");
+let hit = ctx.audio.load_sound("hit.ogg");
 ctx.audio.play(hit);
 
-let theme = ctx.audio.load("theme.ogg");
+let theme = ctx.audio.load_sound("theme.ogg");
 ctx.audio.play_ex(theme, SoundParams::default().with_looping(true));
 ```
 
@@ -647,7 +647,7 @@ Features Bevy 0.20.1 has and Ponko does not:
 8. **Cameras, UI and sound**: delete camera entities, use `ctx.camera`,
    rebuild menus with `ctx.ui` and play sounds through `ctx.audio`.
 9. **Assets**: `asset_server.load(path)` becomes `ctx.gfx.load_texture(path)`
-   (or `ctx.audio.load`, `ctx.gfx.load_mesh` in 3D); delete
+   (or `ctx.audio.load_sound`, `ctx.gfx.load_mesh` in 3D); delete
    "wait until loaded" states or use [asset groups](loading.md).
 10. **Observers**: turn component observers into [hooks](ecs.md#component-hooks)
     and entity events into [events](events.md) read by a system.

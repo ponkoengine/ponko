@@ -378,7 +378,7 @@ inspector, the prefab it came from and how this instance differs from it:
 - **Overrides**: each component whose value differs from the prefab's,
   with the fields that differ, and a **Revert** button that puts the
   prefab's value back. The root's position, rotation and scale are where
-  you placed it, not an override.
+  you placed it, not an override, and so is what it is attached to.
 - Entities **added** to the instance (attached to its parts) and parts
   **missing** from it.
 - **Revert all** makes the instance the prefab again (added entities are
