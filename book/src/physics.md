@@ -442,6 +442,32 @@ In a frame, the entity's `Velocity` says how fast the character really went. The
 [platformer recipe](cookbook/physics.md#a-platformer-player) adds the short hop,
 and [Ember Hop](ember-hop.md) is a whole game with it.
 
+### Moving platforms
+
+A platform to ride, a lift, a saw: give it its way, and the engine moves it
+there and back, over and over.
+
+```rust
+use ponko::d2;
+
+# fn setup(ctx: &mut Ctx) {
+ctx.world.spawn((
+    MovingPlatform::new([vec3(0.0, 80.0, 0.0), vec3(120.0, 80.0, 0.0)], 40.0), // its way, and pixels a second
+    d2::Transform::default(),
+    d2::RigidBody::kinematic(),
+    d2::Velocity::default(), // to carry crates as well
+    d2::Collider::rect(vec2(48.0, 8.0)),
+));
+# }
+# let _ = setup;
+```
+
+It works in 3D with the `d3` components. Where it is depends only on the time
+(`platform.at(seconds)`), so a network game whose players are
+[predicted in the level](replication.md#walls-slopes-and-moving-platforms)
+sends nothing for it, and they ride it exactly. In other network games, spawn it
+on the server only and replicate its transform.
+
 ## Rays, overlaps and pushes
 
 `ctx.physics` answers questions about the world as of the last step, and
