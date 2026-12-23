@@ -9,10 +9,10 @@ use ponko_ecs::Entity;
 use super::{Key, LargeTerrain};
 use crate::ctx::Ctx;
 use crate::d3::Transform as Transform3D;
-use crate::three::ground_entity::Owned;
 use crate::physics3d_impl::{
     ColliderFocus, CollisionGroups, CollisionMesh, CollisionMeshData, SquareColliderFocus, TerrainCollider,
 };
+use crate::three::ground_entity::Owned;
 
 /// The surface of the colliders a [`LargeTerrain`] makes with
 /// [`LargeTerrain::with_colliders`].

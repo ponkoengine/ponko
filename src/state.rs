@@ -545,14 +545,16 @@ pub(crate) fn state_screen<S: States>(
 ) -> StateScreen<S> {
     let up: Rc<std::cell::Cell<Option<crate::ui::UiId>>> = Rc::default();
     let (on_enter, on_exit, on_frame) = (up.clone(), up.clone(), up);
-    let show = Rc::new(RefCell::new(move |ctx: &mut Ctx, up: &std::cell::Cell<Option<crate::ui::UiId>>| {
-        if let Some(old) = up.take() {
-            ctx.ui.remove(old);
-        }
-        let root = build(ctx);
-        ctx.ui.push_screen_with_mode(root, mode);
-        up.set(Some(root));
-    }));
+    let show = Rc::new(RefCell::new(
+        move |ctx: &mut Ctx, up: &std::cell::Cell<Option<crate::ui::UiId>>| {
+            if let Some(old) = up.take() {
+                ctx.ui.remove(old);
+            }
+            let root = build(ctx);
+            ctx.ui.push_screen_with_mode(root, mode);
+            up.set(Some(root));
+        },
+    ));
     let show_again = show.clone();
     let hide = |ctx: &mut Ctx, up: &std::cell::Cell<Option<crate::ui::UiId>>| {
         let Some(root) = up.take() else { return };

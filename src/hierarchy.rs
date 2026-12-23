@@ -862,7 +862,10 @@ pub(crate) fn update(world: &mut World, mode: Mode) {
         world.insert_resource(State::default());
     }
     world.resource_scope::<State, _>(|world, s| {
-        s.links = world.get_resource_mut::<Links>().map(std::mem::take).unwrap_or_default();
+        s.links = world
+            .get_resource_mut::<Links>()
+            .map(std::mem::take)
+            .unwrap_or_default();
         update_with(world, s, mode);
         let links = std::mem::take(&mut s.links);
         match world.get_resource_mut::<Links>() {
