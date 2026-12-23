@@ -1497,3 +1497,57 @@ fn two_characters_that_bump_into_each_other_are_reported() {
         });
     assert_eq!((touches.get(), all.get()), (1, 1));
 }
+
+/// Moved by its transform, a platform carries a crate sideways, up and down,
+/// and round as well as one that its velocity turns.
+#[test]
+fn a_platform_moved_by_its_transform_carries_a_crate() {
+    #[derive(Clone, Copy, Component)]
+    struct Platform;
+    let ride = |way: Vec3, turn: f32, by_velocity: bool| {
+        let mut world = Game::new("t", 1, 1)
+            .physics3d(GRAVITY)
+            .sim_system(move |ctx: &mut Ctx| {
+                // It rests for a second first: a sleeping crate wakes up.
+                let gone = ((ctx.time.sim_time() as f32 - 1.0) / 2.0).clamp(0.0, 1.0);
+                let turning = if gone > 0.0 && gone < 1.0 { turn / 2.0 } else { 0.0 };
+                ctx.world
+                    .query::<(&Platform, &mut Transform3D, &mut Velocity3D)>()
+                    .for_each(|(_, t, v)| {
+                        if by_velocity {
+                            v.angular.y = turning;
+                        } else {
+                            t.position = way * gone;
+                            t.rotation = Quat::from_rotation_y(turn * gone);
+                        }
+                    });
+            })
+            .run_headless_with(200, move |ctx| {
+                let platform = Collider3D::cuboid(vec3(4.0, 0.2, 4.0));
+                ctx.world
+                    .spawn((Transform3D::default(), Platform, RigidBody3D::kinematic(), platform));
+                ctx.world.spawn((
+                    Transform3D::at(vec3(1.0, 0.3, 0.0)),
+                    RigidBody3D::dynamic(),
+                    Collider3D::cuboid(Vec3::splat(0.4)),
+                ));
+            });
+        let mut found = [Vec3::ZERO; 2];
+        world
+            .query::<(&Transform3D, Option<&Platform>)>()
+            .for_each(|(t, p)| found[usize::from(p.is_none())] = t.position);
+        assert_eq!(found[0], way, "exactly where it was put");
+        found[1] - vec3(1.0, 0.3, 0.0)
+    };
+    for way in [vec3(2.0, 0.0, 0.0), vec3(0.0, 2.0, 0.0), vec3(0.0, -2.0, 0.0)] {
+        let gone = ride(way, 0.0, false);
+        assert!((gone - way).length() < 0.2, "{way}: the crate went {gone}");
+    }
+    let quarter = std::f32::consts::FRAC_PI_2;
+    let (moved, turned) = (ride(Vec3::ZERO, quarter, false), ride(Vec3::ZERO, quarter, true));
+    assert!(
+        (moved - turned).length() < 0.03,
+        "a quarter turn: {moved}, by velocity {turned}"
+    );
+    assert!(moved.z < -0.9, "{moved}");
+}

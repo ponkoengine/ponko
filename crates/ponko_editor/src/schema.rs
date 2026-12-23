@@ -32,6 +32,8 @@ pub struct Catalog {
     /// All that the game has, the engine's in it too.
     in_game: BTreeSet<String>,
     resources: BTreeMap<String, Component>,
+    /// The game's collision layers that touch no other.
+    alone: BTreeSet<String>,
     /// Goes up with every change.
     version: usize,
 }
@@ -58,6 +60,10 @@ impl Catalog {
     /// its collision layers.
     pub fn add(&mut self, list: &Value, from_game: bool) {
         self.version += 1;
+        if let Some(layers) = list["collision_layers"].as_object().filter(|_| from_game) {
+            let alone = layers.iter().filter(|(_, touched)| **touched == json!([]));
+            self.alone = alone.map(|(name, _)| name.clone()).collect();
+        }
         let of = |kind: &str| list[kind].as_array().cloned().unwrap_or_default();
         let all = of("components").into_iter().map(|item| (item, true));
         for (item, is_component) in all.chain(of("resources").into_iter().map(|item| (item, false))) {
@@ -92,6 +98,7 @@ impl Catalog {
     pub fn forget_game(&mut self) {
         self.list.retain(|_, c| !c.from_game);
         self.in_game.clear();
+        self.alone.clear();
         self.resources.retain(|_, c| !c.from_game);
         self.version += 1;
     }
@@ -99,6 +106,17 @@ impl Catalog {
     /// Whether the game said that it has component `name`.
     pub fn in_game(&self, name: &str) -> bool {
         self.in_game.contains(name)
+    }
+
+    /// Why something on `layer`, as a collider has it, touches nothing.
+    pub fn touches_nothing(&self, layer: &Value) -> Option<String> {
+        if let Some(name) = layer.as_str() {
+            let text = || format!("Touches nothing: in this game the layer “{name}” passes through all others");
+            return self.alone.contains(name).then(text);
+        }
+        let none = |field: &str| layer.get(field).is_some_and(|bits| bits == 0);
+        let text = || "Touches nothing: its layers leave nothing over".to_string();
+        (none("memberships") || none("filter")).then(text)
     }
 
     /// Another number whenever something in it changed.
@@ -160,6 +178,12 @@ impl Catalog {
 
 fn fill(default: &Value, value: &Value) -> Value {
     match (default, value) {
+        // Another choice, like a circle where the default is a box.
+        (Value::Object(default), Value::Object(chosen))
+            if default.len() == 1 && chosen.len() == 1 && default.keys().ne(chosen.keys()) =>
+        {
+            value.clone()
+        }
         (Value::Object(default), Value::Object(value)) => {
             let mut out = default.clone();
             for (key, value) in value {

@@ -1019,6 +1019,34 @@ impl Stage {
             }
             self.lines(camera, look);
         }
+        let ctx = self.game.ctx();
+        ctx.views2d.clear();
+        ctx.scene3d.views.clear();
+        match look.inset {
+            Some(Inset {
+                rect,
+                eye: Eye::Flat { center, zoom },
+            }) => {
+                let mut eye = ctx.camera;
+                eye.rect = rect;
+                eye.zoom = zoom;
+                eye.look_at(center);
+                ctx.views2d.push(d2::View::new(eye).with_clear(look.background));
+            }
+            Some(Inset {
+                rect,
+                eye: Eye::Solid { position, turn, view },
+            }) => {
+                let mut eye = ctx.scene3d.camera;
+                eye.rect = rect;
+                (eye.position, eye.rotation, eye.fov_y) = (position, turn, view.to_radians());
+                eye.near = 0.05;
+                // As the game shows it: without the grid and other lines.
+                eye.debug_draw = Some(false);
+                ctx.scene3d.views.push(d3::View::new(eye));
+            }
+            None => {}
+        }
         self.game.frame(std::mem::take(&mut self.passing));
         let view = self.game.view()?;
         let mut renderer = self.gpu.renderer.write();
@@ -1253,9 +1281,31 @@ impl Drop for Stage {
     }
 }
 
+/// A second, small picture in the same one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Inset {
+    pub rect: ponko::camera::Viewport,
+    pub eye: Eye,
+}
+
+/// Where a camera of the game looks from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Eye {
+    /// The middle of the picture, and points per unit of the world.
+    Flat { center: Vec2, zoom: f32 },
+    Solid {
+        position: Vec3,
+        turn: Quat,
+        /// From top to bottom, in degrees.
+        view: f32,
+    },
+}
+
 /// How the views look, from the theme.
 #[derive(Clone, Copy, PartialEq)]
 pub struct Look {
+    /// What the game's camera sees when it starts, small in a corner.
+    pub inset: Option<Inset>,
     pub background: Color,
     pub options: Options,
     pub line: Color,
