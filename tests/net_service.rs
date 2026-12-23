@@ -1,7 +1,6 @@
 //! `ctx.net`: one networking entry for lockstep, messages, snapshots and
 //! interest, with the engine polling the message endpoint.
 
-use ponko::net::InterestConfig;
 use ponko::net::Lane;
 use ponko::net::Lockstep;
 use ponko::net::LockstepState;
@@ -9,12 +8,6 @@ use ponko::net::MessageEvent;
 use ponko::net::NetMessages;
 use ponko::net::NetStatus;
 use ponko::net::PeerId;
-use ponko::net::parts::Interest;
-use ponko::net::parts::InterestEntity;
-use ponko::net::parts::InterestViewer;
-use ponko::net::parts::Pose;
-use ponko::net::parts::SnapshotState;
-use ponko::net::parts::UpdateStamp;
 use ponko::prelude::*;
 use std::sync::mpsc;
 use std::thread;
