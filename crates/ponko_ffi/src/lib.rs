@@ -84,6 +84,7 @@ mod rtc;
 mod states;
 // After `physics3d`: it uses the collision mesh struct, which the header defines there.
 mod collision_files;
+mod players;
 mod prefab;
 mod pressed;
 mod query_cache;
@@ -286,6 +287,7 @@ pub use physics::*;
 pub use physics_pause::*;
 pub use physics3d::*;
 pub use physics3d_stream::*;
+pub use players::*;
 pub use prediction::*;
 pub use prefab::*;
 pub use pressed::*;

@@ -252,8 +252,14 @@ pub fn replication_packets(data: &[u8]) {
         for (i, side) in sides.iter_mut().enumerate() {
             let _ = side.net.poll_elapsed(Duration::from_millis(16));
             side.net.events().for_each(drop);
-            side.rep
-                .begin_tick(Some(&mut side.net), &mut side.world, &mut side.events, *tick, 60.0);
+            side.rep.begin_tick(
+                Some(&mut side.net),
+                &mut side.world,
+                &mut side.events,
+                *tick,
+                60.0,
+                false,
+            );
             if i == 0 {
                 side.world
                     .query::<&mut Pos>()

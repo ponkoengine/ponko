@@ -152,7 +152,13 @@ fn play() -> (World, Vec<World>) {
             std::thread::spawn(move || take_turns(client(net), turns, n + 1))
         })
         .collect();
-    let server = take_turns(build("server").messages(host), turns, 0);
+    let server = take_turns(
+        build("server")
+            .messages(host)
+            .setup(|ctx: &mut Ctx| ctx.net.set_dedicated(true)),
+        turns,
+        0,
+    );
     let bots = bots.into_iter().map(|b| b.join().expect("a bot panicked")).collect();
     (server, bots)
 }
