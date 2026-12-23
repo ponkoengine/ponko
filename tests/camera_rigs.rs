@@ -142,8 +142,7 @@ fn a_loaded_level_cuts_the_camera_to_its_hero() {
             let level = ctx.world.save().unwrap().to_string();
             ctx.assets
                 .add_source(ponko::assets::MemorySource::new("mem").with("level.json", level));
-            ctx.world
-                .insert_resource(FollowCamera::default().with_smoothing(0.7));
+            ctx.world.insert_resource(FollowCamera::default().with_smoothing(0.7));
             ctx.world.get_mut::<d2::Transform>(hero).unwrap().position.x = 3400.0;
         });
     let centers = centers.take();

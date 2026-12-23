@@ -2840,6 +2840,9 @@ typedef struct PonkoRigidBody {
   float angular_damping;
   bool lock_rotation;
   bool ccd;
+  float mass;
+  bool has_center_of_mass;
+  struct PonkoVec2 center_of_mass;
 } PonkoRigidBody;
 
 typedef struct PonkoCollider {
