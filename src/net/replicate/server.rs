@@ -152,6 +152,8 @@ struct PacketRecord {
 
 /// One client of the server.
 pub(crate) struct Conn {
+    /// Its connection: a player who comes back is on another.
+    pub(crate) link: u64,
     pub(crate) ready: bool,
     pub(crate) rejected: bool,
     next_seq: u16,
@@ -183,8 +185,9 @@ pub(crate) struct Conn {
 }
 
 impl Conn {
-    fn new() -> Self {
+    fn new(link: u64) -> Self {
         Self {
+            link,
             ready: false,
             rejected: false,
             next_seq: 0,
@@ -599,8 +602,8 @@ impl Server {
     }
 
     /// A client that connected.
-    pub(crate) fn add_client(&mut self, peer: PeerId) {
-        self.clients.entry(peer).or_insert_with(Conn::new);
+    pub(crate) fn add_client(&mut self, peer: PeerId, link: u64) {
+        self.clients.entry(peer).or_insert_with(|| Conn::new(link));
     }
 
     /// A client that left: what it knew is forgotten, and ids only it still
