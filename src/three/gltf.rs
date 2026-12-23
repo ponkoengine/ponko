@@ -55,6 +55,9 @@ pub(crate) struct Loaded {
     /// The levels of detail `ponko cook` made of it
     /// ([`gltf_ext::MESH_LEVELS`]), cheapest last: empty when it has none.
     pub levels: Vec<LoadedLevel>,
+    /// The files its buffers were read from, by name: hot reload watches
+    /// them with the file.
+    pub files: Vec<String>,
     /// What loading it left out (optional extensions it doesn't read, and
     /// the like), each already reported.
     #[cfg_attr(not(test), expect(dead_code, reason = "reported as the file loads; tests read them"))]
@@ -299,6 +302,8 @@ pub(crate) struct Parse {
     state: ParseState,
     /// Images decoded before the parse, taken by the materials step.
     decoded: HashMap<usize, Predecoded>,
+    /// The files read for its buffers so far ([`Loaded::files`]).
+    files: Vec<String>,
 }
 
 enum ParseState {
@@ -368,6 +373,7 @@ impl Parse {
             gpu,
             state: ParseState::Buffers(Box::new(start)),
             decoded: HashMap::new(),
+            files: Vec::new(),
         })
     }
 
@@ -397,7 +403,13 @@ impl Parse {
             ParseState::Buffers(mut start) => {
                 // Four characters of base64 make three bytes.
                 let chars = work.saturating_mul(4) / 3;
-                self.state = if start.next_buffer(name, read, chars)? {
+                let files = &mut self.files;
+                let mut read = |file: &str| {
+                    let bytes = read(file)?;
+                    files.push(file.to_string());
+                    Ok(bytes)
+                };
+                self.state = if start.next_buffer(name, &mut read, chars)? {
                     ParseState::Document(start)
                 } else {
                     ParseState::Buffers(start)
@@ -420,7 +432,9 @@ impl Parse {
             }
             ParseState::Walk(mut walk) => {
                 if walk.step(name, work / CORNER_BYTES)? {
-                    return walk.finish(name).map(Some);
+                    let mut loaded = walk.finish(name)?;
+                    loaded.files = std::mem::take(&mut self.files);
+                    return Ok(Some(loaded));
                 }
                 self.state = ParseState::Walk(walk);
             }
@@ -859,6 +873,7 @@ impl Walk {
             lights,
             cameras,
             levels,
+            files: Vec::new(),
             warnings,
         })
     }
@@ -936,6 +951,8 @@ pub(crate) struct ReadNodes {
     file: Fingerprint,
     /// The files its buffers came from, by name, with their fingerprints.
     files: Vec<(String, Fingerprint)>,
+    /// Where its images came from ([`LoadedNodes::image_sources`]).
+    pub image_sources: Vec<Option<String>>,
 }
 
 impl ReadNodes {
@@ -963,7 +980,13 @@ impl ReadNodes {
             nodes,
             file: fingerprint(bytes),
             files: loaded.files,
+            image_sources: loaded.image_sources,
         }
+    }
+
+    /// The names of the files its buffers came from.
+    pub(crate) fn buffer_files(&self) -> Vec<String> {
+        self.files.iter().map(|(name, _)| name.clone()).collect()
     }
 
     /// Whether the file, now `bytes`, and the files of its buffers (read

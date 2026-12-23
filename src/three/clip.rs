@@ -1,6 +1,6 @@
 //! Animation tracks and allocation-free steady-state pose sampling.
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use super::{Material, Skeleton, SkeletonJoint};
 use crate::error::{Error, ErrorKind};
@@ -414,6 +414,11 @@ struct ClipData {
     materials: bool,
     joints: Arc<[SkeletonJoint]>,
     bindings: Mutex<Vec<Binding>>,
+    /// What replaced it when its file was exported again
+    /// ([`AnimationClip::replace`]): every clone of the clip reads the
+    /// newest. The versions before stay until the last clone goes, as
+    /// callers can hold references into them; only hot reload makes any.
+    newer: OnceLock<Arc<ClipData>>,
 }
 
 impl ClipData {
@@ -458,6 +463,7 @@ impl ClipData {
             materials: false,
             joints: self.joints.clone(),
             bindings: Mutex::new(Vec::new()),
+            newer: OnceLock::new(),
         };
         copy.set_properties(self.properties.clone());
         copy
@@ -477,7 +483,10 @@ struct Binding {
     indices: Arc<[Option<usize>]>,
 }
 
-/// Cheaply cloned, shared animation data. Sampling clamps time; for looping
+/// Cheaply cloned, shared animation data. A clip loaded from a file plays
+/// the file's new version in every clone when the file is exported again
+/// while the game runs ([hot reload](crate::game::Game::hot_reload)); one
+/// changed with a `with_*` method is a clip of its own. Sampling clamps time; for looping
 /// use `time.rem_euclid(clip.duration())` when duration is positive.
 /// The first sample on each distinct joint list allocates a name mapping, kept
 /// while the list is in use; later samples (including skeleton clones) allocate
@@ -492,8 +501,29 @@ struct Binding {
 #[derive(Debug, Clone)]
 pub struct AnimationClip(Arc<ClipData>);
 impl AnimationClip {
+    /// The clip as it is now: the last version its file gave it.
+    fn data(&self) -> &ClipData {
+        let mut data: &ClipData = &self.0;
+        while let Some(newer) = data.newer.get() {
+            data = newer;
+        }
+        data
+    }
+
+    /// Makes this clip, and every clone of it (those in animation graphs
+    /// too), play what `new` holds: its file was exported again.
+    pub(crate) fn replace(&self, new: AnimationClip) {
+        // Nobody else sets it: reloads run on the game's thread.
+        let _ = self.data().newer.set(new.0);
+    }
+
+    /// Whether `other` is a clone of this clip.
+    pub(super) fn is(&self, other: &AnimationClip) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
     pub(crate) fn source_joints(&self) -> &Arc<[SkeletonJoint]> {
-        &self.0.joints
+        &self.data().joints
     }
     /// Makes a clip from tracks for `source`. Duration is the last key time.
     /// [`try_new`](Self::try_new) returns the failure as an error instead.
@@ -556,6 +586,7 @@ impl AnimationClip {
             materials: false,
             joints: source.shared_joints().clone(),
             bindings: Mutex::new(Vec::new()),
+            newer: OnceLock::new(),
         })))
     }
     /// Replaces named morph tracks on a clip.
@@ -611,8 +642,8 @@ impl AnimationClip {
 
     /// The clip's data, copied first when another clone shares it.
     fn data_mut(&mut self) -> &mut ClipData {
-        if Arc::get_mut(&mut self.0).is_none() {
-            self.0 = Arc::new(self.0.copy());
+        if self.0.newer.get().is_some() || Arc::get_mut(&mut self.0).is_none() {
+            self.0 = Arc::new(self.data().copy());
         }
         Arc::get_mut(&mut self.0).expect("invariant: the clip's data was just copied, so no other clone shares it")
     }
@@ -682,12 +713,12 @@ impl AnimationClip {
     /// assert!(ponko::anim::AnimationClip::new("idle", &ponko::anim::Skeleton::new(vec![]), vec![]).property_tracks().is_empty());
     /// ```
     pub fn property_tracks(&self) -> &[PropertyAnimation] {
-        &self.0.properties
+        &self.data().properties
     }
 
     /// Samples the property tracks into `skeleton` at `time`, by `weight`.
     fn sample_properties(&self, time: f32, weight: f32, skeleton: &mut Skeleton) {
-        for p in &self.0.properties {
+        for p in &self.data().properties {
             skeleton
                 .morphs
                 .set_property(p.target, p.track.sample(time, false), weight);
@@ -699,10 +730,10 @@ impl AnimationClip {
     /// assert!(ponko::anim::AnimationClip::new("idle", &ponko::anim::Skeleton::new(vec![]), vec![]).morph_tracks().is_empty());
     /// ```
     pub fn morph_tracks(&self) -> &[MorphAnimation] {
-        &self.0.morphs
+        &self.data().morphs
     }
     pub(crate) fn sample_morphs(&self, time: f32, weight: f32, skeleton: &mut Skeleton) {
-        for t in &self.0.morphs {
+        for t in &self.data().morphs {
             skeleton.morphs.set(&t.name, t.track.sample(time, false).x, weight);
         }
     }
@@ -712,7 +743,7 @@ impl AnimationClip {
     /// assert_eq!(ponko::anim::AnimationClip::new("idle", &ponko::anim::Skeleton::new(vec![]), vec![]).name(), "idle");
     /// ```
     pub fn name(&self) -> &str {
-        &self.0.name
+        &self.data().name
     }
     /// Length in seconds; zero for an empty clip or a single key at zero.
     /// ```
@@ -720,7 +751,7 @@ impl AnimationClip {
     /// assert_eq!(ponko::anim::AnimationClip::new("idle", &ponko::anim::Skeleton::new(vec![]), vec![]).duration(), 0.0);
     /// ```
     pub fn duration(&self) -> f32 {
-        self.0.duration
+        self.data().duration
     }
     /// Animated joints and their tracks.
     /// ```
@@ -728,7 +759,7 @@ impl AnimationClip {
     /// assert!(ponko::anim::AnimationClip::new("idle", &ponko::anim::Skeleton::new(vec![]), vec![]).tracks().is_empty());
     /// ```
     pub fn tracks(&self) -> &[JointAnimation] {
-        &self.0.tracks
+        &self.data().tracks
     }
     /// Sets animated properties at clamped `time` (NaN means zero).
     /// ```
@@ -766,11 +797,12 @@ impl AnimationClip {
     /// clip's own skeleton, where tracks know their joints. The lock is only
     /// held to find it, so animators can sample a shared clip at the same time.
     fn binding(&self, skeleton: &Skeleton) -> Option<Arc<[Option<usize>]>> {
-        if skeleton.shares_joints(&self.0.joints) {
+        let data = self.data();
+        if skeleton.shares_joints(&data.joints) {
             return None;
         }
         let joints = skeleton.shared_joints();
-        let mut bindings = self.0.bindings.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut bindings = data.bindings.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(b) = bindings
             .iter()
             .find(|b| std::ptr::addr_eq(b.joints.as_ptr(), Arc::as_ptr(joints)))
@@ -778,7 +810,7 @@ impl AnimationClip {
             return Some(b.indices.clone());
         }
         bindings.retain(|b| b.joints.strong_count() > 0);
-        let indices: Arc<[Option<usize>]> = self.0.tracks.iter().map(|t| skeleton.find(&t.name)).collect();
+        let indices: Arc<[Option<usize>]> = data.tracks.iter().map(|t| skeleton.find(&t.name)).collect();
         bindings.push(Binding {
             joints: Arc::downgrade(joints),
             indices: indices.clone(),
@@ -799,7 +831,7 @@ impl AnimationClip {
             time.clamp(0.0, self.duration())
         };
         let binding = self.binding(skeleton);
-        for (i, track) in self.0.tracks.iter().enumerate() {
+        for (i, track) in self.data().tracks.iter().enumerate() {
             if binding.as_ref().map_or(Some(track.joint), |b| b[i]) != Some(joint) {
                 continue;
             }
@@ -813,7 +845,7 @@ impl AnimationClip {
         pose
     }
     fn apply(&self, time: f32, weight: f32, skeleton: &mut Skeleton, mapping: Option<&[Option<usize>]>) {
-        for (i, track) in self.0.tracks.iter().enumerate() {
+        for (i, track) in self.data().tracks.iter().enumerate() {
             let Some(joint) = mapping.map_or(Some(track.joint), |m| m[i]) else {
                 continue;
             };

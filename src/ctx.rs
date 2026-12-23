@@ -1312,6 +1312,8 @@ impl Ctx {
         }
         let mut changed = std::mem::take(&mut self.assets.reload_pending);
         self.assets.watcher.changed(now, &mut changed);
+        #[cfg(feature = "3d")]
+        self.reload_models(&mut changed);
         for (asset, file, name) in changed.drain(..) {
             let texture = match asset {
                 Asset::Texture(t) => t,
@@ -1367,12 +1369,11 @@ impl Ctx {
                     self.assets.report_reload(name, applied);
                     continue;
                 }
+                // Taken out and applied together by `reload_models`.
                 #[cfg(feature = "3d")]
-                Asset::GltfScene => {
-                    let applied = self.reload_gltf(&name);
-                    self.assets.report_reload(name, applied);
-                    continue;
-                }
+                Asset::Model | Asset::ModelImage | Asset::GltfScene => continue,
+                #[cfg(feature = "physics3d")]
+                Asset::CollisionMesh => continue,
                 #[cfg(feature = "3d")]
                 Asset::Shader(id) => {
                     let applied =
