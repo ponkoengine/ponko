@@ -48,6 +48,80 @@ pub struct VoiceCount {
     pub virtualized: u32,
 }
 
+/// What became of a sound that was started, from [`Audio::state`].
+///
+/// ```
+/// use ponko::prelude::*;
+/// use ponko::audio::SoundState;
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+///     let line = ctx.audio.create(8000, &[0.0; 800]);
+///     let playing = ctx.audio.play(line);
+///     assert_eq!(ctx.audio.state(playing), SoundState::Playing);
+///     ctx.audio.stop(playing);
+///     assert_eq!(ctx.audio.state(playing), SoundState::Ended);
+/// });
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum SoundState {
+    /// Playing (also while it fades out, or is held by a paused bus). A
+    /// headless run plays every sound like this, in silence.
+    Playing,
+    /// Followed but not heard: over the [voice limits](Audio::set_voice_limit),
+    /// too quiet or far away to hear, or there is no output device. It ends
+    /// when it would have.
+    Virtual,
+    /// Waiting for the player's first click or key press in a browser.
+    Waiting,
+    /// Over: played to its end or stopped.
+    Ended,
+}
+
+/// An event ([`ctx.events`](crate::events::Events)): a sound is over. Each
+/// is sent once, at the start of the next frame (the next tick in a headless
+/// run), for every sound that was started: also for virtual ones, and in
+/// headless runs, which play each sound for its length without a sound.
+///
+/// Sounds run by the frame's clock, not the simulation's: in a game with
+/// rollback, don't let the simulation depend on it.
+///
+/// ```
+/// use ponko::prelude::*;
+/// use ponko::audio::SoundEnded;
+///
+/// struct Dialogue { lines: Vec<Sound>, speaking: Option<Playing> }
+///
+/// fn next_line(ctx: &mut Ctx) {
+///     let over = ctx.events.read::<SoundEnded>().iter().map(|e| e.playing).collect::<Vec<_>>();
+///     let dialogue = ctx.world.resource_mut::<Dialogue>();
+///     if dialogue.speaking.is_some_and(|line| over.contains(&line)) {
+///         dialogue.speaking = (!dialogue.lines.is_empty()).then(|| ctx.audio.play(dialogue.lines.remove(0)));
+///     }
+/// }
+///
+/// let world = Game::new("t", 1, 1)
+///     .sim_system(next_line)
+///     .run_headless_with(60, |ctx| {
+///         let mut lines: Vec<Sound> = (0..3).map(|_| ctx.audio.create(1000, &[0.0; 200])).collect();
+///         let speaking = Some(ctx.audio.play(lines.remove(0)));
+///         ctx.world.insert_resource(Dialogue { lines, speaking });
+///     });
+/// let dialogue = world.resource::<Dialogue>();
+/// assert!(dialogue.lines.is_empty() && dialogue.speaking.is_none(), "all three lines were said");
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct SoundEnded {
+    /// Its handle, as the play call returned it.
+    pub playing: Playing,
+    /// The sound it played.
+    pub sound: Sound,
+    /// `false` if it played to its end; `true` if it was cut off: stopped,
+    /// faded out, its sound freed, its entity gone, its stream broken, or
+    /// asked for before a browser allowed sound.
+    pub stopped: bool,
+}
+
 fn finite(v: f32, fallback: f32) -> f32 {
     if v.is_finite() { v } else { fallback }
 }
@@ -90,6 +164,48 @@ impl Audio {
             .set_speed(playing.0, finite(speed, 1.0).max(0.01), finite(seconds, 0.0));
     }
 
+    /// Moves a playing sound between the speakers over `seconds`: -1 left,
+    /// 0 the middle, 1 right. A sound in the 3D world is heard from its
+    /// place instead, as far as its `spatial_blend` goes.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx, train: Playing) {
+    /// ctx.audio.set_pan(train, 1.0, 3.0); // off to the right
+    /// # }
+    /// ```
+    pub fn set_pan(&mut self, playing: Playing, pan: f32, seconds: f32) {
+        self.backend
+            .set_pan(playing.0, finite(pan, 0.0).clamp(-1.0, 1.0), finite(seconds, 0.0));
+    }
+
+    /// Goes to `seconds` into a playing sound, forward or back, with a 10 ms
+    /// crossfade so it doesn't click; loaded and streamed sounds alike. A
+    /// looping sound wraps into its loop, a one-shot sent past its end ends.
+    /// A song's layers ([`play_music`](Self::play_music)) stay in step with
+    /// each other and the beat: they don't move.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     let tape = ctx.audio.create(1000, &[0.0; 9000]);
+    ///     let playing = ctx.audio.play(tape);
+    ///     ctx.audio.seek(playing, 4.5);
+    ///     assert_eq!(ctx.audio.position(playing), Some(4.5));
+    /// });
+    /// ```
+    pub fn seek(&mut self, playing: Playing, seconds: f32) {
+        self.backend.seek(playing.0, f64::from(finite(seconds, 0.0).max(0.0)));
+    }
+
+    /// Seconds into the sound a playing sound has got to (within its loop
+    /// for a looping one), virtual ones and headless runs included; `None`
+    /// once it ended.
+    #[must_use]
+    pub fn position(&self, playing: Playing) -> Option<f32> {
+        self.backend.voice_position(playing.0).map(|at| at as f32)
+    }
+
     /// Fades a playing sound out over `seconds`, then stops it.
     ///
     /// ```
@@ -119,9 +235,33 @@ impl Audio {
         self.backend.set_priority(playing.0, priority);
     }
 
+    /// Whether `playing` isn't over yet: heard, virtual, fading out, held by a
+    /// paused bus or waiting for a browser to allow sound. A headless run
+    /// answers as if the sound were heard. To hear of the end of many
+    /// sounds, read the event [`SoundEnded`].
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx, line: Playing) {
+    /// if ctx.audio.is_playing(line) {
+    ///     ctx.gfx.draw_text("\"Mind the gap.\"", vec2(20.0, 20.0), 24.0, Color::WHITE);
+    /// }
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn is_playing(&self, playing: Playing) -> bool {
+        self.state(playing) != SoundState::Ended
+    }
+
+    /// Whether `playing` is heard, virtual, waiting or over.
+    #[must_use]
+    pub fn state(&self, playing: Playing) -> SoundState {
+        self.backend.state(playing.0)
+    }
+
     /// Whether a playing sound is virtual: followed but not heard, because
-    /// of the voice limits or because it can't be heard. `false` once it
-    /// ended, and always in headless runs.
+    /// of the voice limits, because it can't be heard or because there is no
+    /// output device. `false` once it ended, and always in headless runs.
     #[must_use]
     pub fn is_virtual(&self, playing: Playing) -> bool {
         self.backend.is_virtual(playing.0).unwrap_or(false)

@@ -645,12 +645,6 @@ impl Editor {
         at: impl Into<crate::scene::Placement>,
     ) -> Result<Entity, crate::error::Error> {
         let e = ctx.spawn_prefab(path, at)?;
-        // Remembers where it came from, for overrides and apply (not glTF
-        // scenes: their root names its file already).
-        let ext = std::path::Path::new(path).extension().and_then(|x| x.to_str());
-        if !ext.is_some_and(|x| x.eq_ignore_ascii_case("gltf") || x.eq_ignore_ascii_case("glb")) {
-            ctx.world.insert(e, crate::hierarchy::PrefabInstance::new(path));
-        }
         self.record(Undo::Spawned(vec![e]));
         settle(&mut ctx.world);
         Ok(e)
@@ -1059,6 +1053,7 @@ impl Editor {
                 for (old, _) in &snapshot {
                     let new = map[old];
                     self.moved(*old, new);
+                    crate::scene::came_back(&mut ctx.world, *old, new);
                     back.push(new);
                 }
                 self.repoint(ctx, &snapshot, &back)?;

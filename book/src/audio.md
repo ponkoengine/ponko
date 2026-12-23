@@ -63,7 +63,7 @@ let click = ctx.audio.create(44100, &samples);
 
 The audio device opens the first time a sound plays (in a browser, at the
 player's first click or key press: see [In a browser](#in-a-browser)). Headless runs, and
-machines without audio, are silent but run the same code. For servers you
+machines without audio, play in silence and run the same code. For servers you
 can drop the audio library entirely:
 
 ```toml
@@ -74,8 +74,8 @@ The sound API stays; it just makes no noise. The C library has the same
 switch: build `ponko_ffi` with `--no-default-features`. Linux builds with audio need
 the ALSA headers (`libasound2-dev` on Debian and Ubuntu).
 
-A headless run plays nothing, but still hands each sound a handle of its
-own and lists what was started: `ctx.audio.started()` (C++
+A headless run plays every sound for its length in silence, without a
+device, and lists what was started: `ctx.audio.started()` (C++
 `ctx::sounds_started()`) gives the sounds started this tick, with their
 bus, volume, speed and looping, so a test can check what the game played
 (see [Headless runs](headless.md#the-pointer-sounds-and-quitting)).
@@ -133,6 +133,51 @@ to stop it; removing an entity source stops its voice on the next audio update.
 Headless execution never opens an audio device, and disabling `audio` keeps
 the same APIs silent. No allocation occurs during updates unless a voice
 starts or moves between heard and [virtual](#voice-limits). `load_sound` decodes clips into memory; `load_stream` keeps long files streamed.
+
+### Between inside and outside
+
+`spatial_blend` in `d3::AudioSettings` says how much of its place a sound
+has: at 1 (the default) it is fully placed, at 0 it plays in plain stereo at
+its own volume and pan, without distance or doppler, and between them it is a
+mix of both. It can change while the sound plays. A car's engine that comes
+from the car in the outside view and from all around in the driver's seat:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# #[cfg(feature = "3d")]
+# mod car {
+# use ponko::prelude::*;
+struct Car {
+    inside_view: bool,
+    inside: f32, // 0 outside, 1 inside
+}
+
+fn engine_sound(ctx: &mut Ctx) {
+    let step = (ctx.dt() * 4.0).min(1.0); // about half a second
+    for (_, (car, engine)) in ctx.world.query::<(&mut Car, &mut d3::AudioSource)>().iter() {
+        let to = if car.inside_view { 1.0 } else { 0.0 };
+        car.inside += (to - car.inside) * step;
+        engine.settings.spatial_blend = 1.0 - car.inside;
+    }
+}
+# }
+# fn main() {}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:audio_blend}}
+```
+
+</div>
+</div>
+
+For a sound from `play_at` use `ctx.audio.set_spatial_blend(playing, blend)`,
+for an ambient emitter the settings it is added with.
 
 ### Buses, low-pass and reverb
 
@@ -401,6 +446,38 @@ ctx.audio.set_volume(next, 1.0, 2.0);
 
 ```cpp
 {{#include ../../examples/cpp/guide.cpp:audio_loops}}
+```
+
+</div>
+</div>
+
+A sound can start part-way in (`SoundParams::with_start`), and
+`seek(playing, seconds)` moves a playing one, with a short fade so neither
+clicks; `position(playing)` says how far in it is, `None` once it is over.
+Seeking past the end ends a one-shot; a looping sound wraps into its loop.
+`with_pan` and `set_pan(playing, pan, seconds)` place it between the speakers,
+from -1 (left) to 1 (right). All of it works for loaded and streamed sounds,
+on the desktop and in a browser; the layers of a [song](#music) keep to its
+beat and don't seek.
+
+<div class="lang-pair">
+<div>
+
+```rust
+let story = ctx.audio.load_stream("story.ogg");
+// Go on where the player stopped, a little to the left.
+let telling = ctx.audio.play_ex(story, SoundParams::default().with_start(12.5).with_pan(-0.5));
+ctx.audio.set_pan(telling, 0.5, 3.0); // walks across the stage
+if let Some(at) = ctx.audio.position(telling) {
+    ctx.audio.seek(telling, at + 10.0); // skip ten seconds
+}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:audio_pan_seek}}
 ```
 
 </div>
@@ -684,6 +761,55 @@ average) are voices starting as emitters come into earshot.
 
 There are no C or C++ functions for ambient emitters yet.
 
+## When a sound ends
+
+`is_playing(playing)` is `true` until a sound is over: played to its end or
+stopped. `state(playing)` says more: `Playing`, `Virtual` (followed but not
+heard), `Waiting` (for a browser's first click) or `Ended`. To act on the end
+of sounds, read the event `SoundEnded { playing, sound, stopped }`; `stopped`
+is `false` for a sound that played to its end and `true` for one that was
+stopped, faded out or freed. It follows the sound's speed, pauses and time
+spent virtual, which a timer of your own would drift from. Dialogue lines, one after the other:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use ponko::prelude::*;
+use ponko::audio::SoundEnded;
+
+struct Dialogue {
+    lines: Vec<Sound>, // still to say
+    speaking: Playing,
+}
+
+fn next_line(ctx: &mut Ctx) {
+    let talk = ctx.world.resource_mut::<Dialogue>();
+    for over in ctx.events.read::<SoundEnded>() {
+        if over.playing == talk.speaking && !talk.lines.is_empty() {
+            talk.speaking = ctx.audio.play(talk.lines.remove(0));
+        }
+    }
+}
+# fn main() {}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:audio_dialogue}}
+```
+
+</div>
+</div>
+
+A headless run plays every sound for its length in silence, so a test can run
+a dialogue to its end. The event is sent at the start of the next frame (the
+next tick in a headless run). For a sound on an entity,
+`source.playing()` gives the handle. In C: `ponko_ctx_sound_state` and
+`ponko_ctx_sounds_ended`.
+
 ## Output devices
 
 The engine plays on the system's default output unless the game chooses
@@ -731,7 +857,7 @@ for event in ctx.audio.device_events() {
 
 ## Testing the mix
 
-A headless run plays nothing, but `open_offline(sample_rate)` gives it an
+A headless run plays in silence, but `open_offline(sample_rate)` gives it an
 output that mixes into memory: `render_offline(seconds)` returns the next
 stretch of the mix as (left, right) frames, so a test can check what the
 game sounds like (that the music ducks under dialogue, that a layer comes

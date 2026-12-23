@@ -55,6 +55,11 @@ pub struct AudioSettings3D {
     pub rolloff: AudioRolloff,
     /// Velocity multiplier; zero disables doppler. Default 1, sound speed 343 m/s.
     pub doppler: f32,
+    /// How much of its place is heard: 1 (default) fully placed in the world,
+    /// 0 plain stereo (its own volume and pan, no distance or doppler), and
+    /// in between a mix of both. For an engine or ambience that moves
+    /// between outside and inside; it can change while the sound plays.
+    pub spatial_blend: f32,
 }
 
 impl AudioSettings3D {
@@ -106,6 +111,13 @@ impl AudioSettings3D {
         self.doppler = doppler;
         self
     }
+
+    /// The same, with [`spatial_blend`](Self::spatial_blend) set to `spatial_blend`.
+    #[must_use]
+    pub const fn with_spatial_blend(mut self, spatial_blend: f32) -> Self {
+        self.spatial_blend = spatial_blend;
+        self
+    }
 }
 impl Default for AudioSettings3D {
     fn default() -> Self {
@@ -117,6 +129,7 @@ impl Default for AudioSettings3D {
             max_distance: 100.0,
             rolloff: AudioRolloff::default(),
             doppler: 1.0,
+            spatial_blend: 1.0,
         }
     }
 }
@@ -190,6 +203,14 @@ impl AudioSource3D {
         self
     }
 
+    /// The sound it started, for [`Audio::is_playing`] and the event
+    /// [`SoundEnded`](crate::audio::SoundEnded); `None` until the frame's
+    /// positional update starts it.
+    #[must_use]
+    pub fn playing(&self) -> Option<Playing> {
+        self.playing
+    }
+
     /// Whether the positional update has started this source, for tests of
     /// when in the frame that update runs.
     #[cfg(test)]
@@ -204,8 +225,6 @@ struct Voice {
     position: Vec3,
     settings: AudioSettings3D,
     fresh: bool,
-    /// Seconds of it left, where nothing is mixed that would know.
-    remaining: f32,
     /// Its entity is disabled: held where it is until that is enabled.
     held: bool,
     /// The priority the backend has for it, so a change is sent once.
@@ -263,6 +282,18 @@ pub(super) fn gain(distance: f32, settings: AudioSettings3D) -> f32 {
         }
     }
 }
+/// `spatial_blend` as a number from 0 to 1.
+pub(super) fn blend(settings: &AudioSettings3D) -> f32 {
+    if settings.spatial_blend.is_finite() {
+        settings.spatial_blend.clamp(0.0, 1.0)
+    } else {
+        1.0
+    }
+}
+/// Between a sound's plain stereo and its placed value.
+pub(super) fn mix(plain: f32, placed: f32, blend: f32) -> f32 {
+    plain + (placed - plain) * blend
+}
 pub(super) fn pan(offset: Vec3, rotation: Quat) -> f32 {
     offset.normalize_or_zero().dot(rotation * Vec3::X).clamp(-1.0, 1.0)
 }
@@ -286,13 +317,14 @@ impl Audio {
         let listener = self.listener();
         let offset = position - listener.position;
         let mut params = settings.sound;
-        params.volume *= gain(offset.length(), settings);
+        params.volume *= mix(1.0, gain(offset.length(), settings), blend(&settings));
         let id = self.play_on(sound, params, settings.bus, settings.effects);
         self.backend.spatialize(
             id.0,
             params.volume,
             pan(offset, listener.rotation),
             params.speed.max(0.01),
+            blend(&settings),
         );
         self.backend.spatial.voices.push(Voice {
             id,
@@ -300,7 +332,6 @@ impl Audio {
             position,
             settings,
             fresh: true,
-            remaining: sound.seconds(),
             held: false,
             priority: crate::audio::DEFAULT_PRIORITY,
         });
@@ -309,6 +340,24 @@ impl Audio {
 }
 
 impl Audio {
+    /// Changes how much of its place a sound started with
+    /// [`play_at`](Self::play_at) is heard: 1 fully placed, 0 plain stereo
+    /// (see [`AudioSettings3D::spatial_blend`]). It applies at the frame's
+    /// positional update; to move it over a time, change it a little each
+    /// frame. For a sound on an entity, set
+    /// `source.settings.spatial_blend` instead.
+    /// ```
+    /// use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx, engine: Playing, inside: f32) {
+    /// ctx.audio.set_spatial_blend(engine, 1.0 - inside);
+    /// # }
+    /// ```
+    pub fn set_spatial_blend(&mut self, playing: Playing, spatial_blend: f32) {
+        if let Some(voice) = self.backend.spatial.voices.iter_mut().find(|v| v.id == playing) {
+            voice.settings.spatial_blend = spatial_blend;
+        }
+    }
+
     /// Puts the ears somewhere other than the camera, such as on the player in
     /// a third-person game. `None` goes back to following `ctx.scene3d.camera`.
     /// ```
@@ -370,7 +419,8 @@ pub(crate) fn update_audio3d(ctx: &mut Ctx) {
         if source.playing.is_none() {
             let offset = transform.position - listener.position;
             let mut params = source.settings.sound;
-            params.volume *= gain(offset.length(), source.settings);
+            let blend = blend(&source.settings);
+            params.volume *= mix(1.0, gain(offset.length(), source.settings), blend);
             let id = ctx
                 .audio
                 .play_on(source.sound, params, source.settings.bus, source.settings.effects);
@@ -384,7 +434,6 @@ pub(crate) fn update_audio3d(ctx: &mut Ctx) {
                 position: transform.position,
                 settings: source.settings,
                 fresh: true,
-                remaining: source.sound.seconds(),
                 held: false,
                 priority: source.priority,
             });
@@ -393,7 +442,6 @@ pub(crate) fn update_audio3d(ctx: &mut Ctx) {
     // Ambient emitters are placed in absolute coordinates: the ears too.
     let ears = ctx.gfx.world_origin().to_absolute(listener.position);
     ctx.audio.update_ambient(ears, listener.rotation, velocity, dt);
-    let silent = ctx.audio.silent_output() || cfg!(not(feature = "audio"));
     let mut i = 0;
     while i < ctx.audio.backend.spatial.voices.len() {
         let voice = &mut ctx.audio.backend.spatial.voices[i];
@@ -447,25 +495,18 @@ pub(crate) fn update_audio3d(ctx: &mut Ctx) {
         };
         let offset = position - listener.position;
         let settings = voice.settings;
-        let speed = settings.sound.speed.max(0.01)
-            * doppler(offset.normalize_or_zero(), emitter_velocity, velocity, settings.doppler);
-        // Nothing plays: count its length here. A paused bus holds it.
-        if silent && !ctx.audio.backend.buses.paused(settings.bus) {
-            voice.remaining -= dt.max(0.0) * speed;
-        }
+        let blend = blend(&settings);
+        let shift = doppler(offset.normalize_or_zero(), emitter_velocity, velocity, settings.doppler);
+        let speed = settings.sound.speed.max(0.01) * mix(1.0, shift, blend);
         voice.position = position;
         voice.fresh = false;
         let (id, volume, panning) = (
             voice.id,
-            settings.sound.volume * gain(offset.length(), settings),
+            settings.sound.volume * mix(1.0, gain(offset.length(), settings), blend),
             pan(offset, listener.rotation),
         );
         // The mixer knows when a sound ends, whatever speed it was given.
-        let finished = if silent {
-            !settings.sound.looping && voice.remaining <= 0.0
-        } else {
-            ctx.audio.backend.is_virtual(id.0).is_none()
-        };
+        let finished = ctx.audio.backend.is_virtual(id.0).is_none();
         if let Some(effects) = changed_effects {
             // Kira smooths the change, so a filter can follow the game (a
             // door closing, the camera moving inside).
@@ -474,7 +515,7 @@ pub(crate) fn update_audio3d(ctx: &mut Ctx) {
         if let Some(priority) = changed_priority {
             ctx.audio.backend.set_priority(id.0, priority);
         }
-        ctx.audio.backend.spatialize(id.0, volume, panning, speed);
+        ctx.audio.backend.spatialize(id.0, volume, panning, speed, blend);
         if finished {
             ctx.audio.backend.spatial.voices.swap_remove(i);
         } else {
@@ -623,6 +664,47 @@ mod tests {
                 "the raised one takes the voice"
             );
             assert_eq!(playing(ctx, chaser), c, "the same voice, not a restart");
+        });
+    }
+    #[cfg(feature = "audio")]
+    #[test]
+    fn a_spatial_blend_goes_from_the_place_to_plain_stereo() {
+        crate::game::Game::new("audio test", 1, 1).run_headless_with(0, |ctx| {
+            const RATE: u32 = 48_000;
+            ctx.audio.open_offline(RATE);
+            ctx.audio.set_listener(Some(AudioListener3D {
+                position: Vec3::ZERO,
+                rotation: Quat::IDENTITY,
+            }));
+            let sound = ctx.audio.create(RATE, &[0.5; RATE as usize]);
+            let settings = AudioSettings3D {
+                sound: SoundParams::default().with_looping(true),
+                ..Default::default()
+            };
+            // Two metres to the right: half as loud, on the right.
+            let engine = ctx.audio.play_at(sound, Vec3::X * 2.0, settings);
+            let mut sides = |blend: f32| {
+                ctx.audio.set_spatial_blend(engine, blend);
+                let mut last = [0.0; 2];
+                for _ in 0..12 {
+                    update_audio3d(ctx);
+                    ctx.audio.advance_mixer(1.0 / 60.0);
+                    last = *ctx.audio.render_offline(1.0 / 60.0).last().unwrap();
+                }
+                last
+            };
+            let [left, right] = sides(1.0);
+            assert!(left < 0.01 && right > 0.2, "placed: {left} {right}");
+            let [flat_left, flat_right] = sides(0.0);
+            assert!(
+                (flat_left - 0.5).abs() < 0.01 && (flat_right - 0.5).abs() < 0.01,
+                "plain: {flat_left} {flat_right}"
+            );
+            let [left, right] = sides(0.5);
+            assert!(
+                left > 0.05 && left < flat_left && right > left,
+                "between: {left} {right}"
+            );
         });
     }
     #[cfg(feature = "audio")]

@@ -17,7 +17,7 @@ mod game;
 use game::*;
 use ponko::actions::InputEvent;
 use ponko::anim::{Animator, Skeleton};
-use ponko::d3::{AudioSource, Character, NavAgent, NavMesh, Transform, UiPanel};
+use ponko::d3::{AudioSource, Character, NavAgent, NavMesh, Transform, UiPanel, flat_distance};
 use ponko::prelude::*;
 use ponko::render::GraphicsQuality;
 use ponko::scenario::{InputScenario, ScenarioCheck};
@@ -190,20 +190,15 @@ fn walking_follows_the_view() {
     assert!((START.z - at.z - 2.7).abs() < 0.2, "walked forward 2.7 m: {at}");
     assert!((at.x - 1.8).abs() < 0.2, "then 1.8 m along +X: {at}");
     let (e, _) = warden(&mut world).unwrap();
-    let looks = world.get::<Transform>(e).unwrap().rotation * MODEL_FORWARD;
+    let looks = world.get::<Transform>(e).unwrap().model_forward();
     assert!(looks.dot(Vec3::X) > 0.999, "faces +X: {looks}");
-}
-
-/// Where a model looks once its transform turns it.
-fn looks(t: &Transform) -> Vec3 {
-    t.rotation * MODEL_FORWARD
 }
 
 #[test]
 fn the_models_look_along_their_forward_axis() {
     // The rest pose, from the files: the warden's left arm is on its left
     // and the crawler's mouth and brows are in front. Looking along
-    // MODEL_FORWARD with +Y up, the left is up x forward.
+    // +Z with +Y up, the left is up x forward.
     let dir = data_dir("model-forward");
     let world = scripted(&dir, |_| {}).run_headless(1);
     let assets = world.resource::<GroveAssets>();
@@ -211,7 +206,8 @@ fn the_models_look_along_their_forward_axis() {
         let joint = s.find(name).unwrap_or_else(|| panic!("a joint {name}"));
         s.joint_matrix(joint).w_axis.truncate()
     };
-    let left = Vec3::Y.cross(MODEL_FORWARD);
+    let forward = Transform::default().model_forward();
+    let left = Vec3::Y.cross(forward);
     let w = &assets.warden_skeleton;
     let arms = at(w, "UpperArm.L") - at(w, "UpperArm.R");
     assert!(
@@ -221,7 +217,7 @@ fn the_models_look_along_their_forward_axis() {
     let c = &assets.crawler_skeleton;
     let mouth = at(c, "Mouth") - at(c, "Body");
     assert!(
-        mouth.with_y(0.0).normalize().dot(MODEL_FORWARD) > 0.9,
+        mouth.with_y(0.0).normalize().dot(forward) > 0.9,
         "the crawler's mouth in front: {mouth}"
     );
     let brows = at(c, "Eyebrow.L") - at(c, "Eyebrow.R");
@@ -239,6 +235,8 @@ fn the_warden_and_the_crawlers_face_the_way_they_move() {
     let log = seen.clone();
     let mut warden_before = None;
     let mut crawlers_before: Vec<Vec3> = Vec::new();
+    // The way each crawler goes, and for how many ticks: they turn over a few.
+    let mut ways: Vec<(Vec3, u32)> = Vec::new();
     let mut world = scripted(&dir, move |ctx| {
         let tick = ctx.time.sim_tick();
         match tick {
@@ -261,17 +259,23 @@ fn the_warden_and_the_crawlers_face_the_way_they_move() {
             if let Some(before) = warden_before
                 && [29, 49, 69, 89].contains(&tick)
             {
-                log.borrow_mut().push(("warden", before, now, looks(&t)));
+                log.borrow_mut().push(("warden", before, now, t.model_forward()));
             }
             warden_before = Some(now);
         }
         let mut crawlers = Vec::new();
         ctx.world
             .query::<(&Transform, &Crawler)>()
-            .for_each(|(t, _)| crawlers.push((t.position, looks(t))));
-        if crawlers_before.len() == crawlers.len() && tick % 10 == 9 {
-            for ((now, looking), before) in crawlers.iter().zip(&crawlers_before) {
-                log.borrow_mut().push(("crawler", *before, *now, *looking));
+            .for_each(|(t, _)| crawlers.push((t.position, t.model_forward())));
+        ways.resize(crawlers.len(), (Vec3::ZERO, 0));
+        if crawlers_before.len() == crawlers.len() {
+            for (((now, looking), before), way) in crawlers.iter().zip(&crawlers_before).zip(&mut ways) {
+                let goes = (*now - *before).normalize_or_zero();
+                let same = goes.dot(way.0) > 0.99;
+                *way = (goes, if same { way.1 + 1 } else { 0 });
+                if tick % 10 == 9 && way.1 >= 14 {
+                    log.borrow_mut().push(("crawler", *before, *now, *looking));
+                }
             }
         }
         crawlers_before = crawlers.iter().map(|c| c.0).collect();

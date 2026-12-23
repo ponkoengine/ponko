@@ -2,7 +2,7 @@
 
 > **Maturity: [tested](maturity.md).** Game: Shard Grove's glTF level and
 > characters, headless only. Tests: `tests/gltf_scenes.rs`,
-> `tests/gltf_extensions.rs`. Platforms: Linux, macOS and Windows, headless
+> `tests/gltf_animations.rs`, `tests/gltf_extensions.rs`. Platforms: Linux, macOS and Windows, headless
 > (the workspace tests in the list of checks). Graphics: not involved.
 > Missing: Shard Grove's package played on each OS.
 
@@ -42,7 +42,7 @@ properties. Save again while the game runs and the level updates in place.
 
 The file is [`assets/levels/courtyard.gltf`](../../assets/levels/courtyard.gltf),
 written by hand: one cube mesh placed as the ground, a crate, a pillar and
-a door, a spawn point and a lantern. A glTF file spawns as a
+a door that slides, a spawn point and a lantern. A glTF file spawns as a
 [prefab](scenes.md) does, with `ctx.spawn_prefab(path, at)` (`at` a `Vec3`
 or a `d3::Transform`), and makes
 
@@ -57,6 +57,8 @@ or a `d3::Transform`), and makes
 - its **light**: a Blender point or spot light becomes a `PointLight` or
   `SpotLight` on the node's entity; a sun sets the scene's sun
   ([Light and shadows](3d.md#light-and-shadows));
+- its **clips**: a `GltfAnimation` on every node that an animation moves,
+  and a skeleton on every skinned mesh ([Things that move](#things-that-move));
 - and what its `ponko:` **custom properties** ask for (below).
 
 Find nodes with `GltfRoot::entity("Gate/Door")` (a path, or just a name),
@@ -71,10 +73,15 @@ scene of the file, and when a world load replaces the scenes; a mesh
 `load_mesh` holds from the same file keeps the materials.
 
 `GltfRoot::spawn(ctx, path, at, options)` spawns with
-options (below). Skinned meshes are drawn still, in their bind pose: load animated
-characters with `load_mesh` and put them in with a prefab (`ponko:prefab`).
-Cameras in the file aren't spawned; `ctx.gfx.load_cameras(path)` reads
-them ([glTF extensions, lights and cameras](3d.md#gltf-extensions-lights-and-cameras)).
+options (below). What a file has that a scene doesn't use is said in one
+line when the file is first spawned:
+
+```text
+ponko: levels/yard.glb: not used: 2 cameras (read them with load_cameras)
+```
+
+Cameras are read with `ctx.gfx.load_cameras(path)`
+([glTF extensions, lights and cameras](3d.md#gltf-extensions-lights-and-cameras)).
 
 ## The add-on
 
@@ -101,11 +108,12 @@ Autosaves and **Save Copy** don't export. If exporting takes longer than
 three seconds, turn off **Export when saving** and use the button.
 
 The export has the settings the engine wants: one `.glb` with custom
-properties, lights, cameras, animations, modifiers applied, +Y up and four
-bone influences. Hidden objects are exported too, so collision shapes with
-`ponko:hidden` can be out of your way. Blender can't apply modifiers and keep
-shape keys in one export: a file with shape keys on any of its objects
-leaves the modifiers of all of them out.
+properties, lights, cameras, animations (each clip starts at its first key),
+modifiers applied, +Y up and four bone influences. Hidden objects are exported too, so collision shapes with
+`ponko:hidden` can be out of your way. Blender can't export an object's
+modifiers together with its shape keys: an object with both arrives with its
+shape keys, and the panel says that its modifiers were left out (an Armature
+modifier works with both).
 
 **Several files from one `.blend`.** Select a collection and press **a file of
 its own**: it gets the custom property `ponko:file` (`props/barrel.glb`), and
@@ -151,8 +159,10 @@ same keys, without the prefix, in one object under the key `ponko`
 | `ponko:spawn` | a name, or true for the object's name | a `SpawnPoint` there instead of a model |
 | `ponko:prefab` | a prefab file | that [prefab](scenes.md) spawned in the node's place instead of its mesh |
 | `ponko:lod` | screen heights, most detailed first: `[0.3, 0.08, 0.02]` | a `LodGroup` whose levels are the object's children with meshes, by name (`Tree_LOD0`, `Tree_LOD1`, ...) ([Levels of detail](3d.md#levels-of-detail)); its collider comes from the first level; `load_mesh_levels` reads the same group as levels of the whole model |
-| `ponko:navmesh` | true / false | whether its mesh is walkable ground for [navigation meshes](navigation3d.md). Not given: meshes of fixed bodies and of nodes without a body are, moving bodies, sensors, spawn points and prefabs aren't |
+| `ponko:navmesh` | true / false | whether its mesh is walkable ground for [navigation meshes](navigation3d.md). Not given: meshes of fixed bodies and of nodes without a body are, moving bodies, sensors, spawn points, prefabs and what a clip moves aren't |
 | `ponko:shadows` | true / false | whether its point or spot light casts shadows |
+| `ponko:play` | a clip's name, or true for the first | that clip playing over and over on it and what is below it ([Things that move](#things-that-move)) |
+| `ponko:play_once` | a clip's name, or true for the first | the same, once: it stays at the clip's end |
 
 Blender's property types fit these: text for names and files, numbers for
 layers, a Boolean for switches, a Float array (**Edit Property → Type:
@@ -162,6 +172,75 @@ including a whole component.
 
 A `ponko:` key that isn't one of these must name a
 [reflected](reflection.md) component: one that derives serde's traits.
+
+## Things that move
+
+What you animate in Blender plays in the level. Each action becomes a clip
+of its name, and a clip plays on an object when a property or code says so.
+
+**A windmill turns.** Key the blades' rotation, name the action `turn`, and
+add `ponko:play` to the blades (the add-on fills in the name). That is all:
+they turn from the moment the level is spawned.
+
+For a turn without a hitch, the last key is the first one again (0° on
+frame 1, 360° on frame 97), and the keys' interpolation is linear.
+
+**A door opens.** Put the door's origin on its hinge, key it from shut to
+open, name the action `open` and give the door `ponko:collider`. Code plays
+the clip by name:
+
+<div class="lang-pair">
+<div>
+
+```rust
+{{#include ../../tests/gltf_animations.rs:courtyard_door}}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:courtyard_door}}
+```
+
+</div>
+</div>
+
+`play_once_backwards` shuts it from where it is, so a door that changes its
+mind halfway turns round. While it moves it is a kinematic body: it pushes
+what stands in its way and carries what stands on it, as a lift does.
+
+**A guard breathes.** Place the character with its armature in the level,
+name the action `idle`, and add `ponko:play` to the armature. The mesh is
+posed by its bones. What is parented to a bone in Blender, a lantern in his
+hand, moves with it. Characters that walk about and mix clips are better
+loaded with `load_mesh` and driven by an [`Animator`](3d.md#animation-clips);
+a prefab (`ponko:prefab`) puts them in the level.
+
+`GltfAnimation` has `play`, `play_once`, `play_once_backwards`, `stop`,
+`speed`, `time`, `set_time`, `duration`, `playing`, `finished` and `clips()`,
+the names there are. A clip belongs to the objects it moves:
+
+- Played on one object it moves that object and what is below it. Played on
+  their parent, or on the scene's root, it moves everything it has keys for.
+  Actions or NLA tracks of one name on several objects are one clip.
+- When two clips run above an object, the one closest to it wins.
+- A running clip sets what it has keys for (place, rotation, scale); what
+  your systems write there is overwritten. The rest is yours.
+- Clips of objects run in the simulation, before its systems, also on a
+  server without a window, and wait while the 3D physics is paused. Skinned
+  meshes are posed each frame.
+- `Disabled` holds an object's clip where it is.
+- The physics keeps moving a `ponko:body` of `dynamic`, and a prefab stays
+  where it is put: a clip on one of them is named as not used. A collider
+  keeps its size when a clip scales its object.
+- With hot reload, a clip that plays goes on at the same time in the new
+  file. If its name is gone, it stops with a line that says so.
+- A saved game keeps which clip plays and how far it is, so an open door is
+  open again.
+
+A name no clip has is an error at the spawn when a property asks for it, and
+a line with the closest names when code does.
 
 ## Mistakes are errors with suggestions
 
@@ -281,8 +360,8 @@ the old entity goes and a new one comes.
 Everything a file spawns is rebuilt from the file, so it carries
 `NotSaved` and stays out of world saves, except prefab instances, which are
 the game's state (an opened chest, a moved barrel). The save also holds a
-record of each scene: its file, where it was spawned, and the entity of
-each prefab node's instance. To load, load the save, then spawn the file
+record of each scene: its file, where it was spawned, the entity of
+each prefab node's instance, and the clips its nodes play. To load, load the save, then spawn the file
 again as usual:
 
 ```rust
@@ -368,10 +447,13 @@ let nav = ponko::d3::NavMesh::bake(&[scene.nav_source()], ponko::nav::NavBakeSet
 ## C and C++
 
 `ponko_ctx_spawn_gltf`, `ponko_ctx_despawn_gltf`, `ponko_gltf_node_entity`,
-`ponko_gltf_node_extras` (a node's properties as JSON text) and
+`ponko_gltf_node_extras` (a node's properties as JSON text),
+`ponko_gltf_play`, `ponko_gltf_clip` (what a node plays) and
 `ponko_spawn_point_name`; in C++ `ponko::spawn_gltf`,
-`ponko::despawn_gltf`, `ponko::gltf_node`, `ponko::gltf_node_extras` and
-`ponko::spawn_point_name`. Components named in properties are reflected
+`ponko::despawn_gltf`, `ponko::gltf_node`, `ponko::gltf_node_extras`,
+`ponko::gltf_play`, `ponko::gltf_stop`, `ponko::gltf_clip` and
+`ponko::spawn_point_name`. Setting a clip's time and listing the names
+(`set_time`, `clips`) are Rust-only. Components named in properties are reflected
 ones, so a C or C++ component needs `reflect_fields` first
 ([C and C++ components](reflection.md#c-and-c-components)).
 
@@ -394,6 +476,7 @@ custom properties, mesh sizes and lights, and its spawn points. The schema
   [GPU-driven instances](3d.md#gpu-driven-instances) draw them cheaper.
 - A Transform keeps one scale per axis: a non-uniformly scaled parent with
   a rotated child is placed approximately.
-- A `.gltf` file's separate `.bin` and images are read again when the
-  `.gltf` itself changes (the exporter writes all of them every time), not
-  on their own.
+- Animated shape keys, animated materials and objects a clip shows and hides
+  aren't played in a scene (the line about what isn't used names them); a
+  model loaded with `load_mesh` plays them
+  ([Animated visibility and materials](3d.md#animated-visibility-and-materials)).

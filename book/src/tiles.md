@@ -235,8 +235,9 @@ one call:
   its center and a `LevelObject`: its name, class, layer, size, rotation,
   shape (rectangle, ellipse, point, polygon, polyline), tile and custom
   properties. Objects that show a tile get a `Sprite`.
-- with the `physics` feature, fixed colliders for the solid tiles, merged
-  into few rectangles, and for the collision shapes drawn on tiles.
+- with the `physics` feature, fixed colliders for the
+  [solid tiles and ledges](#solid-tiles-and-ledges), merged into few
+  rectangles, and for the collision shapes drawn on tiles.
 
 ### What a class becomes
 
@@ -312,6 +313,7 @@ for (t, o) in ctx.world.query::<(&ponko::d2::Transform, &LevelObject)>().iter() 
 let options = LevelOptions::default()
     .prefab("Chest", "prefabs/chest.json") // objects of class Chest are this prefab
     .solid("Walls")                         // a layer, IntGrid value, tile class or tag that collides
+    .one_way("Ledges")                      // the same, to jump up through and stand on
     .level("Level_1")                       // LDtk: which level of the project
     .at_z(2.0);                             // the objects' layer is at z 2
 # let _ = options;
@@ -319,15 +321,33 @@ let options = LevelOptions::default()
 
 - Prefab objects are spawned with `spawn_prefab` at the object's place, with
   their `LevelObject` added; an object's `prefab` property names one too.
-- Solid by default: layers named `collision` or `collisions`, layers and
-  tiles with a boolean `solid` or `collides` property, and tiles with
-  collision shapes. `without_colliders()` spawns none.
+- `solid` and `one_way` name what collides, for levels that don't say it
+  themselves: [Solid tiles and ledges](#solid-tiles-and-ledges).
+  `without_colliders()` spawns no colliders.
 - `ctx.despawn_level(root)` removes everything a level spawned.
 - `without_saved_objects()` spawns none of the prefab objects, for
   [loading a save](#levels-and-saves).
 - `ctx.assets.load_level(path, &options)` reads a level without spawning it,
   for tools or your own spawning: its tilesets, layers, objects and
   properties as plain data (`Level`).
+
+### Solid tiles and ledges
+
+With the `physics` feature, a level spawns fixed colliders for:
+
+- **solid tiles**: every tile of a layer named `collision` or `collisions`, of
+  a layer with the boolean property `solid` or `collides`, and every tile with
+  that property in its tileset.
+- **ledges**: the same with the boolean property `one_way`, on a layer or a
+  tile. They are [one-way platforms](physics.md#one-way-platforms): things jump
+  up through them and stand on them. `one_way` wins where both are set.
+- **collision shapes** drawn on a tile in Tiled's collision editor. A plank
+  that is thinner than its tile is a tile with a flat shape at its top and
+  `one_way` set.
+
+LDtk has no layer properties: name its layers, IntGrid values or tags with
+`LevelOptions::solid` and `LevelOptions::one_way`. Tiles side by side
+become one collider, so nothing catches on the edges between them.
 
 ### LDtk worlds and reflected entity fields
 
@@ -464,6 +484,7 @@ one per mask of the four sides (N = 1, E = 2, S = 4, W = 8);
 - `map.solid_rects(|tile| solid)` merges the solid cells into few
   rectangles (map pixels, from its top-left); with `physics`,
   `map.colliders(position, |tile| solid)` gives a fixed body per rectangle,
-  ready for `spawn_batch`. Spawn them again after changing the map.
+  ready for `spawn_batch`, and `map.one_way_colliders(position, |tile| ledge)`
+  one per ledge. Spawn them again after changing the map.
 
 `cargo run --release --example level --features physics` shows all of it.

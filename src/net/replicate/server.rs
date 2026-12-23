@@ -152,6 +152,8 @@ struct PacketRecord {
 
 /// One client of the server.
 pub(crate) struct Conn {
+    /// Its connection: a player who comes back is on another.
+    pub(crate) link: u64,
     pub(crate) ready: bool,
     pub(crate) rejected: bool,
     next_seq: u16,
@@ -183,8 +185,9 @@ pub(crate) struct Conn {
 }
 
 impl Conn {
-    fn new() -> Self {
+    fn new(link: u64) -> Self {
         Self {
+            link,
             ready: false,
             rejected: false,
             next_seq: 0,
@@ -355,7 +358,7 @@ pub(crate) struct Server {
 impl Server {
     /// Brings the ids up to date with the world: new replicated entities
     /// get ids, gone ones are marked dead, owners and priorities are read.
-    pub(crate) fn refresh(&mut self, world: &mut World) {
+    pub(crate) fn refresh(&mut self, world: &mut World, arrived: &mut Vec<Entity>) {
         self.sync_count += 1;
         let stamp = self.sync_count;
         self.found.clear();
@@ -408,13 +411,18 @@ impl Server {
                 continue;
             };
             rep.id = Some(id);
-            let (owner, priority, global) = (rep.owner, rep.priority, rep.global);
+            let (owner, priority, global, prefab) = (rep.owner, rep.priority, rep.global, rep.prefab);
+            arrived.push(e);
             let slot = &mut self.slots[id as usize];
             slot.entity = e;
             slot.generation = slot.generation.wrapping_add(1);
             slot.alive = true;
             slot.seen = stamp;
-            slot.meta = Meta { owner, epoch: 0 };
+            slot.meta = Meta {
+                owner,
+                epoch: 0,
+                prefab,
+            };
             slot.priority = priority;
             slot.global = global;
             self.fresh.push(id);
@@ -599,8 +607,8 @@ impl Server {
     }
 
     /// A client that connected.
-    pub(crate) fn add_client(&mut self, peer: PeerId) {
-        self.clients.entry(peer).or_insert_with(Conn::new);
+    pub(crate) fn add_client(&mut self, peer: PeerId, link: u64) {
+        self.clients.entry(peer).or_insert_with(|| Conn::new(link));
     }
 
     /// A client that left: what it knew is forgotten, and ids only it still

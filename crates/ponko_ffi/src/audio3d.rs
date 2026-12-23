@@ -152,7 +152,7 @@ fn effects_from_c(e: *const PonkoAudioEffects) -> AudioEffects {
         reverb: e.reverb,
     })
 }
-fn params_from_c(p: PonkoSoundParams) -> SoundParams {
+pub(crate) fn params_from_c(p: PonkoSoundParams) -> SoundParams {
     SoundParams::default()
         .with_volume(p.volume)
         .with_speed(p.speed)

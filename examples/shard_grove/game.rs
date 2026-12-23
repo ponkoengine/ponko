@@ -64,6 +64,8 @@ pub const WALK_SPEED: f32 = 4.5;
 pub const JUMP_SPEED: f32 = 5.0;
 /// How fast the view turns, in radians per second.
 pub const TURN_SPEED: f32 = 2.2;
+/// How fast a character turns to where it walks, in radians per second.
+pub const FACE_SPEED: f32 = 15.0;
 /// Hits the warden takes before the run is lost.
 pub const MAX_HEALTH: u32 = 3;
 /// Seconds after a hit in which nothing hurts.
@@ -280,9 +282,6 @@ pub struct View {
 /// `Character`; this is the rest of its state.
 #[derive(Component, Debug, Clone)]
 pub struct Warden {
-    /// The way it faces: a turn about +Y (0 looks along +Z, see
-    /// [`facing_of`]).
-    pub facing: f32,
     /// Thrown back until this is ready again, with this velocity.
     pub knocked: Cooldown,
     pub knock: Vec3,
@@ -294,7 +293,6 @@ pub struct Warden {
 impl Default for Warden {
     fn default() -> Self {
         Self {
-            facing: 0.0,
             knocked: Cooldown::new(KNOCKBACK_TIME),
             knock: Vec3::ZERO,
             hurt: Cooldown::new(INVULNERABLE),
@@ -333,10 +331,6 @@ pub struct GateGlow;
 /// Belongs to a run: removed when the run ends.
 #[derive(Component, Debug, Clone, Copy)]
 pub struct RunEntity;
-
-/// The emitter of the pulse's sparks.
-#[derive(Component, Debug, Clone, Copy)]
-pub struct PulseSparks;
 
 // ---- assets ----------------------------------------------------------------------
 
@@ -851,26 +845,18 @@ pub fn continue_game(ctx: &mut Ctx) -> bool {
 pub fn start_run(ctx: &mut Ctx, run: Run, at: Vec3) {
     clear_run(ctx);
     let assets = ctx.world.resource::<GroveAssets>().clone();
-    // It starts looking the way the view looks (-Z).
-    let facing = facing_of(Vec3::NEG_Z);
+    let mut stand = Transform::at(at);
+    stand.face(at + Vec3::NEG_Z); // the way the view looks
     ctx.world.spawn((
-        Transform {
-            rotation: Quat::from_rotation_y(facing),
-            ..Transform::at(at)
-        },
+        stand,
         Character::new(1.8, 0.35),
         Model::new(assets.warden),
         assets.warden_skeleton.clone(),
         Animator::new(assets.warden_graph.clone()),
-        Warden {
-            facing,
-            ..Default::default()
-        },
+        Warden::default(),
         CameraTarget, // the engine's chase camera follows it
         RunEntity,
     ));
-    ctx.world
-        .spawn((Transform::at(at), pulse_sparks(), PulseSparks, RunEntity));
     for (id, spot) in SHARD_SPOTS.into_iter().enumerate() {
         if run.shards.contains(&(id as u8)) {
             continue;
@@ -923,25 +909,22 @@ pub fn start_run(ctx: &mut Ctx, run: Run, at: Vec3) {
     set_screen(ctx, Screen::Playing);
 }
 
-fn pulse_sparks() -> ParticleEmitter {
-    ParticleEmitter::new(
-        ParticleSettings::default()
-            .with_rate(0.0)
-            .with_lifetime(0.3, 0.6)
-            .with_speed(5.0, 8.0)
-            .with_shape(ParticleShape::Sphere { radius: 0.3 })
-            .with_gravity(Vec3::ZERO)
-            .with_drag(2.0)
-            .with_size(0.06, 0.14)
-            .with_size_over_life(ParticleCurve::new(vec![(0.0, 1.0), (1.0, 0.0)]))
-            .with_color_over_life(ParticleGradient::new(vec![
-                (0.0, Color::rgba(0.6, 0.95, 1.0, 1.0)),
-                (1.0, Color::rgba(0.2, 0.6, 1.0, 0.0)),
-            ]))
-            .with_blend(ParticleBlend::Additive)
-            .with_max_particles(256)
-            .with_seed(375),
-    )
+fn pulse_sparks() -> ParticleSettings {
+    ParticleSettings::default()
+        .with_rate(0.0)
+        .with_burst(120)
+        .with_lifetime(0.3, 0.6)
+        .with_speed(5.0, 8.0)
+        .with_shape(ParticleShape::Sphere { radius: 0.3 })
+        .with_gravity(Vec3::ZERO)
+        .with_drag(2.0)
+        .with_size(0.06, 0.14)
+        .with_size_over_life(ParticleCurve::new(vec![(0.0, 1.0), (1.0, 0.0)]))
+        .with_color_over_life(ParticleGradient::new(vec![
+            (0.0, Color::rgba(0.6, 0.95, 1.0, 1.0)),
+            (1.0, Color::rgba(0.2, 0.6, 1.0, 0.0)),
+        ]))
+        .with_blend(ParticleBlend::Additive)
 }
 
 /// The warden: its entity, its feet and its state.
@@ -951,22 +934,6 @@ pub fn warden(world: &mut World) -> Option<(Entity, Vec3)> {
         .iter()
         .next()
         .map(|(e, t, _)| (e, t.position))
-}
-
-/// Distance on the ground plane.
-pub fn flat_distance(a: Vec3, b: Vec3) -> f32 {
-    vec2(a.x - b.x, a.z - b.z).length()
-}
-
-/// Where the characters' models look before they are turned: glTF's
-/// forward, +Z (both models are made that way).
-pub const MODEL_FORWARD: Vec3 = Vec3::Z;
-
-/// The turn about +Y that makes a model look along a direction on the
-/// ground: `Quat::from_rotation_y(facing_of(d)) * MODEL_FORWARD` points
-/// along `d` (0 looks along +Z).
-pub fn facing_of(direction: Vec3) -> f32 {
-    direction.x.atan2(direction.z)
 }
 
 /// One tick of play.
@@ -982,13 +949,11 @@ fn play(ctx: &mut Ctx, intent: &Intent, dt: f32) {
     };
 
     // Moving, relative to the view.
-    let wish = Quat::from_rotation_y(yaw) * vec3(intent.movement.x, 0.0, -intent.movement.y);
-    let wish = wish.clamp_length_max(1.0);
+    let chase = ctx.world.resource_mut::<ThirdPersonCamera>();
+    chase.yaw = yaw;
+    let wish = chase.walk_direction(vec2(intent.movement.x, -intent.movement.y));
     let mut state = ctx.world.get::<Warden>(hero).expect("the warden").clone();
     let knocked = !state.knocked.ready(&ctx.time);
-    if wish.length_squared() > 0.01 {
-        state.facing = facing_of(wish);
-    }
     let mut speed = 0.0;
     if let Some(c) = ctx.world.get_mut::<Character>(hero) {
         let planar = if knocked { state.knock } else { wish * WALK_SPEED };
@@ -1000,7 +965,7 @@ fn play(ctx: &mut Ctx, intent: &Intent, dt: f32) {
         speed = vec2(c.velocity.x, c.velocity.z).length();
     }
     if let Some(t) = ctx.world.get_mut::<Transform>(hero) {
-        t.rotation = Quat::from_rotation_y(state.facing);
+        t.turn_towards(wish, FACE_SPEED * dt);
     }
     if let Some(a) = ctx.world.get_mut::<Animator>(hero) {
         a.set_float(warden_anim::SPEED, speed);
@@ -1022,9 +987,8 @@ fn play(ctx: &mut Ctx, intent: &Intent, dt: f32) {
         if let Some(a) = ctx.world.get_mut::<Animator>(hero) {
             a.set_trigger(warden_anim::PULSE, true);
         }
-        ctx.world
-            .query::<(&mut ParticleEmitter, &PulseSparks)>()
-            .for_each(|(e, _)| e.burst(120));
+        // They stay with the warden.
+        ctx.play_effect(&pulse_sparks(), Vec3::Y).attached_to(hero);
         let sound = ctx.world.resource::<GroveAssets>().sounds.pulse;
         ctx.audio.play_at(sound, at, AudioSettings::default());
     }
@@ -1169,7 +1133,7 @@ pub fn step_crawlers(ctx: &mut Ctx) {
             let moved = t.position - c.last;
             let moving = vec2(moved.x, moved.z).length() > 0.2 * dt;
             if moving && c.stun.ready(&ctx.time) {
-                t.rotation = Quat::from_rotation_y(facing_of(moved));
+                t.turn_towards(moved, FACE_SPEED * dt);
             }
             animator.set_bool(crawler_anim::MOVING, moving);
             c.last = t.position;
@@ -1349,12 +1313,6 @@ pub fn present(ctx: &mut Ctx) {
         t.position = base + Vec3::Y * (1.0 + 0.15 * (time * 2.0 + f32::from(s.id)).sin());
         t.rotation = Quat::from_rotation_y(time * 1.5);
     });
-    // The pulse's sparks stay with the warden.
-    if let Some((_, at)) = warden(&mut ctx.world) {
-        ctx.world.query::<(&mut Transform, &PulseSparks)>().for_each(|(t, _)| {
-            t.position = at + Vec3::Y;
-        });
-    }
     // The gate glows once open.
     let open = ctx.world.resource::<Run>().complete() && screen != Screen::Title;
     ctx.world

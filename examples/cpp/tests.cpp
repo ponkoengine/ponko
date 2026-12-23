@@ -2925,6 +2925,36 @@ static void particles2d() {
     });
 }
 
+// An effect plays once and its entity goes by itself; a stopped emitter goes when it is over.
+static void effects() {
+    ponko::entity on_torch = 0, looping = 0;
+    int alive_early = 0;
+    auto world = ponko::game("effects", 1, 1)
+        .sim_system([&](ponko::ctx& ctx) {
+            if (ctx.sim_tick() == 5) {
+                alive_early = ctx.world().alive(on_torch) + ctx.world().alive(looping);
+                ctx.particle_stop(looping);
+            }
+        }, "look")
+        .run_headless(120, [&](ponko::ctx& ctx) {
+            const auto sparks = ponko::particle_settings().rate(0).burst(8).lifetime(0.2f, 0.4f);
+            const auto puff = ponko::particle_settings2d().rate(0).burst(8).lifetime(0.2f, 0.4f);
+            ctx.play_effect(puff, {10, 20});
+            ctx.play_effect(puff, {10, 20}, ponko::vec2{0, -1});
+            ctx.play_effect(sparks, {0, 1, 0}, ponko::vec3{1, 0, 0});
+            auto torch = ctx.world().spawn(ponko::transform3d_at({3, 0, 0}));
+            on_torch = ctx.play_effect_on(torch, sparks, {0, 1, 0});
+            CHECK(ctx.world().get<ponko::transform3d>(on_torch).position.y == 1);
+            looping = ctx.world().spawn(ponko::transform3d_at({0, 0, 0}));
+            ctx.set_particle_emitter3d(looping, ponko::particle_settings().rate(20).lifetime(0.2f, 0.4f));
+            ctx.particle_then_despawn(looping);
+            throws([&] { ctx.play_effect(ponko::particle_settings().lifetime(0, 1), {0, 0, 0}); });
+            throws([&] { ctx.particle_stop(torch); });
+        });
+    CHECK(alive_early == 2);
+    CHECK(!world.alive(on_torch) && !world.alive(looping));
+}
+
 // A 4 x 4 m floor facing up, as a glTF file.
 static void ribbons_and_decals() {
     const auto file = std::filesystem::temp_directory_path() / "ponko-cpp-floor.gltf";
@@ -4136,6 +4166,7 @@ static void levels_and_tilemaps() {
         const auto rects = ponko::tilemap_solid_rects(ctx, map, {2, 3, 4, 8});
         CHECK(rects.size() == 2);
         CHECK(ponko::tilemap_spawn_colliders(ctx, map, {2, 3, 4, 8}) == 2);
+        CHECK(ponko::tilemap_spawn_one_way_colliders(ctx, map, {2, 3, 8}) == 1);
 
         // Saves leave the level out; a game's entity is saved unless left out.
         CHECK(!world.saved(root) && !world.saved(ground) && world.saved(map));
@@ -4162,7 +4193,10 @@ static void gltf_scenes() {
         const ponko::entity door = ponko::gltf_node(ctx, root, "Gate/Door").value();
         CHECK(world.get<ponko::transform3d>(door).position.x == 10.0f);
         CHECK(world.parent(door) == ponko::gltf_node(ctx, root, "Gate"));
-        CHECK(ponko::gltf_node_extras(ctx, door) == "{\"door\":\"north\"}");
+        CHECK(ponko::gltf_node_extras(ctx, door) == "{\"door\":\"north\",\"ponko:collider\":\"box\"}");
+        CHECK(ponko::gltf_play(ctx, door, "open", ponko::gltf_how::once, 2) && ponko::gltf_clip(ctx, door)->speed == 2);
+        CHECK(ponko::gltf_stop(ctx, door) && !ponko::gltf_clip(ctx, door)->playing);
+        CHECK(!ponko::gltf_play(ctx, door, "close") && !ponko::gltf_clip(ctx, ponko::gltf_node(ctx, root, "Start").value()));
         CHECK(ponko::spawn_point_name(ctx, ponko::gltf_node(ctx, root, "Start").value()) == "player");
         CHECK(!ponko::gltf_node(ctx, root, "Nowhere"));
         throws_kind([&] { (void)ponko::spawn_point_name(ctx, door); }, PONKO_ERROR_NOT_FOUND);
@@ -5010,6 +5044,11 @@ static void versioned_descriptors_retargeting_and_prediction() {
         wall.groups = ponko::groups(2, ~0u);
         world.set(e, wall);
         CHECK(world.collider_groups(e).memberships == 2 && world.get_collider_ex(e).collider.radius == 5);
+        // The side it is solid from, alone and with the rest.
+        world.set_collider_one_way(e, {0, -1});
+        CHECK(world.collider_one_way(e).y == -1 && world.get_collider_ex(e).one_way.y == -1);
+        world.set(e, wall);
+        CHECK(world.collider_one_way(e).y == 0 && !ctx.drop_through(e));
         // Retargeting between two humanoids, the second half the size.
         const int parents[15] = {-1, 0, 1, 1, 3, 4, 1, 6, 7, 0, 9, 10, 0, 12, 13};
         const float at[15][3] = {{0, 1, 0}, {0, .1f, 0}, {0, .5f, 0}, {.2f, .4f, 0}, {.3f, 0, 0}, {.3f, 0, 0},
@@ -6432,6 +6471,7 @@ int main() {
     navigation_save_load();
     particles3d();
     particles2d();
+    effects();
     ragdolls();
     contacts3d();
     ribbons_and_decals();

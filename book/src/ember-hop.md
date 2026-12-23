@@ -35,6 +35,7 @@ cargo test --test ember_hop --features physics       # 22 headless tests
 |---|---|---|
 | Move | arrow keys, A / D | left stick, d-pad |
 | Jump (hold for higher) | Space, Up, W, Z, K | South |
+| Down through planks | Down or S with jump | d-pad down with South |
 | Flare | X, J, Left Shift | West, right bumper |
 | Pause | Esc, P | Start |
 | Title: new run / continue | Enter / C | South / North |
@@ -178,7 +179,7 @@ text is placed in the window's safe area; see
 [A fixed play area on any screen](touch.md#a-fixed-play-area-on-any-screen).
 
 The hero leaves a trail of embers, lit braziers burn, and sparks, flares,
-stomps and losses throw short bursts (`ParticleEmitter` with additive
+stomps and losses throw short bursts (`ctx.play_effect`, with additive
 blending). Sprites animate from sprite sheets (`Animation`); the hero's sheet
 has idle, run, jump and fall frames, and it turns around with
 `Sprite::flip_x`, which mirrors only the picture. Sound

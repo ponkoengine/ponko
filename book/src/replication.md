@@ -88,9 +88,88 @@ differs, with a reason (`ctx.net.replication.error()`). Put the
 declarations in one function both sides call, as Orb Arena's
 `replication()` does.
 
+## Spawn prefabs for everyone
+
+Declare the prefabs the server spawns, and one call makes a crab with its
+sprite, its sounds and its collider for every player, those who join later
+included:
+
+<div class="lang-pair">
+<div>
+
+```rust
+use ponko::net::{Replicated, Replication, SpawnPlayer};
+
+fn replication() -> Replication {
+    Replication::new()
+        .interpolated::<d2::Transform>() // where things are
+        .prefab("prefabs/crab.json")
+        .prefab("prefabs/player.json")
+}
+
+// On the server. `SpawnPlayer` comes there only.
+fn spawn_players(ctx: &mut Ctx) {
+    let new: Vec<_> = ctx.events.read::<SpawnPlayer>().to_vec();
+    for new in new {
+        let mark = Replicated::owned_by(new.player);
+        ctx.spawn_replicated("prefabs/player.json", Vec2::ZERO, mark).expect("the prefab");
+    }
+}
+# let game = Game::new("Crab Co-op", 1280, 720).replication(replication()).sim_system(spawn_players);
+# let _ = game;
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:replication_prefab}}
+```
+
+</div>
+</div>
+
+Only the prefab's place in the list travels. Every machine spawns the file,
+parts and all, and puts the replicated components on top: where the file and
+the server disagree, the server is right. The same call works in a game played
+alone and on a host that plays. `ctx.despawn_prefab(e)` takes it away
+everywhere, parts included.
+
+- **Where it is** travels like any component. Declare its `Transform`, or a
+  component of your own that a system copies to the `Transform`, as Orb Arena
+  does; otherwise every copy stays where the file has it.
+- **What only the server needs**, a monster's brain, comes off on the clients
+  with `.server_only::<Mood>()`.
+- **Physics.** On a client, bodies follow what the server says: a `Dynamic`
+  body becomes `Kinematic` there, so it still pushes things.
+- **A file missing on one machine** shows as a magenta block, with one error
+  that names the file. The game goes on.
+- **A look that changes later** is state, so it is a component. A hat:
+
+```rust
+# use ponko::net::{Replicate, Replication};
+#[derive(Component, Replicate, Clone, Copy, Default, PartialEq)]
+struct Hat(u8); // declared with .component::<Hat>(); the server sets it
+
+const HATS: [&str; 3] = ["crab.png", "crab_with_cap.png", "crab_with_crown.png"];
+
+fn show_hats(ctx: &mut Ctx) {
+    let hats = HATS.map(|file| ctx.gfx.load_texture(file));
+    ctx.world
+        .query::<(&Hat, &mut Sprite)>()
+        .for_each(|(hat, sprite)| sprite.texture = hats[hat.0 as usize % 3]);
+}
+# let _ = (show_hats, Replication::new().component::<Hat>());
+```
+
+Things made in code, without a file, get their look from
+`.on_spawn::<Orb>(|ctx, e| ...)`: it runs once for each new entity with an
+`Orb`, on every machine, the server's own included.
+
 ## Mark entities
 
-On the server, an entity replicates when it carries `Replicated`, and its
+`spawn_replicated` marks the entity for you. For anything else, an entity
+replicates when it carries `Replicated`, and its
 declared components go to the clients. Despawning it (or removing the
 marker) despawns it on every client.
 
@@ -146,9 +225,10 @@ what events and your own data use to name an entity:
 
 On a client, each copy is an ordinary entity with the replicated
 components and a `Replica` (its `id()`, `owner()`, `epoch()` and
-`is_mine()`). The engine spawns and despawns copies; your systems read
-them, draw them and add their own local components to them. Components the
-server doesn't replicate never leave it.
+`is_mine()`). The engine spawns and despawns copies. A copy of a
+[prefab](#spawn-prefabs-for-everyone) has everything its file has; any other
+has the replicated components and what `on_spawn` adds. Components the server
+doesn't replicate never leave it.
 
 ### Loading a level
 
@@ -159,7 +239,8 @@ server doesn't replicate never leave it.
   from the state last received, whether they still change or not. Your own
   player goes on being predicted. They are **new entities**, so look up what
   you kept: `ctx.net.replication.entity(id)` gives the entity a `NetId` has
-  now, and components your systems had added to a copy have to be added again.
+  now, and components your systems had added to a copy have to be added again (a
+  prefab's own and those of `on_spawn` are).
   The level's own entities are never touched by the server. The same holds
   after `world.reset()`, `world.clear()` or a new `World`.
 - **On the server** the new world decides: mark its doors and monsters
@@ -168,53 +249,121 @@ server doesn't replicate never leave it.
 
 ## Host and join
 
-A game is a server or a client by its message endpoint:
+One player hosts, from a menu, and the others join with an address or a short
+code:
+
+```rust
+use ponko::net::{HostOptions, NetStatus};
+
+fn menu(ctx: &mut Ctx) {
+    // `let _`: a call that fails also says why in `status()`.
+    if ctx.input.key_pressed(Key::H) {
+        let _ = ctx.net.host(HostOptions::new().name("Mara").players(4));
+    }
+    if ctx.input.key_pressed(Key::J) {
+        let _ = ctx.net.join("192.168.1.20", "Jo"); // port 7777 unless it names one
+    }
+    if ctx.input.key_pressed(Key::Escape) {
+        ctx.net.leave();
+    }
+    let line = match ctx.net.status() {
+        NetStatus::Offline => "Host or join?".to_string(),
+        NetStatus::Connecting => "Connecting...".to_string(),
+        NetStatus::Online { players } => format!("{players} players"),
+        NetStatus::Failed(why) => why, // a sentence for the player
+        _ => String::new(),
+    };
+    ctx.gfx.draw_text(&line, Vec2::ZERO, 16.0, Color::WHITE);
+}
+# let _ = menu;
+```
+
+| Call | What it does |
+|---|---|
+| `ctx.net.host(options)` | This machine is the server, and its player plays too. A game played alone until then goes on, open to others |
+| `ctx.net.join(to, name)` | Enters the game at an address, a `ws://` URL or a room's code |
+| `ctx.net.leave()` | Back to the menu. The others hear of it at once and everything replicated goes. When the host leaves, the game ends for everyone |
+| `ctx.net.play_offline()` | After a `leave`: play alone |
+| `ctx.net.is_server()` | Whether this machine decides what happens: true for the host and for a game played alone |
+
+A game that starts in a menu calls `ctx.net.leave()` in its setup; otherwise
+it starts as a game played alone.
+
+### A code instead of an address
+
+Players at home usually can't reach each other's machines directly. With a
+[lobby server](lobby.md) they don't have to: name it, and the host asks for a
+code. It needs the `lobby` feature.
+
+```rust
+# use ponko::net::HostOptions;
+# fn host(ctx: &mut Ctx) {
+let _ = ctx.net.host(HostOptions::new().name("Mara").code());
+// Once the lobby server answered, this is what to show, and what the others
+// pass to `ctx.net.join`:
+if let Some(code) = ctx.net.code() {
+    println!("Join with {code}");
+}
+# }
+# let game = Game::new("Crab Co-op", 1280, 720);
+let game = game.lobby("play.example.com:7700");
+# let _ = (game, host);
+```
+
+To try it on one machine, run `cargo run -p ponko_lobby` and start the game
+with `PONKO_LOBBY=127.0.0.1:7700`.
+
+### Who plays
+
+`ctx.net.players()` is the same list on every machine: `name`, `ping_ms`,
+`id`, `is_host` and `is_me`, the host first. Names are cleaned up and made
+different (`Jo`, `Jo 2`). Every machine hears of everyone who comes and goes in
+the events `PlayerJoined` and `PlayerLeft`: a line in the chat.
+
+The server gets one more event, `SpawnPlayer`, for each player who needs a
+character:
+
+```rust
+use ponko::net::{Replicated, SpawnPlayer};
+# #[derive(Component)]
+# struct Crab;
+
+fn spawn_players(ctx: &mut Ctx) {
+    for new in ctx.events.read::<SpawnPlayer>() {
+        ctx.commands.spawn((Crab, Replicated::owned_by(new.player)));
+    }
+}
+# let _ = spawn_players;
+```
+
+The host and a player alone get one for themselves too, so this covers every
+way to play, and on a client it does nothing. What a player owns goes when
+they leave or lose the connection; `Replicated::owned_by(player).stays()`
+keeps it (a house, a parked car). A player who joins again while the game runs
+has the same `id`, so what stayed is theirs again.
+
+### An endpoint of your own
+
+`Game::messages` starts a game connected, without a menu. A dedicated server
+hosts this way ([Dedicated servers](servers.md)), and it is how a game runs
+over [Steam](lockstep.md#over-steam) or [WebRTC](webrtc.md):
 
 ```rust
 use ponko::net::{NetMessages, Replication};
 
-# fn games() -> Result<(), ponko::prelude::Error> {
-// The server: up to 16 clients over UDP, and browsers over WebSocket.
+# fn game() -> Result<(), ponko::prelude::Error> {
+// Up to 16 clients over UDP, and browsers over WebSocket.
 let server = Game::new("Arena", 800, 600)
     .replication(Replication::new())
     .messages(NetMessages::host("0.0.0.0:7777", 16)?.accept_web("0.0.0.0:7778")?);
-// A client.
-let client = Game::new("Arena", 800, 600)
-    .replication(Replication::new())
-    .messages(NetMessages::join("127.0.0.1:7777")?);
-# let _ = (server, client);
+# let _ = server;
 # Ok(())
 # }
 ```
 
-| Endpoint | Role (`ctx.net.replication.role()`) |
-|---|---|
-| none | `Server`: a single-player game runs the same code, offline |
-| one that hosts | `Server`, and a player too when the host plays (a listen server) |
-| one that joined | `Client` |
-
-The role is known from the first tick on. Systems that are the server's
-rules (spawning, scoring, deciding who hit what) return at once on a
-client: its world holds only what the server sends it, so the rules have
-nothing to work on there.
-
-```rust
-use ponko::net::ReplicationRole;
-
-fn spawn_monsters(ctx: &mut Ctx) {
-    if ctx.net.replication.role() == ReplicationRole::Client {
-        return; // the server's copy reaches us
-    }
-    // ...
-}
-# let _ = spawn_monsters;
-```
-
-On a client, `is_joined()` turns true once the server accepted its
-declarations, `me()` is its `PeerId`, and `server_tick()` is the newest
-server tick it has seen. On the server, `clients()` lists who joined:
-spawn a player for each newcomer and despawn the player of one that left
-(Orb Arena's `join_and_leave` below).
+For a tool that needs more, `ctx.net.replication` has `role()`, `me()`,
+`clients()`, `is_joined()` and `server_tick()`, the newest server tick this
+client has seen.
 
 ## Showing it smoothly
 
@@ -563,7 +712,8 @@ owns everything; clients send controls and predict their own player;
 events announce every collection and every wave.
 
 ```sh
-cargo run --example net_arena                         # host and play (UDP 7777, browsers 7778)
+cargo run --example net_arena                         # the menu: host, join, leave
+cargo run --example net_arena -- host                 # host and play at once
 cargo run --example net_arena -- server               # a dedicated server: no window, logs only
 cargo run --example net_arena -- join 127.0.0.1:7777  # join one
 cargo run --example net_arena -- join 127.0.0.1:7777 --bot   # let a bot play
@@ -579,6 +729,12 @@ Everything that replicates, declared once in `game.rs`:
 
 ```rust,no_run
 {{#include ../../examples/net_arena/game.rs:declare}}
+```
+
+The menu, all of it:
+
+```rust,no_run
+{{#include ../../examples/net_arena/menu.rs:menu}}
 ```
 
 The server's rules, which do nothing on a client:

@@ -569,3 +569,46 @@ fn about_three_in_ten_deaths_leave_loot_and_the_same_seed_the_same_loot() {
     assert!((80..160).contains(&drops), "30% of 400 is 120, got {drops}");
     assert_eq!(drops, run());
 }
+
+// ANCHOR: effect
+/// What the effect looks like: made once, played as often as you like.
+struct Puff(ParticleSettings);
+
+fn make_puff(ctx: &mut Ctx) {
+    let puff = ParticleSettings::default()
+        .with_rate(0.0)
+        .with_burst(20)
+        .with_shape(ParticleShape::Circle { radius: 4.0 })
+        .with_lifetime(0.2, 0.5);
+    ctx.world.insert_resource(Puff(puff));
+}
+
+/// A puff of smoke where something died.
+fn puff_at_deaths(ctx: &mut Ctx) {
+    let puff = ctx.world.resource::<Puff>().0.clone();
+    let dead: Vec<Entity> = ctx.events.read::<Died>().iter().map(|d| d.0).collect();
+    for who in dead {
+        if let Some(&at) = ctx.world.get::<Transform>(who) {
+            ctx.play_effect(&puff, at.position); // gone by itself when it is over
+        }
+    }
+}
+// ANCHOR_END: effect
+
+#[test]
+fn a_puff_plays_where_something_died_and_leaves_nothing_behind() {
+    let run = |ticks| {
+        let mut world = Game::new("effect", 640, 480)
+            .setup(make_puff)
+            .setup(|ctx| {
+                let e = ctx.world.spawn((Transform::at(vec2(30.0, 40.0)),));
+                ctx.events.send(Died(e));
+            })
+            .sim_system(puff_at_deaths)
+            .run_headless(ticks);
+        let mut puffs = world.query::<(&ParticleEmitter, &Transform)>();
+        puffs.iter().map(|(_, t)| t.position).collect::<Vec<_>>()
+    };
+    assert_eq!(run(10), [vec2(30.0, 40.0)]);
+    assert_eq!(run(60), [Vec2::ZERO; 0]);
+}

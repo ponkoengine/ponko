@@ -17,6 +17,13 @@ a reference lobby server for that, in three pieces:
 - **`LobbyServer`**, the same server as a library, for a server of your own
   with your own matchmaking and host migration rules.
 
+A game built on [replication](replication.md) doesn't need to touch the client
+at all: with the server's address in `Game::lobby`,
+`ctx.net.host(HostOptions::new().code())` opens a room and `ctx.net.join(code, name)`
+enters it ([A code instead of an address](replication.md#a-code-instead-of-an-address)).
+The rest of this page is for running the server, and for games that want
+matchmaking or rooms of their own.
+
 It is a *reference* server: small, readable, limited against abuse, meant to
 run as it is for a small game or to start your own from. Read
 [what it is not](#what-it-is-not) before you put it on the internet, and

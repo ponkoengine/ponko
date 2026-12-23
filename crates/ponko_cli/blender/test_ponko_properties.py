@@ -12,6 +12,7 @@ import pathlib
 import os
 import sys
 import tempfile
+import types
 import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -46,6 +47,20 @@ class SchemaFile(unittest.TestCase):
         for key, prop in self.schema.properties.items():
             self.assertIsNone(self.schema.check_property(key, prop.default()), key)
 
+    def test_a_clip_property_starts_as_a_clip_of_its_object(self):
+        def action(name):
+            return types.SimpleNamespace(action=types.SimpleNamespace(name=name), nla_tracks=())
+
+        door, gate = FakeObject(), FakeObject()
+        door.animation_data = action("open")
+        gate.children_recursive = [FakeObject(), door]
+        track = FakeObject()
+        track.animation_data = types.SimpleNamespace(action=None, nla_tracks=[types.SimpleNamespace(name="turn")])
+        clips = [project.first_clip(o) for o in (door, gate, track, FakeObject())]
+        self.assertEqual(clips, ["open", "open", "turn", None])
+        play = self.schema.properties["ponko:play"]
+        self.assertEqual([play.default(clip) for clip in clips], ["open", "open", "turn", True])
+
     def test_a_component_starts_as_json_text_with_its_fields(self):
         health = self.schema.properties["ponko:Health"]
         self.assertEqual(health.kind, "component")
@@ -72,6 +87,8 @@ class SchemaFile(unittest.TestCase):
             "ponko:layers": "[1, 3]",  # JSON in a String property
             "ponko:collides_with": [0, 1],
             "ponko:spawn": "player",
+            "ponko:play": "turn",
+            "ponko:play_once": True,
             "ponko:lod": (0.3, 0.08, 0.02),  # a Float Array
             "ponko:Health": '{"hp": 5}',
             "ponko:Barrel": {"full": True},
@@ -173,6 +190,24 @@ class Project(unittest.TestCase):
             "props/crate.glb": ["Crate"],
         })
         self.assertNotIn("", project.files_of(root, "")[0], "no level: only the files of their own")
+
+    def test_modifiers_that_change_the_mesh_are_told_from_the_others(self):
+        def modifier(name, kind, shown=True):
+            return types.SimpleNamespace(name=name, type=kind, show_viewport=shown)
+
+        flag = FakeObject()
+        flag.modifiers = [
+            modifier("Rig", "ARMATURE"),
+            modifier("Round", "BEVEL"),
+            modifier("Off", "ARRAY", False),
+        ]
+        self.assertEqual(project.modifiers(flag), ["Round"])
+        self.assertFalse(project.has_shape_keys(flag))
+        keys = types.SimpleNamespace(key_blocks=["Basis"])
+        flag.data = types.SimpleNamespace(shape_keys=keys)
+        self.assertFalse(project.has_shape_keys(flag), "a basis alone is no other shape")
+        keys.key_blocks.append("Wave")
+        self.assertTrue(project.has_shape_keys(flag))
 
     def test_a_wrong_property_of_a_collection_is_a_problem(self):
         root = FakeCollection("Scene", [], [

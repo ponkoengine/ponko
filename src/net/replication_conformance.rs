@@ -162,8 +162,14 @@ impl Side {
             let _ = net.poll_elapsed(elapsed);
             net.events().for_each(drop);
         }
-        self.rep
-            .begin_tick(self.net.as_mut(), &mut self.world, &mut self.events, self.tick, self.hz);
+        self.rep.begin_tick(
+            self.net.as_mut(),
+            &mut self.world,
+            &mut self.events,
+            self.tick,
+            self.hz,
+            false,
+        );
         game(self);
         self.rep.end_tick(self.net.as_mut(), &mut self.world);
         self.rep.frame(&mut self.world, 0.0);
@@ -850,8 +856,14 @@ fn replication_traffic_never_reaches_the_games_message_events() {
             let m = side.net.as_mut().unwrap();
             m.poll_elapsed(STEP).unwrap();
             seen[i].extend(m.events());
-            side.rep
-                .begin_tick(side.net.as_mut(), &mut side.world, &mut side.events, side.tick, HZ);
+            side.rep.begin_tick(
+                side.net.as_mut(),
+                &mut side.world,
+                &mut side.events,
+                side.tick,
+                HZ,
+                false,
+            );
             if i == 1 && t == 100 {
                 let m = side.net.as_mut().unwrap();
                 m.send(PeerId::HOST, crate::net::Lane::Reliable, b"mine").unwrap();
@@ -876,8 +888,10 @@ fn a_client_that_leaves_is_forgotten_and_a_lost_server_takes_its_replicas() {
     s.join(200);
     let leaver = s.me(2);
     s.sides[0].world.spawn((Body::default(), Replicated::owned_by(leaver)));
+    let left = Replicated::owned_by(leaver).stays();
+    s.sides[0].world.spawn((Body::default(), left));
     s.run(30, |_, _| {});
-    assert_eq!(replicas(&mut s.sides[2].world).len(), 11);
+    assert_eq!(replicas(&mut s.sides[2].world).len(), 12);
     s.sides[2].net.as_mut().unwrap().disconnect(PeerId::HOST).unwrap();
     s.run(30, |_, _| {});
     assert_eq!(s.sides[0].rep.clients(), [s.me(1)], "the leaver is forgotten");
@@ -886,7 +900,11 @@ fn a_client_that_leaves_is_forgotten_and_a_lost_server_takes_its_replicas() {
         replicas(&mut s.sides[2].world).is_empty(),
         "its replicas went with the server"
     );
-    assert_eq!(replicas(&mut s.sides[1].world).len(), 11, "the others carry on");
+    assert_eq!(
+        replicas(&mut s.sides[1].world).len(),
+        11,
+        "the leaver's things went with it, but for the one that stays"
+    );
 }
 
 /// What a client holds of one entity: its net id and the values.

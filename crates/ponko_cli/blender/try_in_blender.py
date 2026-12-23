@@ -160,13 +160,73 @@ def run(folder):
     schema.write_text(json.dumps(data))
     assert "ponko:Lever" in export.schema(bpy.context)[0].keys()
 
-    # Shape keys survive.
+    # Shape keys on one object leave the modifiers of the others alone, also
+    # of one that isn't a mesh.
+    def corners(name):
+        found, gltf = nodes(level)
+        parts = gltf["meshes"][found[name]["mesh"]]["primitives"]
+        return sum(gltf["accessors"][p["attributes"]["POSITION"]]["count"] for p in parts), "targets" in parts[0]
+
+    line = bpy.data.curves.new("Rope", "CURVE")
+    line.bevel_depth = 0.1
+    line.splines.new("POLY").points.add(1)
+    line.splines[0].points[1].co = (1, 0, 0, 1)
+    rope = bpy.data.objects.new("Rope", line)
+    scene.collection.objects.link(rope)
+    for obj in (typo, rope):
+        obj.modifiers.new("Array", "ARRAY").count = 3
+    bpy.ops.wm.save_mainfile()
+    arrays = corners("Crate"), corners("Rope")
+    plain_ground = corners("Ground")
     ground.shape_key_add(name="Basis")
     ground.shape_key_add(name="Dent").data[0].co.z = 0.5
-    ground.modifiers.new("Bevel", "BEVEL")
     bpy.ops.wm.save_mainfile()
-    _, gltf = nodes(level)
-    assert any("targets" in p for m in gltf["meshes"] for p in m["primitives"]), "the shape keys"
+    assert corners("Ground") == (plain_ground[0], True), "the shape keys"
+    assert (corners("Crate"), corners("Rope")) == arrays, (corners("Crate"), corners("Rope"), arrays)
+    typo.modifiers.clear()
+    bpy.ops.wm.save_mainfile()
+    assert corners("Crate")[0] * 3 == arrays[0][0], "the array was exported"
+    assert export.last.problems == [], export.last.problems
+
+    # An object with both loses its modifiers, and the panel says so.
+    ground.modifiers.new("Skin", "ARMATURE")
+    ground.modifiers.new("Rounded", "BEVEL")
+    bpy.ops.wm.save_mainfile()
+    assert corners("Ground") == (plain_ground[0], True), "the shape keys, without the bevel"
+    [(kind, name, message)] = export.last.problems
+    assert (kind, name) == ("OBJECT", "Ground") and "(Rounded)" in message, message
+    assert not bpy.data.is_dirty, "an export changes nothing in the .blend"
+
+    # An exporter that doesn't ask before each mesh: the shape keys are kept,
+    # and every object that lost its modifiers is named.
+    hook = export.ExportHooks.gather_node_mesh_hook
+    del export.ExportHooks.gather_node_mesh_hook
+    bpy.ops.wm.save_mainfile()
+    export.ExportHooks.gather_node_mesh_hook = hook
+    assert corners("Ground") == (plain_ground[0], True) and corners("Rope") != arrays[1]
+    assert [p[1] for p in export.last.problems] == ["Ground", "Rope"], export.last.problems
+
+    # Each object's action is a clip of its own, which starts at 0 whatever
+    # frame it starts on in Blender; ponko:play starts as its name.
+    ground.modifiers.clear()
+    for obj, action in ((typo, "turn"), (rope, "sway")):
+        for frame, z in ((1, 0), (25, 1)):
+            obj.rotation_euler.z = z
+            obj.keyframe_insert("rotation_euler", frame=frame)
+        obj.animation_data.action.name = action
+        bpy.context.view_layer.objects.active = obj
+        bpy.ops.ponko.add_property(key="ponko:play")
+        assert obj["ponko:play"] == action, obj["ponko:play"]
+    bpy.ops.wm.save_mainfile()
+    assert export.last.problems == [], export.last.problems
+    found, gltf = nodes(level)
+    clips = {a["name"]: a for a in gltf["animations"]}
+    assert set(clips) == {"turn", "sway"}, sorted(clips)
+    for name, node in (("turn", "Crate"), ("sway", "Rope")):
+        moved = {gltf["nodes"][c["target"]["node"]]["name"] for c in clips[name]["channels"]}
+        times = [gltf["accessors"][s["input"]] for s in clips[name]["samplers"]]
+        assert moved == {node} and found[node]["extras"]["ponko:play"] == name, (name, moved)
+        assert all(t["min"] == [0] for t in times) and max(t["max"][0] for t in times) == 1, times
 
     # Choosing a target keeps it in the file, and exports there.
     bpy.ops.ponko.choose_target(target="assets/maps/yard")

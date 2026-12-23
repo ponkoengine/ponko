@@ -127,7 +127,9 @@ fn walk_and_follow(ctx: &mut Ctx) {
     let stick = ctx.input.action_axis2(movement); // y is down: W is -1
     ctx.world.resource_scope(|world, rig: &mut ThirdPersonCamera| {
         world.query::<(Entity, &Hero, &mut Transform)>().for_each(|(me, _, t)| {
-            t.position += (rig.flat_forward() * -stick.y + rig.flat_right() * stick.x) * 5.0 * dt;
+            let wish = rig.walk_direction(stick);
+            t.position += wish * 5.0 * dt;
+            t.turn_towards(wish, 10.0 * dt); // the model's front, the shorter way round
             let not_me = QueryFilter::default().exclude(me);
             rig.update_with_physics(&mut ctx.scene3d.camera, t.position, &ctx.physics3d, not_me, dt);
         });
@@ -162,6 +164,14 @@ fn the_hero_walks_where_the_camera_looks_and_the_camera_stays_behind() {
         (-7.0..-4.5).contains(&at.z) && at.x.abs() < 0.01,
         "walked forward: {at}"
     );
+    let front = world
+        .query::<(&Hero, &Transform)>()
+        .iter()
+        .next()
+        .unwrap()
+        .1
+        .model_forward();
+    assert!(front.z < -0.99, "and turned that way: {front}");
     let camera = *world.resource::<Vec3>();
     assert!(
         camera.z > at.z + 2.0 && camera.y > 0.5,

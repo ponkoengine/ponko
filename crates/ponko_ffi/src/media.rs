@@ -155,7 +155,7 @@ pub struct PonkoSound {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PonkoPlaying {
-    /// Engine-internal id; headless runs, which play nothing, number theirs from 1.
+    /// Engine-internal id.
     pub id: u64,
 }
 

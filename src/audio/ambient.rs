@@ -19,7 +19,7 @@
 //! [`ctx.gfx.world_origin()`](crate::gfx::Graphics::world_origin), so a
 //! game that shifts the origin ([`origin::shift`](crate::origin::shift))
 //! keeps every emitter where it was, with nothing to move.
-use super::spatial::{doppler, gain, pan};
+use super::spatial::{blend, doppler, gain, mix, pan};
 use super::{Audio, AudioSettings3D, Playing, Sound};
 use glam::{DVec3, Quat, Vec3};
 use std::collections::HashMap;
@@ -708,7 +708,6 @@ impl Audio {
             }
         }
         // Out of earshot (or its voice was stopped from outside): fade out.
-        let check_voices = !self.silent_output();
         let mut i = 0;
         while i < self.ambient.active.len() {
             let index = self.ambient.active[i];
@@ -717,9 +716,7 @@ impl Audio {
                 continue;
             };
             let heard = slot.stamp == stamp && slot.distance <= slot.reach + hysteresis(slot.reach);
-            let alive = slot
-                .voice
-                .is_some_and(|v| !check_voices || self.backend.is_virtual(v.0).is_some());
+            let alive = slot.voice.is_some_and(|v| self.backend.is_virtual(v.0).is_some());
             if heard && alive {
                 i += 1;
                 continue;
@@ -747,14 +744,15 @@ impl Audio {
             let from = self.ambient.clock + slot.offset;
             let offset = (slot.nearest - ears).as_vec3();
             let mut params = settings.sound;
-            params.volume *= gain(slot.distance as f32, settings);
+            let blend = blend(&settings);
+            params.volume *= mix(1.0, gain(slot.distance as f32, settings), blend);
             let voice = self.play_from(sound, params, settings.bus, settings.effects, from);
             if priority != super::DEFAULT_PRIORITY {
                 self.backend.set_priority(voice.0, priority);
             }
             let pan = pan(offset, rotation);
             self.backend
-                .spatialize(voice.0, params.volume, pan, settings.sound.speed.max(0.01));
+                .spatialize(voice.0, params.volume, pan, settings.sound.speed.max(0.01), blend);
             if let Some(slot) = self.ambient.slots.get_mut(index as usize) {
                 slot.voice = Some(voice);
             }
@@ -773,17 +771,20 @@ impl Audio {
             let settings = emitter.settings;
             let offset = (slot.nearest - ears).as_vec3();
             let distance = slot.distance as f32;
-            let g = gain(distance, settings);
+            let blend = blend(&settings);
+            let g = mix(1.0, gain(distance, settings), blend);
             let min = settings.min_distance.max(0.001);
             let p = pan(offset, rotation) * (distance / min).clamp(0.0, 1.0);
             let mut speed = settings.sound.speed.max(0.01);
             if let AmbientShape::Point(at) = emitter.shape {
                 let moved = slot.last.map_or(Vec3::ZERO, |last| (at - last).as_vec3() * inverse_dt);
                 slot.last = Some(at);
-                speed *= doppler(offset.normalize_or_zero(), moved, velocity, settings.doppler);
+                let shift = doppler(offset.normalize_or_zero(), moved, velocity, settings.doppler);
+                speed *= mix(1.0, shift, blend);
             }
             (slot.gain, slot.pan) = (g, p);
-            self.backend.spatialize(voice.0, settings.sound.volume * g, p, speed);
+            self.backend
+                .spatialize(voice.0, settings.sound.volume * g, p, speed, blend);
         }
     }
 }

@@ -55,6 +55,7 @@ mod client;
 mod fields;
 mod inputs;
 mod kinds;
+mod prefabs;
 mod raw;
 mod server;
 #[cfg(test)]
@@ -127,7 +128,10 @@ pub struct Replicated {
     owner: Option<PeerId>,
     priority: f32,
     global: bool,
+    stays: bool,
     id: Option<u32>,
+    /// The declared prefab it is, from 1 on; 0: none.
+    prefab: u16,
 }
 
 impl Default for Replicated {
@@ -144,7 +148,9 @@ impl Replicated {
             owner: None,
             priority: 1.0,
             global: false,
+            stays: false,
             id: None,
+            prefab: 0,
         }
     }
 
@@ -152,6 +158,7 @@ impl Replicated {
     /// ([`Replication::predicted`]), it is sent to that client in every
     /// packet whatever the budget, and the client sees it as
     /// [`Replica::is_mine`]. [`PeerId::HOST`] is the host's own player.
+    /// When the player leaves it goes too, unless it [`stays`](Self::stays).
     #[must_use]
     pub const fn owned_by(peer: PeerId) -> Self {
         Self {
@@ -174,6 +181,14 @@ impl Replicated {
     #[must_use]
     pub const fn global(mut self) -> Self {
         self.global = true;
+        self
+    }
+
+    /// Keeps the entity when the player who owns it leaves (a house, a car
+    /// left running). It is theirs again when they come back.
+    #[must_use]
+    pub const fn stays(mut self) -> Self {
+        self.stays = true;
         self
     }
 
@@ -464,13 +479,32 @@ pub struct ClientStats {
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ReplicationRole {
-    /// No replication, or no tick ran yet.
+    /// No replication, no tick ran yet, or the player left the game and
+    /// hasn't started another ([`ctx.net.leave()`](crate::net::Networking::leave)).
     #[default]
     Off,
     /// The authority: no message endpoint, or one that hosts.
     Server,
     /// Joined a server.
     Client,
+}
+
+/// Despawns the entities whose mark `which` picks.
+/// Prefabs only join `later`: they have parts, which go with them.
+fn despawn_replicated(world: &mut World, later: &mut Vec<Entity>, which: impl Fn(&Replicated) -> bool) {
+    let mut gone = Vec::new();
+    world
+        .query::<(Entity, &Replicated)>()
+        .include_disabled()
+        .for_each(|(e, r)| {
+            if which(r) {
+                let list = if r.prefab == 0 { &mut gone } else { &mut *later };
+                list.push(e);
+            }
+        });
+    for e in gone {
+        world.despawn(e);
+    }
 }
 
 type PositionFn = Arc<dyn Fn(&World, Entity) -> Option<Vec3> + Send + Sync>;
@@ -563,6 +597,8 @@ struct Inner {
     position: PositionFn,
     hash: u64,
     role: ReplicationRole,
+    /// The session ended ([`Replication::end_session`]).
+    over: bool,
     server: server::Server,
     client: client::Client,
     outbox: Vec<(Target, u16, u64, Vec<u8>)>,
@@ -575,6 +611,11 @@ struct Inner {
     local_time: f64,
     peers: Vec<PeerId>,
     message: Vec<u8>,
+    looks: prefabs::Looks,
+    /// Prefabs that couldn't be used, named once.
+    broken: std::collections::HashSet<String>,
+    /// The game says where its entities are ([`Replication::position`]).
+    placed: bool,
 }
 
 impl std::fmt::Debug for Replication {
@@ -615,6 +656,7 @@ impl Inner {
             position: Arc::new(default_position),
             hash: 0,
             role: ReplicationRole::Off,
+            over: false,
             server: server::Server::default(),
             client: client::Client::default(),
             outbox: Vec::new(),
@@ -625,6 +667,9 @@ impl Inner {
             local_time: 0.0,
             peers: Vec::new(),
             message: Vec::new(),
+            looks: prefabs::Looks::default(),
+            broken: std::collections::HashSet::new(),
+            placed: false,
         }
     }
 
@@ -677,7 +722,12 @@ impl Inner {
         let mut h = Fnv::new();
         // 2: events in MessagePack (1 sent JSON).
         // 3: `READY` says the client's tick rate.
-        h.str("ponko-replication-3");
+        // 4: records say which prefab an entity is.
+        h.str("ponko-replication-4");
+        h.u64(self.looks.prefabs.len() as u64);
+        for path in &self.looks.prefabs {
+            h.str(path);
+        }
         for kind in &self.kinds {
             h.str(&kind.name);
             for spec in &kind.specs {
@@ -704,8 +754,14 @@ impl Inner {
     }
 
     fn switch(&mut self, role: ReplicationRole, world: &mut World) {
-        if self.role == ReplicationRole::Client {
-            self.client.reset(world, self.inputs.as_deref_mut());
+        match self.role {
+            ReplicationRole::Client => self
+                .client
+                .reset(world, self.inputs.as_deref_mut(), &mut self.looks.gone),
+            // The game that ran here is over: what it shared goes, and only
+            // the next server's things come.
+            ReplicationRole::Server => despawn_replicated(world, &mut self.looks.gone, |_| true),
+            ReplicationRole::Off => {}
         }
         let rules = self.server.rules;
         self.server = server::Server::default();
@@ -719,6 +775,7 @@ impl Inner {
         self.inbox.clear();
         self.hash = self.schema_hash();
         self.role = role;
+        self.over = false;
     }
 
     fn deliver(&mut self, events: &mut Events) {
@@ -743,36 +800,43 @@ impl Inner {
 
     // Server.
 
-    fn server_begin(&mut self, endpoint: Option<&mut NetMessages>, events: &mut Events) {
+    fn server_begin(&mut self, endpoint: Option<&mut NetMessages>, world: &mut World, events: &mut Events) {
         self.time.ticks += 1.0 / self.hz.max(1.0);
         if let Some(m) = endpoint {
             self.time.clock = m.clock().as_secs_f64();
             // Who is connected: new peers get a hello, gone ones are forgotten.
             self.peers.clear();
             self.peers.extend(m.peer_ids());
+            let gone: Vec<PeerId> = self
+                .server
+                .clients
+                .iter()
+                .filter(|&(&p, conn)| m.link_of(p) != Some(conn.link))
+                .map(|(&p, _)| p)
+                .collect();
+            for &peer in &gone {
+                self.server.remove_client(peer);
+                if let Some(i) = &mut self.inputs {
+                    i.forget(peer);
+                }
+            }
+            if !gone.is_empty() {
+                despawn_replicated(world, &mut self.looks.gone, |r| {
+                    !r.stays && r.owner.is_some_and(|o| gone.contains(&o))
+                });
+            }
             for i in 0..self.peers.len() {
                 let peer = self.peers[i];
-                if !self.server.clients.contains_key(&peer) {
-                    self.server.add_client(peer);
+                if let Some(link) = m.link_of(peer)
+                    && !self.server.clients.contains_key(&peer)
+                {
+                    self.server.add_client(peer, link);
                     self.message.clear();
                     self.message.push(wire::HELLO);
                     self.message.extend_from_slice(&self.hash.to_le_bytes());
                     self.message.extend_from_slice(&peer.to_bits().to_le_bytes());
                     self.message.extend_from_slice(&self.hz.to_le_bytes());
                     let _ = m.send_internal(peer, true, &self.message);
-                }
-            }
-            let gone: Vec<PeerId> = self
-                .server
-                .clients
-                .keys()
-                .filter(|p| !self.peers.contains(p))
-                .copied()
-                .collect();
-            for peer in gone {
-                self.server.remove_client(peer);
-                if let Some(i) = &mut self.inputs {
-                    i.forget(peer);
                 }
             }
             while let Some((peer, reliable, bytes)) = m.next_internal() {
@@ -836,7 +900,7 @@ impl Inner {
     }
 
     fn server_end(&mut self, endpoint: Option<&mut NetMessages>, world: &mut World) {
-        self.server.refresh(world);
+        self.server.refresh(world, &mut self.looks.arrived);
         if let Some(inputs) = &mut self.inputs {
             inputs.server_tick(world, self.server.owned(), self.time, self.hz.max(1.0));
         }
@@ -899,7 +963,8 @@ impl Inner {
     fn client_begin(&mut self, m: &mut NetMessages, world: &mut World, events: &mut Events) {
         if self.client.joined && m.peer_ids().next().is_none() {
             // The server is gone: so are its entities.
-            self.client.reset(world, self.inputs.as_deref_mut());
+            self.client
+                .reset(world, self.inputs.as_deref_mut(), &mut self.looks.gone);
         }
         self.follow_world(world);
         while let Some((peer, reliable, bytes)) = m.next_internal() {
@@ -916,6 +981,7 @@ impl Inner {
                     world,
                     self.inputs.as_deref_mut(),
                     self.local_time,
+                    &mut self.looks,
                 );
             }
         }
@@ -924,8 +990,9 @@ impl Inner {
 
     /// Puts the replicas back after the game replaced the world.
     fn follow_world(&mut self, world: &mut World) {
+        let inputs = self.inputs.as_deref_mut();
         self.client
-            .follow_world(&self.kinds, self.stride, world, self.inputs.as_deref_mut());
+            .follow_world(&self.kinds, self.stride, world, inputs, &mut self.looks.arrived);
     }
 
     fn client_message(&mut self, m: &mut NetMessages, world: &mut World, bytes: &[u8]) {
@@ -938,7 +1005,8 @@ impl Inner {
                 let (hash, me, hz) = (word(0), PeerId::from_bits(word(8)), f64::from_bits(word(16)));
                 if self.client.joined {
                     // A new session on the same endpoint.
-                    self.client.reset(world, self.inputs.as_deref_mut());
+                    self.client
+                        .reset(world, self.inputs.as_deref_mut(), &mut self.looks.gone);
                 }
                 self.client.me = Some(me);
                 self.client.hz = if hz.is_finite() && hz > 0.0 { hz } else { 60.0 };
@@ -1395,6 +1463,7 @@ impl Replication {
     #[must_use]
     pub fn position(mut self, position: impl Fn(&World, Entity) -> Option<Vec3> + Send + Sync + 'static) -> Self {
         self.declare().position = Arc::new(position);
+        self.declare().placed = true;
         self
     }
 
@@ -1848,24 +1917,50 @@ impl Replication {
         events: &mut Events,
         tick: u64,
         hz: f64,
+        away: bool,
     ) {
+        self.follow_session(endpoint.as_deref(), world, away);
         let Some(inner) = &mut self.inner else { return };
         inner.tick = tick;
         inner.hz = hz;
-        let role = match &endpoint {
-            Some(m) if !m.is_host() => ReplicationRole::Client,
-            _ => ReplicationRole::Server,
-        };
-        if role != inner.role {
-            inner.switch(role, world);
-        }
-        match (role, endpoint) {
+        match (inner.role, endpoint) {
             (ReplicationRole::Client, Some(m)) => {
                 inner.local_time = tick as f64 / hz;
                 inner.client_begin(m, world, events);
             }
-            (_, endpoint) => inner.server_begin(endpoint, events),
+            (ReplicationRole::Server, endpoint) => inner.server_begin(endpoint, world, events),
+            _ => {}
         }
+    }
+
+    /// Takes the side the endpoint gives: a client, or the server when it
+    /// hosts or the game is played alone. `away`: no game runs here, the
+    /// player left it or hasn't entered the next one.
+    pub(crate) fn follow_session(&mut self, endpoint: Option<&NetMessages>, world: &mut World, away: bool) {
+        let Some(inner) = &mut self.inner else { return };
+        let role = match endpoint {
+            Some(m) if !m.is_host() => ReplicationRole::Client,
+            None if away => ReplicationRole::Off,
+            _ => ReplicationRole::Server,
+        };
+        if role != inner.role || inner.over {
+            inner.switch(role, world);
+        }
+    }
+
+    /// The game that runs here is over: its shared things go before the
+    /// next one begins, even in the same frame.
+    pub(crate) fn end_session(&mut self) {
+        if let Some(inner) = &mut self.inner {
+            inner.over = inner.role != ReplicationRole::Off;
+        }
+    }
+
+    /// Server: whether `peer` declares the same things and was let in.
+    pub(crate) fn is_ready(&self, peer: PeerId) -> bool {
+        self.inner
+            .as_ref()
+            .is_some_and(|i| i.server.clients.get(&peer).is_some_and(|c| c.ready))
     }
 
     /// The game replaced the world (it loaded a level): a client's replicas

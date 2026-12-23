@@ -17,7 +17,8 @@ pub struct Settings {
     pub spin_speed: f32,
 }
 
-/// Turns its entity around the Y axis at `Settings::spin_speed`.
+/// Turns its entity around the Y axis at `Settings::spin_speed`. Give the entity a
+/// `SmoothMotion` too, so frames between two ticks draw it as far as it is by then.
 #[derive(Component, Serialize, Deserialize)]
 pub struct Spin;
 

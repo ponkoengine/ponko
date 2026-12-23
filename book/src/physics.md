@@ -133,8 +133,8 @@ that pose, so a followed body stays still on the screen.
 - **Move the camera in a frame system** (`.system(f)`) or with a rig, not in a
   `sim_system`: one that moves only at ticks shows the body swaying.
 - **A teleport isn't blended.** A body whose position you set is drawn there
-  at once. Move a kinematic platform by its `Velocity`, not its transform, to
-  have it drawn smoothly.
+  at once. To have a kinematic platform drawn smoothly, move it by its `Velocity`, or
+  give it a [`SmoothMotion`](sim-clock.md#smooth-motion-between-ticks) if you move its transform.
 - **Turning a body is not a teleport.** A rotation you set in a frame system
   (a player that faces the mouse) is drawn as you set it, and the body still
   moves smoothly.
@@ -220,6 +220,51 @@ on a pressure plate stays right; code that reads the other entity's components
 has to expect none (`ctx.world.get::<T>(e)` returns `None`). Changing a
 setting of a body or collider that touches something (its friction, mass or
 shape) ends nothing. Loading a world replaces every entity and sends no stops.
+
+## One-way platforms
+
+A collider that is `one_way` is solid from one side only: a ledge you jump up
+through and then stand on. `drop_through` lets a body fall down through the
+ledges it stands on, for "down and jump":
+
+<div class="lang-pair">
+<div>
+
+```rust
+fn build_ledge(ctx: &mut Ctx) {
+    let ledge = ponko::d2::Collider::rect(vec2(200.0, 12.0)).one_way(Vec2::NEG_Y); // y is down: solid from above
+    ctx.world.spawn((ponko::d2::Transform::at(vec2(400.0, 500.0)), ledge));
+}
+
+fn jump(ctx: &mut Ctx, player: Entity) {
+    let down = ctx.input.key_down(Key::Down);
+    if !ctx.input.key_pressed(Key::Space) || (down && ctx.physics.drop_through(player)) {
+        return;
+    }
+    ctx.world.get_mut::<ponko::d2::Velocity>(player).unwrap().linear.y = -420.0;
+}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:physics_one_way}}
+```
+
+</div>
+</div>
+
+- The direction is in the entity's own frame, so it turns with a platform
+  that turns. It may be any direction: a gate you can only leave.
+- A body that is partly inside when it comes to rest keeps passing until it
+  is out, so nothing pops up onto a ledge it only half reached.
+- `drop_through` returns false when the body stands on no ledge, so the same
+  button can jump. Everything else stays solid on the way down.
+- Rays, casts and overlaps find a one-way collider from every side.
+- Give bodies that fall very fast onto thin ledges `ccd`, as with thin walls.
+- Tiles can be ledges too, from code and from Tiled and LDtk:
+  [Solid tiles and ledges](tiles.md#solid-tiles-and-ledges).
 
 ## Rays, overlaps and pushes
 

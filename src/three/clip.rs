@@ -165,6 +165,20 @@ impl AnimationTrack {
         }
     }
 }
+impl JointAnimation {
+    /// Puts what it has keys for at `time` into `pose`; the rest stays.
+    pub(super) fn write(&self, time: f32, pose: &mut crate::d3::Transform) {
+        if let Some(t) = &self.translation {
+            pose.position = t.sample(time, false).truncate();
+        }
+        if let Some(t) = &self.rotation {
+            pose.rotation = quaternion(t.sample(time, true));
+        }
+        if let Some(t) = &self.scale {
+            pose.scale = t.sample(time, false).truncate();
+        }
+    }
+}
 fn quaternion(v: Vec4) -> Quat {
     if v.length_squared() > 1e-20 {
         Quat::from_array(v.normalize().to_array())

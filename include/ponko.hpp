@@ -778,6 +778,11 @@ using audio_bus = PonkoAudioBus;
 /// A sound started this tick or frame (Rust `SoundStarted`), from ctx::sounds_started: its playback, the
 /// sound, its bus, and the volume (after distance fall-off for a sound in 3D), speed and looping it began with.
 using sound_started = PonkoSoundStarted;
+/// A sound that is over (Rust `SoundEnded`), from ctx::sounds_ended: its playback, the sound, and
+/// whether it was cut off (`stopped`) or played to its end.
+using sound_ended = PonkoSoundEnded;
+/// What became of a sound (Rust `SoundState`): ended, playing, virtual or waiting for a browser's first click.
+using sound_state = PonkoSoundState;
 /// A voice's low-pass filter and reverb send (Rust `AudioEffects`). Start from audio_effects_defaults().
 using audio_effects = PonkoAudioEffects;
 /// Which effect a bus_effect is (Rust `BusEffect`'s variants).
@@ -1014,6 +1019,17 @@ inline attached3d attach3d_to(entity to, transform3d offset = ponko_transform3d_
 inline transform3d looking_at(const transform3d& t, vec3 target) { return ponko_transform3d_looking_at(t, target); }
 /// The direction `t` faces: its -Z axis.
 inline vec3 forward(const transform3d& t) { return ponko_transform3d_forward(t); }
+/// The way a glTF model at `t` looks: its +Z axis.
+inline vec3 model_forward(const transform3d& t) { return ponko_transform3d_model_forward(t); }
+/// Turns a character's front (+Z) to `target`, at once and upright.
+inline void face(transform3d& t, vec3 target) { t = ponko_transform3d_face(t, target); }
+/// Turns a character's front (+Z) towards `direction` by at most `max_radians`, the shorter way round and
+/// upright. Call it every tick with the way it walks and `speed * dt`; a zero direction leaves it as it is.
+inline void turn_towards(transform3d& t, vec3 direction, float max_radians) {
+    t = ponko_transform3d_turn_towards(t, direction, max_radians);
+}
+/// The distance between two places on the ground: without the height.
+inline float flat_distance(vec3 a, vec3 b) { return std::hypot(a.x - b.x, a.z - b.z); }
 /// 3D physics bodies (game::physics3d), like the 2D ones.
 ///@{
 inline rigid_body3d dynamic_body3d() { return ponko_rigid_body3d(PONKO_BODY_DYNAMIC); }
@@ -2732,6 +2748,16 @@ public:
         collider_ex c = collider_ex_header();
         detail::check(ponko_collider_ex(raw_, e, &c));
         return c;
+    }
+    /// Makes `e`'s 2D collider solid only from the side `up` points to, in its own frame (y is down: {0, -1}
+    /// is a platform to jump up through and stand on; {0, 0}: solid all round; Rust `Collider::one_way`).
+    /// Setting a collider with set() makes it solid all round, so call this after it.
+    void set_collider_one_way(entity e, vec2 up) { detail::check(ponko_set_collider_one_way(raw_, e, up)); }
+    /// The side `e`'s 2D collider is solid from, {0, 0} for all of them.
+    vec2 collider_one_way(entity e) const {
+        vec2 up{};
+        detail::check(ponko_collider_one_way(raw_, e, &up));
+        return up;
     }
     /// `e`'s 2D collider groups.
     collision_groups collider_groups(entity e) const {
@@ -7570,12 +7596,36 @@ inline PonkoConsoleValue console_to_c(const console_value& value) {
 }
 } // namespace detail
 
+/// Someone in the game: id, ping_ms, is_host, is_me and a C string, name (Rust `NetPlayer`).
+using net_player = PonkoNetPlayer;
+/// What ctx::net_status says (Rust `NetStatus`).
+struct net_status_info {
+    /// Offline, connecting, online or failed.
+    PonkoNetStatus state;
+    /// How many play, while online.
+    std::uint32_t players;
+    /// Why it failed: a sentence for the player.
+    std::string why;
+};
+
 /// What a system gets (Rust `Ctx`): the world, time, input, randomness, drawing, audio, physics and the other
 /// engine services. Valid only during the call; don't keep it. Calls throw ponko::error when the engine
 /// reports a failure.
 class ctx {
     PonkoCtx* raw_;
     std::shared_ptr<detail::identity> owner_;
+    entity play_effect3d(const particle_settings& settings, vec3 at, std::optional<vec3> facing, const entity* to) {
+        PonkoParticleSettings3DEx c = settings.raw_ex();
+        entity e = 0;
+        detail::check(ponko_ctx_play_effect3d(raw_, &c, transform3d_at(at), facing ? &*facing : nullptr, to, &e));
+        return e;
+    }
+    entity play_effect2d(const particle_settings2d& settings, vec2 at, std::optional<vec2> facing, const entity* to) {
+        PonkoParticleSettings2D c = settings.raw();
+        entity e = 0;
+        detail::check(ponko_ctx_play_effect2d(raw_, &c, transform_at(at), facing ? &*facing : nullptr, to, &e));
+        return e;
+    }
     gamepad_list gamepads_changed(bool disconnected) const {
         gamepad_list list; std::size_t n = 0;
         std::array<std::uint32_t, PONKO_MAX_GAMEPADS> slots{};
@@ -7877,6 +7927,67 @@ public:
     /// Whether a system asked to quit this tick or frame (Rust `ctx.quit_requested()`): what a headless test checks.
     bool quit_requested() const { bool q = false; detail::check(ponko_ctx_quit_requested(raw_, &q)); return q; }
 
+    // Playing together from a menu. The server spawns the characters:
+    //   for (auto& p : c.net_spawn_players()) spawn_crab(c, p.id);
+    /// Starts a game others can join, with this machine as its server and this player in it (Rust
+    /// `ctx.net.host`): start from ponko_host_options_default(). Throws ponko::error with a sentence for the
+    /// player when it can't; net_status() says it too.
+    void net_host(const PonkoHostOptions& options = ponko_host_options_default()) {
+        detail::check(ponko_ctx_net_host(raw_, &options));
+    }
+    /// Joins the game at `to`, a code or an address, as `name` (Rust `ctx.net.join`). Throws as net_host().
+    void net_join(const std::string& to, const std::string& name) {
+        detail::check(ponko_ctx_net_join(raw_, to.c_str(), name.c_str()));
+    }
+    /// Leaves the game, back to the menu: everything replicated goes (Rust `ctx.net.leave`).
+    void net_leave() { detail::check(ponko_ctx_net_leave(raw_)); }
+    /// Plays alone, after net_leave() (Rust `ctx.net.play_offline`).
+    void net_play_offline() { detail::check(ponko_ctx_net_play_offline(raw_)); }
+    /// Whether this machine decides what happens: it hosts, or the game is played alone.
+    bool is_server() const { bool s = false; detail::check(ponko_ctx_net_is_server(raw_, &s)); return s; }
+    /// Where the connection is, whichever model the game uses (Rust `ctx.net.status`).
+    net_status_info net_status() const {
+        net_status_info s{PONKO_NET_STATUS_OFFLINE, 0, {}};
+        s.why = detail::read_text([&](char* b, std::size_t c, std::size_t* n) {
+            return ponko_ctx_net_status(raw_, &s.state, &s.players, b, c, n);
+        });
+        return s;
+    }
+    /// Everyone in the game, the host first (Rust `ctx.net.players`).
+    std::vector<net_player> net_players() const {
+        std::vector<net_player> out;
+        std::size_t n = 0;
+        do {
+            out.resize(n);
+            detail::check(ponko_ctx_net_players(raw_, out.data(), out.size(), &n));
+        } while (n > out.size());
+        out.resize(n);
+        return out;
+    }
+    /// The code others join this game with; empty until the lobby server gave one.
+    std::string net_code() const {
+        return detail::read_text([&](char* b, std::size_t c, std::size_t* n) { return ponko_ctx_net_code(raw_, b, c, n); });
+    }
+    /// Server: the players who need a character since this system last ran, the host included (Rust
+    /// `SpawnPlayer`); empty on a client.
+    std::vector<net_player> net_spawn_players() {
+        const PonkoNetPlayer* p = nullptr; std::size_t n = 0;
+        detail::check(ponko_ctx_net_spawn_players(raw_, &p, &n));
+        return n ? std::vector<net_player>(p, p + n) : std::vector<net_player>{};
+    }
+    /// The players who came since this system last ran, this one and the host included (Rust `PlayerJoined`).
+    std::vector<net_player> net_joined() {
+        const PonkoNetPlayer* p = nullptr; std::size_t n = 0;
+        detail::check(ponko_ctx_net_joined(raw_, &p, &n));
+        return n ? std::vector<net_player>(p, p + n) : std::vector<net_player>{};
+    }
+    /// The players who left since this system last ran (Rust `PlayerLeft`).
+    std::vector<net_player> net_left() {
+        const PonkoNetPlayer* p = nullptr; std::size_t n = 0;
+        detail::check(ponko_ctx_net_left(raw_, &p, &n));
+        return n ? std::vector<net_player>(p, p + n) : std::vector<net_player>{};
+    }
+
     // Lockstep networking (game::lockstep_host / lockstep_join); offline: one player.
     /// This player's number in a lockstep session (0 is the host; 0 offline).
     std::uint32_t player() const { std::uint32_t p = 0, n = 0; detail::check(ponko_ctx_net_player(raw_, &p, &n)); return p; }
@@ -7998,6 +8109,17 @@ public:
     /// Server: marks `e` as replicated (owner, priority, global), or changes how.
     void replicate(entity e, const PonkoReplicated& how = ponko_replicated_default()) {
         detail::check(ponko_ctx_replicate(raw_, e, &how));
+    }
+    /// Declares a prefab the server spawns with spawn_replicated (Rust `Replication::prefab`):
+    /// in setup after replication(), the same list on every side.
+    void replication_prefab(const char* path) { detail::check(ponko_ctx_replication_prefab(raw_, path)); }
+    /// Server: spawns a declared prefab for every player, with its look and its parts (Rust `Ctx::spawn_replicated`).
+    entity spawn_replicated(const char* path, vec2 at, const PonkoReplicated& how = ponko_replicated_default()) {
+        entity e = 0; detail::check(ponko_ctx_spawn_replicated(raw_, path, at, &how, &e)); return e;
+    }
+    /// spawn_replicated in 3D.
+    entity spawn_replicated(const char* path, vec3 at, const PonkoReplicated& how = ponko_replicated_default()) {
+        entity e = 0; detail::check(ponko_ctx_spawn_replicated3d(raw_, path, at, &how, &e)); return e;
     }
     /// The fastest client the server takes, in ticks a second (Rust `Replication::max_client_hz`). The default
     /// follows the tick rate. After replication(), in setup.
@@ -9939,6 +10061,33 @@ public:
         PonkoParticleSettings3DEx c = settings.raw_ex();
         detail::check(ponko_ctx_set_particle_emitter3d_ex(raw_, e, &c));
     }
+    /// Plays a particle effect once at `at` and lets it clean up after itself (Rust `Ctx::play_effect`). `facing`
+    /// is where its +Y points, such as a wall's normal. Returns its entity, to stop or despawn it early.
+    entity play_effect(const particle_settings& settings, vec3 at, std::optional<vec3> facing = std::nullopt) {
+        return play_effect3d(settings, at, facing, nullptr);
+    }
+    /// The same in 2D, where `facing` is where "up" points.
+    entity play_effect(const particle_settings2d& settings, vec2 at, std::optional<vec2> facing = std::nullopt) {
+        return play_effect2d(settings, at, facing, nullptr);
+    }
+    /// Plays a particle effect once that follows `to`, `offset` from it in its space. If `to` goes away, the
+    /// effect finishes where it was.
+    entity play_effect_on(entity to, const particle_settings& settings, vec3 offset = {0, 0, 0}) {
+        return play_effect3d(settings, offset, std::nullopt, &to);
+    }
+    /// The same in 2D.
+    entity play_effect_on(entity to, const particle_settings2d& settings, vec2 offset = {0, 0}) {
+        return play_effect2d(settings, offset, std::nullopt, &to);
+    }
+    /// Ends the emission of `e`'s emitter; the living particles finish.
+    void particle_stop(entity e) { detail::check(ponko_ctx_particle_stop(raw_, e)); }
+    /// Ends the emission of `e`'s 2D emitter; the living particles finish.
+    void particle_stop2d(entity e) { detail::check(ponko_ctx_particle_stop2d(raw_, e)); }
+    /// Despawns `e`, with its children, once its effect is over: it emits no more by itself, or was stopped, and
+    /// the last particle had its time. For an effect that plays once play_effect is shorter.
+    void particle_then_despawn(entity e) { detail::check(ponko_ctx_particle_then_despawn(raw_, e)); }
+    /// The same for `e`'s 2D emitter.
+    void particle_then_despawn2d(entity e) { detail::check(ponko_ctx_particle_then_despawn2d(raw_, e)); }
     /// Emits `count` particles from `e`'s emitter on the next frame.
     void particle_burst(entity e, std::uint32_t count) { detail::check(ponko_ctx_particle_burst(raw_, e, count)); }
     /// Changes the rate of `e`'s live emitter (particles per second, 0 or more), for an effect that follows the
@@ -11139,6 +11288,11 @@ public:
     playing play_sound(sound s) { playing p{}; detail::check(ponko_ctx_play_sound(raw_, s, nullptr, &p)); return p; }
     /// Plays `s` with `params`. Silent in headless runs.
     playing play_sound(sound s, const sound_params& params) { playing p{}; detail::check(ponko_ctx_play_sound(raw_, s, &params, &p)); return p; }
+    /// Plays `s` from `start` seconds into it, heard from `pan` (-1 left, 1 right), on bus `b` (sfx unless
+    /// given). Rust `SoundParams::with_start` and `with_pan`.
+    playing play_sound_from(sound s, float start, float pan = 0, const sound_params& params = sound_defaults(), PonkoAudioBus b = {}) {
+        playing p{}; detail::check(ponko_ctx_play_sound_from(raw_, s, &params, b, start, pan, &p)); return p;
+    }
     /// Stops a playback; stopping one that already ended does nothing.
     void stop_sound(playing p) { detail::check(ponko_ctx_stop_sound(raw_, p)); }
     /// A long sound (music) streamed from disk as it plays.
@@ -11287,6 +11441,29 @@ public:
     audio_listener3d audio_listener() { audio_listener3d l{}; detail::check(ponko_ctx_audio_listener(raw_, &l)); return l; }
 
     // Fades, loop points and voice limits.
+    /// Whether playback `p` isn't over yet: heard, virtual, fading out or held by a paused bus. Headless
+    /// runs answer as if it were heard (Rust `Audio::is_playing`).
+    bool sound_is_playing(playing p) { return state_of_sound(p) != PONKO_SOUND_ENDED; }
+    /// What became of playback `p` (Rust `Audio::state`).
+    ponko::sound_state state_of_sound(playing p) {
+        ponko::sound_state s = PONKO_SOUND_ENDED; detail::check(ponko_ctx_sound_state(raw_, p, &s)); return s;
+    }
+    /// The sounds that ended, valid until the system returns (ponko_ctx_sounds_ended).
+    struct sounds_ended_view {
+        /// The first.
+        const PonkoSoundEnded* data = nullptr;
+        /// How many.
+        std::size_t size = 0;
+        /// For range-for.
+        const PonkoSoundEnded* begin() const { return data; }
+        /// For range-for.
+        const PonkoSoundEnded* end() const { return data + size; }
+    };
+    /// The sounds that ended since this system last read them, oldest first (Rust the event `SoundEnded`).
+    /// Read once per system.
+    sounds_ended_view sounds_ended() {
+        sounds_ended_view v; detail::check(ponko_ctx_sounds_ended(raw_, &v.data, &v.size)); return v;
+    }
     /// Fades playback `p` to `volume` (1: as played) over `seconds`, 0 at once (Rust `Audio::set_volume`).
     void set_sound_volume(playing p, float volume, float seconds = 0) {
         detail::check(ponko_ctx_set_sound_volume(raw_, p, volume, seconds));
@@ -11294,6 +11471,22 @@ public:
     /// Changes playback `p`'s speed, and with it the pitch (1: as played), over `seconds`.
     void set_sound_speed(playing p, float speed, float seconds = 0) {
         detail::check(ponko_ctx_set_sound_speed(raw_, p, speed, seconds));
+    }
+    /// Moves playback `p` between the speakers, -1 left to 1 right, over `seconds` (Rust `Audio::set_pan`).
+    void set_sound_pan(playing p, float pan, float seconds = 0) {
+        detail::check(ponko_ctx_set_sound_pan(raw_, p, pan, seconds));
+    }
+    /// Moves playback `p` to `seconds` into its sound, with a short crossfade (Rust `Audio::seek`).
+    void seek_sound(playing p, float seconds) { detail::check(ponko_ctx_seek_sound(raw_, p, seconds)); }
+    /// How far into its sound playback `p` is, in seconds; std::nullopt once it ended (Rust `Audio::position`).
+    std::optional<float> sound_position(playing p) {
+        float s = 0; bool on = false; detail::check(ponko_ctx_sound_position(raw_, p, &s, &on));
+        return on ? std::optional<float>(s) : std::nullopt;
+    }
+    /// How much a positional sound comes from its place: 1 fully, 0 like a plain sound (Rust
+    /// `Audio::set_spatial_blend`).
+    void set_sound_spatial_blend(playing p, float blend) {
+        detail::check(ponko_ctx_set_sound_spatial_blend(raw_, p, blend));
     }
     /// Fades playback `p` out over `seconds`, then stops it.
     void fade_out_sound(playing p, float seconds) { detail::check(ponko_ctx_fade_out_sound(raw_, p, seconds)); }
@@ -11327,6 +11520,10 @@ public:
     std::pair<float, std::optional<float>> sound_loop(sound s) {
         float start = 0, end = -1; detail::check(ponko_ctx_sound_loop(raw_, s, &start, &end));
         return {start, end < 0 ? std::nullopt : std::optional<float>(end)};
+    }
+    /// set_sound_spatial_blend for `e`'s positional sound, at any time (Rust `source.settings.spatial_blend`).
+    void set_audio_source3d_spatial_blend(entity e, float blend) {
+        detail::check(ponko_ctx_set_audio_source3d_spatial_blend(raw_, e, blend));
     }
     /// The priority `e`'s positional sound starts at; set it right after set_audio_source3d.
     void set_audio_source3d_priority(entity e, std::uint8_t priority) {
@@ -11681,6 +11878,13 @@ public:
         if (status == PONKO_NOT_FOUND) return false;
         detail::check(status);
         return true;
+    }
+    /// Lets `e` fall through the one-way colliders it stands on ("down and jump"); false if it stands on
+    /// none, so the same button can jump instead.
+    bool drop_through(entity e) {
+        bool dropped = false;
+        detail::check(ponko_ctx_drop_through(raw_, e, &dropped));
+        return dropped;
     }
     /// A body's mass (density × area), if `e` is a body.
     std::optional<float> mass(entity e) {
@@ -12412,6 +12616,9 @@ struct orbit_camera : PonkoOrbitCamera {
     void mouse_controls(ctx& c) { detail::check(ponko_orbit_camera_mouse_controls(this, c.raw())); }
     /// Eases toward the goal and places the 3D camera.
     void update(ctx& c, float dt) { detail::check(ponko_orbit_camera_update(this, c.raw(), dt)); }
+    /// Where a stick or the keys (`action_axis2` of a move2d action, y down) want to walk, along the ground,
+    /// relative to the view. At most 1 long: multiply by the speed.
+    vec3 walk_direction(vec2 axis) const { return ponko_walk_direction(yaw, axis); }
     /// Keeps a copy of this rig in the world for the engine to update every frame toward the entity
     /// marked with ctx::set_camera_target (Rust: the rig as a resource), replacing the one kept before.
     void keep(ctx& c) const { detail::check(ponko_ctx_set_orbit_camera_rig(c.raw(), this)); }
@@ -12440,6 +12647,9 @@ struct first_person_camera : PonkoFirstPersonCamera {
     void update(ctx& c, vec3 eye, float dt) { detail::check(ponko_first_person_camera_update(this, c.raw(), eye, dt)); }
     /// Level forward, for walking.
     vec3 flat_forward() const { vec3 v{}; detail::check(ponko_first_person_camera_flat_forward(this, &v)); return v; }
+    /// Where a stick or the keys (`action_axis2` of a move2d action, y down) want to walk, along the ground,
+    /// relative to the view. At most 1 long: multiply by the speed.
+    vec3 walk_direction(vec2 axis) const { return ponko_walk_direction(yaw, axis); }
     /// Level right, for strafing.
     vec3 flat_right() const { vec3 v{}; detail::check(ponko_first_person_camera_flat_right(this, &v)); return v; }
     /// Keeps a copy of this rig in the world for the engine to update every frame toward the entity
@@ -12475,6 +12685,9 @@ struct third_person_camera : PonkoThirdPersonCamera {
     }
     /// Level forward (the way the camera faces), for moving the character.
     vec3 flat_forward() const { vec3 v{}; detail::check(ponko_third_person_camera_flat_forward(this, &v)); return v; }
+    /// Where a stick or the keys (`action_axis2` of a move2d action, y down) want to walk, along the ground,
+    /// relative to the view. At most 1 long: multiply by the speed.
+    vec3 walk_direction(vec2 axis) const { return ponko_walk_direction(yaw, axis); }
     /// Level right, for strafing.
     vec3 flat_right() const { vec3 v{}; detail::check(ponko_third_person_camera_flat_right(this, &v)); return v; }
     /// Keeps a copy of this rig in the world for the engine to update every frame toward the entity
@@ -12887,6 +13100,9 @@ public:
     }
     /// Joins the lockstep session hosted at `addr` ("192.168.1.20:7777").
     game& lockstep_join(const char* addr) { return check(ponko_game_lockstep_join(raw_, addr)); }
+    /// The lobby server that gives games a code to join with (Rust `Game::lobby`): "host:port", or a ws:// or
+    /// wss:// URL.
+    game& lobby(const char* addr) { return check(ponko_game_lobby(raw_, addr)); }
     /// Gives the game a message endpoint: the engine polls it every frame
     /// and declared replication (ctx::replication) runs over it. A hosting
     /// endpoint makes this game the server, a joining one a client.
@@ -13247,6 +13463,33 @@ inline std::optional<entity> gltf_node(ctx& c, entity root, const char* path) {
 inline std::string gltf_node_extras(ctx& c, entity e) {
     return detail::read_text([&](char* b, std::size_t n, std::size_t* len) { return ponko_gltf_node_extras(ponko_ctx_world(c.raw()), e, b, n, len); });
 }
+/// How gltf_play plays a clip: over and over; once, staying at its end; or
+/// once back to its start from where it is.
+enum class gltf_how : std::uint32_t {
+    loop = PONKO_GLTF_PLAY_LOOP,
+    once = PONKO_GLTF_PLAY_ONCE,
+    once_backwards = PONKO_GLTF_PLAY_ONCE_BACKWARDS,
+};
+/// Plays the file's clip `clip` on node `e` and everything below it that the
+/// clip has keys for (on the scene's root: on every node). Asking again for
+/// what it does already changes nothing. False if no such clip moves it.
+inline bool gltf_play(ctx& c, entity e, const char* clip, gltf_how how = gltf_how::loop, float speed = 1) {
+    const PonkoStatus s = ponko_gltf_play(ponko_ctx_world(c.raw()), e, clip, std::uint32_t(how), speed);
+    if (s == PONKO_NOT_FOUND) return false;
+    detail::check(s);
+    return true;
+}
+/// Stops what plays on node `e`, where it is; false if no clip moves it.
+inline bool gltf_stop(ctx& c, entity e) { return gltf_play(c, e, nullptr); }
+/// What plays on node `e`: its time, length and speed, and whether it runs or
+/// has finished. Empty if no clip moves it.
+inline std::optional<PonkoGltfClip> gltf_clip(ctx& c, entity e) {
+    PonkoGltfClip clip{};
+    const PonkoStatus s = ponko_gltf_clip(ponko_ctx_world(c.raw()), e, &clip);
+    if (s == PONKO_NOT_FOUND) return std::nullopt;
+    detail::check(s);
+    return clip;
+}
 /// The name of the spawn point `e` (a node with ponko:spawn); throws if it is not one.
 inline std::string spawn_point_name(ctx& c, entity e) {
     return detail::read_text([&](char* b, std::size_t n, std::size_t* len) { return ponko_spawn_point_name(ponko_ctx_world(c.raw()), e, b, n, len); });
@@ -13287,6 +13530,8 @@ struct level_options {
     /// More solid things by name: layers, LDtk IntGrid values, tile classes or
     /// tags (layers named "collision" or "collisions" are solid anyway).
     std::vector<std::string> solid;
+    /// Ledges by name, as `solid`: things jump up through them and stand on them.
+    std::vector<std::string> one_way;
     /// For an LDtk project: the level (identifier or iid); empty for the first.
     std::string level;
     /// Spawn no colliders.
@@ -13305,10 +13550,12 @@ using level_object = PonkoLevelObject;
 /// colliders with 2D physics. Returns the level's root entity. With hot
 /// reload on, editing the files spawns it again in place.
 inline entity spawn_level(ctx& c, const char* path, vec2 at, const level_options& options = {}) {
-    std::vector<const char*> classes, paths, solid;
+    std::vector<const char*> classes, paths, solid, one_way;
     for (const auto& p : options.prefabs) { classes.push_back(p.first.c_str()); paths.push_back(p.second.c_str()); }
     for (const auto& s : options.solid) solid.push_back(s.c_str());
+    for (const auto& s : options.one_way) one_way.push_back(s.c_str());
     PonkoLevelOptions o{classes.data(), paths.data(), classes.size(), solid.data(), solid.size(),
+                        one_way.data(), one_way.size(),
                         options.level.empty() ? nullptr : options.level.c_str(), options.no_colliders, options.z};
     entity root = 0;
     detail::check(options.without_saved_objects
@@ -13321,18 +13568,20 @@ inline entity spawn_level(ctx& c, const char* path, vec2 at, const level_options
 inline entity spawn_ldtk_level(ctx& c, const char* path, vec2 world_origin,
                                const level_options& options = {},
                                const std::vector<std::pair<std::string, std::string>>& reflection = {}) {
-    std::vector<const char*> prefab_classes, prefab_paths, solid, classes, components;
+    std::vector<const char*> prefab_classes, prefab_paths, solid, one_way, classes, components;
     for (const auto& p : options.prefabs) {
         prefab_classes.push_back(p.first.c_str());
         prefab_paths.push_back(p.second.c_str());
     }
     for (const auto& s : options.solid) solid.push_back(s.c_str());
+    for (const auto& s : options.one_way) one_way.push_back(s.c_str());
     for (const auto& m : reflection) {
         classes.push_back(m.first.c_str());
         components.push_back(m.second.c_str());
     }
     const PonkoLevelOptions level{prefab_classes.data(), prefab_paths.data(), prefab_classes.size(),
-                                  solid.data(), solid.size(), options.level.empty() ? nullptr : options.level.c_str(),
+                                  solid.data(), solid.size(), one_way.data(), one_way.size(),
+                                  options.level.empty() ? nullptr : options.level.c_str(),
                                   options.no_colliders, options.z};
     const PonkoLdtkOptions ldtk{&level, true, options.without_saved_objects,
                                classes.data(), components.data(), classes.size()};
@@ -13478,6 +13727,13 @@ inline std::vector<rect> tilemap_solid_rects(ctx& c, entity map, const std::vect
 inline std::size_t tilemap_spawn_colliders(ctx& c, entity map, const std::vector<std::uint16_t>& solid) {
     std::size_t n = 0;
     detail::check(ponko_tilemap_spawn_colliders(ponko_ctx_world(c.raw()), map, solid.data(), solid.size(), &n));
+    return n;
+}
+/// The same for tiles to jump up through and stand on: one body for each run
+/// of the `ledges` in a row.
+inline std::size_t tilemap_spawn_one_way_colliders(ctx& c, entity map, const std::vector<std::uint16_t>& ledges) {
+    std::size_t n = 0;
+    detail::check(ponko_tilemap_spawn_one_way_colliders(ponko_ctx_world(c.raw()), map, ledges.data(), ledges.size(), &n));
     return n;
 }
 /// The AI kit (Rust `ponko::ai`): behaviour trees compiled from JSON, and
