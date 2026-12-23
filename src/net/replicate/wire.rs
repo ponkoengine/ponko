@@ -15,9 +15,9 @@
 //!   the client acknowledged, which the record names by its distance in
 //!   packets). A changed field is sent as a short difference when it moved
 //!   a little, in full otherwise.
-//! - `CLIENT`, client to server: level (4 bits), the newest state packet received and a
-//!   64-bit mask of the ones before it, then the inputs the server hasn't
-//!   applied yet.
+//! - `CLIENT`, client to server: level (4 bits), the newest state packet received and
+//!   which of the ones before it arrived (a mask of 64 to 1024 bits, as many
+//!   as came lately), then the inputs the server hasn't applied yet.
 
 use super::bits::{BitReader, BitWriter, mask32};
 use super::kinds::Kind;
@@ -46,11 +46,14 @@ pub(crate) const KIND_BITS: u32 = 8;
 
 /// Records of one entity a client keeps to decode deltas against; the
 /// server only names a baseline among the newest this many it sent.
-pub(crate) const HISTORY: usize = 16;
+pub(crate) const HISTORY: usize = 32;
 /// Largest state packet: one datagram with the transport's headers.
 pub(crate) const MAX_PACKET: usize = 1100;
-/// State packets a client acknowledges at once (and the server remembers).
-pub(crate) const ACK_WINDOW: usize = 64;
+/// State packets a client acknowledges at once, besides the newest, in words
+/// of 64: it sends as many words as the last packets need.
+pub(crate) const ACK_WORDS: usize = 16;
+/// Width of the number of words, less one.
+pub(crate) const ACK_WORDS_BITS: u32 = 4;
 /// Inputs a client repeats in every packet until the server applied them.
 pub(crate) const INPUT_REDUNDANCY: usize = 16;
 /// Kinds one replication can declare (an entity's kinds are a bit mask).

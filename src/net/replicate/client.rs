@@ -3,12 +3,14 @@
 //! records deltas refer to, answering with acknowledgements and inputs,
 //! and showing interpolated kinds a little in the past.
 
+use std::collections::BTreeMap;
+
 use ponko_ecs::{Entity, World};
 
 use super::bits::{BitReader, BitWriter};
 use super::inputs::InputStream;
 use super::kinds::Kind;
-use super::wire::{self, HISTORY, MAX_IDS, Meta, View};
+use super::wire::{self, ACK_WORDS, HISTORY, MAX_IDS, Meta, View};
 use super::{ClientStats, NetId, Replica};
 use crate::net::{
     NetMessages, PeerId,
@@ -17,6 +19,12 @@ use crate::net::{
 
 /// The most destroys one packet may carry (the server sends at most 64).
 const MAX_DESTROYS: u64 = 1024;
+
+/// In how many packets a client acknowledges a state packet.
+const ACK_REPEATS: usize = 8;
+
+/// Despawns of ids unknown here that are remembered at most.
+const MAX_UNBORN: usize = 4096;
 
 /// Packet 0, [widened](Client::widen).
 const FIRST: u64 = 1 << 32;
@@ -47,6 +55,22 @@ impl Slot {
             epoch: self.meta.epoch,
             mine: self.mine,
         }
+    }
+}
+
+/// Moves a mask of the packets before the newest one on to a packet `ahead`
+/// (at least 1) newer, which came after the one it was about.
+fn move_mask(mask: &mut [u64; ACK_WORDS], ahead: u64) {
+    let (words, bits) = ((ahead / 64) as usize, ahead % 64);
+    for i in (0..ACK_WORDS).rev() {
+        let from = |back: usize| i.checked_sub(words + back).map_or(0, |at| mask[at]);
+        let carried = if bits == 0 { 0 } else { from(1) >> (64 - bits) };
+        mask[i] = (from(0) << bits) | carried;
+    }
+    // The one that was the newest.
+    let was = ahead as usize - 1;
+    if let Some(word) = mask.get_mut(was / 64) {
+        *word |= 1u64 << (was % 64);
     }
 }
 
@@ -104,10 +128,14 @@ pub(crate) struct Client {
     slots: Vec<Slot>,
     hist: Vec<[Hist; HISTORY]>,
     hist_words: Vec<u32>,
-    /// The newest state packet applied ([unwrapped](Self::unwrap)), and a
-    /// mask of the 64 before it.
+    /// The newest state packet applied ([widened](Self::widen)), and which
+    /// of the ones before it arrived, the lowest bit for the one right before.
     latest: Option<u64>,
-    mask: u64,
+    mask: [u64; ACK_WORDS],
+    /// The oldest packet that arrived since each of this client's last
+    /// packets, the newest first: acknowledgements get lost too, so each
+    /// goes in several.
+    unconfirmed: [Option<u64>; ACK_REPEATS],
     /// The low bits of the number of the level these things are in.
     level: u32,
     /// The newest input the server said it applied.
@@ -126,6 +154,9 @@ pub(crate) struct Client {
     base_words: Vec<u32>,
     destroys: Vec<u32>,
     mine: Vec<Entity>,
+    /// Ids despawned before anything else came about them, by the packet
+    /// that said so.
+    unborn: BTreeMap<u32, u64>,
     /// Ids whose entity is a prefab the engine has yet to spawn.
     awaiting: Vec<u32>,
     writer: BitWriter,
@@ -421,6 +452,18 @@ impl Client {
         };
     }
 
+    /// Net id `id`, unknown here, was despawned in packet `seq`: an older
+    /// packet that spawns it must not.
+    fn never_spawn(&mut self, id: u32, seq: u64) {
+        let gone = self.unborn.entry(id).or_insert(seq);
+        *gone = seq.max(*gone);
+        if self.unborn.len() > MAX_UNBORN
+            && let Some(oldest) = self.unborn.iter().min_by_key(|(_, seq)| **seq).map(|(&id, _)| id)
+        {
+            self.unborn.remove(&oldest);
+        }
+    }
+
     /// Whether packet `seq` is newer than everything applied to row `id`.
     fn is_news(&self, id: usize, seq: u64) -> bool {
         self.slots[id].seq.is_none_or(|last| seq > last)
@@ -476,27 +519,22 @@ impl Client {
                 // Late (or repeated): acknowledged, applied only where it
                 // is newer than what this client has of an entity.
                 self.stats.packets_stale += 1;
-                let back = latest - seq;
-                if (1..=64).contains(&back) {
-                    self.mask |= 1u64 << (back - 1);
+                if let Some(bit) = (latest - seq).checked_sub(1).map(|b| b as usize)
+                    && let Some(word) = self.mask.get_mut(bit / 64)
+                {
+                    *word |= 1u64 << (bit % 64);
                 }
             }
             latest => {
                 self.clock.observe(remote_time, local_now);
-                self.mask = match latest {
-                    None => 0,
-                    Some(latest) => {
-                        let ahead = seq - latest;
-                        if ahead > 64 {
-                            0
-                        } else {
-                            (self.mask << (ahead - 1) << 1) | 1u64 << (ahead - 1)
-                        }
-                    }
-                };
+                if let Some(latest) = latest {
+                    move_mask(&mut self.mask, seq - latest);
+                }
                 self.latest = Some(seq);
             }
         }
+        let oldest = self.unconfirmed[0].get_or_insert(seq);
+        *oldest = seq.min(*oldest);
         self.server_tick = self.server_tick.max(tick);
         let mut inputs = inputs;
         if let Some(applied) = applied
@@ -516,6 +554,8 @@ impl Client {
 
         for k in 0..self.destroys.len() {
             let Some(id) = self.row(self.destroys[k]) else {
+                // It overtook the spawn, which then comes too late.
+                self.never_spawn(self.destroys[k], seq);
                 continue;
             };
             let slot = self.slots[id];
@@ -538,6 +578,9 @@ impl Client {
         let pending = std::mem::take(&mut self.pending);
         for p in &pending {
             let id = p.row;
+            if let Some(gone) = self.unborn.remove(&p.id) {
+                self.slots[id].seq = Some(gone);
+            }
             if !self.is_news(id, seq) {
                 continue;
             }
@@ -708,9 +751,18 @@ impl Client {
         w.write_bool(self.latest.is_some());
         if let Some(latest) = self.latest {
             w.write(u32::from(latest as u16), 16);
-            w.write(self.mask as u32, 32);
-            w.write((self.mask >> 32) as u32, 32);
+            let oldest = self.unconfirmed.iter().flatten().min().map_or(latest, |&o| o);
+            let words = (latest.saturating_sub(oldest) as usize)
+                .div_ceil(64)
+                .clamp(1, ACK_WORDS);
+            w.write(words as u32 - 1, wire::ACK_WORDS_BITS);
+            for word in &self.mask[..words] {
+                w.write(*word as u32, 32);
+                w.write((*word >> 32) as u32, 32);
+            }
         }
+        self.unconfirmed.rotate_right(1);
+        self.unconfirmed[0] = None;
         match inputs {
             Some(i) => {
                 self.mine.clear();
@@ -742,6 +794,24 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_mask_follows_the_newest_packet_across_its_words() {
+        let mut mask = [0; ACK_WORDS];
+        let mut received = vec![0u64];
+        for ahead in [1, 1, 3, 60, 64, 65, 1, 130, 500] {
+            move_mask(&mut mask, ahead);
+            let latest = received.last().unwrap() + ahead;
+            for back in 1..=(ACK_WORDS as u64 * 64) {
+                let bit = mask[(back - 1) as usize / 64] >> ((back - 1) % 64) & 1 == 1;
+                let came = latest.checked_sub(back).is_some_and(|p| received.contains(&p));
+                assert_eq!(bit, came, "{back} before {latest}");
+            }
+            received.push(latest);
+        }
+        move_mask(&mut mask, 5000);
+        assert_eq!(mask, [0; ACK_WORDS]);
+    }
 
     #[test]
     fn an_id_takes_memory_for_itself_only_however_high_it_is() {

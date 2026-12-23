@@ -623,6 +623,64 @@ fn interest_sends_nearby_entities_and_despawns_ones_that_leave() {
     assert_converged(&mut s, |_, w, e| seen(w, e, 0.0));
 }
 
+/// More packets than an acknowledgement's first word covers go out within one
+/// round trip: they are acknowledged all the same.
+#[test]
+fn a_big_budget_over_a_long_round_trip_still_sends_deltas() {
+    for budget in [256_000, 1_000_000] {
+        let mut s = Session::scripted(1, || declarations().budget(budget), |n| n.delay = 6);
+        for i in 0..1000 {
+            let at = vec2(i as f32, 0.0);
+            s.sides[0].world.spawn((Pos { at }, Replicated::new()));
+        }
+        s.join(200);
+        let walk = |i: usize, side: &mut Side| {
+            if i == 0 {
+                side.world.query::<&mut Pos>().for_each(|p| p.at.y += 0.25);
+            }
+        };
+        s.run(120, walk);
+        let peer = s.me(1);
+        let before = s.sides[0].rep.peer_stats(peer).unwrap();
+        s.run(180, walk);
+        let after = s.sides[0].rep.peer_stats(peer).unwrap();
+        let sent = after.packets_sent - before.packets_sent;
+        let acked = after.packets_acked - before.packets_acked;
+        assert!(acked * 100 >= sent * 95, "{budget}: {acked} of {sent}");
+        let deltas = after.deltas_sent - before.deltas_sent;
+        let full = after.creates_sent + after.fulls_sent - before.creates_sent - before.fulls_sent;
+        assert!(deltas > 10_000 && full == 0, "{budget}: {deltas} deltas, {full} full");
+        assert_eq!(after.acks_too_late, 0);
+    }
+}
+
+#[test]
+fn a_despawn_that_overtakes_the_spawn_leaves_no_ghost() {
+    let mut overtaken = 0;
+    // Ticks alive, and the most a packet comes late.
+    for (life, jitter) in [(4, 5), (4, 7), (8, 12), (15, 18)] {
+        for seed in 0..20 {
+            let mut s = Session::scripted(1, declarations, |n| {
+                n.delay = 3;
+                n.jitter = jitter;
+                n.submitted = seed * 1000;
+            });
+            s.join(200);
+            let spawned: Vec<Entity> = (0..20)
+                .map(|_| s.sides[0].world.spawn((Hp(1), Replicated::new())))
+                .collect();
+            s.run(life, |_, _| {});
+            for e in spawned {
+                s.sides[0].world.despawn(e);
+            }
+            s.run(120, |_, _| {});
+            assert_converged(&mut s, |_, _, _| true);
+            overtaken += u64::from(s.sides[1].rep.client_stats().spawned < 20);
+        }
+    }
+    assert!(overtaken > 0, "no despawn overtook its spawn");
+}
+
 #[test]
 fn owned_entities_predict_exactly_under_loss_and_jitter() {
     let mut s = Session::scripted(2, declarations, |n| {

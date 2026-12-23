@@ -420,8 +420,12 @@ pub struct PeerStats {
     pub bytes_sent: u64,
     /// State packets the client acknowledged.
     pub packets_acked: u64,
-    /// State packets never acknowledged within the window of 64.
+    /// State packets nobody acknowledged within two seconds (longer on a
+    /// link with longer round trips).
     pub packets_lost: u64,
+    /// Acknowledgements that came for a packet already counted as lost.
+    /// More than a few: the link is much slower than it was.
+    pub acks_too_late: u64,
     /// Entity records sent (creates, full states and deltas). A change goes
     /// once; it goes again if it changed again meanwhile, at once if the
     /// client acknowledged later packets but not its one, or if the client
@@ -814,7 +818,8 @@ impl Inner {
         // 4: records say which prefab an entity is.
         // 5: packets say which level they are about.
         // 6: resources and states.
-        h.str("ponko-replication-6");
+        // 7: acknowledgements of up to 1024 packets.
+        h.str("ponko-replication-7");
         for (name, _) in &self.states {
             h.str("state");
             h.str(name);
