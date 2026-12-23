@@ -486,7 +486,8 @@ impl Ui {
             UiWidget::TextInput | UiWidget::NumberField | UiWidget::Dropdown | UiWidget::KeyBinding
         ) {
             // Their text is their value: name them with an accessible name.
-            ""
+            // A text field without one has the words it shows while empty.
+            self.placeholder(id)
         } else if let Some(rich) = n.rich() {
             // Without its markup; images as their alternative text.
             &rich.plain
@@ -740,6 +741,8 @@ impl Ui {
                 UiAccessAction::SetText(_, text) => {
                     if widget == UiWidget::TextInput {
                         let n = self.node_mut(id).unwrap();
+                        let most = n.extra.as_deref().and_then(|e| e.max_length);
+                        let text: String = text.chars().take(most.unwrap_or(usize::MAX)).collect();
                         let changed = n.text != text;
                         n.text = text;
                         n.caret = n.text.len();

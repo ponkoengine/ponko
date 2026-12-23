@@ -1141,9 +1141,21 @@ impl ActionMap {
             s.button.paused();
         }
     }
+    /// The UI used a press or release of the buttons `used` names.
+    pub(crate) fn taken(&mut self, used: impl Fn(&ButtonBinding) -> bool) {
+        for (action, &slot) in self.bindings.values().zip(&self.order) {
+            if let Action::Button(bindings) = action
+                && bindings.iter().any(&used)
+            {
+                self.states[slot as usize].button.taken();
+            }
+        }
+    }
     #[inline]
-    pub(crate) fn down(&self, action: impl ActionRef) -> bool {
-        action.slot(self).is_some_and(|i| self.states[i].button.down())
+    pub(crate) fn down(&self, action: impl ActionRef, reader: Reader) -> bool {
+        action
+            .slot(self)
+            .is_some_and(|i| self.states[i].button.down_for(reader))
     }
     #[inline]
     pub(crate) fn pressed(&self, action: impl ActionRef, reader: Reader) -> bool {
@@ -1189,20 +1201,25 @@ impl ActionMap {
             let s = &mut self.states[slot as usize];
             match action {
                 Action::Button(bindings) => {
-                    let down = bindings.iter().any(|b| match *b {
-                        ButtonBinding::Key(k) => keys.down[k as usize],
-                        ButtonBinding::Mouse(b) => mouse.down[b as usize],
-                        ButtonBinding::Gamepad { pad, button } => pads(pad).any(|s| s.buttons.down[button as usize]),
-                        ButtonBinding::Gesture(g) => touch.down(g),
-                        ButtonBinding::Joystick { device, button } => matching(device)
-                            .any(|(state, _)| state.buttons.get(button).is_some_and(|button| button.down())),
-                        ButtonBinding::JoystickHat { device, hat, direction } => matching(device)
-                            .any(|(state, _)| state.hats.get(hat).is_some_and(|&value| direction.matches(value))),
-                    }) || touch.zones_for(slot).any(|z| z.held());
+                    let held = |reader| {
+                        bindings.iter().any(|b| match *b {
+                            ButtonBinding::Key(k) => keys.down_for(k as usize, reader),
+                            ButtonBinding::Mouse(b) => mouse.down_for(b as usize, reader),
+                            ButtonBinding::Gamepad { pad, button } => {
+                                pads(pad).any(|s| s.buttons.down_for(button as usize, reader))
+                            }
+                            ButtonBinding::Gesture(g) => touch.down(g, reader),
+                            ButtonBinding::Joystick { device, button } => matching(device)
+                                .any(|(state, _)| state.buttons.get(button).is_some_and(|button| button.down())),
+                            ButtonBinding::JoystickHat { device, hat, direction } => matching(device)
+                                .any(|(state, _)| state.hats.get(hat).is_some_and(|&value| direction.matches(value))),
+                        }) || touch.zones_for(slot).any(|z| z.held())
+                    };
+                    let down = held(Reader::Frame);
                     if new_players && down {
                         s.button.hold();
                     } else {
-                        s.button.set(down);
+                        s.button.set_both(down, down && held(Reader::Tick));
                     }
                 }
                 Action::Axis(bindings) => {

@@ -88,6 +88,7 @@ impl Ctx {
         self.ui.safe_area = Some(self.window.safe_area());
         self.ui.touch_screen = self.input.touch_device();
         self.ui.frame_with_text(self.window_size(), &input, &mut self.gfx.text);
+        self.input.take_used(self.ui.used());
         if self.console.enabled() {
             let mut submitted = false;
             self.ui.events.rewrite(|event| {
@@ -434,7 +435,7 @@ impl Ctx {
             // Its text and parts are clipped to it inside its clip: what
             // fits in it needs only the clip, and then batches with the
             // nodes around it.
-            if let Some(n) = ui.node(id) {
+            if let Some(n) = ui.node(id).filter(|n| n.turn == 0.0) {
                 let inner = intersect(n.motion.shown_clip, n.motion.xf.map_rect(n.rect));
                 self.gfx
                     .ui_list
@@ -492,7 +493,7 @@ impl Ctx {
             (n.paint.border_width, n.paint.border)
         };
         let width = width * scale;
-        let radius = ui.corner_radius(id);
+        let radius = ui.corners(id);
         if width > 0.0 && fill.a >= 0.999 {
             self.gfx.ui_fill_rounded(n.rect, line, z, radius);
         } else if width > 0.0 {
@@ -500,7 +501,8 @@ impl Ctx {
             self.gfx.ui_ring(n.rect, line, z, radius, width);
         }
         let rect = n.rect.expand(-width);
-        self.gfx.ui_fill_rounded(rect, fill, z + 0.1, (radius - width).max(0.0));
+        self.gfx
+            .ui_fill_rounded(rect, fill, z + 0.1, radius.map(|r| (r - width).max(0.0)));
         if let Some(texture) = n.paint.texture {
             let mut tint = n.paint.color;
             if n.texture_state_tint {
@@ -508,9 +510,12 @@ impl Ctx {
             }
             self.retained_image(texture, rect, n.paint.slice * scale, n.paint.slice, tint, z + 0.2);
         }
-        self.gfx
-            .ui_list
-            .set_clip(Some(intersect(n.motion.shown_clip, xf.map_rect(n.rect))));
+        // Turned, it reaches past its own box.
+        if n.turn == 0.0 {
+            self.gfx
+                .ui_list
+                .set_clip(Some(intersect(n.motion.shown_clip, xf.map_rect(n.rect))));
+        }
         // Every node in the tree has a Taffy node.
         let Ok(layout) = ui.tree.layout(n.layout) else { return };
         // A control keeps what it draws at least three quarters of the theme's
@@ -542,7 +547,14 @@ impl Ctx {
         let is_input = n.widget == crate::ui::UiWidget::TextInput;
         let mut shown = std::mem::take(&mut self.ui_state.shown_scratch);
         let at = is_input.then(|| n.shown_text(&mut shown));
-        let text: &str = if is_input {
+        let placeholder = n.shown_placeholder();
+        let ink = match placeholder {
+            Some(_) => ink.with_alpha(ink.a * PLACEHOLDER_INK),
+            None => ink,
+        };
+        let text: &str = if let Some(words) = placeholder {
+            words
+        } else if is_input {
             &shown
         } else if ui.is_capturing(id) {
             // A key-binding field listening for a key.
@@ -639,7 +651,7 @@ impl Ctx {
             let mut origin = glyphs.origin(text_rect, centred, center_label);
             origin.x -= n.text_scroll * scale;
             if let Some(at) = at.filter(|_| focused) {
-                self.draw_text_field_marks(n, text, at, origin, (scale, z));
+                self.draw_text_field_marks(n, &shown, at, origin, (scale, z));
             }
             self.push_plain(glyphs, origin, width, params, n.paint.align);
         }
@@ -655,6 +667,9 @@ impl Ctx {
         self.ui_state.glyphs = fresh;
         self.ui_state.shown_scratch = shown;
         self.draw_scroll_thumb(n, scale, z);
+        if n.turn != 0.0 {
+            self.gfx.ui_list.turn_from(sprites, n.rect.center().into(), n.turn);
+        }
         if !xf.is_identity() {
             self.gfx
                 .ui_list
@@ -1085,6 +1100,9 @@ pub(super) struct DrawKey {
     /// What a chart or a column header draws besides its text and paint
     /// ([`crate::ui::Ui::drawn_content`]).
     content: u64,
+    turn: f32,
+    /// It shows its placeholder, not its text.
+    placeholder: bool,
 }
 
 impl DrawKey {
@@ -1118,14 +1136,22 @@ impl DrawKey {
             preedit_cursor: n.preedit_cursor,
             rich: n.rich.as_deref().map(|r| r.parsed),
             content: ui.drawn_content(n),
+            turn: n.turn,
+            placeholder: n.shown_placeholder().is_some(),
         }
     }
 }
 
+/// How much of its text's color a text field's placeholder has.
+const PLACEHOLDER_INK: f32 = 0.55;
+
 /// The text node `n` shows now, into `out`: a text field's with its IME
 /// composition, a listening key-binding field's prompt, or its own.
 fn shown_text(ui: &crate::ui::Ui, n: &Node, out: &mut String) {
-    if n.widget == UiWidget::TextInput {
+    if let Some(words) = n.shown_placeholder() {
+        out.clear();
+        out.push_str(words);
+    } else if n.widget == UiWidget::TextInput {
         n.shown_text(out);
     } else {
         out.clear();

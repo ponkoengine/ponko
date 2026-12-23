@@ -6,7 +6,8 @@ use eframe::egui::{
 };
 use serde_json::{Value, json};
 
-use super::{Field, FieldDef, field_text, pick};
+use super::{DIFFER, Field, FieldDef, field_text, pick};
+use crate::many::How;
 use crate::theme::{self, size, space, theme};
 use crate::widgets;
 
@@ -19,7 +20,7 @@ inventory::submit! {
     }
 }
 
-fn is_layers(field: &Field) -> bool {
+pub fn is_layers(field: &Field) -> bool {
     let name = field.name();
     field.schema["x-ponko-layers"] == true
         || matches!(name, "memberships" | "filter" | "layers")
@@ -56,20 +57,23 @@ fn text(bits: u64) -> String {
     }
 }
 
-fn show(ui: &mut Ui, _: &mut Field, value: &mut Value) -> bool {
+fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     let t = theme(ui);
     let before = value.as_u64().unwrap_or(0);
     let mut bits = before;
+    let mixed = field.mixed();
+    let shown = |bits: u64| if mixed { DIFFER.to_string() } else { text(bits) };
     let width = ui.available_width();
     let (rect, response) = super::field_button(ui, width, false);
-    let info = egui::WidgetInfo::labeled(egui::Role::ComboBox, ui.is_enabled(), text(bits));
+    let info = egui::WidgetInfo::labeled(egui::Role::ComboBox, ui.is_enabled(), shown(bits));
     response.widget_info(|| info.clone());
     let inside = Rect::from_min_max(
         pos2(rect.left() + 8.0, rect.top()),
         pos2(rect.right() - 20.0, rect.bottom()),
     );
-    field_text(ui, inside, &text(bits), t.text);
+    field_text(ui, inside, &shown(bits), t.text);
     pick::caret(ui, rect);
+    let mut whole = false;
     Popup::menu(&response)
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
         .width(244.0)
@@ -78,6 +82,7 @@ fn show(ui: &mut Ui, _: &mut Field, value: &mut Value) -> bool {
             ui.horizontal(|ui| {
                 for (name, to) in [("All", ALL), ("None", 0), ("The Others", !bits & ALL)] {
                     if widgets::small_button(ui, name).clicked() {
+                        whole = true;
                         bits = to;
                     }
                 }
@@ -114,6 +119,13 @@ fn show(ui: &mut Ui, _: &mut Field, value: &mut Value) -> bool {
         });
     if bits != before {
         *value = json!(bits);
+        if mixed && !whole {
+            // The others keep the layers that weren't touched.
+            field.each(How::Bits {
+                on: bits & !before,
+                off: before & !bits,
+            });
+        }
     }
     bits != before
 }

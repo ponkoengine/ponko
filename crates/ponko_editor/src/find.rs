@@ -129,7 +129,7 @@ fn contains(text: &str, word: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::document::Entity;
+    use crate::document::{Entity, Given};
     use serde_json::json;
 
     #[test]
@@ -166,9 +166,12 @@ mod tests {
         level.doc.edit("Link", |tx| {
             tx.update(ids[0], |e| drop(e.extra.insert("prefab".into(), link)))
         });
-        level
-            .doc
-            .give("prefabs/lamp.json", json!({ "SpotLight2D": {} }).as_object().cloned());
+        let root = json!({ "SpotLight2D": {} }).as_object().cloned().unwrap();
+        let given = Given {
+            root,
+            ..Given::default()
+        };
+        level.doc.give("prefabs/lamp.json", Some(given));
         let lamp = |text: &str| Search::new(text).fits(&level, ids[0]);
         assert!(lamp("is:prefab") && lamp("uses:lamp.json") && lamp("has:spot") && !lamp("has:point"));
     }
