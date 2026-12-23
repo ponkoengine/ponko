@@ -324,8 +324,9 @@ the thing it clicks instead of moving the camera under a fixed pointer.
 
 Nothing is heard either, but `ctx.audio.started()` lists the sounds
 started in the tick that is running (or, in a frame system, the frame so
-far): each with its handle, sound, bus, volume, speed and looping. Every
-headless sound gets a handle of its own. `ctx.quit_requested()` says
+far): each with its handle, sound, bus, volume, speed and looping. Each
+plays for its length in silence, so `ctx.audio.is_playing` and the event
+[`SoundEnded`](audio.md#when-a-sound-ends) work too. `ctx.quit_requested()` says
 whether a system called `ctx.quit()`; the run ends before the next tick. A
 system added after the game's own records both, so a test asserts what was
 played and that the game asked to quit:

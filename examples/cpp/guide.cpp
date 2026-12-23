@@ -3441,6 +3441,20 @@ static void loops_and_crossfades(ponko::ctx& ctx, ponko::sound theme, ponko::sou
 }
 // ANCHOR_END: audio_loops
 
+// ANCHOR: audio_dialogue
+struct dialogue {
+    std::vector<ponko::sound> lines; // still to say
+    ponko::playing speaking{};
+};
+static void next_line(ponko::ctx& ctx, dialogue& talk) {
+    for (const auto& over : ctx.sounds_ended())
+        if (over.playing.id == talk.speaking.id && !talk.lines.empty()) {
+            talk.speaking = ctx.play_sound(talk.lines.front());
+            talk.lines.erase(talk.lines.begin());
+        }
+}
+// ANCHOR_END: audio_dialogue
+
 // ANCHOR: audio_music
 static void adaptive_music(ponko::ctx& ctx, ponko::sound pads, ponko::sound drums, ponko::sound sting) {
     ctx.play_music({{pads, 1.0f}, {drums, 0.0f}}, 120, 4); // the drums wait silent, in sync
@@ -5736,6 +5750,19 @@ int main() {
         if (ctx.audio_output_device() != "offline") std::abort();
         ctx.stop_music(0.5f, PONKO_QUANTIZE_BAR);
     });
+    {
+        dialogue talk;
+        ponko::game("dialogue guide", 1, 1)
+            .sim_system([&](ponko::ctx& ctx) { next_line(ctx, talk); })
+            .run_headless(60, [&](ponko::ctx& ctx) {
+                const std::vector<float> quiet(200);
+                for (int i = 0; i < 3; i++) talk.lines.push_back(ctx.create_sound(1000, quiet.data(), quiet.size()));
+                next_line(ctx, talk); // nothing ended yet
+                talk.speaking = ctx.play_sound(talk.lines.back());
+                if (!ctx.sound_is_playing(talk.speaking)) std::abort();
+            });
+        if (!talk.lines.empty()) std::abort(); // all of them were said
+    }
     {
         ponko::game game("pause guide", 1, 1);
         pause_menu_sound(game);
