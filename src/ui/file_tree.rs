@@ -442,6 +442,10 @@ impl Ui {
     /// of several the one opened last. For the systems that drive a screen
     /// that others open, such as
     /// [`Game::state_screen_file`](crate::Game::state_screen_file).
+    ///
+    /// A screen that was just closed is still given for half a second, so that
+    /// its last [action](Self::action) can be asked for;
+    /// [`is_shown`](Self::is_shown) tells whether it is up.
     /// ```no_run
     /// # use ponko::prelude::*;
     /// # fn system(ctx: &mut Ctx) {
@@ -1235,7 +1239,7 @@ impl Ui {
                 },
             };
         }
-        if let Some([x, y]) = node.layout.get("offset").map(|v| pair(v)) {
+        if let Some([x, y]) = node.layout.get("offset").map(pair) {
             l = l.offset(x, y);
         }
         for (key, across) in [("width", true), ("height", false)] {

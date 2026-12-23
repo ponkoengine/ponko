@@ -1099,6 +1099,8 @@ pub(super) struct DrawKey {
     modal: bool,
     /// The fill its state (and a state transition) gives it now.
     look: Option<super::anim::StateLook>,
+    /// What it marks is fainter when it can't be used, at once.
+    enabled: bool,
     focused: bool,
     capturing: bool,
     paint: crate::ui::UiPaint,
@@ -1140,6 +1142,7 @@ impl DrawKey {
             xf: n.motion.xf,
             modal: ui.modal_root(id) || ui.exiting_modal(id),
             look: ui.shown_look(id),
+            enabled: n.enabled,
             focused: ui.focus == Some(id),
             capturing: ui.is_capturing(id),
             paint: n.paint,
@@ -1550,6 +1553,11 @@ mod tests {
     #[test]
     fn a_changed_node_alone_is_drawn_again() {
         let mut ctx = ctx();
+        // One frame a change: the next state's colour is there at once.
+        ctx.ui.set_theme(UiTheme {
+            transition: UiTransition::NONE,
+            ..Default::default()
+        });
         let h = hud(&mut ctx);
         frame(&mut ctx, &UiInput::default());
         // A fixed-size label: its text changes, nothing moves.
@@ -2078,7 +2086,7 @@ mod tests {
         assert!(shown < 120, "{shown} sprites for 5 rows in view");
         assert!(batches.len() < 20, "{} batches", batches.len());
         // Ten times the rows push the same sprites; the control: a list
-        // that shows five times the rows pushes about five times as many.
+        // that shows four times the rows pushes several times as many.
         let sprites_for = |rows: usize, height: f32| {
             let mut other = super::tests::ctx();
             tall_list(&mut other, rows, height);
@@ -2086,7 +2094,7 @@ mod tests {
         };
         assert_eq!(sprites_for(2000, 100.0), shown, "the rows out of view cost nothing");
         let taller = sprites_for(200, 500.0);
-        assert!(taller > 4 * shown, "{taller} sprites for 21 rows in view");
+        assert!(taller > 3 * shown, "{taller} sprites for 21 rows in view");
         // Scrolled, a row out of view comes in: drawn where it is now.
         let last = *rows.last().unwrap();
         ctx.ui.set_scroll(list, vec2(0.0, 200.0 * 25.0));

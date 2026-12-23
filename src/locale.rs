@@ -1754,7 +1754,13 @@ mod tests {
     fn placeholders_escapes_and_unknown_arguments() {
         let t = StringTable::new("en");
         let mut out = String::new();
-        fill("{{a}} {b} {c} }}", &[("b", Arg::from("B"))], &t, &mut out);
+        let b = Arg::from("B");
+        fill(
+            "{{a}} {b} {c} }}",
+            |name| (name == "b").then_some(&b),
+            t.numerals(),
+            &mut out,
+        );
         assert_eq!(out, "{a} B {c} }");
         let mut names = Vec::new();
         placeholders("{{x}} {a} {b:2}", &mut names);

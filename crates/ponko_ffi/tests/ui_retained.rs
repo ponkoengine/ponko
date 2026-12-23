@@ -1469,7 +1469,7 @@ unsafe fn a_menu_from_a_file_is_opened_filled_and_closed(ctx: Ctx) {
         );
         assert_eq!(text_of(ctx, purse), "Ana: 12, 2.5");
         assert_eq!(ponko_ctx_ui_close(ctx, UI, menu), PONKO_OK);
-        assert_eq!(ponko_ctx_ui_file_screen(ctx, UI, path.as_ptr(), &mut found), PONKO_OK);
+        assert_eq!(ponko_ctx_ui_top_screen(ctx, UI, &mut found), PONKO_OK);
         assert_eq!(found, PONKO_UI_NONE);
         let _ = std::fs::remove_file(&file);
     }

@@ -247,7 +247,11 @@ fn check(phone: &Phone, seen: &[Seen]) {
             assert!(menu.size().min_element() > 150.0, "{what}: the menu {menu:?}");
         }
         if matches!(s.screen, Screen::Playing | Screen::Paused) {
-            assert!(s.pause.is_some(), "{what}: the pause button has its place");
+            assert_eq!(
+                s.pause.is_some(),
+                s.screen == Screen::Playing,
+                "{what}: the pause button"
+            );
             assert!(s.text[0].text.starts_with("Round 1"), "{what}");
         }
     }

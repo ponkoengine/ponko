@@ -141,7 +141,8 @@ fn menus(ctx: &mut Ctx) {
         if ctx.ui.action(pause, "title") {
             ctx.set_state(Screen::Title);
         }
-    } else if *ctx.state::<Screen>() == Screen::Playing && ctx.input.action_pressed("pause") {
+    }
+    if *ctx.state::<Screen>() == Screen::Playing && ctx.input.action_pressed("pause") {
         ctx.push_state(Screen::Paused);
     }
 }
@@ -180,7 +181,7 @@ fn play(ctx: &mut Ctx) {
         return;
     }
     let (dt, steer) = (ctx.time.dt(), ctx.input.action_axis2("move").x);
-    let mut rng = ctx.random();
+    let mut rng = ctx.random().stream(0);
     let speed = 120.0 + 260.0 * ctx.world.resource::<Options>().speed;
     let round = ctx.world.resource_mut::<Round>();
     round.seconds += dt;

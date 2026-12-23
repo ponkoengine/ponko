@@ -1,6 +1,7 @@
 {
   "format": "ponko-ui",
   "version": 1,
+  "focus": "speed",
   "examples": { "speed": 0.4, "size": 1, "trails": true },
   "root": {
     "kind": "panel",

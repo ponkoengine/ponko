@@ -5668,7 +5668,7 @@ public:
     id add_file(id parent, const std::string& path) { id n = none; detail::check(ponko_ctx_ui_add_file(raw_, target_, parent, path.c_str(), &n)); return n; }
     /// Makes the nodes of a UI file without showing them, to push or show as a HUD. They stay until removed.
     id load(const std::string& path) { return add_file(none, path); }
-    /// The screen this file was last opened as, if one is open: for a system that drives a menu another one opened.
+    /// The screen this file was last opened as, if there is one: for a system that drives a menu another one opened. One just closed is still given for half a second, for its last action.
     std::optional<id> file_screen(const std::string& path) const { id n = none; detail::check(ponko_ctx_ui_file_screen(raw_, target_, path.c_str(), &n)); return maybe(n); }
     /// Closes a screen or takes away a HUD, wherever in the stack it is.
     void close(id screen) { detail::check(ponko_ctx_ui_close(raw_, target_, screen)); }

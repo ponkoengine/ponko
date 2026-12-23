@@ -1888,6 +1888,15 @@ impl Ui {
                 style.size.width == Dimension::percent(1.0) && style.size.height == Dimension::percent(1.0)
             })
     }
+    /// Whether node `n` is the root of a menu that lies over another one: the
+    /// theme's panel, a little see-through, is solid there, so that the words
+    /// of two menus don't mix.
+    pub(super) fn over_a_menu(&self, n: &Node) -> bool {
+        n.parent.is_none()
+            && !n.own_background
+            && n.paint.background.a > 0.8
+            && self.screens.iter().skip(1).any(|s| s.root == n.id)
+    }
     /// Pop a screen, restoring the previous focus. Nodes remain reusable.
     /// ```
     /// use ponko::prelude::*;

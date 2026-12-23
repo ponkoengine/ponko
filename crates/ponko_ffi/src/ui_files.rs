@@ -108,8 +108,9 @@ pub unsafe extern "C" fn ponko_ctx_ui_add_file(
 }
 
 /// Writes the screen that UI file `path` was last opened as to `out_screen`,
-/// or `PONKO_UI_NONE` when none is open (Rust `Ui::file_screen`): for a system
-/// that drives a menu another one opened.
+/// or `PONKO_UI_NONE` when there is none (Rust `Ui::file_screen`): for a system
+/// that drives a menu another one opened. One that was just closed is still
+/// given for half a second, for its last action.
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_file_screen(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, c"ui/pause.json".as_ptr(), &mut 0) } as u32, 1);
 /// ```
