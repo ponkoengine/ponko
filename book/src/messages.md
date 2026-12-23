@@ -82,8 +82,11 @@ gives peers time to respond after a stalled frame. The endpoint checks
 for incoming packets before testing for silence. A peer that stays silent
 across polls still times out.
 `disconnect(peer)` discards pending messages, sends three best-effort leave
-notifications and reports a local event. If those notifications are lost,
-the remote detects the timeout. Dropping an endpoint is detected by timeout.
+notifications and reports a local event. Dropping the endpoint does the same
+for every peer, so a game that quits and a server that stops are noticed at
+once, without a line of code. So is a browser player who closes the page:
+their connection closes with it. Only when the notifications are lost, or the
+machine or its network fails, do the others have to wait for the timeout.
 A full host refuses new connections with a disconnection event, and so
 does a host of another protocol version (the reason starts with "version
 mismatch"; hosts and clients from before message protocol 2 can't send

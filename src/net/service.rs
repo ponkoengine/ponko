@@ -243,9 +243,8 @@ impl Networking {
     /// [`play_offline`](Self::play_offline). A host that leaves ends the game
     /// for everyone. Call it in setup if the game starts in a menu.
     pub fn leave(&mut self) {
-        if let Some(mut messages) = self.messages.take() {
-            messages.close();
-        }
+        // Dropping the endpoint tells the others.
+        self.messages = None;
         if !matches!(self.lockstep.state(), LockstepState::Offline) {
             self.lockstep = Lockstep::default();
         }
