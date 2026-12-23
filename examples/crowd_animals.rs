@@ -524,7 +524,7 @@ fn live(ctx: &mut Ctx) {
 }
 // ANCHOR_END: animal_update
 
-pub fn game() -> ConfiguredGame {
+pub fn game() -> Game {
     Game::new("Ponko: crowd animals", 1280, 720)
         .sim_system(live)
         .setup(setup)

@@ -5187,7 +5187,7 @@ mod tests {
 
     #[test]
     fn out_of_range_settings_read_back_clamped_and_round_trip() {
-        ponko::prelude::Game::new("quality", 8, 8).run_headless(0, |ctx| {
+        ponko::prelude::Game::new("quality", 8, 8).run_headless_with(0, |ctx| {
             ctx.scene3d.post.render_scale = 9.0;
             ctx.scene3d.post.sharpen = f32::NAN;
             ctx.scene3d.lighting.shadow_distance = f32::INFINITY;
@@ -5213,7 +5213,7 @@ mod tests {
     #[test]
     #[allow(deprecated)] // the fixed-layout form ABI 3 removes
     fn setting_the_post_keeps_the_sample_count() {
-        ponko::prelude::Game::new("post", 8, 8).run_headless(0, |ctx| {
+        ponko::prelude::Game::new("post", 8, 8).run_headless_with(0, |ctx| {
             ctx.scene3d.post.msaa = 2;
             with_ctx(ctx, |c| {
                 // SAFETY: `c` is live for this closure; the output is a local.

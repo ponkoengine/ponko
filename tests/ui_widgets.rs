@@ -1088,7 +1088,7 @@ fn the_engines_input_opens_context_menus_and_binds_keys() {
                 ctx.ui.binding(jump).cloned(),
             ));
         })
-        .run_headless_scenario(scenario, |ctx| {
+        .run_headless_scenario_with(scenario, |ctx| {
             let root = ctx.ui.root().layout(UiLayout::fill()).id();
             ctx.ui
                 .button(root, "Potion")

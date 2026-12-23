@@ -71,7 +71,7 @@ fn play(net: Net) -> Vec<u64> {
                 ctx.quit();
             }
         })
-        .run_headless(u64::MAX, |ctx| {
+        .run_headless_with(u64::MAX, |ctx| {
             ctx.world.spawn((Total(0),));
         });
     let _ = world;

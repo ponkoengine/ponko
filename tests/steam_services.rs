@@ -154,7 +154,7 @@ fn a_game_pauses_while_the_overlay_is_open() {
             let paused = ctx.time.is_paused();
             ctx.world.resource_mut::<Vec<bool>>().push(paused);
         })
-        .run_headless(9, |ctx| ctx.world.insert_resource(Vec::<bool>::new()));
+        .run_headless_with(9, |ctx| ctx.world.insert_resource(Vec::<bool>::new()));
     let seen = world.resource::<Vec<bool>>();
     assert!(seen.iter().any(|p| *p), "paused while open: {seen:?}");
     assert!(!seen.last().unwrap(), "running again once closed: {seen:?}");

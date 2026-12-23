@@ -27,7 +27,7 @@ fn phases(log: &Log) -> Game {
 #[test]
 fn headless_frames_run_frame_late_and_draw_systems_once_per_tick_after_the_tick() {
     let log = Log::default();
-    phases(&log).headless_frames(true).run_headless(2, |_| {});
+    phases(&log).headless_frames(true).run_headless(2);
     let expected = [
         (0, "sim"),
         (1, "frame"),
@@ -44,7 +44,7 @@ fn headless_frames_run_frame_late_and_draw_systems_once_per_tick_after_the_tick(
 #[test]
 fn sim_only_headless_runs_still_skip_frame_systems() {
     let log = Log::default();
-    phases(&log).run_headless(3, |_| {});
+    phases(&log).run_headless(3);
     assert_eq!(log.borrow().as_slice(), &[(0, "sim"), (1, "sim"), (2, "sim")]);
 }
 
@@ -54,7 +54,7 @@ fn the_closure_setup_returns_runs_every_headless_frame() {
     let seen = frames.clone();
     Game::new("closure", 1, 1)
         .headless_frames(true)
-        .run_headless(4, move |_| move |_: &mut Ctx| *seen.borrow_mut() += 1);
+        .run_headless_with(4, move |_| move |_: &mut Ctx| *seen.borrow_mut() += 1);
     assert_eq!(*frames.borrow(), 4);
 }
 
@@ -69,7 +69,7 @@ fn headless_frames_lay_the_ui_out_in_the_virtual_window() {
             let root = ctx.ui.find("root").unwrap();
             *out.borrow_mut() = ctx.ui.rect(root);
         })
-        .run_headless(1, |ctx| {
+        .run_headless_with(1, |ctx| {
             let root = ctx.ui.root().layout(UiLayout::fill()).name("root").id();
             ctx.ui.push_modeless(root);
         });
@@ -155,7 +155,7 @@ fn scenarios_click_and_type_into_the_ui_by_name_and_check_the_tree() {
         // ...and gives it back when it closes.
         .expect(7, ScenarioCheck::ui("form.ok").focused(true))
         .duration(9);
-    let (_world, report) = form_game(&events).run_headless_scenario(scenario, form);
+    let (_world, report) = form_game(&events).run_headless_scenario_with(scenario, form);
     report.assert_passed();
     assert_eq!(report.inputs_applied, 4, "four UI steps");
     let seen: Vec<(u64, &str)> = events
@@ -195,7 +195,7 @@ fn key_steps_reach_the_ui_in_the_frame_of_their_tick() {
         .at(7, InputEvent::Key(Key::Tab, false))
         .expect(6, ScenarioCheck::ui("form.name").focused(true))
         .duration(8);
-    let (_world, report) = form_game(&events).run_headless_scenario(scenario, form);
+    let (_world, report) = form_game(&events).run_headless_scenario_with(scenario, form);
     report.assert_passed();
     let popped: Vec<u64> = (events.borrow().iter())
         .filter(|(_, e)| matches!(e, UiEvent::ScreenPopped(_)))
@@ -205,7 +205,7 @@ fn key_steps_reach_the_ui_in_the_frame_of_their_tick() {
 }
 
 fn failure(scenario: InputScenario) -> (usize, u64, String) {
-    let (_world, report) = form_game(&Events::default()).run_headless_scenario(scenario, form);
+    let (_world, report) = form_game(&Events::default()).run_headless_scenario_with(scenario, form);
     assert_eq!(report.status, ScenarioStatus::Failed);
     let f = report.failure.expect("a failure");
     (f.step, f.tick, f.message)
@@ -242,7 +242,7 @@ fn a_ui_check_that_does_not_hold_names_what_it_saw() {
     let scenario = InputScenario::new()
         .expect(1, ScenarioCheck::ui("form.name").text("Ada").focused(true))
         .duration(3);
-    let (_world, report) = form_game(&Events::default()).run_headless_scenario(scenario, form);
+    let (_world, report) = form_game(&Events::default()).run_headless_scenario_with(scenario, form);
     let f = report.failure.expect("a failure");
     assert_eq!((f.step, f.tick, f.check.as_str()), (0, 1, "ui form.name"));
     assert_eq!(f.expected, serde_json::json!({"text": "Ada", "focused": true}));
@@ -251,7 +251,7 @@ fn a_ui_check_that_does_not_hold_names_what_it_saw() {
     let scenario = InputScenario::new()
         .expect(1, ScenarioCheck::ui("form.gone").shown(true))
         .duration(3);
-    let (_world, report) = form_game(&Events::default()).run_headless_scenario(scenario, form);
+    let (_world, report) = form_game(&Events::default()).run_headless_scenario_with(scenario, form);
     assert!(
         report
             .failure
@@ -270,7 +270,7 @@ fn ui_steps_on_one_tick_take_one_frame_each() {
         .expect(2, ScenarioCheck::ui("form.name").text("a"))
         .expect(3, ScenarioCheck::ui("form.name").text("ab"))
         .duration(5);
-    let (_world, report) = form_game(&events).run_headless_scenario(scenario, form);
+    let (_world, report) = form_game(&events).run_headless_scenario_with(scenario, form);
     report.assert_passed();
 }
 
@@ -315,7 +315,7 @@ fn headless_frames_advance_elapsed_time_at_the_fixed_rate_by_default() {
                 .borrow_mut()
                 .push((ctx.time.frame(), ctx.time.frame_dt(), ctx.time.elapsed()));
         })
-        .run_headless(2, |_| {});
+        .run_headless(2);
     assert_eq!(*seen.borrow(), [(1, 0.02, 0.02), (2, 0.02, 0.04)]);
 }
 
@@ -336,6 +336,6 @@ fn headless_frame_duration_advances_the_frame_clock_without_changing_simulation_
                 ctx.time.sim_tick(),
             ));
         })
-        .run_headless(2, |_| {});
+        .run_headless(2);
     assert_eq!(*seen.borrow(), [(0.125, 0.125, 0.02, 1), (0.125, 0.25, 0.02, 2)]);
 }

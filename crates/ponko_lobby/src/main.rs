@@ -189,5 +189,6 @@ fn main() {
     Game::new("ponko-lobby", 1, 1)
         .fixed_hz(hz)
         .sim_system(tick)
-        .run_server(config, move |ctx| ctx.world.insert_resource(Mutex::new(lobby)));
+        .setup(move |ctx| ctx.world.insert_resource(Mutex::new(lobby)))
+        .run_server(config);
 }

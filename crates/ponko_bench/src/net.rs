@@ -33,7 +33,7 @@ pub fn run(b: &mut Bench) {
         3,
         || (),
         |_| {
-            let world = game().run_headless(TICKS, |ctx| ctx.world.insert_resource(Total(0)));
+            let world = game().run_headless_with(TICKS, |ctx| ctx.world.insert_resource(Total(0)));
             std::hint::black_box(world.resource::<Total>().0);
         },
     );
@@ -53,7 +53,7 @@ pub fn run(b: &mut Bench) {
                                 let sent = ctx.net.stats().bytes_sent;
                                 ctx.world.insert_resource(Sent(sent));
                             })
-                            .run_headless(TICKS, |ctx| ctx.world.insert_resource(Total(0)));
+                            .run_headless_with(TICKS, |ctx| ctx.world.insert_resource(Total(0)));
                         (world.resource::<Total>().0, world.resource::<Sent>().0)
                     })
                 })

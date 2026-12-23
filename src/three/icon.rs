@@ -343,7 +343,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let white = ctx.gfx.default_material();
     ///     let cube = ctx.gfx.create_mesh(&ponko::render::MeshData::cube(1.0), white);
     ///     let icon = ctx.gfx.try_render_icon(cube, &ponko::render::Icon::new(32)).unwrap();

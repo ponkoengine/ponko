@@ -934,7 +934,7 @@ impl ModCode {
 ///     local.get 0 local.get 0 f32.add))"#).unwrap();
 /// let manifest = r#"{"format":"ponko-mod","version":1,"id":"doubler","code":"doubler.wasm"}"#;
 /// let pack = ModPack::from_files("doubler", [("mod.json", manifest.as_bytes().to_vec()), ("doubler.wasm", wasm)]).unwrap();
-/// Game::new("modded", 1, 1).run_headless(0, |ctx| {
+/// Game::new("modded", 1, 1).run_headless_with(0, |ctx| {
 ///     ModSet::new().with(pack).mount(ctx).unwrap();
 ///     let out = with_code(ctx, |code| {
 ///         let double = code.function("doubler", "double").expect("exported");

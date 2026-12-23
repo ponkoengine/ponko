@@ -204,7 +204,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let err = ctx.gfx.try_load_effect("missing.wgsl").unwrap_err();
     ///     assert_eq!(err.kind(), ErrorKind::NotFound);
     /// });
@@ -278,7 +278,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let err = ctx.gfx.try_create_effect("broken", "fn effect(p: Pixel) -> vec3<f32> { return 1; }").unwrap_err();
     ///     assert_eq!(err.kind(), ErrorKind::Shader);
     /// });

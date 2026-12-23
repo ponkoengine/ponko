@@ -213,7 +213,7 @@ fn rebuild_reads_transforms_from_the_world() {
 
 fn dummy_texture() -> Texture {
     let mut tex = None;
-    Game::new("t", 1, 1).run_headless(0, |ctx| tex = Some(ctx.gfx.create_texture(1, 1, &[255; 4])));
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| tex = Some(ctx.gfx.create_texture(1, 1, &[255; 4])));
     tex.unwrap()
 }
 
@@ -250,7 +250,7 @@ fn game_rebuilds_the_grid_every_tick_before_other_systems() {
         .sim_system(count_neighbors)
         .sim_system(drift)
         .spatial_grid(10.0)
-        .run_headless(2, |ctx| {
+        .run_headless_with(2, |ctx| {
             for x in [0.0, 1.0, 2.0, 500.0, 501.0, 502.0] {
                 ctx.world.spawn((Transform2D::at(vec2(x, 0.0)), Neighbors(0)));
             }
@@ -260,9 +260,11 @@ fn game_rebuilds_the_grid_every_tick_before_other_systems() {
 
 #[test]
 fn without_spatial_grid_it_stays_empty() {
-    let mut world = Game::new("t", 1, 1).sim_system(count_neighbors).run_headless(1, |ctx| {
-        ctx.world.spawn((Transform2D::default(), Neighbors(99)));
-    });
+    let mut world = Game::new("t", 1, 1)
+        .sim_system(count_neighbors)
+        .run_headless_with(1, |ctx| {
+            ctx.world.spawn((Transform2D::default(), Neighbors(99)));
+        });
     assert!(world.query::<&Neighbors>().iter().all(|n| n.0 == 0));
 }
 
@@ -302,7 +304,7 @@ fn spatial_key_orders_nearby_cells_together() {
 
 #[test]
 fn built_in_grid_sorts_entities_by_cell() {
-    let mut world = Game::new("t", 1, 1).spatial_grid(10.0).run_headless(1, |ctx| {
+    let mut world = Game::new("t", 1, 1).spatial_grid(10.0).run_headless_with(1, |ctx| {
         for x in [900.0, -50.0, 300.0, 5.0, 610.0] {
             ctx.world.spawn((Transform2D::at(vec2(x, 0.0)),));
         }

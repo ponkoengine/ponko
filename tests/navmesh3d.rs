@@ -96,7 +96,7 @@ fn agent_reaches_destination_headless() {
     let mut world = Game::new("navigation", 1, 1)
         .fixed_hz(60)
         .sim_system(systems::step_navmesh3d)
-        .run_headless(360, |ctx| {
+        .run_headless_with(360, |ctx| {
             ctx.world.insert_resource(bake(&[floor()]));
             let mut agent = NavAgent3D::default();
             agent.destination = Some(vec3(5.0, 0.0, 0.0));
@@ -128,7 +128,7 @@ fn struct_update_agent_keeps_named_settings_and_defaults_the_rest() {
     let mut world = Game::new("navigation", 1, 1)
         .fixed_hz(60)
         .sim_system(systems::step_navmesh3d)
-        .run_headless(60, |ctx| {
+        .run_headless_with(60, |ctx| {
             ctx.world.insert_resource(bake(&[floor()]));
             ctx.world.spawn((Transform3D::at(start), agent));
         });
@@ -161,7 +161,7 @@ fn agent_built_from_a_walking_agent_plans_its_own_path() {
         .fixed_hz(60)
         .sim_system(copy_at_tick_30)
         .sim_system(systems::step_navmesh3d)
-        .run_headless(480, |ctx| {
+        .run_headless_with(480, |ctx| {
             ctx.world.insert_resource(bake(&[floor()]));
             let agent = NavAgent3D {
                 destination: Some(vec3(5.0, 0.0, -4.0)),
@@ -237,7 +237,7 @@ fn agent_follows_detour_without_entering_solid_box() {
         .fixed_hz(60)
         .sim_system(systems::step_navmesh3d)
         .sim_system(check)
-        .run_headless(600, |ctx| {
+        .run_headless_with(600, |ctx| {
             ctx.world
                 .insert_resource(bake(&[floor(), source(MeshData::cube(4.0), vec3(0.0, 2.0, 0.0))]));
             let agent = NavAgent3D {
@@ -267,7 +267,7 @@ fn mesh_replacement_invalidates_an_existing_agent_path() {
         .fixed_hz(60)
         .sim_system(replace)
         .sim_system(systems::step_navmesh3d)
-        .run_headless(300, |ctx| {
+        .run_headless_with(300, |ctx| {
             ctx.world.insert_resource(Tick(0));
             ctx.world.insert_resource(bake(&[floor()]));
             let agent = NavAgent3D {
@@ -306,7 +306,7 @@ fn obstacle_components_stop_agents_then_removal_replans_deterministically() {
             .fixed_hz(60)
             .sim_system(update)
             .sim_system(systems::step_navmesh3d)
-            .run_headless(500, |ctx| {
+            .run_headless_with(500, |ctx| {
                 ctx.world.insert_resource(bake(&[floor()]));
                 let obstacle = ctx
                     .world
@@ -333,7 +333,7 @@ fn agents_follow_steps_and_keep_their_floor_in_stacked_geometry() {
         let mut world = Game::new("navigation", 1, 1)
             .fixed_hz(60)
             .sim_system(systems::step_navmesh3d)
-            .run_headless(360, |ctx| {
+            .run_headless_with(360, |ctx| {
                 let sources = [
                     source(MeshData::plane(8.0), vec3(-4.0, level, 0.0)),
                     source(MeshData::plane(8.0), vec3(4.0, level + 0.2, 0.0)),
@@ -383,7 +383,7 @@ fn crowd_head_on_corridor_passes_and_arrives_repeatably() {
             .fixed_hz(60)
             .sim_system(systems::step_navmesh3d)
             .sim_system(check_crowd)
-            .run_headless(600, |ctx| {
+            .run_headless_with(600, |ctx| {
                 let floor = NavSource::from_mesh(
                     &MeshData::plane(20.0),
                     Transform3D {
@@ -416,7 +416,7 @@ fn crowd_walks_around_a_stopped_agent() {
         .fixed_hz(60)
         .sim_system(systems::step_navmesh3d)
         .sim_system(check_crowd)
-        .run_headless(600, |ctx| {
+        .run_headless_with(600, |ctx| {
             ctx.world.insert_resource(bake(&[floor()]));
             ctx.world.spawn((Transform3D::default(), crowd_agent(None)));
             ctx.world.spawn((
@@ -435,7 +435,7 @@ fn fifty_agents_reach_a_shared_goal_region_without_overlaps() {
         .fixed_hz(60)
         .sim_system(systems::step_navmesh3d)
         .sim_system(check_crowd)
-        .run_headless(1800, |ctx| {
+        .run_headless_with(1800, |ctx| {
             ctx.world.insert_resource(bake(&[floor()]));
             for i in 0..50 {
                 let angle = i as f32 * std::f32::consts::TAU / 50.0;
@@ -457,7 +457,7 @@ fn walking_grid(n: usize) -> World {
     Game::new("crowd", 1, 1)
         .fixed_hz(60)
         .sim_system(systems::step_navmesh3d)
-        .run_headless(60, move |ctx| {
+        .run_headless_with(60, move |ctx| {
             ctx.world
                 .insert_resource(bake(&[source(MeshData::plane(20.0), Vec3::ZERO)]));
             for i in 0..n {
@@ -545,7 +545,7 @@ fn crowd_slots_survive_changes_without_reusing_another_agents_state() {
         .sim_system(edit)
         .sim_system(systems::step_navmesh3d)
         .sim_system(check_crowd)
-        .run_headless(600, |ctx| {
+        .run_headless_with(600, |ctx| {
             ctx.world.insert_resource(bake(&[floor()]));
             let moving = ctx.world.spawn((
                 Transform3D::at(vec3(-7.0, 0.0, 0.0)),
@@ -634,7 +634,7 @@ fn crowd_reroutes_when_a_hole_is_carved_across_its_path() {
             .sim_system(drop_box)
             .sim_system(systems::step_navmesh3d)
             .sim_system(check_crowd)
-            .run_headless(600, |ctx| {
+            .run_headless_with(600, |ctx| {
                 ctx.world.insert_resource(Tick(0));
                 ctx.world.insert_resource(carving_bake(&[floor()]));
                 ctx.world.spawn((
@@ -870,7 +870,7 @@ fn agents_stay_on_a_hill_next_to_carved_shapes_and_repeat_exactly() {
             .sim_system(edit)
             .sim_system(systems::step_navmesh3d)
             .sim_system(check)
-            .run_headless(700, |ctx| {
+            .run_headless_with(700, |ctx| {
                 ctx.world.insert_resource(Tick(0));
                 ctx.world.insert_resource(carving_bake(&[hill()]));
                 for (from, to) in [
@@ -938,7 +938,7 @@ fn assert_routes_arrive(nav: NavMesh3D, routes: &[(Vec3, Vec3, f32)]) {
         .fixed_hz(60)
         .sim_system(systems::step_navmesh3d)
         .sim_system(record_arrivals)
-        .run_headless(u64::from(ticks), move |ctx| {
+        .run_headless_with(u64::from(ticks), move |ctx| {
             ctx.world.insert_resource(nav);
             let list = routes
                 .iter()
@@ -1111,20 +1111,22 @@ fn walked(avoidance: bool, moves: Moves) -> f32 {
             Moves::Mesh => {}
         }
     });
-    let mut world = game.sim_system(systems::step_navmesh3d).run_headless(180, move |ctx| {
-        ctx.world.insert_resource(floor_60m());
-        if moves == Moves::Obstacle {
-            ctx.world
-                .spawn((NavObstacle3D::new(vec3(0.0, 0.5, 25.0), Vec3::splat(0.5)),));
-        }
-        let agent = NavAgent3D {
-            speed: 3.0,
-            destination: Some(vec3(20.0, 0.0, 0.0)),
-            avoidance,
-            ..Default::default()
-        };
-        ctx.world.spawn((Transform3D::default(), agent));
-    });
+    let mut world = game
+        .sim_system(systems::step_navmesh3d)
+        .run_headless_with(180, move |ctx| {
+            ctx.world.insert_resource(floor_60m());
+            if moves == Moves::Obstacle {
+                ctx.world
+                    .spawn((NavObstacle3D::new(vec3(0.0, 0.5, 25.0), Vec3::splat(0.5)),));
+            }
+            let agent = NavAgent3D {
+                speed: 3.0,
+                destination: Some(vec3(20.0, 0.0, 0.0)),
+                avoidance,
+                ..Default::default()
+            };
+            ctx.world.spawn((Transform3D::default(), agent));
+        });
     world
         .query::<(&Transform3D, &NavAgent3D)>()
         .iter()

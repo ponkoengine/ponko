@@ -25,7 +25,7 @@ use ponko_ecs::{Component, Entity};
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     // A 1.2 x 0.8 m terminal, 600 x 400 pixels.
 ///     let (mut panel, model) = ctx.gfx.create_ui_panel(600, 400, vec2(1.2, 0.8));
 ///     let buy = panel.ui.add(ponko::ui::UiWidget::Button, ponko::ui::UiLayout::auto());
@@ -65,7 +65,7 @@ impl UiPanel3D {
     /// `target.texture()` on [`mesh`](Self::mesh) with a material.
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let screen = ctx.gfx.create_render_target(512, 256);
     ///     let panel = ponko::d3::UiPanel::new(screen, vec2(1.0, 0.5));
     ///     assert!(panel.interactive && panel.pointer().is_none());
@@ -185,7 +185,7 @@ impl Graphics {
     /// clear parts let the world through. Spawn both on one entity.
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let (panel, model) = ctx.gfx.create_ui_panel(256, 256, vec2(0.5, 0.5));
     ///     assert_eq!(panel.target.width(), 256);
     ///     ctx.world.spawn((ponko::d3::Transform::default(), model, panel));

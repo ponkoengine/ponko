@@ -20,7 +20,7 @@ const RATE: u32 = 48_000;
 
 fn with_ctx(f: impl FnOnce(&mut Ctx) + 'static) {
     let mut f = Some(f);
-    Game::new("video", 64, 64).run_headless(0, move |ctx| {
+    Game::new("video", 64, 64).run_headless_with(0, move |ctx| {
         if let Some(f) = f.take() {
             f(ctx);
         }
@@ -469,7 +469,7 @@ struct LiveCountsZero;
 impl LiveCountsZero {
     fn get() -> ponko::handle::LiveCounts {
         let mut counts = None;
-        Game::new("empty", 1, 1).run_headless(0, |ctx| counts = Some(ctx.live_counts()));
+        Game::new("empty", 1, 1).run_headless_with(0, |ctx| counts = Some(ctx.live_counts()));
         counts.unwrap()
     }
 }

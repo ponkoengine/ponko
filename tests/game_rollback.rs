@@ -276,7 +276,7 @@ fn offline(physics: bool, ticks: u64) -> BTreeMap<u64, u64> {
         .system(move |ctx: &mut Ctx| {
             seen.lock().unwrap().insert(ctx.time.sim_tick(), world_hash(&ctx.world));
         })
-        .run_headless(ticks, move |ctx| setup(ctx, physics));
+        .run_headless_with(ticks, move |ctx| setup(ctx, physics));
     Arc::try_unwrap(hashes).unwrap().into_inner().unwrap()
 }
 
@@ -400,7 +400,7 @@ fn peer(me: usize, wire: Arc<Wire>, physics: bool) -> Peer {
             let s = rb.stats();
             *out.lock().unwrap() = (s.rollbacks, s.resimulated, s.stalls, rb.desync().is_some());
         })
-        .run_headless(PASSES, move |ctx| {
+        .run_headless_with(PASSES, move |ctx| {
             setup(ctx, physics);
             let mut session = GameRollback::<Pad>::new(2, me)
                 .input_delay(DELAY)
@@ -518,7 +518,7 @@ fn a_slow_link_stalls_and_still_reaches_the_offline_world() {
 fn starting_a_session_in_a_tick_the_session_runs_panics() {
     Game::new("t", 1, 1)
         .sim_system(|ctx: &mut Ctx| ctx.net.start_rollback(GameRollback::<u8>::new(2, 0)))
-        .run_headless(2, |ctx| ctx.net.start_rollback(GameRollback::<u8>::new(2, 0)));
+        .run_headless_with(2, |ctx| ctx.net.start_rollback(GameRollback::<u8>::new(2, 0)));
 }
 
 /// Not `Clone`: a snapshot can't copy it.
@@ -528,7 +528,7 @@ struct Opaque;
 #[test]
 #[should_panic(expected = "rollback: component")]
 fn a_component_that_cant_be_copied_stops_the_first_tick() {
-    Game::new("t", 1, 1).run_headless(1, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(1, |ctx| {
         ctx.world.spawn((Opaque,));
         ctx.net.start_rollback(GameRollback::<u8>::new(2, 0));
     });
@@ -549,6 +549,6 @@ fn stopping_the_session_gives_it_back_and_ticks_run_as_before() {
                 assert!(ctx.net.rollback::<u8>().is_none());
             }
         })
-        .run_headless(5, |ctx| ctx.net.start_rollback(GameRollback::<u8>::new(2, 0)));
+        .run_headless_with(5, |ctx| ctx.net.start_rollback(GameRollback::<u8>::new(2, 0)));
     assert_eq!(world.get_resource::<usize>(), Some(&0), "no inputs once it stopped");
 }

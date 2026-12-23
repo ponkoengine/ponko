@@ -63,7 +63,7 @@ fn assert_covers_once(terrain: &LargeTerrain) {
 
 #[test]
 fn drawn_tiles_cover_the_world_once_along_a_flight() {
-    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+    Game::new("t", 1280, 720).run_headless_with(0, |ctx| {
         let ground = ctx.gfx.default_material();
         let mut terrain = LargeTerrain::new(desc(), ground, fill);
         let mut finest = 0;
@@ -121,7 +121,7 @@ fn worst_screen_error(ctx: &mut Ctx, desc: LargeTerrainDesc) -> f32 {
 
 #[test]
 fn the_ground_stays_within_the_screen_error_of_full_resolution() {
-    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+    Game::new("t", 1280, 720).run_headless_with(0, |ctx| {
         let desc = desc();
         let worst = worst_screen_error(ctx, desc);
         println!("worst screen error: {worst:.2} px");
@@ -139,7 +139,7 @@ fn the_ground_stays_within_the_screen_error_of_full_resolution() {
 
 #[test]
 fn memory_stays_bounded_while_flying_on() {
-    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+    Game::new("t", 1280, 720).run_headless_with(0, |ctx| {
         let ground = ctx.gfx.default_material();
         let mut terrain = LargeTerrain::new(desc(), ground, fill);
         let mut most = 0;
@@ -162,7 +162,7 @@ fn memory_stays_bounded_while_flying_on() {
 
 #[test]
 fn heights_come_from_the_finest_loaded_tile() {
-    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+    Game::new("t", 1280, 720).run_headless_with(0, |ctx| {
         let ground = ctx.gfx.default_material();
         let desc = desc();
         let mut terrain = LargeTerrain::new(desc, ground, fill);
@@ -180,7 +180,7 @@ fn heights_come_from_the_finest_loaded_tile() {
 
 #[test]
 fn holes_have_no_ground() {
-    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+    Game::new("t", 1280, 720).run_headless_with(0, |ctx| {
         let ground = ctx.gfx.default_material();
         let desc = LargeTerrainDesc::new(Vec2::ZERO, 1024.0, 3).with_resolution(17);
         let mut terrain = LargeTerrain::new(desc, ground, |region: &TerrainRegion, out: &mut [f32]| {
@@ -200,7 +200,7 @@ fn holes_have_no_ground() {
 
 #[test]
 fn tiles_follow_an_origin_shift_without_rebuilding() {
-    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+    Game::new("t", 1280, 720).run_headless_with(0, |ctx| {
         let ground = ctx.gfx.default_material();
         let mut terrain = LargeTerrain::new(desc(), ground, fill);
         let eye = vec3(9_000.0, height(9_000.0, 0.0) + 100.0, 0.0);
@@ -237,7 +237,7 @@ fn tiles_follow_an_origin_shift_without_rebuilding() {
 
 #[test]
 fn clearing_frees_every_tile() {
-    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+    Game::new("t", 1280, 720).run_headless_with(0, |ctx| {
         let ground = ctx.gfx.default_material();
         let mut terrain = LargeTerrain::new(desc(), ground, fill);
         settle(&mut terrain, ctx, vec3(0.0, 1500.0, 0.0));
@@ -278,7 +278,7 @@ fn fly(ctx: &mut Ctx, world: &mut LargeTerrain) {
 
 #[test]
 fn the_guide_world_streams_around_the_camera() {
-    Game::new("t", 640, 360).run_headless(0, |ctx| {
+    Game::new("t", 640, 360).run_headless_with(0, |ctx| {
         let mut world = make_world(ctx);
         assert_eq!(world.desc().levels, 12);
         ctx.scene3d.camera.position = vec3(0.0, 700.0, 0.0);
@@ -299,7 +299,7 @@ fn the_guide_world_streams_around_the_camera() {
 #[should_panic(expected = "one more than a power of two")]
 fn a_resolution_off_the_powers_of_two_is_refused() {
     let desc = LargeTerrainDesc::new(Vec2::ZERO, 1000.0, 4).with_resolution(64);
-    let _ = Game::new("t", 1, 1).run_headless(0, move |ctx| {
+    let _ = Game::new("t", 1, 1).run_headless_with(0, move |ctx| {
         let _ = LargeTerrain::new(desc, ctx.gfx.default_material(), |_, _| {});
     });
 }
@@ -308,7 +308,7 @@ fn a_resolution_off_the_powers_of_two_is_refused() {
 /// moves its tiles, and the next update rebuilds nothing.
 #[test]
 fn tiles_follow_the_engine_origin() {
-    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+    Game::new("t", 1280, 720).run_headless_with(0, |ctx| {
         let ground = ctx.gfx.default_material();
         let mut terrain = LargeTerrain::new(desc(), ground, fill);
         let eye = vec3(9_000.0, height(9_000.0, 0.0) + 100.0, 0.0);
@@ -405,7 +405,7 @@ fn worst_drawn_difference(terrain: &LargeTerrain, ground: &Diggable) -> f32 {
 
 #[test]
 fn a_refresh_rebuilds_the_tiles_that_read_its_region_and_no_others() {
-    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+    Game::new("t", 1280, 720).run_headless_with(0, |ctx| {
         let ground = Diggable::default();
         let desc = desc();
         let mut terrain = ground.terrain(ctx, desc);
@@ -483,7 +483,7 @@ fn a_refresh_rebuilds_the_tiles_that_read_its_region_and_no_others() {
 
 #[test]
 fn a_refresh_while_tiles_load_ends_with_the_newest_data() {
-    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+    Game::new("t", 1280, 720).run_headless_with(0, |ctx| {
         let ground = Diggable::default();
         let desc = desc().with_max_uploads(2);
         let mut terrain = ground.terrain(ctx, desc);
@@ -509,7 +509,7 @@ fn a_refresh_while_tiles_load_ends_with_the_newest_data() {
 
 #[test]
 fn a_small_refresh_rebuilds_only_the_levels_with_heights_inside_it() {
-    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+    Game::new("t", 1280, 720).run_headless_with(0, |ctx| {
         let ground = Diggable::default();
         let desc = desc();
         let mut terrain = ground.terrain(ctx, desc);
@@ -541,7 +541,7 @@ fn a_small_refresh_rebuilds_only_the_levels_with_heights_inside_it() {
 
 #[test]
 fn a_refresh_outside_the_loaded_tiles_rebuilds_nothing() {
-    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+    Game::new("t", 1280, 720).run_headless_with(0, |ctx| {
         let ground = Diggable::default();
         let mut terrain = ground.terrain(ctx, desc());
         let eye = vec3(0.0, height(0.0, 0.0) + 80.0, 0.0);
@@ -559,7 +559,7 @@ fn a_refresh_outside_the_loaded_tiles_rebuilds_nothing() {
 /// freed with it.
 #[test]
 fn tile_colours_live_and_die_with_their_tiles() {
-    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+    Game::new("t", 1280, 720).run_headless_with(0, |ctx| {
         // Made on first use: before counting.
         let ground = ctx.gfx.default_material();
         let base = ctx.live_counts();
@@ -606,7 +606,7 @@ fn tile_colours_live_and_die_with_their_tiles() {
 #[test]
 #[should_panic(expected = "2 to 2048 pixels")]
 fn a_colour_image_of_one_pixel_is_refused() {
-    let _ = Game::new("t", 1, 1).run_headless(0, move |ctx| {
+    let _ = Game::new("t", 1, 1).run_headless_with(0, move |ctx| {
         let desc = LargeTerrainDesc::new(Vec2::ZERO, 1000.0, 4);
         let _ = LargeTerrain::new(desc, ctx.gfx.default_material(), |_, _| {}).with_colors(1, |_, _| {});
     });
@@ -663,7 +663,7 @@ fn dig(ctx: &mut Ctx, world: &mut LargeTerrain, craters: &Craters, at: Vec2) {
 
 #[test]
 fn the_guide_crater_shows_once_swapped_in() {
-    Game::new("t", 640, 360).run_headless(0, |ctx| {
+    Game::new("t", 640, 360).run_headless_with(0, |ctx| {
         let craters = Craters::default();
         let mut world = make_painted_world(ctx, &craters);
         // On a full-resolution height (7.8 m apart), the crater's lowest point.
@@ -697,7 +697,7 @@ fn marched(terrain: &LargeTerrain, from: Vec3, dir: Vec3, step: f32, max: f32) -
 
 #[test]
 fn a_ray_meets_the_ground_the_finest_loaded_tiles_have() {
-    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+    Game::new("t", 1280, 720).run_headless_with(0, |ctx| {
         let desc = desc();
         let mut terrain = LargeTerrain::new(desc, ctx.gfx.default_material(), fill);
         let eye = vec3(1_000.0, height(1_000.0, 2_000.0) + 150.0, 2_000.0);
@@ -753,7 +753,7 @@ fn a_ray_meets_the_ground_the_finest_loaded_tiles_have() {
 
 #[test]
 fn a_ray_falls_back_to_coarser_tiles_before_the_fine_ones_load() {
-    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+    Game::new("t", 1280, 720).run_headless_with(0, |ctx| {
         let desc = desc().with_max_uploads(1);
         let mut terrain = LargeTerrain::new(desc, ctx.gfx.default_material(), fill);
         let eye = vec3(0.0, height(0.0, 0.0) + 60.0, 0.0);
@@ -782,7 +782,7 @@ fn a_ray_falls_back_to_coarser_tiles_before_the_fine_ones_load() {
 
 #[test]
 fn a_hit_far_from_the_origin_keeps_double_precision() {
-    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+    Game::new("t", 1280, 720).run_headless_with(0, |ctx| {
         // 8,000 km out: f32 would keep only half a metre there.
         let far = 8_000_000.0;
         let desc = LargeTerrainDesc::new(vec2(far, far), 64_000.0, 8).with_max_uploads(64);
@@ -825,7 +825,7 @@ fn a_hit_far_from_the_origin_keeps_double_precision() {
 
 #[test]
 fn ground_at_agrees_with_height_and_normal() {
-    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+    Game::new("t", 1280, 720).run_headless_with(0, |ctx| {
         let desc = desc();
         let mut terrain = LargeTerrain::new(desc, ctx.gfx.default_material(), fill);
         settle(&mut terrain, ctx, vec3(0.0, height(0.0, 0.0) + 100.0, 0.0));
@@ -849,7 +849,7 @@ fn ground_at_agrees_with_height_and_normal() {
 
 #[test]
 fn a_profile_follows_the_ground_exactly_between_its_points() {
-    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+    Game::new("t", 1280, 720).run_headless_with(0, |ctx| {
         let desc = desc();
         let mut terrain = LargeTerrain::new(desc, ctx.gfx.default_material(), fill);
         let eye = vec3(0.0, height(0.0, 0.0) + 100.0, 0.0);
@@ -888,7 +888,7 @@ fn a_profile_follows_the_ground_exactly_between_its_points() {
 
 #[test]
 fn a_requested_region_loads_the_finest_tiles_and_says_when_it_is_ready() {
-    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+    Game::new("t", 1280, 720).run_headless_with(0, |ctx| {
         let ground = Diggable::default();
         let desc = desc();
         let mut terrain = ground.terrain(ctx, desc);
@@ -958,7 +958,7 @@ fn build_tool(
 
 #[test]
 fn the_guide_tool_picks_the_ground_under_the_cursor_and_keeps_its_plot_exact() {
-    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+    Game::new("t", 1280, 720).run_headless_with(0, |ctx| {
         let mut world = make_world(ctx);
         let camera = &mut ctx.scene3d.camera;
         camera.position = vec3(500.0, ridges(500.0, 800.0) + 400.0, 800.0);
@@ -999,7 +999,7 @@ fn drawn(terrain: &LargeTerrain) -> Vec<(i64, i64, u32)> {
 
 #[test]
 fn a_terrain_takes_its_detail_from_the_camera_it_is_given() {
-    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+    Game::new("t", 1280, 720).run_headless_with(0, |ctx| {
         // The camera that will draw the terrain: low over its middle.
         let mut near = ctx.scene3d.camera;
         near.position = vec3(100.0, 1300.0, 200.0);

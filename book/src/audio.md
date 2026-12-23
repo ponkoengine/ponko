@@ -504,7 +504,7 @@ enum Mode { Playing, Paused }
 Game::new("game", 1280, 720)
     .state(Mode::Playing)
     .pause_audio_in(Mode::Paused, &["world", "music"])
-    .run(|_| {});
+    .run();
 # }
 ```
 
@@ -740,7 +740,7 @@ devices.
 ```rust
 # use ponko::prelude::*;
 # fn main() {
-Game::new("t", 1, 1).run_headless(0, |ctx| {
+Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ctx.audio.open_offline(48_000);
     let tone: Vec<f32> = (0..48_000).map(|i| (i as f32 * 0.0576).sin() * 0.4).collect();
     let tone = ctx.audio.create(48_000, &tone);

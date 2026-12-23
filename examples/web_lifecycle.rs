@@ -34,7 +34,7 @@ fn main() {
             sim_ticks.fetch_add(1, Ordering::Relaxed);
         })
         .system(move |ctx| frame(ctx, ticks.load(Ordering::Relaxed)))
-        .run(|ctx| {
+        .setup(|ctx| {
             let hum: Vec<f32> = (0..8000)
                 .map(|i| (i as f32 * 200.0 / 8000.0 * std::f32::consts::TAU).sin() * 0.2)
                 .collect();
@@ -48,7 +48,8 @@ fn main() {
                 resumed: 0,
                 suspended_at_start: suspended_at_start.and_then(|b| String::from_utf8(b).ok()),
             });
-        });
+        })
+        .run();
 }
 
 fn frame(ctx: &mut Ctx, ticks: u64) {

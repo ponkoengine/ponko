@@ -317,7 +317,7 @@ fn png(width: u32, height: u32) -> Vec<u8> {
 
 #[test]
 fn spine_exports_load_with_the_atlas_beside_them() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets.add_source(
             MemorySource::new("spine")
                 .with("hero/hero.json", HERO)
@@ -370,7 +370,7 @@ fn editing_an_atlas_reloads_the_skeletons_using_it() {
                 common::reload::rewrite(&atlas, ATLAS_4.replace("bounds: 2, 4", "bounds: 6, 4"));
             }
         })
-        .run_headless(5, move |ctx| {
+        .run_headless_with(5, move |ctx| {
             let data = ctx.load_skeleton2d(&name);
             ctx.world.spawn((Skeleton::new(data),));
         });

@@ -92,7 +92,7 @@ fn a_bigger_span_makes_its_line_taller() {
 
 #[test]
 fn inline_images_take_room_as_tall_as_the_text() {
-    Game::new("rich", 320, 240).run_headless(1, |ctx| {
+    Game::new("rich", 320, 240).run_headless_with(1, |ctx| {
         let glyph = ctx.gfx.create_texture(32, 16, &[255; 32 * 16 * 4]);
         ctx.ui.set_inline_image("pad_a", glyph);
         let root = ctx.ui.root().layout(root_layout()).id();
@@ -110,7 +110,7 @@ fn inline_images_take_room_as_tall_as_the_text() {
 
 #[test]
 fn an_image_named_later_replaces_its_alternative_text() {
-    Game::new("rich", 320, 240).run_headless(1, |ctx| {
+    Game::new("rich", 320, 240).run_headless_with(1, |ctx| {
         let root = ctx.ui.root().layout(root_layout()).id();
         let label = ctx.ui.label(root, "[img=pad_a alt=AAAAAAAA]").rich().id();
         ctx.ui.push_modeless(root);

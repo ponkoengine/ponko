@@ -86,7 +86,7 @@ pub const DEFAULT_UPLOAD_BUDGET: u64 = 16 << 20;
 /// ```
 /// # use ponko::prelude::*;
 /// use ponko::streaming::AssetState;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let state = ctx.gfx.asset_state(ponko::streaming::ResidencyKind::Texture, "never/asked.png");
 ///     assert_eq!(state, AssetState::Unknown);
 /// });
@@ -148,7 +148,7 @@ impl std::fmt::Display for AssetState {
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let uploads = ctx.gfx.upload_stats();
 ///     assert_eq!(uploads.budget, Some(ponko::streaming::DEFAULT_UPLOAD_BUDGET));
 ///     assert_eq!(uploads.pending, 0);
@@ -732,7 +732,7 @@ impl Ctx {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.gfx.stream_texture("missing.png"), None);
     ///     ctx.finish_uploads(); // a loading screen; games just keep asking
     ///     let state = ctx.gfx.asset_state(ponko::streaming::ResidencyKind::Texture, "missing.png");
@@ -768,7 +768,7 @@ impl crate::gfx::Graphics {
     /// ```
     /// use ponko::assets::MemorySource;
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let mut png = Vec::new();
     ///     image::RgbaImage::from_pixel(256, 128, image::Rgba([90, 160, 60, 255]))
     ///         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
@@ -835,7 +835,7 @@ impl crate::gfx::Graphics {
     /// ```
     /// use ponko::assets::MemorySource;
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let mut png = Vec::new();
     ///     image::RgbaImage::from_pixel(64, 64, image::Rgba([200, 30, 30, 255]))
     ///         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
@@ -866,7 +866,7 @@ impl crate::gfx::Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let err = ctx.gfx.try_resident_texture("no/such.png").unwrap_err();
     ///     assert_eq!(err.kind(), ErrorKind::NotFound);
     /// });
@@ -1562,7 +1562,7 @@ impl crate::gfx::Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.gfx.asset_state(ponko::streaming::ResidencyKind::Texture, "sky.png"), ponko::streaming::AssetState::Unknown);
     ///     ctx.gfx.stream_texture("sky.png"); // not there: fails on a worker
     ///     ctx.finish_uploads();
@@ -1590,7 +1590,7 @@ impl crate::gfx::Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     // Only a failed asset has an error.
     ///     assert!(ctx.gfx.asset_error(ponko::streaming::ResidencyKind::Texture, "fine.png").is_none());
     /// });
@@ -1609,7 +1609,7 @@ impl crate::gfx::Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert!(ctx.gfx.streamed_assets().is_empty(), "nothing streamed yet");
     /// });
     /// ```
@@ -1627,7 +1627,7 @@ impl crate::gfx::Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let mut assets = Vec::new();
     ///     ctx.gfx.streamed_assets_into(&mut assets);
     ///     assert!(assets.is_empty(), "nothing streamed yet");
@@ -1665,7 +1665,7 @@ impl crate::gfx::Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.gfx.set_upload_budget(Some(4 << 20)); // 4 MiB a frame
     ///     assert_eq!(ctx.gfx.upload_stats().budget, Some(4 << 20));
     ///     ctx.gfx.set_upload_budget(None); // no limit
@@ -1691,7 +1691,7 @@ impl crate::gfx::Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     // A replay or a lockstep game wants the same frames every run.
     ///     ctx.gfx.set_deterministic_uploads(true);
     /// });
@@ -1704,7 +1704,7 @@ impl crate::gfx::Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let stats = ctx.gfx.upload_stats();
     ///     assert_eq!((stats.pending, stats.total_uploads, stats.failures), (0, 0, 0));
     /// });
@@ -2060,7 +2060,7 @@ mod tests {
     #[test]
     fn without_workers_a_streamed_texture_decodes_as_many_slices_a_frame_as_the_budget_holds() {
         use crate::prelude::*;
-        Game::new("t", 1, 1).hot_reload(false).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).hot_reload(false).run_headless_with(0, |ctx| {
             ctx.gfx.streaming.sliced = Some(true);
             // Each piece counts as 0.125 ms whatever it takes: four a frame
             // at a 0.5 ms budget, however busy the machine is.
@@ -2089,7 +2089,7 @@ mod tests {
     #[test]
     fn without_workers_a_group_leaves_streamed_decodes_what_its_step_did_not_spend() {
         use crate::prelude::*;
-        Game::new("t", 1, 1).hot_reload(false).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).hot_reload(false).run_headless_with(0, |ctx| {
             ctx.gfx.streaming.sliced = Some(true);
             ctx.assets.groups.sliced = Some(true);
             ctx.assets.groups.piece_cost = Some(0.125 / 1000.0);

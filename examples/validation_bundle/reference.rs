@@ -97,7 +97,7 @@ fn game(
     seed: u64,
     scenario: Option<InputScenario>,
     log: impl Fn(String) + 'static,
-) -> ponko::prelude::ConfiguredGame {
+) -> ponko::prelude::Game {
     let game = Game::new("validation-reference", 320, 240).seed(seed);
     let game = match scenario {
         Some(scenario) => game.input_scenario(scenario),

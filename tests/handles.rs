@@ -67,7 +67,7 @@ fn stale_handles_stay_dead<H: Handle>(ctx: &mut Ctx, cycles: usize, make: impl F
 
 #[test]
 fn none_is_never_live_and_freeing_it_does_nothing() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let before = ctx.live_counts();
         assert!(!ctx.is_live(Texture::NONE));
         assert!(!ctx.is_live(Sound::NONE));
@@ -86,7 +86,7 @@ fn none_is_never_live_and_freeing_it_does_nothing() {
 #[test]
 fn textures_sounds_and_fonts_free_and_stay_dead() {
     let file = font_file("free.ttf");
-    Game::new("t", 1, 1).run_headless(0, move |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, move |ctx| {
         let before = ctx.live_counts();
         let pixel = |ctx: &mut Ctx| ctx.gfx.create_texture(1, 1, &[255; 4]);
         let t = pixel(ctx);
@@ -103,7 +103,7 @@ fn textures_sounds_and_fonts_free_and_stay_dead() {
 #[test]
 fn the_services_answer_for_their_own_kinds() {
     let file = font_file("services.ttf");
-    Game::new("t", 1, 1).run_headless(0, move |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, move |ctx| {
         let t = ctx.gfx.create_texture(1, 1, &[255; 4]);
         let font = ctx.gfx.load_font(&file);
         let beep = ctx.audio.create(8_000, &[0.0; 80]);
@@ -122,7 +122,7 @@ fn the_services_answer_for_their_own_kinds() {
 
 #[test]
 fn the_built_in_font_is_never_freed() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.free(Font::DEFAULT);
         assert!(ctx.is_live(Font::DEFAULT));
         assert!(ctx.gfx.is_live(Font::DEFAULT));
@@ -132,7 +132,7 @@ fn the_built_in_font_is_never_freed() {
 #[test]
 fn text_in_a_freed_font_uses_the_built_in_one() {
     let file = font_file("text.ttf");
-    Game::new("t", 1, 1).run_headless(0, move |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, move |ctx| {
         let font = ctx.gfx.load_font(&file);
         let size = ctx.gfx.measure_text_ex("Freed", font, 20.0);
         ctx.free(font);
@@ -151,7 +151,7 @@ fn text_in_a_freed_font_uses_the_built_in_one() {
 
 #[test]
 fn live_counts_follow_creates_and_frees() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let before = ctx.live_counts();
         let a = ctx.gfx.create_texture(1, 1, &[255; 4]);
         let _b = ctx.gfx.create_texture(1, 1, &[255; 4]);
@@ -188,7 +188,7 @@ mod three {
 
     #[test]
     fn every_3d_handle_kind_frees_and_stays_dead() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let white = ctx.gfx.default_material();
             let before = ctx.live_counts();
             let cube = |ctx: &mut Ctx| {
@@ -248,7 +248,7 @@ mod three {
     /// kept past `free` never reaches the resource made after it.
     #[test]
     fn stale_mesh_and_buffer_handles_never_reach_the_next_resource() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let material = ctx.gfx.default_material();
             let old = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
             ctx.free(old);
@@ -280,7 +280,7 @@ mod three {
     /// retired and the next one takes over. No id comes back.
     #[test]
     fn a_reused_slot_counts_its_generations_then_retires() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let material = ctx.gfx.default_material();
             let mut ids = std::collections::HashSet::new();
             for i in 0..5000 {
@@ -297,7 +297,7 @@ mod three {
     /// over: a handle kept past `free` never names a later resource.
     #[test]
     fn stale_mesh_and_buffer_handles_stay_dead_across_many_slot_reuses() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let material = ctx.gfx.default_material();
             stale_handles_stay_dead(ctx, 10_000, |ctx| ctx.gfx.create_mesh(&MeshData::cube(1.0), material));
             stale_handles_stay_dead(ctx, 10_000, |ctx| ctx.gfx.create_gpu_buffer(4, &[]));
@@ -308,7 +308,7 @@ mod three {
     /// are, and freed with them.
     #[test]
     fn terrain_tiles_free_all_their_meshes() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let ground = ctx.gfx.default_material();
             let before = ctx.live_counts();
             let tile = |ctx: &mut Ctx| ctx.gfx.create_terrain_tile(&[0.0; 9 * 9], 16.0, ground);
@@ -342,7 +342,7 @@ mod three {
 
     #[test]
     fn the_graphics_service_frees_every_3d_kind() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let before = ctx.gfx.live_counts();
             let material = ctx.gfx.create_material(MaterialDesc::default());
             let shader = ctx.gfx.create_shader("s", SHADER);
@@ -382,7 +382,7 @@ mod three {
     #[test]
     fn a_render_target_and_its_texture_live_and_die_together() {
         use ponko::render::RenderTarget;
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let before = ctx.live_counts();
             let target: RenderTarget = ctx.gfx.create_render_target(8, 4);
             assert!(ctx.is_live(target) && ctx.is_live(target.texture()));
@@ -413,7 +413,7 @@ mod three {
     /// it, whichever slot that took.
     #[test]
     fn freeing_a_stale_render_target_never_frees_a_plain_texture() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let target = ctx.gfx.create_render_target(2, 2);
             ctx.free(target);
             let plain = ctx.gfx.create_texture(2, 2, &[255; 16]);
@@ -444,7 +444,7 @@ mod three {
                     seen.set(true);
                 }
             })
-            .run_headless(3, |ctx| {
+            .run_headless_with(3, |ctx| {
                 let compute = ctx.gfx.create_compute("c", COMPUTE);
                 let old = ctx.gfx.create_gpu_buffer(4, &[]);
                 assert_eq!(__ffi::id(old), 0);
@@ -476,7 +476,7 @@ mod three {
                 assert_eq!(models, 2);
                 ctx.gfx.draw_text("still here", vec2(0.0, 0.0), 16.0, Color::WHITE);
             })
-            .run_headless(3, |ctx| {
+            .run_headless_with(3, |ctx| {
                 let image = ctx.gfx.create_texture(2, 2, &[255; 16]);
                 let normal = ctx.gfx.create_texture(2, 2, &[128; 16]);
                 let shader = ctx.gfx.create_shader("s", SHADER);
@@ -535,7 +535,7 @@ mod three {
 
     #[test]
     fn freeing_the_default_material_makes_a_new_one() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let white = ctx.gfx.default_material();
             ctx.free(white);
             let again = ctx.gfx.default_material();
@@ -546,7 +546,7 @@ mod three {
 
     #[test]
     fn freeing_decal_textures_clears_them() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let images = ctx.gfx.create_texture_array(1, 1, &[&[255; 4]], TextureKind::Data);
             ctx.gfx.set_decal_textures(Some(images));
             ctx.free(images);
@@ -556,7 +556,7 @@ mod three {
 
     #[test]
     fn a_freed_loaded_mesh_loads_again() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let house = ctx.gfx.load_mesh("models/house.glb");
             let counts = ctx.live_counts();
             ctx.free(house);
@@ -571,7 +571,7 @@ mod three {
 
     #[test]
     fn a_streamed_out_cell_frees_its_resources() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             // ANCHOR: handles
             let before = ctx.live_counts();
             let bricks = ctx.gfx.create_texture(1, 1, &[200, 80, 60, 255]);
@@ -603,7 +603,7 @@ mod collision {
 
     #[test]
     fn collision_meshes_free_and_stay_dead() {
-        Game::new("t", 1, 1).physics3d(Vec3::ZERO).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).physics3d(Vec3::ZERO).run_headless_with(0, |ctx| {
             let before = ctx.live_counts();
             let m = ground(ctx);
             assert_eq!(ctx.live_counts().collision_meshes, before.collision_meshes + 1);
@@ -626,7 +626,7 @@ mod collision {
     fn saved_json_never_makes_or_shows_a_live_collision_mesh() {
         use ponko::d3::{Collider, Shape, TerrainCollider};
         use serde_json::json;
-        Game::new("t", 1, 1).physics3d(Vec3::ZERO).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).physics3d(Vec3::ZERO).run_headless_with(0, |ctx| {
             let m = ground(ctx); // the first mesh: the lowest id there is
             assert!(ctx.is_live(m));
             // Serde writes a mesh as null, so no number leaves the game...
@@ -663,6 +663,6 @@ mod collision {
     fn stale_collision_meshes_stay_dead_across_many_slot_reuses() {
         Game::new("t", 1, 1)
             .physics3d(Vec3::ZERO)
-            .run_headless(0, |ctx| stale_handles_stay_dead(ctx, 10_000, ground));
+            .run_headless_with(0, |ctx| stale_handles_stay_dead(ctx, 10_000, ground));
     }
 }

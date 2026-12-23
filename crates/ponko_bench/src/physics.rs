@@ -41,7 +41,7 @@ pub fn run(b: &mut Bench) {
             |_| {
                 let world = Game::new("bench", 1, 1)
                     .physics(vec2(0.0, 980.0))
-                    .run_headless(TICKS, |ctx| {
+                    .run_headless_with(TICKS, |ctx| {
                         let wall = |x: f32, y: f32, w: f32, h: f32| {
                             (
                                 Transform2D::at(vec2(x, y)),
@@ -138,7 +138,7 @@ fn stepped(level: &[(Vec2, bool)]) -> Physics {
                 *slot.borrow_mut() = Some(std::mem::take(&mut ctx.physics));
             }
         })
-        .run_headless(2, move |ctx| {
+        .run_headless_with(2, move |ctx| {
             for &(at, round) in &level {
                 let collider = if round {
                     Collider::circle(10.0)

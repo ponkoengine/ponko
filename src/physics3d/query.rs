@@ -160,7 +160,7 @@ impl Physics3D {
     ///         assert!((hit.distance - 4.5).abs() < 1e-4, "the ground's top is at 0.5");
     ///     }
     /// }
-    /// Game::new("t", 1, 1).physics3d(Vec3::ZERO).sim_system(look_down).run_headless(2, |ctx| {
+    /// Game::new("t", 1, 1).physics3d(Vec3::ZERO).sim_system(look_down).run_headless_with(2, |ctx| {
     ///     ctx.world.spawn((ponko::d3::Transform::default(), ponko::d3::RigidBody::fixed(), ponko::d3::Collider::cuboid(vec3(10.0, 1.0, 10.0))));
     /// });
     /// ```
@@ -448,7 +448,7 @@ impl Physics3D {
     ///         ctx.world.insert_resource(near);
     ///     }
     /// }
-    /// let world = Game::new("t", 1, 1).physics3d(Vec3::ZERO).sim_system(nearest).run_headless(2, |ctx| {
+    /// let world = Game::new("t", 1, 1).physics3d(Vec3::ZERO).sim_system(nearest).run_headless_with(2, |ctx| {
     ///     ctx.world.spawn((ponko::d3::Transform::at(vec3(10.0, 0.0, 0.0)), ponko::d3::RigidBody::fixed(), ponko::d3::Collider::sphere(1.0)));
     /// });
     /// let near = world.resource::<ponko::d3::PointHit>();

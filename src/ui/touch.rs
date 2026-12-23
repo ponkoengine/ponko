@@ -6,7 +6,7 @@
 //! use ponko::prelude::*;
 //! use ponko::ui::touch::TouchControls;
 //!
-//! Game::new("touch", 960, 540).run_headless(1, |ctx| {
+//! Game::new("touch", 960, 540).run_headless_with(1, |ctx| {
 //!     let mut map = ActionMap::default();
 //!     map.set("move", Action::Axis2(vec![Axis2Binding::Keys { left: Key::A, right: Key::D, up: Key::W, down: Key::S }]));
 //!     map.set("jump", Action::Button(vec![ButtonBinding::Key(Key::Space)]));
@@ -192,7 +192,7 @@ impl TouchControls {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::ui::touch::{TouchControls, TouchPlace, TouchShow};
-    /// Game::new("touch", 960, 540).run_headless(0, |ctx| {
+    /// Game::new("touch", 960, 540).run_headless_with(0, |ctx| {
     ///     // The jump button low in the middle of the right half.
     ///     let jump = TouchPlace::new(vec2(0.75, 1.0), vec2(0.0, -60.0));
     ///     ctx.input.set_touch_controls(TouchControls::new().button("jump", "A").place("jump", jump).show(TouchShow::Always));

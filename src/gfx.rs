@@ -48,7 +48,7 @@
 //!     }
 //! }
 //!
-//! Game::new("gfx", 320, 240).sim_system(draw).run_headless(1, |ctx| {
+//! Game::new("gfx", 320, 240).sim_system(draw).run_headless_with(1, |ctx| {
 //!     let pixel = ctx.gfx.create_texture(1, 1, &[255; 4]);
 //!     ctx.world.spawn((Crab(pixel), ponko::d2::Transform::at(vec2(10.0, 20.0))));
 //! });
@@ -129,7 +129,7 @@ enum Layer {
 ///     }
 /// }
 ///
-/// Game::new("gfx", 320, 240).sim_system(draw).run_headless(1, |ctx| {
+/// Game::new("gfx", 320, 240).sim_system(draw).run_headless_with(1, |ctx| {
 ///     let pixel = ctx.gfx.create_texture(1, 1, &[255; 4]);
 ///     ctx.world.spawn((Crab(pixel), ponko::d2::Transform::at(vec2(10.0, 20.0))));
 /// });
@@ -352,7 +352,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert!(ctx.gfx.video_memory().is_none(), "no GPU when headless");
     /// });
     /// ```
@@ -368,7 +368,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert!(ctx.gfx.gpu_memory().is_none(), "no GPU when headless");
     /// });
     /// ```
@@ -397,7 +397,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.gfx.set_texture_mip_limit(1); // half resolution, a quarter of the memory
     ///     assert_eq!(ctx.gfx.texture_mip_limit(), 1);
     /// });
@@ -427,7 +427,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.gfx.anisotropic_filtering(), 8);
     ///     ctx.gfx.set_anisotropic_filtering(16);
     ///     assert_eq!(ctx.gfx.anisotropic_filtering(), 16);
@@ -462,7 +462,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert!(ctx.gfx.vsync(), "on by default");
     ///     ctx.gfx.set_vsync(false);
     ///     assert!(!ctx.gfx.vsync());
@@ -500,7 +500,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.gfx.set_adaptive_vsync(true);
     ///     assert!(ctx.gfx.adaptive_vsync() && ctx.gfx.vsync());
     /// });
@@ -527,7 +527,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.gfx.set_present_rate(Some(48.0));
     ///     assert_eq!(ctx.gfx.present_rate(), Some(48.0));
     /// });
@@ -592,7 +592,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.gfx.set_frame_generation(true);
     ///     assert!(ctx.gfx.frame_generation());
     ///     assert_eq!(ctx.gfx.frame_generation_stats().shown, 0, "headless: nothing is shown");
@@ -712,7 +712,7 @@ impl Graphics {
     /// ```
     /// use ponko::prelude::*;
     ///
-    /// Game::new("Crabs", 800, 600).run_headless(0, |ctx| {
+    /// Game::new("Crabs", 800, 600).run_headless_with(0, |ctx| {
     ///     let crab = ctx.gfx.create_texture(1, 1, &[255; 4]);
     ///     ctx.gfx.draw(crab, vec2(400.0, 300.0));
     ///     assert_eq!(ctx.gfx.sprite_count(), 1);
@@ -738,7 +738,7 @@ impl Graphics {
     /// ```
     /// use ponko::prelude::*;
     ///
-    /// Game::new("Crabs", 800, 600).run_headless(0, |ctx| {
+    /// Game::new("Crabs", 800, 600).run_headless_with(0, |ctx| {
     ///     let crab = ctx.gfx.create_texture(1, 1, &[255; 4]);
     ///     let params = DrawParams::default()
     ///         .with_rotation(ctx.time.elapsed() as f32)
@@ -933,7 +933,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let label = ctx.gfx.text_image("MEAT", Font::DEFAULT, 48.0, Color::RED);
     ///     assert!(label.width > label.height && label.height > 0);
     ///     assert_eq!(label.rgba.len(), (label.width * label.height * 4) as usize);
@@ -998,7 +998,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let title = ctx.gfx.try_load_font("fonts/Fancy.ttf").unwrap_or(Font::DEFAULT);
     ///     # let _ = title;
     /// });
@@ -1053,7 +1053,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert!(ctx.gfx.font_fallbacks(Font::DEFAULT).is_empty());
     /// });
     /// ```
@@ -1136,7 +1136,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let ui = ctx.gfx.try_load_system_font("Noto Sans").unwrap_or(Font::DEFAULT);
     ///     # let _ = ui;
     /// });
@@ -1207,11 +1207,13 @@ impl Graphics {
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
-    /// Game::new("Crabs", 800, 600).run(|ctx| {
-    ///     let crab = ctx.gfx.load_texture("crab.png");
-    ///     assert_eq!(crab, ctx.gfx.load_texture("crab.png"));
-    ///     move |ctx: &mut Ctx| ctx.gfx.draw(crab, vec2(400.0, 300.0))
-    /// });
+    /// Game::new("Crabs", 800, 600)
+    ///     .setup(|ctx| {
+    ///         let crab = ctx.gfx.load_texture("crab.png");
+    ///         assert_eq!(crab, ctx.gfx.load_texture("crab.png"));
+    ///         move |ctx: &mut Ctx| ctx.gfx.draw(crab, vec2(400.0, 300.0))
+    ///     })
+    ///     .run();
     /// ```
     #[track_caller]
     pub fn load_texture(&mut self, path: &str) -> Texture {
@@ -1233,7 +1235,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     // A missing optional skin is not a bug: fall back to no skin.
     ///     let skin: Option<Texture> = ctx.gfx.try_load_texture("skins/gold.png").ok();
     ///     assert!(skin.is_none());
@@ -1293,7 +1295,7 @@ impl Graphics {
     /// #         .write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
     /// #     bytes
     /// # }
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let bytes = avatar_bytes();
     ///     // Players' pictures: at most 32 pixels a side.
     ///     let err = ctx.gfx.try_decode_texture(&bytes, "avatar.png", ImageLimits::new(32, 1 << 20)).unwrap_err();
@@ -1421,7 +1423,7 @@ impl Graphics {
     /// ```
     /// use ponko::prelude::*;
     ///
-    /// Game::new("Checkerboard", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("Checkerboard", 1, 1).run_headless_with(0, |ctx| {
     ///     // A 2x2 checkerboard.
     ///     let w = [255, 255, 255, 255];
     ///     let b = [0, 0, 0, 255];
@@ -1591,7 +1593,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let t = ctx.gfx.create_texture(2, 2, &[255; 16]);
     ///     assert!(ctx.gfx.try_update_texture(t, &[0; 16]).is_ok());
     ///     let err = ctx.gfx.try_update_texture(t, &[0; 4]).unwrap_err();
@@ -1656,7 +1658,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let t = ctx.gfx.create_texture(4, 4, &[255; 64]);
     ///     assert!(ctx.gfx.try_update_texture_region(t, 2, 1, 2, 3, &[0; 24]).is_ok());
     ///     let past = ctx.gfx.try_update_texture_region(t, 3, 0, 2, 1, &[0; 8]).unwrap_err();
@@ -1767,7 +1769,7 @@ impl Graphics {
     /// ```
     /// use ponko::prelude::*;
     ///
-    /// Game::new("Count", 800, 600).run_headless(0, |ctx| {
+    /// Game::new("Count", 800, 600).run_headless_with(0, |ctx| {
     ///     let before = ctx.gfx.sprite_count();
     ///     ctx.gfx.draw_rect(Rect::new(0.0, 0.0, 10.0, 10.0), Color::RED);
     ///     ctx.gfx.draw_circle(vec2(50.0, 50.0), 8.0, Color::BLUE);
@@ -1788,7 +1790,7 @@ impl Graphics {
     ///         ctx.gfx.save_screenshot("screenshot.png");
     ///     }
     /// }
-    /// # Game::new("t", 1, 1).system(photo_mode).run_headless(1, |_| {});
+    /// # Game::new("t", 1, 1).system(photo_mode).run_headless(1);
     /// ```
     pub fn save_screenshot(&mut self, path: impl Into<PathBuf>) {
         if !self.headless {
@@ -1840,7 +1842,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     // No GPU is opened without a window.
     ///     assert!(ctx.gfx.gpu_capabilities().is_none());
     /// });
@@ -1864,7 +1866,7 @@ impl Graphics {
     /// fn half_fits(ctx: &Ctx) -> bool {
     ///     ctx.gfx.metalfx_temporal_render_scale().is_some_and(|r| r.contains(0.5))
     /// }
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert!(!half_fits(ctx));
     ///     // No GPU is opened without a window.
     ///     assert!(ctx.gfx.metalfx_temporal_render_scale().is_none());
@@ -1944,7 +1946,7 @@ impl Graphics {
     /// ```
     /// use ponko::prelude::*;
     ///
-    /// Game::new("Bars", 800, 600).run_headless(0, |ctx| {
+    /// Game::new("Bars", 800, 600).run_headless_with(0, |ctx| {
     ///     let health = Rect::new(0.0, 0.0, 200.0, 20.0);
     ///     ctx.gfx.draw_rect(health, Color::hex(0x3a5a40));
     ///     assert_eq!(ctx.gfx.sprite_count(), 1);
@@ -1984,7 +1986,7 @@ impl Graphics {
     /// ```
     /// use ponko::prelude::*;
     ///
-    /// Game::new("Towers", 800, 600).run_headless(0, |ctx| {
+    /// Game::new("Towers", 800, 600).run_headless_with(0, |ctx| {
     ///     let tower = vec2(300.0, 200.0);
     ///     ctx.gfx.draw_circle(tower, 120.0, Color::BLUE.with_alpha(0.2)); // its range
     ///     assert_eq!(ctx.gfx.sprite_count(), 1);

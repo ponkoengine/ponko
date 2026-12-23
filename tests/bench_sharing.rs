@@ -19,7 +19,7 @@ fn skeletons_shared(n: usize) -> bool {
             ctx.bench_skeleton2d_finish();
             seen.set(shared_runs() > before);
         })
-        .run_headless(1, move |ctx| {
+        .run_headless_with(1, move |ctx| {
             use ponko::skeleton2d::{BonePose, Skeleton, SkeletonData, SpritePart};
             let pixel = ctx.gfx.create_texture(1, 1, &[255; 4]);
             let mut data = SkeletonData::new();

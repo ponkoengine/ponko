@@ -51,7 +51,7 @@ pub(crate) use spatial::*;
 /// ```
 /// use ponko::prelude::*;
 ///
-/// Game::new("Beep", 1, 1).run_headless(0, |ctx| {
+/// Game::new("Beep", 1, 1).run_headless_with(0, |ctx| {
 ///     let silence = ctx.audio.create(1_000, &[0.0; 500]);
 ///     assert_eq!(silence.seconds(), 0.5);
 ///     assert!(ctx.audio.is_live(silence));
@@ -166,7 +166,7 @@ impl SoundParams {
 ///
 /// ```
 /// use ponko::prelude::*;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let beep = ctx.audio.create(8000, &[0.0; 800]);
 ///     let playing = ctx.audio.play_ex(beep, SoundParams::default().with_volume(0.5));
 ///     let started = ctx.audio.started()[0];
@@ -1182,7 +1182,7 @@ mod backend {
 
         #[test]
         fn audio_headless_routing_never_initializes_manager() {
-            crate::game::Game::new("audio", 1, 1).run_headless(0, |ctx| {
+            crate::game::Game::new("audio", 1, 1).run_headless_with(0, |ctx| {
                 let bus = ctx.audio.bus("music");
                 let sound = ctx.audio.create(100, &[0.0; 100]);
                 let voice = ctx
@@ -1445,7 +1445,7 @@ pub(crate) use backend::Audio as Backend;
 /// ```
 /// use ponko::prelude::*;
 ///
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let beep = ctx.audio.create(8000, &[0.0; 800]);
 ///     let music = ctx.audio.bus("music");
 ///     ctx.audio.set_bus_volume(music, 0.5);
@@ -1585,7 +1585,7 @@ impl Audio {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     if let Ok(music) = ctx.audio.try_load_sound("music/bonus.ogg") {
     ///         ctx.audio.play(music);
     ///     }
@@ -1654,7 +1654,7 @@ impl Audio {
     /// let beep = ctx.audio.create(rate, &beep);
     /// assert!((beep.seconds() - 0.1).abs() < 0.001);
     /// # }
-    /// # Game::new("t", 1, 1).run_headless(0, setup);
+    /// # Game::new("t", 1, 1).run_headless_with(0, setup);
     /// ```
     ///
     /// # Panics
@@ -1677,7 +1677,7 @@ impl Audio {
     ///     ctx.audio.play(click);
     /// }
     /// # }
-    /// # Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// # Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     /// #     let click = ctx.audio.create(1_000, &[0.0; 10]);
     /// #     ctx.input.feed(ponko::actions::InputEvent::Mouse(MouseButton::Left, true));
     /// #     f(ctx, click);
@@ -1752,7 +1752,7 @@ impl Audio {
     ///     ctx.gfx.draw_text("Click to start", vec2(20.0, 20.0), 24.0, Color::WHITE);
     /// }
     /// # }
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| assert!(ctx.audio.unlocked()));
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| assert!(ctx.audio.unlocked()));
     /// ```
     pub fn unlocked(&self) -> bool {
         self.headless || self.backend.unlocked()

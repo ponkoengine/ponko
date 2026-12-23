@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use glam::{Affine2, Vec2};
-use ponko_ecs::Component;
+use ponko_ecs::{Component, Entity};
 
 use super::clip::{sample, sample_deform, step};
 use super::data::{
@@ -18,6 +18,7 @@ use crate::anim::graph::{
 };
 use crate::anim::{AnimationGraphError, AnimationParameter, ParamId, StateId};
 use crate::color::Color;
+use crate::d2::Transform;
 
 /// What plays: a clip by index, or a state of the graph.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -150,6 +151,9 @@ pub struct Skeleton {
     springs: Vec<Spring>,
     /// Seconds the physics constraints step at the next solve.
     physics_delta: f32,
+    /// Where the engine's last update found it, and on which entity (a
+    /// clone on another one didn't move from there).
+    placed: Option<(Entity, Transform)>,
     path_scratch: PathScratch,
     /// Multiplies every clip's and state's speed. Default 1.
     pub speed: f32,
@@ -157,7 +161,12 @@ pub struct Skeleton {
     pub z: f32,
     /// Tint for the whole skeleton. Default white.
     pub color: Color,
+    /// How much of its entity's movement and turning its physics constraints
+    /// feel: 1 (the default) all of it, 0 none, so that only movement in the
+    /// clips swings them.
+    pub physics_movement: f32,
     /// Skip the engine's automatic updates; [`update`](Self::update) still works.
+    /// Its physics then only feels the movement [`moved`](Self::moved) tells it.
     pub manual: bool,
 }
 
@@ -193,10 +202,12 @@ impl Skeleton {
             bend: Vec::new(),
             springs: Vec::new(),
             physics_delta: 0.0,
+            placed: None,
             path_scratch: PathScratch::default(),
             speed: 1.0,
             z: 0.0,
             color: Color::WHITE,
+            physics_movement: 1.0,
             manual: false,
             data,
         };
@@ -983,9 +994,69 @@ impl Skeleton {
         self.solve();
     }
 
+    /// The engine's update of the skeleton on `entity`, which is at `at`.
+    pub(crate) fn follow(&mut self, entity: Entity, at: Option<&Transform>, dt: f32) {
+        if self.manual {
+            self.placed = None;
+            return;
+        }
+        if dt > 0.0 {
+            if let (Some((on, from)), Some(to)) = (self.placed, at)
+                && on == entity
+            {
+                self.moved(from, *to);
+            }
+            self.placed = at.map(|t| (entity, *t));
+        }
+        self.update(dt);
+    }
+
+    /// Tells the physics constraints that the skeleton moved and turned from
+    /// `from` to `to`, so their bones lag at the next
+    /// [`update`](Self::update), as much as
+    /// [`physics_movement`](Self::physics_movement) says. The engine does this
+    /// with the entity's transform before its own updates; a
+    /// [`manual`](Self::manual) skeleton calls it before each update. A flip or
+    /// another change of scale isn't movement and swings nothing. For a
+    /// teleport, leave it out or call [`reset_physics`](Self::reset_physics).
+    ///
+    /// ```
+    /// use ponko::{d2::Transform, prelude::*};
+    /// use ponko::skeleton2d::{BonePose, PhysicsConstraint, Skeleton, SkeletonData};
+    /// let mut data = SkeletonData::new();
+    /// let cape = data.add_bone("cape", None, BonePose::IDENTITY, 10.0);
+    /// let mut lag = PhysicsConstraint::new("lag", cape);
+    /// lag.x = 1.0;
+    /// data.add_physics_constraint(lag);
+    /// let mut hero = Skeleton::new(std::sync::Arc::new(data));
+    /// hero.manual = true;
+    /// hero.update(1.0 / 60.0);
+    /// hero.moved(Transform::at(vec2(0.0, 0.0)), Transform::at(vec2(5.0, 0.0)));
+    /// hero.update(1.0 / 60.0);
+    /// assert!(hero.bone_position(cape).x < -4.0, "the cape stayed behind");
+    /// ```
+    pub fn moved(&mut self, from: Transform, to: Transform) {
+        let share = self.physics_movement;
+        if self.springs.is_empty() || !(share.is_finite() && share > 0.0) {
+            return;
+        }
+        // Both in the new scale, measured from the new place: only the way
+        // between them counts, exactly so far from the origin too.
+        let back = (from.position - to.position) * share;
+        let turned = angle_delta(from.rotation, to.rotation) * share;
+        let was = Affine2::from_scale_angle_translation(to.scale, to.rotation - turned, back);
+        let is = Affine2::from_scale_angle_translation(to.scale, to.rotation, Vec2::ZERO);
+        let by = is.inverse() * was;
+        if by.is_finite() {
+            for s in &mut self.springs {
+                s.moved(by);
+            }
+        }
+    }
+
     /// Starts every physics constraint's springs over from where its bone
-    /// is now, as if the skeleton had always stood there (after moving it
-    /// a long way at once, say).
+    /// is now, as if the skeleton had always stood there. Call it as the
+    /// entity teleports, so that nothing swings from the jump.
     pub fn reset_physics(&mut self) {
         for s in &mut self.springs {
             s.reset();

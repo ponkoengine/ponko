@@ -73,7 +73,7 @@ impl Camera2D {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("Duel", 800, 600).run_headless(1, |ctx| {
+    /// Game::new("Duel", 800, 600).run_headless_with(1, |ctx| {
     ///     assert_eq!(ctx.camera.screen_rect(), Rect::new(0.0, 0.0, 800.0, 600.0));
     /// });
     /// ```

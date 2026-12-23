@@ -559,7 +559,7 @@ impl Input {
     /// use ponko::input::{ControllerFamily, FakeGamepads, GamepadInfo};
     /// let fake = FakeGamepads::new();
     /// fake.connect(GamepadInfo::new("Wireless Controller").ids(0x054c, 0x09cc));
-    /// Game::new("t", 1, 1).gamepad_backend(fake.clone()).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).gamepad_backend(fake.clone()).run_headless_with(0, |ctx| {
     ///     let pad = ctx.input.gamepads()[0];
     ///     assert_eq!(ctx.input.gamepad_info(pad).unwrap().family, ControllerFamily::PlayStation);
     /// });
@@ -643,7 +643,7 @@ impl Input {
     /// use ponko::input::{FakeGamepads, GamepadInfo, Rumble};
     /// let fake = FakeGamepads::new();
     /// let device = fake.connect(GamepadInfo::new("Pad"));
-    /// Game::new("t", 1, 1).gamepad_backend(fake.clone()).run_headless(2, |ctx| {
+    /// Game::new("t", 1, 1).gamepad_backend(fake.clone()).run_headless_with(2, |ctx| {
     ///     let pad = ctx.input.gamepads()[0];
     ///     ctx.input.rumble(pad, Rumble::new(1.0, 0.5).seconds(10.0));
     /// });
@@ -717,7 +717,7 @@ impl Input {
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
     /// use ponko::input::{Gamepad, GamepadButton, InputDevice};
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let pad = Gamepad::from_slot(0).unwrap();
     ///     ctx.input.feed(InputEvent::GamepadButton(pad, GamepadButton::South, true));
     ///     assert_eq!(ctx.input.last_device(), InputDevice::Gamepad(pad));
@@ -752,7 +752,7 @@ impl Input {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::input::{Gamepad, InputDevice};
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let pad = InputDevice::Gamepad(Gamepad::from_slot(0).unwrap());
     ///     assert!(ctx.input.assign_player(1, pad));
     ///     assert_eq!(ctx.input.player_device(1), Some(pad));
@@ -863,7 +863,7 @@ impl Input {
     ///         ctx.input.assign_player(player, InputDevice::Gamepad(pad));
     ///     }
     /// }
-    /// # Game::new("t", 1, 1).sim_system(join).run_headless(1, |_| {});
+    /// # Game::new("t", 1, 1).sim_system(join).run_headless(1);
     /// ```
     #[must_use]
     pub fn join_pressed(&self, button: GamepadButton) -> Option<Gamepad> {

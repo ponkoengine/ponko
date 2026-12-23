@@ -509,7 +509,7 @@ page's own:
 ponko::web::on_failure(|failure| {
     Some(format!("Sorry, the game crashed ({failure}). Reload the page to play again."))
 });
-Game::new("My Game", 800, 600).run(|_ctx| {});
+Game::new("My Game", 800, 600).run();
 ```
 
 For a panic the callback runs inside the panic hook: keep it short, and

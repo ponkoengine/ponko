@@ -931,7 +931,7 @@ impl<T: Interpolate> SnapshotStream<T> {
 /// use ponko::prelude::*;
 /// let world = Game::new("remote", 1, 1)
 ///     .system(systems::apply_net_poses)
-///     .run_headless(60, |ctx| {
+///     .run_headless_with(60, |ctx| {
 ///         let mut pose = ponko::net::NetPose::default();
 ///         pose.stream.push(0.0, 0.0, ponko::net::Pose::at(vec3(0.0, 0.0, 0.0)));
 ///         pose.stream.push(1.0, 1.0, ponko::net::Pose::at(vec3(100.0, 0.0, 0.0)));

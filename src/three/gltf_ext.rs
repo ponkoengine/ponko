@@ -1773,7 +1773,7 @@ pub enum ModelProjection {
 ///     transform: ponko::d3::Transform::at(vec3(0.0, 1.0, 5.0)),
 ///     projection: ModelProjection::Perspective { fov_y: 0.8, aspect: None, near: 0.05, far: Some(200.0) },
 /// };
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     shot.apply(&mut ctx.scene3d.camera, &ponko::d3::Transform::default());
 ///     assert_eq!(ctx.scene3d.camera.fov_y, 0.8);
 ///     assert_eq!(ctx.scene3d.camera.position, vec3(0.0, 1.0, 5.0));

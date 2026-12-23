@@ -796,7 +796,7 @@ fn offscreen_soak_draws_a_mesh_before_and_after_surface_changes() {
                 _ => unreachable!("the third observation ended the run"),
             }
         });
-    let world = match game.try_run_headless(10, |ctx| {
+    let world = match game.try_run_headless_with(10, |ctx| {
         let mesh = ctx.gfx.create_plain_mesh(&MeshData::cube(1.0));
         ctx.world.spawn((Transform3D::default(), Model::new(mesh)));
         ctx.scene3d.camera.position = vec3(0.0, 1.0, 3.0);
