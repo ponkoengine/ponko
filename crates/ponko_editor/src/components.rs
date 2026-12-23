@@ -18,7 +18,7 @@ use crate::transform;
 
 /// The components of `entity`, those from its prefab too, without the ones
 /// the editor keeps for itself.
-pub fn names<'d>(doc: &'d Document, id: Id) -> impl Iterator<Item = &'d str> {
+pub fn names(doc: &Document, id: Id) -> impl Iterator<Item = &str> {
     let entity = doc.entity(id);
     let own = entity.into_iter().flat_map(|e| e.components.keys());
     let given = doc.given(id).into_iter().flat_map(Map::keys);

@@ -326,7 +326,12 @@ pub fn edit(ui: &mut Ui, salt: usize, width: f32, number: &Number, env: &mut Env
         }
         drag(ui, id, &response, number, rect.width(), shown, env, &mut to);
         if let Some(why) = refused.and_then(|t| t.why) {
-            response = response.on_hover_text(format!("{why}. Before that it was {}.", short(shown)));
+            let hint = if env.many > 1 {
+                why
+            } else {
+                format!("{why}. Before that it was {}.", short(shown))
+            };
+            response = response.on_hover_text(hint);
         }
         response
     };
@@ -604,11 +609,13 @@ fn paint(ui: &Ui, rect: Rect, number: &Number, shown: f64, refused: Option<&Typi
     let left = rect.left() + if number.tag.is_some() { 5.0 } else { 8.0 };
     let room = rect.right() - 3.0 - left;
     let line = |text: String, font: egui::FontId, color| painter.layout_no_wrap(text, font, color);
-    let whole = short(shown);
+    // The engine's way to say that a number names nothing.
+    let nothing = number.whole && shown == f64::from(u32::MAX);
+    let whole = if nothing { "None".into() } else { short(shown) };
     let (text, color) = match refused {
         Some(typing) => (typing.text.clone(), t.error),
         None if number.mixed => (super::DIFFER.into(), t.text_dim),
-        None if ui.is_enabled() => (whole.clone(), t.text),
+        None if ui.is_enabled() && !nothing => (whole.clone(), t.text),
         None => (whole.clone(), t.text_dim),
     };
     let mut galley = line(text, theme::regular(size::BODY), color);

@@ -722,6 +722,7 @@ impl Inspector {
         true
     }
 
+    #[expect(clippy::too_many_arguments, reason = "all of it is needed to draw one line")]
     fn section_head(
         &self,
         ui: &mut Ui,
@@ -1465,10 +1466,16 @@ fn fields_of(ui: &mut Ui, section: &mut Section, env: &mut Env) -> bool {
     let nothing = schema["type"] == "null"
         || fields.is_some_and(Map::is_empty)
         || (value.is_null() && fields.is_none() && schema["type"].is_null() && schema["anyOf"].is_null());
-    if nothing {
+    // One with names of its own making.
+    let empty = fields.is_none() && value.as_object().is_some_and(Map::is_empty) && schema["anyOf"].is_null();
+    if nothing || empty {
         ui.horizontal(|ui| {
             ui.add_space(14.0);
-            let text = "Nothing to set: having it is enough.";
+            let text = if empty {
+                "Nothing in it. The game's code fills it."
+            } else {
+                "Nothing to set: having it is enough."
+            };
             ui.label(RichText::new(text).size(size::SMALL).color(t.text_faint));
         });
         return false;
@@ -1565,7 +1572,7 @@ fn write_back(
         None if ids.len() > 1 => known(),
         None => HashSet::new(),
     };
-    writer.refused = None;
+    let refused = writer.refused.take();
     match edit.make(level, &what, &mut writer.began) {
         Ok(()) if ids.len() > 1 => {
             editor.done(label);
@@ -1581,7 +1588,12 @@ fn write_back(
         Err((id, why)) => {
             let label = level.doc.label(id);
             let why = format!("{label}: {why}. Nothing was changed.");
-            writer.refused = Some((name.clone(), first.path.clone(), why));
+            let now = Some((name.clone(), first.path.clone(), why.clone()));
+            // A drag that goes on says it once.
+            if ids.len() > 1 && refused != now {
+                editor.toast(Weight::Error, why);
+            }
+            writer.refused = now;
             section.value = section.before.clone();
             return;
         }
