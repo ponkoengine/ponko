@@ -317,9 +317,50 @@ fn default_limits_are_the_documented_ones() {
     assert_eq!(l.address_key, AddressKey::Ip);
     assert_eq!(l.connections_per_address, 16);
     assert_eq!((l.requests_per_second, l.request_burst), (10.0, 20.0));
-    assert_eq!((l.relay_bytes_per_second, l.relay_burst_bytes), (262_144.0, 524_288.0));
+    assert_eq!(
+        (l.relay_bytes_per_second, l.relay_burst_bytes),
+        (1_310_720.0, 2_621_440.0)
+    );
     assert_eq!((l.max_request_bytes, l.max_relay_bytes), (1024, 4096));
     assert_eq!((l.max_room_size, l.max_meta_bytes, l.max_rooms), (16, 256, 10_000));
     assert_eq!(l.idle_timeout, Duration::from_secs(60));
     assert_eq!(l.room_idle_timeout, Duration::from_secs(12 * 3600));
+}
+
+/// Replication's default budget with what the message protocol adds, to each
+/// of `clients` for `seconds`: how many relay messages the server dropped, and
+/// how many it told the host of.
+fn host_a_full_game(clients: usize, seconds: usize) -> (u64, u64) {
+    let mut limits = limits();
+    limits.max_room_size = 64;
+    let mut lobby = Lobby::new(clients + 1, limits);
+    let room = lobby.create(0, clients as u16 + 1);
+    lobby.join(&(1..=clients).collect::<Vec<_>>(), &room.code);
+    let members: Vec<_> = lobby.clients[1..].iter().map(|c| c.me().unwrap()).collect();
+    let packet = vec![7; ponko::net::DEFAULT_BUDGET as usize / 50 + 40];
+    for step in 0..seconds * 100 {
+        for &to in members.iter().filter(|_| step % 2 == 0) {
+            // Not unreliable: the loopback delivers the newest first.
+            lobby.clients[0].relay(Some(to), Lane::Reliable, &packet).unwrap();
+        }
+        lobby.step();
+        lobby.events.iter_mut().for_each(Vec::clear);
+    }
+    lobby.steps(10);
+    let sent = seconds * 50 * clients;
+    assert_eq!(lobby.server.stats().relay_in, sent as u64);
+    (lobby.server.stats().relay_dropped, lobby.clients[0].relay_dropped())
+}
+
+#[test]
+fn the_defaults_carry_a_full_budget_to_each_of_15_clients() {
+    assert_eq!(host_a_full_game(15, 6), (0, 0));
+}
+
+#[test]
+fn a_host_over_the_relay_limit_is_told_how_much_was_dropped() {
+    let (dropped, told) = host_a_full_game(30, 8);
+    assert!(dropped > 1000, "{dropped}");
+    // Once a second: what was dropped since comes with the next one.
+    assert!(told > 0 && told <= dropped, "{told} of {dropped}");
 }

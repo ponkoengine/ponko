@@ -98,6 +98,9 @@ pub(super) struct Network {
     pub(super) in_flight: Vec<Datagram>,
     /// Ticks between send and earliest delivery.
     pub(super) delay: u64,
+    /// Per receiver: its line carries this many bytes a tick, and the rest
+    /// waits; and the tick it is free.
+    pub(super) narrow: BTreeMap<SocketAddr, (f64, f64)>,
     /// Drop every nth submitted datagram (zero: none).
     pub(super) drop_every: u64,
     /// Drop this many of every 1000 submitted datagrams, picked by a hash
@@ -182,11 +185,16 @@ impl PacketTransport for Port {
         if let Some(mangle) = &mut n.mangle {
             mangle(&mut bytes);
         }
+        let tick = n.tick;
+        let wait = n.narrow.get_mut(&to).map_or(0, |(carries, free)| {
+            *free = free.max(tick as f64) + bytes.len() as f64 / *carries;
+            *free as u64 - tick
+        });
         let datagram = Datagram {
             from: self.me,
             to,
             bytes,
-            due: n.tick + n.delay + jitter,
+            due: n.tick + wait + n.delay + jitter,
         };
         n.log.push(datagram.clone());
         let lost = n.loss_per_mille != 0 && roll % 1000 < n.loss_per_mille;

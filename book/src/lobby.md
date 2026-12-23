@@ -43,6 +43,10 @@ LOBBY_WEB=0.0.0.0:7701 cargo run -p ponko_lobby   # and browsers on ws://
 | `LOBBY_STUN` | empty: off | Answers STUN requests on this UDP address (usually `0.0.0.0:3478`), for [WebRTC peers](webrtc.md#stun-turn-and-nats) |
 | `LOBBY_TRUSTED_PROXIES` | empty: none | Reverse proxies in front of `LOBBY_WEB` (addresses or ranges, such as `127.0.0.1,10.0.0.0/8`) whose `X-Forwarded-For` header the server believes, so browsers' limits count per player (see [Behind a proxy](#behind-a-proxy)) |
 | `LOBBY_MAX_CLIENTS` | 1024 | Clients the UDP endpoint takes |
+| `LOBBY_RELAY_KIB` | 1280 | KiB a second one address may send through the relay, and twice that at once ([how much a game needs](#game-sessions-through-the-relay)) |
+| `LOBBY_ADDRESS_CONNECTIONS` | 16 | Connections one address may hold; players behind the same router count together |
+| `LOBBY_ROOM_SIZE` | 16 | Members in the largest room |
+| `LOBBY_IDLE_SECS` | 60 | Closes a connection that is in no room and no queue for this long |
 | `LOBBY_ROOM_IDLE_MINS` | 720 (12 h) | Closes a room after this long without a request or relay message; keep it longer than a match (see [Direct or relayed](#direct-or-relayed)) |
 | `LOBBY_HZ` | 100 | Polls per second; a relayed message waits at most one poll |
 | `LOBBY_REPORT_SECS` | 10 | How often it logs a `lobby_report` line; 0: never |
@@ -217,9 +221,25 @@ as over UDP. What that costs:
   (10 ms at `LOBBY_HZ=100`). Give a lockstep session a larger
   `input_delay` than on a local network.
 - **The relay budget**: session traffic counts towards the sender's relay
-  limit (256 KiB a second per address by default). A lockstep host sends
-  every input to every member, so a full 8-player session at 60 Hz with
-  large inputs may need a larger `relay_bytes_per_second`.
+  limit, 1.25 MiB a second per address by default (`LOBBY_RELAY_KIB`). The
+  host sends to everyone, so nearly all of it is the host's. With
+  replication that is
+
+  `clients × (budget + about 3 KiB)` a second:
+
+  | Clients | At the default budget (64 KiB) | At `.budget(32 * 1024)` |
+  |---|---|---|
+  | 4 | 268 KiB | 140 KiB |
+  | 7 | 469 KiB | 245 KiB |
+  | 15 (a full room of 16) | 1005 KiB | 525 KiB |
+
+  A replication host knows the server's limit and shares it: with more
+  clients than it carries, each gets a smaller budget and nothing is
+  dropped. A lockstep host sends every input to every member: small, unless
+  the inputs are large. Whoever sends too much anyway gets a
+  `LobbyEvent::RelayLimited` with how much was dropped, and
+  `LobbyClient::relay_dropped()` adds it up. For the server's own line, add
+  up its rooms: it receives and sends all of it.
 - **Host migration**: if the room's host leaves (or loses its lobby
   connection), the server tells the room, and the session ends as soon as
   that news arrives, without waiting for the silence timeout: a lockstep
@@ -276,14 +296,14 @@ Every limit is a field of `LobbyLimits`; each one has a test in
 | Limit | Default | Over it |
 |---|---|---|
 | Requests per address (create, join, leave, queue, ...) | 10 a second, bursts of 20 | Refused with `RateLimited` (told at most once a second) |
-| Relay bytes per address | 256 KiB a second, bursts of 512 KiB | Dropped (counted in `relay_dropped`) |
-| Connections per address | 16 | Refused with `TooManyConnections`, then closed |
+| Relay bytes per address (`LOBBY_RELAY_KIB`) | 1.25 MiB a second, bursts of 2.5 MiB | Dropped (counted in `relay_dropped`), and the sender told `RelayLimited` at most once a second |
+| Connections per address (`LOBBY_ADDRESS_CONNECTIONS`) | 16 | Refused with `TooManyConnections`, then closed |
 | Request size | 1 KiB | Refused with `TooLarge` |
 | Relay payload | 4 KiB (the client checks it too) | Dropped |
-| Room size | 16 | Refused with `BadSize` |
+| Room size (`LOBBY_ROOM_SIZE`) | 16 | Refused with `BadSize` |
 | Room text, queue name | 256 bytes | Refused with `TooLarge` |
 | Rooms | 10 000 | Refused with `ServerFull` |
-| Idle connection: in no room and no queue | 60 s | Told `Left(Idle)`, then closed |
+| Idle connection: in no room and no queue (`LOBBY_IDLE_SECS`) | 60 s | Told `Left(Idle)`, then closed |
 | Idle room: no request or relay message from any member (`LOBBY_ROOM_IDLE_MINS`) | 12 h | Members told `Left(Idle)`, room closed |
 | Silent link: no packet at all (a client that vanished, a half-open connection) | 10 s | Dropped by the endpoint, the member leaves its room |
 | WebSocket handshake | 5 s, 64 at once | Connection closed |

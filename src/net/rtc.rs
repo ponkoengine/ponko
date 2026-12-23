@@ -446,6 +446,8 @@ pub(super) struct RtcTransport {
     max_conns: usize,
     next_conn: u64,
     now: Duration,
+    /// Connections that ended, for the endpoint to hear of.
+    gone: Vec<u64>,
 }
 
 impl RtcTransport {
@@ -458,6 +460,7 @@ impl RtcTransport {
             max_conns: max_clients + SPARE_CONNECTIONS,
             next_conn: 1,
             now: Duration::ZERO,
+            gone: Vec::new(),
         }
     }
 
@@ -484,6 +487,7 @@ impl RtcTransport {
             max_conns: 1,
             next_conn: 2,
             now: Duration::ZERO,
+            gone: Vec::new(),
         };
         transport.flush_signals();
         transport
@@ -535,6 +539,7 @@ impl RtcTransport {
     fn drop_conn(&mut self, conn: u64, tell: bool) {
         if let Some(c) = self.conns.remove(&conn) {
             self.agent.close(conn);
+            self.gone.push(conn);
             if tell {
                 self.signaling.send(c.peer, encode(c.session, Signal::Bye));
             }
@@ -602,6 +607,10 @@ impl PacketTransport for RtcTransport {
         for conn in stale {
             self.drop_conn(conn, true);
         }
+    }
+
+    fn departed(&mut self) -> Option<(SocketAddr, &'static str)> {
+        self.gone.pop().map(|conn| (conn_addr(conn), "the connection closed"))
     }
 
     fn signal_peer(&self, addr: SocketAddr) -> Option<u64> {

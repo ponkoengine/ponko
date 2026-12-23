@@ -460,6 +460,8 @@ pub struct NavMesh3D {
     // Keep the ECS resource's box in place while querying components. Moving this
     // owned state out and back avoids a boxed resource allocation on every tick.
     state: Option<NavState>,
+    /// A navigation step ran on it.
+    stepped: bool,
 }
 
 struct NavState {
@@ -558,7 +560,10 @@ impl NavMesh3D {
     /// assert!(ponko::d3::NavMesh::bake(&[source], ponko::nav::NavBakeSettings::default()).is_ok());
     /// ```
     pub fn bake(sources: &[NavSource], settings: NavBakeSettings) -> Result<Self, NavBakeError> {
-        NavState::bake(sources, settings).map(|state| Self { state: Some(state) })
+        NavState::bake(sources, settings).map(|state| Self {
+            state: Some(state),
+            stepped: false,
+        })
     }
     /// Bakes the level that is in the world: every solid
     /// [`d3::Collider`](crate::d3::Collider) that stands still (alone, or with
@@ -1571,7 +1576,17 @@ fn step_world(world: &mut World, dt: f32) {
         return;
     };
     step(&mut nav, world, dt);
-    world.resource_mut::<NavMesh3D>().state = Some(nav);
+    let kept = world.resource_mut::<NavMesh3D>();
+    kept.state = Some(nav);
+    kept.stepped = true;
+}
+
+/// An agent that has somewhere to go on a navmesh no step has run on.
+pub(crate) fn left_standing(world: &World) -> Option<Entity> {
+    let nav = world.get_resource::<NavMesh3D>().filter(|nav| !nav.stepped)?;
+    nav.state.as_ref()?;
+    let mut agents = world.query_ref::<(Entity, &NavAgent3D)>().iter();
+    agents.find(|(_, a)| a.destination.is_some()).map(|(e, _)| e)
 }
 
 /// One navigation tick on explicit inputs: the baked state, the world whose
@@ -2162,7 +2177,10 @@ mod tests {
         if from_zero {
             let source = NavSource::from_mesh(&MeshData::plane(20.0), Transform3D::at(at));
             let state = NavState::bake_from(&[source], NavBakeSettings::default(), Some(Vec3::ZERO)).unwrap();
-            ctx.world.insert_resource(NavMesh3D { state: Some(state) });
+            ctx.world.insert_resource(NavMesh3D {
+                state: Some(state),
+                stepped: false,
+            });
         }
         tick(&mut ctx, 100);
         let crowd: Vec<Entity> = entities.into_iter().step_by(2).collect();

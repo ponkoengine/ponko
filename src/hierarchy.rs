@@ -584,6 +584,37 @@ impl WorldHierarchy for World {
     }
 }
 
+/// An entity that isn't where its attachment puts it, in a world whose
+/// hierarchy no tick has updated yet: nothing takes it along.
+pub(crate) fn left_behind(world: &World) -> Option<Entity> {
+    if world.get_resource::<State>().is_some_and(|s| s.ticked) {
+        return None;
+    }
+    let off = world
+        .query_ref::<(Entity, &Attached, &T2)>()
+        .iter()
+        .find(|(_, a, t)| {
+            let parent = world.get::<T2>(a.to).filter(|_| world.get::<Attached>(a.to).is_none());
+            parent.is_some_and(|p| {
+                let at = p.position + Vec2::from_angle(p.rotation).rotate(a.offset * p.scale);
+                at.distance_squared(t.position) > 1e-2
+            })
+        })
+        .map(|(e, ..)| e);
+    #[cfg(feature = "3d")]
+    let off = off.or_else(|| {
+        world
+            .query_ref::<(Entity, &Attached3D, &T3)>()
+            .iter()
+            .find(|(_, a, t)| {
+                let at = crate::attach::place3d(world, **a);
+                at.is_some_and(|at| at.position.distance_squared(t.position) > 1e-2)
+            })
+            .map(|(e, ..)| e)
+    });
+    off
+}
+
 /// The hierarchy's edits on [`Commands`], for systems that can't change the
 /// world directly: a system iterating a query, a view system
 /// (`sys.commands`), the threads of a parallel query (one buffer behind a
@@ -863,6 +894,8 @@ struct State {
     stale: Vec<Entity>,
     /// The number of this update, for [`Children::moved`].
     update: u64,
+    /// A tick's update ran: the game has the system, or does it by hand.
+    ticked: bool,
     /// [`place_flat`]'s scratch: each root's children if it moved, else 0;
     /// the attached entities in query order and where they go.
     moved_kids: Vec<u32>,
@@ -988,6 +1021,7 @@ fn update_with(world: &mut World, s: &mut State, mode: Mode) {
             world.despawn_recursive(broken);
         }
         s.links.seen = world.advance_change_tick();
+        s.ticked = true;
     }
 }
 
