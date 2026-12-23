@@ -154,6 +154,9 @@ const ASSET_FIELDS: [(&str, &str, AssetKind); 6] = [
     ("ShadowMesh", "mesh", AssetKind::Mesh),
 ];
 
+/// Components that put their own picture into the sprite beside them.
+const PLAY: [&str; 2] = ["Animation", "SpriteAnimator"];
+
 /// Components that change nothing in the drawn world.
 const NOT_DRAWN: [&str; 5] = [
     "Children",
@@ -349,6 +352,84 @@ impl Stage {
             .map(|((id, component), why)| (*id, component.as_str(), why.as_str()))
     }
 
+    /// Everything that is there, by entity: its components, where it is and
+    /// what is wrong with it. To compare two stages.
+    #[cfg(test)]
+    pub fn contents(&mut self, doc: &Document) -> BTreeMap<String, Value> {
+        let mut names: HashMap<Id, String> = doc.ids().iter().map(|id| (*id, id.to_string())).collect();
+        for (link, instance) in &self.instances {
+            let parts = instance.ids.iter().enumerate();
+            names.extend(parts.map(|(i, id)| (*id, format!("{link} part {}", i + 1))));
+        }
+        let mut out = BTreeMap::new();
+        let world = &mut self.game.ctx().world;
+        let all: Vec<Entity> = world.query::<(Entity, &OnStage)>().iter().map(|(e, _)| e).collect();
+        for entity in all {
+            let id = entity.to_bits();
+            let name = names
+                .get(&id)
+                .cloned()
+                .unwrap_or_else(|| format!("{id}, which is gone"));
+            // The list of who hangs off it stays, empty, a probe counts how
+            // often it was taken, and colliders bring a body of their own.
+            const OWN: [&str; 8] = [
+                "Children",
+                "ReflectionProbe3D",
+                "Transform2D",
+                "Transform3D",
+                "RigidBody",
+                "RigidBody3D",
+                "Velocity",
+                "Velocity3D",
+            ];
+            for component in self.reflected.iter().filter(|c| !OWN.contains(&c.as_str())) {
+                if let Ok(value) = world.get_json(entity, component) {
+                    out.insert(format!("{name}: {component}"), value);
+                }
+            }
+        }
+        for (id, name) in &names {
+            let Some(spot) = self.spots.get(id) else { continue };
+            // Where it is drawn, and where a click finds it, if the document
+            // says where: some components bring a place of their own, also
+            // to what it hangs off, and a held item is before the camera.
+            let entity = Entity::from_bits(*id);
+            let up = |id: &Id| doc.entity(*id).and_then(|e| e.parent());
+            let line: Vec<Id> = std::iter::successors(Some(*id), up).take(99).collect();
+            let says = |place: &str| {
+                let of = |id| {
+                    self.applied
+                        .get(id)
+                        .is_some_and(|e: &Arc<document::Entity>| e.has(place) && !e.has("HeldItem"))
+                };
+                line.iter().all(of)
+            };
+            let flat = world.get::<d2::Transform>(entity).filter(|_| says("Transform2D"));
+            let solid = world.get::<d3::Transform>(entity).filter(|_| says("Transform3D"));
+            let drawn = json!({
+                "flat": flat.map(|t| transform::write_2d(t)),
+                "solid": solid.map(|t| transform::write_3d(t)),
+            });
+            out.insert(format!("{name} is drawn"), drawn);
+            let there = json!({
+                "flat": spot.flat.as_ref().map(transform::write_2d),
+                "solid": spot.solid.as_ref().map(transform::write_3d),
+                "quad": spot.quad.as_ref().map(|q| (q.corners.map(|c| c.to_array()), q.z, &q.image)),
+                "body": spot.body.as_ref().map(|b| transform::write_3d(&b.at)),
+            });
+            out.insert(format!("{name} is at"), there);
+        }
+        for ((id, component), why) in &self.problems {
+            let name = names.get(id).cloned().unwrap_or_else(|| format!("{id}, which is gone"));
+            out.insert(format!("{name}, problem with {component}"), json!(why));
+        }
+        for (id, file) in &self.missing {
+            let name = names.get(id).cloned().unwrap_or_else(|| format!("{id}, which is gone"));
+            out.insert(format!("{name} misses"), json!(file));
+        }
+        out
+    }
+
     /// How many assets are loaded and asked for, while some are missing.
     pub fn progress(&self) -> Option<(usize, usize)> {
         let done = self.loading.values().filter(|l| matches!(l, Loading::Done)).count();
@@ -385,19 +466,33 @@ impl Stage {
         let ctx = self.game.ctx();
         for &id in &ids {
             let entity = Entity::from_bits(id);
-            if doc.entity(id).is_some() && !ctx.world.is_alive(entity) && !ctx.world.spawn_at(entity, (OnStage,)) {
+            if doc.entity(id).is_none() || ctx.world.is_alive(entity) {
+                continue;
+            }
+            // The engine may have despawned it: all of it is new now.
+            self.applied.remove(&id);
+            if !ctx.world.spawn_at(entity, (OnStage,)) {
                 let why = "the engine can't give it its id".to_string();
                 self.problems.insert((id, "EntityName".into()), why);
             }
         }
         ids.retain(|&id| {
-            let entity = doc.entity(id).cloned().filter(|_| !hidden.contains(&id));
-            match entity {
+            let entity = doc.entity(id).cloned();
+            if let Some(path) = entity.as_ref().and_then(|e| e.prefab()) {
+                // Hidden or not: what hangs off it stands where it says.
+                self.read_given(doc, path);
+            }
+            match entity.filter(|_| !hidden.contains(&id)) {
                 Some(link) if link.prefab().is_some() => self.put_together(doc, id, &link),
                 entity => {
                     self.take_apart(id);
                     let stays = self.apply(id, entity.as_ref());
-                    return !stays || !self.spots.contains_key(&id);
+                    let Some(spot) = self.spots.get(&id).filter(|_| stays) else {
+                        return true;
+                    };
+                    let (flat, solid) = (spot.flat, spot.solid);
+                    self.stand(id, flat, solid);
+                    return false;
                 }
             }
             true
@@ -412,7 +507,6 @@ impl Stage {
             ids.extend(children.filter(|&child| seen.insert(child)));
             at += 1;
         }
-        let mut moved = false;
         for id in ids {
             if doc.entity(id).is_none() {
                 self.spots.remove(&id);
@@ -420,37 +514,20 @@ impl Stage {
             }
             let spot = Spot::new(doc, id);
             let (flat, solid) = (spot.flat, spot.solid);
-            moved |= self.put_beyond(doc, id, &spot);
+            self.stand(id, flat, solid);
             self.place(id, spot);
             self.place_parts(id, flat, solid);
         }
-        if moved {
-            // What hangs off those goes along.
-            self.game.ctx().world.update_hierarchy();
-        }
     }
 
-    /// Moves `id` to where it is if it hangs off something without a
-    /// transform: the engine places such things only when it loads a level.
-    /// Whether it did.
-    fn put_beyond(&mut self, doc: &Document, id: Id, spot: &Spot) -> bool {
-        let Some(up) = doc.entity(id).and_then(|e| e.parent()) else {
-            return false;
-        };
-        let mut moved = false;
-        let entity = Entity::from_bits(id);
-        let world = &mut self.game.ctx().world;
-        if let Some(flat) = spot.flat.filter(|_| !transform::has(doc, up, "Transform2D"))
-            && let Some(there) = world.get_mut::<d2::Transform>(entity)
-        {
-            (*there, moved) = (flat, true);
+    /// Has `doc` know what prefab `path` gives its root.
+    fn read_given(&mut self, doc: &mut Document, path: &str) {
+        if doc.is_given(path) {
+            return;
         }
-        if let Some(solid) = spot.solid.filter(|_| !transform::has(doc, up, "Transform3D"))
-            && let Some(there) = world.get_mut::<d3::Transform>(entity)
-        {
-            (*there, moved) = (solid, true);
-        }
-        moved
+        let assets = self.assets.clone().map(Folder);
+        let read = |name: &str| read_file(assets.as_ref(), name);
+        doc.give(path, self.prefabs.given(path, &read).ok());
     }
 
     /// Makes link `id` and its parts what the prefab and the link say.
@@ -461,9 +538,6 @@ impl Stage {
         if !same {
             let assets = self.assets.clone().map(Folder);
             let read = |name: &str| read_file(assets.as_ref(), name);
-            if !doc.is_given(path) {
-                doc.give(path, self.prefabs.given(path, &read).ok());
-            }
             let made = self.prefabs.assemble(link, &read);
             self.take_apart(id);
             match made {
@@ -489,6 +563,7 @@ impl Stage {
         // Where it is, the link says, which may have moved since.
         let given = doc.given(id);
         for name in PLACES {
+            let given = given.filter(|_| !link.is_removed(name));
             let value = match (given.and_then(|given| given.get(name)), link.get(name)) {
                 (Some(given), Some(own)) => prefabs::with_changes(given, own),
                 (Some(value), None) | (None, Some(value)) => value.clone(),
@@ -628,24 +703,42 @@ impl Stage {
     /// File `name` of the project changed: looks at the prefabs that have
     /// it in them again.
     pub fn file_changed(&mut self, doc: &mut Document, name: &str) {
-        let uses = |link: &document::Entity| link.prefab().filter(|p| self.prefabs.uses(p, name)).map(str::to_string);
-        let links: Vec<(Id, String)> = doc
-            .ids()
-            .iter()
-            .filter_map(|&id| Some((id, uses(doc.entity(id)?)?)))
-            .collect();
+        let uses = |file: &str| self.prefabs.uses(file, name);
+        let mut ids = doc.ids().to_vec();
+        // Ground that didn't load may now: its file, or one that names.
+        self.shapes.retain(|_, shape| shape.is_some());
+        ids.retain(|&id| {
+            doc.entity(id).and_then(|e| e.prefab()).is_some_and(uses) || self.problem(id, "TerrainFile").is_some()
+        });
+        doc.forget_given_of(uses);
         let around = self.around.as_ref().and_then(|a| a.files.first());
         let around = around.is_some_and(|(around, _)| self.prefabs.uses(around, name));
         self.prefabs.forget(name);
         if around {
             self.surround_again();
         }
-        for (id, path) in &links {
-            doc.give(path, None);
+        for id in &ids {
             self.take_apart(*id);
         }
-        let ids: Vec<Id> = links.into_iter().map(|(id, _)| id).collect();
         doc.touch(&ids);
+    }
+
+    /// Has entity `id` drawn at `flat` or `solid`, where the document has
+    /// it. The engine takes what is attached along with its parent, and
+    /// leaves it there when it is taken off, or its parent has no place.
+    fn stand(&mut self, id: Id, flat: Option<d2::Transform>, solid: Option<d3::Transform>) {
+        let Some(applied) = self.applied.get(&id) else { return };
+        let (entity, world) = (Entity::from_bits(id), &mut self.game.ctx().world);
+        if let Some(at) = flat.filter(|_| applied.has("Transform2D"))
+            && world.get::<d2::Transform>(entity).is_some_and(|t| *t != at)
+        {
+            world.insert(entity, at);
+        }
+        if let Some(at) = solid.filter(|_| applied.has("Transform3D"))
+            && world.get::<d3::Transform>(entity).is_some_and(|t| *t != at)
+        {
+            world.insert(entity, at);
+        }
     }
 
     /// Notes that `id` is at `spot` now, and what it shows there.
@@ -766,7 +859,9 @@ impl Stage {
         let before = self.applied.remove(&id);
         let mut stays = before.is_some() && now.is_some();
         let before = before.unwrap_or_default();
-        let seen = |name: &String| PLACES.contains(&name.as_str()) || matches!(name.as_str(), "Sprite" | "Model");
+        let seen = |name: &String| {
+            PLACES.contains(&name.as_str()) || matches!(name.as_str(), "Sprite" | "Model" | "TerrainFile")
+        };
         let empty = Arc::default();
         let after = now.unwrap_or(&empty);
         // What failed is tried again.
@@ -791,14 +886,23 @@ impl Stage {
                 let _ = ctx.world.remove_json(entity, name);
             }
         }
+        // One that played left its last picture, in a sprite of its own if
+        // there was none.
+        let played = PLAY
+            .iter()
+            .any(|name| before.has(name) && before.get(name) != after.get(name));
+        if played && !after.has("Sprite") {
+            let _ = ctx.world.remove_json(entity, "Sprite");
+        }
         let mut held_back = Vec::new();
         for (name, value) in &after.components {
-            let same = before.get(name) == Some(value);
+            let again = failed.contains(name) || (played && name == "Sprite");
+            let same = before.get(name) == Some(value) && !again;
             stays &= same || !seen(name);
             if !self.reflected.contains(name) || NOT_DRAWN.contains(&name.as_str()) {
                 continue;
             }
-            if same && !failed.contains(name) {
+            if same {
                 continue;
             }
             // One that names no file yet: loading nothing would only fail.
@@ -812,6 +916,16 @@ impl Stage {
             if self.wants_asset(name, value) {
                 self.waiting.insert(id);
                 held_back.push(name.clone());
+                continue;
+            }
+            // The engine despawns an entity whose ground doesn't load.
+            if name == "TerrainFile"
+                && let Some(path) = value.get("path").and_then(Value::as_str)
+                && self.ground(path).is_none()
+            {
+                let _ = self.game.ctx().world.remove_json(entity, name);
+                let why = format!("no ground can be read from \"{path}\"");
+                self.problems.insert((id, name.clone()), why);
                 continue;
             }
             let ctx = self.game.ctx();
@@ -876,7 +990,13 @@ impl Stage {
             let mut applied = after.clone();
             if !held_back.is_empty() {
                 let applied = Arc::make_mut(&mut applied);
-                applied.components.retain(|name, _| !held_back.contains(name));
+                // Until then it shows what it showed, if it did.
+                for name in held_back {
+                    match before.get(&name).filter(|_| !failed.contains(&name)) {
+                        Some(shown) => drop(applied.components.insert(name, shown.clone())),
+                        None => drop(applied.components.remove(&name)),
+                    }
+                }
             }
             self.applied.insert(id, applied);
         }
