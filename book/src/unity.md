@@ -176,6 +176,11 @@ sampled at the file's frame rate, including clip endpoints and source key
 times. Constant tracks use STEP interpolation; other sampled tracks use
 LINEAR. The axis conversion, import scale and Z mirror match the rest pose.
 
+The takes' blend shape curves come along as morph weights, for meshes with a
+skin and without one, so a face animated in the model file moves. A take that
+moves a whole object without a skin, and animated properties such as
+visibility, are left out and named in the import report.
+
 The model's `.fbx.meta` `clipAnimations` entries select a take (`takeName`)
 and slice `firstFrame` through `lastFrame` into named clips. Each clip starts
 at zero seconds. Without entries, every take exports under its take name.
