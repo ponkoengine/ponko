@@ -218,6 +218,9 @@ pub struct Ctx {
     /// }
     /// ```
     pub events: Events,
+    /// Lists for the loops over [`touches`](Self::touches).
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    pub(crate) spare_touches: crate::collision::SpareTouches,
     /// Seed for `random()`.
     pub(crate) seed: u64,
     /// Index of the running system, so systems get different random streams.
@@ -530,6 +533,8 @@ impl Ctx {
             physics3d: crate::d3::Physics::default(),
             net: crate::net::Networking::default(),
             events: Events::default(),
+            #[cfg(any(feature = "physics", feature = "physics3d"))]
+            spare_touches: Default::default(),
             seed: crate::random::DEFAULT_SEED,
             system_index: 0,
             headless: false,

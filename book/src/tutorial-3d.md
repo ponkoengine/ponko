@@ -185,11 +185,10 @@ that lights it when the walker steps in:
   crates as it walks into them (light ones: `density` is in kg/m³).
 - `.sensor()` makes a collider that reports overlaps and blocks nothing.
   Inserted alone, it makes the post a fixed body.
-  The walker sets off sensors, and the physics step sends a
-  `CollisionStarted` event with `sensor` set
-  ([Collisions](physics.md#collisions); 3D sends the same events).
-- `light_touched_lanterns` runs after the step (`sim_system`) and lights
-  each lantern the walker touched.
+  The walker sets off sensors.
+- `light_touched_lanterns` runs after the physics step (`sim_system`) and
+  lights each lantern the walker began to touch: `ctx.touched_by::<Lantern>`
+  asks for exactly those ([Collisions](physics.md#collisions)).
 - This plugin's setup finds the lanterns with a query, so it is added after
   `Lanterns`, whose setup spawns them: plugins set up in the order they
   were added.

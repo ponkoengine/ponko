@@ -1,8 +1,9 @@
 //! Entity ids and the allocator that hands them out.
 
+use std::collections::HashSet;
 use std::fmt;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// A handle to a thing in the [`World`](crate::World). Cheap to copy and store.
 ///
@@ -506,6 +507,52 @@ impl Applying {
     }
 }
 
+/// Which entities were despawned while someone looks: see
+/// [`World::watch_despawns`](crate::World::watch_despawns).
+#[derive(Default)]
+pub(crate) struct Despawns {
+    /// The watches alive. Nothing is noted while there are none.
+    watches: AtomicU32,
+    /// How often every id was forgotten ([`Entities::reset`]).
+    resets: AtomicU32,
+    gone: Mutex<HashSet<Entity>>,
+}
+
+impl Despawns {
+    fn gone(&self) -> MutexGuard<'_, HashSet<Entity>> {
+        self.gone.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    #[cold]
+    fn note(&self, e: Entity) {
+        self.gone().insert(e);
+    }
+}
+
+/// Tells of the entities despawned since it was made, without borrowing the
+/// world: for the engine's iterators whose loop bodies change the world.
+#[doc(hidden)]
+pub struct DespawnWatch {
+    shared: Arc<Despawns>,
+    resets: u32,
+}
+
+impl DespawnWatch {
+    /// Whether `e` was despawned since this watch was made.
+    pub fn is_gone(&self, e: Entity) -> bool {
+        self.shared.resets.load(Ordering::Relaxed) != self.resets || self.shared.gone().contains(&e)
+    }
+}
+
+impl Drop for DespawnWatch {
+    fn drop(&mut self) {
+        if self.shared.watches.fetch_sub(1, Ordering::Relaxed) == 1 {
+            // Keeps its memory for the next watch.
+            self.shared.gone().clear();
+        }
+    }
+}
+
 pub(crate) struct Entities {
     slots: Vec<Slot>,
     free: Vec<u32>,
@@ -520,6 +567,8 @@ pub(crate) struct Entities {
     epoch: u32,
     /// The command buffer being applied.
     applying: Applying,
+    /// For [`watch_despawns`](Self::watch_despawns), once someone asked.
+    despawns: Option<Arc<Despawns>>,
 }
 
 impl Default for Entities {
@@ -532,6 +581,7 @@ impl Default for Entities {
             reserve: Arc::new(Reserve::new()),
             epoch: 0,
             applying: Applying::default(),
+            despawns: None,
         }
     }
 }
@@ -785,6 +835,11 @@ impl Entities {
     }
 
     pub(crate) fn free(&mut self, e: Entity) {
+        if let Some(despawns) = &self.despawns
+            && despawns.watches.load(Ordering::Relaxed) > 0
+        {
+            despawns.note(e);
+        }
         let slot = &mut self.slots[e.index as usize];
         slot.loc.archetype = DEAD;
         self.alive -= 1;
@@ -798,11 +853,28 @@ impl Entities {
         }
     }
 
+    pub(crate) fn watch_despawns(&mut self) -> DespawnWatch {
+        let shared = Arc::clone(self.despawns.get_or_insert_default());
+        shared.watches.fetch_add(1, Ordering::Relaxed);
+        let resets = shared.resets.load(Ordering::Relaxed);
+        DespawnWatch { shared, resets }
+    }
+
+    /// Ids mean other entities from now on: to the watches there are, every
+    /// entity is gone.
+    fn forget_despawns(&mut self) {
+        if let Some(despawns) = &self.despawns {
+            despawns.resets.fetch_add(1, Ordering::Relaxed);
+            despawns.gone().clear();
+        }
+    }
+
     /// Forgets every id, as a new allocator, but keeps sharing the same
     /// [`Reserve`] with existing command buffers: what they reserve from
     /// now on is valid here, what they reserved before is not (the epoch
     /// tells).
     pub(crate) fn reset(&mut self) {
+        self.forget_despawns();
         self.own_end = 0;
         let mut pool = self.reserve.pool();
         *pool = Pool::new(pool.epoch.wrapping_add(1));
@@ -870,6 +942,7 @@ impl Entities {
     /// the next spawns, direct or through command buffers. Like a reset, it
     /// starts a new epoch: ids buffers reserved before can't be spawned after.
     pub(crate) fn restore_state(&mut self, from: &EntitiesState) {
+        self.forget_despawns();
         let mut pool = self.reserve.pool();
         pool.epoch = pool.epoch.wrapping_add(1);
         self.epoch = pool.epoch;
