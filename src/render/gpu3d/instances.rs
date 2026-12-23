@@ -31,7 +31,7 @@
 use super::*;
 use crate::render::{BatchCulling, InstanceBatchStats, InstanceLevel};
 use crate::three::gi::GI_BATCH_FACES;
-use crate::three::instances::{Batch, Cell, Moved};
+use crate::three::instances::{Batch, BatchFacing, Cell, Moved};
 
 use crate::render::capabilities::{GPU_BATCH_MIN, GPU_BATCH_TRIANGLES};
 
@@ -71,6 +71,10 @@ const ARGS: u64 = 20;
 /// and its parts' draw arguments are the flags' upper 24 bits (its group's
 /// columns, or 1 for a cell drawn on its own) draws apart.
 const GROUPED: u32 = 16;
+/// A job's flags for a batch of which some instances mirror the mesh: its
+/// view lists only those that do, or only those that don't.
+const ONLY_MIRRORED: u32 = 32;
+const ONLY_PLAIN: u32 = 64;
 /// Words of a job in a page's table, and floats of a view in the frame's.
 const JOB: usize = 12;
 const VIEW: usize = 28;
@@ -276,7 +280,8 @@ pub(crate) struct Batching {
     /// How often a CPU-path list was built since the renderer was made
     /// (tests watch it: a view at rest builds none).
     built: u32,
-    /// Scratch for the probes' views' lists (see `keep_probe_visible`).
+    /// Scratch for lists cut down once culled (see `keep_probe_visible`
+    /// and `keep_facing`).
     probe_runs: Vec<(u32, u32)>,
     /// While batches keep `origin_radii` (global illumination is on, or
     /// was until a moment ago): the frames since it was last on.
@@ -302,8 +307,9 @@ pub(crate) struct Batching {
     /// run ends where another's starts. Sorted by (slot, leader, level).
     joined: Vec<JoinedCells>,
     joined_runs: Vec<(u32, u32)>,
-    /// Scratch: the CPU path's cells' batch levels as (mesh, level, batch).
-    join_keys: Vec<(u32, u32, u32)>,
+    /// Scratch: the CPU path's cells' batch levels as (mesh, mirrored,
+    /// level, batch).
+    join_keys: Vec<(u32, bool, u32, u32)>,
     /// Tests and benchmarks: each instance cell on its own, as before cells
     /// were drawn together (a vertex buffer of its own on the CPU path,
     /// its own bind group and draws on the GPU-driven path, its block of
@@ -399,20 +405,17 @@ impl Batching {
         let keys = &mut self.join_keys;
         keys.clear();
         for &(_, mesh, b, level) in &self.order {
-            if batches[b as usize]
-                .as_ref()
-                .is_some_and(|b| b.shared_vertices.is_some())
-            {
-                keys.push((mesh, level, b));
+            if let Some(batch) = batches[b as usize].as_ref().filter(|b| b.shared_vertices.is_some()) {
+                keys.push((mesh, batch.level_facing(level as usize).0, level, b));
             }
         }
         keys.sort_unstable();
         let runs = &mut self.joined_runs;
         for slot in 0..slots {
-            for same in keys.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
+            for same in keys.chunk_by(|a, b| (a.0, a.1, a.2) == (b.0, b.1, b.2)) {
                 let start = runs.len();
                 let mut leader = None;
-                for &(_, level, b) in same {
+                for &(_, _, level, b) in same {
                     let Some(batch) = batches[b as usize].as_ref() else {
                         continue;
                     };
@@ -443,7 +446,7 @@ impl Batching {
                 self.joined.push(JoinedCells {
                     slot: slot as u32,
                     leader,
-                    level: same[0].1,
+                    level: same[0].2,
                     runs: (start as u32, runs.len() as u32),
                 });
             }
@@ -858,6 +861,8 @@ struct CellGroup {
     page: usize,
     slot: usize,
     level: usize,
+    /// Whether the cells' instances mirror the mesh.
+    mirrored: bool,
     /// Start of its draw arguments in the page's argument buffer, in bytes:
     /// `columns` draws per mesh part.
     args: u64,
@@ -927,7 +932,14 @@ struct Pooled {
 type Seen = (Option<(SlotView, (f32, f32))>, bool);
 
 pub(crate) struct StaticBatch {
+    /// The batch's distance levels; twice ([`BatchFacing::Mixed`]), first
+    /// for the instances as made, then for those that mirror the mesh, if
+    /// it has both (see [`StaticBatch::level_facing`]).
     pub levels: Vec<InstanceLevel>,
+    facing: BatchFacing,
+    /// Which instances mirror the mesh, a bit each, for a CPU-path batch
+    /// with both kinds.
+    mirrored: Vec<u32>,
     /// The CPU path's instance vertices. GPU-driven draws bind one
     /// zero-stride marker instead and read the pool.
     vertices: Option<wgpu::Buffer>,
@@ -1001,6 +1013,11 @@ impl DistanceQuad {
 }
 
 impl StaticBatch {
+    /// Whether level `level` draws instances that mirror the mesh, and
+    /// whether the batch also has others, which it must leave out.
+    fn level_facing(&self, level: usize) -> (bool, bool) {
+        self.facing.of_level(level, self.levels.len())
+    }
     /// Bytes of one of its records in its pool.
     fn record_bytes(&self) -> u64 {
         record_bytes_of(self.custom, self.travels)
@@ -1316,7 +1333,7 @@ impl Culling {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         (pool, parent, mesh): (usize, u32, u32),
-        (slot, level): (usize, usize),
+        (slot, level, mirrored): (usize, usize, bool),
         list: u64,
         arguments: &[u32],
     ) -> Option<(usize, u64, usize, u32)> {
@@ -1326,6 +1343,7 @@ impl Culling {
         let found = self.groups.iter().position(|g| {
             g.as_ref().is_some_and(|g| {
                 (g.parent, g.mesh, g.pool, g.slot, g.level) == (parent, mesh, pool, slot, level)
+                    && g.mirrored == mirrored
                     && g.template == arguments
             })
         });
@@ -1340,6 +1358,7 @@ impl Culling {
                     page: 0,
                     slot,
                     level,
+                    mirrored,
                     args: 0,
                     columns: CellGroup::FIRST_COLUMNS,
                     template: arguments.to_vec(),
@@ -1554,6 +1573,18 @@ fn keep_probe_visible(
             {
                 push_run(scratch, i, 1);
             }
+        }
+    }
+    std::mem::swap(runs, scratch);
+}
+
+/// Keeps the instances of `runs` that mirror the mesh (`mirrored`), or
+/// those that don't, of a batch with both kinds.
+fn keep_facing(batch: &StaticBatch, runs: &mut Vec<(u32, u32)>, scratch: &mut Vec<(u32, u32)>, mirrored: bool) {
+    scratch.clear();
+    for i in runs.iter().flat_map(|&(start, count)| start..start + count) {
+        if (batch.mirrored[i as usize / 32] >> (i % 32) & 1 != 0) == mirrored {
+            push_run(scratch, i, 1);
         }
     }
     std::mem::swap(runs, scratch);
@@ -1951,6 +1982,13 @@ impl Renderer3D {
                     bytemuck::cast_slice(custom),
                 );
             }
+            if !made.mirrored.is_empty() {
+                for (at, instance) in range.clone().zip(instances) {
+                    let bit = 1 << (at % 32);
+                    let word = &mut made.mirrored[at / 32];
+                    *word = if instance.mirrored() { *word | bit } else { *word & !bit };
+                }
+            }
             if let Some(blend) = made.blend.as_mut() {
                 blend.set(start as usize, instances, custom);
             }
@@ -2126,7 +2164,8 @@ impl Renderer3D {
             return false;
         };
         let Some(pooled) = &old.pooled else { return false };
-        let same_levels = old.levels.len() == batch.levels.len()
+        let same_levels = old.facing == batch.facing()
+            && old.levels.len() == batch.levels.len() * if old.facing == BatchFacing::Mixed { 2 } else { 1 }
             && old.levels.iter().zip(&batch.levels).all(|(a, b)| {
                 a.mesh == b.mesh
                     && a.min_distance.to_bits() == b.min_distance.to_bits()
@@ -2476,8 +2515,18 @@ impl Renderer3D {
         let cpu = vertices.is_some() || shared_vertices.is_some();
         let blend = (cpu && batch.levels.iter().any(|l| self.blends(l.mesh.slot())))
             .then(|| Box::new(BlendOrder::new(&batch.instances, batch.custom.as_deref())));
-        let arguments = batch
-            .levels
+        let facing = batch.facing();
+        let mut levels = batch.levels.clone();
+        if facing == BatchFacing::Mixed {
+            levels.extend_from_slice(&batch.levels);
+        }
+        let mirrored = if cpu && facing == BatchFacing::Mixed {
+            let bits = |some: &[Instance3D]| (some.iter().rev()).fold(0, |bits, i| bits << 1 | u32::from(i.mirrored()));
+            batch.instances.chunks(32).map(bits).collect()
+        } else {
+            Vec::new()
+        };
+        let arguments = levels
             .iter()
             .map(|l| {
                 self.resources.meshes[l.mesh.slot() as usize]
@@ -2500,7 +2549,9 @@ impl Renderer3D {
             _ => None,
         };
         let mut made = StaticBatch {
-            levels: batch.levels.clone(),
+            levels,
+            facing,
+            mirrored,
             vertices,
             custom_vertices,
             custom,
@@ -2930,7 +2981,7 @@ impl Renderer3D {
                                         device,
                                         queue,
                                         (pooled.pool, parent, mesh),
-                                        (slot, level),
+                                        (slot, level, batch.level_facing(level).0),
                                         visibility,
                                         &batch.arguments[level],
                                     )
@@ -3028,6 +3079,9 @@ impl Renderer3D {
                             );
                             if let Some(probe) = probe(slot) {
                                 keep_probe_visible(batch, &mut runs, &mut batching.probe_runs, &view, probe);
+                            }
+                            if let (mirrored, true) = batch.level_facing(level) {
+                                keep_facing(batch, &mut runs, &mut batching.probe_runs, mirrored);
                             }
                             batch.visible[index] = runs;
                             batching.built = batching.built.wrapping_add(1);
@@ -3229,6 +3283,7 @@ impl Renderer3D {
             let pool = &mut culling.pools[pooled.pool];
             let block = (pooled.records.0 / 16) as u32;
             let cells = batch.cells.len() as u32;
+            let (facing, own_levels) = (batch.facing, batch.levels.len());
             for view in batch.views.iter_mut() {
                 let page = &mut pool.pages[view.page];
                 let group = view.group.map(|(g, column)| {
@@ -3323,6 +3378,11 @@ impl Renderer3D {
                     | (u32::from(view.slot == 0 && occlusion) << 1)
                     | (u32::from(probe_faces.contains(&view.slot)) << 2)
                     | (u32::from(probe_faces.contains(&view.slot) && far_cells) << 3);
+                flags |= match facing.of_level(view.level, own_levels) {
+                    (true, true) => ONLY_MIRRORED,
+                    (false, true) => ONLY_PLAIN,
+                    _ => 0,
+                };
                 let mut args = view.args;
                 if let Some((group, column)) = group {
                     flags |= GROUPED | (group.columns << 8);
@@ -3667,7 +3727,7 @@ impl Renderer3D {
             } else {
                 Instancing::of(false, shared)
             };
-            let variant = ShaderVariant::new(Sides::of(m.double_sided), instancing);
+            let variant = ShaderVariant::new(Sides::of(m.double_sided), instancing).facing(batch.level_facing(level).0);
             state.lookups += 1;
             let Some(pipeline) = self.draw_pipeline(shader, material, variant, kind, role) else {
                 continue;
