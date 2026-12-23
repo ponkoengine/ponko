@@ -853,8 +853,10 @@ entity holds them; `body(joint)` finds one) and its `Animator` waits.
 the skeleton from where it lies back to what the animator plays, over
 `seconds` (0 snaps). The entity's `d3::Transform` doesn't move by itself: set
 it to where the ragdoll lies (its root bone's body) first if the animation
-should start from there. The bodies are entities of their own, so stop the
-ragdoll before despawning the character. Starting again replaces a running
+should start from there. The bodies are entities of their own that go with the
+character, however it goes: a `Lifetime` on the enemy cleans up the corpse.
+World saves leave a ragdoll out, so note in a component of your own who is dead
+and start their ragdoll again after a load. Starting again replaces a running
 ragdoll; a bad call (an unknown or repeated joint, a radius that isn't
 positive) returns an error and leaves the running one alone. Bodies of
 one ragdoll don't collide with the bones they're jointed to, but do with
