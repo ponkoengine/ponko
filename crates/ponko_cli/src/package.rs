@@ -7,7 +7,7 @@
 //! smoke run is [`smoke`]. This module runs Cargo and ties them together.
 
 mod android;
-mod archive;
+pub(crate) mod archive;
 mod dxc;
 mod flags;
 mod layout;

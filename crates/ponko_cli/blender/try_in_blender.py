@@ -12,6 +12,7 @@ import struct
 import sys
 import tempfile
 import traceback
+import types
 
 import addon_utils
 import bpy
@@ -37,6 +38,40 @@ def cube(name, collection, at=(0, 0, 0), **props):
         obj["ponko:" + key] = value
     collection.objects.link(obj)
     return obj
+
+
+class Layout:
+    """Takes what a panel draws and keeps its texts."""
+
+    def __init__(self, texts):
+        self.texts = texts
+
+    def label(self, text="", icon="NONE"):
+        assert icon in bpy.types.UILayout.bl_rna.functions["label"].parameters["icon"].enum_items, icon
+        self.texts.append(text)
+
+    def prop(self, data, name, text=""):
+        if name.startswith("["):
+            data.path_resolve(name)
+        else:
+            getattr(data, name)
+        self.texts.append(text)
+
+    def operator(self, name, text="", icon="NONE"):
+        assert icon in bpy.types.UILayout.bl_rna.functions["label"].parameters["icon"].enum_items, icon
+        self.texts.append(text)
+        return types.SimpleNamespace()
+
+    def box(self):
+        return self
+
+
+def drawn(panel):
+    """The texts of `panel`, drawn now."""
+    texts = []
+    stand_in = types.SimpleNamespace(layout=Layout(texts), _draw_last=lambda *a: panel._draw_last(None, *a))
+    panel.draw(stand_in, bpy.context)
+    return texts
 
 
 def run(folder):
@@ -72,7 +107,6 @@ def run(folder):
     shown.instance_type, shown.instance_collection = "COLLECTION", bpy.data.collections["Barrel"]
     scene.collection.objects.link(shown)
 
-    # Nothing is exported before a target is chosen, except files of their own.
     level = game / "assets" / "levels" / "yard.glb"
     scene.ponko_export_path = "levels/yard"
     bpy.context.view_layer.objects.active = ground
@@ -97,7 +131,17 @@ def run(folder):
     # The typing mistake is shown right after saving.
     assert [(p[0], p[1]) for p in report.problems] == [("OBJECT", "Crate")], report.problems
     assert "ponko:collider" in report.problems[0][2]
+    texts = drawn(ponko_properties.PONKO_PT_export)
+    assert "Crate" in texts and any("did you mean" in t for t in texts), texts
+    bpy.ops.ponko.select(kind="OBJECT", name="Crate")
+    assert bpy.context.view_layer.objects.active == typo
+    assert any("did you mean" in t for t in drawn(ponko_properties.PONKO_PT_properties))
     del typo["ponko:colider"]
+    bpy.ops.ponko.add_property(key="ponko:Health")
+    assert json.loads(typo["ponko:Health"]) == {"hp": 0}
+    bpy.ops.ponko.select(kind="COLLECTION", name="Barrel")
+    assert bpy.context.collection.name == "Barrel"
+    assert "Barrel" in drawn(ponko_properties.PONKO_PT_export)
 
     # Only what changed is written again; a copy isn't exported.
     chest = game / "assets" / "props" / "chest.glb"
@@ -123,6 +167,11 @@ def run(folder):
     bpy.ops.wm.save_mainfile()
     _, gltf = nodes(level)
     assert any("targets" in p for m in gltf["meshes"] for p in m["primitives"]), "the shape keys"
+
+    # Choosing a target keeps it in the file, and exports there.
+    bpy.ops.ponko.choose_target(target="assets/maps/yard")
+    assert (game / "assets" / "maps" / "yard.glb").is_file()
+    assert not bpy.data.is_dirty and scene.ponko_export_path == "maps/yard.glb"
 
     # An export that can't be made says why, and the file stays.
     scene.ponko_export_path = "../yard.glb"
