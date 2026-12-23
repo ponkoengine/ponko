@@ -84,6 +84,10 @@ pub struct Editor {
     pub palette: Option<Palette>,
     /// Asked for in a bar across the window.
     pub leaving: Option<Leaving>,
+    /// Asked before a game starts that lacks something, in the same way.
+    pub question: Option<crate::physics::Question>,
+    /// What the person played without, so as not to ask again.
+    pub waived: Vec<crate::physics::Need>,
     /// The entity whose name is being edited in the hierarchy.
     pub renaming: Option<Id>,
     /// The last entities copied, and text the system just pasted.
@@ -122,6 +126,8 @@ impl Editor {
             toasts: Vec::new(),
             palette: None,
             leaving: None,
+            question: None,
+            waived: Vec::new(),
             renaming: None,
             copied: None,
             paste_text: None,
@@ -390,6 +396,8 @@ impl Editor {
             self.workspace.save(&project.root);
         }
         self.active = None;
+        self.question = None;
+        self.waived.clear();
         self.start = Start::new(&self.settings);
     }
 
@@ -419,7 +427,8 @@ impl Editor {
 
     /// Saves everything, then builds and starts the game.
     pub fn play(&mut self) {
-        if !self.save_all() {
+        self.question = None;
+        if !self.ready_to_play() || !self.save_all() {
             return;
         }
         let Some(root) = self.project.as_ref().map(|p| p.root.clone()) else {

@@ -11,7 +11,7 @@ use crate::document::words;
 use crate::editor::{Editor, Request};
 use crate::theme::{self, size, space};
 use crate::view::Kind;
-use crate::{commands, entities, icons, level_view, panels, schema};
+use crate::{commands, entities, icons, level_view, panels, physics, schema};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Of {
@@ -69,6 +69,9 @@ impl Palette {
         self
     }
 }
+
+/// What the palette says of the engine's own components.
+const ENGINE: &str = "Engine";
 
 #[derive(Clone)]
 enum Do {
@@ -178,19 +181,24 @@ fn rows(ctx: &egui::Context, editor: &Editor, palette: &Palette) -> Vec<Row> {
         };
         let internal = |name: &str| schema::INTERNAL.contains(&name);
         for component in editor.catalog.iter().filter(|c| !internal(&c.name) && !has(&c.name)) {
-            let (icon, color, about) = if component.from_game {
-                (icons::GAME_CONTROLLER, Some(t.accent), "This game")
-            } else {
-                (icons::PUZZLE_PIECE, None, "Engine")
+            let missing = editor.missing_feature(&component.name);
+            let flat = editor.level().is_some_and(|l| l.camera.kind == Kind::Flat);
+            let (icon, color, about) = match missing {
+                _ if component.from_game => (icons::GAME_CONTROLLER, Some(t.accent), "This game".to_string()),
+                None => (icons::PUZZLE_PIECE, None, ENGINE.to_string()),
+                // Solid things in a game that is all flat.
+                Some("3d" | "physics3d") if flat => continue,
+                Some(feature) => (icons::PUZZLE_PIECE, None, format!("Turns on the engine's `{feature}`")),
             };
             let run = Do::AddComponent(component.name.clone());
-            add(icon, color, words(&component.name), about, String::new(), run);
+            add(icon, color, words(&component.name), &about, String::new(), run);
         }
     }
     // Without a word typed, the lists keep the order they were made in.
     rows.sort_by_key(|row| std::cmp::Reverse(row.score));
     if palette.of == Of::Components && palette.text.is_empty() {
-        rows.sort_by_key(|row| row.about != "This game");
+        // The game's own first, what needs a rebuild last.
+        rows.sort_by_key(|row| (!row.about.starts_with("This"), row.about != ENGINE));
     }
     rows
 }
@@ -414,17 +422,28 @@ fn go(editor: &mut Editor, run: Do) {
 
 /// Gives the selected entities component `name` as a new one is.
 pub fn add_component(editor: &mut Editor, name: &str) {
+    editor.provide_for(name);
     let (Some(level), catalog) = editor.level_and_catalog() else {
         return;
     };
-    let value = catalog.new_value(name);
-    let value = if value.is_null() { json!({}) } else { value };
-    let ids = level.selection.ids().to_vec();
-    level.doc.edit(format!("Add {}", words(name)), |tx| {
-        for id in ids {
-            if tx.doc().component(id, name).is_none() {
-                tx.set(id, name, value.clone());
+    // A body without a collider takes no part in physics: it gets one.
+    let names = [Some(name), physics::collider_of(name)];
+    let mut new = Vec::new();
+    for id in level.selection.ids().to_vec() {
+        for name in names.into_iter().flatten() {
+            if level.doc.component(id, name).is_none() {
+                let mut value = catalog.new_value(name);
+                if value.is_null() {
+                    value = json!({});
+                }
+                physics::fit(level, id, name, &mut value);
+                new.push((id, name, value));
             }
+        }
+    }
+    level.doc.edit(format!("Add {}", words(name)), |tx| {
+        for (id, name, value) in new {
+            tx.set(id, name, value);
         }
     });
 }

@@ -1361,7 +1361,7 @@ pub(crate) fn reflected_schemas(world: &World) -> (Vec<Value>, Vec<Value>) {
 
 /// The engine's components that only a Cargo feature brings, per feature.
 const FEATURE_COMPONENTS: [(&str, &[&str]); 3] = [
-    ("physics", &["Collider", "RigidBody", "Velocity"]),
+    ("physics", &["Character2D", "Collider", "RigidBody", "Velocity"]),
     (
         "physics3d",
         &[

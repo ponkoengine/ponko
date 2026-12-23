@@ -124,14 +124,12 @@ impl Editor {
             levels.any(|l| l.doc.ids().iter().any(|&id| l.doc.component(id, name).is_some()))
         };
         let root = self.project.as_ref().map(|p| p.root.clone());
-        let mut idle = false;
         for (body, collider, call) in BODIES {
             if (has(body) || has(collider))
                 && !needs.contains(&Need::Feature(call))
                 && root.as_deref().is_some_and(|root| !code::calls(root, call))
             {
                 needs.insert(Need::Call(call));
-                idle = true;
             }
         }
         let needs: Vec<Need> = needs.into_iter().collect();
@@ -139,7 +137,7 @@ impl Editor {
             return true;
         }
         let because: Vec<String> = because.into_iter().collect();
-        let text = if because.is_empty() || !idle && because.is_empty() {
+        let text = if because.is_empty() {
             "The level has bodies, but the game never turns physics on, so they won't move.".to_string()
         } else {
             let features: Vec<&str> = needs
@@ -264,9 +262,10 @@ fn round(v: f32) -> f64 {
 // A collider has the size its component says, whatever the entity's scale
 // is, so the scale goes into the size here.
 
-fn fit_2d(stage: &mut Stage, doc: &crate::document::Document, id: Id) -> Option<(Value, Value)> {
-    let [a, b, c, d] = stage.quad_2d(doc, id)?;
-    let at = transform::world_2d(doc, id)?;
+fn fit_2d(stage: &Stage, doc: &Document, id: Id) -> Option<(Value, Value)> {
+    let spot = stage.spot(id)?;
+    let [a, b, c, d] = spot.quad.as_ref()?.corners;
+    let at = spot.flat?;
     let size = vec2(a.distance(b), a.distance(d));
     if size.min_element() <= 0.0 {
         return None;
@@ -281,11 +280,11 @@ fn fit_2d(stage: &mut Stage, doc: &crate::document::Document, id: Id) -> Option<
     Some((shape, json!([round(offset.x), round(offset.y)])))
 }
 
-fn fit_3d(stage: &mut Stage, doc: &crate::document::Document, id: Id) -> Option<(Value, Value)> {
-    let form = stage.shape(doc, id)?;
-    let scale = transform::world_3d(doc, id)?.scale;
-    let size = ((form.max - form.min) * scale).abs();
-    let offset = (form.max + form.min) / 2.0 * scale;
+fn fit_3d(stage: &Stage, doc: &Document, id: Id) -> Option<(Value, Value)> {
+    let body = stage.spot(id)?.body.as_ref()?;
+    let scale = body.at.scale;
+    let mut size = ((body.shape.max - body.shape.min) * scale).abs();
+    let mut offset = body.shape.middle() * scale;
     let mesh = doc.component(id, "Model")?.get("mesh")?.as_str()?;
     let shape = match mesh {
         "shape:sphere" => json!({ "Sphere": { "radius": round(size.max_element() / 2.0) } }),
@@ -295,8 +294,11 @@ fn fit_3d(stage: &mut Stage, doc: &crate::document::Document, id: Id) -> Option<
             json!({ "Capsule": { "height": round(height), "radius": round(radius) } })
         }
         _ => {
-            // A flat one needs some depth, or things fall through it.
-            let size = size.max(Vec3::splat(0.05));
+            if size.y < 0.05 {
+                // The ground: some depth under it, or things fall through.
+                size.y = 0.5;
+                offset.y -= 0.25;
+            }
             json!({ "Cuboid": { "size": [round(size.x), round(size.y), round(size.z)] } })
         }
     };

@@ -1,7 +1,7 @@
 //! What components there are, and the shape of each: the engine's own, and
 //! the game's once it told us (`project.rs` runs it for the list).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value, json};
 
@@ -21,6 +21,8 @@ pub struct Component {
 #[derive(Debug, Clone, Default)]
 pub struct Catalog {
     list: BTreeMap<String, Component>,
+    /// All that the game has, the engine's in it too.
+    in_game: BTreeSet<String>,
 }
 
 /// Components the editor keeps for itself: shown by the name field, the
@@ -41,6 +43,9 @@ impl Catalog {
     pub fn add(&mut self, list: &Value, from_game: bool) {
         for item in list["components"].as_array().into_iter().flatten() {
             let Some(name) = item["name"].as_str() else { continue };
+            if from_game {
+                self.in_game.insert(name.to_string());
+            }
             let known = |value: &Value| (!value.is_null()).then(|| value.clone());
             let component = Component {
                 name: name.to_string(),
@@ -55,6 +60,12 @@ impl Catalog {
     /// Forgets the game's components, before reading them again.
     pub fn forget_game(&mut self) {
         self.list.retain(|_, c| !c.from_game);
+        self.in_game.clear();
+    }
+
+    /// Whether the game said that it has component `name`.
+    pub fn in_game(&self, name: &str) -> bool {
+        self.in_game.contains(name)
     }
 
     pub fn get(&self, name: &str) -> Option<&Component> {

@@ -2,6 +2,7 @@
 //! how to add to it.
 
 mod app;
+mod code;
 mod commands;
 mod dock;
 mod document;
@@ -20,6 +21,7 @@ mod options;
 mod overlay;
 mod palette;
 mod panels;
+mod physics;
 mod places;
 mod project;
 mod recovery;
