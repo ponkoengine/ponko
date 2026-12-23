@@ -35,6 +35,8 @@ mod contacts;
 pub use contacts::{ContactModifier3D, ContactPair3D};
 mod dominance;
 mod files;
+#[cfg(feature = "navmesh")]
+pub(crate) mod nav;
 pub use files::CollisionMeshOptions;
 pub(crate) use files::collect as collider_files;
 mod joints;
@@ -1567,15 +1569,21 @@ impl Physics3D {
         self.collider_of(&c, e)
     }
 
-    /// A rapier collider for `c` (a speck touching nothing for a freed mesh).
-    fn collider_of(&mut self, c: &Collider3D, e: Entity) -> rp::Collider {
-        let resolved = match c.shape {
+    /// The shape of `c` and where it sits, before the collider's own offset;
+    /// `None` for a freed mesh.
+    pub(crate) fn shape_of(&mut self, c: &Collider3D) -> Option<(rp::SharedShape, Vec3)> {
+        match c.shape {
             Shape3D::Mesh(mesh) => self
                 .mesh(mesh)
                 .and_then(|slot| slot.shape.clone().map(|shape| (shape, slot.offset))),
             Shape3D::ScaledMesh { mesh, scale } => self.scaled_mesh_kept(mesh, scale),
             primitive => primitive.primitive_shape().map(|shape| (shape, Vec3::ZERO)),
-        };
+        }
+    }
+
+    /// A rapier collider for `c` (a speck touching nothing for a freed mesh).
+    fn collider_of(&mut self, c: &Collider3D, e: Entity) -> rp::Collider {
+        let resolved = self.shape_of(c);
         let dead = resolved.is_none();
         // A freed mesh leaves a speck that touches nothing.
         let (shape, offset) = resolved.unwrap_or_else(|| (rp::SharedShape::ball(f32::EPSILON), Vec3::ZERO));
