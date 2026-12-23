@@ -78,7 +78,7 @@ pub(crate) fn guarded<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, Str
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::assets::group::sliced::SoundSlices;
     use crate::audio::stream_decoder::StreamDecoder;
@@ -198,28 +198,29 @@ mod tests {
         out
     }
 
+    /// Writes the checksum of the Ogg page starting at `at` into it.
+    pub(crate) fn seal(file: &mut [u8], at: usize) {
+        let segments = usize::from(file[at + 26]);
+        let lacing = &file[at + 27..at + 27 + segments];
+        let size = 27 + segments + lacing.iter().map(|&n| usize::from(n)).sum::<usize>();
+        file[at + 22..at + 26].fill(0);
+        let mut crc = 0u32;
+        for &byte in &file[at..(at + size).min(file.len())] {
+            crc ^= u32::from(byte) << 24;
+            for _ in 0..8 {
+                crc = if crc & 0x8000_0000 != 0 {
+                    (crc << 1) ^ 0x04C1_1DB7
+                } else {
+                    crc << 1
+                };
+            }
+        }
+        file[at + 22..at + 26].copy_from_slice(&crc.to_le_bytes());
+    }
+
     /// The Ogg Vorbis file in the examples with its first header's channels
     /// and sample rate replaced, and its last page saying it ends at `end`.
     fn vorbis(channels: u8, rate: u32, end: Option<u64>) -> Vec<u8> {
-        /// Writes the checksum of the Ogg page starting at `at` into it.
-        fn seal(file: &mut [u8], at: usize) {
-            let segments = usize::from(file[at + 26]);
-            let lacing = &file[at + 27..at + 27 + segments];
-            let size = 27 + segments + lacing.iter().map(|&n| usize::from(n)).sum::<usize>();
-            file[at + 22..at + 26].fill(0);
-            let mut crc = 0u32;
-            for &byte in &file[at..(at + size).min(file.len())] {
-                crc ^= u32::from(byte) << 24;
-                for _ in 0..8 {
-                    crc = if crc & 0x8000_0000 != 0 {
-                        (crc << 1) ^ 0x04C1_1DB7
-                    } else {
-                        crc << 1
-                    };
-                }
-            }
-            file[at + 22..at + 26].copy_from_slice(&crc.to_le_bytes());
-        }
         let mut out = include_bytes!("../../assets/ember_hop/music/cave.ogg").to_vec();
         out[39] = channels;
         out[40..44].copy_from_slice(&rate.to_le_bytes());

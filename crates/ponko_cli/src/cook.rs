@@ -128,7 +128,7 @@ too.";
 
 /// The cooker's version, part of every cache key: bump it whenever a cooked
 /// file's bytes would change for the same input and settings.
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 
 /// The most levels of detail a model's `"lods"` setting asks for.
 pub const MAX_LODS: u32 = 8;

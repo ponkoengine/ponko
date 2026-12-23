@@ -160,7 +160,7 @@ fn a_loop_past_the_end_of_a_reloaded_shorter_file_plays_all_of_it() {
         .map(|i| ((i as f32 * 900.0 * std::f32::consts::TAU / RATE as f32).sin() * 13_000.0) as i16)
         .collect();
     let file = super::stream_decoder::tests::wav(RATE, &shorter);
-    audio.backend.replace(song.id, file.to_vec()).unwrap();
+    audio.backend.replace(song.id, file.to_vec(), "song").unwrap();
     audio.play_ex(song, LOOP);
     let mix = run(&mut audio, &out, 1.0);
     assert!(amplitude(&mix, 900.0) > 0.35, "it loops whole");
@@ -213,6 +213,68 @@ fn loaded_and_streamed(audio: &mut Audio) -> [Sound; 2] {
     let (loaded, seconds) = audio.backend.load(wav.to_vec()).unwrap();
     let (streamed, _) = audio.backend.stream_bytes(wav.to_vec()).unwrap();
     [Sound::new(loaded, seconds), Sound::new(streamed, seconds)]
+}
+
+/// A WAV of 0.3 s of intro at 400 Hz, a loop at 600 Hz and a tail at 900 Hz,
+/// with loop points at `first` and `last` samples in the file.
+fn song_file(first: u32, last: u32) -> Vec<u8> {
+    let tone = |hz: f32, seconds: f32| {
+        (0..(RATE as f32 * seconds) as usize)
+            .map(move |i| ((i as f32 * hz * std::f32::consts::TAU / RATE as f32).sin() * 13_000.0) as i16)
+    };
+    let samples: Vec<i16> = tone(400.0, 0.3)
+        .chain(tone(600.0, 0.4))
+        .chain(tone(900.0, 0.3))
+        .collect();
+    super::loop_points::tests::with_smpl(&super::stream_decoder::tests::wav(RATE, &samples), &[(0, first, last)])
+}
+
+/// Renders until `loud` is heard, then around the loop a few times: `silent`,
+/// which is outside the loop, never comes back.
+fn loops_at(audio: &mut Audio, out: &Output, loud: f32, silent: [f32; 2]) {
+    assert!(heard(audio, out, loud), "{loud}");
+    for _ in 0..10 {
+        let block = run(audio, out, 0.15);
+        for hz in silent {
+            assert!(amplitude(&block, hz) < 0.05, "{hz}: {}", amplitude(&block, hz));
+        }
+        assert!(heard(audio, out, loud), "{loud} goes on");
+    }
+}
+
+#[test]
+fn a_file_with_loop_points_plays_its_intro_once_loaded_or_streamed() {
+    let at = |seconds: f32| (seconds * RATE as f32) as u32;
+    let file = song_file(at(0.3), at(0.7) - 1);
+    let path = std::env::temp_dir().join(format!("ponko-song-{}.wav", std::process::id()));
+    std::fs::write(&path, &file).unwrap();
+    let (mut audio, out) = mixer();
+    let (loaded, seconds) = audio.backend.load(file).unwrap();
+    let (streamed, _) = audio.backend.stream(path.clone()).unwrap();
+    for sound in [Sound::new(loaded, seconds), Sound::new(streamed, seconds)] {
+        let voice = audio.play_ex(sound, LOOP);
+        loops_at(&mut audio, &out, 600.0, [400.0, 900.0]);
+        audio.stop(voice);
+        run(&mut audio, &out, 0.1);
+    }
+    // Saved with the loop over the tail: the next playback turns there.
+    let edited = song_file(at(0.7), at(1.0) - 1);
+    std::fs::write(&path, &edited).unwrap();
+    audio.backend.replace(loaded, edited.clone(), "song.wav").unwrap();
+    for sound in [Sound::new(loaded, seconds), Sound::new(streamed, seconds)] {
+        let voice = audio.play_ex(sound, LOOP);
+        loops_at(&mut audio, &out, 900.0, [400.0, 600.0]);
+        assert_eq!(audio.sound_loop(sound), (0.7, Some(1.0)));
+        audio.stop(voice);
+        run(&mut audio, &out, 0.1);
+    }
+    // Points from code stay through a reload.
+    let song = Sound::new(loaded, seconds);
+    audio.set_loop(song, 0.3, Some(0.7));
+    audio.backend.replace(loaded, edited, "song.wav").unwrap();
+    audio.play_ex(song, LOOP);
+    loops_at(&mut audio, &out, 600.0, [400.0, 900.0]);
+    std::fs::remove_file(path).unwrap();
 }
 
 /// Renders until a stream's decoder thread has caught up and `hz` is heard.
