@@ -5676,6 +5676,10 @@ public:
     void clear_focus() { detail::check(ponko_ctx_ui_clear_focus(raw_, target_)); }
     /// Marks `node` as the one its screen opens on: every push of it focuses `node`.
     void set_initial_focus(id node, bool on = true) { detail::check(ponko_ctx_ui_set_initial_focus(raw_, target_, node, on)); }
+    /// Gives `node` an action: the word action() asks for, so a menu needs no ids. An empty one takes it away.
+    void set_action(id node, const std::string& name) { detail::check(ponko_ctx_ui_set_action(raw_, target_, node, name.c_str())); }
+    /// Whether the player used something with this action in `screen` since this system last ran: `if (ui.action(shop, "buy")) ...`.
+    bool action(id screen, const std::string& name) const { bool used = false; detail::check(ponko_ctx_ui_action(raw_, target_, screen, name.c_str(), &used)); return used; }
     /// Makes button `node` also close its screen when pressed, as Escape would (a Back, Close or Resume button).
     void set_closes_screen(id node, bool on = true) { detail::check(ponko_ctx_ui_set_closes_screen(raw_, target_, node, on)); }
     /// Whether pressing `node` closes its screen.

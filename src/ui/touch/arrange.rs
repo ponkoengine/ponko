@@ -259,17 +259,12 @@ impl Ctx {
             screen.cancel,
             screen.save,
         ];
-        let mut i = 0;
-        while i < self.ui.events.len() {
-            let event = self.ui.events[i];
-            let id = match event {
-                UiEvent::Clicked(id) | UiEvent::Changed(id) if ids.contains(&id) => id,
-                _ => {
-                    i += 1;
-                    continue;
-                }
-            };
-            self.ui.events.remove(i);
+        let its = |e: UiEvent| match e {
+            UiEvent::Clicked(id) | UiEvent::Changed(id) => ids.contains(&id),
+            _ => false,
+        };
+        while let Some(event) = self.ui.events.take(its) {
+            let id = event.node();
             let mut layout = self.input.touch.layout.clone();
             if id == screen.smaller || id == screen.bigger {
                 let Some(action) = self.picked_action() else { continue };
