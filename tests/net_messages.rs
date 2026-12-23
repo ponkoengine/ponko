@@ -440,7 +440,7 @@ fn a_poll_reads_what_hundreds_of_clients_sent() {
     for round in 0..3 {
         for _ in 0..2 {
             for client in &mut nets[1..] {
-                client.send(PeerId::HOST, Lane::Unreliable, b"where I am").unwrap();
+                client.send(PeerId::HOST, Lane::Reliable, b"where I am").unwrap();
                 client.poll_elapsed(step).unwrap();
             }
         }
