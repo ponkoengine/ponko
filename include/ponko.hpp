@@ -778,6 +778,11 @@ using audio_bus = PonkoAudioBus;
 /// A sound started this tick or frame (Rust `SoundStarted`), from ctx::sounds_started: its playback, the
 /// sound, its bus, and the volume (after distance fall-off for a sound in 3D), speed and looping it began with.
 using sound_started = PonkoSoundStarted;
+/// A sound that is over (Rust `SoundEnded`), from ctx::sounds_ended: its playback, the sound, and
+/// whether it was cut off (`stopped`) or played to its end.
+using sound_ended = PonkoSoundEnded;
+/// What became of a sound (Rust `SoundState`): ended, playing, virtual or waiting for a browser's first click.
+using sound_state = PonkoSoundState;
 /// A voice's low-pass filter and reverb send (Rust `AudioEffects`). Start from audio_effects_defaults().
 using audio_effects = PonkoAudioEffects;
 /// Which effect a bus_effect is (Rust `BusEffect`'s variants).
@@ -11360,6 +11365,29 @@ public:
     audio_listener3d audio_listener() { audio_listener3d l{}; detail::check(ponko_ctx_audio_listener(raw_, &l)); return l; }
 
     // Fades, loop points and voice limits.
+    /// Whether playback `p` isn't over yet: heard, virtual, fading out or held by a paused bus. Headless
+    /// runs answer as if it were heard (Rust `Audio::is_playing`).
+    bool sound_is_playing(playing p) { return state_of_sound(p) != PONKO_SOUND_ENDED; }
+    /// What became of playback `p` (Rust `Audio::state`).
+    ponko::sound_state state_of_sound(playing p) {
+        ponko::sound_state s = PONKO_SOUND_ENDED; detail::check(ponko_ctx_sound_state(raw_, p, &s)); return s;
+    }
+    /// The sounds that ended, valid until the system returns (ponko_ctx_sounds_ended).
+    struct sounds_ended_view {
+        /// The first.
+        const PonkoSoundEnded* data = nullptr;
+        /// How many.
+        std::size_t size = 0;
+        /// For range-for.
+        const PonkoSoundEnded* begin() const { return data; }
+        /// For range-for.
+        const PonkoSoundEnded* end() const { return data + size; }
+    };
+    /// The sounds that ended since this system last read them, oldest first (Rust the event `SoundEnded`).
+    /// Read once per system.
+    sounds_ended_view sounds_ended() {
+        sounds_ended_view v; detail::check(ponko_ctx_sounds_ended(raw_, &v.data, &v.size)); return v;
+    }
     /// Fades playback `p` to `volume` (1: as played) over `seconds`, 0 at once (Rust `Audio::set_volume`).
     void set_sound_volume(playing p, float volume, float seconds = 0) {
         detail::check(ponko_ctx_set_sound_volume(raw_, p, volume, seconds));

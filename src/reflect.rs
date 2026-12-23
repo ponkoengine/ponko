@@ -38,13 +38,14 @@ mod save_format;
 mod skeleton2d;
 pub(crate) use animation::reflect_animation;
 pub use capture::WorldCapture;
+pub(crate) use capture::scratch;
 #[doc(hidden)]
 pub use derived::__derive_reflect;
 pub(crate) use derived::{default_name, name_of, reflect_derived, report_clashes};
-pub(crate) use floats::to_json;
 use floats::{f32_json, f64_json, from_json, json_f32, json_f64, read_json};
+pub(crate) use floats::{to_json, with_short_floats};
 pub use hash::{WorldHashParts, world_hash};
-pub(crate) use migrate::migrate as migrate_save;
+pub(crate) use migrate::{GAME_VERSION, game_version, migrate as migrate_save};
 pub use migrate::{Migration, SaveMigrations};
 pub(crate) use particles::reflect_particle_emitter2d;
 #[cfg(feature = "3d")]
@@ -796,7 +797,13 @@ impl FieldLayout {
                 FieldType::U8 => num!(p, u8),
                 FieldType::U16 => num!(p, u16),
                 FieldType::U32 => num!(p, u32),
-                FieldType::U64 | FieldType::Entity => num!(p, u64),
+                FieldType::U64 => num!(p, u64),
+                // As a Rust `Entity` is written: files may name entities.
+                FieldType::Entity => {
+                    // SAFETY: as in `num!`.
+                    let e = Entity::from_bits(unsafe { p.cast::<u64>().read_unaligned() });
+                    to_json(&e).unwrap_or(Value::Null)
+                }
                 // SAFETY: as in `num!`; read as a byte, so any value is fine.
                 FieldType::Bool => Value::from(unsafe { p.read() } != 0),
                 FieldType::Vec2 => {
@@ -867,9 +874,9 @@ fn write_field(f: &Field, v: &Value, at: &mut [u8]) -> Result<(), String> {
         FieldType::U16 => at.copy_from_slice(&int::<u16>(v)?.to_ne_bytes()),
         FieldType::U32 => at.copy_from_slice(&int::<u32>(v)?.to_ne_bytes()),
         FieldType::U64 => at.copy_from_slice(&int::<u64>(v)?.to_ne_bytes()),
-        // Remapped like a Rust `Entity`, so a C prefab part's references follow.
+        // Read like a Rust `Entity`, so a C prefab part's references follow.
         FieldType::Entity => {
-            let e = Entity::from_bits(int::<u64>(v)?).remapped();
+            let e: Entity = read_json(v)?;
             at.copy_from_slice(&e.to_bits().to_ne_bytes());
         }
         FieldType::Bool => at[0] = v.as_bool().ok_or_else(|| format!("expected true or false, got {v}"))? as u8,
@@ -1531,19 +1538,51 @@ pub(crate) fn check_world_save(world: &World, save: &Value) -> Result<(), Reflec
     let list = save["entities"]
         .as_array()
         .ok_or_else(|| bad("missing \"entities\" list".into()))?;
-    for item in list {
-        if let Some(Value::Object(components)) = item.get("components") {
-            for (name, value) in components {
-                check_component(world, name, value)?;
+    // A level may call an entity `"12/3"`.
+    Entity::with_names(&Default::default(), || {
+        for item in list {
+            if item.get("prefab").is_some() {
+                // A link changes some fields of a prefab: only names are known here.
+                let entry = crate::scene::PrefabEntry::parse(item).map_err(bad)?;
+                for name in entry.component_names() {
+                    is_reflected(world, name)?;
+                }
+                continue;
+            }
+            if let Some(Value::Object(components)) = item.get("components") {
+                for (name, value) in components {
+                    check_component(world, name, value)?;
+                }
             }
         }
-    }
-    if let Some(Value::Object(resources)) = save.get("resources") {
-        for (name, value) in resources {
-            (find_resource(world, name)?.check)(value).map_err(bad_value(name))?;
+        if let Some(Value::Object(resources)) = save.get("resources") {
+            for (name, value) in resources {
+                (find_resource(world, name)?.check)(value).map_err(bad_value(name))?;
+            }
         }
+        Ok(())
+    })
+}
+
+/// Gives `e` component `name` with exactly `value`: unlike
+/// [`WorldReflect::set_json`], nothing of the value it has is kept.
+pub(crate) fn put_json(world: &mut World, e: Entity, name: &str, value: Value) -> Result<(), ReflectError> {
+    let c = find(world, name)?;
+    if !world.is_alive(e) {
+        return Err(ReflectError::NoSuchEntity(e));
     }
-    Ok(())
+    (c.set)(world, e, value).map_err(bad_value(name))
+}
+
+/// `base` as it is after [`WorldReflect::set_json`] of `patch` on a
+/// component `name` holding it.
+pub(crate) fn merged(world: &World, name: &str, base: &Value, patch: &Value) -> Result<Value, ReflectError> {
+    if !patch.is_object() {
+        return Ok(patch.clone());
+    }
+    let mut out = base.clone();
+    merge_value(&mut out, patch.clone(), &find(world, name)?.check);
+    Ok(out)
 }
 
 /// Whether `value` is a world save (`"format": "ponko-world"`).
@@ -1568,6 +1607,39 @@ fn not_saveable(entity: Option<Entity>, name: &str) -> impl FnOnce(String) -> Re
     }
 }
 
+/// The entities a save holds, in id order, and the components it can't hold
+/// with how many entities have them.
+pub(crate) fn entities_to_save(world: &World) -> (Vec<Entity>, HashMap<ComponentId, usize>) {
+    let reflected: std::collections::HashSet<&str> = registry(world).map_or_else(Default::default, |r| {
+        r.list.iter().map(|c| c.type_name.as_str()).collect()
+    });
+    let mut left: HashMap<ComponentId, usize> = HashMap::new();
+    let mut entities: Vec<Entity> = Vec::new();
+    let left_out = world.component_id::<NotSaved>();
+    for a in world
+        .raw_ref()
+        .archetypes()
+        .iter()
+        .filter(|a| !a.is_empty() && left_out.is_none_or(|id| !a.component_ids().contains(&id)))
+    {
+        for &id in a.component_ids() {
+            if !reflected.contains(world.component_info(id).name()) {
+                *left.entry(id).or_default() += a.len();
+            }
+        }
+        entities.extend_from_slice(a.entities());
+    }
+    entities.sort_unstable_by_key(|e| e.to_bits());
+    (entities, left)
+}
+
+/// Says, once per component, what a save left out ([`entities_to_save`]).
+pub(crate) fn report_not_saved(world: &World, left: HashMap<ComponentId, usize>) {
+    if !left.is_empty() {
+        derived::report_not_saved(world, &left.into_iter().collect::<Vec<_>>());
+    }
+}
+
 /// [`WorldReflect::save`] of `world`'s entities, with its reflected
 /// resources (`resources`, from [`resources_json`]) and game version given:
 /// a [`WorldCapture`] makes those at the capture, from the world it copied,
@@ -1583,32 +1655,13 @@ pub(crate) fn save_of(
     game_version: Option<u32>,
     on: SaveOn,
 ) -> Result<JsonValue, ReflectError> {
-    let reflected: std::collections::HashSet<&str> = registry(world).map_or_else(Default::default, |r| {
-        r.list.iter().map(|c| c.type_name.as_str()).collect()
-    });
-    let mut left: HashMap<ComponentId, usize> = HashMap::new();
-    let mut entities: Vec<Entity> = Vec::new();
+    let (entities, left) = entities_to_save(world);
     let mut not_saved: std::collections::BTreeMap<String, usize> = Default::default();
-    let left_out = world.component_id::<NotSaved>();
-    for a in world
-        .raw_ref()
-        .archetypes()
-        .iter()
-        .filter(|a| !a.is_empty() && left_out.is_none_or(|id| !a.component_ids().contains(&id)))
-    {
-        for &id in a.component_ids() {
-            if !reflected.contains(world.component_info(id).name()) {
-                *left.entry(id).or_default() += a.len();
-            }
-        }
-        entities.extend_from_slice(a.entities());
-    }
     for (&id, count) in &left {
         *not_saved.entry(name_of(world, id)).or_default() += count;
     }
-    // Each entity's JSON on its own, in id order. The text is the same on
-    // any number of threads.
-    entities.sort_unstable_by_key(|e| e.to_bits());
+    // Each entity's JSON on its own. The text is the same on any number of
+    // threads.
     // In a frame, moving bodies are held where they're drawn: a save has the
     // pose of the last step.
     #[cfg(feature = "physics")]
@@ -1651,9 +1704,7 @@ pub(crate) fn save_of(
     if let Some((_, error)) = refused.into_inner().unwrap_or_else(PoisonError::into_inner) {
         return Err(error);
     }
-    if !left.is_empty() {
-        derived::report_not_saved(world, &left.into_iter().collect::<Vec<_>>());
-    }
+    report_not_saved(world, left);
     let mut save = serde_json::json!({
         "format": SAVE_FORMAT,
         "version": SAVE_VERSION,
@@ -2071,6 +2122,11 @@ impl WorldReflect for World {
                 .ok_or_else(|| bad(format!("entity id missing or not a number: {}", item["entity"])))?;
             if !seen.insert(id) || Entity::from_bits(id).index() == u32::MAX {
                 return Err(bad(format!("entity id {id} appears twice or is invalid")));
+            }
+            if let Some(prefab) = item.get("prefab") {
+                return Err(bad(format!(
+                    "entity {id} is a link to prefab {prefab}, so this is a level: load it with `ctx.load_scene`"
+                )));
             }
             let Some(Value::Object(components)) = item.get("components") else {
                 return Err(bad(format!("entity {id} has no \"components\" object")));

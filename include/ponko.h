@@ -622,6 +622,13 @@ typedef enum PonkoReplicationRole {
   PONKO_REPLICATION_CLIENT,
 } PonkoReplicationRole;
 
+typedef enum PonkoSoundState {
+  PONKO_SOUND_ENDED = 0,
+  PONKO_SOUND_PLAYING = 1,
+  PONKO_SOUND_VIRTUAL = 2,
+  PONKO_SOUND_WAITING = 3,
+} PonkoSoundState;
+
 typedef enum PonkoUiLive {
   PONKO_UI_LIVE_OFF,
   PONKO_UI_LIVE_POLITE,
@@ -3163,6 +3170,12 @@ typedef struct PonkoJoint {
   int32_t parent;
   struct PonkoTransform3D rest;
 } PonkoJoint;
+
+typedef struct PonkoSoundEnded {
+  struct PonkoPlaying playing;
+  struct PonkoSound sound;
+  bool stopped;
+} PonkoSoundEnded;
 
 typedef struct PonkoSoundStarted {
   uint32_t struct_size;
@@ -8709,6 +8722,14 @@ enum PonkoStatus ponko_ctx_look_at_joint(struct PonkoCtx *ctx,
 enum PonkoStatus ponko_ctx_draw_skeleton(struct PonkoCtx *ctx,
                                          uint64_t entity_bits,
                                          struct PonkoColor color);
+
+enum PonkoStatus ponko_ctx_sound_state(struct PonkoCtx *ctx,
+                                       struct PonkoPlaying playing,
+                                       enum PonkoSoundState *out_state);
+
+enum PonkoStatus ponko_ctx_sounds_ended(struct PonkoCtx *ctx,
+                                        const struct PonkoSoundEnded **out_ended,
+                                        size_t *out_count);
 
 enum PonkoStatus ponko_ctx_sounds_started(struct PonkoCtx *ctx, size_t *out_count);
 
