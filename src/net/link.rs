@@ -154,7 +154,9 @@ impl std::str::FromStr for LinkQuality {
 }
 
 fn milliseconds(ms: f32) -> Duration {
-    Duration::from_secs_f64(f64::from(ms.clamp(0.0, 60_000.0)) / 1000.0)
+    // Not `clamp`: a NaN from the environment is no delay.
+    let ms = if ms > 0.0 { ms.min(60_000.0) } else { 0.0 };
+    Duration::from_secs_f64(f64::from(ms) / 1000.0)
 }
 
 /// A fixed scramble of `n` (splitmix64): the link's dice.
