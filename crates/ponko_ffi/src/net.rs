@@ -68,7 +68,8 @@ pub unsafe extern "C" fn ponko_game_lockstep_host(
         }
         // SAFETY: forwarded caller contract.
         let addr = unsafe { text(addr)? };
-        let n = Lockstep::host(addr, players as usize)?
+        let n = Lockstep::host(addr, players as usize)
+            .map_err(failed)?
             .input_delay(input_delay)
             .checksum_every(checksum_every);
         if !out_port.is_null() {
@@ -98,20 +99,18 @@ pub unsafe extern "C" fn ponko_game_lockstep_join(game: *mut PonkoGame, addr: *c
         }
         // SAFETY: forwarded caller contract.
         let addr = unsafe { text(addr)? };
-        net = Some(Lockstep::join(addr)?);
+        net = Some(Lockstep::join(addr).map_err(failed)?);
         Ok(())
     });
     // SAFETY: forwarded caller contract.
     unsafe { session(game, net, status) }
 }
 
-impl From<std::io::Error> for Failure {
-    fn from(e: std::io::Error) -> Self {
-        crate::invalid_owned(ponko::prelude::Error::new(
-            ponko::prelude::ErrorKind::Io,
-            format!("lockstep: {e}"),
-        ))
-    }
+fn failed(e: ponko::prelude::Error) -> Failure {
+    crate::invalid_owned(ponko::prelude::Error::new(
+        e.kind(),
+        format!("lockstep: {}", e.message()),
+    ))
 }
 
 /// This player's number (0 = host, also offline) and the player count.

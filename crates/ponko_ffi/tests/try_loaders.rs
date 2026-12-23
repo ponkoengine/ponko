@@ -132,6 +132,7 @@ fn error_kinds_have_names() {
     assert_eq!(name(PONKO_ERROR_SHADER as u32), "shader");
     assert_eq!(name(PONKO_ERROR_OTHER as u32), "other");
     assert_eq!(name(PONKO_ERROR_GPU_LOST as u32), "gpu lost");
+    assert_eq!(name(PONKO_ERROR_NETWORK as u32), "network");
     assert_eq!(name(999), "other", "a kind this library doesn't know");
 }
 

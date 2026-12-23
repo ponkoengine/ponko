@@ -87,6 +87,71 @@ fn every_public_load_follows_the_failure_convention_in_every_snapshot() {
     assert!(checked > 20, "must actually walk the engine API snapshots");
 }
 
+/// Public signatures of the engine that fail with something other than
+/// `ponko::Error` or an error type of the engine's own: `?` would stop
+/// working in a game's setup.
+fn foreign_errors(snapshot: &str) -> Vec<&str> {
+    snapshot
+        .lines()
+        .filter(|line| line.contains("fn ") || line.starts_with("pub type "))
+        .filter(|line| {
+            line.contains("io::error::")
+                || line.match_indices("result::Result<").any(|(at, open)| {
+                    let mut depth = 1;
+                    let inside = &line[at + open.len()..];
+                    let bytes = inside.as_bytes();
+                    let end = (0..bytes.len())
+                        .find(|&i| {
+                            depth += i32::from(bytes[i] == b'<');
+                            depth -= i32::from(bytes[i] == b'>' && (i == 0 || bytes[i - 1] != b'-'));
+                            depth == 0
+                        })
+                        .unwrap_or(bytes.len());
+                    inside[..end].ends_with(", alloc::string::String")
+                })
+        })
+        .collect()
+}
+
+#[test]
+fn every_public_call_of_the_engine_fails_with_the_engines_errors() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("api/ponko");
+    let mut files = 0;
+    for file in std::fs::read_dir(dir).unwrap() {
+        let file = file.unwrap().path();
+        let snapshot = std::fs::read_to_string(&file).unwrap();
+        let found = foreign_errors(&snapshot);
+        assert!(
+            found.is_empty(),
+            "{}: return ponko::error::Error instead (io errors, String and &str convert with `?`): {found:#?}",
+            file.display()
+        );
+        files += 1;
+    }
+    assert!(files >= 3, "must actually read the API snapshots");
+}
+
+#[test]
+fn io_and_string_errors_are_found_wherever_they_stand_in_a_signature() {
+    let refused = [
+        "pub fn ponko::net::Net::host(usize) -> core::io::error::Result<ponko::net::Net>",
+        "pub fn ponko::net::Networking::message_error(&self) -> core::option::Option<&core::io::error::Error>",
+        "pub fn ponko::a::B::read(&self) -> core::result::Result<alloc::vec::Vec<u8>, alloc::string::String>",
+        "pub fn ponko::a::B::with(self, impl Fn(&u8) -> core::result::Result<(), alloc::string::String> + 'static) -> Self",
+    ];
+    for line in refused {
+        assert_eq!(foreign_errors(line), [line]);
+    }
+    let fine = [
+        "pub fn ponko::a::B::read(&self) -> core::result::Result<alloc::string::String, ponko::error::Error>",
+        "pub fn ponko::a::B::text(&self) -> core::result::Result<core::option::Option<alloc::string::String>, ponko::error::Error>",
+        "pub fn ponko::a::B::map(&self) -> alloc::collections::BTreeMap<u32, alloc::string::String>",
+    ];
+    for line in fine {
+        assert!(foreign_errors(line).is_empty(), "{line}");
+    }
+}
+
 #[test]
 fn new_conforming_loaders_are_accepted_and_policy_violations_are_rejected() {
     let good = "pub fn ponko::anim2d::Library::load_skeleton(&mut self, &str) -> ponko::anim2d::Skeleton\n\

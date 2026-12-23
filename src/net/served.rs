@@ -72,7 +72,6 @@
 //! `BYE` ([`gate`]).
 
 use std::collections::VecDeque;
-use std::io;
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::time::Duration;
 
@@ -85,6 +84,7 @@ use super::{
     LoopbackLink, MAGIC, MAX_DELAY, MAX_INPUT_BYTES, PACKET, PlayerChange, REJECT, RESEND, Reader, Role, SNAP_ACK,
     Session, Transport, Udp, VERSION, WINDOW, desync, gate, join, random_secret,
 };
+use crate::error::{Error, ErrorKind};
 use crate::perf::Instant;
 
 /// The most players a server-ordered session ([`Lockstep::serve`]) takes.
@@ -2789,11 +2789,11 @@ impl Lockstep {
     ///
     /// # Errors
     ///
-    /// `InvalidInput` for options out of range ([`ServeOptions`] says
+    /// `Invalid` for options out of range ([`ServeOptions`] says
     /// which); the socket's error if `addr` can't be bound.
-    pub fn serve(addr: impl ToSocketAddrs, options: ServeOptions) -> io::Result<Lockstep> {
+    pub fn serve(addr: impl ToSocketAddrs, options: ServeOptions) -> Result<Lockstep, Error> {
         if let Some(problem) = options.problem() {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, problem));
+            return Err(Error::new(ErrorKind::Invalid, problem));
         }
         let transport = Udp::bind(addr)?;
         Ok(Self::served_with(Box::new(transport), options))

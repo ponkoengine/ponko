@@ -133,7 +133,7 @@ fn oversized_requests_are_refused_and_oversized_relays_dropped() {
     // check is the next test).
     assert_eq!(lobby.clients[0].server_limits().max_relay_bytes, 64);
     let e = lobby.clients[0].relay(None, Lane::Reliable, &[0; 65]).unwrap_err();
-    assert_eq!(e.kind(), std::io::ErrorKind::InvalidInput);
+    assert_eq!(e.kind(), ponko::error::ErrorKind::Invalid);
     lobby.clients[0].relay(None, Lane::Reliable, &[0; 64]).unwrap();
     lobby.steps(5);
     assert_eq!(lobby.take(1).len(), 1);

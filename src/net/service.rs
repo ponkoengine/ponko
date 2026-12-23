@@ -1,11 +1,10 @@
 //! `ctx.net`: the one place a game's networking lives.
 
-use std::io;
-
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::{Lockstep, LockstepState, NetMessages, PeerId, Replication};
+use crate::error::Error;
 use crate::events::Events;
 use ponko_ecs::World;
 
@@ -131,7 +130,7 @@ pub struct Networking {
     /// [`Game::replication`](crate::game::Game::replication).
     pub replication: Replication,
     /// What the engine's last poll of `messages` returned, if it failed.
-    message_error: Option<io::Error>,
+    message_error: Option<Error>,
     /// The game's rollback session ([`start_rollback`](Self::start_rollback)).
     /// Out of here while a tick runs through it.
     pub(crate) rollback: Option<Box<dyn super::RollbackSession>>,
@@ -195,7 +194,7 @@ impl Networking {
 
     /// Why the engine's last poll of [`messages`](Self::messages) failed, or
     /// `None` if it worked (or there is no endpoint). A socket error, or
-    /// `WouldBlock` while thousands of messages wait unread: read
+    /// `Limit` while thousands of messages wait unread: read
     /// [`NetMessages::events`] every frame. The other peers are served either
     /// way, and the next poll without an error clears it.
     /// [`Game::run_server`](crate::game::Game::run_server) logs it.
@@ -209,7 +208,7 @@ impl Networking {
     /// # let _ = world;
     /// ```
     #[must_use]
-    pub fn message_error(&self) -> Option<&io::Error> {
+    pub fn message_error(&self) -> Option<&Error> {
         self.message_error.as_ref()
     }
 

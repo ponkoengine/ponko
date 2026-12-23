@@ -56,7 +56,7 @@ fn client(ctx: &mut Ctx) {
     }
 }
 
-fn main() -> std::io::Result<()> {
+fn main() -> Result<(), Error> {
     // ANCHOR: webrtc
     let (host_side, client_side) = (Signaling::new(), Signaling::new());
     // On one machine; across the internet add `.stun("stun:lobby.example.com:3478")`.
@@ -90,7 +90,7 @@ fn main() -> std::io::Result<()> {
     carrier.join().expect("the signaling thread");
     match world.get_resource::<u32>() {
         Some(42) => Ok(()),
-        _ => Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "no answer")),
+        _ => Err(Error::new(ErrorKind::Network, "no answer")),
     }
 }
 

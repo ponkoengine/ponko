@@ -290,7 +290,7 @@ fn a_web_client_waits_for_a_host_that_starts_later() {
 fn only_hosts_accept_web_players_and_urls_are_checked() {
     let guest = Lockstep::join("127.0.0.1:7777").unwrap();
     let err = guest.accept_web("127.0.0.1:0").unwrap_err();
-    assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+    assert_eq!(err.kind(), ponko::error::ErrorKind::Invalid);
     assert!(
         Lockstep::default().accept_web("127.0.0.1:0").is_err(),
         "offline is no host"
@@ -299,14 +299,14 @@ fn only_hosts_accept_web_players_and_urls_are_checked() {
     for bad in ["http://127.0.0.1:7778", "127.0.0.1:7778", "ws://"] {
         assert_eq!(
             Lockstep::join_web(bad).unwrap_err().kind(),
-            std::io::ErrorKind::InvalidInput,
+            ponko::error::ErrorKind::Invalid,
             "{bad}"
         );
     }
     // The desktop client has no TLS; a browser does.
     assert_eq!(
         Lockstep::join_web("wss://example.com").unwrap_err().kind(),
-        std::io::ErrorKind::Unsupported
+        ponko::error::ErrorKind::Unsupported
     );
 }
 
@@ -416,6 +416,6 @@ fn try_set_input_bytes_refuses_an_input_over_the_limit() {
     let mut net = Lockstep::default();
     net.try_set_input_bytes(&[1; 1024]).unwrap();
     let error = net.try_set_input_bytes(&[2; 1025]).unwrap_err();
-    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    assert_eq!(error.kind(), ponko::error::ErrorKind::Invalid);
     assert!(error.to_string().contains("ServeOptions::max_input_bytes"), "{error}");
 }

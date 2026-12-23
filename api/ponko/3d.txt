@@ -1567,7 +1567,7 @@ pub fn ponko::assets::MemorySource::default() -> Self
 impl ponko::assets::AssetSource for ponko::assets::MemorySource
 pub fn ponko::assets::MemorySource::contains(&self, &str) -> bool
 pub fn ponko::assets::MemorySource::id(&self) -> &str
-pub fn ponko::assets::MemorySource::read(&self, &str) -> core::io::error::Result<alloc::vec::Vec<u8>>
+pub fn ponko::assets::MemorySource::read(&self, &str) -> core::result::Result<alloc::vec::Vec<u8>, ponko::error::Error>
 pub fn ponko::assets::MemorySource::size(&self, &str) -> core::option::Option<u64>
 #[non_exhaustive] pub struct ponko::assets::PackLimits
 pub ponko::assets::PackLimits::max_entries: u64
@@ -1602,7 +1602,7 @@ pub fn ponko::assets::PackSource::open_with_limits(impl core::convert::AsRef<std
 impl ponko::assets::AssetSource for ponko::assets::PackSource
 pub fn ponko::assets::PackSource::contains(&self, &str) -> bool
 pub fn ponko::assets::PackSource::id(&self) -> &str
-pub fn ponko::assets::PackSource::read(&self, &str) -> core::io::error::Result<alloc::vec::Vec<u8>>
+pub fn ponko::assets::PackSource::read(&self, &str) -> core::result::Result<alloc::vec::Vec<u8>, ponko::error::Error>
 pub fn ponko::assets::PackSource::size(&self, &str) -> core::option::Option<u64>
 pub const ponko::assets::BUILT_IN_MESHES: [&str; 6]
 pub const ponko::assets::BUILT_IN_TEXTURES: [&str; 3]
@@ -1610,17 +1610,17 @@ pub const ponko::assets::DEFAULT_GROUP_FRAME_BUDGET_MS: f32
 pub trait ponko::assets::AssetSource: 'static
 pub fn ponko::assets::AssetSource::contains(&self, &str) -> bool
 pub fn ponko::assets::AssetSource::id(&self) -> &str
-pub fn ponko::assets::AssetSource::read(&self, &str) -> core::io::error::Result<alloc::vec::Vec<u8>>
+pub fn ponko::assets::AssetSource::read(&self, &str) -> core::result::Result<alloc::vec::Vec<u8>, ponko::error::Error>
 pub fn ponko::assets::AssetSource::size(&self, &str) -> core::option::Option<u64>
 impl ponko::assets::AssetSource for ponko::assets::MemorySource
 pub fn ponko::assets::MemorySource::contains(&self, &str) -> bool
 pub fn ponko::assets::MemorySource::id(&self) -> &str
-pub fn ponko::assets::MemorySource::read(&self, &str) -> core::io::error::Result<alloc::vec::Vec<u8>>
+pub fn ponko::assets::MemorySource::read(&self, &str) -> core::result::Result<alloc::vec::Vec<u8>, ponko::error::Error>
 pub fn ponko::assets::MemorySource::size(&self, &str) -> core::option::Option<u64>
 impl ponko::assets::AssetSource for ponko::assets::PackSource
 pub fn ponko::assets::PackSource::contains(&self, &str) -> bool
 pub fn ponko::assets::PackSource::id(&self) -> &str
-pub fn ponko::assets::PackSource::read(&self, &str) -> core::io::error::Result<alloc::vec::Vec<u8>>
+pub fn ponko::assets::PackSource::read(&self, &str) -> core::result::Result<alloc::vec::Vec<u8>, ponko::error::Error>
 pub fn ponko::assets::PackSource::size(&self, &str) -> core::option::Option<u64>
 pub trait ponko::assets::SliceLoader: core::marker::Send + 'static
 pub type ponko::assets::SliceLoader::Value: core::marker::Send + 'static
@@ -3263,7 +3263,7 @@ pub ponko::d3::NodeProperties::sensor: bool
 pub ponko::d3::NodeProperties::shadows: core::option::Option<bool>
 pub ponko::d3::NodeProperties::spawn: core::option::Option<alloc::string::String>
 impl ponko::d3::NodeProperties
-pub fn ponko::d3::NodeProperties::read(&serde_json::value::Value, &[&str]) -> core::result::Result<Self, alloc::string::String>
+pub fn ponko::d3::NodeProperties::read(&serde_json::value::Value, &[&str]) -> core::result::Result<Self, ponko::error::Error>
 impl core::clone::Clone for ponko::d3::NodeProperties
 pub fn ponko::d3::NodeProperties::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::d3::NodeProperties
@@ -4040,6 +4040,7 @@ pub ponko::error::ErrorKind::Invalid
 pub ponko::error::ErrorKind::Io
 pub ponko::error::ErrorKind::Json
 pub ponko::error::ErrorKind::Limit
+pub ponko::error::ErrorKind::Network
 pub ponko::error::ErrorKind::NotFound
 pub ponko::error::ErrorKind::Shader
 pub ponko::error::ErrorKind::Unsupported
@@ -4464,7 +4465,7 @@ pub fn ponko::gfx::Graphics::open_pipeline_cache(&mut self, impl core::convert::
 pub fn ponko::gfx::Graphics::pipeline_manifest(&self) -> ponko::render::PipelineManifest
 pub fn ponko::gfx::Graphics::reset_motion(&mut self, ponko_ecs::entity::Entity)
 pub fn ponko::gfx::Graphics::reset_temporal_history(&mut self)
-pub fn ponko::gfx::Graphics::save_pipeline_cache(&self) -> core::io::error::Result<usize>
+pub fn ponko::gfx::Graphics::save_pipeline_cache(&self) -> core::result::Result<usize, ponko::error::Error>
 pub fn ponko::gfx::Graphics::set_material_globals(&mut self, [glam::f32::sse2::vec4::Vec4; 16])
 pub fn ponko::gfx::Graphics::set_mesh_shadows(&mut self, ponko::render::Mesh, bool)
 pub fn ponko::gfx::Graphics::shader_rebuild_progress(&self) -> core::option::Option<ponko::render::PipelineWarmup>
@@ -6915,23 +6916,23 @@ impl core::marker::Copy for ponko::net::MessageStats
 impl core::marker::StructuralPartialEq for ponko::net::MessageStats
 pub struct ponko::net::Net
 impl ponko::net::Net
-pub fn ponko::net::Net::accept_web(self, impl std::net::socket_addr::ToSocketAddrs) -> core::io::error::Result<ponko::net::Net>
+pub fn ponko::net::Net::accept_web(self, impl std::net::socket_addr::ToSocketAddrs) -> core::result::Result<ponko::net::Net, ponko::error::Error>
 pub fn ponko::net::Net::checksum_every(self, u32) -> Self
 pub fn ponko::net::Net::desync(&self) -> core::option::Option<&ponko::net::Desync>
 pub fn ponko::net::Net::desync_reports(self, impl core::convert::Into<std::path::PathBuf>) -> Self
 pub fn ponko::net::Net::desyncs(&self) -> &[ponko::net::Desync]
 pub fn ponko::net::Net::error(&self) -> core::option::Option<&str>
 pub fn ponko::net::Net::game_state_only(self) -> Self
-pub fn ponko::net::Net::host(impl std::net::socket_addr::ToSocketAddrs, usize) -> core::io::error::Result<ponko::net::Net>
+pub fn ponko::net::Net::host(impl std::net::socket_addr::ToSocketAddrs, usize) -> core::result::Result<ponko::net::Net, ponko::error::Error>
 pub fn ponko::net::Net::input<T: serde_core::de::DeserializeOwned>(&self, usize) -> core::option::Option<T>
 pub fn ponko::net::Net::input_bytes(&self, usize) -> &[u8]
 pub fn ponko::net::Net::input_delay(self, u32) -> Self
 pub fn ponko::net::Net::is_present(&self, usize) -> bool
-pub fn ponko::net::Net::join(impl std::net::socket_addr::ToSocketAddrs) -> core::io::error::Result<ponko::net::Net>
+pub fn ponko::net::Net::join(impl std::net::socket_addr::ToSocketAddrs) -> core::result::Result<ponko::net::Net, ponko::error::Error>
 pub fn ponko::net::Net::join_progress(&self) -> core::option::Option<ponko::net::JoinProgress>
 pub fn ponko::net::Net::join_state(self, impl ponko::net::JoinState) -> Self
 pub fn ponko::net::Net::join_stats(&self) -> core::option::Option<ponko::net::JoinStats>
-pub fn ponko::net::Net::join_web(&str) -> core::io::error::Result<ponko::net::Net>
+pub fn ponko::net::Net::join_web(&str) -> core::result::Result<ponko::net::Net, ponko::error::Error>
 pub fn ponko::net::Net::local_addr(&self) -> core::option::Option<core::net::socket_addr::SocketAddr>
 pub fn ponko::net::Net::loopback(usize) -> alloc::vec::Vec<ponko::net::Net>
 pub fn ponko::net::Net::player(&self) -> usize
@@ -6948,7 +6949,7 @@ pub fn ponko::net::Net::state_hash(self, impl ponko::net::StateHash) -> Self
 pub fn ponko::net::Net::stats(&self) -> ponko::net::NetStats
 pub fn ponko::net::Net::timeout(self, core::time::Duration) -> Self
 pub fn ponko::net::Net::token(&self) -> core::option::Option<u64>
-pub fn ponko::net::Net::try_set_input_bytes(&mut self, &[u8]) -> core::io::error::Result<()>
+pub fn ponko::net::Net::try_set_input_bytes(&mut self, &[u8]) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::net::Net::web_addr(&self) -> core::option::Option<core::net::socket_addr::SocketAddr>
 impl ponko::net::Net
 pub fn ponko::net::Net::backlog(&self) -> u64
@@ -6958,7 +6959,7 @@ pub fn ponko::net::Net::has_player(&self) -> bool
 pub fn ponko::net::Net::input_limit(&self) -> usize
 pub fn ponko::net::Net::pending_inputs(&self) -> &[ponko::net::PendingInput]
 pub fn ponko::net::Net::player_link(&self, usize) -> core::option::Option<ponko::net::PlayerLink>
-pub fn ponko::net::Net::serve(impl std::net::socket_addr::ToSocketAddrs, ponko::net::ServeOptions) -> core::io::error::Result<ponko::net::Net>
+pub fn ponko::net::Net::serve(impl std::net::socket_addr::ToSocketAddrs, ponko::net::ServeOptions) -> core::result::Result<ponko::net::Net, ponko::error::Error>
 pub fn ponko::net::Net::serve_loopback(usize, ponko::net::ServeOptions, ponko::net::LoopbackLink) -> alloc::vec::Vec<ponko::net::Net>
 impl core::convert::From<ponko::net::Net> for ponko::net::Networking
 pub fn ponko::net::Networking::from(ponko::net::Net) -> Self
@@ -7008,27 +7009,27 @@ impl<'de> serde_core::de::Deserialize<'de> for ponko::net::NetId
 pub fn ponko::net::NetId::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 pub struct ponko::net::NetMessages
 impl ponko::net::NetMessages
-pub fn ponko::net::NetMessages::accept_web(self, impl std::net::socket_addr::ToSocketAddrs) -> core::io::error::Result<Self>
+pub fn ponko::net::NetMessages::accept_web(self, impl std::net::socket_addr::ToSocketAddrs) -> core::result::Result<Self, ponko::error::Error>
 pub fn ponko::net::NetMessages::connected_peers(&self) -> usize
-pub fn ponko::net::NetMessages::disconnect(&mut self, ponko::net::PeerId) -> core::io::error::Result<()>
+pub fn ponko::net::NetMessages::disconnect(&mut self, ponko::net::PeerId) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::net::NetMessages::events(&mut self) -> impl core::iter::traits::iterator::Iterator<Item = ponko::net::MessageEvent> + '_
 pub fn ponko::net::NetMessages::game_clock(self) -> Self
-pub fn ponko::net::NetMessages::host(impl std::net::socket_addr::ToSocketAddrs, usize) -> core::io::error::Result<Self>
+pub fn ponko::net::NetMessages::host(impl std::net::socket_addr::ToSocketAddrs, usize) -> core::result::Result<Self, ponko::error::Error>
 pub fn ponko::net::NetMessages::is_host(&self) -> bool
 pub fn ponko::net::NetMessages::is_on_game_clock(&self) -> bool
-pub fn ponko::net::NetMessages::join(impl std::net::socket_addr::ToSocketAddrs) -> core::io::error::Result<Self>
-pub fn ponko::net::NetMessages::join_web(&str) -> core::io::error::Result<Self>
+pub fn ponko::net::NetMessages::join(impl std::net::socket_addr::ToSocketAddrs) -> core::result::Result<Self, ponko::error::Error>
+pub fn ponko::net::NetMessages::join_web(&str) -> core::result::Result<Self, ponko::error::Error>
 pub fn ponko::net::NetMessages::local_addr(&self) -> core::option::Option<core::net::socket_addr::SocketAddr>
 pub fn ponko::net::NetMessages::loopback(usize) -> alloc::vec::Vec<Self>
 pub fn ponko::net::NetMessages::loopback_link(usize, ponko::net::LoopbackLink) -> alloc::vec::Vec<Self>
 pub fn ponko::net::NetMessages::loopback_lossy(usize, u32) -> alloc::vec::Vec<Self>
 pub fn ponko::net::NetMessages::next_event(&mut self) -> core::option::Option<ponko::net::MessageEvent>
 pub fn ponko::net::NetMessages::peer_addr(&self, ponko::net::PeerId) -> core::option::Option<core::net::socket_addr::SocketAddr>
-pub fn ponko::net::NetMessages::poll(&mut self) -> core::io::error::Result<()>
-pub fn ponko::net::NetMessages::poll_elapsed(&mut self, core::time::Duration) -> core::io::error::Result<()>
-pub fn ponko::net::NetMessages::send(&mut self, ponko::net::PeerId, ponko::net::Lane, &[u8]) -> core::io::error::Result<()>
-pub fn ponko::net::NetMessages::send_serde<T: serde_core::ser::Serialize>(&mut self, ponko::net::PeerId, ponko::net::Lane, &T) -> core::io::error::Result<()>
-pub fn ponko::net::NetMessages::send_to_all(&mut self, ponko::net::Lane, &[u8]) -> core::io::error::Result<()>
+pub fn ponko::net::NetMessages::poll(&mut self) -> core::result::Result<(), ponko::error::Error>
+pub fn ponko::net::NetMessages::poll_elapsed(&mut self, core::time::Duration) -> core::result::Result<(), ponko::error::Error>
+pub fn ponko::net::NetMessages::send(&mut self, ponko::net::PeerId, ponko::net::Lane, &[u8]) -> core::result::Result<(), ponko::error::Error>
+pub fn ponko::net::NetMessages::send_serde<T: serde_core::ser::Serialize>(&mut self, ponko::net::PeerId, ponko::net::Lane, &T) -> core::result::Result<(), ponko::error::Error>
+pub fn ponko::net::NetMessages::send_to_all(&mut self, ponko::net::Lane, &[u8]) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::net::NetMessages::stats(&self) -> ponko::net::MessageStats
 pub fn ponko::net::NetMessages::timeout(self, core::time::Duration) -> Self
 pub fn ponko::net::NetMessages::web_addr(&self) -> core::option::Option<core::net::socket_addr::SocketAddr>
@@ -7086,7 +7087,7 @@ pub fn ponko::net::Networking::input_bytes(&self, usize) -> &[u8]
 pub fn ponko::net::Networking::input_limit(&self) -> usize
 pub fn ponko::net::Networking::is_resimulating(&self) -> bool
 pub fn ponko::net::Networking::local_addr(&self) -> core::option::Option<core::net::socket_addr::SocketAddr>
-pub fn ponko::net::Networking::message_error(&self) -> core::option::Option<&core::io::error::Error>
+pub fn ponko::net::Networking::message_error(&self) -> core::option::Option<&ponko::error::Error>
 pub fn ponko::net::Networking::player(&self) -> usize
 pub fn ponko::net::Networking::players(&self) -> usize
 pub fn ponko::net::Networking::rollback<I: 'static>(&mut self) -> core::option::Option<&mut ponko::net::GameRollback<I>>
@@ -7097,7 +7098,7 @@ pub fn ponko::net::Networking::start_rollback<I>(&mut self, ponko::net::GameRoll
 pub fn ponko::net::Networking::state(&self) -> ponko::net::NetState
 pub fn ponko::net::Networking::stats(&self) -> ponko::net::NetStats
 pub fn ponko::net::Networking::stop_rollback<I: 'static>(&mut self) -> core::option::Option<ponko::net::GameRollback<I>>
-pub fn ponko::net::Networking::try_set_input_bytes(&mut self, &[u8]) -> core::io::error::Result<()>
+pub fn ponko::net::Networking::try_set_input_bytes(&mut self, &[u8]) -> core::result::Result<(), ponko::error::Error>
 impl core::convert::From<ponko::net::Net> for ponko::net::Networking
 pub fn ponko::net::Networking::from(ponko::net::Net) -> Self
 impl core::default::Default for ponko::net::Networking
@@ -7637,7 +7638,7 @@ pub fn ponko::net::Pose::extrapolate(&Self, &Self, f32, f32) -> Self
 pub fn ponko::net::Pose::interpolate(&Self, &Self, f32, f32) -> Self
 pub trait ponko::net::JoinState: core::marker::Send + 'static
 pub fn ponko::net::JoinState::capture(&mut self, &ponko_ecs::world::World, &mut alloc::vec::Vec<u8>)
-pub fn ponko::net::JoinState::restore(&mut self, &mut ponko_ecs::world::World, &[u8]) -> core::result::Result<(), alloc::string::String>
+pub fn ponko::net::JoinState::restore(&mut self, &mut ponko_ecs::world::World, &[u8]) -> core::result::Result<(), ponko::error::Error>
 pub trait ponko::net::Replicate: core::clone::Clone + core::default::Default + core::marker::Send + core::marker::Sync + 'static
 pub fn ponko::net::Replicate::fields(&mut self, &mut ponko::net::Fields<'_>)
 impl ponko::net::Replicate for ponko::d2::Transform
@@ -8085,7 +8086,7 @@ pub fn ponko::perf::PerfReport::check(&self, &ponko::perf::Budget) -> alloc::vec
 pub fn ponko::perf::PerfReport::from_json(&str) -> core::result::Result<Self, ponko::error::Error>
 pub fn ponko::perf::PerfReport::load(impl core::convert::AsRef<std::path::Path>) -> core::result::Result<Self, ponko::error::Error>
 pub fn ponko::perf::PerfReport::regressions(&self, &ponko::perf::PerfReport, f32) -> alloc::vec::Vec<ponko::perf::Regression>
-pub fn ponko::perf::PerfReport::save(&self, impl core::convert::AsRef<std::path::Path>) -> core::io::error::Result<()>
+pub fn ponko::perf::PerfReport::save(&self, impl core::convert::AsRef<std::path::Path>) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::perf::PerfReport::scope(&self, &str) -> core::option::Option<&ponko::perf::ScopeReport>
 pub fn ponko::perf::PerfReport::system(&self, &str) -> core::option::Option<&ponko::perf::SystemReport>
 pub fn ponko::perf::PerfReport::to_json(&self) -> alloc::string::String
@@ -9612,7 +9613,7 @@ pub ponko::prelude::d3::NodeProperties::sensor: bool
 pub ponko::prelude::d3::NodeProperties::shadows: core::option::Option<bool>
 pub ponko::prelude::d3::NodeProperties::spawn: core::option::Option<alloc::string::String>
 impl ponko::d3::NodeProperties
-pub fn ponko::d3::NodeProperties::read(&serde_json::value::Value, &[&str]) -> core::result::Result<Self, alloc::string::String>
+pub fn ponko::d3::NodeProperties::read(&serde_json::value::Value, &[&str]) -> core::result::Result<Self, ponko::error::Error>
 impl core::clone::Clone for ponko::d3::NodeProperties
 pub fn ponko::d3::NodeProperties::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::d3::NodeProperties
@@ -10179,6 +10180,7 @@ pub ponko::prelude::ErrorKind::Invalid
 pub ponko::prelude::ErrorKind::Io
 pub ponko::prelude::ErrorKind::Json
 pub ponko::prelude::ErrorKind::Limit
+pub ponko::prelude::ErrorKind::Network
 pub ponko::prelude::ErrorKind::NotFound
 pub ponko::prelude::ErrorKind::Shader
 pub ponko::prelude::ErrorKind::Unsupported
@@ -11903,10 +11905,10 @@ impl core::marker::StructuralPartialEq for ponko::reflect::Field
 pub struct ponko::reflect::Migration
 impl ponko::reflect::Migration
 pub fn ponko::reflect::Migration::add_field(self, &str, &str, ponko::reflect::JsonValue) -> Self
-pub fn ponko::reflect::Migration::convert_component(self, &str, impl core::ops::function::Fn(ponko::reflect::JsonValue) -> core::result::Result<ponko::reflect::JsonValue, alloc::string::String> + core::marker::Send + core::marker::Sync + 'static) -> Self
-pub fn ponko::reflect::Migration::convert_field(self, &str, &str, impl core::ops::function::Fn(ponko::reflect::JsonValue) -> core::result::Result<ponko::reflect::JsonValue, alloc::string::String> + core::marker::Send + core::marker::Sync + 'static) -> Self
-pub fn ponko::reflect::Migration::convert_resource(self, &str, impl core::ops::function::Fn(ponko::reflect::JsonValue) -> core::result::Result<ponko::reflect::JsonValue, alloc::string::String> + core::marker::Send + core::marker::Sync + 'static) -> Self
-pub fn ponko::reflect::Migration::entities(self, impl core::ops::function::Fn(&mut ponko::reflect::JsonMap) -> core::result::Result<(), alloc::string::String> + core::marker::Send + core::marker::Sync + 'static) -> Self
+pub fn ponko::reflect::Migration::convert_component(self, &str, impl core::ops::function::Fn(ponko::reflect::JsonValue) -> core::result::Result<ponko::reflect::JsonValue, ponko::error::Error> + core::marker::Send + core::marker::Sync + 'static) -> Self
+pub fn ponko::reflect::Migration::convert_field(self, &str, &str, impl core::ops::function::Fn(ponko::reflect::JsonValue) -> core::result::Result<ponko::reflect::JsonValue, ponko::error::Error> + core::marker::Send + core::marker::Sync + 'static) -> Self
+pub fn ponko::reflect::Migration::convert_resource(self, &str, impl core::ops::function::Fn(ponko::reflect::JsonValue) -> core::result::Result<ponko::reflect::JsonValue, ponko::error::Error> + core::marker::Send + core::marker::Sync + 'static) -> Self
+pub fn ponko::reflect::Migration::entities(self, impl core::ops::function::Fn(&mut ponko::reflect::JsonMap) -> core::result::Result<(), ponko::error::Error> + core::marker::Send + core::marker::Sync + 'static) -> Self
 pub fn ponko::reflect::Migration::is_empty(&self) -> bool
 pub fn ponko::reflect::Migration::merge_components(self, &[&str], &str) -> Self
 pub fn ponko::reflect::Migration::new() -> Self
@@ -11916,7 +11918,7 @@ pub fn ponko::reflect::Migration::remove_resource(self, &str) -> Self
 pub fn ponko::reflect::Migration::rename_component(self, &str, &str) -> Self
 pub fn ponko::reflect::Migration::rename_field(self, &str, &str, &str) -> Self
 pub fn ponko::reflect::Migration::rename_resource(self, &str, &str) -> Self
-pub fn ponko::reflect::Migration::save(self, impl core::ops::function::Fn(&mut ponko::reflect::JsonValue) -> core::result::Result<(), alloc::string::String> + core::marker::Send + core::marker::Sync + 'static) -> Self
+pub fn ponko::reflect::Migration::save(self, impl core::ops::function::Fn(&mut ponko::reflect::JsonValue) -> core::result::Result<(), ponko::error::Error> + core::marker::Send + core::marker::Sync + 'static) -> Self
 pub fn ponko::reflect::Migration::split_component(self, &str, &[(&str, &[&str])]) -> Self
 impl core::clone::Clone for ponko::reflect::Migration
 pub fn ponko::reflect::Migration::clone(&self) -> Self
@@ -12186,8 +12188,8 @@ pub fn ponko::render::GpuTier::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::render::GpuTier
 impl core::marker::StructuralPartialEq for ponko::render::GpuTier
 impl core::str::traits::FromStr for ponko::render::GpuTier
-pub type ponko::render::GpuTier::Err = alloc::string::String
-pub fn ponko::render::GpuTier::from_str(&str) -> core::result::Result<Self, alloc::string::String>
+pub type ponko::render::GpuTier::Err = ponko::error::Error
+pub fn ponko::render::GpuTier::from_str(&str) -> core::result::Result<Self, ponko::error::Error>
 impl serde_core::ser::Serialize for ponko::render::GpuTier
 pub fn ponko::render::GpuTier::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::render::GpuTier
@@ -16036,7 +16038,7 @@ pub fn ponko::storage::Storage::fmt(&self, &mut core::fmt::Formatter<'_>) -> cor
 pub const ponko::storage::ENV_DATA_DIR: &str
 pub trait ponko::storage::SaveSection: core::marker::Send + core::marker::Sync + 'static
 pub fn ponko::storage::SaveSection::capture(&self, &ponko_ecs::world::World) -> ponko::storage::SectionWriter
-pub fn ponko::storage::SaveSection::restore(&self, &mut ponko_ecs::world::World, &[u8]) -> core::result::Result<(), alloc::string::String>
+pub fn ponko::storage::SaveSection::restore(&self, &mut ponko_ecs::world::World, &[u8]) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::storage::is_app_id(&str) -> bool
 pub type ponko::storage::SectionWriter = alloc::boxed::Box<(dyn core::ops::function::FnOnce(&mut alloc::vec::Vec<u8>) + core::marker::Send)>
 pub mod ponko::streaming

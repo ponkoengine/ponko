@@ -1173,7 +1173,7 @@ impl JoinState for WithOutside {
         out.extend_from_slice(&save);
         world.save_arrangement(out);
     }
-    fn restore(&mut self, world: &mut World, bytes: &[u8]) -> Result<(), String> {
+    fn restore(&mut self, world: &mut World, bytes: &[u8]) -> Result<(), crate::error::Error> {
         let short = || "short".to_string();
         let (counter, rest) = bytes.split_first_chunk::<8>().ok_or_else(short)?;
         let (len, rest) = rest.split_first_chunk::<8>().ok_or_else(short)?;

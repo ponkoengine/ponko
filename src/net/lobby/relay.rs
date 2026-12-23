@@ -24,6 +24,7 @@ use std::time::Duration;
 use super::super::messages::PacketTransport;
 use super::super::{Lane, Lockstep, MAX_PLAYERS, NetMessages, Role, Session, Transport};
 use super::{LobbyClient, MemberId};
+use crate::error::{Error, ErrorKind};
 use crate::perf::Instant;
 
 /// Every session datagram starts with these bytes ("ponko relay session",
@@ -120,17 +121,17 @@ pub(in crate::net) struct RelayTransport {
 
 impl RelayTransport {
     /// A transport over `lobby` (in a room), hosting or joining the room's host.
-    fn new(mut lobby: LobbyClient, hosting: bool) -> io::Result<Self> {
+    fn new(mut lobby: LobbyClient, hosting: bool) -> Result<Self, Error> {
         let (Some(me), Some(room)) = (lobby.me(), lobby.room()) else {
-            return Err(io::Error::new(
-                io::ErrorKind::NotConnected,
+            return Err(Error::new(
+                ErrorKind::Network,
                 "a relay session needs a lobby client in a room: wait for LobbyEvent::Joined",
             ));
         };
         let limit = lobby.server_limits().max_relay_bytes as usize;
         if limit < LARGEST {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
+            return Err(Error::new(
+                ErrorKind::Invalid,
                 format!(
                     "the lobby server relays at most {limit} bytes at once; a relay session needs {LARGEST}: \
                      raise the server's max_relay_bytes"
@@ -140,8 +141,8 @@ impl RelayTransport {
         let host = if hosting {
             None
         } else if room.host == me {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
+            return Err(Error::new(
+                ErrorKind::Invalid,
                 "this client hosts its lobby room: host the relay session instead of joining it",
             ));
         } else {
@@ -171,7 +172,7 @@ impl RelayTransport {
     /// out, relayed ones come in.
     fn pump(&mut self, elapsed: Duration) {
         if let Err(e) = self.lobby.poll_elapsed(elapsed)
-            && e.kind() != io::ErrorKind::WouldBlock
+            && e.kind() != ErrorKind::Limit
         {
             self.error
                 .get_or_insert_with(|| format!("the lobby connection failed: {e}"));
@@ -231,8 +232,8 @@ impl RelayTransport {
         match self.lobby.relay(Some(member), Lane::Unreliable, &self.scratch) {
             Ok(()) => Ok(true),
             // Out of the room (reported by `pump`), or the lane is full: lost.
-            Err(e) if matches!(e.kind(), io::ErrorKind::NotConnected | io::ErrorKind::WouldBlock) => Ok(false),
-            Err(e) => Err(e),
+            Err(e) if matches!(e.kind(), ErrorKind::Network | ErrorKind::Limit) => Ok(false),
+            Err(e) => Err(io::Error::other(e.message().to_owned())),
         }
     }
 
@@ -357,13 +358,13 @@ impl Lockstep {
     ///
     /// # Errors
     ///
-    /// `InvalidInput` unless `players` is 2 to 8; `NotConnected` if the
-    /// lobby client isn't in a room; `InvalidInput` if the server relays
+    /// `Invalid` unless `players` is 2 to 8; `Network` if the
+    /// lobby client isn't in a room; `Invalid` if the server relays
     /// less than 1504 bytes at once (its `max_relay_bytes`).
-    pub fn host_relay(lobby: LobbyClient, players: usize) -> io::Result<Lockstep> {
+    pub fn host_relay(lobby: LobbyClient, players: usize) -> Result<Lockstep, Error> {
         if !(2..=MAX_PLAYERS).contains(&players) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
+            return Err(Error::new(
+                ErrorKind::Invalid,
                 "Lockstep: expected 2 to 8 players; pass a player count in that range",
             ));
         }
@@ -386,15 +387,15 @@ impl Lockstep {
     ///
     /// # Errors
     ///
-    /// `NotConnected` if the lobby client isn't in a room; `InvalidInput`
+    /// `Network` if the lobby client isn't in a room; `Invalid`
     /// if it hosts the room (host the session instead) or the server
     /// relays less than 1504 bytes at once.
-    pub fn join_relay(lobby: LobbyClient) -> io::Result<Lockstep> {
+    pub fn join_relay(lobby: LobbyClient) -> Result<Lockstep, Error> {
         let transport = RelayTransport::new(lobby, false)?;
         // A joining transport always has the room's host.
         let host = transport
             .host_addr()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "the lobby room has no host"))?;
+            .ok_or_else(|| Error::new(ErrorKind::Invalid, "the lobby room has no host"))?;
         Ok(Self::with(Session::new(Box::new(transport), Role::Client(host)), 0, 0))
     }
 
@@ -433,15 +434,12 @@ impl NetMessages {
     ///
     /// # Errors
     ///
-    /// `InvalidInput` for `max_clients` outside 1..=1024; `NotConnected`
-    /// if the lobby client isn't in a room; `InvalidInput` if the server
+    /// `Invalid` for `max_clients` outside 1..=1024; `Network`
+    /// if the lobby client isn't in a room; `Invalid` if the server
     /// relays less than 1504 bytes at once (its `max_relay_bytes`).
-    pub fn host_relay(lobby: LobbyClient, max_clients: usize) -> io::Result<Self> {
+    pub fn host_relay(lobby: LobbyClient, max_clients: usize) -> Result<Self, Error> {
         if !(1..=1024).contains(&max_clients) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "max_clients must be 1..=1024",
-            ));
+            return Err(Error::new(ErrorKind::Invalid, "max_clients must be 1..=1024"));
         }
         let transport = RelayTransport::new(lobby, true)?;
         Ok(Self::transported(Box::new(transport), None, max_clients))
@@ -461,10 +459,10 @@ impl NetMessages {
     ///
     /// # Errors
     ///
-    /// `NotConnected` if the lobby client isn't in a room; `InvalidInput`
+    /// `Network` if the lobby client isn't in a room; `Invalid`
     /// if it hosts the room (host the endpoint instead) or the server
     /// relays less than 1504 bytes at once.
-    pub fn join_relay(lobby: LobbyClient) -> io::Result<Self> {
+    pub fn join_relay(lobby: LobbyClient) -> Result<Self, Error> {
         let transport = RelayTransport::new(lobby, false)?;
         let host = transport.host_addr();
         Ok(Self::transported(Box::new(transport), host, 1))
@@ -828,7 +826,7 @@ mod tests {
             }
         }
         let error = error.expect("poll reports the lost lobby");
-        assert_eq!(error.kind(), io::ErrorKind::ConnectionAborted);
+        assert_eq!(error.kind(), ErrorKind::Network);
         assert!(error.to_string().contains("lobby"), "{error}");
     }
 
@@ -849,7 +847,7 @@ mod tests {
         let error = NetMessages::host_relay(lobbies.pop().unwrap(), 1)
             .err()
             .expect("refused");
-        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(error.kind(), ErrorKind::Invalid);
         assert!(error.to_string().contains("max_relay_bytes"), "{error}");
         assert!(Lockstep::join_relay(guest).is_err());
     }
@@ -860,7 +858,7 @@ mod tests {
         let host = lobbies.remove(0);
         assert_eq!(
             NetMessages::join_relay(host).err().map(|e| e.kind()),
-            Some(io::ErrorKind::InvalidInput)
+            Some(ErrorKind::Invalid)
         );
     }
 }

@@ -48,21 +48,60 @@ struct NormalOut {
     @location(1) alpha: f32,
     // cos and sin of the rotation, and the signs of the size (flips).
     @location(2) @interpolate(flat) basis: vec4<f32>,
+    // The part of the texture the sprite shows.
+    @location(3) @interpolate(flat) frame: vec4<f32>,
 };
+
+// As in `sprite.wgsl`, so that the normals line up with the sprites.
+//
+// Cosine and sine of a sprite's rotation: exact for quarter turns, which
+// GPUs' `sin` and `cos` miss by enough to open a gap between turned tiles.
+fn quarter_exact(rotation: f32) -> vec2<f32> {
+    let turn = vec2<f32>(cos(rotation), sin(rotation));
+    let quarters = rotation / 1.5707964;
+    return select(turn, round(turn), abs(quarters - round(quarters)) < 1e-6);
+}
+
+// Where to read the texture for a pixel at `uv` of a sprite that shows the
+// part `frame` of it (u0, v0, width, height). A frame of a sheet has whole
+// texels for edges: there it stays half a texel inside, so neither the
+// rounding at the quad's edge nor smooth filtering takes the neighboring
+// frame's color, and it undoes the rounding of `frame` to 1/65535. Edges
+// between texels, a part without a size (one point) and a mesh's vertices
+// (no part) are read as they are.
+fn in_frame(uv: vec2<f32>, frame: vec4<f32>) -> vec2<f32> {
+    let texels = vec2<f32>(textureDimensions(sprite_texture));
+    let lo = frame.xy * texels;
+    let hi = (frame.xy + frame.zw) * texels;
+    let whole_lo = round(lo);
+    let whole_hi = round(hi);
+    // Rounding moved the edges by up to one 65535th of the texture.
+    let rounding = texels / 60000.0 + 0.001;
+    let is_lo = abs(lo - whole_lo) <= rounding;
+    let is_hi = abs(hi - whole_hi) <= rounding;
+    let from_lo = select(lo, whole_lo, is_lo);
+    let from_hi = select(hi, whole_hi, is_hi);
+    let along = (uv * texels - lo) / max(hi - lo, vec2<f32>(1e-6));
+    let at = from_lo + along * (from_hi - from_lo);
+    let inside = min(max(at, select(at, whole_lo + 0.5, is_lo)), select(at, whole_hi - 0.5, is_hi));
+    return select(inside / texels, uv, frame.zw == vec2<f32>(0.0));
+}
 
 @vertex
 fn vs_normal(@builtin(vertex_index) vi: u32, inst: SpriteInstance) -> NormalOut {
     var corners = CORNERS;
     let corner = corners[vi];
     let local = (corner - inst.pivot) * inst.size;
-    let c = cos(inst.rotation);
-    let s = sin(inst.rotation);
+    let turn = quarter_exact(inst.rotation);
+    let c = turn.x;
+    let s = turn.y;
     let world = inst.pos + vec2<f32>(local.x * c - local.y * s, local.x * s + local.y * c);
     var out: NormalOut;
     out.clip = camera.view_proj * vec4<f32>(world, 0.0, 1.0);
     out.uv = inst.uv.xy + corner * inst.uv.zw;
     out.alpha = inst.color.a;
     out.basis = vec4<f32>(c, s, select(1.0, -1.0, inst.size.x < 0.0), select(1.0, -1.0, inst.size.y < 0.0));
+    out.frame = inst.uv;
     return out;
 }
 
@@ -82,8 +121,9 @@ fn world_normal(m: vec3<f32>, basis: vec4<f32>) -> vec3<f32> {
 }
 
 fn normal_pixel(in: NormalOut, srgb: bool) -> vec4<f32> {
-    let alpha = textureSample(sprite_texture, sprite_sampler, in.uv).a * in.alpha;
-    var m = textureSample(normal_texture, normal_sampler, in.uv);
+    let uv = in_frame(in.uv, in.frame);
+    let alpha = textureSample(sprite_texture, sprite_sampler, uv).a * in.alpha;
+    var m = textureSample(normal_texture, normal_sampler, uv);
     if alpha < 0.5 {
         discard;
     }

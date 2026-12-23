@@ -90,10 +90,10 @@ impl JoinState for FieldState {
             out.extend_from_slice(&v.to_le_bytes());
         }
     }
-    fn restore(&mut self, world: &mut World, bytes: &[u8]) -> Result<(), String> {
+    fn restore(&mut self, world: &mut World, bytes: &[u8]) -> Result<(), Error> {
         let (cells, rest) = bytes.as_chunks::<4>();
         if cells.len() != CELLS || !rest.is_empty() {
-            return Err(format!("expected {CELLS} cells, got {} bytes", bytes.len()));
+            return Err(format!("expected {CELLS} cells, got {} bytes", bytes.len()).into());
         }
         world.insert_resource(Field::new(cells.iter().map(|c| u32::from_le_bytes(*c)).collect()));
         Ok(())
@@ -128,7 +128,7 @@ fn with_field(net: Lockstep) -> Lockstep {
         .desync_reports("desync-reports")
 }
 
-fn server(port: u16, max_ticks: Option<u64>) -> std::io::Result<()> {
+fn server(port: u16, max_ticks: Option<u64>) -> Result<(), Error> {
     // Runs on its own from the start; up to seven players drop in. A player
     // whose game differs is resynced, three times at most, then dropped.
     let net = with_field(Lockstep::host(("0.0.0.0", port), 8)?.start_with(1).resyncs(3));
@@ -178,7 +178,7 @@ fn game(name: &'static str, diverge_after: Option<u64>, record: Option<Record>) 
         })
 }
 
-fn client(host: &str, diverge_after: Option<u64>, ticks: u64, record: Option<Record>) -> std::io::Result<u32> {
+fn client(host: &str, diverge_after: Option<u64>, ticks: u64, record: Option<Record>) -> Result<u32, Error> {
     let name = if diverge_after.is_some() {
         "diverging client"
     } else {
@@ -205,7 +205,7 @@ fn client(host: &str, diverge_after: Option<u64>, ticks: u64, record: Option<Rec
 }
 
 /// The server and two clients in one process, one diverging.
-fn demo() -> std::io::Result<()> {
+fn demo() -> Result<(), Error> {
     let port = std::net::UdpSocket::bind("127.0.0.1:0")?.local_addr()?.port();
     let records: Vec<Record> = (0..3).map(|_| Record::default()).collect();
     let r = records[0].clone();
@@ -244,7 +244,7 @@ fn demo() -> std::io::Result<()> {
     Ok(())
 }
 
-fn main() -> std::io::Result<()> {
+fn main() -> Result<(), Error> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let flag = |name: &str| {
         args.iter()

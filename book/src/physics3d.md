@@ -50,10 +50,10 @@ The physics step is a simulation system in the `Physics`
 with `.add(Phase::BeforePhysics, f)` feed it, `sim_system`s see its result.
 It runs 50 times a second unless you chose a rate with `fixed_hz`, and
 between steps every body is **drawn blended** between its last two poses,
-so motion stays smooth at any frame rate. Simulation systems after the step
-see the stepped pose; to read a body's exact physics position from a frame
-system, or from a simulation system that runs before the step, use
-`ctx.physics3d.position(e)`. [Who runs when](systems.md#physics-navigation-characters-and-interpolation-who-runs-when)
+so motion stays smooth at any frame rate. The blend is only for frames, as
+[in 2D](physics.md#smooth-on-every-display): every simulation system, before
+the step or after it, and every world save has the exact pose of the last
+step. To read it from a frame system, use `ctx.physics3d.position(e)`. [Who runs when](systems.md#physics-navigation-characters-and-interpolation-who-runs-when)
 has the whole order. In Rust, `ctx.physics3d.is_body_sleeping(e)` tells you
 whether the entity has a dynamic body that is currently asleep. Bodies
 join the physics world on the next step.

@@ -173,7 +173,7 @@ use ponko::net::Lockstep;
 use ponko::net::lobby::LobbyClient;
 use ponko::prelude::*;
 
-# fn run(lobby: LobbyClient) -> std::io::Result<()> {
+# fn run(lobby: LobbyClient) -> Result<(), ponko::prelude::Error> {
 // Every member, once in the room (LobbyEvent::Joined) and it is full:
 let players = lobby.room().map_or(2, |room| room.members.len());
 let net = if lobby.is_host() {
@@ -222,7 +222,7 @@ as over UDP. What that costs:
   endpoint's `poll` returns `ConnectionAborted`.
 - **Packet size**: a session sends up to 1504 bytes at once through the
   relay, so the server's `max_relay_bytes` must be at least that (4096 by
-  default); below it, `host_relay` and `join_relay` return `InvalidInput`.
+  default); below it, `host_relay` and `join_relay` return `ErrorKind::Invalid`.
 
 Tested through the real server with in-memory links that delay, reorder
 and lose packets, and over UDP on this machine

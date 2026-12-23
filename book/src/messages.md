@@ -107,9 +107,9 @@ afterwards; it is always on, and forged source addresses cost the host no
 slot and no memory ([forged hellos](security.md#forged-hellos)).
 
 Each Renet lane has a 4 MiB budget per direction per peer; a full send queue
-returns `WouldBlock` so the application can retry or drop its update.
+returns `ErrorKind::Limit` so the application can retry or drop its update.
 Read the events of the messages you use: from 4096 unread events or 4 MiB
-on, polling still serves everyone but returns `WouldBlock`, and a peer that
+on, polling still serves everyone but returns `ErrorKind::Limit`, and a peer that
 goes on sending while 16,384 of its messages, or 16 MiB, wait unread is
 disconnected and they are dropped. A server that only uses
 [replication](replication.md) need not read events at all: joins and
@@ -164,7 +164,7 @@ net.poll()?;
 if let Some(lobby) = net.steam_lobby().filter(|l| l.id().is_some()) {
     lobby.invite_user(friend)?; // the friend joins as from an overlay invite
 }
-# Ok::<(), std::io::Error>(())
+# Ok::<(), ponko::prelude::Error>(())
 ```
 
 <div class="lang-pair">
@@ -185,7 +185,7 @@ if lobby_id.is_none() {
         lobby.invite()?;
     }
 }
-# Ok::<(), std::io::Error>(())
+# Ok::<(), ponko::prelude::Error>(())
 ```
 
 </div>
@@ -249,7 +249,7 @@ loop {
     std::thread::sleep(std::time::Duration::from_millis(16));
 }
 # #[allow(unreachable_code)]
-# Ok::<(), std::io::Error>(())
+# Ok::<(), ponko::prelude::Error>(())
 ```
 
 </div>
@@ -288,7 +288,7 @@ if lobby.id().is_some() {
     lobby.invite()?;
     lobby.leave()?;
 }
-# Ok::<(), std::io::Error>(())
+# Ok::<(), ponko::prelude::Error>(())
 ```
 
 </div>

@@ -438,7 +438,7 @@ impl ChunkedSound {
             && let Some(d) = self.decoding.as_mut()
             && d.time_base.is_some()
             && let Some(time) = Time::try_from_secs_f64(early)
-            && std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            && crate::crash::caught(|| {
                 d.reader
                     .seek(
                         SeekMode::Accurate,
@@ -448,7 +448,7 @@ impl ChunkedSound {
                         },
                     )
                     .is_ok()
-            }))
+            })
             .unwrap_or(false)
         {
             d.decoder.reset();
@@ -487,7 +487,7 @@ impl ChunkedSound {
                 continue;
             }
             // A panic inside a decoder ends the sound instead of the game.
-            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.read_packet(&mut reopened))) {
+            match crate::crash::caught(|| self.read_packet(&mut reopened)) {
                 Ok(Some(())) => {}
                 Ok(None) => return None,
                 Err(_) => {

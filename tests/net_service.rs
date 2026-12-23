@@ -201,7 +201,7 @@ fn unread_events_are_reported_as_a_message_error_and_cleared_once_drained() {
             let blocked = ctx
                 .net
                 .message_error()
-                .is_some_and(|e| e.kind() == std::io::ErrorKind::WouldBlock);
+                .is_some_and(|e| e.kind() == ponko::error::ErrorKind::Limit);
             let seen_before = ctx.world.resource::<Seen>().blocked;
             let messages = ctx.net.messages.as_mut().unwrap();
             let mut read = 0;

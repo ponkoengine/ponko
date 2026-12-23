@@ -181,15 +181,15 @@ impl NodeProperties {
     /// use ponko::prelude::*;
     ///
     /// let err = NodeProperties::read(&json!({ "ponko:colider": "box" }), &[]).unwrap_err();
-    /// assert!(err.contains("did you mean \"ponko:collider\""), "{err}");
+    /// assert!(err.message().contains("did you mean \"ponko:collider\""), "{err}");
     /// ```
     ///
     /// # Errors
     ///
-    /// A message naming the key, for an unknown key (with the closest
+    /// [`Invalid`](crate::error::ErrorKind::Invalid) naming the key, for an unknown key (with the closest
     /// known ones), a component that isn't reflected or a value of the
     /// wrong kind.
-    pub fn read(extras: &Value, components: &[&str]) -> Result<Self, String> {
+    pub fn read(extras: &Value, components: &[&str]) -> Result<Self, crate::error::Error> {
         let mut props = Self::default();
         let Value::Object(map) = extras else {
             return Ok(props);
@@ -207,9 +207,7 @@ impl NodeProperties {
             props.set(name, value, components)?;
         }
         if props.lod.windows(2).any(|w| w[1] > w[0]) {
-            return Err(format!(
-                "\"{PREFIX}lod\": the screen heights must go down, most detailed first"
-            ));
+            return Err(format!("\"{PREFIX}lod\": the screen heights must go down, most detailed first").into());
         }
         Ok(props)
     }
@@ -446,23 +444,23 @@ mod tests {
     fn wrong_values_name_the_key_and_what_it_takes() {
         let err = NodeProperties::read(&json!({ "ponko:collider": "bax" }), &[]).unwrap_err();
         assert!(
-            err.contains("\"ponko:collider\" is \"bax\"") && err.contains("did you mean \"box\""),
+            err.message().contains("\"ponko:collider\" is \"bax\"") && err.message().contains("did you mean \"box\""),
             "{err}"
         );
         let err = NodeProperties::read(&json!({ "ponko:layers": 40 }), &[]).unwrap_err();
-        assert!(err.contains("0 to 31"), "{err}");
+        assert!(err.message().contains("0 to 31"), "{err}");
         let err = NodeProperties::read(&json!({ "ponko:lod": [0.1, 0.5] }), &[]).unwrap_err();
-        assert!(err.contains("go down"), "{err}");
+        assert!(err.message().contains("go down"), "{err}");
     }
 
     #[test]
     fn unknown_components_suggest_reflected_ones() {
         let err = NodeProperties::read(&json!({ "ponko:Helth": {} }), &["Health", "Model"]).unwrap_err();
         assert!(
-            err.contains("no reflected component") && err.contains("\"ponko:Health\""),
+            err.message().contains("no reflected component") && err.message().contains("\"ponko:Health\""),
             "{err}"
         );
         let err = NodeProperties::read(&json!({ "ponko:wobble": 1 }), &[]).unwrap_err();
-        assert!(err.contains("properties: collider"), "{err}");
+        assert!(err.message().contains("properties: collider"), "{err}");
     }
 }

@@ -407,7 +407,7 @@ impl SaveSection for Heights {
         let heights = self.0.lock().unwrap().clone(); // quick, on the game's thread
         Box::new(move |out: &mut Vec<u8>| out.extend_from_slice(&heights)) // on the job
     }
-    fn restore(&self, _: &mut World, bytes: &[u8]) -> Result<(), String> {
+    fn restore(&self, _: &mut World, bytes: &[u8]) -> Result<(), Error> {
         *self.0.lock().unwrap() = bytes.to_vec();
         Ok(())
     }

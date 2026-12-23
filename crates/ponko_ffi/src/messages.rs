@@ -13,10 +13,13 @@ use ponko::net::PeerId;
 
 use crate::ctx::{out, text};
 use crate::descriptors::{Versioned, read_desc, write_desc};
-use crate::{Failure, PonkoStatus, boundary, invalid, invalid_owned};
+use crate::{Failure, PonkoStatus, boundary, invalid};
 
-fn io(e: std::io::Error) -> Failure {
-    invalid_owned(format!("messages: {e}"))
+fn failed(e: ponko::prelude::Error) -> Failure {
+    crate::invalid_owned(ponko::prelude::Error::new(
+        e.kind(),
+        format!("messages: {}", e.message()),
+    ))
 }
 
 /// A message endpoint from `ponko_net_messages_host`, `_join` or
@@ -168,7 +171,10 @@ pub unsafe extern "C" fn ponko_net_messages_host(
         if out_endpoint.is_null() {
             return Err(invalid("output is null"));
         }
-        out(out_endpoint, wrap(NetMessages::host(addr, max_clients).map_err(io)?))
+        out(
+            out_endpoint,
+            wrap(NetMessages::host(addr, max_clients).map_err(failed)?),
+        )
     })
 }
 
@@ -195,7 +201,7 @@ pub unsafe extern "C" fn ponko_net_messages_join(
         if out_endpoint.is_null() {
             return Err(invalid("output is null"));
         }
-        out(out_endpoint, wrap(NetMessages::join(addr).map_err(io)?))
+        out(out_endpoint, wrap(NetMessages::join(addr).map_err(failed)?))
     })
 }
 
@@ -457,7 +463,7 @@ pub unsafe extern "C" fn ponko_net_messages_send(
         let m = live(endpoint)?;
         // SAFETY: forwarded caller contract.
         let bytes = unsafe { payload(bytes, len)? };
-        m.net.send(PeerId::from_bits(peer), lane(lane_), bytes).map_err(io)
+        m.net.send(PeerId::from_bits(peer), lane(lane_), bytes).map_err(failed)
     })
 }
 
@@ -479,7 +485,7 @@ pub unsafe extern "C" fn ponko_net_messages_send_to_all(
         let m = live(endpoint)?;
         // SAFETY: forwarded caller contract.
         let bytes = unsafe { payload(bytes, len)? };
-        m.net.send_to_all(lane(lane_), bytes).map_err(io)
+        m.net.send_to_all(lane(lane_), bytes).map_err(failed)
     })
 }
 
@@ -492,7 +498,7 @@ pub unsafe extern "C" fn ponko_net_messages_send_to_all(
 /// `endpoint` null or live.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_net_messages_poll(endpoint: *mut PonkoNetMessages) -> PonkoStatus {
-    boundary(|| live(endpoint)?.net.poll().map_err(io))
+    boundary(|| live(endpoint)?.net.poll().map_err(failed))
 }
 
 /// `ponko_net_messages_poll` on a clock of the caller's: protocol time
@@ -511,7 +517,7 @@ pub unsafe extern "C" fn ponko_net_messages_poll(endpoint: *mut PonkoNetMessages
 pub unsafe extern "C" fn ponko_net_messages_poll_elapsed(endpoint: *mut PonkoNetMessages, seconds: f64) -> PonkoStatus {
     boundary(|| {
         let elapsed = self::seconds(seconds, "elapsed must be finite seconds, 0 or more")?;
-        live(endpoint)?.net.poll_elapsed(elapsed).map_err(io)
+        live(endpoint)?.net.poll_elapsed(elapsed).map_err(failed)
     })
 }
 
@@ -590,7 +596,7 @@ pub unsafe extern "C" fn ponko_net_messages_next_event(
 /// `endpoint` null or live.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_net_messages_disconnect(endpoint: *mut PonkoNetMessages, peer: u64) -> PonkoStatus {
-    boundary(|| live(endpoint)?.net.disconnect(PeerId::from_bits(peer)).map_err(io))
+    boundary(|| live(endpoint)?.net.disconnect(PeerId::from_bits(peer)).map_err(failed))
 }
 
 /// Traffic so far.
@@ -731,7 +737,7 @@ unsafe fn steam_host(
                 None => NetMessages::steam_host(&client, max_clients),
             };
             // SAFETY: forwarded caller contract.
-            unsafe { out(out_endpoint, wrap(net.map_err(io)?)) }
+            unsafe { out(out_endpoint, wrap(net.map_err(failed)?)) }
         }
         #[cfg(not(feature = "steam"))]
         {
@@ -772,7 +778,7 @@ pub unsafe extern "C" fn ponko_net_messages_steam_join(
         #[cfg(feature = "steam")]
         {
             let client = crate::steam::client::get(app_id)?;
-            let net = NetMessages::steam_join(&client, ponko::net::SteamLobbyId::from_raw(lobby)).map_err(io)?;
+            let net = NetMessages::steam_join(&client, ponko::net::SteamLobbyId::from_raw(lobby)).map_err(failed)?;
             // SAFETY: forwarded caller contract.
             unsafe { out(out_endpoint, wrap(net)) }
         }

@@ -102,7 +102,9 @@ pub enum TextureFilter {
     /// Smooth blending between pixels (default): photos, painted art.
     #[default]
     Linear,
-    /// Hard pixel edges: pixel art and tiles (no seams between tiles).
+    /// Hard pixel edges: pixel art. Neither filter takes color from the
+    /// neighboring frames of a sheet, so sheets need no border between
+    /// frames.
     Nearest,
 }
 

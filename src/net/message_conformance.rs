@@ -65,6 +65,7 @@
 //! scripted network (`net/scripted.rs`). That module also says which parts
 //! the two protocols share and which differences are intended.
 
+use crate::error::{Error, ErrorKind};
 use std::io;
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -167,7 +168,7 @@ impl Session {
             }
         }
     }
-    fn poll(&mut self, i: usize) -> io::Result<()> {
+    fn poll(&mut self, i: usize) -> Result<(), Error> {
         let result = self.nets[i].poll_elapsed(STEP);
         self.logs[i].extend(self.nets[i].events());
         result
@@ -359,7 +360,7 @@ fn transport_errors_surface_once_and_keep_the_session() {
     });
     s.net.lock().unwrap().tick += 1;
     let err = s.poll(1).unwrap_err();
-    assert_eq!(err.kind(), io::ErrorKind::ConnectionReset);
+    assert_eq!(err.kind(), ErrorKind::Network);
     s.poll(1).unwrap();
 
     s.nets[0].send(peer, Lane::Reliable, &1u32.to_le_bytes()).unwrap();
@@ -367,7 +368,7 @@ fn transport_errors_surface_once_and_keep_the_session() {
         n.fail_send.insert(addr(0), io::ErrorKind::PermissionDenied);
     });
     let err = s.poll(0).unwrap_err();
-    assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+    assert_eq!(err.kind(), ErrorKind::Network);
     s.poll(0).unwrap();
 
     // The packet that failed is lost; reliable resends still deliver it.
@@ -387,7 +388,7 @@ fn explicit_disconnect_is_reported_once_on_each_side() {
     assert_eq!(disconnects(&local), vec![(PeerId::HOST, "disconnected locally".into())]);
     assert_eq!(
         s.nets[1].send(PeerId::HOST, Lane::Reliable, b"x").unwrap_err().kind(),
-        io::ErrorKind::NotConnected
+        ErrorKind::Network
     );
     // Three BYE packets arrive; only one event, then nothing more after the timeout.
     s.step(1200);
@@ -401,7 +402,7 @@ fn explicit_disconnect_is_reported_once_on_each_side() {
             .send(PeerId::from_bits(1), Lane::Reliable, b"x")
             .unwrap_err()
             .kind(),
-        io::ErrorKind::NotConnected
+        ErrorKind::Network
     );
 }
 
@@ -415,11 +416,11 @@ fn disconnect_reports_locally_even_when_the_transport_fails() {
         n.fail_send.insert(addr(1), io::ErrorKind::BrokenPipe);
     });
     let err = s.nets[1].disconnect(PeerId::HOST).unwrap_err();
-    assert_eq!(err.kind(), io::ErrorKind::BrokenPipe);
+    assert_eq!(err.kind(), ErrorKind::Network);
     assert_eq!(disconnects(&s.nets[1].events().collect::<Vec<_>>()).len(), 1);
     assert_eq!(
         s.nets[1].disconnect(PeerId::HOST).unwrap_err().kind(),
-        io::ErrorKind::NotConnected
+        ErrorKind::Network
     );
 }
 
@@ -599,12 +600,12 @@ fn oversized_messages_are_refused_and_datagrams_fit_the_mtu() {
     for lane in [Lane::Reliable, Lane::ReliableUnordered, Lane::Unreliable] {
         assert_eq!(
             s.nets[0].send(peer, lane, &too_big).unwrap_err().kind(),
-            io::ErrorKind::InvalidInput
+            ErrorKind::Invalid
         );
     }
     assert_eq!(
         s.nets[0].send_to_all(Lane::Reliable, &too_big).unwrap_err().kind(),
-        io::ErrorKind::InvalidInput
+        ErrorKind::Invalid
     );
     assert_eq!(s.nets[0].stats(), stats, "nothing was sent");
 
@@ -641,7 +642,7 @@ fn unread_events_are_reported_without_loss() {
         s.nets[0].poll_elapsed(STEP).unwrap();
         match s.nets[1].poll_elapsed(STEP) {
             Ok(()) => {}
-            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+            Err(e) if e.kind() == ErrorKind::Limit => {
                 blocked = true;
                 break;
             }

@@ -569,7 +569,7 @@ fn commands_larger_than_a_packet_run_whole_in_the_same_tick_on_every_peer() {
                                 .lockstep
                                 .try_set_input_bytes(&vec![b'C'; LIMIT + 1])
                                 .unwrap_err();
-                            assert_eq!(refused.kind(), std::io::ErrorKind::InvalidInput);
+                            assert_eq!(refused.kind(), ponko::error::ErrorKind::Invalid);
                             assert!(refused.to_string().contains("32769 bytes"), "{refused}");
                             let mut command: Vec<u8> = (0..sizes[next]).map(|k| (k * 7 + next) as u8).collect();
                             command[0] = b'C';

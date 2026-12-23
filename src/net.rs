@@ -75,6 +75,7 @@ use std::time::Duration;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use crate::error::{Error, ErrorKind};
 use crate::perf::Instant;
 use ponko_ecs::World;
 
@@ -94,6 +95,7 @@ mod replication_conformance;
 mod scripted;
 pub use messages::{Lane, LoopbackLink, MAX_MESSAGE_BYTES, MessageEvent, MessageStats, NetMessages, PeerId};
 
+mod bind;
 mod desync;
 mod game_rollback;
 mod gate;
@@ -514,12 +516,12 @@ impl Lockstep {
     ///
     /// # Errors
     ///
-    /// `InvalidInput` unless `players` is 2 to 8; the socket's error if `addr`
+    /// `Invalid` unless `players` is 2 to 8; the socket's error if `addr`
     /// can't be bound (in use, not this machine's).
-    pub fn host(addr: impl ToSocketAddrs, players: usize) -> io::Result<Lockstep> {
+    pub fn host(addr: impl ToSocketAddrs, players: usize) -> Result<Lockstep, Error> {
         if !(2..=MAX_PLAYERS).contains(&players) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
+            return Err(Error::new(
+                ErrorKind::Invalid,
                 "Lockstep: expected 2 to 8 players; pass a player count in that range",
             ));
         }
@@ -542,11 +544,8 @@ impl Lockstep {
     /// # Errors
     ///
     /// If `host` doesn't resolve to an address, or no local socket can be bound.
-    pub fn join(host: impl ToSocketAddrs) -> io::Result<Lockstep> {
-        let host = host
-            .to_socket_addrs()?
-            .next()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no address"))?;
+    pub fn join(host: impl ToSocketAddrs) -> Result<Lockstep, Error> {
+        let host = bind::resolve(host)?[0];
         let any: SocketAddr = if host.is_ipv4() {
             "0.0.0.0:0".parse().expect("address")
         } else {
@@ -573,20 +572,17 @@ impl Lockstep {
     ///
     /// # Errors
     ///
-    /// `InvalidInput` unless this is a UDP host; `Unsupported` in a browser
+    /// `Invalid` unless this is a UDP host; `Unsupported` in a browser
     /// (it can't listen); the socket's error if `addr` can't be bound.
-    pub fn accept_web(mut self, addr: impl ToSocketAddrs) -> io::Result<Lockstep> {
+    pub fn accept_web(mut self, addr: impl ToSocketAddrs) -> Result<Lockstep, Error> {
         if let Some(served::Served::Server(server)) = self.served.as_mut() {
-            server.transport.accept_web(&mut addr.to_socket_addrs()?)?;
+            server.transport.accept_web(&bind::resolve(addr)?)?;
             return Ok(self);
         }
         let Some(session) = self.session.as_deref_mut().filter(|s| matches!(s.role, Role::Host)) else {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "only a host accepts browser players",
-            ));
+            return Err(Error::new(ErrorKind::Invalid, "only a host accepts browser players"));
         };
-        session.transport.accept_web(&mut addr.to_socket_addrs()?)?;
+        session.transport.accept_web(&bind::resolve(addr)?)?;
         Ok(self)
     }
 
@@ -605,9 +601,9 @@ impl Lockstep {
     ///
     /// # Errors
     ///
-    /// `InvalidInput` for a URL that isn't `ws://` (or `wss://` in a
+    /// `Invalid` for a URL that isn't `ws://` (or `wss://` in a
     /// browser) with a host; `Unsupported` for `wss://` on the desktop.
-    pub fn join_web(url: &str) -> io::Result<Lockstep> {
+    pub fn join_web(url: &str) -> Result<Lockstep, Error> {
         let transport = WebClientTransport(websocket::WebClient::connect(url)?);
         Ok(Self::with(
             Session::new(Box::new(transport), Role::Client(websocket::HOST)),
@@ -1066,22 +1062,19 @@ impl Lockstep {
     ///
     /// # Errors
     ///
-    /// [`io::ErrorKind::InvalidInput`] if the input exceeds
-    /// [`input_limit`](Self::input_limit), and [`io::ErrorKind::WouldBlock`]
+    /// [`ErrorKind::Invalid`] if the input exceeds
+    /// [`input_limit`](Self::input_limit), and [`ErrorKind::Limit`]
     /// if earlier inputs of a server-ordered session still wait for the
     /// server, so this one would wait too: try again next frame. Either
     /// way the input set before stays.
-    pub fn try_set_input_bytes(&mut self, input: &[u8]) -> io::Result<()> {
+    pub fn try_set_input_bytes(&mut self, input: &[u8]) -> Result<(), Error> {
         let limit = self.input_limit();
         if input.len() > limit {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                too_large(input.len(), limit),
-            ));
+            return Err(Error::new(ErrorKind::Invalid, too_large(input.len(), limit)));
         }
         if !self.input_queue_has_room(input.len()) {
-            return Err(io::Error::new(
-                io::ErrorKind::WouldBlock,
+            return Err(Error::new(
+                ErrorKind::Limit,
                 "earlier lockstep inputs still wait for the server; try again next frame",
             ));
         }
@@ -2998,10 +2991,10 @@ trait Transport: Send {
         None
     }
     /// Starts taking browser players over WebSocket on `addr` (hosts).
-    fn accept_web(&mut self, addr: &mut dyn Iterator<Item = SocketAddr>) -> io::Result<()> {
-        let _ = addr;
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
+    fn accept_web(&mut self, addrs: &[SocketAddr]) -> Result<(), Error> {
+        let _ = addrs;
+        Err(Error::new(
+            ErrorKind::Unsupported,
             "this transport can't take browser players",
         ))
     }
@@ -3032,11 +3025,9 @@ struct Udp {
     web_first: bool,
 }
 impl Udp {
-    fn bind(addr: impl ToSocketAddrs) -> io::Result<Udp> {
-        let socket = UdpSocket::bind(addr)?;
-        socket.set_nonblocking(true)?;
+    fn bind(addr: impl ToSocketAddrs) -> Result<Udp, Error> {
         Ok(Udp {
-            socket,
+            socket: bind::udp(addr)?,
             #[cfg(not(target_arch = "wasm32"))]
             web: None,
             #[cfg(not(target_arch = "wasm32"))]
@@ -3094,18 +3085,14 @@ impl Transport for Udp {
         false
     }
     #[cfg(not(target_arch = "wasm32"))]
-    fn accept_web(&mut self, addr: &mut dyn Iterator<Item = SocketAddr>) -> io::Result<()> {
-        let addrs: Vec<SocketAddr> = addr.collect();
-        self.web = Some(websocket::WebListener::bind(&addrs[..])?);
+    fn accept_web(&mut self, addrs: &[SocketAddr]) -> Result<(), Error> {
+        self.web = Some(bind::web(addrs)?);
         Ok(())
     }
     #[cfg(target_arch = "wasm32")]
-    fn accept_web(&mut self, addr: &mut dyn Iterator<Item = SocketAddr>) -> io::Result<()> {
-        let _ = addr;
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "a browser can't accept connections",
-        ))
+    fn accept_web(&mut self, addrs: &[SocketAddr]) -> Result<(), Error> {
+        let _ = addrs;
+        Err(Error::new(ErrorKind::Unsupported, "a browser can't accept connections"))
     }
     #[cfg(not(target_arch = "wasm32"))]
     fn web_addr(&self) -> Option<SocketAddr> {
