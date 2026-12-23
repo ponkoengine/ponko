@@ -3269,6 +3269,7 @@ impl Game {
 
     /// One simulation tick: every sim system once, then the tick counter.
     fn run_sim_tick(&mut self, ctx: &mut Ctx) {
+        crate::crash::carried_on(ctx);
         self.ensure_schedule();
         #[cfg(feature = "physics")]
         crate::physics::Drawn2D::undraw(&mut ctx.world);
