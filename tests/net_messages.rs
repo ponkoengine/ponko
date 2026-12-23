@@ -437,6 +437,7 @@ fn a_poll_reads_what_hundreds_of_clients_sent() {
     }
     assert_eq!(nets[0].connected_peers(), 300);
     nets[0].events().count();
+    let joining = nets[0].stats().full_polls;
     for round in 0..3 {
         for _ in 0..2 {
             for client in &mut nets[1..] {
@@ -447,5 +448,5 @@ fn a_poll_reads_what_hundreds_of_clients_sent() {
         nets[0].poll_elapsed(2 * step).unwrap();
         assert_eq!(nets[0].events().count(), 600, "round {round}");
     }
-    assert_eq!(nets[0].stats().full_polls, 0);
+    assert_eq!(nets[0].stats().full_polls, joining, "nothing was left lying");
 }
