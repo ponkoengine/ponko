@@ -9,6 +9,7 @@
 mod android;
 mod archive;
 mod dxc;
+mod flags;
 mod layout;
 mod notices;
 mod smoke;
@@ -266,10 +267,12 @@ const WEB_THREAD_CODEGEN: [&str; 8] = [
     "link-arg=--export=__tls_base",
 ];
 
-/// [`WEB_THREAD_CODEGEN`] as rustc arguments, `-C <option>` each: the same
-/// words as `web/build.sh` passes, so the two builds share cargo's cache.
-fn web_thread_flags() -> Vec<&'static str> {
-    WEB_THREAD_CODEGEN.iter().flat_map(|o| ["-C", *o]).collect()
+/// [`WEB_THREAD_CODEGEN`] as rustc arguments, `-C <option>` each.
+fn web_thread_flags() -> Vec<String> {
+    WEB_THREAD_CODEGEN
+        .iter()
+        .flat_map(|o| ["-C".to_string(), o.to_string()])
+        .collect()
 }
 
 /// The toolchain a web build with threads uses (it rebuilds the standard
@@ -280,34 +283,36 @@ fn web_threads_toolchain(env: impl Fn(&str) -> Option<String>) -> String {
         .unwrap_or_else(|| "nightly".into())
 }
 
-/// The environment of a web build with threads: the toolchain for rustup's
-/// `cargo`, and [`web_thread_flags`] added where cargo reads them. Cargo
-/// uses the first of `CARGO_ENCODED_RUSTFLAGS`, `RUSTFLAGS` and the
-/// target's flags that is set, so the flags go into that one and keep what
-/// it had.
-fn web_threads_env(env: impl Fn(&str) -> Option<String>) -> Vec<(String, String)> {
-    let mut out = vec![("RUSTUP_TOOLCHAIN".to_string(), web_threads_toolchain(&env))];
-    let flags = web_thread_flags().join(" ");
-    let set = |name: &str| env(name).filter(|v| !v.is_empty());
-    if let Some(encoded) = set("CARGO_ENCODED_RUSTFLAGS") {
-        let mut all = web_thread_flags();
-        all.extend(encoded.split('\x1f'));
-        out.push(("CARGO_ENCODED_RUSTFLAGS".into(), all.join("\x1f")));
-    } else if let Some(plain) = set("RUSTFLAGS") {
-        out.push(("RUSTFLAGS".into(), format!("{flags} {plain}")));
-    } else {
-        let name = "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS";
-        let value = match set(name) {
-            Some(own) => format!("{flags} {own}"),
-            None => flags,
-        };
-        out.push((name.into(), value));
-    }
-    out
-}
-
 fn cargo() -> OsString {
     std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into())
+}
+
+/// A variable of this process's environment.
+fn env(name: &str) -> Option<String> {
+    std::env::var(name).ok()
+}
+
+/// The cargo that builds the program: with threads rustup's `cargo`, which
+/// picks the toolchain from `RUSTUP_TOOLCHAIN` (`$CARGO` is the current
+/// toolchain's own), and that toolchain's rustc instead of `$RUSTC`.
+fn build_cargo(options: &Options) -> Command {
+    if !options.threads {
+        return Command::new(cargo());
+    }
+    let mut cmd = Command::new("cargo");
+    cmd.env_remove("RUSTC")
+        .env("RUSTUP_TOOLCHAIN", web_threads_toolchain(env));
+    cmd
+}
+
+/// The rustc of [`build_cargo`].
+fn build_rustc(options: &Options) -> Command {
+    if !options.threads {
+        return Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()));
+    }
+    let mut cmd = Command::new("rustc");
+    cmd.env("RUSTUP_TOOLCHAIN", web_threads_toolchain(env));
+    cmd
 }
 
 /// Runs a program and returns its standard output; its errors go to ours.
@@ -336,6 +341,8 @@ pub fn host_triple() -> Result<String, String> {
 
 /// The game's package as `cargo metadata --no-deps` describes it.
 struct Project {
+    /// The folder the command runs in, whose `.cargo/config.toml` counts.
+    cwd: PathBuf,
     manifest: PathBuf,
     package: Value,
     workspace_root: PathBuf,
@@ -388,6 +395,7 @@ fn project(options: &Options, cwd: &Path) -> Result<Project, String> {
             .ok_or(format!("cargo metadata has no {what}"))
     };
     Ok(Project {
+        cwd: cwd.to_path_buf(),
         manifest: path(&package["manifest_path"], "manifest path")?,
         workspace_root: path(&meta["workspace_root"], "workspace root")?,
         target_dir: path(&meta["target_directory"], "target directory")?,
@@ -677,6 +685,55 @@ struct BuildOutput {
     libraries: Vec<PathBuf>,
 }
 
+/// The rustc arguments that give this machine's folders short names in the
+/// program: Cargo's home (every dependency's source is in there), the Rust
+/// toolchain, the project, the local crates it uses and the home folder.
+fn remap_flags(options: &Options, project: &Project, triple: &str) -> Result<Vec<String>, String> {
+    let mut folders = flags::Folders::default();
+    let home = flags::home(&env);
+    if let Some(home) = &home {
+        folders.add(home, "~");
+    }
+    let cargo_home = env("CARGO_HOME").map(|c| project.cwd.join(c));
+    if let Some(dir) = cargo_home.or_else(|| Some(home?.join(".cargo"))) {
+        folders.add(&dir, "/cargo");
+    }
+    let mut rustc = build_rustc(options);
+    rustc.current_dir(&project.cwd).args(["--print", "sysroot"]);
+    folders.add(Path::new(output(rustc, "rustc --print sysroot")?.trim()), "/rust");
+    folders.add(&project.target_dir, "/target");
+    let name = project.package["name"].as_str().unwrap_or("game");
+    folders.add(&project.workspace_root, &format!("/{name}"));
+    folders.add_local_crates(&full_metadata(options, project, triple)?);
+    Ok(folders.remap_args())
+}
+
+/// `cargo metadata` with every dependency, for the platform.
+fn full_metadata(options: &Options, project: &Project, triple: &str) -> Result<Value, String> {
+    let mut cmd = Command::new(cargo());
+    cmd.args(["metadata", "--format-version", "1", "--filter-platform", triple])
+        .args(feature_args(options))
+        .arg("--manifest-path")
+        .arg(&project.manifest);
+    if options.locked {
+        cmd.arg("--locked");
+    }
+    json(&output(cmd, "cargo metadata")?, "cargo metadata")
+}
+
+/// A note when the program still names files in this account's home folder:
+/// one built elsewhere (`--no-build`), or with paths of its own in it.
+fn private_path_note(program: &Path) -> Option<String> {
+    let home = flags::home(&env)?;
+    let found = flags::mentions(&std::fs::read(program).ok()?, &home);
+    (found > 0).then(|| {
+        format!(
+            "the program names files in your home folder {found} times, which players can read: paths compiled in \
+             by a build script, C code or `env!(\"CARGO_MANIFEST_DIR\")`, or a program built without `ponko package`"
+        )
+    })
+}
+
 /// Builds the program.
 fn build(
     options: &Options,
@@ -717,19 +774,20 @@ fn build(
             ))
         };
     }
+    let mut added = remap_flags(options, project, triple)?;
+    if options.threads {
+        added.extend(web_thread_flags());
+    }
+    let added = flags::add(&added, triple, &env, &|key| {
+        flags::cargo_config(build_cargo(options), &project.cwd, key)
+    });
     let threads = if options.threads { ", with threads" } else { "" };
     println!("ponko package: building {kind} `{target}` ({profile}, {triple}{threads})");
-    let mut cmd = if options.threads {
-        // rustup's `cargo`, which picks the toolchain from RUSTUP_TOOLCHAIN
-        // (`$CARGO` is the current toolchain's own); its rustc, not ours.
-        let mut cmd = Command::new("cargo");
-        cmd.env_remove("RUSTC")
-            .envs(web_threads_env(|k| std::env::var(k).ok()))
-            .arg("-Zbuild-std=panic_abort,std");
-        cmd
-    } else {
-        Command::new(cargo())
-    };
+    let mut cmd = build_cargo(options);
+    cmd.current_dir(&project.cwd);
+    if options.threads {
+        cmd.arg("-Zbuild-std=panic_abort,std");
+    }
     // Android loads the game as a library: `cargo rustc` links the
     // program as one, with the NDK's compilers.
     cmd.arg(if android.is_some() { "rustc" } else { "build" });
@@ -738,6 +796,7 @@ fn build(
         .arg(&project.manifest)
         .args(["-p", package, &format!("--{kind}"), target])
         .args(feature_args(options));
+    added.apply(&mut cmd);
     if options.locked {
         cmd.arg("--locked");
     }
@@ -896,11 +955,7 @@ fn third_party_notices(
         let version = project.package["version"].as_str().unwrap_or_default();
         linked.retain(|(n, v)| !(n == package && v == version));
     }
-    let mut cmd = Command::new(cargo());
-    cmd.args(["metadata", "--format-version", "1", "--filter-platform", triple])
-        .arg("--manifest-path")
-        .arg(&project.manifest);
-    let crates = notices::crates(&json(&output(cmd, "cargo metadata")?, "cargo metadata")?)?;
+    let crates = notices::crates(&full_metadata(options, project, triple)?)?;
     notices::render(title, triple, &linked, &crates, &project.workspace_root)
 }
 
@@ -1271,6 +1326,11 @@ pub fn package_command(options: &Options, cwd: &Path) -> Result<String, String> 
     {
         notes.push("the library is not stripped: no Android NDK for llvm-strip".into());
     }
+    let shipped = match platform.os {
+        Os::Web => out.join(&plan.folder).join("game_bg.wasm"),
+        _ => out.join(&plan.program),
+    };
+    notes.extend(private_path_note(&shipped));
     let dir = out.join(&plan.folder);
     let mut report = vec![format!(
         "packaged {} for {} ({count} libraries in the notices)",
@@ -1614,34 +1674,6 @@ mod tests {
         assert_eq!(web_threads_toolchain(|_| None), "nightly");
         let dated = |k: &str| (k == "PONKO_WEB_TOOLCHAIN").then(|| "nightly-2026-11-01".to_string());
         assert_eq!(web_threads_toolchain(dated), "nightly-2026-11-01");
-        assert_eq!(
-            web_threads_env(dated)[0],
-            ("RUSTUP_TOOLCHAIN".into(), "nightly-2026-11-01".into())
-        );
-    }
-
-    #[test]
-    fn web_threads_flags_go_where_cargo_reads_them_and_keep_the_users() {
-        let target = "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS";
-        let flags = web_thread_flags().join(" ");
-        // Nothing set: the target's flags, which only the wasm build reads.
-        assert_eq!(web_threads_env(|_| None)[1], (target.into(), flags.clone()));
-        // The user's own flags stay, after ours, in the variable cargo reads.
-        let cases = [
-            (target, "--cfg x", target, format!("{flags} --cfg x")),
-            ("RUSTFLAGS", "--cfg x", "RUSTFLAGS", format!("{flags} --cfg x")),
-            (
-                "CARGO_ENCODED_RUSTFLAGS",
-                "--cfg\x1fx",
-                "CARGO_ENCODED_RUSTFLAGS",
-                format!("{}\x1f--cfg\x1fx", web_thread_flags().join("\x1f")),
-            ),
-        ];
-        for (set, value, want_name, want) in cases {
-            let env = |k: &str| (k == set).then(|| value.to_string());
-            assert_eq!(web_threads_env(env)[1], (want_name.to_string(), want), "{set}");
-        }
-        assert!(flags.contains("+atomics") && flags.contains("--shared-memory") && flags.contains("--import-memory"));
     }
 
     #[test]

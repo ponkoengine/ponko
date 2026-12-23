@@ -82,7 +82,11 @@ it:
 </div>
 
 The last input set before a tick goes into it and is then cleared, so set
-it every frame for held keys. Without a session, `ctx.net` is offline: one
+it every frame for held keys. Send whether a button is held, not that it was
+just pressed: a frame may run no tick, and the next frame's input replaces it.
+Find the press in the simulation, or read it and call `set_input` in a
+simulation system, which sees [each press in one tick](input.md#presses-in-simulation-systems).
+Without a session, `ctx.net` is offline: one
 player whose input applies on the next tick. The same code runs alone and
 online, so you can build the single-player game first.
 

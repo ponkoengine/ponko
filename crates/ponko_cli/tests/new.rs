@@ -4,9 +4,10 @@
 //!
 //! Ignored by default: it type-checks the engine once per template's
 //! features, minutes on a cold machine. Run it with
-//! `cargo test -p ponko_cli --test new -- --ignored`; CI's "Project
-//! templates" job does. The build output goes to `CARGO_TARGET_DIR` if it is
-//! set, else to `target/ponko-new-e2e`, deleted afterwards.
+//! `cargo test -p ponko_cli --test new -- --ignored`;
+//! `python3 scripts/run-checks.py --quick` does too. The build output goes to
+//! `CARGO_TARGET_DIR` if it is set, else to `target/ponko-new-e2e`, deleted
+//! afterwards.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -27,7 +28,7 @@ impl Drop for Remove {
 }
 
 #[test]
-#[ignore = "builds the engine for every template (minutes); CI's template job runs it"]
+#[ignore = "builds the engine for every template (minutes); run-checks.py --quick runs it"]
 fn every_template_generates_a_project_that_builds_against_this_engine() {
     let root = workspace_root();
     // Outside the workspace, so the projects aren't taken for its members.

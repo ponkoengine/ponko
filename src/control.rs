@@ -1941,7 +1941,7 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
             };
             // Checked before the world is serialized, which can be slow.
             check_tool_path(path, "json")?;
-            let save = ctx.world.save();
+            let save = ctx.world.save().map_err(|e| e.to_string())?;
             let text = serde_json::to_string(&save).map_err(|e| e.to_string())?;
             let path = write_game_file(path, "json", text.as_bytes(), overwrite)?;
             json!({

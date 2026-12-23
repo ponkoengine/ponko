@@ -32,7 +32,7 @@ const LAYOUT: u8 = 1;
 ///
 /// let mut world = World::new();
 /// world.spawn((ponko::d2::Transform::at(vec2(1.0, 2.0)),));
-/// let save = world.save();
+/// let save = world.save().unwrap();
 /// let bytes = SaveFormat::Binary.encode(&save);
 /// assert_eq!(SaveFormat::detect(&bytes), SaveFormat::Binary);
 /// assert_eq!(SaveFormat::decode(&bytes).unwrap(), save);

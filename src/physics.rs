@@ -473,6 +473,8 @@ impl Velocity {
 #[derive(Clone, Copy)]
 struct Link {
     body: rp::RigidBodyHandle,
+    /// Its (one) collider.
+    collider: rp::ColliderHandle,
     rigid: RigidBody,
     shape: Collider,
     transform: Transform2D,
@@ -525,6 +527,10 @@ pub struct Physics {
     links: LinkTable<Link>,
     /// Entity indices to remove, sorted (reused).
     gone: Vec<u32>,
+    /// The colliders this step took out and whose they were: rapier reports
+    /// the collisions they end during the step, by collider. Empty between
+    /// steps.
+    dropped: Vec<(rp::ColliderHandle, Entity)>,
     gravity: Vec2,
     step: u64,
     /// From `set_paused`: the built-in step does nothing while set.
@@ -573,6 +579,7 @@ impl Physics {
             world,
             links: LinkTable::default(),
             gone: Vec::new(),
+            dropped: Vec::new(),
             gravity,
             step: 0,
             paused: false,
@@ -678,6 +685,19 @@ impl Physics {
             .map(|c| Entity::from_bits(c.user_data as u64))
     }
 
+    /// Whose collider an event of this step means, also one that was taken
+    /// out (`dropped` is sorted by then).
+    fn entity_in_event(&self, collider: rp::ColliderHandle) -> Option<Entity> {
+        self.entity_of(collider).or_else(|| {
+            let key = collider.into_raw_parts();
+            let k = self
+                .dropped
+                .binary_search_by_key(&key, |(c, _)| c.into_raw_parts())
+                .ok()?;
+            Some(self.dropped[k].1)
+        })
+    }
+
     /// Pushes a dynamic body once (an explosion, a kick), in mass ×
     /// pixels/s. Returns false if `e` isn't a physics body.
     ///
@@ -736,12 +756,13 @@ impl Physics {
 
     fn insert(&mut self, e: Entity, t: &Transform2D, rigid: RigidBody, shape: Collider, velocity: Velocity) {
         let body = self.world.insert_body(body_of(t, rigid, velocity));
-        self.world.insert_collider(collider_of(shape, e), Some(body));
+        let collider = self.world.insert_collider(collider_of(shape, e), Some(body));
         // Any link with `e`'s index was taken out (its body removed) first.
         self.links.insert(
             e,
             Link {
                 body,
+                collider,
                 rigid,
                 shape,
                 transform: *t,
@@ -751,6 +772,14 @@ impl Physics {
         );
     }
 
+    /// Takes the body of a removed link out.
+    fn drop_body(&mut self, link: &Link) {
+        if let Some(e) = self.entity_of(link.collider) {
+            self.dropped.push((link.collider, e));
+        }
+        self.world.remove_body(link.body);
+    }
+
     /// Removes the links `pick` accepts, and their bodies, in entity-index
     /// order so runs stay deterministic.
     fn remove_where(&mut self, pick: impl FnMut(&Link) -> bool) {
@@ -758,7 +787,7 @@ impl Physics {
         self.links.sorted_indices(&mut gone, pick);
         for &index in &gone {
             if let Some(link) = self.links.remove_index(index) {
-                self.world.remove_body(link.body);
+                self.drop_body(&link);
             }
         }
         self.gone = gone;
@@ -777,27 +806,65 @@ impl Physics {
     /// the components; until then queries find nothing.
     pub(crate) fn forget_bodies(&mut self) {
         self.remove_where(|_| true);
+        // Their ids mean nothing now: nobody hears of the collisions they were in.
+        self.dropped.clear();
     }
 }
 
 fn body_of(t: &Transform2D, rigid: RigidBody, velocity: Velocity) -> rp::RigidBody {
-    let builder = match rigid.kind {
-        BodyKind::Dynamic => rp::RigidBodyBuilder::dynamic(),
-        BodyKind::Fixed => rp::RigidBodyBuilder::fixed(),
-        BodyKind::Kinematic => rp::RigidBodyBuilder::kinematic_velocity_based(),
-    };
-    let mut builder = builder
+    let mut body = rp::RigidBodyBuilder::new(body_type(rigid.kind))
         .pose(rp::Pose::new(to_rp(t.position), t.rotation))
         .linvel(to_rp(velocity.linear))
         .angvel(velocity.angular)
-        .gravity_scale(rigid.gravity_scale)
-        .linear_damping(rigid.linear_damping)
-        .angular_damping(rigid.angular_damping)
-        .ccd_enabled(rigid.ccd);
-    if rigid.lock_rotation {
-        builder = builder.lock_rotations();
+        .build();
+    set_body(&mut body, rigid);
+    body
+}
+
+fn body_type(kind: BodyKind) -> rp::RigidBodyType {
+    match kind {
+        BodyKind::Dynamic => rp::RigidBodyType::Dynamic,
+        BodyKind::Fixed => rp::RigidBodyType::Fixed,
+        BodyKind::Kinematic => rp::RigidBodyType::KinematicVelocityBased,
     }
-    builder.build()
+}
+
+/// Gives a new or a simulated body the settings of `rigid`.
+fn set_body(body: &mut rp::RigidBody, rigid: RigidBody) {
+    body.set_body_type(body_type(rigid.kind), true);
+    body.set_gravity_scale(rigid.gravity_scale, true);
+    body.set_linear_damping(rigid.linear_damping);
+    body.set_angular_damping(rigid.angular_damping);
+    body.enable_ccd(rigid.ccd);
+    body.lock_rotations(rigid.lock_rotation, true);
+}
+
+/// Gives a simulated collider the settings of `new`, which isn't in the
+/// physics world. It stays the same collider, so what touches it goes on
+/// touching it.
+fn set_collider(collider: &mut rp::Collider, new: &rp::Collider, density: f32) {
+    // Also when the shape is the same: rapier takes a new friction or
+    // bounciness into contacts it already has only with a new shape, which
+    // also wakes the body and what rests on it.
+    collider.set_shape(new.shared_shape().clone());
+    collider.set_density(density);
+    collider.set_friction(new.friction());
+    collider.set_restitution(new.restitution());
+    collider.set_sensor(new.is_sensor());
+    collider.set_collision_groups(new.collision_groups());
+    collider.set_translation_wrt_parent(new.translation());
+}
+
+fn velocity_of(body: &rp::RigidBody) -> Velocity {
+    Velocity {
+        linear: from_rp(body.linvel()),
+        angular: body.angvel(),
+    }
+}
+
+fn set_velocity(body: &mut rp::RigidBody, v: Velocity) {
+    body.set_linvel(to_rp(v.linear), true);
+    body.set_angvel(v.angular, true);
 }
 
 fn collider_of(c: Collider, e: Entity) -> rp::Collider {
@@ -908,12 +975,13 @@ fn step(physics: &mut Physics, world: &mut World, events: &mut Events, dt: f32) 
     physics.world.integration_parameters.dt = dt;
     physics.world.step_with_events(&(), &physics.collector);
     write_back(physics, world);
+    physics.dropped.sort_unstable_by_key(|(c, _)| c.into_raw_parts());
     while let Ok(event) = physics.collisions.try_recv() {
         let (a, b, flags, started) = match event {
             rp::CollisionEvent::Started(a, b, f) => (a, b, f, true),
             rp::CollisionEvent::Stopped(a, b, f) => (a, b, f, false),
         };
-        let (Some(a), Some(b)) = (physics.entity_of(a), physics.entity_of(b)) else {
+        let (Some(a), Some(b)) = (physics.entity_in_event(a), physics.entity_in_event(b)) else {
             continue;
         };
         let sensor = flags.contains(rp::CollisionEventFlags::SENSOR);
@@ -923,6 +991,7 @@ fn step(physics: &mut Physics, world: &mut World, events: &mut Events, dt: f32) 
             events.send(CollisionStopped { a, b, sensor });
         }
     }
+    physics.dropped.clear();
 }
 
 /// New bodies in, your changes applied, gone ones out.
@@ -939,18 +1008,27 @@ fn sync_into(physics: &mut Physics, world: &mut World) {
             let Some(link) = physics.links.get_mut(e) else {
                 if let Some(old) = physics.links.remove_index(e.index()) {
                     // A recycled index: the old entity's body goes first.
-                    physics.world.remove_body(old.body);
+                    physics.drop_body(&old);
                 }
                 physics.insert(e, t, *rigid, *shape, velocity.copied().unwrap_or_default());
                 return;
             };
             link.seen = step;
             if link.rigid != *rigid || link.shape != *shape {
-                // Rare (a door that becomes dynamic, a resized collider): rebuild.
-                let current = link.velocity;
-                physics.world.remove_body(link.body);
-                physics.insert(e, t, *rigid, *shape, velocity.copied().unwrap_or(current));
-                return;
+                // Rare (a door that becomes dynamic, a resized collider).
+                // The body stays: it keeps its speed and what it touches.
+                if let Some(body) = physics.world.bodies.get_mut(link.body) {
+                    set_body(body, *rigid);
+                    if link.rigid.kind != rigid.kind {
+                        link.velocity = velocity.copied().unwrap_or(link.velocity);
+                        set_velocity(body, link.velocity);
+                    }
+                }
+                if let Some(collider) = physics.world.colliders.get_mut(link.collider) {
+                    set_collider(collider, &collider_of(*shape, e), shape.density);
+                }
+                link.rigid = *rigid;
+                link.shape = *shape;
             }
             // `bodies.get_mut` marks a body as changed (rapier then redoes its
             // broad phase and wakes it), so only touch bodies you changed.
@@ -964,8 +1042,7 @@ fn sync_into(physics: &mut Physics, world: &mut World) {
                 && link.velocity != v
                 && let Some(body) = physics.world.bodies.get_mut(link.body)
             {
-                body.set_linvel(to_rp(v.linear), true);
-                body.set_angvel(v.angular, true);
+                set_velocity(body, v);
                 link.velocity = v;
             }
         });
@@ -993,10 +1070,7 @@ fn write_back(physics: &mut Physics, world: &mut World) {
             t.position = from_rp(body.translation());
             t.rotation = body.rotation().angle();
             link.transform = *t;
-            let v = Velocity {
-                linear: from_rp(body.linvel()),
-                angular: body.angvel(),
-            };
+            let v = velocity_of(body);
             link.velocity = v;
             if let Some(velocity) = velocity {
                 *velocity = v;

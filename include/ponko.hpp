@@ -2966,7 +2966,8 @@ public:
         valid();
         detail::check(ponko_resource_set_json(raw_, detail::type_name<T>().c_str(), json.c_str()));
     }
-    /// Every entity with reflected components as JSON, with its id.
+    /// Every entity with reflected components as JSON, with its id. Throws ponko::error (kind
+    /// PONKO_ERROR_JSON), naming the component and entity, if a value can't be written.
     std::string save() const {
         valid(); std::size_t len = 0;
         detail::check(ponko_world_save(raw_, nullptr, 0, &len));
@@ -8208,7 +8209,8 @@ public:
     }
     /// Whether key `k` is held.
     bool key_down(key k) const { bool b = false; detail::check(ponko_ctx_key_down(raw_, k, &b)); return b; }
-    /// Whether key `k` went down this frame.
+    /// Whether key `k` went down this frame; in a simulation system, since the last tick (each press is seen in
+    /// one tick, at any frame rate). So do all queries that say "this frame" below.
     bool key_pressed(key k) const { bool b = false; detail::check(ponko_ctx_key_pressed(raw_, k, &b)); return b; }
     /// Whether key `k` went up this frame.
     bool key_released(key k) const { bool b = false; detail::check(ponko_ctx_key_released(raw_, k, &b)); return b; }

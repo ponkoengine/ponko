@@ -236,7 +236,7 @@ mod tests {
 
         // Saved, loaded by a game and spawned again.
         ctx.record_gltf_overrides(None);
-        let save = ctx.world.save();
+        let save = ctx.world.save().unwrap();
         let mut game = self::ctx();
         game.replace_world(&save).unwrap();
         let root = game.spawn_prefab(&file.name, T3::default()).unwrap();
@@ -358,18 +358,18 @@ mod tests {
         ctx.edit(|ed, ctx| ed.undo(ctx)).unwrap();
         on_post(&mut ctx, "undone again");
 
-        ctx.edit(|ed, ctx| ed.play(ctx));
+        ctx.edit(|ed, ctx| ed.play(ctx)).unwrap();
         ctx.edit(|ed, ctx| ed.stop(ctx)).unwrap();
         on_post(&mut ctx, "after Play and Stop");
         // Deleted again, played and stopped while it is deleted, then undone.
         let post = node_of(&mut ctx, &posts, "Post");
         ctx.edit(|ed, ctx| ed.delete(ctx, post)).unwrap();
-        ctx.edit(|ed, ctx| ed.play(ctx));
+        ctx.edit(|ed, ctx| ed.play(ctx)).unwrap();
         ctx.edit(|ed, ctx| ed.stop(ctx)).unwrap();
         ctx.edit(|ed, ctx| ed.undo(ctx)).unwrap();
         on_post(&mut ctx, "undone after Play and Stop");
         ctx.record_gltf_overrides(None);
-        ctx.edit(|ed, ctx| ed.play(ctx));
+        ctx.edit(|ed, ctx| ed.play(ctx)).unwrap();
         ctx.edit(|ed, ctx| ed.stop(ctx)).unwrap();
         on_post(&mut ctx, "played again");
     }
@@ -386,7 +386,7 @@ mod tests {
         let lamp_at = at(&ctx, lamp);
         ctx.edit(|ed, ctx| ed.set_parent(ctx, lamp, Some(post))).unwrap();
         ctx.record_gltf_overrides(None);
-        let save = ctx.world.save();
+        let save = ctx.world.save().unwrap();
 
         // Opened again with the post's file broken: its scene stays out.
         std::fs::write(&posts.file, "not a glTF file").unwrap();
@@ -413,7 +413,7 @@ mod tests {
         );
         let saved_link = |ctx: &mut Ctx| {
             ctx.record_gltf_overrides(None);
-            let save = ctx.world.save();
+            let save = ctx.world.save().unwrap();
             save["resources"]["GltfSceneSaves"]["scenes"][0]["overrides"]["Shed/Wall/Lamp"]["scene_parent"]["node"]
                 .as_str()
                 .map(str::to_string)
