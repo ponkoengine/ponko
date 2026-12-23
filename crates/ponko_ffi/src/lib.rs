@@ -55,6 +55,7 @@ mod gltf_scenes;
 mod grid;
 mod handles;
 mod hdr_output;
+mod timers;
 pub use hdr_output::*;
 mod headless_ui;
 mod hierarchy;
@@ -84,6 +85,7 @@ mod rtc;
 mod states;
 // After `physics3d`: it uses the collision mesh struct, which the header defines there.
 mod collision_files;
+mod players;
 mod prefab;
 mod pressed;
 mod query_cache;
@@ -287,6 +289,7 @@ pub use physics::*;
 pub use physics_pause::*;
 pub use physics3d::*;
 pub use physics3d_stream::*;
+pub use players::*;
 pub use prediction::*;
 pub use prefab::*;
 pub use pressed::*;
@@ -326,6 +329,7 @@ pub use text_shaping::*;
 pub use text3d::*;
 pub use three::*;
 pub use tiles::*;
+pub use timers::*;
 pub use touch::*;
 pub use touch_layout::*;
 pub use types::*;
@@ -794,6 +798,7 @@ pub(crate) fn component(world: &World, id: u32) -> Result<(ComponentId, Kind), F
         Some(t) if t == TypeId::of::<Transform2D>() => Kind::Plain,
         // repr(C), layout checked against PonkoAttached; any bits are a valid value.
         Some(t) if t == TypeId::of::<ponko::attach::Attached>() => Kind::Plain,
+        Some(t) if t == TypeId::of::<ponko::timers::Lifetime>() => Kind::Plain,
         // repr(C), layout checked against PonkoAttached3D; any bits are a valid value.
         Some(t) if t == TypeId::of::<ponko::attach::Attached3D>() => Kind::Plain,
         // repr(C), layout checked against PonkoAnimation; `looping` must be 0 or 1.

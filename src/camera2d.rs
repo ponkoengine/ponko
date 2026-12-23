@@ -217,6 +217,39 @@ impl Camera2D {
         self.position = anchor - (screen - self.origin()) / self.zoom;
     }
 
+    /// Shows all of `area` (world units), as large as it fits and centered
+    /// in `room` (window pixels), whatever the window's size: for a game with
+    /// a fixed field. Call it every frame, so it follows a window that is
+    /// resized and a phone that is turned; with
+    /// [`ctx.window.safe_area()`](crate::window::WindowService::safe_area) as
+    /// the room, the field keeps clear of a notch. What is left over of the
+    /// window shows what is around the field: draw a background in it to make
+    /// its edge visible.
+    ///
+    /// In a window the field's own size nothing changes: zoom 1, the field's
+    /// corner in the window's. An empty `area` or `room` leaves the camera
+    /// as it is. For pixel art, which has to grow by whole numbers, use
+    /// [`Game::pixel_art`](crate::game::Game::pixel_art) instead.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let field = Rect::new(0.0, 0.0, 800.0, 600.0);
+    /// // A phone held upright.
+    /// Game::new("Field", 400, 800).run_headless_with(1, move |ctx| {
+    ///     ctx.camera.fit(field, ctx.window.safe_area());
+    ///     assert_eq!(ctx.camera.zoom, 0.5);
+    ///     assert_eq!(ctx.camera.world_to_screen(field.min), vec2(0.0, 250.0));
+    ///     assert_eq!(ctx.camera.world_to_screen(field.max), vec2(400.0, 550.0));
+    /// });
+    /// ```
+    pub fn fit(&mut self, area: Rect, room: Rect) {
+        let zoom = (room.size() / area.size()).min_element();
+        if zoom.is_finite() && zoom > 0.0 {
+            self.zoom = zoom;
+            self.position = area.center() - (room.center() - self.origin()) / zoom;
+        }
+    }
+
     /// The part of the world the window shows.
     ///
     /// ```

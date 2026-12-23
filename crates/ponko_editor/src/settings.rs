@@ -43,6 +43,11 @@ pub struct Workspace {
 /// The folder of the editor's files: `$PONKO_CONFIG_DIR/editor`, or the
 /// platform's place for them.
 pub fn folder() -> Option<PathBuf> {
+    if cfg!(test) {
+        // Tests leave the person's own files alone.
+        let files = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+        return Some(files.join(format!("ponko_editor_tests_{}", std::process::id())));
+    }
     let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
     let dir = if let Some(dir) = var("PONKO_CONFIG_DIR") {
         dir
@@ -89,12 +94,15 @@ pub fn write_file(path: &Path, text: &str) -> std::io::Result<()> {
 
 /// A short name for a path, the same in every run.
 pub fn key(path: &Path) -> String {
+    format!("{:016x}", hash(path.as_os_str().as_encoded_bytes()))
+}
+
+/// A number for some bytes, the same in every run.
+pub fn hash(bytes: &[u8]) -> u64 {
     // FNV-1a: the standard hasher's values may change between versions.
-    let bytes = path.as_os_str().as_encoded_bytes();
-    let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
         (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
-    });
-    format!("{hash:016x}")
+    })
 }
 
 pub fn now() -> u64 {

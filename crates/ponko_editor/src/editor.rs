@@ -33,7 +33,12 @@ pub enum Request {
     Panel(&'static str),
     /// Show an asset: a level in a view, others in their editor.
     Open(String),
+    /// Open a project, asking first if something in the open one is unsaved.
     OpenProject(PathBuf),
+    /// Open a project now, whatever happens to the open one.
+    SwitchProject(PathBuf),
+    /// The tabs of an asset, or of all in a folder, go on under a new name.
+    Renamed(String, String),
     ResetLayout,
     /// Show a file or folder in the system's file manager.
     Reveal(PathBuf),
@@ -44,6 +49,10 @@ pub enum Request {
 pub enum Leaving {
     Level(String),
     Project,
+    /// The project, for the form for a new one.
+    NewProject,
+    /// The project, for the one in this folder.
+    OpenProject(PathBuf),
     Window,
 }
 
@@ -217,11 +226,37 @@ impl Editor {
     pub fn close_level(&mut self, name: &str) {
         if let Some(level) = self.take_level(name) {
             self.workspace.cameras.insert(level.name.clone(), level.camera);
+            // Offers nobody answered stay for the next time.
             recovery::forget(&level.path);
         }
         if self.active.as_deref() == Some(name) {
             self.active = self.levels.last().map(|l| l.name.clone());
         }
+    }
+
+    /// Has the open levels go on under their new names after asset `from`,
+    /// or the folder `from`, was renamed to `to`.
+    pub fn renamed(&mut self, from: &str, to: &str) {
+        let new_name = |name: &str| {
+            let rest = name.strip_prefix(from)?;
+            (rest.is_empty() || rest.starts_with('/')).then(|| format!("{to}{rest}"))
+        };
+        let Some(project) = &self.project else { return };
+        for level in &mut self.levels {
+            if let Some(name) = new_name(&level.name) {
+                let path = project.file(&name);
+                level.renamed(&name, path);
+            }
+        }
+        if let Some(name) = self.active.as_deref().and_then(new_name) {
+            self.active = Some(name);
+        }
+        let cameras = std::mem::take(&mut self.workspace.cameras);
+        let moved = cameras
+            .into_iter()
+            .map(|(name, camera)| (new_name(&name).unwrap_or(name), camera));
+        self.workspace.cameras = moved.collect();
+        self.request(Request::Renamed(from.to_string(), to.to_string()));
     }
 
     /// Makes an empty level in folder `parent` and opens it.
@@ -269,7 +304,7 @@ impl Editor {
     fn unsaved_in(&self, what: &Leaving) -> Vec<String> {
         let inside = |level: &&Level| match what {
             Leaving::Level(name) => level.name == *name,
-            Leaving::Project | Leaving::Window => true,
+            Leaving::Project | Leaving::NewProject | Leaving::OpenProject(_) | Leaving::Window => true,
         };
         let dirty = self.levels.iter().filter(inside).filter(|l| l.doc.is_dirty());
         dirty.map(|l| l.name.clone()).collect()
@@ -305,6 +340,12 @@ impl Editor {
         match what {
             Leaving::Level(name) => self.close_level(name),
             Leaving::Project => self.close_project(),
+            Leaving::NewProject => {
+                self.close_project();
+                self.start.new_project();
+            }
+            // Closes the open one once the other is known to be a project.
+            Leaving::OpenProject(folder) => self.request(Request::SwitchProject(folder.clone())),
             Leaving::Window => {
                 self.close_project();
                 self.quit = true;
@@ -427,6 +468,9 @@ impl Editor {
     fn assets_changed(&mut self, written: &[String]) {
         for name in written {
             self.thumbnails.forget(name);
+            if let Some(level) = self.levels.iter_mut().find(|l| l.name == *name) {
+                level.look_at_file();
+            }
         }
         let drawn = |name: &String| {
             matches!(
@@ -509,4 +553,76 @@ impl Editor {
 fn toast_time(toast: &Toast) -> f32 {
     let base = if toast.weight == Weight::Error { 6.0 } else { 3.0 };
     base + toast.text.len() as f32 / (size::BODY * 2.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::document::{Document, Entity};
+
+    /// An editor with a small project open, and its level.
+    fn editor(name: &str) -> Editor {
+        let root = crate::settings::folder().unwrap().join(name);
+        let _ = std::fs::remove_dir_all(&root);
+        let write = |file: &str, text: &str| crate::settings::write_file(&root.join(file), text).unwrap();
+        write("Cargo.toml", "[package]\nname = \"reef\"\n");
+        write("assets/levels/main.json", &Document::new().text());
+        let mut editor = Editor::new(&egui::Context::default(), None, Settings::default());
+        editor.reads_components = false;
+        editor.open_project(&root);
+        editor.load_level("levels/main.json").unwrap();
+        editor
+    }
+
+    fn change(editor: &mut Editor) {
+        let level = editor.level_mut().unwrap();
+        let entity = Entity::new(serde_json::json!({ "Crab": 1 }));
+        level.doc.edit("Add", |tx| tx.spawn(entity, None));
+    }
+
+    #[test]
+    fn another_project_is_opened_only_once_unsaved_levels_are_answered_for() {
+        let mut editor = editor("switching");
+        change(&mut editor);
+        let other = PathBuf::from("other");
+        let to_other = |editor: &mut Editor| {
+            let asked = editor.take_requests();
+            asked
+                .iter()
+                .any(|r| matches!(r, Request::SwitchProject(p) if *p == other))
+        };
+        editor.leave(Leaving::OpenProject(other.clone()));
+        assert_eq!(editor.leaving_unsaved(), ["levels/main.json"]);
+        assert!(!to_other(&mut editor));
+        editor.leaving = None; // Cancel.
+        assert!(editor.level().unwrap().doc.is_dirty(), "everything is as it was");
+
+        editor.leave(Leaving::OpenProject(other.clone()));
+        editor.answer_leaving(true);
+        assert!(to_other(&mut editor));
+        assert!(!editor.level().unwrap().doc.is_dirty(), "saved");
+
+        change(&mut editor);
+        editor.leave(Leaving::NewProject);
+        assert!(!editor.start.asks_for_name());
+        editor.answer_leaving(false);
+        assert!(editor.project.is_none() && editor.start.asks_for_name());
+    }
+
+    #[test]
+    fn a_renamed_folder_takes_its_open_levels_along() {
+        let mut editor = editor("renaming");
+        change(&mut editor);
+        editor.level_mut().unwrap().keep_for_recovery();
+        let assets = editor.project.as_ref().unwrap().assets_folder();
+        std::fs::rename(assets.join("levels"), assets.join("maps")).unwrap();
+        editor.renamed("levels", "maps");
+        assert_eq!(editor.level().map(|l| l.name.as_str()), Some("maps/main.json"));
+        let there = Level::open(&assets.join("maps/main.json"), "maps/main.json").unwrap();
+        assert_eq!(there.offers.len(), 1, "what was kept of it came along");
+        assert!(editor.save("maps/main.json"));
+        assert!(!assets.join("levels").exists(), "nothing is written to the old place");
+        editor.renamed("map", "chart");
+        assert!(editor.level_named("maps/main.json").is_some(), "another folder's name");
+    }
 }

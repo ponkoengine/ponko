@@ -121,6 +121,9 @@ using transform2d = PonkoTransform2D;
 /// The built-in `Attached` component (Rust `Attached`): keeps an entity at `offset` from another; see
 /// attach_to. Same layout as Rust, so it is a query column.
 using attached = PonkoAttached;
+/// The built-in `Lifetime` component (Rust `Lifetime`): despawns its entity after a while, with everything
+/// attached to it; see lifetime_seconds. Same layout as Rust, so it is a query column.
+using lifetime = PonkoLifetime;
 /// The built-in `Sprite` component (Rust `Sprite`): a texture or a region of one, drawn at the entity's
 /// transform2d. Get and set it like any component; it can't be a query column (the engine stores it in a Rust
 /// layout).
@@ -723,6 +726,8 @@ inline constexpr system_id update_audio3d{PONKO_SYSTEM_UPDATE_AUDIO3D};
 inline constexpr system_id draw_particles{PONKO_SYSTEM_DRAW_PARTICLES};
 /// 2D skeletons advancing and posing; stays at the end of phase::animate.
 inline constexpr system_id update_skeletons2d{PONKO_SYSTEM_UPDATE_SKELETONS2D};
+/// Despawning what a ponko::lifetime ends; stays at the end of phase::sim_last.
+inline constexpr system_id expire_lifetimes{PONKO_SYSTEM_EXPIRE_LIFETIMES};
 } // namespace systems
 /// Engine services an access declaration can name (see ponko::access).
 enum class service : uint32_t {
@@ -965,6 +970,8 @@ constexpr color white{1, 1, 1, 1}, black{0, 0, 0, 1}, gray{.5f, .5f, .5f, 1}, re
 /// Follows `to` at `offset` (in its space: turned by its rotation, stretched
 /// by its scale), turned `rotation` more. Needs game::follow_attachments().
 inline attached attach_to(entity to, vec2 offset = {0, 0}, float rotation = 0) { return {entity_of(to), offset, rotation}; }
+/// Gone after `seconds`, by itself; its sprite fades out over the last `fade` of them.
+inline lifetime lifetime_seconds(float seconds, float fade = 0) { return {seconds, fade, 0}; }
 /// A transform at `position`, no rotation, scale 1.
 inline transform2d transform_at(vec2 position, float rotation = 0, vec2 scale = {1, 1}) { return {position, rotation, scale}; }
 /// A sprite showing all of `t`, centered, white, z 0.
@@ -2374,6 +2381,7 @@ protected:
         else if constexpr (std::is_same<T, sprite_blend>::value) status = ponko_blend_mode_component(world, &id);
         else if constexpr (std::is_same<T, sprite_material>::value) status = ponko_sprite_material_component(world, &id);
         else if constexpr (std::is_same<T, attached>::value) status = ponko_attached_component(world, &id);
+        else if constexpr (std::is_same<T, lifetime>::value) status = ponko_lifetime_component(world, &id);
         else if constexpr (std::is_same<T, attached3d>::value) status = ponko_attached3d_component(world, &id);
         else if constexpr (std::is_same<T, animation>::value) status = ponko_animation_component(world, &id);
         else if constexpr (std::is_same<T, rigid_body>::value) status = ponko_rigid_body_component(world, &id);
@@ -7567,6 +7575,18 @@ inline PonkoConsoleValue console_to_c(const console_value& value) {
 }
 } // namespace detail
 
+/// Someone in the game: id, ping_ms, is_host, is_me and a C string, name (Rust `NetPlayer`).
+using net_player = PonkoNetPlayer;
+/// What ctx::net_status says (Rust `NetStatus`).
+struct net_status_info {
+    /// Offline, connecting, online or failed.
+    PonkoNetStatus state;
+    /// How many play, while online.
+    std::uint32_t players;
+    /// Why it failed: a sentence for the player.
+    std::string why;
+};
+
 /// What a system gets (Rust `Ctx`): the world, time, input, randomness, drawing, audio, physics and the other
 /// engine services. Valid only during the call; don't keep it. Calls throw ponko::error when the engine
 /// reports a failure.
@@ -7873,6 +7893,67 @@ public:
     void quit() { detail::check(ponko_ctx_quit(raw_)); }
     /// Whether a system asked to quit this tick or frame (Rust `ctx.quit_requested()`): what a headless test checks.
     bool quit_requested() const { bool q = false; detail::check(ponko_ctx_quit_requested(raw_, &q)); return q; }
+
+    // Playing together from a menu. The server spawns the characters:
+    //   for (auto& p : c.net_spawn_players()) spawn_crab(c, p.id);
+    /// Starts a game others can join, with this machine as its server and this player in it (Rust
+    /// `ctx.net.host`): start from ponko_host_options_default(). Throws ponko::error with a sentence for the
+    /// player when it can't; net_status() says it too.
+    void net_host(const PonkoHostOptions& options = ponko_host_options_default()) {
+        detail::check(ponko_ctx_net_host(raw_, &options));
+    }
+    /// Joins the game at `to`, a code or an address, as `name` (Rust `ctx.net.join`). Throws as net_host().
+    void net_join(const std::string& to, const std::string& name) {
+        detail::check(ponko_ctx_net_join(raw_, to.c_str(), name.c_str()));
+    }
+    /// Leaves the game, back to the menu: everything replicated goes (Rust `ctx.net.leave`).
+    void net_leave() { detail::check(ponko_ctx_net_leave(raw_)); }
+    /// Plays alone, after net_leave() (Rust `ctx.net.play_offline`).
+    void net_play_offline() { detail::check(ponko_ctx_net_play_offline(raw_)); }
+    /// Whether this machine decides what happens: it hosts, or the game is played alone.
+    bool is_server() const { bool s = false; detail::check(ponko_ctx_net_is_server(raw_, &s)); return s; }
+    /// Where the connection is, whichever model the game uses (Rust `ctx.net.status`).
+    net_status_info net_status() const {
+        net_status_info s{PONKO_NET_STATUS_OFFLINE, 0, {}};
+        s.why = detail::read_text([&](char* b, std::size_t c, std::size_t* n) {
+            return ponko_ctx_net_status(raw_, &s.state, &s.players, b, c, n);
+        });
+        return s;
+    }
+    /// Everyone in the game, the host first (Rust `ctx.net.players`).
+    std::vector<net_player> net_players() const {
+        std::vector<net_player> out;
+        std::size_t n = 0;
+        do {
+            out.resize(n);
+            detail::check(ponko_ctx_net_players(raw_, out.data(), out.size(), &n));
+        } while (n > out.size());
+        out.resize(n);
+        return out;
+    }
+    /// The code others join this game with; empty until the lobby server gave one.
+    std::string net_code() const {
+        return detail::read_text([&](char* b, std::size_t c, std::size_t* n) { return ponko_ctx_net_code(raw_, b, c, n); });
+    }
+    /// Server: the players who need a character since this system last ran, the host included (Rust
+    /// `SpawnPlayer`); empty on a client.
+    std::vector<net_player> net_spawn_players() {
+        const PonkoNetPlayer* p = nullptr; std::size_t n = 0;
+        detail::check(ponko_ctx_net_spawn_players(raw_, &p, &n));
+        return n ? std::vector<net_player>(p, p + n) : std::vector<net_player>{};
+    }
+    /// The players who came since this system last ran, this one and the host included (Rust `PlayerJoined`).
+    std::vector<net_player> net_joined() {
+        const PonkoNetPlayer* p = nullptr; std::size_t n = 0;
+        detail::check(ponko_ctx_net_joined(raw_, &p, &n));
+        return n ? std::vector<net_player>(p, p + n) : std::vector<net_player>{};
+    }
+    /// The players who left since this system last ran (Rust `PlayerLeft`).
+    std::vector<net_player> net_left() {
+        const PonkoNetPlayer* p = nullptr; std::size_t n = 0;
+        detail::check(ponko_ctx_net_left(raw_, &p, &n));
+        return n ? std::vector<net_player>(p, p + n) : std::vector<net_player>{};
+    }
 
     // Lockstep networking (game::lockstep_host / lockstep_join); offline: one player.
     /// This player's number in a lockstep session (0 is the host; 0 offline).
@@ -11728,6 +11809,9 @@ public:
     // query callbacks; the casts, overlaps, closest_point3d and penetrations3d are (not in each_par).
     /// Changes 3D gravity, in m/s².
     void set_gravity3d(vec3 gravity) { detail::check(ponko_ctx_set_gravity3d(raw_, gravity)); }
+    /// Holds the clock every ponko::lifetime runs on (`true`) or lets it go on (Rust `Ctx::hold_timers`): for
+    /// a pause menu that is a state of the game, under which the simulation goes on.
+    void hold_timers(bool hold) { detail::check(ponko_ctx_hold_timers(raw_, hold)); }
     /// Holds the 3D physics step (`true`) or lets it run again; every other system keeps
     /// running. While held, bodies and characters stay put, keeping their velocity, and no
     /// collision events are sent. The 3D counterpart of `set_physics_paused`.
@@ -12904,6 +12988,9 @@ public:
     }
     /// Joins the lockstep session hosted at `addr` ("192.168.1.20:7777").
     game& lockstep_join(const char* addr) { return check(ponko_game_lockstep_join(raw_, addr)); }
+    /// The lobby server that gives games a code to join with (Rust `Game::lobby`): "host:port", or a ws:// or
+    /// wss:// URL.
+    game& lobby(const char* addr) { return check(ponko_game_lobby(raw_, addr)); }
     /// Gives the game a message endpoint: the engine polls it every frame
     /// and declared replication (ctx::replication) runs over it. A hosting
     /// endpoint makes this game the server, a joining one a client.

@@ -1,6 +1,6 @@
 """Reads `ponko-schema.json` (written by `ponko schema`) and checks custom
 properties against it, without Blender: the add-on's logic, tested by
-`tools/blender/test_ponko_properties.py` with plain Python.
+`crates/ponko_cli/blender/test_ponko_properties.py` with plain Python.
 
 The schema is a JSON Schema (draft 2020-12) of a glTF node's `extras`.
 This module checks the part of JSON Schema the engine writes: `type`,

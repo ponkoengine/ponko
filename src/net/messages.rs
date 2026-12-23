@@ -90,6 +90,12 @@ const INTERNAL_UNREAD: Unread = Unread {
     bytes: CHANNEL_MEMORY,
 };
 /// Why a link this side ended is gone ([`NetMessages::disconnect`]).
+/// What an endpoint tells its host about itself, so that a player who comes
+/// back after a lost connection gets the peer id they had. Only the host
+/// sees it.
+pub(crate) type Identity = [u8; 16];
+/// The identities a host remembers.
+const KNOWN: usize = 1024;
 const LEFT: &str = "disconnected locally";
 const TOO_MANY_UNREAD: &str = "too many unread messages from this peer";
 
@@ -129,12 +135,13 @@ impl Lane {
 }
 
 /// Opaque, session-local peer identifier. Clients address the host as `HOST`;
-/// hosts obtain client identifiers from connection events. IDs are not reused.
+/// hosts obtain client identifiers from connection events. An
+/// id never names another player; one who comes back has the id they had.
 /// ```
 /// let host = ponko::net::PeerId::HOST;
 /// assert_eq!(host, ponko::net::PeerId::HOST);
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub struct PeerId(u64);
 impl PeerId {
     /// Destination for a joining client's messages.
@@ -354,10 +361,12 @@ impl Link {
             internal: Unread::default(),
         }
     }
-    /// A hello's payload: the cookie, then zeros up to `HELLO_BYTES`.
-    fn hello(&self) -> [u8; HELLO_BYTES - HEADER] {
+    /// A hello's payload: the cookie, who asks, then zeros up to
+    /// `HELLO_BYTES`.
+    fn hello(&self, identity: &Identity) -> [u8; HELLO_BYTES - HEADER] {
         let mut payload = [0; HELLO_BYTES - HEADER];
         payload[..COOKIE].copy_from_slice(&self.cookie);
+        payload[COOKIE..COOKIE + identity.len()].copy_from_slice(identity);
         payload
     }
 }
@@ -878,6 +887,11 @@ pub struct NetMessages {
     internal: VecDeque<(PeerId, bool, renet::Bytes)>,
     /// Why a client's link to its host ended.
     ended: Option<String>,
+    /// Messages of `ctx.net`'s player list, from the internal lane.
+    session: VecDeque<(PeerId, renet::Bytes)>,
+    /// A client's own, and those a host has seen, the oldest first.
+    identity: Identity,
+    known: VecDeque<(Identity, PeerId)>,
     stats: MessageStats,
     scratch: Vec<u8>,
     /// A UDP host's address check (`None` on other transports).
@@ -946,6 +960,9 @@ impl NetMessages {
             failure: None,
             internal: VecDeque::new(),
             ended: None,
+            session: VecDeque::new(),
+            identity: if hosting { [0; 16] } else { secret() },
+            known: VecDeque::new(),
             stats: MessageStats::default(),
             scratch: Vec::with_capacity(1500),
             cookies: None,
@@ -1420,7 +1437,7 @@ impl NetMessages {
             if link.connected {
                 self.transmit(link, HEARTBEAT, &[]);
             } else {
-                self.transmit(link, HELLO, &link.hello());
+                self.transmit(link, HELLO, &link.hello(&self.identity));
             }
             link.last_sent = Some(self.now);
         }
@@ -1466,7 +1483,11 @@ impl NetMessages {
                     continue;
                 }
                 link.internal.add(message.len());
-                self.internal.push_back((peer, reliable, message));
+                if reliable && message.first().is_some_and(|&kind| kind >= super::players::FIRST_KIND) {
+                    self.session.push_back((peer, message));
+                } else {
+                    self.internal.push_back((peer, reliable, message));
+                }
             }
         }
         Ok(())
@@ -1636,15 +1657,36 @@ impl NetMessages {
                     return;
                 }
             }
+            let identity: Option<Identity> = data
+                .get(HEADER + COOKIE..HEADER + COOKIE + 16)
+                .and_then(|i| i.try_into().ok())
+                .filter(|i| *i != [0; 16]);
+            let known = identity.and_then(|i| self.known.iter().find(|k| k.0 == i).map(|k| k.1));
+            if let Some(peer) = known.filter(|p| self.links.contains_key(p)) {
+                // Back before the old connection timed out.
+                self.links.remove(&peer);
+                self.lost(peer, "joined again".into());
+            }
             if self.links.len() >= self.max_clients {
                 // FULL uses the nonce the client already knows.
                 self.answer(addr, FULL, cn, &[]);
                 return;
             }
             let link = Link::new(addr, cn, nonce(), self.now);
-            let peer = PeerId(self.next_peer);
-            // One a nanosecond would take centuries to run out.
-            self.next_peer += 1;
+            let peer = known.unwrap_or_else(|| {
+                let peer = PeerId(self.next_peer);
+                // One a nanosecond would take centuries to run out.
+                self.next_peer += 1;
+                peer
+            });
+            if known.is_none()
+                && let Some(identity) = identity
+            {
+                if self.known.len() >= KNOWN {
+                    self.known.pop_front();
+                }
+                self.known.push_back((identity, peer));
+            }
             self.transmit(&link, WELCOME, &[]);
             self.links.insert(peer, link);
             self.events.push_back(MessageEvent::Connected(peer));
@@ -1661,7 +1703,7 @@ impl NetMessages {
             };
             link.cookie.copy_from_slice(cookie);
             link.last_sent = Some(self.now);
-            let payload = link.hello();
+            let payload = link.hello(&self.identity);
             if let Err(e) = self.send_raw(addr, HELLO, cn, 0, &payload) {
                 self.failure.get_or_insert(e);
             }
@@ -1792,6 +1834,21 @@ impl NetMessages {
         }
         Ok(())
     }
+    /// Ends every connection and tells the peers, before the endpoint goes.
+    pub(crate) fn close(&mut self) {
+        let peers: Vec<PeerId> = self.links.keys().copied().collect();
+        for peer in peers {
+            let _ = self.disconnect(peer);
+        }
+        #[cfg(feature = "lobby")]
+        if let Some(lobby) = self.transport_relay_lobby() {
+            // The goodbyes go through the relay first.
+            let _ = lobby.poll_elapsed(Duration::ZERO);
+            let _ = lobby.leave_room();
+            let _ = lobby.poll_elapsed(Duration::ZERO);
+            let _ = lobby.disconnect();
+        }
+    }
     /// Cumulative datagram counters for this endpoint.
     /// ```
     /// let nets = ponko::net::NetMessages::loopback(2);
@@ -1900,6 +1957,38 @@ impl NetMessages {
             link.internal.take(message.2.len());
         }
         Some(message)
+    }
+
+    /// The oldest message for `ctx.net`'s player list.
+    pub(crate) fn next_session(&mut self) -> Option<(PeerId, renet::Bytes)> {
+        let message = self.session.pop_front()?;
+        if let Some(link) = self.links.get_mut(&message.0) {
+            link.internal.take(message.1.len());
+        }
+        Some(message)
+    }
+
+    /// Who this client is to its host, in every session of one run.
+    pub(crate) fn identity(&self) -> Identity {
+        self.identity
+    }
+
+    /// Joins as `identity`.
+    pub(crate) fn with_identity(mut self, identity: Identity) -> Self {
+        self.identity = identity;
+        self
+    }
+
+    /// The connection a peer is on: another number once it came back.
+    pub(crate) fn link_of(&self, peer: PeerId) -> Option<u64> {
+        self.links.get(&peer).filter(|l| l.connected).map(|l| l.server_nonce)
+    }
+
+    /// The round trip to a peer, in milliseconds.
+    pub(crate) fn ping_ms(&self, peer: PeerId) -> u32 {
+        self.links
+            .get(&peer)
+            .map_or(0, |l| (l.renet.rtt() * 1000.0).round() as u32)
     }
 
     /// Queues `bytes` as an internal message from `peer`, as if it had
