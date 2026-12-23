@@ -1775,14 +1775,17 @@ pub(crate) fn start(ctx: &mut Ctx, gravity: Vec3) {
     ctx.world.reflect::<Joint3D>();
 }
 
-/// Says so if the level just loaded from `path` has 3D bodies and nothing
+/// Says so, once, if the level just loaded from `path` has 3D bodies and nothing
 /// moves them: the game never called [`Game::physics3d`](crate::game::Game::physics3d).
 pub(crate) fn warn_if_off(ctx: &mut Ctx, path: &str) {
+    static SAID: std::sync::Once = std::sync::Once::new();
     if ctx.world.get_resource::<Drawn3D>().is_none() && ctx.world.query::<&RigidBody3D>().iter().next().is_some() {
-        eprintln!(
-            "ponko: warning: {path} has 3D bodies, but the game doesn't turn physics on, so they stay where they \
-             are: add `.physics3d(vec3(0.0, -9.81, 0.0))` after `Game::new(..)`"
-        );
+        SAID.call_once(|| {
+            eprintln!(
+                "ponko: warning: {path} has 3D bodies, but the game doesn't turn physics on, so they stay where they \
+                 are: add `.physics3d(vec3(0.0, -9.81, 0.0))` after `Game::new(..)`"
+            )
+        });
     }
 }
 

@@ -1038,14 +1038,17 @@ pub(crate) fn start(ctx: &mut Ctx, gravity: Vec2) {
     ctx.world.reflect::<Character2D>();
 }
 
-/// Says so if the level just loaded from `path` has 2D bodies and nothing
+/// Says so, once, if the level just loaded from `path` has 2D bodies and nothing
 /// moves them: the game never called [`Game::physics`](crate::game::Game::physics).
 pub(crate) fn warn_if_off(ctx: &mut Ctx, path: &str) {
+    static SAID: std::sync::Once = std::sync::Once::new();
     if ctx.world.get_resource::<Drawn2D>().is_none() && ctx.world.query::<&RigidBody>().iter().next().is_some() {
-        eprintln!(
-            "ponko: warning: {path} has 2D bodies, but the game doesn't turn physics on, so they stay where they \
-             are: add `.physics(vec2(0.0, 980.0))` after `Game::new(..)`"
-        );
+        SAID.call_once(|| {
+            eprintln!(
+                "ponko: warning: {path} has 2D bodies, but the game doesn't turn physics on, so they stay where they \
+                 are: add `.physics(vec2(0.0, 980.0))` after `Game::new(..)`"
+            )
+        });
     }
 }
 
