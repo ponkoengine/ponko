@@ -89,7 +89,9 @@ is a transform and a collider, and a spawn names only what differs:
 A polygon is the convex hull of its corners, given around the entity's
 position in any order; `collider.shape.points()` reads them back (C++:
 `world.collider_points(e)`). For a concave shape, such as an L, split it
-into convex pieces on separate bodies.
+into convex pieces on separate bodies. Corners without an area (from a scene
+file, say: fewer than three, all in one place or on one line) make a collider
+that touches next to nothing, and an error in the log that names the entity.
 
 A rigid body also has `gravity_scale`, `linear_damping`, `angular_damping`,
 `lock_rotation` (characters that shouldn't tip over) and `ccd` (continuous

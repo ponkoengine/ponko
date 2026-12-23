@@ -267,7 +267,9 @@ impl Collider {
     }
     /// A convex polygon around the entity's position: the convex hull of
     /// `points` (3 to 8 of them, any order). Ramps, wedges, rocks, ships.
-    /// For a concave shape, put convex pieces on separate bodies.
+    /// For a concave shape, put convex pieces on separate bodies. Points
+    /// that span no area (all in one place or on one line) make a collider
+    /// that touches next to nothing, and an error in the log.
     ///
     /// ```
     /// use ponko::prelude::*;
@@ -877,6 +879,21 @@ fn set_velocity(body: &mut rp::RigidBody, v: Velocity) {
     body.set_angvel(v.angular, true);
 }
 
+/// Whether a polygon's corners can have a hull. A scene, prefab or save can
+/// hold any corners, and rapier asserts that they are finite and not all in
+/// one place. (Corners on one line pass; rapier's hull is `None` then.)
+fn has_hull(corners: &[Vec2]) -> bool {
+    /// Far past any game's pixels, and small enough to square.
+    const FAR: f32 = 1e9;
+    const TINY: f32 = 1e-3;
+    if corners.len() < 3 || !corners.iter().all(|p| p.is_finite() && p.abs().max_element() <= FAR) {
+        return false;
+    }
+    let min = corners.iter().fold(Vec2::MAX, |a, &p| a.min(p));
+    let max = corners.iter().fold(Vec2::MIN, |a, &p| a.max(p));
+    (max - min).max_element() >= TINY
+}
+
 fn collider_of(c: Collider, e: Entity) -> rp::Collider {
     let builder = match c.shape {
         Shape::Circle { radius } => rp::ColliderBuilder::ball(radius.max(f32::EPSILON)),
@@ -887,9 +904,19 @@ fn collider_of(c: Collider, e: Entity) -> rp::Collider {
             rp::ColliderBuilder::capsule_y((height * 0.5).max(0.0), radius.max(f32::EPSILON))
         }
         Shape::Polygon { .. } => {
-            let points: Vec<rp::Vector> = c.shape.points().iter().map(|&p| to_rp(p)).collect();
-            // All corners on one line: no area, so a sliver of a ball instead.
-            rp::ColliderBuilder::convex_hull(&points).unwrap_or_else(|| rp::ColliderBuilder::ball(f32::EPSILON))
+            // No area: a sliver of a ball instead.
+            let corners = c.shape.points();
+            let hull = has_hull(corners).then(|| {
+                let points: Vec<rp::Vector> = corners.iter().map(|&p| to_rp(p)).collect();
+                rp::ColliderBuilder::convex_hull(&points)
+            });
+            hull.flatten().unwrap_or_else(|| {
+                eprintln!(
+                    "ponko: the polygon collider of entity {e:?} has no area, so it hardly touches anything; \
+                     give it 3 to {MAX_POLYGON_POINTS} finite corners that aren't on one line"
+                );
+                rp::ColliderBuilder::ball(f32::EPSILON)
+            })
         }
     };
     builder
@@ -1098,6 +1125,29 @@ mod tests {
 
     const DT: f32 = 1.0 / 60.0;
     const GRAVITY: Vec2 = vec2(0.0, 980.0);
+
+    #[test]
+    fn a_polygon_with_any_corners_makes_a_collider() {
+        const ODD: [f32; 9] = [0.0, -0.0, 1.0, -7.5, 1e-30, 1e9, f32::MAX, f32::INFINITY, f32::NAN];
+        let mut world = World::new();
+        let e = world.spawn((Transform2D::at(Vec2::ZERO),));
+        let mut n = 1u32;
+        let mut odd = || {
+            n = n.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            ODD[(n >> 16) as usize % ODD.len()]
+        };
+        for i in 0..20_000 {
+            let mut points = [Vec2::ZERO; MAX_POLYGON_POINTS];
+            points.iter_mut().for_each(|p| *p = vec2(odd(), odd()));
+            let mut c = Collider::circle(1.0);
+            c.shape = Shape::Polygon {
+                points,
+                count: (i % 12) as u8,
+            };
+            let _ = collider_of(c, e);
+            let _ = query::with_shape(&c.shape, |_| ());
+        }
+    }
 
     /// A floor and a column of balls that fall, roll and touch.
     fn pile(world: &mut World) -> Vec<Entity> {

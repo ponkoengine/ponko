@@ -339,6 +339,20 @@ fn polygons_survive_save_and_load() {
 }
 
 #[test]
+fn a_loaded_polygon_without_area_does_not_stop_the_game() {
+    let mut world = Game::new("t", 1, 1).physics(GRAVITY).run_headless(3, |ctx| {
+        ctx.world
+            .spawn((Transform2D::at(vec2(5.0, 0.0)), wedge(), RigidBody::dynamic()));
+        let mut save = ctx.world.save().unwrap();
+        let shape = &mut save["entities"][0]["components"]["Collider"]["shape"]["Polygon"];
+        shape["points"] = serde_json::json!(vec![[2.0, 2.0]; 8]);
+        ctx.world.load(&save).unwrap();
+    });
+    let colliders: Vec<Vec2> = world.query::<&Collider>().iter().map(|c| c.shape.points()[0]).collect();
+    assert_eq!(colliders, [vec2(2.0, 2.0)], "loaded, and stepped");
+}
+
+#[test]
 #[should_panic(expected = "Collider::polygon: 3 to 8 points, got 2")]
 fn a_polygon_needs_three_points() {
     let _ = Collider::polygon(&[Vec2::ZERO, Vec2::X]);
