@@ -15,13 +15,12 @@ use glam::Vec2;
 use ponko_ecs::{Component, Entity};
 
 mod level;
-#[cfg(feature = "editor")]
 pub(crate) use level::came_back;
 mod prefab;
 mod text;
 pub(crate) use prefab::{PrefabEntry, PrefabFile, PrefabFiles};
 use prefab::{Spawner, Spawning};
-#[cfg(feature = "inspector")]
+#[cfg(feature = "editor")]
 pub(crate) use text::write as file_text;
 
 /// Loads one asset a scene names (`Assets::scene_asset_field`).

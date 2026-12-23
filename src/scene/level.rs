@@ -927,7 +927,6 @@ struct CameBack {
 
 /// Tells the next save of the level that `now` is what `was` was, until it
 /// was despawned.
-#[cfg(feature = "editor")]
 pub(crate) fn came_back(world: &mut World, was: Entity, now: Entity) {
     let load = reflect::world_loads(world);
     if world.get_resource::<CameBack>().is_none_or(|c| c.load != load) {
@@ -1159,7 +1158,7 @@ impl Ctx {
     /// For the old editor: the prefab file `path` as `inst`, its entities as
     /// spawning lists them (none: deleted), and `added` would save it. `inst`
     /// may be an instance of it or a part of one.
-    #[cfg(feature = "inspector")]
+    #[cfg(feature = "editor")]
     pub(crate) fn prefab_file_as(
         &mut self,
         path: &str,
