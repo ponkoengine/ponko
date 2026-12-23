@@ -257,6 +257,7 @@ pub(super) fn copy_context(world: &World, copy: &mut WorldCopy) {
     {
         share::<super::MeshNames>(world, copy);
         share::<super::MaterialNames>(world, copy);
+        share::<super::SoundNames>(world, copy);
     }
     #[cfg(feature = "physics3d")]
     share::<super::ColliderFiles>(world, copy);

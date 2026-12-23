@@ -1,4 +1,8 @@
 //! Platforms on a fixed way: [`MovingPlatform`].
+//!
+//! **Maturity: tested**, no guide chapter. Game: none. Tests: `tests/net_walk.rs`. Platforms:
+//! Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics: not
+//! involved. Missing: a reference game that uses it.
 
 #![deny(missing_docs)]
 

@@ -216,7 +216,14 @@ pub struct UiPaint {
     /// let _ = ponko::ui::UiPaint::default().disabled;
     /// ```
     pub disabled: Color,
-    /// Border and focus-ring color.
+    /// The ring of the focus and what a widget highlights: a slider's filled
+    /// part, a ticked box, a progress bar.
+    /// ```
+    /// use ponko::prelude::*;
+    /// assert_eq!(ponko::ui::UiPaint::default().accent, ponko::ui::UiTheme::default().accent);
+    /// ```
+    pub accent: Color,
+    /// Border color.
     /// ```
     /// use ponko::prelude::*;
     /// let _ = ponko::ui::UiPaint::default().border;
@@ -274,11 +281,12 @@ pub struct UiPaint {
 impl Default for UiPaint {
     fn default() -> Self {
         Self {
-            background: Color::rgba(0.12, 0.14, 0.18, 1.0),
-            hover: Color::rgba(0.25, 0.3, 0.4, 1.0),
-            pressed: Color::rgba(0.08, 0.1, 0.15, 1.0),
+            background: Color::rgb(0.20, 0.23, 0.30),
+            hover: Color::rgb(0.28, 0.33, 0.43),
+            pressed: Color::rgb(0.10, 0.12, 0.17),
             disabled: Color::rgba(0.15, 0.15, 0.15, 0.5),
-            border: Color::hex(0xf28c28),
+            accent: Color::hex(0xf28c28),
+            border: Color::rgba(1.0, 1.0, 1.0, 0.16),
             border_width: 0.0,
             color: Color::WHITE,
             font: Font::DEFAULT,
@@ -718,8 +726,8 @@ pub(super) struct Node {
     pub access_live: super::UiLive,
     /// The name it is found by ([`Ui::find`]); empty: none.
     pub name: String,
-    /// A title ([`Ui::title`]): painted from the theme's title color and size.
-    pub title: bool,
+    /// Which of the theme's looks its paint follows.
+    pub base: super::build::BaseLook,
     /// Its screen opens with it focused ([`Ui::set_initial_focus`]).
     pub initial_focus: bool,
     /// Pressing it also closes its screen ([`Ui::set_closes_screen`]).
@@ -881,6 +889,8 @@ pub struct Ui {
     /// in ([`Ui::set_safe_area`]); `None`: the whole viewport.
     pub(super) safe_area: Option<Rect>,
     pub(super) pointer: Vec2,
+    /// The player has a touch screen: controls are a finger high.
+    pub(super) touch_screen: bool,
     pub(super) measure: crate::text::Text,
     pub(super) external_fonts: bool,
     pub(super) consumed: bool,
@@ -982,6 +992,7 @@ impl Default for Ui {
             viewport: Vec2::ZERO,
             safe_area: None,
             pointer: Vec2::ZERO,
+            touch_screen: false,
             measure: crate::text::Text::new(),
             external_fonts: false,
             consumed: false,
@@ -1070,7 +1081,7 @@ impl Ui {
             access_description: String::new(),
             access_live: super::UiLive::Off,
             name: String::new(),
-            title: false,
+            base: Default::default(),
             initial_focus: false,
             closes_screen: false,
             inside_safe_area: false,
@@ -1647,6 +1658,29 @@ impl Ui {
     pub fn inside_safe_area(&self, id: UiId) -> bool {
         self.node(id).is_some_and(|n| n.inside_safe_area)
     }
+    /// Says whether the player has a touch screen: controls whose layout
+    /// sets no height are then 44 units high instead of 32
+    /// ([`UiTheme::control_height`](super::UiTheme::control_height)). The
+    /// engine sets it for its own tree every frame; set it on a tree you lay
+    /// out yourself, to see a menu as a phone shows it.
+    /// ```
+    /// use ponko::prelude::*;
+    /// let mut ui = ponko::ui::Ui::default();
+    /// ui.set_touch_screen(true);
+    /// let root = ui.root().layout(ponko::ui::UiLayout::fill()).id();
+    /// let play = ui.button(root, "Play").id();
+    /// ui.push_modeless(root);
+    /// ui.layout(vec2(320.0, 240.0));
+    /// assert_eq!(ui.rect(play).unwrap().size().y, 44.0);
+    /// ```
+    pub fn set_touch_screen(&mut self, on: bool) {
+        self.touch_screen = on;
+    }
+    /// The least height of a control, in UI units.
+    pub(super) fn control_height(&self) -> f32 {
+        let auto = if self.touch_screen { 44.0 } else { 32.0 };
+        self.theme.control_height.map_or(auto, |h| h.max(0.0))
+    }
     /// The part of the viewport, in its pixels, that roots
     /// [inside the safe area](Self::set_inside_safe_area) are laid out in;
     /// `None` (the default) for the whole viewport. The engine sets it
@@ -2197,6 +2231,7 @@ impl Ui {
             pixels: self.pixels,
             external_fonts: self.external_fonts,
             fonts: self.measure.revision(),
+            control: [self.control_height(), self.theme.spacing],
         };
         if self.mark_layout_changes(key) {
             self.layout_cache.passes += 1;
@@ -2209,6 +2244,7 @@ impl Ui {
     /// Taffy's layout of every shown root with something dirty, text
     /// measured with the engine's font layout (headlessly too).
     fn run_taffy(&mut self, viewport: Vec2) {
+        let control = [self.control_height(), self.theme.spacing];
         let nodes = &self.nodes;
         let text = &mut self.measure;
         let scratch = &mut self.rich_layout;
@@ -2254,10 +2290,43 @@ impl Ui {
                         style,
                         |_, _| 0.0,
                         |known, available| {
+                            // Room for a control's parts beside its text, and
+                            // the least size it has.
+                            let edges = super::widgets_draw::lengths(style.padding);
+                            let need = super::widgets_draw::natural_size(n.widget, control);
+                            let sides = edges.left + edges.right;
+                            let beside = (need.beside - sides).max(0.0);
+                            let within = |least: f32, room: AvailableSpace| match room {
+                                AvailableSpace::Definite(room) => least.min(room).max(0.0),
+                                _ => least.max(0.0),
+                            };
+                            let least = vec2(
+                                within(need.least.x - sides, available.width),
+                                within(need.least.y - edges.top - edges.bottom, available.height),
+                            );
+                            let grown = |size: Size<f32>| Size {
+                                width: if need.fixed {
+                                    least.x
+                                } else {
+                                    (size.width + beside).max(least.x)
+                                },
+                                height: size.height.max(least.y),
+                            };
+                            let known = Size {
+                                width: known.width.map(|w| (w - sides - beside).max(0.0)),
+                                height: None,
+                            };
+                            let available = Size {
+                                width: match available.width {
+                                    AvailableSpace::Definite(w) => AvailableSpace::Definite(w - beside),
+                                    other => other,
+                                },
+                                height: available.height,
+                            };
                             let mut spare = super::retained_layout::TextSizes::default();
                             let sizes = sizes.get_mut(slot).unwrap_or(&mut spare);
                             if let Some(rich) = n.rich() {
-                                return rich_size(
+                                return grown(rich_size(
                                     rich,
                                     n,
                                     (external_fonts, k),
@@ -2265,7 +2334,7 @@ impl Ui {
                                     text,
                                     scratch,
                                     sizes,
-                                );
+                                ));
                             }
                             let font = if external_fonts { n.paint.font } else { Font::DEFAULT };
                             let px = n.paint.font_size * k;
@@ -2308,10 +2377,7 @@ impl Ui {
                             if n.text.is_empty() && !super::widgets::keeps_line(n.widget) {
                                 height = 0.0;
                             }
-                            Size {
-                                width,
-                                height: known.height.unwrap_or(height),
-                            }
+                            grown(Size { width, height })
                         },
                     )
                 },
@@ -2603,8 +2669,8 @@ impl Ui {
                 .pressed
                 .filter(|&id| self.node(id).is_some_and(|n| n.widget == UiWidget::Slider))
             {
-                let n = self.node(id).unwrap();
-                let value = ((input.pointer.x - n.rect.min.x) / n.rect.size().x.max(1.0)).clamp(0.0, 1.0);
+                let (start, length) = self.slider_span(id);
+                let value = ((input.pointer.x - start) / length).clamp(0.0, 1.0);
                 self.change_value(id, value);
             }
         }

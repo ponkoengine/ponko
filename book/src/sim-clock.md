@@ -273,14 +273,28 @@ Physics bodies are drawn between their last two steps by themselves, in
 `sim_system`s move needs one component more, or it stands still for two or three
 frames of a 144 Hz display and then jumps:
 
+<div class="lang-pair">
+<div>
+
 ```rust
 # use ponko::prelude::*;
-# #[derive(Component)]
-# struct Player;
-# fn setup(ctx: &mut Ctx) {
-ctx.world.spawn((Player, ponko::d2::Transform::default(), SmoothMotion));
-# }
+#[derive(Component)]
+struct Lift { speed: f32 }
+
+fn add_lift(ctx: &mut Ctx) {
+    ctx.world.spawn((Lift { speed: 200.0 }, ponko::d2::Transform::default(), SmoothMotion));
+}
 ```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:smooth_motion}}
+```
+
+</div>
+</div>
 
 `SmoothMotion` works on 2D and 3D transforms, on position, rotation and scale. A
 scene file or a prefab can have it too (`"SmoothMotion": null`).

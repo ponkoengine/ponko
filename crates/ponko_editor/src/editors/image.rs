@@ -81,7 +81,7 @@ impl AssetEditor for Image {
 }
 
 /// The pattern that shows where an image is see-through.
-fn squares(painter: &egui::Painter, rect: Rect, a: Color32, b: Color32) {
+pub fn squares(painter: &egui::Painter, rect: Rect, a: Color32, b: Color32) {
     const SIDE: f32 = 12.0;
     if !rect.is_positive() {
         return;

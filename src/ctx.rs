@@ -497,6 +497,7 @@ impl Ctx {
         crate::reflect::WorldReflect::reflect::<crate::ai::Blackboard>(&mut world);
         #[cfg(feature = "3d")]
         {
+            crate::reflect::reflect_audio_source3d(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::d3::ReflectionProbe>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::d3::ReflectionRefresh>(&mut world);
         }
@@ -542,6 +543,8 @@ impl Ctx {
             audio: Audio {
                 asset_sources: asset_sources.clone(),
                 watcher: watcher.clone(),
+                #[cfg(feature = "3d")]
+                names: world.resource::<crate::reflect::SoundNames>().clone(),
                 ..Default::default()
             },
             gfx,
@@ -1335,8 +1338,12 @@ impl Ctx {
                 self.gfx.texture_material(&name)?;
             }
             crate::reflect::names_within(json, &MATERIALS, "file", &mut names);
-            for name in names {
+            for name in names.drain(..) {
                 self.gfx.named_material(&name);
+            }
+            crate::reflect::asset_names(json, "AudioSource3D", "sound", &mut names);
+            for name in names {
+                self.audio.try_load_sound(&name)?;
             }
         }
         #[cfg(feature = "physics3d")]

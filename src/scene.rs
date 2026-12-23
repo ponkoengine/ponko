@@ -776,6 +776,7 @@ pub(crate) fn link_target(world: &ponko_ecs::World, e: Entity, name: &str) -> Op
 /// Takes out of `components`, those of `e`, each link that hangs it off an
 /// entity that isn't in `inside`: where they are spawned again there is no
 /// such entity, or its id is a stranger's.
+#[cfg(feature = "inspector")]
 pub(crate) fn drop_outside_links(
     world: &ponko_ecs::World,
     e: Entity,

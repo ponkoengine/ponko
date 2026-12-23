@@ -18,7 +18,7 @@ use super::ClientStats;
 use super::fields::{Fields, Quantize, Replicate, quantize_in_place};
 use super::inputs::{PredictedKind, Unapplied};
 use super::kinds::{KindAccess, Raw, RawField, RawType, visit_raw};
-use super::walk::{Grounds, Level};
+use super::walk::{Grounds, LevelView};
 use crate::net::{
     Interpolate, SnapshotConfig,
     parts::{Prediction, Reconciled, SnapshotBuffer},
@@ -162,7 +162,7 @@ impl PredictedKind<RawValue> for RawPredicted {
         self.kind
     }
 
-    fn server_step(&self, world: &mut World, e: Entity, input: &RawValue, _: &Level<'_>, scratch: &mut Vec<u32>) {
+    fn server_step(&self, world: &mut World, e: Entity, input: &RawValue, _: &LevelView<'_>, scratch: &mut Vec<u32>) {
         scratch.resize(self.words, 0);
         if world.raw_ref().get_dynamic(e, self.raw.id).is_none() {
             return;
@@ -177,7 +177,7 @@ impl PredictedKind<RawValue> for RawPredicted {
         world: &mut World,
         e: Entity,
         (input, seq): (&RawValue, u16),
-        _: &Level<'_>,
+        _: &LevelView<'_>,
         scratch: &mut Vec<u32>,
     ) {
         scratch.resize(self.words, 0);

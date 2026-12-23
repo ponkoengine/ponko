@@ -90,6 +90,8 @@ pub fn menu_item(
     enabled: bool,
 ) -> Response {
     let t = theme(ui);
+    // Without an end, lines between the entries make a menu very wide.
+    ui.set_max_width(240.0);
     ui.set_min_width(210.0);
     ui.add_enabled_ui(enabled, |ui| {
         let (rect, response) =
@@ -199,12 +201,16 @@ pub fn empty(ui: &mut Ui, icon: &str, title: &str, text: &str, add: impl FnOnce(
     let t = theme(ui);
     let height = ui.available_height();
     ui.vertical_centered(|ui| {
-        ui.add_space((height * 0.32 - 40.0).clamp(12.0, 220.0));
-        ui.label(RichText::new(icon).size(30.0).color(t.text_faint));
-        ui.add_space(space::S);
+        // In a low panel the words are worth more than the picture.
+        let low = height < 170.0;
+        ui.add_space((height * 0.32 - 40.0).clamp(if low { 4.0 } else { 12.0 }, 220.0));
+        if !low {
+            ui.label(RichText::new(icon).size(30.0).color(t.text_faint));
+            ui.add_space(space::S);
+        }
         ui.label(RichText::new(title).font(theme::medium(size::BODY)).color(t.text_dim));
         ui.scope(|ui| {
-            ui.set_max_width(ui.available_width().min(260.0));
+            ui.set_max_width(ui.available_width().min(if low { 420.0 } else { 260.0 }));
             ui.label(RichText::new(text).size(size::SMALL).color(t.text_faint));
         });
         ui.add_space(space::M);

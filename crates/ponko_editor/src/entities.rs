@@ -7,6 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use glam::Vec3;
 use ponko::{d2, d3};
 use serde_json::{Value, json};
 
@@ -114,11 +115,13 @@ pub fn add_from_menu(editor: &mut Editor, preset: &Preset, place: Option<Place>)
 
 /// Adds an instance of the prefab in `file` to the level in front.
 pub fn add_prefab(editor: &mut Editor, file: &str, place: Option<Place>) {
-    let Some(level) = editor.level_mut() else { return };
+    let (Some(level), Some(project)) = editor.level_and_project() else {
+        return;
+    };
     let place = place.unwrap_or_else(|| level_view::middle(level));
-    match level.entity_for(file, place) {
-        Some(entity) => drop(add(level, entity, place)),
-        None => editor.toast(crate::log::Level::Warn, format!("{file} can't be put into this view.")),
+    match level.entity_for(project, file, place) {
+        Ok(entity) => drop(add(level, entity, place)),
+        Err(why) => editor.toast(crate::log::Level::Warn, why),
     }
 }
 
@@ -431,6 +434,7 @@ pub fn new_component(level: &Level, catalog: &Catalog, id: Id, name: &str) -> Va
         return json!({});
     }
     let (size, model) = size_of(level, id);
+    let size = size_for(level, id, name, size);
     let picture = level
         .doc
         .component(id, "Sprite")
@@ -474,6 +478,25 @@ pub fn size_of(level: &Level, id: Id) -> ([f32; 3], Option<String>) {
     });
     let neat = |side: f32| (side * 1000.0).round() / 1000.0;
     (measured.unwrap_or([usual; 3]).map(neat), model)
+}
+
+/// `size`, how large `id` is in the world, as the sizes in its component
+/// `name` count: the physics makes a body as large as its transform's scale.
+pub fn size_for(level: &Level, id: Id, name: &str, size: [f32; 3]) -> [f32; 3] {
+    let scale = match name {
+        "Collider" => transform::world_2d(&level.doc, id).map(|t| t.scale.extend(1.0)),
+        "Collider3D" | "Character3D" => transform::world_3d(&level.doc, id).map(|t| t.scale),
+        _ => None,
+    };
+    let scale = scale.unwrap_or(Vec3::ONE).abs().to_array();
+    let neat = |side: f32| (side * 1000.0).round() / 1000.0;
+    std::array::from_fn(|i| {
+        if scale[i] > 1e-6 {
+            neat(size[i] / scale[i])
+        } else {
+            size[i]
+        }
+    })
 }
 
 /// Puts `id`, which hangs off `parent`, exactly where that is.
@@ -846,22 +869,24 @@ presets! {
     3 "Shapes" "Cylinder" CYLINDER Some(Kind::Solid) => { "Model": { "mesh": "shape:cylinder" } };
     4 "Shapes" "Cone" TRIANGLE Some(Kind::Solid) => { "Model": { "mesh": "shape:cone" } };
     5 "Shapes" "Capsule" CYLINDER Some(Kind::Solid) => { "Model": { "mesh": "shape:capsule" } };
-    // As large as the pictures of shapes are: 32 pixels, times the scale.
+    // As large as the pictures of shapes are: 128 pixels, and the scale makes
+    // both smaller.
     10 "Physics" "Solid Ground" BOUNDING_BOX Some(Kind::Flat) => {
-        "Transform2D": { "scale": [12.0, 1.0] },
+        "Transform2D": { "scale": [6.0, 0.5] },
         "Sprite": { "texture": "shape:square" },
-        "Collider": { "shape": { "Rect": { "size": [384.0, 32.0] } } },
+        "Collider": { "shape": { "Rect": { "size": [128.0, 128.0] } } },
     };
     11 "Physics" "Falling Box" GAUGE Some(Kind::Flat) => {
+        "Transform2D": { "scale": [0.5, 0.5] },
         "Sprite": { "texture": "shape:square" },
         "RigidBody": {},
-        "Collider": { "shape": { "Rect": { "size": [32.0, 32.0] } } },
+        "Collider": { "shape": { "Rect": { "size": [128.0, 128.0] } } },
     };
     12 "Physics" "Character" PERSON Some(Kind::Flat) => {
-        "Transform2D": { "scale": [0.75, 1.25] },
+        "Transform2D": { "scale": [0.25, 0.375] },
         "Sprite": { "texture": "shape:square", "color": { "r": 0.4, "g": 0.75, "b": 1.0, "a": 1.0 } },
         "Character2D": {},
-        "Collider": { "shape": { "Rect": { "size": [24.0, 40.0] } } },
+        "Collider": { "shape": { "Rect": { "size": [128.0, 128.0] } } },
     };
     13 "Physics" "Trigger Area" SELECTION Some(Kind::Flat) => {
         "Collider": { "shape": { "Rect": { "size": [96.0, 96.0] } }, "sensor": true },
@@ -869,7 +894,7 @@ presets! {
     10 "Physics" "Solid Ground" BOUNDING_BOX Some(Kind::Solid) => {
         "Transform3D": { "position": [0.0, -0.25, 0.0], "scale": [12.0, 0.5, 12.0] },
         "Model": { "mesh": "shape:cube" },
-        "Collider3D": { "shape": { "Cuboid": { "size": [12.0, 0.5, 12.0] } } },
+        "Collider3D": { "shape": { "Cuboid": { "size": [1.0, 1.0, 1.0] } } },
     };
     11 "Physics" "Falling Box" GAUGE Some(Kind::Solid) => {
         "Transform3D": { "position": [0.0, 3.0, 0.0] },

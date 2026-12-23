@@ -2,6 +2,10 @@
 //! go away by themselves: [`Cooldown`], [`Repeat`], [`Recent`] and
 //! [`Lifetime`].
 //!
+//! **Maturity: tested**, no guide chapter. Game: none. Tests: `tests/timers.rs`,
+//! `tests/cookbook_time.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests in
+//! the list of checks). Graphics: not involved. Missing: a reference game that uses it.
+//!
 //! See [Time and timers](https://ponko.dev/guide/cookbook/time.html) in the guide.
 //!
 //! None of them has to be counted down. They hold the simulation time at

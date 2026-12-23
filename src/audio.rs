@@ -1899,6 +1899,9 @@ pub struct Audio {
     /// Sounds and streams loaded from files, by origin: loading one again
     /// returns the same handle.
     pub(crate) loaded: crate::asset_cache::AssetCache<Sound>,
+    /// Their file names, by which the world saves the sounds in it.
+    #[cfg(feature = "3d")]
+    pub(crate) names: crate::reflect::SoundNames,
     /// Where named assets come from, shared with the other loading services.
     pub(crate) asset_sources: crate::assets::SharedSources,
     /// Hot reload: which files sounds came from.
@@ -1976,6 +1979,54 @@ pub(crate) fn sound_error(
     crate::error::Error::decode(path, crate::assets::sniff::not_a_sound(&what, sniff, detail))
 }
 
+fn not_decoded(sniff: &crate::assets::sniff::Sniff, detail: &str) -> crate::error::Error {
+    let text = crate::assets::sniff::not_a_sound("the sound", sniff, detail);
+    crate::error::Error::new(crate::error::ErrorKind::Decode, text)
+}
+
+/// The samples in a sound file, for drawing its waveform or measuring it.
+/// Playing one needs no samples: see [`Audio::load_sound`].
+///
+/// ```no_run
+/// use ponko::audio::SoundSamples;
+///
+/// let samples = SoundSamples::decode(std::fs::read("assets/coin.wav")?)?;
+/// let peak = samples.frames.iter().flatten().fold(0.0f32, |m, s| m.max(s.abs()));
+/// println!("{:.1} s, as loud as {peak}", samples.seconds());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[cfg(feature = "audio")]
+#[derive(Debug, Clone, PartialEq)]
+pub struct SoundSamples {
+    /// Frames a second.
+    pub rate: u32,
+    /// Left and right, in -1..1. A mono file has the same in both.
+    pub frames: Vec<[f32; 2]>,
+}
+
+#[cfg(feature = "audio")]
+impl SoundSamples {
+    /// Decodes the bytes of a sound file, of any kind
+    /// [`Audio::load_sound`] reads, on any thread.
+    ///
+    /// # Errors
+    /// [`Decode`](crate::error::ErrorKind::Decode) if it can't be decoded.
+    pub fn decode(bytes: Vec<u8>) -> Result<Self, crate::error::Error> {
+        let sniff = crate::assets::sniff::Sniff::of(&bytes);
+        let sound = decode_sound(bytes).map_err(|e| not_decoded(&sniff, &e))?;
+        Ok(Self {
+            rate: sound.sample_rate,
+            frames: sound.frames.iter().map(|f| [f.left, f.right]).collect(),
+        })
+    }
+
+    /// Length in seconds.
+    #[must_use]
+    pub fn seconds(&self) -> f32 {
+        self.frames.len() as f32 / self.rate.max(1) as f32
+    }
+}
+
 /// A sound decoded on a worker thread, for [`Audio::adopt_decoded`].
 pub(crate) type DecodedSound = backend::Decoded;
 
@@ -2050,10 +2101,28 @@ impl Audio {
         self.ledger.own(crate::inventory::AssetClass::Sound, id, path);
         self.loaded
             .insert(origin.clone(), crate::asset_cache::AssetKind::Sound, sound);
+        #[cfg(feature = "3d")]
+        self.names.add(id, path, sound);
         if let crate::assets::Origin::File(file) = origin {
             self.watcher.watch(path, file, crate::hot_reload::Asset::Sound(id));
         }
         Ok(sound)
+    }
+
+    /// Loads a sound from the bytes of a sound file, of any kind
+    /// [`load_sound`](Self::load_sound) reads: one that was downloaded, or
+    /// that a tool shows. Every call makes a new sound;
+    /// [`free`](Self::free) it when it isn't needed any more.
+    ///
+    /// # Errors
+    /// [`Decode`](crate::error::ErrorKind::Decode) if it can't be decoded
+    /// (never without the `audio` feature).
+    pub fn load_sound_bytes(&mut self, bytes: Vec<u8>) -> Result<Sound, crate::error::Error> {
+        let sniff = crate::assets::sniff::Sniff::of(&bytes);
+        let (id, seconds) = self.backend.load(bytes).map_err(|e| not_decoded(&sniff, &e))?;
+        self.sounds_live.insert(id);
+        self.ledger.made(crate::inventory::AssetClass::Sound, id);
+        Ok(Sound { id, seconds })
     }
 
     /// Whether [`load_sound`](Self::load_sound) has the file at `origin`.
@@ -2082,6 +2151,8 @@ impl Audio {
         self.ledger.own(crate::inventory::AssetClass::Sound, id, path);
         self.loaded
             .insert(origin.clone(), crate::asset_cache::AssetKind::Sound, sound);
+        #[cfg(feature = "3d")]
+        self.names.add(id, path, sound);
         if let crate::assets::Origin::File(file) = origin {
             self.watcher.watch(path, file, crate::hot_reload::Asset::Sound(id));
         }
@@ -2234,6 +2305,8 @@ impl Audio {
             return;
         }
         self.loops.remove(&id);
+        #[cfg(feature = "3d")]
+        self.names.remove(id);
         self.ledger.freed(crate::inventory::AssetClass::Sound, id);
         {
             use crate::asset_cache::AssetKind::{Sound, Stream};

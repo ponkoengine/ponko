@@ -569,7 +569,6 @@ impl SettingsUi {
         let prompt = ui
             .root()
             .layout(UiLayout::centered(460.0, 110.0).padding(16.0).gap(8.0))
-            .background(Color::hex(0x2b3240))
             .id();
         let prompt_text = ui.label(prompt, "").layout(UiLayout::fixed(420.0, 78.0)).wrap().id();
         // The screen fades in and out; the prompt grows into place.
