@@ -10376,6 +10376,10 @@ enum PonkoStatus ponko_ctx_set_ui_panel_interactive(struct PonkoCtx *ctx,
                                                     uint64_t entity_bits,
                                                     bool interactive);
 
+enum PonkoStatus ponko_ctx_set_ui_panel_reach(struct PonkoCtx *ctx,
+                                              uint64_t entity_bits,
+                                              float reach);
+
 enum PonkoStatus ponko_ctx_ui_panel_pointer(struct PonkoCtx *ctx,
                                             uint64_t entity_bits,
                                             bool *out_over,

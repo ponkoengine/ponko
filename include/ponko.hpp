@@ -11531,6 +11531,9 @@ public:
     void remove_ui_panel(entity e) { detail::check(ponko_ctx_remove_ui_panel(raw_, e)); }
     /// Whether the mouse and keyboard can use `e`'s panel (default true).
     void set_ui_panel_interactive(entity e, bool on) { detail::check(ponko_ctx_set_ui_panel_interactive(raw_, e, on)); }
+    /// How far away the player can use `e`'s panel, in meters (default 4): from the entity with the camera
+    /// target, or from the camera or pointer ray when there is none.
+    void set_ui_panel_reach(entity e, float reach) { detail::check(ponko_ctx_set_ui_panel_reach(raw_, e, reach)); }
     /// Where the mouse (or the pointer ray) is on `e`'s panel this frame, in its pixels; empty when it isn't over it.
     std::optional<vec2> ui_panel_pointer(entity e) const {
         bool over = false; vec2 at{};

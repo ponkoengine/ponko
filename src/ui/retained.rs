@@ -2032,6 +2032,11 @@ impl Ui {
             self.owner = PointerOwner::Panel;
         }
     }
+    /// Engine side: whether a press that went down on this tree is still held.
+    #[cfg(feature = "3d")]
+    pub(crate) fn holds_pointer(&self) -> bool {
+        matches!(self.owner, PointerOwner::Ui | PointerOwner::Immediate)
+    }
     /// Engine side: whether the pointer is the screen's UI's, so no panel
     /// in the world gets it. A press that went down on a panel stays with
     /// the panels until it is let go.
