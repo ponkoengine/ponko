@@ -1,6 +1,6 @@
 //! The level on its own: a copy of the physics with only what stands still
 //! and what moves on a fixed way, for characters that are simulated again
-//! and again ([`net::Level`](crate::net::Level)).
+//! and again ([`net::LevelView`](crate::net::LevelView)).
 
 use rapier2d::parry::bounding_volume::BoundingVolume as _;
 use rapier2d::prelude as rp;
