@@ -239,7 +239,7 @@ fn reports_end_with_the_run() {
 }
 
 #[test]
-fn only_the_first_panic_of_a_run_gets_a_report() {
+fn a_panic_that_follows_another_gets_no_report() {
     let _turn = take_turn();
     let dir = temp_dir("first");
     let game = Game::new("t", 1, 1)
@@ -249,11 +249,57 @@ fn only_the_first_panic_of_a_run_gets_a_report() {
             // A panic the game catches still gets a report...
             let _ = catch_unwind(|| panic!("the first"));
         });
-    // ...and the ones after it in the run don't.
+    // ...and the ones that come before the game goes on don't.
     crash_with(game, "the second".into());
     let names = reports_in(&dir);
     assert_eq!(names.len(), 1);
     assert!(read(&dir, &names[0]).contains("message: the first"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_caught_panic_does_not_hide_a_later_crash() {
+    let _turn = take_turn();
+    let dir = temp_dir("caught");
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        Game::new("t", 1, 1)
+            .data_dir(&dir)
+            .crash_reports(true)
+            .sim_system(|ctx: &mut Ctx| {
+                // A mod that panics each tick gets one report...
+                let _ = catch_unwind(|| panic!("a mod"));
+                // ...and what ends the game later still gets its own.
+                assert!(ctx.time.sim_tick() < 20, "the real crash");
+            })
+            .run_headless(30);
+    }));
+    assert!(result.is_err());
+    // The last tick's caught panic is a repeat; the game never carried on
+    // after it, so it must not hide the crash either.
+    let texts: Vec<String> = reports_in(&dir).iter().map(|name| read(&dir, name)).collect();
+    assert_eq!(texts.len(), 2, "{texts:?}");
+    assert!(texts.iter().any(|t| t.contains("message: a mod")));
+    assert!(texts.iter().any(|t| t.contains("message: the real crash")));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_job_that_panics_gets_one_report() {
+    let _turn = take_turn();
+    let dir = temp_dir("job");
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        Game::new("t", 1, 1)
+            .data_dir(&dir)
+            .crash_reports(true)
+            .sim_system(|_ctx: &mut Ctx| {
+                ponko::streaming::Job::<()>::spawn(|| panic!("in the job")).wait();
+            })
+            .run_headless(1);
+    }));
+    assert!(result.is_err());
+    let names = reports_in(&dir);
+    assert_eq!(names.len(), 1);
+    assert!(read(&dir, &names[0]).contains("message: in the job"));
     let _ = std::fs::remove_dir_all(dir);
 }
 

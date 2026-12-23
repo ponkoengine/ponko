@@ -76,11 +76,10 @@ and `assets/settings.json`. Put this at the top of the empty `src/lib.rs`:
 {{#include ../../examples/tutorial_2d/game.rs:use_level}}
 ```
 
-The three lines are the whole import map of the game. `ponko::prelude`
+The two lines are the whole import map of the game. `ponko::prelude`
 holds what every game needs (`Game`, `Ctx`, `World`, the math types such as
 `Vec2`, keys and gamepads, the UI, ...); `ponko::d2` holds the 2D names: `Transform`, `Sprite`,
-`RigidBody` and `Collider`; the level types live in their topic module,
-`ponko::tilemap` (here `LevelObject`). The same lines are at the top of
+`RigidBody` and `Collider`. The same lines are at the top of
 `examples/tutorial_2d/game.rs`.
 
 ## Step 1: sprites and a level
@@ -109,7 +108,11 @@ What happens here:
 
 - **`ctx.spawn_level`** reads the Tiled map and spawns everything in it:
   each tile layer becomes a `TileMap` (drawn by the engine), each object an
-  entity with a `LevelObject` that keeps its class and properties. The
+  entity with a `LevelObject` that keeps its class and properties.
+  **`.level_class`** says once what the objects of a class become: here the
+  map's "Spawn" object gets a component of ours, so the code asks for a
+  `SpawnPoint` and not for a name. The console names the classes that have no
+  meaning yet; `Coin` and `Goal` get theirs in step 3. The
   tileset marks the grass, dirt and stone tiles with a `solid` property, so
   with physics on they also become fixed colliders, merged into a few
   rectangles. [Levels from Tiled and LDtk](tiles.md#levels-from-tiled-and-ldtk)
@@ -122,8 +125,10 @@ What happens here:
   them ([Required components](ecs.md#required-components)).
 - **`.physics(vec2(0.0, 900.0))`** turns physics on with gravity in pixels
   per second squared. In 2D, y points down.
-- **The camera** shows the world at twice the size (`zoom`). A
-  `FollowCamera` resource is a camera rig: every frame the engine eases it
+- **`.pixel_art(480, 270)`** shows 480 by 270 pixels of the world, twice
+  their size in this window, sharp and all the same size however the player
+  resizes it ([Pixel art](camera-ui.md#pixel-art)).
+- **The camera**: a `FollowCamera` resource is a camera rig: every frame the engine eases it
   toward the entity with a `CameraTarget`, here the crab, and its `bounds`
   keep it from showing past the level's edges. No camera code
   ([Camera rigs](camera-ui.md#camera-rigs)).
@@ -179,14 +184,13 @@ when the crab touches one:
 {{#include ../../examples/tutorial_2d/game.rs:pickups}}
 ```
 
-- `make_sensors` runs before the physics step
-  (`.add(Phase::BeforePhysics, ...)`) and gives every `Coin` or `Goal`
-  object that has no collider yet a sensor. A collider without a body
-  brings a fixed `RigidBody` (it requires one). Because it looks
-  for objects without one, it also covers a level that was just spawned
-  again.
-- `touch` runs after the physics step (`sim_system`) and asks which level
-  objects the crab began to touch: `ctx.touched_by::<LevelObject>(crab)`
+- `.level_class("Coin", ...)` gives every object of class `Coin` in the map
+  our `Coin` component and a sensor, each time a level spawns, and again when
+  you save the map while the game runs. A collider without a body brings a
+  fixed `RigidBody` (it requires one).
+  [What a class becomes](tiles.md#what-a-class-becomes) has the rest.
+- `touch` runs after the physics step (`sim_system`) and asks which coins the
+  crab began to touch: `ctx.touched_by::<Coin>(crab)`
   ([Collisions](physics.md#collisions)).
 - A coin is despawned and counted, and `ctx.audio.play` plays its sound,
   loaded once at startup with `ctx.audio.load_sound` ([Sound](audio.md)).

@@ -257,18 +257,20 @@ surface is) take a ground point and a time:
 # Game::new("sea", 320, 180).run_headless_with(0, |ctx| {
 let sea = Water::spawn(ctx, WaterDesc::sea(0.0, vec2(1.0, 0.0), 1.2));
 let water = ctx.world.get::<Water>(sea).unwrap();
-let t = ctx.time.elapsed() as f32;
+let t = water.drawn_time(&ctx.time);
 let under_the_boat = water.sample(vec2(12.0, -3.0), t);
 assert!(under_the_boat.height.abs() < 1.2);
 # });
 ```
 
 `Water::drawn_time(&ctx.time)` is the time the surface is drawn at this
-frame: pass it to ask about what the player sees. These waves (from the
-wave table) are drawn on the frame's clock, `ctx.time.elapsed()`, which
-is also what a custom shader reads as `frame.time.x`; waves from a
-spectrum (below) are drawn on the simulation's. Buoyancy uses the
-simulation's time. A GPU test reads the drawn surface back and compares
+frame: pass it to ask about what the player sees. Every kind of wave is
+drawn on the simulation's clock, `ctx.time.sim_time()` plus `fixed_alpha()`
+of a fixed step, which buoyancy uses too. So boats keep riding the waves on
+screen after a pause, a change of speed, a slow frame that dropped steps
+or a loaded save, and a paused game's sea stands still. (Its small detail,
+the foam and the underwater caustics move on the frame's clock.) A GPU
+test reads the drawn surface back and compares
 it with `height_at`: they agree to within 1 cm (5.8 mm worst over the
 probes on the test machine).
 
@@ -347,8 +349,8 @@ Where it is worked out:
   GPU test reads the drawn surface back and compares it with `height_at`: 9.9 mm worst
   with the GPU's FFT, 9.1 mm with the CPU's upload, on a 1.5 m sea; the
   GPU's field matches the CPU's to 6 mm (it runs in half floats).
-- **The clock.** Waves from a spectrum are drawn on the simulation's
-  clock, where floating bodies ride them: `ctx.time.sim_time()` plus
+- **The clock.** Waves from a spectrum, like all waves, are drawn on the
+  simulation's clock, where floating bodies ride them: `ctx.time.sim_time()` plus
   `fixed_alpha()` of a fixed step (`Water::drawn_time`; the GPU's pass
   gets it in full precision, taken within `SPECTRUM_PERIOD`). Until the
   game first pauses or changes speed this is the frame's clock to a
@@ -363,11 +365,10 @@ Where it is worked out:
   GPU's FFT and 0.5 mm uploaded on WebGL2, and 0.6 to 1.7 m off the
   frame clock's waves; `a_paused_or_sped_up_sea_is_drawn_on_the_simulations_clock`).
   `frame.time.x` in a shader is still the frame's clock: a game shader
-  that drew something in step with a spectrum's waves from it should take
-  the drawn time in a material value instead. Waves from the wave table
-  stay on the frame's clock: their shader works them out from
-  `frame.time`, which motion vectors for temporal antialiasing read as of
-  the last frame too, and there is no upload to share.
+  that draws something in step with the waves should take the drawn time
+  in a material value instead. Waves from the wave table are worked out in
+  their shader, which gets the drawn time the same way: a write of a few
+  bytes a frame, none while the game is paused.
 - **Sharing the fixed steps' moments.** Floating bodies ask for the
   waves at each fixed step's time, and the drawn time falls between two
   steps, so with a variable frame rate the two never meet. The WebGL2

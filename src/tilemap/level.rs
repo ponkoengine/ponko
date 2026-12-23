@@ -338,6 +338,21 @@ pub struct LevelOptions {
 }
 
 impl LevelOptions {
+    /// The prefab for objects of this class or name.
+    fn prefab_of(&self, obj: &LevelObject) -> Option<&String> {
+        self.prefabs
+            .iter()
+            .find(|(class, _)| *class == obj.class || (!obj.name.is_empty() && *class == obj.name))
+            .map(|(_, path)| path)
+    }
+
+    /// `true` if these options or the object itself say what it becomes.
+    fn gives_meaning(&self, obj: &LevelObject) -> bool {
+        obj.properties.str("prefab").is_some()
+            || self.prefab_of(obj).is_some()
+            || self.reflected_entities.iter().any(|(class, _)| *class == obj.class)
+    }
+
     /// Objects of class (or name) `class` are spawned as the prefab at
     /// `path` ([`Ctx::spawn_prefab`]), at the object's place, with their
     /// [`LevelObject`] added. An object's string property `prefab` names a
@@ -1030,6 +1045,7 @@ impl Ctx {
             Ok(s)
         };
         let parallax_origin = at + level.parallax_origin;
+        let mut unknown = std::collections::BTreeMap::new();
         for (index, layer) in level.layers.iter().enumerate() {
             let z = level.layer_z(index, options);
             let info = LevelLayer {
@@ -1096,6 +1112,13 @@ impl Ctx {
                 }
                 LayerKind::Objects(objects) => {
                     for obj in objects {
+                        if cfg!(debug_assertions)
+                            && !obj.class.is_empty()
+                            && !self.level_classes.knows(&obj.class)
+                            && !options.gives_meaning(obj)
+                        {
+                            *unknown.entry(obj.class.as_str()).or_default() += 1;
+                        }
                         if let Some(e) = self.spawn_level_object(level, obj, origin, z, color, options, &mut sheet)? {
                             spawned.push(e);
                             if level.ldtk.is_some() {
@@ -1117,12 +1140,14 @@ impl Ctx {
                                         })?;
                                 }
                             }
+                            self.apply_level_class(e, level, obj)?;
                         }
                     }
                 }
                 _ => {}
             }
         }
+        self.level_classes.report_unknown(&unknown);
         #[cfg(feature = "physics")]
         if !options.no_colliders {
             self.spawn_level_colliders(level, at, options, spawned);
@@ -1142,13 +1167,8 @@ impl Ctx {
         sheet: &mut impl FnMut(&mut Ctx, u16) -> Result<SpriteSheet, Error>,
     ) -> Result<Option<Entity>, Error> {
         let position = origin + obj.position;
-        let prefab = obj.properties.str("prefab").map(str::to_string).or_else(|| {
-            options
-                .prefabs
-                .iter()
-                .find(|(class, _)| *class == obj.class || (!obj.name.is_empty() && *class == obj.name))
-                .map(|(_, path)| path.clone())
-        });
+        let own = obj.properties.str("prefab").map(str::to_string);
+        let prefab = own.or_else(|| options.prefab_of(obj).cloned());
         if let Some(path) = prefab {
             // A world save holds it (it isn't `NotSaved`).
             if options.no_saved_objects {

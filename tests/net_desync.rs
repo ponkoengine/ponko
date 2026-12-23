@@ -68,7 +68,7 @@ impl JoinState for FieldState {
             out.extend_from_slice(&v.to_le_bytes());
         }
     }
-    fn restore(&mut self, world: &mut World, bytes: &[u8]) -> Result<(), String> {
+    fn restore(&mut self, world: &mut World, bytes: &[u8]) -> Result<(), Error> {
         let cells = bytes
             .as_chunks::<4>()
             .0

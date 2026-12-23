@@ -989,7 +989,7 @@ impl crate::ctx::Ctx {
             section.restore(&mut self.world, bytes).map_err(|e| {
                 Error::new(
                     ErrorKind::Decode,
-                    format!("{which}: save section {name:?} didn't load: {e}"),
+                    format!("{which}: save section {name:?} didn't load: {}", e.message()),
                 )
             })?;
         }

@@ -1,7 +1,7 @@
 <!-- area: UI, text and input -->
 ### Breaking changes
 - `d3::TextAlign` (`Left`, `Center`, `Right`) is removed: 3D text takes `text::TextAlign` (`Start`, `Center`, `End`), the enum UI labels take.
-  Start and end follow each line's writing direction. A right-to-left line (Arabic, Hebrew) set to `Start` lines up along the block's right edge, as in the UI. Left-to-right text looks as before. `d3::Text::align` still defaults to `Center`. In C, `PonkoTextAlign3D` keeps its values and ABI 2 names: `PONKO_TEXT_ALIGN3D_LEFT` is now the start of the line and `_RIGHT` the end. ABI 3 renames them `START` and `END` (STABILITY.md, "Planned for ABI 3").
+  Start and end follow each line's writing direction. A right-to-left line (Arabic, Hebrew) set to `Start` lines up along the block's right edge, as in the UI. Left-to-right text looks as before. `d3::Text::align` still defaults to `Center`. In C, `PonkoTextAlign3D` keeps its values, renamed to `PONKO_TEXT_ALIGN3D_START` and `_END`.
   Instead: `text::TextAlign::Start` for `Left` and `End` for `Right`.
   Before:
   ```rust

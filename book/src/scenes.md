@@ -193,6 +193,7 @@ by a fixed rule (the full table is on `Ctx::load_scene` in the API docs):
 | Positional sounds | A sound playing from a replaced entity stops; music and other sounds play on. |
 | Camera, screen UI, lighting, input, time, random seed | Kept. Temporal effects (TAA) forget their history, and the inspector its selection. |
 | Lockstep networking | Not synchronized: in a session, load in setup or a simulation system; other loads are refused (see below). |
+| [Replication](replication.md#loading-a-level) | A client's copies of the server's things are put back at once, as new entities; on the server the new world decides what replicates. The load itself isn't sent. |
 
 A failed load (a missing file, a component that isn't reflected, an image
 that can't be loaded) changes none of this; only images and meshes that

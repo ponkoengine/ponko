@@ -10,10 +10,8 @@ use std::ffi::c_char;
 
 /// How lines line up inside a world text block (Rust `text::TextAlign`).
 /// Since 0.3.0 the values follow each line's writing direction, as the UI's
-/// `PonkoUiTextAlign` does: `LEFT` is the start of the line and `RIGHT` its
-/// end, which are the left and right in left-to-right text and the other way
-/// round in right-to-left text. The values keep their ABI 2 names; ABI 3
-/// renames them `START` and `END` (STABILITY.md, "Planned for ABI 3").
+/// `PonkoUiTextAlign` does: the start and end of a line are the left and
+/// right in left-to-right text and the other way round in right-to-left text.
 /// ```
 /// assert_eq!(ponko_ffi::PonkoTextAlign3D::PONKO_TEXT_ALIGN3D_CENTER as u32, 1);
 /// ```
@@ -22,11 +20,11 @@ use std::ffi::c_char;
 #[allow(non_camel_case_types)]
 pub enum PonkoTextAlign3D {
     /// The start of each line (the left in left-to-right text).
-    PONKO_TEXT_ALIGN3D_LEFT = 0,
+    PONKO_TEXT_ALIGN3D_START = 0,
     /// Each line centered (default).
     PONKO_TEXT_ALIGN3D_CENTER = 1,
     /// The end of each line (the right in left-to-right text).
-    PONKO_TEXT_ALIGN3D_RIGHT = 2,
+    PONKO_TEXT_ALIGN3D_END = 2,
 }
 
 /// World text settings. Start with `ponko_text3d_default`. Size is meters

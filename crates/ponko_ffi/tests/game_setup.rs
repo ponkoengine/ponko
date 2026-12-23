@@ -219,3 +219,21 @@ fn steam_lobby_calls_on_a_plain_message_endpoint_are_refused() {
         ponko_net_messages_free(endpoints[1]);
     }
 }
+
+#[test]
+fn the_simulation_time_of_a_frame_takes_zero_and_infinity_but_no_negative_number() {
+    unsafe {
+        let game = ponko_game_new(c"sim time".as_ptr(), 1, 1);
+        for seconds in [0.0, 0.05, f64::INFINITY] {
+            assert_eq!(ponko_game_max_sim_time_per_frame(game, seconds), PONKO_OK);
+        }
+        assert_eq!(ponko_game_max_sim_time_per_frame(null_mut(), 0.05), BAD);
+        ponko_game_free(game);
+
+        for seconds in [-1.0, f64::NAN] {
+            let game = ponko_game_new(c"sim time".as_ptr(), 1, 1);
+            assert_eq!(ponko_game_max_sim_time_per_frame(game, seconds), BAD);
+            ponko_game_free(game);
+        }
+    }
+}

@@ -52,6 +52,21 @@ A call that reads or replaces the whole world is on `ctx`. `ctx.storage` keeps t
 | `ctx.audio.try_load(path)` | `ctx.audio.try_load_sound(path)` |
 | `ctx.gfx.try_load_environment(path)` | the same, or `ctx.gfx.load_environment(path)` where a missing file is a bug |
 
+### Errors
+
+Every call returns `ponko::Error`, so `?` works in `try_setup` for the engine's errors, `std::io::Error`, `serde_json::Error`, `String` and `&str`.
+
+| 0.2 | 0.3 |
+|---|---|
+| `std::io::Result<Net>`, `std::io::Result<()>` from `Net`, `NetMessages`, `LobbyClient`, `SteamClient`, `SteamLobby` | `Result<Net, Error>`, `Result<(), Error>` |
+| `io::ErrorKind::InvalidInput` from a networking call | `ErrorKind::Invalid` |
+| `io::ErrorKind::WouldBlock` (a full queue) | `ErrorKind::Limit` |
+| `io::ErrorKind::NotConnected`, `AddrInUse` and the other connection errors | `ErrorKind::Network` |
+| `fn read(&self, name: &str) -> std::io::Result<Vec<u8>>` of an `AssetSource` | `-> Result<Vec<u8>, Error>`; a missing file is `Error::new(ErrorKind::NotFound, ..)` |
+| `Result<_, String>` in `JoinState::restore`, `SaveSection::restore` and the closures of `Migration` | `Result<_, Error>`; `Err(format!(..))` becomes `Err(format!(..).into())` |
+| `NodeProperties::read(..).unwrap_err()`, `"..".parse::<GpuTier>().unwrap_err()` (a `String`) | an `Error`: its text is `.message()` |
+| `PerfReport::save`, `Graphics::save_pipeline_cache` (`io::Result`) | `Result<_, Error>` |
+
 ### Shortcuts on `ctx`
 
 | 0.2 (deprecated) | 0.3 |

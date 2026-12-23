@@ -462,6 +462,9 @@ pub struct Game {
     control: bool,
     /// Reload asset and data files when they change (`PONKO_HOT_RELOAD` overrides).
     hot_reload: bool,
+    pixel_art: Option<crate::d2::PixelPerfect>,
+    default_filter: crate::texture::TextureFilter,
+    level_classes: crate::tilemap::classes::LevelClasses,
     /// From `image_limits`: `None` leaves the process's limits as they are.
     image_limits: Option<crate::assets::ImageLimits>,
     inspector: bool,
@@ -1055,6 +1058,9 @@ impl Game {
             replication: None,
             control: control::env_control(),
             hot_reload: cfg!(debug_assertions),
+            pixel_art: None,
+            default_filter: Default::default(),
+            level_classes: Default::default(),
             image_limits: None,
             inspector: cfg!(debug_assertions),
             debug_draw: None,
@@ -2653,6 +2659,98 @@ impl Game {
         self
     }
 
+    /// Pixel art in one line, for a game drawn for `width` x `height` art
+    /// pixels: the world is that big on screen whatever the window.
+    ///
+    /// - Textures are sharp: files, sprite sheets, tilesets, video and the
+    ///   ones made in code ([`default_texture_filter`](Self::default_texture_filter)).
+    /// - The main 2D camera shows every art pixel as a whole number of the
+    ///   display's pixels, the most that fit, so all are the same size, on
+    ///   scaled displays and in browsers too. A world unit is an art pixel.
+    /// - It is drawn from whole art pixels, so nothing shimmers while it
+    ///   follows the player ([`d2::FollowCamera`](crate::d2::FollowCamera)
+    ///   included). `ctx.camera.position` keeps where the game put it.
+    ///
+    /// A window that isn't an exact multiple shows a little more of the
+    /// world around the edges. The engine keeps `ctx.camera.zoom` right when
+    /// the window changes; multiply it by a whole number to look closer.
+    ///
+    /// UI and text are drawn at the display's own density and stay smooth.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("Crab Quest", 1280, 720)
+    ///     .pixel_art(320, 180)
+    ///     .run_headless_with(0, |ctx| {
+    ///         assert_eq!(ctx.camera.zoom, 4.0);
+    ///         assert_eq!(ctx.camera.visible_rect().size(), vec2(320.0, 180.0));
+    ///     });
+    /// ```
+    pub fn pixel_art(mut self, width: u32, height: u32) -> Self {
+        self.pixel_art = Some(crate::d2::PixelPerfect::new(width as f32, height as f32));
+        self.default_filter = crate::texture::TextureFilter::Nearest;
+        self
+    }
+
+    /// How textures are sampled in 2D unless
+    /// [`set_texture_filter`](crate::gfx::Graphics::set_texture_filter)
+    /// says otherwise: smooth by default.
+    /// [`pixel_art`](Self::pixel_art) sets it and the camera; this is the
+    /// filter alone. 3D materials have their own sampling.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let game = Game::new("Retro", 640, 480).default_texture_filter(TextureFilter::Nearest);
+    /// # let _ = game;
+    /// ```
+    pub fn default_texture_filter(mut self, filter: crate::texture::TextureFilter) -> Self {
+        self.default_filter = filter;
+        self
+    }
+
+    /// Says what the objects of a class in Tiled and LDtk levels become: `make`
+    /// runs on the entity of each of them, whichever level it is in, when the
+    /// level spawns and again when its file changes and it reloads.
+    ///
+    /// The entity already has its transform and its
+    /// [`LevelObject`](crate::tilemap::LevelObject); an object that spawns a prefab
+    /// has the prefab's components too, and `make` can replace them.
+    /// `object` reads the properties set in the level editor. One that is
+    /// missing or has another type is an error of
+    /// [`spawn_level`](crate::ctx::Ctx::spawn_level) that names the level,
+    /// the object and the property.
+    ///
+    /// Registering a class again adds to it, so plugins and the game can
+    /// both have a say. In debug builds, a class in a level that nothing
+    /// was registered for is printed once, with the name it is close to.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// #[derive(Component)]
+    /// struct Coin;
+    /// #[derive(Component)]
+    /// struct Door {
+    ///     to: String,
+    /// }
+    ///
+    /// let game = Game::new("Crab Quest", 1280, 720)
+    ///     .level_class("Coin", |e, _| {
+    ///         e.insert(Coin);
+    ///     })
+    ///     .level_class("Door", |e, object| {
+    ///         e.insert(Door { to: object.text("to") });
+    ///     });
+    /// # let _ = game;
+    /// ```
+    pub fn level_class(
+        mut self,
+        class: impl Into<String>,
+        make: impl Fn(&mut crate::tilemap::LevelEntity, &crate::tilemap::ClassObject) + Send + Sync + 'static,
+    ) -> Self {
+        self.level_classes.add(class.into(), make);
+        self
+    }
+
     /// Sets the absolute caps on what an asset pack may unpack to: the size
     /// of one file, the sum of the sizes a pack declares, and its number of
     /// files (defaults 1 GiB, 16 GiB and 1,000,000; see [`PackLimits`](crate::assets::PackLimits)).
@@ -2766,10 +2864,15 @@ impl Game {
         ctx.seed = self.seed;
         ctx.gfx.hdr_output = self.hdr_output;
         ctx.gfx.vsync = self.vsync;
+        ctx.gfx.default_filter = self.default_filter;
+        if let Some(pixels) = self.pixel_art {
+            ctx.camera.set_pixel_art(pixels);
+        }
         if headless {
             ctx.set_headless(true);
         }
         ctx.assets.watcher.set_on(crate::hot_reload::enabled(self.hot_reload));
+        ctx.level_classes = self.level_classes.clone();
         if let Some(limits) = self.image_limits {
             ctx.assets.set_image_limits(limits);
         }
@@ -3223,9 +3326,12 @@ impl Game {
 
     /// One simulation tick: every sim system once, then the tick counter.
     fn run_sim_tick(&mut self, ctx: &mut Ctx) {
+        crate::crash::carried_on(ctx);
         self.ensure_schedule();
         #[cfg(feature = "physics")]
-        crate::physics::undraw(&mut ctx.world);
+        crate::physics::Drawn2D::undraw(&mut ctx.world);
+        #[cfg(feature = "physics3d")]
+        crate::physics3d_impl::Drawn3D::undraw(&mut ctx.world);
         let tick = ctx.time.sim_tick();
         self.install_input_scenario(ctx);
         ctx.scenario_begin_tick();

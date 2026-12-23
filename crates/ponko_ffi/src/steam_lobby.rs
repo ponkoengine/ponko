@@ -10,6 +10,10 @@ pub struct PonkoSteamLobby {
     lobby: ponko::net::SteamLobby,
 }
 #[cfg(feature = "steam")]
+fn failed(e: ponko::prelude::Error) -> crate::Failure {
+    crate::invalid_owned(ponko::prelude::Error::new(e.kind(), format!("steam: {}", e.message())))
+}
+#[cfg(feature = "steam")]
 fn live<'a>(p: *mut PonkoSteamLobby) -> Result<&'a mut ponko::net::SteamLobby, crate::Failure> {
     // SAFETY: callers supply null or a live lobby handle.
     unsafe { p.as_mut() }
@@ -56,7 +60,8 @@ pub unsafe extern "C" fn ponko_steam_lobby_create(
                     _ => ponko::net::SteamLobbyVisibility::Private,
                 },
                 max_members,
-            )?;
+            )
+            .map_err(failed)?;
             // SAFETY: forwarded caller contract.
             unsafe { out(output, Box::into_raw(Box::new(PonkoSteamLobby { lobby }))) }
         }
@@ -98,7 +103,8 @@ pub unsafe extern "C" fn ponko_steam_lobby_join(
         #[cfg(feature = "steam")]
         {
             let client = crate::steam::client::get(app_id)?;
-            let lobby = ponko::net::SteamLobby::join(&client, ponko::net::SteamLobbyId::from_raw(id))?;
+            let lobby =
+                ponko::net::SteamLobby::join(&client, ponko::net::SteamLobbyId::from_raw(id)).map_err(failed)?;
             // SAFETY: forwarded caller contract.
             unsafe { out(output, Box::into_raw(Box::new(PonkoSteamLobby { lobby }))) }
         }
@@ -139,7 +145,7 @@ pub unsafe extern "C" fn ponko_steam_lobby_poll(lobby: *mut PonkoSteamLobby) -> 
         #[cfg(feature = "steam")]
         // SAFETY: forwarded caller contract.
         {
-            live(lobby)?.poll()?;
+            live(lobby)?.poll().map_err(failed)?;
             Ok(())
         }
         #[cfg(not(feature = "steam"))]
@@ -165,7 +171,7 @@ pub unsafe extern "C" fn ponko_steam_lobby_leave(lobby: *mut PonkoSteamLobby) ->
         #[cfg(feature = "steam")]
         // SAFETY: forwarded caller contract.
         {
-            live(lobby)?.leave()?;
+            live(lobby)?.leave().map_err(failed)?;
             Ok(())
         }
         #[cfg(not(feature = "steam"))]
@@ -216,7 +222,7 @@ pub unsafe extern "C" fn ponko_steam_lobby_invite(lobby: *mut PonkoSteamLobby) -
         #[cfg(feature = "steam")]
         // SAFETY: forwarded caller contract.
         {
-            live(lobby)?.invite()?;
+            live(lobby)?.invite().map_err(failed)?;
             Ok(())
         }
         #[cfg(not(feature = "steam"))]
@@ -246,7 +252,7 @@ pub unsafe extern "C" fn ponko_steam_lobby_set_metadata(
         #[cfg(feature = "steam")]
         // SAFETY: forwarded caller contract.
         unsafe {
-            live(lobby)?.set_metadata(text(key)?, text(value)?)?;
+            live(lobby)?.set_metadata(text(key)?, text(value)?).map_err(failed)?;
             Ok(())
         }
         #[cfg(not(feature = "steam"))]
@@ -408,7 +414,7 @@ pub unsafe extern "C" fn ponko_net_messages_steam_lobby_invite(endpoint: *mut cr
         #[cfg(feature = "steam")]
         // SAFETY: forwarded caller contract.
         {
-            endpoint_lobby(endpoint)?.invite()?;
+            endpoint_lobby(endpoint)?.invite().map_err(failed)?;
             Ok(())
         }
         #[cfg(not(feature = "steam"))]
@@ -436,7 +442,9 @@ pub unsafe extern "C" fn ponko_net_messages_steam_lobby_set_metadata(
         #[cfg(feature = "steam")]
         // SAFETY: forwarded caller contract.
         unsafe {
-            endpoint_lobby(endpoint)?.set_metadata(text(key)?, text(value)?)?;
+            endpoint_lobby(endpoint)?
+                .set_metadata(text(key)?, text(value)?)
+                .map_err(failed)?;
             Ok(())
         }
         #[cfg(not(feature = "steam"))]

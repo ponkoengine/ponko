@@ -33,37 +33,9 @@ ponko_ctx_spawn_later    # ctx::spawn_later calls ponko_ctx_spawn_later_entity, 
 
 # 2D filtered queries: the filter2d also carries collision groups, which the
 # older calls can't take.
-ponko_ctx_cast_ray_filtered  # ctx::cast_ray_filtered calls ponko_ctx_cast_ray2d, which also takes the filter's groups
-ponko_ctx_overlap_ball       # ctx::overlap_ball (2D) calls ponko_ctx_overlap_circle2d, which also takes the filter's groups
-# Queries with a versioned filter (PonkoQueryFilterEx): the C++ query methods take
-# filter2d / filter3d, which already carry the groups; query_filter_ex_of converts one
-# for these calls when a filter field arrives that the ABI 2 calls can't take.
-ponko_ctx_cast_ray2d_ex         # ctx's query of the same name with a filter2d/filter3d (groups included)
-ponko_ctx_cast_ray2d_all_ex     # ctx's query of the same name with a filter2d/filter3d (groups included)
-ponko_ctx_cast_circle2d_ex      # ctx's query of the same name with a filter2d/filter3d (groups included)
-ponko_ctx_cast_box2d_ex         # ctx's query of the same name with a filter2d/filter3d (groups included)
-ponko_ctx_cast_capsule2d_ex     # ctx's query of the same name with a filter2d/filter3d (groups included)
-ponko_ctx_overlap_point2d_ex    # ctx's query of the same name with a filter2d/filter3d (groups included)
-ponko_ctx_overlap_circle2d_ex   # ctx's query of the same name with a filter2d/filter3d (groups included)
-ponko_ctx_overlap_box2d_ex      # ctx's query of the same name with a filter2d/filter3d (groups included)
-ponko_ctx_overlap_capsule2d_ex  # ctx's query of the same name with a filter2d/filter3d (groups included)
-ponko_ctx_closest_point2d_ex    # ctx's query of the same name with a filter2d/filter3d (groups included)
-ponko_ctx_penetrations2d_ex     # ctx's query of the same name with a filter2d/filter3d (groups included)
-ponko_ctx_cast_ray3d_ex         # ctx's query of the same name with a filter2d/filter3d (groups included)
-ponko_ctx_cast_ray3d_all_ex     # ctx's query of the same name with a filter2d/filter3d (groups included)
-ponko_ctx_cast_sphere3d_ex      # ctx's query of the same name with a filter2d/filter3d (groups included)
-ponko_ctx_cast_capsule3d_ex     # ctx's query of the same name with a filter2d/filter3d (groups included)
-ponko_ctx_cast_box3d_ex         # ctx's query of the same name with a filter2d/filter3d (groups included)
-ponko_ctx_overlap_point3d_ex    # ctx's query of the same name with a filter2d/filter3d (groups included)
-ponko_ctx_overlap_sphere3d_ex   # ctx's query of the same name with a filter2d/filter3d (groups included)
-ponko_ctx_overlap_box3d_ex      # ctx's query of the same name with a filter2d/filter3d (groups included)
-ponko_ctx_overlap_capsule3d_ex  # ctx's query of the same name with a filter2d/filter3d (groups included)
-ponko_ctx_closest_point3d_ex    # ctx's query of the same name with a filter2d/filter3d (groups included)
-ponko_ctx_penetrations3d_ex     # ctx's query of the same name with a filter2d/filter3d (groups included)
-ponko_ctx_set_particle_emitter3d  # ctx::set_particle_emitter3d calls ponko_ctx_set_particle_emitter3d_ex, which also takes the softness
-ponko_ctx_set_touch_controls  # ctx::set_touch_controls calls ponko_ctx_set_touch_controls_ex, which also takes the styles and places
+ponko_ctx_cast_ray_filtered  # ctx::cast_ray_filtered calls ponko_ctx_cast_ray2d_ex, which also takes the filter's groups
+ponko_ctx_overlap_ball       # ctx::overlap_ball (2D) calls ponko_ctx_overlap_circle2d_ex, which also takes the filter's groups
 
-ponko_ctx_ui_push_screen # ui::push_screen uses ponko_ctx_ui_push_screen_with_mode; this bool form stays in ABI 2, deprecated, and goes in ABI 3
-ponko_get_collider_ex # the old name of ponko_collider_ex (ABI 3 removes it); world_view::get_collider_ex calls ponko_collider_ex
-ponko_gltf_scene_load # the old name of ponko_ctx_load_gltf_scene (ABI 3 removes it); ponko::gltf_scene_json calls ponko_ctx_load_gltf_scene
-ponko_ctx_ui_next_event # ui::tree::next_event calls ponko_ctx_ui_next_event_ex, which also gives the widget set's events
+# The longer form of the same call.
+ponko_ctx_navmesh_find_path  # ctx::navmesh_find_path calls ponko_ctx_navmesh_find_path_ex, which also says why there is no path
+ponko_nav_view_find_path     # nav_view::find_path calls ponko_nav_view_find_path_ex, which also says why there is no path

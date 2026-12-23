@@ -14,7 +14,7 @@
 //! ```
 //! use ponko::net::lobby::{LobbyClient, LobbyEvent};
 //!
-//! # fn run() -> std::io::Result<()> {
+//! # fn run() -> Result<(), ponko::prelude::Error> {
 //! let mut lobby = LobbyClient::join("127.0.0.1:7700")?;
 //! lobby.create_room(4)?;
 //! // Every frame:
@@ -41,13 +41,13 @@ pub mod protocol;
 pub(in crate::net) mod relay;
 
 use std::collections::VecDeque;
-use std::io;
 use std::net::ToSocketAddrs;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
 use super::{Lane, MessageEvent, NetMessages, PeerId};
+use crate::error::{Error, ErrorKind};
 use protocol::{Frame, Reply, Request, ServerLimits};
 
 /// A member of the lobby: one client connection, numbered by the server
@@ -444,7 +444,7 @@ impl LobbyClient {
     /// ```
     /// let lobby = ponko::net::lobby::LobbyClient::join("127.0.0.1:7700").unwrap();
     /// ```
-    pub fn join(addr: impl ToSocketAddrs) -> io::Result<Self> {
+    pub fn join(addr: impl ToSocketAddrs) -> Result<Self, Error> {
         NetMessages::join(addr).map(Self::new)
     }
 
@@ -459,7 +459,7 @@ impl LobbyClient {
     /// let lobby = ponko::net::lobby::LobbyClient::join_web("ws://127.0.0.1:7701");
     /// assert!(lobby.is_ok());
     /// ```
-    pub fn join_web(url: &str) -> io::Result<Self> {
+    pub fn join_web(url: &str) -> Result<Self, Error> {
         NetMessages::join_web(url).map(Self::new)
     }
 
@@ -498,7 +498,7 @@ impl LobbyClient {
     /// let mut lobby = ponko::net::lobby::LobbyClient::join("127.0.0.1:7700").unwrap();
     /// lobby.poll().unwrap();
     /// ```
-    pub fn poll(&mut self) -> io::Result<()> {
+    pub fn poll(&mut self) -> Result<(), Error> {
         // An error of one poll doesn't keep what did arrive from being read.
         let result = self.net.poll();
         self.read();
@@ -517,7 +517,7 @@ impl LobbyClient {
     /// let mut lobby = ponko::net::lobby::LobbyClient::join("127.0.0.1:7700").unwrap();
     /// lobby.poll_elapsed(std::time::Duration::from_millis(16)).unwrap();
     /// ```
-    pub fn poll_elapsed(&mut self, elapsed: Duration) -> io::Result<()> {
+    pub fn poll_elapsed(&mut self, elapsed: Duration) -> Result<(), Error> {
         let result = self.net.poll_elapsed(elapsed);
         self.read();
         self.send_signals();
@@ -559,7 +559,7 @@ impl LobbyClient {
             match self.relay(Some(MemberId(member)), Lane::Reliable, &bytes) {
                 Ok(()) => {}
                 // Not in a room yet, or the lane is full: try again next poll.
-                Err(e) if matches!(e.kind(), io::ErrorKind::NotConnected | io::ErrorKind::WouldBlock) => {
+                Err(e) if matches!(e.kind(), ErrorKind::Network | ErrorKind::Limit) => {
                     if !self.closed {
                         signaling.unsend(to, bytes);
                     }
@@ -704,7 +704,7 @@ impl LobbyClient {
     /// let mut lobby = ponko::net::lobby::LobbyClient::join("127.0.0.1:7700").unwrap();
     /// lobby.create_room(4).unwrap();
     /// ```
-    pub fn create_room(&mut self, size: u16) -> io::Result<()> {
+    pub fn create_room(&mut self, size: u16) -> Result<(), Error> {
         self.request(&Request::Create {
             size,
             meta: String::new(),
@@ -715,7 +715,7 @@ impl LobbyClient {
     ///
     /// # Errors
     ///
-    /// `NotConnected` once the connection is gone, `WouldBlock` with too
+    /// `Network` once the connection is gone, `Limit` with too
     /// many requests waiting for the server's first answer, and the
     /// errors of [`NetMessages::send`]. What the server refuses arrives
     /// as [`LobbyEvent::Refused`].
@@ -724,7 +724,7 @@ impl LobbyClient {
     /// let mut lobby = ponko::net::lobby::LobbyClient::join("127.0.0.1:7700").unwrap();
     /// lobby.join_room("KQ7X2M").unwrap();
     /// ```
-    pub fn join_room(&mut self, code: &str) -> io::Result<()> {
+    pub fn join_room(&mut self, code: &str) -> Result<(), Error> {
         self.request(&Request::Join { code: code.into() })
     }
 
@@ -740,7 +740,7 @@ impl LobbyClient {
     /// let mut lobby = ponko::net::lobby::LobbyClient::join("127.0.0.1:7700").unwrap();
     /// lobby.leave_room().unwrap();
     /// ```
-    pub fn leave_room(&mut self) -> io::Result<()> {
+    pub fn leave_room(&mut self) -> Result<(), Error> {
         self.request(&Request::Leave)
     }
 
@@ -756,7 +756,7 @@ impl LobbyClient {
     /// let mut lobby = ponko::net::lobby::LobbyClient::join("127.0.0.1:7700").unwrap();
     /// lobby.queue("duel", 2, 0).unwrap();
     /// ```
-    pub fn queue(&mut self, mode: &str, size: u16, rating: i32) -> io::Result<()> {
+    pub fn queue(&mut self, mode: &str, size: u16, rating: i32) -> Result<(), Error> {
         self.request(&Request::Queue {
             mode: mode.into(),
             size,
@@ -774,7 +774,7 @@ impl LobbyClient {
     /// let mut lobby = ponko::net::lobby::LobbyClient::join("127.0.0.1:7700").unwrap();
     /// lobby.cancel_queue().unwrap();
     /// ```
-    pub fn cancel_queue(&mut self) -> io::Result<()> {
+    pub fn cancel_queue(&mut self) -> Result<(), Error> {
         self.request(&Request::CancelQueue)
     }
 
@@ -789,24 +789,21 @@ impl LobbyClient {
     /// let mut lobby = ponko::net::lobby::LobbyClient::join("127.0.0.1:7700").unwrap();
     /// lobby.set_meta("udp=203.0.113.5:7777").unwrap();
     /// ```
-    pub fn set_meta(&mut self, meta: &str) -> io::Result<()> {
+    pub fn set_meta(&mut self, meta: &str) -> Result<(), Error> {
         self.request(&Request::SetMeta { meta: meta.into() })
     }
 
-    fn request(&mut self, request: &Request) -> io::Result<()> {
+    fn request(&mut self, request: &Request) -> Result<(), Error> {
         if self.closed {
-            return Err(io::Error::new(
-                io::ErrorKind::NotConnected,
-                "the lobby connection is gone",
-            ));
+            return Err(Error::new(ErrorKind::Network, "the lobby connection is gone"));
         }
         let bytes = protocol::encode_control(request);
         if self.connected {
             return self.net.send(PeerId::HOST, Lane::Reliable, &bytes);
         }
         if self.pending.len() >= MAX_PENDING {
-            return Err(io::Error::new(
-                io::ErrorKind::WouldBlock,
+            return Err(Error::new(
+                ErrorKind::Limit,
                 "too many requests before the server answered",
             ));
         }
@@ -822,9 +819,9 @@ impl LobbyClient {
     ///
     /// # Errors
     ///
-    /// `NotConnected` before the client is in a room, `InvalidInput` for
+    /// `Network` before the client is in a room, `Invalid` for
     /// more than the server's [`max_relay_bytes`](ServerLimits::max_relay_bytes),
-    /// and the errors of [`NetMessages::send`] (`WouldBlock` when the
+    /// and the errors of [`NetMessages::send`] (`Limit` when the
     /// lane's send budget is full).
     ///
     /// ```
@@ -833,13 +830,13 @@ impl LobbyClient {
     /// // Not in a room yet:
     /// assert!(lobby.relay(None, Lane::Unreliable, b"position").is_err());
     /// ```
-    pub fn relay(&mut self, to: Option<MemberId>, lane: Lane, bytes: &[u8]) -> io::Result<()> {
+    pub fn relay(&mut self, to: Option<MemberId>, lane: Lane, bytes: &[u8]) -> Result<(), Error> {
         if self.room.is_none() || !self.connected {
-            return Err(io::Error::new(io::ErrorKind::NotConnected, "not in a lobby room"));
+            return Err(Error::new(ErrorKind::Network, "not in a lobby room"));
         }
         if bytes.len() > self.limits.max_relay_bytes as usize {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
+            return Err(Error::new(
+                ErrorKind::Invalid,
                 format!(
                     "relay payload of {} bytes is over the server's {}",
                     bytes.len(),
@@ -907,15 +904,15 @@ impl LobbyClient {
     ///
     /// # Errors
     ///
-    /// `NotConnected` if it was never made or is gone.
+    /// `Network` if it was never made or is gone.
     ///
     /// ```
     /// let mut lobby = ponko::net::lobby::LobbyClient::join("127.0.0.1:7700").unwrap();
     /// assert!(lobby.disconnect().is_err()); // never connected
     /// ```
-    pub fn disconnect(&mut self) -> io::Result<()> {
+    pub fn disconnect(&mut self) -> Result<(), Error> {
         if !self.connected {
-            return Err(io::Error::new(io::ErrorKind::NotConnected, "not connected"));
+            return Err(Error::new(ErrorKind::Network, "not connected"));
         }
         self.net.disconnect(PeerId::HOST)?;
         self.read();

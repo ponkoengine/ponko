@@ -33,7 +33,7 @@ impl SaveSection for Blob {
         let copy = self.0.lock().unwrap().clone();
         Box::new(move |out| out.extend_from_slice(&copy))
     }
-    fn restore(&self, _world: &mut World, bytes: &[u8]) -> Result<(), String> {
+    fn restore(&self, _world: &mut World, bytes: &[u8]) -> Result<(), Error> {
         if bytes.first() == Some(&0xFF) {
             return Err("a damaged blob".into());
         }

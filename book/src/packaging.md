@@ -640,6 +640,7 @@ runs.
 A Rust program is a console program unless its `main.rs` starts with
 
 ```rust,ignore
+# // ignore: a crate attribute has to be the first line of main.rs
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 ```
 

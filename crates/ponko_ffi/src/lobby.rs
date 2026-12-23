@@ -10,10 +10,10 @@ use ponko::net::lobby::{LeaveReason, LobbyClient, LobbyError, LobbyEvent, Member
 
 use crate::ctx::{out, text};
 use crate::messages::PonkoLane;
-use crate::{Failure, PonkoStatus, boundary, invalid, invalid_owned};
+use crate::{Failure, PonkoStatus, boundary, invalid};
 
-fn io(e: std::io::Error) -> Failure {
-    invalid_owned(format!("lobby: {e}"))
+fn failed(e: ponko::prelude::Error) -> Failure {
+    crate::invalid_owned(ponko::prelude::Error::new(e.kind(), format!("lobby: {}", e.message())))
 }
 
 /// A lobby client from `ponko_lobby_join`. Free
@@ -300,7 +300,7 @@ pub unsafe extern "C" fn ponko_lobby_join(addr: *const c_char, out_lobby: *mut *
         unsafe { out_lobby.write(std::ptr::null_mut()) };
         // SAFETY: forwarded caller contract.
         let addr = unsafe { text(addr) }?;
-        let client = LobbyClient::join(addr).map_err(io)?;
+        let client = LobbyClient::join(addr).map_err(failed)?;
         // SAFETY: checked non-null above.
         unsafe { out(out_lobby, wrap(client)) }
     })
@@ -330,7 +330,7 @@ pub unsafe extern "C" fn ponko_lobby_free(lobby: *mut PonkoLobby) {
 /// `lobby` null or live.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_lobby_poll(lobby: *mut PonkoLobby) -> PonkoStatus {
-    boundary(|| live(lobby)?.client.poll().map_err(io))
+    boundary(|| live(lobby)?.client.poll().map_err(failed))
 }
 
 /// Takes the oldest event into `*out_event`; `*out_found` is false when
@@ -421,7 +421,7 @@ pub unsafe extern "C" fn ponko_lobby_next_event(
 /// `lobby` null or live.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_lobby_create_room(lobby: *mut PonkoLobby, size: u16) -> PonkoStatus {
-    boundary(|| live(lobby)?.client.create_room(size).map_err(io))
+    boundary(|| live(lobby)?.client.create_room(size).map_err(failed))
 }
 
 /// Joins the room with `code` (any letter case).
@@ -436,7 +436,7 @@ pub unsafe extern "C" fn ponko_lobby_join_room(lobby: *mut PonkoLobby, code: *co
         let l = live(lobby)?;
         // SAFETY: forwarded caller contract.
         let code = unsafe { text(code) }?;
-        l.client.join_room(code).map_err(io)
+        l.client.join_room(code).map_err(failed)
     })
 }
 
@@ -448,7 +448,7 @@ pub unsafe extern "C" fn ponko_lobby_join_room(lobby: *mut PonkoLobby, code: *co
 /// `lobby` null or live.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_lobby_leave_room(lobby: *mut PonkoLobby) -> PonkoStatus {
-    boundary(|| live(lobby)?.client.leave_room().map_err(io))
+    boundary(|| live(lobby)?.client.leave_room().map_err(failed))
 }
 
 /// Waits in the matchmaking queue `mode` for a room of `size`; `rating` is
@@ -469,7 +469,7 @@ pub unsafe extern "C" fn ponko_lobby_queue(
         let l = live(lobby)?;
         // SAFETY: forwarded caller contract.
         let mode = unsafe { text(mode) }?;
-        l.client.queue(mode, size, rating).map_err(io)
+        l.client.queue(mode, size, rating).map_err(failed)
     })
 }
 
@@ -481,7 +481,7 @@ pub unsafe extern "C" fn ponko_lobby_queue(
 /// `lobby` null or live.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_lobby_cancel_queue(lobby: *mut PonkoLobby) -> PonkoStatus {
-    boundary(|| live(lobby)?.client.cancel_queue().map_err(io))
+    boundary(|| live(lobby)?.client.cancel_queue().map_err(failed))
 }
 
 /// Sets the room's text (host only): a mode, the host's own address, ...
@@ -496,7 +496,7 @@ pub unsafe extern "C" fn ponko_lobby_set_meta(lobby: *mut PonkoLobby, meta: *con
         let l = live(lobby)?;
         // SAFETY: forwarded caller contract.
         let meta = unsafe { text(meta) }?;
-        l.client.set_meta(meta).map_err(io)
+        l.client.set_meta(meta).map_err(failed)
     })
 }
 
@@ -521,7 +521,7 @@ pub unsafe extern "C" fn ponko_lobby_relay(
         // SAFETY: forwarded caller contract.
         let bytes = unsafe { payload(bytes, len) }?;
         let to = (to != 0).then_some(MemberId::from_bits(to));
-        l.client.relay(to, rust_lane(lane), bytes).map_err(io)
+        l.client.relay(to, rust_lane(lane), bytes).map_err(failed)
     })
 }
 
@@ -534,7 +534,7 @@ pub unsafe extern "C" fn ponko_lobby_relay(
 /// `lobby` null or live.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_lobby_disconnect(lobby: *mut PonkoLobby) -> PonkoStatus {
-    boundary(|| live(lobby)?.client.disconnect().map_err(io))
+    boundary(|| live(lobby)?.client.disconnect().map_err(failed))
 }
 
 /// The client's state now: connected, its id, its room.

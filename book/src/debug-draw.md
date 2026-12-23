@@ -68,8 +68,8 @@ Each returns the shape, to change it:
   from the top-left corner instead of world units. `DrawSpace` is the one
   type sprite draws take too (`DrawParams::with_space`; it is `ponko::debug::DrawSpace`
   and in the prelude). In C it is
-  `PonkoDrawSpace`, for sprites (`ponko_draw_params_with_space`) and debug
-  styles (`ponko_debug_style_with_space`); in C++ `ponko::draw_space` with
+  `PonkoDebugStyleEx::space`, a `PonkoDrawSpace` (sprites have
+  `PonkoDrawParams::screen`); in C++ `ponko::draw_space` with
   `ponko::with_space` for both.
 - `.depth_tested()`: a 3D label is hidden behind nearer 3D surfaces, as 3D
   lines are, instead of drawn over everything. It is drawn in the 3D frame
@@ -275,12 +275,12 @@ Notes:
 
 ## From C and C++
 
-The C functions are `ponko_ctx_debug_line2d`, `ponko_ctx_debug_line3d` and
+The C functions are `ponko_ctx_debug_line3d`, `ponko_ctx_debug_line2d_ex` and
 the like (`ray`, `arrow`, `box`, `circle2d`, `sphere3d`, `capsule`,
-`polyline`, `grid`, `frustum3d`, `text`, `axes3d`), each with a
-`PonkoDebugStyle*` (null for the defaults, or from
-`ponko_debug_style_default()`; the 2D ones also come as `..._ex` with a
-versioned `PonkoDebugStyleEx`, the form that stays in ABI 3), plus `ponko_ctx_debug_set_enabled`,
+`polyline`, `grid`, `frustum3d`, `text`, `axes3d`). The 3D ones take a
+`PonkoDebugStyle*` (from `ponko_debug_style_default()`), the 2D ones, which end
+in `_ex`, a versioned `PonkoDebugStyleEx*`; null is the default style. There are
+also `ponko_ctx_debug_set_enabled`,
 `ponko_ctx_debug_show` with a `PONKO_DEBUG_VIEW_*`, `ponko_ctx_debug_clear` and
 `ponko_ctx_debug_stats`. `ponko_ctx_debug_text3d_depth_tested` draws a
 depth-tested 3D label, `ponko_ctx_debug_set_collider_distance` sets how far the
@@ -298,5 +298,4 @@ such as `ponko_ctx_debug_line2d_ex`. The default is
 `PONKO_DRAW_SPACE_WORLD`, the same coordinate space sprites use.
 In C++, initialize the descriptor with
 `ponko::camera_debug_draw::style_ex(ponko::draw_space::screen)` and pass it to a method
-such as `ctx.debug().line_ex`. Existing ABI 2 calls continue to read
-`PonkoDebugStyle::screen`.
+such as `ctx.debug().line_ex`.

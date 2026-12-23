@@ -1,8 +1,10 @@
 //! The UI theme and named grid spans through the C API.
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 mod common;
+#[path = "common/short.rs"]
+mod short;
 use common::*;
 use ponko_ffi::*;
+use short::{get_ui_theme, push_screen, set_ui_theme};
 use std::ptr::{null, null_mut};
 
 use PonkoStatus::*;
@@ -32,7 +34,7 @@ unsafe fn span_x(ctx: *mut PonkoCtx, id: u64) -> (f32, f32) {
 fn the_theme_reads_back_and_titles_follow_it() {
     run_ctx(|ctx| unsafe {
         let mut theme = ponko_ui_theme_default();
-        assert_eq!(ponko_ctx_ui_theme(ctx, PONKO_UI_SCREEN, &mut theme), PONKO_OK);
+        assert_eq!(get_ui_theme(ctx, PONKO_UI_SCREEN, &mut theme), PONKO_OK);
         assert_eq!(theme, ponko_ui_theme_default(), "a new tree has the default theme");
         let root = panel(ctx, PONKO_UI_NONE, &ponko_ui_layout_default());
         let mut title = PONKO_UI_NONE;
@@ -47,9 +49,9 @@ fn the_theme_reads_back_and_titles_follow_it() {
             a: 1.0,
         };
         theme.title_size = 30.0;
-        assert_eq!(ponko_ctx_ui_set_theme(ctx, PONKO_UI_SCREEN, &theme), PONKO_OK);
+        assert_eq!(set_ui_theme(ctx, PONKO_UI_SCREEN, &theme), PONKO_OK);
         let mut read = ponko_ui_theme_default();
-        assert_eq!(ponko_ctx_ui_theme(ctx, PONKO_UI_SCREEN, &mut read), PONKO_OK);
+        assert_eq!(get_ui_theme(ctx, PONKO_UI_SCREEN, &mut read), PONKO_OK);
         assert_eq!(read, theme);
         let mut paint = ponko_ui_paint_default();
         assert_eq!(ponko_ctx_ui_paint(ctx, PONKO_UI_SCREEN, title, &mut paint), PONKO_OK);
@@ -60,18 +62,15 @@ fn the_theme_reads_back_and_titles_follow_it() {
         );
 
         theme.text_size = -1.0;
-        assert_eq!(
-            ponko_ctx_ui_set_theme(ctx, PONKO_UI_SCREEN, &theme),
-            PONKO_INVALID_ARGUMENT
-        );
+        assert_eq!(set_ui_theme(ctx, PONKO_UI_SCREEN, &theme), PONKO_INVALID_ARGUMENT);
         theme.text_size = 18.0;
         theme.font = PonkoFont { id: 999 };
         assert_eq!(
-            ponko_ctx_ui_set_theme(ctx, PONKO_UI_SCREEN, &theme),
+            set_ui_theme(ctx, PONKO_UI_SCREEN, &theme),
             PONKO_INVALID_ARGUMENT,
             "unknown font"
         );
-        assert_eq!(ponko_ctx_ui_theme(ctx, PONKO_UI_SCREEN, &mut read), PONKO_OK);
+        assert_eq!(get_ui_theme(ctx, PONKO_UI_SCREEN, &mut read), PONKO_OK);
         assert_eq!(read.title_size, 30.0, "a rejected theme changes nothing");
     });
 }
@@ -115,7 +114,7 @@ fn a_named_span_ends_at_the_nth_line_of_that_name() {
             value: 1,
         };
         let child = panel(ctx, root, &item);
-        assert_eq!(ponko_ctx_ui_push_screen(ctx, PONKO_UI_SCREEN, root, false), PONKO_OK);
+        assert_eq!(push_screen(ctx, PONKO_UI_SCREEN, root, false), PONKO_OK);
 
         assert_eq!(
             ponko_ctx_ui_set_grid_named_span(ctx, PONKO_UI_SCREEN, child, 0, true, c"edge".as_ptr(), 1),

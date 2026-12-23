@@ -45,7 +45,7 @@ fn newest_member(room: &RoomInfo) -> Option<MemberId> {
 }
 // ANCHOR_END: matchmaker
 
-fn main() -> std::io::Result<()> {
+fn main() -> Result<(), ponko::error::Error> {
     // ANCHOR: server
     use ponko::net::NetMessages;
     use ponko_lobby::{LobbyLimits, LobbyServer};

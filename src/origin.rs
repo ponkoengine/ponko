@@ -270,7 +270,10 @@ pub fn shift(ctx: &mut Ctx, delta: Vec3) {
         }
     }
     #[cfg(feature = "physics3d")]
-    ctx.physics3d.shift_origin(delta);
+    {
+        ctx.physics3d.shift_origin(delta);
+        crate::hierarchy::shift_drawn(&mut ctx.world, delta);
+    }
     #[cfg(feature = "navmesh")]
     {
         if let Some(nav) = ctx.world.get_resource_mut::<crate::d3::NavMesh>() {

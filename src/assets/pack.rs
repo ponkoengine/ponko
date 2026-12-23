@@ -605,17 +605,17 @@ impl AssetSource for PackSource {
         self.entry(name).map(|e| e.size)
     }
 
-    fn read(&self, name: &str) -> std::io::Result<Vec<u8>> {
+    fn read(&self, name: &str) -> Result<Vec<u8>, Error> {
         let Some(entry) = self.entry(name) else {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::NotFound,
+            return Err(Error::new(
+                ErrorKind::NotFound,
                 format!("\"{name}\" is not in asset pack \"{}\"", self.id),
             ));
         };
         // Refuse a file past the cap before reading its stored bytes (a stored
         // file is as large as it unpacks to).
         check_declared(entry, &self.limits)?;
-        unpack(entry, self.stored(entry)?, &self.limits)
+        Ok(unpack(entry, self.stored(entry)?, &self.limits)?)
     }
 }
 
@@ -819,7 +819,7 @@ mod tests {
     fn a_name_the_pack_lacks_is_not_found_so_the_next_source_is_asked() {
         let pack = PackSource::from_bytes("mem", sample()).unwrap();
         let err = pack.read("notes").unwrap_err();
-        assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
+        assert_eq!(err.kind(), ErrorKind::NotFound);
         assert!(
             err.to_string().contains("\"notes\" is not in asset pack \"mem\""),
             "{err}"
@@ -835,7 +835,7 @@ mod tests {
         bytes[last] ^= 0x01;
         let pack = PackSource::from_bytes("mem", bytes).unwrap();
         let err = pack.read("rules.json").unwrap_err();
-        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+        assert_eq!(err.kind(), ErrorKind::Decode);
         assert!(err.to_string().contains("damaged"), "{err}");
         assert!(pack.read("empty.bin").is_ok());
     }
@@ -953,7 +953,7 @@ mod tests {
         let limits = PackLimits::default().with_max_entry_size(64 << 10);
         let pack = PackSource::from_bytes_with_limits("p", bytes.clone(), limits).unwrap();
         let err = pack.read("zeros.bin").unwrap_err();
-        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+        assert_eq!(err.kind(), ErrorKind::Decode);
         let text = err.to_string();
         assert!(
             text.contains("\"zeros.bin\"") && text.contains("65536") && text.contains("max_entry_size"),

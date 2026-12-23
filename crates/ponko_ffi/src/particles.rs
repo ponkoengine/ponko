@@ -1,7 +1,7 @@
 //! 3D particles from C (Rust `ParticleEmitter3D`, `ParticleSettings3D`).
 //! Fill a `PonkoParticleSettings3D` (start from
 //! `ponko_particle_settings3d_default()`), then give an entity with a 3D
-//! transform an emitter with `ponko_ctx_set_particle_emitter3d`.
+//! transform an emitter with `ponko_ctx_set_particle_emitter3d_ex`.
 
 use ponko::d3::ParticleBlend as ParticleBlend3D;
 use ponko::d3::ParticleEmitter as ParticleEmitter3D;
@@ -358,33 +358,6 @@ fn emitter(c: &mut Ctx, bits: u64) -> Result<&mut ParticleEmitter3D, Failure> {
     c.world
         .get_mut::<ParticleEmitter3D>(e)
         .ok_or_else(|| invalid("entity has no particle emitter"))
-}
-
-/// Gives `entity` (which needs a 3D transform to draw) a new particle
-/// emitter, replacing any it had along with its living particles.
-/// ```
-/// let s = ponko_ffi::ponko_particle_settings3d_default();
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_particle_emitter3d(std::ptr::null_mut(), 0, &s) } as u32, 1);
-/// ```
-/// # Safety
-/// `ctx` null or live; `settings` null or valid, its key pointers as documented.
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_set_particle_emitter3d_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_set_particle_emitter3d(
-    ctx: *mut PonkoCtx,
-    entity_bits: u64,
-    settings: *const PonkoParticleSettings3D,
-) -> PonkoStatus {
-    // SAFETY: forwarded caller contract.
-    boundary(|| unsafe {
-        ctx_access(ctx, |c| {
-            let e = entity(c, entity_bits)?;
-            let s = settings.as_ref().ok_or_else(|| invalid("settings is null"))?;
-            let emitter = ParticleEmitter3D::new(settings_from_c(s)?);
-            c.world.insert(e, emitter);
-            Ok(())
-        })
-    })
 }
 
 /// Emits `count` particles from `entity`'s emitter on the next frame (capped

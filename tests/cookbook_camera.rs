@@ -196,23 +196,16 @@ fn two_notches_of_the_wheel_zoom_in_around_the_pointer() {
 }
 
 // ANCHOR: pixel_perfect
-fn setup_pixel_art(ctx: &mut Ctx) {
-    // Art drawn for 320 x 180: the camera zooms by whole numbers only.
-    ctx.world.insert_resource(PixelPerfect::new(320.0, 180.0));
-}
-
-/// A frame system: after anything else that moves the camera.
-fn keep_pixels_square(ctx: &mut Ctx) {
-    ctx.world.resource::<PixelPerfect>().apply(&mut ctx.camera);
+fn retro(game: Game) -> Game {
+    // Art drawn for 320 x 180: sharp, and the camera zooms by whole numbers only.
+    game.pixel_art(320, 180)
 }
 // ANCHOR_END: pixel_perfect
 
 #[test]
 fn pixel_art_zooms_by_the_largest_whole_number_that_fits() {
     let zoom_in = |w: u32, h: u32| {
-        let world = Game::new("pixels", w, h)
-            .setup(setup_pixel_art)
-            .system(keep_pixels_square)
+        let world = retro(Game::new("pixels", w, h))
             .system(|ctx: &mut Ctx| {
                 let zoom = ctx.camera.zoom;
                 ctx.world.insert_resource(Centres(vec![vec2(zoom, 0.0)]));

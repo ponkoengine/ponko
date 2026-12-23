@@ -18,7 +18,7 @@ use super::sprite_pipelines::SpritePipelines;
 use crate::camera::Rect;
 use crate::color::Color;
 use crate::ecs::Transform2D;
-use crate::light2d::{DirectionalLight2D, LightFrame2D, Occluder2D, PointLight2D, SpotLight2D};
+use crate::light2d::{DirectionalLight2D, LightFrame2D, NormalMaps, Occluder2D, PointLight2D, SpotLight2D};
 use crate::texture::Texture;
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -153,7 +153,7 @@ impl Rig {
         world: &[Draw],
         ui: &[Draw],
         lights: Option<(&mut World, Option<Color>)>,
-        normal_maps: &[Option<Texture>],
+        normal_maps: &NormalMaps,
     ) -> Image {
         use wgpu::util::DeviceExt;
         let mut world_list = DrawList::default();
@@ -260,9 +260,9 @@ fn point(at: Vec2, light: PointLight2D) -> (Transform2D, PointLight2D) {
 #[test]
 fn unlit_frames_draw_exactly_as_the_sprite_pass_without_lighting() {
     let Some(mut rig) = Rig::new() else { return };
-    let unlit = rig.draw(&[FLOOR], &[], None, &[]);
+    let unlit = rig.draw(&[FLOOR], &[], None, &NormalMaps::new());
     // An empty world turns nothing on either.
-    let empty = rig.draw(&[FLOOR], &[], Some((&mut World::new(), None)), &[]);
+    let empty = rig.draw(&[FLOOR], &[], Some((&mut World::new(), None)), &NormalMaps::new());
     assert_eq!(unlit.rgba, empty.rgba);
     assert_eq!(unlit.pixel(10, 10), [255, 255, 255, 255]);
 }
@@ -276,9 +276,14 @@ fn the_ambient_light_dims_the_world_and_leaves_the_ui_alone() {
         ..FLOOR
     };
     let ambient = Some(Color::rgb(0.5, 0.5, 0.5));
-    let lit = rig.draw(&[FLOOR], &[badge], Some((&mut World::new(), ambient)), &[]);
+    let lit = rig.draw(
+        &[FLOOR],
+        &[badge],
+        Some((&mut World::new(), ambient)),
+        &NormalMaps::new(),
+    );
     // The control: the same frame unlit is white everywhere.
-    let unlit = rig.draw(&[FLOOR], &[badge], None, &[]);
+    let unlit = rig.draw(&[FLOOR], &[badge], None, &NormalMaps::new());
     assert_eq!(red(&unlit, 40, 40), 255);
     let world = red(&lit, 40, 40);
     assert!(
@@ -300,7 +305,7 @@ fn a_point_light_fades_from_its_center_to_dark_at_its_radius() {
             ..Default::default()
         },
     ));
-    let image = rig.draw(&[FLOOR], &[], Some((&mut world, None)), &[]);
+    let image = rig.draw(&[FLOOR], &[], Some((&mut world, None)), &NormalMaps::new());
     let (center, near, edge, outside) = (
         red(&image, 32, 32),
         red(&image, 40, 32),
@@ -325,7 +330,7 @@ fn a_point_light_fades_from_its_center_to_dark_at_its_radius() {
             ..Default::default()
         },
     ));
-    let image2 = rig.draw(&[FLOOR], &[], Some((&mut bright, None)), &[]);
+    let image2 = rig.draw(&[FLOOR], &[], Some((&mut bright, None)), &NormalMaps::new());
     assert!(red(&image2, 40, 32) > near);
 }
 
@@ -349,8 +354,8 @@ fn an_occluder_shadows_the_far_side_from_the_light_only() {
         ));
         world
     };
-    let shadowed = rig.draw(&[FLOOR], &[], Some((&mut scene(true), None)), &[]);
-    let control = rig.draw(&[FLOOR], &[], Some((&mut scene(false), None)), &[]);
+    let shadowed = rig.draw(&[FLOOR], &[], Some((&mut scene(true), None)), &NormalMaps::new());
+    let control = rig.draw(&[FLOOR], &[], Some((&mut scene(false), None)), &NormalMaps::new());
     assert_eq!(red(&shadowed, 50, 32), 0, "behind the occluder");
     assert!(red(&control, 50, 32) > 100, "the control lights it");
     // In front of, beside and on the occluder: as lit as the control.
@@ -382,7 +387,7 @@ fn hundreds_of_shadowed_lights_each_keep_their_shadow() {
         Transform2D::at(Vec2::new(28.0, 32.0)),
         Occluder2D::rect(Vec2::new(4.0, 12.0)),
     ));
-    let image = rig.draw(&[FLOOR], &[], Some((&mut many, None)), &[]);
+    let image = rig.draw(&[FLOOR], &[], Some((&mut many, None)), &NormalMaps::new());
     assert_eq!(red(&image, 50, 32), 0, "every light's shadow");
     let mut one = World::new();
     one.spawn(point(
@@ -394,7 +399,7 @@ fn hundreds_of_shadowed_lights_each_keep_their_shadow() {
             ..Default::default()
         },
     ));
-    let single = rig.draw(&[FLOOR], &[], Some((&mut one, None)), &[]);
+    let single = rig.draw(&[FLOOR], &[], Some((&mut one, None)), &NormalMaps::new());
     let (a, b) = (red(&image, 20, 32), red(&single, 20, 32));
     // The light map adds in half floats: 300 small sums round a little.
     assert!(a.abs_diff(b) <= 8, "300 lights of 1/300 add up to one: {a} vs {b}");
@@ -416,7 +421,7 @@ fn a_spot_light_lights_only_inside_its_cone() {
             ..Default::default()
         },
     ));
-    let image = rig.draw(&[FLOOR], &[], Some((&mut world, None)), &[]);
+    let image = rig.draw(&[FLOOR], &[], Some((&mut world, None)), &NormalMaps::new());
     assert!(red(&image, 40, 32) > 100, "on the center line");
     assert_eq!(red(&image, 40, 4), 0, "well outside the cone");
     assert_eq!(red(&image, 4, 50), 0, "beside the light");
@@ -436,7 +441,7 @@ fn a_directional_light_lights_everything_but_its_shadows() {
         Transform2D::at(Vec2::new(16.0, 32.0)),
         Occluder2D::rect(Vec2::new(4.0, 8.0)),
     ));
-    let image = rig.draw(&[FLOOR], &[], Some((&mut world, None)), &[]);
+    let image = rig.draw(&[FLOOR], &[], Some((&mut world, None)), &NormalMaps::new());
     assert_eq!(red(&image, 60, 32), 0, "the endless strip behind the box");
     let lit = red(&image, 60, 10);
     assert!((lit as i32 - 188).abs() <= 4, "{lit}: half light on white, sRGB");
@@ -451,11 +456,7 @@ fn normal_maps_light_the_side_facing_the_light_and_turn_with_the_sprite() {
     let bump = rig.texture(&[[255, 255, 255, 255]]);
     // sRGB-stored like any image: (1, 0.5, 0.5) encoded is "facing right".
     let normals = rig.texture(&[[255, 128, 128, 255]]);
-    let maps = {
-        let mut maps = vec![None; bump as usize + 1];
-        maps[bump as usize] = Some(Texture::new(normals, 1, 1));
-        maps
-    };
+    let maps = NormalMaps::from([(bump, Texture::new(normals, 1, 1))]);
     let square = |x: f32, rotation: f32| Draw {
         texture: bump,
         at: Vec2::new(x, 32.0),
@@ -477,7 +478,7 @@ fn normal_maps_light_the_side_facing_the_light_and_turn_with_the_sprite() {
     };
     let draws = [FLOOR, square(12.0, 0.0), square(52.0, 0.0)];
     let mapped = rig.draw(&draws, &[], Some((&mut scene(), None)), &maps);
-    let flat = rig.draw(&draws, &[], Some((&mut scene(), None)), &[]);
+    let flat = rig.draw(&draws, &[], Some((&mut scene(), None)), &NormalMaps::new());
     let (left, right) = (red(&mapped, 12, 32), red(&mapped, 52, 32));
     assert!(left > 200, "the left square faces the light: {left}");
     assert!(right < 60, "the right square faces away from it: {right}");

@@ -9,7 +9,7 @@ Loading a level, spawning a prefab, attaching one entity to another and drawing 
 
 ## Load a level from a Tiled map
 
-`spawn_level` builds tiles and colliders and gives every Tiled object an entity. The recipe turns the objects into game entities by their class: where the hero starts, and each coin.
+`spawn_level` builds tiles and colliders and gives every Tiled object an entity. The recipe says once what the objects of a class become: where the hero starts, and each coin.
 
 <div class="lang-pair">
 <div>

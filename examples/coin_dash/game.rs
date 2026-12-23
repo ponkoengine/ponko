@@ -318,20 +318,16 @@ pub struct Drawing;
 
 impl Plugin for Drawing {
     fn build(&self, game: Game) -> Game {
-        game.add(Phase::Frame, hud)
+        game.default_texture_filter(TextureFilter::Nearest) // pixel art
+            .add(Phase::Frame, hud)
     }
     fn setup(&self, ctx: &mut Ctx) {
         ctx.world.insert_resource(MenuFade::default());
         ctx.gfx.clear(Color::hex(0x14181f));
-        let mut picture = |path: &str| {
-            let texture = ctx.gfx.load_texture(path);
-            ctx.gfx.set_texture_filter(texture, TextureFilter::Nearest);
-            texture
-        };
         let art = Art {
-            player: picture("coin_dash/player.png"),
-            coin: picture(COIN_ASSET),
-            field: picture("coin_dash/field.png"),
+            player: ctx.gfx.load_texture("coin_dash/player.png"),
+            coin: ctx.gfx.load_texture(COIN_ASSET),
+            field: ctx.gfx.load_texture("coin_dash/field.png"),
         };
         ctx.world.insert_resource(art);
         let mut sound = |name: &str| ctx.audio.load_sound(&format!("coin_dash/sounds/{name}.ogg"));

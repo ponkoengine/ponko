@@ -27,6 +27,8 @@
 // docs.rs: "Available on crate feature X only" on feature-gated items.
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
+#[cfg(not(target_arch = "wasm32"))]
+mod abi2;
 mod access;
 mod actions;
 mod ai;
@@ -473,6 +475,9 @@ pub enum PonkoErrorKind {
     /// The GPU stopped while the game ran (`PONKO_WINDOW_EVENT_GPU_LOST`);
     /// `ponko_last_error()` says why.
     PONKO_ERROR_GPU_LOST = 11,
+    /// A connection failed or isn't there: the port is taken, the address is
+    /// unknown or refuses, or the peer isn't connected.
+    PONKO_ERROR_NETWORK = 12,
 }
 impl From<ponko::prelude::ErrorKind> for PonkoErrorKind {
     fn from(kind: ponko::prelude::ErrorKind) -> Self {
@@ -488,6 +493,7 @@ impl From<ponko::prelude::ErrorKind> for PonkoErrorKind {
             K::Limit => PonkoErrorKind::PONKO_ERROR_LIMIT,
             K::Invalid => PonkoErrorKind::PONKO_ERROR_INVALID,
             K::GpuLost => PonkoErrorKind::PONKO_ERROR_GPU_LOST,
+            K::Network => PonkoErrorKind::PONKO_ERROR_NETWORK,
             _ => PonkoErrorKind::PONKO_ERROR_OTHER,
         }
     }
@@ -971,7 +977,7 @@ pub extern "C" fn ponko_last_error_path() -> *const c_char {
 #[unsafe(no_mangle)]
 pub extern "C" fn ponko_error_kind_name(kind: u32) -> *const c_char {
     use PonkoErrorKind::*;
-    const KINDS: [(PonkoErrorKind, &std::ffi::CStr); 12] = [
+    const KINDS: [(PonkoErrorKind, &std::ffi::CStr); 13] = [
         (PONKO_ERROR_NONE, c"none"),
         (PONKO_ERROR_NOT_FOUND, c"not found"),
         (PONKO_ERROR_IO, c"io"),
@@ -984,6 +990,7 @@ pub extern "C" fn ponko_error_kind_name(kind: u32) -> *const c_char {
         (PONKO_ERROR_INVALID, c"invalid"),
         (PONKO_ERROR_OTHER, c"other"),
         (PONKO_ERROR_GPU_LOST, c"gpu lost"),
+        (PONKO_ERROR_NETWORK, c"network"),
     ];
     KINDS
         .iter()
@@ -994,14 +1001,14 @@ pub extern "C" fn ponko_error_kind_name(kind: u32) -> *const c_char {
 /// The C ABI version this crate implements: `PONKO_ABI_VERSION` in `ponko.h`.
 /// The header a program compiles against and the library it loads must report
 /// the same number; `ponko.hpp` checks it once, when the first `ponko::game`
-/// is made. It stays 2 until an incompatible change to a released ABI.
-pub const PONKO_ABI_VERSION: u32 = 2;
+/// is made. It stays 3 until an incompatible change to a released ABI.
+pub const PONKO_ABI_VERSION: u32 = 3;
 
 /// ABI version of the loaded library, the same number as `PONKO_ABI_VERSION`
-/// in the header the program was compiled against, currently 2.
+/// in the header the program was compiled against, currently 3.
 /// ```
 /// assert_eq!(ponko_ffi::ponko_abi_version(), ponko_ffi::PONKO_ABI_VERSION);
-/// assert_eq!(ponko_ffi::ponko_abi_version(), 2);
+/// assert_eq!(ponko_ffi::ponko_abi_version(), 3);
 /// ```
 #[unsafe(no_mangle)]
 pub extern "C" fn ponko_abi_version() -> u32 {

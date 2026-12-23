@@ -73,7 +73,7 @@ pub(crate) fn check_length(frames: Option<u64>) -> Result<(), String> {
 /// one). The panic message still goes to the log. A build that aborts on
 /// panic can't catch it.
 pub(crate) fn guarded<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
+    crate::crash::caught(f)
         .unwrap_or_else(|_| Err("the file crashed the sound decoder (it is damaged or hostile)".into()))
 }
 

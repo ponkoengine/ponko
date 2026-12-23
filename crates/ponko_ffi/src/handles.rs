@@ -85,7 +85,7 @@ pub enum PonkoHandleKind {
 const RENDER_TARGET: u32 = PonkoHandleKind::PONKO_HANDLE_RENDER_TARGET as u32;
 
 /// How many handles of each kind are live (Rust `LiveCounts`), from
-/// `ponko_ctx_live_counts`.
+/// `ponko_ctx_live_counts_ex`.
 /// ```
 /// assert_eq!(ponko_ffi::PonkoLiveCounts::default().textures, 0);
 /// ```
@@ -256,20 +256,6 @@ pub unsafe extern "C" fn ponko_ctx_handle_free(ctx: *mut PonkoCtx, kind: u32, id
             with_handle!(kind, id, |h| c.free(h))
         })
     })
-}
-
-/// How many handles of each kind are live now (Rust `Ctx::live_counts`).
-/// # Safety
-/// `ctx` null or live; output writable.
-/// ```
-/// let mut counts = ponko_ffi::PonkoLiveCounts::default();
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_live_counts(std::ptr::null_mut(), &mut counts) } as u32, 1);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_live_counts_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_live_counts(ctx: *mut PonkoCtx, out_counts: *mut PonkoLiveCounts) -> PonkoStatus {
-    // SAFETY: forwarded caller contract.
-    boundary(|| unsafe { ctx_access(ctx, |c| out(out_counts, c.live_counts().into())) })
 }
 
 /// A class of asset handle in the asset inventory (Rust `AssetClass`), for
