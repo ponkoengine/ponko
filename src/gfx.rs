@@ -455,6 +455,12 @@ impl Graphics {
         self.shape(Layer::World, white, rect.min, rect.size(), 0.0, Vec2::ZERO, color, 0.0);
     }
 
+    /// Fills `rect`, in window pixels, over the world and under the UI.
+    pub(crate) fn draw_screen_rect(&mut self, rect: Rect, color: Color) {
+        let white = self.white_texture().id;
+        self.shape(Layer::Screen, white, rect.min, rect.size(), 0.0, Vec2::ZERO, color, 0.0);
+    }
+
     /// A line from `a` to `b`, `width` world units thick.
     ///
     /// ```
@@ -629,6 +635,19 @@ impl Graphics {
             self.texture_names.add(texture.id, path, texture);
         }
         Ok(texture)
+    }
+
+    /// The picture `texture` was loaded from, read again. `None` for a
+    /// texture made in code, or in a format only the GPU reads.
+    pub(crate) fn image_of(&self, texture: Texture) -> Option<assets::Image> {
+        let path = self.texture_names.name(texture.id)?;
+        let found = self.asset_sources.find(&path).ok()?;
+        let origin = found.origin.clone();
+        let bytes = found.into_bytes().ok()?;
+        let limits = self.asset_sources.image_limits();
+        limits
+            .scope(&origin, || assets::decode_image(&bytes, &path, &origin.describe(&path)))
+            .ok()
     }
 
     /// Decodes one picture from `bytes` (a PNG, JPEG, KTX2 or any other

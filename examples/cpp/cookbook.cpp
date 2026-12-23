@@ -1134,23 +1134,26 @@ static void midnight_is_dark_and_noon_is_bright() {
 
 // ---- A few more bodies, shapes and sounds -----------------------------------------------------
 // ANCHOR: click_body
+struct Unit {};
 struct Selected {};
 
-// Click a body to select it (the topmost one if several overlap).
+// Click a unit to select it, the one on top if several overlap; it has a Unit and is clickable
+// (ctx.set_clickable). A click on empty ground selects none.
 static void click_to_select(ponko::ctx& ctx) {
-    if (!ctx.mouse_pressed(PONKO_MOUSE_LEFT)) return;
-    std::vector<PonkoEntity> under;
-    ctx.overlap_point(ctx.mouse_world(), under);
+    const std::vector<ponko::entity> clicked = ctx.clicked<Unit>();
+    const bool ground = ctx.mouse_pressed(PONKO_MOUSE_LEFT) && !ctx.hovered() && !ctx.ui().wants_pointer();
+    if (clicked.empty() && !ground) return;
     std::vector<ponko::entity> old;
     ctx.world().each([&](ponko::entity e, const Selected&) { old.push_back(e); });
     for (ponko::entity e : old) ctx.remove_later<Selected>(e);
-    if (!under.empty()) ctx.set_later(ponko::bits(under.front()), Selected{});
+    for (ponko::entity e : clicked) ctx.set_later(e, Selected{});
 }
 // ANCHOR_END: click_body
 
 static void clicking_a_body_selects_it() {
     auto world = ponko::game("select", 640, 480)
         .physics({0, 0})
+        .headless_frames(true)
         .sim_system([](ponko::ctx& ctx) {
             if (ctx.sim_tick() == 3) ctx.feed_input(ponko::input_event::mouse(PONKO_MOUSE_LEFT, true));
             if (ctx.sim_tick() == 4) ctx.feed_input(ponko::input_event::mouse(PONKO_MOUSE_LEFT, false));
@@ -1158,8 +1161,11 @@ static void clicking_a_body_selects_it() {
         .sim_system(click_to_select, "select")
         .run_headless(8, [](ponko::ctx& ctx) {
             ctx.feed_input(ponko::input_event::mouse_move({105, 95})); // the camera is at the origin: pixels are world units
-            ctx.world().spawn(ponko::transform_at({100, 100}), ponko::fixed_body(), ponko::circle_collider(20));
-            ctx.world().spawn(ponko::transform_at({300, 100}), ponko::fixed_body(), ponko::circle_collider(20));
+            for (float x : {100.0f, 300.0f}) {
+                const ponko::entity e = ctx.world().spawn(ponko::transform_at({x, 100}), ponko::fixed_body(),
+                                                          ponko::circle_collider(20), Unit{});
+                ctx.set_clickable(e, {40, 40, 0}); // nothing is drawn here
+            }
         });
     std::size_t selected = 0;
     ponko::vec2 at{};
@@ -1229,49 +1235,48 @@ static void ten_pickups_in_a_tick_make_one_sound() {
 
 // ---- The rest of the cookbook: dragging, bars, menus, the map, platformers, 3D, prefabs, footsteps -----
 // ANCHOR: drag
-struct Draggable { ponko::vec2 half_size; };
-// The sprite being dragged and where, relative to its centre, it was grabbed.
-struct Held { bool active; ponko::entity sprite; ponko::vec2 grab; };
+struct Slot {};
 
-static void drag(ponko::ctx& ctx) {
-    const ponko::vec2 mouse = ctx.mouse_world();
-    auto held = ctx.world().resource<Held>();
-    if (ctx.mouse_pressed(PONKO_MOUSE_LEFT)) {
-        ctx.world().each([&](ponko::entity e, const Draggable& d, const ponko::transform2d& t) {
-            const ponko::vec2 off = mouse - t.position;
-            if (std::fabs(off.x) <= d.half_size.x && std::fabs(off.y) <= d.half_size.y) held = {true, e, t.position - mouse};
-        });
+// A card the player can pick up, on top of the others while it is held.
+static ponko::entity deal(ponko::ctx& ctx, ponko::texture picture, ponko::vec2 at) {
+    const ponko::entity card = ctx.world().spawn(ponko::transform_at(at), ponko::sprite_of(picture));
+    ctx.set_clickable(card);
+    ctx.set_draggable(card, 10);
+    return card;
+}
+
+// Dropped on a slot it goes there, anywhere else back to where it was.
+static void drop_cards(ponko::ctx& ctx) {
+    for (const PonkoDrop& d : ctx.dropped()) {
+        if (d.onto && ctx.world().has<Slot>(d.onto))
+            ctx.world().set(d.entity, ctx.world().get<ponko::transform2d>(d.onto));
+        else
+            ctx.put_back(d, 0.15f);
     }
-    if (!ctx.mouse_down(PONKO_MOUSE_LEFT)) held.active = false; // let go
-    if (held.active) {
-        auto at = ctx.world().get<ponko::transform2d>(held.sprite);
-        at.position = mouse + held.grab;
-        ctx.world().set(held.sprite, at);
-    }
-    ctx.world().set_resource(held);
 }
 // ANCHOR_END: drag
 
-static void a_sprite_follows_the_pointer_by_the_spot_it_was_grabbed_and_stays_when_dropped() {
+static void a_dragged_card_goes_to_its_slot() {
+    ponko::entity card = 0;
     auto world = ponko::game("drag", 640, 480)
+        .headless_frames(true)
         .sim_system([](ponko::ctx& ctx) {
-            // Puts the pointer over a world point (the camera is at the origin: pixels are world units).
-            const auto point_at = [&](ponko::vec2 world_point) { ctx.feed_input(ponko::input_event::mouse_move(world_point)); };
             const std::uint64_t t = ctx.sim_tick();
-            if (t == 0) point_at({100, 100});
+            if (t == 1) ctx.feed_input(ponko::input_event::mouse_move({110, 90}));
             if (t == 3) ctx.feed_input(ponko::input_event::mouse(PONKO_MOUSE_LEFT, true));
-            if (t == 5) point_at({200, 150});
+            if (t == 5) ctx.feed_input(ponko::input_event::mouse_move({310, 290}));
             if (t == 8) ctx.feed_input(ponko::input_event::mouse(PONKO_MOUSE_LEFT, false));
-            if (t == 10) point_at({300, 300});
         }, "pointer")
-        .sim_system(drag, "drag")
-        .run_headless(14, [](ponko::ctx& ctx) {
-            ctx.world().set_resource(Held{false, 0, {0, 0}});
-            ctx.world().spawn(ponko::transform_at({105, 100}), Draggable{{10, 10}});
+        .sim_system(drop_cards, "drop_cards")
+        .run_headless(14, [&](ponko::ctx& ctx) {
+            const std::vector<std::uint8_t> white(40 * 40 * 4, 255);
+            const ponko::texture picture = ctx.create_texture(40, 40, white.data(), white.size());
+            card = deal(ctx, picture, {100, 100});
+            const ponko::entity slot = ctx.world().spawn(ponko::transform_at({300, 300}), ponko::sprite_of(picture), Slot{});
+            ctx.set_clickable(slot);
         });
-    ponko::vec2 at{};
-    world.each([&](const Draggable&, const ponko::transform2d& t) { at = t.position; });
-    check(at.x == 205 && at.y == 150, "drag: moved with the pointer, kept the grab offset, stayed where it was dropped");
+    const ponko::vec2 at = world.get<ponko::transform2d>(card).position;
+    check(at.x == 300 && at.y == 300, "drag: the card went to the slot it was dropped on");
 }
 
 // ANCHOR: health_bar
@@ -2059,7 +2064,7 @@ int main() {
     f5_saves_and_f9_restores();
     a_setting_is_kept_between_runs();
     quitting_saves_first_and_stops_the_game();
-    a_sprite_follows_the_pointer_by_the_spot_it_was_grabbed_and_stays_when_dropped();
+    a_dragged_card_goes_to_its_slot();
     the_bar_is_as_full_as_the_health();
     escape_pauses_the_world_and_resume_or_escape_brings_it_back();
     the_play_button_starts_the_game_and_the_quit_button_ends_the_run();

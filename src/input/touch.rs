@@ -1233,6 +1233,11 @@ impl Input {
         (!self.touch.pointer_is_touch || pressed || held || released).then_some(at)
     }
 
+    /// Whether the pointer was last moved by a finger, not by the mouse.
+    pub(crate) fn pointer_is_finger(&self) -> bool {
+        self.touch.pointer_is_touch
+    }
+
     /// The platform's answer to "is there a touch screen", from the window.
     #[cfg_attr(not(feature = "window"), allow(dead_code))]
     pub(crate) fn set_platform_touch(&mut self, touch: bool) {
