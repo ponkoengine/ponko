@@ -115,6 +115,11 @@ fn srgb_encode(c: vec3<f32>) -> vec3<f32> {
 // world's (y down, z toward the viewer) for this sprite.
 fn world_normal(m: vec3<f32>, basis: vec4<f32>) -> vec3<f32> {
     var n = m * 2.0 - 1.0;
+    // Two-channel normal maps (BC5, EAC RG11) store no Z and read 0 in
+    // blue: it is the rest of the unit length.
+    if m.b == 0.0 {
+        n.z = sqrt(max(1.0 - dot(n.xy, n.xy), 0.0));
+    }
     n = vec3<f32>(n.x * basis.z, -n.y * basis.w, n.z);
     let turned = vec2<f32>(n.x * basis.x - n.y * basis.y, n.x * basis.y + n.y * basis.x);
     return normalize(vec3<f32>(turned, max(n.z, 0.0)) + vec3<f32>(0.0, 0.0, 1e-4));

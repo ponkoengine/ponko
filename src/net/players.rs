@@ -268,11 +268,17 @@ pub(crate) struct Session {
 /// A name as others may see it: one line, of printable characters, not too
 /// long.
 fn clean(name: &str) -> String {
+    one_line(name, NAME_LIMIT)
+}
+
+/// What another player or a server wrote, as it may be shown: one line of
+/// printable characters, at most `limit`.
+pub(crate) fn one_line(text: &str, limit: usize) -> String {
     let hidden = |c: char| {
         c.is_control()
             || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
     };
-    let shown: String = name
+    let shown: String = text
         .chars()
         .map(|c| if c.is_whitespace() { ' ' } else { c })
         .filter(|&c| !hidden(c))
@@ -284,7 +290,7 @@ fn clean(name: &str) -> String {
         }
         out.push_str(word);
     }
-    out.chars().take(NAME_LIMIT).collect::<String>().trim_end().to_string()
+    out.chars().take(limit).collect::<String>().trim_end().to_string()
 }
 
 /// `name`, or the first of `name 2`, `name 3`... that nobody has.
@@ -578,6 +584,7 @@ impl Session {
         }
         match messages.ended() {
             Some(None) => NetStatus::Offline,
+            Some(Some(why)) if messages.host_said_why() => NetStatus::Failed(why.into()),
             Some(Some(why)) => NetStatus::Failed(sentence(why, &self.target, self.greeted.is_some())),
             None if !messages.is_connected(PeerId::HOST) => NetStatus::Connecting,
             None if active && (!joined || self.players.is_empty()) => NetStatus::Connecting,
@@ -739,7 +746,7 @@ impl Session {
             list.you = p.id;
             let mut bytes = vec![PLAYERS];
             if rmp_serde::encode::write(&mut bytes, &list).is_ok() {
-                let _ = m.send_internal(p.id, true, &bytes);
+                let _ = m.send_internal(p.id, true, bytes);
             }
         }
     }
@@ -749,7 +756,7 @@ impl Session {
         if link.is_some() && link != self.greeted {
             let mut bytes = vec![NAME];
             bytes.extend_from_slice(clean(&self.name).as_bytes());
-            if m.send_internal(PeerId::HOST, true, &bytes).is_ok() {
+            if m.send_internal(PeerId::HOST, true, bytes).is_ok() {
                 self.greeted = link;
             }
         }

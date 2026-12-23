@@ -600,6 +600,72 @@ pub unsafe extern "C" fn ponko_net_messages_disconnect(endpoint: *mut PonkoNetMe
     boundary(|| live(endpoint)?.net.disconnect(PeerId::from_bits(peer)).map_err(failed))
 }
 
+/// Disconnects `peer` with a line for the player, which is the reason in the
+/// other side's event (Rust `NetMessages::disconnect_because`).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_net_messages_disconnect_because(std::ptr::null_mut(), 1, c"Bye".as_ptr()) } as u32, 1);
+/// ```
+/// # Safety
+/// `endpoint` null or live; `why` NUL-terminated.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_net_messages_disconnect_because(
+    endpoint: *mut PonkoNetMessages,
+    peer: u64,
+    why: *const c_char,
+) -> PonkoStatus {
+    boundary(|| {
+        // SAFETY: forwarded caller contract.
+        let why = unsafe { crate::ctx::text(why)? };
+        let net = &mut live(endpoint)?.net;
+        net.disconnect_because(PeerId::from_bits(peer), why).map_err(failed)
+    })
+}
+
+/// How good the connection to a peer is (Rust `PeerQuality`).
+/// ```
+/// assert_eq!(ponko_ffi::PonkoPeerQuality::default().loss, 0.0);
+/// ```
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PonkoPeerQuality {
+    /// Seconds to the peer and back.
+    pub round_trip: f32,
+    /// How much that changes from packet to packet, in seconds.
+    pub jitter: f32,
+    /// The share of the peer's packets that got lost, 0 to 1.
+    pub loss: f32,
+}
+
+/// How good the connection to `peer` is (Rust `NetMessages::quality`).
+/// `out_found` is false for the first moments and for an unknown peer.
+/// ```
+/// use std::ptr::null_mut;
+/// assert_eq!(unsafe { ponko_ffi::ponko_net_messages_quality(null_mut(), 1, null_mut(), null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `endpoint` null or live; writable outputs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_net_messages_quality(
+    endpoint: *mut PonkoNetMessages,
+    peer: u64,
+    out_quality: *mut PonkoPeerQuality,
+    out_found: *mut bool,
+) -> PonkoStatus {
+    boundary(|| {
+        let found = live(endpoint)?.net.quality(PeerId::from_bits(peer));
+        let quality = found.map_or(PonkoPeerQuality::default(), |q| PonkoPeerQuality {
+            round_trip: q.round_trip.as_secs_f32(),
+            jitter: q.jitter.as_secs_f32(),
+            loss: q.loss,
+        });
+        // SAFETY: forwarded caller contract.
+        unsafe {
+            out(out_quality, quality)?;
+            out(out_found, found.is_some())
+        }
+    })
+}
+
 /// Traffic so far.
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_net_messages_stats(std::ptr::null_mut(), std::ptr::null_mut()) } as u32, 1);
