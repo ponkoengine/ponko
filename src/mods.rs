@@ -574,12 +574,17 @@ fn asset_references(ctx: &Ctx, json: &Value, out: &mut Vec<String>) {
         ("Skeleton2D", "skeleton"),
         ("Model", "mesh"),
         ("ShadowMesh", "mesh"),
-        ("ModelMaterial", "texture"),
+        ("SpriteMaterial", "file"),
     ] {
         asset_names(json, component, field, out);
     }
     #[cfg(feature = "3d")]
-    crate::reflect::lod_mesh_names(json, out);
+    {
+        use crate::reflect::{MATERIALS, mesh_names_within, names_within};
+        mesh_names_within(json, out);
+        names_within(json, &MATERIALS, "texture", out);
+        names_within(json, &MATERIALS, "file", out);
+    }
     #[cfg(feature = "physics3d")]
     {
         let mut files = Vec::new();

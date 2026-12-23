@@ -92,6 +92,7 @@ pub(crate) mod lights;
 #[cfg(feature = "editor")]
 mod material_edit;
 pub(crate) mod material_extras;
+pub(crate) mod material_file;
 mod material_variant;
 mod model_reload;
 mod stencil;
@@ -1251,9 +1252,11 @@ pub struct ShadowOnly;
 /// a [`TerrainTile`]. A separate [`ShadowMesh`] keeps its own materials.
 /// For some parts only, see [`ModelMaterials`].
 ///
-/// In scene files it's `"ModelMaterial": { "mesh": "rocks.glb", "material":
-/// "Wet" }`: a material of a loaded file, by its name in the file (or its
-/// number there, from 0). A material made in code has no file to name, so
+/// In scene files it names a [material file](crate::assets::MaterialFile),
+/// `"ModelMaterial": { "file": "materials/wet.json" }`; an image to cover the
+/// model with, `{ "texture": "bricks.png" }`; or a material of a model,
+/// `{ "mesh": "rocks.glb", "material": "Wet" }`, by its name in that file (or
+/// its number there, from 0). A material made in code has no file to name, so
 /// the override isn't saved, like a model whose mesh was made in code.
 ///
 /// ```no_run
@@ -1272,65 +1275,167 @@ pub struct ModelMaterial(pub Material);
 /// Draws some parts of the entity's [`Model`] with other materials: the glass
 /// of one door, the paint of one car.
 ///
-/// A mesh's parts are numbered from 0 in the order it was made with: a loaded
-/// file's materials in the order they first appear, one part for
+/// A part is called what the artist called its material (`"Glass"`), so it is
+/// still the glass after the next export. A part without a name, or one of
+/// several with the same, goes by its number, from 0: a loaded file's
+/// materials in the order they first appear, one part for
 /// [`Graphics::create_mesh`](crate::gfx::Graphics::create_mesh).
+/// [`Graphics::mesh_parts`](crate::gfx::Graphics::mesh_parts) lists them.
 ///
 /// Parts that aren't listed keep the [`ModelMaterial`] if the entity has
-/// one, else the mesh's own material. A part number the mesh doesn't have
-/// is ignored. Like `ModelMaterial` it applies to plain, skinned and
-/// morphing models, [`LodGroup`] renderers (each renderer's own parts) and
-/// [`TerrainTile`]s, and models with the same mesh and the same list are
-/// drawn together.
+/// one, else the mesh's own material. A part the mesh doesn't have is
+/// ignored, and a number wins over a name. Like `ModelMaterial` it applies
+/// to plain, skinned and morphing models, [`LodGroup`] renderers (each
+/// renderer's own parts) and [`TerrainTile`]s, and models with the same mesh
+/// and the same list are drawn together.
 ///
-/// In scene files it's `"ModelMaterials": { "parts": [{ "part": 1, "mesh":
-/// "door.glb", "material": "Glass" }] }`, with the materials named as for
+/// In scene files it's `"ModelMaterials": { "parts": [{ "part": "Glass",
+/// "file": "materials/frosted.json" }] }`, with the materials named as for
 /// `ModelMaterial`.
 ///
 /// ```no_run
 /// # use ponko::prelude::*;
-/// # fn f(ctx: &mut Ctx) {
-/// let door = ctx.gfx.load_mesh("door.glb"); // part 0: wood, part 1: window
-/// let frosted = ctx.gfx.create_material(ponko::render::MaterialDesc::default().with_roughness(0.6));
-/// ctx.world.spawn((ponko::d3::Transform::default(), ponko::render::Model::new(door), ponko::render::ModelMaterials::new(&[(1, frosted)])));
+/// # fn f(ctx: &mut Ctx) -> Result<(), ponko::error::Error> {
+/// let door = ctx.gfx.load_mesh("door.glb"); // made of "Wood" and "Glass"
+/// let frosted = ctx.load_material("materials/frosted.json")?.0;
+/// ctx.world.spawn((ponko::d3::Transform::default(), ponko::render::Model::new(door), ponko::render::ModelMaterials::new(&[("Glass", frosted)])));
+/// # Ok(())
 /// # }
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Component)]
-pub struct ModelMaterials(Box<[(u32, Material)]>);
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Component)]
+pub struct ModelMaterials {
+    /// Sorted by part: numbers first, then names as their [`part_key`].
+    list: Box<[(u32, Material)]>,
+    /// The names of the last ones in `list`.
+    names: Box<[String]>,
+}
+
+/// Which part of a model: what [`ModelMaterials`] lists. A number or a text
+/// is one: `0`, `"Glass"`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ModelPart {
+    /// The part with this number, from 0.
+    Number(usize),
+    /// The parts whose material has this name in the model's file.
+    Name(String),
+}
+
+impl From<usize> for ModelPart {
+    fn from(number: usize) -> Self {
+        Self::Number(number)
+    }
+}
+
+impl From<&str> for ModelPart {
+    fn from(name: &str) -> Self {
+        Self::Name(name.into())
+    }
+}
+
+/// Where the keys of names begin in a [`ModelMaterials`]; below are numbers.
+const NAMED: u32 = 1 << 31;
+
+/// What a renderer compares for the name of a part.
+fn part_key(name: &str) -> u32 {
+    if name.is_empty() {
+        return 0;
+    }
+    // FNV-1a. That two names in one model have the same is one in two
+    // billion.
+    let hash = name
+        .bytes()
+        .fold(0x811c_9dc5u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193));
+    hash | NAMED
+}
+
+impl ModelPart {
+    fn key(&self) -> u32 {
+        match self {
+            Self::Number(number) => u32::try_from(*number).unwrap_or(u32::MAX).min(NAMED - 1),
+            Self::Name(name) => part_key(name),
+        }
+    }
+}
 
 impl ModelMaterials {
-    /// `(part, material)` pairs. The order doesn't matter; if a part is
-    /// listed twice, the last one counts.
+    /// `(part, material)` pairs, each part a number or a name. The order
+    /// doesn't matter; if a part is listed twice, the last one counts.
     #[must_use]
-    pub fn new(parts: &[(usize, Material)]) -> Self {
-        let mut list: Vec<(u32, Material)> = Vec::with_capacity(parts.len());
-        for &(part, material) in parts {
-            let part = u32::try_from(part).unwrap_or(u32::MAX);
-            match list.iter_mut().find(|(p, _)| *p == part) {
-                Some(entry) => entry.1 = material,
-                None => list.push((part, material)),
+    pub fn new<P: Clone + Into<ModelPart>>(parts: &[(P, Material)]) -> Self {
+        let mut all: Vec<(ModelPart, Material)> = Vec::with_capacity(parts.len());
+        for (part, material) in parts {
+            let part = part.clone().into();
+            match all.iter_mut().find(|(p, _)| *p == part) {
+                Some(entry) => entry.1 = *material,
+                None => all.push((part, *material)),
             }
         }
-        list.sort_unstable_by_key(|&(part, _)| part);
-        Self(list.into_boxed_slice())
+        all.sort_by_key(|(part, _)| part.key());
+        Self {
+            list: all.iter().map(|(part, material)| (part.key(), *material)).collect(),
+            names: all
+                .into_iter()
+                .filter_map(|(part, _)| match part {
+                    ModelPart::Name(name) => Some(name),
+                    ModelPart::Number(_) => None,
+                })
+                .collect(),
+        }
     }
 
-    /// The pairs, by part number.
-    pub fn parts(&self) -> impl ExactSizeIterator<Item = (usize, Material)> + '_ {
-        self.0.iter().map(|&(part, material)| (part as usize, material))
+    /// The pairs: those with a number first, by number.
+    pub fn parts(&self) -> impl ExactSizeIterator<Item = (ModelPart, Material)> + '_ {
+        let numbered = self.list.len() - self.names.len();
+        self.list.iter().enumerate().map(move |(i, &(key, material))| {
+            let part = match i.checked_sub(numbered) {
+                None => ModelPart::Number(key as usize),
+                Some(i) => ModelPart::Name(self.names[i].clone()),
+            };
+            (part, material)
+        })
     }
 
     /// The material for `part`, if it's listed.
     #[must_use]
-    pub fn get(&self, part: usize) -> Option<Material> {
-        let part = u32::try_from(part).ok()?;
-        let at = self.0.binary_search_by_key(&part, |&(p, _)| p).ok()?;
-        Some(self.0[at].1)
+    pub fn get(&self, part: impl Into<ModelPart>) -> Option<Material> {
+        self.keyed(part.into().key())
     }
 
-    /// The sorted pairs, for the renderer.
+    fn keyed(&self, key: u32) -> Option<Material> {
+        let at = self.list.binary_search_by_key(&key, |&(k, _)| k).ok()?;
+        Some(self.list[at].1)
+    }
+
+    /// The sorted pairs, to compare lists by.
     pub(crate) fn raw(&self) -> &[(u32, Material)] {
-        &self.0
+        &self.list
+    }
+
+    /// Whether parts are listed by name, which mean other numbers in every
+    /// mesh.
+    pub(crate) fn has_names(&self) -> bool {
+        !self.names.is_empty()
+    }
+
+    /// The material for part `number` of a mesh whose parts have the names
+    /// `keys` ([`Assets3D::part_keys`]).
+    pub(crate) fn of_part(&self, number: usize, keys: &[u32]) -> Option<Material> {
+        let named = || self.keyed(keys.get(number).copied().filter(|&key| key != 0)?);
+        self.keyed(number as u32).or_else(named)
+    }
+
+    /// Adds `(part, material)` by number to `out` for a mesh whose parts have
+    /// the names `keys`, sorted. Where they start, and how many.
+    pub(crate) fn numbered(&self, keys: &[u32], out: &mut Vec<(u32, u32)>) -> (u32, u32) {
+        let start = out.len();
+        let numbers = self.list.len() - self.names.len();
+        out.extend(self.list[..numbers].iter().map(|&(part, m)| (part, m.id)));
+        if self.has_names() {
+            let listed = (0..keys.len()).filter(|&part| self.keyed(part as u32).is_none());
+            out.extend(listed.filter_map(|part| Some((part as u32, self.of_part(part, keys)?.id))));
+            out[start..].sort_unstable_by_key(|&(part, _)| part);
+        }
+        (start as u32, (out.len() - start) as u32)
     }
 }
 
@@ -2035,6 +2140,11 @@ pub(crate) struct Assets3D {
     /// mesh of several parts, or freed. Shorter than `bounds` when the last
     /// ones have none.
     pub mesh_materials: Vec<Option<Material>>,
+    /// The names the parts of each mesh have in its file, by slot; shorter
+    /// than `bounds` when the last ones have none.
+    pub mesh_parts: Vec<Option<std::sync::Arc<PartNames>>>,
+    /// The materials that came from material files.
+    pub material_files: material_file::MaterialFiles,
     /// How many times a glTF file was parsed for a scene
     /// (`Graphics::load_node_meshes`): spawns of an unchanged file don't.
     pub gltf_scene_parses: u64,
@@ -2191,7 +2301,37 @@ pub(crate) struct Assets3D {
     pub loaded_materials: std::collections::HashMap<String, Vec<(Material, MaterialDesc)>>,
 }
 
+/// What the parts of a mesh are called.
+pub(crate) struct PartNames {
+    pub names: Box<[String]>,
+    /// Their [`part_key`]s; 0 without a name.
+    keys: Box<[u32]>,
+}
+
 impl Assets3D {
+    /// The names of the parts of the mesh in `slot`, to look up in a
+    /// [`ModelMaterials`]; empty when none has a name.
+    pub(crate) fn part_keys(&self, slot: u32) -> &[u32] {
+        let parts = self.mesh_parts.get(slot as usize).and_then(Option::as_ref);
+        parts.map_or(&[], |p| &p.keys)
+    }
+
+    /// Notes what the materials of `parts` are called in their file.
+    fn name_parts(&mut self, slot: usize, parts: &[(std::ops::Range<u32>, Material)]) {
+        let names: Box<[String]> = parts.iter().map(|(_, m)| self.file_material_name(*m)).collect();
+        let named = names.iter().any(|name| !name.is_empty()).then(|| {
+            let keys = names.iter().map(|name| part_key(name)).collect();
+            std::sync::Arc::new(PartNames { names, keys })
+        });
+        if self.mesh_parts.len() <= slot {
+            if named.is_none() {
+                return;
+            }
+            self.mesh_parts.resize(slot + 1, None);
+        }
+        self.mesh_parts[slot] = named;
+    }
+
     /// The name in its file of a material loaded from one (empty: none).
     fn file_material_name(&self, material: Material) -> String {
         self.loaded_materials

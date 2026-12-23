@@ -376,7 +376,7 @@ impl MaterialOverride {
 pub(crate) struct Overrides {
     pub list: Vec<MaterialOverride>,
     /// `(part, material)` of every distinct per-part list, each sorted by
-    /// part.
+    /// part, and what those with names are in the meshes that have them.
     pub parts: Vec<(u32, u32)>,
     /// Each distinct per-part list's place in `parts`.
     sets: Vec<(u32, u32)>,
@@ -441,8 +441,8 @@ impl Overrides {
     }
 
     /// Notes that `mesh` is drawn with these overrides (at least one).
-    fn add(&mut self, mesh: u32, material: Option<&ModelMaterial>, parts: Option<&ModelMaterials>) {
-        let parts = parts.map(ModelMaterials::raw).filter(|p| !p.is_empty());
+    fn add(&mut self, assets: &Assets3D, mesh: u32, material: Option<&ModelMaterial>, listed: Option<&ModelMaterials>) {
+        let parts = listed.map(ModelMaterials::raw).filter(|p| !p.is_empty());
         if material.is_none() && parts.is_none() {
             return;
         }
@@ -451,15 +451,13 @@ impl Overrides {
         let next = self.list.len() as u32;
         if let std::collections::hash_map::Entry::Vacant(slot) = self.index.entry((mesh, material, set)) {
             slot.insert(next);
-            self.list.push(MaterialOverride {
-                mesh,
-                material,
-                parts: if set == u32::MAX {
-                    (0, 0)
-                } else {
-                    self.sets[set as usize]
-                },
-            });
+            let parts = match listed {
+                _ if set == u32::MAX => (0, 0),
+                // Names are other numbers in every mesh.
+                Some(listed) if listed.has_names() => listed.numbered(assets.part_keys(mesh), &mut self.parts),
+                _ => self.sets[set as usize],
+            };
+            self.list.push(MaterialOverride { mesh, material, parts });
         }
     }
 
@@ -867,16 +865,16 @@ impl Frame3D {
         world
             .query::<(&Model, &ModelMaterial)>()
             .filter::<Without<ModelMaterials>>()
-            .for_each(|(m, o)| overrides.add(m.mesh.slot(), Some(o), None));
+            .for_each(|(m, o)| overrides.add(assets, m.mesh.slot(), Some(o), None));
         world
             .query::<(&Model, &ModelMaterials, Option<&ModelMaterial>)>()
-            .for_each(|(m, parts, o)| overrides.add(m.mesh.slot(), o, Some(parts)));
+            .for_each(|(m, parts, o)| overrides.add(assets, m.mesh.slot(), o, Some(parts)));
         world
             .query::<(&LodGroup, Option<&ModelMaterial>, Option<&ModelMaterials>)>()
             .filter::<Or<(With<ModelMaterial>, With<ModelMaterials>)>>()
             .for_each(|(g, o, parts)| {
                 for r in g.levels.iter().flat_map(|l| &l.renderers) {
-                    overrides.add(r.mesh.slot(), o, parts);
+                    overrides.add(assets, r.mesh.slot(), o, parts);
                 }
             });
         world
@@ -884,7 +882,7 @@ impl Frame3D {
             .filter::<Or<(With<ModelMaterial>, With<ModelMaterials>)>>()
             .for_each(|(tile, o, parts)| {
                 for lod in tile.lods {
-                    overrides.add(lod.slot(), o, parts);
+                    overrides.add(assets, lod.slot(), o, parts);
                 }
             });
         let overrides = &self.material_overrides;

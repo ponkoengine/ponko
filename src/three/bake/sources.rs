@@ -74,12 +74,13 @@ impl BakeSources {
         (tint, emissive): (Color, f32),
         own: Option<Material>,
         parts: Option<&ModelMaterials>,
+        part_keys: &[u32],
     ) -> Option<BakeModel> {
         let (data, mesh_parts) = self.meshes.get(&id)?;
         let mut model = BakeModel::new(data, matrix);
         model.lightmapped = has_lightmap_uvs(data);
         for (k, (range, material)) in mesh_parts.iter().enumerate() {
-            let listed = parts.and_then(|p| p.get(k));
+            let listed = parts.and_then(|p| p.of_part(k, part_keys));
             let material = listed.or(own).unwrap_or(*material);
             let desc = self.materials.get(&material.id).copied().unwrap_or_default();
             let mut part = PartMaterial::of(&desc, tint);
@@ -271,7 +272,15 @@ impl LightBakeScene {
             })
             .collect();
         for (entity, matrix, model, own, parts, emissive) in models {
-            match sources.model(model.mesh.id, matrix, (model.color, emissive), own, parts.as_ref()) {
+            let keys = assets.part_keys(model.mesh.slot());
+            match sources.model(
+                model.mesh.id,
+                matrix,
+                (model.color, emissive),
+                own,
+                parts.as_ref(),
+                keys,
+            ) {
                 Some(m) => {
                     let lightmapped = m.lightmapped;
                     let index = self.add(m);
@@ -309,7 +318,8 @@ impl LightBakeScene {
                 let model = if assets.skin(r.mesh.id).is_some() {
                     None
                 } else {
-                    sources.model(r.mesh.id, at, (r.color, emissive), own, parts.as_ref())
+                    let keys = assets.part_keys(r.mesh.slot());
+                    sources.model(r.mesh.id, at, (r.color, emissive), own, parts.as_ref(), keys)
                 };
                 // A renderer whose mesh wasn't kept keeps its place in the
                 // entries (renderer k reads entry first + k) with nothing.
@@ -342,7 +352,7 @@ impl LightBakeScene {
                 matrix.z_axis.w = 0.0;
                 matrix.w_axis.w = 1.0;
                 let tint = batch.options.tint;
-                if let Some(model) = sources.model(level.mesh.id, matrix, (tint, emissive), None, None) {
+                if let Some(model) = sources.model(level.mesh.id, matrix, (tint, emissive), None, None, &[]) {
                     self.add(model.with_lightmapped(false));
                 }
             }
