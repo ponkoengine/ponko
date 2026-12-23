@@ -560,6 +560,10 @@ impl Tool for Transform {
         self.hot.is_some()
     }
 
+    fn has_bar(&self) -> bool {
+        true
+    }
+
     fn bar(&mut self, ui: &mut Ui, editor: &mut Editor) {
         overlay::transform_bar(ui, editor);
     }

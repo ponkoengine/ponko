@@ -205,6 +205,7 @@ pub struct Graphics {
     pub(crate) gpu_lost: Option<String>,
     /// What material files said.
     pub(crate) material_files: crate::material_load::MaterialFiles,
+    pub(crate) stand_ins: crate::stand_in::StandIns,
     /// Sprite shaders and materials.
     pub(crate) sprites: crate::sprite_material::SpriteAssets,
     /// 2D lighting: the ambient light, normal maps and this frame's lights.
@@ -616,7 +617,11 @@ impl Graphics {
             }
         };
         let texture = self.resized.now(texture);
-        self.texture_names.add(texture.id, path, texture);
+        if self.stand_ins.textures.remove(path).is_some() {
+            self.texture_names.set(texture.id, path, texture);
+        } else {
+            self.texture_names.add(texture.id, path, texture);
+        }
         Ok(texture)
     }
 
@@ -1616,6 +1621,7 @@ impl Graphics {
             renderer: None,
             gpu_lost: None,
             material_files: Default::default(),
+            stand_ins: Default::default(),
             sprites: Default::default(),
             lights2d: Default::default(),
             shader_statuses: Vec::new(),

@@ -137,6 +137,10 @@ Check spelling and case, or place the file under one of these assets/ folders. N
 Hint: names are relative to the assets/ folder, so drop the leading `assets/`: try "crab.png" (it exists there)
 ```
 
+A level, scene or prefab opens without the images, models and sounds it can't
+find: the same message goes to the log, and
+[something pink](scenes.md) stands in for each of them.
+
 ### The right file under a wrong name
 
 The disks of macOS and Windows take `Hero.png` for `hero.png`, and Windows

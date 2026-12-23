@@ -59,6 +59,35 @@ fn edited_images_reload_under_the_same_handle() {
     assert_eq!(seen, vec![(3, vec![tex])], "reloaded once, on the tick after the edit");
 }
 
+#[test]
+fn an_image_that_was_missing_takes_the_place_of_its_squares() {
+    let path = temp_png("late.png");
+    std::fs::remove_file(&path).unwrap();
+    let name = path.to_str().unwrap().to_string();
+    let level = serde_json::json!({ "format": "ponko-world", "version": 1, "entities": [
+        { "entity": 0, "components": { "Sprite": { "texture": name } } },
+    ] });
+    let sizes = Arc::new(Mutex::new(Vec::new()));
+    let seen = sizes.clone();
+    Game::new("hot", 1, 1)
+        .hot_reload(true)
+        .headless_frame_duration(common::reload::FRAME)
+        .sim_system(move |ctx: &mut Ctx| {
+            let sprite = ctx.world.query::<&ponko::d2::Sprite>().iter().next().unwrap().texture;
+            seen.lock().unwrap().push(ctx.gfx.texture_size(sprite).x);
+            if ctx.time.sim_tick() == 2 {
+                write_png(&path, 8, 8, [0, 255, 0, 255]);
+            }
+        })
+        .run_headless_with(5, move |ctx| {
+            ctx.assets
+                .add_source(MemorySource::new("levels").with("late.json", level.to_string()));
+            ctx.load_scene("late.json").unwrap();
+        });
+    let sizes = sizes.lock().unwrap();
+    assert_eq!((sizes[0], *sizes.last().unwrap()), (64.0, 8.0), "{sizes:?}");
+}
+
 /// Loads a 4 x 4 image, saves it as `w` x `h` on tick 2, and calls `check`
 /// on tick 4 with the handle it was loaded as.
 fn resize(file: &str, (w, h): (u32, u32), check: impl Fn(&mut Ctx, Texture) + 'static) {

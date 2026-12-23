@@ -20,11 +20,11 @@ pub use self::draw::bytes;
 use self::list::{Item, Query, Sort, State};
 pub use self::new::NewFile;
 use super::{Panel, PanelDef, Place};
+use crate::commands::COMMAND_SHIFT;
 use crate::editor::{Editor, Request};
 use crate::import::Target;
-use crate::log::Level as Weight;
 use crate::theme::{size, space, theme};
-use crate::{files, icons, widgets};
+use crate::{files, icons, rearrange, widgets};
 
 inventory::submit! {
     PanelDef {
@@ -38,8 +38,9 @@ inventory::submit! {
     }
 }
 
-/// Files being dragged: the one under the pointer, and all of them.
-pub struct DraggedFile(pub String, pub Vec<String>);
+/// What is dragged out of the Files panel: the one under the pointer, all
+/// files, and all folders, which only fit into other folders.
+pub struct DraggedFile(pub String, pub Vec<String>, pub Vec<String>);
 
 /// The folder of the engine's own shapes, which has no place on the disk.
 pub const BUILT_IN: &str = "shape:";
@@ -95,11 +96,6 @@ impl Looks {
     }
 }
 
-/// A question the panel asks before it does something.
-enum Asking {
-    Delete(Vec<String>, String),
-}
-
 #[derive(Default)]
 pub struct Files {
     /// The folder shown; empty for the top.
@@ -125,7 +121,6 @@ pub struct Files {
     typed: (String, f64),
     /// Where the rectangle that selects began, in the content.
     rectangle: Option<Pos2>,
-    asking: Option<Asking>,
     /// Whether the panel has the keys: it was clicked last.
     keys: bool,
 }
@@ -270,22 +265,6 @@ impl Files {
         }
     }
 
-    fn delete(&mut self, editor: &mut Editor, names: Vec<String>) {
-        let Some(project) = &editor.project else { return };
-        match files::used_in_words(project, &names) {
-            Some(used) => self.asking = Some(Asking::Delete(names, used)),
-            None => files::delete(editor, &names),
-        }
-    }
-
-    fn rename(&mut self, editor: &mut Editor, from: &str, to: &str) {
-        match files::rename(editor, from, to) {
-            Ok(Some(name)) => self.pick(&name),
-            Ok(None) => {}
-            Err(error) => editor.toast(Weight::Error, error),
-        }
-    }
-
     fn start_rename(&mut self, name: &str) {
         self.renaming = Some((name.to_string(), list::title(name).to_string()));
         self.pick(name);
@@ -365,13 +344,24 @@ impl Files {
         if back || pressed(Key::Delete) {
             let names = real(self);
             if !names.is_empty() {
-                self.delete(editor, names);
+                rearrange::delete(editor, names);
             }
         }
         if pressed(Key::F2)
             && let [name] = real(self).as_slice()
         {
             self.start_rename(name);
+        }
+        if ui.input_mut(|i| i.consume_key(Modifiers::ALT, Key::F12))
+            && let [name] = self.chosen().as_slice()
+        {
+            find_uses(editor, name);
+        }
+        // The one with more keys first.
+        for (keys, redo) in [(COMMAND_SHIFT, true), (Modifiers::COMMAND, false)] {
+            if ui.input_mut(|i| i.consume_key(keys, Key::Z)) {
+                rearrange::undo(editor, redo);
+            }
         }
         if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::D)) {
             self.duplicate(editor, &real(self));
@@ -436,7 +426,7 @@ impl Files {
     }
 
     /// The way from the top to the folder shown, each part to click.
-    fn path(&mut self, ui: &mut Ui, editor: &Editor, room: f32) {
+    fn path(&mut self, ui: &mut Ui, editor: &mut Editor, room: f32) {
         let t = theme(ui);
         let top = editor.project.as_ref().map_or("assets", |p| p.name.as_str());
         let mut parts = vec![(top.to_string(), String::new())];
@@ -491,6 +481,7 @@ impl Files {
             let response = ui.add(button.truncate());
             if !folder.ends_with(':') && self.search.is_empty() {
                 editor.drop_spot(response.rect, Target::Folder(folder.clone()));
+                take_drop(ui, editor, &response, folder);
             }
             if response.clicked() {
                 to = Some(folder.clone());
@@ -557,45 +548,6 @@ impl Files {
                 }
             });
         });
-    }
-
-    /// The question before something is deleted that is in use.
-    fn question(&mut self, ui: &mut Ui, editor: &mut Editor) {
-        let Some(Asking::Delete(names, used)) = &self.asking else {
-            return;
-        };
-        let t = theme(ui);
-        let what = match names.as_slice() {
-            [one] => list::title(one).to_string(),
-            many => format!("{} files", many.len()),
-        };
-        let mut answer = None;
-        let frame = egui::Frame::new()
-            .fill(t.selected)
-            .inner_margin(egui::Margin::symmetric(12, 6));
-        frame.show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            ui.horizontal_wrapped(|ui| {
-                ui.label(widgets::icon(icons::WARNING_CIRCLE).color(t.accent));
-                ui.label(format!("{what}: {used}. Move to the trash?"));
-                if ui.button("Move to trash").clicked() {
-                    answer = Some(true);
-                }
-                if ui.button("Keep").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
-                    answer = Some(false);
-                }
-                if names.len() == 1 && ui.button("Show where").clicked() {
-                    self.search = list::search_uses(&names[0]);
-                    answer = Some(false);
-                }
-            });
-        });
-        if let Some(yes) = answer
-            && let Some(Asking::Delete(names, _)) = self.asking.take()
-            && yes
-        {
-            files::delete(editor, &names);
-        }
     }
 
     /// The items, as tiles or rows.
@@ -788,7 +740,6 @@ impl Panel for Files {
         }
         self.bar(ui, editor);
         self.look(editor);
-        self.question(ui, editor);
         self.footer(ui, editor);
         if whole.width() > 560.0 {
             self.tree(ui, editor);
@@ -815,6 +766,35 @@ impl Files {
     fn is_untouched(&self, editor: &Editor) -> bool {
         let files = editor.project.as_ref().map_or(&[][..], |p| p.assets.as_slice());
         files.is_empty() && self.folder.is_empty() && self.search.is_empty() && self.making.is_none()
+    }
+}
+
+/// Lists what uses `name` in a panel of its own.
+fn find_uses(editor: &mut Editor, name: &str) {
+    editor.files.uses_of = Some(name.to_string());
+    editor.request(Request::Panel("uses"));
+}
+
+/// Moves what is dropped on `response` into `folder`.
+fn take_drop(ui: &Ui, editor: &mut Editor, response: &egui::Response, folder: &str) {
+    let Some(over) = response.dnd_hover_payload::<DraggedFile>() else {
+        return;
+    };
+    let names = [over.2.as_slice(), over.1.as_slice()].concat();
+    let project = editor.project.as_ref();
+    let moves = |name: &String| {
+        let real = project.is_some_and(|p| p.asset(name).is_some());
+        real && parent(name) != folder && *name != folder
+    };
+    let names: Vec<String> = names.into_iter().filter(moves).collect();
+    if names.is_empty() {
+        return;
+    }
+    let line = Stroke::new(1.5, theme(ui).accent);
+    let round = egui::CornerRadius::same(space::ROUND);
+    ui.painter().rect_stroke(response.rect, round, line, StrokeKind::Inside);
+    if response.dnd_release_payload::<DraggedFile>().is_some() {
+        rearrange::move_into(editor, &names, folder);
     }
 }
 

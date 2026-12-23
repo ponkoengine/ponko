@@ -20,6 +20,7 @@ use crate::palette::Palette;
 use crate::placing::Placer;
 use crate::preview::Preview;
 use crate::project::{AssetKind, Project};
+use crate::rearrange;
 use crate::runner::Runner;
 use crate::schema::Catalog;
 use crate::settings::{Settings, Workspace};
@@ -40,6 +41,8 @@ pub enum Request {
     Another(&'static str),
     /// Show an asset: a level in a view, others in their editor.
     Open(String),
+    /// Open an asset and show one entity in it, by its id in the file.
+    Show(String, Option<Id>),
     /// Open a project, asking first if something in the open one is unsaved.
     OpenProject(PathBuf),
     /// Open a project now, whatever happens to the open one.
@@ -65,20 +68,13 @@ pub enum Leaving {
     Window,
 }
 
-/// What the hierarchy has the keys for, while the pointer is over it.
-#[derive(Debug, Default)]
-pub struct Listing {
-    /// Letters jump to a name.
-    pub letters: bool,
-    /// The entities found by its search.
-    pub found: Option<Vec<Id>>,
-}
-
 /// A short message in the corner.
 pub struct Toast {
     pub weight: Weight,
     pub text: String,
     pub since: Instant,
+    /// The text of a button on it, and the command that it runs.
+    pub button: Option<(&'static str, &'static str)>,
 }
 
 /// Levels are opened and closed by the dock; see `dock.rs`.
@@ -91,7 +87,7 @@ pub struct Editor {
     pub project: Option<Project>,
     pub workspace: Workspace,
     pub catalog: Catalog,
-    levels: Vec<Level>,
+    pub(crate) levels: Vec<Level>,
     /// The name of the level in front.
     active: Option<String>,
     pub runner: Runner,
@@ -108,6 +104,8 @@ pub struct Editor {
     pub drawer: bool,
     /// Files on their way in from the system's file manager.
     pub import: Import,
+    /// What was done with files, and is asked before it is.
+    pub files: rearrange::Files,
     /// What is dragged over a level's view.
     pub placer: Placer,
     /// The frame in which the Files panel last had the keys.
@@ -123,7 +121,10 @@ pub struct Editor {
     pub waived: Vec<crate::physics::Need>,
     /// The entity or folder whose name is being edited in the hierarchy.
     pub renaming: Option<Item>,
-    pub listing: Listing,
+    /// While the pointer is over the hierarchy: the entities its search found.
+    pub found: Option<Vec<Id>>,
+    /// The search of the hierarchy is to have the keys.
+    pub finding: bool,
     /// The last entities copied, and text the system just pasted.
     pub copied: Option<String>,
     pub paste_text: Option<String>,
@@ -167,6 +168,7 @@ impl Editor {
             show_in_files: None,
             drawer: false,
             import: Import::default(),
+            files: rearrange::Files::default(),
             placer: Placer::default(),
             keys_at: None,
             opens_programs: true,
@@ -174,7 +176,8 @@ impl Editor {
             question: None,
             waived: Vec::new(),
             renaming: None,
-            listing: Listing::default(),
+            found: None,
+            finding: false,
             copied: None,
             paste_text: None,
             tool: "move",
@@ -209,7 +212,7 @@ impl Editor {
 
     /// Whether something lies over the window that has the keys.
     pub fn is_covered(&self) -> bool {
-        self.palette.is_some() || self.preview.is_some()
+        self.palette.is_some() || self.preview.is_some() || self.files.asking.is_some()
     }
 
     /// The Files panel has the keys in this frame.
@@ -482,6 +485,7 @@ impl Editor {
                 self.runner.open(&project.root, self.builds_ahead);
                 self.runner.program.clone_from(&self.workspace.play.program);
                 self.project = Some(project);
+                rearrange::opened(self);
             }
             Err(error) => self.toast(Weight::Error, error),
         }
@@ -534,6 +538,7 @@ impl Editor {
         }
         if let Some(changes) = self.project.as_mut().and_then(Project::poll) {
             self.assets_changed(&changes.written, &changes.gone);
+            rearrange::look(self);
         }
         if let Some(project) = &self.project {
             self.thumbnails.work(&self.ctx, self.gpu.as_ref(), project);
@@ -591,12 +596,23 @@ impl Editor {
 
     /// Says something in the corner of the window for a few seconds.
     pub fn toast(&mut self, weight: Weight, text: impl Into<String>) {
+        self.toast_with(weight, text, None);
+    }
+
+    /// The same with a button that runs a command: its text and the id.
+    pub fn toast_with(
+        &mut self,
+        weight: Weight,
+        text: impl Into<String>,
+        button: Option<(&'static str, &'static str)>,
+    ) {
         let text = text.into();
         self.toasts.retain(|t| t.text != text);
         self.toasts.push(Toast {
             weight,
             text,
             since: Instant::now(),
+            button,
         });
         self.ctx.request_repaint();
     }
@@ -616,7 +632,8 @@ impl Editor {
 
 /// How long a toast stays: longer for more text.
 fn toast_time(toast: &Toast) -> f32 {
-    let base = if toast.weight == Weight::Error { 6.0 } else { 3.0 };
+    let stays = toast.weight == Weight::Error || toast.button.is_some();
+    let base = if stays { 6.0 } else { 3.0 };
     base + toast.text.len() as f32 / (size::BODY * 2.0)
 }
 
