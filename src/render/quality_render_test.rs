@@ -413,6 +413,29 @@ fn a_scaled_scene_is_the_same_picture_at_the_windows_size() {
     assert!(!f.renderer.scales_output());
 }
 
+/// Compiling SMAA's shaders again for every new size made each step of a
+/// window being resized a long frame.
+#[test]
+fn a_new_size_or_mode_keeps_smaas_compiled_shaders() {
+    let Some(mut f) = Fixture::new() else { return };
+    f.ctx.scene3d.post.anti_aliasing = AntiAliasing::Smaa;
+    let first = f.draw();
+    let compiled = f.renderer.smaa_pipeline();
+    assert!(compiled.is_some());
+    for scale in [0.5, 1.5, 1.0] {
+        f.ctx.scene3d.post.render_scale = scale;
+        f.draw();
+        assert_eq!(f.renderer.smaa_pipeline(), compiled, "scale {scale}");
+    }
+    f.ctx.scene3d.post.anti_aliasing = AntiAliasing::None;
+    let plain = f.draw();
+    assert_eq!(f.renderer.smaa_pipeline(), None);
+    assert_ne!(plain, first);
+    f.ctx.scene3d.post.anti_aliasing = AntiAliasing::Smaa;
+    assert_eq!(f.draw(), first, "the same picture as before");
+    assert_eq!(f.renderer.smaa_pipeline(), compiled);
+}
+
 #[test]
 fn shadow_maps_are_made_again_at_the_new_resolution_and_count() {
     let Some(mut f) = Fixture::new() else { return };

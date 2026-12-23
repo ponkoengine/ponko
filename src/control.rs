@@ -2009,7 +2009,10 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
             };
             // Checked before the world is serialized, which can be slow.
             check_tool_path(path, "json")?;
-            let save = ctx.world.save().map_err(|e| e.to_string())?;
+            let mut save = ctx.world.save().map_err(|e| e.to_string())?;
+            if let Some(players) = ctx.multiplayer_save() {
+                save[crate::storage::MULTIPLAYER] = players;
+            }
             let text = serde_json::to_string(&save).map_err(|e| e.to_string())?;
             let path = write_game_file(path, "json", text.as_bytes(), overwrite)?;
             json!({
@@ -2072,7 +2075,7 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
             let text = std::fs::read_to_string(&path).map_err(|e| format!("could not read {}: {e}", path.display()))?;
             let save: Value =
                 serde_json::from_str(&text).map_err(|e| format!("{} is not JSON: {e}", path.display()))?;
-            ctx.replace_world(&save)?;
+            ctx.go_on_from(&save)?;
             json!({ "path": path, "entities": ctx.world.len() })
         }
         "sim.pause" => {

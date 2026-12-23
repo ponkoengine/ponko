@@ -178,6 +178,27 @@ pub struct MeshSkin {
     pub weights: Vec<[f32; 4]>,
 }
 
+impl MeshSkin {
+    /// One joint, `Root`, that carries all of a mesh of `vertices`: for a
+    /// mesh whose blend shapes a clip moves, but no bones.
+    pub(crate) fn one_joint(vertices: usize) -> Self {
+        let still = glam::Mat4::IDENTITY.to_cols_array();
+        Self {
+            nodes: vec![SkinNode {
+                name: "Root".into(),
+                parent: None,
+                matrix: still,
+            }],
+            root: Some(0),
+            joints: vec![0],
+            inverse_binds: vec![still],
+            indices: vec![[0; 4]; vertices],
+            weights: vec![[1.0, 0.0, 0.0, 0.0]; vertices],
+            ..Default::default()
+        }
+    }
+}
+
 /// A sampled local-pose clip in Unity coordinates.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SkinAnimation {
