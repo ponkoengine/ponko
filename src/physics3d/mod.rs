@@ -1750,6 +1750,8 @@ pub(crate) fn start(ctx: &mut Ctx, gravity: Vec3) {
     ctx.world.reflect::<SquareColliderFocus>();
     ctx.world.reflect::<TerrainCollider>();
     ctx.world.reflect::<Joint3D>();
+    ctx.world.reflect::<ContactModifier3D>();
+    ctx.world.reflect::<crate::water::Buoyancy>();
 }
 
 /// Steps the 3D physics world one simulation tick: picks up new, changed

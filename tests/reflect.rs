@@ -208,17 +208,23 @@ fn games_reflect_the_builtin_components_by_default() {
         "PrefabParts",
         "RenderLayers",
         "SaveRegion",
+        "Shared",
         "Skeleton2D",
         "SmoothMotion",
         "SpotLight2D",
         "Sprite",
         "Transform2D",
     ];
+    if cfg!(feature = "navmesh") {
+        expected.extend(["NavAgent3D", "NavObstacle3D"]);
+        expected.sort();
+    }
     if cfg!(feature = "3d") {
         expected.push("Transform3D");
         expected.extend([
             "AttachToJoint",
             "Attached3D",
+            "CharacterAnimator",
             "SkinOf",
             "Decal3D",
             "LodFadeTime",

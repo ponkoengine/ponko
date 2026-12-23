@@ -26,6 +26,7 @@ use glam::{Vec2, Vec3};
 use navmesh_rs::{Limits, Workspace, bake, crowd, detour, recast, tilecache};
 use ponko_ecs::Component;
 use ponko_ecs::{Entity, World};
+use serde::{Deserialize, Serialize};
 use shape::Footprint;
 pub use shape::{NavConvexPolygon, NavObstacleShape};
 use std::sync::Arc;
@@ -881,6 +882,27 @@ impl<'a> Search<'a> {
         Ok(corners.into_iter().map(|p| Vec3::from_array(p.pos)).collect())
     }
 
+    /// Whether a saved path (`path` + `offset`, in the mesh's coordinates)
+    /// still leads over `corridor`: a mesh baked from other ground may have
+    /// other polygons under the same numbers.
+    fn leads_along(&mut self, corridor: &[detour::PolyRef], path: &[Vec3], offset: Vec3) -> bool {
+        /// How many points to look at: each is compared with every polygon.
+        const SAMPLES: usize = 16;
+        if corridor.is_empty() || !changes::is_open(self.mesh, corridor) {
+            return false;
+        }
+        let near = self.settings.cell_size;
+        let Ok(query) = self.query() else { return false };
+        let samples = path.iter().step_by((path.len() / SAMPLES).max(1)).chain(path.last());
+        samples.into_iter().all(|&p| {
+            let p = p + offset;
+            corridor.iter().any(|&poly| {
+                let on = query.closest_point_on_poly(poly, &p.to_array());
+                on.is_ok_and(|(q, _)| Vec3::from_array(q).distance(p) <= near)
+            })
+        })
+    }
+
     /// An agent's way from `from` to `to`, sampled along the surface, and the
     /// polygons of its corridor.
     // Resolve heights through connected polygons, never a global nearest lookup
@@ -952,7 +974,7 @@ impl<'a> Search<'a> {
 /// let obstacle = ponko::d3::NavObstacle::new(Vec3::ZERO, Vec3::ONE);
 /// assert_eq!(obstacle.center, Vec3::ZERO);
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Component)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Component)]
 #[non_exhaustive]
 pub struct NavObstacle3D {
     /// Center in world space.
@@ -976,12 +998,14 @@ pub struct NavObstacle3D {
     /// let mut crate_box = ponko::d3::NavObstacle::new(Vec3::ZERO, vec3(1.0, 0.5, 0.25));
     /// crate_box.yaw = std::f32::consts::FRAC_PI_4;
     /// ```
+    #[serde(default)]
     pub yaw: f32,
     /// The footprint: a box (the default), a cylinder or a convex polygon.
     /// ```
     /// # use ponko::prelude::*;
     /// assert_eq!(ponko::d3::NavObstacle::new(Vec3::ZERO, Vec3::ONE).shape, ponko::d3::NavObstacleShape::Box);
     /// ```
+    #[serde(default)]
     pub shape: NavObstacleShape,
     /// Rebuild cached heightfield layers to cut a real hole of the exact
     /// shape. Default false. Needs a mesh baked with `NavBakeSettings::carving`;
@@ -990,6 +1014,7 @@ pub struct NavObstacle3D {
     /// # use ponko::prelude::*;
     /// assert!(!ponko::d3::NavObstacle::new(Vec3::ZERO, Vec3::ONE).carve);
     /// ```
+    #[serde(default)]
     pub carve: bool,
 }
 impl NavObstacle3D {
@@ -1070,7 +1095,8 @@ impl NavObstacle3D {
 /// };
 /// assert_eq!(agent.radius, 0.3);
 /// ```
-#[derive(Clone, Debug, Component)]
+#[derive(Clone, Debug, Serialize, Deserialize, Component)]
+#[serde(default)]
 pub struct NavAgent3D {
     /// Maximum speed in world units per second. Nonpositive/nonfinite stops.
     /// ```
@@ -1120,13 +1146,15 @@ pub struct NavAgent3D {
     /// Progress kept by [`step_navmesh3d`]: the current path, the crowd slot
     /// and the speed reached. Opaque; fill it with `..Default::default()`.
     /// Copying it along with a clone is fine: the step notices it belongs to
-    /// another entity and plans again.
+    /// another entity and plans again. A save holds the path, so an agent
+    /// walks on along it after a load, unless the mesh there is another now.
     /// ```
     /// # use ponko::prelude::*;
     /// let walker = ponko::d3::NavAgent { speed: 2.0, ..Default::default() };
     /// let runner = ponko::d3::NavAgent { speed: 6.0, ..walker.clone() };
     /// assert_eq!(runner.radius, walker.radius);
     /// ```
+    #[serde(skip_serializing_if = "NavAgentState::is_new")]
     pub state: NavAgentState,
 }
 impl Default for NavAgent3D {
@@ -1153,7 +1181,8 @@ impl Default for NavAgent3D {
 /// let agent = ponko::d3::NavAgent::default();
 /// let _progress: &ponko::d3::NavAgentState = &agent.state;
 /// ```
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(into = "Progress", from = "Progress")]
 pub struct NavAgentState {
     crowd_id: Option<crowd::AgentId>,
     /// Where the crowd had the agent, in the mesh's coordinates: a slot that
@@ -1175,11 +1204,67 @@ pub struct NavAgentState {
     /// How the last step moved the agent, in m/s.
     velocity: Vec3,
     status: NavAgentStatus,
+    /// It comes from a save and hasn't been looked at since.
+    loaded: bool,
+}
+
+/// What a save holds of a [`NavAgentState`]: not the crowd's slot nor the
+/// layout, which are of this run.
+#[derive(Serialize, Deserialize, Default)]
+#[serde(default)]
+struct Progress {
+    destination: Option<Vec3>,
+    /// Where the last step left the agent.
+    position: Option<Vec3>,
+    /// The rest of the path; its end stays when the agent is there.
+    path: Vec<Vec3>,
+    at_the_end: bool,
+    polygons: Vec<detour::PolyRef>,
+    remaining: f32,
+    speed: f32,
+    velocity: Vec3,
+    status: NavAgentStatus,
+}
+
+impl From<NavAgentState> for Progress {
+    fn from(mut s: NavAgentState) -> Self {
+        let at_the_end = s.corner >= s.path.len();
+        s.path.drain(..s.corner.min(s.path.len().saturating_sub(1)));
+        Self {
+            destination: s.planned_destination,
+            position: s.expected_position.is_finite().then_some(s.expected_position),
+            at_the_end,
+            path: s.path,
+            polygons: s.corridor,
+            remaining: s.remaining,
+            speed: s.speed,
+            velocity: s.velocity,
+            status: s.status,
+        }
+    }
+}
+
+impl From<Progress> for NavAgentState {
+    fn from(p: Progress) -> Self {
+        Self {
+            corner: if p.at_the_end { p.path.len() } else { 0 },
+            path: p.path,
+            corridor: p.polygons,
+            remaining: p.remaining,
+            planned_destination: p.destination,
+            expected_position: p.position.unwrap_or(Vec3::NAN),
+            speed: p.speed,
+            velocity: p.velocity,
+            status: p.status,
+            loaded: true,
+            ..Self::new()
+        }
+    }
 }
 
 /// How a [`NavAgent`](NavAgent3D) is getting on, from
 /// [`NavAgent::status`](NavAgent3D::status).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum NavAgentStatus {
     /// It has no destination (or no navigation step has run yet).
@@ -1268,7 +1353,12 @@ impl NavAgentState {
             speed: 0.0,
             velocity: Vec3::ZERO,
             status: NavAgentStatus::Idle,
+            loaded: false,
         }
+    }
+    /// No step has seen it yet: nothing to save.
+    fn is_new(&self) -> bool {
+        self.planned_destination.is_none() && self.expected_position.is_nan() && self.status == NavAgentStatus::Idle
     }
     /// Standing still, with no route: the next destination is planned afresh.
     fn stop(&mut self, status: NavAgentStatus) {
@@ -1411,7 +1501,11 @@ fn follow_paths(world: &mut World, nav: &mut NavState, dt: f32) {
             // Teleported, or a copy of another agent: from a standstill.
             s.speed = 0.0;
             s.layout = None;
+        } else if s.loaded && search.leads_along(&s.corridor, &s.path[s.corner.min(s.path.len())..], o) {
+            // From a save, on the mesh it was planned on.
+            s.layout = Some(changes.now().clone());
         }
+        s.loaded = false;
         if s.planned_destination != Some(destination)
             || (!changes.is_now(s.layout.as_ref())
                 && path_affected(s, changes, &nav.mesh, t.position + o, destination + o))

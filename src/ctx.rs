@@ -509,6 +509,11 @@ impl Ctx {
             crate::reflect::WorldReflect::reflect::<crate::d3::ReflectionProbe>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::d3::ReflectionRefresh>(&mut world);
         }
+        #[cfg(feature = "navmesh")]
+        {
+            crate::reflect::WorldReflect::reflect::<crate::d3::NavAgent>(&mut world);
+            crate::reflect::WorldReflect::reflect::<crate::d3::NavObstacle>(&mut world);
+        }
         crate::reflect::reflect_derived(&mut world);
         world.snapshot_resource::<crate::timers::TimerClock>();
         crate::hierarchy::keep_in_snapshots(&mut world);
