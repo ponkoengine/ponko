@@ -87,6 +87,7 @@ mod lockstep_conformance;
 #[cfg(test)]
 mod message_conformance;
 mod messages;
+mod quality;
 pub mod parts;
 mod players;
 #[cfg(test)]
@@ -96,6 +97,7 @@ mod replication_conformance;
 #[cfg(test)]
 mod scripted;
 pub use link::LinkQuality;
+pub use quality::PeerQuality;
 pub use messages::{Lane, MAX_MESSAGE_BYTES, MessageEvent, MessageStats, NetMessages, PeerId};
 
 mod bind;

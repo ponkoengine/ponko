@@ -108,6 +108,8 @@ const KNOWN: usize = 1024;
 const MAX_BACKLOG: usize = 64 * MAX_MESSAGE_BYTES;
 const TOO_FAR_BEHIND: &str = "too far behind: too much waits to be sent to this peer";
 const LEFT: &str = "disconnected locally";
+/// The most characters of a reason a goodbye carries.
+const MAX_REASON: usize = 200;
 const TOO_MANY_UNREAD: &str = "too many unread messages from this peer";
 
 /// Delivery policy; ordering is independent in each direction and peer.
@@ -322,6 +324,7 @@ struct Link {
     cookie: [u8; COOKIE],
     /// This peer's messages in the endpoint's `events`.
     unread: Unread,
+    meter: super::quality::Meter,
     /// This peer's messages in the endpoint's `internal`.
     internal: Unread,
     /// Reliable internal messages that wait for room in the lane, in order,
@@ -380,6 +383,7 @@ impl Link {
             received_unreliable: None,
             cookie: [0; COOKIE],
             unread: Unread::default(),
+            meter: super::quality::Meter::default(),
             internal: Unread::default(),
             backlog: VecDeque::new(),
             backlog_bytes: 0,
@@ -860,6 +864,8 @@ pub struct NetMessages {
     internal: VecDeque<(PeerId, bool, renet::Bytes)>,
     /// Why a client's link to its host ended.
     ended: Option<String>,
+    /// `ended` is the host's own words, for the player.
+    host_said_why: bool,
     /// Messages of `ctx.net`'s player list, from the internal lane.
     session: VecDeque<(PeerId, renet::Bytes)>,
     /// A client's own, and those a host has seen, the oldest first.
@@ -936,6 +942,7 @@ impl NetMessages {
             failure: None,
             internal: VecDeque::new(),
             ended: None,
+            host_said_why: false,
             session: VecDeque::new(),
             identity: if hosting { [0; 16] } else { secret() },
             known: VecDeque::new(),
@@ -1460,9 +1467,11 @@ impl NetMessages {
             .is_none_or(|sent| self.now.saturating_sub(sent) >= INTERVAL)
         {
             if link.connected {
-                self.transmit(link, HEARTBEAT, &[]);
+                let beat = link.meter.heartbeat(self.now);
+                self.transmit(link, HEARTBEAT, &beat);
             } else {
-                self.transmit(link, HELLO, &link.hello(&self.identity));
+                let hello = link.hello(&self.identity);
+                self.transmit(link, HELLO, &hello);
             }
             link.last_sent = Some(self.now);
         }
@@ -1573,10 +1582,10 @@ impl NetMessages {
                 .iter()
                 .max_by(|a, b| a.1.unread.share().total_cmp(&b.1.unread.share()))
                 .map(|(&p, _)| p);
-            let Some((peer, link)) = most.and_then(|p| self.links.remove_entry(&p)) else {
+            let Some((peer, mut link)) = most.and_then(|p| self.links.remove_entry(&p)) else {
                 break;
             };
-            self.transmit(&link, BYE, &[]);
+            self.transmit(&mut link, BYE, &[]);
             self.forget_messages(peer);
             self.lost(peer, TOO_MANY_UNREAD.into());
         }
@@ -1584,7 +1593,8 @@ impl NetMessages {
     /// Sends one datagram to a peer. An error is that peer's alone: it is
     /// counted, and the poll returns it once everyone is served. Whether
     /// the datagram was submitted (or lost without an error).
-    fn transmit(&mut self, link: &Link, kind: u8, data: &[u8]) -> bool {
+    fn transmit(&mut self, link: &mut Link, kind: u8, data: &[u8]) -> bool {
+        link.meter.sent = link.meter.sent.wrapping_add(1);
         match self.send_raw(link.addr, kind, link.client_nonce, link.server_nonce, data) {
             Ok(()) => true,
             Err(e) => {
@@ -1638,12 +1648,12 @@ impl NetMessages {
                 _ => true,
             }
     }
-    /// Takes one answer to `addr`, a stranger, from the budgets, if they
-    /// allow one (a host's; an endpoint that isn't one answers none).
     /// How long this endpoint has been polled, on its own clock.
     pub(crate) fn clock(&self) -> Duration {
         self.now
     }
+    /// Takes one answer to `addr`, a stranger, from the budgets, if they
+    /// allow one (a host's; an endpoint that isn't one answers none).
     fn may_answer_stranger(&mut self, addr: SocketAddr) -> bool {
         let now = self.now;
         self.stranger_budget.as_mut().is_some_and(|b| b.take(now, addr))
@@ -1656,6 +1666,7 @@ impl NetMessages {
         let peer = *self.by_addr.get(&addr)?;
         self.links.get(&peer).filter(|l| l.addr == addr).map(|_| peer)
     }
+
     fn receive(&mut self, addr: SocketAddr, data: &[u8]) {
         if data.len() < HEADER || &data[..3] != MAGIC_FAMILY {
             return;
@@ -1672,7 +1683,7 @@ impl NetMessages {
                     && let Some(mut link) = self.links.remove(&peer)
                 {
                     link.last_seen = self.now;
-                    self.transmit(&link, WELCOME, &[]);
+                    self.transmit(&mut link, WELCOME, &[]);
                     self.links.insert(peer, link);
                 }
                 return;
@@ -1711,7 +1722,7 @@ impl NetMessages {
                 self.answer(addr, FULL, cn, &[]);
                 return;
             }
-            let link = Link::new(addr, cn, nonce(), self.now);
+            let mut link = Link::new(addr, cn, nonce(), self.now);
             let peer = known.unwrap_or_else(|| {
                 let peer = PeerId(self.next_peer);
                 // One a nanosecond would take centuries to run out.
@@ -1726,7 +1737,7 @@ impl NetMessages {
                 }
                 self.known.push_back((identity, peer));
             }
-            self.transmit(&link, WELCOME, &[]);
+            self.transmit(&mut link, WELCOME, &[]);
             self.links.insert(peer, link);
             self.by_addr.insert(addr, peer);
             self.events.push_back(MessageEvent::Connected(peer));
@@ -1766,14 +1777,23 @@ impl NetMessages {
             return;
         }
         link.last_seen = self.now;
+        link.meter.received = link.meter.received.wrapping_add(1);
         match kind {
+            HEARTBEAT => link.meter.heard(self.now, &data[HEADER..]),
             DATA => link.renet.process_packet(&data[HEADER..]),
             BYE => {
                 // What it said before it left arrives first.
                 if let Some(mut link) = self.links.remove(&peer) {
                     let _ = self.take_messages(peer, &mut link);
                 }
-                self.lost(peer, "peer disconnected".into());
+                let said = String::from_utf8_lossy(&data[HEADER..]);
+                let said = super::players::one_line(&said, MAX_REASON);
+                if said.is_empty() {
+                    self.lost(peer, "peer disconnected".into());
+                } else {
+                    self.lost(peer, said);
+                    self.host_said_why = !self.hosting;
+                }
             }
             _ => {}
         }
@@ -1819,6 +1839,11 @@ impl NetMessages {
     pub(crate) fn ended(&self) -> Option<Option<&str>> {
         let why = self.ended.as_deref()?;
         Some((why != LEFT).then_some(why))
+    }
+    /// Whether [`ended`](Self::ended) is what the host wrote
+    /// ([`disconnect_because`](Self::disconnect_because)).
+    pub(crate) fn host_said_why(&self) -> bool {
+        self.host_said_why
     }
     /// Takes the oldest event, if any: [`events`](Self::events) one at a time
     /// (dropping that iterator early discards the rest; this doesn't).
@@ -1866,13 +1891,42 @@ impl NetMessages {
     /// nets[1].disconnect(ponko::net::PeerId::HOST).unwrap();
     /// ```
     pub fn disconnect(&mut self, peer: PeerId) -> Result<(), Error> {
+        self.disconnect_because(peer, "")
+    }
+    /// [`disconnect`](Self::disconnect) with a reason, which arrives in the
+    /// other side's [`Disconnected`](MessageEvent::Disconnected) event: a
+    /// line for the player such as "The server restarts in a minute." Of a
+    /// longer one the first 200 characters go. In a game with
+    /// [`replication`](super::Replication), `ctx.net.status()` of the player
+    /// says it; [`ctx.net.kick`](super::Networking::kick) is the same there.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`disconnect`](Self::disconnect).
+    ///
+    /// ```
+    /// use ponko::net::{MessageEvent, NetMessages, PeerId};
+    /// use std::time::Duration;
+    /// let mut nets = NetMessages::loopback(2);
+    /// for _ in 0..40 {
+    ///     nets.iter_mut().for_each(|n| n.poll_elapsed(Duration::from_millis(20)).unwrap());
+    /// }
+    /// let guest = nets[0].next_event();
+    /// let Some(MessageEvent::Connected(guest)) = guest else { panic!() };
+    /// nets[0].disconnect_because(guest, "See you tomorrow!").unwrap();
+    /// nets[1].poll_elapsed(Duration::from_millis(20)).unwrap();
+    /// let goodbye = MessageEvent::Disconnected(PeerId::HOST, "See you tomorrow!".into());
+    /// assert!(nets[1].events().any(|e| e == goodbye));
+    /// ```
+    pub fn disconnect_because(&mut self, peer: PeerId, why: &str) -> Result<(), Error> {
+        let why = super::players::one_line(why, MAX_REASON);
         let link = self
             .links
             .remove(&peer)
             .ok_or_else(|| Error::new(ErrorKind::Network, "unknown peer"))?;
         self.lost(peer, LEFT.into());
         for _ in 0..3 {
-            self.send_raw(link.addr, BYE, link.client_nonce, link.server_nonce, &[])
+            self.send_raw(link.addr, BYE, link.client_nonce, link.server_nonce, why.as_bytes())
                 .map_err(Error::socket)?;
         }
         Ok(())
@@ -2038,11 +2092,28 @@ impl NetMessages {
         self.links.get(&peer).filter(|l| l.connected).map(|l| l.server_nonce)
     }
 
+    /// How good the connection to a peer is: round trip, jitter and loss,
+    /// over whatever it is connected with. `None` for the first moments and
+    /// for an unknown peer.
+    /// ```
+    /// use ponko::prelude::*;
+    /// fn ping(ctx: &mut Ctx) {
+    ///     let Some(messages) = &ctx.net.messages else { return };
+    ///     if let Some(quality) = messages.quality(ponko::net::PeerId::HOST) {
+    ///         println!("{} ms, {:.0} % lost", quality.round_trip.as_millis(), quality.loss * 100.0);
+    ///     }
+    /// }
+    /// # let _ = Game::new("t", 1, 1).system(ping);
+    /// ```
+    #[must_use]
+    pub fn quality(&self, peer: PeerId) -> Option<super::PeerQuality> {
+        self.links.get(&peer)?.meter.quality()
+    }
+
     /// The round trip to a peer, in milliseconds.
     pub(crate) fn ping_ms(&self, peer: PeerId) -> u32 {
-        self.links
-            .get(&peer)
-            .map_or(0, |l| (l.renet.rtt() * 1000.0).round() as u32)
+        let ms = self.quality(peer).map(|q| q.round_trip.as_secs_f64() * 1000.0);
+        ms.map_or(0, |ms| ms.round() as u32)
     }
 
     /// Queues `bytes` as an internal message from `peer`, as if it had

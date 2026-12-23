@@ -337,6 +337,12 @@ pub struct TickReport {
     pub entities: usize,
     /// Peers connected to the game's message endpoint, if it has one.
     pub peers: Option<usize>,
+    /// The median round trip to a peer
+    /// ([`NetMessages::quality`](crate::net::NetMessages::quality)), in
+    /// milliseconds: how far away the players are.
+    pub rtt_ms_median: Option<f64>,
+    /// The longest one: a single player's bad line, if the median is fine.
+    pub rtt_ms_worst: Option<f64>,
     /// Polls of that endpoint which left datagrams waiting, because more
     /// came than its clients should send
     /// ([`MessageStats::full_polls`](crate::net::MessageStats::full_polls)).
@@ -540,6 +546,11 @@ impl TickStats {
         messages: Option<&NetMessages>,
     ) -> TickReport {
         let full_polls = messages.map_or(0, |m| m.stats().full_polls);
+        let mut rtts: Vec<f64> = messages.map_or(Vec::new(), |m| {
+            let quality = m.peer_ids().filter_map(|p| m.quality(p));
+            quality.map(|q| q.round_trip.as_secs_f64() * 1000.0).collect()
+        });
+        rtts.sort_unstable_by(f64::total_cmp);
         self.samples.sort_unstable_by(f32::total_cmp);
         // Nearest rank: the smallest sample with 99% of them at or below it.
         let p99 = match self.samples.len() {
@@ -567,6 +578,8 @@ impl TickStats {
             skipped_ticks: self.skipped,
             entities,
             peers: messages.map(NetMessages::connected_peers),
+            rtt_ms_median: rtts.get(rtts.len() / 2).copied(),
+            rtt_ms_worst: rtts.last().copied(),
             // Another endpoint counts from zero.
             full_polls: full_polls.checked_sub(self.full_polls).unwrap_or(full_polls),
             rss_bytes: rss_bytes(),
