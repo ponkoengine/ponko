@@ -1,0 +1,12 @@
+{
+  "format": "ponko-look",
+  "version": 1,
+  "sun": { "height": 50, "turn": 140, "color": "#e6ecf2", "strength": 0.9, "shadows": 0.5 },
+  "sky": { "kind": "clouds", "light": 1.3, "haze": 3, "sun_size": 1.5, "stars": 0, "clouds": 0.95, "cloud_height": 0.2 },
+  "fog": { "density": 0.002, "height": 0, "falloff": 50, "start": 0, "end": 0, "sun_glow": 0, "beams": 0 },
+  "weather": { "kind": "dry" },
+  "picture": {
+    "exposure": 0.3, "curve": "aces", "glow": 0.03, "contrast": 1, "saturation": 0.9,
+    "temperature": 0, "tint": 0, "vignette": 0
+  }
+}

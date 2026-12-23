@@ -1,6 +1,12 @@
 {
   "format": "ponko-world",
   "version": 1,
+  "resources": {
+    "LevelLook": {
+      "based_on": "look:noon",
+      "camera": { "position": [3, 2.5, 4], "look_at": [0, 0, 0] }
+    }
+  },
   "entities": [
     { "entity": 0, "components": {"EntityName": "Ground", "Transform3D": {"position": [0.0, -0.5, 0.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [20.0, 1.0, 20.0]}, "Model": {"mesh": "shape:plane", "color": {"r": 0.561, "g": 0.722, "b": 0.447, "a": 1.0}}} },
     { "entity": 1, "components": {"EntityName": "Cube", "Transform3D": {"position": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0]}, "Model": {"mesh": "shape:cube", "color": {"r": 0.949, "g": 0.604, "b": 0.29, "a": 1.0}}, "Spin": null, "SmoothMotion": null} },

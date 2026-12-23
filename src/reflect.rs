@@ -1621,12 +1621,16 @@ pub fn component_list(world: &World) -> Value {
         );
     }
     let material = Some(Form::of::<crate::assets::MaterialFile>());
+    let look = Some(Form::of::<crate::look::LevelLook>());
     let list = json!({
         "format": "ponko-schema",
         "version": 1,
         "components": components,
         "resources": resources,
-        "files": [schema_item(crate::material_file::FORMAT, None, material)],
+        "files": [
+            schema_item(crate::material_file::FORMAT, None, material),
+            schema_item(crate::look::FORMAT, None, look),
+        ],
     });
     name_layers(world, list)
 }

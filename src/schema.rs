@@ -125,7 +125,7 @@ pub struct FieldNotes {
     #[serde(skip_serializing_if = "is_false")]
     pub angle: bool,
     /// The kind of file it names: `"image"`, `"model"`, `"sound"`,
-    /// `"prefab"`, `"level"`, `"material"`, `"terrain"`, `"skeleton"`, `"font"`, `"shader"`
+    /// `"prefab"`, `"level"`, `"material"`, `"look"`, `"terrain"`, `"skeleton"`, `"font"`, `"shader"`
     /// or `"text"`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub asset: Option<String>,

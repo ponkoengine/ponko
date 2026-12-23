@@ -57,10 +57,7 @@ fn setup(ctx: &mut Ctx) {
     // derive serde by themselves, resources when they are reflected here.
     ctx.world.reflect_resource::<Settings>();
 
-    ctx.scene3d.camera.position = vec3(3.0, 2.5, 4.0);
-    ctx.scene3d.camera.look_at(Vec3::ZERO);
-    ctx.scene3d.lighting.sun_direction = vec3(-0.6, -1.0, -0.4);
-
+    // The level brings its light, its sky and where the camera starts.
     let level = std::env::var("PONKO_LEVEL").unwrap_or_else(|_| LEVEL.to_string());
     if let Err(error) = ctx.load_scene(&level) {
         panic!("can't load the level: {error}");

@@ -478,7 +478,7 @@ pub fn flat_distance(a: Vec3, b: Vec3) -> f32 {
 
 /// The rotation that turns -Z towards `direction`, keeping +Y up (or +Z up
 /// when looking straight up or down).
-fn look_rotation(direction: Vec3) -> Quat {
+pub(crate) fn look_rotation(direction: Vec3) -> Quat {
     let forward = direction.try_normalize().unwrap_or(Vec3::NEG_Z);
     let up = if forward.y.abs() > 0.999 { Vec3::Z } else { Vec3::Y };
     let right = forward.cross(up).normalize();

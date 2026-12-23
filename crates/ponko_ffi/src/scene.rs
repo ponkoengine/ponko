@@ -2,6 +2,7 @@
 //! `assets/` (see `Ctx::load_scene` and `Ctx::spawn_prefab` in Rust).
 use std::ffi::c_char;
 
+use ponko::look::LevelLook;
 use ponko_ecs::Entity;
 
 use crate::ctx::{PonkoCtx, ctx_access, out, text};
@@ -22,6 +23,55 @@ use crate::{PonkoStatus, boundary, invalid_owned};
 pub unsafe extern "C" fn ponko_ctx_load_scene(ctx: *mut PonkoCtx, path: *const c_char) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe { ctx_access(ctx, |c| c.load_scene(text(path)?).map_err(invalid_owned)) })
+}
+
+/// `ponko_ctx_load_scene` that says what happens to the look of the level
+/// (its `LevelLook`: light, sky, fog, weather, picture): it goes over to the
+/// new one in `fade_seconds`, 0 for at once. Below 0 everything keeps looking
+/// as it does.
+/// # Safety
+/// Live ctx; `path` NUL-terminated.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_load_scene_with(std::ptr::null_mut(), c"a.json".as_ptr(), 1.5) } as u32, 1);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_load_scene_with(
+    ctx: *mut PonkoCtx,
+    path: *const c_char,
+    fade_seconds: f32,
+) -> PonkoStatus {
+    let look = if fade_seconds < 0.0 {
+        LevelLook::keep()
+    } else {
+        LevelLook::fade(fade_seconds)
+    };
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe { ctx_access(ctx, |c| c.load_scene_with(text(path)?, look).map_err(invalid_owned)) })
+}
+
+/// Shows a look now, without loading a level (Rust `Ctx::show_look`): `look`
+/// is what a level has as its `LevelLook`, as JSON, such as
+/// `{"based_on": "look:evening"}`. The light, the fog and the colours go
+/// there in `fade_seconds`; the camera stays. What is wrong in a file it is
+/// based on is logged, and the rest counts.
+/// # Safety
+/// Live ctx; `look` NUL-terminated.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_show_look(std::ptr::null_mut(), c"{}".as_ptr(), 0.0) } as u32, 1);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_show_look(
+    ctx: *mut PonkoCtx,
+    look: *const c_char,
+    fade_seconds: f32,
+) -> PonkoStatus {
+    let show = |c: &mut ponko::prelude::Ctx, text: &str| {
+        let look = serde_json::from_str::<LevelLook>(text).map_err(|e| invalid_owned(format!("the look: {e}")))?;
+        c.show_look(look, fade_seconds);
+        Ok(())
+    };
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe { ctx_access(ctx, |c| show(c, text(look)?)) })
 }
 
 /// `ponko_ctx_load_scene`, named for a lockstep game: the same load on

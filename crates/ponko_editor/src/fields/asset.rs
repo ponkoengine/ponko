@@ -39,7 +39,7 @@ fn kind(field: &Field) -> Option<AssetKind> {
             "level" => AssetKind::Level,
             "font" => AssetKind::Font,
             "shader" => AssetKind::Shader,
-            "text" | "prefab" | "material" => AssetKind::Text,
+            "text" | "prefab" | "material" | "look" => AssetKind::Text,
             _ => AssetKind::Other,
         });
     }
