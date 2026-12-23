@@ -477,6 +477,11 @@ impl Ctx {
             crate::reflect::WorldReflect::reflect::<crate::three::HeldItem>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::three::TerrainFile>(&mut world);
         }
+        #[cfg(feature = "3d")]
+        {
+            world.on_add::<crate::anim::CharacterAnimator>(crate::three::character::dress);
+            crate::reflect::reflect_character(&mut world);
+        }
         crate::reflect::WorldReflect::reflect::<RenderLayers>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::camera::CameraTarget>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::storage::SaveRegion>(&mut world);
