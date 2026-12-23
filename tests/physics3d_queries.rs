@@ -8,7 +8,8 @@ use std::cell::{Cell, RefCell};
 use std::f32::consts::FRAC_PI_4;
 use std::rc::Rc;
 
-use ponko::d3::{Collider, CollisionGroups, Hit, Physics, QueryFilter, RigidBody, Shape, Transform};
+use ponko::collision::{CollisionGroups, SeenLayers};
+use ponko::d3::{Collider, Hit, Physics, QueryFilter, RigidBody, Shape, Transform};
 use ponko::prelude::*;
 
 // Counts allocations made by the measuring thread only (the physics step and

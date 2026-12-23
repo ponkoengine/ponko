@@ -285,6 +285,18 @@ mod tests {
     }
 
     #[test]
+    fn what_only_the_game_knows_is_in_the_engines_schemas() {
+        let layer = |names: &[&str]| json!({ "type": "string", "format": "collision-layer", "enum": names });
+        let list = |names: &[&str]| json!({ "components": [{ "name": "Collider", "schema": layer(names) }] });
+        let mut catalog = Catalog::default();
+        catalog.add(&list(&["default"]), false);
+        catalog.add(&list(&["default", "bullet"]), true);
+        let collider = catalog.get("Collider").unwrap();
+        assert_eq!(collider.schema, Some(layer(&["default", "bullet"])));
+        assert!(!collider.from_game, "still the engine's");
+    }
+
+    #[test]
     fn values_are_told_apart_by_their_schema() {
         let color = json!({ "type": "object", "properties": { "r": { "type": "number" }, "g": { "type": "number" } } });
         assert!(accepts(&color, &json!({ "r": 1.0 })));
