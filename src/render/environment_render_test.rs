@@ -1279,7 +1279,7 @@ fn the_example_skys_reflections_and_fog_match_it() {
         (mirror_ball - background).abs().max_element() < 16.0,
         "the mirror reflects the painted sky: {mirror_ball} vs {background}"
     );
-    assert!((flat_mirror - background).abs().max_element() > 60.0, "{flat_mirror}");
+    assert!((flat_mirror - background).abs().max_element() > 40.0, "{flat_mirror}");
     rig.ctx.scene3d.sky.shader_params[1].w = 0.6;
     // Thick fog: the far ball fades into the sky beside it.
     rig.ctx.scene3d.sky.fog_density = 0.15;

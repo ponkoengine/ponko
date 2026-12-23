@@ -59,7 +59,8 @@ impl EnvironmentMap {
                         .to_array()
                         .map(|v| half::f16::from_f32(v).to_bits()),
                 );
-                pixels.push(half::f16::ONE.to_bits());
+                // How much of the engine's own sky it shows: none.
+                pixels.push(half::f16::ZERO.to_bits());
             }
         }
         Self(Arc::new(pixels))

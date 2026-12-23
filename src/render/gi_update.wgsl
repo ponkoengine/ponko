@@ -27,6 +27,8 @@ struct GiUpdates {
     list: array<GiProbeUpdate, 16>,
     params: vec4<f32>, // x: the views' near plane, y: far plane, z: rows of tiles, w: view size
     grid: vec4<f32>,   // xyz: probes along each axis, w: the spacing
+    soften: vec4<f32>, // rgb: the night's light, w: how much color the rest of the sky's keeps
+    strength: vec4<f32>, // x: how bright the sky's light is, y: how bright its maps already are
 };
 
 @group(3) @binding(0) var<uniform> gi_updates: GiUpdates;
@@ -259,6 +261,13 @@ fn gi_along(d: f32, near: f32, far: f32) -> f32 {
     return near * far / max(near + d * (far - near), 1e-6);
 }
 
+// The sky's light, as `soft_sky` in environment.wgsl has it.
+fn gi_soft_sky(c: vec3<f32>) -> vec3<f32> {
+    let day = c / max(gi_updates.strength.y, 1e-6) - gi_updates.soften.rgb;
+    let grey = dot(day, vec3<f32>(0.2126, 0.7152, 0.0722));
+    return (mix(vec3<f32>(grey), day, gi_updates.soften.w) + gi_updates.soften.rgb) * gi_updates.strength.x;
+}
+
 @compute @workgroup_size(8, 8, 4)
 fn cs_update(
     @builtin(workgroup_id) block: vec3<u32>,
@@ -284,7 +293,7 @@ fn cs_update(
         var radiance = textureLoad(gi_views, at, 0).rgb;
         if depth <= 0.0 {
             // Nothing there: the sky.
-            radiance = environment_sample(0.0, ray / length1, 0.3, false);
+            radiance = gi_soft_sky(environment_sample(0.0, ray / length1, 0.3, false));
         } else {
             radiance = gi_front_light(at, depth, radiance, near, far);
         }

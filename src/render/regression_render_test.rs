@@ -456,6 +456,7 @@ fn ambient_occlusion_darkens_the_crease_and_leaves_open_ground_alone() {
         return;
     }
     let (corner, open) = crease(&mut stage);
+    stage.ctx.scene3d.post.ambient_occlusion.enabled = false;
     let off = stage.image();
     let (flat_corner, flat_open) = (stage.color_at(&off, corner), stage.color_at(&off, open));
     assert!(
