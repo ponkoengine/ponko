@@ -140,7 +140,7 @@
 # Other languages
 
 - [C and C++](c-cpp.md)
-  - [The 1.0 C ABI](c-abi-1.0.md)
+  - [The C ABI](c-abi.md)
 
 # Reference
 
