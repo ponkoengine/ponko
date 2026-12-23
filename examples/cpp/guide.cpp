@@ -2028,11 +2028,24 @@ static void recolored(ponko::ctx& ctx, ponko::mesh house, ponko::material gold, 
     ctx.set_model_material(shiny, gold);
     auto old = ctx.world().spawn(ponko::transform3d_at({2, 0, 0}), ponko::model_of(ball));
     ctx.set_model_material(old, rust);
-    // Part 1 only; the other parts keep the materials from the file.
+    // The roof only; the walls keep the material from the file.
     auto home = ctx.world().spawn(ponko::transform3d_at({6, 0, 0}), ponko::model_of(house));
-    ctx.set_model_part_materials(home, {{1, rust}});
+    if (auto roof = ctx.mesh_part(house, "roof")) ctx.set_model_part_materials(home, {{*roof, rust}});
 }
 // ANCHOR_END: model_material
+
+// ANCHOR: material_file
+/// A stone cube, and a house with a roof of wet stone.
+static void stone_house(ponko::ctx& ctx) {
+    auto stone = ctx.load_material("materials/stone.json");
+    auto wet = ctx.load_material("materials/wet_stone.json");
+    auto house = ctx.load_mesh("models/house.glb");
+    auto cube = ctx.world().spawn(ponko::transform3d_at({0, 0, 0}), ponko::model_of(ctx.load_mesh("shape:cube")));
+    ctx.set_model_material(cube, stone);
+    auto home = ctx.world().spawn(ponko::transform3d_at({4, 0, 0}), ponko::model_of(house));
+    ctx.set_model_part_materials(home, {{*ctx.mesh_part(house, "roof"), wet}});
+}
+// ANCHOR_END: material_file
 
 // ANCHOR: masked_tint
 /// Townsfolk from one mesh and one material, each in a shirt of their
@@ -2891,7 +2904,7 @@ static void the_village_has_five_spinning_houses() {
         auto tuft = ctx.create_mesh(ponko::mesh_data::cube(0.1f), ctx.default_material());
         plant_meadow(ctx, tuft);
         yard(ctx, tuft, tuft, tuft, tuft, tuft);
-        recolored(ctx, tuft, ctx.create_material(ponko::material_of(ponko::colors::white)), ctx.default_material());
+        recolored(ctx, ctx.load_mesh("models/house.glb"), ctx.create_material(ponko::material_of(ponko::colors::white)), ctx.default_material());
         stencil_effects(ctx);
         {
             auto glass = green_glass(ctx);
@@ -2907,6 +2920,8 @@ static void the_village_has_five_spinning_houses() {
             }
             if (overridden != 2 || listed != 1) { std::fprintf(stderr, "model materials\n"); std::abort(); }
         }
+        stone_house(ctx);
+        if (!ctx.material_problems("materials/wet_stone.json").empty()) { std::fprintf(stderr, "material file\n"); std::abort(); }
         auto lod = lod_object(ctx, tuft, tuft);
         cull_hidden(ctx);
         if (!ctx.occlusion_culling()) { std::fprintf(stderr, "occlusion\n"); std::abort(); }

@@ -158,7 +158,8 @@ enum Mood { #[default] Sleepy, Angry }
         "properties": {
           "speed": { "type": "number", "description": "Steps per second. ...",
                      "x-ponko-range": [0.0, 10.0], "x-ponko-unit": "m/s" }, ... } } } ],
-  "resources": [ ... ], "events": [ ... ] }
+  "resources": [ ... ], "events": [ ... ],
+  "files": [ { "name": "ponko-material", "schema": ... } ] }
 ```
 
 Each `schema` is [JSON Schema](https://json-schema.org). What that has no word

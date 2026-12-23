@@ -213,6 +213,7 @@ fn games_reflect_the_builtin_components_by_default() {
         "SmoothMotion",
         "SpotLight2D",
         "Sprite",
+        "SpriteMaterial",
         "Transform2D",
     ];
     if cfg!(feature = "navmesh") {

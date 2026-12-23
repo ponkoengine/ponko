@@ -1357,6 +1357,24 @@ impl Graphics {
         Ok(Material { id })
     }
 
+    /// What `material` is made of now, to change a part of it. `None` for a
+    /// freed one.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) -> Result<(), ponko::error::Error> {
+    /// let stone = ctx.load_material("materials/stone.json")?.0;
+    /// if let Some(desc) = ctx.gfx.material_desc(stone) {
+    ///     let wet = ctx.gfx.create_material(desc.with_roughness(0.1));
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn material_desc(&self, material: Material) -> Option<MaterialDesc> {
+        self.assets3d.material_descs.get(&material.id).copied()
+    }
+
     /// Changes a material: every model drawn with it changes too. Handy for
     /// animating a custom shader's values, or a glow.
     ///
