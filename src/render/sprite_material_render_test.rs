@@ -21,7 +21,7 @@ const CELL: u32 = 8;
 /// The background, sRGB 0.5 grey.
 const BACKGROUND: Color = Color::rgb(0.5, 0.5, 0.5);
 
-struct Rig {
+pub(super) struct Rig {
     device: wgpu::Device,
     queue: wgpu::Queue,
     texture_layout: wgpu::BindGroupLayout,
@@ -32,7 +32,7 @@ struct Rig {
 }
 
 impl Rig {
-    fn new(gpu: Option<super::render_test_support::TestGpu>) -> Option<Self> {
+    pub(super) fn new(gpu: Option<super::render_test_support::TestGpu>) -> Option<Self> {
         let gpu = gpu?;
         let (device, queue) = (gpu.device, gpu.queue);
         let (texture_layout, _, textures) = white_textures(&device, &queue);
@@ -77,6 +77,11 @@ impl Rig {
     /// Adds a `width` x `height` texture of sRGB `rgba` texels (rows top
     /// to bottom), sampled nearest; returns its id.
     fn texture_sized(&mut self, width: u32, height: u32, rgba: &[u8]) -> u32 {
+        self.texture_filtered(width, height, rgba, wgpu::FilterMode::Nearest)
+    }
+
+    /// [`texture_sized`](Self::texture_sized), sampled with `filter`.
+    pub(super) fn texture_filtered(&mut self, width: u32, height: u32, rgba: &[u8], filter: wgpu::FilterMode) -> u32 {
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: None,
             size: wgpu::Extent3d {
@@ -102,7 +107,11 @@ impl Rig {
             texture.size(),
         );
         let view = texture.create_view(&Default::default());
-        let sampler = self.device.create_sampler(&Default::default());
+        let sampler = self.device.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: filter,
+            min_filter: filter,
+            ..Default::default()
+        });
         self.textures.push(GpuTexture {
             bind_group: self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: None,
@@ -164,11 +173,18 @@ impl Rig {
     /// Draws `(texture, style, instance)`s over the grey background on a
     /// `size` target; returns its RGBA pixels.
     fn render(&mut self, size: (u32, u32), sprites: &[(u32, u32, SpriteInstance)]) -> Vec<u8> {
-        use wgpu::util::DeviceExt;
         let mut list = DrawList::default();
         for &(texture, style, sprite) in sprites {
             list.push_styled(texture, style, 0.0, sprite);
         }
+        let screen = crate::ctx::screen_projection(Vec2::new(size.0 as f32, size.1 as f32));
+        self.render_list(size, &mut list, screen)
+    }
+
+    /// Draws `list` through the camera `view_proj` over the grey background
+    /// on a `size` target; returns its RGBA pixels.
+    pub(super) fn render_list(&mut self, size: (u32, u32), list: &mut DrawList, view_proj: glam::Mat4) -> Vec<u8> {
+        use wgpu::util::DeviceExt;
         let (instances, batches) = list.finish();
         self.looks.prepare(&self.device, &self.textures, batches, FORMAT);
         let device = &self.device;
@@ -177,10 +193,9 @@ impl Rig {
             contents: bytemuck::cast_slice::<SpriteInstance, u8>(instances),
             usage: wgpu::BufferUsages::VERTEX,
         });
-        let projection = crate::ctx::screen_projection(Vec2::new(size.0 as f32, size.1 as f32));
         let camera = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: None,
-            contents: bytemuck::cast_slice(&projection.to_cols_array()),
+            contents: bytemuck::cast_slice(&view_proj.to_cols_array()),
             usage: wgpu::BufferUsages::UNIFORM,
         });
         let camera = device.create_bind_group(&wgpu::BindGroupDescriptor {

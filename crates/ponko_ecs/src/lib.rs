@@ -169,6 +169,8 @@ mod world;
 pub use access::AccessLog;
 pub use arrangement::ArrangementError;
 pub use borrow::{Lookup, QueryLookup, QueryResources, ReadOnlyQueryData, ResourceSet, ResourceTuple};
+#[doc(hidden)]
+pub use bundle::InsertParts;
 pub use bundle::{Bundle, Component};
 pub use change::{Added, Changed, ChunkQuery, Tick};
 pub use commands::Commands;

@@ -239,7 +239,7 @@ fn web_endpoints_check_their_role_and_url() {
     let client = NetMessages::join("127.0.0.1:7777").unwrap();
     assert_eq!(
         client.accept_web("127.0.0.1:0").err().map(|e| e.kind()),
-        Some(std::io::ErrorKind::InvalidInput)
+        Some(ponko::error::ErrorKind::Invalid)
     );
     let host = NetMessages::host("127.0.0.1:0", 1)
         .unwrap()
@@ -275,7 +275,7 @@ fn a_closed_web_host_disconnects_its_client() {
         }
     }
     let error = error.expect("the closed connection is reported");
-    assert_eq!(error.kind(), std::io::ErrorKind::ConnectionAborted, "{error}");
+    assert_eq!(error.kind(), ponko::error::ErrorKind::Network, "{error}");
 }
 
 #[test]
@@ -350,7 +350,7 @@ fn full_send_queue_returns_backpressure() {
     }
     assert_eq!(
         nets[0].send(peer, Lane::Reliable, b"full").unwrap_err().kind(),
-        std::io::ErrorKind::WouldBlock
+        ponko::error::ErrorKind::Limit
     );
 }
 

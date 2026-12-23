@@ -24,7 +24,7 @@
 //! use ponko::net::NetMessages;
 //! use ponko::net::rtc::{RtcConfig, Signaling};
 //!
-//! # fn run() -> std::io::Result<()> {
+//! # fn run() -> Result<(), ponko::prelude::Error> {
 //! // Any signaling channel: here two handles a test wires together.
 //! let (host_side, client_side) = (Signaling::new(), Signaling::new());
 //! let config = RtcConfig::new().stun("stun:stun.example.com:3478");
@@ -66,6 +66,7 @@ use serde::{Deserialize, Serialize};
 
 use super::NetMessages;
 use super::messages::PacketTransport;
+use crate::error::{Error, ErrorKind};
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) use super::rtc_native::Agent;
@@ -631,19 +632,16 @@ impl NetMessages {
     ///
     /// # Errors
     ///
-    /// `InvalidInput` for `max_clients` outside 1..=1024 or a STUN URL that
+    /// `Invalid` for `max_clients` outside 1..=1024 or a STUN URL that
     /// can't be read; on the desktop, the error of binding the UDP socket.
     ///
     /// ```
     /// use ponko::net::{NetMessages, rtc::{RtcConfig, Signaling}};
     /// let host = NetMessages::host_rtc(Signaling::new(), RtcConfig::new().bind("127.0.0.1:0".parse().unwrap()), 4).unwrap();
     /// ```
-    pub fn host_rtc(signaling: Signaling, config: RtcConfig, max_clients: usize) -> io::Result<Self> {
+    pub fn host_rtc(signaling: Signaling, config: RtcConfig, max_clients: usize) -> Result<Self, Error> {
         if !(1..=1024).contains(&max_clients) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "max_clients must be 1..=1024",
-            ));
+            return Err(Error::new(ErrorKind::Invalid, "max_clients must be 1..=1024"));
         }
         let agent = Agent::new(&config)?;
         Ok(Self::rtc_host_with(signaling, agent, max_clients))
@@ -657,7 +655,7 @@ impl NetMessages {
     ///
     /// # Errors
     ///
-    /// `InvalidInput` for a STUN URL that can't be read; on the desktop, the
+    /// `Invalid` for a STUN URL that can't be read; on the desktop, the
     /// error of binding the UDP socket.
     ///
     /// ```
@@ -666,7 +664,7 @@ impl NetMessages {
     /// let client = NetMessages::join_rtc(signaling.clone(), 1, RtcConfig::new().bind("127.0.0.1:0".parse().unwrap())).unwrap();
     /// assert!(signaling.next_outgoing().is_some(), "the offer, for peer 1");
     /// ```
-    pub fn join_rtc(signaling: Signaling, host: u64, config: RtcConfig) -> io::Result<Self> {
+    pub fn join_rtc(signaling: Signaling, host: u64, config: RtcConfig) -> Result<Self, Error> {
         let agent = Agent::new(&config)?;
         Ok(Self::rtc_join_with(signaling, agent, host))
     }

@@ -12,7 +12,7 @@ use super::{ReflectError, Registry, Source, registry, short_name};
 
 /// What `#[derive(Component)]` uses. Not part of the API.
 #[doc(hidden)]
-pub mod __derive {
+pub mod __derive_reflect {
     pub use super::{DerivedComponent, NotSerde, Probe, ViaSerde};
     pub use ::inventory::submit;
 }
