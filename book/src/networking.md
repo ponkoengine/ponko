@@ -1177,8 +1177,9 @@ host adds `.accept_web("0.0.0.0:7778")?` to `NetMessages::host`, and the web
 build joins with `NetMessages::join_web("ws://host:7778")`. A WebSocket
 delivers everything in order, so `Lane::Unreliable` messages arrive too,
 only no sooner than reliable ones.
-If the engine's poll fails (a socket error, or events left unread),
-`ctx.net.message_error()` says why until a poll works again. An endpoint
+If the engine's poll fails (a socket error, or messages left unread),
+`ctx.net.message_error()` says why until a poll works again, and a
+dedicated server logs it. The other peers are served all the same. An endpoint
 outside a game (a lobby server, a test) is polled by hand with `poll()`
 once per frame; the C and C++ endpoint is polled by hand too.
 `send(peer, lane, bytes)` copies the payload into a bounded channel queue;
@@ -1228,10 +1229,13 @@ slot and no memory ([forged hellos](security.md#forged-hellos)).
 
 Each Renet lane has a 4 MiB budget per direction per peer; a full send queue
 returns `WouldBlock` so the application can retry or drop its update.
-Incoming event storage is bounded to about 5 MiB and 4096 message events,
-with a small allowance for connection events during a poll. Polling returns
-`WouldBlock` if events have not been drained; continued receive pressure can
-exhaust a reliable receive channel and disconnect that peer. Polling handles
+Read the events of the messages you use: from 4096 unread events or 4 MiB
+on, polling still serves everyone but returns `WouldBlock`, and a peer that
+goes on sending while 16,384 of its messages, or 16 MiB, wait unread is
+disconnected and they are dropped. A server that only uses
+[replication](replication.md) need not read events at all: joins and
+leaves nobody reads don't add up. An error of sending to one peer affects
+only that peer; `stats().send_errors` counts them. Polling handles
 at most 256 incoming datagrams per call. `stats()` counts datagrams and bytes,
 including retransmissions and control traffic. Buffers are reused for framing,
 but owned messages and Renet packet batches allocate; this API does not promise

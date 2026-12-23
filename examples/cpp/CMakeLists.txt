@@ -94,6 +94,19 @@ add_test(NAME c_abi_baseline COMMAND ponko_c_abi_baseline)
 # The calls ABI 3 renames link and agree under both names (book/src/c-abi-1.0.md).
 ponko_native(ponko_c_abi3_names abi3_names.c)
 add_test(NAME c_abi3_names COMMAND ponko_c_abi3_names)
+# A shipped game: a program with a relative rpath loads the library next to it,
+# not the one in the build folder it was linked against.
+if(UNIX)
+    ponko_native(ponko_c_shipped shipped.c)
+    target_link_libraries(ponko_c_shipped PRIVATE ${CMAKE_DL_LIBS})
+    set(PONKO_SHIPPED_DIR "${CMAKE_CURRENT_BINARY_DIR}/shipped")
+    set_target_properties(ponko_c_shipped PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${PONKO_SHIPPED_DIR}"
+        BUILD_WITH_INSTALL_RPATH ON
+        INSTALL_RPATH "$<IF:$<PLATFORM_ID:Darwin>,@executable_path,$ORIGIN>")
+    add_custom_command(TARGET ponko_c_shipped POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PONKO_LIBRARY}" "${PONKO_SHIPPED_DIR}")
+    add_test(NAME c_shipped COMMAND ponko_c_shipped)
+endif()
 ponko_native(ponko_c_dimensions dimensions.c)
 ponko_native(ponko_cpp_dimensions dimensions.cpp)
 add_test(NAME c_dimensions COMMAND ponko_c_dimensions)
