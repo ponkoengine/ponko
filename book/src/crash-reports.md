@@ -64,9 +64,13 @@ saved. The 2D and 3D templates set the app id and the game's version.
 - **A panic**, in the game's code or the engine's (a call the GPU
   refused): the engine's panic hook writes the report before the game
   stops, then the panic goes on as before (the message on standard error, the
-  unwinding or the abort). Only the first panic of a run gets a report; the
-  ones that follow it (another thread that saw it) say less. A panic the game
-  catches with `catch_unwind` gets one too.
+  unwinding or the abort). The panics that follow it before the game goes
+  on (another thread that saw it) say less and get none. A panic the game
+  catches with `catch_unwind` gets a report too, and doesn't hide a later
+  crash: once the game starts its next tick or frame (a second later, if
+  another thread panicked), the next panic gets its own. One that repeats,
+  such as a mod that panics each frame, is reported once. A damaged sound or
+  video that a decoder gives up on is no crash and gets no report.
 - **A fatal engine error**: `Game::run` or `try_run` ends with an error (no
   usable GPU, the window couldn't be made, a setup callback failed, or
   [the GPU stopped while the game ran](errors.md#the-gpu-stops-while-the-game-runs)), or a

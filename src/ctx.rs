@@ -814,6 +814,7 @@ impl Ctx {
 
     /// Engine side: start a new frame with fresh timing.
     pub(crate) fn begin_frame(&mut self, timing: FrameTiming) {
+        crate::crash::carried_on(self);
         self.time.begin_frame(timing);
         self.poll_gamepads(timing.seconds as f32);
         self.input.begin_frame(self.time.elapsed());

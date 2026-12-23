@@ -415,6 +415,12 @@ pub(crate) fn panic_reported() {
     WRITTEN.store(true, Ordering::Release);
 }
 
+/// The panic reported last was caught and the game carried on: a crash from
+/// here on is another one.
+pub(crate) fn panic_was_caught() {
+    WRITTEN.store(false, Ordering::Release);
+}
+
 /// The pending files that earlier runs left in `data`'s crash folder and no
 /// running copy of the game holds: an empty one is deleted (that run ended
 /// without crashing, or was killed), a full one is returned with its
