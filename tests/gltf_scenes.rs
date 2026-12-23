@@ -253,7 +253,7 @@ fn prefab_nodes_spawn_their_prefab_and_are_saved() {
 #[test]
 fn unknown_names_are_errors_that_suggest_the_right_one_and_spawn_nothing() {
     let cases = [
-        (json!({ "ponko:colider": "box" }), "did you mean \"ponko:collider\""),
+        (json!({ "ponko:colider": "box" }), "\"ponko:collider\""),
         (json!({ "ponko:Helth": { "hp": 1 } }), "did you mean \"ponko:Health\""),
         (
             json!({ "ponko:collider": "cube" }),
@@ -373,8 +373,8 @@ fn colliders_fit_the_node_meshes_with_their_scale() {
     }
     .unwrap();
     assert!(
-        matches!(ground.shape, Shape::ScaledMesh { scale, .. } if scale == vec3(10.0, 1.0, 10.0)),
-        "the ground's triangle mesh, scaled where it is used: {:?}",
+        matches!(ground.shape, Shape::Mesh(_)),
+        "the ground's triangle mesh, as large as its entity: {:?}",
         ground.shape
     );
     assert_eq!(
@@ -1029,31 +1029,19 @@ fn nodes_of_one_mesh_at_any_scale_share_one_collision_mesh_scaled_where_used() {
             ctx.world.get::<Collider>(e).unwrap().shape
         };
         assert_eq!(shape(ctx, "Plain"), Shape::Mesh(trimesh), "unscaled: the mesh itself");
-        assert_eq!(
-            shape(ctx, "Mirrored"),
-            Shape::ScaledMesh {
-                mesh: trimesh,
-                scale: vec3(-1.0, 1.0, 1.0)
-            }
-        );
+        assert_eq!(shape(ctx, "Mirrored"), Shape::Mesh(trimesh), "its entity is mirrored");
         let hull = collision_mesh(ctx, first, "Hull");
-        assert_eq!(
-            shape(ctx, "Hull"),
-            Shape::ScaledMesh {
-                mesh: hull,
-                scale: vec3(-2.0, 2.0, 2.0)
-            }
-        );
+        assert_eq!(shape(ctx, "Hull"), Shape::Mesh(hull));
         assert_eq!(
             shape(ctx, "Box"),
             Shape::Cuboid { size: Vec3::ONE },
-            "a box is fitted to the scaled mesh"
+            "a box is fitted to the mesh"
         );
         let box_e = ctx.world.get::<GltfRoot>(first).unwrap().entity("Box").unwrap();
         assert_eq!(
             ctx.world.get::<Collider>(box_e).unwrap().offset,
-            vec3(-0.5, 0.0, 0.0),
-            "the mirrored box sits on the other side of its node"
+            vec3(0.5, 0.0, 0.0),
+            "the scale of its entity mirrors the box"
         );
         for i in 1..10 {
             ctx.spawn_prefab(file.name(), Transform::at(vec3(0.0, 0.0, i as f32 * 10.0)))

@@ -58,7 +58,7 @@ fn build_world(ctx: &mut Ctx) {
             },
             Model::new(block),
             RigidBody::fixed(),
-            Collider::cuboid(size),
+            Collider::cuboid(Vec3::ONE), // as large as the transform's scale
         ));
     }
 
