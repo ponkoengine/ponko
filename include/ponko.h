@@ -3527,7 +3527,7 @@ typedef struct PonkoTargetCamera {
 typedef struct PonkoSky {
   bool atmosphere;
   float haze;
-  float sun_size;
+  float sun_size_degrees;
   float stars;
   struct PonkoColor night_light;
   float fog_density;
@@ -4284,7 +4284,7 @@ typedef struct PonkoLightingEx {
   uint32_t struct_size;
   uint32_t version;
   struct PonkoLighting lighting;
-  float shadow_sun_size;
+  float shadow_sun_size_degrees;
   float shadow_sun_step;
   float shadow_strength;
 } PonkoLightingEx;
@@ -4874,7 +4874,7 @@ typedef struct PonkoSkyKit {
   bool moon_has_direction;
   struct PonkoVec3 moon_direction;
   float moon_phase;
-  float moon_size;
+  float moon_size_degrees;
   float moon_brightness;
 } PonkoSkyKit;
 

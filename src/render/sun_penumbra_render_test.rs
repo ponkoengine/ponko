@@ -59,7 +59,7 @@ fn pole(stage: &mut Stage, filter: ShadowFilter) {
     lighting.sun_direction = vec3(1.0, -1.0, 0.0);
     lighting.shadows = true;
     lighting.shadow_filter = filter;
-    lighting.shadow_sun_size = 3.0;
+    lighting.shadow_sun_size_degrees = 3.0;
     stage.ctx.scene3d.camera.position = vec3(1.7, 4.5, 0.01);
     stage.ctx.scene3d.camera.look_at(vec3(1.7, 0.0, 0.0));
 }
@@ -226,7 +226,7 @@ fn beam(stage: &mut Stage, filter: ShadowFilter) {
     lighting.sun_direction = vec3(1.0, -1.0, 0.0);
     lighting.shadows = true;
     lighting.shadow_filter = filter;
-    lighting.shadow_sun_size = 6.0;
+    lighting.shadow_sun_size_degrees = 6.0;
     lighting.shadow_cascades = 2;
     lighting.shadow_resolution = 1024;
     lighting.shadow_distance = 20.0;
@@ -299,7 +299,7 @@ fn contact_hardening_references_the_pole_and_the_cascade_border() {
         &image,
         REFERENCE,
         "A white pole (0.5 thick, 3 tall) at the origin on a floor drawn as the sun mask (unlit, white lit, black \
-         in shadow), sun direction (1, -1, 0), ShadowFilter::ContactHardening, shadow_sun_size 3 degrees, 4 \
+         in shadow), sun direction (1, -1, 0), ShadowFilter::ContactHardening, shadow_sun_size_degrees 3 degrees, 4 \
          cascades of 2048² over 30 units; camera at (1.7, 4.5, 0.01) looking straight down at (1.7, 0, 0); \
          128x128, 4x multisampling, no tonemapping, no antialiasing. The shadow is sharp at the pole's foot (left) \
          and soft towards its tip (right).",
@@ -320,7 +320,7 @@ fn contact_hardening_references_the_pole_and_the_cascade_border() {
         &image,
         REFERENCE,
         "A white beam (1 wide, 0.4 high, 2 above the floor, from z -25 to 5) over a floor drawn as the sun mask \
-         (unlit), sun direction (1, -1, 0), ShadowFilter::ContactHardening, shadow_sun_size 6 degrees, 2 cascades \
+         (unlit), sun direction (1, -1, 0), ShadowFilter::ContactHardening, shadow_sun_size_degrees 6 degrees, 2 cascades \
          of 1024² over 20 units, every cascade redrawn every frame; camera at (2, 1.2, 4) looking at (2, 0, -4); \
          128x128, 4x multisampling, no tonemapping, no antialiasing. The beam's shadow runs away from the camera \
          across the border between the two cascades with edges of one width.",

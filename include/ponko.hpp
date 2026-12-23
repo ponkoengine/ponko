@@ -1507,7 +1507,7 @@ using texture_transform_overrides = PonkoTextureTransformOverrides;
 using texture_map = PonkoTextureMap;
 /// Navmesh bake settings that can grow (PonkoNavBakeSettingsEx): `settings` is nav_bake_settings.
 using nav_bake_settings_ex = PonkoNavBakeSettingsEx;
-/// Lighting that can grow (PonkoLightingEx): `lighting` is ponko::lighting, plus shadow_sun_size,
+/// Lighting that can grow (PonkoLightingEx): `lighting` is ponko::lighting, plus shadow_sun_size_degrees,
 /// shadow_sun_step and shadow_strength.
 using lighting_ex = PonkoLightingEx;
 /// A 2D collider that can grow (PonkoColliderEx): `collider`, its collision groups and polygon corners.
@@ -11169,14 +11169,14 @@ public:
     /// from 1024 to 8192. With gi_enabled, gi_extent and gi_spacing must be above
     /// zero, gi_probes_per_frame 1 to 16 and gi_intensity not negative. What only lighting_ex() has stays as it is.
     void set_lighting(const ponko::lighting& l) { ponko::lighting_ex x = lighting_ex(); x.lighting = l; set_lighting(x); }
-    /// The lighting in its versioned form (lighting_ex): everything lighting() has, plus shadow_sun_size,
+    /// The lighting in its versioned form (lighting_ex): everything lighting() has, plus shadow_sun_size_degrees,
     /// shadow_sun_step and shadow_strength.
     ponko::lighting_ex lighting_ex() const {
         ponko::lighting_ex l = lighting_ex_header();
         detail::check(ponko_ctx_lighting_ex(raw_, &l));
         return l;
     }
-    /// Changes the lighting from its versioned form: the checks of set_lighting, plus shadow_sun_size 0 to 10
+    /// Changes the lighting from its versioned form: the checks of set_lighting, plus shadow_sun_size_degrees 0 to 10
     /// degrees, shadow_sun_step 0 or more and shadow_strength 0 to 1. Nothing changes when it throws.
     void set_lighting(const ponko::lighting_ex& l) { detail::check(ponko_ctx_set_lighting_ex(raw_, &l)); }
     /// Puts a material on the GPU from its versioned description (material_desc_ex).
@@ -11192,7 +11192,7 @@ public:
     /// The sky behind the 3D world and the fog in front of it.
     ponko::sky sky() const { ponko::sky s{}; detail::check(ponko_ctx_sky(raw_, &s)); return s; }
     /// Haze, stars, fog density, fog_start, fog_end and fog_sun_glow can't be negative;
-    /// sun_size and fog_falloff must be above 0; fog_sun_focus is 0 to under 1;
+    /// sun_size_degrees and fog_falloff must be above 0; fog_sun_focus is 0 to under 1;
     /// light_shafts is 0 to 1.
     void set_sky(const ponko::sky& s) { detail::check(ponko_ctx_set_sky(raw_, &s)); }
     /// Sets where the light shafts are marched (Rust `sky.light_shaft_mode`). Without the texture slots for their own

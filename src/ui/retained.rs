@@ -1407,7 +1407,7 @@ impl Ui {
 
     /// Shows the node's text in italics: its font slanted to the right
     /// (12 degrees from the baseline, or the angle set with
-    /// [`Graphics::set_italic_slant`](crate::gfx::Graphics::set_italic_slant)), for
+    /// [`Graphics::set_italic_slant_degrees`](crate::gfx::Graphics::set_italic_slant_degrees)), for
     /// a font that comes without an italic face. Any node with text takes it: a label, a
     /// button's caption, a toggle, a text input. The text measures a
     /// little wider than upright, for the lean of its last letter.
