@@ -252,12 +252,8 @@ impl Ctx {
             let align = Quat::from_rotation_arc(Vec3::Y, dir);
             let rotation = (q * align).normalize();
             let half = length * 0.5;
-            let height = (length - 2.0 * b.radius).max(0.0);
-            let collider = if height > 0.0 {
-                Collider3D::capsule(height, b.radius)
-            } else {
-                Collider3D::sphere(b.radius)
-            };
+            // From joint to joint; a bone shorter than it is wide is a ball.
+            let collider = Collider3D::capsule(length, b.radius);
             planned.push((j, b, p + rotation * Vec3::Y * half, rotation, align, half, collider));
         }
         let mut made = Vec::with_capacity(planned.len());

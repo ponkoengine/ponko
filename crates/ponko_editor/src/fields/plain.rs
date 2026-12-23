@@ -4,7 +4,7 @@
 use eframe::egui::{Id, RichText, TextEdit, Tooltip, Ui, Vec2};
 use serde_json::Value;
 
-use super::{Field, FieldDef};
+use super::{DIFFER, Field, FieldDef};
 use crate::theme::{self, size, space, theme};
 
 inventory::submit! {
@@ -39,15 +39,23 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     let id: Id = ui.scope_id().with("data");
     let whole = || value.to_string();
     let typed = ui.data(|d| d.get_temp::<(String, Value)>(id));
+    let mixed = field.mixed();
     let mut text = match typed {
         Some((text, of)) if of == *value => text,
+        _ if mixed => String::new(),
         _ => whole(),
     };
-    let wrong = serde_json::from_str::<Value>(&text).err();
+    let wrong = serde_json::from_str::<Value>(&text)
+        .err()
+        .filter(|_| !mixed || !text.is_empty());
     let edit = TextEdit::singleline(&mut text)
         .font(theme::mono(12.0))
         .text_color(if wrong.is_some() { t.error } else { t.text })
-        .hint_text("Data, such as 3, \"text\" or [1, 2]")
+        .hint_text(if mixed {
+            DIFFER
+        } else {
+            "Data, such as 3, \"text\" or [1, 2]"
+        })
         .min_size(Vec2::new(0.0, space::ROW))
         .align(eframe::egui::Align2::LEFT_CENTER)
         .desired_width(ui.available_width());
@@ -58,7 +66,7 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     let mut changed = false;
     if edit.changed() {
         if let Ok(new) = serde_json::from_str::<Value>(&text) {
-            changed = new != *value;
+            changed = new != *value || mixed;
             *value = new;
         }
         ui.data_mut(|d| d.insert_temp(id, (text, value.clone())));

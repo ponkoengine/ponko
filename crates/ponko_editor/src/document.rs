@@ -7,7 +7,7 @@
 //! All changes go through [`Document::edit`], which makes one undo step of
 //! whatever happens inside.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
@@ -50,6 +50,30 @@ impl Entity {
     /// differs from it.
     pub fn prefab(&self) -> Option<&str> {
         self.extra.get("prefab")?.as_str()
+    }
+
+    /// Whether component `name` of its prefab is left out here.
+    pub fn is_removed(&self, name: &str) -> bool {
+        self.removed().any(|removed| removed == name)
+    }
+
+    /// The components of its prefab that are left out here.
+    pub fn removed(&self) -> impl Iterator<Item = &str> {
+        let list = self.extra.get("remove").and_then(Value::as_array);
+        list.into_iter().flatten().filter_map(Value::as_str)
+    }
+
+    /// Leaves out component `name` of its prefab, or has it again.
+    pub fn set_removed(&mut self, name: &str, removed: bool) {
+        let mut list: Vec<Value> = self.removed().filter(|n| *n != name).map(Value::from).collect();
+        if removed {
+            list.push(name.into());
+        }
+        if list.is_empty() {
+            self.extra.remove("remove");
+        } else {
+            self.extra.insert("remove".into(), Value::Array(list));
+        }
     }
 
     /// The entity it hangs off; for a part of a prefab's instance, which
@@ -182,6 +206,15 @@ impl Tree {
     }
 }
 
+/// The components of a prefab's entities.
+#[derive(Debug, Clone, Default)]
+pub struct Given {
+    pub root: Map<String, Value>,
+    /// By the name the prefab has for them: `2`, or `2/3` in another prefab
+    /// that it includes.
+    pub parts: BTreeMap<String, Map<String, Value>>,
+}
+
 /// An open level.
 #[derive(Debug, Default)]
 pub struct Document {
@@ -196,10 +229,12 @@ pub struct Document {
     saved: Option<u64>,
     serial: u64,
     revision: u64,
+    /// The revision that last changed more than values of components.
+    outline: u64,
     next_id: Id,
-    /// What the prefabs in use give their root, by their file: a link's own
-    /// components say only what is different. Not part of the level.
-    given: HashMap<String, Arc<Map<String, Value>>>,
+    /// What the prefabs in use give, by their file: a link's own components
+    /// say only what is different. Not part of the level.
+    given: HashMap<String, Arc<Given>>,
     /// Entities changed since the stage last asked.
     dirty: HashSet<Id>,
     tree: std::cell::RefCell<Option<(u64, Arc<Tree>)>>,
@@ -362,14 +397,19 @@ impl Document {
     /// What entity `id` has from its prefab, if it is a link to one that
     /// was read.
     pub fn given(&self, id: Id) -> Option<&Map<String, Value>> {
-        self.given.get(self.entity(id)?.prefab()?).map(|given| &**given)
+        self.given.get(self.entity(id)?.prefab()?).map(|given| &given.root)
     }
 
-    /// Notes what prefab `file` gives its root; `None` once it changed.
-    pub fn give(&mut self, file: &str, components: Option<Map<String, Value>>) {
-        self.revision += 1;
-        match components {
-            Some(components) => drop(self.given.insert(file.to_string(), Arc::new(components))),
+    /// The same for the other parts of its prefab, by their name.
+    pub fn given_parts(&self, id: Id) -> Option<&BTreeMap<String, Map<String, Value>>> {
+        self.given.get(self.entity(id)?.prefab()?).map(|given| &given.parts)
+    }
+
+    /// Notes what prefab `file` gives; `None` once it changed.
+    pub fn give(&mut self, file: &str, given: Option<Given>) {
+        self.changed();
+        match given {
+            Some(given) => drop(self.given.insert(file.to_string(), Arc::new(given))),
             None => drop(self.given.remove(file)),
         }
     }
@@ -377,7 +417,7 @@ impl Document {
     /// Forgets what prefabs give, before they are read again.
     pub fn forget_given(&mut self) {
         self.given.clear();
-        self.revision += 1;
+        self.changed();
     }
 
     pub fn is_given(&self, file: &str) -> bool {
@@ -392,6 +432,17 @@ impl Document {
     /// Goes up with every change, undo and redo included.
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// Goes up when an entity or a component comes, goes, or gets another
+    /// place or name, but not when only another value of one changes.
+    pub fn outline(&self) -> u64 {
+        self.outline
+    }
+
+    fn changed(&mut self) {
+        self.revision += 1;
+        self.outline = self.revision;
     }
 
     pub fn is_dirty(&self) -> bool {
@@ -416,7 +467,7 @@ impl Document {
     /// The hierarchy; made again only after a change.
     pub fn tree(&self) -> Arc<Tree> {
         if let Some((revision, tree)) = &*self.tree.borrow()
-            && *revision == self.revision
+            && *revision == self.outline
         {
             return tree.clone();
         }
@@ -430,7 +481,7 @@ impl Document {
             }
         }
         let tree = Arc::new(tree);
-        *self.tree.borrow_mut() = Some((self.revision, tree.clone()));
+        *self.tree.borrow_mut() = Some((self.outline, tree.clone()));
         tree
     }
 
@@ -523,6 +574,7 @@ impl Document {
             rest: None,
             before: Vec::new(),
             seen: HashSet::new(),
+            only_values: true,
             doc: self,
         };
         let result = change(&mut tx);
@@ -530,6 +582,7 @@ impl Document {
             order: order_before,
             rest: rest_before,
             before,
+            only_values,
             ..
         } = tx;
         // The engine loads no entity without components, so one whose last
@@ -548,7 +601,8 @@ impl Document {
         let entities: Vec<_> = before
             .into_iter()
             .map(|(id, before)| (id, before, self.entities.get(&id).cloned()))
-            .filter(|(_, before, after)| before != after)
+            // A value is only set where it is another one.
+            .filter(|(_, before, after)| only_values || before != after)
             .collect();
         let order = (order_before != self.order).then(|| (order_before, self.order.clone()));
         let rest = rest_before
@@ -559,6 +613,9 @@ impl Document {
         }
         self.dirty.extend(entities.iter().map(|(id, ..)| *id));
         self.revision += 1;
+        if !only_values || order.is_some() || rest.is_some() {
+            self.outline = self.revision;
+        }
         let redo = std::mem::take(&mut self.redo);
         self.serial += 1;
         let step = Step {
@@ -691,7 +748,7 @@ impl Document {
         if let Some((before, after)) = &step.rest {
             self.rest = if forwards { after.clone() } else { before.clone() };
         }
-        self.revision += 1;
+        self.changed();
         let there = |(id, ..): &(Id, _, _)| self.entities.contains_key(id).then_some(*id);
         step.entities.iter().filter_map(there).collect()
     }
@@ -729,6 +786,8 @@ pub struct Tx<'d> {
     rest: Option<Rest>,
     before: Vec<(Id, Option<Arc<Entity>>)>,
     seen: HashSet<Id>,
+    /// Nothing else changed so far; see [`Document::outline`].
+    only_values: bool,
 }
 
 impl Tx<'_> {
@@ -738,7 +797,13 @@ impl Tx<'_> {
     }
 
     fn note(&mut self, id: Id) {
+        self.only_values = false;
         *self.doc.tree.borrow_mut() = None;
+        self.keep(id);
+    }
+
+    /// Keeps what `id` was before the first change of it.
+    fn keep(&mut self, id: Id) {
         if self.seen.insert(id) {
             self.before.push((id, self.doc.entities.get(&id).cloned()));
         }
@@ -754,10 +819,21 @@ impl Tx<'_> {
 
     /// Gives `id` component `name`, or replaces it.
     pub fn set(&mut self, id: Id, name: &str, value: Value) {
-        if self.doc.component(id, name) != Some(&value) {
-            self.update(id, |e| {
+        let ties = name.starts_with("Transform")
+            || name.starts_with("Attached")
+            || matches!(name, "EntityName" | "Hidden" | "Disabled");
+        match self.doc.component(id, name) {
+            Some(before) if *before == value => {}
+            Some(_) if !ties => {
+                self.keep(id);
+                let entity = self.doc.entities.get_mut(&id).map(Arc::make_mut);
+                if let Some(slot) = entity.and_then(|e| e.components.get_mut(name)) {
+                    *slot = value;
+                }
+            }
+            _ => self.update(id, |e| {
                 e.components.insert(name.to_string(), value);
-            });
+            }),
         }
     }
 
@@ -924,6 +1000,27 @@ mod tests {
         assert_eq!(doc.text(), before);
         while doc.undo().is_some() {}
         assert!(doc.is_empty() && !doc.is_dirty(), "as it was opened");
+    }
+
+    #[test]
+    fn only_places_names_and_what_there_is_change_the_outline() {
+        let mut doc = Document::new();
+        let id = doc.edit("Add", |tx| tx.spawn(sprite(1.0)));
+        let mut changes = |name: &str, value: Value| {
+            let before = (doc.outline(), doc.revision());
+            doc.edit("Set", |tx| tx.set(id, name, value));
+            assert!(doc.revision() > before.1);
+            doc.outline() > before.0
+        };
+        assert!(changes("Sprite", json!({ "z": 1.0 })));
+        assert!(!changes("Sprite", json!({ "z": 2.0 })));
+        assert!(changes("Light", json!({})));
+        assert!(!changes("Light", json!({ "radius": 3.0 })));
+        assert!(changes("EntityName", json!("Lamp")));
+        assert!(changes("Transform2D", json!({ "position": [7.0, 0.0] })));
+        let before = doc.outline();
+        doc.undo();
+        assert!(doc.outline() > before);
     }
 
     #[test]

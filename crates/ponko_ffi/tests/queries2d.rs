@@ -176,7 +176,7 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
                 ponko_ctx_cast_capsule2d_ex(
                     ctx,
                     v2(0.0, 0.0),
-                    20.0,
+                    30.0,
                     5.0,
                     right,
                     1000.0,
@@ -262,7 +262,7 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
             )
         });
         a.in_capsule = entities(|o, c, n| {
-            ponko_ctx_overlap_capsule2d_ex(ctx, v2(300.0, 0.0), 10.0, 2.0, &filter2d(solid, all_groups), o, c, n)
+            ponko_ctx_overlap_capsule2d_ex(ctx, v2(300.0, 0.0), 14.0, 2.0, &filter2d(solid, all_groups), o, c, n)
         });
         let (mut found, mut near) = (false, PonkoPointHit2D::default());
         assert_eq!(

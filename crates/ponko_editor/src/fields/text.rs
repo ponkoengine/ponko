@@ -5,7 +5,7 @@ use eframe::egui::{
 };
 use serde_json::json;
 
-use super::FieldDef;
+use super::{DIFFER, FieldDef};
 use crate::theme::{size, space, theme};
 
 inventory::submit! {
@@ -14,11 +14,14 @@ inventory::submit! {
         fits: |field, value| field.kind() == "string" || (field.kind().is_empty() && value.is_string()),
         own: false,
         show: |ui, field, value| {
-            let mut text = value.as_str().unwrap_or("").to_string();
+            let mixed = field.mixed();
+            let own = value.as_str().unwrap_or("").to_string();
+            let mut text = if mixed { String::new() } else { own };
             // Return ends it, Shift and Return begin a new line; it grows
             // with what is in it.
             let edit = TextEdit::multiline(&mut text)
                 .desired_rows(1)
+                .hint_text(if mixed { DIFFER } else { "" })
                 .desired_width(ui.available_width())
                 .margin(Margin::symmetric(8, 4))
                 .min_size(Vec2::new(0.0, space::ROW))
@@ -45,9 +48,9 @@ inventory::submit! {
         priority: 0,
         fits: |field, value| field.kind() == "boolean" || (field.kind().is_empty() && value.is_boolean()),
         own: false,
-        show: |ui, _, value| {
+        show: |ui, field, value| {
             let mut on = value.as_bool().unwrap_or(false);
-            let changed = switch(ui, &mut on);
+            let changed = tick(ui, &mut on, field.mixed());
             if changed {
                 *value = json!(on);
             }
@@ -73,16 +76,21 @@ pub fn escaped(ui: &Ui, edit: &Response) -> bool {
     escape
 }
 
-/// A square to tick.
-pub fn switch(ui: &mut Ui, on: &mut bool) -> bool {
+/// A square to tick. If several are `mixed` it shows a dash, and a click makes
+/// it on for all.
+pub fn tick(ui: &mut Ui, on: &mut bool, mixed: bool) -> bool {
     let t = theme(ui);
     let (rect, mut response) = ui.allocate_exact_size(Vec2::new(18.0, space::ROW), Sense::click());
     if response.clicked() {
-        *on = !*on;
+        *on = mixed || !*on;
         response.mark_changed();
     }
-    let checked = *on;
-    let info = egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), checked, "");
+    let mixed = mixed && !response.changed();
+    let checked = *on && !mixed;
+    let mut info = egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), checked, "");
+    if mixed {
+        info.selected = None;
+    }
     response.widget_info(|| info.clone());
     let tick = egui::Rect::from_center_size(pos2(rect.left() + 8.0, rect.center().y), Vec2::splat(16.0));
     let round = CornerRadius::same(4);
@@ -100,6 +108,10 @@ pub fn switch(ui: &mut Ui, on: &mut bool) -> bool {
     };
     ui.painter()
         .rect(tick, round, fill, Stroke::new(1.0, line), egui::StrokeKind::Inside);
+    if mixed {
+        let dash = egui::Rect::from_center_size(tick.center(), Vec2::new(8.0, 2.0));
+        ui.painter().rect_filled(dash, CornerRadius::ZERO, t.text);
+    }
     if checked {
         let font = crate::theme::regular(size::SMALL - 0.5);
         let icon = crate::icons::CHECK;
