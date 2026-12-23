@@ -53,6 +53,16 @@ impl Kind {
     pub(crate) fn words(&self) -> usize {
         self.specs.len()
     }
+
+    /// Whether it may say where an entity is: a transform, or something
+    /// declared at run time.
+    pub(crate) fn places(&self) -> bool {
+        #[cfg(feature = "3d")]
+        if self.type_id == Some(TypeId::of::<crate::d3::Transform>()) {
+            return true;
+        }
+        self.type_id.is_none_or(|t| t == TypeId::of::<crate::d2::Transform>())
+    }
 }
 
 /// A Rust component.

@@ -88,9 +88,88 @@ differs, with a reason (`ctx.net.replication.error()`). Put the
 declarations in one function both sides call, as Orb Arena's
 `replication()` does.
 
+## Spawn prefabs for everyone
+
+Declare the prefabs the server spawns, and one call makes a crab with its
+sprite, its sounds and its collider for every player, those who join later
+included:
+
+<div class="lang-pair">
+<div>
+
+```rust
+use ponko::net::{Replicated, Replication, SpawnPlayer};
+
+fn replication() -> Replication {
+    Replication::new()
+        .interpolated::<d2::Transform>() // where things are
+        .prefab("prefabs/crab.json")
+        .prefab("prefabs/player.json")
+}
+
+// On the server. `SpawnPlayer` comes there only.
+fn spawn_players(ctx: &mut Ctx) {
+    let new: Vec<_> = ctx.events.read::<SpawnPlayer>().to_vec();
+    for new in new {
+        let mark = Replicated::owned_by(new.player);
+        ctx.spawn_replicated("prefabs/player.json", Vec2::ZERO, mark).expect("the prefab");
+    }
+}
+# let game = Game::new("Crab Co-op", 1280, 720).replication(replication()).sim_system(spawn_players);
+# let _ = game;
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:replication_prefab}}
+```
+
+</div>
+</div>
+
+Only the prefab's place in the list travels. Every machine spawns the file,
+parts and all, and puts the replicated components on top: where the file and
+the server disagree, the server is right. The same call works in a game played
+alone and on a host that plays. `ctx.despawn_prefab(e)` takes it away
+everywhere, parts included.
+
+- **Where it is** travels like any component. Declare its `Transform`, or a
+  component of your own that a system copies to the `Transform`, as Orb Arena
+  does; otherwise every copy stays where the file has it.
+- **What only the server needs**, a monster's brain, comes off on the clients
+  with `.server_only::<Mood>()`.
+- **Physics.** On a client, bodies follow what the server says: a `Dynamic`
+  body becomes `Kinematic` there, so it still pushes things.
+- **A file missing on one machine** shows as a magenta block, with one error
+  that names the file. The game goes on.
+- **A look that changes later** is state, so it is a component. A hat:
+
+```rust
+# use ponko::net::{Replicate, Replication};
+#[derive(Component, Replicate, Clone, Copy, Default, PartialEq)]
+struct Hat(u8); // declared with .component::<Hat>(); the server sets it
+
+const HATS: [&str; 3] = ["crab.png", "crab_with_cap.png", "crab_with_crown.png"];
+
+fn show_hats(ctx: &mut Ctx) {
+    let hats = HATS.map(|file| ctx.gfx.load_texture(file));
+    ctx.world
+        .query::<(&Hat, &mut Sprite)>()
+        .for_each(|(hat, sprite)| sprite.texture = hats[hat.0 as usize % 3]);
+}
+# let _ = (show_hats, Replication::new().component::<Hat>());
+```
+
+Things made in code, without a file, get their look from
+`.on_spawn::<Orb>(|ctx, e| ...)`: it runs once for each new entity with an
+`Orb`, on every machine, the server's own included.
+
 ## Mark entities
 
-On the server, an entity replicates when it carries `Replicated`, and its
+`spawn_replicated` marks the entity for you. For anything else, an entity
+replicates when it carries `Replicated`, and its
 declared components go to the clients. Despawning it (or removing the
 marker) despawns it on every client.
 
@@ -146,9 +225,10 @@ what events and your own data use to name an entity:
 
 On a client, each copy is an ordinary entity with the replicated
 components and a `Replica` (its `id()`, `owner()`, `epoch()` and
-`is_mine()`). The engine spawns and despawns copies; your systems read
-them, draw them and add their own local components to them. Components the
-server doesn't replicate never leave it.
+`is_mine()`). The engine spawns and despawns copies. A copy of a
+[prefab](#spawn-prefabs-for-everyone) has everything its file has; any other
+has the replicated components and what `on_spawn` adds. Components the server
+doesn't replicate never leave it.
 
 ### Loading a level
 
@@ -159,7 +239,8 @@ server doesn't replicate never leave it.
   from the state last received, whether they still change or not. Your own
   player goes on being predicted. They are **new entities**, so look up what
   you kept: `ctx.net.replication.entity(id)` gives the entity a `NetId` has
-  now, and components your systems had added to a copy have to be added again.
+  now, and components your systems had added to a copy have to be added again (a
+  prefab's own and those of `on_spawn` are).
   The level's own entities are never touched by the server. The same holds
   after `world.reset()`, `world.clear()` or a new `World`.
 - **On the server** the new world decides: mark its doors and monsters
