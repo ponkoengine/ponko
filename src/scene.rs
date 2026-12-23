@@ -152,7 +152,8 @@ impl Ctx {
     /// (if a prefab spawned it) and every entity attached to one of them,
     /// by [`Attached`](crate::attach::Attached) or its 3D form, a skin or joint attachment, or a 3D
     /// joint between two of them. Their transforms are saved relative to
-    /// `e`'s, and their references to each other are kept. Included prefabs
+    /// `e`'s, and their references to each other are kept. What `e` itself
+    /// is attached to isn't in the prefab, so it spawns free. Included prefabs
     /// are saved as their entities, not as a link to their file. An entity
     /// with no children is saved as a version-1 file, as before.
     ///
@@ -837,6 +838,38 @@ pub(crate) fn relative_to(world: &ponko_ecs::World, part: Entity, root: Entity, 
         if let Ok(v) = crate::reflect::to_json(&local) {
             json["Transform3D"] = v;
         }
+    }
+}
+
+/// The components that hang an entity off another one.
+pub(crate) const PARENT_LINKS: [&str; 4] = ["Attached", "Attached3D", "AttachToJoint", "SkinOf"];
+
+/// The entity that component `name` of `e` hangs it off, if it's one of
+/// [`PARENT_LINKS`].
+pub(crate) fn link_target(world: &ponko_ecs::World, e: Entity, name: &str) -> Option<Entity> {
+    match name {
+        "Attached" => world.get::<crate::attach::Attached>(e).map(|a| a.to),
+        #[cfg(feature = "3d")]
+        "Attached3D" => world.get::<crate::attach::Attached3D>(e).map(|a| a.to),
+        #[cfg(feature = "3d")]
+        "AttachToJoint" => world.get::<crate::anim::AttachToJoint>(e).map(|a| a.skeleton),
+        #[cfg(feature = "3d")]
+        "SkinOf" => world.get::<crate::anim::SkinOf>(e).map(|s| s.0),
+        _ => None,
+    }
+}
+
+/// Takes out of `components`, those of `e`, each link that hangs it off an
+/// entity that isn't in `inside`: where they are spawned again there is no
+/// such entity, or its id is a stranger's.
+pub(crate) fn drop_outside_links(
+    world: &ponko_ecs::World,
+    e: Entity,
+    inside: &std::collections::HashSet<Entity>,
+    components: &mut Value,
+) {
+    if let Value::Object(map) = components {
+        map.retain(|name, _| link_target(world, e, name).is_none_or(|to| inside.contains(&to)));
     }
 }
 
