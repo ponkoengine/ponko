@@ -68,8 +68,8 @@ fn the_new_descriptors_refuse_a_bad_header_and_leave_the_caller_alone() {
             position: PonkoVec3::default(),
             rotation: ponko_quat_identity(),
             fov_y: 1.0,
-            near: 0.1,
-            far: 10.0,
+            near_plane: 0.1,
+            far_plane: 10.0,
         };
         let mut c: PonkoCamera3DEx = std::mem::zeroed();
         assert_eq!(ponko_camera3d_ex_from(&camera, &mut c), PONKO_INVALID_ARGUMENT);

@@ -10,8 +10,8 @@ use glam::Vec2;
 
 use super::controller::{ControllerFamily, InputDevice};
 use super::key_labels::KeyLabels;
-use super::{Gamepad, GamepadAxis, GamepadButton, GamepadStick, Input, Key, MouseButton};
-use crate::actions::{Action, ActionRef, Axis2Binding, AxisBinding, ButtonBinding};
+use super::{GamepadAxis, GamepadButton, GamepadStick, Input, Key, MouseButton};
+use crate::actions::{Action, ActionRef, Axis2Binding, AxisBinding, ButtonBinding, GamepadSelector};
 use crate::camera::Rect;
 use crate::color::Color;
 use crate::gfx::Graphics as Gfx;
@@ -429,7 +429,7 @@ impl Input {
     ///     let mut map = ActionMap::default();
     ///     map.set("jump", Action::Button(vec![
     ///         ButtonBinding::Key(Key::Space),
-    ///         ButtonBinding::Gamepad { pad, button: GamepadButton::South },
+    ///         ButtonBinding::Gamepad { pad: GamepadSelector::Any, button: GamepadButton::South },
     ///     ]));
     ///     ctx.input.set_actions(map);
     ///     assert_eq!(ctx.input.action_glyphs("jump").to_string(), "Space");
@@ -444,8 +444,8 @@ impl Input {
 
     /// The glyphs that show `action`'s binding on `device`: a player's own
     /// prompts in local multiplayer ([`player_device`](Self::player_device)).
-    /// For a pad, a binding to that pad's slot is preferred, then a binding
-    /// to any slot (a map made for player one still shows the right button).
+    /// For a pad, a binding that reads it is preferred, then one for another
+    /// pad (a map made for player one still shows the right button).
     ///
     /// ```
     /// use ponko::prelude::*;
@@ -466,7 +466,10 @@ impl Input {
             return Glyphs::default();
         };
         match device {
-            InputDevice::Gamepad(pad) => pad_glyphs(action, pad, self.gamepad_family(pad)),
+            InputDevice::Gamepad(pad) => {
+                let mine = |p: GamepadSelector| p.matches(pad, &self.controllers.players);
+                pad_glyphs(action, mine, self.gamepad_family(pad))
+            }
             _ => keyboard_glyphs(action),
         }
     }
@@ -493,26 +496,26 @@ fn keyboard_glyphs(action: &Action) -> Glyphs {
     Glyphs::default()
 }
 
-fn pad_glyphs(action: &Action, pad: Gamepad, family: ControllerFamily) -> Glyphs {
-    // A binding for this pad first, then one for any pad.
-    for mine in [true, false] {
+fn pad_glyphs(action: &Action, mine: impl Fn(GamepadSelector) -> bool, family: ControllerFamily) -> Glyphs {
+    // A binding that reads this pad first, then one for another.
+    for only_mine in [true, false] {
         for b in action.buttons() {
             if let ButtonBinding::Gamepad { pad: p, button } = *b
-                && (!mine || p == pad)
+                && (!only_mine || mine(p))
             {
                 return Glyphs::from_slice(&[Glyph::Button(family, button)]);
             }
         }
         for a in action.axes() {
             if let AxisBinding::Gamepad { pad: p, axis, .. } = *a
-                && (!mine || p == pad)
+                && (!only_mine || mine(p))
             {
                 return Glyphs::from_slice(&[Glyph::Axis(family, axis)]);
             }
         }
         for a in action.axes2() {
             if let Axis2Binding::Gamepad { pad: p, stick, .. } = *a
-                && (!mine || p == pad)
+                && (!only_mine || mine(p))
             {
                 return Glyphs::from_slice(&[Glyph::Stick(family, stick)]);
             }

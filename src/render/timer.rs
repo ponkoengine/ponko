@@ -322,7 +322,7 @@ impl GpuTimer {
 
     /// Picks up finished readbacks. Call once per frame, before `begin_frame`.
     pub fn collect(&mut self, device: &wgpu::Device) {
-        let _ = device.poll(wgpu::PollType::Poll);
+        crate::render::gpu_loss::poll(device, wgpu::PollType::Poll);
         // Oldest first (slots are used in turn from `next`), so each frame
         // can start where the one before it ended.
         for k in 0..SLOTS {

@@ -472,7 +472,7 @@ fn loading_a_save_counts_as_removing_and_adding_everything() {
         })
         .sim_system(|ctx: &mut Ctx| match ctx.time.sim_tick() {
             1 => {
-                let save = ctx.world.save();
+                let save = ctx.world.save().unwrap();
                 ctx.world.insert_resource(save);
                 hurt_one(ctx);
             }

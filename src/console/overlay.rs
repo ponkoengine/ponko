@@ -151,6 +151,9 @@ impl Overlay {
                 self.recall(ui, view.input, up);
                 input.direction.y = 0.0;
             }
+            // Up and Down are the history's, held or not.
+            input.keys_held.direction.y = 0.0;
+            input.keys_held.stick = Vec2::ZERO;
         }
         let pages = i8::from(keys.key_pressed(Key::PageDown)) - i8::from(keys.key_pressed(Key::PageUp));
         if pages != 0

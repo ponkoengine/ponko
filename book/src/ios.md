@@ -65,7 +65,8 @@ the Mac); the simulator check below is how a package is run.
 
 A phone takes the screen from a game whenever the player goes home, opens
 the app switcher, takes a call or locks it. The engine sends a
-`WindowEvent`, the same on iOS and [Android](android.md):
+`WindowEvent`, the same on iOS, [Android](android.md) and, when its page
+is hidden, [in a browser](web.md#a-hidden-page):
 
 | Event | When | What a game does |
 |---|---|---|
@@ -78,7 +79,8 @@ read in one last frame, so a system that saves on it runs. The first frame
 after a resume has the usual clamped time step (a quarter of a second), not
 the time the app was away. `ctx.window.suspended()` says whether the app is
 suspended now. A suspend and a resume each come once: the platform's
-repeats are dropped. A desktop or a browser never sends them.
+repeats are dropped. A desktop never sends them, and a browser sends no
+`LowMemory`.
 
 The on-screen keyboard comes up with `ctx.input.set_ime_allowed(true)`,
 and its typed text arrives as on a desktop. `ctx.window.keyboard_inset()`

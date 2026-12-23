@@ -332,7 +332,7 @@ fn polygons_survive_save_and_load() {
     let mut world = World::new();
     world.reflect::<Collider>();
     let e = world.spawn((wedge(),));
-    let save = world.save();
+    let save = world.save().unwrap();
     world.get_mut::<Collider>(e).unwrap().shape = Collider::circle(1.0).shape;
     world.load(&save).unwrap();
     assert_eq!(world.get::<Collider>(e).unwrap().shape.points(), wedge().shape.points());

@@ -177,7 +177,7 @@ fn prefab_3d_placement_preserves_identity_rotation_scale_and_saved_names() {
             source.rotation
         );
         assert_eq!(ctx.world.get::<Transform>(positioned).unwrap().scale, source.scale);
-        assert!(ctx.world.save().to_string().contains("Transform3D"));
+        assert!(ctx.world.save().unwrap().to_string().contains("Transform3D"));
     });
 }
 

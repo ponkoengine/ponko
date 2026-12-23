@@ -681,7 +681,7 @@ fn write_gltf_instances_v1_fixture() {
         reflect(ctx);
         let root = ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
         play_barrel_level(ctx, root);
-        let text = serde_json::to_string_pretty(&ctx.world.save()).unwrap() + "\n";
+        let text = serde_json::to_string_pretty(&ctx.world.save().unwrap()).unwrap() + "\n";
         std::fs::write(&out, text).unwrap();
     });
 }
@@ -1189,7 +1189,7 @@ fn reexporting_frees_the_old_collision_shapes_and_shares_the_new_ones() {
 fn loading_a_world_frees_the_collision_shapes_of_the_scenes_it_replaced() {
     let file = TempAsset::with_contents("rocks.gltf", &rock_colliders());
     game().physics3d(Vec3::ZERO).run_headless(0, |ctx| {
-        let empty_world = ctx.world.save();
+        let empty_world = ctx.world.save().unwrap();
         for i in 0..3 {
             ctx.spawn_prefab(file.name(), Transform::at(vec3(i as f32 * 20.0, 0.0, 0.0)))
                 .unwrap();
@@ -1221,7 +1221,7 @@ fn a_mesh_loaded_from_the_same_file_keeps_its_materials_when_the_scenes_go() {
 fn loading_a_world_frees_the_meshes_of_the_scenes_it_replaced() {
     let file = TempAsset::with_contents("prop.gltf", &prop());
     game().run_headless(0, |ctx| {
-        let empty_world = ctx.world.save();
+        let empty_world = ctx.world.save().unwrap();
         let empty = meshes_and_materials(ctx);
         for i in 0..3 {
             ctx.spawn_prefab(file.name(), Transform::at(vec3(i as f32, 0.0, 0.0)))
@@ -1301,7 +1301,7 @@ fn a_saved_scene_survives_more_than_one_save_and_load() {
         let root = ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
         play_barrel_level(ctx, root);
         for _ in 0..3 {
-            std::fs::write(save.path(), ctx.world.save().to_string()).unwrap();
+            std::fs::write(save.path(), ctx.world.save().unwrap().to_string()).unwrap();
             ctx.load_scene(save.name()).unwrap();
             ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
         }
@@ -1319,7 +1319,7 @@ fn without_saved_objects_still_loads_a_save_and_now_links_its_instances() {
         reflect(ctx);
         let root = ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
         play_barrel_level(ctx, root);
-        std::fs::write(save.path(), ctx.world.save().to_string()).unwrap();
+        std::fs::write(save.path(), ctx.world.save().unwrap().to_string()).unwrap();
         ctx.load_scene(save.name()).unwrap();
         let options = ponko::d3::GltfOptions::default().without_saved_objects();
         GltfRoot::spawn(ctx, file.name(), Transform::default(), options).unwrap();
@@ -1343,7 +1343,7 @@ fn of_two_saved_scenes_of_one_file_each_spawn_adopts_the_nearest() {
             .unwrap();
         let a = ctx.world.get::<GltfRoot>(west).unwrap().entity("BarrelA").unwrap();
         ctx.world.insert(a, Barrel { full: false });
-        std::fs::write(save.path(), ctx.world.save().to_string()).unwrap();
+        std::fs::write(save.path(), ctx.world.save().unwrap().to_string()).unwrap();
         ctx.load_scene(save.name()).unwrap();
         // Spawned again in the other order.
         ctx.spawn_prefab(file.name(), Transform::at(vec3(100.0, 0.0, 0.0)))
@@ -1365,7 +1365,7 @@ fn a_save_without_scenes_spawns_prefab_nodes_fresh() {
     let mut world = game().run_headless(0, |ctx| {
         reflect(ctx);
         ctx.world.spawn((Transform::default(), Health { hp: 1.0 }));
-        std::fs::write(save.path(), ctx.world.save().to_string()).unwrap();
+        std::fs::write(save.path(), ctx.world.save().unwrap().to_string()).unwrap();
         ctx.load_scene(save.name()).unwrap();
         ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
     });
@@ -1398,7 +1398,7 @@ fn an_old_save_loads_without_doubling_its_prefab_instances() {
         assert_eq!(barrels(&mut ctx.world).len(), 2);
 
         // Saved in the new format and loaded again: still two.
-        std::fs::write(resaved.path(), ctx.world.save().to_string()).unwrap();
+        std::fs::write(resaved.path(), ctx.world.save().unwrap().to_string()).unwrap();
         ctx.load_scene(resaved.name()).unwrap();
         let root = ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
         assert!(!ctx.world.get::<GltfRoot>(root).unwrap().options.no_saved_objects);
@@ -1480,7 +1480,7 @@ fn a_save_loads_in_a_fresh_game_and_games_without_scenes_have_no_record() {
         );
         let root = ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
         play_barrel_level(ctx, root);
-        std::fs::write(&path, ctx.world.save().to_string()).unwrap();
+        std::fs::write(&path, ctx.world.save().unwrap().to_string()).unwrap();
     });
     // The next run: nothing glTF happened yet when the save loads.
     let mut world = game().run_headless(0, |ctx| {

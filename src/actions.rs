@@ -19,11 +19,71 @@ use crate::input::joystick::Joysticks;
 use crate::input::since::{Button, Reader};
 use crate::input::touch::{Gesture, GestureAxis, TouchState, ZoneKind};
 use crate::input::{ButtonStates, PadState};
+use crate::input::{InputDevice, MAX_PLAYERS};
 use crate::input::{Joystick, JoystickInfo, JoystickKind};
 use crate::input::{Key, MAX_GAMEPADS, MouseButton};
 use glam::{IVec2, Vec2};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+
+/// Which gamepads a binding reads.
+///
+/// A single-player game wants [`Any`](Self::Any): whichever controller the
+/// player picks up works, also after they swap it for another. In local
+/// multiplayer, [`Player`](Self::Player) follows the pad
+/// [`Input::assign_player`](crate::input::Input::assign_player) gave the player.
+///
+/// ```
+/// use ponko::prelude::*;
+/// use ponko::actions::InputEvent;
+/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+///     let south = |pad| Action::Button(vec![ButtonBinding::Gamepad { pad, button: GamepadButton::South }]);
+///     ctx.input.set_action("jump", south(GamepadSelector::Any));
+///     ctx.input.set_action("jump.p2", south(GamepadSelector::Player(1)));
+///     let second = Gamepad::from_slot(1).unwrap();
+///     ctx.input.feed(InputEvent::GamepadButton(second, GamepadButton::South, true));
+///     assert!(ctx.input.action_down("jump") && !ctx.input.action_down("jump.p2"));
+///     ctx.input.assign_player(1, InputDevice::Gamepad(second));
+///     assert!(ctx.input.action_down("jump.p2"));
+/// });
+/// ```
+///
+/// In a saved map it is `"any"`, `{"player": 1}`, or the slot's number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum GamepadSelector {
+    /// Every connected pad: a button is down while it is on any of them, and
+    /// of axes and sticks the one pushed farthest counts.
+    Any,
+    /// The pad this player holds (`0..MAX_PLAYERS`). Reads nothing while the
+    /// player holds none, or the keyboard and mouse.
+    Player(usize),
+    /// The pad in this slot. Slots belong to devices: a different controller
+    /// gets a different slot.
+    #[serde(untagged)]
+    Slot(Gamepad),
+}
+
+impl From<Gamepad> for GamepadSelector {
+    fn from(pad: Gamepad) -> Self {
+        Self::Slot(pad)
+    }
+}
+
+impl GamepadSelector {
+    /// Whether it reads `pad`, with these devices held by the players.
+    pub(crate) fn matches(self, pad: Gamepad, players: &Players) -> bool {
+        match self {
+            Self::Any => true,
+            Self::Player(player) => players.get(player) == Some(&Some(InputDevice::Gamepad(pad))),
+            Self::Slot(slot) => slot == pad,
+        }
+    }
+}
+
+/// The device each player holds.
+pub(crate) type Players = [Option<InputDevice>; MAX_PLAYERS];
 
 /// Selects the joystick model or category a binding applies to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,7 +150,7 @@ impl HatDirection {
     }
 }
 
-/// A digital source. Gamepad slots are stable while connected.
+/// A digital source.
 /// ```
 /// use ponko::prelude::{ButtonBinding, Key};
 /// let binding = ButtonBinding::Key(Key::Space);
@@ -110,10 +170,10 @@ pub enum ButtonBinding {
     Key(Key),
     /// Mouse button.
     Mouse(MouseButton),
-    /// Gamepad slot and button.
+    /// Gamepad button.
     Gamepad {
-        /// Slot in `0..MAX_GAMEPADS`.
-        pad: Gamepad,
+        /// Which gamepads to read.
+        pad: GamepadSelector,
         /// Button to read.
         button: GamepadButton,
     },
@@ -168,8 +228,8 @@ pub enum AxisBinding {
     },
     /// Stick component or trigger, with a deadzone in `0..1`.
     Gamepad {
-        /// Controller slot.
-        pad: Gamepad,
+        /// Which gamepads to read.
+        pad: GamepadSelector,
         /// Component or trigger.
         axis: GamepadAxis,
         /// Deadzone in `0..1`.
@@ -238,8 +298,8 @@ pub enum Axis2Binding {
     },
     /// Gamepad stick with a radial deadzone in `0..1`.
     Gamepad {
-        /// Controller slot.
-        pad: Gamepad,
+        /// Which gamepads to read.
+        pad: GamepadSelector,
         /// Stick to read.
         stick: GamepadStick,
         /// Deadzone in `0..1`.
@@ -354,19 +414,21 @@ impl Action {
             _ => &[],
         }
     }
-    /// The same action with every gamepad binding moved to `pad`: write the
-    /// bindings once for player one, then install a copy per player
-    /// (`"jump.p2"` from `jump.for_pad(pad)`). Keyboard and mouse bindings
-    /// stay as they are.
+    /// The same action with every gamepad binding reading `pad`: a slot's
+    /// [`Gamepad`], or a [`GamepadSelector`]. Write the bindings once, then
+    /// install a copy per player. A rebinding screen for one player puts
+    /// [`GamepadSelector::Any`] in what
+    /// [`Input::pressed_this_frame`](crate::input::Input::pressed_this_frame)
+    /// reports. Keyboard and mouse bindings stay as they are.
     /// ```
     /// # use ponko::prelude::*;
-    /// let p1 = Gamepad::from_slot(0).unwrap();
-    /// let p2 = Gamepad::from_slot(1).unwrap();
-    /// let jump = Action::Button(vec![ButtonBinding::Gamepad { pad: p1, button: GamepadButton::South }]);
+    /// let jump = Action::Button(vec![ButtonBinding::Gamepad { pad: GamepadSelector::Any, button: GamepadButton::South }]);
+    /// let p2 = GamepadSelector::Player(1);
     /// assert_eq!(jump.for_pad(p2).buttons(), [ButtonBinding::Gamepad { pad: p2, button: GamepadButton::South }]);
     /// ```
     #[must_use]
-    pub fn for_pad(&self, pad: Gamepad) -> Action {
+    pub fn for_pad(&self, pad: impl Into<GamepadSelector>) -> Action {
+        let pad = pad.into();
         let mut out = self.clone();
         match &mut out {
             Action::Button(bindings) => {
@@ -831,6 +893,9 @@ impl ActionMap {
     pub(crate) fn axis2(&self, action: impl ActionRef) -> Vec2 {
         action.slot(self).map_or(Vec2::ZERO, |i| self.states[i].axis2)
     }
+    /// Reads the devices. With `new_players`, a pad just changed hands: what
+    /// is held on it is held, not pressed.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn refresh(
         &mut self,
         keys: &ButtonStates<{ Key::COUNT }>,
@@ -838,9 +903,14 @@ impl ActionMap {
         pads: &[PadState; MAX_GAMEPADS],
         touch: &TouchState,
         joysticks: &Joysticks,
+        players: &Players,
+        new_players: bool,
     ) {
         let key = |k: Key| f32::from(keys.down[k as usize]);
-        let pad_axis = |p: Gamepad, a: GamepadAxis| pads.get(p.slot()).map_or(0.0, |s| s.axes[a as usize]);
+        let pads = |from: GamepadSelector| {
+            let numbered = pads.iter().zip(0..);
+            numbered.filter_map(move |(s, slot)| from.matches(Gamepad(slot), players).then_some(s))
+        };
         let matching = |device: JoystickSelector| joysticks.connected().filter(move |(_, info)| device.matches(info));
         for (action, &slot) in self.bindings.values().zip(&self.order) {
             let s = &mut self.states[slot as usize];
@@ -849,25 +919,27 @@ impl ActionMap {
                     let down = bindings.iter().any(|b| match *b {
                         ButtonBinding::Key(k) => keys.down[k as usize],
                         ButtonBinding::Mouse(b) => mouse.down[b as usize],
-                        ButtonBinding::Gamepad { pad, button } => {
-                            pads.get(pad.slot()).is_some_and(|s| s.buttons.down[button as usize])
-                        }
+                        ButtonBinding::Gamepad { pad, button } => pads(pad).any(|s| s.buttons.down[button as usize]),
                         ButtonBinding::Gesture(g) => touch.down(g),
                         ButtonBinding::Joystick { device, button } => matching(device)
                             .any(|(state, _)| state.buttons.get(button).is_some_and(|button| button.down())),
                         ButtonBinding::JoystickHat { device, hat, direction } => matching(device)
                             .any(|(state, _)| state.hats.get(hat).is_some_and(|&value| direction.matches(value))),
                     }) || touch.zones_for(slot).any(|z| z.held());
-                    s.button.set(down);
+                    if new_players && down {
+                        s.button.hold();
+                    } else {
+                        s.button.set(down);
+                    }
                 }
                 Action::Axis(bindings) => {
                     s.axis = 0.0;
                     for b in bindings {
                         let v = match *b {
                             AxisBinding::Keys { negative, positive } => key(positive) - key(negative),
-                            AxisBinding::Gamepad { pad, axis, deadzone } => {
-                                deadzone_value(pad_axis(pad, axis), deadzone)
-                            }
+                            AxisBinding::Gamepad { pad, axis, deadzone } => pads(pad)
+                                .map(|s| deadzone_value(s.axes[axis as usize], deadzone))
+                                .fold(0.0_f32, |best, v| if v.abs() > best.abs() { v } else { best }),
                             AxisBinding::Gesture { axis, scale } => finite(touch.axis(axis) * scale),
                             AxisBinding::Joystick {
                                 device,
@@ -911,7 +983,15 @@ impl ActionMap {
                                     GamepadStick::Left => (GamepadAxis::LeftStickX, GamepadAxis::LeftStickY),
                                     GamepadStick::Right => (GamepadAxis::RightStickX, GamepadAxis::RightStickY),
                                 };
-                                let v = Vec2::new(pad_axis(pad, x), pad_axis(pad, y));
+                                let v = pads(pad)
+                                    .map(|s| Vec2::new(s.axes[x as usize], s.axes[y as usize]))
+                                    .fold(Vec2::ZERO, |best, v| {
+                                        if v.length_squared() > best.length_squared() {
+                                            v
+                                        } else {
+                                            best
+                                        }
+                                    });
                                 let len = v.length();
                                 if len.is_finite() && len > 0.0 {
                                     v / len * deadzone_value(len, deadzone)

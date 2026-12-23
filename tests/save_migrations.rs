@@ -189,7 +189,7 @@ fn saves_record_the_game_version_and_load_unchanged_at_that_version() {
             max: 2.0,
             shield: 3.0,
         },));
-        let save = ctx.world.save();
+        let save = ctx.world.save().unwrap();
         assert_eq!(save["game_version"], 3);
         let migrated = save_migrations().migrate(&save).unwrap();
         assert!(
@@ -206,7 +206,7 @@ fn a_world_without_migrations_writes_no_game_version_and_refuses_versioned_saves
     let mut world = World::new();
     world.reflect::<Regen>();
     world.spawn((Regen { per_second: 1.0 },));
-    let save = world.save();
+    let save = world.save().unwrap();
     assert!(save.get("game_version").is_none());
     let err = world
         .load(&save_of(Some(1), json!({ "Regen": { "per_second": 2.0 } })))

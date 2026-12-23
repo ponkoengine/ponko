@@ -149,10 +149,55 @@ both is two calls.
 - **Ticks are always the same length.** `ctx.time.dt()` in a sim system is the
   fixed step (`1 / fixed_hz`), at every speed. Speed only changes how many
   ticks run per frame, so a run at 64× gives the same result as one at 1×.
-- **The game stays responsive.** At most 64 ticks run per frame. If the sim
-  can't keep up, it runs as fast as it can instead of freezing the window.
+- **The game stays responsive.** Once the ticks of a frame took 1/60 s, the
+  frame starts no further one, and the ticks still due are dropped: the game
+  slows down instead of drawing a few frames a second. With ticks of 20 ms at
+  60 Hz and 2 ms of drawing it draws 45 frames a second and runs at three
+  quarters of its speed (with vsync on a 60 Hz display, 30 and half). [How to choose this](#when-the-simulation-cant-keep-up).
 - `ctx.time.sim_tick()` counts ticks; `ctx.time.sim_time()` is simulated seconds as an
   `f64` (no drift after hours of simulated time).
+
+## When the simulation can't keep up
+
+Some ticks are dropped, never shortened, so the rules still see equal steps;
+simulated time just falls behind the clock on the wall. What limits a frame:
+
+- **The time its ticks took**, 1/60 s by default. A frame always runs one tick
+  that is due, however long it takes. Above 1x speed the limit grows with the
+  speed, up to four times, so that fast-forward isn't held back.
+- **64 ticks** at most.
+- **0.25 s of frame time** at most: after a longer stall (a slow load, a
+  breakpoint) the game goes on from where it was.
+
+A game picks its own limit. A longer one keeps closer to real time and draws
+fewer frames; a shorter one keeps the frame rate up:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use std::time::Duration;
+Game::new("Colony", 1280, 720)
+    .max_sim_time_per_frame(Duration::from_millis(50)); // 20 frames a second are enough
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:max_sim_time}}
+```
+
+</div>
+</div>
+
+`Duration::ZERO` is one tick a frame at most. Ticks asked for with
+`ctx.time.step()` are never dropped, and [headless runs](headless.md) and
+[servers](servers.md) run every tick. `ctx.time.fixed_steps()` in a frame system
+is how many ran; a loop over it in a frame system does its own work and isn't
+limited.
+
+In a [lockstep](networking.md) game the others wait for the slowest machine.
 
 ## Doing work less often
 

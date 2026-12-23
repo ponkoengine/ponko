@@ -205,8 +205,8 @@ pub(crate) struct Renderer {
     /// Why there is no `timer` (no timestamp queries, or the query-set
     /// budget refused one).
     timer_refused: crate::perf::GpuUntimed,
-    /// Set by the device-lost callback.
-    device_lost: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// Whether the GPU is lost, told by the device's callbacks.
+    loss: Arc<super::gpu_loss::Loss>,
     /// When the window's surface is configured (see `acquire.rs`).
     acquirer: super::acquire::Acquirer,
     /// The Direct3D 12 shader cache of the device, held here while the
@@ -530,7 +530,7 @@ impl Capture {
     /// Waits for the GPU and returns the pixels.
     fn read(self, device: &wgpu::Device) -> Screenshot {
         self.buffer.map_async(wgpu::MapMode::Read, .., |_| {});
-        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        super::gpu_loss::poll(device, wgpu::PollType::wait_indefinitely());
         let mut rgba = Vec::with_capacity((self.width * self.height * 4) as usize);
         if let Ok(view) = self.buffer.get_mapped_range(..) {
             for row in view.chunks_exact(self.padded_row as usize) {
@@ -683,7 +683,7 @@ impl Renderer {
 
     /// Why the latest frame has no usable GPU time, if it has none.
     pub fn gpu_untimed(&self) -> Option<crate::perf::GpuUntimed> {
-        if self.device_lost.load(std::sync::atomic::Ordering::Acquire) {
+        if self.loss.is_lost() {
             return Some(crate::perf::GpuUntimed::DeviceLost);
         }
         match &self.timer {
@@ -692,16 +692,25 @@ impl Renderer {
         }
     }
 
-    /// The device (the Direct3D 12 shader cache tests).
-    #[cfg(all(test, windows, feature = "3d"))]
+    /// The device (tests).
+    #[cfg(all(test, feature = "3d"))]
     pub(crate) fn device(&self) -> &wgpu::Device {
         &self.device
     }
 
-    /// The device-lost callback's flag: tests lose a device on purpose.
+    /// Why the GPU is lost, once it is. `None` in a browser, where the page
+    /// is told instead (`web::device_lost`).
+    pub(crate) fn gpu_lost(&self) -> Option<String> {
+        if cfg!(target_arch = "wasm32") {
+            return None;
+        }
+        self.loss.why()
+    }
+
+    /// Tests lose the GPU on purpose.
     #[cfg(all(test, feature = "3d"))]
-    pub(crate) fn device_lost_flag(&self) -> &std::sync::atomic::AtomicBool {
-        &self.device_lost
+    pub(crate) fn loss(&self) -> &Arc<super::gpu_loss::Loss> {
+        &self.loss
     }
 
     /// What the render-pass inspector needs beyond [`RenderStats`].
@@ -961,21 +970,24 @@ impl Renderer {
         // was destroyed or lost for another reason. Lost before startup
         // finished, it is the startup's error instead (`web::device_lost`). On WebGL2 the
         // canvas's lost context reports it instead (`ContextLost`).
+        // On native the game hears of it, and then stops (`gpu_loss.rs`).
         // Everywhere, a lost device stops the GPU timing, and the profiler
         // says so (`GpuUntimed::DeviceLost`).
-        let device_lost = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let loss = Arc::new(super::gpu_loss::Loss::default());
         #[cfg(target_arch = "wasm32")]
         let report_to_page = adapter.get_info().backend == wgpu::Backend::BrowserWebGpu;
-        let lost = device_lost.clone();
-        device.set_device_lost_callback(move |reason, message| {
-            lost.store(true, std::sync::atomic::Ordering::Release);
-            #[cfg(target_arch = "wasm32")]
-            if report_to_page {
-                crate::web::device_lost(crate::web::DeviceLostReason::from_wgpu(reason), &message);
-            }
-            #[cfg(not(target_arch = "wasm32"))]
-            let _ = (reason, message);
-        });
+        #[cfg(target_arch = "wasm32")]
+        {
+            let loss = loss.clone();
+            device.set_device_lost_callback(move |reason, message| {
+                loss.mark();
+                if report_to_page {
+                    crate::web::device_lost(crate::web::DeviceLostReason::from_wgpu(reason), &message);
+                }
+            });
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        loss.watch(&device);
 
         // The 3D frame's samples per pixel: the game's choice where this GPU
         // can multisample both 3D targets that much, else the most below it
@@ -1072,7 +1084,7 @@ impl Renderer {
                 tiled,
             },
         );
-        renderer.device_lost = device_lost;
+        renderer.loss = loss;
         #[cfg(windows)]
         {
             renderer.dx12_shaders = dx12_shaders;
@@ -1239,6 +1251,7 @@ impl Renderer {
                 tiled: info.backend == wgpu::Backend::Metal,
             },
         );
+        renderer.loss.watch(&renderer.device);
         renderer.set_draw_hidden(true, true);
         Ok(renderer)
     }
@@ -1246,7 +1259,7 @@ impl Renderer {
     /// Benchmarks: blocks until the GPU has finished everything submitted.
     #[cfg(all(feature = "3d", feature = "bench-internals", not(target_arch = "wasm32")))]
     pub(crate) fn bench_wait(&self) {
-        let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
+        super::gpu_loss::poll(&self.device, wgpu::PollType::wait_indefinitely());
     }
 
     /// Benchmarks: the adapter's name and backend.
@@ -1345,7 +1358,7 @@ impl Renderer {
         );
         renderer.set_draw_hidden(true, true);
         // One device, one lost-device callback: the first renderer's.
-        renderer.device_lost = self.device_lost.clone();
+        renderer.loss = self.loss.clone();
         #[cfg(windows)]
         {
             renderer.dx12_shaders = self.dx12_shaders.clone();
@@ -1513,7 +1526,7 @@ impl Renderer {
             timer_refused,
             // Set by `new_async`'s device-lost callback; a renderer made
             // for the GPU tests registers none (the tests set their own).
-            device_lost: Default::default(),
+            loss: Default::default(),
             acquirer: Default::default(),
             #[cfg(windows)]
             dx12_shaders: None,
@@ -3651,7 +3664,7 @@ impl Renderer {
 
     /// The window's next image, for every path that presents one: the
     /// surface is configured (or made) again when it has to be, never while
-    /// an image is held.
+    /// an image is held. A surface that is gone for good loses the GPU.
     fn next_image(&mut self) -> Next<wgpu::SurfaceTexture> {
         let Some(window) = &mut self.window_surface else {
             return Next::Occluded;
@@ -3666,7 +3679,11 @@ impl Renderer {
             self.surface_event(super::surface_lifecycle::SurfaceEvent::Recreated);
         }
         if let Next::Gone(why) = taken.next {
-            panic!("ponko: lost the GPU surface: {why}");
+            self.loss.lose(format!(
+                "the window's drawing surface was lost and could not be made again ({why}): the display session or \
+                 the graphics driver stopped; start the game again"
+            ));
+            return Next::Skipped;
         }
         taken.next
     }
@@ -3804,6 +3821,11 @@ impl Renderer {
         lights: &crate::light2d::Lighting2D,
         cameras2d: &[crate::camera::views::Camera2DFrame],
     ) -> FrameStatus {
+        // Nothing can be drawn any more: the game is told and stops
+        // (`Ctx::notice_gpu_loss`).
+        if self.loss.is_lost() {
+            return FrameStatus::Skipped;
+        }
         // HDR output: the display's peak and headroom, asked now and then,
         // and the HDR10 metadata that follows from them.
         if self.hdr.pass.is_some() {
@@ -3934,10 +3956,11 @@ impl Renderer {
             let wait = web_time::Instant::now();
             while self.hidden_in_flight.len() >= 2 {
                 if let Some(oldest) = self.hidden_in_flight.pop_front() {
-                    let _ = self.device.poll(wgpu::PollType::Wait {
+                    let wait = wgpu::PollType::Wait {
                         submission_index: Some(oldest),
                         timeout: Some(std::time::Duration::from_secs(1)),
-                    });
+                    };
+                    super::gpu_loss::poll(&self.device, wait);
                 }
             }
             self.display_wait_ms += wait.elapsed().as_secs_f32() * 1000.0;
