@@ -129,7 +129,7 @@ Record their results on that sheet.
 
 ## G1. GPU timing on this backend
 
-- **Run:** `WGPU_BACKEND=<backend> cargo test -p ponko --lib --features 3d a_compute_pass_with_real_work_gets_a_time_within_the_frame -- --nocapture`, once for each backend you have (`vulkan`, `dx12` on Windows, `gl`, `metal` on macOS).
+- **Run:** `WGPU_BACKEND=<backend> cargo test -p ponko --lib --features gpu-tests a_compute_pass_with_real_work_gets_a_time_within_the_frame -- --nocapture`, once for each backend you have (`vulkan`, `dx12` on Windows, `gl`, `metal` on macOS).
 - **Look for:** It passes and prints the adapter. A skip because there are no timestamp queries is recorded as a skip, not a pass.
 - **Record:** date ______ · hardware ______ · result ______ · issue # if it failed ______
 
@@ -143,7 +143,7 @@ Record their results on that sheet.
 
 ## G3. Crowd, instance-cell and GI render tests
 
-- **Run:** `WGPU_BACKEND=<backend> cargo test -p ponko --lib --features 3d render_test -- --test-threads=4 --nocapture 2>&1 | tee render-<backend>.log`, then `python3 scripts/checklists/record_run.py render render-<backend>.log`.
+- **Run:** `WGPU_BACKEND=<backend> cargo test -p ponko --lib --features gpu-tests render_test -- --test-threads=4 --nocapture 2>&1 | tee render-<backend>.log`, then `python3 scripts/checklists/record_run.py render render-<backend>.log`.
 - **Look for:** The counts of ran, skipped (with the reasons) and failed. A failure needs an issue with the test name and the adapter.
 - **Record:** date ______ · hardware ______ · result ______ · issue # if it failed ______
 

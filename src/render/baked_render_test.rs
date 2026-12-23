@@ -529,7 +529,7 @@ fn baked_light_does_not_leak_through_a_thin_partition() {
 /// 1920x1080 on this GPU with its desktop limits, at the Low preset and at
 /// WebGL2's limits.
 ///
-/// `cargo test --release --features 3d --lib baked_lighting_cost -- --ignored --nocapture`
+/// `cargo test --release --features gpu-tests --lib baked_lighting_cost -- --ignored --nocapture`
 #[test]
 #[ignore = "a benchmark: run it in release"]
 fn baked_lighting_cost() {
@@ -736,7 +736,7 @@ fn town_cost(slots: bool, low: bool) {
 
 /// The room at 512 x 512 with a crate on the floor and a ball beside it
 /// (no lightmap: lit by the probes), flat and baked, for looking at:
-/// `PONKO_RENDER_TEST_IMAGES=1 cargo test --features 3d --lib
+/// `PONKO_RENDER_TEST_IMAGES=1 cargo test --features gpu-tests --lib
 /// baked_room_close_up -- --ignored` saves them in
 /// `target/render-test-output`. Returns the baked image's darkest
 /// lightmapped floor pixel (sum of red, green and blue) next to the crate.
@@ -1257,7 +1257,7 @@ fn compressed_lightmaps_draw_as_their_blocks_decode_in_every_format() {
 /// drawn with each next to a path-traced reference. Writes the images
 /// (and the difference, eight times brighter) to `PONKO_MEASURE_OUT`.
 ///
-/// `cargo test --release --features 3d --lib lightmap_compression_cost -- --ignored --nocapture`
+/// `cargo test --release --features gpu-tests --lib lightmap_compression_cost -- --ignored --nocapture`
 #[test]
 #[ignore = "a benchmark: run it in release"]
 fn lightmap_compression_cost() {

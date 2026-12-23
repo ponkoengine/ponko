@@ -36,8 +36,8 @@ python3 scripts/checklists/record_run.py checks --hardware "<CPU, RAM, GPU, driv
 How many passed, failed, and were skipped for a missing capability, per backend. Run each once and keep the output:
 
 ```sh
-WGPU_BACKEND=vulkan PONKO_REQUIRE_GPU=1 cargo test -p ponko --lib --features 3d render_test -- --test-threads=4 --nocapture 2>&1 | tee render-vulkan.log
-WGPU_BACKEND=gl     PONKO_REQUIRE_GPU=1 cargo test -p ponko --lib --features 3d render_test -- --test-threads=4 --nocapture 2>&1 | tee render-gl.log
+WGPU_BACKEND=vulkan PONKO_REQUIRE_GPU=1 cargo test -p ponko --lib --features gpu-tests render_test -- --test-threads=4 --nocapture 2>&1 | tee render-vulkan.log
+WGPU_BACKEND=gl     PONKO_REQUIRE_GPU=1 cargo test -p ponko --lib --features gpu-tests render_test -- --test-threads=4 --nocapture 2>&1 | tee render-gl.log
 python3 scripts/checklists/record_run.py render render-vulkan.log render-gl.log
 ```
 

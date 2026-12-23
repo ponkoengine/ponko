@@ -590,7 +590,7 @@ and 2.04 ms). The planar
 mirror looks cheaper only because the test scene is a few boxes: it
 draws the scene a second time, so its cost grows with the scene, while
 screen-space reflections cost the same whatever is on screen. Measure
-with `cargo test --release --features 3d --lib water_quality_gpu_cost --
+with `cargo test --release --features gpu-tests --lib water_quality_gpu_cost --
 --ignored --nocapture`.
 
 ## Free when unused

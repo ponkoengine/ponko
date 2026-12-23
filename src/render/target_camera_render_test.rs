@@ -486,7 +486,7 @@ fn compute_passes_and_target_effects_get_a_mipmapped_targets_levels_made_too() {
 /// effects ("target camera effects") at 1024, and the target camera's
 /// passes ("target cameras") and the frame's CPU time with and without a
 /// culling box around a quarter of the boxes. For numbers, not a check:
-/// `cargo test --release -p ponko --lib --features 3d target_camera_costs -- --ignored --nocapture`.
+/// `cargo test --release -p ponko --lib --features gpu-tests target_camera_costs -- --ignored --nocapture`.
 #[test]
 #[ignore = "offscreen GPU timestamps at 1080p; run in release with --ignored --nocapture"]
 fn target_camera_costs() {

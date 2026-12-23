@@ -297,7 +297,7 @@ fn foam_on_a_flow_map_keeps_its_patches_after_an_hour() {
 /// material a new colour and glint (a sunset animated every frame) against
 /// one that changes nothing, and a quality change in place against a plain
 /// frame. Wall-clock time of the CPU's work, each frame waiting for the GPU.
-/// `cargo test --release --features 3d --lib live_look_and_rebuild_cost --
+/// `cargo test --release --features gpu-tests --lib live_look_and_rebuild_cost --
 /// --ignored --nocapture`.
 #[test]
 #[ignore]

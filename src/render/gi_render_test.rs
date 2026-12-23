@@ -1331,7 +1331,7 @@ fn gi_cost_in(glass: Option<crate::render::Blend>, with_bushes: bool, unshadowed
 /// 0.1 wide, 0.25 apart over 100 x 100) on a ground, 16 probes a frame.
 /// Rounds with the probes' size cut and without it (as before it) take
 /// turns, so both see the same load; each round is 40 frames after 10 to
-/// settle. Run in release (`cargo test --release --lib --features 3d --
+/// settle. Run in release (`cargo test --release --lib --features gpu-tests --
 /// --ignored --nocapture gi_cost_small_instances`); prints each setting's
 /// median round: the GI passes' GPU time, the GPU frame, and the pebbles
 /// drawn in the probes' face views.
@@ -1427,7 +1427,7 @@ fn gi_cost_small_instances() {
 /// camera. On each path (CPU and GPU culling), rounds with the far-cell
 /// test and without it (as before it) take turns, so both see the same
 /// load; each round is 30 frames after 10 to settle. Run in release
-/// (`cargo test --release --lib --features 3d -- --ignored --nocapture
+/// (`cargo test --release --lib --features gpu-tests -- --ignored --nocapture
 /// gi_cost_far_cells`); prints each setting's median round: the CPU's
 /// `prepare` (where the CPU path builds the probes' lists), the GPU's
 /// instance culling and GI passes, and the rocks in the probes' views.
