@@ -471,6 +471,16 @@ impl Events {
         self.tick = tick;
     }
 
+    /// The clock goes on from `to` instead of `from`: what is kept stays as
+    /// many ticks old as it was.
+    pub(crate) fn clock_moved(&mut self, from: u64, to: u64) {
+        for ch in &mut self.channels {
+            for (_, _, tick) in &mut ch.log_mut().runs {
+                *tick = to.saturating_sub(from.saturating_sub(*tick));
+            }
+        }
+    }
+
     /// Rollback: notes what is kept now, to go back to with
     /// [`restore_state`](Self::restore_state). Reuses `into`'s memory.
     pub(crate) fn save_state(&self, into: &mut EventsState) {

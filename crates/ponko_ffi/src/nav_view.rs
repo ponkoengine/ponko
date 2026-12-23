@@ -192,11 +192,41 @@ pub unsafe extern "C" fn ponko_nav_view_find_path(
         }
         // SAFETY: forwarded caller contract.
         unsafe {
-            let path = mesh(view)?.find_path(to_c(from), to_c(to)).unwrap_or_default();
-            for (i, p) in path.iter().take(capacity).enumerate() {
-                out_corners.add(i).write(to_c(*p));
-            }
-            out(out_len, path.len())
+            let path = mesh(view)?.find_path(to_c(from), to_c(to));
+            crate::nav3d::write_path(path, out_corners, capacity, out_len, std::ptr::null_mut())
+        }
+    })
+}
+
+/// `ponko_nav_view_find_path` that also says why there is no path:
+/// `*out_result` gets a `PonkoNavPathResult`.
+///
+/// Ownership: `view` is read and the outputs written during the call only.
+/// ```
+/// let p = ponko_ffi::PonkoVec3::default();
+/// assert_eq!(unsafe { ponko_ffi::ponko_nav_view_find_path_ex(std::ptr::null(), p, p, std::ptr::null_mut(), 0, std::ptr::null_mut(), std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `view` null or valid; `out_corners` writable for `capacity` points (or
+/// null with capacity 0); `out_len` writable; `out_result` null or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_nav_view_find_path_ex(
+    view: *const PonkoNavView,
+    from: PonkoVec3,
+    to: PonkoVec3,
+    out_corners: *mut PonkoVec3,
+    capacity: usize,
+    out_len: *mut usize,
+    out_result: *mut u32,
+) -> PonkoStatus {
+    boundary(|| {
+        if out_corners.is_null() && capacity > 0 {
+            return Err(invalid("output is null"));
+        }
+        // SAFETY: forwarded caller contract.
+        unsafe {
+            let path = mesh(view)?.find_path(to_c(from), to_c(to));
+            crate::nav3d::write_path(path, out_corners, capacity, out_len, out_result)
         }
     })
 }

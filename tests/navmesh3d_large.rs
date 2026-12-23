@@ -150,7 +150,7 @@ fn rough_floors_fit_the_tile_caps_at_every_tile_size() {
         let nav = NavMesh3D::bake(&[rough_floor(80.0, 320)], settings).unwrap_or_else(|e| panic!("{tile_size}: {e}"));
         let from = nav.sample_position(vec3(-35.0, 0.0, -35.0), 3.0).unwrap();
         let to = nav.sample_position(vec3(35.0, 0.0, 35.0), 3.0).unwrap();
-        assert!(nav.find_path(from, to).is_some(), "{tile_size}");
+        assert!(nav.find_path(from, to).is_ok(), "{tile_size}");
     }
 }
 
@@ -189,7 +189,7 @@ fn corridor() -> NavSource {
 fn a_carving_obstacle_across_a_corridor_leaves_no_path_and_removal_restores_it() {
     let mut nav = NavMesh3D::bake(&[corridor()], NavBakeSettings::default().with_carving(true)).unwrap();
     let (a, b) = (vec3(-15.0, 0.0, 0.0), vec3(15.0, 0.0, 0.0));
-    assert!(nav.find_path(a, b).is_some());
+    assert!(nav.find_path(a, b).is_ok());
     let mut wall = NavObstacle3D::new(vec3(0.0, 1.0, 0.0), vec3(0.5, 1.0, 3.0));
     wall.carve = true;
     nav.set_obstacles(&[wall]);
@@ -200,7 +200,7 @@ fn a_carving_obstacle_across_a_corridor_leaves_no_path_and_removal_restores_it()
         nav.update_carving(1).unwrap();
     }
     assert!(!nav.carving_pending());
-    assert!(nav.find_path(a, b).is_none(), "both ends exist but are cut apart");
+    assert!(nav.find_path(a, b).is_err(), "both ends exist but are cut apart");
     assert!(nav.sample_position(a, 0.5).is_some() && nav.sample_position(b, 0.5).is_some());
     nav.set_obstacles(&[]);
     for _ in 0..100 {
@@ -209,7 +209,7 @@ fn a_carving_obstacle_across_a_corridor_leaves_no_path_and_removal_restores_it()
         }
         nav.update_carving(1).unwrap();
     }
-    assert!(nav.find_path(a, b).is_some());
+    assert!(nav.find_path(a, b).is_ok());
 }
 
 #[test]

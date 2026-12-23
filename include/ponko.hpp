@@ -423,6 +423,11 @@ using crowd_options = PonkoCrowdOptions;
 /// What a navmesh's crowd has done since it was baked (Rust `NavCrowdStats`), from ctx::navmesh_crowd_stats:
 /// crowd steps, agents moved and the backend's work, all only growing.
 using nav_crowd_stats = PonkoNavCrowdStats;
+/// How a nav agent got on in the last navigation step (Rust `NavAgent::status` and its neighbours), from
+/// ctx::nav_state: a PonkoNavAgentStatus, its velocity and the distance left.
+using nav_agent_state = PonkoNavAgentState;
+/// What a path search found: a path, no route, or that it gave up (Rust `NavPathError`).
+using nav_path_result = PonkoNavPathResult;
 /// Heap allocations counted while profiling was on (Rust `AllocCounts`), from thread_alloc_counts.
 using alloc_counts = PonkoAllocCounts;
 /// How often a game times its GPU passes (Rust `GpuTiming`), for ctx::set_gpu_timing. `automatic` leaves it
@@ -5020,6 +5025,18 @@ inline input_ex default_input_ex() { input_ex i{}; i.struct_size = sizeof(input_
 using navigation = PonkoUiNavigation;
 /// The engine's default navigation.
 inline navigation default_navigation() { navigation n{}; n.struct_size = sizeof(navigation); n.version = PONKO_UI_NAVIGATION_VERSION; detail::check(ponko_ui_navigation_default(&n)); return n; }
+/// Which way the focus moves (`tree::set_neighbor`).
+enum class focus_direction : std::uint32_t {
+    /// Up.
+    up = PONKO_UI_DIRECTION_UP,
+    /// Down.
+    down = PONKO_UI_DIRECTION_DOWN,
+    /// Left.
+    left = PONKO_UI_DIRECTION_LEFT,
+    /// Right.
+    right = PONKO_UI_DIRECTION_RIGHT,
+};
+
 /// An IME composition for `tree::frame` (Rust's `UiInput::preedit`,
 /// `preedit_cursor` and `composing`): a preedit string, its caret, and
 /// whether a composition went on this frame.
@@ -5440,6 +5457,10 @@ public:
     std::optional<id> focus() const { id n = none; detail::check(ponko_ctx_ui_focus(raw_, target_, &n)); return maybe(n); }
     /// Focuses `node` (an enabled, shown button, text input, toggle or slider on the top screen), as Tab would.
     void set_focus(id node) { detail::check(ponko_ctx_ui_set_focus(raw_, target_, node)); }
+    /// Names the node the focus goes to from `node` in `way`; none: by position again. One way only.
+    void set_neighbor(id node, ui::focus_direction way, std::optional<id> neighbor) { detail::check(ponko_ctx_ui_set_neighbor(raw_, target_, node, static_cast<PonkoUiDirection>(way), neighbor.value_or(none))); }
+    /// The node named as `node`'s neighbour in `way`, if any.
+    std::optional<id> neighbor(id node, ui::focus_direction way) const { id n = none; detail::check(ponko_ctx_ui_neighbor(raw_, target_, node, static_cast<PonkoUiDirection>(way), &n)); return maybe(n); }
     /// Takes the focus away.
     void clear_focus() { detail::check(ponko_ctx_ui_clear_focus(raw_, target_)); }
     /// Marks `node` as the one its screen opens on: every push of it focuses `node`.
@@ -7345,15 +7366,17 @@ public:
         found.assign(flags.get(), flags.get() + points.size());
     }
     /// A path's corners from `from` to `to` into `out` (reusing its capacity), start and end included;
-    /// empty when there is none.
-    void find_path(vec3 from, vec3 to, std::vector<vec3>& out) const {
+    /// empty when there is none. `result` (if given) tells "no route" from "the search gave up".
+    void find_path(vec3 from, vec3 to, std::vector<vec3>& out, nav_path_result* result = nullptr) const {
         std::size_t len = 0;
+        std::uint32_t found = 0;
         out.resize(out.capacity() < 16 ? 16 : out.capacity());
-        detail::check(ponko_nav_view_find_path(&view_, from, to, out.data(), out.size(), &len));
+        detail::check(ponko_nav_view_find_path_ex(&view_, from, to, out.data(), out.size(), &len, &found));
         if (len > out.size()) {
             out.resize(len);
-            detail::check(ponko_nav_view_find_path(&view_, from, to, out.data(), out.size(), &len));
+            detail::check(ponko_nav_view_find_path_ex(&view_, from, to, out.data(), out.size(), &len, &found));
         }
+        if (result) *result = static_cast<nav_path_result>(found);
         out.resize(len);
     }
     /// The C view.
@@ -9613,15 +9636,19 @@ public:
         if (!found) return std::nullopt;
         return p;
     }
-    /// A path's corners from `from` to `to`, start and end included; empty when there is none.
-    std::vector<vec3> navmesh_find_path(vec3 from, vec3 to) {
+    /// A path's corners from `from` to `to`, start and end included; empty when there is none. `result`
+    /// (if given) tells "no route" from "the search gave up".
+    std::vector<vec3> navmesh_find_path(vec3 from, vec3 to, nav_path_result* result = nullptr) {
         std::vector<vec3> corners(32);
         std::size_t len = 0;
-        detail::check(ponko_ctx_navmesh_find_path(raw_, from, to, corners.data(), corners.size(), &len));
+        std::uint32_t found = 0;
+        detail::check(ponko_ctx_navmesh_find_path_ex(raw_, from, to, corners.data(), corners.size(), &len, &found));
         if (len > corners.size()) {
             corners.resize(len);
-            detail::check(ponko_ctx_navmesh_find_path(raw_, from, to, corners.data(), corners.size(), &len));
+            detail::check(
+                ponko_ctx_navmesh_find_path_ex(raw_, from, to, corners.data(), corners.size(), &len, &found));
         }
+        if (result) *result = static_cast<nav_path_result>(found);
         corners.resize(len);
         return corners;
     }
@@ -9724,6 +9751,17 @@ public:
     /// Sends `e`'s agent to `destination`; std::nullopt stops it.
     void set_nav_destination(entity e, std::optional<vec3> destination) {
         detail::check(ponko_ctx_set_nav_destination(raw_, e, destination ? &*destination : nullptr));
+    }
+    /// How `e`'s agent got on in the last navigation step (Rust `NavAgent::status`, `velocity` and
+    /// `remaining_distance`): its `status` is a PonkoNavAgentStatus. std::nullopt if `e` is not an agent.
+    std::optional<nav_agent_state> nav_state(entity e) const {
+        nav_agent_state s{};
+        s.struct_size = sizeof s;
+        s.version = PONKO_NAV_AGENT_STATE_VERSION;
+        auto status = ponko_ctx_nav_agent_state(raw_, e, &s);
+        if (status == PONKO_NOT_FOUND) return std::nullopt;
+        detail::check(status);
+        return s;
     }
     /// Makes `e` a carving box obstacle: cached tile layers are rebuilt to cut a real hole.
     /// Simulation consumes at most one layer per tick.

@@ -533,6 +533,15 @@ impl<I: Clone> InputQueue<I> {
         Some((seq, input))
     }
 
+    /// Skips the oldest queued input: it counts as taken, not as applied.
+    pub(crate) fn skip(&mut self) {
+        if let Some((seq, input)) = self.queued.pop_front() {
+            self.count_skipped(seq);
+            self.last = Some((seq, input));
+            self.stats.skipped += 1;
+        }
+    }
+
     /// The number of the last input taken: send it with your state.
     /// ```
     /// assert_eq!(ponko::net::InputQueue::<u8>::new().ack(), None);

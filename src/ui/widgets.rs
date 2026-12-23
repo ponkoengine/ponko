@@ -109,6 +109,9 @@ pub(crate) struct Extra {
     pub parts: Vec<UiId>,
     /// A tab strip's pages.
     pub pages: Vec<UiId>,
+    /// Where the focus goes from it, by [`super::UiDirection`]
+    /// ([`Ui::set_neighbor`]).
+    pub neighbors: [Option<UiId>; 4],
     pub axis: UiAxis,
     /// The role the node has instead of its widget's (a tab strip's bar and
     /// pages, a dropdown's options).

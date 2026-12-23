@@ -44,4 +44,13 @@ fn main() {
     let position = world.query::<&Transform>().iter().next().unwrap().position;
     assert!(position.distance(destination) < 0.3);
     // ANCHOR_END: agents
+    // ANCHOR: status
+    for guard in world.query::<&NavAgent>().iter() {
+        match guard.status() {
+            NavAgentStatus::Moving => println!("{:.1} m to go", guard.remaining_distance()),
+            NavAgentStatus::Arrived => println!("at its post"),
+            status => println!("stands still: {status:?}"),
+        }
+    }
+    // ANCHOR_END: status
 }

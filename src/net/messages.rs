@@ -39,7 +39,7 @@ const CHALLENGE: u8 = 7;
 /// stay the same in every version, so that any client can read it.
 const WRONG_VERSION: u8 = 8;
 /// A cookie: the key period it was made in (`u32`), then the 128-bit tag.
-const COOKIE: usize = 20;
+pub(super) const COOKIE: usize = 20;
 /// Every hello is padded to this size, so that the challenge it can cause
 /// (`HEADER + COOKIE` bytes) is never larger: a host can't be used to
 /// amplify a flood towards a forged address.
@@ -364,14 +364,14 @@ impl Link {
 /// address and port, the protocol version, the client's nonce and the key
 /// period, so the host keeps nothing per stranger and a cookie seen from
 /// another address, or an old one, is worthless.
-struct Cookies {
+pub(super) struct Cookies {
     current: [u8; 16],
     previous: [u8; 16],
     /// The key period of `current`: protocol seconds / `COOKIE_PERIOD`.
     period: u64,
 }
 impl Cookies {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             current: secret(),
             previous: secret(),
@@ -407,7 +407,7 @@ impl Cookies {
         mac.write(&period.to_le_bytes());
         mac.finish128().as_bytes()
     }
-    fn issue(&mut self, now: Duration, addr: SocketAddr, client_nonce: u64) -> [u8; COOKIE] {
+    pub(super) fn issue(&mut self, now: Duration, addr: SocketAddr, client_nonce: u64) -> [u8; COOKIE] {
         self.rotate(now);
         let period = self.period as u32;
         let mut cookie = [0; COOKIE];
@@ -415,7 +415,7 @@ impl Cookies {
         cookie[4..].copy_from_slice(&Self::tag(&self.current, addr, client_nonce, period));
         cookie
     }
-    fn check(&mut self, now: Duration, addr: SocketAddr, client_nonce: u64, cookie: &[u8; COOKIE]) -> bool {
+    pub(super) fn check(&mut self, now: Duration, addr: SocketAddr, client_nonce: u64, cookie: &[u8; COOKIE]) -> bool {
         use subtle::ConstantTimeEq;
         self.rotate(now);
         let period = u32::from_le_bytes([cookie[0], cookie[1], cookie[2], cookie[3]]);
@@ -436,7 +436,7 @@ impl Cookies {
 /// endpoint makes its budget (2.6 KB, boxed) when it first answers a
 /// stranger: a client never does, and thousands of them in one process
 /// (the lobby's load test) would otherwise carry one each.
-struct StrangerBudget {
+pub(super) struct StrangerBudget {
     global: Bucket,
     networks: [(u64, Bucket); NETWORK_BUDGETS],
 }
@@ -458,7 +458,7 @@ impl Bucket {
     }
 }
 impl StrangerBudget {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             global: Bucket::FULL,
             networks: [(0, Bucket::FULL); NETWORK_BUDGETS],
@@ -480,7 +480,7 @@ impl StrangerBudget {
     /// Takes one answer to `addr` from its network's budget and the global
     /// one, if both have it. Without a free entry for a new network, only
     /// the global budget counts.
-    fn take(&mut self, now: Duration, addr: SocketAddr) -> bool {
+    pub(super) fn take(&mut self, now: Duration, addr: SocketAddr) -> bool {
         let network = Self::network(addr);
         let entry = match self.networks.iter().position(|e| e.0 == network) {
             Some(i) => Some(i),
@@ -1593,6 +1593,10 @@ impl NetMessages {
     }
     /// Takes one answer to `addr`, a stranger, from the budgets, if they
     /// allow one (a host's; an endpoint that isn't one answers none).
+    /// How long this endpoint has been polled, on its own clock.
+    pub(crate) fn clock(&self) -> Duration {
+        self.now
+    }
     fn may_answer_stranger(&mut self, addr: SocketAddr) -> bool {
         let now = self.now;
         self.stranger_budget.as_mut().is_some_and(|b| b.take(now, addr))
