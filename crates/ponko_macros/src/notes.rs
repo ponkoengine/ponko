@@ -528,3 +528,37 @@ fn first_low(name: &str) -> String {
         .next()
         .map_or_else(String::new, |c| c.to_ascii_lowercase().to_string() + chars.as_str())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn error(attr: &Attribute) -> String {
+        match Options::of(std::slice::from_ref(attr)) {
+            Ok(_) => String::new(),
+            Err(e) => e.to_string(),
+        }
+    }
+
+    #[test]
+    fn a_misspelled_option_is_named() {
+        let unknown = error(&syn::parse_quote!(#[field(rnge = 0.0..=1.0)]));
+        assert!(
+            unknown.contains("unknown field option `rnge`") && unknown.contains("`range ="),
+            "{unknown}"
+        );
+        let asset = error(&syn::parse_quote!(#[field(asset = "sond")]));
+        assert!(asset.contains("\"sond\"") && asset.contains("\"sound\""), "{asset}");
+        let handle = error(&syn::parse_quote!(#[field(handle = "radios")]));
+        assert!(
+            handle.contains("\"radios\"") && handle.contains("\"radius\""),
+            "{handle}"
+        );
+        let min = error(&syn::parse_quote!(#[field(min = 0.0)]));
+        assert!(min.contains("`range = 0.0..=1.0`"), "{min}");
+        assert_eq!(
+            error(&syn::parse_quote!(#[field(limit = 0.0..=1.0, unit = "s", angle)])),
+            ""
+        );
+    }
+}

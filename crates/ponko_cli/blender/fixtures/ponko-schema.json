@@ -37,7 +37,7 @@
       "default": null,
       "name": "Attached",
       "schema": {
-        "description": "Keeps this entity's d2::Transform position and rotation at an offset from another entity's, updated by follow_attachments. Its own scale is left alone. When the entity it's attached to is despawned, this one is despawned too. Attachments can be attached to attachments.",
+        "description": "Keeps this entity's d2::Transform position and rotation at an offset from another entity's, updated by follow_attachments.",
         "properties": {
           "offset": {
             "description": "Where, in the followed entity's space: turned by its rotation and stretched by its scale (so a flipped sprite mirrors it).",
@@ -62,17 +62,17 @@
         "type": "object",
         "x-ponko-order": ["to", "offset", "rotation"]
       },
-      "source": { "file": "src/attach.rs", "line": 47, "package": "ponko" }
+      "source": { "file": "src/attach.rs", "line": 49, "package": "ponko" }
     },
     {
       "default": [],
       "name": "PrefabParts",
       "schema": {
-        "description": "The other entities Ctx::spawn_prefab spawned with a prefab's root: its parts, and the entities of the prefabs it includes. Reflected, so saved worlds and scenes keep it; Ctx::despawn_prefab removes them with the root, and save_prefab on the root saves them with it. A prefab of one entity has none.",
+        "description": "The other entities Ctx::spawn_prefab spawned with a prefab's root: its parts, and the entities of the prefabs it includes.",
         "items": { "format": "entity", "minimum": 0, "type": "integer" },
         "type": "array"
       },
-      "source": { "file": "src/scene.rs", "line": 544, "package": "ponko" }
+      "source": { "file": "src/scene.rs", "line": 546, "package": "ponko" }
     },
     {
       "default": [],
@@ -82,22 +82,22 @@
         "items": { "format": "entity", "minimum": 0, "type": "integer" },
         "type": "array"
       },
-      "source": { "file": "src/hierarchy.rs", "line": 187, "package": "ponko" }
+      "source": { "file": "src/hierarchy.rs", "line": 189, "package": "ponko" }
     },
     {
       "default": "",
       "name": "EntityName",
       "schema": {
-        "description": "A name for an entity, for people: the editor's hierarchy shows it and renames it, and scenes and prefabs save it (it is reflected as EntityName, a string). The engine never looks entities up by it, and names needn't be unique.",
+        "description": "A name for an entity, for people: the editor's hierarchy shows it and renames it, and scenes and prefabs save it (it is reflected as EntityName, a string).",
         "type": "string"
       },
-      "source": { "file": "src/hierarchy.rs", "line": 107, "package": "ponko" }
+      "source": { "file": "src/hierarchy.rs", "line": 108, "package": "ponko" }
     },
     {
       "default": { "path": "" },
       "name": "PrefabInstance",
       "schema": {
-        "description": "The prefab file an entity was spawned from: Ctx::spawn_prefab puts it on the root (with PrefabParts listing the rest), and Ctx::load_scene on the root of every prefab a level links to. With it Ctx::save_scene writes the link and what is different here, not a copy, and hot reload finds the instances of a prefab file that changed. Remove it to cut an instance loose from its file: from then on it is saved whole.",
+        "description": "The prefab file an entity was spawned from: Ctx::spawn_prefab puts it on the root (with PrefabParts listing the rest), and Ctx::load_scene on the root of every prefab a level links to.",
         "properties": {
           "gone": {
             "description": "The parts of the prefab that were taken off this instance.",
@@ -118,7 +118,7 @@
         "type": "object",
         "x-ponko-order": ["path", "parts", "gone"]
       },
-      "source": { "file": "src/hierarchy.rs", "line": 149, "package": "ponko" }
+      "source": { "file": "src/hierarchy.rs", "line": 151, "package": "ponko" }
     },
     {
       "default": { "itself": false, "parent": false },
@@ -145,7 +145,7 @@
       "default": { "itself": false, "parent": false },
       "name": "Disabled",
       "schema": {
-        "description": "Switched off, with everything under it: not drawn, and no part of physics, sound, animation, navigation or a game's own queries, until it is switched on and goes on where it was. Set it with set_disabled. The guide has what it covers.",
+        "description": "Switched off, with everything under it: not drawn, and no part of physics, sound, animation, navigation or a game's own queries, until it is switched on and goes on where it was.",
         "properties": {
           "itself": {
             "description": "The entity was disabled itself: enabling its parent doesn't enable it.",
@@ -160,7 +160,7 @@
         "required": [],
         "type": "object"
       },
-      "source": { "file": "src/hierarchy/switch.rs", "line": 58, "package": "ponko" }
+      "source": { "file": "src/hierarchy/switch.rs", "line": 59, "package": "ponko" }
     },
     {
       "default": {
@@ -170,7 +170,7 @@
       },
       "name": "Transform3D",
       "schema": {
-        "description": "Position, rotation and scale of a 3D entity. The position is in world units. For an entity attached to another (Attached3D), follow_attachments, when the game runs it, writes its world pose here from the parent's transform and the offset.",
+        "description": "Position, rotation and scale of a 3D entity. The position is in world units.",
         "properties": {
           "position": {
             "description": "Where it is, in world units.",
@@ -199,7 +199,7 @@
         "type": "object",
         "x-ponko-order": ["rotation", "position", "scale"]
       },
-      "source": { "file": "src/three/mod.rs", "line": 275, "package": "ponko" }
+      "source": { "file": "src/three/mod.rs", "line": 277, "package": "ponko" }
     },
     {
       "default": { "color": { "a": 1.0, "b": 1.0, "g": 1.0, "r": 1.0 }, "mesh": null },
@@ -230,14 +230,14 @@
         "type": "object",
         "x-ponko-order": ["mesh", "color"]
       },
-      "source": { "file": "src/three/mod.rs", "line": 942, "package": "ponko" }
+      "source": { "file": "src/three/mod.rs", "line": 944, "package": "ponko" }
     },
     {
       "default": { "mesh": null },
       "name": "ShadowMesh",
       "schema": {
         "additionalProperties": false,
-        "description": "Draws a different mesh into the shadow maps than the entity's Model shows: a cheap stand-in for a detailed model's shadow (a simplified copy, a billboard), or None for no shadow from this entity. Without it, the model's own mesh casts the shadow (unless Graphics::set_mesh_shadows turned that mesh's shadows off).",
+        "description": "Draws a different mesh into the shadow maps than the entity's Model shows: a cheap stand-in for a detailed model's shadow (a simplified copy, a billboard), or None for no shadow from this entity.",
         "properties": {
           "mesh": {
             "anyOf": [{ "type": "string" }, { "type": "null" }],
@@ -249,7 +249,7 @@
         "type": "object",
         "x-ponko-asset": "model"
       },
-      "source": { "file": "src/three/mod.rs", "line": 981, "package": "ponko" }
+      "source": { "file": "src/three/mod.rs", "line": 984, "package": "ponko" }
     },
     {
       "default": {},
@@ -286,16 +286,16 @@
             "type": "object"
           }
         ],
-        "description": "Draws the entity's Model with this material instead of the ones its mesh was made with (every part of the mesh), so one uploaded mesh can be a wet and a dry rock, or a door in three paints, without a second copy of its vertices. Without it, the mesh's own materials are drawn."
+        "description": "Draws the entity's Model with this material instead of the ones its mesh was made with (every part of the mesh), so one uploaded mesh can be a wet and a dry rock, or a door in three paints, without a second copy of its vertices."
       },
-      "source": { "file": "src/three/mod.rs", "line": 1167, "package": "ponko" }
+      "source": { "file": "src/three/mod.rs", "line": 1173, "package": "ponko" }
     },
     {
       "default": null,
       "name": "ModelMaterials",
       "schema": {
         "additionalProperties": false,
-        "description": "Draws some parts of the entity's Model with other materials: the glass of one door, the paint of one car. A mesh's parts are numbered from 0 in the order it was made with: a loaded file's materials in the order they first appear, one part for Graphics::create_mesh.",
+        "description": "Draws some parts of the entity's Model with other materials: the glass of one door, the paint of one car.",
         "properties": {
           "parts": {
             "description": "The parts of the model that get another material.",
@@ -327,7 +327,7 @@
         "required": ["parts"],
         "type": "object"
       },
-      "source": { "file": "src/three/mod.rs", "line": 1195, "package": "ponko" }
+      "source": { "file": "src/three/mod.rs", "line": 1202, "package": "ponko" }
     },
     {
       "default": { "center": [0.0, 0.0, 0.0], "levels": [], "size": 1.0 },
@@ -352,7 +352,7 @@
               "description": "One level of a LodGroup: the meshes drawn while the group is at least screen_height tall on screen.",
               "properties": {
                 "fade_width": {
-                  "description": "How much of the way up to the previous level's threshold (or to a full screen, for the first level) this level crossfades into the next one, from 0 (switch at once) to 1. The last level fades out to nothing the same way. Default 0.",
+                  "description": "How much of the way up to the previous level's threshold (or to a full screen, for the first level) this level crossfades into the next one, from 0 (switch at once) to 1.",
                   "maximum": 1.0,
                   "minimum": 0.0,
                   "type": "number",
@@ -419,7 +419,7 @@
                   "type": "array"
                 },
                 "screen_height": {
-                  "description": "The level is used while the group's height covers at least this fraction of the screen's height (0 to 1, after the bias). Levels go from the most to the least detailed, so these go down. Below the last level's, nothing is drawn.",
+                  "description": "The level is used while the group's height covers at least this fraction of the screen's height (0 to 1, after the bias).",
                   "maximum": 1.0,
                   "minimum": 0.0,
                   "type": "number",
@@ -522,7 +522,7 @@
         "type": "object",
         "x-ponko-order": ["size", "center", "levels"]
       },
-      "source": { "file": "src/three/lod.rs", "line": 349, "package": "ponko" }
+      "source": { "file": "src/three/lod.rs", "line": 355, "package": "ponko" }
     },
     {
       "default": {
@@ -534,7 +534,7 @@
       },
       "name": "PointLight3D",
       "schema": {
-        "description": "Omnidirectional light at its entity's Transform3D::position. Scale is ignored. Intensity is linear radiant intensity; distance attenuation is inverse-square, softened within one world unit and smoothly windowed to zero at range. Invalid/nonpositive ranges or intensities disable the light.  use ponko::prelude::*; let lamp = ponko::d3::PointLight { intensity: 20.0, range: 12.0, ..Default::default() }; let mut world = World::new(); world.spawn((ponko::d3::Transform::at(vec3(0.0, 3.0, 0.0)), lamp)); ",
+        "description": "Omnidirectional light at its entity's Transform3D::position.",
         "properties": {
           "color": {
             "description": "sRGB color (alpha ignored).",
@@ -561,7 +561,7 @@
             "x-ponko-unit": "m"
           },
           "shadow_resolution": {
-            "description": "Width and height of each of its shadow views in the shadow atlas, in texels (rounded down to a power of two, 64 to 2048). 0, the default, sizes them by how big the light looks from the camera, up to Lighting::light_shadow_resolution. When the atlas is full, the largest views shrink first.",
+            "description": "Width and height of each of its shadow views in the shadow atlas, in texels (rounded down to a power of two, 64 to 2048).",
             "minimum": 0,
             "type": "integer",
             "x-ponko-range": [0.0, 2048.0],
@@ -576,7 +576,7 @@
         "type": "object",
         "x-ponko-order": ["color", "intensity", "range", "shadows", "shadow_resolution"]
       },
-      "source": { "file": "src/three/lights.rs", "line": 27, "package": "ponko" }
+      "source": { "file": "src/three/lights.rs", "line": 29, "package": "ponko" }
     },
     {
       "default": {
@@ -590,7 +590,7 @@
       },
       "name": "SpotLight3D",
       "schema": {
-        "description": "Cone light pointing along its entity's rotated local **-Z** (its forward). Angles are cone **half angles in radians**, 0 <= inner <= outer < pi/2. Equal angles give a hard cone edge. Invalid angles disable the light. Position, intensity, range, scale and shadows follow PointLight3D; a shadowed spot light needs one shadow view.  use ponko::prelude::*; let beam = ponko::d3::SpotLight { inner_angle: 0.2, outer_angle: 0.5, ..Default::default() }; let mut world = World::new(); world.spawn((ponko::d3::Transform::default(), beam)); ",
+        "description": "Cone light pointing along its entity's rotated local -Z (its forward).",
         "properties": {
           "color": {
             "description": "sRGB color (alpha ignored).",
@@ -652,7 +652,7 @@
           "shadow_resolution"
         ]
       },
-      "source": { "file": "src/three/lights.rs", "line": 74, "package": "ponko" }
+      "source": { "file": "src/three/lights.rs", "line": 79, "package": "ponko" }
     },
     {
       "default": {
@@ -675,7 +675,7 @@
       },
       "name": "Decal3D",
       "schema": {
-        "description": "A box that paints an image onto the opaque surfaces inside it. The entity's d3::Transform places the box (its scale multiplies size). The image is projected along the box's **-Z** (looking from +Z), its top along +Y, as with MeshData::decal; only surfaces turned towards +Z get it.",
+        "description": "A box that paints an image onto the opaque surfaces inside it.",
         "properties": {
           "angle_fade_end": {
             "description": "Angle where it has faded out completely. Default 1.45 (about 83 degrees); surfaces at 90 degrees or more get none.",
@@ -800,7 +800,7 @@
           "layers"
         ]
       },
-      "source": { "file": "src/three/projected.rs", "line": 63, "package": "ponko" }
+      "source": { "file": "src/three/projected.rs", "line": 65, "package": "ponko" }
     },
     {
       "default": 65535,
@@ -811,54 +811,54 @@
         "type": "integer",
         "x-ponko-layers": true
       },
-      "source": { "file": "src/three/projected.rs", "line": 165, "package": "ponko" }
+      "source": { "file": "src/three/projected.rs", "line": 167, "package": "ponko" }
     },
     {
       "default": 0.0,
       "name": "LodHysteresis",
       "schema": {
-        "description": "Hysteresis for the LodGroup on the same entity: once a level is shown, it stays until the group's screen height moves this fraction past the level's own range (0 to 1). A camera resting near a threshold then keeps one level instead of switching every frame. Levels that crossfade already change smoothly; this matters most for those that switch at once. Without the component, levels switch exactly at their thresholds.",
+        "description": "Hysteresis for the LodGroup on the same entity: once a level is shown, it stays until the group's screen height moves this fraction past the level's own range (0 to 1).",
         "type": "number",
         "x-ponko-range": [0.0, 1.0]
       },
-      "source": { "file": "src/three/lod.rs", "line": 277, "package": "ponko" }
+      "source": { "file": "src/three/lod.rs", "line": 281, "package": "ponko" }
     },
     {
       "default": 0.0,
       "name": "LodFadeTime",
       "schema": {
-        "description": "Crossfades over time for the LodGroup on the same entity: when the level it shows changes, the old level fades into the new one over this many seconds, whatever the camera does meanwhile, instead of over a band of screen heights. The levels' fade_widths are then not used: each level switches at its threshold, and the switch is what fades. Fading out past the last level and back in works the same.",
+        "description": "Crossfades over time for the LodGroup on the same entity: when the level it shows changes, the old level fades into the new one over this many seconds, whatever the camera does meanwhile, instead of over a band of screen heights.",
         "type": "number",
         "x-ponko-range": [0.0, 2.0],
         "x-ponko-unit": "s"
       },
-      "source": { "file": "src/three/lod.rs", "line": 307, "package": "ponko" }
+      "source": { "file": "src/three/lod.rs", "line": 313, "package": "ponko" }
     },
     {
       "default": null,
       "name": "ShadowOnly",
       "schema": {
-        "description": "Draws the entity's Model only into the shadow maps: no camera sees it (the main one or a TargetCamera), but its shadow falls as usual. For a first-person character whose body would fill the view from inside its head but whose shadow should still show, or for a caster that only stands in for others. Works on plain models and on skinned ones (posed by a Skeleton or SkinOf); LodGroups, terrain and instance batches don't read it. Remove it to show the model again. Editor picking still selects a shadow-only model, so it can be found and edited.",
+        "description": "Draws the entity's Model only into the shadow maps: no camera sees it (the main one or a TargetCamera), but its shadow falls as usual.",
         "type": "null"
       },
-      "source": { "file": "src/three/mod.rs", "line": 1133, "package": "ponko" }
+      "source": { "file": "src/three/mod.rs", "line": 1137, "package": "ponko" }
     },
     {
       "default": null,
       "name": "SkinOf",
       "schema": {
         "format": "entity",
-        "description": "Poses this entity's skinned Model with another entity's Skeleton, and draws it where that entity is: clothes, hair and swappable parts made for the same skeleton. Joints are matched by name, so a part works on any skeleton that has its joints. The entity needs no d3::Transform of its own.",
+        "description": "Poses this entity's skinned Model with another entity's Skeleton, and draws it where that entity is: clothes, hair and swappable parts made for the same skeleton.",
         "minimum": 0,
         "type": "integer"
       },
-      "source": { "file": "src/three/skin.rs", "line": 408, "package": "ponko" }
+      "source": { "file": "src/three/skin.rs", "line": 410, "package": "ponko" }
     },
     {
       "default": null,
       "name": "AttachToJoint",
       "schema": {
-        "description": "Keeps this entity's d3::Transform on a joint of another entity's Skeleton, moved by offset in the joint's space: a gun in a hand, a hat on a head. The engine sets it just before drawing, so systems see last frame's place; Skeleton::joint_matrix gives this frame's. Attachments can hang from attached models (a lance in the hand of a rider on a horse): each is placed after what it hangs from, in the same frame. Entities attached to each other in a loop stay where they are, with a warning.",
+        "description": "Keeps this entity's d3::Transform on a joint of another entity's Skeleton, moved by offset in the joint's space: a gun in a hand, a hat on a head.",
         "properties": {
           "joint": { "description": "Which of its joints.", "minimum": 0, "type": "integer" },
           "offset": {
@@ -902,13 +902,13 @@
         "type": "object",
         "x-ponko-order": ["skeleton", "joint", "offset"]
       },
-      "source": { "file": "src/three/skin.rs", "line": 435, "package": "ponko" }
+      "source": { "file": "src/three/skin.rs", "line": 438, "package": "ponko" }
     },
     {
       "default": null,
       "name": "Attached3D",
       "schema": {
-        "description": "Keeps this entity's 3D transform at offset in another entity's space: the 3D parent link. A lamp on a cart, a door in a house, a level's props grouped under one entity to move them together. Placed by follow_attachments, which also despawns it when the entity it follows is gone; chains of attachments work as in 2D.",
+        "description": "Keeps this entity's 3D transform at offset in another entity's space: the 3D parent link.",
         "properties": {
           "offset": {
             "description": "Where this entity sits in the followed entity's space.",
@@ -951,7 +951,7 @@
         "type": "object",
         "x-ponko-order": ["to", "offset"]
       },
-      "source": { "file": "src/attach.rs", "line": 166, "package": "ponko" }
+      "source": { "file": "src/attach.rs", "line": 171, "package": "ponko" }
     },
     {
       "default": {
@@ -1023,12 +1023,12 @@
       "default": 1,
       "name": "RenderLayers",
       "schema": {
-        "description": "Which views draw something: one bit per layer, 32 layers. As a component on an entity it says which layers the entity is on; as a camera's layers it says which layers that camera draws. A camera draws what shares at least one layer with it.",
+        "description": "Which views draw something: one bit per layer, 32 layers. As a component on an entity it says which layers the entity is on; as a camera's layers it says which layers that camera draws.",
         "minimum": 0,
         "type": "integer",
         "x-ponko-layers": true
       },
-      "source": { "file": "src/camera/views.rs", "line": 187, "package": "ponko" }
+      "source": { "file": "src/camera/views.rs", "line": 189, "package": "ponko" }
     },
     {
       "default": null,
@@ -1043,11 +1043,11 @@
       "default": 0,
       "name": "SaveRegion",
       "schema": {
-        "description": "The region an entity is saved in by Ctx::save_world_by_region: a key of the game's choosing, such as a map chunk's coordinates packed into a number. Entities without one are saved with the world's resources. Reflected in every game (as \"SaveRegion\"), so it is saved with the entity and the entity stays in its region after a load.",
+        "description": "The region an entity is saved in by Ctx::save_world_by_region: a key of the game's choosing, such as a map chunk's coordinates packed into a number.",
         "minimum": 0,
         "type": "integer"
       },
-      "source": { "file": "src/storage/regions.rs", "line": 57, "package": "ponko" }
+      "source": { "file": "src/storage/regions.rs", "line": 60, "package": "ponko" }
     },
     {
       "default": {
@@ -1075,7 +1075,7 @@
             "x-ponko-order": ["r", "g", "b", "a"]
           },
           "flip_x": {
-            "description": "Mirror the image left to right, in place: the sprite covers the same rectangle (same pivot, same bounds) and shows its region flipped. Unlike a negative Transform scale it leaves attached children and their offsets alone. Default false.",
+            "description": "Mirror the image left to right, in place: the sprite covers the same rectangle (same pivot, same bounds) and shows its region flipped.",
             "type": "boolean"
           },
           "flip_y": {
@@ -1374,7 +1374,7 @@
       "name": "ParticleEmitter2D",
       "schema": {
         "additionalProperties": false,
-        "description": "A 2D particle pool component, paired with a d2::Transform. The engine advances it after the frame systems (the end of Phase::Animate, Systems::UPDATE_PARTICLES) and draws it with the sprites (Systems::DRAW_PARTICLES): one sprite per particle at the emitter's z, so particles sort with sprites and tilemaps by z, and an emitter's particles keep their spawn order. run_headless skips this visual frame phase (unless Game::headless_frames is on). Cloning copies the live particles and RNG state. Capped emission is discarded.  use ponko::prelude::*; let mut world = World::new(); world.spawn((ponko::d2::Transform::default(), ponko::d2::ParticleEmitter::default())); ",
+        "description": "A 2D particle pool component, paired with a d2::Transform.",
         "properties": {
           "blend": {
             "description": "How particles mix with what is behind them.",
@@ -1615,7 +1615,7 @@
           "seed"
         ]
       },
-      "source": { "file": "src/particles2d.rs", "line": 592, "package": "ponko" }
+      "source": { "file": "src/particles2d.rs", "line": 594, "package": "ponko" }
     },
     {
       "default": {
@@ -1648,7 +1648,7 @@
       "name": "ParticleEmitter3D",
       "schema": {
         "additionalProperties": false,
-        "description": "A CPU particle pool component, paired with Transform3D. Simulation runs after frame systems; no meshes are required. run_headless skips this visual frame phase. Cloning copies the live particles and RNG state. Capped emission is discarded.  use ponko::prelude::*; let mut world = World::new(); world.spawn((ponko::d3::Transform::default(), ponko::d3::ParticleEmitter::default())); ",
+        "description": "A CPU particle pool component, paired with Transform3D. Simulation runs after frame systems; no meshes are required.",
         "properties": {
           "blend": {
             "description": "How particles mix with what is behind them.",
@@ -1954,7 +1954,7 @@
           "turbulence"
         ]
       },
-      "source": { "file": "src/three/particles.rs", "line": 412, "package": "ponko" }
+      "source": { "file": "src/three/particles.rs", "line": 414, "package": "ponko" }
     },
     {
       "default": null,
@@ -2242,7 +2242,7 @@
       },
       "name": "ReflectionProbe3D",
       "schema": {
-        "description": "A local environment at an entity's Transform3D::position. Rotation and scale are ignored. Four baked environments can be resident; zero content falls back to sky lighting. Capture excludes transparent objects.  use ponko::prelude::*; let probe = ponko::d3::ReflectionProbe { size: vec3(12.0, 4.0, 8.0), ..Default::default() }; assert_eq!(probe.intensity, 1.0); ",
+        "description": "A local environment at an entity's Transform3D::position.",
         "properties": {
           "blend_distance": {
             "description": "Fade width inside the box. Default 1; zero gives a hard boundary.",
@@ -2280,7 +2280,7 @@
         "type": "object",
         "x-ponko-order": ["size", "blend_distance", "intensity", "content", "box_projection"]
       },
-      "source": { "file": "src/three/probe.rs", "line": 23, "package": "ponko" }
+      "source": { "file": "src/three/probe.rs", "line": 25, "package": "ponko" }
     },
     {
       "default": { "blend_seconds": 1.0, "when": "OnDemand" },
@@ -2313,7 +2313,7 @@
               },
               {
                 "additionalProperties": false,
-                "description": "Again when the sun or the sky's light has changed by more than this share since the previous capture (0.02 is about one degree of sun or two percent of a light's color). A sky shader counts as the sky's light: switching Sky::shader, or a change of its shader_params, refreshes the probe too.",
+                "description": "Again when the sun or the sky's light has changed by more than this share since the previous capture (0.02 is about one degree of sun or two percent of a light's color).",
                 "properties": { "LightingChanged": { "type": "number" } },
                 "required": ["LightingChanged"],
                 "type": "object"
@@ -2326,7 +2326,7 @@
         "type": "object",
         "x-ponko-order": ["when", "blend_seconds"]
       },
-      "source": { "file": "src/three/probe.rs", "line": 160, "package": "ponko" }
+      "source": { "file": "src/three/probe.rs", "line": 164, "package": "ponko" }
     },
     {
       "default": null,

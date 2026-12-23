@@ -99,10 +99,12 @@ pub struct SpotLight2D {
     /// Reach in world units. Default 300.
     #[field(range = 0.0..=1000.0, handle = "radius")]
     pub radius: f32,
-    /// As [`PointLight::falloff`](crate::d2::PointLight::falloff). Default 2.
+    /// How fast the light fades toward `radius`: 1 evenly, 2 (the default)
+    /// keeps a bright core.
     #[field(range = 0.1..=4.0)]
     pub falloff: f32,
-    /// As [`PointLight::height`](crate::d2::PointLight::height). Default 64.
+    /// How high above the scene the light hangs, in world units. Only
+    /// normal-mapped sprites and tiles see it. Default 64.
     #[field(range = 0.0..=500.0)]
     pub height: f32,
     /// Half the cone's width, in radians (0 to π). Default π/6 (a 60°
