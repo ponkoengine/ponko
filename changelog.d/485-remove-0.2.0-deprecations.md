@@ -2,7 +2,7 @@
 ### Breaking changes
 - The `Ctx` shortcuts that forwarded to one service are removed: `dt`, `key_down`, `key_pressed`, `key_released`, `mouse_pos`, `draw`, `draw_text`, `load_texture`, `load_sound` and `play_sound`.
   0.2.0 deprecated them; each call has one spelling, on its service. `mouse_world`, `window_size`, `quit` and `random` stay on `Ctx`. C and C++ keep their flat names (`ctx.dt()`, `ponko_ctx_draw`): nothing changes there.
-  Instead: call the service the deprecation warning named: `ctx.time.dt()`, `ctx.input.key_down(key)` (and `key_pressed`, `key_released`, `mouse_pos`), `ctx.gfx.draw`, `ctx.gfx.draw_text`, `ctx.gfx.load_texture`, `ctx.audio.load` and `ctx.audio.play`.
+  Instead: call the service the deprecation warning named: `ctx.time.dt()`, `ctx.input.key_down(key)` (and `key_pressed`, `key_released`, `mouse_pos`), `ctx.gfx.draw`, `ctx.gfx.draw_text`, `ctx.gfx.load_texture`, `ctx.audio.load_sound` and `ctx.audio.play`.
   Before:
   ```rust
   let speed = 200.0 * ctx.dt();
@@ -18,7 +18,7 @@
   ```rust
   let speed = 200.0 * ctx.time.dt();
   let crab = ctx.gfx.load_texture("crab.png");
-  let jump = ctx.audio.load("jump.ogg");
+  let jump = ctx.audio.load_sound("jump.ogg");
   if ctx.input.key_pressed(Key::Space) {
       ctx.audio.play(jump);
   }

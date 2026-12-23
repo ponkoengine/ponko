@@ -8,7 +8,7 @@
 //! macOS and Windows, headless (the workspace tests in the list of checks). Graphics: not involved.
 //! Missing: sound out of a real device: the runs in the list of checks hear nothing.
 //!
-//! **What lives here:** loading and creating sounds ([`Audio::load`],
+//! **What lives here:** loading and creating sounds ([`Audio::load_sound`],
 //! [`Audio::create`], [`Audio::load_stream`]), playing them
 //! ([`Audio::play`], [`Audio::play_ex`], [`Audio::play_on`], and
 //! `Audio::play_at` for a point in the 3D world, feature `3d`), the handles of what is
@@ -45,7 +45,7 @@ pub use spatial::AudioRolloff;
 pub(crate) use spatial::*;
 
 /// A loaded sound. Cheap to copy. Get one from
-/// [`Audio::load`](crate::audio::Audio::load) or
+/// [`Audio::load_sound`](crate::audio::Audio::load_sound) or
 /// [`Audio::create`](crate::audio::Audio::create).
 ///
 /// ```
@@ -1058,7 +1058,7 @@ mod backend {
     }
     /// A decoded sound, made on any thread (asset groups decode on workers).
     pub type Decoded = Box<StaticSoundData>;
-    /// Decodes `bytes` as `Audio::load` does, on any thread.
+    /// Decodes `bytes` as `Audio::load_sound` does, on any thread.
     pub fn decode_detached(bytes: Vec<u8>) -> Result<Decoded, String> {
         decode(bytes).map(Box::new)
     }
@@ -1428,8 +1428,8 @@ pub(crate) use backend::Audio as Backend;
 
 /// Sounds, playing handles, buses and the listener: `ctx.audio`.
 ///
-/// Every call is spelled here: [`load`](Self::load) and
-/// [`play`](Self::play) as `ctx.audio.load(..)` and `ctx.audio.play(..)`.
+/// Every call is spelled here: [`load_sound`](Self::load_sound) and
+/// [`play`](Self::play) as `ctx.audio.load_sound(..)` and `ctx.audio.play(..)`.
 ///
 /// - **What lives here:** loading and creating sounds, playing them (also
 ///   at a point in the 3D world), the handles of what is playing, mixer
@@ -1544,7 +1544,7 @@ pub(crate) fn sound_error(
 /// A sound decoded on a worker thread, for [`Audio::adopt_decoded`].
 pub(crate) type DecodedSound = backend::Decoded;
 
-/// Decodes a sound file's bytes on any thread, as [`Audio::load`] does
+/// Decodes a sound file's bytes on any thread, as [`Audio::load_sound`] does
 /// (nothing without the `audio` feature).
 pub(crate) fn decode_sound(bytes: Vec<u8>) -> Result<DecodedSound, String> {
     backend::decode_detached(bytes)
@@ -1566,16 +1566,16 @@ impl Audio {
     /// ```no_run
     /// # use ponko::prelude::*;
     /// # fn setup(ctx: &mut Ctx) {
-    /// let hit = ctx.audio.load("hit.ogg");
+    /// let hit = ctx.audio.load_sound("hit.ogg");
     /// ctx.audio.play(hit);
     /// # }
     /// ```
     #[track_caller]
-    pub fn load(&mut self, path: &str) -> Sound {
-        self.try_load(path).or_panic()
+    pub fn load_sound(&mut self, path: &str) -> Sound {
+        self.try_load_sound(path).or_panic()
     }
 
-    /// [`load`](Self::load) with errors as values.
+    /// [`load_sound`](Self::load_sound) with errors as values.
     ///
     /// # Errors
     ///
@@ -1586,12 +1586,12 @@ impl Audio {
     /// ```
     /// # use ponko::prelude::*;
     /// Game::new("t", 1, 1).run_headless(0, |ctx| {
-    ///     if let Ok(music) = ctx.audio.try_load("music/bonus.ogg") {
+    ///     if let Ok(music) = ctx.audio.try_load_sound("music/bonus.ogg") {
     ///         ctx.audio.play(music);
     ///     }
     /// });
     /// ```
-    pub fn try_load(&mut self, path: &str) -> Result<Sound, crate::error::Error> {
+    pub fn try_load_sound(&mut self, path: &str) -> Result<Sound, crate::error::Error> {
         let found = match self
             .loaded
             .lookup(&self.asset_sources, path, crate::asset_cache::AssetKind::Sound)?
@@ -1618,7 +1618,7 @@ impl Audio {
     }
 
     /// Adds a sound an asset group read and [decoded](decode_sound)
-    /// on a worker, as [`try_load`](Self::try_load) would have: cached by
+    /// on a worker, as [`try_load_sound`](Self::try_load_sound) would have: cached by
     /// where it came from (one loaded meanwhile is kept instead), and
     /// watched if it came from `assets/`.
     pub(crate) fn adopt_decoded(&mut self, path: &str, origin: crate::assets::Origin, data: DecodedSound) -> Sound {

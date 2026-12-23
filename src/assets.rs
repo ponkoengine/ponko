@@ -1890,7 +1890,7 @@ impl Assets {
     /// Every load by name goes through it: [`load_texture`](crate::gfx::Graphics::load_texture),
     /// [`load_font`](crate::gfx::Graphics::load_font), [`load_resource`](Self::load_resource),
     /// [`load_scene`](crate::ctx::Ctx::load_scene), [`spawn_prefab`](crate::ctx::Ctx::spawn_prefab)
-    /// (and the textures their scenes name), [`load_sound`](crate::audio::Audio::load),
+    /// (and the textures their scenes name), [`load_sound`](crate::audio::Audio::load_sound),
     /// [`load_with`](Self::load_with) and, with the `3d` feature,
     /// meshes, skeletons and animation clips (and the files a glTF refers to),
     /// shaders, screen effects and compute passes.

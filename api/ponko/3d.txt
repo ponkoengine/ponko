@@ -1841,12 +1841,12 @@ pub fn ponko::audio::Audio::render_offline(&mut self, f32) -> alloc::vec::Vec<[f
 pub fn ponko::audio::Audio::set_output_device(&mut self, core::option::Option<&str>) -> core::result::Result<(), ponko::error::Error>
 impl ponko::audio::Audio
 pub fn ponko::audio::Audio::create(&mut self, u32, &[f32]) -> ponko::audio::Sound
-pub fn ponko::audio::Audio::load(&mut self, &str) -> ponko::audio::Sound
+pub fn ponko::audio::Audio::load_sound(&mut self, &str) -> ponko::audio::Sound
 pub fn ponko::audio::Audio::play(&mut self, ponko::audio::Sound) -> ponko::audio::Playing
 pub fn ponko::audio::Audio::play_ex(&mut self, ponko::audio::Sound, ponko::audio::SoundParams) -> ponko::audio::Playing
 pub fn ponko::audio::Audio::started(&self) -> &[ponko::audio::SoundStarted]
 pub fn ponko::audio::Audio::stop(&mut self, ponko::audio::Playing)
-pub fn ponko::audio::Audio::try_load(&mut self, &str) -> core::result::Result<ponko::audio::Sound, ponko::error::Error>
+pub fn ponko::audio::Audio::try_load_sound(&mut self, &str) -> core::result::Result<ponko::audio::Sound, ponko::error::Error>
 pub fn ponko::audio::Audio::unlocked(&self) -> bool
 impl ponko::audio::Audio
 pub fn ponko::audio::Audio::free(&mut self, ponko::audio::Sound)
@@ -4558,7 +4558,9 @@ pub fn ponko::gfx::Graphics::shader_status(&self) -> &[ponko::render::ShaderStat
 impl ponko::gfx::Graphics
 pub fn ponko::gfx::Graphics::stream_mesh(&mut self, &str) -> core::option::Option<ponko::render::Mesh>
 impl ponko::gfx::Graphics
+pub fn ponko::gfx::Graphics::load_environment(&self, &str) -> ponko::render::EnvironmentMap
 pub fn ponko::gfx::Graphics::try_load_environment(&self, &str) -> core::result::Result<ponko::render::EnvironmentMap, ponko::error::Error>
+pub fn ponko::gfx::Graphics::load_environment_cube(&self, [&str; 6]) -> ponko::render::EnvironmentMap
 pub fn ponko::gfx::Graphics::try_load_environment_cube(&self, [&str; 6]) -> core::result::Result<ponko::render::EnvironmentMap, ponko::error::Error>
 #[non_exhaustive] pub struct ponko::gfx::PresentSupport
 pub ponko::gfx::PresentSupport::adaptive: bool

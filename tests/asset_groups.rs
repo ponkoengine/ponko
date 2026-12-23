@@ -488,9 +488,9 @@ fn sounds_decode_on_workers_and_load_returns_them() {
         let id = ctx.assets.start_group(AssetGroup::new("sfx").sound("hit.wav"));
         ctx.finish_uploads();
         assert_eq!(ctx.assets.group_state(id), GroupState::Ready);
-        let hit = ctx.audio.load("hit.wav");
-        assert_eq!(ctx.audio.load("hit.wav"), hit);
-        assert_eq!(reads.load(Ordering::SeqCst), 1, "Audio::load found it loaded");
+        let hit = ctx.audio.load_sound("hit.wav");
+        assert_eq!(ctx.audio.load_sound("hit.wav"), hit);
+        assert_eq!(reads.load(Ordering::SeqCst), 1, "Audio::load_sound found it loaded");
     });
 }
 
@@ -1035,7 +1035,7 @@ mod guide {
     fn first_level(_ctx: &mut Ctx) -> AssetGroup {
         AssetGroup::new("level 1")
             .texture("crab.png") // load_texture returns it afterwards
-            .sound("tutorial_2d/coin.wav") // and audio.load this
+            .sound("tutorial_2d/coin.wav") // and audio.load_sound this
             .with("rules.json", |bytes| {
                 // Any loader of your own: bytes in, a value or an Error out.
                 serde_json::from_slice::<Rules>(bytes).map_err(|e| Error::new(ErrorKind::Json, e.to_string()))
@@ -1062,7 +1062,7 @@ mod guide {
         ctx.world.insert_resource(rules.speed);
         // Loaded: these return at once, without reading the files again.
         let crab = ctx.gfx.load_texture("crab.png");
-        let coin = ctx.audio.load("tutorial_2d/coin.wav");
+        let coin = ctx.audio.load_sound("tutorial_2d/coin.wav");
         ctx.world.insert_resource((crab, coin));
     }
 

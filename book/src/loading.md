@@ -11,7 +11,7 @@ A level needs its tiles, sounds and data before it can start, and a loading
 screen should keep drawing while they arrive. Ponko already has the pieces
 for loading one asset at a time:
 
-- `load_texture`, `ctx.audio.load`, `ctx.assets.load_with` and the other
+- `load_texture`, `ctx.audio.load_sound`, `ctx.assets.load_with` and the other
   loads by name read and decode the file **on the game thread**, in the
   call, and their `try_` forms return an `Error` instead of panicking.
   Right for what is small or needed this frame; a frame that loads a level
@@ -55,7 +55,7 @@ its name, as the loads take it:
 | `texture(path)` | decoded on a worker, uploaded to the GPU | `ctx.gfx.load_texture(path)` returns it |
 | `streamed_texture(path)` | a stream, under the texture [residency budget](streaming.md#budgets-staying-in-memory) | `ctx.gfx.stream_texture(path)` returns it |
 | `mesh(path)` (`3d` feature) | a stream, under the mesh residency budget | `ctx.gfx.stream_mesh(path)` returns it |
-| `sound(path)` | decoded on a worker | `ctx.audio.load(path)` returns it |
+| `sound(path)` | decoded on a worker | `ctx.audio.load_sound(path)` returns it |
 | `with(path, decode)` | `decode(bytes)` on a worker: your own format | `ctx.assets.take_group_value::<T>(id, path)` |
 | `with_sliced(path, start)` | your own format, a bounded piece at a time ([below](#loaders-that-work-in-slices)) | `ctx.assets.take_group_value::<T>(id, path)` |
 | `bytes(path)` | the file's bytes | `take_group_value::<Vec<u8>>(id, path)` |

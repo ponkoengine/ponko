@@ -23,6 +23,16 @@ A call that reads or replaces the whole world is on `ctx`. `ctx.storage` keeps t
 | `ctx.assets.save_prefab(&ctx.world, entity, path)` | `ctx.save_prefab(entity, path)` |
 | `ctx.load_scene_lockstep(path)` | `ctx.load_scene(path)` |
 
+### Loading
+
+`load_<thing>` says what comes back, on every service.
+
+| 0.2 | 0.3 |
+|---|---|
+| `ctx.audio.load(path)` | `ctx.audio.load_sound(path)` |
+| `ctx.audio.try_load(path)` | `ctx.audio.try_load_sound(path)` |
+| `ctx.gfx.try_load_environment(path)` | the same, or `ctx.gfx.load_environment(path)` where a missing file is a bug |
+
 ### Shortcuts on `ctx`
 
 | 0.2 (deprecated) | 0.3 |
@@ -30,7 +40,7 @@ A call that reads or replaces the whole world is on `ctx`. `ctx.storage` keeps t
 | `ctx.dt()` | `ctx.time.dt()` |
 | `ctx.key_down(k)`, `key_pressed(k)`, `key_released(k)`, `mouse_pos()` | the same on `ctx.input` |
 | `ctx.draw(..)`, `draw_text(..)`, `load_texture(..)` | the same on `ctx.gfx` |
-| `ctx.load_sound(path)`, `ctx.play_sound(sound)` | `ctx.audio.load(path)`, `ctx.audio.play(sound)` |
+| `ctx.load_sound(path)`, `ctx.play_sound(sound)` | `ctx.audio.load_sound(path)`, `ctx.audio.play(sound)` |
 
 <!-- changelog.py: entries start -->
 

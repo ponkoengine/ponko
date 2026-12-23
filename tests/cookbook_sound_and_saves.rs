@@ -71,7 +71,7 @@ fn footsteps(ctx: &mut Ctx) {
 }
 
 fn load_step_sound(ctx: &mut Ctx) {
-    // A short thump made in code; a game would `ctx.audio.load("step.ogg")` instead.
+    // A short thump made in code; a game would `ctx.audio.load_sound("step.ogg")` instead.
     let thump: Vec<f32> = (0..2000)
         .map(|i| (i as f32 * 0.05).sin() * (1.0 - i as f32 / 2000.0))
         .collect();

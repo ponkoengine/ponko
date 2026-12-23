@@ -10,10 +10,10 @@
 <div>
 
 ```rust
-let hit = ctx.audio.load("hit.ogg");   // OGG, MP3, FLAC, WAV or AIFF from assets/
+let hit = ctx.audio.load_sound("hit.ogg");   // OGG, MP3, FLAC, WAV or AIFF from assets/
 ctx.audio.play(hit);
 
-let music = ctx.audio.load("theme.ogg");
+let music = ctx.audio.load_sound("theme.ogg");
 let song = ctx.audio.play_ex(music, SoundParams::default().with_volume(0.5).with_looping(true));
 ctx.audio.stop(song);
 ```
@@ -382,8 +382,8 @@ linear in amplitude, so a crossfade's two halves add up to the whole:
 <div>
 
 ```rust
-let theme = ctx.audio.load("theme.ogg");
-let night = ctx.audio.load("night.ogg");
+let theme = ctx.audio.load_sound("theme.ogg");
+let night = ctx.audio.load_sound("night.ogg");
 ctx.audio.set_loop(theme, 2.0, None); // two seconds of intro, then the rest loops
 let looping = SoundParams::default().with_looping(true);
 let day = ctx.audio.play_ex(theme, looping);
@@ -450,7 +450,7 @@ every layer, whatever the frame rate.
 
 ```rust
 # use ponko::audio::{Quantize, Song};
-let (pads, drums, sting) = (ctx.audio.load("pads.ogg"), ctx.audio.load("drums.ogg"), ctx.audio.load("sting.ogg"));
+let (pads, drums, sting) = (ctx.audio.load_sound("pads.ogg"), ctx.audio.load_sound("drums.ogg"), ctx.audio.load_sound("sting.ogg"));
 // The drums wait silent, in sync.
 ctx.audio.play_music(Song::new(pads).layer(drums, 0.0).tempo(120.0, 4), 0.0, Quantize::Now);
 // Combat starts: the drums come in on the next bar line, over half a second.
@@ -559,7 +559,7 @@ fn raise_chasers(ctx: &mut Ctx) {
 <div>
 
 ```rust
-let line = ctx.audio.load("line.ogg");
+let line = ctx.audio.load_sound("line.ogg");
 ctx.audio.set_voice_limit(48);
 let steps = ctx.audio.bus("footsteps");
 ctx.audio.set_bus_voice_limit(steps, Some(8));
