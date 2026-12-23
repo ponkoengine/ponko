@@ -4915,7 +4915,7 @@ impl Renderer {
                 &mut pass,
                 p,
                 (batches, base),
-                ([0, 0, width, height], u32::MAX, origin),
+                ([0, 0, width, height], (u32::MAX, batch::ALL_VIEWS), origin),
                 looks,
                 &mut look,
             );
@@ -4924,21 +4924,21 @@ impl Renderer {
 
     /// Draws `batches` (their instances from `base` on) with the bound
     /// camera, inside `area` (`[x, y, width, height]` of the target, in
-    /// pixels): those on one of `mask`'s render layers, each clipped to its
+    /// pixels): those `camera` draws (render layers, view), each clipped to its
     /// own clip too (moved by `origin` pixels: the clips' pixel at `origin`
     /// is the target's top-left one). `look` is the pipeline the pass has set.
     fn sprite_batches(
         pass: &mut wgpu::RenderPass<'_>,
         p: &SpritePass<'_>,
         (batches, base): (&[batch::Batch], u32),
-        (area, mask, [ox, oy]): ([u32; 4], u32, [f32; 2]),
+        (area, camera, [ox, oy]): ([u32; 4], (u32, u32), [f32; 2]),
         looks: Option<(&super::sprite_pipelines::SpritePipelines, wgpu::TextureFormat)>,
         look: &mut (u32, bool),
     ) {
         let [ax, ay, aw, ah] = area;
         let (right, bottom) = (ax + aw, ay + ah);
         for batch in batches {
-            if batch.layers & mask == 0 {
+            if !batch.drawn_by(camera.0, camera.1) {
                 continue;
             }
             let (x, y, w, h) = batch.clip.map_or((ax, ay, aw, ah), |r| {
@@ -5053,7 +5053,8 @@ impl Renderer {
                 open.set_vertex_buffer(0, p.instances.slice(..));
                 open.set_bind_group(0, camera, &[]);
                 let mut look = (0, false);
-                Self::sprite_batches(open, p, (world, base), (rect, v.layers, [0.0, 0.0]), looks, &mut look);
+                let camera = (v.layers, batch::view_bit(i));
+                Self::sprite_batches(open, p, (world, base), (rect, camera, [0.0, 0.0]), looks, &mut look);
             }
             if let Some(lighting) = lighting {
                 drop(pass.take());

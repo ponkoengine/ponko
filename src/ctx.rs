@@ -822,6 +822,20 @@ impl Ctx {
         cameras.extend(self.views2d.iter().map(|v| Camera2DFrame::of(&v.camera, v.clear)));
     }
 
+    /// The 2D camera `index` (0 is the main one), and what to push sprites
+    /// for it alone with ([`DrawList::set_views`]). A camera without others
+    /// isn't told apart: its sprites are for every view.
+    ///
+    /// [`DrawList::set_views`]: crate::render::batch::DrawList::set_views
+    pub(crate) fn view2d(&self, index: usize) -> Option<(u32, crate::camera2d::Camera2D)> {
+        use crate::render::batch::{ALL_VIEWS, view_bit};
+        match index {
+            0 if self.views2d.is_empty() => Some((ALL_VIEWS, self.camera)),
+            0 => Some((view_bit(0), self.camera)),
+            _ => self.views2d.get(index - 1).map(|v| (view_bit(index), v.camera)),
+        }
+    }
+
     /// Tells every camera the window's size (each takes its part of it
     /// from its `rect`): the main 2D and 3D cameras, the 2D views' and the
     /// 3D views'. At the start of every frame and when the window changes

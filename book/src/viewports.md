@@ -138,7 +138,8 @@ their shadow stays on the ground.
 first (`with_clear`); without one it draws over what is there. What you
 draw goes on the layers set with `ctx.gfx.set_layers` (until you set them
 again; every frame starts on layer 0), and sprite entities on their
-`RenderLayers` component.
+`RenderLayers` component. Tile maps are on layer 0; each camera draws the
+tiles it sees, with [parallax](tiles.md#tilemaps) by its own position.
 
 <div class="lang-pair">
 <div>
