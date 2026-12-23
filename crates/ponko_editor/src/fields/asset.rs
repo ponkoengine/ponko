@@ -79,7 +79,9 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     let now = value.as_str().unwrap_or("").to_string();
     let missing = is_missing(field.env.project, &now);
     let find = now.starts_with("shape:") || now.is_empty();
-    let width = ui.available_width() - if find { 0.0 } else { 28.0 };
+    let hear = kind == AssetKind::Sound && !find && !missing;
+    let buttons = if find { 0.0 } else { 28.0 } + if hear { 28.0 } else { 0.0 };
+    let width = ui.available_width() - buttons;
     let (rect, response) = super::field_button(ui, width, false);
     let shown = if now.is_empty() { "None".to_string() } else { title(&now) };
     let info = egui::WidgetInfo::labeled(egui::Role::ComboBox, ui.is_enabled(), &shown);
@@ -137,6 +139,13 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
         } else if !now.is_empty() {
             let env = &mut *field.env;
             response.on_hover_ui(|ui| about(ui, env, &now, kind));
+        }
+    }
+    if hear {
+        let playing = field.env.heard.as_ref() == Some(&now);
+        let (icon, hint) = if playing { (icons::STOP, "Stop") } else { (icons::PLAY, "Play it") };
+        if widgets::icon_button(ui, icon, playing, hint).clicked() {
+            field.env.asks.push(Ask::Hear(now.clone()));
         }
     }
     if !find {

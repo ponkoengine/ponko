@@ -170,6 +170,8 @@ pub struct Stage {
     drawn: Option<(Camera, [u32; 2], f32, bool)>,
     /// Frames still to draw although nothing changes.
     frames: u32,
+    /// The sound that plays, and its file.
+    heard: Option<(String, Sound, Playing)>,
 }
 
 impl Stage {
@@ -410,6 +412,37 @@ impl Stage {
             None => self.texture = Some(renderer.register_native_texture(&self.gpu.device, &view, filter)),
         }
         self.texture
+    }
+
+    /// Plays the sound of file `name`, or stops it if it is what plays.
+    pub fn hear(&mut self, name: &str) -> Result<(), String> {
+        let ctx = self.game.ctx();
+        if let Some((before, sound, playing)) = self.heard.take() {
+            let on = ctx.audio.is_playing(playing);
+            ctx.audio.stop(playing);
+            // Read again next time: the file may have changed.
+            ctx.free(sound);
+            if on && before == name {
+                return Ok(());
+            }
+        }
+        self.game.open_audio();
+        let audio = &mut self.game.ctx().audio;
+        let sound = audio.try_load_stream(name).map_err(|e| e.to_string())?;
+        let playing = audio.play(sound);
+        self.heard = Some((name.to_string(), sound, playing));
+        Ok(())
+    }
+
+    /// The file of the sound that plays.
+    pub fn heard(&mut self) -> Option<&str> {
+        let (name, _, playing) = self.heard.as_ref()?;
+        if !self.game.ctx().audio.is_playing(*playing) {
+            return None;
+        }
+        // The mixer notices the end with a frame.
+        self.frames = self.frames.max(1);
+        Some(name)
     }
 
     /// The engine's 3D camera as last drawn with, for rays and projections

@@ -303,6 +303,7 @@ impl Inspector {
     fn env<'e>(&self, doc: &'e Document, editor: &'e mut Editor, kept: &'e mut Kept) -> Env<'e> {
         let mut env = Env::new(Some(doc), editor.project.as_ref(), &mut editor.thumbnails, kept);
         env.size = self.shown.size;
+        env.heard.clone_from(&self.shown.heard);
         env.model.clone_from(&self.shown.model);
         env
     }
@@ -713,6 +714,12 @@ fn answer(editor: &mut Editor, level: &mut Level, asks: Vec<Ask>) {
             Ask::Show(name) => {
                 super::files::show(&editor.ctx, &name);
                 editor.request(Request::Panel("files"));
+            }
+            Ask::Hear(name) => {
+                let done = level.parts().2.map(|stage| stage.hear(&name));
+                if let Some(Err(error)) = done {
+                    editor.toast(Weight::Error, format!("Can't play {name}: {error}"));
+                }
             }
             Ask::Code(name) => {
                 let source = editor.project.as_ref().map(|p| p.root.join("src"));

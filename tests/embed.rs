@@ -89,3 +89,21 @@ fn only_a_step_ticks_the_simulation() {
     game.step(0.05, 3);
     assert_eq!(game.ctx().time.sim_tick(), 3);
 }
+
+#[test]
+fn an_embedded_game_is_heard_only_once_its_host_opens_the_audio() {
+    let Some((_, _, gpu)) = gpu() else {
+        eprintln!("no GPU: skipped");
+        return;
+    };
+    let mut game = Game::new("Embedded", 1, 1).embed(&gpu, 16, 16).unwrap();
+    let audio = &mut game.ctx().audio;
+    let silence = audio.create(8_000, &[0.0; 8_000]);
+    let dropped = audio.play(silence);
+    assert!(!audio.is_playing(dropped));
+    game.open_audio();
+    let audio = &mut game.ctx().audio;
+    let heard = audio.play(silence);
+    assert!(audio.is_playing(heard));
+    audio.stop(heard);
+}

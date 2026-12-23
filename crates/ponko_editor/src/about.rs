@@ -1,0 +1,181 @@
+//! What the engine's components are for, in one line, and where the list
+//! of components to add puts them.
+
+use crate::schema::Component;
+use crate::view::Kind;
+
+/// Which entities a component is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum For {
+    Flat,
+    Solid,
+    Any,
+}
+
+impl For {
+    pub fn fits(self, kind: Kind) -> bool {
+        match self {
+            Self::Flat => kind == Kind::Flat,
+            Self::Solid => kind == Kind::Solid,
+            Self::Any => true,
+        }
+    }
+}
+
+pub struct About {
+    pub name: &'static str,
+    pub group: &'static str,
+    pub on: For,
+    pub help: &'static str,
+    /// Added with it where they are missing: what it doesn't work without,
+    /// or is hardly ever without.
+    pub with: &'static [&'static str],
+}
+
+/// The groups in the order they are listed.
+pub const GROUPS: [&str; 8] = [
+    "This game",
+    "Look",
+    "Light",
+    "Physics",
+    "Movement",
+    "Particles",
+    "Behaviour",
+    "More",
+];
+
+const fn about(
+    name: &'static str,
+    group: &'static str,
+    on: For,
+    help: &'static str,
+    with: &'static [&'static str],
+) -> About {
+    About {
+        name,
+        group,
+        on,
+        help,
+        with,
+    }
+}
+
+use For::{Any, Flat, Solid};
+
+#[rustfmt::skip]
+const ALL: &[About] = &[
+    about("Sprite", "Look", Flat, "Shows a picture", &[]),
+    about("Animation", "Look", Flat, "Plays the frames of a sprite sheet", &["Sprite"]),
+    about("Skeleton2D", "Look", Flat, "Moves pictures with bones", &[]),
+    about("Model", "Look", Solid, "Shows a 3D model", &[]),
+    about("ModelMaterial", "Look", Solid, "Paints the whole model with another material", &["Model"]),
+    about("ModelMaterials", "Look", Solid, "Paints parts of the model with other materials", &["Model"]),
+    about("Decal3D", "Look", Solid, "Lays a picture over what it touches: dirt, a sign, a puddle", &[]),
+    about("ReceivesDecals", "Look", Solid, "Which decals show on the model", &["Model"]),
+    about("LodGroup", "Look", Solid, "Simpler models when it is far away", &[]),
+    about("LodHysteresis", "Look", Solid, "Keeps its simpler models from flickering back and forth", &["LodGroup"]),
+    about("LodFadeTime", "Look", Solid, "Fades from one level of detail to the next", &["LodGroup"]),
+    about("SkinOf", "Look", Solid, "Moves with the skeleton of another entity: clothes, hair", &["Model"]),
+    about("TerrainFile", "Look", Solid, "Shows the ground of a terrain file", &[]),
+    about("RenderLayers", "Look", Any, "Which cameras see it", &[]),
+    about("PointLight2D", "Light", Flat, "Shines to all sides: a lamp, a fire", &[]),
+    about("SpotLight2D", "Light", Flat, "Shines in a cone: a torch, a headlight", &[]),
+    about("DirectionalLight2D", "Light", Flat, "Shines everywhere from one side: the sun", &[]),
+    about("Occluder2D", "Light", Flat, "Stops light and casts a shadow", &[]),
+    about("PointLight3D", "Light", Solid, "Shines to all sides: a lamp, a fire", &[]),
+    about("SpotLight3D", "Light", Solid, "Shines in a cone: a torch, a headlight", &[]),
+    about("ShadowMesh", "Light", Solid, "Casts the shadow of another, simpler model, or none", &["Model"]),
+    about("ShadowOnly", "Light", Solid, "Can't be seen, but casts its shadow", &["Model"]),
+    about("ReflectionProbe3D", "Light", Solid, "What shiny things around it mirror", &[]),
+    about("ReflectionRefresh3D", "Light", Solid, "Keeps the mirrored picture up to date", &["ReflectionProbe3D"]),
+    about("RigidBody", "Physics", Flat, "Falls and gets pushed; comes with a collider", &["Collider"]),
+    about("Collider", "Physics", Flat, "Things bump into it, or trigger it", &[]),
+    about("Velocity", "Physics", Flat, "How fast the body moves", &["RigidBody", "Collider"]),
+    about("RigidBody3D", "Physics", Solid, "Falls and gets pushed; comes with a collider", &["Collider3D"]),
+    about("Collider3D", "Physics", Solid, "Things bump into it, or trigger it", &[]),
+    about("Velocity3D", "Physics", Solid, "How fast the body moves", &["RigidBody3D", "Collider3D"]),
+    about("Joint3D", "Physics", Solid, "Holds two bodies together: a hinge, a rope, a slider", &[]),
+    about("TerrainCollider", "Physics", Solid, "Makes the ground of a terrain file solid", &["TerrainFile"]),
+    about("ColliderFocus", "Physics", Solid, "Keeps the colliders around it loaded, in a circle", &[]),
+    about("SquareColliderFocus", "Physics", Solid, "Keeps the colliders around it loaded, in a square", &[]),
+    about("Character3D", "Movement", Solid, "Walks, climbs steps and slopes, and falls", &[]),
+    about("Vehicle3D", "Movement", Solid, "Drives on wheels; comes with a body and a collider", &["RigidBody3D", "Collider3D"]),
+    about("SmoothMotion", "Movement", Any, "Moves smoothly when the game's code moves it", &[]),
+    about("CameraTarget", "Movement", Any, "The camera follows it", &[]),
+    about("AttachToJoint", "Movement", Solid, "Follows a joint of another entity: a sword in a hand", &[]),
+    about("HeldItem", "Movement", Solid, "Stays before the camera: what the player holds", &["Model"]),
+    about("ParticleEmitter2D", "Particles", Flat, "Smoke, sparks, rain, dust", &[]),
+    about("ParticleEmitter3D", "Particles", Solid, "Smoke, sparks, rain, dust", &[]),
+    about("Brain", "Behaviour", Any, "Acts by itself, as a behaviour tree says", &["Blackboard"]),
+    about("Blackboard", "Behaviour", Any, "What the entity knows, for its behaviour tree", &[]),
+    about("Transform2D", "More", Flat, "Where it is in a 2D level", &[]),
+    about("Transform3D", "More", Solid, "Where it is in a 3D level", &[]),
+];
+
+/// What is known about the engine's component `name`.
+pub fn of(name: &str) -> Option<&'static About> {
+    ALL.iter().find(|a| a.name == name)
+}
+
+pub fn group(component: &Component) -> &'static str {
+    match of(&component.name) {
+        Some(about) => about.group,
+        None if component.from_game => "This game",
+        None => "More",
+    }
+}
+
+/// One line about a component; the first sentence of what its code says
+/// for one of the game's.
+pub fn help(component: &Component) -> String {
+    if let Some(about) = of(&component.name) {
+        return about.help.to_string();
+    }
+    let schema = component.schema.as_ref();
+    let text = schema.and_then(|s| s["description"].as_str()).unwrap_or("");
+    first_sentence(text)
+}
+
+/// What comes along with component `name` on an entity that doesn't have it.
+pub fn with(name: &str) -> &'static [&'static str] {
+    of(name).map_or(&[], |about| about.with)
+}
+
+/// Whether a component is for entities of `kind`; the game's own are for all.
+pub fn fits(component: &Component, kind: Kind) -> bool {
+    of(&component.name).is_none_or(|about| about.on.fits(kind))
+}
+
+fn first_sentence(text: &str) -> String {
+    let text = text.split("\n\n").next().unwrap_or("").replace('\n', " ");
+    let end = text.find(". ").map_or(text.len(), |at| at + 1);
+    text[..end].trim().trim_end_matches('.').to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_component_of_the_engine_is_listed_with_a_line_of_help() {
+        let list = crate::stage::components();
+        let names = list["components"].as_array().unwrap().iter();
+        let names: Vec<&str> = names.map(|c| c["name"].as_str().unwrap()).collect();
+        let internal = |name: &str| crate::schema::INTERNAL.contains(&name);
+        let lost: Vec<_> = names.iter().filter(|n| !internal(n) && of(n).is_none()).collect();
+        assert!(lost.is_empty(), "say what these are for: {lost:?}");
+        for about in ALL {
+            assert!(names.contains(&about.name), "{} is gone", about.name);
+            assert!(GROUPS.contains(&about.group), "{} has no group", about.name);
+            for other in about.with {
+                assert!(of(other).is_some(), "{} comes with {other}", about.name);
+            }
+        }
+    }
+
+    #[test]
+    fn help_is_one_sentence() {
+        assert_eq!(first_sentence("How a crab\nwalks. Sideways.\n\nMore."), "How a crab walks");
+        assert_eq!(first_sentence(""), "");
+    }
+}

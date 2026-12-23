@@ -1511,8 +1511,7 @@ impl Ctx {
         self.headless = headless;
         self.perf.headless = headless;
         self.gfx.headless = headless;
-        self.audio.headless = headless;
-        self.audio.backend.set_headless(headless);
+        self.audio.set_headless(headless);
     }
 
     /// Queues the HUD's drawing for this frame (the game loop calls it

@@ -74,6 +74,8 @@ pub enum Ask {
     Go(u64),
     /// Show an asset in the browser.
     Show(String),
+    /// Play a sound, or stop it if it plays.
+    Hear(String),
     /// Open the code of a component.
     Code(String),
     /// Say something in the corner.
@@ -95,6 +97,8 @@ pub struct Env<'e> {
     pub model: Option<String>,
     /// The paths at which the selected entities differ.
     pub mixed: BTreeSet<String>,
+    /// The sound that is playing.
+    pub heard: Option<String>,
     /// Whether the code of the component can be opened.
     pub code: bool,
     /// Set by a field for the change that is going on to be taken back.
@@ -121,6 +125,7 @@ impl<'e> Env<'e> {
             size: [1.0; 3],
             model: None,
             mixed: BTreeSet::new(),
+            heard: None,
             code: false,
             cancel: false,
             asks: Vec::new(),
@@ -665,7 +670,7 @@ mod tests {
     use serde_json::json;
 
     /// Runs `check` with a field of `schema`.
-    fn field(schema: &Value, check: impl Fn(&Field)) {
+    fn field(schema: &Value, mut check: impl FnMut(&Field)) {
         let (mut thumbnails, mut kept) = (Thumbnails::default(), Kept::default());
         let mut env = Env::new(None, None, &mut thumbnails, &mut kept);
         check(&Field::new("Thing", schema, None, &mut env));
