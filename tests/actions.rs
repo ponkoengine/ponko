@@ -371,7 +371,7 @@ fn short_bindings_read_any_controller_and_save_like_the_long_ones() {
     short.move2d("move");
     assert_eq!(ActionMap::from_json(&short.to_json().unwrap()).unwrap(), short);
 
-    Game::new("move2d", 1, 1).run_headless(0, |ctx| {
+    Game::new("move2d", 1, 1).run_headless_with(0, |ctx| {
         ctx.input.set_actions(short);
         let pad = Gamepad::from_slot(1).unwrap();
         let mut feed = |event| {
