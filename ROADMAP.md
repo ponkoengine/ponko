@@ -2,7 +2,7 @@
 
 Ponko aims to support complete 2D and 3D games through an integrated, high-performance, code-first engine with useful AI development tools. The direction is broad capability with low incidental complexity, preserving the custom archetype ECS, wgpu renderer, headless simulation and Rust/C++ workflows. See [PROJECT_VISION.md](PROJECT_VISION.md) and the current [ARCHITECTURE.md](ARCHITECTURE.md).
 
-This roadmap is directional. Ordering changes with correctness evidence, measurements and real developer needs; a release is defined by its scope, and any date here is a target. An issue describes intended work, not a delivery promise. P1 issues define a release; P2 issues ship when ready and otherwise move to the next one; P3 is research or lower-priority work that never holds a release and may end in rejection. [STABILITY.md](STABILITY.md#releases) says how releases are cut; the index issue (#433) lists every planned item, and the [milestones](https://github.com/ponkoengine/ponko/milestones) (`0.3.0`, `1.0`, `Later`) hold the live state.
+This roadmap is directional. Ordering changes with correctness evidence, measurements and real developer needs; a release is defined by its scope, and any date here is a target. An issue describes intended work, not a delivery promise. P1 issues define a release; P2 issues ship when ready and otherwise move to the next one; P3 is research or lower-priority work that never holds a release and may end in rejection. [STABILITY.md](STABILITY.md#releases) says how releases are cut; the index issue (#433) lists every planned item, and the [milestones](https://github.com/ponkoengine/ponko/milestones) (`0.3.0`, `0.4.0`, `0.5.0`, `1.0`, `Later`) hold the live state.
 
 ## Current capability inventory
 
@@ -137,14 +137,19 @@ There is no 0.2.1: the next release is 0.3.0, cut from `main` (#927).
 Until it ships, **no new subsystems** (#1108). Fixes, performance, tests,
 documentation and small additions a real game needs are welcome. What exists
 gets fixed, proven and simplified: a feature with no example, game or test
-beyond its own is proven, marked experimental or removed. The
-[`0.3.0` milestone](https://github.com/ponkoengine/ponko/milestone/3) has the
+beyond its own is proven, marked experimental or removed. #1108 has the
+working plan, step by step, and the
+[`0.3.0` milestone](https://github.com/ponkoengine/ponko/milestone/3) the
 live list. In order:
 
-1. **Correctness and trust:** the open bugs, a small required check before a
-   merge (#1093), and a README, guide and website that say what is true
-   (#1094).
-2. **What games run into:** long frames in large streamed worlds (#1097),
+1. **Correctness and trust:** saves that always load (#1117 to #1120,
+   #1122), key presses that aren't lost (#1121), sensors, 2D motion and
+   navigation that behave (#1114 to #1116), a GPU that may fail (#1086,
+   #1087), a small required check before a merge (#1093), and a README,
+   guide and website that say what is true (#1094).
+2. **What games run into:** menus by keyboard and gamepad (#1128,
+   #1129), web games in a background tab (#1125), games made for
+   Windows (#1126, #1127), long frames in large streamed worlds (#1097),
    shaders compiled on the frame that first needs them (#1098), and gaps in
    particles (#1099), audio (#1100) and UI (#1101).
 3. **Fewer, clearer choices:** one or two networking models proven in a game
@@ -181,8 +186,37 @@ pass (#736), mesh sweeps (#744) and per-instance emissive (#743).
 
 What real games find after 0.2.0 joins this list. 0.3.0 is the last minor
 whose breaks are not mechanical, so the C ABI decision of 1.0 (#390) is
-prepared beside it: new names land additively in 0.3.0, the old ones go
-only at 1.0.
+prepared beside it: new names land additively in 0.3.0, and the old ones go
+with ABI 3 in 0.4.0 (#1192), so that 1.0 breaks nothing.
+
+### 0.4.0: a small team can make a real game
+
+One or two people make a 2D or 3D game, ship it and update it without working
+around the engine (#1112). Breaks are mechanical from here on. What holds
+the release:
+
+- **Levels:** entities and assets that go away with their level
+  (#1173), and scenes that load behind a loading screen or next to
+  another (#1174).
+- **2D:** one-way platforms (#1153) and tiles with no lines between them
+  (#1152).
+- **Shipping:** crash reports from released games that can be read
+  (#1186).
+- **C and C++:** ABI 3, the one 1.0 freezes (#1192).
+- **Agent tools** that answer a wrong name with an error (#1197).
+- **People:** ten outside the project finish something (#1218).
+
+Also planned, and moved on if not ready: a 2D character controller, the gaps
+in Tiled and Unity imports, characters on moving platforms, the multiplayer
+fixes for the models #1095 keeps, web updates, UI and input gaps, and pages
+for people who come from Unity and Godot.
+
+### 0.5.0: the freeze rehearsal
+
+Almost nothing new (#1113). It is the second minor with only mechanical
+breaks. Real games are moved from 0.4 with the migration chapter alone
+(#1224), and how long a release is supported is decided (#1225). A break
+that is still wanted happens here or waits for 2.0.
 
 ### 1.0: the API freeze
 
