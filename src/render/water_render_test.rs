@@ -735,14 +735,16 @@ fn a_river_carries_its_ripples_and_foam_downstream() {
     river(&mut rig, None, 2.0);
     let before = rig.image(2);
     let after = rig.image(12);
-    // The current's own pattern: the same river foaming bank to bank (its
-    // foam slides with the current, where the ripples also restart). Half
-    // a second later the foam mid-stream has moved a metre away from the
+    // The current's own pattern: the same river with patches of foam from
+    // bank to bank (they slide with the current, where the ripples also
+    // restart). Half a second later the foam mid-stream has moved a metre away from the
     // camera: up the picture, to rows above where it was.
     let Some(mut foamy) = Rig::new((SIDE, SIDE), false) else {
         return;
     };
-    river(&mut foamy, Some(6.0), 2.0);
+    river(&mut foamy, Some(3.0), 2.0);
+    // Around the middle of a turn of one of the foam's two layers.
+    foamy.time = 1.75;
     let first = foamy.image(2);
     let later = foamy.image(30);
     let (top, bottom) = (foamy.pixel(vec3(0.0, 0.0, -7.0)).1, foamy.pixel(vec3(0.0, 0.0, -1.0)).1);
@@ -757,7 +759,8 @@ fn a_river_carries_its_ripples_and_foam_downstream() {
     let Some(mut still) = Rig::new((SIDE, SIDE), false) else {
         return;
     };
-    river(&mut still, Some(6.0), 0.0);
+    river(&mut still, Some(3.0), 0.0);
+    still.time = 1.75;
     let (first, later) = (still.image(2), still.image(30));
     let stayed = best_shift(&first, &later, left..right, top + 12..bottom - 12, 12);
     assert_eq!(stayed, 0, "still water's foam stays");
