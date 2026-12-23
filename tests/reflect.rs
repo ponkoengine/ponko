@@ -190,8 +190,6 @@ fn games_reflect_the_builtin_components_by_default() {
     // This file's own derive serde, so they are in too.
     names.retain(|name| !["Follows", "Team"].contains(&name.as_ref()));
     names.sort();
-    // This file's own, which a derive is enough for.
-    names.retain(|n| !["Follows", "Team"].contains(n));
     let mut expected = vec![
         "Animation",
         "Attached",
@@ -222,6 +220,7 @@ fn games_reflect_the_builtin_components_by_default() {
         expected.extend([
             "AttachToJoint",
             "Attached3D",
+            "CharacterAnimator",
             "SkinOf",
             "Decal3D",
             "LodFadeTime",
