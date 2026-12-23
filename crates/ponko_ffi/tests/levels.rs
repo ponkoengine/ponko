@@ -146,8 +146,6 @@ fn ldtk_options_pick_the_level_and_name_solid_values() {
             prefab_count: 0,
             solid: solid.as_ptr(),
             solid_count: 1,
-            one_way: null(),
-            one_way_count: 0,
             level: c"Level_1".as_ptr(),
             no_colliders: false,
             z: 0.0,
@@ -170,6 +168,58 @@ fn ldtk_options_pick_the_level_and_name_solid_values() {
     };
     let w = spawn_level(&mut missing);
     assert_eq!(missing.status, Some(PONKO_NOT_FOUND));
+    unsafe { ponko_world_free(w) };
+}
+
+#[test]
+fn the_ex_call_names_one_way_ledges_and_refuses_ldtk_options_for_tiled() {
+    struct Ex {
+        roots: [u64; 2],
+        status: [PonkoStatus; 2],
+        ledges: Vec<PonkoVec2>,
+    }
+    let game = unsafe { ponko_game_new(c"levels".as_ptr(), 64, 64) };
+    assert_eq!(
+        unsafe { ponko_game_physics(game, PonkoVec2 { x: 0.0, y: 0.0 }) },
+        PONKO_OK
+    );
+    let mut ex = Ex {
+        roots: [0; 2],
+        status: [PONKO_PANIC; 2],
+        ledges: Vec::new(),
+    };
+    let ledges = [c"wall".as_ptr()];
+    let w = run_game(game, 0, |ctx| unsafe {
+        // SAFETY: all zero is null pointers, zero counts and `false`.
+        let mut level: PonkoLevelOptions = std::mem::zeroed();
+        level.level = c"Level_1".as_ptr();
+        // SAFETY: as above.
+        let mut o: PonkoLevelOptionsEx = std::mem::zeroed();
+        o.struct_size = size_of::<PonkoLevelOptionsEx>() as u32;
+        o.version = PONKO_LEVEL_OPTIONS_EX_VERSION;
+        o.level = &level;
+        (o.one_way, o.one_way_count) = (ledges.as_ptr(), 1);
+        let at = PonkoVec2 { x: 0.0, y: 0.0 };
+        ex.status[0] = ponko_ctx_spawn_level_ex(ctx, fixture("world.ldtk").as_ptr(), at, &o, &mut ex.roots[0]);
+        let w = ponko_ctx_world(ctx);
+        let (mut body, mut n) = (0, 0);
+        assert_eq!(ponko_rigid_body_component(w, &mut body), PONKO_OK);
+        assert_eq!(ponko_level_entities(w, ex.roots[0], null_mut(), 0, &mut n), PONKO_OK);
+        let mut entities = vec![0; n];
+        assert_eq!(
+            ponko_level_entities(w, ex.roots[0], entities.as_mut_ptr(), n, &mut n),
+            PONKO_OK
+        );
+        for e in entities.into_iter().filter(|&e| has_body(w, e, body)) {
+            let mut up = at;
+            assert_eq!(ponko_collider_one_way(w, e, &mut up), PONKO_OK);
+            ex.ledges.push(up);
+        }
+        o.at_world_position = true;
+        ex.status[1] = ponko_ctx_spawn_level_ex(ctx, fixture("nope.tmx").as_ptr(), at, &o, &mut ex.roots[1]);
+    });
+    assert_eq!(ex.status, [PONKO_OK, PONKO_INVALID_ARGUMENT]);
+    assert_eq!(ex.ledges, [PonkoVec2 { x: 0.0, y: -1.0 }], "Level_1's wall row");
     unsafe { ponko_world_free(w) };
 }
 

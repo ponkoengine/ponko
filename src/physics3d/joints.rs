@@ -299,6 +299,13 @@ pub(super) fn forget(physics: &mut Physics3D) {
 }
 
 pub(super) fn sync(physics: &mut Physics3D, world: &mut World) {
+    // The joints are mostly known, in the order the world lists them: the
+    // next one is where the last left off. From the first that isn't there
+    // on (joints were added, removed or moved), a map finds them.
+    let known = physics.joints.len();
+    let mut next = 0;
+    let mut mapped = false;
+    let mut slots = std::mem::take(&mut physics.joint_slots);
     world.query::<(Entity, &Joint3D)>().for_each(|(entity, config)| {
         let (Some(a), Some(b)) = (physics.link(config.body_a), physics.link(config.body_b)) else {
             return;
@@ -307,7 +314,21 @@ pub(super) fn sync(physics: &mut Physics3D, world: &mut World) {
         if a == b {
             return;
         }
-        if let Some(old) = physics.joints.iter_mut().find(|j| j.entity == entity) {
+        let in_order = next < known && physics.joints[next].entity == entity;
+        let slot = if in_order {
+            Some(next)
+        } else {
+            if !mapped {
+                mapped = true;
+                slots.clear();
+                slots.extend((physics.joints[..known].iter().enumerate()).map(|(i, j)| (j.entity.index(), i as u32)));
+            }
+            // A reused index is another entity: its joint is new.
+            (slots.get(&entity.index()).map(|&i| i as usize)).filter(|&i| physics.joints[i].entity == entity)
+        };
+        if let Some(i) = slot {
+            next = i + 1;
+            let old = &mut physics.joints[i];
             if old.config == *config
                 && old.a == a
                 && old.b == b
@@ -329,6 +350,7 @@ pub(super) fn sync(physics: &mut Physics3D, world: &mut World) {
             seen: physics.step,
         });
     });
+    physics.joint_slots = slots;
     physics.joints.retain(|j| {
         if j.seen == physics.step {
             true

@@ -494,6 +494,11 @@ impl Ctx {
             crate::reflect::WorldReflect::reflect::<crate::d3::ReflectionProbe>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::d3::ReflectionRefresh>(&mut world);
         }
+        #[cfg(feature = "navmesh")]
+        {
+            crate::reflect::WorldReflect::reflect::<crate::d3::NavAgent>(&mut world);
+            crate::reflect::WorldReflect::reflect::<crate::d3::NavObstacle>(&mut world);
+        }
         crate::reflect::reflect_derived(&mut world);
         world.snapshot_resource::<crate::timers::TimerClock>();
         crate::hierarchy::keep_in_snapshots(&mut world);
@@ -1364,7 +1369,7 @@ impl Ctx {
                 Asset::Sound(id) => {
                     let applied = assets::read(&file)
                         .map_err(|e| e.to_string())
-                        .and_then(|bytes| self.audio.backend.replace(id, bytes));
+                        .and_then(|bytes| self.audio.backend.replace(id, bytes, &name));
                     self.assets.report_reload(name, applied);
                     continue;
                 }

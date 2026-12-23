@@ -719,6 +719,9 @@ impl rp::EventHandler for Collector {
 pub struct Physics3D {
     world: rp::PhysicsWorld,
     joints: Vec<joints::Link>,
+    /// Where each joint's entity is in `joints`, by entity index: made anew
+    /// by the steps that need it, kept for its memory.
+    joint_slots: crate::physics_links::IndexMap,
     /// By entity, packed: its memory follows the live bodies, not the
     /// highest entity index ever used.
     links: LinkTable<Link>,
@@ -832,6 +835,7 @@ impl Physics3D {
         Self {
             world: rp::PhysicsWorld::new(),
             joints: Vec::new(),
+            joint_slots: Default::default(),
             links: LinkTable::default(),
             gone: Vec::new(),
             dropped: Vec::new(),
@@ -1774,6 +1778,8 @@ pub(crate) fn start(ctx: &mut Ctx, gravity: Vec3) {
     ctx.world.reflect::<SquareColliderFocus>();
     ctx.world.reflect::<TerrainCollider>();
     ctx.world.reflect::<Joint3D>();
+    ctx.world.reflect::<ContactModifier3D>();
+    ctx.world.reflect::<crate::water::Buoyancy>();
 }
 
 /// Steps the 3D physics world one simulation tick: picks up new, changed

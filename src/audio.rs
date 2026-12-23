@@ -264,6 +264,8 @@ mod tracks;
 mod chunked;
 // Streams on the desktop: the decoder Kira's decoder thread runs, guarded.
 #[cfg(feature = "audio")]
+pub(crate) mod loop_points;
+#[cfg(feature = "audio")]
 pub(crate) mod sound_file;
 #[cfg(all(feature = "audio", not(target_arch = "wasm32")))]
 mod stream_decoder;
@@ -299,6 +301,7 @@ mod backend {
     #[cfg(feature = "video")]
     mod soundtrack;
 
+    use super::loop_points::LoopPoints;
     use super::mixer::{finite, volume_db};
     use super::tracks::{BusTracks, Manager};
     use super::unlock::Gate;
@@ -352,17 +355,24 @@ mod backend {
         /// Samples a second.
         rate: f64,
         /// Where a looping playback goes back to, and where it turns
-        /// around (`None`: the end), as the game set them.
-        loop_points: (f64, Option<f64>),
+        /// around (`None`: the end), if the game set them.
+        set: Option<(f64, Option<f64>)>,
+        /// The ones the file carries, for when the game set none.
+        file: Option<LoopPoints>,
     }
     impl Meta {
-        /// The loop points to play with: the ones set, or the whole sound
+        /// The loop points asked for: the game's, or else the file's.
+        fn points(&self) -> (f64, Option<f64>) {
+            let file = || self.file.map(|points| points.seconds(self.rate));
+            self.set.or_else(file).unwrap_or_default()
+        }
+        /// The loop points to play with: the ones asked for, or the whole sound
         /// if they make no loop (the end at or before the start, or the
         /// start past the end of the sound). Kira must never get such a
         /// pair: it would look for the turning point forever, on the
         /// thread that mixes every sound. An end past the sound's is its end.
         fn region(&self) -> (f64, Option<f64>) {
-            let (start, end) = self.loop_points;
+            let (start, end) = self.points();
             let end = end.filter(|&end| self.seconds <= 0.0 || end < self.seconds);
             let last = match end {
                 Some(end) => end,
@@ -376,10 +386,23 @@ mod backend {
                 (0.0, None)
             }
         }
-        /// Says so if the loop points set make no loop.
-        fn check_loop(&self) {
-            let (start, end) = self.loop_points;
+        /// Says so if the loop points make no loop. `name` is the sound's
+        /// file, for the ones it carries.
+        fn check_loop(&self, name: &str) {
+            let (start, end) = self.points();
             if start > 0.0 && self.region() == (0.0, None) || end.is_some_and(|end| end <= start) {
+                if let (None, Some(LoopPoints { start, end })) = (self.set, self.file) {
+                    let end = end.map_or("the end".to_owned(), |end| end.to_string());
+                    let length = if self.seconds > 0.0 {
+                        format!(" of {:.0} samples", self.seconds * self.rate)
+                    } else {
+                        String::new()
+                    };
+                    return super::warn(&format!(
+                        "the loop points in {name}, from sample {start} to {end}, make no loop in a sound{length}: the \
+                         whole sound loops instead"
+                    ));
+                }
                 let end = end.map_or("the end".to_owned(), |end| format!("{end} s"));
                 let length = if self.seconds > 0.0 {
                     format!(" of {:.3} s", self.seconds)
@@ -614,6 +637,15 @@ mod backend {
             };
             Ok(StreamingSoundData::from_decoder(decoder))
         }
+        /// The loop points in the file as it is now.
+        fn loop_points(&self) -> Option<LoopPoints> {
+            match self {
+                Self::File(path) => LoopPoints::read(&mut std::io::BufReader::new(std::fs::File::open(path).ok()?)),
+                Self::Memory(bytes) => LoopPoints::of(bytes),
+                #[cfg(test)]
+                Self::Crashing(_) => None,
+            }
+        }
     }
     #[derive(Default)]
     pub struct Audio {
@@ -753,7 +785,7 @@ mod backend {
             )
         }
         pub fn load(&mut self, bytes: Vec<u8>) -> Result<(u32, f32), String> {
-            Ok(self.add(decode(bytes)?))
+            Ok(self.load_decoded(decode_detached(bytes)?))
         }
         /// Sounds made and not freed, and the bytes they hold: decoded
         /// samples, or for a sound streamed from memory its encoded bytes
@@ -779,8 +811,11 @@ mod backend {
                 Clip::Freed => 0,
             }
         }
-        pub fn replace(&mut self, id: u32, bytes: Vec<u8>) -> Result<(), String> {
-            let data = decode(bytes)?;
+        /// Hot reload of file `name`, sound `id`: it plays `bytes` from now on.
+        pub fn replace(&mut self, id: u32, bytes: Vec<u8>, name: &str) -> Result<(), String> {
+            let decoded = decode_detached(bytes)?;
+            let file = decoded.loop_points;
+            let data = decoded.into_data();
             let (seconds, rate) = (data.duration().as_secs_f64(), f64::from(data.sample_rate));
             let slot = self.ids.slot(id);
             if let Some(clip) = self.clip_mut(id)
@@ -790,8 +825,9 @@ mod backend {
                 if let Some(meta) = slot.and_then(|s| self.meta.get_mut(s)) {
                     meta.seconds = seconds;
                     meta.rate = rate;
+                    meta.file = file;
                     // A shorter file may end before the loop does.
-                    meta.check_loop();
+                    meta.check_loop(name);
                 }
             }
             Ok(())
@@ -824,17 +860,22 @@ mod backend {
                 let seconds = StreamFrom::File(path).open()?.duration().as_secs_f32();
                 return Ok((self.ids.id_in(index), seconds));
             }
-            let from = StreamFrom::File(path);
-            let (seconds, rate) = stream_length(&from.open()?);
-            Ok((self.push(Clip::Stream(from), seconds, rate), seconds as f32))
+            self.add_stream(StreamFrom::File(path))
         }
         /// A sound streamed from encoded `bytes` held in memory (an asset
         /// source's): only the header is decoded now, the samples as it plays.
         #[cfg(not(target_arch = "wasm32"))]
         pub fn stream_bytes(&mut self, bytes: Vec<u8>) -> Result<(u32, f32), String> {
-            let from = StreamFrom::Memory(bytes.into());
-            let (seconds, rate) = stream_length(&from.open().map_err(|e| format!("could not decode the sound: {e}"))?);
-            Ok((self.push(Clip::Stream(from), seconds, rate), seconds as f32))
+            self.add_stream(StreamFrom::Memory(bytes.into()))
+                .map_err(|e| format!("could not decode the sound: {e}"))
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        fn add_stream(&mut self, from: StreamFrom) -> Result<(u32, f32), String> {
+            let (seconds, rate) = stream_length(&from.open()?);
+            let file = from.loop_points();
+            let id = self.push(Clip::Stream(from), seconds, rate);
+            self.set_file_loop(id, file);
+            Ok((id, seconds as f32))
         }
         /// The web has no files to stream from: stream the fetched copy.
         #[cfg(target_arch = "wasm32")]
@@ -847,11 +888,13 @@ mod backend {
         pub fn stream_bytes(&mut self, bytes: Vec<u8>) -> Result<(u32, f32), String> {
             let bytes: Arc<[u8]> = bytes.into();
             let header = super::chunked::header(&bytes).map_err(|e| format!("could not decode the sound: {e}"))?;
+            let file = LoopPoints::of(&bytes);
             let id = self.push(
                 Clip::Stream(StreamFrom::Memory(bytes)),
                 header.seconds(),
                 f64::from(header.sample_rate),
             );
+            self.set_file_loop(id, file);
             Ok((id, header.seconds() as f32))
         }
         pub fn create(&mut self, sample_rate: u32, samples: &[f32]) -> (u32, f32) {
@@ -869,7 +912,10 @@ mod backend {
         }
         /// A sound [decoded](decode_detached) on another thread, added.
         pub fn load_decoded(&mut self, data: Decoded) -> (u32, f32) {
-            self.add(*data)
+            let file = data.loop_points;
+            let (id, seconds) = self.add(data.into_data());
+            self.set_file_loop(id, file);
+            (id, seconds)
         }
         /// Puts `clip` in a freed slot or a new one; returns its id.
         fn push(&mut self, clip: Clip, seconds: f64, rate: f64) -> u32 {
@@ -879,7 +925,8 @@ mod backend {
                 seconds,
                 made: seconds as f32,
                 rate,
-                loop_points: (0.0, None),
+                set: None,
+                file: None,
             };
             match self.sounds.get_mut(slot) {
                 Some(s) => {
@@ -915,9 +962,23 @@ mod backend {
         /// Where looping playbacks of sound `id` go back to and turn around.
         pub fn set_loop(&mut self, id: u32, start: f64, end: Option<f64>) {
             if let Some(meta) = self.ids.slot(id).and_then(|s| self.meta.get_mut(s)) {
-                meta.loop_points = (start, end);
-                meta.check_loop();
+                meta.set = Some((start, end));
+                meta.check_loop("");
             }
+        }
+        fn set_file_loop(&mut self, id: u32, points: Option<LoopPoints>) {
+            if let Some(meta) = self.ids.slot(id).and_then(|s| self.meta.get_mut(s)) {
+                meta.file = points;
+            }
+        }
+        /// Where looping playbacks of sound `id` go back to and turn
+        /// around, in seconds, as its file says unless the game did.
+        pub fn loop_points(&self, id: u32) -> (f64, Option<f64>) {
+            self.meta(id).points()
+        }
+        /// Says so if the loop points in sound `id`'s file `name` make no loop.
+        pub fn check_loop(&self, id: u32, name: &str) {
+            self.meta(id).check_loop(name);
         }
         fn prepare(&mut self, bus: AudioBus) -> Option<()> {
             self.buses.ensure_default();
@@ -1012,6 +1073,8 @@ mod backend {
             let Some(clip) = self.clip(sound) else {
                 return false;
             };
+            #[cfg(not(target_arch = "wasm32"))]
+            let mut now = None;
             let handle = match clip {
                 Clip::Freed => return false,
                 Clip::Static(data) => {
@@ -1051,7 +1114,21 @@ mod backend {
                     if looping && data.num_frames() > 0 {
                         // The file may have changed since it was first opened.
                         let (seconds, rate) = stream_length(&data);
-                        let (start, end) = Meta { seconds, rate, ..meta }.region();
+                        let file = stream.loop_points();
+                        let read = Meta {
+                            seconds,
+                            rate,
+                            file,
+                            ..meta
+                        };
+                        if (file, seconds) != (meta.file, meta.seconds) {
+                            let name = match stream {
+                                StreamFrom::File(path) => path.display().to_string(),
+                                _ => String::new(),
+                            };
+                            now = Some((read, name));
+                        }
+                        let (start, end) = read.region();
                         data = match end {
                             Some(end) => data.loop_region(start..end),
                             None => data.loop_region(start..),
@@ -1084,6 +1161,13 @@ mod backend {
                     .ok()
                     .map(Handle::Chunked),
             };
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some((read, name)) = now {
+                read.check_loop(&name);
+                if let Some(meta) = self.ids.slot(sound).and_then(|s| self.meta.get_mut(s)) {
+                    *meta = read;
+                }
+            }
             let Some(mut handle) = handle else {
                 return false;
             };
@@ -1264,16 +1348,29 @@ mod backend {
     /// Decodes a whole sound, refusing a header that claims a sample rate,
     /// channels or length over the limits of [`sound_file`](super::sound_file)
     /// and stopping at the length limit however short the header said it was.
-    fn decode(bytes: Vec<u8>) -> Result<StaticSoundData, String> {
+    /// On any thread, as `Audio::load_sound` does.
+    pub fn decode_detached(bytes: Vec<u8>) -> Result<Decoded, String> {
         let mut slices = crate::assets::group::sliced::SoundSlices::new(bytes)?;
         while !slices.step()? {}
-        Ok(*slices.finish())
+        Ok(slices.finish())
     }
     /// A decoded sound, made on any thread (asset groups decode on workers).
-    pub type Decoded = Box<StaticSoundData>;
-    /// Decodes `bytes` as `Audio::load_sound` does, on any thread.
-    pub fn decode_detached(bytes: Vec<u8>) -> Result<Decoded, String> {
-        decode(bytes).map(Box::new)
+    #[derive(Debug)]
+    pub struct Decoded {
+        pub sample_rate: u32,
+        pub frames: Arc<[Frame]>,
+        /// The ones its file carries.
+        pub loop_points: Option<LoopPoints>,
+    }
+    impl Decoded {
+        fn into_data(self) -> StaticSoundData {
+            StaticSoundData {
+                sample_rate: self.sample_rate,
+                frames: self.frames,
+                settings: Default::default(),
+                slice: None,
+            }
+        }
     }
 
     #[cfg(test)]
@@ -1546,6 +1643,11 @@ mod backend {
             self.live += 1;
             self.ids.make("sound")
         }
+        /// The file isn't read: no loop points.
+        pub fn loop_points(&self, _id: u32) -> (f64, Option<f64>) {
+            (0.0, None)
+        }
+        pub fn check_loop(&self, _id: u32, _name: &str) {}
         /// Slots given out, live, freed or retired.
         #[cfg(test)]
         pub fn slots(&self) -> usize {
@@ -1565,7 +1667,7 @@ mod backend {
         pub fn stream_bytes(&mut self, _bytes: Vec<u8>) -> Result<(u32, f32), String> {
             self.load(Vec::new())
         }
-        pub fn replace(&mut self, _id: u32, _bytes: Vec<u8>) -> Result<(), String> {
+        pub fn replace(&mut self, _id: u32, _bytes: Vec<u8>, _name: &str) -> Result<(), String> {
             Ok(())
         }
         pub fn free(&mut self, id: u32) {
@@ -1889,6 +1991,9 @@ impl Audio {
     /// ADPCM) or AIFF, told apart by their first bytes. Loading the same file
     /// again returns the same handle. Only a file from `assets/` is hot reloaded.
     ///
+    /// Loop points in a WAV, OGG Vorbis or FLAC file become the sound's, as if
+    /// [`set_loop`](Self::set_loop) had been called with them.
+    ///
     /// Without the `audio` feature nothing is decoded: the file only has to
     /// exist, and the sound lasts zero seconds.
     ///
@@ -1939,6 +2044,7 @@ impl Audio {
             .backend
             .load(bytes)
             .map_err(|e| sound_error(path, &origin, &sniff, &e))?;
+        self.backend.check_loop(id, path);
         let sound = Sound { id, seconds };
         self.sounds_live.insert(id);
         self.ledger.own(crate::inventory::AssetClass::Sound, id, path);
@@ -1959,6 +2065,7 @@ impl Audio {
             return sound;
         }
         let (id, seconds) = self.backend.load_decoded(data);
+        self.backend.check_loop(id, path);
         let sound = Sound { id, seconds };
         self.sounds_live.insert(id);
         self.ledger.own(crate::inventory::AssetClass::Sound, id, path);
