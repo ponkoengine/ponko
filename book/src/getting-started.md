@@ -48,9 +48,10 @@ change on the same machine. If the build or the window fails, see
 
 Each project has:
 
-- `Cargo.toml` with the engine, a fast debug profile (below) and the
-  `[package.metadata.ponko]` table that tells `ponko package` what goes in the
-  game's download ([Packaging any game](packaging.md#packaging-any-game-ponko-package));
+- `Cargo.toml` with the engine and a fast debug profile (below);
+- `assets/project.json` with the title, the window, the gravity and the level it
+  starts with, which the game, the editor and `ponko package` read
+  ([The project file](project.md));
 - `src/lib.rs` with the rules as sim systems, `src/main.rs` that starts the
   game (`HEADLESS=1 cargo run` runs it without a window), and headless tests
   in `tests/` ([Headless runs and testing](headless.md));
@@ -100,7 +101,10 @@ dependencies keep line tables only, enough for backtraces with files and
 lines, and `syn` (which only runs inside derive macros while building) isn't
 optimized: together that makes a clean debug build about a quarter faster.
 Add it to a project you made by hand too. The templates also have a
-`.cargo/config.toml` with faster linkers for Linux and Windows to switch on,
+`.cargo/config.toml`, which keeps the built engine in one folder for all your
+projects ([One built engine for all
+projects](performance.md#one-built-engine-for-all-projects)) and has faster
+linkers for Linux and Windows to switch on,
 and `dist` and `dist-web` profiles for smaller downloads; [Build times and
 download sizes](performance.md#build-times-and-download-sizes) has the
 numbers.

@@ -10,8 +10,8 @@ use serde_json::{Map, Value, json};
 
 use super::TileMap;
 use super::level::{
-    Layer, LayerKind, Level, LevelObject, ObjectShape, PlacedTile, Properties, Reader, TileInfo, TileLayer, Tileset,
-    decode_error, flag, num, num_or, parse_color, resolve, text,
+    Layer, LayerKind, Level, LevelObject, MAX_LAYER_CELLS, MAX_TILESETS, ObjectShape, PlacedTile, Properties, Reader,
+    TileInfo, TileLayer, Tileset, decode_error, flag, num, num_or, parse_color, resolve, text,
 };
 use super::xml::{self, Element};
 use crate::color::Color;
@@ -268,6 +268,7 @@ impl Sets {
         let i = match known {
             Some(i) => i,
             None => {
+                check_tilesets(self.tilesets.len() + 1, &name)?;
                 let json = tileset_file(reader, &name)?;
                 self.tilesets.push(read_tileset(&json, &name, reader)?);
                 self.first.push(u32::MAX);
@@ -302,6 +303,18 @@ impl Sets {
         }
         flip
     }
+}
+
+/// Fails if a map has `count` tilesets, `path` the last of them, and that is
+/// too many.
+fn check_tilesets(count: usize, path: &str) -> Result<(), Error> {
+    if count <= MAX_TILESETS {
+        return Ok(());
+    }
+    Err(Error::new(
+        ErrorKind::Limit,
+        format!("{path}: more than {MAX_TILESETS} tilesets"),
+    ))
 }
 
 pub(super) fn read_tmx(text: &str, path: &str, reader: &mut Reader) -> Result<Level, Error> {
@@ -583,28 +596,34 @@ impl MapReader<'_, '_> {
     /// A tile layer, and where its first cell is (infinite maps' chunks
     /// may start left of or above the origin).
     fn tile_layer(&mut self, l: &Value) -> Result<(TileLayer, Vec2), Error> {
+        let name = text(l, "name");
+        let block = |b: &Value, gids: Vec<u32>| -> Result<(i64, i64, u32, Vec<u32>), Error> {
+            let w = num_or(b, "width", 0.0) as u32;
+            let whole = w > 0 && gids.len().is_multiple_of(w as usize);
+            let rows = num(b, "height").is_none_or(|h| u64::from(w) * h as u64 == gids.len() as u64);
+            if !gids.is_empty() && !(whole && rows) {
+                return Err(decode_error(format!(
+                    "{}: layer {name:?} has {} tiles, but its size is {} x {}",
+                    self.path,
+                    gids.len(),
+                    text_or_number(b, "width"),
+                    text_or_number(b, "height"),
+                )));
+            }
+            Ok((num_or(b, "x", 0.0) as i64, num_or(b, "y", 0.0) as i64, w, gids))
+        };
         // (cell x, cell y, width, gids) per block of tiles.
         let mut blocks: Vec<(i64, i64, u32, Vec<u32>)> = Vec::new();
         if let Some(Value::Array(chunks)) = l.get("chunks") {
             for c in chunks {
                 let data = c.get("data").cloned().unwrap_or(Value::Null);
                 let g = gids(l, &data, &self.path)?;
-                blocks.push((
-                    num_or(c, "x", 0.0) as i64,
-                    num_or(c, "y", 0.0) as i64,
-                    num_or(c, "width", 0.0) as u32,
-                    g,
-                ));
+                blocks.push(block(c, g)?);
             }
         } else {
             let data = l.get("data").cloned().unwrap_or(Value::Null);
             let g = gids(l, &data, &self.path)?;
-            blocks.push((
-                num_or(l, "x", 0.0) as i64,
-                num_or(l, "y", 0.0) as i64,
-                num_or(l, "width", 0.0) as u32,
-                g,
-            ));
+            blocks.push(block(l, g)?);
         }
         let (mut min, mut max) = ((i64::MAX, i64::MAX), (i64::MIN, i64::MIN));
         for (x, y, w, g) in &blocks {
@@ -622,7 +641,18 @@ impl MapReader<'_, '_> {
                 Vec2::ZERO,
             ));
         }
-        let size = UVec2::new((max.0 - min.0) as u32, (max.1 - min.1) as u32);
+        // Chunks far apart: checked before the size is one that wraps around.
+        let (w, h) = ((max.0 - min.0) as u64, (max.1 - min.1) as u64);
+        if w.saturating_mul(h) > MAX_LAYER_CELLS {
+            return Err(Error::new(
+                ErrorKind::Limit,
+                format!(
+                    "{}: layer {name:?} is {w} x {h} cells, more than the {MAX_LAYER_CELLS} a layer may have",
+                    self.path
+                ),
+            ));
+        }
+        let size = UVec2::new(w as u32, h as u32);
         let mut tiles = Vec::new();
         for (bx, by, w, g) in &blocks {
             for (i, &raw) in g.iter().enumerate() {
@@ -649,6 +679,15 @@ impl MapReader<'_, '_> {
             },
             origin,
         ))
+    }
+}
+
+/// What a file has for `key`, to tell about it.
+fn text_or_number(v: &Value, key: &str) -> String {
+    match v.get(key) {
+        Some(Value::String(s)) => s.clone(),
+        Some(v) => v.to_string(),
+        None => "?".to_string(),
     }
 }
 
@@ -699,7 +738,7 @@ fn read_object(
         o = &merged;
     }
     let pos = Vec2::new(num_or(o, "x", 0.0) as f32, num_or(o, "y", 0.0) as f32);
-    let size = Vec2::new(num_or(o, "width", 0.0) as f32, num_or(o, "height", 0.0) as f32);
+    let size = Vec2::new(num_or(o, "width", 0.0) as f32, num_or(o, "height", 0.0) as f32).max(Vec2::ZERO);
     let rotation = (num_or(o, "rotation", 0.0) as f32).to_radians();
     let turn = |v: Vec2| {
         let (s, c) = rotation.sin_cos();
@@ -791,8 +830,12 @@ fn read_map(map: &Value, path: &str, reader: &mut Reader) -> Result<Level, Error
         num_or(map, "tilewidth", 0.0) as f32,
         num_or(map, "tileheight", 0.0) as f32,
     );
-    if tile.min_element() <= 0.0 {
-        return Err(decode_error(format!("{path}: the map has no tile size")));
+    if tile.min_element() < 1.0 {
+        return Err(decode_error(format!(
+            "{path}: the map's tile size is {} x {}, not at least a pixel each way",
+            text_or_number(map, "tilewidth"),
+            text_or_number(map, "tileheight"),
+        )));
     }
     let mut sets = Sets {
         first: Vec::new(),
@@ -809,6 +852,7 @@ fn read_map(map: &Value, path: &str, reader: &mut Reader) -> Result<Level, Error
             }
             None => (read_tileset(t, path, reader)?, None),
         };
+        check_tilesets(sets.tilesets.len() + 1, path)?;
         sets.tilesets.push(set);
         sets.first.push(first);
         sets.sources.push(source);

@@ -414,6 +414,15 @@ mod native {
             }
         }
 
+        /// Whether connection `to` took everything sent so far: a new packet
+        /// wouldn't wait behind older ones.
+        pub(in crate::net) fn has_room(&mut self, to: SocketAddr) -> bool {
+            let Some(ws) = conn_id(to).and_then(|id| self.conns.get_mut(&id)) else {
+                return true;
+            };
+            !matches!(ws.flush(), Err(tungstenite::Error::Io(e)) if e.kind() == io::ErrorKind::WouldBlock)
+        }
+
         fn forget(&mut self, id: u64) {
             self.conns.remove(&id);
             self.peers.remove(&id);

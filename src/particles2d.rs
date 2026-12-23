@@ -376,8 +376,8 @@ pub enum ParticleShape2D {
     },
     /// Anywhere in a rectangle, moving up.
     Rect {
-        /// Half width and height in local pixels (absolute values are used).
-        half_extents: Vec2,
+        /// Width and height in local pixels (absolute values are used).
+        size: Vec2,
     },
 }
 
@@ -712,7 +712,7 @@ impl ParticleEmitter2D {
         let shape_ok = match s.shape {
             ParticleShape2D::Circle { radius } => radius.is_finite(),
             ParticleShape2D::Cone { angle } => angle.is_finite(),
-            ParticleShape2D::Rect { half_extents } => half_extents.is_finite(),
+            ParticleShape2D::Rect { size } => size.is_finite(),
             ParticleShape2D::Point => true,
         };
         if !shape_ok {
@@ -957,10 +957,7 @@ fn spawn_shape2d(shape: ParticleShape2D, rng: &mut Rng) -> (Vec2, Vec2) {
             let a = angle.clamp(0.0, std::f32::consts::PI);
             (Vec2::ZERO, Vec2::from_angle(rng.range(-a, a)).rotate(UP))
         }
-        ParticleShape2D::Rect { half_extents } => (
-            Vec2::new(rng.range(-1.0, 1.0), rng.range(-1.0, 1.0)) * half_extents.abs(),
-            UP,
-        ),
+        ParticleShape2D::Rect { size } => (Vec2::new(rng.range(-0.5, 0.5), rng.range(-0.5, 0.5)) * size.abs(), UP),
     }
 }
 
@@ -1131,7 +1128,7 @@ mod tests {
             assert!(d.dot(Vec2::NEG_Y) >= 0.3f32.cos() - 1e-5, "{d}");
             let (p, d) = spawn_shape2d(
                 ParticleShape2D::Rect {
-                    half_extents: Vec2::new(1.0, -3.0),
+                    size: Vec2::new(2.0, -6.0),
                 },
                 &mut rng,
             );

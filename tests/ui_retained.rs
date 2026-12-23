@@ -1502,6 +1502,38 @@ fn a_node_with_pointer_events_off_passes_the_click_through() {
     let _ = button;
 }
 
+/// A badge at the corner of an icon, on a page that is hidden: it can go,
+/// and so can the page.
+#[test]
+fn an_anchored_child_can_be_removed_while_its_page_is_hidden() {
+    let (mut ui, root) = scene();
+    for deep in [false, true] {
+        let page = ui.panel(root).layout(UiLayout::column(4.0)).id();
+        let inner = if deep { ui.panel(page).id() } else { page };
+        let icon = ui.panel(inner).layout(UiLayout::fixed(40.0, 40.0)).id();
+        let badge = ui
+            .label(icon, "3")
+            .layout(UiLayout::anchored(1.0, 0.0, 10.0, 10.0))
+            .id();
+        ui.layout(vec2(300.0, 200.0));
+        ui.set_layout(page, UiLayout::column(4.0).hidden());
+        ui.layout(vec2(300.0, 200.0));
+        if deep {
+            // Moved off the hidden page first.
+            assert!(ui.set_parent(badge, root));
+            ui.layout(vec2(300.0, 200.0));
+        }
+        ui.remove(badge);
+        ui.label(root, "something else");
+        ui.layout(vec2(300.0, 200.0));
+        ui.set_layout(page, UiLayout::column(4.0));
+        ui.layout(vec2(300.0, 200.0));
+        assert_eq!(ui.rect(icon).map(|r| r.size()), Some(Vec2::splat(40.0)));
+        ui.remove(page);
+        ui.layout(vec2(300.0, 200.0));
+    }
+}
+
 fn field_frame(pointer: Vec2, pressed: bool, held: bool, released: bool) -> UiInput {
     UiInput {
         pointer,

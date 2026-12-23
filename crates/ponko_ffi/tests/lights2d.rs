@@ -42,12 +42,12 @@ unsafe fn edges(ctx: *mut PonkoCtx, e: u64) -> usize {
 fn the_light_defaults_match_rust() {
     let p = ponko_point_light2d_default();
     assert_eq!(
-        (p.intensity, p.radius, p.falloff, p.height, p.shadows),
+        (p.intensity, p.range, p.falloff, p.height, p.shadows),
         (1.0, 200.0, 2.0, 64.0, false)
     );
     assert_eq!((p.color.r, p.color.g, p.color.b), (1.0, 1.0, 1.0));
     let s = ponko_spot_light2d_default();
-    assert_eq!((s.radius, s.softness, s.shadows), (300.0, 0.2, false));
+    assert_eq!((s.range, s.softness, s.shadows), (300.0, 0.2, false));
     let d = ponko_directional_light2d_default();
     assert_eq!((d.direction.x, d.direction.y, d.intensity), (0.0, 1.0, 1.0));
     assert!((d.elevation - std::f32::consts::FRAC_PI_4).abs() < 1e-6);
@@ -71,10 +71,10 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
             ..Default::default()
         };
         let mut torch = ponko_point_light2d_default();
-        torch.radius = 90.0;
+        torch.range = 90.0;
         torch.shadows = true;
         let mut lamp = ponko_spot_light2d_default();
-        lamp.angle = 0.4;
+        lamp.outer_angle = 0.4;
         let mut moon = ponko_directional_light2d_default();
         moon.direction = v(1.0, 1.0);
         let parts = [
@@ -96,7 +96,7 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
             ponko_get(w, e, spot, (&raw mut back).cast(), size_of::<PonkoSpotLight2D>()),
             OK
         );
-        assert_eq!(back.angle, 0.4);
+        assert_eq!(back.outer_angle, 0.4);
         let mut back = ponko_directional_light2d_default();
         assert_eq!(
             ponko_get(w, e, sun, (&raw mut back).cast(), size_of::<PonkoDirectionalLight2D>()),

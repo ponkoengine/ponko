@@ -187,6 +187,11 @@ pub struct Graphics {
     pub(crate) packed_tilesets: std::collections::HashMap<(assets::Origin, crate::tilemap::TilePacking), Texture>,
     /// Aseprite atlases and timelines shared by the game and hot reload.
     pub(crate) aseprite: std::collections::HashMap<(String, bool), crate::aseprite::Aseprite>,
+    pub(crate) imports: crate::import::Imports,
+    /// Shared with the world, as `texture_names` is.
+    pub(crate) clip_files: crate::import::ClipFiles,
+    /// Kept for its memory: those of a frame, until they are sent.
+    pub(crate) sprite_events: Vec<crate::sheet::SpriteEvent>,
     /// The textures that changed size since they were made.
     pub(crate) resized: crate::texture::Resized,
     /// Fonts loaded from files, by where they came from.
@@ -258,10 +263,9 @@ pub struct Graphics {
     /// `Ctx::scene3d` (`Ctx::update_quality_autotune`).
     #[cfg(feature = "3d")]
     pub(crate) autotune: Option<crate::three::autotune::Controller>,
-    /// The textures in a block-compressed format on the GPU, and where a
-    /// two-channel normal map keeps its X and Y (materials rebuild Z).
+    /// The textures in a block-compressed format on the GPU.
     #[cfg(feature = "compressed-textures")]
-    pub(crate) compressed: std::collections::HashMap<u32, crate::compressed::NormalChannels>,
+    pub(crate) compressed: std::collections::HashSet<u32>,
     /// How many of their largest mip levels 3D textures loaded from now on
     /// drop (`set_texture_mip_limit`).
     #[cfg(feature = "3d")]
@@ -1107,7 +1111,7 @@ impl Graphics {
             return Ok(());
         }
         #[cfg(feature = "compressed-textures")]
-        let compressed = self.compressed.contains_key(&texture.id);
+        let compressed = self.compressed.contains(&texture.id);
         #[cfg(not(feature = "compressed-textures"))]
         let compressed = false;
         if compressed || self.streaming.reduced_size(texture.id).is_some() {
@@ -1377,17 +1381,17 @@ impl Graphics {
     /// ```
     /// # use ponko::prelude::*;
     /// # fn setup(ctx: &mut Ctx) {
-    /// ctx.gfx.set_italic_slant(18.0);
-    /// assert!((ctx.gfx.italic_slant() - 18.0).abs() < 1e-3);
+    /// ctx.gfx.set_italic_slant_degrees(18.0);
+    /// assert!((ctx.gfx.italic_slant_degrees() - 18.0).abs() < 1e-3);
     /// # }
     /// ```
-    pub fn set_italic_slant(&mut self, degrees: f32) {
-        self.text.set_italic_slant(degrees);
+    pub fn set_italic_slant_degrees(&mut self, degrees: f32) {
+        self.text.set_italic_slant_degrees(degrees);
     }
 
     /// The angle italic text without an italic font leans at, in degrees
     /// from upright.
-    pub fn italic_slant(&self) -> f32 {
+    pub fn italic_slant_degrees(&self) -> f32 {
         self.text.italic_slant().atan().to_degrees()
     }
 
@@ -1594,6 +1598,7 @@ impl Graphics {
         watcher: crate::hot_reload::SharedWatcher,
         texture_names: crate::reflect::TextureNames,
         sprite_material_names: crate::reflect::SpriteMaterialNames,
+        clip_files: crate::import::ClipFiles,
         #[cfg(feature = "3d")] mesh_names: crate::reflect::MeshNames,
         #[cfg(feature = "3d")] material_names: crate::reflect::MaterialNames,
     ) -> Self {
@@ -1614,6 +1619,9 @@ impl Graphics {
             loaded_textures: AssetCache::default(),
             packed_tilesets: Default::default(),
             aseprite: Default::default(),
+            imports: Default::default(),
+            clip_files,
+            sprite_events: Vec::new(),
             resized: Default::default(),
             loaded_fonts: AssetCache::default(),
             texture_names,
@@ -1935,7 +1943,7 @@ impl Graphics {
                         self.texture_resized(texture);
                     }
                     self.asset_ledger.textures.insert(texture.id, image.bytes());
-                    self.compressed.insert(texture.id, image.normal);
+                    self.compressed.insert(texture.id);
                     if !self.headless {
                         self.renderer().replace_compressed_texture(texture.id, &image);
                     }
@@ -1975,7 +1983,7 @@ impl Graphics {
         };
         self.asset_ledger.textures.insert(id, bytes);
         self.asset_ledger.made(crate::inventory::AssetClass::Texture, id);
-        self.compressed.insert(id, image.normal);
+        self.compressed.insert(id);
         Texture::new(id, width, height)
     }
 
@@ -2125,7 +2133,7 @@ impl Graphics {
         }
         // A block-compressed texture takes pixels by becoming RGBA8.
         #[cfg(feature = "compressed-textures")]
-        if self.compressed.remove(&texture.id).is_some() {
+        if self.compressed.remove(&texture.id) {
             self.asset_ledger
                 .textures
                 .insert(texture.id, crate::inventory::rgba8_bytes(w, h));

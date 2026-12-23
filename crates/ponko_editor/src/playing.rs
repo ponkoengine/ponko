@@ -94,7 +94,7 @@ impl Editor {
             }
         };
         let level = (from != From::Beginning)
-            .then(|| self.level().map(|l| l.name.clone()))
+            .then(|| self.level_to_play().map(|l| l.name.clone()))
             .flatten();
         let options = &self.workspace.play;
         let args = options.args.iter().cloned().chain(std::iter::repeat(String::new()));
@@ -509,7 +509,7 @@ fn game_text(game: &Game) -> (Look, String) {
 
 fn building_text(now: &Building, last: Option<f32>) -> String {
     if now.waiting {
-        return "Another cargo is building in this folder; waiting for it".into();
+        return "Another cargo is building; this waits for it".into();
     }
     let seconds = |s: f32| {
         if s < 90.0 {

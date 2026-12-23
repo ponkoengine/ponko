@@ -425,3 +425,28 @@ fn reliable_unordered_survives_loss_without_duplicates() {
     got.sort_unstable();
     assert_eq!(got, (0..200).collect::<Vec<_>>());
 }
+
+/// Clients send in each of their 60 frames a second, the server reads 30
+/// times.
+#[test]
+fn a_poll_reads_what_hundreds_of_clients_sent() {
+    let step = Duration::from_millis(17);
+    let mut nets = NetMessages::loopback(301);
+    for _ in 0..12 {
+        nets.iter_mut().for_each(|n| n.poll_elapsed(step).unwrap());
+    }
+    assert_eq!(nets[0].connected_peers(), 300);
+    nets[0].events().count();
+    let joining = nets[0].stats().full_polls;
+    for round in 0..3 {
+        for _ in 0..2 {
+            for client in &mut nets[1..] {
+                client.send(PeerId::HOST, Lane::Reliable, b"where I am").unwrap();
+                client.poll_elapsed(step).unwrap();
+            }
+        }
+        nets[0].poll_elapsed(2 * step).unwrap();
+        assert_eq!(nets[0].events().count(), 600, "round {round}");
+    }
+    assert_eq!(nets[0].stats().full_polls, joining, "nothing was left lying");
+}

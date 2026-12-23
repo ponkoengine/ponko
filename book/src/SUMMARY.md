@@ -63,6 +63,7 @@
 
 - [3D: meshes, materials and the sun](3d.md)
 - [Materials as files](materials.md)
+- [The project file](project.md)
 - [The look of a level](looks.md)
 - [3D physics: bodies, terrain, characters and vehicles](physics3d.md)
 - [3D navigation meshes](navigation3d.md)

@@ -33,7 +33,7 @@ fn kind(field: &Field) -> Option<AssetKind> {
     let note = |schema: &Value| schema["x-ponko-asset"].as_str().map(str::to_string);
     if let Some(note) = note(schema).or_else(|| note(field.schema)) {
         return Some(match note.as_str() {
-            "image" => AssetKind::Image,
+            "image" | "sprite" => AssetKind::Image,
             "model" => AssetKind::Model,
             "sound" => AssetKind::Sound,
             "level" => AssetKind::Level,

@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value};
 
-use crate::document::{Entity, LINKS};
+use crate::document::{Entity, Given, Id, LINKS};
 
 pub type Components = Map<String, Value>;
 
@@ -81,6 +81,35 @@ pub fn with_changes(given: &Value, change: &Value) -> Value {
     out
 }
 
+/// Makes what `by` says, the changes to one part of an instance, in
+/// `entity`: one of the file's, or an instance in it.
+pub fn change(entity: &mut Entity, by: &Value) {
+    let change = Change::read(by);
+    if entity.prefab().is_none() {
+        change.apply(&mut entity.components);
+        return;
+    }
+    // It says itself only what differs from its own prefab.
+    for name in &change.remove {
+        entity.components.remove(name);
+        entity.set_removed(name, true);
+    }
+    for (name, value) in &change.components {
+        entity.set_removed(name, false);
+        match entity.components.get_mut(name) {
+            Some(there) => merge(there, value),
+            None => drop(entity.components.insert(name.clone(), value.clone())),
+        }
+    }
+}
+
+/// A link to prefab `path`, with nothing different.
+pub fn link_to(path: &str) -> Entity {
+    let mut link = Entity::default();
+    link.extra.insert("prefab".into(), path.into());
+    link
+}
+
 /// An entity of a prefab file.
 #[derive(Clone, Debug)]
 struct Entry {
@@ -117,6 +146,23 @@ pub struct Part {
     pub hangs: bool,
 }
 
+/// A prefab that is no file: what is around one that is edited where it
+/// stands.
+#[derive(Clone, Debug)]
+pub struct Made(Arc<Vec<Entry>>);
+
+impl Made {
+    /// Of `entities` under their ids, the root first.
+    pub fn of<'e>(entities: impl IntoIterator<Item = (Id, &'e Entity)>) -> Self {
+        let entry = |(id, entity): (Id, &Entity)| {
+            let mut item = entity.extra.clone();
+            item.insert("components".into(), Value::Object(entity.components.clone()));
+            Entry::new(id.to_string(), entity.prefab(), &Value::Object(item))
+        };
+        Self(Arc::new(entities.into_iter().map(entry).collect()))
+    }
+}
+
 /// The prefab files read so far.
 #[derive(Default)]
 pub struct Prefabs {
@@ -147,6 +193,14 @@ impl Prefabs {
     /// Forgets file `name`, because it changed; whether it was in use.
     pub fn forget(&mut self, name: &str) -> bool {
         self.files.remove(name).is_some()
+    }
+
+    /// Has `made` be known as file `name`; none, if it is `None`.
+    pub fn put(&mut self, name: &str, made: Option<&Made>) {
+        match made {
+            Some(made) => drop(self.files.insert(name.to_string(), Ok(made.0.clone()))),
+            None => drop(self.files.remove(name)),
+        }
     }
 
     /// Whether prefab `outer` is `inner` or has it in it, as far as files
@@ -180,6 +234,18 @@ impl Prefabs {
         item.insert("components".into(), Value::Object(instance.components.clone()));
         let entry = Entry::new(String::new(), instance.prefab(), &Value::Object(item));
         self.entry(&entry, read, DEPTH)
+    }
+
+    /// What prefab `path` gives an instance of it.
+    ///
+    /// # Errors
+    /// Says which file is missing or damaged.
+    pub fn given(&mut self, path: &str, read: &dyn Fn(&str) -> Result<Vec<u8>, String>) -> Result<Given, String> {
+        let mut parts = self.assemble(&link_to(path), read)?;
+        Ok(Given {
+            parts: parts.drain(1..).map(|part| (part.name, part.components)).collect(),
+            root: parts.swap_remove(0).components,
+        })
     }
 
     /// The entities of `entry`: one, or those of the prefab it includes.

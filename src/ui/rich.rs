@@ -1302,7 +1302,7 @@ mod tests {
             width("[img=coin]", false, &mut text)
         );
         // A steeper slant leans further.
-        text.set_italic_slant(30.0);
+        text.set_italic_slant_degrees(30.0);
         let steep = width("[i]abc[/i]", false, &mut text);
         assert!((steep - upright - 16.0 * 30f32.to_radians().tan() * 0.5).abs() < 1e-4);
     }

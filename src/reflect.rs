@@ -41,9 +41,9 @@ mod particles3d;
 mod save_format;
 pub(crate) mod shape;
 mod skeleton2d;
-pub(crate) use animation::reflect_animation;
 #[cfg(feature = "3d")]
 pub(crate) use animation::reflect_character;
+pub(crate) use animation::{ANIMATOR, reflect_animation};
 #[cfg(feature = "3d")]
 pub(crate) use audio3d::{SoundNames, reflect_audio_source3d};
 pub use capture::WorldCapture;
@@ -1700,6 +1700,7 @@ pub fn component_list(world: &World) -> Value {
     }
     let material = Some(Form::of::<crate::assets::MaterialFile>());
     let look = Some(Form::of::<crate::look::LevelLook>());
+    let project = Some(Form::of::<crate::project::ProjectFile>());
     let list = json!({
         "format": "ponko-schema",
         "version": 1,
@@ -1709,6 +1710,7 @@ pub fn component_list(world: &World) -> Value {
             schema_item(crate::material_file::FORMAT, None, material),
             schema_item(crate::look::FORMAT, None, look),
             schema_item(crate::ui::FILE_FORMAT, Some(&crate::ui::file_schema()), None),
+            schema_item(crate::project::FORMAT, None, project),
         ],
     });
     name_layers(world, list)
@@ -3714,19 +3716,23 @@ pub(crate) fn reflect_collider(world: &mut World) {
 /// scene, a prefab, or an entity's components): the textures of `"Sprite"`s
 /// and meshes of `"Model"`s, for loading them first.
 pub(crate) fn asset_names(json: &Value, key: &str, field: &str, out: &mut Vec<String>) {
+    components_within(json, key, &mut |component| {
+        out.extend(component[field].as_str().map(str::to_string));
+    });
+}
+
+/// Shows `see` every component called `name` anywhere in `json`.
+pub(crate) fn components_within(json: &Value, name: &str, see: &mut dyn FnMut(&Value)) {
     match json {
         Value::Object(map) => {
-            for (k, value) in map {
-                if k == key
-                    && let Some(name) = value.get(field).and_then(Value::as_str)
-                {
-                    out.push(name.to_string());
-                } else {
-                    asset_names(value, key, field, out);
+            for (key, value) in map {
+                if key == name {
+                    see(value);
                 }
+                components_within(value, name, see);
             }
         }
-        Value::Array(list) => list.iter().for_each(|v| asset_names(v, key, field, out)),
+        Value::Array(list) => list.iter().for_each(|v| components_within(v, name, see)),
         _ => {}
     }
 }

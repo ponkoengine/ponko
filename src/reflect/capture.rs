@@ -136,12 +136,7 @@ impl WorldCapture {
                 }
             }
         }
-        // The hash of a sprite reads what plays on it.
-        let read = [
-            world.component_id::<NotSaved>(),
-            world.component_id::<crate::aseprite::AsepriteAnimation>(),
-        ];
-        for id in read.into_iter().flatten() {
+        if let Some(id) = world.component_id::<NotSaved>() {
             self.keep[id.index()] = true;
         }
         let keep = &self.keep;

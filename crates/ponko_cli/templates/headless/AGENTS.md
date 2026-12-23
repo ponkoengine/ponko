@@ -7,7 +7,7 @@
 
 - `cargo test`: the headless tests in `tests/sim.rs`. Run them after every change.
 - `cargo run` runs 600 ticks and prints a summary (`TICKS` sets how many).
-- `ponko package` builds the download players get (release build, assets, licenses, the host OS's archive) and starts it once headless; `[package.metadata.ponko]` in Cargo.toml says what goes in.
+- `ponko package` builds the download players get (release build, assets, licenses, the host OS's archive) and starts it once headless; `"package"` in `assets/project.json` can say what goes in.
 - Never open a window in tests: use `run_headless(ticks)`, which needs no
   window or GPU.
 
@@ -17,6 +17,7 @@
   hold the game logic and read no input directly, so tests and agents can
   drive them headless.
 - `src/main.rs`: starts it.
+- `assets/project.json`: its name and what `ponko package` ships.
 - `assets/`: files the game loads by name (`settings.json` holds the numbers
   to tune).
 

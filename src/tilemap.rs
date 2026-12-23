@@ -196,6 +196,36 @@ pub struct AnimatedTile {
     pub animation: TileAnimation,
 }
 
+/// On an entity with a [`Sprite`](crate::d2::Sprite): the sprite follows only
+/// part of the camera's movement, as a map with [`TileMap::parallax`] does.
+/// Levels put it on the tiles placed on an object layer with parallax. Only
+/// the picture moves; the entity stays where it is.
+///
+/// ```
+/// # use ponko::prelude::*;
+/// # fn f(ctx: &mut Ctx, cloud: Texture) {
+/// use ponko::tilemap::Parallax;
+/// let far = Parallax { factor: vec2(0.3, 1.0), origin: Vec2::ZERO };
+/// ctx.world.spawn((d2::Transform::at(vec2(80.0, 40.0)), d2::Sprite::new(cloud), far));
+/// # }
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Component)]
+pub struct Parallax {
+    /// How much of the camera's movement it follows: `(1, 1)` moves with the
+    /// world, `(0, 0)` stays on the screen.
+    pub factor: Vec2,
+    /// The camera center at which it is drawn at its own position.
+    pub origin: Vec2,
+}
+
+impl Parallax {
+    /// How far from its position it is drawn for a camera centered at
+    /// `camera_center`.
+    pub(crate) fn shift(&self, camera_center: Vec2) -> Vec2 {
+        (camera_center - self.origin) * (Vec2::ONE - self.factor)
+    }
+}
+
 /// Shows the current frame of every [`AnimatedTile`].
 pub(crate) fn animate_tile_objects(ctx: &mut Ctx) {
     let time = ctx.time.elapsed();
@@ -303,7 +333,11 @@ impl TileMap {
     /// the map has [parallax](Self::parallax).
     #[must_use]
     pub fn drawn_origin(&self, position: Vec2, camera_center: Vec2) -> Vec2 {
-        position + (camera_center - self.parallax_origin) * (Vec2::ONE - self.parallax)
+        let parallax = Parallax {
+            factor: self.parallax,
+            origin: self.parallax_origin,
+        };
+        position + parallax.shift(camera_center)
     }
 
     /// Where the image of a tile flipped by `flip` is, from its cell's
@@ -407,7 +441,21 @@ pub(crate) fn image_resized(world: &mut ponko_ecs::World, was: Texture, now: Tex
 /// The system behind [`systems::draw_tilemaps`](crate::systems::draw_tilemaps); it keeps
 /// this path for its name (`ponko::tilemap::draw_tilemaps`).
 pub(crate) fn draw_tilemaps(ctx: &mut Ctx) {
-    let view = ctx.camera.visible_rect();
+    // Every camera gets the tiles it sees, at the place parallax gives
+    // them for it.
+    let mut index = 0;
+    while let Some((views, camera)) = ctx.view2d(index) {
+        index += 1;
+        if camera.layers.intersects(crate::camera::RenderLayers::DEFAULT) {
+            ctx.gfx.draw_list.set_views(views);
+            draw_tilemaps_in(ctx, camera.visible_rect());
+        }
+    }
+    ctx.gfx.draw_list.set_views(crate::render::batch::ALL_VIEWS);
+}
+
+/// Draws the tiles inside `view`, what a camera sees.
+fn draw_tilemaps_in(ctx: &mut Ctx, view: Rect) {
     let center = (view.min + view.max) * 0.5;
     let time = ctx.time.elapsed();
     let (list, resized) = (&mut ctx.gfx.draw_list, &ctx.gfx.resized);

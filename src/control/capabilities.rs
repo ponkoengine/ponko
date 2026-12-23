@@ -242,6 +242,12 @@ fn report_with_gpu(ctx: &Ctx, gpu: Option<&crate::render::GpuCapabilities>) -> V
         "subsystems": subsystems(ctx, gpu),
         "methods": methods,
         "plugins": ctx.extensions.plugins,
+        "project": ctx.project().map(|p| json!({
+            "name": p.name,
+            "file": p.file.to_json(),
+            "problems": p.problems,
+            "set_in_code": p.set_in_code.iter().cloned().collect::<serde_json::Map<_, _>>(),
+        })),
         "reflection": {
             "components": components,
             "resources": resources,

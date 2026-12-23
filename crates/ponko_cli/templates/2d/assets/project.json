@@ -1,0 +1,13 @@
+{
+  "format": "ponko-project",
+  "version": 1,
+  "title": "{{project-name}}",
+  "id": "{{project-name}}",
+  "start": "levels/main.json",
+  "window": {
+    "size": [800, 600]
+  },
+  "physics": {
+    "gravity": [0, 980]
+  }
+}

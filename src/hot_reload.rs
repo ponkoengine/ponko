@@ -72,6 +72,10 @@ pub(crate) enum Asset {
     PackedTileset(Texture, crate::tilemap::TilePacking),
     /// An Aseprite export or sheet, keyed by the JSON name and split mode.
     Aseprite(bool),
+    /// An `import.json`, for the clips it says.
+    Import,
+    /// A file that stands in for missing clips.
+    Clips,
     /// A glTF file spawned as a scene (`GltfRoot::spawn`); the watched name is its path.
     #[cfg(feature = "3d")]
     GltfScene,
@@ -93,6 +97,8 @@ pub(crate) enum Asset {
     /// A UI file that was opened, or a picture or font it misses; the watched
     /// name is the UI file's.
     UiFile,
+    /// The project file (`Game::from_project`), or its file of keys.
+    Project,
     /// A mixer file (`Audio::load_mixer`), applied again whole.
     Mixer,
 }

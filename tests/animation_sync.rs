@@ -6,7 +6,6 @@ use std::io::Cursor;
 use std::sync::Arc;
 
 use ponko::anim::{AnimationCondition, AnimationParameter, AnimationTransition, ParamId, StateId};
-use ponko::aseprite::AsepriteAnimation;
 use ponko::assets::MemorySource;
 use ponko::prelude::*;
 use ponko::reflect::{WorldCapture, WorldHashParts};
@@ -90,8 +89,10 @@ fn run(frames: bool, differs: Differs) -> World {
             let hero = ctx.gfx.load_aseprite("hero.json", true);
             let layer = if differs.aseprite { "Hat" } else { "Body" };
             let sprite = hero.sprite(0, Some("Body")).unwrap();
-            ctx.world
-                .spawn((sprite, hero.animation("Bounce", Some(layer)).unwrap()));
+            ctx.world.spawn((
+                sprite,
+                SpriteAnimator::new(SpriteClips::aseprite(&hero, Some(layer)), "Bounce"),
+            ));
             ctx.world.spawn((d2::Transform::default(), Skeleton::new(walker())));
             let mut data = SkeletonData::new();
             for name in ["stand", "run"] {
@@ -111,7 +112,7 @@ fn a_game_that_draws_and_one_that_does_not_have_the_same_hash() {
     assert!(time(&mut window) > 0.0);
     assert_eq!(time(&mut server), 0.0);
     let region = |world: &mut World| {
-        let mut sprites = world.query::<(&Sprite, &AsepriteAnimation)>();
+        let mut sprites = world.query::<(&Sprite, &SpriteAnimator)>();
         sprites.iter().next().unwrap().0.region
     };
     assert_ne!(region(&mut window), region(&mut server));
@@ -149,7 +150,7 @@ fn a_difference_in_what_plays_is_found() {
                 aseprite: true,
                 ..differs
             },
-            "Sprite",
+            "SpriteAnimator",
         ),
         (Differs { clip: true, ..differs }, "Skeleton2D"),
         (

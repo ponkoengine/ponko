@@ -392,6 +392,10 @@ with `PONKO_LOBBY=127.0.0.1:7700`.
 different (`Jo`, `Jo 2`). Every machine hears of everyone who comes and goes in
 the events `PlayerJoined` and `PlayerLeft`: a line in the chat.
 
+`ctx.net.kick(player, "You were away for ten minutes.")` on the server takes
+someone out; `ctx.net.status()` on their machine says why. If they come back,
+their `id` is the same.
+
 The server gets one more event, `SpawnPlayer`, for each player who needs a
 character:
 
@@ -739,6 +743,13 @@ field is which and drops the event. Send the `Option` as it is instead. A client
 newest server tick it had seen when it sent the event: what it was looking
 at, for judging what it aimed at.
 
+**Every event arrives**, in the order it was sent, or the connection ends. An
+event may take up to 8 MiB once it is packed (`MAX_EVENT_BYTES`), enough for a
+whole map or everybody's inventory when a player joins; sending a larger one
+panics and says so. When a game sends more than the connection carries, the
+rest waits its turn on the sender. A player for whom more than 64 MiB wait is
+disconnected: they would never catch up.
+
 ### Raw events: bytes you encode
 
 An event type can also be declared by name, with plain bytes for events:
@@ -777,8 +788,8 @@ let game = Game::new("Ping", 800, 600)
 ```
 
 Raw events share the typed events' lane: reliable, ordered (one order
-with typed events), delivered at the start of a tick. One carries at most
-`MAX_RAW_EVENT_BYTES` (1 MiB less a 16-byte header). Both sides declare
+with typed events), delivered at the start of a tick, at most
+`MAX_EVENT_BYTES` each; a larger one is an error. Both sides declare
 it, in the same place among the events; a raw `"Chat"` never matches a
 typed `Chat`, and the server refuses a client whose declarations differ
 that way.
@@ -810,6 +821,13 @@ a later tick, and each waiting entity gains its priority every tick (scaled
 by its interest ring), so the most important go first and nothing waits
 forever. A client's own entities are always sent.
 
+A player on a slow line gets less than the budget by itself. When more is sent
+than the line carries, the rest queues on the way, and everything arrives later
+and later. The server notices from the acknowledgements, sends what the line
+takes, and tries a little more from time to time: such a player sees far things
+move less often, but sees them where they are now. `peer_stats(peer)`'s `rate`
+says what each client gets.
+
 **Each change goes once.** Packets of state are unreliable, so the server
 keeps what each client acknowledged as that client's baseline, and sends
 changes against it. A change goes out once; while the acknowledgement is
@@ -832,6 +850,9 @@ despawned there and spawned again, in full, when it comes back. Where an
 entity is comes from its `d2::Transform` or `d3::Transform`, or from your
 `position(|world, entity| ...)` function. Where a client is comes from the
 entities it owns, or `set_viewer(peer, Some(at))` for a spectator camera.
+A player whose character died owns nothing for a moment: they go on seeing
+what is around the place they were last, until they own something again.
+Before the first character is there, a client sees only what goes to everyone.
 Entities without a position, and `global()` ones, go to everyone. The
 engine's `Interest` (with hysteresis, so things at the edge don't flicker
 in and out) does the deciding.

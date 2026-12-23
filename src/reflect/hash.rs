@@ -147,22 +147,17 @@ pub(super) fn of_sprites() -> HashFn {
                 Entity,
                 &crate::d2::Sprite,
                 Option<&crate::sheet::Animation>,
-                Option<&crate::aseprite::AsepriteAnimation>,
+                Option<&crate::sheet::SpriteAnimator>,
             )>()
             .include_disabled()
-            .for_each(|(e, s, sheet, aseprite)| {
+            .for_each(|(e, s, strip, animator)| {
                 let mut h = entity_words(seed, e);
-                let region = match (sheet, aseprite) {
-                    (None, None) => {
-                        h.word(u64::from(s.texture.id));
-                        s.region
-                    }
-                    (_, Some(a)) => {
-                        h.value(&a.plays());
-                        None
-                    }
-                    // Hashed as the component it is.
-                    (Some(_), None) => None,
+                // What animates it is hashed as the component it is.
+                let region = if strip.is_none() && animator.is_none() {
+                    h.word(u64::from(s.texture.id));
+                    s.region
+                } else {
+                    None
                 };
                 h.value(&s.color);
                 h.word(u64::from(s.z.to_bits()));
@@ -297,7 +292,7 @@ impl FieldLayout {
 /// How far something is that frames play is left out: the `time` of an
 /// [`Animation`](crate::sheet::Animation) and the image and region it gives
 /// its sprite, the same for an
-/// [`AsepriteAnimation`](crate::aseprite::AsepriteAnimation), and the time and
+/// [`SpriteAnimator`](crate::sheet::SpriteAnimator), and the time and
 /// the graph's state of a 2D [`Skeleton`](crate::skeleton2d::Skeleton) that
 /// isn't `manual`. No two machines draw at the same times, and a server
 /// doesn't draw at all. What they play is in.

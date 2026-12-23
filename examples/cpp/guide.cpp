@@ -32,6 +32,17 @@ static void my_game() {
 }
 // ANCHOR_END: first_game_full
 
+static void swim(ponko::ctx&) {}
+
+// ANCHOR: project
+static void game_from_its_project() {
+    ponko::game::from_project()        // assets/project.json
+        .vsync(false)                  // code has the last word
+        .sim_system(swim)
+        .run();
+}
+// ANCHOR_END: project
+
 // ANCHOR: action_map
 static void action_map_snippet() {
     ponko::action_map bindings;
@@ -687,10 +698,16 @@ static void paint(ponko::ctx& ctx, ponko::entity map) {
 }
 // ANCHOR_END: paint
 
+// ANCHOR: sprite_clips
+[[maybe_unused]] static void pose(ponko::ctx& ctx, ponko::entity hero, bool grounded, bool moving) {
+    ponko::play_sprite(ctx, hero, "hero.png", !grounded ? "jump" : moving ? "run" : "idle");
+}
+// ANCHOR_END: sprite_clips
+
 // ANCHOR: aseprite_import
 [[maybe_unused]] static ponko::entity spawn_hero(ponko::ctx& ctx) {
     auto hero = ctx.world().spawn(ponko::transform_at({120, 80}));
-    ponko::play_aseprite(ctx, hero, "sprites/hero.json", "Idle");
+    ponko::play_sprite(ctx, hero, "sprites/hero.json", "Idle");
     return hero;
 }
 // ANCHOR_END: aseprite_import
@@ -3838,7 +3855,7 @@ static void campfire(ponko::ctx& ctx) {
     // ANCHOR: ambient_particles
     auto dust = ponko::particle_settings()
                     .rate(30)
-                    .box({8, 3, 8})                                    // start anywhere in a room
+                    .box({16, 6, 16})                                  // start anywhere in a room
                     .direction(ponko::particle_direction::random)      // and drift any way
                     .speed(0.05f, 0.2f)
                     .lifetime(4, 8)
@@ -3890,12 +3907,12 @@ static void lights2d(ponko::ctx& ctx) {
     // A warm torch whose light the walls and the crate block.
     auto torch = ponko::point_light2d_default();
     torch.color = ponko::rgb(1, 0.6f, 0.3f);
-    torch.radius = 250;
+    torch.range = 250;
     torch.shadows = true;
     ctx.world().spawn(ponko::transform_at({160, 120}), torch);
     // A lantern: a cone along its rotation (here, to the right).
     auto lantern = ponko::spot_light2d_default();
-    lantern.angle = 0.4f;
+    lantern.outer_angle = 0.4f;
     ctx.world().spawn(ponko::transform_at({60, 60}), lantern);
     // The walls (tile 1) of the map cast shadows; so does a crate.
     ctx.set_tilemap_occluder(room, {WALL});
@@ -4003,7 +4020,7 @@ static void navigation_guide() {
             // ANCHOR_END: nav_avoidance
             ctx.set_nav_destination(agent, destination);
             // A world-space box; move it or remove it to reopen polygons.
-            ctx.set_nav_obstacle(ctx.world().spawn(), {0, 1, 8}, {1, 1, 1});
+            ctx.set_nav_obstacle(ctx.world().spawn(), {0, 1, 8}, {2, 2, 2});
             // ANCHOR_END: nav_agent_spawn
             // ANCHOR: nav_status
             if (auto guard = ctx.nav_state(agent)) {
@@ -4012,7 +4029,7 @@ static void navigation_guide() {
             }
             // ANCHOR_END: nav_status
             // ANCHOR: nav_carve
-            ctx.set_nav_carve_obstacle(ctx.world().spawn(), {6, 1, 6}, {1, 1, 1});
+            ctx.set_nav_carve_obstacle(ctx.world().spawn(), {6, 1, 6}, {2, 2, 2});
             // Simulation gathers components and rebuilds one cached layer per tick.
             // After a tick, optional extra work reports steps and pending updates:
             auto carving = ctx.navmesh_update_carving(0);
@@ -6211,6 +6228,7 @@ int main() {
     (void)&multiplayer;
     (void)&score_point;
     (void)&my_game;
+    (void)&game_from_its_project;
     (void)&controls;
     ponko::game("gpu buffers", 1, 1).run_headless(0, gpu_particles);
     ponko::game("handles", 1, 1).run_headless(0, stream_out);

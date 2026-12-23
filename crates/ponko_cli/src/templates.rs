@@ -72,6 +72,10 @@ macro_rules! template {
             ("CLAUDE.md", include_str!(concat!("../templates/", $dir, "/CLAUDE.md"))),
             ("README.md", include_str!(concat!("../templates/", $dir, "/README.md"))),
             (
+                "assets/project.json",
+                include_str!(concat!("../templates/", $dir, "/assets/project.json")),
+            ),
+            (
                 "assets/settings.json",
                 include_str!(concat!("../templates/", $dir, "/assets/settings.json")),
             ),
@@ -104,6 +108,10 @@ const SERVER: &[(&str, &str)] = template!(
 const PLUGIN: &[(&str, &str)] = &[
     ("Cargo.toml", include_str!("../templates/plugin/Cargo.toml.liquid")),
     (".gitignore", include_str!("../templates/plugin/.gitignore")),
+    (
+        ".cargo/config.toml",
+        include_str!("../templates/plugin/.cargo/config.toml"),
+    ),
     ("AGENTS.md", include_str!("../templates/plugin/AGENTS.md")),
     ("CLAUDE.md", include_str!("../templates/plugin/CLAUDE.md")),
     ("README.md", include_str!("../templates/plugin/README.md")),
@@ -301,7 +309,8 @@ mod tests {
     /// measured: optimized dependencies with line tables only, syn left
     /// unoptimized, and the linker notes in `.cargo/config.toml`, which set
     /// nothing until a line is uncommented (so a project builds the same on
-    /// every system out of the box).
+    /// every system out of the box). The one line that counts shares the
+    /// built engine between projects.
     #[test]
     fn game_templates_have_the_measured_fast_build_settings() {
         for kind in [Kind::TwoD, Kind::ThreeD, Kind::Headless, Kind::Server] {
@@ -327,13 +336,16 @@ mod tests {
                 .find(|(n, _)| *n == ".cargo/config.toml")
                 .unwrap_or_else(|| panic!("templates/{} has no .cargo/config.toml", kind.folder()))
                 .1;
-            for line in config.lines() {
-                assert!(
-                    line.is_empty() || line.starts_with('#'),
-                    "templates/{}/.cargo/config.toml sets `{line}` for every system",
-                    kind.folder()
-                );
-            }
+            let set: Vec<&str> = config
+                .lines()
+                .filter(|l| !l.is_empty() && !l.starts_with('#'))
+                .collect();
+            assert_eq!(
+                set,
+                ["[build]", "build-dir = \"{cargo-cache-home}/ponko-build\""],
+                "templates/{}/.cargo/config.toml",
+                kind.folder()
+            );
         }
     }
 

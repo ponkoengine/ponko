@@ -135,7 +135,7 @@ pub fn update_particles(ctx: &mut Ctx) {
 ///
 /// let mut game = Game::new("Follow", 640, 360).headless_frames(true);
 /// game.run_headless_with(2, |ctx| {
-///     ctx.world.insert_resource(FollowCamera::default().with_smooth_time(0.0));
+///     ctx.world.insert_resource(FollowCamera::default().with_smoothing(0.0));
 ///     ctx.world.spawn((d2::Transform::at(vec2(900.0, 40.0)), CameraTarget));
 /// });
 /// ```
@@ -169,17 +169,29 @@ pub fn rebuild_spatial_grid(ctx: &mut Ctx) {
     crate::spatial::rebuild_spatial_grid(ctx);
 }
 
-/// Built-in system: advances every [`Animation`](crate::sheet::Animation) and shows its frame on the
+/// Built-in system: advances every [`Animation`](crate::sheet::Animation) and
+/// [`SpriteAnimator`](crate::sheet::SpriteAnimator) and shows its frame on the
 /// entity's [`Sprite`](crate::d2::Sprite). [`Game`](crate::game::Game) runs it every frame, before
 /// [`draw_sprites`].
+pub fn animate_sprites(ctx: &mut Ctx) {
+    crate::sheet::animate_sprites(ctx);
+}
+
+/// Plays the sprites' animations for `dt` seconds, for a game that has them
+/// follow its own clock instead of [`animate_sprites`]:
 ///
 /// ```no_run
 /// # use ponko::prelude::*;
-/// // Animations driven by your own clock instead:
-/// Game::new("t", 800, 600).remove(Systems::ANIMATE_SPRITES).run();
+/// Game::new("t", 800, 600)
+///     .remove(Systems::ANIMATE_SPRITES)
+///     .add(Phase::Animate, |ctx: &mut Ctx| {
+///         let dt = ctx.time.dt() * 0.5;
+///         ponko::systems::advance_sprites(ctx, dt);
+///     })
+///     .run();
 /// ```
-pub fn animate_sprites(ctx: &mut Ctx) {
-    crate::sheet::animate_sprites(ctx);
+pub fn advance_sprites(ctx: &mut Ctx, dt: f32) {
+    crate::sheet::advance_sprites(ctx, dt);
 }
 
 /// Built-in system: draws the visible tiles of every [`TileMap`](crate::tilemap::TileMap).

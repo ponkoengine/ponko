@@ -31,6 +31,7 @@ include = [
     "!/assets/coin_dash/**",
     "!/assets/ember_hop/**",
     "!/assets/shard_grove/**",
+    "/assets/*/project.json",
     "/README.md",
     "/CHANGELOG.md",
     "/STABILITY.md",
@@ -45,93 +46,6 @@ include = [
 features = ["physics", "physics3d", "physics-determinism", "steam", "3d", "navmesh", "accessibility", "control-env", "profiling", "video", "lobby", "webrtc", "mods-wasm", "mesh-simplify", "embed"]
 targets = ["x86_64-unknown-linux-gnu"]
 rustdoc-args = ["--cfg", "docsrs"]
-
-
-# What `ponko package --example coin_dash` puts in the reference game's
-# package (book/src/packaging.md). The engine itself is a library: only its
-# example games have packages.
-[package.metadata.ponko.examples.coin_dash]
-name = "Coin Dash"
-id = "dev.ponko.coin-dash"
-assets = ["assets/coin_dash"]
-files = [
-    "LICENSE-MIT",
-    "LICENSE-APACHE",
-    "NOTICE",
-    "examples/coin_dash/CONTENT-NOTICES.txt",
-    { from = "assets/CC0-1.0.txt", to = "CC0-1.0.txt" },
-    { from = "examples/coin_dash/PACKAGE-README.txt", to = "README.txt" },
-]
-
-# The 3D reference game, a third-person game (book/src/shard-grove.md):
-# `ponko package --example shard_grove --features navmesh,physics3d`.
-[package.metadata.ponko.examples.shard_grove]
-name = "Shard Grove"
-id = "dev.ponko.shard-grove"
-assets = ["assets/shard_grove"]
-files = [
-    "LICENSE-MIT",
-    "LICENSE-APACHE",
-    "NOTICE",
-    "examples/shard_grove/CONTENT-NOTICES.txt",
-    { from = "assets/CC0-1.0.txt", to = "CC0-1.0.txt" },
-    { from = "examples/shard_grove/PACKAGE-README.txt", to = "README.txt" },
-]
-
-# The tutorials' games (book/src/tutorial-2d.md, tutorial-3d.md), packaged
-# with `ponko package --example tutorial_2d --features physics` (or
-# `tutorial_3d --features physics3d`), or for the web with `--web`.
-[package.metadata.ponko.examples.tutorial_2d]
-name = "Crab Cove"
-id = "dev.ponko.crab-cove"
-assets = ["assets/tutorial_2d"]
-files = ["LICENSE-MIT", "LICENSE-APACHE", "NOTICE"]
-
-[package.metadata.ponko.examples.tutorial_3d]
-name = "Lantern Yard"
-id = "dev.ponko.lantern-yard"
-assets = ["assets/tutorial_3d"]
-files = ["LICENSE-MIT", "LICENSE-APACHE", "NOTICE"]
-
-# The phone check (book/src/ios.md): what the engine reads from a phone,
-# on screen. `ponko package --example phone --target ios-sim`.
-[package.metadata.ponko.examples.phone]
-name = "Phone Check"
-id = "dev.ponko.phone-check"
-assets = []
-files = ["LICENSE-MIT", "LICENSE-APACHE", "NOTICE"]
-
-# The second reference game, a platformer (book/src/ember-hop.md):
-# `ponko package --example ember_hop --features physics`.
-[package.metadata.ponko.examples.ember_hop]
-name = "Ember Hop"
-id = "dev.ponko.ember-hop"
-assets = ["assets/ember_hop"]
-files = [
-    "LICENSE-MIT",
-    "LICENSE-APACHE",
-    "NOTICE",
-    "examples/ember_hop/CONTENT-NOTICES.txt",
-    { from = "assets/CC0-1.0.txt", to = "CC0-1.0.txt" },
-    { from = "examples/ember_hop/PACKAGE-README.txt", to = "README.txt" },
-]
-
-# The simulation showcase, a 100,000-unit battle that replays bit for bit
-# (book/src/legions.md): `ponko package --example legions`. It draws its
-# sprites in code, so it ships no assets; the package carries a replay to
-# check against.
-[package.metadata.ponko.examples.legions]
-name = "Legions"
-id = "dev.ponko.legions"
-assets = []
-files = [
-    "LICENSE-MIT",
-    "LICENSE-APACHE",
-    "NOTICE",
-    "examples/legions/CONTENT-NOTICES.txt",
-    { from = "examples/legions/PACKAGE-README.txt", to = "README.txt" },
-    { from = "examples/legions/replays/skirmish.json", to = "skirmish.json" },
-]
 
 [dependencies]
 ponko_aseprite = { path = "crates/ponko_aseprite", version = "0.2.0", optional = true }
@@ -429,6 +343,8 @@ wgpu = { version = "30.0.1", optional = true, features = ["webgl"] }
 wasm-bindgen = "0.2.130"
 wasm-bindgen-futures = "0.4.80"
 js-sys = "0.3.107"
+# The browser's secure random source: who a player is on the network.
+getrandom = { version = "0.4", features = ["wasm_js"] }
 web-sys = { version = "0.3.107", features = ["Navigator", "Clipboard", "Window", "Document", "VisibilityState", "Element", "HtmlCanvasElement", "OffscreenCanvas", "Location", "Request", "RequestInit", "Headers", "Response", "ReadableStream", "ReadableStreamDefaultReader", "console", "Event", "HtmlElement", "HtmlTextAreaElement", "CssStyleDeclaration", "CompositionEvent", "InputEvent", "KeyboardEvent", "EventTarget", "Node", "DomRect", "IdbFactory", "IdbDatabase", "IdbObjectStore", "IdbOpenDbRequest", "IdbRequest", "IdbTransaction", "IdbTransactionMode", "WebSocket", "BinaryType", "MessageEvent", "CloseEvent", "Worker", "WorkerOptions", "WorkerType", "ErrorEvent", "Url", "CustomEvent", "CustomEventInit", "Storage", "Blob", "BlobPropertyBag", "HtmlAnchorElement"] }
 
 # Web builds with threads and `--cfg ponko_web_thread_heaps`: one heap per

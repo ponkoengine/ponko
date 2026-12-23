@@ -23,6 +23,7 @@ mod batch;
 #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
 mod embed;
 mod plugin;
+mod project;
 #[cfg(feature = "window")]
 pub(crate) mod refresh_range;
 mod server;
@@ -523,6 +524,8 @@ pub struct Game {
     gamepad_backend: Option<Box<dyn crate::input::GamepadBackend>>,
     /// From `crash_reports`.
     crash: crate::crash::CrashReports,
+    /// From `from_project`, with what the builder held then.
+    project: Option<Box<project::Made>>,
 }
 
 #[cfg(all(feature = "bench-internals", not(target_arch = "wasm32")))]
@@ -536,14 +539,18 @@ type LastSetup<'s> = Box<dyn FnOnce(&mut Ctx) -> Option<SystemFn> + 's>;
 /// See [`Game::first_window`].
 type FirstWindowFn = dyn Fn(&[crate::window::Monitor], crate::window::WindowSettings) -> crate::window::WindowSettings;
 
-/// Runs the stored setup callbacks in order; the frame closures they returned.
+/// Runs the stored setup callbacks in order, and what the project file asks
+/// for around them; the frame closures they returned.
 fn run_setups(setups: Vec<SetupFn>, ctx: &mut Ctx) -> Result<Vec<SystemFn>, crate::error::Error> {
     let mut frame_fns = Vec::new();
+    project::before_setups(ctx);
+    let there = ctx.world.len();
     for setup in setups {
         frame_fns.extend(setup(ctx)?);
         ctx.apply_commands();
         ctx.follow_msaa();
     }
+    project::after_setups(ctx, there)?;
     Ok(frame_fns)
 }
 
@@ -877,7 +884,12 @@ fn forget_seen_removals<'a>(ctx: &mut Ctx, systems: impl Iterator<Item = &'a Sys
     let renderer = ctx.gfx.frame3d.changes_seen(&ctx.world);
     #[cfg(not(feature = "3d"))]
     let renderer: Option<ponko_ecs::Tick> = None;
-    if let Some(oldest) = systems.into_iter().chain(replication).min() {
+    // And the 3D physics step, whose own run ends after it has read them.
+    #[cfg(feature = "physics3d")]
+    let physics = ctx.physics3d.changes_seen();
+    #[cfg(not(feature = "physics3d"))]
+    let physics: Option<ponko_ecs::Tick> = None;
+    if let Some(oldest) = systems.into_iter().chain(replication).chain(physics).min() {
         ctx.world
             .forget_removed(renderer.map_or(oldest, |seen| seen.min(oldest)));
     }
@@ -1171,6 +1183,7 @@ impl Game {
             console_key: crate::console::DEFAULT_KEY,
             gamepad_backend: None,
             crash: crate::crash::CrashReports::default(),
+            project: None,
         };
         game.insert_system(Phase::SimLast, System::last(crate::systems::expire_lifetimes));
         #[cfg(feature = "3d")]
@@ -3067,6 +3080,7 @@ impl Game {
         self.start_networking(&mut ctx);
         ctx.storage = crate::storage::Storage::for_game(self.app_id.as_deref(), self.data_dir.clone());
         ctx.crash = crate::crash::start(&self.crash, headless, &ctx.storage, &self.title, self.vsync);
+        self.start_project(&mut ctx);
         self.ext.install(&mut ctx);
         ctx.console = std::mem::take(&mut self.console_registry);
         ctx.console_overlay.key = self.console_key;
@@ -3449,7 +3463,8 @@ impl Game {
     fn run_systems_within(&mut self, ctx: &mut Ctx, fixed_steps: u32, max_sim_time: Duration) {
         self.ensure_schedule();
         let now = ctx.time.elapsed();
-        ctx.net.begin_frame(now, &mut ctx.world, &mut ctx.events);
+        ctx.net
+            .begin_frame(now, &mut ctx.world, &mut ctx.events, &mut ctx.storage);
         ctx.enter_level();
         ctx.dress_replicas();
         ctx.frame_begin_services();
@@ -4115,7 +4130,8 @@ impl Game {
             // Messages are polled every pass: while paused, and while
             // lockstep waits for inputs.
             let now = ctx.time.elapsed();
-            ctx.net.begin_frame(now, &mut ctx.world, &mut ctx.events);
+            ctx.net
+                .begin_frame(now, &mut ctx.world, &mut ctx.events, &mut ctx.storage);
             ctx.enter_level();
             ctx.dress_replicas();
             if let Some(control) = &control {

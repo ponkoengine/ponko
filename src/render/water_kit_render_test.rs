@@ -952,3 +952,72 @@ fn spectrum_waves_cost() {
         eprintln!();
     }
 }
+
+/// Where the red of a glowing post on the far shore is, above the waterline
+/// and in the lake, seen by a camera turned by `turn` after it looks there:
+/// how red the picture is at each of two points of the post and at their
+/// mirror images, and beside those.
+fn mirrored_post(turn: Quat, name: &str) -> Option<[[u8; 3]; 2]> {
+    let mut ctx = offscreen((256, 192), None, false)?;
+    let mut red = MaterialDesc::color(Color::BLACK);
+    red.emissive = Color::rgb(20.0, 0.0, 0.0);
+    let red = ctx.gfx.create_material(red);
+    let post = ctx.gfx.create_mesh(&crate::render::MeshData::cube(1.0), red);
+    let foot = vec3(1.0, 0.0, -12.0);
+    let mut place = Transform3D::at(foot + Vec3::Y * 3.0);
+    place.scale = vec3(0.8, 6.0, 0.8);
+    ctx.world.spawn((place, Model::new(post)));
+    let calm = WaterDesc {
+        ripples: false,
+        underwater: false,
+        waves: Waves::lake(vec2(1.0, 0.0), 0.0),
+        ..WaterDesc::lake(vec2(0.0, 0.0), vec2(60.0, 60.0), 0.0).with_reflection(WaterReflection::Planar)
+    };
+    Water::spawn(&mut ctx, calm);
+    ctx.scene3d.camera.position = vec3(0.0, 3.0, 4.0);
+    ctx.scene3d.camera.look_at(vec3(0.0, 0.0, -12.0));
+    ctx.scene3d.camera.rotation *= turn;
+    let camera = ctx.scene3d.camera;
+    frame(&mut ctx);
+    let picture = image(&mut ctx, name);
+    // Red less blue: the sky and the water are blue.
+    let red = |p: Vec3| {
+        let ndc = camera.view_proj().project_point3(p);
+        let x = ((ndc.x * 0.5 + 0.5) * 256.0) as u32;
+        let y = ((0.5 - ndc.y * 0.5) * 192.0) as u32;
+        let p = picture.pixel(x, y);
+        p[0].saturating_sub(p[2])
+    };
+    Some([0.7, 2.0].map(|h| {
+        let up = Vec3::Y * h;
+        [red(foot + up), red(foot - up), red(foot - up + Vec3::X * 2.0)]
+    }))
+}
+
+/// Planar water shows a post on its shore right under it, however the
+/// camera is rolled or shaken.
+#[test]
+fn planar_reflections_stay_joined_to_the_shore_as_the_camera_rolls() {
+    let mut shake = crate::camera::CameraShake::default();
+    shake.max_angles = vec3(0.1, 0.1, 0.4);
+    shake.add_trauma(1.0);
+    shake.update(0.21);
+    let a = shake.angles();
+    let shaken = Quat::from_euler(glam::EulerRot::YXZ, a.x, a.y, a.z);
+    for (name, turn) in [
+        ("mirror-level", Quat::IDENTITY),
+        ("mirror-rolled", Quat::from_rotation_z(0.4)),
+        ("mirror-on-its-side", Quat::from_rotation_z(-1.5)),
+        ("mirror-upside-down", Quat::from_rotation_z(3.0)),
+        ("mirror-shaken", shaken),
+    ] {
+        let Some(points) = mirrored_post(turn, name) else {
+            return;
+        };
+        for [post, mirrored, beside] in points {
+            assert!(post > 150, "{name}: the post: {points:?}");
+            assert!(mirrored > 60, "{name}: its mirror image: {points:?}");
+            assert!(beside < 20, "{name}: the water beside it: {points:?}");
+        }
+    }
+}

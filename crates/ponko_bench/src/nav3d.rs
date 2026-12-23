@@ -92,7 +92,7 @@ pub fn moving_obstacle(b: &mut Bench) {
                 let nav = NavMesh3D::bake(sources, NavBakeSettings::default()).expect("bake");
                 ctx.world.insert_resource(nav);
                 ctx.world
-                    .spawn((NavObstacle::new(vec3(48.0, 0.5, 40.0), vec3(0.5, 0.5, 0.5)),));
+                    .spawn((NavObstacle::cuboid(vec3(48.0, 0.5, 40.0), vec3(1.0, 1.0, 1.0)),));
                 for i in 0..AGENTS {
                     let (x, z) = ((i % 10) as f32, (i / 10) as f32);
                     let at = vec3(-46.0 + x * 0.9, 0.0, z * 3.0 - 45.0);
@@ -149,7 +149,7 @@ pub fn carve(b: &mut Bench) {
             || {
                 let settings = NavBakeSettings::default().with_carving(true);
                 let nav = NavMesh3D::bake(&[ground(bumps)], settings).expect("bake");
-                let mut obstacle = NavObstacle::new(vec3(-2.0, 1.0, -2.0), vec3(0.6, 1.0, 0.3));
+                let mut obstacle = NavObstacle::cuboid(vec3(-2.0, 1.0, -2.0), vec3(1.2, 2.0, 0.6));
                 obstacle.yaw = 0.5;
                 obstacle.carve = true;
                 (nav, obstacle, false)

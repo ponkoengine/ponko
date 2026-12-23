@@ -4,8 +4,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::players::Session;
-use super::{HostOptions, LinkQuality, Lockstep, LockstepState, NetMessages, NetPlayer, Replication};
-use crate::error::Error;
+use super::{HostOptions, LinkQuality, Lockstep, LockstepState, NetMessages, NetPlayer, PeerId, Replication};
+use crate::error::{Error, ErrorKind};
 use crate::events::Events;
 use ponko_ecs::World;
 
@@ -250,6 +250,33 @@ impl Networking {
         }
         self.replication.end_session();
         self.session.leave();
+    }
+
+    /// Server: takes a player out of the game, and shows them `why`, a line
+    /// for the player ([`status`](Self::status) on their machine). They can
+    /// come back; [`NetPlayer::id`] is the same if they do, so a game that
+    /// remembers whom it kicked can do it again on
+    /// [`PlayerJoined`](super::PlayerJoined).
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// fn kick_idle(ctx: &mut Ctx, idle: ponko::net::PeerId) {
+    ///     let _ = ctx.net.kick(idle, "You were away for ten minutes.");
+    /// }
+    /// # let _ = kick_idle;
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Not on the server, `player` isn't in the game any more, or it is the
+    /// player at this machine (who can [`leave`](Self::leave)).
+    pub fn kick(&mut self, player: PeerId, why: &str) -> Result<(), Error> {
+        let refuse = |why: &str| Err(Error::new(ErrorKind::Invalid, why));
+        match &mut self.messages {
+            _ if player == PeerId::HOST => refuse("the host can't be kicked: ctx.net.leave() ends the game"),
+            Some(messages) if messages.is_host() => messages.disconnect_because(player, why),
+            _ => refuse("only the server kicks a player: check ctx.net.is_server()"),
+        }
     }
 
     /// Plays alone: the rules of the server run here, and nobody can join.
@@ -579,7 +606,13 @@ impl Networking {
     /// Once per frame, before any system: polls the message endpoint
     /// (`game_time`: the game's clock, seconds, for
     /// [`NetMessages::game_clock`]) and keeps the list of players.
-    pub(crate) fn begin_frame(&mut self, game_time: f64, world: &mut World, events: &mut Events) {
+    pub(crate) fn begin_frame(
+        &mut self,
+        game_time: f64,
+        world: &mut World,
+        events: &mut Events,
+        storage: &mut crate::storage::Storage,
+    ) {
         #[cfg(feature = "lobby")]
         if let Some(messages) = self.session.enter_room() {
             self.messages = Some(messages);
@@ -593,16 +626,8 @@ impl Networking {
             self.corrections = (corrected, game_time, rate);
         }
         self.message_error = self.messages.as_mut().and_then(|m| m.poll_frame(game_time).err());
-        let replication = &self.replication;
-        let active = replication.is_active();
-        self.session.update(
-            self.messages.as_mut(),
-            active,
-            |peer| !active || replication.is_ready(peer),
-            |peer| replication.place_of(peer),
-            game_time,
-            events,
-        );
+        self.session
+            .update(self.messages.as_mut(), &self.replication, game_time, events, storage);
         if self.messages.as_ref().is_none_or(NetMessages::is_host) {
             self.session.place_players(&mut self.replication, world, events);
         }
