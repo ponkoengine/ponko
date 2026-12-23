@@ -17,6 +17,7 @@ use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
 use super::gltf_ext::{self, ModelCamera, ModelLight, UvMapping};
 use super::gltf_levels;
 use super::{Blend, MeshData, MorphTarget, SkeletonJoint, Transform3D};
+use crate::assets::beside;
 use crate::color::Color;
 
 /// A loaded file, before it goes to the GPU.
@@ -2041,7 +2042,7 @@ impl Images<'_> {
     fn source(&self, index: usize) -> Option<String> {
         match self.document.images().nth(index)?.source() {
             gltf::image::Source::Uri { uri, .. } if !uri.starts_with("data:") => {
-                Some(format!("{}{}", self.folder, percent_decode(uri)))
+                Some(beside(self.folder, &percent_decode(uri)))
             }
             _ => None,
         }
@@ -2112,7 +2113,7 @@ impl Images<'_> {
             return Ok(Err(None));
         };
         let name = |i: Option<usize>| match i {
-            Some(i) => self.source(i).map(|s| normalize(&s)),
+            Some(i) => self.source(i),
             None => Some(String::new()),
         };
         let (Some(file), Some(m), Some(o)) = (self.source(holder), name(metal_rough), name(occlusion)) else {
@@ -2124,12 +2125,11 @@ impl Images<'_> {
         let Some(note) = crate::compressed::orm_note(&bytes) else {
             return Ok(Err(Some((file, bytes))));
         };
-        let folder = folder_of(&file);
         let resolve = |part: &str| {
             if part.is_empty() {
                 String::new()
             } else {
-                normalize(&format!("{folder}{part}"))
+                beside(&file, part)
             }
         };
         match note.split_once('|') {
@@ -2230,8 +2230,7 @@ pub(super) fn fetch(
     if let Some(data) = inline_data(uri) {
         return base64(data?);
     }
-    let file = percent_decode(uri);
-    read(&format!("{folder}{file}"))
+    read(&beside(folder, &percent_decode(uri)))
 }
 
 /// The folder part of asset name `name`, with its trailing separator: what
@@ -2239,22 +2238,6 @@ pub(super) fn fetch(
 /// absolute Windows path.
 pub(super) fn folder_of(name: &str) -> &str {
     name.rfind(['/', '\\']).map_or("", |i| &name[..=i])
-}
-
-/// `a/./b/../c` to `a/c`: asset names compared as the same file.
-#[cfg(feature = "compressed-textures")]
-fn normalize(name: &str) -> String {
-    let mut parts: Vec<&str> = Vec::new();
-    for part in name.split(['/', '\\']) {
-        match part {
-            "" | "." => {}
-            ".." if parts.last().is_some_and(|p| *p != "..") => {
-                parts.pop();
-            }
-            p => parts.push(p),
-        }
-    }
-    parts.join("/")
 }
 
 /// `%20` and friends in file names.
