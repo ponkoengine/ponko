@@ -17,14 +17,13 @@
 mod cook;
 mod editor;
 mod image_diff;
-mod new;
 mod pack;
 mod package;
 mod schema;
-mod templates;
 #[cfg(feature = "textures")]
 mod textures;
 
+use ponko_cli::new;
 use std::process::ExitCode;
 
 const USAGE: &str = "\

@@ -1,0 +1,184 @@
+# The Ponko editor
+
+A desktop program that makes games with the [Ponko](https://ponko.dev/)
+engine: projects from templates, levels drawn by the engine in 2D and 3D,
+an inspector for the game's own components, and Play in a process of its
+own.
+
+```sh
+ponko editor                      # the start screen
+ponko editor my-game              # a project
+cargo run -p ponko_editor -- my-game --open levels/main.json
+```
+
+It is a workspace member that nothing depends on, so building the engine
+never builds it. It uses the engine's public API only: what is missing there
+is added to the engine, for every program that embeds a game.
+
+The rest of this page is for people who work on it.
+
+## The whole on one page
+
+```text
+              ┌────────────────────────── Editor (editor.rs) ───────────────────────────┐
+ files ─────▶ │ Project      Level ── Document   the saved data: the truth              │
+ (project.rs) │ (assets,       ├───── Selection                                          │
+              │  watcher)      ├───── Stage      a world built from it, only for drawing│
+              │ Catalog      Runner ── the game, another process                        │
+              └──▲────────────────────────────▲─────────────────────────────▲───────────┘
+          commands/   panels/   tools/   fields/   editors/      each file registers itself
+```
+
+| File | What it is |
+|---|---|
+| `main.rs` | Arguments, the window |
+| `app.rs` | One frame: top bar, dock, status bar, questions, messages |
+| `editor.rs` | `Editor`, the state everything gets as `&mut Editor`, and `Request` |
+| `document.rs` | `Document`: a level as saved, `edit`, undo and redo |
+| `level.rs` | `Level`: a document with its file, selection, camera and stage |
+| `stage.rs` | `Stage`: draws a document with the engine, and knows shapes for picking |
+| `entities.rs` | Adding, deleting, copying, grouping; the presets of the Add menu |
+| `schema.rs` | `Catalog`: which components there are, their JSON Schemas and defaults |
+| `project.rs` | The open project, its assets, new projects from templates |
+| `runner.rs` | Builds and runs the game, and talks to it |
+| `dock.rs`, `settings.rs`, `recovery.rs` | Tabs and layout; what is remembered; unsaved work after a crash |
+| `theme.rs`, `icons.rs`, `widgets.rs` | Colours, sizes and fonts; icons; buttons, rows, empty states |
+| `shot.rs` | Pictures of the editor without a window |
+
+## The document is the truth
+
+A `Document` holds what the level's file holds: JSON components per entity,
+and whatever else the file has, untouched. A component the editor has never
+heard of is kept as it is.
+
+What you see is a `Stage`: an engine embedded with `Game::embed`, whose
+world is made from the document and thrown away freely. `Document` keeps a
+list of touched entities, and `Stage::sync` updates only those before a
+frame is drawn. Nothing ever flows from the stage to the document. So a level that
+names a missing image still opens and saves (`Stage::problems` says what is
+wrong), and no system of the game runs while you edit.
+
+Ids in the file, the document and the selection are the same number, `Id`.
+Where an entity is in the world, with its parents, is in `transform.rs`:
+`world_2d`, `world_3d`, and `place_2d`, `place_3d` to put it there.
+
+## Changes and undo
+
+Every change goes through one function, which makes one undo step of
+whatever happens inside:
+
+```rust,ignore
+let id = doc.edit("Add Lamp", |tx| tx.spawn(entity, None));
+doc.edit("Rename Lamp", |tx| tx.set(id, "EntityName", json!("Porch")));
+```
+
+A step stores the touched entities before and after; undo puts them back and
+selects them. For a drag use `edit_merged(label, key, ..)`: steps with the
+same key join into one until the mouse is released. The label is what
+"Undo Move Lamp" shows.
+
+There is no other way to change a document, so there is nothing a new panel
+can forget: the unsaved mark, recovery files and the drawing follow from it.
+
+## Adding things
+
+Every kind of thing registers itself from its own file with `inventory`.
+The only shared line you touch is the `mod` line in its folder (which git
+merges by itself, see `.gitattributes`).
+
+**A command**: anything with a name that a person can do. Menus, the
+palette, shortcuts and `widgets::command_button` find it by its id.
+
+```rust,ignore
+inventory::submit! {
+    Command::new("entity.drop", "Drop to Ground", icons::ARROW_DOWN, |editor| drop(editor))
+        .menu(Menu::Entity, 40)
+        .keys(Modifiers::NONE, Key::End)
+        .when(|editor| editor.level().is_some_and(|l| !l.selection.is_empty()))
+}
+```
+
+**A panel** (`panels/`): implement `Panel` and submit a `PanelDef` with a
+place in the first layout. Its state is the struct; it is made when the
+panel is first shown.
+
+**A view tool** (`tools/`): implement `Tool` and submit a `ToolDef` with an
+icon and a key. It gets a `View`: the pointer, the camera, the document and
+painters, for 2D and 3D alike. `pick.rs` says what is under a point. A tool
+that doesn't use a click passes it on to `Select`.
+
+**A field widget** (`fields/`): submit a `FieldDef`. `fits` looks at the
+component, the path, the schema and the value; the highest `priority` wins.
+So a widget for `Sprite.region` alone is a file with
+`fits: |field, _| field.is("Sprite", "region")`.
+
+**An asset editor** (`editors/`): implement `AssetEditor` and submit an
+`EditorDef` for an `AssetKind`. It opens in a tab beside the levels.
+
+**A preset** of the Add menu: a line in `presets!` in `entities.rs`.
+
+Two rules for code that draws:
+
+- What needs the dock or another command waits: `editor.request(..)` does it
+  after the frame.
+- Nothing that takes long runs on the window's thread. Give it a thread and
+  a channel, look at the channel in `Editor::update`, and call
+  `ctx.request_repaint()` from the thread. The window sleeps when nothing
+  changes: only ask for another frame while something moves.
+
+## The game's own components
+
+The editor never loads the game's code. It builds the project and runs it
+once with `PONKO_COMPONENTS=<file>`; the engine writes the JSON Schema and
+the default value of every reflected component there and quits.
+`Catalog::add` takes the file in, and the inspector and "Add component" then
+know them as they know `Sprite`. The list is kept with the project's
+settings, so they are there at once the next time, and it is read again
+after each build.
+
+A component gets there by deriving `Component`, `Serialize` and
+`Deserialize`. With a `Default` it can be added with one click.
+
+Until the project has been built once, its components are shown by their
+values alone (`schema::guess`).
+
+## The running game
+
+Play saves the levels, runs `cargo build` in the project (its messages come
+as JSON, its progress is in the status bar) and starts the program with:
+
+| Variable | What for |
+|---|---|
+| `PONKO_LEVEL` | The level in front, for the game to load first |
+| `PONKO_CONTROL=1` | Opens the engine's control endpoint |
+| `PONKO_INSTANCES_DIR` | Where the endpoint writes its address and token |
+
+`runner.rs` reads what it prints into the log and pauses, steps and asks it
+through the endpoint ([the guide](https://ponko.dev/guide/control.html)
+lists the requests). It is another process: when it crashes, the editor
+says so and carries on, and nothing it does changes the level.
+
+## Looking at a change
+
+`--shot` draws the editor into a PNG, without a window or sound, after
+doing some steps:
+
+```sh
+PONKO_CONFIG_DIR=target/shots cargo run -p ponko_editor -- my-game \
+  --open levels/main.json --shot target/shots/a.png --size 1600x1000 \
+  --do "select:Player; run:entity.frame; palette:dup"
+```
+
+The steps are listed at the top of `shot.rs`. Look at it in both themes
+(`theme:light`) and at 1280x800 before you call something done.
+
+What makes it look like one program: colours, spacing and type sizes come
+from `theme.rs` by name, never as numbers; one accent colour, for what is
+selected or the one main action; an empty panel says what to do next
+(`widgets::empty`); questions are asked in place (`Leaving`), not in a
+dialog.
+
+## Fonts
+
+Inter (SIL Open Font License) and Phosphor (MIT) are in `assets/fonts` with
+their licences.

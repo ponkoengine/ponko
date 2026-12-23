@@ -1,0 +1,504 @@
+//! The state of the whole editor: the open project and its levels, the
+//! running game, the log. Panels, tools and commands get it as `&mut
+//! Editor`. What must wait until nobody is drawing (opening a tab, running
+//! another command) is asked for with [`Editor::request`].
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, channel};
+use std::time::Instant;
+
+use eframe::egui;
+use serde_json::Value;
+
+use crate::document::Id;
+use crate::level::Level;
+use crate::log::{Level as Weight, Log};
+use crate::palette::Palette;
+use crate::project::{AssetKind, Project};
+use crate::runner::{Event, Purpose, Runner, State};
+use crate::schema::Catalog;
+use crate::settings::{Settings, Workspace};
+use crate::stage::{Gpu, Stage};
+use crate::start::Start;
+use crate::theme::size;
+use crate::thumbnails::Thumbnails;
+use crate::{commands, recovery};
+
+/// Something to do once the current frame is drawn.
+pub enum Request {
+    /// Run the command with this id.
+    Command(&'static str),
+    /// Bring the panel with this id to the front, opening it if needed.
+    Panel(&'static str),
+    /// Close or open a panel.
+    TogglePanel(&'static str),
+    /// Show an asset: a level in a view, others in their editor.
+    Open(String),
+    OpenProject(PathBuf),
+    ResetLayout,
+    /// Show a file or folder in the system's file manager.
+    Reveal(PathBuf),
+}
+
+/// What is about to be closed while something in it is unsaved.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Leaving {
+    Level(String),
+    Project,
+    Window,
+}
+
+/// A short message in the corner.
+pub struct Toast {
+    pub weight: Weight,
+    pub text: String,
+    pub since: Instant,
+}
+
+/// Levels are opened and closed by the dock; see `dock.rs`.
+pub struct Editor {
+    pub ctx: egui::Context,
+    /// None without a GPU, as in tests.
+    pub gpu: Option<Gpu>,
+    pub settings: Settings,
+    pub start: Start,
+    pub project: Option<Project>,
+    pub workspace: Workspace,
+    pub catalog: Catalog,
+    levels: Vec<Level>,
+    /// The name of the level in front.
+    active: Option<String>,
+    pub runner: Runner,
+    pub log: Log,
+    pub thumbnails: Thumbnails,
+    pub toasts: Vec<Toast>,
+    pub palette: Option<Palette>,
+    /// Asked for in a bar across the window.
+    pub leaving: Option<Leaving>,
+    /// The entity whose name is being edited in the hierarchy.
+    pub renaming: Option<Id>,
+    /// The last entities copied, and text the system just pasted.
+    pub copied: Option<String>,
+    pub paste_text: Option<String>,
+    pub grid: bool,
+    pub snapping: bool,
+    pub local_axes: bool,
+    /// The id of the view tool in use.
+    pub tool: &'static str,
+    /// Whether opening a project builds it to learn its components.
+    pub reads_components: bool,
+    /// Whether the window may close now.
+    pub quit: bool,
+    requests: Vec<Request>,
+    picked: Option<Receiver<PathBuf>>,
+    kept: Instant,
+}
+
+impl Editor {
+    pub fn new(ctx: &egui::Context, gpu: Option<Gpu>, settings: Settings) -> Self {
+        let mut catalog = Catalog::default();
+        catalog.add(&crate::stage::components(), false);
+        Self {
+            ctx: ctx.clone(),
+            gpu,
+            start: Start::new(&settings),
+            settings,
+            project: None,
+            workspace: Workspace::default(),
+            catalog,
+            levels: Vec::new(),
+            active: None,
+            runner: Runner::default(),
+            log: Log::default(),
+            thumbnails: Thumbnails::default(),
+            toasts: Vec::new(),
+            palette: None,
+            leaving: None,
+            renaming: None,
+            copied: None,
+            paste_text: None,
+            grid: true,
+            snapping: false,
+            local_axes: false,
+            tool: "move",
+            reads_components: true,
+            quit: false,
+            requests: Vec::new(),
+            picked: None,
+            kept: Instant::now(),
+        }
+    }
+
+    // Requests ---------------------------------------------------------
+
+    pub fn request(&mut self, request: Request) {
+        self.requests.push(request);
+        self.ctx.request_repaint();
+    }
+
+    pub fn take_requests(&mut self) -> Vec<Request> {
+        std::mem::take(&mut self.requests)
+    }
+
+    /// Runs command `id` now, if it can run.
+    pub fn run(&mut self, id: &str) {
+        if let Some(command) = commands::find(id).filter(|c| (c.enabled)(self)) {
+            (command.run)(self);
+            self.ctx.request_repaint();
+        }
+    }
+
+    // Levels -----------------------------------------------------------
+
+    /// The level in front.
+    pub fn level(&self) -> Option<&Level> {
+        let name = self.active.as_deref()?;
+        self.levels.iter().find(|l| l.name == name)
+    }
+
+    pub fn level_mut(&mut self) -> Option<&mut Level> {
+        self.level_and_catalog().0
+    }
+
+    pub fn level_and_catalog(&mut self) -> (Option<&mut Level>, &Catalog) {
+        let name = self.active.as_deref();
+        let level = self.levels.iter_mut().find(|l| Some(l.name.as_str()) == name);
+        (level, &self.catalog)
+    }
+
+    pub fn level_is_active(&self, name: &str) -> bool {
+        self.active.as_deref() == Some(name)
+    }
+
+    pub fn levels(&self) -> impl Iterator<Item = &Level> {
+        self.levels.iter()
+    }
+
+    pub fn level_named(&self, name: &str) -> Option<&Level> {
+        self.levels.iter().find(|l| l.name == name)
+    }
+
+    /// Takes the level called `name` out while its view is drawn with the
+    /// editor at hand; [`put_level`](Self::put_level) puts it back.
+    pub fn take_level(&mut self, name: &str) -> Option<Level> {
+        let at = self.levels.iter().position(|l| l.name == name)?;
+        Some(self.levels.swap_remove(at))
+    }
+
+    pub fn put_level(&mut self, level: Level) {
+        self.levels.push(level);
+    }
+
+    pub fn set_active(&mut self, name: &str) {
+        if self.active.as_deref() != Some(name) {
+            self.active = Some(name.to_string());
+            self.renaming = None;
+        }
+    }
+
+    /// Reads level `name` of the project, unless it is open.
+    ///
+    /// # Errors
+    /// Says what is wrong with the file.
+    pub fn load_level(&mut self, name: &str) -> Result<(), String> {
+        if self.level_named(name).is_none() {
+            let project = self.project.as_ref().ok_or("no project is open")?;
+            let mut level = Level::open(&project.file(name), name)?;
+            if let Some(camera) = self.workspace.cameras.get(name) {
+                level.camera = *camera;
+                level.framing = None;
+            }
+            self.levels.push(level);
+        }
+        self.set_active(name);
+        Ok(())
+    }
+
+    /// Forgets level `name`, saved or not.
+    pub fn close_level(&mut self, name: &str) {
+        if let Some(level) = self.take_level(name) {
+            self.workspace.cameras.insert(level.name.clone(), level.camera);
+            recovery::forget(&level.path);
+        }
+        if self.active.as_deref() == Some(name) {
+            self.active = self.levels.last().map(|l| l.name.clone());
+        }
+    }
+
+    /// Makes an empty level in folder `parent` and opens it.
+    pub fn new_level(&mut self, parent: &str) {
+        let Some(project) = &mut self.project else { return };
+        let name = project.free_name(parent, "level", ".json");
+        let text = crate::document::Document::new().text();
+        match crate::settings::write_file(&project.file(&name), &text) {
+            Ok(()) => {
+                project.rescan();
+                self.request(Request::Open(name));
+            }
+            Err(error) => self.toast(Weight::Error, format!("Can't make {name}: {error}")),
+        }
+    }
+
+    /// Saves level `name`; whether that worked.
+    pub fn save(&mut self, name: &str) -> bool {
+        let Some(level) = self.levels.iter_mut().find(|l| l.name == name) else {
+            return true;
+        };
+        match level.save() {
+            Ok(()) => true,
+            Err(error) => {
+                self.toast(Weight::Error, format!("Not saved: {error}"));
+                false
+            }
+        }
+    }
+
+    pub fn save_all(&mut self) -> bool {
+        let unsaved = self.levels.iter().filter(|l| l.doc.is_dirty());
+        let names: Vec<String> = unsaved.map(|l| l.name.clone()).collect();
+        // All of them, even if one fails.
+        names.iter().map(|name| self.save(name)).fold(true, |all, one| all && one)
+    }
+
+    // Closing ----------------------------------------------------------
+
+    fn unsaved_in(&self, what: &Leaving) -> Vec<String> {
+        let inside = |level: &&Level| match what {
+            Leaving::Level(name) => level.name == *name,
+            Leaving::Project | Leaving::Window => true,
+        };
+        let dirty = self.levels.iter().filter(inside).filter(|l| l.doc.is_dirty());
+        dirty.map(|l| l.name.clone()).collect()
+    }
+
+    /// Closes `what`, asking first if something in it is unsaved.
+    pub fn leave(&mut self, what: Leaving) {
+        if self.unsaved_in(&what).is_empty() {
+            self.leave_now(&what);
+        } else {
+            self.leaving = Some(what);
+        }
+    }
+
+    /// The names of the unsaved levels the question in
+    /// [`leaving`](Self::leaving) is about.
+    pub fn leaving_unsaved(&self) -> Vec<String> {
+        self.leaving.as_ref().map_or_else(Vec::new, |what| self.unsaved_in(what))
+    }
+
+    /// The answer to the question: save first, or not.
+    pub fn answer_leaving(&mut self, save: bool) {
+        let Some(what) = self.leaving.take() else { return };
+        let saved = !save || self.unsaved_in(&what).iter().map(|n| self.save(n)).fold(true, |a, b| a && b);
+        if saved {
+            self.leave_now(&what);
+        }
+    }
+
+    fn leave_now(&mut self, what: &Leaving) {
+        match what {
+            Leaving::Level(name) => self.close_level(name),
+            Leaving::Project => self.close_project(),
+            Leaving::Window => {
+                self.close_project();
+                self.quit = true;
+            }
+        }
+    }
+
+    // Projects ---------------------------------------------------------
+
+    /// Opens the project in `root`, after closing the one that is open.
+    pub fn open_project(&mut self, root: &Path) {
+        match Project::open(root, &self.ctx) {
+            Ok(project) => {
+                self.close_project();
+                self.settings.remember(&project.root, &project.name);
+                self.workspace = Workspace::load(&project.root);
+                self.log.clear();
+                self.catalog.forget_game();
+                self.thumbnails = Thumbnails::default();
+                let cached = project.root.join("target/ponko-editor/components.json");
+                let list = std::fs::read(cached).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+                if let Some(list) = list {
+                    self.catalog.add(&list, true);
+                }
+                self.project = Some(project);
+                if self.reads_components {
+                    self.read_components();
+                }
+            }
+            Err(error) => self.toast(Weight::Error, error),
+        }
+    }
+
+    fn close_project(&mut self) {
+        self.runner.stop();
+        for level in std::mem::take(&mut self.levels) {
+            self.workspace.cameras.insert(level.name.clone(), level.camera);
+            recovery::forget(&level.path);
+        }
+        if let Some(project) = self.project.take() {
+            self.workspace.save(&project.root);
+        }
+        self.active = None;
+        self.start = Start::new(&self.settings);
+    }
+
+    /// Asks the system for a project folder; the window stays alive.
+    pub fn pick_project(&mut self) {
+        let (send, picked) = channel();
+        let dialog = rfd::AsyncFileDialog::new().set_title("Open a project folder");
+        let dialog = match self.settings.recent.first().and_then(|r| r.path.parent()) {
+            Some(folder) => dialog.set_directory(folder),
+            None => dialog,
+        };
+        // Asked for here, on the main thread, as macOS wants it.
+        let answer = dialog.pick_folder();
+        let ctx = self.ctx.clone();
+        let wait = move || {
+            if let Some(folder) = pollster::block_on(answer) {
+                let _ = send.send(folder.path().to_path_buf());
+                ctx.request_repaint();
+            }
+        };
+        if std::thread::Builder::new().name("dialog".into()).spawn(wait).is_ok() {
+            self.picked = Some(picked);
+        }
+    }
+
+    // Playing ----------------------------------------------------------
+
+    /// Saves everything, then builds and starts the game.
+    pub fn play(&mut self) {
+        if !self.save_all() {
+            return;
+        }
+        let Some(root) = self.project.as_ref().map(|p| p.root.clone()) else {
+            return;
+        };
+        self.log.clear();
+        let level = self.level().map(|l| l.name.clone());
+        self.runner.start(&self.ctx, &root, Purpose::Play { level });
+        self.request(Request::Panel("log"));
+    }
+
+    /// Builds the game to ask it for its components.
+    pub fn read_components(&mut self) {
+        if let Some(root) = self.project.as_ref().map(|p| p.root.clone()) {
+            self.runner.start(&self.ctx, &root, Purpose::Components);
+        }
+    }
+
+    // Every frame ------------------------------------------------------
+
+    /// Takes in what happened outside: files, the game, the build.
+    pub fn update(&mut self) {
+        if let Some(folder) = self.picked.as_ref().and_then(|p| p.try_recv().ok()) {
+            self.picked = None;
+            self.request(Request::OpenProject(folder));
+        }
+        if let Some(changes) = self.project.as_mut().and_then(Project::poll) {
+            self.assets_changed(&changes.written);
+        }
+        for event in self.runner.poll() {
+            self.take(event);
+        }
+        if self.kept.elapsed().as_secs_f64() > recovery::EVERY {
+            self.kept = Instant::now();
+            for level in &mut self.levels {
+                level.keep_for_recovery();
+            }
+        }
+        self.toasts.retain(|t| t.since.elapsed().as_secs_f32() < toast_time(t));
+        if !self.toasts.is_empty() {
+            self.ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        }
+    }
+
+    fn assets_changed(&mut self, written: &[String]) {
+        for name in written {
+            self.thumbnails.forget(name);
+        }
+        let drawn = |name: &String| {
+            matches!(
+                crate::project::kind_of(name),
+                AssetKind::Image | AssetKind::Model | AssetKind::Other
+            )
+        };
+        if written.iter().any(drawn) {
+            for level in &mut self.levels {
+                level.redraw();
+            }
+        }
+    }
+
+    fn take(&mut self, event: Event) {
+        match event {
+            Event::Line(source, text) => self.log.print(source, &text),
+            Event::BuildFailed => {
+                self.toast(Weight::Error, "The game doesn't build. The log says why.");
+                self.request(Request::Panel("log"));
+            }
+            Event::Problem(text) => {
+                self.log.say(Weight::Error, &text);
+                self.toast(Weight::Error, text);
+            }
+            Event::Components(list) => {
+                self.catalog.forget_game();
+                self.catalog.add(&list, true);
+            }
+            Event::Ended(Some(text)) => {
+                self.log.say(Weight::Error, &text);
+                self.toast(Weight::Error, text);
+                self.request(Request::Panel("log"));
+            }
+            Event::Ended(None) | Event::Crate(_) | Event::Started | Event::Info(_) => {}
+        }
+    }
+
+    /// Says something in the corner of the window for a few seconds.
+    pub fn toast(&mut self, weight: Weight, text: impl Into<String>) {
+        let text = text.into();
+        self.toasts.retain(|t| t.text != text);
+        self.toasts.push(Toast {
+            weight,
+            text,
+            since: Instant::now(),
+        });
+        self.ctx.request_repaint();
+    }
+
+    pub fn open_url(&self, url: &str) {
+        self.ctx.open_url(egui::OpenUrl::new_tab(url));
+    }
+
+    /// Whether the build runs, and in which words.
+    pub fn build_text(&self) -> Option<String> {
+        let State::Building { purpose, crates, last } = &self.runner.state else {
+            return None;
+        };
+        let what = match purpose {
+            Purpose::Play { .. } => "Building the game",
+            Purpose::Components => "Reading the game's components",
+        };
+        Some(match crates {
+            0 => format!("{what}…"),
+            _ => format!("{what}… {last}"),
+        })
+    }
+
+    /// Counts by which panels know that their rows are out of date.
+    pub fn problems(&self) -> HashMap<Id, String> {
+        let stage = self.level().and_then(Level::stage_now);
+        let list = stage.into_iter().flat_map(Stage::problems);
+        list.map(|(id, component, why)| (id, format!("{component}: {why}"))).collect()
+    }
+}
+
+/// How long a toast stays: longer for more text.
+fn toast_time(toast: &Toast) -> f32 {
+    let base = if toast.weight == Weight::Error { 6.0 } else { 3.0 };
+    base + toast.text.len() as f32 / (size::BODY * 2.0)
+}

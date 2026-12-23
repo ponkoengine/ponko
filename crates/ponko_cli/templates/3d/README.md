@@ -3,6 +3,7 @@
 A 3D game made with [Ponko](https://ponko.dev/).
 
 ```sh
+ponko editor           # edit the levels, and play them
 cargo run              # in a window
 HEADLESS=1 cargo run   # without one
 cargo test             # the headless tests

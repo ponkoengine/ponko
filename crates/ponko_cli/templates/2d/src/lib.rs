@@ -27,9 +27,30 @@ pub struct Settings {
 #[derive(Default, Serialize, Deserialize)]
 pub struct Intent(pub Vec2);
 
-/// The entity the player controls.
+/// The entity the player controls. Give it to one with a `Sprite`.
 #[derive(Component, Serialize, Deserialize)]
 pub struct Player;
+
+/// Something to collect. Any entity with a place can be one.
+#[derive(Component, Serialize, Deserialize)]
+pub struct Coin {
+    /// How much it adds to the score.
+    pub value: u32,
+}
+
+impl Default for Coin {
+    fn default() -> Self {
+        Self { value: 1 }
+    }
+}
+
+/// The coins collected so far.
+#[derive(Default, Serialize, Deserialize)]
+pub struct Score(pub u32);
+
+/// The level the game starts with, made in the editor (`ponko editor`).
+/// The editor's Play sets `PONKO_LEVEL` to the level it has open.
+pub const LEVEL: &str = "levels/main.json";
 
 /// The window title (and the name agents see).
 pub const TITLE: &str = "{{project-name}}";
@@ -42,6 +63,7 @@ pub fn game() -> Game {
         .app_id("{{project-name}}")
         .crash_reports(CrashReports::default().game_version(env!("CARGO_PKG_VERSION")))
         .sim_system(movement)
+        .sim_system(collect)
         .system(read_input)
         .system(draw)
         .setup(setup)
@@ -59,13 +81,17 @@ fn setup(ctx: &mut Ctx) {
     ctx.assets
         .load_resource::<Settings>(&mut ctx.world, "settings.json");
     ctx.world.insert_resource(Intent::default());
+    ctx.world.insert_resource(Score::default());
     ctx.input.set_actions(bindings());
     // What agents can read and change through ponko-mcp: components that
     // derive serde by themselves, resources when they are reflected here.
     ctx.world.reflect_resource::<Settings>();
     ctx.world.reflect_resource::<Intent>();
-    ctx.world
-        .spawn((Player, ponko::d2::Transform::at(ARENA / 2.0)));
+    ctx.world.reflect_resource::<Score>();
+    let level = std::env::var("PONKO_LEVEL").unwrap_or_else(|_| LEVEL.to_string());
+    if let Err(error) = ctx.load_scene(&level) {
+        panic!("can't load the level: {error}");
+    }
 }
 
 /// Sim system: moves the player by the intent, inside the arena.
@@ -81,6 +107,26 @@ pub fn movement(ctx: &mut Ctx) {
         });
 }
 
+/// Sim system: takes the coins the player touches.
+pub fn collect(ctx: &mut Ctx) {
+    let mut players = Vec::new();
+    ctx.world
+        .query::<(&ponko::d2::Transform, &Player)>()
+        .for_each(|(t, _)| players.push(t.position));
+    let mut taken = Vec::new();
+    ctx.world
+        .query::<(Entity, &ponko::d2::Transform, &Coin)>()
+        .for_each(|(coin, t, c)| {
+            if players.iter().any(|p| p.distance(t.position) < PLAYER_SIZE) {
+                taken.push((coin, c.value));
+            }
+        });
+    for (coin, value) in taken {
+        ctx.world.resource_mut::<Score>().0 += value;
+        ctx.world.despawn(coin);
+    }
+}
+
 /// Frame system: the `move` action sets the intent. Escape quits, but not in a
 /// browser, where it leaves fullscreen.
 fn read_input(ctx: &mut Ctx) {
@@ -90,17 +136,10 @@ fn read_input(ctx: &mut Ctx) {
     }
 }
 
-/// Frame system: draws the player and a hint.
+/// Frame system: draws the score and a hint. The engine draws the sprites.
 fn draw(ctx: &mut Ctx) {
-    let mut at = Vec::new();
-    ctx.world
-        .query::<(&ponko::d2::Transform, &Player)>()
-        .for_each(|(t, _)| at.push(t.position));
-    for p in at {
-        let corner = p - Vec2::splat(PLAYER_SIZE / 2.0);
-        let rect = Rect::new(corner.x, corner.y, PLAYER_SIZE, PLAYER_SIZE);
-        ctx.gfx.draw_rect(rect, Color::rgb(0.95, 0.55, 0.2));
-    }
+    let score = format!("Coins: {}", ctx.world.resource::<Score>().0);
+    ctx.gfx.draw_text(&score, vec2(16.0, 44.0), 28.0, Color::WHITE);
     let hint = if cfg!(target_arch = "wasm32") {
         "Arrow keys, WASD or a controller to move"
     } else {

@@ -1,0 +1,196 @@
+//! How a level is looked at: flat from the front, or through a camera in
+//! 3D. The cameras are the editor's; the level's own are not touched.
+
+use ponko::d3;
+use ponko::prelude::*;
+use serde::{Deserialize, Serialize};
+
+/// 2D or 3D.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Kind {
+    #[default]
+    Flat,
+    Solid,
+}
+
+/// Where a view looks from.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Camera {
+    pub kind: Kind,
+    /// 2D: the world point in the middle of the view.
+    pub center: Vec2,
+    /// 2D: points per world unit.
+    pub zoom: f32,
+    /// 3D.
+    pub position: Vec3,
+    pub yaw: f32,
+    pub pitch: f32,
+    /// 3D: how far in front the point is that the camera turns around.
+    pub distance: f32,
+}
+
+impl Default for Camera {
+    fn default() -> Self {
+        let mut camera = Self {
+            kind: Kind::Flat,
+            center: Vec2::ZERO,
+            zoom: 1.0,
+            position: Vec3::ZERO,
+            yaw: 0.6,
+            pitch: -0.42,
+            distance: 12.0,
+        };
+        camera.look_at(Vec3::ZERO);
+        camera
+    }
+}
+
+impl Camera {
+    pub fn rotation(&self) -> Quat {
+        Quat::from_rotation_y(self.yaw) * Quat::from_rotation_x(self.pitch)
+    }
+
+    pub fn forward(&self) -> Vec3 {
+        self.rotation() * Vec3::NEG_Z
+    }
+
+    /// The point the 3D camera turns around.
+    pub fn pivot(&self) -> Vec3 {
+        self.position + self.forward() * self.distance
+    }
+
+    /// Moves the 3D camera so that `point` is its pivot.
+    pub fn look_at(&mut self, point: Vec3) {
+        self.position = point - self.forward() * self.distance;
+    }
+
+    /// Turns around the pivot, by points of mouse travel.
+    pub fn orbit(&mut self, by: Vec2) {
+        let pivot = self.pivot();
+        self.turn(by);
+        self.look_at(pivot);
+    }
+
+    /// Turns the head, by points of mouse travel.
+    pub fn turn(&mut self, by: Vec2) {
+        const SPEED: f32 = 0.0055;
+        self.yaw -= by.x * SPEED;
+        self.pitch = (self.pitch - by.y * SPEED).clamp(-1.55, 1.55);
+    }
+
+    /// Slides sideways so that what is under the pointer follows it.
+    pub fn pan(&mut self, by: Vec2, view_height: f32) {
+        match self.kind {
+            Kind::Flat => self.center -= by / self.zoom,
+            Kind::Solid => {
+                let unit = 2.0 * self.distance * (d3_fov() * 0.5).tan() / view_height.max(1.0);
+                let rotation = self.rotation();
+                self.position += rotation * vec3(-by.x * unit, by.y * unit, 0.0);
+            }
+        }
+    }
+
+    /// Goes closer (`factor` above 1) or further, keeping what is at `at`
+    /// (points from the middle of the view) in place in 2D.
+    pub fn zoom_by(&mut self, factor: f32, at: Vec2) {
+        match self.kind {
+            Kind::Flat => {
+                let under = self.center + at / self.zoom;
+                self.zoom = (self.zoom * factor).clamp(0.02, 64.0);
+                self.center = under - at / self.zoom;
+            }
+            Kind::Solid => {
+                let pivot = self.pivot();
+                self.distance = (self.distance / factor).clamp(0.05, 20_000.0);
+                self.look_at(pivot);
+            }
+        }
+    }
+
+    /// Flies by `step` (right, up, forward).
+    pub fn fly(&mut self, step: Vec3) {
+        self.position += self.rotation() * vec3(step.x, step.y, -step.z);
+    }
+
+    /// 2D: the point of the view (from its corner) of a world point.
+    pub fn to_view(&self, world: Vec2, view: Vec2) -> Vec2 {
+        (world - self.center) * self.zoom + view / 2.0
+    }
+
+    /// 2D: the world point at a point of the view.
+    pub fn to_world(&self, point: Vec2, view: Vec2) -> Vec2 {
+        (point - view / 2.0) / self.zoom + self.center
+    }
+
+    /// 2D: shows the rectangle between two corners.
+    pub fn frame_flat(&mut self, min: Vec2, max: Vec2, view: Vec2) {
+        let size = (max - min).max(Vec2::splat(1.0));
+        self.center = (min + max) / 2.0;
+        let room = (view - Vec2::splat(120.0)).max(Vec2::splat(40.0));
+        self.zoom = (room / size).min_element().clamp(0.02, 8.0);
+    }
+
+    /// 3D: shows the sphere.
+    pub fn frame_solid(&mut self, center: Vec3, radius: f32) {
+        self.distance = (radius.max(0.25) / (d3_fov() * 0.5).sin() * 1.15).max(0.5);
+        self.look_at(center);
+    }
+
+    /// Gives the engine's cameras this one's place.
+    pub fn apply(&self, ctx: &mut Ctx) {
+        let view = ctx.window_size();
+        ctx.camera.zoom = self.zoom;
+        ctx.camera.position = self.center - view / 2.0 / self.zoom;
+        let camera = &mut ctx.scene3d.camera;
+        camera.position = self.position;
+        camera.rotation = self.rotation();
+        camera.near = (self.distance * 0.01).clamp(0.01, 1.0);
+        camera.far = (self.distance * 100.0).max(1000.0);
+    }
+}
+
+/// The 3D camera's field of view, up and down.
+fn d3_fov() -> f32 {
+    // The engine's default, which the views keep.
+    60f32.to_radians()
+}
+
+/// The point of the view of a point in the 3D world; `None` behind the
+/// camera.
+pub fn project(camera: &d3::Camera, point: Vec3) -> Option<Vec2> {
+    let clip = camera.view_proj() * point.extend(1.0);
+    if clip.w <= 1e-5 {
+        return None;
+    }
+    let ndc = clip.truncate() / clip.w;
+    let view = camera.viewport();
+    Some(vec2((ndc.x + 1.0) * 0.5 * view.x, (1.0 - ndc.y) * 0.5 * view.y))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zooming_keeps_the_point_under_the_mouse() {
+        let mut camera = Camera::default();
+        let view = vec2(800.0, 600.0);
+        let mouse = vec2(650.0, 90.0);
+        let before = camera.to_world(mouse, view);
+        camera.zoom_by(2.5, mouse - view / 2.0);
+        assert!((camera.to_world(mouse, view) - before).length() < 1e-3);
+        assert!((camera.to_view(before, view) - mouse).length() < 1e-2);
+    }
+
+    #[test]
+    fn orbiting_keeps_the_pivot_and_turning_keeps_the_place() {
+        let mut camera = Camera::default();
+        let pivot = camera.pivot();
+        camera.orbit(vec2(120.0, -40.0));
+        assert!((camera.pivot() - pivot).length() < 1e-3);
+        let place = camera.position;
+        camera.turn(vec2(50.0, 10.0));
+        assert_eq!(camera.position, place);
+    }
+}

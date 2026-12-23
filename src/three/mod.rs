@@ -1443,7 +1443,7 @@ impl Camera3D {
     /// World to clip space: projection times view. The depth is
     /// reverse-Z: see [`Camera3D::projection`].
     #[must_use]
-    pub(crate) fn view_proj(&self) -> Mat4 {
+    pub fn view_proj(&self) -> Mat4 {
         self.projection() * self.view()
     }
 
