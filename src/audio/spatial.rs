@@ -574,6 +574,13 @@ mod tests {
                 backend,
                 ..Default::default()
             };
+            let ears = |turned: f32| {
+                Some(AudioListener3D {
+                    position: Vec3::ZERO,
+                    rotation: Quat::from_rotation_y(turned),
+                })
+            };
+            ctx.audio.set_listener(ears(0.0));
             let sound = ctx.audio.create(RATE, &[0.5; RATE as usize / 2]);
             let playing = ctx.audio.play_at(sound, Vec3::X, AudioSettings3D::default());
             ctx.audio.set_speed(playing, 0.5, 0.0);
@@ -590,10 +597,7 @@ mod tests {
             let [left, right] = heard(ctx, 0.7);
             assert!(right > 0.3 && left < 0.05, "on the right: {left} {right}");
             // Over half of it played, longer than it is at full speed.
-            ctx.audio.set_listener(Some(AudioListener3D {
-                position: Vec3::ZERO,
-                rotation: Quat::from_rotation_y(std::f32::consts::PI),
-            }));
+            ctx.audio.set_listener(ears(std::f32::consts::PI));
             let [left, right] = heard(ctx, 0.2);
             assert!(left > 0.3 && right < 0.05, "turned round: {left} {right}");
             heard(ctx, 0.3);
