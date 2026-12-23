@@ -122,7 +122,10 @@ The other options follow Cargo: `--bin <name>` or `--example <name>` (by
 default the package's only binary, or its `default-run`), `-p <package>` in a
 workspace, `--manifest-path`, `--features`, `--no-default-features`,
 `--profile <name>` (default `release`), `--locked`, and `--no-build` to
-package what is already built (honouring `CARGO_BUILD_TARGET`). `ponko help
+package what is already built (honouring `CARGO_BUILD_TARGET`). What the
+package needs from the machine (the Rust target, `wasm-bindgen` in the game's
+version, the iPhone or Android SDK, the signing program) is looked for before
+the build; an error names the command that installs it. `ponko help
 package` lists them all.
 
 ### Smaller downloads: the `dist` profiles
