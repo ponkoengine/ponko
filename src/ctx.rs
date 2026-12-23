@@ -225,6 +225,8 @@ pub struct Ctx {
     pub(crate) spare_touches: crate::collision::SpareTouches,
     /// Particle pools for `play_effect`, and lists for its systems.
     pub(crate) effects: crate::particles::Effects,
+    /// Lists and prompts of what can be used (`interact`).
+    pub(crate) interact: crate::interact::Interact,
     /// List for the entities whose `Lifetime` ends in a tick.
     pub(crate) spare_expired: Vec<ponko_ecs::Entity>,
     /// Seed for `random()`.
@@ -559,6 +561,7 @@ impl Ctx {
             #[cfg(any(feature = "physics", feature = "physics3d"))]
             spare_touches: Default::default(),
             effects: Default::default(),
+            interact: Default::default(),
             spare_expired: Vec::new(),
             seed: crate::random::DEFAULT_SEED,
             system_index: 0,
@@ -630,6 +633,7 @@ impl Ctx {
     /// Engine side: draw everything queued this frame, then reset the queue.
     pub(crate) fn render_frame(&mut self) -> FrameStatus {
         crate::crash::note_frame(self);
+        crate::interact::show_prompts(self);
         self.draw_retained_ui();
         let capture = !self.gfx.screenshots.is_empty();
         #[cfg(feature = "3d")]
