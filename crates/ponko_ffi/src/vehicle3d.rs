@@ -346,7 +346,7 @@ mod imp {
         assert!(size_of::<PonkoVehicle3D>() == size_of::<Vehicle3D>());
         assert!(offset_of!(PonkoVehicle3D, wheels) == offset_of!(Vehicle3D, wheels));
         assert!(offset_of!(PonkoVehicle3D, wheel_count) == offset_of!(Vehicle3D, wheel_count));
-        assert!(offset_of!(PonkoVehicle3D, groups) == offset_of!(Vehicle3D, groups));
+        assert!(offset_of!(PonkoVehicle3D, groups) == offset_of!(Vehicle3D, layer));
     };
 
     fn curve(c: PonkoFrictionCurve) -> FrictionCurve {

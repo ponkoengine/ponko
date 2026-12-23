@@ -80,6 +80,8 @@ pub(super) fn unavailable(ctx: &Ctx, method: &str) -> Option<String> {
         "quality.set" => Some(super::NO_QUALITY.into()),
         #[cfg(not(feature = "3d"))]
         "editor.pick" | "editor.material" | "editor.camera" => Some(super::editor::NO_3D.into()),
+        #[cfg(not(any(feature = "physics", feature = "physics3d")))]
+        "physics.why_no_contact" => Some("built without the `physics` and `physics3d` features".into()),
         // Asks for no lines: errors only when output isn't captured.
         "logs.get" => crate::logs::get(None, 0).err(),
         _ => None,

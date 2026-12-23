@@ -5,7 +5,8 @@
 
 use rapier3d::prelude as rp;
 
-use super::{CollisionGroups, Physics3D, Shape3D, from_rp, pose_to_rp, to_rp};
+use super::{Physics3D, Shape3D, from_rp, groups_to_rp, pose_to_rp, to_rp};
+use crate::collision::SeenLayers;
 use glam::{Quat, Vec3};
 use ponko_ecs::Entity;
 
@@ -62,8 +63,7 @@ pub struct Penetration3D {
 /// ```
 /// use ponko::prelude::*;
 /// # let player = Entity::from_bits(1);
-/// const TERRAIN: u32 = 1 << 2;
-/// let ground_only = ponko::d3::QueryFilter::default().groups(ponko::d3::CollisionGroups::new(u32::MAX, TERRAIN));
+/// let ground_only = ponko::d3::QueryFilter::default().layers(["wall", "platform"]);
 /// let not_me = ponko::d3::QueryFilter::default().exclude(player);
 /// let triggers_too = ponko::d3::QueryFilter::default().with_sensors();
 /// assert!(triggers_too.sensors && !not_me.sensors);
@@ -73,8 +73,8 @@ pub struct Penetration3D {
 pub struct QueryFilter3D {
     /// An entity to look through (the one asking, usually).
     pub exclude: Option<Entity>,
-    /// The query touches colliders as a collider with these groups would.
-    pub groups: CollisionGroups,
+    /// The layers it sees: all of them by default.
+    pub layers: SeenLayers,
     /// Sees sensors as well.
     pub sensors: bool,
 }
@@ -88,10 +88,24 @@ impl QueryFilter3D {
             ..self
         }
     }
-    /// Seeing only what these groups touch.
+    /// Seeing only colliders on the layers with these names. Takes
+    /// [`CollisionGroups`](crate::collision::CollisionGroups) as well: what
+    /// a collider with them would touch.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// /// Whether nothing stands between two points.
+    /// fn sees(ctx: &Ctx, from: Vec3, to: Vec3) -> bool {
+    ///     let walls = ponko::d3::QueryFilter::default().layers(["wall", "door"]);
+    ///     ctx.physics3d.cast_ray(from, to - from, from.distance(to), walls).is_none()
+    /// }
+    /// ```
     #[must_use]
-    pub fn groups(self, groups: CollisionGroups) -> Self {
-        Self { groups, ..self }
+    pub fn layers(self, layers: impl Into<SeenLayers>) -> Self {
+        Self {
+            layers: layers.into(),
+            ..self
+        }
     }
     /// Seeing sensors too.
     #[must_use]
@@ -125,7 +139,7 @@ fn capsule(height: f32, radius: f32) -> rp::Capsule {
 
 impl Physics3D {
     fn rp_filter(&self, f: QueryFilter3D) -> rp::QueryFilter<'static> {
-        let mut filter = rp::QueryFilter::default().groups(f.groups.to_rp());
+        let mut filter = rp::QueryFilter::default().groups(groups_to_rp(self.layers.seen(f.layers)));
         if !f.sensors {
             filter = filter.exclude_sensors();
         }

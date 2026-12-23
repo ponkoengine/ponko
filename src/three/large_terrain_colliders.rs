@@ -7,11 +7,10 @@ use glam::{DVec2, Vec3};
 use ponko_ecs::Entity;
 
 use super::{Key, LargeTerrain};
+use crate::collision::CollisionLayer;
 use crate::ctx::Ctx;
 use crate::d3::Transform as Transform3D;
-use crate::physics3d_impl::{
-    ColliderFocus, CollisionGroups, CollisionMesh, CollisionMeshData, SquareColliderFocus, TerrainCollider,
-};
+use crate::physics3d_impl::{ColliderFocus, CollisionMesh, CollisionMeshData, SquareColliderFocus, TerrainCollider};
 use crate::three::ground_entity::Owned;
 
 /// The surface of the colliders a [`LargeTerrain`] makes with
@@ -32,8 +31,8 @@ pub struct LargeTerrainColliders {
     pub friction: f32,
     /// Bounciness: 0 none (the default), 1 keeps all its speed.
     pub restitution: f32,
-    /// Which colliders the ground touches. Default all.
-    pub groups: CollisionGroups,
+    /// What the ground is: the layer it is on, as a collider's.
+    pub layer: CollisionLayer,
 }
 
 impl Default for LargeTerrainColliders {
@@ -41,7 +40,7 @@ impl Default for LargeTerrainColliders {
         Self {
             friction: 0.5,
             restitution: 0.0,
-            groups: CollisionGroups::ALL,
+            layer: CollisionLayer::default(),
         }
     }
 }
@@ -52,8 +51,8 @@ impl LargeTerrainColliders {
         friction: f32 => with_friction;
         /// Sets [`restitution`](Self::restitution).
         restitution: f32 => with_restitution;
-        /// Sets [`groups`](Self::groups).
-        groups: CollisionGroups => with_groups;
+        /// Sets [`layer`](Self::layer): `with_layer("ground".into())`.
+        layer: CollisionLayer => with_layer;
     }
 }
 
@@ -78,7 +77,7 @@ fn spawn_solid(
     let solid = TerrainCollider::new(mesh)
         .friction(surface.friction)
         .restitution(surface.restitution)
-        .groups(surface.groups);
+        .layer(surface.layer);
     // The terrain makes it again after a load: not part of a save.
     owned.changed(&mut ctx.world);
     ctx.world

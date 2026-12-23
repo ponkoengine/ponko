@@ -679,6 +679,18 @@ fn tools() -> Vec<Tool> {
             required: &["on"],
         },
         Tool {
+            name: "why_no_contact",
+            description: "Why two colliders of a running game don't touch, 2D or 3D, in words: one sentence for each thing that keeps them apart (collision layers that pass through each other, a layer name the game doesn't declare, two bodies that never move, a sensor, a missing component, how far apart their colliders are). Start here when a bullet flies through an enemy or a trigger doesn't fire. When they do touch, it says so.",
+            writes: false,
+            params: || {
+                json!({
+                    "a": { "type": "integer", "description": "Entity id from list_entities" },
+                    "b": { "type": "integer", "description": "The other entity's id" }
+                })
+            },
+            required: &["a", "b"],
+        },
+        Tool {
             name: "debug_draw",
             description: "Turn a running game's debug drawing on or off (the lines, shapes and labels its code draws with ctx.debug) and the engine's own debug views: physics colliders, the navigation mesh, bounds, light volumes, the transform hierarchy's axes. Returns what is on and how many lines and labels the next frame shows. Use it before a screenshot to see colliders or navigation, then turn the views off again. With no arguments, just reports.",
             writes: false,
@@ -1228,6 +1240,7 @@ fn tool_methods(name: &str) -> Option<&'static [&'static str]> {
         "shader_status" => &["shaders.status"],
         "record_trace" => &["perf.trace"],
         "perf_hud" => &["perf.hud"],
+        "why_no_contact" => &["physics.why_no_contact"],
         "debug_draw" => &["debug.draw"],
         "console_help" => &["debug.console.help"],
         "run_console" => &["debug.console.run"],
@@ -1522,6 +1535,7 @@ impl Server {
             "shader_status" => self.instance(args)?.call("shaders.status", json!({})),
             "record_trace" => self.instance(args)?.call("perf.trace", pass(&["frames", "path"])),
             "perf_hud" => self.instance(args)?.call("perf.hud", pass(&["on"])),
+            "why_no_contact" => self.instance(args)?.call("physics.why_no_contact", pass(&["a", "b"])),
             "debug_draw" => self
                 .instance(args)?
                 .call("debug.draw", pass(&["on", "views", "toggles", "clear"])),

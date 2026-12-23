@@ -275,6 +275,19 @@ impl ModelFile {
         out
     }
 
+    /// The turn Unity gives the root of a model whose file isn't Y-up, so
+    /// that it stands: none for a Y-up file, or with `bakeAxisConversion`,
+    /// which turns the vertices instead.
+    fn upright(&self) -> glam::Mat4 {
+        if self.to_unity != MIRROR_X {
+            return glam::Mat4::IDENTITY;
+        }
+        let [right, up, back] = baked_axes(&self.scene.settings.axes);
+        let standing = [right.map(|c| -c), up, back.map(|c| -c)];
+        let rows = |m: [[f64; 3]; 3]| glam::DMat3::from_cols_array_2d(&m).transpose();
+        glam::Mat4::from_mat3((rows(standing) * rows(MIRROR_X).inverse()).as_mat3())
+    }
+
     /// The mesh with sub-asset id `file_id`, in Unity's space.
     pub(crate) fn mesh(&self, file_id: i64) -> Result<UnityMesh, Error> {
         let (name, node, mesh) = self.find(file_id)?;
@@ -322,8 +335,11 @@ impl ModelFile {
                     matrix: convert_matrix_relative(n, mesh_world, &convert),
                 })
                 .collect();
+            let to_model =
+                self.upright() * convert(&node.map_or(self.scene.root_node.node_to_world, |n| n.node_to_world));
             let mut data = MeshSkin {
                 nodes,
+                to_model: Some(to_model.to_cols_array()),
                 ..Default::default()
             };
             for cluster in &skin.clusters {
