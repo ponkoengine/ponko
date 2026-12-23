@@ -1219,10 +1219,20 @@ fn write_back(physics: &mut Physics, world: &mut World) {
             if link.rigid.kind == BodyKind::Fixed {
                 return;
             }
-            // A sleeping body hasn't moved since it fell asleep.
-            let Some(body) = physics.world.bodies.get(link.body).filter(|b| !b.is_sleeping()) else {
+            let Some(body) = physics.world.bodies.get(link.body) else {
                 return;
             };
+            // A sleeping body hasn't moved since it fell asleep: it only
+            // needs its speed cleared, once.
+            if body.is_sleeping() {
+                if link.velocity != Velocity::default() {
+                    link.velocity = Velocity::default();
+                    if let Some(velocity) = velocity {
+                        *velocity = link.velocity;
+                    }
+                }
+                return;
+            }
             t.position = from_rp(body.translation());
             t.rotation = body.rotation().angle();
             link.transform = *t;
@@ -1296,6 +1306,35 @@ mod tests {
                 ]
             })
             .collect()
+    }
+
+    /// A body too slow to see falls asleep, and then its speed reads zero;
+    /// a new one wakes it.
+    #[test]
+    fn a_sleeping_body_has_no_velocity_and_setting_one_wakes_it() {
+        let mut world = World::new();
+        let mut physics = Physics::new(Vec2::ZERO);
+        let ball = world.spawn((
+            Transform2D::default(),
+            Velocity::linear(vec2(0.1, 0.0)),
+            RigidBody::dynamic(),
+            Collider::circle(5.0),
+        ));
+        let mut events = Events::default();
+        for _ in 0..180 {
+            step(&mut physics, &mut world, &mut events, DT);
+        }
+        let asleep = |physics: &Physics| {
+            let body = physics.links.get(ball).unwrap().body;
+            physics.world.bodies[body].is_sleeping()
+        };
+        assert!(asleep(&physics));
+        assert_eq!(world.get::<Velocity>(ball), Some(&Velocity::default()));
+        let at = world.get::<Transform2D>(ball).unwrap().position.x;
+        world.get_mut::<Velocity>(ball).unwrap().linear.x = 60.0;
+        step(&mut physics, &mut world, &mut events, DT);
+        assert!(!asleep(&physics));
+        assert!(world.get::<Transform2D>(ball).unwrap().position.x > at + 0.5);
     }
 
     /// Frames between two steps draw a body, what hangs off it and the camera
