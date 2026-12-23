@@ -9,6 +9,7 @@ use glam::Mat4;
 use glam::UVec2;
 use winit::window::Window;
 
+use super::acquire::{Answer, Next, SwapChain};
 use super::batch::{self, DrawList, PanelDraw, SpriteInstance};
 use super::timer::GpuTimer;
 use super::{FrameStatus, RenderStats, Screenshot};
@@ -43,6 +44,42 @@ struct WindowSurface {
     adapter: wgpu::Adapter,
     /// The presentation modes the surface offers.
     present_modes: Vec<wgpu::PresentMode>,
+}
+
+/// The window's surface as `acquire.rs` drives it.
+struct WindowSwapChain<'a> {
+    window: &'a mut WindowSurface,
+    device: &'a wgpu::Device,
+    config: &'a wgpu::SurfaceConfiguration,
+    /// A new swap chain may start without HDR metadata.
+    resend_hdr: &'a mut bool,
+}
+
+impl SwapChain for WindowSwapChain<'_> {
+    type Image = wgpu::SurfaceTexture;
+
+    fn acquire(&mut self) -> Answer<wgpu::SurfaceTexture> {
+        use wgpu::CurrentSurfaceTexture as Current;
+        match self.window.surface.get_current_texture() {
+            Current::Success(image) => Answer::Good(image),
+            Current::Suboptimal(image) => Answer::Suboptimal(image),
+            Current::Outdated => Answer::Outdated,
+            Current::Lost => Answer::Lost,
+            Current::Occluded => Answer::Occluded,
+            Current::Timeout | Current::Validation => Answer::Nothing,
+        }
+    }
+
+    fn configure(&mut self) {
+        self.window.surface.configure(self.device, self.config);
+        *self.resend_hdr = true;
+    }
+
+    fn recreate(&mut self) -> Result<(), String> {
+        let window = self.window.window.clone();
+        self.window.surface = self.window.instance.create_surface(window).map_err(|e| e.to_string())?;
+        Ok(())
+    }
 }
 
 #[cfg(feature = "3d")]
@@ -170,6 +207,8 @@ pub(crate) struct Renderer {
     timer_refused: crate::perf::GpuUntimed,
     /// Set by the device-lost callback.
     device_lost: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// When the window's surface is configured (see `acquire.rs`).
+    acquirer: super::acquire::Acquirer,
     /// The Direct3D 12 shader cache of the device, held here while the
     /// device lives (see `dx12_shaders`).
     #[cfg(windows)]
@@ -1475,6 +1514,7 @@ impl Renderer {
             // Set by `new_async`'s device-lost callback; a renderer made
             // for the GPU tests registers none (the tests set their own).
             device_lost: Default::default(),
+            acquirer: Default::default(),
             #[cfg(windows)]
             dx12_shaders: None,
             gpu_timing_pinned: false,
@@ -1933,12 +1973,8 @@ impl Renderer {
     /// next image and presented, after this frame's submission.
     #[cfg(all(feature = "3d", not(target_os = "macos")))]
     fn present_late(&mut self, generated: bool) {
-        let Some(surface) = &self.window_surface else {
+        let Next::Image(next) = self.next_image() else {
             return;
-        };
-        let next = match surface.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
-            _ => return,
         };
         let view = next.texture.create_view(&wgpu::TextureViewDescriptor {
             format: Some(self.output_format()),
@@ -1953,8 +1989,7 @@ impl Renderer {
             self.frame_gen.record_drawn(&mut encoder, &view);
         }
         self.queue.submit([encoder.finish()]);
-        surface.window.pre_present_notify();
-        self.queue.present(next);
+        self.present(next);
         self.note_presented();
     }
 
@@ -1963,13 +1998,13 @@ impl Renderer {
     /// the refresh after the generated one.
     #[cfg(feature = "3d")]
     fn present_drawn_frame(&mut self, previous: bool) {
-        let Some(surface) = &self.window_surface else {
-            return;
-        };
         // macOS: from a drawable of the layer, half a drawn frame after the
         // generated image.
         #[cfg(target_os = "macos")]
         {
+            let Some(surface) = &self.window_surface else {
+                return;
+            };
             let size = (self.config.width, self.config.height);
             if let Some(drawable) = self
                 .paced
@@ -1995,9 +2030,8 @@ impl Renderer {
                 return;
             }
         }
-        let next = match surface.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
-            _ => return,
+        let Next::Image(next) = self.next_image() else {
+            return;
         };
         let view = next.texture.create_view(&wgpu::TextureViewDescriptor {
             format: Some(self.output_format()),
@@ -2008,9 +2042,16 @@ impl Renderer {
         });
         self.frame_gen.record_drawn_of(&mut encoder, &view, previous);
         self.queue.submit([encoder.finish()]);
-        surface.window.pre_present_notify();
-        self.queue.present(next);
+        self.present(next);
         self.note_presented();
+    }
+
+    /// Hands `image` to the window.
+    fn present(&self, image: wgpu::SurfaceTexture) {
+        if let Some(surface) = &self.window_surface {
+            surface.window.pre_present_notify();
+        }
+        self.queue.present(image);
     }
 
     /// Which presentation modes the window's surface offers.
@@ -3602,9 +3643,32 @@ impl Renderer {
     fn configure_surface(&mut self) {
         if let Some(window_surface) = &self.window_surface {
             window_surface.surface.configure(&self.device, &self.config);
+            self.acquirer.configured();
             // A new swap chain may start without HDR metadata.
             self.hdr.resend = true;
         }
+    }
+
+    /// The window's next image, for every path that presents one: the
+    /// surface is configured (or made) again when it has to be, never while
+    /// an image is held.
+    fn next_image(&mut self) -> Next<wgpu::SurfaceTexture> {
+        let Some(window) = &mut self.window_surface else {
+            return Next::Occluded;
+        };
+        let taken = self.acquirer.next(&mut WindowSwapChain {
+            window,
+            device: &self.device,
+            config: &self.config,
+            resend_hdr: &mut self.hdr.resend,
+        });
+        if taken.changed {
+            self.surface_event(super::surface_lifecycle::SurfaceEvent::Recreated);
+        }
+        if let Next::Gone(why) = taken.next {
+            panic!("ponko: lost the GPU surface: {why}");
+        }
+        taken.next
     }
 
     /// The format of the window's image as drawn into: the plain drawing's
@@ -3837,51 +3901,23 @@ impl Renderer {
         }
         // Paced: the generated image's drawable is taken later.
         let acquired = if paced || own_frame || compile_offscreen || self.only_hidden || self.lifecycle.suspended() {
-            wgpu::CurrentSurfaceTexture::Occluded
+            Next::Occluded
         } else {
-            self.window_surface
-                .as_ref()
-                .map_or(wgpu::CurrentSurfaceTexture::Occluded, |surface| {
-                    surface.surface.get_current_texture()
-                })
+            self.next_image()
         };
         self.display_wait_ms = acquire_start.elapsed().as_secs_f32() * 1000.0;
         let (frame, status) = match acquired {
-            wgpu::CurrentSurfaceTexture::Success(t) => {
+            Next::Image(t) => {
                 self.surface_event(super::surface_lifecycle::SurfaceEvent::Occluded(false));
                 (Some(t), FrameStatus::Presented)
             }
-            wgpu::CurrentSurfaceTexture::Suboptimal(t) => {
-                // Draw this one, reconfigure for the next.
-                self.surface_event(super::surface_lifecycle::SurfaceEvent::Recreated);
-                self.configure_surface();
-                (Some(t), FrameStatus::Presented)
-            }
-            wgpu::CurrentSurfaceTexture::Occluded if paced || own_frame => (None, FrameStatus::Presented),
-            wgpu::CurrentSurfaceTexture::Occluded if compile_offscreen => (None, FrameStatus::Offscreen),
-            wgpu::CurrentSurfaceTexture::Occluded => {
+            Next::Occluded if paced || own_frame => (None, FrameStatus::Presented),
+            Next::Occluded if compile_offscreen => (None, FrameStatus::Offscreen),
+            Next::Occluded => {
                 self.surface_event(super::surface_lifecycle::SurfaceEvent::Occluded(true));
                 (None, FrameStatus::Occluded)
             }
-            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Validation => {
-                (None, FrameStatus::Skipped)
-            }
-            wgpu::CurrentSurfaceTexture::Outdated => {
-                self.surface_event(super::surface_lifecycle::SurfaceEvent::Recreated);
-                self.configure_surface();
-                (None, FrameStatus::Skipped)
-            }
-            wgpu::CurrentSurfaceTexture::Lost => {
-                self.surface_event(super::surface_lifecycle::SurfaceEvent::Recreated);
-                if let Some(window_surface) = &mut self.window_surface {
-                    window_surface.surface = window_surface
-                        .instance
-                        .create_surface(window_surface.window.clone())
-                        .unwrap_or_else(|e| panic!("ponko: lost the GPU surface: {e}"));
-                }
-                self.configure_surface();
-                (None, FrameStatus::Skipped)
-            }
+            Next::Skipped | Next::Gone(_) => (None, FrameStatus::Skipped),
         };
         if !super::surface_lifecycle::SurfaceLifecycle::draw(
             frame.is_some() || paced || own_frame || compile_offscreen,
@@ -4487,10 +4523,7 @@ impl Renderer {
             self.stats.cpu_ms += self.last_prepare_3d_ms;
         }
         if let Some(frame) = frame {
-            if let Some(window_surface) = &self.window_surface {
-                window_surface.window.pre_present_notify();
-            }
-            self.queue.present(frame);
+            self.present(frame);
             #[cfg(feature = "3d")]
             if generating {
                 self.note_presented();

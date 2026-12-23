@@ -8198,7 +8198,8 @@ public:
     }
     /// Whether key `k` is held.
     bool key_down(key k) const { bool b = false; detail::check(ponko_ctx_key_down(raw_, k, &b)); return b; }
-    /// Whether key `k` went down this frame.
+    /// Whether key `k` went down this frame; in a simulation system, since the last tick (each press is seen in
+    /// one tick, at any frame rate). So do all queries that say "this frame" below.
     bool key_pressed(key k) const { bool b = false; detail::check(ponko_ctx_key_pressed(raw_, k, &b)); return b; }
     /// Whether key `k` went up this frame.
     bool key_released(key k) const { bool b = false; detail::check(ponko_ctx_key_released(raw_, k, &b)); return b; }

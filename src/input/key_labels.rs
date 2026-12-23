@@ -12,6 +12,7 @@
 //! systems and the web).
 
 use super::glyphs::{Glyph, Glyphs};
+use super::since::Since;
 use super::{Input, Key};
 
 /// The layout while a window is open, per system.
@@ -486,14 +487,14 @@ impl Input {
     pub fn set_key_labels(&mut self, labels: KeyLabels) {
         if labels != self.key_labels.labels {
             self.key_labels.labels = labels;
-            self.key_labels.changed = true;
+            self.key_labels.changed.both(|c| *c = true);
         }
     }
 
     /// Whether the key labels changed this frame: redraw text prompts.
     #[must_use]
     pub fn key_labels_changed(&self) -> bool {
-        self.key_labels.changed
+        *self.key_labels.changed.of(self.reader)
     }
 
     /// A character key was pressed and typed `c` without modifiers: its
@@ -501,7 +502,7 @@ impl Input {
     #[cfg_attr(not(feature = "window"), allow(dead_code))]
     pub(crate) fn learn_key_label(&mut self, key: Key, c: char) {
         if self.key_labels.labels.set(key, c) {
-            self.key_labels.changed = true;
+            self.key_labels.changed.both(|c| *c = true);
         }
     }
 }
@@ -532,12 +533,16 @@ pub(crate) fn typed_char(unmodified: &winit::keyboard::Key, letters_only: bool) 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct KeyLabelState {
     labels: KeyLabels,
-    changed: bool,
+    changed: Since<bool>,
 }
 
 impl KeyLabelState {
     pub(crate) fn end_frame(&mut self) {
-        self.changed = false;
+        self.changed.frame = false;
+    }
+
+    pub(crate) fn end_tick(&mut self) {
+        self.changed.tick = false;
     }
 }
 

@@ -120,7 +120,7 @@ jobs:
         run: |
           cargo build -p ponko_cli
           cd "$RUNNER_TEMP"
-          for kind in 2d 3d headless server; do
+          for kind in 2d 3d headless server plugin; do
             "$CARGO_TARGET_DIR/debug/ponko" new "game-$kind" "--$kind" --path "$GITHUB_WORKSPACE"
             (cd "game-$kind" && cargo test)
           done
