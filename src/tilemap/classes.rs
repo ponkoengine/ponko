@@ -88,7 +88,12 @@ impl Ctx {
             make(&mut LevelEntity { ctx: self, entity }, &placed);
             if let Some(problem) = placed.problem.into_inner() {
                 let file = level.files.first().unwrap_or(&level.name);
-                let mut name = format!("level {file}: object {}", object.id);
+                // An LDtk project has several levels.
+                let which = level
+                    .ldtk
+                    .as_ref()
+                    .map_or(String::new(), |_| format!(" {}", level.name));
+                let mut name = format!("level {file}{which}: object {}", object.id);
                 if !object.name.is_empty() {
                     name.push_str(&format!(" {:?}", object.name));
                 }

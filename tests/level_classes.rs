@@ -107,6 +107,16 @@ fn a_missing_or_wrong_property_is_an_error_that_names_the_level_the_object_and_t
     for part in ["level.tmx", "object 3", "`Door`", "`to` is missing"] {
         assert!(missing.contains(part), "{part:?} in {missing:?}");
     }
+    let mut ldtk = String::new();
+    Game::new("classes", 1, 1)
+        .level_class("Coin", |_, object| drop(object.text("sound")))
+        .run_headless_with(0, |ctx| {
+            let result = ctx.spawn_level(&fixture("world.ldtk"), Vec2::ZERO);
+            ldtk = result.unwrap_err().to_string();
+        });
+    for part in ["world.ldtk Level_0", "iid coin-1", "`sound` is missing"] {
+        assert!(ldtk.contains(part), "{part:?} in {ldtk:?}");
+    }
     let wrong = spawn(|_, object| {
         let _ = object.f32("locked");
     });
