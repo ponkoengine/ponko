@@ -25,6 +25,7 @@ WORKDIR /src
 COPY . .
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
+    --mount=type=cache,target=/usr/local/cargo/ponko-build \
     ponko package --format folder --out /out \
     && mv /out/*/ /package
 

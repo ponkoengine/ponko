@@ -19,6 +19,14 @@ relays) is in [Lockstep](lockstep.md#over-steam).
 ponko = { version = "0.2", features = ["steam"] }
 ```
 
+In a project from `ponko new`, also delete the line `build-dir` in
+`.cargo/config.toml` ([One built engine for all
+projects](performance.md#one-built-engine-for-all-projects)). With it, `cargo
+run` stops with `Library not loaded: @loader_path/libsteam_api.dylib` (or its
+like on Linux and Windows): cargo looks for the libraries of dependencies only
+in the project's own `target/`. The editor's Play and `ponko package` find
+Valve's library either way.
+
 ## The app id
 
 Valve gives each game an app id when you sign up on the Steamworks site. Until

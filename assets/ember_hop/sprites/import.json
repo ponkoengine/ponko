@@ -1,0 +1,17 @@
+{
+  "format": "ponko-import",
+  "version": 1,
+  "files": {
+    "hero.png": {
+      "sheet": {
+        "frame": [16, 16],
+        "clips": {
+          "idle": { "frames": [0, 1], "fps": 3 },
+          "run": { "frames": [2, 3, 4, 5], "fps": 10 },
+          "jump": { "frames": [6] },
+          "fall": { "frames": [7] }
+        }
+      }
+    }
+  }
+}

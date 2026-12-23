@@ -534,11 +534,11 @@ fn c_aseprite_loads_frames_and_starts_tags_on_live_entities() {
             PONKO_NOT_FOUND
         );
         assert_eq!(
-            ponko_ctx_play_aseprite(ctx, entity, path.as_ptr(), false, c"Missing".as_ptr(), null()),
+            ponko_ctx_play_sprite(ctx, entity, path.as_ptr(), null(), c"Missing".as_ptr(), null(), false),
             PONKO_NOT_FOUND
         );
         assert_eq!(
-            ponko_ctx_play_aseprite(ctx, entity, path.as_ptr(), false, c"Run".as_ptr(), null()),
+            ponko_ctx_play_sprite(ctx, entity, path.as_ptr(), null(), c"Run".as_ptr(), null(), false),
             PONKO_OK
         );
         let mut component = 0;
