@@ -154,7 +154,8 @@ impl Ctx {
     /// (if a prefab spawned it) and every entity attached to one of them,
     /// by [`Attached`](crate::attach::Attached) or its 3D form, a skin or joint attachment, or a 3D
     /// joint between two of them. Their transforms are saved relative to
-    /// `e`'s, and their references to each other are kept. Included prefabs
+    /// `e`'s, and their references to each other are kept. What `e` itself
+    /// is attached to isn't in the prefab, so it spawns free. Included prefabs
     /// are saved as their entities, not as a link to their file. An entity
     /// with no children is saved as a version-1 file, as before.
     ///
@@ -308,6 +309,18 @@ impl Ctx {
         if is_gltf(path) {
             return self.spawn_gltf_prefab(path, at.into());
         }
+        self.spawn_prefab_file(path, Some(at.into()))
+    }
+
+    /// Spawns prefab file `path` at the origin of whatever space its root
+    /// is in: unlike [`spawn_prefab`](Self::spawn_prefab), which places the
+    /// root, this gives it no transform its file doesn't have. For the
+    /// editor, which writes what it opened back.
+    pub(crate) fn spawn_prefab_document(&mut self, path: &str) -> Result<Entity, crate::error::Error> {
+        self.spawn_prefab_file(path, None)
+    }
+
+    fn spawn_prefab_file(&mut self, path: &str, at: Option<Placement>) -> Result<Entity, crate::error::Error> {
         let in_prefab = |e: crate::error::Error| e.context(path).with_path(path);
         let file = self.prefab_file(path).map_err(in_prefab)?;
         if let [single] = &file.entries[..]
@@ -315,19 +328,18 @@ impl Ctx {
         {
             // One entity: spawned whole, as files from before trees were.
             let components = Value::Object(single.components.clone());
-            let e = spawn_at(&mut self.world, components, at.into()).map_err(in_prefab)?;
+            let e = spawn_at(&mut self.world, components, at).map_err(in_prefab)?;
             return self.prefab_terrain(e).map_err(in_prefab);
         }
         let mut tree = Tree::default();
         let spawned = self
             .spawn_prefab_entities(path, &file, &mut Vec::new(), &mut tree)
-            .and_then(|root| {
-                place_root(&mut self.world, root, at.into())?;
+            .inspect(|&root| {
+                place_root(&mut self.world, root, at);
                 // Parents first: a part's parent is placed before the part.
                 for &(part, parent) in tree.relative.iter().rev() {
                     compose(&mut self.world, part, parent);
                 }
-                Ok(root)
             });
         let root = spawned.map_err(|e| {
             for &e in &tree.spawned {
@@ -763,8 +775,18 @@ impl PrefabFile {
 }
 
 /// Puts a prefab tree's root at `at`, as [`spawn_at`] does for one entity.
-fn place_root(world: &mut ponko_ecs::World, root: Entity, at: Placement) -> Result<(), crate::error::Error> {
+fn place_root(world: &mut ponko_ecs::World, root: Entity, at: Option<Placement>) {
     use crate::d2::Transform as T2;
+    let Some(at) = at else {
+        if let Some(t) = world.get_mut::<T2>(root) {
+            t.position = Vec2::ZERO;
+        }
+        #[cfg(feature = "3d")]
+        if let Some(t) = world.get_mut::<crate::d3::Transform>(root) {
+            t.position = glam::Vec3::ZERO;
+        }
+        return;
+    };
     match at {
         Placement::Position2(at) => match world.get_mut::<T2>(root) {
             Some(t) => t.position = at,
@@ -779,7 +801,6 @@ fn place_root(world: &mut ponko_ecs::World, root: Entity, at: Placement) -> Resu
         #[cfg(feature = "3d")]
         Placement::D3(at) => drop(world.insert(root, at)),
     }
-    Ok(())
 }
 
 /// Turns `part`'s transforms, relative to `parent`'s, into world ones.
@@ -839,6 +860,38 @@ pub(crate) fn relative_to(world: &ponko_ecs::World, part: Entity, root: Entity, 
         if let Ok(v) = crate::reflect::to_json(&local) {
             json["Transform3D"] = v;
         }
+    }
+}
+
+/// The components that hang an entity off another one.
+pub(crate) const PARENT_LINKS: [&str; 4] = ["Attached", "Attached3D", "AttachToJoint", "SkinOf"];
+
+/// The entity that component `name` of `e` hangs it off, if it's one of
+/// [`PARENT_LINKS`].
+pub(crate) fn link_target(world: &ponko_ecs::World, e: Entity, name: &str) -> Option<Entity> {
+    match name {
+        "Attached" => world.get::<crate::attach::Attached>(e).map(|a| a.to),
+        #[cfg(feature = "3d")]
+        "Attached3D" => world.get::<crate::attach::Attached3D>(e).map(|a| a.to),
+        #[cfg(feature = "3d")]
+        "AttachToJoint" => world.get::<crate::anim::AttachToJoint>(e).map(|a| a.skeleton),
+        #[cfg(feature = "3d")]
+        "SkinOf" => world.get::<crate::anim::SkinOf>(e).map(|s| s.0),
+        _ => None,
+    }
+}
+
+/// Takes out of `components`, those of `e`, each link that hangs it off an
+/// entity that isn't in `inside`: where they are spawned again there is no
+/// such entity, or its id is a stranger's.
+pub(crate) fn drop_outside_links(
+    world: &ponko_ecs::World,
+    e: Entity,
+    inside: &std::collections::HashSet<Entity>,
+    components: &mut Value,
+) {
+    if let Value::Object(map) = components {
+        map.retain(|name, _| link_target(world, e, name).is_none_or(|to| inside.contains(&to)));
     }
 }
 
@@ -1028,7 +1081,20 @@ fn is_gltf(path: &str) -> bool {
     ext.is_some_and(|e| e.eq_ignore_ascii_case("gltf") || e.eq_ignore_ascii_case("glb"))
 }
 
-fn spawn_at(world: &mut ponko_ecs::World, mut components: Value, at: Placement) -> Result<Entity, crate::error::Error> {
+/// Spawns `components` at `at`; `None`: at the origin, with only the
+/// transforms they have.
+fn spawn_at(
+    world: &mut ponko_ecs::World,
+    mut components: Value,
+    at: Option<Placement>,
+) -> Result<Entity, crate::error::Error> {
+    let Some(at) = at else {
+        let e = world
+            .spawn_json(components)
+            .map_err(|e| crate::reflect::explain_error(world, e))?;
+        place_root(world, e, None);
+        return Ok(e);
+    };
     match at {
         Placement::Position2(at) => match components.get_mut("Transform2D") {
             Some(t) => t["position"] = json!([at.x, at.y]),

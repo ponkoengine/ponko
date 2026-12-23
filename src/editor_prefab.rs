@@ -10,7 +10,8 @@
 //! the instance's entities and each component of each entity is compared
 //! (numbers within a small tolerance), the root by number, the parts by
 //! their place in `PrefabParts`. Then the copy is despawned. Where the
-//! instance stands (its root's transform) is its own, never an override.
+//! instance stands (its root's transform, and what the root is attached to)
+//! is its own, never an override.
 //!
 //! A prefab that includes other prefabs is laid out by its file: each of
 //! its entries is one entity of the instance, or an included prefab's
@@ -35,7 +36,7 @@ use crate::ctx::Ctx;
 use crate::error::{Error, ErrorKind};
 use crate::hierarchy::PrefabInstance;
 use crate::reflect::WorldReflect;
-use crate::scene::{Placement, PrefabFile, PrefabParts};
+use crate::scene::{PARENT_LINKS, Placement, PrefabFile, PrefabParts, drop_outside_links, link_target};
 
 /// Components that are links spawning makes (or the engine keeps), not
 /// content: never compared.
@@ -383,7 +384,8 @@ pub(crate) fn compare(ctx: &mut Ctx, root: Entity) -> Result<Comparison, Error> 
     let fresh_root = ctx.spawn_prefab(&path, position(&ctx.world, root))?;
     // Captured before the copy's links are pointed at the instance.
     let fresh: Vec<Entity> = members(&ctx.world, fresh_root).into_iter().flatten().collect();
-    let out = compare_copy(ctx, &path, &inst, &fresh, attached);
+    let inside: HashSet<Entity> = inst.iter().flatten().chain(&attached).copied().collect();
+    let out = compare_copy(ctx, &path, &inst, &fresh, attached, &inside);
     for e in fresh {
         ctx.world.despawn(e);
     }
@@ -392,7 +394,13 @@ pub(crate) fn compare(ctx: &mut Ctx, root: Entity) -> Result<Comparison, Error> 
 
 /// Compares `slice` (an included prefab's entities in an instance, its
 /// root first) with prefab `path` spawned alone where its root stands.
-fn compare_slice(ctx: &mut Ctx, path: &str, slice: &[Option<Entity>]) -> Result<Comparison, Error> {
+/// `inside` is every entity of the including prefab.
+fn compare_slice(
+    ctx: &mut Ctx,
+    path: &str,
+    slice: &[Option<Entity>],
+    inside: &HashSet<Entity>,
+) -> Result<Comparison, Error> {
     let root = slice.first().copied().flatten().ok_or_else(|| {
         Error::new(
             ErrorKind::Invalid,
@@ -401,19 +409,22 @@ fn compare_slice(ctx: &mut Ctx, path: &str, slice: &[Option<Entity>]) -> Result<
     })?;
     let fresh_root = ctx.spawn_prefab(path, position(&ctx.world, root))?;
     let fresh: Vec<Entity> = members(&ctx.world, fresh_root).into_iter().flatten().collect();
-    let out = compare_copy(ctx, path, slice, &fresh, Vec::new());
+    let out = compare_copy(ctx, path, slice, &fresh, Vec::new(), inside);
     for e in fresh {
         ctx.world.despawn(e);
     }
     out
 }
 
+/// Compares the entities `inst` with the copy's, `fresh`. A root attached
+/// to something that isn't `inside` was placed there: no override.
 fn compare_copy(
     ctx: &mut Ctx,
     path: &str,
     inst: &[Option<Entity>],
     fresh: &[Entity],
     attached: Vec<Entity>,
+    inside: &HashSet<Entity>,
 ) -> Result<Comparison, Error> {
     let world = &mut ctx.world;
     // The copy's references name the instance's entities from here on.
@@ -449,7 +460,8 @@ fn compare_copy(
         let (Value::Object(want), Value::Object(have)) = (world.entity_json(f)?, world.entity_json(i)?) else {
             continue;
         };
-        let skip = |name: &str| LINKS.contains(&name) || (member == 0 && PLACEMENT.contains(&name));
+        let hung = |name: &str| link_target(world, i, name).is_some_and(|to| !inside.contains(&to));
+        let skip = |name: &str| LINKS.contains(&name) || (member == 0 && (PLACEMENT.contains(&name) || hung(name)));
         let mut names: Vec<&String> = want.keys().chain(have.keys()).filter(|n| !skip(n)).collect();
         names.sort();
         names.dedup();
@@ -522,8 +534,8 @@ impl Editor {
         Ok(root)
     }
 
-    /// Places prefab `root`'s file again where `root` stands, in its place:
-    /// `root` and its parts are deleted (not what the scene attached to
+    /// Places prefab `root`'s file again where `root` stands, in its place
+    /// (attached to what it was attached to): `root` and its parts are deleted (not what the scene attached to
     /// them, which hangs off the new ones), and `keep`'s instance values are
     /// written onto the new entities. Returns the new root.
     fn replace_instance(&mut self, ctx: &mut Ctx, root: Entity, keep: &[Override]) -> Result<Entity, Error> {
@@ -535,12 +547,22 @@ impl Editor {
             .into_iter()
             .filter(|e| !own.contains(e))
             .collect();
+        let hung: Vec<(&str, Value)> = PARENT_LINKS
+            .into_iter()
+            .filter(|name| {
+                link_target(&ctx.world, root, name).is_some_and(|to| !own.contains(&to) && !extras.contains(&to))
+            })
+            .filter_map(|name| Some((name, ctx.world.get_json(root, name).ok()?)))
+            .collect();
         let saved = snapshot(&ctx.world, &own)?;
         for &e in &own {
             ctx.world.despawn(e);
         }
         self.record(Undo::Despawned(saved));
         let new_root = self.spawn_prefab(ctx, &path, at)?;
+        for (name, value) in hung {
+            self.set(ctx, new_root, name, value)?;
+        }
         let new = members(&ctx.world, new_root);
         let map: HashMap<Entity, Entity> = old
             .iter()
@@ -557,14 +579,10 @@ impl Editor {
         }
         // What the scene attached to the old entities hangs off the new ones.
         for x in extras {
-            for name in ["Attached", "Attached3D"] {
-                let Ok(mut v) = ctx.world.get_json(x, name) else {
-                    continue;
-                };
-                let to = v["to"].as_u64().map(Entity::from_bits);
-                if let Some(to) = to.and_then(|t| map.get(&t)) {
-                    v["to"] = json!(to.to_bits());
-                    self.set(ctx, x, name, v)?;
+            for name in PARENT_LINKS {
+                if link_target(&ctx.world, x, name).is_some_and(|to| map.contains_key(&to)) {
+                    let link = ctx.world.get_json(x, name)?;
+                    Entity::with_remap(&map, || self.set(ctx, x, name, link))?;
                 }
             }
         }
@@ -781,13 +799,14 @@ fn tree_json(ctx: &mut Ctx, path: &str, inst: &[Option<Entity>], added: &[Entity
         .copied()
         .flatten()
         .ok_or_else(|| Error::new(ErrorKind::Invalid, format!("the root of {path} was deleted")))?;
+    let inside: HashSet<Entity> = inst.iter().flatten().chain(added).copied().collect();
     let mut entities = Vec::with_capacity(inst.len() + added.len());
     let mut at = 0;
     for slot in slots(ctx, path)? {
         match slot {
             Slot::Own => {
                 if let Some(Some(e)) = inst.get(at) {
-                    entities.push(own_json(&ctx.world, *e, root)?);
+                    entities.push(own_json(&ctx.world, *e, root, &inside)?);
                 }
                 at += 1;
             }
@@ -797,12 +816,12 @@ fn tree_json(ctx: &mut Ctx, path: &str, inst: &[Option<Entity>], added: &[Entity
                 if slice.iter().all(Option::is_none) {
                     continue;
                 }
-                entities.push(included_json(ctx, &inner, &slice, root)?);
+                entities.push(included_json(ctx, &inner, &slice, root, &inside)?);
             }
         }
     }
     for &e in added {
-        entities.push(own_json(&ctx.world, e, root)?);
+        entities.push(own_json(&ctx.world, e, root, &inside)?);
     }
     Ok(match &entities[..] {
         [one] if one.get("prefab").is_none() => {
@@ -815,9 +834,11 @@ fn tree_json(ctx: &mut Ctx, path: &str, inst: &[Option<Entity>], added: &[Entity
 }
 
 /// Entity `e` of a prefab with root `root` as a file entry: its components,
-/// placed relative to the root (the root at the origin).
-fn own_json(world: &ponko_ecs::World, e: Entity, root: Entity) -> Result<Value, Error> {
+/// placed relative to the root (the root at the origin), without a link to
+/// anything that isn't `inside` the prefab.
+fn own_json(world: &ponko_ecs::World, e: Entity, root: Entity, inside: &HashSet<Entity>) -> Result<Value, Error> {
     let mut c = placed_json(world, e, root)?;
+    drop_outside_links(world, e, inside, &mut c);
     if let Value::Object(map) = &mut c {
         for link in NOT_WRITTEN {
             map.remove(link);
@@ -846,8 +867,14 @@ fn placed_json(world: &ponko_ecs::World, e: Entity, root: Entity) -> Result<Valu
 /// The entry of included prefab `inner` whose entities in the instance are
 /// `slice`: the link, its root's place and changed components, the
 /// components it lost (`remove`) and its parts' changes (`parts`).
-fn included_json(ctx: &mut Ctx, inner: &str, slice: &[Option<Entity>], root: Entity) -> Result<Value, Error> {
-    let cmp = compare_slice(ctx, inner, slice)?;
+fn included_json(
+    ctx: &mut Ctx,
+    inner: &str,
+    slice: &[Option<Entity>],
+    root: Entity,
+    inside: &HashSet<Entity>,
+) -> Result<Value, Error> {
+    let cmp = compare_slice(ctx, inner, slice, inside)?;
     if cmp.missing > 0 {
         return Err(Error::new(
             ErrorKind::Unsupported,
@@ -862,6 +889,10 @@ fn included_json(ctx: &mut Ctx, inner: &str, slice: &[Option<Entity>], root: Ent
     let mut remove = Vec::new();
     let mut parts: BTreeMap<usize, (serde_json::Map<String, Value>, Vec<String>)> = BTreeMap::new();
     for o in cmp.overrides {
+        // Attached to something outside the prefab: not the prefab's.
+        if link_target(&ctx.world, o.entity, &o.component).is_some_and(|to| !inside.contains(&to)) {
+            continue;
+        }
         match (o.member, o.instance) {
             (0, Some(v)) => drop(components.insert(o.component, v)),
             (0, None) => remove.push(o.component),
@@ -981,6 +1012,44 @@ mod tests {
             .iter()
             .map(|o| (o.member, o.component.clone(), o.kind()))
             .collect()
+    }
+
+    #[test]
+    fn what_a_prefab_root_is_attached_to_is_its_place_and_never_in_the_file() {
+        use crate::attach::Attached;
+        let mut files = TempAssets(Vec::new());
+        let (path, saved) = (TempAssets::name("hung"), TempAssets::name("hung-saved"));
+        files.write(&path, &cart());
+        files.write(&saved, &cart());
+        let mut ctx = game();
+        let crane = ctx.world.spawn((T2::at(vec2(0.0, 200.0)),));
+        let root = place(&mut ctx, &path, vec2(100.0, 50.0));
+        let other = place(&mut ctx, &path, vec2(300.0, 0.0));
+        ctx.edit(|ed, ctx| ed.set_parent(ctx, root, Some(crane))).unwrap();
+        assert!(compare(&mut ctx, root).unwrap().is_clean());
+
+        // Saved as a prefab it spawns free, with its wheel on it.
+        ctx.save_prefab(root, &saved).unwrap();
+        let free = ctx.spawn_prefab(&saved, vec2(7.0, 0.0)).unwrap();
+        assert!(ctx.world.get::<Attached>(free).is_none());
+        let w = wheel(&ctx, free);
+        assert_eq!(ctx.world.get::<Attached>(w).unwrap().to, free);
+
+        // Apply writes the change, and hangs no other instance on the crane.
+        ctx.edit(|ed, ctx| ed.set(ctx, root, "Hp", json!({ "now": 3.0, "max": 10.0 })))
+            .unwrap();
+        ctx.edit(|ed, ctx| ed.apply_to_prefab(ctx, root)).unwrap();
+        assert_eq!(ctx.world.get::<Hp>(other).unwrap().now, 3.0);
+        assert!(ctx.world.get::<Attached>(other).is_none());
+
+        // Reverted, also when it has to be placed again: still attached.
+        let w = wheel(&ctx, root);
+        ctx.edit(|ed, ctx| ed.delete(ctx, w)).unwrap();
+        let root = ctx.edit(|ed, ctx| ed.revert_instance(ctx, root)).unwrap();
+        assert_eq!(ctx.world.get::<Attached>(root).unwrap().to, crane);
+        let at = ctx.world.get::<T2>(root).unwrap().position;
+        assert!(at.distance(vec2(100.0, 50.0)) < 1e-3, "{at}");
+        assert!(compare(&mut ctx, root).unwrap().is_clean());
     }
 
     #[test]

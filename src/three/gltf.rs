@@ -1465,15 +1465,16 @@ fn read_clips(
     pointers: &Pointers<'_>,
     (name, warnings): (&str, &mut Vec<String>),
 ) -> Result<(Vec<super::AnimationClip>, Vec<ClipMaterials>), String> {
-    use super::{
-        AnimatedProperty, AnimationClip, AnimationTrack, Interpolation, JointAnimation, PropertyAnimation, Skeleton,
-    };
+    use super::{AnimatedProperty, AnimationClip, Interpolation, JointAnimation, PropertyAnimation, Skeleton};
     use gltf::animation::util::ReadOutputs;
     let source = Skeleton::try_new(rig.joints.clone())?;
     let mut materials_of = Vec::new();
     let clips = document
         .animations()
         .map(|animation| {
+            // For warnings.
+            let label = animation.name().map_or_else(String::new, |n| format!(" \"{n}\""));
+            let here = format!("{name}: animation {}{label}", animation.index());
             let mut tracks: Vec<JointAnimation> = Vec::new();
             let mut morphs = Vec::new();
             let mut properties: Vec<PropertyAnimation> = Vec::new();
@@ -1516,6 +1517,7 @@ fn read_clips(
                     .collect();
                 match target {
                     gltf_ext::PointerTarget::Node(node, value) => {
+                        let at_node = (here.as_str(), "node", node);
                         let joint = rig.of_node.get(node).copied().unwrap_or(u16::MAX);
                         if joint == u16::MAX {
                             continue; // not in the scene
@@ -1527,12 +1529,17 @@ fn read_clips(
                                 .into_iter()
                                 .map(|v| if v.x != 0.0 { glam::Vec4::X } else { glam::Vec4::ZERO })
                                 .collect();
-                            let track = AnimationTrack::try_new(times, values, channel.interpolation)?;
+                            let Some(track) = usable_track(times, values, channel.interpolation, at_node, warnings)
+                            else {
+                                continue;
+                            };
                             properties.retain(|p| p.target != AnimatedProperty::JointVisible(joint));
                             properties.push(PropertyAnimation::new(AnimatedProperty::JointVisible(joint), track));
                             continue;
                         }
-                        let track = AnimationTrack::try_new(times, values, channel.interpolation)?;
+                        let Some(track) = usable_track(times, values, channel.interpolation, at_node, warnings) else {
+                            continue;
+                        };
                         let at = tracks.iter().position(|t| t.joint == joint).unwrap_or_else(|| {
                             tracks.push(JointAnimation::new(joint, rig.joints[joint].name.clone()));
                             tracks.len() - 1
@@ -1544,7 +1551,10 @@ fn read_clips(
                         }
                     }
                     gltf_ext::PointerTarget::Material(material, property) => {
-                        let track = AnimationTrack::try_new(times, values, channel.interpolation)?;
+                        let at = (here.as_str(), "material", material);
+                        let Some(track) = usable_track(times, values, channel.interpolation, at, warnings) else {
+                            continue;
+                        };
                         materials.retain(|(m, p, _)| (*m, *p) != (material, property));
                         materials.push((material, property, track));
                     }
@@ -1578,6 +1588,7 @@ fn read_clips(
                     continue;
                 }
                 let joint = usize::from(joint);
+                let at_node = (here.as_str(), "node", target.node.value());
                 let reader = channel.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
                 let times: Vec<f32> = reader.read_inputs().ok_or("animation has no key times")?.collect();
                 let interpolation = match channel.sampler().interpolation() {
@@ -1608,16 +1619,12 @@ fn read_clips(
                             if !data.morph_targets.iter().any(|t| t.name == *name) {
                                 continue;
                             }
-                            let track = AnimationTrack::try_new(
-                                times.clone(),
-                                values
-                                    .iter()
-                                    .skip(k)
-                                    .step_by(names.len())
-                                    .map(|v| glam::Vec4::new(*v, 0., 0., 0.))
-                                    .collect(),
-                                interpolation,
-                            )?;
+                            let values = values.iter().skip(k).step_by(names.len());
+                            let values = values.map(|v| glam::Vec4::new(*v, 0., 0., 0.)).collect();
+                            let Some(track) = usable_track(times.clone(), values, interpolation, at_node, warnings)
+                            else {
+                                continue;
+                            };
                             if let Some(at) = morphs.iter().position(|t: &super::MorphAnimation| t.name == *name) {
                                 morphs.remove(at);
                             }
@@ -1626,7 +1633,9 @@ fn read_clips(
                         continue;
                     }
                 };
-                let track = AnimationTrack::try_new(times, values, interpolation)?;
+                let Some(track) = usable_track(times, values, interpolation, at_node, warnings) else {
+                    continue;
+                };
                 let at = tracks.iter().position(|t| t.joint == joint).unwrap_or_else(|| {
                     tracks.push(JointAnimation::new(joint, rig.joints[joint].name.clone()));
                     tracks.len() - 1
@@ -1650,6 +1659,45 @@ fn read_clips(
         })
         .collect::<Result<Vec<_>, String>>()?;
     Ok((clips, materials_of))
+}
+
+/// A channel's track. Exporters write key times glTF doesn't allow: of keys
+/// at the same time the last stays, and a channel that can't be played
+/// (times that go back or are negative, values that don't fit) is `None`.
+/// Both warn, saying where: `at` is the file and animation, what the channel
+/// moves and its index.
+fn usable_track(
+    mut times: Vec<f32>,
+    mut values: Vec<glam::Vec4>,
+    interpolation: super::Interpolation,
+    at: (&str, &str, usize),
+    warnings: &mut Vec<String>,
+) -> Option<super::AnimationTrack> {
+    let per_key = if interpolation == super::Interpolation::CubicSpline {
+        3
+    } else {
+        1
+    };
+    let keys = times.len();
+    if values.len() == keys * per_key {
+        let stays = |i: usize| times.get(i + 1) != Some(&times[i]);
+        let mut value = 0..values.len();
+        values.retain(|_| stays(value.next().unwrap_or(0) / per_key));
+        times.dedup();
+    }
+    let dropped = keys - times.len();
+    let track = super::AnimationTrack::try_new(times, values, interpolation);
+    let problem = match &track {
+        Ok(_) if dropped == 0 => return track.ok(),
+        Ok(_) => format!("left out {dropped} of {keys} keys, at the time of the next one"),
+        Err(e) => format!("doesn't play this channel: {}", e.message()),
+    };
+    let warning = format!("{}, {} {}: {problem}", at.0, at.1, at.2);
+    // The morph targets of one channel share its times: said once.
+    if warnings.last() != Some(&warning) {
+        warnings.push(warning);
+    }
+    track.ok()
 }
 
 /// A morph target's offsets: none, or one per corner.
@@ -3071,6 +3119,67 @@ mod tests {
         clip.sample(1.0, &mut skeleton);
         assert_eq!(skeleton.pose[3].position, Vec3::Y * 2.0);
         assert_eq!(skeleton.pose[0].scale, Vec3::splat(2.0));
+    }
+
+    #[test]
+    fn channels_with_bad_key_times_are_repaired_or_left_out() {
+        // One animation per set of times, each moving node 4 along x by its key's number.
+        let cases = [
+            [0.0f32, 0.5, 1.0, 1.5],
+            [0.0, 0.5, 0.5, 1.0],
+            [0.0, 1.0, 0.5, 2.0],
+            [-1.0, 0.0, 1.0, 2.0],
+        ];
+        let mut bytes: Vec<u8> = Vec::new();
+        let (mut animations, mut views, mut accessors) = (Vec::new(), String::new(), String::new());
+        for key in 0..4 {
+            bytes.extend([key as f32, 0.0, 0.0].into_iter().flat_map(f32::to_le_bytes));
+        }
+        views += r#", { "buffer": 0, "byteLength": 48 }"#;
+        accessors += r#", { "bufferView": 4, "componentType": 5126, "count": 4, "type": "VEC3" }"#;
+        for (i, times) in cases.iter().enumerate() {
+            views += &format!(
+                r#", {{ "buffer": 0, "byteOffset": {}, "byteLength": 16 }}"#,
+                bytes.len()
+            );
+            accessors += &format!(
+                r#", {{ "bufferView": {}, "componentType": 5126, "count": 4, "type": "SCALAR", "min": [-1], "max": [2] }}"#,
+                i + 5
+            );
+            animations.push(format!(
+                r#"{{ "name": "clip{i}", "samplers": [{{ "input": {}, "output": 4 }}],
+                "channels": [{{ "sampler": 0, "target": {{ "node": 4, "path": "translation" }} }}] }}"#,
+                i + 5
+            ));
+            bytes.extend(times.iter().flat_map(|t| t.to_le_bytes()));
+        }
+        let text = skinned_gltf()
+            .replace("\"buffer\": 0", "\"buffer\": 1")
+            .replace(
+                "\"buffers\": [",
+                &format!(
+                    r#""animations": [{}], "buffers": [{{ "byteLength": {}, "uri": "data:application/octet-stream;base64,{}" }},"#,
+                    animations.join(","),
+                    bytes.len(),
+                    to_base64(&bytes)
+                ),
+            )
+            .replace(r#""byteOffset": 96, "byteLength": 128 }"#, &format!(r#""byteOffset": 96, "byteLength": 128 }}{views}"#))
+            .replace(r#""type": "MAT4" }"#, &format!(r#""type": "MAT4" }}{accessors}"#));
+        let loaded = load("bad.gltf", text.as_bytes(), &mut |f| Err(f.into()), &|_| false).unwrap();
+        assert_eq!(loaded.data.positions.len(), 6, "the meshes load");
+        let track = |clip: usize| loaded.clips[clip].tracks().first().and_then(|t| t.translation.as_ref());
+        assert_eq!(track(0).unwrap().times(), &cases[0]);
+        let repaired = track(1).unwrap();
+        assert_eq!(repaired.times(), &[0.0, 0.5, 1.0]);
+        let x: Vec<f32> = repaired.values().iter().map(|v| v.x).collect();
+        assert_eq!(x, [0.0, 2.0, 3.0], "the last key of a time stays");
+        assert!(track(2).is_none() && track(3).is_none());
+        assert_eq!(loaded.warnings.len(), 3, "{:?}", loaded.warnings);
+        for (warning, clip) in loaded.warnings.iter().zip(1..) {
+            let at = format!("bad.gltf: animation {clip} \"clip{clip}\", node 4");
+            assert!(warning.starts_with(&at), "{warning}");
+        }
     }
 
     #[test]
