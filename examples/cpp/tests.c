@@ -4,6 +4,51 @@
 #include <stdlib.h>
 #include <string.h>
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "failed: %s\n", #x); abort(); } } while (0)
+/* Short forms of the versioned calls, for tests that only look at the base
+ * settings: each sets the header, and the set calls keep every other field. */
+#define VERSIONED(type, name, v) type name = {.struct_size = sizeof name, .version = v}
+static PonkoStatus get_lighting(PonkoCtx* ctx, PonkoLighting* out) {
+    VERSIONED(PonkoLightingEx, l, PONKO_LIGHTING_EX_VERSION);
+    PonkoStatus s = ponko_ctx_lighting_ex(ctx, &l);
+    *out = l.lighting;
+    return s;
+}
+static PonkoStatus set_lighting(PonkoCtx* ctx, const PonkoLighting* lighting) {
+    VERSIONED(PonkoLightingEx, l, PONKO_LIGHTING_EX_VERSION);
+    CHECK(ponko_ctx_lighting_ex(ctx, &l) == PONKO_OK);
+    l.lighting = *lighting;
+    return ponko_ctx_set_lighting_ex(ctx, &l);
+}
+static PonkoStatus get_post(PonkoCtx* ctx, PonkoPost* out) {
+    VERSIONED(PonkoPostEx, p, PONKO_POST_EX_VERSION);
+    PonkoStatus s = ponko_ctx_post_ex(ctx, &p);
+    *out = p.post;
+    return s;
+}
+static PonkoStatus set_post(PonkoCtx* ctx, const PonkoPost* post) {
+    VERSIONED(PonkoPostEx, p, PONKO_POST_EX_VERSION);
+    CHECK(ponko_ctx_post_ex(ctx, &p) == PONKO_OK);
+    p.post = *post;
+    return ponko_ctx_set_post_ex(ctx, &p);
+}
+static PonkoStatus create_material(PonkoCtx* ctx, const PonkoMaterialDesc* desc, PonkoMaterial* out) {
+    VERSIONED(PonkoMaterialDescEx, d, PONKO_MATERIAL_DESC_EX_VERSION);
+    CHECK(ponko_material_desc_ex_defaults(&d) == PONKO_OK);
+    d.desc = *desc;
+    return ponko_ctx_create_material_ex(ctx, &d, out);
+}
+static PonkoQueryFilterEx query_filter(void) {
+    VERSIONED(PonkoQueryFilterEx, f, PONKO_QUERY_FILTER_EX_VERSION);
+    CHECK(ponko_query_filter_ex_defaults(&f) == PONKO_OK);
+    return f;
+}
+static PonkoStatus ui_frame(PonkoCtx* ctx, uint64_t target, PonkoVec2 viewport, const PonkoUiInput* input) {
+    if (!input) return ponko_ctx_ui_frame_ex(ctx, target, viewport, NULL);
+    VERSIONED(PonkoUiInputEx, in, PONKO_UI_INPUT_EX_VERSION);
+    CHECK(ponko_ui_input_ex_default(&in) == PONKO_OK);
+    in.input = *input;
+    return ponko_ctx_ui_frame_ex(ctx, target, viewport, &in);
+}
 typedef struct { int x; } Position;
 typedef struct { PonkoWorld* world; size_t seen; uint64_t entity; } Context;
 static void visit(const PonkoChunk* chunk, void* user) {
@@ -30,7 +75,7 @@ static void setup(PonkoCtx* ctx, void* user) {
     CHECK(ponko_ctx_create_gpu_buffer(ctx, 0, NULL, 0, &buffer) == PONKO_INVALID_ARGUMENT);
     PonkoMaterial batch_material;
     PonkoMaterialDesc batch_desc = ponko_material_desc((PonkoColor){1,1,1,1});
-    CHECK(ponko_ctx_create_material(ctx, &batch_desc, &batch_material) == PONKO_OK);
+    CHECK(create_material(ctx, &batch_desc, &batch_material) == PONKO_OK);
     PonkoMeshData* batch_data = ponko_mesh_data_cube(1.0f);
     PonkoMesh batch_mesh;
     CHECK(ponko_ctx_create_mesh(ctx, batch_data, batch_material, &batch_mesh) == PONKO_OK);
@@ -51,13 +96,13 @@ static void setup(PonkoCtx* ctx, void* user) {
     bool live = true;
     CHECK(ponko_ctx_handle_is_live(ctx, PONKO_HANDLE_GPU_BUFFER, buffer.id, &live) == PONKO_OK && !live);
     CHECK(ponko_ctx_handle_is_live(ctx, PONKO_HANDLE_MESH, batch_mesh.id, &live) == PONKO_OK && live);
-    PonkoLiveCounts counts;
-    CHECK(ponko_ctx_live_counts(ctx, &counts) == PONKO_OK && counts.gpu_buffers == 0);
-    size_t meshes = counts.meshes;
+    VERSIONED(PonkoLiveCountsEx, counts, PONKO_LIVE_COUNTS_EX_VERSION);
+    CHECK(ponko_ctx_live_counts_ex(ctx, &counts) == PONKO_OK && counts.counts.gpu_buffers == 0);
+    size_t meshes = counts.counts.meshes;
     CHECK(ponko_ctx_handle_free(ctx, PONKO_HANDLE_MESH, batch_mesh.id) == PONKO_OK);
     CHECK(ponko_ctx_handle_free(ctx, PONKO_HANDLE_MESH, batch_mesh.id) == PONKO_OK);
     CHECK(ponko_ctx_handle_is_live(ctx, PONKO_HANDLE_MESH, batch_mesh.id, &live) == PONKO_OK && !live);
-    CHECK(ponko_ctx_live_counts(ctx, &counts) == PONKO_OK && counts.meshes == meshes - 1);
+    CHECK(ponko_ctx_live_counts_ex(ctx, &counts) == PONKO_OK && counts.counts.meshes == meshes - 1);
     CHECK(ponko_ctx_handle_is_live(ctx, PONKO_HANDLE_TEXTURE, PONKO_HANDLE_NONE, &live) == PONKO_OK && !live);
     CHECK(ponko_ctx_handle_free(ctx, PONKO_HANDLE_MATERIAL, PONKO_HANDLE_NONE) == PONKO_OK);
     CHECK(ponko_ctx_handle_free(ctx, 99, 0) == PONKO_INVALID_ARGUMENT);
@@ -110,14 +155,14 @@ static void setup(PonkoCtx* ctx, void* user) {
     CHECK(ponko_ctx_set_occlusion_culling(ctx, false) == PONKO_OK);
     CHECK(ponko_ctx_occlusion_culling(NULL, &culling) == PONKO_INVALID_ARGUMENT);
     PonkoLighting light;
-    CHECK(ponko_ctx_lighting(ctx, &light) == PONKO_OK && !light.has_equator);
+    CHECK(get_lighting(ctx, &light) == PONKO_OK && !light.has_equator);
     light.has_equator = true;
     light.equator_color = (PonkoColor){0, 1, 0, 1};
-    CHECK(ponko_ctx_set_lighting(ctx, &light) == PONKO_OK);
+    CHECK(set_lighting(ctx, &light) == PONKO_OK);
     PonkoLighting lit;
-    CHECK(ponko_ctx_lighting(ctx, &lit) == PONKO_OK && lit.has_equator && lit.equator_color.g == 1);
+    CHECK(get_lighting(ctx, &lit) == PONKO_OK && lit.has_equator && lit.equator_color.g == 1);
     light.has_equator = false;
-    CHECK(ponko_ctx_set_lighting(ctx, &light) == PONKO_OK);
+    CHECK(set_lighting(ctx, &light) == PONKO_OK);
     /* Shader status: what compiled, and where an error is in the game's WGSL. */
     size_t shaders_before = 0;
     CHECK(ponko_ctx_shader_status_count(ctx, &shaders_before) == PONKO_OK);
@@ -157,32 +202,32 @@ static void setup(PonkoCtx* ctx, void* user) {
     CHECK(!light.gi_enabled && light.gi_spacing == 2 && light.gi_probes_per_frame == 4);
     light.gi_enabled = true;
     light.gi_probes_per_frame = 0;
-    CHECK(ponko_ctx_set_lighting(ctx, &light) == PONKO_INVALID_ARGUMENT);
+    CHECK(set_lighting(ctx, &light) == PONKO_INVALID_ARGUMENT);
     light.gi_probes_per_frame = 8;
-    CHECK(ponko_ctx_set_lighting(ctx, &light) == PONKO_OK);
-    CHECK(ponko_ctx_lighting(ctx, &lit) == PONKO_OK && lit.gi_enabled && lit.gi_probes_per_frame == 8);
+    CHECK(set_lighting(ctx, &light) == PONKO_OK);
+    CHECK(get_lighting(ctx, &lit) == PONKO_OK && lit.gi_enabled && lit.gi_probes_per_frame == 8);
     light.gi_enabled = false;
-    CHECK(ponko_ctx_set_lighting(ctx, &light) == PONKO_OK);
+    CHECK(set_lighting(ctx, &light) == PONKO_OK);
     PonkoPost post;
-    CHECK(ponko_ctx_post(ctx, &post) == PONKO_OK);
+    CHECK(get_post(ctx, &post) == PONKO_OK);
     CHECK(!post.ao_enabled && post.anti_aliasing == 0 && post.ao_radius == 1);
     post.ao_enabled = true; post.ao_half_resolution = true; post.ao_temporal = true; post.ao_radius = 2; post.ao_intensity = 1.5f;
     post.ao_slices = 4; post.ao_steps = 8; post.anti_aliasing = 1;
     post.tonemap = 4; /* hue-preserving */
-    CHECK(ponko_ctx_set_post(ctx, &post) == PONKO_OK);
+    CHECK(set_post(ctx, &post) == PONKO_OK);
     PonkoPost back;
-    CHECK(ponko_ctx_post(ctx, &back) == PONKO_OK);
+    CHECK(get_post(ctx, &back) == PONKO_OK);
     CHECK(back.ao_half_resolution && back.ao_temporal && back.ao_enabled && back.ao_radius == 2 && back.anti_aliasing == 1);
     CHECK(back.tonemap == 4);
     post.anti_aliasing = 4;
-    CHECK(ponko_ctx_set_post(ctx, &post) == PONKO_INVALID_ARGUMENT);
+    CHECK(set_post(ctx, &post) == PONKO_INVALID_ARGUMENT);
     CHECK(back.render_scale == 1 && back.sharpen == 0);
     post.anti_aliasing = 1;
     post.render_scale = 0.1f;
-    CHECK(ponko_ctx_set_post(ctx, &post) == PONKO_INVALID_ARGUMENT);
+    CHECK(set_post(ctx, &post) == PONKO_INVALID_ARGUMENT);
     post.render_scale = 0.5f; post.sharpen = 0.3f;
-    CHECK(ponko_ctx_set_post(ctx, &post) == PONKO_OK);
-    CHECK(ponko_ctx_post(ctx, &back) == PONKO_OK && back.render_scale == 0.5f && back.sharpen == 0.3f);
+    CHECK(set_post(ctx, &post) == PONKO_OK);
+    CHECK(get_post(ctx, &back) == PONKO_OK && back.render_scale == 0.5f && back.sharpen == 0.3f);
     PonkoGraphicsQuality quality, now;
     uint32_t level = 99;
     CHECK(ponko_graphics_quality_preset(4, &quality) == PONKO_INVALID_ARGUMENT);
@@ -192,7 +237,7 @@ static void setup(PonkoCtx* ctx, void* user) {
     CHECK(ponko_graphics_quality_level(&quality, &level) == PONKO_OK && level == 0);
     CHECK(ponko_ctx_set_graphics_quality(ctx, &quality) == PONKO_OK);
     CHECK(ponko_ctx_graphics_quality(ctx, &now) == PONKO_OK && now.shadow_resolution == 1024);
-    CHECK(ponko_ctx_post(ctx, &back) == PONKO_OK && back.render_scale == quality.render_scale);
+    CHECK(get_post(ctx, &back) == PONKO_OK && back.render_scale == quality.render_scale);
     quality.shadow_resolution = 100;
     CHECK(ponko_ctx_set_graphics_quality(ctx, &quality) == PONKO_INVALID_ARGUMENT);
     CHECK(ponko_graphics_quality_preset(3, &quality) == PONKO_OK);
@@ -242,24 +287,24 @@ static void setup(PonkoCtx* ctx, void* user) {
     }
     post.anti_aliasing = 3; /* temporal */
     post.taa_sharpness = 2;
-    CHECK(ponko_ctx_set_post(ctx, &post) == PONKO_INVALID_ARGUMENT);
+    CHECK(set_post(ctx, &post) == PONKO_INVALID_ARGUMENT);
     post.taa_sharpness = 0.5f;
     post.contact_shadows = -1;
-    CHECK(ponko_ctx_set_post(ctx, &post) == PONKO_INVALID_ARGUMENT);
+    CHECK(set_post(ctx, &post) == PONKO_INVALID_ARGUMENT);
     post.contact_shadows = 0.3f;
-    CHECK(ponko_ctx_set_post(ctx, &post) == PONKO_OK);
+    CHECK(set_post(ctx, &post) == PONKO_OK);
     CHECK(post.ssr == 0 && post.ssr_max_distance == 30); /* screen-space reflections: off */
     post.ssr = 2;
-    CHECK(ponko_ctx_set_post(ctx, &post) == PONKO_INVALID_ARGUMENT);
+    CHECK(set_post(ctx, &post) == PONKO_INVALID_ARGUMENT);
     post.ssr = 0.5f;
     post.ssr_max_distance = 0;
-    CHECK(ponko_ctx_set_post(ctx, &post) == PONKO_INVALID_ARGUMENT);
+    CHECK(set_post(ctx, &post) == PONKO_INVALID_ARGUMENT);
     post.ssr_max_distance = 20;
-    CHECK(ponko_ctx_set_post(ctx, &post) == PONKO_OK);
+    CHECK(set_post(ctx, &post) == PONKO_OK);
     post.ao_enabled = true; post.ao_temporal = true;
-    CHECK(ponko_ctx_set_post(ctx, &post) == PONKO_OK);
+    CHECK(set_post(ctx, &post) == PONKO_OK);
     CHECK(ponko_ctx_reset_temporal_history(ctx) == PONKO_OK);
-    CHECK(ponko_ctx_post(ctx, &back) == PONKO_OK && back.anti_aliasing == 3 && back.taa_sharpness == 0.5f && back.contact_shadows == 0.3f && back.ssr == 0.5f && back.ssr_max_distance == 20);
+    CHECK(get_post(ctx, &back) == PONKO_OK && back.anti_aliasing == 3 && back.taa_sharpness == 0.5f && back.contact_shadows == 0.3f && back.ssr == 0.5f && back.ssr_max_distance == 20);
     uint64_t e;
     CHECK(ponko_spawn(ponko_ctx_world(ctx), NULL, 0, &e) == PONKO_OK);
     CHECK(ponko_ctx_reset_motion(ctx, e) == PONKO_OK);
@@ -364,7 +409,7 @@ typedef struct { PonkoCtx* ctx; uint32_t marker; uint64_t wall; PonkoStatus stat
 static void probe3d(const PonkoChunk* chunk, void* user) {
     Loop3* l = user;
     for (size_t i = 0; i < chunk->count; ++i) {
-        const PonkoQueryFilter3D solid = ponko_query_filter3d();
+        const PonkoQueryFilterEx solid = query_filter();
         const PonkoVec3 origin = {0, 0, 0}, right = {1, 0, 0}, at_wall = {10, 0, 0};
         bool found = false;
         PonkoHit3D hit;
@@ -373,14 +418,14 @@ static void probe3d(const PonkoChunk* chunk, void* user) {
         PonkoPenetration3D pushes[4];
         size_t n = 0;
         PonkoStatus* s = l->statuses;
-        s[0] = ponko_ctx_cast_ray3d(l->ctx, origin, right, 50, solid, &found, &hit);
+        s[0] = ponko_ctx_cast_ray3d_ex(l->ctx, origin, right, 50, &solid, &found, &hit);
         if (s[0] == PONKO_OK) { ++l->calls; if (found && ponko_entity_bits(hit.entity) == l->wall) ++l->found_wall; }
-        s[1] = ponko_ctx_cast_sphere3d(l->ctx, origin, 0.5f, right, 50, solid, &found, &hit);
-        s[2] = ponko_ctx_cast_capsule3d(l->ctx, origin, 1, 0.5f, right, 50, solid, &found, &hit);
-        s[3] = ponko_ctx_overlap_sphere3d(l->ctx, at_wall, 1, solid, entities, 4, &n);
-        s[4] = ponko_ctx_closest_point3d(l->ctx, origin, 50, solid, &found, &near);
-        s[5] = ponko_ctx_penetrations3d(l->ctx, ponko_collider3d_sphere(1), (PonkoVec3){8.4f, 0, 0},
-                                        ponko_quat_identity(), solid, pushes, 4, &n);
+        s[1] = ponko_ctx_cast_sphere3d_ex(l->ctx, origin, 0.5f, right, 50, &solid, &found, &hit);
+        s[2] = ponko_ctx_cast_capsule3d_ex(l->ctx, origin, 1, 0.5f, right, 50, &solid, &found, &hit);
+        s[3] = ponko_ctx_overlap_sphere3d_ex(l->ctx, at_wall, 1, &solid, entities, 4, &n);
+        s[4] = ponko_ctx_closest_point3d_ex(l->ctx, origin, 50, &solid, &found, &near);
+        s[5] = ponko_ctx_penetrations3d_ex(l->ctx, ponko_collider3d_sphere(1), (PonkoVec3){8.4f, 0, 0},
+                                        ponko_quat_identity(), &solid, pushes, 4, &n);
         s[6] = ponko_ctx_set_gravity3d(l->ctx, (PonkoVec3){0, -9.81f, 0});
     }
 }
@@ -523,20 +568,20 @@ static void ui_setup(PonkoCtx* ctx, void* user) {
     CHECK(ponko_ctx_ui_add_button(ctx, PONKO_UI_SCREEN, root, "Buy", &fixed, &button) == PONKO_OK);
     CHECK(ponko_ctx_ui_push_screen_with_mode(ctx, PONKO_UI_SCREEN, root, PONKO_UI_SCREEN_MODE_MODELESS) == PONKO_OK);
     PonkoVec2 window = {800, 600};
-    CHECK(ponko_ctx_ui_frame(ctx, PONKO_UI_SCREEN, window, NULL) == PONKO_OK);
+    CHECK(ui_frame(ctx, PONKO_UI_SCREEN, window, NULL) == PONKO_OK);
     PonkoRect r;
     CHECK(ponko_ctx_ui_rect(ctx, PONKO_UI_SCREEN, button, &r) == PONKO_OK && r.min.y == 40 && r.max.x == 120);
     char text[8]; size_t len;
     CHECK(ponko_ctx_ui_text(ctx, PONKO_UI_SCREEN, button, text, sizeof text, &len) == PONKO_OK && len == 3 && text[0] == 'B');
     PonkoUiInput in = ponko_ui_input_default();
     in.pointer.x = 10; in.pointer.y = 50; in.pressed = true; in.held = true;
-    CHECK(ponko_ctx_ui_frame(ctx, PONKO_UI_SCREEN, window, &in) == PONKO_OK);
+    CHECK(ui_frame(ctx, PONKO_UI_SCREEN, window, &in) == PONKO_OK);
     in.pressed = false; in.held = false; in.released = true;
-    CHECK(ponko_ctx_ui_frame(ctx, PONKO_UI_SCREEN, window, &in) == PONKO_OK);
-    PonkoUiEvent event;
-    CHECK(ponko_ctx_ui_next_event(ctx, PONKO_UI_SCREEN, &event) == PONKO_OK);
+    CHECK(ui_frame(ctx, PONKO_UI_SCREEN, window, &in) == PONKO_OK);
+    VERSIONED(PonkoUiEventEx, event, PONKO_UI_EVENT_EX_VERSION);
+    CHECK(ponko_ctx_ui_next_event_ex(ctx, PONKO_UI_SCREEN, &event) == PONKO_OK);
     CHECK(event.kind == PONKO_UI_EVENT_CLICKED && event.id == button);
-    CHECK(ponko_ctx_ui_next_event(ctx, PONKO_UI_SCREEN, &event) == PONKO_NOT_FOUND);
+    CHECK(ponko_ctx_ui_next_event_ex(ctx, PONKO_UI_SCREEN, &event) == PONKO_NOT_FOUND);
     /* The original flat track arrays remain valid; templates add repeat fragments. */
     PonkoUiTrack repeated_track = {PONKO_UI_TRACK_FR, 1};
     PonkoUiTemplateTrack repeated = {0};
@@ -645,23 +690,23 @@ static void ui_presets_setup(PonkoCtx* ctx, void* user) {
     CHECK(ponko_ctx_ui_wants_pointer(ctx, PONKO_UI_SCREEN, &wants) == PONKO_OK && wants);
     CHECK(ponko_ctx_ui_pop_screen(ctx, PONKO_UI_SCREEN, &found) == PONKO_OK && found == dialog);
     CHECK(ponko_ctx_ui_push_screen_with_mode(ctx, PONKO_UI_SCREEN, dialog, 7) == PONKO_INVALID_ARGUMENT);
-    CHECK(ponko_ctx_ui_push_screen(ctx, PONKO_UI_SCREEN, dialog, true) == PONKO_OK);
+    CHECK(ponko_ctx_ui_push_screen_with_mode(ctx, PONKO_UI_SCREEN, dialog, PONKO_UI_SCREEN_MODE_MODAL) == PONKO_OK);
     CHECK(ponko_ctx_ui_pop_screen(ctx, PONKO_UI_SCREEN, &found) == PONKO_OK && found == dialog);
     /* The theme: read, changed, followed by titles and the immediate widgets. */
-    PonkoUiTheme theme = ponko_ui_theme_default();
-    CHECK(ponko_ctx_ui_theme(ctx, PONKO_UI_SCREEN, &theme) == PONKO_OK && theme.title_size > theme.text_size);
-    theme.title = (PonkoColor){1, 1, 0, 1};
-    theme.title_size = 30;
-    theme.accent = (PonkoColor){0, 1, 0, 1};
-    CHECK(ponko_ctx_ui_set_theme(ctx, PONKO_UI_SCREEN, &theme) == PONKO_OK);
+    VERSIONED(PonkoUiThemeEx, theme, PONKO_UI_THEME_EX_VERSION);
+    CHECK(ponko_ctx_ui_theme_ex(ctx, PONKO_UI_SCREEN, &theme) == PONKO_OK && theme.theme.title_size > theme.theme.text_size);
+    theme.theme.title = (PonkoColor){1, 1, 0, 1};
+    theme.theme.title_size = 30;
+    theme.theme.accent = (PonkoColor){0, 1, 0, 1};
+    CHECK(ponko_ctx_ui_set_theme_ex(ctx, PONKO_UI_SCREEN, &theme) == PONKO_OK);
     PonkoUiPaint paint;
     CHECK(ponko_ctx_ui_paint(ctx, PONKO_UI_SCREEN, title, &paint) == PONKO_OK);
     CHECK(paint.font_size == 30 && paint.color.g == 1 && paint.color.b == 0);
     CHECK(ponko_ctx_ui_paint(ctx, PONKO_UI_SCREEN, buy, &paint) == PONKO_OK && paint.border.g == 1 && paint.border.r == 0);
     PonkoUiStyle style;
     CHECK(ponko_ctx_ui_style(ctx, &style) == PONKO_OK && style.accent.g == 1 && style.accent.r == 0);
-    theme.text_size = -1;
-    CHECK(ponko_ctx_ui_set_theme(ctx, PONKO_UI_SCREEN, &theme) == PONKO_INVALID_ARGUMENT);
+    theme.theme.text_size = -1;
+    CHECK(ponko_ctx_ui_set_theme_ex(ctx, PONKO_UI_SCREEN, &theme) == PONKO_INVALID_ARGUMENT);
     /* Names instead of kept ids. */
     CHECK(ponko_ctx_ui_set_name(ctx, PONKO_UI_SCREEN, buy, "shop.buy") == PONKO_OK);
     CHECK(ponko_ctx_ui_find(ctx, PONKO_UI_SCREEN, "shop.buy", &found) == PONKO_OK && found == buy);
@@ -672,9 +717,9 @@ static void ui_presets_setup(PonkoCtx* ctx, void* user) {
     PonkoVec2 window = {800, 600};
     PonkoUiInput in = ponko_ui_input_default();
     in.pointer = (PonkoVec2){50, 65}; in.pressed = true; in.held = true;
-    CHECK(ponko_ctx_ui_frame(ctx, PONKO_UI_SCREEN, window, &in) == PONKO_OK);
+    CHECK(ui_frame(ctx, PONKO_UI_SCREEN, window, &in) == PONKO_OK);
     in.pressed = false; in.held = false; in.released = true;
-    CHECK(ponko_ctx_ui_frame(ctx, PONKO_UI_SCREEN, window, &in) == PONKO_OK);
+    CHECK(ui_frame(ctx, PONKO_UI_SCREEN, window, &in) == PONKO_OK);
     CHECK(ponko_ctx_ui_take_click(ctx, PONKO_UI_SCREEN, &clicked) == PONKO_OK && clicked == buy);
     CHECK(ponko_ctx_ui_take_click(ctx, PONKO_UI_SCREEN, &clicked) == PONKO_OK && clicked == PONKO_UI_NONE);
     CHECK(ponko_ctx_ui_remove(ctx, PONKO_UI_SCREEN, root) == PONKO_OK);
@@ -732,7 +777,7 @@ static void ui_access_setup(PonkoCtx* ctx, void* user) {
     CHECK(ponko_ctx_ui_accessible_description(ctx, s, play, text, sizeof text, &len) == PONKO_OK && len == 12);
     PonkoUiLive live = PONKO_UI_LIVE_OFF;
     CHECK(ponko_ctx_ui_live_region(ctx, s, play, &live) == PONKO_OK && live == PONKO_UI_LIVE_POLITE);
-    CHECK(ponko_ctx_ui_frame(ctx, s, window, NULL) == PONKO_OK);
+    CHECK(ui_frame(ctx, s, window, NULL) == PONKO_OK);
     CHECK(ponko_ctx_ui_access_text(ctx, s, text, sizeof text, &len) == PONKO_OK);
     CHECK(strstr(text, "group\n  button \"Play\" description=\"Starts a run\" live=polite focusable\n") == text);
 
@@ -760,9 +805,9 @@ static void ui_access_setup(PonkoCtx* ctx, void* user) {
     CHECK(ponko_ctx_ui_access_action(ctx, s, PONKO_UI_ACCESS_ACTION_ACTIVATE, play, 0, NULL) == PONKO_OK);
     CHECK(ponko_ctx_ui_access_action(ctx, s, PONKO_UI_ACCESS_ACTION_INCREMENT, volume, 0, NULL) == PONKO_OK);
     CHECK(ponko_ctx_ui_access_action(ctx, s, PONKO_UI_ACCESS_ACTION_SET_TEXT, name, 0, "Bea") == PONKO_OK);
-    CHECK(ponko_ctx_ui_frame(ctx, s, window, NULL) == PONKO_OK);
-    PonkoUiEvent event;
-    CHECK(ponko_ctx_ui_next_event(ctx, s, &event) == PONKO_OK && event.kind == PONKO_UI_EVENT_CLICKED && event.id == play);
+    CHECK(ui_frame(ctx, s, window, NULL) == PONKO_OK);
+    VERSIONED(PonkoUiEventEx, event, PONKO_UI_EVENT_EX_VERSION);
+    CHECK(ponko_ctx_ui_next_event_ex(ctx, s, &event) == PONKO_OK && event.kind == PONKO_UI_EVENT_CLICKED && event.id == play);
     CHECK(ponko_ui_access_update(access, ctx, s, &changes) == PONKO_OK && changes.any && changes.focus_changed);
     CHECK(changes.changed_count == 3 && changes.removed_count == 0);
     uint64_t changed = 0;
@@ -773,7 +818,7 @@ static void ui_access_setup(PonkoCtx* ctx, void* user) {
 
     /* A removed node is reported and no longer found. */
     CHECK(ponko_ctx_ui_remove(ctx, s, volume) == PONKO_OK);
-    CHECK(ponko_ctx_ui_frame(ctx, s, window, NULL) == PONKO_OK);
+    CHECK(ui_frame(ctx, s, window, NULL) == PONKO_OK);
     CHECK(ponko_ui_access_update(access, ctx, s, &changes) == PONKO_OK && changes.removed_count == 1);
     uint64_t removed = 0;
     CHECK(ponko_ui_access_removed(access, 0, &removed) == PONKO_OK && removed == volume);
@@ -1007,7 +1052,8 @@ static void tile_probe(PonkoCtx* ctx, void* user) {
     TileRebuild* r = user;
     if (ponko_ctx_sim_tick(ctx) != 1) return;
     bool found = false; PonkoHit3D hit;
-    CHECK(ponko_ctx_cast_ray3d(ctx, (PonkoVec3){0, 10, 0}, (PonkoVec3){0, -1, 0}, 20, ponko_query_filter3d(), &found, &hit) == PONKO_OK);
+    const PonkoQueryFilterEx solid = query_filter();
+    CHECK(ponko_ctx_cast_ray3d_ex(ctx, (PonkoVec3){0, 10, 0}, (PonkoVec3){0, -1, 0}, 20, &solid, &found, &hit) == PONKO_OK);
     r->solid = found && fabsf(hit.point.y - 2) < 0.01f;
 }
 
@@ -1030,8 +1076,8 @@ static void recolor(PonkoCtx* ctx, void* user) {
     CHECK(ponko_transform3d_component(w, &transform) == PONKO_OK && ponko_model_component(w, &model) == PONKO_OK);
     PonkoMaterialDesc look = ponko_material_desc((PonkoColor){1, 0.8f, 0.2f, 1});
     PonkoMaterial gold, wood;
-    CHECK(ponko_ctx_create_material(ctx, &look, &gold) == PONKO_OK);
-    CHECK(ponko_ctx_create_material(ctx, &look, &wood) == PONKO_OK);
+    CHECK(create_material(ctx, &look, &gold) == PONKO_OK);
+    CHECK(create_material(ctx, &look, &wood) == PONKO_OK);
     PonkoMeshData* cube = ponko_mesh_data_cube(1);
     PonkoMesh mesh;
     CHECK(ponko_ctx_create_plain_mesh(ctx, cube, &mesh) == PONKO_OK);
@@ -1101,13 +1147,11 @@ static void streaming_setup(PonkoCtx* ctx, void* user) {
     CHECK(ponko_ctx_asset_state(ctx, PONKO_RESIDENCY_TEXTURE, "crab.png", &state) == PONKO_OK);
     CHECK(state == PONKO_ASSET_RESIDENT);
     CHECK(ponko_ctx_stream_mesh(ctx, "models/house.glb", &m, &ready) == PONKO_OK && ready);
-    PonkoUploadStats uploads;
-    CHECK(ponko_ctx_upload_stats(ctx, &uploads) == PONKO_OK);
-    CHECK(uploads.has_budget && uploads.budget == 1 << 20 && uploads.pending == 0 && uploads.total_uploads >= 2);
-    /* The versioned form: the same counters, plus the GPU's own times (none headless). */
+    /* The counters, plus the GPU's own times (none headless). */
     PonkoUploadStatsEx uploads_ex = {.struct_size = sizeof uploads_ex, .version = PONKO_UPLOAD_STATS_EX_VERSION};
     CHECK(ponko_ctx_upload_stats_ex(ctx, &uploads_ex) == PONKO_OK);
-    CHECK(uploads_ex.stats.total_uploads == uploads.total_uploads && uploads_ex.stats.failures == uploads.failures);
+    const PonkoUploadStats uploads = uploads_ex.stats;
+    CHECK(uploads.has_budget && uploads.budget == 1 << 20 && uploads.pending == 0 && uploads.total_uploads >= 2);
     CHECK(!uploads_ex.gpu_upload_timing && !uploads_ex.has_gpu_created_ms && uploads_ex.gpu_created_ms == 0);
     uploads_ex.version = 0;
     CHECK(ponko_ctx_upload_stats_ex(ctx, &uploads_ex) == PONKO_INVALID_ARGUMENT);
@@ -1186,7 +1230,7 @@ static void scene_lighting_setup(PonkoCtx* ctx, void* user) {
     /* 2000 candela, divided by 1.2 * 2^8. */
     CHECK(fabsf(lamp.intensity - 2000.0f / (1.2f * 256.0f)) < 0.01f && lamp.range == 10);
     PonkoPost post;
-    CHECK(ponko_ctx_post(ctx, &post) == PONKO_OK && post.tonemap == 4);
+    CHECK(get_post(ctx, &post) == PONKO_OK && post.tonemap == 4);
     bool has = false;
     CHECK(ponko_ctx_has_environment(ctx, &has) == PONKO_OK && has); /* the preview's studio */
     CHECK(ponko_ctx_light_gltf(ctx, "levels/nowhere.gltf", origin, 8, NULL, 0, &written) == PONKO_NOT_FOUND);
@@ -1199,7 +1243,7 @@ static void scene_lighting_setup(PonkoCtx* ctx, void* user) {
     bool spawned = true;
     CHECK(ponko_ctx_place_light_exposed(ctx, &sun, origin, 9, &placed, &spawned) == PONKO_OK && !spawned && placed == 0);
     PonkoLighting lighting;
-    CHECK(ponko_ctx_lighting(ctx, &lighting) == PONKO_OK && fabsf(lighting.sun_intensity - 512.0f / (1.2f * 512.0f)) < 1e-4f);
+    CHECK(get_lighting(ctx, &lighting) == PONKO_OK && fabsf(lighting.sun_intensity - 512.0f / (1.2f * 512.0f)) < 1e-4f);
     PonkoModelLight spot = ponko_model_light_default();
     spot.kind = PONKO_MODEL_LIGHT_SPOT;
     spot.spot = (PonkoSpotLight3D){{1, 1, 1, 1}, 1, 5, .2f, .5f, false, 0};
@@ -2097,9 +2141,12 @@ static void crowd_setup(PonkoCtx* ctx, void* user) {
     CHECK(people[0].speed == 1 && people[0].transform[12] == 0 && people[2].transform[12] == 2);
     people[1].time = 0.5f;
     PonkoCrowdLevel level = {mesh, 0, INFINITY, true, true, 4};
-    PonkoCrowdOptions options = {true};
+    PonkoCrowdDesc made = ponko_crowd_desc_defaults();
+    made.animation = animation;
+    made.levels = &level; made.level_count = 1;
+    made.instances = people; made.count = 3;
     PonkoCrowd crowd;
-    CHECK(ponko_ctx_create_crowd(ctx, animation, &level, 1, people, 3, options, &crowd) == PONKO_OK);
+    CHECK(ponko_ctx_create_crowd_ex(ctx, &made, &crowd) == PONKO_OK);
     size_t count = 0;
     CHECK(ponko_ctx_crowd_len(ctx, crowd, &count) == PONKO_OK && count == 3);
     /* Two levels that crossfade over the near one's last 5 m (PonkoCrowdDesc); a fade wider than its
@@ -2124,9 +2171,10 @@ static void crowd_setup(PonkoCtx* ctx, void* user) {
     /* A level that isn't skinned or moves no corner, a clip the bake hasn't. */
     PonkoCrowdLevel bad = {plain, 0, INFINITY, true, true, 4};
     PonkoCrowd other;
-    CHECK(ponko_ctx_create_crowd(ctx, animation, &bad, 1, people, 3, options, &other) == PONKO_INVALID_ARGUMENT);
+    made.levels = &bad;
+    CHECK(ponko_ctx_create_crowd_ex(ctx, &made, &other) == PONKO_INVALID_ARGUMENT);
     bad.mesh = mesh; bad.influences = 0;
-    CHECK(ponko_ctx_create_crowd(ctx, animation, &bad, 1, people, 3, options, &other) == PONKO_INVALID_ARGUMENT);
+    CHECK(ponko_ctx_create_crowd_ex(ctx, &made, &other) == PONKO_INVALID_ARGUMENT);
     people[2].clip = 1;
     CHECK(ponko_ctx_update_crowd(ctx, crowd, people, 3) == PONKO_INVALID_ARGUMENT);
     CHECK(ponko_ctx_crowd_len(ctx, crowd, &count) == PONKO_OK && count == 3); /* kept */
@@ -2856,9 +2904,9 @@ static void focus_and_hud_setup(PonkoCtx* ctx, void* user) {
     PonkoVec2 window = {800, 600};
     PonkoUiInput enter = ponko_ui_input_default();
     enter.confirm = true;
-    CHECK(ponko_ctx_ui_frame(ctx, s, window, &enter) == PONKO_OK);
-    PonkoUiEvent event;
-    CHECK(ponko_ctx_ui_next_event(ctx, s, &event) == PONKO_OK);
+    CHECK(ui_frame(ctx, s, window, &enter) == PONKO_OK);
+    VERSIONED(PonkoUiEventEx, event, PONKO_UI_EVENT_EX_VERSION);
+    CHECK(ponko_ctx_ui_next_event_ex(ctx, s, &event) == PONKO_OK);
     CHECK(event.kind == PONKO_UI_EVENT_CLICKED && event.id == play);
     CHECK(ponko_ctx_ui_set_focus(ctx, s, quit) == PONKO_OK);
     CHECK(ponko_ctx_ui_clear_focus(ctx, s) == PONKO_OK);
@@ -2866,23 +2914,23 @@ static void focus_and_hud_setup(PonkoCtx* ctx, void* user) {
 
     /* A still screen costs no layout: the count stays over its frames. */
     PonkoUiInput still = ponko_ui_input_default();
-    CHECK(ponko_ctx_ui_frame(ctx, s, window, &still) == PONKO_OK);
+    CHECK(ui_frame(ctx, s, window, &still) == PONKO_OK);
     uint64_t laid_out = 0, passes = 0;
     CHECK(ponko_ctx_ui_layout_passes(ctx, s, &laid_out) == PONKO_OK && laid_out >= 1);
     for (int i = 0; i < 10; ++i) {
         CHECK(ponko_ctx_ui_set_text(ctx, s, count, "0 / 5") == PONKO_OK); /* the same text */
-        CHECK(ponko_ctx_ui_frame(ctx, s, window, &still) == PONKO_OK);
+        CHECK(ui_frame(ctx, s, window, &still) == PONKO_OK);
     }
     CHECK(ponko_ctx_ui_layout_passes(ctx, s, &passes) == PONKO_OK && passes == laid_out);
     CHECK(ponko_ctx_ui_set_text(ctx, s, count, "1 / 5") == PONKO_OK);
-    CHECK(ponko_ctx_ui_frame(ctx, s, window, &still) == PONKO_OK);
+    CHECK(ui_frame(ctx, s, window, &still) == PONKO_OK);
     CHECK(ponko_ctx_ui_layout_passes(ctx, s, &passes) == PONKO_OK && passes == laid_out + 1);
     CHECK(ponko_ctx_ui_layout_passes(ctx, s, NULL) == PONKO_INVALID_ARGUMENT);
 
     /* Escape closes the menu; the HUD stays. */
     PonkoUiInput escape = ponko_ui_input_default();
     escape.cancel = true;
-    CHECK(ponko_ctx_ui_frame(ctx, s, window, &escape) == PONKO_OK);
+    CHECK(ui_frame(ctx, s, window, &escape) == PONKO_OK);
     CHECK(ponko_ctx_ui_is_shown(ctx, s, count, &flag) == PONKO_OK && flag);
     CHECK(ponko_ctx_ui_is_shown(ctx, s, play, &flag) == PONKO_OK && !flag);
     CHECK(ponko_ctx_ui_hide_hud(ctx, s, hud) == PONKO_OK);
@@ -2924,7 +2972,7 @@ static void focus_huds_and_collision_files(void) {
     remove(path);
 }
 _Static_assert(sizeof(PonkoDebugStyle) == 16 && offsetof(PonkoDebugStyle, screen) == 13,
-               "ABI 2 debug style layout");
+               "debug style layout");
 _Static_assert(sizeof(PonkoDebugStyleEx) == 28 && offsetof(PonkoDebugStyleEx, space) == 24,
                "Version 1 debug style descriptor layout");
 
@@ -2936,10 +2984,10 @@ static void debug_draw_setup(PonkoCtx* ctx, void* user) {
     PonkoDebugStyle style = ponko_debug_style_default();
     style.seconds = 2; style.on_top = true;
     CHECK(ponko_ctx_debug_line3d(ctx, (PonkoVec3){0, 0, 0}, (PonkoVec3){0, 1, 0}, red, &style) == PONKO_OK);
-    CHECK(ponko_ctx_debug_box2d(ctx, (PonkoVec2){0, 0}, (PonkoVec2){4, 4}, red, NULL) == PONKO_OK);
-    CHECK(ponko_ctx_debug_text2d(ctx, (PonkoVec2){8, 8}, "hi", red, NULL) == PONKO_OK);
     PonkoDebugStyleEx pixel_style = {.struct_size = sizeof pixel_style, .version = PONKO_DEBUG_STYLE_EX_VERSION};
     CHECK(ponko_debug_style_ex_defaults(&pixel_style) == PONKO_OK);
+    CHECK(ponko_ctx_debug_box2d_ex(ctx, (PonkoVec2){0, 0}, (PonkoVec2){4, 4}, red, &pixel_style) == PONKO_OK);
+    CHECK(ponko_ctx_debug_text2d_ex(ctx, (PonkoVec2){8, 8}, "hi", red, &pixel_style) == PONKO_OK);
     pixel_style.space = PONKO_DRAW_SPACE_SCREEN;
     CHECK(ponko_ctx_debug_line2d_ex(ctx, (PonkoVec2){1, 1}, (PonkoVec2){2, 2}, red, &pixel_style) == PONKO_OK);
     CHECK(ponko_ctx_debug_show(ctx, PONKO_DEBUG_VIEW_NAVMESH, true) == PONKO_OK);
@@ -3002,14 +3050,14 @@ static void descriptors_setup(PonkoCtx* ctx, void* user) {
     CHECK(ponko_ctx_lighting_ex(ctx, &unset) == PONKO_INVALID_ARGUMENT);
     /* The 5x5 and 7x7 tent shadow filters. */
     PonkoLighting tent;
-    CHECK(ponko_ctx_lighting(ctx, &tent) == PONKO_OK);
+    CHECK(get_lighting(ctx, &tent) == PONKO_OK);
     tent.shadow_filter = PONKO_SHADOW_FILTER_TENT7;
-    CHECK(ponko_ctx_set_lighting(ctx, &tent) == PONKO_OK);
-    CHECK(ponko_ctx_lighting(ctx, &tent) == PONKO_OK && tent.shadow_filter == PONKO_SHADOW_FILTER_TENT7);
+    CHECK(set_lighting(ctx, &tent) == PONKO_OK);
+    CHECK(get_lighting(ctx, &tent) == PONKO_OK && tent.shadow_filter == PONKO_SHADOW_FILTER_TENT7);
     tent.shadow_filter = PONKO_SHADOW_FILTER_TENT5;
-    CHECK(ponko_ctx_set_lighting(ctx, &tent) == PONKO_OK);
+    CHECK(set_lighting(ctx, &tent) == PONKO_OK);
     tent.shadow_filter = PONKO_SHADOW_FILTER_TENT7 + 1;
-    CHECK(ponko_ctx_set_lighting(ctx, &tent) == PONKO_INVALID_ARGUMENT);
+    CHECK(set_lighting(ctx, &tent) == PONKO_INVALID_ARGUMENT);
     /* A material with a stencil in one description. */
     PonkoMaterialDescEx d = {.struct_size = sizeof d, .version = PONKO_MATERIAL_DESC_EX_VERSION};
     CHECK(ponko_material_desc_ex_defaults(&d) == PONKO_OK && d.desc.roughness == .6f);
@@ -3189,20 +3237,24 @@ typedef struct {
     uint32_t seen[16];  /* the state the last sim system saw, per tick */
     int played;         /* runs of the system that runs only while playing */
     int checked, even;  /* condition callback calls, and runs it allowed */
+    uint64_t rewound;   /* how far the load set the simulation clock back */
 } StateRun;
+
+/* Ticks run so far: the load puts sim_tick back to the save's. */
+static uint64_t state_tick(PonkoCtx* ctx, const StateRun* r) { return ponko_ctx_sim_tick(ctx) + r->rewound; }
 
 static void state_note(PonkoCtx* ctx, StateRun* r, char what) {
     uint32_t s; CHECK(ponko_ctx_state(ctx, &s) == PONKO_OK);
     CHECK(r->len < 32);
-    r->log[r->len++] = (StateEntry){what, s, ponko_ctx_sim_tick(ctx)};
+    r->log[r->len++] = (StateEntry){what, s, state_tick(ctx, r)};
 }
 static void state_entered(PonkoCtx* ctx, void* user) { state_note(ctx, user, 'e'); }
 static void state_left(PonkoCtx* ctx, void* user) { state_note(ctx, user, 'x'); }
 
 static void state_menus(PonkoCtx* ctx, void* user) {
-    (void)user;
+    StateRun* r = user;
     uint32_t s; uint64_t ticks; bool in;
-    switch (ponko_ctx_sim_tick(ctx)) {
+    switch (state_tick(ctx, r)) {
     case 1:
         CHECK(ponko_ctx_set_state(ctx, ST_PLAYING) == PONKO_OK);
         /* Asked for, not applied: the rest of this tick is still on the title. */
@@ -3219,6 +3271,8 @@ static void state_menus(PonkoCtx* ctx, void* user) {
     case 11:
         /* The save brings back the pause over play, at once: a load isn't a change. */
         CHECK(ponko_ctx_load_world(ctx, "states") == PONKO_OK);
+        CHECK(ponko_ctx_sim_tick(ctx) == 6); /* the clock goes on from the save */
+        r->rewound = 11 - 6;
         CHECK(ponko_ctx_state(ctx, &s) == PONKO_OK && s == ST_PAUSED);
         CHECK(ponko_ctx_state_in_stack(ctx, ST_PLAYING, &in) == PONKO_OK && in);
         CHECK(ponko_ctx_state_ticks(ctx, &ticks) == PONKO_OK && ticks == 2);
@@ -3234,13 +3288,14 @@ static void state_menus(PonkoCtx* ctx, void* user) {
 
 static void state_watch(PonkoCtx* ctx, void* user) {
     StateRun* r = user;
-    uint64_t t = ponko_ctx_sim_tick(ctx);
+    uint64_t t = state_tick(ctx, r);
     if (t < 16) CHECK(ponko_ctx_state(ctx, &r->seen[t]) == PONKO_OK);
 }
 static void state_play(PonkoCtx* ctx, void* user) { (void)ctx; ((StateRun*)user)->played++; }
 static bool state_even(PonkoCtx* ctx, void* user) {
-    ((StateRun*)user)->checked++;
-    return ponko_ctx_sim_tick(ctx) % 2 == 0;
+    StateRun* r = user;
+    r->checked++;
+    return state_tick(ctx, r) % 2 == 0;
 }
 static void state_counted(PonkoCtx* ctx, void* user) { (void)ctx; ((StateRun*)user)->even++; }
 
@@ -3376,8 +3431,6 @@ static void render_descriptors_setup(PonkoCtx* ctx, void* user) {
     PonkoPostEx back = {.struct_size = sizeof back, .version = PONKO_POST_EX_VERSION};
     CHECK(ponko_ctx_post_ex(ctx, &back) == PONKO_OK && back.dof_enabled && back.dof_focus_distance == 4);
     CHECK(back.split_toning_highlights.r == .65f && back.post.exposure == .5f);
-    PonkoPost old;
-    CHECK(ponko_ctx_post(ctx, &old) == PONKO_OK && old.exposure == .5f);
     post.dof_blur = 1; /* above 0.05 */
     CHECK(ponko_ctx_set_post_ex(ctx, &post) == PONKO_INVALID_ARGUMENT);
     PonkoPostEx unset = {0};
@@ -3521,13 +3574,12 @@ static void render_descriptors_setup(PonkoCtx* ctx, void* user) {
     CHECK(ponko_ctx_occlusion_culling(ctx, &culling) == PONKO_OK && culling);
     camera.camera.near_plane = 0;
     CHECK(ponko_ctx_set_camera3d_ex(ctx, &camera) == PONKO_INVALID_ARGUMENT);
-    PonkoCamera3D abi2;
-    CHECK(ponko_ctx_camera3d(ctx, &abi2) == PONKO_OK && abi2.near_plane > 0);
+    CHECK(ponko_ctx_camera3d_ex(ctx, &camera) == PONKO_OK && camera.camera.near_plane > 0);
     PonkoCamera3DEx from = {.struct_size = sizeof from, .version = PONKO_CAMERA3D_EX_VERSION};
-    CHECK(ponko_camera3d_ex_from(&abi2, &from) == PONKO_OK && from.particles && !from.occlusion_culling);
+    CHECK(ponko_camera3d_ex_from(&camera.camera, &from) == PONKO_OK && from.particles && !from.occlusion_culling);
     PonkoTexture screen;
     CHECK(ponko_ctx_create_render_target(ctx, 64, 64, &screen) == PONKO_OK);
-    PonkoTargetCamera monitor = {.camera = abi2, .target = screen};
+    PonkoTargetCamera monitor = {.camera = camera.camera, .target = screen};
     PonkoTargetCameraEx monitor_ex = {.struct_size = sizeof monitor_ex, .version = PONKO_TARGET_CAMERA_EX_VERSION};
     CHECK(ponko_target_camera_ex_from(&monitor, &monitor_ex) == PONKO_OK && monitor_ex.particles);
     CHECK(monitor_ex.debug_draw == PONKO_DEBUG_DRAW_DEFAULT);
@@ -4023,7 +4075,7 @@ static void crowd_count_setup(PonkoCtx* ctx, void* user) {
     PonkoMeshData* floor = ponko_mesh_data_plane(20);
     CHECK(ponko_nav_sources_add_mesh(sources, floor, ponko_transform3d_at((PonkoVec3){0, 0, 0})) == PONKO_OK);
     ponko_mesh_data_free(floor);
-    CHECK(ponko_ctx_bake_navmesh(ctx, sources, NULL) == PONKO_OK);
+    CHECK(ponko_ctx_bake_navmesh_ex(ctx, sources, NULL) == PONKO_OK);
     ponko_nav_sources_free(sources);
     PonkoWorld* w = ponko_ctx_world(ctx);
     uint32_t transform;
@@ -4066,7 +4118,7 @@ static void nav_save_setup(PonkoCtx* ctx, void* user) {
     size_t len = 0;
     CHECK(ponko_ctx_navmesh_to_bytes(ctx, NULL, 0, &len) == PONKO_NOT_FOUND); /* nothing baked yet */
     PonkoNavSources* level = nav_save_sources(20);
-    CHECK(ponko_ctx_bake_navmesh(ctx, level, NULL) == PONKO_OK);
+    CHECK(ponko_ctx_bake_navmesh_ex(ctx, level, NULL) == PONKO_OK);
     unsigned baked = nav_save_corners(ctx);
     CHECK(baked >= 3); /* around the box */
     CHECK(ponko_ctx_navmesh_to_bytes(ctx, NULL, 0, &len) == PONKO_OK && len > 100);
@@ -4076,7 +4128,7 @@ static void nav_save_setup(PonkoCtx* ctx, void* user) {
     CHECK(ponko_nav_hash_inputs(level, NULL, &wanted) == PONKO_OK);
 
     PonkoNavSources* other = nav_save_sources(40);
-    CHECK(ponko_ctx_bake_navmesh(ctx, other, NULL) == PONKO_OK);
+    CHECK(ponko_ctx_bake_navmesh_ex(ctx, other, NULL) == PONKO_OK);
     CHECK(ponko_ctx_navmesh_inputs_hash(ctx, &have) == PONKO_OK && have != wanted); /* the file would be stale for it */
     CHECK(ponko_ctx_load_navmesh_bytes(ctx, bytes, len) == PONKO_OK);
     CHECK(ponko_ctx_navmesh_inputs_hash(ctx, &have) == PONKO_OK && have == wanted);
@@ -4629,7 +4681,7 @@ int main(void) {
     rtc_endpoints();
     morph_clip_api();
     replication();
-    CHECK(ponko_abi_version() == 2);
+    CHECK(ponko_abi_version() == 3);
     /* The macro in the header and the loaded library agree. */
     CHECK(ponko_abi_version() == PONKO_ABI_VERSION);
     PonkoWorld* w = ponko_world_new(); CHECK(w);
@@ -4696,8 +4748,13 @@ int main(void) {
     CHECK(ponko_game_run_headless(game, 100, setup, NULL, &sim) == PONKO_OK);
     CHECK(r.ticks == 3 && r.dt > .019f && r.dt < .021f && sim);
     CHECK(ponko_world_free(sim) == PONKO_OK);
-    PonkoDrawParams params = ponko_draw_params_default();
+    VERSIONED(PonkoDrawParams, params, PONKO_DRAW_PARAMS_VERSION);
+    CHECK(ponko_draw_params_defaults(&params) == PONKO_OK);
     CHECK(params.scale.x == 1 && params.pivot.x == .5f && !params.screen);
+    params.version = 0;
+    CHECK(ponko_draw_params_defaults(&params) == PONKO_INVALID_ARGUMENT);
+    VERSIONED(PonkoTextParams, text_params, PONKO_TEXT_PARAMS_VERSION);
+    CHECK(ponko_text_params_defaults(&text_params) == PONKO_OK && text_params.size == 16 && text_params.font.id == 0);
     vehicles();
     physics_queries3d_in_loops();
     phases();

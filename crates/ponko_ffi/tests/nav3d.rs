@@ -1,7 +1,9 @@
 //! 3D navigation meshes from C: gathering walkable triangles, baking,
 //! position and path queries, and agents walking a baked mesh headless.
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
+#[path = "common/short.rs"]
+mod short;
 use ponko_ffi::*;
+use short::bake_navmesh;
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 
@@ -61,9 +63,9 @@ unsafe fn bake_floor(ctx: *mut PonkoCtx) {
 
         // Nothing to bake.
         let none = ponko_nav_sources_new();
-        assert_eq!(ponko_ctx_bake_navmesh(ctx, none, null()), BAD, "empty geometry");
-        assert_eq!(ponko_ctx_bake_navmesh(ctx, null(), null()), BAD);
-        assert_eq!(ponko_ctx_bake_navmesh(null_mut(), none, null()), BAD);
+        assert_eq!(ponko_ctx_bake_navmesh_ex(ctx, none, null()), BAD, "empty geometry");
+        assert_eq!(ponko_ctx_bake_navmesh_ex(ctx, null(), null()), BAD);
+        assert_eq!(ponko_ctx_bake_navmesh_ex(null_mut(), none, null()), BAD);
         assert_eq!(
             ponko_nav_sources_add_triangles(none, null(), 0),
             OK,
@@ -88,16 +90,16 @@ unsafe fn bake_floor(ctx: *mut PonkoCtx) {
         // A bake with other settings (a fatter agent) works too.
         let mut fat = ponko_nav_bake_settings_default();
         fat.agent_radius = 0.6;
-        assert_eq!(ponko_ctx_bake_navmesh(ctx, sources, &fat), OK);
+        assert_eq!(bake_navmesh(ctx, sources, &fat), OK);
         let mut settings = ponko_nav_bake_settings_default();
         settings.cell_size = 0.0; // not a usable sampling size
         assert_eq!(
-            ponko_ctx_bake_navmesh(ctx, sources, &settings),
+            bake_navmesh(ctx, sources, &settings),
             BAD,
             "bad settings name the reason"
         );
         assert_eq!(
-            ponko_ctx_bake_navmesh(ctx, sources, null()),
+            ponko_ctx_bake_navmesh_ex(ctx, sources, null()),
             OK,
             "null settings: the defaults"
         );

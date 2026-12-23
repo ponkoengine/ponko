@@ -1,8 +1,10 @@
 //! 3D physics for big worlds from C: collision mesh data built on another
 //! thread, terrain colliders, and static colliders kept near a focus.
 #![cfg(feature = "physics3d")]
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
+#[path = "common/short.rs"]
+mod short;
 use ponko_ffi::*;
+use short::query_filter;
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 
@@ -322,12 +324,12 @@ unsafe extern "C" fn probe_tiles(ctx: *mut PonkoCtx, user: *mut c_void) {
         }
         let ground = |x: f32, z: f32| {
             let (mut found, mut hit) = (false, std::mem::zeroed::<PonkoHit3D>());
-            let status = ponko_ctx_cast_ray3d(
+            let status = ponko_ctx_cast_ray3d_ex(
                 ctx,
                 v3(x, 10.0, z),
                 v3(0.0, -1.0, 0.0),
                 20.0,
-                ponko_query_filter3d(),
+                &query_filter(),
                 &mut found,
                 &mut hit,
             );

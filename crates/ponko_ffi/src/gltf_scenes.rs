@@ -205,29 +205,6 @@ pub unsafe extern "C" fn ponko_ctx_load_gltf_scene(
     })
 }
 
-/// The old name of `ponko_ctx_load_gltf_scene`, which does the same: it
-/// takes a `PonkoCtx *`, so its name starts `ponko_ctx_`, with the other
-/// loaders (the guide's "The 1.0 C ABI", "Renamed now"). ABI 3 removes this
-/// name.
-/// ```
-/// # #![allow(deprecated)]
-/// assert_eq!(unsafe { ponko_ffi::ponko_gltf_scene_load(std::ptr::null_mut(), c"a.glb".as_ptr(), std::ptr::null_mut(), 0, std::ptr::null_mut()) } as u32, 1);
-/// ```
-/// # Safety
-/// As `ponko_ctx_load_gltf_scene`.
-#[deprecated(note = "renamed ponko_ctx_load_gltf_scene; ABI 3 removes this name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_gltf_scene_load(
-    ctx: *mut PonkoCtx,
-    path: *const c_char,
-    buffer: *mut c_char,
-    capacity: usize,
-    out_len: *mut usize,
-) -> PonkoStatus {
-    // SAFETY: forwarded caller contract.
-    unsafe { ponko_ctx_load_gltf_scene(ctx, path, buffer, capacity, out_len) }
-}
-
 /// The JSON Schema of the custom properties the game reads
 /// (`gltf_properties_schema`): the `ponko:` keys and every reflected
 /// component, as `ponko schema` writes it, for an editor or a script to
@@ -254,7 +231,7 @@ pub unsafe extern "C" fn ponko_gltf_properties_schema(
     })
 }
 
-/// A `GltfScene` as the JSON `ponko_gltf_scene_load` writes.
+/// A `GltfScene` as the JSON `ponko_ctx_load_gltf_scene` writes.
 fn scene_json(scene: &GltfScene) -> serde_json::Value {
     use serde_json::json;
     let place = |t: &ponko::d3::Transform| {

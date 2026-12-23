@@ -347,7 +347,7 @@ fn last_error_is_thread_local_and_success_preserves_it() {
         .to_bytes()
         .to_vec();
     assert!(!text.is_empty());
-    assert_eq!(ponko_abi_version(), 2);
+    assert_eq!(ponko_abi_version(), 3);
     let child = std::thread::spawn(|| {
         unsafe { std::ffi::CStr::from_ptr(ponko_last_error()) }
             .to_bytes()

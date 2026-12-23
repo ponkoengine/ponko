@@ -1,8 +1,10 @@
 //! The UI's accessibility semantics through the C API: names, descriptions
 //! and live regions, the snapshot and what changed in it, and requests from
 //! assistive technology, in headless runs (no window).
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
+#[path = "common/short.rs"]
+mod short;
 use ponko_ffi::*;
+use short::{push_screen, ui_event, ui_frame};
 use std::ffi::{CStr, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr::{null, null_mut};
@@ -78,7 +80,7 @@ unsafe fn string(read: impl Fn(*mut c_char, usize, *mut usize) -> PonkoStatus) -
 
 unsafe fn frame(ctx: Ctx, input: PonkoUiInput) {
     assert_eq!(
-        unsafe { ponko_ctx_ui_frame(ctx, PONKO_UI_SCREEN, SCREEN, &input) },
+        unsafe { ui_frame(ctx, PONKO_UI_SCREEN, SCREEN, &input) },
         PONKO_OK,
         "{}",
         last_error()
@@ -88,11 +90,8 @@ unsafe fn frame(ctx: Ctx, input: PonkoUiInput) {
 unsafe fn events(ctx: Ctx) -> Vec<(PonkoUiEventKind, u64)> {
     let mut all = Vec::new();
     loop {
-        let mut event = PonkoUiEvent {
-            kind: PonkoUiEventKind::PONKO_UI_EVENT_CLICKED,
-            id: 0,
-        };
-        match unsafe { ponko_ctx_ui_next_event(ctx, PONKO_UI_SCREEN, &mut event) } {
+        let mut event = ui_event();
+        match unsafe { ponko_ctx_ui_next_event_ex(ctx, PONKO_UI_SCREEN, &mut event) } {
             PONKO_OK => all.push((event.kind, event.id)),
             PONKO_NOT_FOUND => return all,
             other => panic!("{other:?}: {}", last_error()),
@@ -132,7 +131,7 @@ unsafe fn menu(ctx: Ctx) -> Menu {
             ponko_ctx_ui_set_accessible_name(ctx, s, name, c"Player name".as_ptr()),
             PONKO_OK
         );
-        assert_eq!(ponko_ctx_ui_push_screen(ctx, s, root, false), PONKO_OK);
+        assert_eq!(push_screen(ctx, s, root, false), PONKO_OK);
         frame(ctx, ponko_ui_input_default());
         Menu {
             root,
@@ -343,7 +342,7 @@ unsafe fn snapshot_nodes_and_changes(ctx: Ctx) {
         let dialog = id_of(|out| ponko_ctx_ui_add_panel(ctx, s, PONKO_UI_NONE, &centered, out));
         let row = ponko_ui_layout_row(30.0);
         let yes = id_of(|out| ponko_ctx_ui_add_button(ctx, s, dialog, c"Yes".as_ptr(), &row, out));
-        assert_eq!(ponko_ctx_ui_push_screen(ctx, s, dialog, true), PONKO_OK);
+        assert_eq!(push_screen(ctx, s, dialog, true), PONKO_OK);
         frame(ctx, ponko_ui_input_default());
         let (changes, changed, removed) = update(access, ctx);
         assert!(changes.screens_changed);

@@ -2,7 +2,6 @@
 //! Rust `NavMesh::crowd_stats`): one step a tick while an agent avoids
 //! others, its agents and work added up, so a test can check the crowd's
 //! cost by counting rather than timing.
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 mod common;
 use common::last_error;
 use ponko_ffi::*;
@@ -42,7 +41,7 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
         );
         ponko_mesh_data_free(floor);
         assert_eq!(
-            ponko_ctx_bake_navmesh(ctx, sources, null()),
+            ponko_ctx_bake_navmesh_ex(ctx, sources, null()),
             PONKO_OK,
             "{}",
             last_error()
