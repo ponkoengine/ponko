@@ -7149,6 +7149,11 @@ enum PonkoStatus ponko_tilemap_set_parallax(struct PonkoWorld *world,
                                             struct PonkoVec2 parallax,
                                             struct PonkoVec2 origin);
 
+enum PonkoStatus ponko_tilemap_set_repeat(struct PonkoWorld *world,
+                                          uint64_t entity,
+                                          bool repeat_x,
+                                          bool repeat_y);
+
 enum PonkoStatus ponko_tilemap_animate(struct PonkoWorld *world,
                                        uint64_t entity,
                                        uint16_t tile,

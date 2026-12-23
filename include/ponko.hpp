@@ -14140,6 +14140,12 @@ inline std::string level_property_json(ctx& c, entity e, const char* name) {
 inline void tilemap_set_parallax(ctx& c, entity map, vec2 parallax, vec2 origin = {0, 0}) {
     detail::check(ponko_tilemap_set_parallax(ponko_ctx_world(c.raw()), map, parallax, origin));
 }
+/// Draws a tilemap again and again to the left and right (`x`) and up and down
+/// (`y`), as far as the camera sees. Only the drawing repeats, not the tiles or
+/// their colliders.
+inline void tilemap_set_repeat(ctx& c, entity map, bool x, bool y = false) {
+    detail::check(ponko_tilemap_set_repeat(ponko_ctx_world(c.raw()), map, x, y));
+}
 /// Animates every cell showing `tile`: the frames in turn, each for its seconds.
 /// An empty list stops the animation.
 inline void tilemap_animate(ctx& c, entity map, std::uint16_t tile, const std::vector<std::pair<std::uint16_t, float>>& frames) {
