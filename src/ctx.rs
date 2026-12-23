@@ -471,6 +471,7 @@ impl Ctx {
             crate::reflect::WorldReflect::reflect::<crate::anim::AttachToJoint>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::attach::Attached3D>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::three::HeldItem>(&mut world);
+            crate::reflect::WorldReflect::reflect::<crate::three::view_model::HeldLayers>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::three::TerrainFile>(&mut world);
         }
         #[cfg(feature = "3d")]
