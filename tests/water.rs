@@ -130,7 +130,10 @@ fn a_water_body_adds_only_what_its_desc_asks_for() {
             (2, 1, 1),
             "mirror and ripple targets"
         );
-        assert_eq!(ctx.scene3d.passes.compute.len(), 1);
+        assert!(
+            ctx.scene3d.passes.compute.is_empty(),
+            "the ripples' pass runs only when they step"
+        );
     });
 }
 
@@ -264,18 +267,45 @@ fn contacts_wait_their_turn_and_stay_in_the_ripple_field() {
         assert_eq!(water.waiting_contacts(), 5, "a contact outside the field is dropped");
         assert_eq!(water.contacts_started(), 5, "only the accepted ones count");
         ponko::water::update_water(ctx);
-        assert_eq!(
-            ctx.world.get::<Water>(e).unwrap().contacts_started(),
-            5,
-            "the update drains the waiting ones, not the total"
-        );
-        assert_eq!(
-            ctx.world.get::<Water>(e).unwrap().waiting_contacts(),
-            2,
-            "three a frame"
-        );
-        ponko::water::update_water(ctx);
-        assert_eq!(ctx.world.get::<Water>(e).unwrap().waiting_contacts(), 0);
+        let water = ctx.world.get::<Water>(e).unwrap();
+        assert_eq!(water.waiting_contacts(), 5, "no time went by: none starts");
+    });
+    // Three a step of the ripples, which take 60 a second: with ticks of a
+    // 30th of a second, two a frame.
+    for (hz, left) in [(60, [12, 9, 6, 3]), (30, [12, 6, 0, 0])] {
+        let mut world = Game::new("ripples", 320, 180)
+            .fixed_hz(hz)
+            .headless_frames(true)
+            .plugin(WaterPlugin)
+            .add(Phase::Late, |ctx: &mut Ctx| {
+                let waiting = (ctx.world.query::<&Water>().iter().next()).map_or(0, Water::waiting_contacts);
+                ctx.world.resource_mut::<Vec<usize>>().push(waiting);
+            })
+            .run_headless_with(4, |ctx| {
+                ctx.world.insert_resource(Vec::<usize>::new());
+                let e = Water::spawn(ctx, WaterDesc::lake(Vec2::ZERO, vec2(20.0, 20.0), 0.0));
+                for i in 0..12 {
+                    let water = ctx.world.get_mut::<Water>(e).unwrap();
+                    water.touch(vec2(i as f32 * 0.5, 0.0), 0.5, 0.1);
+                }
+            });
+        assert_eq!(*world.resource::<Vec<usize>>(), left, "{hz} ticks a second");
+        let mut started = 0;
+        world.query::<&Water>().for_each(|w| started = w.contacts_started());
+        assert_eq!(started, 12, "the update drains the waiting ones, not the total");
+    }
+}
+
+#[test]
+fn a_sea_that_follows_the_camera_takes_contacts_near_it() {
+    Game::new("sea", 320, 180).run_headless_with(0, |ctx| {
+        ctx.scene3d.camera.position = vec3(900.0, 3.0, -400.0);
+        let e = Water::spawn(ctx, WaterDesc::sea(0.0, Vec2::X, 1.0));
+        let sea = ctx.world.get_mut::<Water>(e).unwrap();
+        sea.touch(vec2(910.0, -390.0), 0.5, 0.1);
+        assert_eq!(sea.contacts_started(), 1, "near the camera");
+        sea.touch(Vec2::ZERO, 0.5, 0.1);
+        assert_eq!(sea.contacts_started(), 1, "too far from it to see");
     });
 }
 
@@ -595,8 +625,11 @@ fn rebuilding_in_place_keeps_the_entity_its_look_and_its_waiting_ripples() {
             let water = ctx.world.get::<Water>(e).unwrap();
             assert!(water.reflection_target().is_none());
             assert!(ctx.scene3d.passes.target_cameras.is_empty());
-            assert_eq!(ctx.scene3d.passes.compute.len(), 1, "one ripple pass, on the new field");
-            assert_eq!(ctx.scene3d.passes.compute[0].target, water.ripple_target().unwrap());
+            assert!(water.ripple_target().is_some());
+            assert!(
+                ctx.scene3d.passes.compute.is_empty(),
+                "no pass is left on the old ripple field; the next step brings its own"
+            );
             assert_eq!(ctx.gfx.live_counts().render_targets, 1);
 
             // Something that isn't water.
