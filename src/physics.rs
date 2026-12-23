@@ -1054,7 +1054,7 @@ fn step(physics: &mut Physics, world: &mut World, events: &mut Events, dt: f32) 
 }
 
 /// What the last frame drew at a blend of two steps.
-pub(crate) type Drawn2D = hierarchy::DrawnPoses<Transform2D>;
+type Drawn2D = hierarchy::DrawnPoses<Transform2D>;
 
 /// Draws moving 2D bodies smoothly: from here to the next simulation tick,
 /// the [`d2::Transform`](crate::d2::Transform) of each moving body is a blend
@@ -1087,7 +1087,6 @@ pub fn interpolate_physics(ctx: &mut Ctx) {
         return;
     }
     let world = &mut ctx.world;
-    Drawn2D::undraw(world);
     let alpha = ctx.time.fixed_alpha();
     if ctx.physics.paused || !(0.0..1.0).contains(&alpha) || ctx.physics.links.is_empty() {
         return;
@@ -1409,6 +1408,7 @@ mod tests {
                 fixed_steps: 0,
                 alpha,
             });
+            Drawn2D::undraw(&mut ctx.world);
             interpolate_physics(ctx);
         };
         let x = |ctx: &Ctx, e| ctx.world.get::<Transform2D>(e).unwrap().position.x;
