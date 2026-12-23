@@ -52,6 +52,33 @@ fn split([r, g, b, a]: Rgba) -> (Rgba, f32) {
     ([r / most, g / most, b / most, a], most)
 }
 
+/// A colour as the picker moves it.
+#[derive(Clone, Copy)]
+struct Taken {
+    hsv: [f32; 3],
+    /// The colour without its brightness.
+    base: Rgba,
+    brightness: f32,
+}
+
+/// Takes `color` apart. Grey has no hue, black no saturation, and nothing
+/// darker than white says how much brighter than that it was: what the
+/// picker showed before stays for as long as it makes the same colour.
+fn take_apart(color: Rgba, before: Option<([f32; 3], f32)>) -> Taken {
+    let same = |(hsv, brightness): &([f32; 3], f32)| {
+        let made = from_hsv(*hsv);
+        made.iter().zip(color).all(|(a, b)| (a - b / brightness).abs() < 0.003)
+    };
+    if let Some((hsv, brightness)) = before.filter(same) {
+        let [r, g, b, a] = color;
+        let base = [r / brightness, g / brightness, b / brightness, a];
+        return Taken { hsv, base, brightness };
+    }
+    let (base, brightness) = split(color);
+    let hsv = to_hsv([base[0], base[1], base[2]]);
+    Taken { hsv, base, brightness }
+}
+
 fn bytes(color: Rgba) -> [u8; 4] {
     split(color).0.map(|c| (c * 255.0).round().clamp(0.0, 255.0) as u8)
 }
@@ -281,13 +308,12 @@ pub fn editor(ui: &mut Ui, env: &mut Env, color: &mut Rgba, pipette: Option<&mut
     ui.spacing_mut().item_spacing = Vec2::new(space::S, 6.0);
     let width = ui.available_width();
     let before = *color;
-    let (mut base, mut brightness) = split(*color);
-    // Grey has no hue and black no saturation: the ones they came from are
-    // kept while the picker is used.
     let id = ui.scope_id().with("hsv");
-    let kept = ui.data(|d| d.get_temp::<[f32; 3]>(id));
-    let same = |hsv: &[f32; 3]| from_hsv(*hsv).iter().zip(base).all(|(a, b)| (a - b).abs() < 0.003);
-    let mut hsv = kept.filter(same).unwrap_or_else(|| to_hsv([base[0], base[1], base[2]]));
+    let Taken {
+        mut hsv,
+        mut base,
+        mut brightness,
+    } = take_apart(*color, ui.data(|d| d.get_temp(id)));
     let mut picked = false;
 
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 132.0), Sense::click_and_drag());
@@ -375,7 +401,7 @@ pub fn editor(ui: &mut Ui, env: &mut Env, color: &mut Rgba, pipette: Option<&mut
             }
         });
     }
-    ui.data_mut(|d| d.insert_temp(id, hsv));
+    ui.data_mut(|d| d.insert_temp(id, (hsv, brightness)));
     let [r, g, b, a] = base;
     *color = [r * brightness, g * brightness, b * brightness, a];
     let changed = color.iter().zip(before).any(|(a, b)| (a - b).abs() > 1e-5);
@@ -599,6 +625,26 @@ mod tests {
                 again.iter().zip(color).all(|(a, b)| (a - b).abs() < 1e-4),
                 "{color:?} {again:?}"
             );
+        }
+    }
+
+    #[test]
+    fn what_a_drag_passes_through_does_not_change_the_rest() {
+        let start = [3.0, 1.5, 0.0, 0.5];
+        for (part, end) in [(1, 0.0), (2, 0.0), (2, 0.3)] {
+            let mut taken = take_apart(start, None);
+            let first = taken.hsv[part];
+            for to in [0.5, end, 0.5, first] {
+                taken.hsv[part] = to;
+                let [r, g, b] = from_hsv(taken.hsv).map(|c| c * taken.brightness);
+                // As it is saved and read again.
+                let mut value = Value::Null;
+                write(&mut value, [r, g, b, start[3]]);
+                taken = take_apart(read(&value), Some((taken.hsv, taken.brightness)));
+            }
+            let [r, g, b, a] = taken.base;
+            let now = [r * taken.brightness, g * taken.brightness, b * taken.brightness, a];
+            assert!(now.iter().zip(start).all(|(a, b)| (a - b).abs() < 1e-3), "{now:?}");
         }
     }
 

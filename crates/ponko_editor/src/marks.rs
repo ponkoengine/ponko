@@ -35,7 +35,8 @@ pub struct Mark {
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct From {
     outline: u64,
-    hidden: usize,
+    /// Which are hidden, as one number.
+    hidden: u64,
     sounds: bool,
     kind: Kind,
 }
@@ -63,7 +64,9 @@ impl Marks {
     ) -> Arc<Vec<Mark>> {
         let from = From {
             outline: level.doc.outline(),
-            hidden: level.hidden.len(),
+            hidden: level.hidden.iter().fold(level.hidden.len() as u64, |all, id| {
+                all ^ (id + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            }),
             sounds: options.sounds,
             kind: camera.kind,
         };
