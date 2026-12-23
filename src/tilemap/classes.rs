@@ -9,7 +9,7 @@ use std::sync::Arc;
 use ponko_ecs::{Entity, InsertParts};
 use serde_json::Value;
 
-use super::LevelObject;
+use super::{Level, LevelObject};
 use crate::color::Color;
 use crate::ctx::Ctx;
 use crate::error::{Error, ErrorKind};
@@ -69,7 +69,12 @@ fn unknown_message(class: &str, count: usize, known: &[&str]) -> String {
 
 impl Ctx {
     /// Runs the functions registered for `object`'s class on its entity.
-    pub(super) fn apply_level_class(&mut self, entity: Entity, object: &LevelObject) -> Result<(), Error> {
+    pub(super) fn apply_level_class(
+        &mut self,
+        entity: Entity,
+        level: &Level,
+        object: &LevelObject,
+    ) -> Result<(), Error> {
         for i in 0..self.level_classes.makers.len() {
             let (class, make) = &self.level_classes.makers[i];
             if *class != object.class {
@@ -82,7 +87,8 @@ impl Ctx {
             };
             make(&mut LevelEntity { ctx: self, entity }, &placed);
             if let Some(problem) = placed.problem.into_inner() {
-                let mut name = format!("object {}", object.id);
+                let file = level.files.first().unwrap_or(&level.name);
+                let mut name = format!("level {file}: object {}", object.id);
                 if !object.name.is_empty() {
                     name.push_str(&format!(" {:?}", object.name));
                 }

@@ -1140,7 +1140,7 @@ impl Ctx {
                                         })?;
                                 }
                             }
-                            self.apply_level_class(e, obj)?;
+                            self.apply_level_class(e, level, obj)?;
                         }
                     }
                 }

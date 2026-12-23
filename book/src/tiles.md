@@ -303,6 +303,8 @@ for (t, o) in ctx.world.query::<(&ponko::d2::Transform, &LevelObject)>().iter() 
 </div>
 </div>
 
+### Choosing what is spawned
+
 `LevelOptions` changes what is spawned (`spawn_level_with`):
 
 ```rust

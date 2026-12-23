@@ -53,7 +53,7 @@ fn the_level_puts_the_hero_at_its_spawn_object_and_a_coin_at_each_coin_object() 
         .collect::<Vec<_>>();
     assert_eq!(hero.len(), 1);
     assert_eq!(hero[0], vec2(40.0, 180.0), "the Spawn object of cove.tmx");
-    let coins = world.query::<&Coin>();
+    let mut coins = world.query::<&Coin>();
     assert_eq!(coins.iter().map(|c| c.value).sum::<i64>(), 12, "one per Coin object");
 }
 
