@@ -332,13 +332,12 @@ impl Ctx {
         let mut tree = Tree::default();
         let spawned = self
             .spawn_prefab_entities(path, &file, &mut Vec::new(), &mut tree)
-            .and_then(|root| {
+            .inspect(|&root| {
                 place_root(&mut self.world, root, at);
                 // Parents first: a part's parent is placed before the part.
                 for &(part, parent) in tree.relative.iter().rev() {
                     compose(&mut self.world, part, parent);
                 }
-                Ok(root)
             });
         let root = spawned.map_err(|e| {
             for &e in &tree.spawned {
