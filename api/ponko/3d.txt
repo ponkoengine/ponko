@@ -3960,6 +3960,7 @@ pub mod ponko::error
 #[non_exhaustive] pub enum ponko::error::ErrorKind
 pub ponko::error::ErrorKind::BadHandle
 pub ponko::error::ErrorKind::Decode
+pub ponko::error::ErrorKind::GpuLost
 pub ponko::error::ErrorKind::Invalid
 pub ponko::error::ErrorKind::Io
 pub ponko::error::ErrorKind::Json
@@ -5340,6 +5341,8 @@ pub fn ponko::input::Gamepad::clone(&self) -> Self
 impl core::cmp::Eq for ponko::input::Gamepad
 impl core::cmp::PartialEq for ponko::input::Gamepad
 pub fn ponko::input::Gamepad::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::input::Gamepad> for ponko::actions::GamepadSelector
+pub fn ponko::actions::GamepadSelector::from(ponko::input::Gamepad) -> Self
 impl core::convert::From<ponko::input::Gamepad> for u8
 pub fn u8::from(ponko::input::Gamepad) -> u8
 impl core::convert::TryFrom<u8> for ponko::input::Gamepad
@@ -10007,6 +10010,7 @@ impl core::marker::StructuralPartialEq for ponko::prelude::DrawSpace
 #[non_exhaustive] pub enum ponko::prelude::ErrorKind
 pub ponko::prelude::ErrorKind::BadHandle
 pub ponko::prelude::ErrorKind::Decode
+pub ponko::prelude::ErrorKind::GpuLost
 pub ponko::prelude::ErrorKind::Invalid
 pub ponko::prelude::ErrorKind::Io
 pub ponko::prelude::ErrorKind::Json
@@ -10080,24 +10084,6 @@ impl serde_core::ser::Serialize for ponko::input::GamepadButton
 pub fn ponko::input::GamepadButton::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::input::GamepadButton
 pub fn ponko::input::GamepadButton::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
-pub enum ponko::prelude::GamepadStick
-pub ponko::prelude::GamepadStick::Left
-pub ponko::prelude::GamepadStick::Right
-impl core::clone::Clone for ponko::input::GamepadStick
-pub fn ponko::input::GamepadStick::clone(&self) -> Self
-impl core::cmp::Eq for ponko::input::GamepadStick
-impl core::cmp::PartialEq for ponko::input::GamepadStick
-pub fn ponko::input::GamepadStick::eq(&self, &Self) -> bool
-impl core::fmt::Debug for ponko::input::GamepadStick
-pub fn ponko::input::GamepadStick::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::hash::Hash for ponko::input::GamepadStick
-pub fn ponko::input::GamepadStick::hash<__H: core::hash::Hasher>(&self, &mut __H)
-impl core::marker::Copy for ponko::input::GamepadStick
-impl core::marker::StructuralPartialEq for ponko::input::GamepadStick
-impl serde_core::ser::Serialize for ponko::input::GamepadStick
-pub fn ponko::input::GamepadStick::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
-impl<'de> serde_core::de::Deserialize<'de> for ponko::input::GamepadStick
-pub fn ponko::input::GamepadStick::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 #[non_exhaustive] pub enum ponko::prelude::GamepadSelector
 pub ponko::prelude::GamepadSelector::Any
 pub ponko::prelude::GamepadSelector::Player(usize)
@@ -10119,6 +10105,24 @@ impl serde_core::ser::Serialize for ponko::actions::GamepadSelector
 pub fn ponko::actions::GamepadSelector::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::GamepadSelector
 pub fn ponko::actions::GamepadSelector::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+pub enum ponko::prelude::GamepadStick
+pub ponko::prelude::GamepadStick::Left
+pub ponko::prelude::GamepadStick::Right
+impl core::clone::Clone for ponko::input::GamepadStick
+pub fn ponko::input::GamepadStick::clone(&self) -> Self
+impl core::cmp::Eq for ponko::input::GamepadStick
+impl core::cmp::PartialEq for ponko::input::GamepadStick
+pub fn ponko::input::GamepadStick::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::input::GamepadStick
+pub fn ponko::input::GamepadStick::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for ponko::input::GamepadStick
+pub fn ponko::input::GamepadStick::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for ponko::input::GamepadStick
+impl core::marker::StructuralPartialEq for ponko::input::GamepadStick
+impl serde_core::ser::Serialize for ponko::input::GamepadStick
+pub fn ponko::input::GamepadStick::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for ponko::input::GamepadStick
+pub fn ponko::input::GamepadStick::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 #[non_exhaustive] pub enum ponko::prelude::Gesture
 pub ponko::prelude::Gesture::DoubleTap
 pub ponko::prelude::Gesture::Drag
@@ -10856,6 +10860,8 @@ pub fn ponko::input::Gamepad::clone(&self) -> Self
 impl core::cmp::Eq for ponko::input::Gamepad
 impl core::cmp::PartialEq for ponko::input::Gamepad
 pub fn ponko::input::Gamepad::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::input::Gamepad> for ponko::actions::GamepadSelector
+pub fn ponko::actions::GamepadSelector::from(ponko::input::Gamepad) -> Self
 impl core::convert::From<ponko::input::Gamepad> for u8
 pub fn u8::from(ponko::input::Gamepad) -> u8
 impl core::convert::TryFrom<u8> for ponko::input::Gamepad
@@ -18512,6 +18518,7 @@ pub ponko::window::WindowEvent::BackRequested
 pub ponko::window::WindowEvent::CloseRequested
 pub ponko::window::WindowEvent::FileDropped(std::path::PathBuf)
 pub ponko::window::WindowEvent::Focused(bool)
+pub ponko::window::WindowEvent::GpuLost(alloc::string::String)
 pub ponko::window::WindowEvent::LowMemory
 pub ponko::window::WindowEvent::Minimized(bool)
 pub ponko::window::WindowEvent::Resumed

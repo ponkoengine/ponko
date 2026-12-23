@@ -8651,7 +8651,7 @@ public:
         std::vector<std::string> errors;
         std::size_t start = 0;
         while (start < text.size()) {
-            const std::size_t end = std::min(text.find('\n', start), text.size());
+            const std::size_t end = (std::min)(text.find('\n', start), text.size());
             errors.emplace_back(text, start, end - start);
             start = end + 1;
         }

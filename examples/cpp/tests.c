@@ -3233,20 +3233,24 @@ typedef struct {
     uint32_t seen[16];  /* the state the last sim system saw, per tick */
     int played;         /* runs of the system that runs only while playing */
     int checked, even;  /* condition callback calls, and runs it allowed */
+    uint64_t rewound;   /* how far the load set the simulation clock back */
 } StateRun;
+
+/* Ticks run so far: the load puts sim_tick back to the save's. */
+static uint64_t state_tick(PonkoCtx* ctx, const StateRun* r) { return ponko_ctx_sim_tick(ctx) + r->rewound; }
 
 static void state_note(PonkoCtx* ctx, StateRun* r, char what) {
     uint32_t s; CHECK(ponko_ctx_state(ctx, &s) == PONKO_OK);
     CHECK(r->len < 32);
-    r->log[r->len++] = (StateEntry){what, s, ponko_ctx_sim_tick(ctx)};
+    r->log[r->len++] = (StateEntry){what, s, state_tick(ctx, r)};
 }
 static void state_entered(PonkoCtx* ctx, void* user) { state_note(ctx, user, 'e'); }
 static void state_left(PonkoCtx* ctx, void* user) { state_note(ctx, user, 'x'); }
 
 static void state_menus(PonkoCtx* ctx, void* user) {
-    (void)user;
+    StateRun* r = user;
     uint32_t s; uint64_t ticks; bool in;
-    switch (ponko_ctx_sim_tick(ctx)) {
+    switch (state_tick(ctx, r)) {
     case 1:
         CHECK(ponko_ctx_set_state(ctx, ST_PLAYING) == PONKO_OK);
         /* Asked for, not applied: the rest of this tick is still on the title. */
@@ -3263,6 +3267,8 @@ static void state_menus(PonkoCtx* ctx, void* user) {
     case 11:
         /* The save brings back the pause over play, at once: a load isn't a change. */
         CHECK(ponko_ctx_load_world(ctx, "states") == PONKO_OK);
+        CHECK(ponko_ctx_sim_tick(ctx) == 6); /* the clock goes on from the save */
+        r->rewound = 11 - 6;
         CHECK(ponko_ctx_state(ctx, &s) == PONKO_OK && s == ST_PAUSED);
         CHECK(ponko_ctx_state_in_stack(ctx, ST_PLAYING, &in) == PONKO_OK && in);
         CHECK(ponko_ctx_state_ticks(ctx, &ticks) == PONKO_OK && ticks == 2);
@@ -3278,13 +3284,14 @@ static void state_menus(PonkoCtx* ctx, void* user) {
 
 static void state_watch(PonkoCtx* ctx, void* user) {
     StateRun* r = user;
-    uint64_t t = ponko_ctx_sim_tick(ctx);
+    uint64_t t = state_tick(ctx, r);
     if (t < 16) CHECK(ponko_ctx_state(ctx, &r->seen[t]) == PONKO_OK);
 }
 static void state_play(PonkoCtx* ctx, void* user) { (void)ctx; ((StateRun*)user)->played++; }
 static bool state_even(PonkoCtx* ctx, void* user) {
-    ((StateRun*)user)->checked++;
-    return ponko_ctx_sim_tick(ctx) % 2 == 0;
+    StateRun* r = user;
+    r->checked++;
+    return state_tick(ctx, r) % 2 == 0;
 }
 static void state_counted(PonkoCtx* ctx, void* user) { (void)ctx; ((StateRun*)user)->even++; }
 

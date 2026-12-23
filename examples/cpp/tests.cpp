@@ -5058,17 +5058,20 @@ static void game_states() {
     std::vector<entry> log;
     std::vector<screen> seen;
     int played = 0, drawn = 0, even = 0, checked = 0;
+    // Ticks run so far: the load puts sim_tick back to the save's.
+    std::uint64_t rewound = 0;
+    auto tick = [&rewound](ponko::ctx& ctx) { return ctx.sim_tick() + rewound; };
     const auto dir = std::filesystem::temp_directory_path() / "ponko-cpp-states";
     std::filesystem::remove_all(dir);
 
     ponko::game g("states", 1, 1);
     g.data_dir(dir.string().c_str()).fixed_hz(10).state(screen::title);
     for (screen s : {screen::title, screen::playing, screen::paused, screen::fading}) {
-        g.on_enter(s, [&log](ponko::ctx& ctx) { log.push_back({'e', ctx.state<screen>(), ctx.sim_tick()}); });
-        g.on_exit(s, [&log](ponko::ctx& ctx) { log.push_back({'x', ctx.state<screen>(), ctx.sim_tick()}); });
+        g.on_enter(s, [&log, tick](ponko::ctx& ctx) { log.push_back({'e', ctx.state<screen>(), tick(ctx)}); });
+        g.on_exit(s, [&log, tick](ponko::ctx& ctx) { log.push_back({'x', ctx.state<screen>(), tick(ctx)}); });
     }
-    g.sim_system([](ponko::ctx& ctx) {
-        switch (ctx.sim_tick()) {
+    g.sim_system([&rewound, tick](ponko::ctx& ctx) {
+        switch (tick(ctx)) {
         case 1:
             ctx.set_state(screen::playing);
             CHECK(ctx.state<screen>() == screen::title);  // applies at the end of the tick
@@ -5082,6 +5085,8 @@ static void game_states() {
         case 9: ctx.set_state(screen::title); break;
         case 11:
             ctx.load_world("states");  // the pause over play, at once, with no work run
+            CHECK(ctx.sim_tick() == 6);  // the clock goes on from the save
+            rewound = 11 - 6;
             CHECK(ctx.state<screen>() == screen::paused && ctx.in_state_stack(screen::playing));
             ctx.delete_world("states");
             break;
@@ -5101,7 +5106,7 @@ static void game_states() {
     g.add_in_stack(ponko::phase::sim_last, screen::playing, [&drawn](ponko::ctx&) { drawn++; }, "draw");
     g.add(ponko::phase::sim_last, [&seen](ponko::ctx& ctx) { seen.push_back(ctx.state<screen>()); }, "watch");
     g.add_if(ponko::phase::sim_last,
-             [&checked](ponko::ctx& ctx) { checked++; return ctx.sim_tick() % 2 == 0; },
+             [&checked, tick](ponko::ctx& ctx) { checked++; return tick(ctx) % 2 == 0; },
              [&even](ponko::ctx&) { even++; }, "even");
     CHECK(g.schedule_plan().find("even") != std::string::npos);
     auto ended = g.run_headless(20);

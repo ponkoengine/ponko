@@ -45,7 +45,9 @@ int main(void) {
     CHECK(PONKO_ABI_VERSION == 2 && ponko_abi_version() == 3);
     PonkoGame *game = ponko_game_new("abi 2 client", 64, 64);
     CHECK(game != NULL);
-    CHECK(ponko_game_run_headless(game, 1, setup, NULL, NULL) == PONKO_OK);
+    PonkoWorld *world = NULL;
+    CHECK(ponko_game_run_headless(game, 1, setup, NULL, &world) == PONKO_OK);
+    ponko_world_free(world);
     if (failed) return 1;
     puts("abi2_client: refused with a message");
     return 0;
