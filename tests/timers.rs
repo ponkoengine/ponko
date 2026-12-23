@@ -49,6 +49,31 @@ fn a_cooldown_ends_on_its_tick_and_keeps_the_time_passed_when_its_length_changes
         .run_headless_with(25, spawn_used_gun);
 }
 
+/// One run at `speed` with a pause menu in the middle: what was left in each tick.
+fn run_at(speed: f32) -> Vec<f32> {
+    let mut world = Game::new("t", 1, 1)
+        .headless_frames(true)
+        .sim_system(watch)
+        .sim_system(|ctx: &mut Ctx| match ctx.time.sim_tick() {
+            10 => ctx.hold_timers(true),
+            20 => ctx.hold_timers(false),
+            _ => {}
+        })
+        .run_headless_with(90, move |ctx| {
+            ctx.time.set_speed(speed);
+            spawn_used_gun(ctx);
+        });
+    std::mem::take(&mut world.resource_mut::<Left>().0)
+}
+
+#[test]
+fn slow_motion_and_a_second_run_give_the_same_time_in_every_tick() {
+    let left = run_at(1.0);
+    assert_eq!((left[0], left[69] > 0.0, left[71]), (1.0, true, 0.0));
+    assert_eq!(left, run_at(1.0));
+    assert_eq!(left, run_at(0.25), "a cooldown counts game time, not the player's");
+}
+
 #[test]
 fn held_timers_stand_still_and_a_save_in_the_pause_brings_them_back_where_they_were() {
     let dir = std::env::temp_dir().join(format!("ponko-timers-{}", std::process::id()));
