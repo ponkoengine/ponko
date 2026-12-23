@@ -1,0 +1,37 @@
+# Migrating from 0.2 to 0.3
+
+<!-- Maturity: not a feature. A migration guide for one release. -->
+
+Ponko 0.3 settles the calls every game makes, so that what you learn in one service holds in the next. This page starts with a table of the old and new names to search for; below it, each breaking change has an entry that says what changed, what to write instead, and shows the code before and after. The code after each change is compiled by the guide's checks, so it builds as shown.
+
+The entries come from the release's changelog entries, so the [CHANGELOG](../../CHANGELOG.md) lists the same changes in short form next to the rest of the release. [STABILITY.md](../../STABILITY.md) says what minor releases may break and how a replaced item is deprecated first where that is cheap.
+
+## Old and new names
+
+Search your game for the left column. Files players already have (saves, settings, recordings) keep loading.
+
+### Saving and loading
+
+A call that reads or replaces the whole world is on `ctx`. `ctx.storage` keeps the slots and files (`world_slots`, `delete_world`, `read`, `write_json`), `ctx.assets` the asset files.
+
+| 0.2 | 0.3 |
+|---|---|
+| `ctx.storage.save_world(&ctx.world, slot)` | `ctx.save_world(slot)` |
+| `ctx.storage.save_world_in_background(&ctx.world, slot)` | `ctx.save_world_in_background(slot)` |
+| `ctx.storage.save_world_by_region(&ctx.world, slot)` | `ctx.save_world_by_region(slot)` |
+| `ctx.assets.save_scene(&ctx.world, path)` | `ctx.save_scene(path)` |
+| `ctx.assets.save_prefab(&ctx.world, entity, path)` | `ctx.save_prefab(entity, path)` |
+| `ctx.load_scene_lockstep(path)` | `ctx.load_scene(path)` |
+
+### Shortcuts on `ctx`
+
+| 0.2 (deprecated) | 0.3 |
+|---|---|
+| `ctx.dt()` | `ctx.time.dt()` |
+| `ctx.key_down(k)`, `key_pressed(k)`, `key_released(k)`, `mouse_pos()` | the same on `ctx.input` |
+| `ctx.draw(..)`, `draw_text(..)`, `load_texture(..)` | the same on `ctx.gfx` |
+| `ctx.load_sound(path)`, `ctx.play_sound(sound)` | `ctx.audio.load(path)`, `ctx.audio.play(sound)` |
+
+<!-- changelog.py: entries start -->
+
+<!-- changelog.py: entries end -->

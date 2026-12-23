@@ -1251,7 +1251,7 @@ fn barrels(world: &mut World) -> Vec<(Vec3, bool, Option<String>)> {
 /// Saves the game in slot `slot`: the barrels, the player, and a record of
 /// the level they belong to.
 fn save_game(ctx: &mut Ctx, slot: &str) -> Result<(), Error> {
-    ctx.storage.save_world(&ctx.world, slot)
+    ctx.save_world(slot)
 }
 
 /// Loads slot `slot` and spawns the level `level` around what it holds.

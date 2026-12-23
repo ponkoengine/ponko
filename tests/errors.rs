@@ -160,10 +160,7 @@ fn data_files_report_missing_files_bad_json_and_dead_entities() {
             .load_reflected_component_json::<Tuning>(&mut ctx.world, &good, dead)
             .unwrap_err();
         assert_eq!(err.kind(), ErrorKind::BadHandle);
-        let err = ctx
-            .assets
-            .save_prefab(&ctx.world, dead, "never-written.json")
-            .unwrap_err();
+        let err = ctx.save_prefab(dead, "never-written.json").unwrap_err();
         assert_eq!(err.kind(), ErrorKind::BadHandle);
     });
 }

@@ -154,9 +154,9 @@ fn a_missing_slot_lists_the_slots_there_are() {
         assert_eq!(
             err.message(),
             "there is no save in slot \"slot2\" (looked for saves/slot2.json); \
-             no slot has been saved yet; save one with `Storage::save_world`"
+             no slot has been saved yet; save one with `Ctx::save_world`"
         );
-        ctx.storage.save_world(&ctx.world, "slot1").unwrap();
+        ctx.save_world("slot1").unwrap();
         let err = ctx.load_world("slot2").unwrap_err();
         assert!(err.message().ends_with("saved slots: slot1"), "{err}");
     });

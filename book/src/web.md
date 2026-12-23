@@ -350,7 +350,7 @@ use ponko::window::WindowEvent;
 # fn save_when_hidden(ctx: &mut Ctx) {
 for event in ctx.events.read::<WindowEvent>() {
     if matches!(event, WindowEvent::Suspended)
-        && let Err(e) = ctx.storage.save_world(&ctx.world, "autosave")
+        && let Err(e) = ctx.save_world("autosave")
     {
         eprintln!("not saved: {e}");
     }

@@ -528,8 +528,8 @@ fn scenes_and_prefabs_are_saved_from_the_world_they_are_given() {
     Game::new("t", 1, 1).hot_reload(false).run_headless(0, |ctx| {
         ctx.world.reflect::<Stats>();
         let e = ctx.world.spawn((Transform2D::at(vec2(3.0, 4.0)), Stats { hp: 5.0 }));
-        ctx.assets.save_scene(&ctx.world, scene).unwrap();
-        ctx.assets.save_prefab(&ctx.world, e, prefab).unwrap();
+        ctx.save_scene(scene).unwrap();
+        ctx.save_prefab(e, prefab).unwrap();
 
         // The prefab is cached by the service that saved it; the scene comes back from its file.
         let copy = ctx.spawn_prefab(prefab, vec2(9.0, 9.0)).unwrap();
@@ -540,7 +540,7 @@ fn scenes_and_prefabs_are_saved_from_the_world_they_are_given() {
 
         let dead = ctx.world.spawn((Stats::default(),));
         ctx.world.despawn(dead);
-        assert!(ctx.assets.save_prefab(&ctx.world, dead, prefab).is_err());
+        assert!(ctx.save_prefab(dead, prefab).is_err());
     });
 }
 

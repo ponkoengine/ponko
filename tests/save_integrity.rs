@@ -41,15 +41,14 @@ fn a_value_that_cannot_be_saved_fails_every_save_by_name_and_keeps_the_old_slot(
         ctx.world.reflect::<Seen>();
         ctx.world.reflect_resource::<Explored>();
         ctx.world.insert_resource(Explored::default());
-        ctx.storage.save_world(&ctx.world, "s").unwrap();
+        ctx.save_world("s").unwrap();
         let before = all_files(&dir);
         let refused = |ctx: &mut Ctx, named: &str| {
-            let (storage, world) = (&mut ctx.storage, &ctx.world);
             for result in [
-                storage.save_world(world, "s"),
-                storage.save_world_in_background(world, "s").unwrap().wait(),
-                storage.save_world_by_region(world, "s").unwrap().wait().map(drop),
-                ctx.assets.save_scene(world, "test-integrity-refused.json"),
+                ctx.save_world("s"),
+                ctx.save_world_in_background("s").unwrap().wait(),
+                ctx.save_world_by_region("s").unwrap().wait().map(drop),
+                ctx.save_scene("test-integrity-refused.json"),
             ] {
                 let error = result.unwrap_err().to_string();
                 assert!(error.contains(named) && error.contains("list of pairs"), "{error}");
@@ -101,7 +100,7 @@ fn infinity_and_nan_come_back_from_both_formats_and_the_backup() {
             ctx.storage.set_save_format(format);
             // Twice: the second save's backup has to be good too.
             for _ in 0..2 {
-                ctx.storage.save_world(&ctx.world, "s").unwrap();
+                ctx.save_world("s").unwrap();
                 ctx.world.despawn(e);
                 ctx.load_world("s").unwrap();
                 let c = ctx.world.get::<Cooldown>(e).unwrap();
@@ -145,7 +144,7 @@ fn a_reference_to_an_entity_that_was_not_saved_never_finds_a_later_one() {
         let shot = ctx.world.spawn((Targets(vec![]),));
         ctx.world.despawn(shot);
         let turret = ctx.world.spawn((Targets(vec![scenery, shot, cart]),));
-        ctx.storage.save_world(&ctx.world, "s").unwrap();
+        ctx.save_world("s").unwrap();
         ids = Some((cart, turret, vec![scenery, shot, cart]));
     });
     let (cart, turret, aims) = ids.unwrap();
@@ -170,18 +169,18 @@ fn a_scene_that_cannot_be_written_leaves_the_old_file_and_nothing_beside_it() {
     let file = folder.join("scene.json");
     let name = |file: &str| format!("test-integrity-{}/{file}", std::process::id());
     Game::new("t", 1, 1).run_headless(0, |ctx| {
-        ctx.assets.save_scene(&ctx.world, &name("scene.json")).unwrap();
+        ctx.save_scene(&name("scene.json")).unwrap();
         let before = all_files(&folder);
         let mut permissions = std::fs::metadata(&file).unwrap().permissions();
         permissions.set_readonly(true);
         std::fs::set_permissions(&file, permissions).unwrap();
         ctx.world.spawn((Transform2D::default(),));
         // Refused before the write, and at the rename over a folder.
-        assert!(ctx.assets.save_scene(&ctx.world, &name("scene.json")).is_err());
-        assert!(ctx.assets.save_scene(&ctx.world, &name("folder.json")).is_err());
+        assert!(ctx.save_scene(&name("scene.json")).is_err());
+        assert!(ctx.save_scene(&name("folder.json")).is_err());
         assert_eq!(all_files(&folder), before);
         let _ = std::fs::remove_file(&file);
-        ctx.assets.save_scene(&ctx.world, &name("scene.json")).unwrap();
+        ctx.save_scene(&name("scene.json")).unwrap();
     });
     let _ = std::fs::remove_dir_all(folder);
 }
@@ -244,9 +243,8 @@ fn a_loaded_slot_goes_on_with_the_simulation_clock() {
         .sim_system(|ctx: &mut Ctx| {
             if ctx.time.sim_tick() == 600 {
                 ctx.world.spawn((ReadyAt(ctx.time.sim_time() + 2.0),));
-                ctx.storage.save_world(&ctx.world, "file").unwrap();
-                ctx.storage
-                    .save_world_by_region(&ctx.world, "regions")
+                ctx.save_world("file").unwrap();
+                ctx.save_world_by_region("regions")
                     .unwrap()
                     .wait()
                     .unwrap();

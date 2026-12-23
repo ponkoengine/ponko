@@ -138,7 +138,7 @@ The pause screen holds only the physics step: a system before the step calls
   with `ctx.load_scene`: some ground, the hero, a lit brazier, sparks and the
   lantern post.
 - **The run** is saved in the save slot `run` with
-  `ctx.storage.save_world` when play starts (on entering the `Playing`
+  `ctx.save_world` when play starts (on entering the `Playing`
   screen: a new run, the next level) and when a brazier is lit, so a save is
   always on the playing screen. A loss, and "continue" on the title, load it
   with `ctx.load_world`, which brings that screen back with the world. The game

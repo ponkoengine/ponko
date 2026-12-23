@@ -858,8 +858,7 @@ impl Panels {
                             && let Some(e) = self.selected
                         {
                             let saved = ctx
-                                .assets
-                                .save_prefab(&ctx.world, e, path)
+                                .save_prefab(e, path)
                                 .map_err(String::from)
                                 .map(|()| format!("saved prefab {path}"));
                             if let Some(message) = self.report(saved) {
@@ -1282,7 +1281,7 @@ mod tests {
         let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(SCREEN.x, SCREEN.y));
         ctx.world.reflect::<Hp>();
         ctx.world.spawn((Hp(3.0),));
-        ctx.assets.save_scene(&ctx.world, &file.name).unwrap();
+        ctx.save_scene(&file.name).unwrap();
         let (_, panels, mut ctx) = editor(Some(file.name.clone()));
         assert!(ctx.time.is_paused() && panels.editing);
         assert_eq!(ctx.editor.doc.path.as_deref(), Some(file.name.as_str()));
@@ -1470,7 +1469,7 @@ mod tests {
     fn open_refuses_a_picked_file_shadowed_by_a_registered_asset_source() {
         let file = TempAsset::new("shadowed-open");
         let (egui, mut p, mut ctx) = editor(None);
-        ctx.assets.save_scene(&ctx.world, &file.name).unwrap();
+        ctx.save_scene(&file.name).unwrap();
         ctx.assets
             .add_source(crate::assets::MemorySource::new("embedded").with(&file.name, "other data"));
 

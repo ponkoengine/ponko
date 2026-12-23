@@ -235,8 +235,8 @@ pub(crate) fn world_loads(world: &World) -> u64 {
 
 /// Leaves its entity out of world saves: [`WorldReflect::save`] skips
 /// every entity that has it, and so do the saves built on it
-/// ([`Storage::save_world`](crate::storage::Storage::save_world),
-/// [`save_scene`](crate::assets::Assets::save_scene), the editor and the
+/// ([`Ctx::save_world`](crate::ctx::Ctx::save_world),
+/// [`save_scene`](crate::ctx::Ctx::save_scene), the editor and the
 /// control endpoint's `world.save`). Loading a save replaces every entity,
 /// these too, so the game spawns them again after a load.
 ///
@@ -1171,7 +1171,7 @@ fn not_a_world_save(file: &Value) -> String {
     };
     format!(
         "not a world save (expected \"format\": \"{SAVE_FORMAT}\"): {what}. \
-         A scene or save slot is written by `save_scene`, `Storage::save_world` or the editor"
+         A scene or save slot is written by `save_scene`, `Ctx::save_world` or the editor"
     )
 }
 

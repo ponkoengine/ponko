@@ -81,8 +81,9 @@ pub(crate) fn screen_projection(size: Vec2) -> Mat4 {
 /// - handles: [`free`](Self::free), [`is_live`](Self::is_live);
 /// - scenes and prefabs (the world, textures and sounds together):
 ///   [`load_scene`](Self::load_scene),
-///   [`load_scene_lockstep`](Self::load_scene_lockstep),
-///   [`spawn_prefab`](Self::spawn_prefab);
+///   [`save_scene`](Self::save_scene),
+///   [`spawn_prefab`](Self::spawn_prefab),
+///   [`save_prefab`](Self::save_prefab);
 /// - streaming and residency (the world, the GPU and the asset sources):
 ///   `stream_mesh`, `stream_texture`, `resident_mesh`, `resident_texture`,
 ///   their `try_` forms, `pin_resident_*`, `unpin_resident_*`,
@@ -93,7 +94,9 @@ pub(crate) fn screen_projection(size: Vec2) -> Mat4 {
 ///   `asset_inventory`, `ecs_diagnostics`, `capabilities_json` and
 ///   [`control_addr`](Self::control_addr);
 /// - save slots (the world, the player's storage and the assets):
-///   [`load_world`](Self::load_world).
+///   [`save_world`](Self::save_world), [`load_world`](Self::load_world),
+///   [`save_world_in_background`](Self::save_world_in_background),
+///   [`save_world_by_region`](Self::save_world_by_region).
 ///
 /// Every other call is on its service: `ctx.input.mouse_down(..)`,
 /// `ctx.gfx.create_mesh(..)`, `ctx.audio.play_at(..)`.
@@ -400,7 +403,7 @@ pub struct Ctx {
     /// # use ponko::prelude::*;
     /// # fn f(ctx: &mut Ctx) {
     /// ctx.storage.write("settings.json", br#"{"volume":0.5}"#).expect("saved");
-    /// ctx.storage.save_world(&ctx.world, "slot1").expect("saved");
+    /// ctx.save_world("slot1").expect("saved");
     /// # }
     /// ```
     pub storage: crate::storage::Storage,

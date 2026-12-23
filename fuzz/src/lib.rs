@@ -448,8 +448,7 @@ pub fn save(data: &[u8]) {
         } else {
             SaveFormat::Binary
         });
-        let world = World::new();
-        ctx.storage.save_world(&world, "fuzz").expect("an empty world saves");
+        ctx.save_world("fuzz").expect("an empty world saves");
         let slots: Vec<String> = ctx.storage.list().expect("the folder lists");
         for name in slots.iter().filter(|n| !n.ends_with(".bak") && !n.ends_with(".tmp")) {
             ctx.storage.write(name, bytes).expect("the slot file writes");

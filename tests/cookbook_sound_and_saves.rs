@@ -198,7 +198,7 @@ fn register_saved_components(ctx: &mut Ctx) {
 /// F5 saves, F9 loads. A slot is a name: "quick", "slot 1", "autosave"...
 fn quick_save_and_load(ctx: &mut Ctx) {
     if ctx.input.key_pressed(Key::F5)
-        && let Err(e) = ctx.storage.save_world(&ctx.world, "quick")
+        && let Err(e) = ctx.save_world("quick")
     {
         eprintln!("could not save: {e}"); // a full disk shouldn't stop the game
     }
@@ -308,7 +308,7 @@ fn save_and_quit(ctx: &mut Ctx) {
     if !ctx.input.key_pressed(Key::Q) {
         return;
     }
-    match ctx.storage.save_world(&ctx.world, "autosave") {
+    match ctx.save_world("autosave") {
         Ok(()) => ctx.quit(),
         Err(e) => eprintln!("could not save, staying in the game: {e}"),
     }

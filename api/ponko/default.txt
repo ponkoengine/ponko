@@ -868,8 +868,6 @@ pub fn ponko::assets::Assets::load_with<T>(&self, &str, impl core::ops::function
 pub fn ponko::assets::Assets::reloaded_files(&self) -> &[alloc::string::String]
 pub fn ponko::assets::Assets::reloaded_textures(&self) -> &[ponko::texture::Texture]
 pub fn ponko::assets::Assets::revert_browser_save(&self, &str) -> core::result::Result<bool, ponko::error::Error>
-pub fn ponko::assets::Assets::save_prefab(&mut self, &ponko_ecs::world::World, ponko_ecs::entity::Entity, &str) -> core::result::Result<(), ponko::error::Error>
-pub fn ponko::assets::Assets::save_scene(&self, &ponko_ecs::world::World, &str) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::assets::Assets::set_image_limits(&mut self, ponko::assets::ImageLimits)
 pub fn ponko::assets::Assets::set_source_image_limits(&mut self, &str, ponko::assets::ImageLimits)
 pub fn ponko::assets::Assets::source_image_limits(&self, &str) -> core::option::Option<ponko::assets::ImageLimits>
@@ -7792,8 +7790,6 @@ pub fn ponko::assets::Assets::load_with<T>(&self, &str, impl core::ops::function
 pub fn ponko::assets::Assets::reloaded_files(&self) -> &[alloc::string::String]
 pub fn ponko::assets::Assets::reloaded_textures(&self) -> &[ponko::texture::Texture]
 pub fn ponko::assets::Assets::revert_browser_save(&self, &str) -> core::result::Result<bool, ponko::error::Error>
-pub fn ponko::assets::Assets::save_prefab(&mut self, &ponko_ecs::world::World, ponko_ecs::entity::Entity, &str) -> core::result::Result<(), ponko::error::Error>
-pub fn ponko::assets::Assets::save_scene(&self, &ponko_ecs::world::World, &str) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::assets::Assets::set_image_limits(&mut self, ponko::assets::ImageLimits)
 pub fn ponko::assets::Assets::set_source_image_limits(&mut self, &str, ponko::assets::ImageLimits)
 pub fn ponko::assets::Assets::source_image_limits(&self, &str) -> core::option::Option<ponko::assets::ImageLimits>
@@ -7994,7 +7990,6 @@ pub fn ponko::prelude::Ctx::spawn_level_with(&mut self, &str, glam::f32::vec2::V
 impl ponko::prelude::Ctx
 pub fn ponko::prelude::Ctx::despawn_prefab(&mut self, ponko_ecs::entity::Entity) -> usize
 pub fn ponko::prelude::Ctx::load_scene(&mut self, &str) -> core::result::Result<(), ponko::error::Error>
-pub fn ponko::prelude::Ctx::load_scene_lockstep(&mut self, &str) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::prelude::Ctx::spawn_prefab(&mut self, &str, impl core::convert::Into<ponko::prelude::Placement>) -> core::result::Result<ponko_ecs::entity::Entity, ponko::error::Error>
 impl ponko::prelude::Ctx
 pub fn ponko::prelude::Ctx::finish_uploads(&mut self)
@@ -8012,6 +8007,11 @@ pub fn ponko::prelude::Ctx::load_world(&mut self, &str) -> core::result::Result<
 impl ponko::prelude::Ctx
 pub fn ponko::prelude::Ctx::pop_state<S: ponko::state::States>(&mut self)
 pub fn ponko::prelude::Ctx::push_state<S: ponko::state::States>(&mut self, S)
+pub fn ponko::prelude::Ctx::save_prefab(&mut self, ponko_ecs::entity::Entity, &str) -> core::result::Result<(), ponko::error::Error>
+pub fn ponko::prelude::Ctx::save_scene(&self, &str) -> core::result::Result<(), ponko::error::Error>
+pub fn ponko::prelude::Ctx::save_world(&mut self, &str) -> core::result::Result<(), ponko::error::Error>
+pub fn ponko::prelude::Ctx::save_world_by_region(&mut self, &str) -> core::result::Result<ponko::streaming::Job<core::result::Result<ponko::storage::RegionSaveStats, ponko::error::Error>>, ponko::error::Error>
+pub fn ponko::prelude::Ctx::save_world_in_background(&mut self, &str) -> core::result::Result<ponko::streaming::Job<core::result::Result<(), ponko::error::Error>>, ponko::error::Error>
 pub fn ponko::prelude::Ctx::seconds_in_state<S: ponko::state::States>(&self) -> f32
 pub fn ponko::prelude::Ctx::set_state<S: ponko::state::States>(&mut self, S)
 pub fn ponko::prelude::Ctx::state<S: ponko::state::States>(&self) -> &S
@@ -10926,9 +10926,6 @@ pub fn ponko::storage::Storage::read(&self, &str) -> core::result::Result<alloc:
 pub fn ponko::storage::Storage::read_backup(&self, &str) -> core::result::Result<alloc::vec::Vec<u8>, ponko::error::Error>
 pub fn ponko::storage::Storage::read_json<T: serde_core::de::DeserializeOwned>(&self, &str) -> core::result::Result<T, ponko::error::Error>
 pub fn ponko::storage::Storage::save_format(&self) -> ponko::reflect::SaveFormat
-pub fn ponko::storage::Storage::save_world(&mut self, &ponko_ecs::world::World, &str) -> core::result::Result<(), ponko::error::Error>
-pub fn ponko::storage::Storage::save_world_by_region(&mut self, &ponko_ecs::world::World, &str) -> core::result::Result<ponko::streaming::Job<core::result::Result<ponko::storage::RegionSaveStats, ponko::error::Error>>, ponko::error::Error>
-pub fn ponko::storage::Storage::save_world_in_background(&mut self, &ponko_ecs::world::World, &str) -> core::result::Result<ponko::streaming::Job<core::result::Result<(), ponko::error::Error>>, ponko::error::Error>
 pub fn ponko::storage::Storage::set_save_format(&mut self, ponko::reflect::SaveFormat)
 pub fn ponko::storage::Storage::take_write_errors(&mut self) -> alloc::vec::Vec<ponko::error::Error>
 pub fn ponko::storage::Storage::world_slots(&self) -> core::result::Result<alloc::vec::Vec<alloc::string::String>, ponko::error::Error>
