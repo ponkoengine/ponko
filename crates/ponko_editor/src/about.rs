@@ -67,7 +67,8 @@ use For::{Any, Flat, Solid};
 #[rustfmt::skip]
 pub const ALL: &[About] = &[
     about("Sprite", "Look", Flat, "Shows a picture", &[]),
-    about("Animation", "Look", Flat, "Plays the frames of a sprite sheet", &["Sprite"]),
+    about("Animation", "Look", Flat, "Plays one strip of a sprite sheet over and over: a torch, a coin", &["Sprite"]),
+    about("SpriteAnimator", "Look", Flat, "Plays the clips of a sprite by name: idle, run, jump", &[]),
     about("SpriteMaterial", "Look", Flat, "Draws the picture with a shader: glowing, dissolving", &["Sprite"]),
     about("Skeleton2D", "Look", Flat, "Moves pictures with bones", &[]),
     about("Model", "Look", Solid, "Shows a 3D model", &[]),
@@ -100,8 +101,6 @@ pub const ALL: &[About] = &[
     about("ContactModifier3D", "Physics", Solid, "A platform to jump up through, or a belt that carries what is on it", &["Collider3D"]),
     about("Buoyancy", "Physics", Solid, "The body floats on water", &["RigidBody3D", "Collider3D"]),
     about("Joint3D", "Physics", Solid, "Holds two bodies together: a hinge, a rope, a slider", &[]),
-    about("ContactModifier3D", "Physics", Solid, "Lets things through from one side, or carries them like a conveyor belt", &["Collider3D"]),
-    about("Buoyancy", "Physics", Solid, "Floats on water", &["RigidBody3D", "Collider3D"]),
     about("TerrainCollider", "Physics", Solid, "Makes the ground of a terrain file solid", &["TerrainFile"]),
     about("ColliderFocus", "Physics", Solid, "Keeps the colliders around it loaded, in a circle", &[]),
     about("SquareColliderFocus", "Physics", Solid, "Keeps the colliders around it loaded, in a square", &[]),
@@ -119,6 +118,9 @@ pub const ALL: &[About] = &[
     about("AudioSource3D", "Look", Solid, "Plays a sound from where it is", &[]),
     about("Brain", "Behaviour", Any, "Acts by itself, as a behaviour tree says", &["Blackboard"]),
     about("Blackboard", "Behaviour", Any, "What the entity knows, for its behaviour tree", &[]),
+    about("Usable", "Behaviour", Any, "Can be used by whoever is near: a door, a chest, a lever", &[]),
+    about("Uses", "Behaviour", Any, "Finds what is near and can be used, for a player", &[]),
+    about("Lifetime", "Behaviour", Any, "Goes away by itself after a while", &[]),
     about("Shared", "Behaviour", Any, "The same for every player: the server decides about it", &[]),
     about("Transform2D", "More", Flat, "Where it is in a 2D level", &[]),
     about("Transform3D", "More", Solid, "Where it is in a 3D level", &[]),

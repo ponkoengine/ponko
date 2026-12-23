@@ -96,7 +96,7 @@ pub fn screen_name(screen: Screen) -> &'static str {
 
 /// Startup for the walk-through, after the game's own.
 pub fn setup_smoke(ctx: &mut Ctx, report_path: Option<PathBuf>, mode: &str) {
-    let hero = ctx.world.resource::<Art>().hero.texture;
+    let hero = ctx.gfx.load_texture(HERO_PNG);
     let report = Report {
         mode: mode.to_string(),
         progress_at_start: format!("{:?}", ctx.world.resource::<LoadStatus>()),
@@ -340,7 +340,7 @@ pub fn publish_web_state(ctx: &mut Ctx) {
     struct Frames(u64);
     let mut frames = ctx.world.remove_resource::<Frames>().unwrap_or_default();
     frames.0 += 1;
-    let hero = ctx.world.resource::<Art>().hero.texture;
+    let hero = ctx.gfx.load_texture(HERO_PNG);
     let size = ctx.window_size();
     let run = ctx.world.resource::<Run>();
     let state = format!(

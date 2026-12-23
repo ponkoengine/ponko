@@ -687,10 +687,16 @@ static void paint(ponko::ctx& ctx, ponko::entity map) {
 }
 // ANCHOR_END: paint
 
+// ANCHOR: sprite_clips
+[[maybe_unused]] static void pose(ponko::ctx& ctx, ponko::entity hero, bool grounded, bool moving) {
+    ponko::play_sprite(ctx, hero, "hero.png", !grounded ? "jump" : moving ? "run" : "idle");
+}
+// ANCHOR_END: sprite_clips
+
 // ANCHOR: aseprite_import
 [[maybe_unused]] static ponko::entity spawn_hero(ponko::ctx& ctx) {
     auto hero = ctx.world().spawn(ponko::transform_at({120, 80}));
-    ponko::play_aseprite(ctx, hero, "sprites/hero.json", "Idle");
+    ponko::play_sprite(ctx, hero, "sprites/hero.json", "Idle");
     return hero;
 }
 // ANCHOR_END: aseprite_import

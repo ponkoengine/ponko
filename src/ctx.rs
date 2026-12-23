@@ -497,6 +497,7 @@ impl Ctx {
         #[cfg(feature = "3d")]
         crate::reflect::reflect_particle_emitter3d(&mut world);
         crate::reflect::reflect_animation(&mut world);
+        world.on_add::<crate::sheet::SpriteAnimator>(crate::sheet::dress);
         crate::reflect::reflect_sprite_material(&mut world);
         crate::reflect::WorldReflect::reflect_resource::<crate::look::LevelLook>(&mut world);
         crate::reflect::reflect_skeleton2d(&mut world);
@@ -538,6 +539,7 @@ impl Ctx {
             watcher.clone(),
             world.resource::<crate::reflect::TextureNames>().clone(),
             world.resource::<crate::reflect::SpriteMaterialNames>().clone(),
+            world.resource::<crate::import::ClipFiles>().clone(),
             #[cfg(feature = "3d")]
             world.resource::<crate::reflect::MeshNames>().clone(),
             #[cfg(feature = "3d")]
@@ -1353,6 +1355,7 @@ impl Ctx {
         for name in names.drain(..) {
             self.load_named(Named::Texture, &name, missing)?;
         }
+        self.load_clips_named(json, missing)?;
         crate::reflect::asset_names(json, "Skeleton2D", "skeleton", &mut names);
         for name in names.drain(..) {
             self.load_named(Named::Skeleton2d, &name, missing)?;
@@ -1466,6 +1469,16 @@ impl Ctx {
                     self.assets.report_reload(name, applied.map_err(String::from));
                     continue;
                 }
+                Asset::Import => {
+                    let applied = self.gfx.reload_import(&name);
+                    self.assets.report_reload(name, applied.map_err(String::from));
+                    continue;
+                }
+                Asset::Clips => {
+                    let applied = self.gfx.reload_sprite_clips(|path| path == name);
+                    self.assets.report_reload(name, applied.map_err(String::from));
+                    continue;
+                }
                 Asset::Prefab => {
                     let applied = self.reload_prefab(&name);
                     self.assets.report_reload(name, applied);
@@ -1524,6 +1537,10 @@ impl Ctx {
                             was.height()
                         );
                         self.image_resized(&name, was, now);
+                        // Cut again; what no longer fits is said where it is played.
+                        if let Err(e) = self.gfx.reload_sprite_clips(|path| path == name) {
+                            eprintln!("ponko: {e}");
+                        }
                         resized.push(now);
                     }
                     self.assets.reloaded_textures.push(now);
