@@ -2302,9 +2302,9 @@ pub fn ponko_ffi::PonkoCamera::fmt(&self, &mut core::fmt::Formatter<'_>) -> core
 impl core::marker::Copy for ponko_ffi::PonkoCamera
 impl core::marker::StructuralPartialEq for ponko_ffi::PonkoCamera
 #[repr(C)] pub struct ponko_ffi::PonkoCamera3D
-pub ponko_ffi::PonkoCamera3D::far: f32
+pub ponko_ffi::PonkoCamera3D::far_plane: f32
 pub ponko_ffi::PonkoCamera3D::fov_y: f32
-pub ponko_ffi::PonkoCamera3D::near: f32
+pub ponko_ffi::PonkoCamera3D::near_plane: f32
 pub ponko_ffi::PonkoCamera3D::position: ponko_ffi::PonkoVec3
 pub ponko_ffi::PonkoCamera3D::rotation: ponko_ffi::PonkoQuat
 impl core::clone::Clone for ponko_ffi::PonkoCamera3D
@@ -6599,10 +6599,10 @@ pub fn ponko_ffi::PonkoView3D::fmt(&self, &mut core::fmt::Formatter<'_>) -> core
 impl core::marker::Copy for ponko_ffi::PonkoView3D
 impl core::marker::StructuralPartialEq for ponko_ffi::PonkoView3D
 #[repr(C)] pub struct ponko_ffi::PonkoViewModel
-pub ponko_ffi::PonkoViewModel::far: f32
+pub ponko_ffi::PonkoViewModel::far_plane: f32
 pub ponko_ffi::PonkoViewModel::fov_y: f32
 pub ponko_ffi::PonkoViewModel::layers: u32
-pub ponko_ffi::PonkoViewModel::near: f32
+pub ponko_ffi::PonkoViewModel::near_plane: f32
 pub ponko_ffi::PonkoViewModel::struct_size: u32
 pub ponko_ffi::PonkoViewModel::version: u32
 impl core::clone::Clone for ponko_ffi::PonkoViewModel

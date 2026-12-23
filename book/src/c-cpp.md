@@ -157,6 +157,11 @@ executable by itself. On macOS and Linux, give the program an rpath to it:
 is `@rpath/libponko_ffi.dylib`) and `-Wl,-rpath,'$ORIGIN'` on Linux, or
 CMake's `INSTALL_RPATH`.
 
+Both headers work before or after `windows.h`, with or without `NOMINMAX`: no
+name in them is one of its lowercase macros (`near`, `far`, `min`, `max`,
+`small`). The camera's clipping planes are `near_plane` and `far_plane` for
+that reason.
+
 ### The ABI version
 
 `ponko_abi_version()` returns `2`, and `ponko.h` defines `PONKO_ABI_VERSION` as

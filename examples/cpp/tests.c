@@ -221,7 +221,7 @@ static void setup(PonkoCtx* ctx, void* user) {
         CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_DESKTOP, PONKO_GPU_FEATURE_GLOBAL_ILLUMINATION, &on) == PONKO_OK && on);
         CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_DESKTOP, PONKO_GPU_FEATURE_METALFX_SPATIAL_UPSCALING, &on) == PONKO_OK && !on);
         CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_DESKTOP, PONKO_GPU_FEATURE_METALFX_TEMPORAL_UPSCALING, &on) == PONKO_OK && !on);
-        CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_DESKTOP, PONKO_GPU_FEATURE_FRAME_GENERATION, &on) == PONKO_OK && !on);
+        CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_DESKTOP, PONKO_GPU_FEATURE_FRAME_GENERATION, &on) == PONKO_OK && on);
         CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_WEBGL2, PONKO_GPU_FEATURE_FSR_UPSCALING, &on) == PONKO_OK && !on);
         CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_BASELINE, PONKO_GPU_FEATURE_FSR_UPSCALING, &on) == PONKO_OK && on);
         CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_DESKTOP, PONKO_GPU_FEATURE_DLSS_SUPER_RESOLUTION, &on) == PONKO_OK && !on);
@@ -3509,10 +3509,10 @@ static void render_descriptors_setup(PonkoCtx* ctx, void* user) {
     CHECK(ponko_ctx_set_camera3d_ex(ctx, &camera) == PONKO_OK);
     bool culling = false;
     CHECK(ponko_ctx_occlusion_culling(ctx, &culling) == PONKO_OK && culling);
-    camera.camera.near = 0;
+    camera.camera.near_plane = 0;
     CHECK(ponko_ctx_set_camera3d_ex(ctx, &camera) == PONKO_INVALID_ARGUMENT);
     PonkoCamera3D abi2;
-    CHECK(ponko_ctx_camera3d(ctx, &abi2) == PONKO_OK && abi2.near > 0);
+    CHECK(ponko_ctx_camera3d(ctx, &abi2) == PONKO_OK && abi2.near_plane > 0);
     PonkoCamera3DEx from = {.struct_size = sizeof from, .version = PONKO_CAMERA3D_EX_VERSION};
     CHECK(ponko_camera3d_ex_from(&abi2, &from) == PONKO_OK && from.particles && !from.occlusion_culling);
     PonkoTexture screen;

@@ -1522,7 +1522,7 @@ mod tests {
                     cam.camera.fov_y = 1.0;
                     assert_eq!(ponko_ctx_set_camera3d_ex(c, &cam), OK);
                     let mut bad = cam;
-                    bad.camera.near = 0.0;
+                    bad.camera.near_plane = 0.0;
                     bad.particles = true;
                     assert_eq!(ponko_ctx_set_camera3d_ex(c, &bad), BAD);
                     let mut bad = cam;
@@ -1551,7 +1551,7 @@ mod tests {
                         has_clip_plane: false,
                         clip_plane: [0.0; 4],
                     };
-                    abi2.camera.near = 0.2;
+                    abi2.camera.near_plane = 0.2;
                     let mut monitor: PonkoTargetCameraEx = header(PONKO_TARGET_CAMERA_EX_VERSION);
                     assert_eq!(ponko_target_camera_ex_from(&abi2, &mut monitor), OK);
                     monitor.particles = false;
@@ -1565,7 +1565,7 @@ mod tests {
                     assert_eq!(ponko_ctx_set_target_cameras_ex(c, list.as_ptr(), 2), OK);
                     let mut read: PonkoTargetCameraEx = header(PONKO_TARGET_CAMERA_EX_VERSION);
                     assert_eq!(ponko_ctx_target_camera_ex(c, 0, &mut read), OK);
-                    assert!(!read.particles && read.target_camera.camera.near == 0.2);
+                    assert!(!read.particles && read.target_camera.camera.near_plane == 0.2);
                     assert_eq!(read.debug_draw, PonkoDebugDraw::PONKO_DEBUG_DRAW_ON as u32);
                     let mut bad = monitor;
                     bad.debug_draw = 7;
