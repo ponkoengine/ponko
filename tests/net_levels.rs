@@ -3,9 +3,11 @@
 //! join later included.
 
 use ponko::assets::MemorySource;
+use ponko::attach::Attached;
+use ponko::d2::Transform;
 use ponko::net::{
-    HostOptions, LevelStart, LevelStarted, NetMessages, NetStatus, Replica, Replicate, Replicated, Replication,
-    SpawnPlayer,
+    HostOptions, LevelStart, LevelStarted, NetMessages, NetStatus, PeerId, PlayerLeft, Replica, Replicate, Replicated,
+    Replication, SpawnPlayer,
 };
 use ponko::prelude::*;
 use std::sync::mpsc::{self, TryRecvError};
@@ -235,6 +237,103 @@ fn a_level_works_the_same_in_a_game_played_alone() {
             _ => {}
         })
         .run_headless(10);
+}
+
+/// A guest is handed one door for good and one for now, a crab of the host's,
+/// and two crabs to carry; then they leave.
+#[test]
+fn what_a_player_was_handed_outlives_them() {
+    const LAID_DOWN: u8 = 10;
+    const CARRIED: u8 = 11;
+    let (port, ports) = mpsc::channel();
+    let (finish, finished) = mpsc::channel::<()>();
+    let hosting = thread::spawn(move || {
+        let mut guest = None;
+        let mut left_at = None;
+        game(levels())
+            .setup(move |ctx: &mut Ctx| {
+                ctx.net.host(HostOptions::new().port(0)).unwrap();
+                ctx.load_shared_level(LEVELS[0]).unwrap();
+                let addr = ctx.net.messages.as_ref().unwrap().local_addr().unwrap();
+                port.send(addr.port()).unwrap();
+            })
+            .sim_system(move |ctx: &mut Ctx| {
+                let mut doors = Vec::new();
+                ctx.world.query::<(Entity, &Door)>().for_each(|(e, _)| doors.push(e));
+                doors.sort_unstable_by_key(|e| e.to_bits());
+                let mut crabs = Vec::new();
+                ctx.world
+                    .query::<(Entity, &Crab, &Replicated)>()
+                    .for_each(|(e, c, r)| crabs.push((e, c.0, r.owner())));
+                let of = |who: PeerId| crabs.iter().find(|c| c.1 == 1 && c.2 == Some(who)).map(|c| c.0);
+                let now = ctx.time.sim_tick();
+                if let (None, [_, him]) = (guest, ctx.net.players())
+                    && let him = him.id
+                    && let (Some(hosts), Some(theirs)) = (of(PeerId::HOST), of(him))
+                {
+                    guest = Some(him);
+                    for (e, stays) in [(doors[0], false), (doors[1], true), (hosts, false)] {
+                        let mark = ctx.world.get_mut::<Replicated>(e).unwrap();
+                        mark.set_owner(Some(him));
+                        mark.set_stays(stays);
+                    }
+                    ctx.world.insert(theirs, Transform::default());
+                    for what in [LAID_DOWN, CARRIED] {
+                        let e = ctx.world.spawn((Crab(what), Replicated::new(), Transform::default()));
+                        ctx.world.insert(e, Attached::to(theirs));
+                    }
+                    return;
+                }
+                if left_at.is_none() && !ctx.events.read::<PlayerLeft>().is_empty() {
+                    assert!(of(guest.unwrap()).is_some(), "what was theirs is there to see");
+                    let laid = crabs.iter().find(|c| c.1 == LAID_DOWN).unwrap().0;
+                    assert!(ctx.world.remove_parent(laid));
+                    left_at = Some(now);
+                } else if left_at.is_some_and(|at| now == at + 1) {
+                    assert_eq!(of(guest.unwrap()), None, "gone with them");
+                } else if left_at.is_some_and(|at| now == at + 2) {
+                    let owner = |e: Entity| ctx.world.get::<Replicated>(e).unwrap().owner();
+                    assert_eq!([owner(doors[0]), owner(doors[1])], [None, guest]);
+                    let mut left: Vec<_> = crabs.iter().map(|c| (c.1, c.2)).collect();
+                    left.sort_unstable();
+                    assert_eq!(left, [(1, Some(PeerId::HOST)), (LAID_DOWN, None)]);
+                }
+                if finished.try_recv() == Err(TryRecvError::Disconnected) {
+                    assert!(left_at.is_some());
+                    ctx.quit();
+                }
+            })
+            .sim_system(systems::follow_attachments)
+            .run_headless(60_000);
+    });
+    let to = format!("127.0.0.1:{}", ports.recv().unwrap());
+    let begun = Instant::now();
+    let mut left = None;
+    let again = to.clone();
+    game(levels())
+        .setup(move |ctx: &mut Ctx| ctx.net.join(&to, "Jo").unwrap())
+        .sim_system(move |ctx: &mut Ctx| {
+            assert!(begun.elapsed() < Duration::from_secs(60), "{:?}", ctx.net.status());
+            let mut mine = Vec::new();
+            ctx.world
+                .query::<(Entity, &Door, &Replica)>()
+                .for_each(|(e, _, r)| mine.push((e.to_bits(), r.is_mine())));
+            mine.sort_unstable();
+            let mine: Vec<bool> = mine.into_iter().map(|m| m.1).collect();
+            let now = ctx.time.sim_tick();
+            match left {
+                None if mine == [true, true] && count::<Crab>(ctx) == 4 => {
+                    ctx.net.leave();
+                    left = Some(now);
+                }
+                Some(at) if now == at + 5 => ctx.net.join(&again, "Jo").unwrap(),
+                Some(at) if now > at + 5 && mine == [false, true] => ctx.quit(),
+                _ => {}
+            }
+        })
+        .run_headless(60_000);
+    drop(finish);
+    hosting.join().unwrap();
 }
 
 /// Packets are numbered with 16 bits: a door that rested for longer than that

@@ -765,7 +765,6 @@ binding arrives:
 | `Lockstep::accept_web`, `Lockstep::join_web`, `Lockstep::web_addr`, `NetMessages::accept_web`, `NetMessages::join_web`, `NetMessages::web_addr` | [Multiplayer in the browser](lockstep.md#in-the-browser) | Not bound yet: C and C++ hosts take UDP players only, and C and C++ web games can't join over WebSocket |
 | `LobbyClient::join_web` | [Lobbies, matchmaking and relays](lobby.md#the-client) | C and C++ lobby clients join over UDP, so a C or C++ web game has none |
 | `Signaling` | [Peer to peer over WebRTC](webrtc.md#with-any-signaling-channel) | C and C++ WebRTC endpoints are signaled through a lobby client (`ponko_net_messages_rtc_host`, `_rtc_join`) |
-| `Replicated::stays` | [Who plays](replication.md#who-plays) | Not bound yet: what a player owns goes when they leave. Spawn what should stay without an owner |
 | `Replication::on_spawn`, `server_only` | [Prefabs for everyone](replication.md#spawn-prefabs-for-everyone) | Not bound yet: put the look in the prefab's file, and what only the server needs on after spawning |
 | `Replication::smooth_corrections`, `Corrected` | [Corrections](replication.md#corrections-that-do-not-jump) | Not bound yet: a component declared from C jumps to the server's value |
 | `RtcConfig::turn`, `RtcConfig::relay_only`, `RtcConfig::turn_servers` | [Peer to peer over WebRTC](webrtc.md#stun-turn-and-nats) | Not bound yet: C and C++ WebRTC endpoints take STUN servers only (`stun_urls`) |

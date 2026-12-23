@@ -122,8 +122,9 @@ pub struct PonkoReplicatedComponent {
 
 /// How an entity replicates (Rust `Replicated`): its owning peer, if any
 /// (`has_owner`, `owner`), how much it matters when the budget is tight
-/// (`priority`, 1 by default) and whether every client gets it regardless
-/// of interest (`global`).
+/// (`priority`, 1 by default), whether every client gets it regardless
+/// of interest (`global`), and whether it stays its owner's while they are
+/// away (`stays`).
 /// ```
 /// let r = ponko_ffi::ponko_replicated_default();
 /// assert!(!r.has_owner && r.priority == 1.0 && !r.global);
@@ -139,9 +140,11 @@ pub struct PonkoReplicated {
     pub priority: f32,
     /// Sent to every client regardless of interest.
     pub global: bool,
+    /// Kept when its owner leaves, and theirs again when they come back.
+    pub stays: bool,
 }
 
-/// Defaults: no owner, priority 1, not global.
+/// Defaults: no owner, priority 1, not global, doesn't stay.
 /// ```
 /// assert_eq!(ponko_ffi::ponko_replicated_default().priority, 1.0);
 /// ```
@@ -152,6 +155,7 @@ pub extern "C" fn ponko_replicated_default() -> PonkoReplicated {
         owner: 0,
         priority: 1.0,
         global: false,
+        stays: false,
     }
 }
 
@@ -497,7 +501,9 @@ pub(crate) fn not_found(what: &'static str) -> Failure {
 
 /// Server: marks `entity` as replicated (`how`: null for the defaults of
 /// `ponko_replicated_default`), or changes how. Its declared components
-/// reach every client it interests.
+/// reach every client it interests. An entity marked with an owner was made
+/// for that player and goes when they leave, unless it stays; one that gets
+/// an owner later goes back to whom it was made for, or to the server.
 /// # Safety
 /// Live ctx; `how` null or readable.
 /// ```
@@ -525,12 +531,43 @@ pub unsafe extern "C" fn ponko_ctx_replicate(
                     }
                     r.set_priority(how.priority());
                     r.set_global(how.is_global());
+                    r.set_stays(how.will_stay());
                     return Ok(());
                 }
                 c.world.insert(e, how);
                 Ok(())
             })
         }
+    })
+}
+
+/// Server: how `entity` is replicated now, to change a part of it with
+/// `ponko_ctx_replicate`. `PONKO_NOT_FOUND` if it isn't.
+/// # Safety
+/// Live ctx; writable output.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_replicated(std::ptr::null_mut(), 0, std::ptr::null_mut()) } as u32, 1);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_replicated(
+    ctx: *mut PonkoCtx,
+    entity: u64,
+    out_how: *mut PonkoReplicated,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let how = ctx_access(ctx, |c| {
+            let r = c.world.get::<Replicated>(Entity::from_bits(entity));
+            let r = r.ok_or_else(|| not_found("entity isn't replicated"))?;
+            Ok(PonkoReplicated {
+                has_owner: r.owner().is_some(),
+                owner: r.owner().map_or(0, PeerId::to_bits),
+                priority: r.priority(),
+                global: r.is_global(),
+                stays: r.will_stay(),
+            })
+        })?;
+        out(out_how, how)
     })
 }
 
@@ -919,7 +956,9 @@ unsafe fn mark(how: *const PonkoReplicated) -> Result<Replicated, Failure> {
     let r = match how.has_owner {
         true => Replicated::owned_by(PeerId::from_bits(how.owner)),
         false => Replicated::new(),
-    }
-    .with_priority(how.priority);
-    Ok(if how.global { r.global() } else { r })
+    };
+    let mut r = r.with_priority(how.priority);
+    r.set_global(how.global);
+    r.set_stays(how.stays);
+    Ok(r)
 }
