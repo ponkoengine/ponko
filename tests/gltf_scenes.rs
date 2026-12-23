@@ -531,7 +531,7 @@ fn the_properties_schema_lists_the_convention_and_reflected_components() {
         let props = &schema["properties"];
         assert_eq!(
             props["ponko:collider"]["enum"],
-            json!(["box", "sphere", "capsule", "hull", "trimesh"])
+            json!(["box", "sphere", "capsule", "hull", "trimesh", "children"])
         );
         assert!(props["ponko:Health"].is_object());
         assert!(props["ponko:Transform3D"].is_object());
@@ -1476,4 +1476,286 @@ fn a_save_loads_in_a_fresh_game_and_games_without_scenes_have_no_record() {
         assert!(ctx.world.get::<GltfRoot>(root).unwrap().entity("BarrelA").is_some());
     });
     assert_eq!(barrels(&mut world).len(), 2);
+}
+
+// ---- colliders of several shapes ----------------------------------------------
+
+/// A table of the unit cube: a top of 2 x 0.1 x 1.4 m at 1 m and four legs,
+/// its origin on the floor. `table` and `leg` are their extras.
+#[cfg(feature = "physics3d")]
+fn table(table: Value, leg: Value) -> String {
+    let mut nodes = vec![
+        json!({ "name": "Floor", "mesh": 0, "translation": [0.0, -0.5, 0.0], "scale": [40.0, 1.0, 40.0],
+                "extras": { "ponko:collider": "box" } }),
+        json!({ "name": "Table", "children": [2, 3, 4, 5, 6, 7], "extras": table }),
+        // What is drawn; the parts below only collide.
+        json!({ "name": "Look", "mesh": 1, "translation": [0.0, 1.0, 0.0], "scale": [2.0, 0.1, 1.4] }),
+        json!({ "name": "Top_col", "mesh": 0, "translation": [0.0, 1.0, 0.0], "scale": [2.0, 0.1, 1.4],
+                "extras": { "ponko:collider": "box" } }),
+    ];
+    for (k, (x, z)) in [(-0.9, -0.6), (0.9, -0.6), (-0.9, 0.6), (0.9, 0.6)]
+        .into_iter()
+        .enumerate()
+    {
+        nodes.push(
+            json!({ "name": format!("Leg{}_col", k + 1), "mesh": 0, "translation": [x, 0.475, z],
+                           "scale": [0.1, 0.95, 0.1], "extras": leg }),
+        );
+    }
+    gltf(Value::Array(nodes), json!([]))
+}
+
+#[cfg(feature = "physics3d")]
+fn dynamic_table() -> String {
+    table(
+        json!({ "ponko:body": "dynamic", "ponko:collider": "children" }),
+        json!({ "ponko:collider": "box" }),
+    )
+}
+
+#[cfg(feature = "physics3d")]
+#[test]
+fn a_table_stands_on_its_legs_a_ball_rolls_under_it_and_it_falls_as_one() {
+    use ponko::d3::{Collider, RigidBody, Velocity};
+    let file = TempAsset::with_contents("table.gltf", &dynamic_table());
+    let stood = std::rc::Rc::new(std::cell::Cell::new(None));
+    let seen = stood.clone();
+    let mut world = game()
+        .physics3d(vec3(0.0, -9.81, 0.0))
+        .sim_system(move |ctx: &mut Ctx| {
+            if ctx.time.sim_tick() == 120 {
+                let table = node(&mut ctx.world, "Table");
+                seen.set(ctx.world.get::<Transform>(table).copied());
+                // A shove that turns it over its two right legs.
+                let push = Velocity {
+                    linear: vec3(3.2, 3.8, 0.0),
+                    angular: vec3(0.0, 0.0, -4.0),
+                };
+                ctx.world.insert(table, push);
+            }
+        })
+        .sim_system(systems::follow_attachments)
+        .run_headless_with(300, |ctx| {
+            ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
+            ctx.world.spawn((
+                Transform::at(vec3(-3.0, 0.3, 0.0)),
+                RigidBody::dynamic(),
+                Collider::sphere(0.3),
+                Velocity::linear(vec3(4.0, 0.0, 0.0)),
+            ));
+            let bodies = ctx.world.query::<&RigidBody>().iter().count();
+            assert_eq!(bodies, 3, "the floor, the table and the ball: the parts have no body");
+            let models = ctx.world.query::<&Model>().iter().count();
+            assert_eq!(models, 2, "the floor and the table's look: the parts aren't drawn");
+        });
+    let stood = stood.get().unwrap();
+    assert!(stood.position.y.abs() < 0.03, "on its legs: {stood:?}");
+    assert!((stood.rotation * Vec3::Y).y > 0.999, "upright: {stood:?}");
+    let ball = world
+        .query::<(&Transform, &Collider)>()
+        .iter()
+        .find(|(_, c)| matches!(c.shape, ponko::d3::Shape::Sphere { .. }))
+        .map(|(t, _)| t.position)
+        .unwrap();
+    assert!(ball.x > 1.5, "it rolled through under the table: {ball}");
+    let table = node(&mut world, "Table");
+    let fallen = *world.get::<Transform>(table).unwrap();
+    assert!((fallen.rotation * Vec3::Y).y < 0.3, "it lies on its side: {fallen:?}");
+    let look = node(&mut world, "Table/Look");
+    let look = world.get::<Transform>(look).unwrap().position;
+    let top = fallen.position + fallen.rotation * Vec3::Y;
+    assert!(look.distance(top) < 0.05, "its look fell with it: {look} {top}");
+}
+
+/// What a ray straight down through each of `at` meets first, as a height.
+#[cfg(feature = "physics3d")]
+fn heights(ctx: &Ctx, at: &[(f32, f32)]) -> Vec<Option<f32>> {
+    at.iter()
+        .map(|&(x, z)| {
+            let hit = ctx
+                .physics3d
+                .cast_ray(vec3(x, 10.0, z), Vec3::NEG_Y, 20.0, ponko::d3::QueryFilter::default())?;
+            Some((hit.point.y * 100.0).round() / 100.0)
+        })
+        .collect()
+}
+
+#[cfg(feature = "physics3d")]
+#[test]
+fn parts_named_as_in_other_engines_scaled_turned_and_mirrored_fit_where_they_are() {
+    // The box sits on one side of its node, so a mirrored one is on the other.
+    let half = std::f32::consts::FRAC_1_SQRT_2;
+    let shapes = |body: &str, wing: &str| {
+        gltf_of_box(
+            json!([
+                { "name": "Cart", "children": [1, 2, 3], "scale": [2.0, 1.0, 1.0],
+                  "extras": { "ponko:body": body, "ponko:collider": "children" } },
+                { "name": "UBX_Cart_01", "mesh": 0 },
+                { "name": wing, "mesh": 0, "translation": [-1.0, 0.0, 0.0], "scale": [-1.0, 2.0, 1.0] },
+                { "name": "Group", "children": [4], "translation": [0.0, 0.0, 4.0] },
+                // A quarter turn about +Y: +X becomes -Z.
+                { "name": "UCX_Cart_02", "mesh": 0, "rotation": [0.0, half, 0.0, half], "scale": [3.0, 1.0, 1.0] }
+            ]),
+            json!([]),
+            Vec3::ZERO,
+            Vec3::ONE,
+        )
+    };
+    // Hulls in a moving body, triangles in a fixed one: solid in the same places.
+    for (body, wing) in [("kinematic", "Wing-convcolonly.001"), ("fixed", "Wing-colonly")] {
+        let file = TempAsset::with_contents("cart.gltf", &shapes(body, wing));
+        game()
+            .physics3d(Vec3::ZERO)
+            .sim_system(|ctx: &mut Ctx| {
+                if ctx.time.sim_tick() == 2 {
+                    let at = [(1.0, 0.5), (-1.0, 0.5), (-3.0, 0.5), (0.5, 1.5), (0.5, 3.5), (0.5, 4.5)];
+                    let expected = [Some(1.0), None, Some(2.0), Some(1.0), Some(1.0), None];
+                    assert_eq!(heights(ctx, &at), expected);
+                }
+            })
+            .run_headless_with(3, |ctx| {
+                ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
+                assert_eq!(ctx.live_counts().collision_meshes, 1, "one shape");
+                ctx.spawn_prefab(file.name(), Transform::at(vec3(100.0, 0.0, 0.0)))
+                    .unwrap();
+                assert_eq!(ctx.live_counts().collision_meshes, 1, "shared by every spawn");
+                assert!(
+                    ctx.world.query::<&Model>().iter().next().is_none(),
+                    "parts aren't drawn"
+                );
+            });
+    }
+}
+
+#[cfg(feature = "physics3d")]
+#[test]
+fn mistakes_in_a_collider_of_several_shapes_name_the_node_and_the_way_out() {
+    let whole = |body: &str| json!({ "ponko:body": body, "ponko:collider": "children" });
+    for (file, at, expected) in [
+        (
+            table(whole("dynamic"), json!({ "ponko:collider": "trimesh" })),
+            "Table/Leg1_col",
+            "use \"hull\"",
+        ),
+        (
+            table(
+                whole("dynamic"),
+                json!({ "ponko:collider": "box", "ponko:sensor": true }),
+            ),
+            "Table/Leg1_col",
+            "put its other ponko: properties on \"Table\"",
+        ),
+        (
+            table(whole("fixed"), json!({ "ponko:collider": "children" })),
+            "Table/Leg1_col",
+            "a \"ponko:body\" of its own",
+        ),
+        (
+            gltf(
+                json!([{ "name": "Table", "mesh": 0, "extras": whole("dynamic") }]),
+                json!([]),
+            ),
+            "Table",
+            "a name like \"UCX_Leg\"",
+        ),
+        (
+            gltf(
+                json!([
+                    { "name": "Table", "children": [1], "extras": whole("dynamic") },
+                    { "name": "Leg", "extras": { "ponko:collider": "box" } }
+                ]),
+                json!([]),
+            ),
+            "Table/Leg",
+            "needs a mesh to fit",
+        ),
+    ] {
+        let file = TempAsset::with_contents("table.gltf", &file);
+        let mut world = game().physics3d(Vec3::ZERO).run_headless_with(0, |ctx| {
+            let err = ctx.spawn_prefab(file.name(), Transform::default()).unwrap_err();
+            assert_eq!(err.kind(), ErrorKind::Decode);
+            assert!(err.message().contains(&format!("node \"{at}\"")), "{err}");
+            assert!(err.message().contains(expected), "{err}");
+            assert_eq!(ctx.live_counts().collision_meshes, 0);
+        });
+        assert_eq!(world.query::<&GltfNode>().iter().count(), 0, "nothing spawned");
+    }
+}
+
+#[cfg(feature = "physics3d")]
+#[test]
+fn a_part_under_a_lod_group_is_no_level_and_a_body_below_is_its_own() {
+    use ponko::d3::RigidBody;
+    let file = TempAsset::with_contents(
+        "tree.gltf",
+        &gltf(
+            json!([
+                { "name": "Tree", "children": [1, 2, 3, 4],
+                  "extras": { "ponko:lod": [0.3, 0.05], "ponko:collider": "children" } },
+                { "name": "Tree_LOD0", "mesh": 0, "scale": [1.0, 4.0, 1.0] },
+                { "name": "Tree_LOD1", "mesh": 0 },
+                { "name": "UBX_Trunk", "mesh": 0 },
+                { "name": "Branch", "children": [5] },
+                { "name": "Apple", "mesh": 0, "translation": [3.0, 0.0, 0.0],
+                  "extras": { "ponko:body": "dynamic", "ponko:collider": "sphere" } }
+            ]),
+            json!([]),
+        ),
+    );
+    let mut world = game().physics3d(Vec3::ZERO).run_headless_with(1, |ctx| {
+        ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
+        let scene = GltfScene::load(ctx, file.name()).unwrap();
+        assert_eq!(scene.node("UBX_Trunk").unwrap().part_of, Some(0));
+        assert_eq!(scene.node("Apple").unwrap().part_of, None);
+    });
+    let tree = node(&mut world, "Tree");
+    assert_eq!(world.get::<LodGroup>(tree).unwrap().levels.len(), 2);
+    assert_eq!(world.query::<&RigidBody>().iter().count(), 2, "the tree and the apple");
+}
+
+#[cfg(feature = "physics3d")]
+#[test]
+fn exporting_a_part_again_keeps_the_body_where_it_went_at_its_speed() {
+    use ponko::d3::{Collider, Velocity};
+    let table_at = |x: f32, top: f32| {
+        gltf(
+            json!([
+                { "name": "Table", "children": [1], "translation": [x, 0.0, 0.0],
+                  "extras": { "ponko:body": "dynamic", "ponko:collider": "children" } },
+                { "name": "Top_col", "mesh": 0, "scale": [top, 0.1, 1.0], "extras": { "ponko:collider": "box" } }
+            ]),
+            json!([]),
+        )
+    };
+    for (moved_in_file, expected) in [(0.0, 5.0), (2.0, 2.0)] {
+        let file = TempAsset::with_contents("live.gltf", &table_at(0.0, 1.0));
+        let before = std::rc::Rc::new(std::cell::Cell::new(None));
+        let (first, after) = (before.clone(), std::rc::Rc::new(std::cell::Cell::new(None)));
+        let last = after.clone();
+        let (path, new) = (file.path(), table_at(moved_in_file, 3.0));
+        game()
+            .physics3d(Vec3::ZERO)
+            .hot_reload(true)
+            .headless_frame_duration(common::reload::FRAME)
+            .sim_system(move |ctx: &mut Ctx| {
+                let table = node(&mut ctx.world, "Table");
+                let mesh = ctx.world.get::<Collider>(table).unwrap().shape;
+                if ctx.time.sim_tick() == 2 {
+                    first.set(Some(mesh));
+                    ctx.world.insert(table, Transform::at(vec3(5.0, 0.0, 0.0)));
+                    ctx.world.insert(table, Velocity::linear(vec3(0.0, 0.0, 1.0)));
+                    common::reload::rewrite(&path, &new);
+                }
+                let at = ctx.world.get::<Transform>(table).unwrap().position;
+                let speed = ctx.world.get::<Velocity>(table).unwrap().linear;
+                last.set(Some((mesh, at, speed)));
+            })
+            .run_headless_with(6, |ctx| {
+                ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
+            });
+        let (mesh, at, speed) = after.get().unwrap();
+        assert_ne!(Some(mesh), before.get(), "the new shape");
+        assert!((at.x - expected).abs() < 1e-3, "{at}");
+        assert!((speed - Vec3::Z).length() < 1e-3, "{speed}");
+    }
 }

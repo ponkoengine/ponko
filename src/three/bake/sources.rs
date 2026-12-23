@@ -437,7 +437,7 @@ impl LightBakeScene {
             if !p.lod.is_empty() {
                 // A level of detail group: its first level, as the group's.
                 let levels = crate::three::gltf_scene::lod_levels(
-                    nodes.iter().map(|n| (n.parent, n.name.as_str(), n.mesh.is_some())),
+                    nodes.iter().map(|n| (n.parent, n.name.as_str(), n.is_drawn_shape())),
                     i,
                 );
                 if let Some(&first) = levels.first()
@@ -447,7 +447,7 @@ impl LightBakeScene {
                 }
                 continue;
             }
-            if p.hidden || in_group(i) {
+            if p.hidden || in_group(i) || nodes[i].part_of.is_some() {
                 continue;
             }
             if let Some(index) = add_node(self, i) {

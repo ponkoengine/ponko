@@ -485,6 +485,7 @@ to it. The full rule is in
 | `PonkoMaterialGlobals` | `ponko_ctx_set_material_globals` | sixteen shared vectors for the 3D material shaders that opt in (not in 0.2.0: on `main`, for 0.3.0) |
 | `PonkoNavBakeSettingsEx` | `ponko_ctx_bake_navmesh_ex` | nothing yet: the place new bake settings go |
 | `PonkoLightingEx` | `ponko_ctx_lighting_ex`, `ponko_ctx_set_lighting_ex` | `shadow_sun_size` (the sun's size for contact-hardening shadows), `shadow_sun_step` and, in version 2, `shadow_strength` |
+| `PonkoLevelOptionsEx` | `ponko_ctx_spawn_level_ex` | one-way ledges, saved objects and LDtk's placement and component mappings, for any level |
 | `PonkoColliderEx` | `ponko_set_collider_ex`, `ponko_collider_ex` | a 2D collider's collision groups and polygon corners, in one call |
 | `PonkoQueryFilterEx` | the `ponko_ctx_*_ex` 2D and 3D queries | one filter for both, collision groups included |
 | `PonkoPostEx` | `ponko_ctx_post_ex`, `ponko_ctx_set_post_ex`, `ponko_post_ex_lerp`, `ponko_post_blend_volumes` | split toning, depth of field and the sample count (`msaa`); version 2: `ssr_thin_objects` (thin things whole in reflections); version 3: `upscaler` (a `PonkoUpscaler`: the stretch or temporal upscaling); version 4: `auto_exposure` and its `auto_exposure_*` settings; version 5: `ssr_transparent` (reflections on transparent surfaces); version 6: auto exposure neutral band, correction and proportional speed; blending two looks, and post volumes (`PonkoPostVolume` boxes) |
@@ -764,7 +765,6 @@ binding arrives:
 | `Lockstep::accept_web`, `Lockstep::join_web`, `Lockstep::web_addr`, `NetMessages::accept_web`, `NetMessages::join_web`, `NetMessages::web_addr` | [Multiplayer in the browser](lockstep.md#in-the-browser) | Not bound yet: C and C++ hosts take UDP players only, and C and C++ web games can't join over WebSocket |
 | `LobbyClient::join_web` | [Lobbies, matchmaking and relays](lobby.md#the-client) | C and C++ lobby clients join over UDP, so a C or C++ web game has none |
 | `Signaling` | [Peer to peer over WebRTC](webrtc.md#with-any-signaling-channel) | C and C++ WebRTC endpoints are signaled through a lobby client (`ponko_net_messages_rtc_host`, `_rtc_join`) |
-| `Replicated::stays` | [Who plays](replication.md#who-plays) | Not bound yet: what a player owns goes when they leave. Spawn what should stay without an owner |
 | `Replication::on_spawn`, `server_only` | [Prefabs for everyone](replication.md#spawn-prefabs-for-everyone) | Not bound yet: put the look in the prefab's file, and what only the server needs on after spawning |
 | `Replication::smooth_corrections`, `Corrected` | [Corrections](replication.md#corrections-that-do-not-jump) | Not bound yet: a component declared from C jumps to the server's value |
 | `RtcConfig::turn`, `RtcConfig::relay_only`, `RtcConfig::turn_servers` | [Peer to peer over WebRTC](webrtc.md#stun-turn-and-nats) | Not bound yet: C and C++ WebRTC endpoints take STUN servers only (`stun_urls`) |

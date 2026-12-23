@@ -216,7 +216,12 @@ let world = Game::new("Arena server", 1, 1)
 | `owned_by(peer)` | a player controls it: that client's input moves it, it is in every packet to that client whatever the budget, and that client sees it as `Replica::is_mine` |
 | `.with_priority(4.0)` | it matters more when the budget can't send everything (default 1) |
 | `.global()` | every client gets it, whatever [interest](#interest-and-the-budget) says (the match clock, a scoreboard) |
-| `set_owner(Some(peer))` | hands it over: clients see a new authority epoch (`Replica::epoch`) and the old owner's predictions stop counting |
+| `.stays()` | it waits for its player when they [leave](#when-a-player-leaves) (a house, a parked car) |
+| `set_owner(Some(peer))` | hands it over: clients see a new authority epoch (`Replica::epoch`) and the old owner's predictions stop counting. When that player leaves it goes back |
+
+`ctx.world.get_mut::<Replicated>(e)` changes all of it later: `set_owner`,
+`set_priority`, `set_global`, `set_stays`. In C and C++ `replicate` does, on
+what `replication_of` returned.
 
 At the end of the tick an entity was marked in, the server gives it a
 `NetId` (`Replicated::net_id`). Ids are the same on every side, so they are
@@ -340,10 +345,50 @@ fn spawn_players(ctx: &mut Ctx) {
 ```
 
 The host and a player alone get one for themselves too, so this covers every
-way to play, and on a client it does nothing. What a player owns goes when
-they leave or lose the connection; `Replicated::owned_by(player).stays()`
-keeps it (a house, a parked car). A player who joins again while the game runs
-has the same `id`, so what stayed is theirs again.
+way to play, and on a client it does nothing.
+
+### When a player leaves
+
+They close the game, or lose the connection. What happens to their things
+depends on how they got them:
+
+| How it became theirs | When they leave |
+|---|---|
+| made for them: `Replicated::owned_by(player)` | it goes, with everything attached to it |
+| handed to them: `set_owner(Some(player))` | it goes back to the player it was made for, or to the server. The car, the boat and the key of a level are never lost with a player |
+| either, and it stays: `.stays()`, `set_stays(true)` | it waits for them. A player who joins again while the game runs has the same `id`, so it is theirs again |
+
+What a character carries is [attached](attachments.md) to it, and would go with it. The server
+hears `PlayerLeft` while everything is still there, so a simulation system can
+put it down first:
+
+```rust
+use ponko::attach::Attached;
+use ponko::net::{PlayerLeft, Replicated};
+# #[derive(Component)]
+# struct DoorKey;
+
+/// The key lies where the player was.
+fn put_down(ctx: &mut Ctx) {
+    for left in ctx.events.read::<PlayerLeft>().to_vec() {
+        let mut keys = Vec::new();
+        ctx.world
+            .query::<(Entity, &Attached, &DoorKey)>()
+            .for_each(|(key, to, _)| keys.push((key, to.to)));
+        for (key, carrier) in keys {
+            let owner = ctx.world.get::<Replicated>(carrier).and_then(Replicated::owner);
+            if owner == Some(left.player) {
+                ctx.world.remove_parent(key);
+            }
+        }
+    }
+}
+
+let game = Game::new("Reef", 800, 600)
+    .sim_system(put_down)
+    .sim_system(systems::follow_attachments);
+# let _ = game;
+```
 
 ### An endpoint of your own
 
