@@ -253,6 +253,8 @@ pub struct Ctx {
     /// `load_scene`, the editor or the control endpoint), where the editor
     /// saves back to.
     pub(crate) scene_file: Option<String>,
+    /// The reflected resources right after that scene was loaded.
+    pub(crate) scene_resources: serde_json::Map<String, serde_json::Value>,
     /// The editor's undo and redo history and Play snapshot, shared by the
     /// inspector and the control endpoint's `editor.*` methods so a person
     /// and an agent edit the same world the same way. Empty (no cost) until
@@ -557,6 +559,7 @@ impl Ctx {
             in_setup: false,
             scene_loads: 0,
             scene_file: None,
+            scene_resources: serde_json::Map::new(),
             editor: crate::editor::Editor::default(),
             input: Input::new(),
             gamepad_driver: Default::default(),
@@ -1365,6 +1368,11 @@ impl Ctx {
                         self.assets.reloaded_textures.extend(texture);
                     });
                     self.assets.report_reload(name, applied.map_err(String::from));
+                    continue;
+                }
+                Asset::Prefab => {
+                    let applied = self.reload_prefab(&name);
+                    self.assets.report_reload(name, applied);
                     continue;
                 }
                 Asset::Level => {

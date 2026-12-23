@@ -525,16 +525,8 @@ fn check_json(world: &World, bytes: &[u8]) -> Result<(), ModProblem> {
             for (name, value) in &entry.components {
                 check_component(world, name, value, whole)?;
             }
-            for name in &entry.remove {
+            for name in entry.component_names() {
                 check_component(world, name, &Value::Null, false)?;
-            }
-            for part in &entry.parts {
-                for (name, value) in &part.components {
-                    check_component(world, name, value, false)?;
-                }
-                for name in &part.remove {
-                    check_component(world, name, &Value::Null, false)?;
-                }
             }
         }
     } else if crate::reflect::is_world_save(&value) {
@@ -602,14 +594,10 @@ fn asset_references(ctx: &Ctx, json: &Value, out: &mut Vec<String>) {
     included_prefabs(json, out);
 }
 
-/// The `"prefab"` names of a prefab file's entities.
+/// The `"prefab"` names of the entities of a prefab or a level.
 fn included_prefabs(json: &Value, out: &mut Vec<String>) {
-    if json["format"] != crate::scene::PREFAB_FORMAT {
-        return;
-    }
-    if let Ok(file) = crate::scene::PrefabFile::parse(json) {
-        out.extend(file.entries.into_iter().filter_map(|e| e.prefab));
-    }
+    let files = json["entities"].as_array().into_iter().flatten();
+    out.extend(files.filter_map(|e| e["prefab"].as_str().map(str::to_string)));
 }
 
 fn check_component(world: &World, name: &str, value: &Value, whole: bool) -> Result<(), ModProblem> {

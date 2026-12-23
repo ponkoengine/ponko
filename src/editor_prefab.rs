@@ -24,7 +24,7 @@
 //! glTF scenes placed as prefabs aren't instances in this sense: their root
 //! is a `GltfRoot` and their file isn't written by the editor.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -32,18 +32,15 @@ use ponko_ecs::Entity;
 use serde_json::{Value, json};
 
 use super::{Editor, Undo, snapshot};
-use crate::assets::drop_references;
 use crate::ctx::Ctx;
 use crate::error::{Error, ErrorKind};
 use crate::hierarchy::PrefabInstance;
 use crate::reflect::WorldReflect;
-use crate::scene::{PARENT_LINKS, Placement, PrefabFile, PrefabParts, drop_outside_links, link_target};
+use crate::scene::{PARENT_LINKS, Placement, PrefabFile, PrefabParts, link_target};
 
 /// Components that are links spawning makes (or the engine keeps), not
 /// content: never compared.
 const LINKS: [&str; 3] = ["PrefabParts", "PrefabInstance", "Children"];
-/// Links never written into a prefab file (spawning makes them again).
-const NOT_WRITTEN: [&str; 2] = ["PrefabParts", "PrefabInstance"];
 /// The root's own placement.
 const PLACEMENT: [&str; 2] = ["Transform2D", "Transform3D"];
 
@@ -337,35 +334,6 @@ fn position(world: &ponko_ecs::World, root: Entity) -> Placement {
     )
 }
 
-/// Runs `f` with prefab `path` read as `file` instead of what the file
-/// holds now (to compare with the prefab as it was before it changed).
-fn with_prefab<R>(ctx: &mut Ctx, path: &str, file: Option<Rc<PrefabFile>>, f: impl FnOnce(&mut Ctx) -> R) -> R {
-    let Some(file) = file else { return f(ctx) };
-    let kept = ctx.assets.prefabs.insert(path.to_string(), file);
-    let out = f(ctx);
-    match kept {
-        Some(kept) => ctx.assets.prefabs.insert(path.to_string(), kept),
-        None => ctx.assets.prefabs.remove(path),
-    };
-    out
-}
-
-/// A prefab file's content, read as a prefab (and its assets loaded), for
-/// [`with_prefab`].
-fn parse_prefab(ctx: &mut Ctx, path: &str, json: &Value) -> Result<Rc<PrefabFile>, Error> {
-    let file = PrefabFile::parse(json).map_err(|e| Error::new(ErrorKind::Json, e).with_path(path))?;
-    let entities = json.get("entities").and_then(Value::as_array);
-    for entity in entities.into_iter().flatten() {
-        if let Some(c) = entity.get("components") {
-            ctx.load_scene_assets(c)?;
-        }
-    }
-    if let Some(c) = json.get("components") {
-        ctx.load_scene_assets(c)?;
-    }
-    Ok(Rc::new(file))
-}
-
 fn not_an_instance(e: Entity) -> Error {
     Error::new(
         ErrorKind::Invalid,
@@ -387,30 +355,6 @@ pub(crate) fn compare(ctx: &mut Ctx, root: Entity) -> Result<Comparison, Error> 
     let fresh: Vec<Entity> = members(&ctx.world, fresh_root).into_iter().flatten().collect();
     let inside: HashSet<Entity> = inst.iter().flatten().chain(&attached).copied().collect();
     let out = compare_copy(ctx, &path, &inst, &fresh, attached, &inside);
-    for e in fresh {
-        ctx.world.despawn(e);
-    }
-    out
-}
-
-/// Compares `slice` (an included prefab's entities in an instance, its
-/// root first) with prefab `path` spawned alone where its root stands.
-/// `inside` is every entity of the including prefab.
-fn compare_slice(
-    ctx: &mut Ctx,
-    path: &str,
-    slice: &[Option<Entity>],
-    inside: &HashSet<Entity>,
-) -> Result<Comparison, Error> {
-    let root = slice.first().copied().flatten().ok_or_else(|| {
-        Error::new(
-            ErrorKind::Invalid,
-            format!("the root of included prefab {path} was deleted"),
-        )
-    })?;
-    let fresh_root = ctx.spawn_prefab(path, position(&ctx.world, root))?;
-    let fresh: Vec<Entity> = members(&ctx.world, fresh_root).into_iter().flatten().collect();
-    let out = compare_copy(ctx, path, slice, &fresh, Vec::new(), inside);
     for e in fresh {
         ctx.world.despawn(e);
     }
@@ -627,10 +571,7 @@ impl Editor {
     ///
     /// # Errors
     ///
-    /// `Invalid` for an entity that isn't an instance, `Unsupported` when
-    /// entities of an included prefab were deleted from it (revert them,
-    /// or apply to that prefab with
-    /// [`apply_to_included`](Self::apply_to_included)), and the file's
+    /// `Invalid` for an entity that isn't an instance, and the file's
     /// errors.
     pub fn apply_to_prefab(&mut self, ctx: &mut Ctx, root: Entity) -> Result<usize, Error> {
         let path = instance_path(&ctx.world, root).ok_or_else(|| not_an_instance(root))?;
@@ -642,7 +583,7 @@ impl Editor {
 
         let mine = compare(ctx, root)?;
         let inst = members(&ctx.world, root);
-        let file = tree_json(ctx, &path, &inst, &mine.added)?;
+        let file = ctx.prefab_file_as(&path, &inst, &mine.added)?;
         write_prefab(ctx, &path, &file)?;
 
         let mut written: Vec<Entity> = inst.into_iter().flatten().collect();
@@ -678,8 +619,7 @@ impl Editor {
     /// # Errors
     ///
     /// `Invalid` for an entity that isn't an instance or a range that
-    /// isn't an included prefab's, `Unsupported` when entities of a
-    /// prefab it includes in turn were deleted, and the file's errors.
+    /// isn't an included prefab's, and the file's errors.
     pub fn apply_to_included(
         &mut self,
         ctx: &mut Ctx,
@@ -706,7 +646,7 @@ impl Editor {
         for &u in &users {
             befores.push(compare(ctx, u)?);
         }
-        let file = tree_json(ctx, path, &slice, &[])?;
+        let file = ctx.prefab_file_as(path, &slice, &[])?;
         write_prefab(ctx, path, &file)?;
         let mark = self.mark();
         for (u, before) in users.iter().zip(&befores) {
@@ -715,231 +655,15 @@ impl Editor {
         self.group_since(mark);
         Ok(users.len())
     }
-
-    /// Prefab `path` was changed and saved; `old` is what its file held
-    /// before. Brings every instance of it up to date, keeping their
-    /// overrides: in the world, then in each scene file in `assets/` that
-    /// has one (opened, updated, saved). The open document is opened again
-    /// afterwards, so it must be saved first. Returns the scene files
-    /// written.
-    pub fn apply_prefab_to_scenes(&mut self, ctx: &mut Ctx, path: &str, old: &Value) -> Result<Vec<String>, Error> {
-        if self.dirty() || self.doc.path.is_none() {
-            return Err(Error::new(
-                ErrorKind::Invalid,
-                "save the open document first: the scenes are opened in turn and it is opened again after",
-            ));
-        }
-        let old = parse_prefab(ctx, path, old)?;
-        let doc = self.doc.path.clone().unwrap_or_default();
-        let mut written = Vec::new();
-        let listed = super::browse(ctx);
-        let scenes = listed.scenes;
-        // The prefabs whose instances change with it: itself and those that
-        // include it.
-        let mut using = vec![path.to_string()];
-        for p in listed.prefabs {
-            if p != path && includes(ctx, &p, path, 0) {
-                using.push(p);
-            }
-        }
-        let result = (|| {
-            let gone = |e: &Error| e.kind() == ErrorKind::NotFound;
-            for scene in scenes {
-                // A file deleted since the folder was listed is skipped.
-                let text = match ctx.assets.read_text(&scene) {
-                    Ok((_, text)) => text,
-                    Err(e) if gone(&e) => continue,
-                    Err(e) => return Err(e),
-                };
-                if !text.contains("PrefabInstance") || !using.iter().any(|p| text.contains(p.as_str())) {
-                    continue;
-                }
-                match self.open(ctx, &scene) {
-                    Ok(_) => {}
-                    Err(e) if gone(&e) => continue,
-                    Err(e) => return Err(e),
-                }
-                let roots = instances_using(ctx, path);
-                let befores = with_prefab(ctx, path, Some(old.clone()), |ctx| {
-                    roots.iter().map(|&r| compare(ctx, r)).collect::<Result<Vec<_>, _>>()
-                })?;
-                for (r, before) in roots.iter().zip(&befores) {
-                    self.sync_instance(ctx, *r, before)?;
-                }
-                if self.dirty() {
-                    self.save(ctx)?;
-                    written.push(scene);
-                }
-            }
-            Ok::<_, Error>(())
-        })();
-        self.open(ctx, &doc)?;
-        result.map(|()| written)
-    }
 }
 
 /// Writes prefab file `path` and forgets the copy read before.
 fn write_prefab(ctx: &mut Ctx, path: &str, file: &Value) -> Result<(), Error> {
     // What the next spawn reads must parse: checked before writing.
     PrefabFile::parse(file).map_err(|e| Error::new(ErrorKind::Json, e).with_path(path))?;
-    let bytes = serde_json::to_string_pretty(file).map_err(Error::from)?;
-    crate::assets::write_asset(path, bytes.as_bytes())?;
+    crate::assets::write_asset(path, crate::scene::file_text(file).as_bytes())?;
     ctx.assets.prefabs.remove(path);
     Ok(())
-}
-
-/// The prefab file `path` written from `inst` (an instance's entities as
-/// [`members`] lists them, laid out by the file's entries: see [`Slot`])
-/// and `added` (entities that become the prefab's own). Its own entities
-/// are written whole, the parts relative to the root, the root at the
-/// origin; an included prefab is written as its link with how `inst`
-/// changes it.
-fn tree_json(ctx: &mut Ctx, path: &str, inst: &[Option<Entity>], added: &[Entity]) -> Result<Value, Error> {
-    let root = inst
-        .first()
-        .copied()
-        .flatten()
-        .ok_or_else(|| Error::new(ErrorKind::Invalid, format!("the root of {path} was deleted")))?;
-    let inside: HashSet<Entity> = inst.iter().flatten().chain(added).copied().collect();
-    let mut entities = Vec::with_capacity(inst.len() + added.len());
-    let mut at = 0;
-    for slot in slots(ctx, path)? {
-        match slot {
-            Slot::Own => {
-                if let Some(Some(e)) = inst.get(at) {
-                    entities.push(own_json(&ctx.world, path, *e, root, &inside)?);
-                }
-                at += 1;
-            }
-            Slot::Included { path: inner, size } => {
-                let slice: Vec<Option<Entity>> = (at..at + size).map(|i| inst.get(i).copied().flatten()).collect();
-                at += size;
-                if slice.iter().all(Option::is_none) {
-                    continue;
-                }
-                entities.push(included_json(ctx, path, &inner, &slice, root, &inside)?);
-            }
-        }
-    }
-    for &e in added {
-        entities.push(own_json(&ctx.world, path, e, root, &inside)?);
-    }
-    Ok(match &entities[..] {
-        [one] if one.get("prefab").is_none() => {
-            json!({ "format": crate::scene::PREFAB_FORMAT, "version": crate::scene::PREFAB_VERSION, "components": one["components"] })
-        }
-        _ => {
-            json!({ "format": crate::scene::PREFAB_FORMAT, "version": crate::scene::PREFAB_TREE_VERSION, "entities": entities })
-        }
-    })
-}
-
-/// Entity `e` of prefab `path` with root `root` as a file entry: its components,
-/// placed relative to the root (the root at the origin), without a link or
-/// a reference to anything that isn't `inside` the prefab.
-fn own_json(
-    world: &ponko_ecs::World,
-    path: &str,
-    e: Entity,
-    root: Entity,
-    inside: &HashSet<Entity>,
-) -> Result<Value, Error> {
-    let mut c = placed_json(world, e, root)?;
-    drop_outside_links(world, e, inside, &mut c);
-    drop_references(world, path, e, inside, &mut c);
-    if let Value::Object(map) = &mut c {
-        for link in NOT_WRITTEN {
-            map.remove(link);
-        }
-    }
-    Ok(json!({ "entity": e.to_bits(), "components": c }))
-}
-
-/// `e`'s components with its transform as the prefab with root `root`
-/// keeps it: relative to the root, or the root's at the origin.
-fn placed_json(world: &ponko_ecs::World, e: Entity, root: Entity) -> Result<Value, Error> {
-    let mut c = world.entity_json(e)?;
-    if e == root {
-        if c.get("Transform2D").is_some() {
-            c["Transform2D"]["position"] = json!([0.0, 0.0]);
-        }
-        if c.get("Transform3D").is_some() {
-            c["Transform3D"]["position"] = json!([0.0, 0.0, 0.0]);
-        }
-    } else {
-        crate::scene::relative_to(world, e, root, &mut c);
-    }
-    Ok(c)
-}
-
-/// The entry in prefab `path` of included prefab `inner` whose entities in the instance are
-/// `slice`: the link, its root's place and changed components, the
-/// components it lost (`remove`) and its parts' changes (`parts`).
-fn included_json(
-    ctx: &mut Ctx,
-    path: &str,
-    inner: &str,
-    slice: &[Option<Entity>],
-    root: Entity,
-    inside: &HashSet<Entity>,
-) -> Result<Value, Error> {
-    let cmp = compare_slice(ctx, inner, slice, inside)?;
-    if cmp.missing > 0 {
-        return Err(Error::new(
-            ErrorKind::Unsupported,
-            format!(
-                "{} of included prefab {inner}'s entities were deleted from the instance: a prefab can't leave out parts of one it includes (revert them, or apply to {inner})",
-                cmp.missing
-            ),
-        ));
-    }
-    let top = slice[0].ok_or_else(|| Error::new(ErrorKind::Invalid, format!("the root of {inner} was deleted")))?;
-    let mut components = serde_json::Map::new();
-    let mut remove = Vec::new();
-    let mut parts: BTreeMap<usize, (serde_json::Map<String, Value>, Vec<String>)> = BTreeMap::new();
-    for o in cmp.overrides {
-        // Attached to something outside the prefab: not the prefab's.
-        if link_target(&ctx.world, o.entity, &o.component).is_some_and(|to| !inside.contains(&to)) {
-            continue;
-        }
-        let mut changed = o.instance;
-        if let Some(v) = &mut changed {
-            let mut one = json!({ o.component.as_str(): v.take() });
-            drop_references(&ctx.world, path, o.entity, inside, &mut one);
-            *v = one[o.component.as_str()].take();
-        }
-        match (o.member, changed) {
-            (0, Some(v)) => drop(components.insert(o.component, v)),
-            (0, None) => remove.push(o.component),
-            (m, Some(v)) => drop(parts.entry(m - 1).or_default().0.insert(o.component, v)),
-            (m, None) => parts.entry(m - 1).or_default().1.push(o.component),
-        }
-    }
-    // Its place in the including prefab, always written.
-    let placed = placed_json(&ctx.world, top, root)?;
-    for name in PLACEMENT {
-        if let Some(t) = placed.get(name) {
-            components.insert(name.to_string(), t.clone());
-        }
-    }
-    let mut entry = json!({ "entity": top.to_bits(), "prefab": inner, "components": components });
-    if !remove.is_empty() {
-        entry["remove"] = json!(remove);
-    }
-    if !parts.is_empty() {
-        let list: Vec<Value> = parts
-            .into_iter()
-            .map(|(part, (components, remove))| {
-                let mut p = json!({ "part": part, "components": components });
-                if !remove.is_empty() {
-                    p["remove"] = json!(remove);
-                }
-                p
-            })
-            .collect();
-        entry["parts"] = json!(list);
-    }
-    Ok(entry)
 }
 
 #[cfg(test)]
@@ -1268,49 +992,31 @@ mod tests {
     }
 
     #[test]
-    fn a_saved_prefab_brings_the_instances_in_scene_files_up_to_date() {
+    fn an_undone_delete_leaves_no_trace_in_the_level() {
         let mut files = TempAssets(Vec::new());
-        let path = TempAssets::name("scenes-prefab");
-        let scene = TempAssets::name("scenes-level");
+        let path = TempAssets::name("undo-cart");
+        let level = TempAssets::name("undo-level");
         files.write(&path, &cart());
+        files.write(
+            &level,
+            &json!({ "format": "ponko-world", "version": 1, "entities": [
+                { "entity": 9, "components": { "Glow": 3.0 } },
+                { "entity": 7, "prefab": path, "components": {
+                    "Transform2D": { "position": [5.0, 5.0] }, "Hp": { "now": 2.0 } } },
+                { "entity": 3, "components": { "Glow": 1.0 } }
+            ] }),
+        );
         let mut ctx = game();
-        let a = place(&mut ctx, &path, vec2(100.0, 50.0));
-        let b = place(&mut ctx, &path, vec2(400.0, 50.0));
-        ctx.edit(|ed, ctx| ed.set(ctx, b, "Hp", json!({ "now": 2.0, "max": 10.0 })))
-            .unwrap();
-        ctx.edit(|ed, ctx| ed.save_as(ctx, &scene, crate::editor::DocKind::Scene))
-            .unwrap();
-        files.0.push(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("assets")
-                .join(&scene),
-        );
-
-        // The prefab changes on its own (opened alone and saved).
-        let old = cart();
-        let mut new = cart();
-        new["entities"][0]["components"]["Hp"] = json!({ "now": 50.0, "max": 50.0 });
-        new["entities"][1]["components"]["Glow"] = json!(3.0);
-        files.write(&path, &new);
-        ctx.assets.prefabs.remove(&path);
-
-        let written = ctx.edit(|ed, ctx| ed.apply_prefab_to_scenes(ctx, &path, &old)).unwrap();
-        assert_eq!(written, std::slice::from_ref(&scene));
-        assert_eq!(
-            ctx.editor.doc.path.as_deref(),
-            Some(scene.as_str()),
-            "the document is open again"
-        );
-        assert!(!ctx.editor.dirty());
-        let roots = instances(&ctx.world, &path);
-        assert_eq!(roots.len(), 2);
-        let hp: Vec<Hp> = roots.iter().map(|&r| *ctx.world.get::<Hp>(r).unwrap()).collect();
-        assert!(hp.contains(&Hp { now: 50.0, max: 50.0 }), "{hp:?}");
-        assert!(hp.contains(&Hp { now: 2.0, max: 10.0 }), "the override is kept: {hp:?}");
-        for r in roots {
-            assert_eq!(ctx.world.get::<Glow>(wheel(&ctx, r)), Some(&Glow(3.0)));
+        ctx.load_scene(&level).unwrap();
+        ctx.save_scene(&level).unwrap();
+        let text = ctx.assets.read_text(&level).unwrap().1;
+        for e in [9, 7].map(Entity::from_bits) {
+            ctx.edit(|ed, ctx| ed.delete(ctx, e)).unwrap();
+            assert!(!ctx.world.is_alive(e));
+            ctx.edit(|ed, ctx| ed.undo(ctx)).unwrap();
+            ctx.save_scene(&level).unwrap();
+            assert_eq!(ctx.assets.read_text(&level).unwrap().1, text);
         }
-        let _ = a;
     }
 
     /// A prefab whose root has Hp 1/1 and that includes `inner` (the
@@ -1352,7 +1058,7 @@ mod tests {
         assert_eq!(link["prefab"], json!(inner), "still a link: {file:#}");
         assert_eq!(link["components"]["Glow"], json!(2.0));
         assert_eq!(link["remove"], json!(["Hp"]));
-        assert_eq!(link["parts"], json!([{ "part": 0, "components": { "Glow": 4.0 } }]));
+        assert_eq!(link["parts"], json!({ "2": { "components": { "Glow": 4.0 } } }));
         assert_eq!(link["components"]["Transform2D"]["position"], json!([50.0, 0.0]));
         assert_eq!(
             file["entities"].as_array().unwrap().len(),
@@ -1428,7 +1134,7 @@ mod tests {
     }
 
     #[test]
-    fn apply_refuses_an_instance_missing_parts_of_an_included_prefab() {
+    fn apply_leaves_out_a_deleted_part_of_an_included_prefab() {
         let mut files = TempAssets(Vec::new());
         let inner = TempAssets::name("missing-inner");
         let outer = TempAssets::name("missing-outer");
@@ -1438,11 +1144,11 @@ mod tests {
         let a = place(&mut ctx, &outer, vec2(0.0, 0.0));
         let wheel_a = ctx.world.get::<PrefabParts>(a).unwrap().0[1];
         ctx.world.despawn(wheel_a);
-        let before = ctx.assets.read_text(&outer).unwrap().1;
-        let err = ctx.edit(|ed, ctx| ed.apply_to_prefab(ctx, a)).unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::Unsupported);
-        assert!(err.to_string().contains("can't leave out parts"), "{err}");
-        assert_eq!(ctx.assets.read_text(&outer).unwrap().1, before, "nothing written");
+        ctx.edit(|ed, ctx| ed.apply_to_prefab(ctx, a)).unwrap();
+        let file: Value = serde_json::from_str(&ctx.assets.read_text(&outer).unwrap().1).unwrap();
+        assert_eq!(file["entities"][1]["parts"], json!({ "2": { "gone": true } }));
+        let b = place(&mut ctx, &outer, vec2(300.0, 0.0));
+        assert_eq!(ctx.world.get::<PrefabParts>(b).unwrap().0.len(), 1);
     }
 
     #[test]
