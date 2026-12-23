@@ -611,6 +611,7 @@ impl Ctx {
             debug: crate::debug::DebugDraw::default(),
             storage: crate::storage::Storage::default(),
         };
+        ctx.gfx.ui_files.lend(&mut ctx.ui);
         ctx.window.set_logical_size(window_size);
         // On-screen controls are placed for the window from the start.
         ctx.input.touch.view = (Rect::new(0.0, 0.0, window_size.x, window_size.y), 1.0);
@@ -877,9 +878,16 @@ impl Ctx {
     #[inline]
     pub(crate) fn frame_begin_services(&mut self) {
         self.update_retained_ui();
+        self.follow_menus();
         // What a system feeds from now on reaches the UI between systems.
         self.input.mark_ui_seen();
         self.update_touch_controls();
+    }
+
+    /// Engine side: the mouse is free while something on the screen is there
+    /// for it.
+    pub(crate) fn follow_menus(&mut self) {
+        self.input.set_menu_open(self.ui.has_menu());
     }
 
     /// Engine side: start a new frame with fresh timing.
@@ -888,6 +896,7 @@ impl Ctx {
         self.time.begin_frame(timing);
         self.poll_gamepads(timing.seconds as f32);
         self.input.begin_frame(self.time.elapsed());
+        self.input.set_steps(self.time.frame_dt(), self.time.fixed_dt());
         // Each camera's part of the window, for this frame's conversions
         // (headless frames too).
         self.place_cameras();
@@ -1507,6 +1516,11 @@ impl Ctx {
                     self.assets.report_reload(name, Ok(()));
                     continue;
                 }
+                Asset::UiFile => {
+                    let applied = self.reload_ui_file(&name);
+                    self.assets.report_reload(name, applied);
+                    continue;
+                }
                 Asset::Project => {
                     let applied = self.reload_project(&name, &file);
                     self.assets.report_reload(name, applied);
@@ -1598,6 +1612,7 @@ impl Ctx {
                             eprintln!("ponko: {e}");
                         }
                         resized.push(now);
+                        self.each_ui(|ui| ui.picture_resized(now));
                     }
                     self.assets.reloaded_textures.push(now);
                     self.assets.reloaded_files.push(name);
@@ -2191,7 +2206,7 @@ mod tests {
         let base = Sprite::new(texture)
             .with_region(Rect::new(16.0, 0.0, 16.0, 16.0))
             .with_pivot(glam::vec2(0.25, 1.0));
-        let t = Transform2D::at(glam::vec2(100.0, 50.0)).scaled(glam::vec2(2.0, 3.0));
+        let t = Transform2D::at(glam::vec2(100.0, 50.0)).stretched(glam::vec2(2.0, 3.0));
         let plain = sprite_instance(&Resized::default(), &t, &base);
         let (u0, u1, v0, v1) = (0.25, 0.5, 0.0, 0.5);
         // The quad: x from 100 - 0.25 * 32 = 92 to 124, y from 50 - 48 = 2 to 50.

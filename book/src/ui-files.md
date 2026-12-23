@@ -1,0 +1,259 @@
+# Menus as files
+
+> **Maturity: [tested](maturity.md).** Game: Coin Dash (its pause menu).
+> Tests: `tests/ui_files.rs`. Platforms: Linux, macOS and Windows, headless
+> (the workspace tests in the list of checks). Graphics: not covered by an
+> image test of its own.
+
+A title screen, a pause menu, a shop or a HUD can be a file instead of code.
+The game opens it with one line, and somebody who doesn't write Rust can move a
+button, change a word or build the whole screen anew while the game runs.
+
+`cargo run --example menus` is a small game with a title menu, a pause menu, an
+options page and a HUD made this way, in `assets/menus`.
+
+![A game's pause menu over the falling lights, with the HUD above it](images/ui-files.png)
+
+## A pause menu from an empty file
+
+Make `assets/ui/pause.json` with nothing in it but what every UI file starts
+with:
+
+```json
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "root": { "kind": "panel" }
+}
+```
+
+Open it when the game is paused:
+
+```rust
+use ponko::ui::ScreenMode;
+
+let pause = ctx.ui.open("ui/pause.json", ScreenMode::Modal);
+```
+
+It is there: a small dark box in the middle of the window, and Escape closes
+it. Leave the game running and put something in it. Each time you save, the
+open menu changes.
+
+```json
+"root": {
+  "kind": "panel",
+  "children": [
+    { "kind": "title", "text": "Paused" },
+    { "kind": "button", "text": "Continue", "style": "primary", "closes_screen": true },
+    { "kind": "button", "text": "Options" },
+    { "kind": "button", "text": "Quit to title" }
+  ]
+}
+```
+
+That is a whole menu. The panel has room round its edge and between what is in
+it, the buttons are as wide as the panel, and mouse, touch, keyboard and
+controller work. "Continue" closes the screen by itself, as Escape does.
+
+The other two need the game. Give them an `action`, a word that code asks for:
+
+```json
+{ "kind": "button", "text": "Quit to title", "action": "quit" }
+```
+
+```rust
+# use ponko::ui::ScreenMode;
+# let pause = ctx.ui.open("ui/pause.json", ScreenMode::Modal);
+if ctx.ui.action(pause, "quit") {
+    ctx.quit();
+}
+```
+
+To show something of the game, write its name in braces where it belongs, and
+give it a value. Do that every frame if you like: a value that is as it was
+costs nothing.
+
+```json
+{ "kind": "label", "text": "{coins} coins in {seconds:0} seconds" }
+```
+
+```rust
+# use ponko::ui::ScreenMode;
+# let pause = ctx.ui.open("ui/pause.json", ScreenMode::Modal);
+# let (coins, seconds) = (12, 41.6);
+ctx.ui.set(pause, "coins", coins);
+ctx.ui.set(pause, "seconds", seconds);
+```
+
+At last, let the menu open with "Continue" ready to be pressed. Name the
+button, and say so at the top of the file:
+
+```json
+"focus": "continue",
+```
+
+```json
+{ "kind": "button", "name": "continue", "text": "Continue", "style": "primary", "closes_screen": true }
+```
+
+This is the pause menu of the example:
+
+```json
+{{#include ../../assets/menus/pause.json}}
+```
+
+## File and code
+
+They meet at three kinds of names, and nowhere else. A screen can be rebuilt
+from the ground up, and as long as these stay, the code doesn't change.
+
+| In the file | In code | |
+|---|---|---|
+| `{coins}` | `ctx.ui.set(screen, "coins", 12)` | A *value*, from the game to the screen: text, a number, yes or no, a colour, a picture. |
+| `"action": "buy"` | `ctx.ui.action(screen, "buy")` | An *action*: whether the player used it since this system last asked. |
+| `"name": "volume"` | `ctx.ui.find_in(screen, "volume")` | A *node*, for everything else: it is an ordinary [`UiId`](ui.md). |
+
+Names belong to the open screen. The same file can be open twice, each with
+names and values of its own.
+
+A value fills a text, also with [the number forms of the string
+tables](localization.md) (`{seconds:1}`), or stands alone for a whole key:
+`"value": "{health}"`, `"shown": "{is_poor}"`, `"enabled": "{can_buy}"`,
+`"texture": "{portrait}"`, `"accent": "{team_color}"`. There are no sums and no
+conditions in a file. That is code's job.
+
+A slider or a toggle that the player moves keeps where it was put. Ask for its
+action, and read it:
+
+```rust
+# let page = ctx.ui.load("ui/options.json");
+if ctx.ui.action(page, "volume")
+    && let Some(slider) = ctx.ui.find_in(page, "volume")
+{
+    let volume = ctx.ui.value(slider);
+    # let _ = volume;
+}
+```
+
+## Opening one
+
+| | |
+|---|---|
+| `ctx.ui.open(path, ScreenMode::Modal)` | A menu that takes the input. Its nodes are removed once it is closed. |
+| `ctx.ui.open_hud(path)` | A HUD: under every menu, without the input. |
+| `ctx.ui.close(screen)` | Closes either, wherever in the stack it is. |
+| `Game::state_screen_file(state, path, mode)` | Up as long as the game is in a [state](states.md). |
+| `ctx.ui.file_screen(path)` | The one that is open, for a system that didn't open it. |
+| `ctx.ui.add_file(parent, path)` | Part of a screen made in code. |
+| `ctx.ui.load(path)` | Only makes the nodes, for you to push. They stay until you remove them. |
+
+The example's states, and the one system that drives its menus and the HUD:
+
+```rust
+{{#include ../../examples/menus.rs:game}}
+```
+
+```rust
+{{#include ../../examples/menus.rs:menus}}
+```
+
+A [panel in the world](ui.md#ui-on-surfaces-in-the-world) opens files too: its
+`ui` has the same functions. In C++ they are on `ctx.ui_retained()`:
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:ui_files}}
+```
+
+## When something is wrong
+
+A mistake never closes the game or the screen. What is right is shown, and the
+log says the rest:
+
+```text
+ponko: ui/pause.json: line 9: root > child 3: there is no kind "buton"; did you mean "button"?
+ponko: ui/pause.json: line 12: root > quit: a "button" has no key "width"; it belongs in "layout": { "width": .. }
+```
+
+While the file isn't JSON at all, a comma missing for instance, the screen
+stays as it was. A file that isn't there is a box that says so, and becomes the
+screen when the file appears. `ctx.ui.file_problems(path)` gives the same list
+to a test or a tool.
+
+A value that the file shows and code never sets is empty, and is told once. So
+is one that code sets and nothing shows. `"examples"` at the top holds values
+to look at while the file is edited in a tool; a game never shows them.
+
+What the player did stays through a change: the focus, how far a list is
+scrolled, typed text, the open tab, the values the game set. Nodes are found
+again by `name`, those without one by their place.
+
+## What a node can be
+
+| `kind` | |
+|---|---|
+| `panel` | A box with a background and room round what is in it. |
+| `row`, `column`, `grid` | Children side by side, below each other, in columns. Nothing is drawn. |
+| `label`, `title`, `image` | Text, the heading of a screen, a picture. |
+| `button` | What is put in it belongs to it: an icon beside a text. |
+| `toggle`, `slider`, `dropdown`, `text_input`, `number_field`, `key_binding`, `color_button`, `color_picker` | What a player sets something with. |
+| `radio_group` with `radio`, `tabs` with `tab` | One of several. The text of a `tab` is its name. |
+| `scroll`, `list` | A box that scrolls; rows that do, of which only those seen are nodes. |
+| `progress`, `spinner`, `chart`, `table` | A bar, a sign that something loads, numbers drawn, numbers in columns. |
+| `split`, `window` | Two parts with a line to drag between them; a window to move and resize. |
+
+The first node, `root`, is a `panel` in the middle of the window, or a `row`,
+`column` or `grid` that fills it and lets the game show through. What fills the
+window keeps clear of a phone's notch; `"safe_area": false` at the top of the
+file turns that off.
+
+## Where it is, and how large
+
+Everything about places is in `layout`, in units that follow the UI's scale:
+
+| Key | |
+|---|---|
+| `width`, `height` | `300`, `"50%"` of the parent, `"fill"` for what is left, `"auto"` for what the content needs. |
+| `min_width`, `max_width`, `min_height`, `max_height`, `aspect`, `grow` | The limits; the width for each unit of height; the share of the room its siblings leave. |
+| `pin`, `offset` | Out of the row or column, at a place of its parent: `top_left`, `top`, `top_right`, `left`, `center`, `right`, `bottom_left`, `bottom`, `bottom_right` or `fill`, and how far from there, `[right, down]`. |
+| `gap`, `padding`, `margin` | Room between children, inside the edge and outside it. One number, `[across, down]`, or for the last two `[left, top, right, bottom]`. |
+| `align`, `align_self` | Where children are across the flow: `start`, `center`, `end`, `stretch`. |
+| `spread` | Where they are along it when there is room: `start`, `center`, `end`, `between`. |
+| `flow`, `columns`, `row_height`, `span`, `wrap` | `row`, `column` or `grid`; how many columns, or the shares of their widths `[2, 1]`; how high a grid's rows are; how many columns a child covers; whether a full row goes on in the next. |
+
+## What it looks like
+
+A colour is `"#rrggbb"`, `"#rrggbbaa"`, `"transparent"` or a word of the
+[theme](ui.md): `panel`, `control`, `hover`, `pressed`, `disabled`, `accent`,
+`border`, `text`, `title`. With a word, the menu follows when the theme
+changes.
+
+| Key | |
+|---|---|
+| `background`, `hover`, `pressed`, `disabled` | The box, and the box in each state. |
+| `border`, `border_width`, `radius` | Its edge, and how round its corners are: one number, or four clockwise from the top left. |
+| `accent` | What a slider, a bar or a toggle fills, and the ring of the focus. |
+| `texture`, `slice` | A picture as the background, and how many pixels of its edge keep their size when it is stretched. |
+| `color`, `text_size`, `font`, `text_align`, `wrap`, `fit`, `italic`, `rich` | The text. `fit` makes one that is too long smaller, down to this size; `rich` reads [marks in it](ui.md#rich-text). |
+| `turn`, `clip`, `pointer_events` | Drawn turned, in degrees; what sticks out is cut off; `false` lets the pointer through. |
+| `tooltip`, `accessible_name`, `accessible_description`, `live` | What is said about it, to everyone and to a screen reader. |
+
+`"style": "primary"` marks the one button a screen is about.
+
+Files are named from the `assets` folder, as in code; one that starts with
+`./` or `../` is looked for beside the UI file. A picture that is missing is
+shown as squares until it is there.
+
+For a game in several languages, name texts by their key in the
+[string tables](localization.md) instead: `text_key`, `tooltip_key`,
+`placeholder_key`, `accessible_name_key`, `item_keys`. The values go into those
+texts, too.
+
+## For tools
+
+[`ponko schema`](cli.md#ponko-schema) writes every kind and key with its help
+under `"files"`. `ponko::ui::UiFile` reads a file, tells its problems and the
+names code uses, and writes it back: what wasn't changed stays as it was
+written, and so do keys it doesn't know.
+
+`ponko package` takes the files along like every other asset. `ponko cook`
+also reads them, and says when a picture or a font they name isn't there.

@@ -28,7 +28,7 @@ use crate::overrides::{Difference, Files, What};
 use crate::palette::Palette;
 use crate::schema::{Catalog, guess};
 use crate::theme::{self, size, space, theme};
-use crate::{code, entities, fit, icons, overrides, similar, widgets};
+use crate::{entities, fit, icons, overrides, similar, widgets};
 
 inventory::submit! {
     PanelDef {
@@ -210,6 +210,8 @@ enum Do {
     Move(String, String),
     /// One place up, or down.
     Shift(String, bool),
+    /// Show where it is written.
+    Code(String),
 }
 
 /// A component copied: `{ "format": "ponko-component", .. }`.
@@ -729,7 +731,7 @@ impl Inspector {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     ui.add_space(14.0);
-                    let text = RichText::new("From code that isn't compiled").size(size::SMALL);
+                    let text = RichText::new("Not built yet").size(size::SMALL);
                     ui.label(text.color(t.text_dim));
                     if editor.project.is_some()
                         && widgets::small_button(ui, "Build")
@@ -884,7 +886,15 @@ impl Inspector {
         let clip = clip_for(editor, name);
         let differs = self.shown.differences.iter().any(|d| d.is_in(name, ""));
         let give = self.shown.gives.first().filter(|_| differs);
+        let written = section.from_game || !section.known;
+        if written && head.double_clicked() {
+            *todo = Some(Do::Code(name.clone()));
+        }
         let mut items = |ui: &mut Ui| {
+            if written && widgets::menu_item(ui, icons::FILE_CODE, "Open the Code", None, true).clicked() {
+                *todo = Some(Do::Code(name.clone()));
+                ui.close();
+            }
             section_menu(ui, name, changed, given, clip, todo);
             if let Some(to) = give {
                 ui.separator();
@@ -1035,6 +1045,7 @@ impl Inspector {
                     overrides::take_back(level, id, &all);
                 }
             }
+            Do::Code(name) => editor.open_type(&name),
             Do::Answer(Answer::Give(all, to)) => self.give(editor, level, ids, &all, to),
             Do::Fit(name, how) => {
                 let count = fit::fit(level, &editor.catalog, ids, &name, how);
@@ -1378,14 +1389,7 @@ fn answer(editor: &mut Editor, level: &mut Level, asks: Vec<Ask>) -> Option<Id> 
                     editor.toast(Weight::Error, format!("Can't play {name}: {error}"));
                 }
             }
-            Ask::Code(name) => {
-                let source = editor.project.as_ref().map(|p| p.root.join("src"));
-                let found = source.and_then(|folder| code::find(&folder, &name));
-                match found {
-                    Some((file, line)) => editor.open_code(&crate::problems::Place { file, line, column: 1 }),
-                    None => editor.toast(Weight::Error, format!("Found no {name} in the game's code")),
-                }
-            }
+            Ask::Code(name) => editor.open_type(&name),
             Ask::Say(text) => editor.toast(Weight::Info, text),
             Ask::Copy | Ask::Give(..) => {} // The panel does these.
         }

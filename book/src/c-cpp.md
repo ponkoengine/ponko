@@ -475,7 +475,7 @@ to it. The full rule is in
 | `PonkoMaterialDescEx` | `ponko_ctx_create_material_ex`, `ponko_ctx_update_material_ex` | the stencil state, in the same description; `masked_tint` (version 2); `unlit` and `layers` (version 3: `PonkoMaterialLayers`); `transmission` (version 4: `PonkoMaterialTransmission`, glass and diffuse transmission); shared and per-map texture transforms (version 5); custom material inputs (version 6, not in 0.2.0: on `main`, for 0.3.0) |
 | `PonkoMaterialGlobals` | `ponko_ctx_set_material_globals` | sixteen shared vectors for the 3D material shaders that opt in (not in 0.2.0: on `main`, for 0.3.0) |
 | `PonkoNavBakeSettingsEx` | `ponko_ctx_bake_navmesh_ex` | nothing yet: the place new bake settings go |
-| `PonkoLightingEx` | `ponko_ctx_lighting_ex`, `ponko_ctx_set_lighting_ex` | `shadow_sun_size` (the sun's size for contact-hardening shadows), `shadow_sun_step` and, in version 2, `shadow_strength` |
+| `PonkoLightingEx` | `ponko_ctx_lighting_ex`, `ponko_ctx_set_lighting_ex` | `shadow_sun_size_degrees` (the sun's size for contact-hardening shadows), `shadow_sun_step` and, in version 2, `shadow_strength` |
 | `PonkoLevelOptionsEx` | `ponko_ctx_spawn_level_ex` | one-way ledges, saved objects and LDtk's placement and component mappings, for any level |
 | `PonkoColliderEx` | `ponko_set_collider_ex`, `ponko_collider_ex` | a 2D collider's collision groups and polygon corners, in one call |
 | `PonkoQueryFilterEx` | the `ponko_ctx_*_ex` 2D and 3D queries | one filter for both, collision groups included |

@@ -1928,7 +1928,7 @@ impl SceneBench {
                 "shadow_refresh": l.shadow_refresh,
                 "shadow_lag": l.shadow_lag,
                 "shadow_filter": l.shadow_filter as u32,
-                "shadow_sun_size": l.shadow_sun_size,
+                "shadow_sun_size_degrees": l.shadow_sun_size_degrees,
                 "light_shadow_views": l.light_shadow_views,
                 "light_shadow_resolution": l.light_shadow_resolution,
                 "light_shadow_atlas": l.light_shadow_atlas,

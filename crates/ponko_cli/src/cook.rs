@@ -39,6 +39,7 @@ pub mod gltf;
 pub mod model_images;
 #[cfg(feature = "shaders")]
 pub mod shaders;
+pub mod ui_files;
 
 use crate::pack::glob;
 use sha2::{Digest, Sha256};
@@ -1274,6 +1275,7 @@ pub fn cook_files(files: Vec<(String, Vec<u8>)>, config: &Config, settings: &Set
             }
         }
     }
+    let mut ui_problems = ui_files::check(&all);
     let mut cooked = Cooked::default();
     let mut errors = Vec::new();
     for (job, slot) in jobs.iter().zip(slots) {
@@ -1296,6 +1298,11 @@ pub fn cook_files(files: Vec<(String, Vec<u8>)>, config: &Config, settings: &Set
             && let Some(model) = embedded.remove(job.name)
         {
             outcome = Outcome::Embedded(model);
+        }
+        if outcome == Outcome::Kept(None)
+            && let Some(problems) = ui_problems.remove(job.name)
+        {
+            outcome = Outcome::Kept(Some(format!("but {problems}")));
         }
         // A file an Aseprite file was made into wasn't among the sources.
         let from = made_from.get(job.name);

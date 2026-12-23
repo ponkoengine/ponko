@@ -87,7 +87,7 @@ pub struct Sky {
     pub haze: f32,
     /// The sun's size in the sky, in degrees across. Default 1.5 (the real
     /// sun is about 0.5, which looks small on a screen).
-    pub sun_size: f32,
+    pub sun_size_degrees: f32,
     /// How bright the stars are at night, 0 for none. Default 1.
     pub stars: f32,
     /// Light at night, when the sun is down: moonlight and starlight.
@@ -187,7 +187,7 @@ pub struct Sky {
     /// color and the reflections, and the ambient light unless
     /// [`authored_ambient`](Self::authored_ambient). The sun keeps
     /// [`Lighting`]'s color and intensity as authored (the atmosphere's
-    /// reddening is off), [`sun_size`](Self::sun_size) and
+    /// reddening is off), [`sun_size_degrees`](Self::sun_size_degrees) and
     /// [`stars`](Self::stars) still draw the sun's disk and the stars, and
     /// all of the fog settings apply. `None` (the default): the atmosphere or
     /// the flat sky, as [`atmosphere`](Self::atmosphere) says.
@@ -365,7 +365,7 @@ impl Default for Sky {
             ground_color: Color::hex(0x4D4135),
             equator_color: None,
             haze: 1.0,
-            sun_size: 1.5,
+            sun_size_degrees: 1.5,
             stars: 1.0,
             night_light: Color::hex(0x2C3A56),
             fog_density: 0.0,

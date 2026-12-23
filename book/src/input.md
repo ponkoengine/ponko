@@ -122,20 +122,58 @@ layout](controllers.md#key-labels-follow-the-keyboard-layout).
   when the wheel went to the UI, and `ctx.ui.wants_keyboard()` while a text
   field types (see [who has the pointer](ui.md#who-has-the-pointer-the-keyboard-and-the-wheel)).
 
-### Mouse look
+### Looking around
 
-For a first-person or orbit camera, lock the cursor and read raw motion:
+A camera the player turns needs two lines: ask for the mouse once, and let the
+[camera rig](3d.md#camera-rigs) read whatever the player uses.
 
-- `ctx.input.set_cursor_locked(true)` hides the cursor and holds it in the
-  window (where the platform can't hold it in place, it's kept inside the
-  window instead); `false` lets it go. It takes effect after the frame and
-  comes back when the window regains focus.
-- `ctx.input.mouse_motion()`: how far the mouse moved this frame in raw device
-  units (+y is down), even while the cursor is locked and can't move.
-  `mouse_delta()` stops at the window's edge; this doesn't.
+```rust
+use ponko::d3::FirstPersonCamera;
+# ctx.world.insert_resource(FirstPersonCamera::default());
 
-C++: `ctx.input.set_cursor_locked(true)`, `ctx.input.mouse_motion()`. See
-[3D physics](physics3d.md) for a walker that uses both.
+ctx.input.capture_mouse(true); // once, in setup
+
+// every frame:
+ctx.world.resource_mut::<FirstPersonCamera>().look_input(&ctx.input);
+```
+
+`look_input` takes the mouse, the action `"look"` (the right stick, if the
+game has no such action), a finger dragged over the screen, and the
+controller's gyro if the player turned it on. A stick turns by time, so it is
+as fast at 30 frames a second as at 144; it is fine near the middle, and held
+at its edge for a moment it turns faster, to look behind. `look_input_for`
+takes one player's devices only, for a split screen.
+
+`capture_mouse(true)` is a wish. While a screen of the UI is open (a menu, an
+inventory; not a HUD), the console or the inspector is open, or the window is in
+the background, the cursor is free and the rig stands still. When the last one
+closes, the mouse is caught again. `ctx.input.mouse_captured()` says which. A
+browser gives the mouse only for a click, so there the first click on the game
+catches it.
+
+How the player likes it is in `ctx.input.look`, for the sliders and switches of an
+options page. It is plain data to save with the rest of the settings:
+
+```rust
+use ponko::input::LookSettings;
+
+ctx.input.look = LookSettings {
+    mouse: 1.4,           // 1 is the rig's own speed
+    invert_stick_y: true, // the mouse has its own switch
+    ..LookSettings::default()
+};
+ctx.storage.write_json("look.json", &ctx.input.look)?;
+```
+
+A shot moves the view with `rig.kick(up, back_seconds)`: half of it comes back by
+itself, the player brings back the rest.
+
+For a camera of your own, `ctx.input.mouse_motion()` is how far the mouse moved in
+raw device units (+y is down), also while it is captured. Give a stick to the
+rigs' `look_rate(rate, dt)`, in radians per second.
+
+C++: `ctx.capture_mouse(true)`, `rig.look_input(ctx)`, `ctx.set_look(...)`,
+`rig.kick(...)`. [3D physics](physics3d.md) has a walker that uses them.
 
 ## Touch
 

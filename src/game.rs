@@ -2253,6 +2253,31 @@ impl Game {
             .system(work.frame)
     }
 
+    /// [`state_screen`](Self::state_screen) with a screen from a UI file
+    /// ([`Ui::open`](crate::ui::Ui::open)): up as long as the game is in
+    /// `state`. [`Ui::file_screen`](crate::ui::Ui::file_screen) gives it to
+    /// the systems that drive it.
+    ///
+    /// ```no_run
+    /// use ponko::prelude::*;
+    /// use ponko::ui::ScreenMode;
+    /// # #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+    /// # enum Screen { Playing, Paused }
+    /// Game::new("t", 800, 600)
+    ///     .state(Screen::Playing)
+    ///     .state_screen_file(Screen::Paused, "ui/pause.json", ScreenMode::Modal)
+    ///     .run();
+    /// ```
+    ///
+    /// # Panics
+    /// If the game has no state of type `S` yet: call [`state`](Self::state)
+    /// first.
+    #[track_caller]
+    pub fn state_screen_file<S: crate::state::States>(self, state: S, path: &str, mode: crate::ui::ScreenMode) -> Self {
+        let path = path.to_string();
+        self.state_screen(state, mode, move |ctx| ctx.ui.load(&path))
+    }
+
     /// Whether [`state`](Self::state) gave the game a state of type `S`:
     /// for a plugin that adds one only if the game hasn't.
     ///
@@ -3881,12 +3906,9 @@ impl Game {
     /// a game that pauses behind a menu still sees the scenario input that
     /// closes it. To hold only physics (a pause screen whose sim systems keep
     /// running, in a window and headless alike), use
-    #[cfg_attr(
-        feature = "physics",
-        doc = " [`Physics::set_paused`](crate::d2::Physics::set_paused) (2D) or"
-    )]
-    #[cfg_attr(not(feature = "physics"), doc = " `Physics::set_paused` (2D) or")]
-    /// `ctx.physics3d.set_paused` (3D, feature `physics3d`). Textures
+    #[cfg_attr(feature = "physics", doc = " [`Physics::pause`](crate::d2::Physics::pause) (2D) or")]
+    #[cfg_attr(not(feature = "physics"), doc = " `Physics::pause` (2D) or")]
+    /// `ctx.physics3d.pause` (3D, feature `physics3d`). Textures
     /// still load (for their sizes), but nothing is uploaded to a GPU.
     ///
     /// ```

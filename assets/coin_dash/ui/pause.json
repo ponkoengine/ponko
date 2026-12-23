@@ -1,0 +1,14 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "focus": "resume",
+  "root": {
+    "kind": "panel",
+    "children": [
+      { "kind": "title", "text_key": "paused.title" },
+      { "kind": "button", "name": "resume", "text_key": "paused.resume", "style": "primary", "closes_screen": true },
+      { "kind": "button", "name": "restart", "text_key": "paused.restart", "action": "restart" },
+      { "kind": "button", "name": "title", "text_key": "paused.to_title", "action": "title" }
+    ]
+  }
+}

@@ -719,7 +719,7 @@ static void three_d() {
         CHECK(ctx.light_shaft_mode() == ponko::light_shaft_mode::quarter);
         ctx.set_light_shaft_mode(ponko::light_shaft_mode::in_material);
         sky.light_shafts = 0;
-        sky.sun_size = 0;
+        sky.sun_size_degrees = 0;
         throws([&] { ctx.set_sky(sky); });
         CHECK(ponko::sun_direction_at(12).y < -0.8f);
         auto post = ctx.post();
@@ -3760,21 +3760,24 @@ static void headless_wrapper_calls() {
             CHECK(!ctx.key_released(PONKO_KEY_A) && !ctx.mouse_released(PONKO_MOUSE_LEFT));
             CHECK(ctx.mouse_pos().x == 0 && ctx.mouse_pos().y == 0);
             CHECK(ctx.mouse_wheel().y == 0 && ctx.mouse_motion().x == 0);
-            CHECK(!ctx.cursor_locked());
+            CHECK(!ctx.mouse_captured());
+            ctx.capture_mouse(true);
+            CHECK(ctx.mouse_captured());
+            ctx.capture_mouse(false);
             auto [origin, direction] = ctx.screen_ray(ctx.window_size() * 0.5f);
             auto camera = ctx.camera3d();
             CHECK(origin.x == camera.position.x && origin.y == camera.position.y && origin.z == camera.position.z);
             CHECK(std::fabs(std::sqrt(direction.x * direction.x + direction.y * direction.y + direction.z * direction.z) - 1.0f) < 1e-4f);
             CHECK(ctx.models_drawn() == 0);
             ctx.set_gravity({0, 10});
-            ctx.set_physics_paused(true);
+            ctx.pause_physics();
             CHECK(ctx.is_physics_paused());
-            ctx.set_physics_paused(false);
+            ctx.resume_physics();
             CHECK(!ctx.is_physics_paused());
             ctx.set_gravity3d({0, -1, 0});
-            ctx.set_physics3d_paused(true);
+            ctx.pause_physics3d();
             CHECK(ctx.is_physics3d_paused() && !ctx.is_physics_paused());
-            ctx.set_physics3d_paused(false);
+            ctx.resume_physics3d();
             CHECK(!ctx.is_physics3d_paused());
             throws([&] { ctx.set_gravity({NAN, 0}); });
             ctx.warm_render_pipelines(); // nothing to build without a renderer
@@ -5040,18 +5043,18 @@ static void versioned_descriptors_retargeting_and_prediction() {
     auto c = ponko::collider_ex_of(ponko::circle_collider(3));
     CHECK(c.collider.radius == 3 && c.groups.memberships == ~0u && c.point_count == 0);
     CHECK(ponko::nav_bake_ex_defaults().settings.agent_height == ponko::nav_bake_defaults().agent_height);
-    CHECK(ponko::lighting_ex_defaults().shadow_sun_size > 0.5f);
+    CHECK(ponko::lighting_ex_defaults().shadow_sun_size_degrees > 0.5f);
 
     ponko::game("c++ descriptors", 64, 64).physics({0, 0}).run_headless(1, [](ponko::ctx& ctx) {
         // Lighting with the sun's size for contact-hardening shadows.
         auto l = ctx.lighting_ex();
         l.lighting.shadow_filter = 4;
-        l.shadow_sun_size = 2.0f;
+        l.shadow_sun_size_degrees = 2.0f;
         ctx.set_lighting(l);
-        CHECK(ctx.lighting_ex().shadow_sun_size == 2.0f && ctx.lighting().shadow_filter == 4);
-        l.shadow_sun_size = 50.0f;
+        CHECK(ctx.lighting_ex().shadow_sun_size_degrees == 2.0f && ctx.lighting().shadow_filter == 4);
+        l.shadow_sun_size_degrees = 50.0f;
         throws_kind([&] { ctx.set_lighting(l); }, PONKO_ERROR_INVALID);
-        CHECK(ctx.lighting_ex().shadow_sun_size == 2.0f);
+        CHECK(ctx.lighting_ex().shadow_sun_size_degrees == 2.0f);
         // The 5x5 and 7x7 tent shadow filters.
         auto tent = ctx.lighting();
         tent.shadow_filter = ponko::shadow_filter_tent7;

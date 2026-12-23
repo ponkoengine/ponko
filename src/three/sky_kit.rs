@@ -255,7 +255,7 @@ pub struct Moon {
     pub phase: f32,
     /// Its size in the sky, in degrees across. Default 2 (the real moon is
     /// about 0.5, which looks small on a screen).
-    pub size: f32,
+    pub size_degrees: f32,
     /// How bright it is, 0 for none. Default 1.
     pub brightness: f32,
 }
@@ -265,7 +265,7 @@ impl Default for Moon {
         Self {
             direction: None,
             phase: 0.5,
-            size: 2.0,
+            size_degrees: 2.0,
             brightness: 1.0,
         }
     }
@@ -620,7 +620,7 @@ impl SkyKit {
         // The clouds' shadows fall along the light that lights the scene.
         let center = self.shadow_center(to_light, camera);
         let drift = drift + c.offset;
-        let radius = (self.moon.size.clamp(0.05, 30.0) * 0.5).to_radians();
+        let radius = (self.moon.size_degrees.clamp(0.05, 30.0) * 0.5).to_radians();
         let shadows = if self.casts_shadows() { c.shadows.min(1.0) } else { 0.0 };
         let (own, light) = match self.sun {
             Some(s) => {
@@ -676,7 +676,7 @@ impl SkyKit {
             drift.x.round(),
             drift.y.round(),
             self.moon.phase,
-            self.moon.size,
+            self.moon.size_degrees,
             self.moon.brightness,
             moon.x,
             moon.y,

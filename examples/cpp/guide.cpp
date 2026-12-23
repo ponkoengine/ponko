@@ -419,7 +419,8 @@ static void controls(ponko::ctx& ctx) {
 // ANCHOR: physics_pause
 [[maybe_unused]] static void pause_menu(ponko::ctx& ctx) {
     if (ctx.key_pressed(PONKO_KEY_ESCAPE))
-        ctx.set_physics_paused(!ctx.is_physics_paused()); // the step only
+        if (ctx.is_physics_paused()) ctx.resume_physics();
+        else ctx.pause_physics(); // the step only
 }
 // ponko::game("Platformer", 1280, 720).physics({0, 980}).sim_system(pause_menu);
 // ANCHOR_END: physics_pause
@@ -427,7 +428,8 @@ static void controls(ponko::ctx& ctx) {
 // ANCHOR: physics3d_pause
 [[maybe_unused]] static void pause_menu3d(ponko::ctx& ctx) {
     if (ctx.key_pressed(PONKO_KEY_ESCAPE))
-        ctx.set_physics3d_paused(!ctx.is_physics3d_paused()); // the 3D step only
+        if (ctx.is_physics3d_paused()) ctx.resume_physics3d();
+        else ctx.pause_physics3d(); // the 3D step only
 }
 // ponko::game("Explorer", 1280, 720).physics3d({0, -9.81f, 0}).sim_system(pause_menu3d);
 // ANCHOR_END: physics3d_pause
@@ -4092,6 +4094,17 @@ static void build_shop(ponko::ctx& ctx) {
     tree.set_theme(theme); // nodes keep the paint set on them
     // ANCHOR_END: ui_theme
 
+    // ANCHOR: ui_files
+    auto pause = tree.open("menus/pause.json");       // a menu, with the input
+    auto hud = tree.open_hud("menus/hud.json");       // under every menu
+    tree.set(hud, "health", 0.75f);                   // every place that says {health}
+    tree.set(hud, "caught", 12);
+    if (tree.action(pause, "title")) tree.close(pause);
+    if (auto button = tree.find_in(pause, "continue")) tree.set_focus(*button);
+    // ANCHOR_END: ui_files
+    tree.close(pause);
+    tree.close(hud);
+
     // ANCHOR: shop_dialog
     // A detached screen can be reused after it is popped: 180 points from the
     // top here (without `top`, in the middle of the window).
@@ -5809,11 +5822,11 @@ static void camera_rigs_guide() {
         orbit.update(ctx, ctx.dt());
 
         ponko::first_person_camera eyes; // walking around
-        eyes.look(ctx.mouse_motion());
+        eyes.look_input(ctx); // mouse, stick or finger
         eyes.update(ctx, {player.x, player.y + 1.7f, player.z}, ctx.dt());
 
         ponko::third_person_camera chase; // behind a character, in front of walls
-        chase.look(ctx.mouse_motion());
+        chase.look_input(ctx);
         auto filter = ponko::query_filter_ex_defaults();
         filter.exclude = true; // not the character's own collider
         filter.exclude_entity = player_entity;

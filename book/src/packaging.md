@@ -797,6 +797,7 @@ files on every desktop:
 | `coin_dash/coin.png`, `player.png`, `field.png` in it | The pictures: the coin, the player and the grass field |
 | `coin_dash/sounds/`, `coin_dash/music/` in it | The sound effects and the music (Ogg Vorbis) |
 | `coin_dash/lang/en.json`, `ar.json` in it | The game's text in English and Arabic ([Localization](localization.md)) |
+| `coin_dash/ui/pause.json` in it | The pause menu ([Menus as files](ui-files.md)) |
 | `coin_dash/fonts/` in it | The Arabic font, a subset of Noto Sans Arabic, with its license (`OFL.txt`) |
 | `LICENSE-MIT`, `LICENSE-APACHE`, `NOTICE` | The engine's and the game's license |
 | `CC0-1.0.txt` | The text of CC0 1.0, the pictures', sounds' and music's license |
