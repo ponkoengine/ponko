@@ -573,11 +573,18 @@ fn fog(color: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     return mix(fog_along(color, world, true), color, keep);
 }
 
-// A pseudo-random number in 0..1 for a 2D point.
+// A pseudo-random number in 0..1 for a 2D point: any two different points
+// give unrelated numbers, however far they are from zero. It mixes the
+// coordinates' own bits, so nothing is rounded away as a product with a
+// fraction would be.
 fn hash2(p: vec2<f32>) -> f32 {
-    let q = fract(p * vec2<f32>(123.34, 456.21));
-    let r = q + dot(q, q + 45.32);
-    return fract(r.x * r.y);
+    // -0 is the same point as 0.
+    let bits = select(bitcast<vec2<u32>>(p), vec2<u32>(0u), p == vec2<f32>(0.0));
+    var h = (bits.x ^ (bits.x >> 16u)) * 0x27d4eb2du;
+    h = (h ^ (h >> 15u)) + bits.y + 0x9e3779b9u;
+    h = (h ^ (h >> 16u)) * 0x2c1b3c6du;
+    h = (h ^ (h >> 13u)) * 0x297a2d39u;
+    return f32((h ^ (h >> 16u)) >> 8u) / 16777216.0;
 }
 
 // Smooth value noise in 0..1.
