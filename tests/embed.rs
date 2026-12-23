@@ -101,6 +101,27 @@ fn only_a_step_ticks_the_simulation() {
 }
 
 #[test]
+fn an_embedded_game_is_heard_only_once_its_host_opens_the_audio() {
+    let Some((_, _, gpu)) = gpu() else {
+        eprintln!("no GPU: skipped");
+        return;
+    };
+    let mut game = Game::new("Embedded", 1, 1).embed(&gpu, 16, 16).unwrap();
+    let audio = &mut game.ctx().audio;
+    let silence = audio.create(8_000, &[0.0; 8_000]);
+    let dropped = audio.play(silence);
+    if cfg!(feature = "audio") {
+        // Not opened here: tests leave the sound device alone.
+        assert!(!audio.is_playing(dropped));
+        return;
+    }
+    game.open_audio();
+    let audio = &mut game.ctx().audio;
+    let heard = audio.play(silence);
+    assert!(audio.is_playing(heard));
+}
+
+#[test]
 fn debug_shapes_the_host_draws_between_two_frames_show_in_the_next_one_only() {
     let Some((device, queue, gpu)) = gpu() else {
         return;
