@@ -88,11 +88,15 @@ fn feed_rigs(ctx: &mut crate::ctx::Ctx) {
         fed.entity2d = target.map(|(e, _)| e);
         if let Some((_, at)) = target {
             let rig = ctx.world.resource_mut::<super::follow2d::FollowCamera2D>();
+            // The level's edges, unless the game gave the camera its own.
+            let own = rig.bounds;
+            rig.bounds = own.or(ctx.look.bounds);
             if cut {
                 rig.snap(&mut ctx.camera, at);
             } else {
                 rig.update(&mut ctx.camera, at, dt);
             }
+            rig.bounds = own;
         }
     }
     #[cfg(feature = "3d")]

@@ -93,6 +93,13 @@ impl Camera2D {
         self.look_at(pixels.resolution / 2.0);
     }
 
+    /// The zoom that shows the world at its own size: 1, or the whole number
+    /// of pixels per art pixel of `Game::pixel_art`.
+    pub(crate) fn whole_zoom(&self) -> f32 {
+        self.pixel_art
+            .map_or(1.0, |pixels| pixels.zoom_at_density(self.window, self.density))
+    }
+
     /// Where the world is drawn from: the art pixel nearest to `position`,
     /// so nothing shimmers while the camera moves by less than one.
     fn drawn_position(&self) -> Vec2 {

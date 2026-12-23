@@ -364,7 +364,12 @@ impl Editor {
     pub fn new_level(&mut self, parent: &str) {
         let Some(project) = &mut self.project else { return };
         let name = project.free_name(parent, "level", ".json");
-        let text = crate::document::Document::new().text();
+        let level = if project.solid {
+            crate::document::Document::new_3d()
+        } else {
+            crate::document::Document::new()
+        };
+        let text = level.text();
         match crate::settings::write_file(&project.file(&name), &text) {
             Ok(()) => {
                 project.rescan();

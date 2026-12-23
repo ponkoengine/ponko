@@ -452,6 +452,10 @@ fn each_part_of(world: &World, which: Parts, f: &mut dyn FnMut(PartName<'_>, u64
         return;
     }
     for r in &reg.resources {
+        // How a level looks is each player's own: one may fade to another.
+        if r.type_name == std::any::type_name::<crate::look::LevelLook>() {
+            continue;
+        }
         let seed = name_seed(&r.name) ^ 0x5245_534F_5552_4345;
         let sum = match reg.resource_hashers.get(&r.name) {
             Some(hash) => hash(world, seed),

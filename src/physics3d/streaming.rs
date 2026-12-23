@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use super::{CollisionMesh, Physics3D, Pose, Shape3D, from_rp, pose_to_rp, to_rp};
 use crate::collision::CollisionLayer;
 use crate::d3::Transform as Transform3D;
-use glam::{Quat, Vec2, Vec3};
+use glam::{Mat3, Quat, Vec2, Vec3};
 use ponko_ecs::{Component, Entity, World};
 
 /// A convex hull, triangle mesh, heightfield or compound shape built on the
@@ -48,9 +48,9 @@ impl CollisionMeshData {
     /// share the collider's material and collision layer. Returns `None`
     /// for an empty list, a mesh part or a part without finite bounds.
     /// Register the result with [`Physics3D::add_mesh`] and attach it with
-    /// [`Collider3D::mesh`](super::Collider3D::mesh). Set each primitive's
-    /// dimensions at build time. Scaled mesh colliders require unit scale
-    /// for compounds.
+    /// [`Collider3D::mesh`](super::Collider3D::mesh). The scale of its entity
+    /// applies to every part by the rule of single colliders
+    /// ([`Collider3D::at_scale`](super::Collider3D::at_scale)).
     ///
     /// ```
     /// use ponko::d3::{Collider, CollisionMeshData, Shape, Transform};
@@ -636,13 +636,56 @@ pub(super) fn scaled_copy(shape: &rp::SharedShape, scale: Vec3) -> Option<rp::Sh
         rp::SharedShape::convex_hull(&points)
     } else if let Some(field) = shape.as_heightfield() {
         Some(rp::SharedShape::new(scaled_field(field, scale)))
-    } else if shape.as_compound().is_some() {
-        // Primitive sizes are baked into a compound. Non-unit scale would
-        // have to transform each part, including rotated local geometry.
-        None
+    } else if let Some(compound) = shape.as_compound() {
+        let parts = compound.shapes().iter();
+        let parts: Option<Vec<_>> = parts.map(|(pose, part)| scaled_part(pose, part, scale)).collect();
+        parts.map(rp::SharedShape::compound)
     } else {
         Some(shape.clone())
     }
+}
+
+/// `part` of a compound at `pose`, scaled with the whole: a sphere and a
+/// capsule keep their form (their radius takes the larger scale), a box stays
+/// a box if nothing stretches it, and the rest is a hull. `None` if that has no
+/// volume.
+fn scaled_part(pose: &rp::Pose, part: &rp::SharedShape, scale: Vec3) -> Option<(rp::Pose, rp::SharedShape)> {
+    let place = |p: rp::Vector| to_rp(from_rp(pose.transform_point(p)) * scale);
+    let by = scale.abs();
+    if let Some(ball) = part.as_ball() {
+        let at = rp::Pose::from_translation(place(rp::Vector::ZERO));
+        return Some((at, rp::SharedShape::ball(ball.radius * by.max_element())));
+    }
+    if let Some(capsule) = part.as_capsule() {
+        let ends = capsule.segment;
+        let along = from_rp(pose.rotation * (ends.b - ends.a)).normalize_or(Vec3::Y);
+        // The larger scale across it is its radius's, the one along it its
+        // whole length's.
+        let across = (0..3).filter(|&i| along[i].abs() < 0.9);
+        let radius = capsule.radius * across.fold(0.0, |most: f32, i| most.max(by[i]));
+        let way = along * scale;
+        let whole = (from_rp(ends.b - ends.a).length() + 2.0 * capsule.radius) * way.length();
+        let turned = Quat::from_rotation_arc(Vec3::Y, way.normalize_or(Vec3::Y));
+        let middle = place((ends.a + ends.b) * 0.5);
+        let shape = rp::SharedShape::capsule_y((whole * 0.5 - radius).max(0.0), radius);
+        return Some((pose_to_rp(from_rp(middle), turned), shape));
+    }
+    let points: Vec<rp::Vector> = if let Some(cuboid) = part.as_cuboid() {
+        let half = cuboid.half_extents;
+        if by.min_element() == by.max_element() {
+            let shape = rp::SharedShape::cuboid(half.x * by.x, half.y * by.x, half.z * by.x);
+            let turned = Mat3::from_diagonal(scale.signum()) * Mat3::from_quat(super::rot_from_rp(pose.rotation));
+            // A mirrored box is the same box, turned the mirrored way.
+            let turned = turned * Mat3::from_diagonal(Vec3::splat(turned.determinant().signum()));
+            let at = pose_to_rp(from_rp(place(rp::Vector::ZERO)), Quat::from_mat3(&turned));
+            return Some((at, shape));
+        }
+        cuboid.to_trimesh().0
+    } else {
+        part.as_convex_polyhedron()?.points().to_vec()
+    };
+    let points: Vec<rp::Vector> = points.into_iter().map(place).collect();
+    Some((rp::Pose::IDENTITY, rp::SharedShape::convex_hull(&points)?))
 }
 
 /// `field` stretched by the size of `scale` and mirrored by a negative X

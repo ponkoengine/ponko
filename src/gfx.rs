@@ -2462,7 +2462,7 @@ fn snap_to_pixels(pos: Vec2, scale: f32) -> Vec2 {
 
 #[cfg(test)]
 mod tests {
-
+    use super::{Vec2, vec2};
     use crate::ctx::Ctx;
     use crate::text::TextParams;
 

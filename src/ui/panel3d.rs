@@ -330,6 +330,7 @@ impl Ctx {
             let viewport = panel.target.size();
             panel.pointer = pointer;
             ui.navigation = self.ui.navigation;
+            ui.events.clock = Some(self.events.clock());
             ui.frame_with_text(viewport, &input, &mut self.gfx.text);
             // On one of its widgets, or a press or drag on it held.
             over_panel |= ui.wants_pointer();

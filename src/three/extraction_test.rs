@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use glam::{Mat4, Quat, Vec2, Vec3};
 
-use super::collect::{FADED, Frame3D, Instance3D};
+use super::collect::{FADED, Frame3D, Instance3D, RUN_FLAGS};
 use super::occlusion::OcclusionGrid;
 use super::retained::SERIAL;
 use super::skin::{MeshSkin, SkinDraw};
@@ -1360,7 +1360,7 @@ fn a_target_cameras_mesh_swaps_and_layer_reach_keep_up() {
     scene.lighting.shadows = false;
     let count = |scene: &Scene, mesh: u32| -> u32 {
         (scene.frame.runs.iter())
-            .filter(|r| r.0 & !FADED == mesh)
+            .filter(|r| r.0 & !RUN_FLAGS == mesh)
             .map(|r| r.2)
             .sum()
     };

@@ -700,10 +700,10 @@ impl Ui {
             self.paint_button(owner, color);
         }
         if changed {
-            self.events.push_back(UiEvent::ColorChanged(target));
+            self.events.push(UiEvent::ColorChanged(target));
         }
         if commit {
-            self.events.push_back(UiEvent::ColorCommitted(target));
+            self.events.push(UiEvent::ColorCommitted(target));
             self.add_recent(picker, color);
         }
     }
@@ -854,7 +854,7 @@ impl Ui {
             }
             self.color_sent(i, true, false);
             if let Some(owner) = self.pickers.list[i].owner {
-                self.events.push_back(UiEvent::ColorCommitted(owner));
+                self.events.push(UiEvent::ColorCommitted(owner));
             }
         }
     }
@@ -934,13 +934,13 @@ impl Ui {
         let mut sent = std::mem::take(&mut self.pickers.sent);
         sent.clear();
         let (pickers, nodes) = (&self.pickers, &self.nodes);
-        self.events.retain(|e| match pickers.sent(nodes, e) {
-            Some(Sent::Hex(id)) if id == UiId(usize::MAX) => false,
+        self.events.rewrite(|e| match pickers.sent(nodes, &e) {
+            Some(Sent::Hex(id)) if id == UiId(usize::MAX) => None,
             Some(s) => {
                 sent.push(s);
-                false
+                None
             }
-            None => true,
+            None => Some(e),
         });
         for &s in &sent {
             match s {

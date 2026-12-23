@@ -127,7 +127,7 @@ impl RigidBody {
 pub(crate) const MAX_POLYGON_POINTS: usize = 8;
 
 /// A collider's shape, in pixels, centered on the entity (plus
-/// [`Collider::offset`]) and turned with it.
+/// [`Collider::offset`]), turned and scaled with it.
 #[derive(ponko_macros::Describe, Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum Shape {
@@ -196,6 +196,10 @@ impl Shape {
 /// it a [`d2::Transform`](crate::d2::Transform) and a [`Velocity`].
 ///
 /// Give a body in the same spawn, or insert one, to make it move.
+///
+/// It is as large as its entity: the sizes here times the `scale` of the
+/// [`d2::Transform`](crate::d2::Transform), so a picture and its collider
+/// stay as large as each other. [`at_scale`](Self::at_scale) has the rule.
 ///
 /// ```
 /// use ponko::prelude::*;
@@ -322,6 +326,54 @@ impl Collider {
             points: corners,
             count: points.len() as u8,
         })
+    }
+    /// This collider as large as it is on an entity with this `scale`, which
+    /// is what the physics uses. A side of a rectangle or a polygon takes the
+    /// scale along it, and so does the offset. What can't be stretched takes
+    /// the larger one: the radius of a circle. A capsule is as tall as the
+    /// scale along Y and as wide as the one along X says. A negative scale
+    /// mirrors.
+    ///
+    /// For a query with an entity's own shape
+    /// ([`penetrations`](Physics::penetrations)).
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::d2::{Collider, Shape};
+    /// let plank = Collider::rect(vec2(128.0, 128.0)).at_scale(vec2(3.0, 0.25));
+    /// assert_eq!(plank.shape, Shape::Rect { size: vec2(384.0, 32.0) });
+    /// let ball = Collider::circle(8.0).at_scale(vec2(1.0, 2.0));
+    /// assert_eq!(ball.shape, Shape::Circle { radius: 16.0 });
+    /// ```
+    #[must_use]
+    pub fn at_scale(self, scale: Vec2) -> Self {
+        if scale == Vec2::ONE || !scale.is_finite() {
+            return self;
+        }
+        let by = scale.abs();
+        let shape = match self.shape {
+            Shape::Circle { radius } => Shape::Circle {
+                radius: radius * by.max_element(),
+            },
+            Shape::Rect { size } => Shape::Rect { size: size * by },
+            Shape::Capsule { height, radius } => {
+                let whole = (height + 2.0 * radius) * by.y;
+                let radius = radius * by.x;
+                Shape::Capsule {
+                    height: (whole - 2.0 * radius).max(0.0),
+                    radius,
+                }
+            }
+            Shape::Polygon { points, count } => Shape::Polygon {
+                points: points.map(|p| p * scale),
+                count,
+            },
+        };
+        Self {
+            shape,
+            offset: self.offset * scale,
+            ..self
+        }
     }
     /// With this density.
     ///
@@ -454,6 +506,7 @@ struct Link {
     /// Its (one) collider.
     collider: rp::ColliderHandle,
     rigid: RigidBody,
+    /// As large as its entity's scale makes it.
     shape: Collider,
     /// A [`Character2D`] moves it.
     character: bool,
@@ -1313,6 +1366,7 @@ fn sync_into(physics: &mut Physics, world: &mut World) {
             let rigid = &if character { character::body(*rigid) } else { *rigid };
             // The character says how it moves; its `Velocity` only reports.
             let velocity = velocity.filter(|_| !character);
+            let shape = &shape.at_scale(t.scale);
             let Some(link) = physics.links.get_mut(e) else {
                 if let Some(old) = physics.links.remove_index(e.index()) {
                     // A recycled index: the old entity's body goes first.

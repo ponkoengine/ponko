@@ -33,7 +33,8 @@
 // instances to be a pixel wide (see `probe_near`), 16 = an instance cell's
 // view drawn with its batch's other cells: its list holds indices into the
 // whole of `data` (the block starts on a record, at `block / stride`) and its
-// parts' draw arguments are `flags >> 8` draws apart (else one).
+// parts' draw arguments are `flags >> 8` draws apart (else one). 32 = only
+// the instances whose transform mirrors the mesh, 64 = only the others.
 @group(0) @binding(0) var<storage,read> data:array<vec4<f32>>;
 @group(0) @binding(1) var<storage,read_write> indices:array<u32>;
 @group(0) @binding(2) var<storage,read_write> args:array<atomic<u32>>;
@@ -143,6 +144,11 @@ fn main(@builtin(workgroup_id) group:vec3<u32>, @builtin(local_invocation_index)
             if (flags & 1u) == 0u {
                 let d=distance(data[block+1u+i*stride+3u].xyz,eye);
                 yes=yes && d>=band.x && d<band.y;
+            }
+            if yes && (flags & 96u) != 0u {
+                let at=block+1u+i*stride;
+                let mirrored=dot(cross(data[at].xyz,data[at+1u].xyz),data[at+2u].xyz) < 0.0;
+                yes=mirrored == ((flags & 32u) != 0u);
             }
         }
         ranks[k]=select(0xffffffffu,found,yes);

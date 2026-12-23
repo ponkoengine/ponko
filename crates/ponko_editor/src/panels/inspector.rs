@@ -159,6 +159,8 @@ struct Shown {
     mixed_switches: [bool; 2],
     /// The values of all components, for another inspector.
     values: Arc<HashMap<String, Value>>,
+    /// Whose size and model these are.
+    of: Option<Id>,
     size: [f32; 3],
     model: Option<String>,
     /// The sound that is playing.
@@ -610,6 +612,7 @@ impl Inspector {
                         continue;
                     };
                     let mut env = self.env(&level.doc, editor, kept);
+                    env.size = self.size_for(level, &section.name);
                     self.of_section(&mut env, &section.name, &section.mixed, ids);
                     env.line_up(ui);
                     let mut field = Field::new(&section.name, &schema, base.as_ref(), &mut env);
@@ -644,6 +647,14 @@ impl Inspector {
         env.prefab = self.shown.given.contains(name);
         let refused = self.writer.refused.as_ref().filter(|(of, ..)| of == name);
         env.refused = refused.map(|(_, path, why)| (path.clone(), why.clone()));
+    }
+
+    /// How large what is shown is, as component `name` counts it.
+    fn size_for(&self, level: &Level, name: &str) -> [f32; 3] {
+        let size = self.shown.size;
+        self.shown
+            .of
+            .map_or(size, |id| entities::size_for(level, id, name, size))
     }
 
     /// One component; whether anything of it is shown.
@@ -703,6 +714,7 @@ impl Inspector {
             }
             let world = kept.world_place;
             let mut env = self.env(&level.doc, editor, kept);
+            env.size = self.size_for(level, &section.name);
             env.code = section.from_game;
             self.of_section(&mut env, &section.name, &section.mixed, ids);
             if let Some(apart) = apart {
@@ -1284,6 +1296,7 @@ impl Shown {
         self.settled = same;
         let world = now.world_place;
         self.made = Some(now);
+        self.of = Some(id);
         (self.size, self.model) = entities::size_of(level, id);
         let doc = &level.doc;
         let mut counts: HashMap<&str, usize> = HashMap::new();
