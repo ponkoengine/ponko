@@ -190,7 +190,7 @@ fn start_playing(ctx: &mut Ctx) {
 ```
 
 A freed group's state is `Freed`, `ctx.assets.group(name)` no longer finds
-it, and it can't be restarted: start the group again. `ctx.live_counts()`
+it, and `start_group` with its files loads it again. `ctx.live_counts()`
 says how many textures, sounds and meshes there are, so a test can play two
 levels in turn and see that the counts hold steady.
 

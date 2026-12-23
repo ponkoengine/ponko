@@ -399,7 +399,7 @@ for &i in stage.systems() {
 
 Colliders made with `Collider::circle`, `rect`, `capsule` or `polygon` are unchanged and start in every group; saved colliders without the field load in every group.
 
-**Instead:** build colliders with their constructors, or add `groups: CollisionGroups::ALL` to a struct literal.
+**Instead:** build colliders with their constructors.
 
 **Before:**
 
@@ -410,13 +410,12 @@ let c = ponko::d2::Collider { shape, density: 1.0, friction: 0.5, restitution: 0
 **After:**
 
 ```rust
-# let shape = todo!();
-let c = ponko::d2::Collider { shape, density: 1.0, friction: 0.5, restitution: 0.0, sensor: false, offset: Vec2::ZERO, groups: ponko::d2::CollisionGroups::ALL };
+let c = ponko::d2::Collider::circle(8.0);
 ```
 
 ### `d2::QueryFilter` has a `groups` field, as `d3::QueryFilter` does
 
-**Instead:** build filters with `QueryFilter::default()` and its builders (`.exclude(e)`, `.groups(g)`, `.with_sensors()`), or add `groups: CollisionGroups::ALL` to a struct literal.
+**Instead:** build filters with `QueryFilter::default()` and its builders (`.exclude(e)`, `.with_sensors()`).
 
 **Before:**
 
