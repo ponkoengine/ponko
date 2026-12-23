@@ -106,6 +106,8 @@ const KNOWN: usize = 1024;
 /// Reliable messages of the replication layer that wait for one peer while its
 /// lane is full. A peer further behind than that is given up.
 const MAX_BACKLOG: usize = 64 * MAX_MESSAGE_BYTES;
+/// While this much of the lane isn't acknowledged, the rest waits.
+const ON_THE_WAY: usize = 256 * 1024;
 const TOO_FAR_BEHIND: &str = "too far behind: too much waits to be sent to this peer";
 const LEFT: &str = "disconnected locally";
 const TOO_MANY_UNREAD: &str = "too many unread messages from this peer";
@@ -385,10 +387,12 @@ impl Link {
             backlog_bytes: 0,
         }
     }
-    /// Moves what waits into the lane as far as there is room.
+    /// Moves what waits into the lane, a little at a time: all of a large
+    /// event at once would crowd everything else off the connection.
     fn send_backlog(&mut self) {
         while let Some(message) = self.backlog.front() {
-            if !self.renet.can_send_message(INTERNAL_RELIABLE, message.len()) {
+            let on_the_way = CHANNEL_MEMORY - self.renet.channel_available_memory(INTERNAL_RELIABLE);
+            if on_the_way >= ON_THE_WAY || !self.renet.can_send_message(INTERNAL_RELIABLE, message.len()) {
                 return;
             }
             self.backlog_bytes -= message.len();
