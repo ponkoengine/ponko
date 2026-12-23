@@ -429,14 +429,14 @@ impl Runner {
             };
             let outcome = cargo::build(&root, &base, &program, &mine, &|said| tell(Report::Said(id, said)));
             let file = match &outcome {
-                Ok(Outcome::Built(built)) => Some(built.file.clone()),
+                Ok(Outcome::Built(built)) => Some((built.file.clone(), built.libraries.clone())),
                 _ => None,
             };
             tell(Report::Done(id, outcome));
             // After the game may have started: nobody waits for this.
-            if let Some(file) = file
+            if let Some((file, libraries)) = file
                 && (read.is_none() || made(&file) != read)
-                && let Some(list) = components(&root, &file)
+                && let Some(list) = components(&root, &file, &libraries)
             {
                 tell(Report::Components(list));
             }
@@ -447,7 +447,8 @@ impl Runner {
     /// be built is still known when the editor starts again.
     fn remember(&self) {
         let Some(open) = &self.open else { return };
-        let files: HashMap<&String, &PathBuf> = self.built.iter().map(|(name, b)| (name, &b.file)).collect();
+        let programs = self.built.iter().map(|(name, b)| (name, (&b.file, &b.libraries)));
+        let files: HashMap<_, _> = programs.collect();
         // Without it only that is lost.
         let _ = crate::settings::write_file(&open.root.join(PROGRAMS), &json!(files).to_string());
     }
@@ -470,12 +471,12 @@ impl Runner {
         let (Some(open), Some(built)) = (&self.open, self.current()) else {
             return;
         };
-        let (root, file) = (open.root.clone(), built.file.clone());
+        let (root, built) = (open.root.clone(), built.clone());
         let Some(plan) = self.next.take() else { return };
         self.events.push(Event::GameStarted);
         for (player, args) in plan.players.iter().enumerate() {
             let folder = root.join(format!("target/ponko-editor/player-{}", player + 1));
-            let mut command = game(&root, &file);
+            let mut command = game(&root, &built.file, &built.libraries);
             command.args(words(args));
             command
                 .env("PONKO_CONTROL", "1")
@@ -573,8 +574,9 @@ impl Runner {
                     ));
                 }
                 if let Some(open) = &mut self.open {
-                    for (name, file) in programs_before(&open.root) {
-                        self.built.entry(name).or_insert_with(|| Built::old(file));
+                    for (name, (file, libraries)) in programs_before(&open.root) {
+                        let old = || Built::old(file, libraries);
+                        self.built.entry(name).or_insert_with(old);
                     }
                     open.about = Some(about);
                 }
@@ -721,7 +723,7 @@ fn spawn(name: &str, work: impl FnOnce() + Send + 'static) {
 /// Where [`Runner::remember`] writes.
 const PROGRAMS: &str = "target/ponko-editor/programs.json";
 
-fn programs_before(root: &Path) -> HashMap<String, PathBuf> {
+fn programs_before(root: &Path) -> HashMap<String, (PathBuf, Vec<PathBuf>)> {
     let text = std::fs::read(root.join(PROGRAMS)).unwrap_or_default();
     serde_json::from_slice(&text).unwrap_or_default()
 }
@@ -750,7 +752,7 @@ pub fn words(line: &str) -> Vec<String> {
     words
 }
 
-fn game(root: &Path, program: &Path) -> Command {
+fn game(root: &Path, program: &Path, libraries: &[PathBuf]) -> Command {
     let mut command = Command::new(program);
     cargo::cleaned(&mut command)
         .current_dir(root)
@@ -759,15 +761,16 @@ fn game(root: &Path, program: &Path) -> Command {
         // For the line of the game that a panic began in.
         .env("RUST_BACKTRACE", "1")
         .env_remove("PONKO_SMOKE");
+    cargo::with_libraries(&mut command, libraries);
     command
 }
 
 /// Runs `program` just for the list of its components.
-fn components(root: &Path, program: &Path) -> Option<Value> {
+fn components(root: &Path, program: &Path, libraries: &[PathBuf]) -> Option<Value> {
     let file = root.join("target/ponko-editor/components.json");
     std::fs::create_dir_all(file.parent()?).ok()?;
     let _ = std::fs::remove_file(&file);
-    let mut command = game(root, program);
+    let mut command = game(root, program, libraries);
     // An engine that doesn't know the first variable does a short run
     // without a window for the second.
     command

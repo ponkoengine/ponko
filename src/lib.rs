@@ -295,6 +295,7 @@ pub mod math;
 mod mip_limit;
 pub mod mods;
 
+mod import;
 #[cfg(feature = "inspector")]
 mod inspector;
 mod light2d;

@@ -586,6 +586,7 @@ impl WorldHierarchy for World {
 
 /// An entity that isn't where its attachment puts it, in a world whose
 /// hierarchy no tick has updated yet: nothing takes it along.
+#[cfg_attr(not(debug_assertions), allow(dead_code))] // only a debug build asks
 pub(crate) fn left_behind(world: &World) -> Option<Entity> {
     if world.get_resource::<State>().is_some_and(|s| s.ticked) {
         return None;

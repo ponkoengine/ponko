@@ -497,6 +497,7 @@ impl Ctx {
         #[cfg(feature = "3d")]
         crate::reflect::reflect_particle_emitter3d(&mut world);
         crate::reflect::reflect_animation(&mut world);
+        world.on_add::<crate::sheet::SpriteAnimator>(crate::sheet::dress);
         crate::reflect::reflect_sprite_material(&mut world);
         crate::reflect::WorldReflect::reflect_resource::<crate::look::LevelLook>(&mut world);
         crate::reflect::reflect_skeleton2d(&mut world);
@@ -538,6 +539,7 @@ impl Ctx {
             watcher.clone(),
             world.resource::<crate::reflect::TextureNames>().clone(),
             world.resource::<crate::reflect::SpriteMaterialNames>().clone(),
+            world.resource::<crate::import::ClipFiles>().clone(),
             #[cfg(feature = "3d")]
             world.resource::<crate::reflect::MeshNames>().clone(),
             #[cfg(feature = "3d")]
@@ -829,6 +831,20 @@ impl Ctx {
         }
         cameras.push(Camera2DFrame::of(&self.camera, None));
         cameras.extend(self.views2d.iter().map(|v| Camera2DFrame::of(&v.camera, v.clear)));
+    }
+
+    /// The 2D camera `index` (0 is the main one), and what to push sprites
+    /// for it alone with ([`DrawList::set_views`]). A camera without others
+    /// isn't told apart: its sprites are for every view.
+    ///
+    /// [`DrawList::set_views`]: crate::render::batch::DrawList::set_views
+    pub(crate) fn view2d(&self, index: usize) -> Option<(u32, crate::camera2d::Camera2D)> {
+        use crate::render::batch::{ALL_VIEWS, view_bit};
+        match index {
+            0 if self.views2d.is_empty() => Some((ALL_VIEWS, self.camera)),
+            0 => Some((view_bit(0), self.camera)),
+            _ => self.views2d.get(index - 1).map(|v| (view_bit(index), v.camera)),
+        }
     }
 
     /// Tells every camera the window's size (each takes its part of it
@@ -1339,6 +1355,7 @@ impl Ctx {
         for name in names.drain(..) {
             self.load_named(Named::Texture, &name, missing)?;
         }
+        self.load_clips_named(json, missing)?;
         crate::reflect::asset_names(json, "Skeleton2D", "skeleton", &mut names);
         for name in names.drain(..) {
             self.load_named(Named::Skeleton2d, &name, missing)?;
@@ -1452,6 +1469,16 @@ impl Ctx {
                     self.assets.report_reload(name, applied.map_err(String::from));
                     continue;
                 }
+                Asset::Import => {
+                    let applied = self.gfx.reload_import(&name);
+                    self.assets.report_reload(name, applied.map_err(String::from));
+                    continue;
+                }
+                Asset::Clips => {
+                    let applied = self.gfx.reload_sprite_clips(|path| path == name);
+                    self.assets.report_reload(name, applied.map_err(String::from));
+                    continue;
+                }
                 Asset::Prefab => {
                     let applied = self.reload_prefab(&name);
                     self.assets.report_reload(name, applied);
@@ -1510,6 +1537,10 @@ impl Ctx {
                             was.height()
                         );
                         self.image_resized(&name, was, now);
+                        // Cut again; what no longer fits is said where it is played.
+                        if let Err(e) = self.gfx.reload_sprite_clips(|path| path == name) {
+                            eprintln!("ponko: {e}");
+                        }
                         resized.push(now);
                     }
                     self.assets.reloaded_textures.push(now);

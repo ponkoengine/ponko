@@ -11,7 +11,8 @@ use serde_json::Value;
 use super::floats::{from_json, read_json, to_json};
 use super::hash::{self, Words};
 use super::{ByFile, Registry, TextureNames, add_by_file};
-use crate::sheet::{Animation, SpriteSheet};
+use crate::import::ClipFiles;
+use crate::sheet::{Animation, Place, SpriteAnimator, SpriteSheet};
 use crate::texture::Texture;
 
 /// The reflected name.
@@ -175,6 +176,127 @@ pub(crate) fn reflect_animation(world: &mut World) {
         .resource_mut::<Registry>()
         .hashers
         .insert(NAME.into(), hash::of_played::<Animation>(hash_words));
+    reflect_animator(world);
+}
+
+/// The reflected name.
+pub(crate) const ANIMATOR: &str = "SpriteAnimator";
+
+/// A [`SpriteAnimator`] as JSON: only the file is needed. How far it is comes
+/// from saves.
+#[derive(Describe, Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct AnimatorJson {
+    /// An image cut into clips, or an Aseprite file.
+    #[field(asset = "sprite")]
+    file: String,
+    /// The layer to show, of an Aseprite file with split layers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    layer: Option<String>,
+    /// What plays; the first clip if left out.
+    #[serde(default)]
+    clip: Option<String>,
+    /// How fast: 1 as the clips say, 0 stands still.
+    #[field(range = 0.0..)]
+    #[serde(default)]
+    speed: Option<f32>,
+    /// The clip that plays when this one is over.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    next: Option<String>,
+    /// How far it has played.
+    #[field(read_only)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    at: Option<PlaceJson>,
+}
+
+#[derive(Describe, Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct PlaceJson {
+    /// Frames of the clip that are over.
+    step: u32,
+    /// For how long this one shows.
+    #[field(unit = "ms")]
+    time: f64,
+    /// It holds its last frame.
+    finished: bool,
+    /// What the game asked for, if that isn't what plays any more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    asked: Option<Asked>,
+}
+
+#[derive(Describe, Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Asked {
+    /// The clip.
+    clip: String,
+    /// The one after it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    next: Option<String>,
+}
+
+/// `None` for clips made in code: no file to name.
+fn animator_json(_: &World, a: &SpriteAnimator) -> Option<Result<Value, String>> {
+    let (file, layer) = a.clips().source();
+    let (next, at) = a.place();
+    let asked = a.asked();
+    let at = (!at.new).then(|| PlaceJson {
+        step: at.step,
+        time: at.into,
+        finished: at.finished,
+        asked: (asked != (a.clip(), next)).then(|| Asked {
+            clip: asked.0.into(),
+            next: asked.1.map(Into::into),
+        }),
+    });
+    Some(to_json(&AnimatorJson {
+        file: file?.to_string(),
+        layer: layer.map(|l| l.to_string()),
+        clip: Some(a.clip().into()),
+        speed: Some(a.speed),
+        next: next.map(Into::into),
+        at,
+    }))
+}
+
+fn animator_from_json(world: &World, value: Value) -> Result<SpriteAnimator, String> {
+    let json: AnimatorJson = from_json(value)?;
+    let files = world.get_resource::<ClipFiles>();
+    let clips = files
+        .and_then(|f| f.get(&json.file, json.layer.as_deref()))
+        .ok_or_else(|| {
+            let name = &json.file;
+            format!("the sprite sheet \"{name}\" isn't loaded: ctx.gfx.load_sprite_clips(\"{name}\") first")
+        })?;
+    let mut animator = SpriteAnimator::start(clips, json.clip.as_deref()).with_speed(json.speed.unwrap_or(1.0));
+    let asked = json.at.as_ref().and_then(|at| at.asked.as_ref());
+    let asked = asked.map(|a| (a.clip.as_str(), a.next.as_deref()));
+    let at = json.at.as_ref().map_or(Place::START, |at| Place {
+        step: at.step,
+        into: at.time,
+        new: false,
+        finished: at.finished,
+    });
+    animator.resume(json.next.as_deref(), asked, at);
+    Ok(animator)
+}
+
+/// What the game asked it to play. What plays goes on by itself with the
+/// frames.
+fn hash_animator(a: &SpriteAnimator, h: &mut Words) {
+    let (file, layer) = a.clips().source();
+    h.value(&(file.as_deref(), layer.as_deref(), a.asked(), a.speed));
+}
+
+fn reflect_animator(world: &mut World) {
+    if world.get_resource::<ClipFiles>().is_none() {
+        world.insert_resource(ClipFiles::default());
+    }
+    let how = ByFile::<_, AnimatorJson>::new(animator_json, animator_from_json);
+    add_by_file(world, ANIMATOR, &how);
+    world
+        .resource_mut::<Registry>()
+        .hashers
+        .insert(ANIMATOR.into(), hash::of_played::<SpriteAnimator>(hash_animator));
 }
 
 #[cfg(test)]

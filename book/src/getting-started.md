@@ -100,7 +100,10 @@ dependencies keep line tables only, enough for backtraces with files and
 lines, and `syn` (which only runs inside derive macros while building) isn't
 optimized: together that makes a clean debug build about a quarter faster.
 Add it to a project you made by hand too. The templates also have a
-`.cargo/config.toml` with faster linkers for Linux and Windows to switch on,
+`.cargo/config.toml`, which keeps the built engine in one folder for all your
+projects ([One built engine for all
+projects](performance.md#one-built-engine-for-all-projects)) and has faster
+linkers for Linux and Windows to switch on,
 and `dist` and `dist-web` profiles for smaller downloads; [Build times and
 download sizes](performance.md#build-times-and-download-sizes) has the
 numbers.

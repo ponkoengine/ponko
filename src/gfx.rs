@@ -185,6 +185,11 @@ pub struct Graphics {
     pub(crate) packed_tilesets: std::collections::HashMap<(assets::Origin, crate::tilemap::TilePacking), Texture>,
     /// Aseprite atlases and timelines shared by the game and hot reload.
     pub(crate) aseprite: std::collections::HashMap<(String, bool), crate::aseprite::Aseprite>,
+    pub(crate) imports: crate::import::Imports,
+    /// Shared with the world, as `texture_names` is.
+    pub(crate) clip_files: crate::import::ClipFiles,
+    /// Kept for its memory: those of a frame, until they are sent.
+    pub(crate) sprite_events: Vec<crate::sheet::SpriteEvent>,
     /// The textures that changed size since they were made.
     pub(crate) resized: crate::texture::Resized,
     /// Fonts loaded from files, by where they came from.
@@ -1591,6 +1596,7 @@ impl Graphics {
         watcher: crate::hot_reload::SharedWatcher,
         texture_names: crate::reflect::TextureNames,
         sprite_material_names: crate::reflect::SpriteMaterialNames,
+        clip_files: crate::import::ClipFiles,
         #[cfg(feature = "3d")] mesh_names: crate::reflect::MeshNames,
         #[cfg(feature = "3d")] material_names: crate::reflect::MaterialNames,
     ) -> Self {
@@ -1610,6 +1616,9 @@ impl Graphics {
             loaded_textures: AssetCache::default(),
             packed_tilesets: Default::default(),
             aseprite: Default::default(),
+            imports: Default::default(),
+            clip_files,
+            sprite_events: Vec::new(),
             resized: Default::default(),
             loaded_fonts: AssetCache::default(),
             texture_names,

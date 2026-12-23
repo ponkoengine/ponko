@@ -571,6 +571,7 @@ fn asset_references(ctx: &Ctx, json: &Value, out: &mut Vec<String>) {
         ("Sprite", "texture"),
         ("ParticleEmitter2D", "texture"),
         ("Animation", "texture"),
+        ("SpriteAnimator", "file"),
         ("Skeleton2D", "skeleton"),
         ("Model", "mesh"),
         ("ShadowMesh", "mesh"),

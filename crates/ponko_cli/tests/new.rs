@@ -86,6 +86,7 @@ fn every_template_generates_a_project_that_builds_against_this_engine() {
             .current_dir(&dir)
             .args(["check", "--all-targets", "--quiet"])
             .env("CARGO_TARGET_DIR", &target)
+            .env("CARGO_BUILD_BUILD_DIR", &target)
             .status()
             .unwrap();
         assert!(checked.success(), "cargo check in the generated {name}");

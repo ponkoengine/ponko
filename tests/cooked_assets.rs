@@ -186,9 +186,9 @@ fn a_cooked_aseprite_file_loads_as_its_export() {
         assert_eq!(hero.frame_count(), 3);
         let durations: Vec<_> = (0..3).map(|f| hero.frame_duration(f)).collect();
         assert_eq!(durations, [Some(100), Some(150), Some(200)]);
-        assert!(hero.animation("Walk", None).is_ok());
-        assert!(hero.animation("Wave", None).is_ok());
-        assert!(hero.animation("Run", None).is_err());
+        assert!(SpriteClips::aseprite(&hero, None).names().contains(&"Walk".to_string()));
+        assert!(SpriteClips::aseprite(&hero, None).names().contains(&"Wave".to_string()));
+        assert!(!SpriteClips::aseprite(&hero, None).names().contains(&"Run".to_string()));
         let hitbox = hero.slice("Hitbox", 0).expect("the slice");
         assert_eq!(hitbox.bounds, Rect::new(1.0, 0.0, 5.0, 5.0));
         assert_eq!(hitbox.pivot, Some(ponko::math::IVec2::new(2, 4)));
