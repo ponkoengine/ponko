@@ -16,6 +16,16 @@ const MAGIC: &[u8; 8] = b"\x89PNKSAV\n";
 /// The layout after [`MAGIC`]: 1 is an LZ4 frame of MessagePack.
 const LAYOUT: u8 = 1;
 
+/// The most a binary save of `packed` bytes may unpack to. LZ4 can make
+/// 250 bytes out of one, and each byte of MessagePack can be a value of 32
+/// bytes in memory, so a small file could take all of it. Worlds pack 2 to
+/// 10 times; [`SaveFormat::encode`] never writes one past this.
+const fn most_unpacked(packed: usize) -> usize {
+    let floor = 64 << 20;
+    let most = packed.saturating_mul(32);
+    if most > floor { most } else { floor }
+}
+
 /// How a world save ([`WorldReflect::save`](super::WorldReflect::save)) is
 /// kept as bytes. Both hold the same save: the same entities, components,
 /// resources, versions and [`SaveMigrations`](super::SaveMigrations), so a
@@ -75,6 +85,9 @@ impl SaveFormat {
     }
 
     /// `save` in this format. Never fails: any JSON value can be written.
+    /// (A save of over 64 MiB that packs more than 32 times smaller, millions
+    /// of equal values, is written as JSON text in either format:
+    /// [`decode`](Self::decode) refuses binary ones like that.)
     #[must_use]
     pub fn encode(self, save: &JsonValue) -> Vec<u8> {
         match self {
@@ -92,7 +105,11 @@ impl SaveFormat {
                     .block_size(lz4_flex::frame::BlockSize::Max4MB);
                 let mut lz4 = lz4_flex::frame::FrameEncoder::with_frame_info(info, out);
                 lz4.write_all(&packed).expect("compressing to memory can't fail");
-                lz4.finish().expect("compressing to memory can't fail")
+                let out = lz4.finish().expect("compressing to memory can't fail");
+                if packed.len() > most_unpacked(out.len()) {
+                    return Self::Json.encode(save);
+                }
+                out
             }
         }
     }
@@ -105,7 +122,9 @@ impl SaveFormat {
     ///
     /// [`ErrorKind::Json`] for JSON text that doesn't parse;
     /// [`ErrorKind::Decode`] for a binary save that is cut short, damaged
-    /// (its checksum doesn't match) or of a layout this engine doesn't know.
+    /// (its checksum doesn't match) or of a layout this engine doesn't know;
+    /// [`ErrorKind::Limit`] for a binary one that unpacks to more than 64 MiB
+    /// and 32 times its size, which no save written by the engine does.
     pub fn decode(bytes: &[u8]) -> Result<JsonValue, Error> {
         let Some(rest) = bytes.strip_prefix(MAGIC) else {
             return serde_json::from_slice(bytes).map_err(Error::from);
@@ -114,9 +133,20 @@ impl SaveFormat {
         match rest.split_first() {
             Some((&LAYOUT, frame)) => {
                 let mut packed = Vec::new();
+                let most = most_unpacked(bytes.len());
                 lz4_flex::frame::FrameDecoder::new(frame)
+                    .take(most as u64 + 1)
                     .read_to_end(&mut packed)
                     .map_err(|e| bad(format!("damaged or cut short ({e})")))?;
+                if packed.len() > most {
+                    let (size, most) = (bytes.len(), most >> 20);
+                    return Err(Error::new(
+                        ErrorKind::Limit,
+                        format!(
+                            "binary save: {size} bytes that unpack to more than {most} MiB; not a save the engine wrote"
+                        ),
+                    ));
+                }
                 rmp_serde::from_slice(&packed).map_err(|e| bad(format!("not a save ({e})")))
             }
             Some((layout, _)) => Err(bad(format!(
@@ -239,6 +269,24 @@ mod tests {
         assert!(err.to_string().contains("newer"), "{err}");
         // Not JSON either.
         assert_eq!(kind(b"\x89PNG"), ErrorKind::Json);
+    }
+
+    #[test]
+    fn a_save_that_unpacks_to_far_more_than_its_size_is_refused() {
+        let save = json!({ "format": "ponko-world", "note": "a".repeat(80 << 20) });
+        let mut packed = Vec::new();
+        Narrow(&save)
+            .serialize(&mut rmp_serde::Serializer::new(&mut packed))
+            .unwrap();
+        let mut lz4 = lz4_flex::frame::FrameEncoder::new([&MAGIC[..], &[LAYOUT]].concat());
+        lz4.write_all(&packed).unwrap();
+        let bytes = lz4.finish().unwrap();
+        assert!(bytes.len() < 1 << 20, "{} bytes", bytes.len());
+        let error = SaveFormat::decode(&bytes).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Limit, "{error}");
+        // The engine writes such a save so that it loads.
+        let written = SaveFormat::Binary.encode(&save);
+        assert!(SaveFormat::decode(&written).unwrap() == save);
     }
 
     #[test]
