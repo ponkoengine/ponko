@@ -52,6 +52,8 @@ mod prefabs;
 mod preview;
 mod problems;
 mod project;
+#[cfg(test)]
+mod random;
 mod rearrange;
 mod recovery;
 mod references;
