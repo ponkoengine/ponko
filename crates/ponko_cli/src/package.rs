@@ -14,6 +14,7 @@ mod layout;
 mod notices;
 mod pe;
 mod smoke;
+mod tools;
 
 use layout::{Built, FileCopy, Format, Game, Metadata, Os, PackMeta, Platform, Source};
 use serde_json::Value;
@@ -1040,8 +1041,8 @@ fn locked_wasm_bindgen(workspace_root: &Path) -> Option<String> {
     None
 }
 
-/// Runs wasm-bindgen on the build into `dir` (as `web/build.sh` does).
-fn bindgen(wasm: &Path, dir: &Path, workspace_root: &Path) -> Result<(), String> {
+/// Fails when wasm-bindgen is missing, or not the version the game uses.
+fn check_wasm_bindgen(workspace_root: &Path) -> Result<(), String> {
     let locked = locked_wasm_bindgen(workspace_root);
     let install = format!(
         "cargo install wasm-bindgen-cli --version {}",
@@ -1060,6 +1061,11 @@ fn bindgen(wasm: &Path, dir: &Path, workspace_root: &Path) -> Result<(), String>
             "wasm-bindgen {have} is installed, but the game uses {locked}: {install}"
         ));
     }
+    Ok(())
+}
+
+/// Runs wasm-bindgen on the build into `dir` (as `web/build.sh` does).
+fn bindgen(wasm: &Path, dir: &Path) -> Result<(), String> {
     let _ = std::fs::remove_dir_all(dir);
     let status = Command::new("wasm-bindgen")
         .args([
@@ -1271,6 +1277,12 @@ pub fn package_command(options: &Options, cwd: &Path) -> Result<String, String> 
             .unwrap_or_else(|| project.target_dir.join("package")),
     );
 
+    // An app made on a Mac is sealed there, unless the hook signs it.
+    let sealed =
+        app && options.sign.is_none() && host.os == Os::Mac && matches!(platform.os, Os::Mac | Os::IosSimulator);
+    tools::check(options, &project, &platform, &host, explicit, sealed)?;
+    let dxc = dxc::for_package(&platform, game.windows_dxc, &project.target_dir)?;
+
     let BuildOutput {
         program: built,
         engine,
@@ -1313,13 +1325,12 @@ pub fn package_command(options: &Options, cwd: &Path) -> Result<String, String> 
         ));
     }
 
-    let dxc = dxc::for_package(&platform, game.windows_dxc, &project.target_dir)?;
     let folder = layout::folder_name(&game, &platform);
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
     let _ = std::fs::remove_dir_all(out.join(&folder));
     let web_dir = out.join(format!(".{folder}-wasm-bindgen"));
     let plan = if platform.os == Os::Web {
-        bindgen(&built, &web_dir, &project.workspace_root)?;
+        bindgen(&built, &web_dir)?;
         layout::plan(
             &game,
             &platform,
