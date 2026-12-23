@@ -2081,9 +2081,11 @@ impl Ui {
     }
     pub(super) fn focusable(&self, id: UiId) -> bool {
         self.interactive(id)
-            && self
-                .node(id)
-                .is_some_and(|n| self.takes_focus(n) && n.rect.size().cmpgt(Vec2::ZERO).all())
+            && self.node(id).is_some_and(|n| {
+                // A scroll area whose content fits has nothing to scroll.
+                let idle = n.widget == UiWidget::Scroll && n.max_scroll == Vec2::ZERO && !self.drags_or_drops(n);
+                !idle && n.rect.size().cmpgt(Vec2::ZERO).all() && self.takes_focus(n)
+            })
     }
     /// Hit test the top screen, respecting ancestor clips and disabled nodes.
     /// ```
@@ -2472,7 +2474,9 @@ impl Ui {
             self.widgets.focus_by_keys = false;
             if let Some(id) = self.hovered {
                 self.raise_windows_at(id);
-                self.focus = self.focusable(id).then_some(id);
+                // A press scrolls a scroll area; it doesn't focus it.
+                let takes = self.widget(id) != Some(UiWidget::Scroll) && self.focusable(id);
+                self.focus = takes.then_some(id);
                 let n = self.node(id).unwrap();
                 if n.widget == UiWidget::TextInput {
                     let caret = self.caret_at(id, input.pointer);
@@ -2603,6 +2607,9 @@ impl Ui {
         } else if direction != Vec2::ZERO && !self.desk_idle() {
             self.navigate(direction);
             self.widgets.focus_by_keys = true;
+        }
+        if !ime_keys {
+            self.scroll_keys(input, steps);
         }
         if input.confirm
             && !ime_keys
