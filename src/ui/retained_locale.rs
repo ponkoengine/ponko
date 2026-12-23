@@ -125,6 +125,7 @@ impl Ui {
         let font = strings.font();
         let mut text = String::new();
         for n in self.nodes.iter_mut().flatten() {
+            n.localize_placeholder(strings);
             let Some(key) = n.key.take() else { continue };
             // Rich text's text arguments are escaped: they show as they are.
             let rich = n.rich.is_some();

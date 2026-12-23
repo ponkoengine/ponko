@@ -59,6 +59,12 @@ walks through what it holds.
 Without `--path` or `--git` the project depends on the released engine from
 crates.io.
 
+Inside a [Cargo workspace](https://doc.rust-lang.org/cargo/reference/workspaces.html)
+the project becomes a workspace of its own, so its build profiles count. If
+the workspace already lists it (`members = ["games/*"]`), it stays a member,
+and `ponko new` says to copy the project's `[profile]` tables into the
+workspace's `Cargo.toml`: Cargo reads profiles only from there.
+
 ## `ponko editor`
 
 ```sh

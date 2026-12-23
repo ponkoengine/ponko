@@ -38,7 +38,11 @@ use taffy::prelude::*;
 /// assert_eq!(ui.rect(b).unwrap().size(), vec2(180.0, 20.0));
 /// ```
 #[derive(Debug, Clone, PartialEq)]
-pub struct UiLayout(Style);
+pub struct UiLayout {
+    pub(super) style: Style,
+    /// What depends on the parent.
+    pub(super) fit: super::layout::Fit,
+}
 
 impl Default for UiLayout {
     fn default() -> Self {
@@ -62,6 +66,12 @@ fn column_style() -> Style {
 }
 
 impl UiLayout {
+    fn of(style: Style) -> Self {
+        Self {
+            style,
+            fit: Default::default(),
+        }
+    }
     /// Sized by its content (text, children). Anchored children use this node's box.
     /// ```
     /// use ponko::prelude::*;
@@ -69,7 +79,7 @@ impl UiLayout {
     /// assert_eq!(style.position, ponko::ui::unstable_taffy::Position::Relative);
     /// ```
     pub fn auto() -> Self {
-        Self(flow_style())
+        Self::of(flow_style())
     }
     /// Any Taffy style, for flex and grid settings the presets don't cover.
     ///
@@ -83,7 +93,7 @@ impl UiLayout {
     /// assert_eq!(layout.unstable_style().flex_grow, 2.0);
     /// ```
     pub fn unstable_custom(style: Style) -> Self {
-        Self(style)
+        Self::of(style)
     }
     /// A horizontal strip: the parent's full width, `height` tall, never
     /// squeezed. Its children go left to right.
@@ -93,7 +103,7 @@ impl UiLayout {
     /// assert_eq!(style.flex_direction, ponko::ui::unstable_taffy::FlexDirection::Row);
     /// ```
     pub fn row(height: f32) -> Self {
-        Self(Style {
+        Self::of(Style {
             flex_direction: FlexDirection::Row,
             size: Size {
                 width: percent(1.0),
@@ -115,7 +125,7 @@ impl UiLayout {
     /// assert_eq!(ui.rect(side).unwrap().size(), vec2(120.0, 300.0));
     /// ```
     pub fn column(width: f32) -> Self {
-        Self(Style {
+        Self::of(Style {
             size: Size {
                 width: length(width),
                 height: percent(1.0),
@@ -137,7 +147,7 @@ impl UiLayout {
     /// assert_eq!(ui.rect(list).unwrap().size(), vec2(400.0, 260.0));
     /// ```
     pub fn fill() -> Self {
-        Self(Style {
+        Self::of(Style {
             size: Size {
                 width: percent(1.0),
                 height: percent(1.0),
@@ -154,7 +164,7 @@ impl UiLayout {
     /// assert_eq!(style.flex_shrink, 0.0);
     /// ```
     pub fn fixed(width: f32, height: f32) -> Self {
-        Self(Style {
+        Self::of(Style {
             size: Size {
                 width: length(width),
                 height: length(height),
@@ -177,7 +187,7 @@ impl UiLayout {
     /// assert_eq!(ui.rect(hud).unwrap().size(), vec2(200.0, 60.0));
     /// ```
     pub fn anchored(x: f32, y: f32, width: f32, height: f32) -> Self {
-        Self(Style {
+        Self::of(Style {
             position: Position::Absolute,
             inset: taffy::Rect {
                 left: percent(x),
@@ -203,7 +213,7 @@ impl UiLayout {
     /// assert_eq!(ui.rect(dialog).unwrap().min, vec2(300.0, 250.0));
     /// ```
     pub fn centered(width: f32, height: f32) -> Self {
-        Self(Style {
+        Self::of(Style {
             position: Position::Absolute,
             inset: taffy::Rect {
                 left: percent(0.5),
@@ -238,7 +248,7 @@ impl UiLayout {
     /// assert_eq!(ui.rect(cells[3]).unwrap().min, vec2(0.0, 50.0));
     /// ```
     pub fn grid(columns: usize, row_height: f32) -> Self {
-        Self(Style {
+        Self::of(Style {
             display: Display::Grid,
             size: Size {
                 width: percent(1.0),
@@ -258,7 +268,7 @@ impl UiLayout {
     /// assert_eq!(style.gap, ponko::ui::unstable_taffy::Size::length(8.0));
     /// ```
     pub fn gap(mut self, gap: f32) -> Self {
-        self.0.gap = Size::length(gap);
+        self.style.gap = Size::length(gap);
         self
     }
     /// Space inside the edges, on all four sides.
@@ -268,7 +278,7 @@ impl UiLayout {
     /// assert_eq!(style.padding, ponko::ui::unstable_taffy::Rect::length(12.0));
     /// ```
     pub fn padding(mut self, padding: f32) -> Self {
-        self.0.padding = taffy::Rect::length(padding);
+        self.style.padding = taffy::Rect::length(padding);
         self
     }
     /// Take a `factor` share of the space the siblings leave free, along the
@@ -284,7 +294,7 @@ impl UiLayout {
     /// assert_eq!(ui.rect(top).unwrap().size().y, 60.0);
     /// ```
     pub fn grow(mut self, factor: f32) -> Self {
-        self.0.flex_grow = factor;
+        self.style.flex_grow = factor;
         self
     }
     /// Children go left to right.
@@ -294,7 +304,7 @@ impl UiLayout {
     /// assert_eq!(style.flex_direction, ponko::ui::unstable_taffy::FlexDirection::Row);
     /// ```
     pub fn horizontal(mut self) -> Self {
-        self.0.flex_direction = FlexDirection::Row;
+        self.style.flex_direction = FlexDirection::Row;
         self
     }
     /// Children go top to bottom.
@@ -304,7 +314,7 @@ impl UiLayout {
     /// assert_eq!(style.flex_direction, ponko::ui::unstable_taffy::FlexDirection::Column);
     /// ```
     pub fn vertical(mut self) -> Self {
-        self.0.flex_direction = FlexDirection::Column;
+        self.style.flex_direction = FlexDirection::Column;
         self
     }
     /// Width in logical units.
@@ -314,7 +324,8 @@ impl UiLayout {
     /// assert_eq!(style.size.width, ponko::ui::unstable_taffy::Dimension::length(200.0));
     /// ```
     pub fn width(mut self, width: f32) -> Self {
-        self.0.size.width = length(width);
+        self.fit.fill[0] = false;
+        self.style.size.width = length(width);
         self
     }
     /// Height in logical units.
@@ -324,7 +335,8 @@ impl UiLayout {
     /// assert_eq!(style.size.height, ponko::ui::unstable_taffy::Dimension::length(200.0));
     /// ```
     pub fn height(mut self, height: f32) -> Self {
-        self.0.size.height = length(height);
+        self.fit.fill[1] = false;
+        self.style.size.height = length(height);
         self
     }
     /// Width as a fraction of the parent's.
@@ -334,7 +346,8 @@ impl UiLayout {
     /// assert_eq!(style.size.width, ponko::ui::unstable_taffy::Dimension::percent(0.95));
     /// ```
     pub fn width_fraction(mut self, fraction: f32) -> Self {
-        self.0.size.width = percent(fraction);
+        self.fit.fill[0] = false;
+        self.style.size.width = percent(fraction);
         self
     }
     /// Height as a fraction of the parent's.
@@ -344,7 +357,8 @@ impl UiLayout {
     /// assert_eq!(style.size.height, ponko::ui::unstable_taffy::Dimension::percent(0.5));
     /// ```
     pub fn height_fraction(mut self, fraction: f32) -> Self {
-        self.0.size.height = percent(fraction);
+        self.fit.fill[1] = false;
+        self.style.size.height = percent(fraction);
         self
     }
     /// Puts its top edge `y` pixels below its parent's top, instead of where
@@ -360,11 +374,11 @@ impl UiLayout {
     /// assert_eq!(ui.rect(dialog).unwrap().min, vec2(300.0, 40.0));
     /// ```
     pub fn top(mut self, y: f32) -> Self {
-        if self.0.position == Position::Absolute {
-            self.0.inset.top = length(y);
-            self.0.margin.top = zero();
+        if self.style.position == Position::Absolute {
+            self.style.inset.top = length(y);
+            self.style.margin.top = zero();
         } else {
-            self.0.margin.top = length(y);
+            self.style.margin.top = length(y);
         }
         self
     }
@@ -381,11 +395,11 @@ impl UiLayout {
     /// assert_eq!(ui.rect(map).unwrap().size(), vec2(200.0, 150.0));
     /// ```
     pub fn left(mut self, x: f32) -> Self {
-        if self.0.position == Position::Absolute {
-            self.0.inset.left = length(x);
-            self.0.margin.left = zero();
+        if self.style.position == Position::Absolute {
+            self.style.inset.left = length(x);
+            self.style.margin.left = zero();
         } else {
-            self.0.margin.left = length(x);
+            self.style.margin.left = length(x);
         }
         self
     }
@@ -400,7 +414,7 @@ impl UiLayout {
     /// assert_eq!(layout.unstable_style().flex_wrap, ponko::ui::unstable_taffy::FlexWrap::Wrap);
     /// ```
     pub fn unstable_style(&self) -> &Style {
-        &self.0
+        &self.style
     }
     /// Mutable access to the Taffy style, to adjust a field the presets don't
     /// cover. **Unstable**, like [`UiLayout::unstable_style`].
@@ -410,7 +424,7 @@ impl UiLayout {
     /// layout.unstable_style_mut().flex_grow = 1.0;
     /// ```
     pub fn unstable_style_mut(&mut self) -> &mut Style {
-        &mut self.0
+        &mut self.style
     }
     /// Hidden: the node and its whole subtree take no space, aren't drawn,
     /// don't take the pointer or focus, and are left out of the
@@ -433,13 +447,13 @@ impl UiLayout {
     /// assert_eq!(ui.rect(b).unwrap().min, vec2(0.0, 20.0));
     /// ```
     pub fn hidden(mut self) -> Self {
-        self.0.display = Display::None;
+        self.style.display = Display::None;
         self
     }
     /// Whether the layout is [`hidden`](Self::hidden).
     #[must_use]
     pub fn is_hidden(&self) -> bool {
-        self.0.display == Display::None
+        self.style.display == Display::None
     }
     /// The finished Taffy style. **Unstable**, like
     /// [`UiLayout::unstable_custom`]: it hands out a Taffy type.
@@ -449,7 +463,7 @@ impl UiLayout {
     /// assert_eq!(style.flex_shrink, 1.0);
     /// ```
     pub fn into_unstable_style(self) -> Style {
-        self.0
+        self.style
     }
 }
 
@@ -855,6 +869,35 @@ impl UiTheme {
     }
 }
 
+/// Gives `paint` the look `to` where it still has the look `from`: what was
+/// set on the node stays.
+fn follow_look(paint: &mut UiPaint, from: &UiPaint, to: &UiPaint) {
+    macro_rules! follow {
+        ($($field:ident),*) => {$(
+            if paint.$field == from.$field {
+                paint.$field = to.$field;
+            }
+        )*};
+    }
+    follow!(
+        background,
+        hover,
+        pressed,
+        disabled,
+        accent,
+        border,
+        border_width,
+        color,
+        font,
+        font_size,
+        wrap,
+        align,
+        texture,
+        slice,
+        radius
+    );
+}
+
 /// Which of the theme's looks a node has.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum BaseLook {
@@ -1040,8 +1083,9 @@ impl UiBuilder<'_> {
     pub fn primary(self) -> Self {
         let theme = self.ui.theme;
         if let Some(n) = self.ui.node_mut(self.id) {
+            let from = theme.look(n.widget, n.base);
             n.base = BaseLook::Primary;
-            n.paint = theme.primary_paint();
+            follow_look(&mut n.paint, &from, &theme.primary_paint());
         }
         self
     }
@@ -1176,6 +1220,53 @@ impl UiBuilder<'_> {
     /// ```
     pub fn focused(self) -> Self {
         self.ui.set_initial_focus(self.id, true);
+        self
+    }
+    /// How round its corners are, instead of the theme's: a number for all
+    /// four, or a [`UiCorners`](crate::ui::UiCorners).
+    /// ```
+    /// use ponko::ui::{UiCorners, UiLayout};
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let root = ui.root().id();
+    /// let pill = ui.button(root, "Buy").radius(18.0).id();
+    /// let header = ui.panel(root).radius(UiCorners::top(8.0)).id();
+    /// assert_eq!(ui.paint(pill).unwrap().radius, Some(UiCorners::all(18.0)));
+    /// # let _ = header;
+    /// ```
+    pub fn radius(self, radius: impl Into<crate::ui::UiCorners>) -> Self {
+        let radius = radius.into();
+        self.paint_with(|p| p.radius = Some(radius))
+    }
+    /// Draws it turned about its middle, in radians, clockwise; see
+    /// [`Ui::set_rotation`].
+    /// ```
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let map = ui.root().id();
+    /// ui.label(map, "Old road").rotated(-0.3);
+    /// ```
+    pub fn rotated(self, angle: f32) -> Self {
+        self.ui.set_rotation(self.id, angle);
+        self
+    }
+    /// The words an empty text field shows; see [`Ui::set_placeholder`].
+    /// ```
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let root = ui.root().id();
+    /// ui.text_input(root).placeholder("Your name").max_length(16);
+    /// ```
+    pub fn placeholder(self, text: impl AsRef<str>) -> Self {
+        self.ui.set_placeholder(self.id, text);
+        self
+    }
+    /// The most characters the player can put into a text field; see
+    /// [`Ui::set_max_length`].
+    /// ```
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let root = ui.root().id();
+    /// ui.text_input(root).max_length(16);
+    /// ```
+    pub fn max_length(self, characters: usize) -> Self {
+        self.ui.set_max_length(self.id, Some(characters));
         self
     }
     /// Gives it an action: the word a system asks for with [`Ui::action`],
@@ -1467,30 +1558,7 @@ impl Ui {
         }
         for n in self.nodes.iter_mut().flatten() {
             let (from, to) = (old.look(n.widget, n.base), theme.look(n.widget, n.base));
-            let p = &mut n.paint;
-            macro_rules! follow {
-                ($($field:ident),*) => {$(
-                    if p.$field == from.$field {
-                        p.$field = to.$field;
-                    }
-                )*};
-            }
-            follow!(
-                background,
-                hover,
-                pressed,
-                disabled,
-                accent,
-                border,
-                border_width,
-                color,
-                font,
-                font_size,
-                wrap,
-                align,
-                texture,
-                slice
-            );
+            follow_look(&mut n.paint, &from, &to);
         }
     }
     /// Names a node, so code that didn't build it finds it with

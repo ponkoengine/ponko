@@ -116,19 +116,18 @@ impl Ui {
         }
     }
 
-    /// The corner radius a node is drawn with, in window pixels.
-    pub(super) fn corner_radius(&self, id: UiId) -> f32 {
-        let round = self.node(id).is_some_and(|n| {
-            !matches!(
-                n.widget,
-                UiWidget::Label | UiWidget::Image | UiWidget::Splitter | UiWidget::Tabs | UiWidget::Split
-            )
-        });
-        if round {
-            self.theme.radius.max(0.0) * self.scale
-        } else {
-            0.0
-        }
+    /// The corners a node is drawn with, in window pixels: its own, else the
+    /// theme's.
+    pub(super) fn corners(&self, id: UiId) -> crate::ui::UiCorners {
+        let Some(n) = self.node(id) else {
+            return crate::ui::UiCorners::default();
+        };
+        let square = matches!(
+            n.widget,
+            UiWidget::Label | UiWidget::Image | UiWidget::Splitter | UiWidget::Tabs | UiWidget::Split
+        );
+        let theme = if square { 0.0 } else { self.theme.radius };
+        n.paint.radius.unwrap_or(theme.into()).map(|r| r.max(0.0) * self.scale)
     }
 }
 
@@ -330,7 +329,7 @@ impl Ctx {
                     content.size().x * n.value,
                     content.size().y,
                 );
-                let radius = ui.corner_radius(id).min(fill.size().x * 0.5);
+                let radius = ui.corners(id).map(|r| r.min(fill.size().x * 0.5));
                 gfx.ui_fill_rounded(fill, accent, z + 0.4, radius);
             }
             UiWidget::Spinner => {
@@ -439,7 +438,7 @@ impl Ctx {
                 fill = theme.control;
             }
             fill.a *= 0.8;
-            self.gfx.ui_fill_rounded(ghost, fill, z + 0.1, ui.corner_radius(item));
+            self.gfx.ui_fill_rounded(ghost, fill, z + 0.1, ui.corners(item));
             if let Some(texture) = n.paint.texture {
                 self.gfx.ui_list.push(
                     texture.id,

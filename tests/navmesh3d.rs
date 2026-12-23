@@ -1151,3 +1151,55 @@ fn an_agent_keeps_its_speed_when_its_target_an_obstacle_or_the_mesh_changes() {
         }
     }
 }
+
+/// A stair of one step and a ramp, each on its own: whether a path leads up.
+#[cfg(feature = "physics3d")]
+#[test]
+fn a_mesh_for_a_character_leads_it_only_where_it_can_climb() {
+    use ponko::d3::Character;
+    let up = |settings: NavBakeSettings, height: f32, slope: f32| {
+        // Low ground on the left, high on the right, a ramp between.
+        let low = Transform3D::at(vec3(-5.0, 0.0, 0.0)).scaled(1.0);
+        let run = height / slope.tan();
+        let high = Transform3D::at(vec3(5.0 + run, height, 0.0));
+        let ground = |t: Transform3D| NavSource::from_mesh(&MeshData::plane(10.0), t);
+        let [a, b] = [vec3(0.0, 0.0, 5.0), vec3(0.0, 0.0, -5.0)];
+        let [c, d] = [vec3(run, height, 5.0), vec3(run, height, -5.0)];
+        let ramp = NavSource {
+            triangles: vec![[a, c, d], [a, d, b]],
+        };
+        let nav = NavMesh3D::bake(&[ground(low), ground(high), ramp], settings).unwrap();
+        nav.find_path(vec3(-5.0, 0.0, 0.0), vec3(5.0 + run, height, 0.0))
+            .is_ok()
+    };
+    const STEP: f32 = 89.9;
+    let hero = Character::new(1.8, 0.3); // steps of 0.35 m, slopes of 45 degrees
+    let short = Character {
+        step_height: 0.2,
+        max_slope: 30f32.to_radians(),
+        ..hero
+    };
+    for (who, steps, slopes) in [(hero, [0.3, 0.37], [44.0, 47.0]), (short, [0.15, 0.22], [29.0, 32.0])] {
+        let settings = NavBakeSettings::for_character(&who);
+        assert_eq!(
+            steps.map(|h| up(settings, h, STEP.to_radians())),
+            [true, false],
+            "{steps:?}"
+        );
+        assert_eq!(
+            slopes.map(|a: f32| up(settings, 3.0, a.to_radians())),
+            [true, false],
+            "{slopes:?}"
+        );
+    }
+    // The defaults are for the same character.
+    assert!(up(NavBakeSettings::default(), 3.0, 44f32.to_radians()));
+    assert!(!up(NavBakeSettings::default(), 0.41, STEP.to_radians()));
+}
+
+#[test]
+fn a_slope_in_degrees_is_refused_with_what_to_write() {
+    let settings = NavBakeSettings::default().with_max_slope(45.0);
+    let message = NavMesh3D::bake(&[floor()], settings).err().unwrap().to_string();
+    assert!(message.contains("45f32.to_radians()"), "{message}");
+}

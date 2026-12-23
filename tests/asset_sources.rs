@@ -635,7 +635,7 @@ fn a_scene_loads_the_assets_custom_component_fields_name() {
 #[test]
 fn a_custom_asset_field_that_fails_to_load_fails_the_scene_with_its_name() {
     let scene = shop_scene(ShopItem {
-        icon: "icons/missing.png".into(),
+        icon: "icons/missing.icon".into(),
         variants: Vec::new(),
     });
     game().run_headless_with(0, |ctx| {
@@ -647,7 +647,7 @@ fn a_custom_asset_field_that_fails_to_load_fails_the_scene_with_its_name() {
         let err = ctx.load_scene("shop.json").unwrap_err();
         assert!(
             err.message()
-                .starts_with("shop.json: ShopItem.icon \"icons/missing.png\": "),
+                .starts_with("shop.json: ShopItem.icon \"icons/missing.icon\": "),
             "{err}"
         );
         assert!(err.message().contains("not found in assets/"), "{err}");

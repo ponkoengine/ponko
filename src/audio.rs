@@ -2102,7 +2102,7 @@ impl Audio {
         self.loaded
             .insert(origin.clone(), crate::asset_cache::AssetKind::Sound, sound);
         #[cfg(feature = "3d")]
-        self.names.add(id, path, sound);
+        self.names.set(id, path, sound);
         if let crate::assets::Origin::File(file) = origin {
             self.watcher.watch(path, file, crate::hot_reload::Asset::Sound(id));
         }
@@ -2152,7 +2152,7 @@ impl Audio {
         self.loaded
             .insert(origin.clone(), crate::asset_cache::AssetKind::Sound, sound);
         #[cfg(feature = "3d")]
-        self.names.add(id, path, sound);
+        self.names.set(id, path, sound);
         if let crate::assets::Origin::File(file) = origin {
             self.watcher.watch(path, file, crate::hot_reload::Asset::Sound(id));
         }

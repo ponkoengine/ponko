@@ -41,34 +41,80 @@ fn island(ui: &mut Ui, at: Rect, right: bool, add: impl FnOnce(&mut Ui)) -> Rect
     shown.response.rect
 }
 
+/// What an island adds around its buttons, and a line between them.
+const FRAME: f32 = 8.0;
+const LINE: f32 = 1.0 + 2.0 * (space::S + space::XS);
+
+/// Draws a group of buttons and notes how wide it is.
+fn measured(ui: &mut Ui, wide: &mut f32, add: impl FnOnce(&mut Ui)) {
+    *wide = ui.scope(add).response.rect.width();
+}
+
 pub fn ui(ui: &mut Ui, editor: &mut Editor, name: &str, response: &Response, rect: Rect) {
     let inner = rect.shrink(10.0);
-    let top = Rect::from_min_size(inner.min, egui::vec2(inner.width(), 34.0));
+    // What doesn't fit beside the tools goes under them, by how wide it was
+    // when it was drawn last.
+    let id = ui.scope_id().with("islands");
+    let before: [f32; 3] = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+    let mut wide = before;
+    let has_bar = level_view::with_tool(editor.tool, |tool| tool.has_bar()).unwrap_or(false);
+    let [tools, bar, view] = before;
+    let both = tools + view + 2.0 * FRAME + space::M;
+    let beside = both <= inner.width();
+    let whole = !has_bar || both + LINE + bar <= inner.width();
+    let row = |top: f32| Rect::from_min_size(egui::pos2(inner.left(), top), egui::vec2(inner.width(), 34.0));
     let mut now = editor.tool;
-    let left = island(ui, top, false, |ui| {
-        for def in tools::all() {
-            let hint = format!("{}   {}", def.name, def.key.name());
-            if widgets::icon_button(ui, def.icon, now == def.id, &hint).clicked() {
-                now = def.id;
+    let mut left = island(ui, row(inner.top()), false, |ui| {
+        measured(ui, &mut wide[0], |ui| {
+            for def in tools::all() {
+                let hint = format!("{}   {}", def.name, def.key.name());
+                if widgets::icon_button(ui, def.icon, now == def.id, &hint).clicked() {
+                    now = def.id;
+                }
             }
+        });
+        if has_bar && whole {
+            line(ui);
+            measured(ui, &mut wide[1], |ui| {
+                level_view::with_tool(editor.tool, |tool| tool.bar(ui, editor));
+            });
         }
-        level_view::with_tool(editor.tool, |tool| tool.bar(ui, editor));
     });
+    if !whole {
+        left = island(ui, row(left.bottom() + space::S), false, |ui| {
+            let bar = |ui: &mut Ui| {
+                level_view::with_tool(editor.tool, |tool| tool.bar(ui, editor));
+            };
+            if before[1] + FRAME > inner.width() {
+                ui.set_max_width(inner.width() - FRAME);
+                ui.horizontal_wrapped(bar);
+            } else {
+                measured(ui, &mut wide[1], bar);
+            }
+        });
+    }
     editor.tool = now;
     let mut kind = editor.level_named(name).map_or(Kind::Flat, |level| level.camera.kind);
-    let right = island(ui, top, true, |ui| {
-        widgets::command_button(ui, editor, "view.frame_all", false);
-        show_menu(ui, editor, kind);
-        if kind == Kind::Solid {
-            look_menu(ui, editor);
-        }
-        line(ui);
-        for (of, name) in [(Kind::Solid, "3D"), (Kind::Flat, "2D")] {
-            if word_button(ui, name, kind == of).clicked() {
-                kind = of;
+    let top = if beside { inner.top() } else { left.bottom() + space::S };
+    let right = island(ui, row(top), true, |ui| {
+        measured(ui, &mut wide[2], |ui| {
+            widgets::command_button(ui, editor, "view.frame_all", false);
+            show_menu(ui, editor, kind);
+            if kind == Kind::Solid {
+                look_menu(ui, editor);
             }
-        }
+            line(ui);
+            for (of, name) in [(Kind::Solid, "3D"), (Kind::Flat, "2D")] {
+                if word_button(ui, name, kind == of).clicked() {
+                    kind = of;
+                }
+            }
+        });
     });
+    if wide != before {
+        ui.data_mut(|d| d.insert_temp(id, wide));
+        ui.ctx().request_discard("the buttons over the view got another width");
+    }
     let Some(mut level) = editor.take_level(name) else {
         return;
     };
@@ -77,10 +123,16 @@ pub fn ui(ui: &mut Ui, editor: &mut Editor, name: &str, response: &Response, rec
         level.framing = Some(crate::level::Framing::Reveal);
     }
     if kind == Kind::Solid {
-        let at = egui::pos2(right.right() - 38.0, right.bottom() + 50.0);
+        // Lower if the row under the buttons comes this far.
+        let under = left.right() > right.right() - 38.0 * 2.0 - space::M;
+        let top = if under {
+            left.bottom().max(right.bottom())
+        } else {
+            right.bottom()
+        };
+        let at = egui::pos2(right.right() - 38.0, top + 50.0);
         compass(ui, at, &mut level.camera);
     }
-    // Under the buttons if the view is too narrow for all in one row.
     let free = Rect::from_min_max(egui::pos2(inner.left(), left.bottom().max(right.bottom())), inner.max);
     questions(ui, editor, &mut level, free);
     status(ui, editor, &level, response, rect);
@@ -162,7 +214,6 @@ fn show_menu(ui: &mut Ui, editor: &mut Editor, kind: Kind) {
 pub fn transform_bar(ui: &mut Ui, editor: &mut Editor) {
     let options = editor.workspace.options;
     let kind = editor.level().map_or(Kind::Flat, |level| level.camera.kind);
-    line(ui);
     let axes = if options.own_axes { "Own" } else { "World" };
     choice(
         ui,
