@@ -133,8 +133,8 @@ that pose, so a followed body stays still on the screen.
 - **Move the camera in a frame system** (`.system(f)`) or with a rig, not in a
   `sim_system`: one that moves only at ticks shows the body swaying.
 - **A teleport isn't blended.** A body whose position you set is drawn there
-  at once. Move a kinematic platform by its `Velocity`, not its transform, to
-  have it drawn smoothly.
+  at once. To have a kinematic platform drawn smoothly, move it by its `Velocity`, or
+  give it a [`SmoothMotion`](sim-clock.md#smooth-motion-between-ticks) if you move its transform.
 - **Turning a body is not a teleport.** A rotation you set in a frame system
   (a player that faces the mouse) is drawn as you set it, and the body still
   moves smoothly.
