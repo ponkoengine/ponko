@@ -16,7 +16,7 @@ use super::PositionFn;
 use super::bits::{BitReader, BitWriter};
 use super::fields::{FieldSpec, Replicate, quantize_in_place, read_words, schema_of, schema_of_value, write_words};
 use super::smoothing::{self, Fade};
-use super::walk::{Grounds, InputClock, Level, later};
+use super::walk::{Grounds, InputClock, LevelView, later};
 use super::wire::INPUT_REDUNDANCY;
 use crate::net::{
     PeerId,
@@ -167,8 +167,15 @@ fn unlocked(grounds: &mut Mutex<Grounds>) -> &mut Grounds {
 /// One predicted component kind, typed on the input.
 pub(crate) trait PredictedKind<I>: Send + Sync {
     fn kind(&self) -> usize;
-    fn server_step(&self, world: &mut World, e: Entity, input: &I, level: &Level<'_>, scratch: &mut Vec<u32>);
-    fn client_predict(&self, world: &mut World, e: Entity, input: (&I, u16), level: &Level<'_>, scratch: &mut Vec<u32>);
+    fn server_step(&self, world: &mut World, e: Entity, input: &I, level: &LevelView<'_>, scratch: &mut Vec<u32>);
+    fn client_predict(
+        &self,
+        world: &mut World,
+        e: Entity,
+        input: (&I, u16),
+        level: &LevelView<'_>,
+        scratch: &mut Vec<u32>,
+    );
     #[allow(clippy::too_many_arguments)]
     fn client_state(
         &self,
@@ -208,13 +215,13 @@ impl<I> Unapplied<'_, I> {
     }
 
     /// The level at the moment of input `seq`.
-    pub(crate) fn level<'g>(&self, grounds: &'g mut Grounds, seq: u16) -> Level<'g> {
+    pub(crate) fn level<'g>(&self, grounds: &'g mut Grounds, seq: u16) -> LevelView<'g> {
         grounds.at(self.clock.tick(seq), self.clock.hz)
     }
 }
 
 /// The step a predicted kind runs for one input, on both sides.
-pub(crate) type Step<S, I> = Arc<dyn Fn(&mut S, &I, &Level<'_>) + Send + Sync>;
+pub(crate) type Step<S, I> = Arc<dyn Fn(&mut S, &I, &LevelView<'_>) + Send + Sync>;
 
 /// Component on a client's own predicted entity: its prediction, and the
 /// authority epoch it was started under.
@@ -247,7 +254,13 @@ impl<S: Replicate, I> Predicted<S, I> {
 
 /// `step`, then the rounding the wire does: both sides keep the state
 /// exactly as it travels, so a prediction can match the server bit for bit.
-fn step_quantized<S: Replicate, I>(step: &Step<S, I>, s: &mut S, input: &I, level: &Level<'_>, scratch: &mut [u32]) {
+fn step_quantized<S: Replicate, I>(
+    step: &Step<S, I>,
+    s: &mut S,
+    input: &I,
+    level: &LevelView<'_>,
+    scratch: &mut [u32],
+) {
     step(s, input, level);
     quantize_in_place(s, scratch);
 }
@@ -261,7 +274,7 @@ where
         self.kind
     }
 
-    fn server_step(&self, world: &mut World, e: Entity, input: &I, level: &Level<'_>, scratch: &mut Vec<u32>) {
+    fn server_step(&self, world: &mut World, e: Entity, input: &I, level: &LevelView<'_>, scratch: &mut Vec<u32>) {
         scratch.resize(self.words, 0);
         if let Some(s) = world.get_mut::<S>(e) {
             step_quantized(&self.step, s, input, level, scratch);
@@ -273,7 +286,7 @@ where
         world: &mut World,
         e: Entity,
         (input, seq): (&I, u16),
-        level: &Level<'_>,
+        level: &LevelView<'_>,
         scratch: &mut Vec<u32>,
     ) {
         scratch.resize(self.words, 0);

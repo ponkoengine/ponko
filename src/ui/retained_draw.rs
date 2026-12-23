@@ -514,7 +514,7 @@ impl Ctx {
         let framed = super::widgets_draw::framed(n.widget);
         let side = |padding: f32| {
             if framed {
-                padding.max(ui.theme().spacing * 0.75)
+                padding.max(ui.theme().spacing * super::widgets_draw::FRAMED_SIDE)
             } else {
                 padding
             }
@@ -674,8 +674,9 @@ impl Ctx {
         } else {
             params.size = glyphs.fitted_size.unwrap_or(font_size);
             let mut origin = glyphs.origin(text_rect, centred, center_label);
+            origin.x -= n.text_scroll * scale;
             if let Some(at) = at.filter(|_| focused) {
-                self.draw_text_field_marks(n, text, at, &mut origin, text_rect, (scale, z));
+                self.draw_text_field_marks(n, text, at, origin, (scale, z));
             }
             self.push_plain(glyphs, origin, width, params, n.paint.align);
         }
@@ -705,16 +706,10 @@ impl Ctx {
         n: &Node,
         text: &str,
         at: super::retained_ime::Shown,
-        origin: &mut Vec2,
-        text_rect: Rect,
+        origin: Vec2,
         (scale, z): (f32, f32),
     ) {
         let font_size = n.paint.font_size * scale;
-        let caret = self
-            .gfx
-            .caret_x(text, n.paint.font, font_size, at.caret.unwrap_or(at.preedit.end));
-        origin.x -= (caret - text_rect.size().x + 3.0 * scale).max(0.0);
-        let origin = *origin;
         // The selection, or the preedit's underline: one span or
         // several where it crosses a change of direction.
         let mut spans = std::mem::take(&mut self.gfx.selection_scratch);
@@ -1113,6 +1108,7 @@ pub(super) struct DrawKey {
     /// A text field's caret, selection and composition.
     caret: usize,
     anchor: usize,
+    text_scroll: f32,
     preedit_cursor: Option<(usize, usize)>,
     /// The revision a rich node's markup was parsed with.
     rich: Option<u64>,
@@ -1148,6 +1144,7 @@ impl DrawKey {
             max_scroll: n.max_scroll,
             caret: n.caret,
             anchor: n.anchor,
+            text_scroll: n.text_scroll,
             preedit_cursor: n.preedit_cursor,
             rich: n.rich.as_deref().map(|r| r.parsed),
             content: ui.drawn_content(n),

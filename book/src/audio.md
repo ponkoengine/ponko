@@ -114,6 +114,17 @@ Build this example with `cargo build --example audio3d --features 3d`.
 Only running it opens a window and plays audio. Procedural clips already use
 `create_sound`; file-backed clips use `load_sound`.
 
+Levels, prefabs and saves hold a sound with a place by its file:
+
+```json
+"Transform3D": { "position": [4.0, 1.0, 0.0] },
+"AudioSource3D": { "sound": "sounds/river.ogg", "looping": true, "max_distance": 30.0 }
+```
+
+What is left out has its default. Loading one starts it from the beginning. In
+the editor, drag a sound file into a 3D level. A source whose sound was made in
+code, that plays on another bus or that has a keyed rolloff isn't saved.
+
 `d3::AudioSettings` controls volume, pitch (`sound.speed`), looping, minimum and
 maximum distance, and logarithmic, linear or keyed rolloff. Keyed curves use
 sorted `(normalized_distance, gain)` pairs in a static slice. All curves are

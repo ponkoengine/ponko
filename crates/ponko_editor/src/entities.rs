@@ -114,11 +114,13 @@ pub fn add_from_menu(editor: &mut Editor, preset: &Preset, place: Option<Place>)
 
 /// Adds an instance of the prefab in `file` to the level in front.
 pub fn add_prefab(editor: &mut Editor, file: &str, place: Option<Place>) {
-    let Some(level) = editor.level_mut() else { return };
+    let (Some(level), Some(project)) = editor.level_and_project() else {
+        return;
+    };
     let place = place.unwrap_or_else(|| level_view::middle(level));
-    match level.entity_for(file, place) {
-        Some(entity) => drop(add(level, entity, place)),
-        None => editor.toast(crate::log::Level::Warn, format!("{file} can't be put into this view.")),
+    match level.entity_for(project, file, place) {
+        Ok(entity) => drop(add(level, entity, place)),
+        Err(why) => editor.toast(crate::log::Level::Warn, why),
     }
 }
 

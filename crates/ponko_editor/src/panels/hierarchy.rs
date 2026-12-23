@@ -627,13 +627,6 @@ impl Hierarchy {
             self.held = None;
             return;
         };
-        let entity = match &load {
-            Load::File(file) => match level.entity_for(&file.0, level_view::middle(level)) {
-                Some(entity) => Some(entity),
-                None => return,
-            },
-            _ => None,
-        };
         let Some((to, line)) = self.target(level, &load, at, drawn) else {
             self.held = None;
             return;
@@ -664,17 +657,37 @@ impl Hierarchy {
             Load::Folder(id) => {
                 arrange::put_folder(level, id, to);
             }
-            Load::File(_) => {
-                if let Some(entity) = entity {
-                    let steps = level.doc.steps();
-                    let id = entities::add(level, entity, level_view::middle(level));
-                    // In something, it begins where that is.
-                    arrange::put(level, &[id], to, false);
-                    if let Put::Into(Item::Entity(up)) = to {
+            Load::File(files) => {
+                let Some(project) = &editor.project else { return };
+                let steps = level.doc.steps();
+                let mut added = Vec::new();
+                let mut why = None;
+                for name in &files.1 {
+                    let middle = level_view::middle(level);
+                    let entity = match level.entity_for(project, name, middle) {
+                        Ok(entity) => entity,
+                        Err(error) => {
+                            why.get_or_insert(error);
+                            continue;
+                        }
+                    };
+                    let id = entities::add(level, entity, middle);
+                    added.push(id);
+                }
+                // In something, they begin where that is.
+                arrange::put(level, &added, to, false);
+                if let Put::Into(Item::Entity(up)) = to {
+                    for &id in &added {
                         entities::place_like(level, id, up);
                     }
-                    level.doc.join_since(steps);
-                    editor.renaming = None;
+                }
+                level.doc.join_since(steps);
+                if !added.is_empty() {
+                    level.selection.set(added);
+                }
+                editor.renaming = None;
+                if let Some(why) = why {
+                    editor.toast(crate::log::Level::Warn, why);
                 }
             }
         }
