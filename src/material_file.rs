@@ -251,7 +251,7 @@ mod hex_color {
 }
 
 /// [`hex_color`], or nothing.
-mod hex {
+pub(crate) mod hex {
     use serde::{Deserialize, Deserializer, Serializer};
 
     use crate::color::Color;

@@ -1,0 +1,103 @@
+# The look of a level
+
+The mood of a level is its light: noon on the beach, blue in the cave. A level
+keeps its own sun, sky, fog, weather, picture and start camera, and loading
+it shows them, without a line of code:
+
+```json
+{ "format": "ponko-world", "version": 1,
+  "resources": {
+    "LevelLook": {
+{{#include ../../tests/level_looks.rs:look}}
+    }
+  },
+  "entities": [ .. ] }
+```
+
+Say only what matters: what a look leaves out is as in the look it is based
+on, or as the game has it.
+
+<div class="lang-pair">
+<div>
+
+```rust
+{{#include ../../tests/level_looks.rs:load}}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:level_look}}
+```
+
+</div>
+</div>
+
+- **The next level takes this one's look away**, whether it has one itself or
+  not: no fog of the cave on the beach. The game is then as it was before the
+  first level with a look.
+- **Code has the last word.** What it sets after the load counts, also in the
+  middle of a fade: a day and night cycle moves the sun, and a level's sun is
+  only where it begins.
+- `LevelLook::fade(1.5)` goes over to the new light, fog and colours in 1.5
+  seconds; the camera, and a sky of another kind, change at once.
+  `LevelLook::keep()` leaves everything as it looks.
+- `ctx.show_look(look, 20.0)` changes the look with the same level: a storm
+  comes up.
+
+A [saved game](storage.md) has the look of its level in it too, but not the
+camera's place. How sharp shadows are and how far they reach isn't in a look:
+that is up to the player's
+[quality settings](3d.md#graphics-quality), whichever level it is.
+
+## Ready-made looks, and your own
+
+`look:noon`, `look:evening`, `look:night` and `look:overcast` need no file. A
+new 3D project starts with `look:noon`.
+
+Several levels share a look by a file of their own, which is a look like that
+in a level:
+
+```json
+{ "format": "ponko-look", "version": 1,
+  "based_on": "look:overcast",
+  "fog": { "density": 0.02 },
+  "weather": { "kind": "rain", "strength": 0.8 } }
+```
+
+Levels name it with `"LevelLook": { "based_on": "looks/storm.json" }`, and say
+what is different there. A change of the file changes all of them, with
+[hot reload](drawing.md#hot-reload) while the game runs. If it is missing or a
+part of it is wrong, that is logged, `ctx.look_problems()` lists it, and the
+rest counts.
+
+## What is in it
+
+[`ponko schema`](cli.md#ponko-schema) lists every key with its help and range,
+under the resource `LevelLook`. Angles are in degrees, colours are
+`"#rrggbb"`.
+
+| Part | Keys |
+|---|---|
+| `sun` | `height` above the horizon (below 0 it is night) and `turn` (0 is -Z, 90 is +X), `color`, `strength`, `shadows` |
+| `sky` | `kind`: `"clear"`, `"clouds"` or `"flat"`; `light`, `haze`, `sun_size`, `stars`, `night_light`. With clouds: `clouds`, `cloud_height`, `cloud_wind`, `moon`. Flat: `above`, `around`, `below` |
+| `fog` | On the ground: `density`, `height`, `falloff`. In the distance: `start`, `end`. `color` (under a flat sky), `sun_glow`, `beams` |
+| `weather` | `kind`: `"dry"`, `"rain"` or `"snow"`; `strength`, `wind` |
+| `picture` | `exposure`, `auto_exposure`, `curve`, `glow`, `contrast`, `saturation`, `temperature`, `tint`, `vignette`, `grain`, `colors` (a [LUT](3d.md#post-processing)) |
+| `camera` | `position`, `look_at`, `view` (the angle from top to bottom) |
+| `background` | The colour behind everything, in 2D and under a flat sky |
+| `light_2d` | The [light that is everywhere](drawing.md#2d-lights-and-shadows) in 2D |
+| `camera_2d` | `center`, `zoom`, `bounds`: the edges of the level, which a [`FollowCamera`](camera-ui.md) without bounds of its own never shows past |
+
+A 2D level uses the last three:
+
+```json
+"LevelLook": {
+  "background": "#87ceeb",
+  "camera_2d": { "bounds": { "min": [0, 0], "max": [3200, 720] } }
+}
+```
+
+What else the engine can do with light and sky, code does:
+[Sky, fog and light shafts](3d.md#sky-and-fog).

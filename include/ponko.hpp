@@ -7752,6 +7752,16 @@ struct net_status_info {
     std::string why;
 };
 
+/// What ctx::load_scene does with the look of a level (its `LevelLook`: light, sky, fog, weather, picture).
+struct look_change {
+    /// How long it takes; below 0 nothing changes.
+    float seconds = 0.0f;
+    /// Goes over to the look of the new level in this many seconds.
+    static look_change fade(float seconds) { return {seconds}; }
+    /// Everything keeps looking as it does.
+    static look_change keep() { return {-1.0f}; }
+};
+
 /// What a system gets (Rust `Ctx`): the world, time, input, randomness, drawing, audio, physics and the other
 /// engine services. Valid only during the call; don't keep it. Calls throw ponko::error when the engine
 /// reports a failure.
@@ -8942,6 +8952,12 @@ public:
     /// In a lockstep session call it from a sim system or setup, which every
     /// peer runs; it throws from a frame system there.
     void load_scene(const char* path) { detail::check(ponko_ctx_load_scene(raw_, path)); }
+    /// load_scene that says what happens to the look (its light, sky, fog, weather and picture):
+    /// look_change::fade(1.5f) goes over to that of the new level, look_change::keep() leaves it.
+    void load_scene(const char* path, look_change look) { detail::check(ponko_ctx_load_scene_with(raw_, path, look.seconds)); }
+    /// Shows a look now, without loading a level: what a level has as its LevelLook, as JSON, such as
+    /// `{"based_on": "look:evening"}`. The camera stays (Rust `Ctx::show_look`).
+    void show_look(const char* json, float fade_seconds = 0.0f) { detail::check(ponko_ctx_show_look(raw_, json, fade_seconds)); }
     /// Saves the world as a scene in assets/`path`.
     void save_scene(const char* path) { detail::check(ponko_ctx_save_scene(raw_, path)); }
     /// Spawns the prefab in assets/`path` with its position at `at`.

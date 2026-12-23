@@ -1,0 +1,487 @@
+//! A level's look ([`LevelLook`]): its sun, sky, fog, weather, picture and
+//! start camera, saved with the level as a reflected resource. This is what
+//! it can say, the looks it can be [based on](LevelLook::based_on), and the
+//! reading of a look file. [`show`] puts it on the screen.
+
+use glam::{Vec2, Vec3};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use crate::camera::Rect;
+use crate::color::Color;
+use crate::error::{Error, ErrorKind};
+use crate::material_file::hex;
+
+pub(crate) mod show;
+pub use show::LookChange;
+
+/// What a file says first, to be known as a look.
+pub(crate) const FORMAT: &str = "ponko-look";
+const VERSION: u64 = 1;
+/// How many looks may be based on each other in a row.
+const MAX_BASES: usize = 16;
+
+/// The looks that need no file.
+const READY: [(&str, &str); 4] = [
+    ("look:noon", include_str!("look/noon.json")),
+    ("look:evening", include_str!("look/evening.json")),
+    ("look:night", include_str!("look/night.json")),
+    ("look:overcast", include_str!("look/overcast.json")),
+];
+
+/// Defines parts of a look: every field an [`Option`] that a file leaves out
+/// when it is `None`, and `over`, which fills those from another.
+macro_rules! part {
+    ($($(#[$about:meta])* $name:ident { $($(#[$note:meta])* $field:ident: $ty:ty,)* })*) => { $(
+        $(#[$about])*
+        #[derive(ponko_macros::Describe, Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+        #[serde(default, deny_unknown_fields)]
+        #[non_exhaustive]
+        pub struct $name {
+            $($(#[$note])* #[serde(skip_serializing_if = "Option::is_none")] pub $field: Option<$ty>,)*
+        }
+
+        impl $name {
+            fn over(self, base: Self) -> Self {
+                Self { $($field: self.$field.or(base.$field),)* }
+            }
+        }
+    )* };
+}
+
+part! {
+    /// The sun of a [`LevelLook`].
+    SunLook {
+        /// How high the sun stands. Below 0 it is night.
+        #[field(range = -90.0..=90.0, unit = "°")]
+        height: f32,
+        /// Which way the sun stands: 0 is -Z, where a new camera looks, 90 is
+        /// +X, to its right.
+        #[field(range = 0.0..=360.0, unit = "°")]
+        turn: f32,
+        /// The colour of the sunlight. A low sun gets redder by itself.
+        #[serde(with = "hex")]
+        color: Color,
+        /// How bright the sun is; 3 for a clear day.
+        #[field(range = 0.0..=10.0)]
+        strength: f32,
+        /// How dark the sun's shadows are; 0 for none.
+        #[field(limit = 0.0..=1.0)]
+        shadows: f32,
+    }
+
+    /// The sky of a [`LevelLook`], and the light that comes from it.
+    SkyLook {
+        /// What kind of sky it is.
+        kind: SkyKind,
+        /// How bright the light from the sky is, which reaches the shadows
+        /// too; 1 is as bright as the sky makes it.
+        #[field(range = 0.0..=3.0)]
+        light: f32,
+        /// Dust and water in the air: more is paler, with redder sunsets.
+        #[field(range = 0.0..=5.0)]
+        haze: f32,
+        /// How large the sun is in the sky; the real one is 0.5.
+        #[field(range = 0.0..=10.0, unit = "°")]
+        sun_size: f32,
+        /// How bright the stars are at night.
+        #[field(range = 0.0..=3.0)]
+        stars: f32,
+        /// The light at night: moon and stars.
+        #[serde(with = "hex")]
+        night_light: Color,
+        /// `clouds` only: how much of the sky they cover.
+        #[field(limit = 0.0..=1.0)]
+        clouds: f32,
+        /// `clouds` only: from flat layers (0) to towers (1).
+        #[field(limit = 0.0..=1.0)]
+        cloud_height: f32,
+        /// `clouds` only: how fast they drift along x and z.
+        #[field(range = -50.0..=50.0, unit = "m/s")]
+        cloud_wind: Vec2,
+        /// `clouds` only: the moon, from new (0) over full (0.5) to new (1).
+        #[field(limit = 0.0..=1.0)]
+        moon: f32,
+        /// `flat` only: the light from above.
+        #[serde(with = "hex")]
+        above: Color,
+        /// `flat` only: the light from the sides.
+        #[serde(with = "hex")]
+        around: Color,
+        /// `flat` only: the light from the ground.
+        #[serde(with = "hex")]
+        below: Color,
+    }
+
+    /// The fog of a [`LevelLook`]: one that lies on the ground, by its
+    /// density, and one that hides what is far away, from `start` to `end`.
+    FogLook {
+        /// How thick the fog on the ground is: 0.002 hazes what is far, 0.05
+        /// is thick.
+        #[field(range = 0.0..=0.1)]
+        density: f32,
+        /// Up to where it is thickest.
+        #[field(unit = "m")]
+        height: f32,
+        /// How far up from there it thins out.
+        #[field(range = 0.0..=200.0, unit = "m")]
+        falloff: f32,
+        /// Closer than this nothing is hidden by the distance.
+        #[field(range = 0.0..=1000.0, unit = "m")]
+        start: f32,
+        /// From here on everything is.
+        #[field(range = 0.0..=1000.0, unit = "m")]
+        end: f32,
+        /// Under a `flat` sky: its colour. Else it is that of the sky.
+        #[serde(with = "hex")]
+        color: Color,
+        /// How much it glows towards the sun; 0.1 is a soft glow.
+        #[field(range = 0.0..=1.0)]
+        sun_glow: f32,
+        /// How much of that glow shadows cut out: beams between the trees.
+        #[field(limit = 0.0..=1.0)]
+        beams: f32,
+    }
+
+    /// The weather of a [`LevelLook`].
+    WeatherLook {
+        /// What falls.
+        kind: WeatherKind,
+        /// How hard it falls.
+        #[field(limit = 0.0..=1.0)]
+        strength: f32,
+        /// The wind across the ground, along x and z.
+        #[field(range = -20.0..=20.0, unit = "m/s")]
+        wind: Vec2,
+    }
+
+    /// The picture of a [`LevelLook`]: what happens to the image last, as a
+    /// photographer would.
+    PictureLook {
+        /// Brighter or darker: each step up doubles the light.
+        #[field(range = -4.0..=4.0)]
+        exposure: f32,
+        /// Whether the eye gets used to the dark and to bright light.
+        auto_exposure: bool,
+        /// How bright light is turned into the colours of a screen.
+        curve: PictureCurve,
+        /// How much bright things glow into their surroundings.
+        #[field(limit = 0.0..=1.0)]
+        glow: f32,
+        /// 1 is as it was.
+        #[field(range = 0.0..=2.0)]
+        contrast: f32,
+        /// How strong colours are: 0 is grey, 1 is as it was.
+        #[field(range = 0.0..=2.0)]
+        saturation: f32,
+        /// Colder (below 0) or warmer.
+        #[field(range = -1.0..=1.0)]
+        temperature: f32,
+        /// Greener (below 0) or pinker.
+        #[field(range = -1.0..=1.0)]
+        tint: f32,
+        /// How much darker the corners are.
+        #[field(limit = 0.0..=1.0)]
+        vignette: f32,
+        /// Noise as on film.
+        #[field(limit = 0.0..=1.0)]
+        grain: f32,
+        /// A colour table (a LUT image), as graded in a photo program.
+        #[field(asset = "image")]
+        colors: String,
+    }
+
+    /// Where the camera of a 3D level starts. From there on it is the game's.
+    CameraLook {
+        /// Where it stands.
+        #[field(handle = "point", unit = "m")]
+        position: Vec3,
+        /// The point it looks at.
+        #[field(handle = "point", unit = "m")]
+        look_at: Vec3,
+        /// How much it sees from top to bottom; 60 is usual.
+        #[field(range = 1.0..=150.0, unit = "°")]
+        view: f32,
+    }
+
+    /// Where the camera of a 2D level starts, and the frame it stays in.
+    Camera2DLook {
+        /// The point in the middle of the picture.
+        #[field(handle = "point", unit = "px")]
+        center: Vec2,
+        /// 2 shows everything twice as big.
+        #[field(range = 0.1..=10.0)]
+        zoom: f32,
+        /// What a [`FollowCamera`](crate::d2::FollowCamera) with no bounds of
+        /// its own never shows past: the edges of the level.
+        #[field(handle = "box", unit = "px")]
+        bounds: Rect,
+    }
+}
+
+/// The kinds of sky of a [`SkyLook`].
+#[derive(ponko_macros::Describe, Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum SkyKind {
+    /// Worked out from the sun: blue by day, red in the evening, stars at
+    /// night.
+    #[default]
+    Clear,
+    /// The same with clouds and a moon.
+    Clouds,
+    /// The level's `background` colour, with light of the colours `above`,
+    /// `around` and `below`.
+    Flat,
+}
+
+/// What falls in a [`WeatherLook`].
+#[derive(ponko_macros::Describe, Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum WeatherKind {
+    /// Nothing.
+    #[default]
+    Dry,
+    /// Rain, which makes the ground wet.
+    Rain,
+    /// Snow, which stays on the ground.
+    Snow,
+}
+
+/// How bright light is turned into the colours of a screen
+/// ([`PictureLook::curve`]).
+#[derive(ponko_macros::Describe, Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum PictureCurve {
+    /// As in films: strong contrast.
+    #[default]
+    Aces,
+    /// Soft; very bright colours turn white.
+    Agx,
+    /// Colours stay as they were painted.
+    Neutral,
+    /// Bright colours keep their hue.
+    HuePreserving,
+    /// None: what is too bright is cut off.
+    None,
+}
+
+/// How a level looks: its sun, sky, fog, weather, picture and start camera.
+/// A level keeps one among its `"resources"`, and
+/// [`load_scene`](crate::ctx::Ctx::load_scene) shows it:
+///
+/// ```json
+/// "LevelLook": {
+///   "based_on": "look:evening",
+///   "sun": { "height": 6, "turn": 250 },
+///   "fog": { "density": 0.01, "sun_glow": 0.1 },
+///   "camera": { "position": [0, 2, 8], "look_at": [0, 1, 0] }
+/// }
+/// ```
+///
+/// Say only what matters. What a look leaves out is as in the one it is
+/// [based on](Self::based_on), or as the game itself has it. What code sets
+/// after the load counts:
+///
+/// ```no_run
+/// # use ponko::prelude::*;
+/// # fn f(ctx: &mut Ctx) -> Result<(), ponko::error::Error> {
+/// ctx.load_scene_with("levels/cave.json", LevelLook::fade(1.5))?;
+/// ctx.scene3d.post.exposure = 1.2;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// The next level takes this one's look away, whether it has one itself or
+/// not. How sharp shadows are, how far they reach and how fine clouds are
+/// drawn isn't part of a look but of the player's
+/// quality settings.
+#[derive(ponko_macros::Describe, Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+#[non_exhaustive]
+pub struct LevelLook {
+    /// The look this one starts from: a look file, `look:noon`,
+    /// `look:evening`, `look:night` or `look:overcast`.
+    #[field(asset = "look")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub based_on: Option<String>,
+    /// The sun.
+    #[serde(skip_serializing_if = "unsaid")]
+    pub sun: SunLook,
+    /// The sky, and the light that comes from it.
+    #[serde(skip_serializing_if = "unsaid")]
+    pub sky: SkyLook,
+    /// Fog on the ground and in the distance.
+    #[serde(skip_serializing_if = "unsaid")]
+    pub fog: FogLook,
+    /// Rain and snow.
+    #[serde(skip_serializing_if = "unsaid")]
+    pub weather: WeatherLook,
+    /// What happens to the image last.
+    #[serde(skip_serializing_if = "unsaid")]
+    pub picture: PictureLook,
+    /// Where the camera starts in 3D.
+    #[serde(skip_serializing_if = "unsaid")]
+    pub camera: CameraLook,
+    /// The colour behind everything: in 2D, and in 3D under a `flat` sky.
+    #[serde(with = "hex", skip_serializing_if = "Option::is_none")]
+    pub background: Option<Color>,
+    /// The light that is everywhere in 2D; what is darker needs lights.
+    #[serde(with = "hex", skip_serializing_if = "Option::is_none")]
+    pub light_2d: Option<Color>,
+    /// Where the camera starts in 2D, and the frame it stays in.
+    #[serde(skip_serializing_if = "unsaid")]
+    pub camera_2d: Camera2DLook,
+}
+
+fn unsaid<T: Default + PartialEq>(part: &T) -> bool {
+    *part == T::default()
+}
+
+impl LevelLook {
+    /// A look that is `look` with what else is set here: a look file, or
+    /// `look:noon`, `look:evening`, `look:night` or `look:overcast`.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// let mut storm = LevelLook::based_on("look:overcast");
+    /// storm.weather.strength = Some(1.0);
+    /// ```
+    #[must_use]
+    pub fn based_on(look: &str) -> Self {
+        Self {
+            based_on: Some(look.to_string()),
+            ..Self::default()
+        }
+    }
+
+    /// The text of a look file: this look, for several levels to be
+    /// [based on](Self::based_on).
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// let mut foggy = LevelLook::based_on("look:noon");
+    /// foggy.fog.density = Some(0.02);
+    /// assert!(foggy.to_file().contains(r#""density": 0.02"#));
+    /// ```
+    #[must_use]
+    pub fn to_file(&self) -> String {
+        let mut out = Map::new();
+        out.insert("format".into(), FORMAT.into());
+        out.insert("version".into(), VERSION.into());
+        if let Ok(Value::Object(keys)) = crate::reflect::with_short_floats(|| crate::reflect::to_json(self)) {
+            out.extend(keys);
+        }
+        crate::scene::file_text(&Value::Object(out))
+    }
+
+    /// This one, and where it says nothing `base`.
+    fn over(self, base: Self) -> Self {
+        Self {
+            based_on: base.based_on,
+            sun: self.sun.over(base.sun),
+            sky: self.sky.over(base.sky),
+            fog: self.fog.over(base.fog),
+            weather: self.weather.over(base.weather),
+            picture: self.picture.over(base.picture),
+            camera: self.camera.over(base.camera),
+            background: self.background.or(base.background),
+            light_2d: self.light_2d.or(base.light_2d),
+            camera_2d: self.camera_2d.over(base.camera_2d),
+        }
+    }
+}
+
+/// A look as it counts: with those it is based on.
+#[derive(Default)]
+pub(crate) struct WholeLook {
+    pub look: LevelLook,
+    /// The look files that were read, or should have been.
+    pub files: Vec<String>,
+    /// What is wrong in them.
+    pub problems: Vec<String>,
+}
+
+/// `look` with those it is based on, read through `read`. One that can't be
+/// read is told, and the rest counts.
+pub(crate) fn whole(look: LevelLook, read: &dyn Fn(&str) -> Result<String, Error>) -> WholeLook {
+    let mut out = WholeLook {
+        look,
+        ..WholeLook::default()
+    };
+    let mut bases = 0;
+    while let Some(name) = out.look.based_on.take() {
+        bases += 1;
+        if out.files.contains(&name) || bases > MAX_BASES {
+            out.problems.push(format!("\"{name}\" is based on itself"));
+            break;
+        }
+        let base = match READY.iter().find(|(ready, _)| *ready == name) {
+            Some((_, text)) => parse(&name, text, &mut out.problems),
+            None if name.starts_with("look:") => {
+                let names = READY.map(|(ready, _)| ready);
+                let near = crate::suggest::suggestions(&name, &names);
+                let near = near.first().copied().unwrap_or("look:noon");
+                Err(Error::new(
+                    ErrorKind::NotFound,
+                    format!("there is no such look; did you mean \"{near}\"?"),
+                ))
+            }
+            None => {
+                out.files.push(name.clone());
+                read(&name).and_then(|text| parse(&name, &text, &mut out.problems))
+            }
+        };
+        match base {
+            Ok(base) => out.look = out.look.over(base),
+            Err(e) => out.problems.push(format!("{name}: {e}")),
+        }
+    }
+    out
+}
+
+/// The look in the text of file `path`, with files named as assets. What is
+/// wrong in one part of it goes to `problems` and leaves the others.
+fn parse(path: &str, text: &str, problems: &mut Vec<String>) -> Result<LevelLook, Error> {
+    let not = |why: String| Error::new(ErrorKind::Json, why);
+    let json: Value = serde_json::from_str(text).map_err(|e| crate::error::json_syntax(text, &e))?;
+    let Value::Object(mut keys) = json else {
+        return Err(not(format!(
+            "a look is a JSON object: {{ \"format\": \"{FORMAT}\", .. }}"
+        )));
+    };
+    let format = keys.remove("format").unwrap_or_default();
+    if format != FORMAT {
+        return Err(not(format!(
+            "this is no look: its \"format\" is {format}, not \"{FORMAT}\""
+        )));
+    }
+    let version = keys.remove("version").unwrap_or_default();
+    if version != VERSION {
+        return Err(not(format!(
+            "this look is of version {version}; this ponko reads version {VERSION}"
+        )));
+    }
+    let mut look = LevelLook::default();
+    for (key, value) in keys {
+        let one = Value::Object(Map::from_iter([(key.clone(), value)]));
+        match serde_json::from_value::<LevelLook>(one) {
+            Ok(part) => {
+                let based_on = look.based_on.take().or_else(|| part.based_on.clone());
+                look = LevelLook {
+                    based_on,
+                    ..look.over(part)
+                };
+            }
+            Err(e) => problems.push(format!("{path}: \"{key}\": {e}")),
+        }
+    }
+    for name in [&mut look.based_on, &mut look.picture.colors].into_iter().flatten() {
+        if !name.starts_with("look:") {
+            *name = crate::tilemap::resolve_relative_asset(path, name);
+        }
+    }
+    Ok(look)
+}
