@@ -1259,6 +1259,7 @@ impl Ctx {
         let roots: Vec<_> = self
             .world
             .query::<(Entity, &Transform2D, &LevelRoot)>()
+            .include_disabled()
             .iter()
             .filter(|(_, _, r)| r.path == path)
             .map(|(e, t, r)| (e, t.position - r.ldtk_offset, r.clone()))

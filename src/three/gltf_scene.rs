@@ -801,6 +801,7 @@ impl Ctx {
         let roots: Vec<Entity> = self
             .world
             .query::<(Entity, &GltfRoot)>()
+            .include_disabled()
             .iter()
             .filter(|(_, r)| r.path == path)
             .map(|(e, _)| e)
@@ -856,7 +857,7 @@ impl Ctx {
         #[cfg(feature = "physics3d")]
         let mut shapes: HashSet<u32> = HashSet::new();
         let mut path_alive = false;
-        for (e, r) in self.world.query::<(Entity, &GltfRoot)>().iter() {
+        for (e, r) in self.world.query::<(Entity, &GltfRoot)>().include_disabled().iter() {
             if Some(e) == except {
                 continue;
             }

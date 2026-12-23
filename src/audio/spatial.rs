@@ -205,6 +205,8 @@ struct Voice {
     settings: AudioSettings3D,
     fresh: bool,
     remaining: f32,
+    /// Its entity is disabled: held where it is until that is enabled.
+    held: bool,
     /// The priority the backend has for it, so a change is sent once.
     priority: u8,
 }
@@ -298,6 +300,7 @@ impl Audio {
             settings,
             fresh: true,
             remaining: sound.seconds(),
+            held: false,
             priority: crate::audio::DEFAULT_PRIORITY,
         });
         id
@@ -381,6 +384,7 @@ pub(crate) fn update_audio3d(ctx: &mut Ctx) {
                 settings: source.settings,
                 fresh: true,
                 remaining: source.sound.seconds(),
+                held: false,
                 priority: source.priority,
             });
         }
@@ -401,6 +405,19 @@ pub(crate) fn update_audio3d(ctx: &mut Ctx) {
             ) {
                 (Some(transform), Some(source)) if source.playing == Some(voice.id) => {
                     position = transform.position;
+                    if ctx.world.has::<crate::hierarchy::Disabled>(entity) {
+                        voice.held = true;
+                        voice.position = position;
+                        let id = voice.id;
+                        ctx.audio.backend.hold(id.0, true);
+                        i += 1;
+                        continue;
+                    }
+                    if std::mem::take(&mut voice.held) {
+                        let id = voice.id;
+                        ctx.audio.backend.hold(id.0, false);
+                    }
+                    let voice = &mut ctx.audio.backend.spatial.voices[i];
                     let looping = voice.settings.sound.looping;
                     if source.settings.effects != voice.settings.effects {
                         changed_effects = Some(source.settings.effects);
@@ -420,6 +437,7 @@ pub(crate) fn update_audio3d(ctx: &mut Ctx) {
                 }
             }
         }
+        let voice = &mut ctx.audio.backend.spatial.voices[i];
         let emitter_velocity = if voice.fresh {
             Vec3::ZERO
         } else {
@@ -461,6 +479,49 @@ pub(crate) fn update_audio3d(ctx: &mut Ctx) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "audio")]
+    #[test]
+    fn a_disabled_sources_sound_is_held_where_it_is_and_goes_on() {
+        use crate::hierarchy::WorldHierarchy;
+        let mut ctx = Ctx::new(0.1, crate::math::Vec2::ZERO);
+        ctx.audio.open_offline(48_000);
+        // Two seconds, rising from silence: how loud it is tells where it is.
+        let ramp: Vec<f32> = (0..96_000).map(|i| i as f32 / 96_000.0).collect();
+        let sound = ctx.audio.create(48_000, &ramp);
+        let settings = AudioSettings3D {
+            max_distance: 1000.0,
+            ..Default::default()
+        };
+        let e = ctx
+            .world
+            .spawn((Transform3D::default(), AudioSource3D::new(sound, settings)));
+        let frames = |ctx: &mut Ctx, n: usize| -> f32 {
+            let mut last = 0.0f32;
+            for _ in 0..n {
+                update_audio3d(ctx);
+                ctx.audio.backend.update(0.1);
+                last = (ctx.audio.render_offline(0.1).iter()).fold(0.0, |m, s| m.max(s[0].abs()));
+            }
+            last
+        };
+        let before = frames(&mut ctx, 5);
+        assert!(before > 0.01, "{before}");
+        let playing = ctx.world.get::<AudioSource3D>(e).unwrap().playing.unwrap();
+        ctx.world.set_disabled(e, true);
+        // Longer than what is left of it.
+        assert_eq!(frames(&mut ctx, 30), 0.0, "silent");
+        ctx.world.set_disabled(e, false);
+        let after = frames(&mut ctx, 3);
+        assert_eq!(ctx.world.get::<AudioSource3D>(e).unwrap().playing, Some(playing));
+        assert!(
+            after > before && after < before * 2.5,
+            "it goes on: {before} then {after}"
+        );
+        frames(&mut ctx, 20);
+        assert_eq!(ctx.audio.backend.voice_count(), (0, 0), "and ends");
+    }
+
     #[test]
     fn audio_distance_curves_and_boundaries() {
         let mut settings = AudioSettings3D {

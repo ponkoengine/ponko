@@ -392,6 +392,8 @@ mod backend {
         position: f64,
         /// Stopping with a fade: it ends when Kira's fade does.
         stopping: bool,
+        /// Held where it is, silent (its entity is disabled).
+        held: bool,
     }
     impl Voice {
         fn new(sound: u32, params: SoundParams, bus: AudioBus, effects: AudioEffects) -> Self {
@@ -410,6 +412,7 @@ mod backend {
                 exempt: false,
                 position: 0.0,
                 stopping: false,
+                held: false,
             }
         }
         /// The volume, pan and speed to play at now.
@@ -1077,6 +1080,18 @@ mod backend {
                 }
             }
         }
+        /// Holds voice `id` where it is, silent, or lets it go on from there
+        /// (with the next frame's ranking).
+        #[cfg(feature = "3d")]
+        pub fn hold(&mut self, id: u64, held: bool) {
+            let Some(v) = self.playing.get_mut(&id).filter(|v| v.held != held) else {
+                return;
+            };
+            v.held = held;
+            if held {
+                self.virtualize(id);
+            }
+        }
         pub fn stop(&mut self, id: u64) {
             if self.gate.cancel(id) {
                 return;
@@ -1416,6 +1431,8 @@ mod backend {
         pub fn effects(&mut self, _id: u64, _effects: AudioEffects) {}
         #[cfg(feature = "3d")]
         pub fn spatialize(&mut self, _id: u64, _volume: f32, _pan: f32, _speed: f32) {}
+        #[cfg(feature = "3d")]
+        pub fn hold(&mut self, _id: u64, _held: bool) {}
         pub fn stop(&mut self, _id: u64) {}
         pub fn set_loop(&mut self, _id: u32, _start: f64, _end: Option<f64>) {}
         pub fn update(&mut self, _dt: f32) {}

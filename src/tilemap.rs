@@ -307,69 +307,72 @@ pub(crate) fn draw_tilemaps(ctx: &mut Ctx) {
     let center = (view.min + view.max) * 0.5;
     let time = ctx.time.elapsed();
     let list = &mut ctx.gfx.draw_list;
-    ctx.world.query::<(&Transform2D, &TileMap)>().for_each(|(t, map)| {
-        let origin = if map.parallax == Vec2::ONE {
-            t.position
-        } else {
-            map.drawn_origin(t.position, center)
-        };
-        let ts = map.tile_size;
-        let lo = ((view.min - origin) / ts).floor().max(Vec2::ZERO);
-        let hi = ((view.max - origin) / ts).ceil().min(map.size.as_vec2());
-        if lo.x >= hi.x || lo.y >= hi.y {
-            return;
-        }
-        let tex = map.sheet.texture;
-        let tex_size = tex.size().max(Vec2::ONE);
-        let color = map.color.to_rgba8();
-        let uv_size = (map.sheet.frame_size / tex_size).into();
-        let (xs, ys) = (lo.x as u32..hi.x as u32, lo.y as u32..hi.y as u32);
-        if map.animations.is_empty() && map.flips.is_empty() {
-            // The common case, kept exactly as cheap as before animations.
-            for y in ys {
-                let row = (y * map.size.x) as usize;
-                for x in xs.clone() {
-                    let tile = map.tiles[row + x as usize];
-                    if tile == TileMap::EMPTY {
-                        continue;
-                    }
-                    let frame = map.sheet.frame(u32::from(tile));
-                    let pos = origin + Vec2::new(x as f32, y as f32) * ts;
-                    let instance = SpriteInstance::new(pos.into(), ts.into(), [0.0, 0.0], 0.0, color)
-                        .with_uv(uv_region((frame.min / tex_size).into(), uv_size));
-                    list.push(tex.id, map.z, instance);
-                }
+    ctx.world
+        .query::<(&Transform2D, &TileMap)>()
+        .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
+        .for_each(|(t, map)| {
+            let origin = if map.parallax == Vec2::ONE {
+                t.position
+            } else {
+                map.drawn_origin(t.position, center)
+            };
+            let ts = map.tile_size;
+            let lo = ((view.min - origin) / ts).floor().max(Vec2::ZERO);
+            let hi = ((view.max - origin) / ts).ceil().min(map.size.as_vec2());
+            if lo.x >= hi.x || lo.y >= hi.y {
+                return;
             }
-            return;
-        }
-        FRAME_OF.with_borrow_mut(|frame_of| {
-            animation_frames(map, time, frame_of);
-            for y in ys {
-                let row = (y * map.size.x) as usize;
-                for x in xs.clone() {
-                    let i = row + x as usize;
-                    let mut tile = map.tiles[i];
-                    if tile == TileMap::EMPTY {
-                        continue;
+            let tex = map.sheet.texture;
+            let tex_size = tex.size().max(Vec2::ONE);
+            let color = map.color.to_rgba8();
+            let uv_size = (map.sheet.frame_size / tex_size).into();
+            let (xs, ys) = (lo.x as u32..hi.x as u32, lo.y as u32..hi.y as u32);
+            if map.animations.is_empty() && map.flips.is_empty() {
+                // The common case, kept exactly as cheap as before animations.
+                for y in ys {
+                    let row = (y * map.size.x) as usize;
+                    for x in xs.clone() {
+                        let tile = map.tiles[row + x as usize];
+                        if tile == TileMap::EMPTY {
+                            continue;
+                        }
+                        let frame = map.sheet.frame(u32::from(tile));
+                        let pos = origin + Vec2::new(x as f32, y as f32) * ts;
+                        let instance = SpriteInstance::new(pos.into(), ts.into(), [0.0, 0.0], 0.0, color)
+                            .with_uv(uv_region((frame.min / tex_size).into(), uv_size));
+                        list.push(tex.id, map.z, instance);
                     }
-                    if let Some(&shown) = frame_of.get(usize::from(tile)) {
-                        tile = shown;
-                    }
-                    let frame = map.sheet.frame(u32::from(tile));
-                    let uv = uv_region((frame.min / tex_size).into(), uv_size);
-                    let cell = origin + Vec2::new(x as f32, y as f32) * ts;
-                    let flip = map.flips.get(i).copied().unwrap_or(0);
-                    let instance = if flip == 0 {
-                        SpriteInstance::new(cell.into(), ts.into(), [0.0, 0.0], 0.0, color)
-                    } else {
-                        let (size, rotation) = flipped(flip, ts);
-                        SpriteInstance::new((cell + ts * 0.5).into(), size.into(), [0.5, 0.5], rotation, color)
-                    };
-                    list.push(tex.id, map.z, instance.with_uv(uv));
                 }
+                return;
             }
+            FRAME_OF.with_borrow_mut(|frame_of| {
+                animation_frames(map, time, frame_of);
+                for y in ys {
+                    let row = (y * map.size.x) as usize;
+                    for x in xs.clone() {
+                        let i = row + x as usize;
+                        let mut tile = map.tiles[i];
+                        if tile == TileMap::EMPTY {
+                            continue;
+                        }
+                        if let Some(&shown) = frame_of.get(usize::from(tile)) {
+                            tile = shown;
+                        }
+                        let frame = map.sheet.frame(u32::from(tile));
+                        let uv = uv_region((frame.min / tex_size).into(), uv_size);
+                        let cell = origin + Vec2::new(x as f32, y as f32) * ts;
+                        let flip = map.flips.get(i).copied().unwrap_or(0);
+                        let instance = if flip == 0 {
+                            SpriteInstance::new(cell.into(), ts.into(), [0.0, 0.0], 0.0, color)
+                        } else {
+                            let (size, rotation) = flipped(flip, ts);
+                            SpriteInstance::new((cell + ts * 0.5).into(), size.into(), [0.5, 0.5], rotation, color)
+                        };
+                        list.push(tex.id, map.z, instance.with_uv(uv));
+                    }
+                }
+            });
         });
-    });
 }
 
 thread_local! {

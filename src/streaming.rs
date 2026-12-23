@@ -1348,7 +1348,7 @@ impl crate::gfx::Graphics {
     fn shown_textures(&mut self, world: &mut World) -> std::collections::HashSet<u32> {
         let mut ids = std::mem::take(&mut self.residency.shown);
         ids.clear();
-        world.query::<&crate::d2::Sprite>().for_each(|s| {
+        world.query::<&crate::d2::Sprite>().include_disabled().for_each(|s| {
             ids.insert(s.texture.id);
         });
         ids

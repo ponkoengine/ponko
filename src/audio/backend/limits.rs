@@ -248,7 +248,7 @@ impl Audio {
             {
                 real.handle.stop(Tween::default());
             }
-            if self.buses.paused(v.bus) {
+            if v.held || self.buses.paused(v.bus) {
                 continue;
             }
             let meta = self
@@ -282,7 +282,7 @@ impl Audio {
                 exempt_virtual |= v.real.is_none();
                 continue;
             }
-            if v.stopping {
+            if v.stopping || v.held {
                 continue;
             }
             if let Some(c) = self.candidate(id) {

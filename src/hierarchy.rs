@@ -86,6 +86,8 @@ use crate::d3::Transform as T3;
 use crate::error::{Error, ErrorKind};
 
 mod switch;
+#[cfg(test)]
+mod switch_test;
 pub use switch::{Disabled, Hidden};
 
 /// A name for an entity, for people: the editor's hierarchy shows it and

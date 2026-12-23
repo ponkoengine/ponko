@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::collision::{BodyKind, CollisionStarted, CollisionStopped};
 use crate::d3::Transform as Transform3D;
+use crate::hierarchy::Disabled;
 use crate::physics_links::LinkTable;
 use crate::{ctx::Ctx, events::Events};
 use glam::{Quat, Vec3};
@@ -600,6 +601,9 @@ struct Link {
     /// The pose after the step before the last one, and after the last one.
     prev: Pose,
     curr: Pose,
+    /// Its entity is disabled: the body keeps its place and speed, out of
+    /// the simulation. Only of what moves (see `switch_off`).
+    off: bool,
     seen: u64,
 }
 
@@ -1475,9 +1479,31 @@ impl Physics3D {
                 written: *t,
                 prev: pose,
                 curr: pose,
+                off: false,
                 seen: self.step,
             },
         );
+    }
+
+    /// Takes the body of disabled entity `e` out of the simulation. One that
+    /// moves keeps its place and speed for when it is enabled; ground, which
+    /// has nothing to keep, is made again then.
+    fn switch_off(&mut self, e: Entity, step: u64) {
+        let Some(k) = self.links.slot(e) else { return };
+        let link = self.links.at_mut(k);
+        if !link.kind.moves() {
+            self.remove(e.index());
+            return;
+        }
+        link.seen = step;
+        if !link.off {
+            link.off = true;
+            link.prev = link.curr;
+            link.pushed = Velocity3D::default();
+            if let Some(body) = self.world.bodies.get_mut(link.body) {
+                body.set_enabled(false);
+            }
+        }
     }
 
     /// Removes the link of the entity with `index`, and its body.
@@ -1760,6 +1786,7 @@ pub fn step_physics3d_access() -> crate::access::SystemAccess {
         .read::<TerrainCollider>()
         .read::<ColliderFocus>()
         .read::<SquareColliderFocus>()
+        .read::<Disabled>()
         .read_resource::<crate::reflect::WorldLoads>()
         .write::<Ragdoll3D>()
         .write::<crate::anim::Skeleton>()
@@ -1955,6 +1982,7 @@ fn track_body_changes(world: &mut World) {
     world.track_changes::<Velocity3D>();
     world.track_changes::<Character3D>();
     world.track_changes::<TerrainCollider>();
+    world.track_changes::<Disabled>();
 }
 
 /// New bodies in, your changes applied, gone ones out.
@@ -1998,6 +2026,17 @@ fn sync_into(physics: &mut Physics3D, world: &mut World) {
                 let kind = LinkKind::Terrain(*terrain, t.scale);
                 sync_one(physics, e, t, kind, None, step);
             });
+        // Disabled entities, which the queries above skip.
+        let mut disabled = std::mem::take(&mut physics.touched);
+        disabled.clear();
+        world
+            .query::<Entity>()
+            .filter::<ponko_ecs::With<Disabled>>()
+            .for_each(|e| disabled.push(e));
+        for &e in &disabled {
+            sync_entity(physics, world, e, step);
+        }
+        physics.touched = disabled;
         // Despawned entities and ones that lost a physics component, in index
         // order so runs stay deterministic.
         physics.remove_where(|l| l.seen != step);
@@ -2013,6 +2052,7 @@ fn sync_into(physics: &mut Physics3D, world: &mut World) {
     touched.extend_from_slice(world.removed_since::<Velocity3D>(since));
     touched.extend_from_slice(world.removed_since::<Character3D>(since));
     touched.extend_from_slice(world.removed_since::<TerrainCollider>(since));
+    touched.extend_from_slice(world.removed_since::<Disabled>(since));
     let removed = touched.len();
     // Then those whose components changed (only entities with a body
     // component: a moved model without one is none of the step's business).
@@ -2035,6 +2075,12 @@ fn sync_into(physics: &mut Physics3D, world: &mut World) {
         .filter::<Without<RigidBody3D>>()
         .filter::<Without<Character3D>>()
         .filter::<BodyChanged>()
+        .since(since)
+        .for_each(|e| touched.push(e));
+    world
+        .query::<Entity>()
+        .filter::<ponko_ecs::Changed<Disabled>>()
+        .include_disabled()
         .since(since)
         .for_each(|e| touched.push(e));
     // In index order, each once, so runs stay deterministic.
@@ -2075,6 +2121,7 @@ fn sync_entity(physics: &mut Physics3D, world: &World, e: Entity, step: u64) {
         (world.get::<RigidBody3D>(e).is_none()).then_some((t, LinkKind::Terrain(*terrain, t.scale), None))
     });
     match kind {
+        Some(_) if world.has::<Disabled>(e) => physics.switch_off(e, step),
         Some((t, kind, velocity)) => sync_one(physics, e, t, kind, velocity, step),
         None => {
             if physics.links.get_mut(e).is_some() {
@@ -2100,6 +2147,13 @@ fn sync_one(
     };
     let link = physics.links.at_mut(k);
     link.seen = step;
+    if link.off {
+        link.off = false;
+        if let Some(body) = physics.world.bodies.get_mut(link.body) {
+            body.set_enabled(true);
+            body.wake_up(true);
+        }
+    }
     // Rare: a door that becomes dynamic, a resized collider, edited terrain.
     let changed = link.kind != kind;
     if changed && !physics.change_link(k, kind, velocity) {
@@ -2161,6 +2215,9 @@ fn write_back(physics: &mut Physics3D, world: &mut World) {
     for k in 0..n {
         let i = physics.moving[k] as usize;
         let link = physics.links.at_mut(i);
+        if link.off {
+            continue;
+        }
         link.pushed = Velocity3D::default();
         let e = link.entity;
         let Some(body) = physics.world.bodies.get(link.body) else {

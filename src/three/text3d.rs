@@ -347,6 +347,7 @@ impl TextFrame {
         let (eye, forward) = (camera.position, camera.forward());
         world
             .query::<(ponko_ecs::Entity, &Text3D, &Transform3D)>()
+            .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
             .for_each(|(e, t, at)| {
                 if texts && !t.text.is_empty() && t.size > 0.0 {
                     order.push(((at.position - origin - eye).dot(forward), e));
