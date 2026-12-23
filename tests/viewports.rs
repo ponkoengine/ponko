@@ -110,7 +110,7 @@ fn render_layers_save_as_their_bits_and_load_back() {
             .world
             .spawn((d2::Transform::default(), RenderLayers::layer(1).with(3)));
         assert_eq!(ctx.world.get_json(icon, "RenderLayers").unwrap(), serde_json::json!(10));
-        let save = ctx.world.save();
+        let save = ctx.world.save().unwrap();
         ctx.world.clear();
         ctx.world.load(&save).unwrap();
         assert_eq!(ctx.world.get::<RenderLayers>(icon), Some(&RenderLayers(0b1010)));

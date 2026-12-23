@@ -441,7 +441,7 @@ Unread events expire at the next UI frame. `UiEvent` and `UiWidget` are
 `#[non_exhaustive]`: a `match` on them needs a `_` arm. Event IDs avoid callbacks borrowing
 the context and game state simultaneously.
 
-Tab/Shift-Tab traverses enabled controls. Arrows/d-pad use spatial navigation;
+Tab/Shift-Tab traverses enabled controls. Arrows, d-pad and left stick use spatial navigation;
 Enter, Space or gamepad South activates the focused control. Text inputs reserve
 left/right, Home/End, Backspace/Delete, Shift-selection and Ctrl/Cmd-A for editing;
 Enter submits. Clicking/dragging selects text. Text is UTF-8 with scalar-boundary
@@ -449,6 +449,50 @@ editing; grapheme-cluster editing and the clipboard are not provided. IME
 composition is, see [below](#typing-with-an-input-method-ime).
 Native committed Unicode is available to both UI and games as `ctx.input.typed_text()`.
 Custom hosts/tests can supply it through `ctx.input.insert_text()`.
+
+### Held keys and gamepad buttons
+
+The arrow keys, the d-pad, the left stick, Backspace and Delete repeat while
+they are held: one step at once, then, after `repeat_delay` seconds,
+`repeat_rate` steps a second. Enter, Escape and a gamepad's confirm and cancel
+never repeat. A held arrow stops at the end of a list instead of leaving it,
+and a direction held while a menu opens waits for a new press. The left stick
+counts from half way out, in the one direction it points along most.
+
+`UiNavigation` holds these settings, the buttons that confirm, cancel and open
+a context menu, and whether the left stick moves the focus at all. World panels
+follow the screen's UI. Offer the delay and rate on an accessibility page:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use ponko::prelude::*;
+# use ponko::input::GamepadButton;
+# use ponko::ui::UiNavigation;
+# fn apply(ctx: &mut Ctx) {
+ctx.ui.set_navigation(
+    UiNavigation::default()
+        .with_repeat_delay(0.8)
+        .with_repeat_rate(5.0)
+        .with_confirm(GamepadButton::East)
+        .with_cancel(GamepadButton::South),
+);
+# }
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:ui_navigation}}
+```
+
+</div>
+</div>
+
+A test or a host that calls `Ui::frame` itself gives what is held in
+`UiInput::keys_held` (with `dt`, the frame's time) and gets the same steps.
 
 ### Typing with an input method (IME)
 

@@ -939,9 +939,21 @@ impl Input {
     }
 
     pub(crate) fn refresh_actions(&mut self) {
+        self.refresh_actions_for(false);
+    }
+
+    /// With `new_players`, a pad was given to a player or taken from one.
+    fn refresh_actions_for(&mut self, new_players: bool) {
         self.touch.resolve_slots(&self.actions);
-        self.actions
-            .refresh(&self.keys, &self.mouse, &self.pads, &self.touch, &self.joysticks);
+        self.actions.refresh(
+            &self.keys,
+            &self.mouse,
+            &self.pads,
+            &self.touch,
+            &self.joysticks,
+            &self.controllers.players,
+            new_players,
+        );
     }
 
     // --- queries (exposed through Ctx) ---
@@ -1291,7 +1303,7 @@ impl Input {
                 .filter(|&b| state.buttons.edges.of(self.reader).pressed[b as usize])
                 .map(move |button| {
                     PressedInput::Button(ButtonBinding::Gamepad {
-                        pad: Gamepad(slot as u8),
+                        pad: Gamepad(slot as u8).into(),
                         button,
                     })
                 })
@@ -1305,7 +1317,7 @@ impl Input {
                 })
                 .map(move |axis| {
                     PressedInput::Axis(AxisBinding::Gamepad {
-                        pad: Gamepad(slot as u8),
+                        pad: Gamepad(slot as u8).into(),
                         axis,
                         deadzone: DEFAULT_DEADZONE,
                     })

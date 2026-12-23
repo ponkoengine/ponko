@@ -11,8 +11,11 @@ mod archive;
 mod dxc;
 mod flags;
 mod layout;
+mod licenses;
 mod notices;
+mod pe;
 mod smoke;
+mod tools;
 
 use layout::{Built, FileCopy, Format, Game, Metadata, Os, PackMeta, Platform, Source};
 use serde_json::Value;
@@ -672,6 +675,44 @@ fn feature_args(options: &Options) -> Vec<String> {
     out
 }
 
+/// Puts the icon, name and version into a Windows program; returns what to
+/// tell about it. A program they can't go into ships as it was built.
+fn windows_program(
+    plan: &mut layout::Plan,
+    game: &layout::Game,
+    icon: Option<&[u8]>,
+    engine: Option<&[String]>,
+) -> Vec<String> {
+    let mut notes = Vec::new();
+    let Some(entry) = plan.entries.iter_mut().find(|e| e.path == plan.program) else {
+        return notes;
+    };
+    let layout::Source::Copy(built) = &entry.source else {
+        return notes;
+    };
+    let file = entry.path.file_name().unwrap_or_default().to_string_lossy();
+    let about = pe::About {
+        name: &game.name,
+        version: &game.version,
+        file: &file,
+        icon,
+    };
+    let exe = std::fs::read(built).map_err(|e| format!("{}: {e}", built.display()));
+    let windowed = engine.is_some_and(|features| features.iter().any(|f| f == "window"));
+    if windowed && exe.as_deref().is_ok_and(|exe| pe::opens_a_console(exe) == Ok(true)) {
+        notes.push(
+            "Windows opens a console window beside the game: put \
+             `#![cfg_attr(not(debug_assertions), windows_subsystem = \"windows\")]` at the top of its main.rs"
+                .into(),
+        );
+    }
+    match exe.and_then(|exe| pe::with_resources(&exe, &about)) {
+        Ok(exe) => entry.source = layout::Source::Bytes(exe),
+        Err(e) => notes.push(format!("{file} has no icon, name and version in it: {e}")),
+    }
+    notes
+}
+
 /// What `build` made.
 struct BuildOutput {
     /// The executable (or the .wasm for the web).
@@ -956,7 +997,26 @@ fn third_party_notices(
         linked.retain(|(n, v)| !(n == package && v == version));
     }
     let crates = notices::crates(&full_metadata(options, project, triple)?)?;
-    notices::render(title, triple, &linked, &crates, &project.workspace_root)
+    let rust = standard_library(options, project, triple)?;
+    notices::render(title, triple, &linked, &crates, &rust, &project.workspace_root)
+}
+
+/// The standard library the program links on `triple`.
+fn standard_library(options: &Options, project: &Project, triple: &str) -> Result<notices::Rust, String> {
+    let rustc = |args: &[&str]| {
+        let mut cmd = build_rustc(options);
+        cmd.current_dir(&project.cwd).args(args);
+        output(cmd, "rustc")
+    };
+    let version = rustc(&["--version"])?;
+    let version = version.split_whitespace().nth(1).unwrap_or_default();
+    let folder = rustc(&["--print", "target-libdir", "--target", triple])?;
+    // Missing when the library is compiled with the game.
+    let files = std::fs::read_dir(folder.trim()).into_iter().flatten().flatten();
+    Ok(notices::Rust::new(
+        version,
+        files.map(|f| f.file_name().to_string_lossy().into_owned()),
+    ))
 }
 
 /// `ponko notices`: the third-party notices of a library.
@@ -978,8 +1038,8 @@ pub fn notices_command(options: &Options, cwd: &Path) -> Result<String, String> 
     let mut msg = format!("wrote {} ({count} libraries)", out.display());
     if !without.is_empty() {
         msg.push_str(&format!(
-            "\nnote: {} libraries ship no license file; their declared license is listed",
-            without.len()
+            "\nnote: add the license texts of these, which are not in it: {}",
+            without.join(", ")
         ));
     }
     Ok(msg)
@@ -1001,8 +1061,8 @@ fn locked_wasm_bindgen(workspace_root: &Path) -> Option<String> {
     None
 }
 
-/// Runs wasm-bindgen on the build into `dir` (as `web/build.sh` does).
-fn bindgen(wasm: &Path, dir: &Path, workspace_root: &Path) -> Result<(), String> {
+/// Fails when wasm-bindgen is missing, or not the version the game uses.
+fn check_wasm_bindgen(workspace_root: &Path) -> Result<(), String> {
     let locked = locked_wasm_bindgen(workspace_root);
     let install = format!(
         "cargo install wasm-bindgen-cli --version {}",
@@ -1021,6 +1081,11 @@ fn bindgen(wasm: &Path, dir: &Path, workspace_root: &Path) -> Result<(), String>
             "wasm-bindgen {have} is installed, but the game uses {locked}: {install}"
         ));
     }
+    Ok(())
+}
+
+/// Runs wasm-bindgen on the build into `dir` (as `web/build.sh` does).
+fn bindgen(wasm: &Path, dir: &Path) -> Result<(), String> {
     let _ = std::fs::remove_dir_all(dir);
     let status = Command::new("wasm-bindgen")
         .args([
@@ -1232,6 +1297,12 @@ pub fn package_command(options: &Options, cwd: &Path) -> Result<String, String> 
             .unwrap_or_else(|| project.target_dir.join("package")),
     );
 
+    // An app made on a Mac is sealed there, unless the hook signs it.
+    let sealed =
+        app && options.sign.is_none() && host.os == Os::Mac && matches!(platform.os, Os::Mac | Os::IosSimulator);
+    tools::check(options, &project, &platform, &host, explicit, sealed)?;
+    let dxc = dxc::for_package(&platform, game.windows_dxc, &project.target_dir)?;
+
     let BuildOutput {
         program: built,
         engine,
@@ -1269,18 +1340,17 @@ pub fn package_command(options: &Options, cwd: &Path) -> Result<String, String> 
     let (notices, count, without) = third_party_notices(options, &project, &triple, &game.name, edges, !example)?;
     if !without.is_empty() {
         notes.push(format!(
-            "{} libraries ship no license file in their source; their declared license and authors are listed",
-            without.len()
+            "add the license texts of these libraries, which are not in the notices: {}",
+            without.join(", ")
         ));
     }
 
-    let dxc = dxc::for_package(&platform, game.windows_dxc, &project.target_dir)?;
     let folder = layout::folder_name(&game, &platform);
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
     let _ = std::fs::remove_dir_all(out.join(&folder));
     let web_dir = out.join(format!(".{folder}-wasm-bindgen"));
     let plan = if platform.os == Os::Web {
-        bindgen(&built, &web_dir, &project.workspace_root)?;
+        bindgen(&built, &web_dir)?;
         layout::plan(
             &game,
             &platform,
@@ -1314,6 +1384,12 @@ pub fn package_command(options: &Options, cwd: &Path) -> Result<String, String> 
         .and_then(|plan| layout::with_libraries(plan, &libraries))
     };
     let plan = plan
+        .map(|mut plan| {
+            if platform.os == Os::Windows {
+                notes.extend(windows_program(&mut plan, &game, icon.as_deref(), engine.as_deref()));
+            }
+            plan
+        })
         .and_then(|plan| match dxc {
             Some(dxc) => dxc.add_to_plan(plan),
             None => Ok(plan),

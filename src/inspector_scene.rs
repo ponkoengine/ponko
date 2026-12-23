@@ -1780,7 +1780,7 @@ mod tests {
             );
             frame(&egui, &mut p, &mut ctx, vec![key(Key::Y, true)]);
             p.save_scene(&mut ctx, &path);
-            let before = ctx.world.save();
+            let before = ctx.world.save().unwrap();
             let reloaded = ctx.load_scene(&path);
             let _ = std::fs::remove_file(&file);
             assert_eq!(p.error, None);
@@ -1790,7 +1790,7 @@ mod tests {
                 "Save now writes there by default"
             );
             reloaded.unwrap();
-            assert_eq!(before["entities"], ctx.world.save()["entities"]);
+            assert_eq!(before["entities"], ctx.world.save().unwrap()["entities"]);
             frame(&egui, &mut p, &mut ctx, vec![]);
             assert_eq!(p.selected, None, "the load cleared the selection");
         }

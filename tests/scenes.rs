@@ -123,7 +123,7 @@ fn scenes_with_huge_entity_ids_are_errors_that_change_nothing() {
         let (slots, bytes) = (ctx.world.entity_slots(), ctx.world.allocated_bytes());
         for id in [50_000_000u64, 1 << 31] {
             // The issue's 181-byte file, with this id.
-            let mut scene = World::new().save();
+            let mut scene = World::new().save().unwrap();
             scene["entities"] = serde_json::json!([ { "entity": id,
                 "components": { "Transform2D": { "position": [0.0, 0.0], "rotation": 0.0, "scale": [1.0, 1.0] } } } ]);
             file.write(&scene.to_string());

@@ -46,6 +46,55 @@ fn assert_names_no_private_folder(program: &Path) {
 }
 
 #[test]
+fn missing_tools_are_said_before_the_build() {
+    let dir = std::env::temp_dir().join(format!("ponko-package-tools-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::create_dir_all(dir.join("no-tools")).unwrap();
+    let _dir = Remove(dir.clone());
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"tiny\"\nversion = \"1.0.0\"\nedition = \"2024\"\n[workspace]\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("src/main.rs"), "fn main() {}\n").unwrap();
+    // The toolchain itself, not rustup's names for it in PATH.
+    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+    let sysroot = Command::new(rustc).args(["--print", "sysroot"]).output().unwrap();
+    let sysroot = PathBuf::from(String::from_utf8(sysroot.stdout).unwrap().trim());
+    let refused = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_ponko"))
+            .current_dir(&dir)
+            .arg("package")
+            .args(args)
+            .env("PATH", dir.join("no-tools"))
+            .env("CARGO", env!("CARGO"))
+            .env(
+                "RUSTC",
+                sysroot
+                    .join("bin")
+                    .join(format!("rustc{}", std::env::consts::EXE_SUFFIX)),
+            )
+            .env("CARGO_TARGET_DIR", dir.join("target"))
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(!said.contains("building"), "built first: {said}");
+        String::from_utf8_lossy(&out.stderr).into_owned()
+    };
+    let web = refused(&["--web"]);
+    assert!(web.contains("cargo install wasm-bindgen-cli"), "{web}");
+    // A target nobody building this engine has installed.
+    let target = refused(&["--target", "riscv64gc-unknown-linux-musl"]);
+    assert!(
+        target.contains("rustup target add riscv64gc-unknown-linux-musl"),
+        "{target}"
+    );
+    let sign = refused(&["--sign", "no-such-signer"]);
+    assert!(sign.contains("no-such-signer"), "{sign}");
+}
+
+#[test]
 #[ignore = "builds the engine in release (minutes); the templates job of scripts/checks.yml runs it"]
 fn a_web_package_names_no_folder_of_the_machine_that_built_it() {
     if Command::new("wasm-bindgen").arg("--version").output().is_err() {
@@ -56,8 +105,14 @@ fn a_web_package_names_no_folder_of_the_machine_that_built_it() {
     let projects = std::env::temp_dir().join(format!("ponko-package-web-{}", std::process::id()));
     std::fs::create_dir_all(&projects).unwrap();
     let _projects = Remove(projects.clone());
-    let target =
-        std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| root.join("target/ponko-package-e2e"), PathBuf::from);
+    let (target, _target) = match std::env::var_os("CARGO_TARGET_DIR") {
+        Some(dir) => (PathBuf::from(dir), None),
+        None => {
+            // Not the other test's folder: it deletes its own.
+            let dir = root.join("target/ponko-package-web-e2e");
+            (dir.clone(), Some(Remove(dir)))
+        }
+    };
     let ponko = |dir: &Path, args: &[&str]| {
         let out = Command::new(env!("CARGO_BIN_EXE_ponko"))
             .current_dir(dir)

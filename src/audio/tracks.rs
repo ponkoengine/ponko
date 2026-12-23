@@ -36,6 +36,16 @@ impl Manager {
         }
     }
 
+    /// The page was hidden (`true`: the sound stops where it is) or shown.
+    #[cfg(target_arch = "wasm32")]
+    pub(super) fn pause(&self, paused: bool) {
+        match self {
+            Self::Browser(_, status) if paused => status.pause(),
+            Self::Browser(_, status) => status.resume(),
+            Self::Buffer(_) => {}
+        }
+    }
+
     /// A manager mixing into memory; `None` if Kira can't make one.
     pub(super) fn buffer(sample_rate: u32) -> Option<(Self, super::dsp::buffer::Output)> {
         Self::buffer_with(sample_rate, Default::default())

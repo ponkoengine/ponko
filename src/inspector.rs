@@ -663,7 +663,8 @@ impl Panels {
                     "Run the game; Stop puts the world back as it is now"
                 };
                 if ui.button("Play").on_hover_text(tip).clicked() {
-                    ctx.edit(|ed, ctx| ed.play(ctx));
+                    let played = ctx.edit(|ed, ctx| ed.play(ctx));
+                    self.report(played);
                 }
             } else if ui.button("Pause").clicked() {
                 ctx.time.pause();
@@ -1490,7 +1491,7 @@ mod tests {
         frame(&egui, &mut panels, &mut ctx, vec![]);
         assert_eq!(panels.selected, Some(e));
         // The same ids again, from a load: `e` may be another entity now.
-        let save = WorldReflect::save(&ctx.world);
+        let save = WorldReflect::save(&ctx.world).unwrap();
         ctx.replace_world(&save).unwrap();
         assert!(ctx.world.is_alive(e));
         frame(&egui, &mut panels, &mut ctx, vec![]);
@@ -1503,7 +1504,7 @@ mod tests {
     #[test]
     fn play_then_stop_from_the_panels_restores_the_world() {
         let (egui, mut panels, mut ctx, e) = edit_scene();
-        ctx.edit(|ed, ctx| ed.play(ctx));
+        ctx.edit(|ed, ctx| ed.play(ctx)).unwrap();
         ctx.world.despawn(e);
         frame(&egui, &mut panels, &mut ctx, vec![]);
         ctx.edit(|ed, ctx| ed.stop(ctx)).unwrap();
@@ -1801,7 +1802,7 @@ mod tests {
             ctx.editor.playing(),
             ctx.time.is_paused(),
             ctx.camera.center(),
-            ctx.world.save(),
+            ctx.world.save().unwrap(),
         )
     }
 

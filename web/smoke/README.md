@@ -171,6 +171,34 @@ The callback is subscribed late, after the failure, so the run also checks
 that a late subscriber gets it at once. `runtime-failures.test.mjs` checks
 the template's handling and the runner's checks without a browser.
 
+## The page's lifecycle
+
+`lifecycle.mjs` drives `examples/web_lifecycle.rs`, a game with a looping
+sound that saves when it is suspended (the guide's [A hidden
+page](../../book/src/web.md#a-hidden-page)):
+
+```sh
+node web/smoke/lifecycle.mjs --build               # all cases
+node web/smoke/lifecycle.mjs --case sound-paused   # one of them
+```
+
+- `hidden`: hiding the page gives the game `WindowEvent::Suspended` in one
+  last frame; then no frame runs and the `AudioContext` is suspended. Showing
+  it gives `Resumed`, and ticks and sound go on in the same context. Twice:
+  for `visibilitychange` alone (another tab) and with `pagehide` and
+  `pageshow` (the back-forward cache). Then the page is reloaded, a real
+  `pagehide`: the save the game made in that last frame must be there
+  (not in WebKit, which drops the storage requests of a page it closes).
+- `hidden-sound`: after `ctx.audio.set_play_while_hidden(true)` the sound
+  plays on while the page is hidden.
+- `sound-paused`: the runner suspends the game's `AudioContext`, as a browser
+  does for a phone call. `ctx.audio.unlocked()` must turn false, and a click, a
+  key press and showing the page must each start the sound again.
+
+A headless browser never hides a page, so the runner does what one does:
+`document.visibilityState` changes, the events fire, and animation frames
+wait until the page is shown.
+
 ## WebKit audio
 
 With the 2D fixture built, run these checks in headless WebKit:

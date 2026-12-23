@@ -860,7 +860,7 @@ fn a_key_binding_field_records_the_next_key_mouse_or_gamepad_button() {
     assert!(step(&mut ui, arrow(0.0, 1.0)).is_empty());
     assert_eq!(ui.focus(), Some(jump));
     let pad = ButtonBinding::Gamepad {
-        pad: Gamepad::from_slot(0).unwrap(),
+        pad: GamepadSelector::Any,
         button: GamepadButton::West,
     };
     let events = step(

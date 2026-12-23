@@ -496,6 +496,16 @@ pub fn report(message: impl std::fmt::Display) -> Option<CrashReport> {
     Some(report)
 }
 
+/// Runs `work`, which catches its own panics: they get no report. Where a
+/// panic ends the process whatever catches it (`panic = "abort"`), it does.
+#[cfg(feature = "window")]
+pub(crate) fn without_report<R>(work: impl FnOnce() -> R) -> R {
+    let was_writing = WRITING.with(|w| w.replace(w.get() || cfg!(panic = "unwind")));
+    let done = work();
+    WRITING.with(|w| w.set(was_writing));
+    done
+}
+
 /// The engine's own fatal errors: a run that ends with an error.
 pub(crate) fn report_error(error: &crate::error::Error) {
     let _ = report(error);
@@ -980,7 +990,8 @@ impl Running {
 }
 
 thread_local! {
-    /// This thread is writing a report: a panic inside it gets none.
+    /// This thread is writing a report, or catches its panics itself
+    /// (`without_report`): a panic inside gets none.
     static WRITING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
