@@ -255,6 +255,8 @@ pub struct Ctx {
     /// `load_scene`, the editor or the control endpoint), where the editor
     /// saves back to.
     pub(crate) scene_file: Option<String>,
+    /// The reflected resources right after that scene was loaded.
+    pub(crate) scene_resources: serde_json::Map<String, serde_json::Value>,
     /// The editor's undo and redo history and Play snapshot, shared by the
     /// inspector and the control endpoint's `editor.*` methods so a person
     /// and an agent edit the same world the same way. Empty (no cost) until
@@ -560,6 +562,7 @@ impl Ctx {
             in_setup: false,
             scene_loads: 0,
             scene_file: None,
+            scene_resources: serde_json::Map::new(),
             editor: crate::editor::Editor::default(),
             input: Input::new(),
             gamepad_driver: Default::default(),
@@ -740,6 +743,9 @@ impl Ctx {
         self.pump_asset_groups();
         self.pump_streaming();
         self.audio.advance_mixer(self.time.frame_dt());
+        for ended in self.audio.backend.ended.drain(..) {
+            self.events.send(ended);
+        }
         // Tiles for entities naming a terrain file, wherever they came from.
         #[cfg(feature = "3d")]
         crate::three::follow_terrain_files(self);
@@ -1367,6 +1373,11 @@ impl Ctx {
                     self.assets.report_reload(name, applied.map_err(String::from));
                     continue;
                 }
+                Asset::Prefab => {
+                    let applied = self.reload_prefab(&name);
+                    self.assets.report_reload(name, applied);
+                    continue;
+                }
                 Asset::Level => {
                     let applied = self.reload_level(&name);
                     self.assets.report_reload(name, applied);
@@ -1500,6 +1511,7 @@ impl Ctx {
         self.perf.headless = headless;
         self.gfx.headless = headless;
         self.audio.headless = headless;
+        self.audio.backend.set_headless(headless);
     }
 
     /// Queues the HUD's drawing for this frame (the game loop calls it

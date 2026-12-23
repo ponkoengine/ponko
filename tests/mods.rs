@@ -260,7 +260,7 @@ fn a_prefab_tree_that_changes_an_included_prefab_is_checked_by_component_name() 
     // Changes to an included prefab are partial: the names are checked.
     let tree = r#"{"format":"ponko-prefab","version":2,"entities":[
         {"entity":1,"prefab":"prefabs/slime.json","components":{"Slime":{"speed":2.0}},
-         "parts":[{"part":0,"components":{"Ghost":{}}}]}]}"#;
+         "parts":{"1":{"components":{"Ghost":{}}}}}]}"#;
     let err = mount_err(ModSet::new().with(simple("tree", &[("prefabs/king.json", tree)])));
     assert_eq!(err.problem(), &ModProblem::UnknownComponent("Ghost".into()));
     let fine = tree.replace("Ghost", "Slime");
