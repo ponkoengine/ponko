@@ -784,6 +784,12 @@ impl Physics {
         true
     }
 
+    /// The world-space box around `e`'s collider, as of the last step.
+    pub(crate) fn box_of(&self, e: Entity) -> Option<(Vec2, Vec2)> {
+        let aabb = self.world.colliders.get(self.links.get(e)?.collider)?.compute_aabb();
+        Some((from_rp(aabb.mins), from_rp(aabb.maxs)))
+    }
+
     /// The mass of a body (from its collider's density and area).
     ///
     /// ```

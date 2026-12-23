@@ -376,6 +376,70 @@ static void a_puff_plays_where_something_died_and_leaves_nothing_behind() {
     check(run(60) == 1, "effect: and gone when it is over");
 }
 
+// ANCHOR: interact
+struct Door { bool open; };
+struct Chest { std::uint32_t coins; };
+struct Villager { const char* says; };
+struct Purse { std::uint32_t coins; };
+struct Speech { const char* text; }; // drawn by your UI
+
+static void furnish(ponko::ctx& ctx, ponko::entity hero) {
+    auto world = ctx.world();
+    ctx.set_uses(hero, "interact"); // the action's name
+    ctx.set_usable(world.spawn(ponko::transform_at({200, 100}), ponko::rect_collider({40, 10}),
+                               ponko::fixed_body(), Door{false}), "Open");
+    ctx.set_usable(world.spawn(ponko::transform_at({300, 100}), Chest{20}),
+                   "Open", 0, 0.5f); // hold the button for half a second
+    ctx.set_usable(world.spawn(ponko::transform_at({400, 100}), Villager{"Lovely day!"}), "Talk", 70);
+}
+
+static void use_things(ponko::ctx& ctx) {
+    auto world = ctx.world();
+    for (const auto& [by, thing] : ctx.used()) {
+        if (const auto door = world.try_get<Door>(thing)) {
+            world.set(thing, Door{!door->open});
+            ctx.set_usable(thing, door->open ? "Open" : "Close");
+            if (door->open) world.set(thing, ponko::rect_collider({40, 10}));
+            else world.remove<ponko::collider>(thing); // walk through
+        } else if (const auto chest = world.try_get<Chest>(thing)) {
+            world.set_resource(Purse{world.resource<Purse>().coins + chest->coins});
+            ctx.remove_usable(thing); // empty: nothing to do here any more
+        } else if (const auto villager = world.try_get<Villager>(thing)) {
+            world.set_resource(Speech{villager->says});
+        }
+    }
+}
+// ANCHOR_END: interact
+
+static void a_door_a_chest_and_a_villager_are_used_one_after_the_other() {
+    struct Hero { ponko::entity e; };
+    auto world = ponko::game("interact", 640, 480)
+        .physics({0, 0})
+        .sim_system(use_things, "use_things")
+        .sim_system([](ponko::ctx& ctx) {
+            const std::uint64_t tick = ctx.sim_tick();
+            const float x = 200.0f + 100.0f * static_cast<float>(std::min<std::uint64_t>(tick / 60, 2));
+            ctx.world().set(ctx.world().resource<Hero>().e, ponko::transform_at({x, 130}));
+            if (tick % 60 == 10) ctx.feed_input(ponko::input_event::key(PONKO_KEY_E, true));
+            if (tick % 60 == 50) ctx.feed_input(ponko::input_event::key(PONKO_KEY_E, false));
+        }, "hero")
+        .run_headless(180, [](ponko::ctx& ctx) {
+            ponko::action_map bindings;
+            bindings.button("interact", {PONKO_KEY_E});
+            ctx.set_actions(bindings);
+            ctx.world().set_resource(Purse{0});
+            ctx.world().set_resource(Speech{""});
+            const auto hero = ctx.world().spawn(ponko::transform_at({200, 130}));
+            ctx.world().set_resource(Hero{hero});
+            furnish(ctx, hero);
+        });
+    check(world.resource<Purse>().coins == 20, "interact: the chest gave its coins once");
+    check(std::string(world.resource<Speech>().text) == "Lovely day!", "interact: the villager spoke");
+    bool open = false;
+    world.each([&](const Door& d) { open = d.open; });
+    check(open, "interact: the door is open");
+}
+
 // ---- Time ---------------------------------------------------------------------------
 // ANCHOR: fuse
 struct Fuse { float explodes_at; };
@@ -1929,6 +1993,7 @@ int main() {
     an_enemy_closes_in_and_stops_at_arms_length();
     a_sure_drop_always_leaves_a_coin_and_no_chance_never_does();
     a_puff_plays_where_something_died_and_leaves_nothing_behind();
+    a_door_a_chest_and_a_villager_are_used_one_after_the_other();
     a_jump_leaves_the_floor_once_and_lands();
     a_dash_is_ready_again_after_its_cooldown();
     the_next_key_pressed_becomes_the_jump_key();

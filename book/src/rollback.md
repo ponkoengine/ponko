@@ -170,7 +170,18 @@ The session's settings, packets, stalls and stats are `Rollback`'s
   otherwise. C and C++ components are copied as bytes unless they have a
   destructor. **Resources** are saved only if registered with
   `World::snapshot_resource`; others (a score shown in the UI, a sound
-  handle) keep their values through a rollback.
+  handle) keep their values through a rollback. The engine registers its
+  own: the state machines of `Game::state` and the clock of the timers.
+- **[States](states.md)** come back with their stack, tick counts and
+  waiting change. On-enter and on-exit work runs again with its tick; a
+  state screen follows the state the frame shows.
+- **The [hierarchy](hierarchy.md)** comes back too: what hangs off an entity
+  that died goes in the same tick as without a rollback, and children keep
+  their order.
+- **Streamed ground** (`LargeTerrain`, `Planet`, `FarTerrain`) is made by the
+  frames. When a rollback goes back to before it last changed, its next
+  update puts its entities back, from the data it holds, without building
+  anything again.
 - **Entity ids:** a load restores the allocator too, so the next spawns,
   direct or through commands, get the ids they got the first time. While a
   session runs, the ids commands set aside are tidied after every tick

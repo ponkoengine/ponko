@@ -2828,7 +2828,7 @@ impl Ui {
         self.external_fonts = false;
         std::mem::swap(&mut self.measure, text);
     }
-    pub(super) fn scale(&self) -> f32 {
+    pub(crate) fn scale(&self) -> f32 {
         self.scale
     }
     /// Physical pixels per layout unit, the size text is measured at.

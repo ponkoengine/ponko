@@ -89,6 +89,8 @@ pub(crate) struct GameState {
     /// finished (`None`: not yet in this world), so that a tick run again
     /// shows its change filters what they saw the first time.
     pub(crate) seen: Vec<Option<u64>>,
+    /// The same for the hierarchy's last update.
+    pub(crate) links: Option<u64>,
 }
 
 impl GameState {
