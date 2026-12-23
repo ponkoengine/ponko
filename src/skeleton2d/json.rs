@@ -742,8 +742,12 @@ fn folder_end(path: &str) -> Option<usize> {
     }
 }
 
-/// `image` relative to the folder of the file at `path`.
+/// `image` relative to the folder of the file at `path`, with the `./` and
+/// `../` that Spine writes (`"images": "./images/"`) worked out.
 pub(crate) fn beside(path: &str, image: &str) -> String {
+    if image.split('/').any(|part| matches!(part, "" | "." | "..")) {
+        return crate::assets::beside(path, image);
+    }
     match folder_end(path) {
         Some(i) => format!("{}/{image}", &path[..i]),
         None => image.to_string(),
