@@ -6,7 +6,7 @@ mod common;
 use common::TempAsset;
 use ponko::attach::Attached;
 use ponko::d2::Transform as Transform2D;
-use ponko::hierarchy::{HierarchyExt, PrefabInstance};
+use ponko::hierarchy::PrefabInstance;
 use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
