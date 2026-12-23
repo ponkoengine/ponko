@@ -376,6 +376,29 @@ pub unsafe extern "C" fn ponko_game_debug_toggle(game: *mut PonkoGame, toggle: *
     }
 }
 
+/// Pixel art drawn for `width` x `height` art pixels (Rust
+/// `Game::pixel_art`): textures are sharp, and the main 2D camera shows every
+/// art pixel as the same whole number of the display's pixels. Neither may
+/// be 0.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_game_pixel_art(std::ptr::null_mut(), 320, 180) } as u32, 1);
+/// ```
+/// # Safety
+/// `game` must be null or a live game.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_game_pixel_art(game: *mut PonkoGame, width: u32, height: u32) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        build(game, |g| {
+            if width == 0 || height == 0 {
+                reject(g, "the art's size must be at least 1 by 1")
+            } else {
+                ok(g.pixel_art(width, height))
+            }
+        })
+    }
+}
+
 /// Reloads textures from `assets/` when their files change, under the same
 /// handles. On by default in debug builds of the engine, off in release;
 /// `PONKO_HOT_RELOAD=1` or `0` overrides. See `ponko_ctx_reloaded_textures`.

@@ -6468,6 +6468,8 @@ enum PonkoStatus ponko_ctx_control_port(struct PonkoCtx *ctx, uint16_t *out_port
 
 enum PonkoStatus ponko_game_debug_toggle(struct PonkoGame *game, const char *toggle, bool on);
 
+enum PonkoStatus ponko_game_pixel_art(struct PonkoGame *game, uint32_t width, uint32_t height);
+
 enum PonkoStatus ponko_game_hot_reload(struct PonkoGame *game, bool on);
 
 enum PonkoStatus ponko_game_inspector(struct PonkoGame *game, bool on);

@@ -31,11 +31,6 @@ frame resets and action queries allocate nothing.
 </div>
 </div>
 
-> **Not in 0.2.0:** the short methods `button`, `axis`, `axis2` and `move2d`. On
-> `main`, for 0.3.0; 0.2.0 has `map.set(name, Action::..)`. With 0.2.0 from
-> crates.io, [depend on `main`](getting-started.md#your-first-game) to use them
-> now.
-
 Each line binds one action: `button`, `axis` (-1 to 1) or `axis2` (a vector).
 Several sources go in a tuple (C++: in braces):
 

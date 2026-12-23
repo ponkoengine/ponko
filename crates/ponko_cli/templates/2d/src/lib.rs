@@ -41,6 +41,8 @@ pub fn game() -> Game {
         // the game is out.
         .app_id("{{project-name}}")
         .crash_reports(CrashReports::default().game_version(env!("CARGO_PKG_VERSION")))
+        // Pixel art? Add `.pixel_art(320, 180)`: sharp pixels, all the same
+        // size, 320 x 180 of them in a window of any size.
         .sim_system(movement)
         .system(read_input)
         .system(draw)
