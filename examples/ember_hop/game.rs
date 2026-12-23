@@ -1255,7 +1255,7 @@ pub fn draw_overlay(ctx: &mut Ctx) {
     // window the game starts with); a run's camera is the `FollowCamera`.
     if title_shown(ctx) {
         let window = Rect::new(0.0, 0.0, ctx.window_size().x, ctx.window_size().y);
-        fit2d::fit_camera(&mut ctx.camera, TITLE_VIEW, window);
+        ctx.camera.fit(TITLE_VIEW, window);
     }
     let art = *ctx.world.resource::<Art>();
     // Light around the hero, the sparks, lit braziers and the lantern.
@@ -1523,12 +1523,9 @@ pub fn hud_text(ctx: &mut Ctx) -> Vec<fit2d::Placed> {
     let mut top = room.min.y + (room.size().y - height) / 2.0 - 40.0;
     // A tall window (a phone held upright) has room above the title scene:
     // the text goes there, not over the scene.
-    let window = Rect::new(0.0, 0.0, ctx.window_size().x, ctx.window_size().y);
-    if title_shown(ctx)
-        && let Some(scene) = fit2d::fitted(TITLE_VIEW, window)
-        && scene.min.y - room.min.y >= height + 28.0
-    {
-        top = room.min.y + (scene.min.y - room.min.y - height) / 2.0;
+    let above = ctx.camera.world_to_screen(TITLE_VIEW.min).y - room.min.y;
+    if title_shown(ctx) && above >= height + 28.0 {
+        top = room.min.y + (above - height) / 2.0;
     }
     let top = top + MENU_RISE * (1.0 - shown);
     placed.extend(fit2d::stack_lines(lines, 1.4, room, 14.0, Some(top)));
