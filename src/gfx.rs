@@ -1570,6 +1570,9 @@ impl Graphics {
         self.watcher
             .forget(|a| matches!(a, Asset::Texture(t) | Asset::PackedTileset(t, _) if t.id == id));
         self.texture_names.remove(id);
+        self.lights2d
+            .normal_maps
+            .retain(|&texture, map| texture != id && map.id != id);
         #[cfg(feature = "3d")]
         {
             self.assets3d.render_targets.retain(|t| t.id != id);

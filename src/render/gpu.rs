@@ -462,7 +462,7 @@ pub(super) struct SpritePass<'a> {
 pub(super) struct Lighting<'a> {
     pub(super) lights: &'a super::lights2d::Lights2D,
     pub(super) frame: &'a crate::light2d::LightFrame2D,
-    pub(super) normal_maps: &'a [Option<crate::texture::Texture>],
+    pub(super) normal_maps: &'a crate::light2d::NormalMaps,
 }
 
 /// An offscreen copy of one frame on its way back to the CPU.
