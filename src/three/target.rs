@@ -4,7 +4,7 @@
 //! can't be handed to what writes one.
 
 use crate::error::OrPanic as _;
-use glam::{Mat4, Vec2, Vec3, Vec4};
+use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 
 use super::{Camera3D, Mesh, ScreenEffect};
 use crate::camera::RenderLayers;
@@ -455,10 +455,11 @@ impl TargetCamera {
     pub fn reflection(camera: Camera3D, target: RenderTarget, level: f32) -> Self {
         let mut mirrored = camera;
         mirrored.position.y = 2.0 * level - camera.position.y;
-        // Forward and up mirror in y; the image comes out upside down,
-        // which the flipped lookup undoes.
-        let forward = camera.forward() * Vec3::new(1.0, -1.0, 1.0);
-        mirrored.rotation = super::look_rotation(forward);
+        // The camera's axes mirrored in y, with its up turned round (a
+        // rotation can't mirror): the image comes out upside down, which
+        // the flipped lookup undoes. Holds for any roll.
+        let q = camera.rotation;
+        mirrored.rotation = Quat::from_xyzw(-q.x, q.y, -q.z, q.w);
         Self {
             clip_plane: Some(Vec4::new(0.0, 1.0, 0.0, -level)),
             ..Self::new(mirrored, target)
@@ -686,7 +687,7 @@ impl Graphics {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glam::{Quat, Vec2};
+    use glam::EulerRot;
 
     fn camera() -> Camera3D {
         let mut c = Camera3D::new(Vec2::new(800.0, 600.0));
@@ -743,5 +744,40 @@ mod tests {
         let (f, g) = (c.forward(), r.camera.forward());
         assert!((g - Vec3::new(f.x, -f.y, f.z)).length() < 1e-5);
         assert_eq!(r.clip_plane, Some(Vec4::new(0.0, 1.0, 0.0, -2.0)));
+        // For a level camera, up stays up.
+        let level = super::super::look_rotation(g);
+        assert!(r.camera.rotation.dot(level).abs() > 1.0 - 1e-6);
+    }
+
+    #[test]
+    fn reflections_line_up_however_the_camera_is_turned() {
+        let down = -std::f32::consts::FRAC_PI_2;
+        let mut turns = vec![Quat::IDENTITY];
+        for i in 0..12 {
+            let a = i as f32 * 0.55;
+            // Rolled; straight down at any heading; shaken about every axis.
+            turns.push(Quat::from_rotation_x(-0.3) * Quat::from_rotation_z(a));
+            turns.push(Quat::from_rotation_y(a) * Quat::from_rotation_x(down));
+            turns.push(Quat::from_euler(EulerRot::YXZ, a, -0.2 * a, 0.7 * a));
+        }
+        let target = RenderTarget::from_texture(Texture::new(1, 8, 8));
+        for rotation in turns {
+            let mut c = Camera3D::new(Vec2::new(800.0, 600.0));
+            c.position = Vec3::new(1.0, 6.0, 2.0);
+            c.rotation = rotation;
+            let r = TargetCamera::reflection(c, target, 2.0).camera;
+            for at in [Vec3::new(0.4, 0.3, 5.0), Vec3::new(-1.0, 0.8, 9.0)] {
+                // A point the camera sees, and what the mirror shows there.
+                let p = c.position + c.forward() * at.z + c.rotation * Vec3::new(at.x, at.y, 0.0);
+                let behind = Vec3::new(p.x, 4.0 - p.y, p.z);
+                let seen = c.view_proj().project_point3(p);
+                let mirrored = r.view_proj().project_point3(behind);
+                let flipped = Vec2::new(mirrored.x, -mirrored.y);
+                assert!(
+                    (seen.truncate() - flipped).length() < 1e-3,
+                    "{rotation}: {seen} against {mirrored}"
+                );
+            }
+        }
     }
 }

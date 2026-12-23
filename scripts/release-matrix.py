@@ -116,7 +116,7 @@ REQUIRES = {
 
 # Job-level env of a source job that the Linux job replaces: it has one
 # build tree (CARGO_TARGET_DIR below).
-JOB_ENV_DROPPED = ("CARGO_TARGET_DIR",)
+JOB_ENV_DROPPED = ("CARGO_TARGET_DIR", "CARGO_BUILD_BUILD_DIR")
 
 # Third-party actions, pinned to a full commit (the comment names the
 # version). `uses:` lines from checks.yml are pinned too; one whose action or
@@ -194,6 +194,7 @@ LINUX_HEAD = """\
     timeout-minutes: 150
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/target
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7

@@ -72,7 +72,7 @@ fn apply_decals(s_in: Surface, geometric: vec3<f32>, layers: u32, dp_x: vec3<f32
         if amount <= 0.0 { continue; }
         s.albedo = mix(s.albedo, color * tint.rgb, amount);
         if images.y >= 0.0 {
-            var m = textureSampleGrad(decal_array, decal_sampler, uv_at, i32(images.y), slope_x, slope_y).xyz * 2.0 - 1.0;
+            var m = ponko_normal_from_map(textureSampleGrad(decal_array, decal_sampler, uv_at, i32(images.y), slope_x, slope_y).xyz);
             m = vec3<f32>(m.xy * images.z, m.z);
             // The map's own tilt, added to the surface's normal.
             let tilted = x_axis * m.x + y_axis * m.y + z_axis * m.z - z_axis;

@@ -1944,10 +1944,26 @@ pub struct WaterPlugin;
 impl crate::game::Plugin for WaterPlugin {
     fn build(&self, game: crate::game::Game) -> crate::game::Game {
         let game = game.add(crate::game::Phase::Late, update_water);
+        // After every system that may still turn the camera (a shake).
+        let game = game.add(crate::game::Phase::Draw, aim_mirrors);
         #[cfg(feature = "physics3d")]
         let game = game.add(crate::game::Phase::BeforePhysics, float_bodies);
         game
     }
+}
+
+/// Aims the planar reflections from where the camera is now: systems after
+/// [`update_water`] in its phase, such as a camera shake, may have moved it.
+fn aim_mirrors(ctx: &mut Ctx) {
+    let camera = ctx.scene3d.camera;
+    let cameras = &mut ctx.scene3d.passes.target_cameras;
+    ctx.world.query::<&Water>().for_each(|water| {
+        if let Some(target) = water.parts.reflection
+            && let Some(mirror) = cameras.iter_mut().find(|c| c.target == target)
+        {
+            *mirror = TargetCamera::reflection(camera, target, water.desc.level);
+        }
+    });
 }
 
 /// The planar reflection's size for a window of `window` pixels.

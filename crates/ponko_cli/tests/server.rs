@@ -75,6 +75,7 @@ fn the_server_template_accepts_its_client_and_stops_on_sigterm() {
         .current_dir(&dir)
         .args(["test", "--quiet"])
         .env("CARGO_TARGET_DIR", &target)
+        .env("CARGO_BUILD_BUILD_DIR", &target)
         .status()
         .unwrap();
     assert!(tested.success(), "cargo test in the generated server");
@@ -82,6 +83,7 @@ fn the_server_template_accepts_its_client_and_stops_on_sigterm() {
         .current_dir(&dir)
         .args(["build", "--quiet", "--bins", "--examples"])
         .env("CARGO_TARGET_DIR", &target)
+        .env("CARGO_BUILD_BUILD_DIR", &target)
         .status()
         .unwrap();
     assert!(built.success(), "cargo build in the generated server");
@@ -94,6 +96,7 @@ fn the_server_template_accepts_its_client_and_stops_on_sigterm() {
         .arg(projects.join("package"))
         .env("SERVER_ADDR", BIND_ADDRESS)
         .env("CARGO_TARGET_DIR", &target)
+        .env("CARGO_BUILD_BUILD_DIR", &target)
         .output()
         .unwrap();
     assert!(

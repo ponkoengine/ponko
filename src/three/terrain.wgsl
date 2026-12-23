@@ -62,7 +62,7 @@ fn surface(s: Surface) -> Surface {
             let uv = world.xz * k;
             albedo += textureSampleGrad(custom_array0, material_sampler, uv, i, dx.xz * k, dy.xz * k).rgb * (w * tri.y);
             if normals {
-                let m = textureSampleGrad(custom_array1, material_sampler, uv, i, dx.xz * k, dy.xz * k).xyz * 2.0 - 1.0;
+                let m = ponko_normal_from_map(textureSampleGrad(custom_array1, material_sampler, uv, i, dx.xz * k, dy.xz * k).xyz);
                 tilt += vec3<f32>(m.x, 0.0, -m.y) * (w * tri.y);
                 up += m.z * w * tri.y;
             }
@@ -74,7 +74,7 @@ fn surface(s: Surface) -> Surface {
             let gy = vec2<f32>(dy.z * flip.x, -dy.y) * k;
             albedo += textureSampleGrad(custom_array0, material_sampler, uv, i, gx, gy).rgb * (w * tri.x);
             if normals {
-                let m = textureSampleGrad(custom_array1, material_sampler, uv, i, gx, gy).xyz * 2.0 - 1.0;
+                let m = ponko_normal_from_map(textureSampleGrad(custom_array1, material_sampler, uv, i, gx, gy).xyz);
                 tilt += vec3<f32>(0.0, m.y, m.x * flip.x) * (w * tri.x);
                 up += m.z * w * tri.x;
             }
@@ -86,7 +86,7 @@ fn surface(s: Surface) -> Surface {
             let gy = vec2<f32>(-dy.x * flip.y, -dy.y) * k;
             albedo += textureSampleGrad(custom_array0, material_sampler, uv, i, gx, gy).rgb * (w * tri.z);
             if normals {
-                let m = textureSampleGrad(custom_array1, material_sampler, uv, i, gx, gy).xyz * 2.0 - 1.0;
+                let m = ponko_normal_from_map(textureSampleGrad(custom_array1, material_sampler, uv, i, gx, gy).xyz);
                 tilt += vec3<f32>(-m.x * flip.y, m.y, 0.0) * (w * tri.z);
                 up += m.z * w * tri.z;
             }

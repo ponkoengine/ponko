@@ -116,9 +116,17 @@ replicated. No code marks anything again.
   a menu, call `ctx.net.host(..)` or `ctx.net.play_offline()` first, then load.
   A game that waits for a code from the lobby server loads once
   `ctx.net.status()` is `Online`.
-- **Each player has the character they had.** Guests are known by their name,
-  so it works the next evening too, as long as they join under the same one.
-  The host's character is always the host's.
+- **Each player has the character they had.** It works the next evening too,
+  under any name: the engine makes a secret for each player, keeps it in the
+  game's [storage](storage.md) (`ponko/player.key`), and shows each saved world
+  a key made from it. Two players may swap names and still get their own
+  character. It works for every way to join: an address, a code, a browser.
+- **Another host.** Give the save to a friend who hosts it from now on: they
+  play the character they had in it, and yours waits until you join. Somebody
+  who had none plays the host's.
+- **A new computer**, or a cleared browser, is a new player: copy the game's
+  storage folder along to stay the same one. Two games started on one computer
+  share the secret; there the name tells them apart.
 - **Who isn't there** has a character that waits where it was saved. It is
   switched off ([`Disabled`](hierarchy.md)): nobody sees it, and no system moves
   it. It is there again when its player joins, and it stays in the next save

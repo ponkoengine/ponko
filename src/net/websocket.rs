@@ -365,6 +365,8 @@ mod native {
         silence: Duration,
         /// Where each connection comes from.
         peers: BTreeMap<u64, WebPeer>,
+        /// Connections that closed, for the session to hear of.
+        gone: Vec<u64>,
         next_id: u64,
         /// The connection read first on the next poll, so one busy browser
         /// can't starve the others.
@@ -382,6 +384,7 @@ mod native {
                 heard: BTreeMap::new(),
                 silence: SILENCE_TIMEOUT,
                 peers: BTreeMap::new(),
+                gone: Vec::new(),
                 next_id: 1,
                 cursor: 0,
             })
@@ -405,11 +408,31 @@ mod native {
             match send(ws, bytes) {
                 Ok(sent) => sent,
                 Err(_) => {
-                    self.conns.remove(&id);
-                    self.peers.remove(&id);
+                    self.forget(id);
                     false
                 }
             }
+        }
+
+        /// Whether connection `to` took everything sent so far: a new packet
+        /// wouldn't wait behind older ones.
+        pub(in crate::net) fn has_room(&mut self, to: SocketAddr) -> bool {
+            let Some(ws) = conn_id(to).and_then(|id| self.conns.get_mut(&id)) else {
+                return true;
+            };
+            !matches!(ws.flush(), Err(tungstenite::Error::Io(e)) if e.kind() == io::ErrorKind::WouldBlock)
+        }
+
+        fn forget(&mut self, id: u64) {
+            self.conns.remove(&id);
+            self.peers.remove(&id);
+            self.gone.push(id);
+        }
+
+        /// A connection that closed since the last call: a browser player who
+        /// closed the page says nothing, but their TCP connection ends.
+        pub(in crate::net) fn departed(&mut self) -> Option<SocketAddr> {
+            self.gone.pop().map(conn_addr)
         }
 
         /// Where connection `addr` comes from, while it is open.
@@ -442,10 +465,7 @@ mod native {
                         return Some((conn_addr(id), n));
                     }
                     Ok(None) => {}
-                    Err(_) => {
-                        self.conns.remove(&id);
-                        self.peers.remove(&id);
-                    }
+                    Err(_) => self.forget(id),
                 }
             }
             None
@@ -483,11 +503,13 @@ mod native {
                 self.handshake(pending, result);
             }
             // Gone connections (closed elsewhere) and silent ones.
-            let (conns, peers, silence) = (&mut self.conns, &mut self.peers, self.silence);
+            let (conns, peers, gone, silence) = (&mut self.conns, &mut self.peers, &mut self.gone, self.silence);
             self.heard.retain(|id, heard| {
                 let keep = conns.contains_key(id) && now - *heard <= silence;
                 if !keep {
-                    conns.remove(id);
+                    if conns.remove(id).is_some() {
+                        gone.push(*id);
+                    }
                     peers.remove(id);
                 }
                 keep
@@ -520,6 +542,23 @@ mod native {
                 }
                 Err(HandshakeError::Interrupted(mid)) => self.handshakes.push((pending, mid)),
                 Err(HandshakeError::Failure(_)) => {} // not a WebSocket client
+            }
+        }
+    }
+
+    impl Drop for WebListener {
+        fn drop(&mut self) {
+            // Closing a socket with unread bytes resets it, and the last
+            // packets (the goodbyes) would be lost with it.
+            let mut buf = [0; 1500];
+            for ws in self.conns.values_mut() {
+                let _ = ws.close(None);
+                let _ = ws.flush();
+                for _ in 0..256 {
+                    if !matches!(read(ws, &mut buf), Ok(Some(_))) {
+                        break;
+                    }
+                }
             }
         }
     }
@@ -606,6 +645,11 @@ mod native {
                     Err(mpsc::TryRecvError::Disconnected) => self.close("the connect thread stopped".into()),
                 }
             }
+        }
+
+        /// Whether the connection ended, or could never be made.
+        pub(in crate::net) fn is_closed(&self) -> bool {
+            matches!(self.state, State::Closed)
         }
 
         fn close(&mut self, why: String) {

@@ -118,6 +118,7 @@ fn a_web_package_names_no_folder_of_the_machine_that_built_it() {
             .current_dir(dir)
             .args(args)
             .env("CARGO_TARGET_DIR", &target)
+            .env("CARGO_BUILD_BUILD_DIR", &target)
             .output()
             .unwrap();
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
@@ -156,6 +157,7 @@ fn a_fresh_project_packages_for_the_host_with_one_command() {
         .current_dir(projects.join("fresh_game"))
         .arg("package")
         .env("CARGO_TARGET_DIR", &target)
+        .env("CARGO_BUILD_BUILD_DIR", &target)
         .output()
         .unwrap();
     let report = String::from_utf8_lossy(&packaged.stdout);

@@ -88,8 +88,10 @@ fn bilinear(image: &Rgb32FImage, u: f32, v: f32, wrap_x: bool) -> Vec3 {
 
 /// # Loading environment maps
 impl Graphics {
-    /// Loads a linear HDR or EXR environment image from the asset sources
-    /// or `assets/`. The latitude-longitude image is 2:1, with +Y at the
+    /// Loads an environment image from the asset sources or `assets/`: HDR
+    /// or EXR (linear light, best), or any other image the engine reads
+    /// (PNG, JPEG...), whose 8-bit colors are taken as sRGB and are never
+    /// brighter than 1. The latitude-longitude image is 2:1, with +Y at the
     /// top and +X at the center.
     ///
     /// ```no_run
@@ -127,7 +129,8 @@ impl Graphics {
         }))
     }
 
-    /// Loads a linear HDR or EXR cubemap as six images, in the order
+    /// Loads a cubemap as six images (of the formats
+    /// [`load_environment`](Self::load_environment) reads), in the order
     /// +X, -X, +Y, -Y, +Z, -Z. At each face center the directions to
     /// the right and up are respectively (-Z, +Y), (+Z, +Y), (+X, -Z),
     /// (+X, +Z), (+X, +Y) and (-X, +Y).
@@ -171,12 +174,77 @@ impl Graphics {
         let found = self.asset_sources.find(path)?;
         let origin = found.origin.clone();
         let bytes = found.into_bytes().map_err(|e| e.with_path(path))?;
-        let image = image::load_from_memory(&bytes)
-            .map_err(|e| Error::decode(path, format!("{} is not a valid image: {e}", origin.describe(path))))?
-            .into_rgb32f();
+        let limits = self.asset_sources.image_limits();
+        let image = limits.scope(&origin, || {
+            crate::assets::decode_light(&bytes, path, &origin.describe(path))
+        })?;
         if image.pixels().any(|p| !Vec3::from_array(p.0).is_finite()) {
             return Err(Error::decode(path, "environment image contains non-finite radiance"));
         }
         Ok(image)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::assets::{ImageLimits, MemorySource};
+    use crate::ctx::Ctx;
+
+    fn with_file(name: &str, bytes: &[u8]) -> Ctx {
+        let mut ctx = Ctx::new(1.0 / 60.0, glam::Vec2::splat(64.0));
+        ctx.assets
+            .add_source(MemorySource::new("sky").with(name, bytes.to_vec()));
+        ctx
+    }
+
+    /// The mean of a map's light, per channel.
+    fn mean(map: &EnvironmentMap) -> Vec3 {
+        let sum: Vec3 = (map.0.as_chunks::<4>().0.iter())
+            .map(|p| Vec3::from_array(std::array::from_fn(|c| half::f16::from_bits(p[c]).to_f32())))
+            .sum();
+        sum / (map.0.len() / 4) as f32
+    }
+
+    #[test]
+    fn eight_bit_faces_are_read_as_srgb() {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(8, 8, image::Rgb([188, 255, 0]))
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let ctx = with_file("face.png", png.get_ref());
+        let map = ctx.gfx.try_load_environment_cube(["face.png"; 6]).unwrap();
+        assert!(
+            (mean(&map) - Vec3::new(0.503, 1.0, 0.0)).length() < 0.01,
+            "{}",
+            mean(&map)
+        );
+    }
+
+    /// `ponko package` turns a PNG into KTX2 under its own name.
+    #[cfg(feature = "compressed-textures")]
+    #[test]
+    fn packaged_faces_light_as_their_pngs_do() {
+        let png = include_bytes!("../../tests/fixtures/textures/card.png");
+        let ktx2 = include_bytes!("../../tests/fixtures/textures/card.ktx2");
+        let [a, b] = [&png[..], &ktx2[..]].map(|bytes| {
+            let ctx = with_file("sky/px.png", bytes);
+            ctx.gfx.try_load_environment_cube(["sky/px.png"; 6]).unwrap()
+        });
+        let apart: f32 = (a.0.iter().zip(&*b.0))
+            .map(|(&a, &b)| (half::f16::from_bits(a).to_f32() - half::f16::from_bits(b).to_f32()).abs())
+            .sum::<f32>()
+            / a.0.len() as f32;
+        assert!(apart < 0.01, "{apart}");
+        assert!(mean(&a).min_element() > 0.05, "the card isn't black");
+    }
+
+    #[test]
+    fn environments_keep_to_the_image_limits() {
+        let png = include_bytes!("../../tests/fixtures/textures/card.png");
+        let mut ctx = with_file("face.png", png);
+        ctx.assets.set_source_image_limits("sky", ImageLimits::new(32, 1 << 20));
+        let err = ctx.gfx.try_load_environment_cube(["face.png"; 6]).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::Limit, "{err}");
     }
 }

@@ -430,6 +430,10 @@ pub struct Game {
     width: u32,
     height: u32,
     fixed_hz: u32,
+    /// What [`say_what_nothing_moves`](Self::say_what_nothing_moves) said:
+    /// attachments, navigation agents.
+    #[cfg(debug_assertions)]
+    said_unmoved: (bool, bool),
     max_sim_time: Duration,
     /// `fixed_hz` was called: `physics3d` keeps that rate.
     fixed_hz_set: bool,
@@ -1106,6 +1110,8 @@ impl Game {
             width,
             height,
             fixed_hz: DEFAULT_FIXED_HZ,
+            #[cfg(debug_assertions)]
+            said_unmoved: (false, false),
             max_sim_time: crate::time::MAX_SIM_TIME_PER_FRAME,
             fixed_hz_set: false,
             seed: crate::random::DEFAULT_SEED,
@@ -3418,7 +3424,8 @@ impl Game {
     fn run_systems_within(&mut self, ctx: &mut Ctx, fixed_steps: u32, max_sim_time: Duration) {
         self.ensure_schedule();
         let now = ctx.time.elapsed();
-        ctx.net.begin_frame(now, &mut ctx.world, &mut ctx.events);
+        ctx.net
+            .begin_frame(now, &mut ctx.world, &mut ctx.events, &mut ctx.storage);
         ctx.enter_level();
         ctx.dress_replicas();
         ctx.frame_begin_services();
@@ -3507,6 +3514,41 @@ impl Game {
         }
     }
 
+    /// Attachments and navigation agents move only in a game that runs their
+    /// systems. Says so once, in a debug build, when it has some of them,
+    /// they should have moved and no such system is there.
+    #[cfg(debug_assertions)]
+    fn say_what_nothing_moves(&mut self, ctx: &Ctx) {
+        let runs = |id| self.sim_systems.iter().any(|s| s.key == id || s.builtin == Some(id));
+        let name = |e| match ctx.world.get::<crate::hierarchy::EntityName>(e) {
+            Some(name) => format!("{:?}", name.as_str()),
+            None => format!("{e:?}"),
+        };
+        if !self.said_unmoved.0
+            && !runs(Systems::FOLLOW_ATTACHMENTS)
+            && let Some(e) = crate::hierarchy::left_behind(&ctx.world)
+        {
+            self.said_unmoved.0 = true;
+            eprintln!(
+                "ponko: {} is attached to another entity but doesn't go along with it: this game doesn't run \
+                 `systems::follow_attachments`. Add `.add(Phase::SimLast, systems::follow_attachments)` to it",
+                name(e)
+            );
+        }
+        #[cfg(feature = "navmesh")]
+        if !self.said_unmoved.1
+            && !runs(Systems::STEP_NAVMESH3D)
+            && let Some(e) = crate::nav3d::left_standing(&ctx.world)
+        {
+            self.said_unmoved.1 = true;
+            eprintln!(
+                "ponko: {} has a NavAgent with a destination but nothing moves it: this game doesn't run \
+                 `systems::step_navmesh3d`. Add `.sim_system(systems::step_navmesh3d)` to it",
+                name(e)
+            );
+        }
+    }
+
     /// Lockstep: loads the state a player joining a running session
     /// downloaded, then says whether the next tick can run.
     fn lockstep_ready(&mut self, ctx: &mut Ctx) -> bool {
@@ -3535,6 +3577,10 @@ impl Game {
     /// unless the session stalls. True if the clock already moved on (the
     /// session ticks it).
     fn run_sim_list(&mut self, ctx: &mut Ctx, tick: u64) -> bool {
+        #[cfg(debug_assertions)]
+        if tick % 64 == 32 {
+            self.say_what_nothing_moves(ctx);
+        }
         let Some(mut session) = ctx.net.rollback.take() else {
             ctx.events.hold_ticks = 0;
             before_tick(ctx, tick);
@@ -4045,7 +4091,8 @@ impl Game {
             // Messages are polled every pass: while paused, and while
             // lockstep waits for inputs.
             let now = ctx.time.elapsed();
-            ctx.net.begin_frame(now, &mut ctx.world, &mut ctx.events);
+            ctx.net
+                .begin_frame(now, &mut ctx.world, &mut ctx.events, &mut ctx.storage);
             ctx.enter_level();
             ctx.dress_replicas();
             if let Some(control) = &control {

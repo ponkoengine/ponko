@@ -4133,6 +4133,19 @@ public:
     }
     /// Disconnects `peer`, telling it so.
     void disconnect(std::uint64_t peer) { detail::check(ponko_net_messages_disconnect(raw_, peer)); }
+    /// Disconnects `peer` with a line for the player, the reason in its event (Rust `disconnect_because`).
+    void disconnect(std::uint64_t peer, const std::string& why) {
+        detail::check(ponko_net_messages_disconnect_because(raw_, peer, why.c_str()));
+    }
+    /// Round trip and jitter (seconds) and loss (0 to 1) of the connection to `peer`; std::nullopt for the
+    /// first moments and for an unknown peer (Rust `quality`).
+    std::optional<PonkoPeerQuality> quality(std::uint64_t peer) const {
+        PonkoPeerQuality q{};
+        bool found = false;
+        detail::check(ponko_net_messages_quality(raw_, peer, &q, &found));
+        if (!found) return std::nullopt;
+        return q;
+    }
     /// Traffic counters since the endpoint opened.
     message_stats stats() const { message_stats s{}; detail::check(ponko_net_messages_stats(raw_, &s)); return s; }
     /// How many datagrams couldn't be sent so far (Rust `MessageStats::send_errors`): each counts as lost.
@@ -4163,6 +4176,8 @@ struct lobby_event {
     lobby_error error;
     /// Why the client left its room (left).
     lobby_leave_reason reason;
+    /// Relayed messages the server left out, more than it forwards (relay limited).
+    std::uint64_t dropped;
 };
 
 /// A client of a lobby server (Rust `ponko::net::lobby::LobbyClient`, the `ponko-lobby` program): rooms with
@@ -4196,7 +4211,7 @@ public:
         detail::check(ponko_lobby_next_event(raw_, &e, &found));
         if (!found) return std::nullopt;
         return lobby_event{e.kind, e.member, e.lane, std::vector<std::uint8_t>(e.bytes, e.bytes + e.len),
-                           std::string(e.text), e.error, e.reason};
+                           std::string(e.text), e.error, e.reason, e.dropped};
     }
     /// Makes a room for up to `size` members and joins it as host; the joined event brings its code.
     void create_room(std::uint16_t size) { detail::check(ponko_lobby_create_room(raw_, size)); }
@@ -8118,6 +8133,10 @@ public:
     }
     /// Leaves the game, back to the menu: everything replicated goes (Rust `ctx.net.leave`).
     void net_leave() { detail::check(ponko_ctx_net_leave(raw_)); }
+    /// Server: takes a player out of the game and shows them `why` (Rust `ctx.net.kick`).
+    void net_kick(std::uint64_t player, const std::string& why) {
+        detail::check(ponko_ctx_net_kick(raw_, player, why.c_str()));
+    }
     /// Plays the running game over a bad connection, both ways (Rust `ctx.net.simulate_link`), or as it is
     /// again with nullopt: a phone is loopback_link_defaults() with delay 0.05, jitter 0.03 and loss 0.02.
     void simulate_link(const std::optional<loopback_link>& link) {
@@ -14003,11 +14022,19 @@ inline sprite aseprite_frame(ctx& c, const char* path, std::uint32_t frame,
     detail::check(ponko_ctx_aseprite_frame(c.raw(), path, split_layers, frame, layer, &s));
     return s;
 }
-/// Starts an Aseprite tag on an entity, adding its sprite if needed. Empty
-/// tag plays the entire timeline. Playback follows asset hot reload.
-inline void play_aseprite(ctx& c, entity e, const char* path, const char* tag = "",
-                          bool split_layers = false, const char* layer = nullptr) {
-    detail::check(ponko_ctx_play_aseprite(c.raw(), e, path, split_layers, tag, layer));
+/// Plays a named clip of a sprite: of an image that the `import.json` beside
+/// it cuts into clips, or a tag of an Aseprite file ("" is all of it). Call it
+/// in every tick: nothing happens while the clip plays already. With `then`
+/// it plays once and goes over to that clip. The entity gets a sprite if it
+/// has none. `layer` is one of an Aseprite file with split layers.
+inline void play_sprite(ctx& c, entity e, const char* path, const char* clip,
+                        const char* then = nullptr, const char* layer = nullptr) {
+    detail::check(ponko_ctx_play_sprite(c.raw(), e, path, layer, clip, then, false));
+}
+/// The same, from the start of the clip also if it plays already.
+inline void restart_sprite(ctx& c, entity e, const char* path, const char* clip,
+                           const char* then = nullptr, const char* layer = nullptr) {
+    detail::check(ponko_ctx_play_sprite(c.raw(), e, path, layer, clip, then, true));
 }
 
 // ---- Levels from level editors (Tiled, LDtk) and tilemap extras ----------------

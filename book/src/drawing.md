@@ -179,9 +179,10 @@ the engine stores sprites in a Rust layout. `d2::Transform` can.
 ### Built-in shapes
 
 Before you have art, load a shape the engine makes itself, by name like
-any file: `shape:square`, `shape:circle` and `shape:triangle`
+any file: `shape:square`, `shape:circle`, `shape:triangle` and `shape:glow`
 (`ponko::assets::BUILT_IN_TEXTURES`), white and 128 pixels a side, for the
-sprite's color and scale to change. With the `3d` feature,
+sprite's color and scale to change. `shape:glow` is a round dot that fades out
+towards its edge, for [particles](#particles). With the `3d` feature,
 `ctx.gfx.load_mesh` reads `shape:cube`, `shape:sphere`, `shape:plane`,
 `shape:cylinder`, `shape:cone` and `shape:capsule` the same way. Saved
 scenes name them, so they load again without a file.
@@ -214,10 +215,8 @@ transparent and shares the other layers' frame timing.
 ```rust
 # fn sprites(ctx: &mut Ctx) -> Result<(), Error> {
 let atlas = ctx.gfx.try_load_aseprite("sprites/hero.json", false)?;
-let idle = atlas.animation("Idle", None)?;
-if let Some(frame) = idle.sprite_at(0.0) {
-    ctx.world.spawn((ponko::d2::Transform::at(vec2(120.0, 80.0)), frame, idle));
-}
+let hero = SpriteClips::aseprite(&atlas, None);
+ctx.world.spawn((ponko::d2::Transform::at(vec2(120.0, 80.0)), SpriteAnimator::new(hero, "Idle")));
 # Ok(())
 # }
 ```
@@ -232,13 +231,14 @@ if let Some(frame) = idle.sprite_at(0.0) {
 </div>
 </div>
 
-The built-in sprite animation system advances a tag using each frame's
-duration. Forward, reverse and both ping-pong directions and repeat counts
+Tags are [clips](tiles.md#characters-named-clips) like those of a sheet:
+`animator.play("Run")` changes between them. Each frame shows for as long as
+it does in Aseprite. Forward, reverse and both ping-pong directions and repeat counts
 are read from the export. Use an empty tag to loop the whole timeline.
 `atlas.sprite(0, None)` selects a static frame. A named slice's bounds,
 pivot and nine-slice center are available from `atlas.slice("Hitbox", frame)`
 in source canvas coordinates. The C API exposes `ponko_ctx_aseprite_frame`
-and `ponko_ctx_play_aseprite`. Slice metadata is available through the Rust
+and `ponko_ctx_play_sprite`. Slice metadata is available through the Rust
 atlas API.
 
 When [hot reload](#hot-reload) is on, edits to either disk file repack the
@@ -456,7 +456,8 @@ follows the mouse and confetti on click.
   (`Additive` for fire and sparks), and `material` a `SpriteMaterial`; each
   emitter is one batch.
 - **Images**: without `texture`, particles are white squares tinted by the
-  gradient. `with_sheet(columns, rows)` plays a sprite sheet's frames over
+  gradient. `ctx.gfx.load_texture("shape:glow")` is a soft round dot for fire,
+  smoke and dust. `with_sheet(columns, rows)` plays a sprite sheet's frames over
   each particle's life. `size` is the width; the height follows the image's
   (or frame's) shape.
 - **World or local**: in `ParticleSpace::World` (the default), a particle
@@ -835,7 +836,7 @@ over patterns, and a longer pattern over a shorter one):
 |---|---|---|
 | `color` (the default) | colors, read as sRGB | BC7 sRGB |
 | `linear` | data that isn't a color: ORM, flow maps | BC7 |
-| `normal` | normal maps | BC5: X and Y; the shader rebuilds Z |
+| `normal` | normal maps, of 3D materials, terrain, decals and [2D lights](#2d-lights-and-shadows) | BC5: X and Y; the engine's shaders rebuild Z (in your own: [`ponko_normal_from_map`](3d.md#custom-shaders)) |
 | `mask` | one channel, in red | BC4 |
 | `ui` | UI and pixel art, which must stay sharp | RGBA8, no mipmaps |
 | `skip` | images the game reads as pixels | not converted |
@@ -848,8 +849,8 @@ much memory as a PNG.
 
 For a game that also runs on phones, `"basis": true` keeps a texture as
 Basis Universal UASTC instead, and the engine transcodes it at load to
-what the GPU samples: BC7 or BC5 on desktops, ASTC or ETC2 on phones,
-RGBA8 where there is none. That needs the `basis-universal` feature (the
+what the GPU samples: BC7 or BC5 on desktops, ASTC or ETC2 on phones
+(EAC RG11 for normal maps), RGBA8 where there is none. That needs the `basis-universal` feature (the
 Basis Universal transcoder, C++ built with your C++ compiler) and costs
 time at load: in the measurement below, transcoding made loading slower
 than the PNGs. **Web builds have no Basis Universal transcoder**: there a

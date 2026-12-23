@@ -15,7 +15,7 @@ use crate::{
     error::{Error, ErrorKind},
     storage::Storage,
 };
-use glam::{IVec2, UVec2, Vec2};
+use glam::{DVec2, IVec2, UVec2, Vec2};
 use serde::{Deserialize, Serialize};
 
 /// A display mode in physical pixels and millihertz.
@@ -1073,6 +1073,7 @@ impl WindowService {
         if cfg!(target_arch = "wasm32") {
             drop_desktop_only(&mut s);
         }
+        bring_into_view(&mut s, &self.monitors());
         if let Err(e) = self.request(WindowRequest::Settings(s.clone())) {
             if !matches!(s.mode, WindowMode::Windowed)
                 && matches!(e.kind(), ErrorKind::Unsupported | ErrorKind::NotFound)
@@ -1149,7 +1150,67 @@ pub(crate) fn startup_settings(
         eprintln!("ponko: restoring window settings in windowed mode: {reason}");
         s.mode = WindowMode::Windowed;
     }
+    bring_into_view(&mut s, monitors);
     s
+}
+/// Moves a stored window that no monitor shows (its monitor is unplugged or
+/// stands elsewhere now) to the middle of one that is there, no larger than
+/// it, and prints why. One the player can still get hold of stays:
+///
+/// - With a title bar, a piece of the bar must be on a monitor, to drag it by.
+/// - Without one it can't be dragged, so half of the window must be in view.
+fn bring_into_view(s: &mut WindowSettings, monitors: &[Monitor]) {
+    /// Logical pixels: a title bar's height, and how much of its width is
+    /// enough to grab.
+    const BAR: f64 = 32.0;
+    const GRAB: f64 = 96.0;
+    let Some(at) = s.position.map(|p| p.as_dvec2()) else {
+        return; // the system places it
+    };
+    let scale = |m: &Monitor| match f64::from(m.scale_factor) {
+        scale if scale.is_finite() && scale > 0.0 => scale,
+        _ => 1.0,
+    };
+    let there = || monitors.iter().filter(|m| m.size.min_element() > 0);
+    // The part of a window of `size` physical pixels that monitor `m` shows.
+    let shown = |m: &Monitor, size: DVec2| {
+        let corner = m.position.as_dvec2();
+        ((at + size).min(corner + m.size.as_dvec2()) - at.max(corner)).max(DVec2::ZERO)
+    };
+    let part = |m: &Monitor| {
+        let size = s.size.as_dvec2() * scale(m);
+        let shown = shown(m, size);
+        shown.x * shown.y / (size.x * size.y)
+    };
+    let stays = if s.decorations {
+        there().any(|m| {
+            let bar = DVec2::new(f64::from(s.size.x), BAR) * scale(m);
+            let shown = shown(m, bar);
+            shown.x >= bar.x.min(GRAB * scale(m)) && shown.y >= bar.y / 2.0
+        })
+    } else {
+        there().map(part).sum::<f64>() >= 0.5
+    };
+    // No monitors: a run without a window, or a system that names none.
+    let Some(onto) = there()
+        .rev() // the first of equals
+        .max_by(|a, b| part(a).total_cmp(&part(b)).then(a.primary.cmp(&b.primary)))
+    else {
+        return;
+    };
+    if stays {
+        return;
+    }
+    eprintln!(
+        "ponko: the saved window's place ({}, {}) is out of view on the connected monitors: opening it on {}",
+        at.x,
+        at.y,
+        onto.name.as_deref().unwrap_or("another monitor")
+    );
+    let room = onto.size.as_vec2() / scale(onto) as f32;
+    s.size = s.size.min(room);
+    let size = (s.size.as_dvec2() * scale(onto)).round().as_uvec2().min(onto.size);
+    s.position = Some(onto.position.saturating_add(((onto.size - size) / 2).as_ivec2()));
 }
 /// Whether `s` can be requested: a positive, finite size and sane limits.
 pub(crate) fn valid_settings(s: &WindowSettings) -> bool {
@@ -1701,6 +1762,84 @@ mod startup_tests {
         assert_eq!(first.position, s.position);
     }
 
+    /// A monitor of `size` at `position` (`scale` physical pixels to a
+    /// logical one).
+    fn monitor(position: (i32, i32), size: (u32, u32), scale: f32) -> Monitor {
+        Monitor {
+            position: position.into(),
+            size: size.into(),
+            scale_factor: scale,
+            ..Default::default()
+        }
+    }
+
+    /// Where a window saved at `position` with `size` opens, and its size.
+    fn opens(position: (i32, i32), size: (f32, f32), decorations: bool, on: &[Monitor]) -> (IVec2, Vec2) {
+        let s = WindowSettings {
+            position: Some(position.into()),
+            size: size.into(),
+            decorations,
+            ..Default::default()
+        };
+        let first = startup_settings(defaults(), Ok(s), on);
+        (first.position.unwrap(), first.size)
+    }
+
+    #[test]
+    fn a_window_saved_on_a_monitor_that_is_gone_opens_on_one_that_is_there() {
+        let laptop = monitor((0, 0), (1920, 1080), 1.0);
+        let dock = monitor((1920, 0), (2560, 1440), 1.0);
+        let borderless = WindowSettings::default().borderless_window(&dock, UVec2::new(1600, 900));
+        let both = [laptop.clone(), dock];
+        assert_eq!(
+            startup_settings(defaults(), Ok(borderless.clone()), &both).position,
+            borderless.position,
+            "its monitor is there"
+        );
+        let first = startup_settings(defaults(), Ok(borderless), &[laptop.clone()]);
+        assert_eq!(first.position, Some(IVec2::new(160, 90)), "centered");
+        assert_eq!((first.size, first.decorations), (Vec2::new(1600.0, 900.0), false));
+        // Far away on every side, also at the ends of what a file can hold.
+        for p in [(6000, 200), (-5000, 0), (0, -900), (0, 1080), (i32::MAX, i32::MIN)] {
+            for decorations in [true, false] {
+                let (at, size) = opens(p, (800.0, 600.0), decorations, &[laptop.clone()]);
+                assert_eq!((at, size), (IVec2::new(560, 240), Vec2::new(800.0, 600.0)), "{p:?}");
+            }
+        }
+        // The primary monitor of several, on its own scale.
+        let mut primary = monitor((-3840, 0), (3840, 2160), 2.0);
+        primary.primary = true;
+        let (at, _) = opens((6000, 200), (800.0, 600.0), true, &[laptop, primary]);
+        assert_eq!(at, IVec2::new(-3840 + 1120, 480));
+    }
+
+    #[test]
+    fn a_window_with_enough_in_view_stays_where_it_was() {
+        let on = [monitor((0, 0), (1920, 1080), 1.0)];
+        let stays = |p: (i32, i32), decorations| opens(p, (800.0, 600.0), decorations, &on).0 == IVec2::from(p);
+        // A title bar: a piece of it is enough.
+        assert!(stays((1800, 1000), true) && stays((-700, 300), true) && stays((-8, -8), true));
+        assert!(!stays((1900, 300), true), "20 pixels of the bar");
+        assert!(!stays((300, -100), true), "the bar is above the screen");
+        // Without one, half of the window.
+        assert!(stays((1500, 100), false) && stays((300, -100), false));
+        assert!(!stays((1800, 1000), false));
+        // Across two monitors, it is all in view.
+        let two = [on[0].clone(), monitor((1920, 0), (1920, 1080), 1.0)];
+        assert_eq!(opens((1520, 100), (800.0, 600.0), false, &two).0, IVec2::new(1520, 100));
+        // Without monitors (headless) nothing is known to be out of view.
+        assert_eq!(opens((6000, 200), (800.0, 600.0), true, &[]).0, IVec2::new(6000, 200));
+    }
+
+    #[test]
+    fn a_window_larger_than_the_monitor_it_lands_on_is_made_to_fit() {
+        let small = [monitor((100, 50), (1280, 720), 1.25)];
+        for decorations in [true, false] {
+            let (at, size) = opens((5000, 0), (2560.0, 1440.0), decorations, &small);
+            assert_eq!((at, size), (IVec2::new(100, 50), Vec2::new(1024.0, 576.0)));
+        }
+    }
+
     #[test]
     fn first_window_opens_windowed_when_the_saved_exclusive_mode_is_gone() {
         let mut s = saved();
@@ -1785,6 +1924,31 @@ mod native_pixel_tests {
         fn clipboard_write(&mut self, _: &str) -> Result<(), Error> {
             Ok(())
         }
+    }
+
+    #[test]
+    fn restored_settings_bring_an_open_window_back_into_view() {
+        let dir = std::env::temp_dir().join(format!("ponko-window-in-view-{}", std::process::id()));
+        let mut storage = Storage::in_folder(&dir);
+        let restored = |storage: &mut Storage, position: IVec2| {
+            let saved = WindowSettings {
+                position: Some(position),
+                decorations: false,
+                ..Default::default()
+            };
+            storage.write_json(SETTINGS_FILE, &saved).unwrap();
+            let mut service = WindowService::with_backend(TwoMonitors(Rc::new(Cell::new(Some(0)))));
+            service.restore_settings(storage).unwrap();
+            service.settings().position
+        };
+        assert_eq!(
+            restored(&mut storage, IVec2::new(9000, 200)),
+            Some(IVec2::new(1400, 900)),
+            "the middle of the first monitor"
+        );
+        let there = IVec2::new(300, 200);
+        assert_eq!(restored(&mut storage, there), Some(there));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

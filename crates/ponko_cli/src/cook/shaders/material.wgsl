@@ -85,7 +85,7 @@ fn apply_decals(s_in: Surface, geometric: vec3<f32>, layers: u32, dp_x: vec3<f32
         if amount <= 0.0 { continue; }
         s.albedo = mix(s.albedo, color * tint.rgb, amount);
         if images.y >= 0.0 {
-            var m = textureSampleGrad(decal_array, decal_sampler, uv_at, i32(images.y), slope_x, slope_y).xyz * 2.0 - 1.0;
+            var m = ponko_normal_from_map(textureSampleGrad(decal_array, decal_sampler, uv_at, i32(images.y), slope_x, slope_y).xyz);
             m = vec3<f32>(m.xy * images.z, m.z);
             // The map's own tilt, added to the surface's normal.
             let tilted = x_axis * m.x + y_axis * m.y + z_axis * m.z - z_axis;
@@ -596,16 +596,7 @@ fn surface_at(in: VertexOut, front: bool) -> Surface {
         let t = dp2perp * duv1.x + dp1perp * duv2.x;
         let b = dp2perp * duv1.y + dp1perp * duv2.y;
         let inv = inverseSqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
-        let texel = textureSampleBias(normal_texture, material_sampler, normal_uv, texture_mip_bias());
-        var m = texel.xyz * 2.0 - 1.0;
-        // Two-channel normal maps (BC5, EAC; 3: X and Y in red and alpha)
-        // store no Z: it is the rest of the unit length.
-        if material.maps.x >= 2u {
-            if material.maps.x == 3u {
-                m.y = texel.a * 2.0 - 1.0;
-            }
-            m.z = sqrt(max(1.0 - dot(m.xy, m.xy), 0.0));
-        }
+        var m = ponko_normal_from_map(textureSampleBias(normal_texture, material_sampler, normal_uv, texture_mip_bias()).xyz);
         m = vec3<f32>(m.xy * material.params.z, m.z);
         // glTF: the map's +X is along +u; its +Y is up the image, and glTF's
         // v runs down the image, so +Y is along -v: minus the bitangent.

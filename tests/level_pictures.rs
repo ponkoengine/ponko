@@ -224,3 +224,54 @@ fn ldtk_entities_show_their_whole_picture() {
     });
     assert_picture(&shown, &["R.GB...B", "B.YW.R..", "....RB.G", "R...B...", "B.WWW..."]);
 }
+
+#[test]
+fn every_2d_camera_draws_the_tiles_it_sees() {
+    // A row of 1000 tiles with every 8th one red, and one behind it that
+    // moves half as fast, seen from two places far apart.
+    let row = |x: u32| if x.is_multiple_of(8) { "1," } else { "0," };
+    let tiles: String = (0..1000).map(row).collect();
+    let tiles = tiles.trim_end_matches(',');
+    let map = format!(
+        r#"<map orientation="orthogonal" width="1000" height="1" tilewidth="8" tileheight="8">
+        <tileset firstgid="1" name="t" tilewidth="8" tileheight="8" tilecount="1" columns="1">
+        <image source="tile.png" width="8" height="8"/></tileset>
+        <layer name="Far" width="1000" height="1" parallaxx="0.5" offsety="8"><data encoding="csv">{tiles}</data></layer>
+        <layer name="Near" width="1000" height="1"><data encoding="csv">{tiles}</data></layer></map>"#
+    );
+    let files = MemorySource::new("maps")
+        .with("tile.png", image(&["R"]))
+        .with("map.tmx", map);
+    let shown = draw((16, 2), files, |ctx| {
+        ctx.spawn_level("map.tmx", Vec2::ZERO).unwrap();
+        ctx.camera.rect = ponko::camera::Viewport::split(2, 0);
+        let mut second = ctx.camera;
+        second.rect = ponko::camera::Viewport::split(2, 1);
+        second.position.x += 4000.0;
+        ctx.views2d.push(ponko::d2::View::new(second));
+    });
+    assert_picture(&shown, &["R...........R...", "..R.....R......."]);
+}
+
+#[test]
+fn one_camera_submits_only_the_tiles_it_sees() {
+    let Some((_, _, gpu)) = picture::gpu() else {
+        return;
+    };
+    let mut game = Game::new("Levels", 1, 1).embed(&gpu, 64, 16).unwrap();
+    let ctx = game.ctx();
+    let texture = ctx.gfx.create_texture(1, 1, &[255; 4]);
+    let mut map = ponko::tilemap::TileMap::new(SpriteSheet::new(texture, 1, 1), 1000, 1);
+    map.tile_size = vec2(8.0, 8.0);
+    map.tiles.fill(0);
+    ctx.world.spawn((ponko::d2::Transform::at(Vec2::ZERO), map));
+    game.frame(0.0);
+    assert_eq!(game.ctx().perf.render_stats().sprites, 8);
+    // A second camera brings the tiles it sees, not a second set of all.
+    let mut far = game.ctx().camera;
+    far.position.x = 4000.0;
+    far.rect = ponko::camera::Viewport::new(0.5, 0.0, 0.5, 1.0);
+    game.ctx().views2d.push(ponko::d2::View::new(far));
+    game.frame(0.0);
+    assert_eq!(game.ctx().perf.render_stats().sprites, 12);
+}
