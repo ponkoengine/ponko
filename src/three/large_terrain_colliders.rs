@@ -60,10 +60,20 @@ impl LargeTerrainColliders {
 /// whose heights it was made from (the tile itself, or the finest loaded
 /// tile over it), with that tile's data stamp.
 struct Solid {
-    entity: Entity,
+    /// `None` after a load, until the next update.
+    entity: Option<Entity>,
     mesh: CollisionMesh,
     source: Key,
     stamp: u64,
+}
+
+fn spawn_solid(ctx: &mut Ctx, at: Vec3, mesh: CollisionMesh, surface: &LargeTerrainColliders) -> Entity {
+    let solid = TerrainCollider::new(mesh)
+        .friction(surface.friction)
+        .restitution(surface.restitution)
+        .groups(surface.groups);
+    // The terrain makes it again after a load: not part of a save.
+    ctx.world.spawn((Transform3D::at(at), solid, crate::reflect::NotSaved))
 }
 
 /// A focus on the ground: where (world x, z), how near tiles come in and
@@ -145,7 +155,8 @@ impl LargeTerrain {
     }
 
     /// The collider entity of the finest-level tile under `(x, z)` (where
-    /// it's drawn), if it has one now.
+    /// it's drawn), if it has one now. After a load, ask again once the
+    /// terrain was updated: the entity from before is gone.
     #[must_use]
     pub fn collider_at(&self, x: f32, z: f32) -> Option<Entity> {
         let colliders = self.colliders.as_deref()?;
@@ -153,7 +164,7 @@ impl LargeTerrain {
             f64::from(x) + self.total_origin().x,
             f64::from(z) + self.total_origin().z,
         )?;
-        colliders.solids.get(&(key.x, key.z)).map(|s| s.entity)
+        colliders.solids.get(&(key.x, key.z)).and_then(|s| s.entity)
     }
 
     /// The finest-level tile under world `(x, z)`.
@@ -236,8 +247,24 @@ impl LargeTerrain {
         }
         for k in 0..colliders.gone.len() {
             if let Some(solid) = colliders.solids.remove(&colliders.gone[k]) {
-                ctx.world.despawn(solid.entity);
+                if let Some(entity) = solid.entity {
+                    ctx.world.despawn(entity);
+                }
                 ctx.physics3d.free(solid.mesh);
+            }
+        }
+        // Those a load took the entity of get a new one, in a fixed order.
+        colliders.gone.clear();
+        for (&at, solid) in &colliders.solids {
+            if solid.entity.is_none() {
+                colliders.gone.push(at);
+            }
+        }
+        colliders.gone.sort_unstable();
+        for &(x, z) in &colliders.gone {
+            if let Some(solid) = colliders.solids.get_mut(&(x, z)) {
+                let at = self.drawn_corner(Key { level, x, z });
+                solid.entity = Some(spawn_solid(ctx, at, solid.mesh, &colliders.surface));
             }
         }
         // Make those within a focus's radius, and remake those whose
@@ -264,11 +291,7 @@ impl LargeTerrain {
                         && let Some(data) = self.collision_data(key, source, &mut colliders.heights)
                     {
                         let mesh = ctx.physics3d.add_mesh(&data);
-                        let solid = TerrainCollider::new(mesh)
-                            .friction(colliders.surface.friction)
-                            .restitution(colliders.surface.restitution)
-                            .groups(colliders.surface.groups);
-                        let entity = ctx.world.spawn((Transform3D::at(self.drawn_corner(key)), solid));
+                        let entity = Some(spawn_solid(ctx, self.drawn_corner(key), mesh, &colliders.surface));
                         colliders.solids.insert(
                             (x, z),
                             Solid {
@@ -294,7 +317,9 @@ impl LargeTerrain {
                 continue;
             };
             let mesh = ctx.physics3d.add_mesh(&data);
-            if let Some(c) = ctx.world.get_mut::<TerrainCollider>(solid.entity) {
+            if let Some(entity) = solid.entity
+                && let Some(c) = ctx.world.get_mut::<TerrainCollider>(entity)
+            {
                 c.mesh = mesh;
             }
             ctx.physics3d.free(solid.mesh);
@@ -361,9 +386,18 @@ impl LargeTerrain {
         };
         let level = self.desc.levels - 1;
         for (&(x, z), solid) in &colliders.solids {
-            if let Some(t) = ctx.world.get_mut::<Transform3D>(solid.entity) {
+            if let Some(entity) = solid.entity
+                && let Some(t) = ctx.world.get_mut::<Transform3D>(entity)
+            {
                 t.position = self.drawn_corner(Key { level, x, z });
             }
+        }
+    }
+
+    /// Forgets the colliders' entities after a load, without touching them.
+    pub(super) fn forget_colliders(&mut self) {
+        for solid in self.colliders.iter_mut().flat_map(|c| c.solids.values_mut()) {
+            solid.entity = None;
         }
     }
 
@@ -371,7 +405,9 @@ impl LargeTerrain {
     pub(super) fn clear_colliders(&mut self, ctx: &mut Ctx) {
         if let Some(colliders) = self.colliders.as_deref_mut() {
             for (_, solid) in colliders.solids.drain() {
-                ctx.world.despawn(solid.entity);
+                if let Some(entity) = solid.entity {
+                    ctx.world.despawn(entity);
+                }
                 ctx.physics3d.free(solid.mesh);
             }
         }
