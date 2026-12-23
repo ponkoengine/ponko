@@ -86,6 +86,9 @@ pub enum Ask {
     Say(String),
     /// Copy the picked fields.
     Copy,
+    /// Give what is other in a component at a path to one of the prefabs in
+    /// [`Env::gives`].
+    Give(String, String, usize),
 }
 
 /// What a field shows for values that aren't the same.
@@ -115,6 +118,8 @@ pub struct Env<'e> {
     pub fine: bool,
     /// Whether what a value is by itself is said by a prefab.
     pub prefab: bool,
+    /// The prefabs a change can be given to, by name.
+    pub gives: Vec<String>,
     /// The path at which a change was refused, and why.
     pub refused: Option<(String, String)>,
     /// The same component of what another inspector shows, and where that
@@ -155,6 +160,7 @@ impl<'e> Env<'e> {
             how: BTreeMap::new(),
             fine: false,
             prefab: false,
+            gives: Vec::new(),
             refused: None,
             other: None,
             apart: Mixed::default(),
@@ -293,6 +299,16 @@ impl<'a, 'e> Field<'a, 'e> {
     }
 
     /// Where the memory of its being open is.
+    /// Whether a prefab can get what is changed here.
+    fn can_give(&self) -> bool {
+        self.env.prefab && self.env.many == 1 && !self.fixed && !self.env.gives.is_empty()
+    }
+
+    fn give(&mut self, to: usize) {
+        let ask = Ask::Give(self.component.to_string(), self.path.clone(), to);
+        self.env.asks.push(ask);
+    }
+
     fn key(&self) -> String {
         format!("{}/{}", self.component, self.path)
     }
@@ -467,7 +483,13 @@ pub fn line(ui: &mut Ui, field: &mut Field, value: &mut Value, open: Option<bool
         let names = (field.env.column - start - space::S).max(36.0);
         let sense = if open.is_some() { Sense::click() } else { Sense::CLICK };
         let (rect, name) = ui.allocate_exact_size(Vec2::new(names, space::ROW), sense);
+        let across = Rect::from_x_y_ranges(field.env.left..=ui.max_rect().right(), rect.y_range());
+        let gives = changed_before && field.can_give() && ui.rect_contains_pointer(across);
+        let (rect, up) = rect.split_left_right_at_x(rect.right() - if gives { 16.0 } else { 0.0 });
         out.toggled = title(ui, field, rect, &name, open, changed_before);
+        if gives {
+            give_mark(ui, field, up, id);
+        }
         if name.clicked() && ui.input(|i| i.modifiers.command) {
             out.toggled = false;
             field.pick();
@@ -489,7 +511,13 @@ pub fn line(ui: &mut Ui, field: &mut Field, value: &mut Value, open: Option<bool
     let full = Rect::from_min_max(pos2(field.env.left, rect.top()), rect.max);
     if changed_before && !field.fixed {
         let mark = Rect::from_min_size(full.min, Vec2::new(GUTTER, space::ROW));
-        if reset_mark(ui, mark, id, ui.rect_contains_pointer(full), field.env.prefab) {
+        let hot = ui.rect_contains_pointer(full);
+        if field.env.prefab {
+            // What a prefab's instance changes is plain to see.
+            let line = Rect::from_min_size(full.min - Vec2::new(4.0, 0.0), Vec2::new(2.0, full.height()));
+            ui.painter().rect_filled(line, CornerRadius::same(1), theme(ui).accent);
+        }
+        if (hot || !field.env.prefab) && reset_mark(ui, mark, id, hot, field.env.prefab) {
             reset(field, value);
             field.each(How::Reset);
             out.changed = true;
@@ -571,7 +599,12 @@ fn title(ui: &Ui, field: &Field, rect: Rect, name: &Response, open: Option<bool>
         (true, _) | (_, true) => t.text,
         _ => t.text_dim,
     };
-    let text = WidgetText::from(RichText::new(&shown).size(size::BODY).color(color));
+    let font = if changed && field.env.prefab {
+        theme::medium(size::BODY)
+    } else {
+        theme::regular(size::BODY)
+    };
+    let text = WidgetText::from(RichText::new(&shown).font(font).color(color));
     let galley = text.into_galley(
         ui,
         Some(TextWrapMode::Truncate),
@@ -607,12 +640,20 @@ fn help(ui: &Ui, field: &Field, name: &Response) {
         if !number.unit.is_empty() {
             facts.push(format!("in {}", number.unit));
         }
-        if let Some(base) = field.base.filter(|b| b.is_number() || b.is_string() || b.is_boolean()) {
-            let base = match base {
-                Value::Bool(on) => if *on { "on" } else { "off" }.to_string(),
-                Value::Number(n) => say(n.as_f64().unwrap_or(0.0)),
-                other => other.as_str().map_or_else(|| other.to_string(), str::to_string),
-            };
+        let plain = |b: &&Value| b.is_number() || b.is_string() || b.is_boolean();
+        let mut base = field.base.filter(plain).map(|base| match base {
+            Value::Bool(on) => if *on { "on" } else { "off" }.to_string(),
+            Value::Number(n) => say(n.as_f64().unwrap_or(0.0)),
+            other => other.as_str().map_or_else(|| other.to_string(), str::to_string),
+        });
+        if let Some(whole) = field.base.filter(|b| field.env.prefab && !plain(b)) {
+            base = Some(if crate::schema::is_color(field.schema) {
+                color::hex(color::read(whole))
+            } else {
+                list::summary(field.env, field.schema, whole)
+            });
+        }
+        if let Some(base) = base.filter(|base| !base.is_empty()) {
             let whose = if field.env.prefab {
                 "in the prefab"
             } else {
@@ -699,6 +740,25 @@ fn reset_mark(ui: &Ui, rect: Rect, id: Id, hot: bool, prefab: bool) -> bool {
     response.on_hover_text(hint).clicked()
 }
 
+/// The arrow that gives a changed value to the prefab.
+fn give_mark(ui: &Ui, field: &mut Field, rect: Rect, id: Id) {
+    let t = theme(ui);
+    let response = ui.interact(rect, id.with("give"), Sense::CLICK);
+    let color = if response.hovered() { t.accent } else { t.text_dim };
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        icons::ARROW_UP,
+        theme::regular(size::SMALL),
+        color,
+    );
+    let hint = format!("Give it to {}: all its instances have it then", field.env.gives[0]);
+    let response = response.on_hover_cursor(CursorIcon::PointingHand);
+    if response.on_hover_text(hint).clicked() {
+        field.give(0);
+    }
+}
+
 fn reset(field: &Field, value: &mut Value) {
     if let Some(base) = field.base {
         *value = base.clone();
@@ -744,6 +804,13 @@ fn menu(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
         reset(field, value);
         field.each(How::Reset);
         changed = true;
+    }
+    if field.can_give() && differs {
+        for (i, to) in field.env.gives.clone().iter().enumerate() {
+            if item(ui, icons::ARROW_UP, &format!("Give to {to}"), true) {
+                field.give(i);
+            }
+        }
     }
     if field.env.many > 1 && !field.fixed {
         changed |= spread::menu(ui, field, value);

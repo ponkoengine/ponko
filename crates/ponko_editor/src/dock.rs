@@ -129,12 +129,12 @@ pub fn rename(dock: &mut DockState<Tab>, open: &mut Open, from: &str, to: &str) 
 pub fn open_asset(editor: &mut Editor, dock: &mut DockState<Tab>, name: &str) {
     editor.workspace.files.used(name);
     match kind(editor, name) {
-        AssetKind::Level => match editor.load_level(name) {
+        AssetKind::Level | AssetKind::Prefab => match editor.load_level(name) {
             Ok(()) => show(dock, Tab::Level(name.to_string())),
             Err(error) => editor.toast(crate::log::Level::Error, format!("Can't open {name}: {error}")),
         },
         kind if editors::for_kind(kind).is_some() => show(dock, Tab::Asset(name.to_string())),
-        AssetKind::Model | AssetKind::Prefab | AssetKind::Material | AssetKind::Terrain => {
+        AssetKind::Model | AssetKind::Material | AssetKind::Terrain => {
             editor.request(Request::Preview(name.to_string()));
         }
         // What the system has for it.
@@ -176,9 +176,18 @@ impl TabViewer for Tabs<'_> {
                 (p.icon, format!("{}{number}", p.title), false)
             }),
             Tab::Level(name) => {
-                let level = self.editor.level_named(name);
-                let title = level.map_or(name.as_str(), |l| l.title()).to_string();
-                (icons::MAP_TRIFOLD, title, level.is_some_and(|l| l.doc.is_dirty()))
+                let level = |name: &str| self.editor.level_named(name);
+                let mut title = level(name).map_or(name.as_str(), |l| l.title()).to_string();
+                // The prefab that is edited in it is a part of it.
+                let shown = self.editor.innermost(name);
+                if let Some(inner) = level(&shown).filter(|_| shown != *name) {
+                    title = format!("{title} › {}", inner.title());
+                }
+                let all = self.editor.in_tab(name);
+                let changed = all.iter().any(|name| level(name).is_some_and(|l| l.doc.is_dirty()));
+                let prefab = level(name).is_some_and(|l| l.doc.is_prefab());
+                let icon = if prefab { icons::PACKAGE } else { icons::MAP_TRIFOLD };
+                (icon, title, changed)
             }
             Tab::Asset(name) => {
                 let file = name.rsplit('/').next().unwrap_or(name).to_string();
@@ -200,7 +209,10 @@ impl TabViewer for Tabs<'_> {
                 let panel = self.open.panels.entry(id.clone()).or_insert_with(def.make);
                 panel.ui(ui, self.editor);
             }
-            Tab::Level(name) => level_view::ui(ui, self.editor, name),
+            Tab::Level(name) => {
+                let shown = self.editor.innermost(name);
+                level_view::ui(ui, self.editor, &shown);
+            }
             Tab::Asset(name) => {
                 if let Some(def) = editors::for_kind(kind(self.editor, name)) {
                     let make = || (def.make)(name.clone());
@@ -299,7 +311,8 @@ pub fn tidy(editor: &Editor, dock: &mut DockState<Tab>, open: &mut Open) {
         open.assets.remove(name);
     }
     let stays = |tab: &Tab| match tab {
-        Tab::Level(name) => editor.level_named(name).is_some(),
+        // A prefab that is edited in a level is shown in that one's tab.
+        Tab::Level(name) => editor.level_named(name).is_some_and(|l| l.home.is_none()),
         Tab::Panel(id) => panels::find(id).is_some(),
         Tab::Asset(name) => !closed.contains(name) && editor.project.as_ref().is_some_and(|p| p.asset(name).is_some()),
         Tab::Welcome => true,

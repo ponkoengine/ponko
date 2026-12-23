@@ -18,12 +18,13 @@ use ponko::render::Lighting;
 use ponko::{d2, d3};
 use serde_json::{Value, json};
 
-use crate::document::{self, Document, Given, Id};
+use crate::document::{self, Document, Id};
 use crate::json::nums;
+use crate::live;
 use crate::manifest;
 use crate::options::{Options, Shading};
 use crate::places::{self, Body, Outlines, Quad, Spot};
-use crate::prefabs::{self, Part, Prefabs};
+use crate::prefabs::{self, Part, Prefabs, link_to};
 use crate::shapes::{Loops, Picture, Shape};
 use crate::transform;
 use crate::view::{Camera, Kind};
@@ -175,6 +176,21 @@ struct Drawn {
     around: Vec<(Id, Color)>,
 }
 
+/// What is drawn, faintly, around a prefab that is edited where it stands:
+/// the level it is in, as seen from it.
+#[derive(Clone)]
+pub struct Around {
+    /// The level, and what that itself is in, each under a name that no file
+    /// can have. The first has the others in it.
+    pub files: Vec<(String, prefabs::Made)>,
+    /// Where the origin of the first is.
+    pub flat: d2::Transform,
+    pub solid: d3::Transform,
+}
+
+/// The id the instances are kept under that are [`Around`]: no entity's.
+const AROUND: Id = Id::MAX;
+
 /// A link to a prefab, put together.
 struct Instance {
     /// The link as it was then.
@@ -226,6 +242,7 @@ pub struct Stage {
     parts: HashMap<String, Vec<(std::ops::Range<u32>, String)>>,
     /// The sound that plays, and its file.
     heard: Option<(String, Sound, Playing)>,
+    around: Option<Around>,
 }
 
 impl Stage {
@@ -277,7 +294,41 @@ impl Stage {
             passing: 0.0,
             parts: HashMap::new(),
             heard: None,
+            around: None,
         })
+    }
+
+    /// Draws `around`, or nothing, around what the document has.
+    pub fn surround(&mut self, around: Option<Around>) {
+        for (name, _) in self.around.iter().flat_map(|a| &a.files) {
+            self.prefabs.put(name, None);
+        }
+        self.around = around;
+        for (name, made) in self.around.iter().flat_map(|a| &a.files) {
+            self.prefabs.put(name, Some(made));
+        }
+        self.surround_again();
+    }
+
+    /// Makes what is around anew: something in it changed or was loaded.
+    fn surround_again(&mut self) {
+        self.take_apart(AROUND);
+        self.frames = self.frames.max(2);
+        let Some(around) = &self.around else { return };
+        let (flat, solid) = (around.flat, around.solid);
+        let Some((name, _)) = around.files.first() else { return };
+        let (link, assets) = (link_to(name), self.assets.clone().map(Folder));
+        let read = |name: &str| read_file(assets.as_ref(), name);
+        let Ok(mut parts) = self.prefabs.assemble(&link, &read) else {
+            return;
+        };
+        for part in &mut parts {
+            fade(&mut part.components);
+        }
+        let ids = parts[1..].iter().filter_map(|_| self.new_part(AROUND)).collect();
+        let of = Arc::new(link);
+        self.instances.insert(AROUND, Instance { of, parts, ids });
+        self.place_parts(AROUND, Some(flat), Some(solid));
     }
 
     /// Why component `name` of `id` isn't shown, if something is wrong.
@@ -294,6 +345,7 @@ impl Stage {
     pub fn problems(&self) -> impl Iterator<Item = (Id, &str, &str)> {
         self.problems
             .iter()
+            .filter(|((id, _), _)| self.owners.get(id) != Some(&AROUND))
             .map(|((id, component), why)| (*id, component.as_str(), why.as_str()))
     }
 
@@ -324,6 +376,10 @@ impl Stage {
         ids.extend(taken);
         ids.sort_unstable();
         ids.dedup();
+        // Not one of the document's.
+        if ids.pop_if(|last| *last == AROUND).is_some() {
+            self.surround_again();
+        }
         self.frames = self.frames.max(2);
         // All of them first: they may refer to each other.
         let ctx = self.game.ctx();
@@ -377,12 +433,7 @@ impl Stage {
             let assets = self.assets.clone().map(Folder);
             let read = |name: &str| read_file(assets.as_ref(), name);
             if !doc.is_given(path) {
-                let made = self.prefabs.assemble(&link_to(path), &read).ok();
-                let given = made.map(|mut parts| Given {
-                    parts: parts.drain(1..).map(|part| (part.name, part.components)).collect(),
-                    root: parts.swap_remove(0).components,
-                });
-                doc.give(path, given);
+                doc.give(path, self.prefabs.given(path, &read).ok());
             }
             let made = self.prefabs.assemble(link, &read);
             self.take_apart(id);
@@ -459,7 +510,8 @@ impl Stage {
         const FAR: u32 = 100_000;
         let world = &mut self.game.ctx().world;
         for _ in 0..1000 {
-            self.next_part = self.next_part.max(of as u32 + FAR) + 1;
+            let after = if of == AROUND { 0 } else { of as u32 };
+            self.next_part = self.next_part.max(after.saturating_add(FAR)) + 1;
             let id = Id::from(self.next_part);
             if world.spawn_at(Entity::from_bits(id), (OnStage,)) {
                 self.owners.insert(id, of);
@@ -519,6 +571,14 @@ impl Stage {
         self.instances.get(&id).map_or(&[], |i| &i.ids)
     }
 
+    /// The parts of link `id`, each by its name in the prefab, with where it
+    /// is.
+    pub fn named_parts(&self, id: Id) -> impl Iterator<Item = (&str, &Spot)> {
+        let instance = self.instances.get(&id).into_iter();
+        let all = instance.flat_map(|i| i.parts[1..].iter().zip(&i.ids));
+        all.filter_map(|(part, id)| Some((part.name.as_str(), self.spots.get(id)?)))
+    }
+
     /// Whether `entity`, whose id is `id`, or a part of it shows
     /// `component`, be it loaded or not.
     pub fn has_picture(&self, id: Id, entity: &document::Entity, component: &str) -> bool {
@@ -545,7 +605,12 @@ impl Stage {
             .iter()
             .filter_map(|&id| Some((id, uses(doc.entity(id)?)?)))
             .collect();
+        let around = self.around.as_ref().and_then(|a| a.files.first());
+        let around = around.is_some_and(|(around, _)| self.prefabs.uses(around, name));
         self.prefabs.forget(name);
+        if around {
+            self.surround_again();
+        }
         for (id, path) in &links {
             doc.give(path, None);
             self.take_apart(*id);
@@ -600,7 +665,9 @@ impl Stage {
 
     /// The image or model `id` should show, if that is missing.
     pub fn missing(&self) -> impl Iterator<Item = (Id, &str)> {
-        self.missing.iter().map(|(id, name)| (*id, name.as_str()))
+        let missing = self.missing.iter();
+        let missing = missing.filter(|(id, _)| self.owners.get(id) != Some(&AROUND));
+        missing.map(|(id, name)| (*id, name.as_str()))
     }
 
     /// The missing image or model of `id`.
@@ -1235,19 +1302,30 @@ fn moved_only(before: &Arc<document::Entity>, now: &Arc<document::Entity>) -> bo
     Arc::ptr_eq(before, now) || (before.extra == now.extra && rest(before).eq(rest(now)))
 }
 
-/// A link to prefab `path`, with nothing different.
-fn link_to(path: &str) -> document::Entity {
-    let mut link = document::Entity::new(json!({}));
-    link.extra.insert("prefab".into(), path.into());
-    link
-}
-
 fn read_file(assets: Option<&Folder>, name: &str) -> Result<Vec<u8>, String> {
     let folder = assets.ok_or("no project is open")?;
-    folder.path(name).and_then(std::fs::read).map_err(|e| match e.kind() {
+    folder.path(name).and_then(|path| live::read(&path)).map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => "the file is missing".to_string(),
         _ => e.to_string(),
     })
+}
+
+/// Makes what something shows faint: it is only there to be seen past. What
+/// can't be seen of it isn't drawn either.
+fn fade(components: &mut prefabs::Components) {
+    const LEFT: f64 = 0.28;
+    components.retain(|name, _| !name.starts_with("Collider") && !name.starts_with("RigidBody"));
+    for (name, value) in components.iter_mut() {
+        if value.get("color").is_none() && matches!(name.as_str(), "Sprite" | "Model") {
+            value["color"] = json!({ "r": 1.0, "g": 1.0, "b": 1.0 });
+        }
+        if let Some(color) = value.get_mut("color").and_then(Value::as_object_mut)
+            && !name.contains("Light")
+        {
+            let alpha = color.get("a").and_then(Value::as_f64).unwrap_or(1.0);
+            color.insert("a".into(), json!(alpha * LEFT));
+        }
+    }
 }
 
 /// Something pink where a prefab is that can't be read.

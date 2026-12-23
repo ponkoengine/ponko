@@ -6,7 +6,7 @@ use super::{COMMAND_SHIFT, Command, Menu};
 use crate::editor::{Editor, Request};
 use crate::log::Level as Weight;
 use crate::tools::arrange;
-use crate::{entities, icons, rearrange, similar};
+use crate::{entities, icons, overrides, rearrange, similar};
 
 pub fn has_selection(editor: &Editor) -> bool {
     editor.level().is_some_and(|l| !l.selection.is_empty())
@@ -44,6 +44,18 @@ inventory::submit! {
     })
 }
 
+fn paste(editor: &mut Editor, text: Option<String>, parent: Option<u64>) {
+    let (Some(level), catalog) = editor.level_and_catalog() else {
+        return;
+    };
+    let Some(text) = text else { return };
+    if let Some(why) = overrides::refuses(level, &text) {
+        editor.toast(Weight::Warn, why);
+        return;
+    }
+    entities::paste(level, catalog, &text, parent);
+}
+
 inventory::submit! {
     Command::new("edit.cut", "Cut", icons::SCISSORS, |editor| {
         copy(editor);
@@ -64,10 +76,7 @@ inventory::submit! {
 inventory::submit! {
     Command::new("edit.paste", "Paste", icons::CLIPBOARD, |editor| {
         let text = editor.paste_text.take().or_else(|| editor.copied.clone());
-        let (level, catalog) = editor.level_and_catalog();
-        if let (Some(level), Some(text)) = (level, text) {
-            entities::paste(level, catalog, &text, None);
-        }
+        paste(editor, text, None);
     })
     .menu(Menu::Edit, 22)
     .keys(Modifiers::COMMAND, Key::V)
@@ -76,13 +85,8 @@ inventory::submit! {
 
 inventory::submit! {
     Command::new("edit.paste_child", "Paste as Child", icons::TREE_STRUCTURE, |editor| {
-        let text = editor.copied.clone();
-        let (level, catalog) = editor.level_and_catalog();
-        if let (Some(level), Some(text)) = (level, text)
-            && let Some(parent) = level.selection.primary()
-        {
-            entities::paste(level, catalog, &text, Some(parent));
-        }
+        let parent = editor.level().and_then(|l| l.selection.primary());
+        paste(editor, editor.copied.clone().filter(|_| parent.is_some()), parent);
     })
     .menu(Menu::Edit, 23)
     .keys(COMMAND_SHIFT, Key::V)

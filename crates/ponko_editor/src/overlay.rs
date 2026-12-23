@@ -14,7 +14,7 @@ use crate::options::{Options, Shading};
 use crate::panels::hierarchy;
 use crate::theme::{self, size, space, theme};
 use crate::view::{Camera, Kind};
-use crate::{entities, icons, level_view, settings, stage, tools, widgets};
+use crate::{entities, icons, level_view, overrides, settings, stage, tools, widgets};
 
 /// A group of buttons that floats over the view.
 fn island(ui: &mut Ui, at: Rect, right: bool, add: impl FnOnce(&mut Ui)) -> Rect {
@@ -133,10 +133,46 @@ pub fn ui(ui: &mut Ui, editor: &mut Editor, name: &str, response: &Response, rec
         let at = egui::pos2(right.right() - 38.0, top + 50.0);
         compass(ui, at, &mut level.camera);
     }
-    let free = Rect::from_min_max(egui::pos2(inner.left(), left.bottom().max(right.bottom())), inner.max);
+    let mut under = left.bottom().max(right.bottom());
+    if level.within.is_some() {
+        let top = if beside { left.bottom() } else { under };
+        under = under.max(way(ui, editor, &level, row(top + space::S)).bottom());
+    }
+    let free = Rect::from_min_max(egui::pos2(inner.left(), under), inner.max);
     questions(ui, editor, &mut level, free);
     status(ui, editor, &level, response, rect);
     editor.put_level(level);
+}
+
+/// The way into the prefab that is edited: each step goes back there.
+fn way(ui: &mut Ui, editor: &mut Editor, level: &Level, at: Rect) -> Rect {
+    let t = theme(ui);
+    let mut names = Vec::new();
+    let mut outer = level.within.as_ref().map(|within| within.outer.clone());
+    while let Some(name) = outer.filter(|_| names.len() < 16) {
+        outer = editor.level_named(&name).and_then(|l| Some(l.within.as_ref()?.outer.clone()));
+        names.push(name);
+    }
+    names.reverse();
+    island(ui, at, false, |ui| {
+        let step = |text: String, color| RichText::new(text).font(theme::medium(size::BODY)).color(color);
+        for name in &names {
+            let button = egui::Button::new(step(overrides::title(name), t.text_dim)).fill(Color32::TRANSPARENT);
+            let button = button.stroke(Stroke::NONE).min_size(egui::vec2(0.0, space::ROW + 2.0));
+            if ui.add(button).on_hover_text(format!("Back to {name}")).clicked() {
+                editor.request(Request::Back(name.clone()));
+            }
+            ui.label(widgets::icon(icons::CARET_RIGHT).size(size::SMALL).color(t.text_faint));
+        }
+        ui.add_space(space::S);
+        ui.label(widgets::icon(icons::PACKAGE).color(t.kind_group));
+        ui.label(step(overrides::title(&level.name), t.text));
+        line(ui);
+        let back = word_button(ui, &format!("{}  Back", icons::ARROW_LEFT), false);
+        if back.on_hover_text("Back from the prefab   Esc").clicked() {
+            editor.request(Request::Command("prefab.back"));
+        }
+    })
 }
 
 /// A line between two groups of buttons.
