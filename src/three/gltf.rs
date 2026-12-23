@@ -20,6 +20,7 @@ use super::gltf_motion::{FileMotion, NodeSkin};
 use super::{Blend, MeshData, MorphTarget, SkeletonJoint, Transform3D};
 use crate::assets::beside;
 use crate::color::Color;
+use crate::import::ModelSettings;
 
 /// A loaded file, before it goes to the GPU.
 pub(crate) struct Loaded {
@@ -250,14 +251,16 @@ impl LoadedMaterial {
 /// Parses glTF `bytes`; `read` fetches files it refers to, by asset name.
 /// Images from files that `have` says are loaded already aren't read (they
 /// come back 0×0, with their source). Every image is decoded to RGBA8;
-/// [`load_for`] keeps the ones a GPU samples as they are.
+/// [`load_for`] keeps the ones a GPU samples as they are, and does what is
+/// said of the model.
+#[cfg_attr(not(any(test, feature = "editor")), allow(dead_code))]
 pub(crate) fn load(
     name: &str,
     bytes: &[u8],
     read: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>,
     have: &dyn Fn(&str) -> bool,
 ) -> Result<Loaded, String> {
-    load_for(name, bytes, read, have, GpuFormats::default())
+    load_for(name, bytes, read, have, GpuFormats::default(), &Arc::default())
 }
 
 /// An image decoded before the parse ([`Parse::with_images`]): its pixels
@@ -279,8 +282,9 @@ pub(crate) fn load_for(
     read: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>,
     have: &dyn Fn(&str) -> bool,
     gpu: GpuFormats,
+    settings: &Arc<ModelSettings>,
 ) -> Result<Loaded, String> {
-    let mut parse = Parse::new(name, bytes, gpu)?;
+    let mut parse = Parse::new(name, bytes, gpu, settings)?;
     loop {
         if let Some(loaded) = parse.step(read, have, usize::MAX)? {
             return Ok(loaded);
@@ -354,7 +358,7 @@ struct Walk {
 /// A node with a mesh, part way through its primitives.
 struct NodeWalk {
     index: usize,
-    /// Its mesh's matrix (identity when skinned).
+    /// Its mesh's matrix (only what its settings say when skinned).
     matrix: Mat4,
     /// Its children's parent matrix.
     children: Mat4,
@@ -367,9 +371,14 @@ struct NodeWalk {
 
 impl Parse {
     /// Starts parsing glTF `bytes`: checks its length and parses its JSON.
-    pub(crate) fn new(name: &str, bytes: &[u8], gpu: GpuFormats) -> Result<Self, String> {
+    pub(crate) fn new(
+        name: &str,
+        bytes: &[u8],
+        gpu: GpuFormats,
+        settings: &Arc<ModelSettings>,
+    ) -> Result<Self, String> {
         check_glb_length(name, bytes)?;
-        let start = gltf_ext::Start::new(name, bytes)?;
+        let start = gltf_ext::Start::new(name, bytes, settings)?;
         Ok(Self {
             name: name.to_string(),
             gpu,
@@ -698,12 +707,13 @@ impl Walk {
             return Ok(());
         };
         // A skinned mesh is in the space it was bound in, whatever its
-        // node; any other follows its node.
+        // node, at the size it is given; any other follows its node.
         let buffers = &self.prepared.buffers;
         let binding = match (&mut self.rig, node.skin()) {
             (None, _) => Binding::None,
             (Some(rig), Some(skin)) => {
-                matrix = Mat4::IDENTITY;
+                matrix = self.prepared.settings.placed();
+                let from_placed = matrix.inverse();
                 let reader = skin.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
                 let inverse: Vec<Mat4> = reader
                     .read_inverse_bind_matrices()
@@ -716,7 +726,7 @@ impl Walk {
                         return Err(format!("{name}: a skin's joint isn't in the scene"));
                     }
                     let ib = inverse.get(i).copied().unwrap_or(Mat4::IDENTITY);
-                    slots.push(rig.slot(j, ib).map_err(|e| format!("{name}: {e}"))?);
+                    slots.push(rig.slot(j, ib * from_placed).map_err(|e| format!("{name}: {e}"))?);
                 }
                 Binding::Skin(slots)
             }
@@ -775,6 +785,7 @@ impl Walk {
             json,
             pointers,
             mut warnings,
+            settings,
             ..
         } = prepared;
         if by_material.is_empty() {
@@ -839,7 +850,7 @@ impl Walk {
                     json: &json,
                     channels: &pointers,
                 };
-                read_clips(&gltf, &buffers, rig, &data, &pointers, (name, &mut warnings))?
+                read_clips(&gltf, &buffers, rig, &data, &pointers, (name, &mut warnings), &settings)?
             }
             None => (Vec::new(), Vec::new()),
         };
@@ -962,11 +973,13 @@ pub(crate) struct ReadNodes {
     pub motion: Arc<FileMotion>,
     /// As [`LoadedNodes::left_out`].
     pub left_out: Vec<String>,
+    /// What was said of it.
+    settings: Arc<ModelSettings>,
 }
 
 impl ReadNodes {
     /// What to keep of `loaded`, read from `bytes`.
-    pub(crate) fn keep(loaded: LoadedNodes, bytes: &[u8]) -> Self {
+    pub(crate) fn keep(loaded: LoadedNodes, bytes: &[u8], settings: Arc<ModelSettings>) -> Self {
         let mut corners: HashMap<usize, Arc<MeshData>> = HashMap::new();
         let mut nodes = loaded.nodes;
         for (i, node) in nodes.iter_mut().enumerate() {
@@ -992,6 +1005,7 @@ impl ReadNodes {
             image_sources: loaded.image_sources,
             motion: Arc::new(loaded.motion),
             left_out: loaded.left_out,
+            settings,
         }
     }
 
@@ -1002,8 +1016,14 @@ impl ReadNodes {
 
     /// Whether the file, now `bytes`, and the files of its buffers (read
     /// with `read`) are as they were read.
-    pub(crate) fn unchanged(&self, bytes: &[u8], read: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>) -> bool {
+    pub(crate) fn unchanged(
+        &self,
+        bytes: &[u8],
+        read: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>,
+        settings: &ModelSettings,
+    ) -> bool {
         self.file == fingerprint(bytes)
+            && *self.settings == *settings
             && self
                 .files
                 .iter()
@@ -1023,6 +1043,7 @@ pub(crate) fn load_nodes(
     read: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>,
     have: &dyn Fn(&str) -> bool,
     gpu: GpuFormats,
+    settings: &Arc<ModelSettings>,
 ) -> Result<LoadedNodes, String> {
     check_glb_length(name, bytes)?;
     let mut files = Vec::new();
@@ -1034,13 +1055,14 @@ pub(crate) fn load_nodes(
         dequantize,
         pointers,
         mut warnings,
+        ..
     } = {
         let mut fetch = |file: &str| {
             let bytes = read(file)?;
             files.push((file.to_string(), fingerprint(&bytes)));
             Ok(bytes)
         };
-        gltf_ext::prepare(name, bytes, &mut fetch)?
+        gltf_ext::prepare(name, bytes, &mut fetch, settings)?
     };
     check_accessors(&gltf).map_err(|e| format!("{name}: {e}"))?;
     check_node_tree(&gltf).map_err(|e| format!("{name}: {e}"))?;
@@ -1189,6 +1211,7 @@ pub(crate) fn load_nodes(
         &nodes,
         &indices,
         (name, &mut warnings),
+        settings,
     )?;
     for warning in &warnings {
         gltf_ext::warn(warning);
@@ -1279,6 +1302,7 @@ fn node_motion(
     nodes: &[LoadedNode],
     indices: &[usize],
     (name, warnings): (&str, &mut Vec<String>),
+    settings: &ModelSettings,
 ) -> Result<FileMotion, String> {
     let n = nodes.len();
     let parents: Vec<Option<usize>> = nodes.iter().map(|n| n.parent).collect();
@@ -1291,7 +1315,15 @@ fn node_motion(
     }
     // Its joints are the nodes, in the same order.
     let rig = Rig::new(gltf, pointers.json, scene, name)?;
-    let (clips, _) = read_clips(gltf, buffers, &rig, &MeshData::default(), pointers, (name, warnings))?;
+    let (clips, _) = read_clips(
+        gltf,
+        buffers,
+        &rig,
+        &MeshData::default(),
+        pointers,
+        (name, warnings),
+        settings,
+    )?;
     for (i, bound) in skins.iter_mut().enumerate() {
         let Some(skin) = skin_of(i) else { continue };
         let mut joints = Vec::new();
@@ -1635,12 +1667,13 @@ fn read_clips(
     data: &MeshData,
     pointers: &Pointers<'_>,
     (name, warnings): (&str, &mut Vec<String>),
+    settings: &ModelSettings,
 ) -> Result<(Vec<super::AnimationClip>, Vec<ClipMaterials>), String> {
     use super::{AnimatedProperty, AnimationClip, Interpolation, JointAnimation, PropertyAnimation, Skeleton};
     use gltf::animation::util::ReadOutputs;
     let source = Skeleton::try_new(rig.joints.clone())?;
     let mut materials_of = Vec::new();
-    let clips = document
+    let mut clips = document
         .animations()
         .map(|animation| {
             // For warnings.
@@ -1829,6 +1862,7 @@ fn read_clips(
             .try_with_property_tracks(properties)?)
         })
         .collect::<Result<Vec<_>, String>>()?;
+    super::gltf_import::cut_clips(name, &source, &mut clips, &mut materials_of, settings, warnings)?;
     Ok((clips, materials_of))
 }
 
@@ -1885,7 +1919,7 @@ fn offsets(v: Vec<[f32; 3]>, corners: usize, name: &str) -> Result<Vec<Vec3>, St
 
 /// How one mesh of the file goes into the loaded mesh.
 struct Part<'a> {
-    /// Its node's matrix (identity when skinned).
+    /// Its node's matrix (only what its settings say when skinned).
     matrix: Mat4,
     binding: &'a Binding,
     /// Its morph targets' names.

@@ -199,7 +199,7 @@ impl Library {
         clips: Vec<AnimationClip>,
     ) -> Result<Self, String> {
         let names: Vec<String> = clips.iter().map(|c| c.name().to_string()).collect();
-        let mut on_clip = vec![Vec::new(); clips.len()];
+        let mut on_clip: Vec<_> = clips.iter().map(|c| c.events().to_vec()).collect();
         for e in events {
             if !(0.0..1.0).contains(&e.at) {
                 return Err(format!(
@@ -221,7 +221,7 @@ impl Library {
         let graph = |looping: bool| {
             let states = clips.iter().zip(&on_clip).enumerate().map(|(i, (clip, events))| {
                 AnimationState::new(Motion::Clip(clip.clone()))
-                    .with_looping(looping)
+                    .with_looping(looping && clip.is_looping())
                     .with_speed_parameter(Some(ParamId(i)))
                     .with_events(events.clone())
             });

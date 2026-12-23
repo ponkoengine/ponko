@@ -162,7 +162,7 @@ pub(super) fn shape2d(ctx: &Ctx, e: Entity, t: crate::d2::Transform) -> crate::e
     match ctx.world.get::<crate::ecs::Sprite>(e) {
         Some(s) => {
             let size = ctx.gfx.resized.drawn_size(s.texture, s.region) * t.scale.abs();
-            let min = t.position - size * s.pivot;
+            let min = t.position - size * ctx.gfx.resized.pivot(s.texture, s.pivot);
             Shape {
                 position: t.position,
                 min,

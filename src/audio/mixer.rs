@@ -593,7 +593,9 @@ impl Audio {
     /// samples are decoded on Kira's worker thread as they play rather than
     /// held decoded in memory. A file from `assets/` is read as it plays; a
     /// source's bytes are kept in memory, still encoded. Loading the same
-    /// name again returns the same handle. Streams are never hot reloaded, but
+    /// name again returns the same handle. A sound whose
+    /// [import settings](crate::import) say `"stream"` is streamed, or not, by
+    /// either function. Streams are never hot reloaded, but
     /// each playback opens the file as it is then, with the loop points it has
     /// (see [`load_sound`](Self::load_sound)).
     /// In a browser the fetched (or source) bytes are kept encoded and
@@ -631,12 +633,28 @@ impl Audio {
     /// });
     /// ```
     pub fn try_load_stream(&mut self, path: &str) -> Result<Sound, crate::error::Error> {
-        use crate::assets::{Lookup, Origin};
+        use crate::assets::Lookup;
         let kind = crate::asset_cache::AssetKind::Stream;
         let found = match self.loaded.lookup(&self.asset_sources, path, kind)? {
             Lookup::Cached(_, sound) => return Ok(sound),
             Lookup::Found(found) => found,
         };
+        let said = self.settings(path)?;
+        if said.stream == Some(false) {
+            return self.try_load_sound(path);
+        }
+        self.open_stream(path, found, &said)
+    }
+
+    /// Streams the sound `found` at `path`, of which `said` is said.
+    pub(crate) fn open_stream(
+        &mut self,
+        path: &str,
+        found: crate::assets::Found,
+        said: &crate::import::SoundSettings,
+    ) -> Result<Sound, crate::error::Error> {
+        use crate::asset_cache::AssetKind;
+        use crate::assets::Origin;
         let origin = found.origin.clone();
         let mut sniff = None;
         let streamed = match &origin {
@@ -647,18 +665,28 @@ impl Audio {
                 self.backend.stream_bytes(bytes)
             }
         };
-        let (id, seconds) = streamed.map_err(|e| {
+        let (id, _) = streamed.map_err(|e| {
             let sniff = sniff.unwrap_or_else(|| match &origin {
                 Origin::File(file) => crate::assets::sniff::Sniff::of_file(file),
                 Origin::Source { .. } => crate::assets::sniff::Sniff::of(&[]),
             });
             crate::audio::sound_error(path, &origin, &sniff, &e)
         })?;
+        let seconds = self.backend.tune(id, said);
         self.backend.check_loop(id, path);
         let sound = Sound { id, seconds };
         self.sounds_live.insert(id);
         self.ledger.own(crate::inventory::AssetClass::Sound, id, path);
-        self.loaded.insert(origin, kind, sound);
+        // `load_sound` gives this one too if that is what is said of it.
+        if said.stream == Some(true) {
+            self.loaded.insert(origin.clone(), AssetKind::Sound, sound);
+            #[cfg(feature = "3d")]
+            self.names.set(id, path, sound);
+        }
+        self.loaded.insert(origin.clone(), AssetKind::Stream, sound);
+        if let Origin::File(file) = origin {
+            self.watcher.watch(path, file, crate::hot_reload::Asset::Stream(id));
+        }
         Ok(sound)
     }
 }

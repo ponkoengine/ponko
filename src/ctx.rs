@@ -550,6 +550,7 @@ impl Ctx {
             #[cfg(all(feature = "bench-internals", feature = "window", not(target_arch = "wasm32")))]
             bench_minimize: None,
             audio: Audio {
+                imports: gfx.imports.clone(),
                 asset_sources: asset_sources.clone(),
                 watcher: watcher.clone(),
                 #[cfg(feature = "3d")]
@@ -1449,6 +1450,7 @@ impl Ctx {
         }
         let mut changed = std::mem::take(&mut self.assets.reload_pending);
         self.assets.watcher.changed(now, &mut changed);
+        self.reload_imports(&mut changed);
         #[cfg(feature = "3d")]
         {
             self.reload_models(&mut changed);
@@ -1476,10 +1478,13 @@ impl Ctx {
                     continue;
                 }
                 Asset::Sound(id) => {
-                    let applied = assets::read(&file)
-                        .map_err(|e| e.to_string())
-                        .and_then(|bytes| self.audio.backend.replace(id, bytes, &name));
+                    let applied = self.audio.reload_sound(id, &file, &name);
                     self.assets.report_reload(name, applied);
+                    continue;
+                }
+                Asset::Stream(id) => {
+                    let applied = self.audio.tune(id, &name);
+                    self.assets.report_reload(name, applied.map_err(String::from));
                     continue;
                 }
                 Asset::Data(i) => {
@@ -1517,11 +1522,8 @@ impl Ctx {
                     self.assets.report_reload(name, applied.map_err(String::from));
                     continue;
                 }
-                Asset::Import => {
-                    let applied = self.gfx.reload_import(&name);
-                    self.assets.report_reload(name, applied.map_err(String::from));
-                    continue;
-                }
+                // Taken out by `reload_imports`.
+                Asset::Import => continue,
                 Asset::Clips => {
                     let applied = self.gfx.reload_sprite_clips(|path| path == name);
                     self.assets.report_reload(name, applied.map_err(String::from));
@@ -1840,7 +1842,9 @@ const SPRITES_PARALLEL_MIN: usize = if cfg!(miri) { 48 } else { 20_000 };
 #[inline]
 pub(crate) fn sprite_instance(resized: &Resized, t: &Transform2D, s: &Sprite) -> SpriteInstance {
     let (size, uv) = region(resized, s.texture, s.region);
-    let (size, pivot) = flipped(size * t.scale, s.pivot, s.flip_x, s.flip_y);
+    let size = size * resized.look(s.texture).scale;
+    let pivot = resized.pivot(s.texture, s.pivot);
+    let (size, pivot) = flipped(size * t.scale, pivot, s.flip_x, s.flip_y);
     SpriteInstance::new(
         t.position.into(),
         size.into(),

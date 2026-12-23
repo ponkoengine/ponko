@@ -8,6 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::import::glob;
 use serde_json::{Map, Value};
 
 /// The settings file's name, in the assets folder.
@@ -92,31 +93,6 @@ pub(crate) fn check_rule(rule: &Value) -> Result<(), String> {
         }
     }
     Ok(())
-}
-
-/// Whether `path` matches `pattern`: `*` within a folder name, `**`
-/// across folders (the cooker's matching).
-pub(crate) fn glob(pattern: &[u8], path: &[u8]) -> bool {
-    match pattern.split_first() {
-        None => path.is_empty(),
-        Some((b'*', rest)) => {
-            let (across, rest) = match rest.split_first() {
-                Some((b'*', rest)) => (true, rest),
-                _ => (false, rest),
-            };
-            // `**/` also matches no folder: `**/*.psd` takes `art.psd` too.
-            if across
-                && let Some(after) = rest.strip_prefix(b"/")
-                && glob(after, path)
-            {
-                return true;
-            }
-            (0..=path.len())
-                .take_while(|&i| across || i == 0 || path[i - 1] != b'/')
-                .any(|i| glob(rest, &path[i..]))
-        }
-        Some((c, rest)) => path.first() == Some(c) && glob(rest, &path[1..]),
-    }
 }
 
 /// Where an asset's settings come from.

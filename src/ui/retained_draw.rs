@@ -508,7 +508,12 @@ impl Ctx {
             if n.texture_state_tint {
                 tint = Color::rgba(tint.r * fill.r, tint.g * fill.g, tint.b * fill.b, tint.a * fill.a);
             }
-            self.retained_image(texture, rect, n.paint.slice * scale, n.paint.slice, tint, z + 0.2);
+            // The corners it is given, else what its image says of them.
+            let slice = match n.paint.slice {
+                0.0 => self.gfx.resized.look(texture).corners,
+                slice => slice,
+            };
+            self.retained_image(texture, rect, slice * scale, slice, tint, z + 0.2);
         }
         // Turned, it reaches past its own box.
         if n.turn == 0.0 {

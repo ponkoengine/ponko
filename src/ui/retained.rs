@@ -276,7 +276,8 @@ pub struct UiPaint {
     /// let _ = ponko::ui::UiPaint::default().texture;
     /// ```
     pub texture: Option<Texture>,
-    /// Source border size for nine-slice drawing; zero stretches the image.
+    /// Source border size for nine-slice drawing; zero stretches the image,
+    /// except for the `corners` that its [import settings](crate::import) say.
     /// ```
     /// use ponko::prelude::*;
     /// let _ = ponko::ui::UiPaint::default().slice;

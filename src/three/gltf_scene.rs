@@ -917,6 +917,7 @@ impl GltfScene {
             &mut |name| sources.read(name),
             &|_| true,
             super::gltf::GpuFormats::default(),
+            &ctx.gfx.model_settings(path)?,
         )
         .map_err(|e| Error::decode(path, e))?;
         let components = ctx.world.reflected_components();

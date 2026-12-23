@@ -197,6 +197,7 @@ impl Graphics {
         } else {
             self.renderer().max_texture_size()
         };
+        let settings = self.image_settings(path)?;
         let (export, image, origins) = self.read_aseprite_data(path, split_layers, max)?;
         let packed = export
             .pack(&image, split_layers, max)
@@ -211,6 +212,7 @@ impl Graphics {
             }
             None => self.create_texture(w, h, &packed.rgba),
         };
+        self.dress_texture(texture, &settings);
         let kind = Asset::Aseprite(split_layers);
         self.watcher.forget_named(path, kind);
         for origin in origins {

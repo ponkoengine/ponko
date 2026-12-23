@@ -42,6 +42,9 @@ pub(crate) enum Asset {
     Font(u32),
     /// A sound id.
     Sound(u32),
+    /// The id of a sound that is streamed: it is read as it is each time it
+    /// is played, and only what is said of it is applied again.
+    Stream(u32),
     /// Index into `Ctx`'s data loaders.
     Data(usize),
     /// A sprite shader id.
@@ -72,7 +75,7 @@ pub(crate) enum Asset {
     PackedTileset(Texture, crate::tilemap::TilePacking),
     /// An Aseprite export or sheet, keyed by the JSON name and split mode.
     Aseprite(bool),
-    /// An `import.json`, for the clips it says.
+    /// An `import.json`.
     Import,
     /// A file that stands in for missing clips.
     Clips,
@@ -96,6 +99,20 @@ pub(crate) enum Asset {
     Look,
     /// A mixer file (`Audio::load_mixer`), applied again whole.
     Mixer,
+}
+
+impl Asset {
+    /// Whether an `import.json` can say something of it.
+    fn has_settings(self) -> bool {
+        match self {
+            Self::Texture(_) | Self::Sound(_) | Self::Stream(_) | Self::Aseprite(_) => true,
+            #[cfg(feature = "3d")]
+            Self::GltfScene | Self::Model => true,
+            #[cfg(feature = "physics3d")]
+            Self::CollisionMesh => true,
+            _ => false,
+        }
+    }
 }
 
 struct Watched {
@@ -161,6 +178,17 @@ impl SharedWatcher {
             // read is still seen.
             watcher.watch(name, file, asset);
         }
+    }
+
+    /// The files of the assets with a name that is one of `these`, that
+    /// settings are kept for (`import.json`).
+    pub(crate) fn loaded(&self, these: impl Fn(&str) -> bool) -> Vec<(Asset, PathBuf, String)> {
+        let watcher = self.0.borrow();
+        let files = watcher
+            .files
+            .iter()
+            .filter(|f| f.asset.has_settings() && these(&f.name));
+        files.map(|f| (f.asset, f.path.clone(), f.name.clone())).collect()
     }
 
     /// Stops watching the previous dependencies of this named asset.

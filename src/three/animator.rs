@@ -163,7 +163,9 @@ pub struct AnimationState {
     pub events: Vec<AnimationEvent>,
 }
 impl AnimationState {
-    /// Loop a motion at normal speed, without events.
+    /// A motion at normal speed. A clip loops unless [it
+    /// doesn't](crate::anim::AnimationClip::is_looping), and brings its
+    /// [events](crate::anim::AnimationClip::events).
     /// ```
     /// use ponko::prelude::*;
     /// let s = ponko::anim::AnimationState::new(ponko::anim::Motion::Clip(ponko::anim::AnimationClip::new("idle", &ponko::anim::Skeleton::new(vec![]), vec![])));
@@ -171,12 +173,16 @@ impl AnimationState {
     /// ```
     #[must_use]
     pub fn new(motion: Motion) -> Self {
+        let (looping, events) = match &motion {
+            Motion::Clip(clip) => (clip.is_looping(), clip.events().to_vec()),
+            _ => (true, Vec::new()),
+        };
         Self {
             motion,
             speed: 1.,
             speed_parameter: None,
-            looping: true,
-            events: Vec::new(),
+            looping,
+            events,
         }
     }
 

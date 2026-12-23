@@ -23,7 +23,7 @@ use ponko_ecs::Component;
 
 mod clips;
 
-pub(crate) use clips::{Clip, ClipSet, Images, Place, Step, dress, find, time_at};
+pub(crate) use clips::{Clip, ClipSet, Cut, Images, Place, Step, dress, find, time_at};
 pub use clips::{SpriteAnimator, SpriteClips, SpriteEvent};
 
 /// A texture cut into equal frames on a grid, numbered left to right, top

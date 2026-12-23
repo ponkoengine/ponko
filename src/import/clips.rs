@@ -1,130 +1,15 @@
-//! `import.json`: how the files of a folder are meant to be used, kept beside
-//! them. An image is a sheet of frames with these clips, say. The game reads
-//! it when it loads a file by name; a file it says nothing about is used as
-//! it is.
+//! The clips that `import.json` cuts an image into.
 
-use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
-use std::rc::Rc;
+use std::collections::HashMap;
 
-use serde::Deserialize;
-use serde_json::Value;
-
-use crate::assets::SharedSources;
+use super::{Sheet, file_of};
 use crate::error::{Error, ErrorKind};
-use crate::hot_reload::{Asset, SharedWatcher};
-use crate::sheet::{Clip, ClipSet, Images, SpriteClips, SpriteSheet, Step, time_at};
+use crate::hot_reload::Asset;
+use crate::sheet::{Clip, ClipSet, Cut, Images, SpriteClips, SpriteSheet, Step, time_at};
 use crate::texture::Texture;
-
-/// The file of every folder.
-const FILE: &str = "import.json";
-const FORMAT: &str = "ponko-import";
-const VERSION: u32 = 1;
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Folder {
-    format: String,
-    version: u32,
-    /// By the names of the files. Each is read when its file is loaded, so
-    /// that a mistake in one leaves the others.
-    #[serde(default)]
-    files: BTreeMap<String, Value>,
-}
-
-/// What is said of one file.
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-struct Settings {
-    sheet: Option<Sheet>,
-}
-
-/// How an image is cut into frames, and which of them are clips. An Aseprite
-/// file has both itself: only the events of its tags are said here.
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Sheet {
-    /// The size of a frame.
-    frame: Option<[u32; 2]>,
-    #[serde(default)]
-    clips: BTreeMap<String, ClipSettings>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ClipSettings {
-    /// Counted from 0, row by row.
-    #[serde(default)]
-    frames: Vec<u32>,
-    #[serde(default)]
-    fps: Option<f32>,
-    /// Holds its last frame instead of starting over.
-    #[serde(default)]
-    once: bool,
-    /// By the frame of the clip, counted from 0, at which each happens.
-    #[serde(default)]
-    events: BTreeMap<u32, String>,
-}
 
 /// The speed of a clip that says none.
 const FPS: f32 = 10.0;
-
-/// The settings of the folders that were looked at so far.
-#[derive(Clone, Default)]
-pub(crate) struct Imports(Rc<RefCell<HashMap<String, Option<Rc<Folder>>>>>);
-
-/// The name of the settings file that says how asset `name` is used.
-pub(crate) fn file_of(name: &str) -> String {
-    let folder = name.rfind('/').map_or("", |at| &name[..=at]);
-    format!("{folder}{FILE}")
-}
-
-impl Imports {
-    /// What is said of asset `name`; nothing if there is no such file.
-    fn settings(&self, sources: &SharedSources, watcher: &SharedWatcher, name: &str) -> Result<Settings, Error> {
-        let file = file_of(name);
-        let known = self.0.borrow().get(&file).cloned();
-        let folder = match known {
-            Some(folder) => folder,
-            None => {
-                let folder = read(sources, &file)?.map(Rc::new);
-                if let Some(place) = crate::assets::place_of(sources, &file) {
-                    watcher.watch(&file, place, Asset::Import);
-                }
-                self.0.borrow_mut().insert(file.clone(), folder.clone());
-                folder
-            }
-        };
-        let of = name.rsplit('/').next().unwrap_or(name);
-        let Some(said) = folder.as_ref().and_then(|f| f.files.get(of)) else {
-            return Ok(Settings::default());
-        };
-        Settings::deserialize(said).map_err(|e| Error::new(ErrorKind::Json, format!("\"{of}\": {e}")).with_path(file))
-    }
-
-    /// Has `file` read again when it is needed next.
-    pub(crate) fn forget(&self, file: &str) {
-        self.0.borrow_mut().remove(file);
-    }
-}
-
-/// The settings in `file`, if it is there.
-fn read(sources: &SharedSources, file: &str) -> Result<Option<Folder>, Error> {
-    let text = match sources.find(file) {
-        Ok(found) => found.into_text(file)?,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e),
-    };
-    let wrong = |why: String| Error::new(ErrorKind::Json, why).with_path(file);
-    let folder: Folder =
-        serde_json::from_str(&text).map_err(|e| crate::error::json_syntax(&text, &e).with_path(file))?;
-    if folder.format != FORMAT || folder.version != VERSION {
-        return Err(wrong(format!(
-            "its \"format\" must be \"{FORMAT}\" and its \"version\" {VERSION}"
-        )));
-    }
-    Ok(Some(folder))
-}
 
 impl Sheet {
     /// The clips of an image of this sheet.
@@ -142,9 +27,21 @@ impl Sheet {
                 texture.height()
             )));
         }
+        let [gap, edge] = [self.gap, self.edge].map(|n| n.unwrap_or(0));
+        let cut = Cut {
+            texture,
+            frame: [width, height],
+            gap,
+            edge,
+        };
+        if cut.grid().contains(&0) {
+            return Err(wrong(format!(
+                "no frame of {width} x {height} fits inside its edge of {edge}"
+            )));
+        }
         let mut set = ClipSet {
             file: Some(name.into()),
-            ..ClipSet::new(Images::Sheet(SpriteSheet::new(texture, width, height)))
+            ..ClipSet::new(Images::Cut(cut))
         };
         for (clip, said) in self.clips {
             let time = time_at(said.fps.unwrap_or(FPS));
@@ -215,7 +112,8 @@ impl crate::gfx::Graphics {
     /// ```
     ///
     /// An Aseprite file (`hero.aseprite`, or its `.json` export) has its
-    /// tags as clips; `events` can be added to them the same way. With [hot
+    /// tags as clips; `events` can be added to them the same way. What else
+    /// can be said of an image is in [`import`](crate::import). With [hot
     /// reload](crate::game::Game::hot_reload) on, edits of either file show
     /// while the game runs.
     ///
@@ -263,7 +161,7 @@ impl crate::gfx::Graphics {
     }
 
     fn read_clips(&mut self, path: &str, layer: Option<&str>) -> Result<ClipSet, Error> {
-        let sheet = self.imports.settings(&self.asset_sources, &self.watcher, path)?.sheet;
+        let sheet = self.imports.image(&self.asset_sources, &self.watcher, path)?.sheet;
         if is_aseprite(path) {
             let atlas = self.try_load_aseprite(path, layer.is_some())?;
             let mut set = SpriteClips::aseprite(&atlas, layer).set().clone();
@@ -283,12 +181,6 @@ impl crate::gfx::Graphics {
             return Err(Error::new(ErrorKind::NotFound, why).with_path(path));
         };
         sheet.of_image(texture, path)
-    }
-
-    /// Reads the clips again that `file`, an `import.json`, says.
-    pub(crate) fn reload_import(&mut self, file: &str) -> Result<(), Error> {
-        self.imports.forget(file);
-        self.reload_sprite_clips(|path| file_of(path) == file)
     }
 
     /// Reads the clips of the files again that are `these`. What can't be

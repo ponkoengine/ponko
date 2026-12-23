@@ -29,6 +29,7 @@ const NONE: u32 = u32::MAX;
 struct ClipInfo {
     name: String,
     duration: f32,
+    looping: bool,
 }
 
 /// The animations of one file, shared by every scene spawned from it.
@@ -200,6 +201,7 @@ impl FileMotion {
             .map(|c| ClipInfo {
                 name: c.name().to_string(),
                 duration: c.duration(),
+                looping: c.is_looping(),
             })
             .collect();
         Self {
@@ -381,6 +383,11 @@ impl GltfAnimation {
     /// ```
     pub fn play(&mut self, name: &str) -> bool {
         let Some(clip) = self.find(name) else { return false };
+        // One that doesn't start over is held at its end.
+        if !self.infos[clip as usize].looping {
+            let there = |p: &Play| p.clip == clip && p.finished && !p.backwards;
+            return self.play.as_ref().is_some_and(there) || self.play_once(name);
+        }
         let same = |p: &Play| p.clip == clip && p.running && p.looping;
         if !self.play.as_ref().is_some_and(same) {
             self.start(clip, 0.0, true, false);

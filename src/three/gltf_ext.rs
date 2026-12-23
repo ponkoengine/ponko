@@ -14,8 +14,10 @@
 //! transmission, lights and cameras.
 
 use super::OrmMaps;
+use crate::import::ModelSettings;
 use glam::{Mat4, Vec2, Vec3};
 use serde_json::Value;
+use std::sync::Arc;
 
 use super::{MAP_KINDS, MaterialLayers, PointLight3D, SpotLight3D, Transform3D};
 use crate::color::Color;
@@ -115,6 +117,8 @@ pub(super) struct Prepared {
     /// (the `gltf` crate refuses them).
     pub pointers: Vec<PointerChannel>,
     pub warnings: Vec<String>,
+    /// What is said of the model.
+    pub settings: Arc<ModelSettings>,
 }
 
 /// The extension objects of `value` (`value.extensions.<name>`).
@@ -135,8 +139,9 @@ pub(super) fn prepare(
     name: &str,
     bytes: &[u8],
     fetch: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>,
+    settings: &Arc<ModelSettings>,
 ) -> Result<Prepared, String> {
-    let mut start = Start::new(name, bytes)?;
+    let mut start = Start::new(name, bytes, settings)?;
     while !start.next_buffer(name, fetch, usize::MAX)? {}
     start.finish(name)
 }
@@ -152,11 +157,12 @@ pub(super) struct Start {
     buffers: Vec<Vec<u8>>,
     /// The inline buffer being decoded: where its text is up to.
     inline: Option<(usize, super::gltf::Base64)>,
+    settings: Arc<ModelSettings>,
 }
 
 impl Start {
     /// Splits a GLB, parses the JSON and checks its extensions.
-    pub(super) fn new(name: &str, bytes: &[u8]) -> Result<Self, String> {
+    pub(super) fn new(name: &str, bytes: &[u8], settings: &Arc<ModelSettings>) -> Result<Self, String> {
         let (json, blob) = if bytes.starts_with(b"glTF") {
             let glb = gltf::Glb::from_slice(bytes).map_err(|e| format!("{name}: not a glTF file: {e}"))?;
             (glb.json.into_owned(), glb.bin.map(std::borrow::Cow::into_owned))
@@ -219,6 +225,7 @@ impl Start {
             warnings,
             buffers: Vec::new(),
             inline: None,
+            settings: Arc::clone(settings),
         })
     }
 
@@ -276,6 +283,7 @@ impl Start {
             mut json,
             mut buffers,
             mut warnings,
+            settings,
             ..
         } = self;
         decompress_views(name, &mut json, &mut buffers)?;
@@ -295,6 +303,7 @@ impl Start {
                  transforms aren't readable (a sparse accessor, or a type the extension doesn't allow)"
             ));
         }
+        warnings.append(&mut super::gltf_import::place(name, &mut json, &mut buffers, &settings));
         let pointers = pointer_channels(&json);
         drop_channels_without_nodes(&mut json);
 
@@ -313,6 +322,7 @@ impl Start {
             dequantize,
             pointers,
             warnings,
+            settings,
         })
     }
 }

@@ -330,6 +330,8 @@ impl Ctx {
             notes.get_or_insert_default();
         }
         #[cfg(feature = "physics3d")]
+        self.physics3d.models.forget();
+        #[cfg(feature = "physics3d")]
         if what.collision {
             if self.reload_collision_meshes(path).map_err(|e| e.to_string())? {
                 notes.get_or_insert_default();

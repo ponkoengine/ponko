@@ -272,7 +272,11 @@ fn bounds(ctx: &mut Ctx) {
         .query::<(&crate::d2::Transform, &crate::d2::Sprite)>()
         .for_each(|(t, s)| {
             let size = resized.drawn_size(s.texture, s.region) * t.scale.abs();
-            let center = t.position + turn_2d(t.rotation, (Vec2::splat(0.5) - s.pivot) * size);
+            let center = t.position
+                + turn_2d(
+                    t.rotation,
+                    (Vec2::splat(0.5) - resized.pivot(s.texture, s.pivot)) * size,
+                );
             debug.obb(center, size, Quat::from_rotation_z(t.rotation), BOUNDS);
         });
 }

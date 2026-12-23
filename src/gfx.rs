@@ -172,6 +172,12 @@ pub struct Graphics {
     pub(crate) default_filter: TextureFilter,
     /// The textures sampled with [`TextureFilter::Nearest`].
     nearest: std::collections::HashSet<u32>,
+    /// The textures whose filter `import.json` says.
+    pub(crate) filter_said: std::collections::HashSet<u32>,
+    /// Those it says go on past their edges with their other side.
+    repeating: std::collections::HashSet<u32>,
+    /// Those kept smaller on the GPU than their image.
+    pub(crate) limited: std::collections::HashSet<u32>,
     /// What the live assets cost (see `Ctx::asset_inventory`).
     pub(crate) asset_ledger: crate::inventory::Ledger,
     /// Shared with the other services that load files.
@@ -610,7 +616,11 @@ impl Graphics {
                 let origin = found.origin.clone();
                 let bytes = found.into_bytes().map_err(|e| e.with_path(path))?;
                 let limits = self.asset_sources.image_limits();
-                let texture = limits.scope(&origin, || self.texture_from_file(&bytes, path, &origin.describe(path)))?;
+                let settings = self.image_settings(path)?;
+                let texture = limits.scope(&origin, || {
+                    self.texture_from_file(&bytes, path, &origin.describe(path), settings.limit())
+                })?;
+                self.dress_texture(texture, &settings);
                 self.asset_ledger
                     .own(crate::inventory::AssetClass::Texture, texture.id, path);
                 self.loaded_textures.insert(origin.clone(), AssetKind::Texture, texture);
@@ -673,7 +683,7 @@ impl Graphics {
         limits: crate::assets::ImageLimits,
     ) -> Result<Texture, crate::error::Error> {
         let what = format!("\"{name}\"");
-        crate::assets::with_image_limits(limits, || self.texture_from_file(bytes, name, &what))
+        crate::assets::with_image_limits(limits, || self.texture_from_file(bytes, name, &what, None))
     }
 
     /// Loads a TrueType or OpenType font from the `assets/` folder.
@@ -994,15 +1004,35 @@ impl Graphics {
         if !self.textures_live.contains(texture.id) {
             return;
         }
-        let nearest = filter == TextureFilter::Nearest;
-        if nearest {
+        if filter == TextureFilter::Nearest {
             self.nearest.insert(texture.id);
         } else {
             self.nearest.remove(&texture.id);
         }
-        if let Some(r) = self.renderer.as_mut() {
-            r.set_filter(texture.id, nearest);
+        self.send_sampling(texture.id);
+    }
+
+    /// Whether what is past an edge of `texture` is its other side.
+    pub(crate) fn set_texture_repeat(&mut self, texture: Texture, repeat: bool) {
+        let changed = if repeat {
+            self.textures_live.contains(texture.id) && self.repeating.insert(texture.id)
+        } else {
+            self.repeating.remove(&texture.id)
+        };
+        if changed {
+            self.send_sampling(texture.id);
         }
+    }
+
+    fn send_sampling(&mut self, id: u32) {
+        if let Some(r) = self.renderer.as_mut() {
+            r.set_sampling(id, self.nearest.contains(&id), self.repeating.contains(&id));
+        }
+    }
+
+    /// Whether texture `id` is smaller on the GPU than its image is.
+    fn is_reduced(&self, id: u32) -> bool {
+        self.limited.contains(&id) || self.streaming.reduced_size(id).is_some()
     }
 
     /// How `texture` is sampled: what
@@ -1112,9 +1142,9 @@ impl Graphics {
         let compressed = self.compressed.contains(&texture.id);
         #[cfg(not(feature = "compressed-textures"))]
         let compressed = false;
-        if compressed || self.streaming.reduced_size(texture.id).is_some() {
+        if compressed || self.is_reduced(texture.id) {
             return invalid(
-                "a block-compressed texture, or one streamed at less than full resolution, takes whole images: \
+                "a block-compressed texture, or one kept at less than full resolution, takes whole images: \
                  use update_texture"
                     .into(),
             );
@@ -1610,6 +1640,9 @@ impl Graphics {
             textures_live: Default::default(),
             default_filter: TextureFilter::default(),
             nearest: Default::default(),
+            filter_said: Default::default(),
+            repeating: Default::default(),
+            limited: Default::default(),
             asset_ledger: Default::default(),
             asset_sources,
             watcher,
@@ -1830,26 +1863,26 @@ impl Graphics {
 
     /// Decodes a texture file's bytes and makes a game texture of it: a
     /// block-compressed one for KTX2 and DDS files the GPU samples (feature
-    /// `compressed-textures`), RGBA8 otherwise.
+    /// `compressed-textures`), RGBA8 otherwise. It is kept with no side
+    /// above `limit`.
     pub(crate) fn texture_from_file(
         &mut self,
         bytes: &[u8],
         path: &str,
         what: &str,
+        limit: Option<u32>,
     ) -> Result<Texture, crate::error::Error> {
         #[cfg(feature = "compressed-textures")]
         if let Some(decoded) = crate::compressed::decode(bytes, path, what, self.compressed_formats()) {
             return Ok(match decoded? {
-                crate::compressed::Decoded::Rgba(image) => self.create_texture(image.width, image.height, &image.rgba),
-                crate::compressed::Decoded::Blocks(image) => {
-                    let texture = self.make_compressed_texture(&image);
-                    self.add_game_texture(texture);
-                    texture
+                crate::compressed::Decoded::Rgba(image) => {
+                    self.create_limited_texture((image.width, image.height), &image.rgba, limit)
                 }
+                crate::compressed::Decoded::Blocks(image) => self.create_limited_blocks(&image, limit),
             });
         }
         let image = assets::decode_image(bytes, path, what)?;
-        Ok(self.create_texture(image.width, image.height, &image.rgba))
+        Ok(self.create_limited_texture((image.width, image.height), &image.rgba, limit))
     }
 
     /// Hot reload of texture file `file` (asset `name`) into `texture`, at
@@ -1861,12 +1894,21 @@ impl Graphics {
         file: &std::path::Path,
         name: &str,
     ) -> Result<Texture, String> {
+        let settings = self.image_settings(name).map_err(String::from)?;
+        let limit = settings.limit();
         #[cfg(feature = "compressed-textures")]
-        if let Some(reloaded) = self.reload_compressed_texture(texture, file, name) {
-            return reloaded;
-        }
-        let image = assets::load_image_at(file, name).map_err(|e| format!("could not reload {name}: {e}"))?;
-        self.reload_pixels(texture, (image.width, image.height), &image.rgba, name)
+        let compressed = self.reload_compressed_texture(texture, file, name, limit);
+        #[cfg(not(feature = "compressed-textures"))]
+        let compressed: Option<Result<Texture, String>> = None;
+        let texture = match compressed {
+            Some(reloaded) => reloaded?,
+            None => {
+                let image = assets::load_image_at(file, name).map_err(|e| format!("could not reload {name}: {e}"))?;
+                self.reload_pixels(texture, (image.width, image.height), &image.rgba, name, limit)?
+            }
+        };
+        self.dress_texture(texture, &settings);
+        Ok(texture)
     }
 
     /// Puts the `width` x `height` pixels of image `name` into `texture`.
@@ -1876,11 +1918,18 @@ impl Graphics {
         (width, height): (u32, u32),
         rgba: &[u8],
         name: &str,
+        limit: Option<u32>,
     ) -> Result<Texture, String> {
-        self.fits_gpu(width, height, name)?;
+        let halvings = crate::import::halvings(width, height, limit);
+        self.fits_gpu(width >> halvings, height >> halvings, name)?;
         let was = self.resized.now(texture);
         let texture = Texture::new(texture.id, width, height);
-        self.put_pixels(was, texture, rgba);
+        if halvings > 0 {
+            let (w, h, small) = crate::mip_limit::reduce(width, height, rgba, halvings);
+            self.put_small_pixels(was, texture, (w, h), &small);
+        } else {
+            self.put_pixels(was, texture, rgba);
+        }
         #[cfg(feature = "3d")]
         if let Some(sources) = self.assets3d.bake_sources.as_mut() {
             sources.texture_made(texture.id, width, height, rgba);
@@ -1918,6 +1967,7 @@ impl Graphics {
         texture: Texture,
         file: &std::path::Path,
         name: &str,
+        limit: Option<u32>,
     ) -> Option<Result<Texture, String>> {
         let bytes = assets::read(file).ok()?;
         let decoded = crate::compressed::decode(&bytes, name, &format!("\"{name}\""), self.compressed_formats())?;
@@ -1927,14 +1977,19 @@ impl Graphics {
         };
         Some(match decoded {
             crate::compressed::Decoded::Rgba(image) => {
-                self.reload_pixels(texture, (image.width, image.height), &image.rgba, name)
+                self.reload_pixels(texture, (image.width, image.height), &image.rgba, name, limit)
             }
             crate::compressed::Decoded::Blocks(image) => {
+                let full = (image.width, image.height);
+                let image = match image.first_within(limit) {
+                    Some(level) => image.starting_at_level(level),
+                    None => image,
+                };
                 if let Err(e) = self.fits_gpu(image.width, image.height, name) {
                     return Some(Err(e));
                 }
                 let was = self.resized.now(texture);
-                let texture = Texture::new(texture.id, image.width, image.height);
+                let texture = Texture::new(texture.id, full.0, full.1);
                 if self.textures_live.contains(texture.id) {
                     if was.size() != texture.size() {
                         self.texture_resized(texture);
@@ -2066,6 +2121,9 @@ impl Graphics {
             return;
         }
         self.nearest.remove(&id);
+        self.filter_said.remove(&id);
+        self.repeating.remove(&id);
+        self.limited.remove(&id);
         self.asset_ledger.textures.remove(&id);
         self.asset_ledger.freed(crate::inventory::AssetClass::Texture, id);
         #[cfg(feature = "compressed-textures")]
@@ -2141,7 +2199,8 @@ impl Graphics {
         if resized {
             self.texture_resized(texture);
         }
-        if resized || self.streaming.reduced_size(texture.id).is_some() {
+        if resized || self.is_reduced(texture.id) {
+            self.limited.remove(&texture.id);
             self.asset_ledger
                 .textures
                 .insert(texture.id, crate::inventory::rgba8_bytes(w, h));
@@ -2155,6 +2214,27 @@ impl Graphics {
             return;
         }
         self.renderer().update_texture(texture.id, w, h, rgba);
+    }
+
+    /// [`put_pixels`](Self::put_pixels) of an image that is kept smaller on
+    /// the GPU than `texture` says: at `w` x `h`.
+    fn put_small_pixels(&mut self, was: Texture, texture: Texture, (w, h): (u32, u32), rgba: &[u8]) {
+        if !self.textures_live.contains(texture.id) {
+            return;
+        }
+        #[cfg(feature = "compressed-textures")]
+        self.compressed.remove(&texture.id);
+        if was.size() != texture.size() {
+            self.texture_resized(texture);
+        }
+        self.limited.insert(texture.id);
+        self.asset_ledger
+            .textures
+            .insert(texture.id, crate::inventory::rgba8_bytes(w, h));
+        if !self.headless {
+            self.renderer().replace_texture(texture.id, w, h, rgba);
+        }
+        self.streamed_texture_restored(texture.id);
     }
 
     /// Whether a picture of the next frame was asked for.
@@ -2470,6 +2550,8 @@ fn push_sprite(
     style: u32,
 ) {
     let (size, uv) = region(resized, texture, region_px);
+    let size = size * resized.look(texture).scale;
+    let pivot = resized.pivot(texture, pivot);
     draw_list.push_styled(
         texture.id,
         style,

@@ -5,10 +5,14 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard};
 
 use ponko_ecs::{Component, Entity, HookWorld};
 
+use glam::Vec2;
+
 use super::SpriteSheet;
 use crate::aseprite::Aseprite;
+use crate::camera::Rect;
 use crate::ctx::Ctx;
 use crate::ecs::Sprite;
+use crate::texture::Texture;
 
 /// The shortest a frame can show, in milliseconds: a clip whose frames take
 /// no time would never get through one.
@@ -163,7 +167,45 @@ impl ClipSet {
 #[derive(Debug, Clone)]
 pub(crate) enum Images {
     Sheet(SpriteSheet),
+    Cut(Cut),
     Aseprite(Aseprite),
+}
+
+/// An image cut into frames, which can have pixels between them that are none.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Cut {
+    pub(crate) texture: Texture,
+    pub(crate) frame: [u32; 2],
+    /// Between two frames.
+    pub(crate) gap: u32,
+    /// Around all of them.
+    pub(crate) edge: u32,
+}
+
+impl Cut {
+    /// How many frames are beside and below each other.
+    pub(crate) fn grid(&self) -> [u32; 2] {
+        let fit = |size: u32, frame: u32| {
+            let inside = u64::from(size).saturating_sub(2 * u64::from(self.edge));
+            ((inside + u64::from(self.gap)) / (u64::from(frame) + u64::from(self.gap)).max(1)) as u32
+        };
+        [
+            fit(self.texture.width(), self.frame[0]),
+            fit(self.texture.height(), self.frame[1]),
+        ]
+    }
+
+    /// Frame `index`, counted row by row; past the last one from the first.
+    fn region(&self, index: u32) -> Rect {
+        let [columns, rows] = self.grid().map(|n| n.max(1));
+        let i = index % (columns * rows);
+        let at = |i: u32, frame: u32| (self.edge + i * (frame + self.gap)) as f32;
+        let min = Vec2::new(at(i % columns, self.frame[0]), at(i / columns, self.frame[1]));
+        Rect {
+            min,
+            max: min + Vec2::new(self.frame[0] as f32, self.frame[1] as f32),
+        }
+    }
 }
 
 impl SpriteClips {
@@ -339,7 +381,7 @@ impl ClipSet {
     /// Lets `read` see the clips, wherever they are.
     fn read<R>(&self, read: impl FnOnce(&[Clip]) -> R) -> R {
         match &self.images {
-            Images::Sheet(_) => read(&self.clips),
+            Images::Sheet(_) | Images::Cut(_) => read(&self.clips),
             Images::Aseprite(atlas) => atlas.read_clips(read),
         }
     }
@@ -347,13 +389,14 @@ impl ClipSet {
     fn sprite(&self, frame: u32) -> Sprite {
         match &self.images {
             Images::Sheet(sheet) => sheet.sprite(frame),
+            Images::Cut(cut) => Sprite::new(cut.texture).with_region(cut.region(frame)),
             Images::Aseprite(atlas) => atlas.frame(frame, self.layer.as_deref()),
         }
     }
 
     pub(crate) fn add_event(&mut self, clip: &str, step: u32, name: &str) {
         match &self.images {
-            Images::Sheet(_) => {
+            Images::Sheet(_) | Images::Cut(_) => {
                 if let Some(clip) = self.clips.iter_mut().find(|c| *c.name == *clip) {
                     clip.events.push((step, name.into()));
                 }

@@ -184,6 +184,10 @@ pub(crate) struct Renderer {
     texture_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     nearest_sampler: wgpu::Sampler,
+    /// The same two for images that repeat: smooth, sharp.
+    repeat_samplers: [wgpu::Sampler; 2],
+    /// The textures that do.
+    repeating: std::collections::HashSet<u32>,
     /// Textures by id; a freed texture's slot goes to the next one made.
     textures: super::gpu_textures::GpuTextures,
     /// CPU-uploaded alpha summaries (masks only where alpha-tested); unknown
@@ -1508,6 +1512,16 @@ impl Renderer {
             label: Some("pixel art sampler"),
             ..Default::default() // nearest
         });
+        let repeat_samplers = [wgpu::FilterMode::Linear, wgpu::FilterMode::Nearest].map(|filter| {
+            device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("repeating sprite sampler"),
+                address_mode_u: wgpu::AddressMode::Repeat,
+                address_mode_v: wgpu::AddressMode::Repeat,
+                mag_filter: filter,
+                min_filter: filter,
+                ..Default::default()
+            })
+        });
         let instance_buffer = Self::create_instance_buffer(&device, INITIAL_INSTANCE_CAPACITY);
         let timer = GpuTimer::new(&device, &queue);
         let timer_refused = GpuTimer::why_none(&device);
@@ -1551,6 +1565,8 @@ impl Renderer {
             texture_layout,
             sampler,
             nearest_sampler,
+            repeat_samplers,
+            repeating: Default::default(),
             textures: Default::default(),
             #[cfg(feature = "3d")]
             texture_alpha: Default::default(),
@@ -2936,7 +2952,7 @@ impl Renderer {
                 | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
-        let bind_group = self.sprite_bind_group(&texture, false);
+        let bind_group = self.sprite_bind_group(&texture, false, false);
         let id = self.textures.add(GpuTexture {
             bind_group,
             texture: texture.clone(),
@@ -3039,7 +3055,7 @@ impl Renderer {
         let timed = self.begin_created_upload();
         let texture = self.upload_texture(width, height, rgba);
         self.end_created_upload(timed);
-        let bind_group = self.sprite_bind_group(&texture, false);
+        let bind_group = self.sprite_bind_group(&texture, false, false);
         let id = self.textures.add(GpuTexture {
             bind_group,
             texture,
@@ -3107,7 +3123,7 @@ impl Renderer {
             self.end_created_upload(timed);
             timed = false;
         }
-        let bind_group = self.sprite_bind_group(&texture, false);
+        let bind_group = self.sprite_bind_group(&texture, false, false);
         let id = self.textures.add(GpuTexture {
             bind_group,
             texture,
@@ -3140,7 +3156,7 @@ impl Renderer {
             !self.image_view_formats.is_empty(),
         );
         self.end_created_upload(timed);
-        let bind_group = self.sprite_bind_group(&texture, false);
+        let bind_group = self.sprite_bind_group(&texture, false, false);
         self.textures.add(GpuTexture {
             bind_group,
             texture,
@@ -3165,7 +3181,7 @@ impl Renderer {
             &[image],
             !self.image_view_formats.is_empty(),
         );
-        let bind_group = self.sprite_bind_group(&texture, nearest);
+        let bind_group = self.sprite_bind_group(&texture, nearest, self.repeating.contains(&id));
         *self.textures.live_mut(id).expect("live") = GpuTexture {
             bind_group,
             texture,
@@ -3203,7 +3219,7 @@ impl Renderer {
         #[cfg(feature = "3d")]
         let mips = old.mips;
         let texture = self.upload_texture(width, height, rgba);
-        let bind_group = self.sprite_bind_group(&texture, nearest);
+        let bind_group = self.sprite_bind_group(&texture, nearest, self.repeating.contains(&id));
         *self.textures.live_mut(id).expect("live") = GpuTexture {
             bind_group,
             texture,
@@ -3234,7 +3250,7 @@ impl Renderer {
         }
         if self.textures.blank().is_none() {
             let texture = self.upload_texture(1, 1, &[255; 4]);
-            let bind_group = self.sprite_bind_group(&texture, false);
+            let bind_group = self.sprite_bind_group(&texture, false, false);
             self.textures.set_blank(GpuTexture {
                 bind_group,
                 texture,
@@ -3351,7 +3367,7 @@ impl Renderer {
 
     /// The bind group sprites draw a texture with: its full-size level only,
     /// so mipmaps made for 3D don't change how sprites look.
-    fn sprite_bind_group(&self, texture: &wgpu::Texture, nearest: bool) -> wgpu::BindGroup {
+    fn sprite_bind_group(&self, texture: &wgpu::Texture, nearest: bool, repeat: bool) -> wgpu::BindGroup {
         // Its own format: sRGB for images, HDR for render targets.
         let view = texture.create_view(&wgpu::TextureViewDescriptor {
             mip_level_count: Some(1),
@@ -3367,10 +3383,10 @@ impl Renderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::Sampler(if nearest {
-                        &self.nearest_sampler
-                    } else {
-                        &self.sampler
+                    resource: wgpu::BindingResource::Sampler(match (repeat, nearest) {
+                        (true, _) => &self.repeat_samplers[usize::from(nearest)],
+                        (false, true) => &self.nearest_sampler,
+                        (false, false) => &self.sampler,
                     }),
                 },
             ],
@@ -3439,7 +3455,7 @@ impl Renderer {
             texture
         };
         self.queue.submit([encoder.finish()]);
-        let bind_group = self.sprite_bind_group(&texture, nearest);
+        let bind_group = self.sprite_bind_group(&texture, nearest, self.repeating.contains(&id));
         let tex = self.textures.live_mut(id).expect("still live");
         tex.texture = texture;
         tex.bind_group = bind_group;
@@ -3562,11 +3578,16 @@ impl Renderer {
     }
 
     /// Switches texture `id` between smooth and hard-edged sampling.
-    pub fn set_filter(&mut self, id: u32, nearest: bool) {
+    pub fn set_sampling(&mut self, id: u32, nearest: bool, repeat: bool) {
         let Some(tex) = self.textures.live(id) else {
             return;
         };
-        let bind_group = self.sprite_bind_group(&tex.texture, nearest);
+        let bind_group = self.sprite_bind_group(&tex.texture, nearest, repeat);
+        if repeat {
+            self.repeating.insert(id);
+        } else {
+            self.repeating.remove(&id);
+        }
         let tex = self.textures.live_mut(id).expect("live");
         tex.bind_group = bind_group;
         tex.nearest = nearest;

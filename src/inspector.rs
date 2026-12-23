@@ -1057,7 +1057,7 @@ fn pick(ctx: &mut Ctx, at: Vec2) -> Option<Entity> {
     .iter()
     {
         let size = ctx.gfx.resized.drawn_size(s.texture, s.region) * t.scale.abs();
-        let min = t.position - size * s.pivot;
+        let min = t.position - size * ctx.gfx.resized.pivot(s.texture, s.pivot);
         let rect = Rect { min, max: min + size };
         if rect.contains(world_at) && top.is_none_or(|(z, _)| s.z >= z) {
             top = Some((s.z, e));
