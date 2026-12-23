@@ -2359,7 +2359,7 @@ mod tests {
         world.spawn((at(1.0), rock, ModelMaterials::new(&[(0, m(6)), (1, m(4)), (1, m(5))])));
         world.spawn((at(2.0), rock, ModelMaterials::new(&[(1, m(5))]), ModelMaterial(m(9))));
         // An empty list is no override.
-        world.spawn((at(3.0), rock, ModelMaterials::new(&[])));
+        world.spawn((at(3.0), rock, ModelMaterials::new::<usize>(&[])));
         // A group's renderers and a tile's levels take theirs.
         let group = LodGroup::new(1.0, vec![LodLevel::new(0.0, vec![LodRenderer::new(Mesh { id: 1 })])]);
         world.spawn((at(-1.0), group.clone(), ModelMaterial(m(9))));
