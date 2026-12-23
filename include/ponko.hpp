@@ -11076,6 +11076,14 @@ public:
     }
     /// Saves this frame as a PNG at `path` once it is drawn. Does nothing in headless runs.
     void save_screenshot(const char* path) { detail::check(ponko_ctx_save_screenshot(raw_, path)); }
+    /// The size of `t`'s image now, in pixels (Rust `Graphics::texture_size`):
+    /// an image file saved at another size while the game runs has a new one,
+    /// while the handle's width and height stay what they were.
+    vec2 texture_size(texture t) const {
+        vec2 size{};
+        detail::check(ponko_ctx_texture_size(raw_, t, &size));
+        return size;
+    }
     /// texture_filter::nearest keeps pixel art square.
     void set_texture_filter(texture t, texture_filter f) {
         detail::check(ponko_ctx_set_texture_filter(raw_, t, f == texture_filter::nearest));

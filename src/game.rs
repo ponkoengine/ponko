@@ -2670,8 +2670,8 @@ impl Game {
     /// release builds; `PONKO_HOT_RELOAD=1` or `0` overrides both.
     ///
     /// A file is checked a few times a second (one `stat` per loaded
-    /// texture). An image that changed size isn't reloaded (sprites store
-    /// their texture's size): restart the game for that.
+    /// texture). An image saved at another size shows at that size
+    /// ([`Graphics::texture_size`](crate::gfx::Graphics::texture_size)).
     /// [`Assets::reloaded_textures`](crate::assets::Assets::reloaded_textures) lists what was reloaded this frame.
     ///
     /// ```no_run

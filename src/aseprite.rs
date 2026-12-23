@@ -258,12 +258,7 @@ impl Graphics {
         let atlas = self.read_aseprite(path, split_layers, Some(old))?;
         let texture = atlas.sheet.texture;
         *asset.0.write().unwrap_or_else(std::sync::PoisonError::into_inner) = atlas;
-        if old == texture {
-            Ok(Some(texture))
-        } else {
-            self.free(old);
-            Ok(None)
-        }
+        Ok(Some(texture))
     }
 
     fn read_aseprite(&mut self, path: &str, split_layers: bool, old: Option<Texture>) -> Result<Atlas, Error> {
@@ -279,11 +274,12 @@ impl Graphics {
         let w = packed.size.x;
         let h = packed.size.y;
         let texture = match old {
-            Some(texture) if (texture.width(), texture.height()) == (w, h) => {
-                self.update_texture(texture, &packed.rgba);
+            Some(was) => {
+                let texture = Texture::new(was.id, w, h);
+                self.put_pixels(was, texture, &packed.rgba);
                 texture
             }
-            _ => self.create_texture(w, h, &packed.rgba),
+            None => self.create_texture(w, h, &packed.rgba),
         };
         let kind = Asset::Aseprite(split_layers);
         self.watcher.forget_named(path, kind);

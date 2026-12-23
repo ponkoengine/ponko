@@ -2688,11 +2688,7 @@ impl Renderer {
         let start = web_time::Instant::now();
         self.drop_stale_targets();
         let size = (self.config.width, self.config.height);
-        // A lookup table must be a strip of n squares of n x n.
-        let lut = scene.post.lut.filter(|t| {
-            let n = t.height();
-            (2..=64).contains(&n) && t.width() == n * n && self.textures.live(t.id).is_some()
-        });
+        let lut = scene.post.lut.and_then(|t| self.textures.lookup_table(t.id));
         if !scene.frame.debug_lines.is_empty() {
             self.three(); // debug lines draw in the 3D frame, even without models
         }
@@ -2702,7 +2698,7 @@ impl Renderer {
             three.set_frame_generation(generating);
             three.set_hdr_headroom(self.hdr.tonemap_headroom());
             three.set_background(clear.to_linear_wgpu());
-            let lut = lut.map(|t| (t.id, t.height()));
+            let lut = lut;
             let input = super::gpu3d::Prepare3D { scene, lut, size };
             three.prepare(&self.device, &self.queue, &input);
         }
@@ -2745,15 +2741,7 @@ impl Renderer {
             self.views.timer_begun = true;
         }
         let textures = &self.textures;
-        // A lookup table must be a strip of n squares of n x n.
-        let lut = |post: &crate::three::Post| {
-            post.lut
-                .filter(|t| {
-                    let n = t.height();
-                    (2..=64).contains(&n) && t.width() == n * n && textures.live(t.id).is_some()
-                })
-                .map(|t| (t.id, t.height()))
-        };
+        let lut = |post: &crate::three::Post| post.lut.and_then(|t| textures.lookup_table(t.id));
         self.views.draw_3d(
             &self.device,
             &self.queue,

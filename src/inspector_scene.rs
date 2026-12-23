@@ -157,11 +157,11 @@ pub(super) const ALIGN_PIXELS: f32 = 8.0;
 
 /// Where entity `e`'s lines are with world transform `t`: its position,
 /// and its sprite's rectangle (unturned) if it has one.
-pub(super) fn shape2d(world: &ponko_ecs::World, e: Entity, t: crate::d2::Transform) -> crate::edit2d::align::Shape {
+pub(super) fn shape2d(ctx: &Ctx, e: Entity, t: crate::d2::Transform) -> crate::edit2d::align::Shape {
     use crate::edit2d::align::Shape;
-    match world.get::<crate::ecs::Sprite>(e) {
+    match ctx.world.get::<crate::ecs::Sprite>(e) {
         Some(s) => {
-            let size = s.region.map_or(s.texture.size(), |r| r.size()) * t.scale.abs();
+            let size = ctx.gfx.resized.drawn_size(s.texture, s.region) * t.scale.abs();
             let min = t.position - size * s.pivot;
             Shape {
                 position: t.position,
@@ -185,7 +185,7 @@ fn others2d(ctx: &mut Ctx, moved: &[(Entity, crate::d2::Transform)]) -> Vec<crat
         .filter(|(e, _)| !carried.contains(e))
         .map(|(e, t)| (e, *t))
         .collect();
-    placed.into_iter().map(|(e, t)| shape2d(&ctx.world, e, t)).collect()
+    placed.into_iter().map(|(e, t)| shape2d(ctx, e, t)).collect()
 }
 
 /// The 3D gizmo's settings and the drag in progress.
@@ -1185,7 +1185,7 @@ impl Panels {
             && let Some(&(first, t)) = moved.first()
         {
             let reach = ALIGN_PIXELS / camera.zoom.max(1e-6);
-            let lined = crate::edit2d::align::align(shape2d(&ctx.world, first, t), &others2d(ctx, &moved), reach, axes);
+            let lined = crate::edit2d::align::align(shape2d(ctx, first, t), &others2d(ctx, &moved), reach, axes);
             for (_, t) in &mut moved {
                 t.position += lined.shift;
             }
@@ -1712,7 +1712,7 @@ mod tests {
         let left = ctx.world.spawn((crate::d2::Transform::at(Vec2::new(0.0, 0.0)), a));
         let right = ctx.world.spawn((crate::d2::Transform::at(Vec2::new(19.0, 2.0)), b));
         let t = *ctx.world.get::<crate::d2::Transform>(right).unwrap();
-        let shape = shape2d(&ctx.world, right, t);
+        let shape = shape2d(&ctx, right, t);
         assert_eq!((shape.min, shape.max), (Vec2::new(11.0, -6.0), Vec2::new(27.0, 10.0)));
         let others = others2d(&mut ctx, &[(right, t)]);
         assert_eq!(others.len(), 1, "not itself");

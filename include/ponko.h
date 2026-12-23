@@ -9760,6 +9760,10 @@ enum PonkoStatus ponko_ctx_set_texture_filter(struct PonkoCtx *ctx,
                                               struct PonkoTexture texture,
                                               bool nearest);
 
+enum PonkoStatus ponko_ctx_texture_size(struct PonkoCtx *ctx,
+                                        struct PonkoTexture texture,
+                                        struct PonkoVec2 *out_size);
+
 enum PonkoStatus ponko_tilemap_add(struct PonkoWorld *world,
                                    uint64_t entity,
                                    struct PonkoSpriteSheet sheet,
