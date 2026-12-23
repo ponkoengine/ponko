@@ -367,7 +367,7 @@ actions! {
 
 /// Keyboard and gamepad, bound to the same names.
 pub fn bindings() -> ActionMap {
-    let pad = Gamepad::from_slot(0).expect("slot 0 exists");
+    let pad = GamepadSelector::Any; // whichever controller the player uses
     let keys = |list: &[Key]| list.iter().map(|&k| ButtonBinding::Key(k)).collect::<Vec<_>>();
     let with_pad = |mut list: Vec<ButtonBinding>, buttons: &[GamepadButton]| {
         list.extend(buttons.iter().map(|&button| ButtonBinding::Gamepad { pad, button }));

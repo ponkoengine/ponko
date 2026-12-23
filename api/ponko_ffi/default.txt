@@ -6940,6 +6940,8 @@ pub const ponko_ffi::PONKO_NAV_BAKE_SETTINGS_EX_VERSION: u32
 pub const ponko_ffi::PONKO_NAV_CROWD_STATS_VERSION: u32
 pub const ponko_ffi::PONKO_NAV_WALL: u8
 pub const ponko_ffi::PONKO_ORBIT_CAMERA_VERSION: u32
+pub const ponko_ffi::PONKO_PAD_ANY: u32
+pub const ponko_ffi::PONKO_PAD_PLAYER: u32
 pub const ponko_ffi::PONKO_PARTICLE_SETTINGS3D_EX_VERSION: u32
 pub const ponko_ffi::PONKO_PIXEL_PERFECT_VERSION: u32
 pub const ponko_ffi::PONKO_POST_EX_VERSION: u32

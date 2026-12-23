@@ -6,7 +6,7 @@ use ponko::prelude::*;
 
 fn bindings() -> ActionMap {
     let mut map = ActionMap::default();
-    let pad = Gamepad::from_slot(0).unwrap();
+    let pad = Gamepad::from_slot(0).unwrap().into();
     map.set(
         "jump",
         Action::Button(vec![
@@ -182,7 +182,7 @@ fn a_map_built_in_code_and_one_loaded_from_json_read_back_the_same_bindings() {
     assert_eq!(jump.buttons()[0], ButtonBinding::Key(Key::Space));
     assert_eq!(jump.buttons()[1], ButtonBinding::Mouse(MouseButton::Left));
     assert!(jump.axes().is_empty() && jump.axes2().is_empty());
-    let pad = Gamepad::from_slot(0).unwrap();
+    let pad = Gamepad::from_slot(0).unwrap().into();
     assert_eq!(
         loaded.get("throttle").unwrap().axes()[1],
         AxisBinding::Gamepad {

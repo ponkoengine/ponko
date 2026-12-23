@@ -41,11 +41,11 @@ fn each_device_is_reported_on_exactly_its_tick() {
             vec![key(Key::F)],
             vec![PressedInput::Button(ButtonBinding::Mouse(MouseButton::Middle))],
             vec![PressedInput::Button(ButtonBinding::Gamepad {
-                pad: pad0(),
+                pad: pad0().into(),
                 button: GamepadButton::North
             })],
             vec![PressedInput::Axis(AxisBinding::Gamepad {
-                pad: pad0(),
+                pad: pad0().into(),
                 axis: GamepadAxis::LeftTrigger,
                 deadzone: ponko::actions::DEFAULT_DEADZONE
             })],
@@ -163,7 +163,7 @@ fn a_rebinding_prompt_binds_the_next_press_and_the_new_binding_works() {
     assert_eq!(
         bound,
         Some(ButtonBinding::Gamepad {
-            pad: pad0(),
+            pad: pad0().into(),
             button: GamepadButton::West
         })
     );
