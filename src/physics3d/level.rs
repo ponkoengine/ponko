@@ -1,12 +1,9 @@
 //! The 3D level on its own: see [`physics::level`](crate::physics::level).
 
 use rapier3d::parry::bounding_volume::BoundingVolume as _;
-use rapier3d::parry::query::{ShapeCastOptions, contact};
-use rapier3d::parry::shape::Shape as _;
 use rapier3d::prelude as rp;
 
-use super::character::{Capsule, Character3D, SKIN};
-use super::{Link, LinkKind, Physics3D, body_of, from_rp, groups_to_rp, to_rp};
+use super::{Link, LinkKind, Physics3D, body_of, from_rp, to_rp};
 use crate::collision::BodyKind;
 use crate::moving_platform::MovingPlatform;
 use glam::Vec3;
@@ -18,8 +15,6 @@ struct Platform {
     way: MovingPlatform,
     body: rp::RigidBodyHandle,
     collider: rp::ColliderHandle,
-    /// How far it goes in the step at hand.
-    ride: Vec3,
 }
 
 /// What the level is made of: the key it is sorted by, whose it is, its
@@ -40,6 +35,8 @@ impl Level3D {
     /// Follows `from`: made again when a fixed collider came, went or changed.
     pub(crate) fn follow(&mut self, from: &Physics3D, world: &mut World) {
         self.physics.gravity = from.gravity;
+        // For its conveyor belts.
+        self.physics.contact_table.clone_from(&from.contact_table);
         let mut ways = 0;
         let mut same = true;
         world.query::<(Entity, &MovingPlatform)>().for_each(|(e, way)| {
@@ -59,6 +56,7 @@ impl Level3D {
     fn make(&mut self, from: &Physics3D, world: &World) {
         self.physics = Physics3D::new(from.gravity);
         self.physics.layers = from.layers.clone();
+        self.physics.contact_table.clone_from(&from.contact_table);
         self.platforms.clear();
         let mut parts: Vec<Part<'_>> = Vec::new();
         for (e, link) in from.links.pairs() {
@@ -141,7 +139,6 @@ impl Level3D {
                     way: way.clone(),
                     body,
                     collider,
-                    ride: Vec3::ZERO,
                 });
             }
             // Queries see it without a step, and the tree follows from the order.
@@ -149,87 +146,21 @@ impl Level3D {
         }
     }
 
-    /// Puts the platforms where they are `dt` after `time`. Who stands on one
-    /// goes there with it first ([`walk`](Self::walk)).
+    /// Puts the platforms where they are at `time`, with the speed they have
+    /// for the `dt` after it.
     pub(crate) fn at(&mut self, time: f64, dt: f32) {
         let world = &mut self.physics.world;
-        for p in &mut self.platforms {
-            let there = p.way.at(time + f64::from(dt));
-            p.ride = there - p.way.at(time);
+        for p in &self.platforms {
             let Some(body) = world.bodies.get_mut(p.body) else {
                 continue;
             };
-            let pose = rp::Pose::from_parts(to_rp(there), body.position().rotation);
+            let pose = rp::Pose::from_parts(to_rp(p.way.at(time)), body.position().rotation);
             body.set_position(pose, false);
+            body.set_linvel(to_rp(p.way.velocity(time, dt)), false);
             if let Some(c) = world.colliders.get_mut(p.collider) {
                 let local = c.position_wrt_parent().copied().unwrap_or_default();
                 c.set_position(pose * local);
             }
         }
-    }
-
-    /// One step of a character that isn't in the physics, from `feet`: where
-    /// it gets to.
-    pub(crate) fn walk(&self, c: &mut Character3D, feet: Vec3, dt: f32) -> Vec3 {
-        if dt <= 0.0 || !feet.is_finite() {
-            return feet;
-        }
-        let ride = if c.grounded && c.velocity.y <= 0.0 {
-            self.ride(c, feet)
-        } else {
-            Vec3::ZERO
-        };
-        let nobody = Entity::from_bits(u64::MAX);
-        self.physics.move_character(nobody, c, feet + ride, dt)
-    }
-
-    /// How far the platform under `feet` takes `c`, until something is in
-    /// the way.
-    fn ride(&self, c: &Character3D, feet: Vec3) -> Vec3 {
-        let capsule = Capsule::of(c, Vec3::ONE);
-        let shape = capsule.shape();
-        let pose = |feet: Vec3| rp::Pose::from_translation(to_rp(feet + Vec3::Y * capsule.center()));
-        let world = &self.physics.world;
-        let groups = groups_to_rp(self.physics.layers.groups(c.layer));
-        for p in &self.platforms {
-            let Some(collider) = world.colliders.get(p.collider) else {
-                continue;
-            };
-            if p.ride == Vec3::ZERO || !collider.collision_groups().test(groups) {
-                continue;
-            }
-            // Where it would stand if it rode this one.
-            let there = pose(feet + p.ride);
-            if !shape
-                .compute_aabb(&there)
-                .loosened(SKIN * 4.0)
-                .intersects(&collider.compute_aabb())
-            {
-                continue;
-            }
-            let under = contact(&there, &shape, collider.position(), collider.shape(), SKIN * 4.0)
-                .ok()
-                .flatten()
-                .is_some_and(|c| from_rp(c.normal2).y > 0.5);
-            if !under {
-                continue;
-            }
-            let filter = rp::QueryFilter::default()
-                .exclude_sensors()
-                .exclude_rigid_body(p.body)
-                .groups(groups);
-            let options = ShapeCastOptions {
-                max_time_of_impact: 1.0,
-                target_distance: SKIN * 0.5,
-                stop_at_penetration: false,
-                compute_impact_geometry_on_penetration: true,
-            };
-            let free = world
-                .query_pipeline_with_filter(filter)
-                .cast_shape(&pose(feet), to_rp(p.ride), &shape, options)
-                .map_or(1.0, |(_, hit)| hit.time_of_impact);
-            return p.ride * free;
-        }
-        Vec3::ZERO
     }
 }
