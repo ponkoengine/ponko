@@ -279,7 +279,7 @@ fn beside(from: &str, text: &str) -> Option<String> {
 }
 
 /// The path from the folder of asset `from` to asset `to`.
-#[expect(dead_code, reason = "for renaming files, which comes next")]
+#[cfg_attr(not(test), expect(dead_code, reason = "renaming files needs it"))]
 pub fn path_beside(from: &str, to: &str) -> String {
     let from: Vec<&str> = from.split('/').collect();
     let to: Vec<&str> = to.split('/').collect();
