@@ -199,7 +199,8 @@ pub struct Graphics {
     pub(crate) selection_scratch: Vec<[f32; 2]>,
     /// Reused for the glyphs `draw_text_ex` lays out.
     glyph_scratch: Vec<GlyphQuad>,
-    font_atlas: Option<Texture>,
+    /// The glyph atlas's pages (`Text::atlas_pages`), made as they are drawn from.
+    font_pages: Vec<Texture>,
     pub(crate) scale_factor: f32,
     /// A 1x1 white texture, for rectangles and lines.
     white: Option<Texture>,
@@ -299,7 +300,7 @@ impl Graphics {
             text: Text::new(),
             selection_scratch: Vec::new(),
             glyph_scratch: Vec::new(),
-            font_atlas: None,
+            font_pages: Vec::new(),
             scale_factor: 1.0,
             white: None,
             circle: None,
@@ -831,31 +832,35 @@ impl Graphics {
         if self.headless || text.is_empty() {
             return self.text.layout(text, font, size * scale, false) / scale;
         }
-        let atlas = match self.font_atlas {
-            Some(t) => t,
-            None => {
-                let side = Text::ATLAS_SIZE;
-                let t = self.make_texture(side, side, &vec![0; (side * side * 4) as usize]);
-                self.font_atlas = Some(t);
-                t
-            }
-        };
+        if self.font_pages.is_empty()
+            && let Some(renderer) = &self.renderer
+        {
+            self.text.set_max_page_side(renderer.max_texture_size());
+        }
         let measured = self.text.layout_styled(text, font, size * scale, true, slanted) / scale;
+        // A test rig draws from one stand-in page, with no renderer to make more.
+        while self.font_pages.len() < self.text.atlas_pages() && (self.renderer.is_some() || self.font_pages.is_empty())
+        {
+            let side = self.text.page_side(self.font_pages.len());
+            let page = self.make_texture(side, side, &vec![0; (side * side * 4) as usize]);
+            self.font_pages.push(page);
+        }
         if !self.text.uploads.is_empty()
             && let Some(renderer) = self.renderer.as_mut()
         {
-            for (at, size, rgba) in self.text.uploads.drain(..) {
-                renderer.update_texture_region(atlas.id, at, size, &rgba);
+            for (page, at, size, rgba) in self.text.uploads.drain(..) {
+                renderer.update_texture_region(self.font_pages[page].id, at, size, &rgba);
             }
         }
-        let side = Text::ATLAS_SIZE as f32;
         out.extend(self.text.placed().iter().filter_map(|p| {
             let at = p.glyph.at?;
+            let side = self.text.page_side(p.glyph.page.into()) as f32;
             let size = Vec2::new(p.glyph.size[0] as f32, p.glyph.size[1] as f32);
             Some(GlyphQuad {
                 pos: p.pos,
                 size: (size / scale).into(),
                 uv: uv_region([at[0] as f32 / side, at[1] as f32 / side], (size / side).into()),
+                page: p.glyph.page,
             })
         }));
         measured
@@ -865,9 +870,9 @@ impl Graphics {
     /// their run's origin at `pos` (snapped to a physical pixel), in
     /// `params`' color and depth (its font and size are the layout's).
     pub(crate) fn push_glyphs(&mut self, quads: &[GlyphQuad], pos: Vec2, params: TextParams) {
-        let Some(atlas) = self.font_atlas.filter(|_| !self.headless) else {
+        if self.headless {
             return;
-        };
+        }
         let scale = self.scale_factor;
         let color = params.color.to_rgba8();
         // Glyphs are rasterized for whole physical pixels and placed at
@@ -886,7 +891,33 @@ impl Graphics {
                 color,
                 uv: q.uv,
             };
-            self.ui_list.push(atlas.id, params.z, instance);
+            if let Some(page) = self.font_pages.get(usize::from(q.page)) {
+                self.ui_list.push(page.id, params.z, instance);
+            }
+        }
+    }
+
+    /// Start of a frame: the glyph atlas starts over or gives pages back
+    /// when it should ([`Text::begin_frame`]).
+    pub(crate) fn begin_text_frame(&mut self) {
+        self.text.begin_frame();
+        for page in self
+            .font_pages
+            .split_off(self.font_pages.len().min(self.text.atlas_pages()))
+        {
+            self.free_made_texture(page);
+        }
+    }
+
+    /// Frees a texture [`make_texture`](Self::make_texture) made.
+    pub(crate) fn free_made_texture(&mut self, texture: Texture) {
+        self.asset_ledger.textures.remove(&texture.id);
+        self.asset_ledger
+            .freed(crate::inventory::AssetClass::Texture, texture.id);
+        if self.headless {
+            self.headless_textures.release(texture.id);
+        } else if let Some(renderer) = self.renderer.as_mut() {
+            renderer.free_texture(texture.id);
         }
     }
 
@@ -1890,7 +1921,7 @@ impl Graphics {
     #[cfg(any(test, feature = "bench-internals"))]
     pub(crate) fn stand_in_textures(&mut self) {
         self.white = Some(crate::texture::Texture::new(0, 1, 1));
-        self.font_atlas = Some(crate::texture::Texture::new(1, Text::ATLAS_SIZE, Text::ATLAS_SIZE));
+        self.font_pages = vec![crate::texture::Texture::new(1, Text::ATLAS_SIZE, Text::ATLAS_SIZE)];
         self.circle = Some(crate::texture::Texture::new(2, CIRCLE, CIRCLE));
     }
 
@@ -2142,6 +2173,8 @@ pub(crate) struct GlyphQuad {
     /// In window pixels.
     size: [f32; 2],
     uv: [u16; 4],
+    /// The atlas page it is on.
+    page: u16,
 }
 
 /// `pos`, in window pixels, moved to the nearest of the physical pixels

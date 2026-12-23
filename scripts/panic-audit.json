@@ -2777,12 +2777,6 @@
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. /// ```     pub fn set_bool(&mut self, parameter: ParamId, value: bool) {         self.try_set_bool(parameter, value)             .unwrap_or_else(|e| panic!(\"Animator::set_bool: {e}\"));",
     "site": "src/three/animator.rs:947"
   },
-  "src/three/animator.rs:ecd840b5ede2eaf7": {
-    "classification": "invariant",
-    "construction": ".unwrap()",
-    "reason": "Internal invariant: } else {                 Some((self.state, self.time))             };             let (_, _, snapshot) = self.buffers.as_mut().unwrap();",
-    "site": "src/three/animator.rs:1210"
-  },
   "src/three/api.rs:1570f66bbff9679e": {
     "classification": "invariant",
     "construction": ".unwrap()",
@@ -3653,6 +3647,12 @@
     "reason": "Internal invariant: node.parent = Some(parent);         let layout = node.layout;         self.tree.add_child(p, layout).expect(\"valid UI child\");         self.node_mut(parent).unwrap().children.push(id);",
     "site": "src/ui/retained.rs:731"
   },
+  "src/ui/retained.rs:1f66ebb42f17b9f4": {
+    "classification": "invariant",
+    "construction": ".unwrap()",
+    "reason": "edit is called only while a live text input has the focus",
+    "site": "src/ui/retained.rs:2735"
+  },
   "src/ui/retained.rs:23642e52c320e8b2": {
     "classification": "invariant",
     "construction": ".unwrap()",
@@ -3713,12 +3713,6 @@
     "reason": "Internal invariant: }     fn reveal_focus(&mut self) {         let Some(id) = self.focus else { return };         let mut rect = self.node(id).unwrap().rect;",
     "site": "src/ui/retained.rs:1731"
   },
-  "src/ui/retained.rs:529f3aef0331ff62": {
-    "classification": "invariant",
-    "construction": ".unwrap()",
-    "reason": "Internal invariant: self.drag = None;             if let Some(id) = self.hovered {                 self.focus = self.focusable(id).then_some(id);                 let n = self.node(id).unwrap();",
-    "site": "src/ui/retained.rs:1610"
-  },
   "src/ui/retained.rs:5737b3fc18502abd": {
     "classification": "invariant",
     "construction": ".unwrap()",
@@ -3773,6 +3767,12 @@
     "reason": "Internal invariant: }                     Drag::Text(id) => {                         let caret = self.caret_at(id, input.pointer);                         self.node_mut(id).unwrap().caret = caret;",
     "site": "src/ui/retained.rs:1673"
   },
+  "src/ui/retained.rs:98348d92827d9ed0": {
+    "classification": "invariant",
+    "construction": ".unwrap()",
+    "reason": "hovered comes from this frame's hit test over live nodes, and raising windows removes none",
+    "site": "src/ui/retained.rs:2480"
+  },
   "src/ui/retained.rs:9f17f6e6e89425c0": {
     "classification": "invariant",
     "construction": ".unwrap()",
@@ -3814,6 +3814,12 @@
     "construction": ".unwrap()",
     "reason": "place: the node was read at the top of place and is still live",
     "site": "src/ui/retained.rs:1827"
+  },
+  "src/ui/retained.rs:d92d80cc01c7d31c": {
+    "classification": "invariant",
+    "construction": ".unwrap()",
+    "reason": "edit is called only while a live text input has the focus",
+    "site": "src/ui/retained.rs:2734"
   },
   "src/ui/retained.rs:dc49412b7d43171a": {
     "classification": "caller-contract",

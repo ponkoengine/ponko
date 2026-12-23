@@ -814,7 +814,7 @@ impl Ctx {
         self.gfx.asset_ledger.now = self.time.frame();
         self.audio.ledger.now = self.time.frame();
         self.audio.forget_started();
-        self.gfx.text.begin_frame();
+        self.gfx.begin_text_frame();
         self.ui.immediate.begin_frame();
         self.debug.begin_frame(self.time.elapsed());
         #[cfg(feature = "3d")]
