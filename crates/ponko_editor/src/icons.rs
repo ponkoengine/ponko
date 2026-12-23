@@ -6,6 +6,7 @@
 #![allow(dead_code)]
 
 pub const ACTIVITY: &str = "\u{e000}";
+pub const APP_WINDOW: &str = "\u{e5da}";
 pub const ARROWS_CLOCKWISE: &str = "\u{e094}";
 pub const ARROWS_OUT: &str = "\u{e0a2}";
 pub const ARROWS_OUT_CARDINAL: &str = "\u{e0a4}";

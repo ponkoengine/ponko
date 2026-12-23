@@ -10,7 +10,7 @@ use std::thread;
 use std::time::Duration;
 
 use ponko::net::lobby::LobbyClient;
-use ponko::net::{Lane, Lockstep, LoopbackLink, MessageEvent, NetMessages, PeerId};
+use ponko::net::{Lane, LinkQuality, Lockstep, MessageEvent, NetMessages, PeerId};
 use ponko::prelude::*;
 use ponko_lobby::{LobbyLimits, LobbyServer};
 
@@ -18,7 +18,7 @@ const STEP: Duration = Duration::from_millis(5);
 
 /// A lobby server and `players` clients in one room (the first one hosts
 /// it), over in-memory links shaped by `link`, set up on a simulated clock.
-fn room(players: usize, link: LoopbackLink) -> (LobbyServer, Vec<LobbyClient>) {
+fn room(players: usize, link: LinkQuality) -> (LobbyServer, Vec<LobbyClient>) {
     let mut endpoints = NetMessages::loopback_link(players + 1, link);
     let mut server = LobbyServer::new(LobbyLimits::default());
     server.listen(endpoints.remove(0));
@@ -126,7 +126,7 @@ fn relay_sessions(lobbies: Vec<LobbyClient>, delay: u32) -> Vec<Lockstep> {
 
 /// The same game through the relay, over `link`, and over the in-memory
 /// loopback: every peer ends with the loopback's sum.
-fn lockstep_through_the_relay_matches_loopback(link: LoopbackLink) {
+fn lockstep_through_the_relay_matches_loopback(link: LinkQuality) {
     const TICKS: u64 = 240;
     const DELAY: u32 = 8;
     let reference = play(
@@ -158,17 +158,14 @@ fn lockstep_through_the_relay_matches_loopback(link: LoopbackLink) {
 #[test]
 fn a_lockstep_session_through_the_relay_survives_latency_and_reordering() {
     // 10 to 30 ms on each link, twice per trip (to the server and on).
-    let link = LoopbackLink::new()
-        .delay(Duration::from_millis(10))
-        .jitter(Duration::from_millis(20))
-        .seed(5);
+    let link = LinkQuality::new().delay_ms(10.0).jitter_ms(20.0).seed(5);
     lockstep_through_the_relay_matches_loopback(link);
 }
 
 #[test]
 fn a_lockstep_session_through_the_relay_recovers_lost_packets() {
     // One datagram in ten lost on every link.
-    let link = LoopbackLink::new().loss(0.1).seed(9);
+    let link = LinkQuality::new().loss(0.1).seed(9);
     lockstep_through_the_relay_matches_loopback(link);
 }
 
@@ -253,7 +250,7 @@ fn a_message_session_runs_through_the_relay_over_udp_sockets() {
 
 #[test]
 fn a_relay_session_ends_when_the_lobby_server_stops() {
-    let (mut server, lobbies) = room(2, LoopbackLink::new());
+    let (mut server, lobbies) = room(2, LinkQuality::new());
     let mut lobbies = lobbies.into_iter();
     let mut nets = [
         NetMessages::host_relay(lobbies.next().unwrap(), 2).unwrap(),
@@ -305,7 +302,7 @@ fn disconnects(server: &mut LobbyServer, nets: &mut [NetMessages], steps: usize)
 /// the 10 s silence timeout.
 #[test]
 fn relay_sessions_drop_a_member_who_leaves_the_room_at_once() {
-    let (mut server, lobbies) = room(3, LoopbackLink::new());
+    let (mut server, lobbies) = room(3, LinkQuality::new());
     let mut lobbies = lobbies.into_iter();
     let mut nets = vec![NetMessages::host_relay(lobbies.next().unwrap(), 4).unwrap()];
     nets.extend(lobbies.map(|l| NetMessages::join_relay(l).unwrap()));

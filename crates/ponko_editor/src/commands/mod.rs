@@ -138,7 +138,9 @@ pub fn handle_shortcuts(ctx: &egui::Context, editor: &mut Editor) {
                 Key::A | Key::C | Key::V | Key::X | Key::Z | Key::Y | Key::Backspace
             );
             let ends = busy && keys.logical_key == Key::Escape;
-            if (typing && (plain || edits)) || (flying && plain) || ends {
+            // Files are selected, duplicated and deleted, not entities.
+            let files = editor.panel_has_keys() && (plain || edits || keys.logical_key == Key::D);
+            if (typing && (plain || edits)) || (flying && plain) || ends || files {
                 continue;
             }
             if (command.enabled)(editor) && input.consume_shortcut(&keys) {
@@ -146,7 +148,7 @@ pub fn handle_shortcuts(ctx: &egui::Context, editor: &mut Editor) {
             }
         }
         // The system turns these three into events of their own.
-        if !typing {
+        if !typing && !editor.panel_has_keys() {
             let mut paste = None;
             input.events.retain(|event| match event {
                 egui::Event::Copy => {

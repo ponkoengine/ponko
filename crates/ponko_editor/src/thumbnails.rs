@@ -442,18 +442,19 @@ fn wave(peaks: &[f32]) -> image::RgbaImage {
 /// "Aa" in a font, or the first letters it has.
 fn letters(font: &[u8]) -> Option<image::RgbaImage> {
     let font = fontdue::Font::from_bytes(font, fontdue::FontSettings::default()).ok()?;
-    let text: Vec<char> = if font.has_glyph('A') && font.has_glyph('a') {
-        vec!['A', 'a']
-    } else {
-        let mut all: Vec<char> = font.chars().keys().copied().filter(|c| c.is_alphabetic()).collect();
-        all.sort_unstable();
-        all.truncate(2);
-        all
-    };
-    let size = 150.0;
+    if font.has_glyph('A') && font.has_glyph('a') {
+        return write(&font, "Aa", 150.0);
+    }
+    let mut all: Vec<char> = font.chars().keys().copied().filter(|c| c.is_alphabetic()).collect();
+    all.sort_unstable();
+    write(&font, &all.iter().take(2).collect::<String>(), 150.0)
+}
+
+/// `text` in a font, as a mask; without the letters it doesn't have.
+pub fn write(font: &fontdue::Font, text: &str, size: f32) -> Option<image::RgbaImage> {
     let mut glyphs = Vec::new();
     let mut x = 0.0f32;
-    for c in text {
+    for c in text.chars().filter(|c| font.has_glyph(*c)) {
         let (about, pixels) = font.rasterize(c, size);
         glyphs.push((x + about.xmin as f32, about, pixels));
         x += about.advance_width;
@@ -462,7 +463,7 @@ fn letters(font: &[u8]) -> Option<image::RgbaImage> {
     let bottom = glyphs.iter().map(|(_, m, _)| m.ymin).min()?;
     let left = glyphs.iter().map(|(x, ..)| *x as i32).min()?;
     let right = glyphs.iter().map(|(x, m, _)| *x as i32 + m.width as i32).max()?;
-    let (width, height) = ((right - left).clamp(1, 1024) as u32, (top - bottom).clamp(1, 1024) as u32);
+    let (width, height) = ((right - left).clamp(1, 4096) as u32, (top - bottom).clamp(1, 1024) as u32);
     let mut image = image::RgbaImage::from_pixel(width, height, image::Rgba([255, 255, 255, 0]));
     for (x, about, pixels) in glyphs {
         for (i, alpha) in pixels.iter().enumerate() {

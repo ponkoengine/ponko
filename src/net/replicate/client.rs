@@ -287,6 +287,8 @@ impl Client {
         world.insert(e, slot.replica(id));
         for (k, kind) in kinds.iter().enumerate() {
             if slot.present & (1 << k) == 0 {
+                // In the prefab's file, and taken off on the server since.
+                kind.access.remove(world, e);
                 continue;
             }
             let value = &words[kind.offset..kind.offset + kind.words()];

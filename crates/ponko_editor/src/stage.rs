@@ -19,8 +19,10 @@ use ponko::{d2, d3};
 use serde_json::{Value, json};
 
 use crate::document::{self, Document, Id};
+use crate::json::nums;
 use crate::options::{Options, Shading};
 use crate::places::{self, Body, Outlines, Quad, Spot};
+use crate::prefabs::{self, Part, Prefabs};
 use crate::shapes::{Loops, Picture, Shape};
 use crate::transform;
 use crate::view::{Camera, Kind};
@@ -172,6 +174,16 @@ struct Drawn {
     around: Vec<(Id, Color)>,
 }
 
+/// A link to a prefab, put together.
+struct Instance {
+    /// The link as it was then.
+    of: Arc<document::Entity>,
+    parts: Vec<Part>,
+    /// The entity of the world of each part but the root, whose is the
+    /// link's own.
+    ids: Vec<Id>,
+}
+
 pub struct Stage {
     game: Embedded,
     gpu: Gpu,
@@ -193,6 +205,12 @@ pub struct Stage {
     read: Receiver<Read>,
     reading: usize,
     outlines: Outlines,
+    prefabs: Prefabs,
+    instances: HashMap<Id, Instance>,
+    /// The link each entity is a part of that isn't in the level itself.
+    owners: HashMap<Id, Id>,
+    /// Where to look for a free id for the next part.
+    next_part: u32,
     /// Where every entity is.
     spots: HashMap<Id, Spot>,
     /// Entities whose image or model is missing, with its name.
@@ -238,6 +256,10 @@ impl Stage {
             read,
             reading: 0,
             outlines: Outlines::default(),
+            prefabs: Prefabs::default(),
+            instances: HashMap::new(),
+            owners: HashMap::new(),
+            next_part: 0,
             spots: HashMap::new(),
             missing: BTreeMap::new(),
             texture: None,
@@ -281,8 +303,15 @@ impl Stage {
         }
         let mut ids: Vec<Id> = changed.into_iter().collect();
         if settled {
-            ids.extend(self.waiting.drain());
+            let owners = &self.owners;
+            ids.extend(self.waiting.drain().map(|id| owners.get(&id).copied().unwrap_or(id)));
         }
+        // An entity came whose id a part has: the part gets another.
+        let taken: Vec<Id> = ids.iter().filter_map(|id| self.owners.get(id).copied()).collect();
+        for &link in &taken {
+            self.take_apart(link);
+        }
+        ids.extend(taken);
         ids.sort_unstable();
         ids.dedup();
         self.frames = self.frames.max(2);
@@ -296,7 +325,14 @@ impl Stage {
             }
         }
         for &id in &ids {
-            self.apply(id, doc.entity(id).filter(|_| !hidden.contains(&id)));
+            let entity = doc.entity(id).cloned().filter(|_| !hidden.contains(&id));
+            match entity {
+                Some(link) if link.prefab().is_some() => self.put_together(doc, id, &link),
+                entity => {
+                    self.take_apart(id);
+                    self.apply(id, entity.as_ref());
+                }
+            }
         }
         self.game.ctx().world.update_hierarchy();
         // What hangs off them moved along.
@@ -309,18 +345,202 @@ impl Stage {
             at += 1;
         }
         for id in ids {
-            self.place(doc, id, hidden.contains(&id));
+            if doc.entity(id).is_none() {
+                self.spots.remove(&id);
+                continue;
+            }
+            let spot = Spot::new(doc, id);
+            let (flat, solid) = (spot.flat, spot.solid);
+            self.place(id, spot);
+            self.place_parts(id, flat, solid);
         }
     }
 
-    /// Notes where `id` is now, and what it shows there.
-    fn place(&mut self, doc: &Document, id: Id, hidden: bool) {
-        if doc.entity(id).is_none() {
-            self.spots.remove(&id);
-            return;
+    /// Makes link `id` and its parts what the prefab and the link say.
+    fn put_together(&mut self, doc: &mut Document, id: Id, link: &Arc<document::Entity>) {
+        let Some(path) = link.prefab() else { return };
+        // Being moved, it needs none of this again.
+        let same = self.instances.get(&id).is_some_and(|i| moved_only(&i.of, link));
+        if !same {
+            let assets = self.assets.clone().map(Folder);
+            let read = |name: &str| read_file(assets.as_ref(), name);
+            if !doc.is_given(path) {
+                let root = self.prefabs.assemble(&link_to(path), &read).ok();
+                doc.give(path, root.map(|mut parts| parts.swap_remove(0).components));
+            }
+            let made = self.prefabs.assemble(link, &read);
+            self.take_apart(id);
+            match made {
+                Ok(parts) => {
+                    let ids = parts[1..].iter().filter_map(|_| self.new_part(id)).collect();
+                    let of = link.clone();
+                    self.instances.insert(id, Instance { of, parts, ids });
+                }
+                Err(why) => {
+                    self.apply(id, Some(&Arc::new(stand_in_for(link))));
+                    self.problems.insert((id, "prefab".into()), why);
+                    self.missing.insert(id, path.to_string());
+                    return;
+                }
+            }
         }
-        let mut spot = Spot::new(doc, id);
-        if let (Some(at), Some(sprite), false) = (&spot.flat, doc.component(id, "Sprite"), hidden) {
+        let Some(instance) = self.instances.get_mut(&id) else {
+            return;
+        };
+        instance.of = link.clone();
+        let mut root = document::Entity::new(json!({}));
+        root.components.clone_from(&instance.parts[0].components);
+        // Where it is, the link says, which may have moved since.
+        let given = doc.given(id);
+        for name in PLACES {
+            let value = match (given.and_then(|given| given.get(name)), link.get(name)) {
+                (Some(given), Some(own)) => prefabs::with_changes(given, own),
+                (Some(value), None) | (None, Some(value)) => value.clone(),
+                (None, None) => {
+                    root.components.remove(name);
+                    continue;
+                }
+            };
+            root.components.insert(name.into(), value);
+        }
+        self.apply(id, Some(&Arc::new(root)));
+    }
+
+    /// A link to prefab `name` at a place, if its root can be there.
+    pub fn link_for(&mut self, name: &str, at: Place) -> Option<document::Entity> {
+        let assets = self.assets.clone().map(Folder);
+        let mut link = link_to(name);
+        let parts = self
+            .prefabs
+            .assemble(&link, &|name| read_file(assets.as_ref(), name))
+            .ok()?;
+        let (place, position) = match at {
+            Place::Flat(at) => ("Transform2D", nums(&at.to_array())),
+            Place::Solid(at) => ("Transform3D", nums(&at.to_array())),
+        };
+        parts[0].components.contains_key(place).then(|| {
+            link.components.insert(place.into(), json!({ "position": position }));
+            link
+        })
+    }
+
+    /// Takes the parts of link `id` out of the world.
+    fn take_apart(&mut self, id: Id) {
+        let Some(instance) = self.instances.remove(&id) else {
+            return;
+        };
+        for part in instance.ids {
+            self.apply(part, None);
+            self.game.ctx().world.despawn(Entity::from_bits(part));
+            self.owners.remove(&part);
+            self.spots.remove(&part);
+            self.waiting.remove(&part);
+        }
+    }
+
+    /// An entity for a part of link `of`, far from the ids of the level.
+    fn new_part(&mut self, of: Id) -> Option<Id> {
+        const FAR: u32 = 100_000;
+        let world = &mut self.game.ctx().world;
+        for _ in 0..1000 {
+            self.next_part = self.next_part.max(of as u32 + FAR) + 1;
+            let id = Id::from(self.next_part);
+            if world.spawn_at(Entity::from_bits(id), (OnStage,)) {
+                self.owners.insert(id, of);
+                return Some(id);
+            }
+        }
+        None
+    }
+
+    /// Puts the parts of link `id`, which is at `flat` or `solid`, where
+    /// they are on it.
+    fn place_parts(&mut self, id: Id, flat: Option<d2::Transform>, solid: Option<d3::Transform>) {
+        let Some(instance) = self.instances.remove(&id) else {
+            return;
+        };
+        let mut at: Vec<Option<(Option<d2::Transform>, Option<d3::Transform>)>> = vec![None; instance.parts.len()];
+        at[0] = Some((flat, solid));
+        for i in 1..at.len() {
+            pose(&instance.parts, &mut at, i, 0);
+        }
+        for ((part, &there), at) in instance.parts[1..].iter().zip(&instance.ids).zip(&at[1..]) {
+            let (flat, solid) = at.unwrap_or_default();
+            let mut entity = document::Entity::new(json!({}));
+            let kept = part
+                .components
+                .iter()
+                .filter(|(name, _)| !TIES.contains(&name.as_str()));
+            entity.components = kept.map(|(name, value)| (name.clone(), value.clone())).collect();
+            if let Some(flat) = &flat {
+                entity
+                    .components
+                    .insert("Transform2D".into(), transform::write_2d(flat));
+            }
+            if let Some(solid) = &solid {
+                entity
+                    .components
+                    .insert("Transform3D".into(), transform::write_3d(solid));
+            }
+            self.apply(there, Some(&Arc::new(entity)));
+            let spot = Spot {
+                flat,
+                solid,
+                ..Spot::default()
+            };
+            self.place(there, spot);
+        }
+        self.instances.insert(id, instance);
+    }
+
+    /// The parts of link `id`, as entities that only the stage has.
+    pub fn parts(&self, id: Id) -> &[Id] {
+        self.instances.get(&id).map_or(&[], |i| &i.ids)
+    }
+
+    /// Whether `entity`, whose id is `id`, or a part of it shows
+    /// `component`, be it loaded or not.
+    pub fn has_picture(&self, id: Id, entity: &document::Entity, component: &str) -> bool {
+        let parts = self.instances.get(&id).map_or(&[][..], |i| &i.parts);
+        entity.has(component)
+            || self.missing.contains_key(&id)
+            || parts.iter().any(|part| part.components.contains_key(component))
+    }
+
+    /// Everything that is seen of `ids`: what they and their parts show.
+    pub fn shown(&self, ids: impl IntoIterator<Item = Id>) -> impl Iterator<Item = &Spot> {
+        let all = ids
+            .into_iter()
+            .flat_map(|id| std::iter::once(id).chain(self.parts(id).iter().copied()));
+        all.filter_map(|id| self.spots.get(&id))
+    }
+
+    /// File `name` of the project changed: looks at the prefabs that have
+    /// it in them again.
+    pub fn file_changed(&mut self, doc: &mut Document, name: &str) {
+        let uses = |link: &document::Entity| link.prefab().filter(|p| self.prefabs.uses(p, name)).map(str::to_string);
+        let links: Vec<(Id, String)> = doc
+            .ids()
+            .iter()
+            .filter_map(|&id| Some((id, uses(doc.entity(id)?)?)))
+            .collect();
+        self.prefabs.forget(name);
+        for (id, path) in &links {
+            doc.give(path, None);
+            self.take_apart(*id);
+        }
+        let ids: Vec<Id> = links.into_iter().map(|(id, _)| id).collect();
+        doc.touch(&ids);
+    }
+
+    /// Notes that `id` is at `spot` now, and what it shows there.
+    fn place(&mut self, id: Id, mut spot: Spot) {
+        let Some(entity) = self.applied.get(&id).cloned() else {
+            // Hidden: it is there, but nothing of it is seen.
+            self.spots.insert(id, spot);
+            return;
+        };
+        if let (Some(at), Some(sprite)) = (&spot.flat, entity.get("Sprite")) {
             let stand_in = json!({ "texture": STAND_IN });
             let lost = self.missing.contains_key(&id);
             if let Some(region) = self.region(if lost { &stand_in } else { sprite }) {
@@ -332,7 +552,7 @@ impl Stage {
                 spot.quad = Some(quad);
             }
         }
-        if let (Some(at), Some(model), false) = (&spot.solid, doc.component(id, "Model"), hidden) {
+        if let (Some(at), Some(model)) = (&spot.solid, entity.get("Model")) {
             let shape = if self.missing.contains_key(&id) {
                 self.shape("shape:cube")
             } else {
@@ -401,8 +621,16 @@ impl Stage {
         let before = self.applied.remove(&id).unwrap_or_default();
         let empty = Arc::default();
         let after = now.unwrap_or(&empty);
+        // What failed is tried again.
+        let mut failed: Vec<String> = Vec::new();
         if !self.problems.is_empty() {
-            self.problems.retain(|(of, _), _| *of != id);
+            self.problems.retain(|(of, name), _| {
+                let other = *of != id;
+                if !other {
+                    failed.push(name.clone());
+                }
+                other
+            });
         }
         self.missing.remove(&id);
         let ctx = self.game.ctx();
@@ -419,7 +647,7 @@ impl Stage {
             if !self.reflected.contains(name) || NOT_DRAWN.contains(&name.as_str()) {
                 continue;
             }
-            if before.get(name) == Some(value) {
+            if before.get(name) == Some(value) && !failed.contains(name) {
                 continue;
             }
             // One that names no file yet: loading nothing would only fail.
@@ -665,6 +893,19 @@ impl Stage {
         Ok(())
     }
 
+    /// How far the sound that plays is, in seconds.
+    pub fn heard_at(&mut self) -> Option<f32> {
+        let (_, _, playing) = self.heard.as_ref()?;
+        self.game.ctx().audio.position(*playing)
+    }
+
+    /// Goes on with the sound that plays from there, in seconds.
+    pub fn hear_from(&mut self, seconds: f32) {
+        if let Some((_, _, playing)) = &self.heard {
+            self.game.ctx().audio.seek(*playing, seconds);
+        }
+    }
+
     /// The file of the sound that plays.
     pub fn heard(&mut self) -> Option<&str> {
         let (name, _, playing) = self.heard.as_ref()?;
@@ -888,21 +1129,81 @@ fn grid_3d(ctx: &mut Ctx, camera: &Camera, look: &Look) {
         .depth_tested();
 }
 
-/// A new entity showing asset `name` at a place, by the asset's kind.
-pub fn entity_for_asset(name: &str, at: Place) -> Option<document::Entity> {
-    let kind = crate::project::kind_of(name);
-    let value = match (kind, at) {
-        (crate::project::AssetKind::Image, Place::Flat(at)) => json!({
-            "Transform2D": transform::write_2d(&d2::Transform::at(at)),
-            "Sprite": { "texture": name },
-        }),
-        (crate::project::AssetKind::Model, Place::Solid(at)) => json!({
-            "Transform3D": transform::write_3d(&d3::Transform::at(at)),
-            "Model": { "mesh": name },
-        }),
-        _ => return None,
+/// What says where an entity is.
+const PLACES: [&str; 5] = ["Transform2D", "Transform3D", "Attached", "Attached3D", "EntityName"];
+
+/// What ties a part to others by the names of its prefab. The stage puts it
+/// where it is itself.
+const TIES: [&str; 4] = ["Attached", "Attached3D", "SkinOf", "AttachToJoint"];
+
+/// Whether a link is as it was but for where it is.
+fn moved_only(before: &Arc<document::Entity>, now: &Arc<document::Entity>) -> bool {
+    let rest = |e: &'_ document::Entity| {
+        let rest = e.components.iter().filter(|(name, _)| !PLACES.contains(&name.as_str()));
+        rest.map(|(name, value)| (name.clone(), value.clone()))
+            .collect::<Vec<_>>()
     };
-    Some(document::Entity::new(value))
+    Arc::ptr_eq(before, now) || (before.extra == now.extra && rest(before) == rest(now))
+}
+
+/// A link to prefab `path`, with nothing different.
+fn link_to(path: &str) -> document::Entity {
+    let mut link = document::Entity::new(json!({}));
+    link.extra.insert("prefab".into(), path.into());
+    link
+}
+
+fn read_file(assets: Option<&Folder>, name: &str) -> Result<Vec<u8>, String> {
+    let folder = assets.ok_or("no project is open")?;
+    folder.path(name).and_then(std::fs::read).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => "the file is missing".to_string(),
+        _ => e.to_string(),
+    })
+}
+
+/// Something pink where a prefab is that can't be read.
+fn stand_in_for(link: &document::Entity) -> document::Entity {
+    let mut entity = link.clone();
+    let pink = json!({ "r": 1.0, "g": 0.25, "b": 0.75, "a": 0.8 });
+    if link.has("Transform3D") {
+        let cube = json!({ "mesh": "shape:cube", "color": pink });
+        entity.components.insert("Model".into(), cube);
+    } else {
+        let square = json!({ "texture": STAND_IN, "color": pink });
+        entity.components.insert("Sprite".into(), square);
+    }
+    entity
+}
+
+/// Works out where part `i` is, after what it is on.
+fn pose(
+    parts: &[Part],
+    at: &mut [Option<(Option<d2::Transform>, Option<d3::Transform>)>],
+    i: usize,
+    depth: usize,
+) -> (Option<d2::Transform>, Option<d3::Transform>) {
+    if let Some(known) = at[i] {
+        return known;
+    }
+    let part = &parts[i];
+    // A damaged file could have two parts on each other.
+    let on = if depth > parts.len() { 0 } else { part.on };
+    let (flat, solid) = pose(parts, at, on, depth + 1);
+    let own_2d = part.components.get("Transform2D").map(transform::read_2d);
+    let own_3d = part.components.get("Transform3D").map(transform::read_3d);
+    let link = |name: &str| part.components.get(name).filter(|_| part.hangs);
+    let flat = own_2d.map(|own| match (flat, link("Attached")) {
+        (Some(on), Some(link)) => transform::hang_2d(&on, link, &own),
+        (Some(on), None) => transform::under_2d(&on, &own),
+        (None, _) => own,
+    });
+    let solid = own_3d.map(|own| match (solid, link("Attached3D")) {
+        (Some(on), Some(link)) => transform::hang_3d(&on, link),
+        (Some(on), None) => transform::under_3d(&on, &own),
+        (None, _) => own,
+    });
+    at[i] = Some((flat, solid));
+    (flat, solid)
 }
 
 /// A point in a 2D or a 3D level.

@@ -17,6 +17,7 @@ use eframe::egui::{
 use serde::{Deserialize, Serialize};
 
 use self::list::{Item, Query, Sort, State};
+pub use self::draw::bytes;
 pub use self::new::NewFile;
 use super::{Panel, PanelDef, Place};
 use crate::editor::{Editor, Request};
@@ -100,7 +101,7 @@ enum Asking {
 }
 
 #[derive(Default)]
-struct Files {
+pub struct Files {
     /// The folder shown; empty for the top.
     folder: String,
     search: String,
@@ -166,6 +167,11 @@ impl Grid {
 }
 
 impl Files {
+    /// Has the keys go to it, as if it was clicked.
+    pub fn focus(&mut self) {
+        self.keys = true;
+    }
+
     /// Brings the list up to date.
     fn look(&mut self, editor: &Editor) {
         let Some(project) = &editor.project else {
@@ -254,7 +260,10 @@ impl Files {
             State::Missing => self.search = list::search_uses(&item.name),
             State::Code => files::open_outside(editor, &item.name),
             _ if item.is_built_in() => editor.request(Request::Preview(item.name.clone())),
-            _ => editor.request(Request::Open(item.name.clone())),
+            _ => {
+                self.list_for_preview(editor);
+                editor.request(Request::Open(item.name.clone()));
+            }
         }
     }
 
@@ -288,7 +297,7 @@ impl Files {
     /// The keys that are the panel's while it was clicked last.
     fn keys(&mut self, ui: &Ui, editor: &mut Editor, grid: Grid) {
         let typing = ui.ctx().text_edit_focused() || self.renaming.is_some() || self.making.is_some();
-        if !self.keys || typing || editor.palette.is_some() || editor.preview.is_some() || editor.leaving.is_some() {
+        if !self.keys || typing || editor.is_covered() || editor.leaving.is_some() {
             return;
         }
         editor.has_keys(ui.ctx());
@@ -382,11 +391,15 @@ impl Files {
         if let Some(name) = at.or_else(|| self.chosen().into_iter().next())
             && !self.items.iter().any(|i| i.name == name && i.folder)
         {
-            // The arrow keys go through all that is shown here.
-            let files = self.items.iter().filter(|i| !i.folder && i.state != State::Code);
-            editor.preview_among = files.map(|i| i.name.clone()).collect();
+            self.list_for_preview(editor);
             editor.request(Request::Preview(name));
         }
+    }
+
+    /// The arrow keys go through all that is shown here.
+    fn list_for_preview(&self, editor: &mut Editor) {
+        let files = self.items.iter().filter(|i| !i.folder && i.state != State::Code);
+        editor.preview_among = files.map(|i| i.name.clone()).collect();
     }
 
     /// Goes to the name that begins with what is typed.
@@ -641,7 +654,7 @@ impl Files {
             }
             ground.context_menu(|ui| self.ground_menu(ui, editor));
         });
-        self.scroll = shown.state.offset.y;
+        self.scroll = shown.state.unclamped_offset().y;
     }
 
     /// Selects with a rectangle pulled up on the ground.
@@ -750,6 +763,7 @@ impl Panel for Files {
                 self.show = true;
             }
         }
+        editor.import.folder = self.real_folder().to_string();
         let whole = ui.available_rect_before_wrap();
         editor.drop_spot(whole, Target::Folder(self.real_folder().to_string()));
         if let Some(at) = ui.input(|i| i.pointer.any_pressed().then(|| i.pointer.interact_pos()).flatten()) {

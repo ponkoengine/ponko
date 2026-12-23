@@ -147,11 +147,6 @@ impl Asset {
     pub fn title(&self) -> &str {
         self.name.rsplit('/').next().unwrap_or(&self.name)
     }
-
-    /// The folder it is in; empty at the top.
-    pub fn parent(&self) -> &str {
-        self.name.rsplit_once('/').map_or("", |(parent, _)| parent)
-    }
 }
 
 /// What changed in the assets folder.
@@ -252,6 +247,11 @@ impl Project {
     /// The kind of asset `name`, by its contents if it is there.
     pub fn kind(&self, name: &str) -> AssetKind {
         self.asset(name).map_or_else(|| kind_of(name), |a| a.kind)
+    }
+
+    /// Whether level or prefab `name` is one in 3D.
+    pub fn is_solid(&self, name: &str) -> bool {
+        self.index.facts(name).is_some_and(|facts| facts.solid)
     }
 
     /// Looks at the folder now, instead of when the watcher gets to it.

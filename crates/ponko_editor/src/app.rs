@@ -13,12 +13,14 @@ use crate::commands::{self, Menu};
 use crate::dock::{self, Open, Tab};
 use crate::editor::{Editor, Leaving, Request};
 use crate::log::Level as Weight;
+use crate::panels::Panel as _;
+use crate::panels::files::Files;
 use crate::runner::State;
 use crate::settings::Settings;
 use crate::stage::Gpu;
 use crate::theme::{self, size, space, theme};
 use crate::widgets::{self, icon, icon_button};
-use crate::{icons, logo, palette, panels, start};
+use crate::{icons, import, logo, palette, panels, preview, start};
 
 pub struct App {
     pub editor: Editor,
@@ -30,6 +32,9 @@ pub struct App {
     /// Whether something was pressed or typed into, to end joined edits.
     focus: Option<Id>,
     title: String,
+    /// The files shown over the view, and whether they were just now.
+    drawer: Files,
+    drawn: bool,
 }
 
 impl App {
@@ -47,6 +52,8 @@ impl App {
             saved: Instant::now(),
             focus: None,
             title: String::new(),
+            drawer: Files::default(),
+            drawn: false,
         }
     }
 
@@ -55,6 +62,7 @@ impl App {
         let ctx = ui.ctx().clone();
         self.size = ui.max_rect().size();
         self.editor.update();
+        import::update(&ctx, &mut self.editor);
         if ctx.input(|i| i.viewport().close_requested()) && !self.editor.quit {
             self.remember();
             self.editor.leave(Leaving::Window);
@@ -62,7 +70,7 @@ impl App {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             }
         }
-        if self.editor.palette.is_none() {
+        if !self.editor.is_covered() {
             commands::handle_shortcuts(&ctx, &mut self.editor);
         }
         self.do_requests();
@@ -71,14 +79,17 @@ impl App {
             top_bar(ui, &mut self.editor);
             status_bar(ui, &mut self.editor);
             question(ui, &mut self.editor);
+            import::question(ui, &mut self.editor);
             let around = Frame::new().fill(theme(ui).base).inner_margin(Margin::same(4));
-            egui::CentralPanel::no_frame().show(ui, |ui| {
+            let shown = egui::CentralPanel::no_frame().show(ui, |ui| {
                 around.show(ui, |ui| dock::ui(ui, &mut self.editor, &mut self.dock, &mut self.open));
             });
+            self.drawer(&ctx, shown.response.rect);
         } else {
             question(ui, &mut self.editor);
             start::ui(ui, &mut self.editor);
         }
+        preview::ui(&ctx, &mut self.editor);
         palette::ui(&ctx, &mut self.editor);
         toasts(&ctx, &mut self.editor);
         self.do_requests();
@@ -90,6 +101,51 @@ impl App {
         self.name_window(&ctx);
         if self.editor.quit {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+
+    /// The files over the lower part of the window, for one drag out of
+    /// them.
+    fn drawer(&mut self, ctx: &egui::Context, room: egui::Rect) {
+        let opens = self.editor.drawer && !self.drawn;
+        self.drawn = self.editor.drawer;
+        if !self.editor.drawer {
+            return;
+        }
+        if opens {
+            self.drawer.focus();
+        }
+        let top = room.bottom() - (room.height() * 0.45).max(230.0).min(room.height());
+        let place = egui::Rect::from_min_max(egui::pos2(room.left() + 10.0, top), room.max - Vec2::splat(10.0));
+        // Out of the way of what is dragged from it.
+        let dragged = egui::DragAndDrop::has_payload_of_type::<panels::files::DraggedFile>(ctx);
+        let at = ctx.input(|i| i.pointer.latest_pos());
+        if dragged && at.is_some_and(|at| !place.contains(at)) {
+            return;
+        }
+        let t = theme::of(ctx);
+        let area = egui::Area::new(Id::unique("files drawer")).order(Order::Middle).fixed_pos(place.min);
+        area.show(ctx, |ui| {
+            let frame = Frame::new()
+                .fill(t.panel)
+                .stroke(Stroke::new(1.0, t.active))
+                .corner_radius(CornerRadius::same(space::ROUND_LARGE))
+                .shadow(ui.visuals().window_shadow);
+            ui.painter().add(frame.paint(place));
+            ui.allocate_rect(place, Sense::click());
+            let inside = egui::UiBuilder::new().max_rect(place.shrink(4.0));
+            let mut ui = ui.new_child(inside.layout(Layout::top_down(Align::Min)));
+            ui.set_clip_rect(place);
+            self.drawer.ui(&mut ui, &mut self.editor);
+        });
+        let quiet = !ctx.text_edit_focused() && !self.editor.is_covered() && !dragged;
+        let away = ctx.input(|i| {
+            let pressed = i.pointer.any_pressed().then(|| i.pointer.interact_pos()).flatten();
+            pressed.is_some_and(|at| !place.contains(at))
+        });
+        let away = away && !egui::Popup::is_any_open(ctx) && !opens;
+        if away || (quiet && ctx.input(|i| i.key_pressed(egui::Key::Escape))) {
+            self.editor.drawer = false;
         }
     }
 
@@ -140,6 +196,10 @@ impl App {
                 for tab in kept {
                     dock::show(&mut self.dock, tab);
                 }
+            }
+            Request::Preview(name) => {
+                self.editor.workspace.files.used(&name);
+                self.editor.preview = Some(preview::Preview::new(name));
             }
             Request::Reveal(path) => {
                 if let Err(error) = reveal(&path) {

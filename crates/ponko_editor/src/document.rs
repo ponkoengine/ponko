@@ -172,11 +172,16 @@ pub struct Document {
     extra: Map<String, Value>,
     undo: Vec<Step>,
     redo: Vec<Step>,
+    /// What could be redone before the change that is still going on.
+    set_aside: Vec<Step>,
     /// The step the file on disk has, 0 being the file as opened.
     saved: Option<u64>,
     serial: u64,
     revision: u64,
     next_id: Id,
+    /// What the prefabs in use give their root, by their file: a link's own
+    /// components say only what is different. Not part of the level.
+    given: HashMap<String, Arc<Map<String, Value>>>,
     /// Entities changed since the stage last asked.
     dirty: HashSet<Id>,
     tree: std::cell::RefCell<Option<(u64, Arc<Tree>)>>,
@@ -293,6 +298,31 @@ impl Document {
 
     pub fn component(&self, id: Id, name: &str) -> Option<&Value> {
         self.entities.get(&id)?.get(name)
+    }
+
+    /// What entity `id` has from its prefab, if it is a link to one that
+    /// was read.
+    pub fn given(&self, id: Id) -> Option<&Map<String, Value>> {
+        self.given.get(self.entity(id)?.prefab()?).map(|given| &**given)
+    }
+
+    /// Notes what prefab `file` gives its root; `None` once it changed.
+    pub fn give(&mut self, file: &str, components: Option<Map<String, Value>>) {
+        self.revision += 1;
+        match components {
+            Some(components) => drop(self.given.insert(file.to_string(), Arc::new(components))),
+            None => drop(self.given.remove(file)),
+        }
+    }
+
+    /// Forgets what prefabs give, before they are read again.
+    pub fn forget_given(&mut self) {
+        self.given.clear();
+        self.revision += 1;
+    }
+
+    pub fn is_given(&self, file: &str) -> bool {
+        self.given.contains_key(file)
     }
 
     /// The name shown for an entity.
@@ -418,6 +448,7 @@ impl Document {
         if let Some(step) = self.undo.last_mut() {
             step.merge = None;
         }
+        self.set_aside.clear();
     }
 
     fn record<R>(&mut self, label: String, merge: Option<u64>, change: impl FnOnce(&mut Tx) -> R) -> R {
@@ -449,7 +480,7 @@ impl Document {
         }
         self.dirty.extend(entities.iter().map(|(id, ..)| *id));
         self.revision += 1;
-        self.redo.clear();
+        let redo = std::mem::take(&mut self.redo);
         self.serial += 1;
         let step = Step {
             serial: self.serial,
@@ -463,7 +494,10 @@ impl Document {
         let joins = merge.is_some() && self.saved != Some(self.at());
         match self.undo.last_mut() {
             Some(last) if joins && last.merge == merge => last.join(step),
-            _ => self.undo.push(step),
+            _ => {
+                self.undo.push(step);
+                self.set_aside = if merge.is_some() { redo } else { Vec::new() };
+            }
         }
         result
     }
@@ -472,9 +506,30 @@ impl Document {
     /// [`seal`](Self::seal) with this `merge` key, as if it never was.
     pub fn take_back(&mut self, merge: u64) {
         if self.undo.last().is_some_and(|step| step.merge == Some(merge)) {
-            self.undo();
-            self.redo.pop();
+            self.cancel();
         }
+    }
+
+    /// Changes entity `id` as if the last step that touched it had made it
+    /// so: for what is known only a moment later.
+    pub fn amend(&mut self, id: Id, change: impl FnOnce(&mut Entity)) {
+        let Some(entity) = self.entities.get_mut(&id) else {
+            return;
+        };
+        change(Arc::make_mut(entity));
+        let now = entity.clone();
+        let touched = |step: &'_ mut Step| step.entities.iter().position(|e| e.0 == id);
+        for step in self.undo.iter_mut().rev() {
+            if let Some(at) = touched(step) {
+                step.entities[at].2 = Some(now);
+                break;
+            }
+        }
+        if !self.is_dirty() {
+            self.saved = None;
+        }
+        self.dirty.insert(id);
+        self.revision += 1;
     }
 
     /// The label of the step [`undo`](Self::undo) would take back.
@@ -490,8 +545,9 @@ impl Document {
     /// last step, if later edits could still have joined it.
     pub fn cancel(&mut self) {
         if self.undo.last().is_some_and(|step| step.merge.is_some()) {
+            let redo = std::mem::take(&mut self.set_aside);
             self.undo();
-            self.redo.pop();
+            self.redo = redo;
         }
     }
 

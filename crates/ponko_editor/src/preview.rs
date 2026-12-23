@@ -1,0 +1,669 @@
+//! The large preview of a file, over the window: a model to turn with its
+//! clips, a sound to hear, an image with its size. Space or Escape closes
+//! it, and the arrow keys go through the files beside it.
+
+use std::path::Path;
+use std::sync::mpsc::{Receiver, channel};
+
+use eframe::egui::{
+    self, Align, Align2, Color32, ColorImage, CornerRadius, Frame, Id, Key, Layout, Margin, Modifiers, Order,
+    PointerButton, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, TextureHandle, TextureOptions, Ui, UiBuilder, Vec2,
+};
+use ponko::prelude::{Color, Vec2 as Point, vec3};
+use serde_json::{Value, json};
+
+use crate::document::Document;
+use crate::editor::{Editor, Request};
+use crate::options::Options;
+use crate::panels::files::bytes;
+use crate::project::{AssetKind, Project};
+use crate::stage::{Look, Stage};
+use crate::theme::{self, size, space};
+use crate::view::{Camera, Kind};
+use crate::{files, icons, index, studio, thumbnails, widgets};
+
+/// The most of a text that is shown.
+const LONGEST: usize = 200_000;
+/// Bars of a sound's picture.
+const BARS: usize = 220;
+
+pub struct Preview {
+    pub name: String,
+    kind: AssetKind,
+    /// The file as it was read: another is read again.
+    stamp: Option<(u64, Option<std::time::SystemTime>)>,
+    show: Show,
+}
+
+enum Show {
+    Reading(Receiver<Result<Read, String>>),
+    Image(TextureHandle),
+    Scene(Box<Scene>),
+    Sound(Sound),
+    Font(Vec<TextureHandle>),
+    Text(String),
+    Not(String),
+}
+
+/// What a thread read.
+enum Read {
+    Image(image::RgbaImage),
+    Sound { peaks: Vec<f32>, seconds: f32 },
+    Font(Vec<image::RgbaImage>),
+    Text(String),
+}
+
+struct Scene {
+    stage: Stage,
+    doc: Document,
+    camera: Camera,
+    map: Option<Point>,
+    /// Whether the camera looks at it already.
+    framed: bool,
+    clips: Vec<String>,
+    /// The clip that plays.
+    clip: Option<String>,
+    plays: bool,
+}
+
+struct Sound {
+    peaks: Vec<f32>,
+    seconds: f32,
+    /// Made for the first sound: the engine plays it.
+    stage: Option<Stage>,
+    plays: bool,
+    at: f32,
+}
+
+impl Preview {
+    pub fn new(name: String) -> Self {
+        Self {
+            name,
+            kind: AssetKind::Other,
+            stamp: None,
+            show: Show::Not(String::new()),
+        }
+    }
+
+    /// Whether it will look different by itself.
+    pub fn is_busy(&self) -> bool {
+        match &self.show {
+            Show::Reading(_) => true,
+            Show::Scene(scene) => scene.stage.is_busy() || !scene.framed,
+            _ => false,
+        }
+    }
+
+    /// Reads the file, if it isn't what is shown.
+    fn look(&mut self, ctx: &egui::Context, editor: &Editor) {
+        let Some(project) = &editor.project else { return };
+        let asset = project.asset(&self.name);
+        let stamp = Some((asset.map_or(0, |a| a.size), asset.and_then(|a| a.changed)));
+        if self.stamp == stamp {
+            return;
+        }
+        self.stamp = stamp;
+        self.kind = project.kind(&self.name);
+        let built_in = self.name.starts_with("shape:");
+        if asset.is_none() && !built_in {
+            self.show = Show::Not("The file is gone".into());
+            return;
+        }
+        let ktx = self.name.to_ascii_lowercase().ends_with(".ktx2");
+        let read: fn(&Path, &str) -> Result<Read, String> = match self.kind {
+            AssetKind::Image if !ktx => read_image,
+            AssetKind::Sound => read_sound,
+            AssetKind::Font => read_font,
+            AssetKind::Text | AssetKind::Shader | AssetKind::Code | AssetKind::Material => read_text,
+            AssetKind::Other => {
+                self.show = Show::Not("There is no preview of files like this".into());
+                return;
+            }
+            _ => {
+                self.show = match Scene::new(editor, project, &self.name, self.kind) {
+                    Ok(scene) => Show::Scene(Box::new(scene)),
+                    Err(why) => Show::Not(why),
+                };
+                return;
+            }
+        };
+        let (send, ready) = channel();
+        let (file, name, ctx) = (project.file(&self.name), self.name.clone(), ctx.clone());
+        let work = move || {
+            let _ = send.send(read(&file, &name));
+            ctx.request_repaint();
+        };
+        let started = std::thread::Builder::new().name("preview".into()).spawn(work).is_ok();
+        self.show = if started { Show::Reading(ready) } else { Show::Not("It can't be read now".into()) };
+    }
+
+    fn take(&mut self, ctx: &egui::Context, plays: bool) {
+        let Show::Reading(ready) = &self.show else { return };
+        let Ok(read) = ready.try_recv() else { return };
+        let texture = |image: &image::RgbaImage, options| {
+            let shape = [image.width() as usize, image.height() as usize];
+            let pixels = ColorImage::from_rgba_unmultiplied(shape, image);
+            ctx.load_texture("preview", pixels, options)
+        };
+        self.show = match read {
+            Ok(Read::Image(image)) => {
+                let most = ctx.input(|i| i.max_texture_side) as u32;
+                let image = if image.width().max(image.height()) > most {
+                    image::imageops::thumbnail(&image, most.min(image.width()), most.min(image.height()))
+                } else {
+                    image
+                };
+                // Pixel art stays sharp when it is enlarged.
+                let options = TextureOptions {
+                    magnification: egui::TextureFilter::Nearest,
+                    ..TextureOptions::LINEAR
+                };
+                Show::Image(texture(&image, options))
+            }
+            Ok(Read::Sound { peaks, seconds }) => Show::Sound(Sound {
+                peaks,
+                seconds,
+                stage: None,
+                plays,
+                at: 0.0,
+            }),
+            Ok(Read::Font(lines)) => {
+                Show::Font(lines.iter().map(|line| texture(line, TextureOptions::LINEAR)).collect())
+            }
+            Ok(Read::Text(text)) => Show::Text(text),
+            Err(why) => Show::Not(why),
+        };
+    }
+
+    /// What there is to say about it: "Image · 64 × 64 · 2 KB".
+    fn about(&self, project: &Project) -> String {
+        let mut parts = vec![self.kind.name().to_string()];
+        let facts = project.index.facts(&self.name);
+        if let Some([w, h]) = facts.and_then(|f| f.pixels) {
+            parts.push(format!("{w} × {h}"));
+        }
+        if let Some(count) = facts.map(|f| f.entities).filter(|count| *count > 0) {
+            parts.push(if count == 1 { "1 entity".into() } else { format!("{count} entities") });
+        }
+        if let Show::Sound(sound) = &self.show {
+            parts.push(time(sound.seconds));
+        }
+        if let Some(asset) = project.asset(&self.name) {
+            parts.push(bytes(asset.size));
+            let used = files::used_in_words(project, std::slice::from_ref(&self.name));
+            parts.push(used.unwrap_or_else(|| "not used".into()));
+        }
+        parts.join("  ·  ")
+    }
+}
+
+/// Seconds as a player shows them, `1:05` or `0.4 s`.
+fn time(seconds: f32) -> String {
+    if seconds < 10.0 {
+        format!("{seconds:.1} s")
+    } else {
+        format!("{}:{:02}", seconds as u32 / 60, seconds as u32 % 60)
+    }
+}
+
+fn read_image(file: &Path, name: &str) -> Result<Read, String> {
+    match thumbnails::shape(name) {
+        Some(shape) => Ok(Read::Image(shape)),
+        None => thumbnails::open_image(file).map(Read::Image),
+    }
+}
+
+fn read_sound(file: &Path, _: &str) -> Result<Read, String> {
+    let bytes = std::fs::read(file).map_err(|e| e.to_string())?;
+    let sound = ponko::audio::SoundSamples::decode(bytes).map_err(|e| e.to_string())?;
+    Ok(Read::Sound {
+        peaks: thumbnails::peaks(&sound, BARS),
+        seconds: sound.seconds(),
+    })
+}
+
+fn read_font(file: &Path, _: &str) -> Result<Read, String> {
+    let bytes = std::fs::read(file).map_err(|e| e.to_string())?;
+    let font = fontdue::Font::from_bytes(bytes, fontdue::FontSettings::default())?;
+    let line = |(text, size)| thumbnails::write(&font, text, size);
+    let lines: Vec<_> = [
+        ("Aa Bb Cc", 150.0),
+        ("Sphinx of black quartz, judge my vow", 60.0),
+        ("0123456789 ?!&@#%", 60.0),
+        ("Sphinx of black quartz, judge my vow. Příliš žluťoučký kůň", 34.0),
+    ]
+    .into_iter()
+    .filter_map(line)
+    .collect();
+    if lines.is_empty() {
+        return Err("It has no Latin letters to show".into());
+    }
+    Ok(Read::Font(lines))
+}
+
+fn read_text(file: &Path, _: &str) -> Result<Read, String> {
+    use std::io::Read as _;
+    let mut bytes = Vec::new();
+    let open = std::fs::File::open(file).map_err(|e| e.to_string())?;
+    open.take(LONGEST as u64).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    if bytes.contains(&0) {
+        return Err("This isn't a text".into());
+    }
+    Ok(Read::Text(String::from_utf8_lossy(&bytes).into_owned()))
+}
+
+impl Scene {
+    fn new(editor: &Editor, project: &Project, name: &str, kind: AssetKind) -> Result<Self, String> {
+        let gpu = editor.gpu.as_ref().ok_or("There is no graphics card to draw it")?;
+        let assets = project.assets_folder();
+        let mut stage = Stage::new(gpu, Some(&assets))?;
+        let mut doc = Document::new();
+        let map = studio::put_on(&mut stage, &assets, name, kind, &mut doc)?;
+        let clips = if kind == AssetKind::Model { clips(&project.file(name)) } else { Vec::new() };
+        let mut scene = Self {
+            stage,
+            camera: studio::camera(studio::is_solid(&doc)),
+            doc,
+            map: map.map(|(_, size)| size),
+            framed: false,
+            clips,
+            clip: None,
+            plays: true,
+        };
+        if kind == AssetKind::Terrain {
+            scene.look_at_terrain(&project.file(name));
+        }
+        if let Some(first) = scene.clips.first().cloned() {
+            scene.play(name, Some(first));
+        }
+        Ok(scene)
+    }
+
+    fn look_at_terrain(&mut self, file: &Path) {
+        let about: Value = std::fs::read(file)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        let number = |key: &str| about[key].as_f64().unwrap_or(0.0) as f32;
+        let (size, low, high) = (number("size"), number("low"), number("high"));
+        let middle = vec3(size / 2.0, low + (high - low) / 4.0, size / 2.0);
+        self.camera.frame_solid(middle, size * 0.55);
+        self.framed = true;
+    }
+
+    /// Plays `clip` of model `name`, or has it stand still.
+    fn play(&mut self, name: &str, clip: Option<String>) {
+        let Some(&id) = self.doc.ids().first() else { return };
+        self.doc.edit("Play", |tx| match &clip {
+            Some(clip) => tx.set(id, "CharacterAnimator", json!({ "file": name, "play": clip })),
+            None => tx.remove(id, "CharacterAnimator"),
+        });
+        self.clip = clip;
+        self.plays = true;
+    }
+
+    fn ui(&mut self, ui: &mut Ui, name: &str, back: Color32) -> Result<(), String> {
+        let t = theme::theme(ui);
+        if !self.clips.is_empty() {
+            self.clips(ui, name);
+        }
+        let rect = ui.available_rect_before_wrap();
+        let scale = ui.ctx().pixels_per_point();
+        let pixels = [(rect.width() * scale) as u32, (rect.height() * scale) as u32];
+        if pixels[0] < 8 || pixels[1] < 8 {
+            return Ok(());
+        }
+        let size = Point::new(rect.width(), rect.height());
+        let response = ui.allocate_rect(rect, Sense::click_and_drag());
+        self.steer(ui, &response, rect);
+        self.stage.sync(&mut self.doc, &std::collections::HashSet::new());
+        if !self.framed && self.stage.progress().is_none() {
+            self.framed = true;
+            let seen = match self.map {
+                Some(map) => {
+                    studio::fit_flat(&mut self.camera, Point::ZERO, map, size);
+                    true
+                }
+                None => studio::fit(&mut self.camera, &self.stage, &self.doc, size),
+            };
+            if !seen {
+                let why = self.stage.problems().next().map(|(_, _, why)| why.to_string());
+                return Err(why.unwrap_or_else(|| "Nothing in it can be seen".into()));
+            }
+            // One small sprite isn't blown up to the whole window.
+            self.camera.zoom = self.camera.zoom.min(12.0);
+        }
+        if self.clip.is_some() && self.plays && self.framed {
+            self.stage.go_on(ui.input(|i| i.stable_dt).min(0.05));
+            ui.ctx().request_repaint();
+        }
+        let [r, g, b, _] = back.to_array().map(|c| f32::from(c) / 255.0);
+        let look = Look {
+            background: Color::rgb(r, g, b),
+            options: Options {
+                grid: false,
+                ..Options::default()
+            },
+            line: Color::WHITE,
+            axes: [Color::WHITE; 3],
+        };
+        let picture = self.stage.draw(&self.camera, pixels, scale, &look, Vec::new());
+        if self.stage.is_busy() {
+            ui.ctx().request_repaint();
+        }
+        if self.framed {
+            if let Some(picture) = picture {
+                let whole = Rect::from_min_max(Pos2::ZERO, egui::pos2(1.0, 1.0));
+                ui.painter().image(picture, rect, whole, Color32::WHITE);
+            }
+        } else {
+            let spin = Rect::from_center_size(rect.center(), Vec2::splat(22.0));
+            ui.put(spin, egui::Spinner::new().size(22.0).color(t.accent));
+        }
+        Ok(())
+    }
+
+    fn steer(&mut self, ui: &Ui, response: &egui::Response, rect: Rect) {
+        let by = ui.input(|i| i.pointer.delta());
+        let by = Point::new(by.x, by.y);
+        let solid = self.camera.kind == Kind::Solid;
+        if solid && response.dragged_by(PointerButton::Primary) {
+            self.camera.orbit(by);
+        } else if response.dragged() {
+            self.camera.pan(by, rect.height());
+        }
+        if response.hovered() {
+            let (scrolled, pinch) = ui.input(|i| (i.smooth_scroll_delta().y, i.zoom_delta()));
+            let factor = pinch * (scrolled * 0.004).exp();
+            if (factor - 1.0).abs() > 1e-4 {
+                let at = ui.input(|i| i.pointer.hover_pos()).unwrap_or(rect.center()) - rect.center();
+                self.camera.zoom_by(factor, Point::new(at.x, at.y));
+            }
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+        }
+    }
+
+    /// The bar with the clips.
+    fn clips(&mut self, ui: &mut Ui, name: &str) {
+        let mut chosen = None;
+        egui::Panel::bottom("clips")
+            .frame(Frame::new().inner_margin(Margin::symmetric(4, 8)))
+            .show_separator_line(false)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let (icon, hint) = if self.plays { (icons::PAUSE, "Pause") } else { (icons::PLAY, "Play") };
+                    if widgets::icon_button(ui, icon, false, hint).clicked() {
+                        self.plays = !self.plays;
+                    }
+                    ScrollArea::horizontal().show(ui, |ui| {
+                        let still = [None].into_iter().chain(self.clips.iter().map(Some));
+                        for clip in still {
+                            let text = clip.map_or("No clip", String::as_str);
+                            if ui.selectable_label(self.clip.as_ref() == clip, text).clicked() {
+                                chosen = Some(clip.cloned());
+                            }
+                        }
+                    });
+                });
+            });
+        if let Some(clip) = chosen {
+            self.play(name, clip);
+        }
+    }
+}
+
+/// The names of the clips in a glTF file.
+fn clips(file: &Path) -> Vec<String> {
+    let binary = file.extension().is_some_and(|e| e.eq_ignore_ascii_case("glb"));
+    let json = if binary { index::glb_json(file) } else { std::fs::read(file).ok() };
+    let json: Option<Value> = json.and_then(|j| serde_json::from_slice(&j).ok());
+    let list = json.as_ref().and_then(|j| j["animations"].as_array());
+    let names = list.into_iter().flatten().filter_map(|a| a["name"].as_str());
+    names.map(str::to_string).collect()
+}
+
+impl Sound {
+    fn ui(&mut self, ui: &mut Ui, editor: &Editor, name: &str) -> Result<(), String> {
+        let t = theme::theme(ui);
+        let rect = ui.available_rect_before_wrap();
+        let wave = Rect::from_center_size(rect.center() - Vec2::new(0.0, 24.0), Vec2::new(rect.width() * 0.86, 170.0));
+        let response = ui.interact(wave, ui.scope_id().with("wave"), Sense::click_and_drag());
+        let mut seek = None;
+        if let Some(at) = response.interact_pointer_pos().filter(|_| response.clicked() || response.dragged()) {
+            let part = ((at.x - wave.left()) / wave.width()).clamp(0.0, 1.0);
+            self.at = part * self.seconds;
+            seek = Some(self.at);
+        }
+        let button = Rect::from_center_size(egui::pos2(rect.center().x, wave.bottom() + 34.0), Vec2::splat(44.0));
+        let click = ui.interact(button, ui.scope_id().with("play"), Sense::click());
+        let info = egui::WidgetInfo::labeled(egui::Role::Button, true, if self.plays { "Pause" } else { "Play" });
+        click.widget_info(|| info.clone());
+        if click.clicked() || ui.input(|i| i.key_pressed(Key::P)) {
+            self.plays = !self.plays;
+            seek = Some(if self.at >= self.seconds - 0.02 { 0.0 } else { self.at });
+        }
+        self.sound(ui, editor, name, seek)?;
+
+        let painter = ui.painter();
+        let step = wave.width() / self.peaks.len().max(1) as f32;
+        for (i, peak) in self.peaks.iter().enumerate() {
+            let x = wave.left() + (i as f32 + 0.5) * step;
+            let half = (peak * wave.height() / 2.0).max(1.0);
+            let past = (i as f32 + 0.5) / self.peaks.len() as f32 * self.seconds <= self.at;
+            let color = if past { t.accent } else { t.text_faint };
+            let bar = Rect::from_center_size(egui::pos2(x, wave.center().y), Vec2::new(step * 0.62, half * 2.0));
+            painter.rect_filled(bar, step * 0.3, color);
+        }
+        let small = theme::regular(size::SMALL);
+        let under = wave.bottom() + 12.0;
+        painter.text(egui::pos2(wave.left(), under), Align2::LEFT_TOP, time(self.at), small.clone(), t.text_dim);
+        painter.text(egui::pos2(wave.right(), under), Align2::RIGHT_TOP, time(self.seconds), small, t.text_dim);
+        painter.circle_filled(button.center(), 22.0, if click.hovered() { t.accent.gamma_multiply(0.85) } else { t.accent });
+        let icon = if self.plays { icons::PAUSE } else { icons::PLAY };
+        painter.text(button.center(), Align2::CENTER_CENTER, icon, theme::regular(20.0), t.on_accent);
+        Ok(())
+    }
+
+    /// Has the engine play it as the buttons say.
+    fn sound(&mut self, ui: &Ui, editor: &Editor, name: &str, seek: Option<f32>) -> Result<(), String> {
+        if self.stage.is_none() {
+            if !self.plays {
+                return Ok(());
+            }
+            let gpu = editor.gpu.as_ref().ok_or("There is no engine to play it")?;
+            let assets = editor.project.as_ref().map(Project::assets_folder);
+            self.stage = Some(Stage::new(gpu, assets.as_deref())?);
+        }
+        let Some(stage) = &mut self.stage else { return Ok(()) };
+        let on = stage.heard().is_some();
+        if self.plays && (!on || seek.is_some()) {
+            if !on && seek.is_none() && self.at > 0.0 {
+                // It came to its end.
+                self.plays = false;
+                self.at = self.seconds;
+                return Ok(());
+            }
+            if !on {
+                stage.hear(name)?;
+            }
+            stage.hear_from(seek.unwrap_or(self.at));
+        } else if !self.plays && on {
+            stage.hear(name)?;
+        }
+        if self.plays {
+            if let Some(at) = stage.heard_at() {
+                self.at = at.max(1e-3);
+            }
+            // The mixer goes on with the engine's frames.
+            let look = Look {
+                background: Color::BLACK,
+                options: Options::default(),
+                line: Color::BLACK,
+                axes: [Color::BLACK; 3],
+            };
+            stage.go_on(ui.input(|i| i.stable_dt).min(0.1));
+            stage.draw(&Camera::default(), [8, 8], 1.0, &look, Vec::new());
+            ui.ctx().request_repaint();
+        }
+        Ok(())
+    }
+}
+
+/// Draws the preview that is open; once a frame, over all the rest.
+pub fn ui(ctx: &egui::Context, editor: &mut Editor) {
+    let Some(mut preview) = editor.preview.take() else {
+        return;
+    };
+    if editor.project.is_none() {
+        return;
+    }
+    preview.look(ctx, editor);
+    preview.take(ctx, editor.opens_programs);
+    let t = theme::of(ctx);
+    let mut close = false;
+    let mut step = 0isize;
+    ctx.input_mut(|i| {
+        close = i.consume_key(Modifiers::NONE, Key::Escape) || i.consume_key(Modifiers::NONE, Key::Space);
+        for (key, by) in [(Key::ArrowLeft, -1), (Key::ArrowUp, -1), (Key::ArrowRight, 1), (Key::ArrowDown, 1)] {
+            if i.consume_key(Modifiers::NONE, key) {
+                step = by;
+            }
+        }
+    });
+    let window = ctx.content_rect();
+    let shade = egui::Area::new(Id::unique("preview shade"))
+        .order(Order::Foreground)
+        .fixed_pos(window.min)
+        .show(ctx, |ui| {
+            ui.painter().rect_filled(window, 0.0, Color32::from_black_alpha(120));
+            ui.allocate_response(window.size(), Sense::click())
+        });
+    close |= shade.inner.clicked();
+    let side = |all: f32, most: f32| (all - 48.0).min(most).max(200.0);
+    let card = Vec2::new(side(window.width(), 1100.0), side(window.height(), 780.0));
+    let card = Rect::from_center_size(window.center(), card);
+    let area = egui::Area::new(Id::unique("preview")).order(Order::Foreground).fixed_pos(card.min);
+    area.show(ctx, |ui| {
+        let frame = Frame::new()
+            .fill(t.raised)
+            .stroke(Stroke::new(1.0, t.active))
+            .corner_radius(CornerRadius::same(space::ROUND_LARGE + 2))
+            .shadow(ui.visuals().window_shadow);
+        ui.painter().add(frame.paint(card));
+        // Clicks beside the buttons stay here.
+        ui.allocate_rect(card, Sense::click());
+        let mut ui = ui.new_child(UiBuilder::new().max_rect(card.shrink(12.0)).layout(Layout::top_down(Align::Min)));
+        close |= head(&mut ui, editor, &preview, &mut step);
+        ui.add_space(space::S);
+        let name = preview.name.clone();
+        let shown = match &mut preview.show {
+            Show::Reading(_) => {
+                ui.centered_and_justified(|ui| ui.add(egui::Spinner::new().size(22.0).color(t.accent)));
+                Ok(())
+            }
+            Show::Image(image) => {
+                show_image(&ui, image);
+                Ok(())
+            }
+            Show::Scene(scene) => scene.ui(&mut ui, &name, t.raised),
+            Show::Sound(sound) => sound.ui(&mut ui, editor, &name),
+            Show::Font(lines) => {
+                show_font(&mut ui, lines, t.text);
+                Ok(())
+            }
+            Show::Text(text) => {
+                ScrollArea::both().auto_shrink(false).show(&mut ui, |ui| {
+                    let text = RichText::new(text.as_str()).monospace().size(size::SMALL);
+                    ui.add(egui::Label::new(text).extend().selectable(true));
+                });
+                Ok(())
+            }
+            Show::Not(why) => {
+                widgets::empty(&mut ui, icons::WARNING_CIRCLE, "It can't be shown", why, |_| {});
+                Ok(())
+            }
+        };
+        if let Err(why) = shown {
+            preview.show = Show::Not(why);
+        }
+    });
+    if step != 0
+        && let Some(at) = editor.preview_among.iter().position(|n| *n == preview.name)
+        && let Some(next) = at.checked_add_signed(step).and_then(|i| editor.preview_among.get(i))
+    {
+        preview = Preview::new(next.clone());
+        editor.show_in_files = Some(next.clone());
+        ctx.request_repaint();
+    }
+    if !close {
+        editor.preview = Some(preview);
+    }
+}
+
+/// The name and the buttons; whether it closes.
+fn head(ui: &mut Ui, editor: &mut Editor, preview: &Preview, step: &mut isize) -> bool {
+    let t = theme::theme(ui);
+    let mut close = false;
+    let about = editor.project.as_ref().map(|p| preview.about(p)).unwrap_or_default();
+    ui.horizontal(|ui| {
+        ui.set_min_height(34.0);
+        ui.add_space(space::S);
+        ui.label(widgets::icon(preview.kind.icon()).color(t.text_dim));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            close |= widgets::icon_button(ui, icons::X, false, "Close  Space").clicked();
+            let at = editor.preview_among.iter().position(|n| *n == preview.name);
+            if at.is_some() && editor.preview_among.len() > 1 {
+                if widgets::icon_button(ui, icons::CARET_RIGHT, false, "The next file  →").clicked() {
+                    *step = 1;
+                }
+                if widgets::icon_button(ui, icons::CARET_LEFT, false, "The file before  ←").clicked() {
+                    *step = -1;
+                }
+            }
+            if editor.project.as_ref().is_some_and(|p| p.asset(&preview.name).is_some()) {
+                let level = preview.kind == AssetKind::Level;
+                let own = crate::editors::for_kind(preview.kind).is_some() || level;
+                let text = if own { "Open" } else { "Open in its program" };
+                if ui.button(text).clicked() {
+                    close = true;
+                    if own {
+                        editor.request(Request::Open(preview.name.clone()));
+                    } else {
+                        files::open_outside(editor, &format!("assets/{}", preview.name));
+                    }
+                }
+            }
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                let title = preview.name.rsplit(['/', ':']).next().unwrap_or(&preview.name);
+                ui.label(RichText::new(title).font(theme::medium(size::BODY)));
+                ui.add(egui::Label::new(RichText::new(about).size(size::SMALL).color(t.text_dim)).truncate());
+            });
+        });
+    });
+    close
+}
+
+fn show_image(ui: &Ui, image: &TextureHandle) {
+    let t = theme::theme(ui);
+    let room = ui.available_rect_before_wrap();
+    let pixels = image.size_vec2().max(Vec2::splat(1.0));
+    let scale = (room.size() / pixels).min_elem();
+    // Pixel art in whole steps, nothing blurred up to the window's size.
+    let scale = if scale > 1.0 { scale.floor().min(16.0) } else { scale };
+    let at = Rect::from_center_size(room.center(), pixels * scale);
+    crate::editors::squares(ui.painter(), at, t.panel, t.field);
+    let whole = Rect::from_min_max(Pos2::ZERO, egui::pos2(1.0, 1.0));
+    ui.painter().image(image.id(), at, whole, Color32::WHITE);
+}
+
+fn show_font(ui: &mut Ui, lines: &[TextureHandle], ink: Color32) {
+    ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 26.0;
+        ui.add_space(space::L);
+        for line in lines {
+            let size = line.size_vec2() / 2.0;
+            let fit = (ui.available_width() / size.x).min(1.0);
+            ui.add(egui::Image::new((line.id(), size * fit)).tint(ink));
+        }
+    });
+}

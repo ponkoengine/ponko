@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use glam::{Vec2, Vec3};
 
-use super::{Material, Mesh, MeshData, Model};
+use super::{Material, Mesh, MeshData, Model, ground_entity};
 use crate::ctx::Ctx;
 use crate::d3::Transform as Transform3D;
 use ponko_ecs::Entity;
@@ -62,8 +62,8 @@ pub struct FarTerrain {
     /// heights stay where they were given, meshes are placed in the game's
     /// coordinates.
     origin: glam::DVec3,
-    /// The world its entities are in, see [`Self::forget_replaced`].
-    world: Option<(u64, u64)>,
+    /// Its entities in the world, see [`Self::forget_replaced`].
+    owned: ground_entity::Owned,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -163,7 +163,7 @@ impl FarTerrain {
             ],
             blocks_x,
             origin: glam::DVec3::ZERO,
-            world: None,
+            owned: ground_entity::Owned::new(),
         })
     }
 
@@ -271,6 +271,7 @@ impl FarTerrain {
                 continue;
             }
             self.blocks[b].dirty = false;
+            self.owned.changed(&mut ctx.world);
             let data = self.block_data(b);
             let old = self.blocks[b].shown.take();
             if let Some((_, mesh)) = old {
@@ -323,6 +324,7 @@ impl FarTerrain {
             }
             block.dirty = true;
         }
+        self.owned.changed(&mut ctx.world);
     }
 
     /// Puts the far ground on `layers` (default
@@ -347,6 +349,7 @@ impl FarTerrain {
         for entity in self.blocks.iter().filter_map(|b| b.shown?.0) {
             ctx.world.insert(entity, layers);
         }
+        self.owned.changed(&mut ctx.world);
     }
 
     /// Grows each of its meshes' culling bounds to also hold the world
@@ -378,16 +381,16 @@ impl FarTerrain {
         self.cull_sphere = Some((center, radius));
     }
 
-    fn spawn_block(&self, ctx: &mut Ctx, b: usize, mesh: Mesh) -> Entity {
+    fn spawn_block(&mut self, ctx: &mut Ctx, b: usize, mesh: Mesh) -> Entity {
         let at = Transform3D::at(self.block_corner(b));
-        super::ground_entity::spawn(&mut ctx.world, at, mesh, self.layers, false)
+        ground_entity::spawn(&mut ctx.world, &mut self.owned, at, mesh, self.layers, false)
     }
 
-    /// Forgets its entities, without touching them, if a load replaced the
-    /// world's: the ids may name entities of the save now. First in every
-    /// method that uses them.
-    fn forget_replaced(&mut self, ctx: &Ctx) {
-        if crate::reflect::entities_replaced(&ctx.world, &mut self.world) {
+    /// Forgets its entities if a load replaced the world's or a rollback
+    /// went back to before they changed: the ids may name others now. First
+    /// in every method that uses them.
+    fn forget_replaced(&mut self, ctx: &mut Ctx) {
+        if self.owned.replaced(&mut ctx.world) {
             for (entity, _) in self.blocks.iter_mut().filter_map(|b| b.shown.as_mut()) {
                 *entity = None;
             }

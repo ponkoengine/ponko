@@ -80,7 +80,7 @@ pub fn add(level: &mut Level, mut entity: Entity, place: Place) -> Id {
 }
 
 /// Gives `entity` a number if another one has its name: Crab, Crab 2.
-fn name_uniquely(doc: &Document, entity: &mut Entity) {
+pub fn name_uniquely(doc: &Document, entity: &mut Entity) {
     let Some(name) = entity.get("EntityName").and_then(Value::as_str) else {
         return;
     };
@@ -151,10 +151,12 @@ pub fn copy(level: &Level) -> Option<String> {
             // Where it is in the world: pasted without its parent it stays
             // there.
             if let Some(at) = transform::world_2d(doc, id) {
-                components.insert("Transform2D".into(), transform::write_2d(&at));
+                let at = transform::different(doc, id, "Transform2D", transform::write_2d(&at));
+                components.insert("Transform2D".into(), at);
             }
             if let Some(at) = transform::world_3d(doc, id) {
-                components.insert("Transform3D".into(), transform::write_3d(&at));
+                let at = transform::different(doc, id, "Transform3D", transform::write_3d(&at));
+                components.insert("Transform3D".into(), at);
             }
             // An instance of a prefab says so beside its components.
             let mut entry = extra;
@@ -556,12 +558,9 @@ pub fn set_parent(level: &mut Level, ids: &[Id], parent: Option<Id>) -> bool {
     let ids = topmost(&level.doc, ids);
     let fits = |id: &Id| {
         let Some(up) = parent else { return true };
-        match (level.doc.entity(*id), level.doc.entity(up)) {
-            (Some(child), Some(to)) => {
-                !level.doc.is_under(up, *id) && child.parent() != Some(up) && transform::can_hang(child, to)
-            }
-            _ => false,
-        }
+        let doc = &level.doc;
+        let there = doc.entity(*id).is_some_and(|child| child.parent() != Some(up));
+        there && !doc.is_under(up, *id) && transform::can_hang(doc, *id, up)
     };
     let ids: Vec<Id> = ids.into_iter().filter(fits).collect();
     if ids.is_empty() {
@@ -587,16 +586,13 @@ pub fn group(level: &mut Level) {
     let doc = &level.doc;
     let kind = ["Transform3D", "Transform2D"].into_iter().find(|kind| {
         let last = level.selection.ids().iter().rev().copied();
-        let placed = last.filter_map(|id| doc.entity(id));
-        let mut placed = placed.filter(|e| e.has("Transform2D") || e.has("Transform3D"));
-        placed.next().is_some_and(|e| e.has(kind))
+        let has = |id, kind| transform::has(doc, id, kind);
+        let mut placed = last.filter(|&id| has(id, "Transform2D") || has(id, "Transform3D"));
+        placed.next().is_some_and(|id| has(id, kind))
     });
     let Some(kind) = kind else { return };
     let joins: Vec<Id> = level.selection.ids().to_vec();
-    let joins: Vec<Id> = joins
-        .into_iter()
-        .filter(|&id| doc.component(id, kind).is_some())
-        .collect();
+    let joins: Vec<Id> = joins.into_iter().filter(|&id| transform::has(doc, id, kind)).collect();
     let ids = topmost(doc, &joins);
     let count = ids.len() as f32;
     let place = if kind == "Transform3D" {

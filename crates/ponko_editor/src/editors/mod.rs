@@ -8,6 +8,8 @@
 
 mod image;
 
+pub use self::image::squares;
+
 use eframe::egui::Ui;
 
 use crate::editor::Editor;

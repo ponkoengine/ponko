@@ -28,6 +28,7 @@ impl Lang {
     }
 
     /// `text` as it stands between quotes.
+    #[expect(dead_code, reason = "for renaming files, which comes next")]
     pub fn quoted(self, text: &str) -> String {
         match self {
             Self::Xml => text.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;"),

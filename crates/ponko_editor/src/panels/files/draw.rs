@@ -323,7 +323,7 @@ impl Files {
         };
         ui.painter()
             .text(icon.center(), Align2::CENTER_CENTER, new.icon, theme::regular(size), t.accent);
-        match name_box(ui, below, "new file", &mut name) {
+        match name_box(ui, below, ("new", "file"), &mut name) {
             Typing::Goes => self.making = Some((new, name)),
             Typing::Done => self.make(editor, new, &name),
             Typing::Given => {}
@@ -430,10 +430,9 @@ impl Files {
 
     fn branches(&mut self, ui: &mut Ui, editor: &mut Editor, folder: &str, depth: usize) {
         let Some(project) = &editor.project else { return };
-        let folders = |of: &str| list::children(&project.assets, of).filter(|a| a.folder);
-        let mut inside: Vec<(String, bool)> = folders(folder)
-            .map(|a| (a.name.clone(), folders(&a.name).next().is_some()))
-            .collect();
+        let is_open = |of: &str| list::children(&project.assets, of).any(|a| a.folder);
+        let folders = list::children(&project.assets, folder).filter(|a| a.folder);
+        let mut inside: Vec<(String, bool)> = folders.map(|a| (a.name.clone(), is_open(&a.name))).collect();
         inside.sort_by(|a, b| list::natural(&a.0, &b.0));
         for (name, more) in inside {
             let open = self.open.contains(&name);
@@ -620,7 +619,7 @@ enum Typing {
 }
 
 /// A box to type a file's name in; the part before the ending is selected.
-fn name_box(ui: &mut Ui, at: Rect, id: impl std::hash::Hash, name: &mut String) -> Typing {
+fn name_box(ui: &mut Ui, at: Rect, id: (&str, &str), name: &mut String) -> Typing {
     let id = ui.scope_id().with(("name of", id));
     let started = ui.data(|d| d.get_temp::<bool>(id).unwrap_or(false));
     let edit = TextEdit::singleline(name)
@@ -674,7 +673,8 @@ fn about(project: &Project, item: &Item) -> Option<String> {
     Some(parts.join("  ·  "))
 }
 
-fn bytes(size: u64) -> String {
+/// A file's size in words.
+pub fn bytes(size: u64) -> String {
     match size {
         0..1024 => format!("{size} B"),
         1024..1_048_576 => format!("{:.0} KB", size as f64 / 1024.0),

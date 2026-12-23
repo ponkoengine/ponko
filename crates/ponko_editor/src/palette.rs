@@ -10,7 +10,8 @@ use crate::document;
 use crate::editor::{Editor, Request};
 use crate::theme::{self, size, space};
 use crate::view::Kind;
-use crate::{about, commands, entities, level_view, panels, schema};
+use crate::project::AssetKind;
+use crate::{about, commands, entities, files, level_view, panels, schema};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Of {
@@ -27,6 +28,8 @@ pub struct Palette {
     at: usize,
     /// Whether the chosen row should be scrolled to.
     moved: bool,
+    /// The rows, and what they were found for: many files take a while.
+    rows: Option<(String, u64, Vec<Row>)>,
 }
 
 impl Palette {
@@ -36,6 +39,7 @@ impl Palette {
             text: String::new(),
             at: 0,
             moved: false,
+            rows: None,
         }
     }
 
@@ -73,6 +77,8 @@ impl Palette {
 enum Do {
     Command(&'static str),
     Open(String),
+    /// A file of the game's code, in the program for it.
+    Code(String),
     Panel(&'static str),
     Add(&'static str),
     AddComponent(String),
@@ -124,6 +130,10 @@ fn rows(ctx: &egui::Context, editor: &Editor, palette: &Palette) -> Vec<Row> {
                 String::new(),
                 Do::Open(name),
             );
+        }
+        for file in &project.index.code {
+            let (icon, about) = (AssetKind::Code.icon(), AssetKind::Code.name());
+            add(icon, None, file.clone(), about, String::new(), Do::Code(file.clone()));
         }
     }
     if of(&[Of::Everything, Of::Entities])
@@ -282,7 +292,11 @@ pub fn ui(ctx: &egui::Context, editor: &mut Editor) {
         return;
     };
     let t = theme::of(ctx);
-    let rows = rows(ctx, editor, &palette);
+    let revision = editor.project.as_ref().map_or(0, |p| p.revision);
+    let kept = palette.rows.take();
+    let kept = kept.filter(|(text, of, _)| *text == palette.text && *of == revision);
+    let rows = kept.map_or_else(|| rows(ctx, editor, &palette), |(.., rows)| rows);
+    let found_for = palette.text.clone();
     let mut run = None;
     let mut close = false;
     ctx.input_mut(|input| {
@@ -382,6 +396,7 @@ pub fn ui(ctx: &egui::Context, editor: &mut Editor) {
         });
     });
     if !close {
+        palette.rows = Some((found_for, revision, rows));
         editor.palette = Some(palette);
     }
     if let Some(run) = run {
@@ -446,6 +461,7 @@ fn go(editor: &mut Editor, run: Do) {
     match run {
         Do::Command(id) => editor.request(Request::Command(id)),
         Do::Open(name) => editor.request(Request::Open(name)),
+        Do::Code(file) => files::open_outside(editor, &file),
         Do::Panel(id) => editor.request(Request::Panel(id)),
         Do::Add(name) => {
             if let (Some(level), catalog) = editor.level_and_catalog()

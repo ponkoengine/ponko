@@ -13,9 +13,8 @@ use serde_json::json;
 use crate::document::{Document, Entity};
 use crate::options::Options;
 use crate::project::AssetKind;
-use crate::stage::{Gpu, Look, Stage};
-use crate::view::{Camera, Kind};
-use crate::{expand, view};
+use crate::stage::{Gpu, Look, Place, Stage};
+use crate::view::{self, Camera, Kind};
 
 /// The most pictures one engine draws: it keeps the images and models it
 /// has loaded.
@@ -106,42 +105,15 @@ impl Studio {
             self.drawn = 0;
         }
         let stage = self.stage.as_mut().ok_or("no stage")?;
-        let mut map = None;
         let mut doc = Document::new();
-        match ask.kind {
-            AssetKind::Tilemap => {
-                let ctx = stage.engine();
-                let options = ponko::tilemap::LevelOptions::default();
-                let level = ctx.assets.load_level(&ask.name, &options).map_err(|e| e.to_string())?;
-                let root = ctx.spawn_level(&ask.name, Vec2::ZERO).map_err(|e| e.to_string())?;
-                map = Some((root, level.size.as_vec2() * level.cell_size));
-            }
-            AssetKind::Level | AssetKind::Prefab => {
-                let file = |name: &str| std::fs::read_to_string(inside(assets, name)?).ok();
-                let text = file(&ask.name).ok_or("it can't be read")?;
-                doc = expand::document(&text, &mut |name| file(name))?;
-            }
-            AssetKind::Image => {
-                let sprite = json!({ "Transform2D": {}, "Sprite": { "texture": ask.name } });
-                doc.edit("Show", |tx| tx.spawn(Entity::new(sprite), None));
-            }
-            _ => {
-                let model = json!({ "Transform3D": {}, "Model": { "mesh": ask.name } });
-                doc.edit("Show", |tx| tx.spawn(Entity::new(model), None));
-            }
-        }
-        let solid = doc.ids().iter().any(|&id| doc.component(id, "Transform3D").is_some());
+        let map = put_on(stage, assets, &ask.name, ask.kind, &mut doc)?;
+        let solid = is_solid(&doc);
         self.doc = doc;
         self.job = Some(Job {
             ask: ask.clone(),
             step: Step::Loading,
             since: Instant::now(),
-            camera: Camera {
-                kind: if solid { Kind::Solid } else { Kind::Flat },
-                yaw: 0.66,
-                pitch: -0.42,
-                ..Camera::default()
-            },
+            camera: camera(solid),
             map,
         });
         Ok(())
@@ -218,6 +190,72 @@ impl Studio {
     }
 }
 
+/// From the side and a little above, in 3D.
+pub fn camera(solid: bool) -> Camera {
+    Camera {
+        kind: if solid { Kind::Solid } else { Kind::Flat },
+        yaw: 0.66,
+        pitch: -0.42,
+        ..Camera::default()
+    }
+}
+
+/// Puts file `name` on an empty stage, as a document or, for a tilemap,
+/// what the engine makes of it with its size.
+///
+/// # Errors
+/// Says what is wrong with the file.
+pub fn put_on(
+    stage: &mut Stage,
+    assets: &Path,
+    name: &str,
+    kind: AssetKind,
+    doc: &mut Document,
+) -> Result<Option<(ponko::prelude::Entity, Vec2)>, String> {
+    // The colour behind it is the theme's.
+    stage.engine().scene3d.sky.atmosphere = false;
+    let show = |doc: &mut Document, entity: Entity| {
+        doc.edit("Show", |tx| tx.spawn(entity, None));
+    };
+    match kind {
+        AssetKind::Tilemap => {
+            let ctx = stage.engine();
+            let options = ponko::tilemap::LevelOptions::default();
+            let level = ctx.assets.load_level(name, &options).map_err(|e| e.to_string())?;
+            let root = ctx.spawn_level(name, Vec2::ZERO).map_err(|e| e.to_string())?;
+            return Ok(Some((root, level.size.as_vec2() * level.cell_size)));
+        }
+        AssetKind::Level => {
+            let file = inside(assets, name).ok_or("it is outside of the assets folder")?;
+            let text = std::fs::read_to_string(file).map_err(|e| e.to_string())?;
+            *doc = Document::parse(&text)?;
+        }
+        AssetKind::Prefab => {
+            let link = stage
+                .link_for(name, Place::Solid(Vec3::ZERO))
+                .or_else(|| stage.link_for(name, Place::Flat(Vec2::ZERO)));
+            show(doc, link.ok_or("its root has no place")?);
+        }
+        AssetKind::Image => {
+            let sprite = json!({ "Transform2D": {}, "Sprite": { "texture": name } });
+            show(doc, Entity::new(sprite));
+        }
+        AssetKind::Terrain => {
+            let terrain = json!({ "Transform3D": {}, "TerrainFile": { "path": name } });
+            show(doc, Entity::new(terrain));
+        }
+        _ => {
+            let model = json!({ "Transform3D": {}, "Model": { "mesh": name } });
+            show(doc, Entity::new(model));
+        }
+    }
+    Ok(None)
+}
+
+pub fn is_solid(doc: &Document) -> bool {
+    doc.ids().iter().any(|&id| doc.component(id, "Transform3D").is_some())
+}
+
 /// The file of asset `name`, if that stays in the folder.
 pub fn inside(assets: &Path, name: &str) -> Option<PathBuf> {
     let path = Path::new(name);
@@ -230,7 +268,7 @@ pub fn inside(assets: &Path, name: &str) -> Option<PathBuf> {
 /// Points `camera` at everything in `doc` that is drawn; whether anything
 /// is.
 pub fn fit(camera: &mut Camera, stage: &Stage, doc: &Document, size: Vec2) -> bool {
-    let spots = || doc.ids().iter().filter_map(|&id| stage.spot(id));
+    let spots = || stage.shown(doc.ids().iter().copied());
     if camera.kind == Kind::Flat {
         let quads = spots().filter_map(|s| s.quad.as_ref()).map(|q| q.bounds());
         let Some([min, max]) = quads.reduce(|[a, b], [c, d]| [a.min(c), b.max(d)]) else {
@@ -270,7 +308,7 @@ pub fn fit(camera: &mut Camera, stage: &Stage, doc: &Document, size: Vec2) -> bo
     true
 }
 
-fn fit_flat(camera: &mut Camera, min: Vec2, max: Vec2, size: Vec2) {
+pub fn fit_flat(camera: &mut Camera, min: Vec2, max: Vec2, size: Vec2) {
     let extent = (max - min).max(Vec2::splat(1e-3));
     camera.zoom = (size * 0.92 / extent).min_element();
     camera.center = (min + max) / 2.0;

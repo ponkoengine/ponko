@@ -13,7 +13,7 @@ use crate::editors::{self, AssetEditor};
 use crate::panels::{self, Panel, Place};
 use crate::project::{AssetKind, kind_of};
 use crate::theme;
-use crate::{icons, level_view, widgets};
+use crate::{files, icons, level_view, widgets};
 
 /// What a tab shows.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -115,23 +115,24 @@ pub fn rename(dock: &mut DockState<Tab>, open: &mut Open, from: &str, to: &str) 
 
 /// Shows the asset called `name` in its editor.
 pub fn open_asset(editor: &mut Editor, dock: &mut DockState<Tab>, name: &str) {
-    let level = editor.project.as_ref().is_some_and(|project| {
-        project
-            .assets
-            .iter()
-            .any(|a| a.name == name && a.kind == AssetKind::Level)
-    });
-    if level {
-        match editor.load_level(name) {
+    editor.workspace.files.used(name);
+    match kind(editor, name) {
+        AssetKind::Level => match editor.load_level(name) {
             Ok(()) => show(dock, Tab::Level(name.to_string())),
             Err(error) => editor.toast(crate::log::Level::Error, format!("Can't open {name}: {error}")),
+        },
+        kind if editors::for_kind(kind).is_some() => show(dock, Tab::Asset(name.to_string())),
+        AssetKind::Model | AssetKind::Prefab | AssetKind::Material | AssetKind::Terrain => {
+            editor.request(Request::Preview(name.to_string()));
         }
-    } else if editors::for_kind(kind_of(name)).is_some() {
-        show(dock, Tab::Asset(name.to_string()));
-    } else if let Some(project) = &editor.project {
-        let file = project.file(name);
-        editor.request(Request::Reveal(file));
+        // What the system has for it.
+        _ => files::open_outside(editor, &format!("assets/{name}")),
     }
+}
+
+/// The kind of asset `name`, by what is in it.
+fn kind(editor: &Editor, name: &str) -> AssetKind {
+    editor.project.as_ref().map_or_else(|| kind_of(name), |p| p.kind(name))
 }
 
 /// Draws all tabs into `ui`.
@@ -168,7 +169,7 @@ impl TabViewer for Tabs<'_> {
             }
             Tab::Asset(name) => {
                 let file = name.rsplit('/').next().unwrap_or(name).to_string();
-                (kind_of(name).icon(), file, false)
+                (kind(self.editor, name).icon(), file, false)
             }
             Tab::Welcome => (icons::MAP_TRIFOLD, "Levels".to_string(), false),
         };
@@ -188,7 +189,7 @@ impl TabViewer for Tabs<'_> {
             }
             Tab::Level(name) => level_view::ui(ui, self.editor, name),
             Tab::Asset(name) => {
-                if let Some(def) = editors::for_kind(kind_of(name)) {
+                if let Some(def) = editors::for_kind(kind(self.editor, name)) {
                     let make = || (def.make)(name.clone());
                     let shown = self.open.assets.entry(name.clone()).or_insert_with(make);
                     shown.ui(ui, self.editor);
@@ -278,7 +279,9 @@ pub fn tidy(editor: &Editor, dock: &mut DockState<Tab>, open: &mut Open) {
     let stays = |tab: &Tab| match tab {
         Tab::Level(name) => editor.level_named(name).is_some(),
         Tab::Panel(id) => panels::find(id).is_some(),
-        Tab::Asset(name) => !closed.contains(name),
+        Tab::Asset(name) => {
+            !closed.contains(name) && editor.project.as_ref().is_some_and(|p| p.asset(name).is_some())
+        }
         Tab::Welcome => true,
     };
     if dock.iter_all_tabs().all(|(_, tab)| stays(tab)) {

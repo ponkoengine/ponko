@@ -14,7 +14,10 @@ use serde_json::Value;
 use crate::document::Id;
 use crate::level::Level;
 use crate::log::{Level as Weight, Log};
+use crate::import::{Import, Target};
 use crate::palette::Palette;
+use crate::placing::Placer;
+use crate::preview::Preview;
 use crate::project::{AssetKind, Project};
 use crate::runner::{Event, Purpose, Runner, State};
 use crate::schema::Catalog;
@@ -43,6 +46,8 @@ pub enum Request {
     ResetLayout,
     /// Show a file or folder in the system's file manager.
     Reveal(PathBuf),
+    /// Show an asset large, over the window.
+    Preview(String),
 }
 
 /// What is about to be closed while something in it is unsaved.
@@ -82,6 +87,22 @@ pub struct Editor {
     pub thumbnails: Thumbnails,
     pub toasts: Vec<Toast>,
     pub palette: Option<Palette>,
+    pub preview: Option<Preview>,
+    /// The files the arrow keys go through in the preview.
+    pub preview_among: Vec<String>,
+    /// What the Files panel is to show next: an asset, or `uses:` and one.
+    pub show_in_files: Option<String>,
+    /// Whether the files are shown over the view for one drag.
+    pub drawer: bool,
+    /// Files on their way in from the system's file manager.
+    pub import: Import,
+    /// What is dragged over a level's view.
+    pub placer: Placer,
+    /// The frame in which the Files panel last had the keys.
+    keys_at: Option<u64>,
+    /// Whether other programs are opened and sounds start by themselves:
+    /// not while pictures are made.
+    pub opens_programs: bool,
     /// Asked for in a bar across the window.
     pub leaving: Option<Leaving>,
     /// The entity whose name is being edited in the hierarchy.
@@ -121,6 +142,14 @@ impl Editor {
             thumbnails: Thumbnails::default(),
             toasts: Vec::new(),
             palette: None,
+            preview: None,
+            preview_among: Vec::new(),
+            show_in_files: None,
+            drawer: false,
+            import: Import::default(),
+            placer: Placer::default(),
+            keys_at: None,
+            opens_programs: true,
             leaving: None,
             renaming: None,
             copied: None,
@@ -152,6 +181,32 @@ impl Editor {
             (command.run)(self);
             self.ctx.request_repaint();
         }
+    }
+
+    /// Whether something lies over the window that has the keys.
+    pub fn is_covered(&self) -> bool {
+        self.palette.is_some() || self.preview.is_some()
+    }
+
+    /// The Files panel has the keys in this frame.
+    pub fn has_keys(&mut self, ctx: &egui::Context) {
+        self.keys_at = Some(ctx.cumulative_frame_nr());
+    }
+
+    /// Whether the keys are the Files panel's, not the level's.
+    pub fn panel_has_keys(&self) -> bool {
+        let now = self.ctx.cumulative_frame_nr();
+        self.keys_at.is_some_and(|at| at + 1 >= now)
+    }
+
+    /// Files from outside can be dropped on `rect` in this frame.
+    pub fn drop_spot(&self, rect: egui::Rect, target: Target) {
+        self.import.spot(rect, target);
+    }
+
+    /// What files held over the window would go to.
+    pub fn dropping_over(&self) -> Option<Target> {
+        self.import.over().map(|(_, target)| target)
     }
 
     // Levels -----------------------------------------------------------
@@ -472,15 +527,21 @@ impl Editor {
         if let Some(project) = self.project.as_ref().filter(|_| !touched.is_empty()) {
             self.thumbnails.forget(&project.index.affected(&touched));
         }
-        for name in written {
-            if let Some(level) = self.levels.iter_mut().find(|l| l.name == *name) {
-                level.look_at_file();
+        for level in &mut self.levels {
+            for name in &touched {
+                if level.name != *name {
+                    level.file_changed(name);
+                } else if written.contains(name) {
+                    level.look_at_file();
+                }
             }
         }
+        let project = self.project.as_ref();
         let drawn = |name: &String| {
+            let kind = project.map_or_else(|| crate::project::kind_of(name), |p| p.kind(name));
             matches!(
-                crate::project::kind_of(name),
-                AssetKind::Image | AssetKind::Model | AssetKind::Other
+                kind,
+                AssetKind::Image | AssetKind::Model | AssetKind::Terrain | AssetKind::Other
             )
         };
         if touched.iter().any(drawn) {

@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, CursorIcon, Event, Key, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2,
+    self, Align2, Color32, CursorIcon, Event, Key, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2,
     Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui,
 };
 use ponko::prelude::*;
@@ -13,13 +13,12 @@ use ponko::prelude::*;
 use crate::document::Id;
 use crate::editor::Editor;
 use crate::level::{Level, Parts};
-use crate::log::Level as Weight;
-use crate::panels::files::DraggedFile;
-use crate::stage::{self, Look, Place, Stage, entity_for_asset};
-use crate::theme::{self, size, space, theme};
+use crate::import::Target;
+use crate::stage::{self, Look, Place};
+use crate::theme::{self, size, theme};
 use crate::tools::{self, Tool, View, gizmo3d, pick};
 use crate::view::{Camera, Kind};
-use crate::{icons, marks, overlay};
+use crate::{icons, marks, overlay, placing};
 
 thread_local! {
     /// The tools with their state, made when they are first needed. Only
@@ -75,7 +74,8 @@ pub fn ui(ui: &mut Ui, editor: &mut Editor, name: &str) {
 
 /// The letters of the tools.
 fn tool_keys(ui: &Ui, editor: &mut Editor, name: &str) {
-    let quiet = !ui.ctx().text_edit_focused() && editor.palette.is_none() && !editor.tool_busy;
+    let quiet =
+        !ui.ctx().text_edit_focused() && !editor.is_covered() && !editor.panel_has_keys() && !editor.tool_busy;
     let steady = ui.input(|i| !i.pointer.secondary_down() && i.modifiers.is_none());
     if quiet && steady && editor.level_is_active(name) {
         for def in tools::all() {
@@ -105,6 +105,7 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         editor.set_active(&level.name);
         response.request_focus();
     }
+    level.seen = ui.ctx().cumulative_frame_nr();
     let size = vec2(rect.width(), rect.height());
     let pixels = [(size.x * scale).round() as u32, (size.y * scale).round() as u32];
     if pixels[0] < 8 || pixels[1] < 8 {
@@ -129,7 +130,9 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     }
     let options = editor.workspace.options;
     let active = editor.level_is_active(&level.name);
-    let flying = steer(ui, &response, &mut level.camera, rect);
+    let name = level.name.clone();
+    let placing = editor.placer.is_busy(&name);
+    let flying = steer(ui, &response, &mut level.camera, rect, !placing);
     if !editor.tool_busy {
         level.go_along();
     }
@@ -204,12 +207,15 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     let listed = if let Some(what) = &picks {
         pick_for_field(&mut view, what);
         None
+    } else if placing {
+        None
     } else {
         use_tool(&mut view, editor, flying, active);
         under_right_click(&mut view)
     };
     padlock(&mut view);
-    drop_file(&mut view, editor);
+    placing::ui(&mut view, editor, &name);
+    from_outside(&view, editor, &name);
     if view.doc.has_changes() {
         // The tool changed something this frame's picture doesn't show yet.
         view.ui.ctx().request_repaint();
@@ -223,20 +229,13 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
 
 /// Lets a click choose the entity a field of the inspector is to name.
 fn pick_for_field(view: &mut View, what: &str) {
-    let t = view.theme;
     let hovered = view.pointer().and_then(|at| pick::under(view, at).first().copied());
     *view.hover = hovered;
     let banner = match hovered {
         Some(id) => format!("{what}: {}", view.doc.label(id)),
         None => format!("Click the entity for {what}, or press Escape"),
     };
-    let galley = view.painter().layout_no_wrap(banner, theme::medium(size::BODY), t.text);
-    let place = view.rect.center_top() + egui::vec2(0.0, 58.0);
-    let rect = Align2::CENTER_CENTER.anchor_size(place, galley.size() + egui::vec2(24.0, 12.0));
-    let round = CornerRadius::same(space::ROUND);
-    let line = Stroke::new(1.0, t.accent);
-    view.painter().rect(rect, round, t.raised, line, StrokeKind::Inside);
-    view.painter().galley(rect.min + egui::vec2(12.0, 6.0), galley, t.text);
+    placing::note(view, &banner, true);
     view.ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
     if view.response.clicked() && hovered.is_some() {
         crate::fields::picked(view.ui.ctx(), hovered);
@@ -246,7 +245,9 @@ fn pick_for_field(view: &mut View, what: &str) {
 /// Gives the tool the pointer, and Escape.
 fn use_tool(view: &mut View, editor: &mut Editor, flying: bool, active: bool) {
     let looking = flying || view.ui.input(|i| i.modifiers.alt || i.key_down(Key::Space));
-    let quiet = editor.palette.is_none()
+    let quiet = !editor.is_covered()
+        && !editor.panel_has_keys()
+        && !editor.drawer
         && editor.leaving.is_none()
         && !view.ui.ctx().text_edit_focused()
         && !egui::Popup::is_any_open(view.ui.ctx());
@@ -322,12 +323,13 @@ fn padlock(view: &mut View) {
     view.ui.ctx().request_repaint();
 }
 
-/// Moves the camera with the mouse and the keys; whether it is flying.
-fn steer(ui: &Ui, response: &Response, camera: &mut Camera, rect: Rect) -> bool {
+/// Moves the camera with the mouse and the keys; whether it is flying. The
+/// left button and the wheel are for something else unless it is `free`.
+fn steer(ui: &Ui, response: &Response, camera: &mut Camera, rect: Rect, free: bool) -> bool {
     let (delta, keys, dt) = ui.input(|i| (i.pointer.delta(), i.modifiers, i.stable_dt.min(0.05)));
     let delta = vec2(delta.x, delta.y);
     let space_held = ui.input(|i| i.key_down(Key::Space)) && !ui.ctx().text_edit_focused();
-    let left = response.dragged_by(PointerButton::Primary);
+    let left = free && response.dragged_by(PointerButton::Primary);
     let right = response.dragged_by(PointerButton::Secondary);
     let pan = response.dragged_by(PointerButton::Middle) || (left && space_held);
     let solid = camera.kind == Kind::Solid;
@@ -378,7 +380,7 @@ fn steer(ui: &Ui, response: &Response, camera: &mut Camera, rect: Rect) -> bool 
         };
         i.events.iter().filter_map(wheel).collect()
     });
-    for (fingers, by) in wheel {
+    for (fingers, by) in wheel.into_iter().filter(|_| free || flying) {
         if flying {
             // How fast.
             let notches = if fingers { by.y / 20.0 } else { by.y };
@@ -402,9 +404,16 @@ const LINED: usize = 3000;
 fn around(level: &Level, t: &theme::Theme) -> Vec<(Id, Color32)> {
     let mut list = Vec::new();
     let tree = level.doc.tree();
+    // With all that hangs off it, and the parts of prefabs.
+    let whole = |id: Id| {
+        let ids = tree.with_descendants(id).into_iter();
+        let parts = |id| level.stage_now().map_or(&[][..], |stage| stage.parts(id));
+        ids.flat_map(|id| std::iter::once(id).chain(parts(id).iter().copied()))
+            .collect::<Vec<_>>()
+    };
     let mut add = |id: Id, color: Color32| {
         if list.len() < LINED {
-            list.extend(tree.with_descendants(id).into_iter().map(|id| (id, color)));
+            list.extend(whole(id).into_iter().map(|id| (id, color)));
         }
     };
     if let Some(id) = level.hover.filter(|id| !level.selection.contains(*id)) {
@@ -416,7 +425,7 @@ fn around(level: &Level, t: &theme::Theme) -> Vec<(Id, Color32)> {
         add(id, t.accent.gamma_multiply(0.65));
     }
     if let Some(id) = primary {
-        list.extend(tree.with_descendants(id).into_iter().map(|id| (id, t.accent)));
+        list.extend(whole(id).into_iter().map(|id| (id, t.accent)));
     }
     list
 }
@@ -435,12 +444,11 @@ fn missing(view: &View) {
             })
         };
         if let Some(at) = at.and_then(|at| view.project(at)) {
-            marks::name(
-                view,
-                at + vec2(0.0, 4.0),
-                &format!("{name} is missing"),
-                view.theme.error,
-            );
+            let text = match view.stage.problem(id, "prefab") {
+                Some(why) => why.to_string(),
+                None => format!("{name} is missing"),
+            };
+            marks::name(view, at + vec2(0.0, 4.0), &text, view.theme.error);
         }
     }
 }
@@ -536,54 +544,25 @@ fn outlines(view: &mut View, around: &[(Id, Color32)]) {
     }
 }
 
-/// Takes a file dragged from the Files panel into the level.
-fn drop_file(view: &mut View, editor: &mut Editor) {
-    let Some(over) = view.response.dnd_hover_payload::<DraggedFile>() else {
+/// Shows that files held over the window would go into this level.
+fn from_outside(view: &View, editor: &Editor, level: &str) {
+    editor.import.spot(view.rect, Target::Level(level.to_string()));
+    let Some((count, Target::Level(over))) = editor.import.over() else {
         return;
     };
-    let Some(pointer) = view.ui.input(|i| i.pointer.hover_pos()) else {
-        return;
-    };
-    let pointer = view.local(pointer);
-    let place = if view.is_solid() {
-        let ground = || gizmo3d::ground_point(&view.ray(pointer), 0.0, view.camera.distance);
-        let on = pick::surface(view, pointer, |_| false).map(|(at, _)| at);
-        Place::Solid(on.unwrap_or_else(ground))
-    } else {
-        Place::Flat(view.world_2d(pointer).round())
-    };
-    let entity = entity_for_asset(&over.0, place);
-    let t = view.theme;
-    let line = if entity.is_some() { t.accent } else { t.line };
-    view.painter()
-        .rect_stroke(view.rect, 0.0, Stroke::new(2.0, line), StrokeKind::Inside);
-    if let Some(at) = view.project(place).filter(|_| entity.is_some()) {
-        view.painter()
-            .circle_stroke(view.on_screen(at), 9.0, Stroke::new(1.5, t.accent));
-    }
-    if let Some(file) = view.response.dnd_release_payload::<DraggedFile>() {
-        match entity {
-            Some(entity) => {
-                let label = format!("Add {}", entity.label());
-                let id = view.doc.edit(label, |tx| tx.spawn(entity, None));
-                view.selection.set([id]);
-            }
-            None => {
-                let (kind, of) = if view.is_solid() {
-                    ("3D", "models")
-                } else {
-                    ("2D", "images")
-                };
-                let text = format!("{} can't be put here: a {kind} view takes {of}.", file.0);
-                editor.toast(Weight::Warn, text);
-            }
-        }
+    if over == level {
+        let line = Stroke::new(2.0, view.theme.accent);
+        view.painter().rect_stroke(view.rect, 0.0, line, StrokeKind::Inside);
+        let what = if count == 1 { "it" } else { "them" };
+        placing::note(view, &format!("Let go to add {what} to the project and place {what} here"), true);
     }
 }
 
-/// Whether the stage has nothing left to load or draw.
-pub fn is_settled(stage: Option<&Stage>) -> bool {
-    stage.is_none_or(|stage| !stage.is_busy())
+/// Whether nothing is left to load or draw of `level`. One in a tab behind
+/// another waits until it is shown.
+pub fn is_settled(ctx: &egui::Context, level: &Level) -> bool {
+    let shown = level.seen + 1 >= ctx.cumulative_frame_nr();
+    !shown || level.stage_now().is_none_or(|stage| !stage.is_busy())
 }
 
 #[cfg(test)]
@@ -629,7 +608,7 @@ mod tests {
             let (camera, flying) = (&mut self.camera, &mut self.flying);
             let mut output = self.ctx.run_ui(input, |ui| {
                 let response = ui.interact(whole, egui::Id::unique("view"), Sense::click_and_drag());
-                *flying = steer(ui, &response, camera, whole);
+                *flying = steer(ui, &response, camera, whole, true);
             });
             output.textures_delta.clear();
             self.camera

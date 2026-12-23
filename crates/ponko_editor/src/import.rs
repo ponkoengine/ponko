@@ -444,7 +444,10 @@ fn companions(file: &Path, at_top: &str, files: &mut Vec<(PathBuf, String)>) {
             continue;
         }
         let Ok(bytes) = std::fs::read(&next) else { continue };
-        for literal in literals(&bytes, Lang::of(&next.to_string_lossy())) {
+        let Some(lang) = Lang::of(&next.to_string_lossy()) else {
+            continue;
+        };
+        for literal in literals(&bytes, lang) {
             let text = literal.text.replace("%20", " ");
             let path = Path::new(&text);
             let plain = !text.is_empty() && path.components().all(|p| matches!(p, Component::Normal(_) | Component::CurDir));

@@ -141,6 +141,8 @@ pub struct Level {
     stage: Option<Stage>,
     /// Why there is no stage.
     pub stage_error: Option<String>,
+    /// The frame of the window it was last shown in.
+    pub seen: u64,
     /// Unsaved work of earlier runs, offered in the view one by one.
     pub offers: Vec<Offer>,
     /// The file as another program wrote it since it was last read or
@@ -191,6 +193,7 @@ impl Level {
             follow: None,
             stage: None,
             stage_error: None,
+            seen: 0,
             offers: Vec::new(),
             outside: None,
             known: 0,
@@ -316,6 +319,13 @@ impl Level {
         self.stale = true;
     }
 
+    /// File `name` changed: shows the prefabs that have it in them anew.
+    pub fn file_changed(&mut self, name: &str) {
+        if let Some(stage) = &mut self.stage {
+            stage.file_changed(&mut self.doc, name);
+        }
+    }
+
     /// The stage, made on first use and brought up to date.
     pub fn stage(&mut self, gpu: &Gpu, assets: Option<&Path>) -> Option<&mut Stage> {
         if self.stale {
@@ -328,6 +338,7 @@ impl Level {
                 Ok(stage) => self.stage = Some(stage),
                 Err(error) => self.stage_error = Some(error),
             }
+            self.doc.forget_given();
             self.doc.touch_all();
         }
         let doc = &mut self.doc;
@@ -432,8 +443,7 @@ impl Level {
     fn extent(&self, ids: &[Id], kind: Kind) -> Option<(Vec3, Vec3)> {
         let stage = self.stage.as_ref()?;
         let mut boxes = Vec::new();
-        for id in self.with_descendants(ids) {
-            let Some(spot) = stage.spot(id) else { continue };
+        for spot in stage.shown(self.with_descendants(ids)) {
             match kind {
                 Kind::Flat => match (&spot.quad, &spot.flat) {
                     (Some(quad), _) => {
