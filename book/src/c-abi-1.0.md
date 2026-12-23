@@ -31,8 +31,8 @@ The Rust API groups its calls into services reached from `Ctx`
 (`ctx.physics()`, `ctx.audio()`, `ctx.ui()`). The C API was asked to follow
 (#390) and doesn't, for these reasons:
 
-- **It would rename almost everything.** `ponko.h` declares 1,895
-  functions, 1,056 of them `ponko_ctx_*`. Grouping them renames most of
+- **It would rename almost everything.** `ponko.h` declares 1,900
+  functions, 1,060 of them `ponko_ctx_*`. Grouping them renames most of
   those and changes every C and C++ program written so far, to say the same
   thing in a longer name. The rename table for 1.0 should be the list of
   real mistakes, not the whole header.
@@ -72,9 +72,9 @@ review keep new names to them.
    `particle_emitter3d` (147 names do this).
 4. **`_ex` marks a versioned form.** A call ending in `_ex` takes or fills a
    struct that starts with `struct_size` and `version`
-   ([Settings that can grow](c-cpp.md#settings-that-can-grow)), or, for the
-   three oldest (`ponko_ctx_draw_ex`, `ponko_ctx_draw_text_ex`,
-   `ponko_ctx_measure_text_ex`), the longer form of a short call that stays.
+   ([Settings that can grow](c-cpp.md#settings-that-can-grow)), or is
+   the longer form of a short call that stays (`ponko_ctx_draw_ex`,
+   `ponko_ctx_measure_text_ex`, `ponko_ctx_navmesh_find_path_ex`).
    The suffix is permanent: ABI 3 did not rename `_ex` calls back to the
    short name (see below).
 5. **A C name is its Rust method's name**, with the receiver in front:

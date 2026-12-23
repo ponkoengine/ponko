@@ -577,6 +577,7 @@ where C++ does the same thing another way:
 | `ponko_game_plugin` | `game::plugin(object)`, for any object with `build(ponko::game&)` and an optional `setup(ponko::ctx&)` |
 | `ponko_ctx_spawn_later` | `ctx::spawn_later` calls `ponko_ctx_spawn_later_entity`, so it can return the new entity |
 | `ponko_ctx_cast_ray_filtered`, `ponko_ctx_overlap_ball` (2D) | `ctx::cast_ray_filtered` and `ctx::overlap_ball` call `ponko_ctx_cast_ray2d_ex` and `ponko_ctx_overlap_circle2d_ex`, which also take the `filter2d`'s collision groups |
+| `ponko_ctx_navmesh_find_path`, `ponko_nav_view_find_path` | `ctx::navmesh_find_path` and `nav_view::find_path` call the `_ex` forms, which also say why there is no path |
 
 `scripts/check-cpp-api.py` keeps this true: it fails when a C function has no
 C++ wrapper and isn't on this list (`scripts/cpp-c-only.txt`, with the reasons).

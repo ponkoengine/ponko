@@ -1371,3 +1371,44 @@ unsafe fn auto_margins_on_screen_roots(ctx: Ctx) {
 fn auto_margins_place_screen_roots_from_c() {
     run(auto_margins_on_screen_roots);
 }
+
+unsafe fn a_named_neighbor_is_kept_until_it_is_taken_back(ctx: Ctx) {
+    use PonkoUiDirection::{PONKO_UI_DIRECTION_DOWN as DOWN, PONKO_UI_DIRECTION_UP as UP};
+    unsafe {
+        let named = |id, way| {
+            let mut n = 0;
+            assert_eq!(ponko_ctx_ui_neighbor(ctx, PONKO_UI_SCREEN, id, way, &mut n), PONKO_OK);
+            n
+        };
+        let a = button(ctx, PONKO_UI_NONE, c"a", &size(80.0, 20.0));
+        let b = button(ctx, PONKO_UI_NONE, c"b", &size(80.0, 20.0));
+        assert_eq!(named(a, UP), PONKO_UI_NONE);
+
+        assert_eq!(ponko_ctx_ui_set_neighbor(ctx, PONKO_UI_SCREEN, a, UP, b), PONKO_OK);
+        // One way, one direction.
+        assert_eq!(
+            (named(a, UP), named(a, DOWN), named(b, DOWN)),
+            (b, PONKO_UI_NONE, PONKO_UI_NONE)
+        );
+
+        assert_eq!(
+            ponko_ctx_ui_set_neighbor(ctx, PONKO_UI_SCREEN, a, UP, PONKO_UI_NONE),
+            PONKO_OK
+        );
+        assert_eq!(named(a, UP), PONKO_UI_NONE);
+
+        assert_eq!(ponko_ctx_ui_remove(ctx, PONKO_UI_SCREEN, b), PONKO_OK);
+        assert_eq!(
+            ponko_ctx_ui_set_neighbor(ctx, PONKO_UI_SCREEN, a, UP, b),
+            PONKO_NOT_FOUND
+        );
+        assert_eq!(
+            ponko_ctx_ui_neighbor(ctx, PONKO_UI_SCREEN, a, UP, null_mut()),
+            PONKO_INVALID_ARGUMENT
+        );
+    }
+}
+#[test]
+fn a_named_neighbor_survives_until_taken_back() {
+    run(a_named_neighbor_is_kept_until_it_is_taken_back);
+}

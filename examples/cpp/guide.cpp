@@ -4293,7 +4293,7 @@ struct fire_report {
     ponko::render_target regions;
     bool asked = false;
     ponko::readback pending{};
-    std::vector<std::array<float, 4>> texels;  // reused for each answer
+    std::vector<std::array<float, 4>> texels{};  // reused for each answer
     float burning[16] = {};                     // per region, a few frames old
 };
 

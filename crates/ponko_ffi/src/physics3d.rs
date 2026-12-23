@@ -744,6 +744,7 @@ pub(crate) unsafe fn cast_ray3d(
 /// `ponko_ctx_cast_ray3d_all_ex`, its descriptor read.
 /// # Safety
 /// As `ponko_ctx_cast_ray3d_all_ex`.
+#[allow(clippy::too_many_arguments)] // the C call's own
 pub(crate) unsafe fn cast_ray3d_all(
     ctx: *mut crate::PonkoCtx,
     origin: PonkoVec3,
@@ -772,6 +773,7 @@ pub(crate) unsafe fn cast_ray3d_all(
 /// `ponko_ctx_cast_sphere3d_ex`, its descriptor read.
 /// # Safety
 /// As `ponko_ctx_cast_sphere3d_ex`.
+#[allow(clippy::too_many_arguments)] // the C call's own
 pub(crate) unsafe fn cast_sphere3d(
     ctx: *mut crate::PonkoCtx,
     origin: PonkoVec3,
@@ -800,6 +802,7 @@ pub(crate) unsafe fn cast_sphere3d(
 /// `ponko_ctx_cast_capsule3d_ex`, its descriptor read.
 /// # Safety
 /// As `ponko_ctx_cast_capsule3d_ex`.
+#[allow(clippy::too_many_arguments)] // the C call's own
 pub(crate) unsafe fn cast_capsule3d(
     ctx: *mut crate::PonkoCtx,
     origin: PonkoVec3,
@@ -855,6 +858,7 @@ pub(crate) unsafe fn overlap_sphere3d(
 /// `ponko_ctx_overlap_box3d_ex`, its descriptor read.
 /// # Safety
 /// As `ponko_ctx_overlap_box3d_ex`.
+#[allow(clippy::too_many_arguments)] // the C call's own
 pub(crate) unsafe fn overlap_box3d(
     ctx: *mut crate::PonkoCtx,
     center: PonkoVec3,
@@ -882,6 +886,7 @@ pub(crate) unsafe fn overlap_box3d(
 /// `ponko_ctx_overlap_capsule3d_ex`, its descriptor read.
 /// # Safety
 /// As `ponko_ctx_overlap_capsule3d_ex`.
+#[allow(clippy::too_many_arguments)] // the C call's own
 pub(crate) unsafe fn overlap_capsule3d(
     ctx: *mut crate::PonkoCtx,
     center: PonkoVec3,

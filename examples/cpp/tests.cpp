@@ -6081,7 +6081,7 @@ static void native_parity_round5() {
     // Each block is stored through `alloc_sink`, a volatile pointer: an optimizing build may
     // otherwise remove a new/delete pair nothing else reads, and count nothing (C++14 lets
     // the compiler elide such an allocation; clang does in a Release build).
-    static void* volatile alloc_sink = nullptr;
+    [[maybe_unused]] static void* volatile alloc_sink = nullptr;
     ponko::game("c++ allocs", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
         ctx.set_profiling(true);
         ponko::alloc_counts before{}, after{};
