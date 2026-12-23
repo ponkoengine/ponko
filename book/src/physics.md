@@ -141,9 +141,46 @@ that pose, so a followed body stays still on the screen.
 
 ## Collisions
 
-When two colliders start or stop touching, the step sends a
-`CollisionStarted` or `CollisionStopped` event. `sensor` tells overlaps with
-a sensor apart from real contacts:
+> **Not in 0.2.0:** `touched_by`, `touches`, `other` and `involves`. On `main`,
+> for 0.3.0. With 0.2.0 from crates.io,
+> [depend on `main`](getting-started.md#your-first-game) to use them now, or
+> read the events below.
+
+Ask what touched what by component. `touched_by` gives everything of one kind
+that an entity began to touch, `touches` every pair of two kinds, always in the
+order you name them:
+
+```rust
+# use ponko::prelude::*;
+# #[derive(Component)]
+# struct Coin;
+# #[derive(Component)]
+# struct Bullet;
+# #[derive(Component)]
+# struct Enemy { health: i32 }
+# struct Player(Entity);
+fn pickups_and_hits(ctx: &mut Ctx) {
+    let player = ctx.world.resource::<Player>().0;
+    for coin in ctx.touched_by::<Coin>(player) {
+        ctx.world.despawn(coin);
+    }
+    for (bullet, enemy) in ctx.touches::<Bullet, Enemy>() {
+        ctx.world.get_mut::<Enemy>(enemy).unwrap().health -= 1;
+        ctx.world.despawn(bullet); // hits no second enemy
+    }
+}
+```
+
+They work in 2D and 3D, for sensors and solid colliders, in a
+[simulation system](systems.md) (it runs after the physics step) or a frame
+system. The loop's body may change the world: an entity despawned earlier in
+the same tick, by this loop or another system, is left out.
+
+Underneath are events. When two colliders start or stop touching, the step
+sends a `CollisionStarted` or `CollisionStopped`, with the two entities in no
+particular order: `hit.other(player)` is the one that isn't the player, if the
+player is in it. `sensor` tells overlaps with a sensor apart from real contacts.
+In C++ and C the events are what there is:
 
 <div class="lang-pair">
 <div>

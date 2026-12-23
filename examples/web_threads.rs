@@ -690,7 +690,6 @@ fn check(game: Game) {
         // Waited for on the page's thread, which spins (it may not block).
         let thread = Job::spawn(|| std::thread::current().id()).wait();
         // The children's transforms are saved as JSON (see `save_json`).
-        ctx.world.reflect::<d2::Transform>();
         #[cfg(feature = "bench-internals")]
         spawn_skeletons(ctx);
         #[cfg(feature = "physics3d")]
@@ -1296,7 +1295,6 @@ fn sweep(game: Game, kind: String) {
     })
     .setup(move |ctx| {
         ctx.world.track_changes::<d2::Transform>();
-        ctx.world.reflect::<d2::Transform>();
         if allocator {
             for i in 0..ALLOC_SAVED {
                 let f = i as f32;

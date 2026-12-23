@@ -78,13 +78,16 @@ use crate::scene::{PREFAB_FORMAT, PREFAB_VERSION};
 
 pub(crate) mod group;
 mod pack;
+mod shapes;
 pub(crate) mod sniff;
+
 pub use group::{
     AssetGroup, DEFAULT_GROUP_FRAME_BUDGET_MS, GroupId, GroupProgress, GroupState, GroupStats, SliceLoader,
 };
 pub use pack::{PackLimits, PackSource};
 #[cfg(all(target_arch = "wasm32", feature = "window"))]
 pub(crate) use pack::{parse_header as parse_pack_header, set_web_pack};
+pub use shapes::{BUILT_IN_MESHES, BUILT_IN_TEXTURES};
 
 /// A place named assets can be read from, other than the `assets/` folder:
 /// bytes embedded in the game, a pack file, a test fixture in memory.
@@ -484,6 +487,12 @@ impl Sources {
                 return Ok(Lookup::Cached(origin, value));
             }
         }
+        if shapes::is(name)
+            && let origin = shape_origin(name)
+            && let Some(value) = cached(&origin)
+        {
+            return Ok(Lookup::Cached(origin, value));
+        }
         // A name from a pack (no loose file): cached without unpacking it again.
         let packs = self.packs();
         if !packs.is_empty()
@@ -525,6 +534,7 @@ impl Sources {
                 source: source.id().to_string(),
                 name: name.to_string(),
             }),
+            None if shapes::is(name) => Some(shape_origin(name)),
             None => resolve(name).ok().map(Origin::File).or_else(|| {
                 self.packs()
                     .iter()
@@ -614,6 +624,14 @@ impl Sources {
     }
 }
 
+/// Where built-in shape `name` is said to come from.
+fn shape_origin(name: &str) -> Origin {
+    Origin::Source {
+        source: shapes::SOURCE.to_string(),
+        name: name.to_string(),
+    }
+}
+
 /// Finds asset `name`: in `sources` in order, then the default source,
 /// then `packs`; `ids` lists the added sources for the message.
 fn search<'a>(
@@ -643,6 +661,12 @@ fn search<'a>(
                 return Err(crate::error::Error::new(crate::error::ErrorKind::Io, message).with_path(name));
             }
         }
+    }
+    if let Some(bytes) = shapes::read(name) {
+        return Ok(Found {
+            origin: shape_origin(name),
+            bytes: Some(bytes),
+        });
     }
     let e = match resolve(name) {
         Ok(path) => {

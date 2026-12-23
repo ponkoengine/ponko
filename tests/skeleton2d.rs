@@ -966,6 +966,8 @@ fn skeletons_round_trip_through_reflection_with_their_clip_clock_parameters_and_
         let speed = s.parameter_id("speed").unwrap();
         s.set_float(speed, 0.75);
         s.set_skin("gold");
+        s.set_attachment(1, Some(None));
+        s.set_ik_mix(0, 0.5);
         s.z = 3.0;
         s.update(0.25);
         let e = ctx.world.spawn((s,));
@@ -974,6 +976,8 @@ fn skeletons_round_trip_through_reflection_with_their_clip_clock_parameters_and_
         assert_eq!(json["state"], "move");
         assert_eq!(json["skin"], "gold");
         assert_eq!(json["parameters"]["speed"], 0.75);
+        assert_eq!(json["attachments"], serde_json::json!({ "body": null }));
+        assert_eq!(json["ik_mix"], serde_json::json!({ "leg": 0.5 }));
         let copy = ctx.world.spawn_json(serde_json::json!({ "Skeleton2D": json })).unwrap();
         let (a, b) = (
             ctx.world.get::<Skeleton>(e).unwrap(),
@@ -983,6 +987,8 @@ fn skeletons_round_trip_through_reflection_with_their_clip_clock_parameters_and_
         assert_eq!(a.normalized_time(), b.normalized_time());
         assert_eq!(a.skin(), b.skin());
         assert_eq!(a.z, b.z);
+        assert_eq!((b.attachment(0), b.attachment(1)), (Some("leg"), None));
+        assert_eq!(ctx.world.get_json(copy, "Skeleton2D").unwrap(), json);
         assert_eq!(a.bone_pose(1), b.bone_pose(1));
         // A file needs only the skeleton.
         let rest = ctx
@@ -996,6 +1002,7 @@ fn skeletons_round_trip_through_reflection_with_their_clip_clock_parameters_and_
             serde_json::json!({ "skeleton": "hero/hero.json", "skin": "silver" }),
             serde_json::json!({ "skeleton": "hero/hero.json", "parameters": { "speed": true } }),
             serde_json::json!({ "skeleton": "hero/hero.json", "clip": "idle", "state": "move" }),
+            serde_json::json!({ "skeleton": "hero/hero.json", "attachments": { "tail": "x" } }),
         ] {
             assert!(
                 ctx.world

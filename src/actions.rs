@@ -152,8 +152,9 @@ impl HatDirection {
 
 /// A digital source.
 /// ```
-/// use ponko::prelude::{ButtonBinding, Key};
-/// let binding = ButtonBinding::Key(Key::Space);
+/// use ponko::prelude::{ButtonBinding, GamepadButton, Key};
+/// let key = ButtonBinding::Key(Key::Space);
+/// let on_any_pad = ButtonBinding::from(GamepadButton::South);
 /// ```
 ///
 /// External matches must handle future variants:
@@ -235,6 +236,15 @@ pub enum AxisBinding {
         /// Deadzone in `0..1`.
         deadzone: f32,
     },
+    /// Two opposing gamepad buttons, such as the d-pad's left and right.
+    Buttons {
+        /// Which gamepads to read.
+        pad: GamepadSelector,
+        /// Button for -1.
+        negative: GamepadButton,
+        /// Button for +1.
+        positive: GamepadButton,
+    },
     /// A touch gesture's change this frame (pinch, rotation or drag),
     /// times `scale`. Not clamped: like the mouse wheel, it is an amount
     /// per frame, zero in a frame where the fingers didn't move.
@@ -304,6 +314,19 @@ pub enum Axis2Binding {
         stick: GamepadStick,
         /// Deadzone in `0..1`.
         deadzone: f32,
+    },
+    /// Four gamepad buttons (for example the d-pad).
+    Buttons {
+        /// Which gamepads to read.
+        pad: GamepadSelector,
+        /// Negative x.
+        left: GamepadButton,
+        /// Positive x.
+        right: GamepadButton,
+        /// Negative y.
+        up: GamepadButton,
+        /// Positive y.
+        down: GamepadButton,
     },
     /// A one-finger touch drag's movement this frame, in window pixels,
     /// times `scale` (y down). Not clamped: an amount per frame, like
@@ -401,6 +424,58 @@ pub enum Action {
     Axis2(Vec<Axis2Binding>),
 }
 impl Action {
+    /// A button action from anything that is one: a key, a mouse button, a
+    /// gamepad button (on any controller), a gesture, or several in a tuple.
+    /// [`ActionMap::button`] binds one to a name.
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let jump = Action::button((Key::Space, Key::W, GamepadButton::South));
+    /// assert_eq!(jump.buttons().len(), 3);
+    /// ```
+    pub fn button(sources: impl Bindings<ButtonBinding>) -> Action {
+        Action::Button(collect(sources))
+    }
+    /// A scalar action, from -1 to 1: `[negative, positive]` pairs of keys or
+    /// gamepad buttons and gamepad axes, or several in a tuple.
+    /// [`ActionMap::axis`] binds one to a name.
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let steer = Action::axis(([Key::A, Key::D], GamepadAxis::LeftStickX));
+    /// assert_eq!(steer.axes().len(), 2);
+    /// ```
+    pub fn axis(sources: impl Bindings<AxisBinding>) -> Action {
+        Action::Axis(collect(sources))
+    }
+    /// A vector action: `[left, right, up, down]` keys or gamepad buttons and
+    /// gamepad sticks, or several in a tuple. [`ActionMap::axis2`] binds one to
+    /// a name.
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let look = Action::axis2((GamepadStick::Right, [Key::J, Key::L, Key::I, Key::K]));
+    /// assert_eq!(look.axes2().len(), 2);
+    /// ```
+    pub fn axis2(sources: impl Bindings<Axis2Binding>) -> Action {
+        Action::Axis2(collect(sources))
+    }
+    /// The vector action nearly every game walks with: WASD, the arrow keys,
+    /// the left stick and the d-pad of any controller.
+    /// ```
+    /// # use ponko::prelude::*;
+    /// assert_eq!(Action::move2d().axes2().len(), 4);
+    /// ```
+    pub fn move2d() -> Action {
+        Action::axis2((
+            [Key::A, Key::D, Key::W, Key::S],
+            [Key::Left, Key::Right, Key::Up, Key::Down],
+            GamepadStick::Left,
+            [
+                GamepadButton::DPadLeft,
+                GamepadButton::DPadRight,
+                GamepadButton::DPadUp,
+                GamepadButton::DPadDown,
+            ],
+        ))
+    }
     /// The sources of a button action; empty for an axis.
     /// ```
     /// # use ponko::prelude::*;
@@ -422,7 +497,7 @@ impl Action {
     /// reports. Keyboard and mouse bindings stay as they are.
     /// ```
     /// # use ponko::prelude::*;
-    /// let jump = Action::Button(vec![ButtonBinding::Gamepad { pad: GamepadSelector::Any, button: GamepadButton::South }]);
+    /// let jump = Action::button(GamepadButton::South);
     /// let p2 = GamepadSelector::Player(1);
     /// assert_eq!(jump.for_pad(p2).buttons(), [ButtonBinding::Gamepad { pad: p2, button: GamepadButton::South }]);
     /// ```
@@ -440,14 +515,14 @@ impl Action {
             }
             Action::Axis(bindings) => {
                 for b in bindings {
-                    if let AxisBinding::Gamepad { pad: p, .. } = b {
+                    if let AxisBinding::Gamepad { pad: p, .. } | AxisBinding::Buttons { pad: p, .. } = b {
                         *p = pad;
                     }
                 }
             }
             Action::Axis2(bindings) => {
                 for b in bindings {
-                    if let Axis2Binding::Gamepad { pad: p, .. } = b {
+                    if let Axis2Binding::Gamepad { pad: p, .. } | Axis2Binding::Buttons { pad: p, .. } = b {
                         *p = pad;
                     }
                 }
@@ -480,6 +555,156 @@ impl Action {
         }
     }
 }
+
+impl From<Key> for ButtonBinding {
+    fn from(key: Key) -> Self {
+        Self::Key(key)
+    }
+}
+impl From<MouseButton> for ButtonBinding {
+    fn from(button: MouseButton) -> Self {
+        Self::Mouse(button)
+    }
+}
+/// The button on any controller.
+impl From<GamepadButton> for ButtonBinding {
+    fn from(button: GamepadButton) -> Self {
+        Self::Gamepad {
+            pad: GamepadSelector::Any,
+            button,
+        }
+    }
+}
+impl From<Gesture> for ButtonBinding {
+    fn from(gesture: Gesture) -> Self {
+        Self::Gesture(gesture)
+    }
+}
+/// `[negative, positive]`.
+impl From<[Key; 2]> for AxisBinding {
+    fn from([negative, positive]: [Key; 2]) -> Self {
+        Self::Keys { negative, positive }
+    }
+}
+/// `[negative, positive]`, on any controller.
+impl From<[GamepadButton; 2]> for AxisBinding {
+    fn from([negative, positive]: [GamepadButton; 2]) -> Self {
+        Self::Buttons {
+            pad: GamepadSelector::Any,
+            negative,
+            positive,
+        }
+    }
+}
+/// The axis of any controller, with the [`DEFAULT_DEADZONE`].
+impl From<GamepadAxis> for AxisBinding {
+    fn from(axis: GamepadAxis) -> Self {
+        Self::Gamepad {
+            pad: GamepadSelector::Any,
+            axis,
+            deadzone: DEFAULT_DEADZONE,
+        }
+    }
+}
+/// `[left, right, up, down]`.
+impl From<[Key; 4]> for Axis2Binding {
+    fn from([left, right, up, down]: [Key; 4]) -> Self {
+        Self::Keys { left, right, up, down }
+    }
+}
+/// `[left, right, up, down]`, on any controller.
+impl From<[GamepadButton; 4]> for Axis2Binding {
+    fn from([left, right, up, down]: [GamepadButton; 4]) -> Self {
+        Self::Buttons {
+            pad: GamepadSelector::Any,
+            left,
+            right,
+            up,
+            down,
+        }
+    }
+}
+/// The stick of any controller, with the [`DEFAULT_DEADZONE`].
+impl From<GamepadStick> for Axis2Binding {
+    fn from(stick: GamepadStick) -> Self {
+        Self::Gamepad {
+            pad: GamepadSelector::Any,
+            stick,
+            deadzone: DEFAULT_DEADZONE,
+        }
+    }
+}
+
+/// What [`ActionMap::button`], [`axis`](ActionMap::axis) and
+/// [`axis2`](ActionMap::axis2) bind: one source, or several in a tuple (up to
+/// eight, and tuples nest), a `Vec` or an `Option`.
+///
+/// | For | A source is |
+/// |---|---|
+/// | `button` | [`Key`], [`MouseButton`], [`GamepadButton`], [`Gesture`], [`ButtonBinding`] |
+/// | `axis` | `[Key; 2]` or `[GamepadButton; 2]` (negative, positive), [`GamepadAxis`], [`AxisBinding`] |
+/// | `axis2` | `[Key; 4]` or `[GamepadButton; 4]` (left, right, up, down), [`GamepadStick`], [`Axis2Binding`] |
+///
+/// Gamepad sources read any controller with the [`DEFAULT_DEADZONE`]. Write the
+/// binding itself for a certain pad or dead zone, or [`Action::for_pad`].
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a source of a `{B}`",
+    note = "`button` takes keys, mouse buttons, gamepad buttons and gestures; `axis` takes `[negative, positive]` \
+            keys and gamepad axes; `axis2` takes `[left, right, up, down]` keys and gamepad sticks",
+    note = "several sources go in a tuple: `(Key::Space, GamepadButton::South)`"
+)]
+pub trait Bindings<B> {
+    #[doc(hidden)]
+    fn add_to(self, list: &mut Vec<B>);
+}
+fn collect<B>(sources: impl Bindings<B>) -> Vec<B> {
+    let mut list = Vec::new();
+    sources.add_to(&mut list);
+    list
+}
+macro_rules! single_bindings {
+    ($($binding:ty: $($source:ty),+;)+) => {$($(
+        impl Bindings<$binding> for $source {
+            fn add_to(self, list: &mut Vec<$binding>) {
+                list.push(self.into());
+            }
+        }
+    )+)+};
+}
+single_bindings! {
+    ButtonBinding: ButtonBinding, Key, MouseButton, GamepadButton, Gesture;
+    AxisBinding: AxisBinding, [Key; 2], [GamepadButton; 2], GamepadAxis;
+    Axis2Binding: Axis2Binding, [Key; 4], [GamepadButton; 4], GamepadStick;
+}
+impl<B, S: Bindings<B>> Bindings<B> for Vec<S> {
+    fn add_to(self, list: &mut Vec<B>) {
+        self.into_iter().for_each(|s| s.add_to(list));
+    }
+}
+impl<B, S: Bindings<B>> Bindings<B> for Option<S> {
+    fn add_to(self, list: &mut Vec<B>) {
+        self.into_iter().for_each(|s| s.add_to(list));
+    }
+}
+macro_rules! tuple_bindings {
+    ($($name:ident)+) => {
+        impl<B, $($name: Bindings<B>),+> Bindings<B> for ($($name,)+) {
+            #[allow(non_snake_case)]
+            fn add_to(self, list: &mut Vec<B>) {
+                let ($($name,)+) = self;
+                $($name.add_to(list);)+
+            }
+        }
+    };
+}
+tuple_bindings!(S1);
+tuple_bindings!(S1 S2);
+tuple_bindings!(S1 S2 S3);
+tuple_bindings!(S1 S2 S3 S4);
+tuple_bindings!(S1 S2 S3 S4 S5);
+tuple_bindings!(S1 S2 S3 S4 S5 S6);
+tuple_bindings!(S1 S2 S3 S4 S5 S6 S7);
+tuple_bindings!(S1 S2 S3 S4 S5 S6 S7 S8);
 
 /// An action resolved once, so a query is an array index instead of a string
 /// lookup. Get one from [`Input::action_id`](crate::input::Input::action_id) (or
@@ -672,9 +897,11 @@ struct State {
 /// its own copy; [`Input::set_action`](crate::input::Input::set_action) changes one
 /// installed action in place.
 /// ```
-/// use ponko::prelude::{ActionMap, Action, ButtonBinding, Key};
+/// use ponko::prelude::*;
 /// let mut map = ActionMap::default();
-/// map.set("jump", Action::Button(vec![ButtonBinding::Key(Key::Space)]));
+/// map.button("jump", (Key::Space, GamepadButton::South));
+/// map.axis("steer", ([Key::A, Key::D], GamepadAxis::LeftStickX));
+/// map.move2d("move"); // WASD, arrows, left stick and d-pad
 /// let json = map.to_json().unwrap();
 /// let restored = ActionMap::from_json(&json).unwrap();
 /// assert_eq!(restored, map);
@@ -700,6 +927,51 @@ impl PartialEq for ActionMap {
     }
 }
 impl ActionMap {
+    /// Binds a button action: it is down while any of its sources is. A
+    /// source is a key, a mouse button, a gamepad button (on any controller)
+    /// or a gesture; several go in a tuple.
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let mut map = ActionMap::default();
+    /// map.button("jump", (Key::Space, Key::W, GamepadButton::South));
+    /// map.button("fire", MouseButton::Left);
+    /// ```
+    pub fn button(&mut self, name: impl Into<String>, sources: impl Bindings<ButtonBinding>) {
+        self.set(name, Action::button(sources));
+    }
+    /// Binds a scalar action, from -1 to 1. A source is a `[negative, positive]`
+    /// pair of keys or gamepad buttons, or a gamepad axis; several go in a tuple.
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let mut map = ActionMap::default();
+    /// map.axis("walk", ([Key::Left, Key::Right], [Key::A, Key::D], GamepadAxis::LeftStickX));
+    /// map.axis("throttle", GamepadAxis::RightTrigger);
+    /// ```
+    pub fn axis(&mut self, name: impl Into<String>, sources: impl Bindings<AxisBinding>) {
+        self.set(name, Action::axis(sources));
+    }
+    /// Binds a vector action. A source is `[left, right, up, down]` keys or
+    /// gamepad buttons, or a gamepad stick; several go in a tuple. For walking,
+    /// [`move2d`](Self::move2d) has them all.
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let mut map = ActionMap::default();
+    /// map.axis2("look", ([Key::J, Key::L, Key::I, Key::K], GamepadStick::Right));
+    /// ```
+    pub fn axis2(&mut self, name: impl Into<String>, sources: impl Bindings<Axis2Binding>) {
+        self.set(name, Action::axis2(sources));
+    }
+    /// Binds the vector action nearly every game walks with: WASD, the arrow
+    /// keys, the left stick and the d-pad of any controller. Read it with
+    /// [`Input::action_axis2`](crate::input::Input::action_axis2) (y is down).
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let mut map = ActionMap::default();
+    /// map.move2d("move");
+    /// ```
+    pub fn move2d(&mut self, name: impl Into<String>) {
+        self.set(name, Action::move2d());
+    }
     /// Add or replace an action. Installation on a context starts with no edges.
     /// ```
     /// # use ponko::prelude::*;
@@ -886,11 +1158,11 @@ impl ActionMap {
             .is_some_and(|i| self.states[i].button.edge(reader).released)
     }
     #[inline]
-    pub(crate) fn axis(&self, action: impl ActionRef) -> f32 {
+    pub(crate) fn axis_value(&self, action: impl ActionRef) -> f32 {
         action.slot(self).map_or(0.0, |i| self.states[i].axis)
     }
     #[inline]
-    pub(crate) fn axis2(&self, action: impl ActionRef) -> Vec2 {
+    pub(crate) fn axis2_value(&self, action: impl ActionRef) -> Vec2 {
         action.slot(self).map_or(Vec2::ZERO, |i| self.states[i].axis2)
     }
     /// Reads the devices. With `new_players`, a pad just changed hands: what
@@ -911,6 +1183,7 @@ impl ActionMap {
             let numbered = pads.iter().zip(0..);
             numbered.filter_map(move |(s, slot)| from.matches(Gamepad(slot), players).then_some(s))
         };
+        let pad_button = |from, b: GamepadButton| f32::from(pads(from).any(|s| s.buttons.down[b as usize]));
         let matching = |device: JoystickSelector| joysticks.connected().filter(move |(_, info)| device.matches(info));
         for (action, &slot) in self.bindings.values().zip(&self.order) {
             let s = &mut self.states[slot as usize];
@@ -940,6 +1213,11 @@ impl ActionMap {
                             AxisBinding::Gamepad { pad, axis, deadzone } => pads(pad)
                                 .map(|s| deadzone_value(s.axes[axis as usize], deadzone))
                                 .fold(0.0_f32, |best, v| if v.abs() > best.abs() { v } else { best }),
+                            AxisBinding::Buttons {
+                                pad,
+                                negative,
+                                positive,
+                            } => pad_button(pad, positive) - pad_button(pad, negative),
                             AxisBinding::Gesture { axis, scale } => finite(touch.axis(axis) * scale),
                             AxisBinding::Joystick {
                                 device,
@@ -998,6 +1276,17 @@ impl ActionMap {
                                 } else {
                                     Vec2::ZERO
                                 }
+                            }
+                            Axis2Binding::Buttons {
+                                pad,
+                                left,
+                                right,
+                                up,
+                                down,
+                            } => {
+                                let x = pad_button(pad, right) - pad_button(pad, left);
+                                let y = pad_button(pad, down) - pad_button(pad, up);
+                                Vec2::new(x, y).clamp_length_max(1.0)
                             }
                             Axis2Binding::Drag { scale } => {
                                 let v = touch.drag_delta() * scale;

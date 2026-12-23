@@ -8,7 +8,7 @@
 //! slot frees up. A voice that can't be heard (beyond its maximum
 //! distance, on a muted bus, at volume zero) is always virtual.
 
-use super::{Audio, PlaybackState, StartTime, Tween, wrap};
+use super::{Audio, PlaybackState, Tween, wrap};
 
 /// The default number of voices heard at once.
 pub(crate) const DEFAULT_VOICE_LIMIT: u32 = 64;
@@ -148,7 +148,7 @@ impl Audio {
         };
         let exempt = self.playing.get(&id).is_some_and(|v| v.exempt);
         if exempt || self.manager().is_none() {
-            self.realize(id, StartTime::Immediate, None);
+            self.realize(id);
             return;
         }
         if new.audibility <= SILENT && !new.paused {
@@ -178,13 +178,13 @@ impl Audio {
             .and_then(|s| s.voice_limit)
             .is_some_and(|l| on_bus >= l);
         if real < self.limits.voice_limit && !bus_full {
-            self.realize(id, StartTime::Immediate, None);
+            self.realize(id);
         } else if !bus_full
             && let Some(w) = weakest
             && outranks(&new, &w)
         {
             self.virtualize(w.id);
-            self.realize(id, StartTime::Immediate, None);
+            self.realize(id);
         }
     }
 
@@ -219,6 +219,7 @@ impl Audio {
             *left > 0.0
         });
         // Ended voices go; the others move along.
+        let clock = self.music_now();
         let mut ended = std::mem::take(&mut self.limits.ended);
         ended.clear();
         for (&id, v) in &mut self.playing {
@@ -226,7 +227,7 @@ impl Audio {
                 && real.handle.state() == PlaybackState::Stopped
             {
                 if let Some(error) = real.handle.take_error() {
-                    eprintln!("ponko: a streamed sound stopped: {error}");
+                    crate::audio::warn(&format!("a streamed sound stopped: {error}"));
                 }
                 ended.push(id);
                 continue;
@@ -235,10 +236,21 @@ impl Audio {
                 ended.push(id);
                 continue;
             }
+            let paused = self.buses.paused(v.bus);
+            // Music that waits for its beat stays where it is.
+            if v.start.is_some_and(|p| !p.begun(clock)) {
+                continue;
+            }
+            if !paused {
+                v.start.take_if(|p| p.advance(dt, clock));
+                v.end.take_if(|p| p.advance(dt, clock));
+                v.level.take_if(|(p, _)| p.advance(dt, clock));
+            }
             let moved = v.gain.advance(dt) | v.rate.advance(dt);
             let (volume, pan, speed) = v.heard();
             if moved && let Some(real) = &mut v.real {
                 real.handle.apply(volume, pan, speed);
+                v.send_level();
             }
             // A fade-out reached silence: stop it for good.
             if v.stopping
@@ -248,7 +260,7 @@ impl Audio {
             {
                 real.handle.stop(Tween::default());
             }
-            if self.buses.paused(v.bus) {
+            if paused {
                 continue;
             }
             let meta = self
@@ -299,7 +311,7 @@ impl Audio {
                 .collect();
             music.sort_unstable();
             for id in music {
-                self.realize(id, StartTime::Immediate, None);
+                self.realize(id);
             }
         }
         let mut counts = std::mem::take(&mut self.limits.counts);
@@ -316,7 +328,7 @@ impl Audio {
             self.virtualize(c.id);
         }
         for c in scratch.iter().filter(|c| !c.real && c.keep) {
-            self.realize(c.id, StartTime::Immediate, None);
+            self.realize(c.id);
         }
         self.limits.scratch = scratch;
     }

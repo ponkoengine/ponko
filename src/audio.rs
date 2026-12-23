@@ -238,6 +238,15 @@ mod unlock;
 #[cfg(all(feature = "audio", any(target_arch = "wasm32", test)))]
 mod web_output;
 
+/// Says what went wrong with a sound: on stderr, or in the browser's console.
+#[cfg(feature = "audio")]
+fn warn(message: &str) {
+    #[cfg(not(target_arch = "wasm32"))]
+    eprintln!("ponko: {message}");
+    #[cfg(target_arch = "wasm32")]
+    web_sys::console::warn_1(&wasm_bindgen::JsValue::from_str(&format!("ponko: {message}")));
+}
+
 /// Ends the sound of a web page whose game stopped (it quit or failed).
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn silence_page() {
@@ -268,6 +277,7 @@ mod backend {
         PlaybackState,
         static_sound::{StaticSoundData, StaticSoundHandle},
     };
+    use music_out::Planned;
     // Kira streams on a decoder thread, which the web doesn't have: there
     // a stream is decoded a packet at a time as it plays (`chunked`), as is
     // a video's soundtrack everywhere.
@@ -301,10 +311,51 @@ mod backend {
     /// What a sound is besides its samples: its length and loop points.
     #[derive(Clone, Copy, Default)]
     struct Meta {
+        /// 0 for a stream whose header doesn't say.
         seconds: f64,
+        /// Samples a second.
+        rate: f64,
         /// Where a looping playback goes back to, and where it turns
-        /// around (`None`: the end).
+        /// around (`None`: the end), as the game set them.
         loop_points: (f64, Option<f64>),
+    }
+    impl Meta {
+        /// The loop points to play with: the ones set, or the whole sound
+        /// if they make no loop (the end at or before the start, or the
+        /// start past the end of the sound). Kira must never get such a
+        /// pair: it would look for the turning point forever, on the
+        /// thread that mixes every sound. An end past the sound's is its end.
+        fn region(&self) -> (f64, Option<f64>) {
+            let (start, end) = self.loop_points;
+            let end = end.filter(|&end| self.seconds <= 0.0 || end < self.seconds);
+            let last = match end {
+                Some(end) => end,
+                None if self.seconds > 0.0 => self.seconds,
+                None => return (start, None),
+            };
+            // In whole samples, as Kira counts.
+            if (start * self.rate).round() < (last * self.rate).round() {
+                (start, end)
+            } else {
+                (0.0, None)
+            }
+        }
+        /// Says so if the loop points set make no loop.
+        fn check_loop(&self) {
+            let (start, end) = self.loop_points;
+            if start > 0.0 && self.region() == (0.0, None) || end.is_some_and(|end| end <= start) {
+                let end = end.map_or("the end".to_owned(), |end| format!("{end} s"));
+                let length = if self.seconds > 0.0 {
+                    format!(" of {:.3} s", self.seconds)
+                } else {
+                    String::new()
+                };
+                super::warn(&format!(
+                    "loop points from {start} s to {end} make no loop in a sound{length}: the whole sound loops \
+                     instead (`Audio::set_loop`)"
+                ));
+            }
+        }
     }
     enum Handle {
         Static(StaticSoundHandle),
@@ -342,6 +393,13 @@ mod backend {
         position: f64,
         /// Stopping with a fade: it ends when Kira's fade does.
         stopping: bool,
+        /// Music: what the mixer was asked to do on the beat or over a
+        /// time (come in, go out, move to its layer's new volume from the
+        /// one given), kept until done so that a voice whose bus is
+        /// rebuilt carries on with it.
+        start: Option<Planned>,
+        end: Option<Planned>,
+        level: Option<(Planned, f32)>,
     }
     impl Voice {
         fn new(sound: u32, params: SoundParams, bus: AudioBus, effects: AudioEffects) -> Self {
@@ -360,6 +418,30 @@ mod backend {
                 exempt: false,
                 position: 0.0,
                 stopping: false,
+                start: None,
+                end: None,
+                level: None,
+            }
+        }
+        /// Takes over the fades that were under way in a playback that is
+        /// gone: Kira can start a fade, but not in its middle.
+        fn take_over_fades(&mut self) {
+            if let Some(start) = self.start.take_if(|p| p.done > 0.0) {
+                self.gain.value *= start.fraction_db(0.0, 1.0);
+                self.gain.to(1.0, start.left());
+            }
+            if let Some(end) = self.end.take_if(|p| p.done > 0.0) {
+                self.gain.value *= end.fraction_db(1.0, 0.0);
+                self.gain.to(0.0, end.left());
+            }
+        }
+        /// Asks the mixer for the rest of a layer's volume change.
+        fn send_level(&mut self) {
+            if let Some((plan, _)) = &self.level
+                && let Some(real) = &mut self.real
+            {
+                real.handle
+                    .set_volume(self.params.volume * self.gain.value, plan.rest());
             }
         }
         /// The volume, pan and speed to play at now.
@@ -368,23 +450,26 @@ mod backend {
             if let Some([volume, pan, speed]) = self.spatial {
                 return (volume * self.gain.value, pan, speed * self.rate.value);
             }
+            let volume = match &self.level {
+                Some((plan, from)) => plan.fraction_db(*from, self.params.volume),
+                None => self.params.volume,
+            };
             (
-                self.params.volume * self.gain.value,
+                volume * self.gain.value,
                 0.0,
                 finite(self.params.speed, 1.0) * self.rate.value,
             )
         }
     }
     impl Handle {
-        /// Seconds into the sound; `None` for a sound decoded a packet at
-        /// a time (on the web, and a video's soundtrack), which can't tell.
-        fn position(&self) -> Option<f64> {
+        /// Seconds into the sound.
+        fn position(&self) -> f64 {
             match self {
-                Self::Static(h) => Some(h.position()),
+                Self::Static(h) => h.position(),
                 #[cfg(not(target_arch = "wasm32"))]
-                Self::Stream(h) => Some(h.position()),
+                Self::Stream(h) => h.position(),
                 #[cfg(any(target_arch = "wasm32", feature = "video"))]
-                Self::Chunked(_) => None,
+                Self::Chunked(h) => h.position(),
             }
         }
         fn state(&self) -> PlaybackState {
@@ -610,7 +695,7 @@ mod backend {
         }
         pub fn replace(&mut self, id: u32, bytes: Vec<u8>) -> Result<(), String> {
             let data = decode(bytes)?;
-            let seconds = data.duration().as_secs_f64();
+            let (seconds, rate) = (data.duration().as_secs_f64(), f64::from(data.sample_rate));
             let slot = self.ids.slot(id);
             if let Some(clip) = self.clip_mut(id)
                 && !matches!(clip, Clip::Freed)
@@ -618,6 +703,9 @@ mod backend {
                 *clip = Clip::Static(Box::new(data));
                 if let Some(meta) = slot.and_then(|s| self.meta.get_mut(s)) {
                     meta.seconds = seconds;
+                    meta.rate = rate;
+                    // A shorter file may end before the loop does.
+                    meta.check_loop();
                 }
             }
             Ok(())
@@ -649,20 +737,16 @@ mod backend {
                 return Ok((self.ids.id_in(index), seconds));
             }
             let from = StreamFrom::File(path);
-            let seconds = from.open()?.duration().as_secs_f32();
-            Ok((self.push(Clip::Stream(from), seconds), seconds))
+            let (seconds, rate) = stream_length(&from.open()?);
+            Ok((self.push(Clip::Stream(from), seconds, rate), seconds as f32))
         }
         /// A sound streamed from encoded `bytes` held in memory (an asset
         /// source's): only the header is decoded now, the samples as it plays.
         #[cfg(not(target_arch = "wasm32"))]
         pub fn stream_bytes(&mut self, bytes: Vec<u8>) -> Result<(u32, f32), String> {
             let from = StreamFrom::Memory(bytes.into());
-            let seconds = from
-                .open()
-                .map_err(|e| format!("could not decode the sound: {e}"))?
-                .duration()
-                .as_secs_f32();
-            Ok((self.push(Clip::Stream(from), seconds), seconds))
+            let (seconds, rate) = stream_length(&from.open().map_err(|e| format!("could not decode the sound: {e}"))?);
+            Ok((self.push(Clip::Stream(from), seconds, rate), seconds as f32))
         }
         /// The web has no files to stream from: stream the fetched copy.
         #[cfg(target_arch = "wasm32")]
@@ -674,10 +758,13 @@ mod backend {
         #[cfg(target_arch = "wasm32")]
         pub fn stream_bytes(&mut self, bytes: Vec<u8>) -> Result<(u32, f32), String> {
             let bytes: Arc<[u8]> = bytes.into();
-            let seconds = super::chunked::header(&bytes)
-                .map_err(|e| format!("could not decode the sound: {e}"))?
-                .seconds();
-            Ok((self.push(Clip::Stream(StreamFrom::Memory(bytes)), seconds), seconds))
+            let header = super::chunked::header(&bytes).map_err(|e| format!("could not decode the sound: {e}"))?;
+            let id = self.push(
+                Clip::Stream(StreamFrom::Memory(bytes)),
+                header.seconds(),
+                f64::from(header.sample_rate),
+            );
+            Ok((id, header.seconds() as f32))
         }
         pub fn create(&mut self, sample_rate: u32, samples: &[f32]) -> (u32, f32) {
             let frames: Arc<[Frame]> = samples.iter().map(|&s| Frame::from_mono(s)).collect();
@@ -689,19 +776,20 @@ mod backend {
             })
         }
         fn add(&mut self, data: StaticSoundData) -> (u32, f32) {
-            let seconds = data.duration().as_secs_f32();
-            (self.push(Clip::Static(Box::new(data)), seconds), seconds)
+            let (seconds, rate) = (data.duration().as_secs_f64(), f64::from(data.sample_rate));
+            (self.push(Clip::Static(Box::new(data)), seconds, rate), seconds as f32)
         }
         /// A sound [decoded](decode_detached) on another thread, added.
         pub fn load_decoded(&mut self, data: Decoded) -> (u32, f32) {
             self.add(*data)
         }
         /// Puts `clip` in a freed slot or a new one; returns its id.
-        fn push(&mut self, clip: Clip, seconds: f32) -> u32 {
+        fn push(&mut self, clip: Clip, seconds: f64, rate: f64) -> u32 {
             let id = self.ids.make(self.sounds.len(), "sound");
             let slot = (id & crate::handle::INDEX_MASK) as usize;
             let meta = Meta {
-                seconds: f64::from(seconds),
+                seconds,
+                rate,
                 loop_points: (0.0, None),
             };
             match self.sounds.get_mut(slot) {
@@ -739,6 +827,7 @@ mod backend {
         pub fn set_loop(&mut self, id: u32, start: f64, end: Option<f64>) {
             if let Some(meta) = self.ids.slot(id).and_then(|s| self.meta.get_mut(s)) {
                 meta.loop_points = (start, end);
+                meta.check_loop();
             }
         }
         fn prepare(&mut self, bus: AudioBus) -> Option<()> {
@@ -794,26 +883,30 @@ mod backend {
             }
             id
         }
-        /// Makes voice `id` heard now, from where it is, starting at
-        /// `when`. Whether it is real afterwards.
-        fn realize(&mut self, id: u64, when: StartTime, fade_in: Option<Tween>) -> bool {
-            let Some(v) = self.playing.get(&id) else {
+        /// Makes voice `id` heard from where it is, now or when its plan
+        /// says. Whether it is real afterwards.
+        fn realize(&mut self, id: u64) -> bool {
+            let Some(v) = self.playing.get_mut(&id) else {
                 return false;
             };
             if v.real.is_some() {
                 return true;
             }
-            let (sound, bus, effects, looping, exempt) = (v.sound, v.bus, v.effects, v.params.looping, v.exempt);
+            v.take_over_fades();
+            let when = v.start.map_or(StartTime::Immediate, |p| p.at);
+            let fade_in = v.start.filter(|p| p.seconds > 0.0).map(|p| p.rest());
+            let (sound, bus, effects, looping) = (v.sound, v.bus, v.effects, v.params.looping);
             let (volume, pan, speed) = v.heard();
+            let (position, ending) = (v.position, v.end.is_some());
             let meta = self.meta(sound);
-            let from = wrap(v.position, meta, looping);
+            let from = wrap(position, meta, looping);
             // Heard again from the middle of the sound (it was virtual, or
             // stole a voice, or an ambient loop came into earshot): a short
             // fade in, as going virtual fades out, so neither clicks. A
-            // sound from its start keeps its attack. Music schedules its
-            // own fades.
+            // sound from its start keeps its attack. A fade-out still to
+            // come replaces a fade in, and would start from its silence.
             let fade_in = match fade_in {
-                None if from > 0.0 && !exempt => Some(Tween {
+                None if from > 0.0 && !ending => Some(Tween {
                     duration: limits::VOICE_FADE,
                     ..Tween::default()
                 }),
@@ -834,7 +927,7 @@ mod backend {
             };
             let volume_db = volume_db(volume);
             let rate = f64::from(finite(speed, 1.0).max(0.01));
-            let (start, end) = meta.loop_points;
+            let (start, end) = meta.region();
             let Some(clip) = self.clip(sound) else {
                 return false;
             };
@@ -851,7 +944,8 @@ mod backend {
                     if from > 0.0 {
                         data = data.start_position(from);
                     }
-                    if looping {
+                    // Without a sample there is nothing to go round.
+                    if looping && !data.frames.is_empty() {
                         data = match end {
                             Some(end) => data.loop_region(start..end),
                             None => data.loop_region(start..),
@@ -873,7 +967,10 @@ mod backend {
                     if from > 0.0 {
                         data = data.start_position(from);
                     }
-                    if looping {
+                    if looping && data.num_frames() > 0 {
+                        // The file may have changed since it was first opened.
+                        let (seconds, rate) = stream_length(&data);
+                        let (start, end) = Meta { seconds, rate, ..meta }.region();
                         data = match end {
                             Some(end) => data.loop_region(start..end),
                             None => data.loop_region(start..),
@@ -915,7 +1012,11 @@ mod backend {
             };
             v.send_gain = gain;
             v.position = from;
+            if let Some(end) = &v.end {
+                handle.stop(end.rest());
+            }
             v.real = Some(Real { handle, track, filter });
+            v.send_level();
             true
         }
         /// Stops voice `id` being heard and keeps its place: it goes on
@@ -924,9 +1025,7 @@ mod backend {
             if let Some(v) = self.playing.get_mut(&id)
                 && let Some(real) = v.real.take()
             {
-                if let Some(at) = real.handle.position() {
-                    v.position = at;
-                }
+                v.position = real.handle.position();
                 self.retire(real, limits::VOICE_FADE);
             }
         }
@@ -963,7 +1062,7 @@ mod backend {
                         continue;
                     }
                     self.virtualize(id);
-                    self.realize(id, StartTime::Immediate, None);
+                    self.realize(id);
                 }
             }
             self.tracks.push(&self.buses);
@@ -985,7 +1084,7 @@ mod backend {
         #[cfg(test)]
         pub(crate) fn voice_position(&self, id: u64) -> Option<f64> {
             let v = self.playing.get(&id)?;
-            Some(v.real.as_ref().and_then(|r| r.handle.position()).unwrap_or(v.position))
+            Some(v.real.as_ref().map_or(v.position, |r| r.handle.position()))
         }
         pub fn effects(&mut self, id: u64, effects: AudioEffects) {
             if self.gate.set_effects(id, effects) {
@@ -1030,6 +1129,13 @@ mod backend {
             }
         }
     }
+    /// A stream's length in seconds and its samples a second.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn stream_length(data: &StreamingSoundData<String>) -> (f64, f64) {
+        let seconds = data.duration().as_secs_f64();
+        let frames = data.num_frames() as f64;
+        (seconds, if seconds > 0.0 { frames / seconds } else { 0.0 })
+    }
     /// `position` brought inside the sound: a looping one back into its
     /// loop, a finished one-shot to its end.
     fn wrap(position: f64, meta: Meta, looping: bool) -> f64 {
@@ -1040,7 +1146,7 @@ mod backend {
         if !looping {
             return position.min(meta.seconds);
         }
-        let (start, end) = meta.loop_points;
+        let (start, end) = meta.region();
         let end = end.unwrap_or(meta.seconds).min(meta.seconds);
         let start = start.clamp(0.0, end);
         if position < end || end - start <= 1e-9 {
@@ -1107,8 +1213,8 @@ mod backend {
             let (mut audio, out) = Audio::with_buffer_output(8000);
             let tone: Vec<i16> = (0..8000).map(|i| if i % 20 < 10 { 8000 } else { -8000 }).collect();
             let bytes = wav(8000, &tone);
-            let crashing = audio.push(Clip::Stream(StreamFrom::Crashing(bytes.clone())), 1.0);
-            let fine = audio.push(Clip::Stream(StreamFrom::Memory(bytes)), 1.0);
+            let crashing = audio.push(Clip::Stream(StreamFrom::Crashing(bytes.clone())), 1.0, 8000.0);
+            let fine = audio.push(Clip::Stream(StreamFrom::Memory(bytes)), 1.0, 8000.0);
             let looping = SoundParams::default().with_looping(true);
             let crashed = audio.play(crashing, looping);
             let playing = audio.play(fine, looping);

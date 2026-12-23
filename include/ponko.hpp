@@ -6142,6 +6142,19 @@ public:
 /// One physical source for a named action. Configure once or when rebinding.
 struct action_binding {
     PonkoActionBinding raw{};
+    /// Unbound: set `raw` yourself.
+    action_binding() = default;
+    /// The C description.
+    action_binding(PonkoActionBinding r) : raw(r) {}
+    /// The key, the mouse button, or the button, axis or stick of any gamepad (default deadzone), so an
+    /// action_map binds with `map.button("jump", {PONKO_KEY_SPACE, PONKO_GAMEPAD_SOUTH})`.
+    ///@{
+    action_binding(ponko::key k) : action_binding(key(k)) {}
+    action_binding(ponko::mouse b) : action_binding(mouse(b)) {}
+    action_binding(gamepad_button b) : action_binding(button(any_gamepad, b)) {}
+    action_binding(gamepad_axis a) : action_binding(axis(any_gamepad, a)) {}
+    action_binding(ponko::stick s) : action_binding(stick(any_gamepad, s)) {}
+    ///@}
     /// Key `k` (a button, or 1 for an axis).
     static action_binding key(ponko::key k) { return {{PONKO_ACTION_KEY, 0, static_cast<std::uint32_t>(k), 0, 0, 0, 0}}; }
     /// Mouse button `b`.
@@ -6156,6 +6169,10 @@ struct action_binding {
     static action_binding keys2(ponko::key left, ponko::key right, ponko::key up, ponko::key down) { return {{PONKO_ACTION_KEYS2, 0, static_cast<std::uint32_t>(left), static_cast<std::uint32_t>(right), static_cast<std::uint32_t>(up), static_cast<std::uint32_t>(down), 0}}; }
     /// Stick `s` of gamepad `p` as a vector axis, with a radial `deadzone`.
     static action_binding stick(gamepad p, ponko::stick s, float deadzone = 0.15f) { return {{PONKO_ACTION_GAMEPAD_STICK, p.slot, s == ponko::stick::left ? 0u : 1u, 0, 0, 0, deadzone}}; }
+    /// Two buttons of gamepad `p` as an axis: `negative` -1, `positive` +1, both 0.
+    static action_binding buttons(gamepad p, gamepad_button negative, gamepad_button positive) { return {{PONKO_ACTION_GAMEPAD_BUTTONS, p.slot, static_cast<std::uint32_t>(negative), static_cast<std::uint32_t>(positive), 0, 0, 0}}; }
+    /// The d-pad of gamepad `p` as a vector axis.
+    static action_binding dpad(gamepad p) { return {{PONKO_ACTION_GAMEPAD_BUTTONS2, p.slot, PONKO_GAMEPAD_DPAD_LEFT, PONKO_GAMEPAD_DPAD_RIGHT, PONKO_GAMEPAD_DPAD_UP, PONKO_GAMEPAD_DPAD_DOWN, 0}}; }
     /// Touch gesture `g` as a button: a tap or a swipe for one frame, a long press, drag, pinch or
     /// rotation while it lasts.
     static action_binding gesture(ponko::gesture g) { return {{PONKO_ACTION_GESTURE, 0, static_cast<std::uint32_t>(g), 0, 0, 0, 0}}; }
@@ -6175,12 +6192,20 @@ struct action {
     static action axis(std::initializer_list<action_binding> sources) { return make(1, sources); }
     /// A vector axis action (each component -1 to 1, length at most 1).
     static action axis2(std::initializer_list<action_binding> sources) { return make(2, sources); }
+    /// What nearly every game walks with: WASD, the arrow keys, the left stick and the d-pad of any gamepad (Rust
+    /// `Action::move2d`).
+    static action move2d() {
+        return axis2({action_binding::keys2(PONKO_KEY_A, PONKO_KEY_D, PONKO_KEY_W, PONKO_KEY_S),
+                      action_binding::keys2(PONKO_KEY_LEFT, PONKO_KEY_RIGHT, PONKO_KEY_UP, PONKO_KEY_DOWN),
+                      ponko::stick::left, action_binding::dpad(any_gamepad)});
+    }
     /// The same action with every gamepad source reading `p`: a slot, any_gamepad or player_gamepad(n) (Rust
     /// `Action::for_pad`). Write the bindings once, then install a copy per player.
     action for_pad(gamepad p) const {
         action a = *this;
         for (auto& b : a.bindings)
-            if (b.kind == PONKO_ACTION_GAMEPAD_BUTTON || b.kind == PONKO_ACTION_GAMEPAD_AXIS || b.kind == PONKO_ACTION_GAMEPAD_STICK) b.pad = p.slot;
+            if (b.kind == PONKO_ACTION_GAMEPAD_BUTTON || b.kind == PONKO_ACTION_GAMEPAD_AXIS || b.kind == PONKO_ACTION_GAMEPAD_STICK
+                || b.kind == PONKO_ACTION_GAMEPAD_BUTTONS || b.kind == PONKO_ACTION_GAMEPAD_BUTTONS2) b.pad = p.slot;
         return a;
     }
 private:
@@ -6211,6 +6236,14 @@ public:
     /// Binds action `name` (replacing an action of that name). Throws ponko::error for an empty name or an
     /// invalid binding.
     void set(const char* name, const action& a) { detail::check(ponko_action_map_set(raw_, name, a.kind, a.bindings.data(), a.bindings.size())); }
+    /// Binds a button action: down while any of `sources` is, such as `{PONKO_KEY_SPACE, PONKO_GAMEPAD_SOUTH}`.
+    void button(const char* name, std::initializer_list<action_binding> sources) { set(name, action::button(sources)); }
+    /// Binds a scalar action, such as `{action_binding::keys(PONKO_KEY_A, PONKO_KEY_D), PONKO_GAMEPAD_LEFT_X}`.
+    void axis(const char* name, std::initializer_list<action_binding> sources) { set(name, action::axis(sources)); }
+    /// Binds a vector action, such as `{ponko::stick::right}`.
+    void axis2(const char* name, std::initializer_list<action_binding> sources) { set(name, action::axis2(sources)); }
+    /// Binds the vector action nearly every game walks with: see action::move2d.
+    void move2d(const char* name) { set(name, action::move2d()); }
     /// Adds an indexed joystick source, creating a matching action if needed. Start from
     /// ponko::joystick_binding, which sets the versioned header and the defaults.
     void add_joystick_binding(const char* name, const PonkoJoystickBinding& binding) {

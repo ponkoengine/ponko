@@ -302,43 +302,21 @@ pub fn key_name(key: Key) -> String {
 /// The input bindings for `controls`: the chosen keys and buttons, the fixed
 /// alternates, and the left stick.
 pub fn bindings_for(controls: &Controls) -> ActionMap {
-    let pad = GamepadSelector::Any; // whichever controller the player uses
     let key = |c| controls.key(c);
     let mut map = ActionMap::default();
-    map.set(
+    map.axis2(
         "move",
-        Action::Axis2(vec![
-            Axis2Binding::Keys {
-                left: key(Control::MoveLeft),
-                right: key(Control::MoveRight),
-                up: key(Control::MoveUp),
-                down: key(Control::MoveDown),
-            },
-            Axis2Binding::Keys {
-                left: Key::Left,
-                right: Key::Right,
-                up: Key::Up,
-                down: Key::Down,
-            },
-            Axis2Binding::Gamepad {
-                pad,
-                stick: GamepadStick::Left,
-                deadzone: 0.2,
-            },
-        ]),
+        (
+            [
+                key(Control::MoveLeft),
+                key(Control::MoveRight),
+                key(Control::MoveUp),
+                key(Control::MoveDown),
+            ],
+            [Key::Left, Key::Right, Key::Up, Key::Down],
+            GamepadStick::Left,
+        ),
     );
-    let button = |control: Control, extra: Option<Key>| {
-        let mut list = vec![ButtonBinding::Key(key(control))];
-        if let Some(button) = controls.pad(control) {
-            list.push(ButtonBinding::Gamepad { pad, button });
-        }
-        list.extend(extra.map(ButtonBinding::Key));
-        // On a touch screen a tap anywhere starts, resumes, plays again.
-        if control == Control::Confirm {
-            list.push(ButtonBinding::Gesture(Gesture::Tap));
-        }
-        Action::Button(list)
-    };
     let fixed = |control| match control {
         Control::Confirm => Some(Key::Space),
         Control::Pause => Some(Key::P),
@@ -346,7 +324,9 @@ pub fn bindings_for(controls: &Controls) -> ActionMap {
     };
     for control in Control::ALL {
         if let Some(name) = control.action() {
-            map.set(name, button(control, fixed(control)));
+            // On a touch screen a tap anywhere starts, resumes, plays again.
+            let tap = (control == Control::Confirm).then_some(Gesture::Tap);
+            map.button(name, (key(control), controls.pad(control), fixed(control), tap));
         }
     }
     map

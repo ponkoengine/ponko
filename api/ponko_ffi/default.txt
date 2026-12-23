@@ -3,6 +3,8 @@ pub mod ponko_ffi
 pub ponko_ffi::PonkoActionSource::PONKO_ACTION_DRAG = 9
 pub ponko_ffi::PonkoActionSource::PONKO_ACTION_GAMEPAD_AXIS = 4
 pub ponko_ffi::PonkoActionSource::PONKO_ACTION_GAMEPAD_BUTTON = 2
+pub ponko_ffi::PonkoActionSource::PONKO_ACTION_GAMEPAD_BUTTONS = 10
+pub ponko_ffi::PonkoActionSource::PONKO_ACTION_GAMEPAD_BUTTONS2 = 11
 pub ponko_ffi::PonkoActionSource::PONKO_ACTION_GAMEPAD_STICK = 6
 pub ponko_ffi::PonkoActionSource::PONKO_ACTION_GESTURE = 7
 pub ponko_ffi::PonkoActionSource::PONKO_ACTION_GESTURE_AXIS = 8
@@ -1095,11 +1097,11 @@ pub fn ponko_ffi::PonkoMouseButton::fmt(&self, &mut core::fmt::Formatter<'_>) ->
 impl core::marker::Copy for ponko_ffi::PonkoMouseButton
 impl core::marker::StructuralPartialEq for ponko_ffi::PonkoMouseButton
 #[repr(C)] pub enum ponko_ffi::PonkoNavAgentStatus
-pub ponko_ffi::PonkoNavAgentStatus::PONKO_NAV_AGENT_ARRIVED
-pub ponko_ffi::PonkoNavAgentStatus::PONKO_NAV_AGENT_IDLE
-pub ponko_ffi::PonkoNavAgentStatus::PONKO_NAV_AGENT_INVALID_SETTINGS
-pub ponko_ffi::PonkoNavAgentStatus::PONKO_NAV_AGENT_MOVING
-pub ponko_ffi::PonkoNavAgentStatus::PONKO_NAV_AGENT_NO_ROUTE
+pub ponko_ffi::PonkoNavAgentStatus::PONKO_NAV_AGENT_ARRIVED = 2
+pub ponko_ffi::PonkoNavAgentStatus::PONKO_NAV_AGENT_IDLE = 0
+pub ponko_ffi::PonkoNavAgentStatus::PONKO_NAV_AGENT_INVALID_SETTINGS = 4
+pub ponko_ffi::PonkoNavAgentStatus::PONKO_NAV_AGENT_MOVING = 1
+pub ponko_ffi::PonkoNavAgentStatus::PONKO_NAV_AGENT_NO_ROUTE = 3
 impl core::clone::Clone for ponko_ffi::PonkoNavAgentStatus
 pub fn ponko_ffi::PonkoNavAgentStatus::clone(&self) -> Self
 impl core::cmp::Eq for ponko_ffi::PonkoNavAgentStatus
@@ -1110,9 +1112,9 @@ pub fn ponko_ffi::PonkoNavAgentStatus::fmt(&self, &mut core::fmt::Formatter<'_>)
 impl core::marker::Copy for ponko_ffi::PonkoNavAgentStatus
 impl core::marker::StructuralPartialEq for ponko_ffi::PonkoNavAgentStatus
 #[repr(C)] pub enum ponko_ffi::PonkoNavPathResult
-pub ponko_ffi::PonkoNavPathResult::PONKO_NAV_PATH_FOUND
-pub ponko_ffi::PonkoNavPathResult::PONKO_NAV_PATH_NO_ROUTE
-pub ponko_ffi::PonkoNavPathResult::PONKO_NAV_PATH_SEARCH_LIMIT
+pub ponko_ffi::PonkoNavPathResult::PONKO_NAV_PATH_FOUND = 0
+pub ponko_ffi::PonkoNavPathResult::PONKO_NAV_PATH_NO_ROUTE = 1
+pub ponko_ffi::PonkoNavPathResult::PONKO_NAV_PATH_SEARCH_LIMIT = 2
 impl core::clone::Clone for ponko_ffi::PonkoNavPathResult
 pub fn ponko_ffi::PonkoNavPathResult::clone(&self) -> Self
 impl core::cmp::Eq for ponko_ffi::PonkoNavPathResult

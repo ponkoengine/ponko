@@ -128,8 +128,10 @@ components differ**, so you know where to look:
 ponko lockstep: desync with player 1 at tick 119: Unit differ
 ```
 
-Only reflected components are compared, so reflect the ones your
-simulation changes.
+Only reflected components are compared: in Rust, those that derive serde's
+traits. So derive them for every component your simulation changes, and mark
+one that differs between peers (a camera's, an effect's)
+`#[component(no_reflect)]`.
 
 #### The game's own state, reports and resyncs
 

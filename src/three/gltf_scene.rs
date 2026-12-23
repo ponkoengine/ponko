@@ -82,6 +82,7 @@ struct SpawnedNode {
 /// # let _ = door; Ok(()) }
 /// ```
 #[derive(Debug, Clone, Component)]
+#[component(no_reflect)]
 pub struct GltfRoot {
     /// The file, as it was spawned.
     pub path: String,
@@ -142,6 +143,7 @@ impl GltfRoot {
 /// }
 /// ```
 #[derive(Debug, Clone, PartialEq, Component)]
+#[component(no_reflect)]
 pub struct GltfNode {
     /// The node's name (empty if it has none).
     pub name: String,

@@ -43,7 +43,6 @@ impl Ctx {
     /// # use ponko::prelude::*;
     /// Game::new("Crabs", 800, 600)
     ///     .setup(|ctx| {
-    ///         ctx.world.reflect::<ponko::d2::Transform>();
     ///         ctx.load_scene("levels/beach.json").expect("level");
     ///     })
     ///     .run();
@@ -864,6 +863,7 @@ pub(crate) fn relative_to(world: &ponko_ecs::World, part: Entity, root: Entity, 
 }
 
 /// The components that hang an entity off another one.
+#[cfg_attr(not(feature = "editor"), allow(dead_code))]
 pub(crate) const PARENT_LINKS: [&str; 4] = ["Attached", "Attached3D", "AttachToJoint", "SkinOf"];
 
 /// The entity that component `name` of `e` hangs it off, if it's one of
@@ -987,7 +987,6 @@ impl crate::assets::Assets {
     /// #     .write_to(&mut std::io::Cursor::new(&mut red), image::ImageFormat::Png)
     /// #     .unwrap();
     /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-    ///     ctx.world.reflect::<ShopItem>();
     ///     ctx.assets.scene_asset_field::<ShopItem>("icon", |ctx, name| ctx.gfx.try_load_texture(name).map(|_| ()));
     ///     // A scene with one shop item, kept in memory with its icon.
     ///     ctx.world.spawn((ShopItem { icon: "icons/apple.png".into() },));
@@ -1000,12 +999,12 @@ impl crate::assets::Assets {
     ///     assert_eq!(icon.width(), 1);
     /// });
     /// ```
-    pub fn scene_asset_field<T: 'static>(
+    pub fn scene_asset_field<T: Component>(
         &mut self,
         field: &str,
         load: impl Fn(&mut Ctx, &str) -> Result<(), crate::error::Error> + 'static,
     ) {
-        let component = crate::reflect::short_name(std::any::type_name::<T>());
+        let component = crate::reflect::default_name::<T>();
         let entry = SceneAssetField {
             component,
             field: field.to_string(),

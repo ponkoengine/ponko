@@ -97,7 +97,6 @@ fn controls(ctx: &mut Ctx) {
 }
 
 pub fn spawn_boids(ctx: &mut Ctx, n: usize, bounds: Vec2) {
-    ctx.world.reflect::<Vel>();
     let tex = ctx.gfx.load_texture("crab.png");
     let mut s = 0x9E37_79B9_7F4A_7C15u64;
     let mut rand = move || {
