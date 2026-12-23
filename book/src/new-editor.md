@@ -1,8 +1,13 @@
 # The new editor
 
-> **Maturity: experimental.** A program of its own that is still being built:
-> it opens, edits and plays 2D and 3D levels. What it can't do yet, the
-> [editor before it](editor.md) can, with `ponko editor --old`.
+> **Maturity: [experimental](maturity.md).** Game: none. Tests: the unit tests
+> of `crates/ponko_editor`, without a window. Platforms: no
+> recorded run. Graphics: no recorded run. Missing: a game built with it, and
+> recorded runs on Linux, macOS and Windows.
+
+The new editor is a program of its own that is still being built: it opens,
+edits and plays 2D and 3D levels. What it can't do yet, the
+[editor before it](editor.md) can, with `ponko editor --old`.
 
 ```sh
 ponko editor                 # the start page: new projects and recent ones

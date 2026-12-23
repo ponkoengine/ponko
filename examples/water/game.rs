@@ -70,7 +70,7 @@ fn block(ctx: &mut Ctx, model: Model, lo: Vec3, hi: Vec3, tilt: f32) {
         },
         model,
         RigidBody::fixed(),
-        Collider::cuboid(size),
+        Collider::cuboid(Vec3::ONE), // as large as the transform's scale
     ));
 }
 

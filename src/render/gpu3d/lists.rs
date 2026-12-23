@@ -14,7 +14,7 @@
 
 use super::{Renderer3D, Run};
 use crate::three::shadow_atlas::Tile;
-use crate::three::{FADED, Instance3D, MAX_SHADOW_VIEWS, MaterialOverride};
+use crate::three::{Instance3D, MAX_SHADOW_VIEWS, MaterialOverride, RUN_FLAGS};
 
 /// This frame's draw lists, written by `prepare` and read by `draw`.
 pub(super) struct FrameLists {
@@ -136,7 +136,7 @@ impl Renderer3D {
     /// The mesh a run's mesh id draws: itself, or for a skinned model (ids
     /// past the meshes), the skinned mesh.
     pub(super) fn base(&self, mesh: u32) -> u32 {
-        let mesh = mesh & !FADED;
+        let mesh = mesh & !RUN_FLAGS;
         if let Some(o) = self.material_override(mesh) {
             return o.mesh;
         }
@@ -149,14 +149,14 @@ impl Renderer3D {
     /// The mesh and materials a run's mesh id stands for, if it's a
     /// material override (see `Frame3D::material_overrides`).
     pub(super) fn material_override(&self, mesh: u32) -> Option<&MaterialOverride> {
-        let k = (mesh & !FADED).checked_sub(self.lists.override_base)?;
+        let k = (mesh & !RUN_FLAGS).checked_sub(self.lists.override_base)?;
         self.lists.material_overrides.get(k as usize)
     }
 
     /// The materials a run draws with instead of its mesh's: a material
     /// override's, or a skinned model's own.
     pub(super) fn run_override(&self, run_mesh: u32) -> Option<&MaterialOverride> {
-        let mesh = run_mesh & !FADED;
+        let mesh = run_mesh & !RUN_FLAGS;
         match mesh.checked_sub(self.lists.override_base) {
             Some(k) => self.lists.material_overrides.get(k as usize),
             None => {

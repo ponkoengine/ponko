@@ -408,12 +408,14 @@ looks at each of its values once to fit its range and its pixel columns.
 
 ## Themes
 
-`UiTheme::dark()` and `UiTheme::light()` are the two built-in themes.
-Besides colors, a theme has three tokens the widgets read: `spacing` (the
+`UiTheme::dark()`, which is the default, and `UiTheme::light()` are the two
+built-in themes.
+Besides colors, a theme has four tokens the widgets read: `spacing` (the
 room inside pop-ups, rows and tabs; a control's text stays three quarters of it in
 from the control's sides), `radius` (corner rounding, 0 for
-square corners) and `tooltip_delay` (seconds of hovering before a tooltip
-shows). Both built-in themes give text in every control at least 4.5:1
+square corners), `control_height` (the least height of a control whose layout
+sets none: 32, and 44 where the player has a touch screen) and `tooltip_delay`
+(seconds of hovering before a tooltip shows). Both built-in themes give text in every control at least 4.5:1
 contrast against the control's fill in each state (idle, hovered, focused,
 pressed, disabled), the WCAG minimum for body text; a test checks this.
 To make a custom theme, start from either one:

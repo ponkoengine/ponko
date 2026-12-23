@@ -3,6 +3,10 @@
 //! shows wherever it likes. What a level editor's viewport or a preview
 //! pane in a tool is made of (feature `embed`).
 //!
+//! **Maturity: experimental**, no guide chapter. Game: none. Tests: `tests/embed.rs`. Platforms:
+//! only where that test runs. Graphics: whatever device the host opens. Missing: a program that
+//! embeds a game and is packaged.
+//!
 //! 1. Open the host's device with [`device_descriptor`], so it has the
 //!    features and limits the engine draws with, and wrap it in a [`Gpu`].
 //! 2. Turn a [`Game`](crate::Game) into an [`Embedded`] one with

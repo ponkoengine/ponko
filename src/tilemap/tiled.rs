@@ -111,6 +111,9 @@ fn tileset_json(el: &Element) -> Value {
         t.insert("imagewidth".into(), img.attr("width").unwrap_or("0").into());
         t.insert("imageheight".into(), img.attr("height").unwrap_or("0").into());
     }
+    if let Some(offset) = el.child("tileoffset") {
+        t.insert("tileoffset".into(), Value::Object(attrs(offset)));
+    }
     let tiles: Vec<Value> = el
         .all("tile")
         .map(|tile| {
@@ -367,6 +370,11 @@ fn read_tileset(t: &Value, base: &str, reader: &mut Reader) -> Result<Tileset, E
         count,
         margin,
         spacing,
+        offset: t.get("tileoffset").map_or(Vec2::ZERO, |o| {
+            Vec2::new(num_or(o, "x", 0.0) as f32, num_or(o, "y", 0.0) as f32)
+        }),
+        fits_cell: text(t, "tilerendersize") == "grid",
+        keeps_aspect: text(t, "fillmode") == "preserve-aspect-fit",
         tiles,
     })
 }
@@ -571,6 +579,7 @@ impl MapReader<'_, '_> {
             return Ok((
                 TileLayer {
                     cell_size: self.tile,
+                    tile_pivot: Vec2::Y,
                     ..TileLayer::default()
                 },
                 Vec2::ZERO,
@@ -597,6 +606,7 @@ impl MapReader<'_, '_> {
             TileLayer {
                 size,
                 cell_size: self.tile,
+                tile_pivot: Vec2::Y,
                 tiles,
                 ..TileLayer::default()
             },

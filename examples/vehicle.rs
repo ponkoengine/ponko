@@ -18,6 +18,8 @@ use ponko::terrain::{TerrainMaterialDesc, TextureKind};
 
 const N: usize = 129;
 const SIZE: f32 = 512.0;
+/// The car's body: width, height and length.
+const CAR: Vec3 = vec3(1.8, 0.6, 4.2);
 
 fn height(x: f32, z: f32) -> f32 {
     (x * 0.03).sin() * 3.0 + (z * 0.025).cos() * 4.0 + (x * 0.011 + z * 0.007).sin() * 6.0
@@ -52,7 +54,7 @@ fn spawn_car(ctx: &mut Ctx, at: Vec3) -> Entity {
     ctx.world.spawn((
         Transform::at(at),
         RigidBody::dynamic().mass(1200.0).center_of_mass(vec3(0.0, -0.35, 0.0)),
-        Collider::cuboid(vec3(1.8, 0.6, 4.2)),
+        Collider::cuboid(CAR),
         Velocity::default(),
         car,
     ))
@@ -189,10 +191,12 @@ fn build_world(ctx: &mut Ctx, draw: bool) {
     let tile = ctx.gfx.create_terrain_tile(&heights, SIZE, look);
     ctx.world.insert(terrain, tile);
     let paint = ctx.gfx.create_material(MaterialDesc::color(Color::hex(0xC8402E)));
-    let body = ctx.gfx.create_mesh(&MeshData::cube(1.0), paint);
-    if let Some(t) = ctx.world.get_mut::<Transform>(car) {
-        t.scale = vec3(1.8, 0.6, 4.2);
+    // As large as its collider. A scale would make that larger as well.
+    let mut body = MeshData::cube(1.0);
+    for p in &mut body.positions {
+        *p *= CAR;
     }
+    let body = ctx.gfx.create_mesh(&body, paint);
     ctx.world.insert(car, Model::new(body));
     let rubber = ctx.gfx.create_material(MaterialDesc::color(Color::hex(0x202020)));
     let tyre = ctx.gfx.create_mesh(&MeshData::cube(1.0), rubber);

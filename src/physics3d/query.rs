@@ -6,7 +6,7 @@
 use rapier3d::prelude as rp;
 
 use super::{Physics3D, Shape3D, from_rp, groups_to_rp, pose_to_rp, to_rp};
-use crate::collision::SeenLayers;
+use crate::collision::{SeenLayers, capsule_half_line};
 use glam::{Quat, Vec3};
 use ponko_ecs::Entity;
 
@@ -134,7 +134,7 @@ fn cuboid(size: Vec3) -> rp::Cuboid {
     rp::Cuboid::new(to_rp(h))
 }
 fn capsule(height: f32, radius: f32) -> rp::Capsule {
-    rp::Capsule::new_y((height * 0.5).max(0.0), radius.max(f32::EPSILON))
+    rp::Capsule::new_y(capsule_half_line(height, radius), radius.max(f32::EPSILON))
 }
 
 impl Physics3D {
@@ -337,8 +337,8 @@ impl Physics3D {
         )
     }
 
-    /// Sweeps an upright capsule centered on `origin` (`height` between the
-    /// centers of its round ends, as [`Collider3D::capsule`](super::Collider3D::capsule))
+    /// Sweeps an upright capsule centered on `origin`, `height` tall from end
+    /// to end as [`Collider3D::capsule`](super::Collider3D::capsule),
     /// and returns the first collider it touches within `max_distance`.
     ///
     /// ```
@@ -403,7 +403,9 @@ impl Physics3D {
     }
 
     /// Every entity whose collider overlaps the upright capsule centered on
-    /// `center`, into `out` (cleared first). Can a character stand up here?
+    /// `center`, `height` tall from end to end, into `out` (cleared first).
+    /// "Can a character stand up here?" is
+    /// [`Character3D::fits`](super::Character3D::fits).
     ///
     /// ```
     /// use ponko::prelude::*;

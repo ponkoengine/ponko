@@ -155,9 +155,9 @@ impl Renderer3D {
         }
         let mut ranked = false;
         for &run in self.view_model_runs() {
-            let mesh = &self.resources.meshes[self.base(run.0 & !FADED) as usize];
+            let mesh = &self.resources.meshes[self.base(run.0 & !RUN_FLAGS) as usize];
             for (part, &(_, own)) in mesh.parts.iter().enumerate() {
-                ranked |= self.stencil.has(self.part_material(run.0 & !FADED, part, own));
+                ranked |= self.stencil.has(self.part_material(run.0 & !RUN_FLAGS, part, own));
                 parts.push((run, part));
             }
         }
@@ -167,7 +167,7 @@ impl Renderer3D {
         }
         // Stable: the rest keep their order.
         parts.sort_by_key(|&(run, part)| {
-            let mesh = run.0 & !FADED;
+            let mesh = run.0 & !RUN_FLAGS;
             let own = self.resources.meshes[self.base(mesh) as usize].parts[part].1;
             self.stencil.rank(self.part_material(mesh, part, own))
         });
@@ -179,7 +179,7 @@ impl Renderer3D {
             return false;
         }
         self.view_model_runs().iter().any(|&(mesh, _, _)| {
-            let mesh = mesh & !FADED;
+            let mesh = mesh & !RUN_FLAGS;
             self.resources.meshes[self.base(mesh) as usize]
                 .parts
                 .iter()

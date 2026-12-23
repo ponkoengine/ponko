@@ -481,8 +481,8 @@ pub unsafe extern "C" fn ponko_ctx_cast_box2d_ex(
     }
 }
 
-/// Sweeps an upright capsule centered on `origin` (`height` between the centers
-/// of its ends; Rust `d2::Physics::cast_capsule`). Outputs as
+/// Sweeps an upright capsule centered on `origin`, `height` tall from end to
+/// end (Rust `d2::Physics::cast_capsule`). Outputs as
 /// `ponko_ctx_cast_ray2d_ex`.
 /// `filter` says which colliders it sees (null: the defaults, as
 /// `ponko_query_filter_ex_defaults`).
@@ -605,8 +605,8 @@ pub unsafe extern "C" fn ponko_ctx_overlap_box2d_ex(
     unsafe { overlap_box2d(ctx, center, size, rotation, f, g, out_entities, capacity, out_count) }
 }
 
-/// Entities whose collider overlaps the upright capsule centered on `center`
-/// (Rust `d2::Physics::overlap_capsule`). Outputs as
+/// Entities whose collider overlaps the upright capsule centered on `center`,
+/// `height` tall from end to end (Rust `d2::Physics::overlap_capsule`). Outputs as
 /// `ponko_ctx_overlap_point2d_ex`.
 /// `filter` says which colliders it sees (null: the defaults, as
 /// `ponko_query_filter_ex_defaults`).
@@ -791,8 +791,7 @@ pub unsafe extern "C" fn ponko_ctx_cast_sphere3d_ex(
     unsafe { cast_sphere3d(ctx, origin, radius, direction, max_distance, f, out_found, out_hit) }
 }
 
-/// Sweeps an upright capsule centered on `origin` (`height` between the centers
-/// of its ends). Outputs as `ponko_ctx_cast_ray3d_ex`.
+/// Sweeps an upright capsule centered on `origin`, `height` tall from end to end. Outputs as `ponko_ctx_cast_ray3d_ex`.
 /// `filter` says which colliders it sees (null: the defaults, as
 /// `ponko_query_filter_ex_defaults`).
 /// # Safety
@@ -955,7 +954,8 @@ pub unsafe extern "C" fn ponko_ctx_overlap_box3d_ex(
     unsafe { overlap_box3d(ctx, center, size, rotation, f, out_entities, capacity, out_count) }
 }
 
-/// Like `ponko_ctx_overlap_sphere3d_ex`, for an upright capsule.
+/// Like `ponko_ctx_overlap_sphere3d_ex`, for an upright capsule, `height` tall
+/// from end to end.
 /// `filter` says which colliders it sees (null: the defaults, as
 /// `ponko_query_filter_ex_defaults`).
 /// # Safety

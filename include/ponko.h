@@ -310,7 +310,7 @@
 
 #define PONKO_UI_EVENT_EX_VERSION 1
 
-#define PONKO_UI_THEME_EX_VERSION 2
+#define PONKO_UI_THEME_EX_VERSION 1
 
 #define PONKO_UI_INPUT_EX_VERSION 3
 
@@ -3886,6 +3886,7 @@ typedef struct PonkoUiPaint {
   struct PonkoColor pressed;
   struct PonkoColor disabled;
   struct PonkoColor border;
+  struct PonkoColor accent;
   float border_width;
   struct PonkoColor color;
   struct PonkoFont font;
@@ -3924,6 +3925,7 @@ typedef struct PonkoUiTheme {
   struct PonkoColor pressed;
   struct PonkoColor disabled;
   struct PonkoColor accent;
+  struct PonkoColor border;
   struct PonkoColor text;
   struct PonkoColor title;
   struct PonkoFont font;
@@ -3947,6 +3949,7 @@ typedef struct PonkoUiThemeEx {
   struct PonkoUiTheme theme;
   float spacing;
   float radius;
+  float control_height;
   float tooltip_delay;
   struct PonkoUiTransition transition;
   float press_scale;
@@ -6480,6 +6483,10 @@ enum PonkoStatus ponko_ctx_camera_zoom_at(struct PonkoCtx *ctx,
                                           struct PonkoVec2 screen,
                                           float factor);
 
+enum PonkoStatus ponko_ctx_camera_fit(struct PonkoCtx *ctx,
+                                      struct PonkoRect area,
+                                      struct PonkoRect room);
+
 enum PonkoStatus ponko_ctx_quit_requested(struct PonkoCtx *ctx, bool *out_requested);
 
 enum PonkoStatus ponko_ctx_pause(struct PonkoCtx *ctx);
@@ -8829,6 +8836,12 @@ enum PonkoStatus ponko_world_scenario_report_json(struct PonkoWorld *world,
 
 enum PonkoStatus ponko_ctx_load_scene(struct PonkoCtx *ctx, const char *path);
 
+enum PonkoStatus ponko_ctx_load_scene_with(struct PonkoCtx *ctx,
+                                           const char *path,
+                                           float fade_seconds);
+
+enum PonkoStatus ponko_ctx_show_look(struct PonkoCtx *ctx, const char *look, float fade_seconds);
+
 enum PonkoStatus ponko_ctx_save_scene(struct PonkoCtx *ctx, const char *path);
 
 enum PonkoStatus ponko_ctx_spawn_prefab(struct PonkoCtx *ctx,
@@ -10265,6 +10278,17 @@ enum PonkoStatus ponko_ctx_ui_set_initial_focus(struct PonkoCtx *ctx,
                                                 uint64_t id,
                                                 bool on);
 
+enum PonkoStatus ponko_ctx_ui_set_action(struct PonkoCtx *ctx,
+                                         uint64_t target,
+                                         uint64_t id,
+                                         const char *action);
+
+enum PonkoStatus ponko_ctx_ui_action(struct PonkoCtx *ctx,
+                                     uint64_t target,
+                                     uint64_t screen,
+                                     const char *action,
+                                     bool *out_used);
+
 enum PonkoStatus ponko_ctx_ui_set_closes_screen(struct PonkoCtx *ctx,
                                                 uint64_t target,
                                                 uint64_t id,
@@ -11019,6 +11043,12 @@ enum PonkoStatus ponko_ctx_set_system_font_fallback(struct PonkoCtx *ctx,
 enum PonkoStatus ponko_ctx_set_gpu_buffer_motion(struct PonkoCtx *ctx,
                                                  struct PonkoGpuBuffer buffer,
                                                  bool keep);
+
+enum PonkoStatus ponko_world_set_smooth_motion(struct PonkoWorld *world, uint64_t entity, bool on);
+
+enum PonkoStatus ponko_world_is_smooth_motion(struct PonkoWorld *world,
+                                              uint64_t entity,
+                                              bool *out_on);
 
 enum PonkoStatus ponko_ctx_reset_motion(struct PonkoCtx *ctx, uint64_t entity);
 

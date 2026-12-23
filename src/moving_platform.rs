@@ -1,4 +1,8 @@
 //! Platforms on a fixed way: [`MovingPlatform`].
+//!
+//! **Maturity: tested**, no guide chapter. Game: none. Tests: `tests/net_walk.rs`. Platforms:
+//! Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics: not
+//! involved. Missing: a reference game that uses it.
 
 #![deny(missing_docs)]
 
@@ -89,6 +93,7 @@ impl MovingPlatform {
     }
 
     /// How fast it moves in the `dt` seconds after `time`.
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
     pub(crate) fn velocity(&self, time: f64, dt: f32) -> Vec3 {
         if dt > 0.0 {
             (self.at(time + f64::from(dt)) - self.at(time)) / dt

@@ -216,6 +216,15 @@ impl Document {
         }
     }
 
+    /// A level with nothing in it but daylight.
+    pub fn new_3d() -> Self {
+        let mut doc = Self::new();
+        doc.rest
+            .resources
+            .insert("LevelLook".into(), json!({ "based_on": "look:noon" }));
+        doc
+    }
+
     /// Reads a level file (`ponko-world`).
     ///
     /// # Errors

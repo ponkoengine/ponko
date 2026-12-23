@@ -26,6 +26,29 @@ impl Ui {
         })
     }
 
+    /// The color of node `id`'s text and marks in `state`: fainter while
+    /// disabled. `None` for an id not in the tree.
+    pub(crate) fn ink_in(&self, id: UiId, state: PaintState) -> Option<Color> {
+        let ink = self.node(id)?.paint.color;
+        Some(match state {
+            PaintState::Disabled => ink.with_alpha(ink.a * DISABLED_INK),
+            _ => ink,
+        })
+    }
+
+    /// Where a slider's knob goes from and how far, in window pixels: its
+    /// box without room for the knob at both ends.
+    pub(super) fn slider_span(&self, id: UiId) -> (f32, f32) {
+        let Some(n) = self.node(id) else { return (0.0, 1.0) };
+        let edges = self
+            .tree
+            .layout(n.layout)
+            .map_or((0.0, 0.0), |l| (l.padding.left, l.padding.right));
+        let start = n.rect.min.x + (edges.0 + SLIDER_END) * self.scale;
+        let end = n.rect.max.x - (edges.1 + SLIDER_END) * self.scale;
+        (start, (end - start).max(1.0))
+    }
+
     /// The state node `id` is drawn in now.
     pub(super) fn paint_state(&self, id: UiId) -> PaintState {
         let Some(n) = self.node(id) else {
@@ -124,6 +147,66 @@ pub(super) fn framed(widget: UiWidget) -> bool {
     )
 }
 
+/// How much of its text's color a disabled control keeps.
+const DISABLED_INK: f32 = 0.55;
+
+/// Room for a slider's knob at each end, in UI units.
+const SLIDER_END: f32 = 12.0;
+
+/// The side of a toggle's box and a radio button's circle, and the space
+/// between it and the text, in UI units.
+const MARK: f32 = 20.0;
+const MARK_GAP: f32 = 8.0;
+
+/// What a widget takes besides its text when its layout doesn't say, in UI
+/// units.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Natural {
+    /// The least size of its box.
+    pub least: Vec2,
+    /// The width of its box around its text: its own sides and what it
+    /// draws beside it.
+    pub beside: f32,
+    /// Its width doesn't follow its text.
+    pub fixed: bool,
+}
+
+/// The [`Natural`] size of `widget`, for controls `height` high in a theme
+/// with this `spacing`.
+pub(super) fn natural_size(widget: UiWidget, [height, spacing]: [f32; 2]) -> Natural {
+    let sides = 2.0 * FRAMED_SIDE * spacing;
+    let (width, beside) = match widget {
+        UiWidget::Button => (0.0, 3.2 * spacing),
+        UiWidget::TextInput => (200.0, sides),
+        UiWidget::Slider => (180.0, 0.0),
+        UiWidget::Toggle | UiWidget::Radio => (0.0, sides + MARK + MARK_GAP),
+        UiWidget::Dropdown => (140.0, sides + 16.0),
+        UiWidget::NumberField | UiWidget::KeyBinding => (120.0, sides),
+        UiWidget::Tab => (0.0, 0.0),
+        UiWidget::Progress => {
+            return Natural {
+                least: vec2(180.0, height * 0.5),
+                ..Default::default()
+            };
+        }
+        _ => return Natural::default(),
+    };
+    Natural {
+        least: vec2(width, height),
+        beside,
+        fixed: widget == UiWidget::TextInput,
+    }
+}
+
+/// The sides that are plain lengths; the others count as zero.
+pub(super) fn lengths(sides: taffy::Rect<taffy::LengthPercentage>) -> taffy::Rect<f32> {
+    use taffy::style::ExpandedLengthPercentage::Length;
+    sides.map(|side| match side.expand() {
+        Length(v) => v,
+        _ => 0.0,
+    })
+}
+
 /// Whether a widget is there to be used, so it shows that the pointer is on
 /// it, that it is held and that it has the focus.
 fn is_control(widget: UiWidget) -> bool {
@@ -158,7 +241,7 @@ pub(super) fn outline(gfx: &mut crate::gfx::Graphics, rect: Rect, width: f32, co
 impl Ctx {
     /// What node `id`'s widget draws inside its `content` box, under its
     /// text; `text` is narrowed to leave room for it.
-    pub(super) fn draw_widget_parts(&mut self, ui: &Ui, id: UiId, content: Rect, text: &mut Rect, z: f32) {
+    pub(super) fn draw_widget_parts(&mut self, ui: &Ui, id: UiId, content: Rect, text: &mut Rect, ink: Color, z: f32) {
         let Some(n) = ui.node(id) else { return };
         match n.widget {
             UiWidget::Window => return self.draw_window_parts(ui, id, z),
@@ -166,8 +249,14 @@ impl Ctx {
             _ => {}
         }
         let scale = ui.scale();
-        let (ink, accent) = (n.paint.color, n.paint.border);
+        let faint = |c: Color, share: f32| c.with_alpha(c.a * share);
+        let accent = faint(n.paint.accent, if n.enabled { 1.0 } else { DISABLED_INK });
         let gfx = &mut self.gfx;
+        // The box of a toggle and the circle of a radio button, centred on
+        // the row.
+        let side = content.size().y.min(MARK * scale);
+        let mark = Rect::new(content.min.x, content.center().y - side * 0.5, side, side);
+        let line = (1.5 * scale).max(1.0);
         match n.widget {
             UiWidget::Dropdown => {
                 // A downward arrow at the right end.
@@ -189,21 +278,50 @@ impl Ctx {
                 }
                 text.max.x -= w + 6.0 * scale;
             }
-            UiWidget::Radio => {
-                // The circle, centred on the row.
-                let side = content.size().y.min(20.0 * scale);
-                let center = Vec2::new(content.min.x + side * 0.5, content.center().y);
-                gfx.ui_circle(center, side * 0.5, accent, z + 0.4);
-                gfx.ui_circle(
-                    center,
-                    (side * 0.5 - 2.0 * scale).max(0.0),
-                    n.paint.background,
-                    z + 0.45,
-                );
-                if n.value >= 0.5 {
-                    gfx.ui_circle(center, (side * 0.5 - 5.0 * scale).max(0.0), ink, z + 0.5);
+            UiWidget::Toggle => {
+                let radius = ui.theme().radius.clamp(0.0, MARK * 0.25) * scale;
+                if n.value > 0.5 {
+                    gfx.ui_fill_rounded(mark, accent, z + 0.4, radius);
+                    // The tick.
+                    let on = super::build::readable_on(n.paint.accent);
+                    let on = faint(on, if n.enabled { 1.0 } else { DISABLED_INK });
+                    let at = |x: f32, y: f32| mark.min + vec2(x, y) * side;
+                    let (a, b, c) = (at(0.26, 0.53), at(0.43, 0.70), at(0.75, 0.32));
+                    let thick = side * 0.12;
+                    gfx.ui_line(a, b, thick, on, z + 0.5);
+                    gfx.ui_line(b, c, thick, on, z + 0.5);
+                    for end in [a, b, c] {
+                        gfx.ui_circle(end, thick * 0.5, on, z + 0.5);
+                    }
+                } else {
+                    gfx.ui_fill_rounded(mark, faint(ink, 0.08), z + 0.4, radius);
+                    gfx.ui_ring(mark, faint(ink, 0.5), z + 0.45, radius, line);
                 }
-                text.min.x += side + 6.0 * scale;
+                text.min.x += side + MARK_GAP * scale;
+            }
+            UiWidget::Slider => {
+                let (start, length) = ui.slider_span(id);
+                let (y, thick) = (content.center().y, 6.0 * scale);
+                let at = start + n.value * length;
+                let track = |from: f32, to: f32| Rect::new(from, y - thick * 0.5, to - from, thick);
+                let end = start + length;
+                gfx.ui_fill_rounded(track(start, end), faint(ink, 0.2), z + 0.4, thick * 0.5);
+                gfx.ui_fill_rounded(track(start, at.max(start + thick)), accent, z + 0.45, thick * 0.5);
+                gfx.ui_circle(
+                    vec2(at, y),
+                    (8.0 * scale).min(content.size().y * 0.5),
+                    ink.with_alpha(1.0),
+                    z + 0.5,
+                );
+            }
+            UiWidget::Radio => {
+                let on = n.value >= 0.5;
+                let color = if on { accent } else { faint(ink, 0.5) };
+                gfx.ui_ring(mark, color, z + 0.4, side * 0.5, if on { line * 1.5 } else { line });
+                if on {
+                    gfx.ui_circle(mark.center(), side * 0.25, accent, z + 0.5);
+                }
+                text.min.x += side + MARK_GAP * scale;
             }
             UiWidget::Progress => {
                 let fill = Rect::new(
@@ -353,7 +471,8 @@ impl Ctx {
             let mut back = theme.panel;
             back.a = back.a.max(0.95);
             let radius = theme.radius.max(0.0) * scale;
-            self.gfx.ui_fill_rounded(rect, theme.accent, z + 1.0, radius);
+            self.gfx
+                .ui_fill_rounded(rect, theme.border.with_alpha(1.0), z + 1.0, radius);
             self.gfx
                 .ui_fill_rounded(rect.expand(-scale), back, z + 1.1, (radius - scale).max(0.0));
             let params = TextParams {

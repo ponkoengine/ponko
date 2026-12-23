@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 
 use crate::error::{Error, ErrorKind};
 use crate::hierarchy::PrefabInstance;
+use crate::look::show::Show;
+use crate::look::{LevelLook, LookChange};
 use crate::stand_in::Missing;
 use crate::{ctx::Ctx, reflect::WorldReflect};
 use glam::Vec2;
@@ -104,7 +106,9 @@ impl Ctx {
     /// | Assets | Textures, meshes and collision files the scene names are loaded first and stay cached. Loaded assets are never unloaded by a load. |
     /// | Prefabs | Kept: files [`spawn_prefab`](Self::spawn_prefab) read stay cached, so spawning one after a load doesn't read it again. |
     /// | Positional sounds | A sound playing from an entity stops at the next audio update unless that entity still has the same playing source; other sounds and music keep playing. |
-    /// | Retained UI, camera, lighting, input, time, random seed | Kept: they belong to the game, not the scene. |
+    /// | Light, sky, fog, weather, picture | The level's [`LevelLook`], if it has one; the look of the level before goes. What neither says is kept. |
+    /// | Camera | Goes to the start the level's look gives, else kept. |
+    /// | Retained UI, input, time, random seed | Kept: they belong to the game, not the scene. |
     /// | 3D UI panels (`UiPanel3D`, with the `3d` feature) | Components: gone with their entities. Which panel had the keyboard is forgotten, so a new panel with the old one's id doesn't get it without a click. |
     /// | Temporal history (TAA, temporal AO, reflections) | Reset, as by `reset_temporal_history` (`3d` feature): the new scene's models have no motion from the old one's. |
     /// | Lockstep networking ([`net`](Self::net)) | Not synchronized: a load changes only this peer. In a session, load from a simulation system (every peer runs it at the same tick) or in setup (every peer runs it before the first tick). Loads from frame, late and draw systems, and tools' loads (the editor's Stop, the control endpoint), are refused while a session is connecting or running. After a session is lost, loads are local again. |
@@ -130,12 +134,31 @@ impl Ctx {
     /// stand in for it. The name is kept, so saving the scene loses nothing,
     /// and the file takes its place when it appears (hot reload).
     pub fn load_scene(&mut self, path: &str) -> Result<(), crate::error::Error> {
+        self.load_scene_with(path, LevelLook::fade(0.0))
+    }
+
+    /// [`load_scene`](Self::load_scene) that says what happens to the look:
+    /// it goes over to that of the new level in some time
+    /// ([`LevelLook::fade`]), or stays as it is ([`LevelLook::keep`]).
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) -> Result<(), ponko::error::Error> {
+    /// ctx.load_scene_with("levels/cave.json", LevelLook::fade(1.5))?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Those of [`load_scene`](Self::load_scene).
+    pub fn load_scene_with(&mut self, path: &str, look: LookChange) -> Result<(), crate::error::Error> {
         self.check_session_load().map_err(|e| {
             crate::error::Error::new(crate::error::ErrorKind::Unsupported, e)
                 .context(path)
                 .with_path(path)
         })?;
-        self.read_and_replace(path)?;
+        self.read_and_replace(path, look)?;
         #[cfg(feature = "physics")]
         crate::physics::warn_if_off(self, path);
         #[cfg(feature = "physics3d")]
@@ -213,13 +236,14 @@ impl Ctx {
         self.write_prefab(e, path)
     }
 
-    fn read_and_replace(&mut self, path: &str) -> Result<(), crate::error::Error> {
+    fn read_and_replace(&mut self, path: &str, look: LookChange) -> Result<(), crate::error::Error> {
         let (_, text) = self.assets.read_text(path)?;
         let scene: Value = serde_json::from_str(&text)
             .map_err(|e| crate::error::json_syntax(&text, &e).context(path).with_path(path))?;
         let in_scene = |e: Error| e.context(path).with_path(path);
         let level = self.expand_level(&scene).map_err(in_scene)?;
-        self.replace_world_now(&level.world).map_err(in_scene)?;
+        self.replace_world_and_look(&level.world, look, Show::LookAndCamera)
+            .map_err(in_scene)?;
         // Attached entities have no place of their own in a level.
         crate::hierarchy::settle(&mut self.world);
         self.scene_resources = crate::reflect::resources_json(&self.world)?;
@@ -296,6 +320,16 @@ impl Ctx {
     /// describes: its assets first, then the entities, then the services
     /// that follow entity ids.
     pub(crate) fn replace_world_now(&mut self, save: &Value) -> Result<(), crate::error::Error> {
+        // A save has the look of its level, but its camera is the game's.
+        self.replace_world_and_look(save, LevelLook::fade(0.0), Show::Look)
+    }
+
+    fn replace_world_and_look(
+        &mut self,
+        save: &Value,
+        change: LookChange,
+        show: Show,
+    ) -> Result<(), crate::error::Error> {
         #[cfg(feature = "3d")]
         self.gltf_before_world_load(save);
         crate::timers::before_world_load(&mut self.world, save);
@@ -304,9 +338,16 @@ impl Ctx {
         self.load_assets_named(&save, Missing::StandsIn)?;
         #[cfg(feature = "3d")]
         let terrain = crate::three::prepare_scene_terrain(self, &save)?;
-        self.world
-            .load(&save)
-            .map_err(|e| crate::reflect::locate_load_error(&self.world, &save, e))?;
+        // Out of the way: a load changes only what the scene says of it.
+        let look = self.world.remove_resource::<LevelLook>();
+        if let Err(e) = self.world.load(&save) {
+            let e = crate::reflect::locate_load_error(&self.world, &save, e);
+            self.world.remove_resource::<LevelLook>();
+            if let Some(look) = look {
+                self.world.insert_resource(look);
+            }
+            return Err(e);
+        }
         self.commands = self.world.commands();
         self.scene_loads += 1;
         #[cfg(feature = "3d")]
@@ -339,6 +380,15 @@ impl Ctx {
         }
         self.net.replication.world_replaced(&mut self.world);
         self.dress_replicas();
+        match change.seconds {
+            Some(seconds) => self.change_look(seconds, show),
+            None => {
+                self.world.remove_resource::<LevelLook>();
+                if let Some(look) = look {
+                    self.world.insert_resource(look);
+                }
+            }
+        }
         Ok(())
     }
 
@@ -682,9 +732,7 @@ fn compose(world: &mut ponko_ecs::World, part: Entity, parent: Entity) {
     if let Some(&p) = world.get::<crate::d3::Transform>(parent)
         && let Some(t) = world.get_mut::<crate::d3::Transform>(part)
     {
-        t.position = p.position + p.rotation * (p.scale * t.position);
-        t.rotation = p.rotation * t.rotation;
-        t.scale *= p.scale;
+        *t = crate::attach::compose3d(&p, t);
     }
 }
 
@@ -701,14 +749,7 @@ fn relative2d(r: &crate::d2::Transform, t: &crate::d2::Transform) -> crate::d2::
 
 /// [`relative2d`] in 3D.
 #[cfg(feature = "3d")]
-fn relative3d(r: &crate::d3::Transform, t: &crate::d3::Transform) -> crate::d3::Transform {
-    let scale = glam::Vec3::select(r.scale.cmpeq(glam::Vec3::ZERO), glam::Vec3::ONE, r.scale);
-    crate::d3::Transform {
-        position: r.rotation.inverse() * (t.position - r.position) / scale,
-        rotation: r.rotation.inverse() * t.rotation,
-        scale: t.scale / scale,
-    }
-}
+use crate::attach::relative3d;
 
 /// The components that hang an entity off another one.
 #[cfg_attr(not(feature = "editor"), allow(dead_code))]

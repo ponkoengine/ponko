@@ -154,7 +154,7 @@ impl ShadowContent {
 }
 
 /// What a run's mesh id draws, the same from frame to frame: (mesh with
-/// its [`FADED`] bit, material override or `u32::MAX`). Material override
+/// its [`RUN_FLAGS`], material override or `u32::MAX`). Material override
 /// ids are numbered afresh each frame, so they're compared by what they draw.
 type Ident<'a> = &'a dyn Fn(u32) -> (u32, u32, &'a [(u32, u32)]);
 
@@ -496,7 +496,7 @@ impl Renderer3D {
         materials.clear();
         let mut mesh_volatile = |run_mesh: u32| {
             let mesh = self.base(run_mesh);
-            if self.material_override(run_mesh).is_none() && run_mesh & !FADED >= real {
+            if self.material_override(run_mesh).is_none() && run_mesh & !RUN_FLAGS >= real {
                 volatile = true;
             }
             let m = &self.resources.meshes[mesh as usize];
@@ -672,11 +672,11 @@ impl Renderer3D {
                 let (overrides, base) = (&self.lists.material_overrides, self.lists.override_base);
                 let listed = &self.lists.override_parts;
                 let ident = |mesh: u32| {
-                    let k = (mesh & !FADED).checked_sub(base);
+                    let k = (mesh & !RUN_FLAGS).checked_sub(base);
                     match k.and_then(|k| overrides.get(k as usize)) {
                         Some(o) => {
                             let (start, len) = (o.parts.0 as usize, o.parts.1 as usize);
-                            (o.mesh | (mesh & FADED), o.material, &listed[start..start + len])
+                            (o.mesh | (mesh & RUN_FLAGS), o.material, &listed[start..start + len])
                         }
                         None => (mesh, u32::MAX, &[][..]),
                     }

@@ -2770,6 +2770,13 @@ public:
     /// Whether only the shadow maps draw `e`'s model (see set_shadow_only).
     /// Throws if `e` is dead.
     bool shadow_only(entity e) const { valid(); bool result = false; detail::check(ponko_world_is_shadow_only(raw_, e, &result)); return result; }
+    /// Draws `e` between where the last two ticks left it (Rust `SmoothMotion`), so what your own simulation
+    /// systems move by its transform moves evenly on a display faster than the simulation. Physics bodies need
+    /// no call. Saves and scene files keep it. Throws ponko::error (PONKO_NOT_FOUND) for a dead entity.
+    void set_smooth_motion(entity e, bool on = true) { valid(); detail::check(ponko_world_set_smooth_motion(raw_, e, on)); }
+    /// Whether `e` is drawn between two ticks (see set_smooth_motion).
+    /// Throws ponko::error (PONKO_NOT_FOUND) for a dead entity.
+    bool smooth_motion(entity e) const { valid(); bool result = false; detail::check(ponko_world_is_smooth_motion(raw_, e, &result)); return result; }
     /// Puts `e` (a 3D model or a 2D sprite) on render layers `layers` (Rust `RenderLayers`, bits): a camera draws
     /// it if its layers share one; a 3D model a camera leaves out still casts its shadow there.
     /// render_layers_default takes the component off. Throws if `e` is dead.
@@ -5065,10 +5072,12 @@ public:
     paint& pressed(ponko::color c) { c_.pressed = c; return *this; }
     /// Background while disabled.
     paint& disabled(ponko::color c) { c_.disabled = c; return *this; }
-    /// Border and focus-ring color, and thickness in points.
+    /// Border color, and thickness in points.
     paint& border(ponko::color c, float width) { c_.border = c; c_.border_width = width; return *this; }
     /// Border thickness in points, in the default border color.
     paint& border_width(float width) { c_.border_width = width; return *this; }
+    /// Focus ring, a slider's fill and a toggle's tick.
+    paint& accent(ponko::color c) { c_.accent = c; return *this; }
     /// Text and image tint.
     paint& color(ponko::color c) { c_.color = c; return *this; }
     /// Text font (from `ctx::load_font`) and line height in points.
@@ -5105,8 +5114,8 @@ inline layout centered(float width, float height) { return layout(ponko_ui_layou
 using theme = PonkoUiTheme;
 /// The engine's default theme.
 inline theme default_theme() { return ponko_ui_theme_default(); }
-/// A whole theme (Rust `UiTheme`): `theme` plus spacing, corner radius and
-/// tooltip delay. Start from `dark_theme()` or `light_theme()`, change what
+/// A whole theme (Rust `UiTheme`): `theme` plus spacing, corner radius, the
+/// height of controls and the tooltip delay. Start from `dark_theme()` or `light_theme()`, change what
 /// you like (a custom theme), then `tree::set_theme`.
 using theme_ex = PonkoUiThemeEx;
 /// An empty `theme_ex` with its header set, for the calls that fill one.
@@ -5667,6 +5676,10 @@ public:
     void clear_focus() { detail::check(ponko_ctx_ui_clear_focus(raw_, target_)); }
     /// Marks `node` as the one its screen opens on: every push of it focuses `node`.
     void set_initial_focus(id node, bool on = true) { detail::check(ponko_ctx_ui_set_initial_focus(raw_, target_, node, on)); }
+    /// Gives `node` an action: the word action() asks for, so a menu needs no ids. An empty one takes it away.
+    void set_action(id node, const std::string& name) { detail::check(ponko_ctx_ui_set_action(raw_, target_, node, name.c_str())); }
+    /// Whether the player used something with this action in `screen` since this system last ran: `if (ui.action(shop, "buy")) ...`.
+    bool action(id screen, const std::string& name) const { bool used = false; detail::check(ponko_ctx_ui_action(raw_, target_, screen, name.c_str(), &used)); return used; }
     /// Makes button `node` also close its screen when pressed, as Escape would (a Back, Close or Resume button).
     void set_closes_screen(id node, bool on = true) { detail::check(ponko_ctx_ui_set_closes_screen(raw_, target_, node, on)); }
     /// Whether pressing `node` closes its screen.
@@ -7743,6 +7756,16 @@ struct net_status_info {
     std::string why;
 };
 
+/// What ctx::load_scene does with the look of a level (its `LevelLook`: light, sky, fog, weather, picture).
+struct look_change {
+    /// How long it takes; below 0 nothing changes.
+    float seconds = 0.0f;
+    /// Goes over to the look of the new level in this many seconds.
+    static look_change fade(float seconds) { return {seconds}; }
+    /// Everything keeps looking as it does.
+    static look_change keep() { return {-1.0f}; }
+};
+
 /// What a system gets (Rust `Ctx`): the world, time, input, randomness, drawing, audio, physics and the other
 /// engine services. Valid only during the call; don't keep it. Calls throw ponko::error when the engine
 /// reports a failure.
@@ -8933,6 +8956,12 @@ public:
     /// In a lockstep session call it from a sim system or setup, which every
     /// peer runs; it throws from a frame system there.
     void load_scene(const char* path) { detail::check(ponko_ctx_load_scene(raw_, path)); }
+    /// load_scene that says what happens to the look (its light, sky, fog, weather and picture):
+    /// look_change::fade(1.5f) goes over to that of the new level, look_change::keep() leaves it.
+    void load_scene(const char* path, look_change look) { detail::check(ponko_ctx_load_scene_with(raw_, path, look.seconds)); }
+    /// Shows a look now, without loading a level: what a level has as its LevelLook, as JSON, such as
+    /// `{"based_on": "look:evening"}`. The camera stays (Rust `Ctx::show_look`).
+    void show_look(const char* json, float fade_seconds = 0.0f) { detail::check(ponko_ctx_show_look(raw_, json, fade_seconds)); }
     /// Saves the world as a scene in assets/`path`.
     void save_scene(const char* path) { detail::check(ponko_ctx_save_scene(raw_, path)); }
     /// Spawns the prefab in assets/`path` with its position at `at`.
@@ -9404,6 +9433,10 @@ public:
     /// Multiplies the 2D zoom by `factor`, keeping the world point under window pixel `screen` where it is
     /// (Rust `Camera::zoom_at`): zooming at the pointer. Throws ponko::error unless `factor` is positive.
     void camera_zoom_at(vec2 screen, float factor) { detail::check(ponko_ctx_camera_zoom_at(raw_, screen, factor)); }
+    /// Shows all of `area` (world units), as large as it fits and centered in `room` (window pixels),
+    /// whatever the window's size (Rust `Camera2D::fit`): call it every frame, with window_safe_area() as the
+    /// room to keep clear of a notch. An empty rectangle leaves the camera as it is.
+    void camera_fit(rect area, rect room) { detail::check(ponko_ctx_camera_fit(raw_, area, room)); }
 
     // 3D: meshes, materials, the camera and the sun.
     /// Puts a material on the GPU (roughness and metallic 0 to 1).
@@ -12113,7 +12146,7 @@ public:
         if (!found) return std::nullopt;
         return hit;
     }
-    /// Sweeps an upright capsule centered on `origin`: the first collider it touches.
+    /// Sweeps an upright capsule, `height` tall from end to end, centered on `origin`: the first collider it touches.
     std::optional<ray_hit> cast_capsule(vec2 origin, float height, float radius, vec2 direction, float max_distance,
                                         filter2d filter = {}) {
         const query_filter_ex f = query_filter_ex_of(filter);
@@ -12143,7 +12176,8 @@ public:
             return ponko_ctx_overlap_box2d_ex(raw_, center, size, rotation, &f, data, cap, n);
         });
     }
-    /// Entities whose 2D collider overlaps the upright capsule centered on `center`, into `out`.
+    /// Entities whose 2D collider overlaps the upright capsule centered on `center`, `height` tall from end to end,
+    /// into `out`.
     void overlap_capsule(vec2 center, float height, float radius, std::vector<PonkoEntity>& out,
                          filter2d filter = {}) {
         const query_filter_ex f = query_filter_ex_of(filter);
@@ -12407,7 +12441,7 @@ public:
         if (!found) return std::nullopt;
         return hit;
     }
-    /// Sweeps an upright capsule centered on `origin`.
+    /// Sweeps an upright capsule, `height` tall from end to end, centered on `origin`.
     std::optional<hit3d> cast_capsule3d(vec3 origin, float height, float radius, vec3 direction, float max_distance,
                                         filter3d filter = {}) {
         const query_filter_ex f = query_filter_ex_of(filter);
@@ -12430,7 +12464,7 @@ public:
             return ponko_ctx_overlap_box3d_ex(raw_, center, size, rotation, &f, data, cap, n);
         });
     }
-    /// Entities whose collider overlaps the upright capsule.
+    /// Entities whose collider overlaps the upright capsule, `height` tall from end to end.
     void overlap_capsule3d(vec3 center, float height, float radius, std::vector<PonkoEntity>& out, filter3d filter = {}) {
         const query_filter_ex f = query_filter_ex_of(filter);
         overlap3d(out, [&](PonkoEntity* data, std::size_t cap, std::size_t* n) {

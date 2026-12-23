@@ -1,5 +1,11 @@
 # Materials as files
 
+> **Maturity: [tested](maturity.md).** Game: none. Tests:
+> `tests/material_files.rs`. Platforms: Linux, macOS and Windows, headless
+> (the workspace tests in the list of checks). Graphics: not covered by an
+> image test of its own.
+> Missing: a reference game that uses it.
+
 What a surface looks like can live in a file of its own: the same wet stone
 on the floor, the wall and the well is one file that all three name. Change
 it, and all three change, while the game runs.

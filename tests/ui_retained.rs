@@ -207,6 +207,7 @@ fn unicode_text_selection_editing_and_submission() {
         },
     );
     assert_eq!(ui.text(field), Some("é"));
+    ui.events().for_each(drop);
     ui.frame(
         vec2(800.0, 600.0),
         &UiInput {
@@ -254,15 +255,6 @@ fn dropping_a_half_read_events_iterator_keeps_the_rest_queued() {
     drop(events);
     assert_eq!(ui.events().collect::<Vec<_>>(), [UiEvent::Submitted(field)]);
     assert_eq!(ui.events().next(), None);
-}
-
-#[test]
-fn untaken_events_are_gone_after_the_next_frame() {
-    let (mut ui, field) = two_queued_events();
-    assert_eq!(ui.events().next(), Some(UiEvent::Changed(field)));
-    ui.frame(vec2(800.0, 600.0), &UiInput::default());
-    assert_eq!(ui.events().count(), 0, "Submitted was never taken");
-    assert_eq!(ui.next_event(), None);
 }
 
 #[test]
@@ -464,7 +456,7 @@ fn toggle_slider_wheel_and_no_release_without_press() {
             ..Default::default()
         },
     );
-    assert_eq!(ui.events().count(), 0);
+    assert_eq!(ui.events().collect::<Vec<_>>(), [UiEvent::Changed(slider)], "no click");
 }
 
 #[test]
@@ -699,21 +691,78 @@ fn grid_preset_wraps_cells_into_equal_columns() {
     assert_eq!(ui.rect(grid).unwrap().size(), vec2(320.0, 80.0));
 }
 
+/// How much lighter one colour is than another, as WCAG 2 counts it: 1 to 21.
+fn contrast(a: Color, b: Color) -> f32 {
+    let light = |c: Color| {
+        let part = |v: f32| {
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * part(c.r) + 0.7152 * part(c.g) + 0.0722 * part(c.b)
+    };
+    let (a, b) = (light(a) + 0.05, light(b) + 0.05);
+    a.max(b) / a.min(b)
+}
+
+/// `over` drawn on `under`.
+fn on(over: Color, under: Color) -> Color {
+    let mix = |o: f32, u: f32| o * over.a + u * (1.0 - over.a);
+    Color::rgb(mix(over.r, under.r), mix(over.g, under.g), mix(over.b, under.b))
+}
+
 #[test]
-fn default_theme_keeps_the_old_paint_defaults() {
+fn the_look_nobody_styled_can_be_read_in_every_state() {
     let mut ui = Ui::default();
-    let root = ui.add(UiWidget::Panel, ponko::ui::UiLayout::auto());
-    let button = ui.add_child(root, UiWidget::Button, ponko::ui::UiLayout::auto());
-    let label = ui.add_child(root, UiWidget::Label, ponko::ui::UiLayout::auto());
-    let old = UiPaint::default();
-    for id in [root, button] {
-        let p = ui.paint(id).unwrap();
-        assert_eq!(
-            (p.background, p.hover, p.border, p.color, p.font_size),
-            (old.background, old.hover, old.border, old.color, old.font_size)
+    for theme in [UiTheme::default(), UiTheme::light()] {
+        ui.set_theme(theme);
+        let root = ui.root().id();
+        let button = ui.button(root, "OK").id();
+        let primary = ui.button(root, "Play").primary().id();
+        assert_ne!(theme.control, theme.panel, "a button is seen on a panel");
+        for fill in [theme.panel, theme.control, theme.hover] {
+            assert!(contrast(theme.text, on(fill, theme.panel)) >= 7.0, "text on {fill:?}");
+        }
+        for fill in [theme.panel, theme.control] {
+            assert!(contrast(theme.accent, fill) >= 3.0, "the focus ring on {fill:?}");
+        }
+        let p = ui.paint(button).unwrap();
+        // A control that is off draws its words fainter.
+        let faint = on(
+            Color {
+                a: p.color.a * 0.55,
+                ..p.color
+            },
+            theme.panel,
         );
+        assert!(contrast(faint, on(theme.disabled, theme.panel)) >= 3.0, "disabled text");
+        let p = ui.paint(primary).unwrap();
+        assert_eq!(p.background, theme.accent);
+        for fill in [p.background, p.hover, p.pressed] {
+            assert!(contrast(p.color, fill) >= 4.5, "the main button's text on {fill:?}");
+        }
     }
-    assert_eq!(ui.paint(label).unwrap().background.a, 0.0);
+}
+
+#[test]
+fn a_control_is_big_enough_for_a_finger_on_a_touch_screen() {
+    let mut ui = Ui::default();
+    let root = ui.root().id();
+    let button = ui.button(root, "OK").id();
+    ui.push_modeless(root);
+    ui.layout(vec2(800.0, 600.0));
+    assert_eq!(ui.rect(button).unwrap().size().y, 32.0);
+    ui.set_touch_screen(true);
+    ui.layout(vec2(800.0, 600.0));
+    assert_eq!(ui.rect(button).unwrap().size().y, 44.0);
+    ui.set_theme(UiTheme {
+        control_height: Some(60.0),
+        ..UiTheme::default()
+    });
+    ui.layout(vec2(800.0, 600.0));
+    assert_eq!(ui.rect(button).unwrap().size().y, 60.0);
 }
 
 #[test]
@@ -734,7 +783,7 @@ fn theme_paints_new_nodes_and_overrides_survive_a_retheme() {
     let title = ui.label(root, "Title").size(28.0).id();
     let p = ui.paint(ok).unwrap();
     assert_eq!(
-        (p.background, p.border, p.border_width, p.font_size),
+        (p.background, p.accent, p.border_width, p.font_size),
         (dark.control, Color::GREEN, 1.0, 14.0)
     );
     assert_eq!(ui.paint(root).unwrap().background, Color::BLACK);

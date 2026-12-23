@@ -2,6 +2,8 @@
 //! `Ui::set_focus`, `Ui::clear_focus`, `Ui::set_initial_focus`,
 //! `Ui::show_hud`, `Ui::hide_hud` and `Ui::is_hud`).
 
+use std::ffi::c_char;
+
 use crate::ctx::out;
 use crate::ui_retained::{existing, with_ui};
 use crate::{PonkoCtx, PonkoStatus, boundary, invalid};
@@ -75,6 +77,59 @@ pub unsafe extern "C" fn ponko_ctx_ui_set_initial_focus(
             let id = existing(ui, id)?;
             ui.set_initial_focus(id, on);
             Ok(())
+        })
+    })
+}
+
+/// Gives node `id` an action: the word `ponko_ctx_ui_action` asks for, so a
+/// menu needs no ids. Null or empty takes it away (Rust `Ui::set_action`).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_set_action(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 0, c"buy".as_ptr()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `action` null or NUL-terminated.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_ui_set_action(
+    ctx: *mut PonkoCtx,
+    target: u64,
+    id: u64,
+    action: *const c_char,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let action = crate::ui_retained::optional_text(action)?;
+        with_ui(ctx, target, |ui| {
+            let id = existing(ui, id)?;
+            ui.set_action(id, action);
+            Ok(())
+        })
+    })
+}
+
+/// Writes whether the player used something with this action in `screen`
+/// since this system last ran: pressed a button, switched a toggle, moved a
+/// slider, chose an option or pressed Enter in a text field. `screen` is the
+/// screen's root or any node around it. Every system sees it, and asking
+/// takes nothing from `ponko_ctx_ui_next_event_ex` (Rust `Ui::action`).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_action(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 0, c"buy".as_ptr(), &mut false) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `action` NUL-terminated; `out_used` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_ui_action(
+    ctx: *mut PonkoCtx,
+    target: u64,
+    screen: u64,
+    action: *const c_char,
+    out_used: *mut bool,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let action = crate::text(action)?;
+        with_ui(ctx, target, |ui| {
+            let screen = existing(ui, screen)?;
+            out(out_used, ui.action(screen, action))
         })
     })
 }

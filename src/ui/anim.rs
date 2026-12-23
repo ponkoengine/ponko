@@ -691,12 +691,23 @@ impl Look {
 
 /// What a node's state (idle, hovered, ...) gives it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct StateLook {
-    fill: Color,
-    scale: f32,
+pub(super) struct StateLook {
+    pub fill: Color,
+    /// The color of its text and marks.
+    pub ink: Color,
+    pub scale: f32,
 }
 
 impl StateLook {
+    /// `paint` in no state.
+    pub(super) fn plain(paint: &super::UiPaint) -> Self {
+        Self {
+            fill: paint.background,
+            ink: paint.color,
+            scale: 1.0,
+        }
+    }
+
     fn mix(a: Self, b: Self, k: f32) -> Self {
         if k >= 1.0 {
             return b;
@@ -705,13 +716,10 @@ impl StateLook {
             return a;
         }
         let m = |x: f32, y: f32| x + (y - x) * k;
+        let color = |a: Color, b: Color| Color::rgba(m(a.r, b.r), m(a.g, b.g), m(a.b, b.b), m(a.a, b.a));
         Self {
-            fill: Color::rgba(
-                m(a.fill.r, b.fill.r),
-                m(a.fill.g, b.fill.g),
-                m(a.fill.b, b.fill.b),
-                m(a.fill.a, b.fill.a),
-            ),
+            fill: color(a.fill, b.fill),
+            ink: color(a.ink, b.ink),
             scale: m(a.scale, b.scale),
         }
     }
@@ -745,6 +753,7 @@ impl Default for NodeMotion {
     fn default() -> Self {
         let clear = StateLook {
             fill: Color::rgba(0.0, 0.0, 0.0, 0.0),
+            ink: Color::rgba(0.0, 0.0, 0.0, 0.0),
             scale: 1.0,
         };
         Self {
@@ -901,7 +910,7 @@ impl Ui {
                 self.motion.tracks[i].pass = f32::NAN;
                 any_ended = true;
                 if t.report {
-                    self.events.push_back(UiEvent::AnimationDone(t.node));
+                    self.events.push(UiEvent::AnimationDone(t.node));
                 }
             }
             i += 1;
@@ -1360,6 +1369,7 @@ impl Ui {
         let state = self.paint_state(id);
         Some(StateLook {
             fill: self.fill_in(id, state)?,
+            ink: self.ink_in(id, state)?,
             scale: if state == super::widgets_draw::PaintState::Pressed {
                 self.theme.press_scale
             } else {
@@ -1413,6 +1423,11 @@ impl Ui {
         }
         let k = self.theme.transition.progress((self.motion.time - fade.start) as f32);
         Some(StateLook::mix(fade.from, fade.to, k))
+    }
+
+    /// How node `id` is drawn now.
+    pub(super) fn shown_look(&self, id: UiId) -> Option<StateLook> {
+        self.shown_state(id)
     }
 
     /// The fill node `id` is drawn with now.

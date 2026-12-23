@@ -618,7 +618,7 @@ impl<'p> Importer<'p> {
                 let along = scale[axis.min(2)];
                 let across = (0..3).filter(|&a| a != axis).map(|a| scale[a]).fold(0.0, f32::max);
                 let r = b["m_Radius"].as_f32().unwrap_or(0.5) * across;
-                let h = (b["m_Height"].as_f32().unwrap_or(2.0) * along - 2.0 * r).max(0.0);
+                let h = b["m_Height"].as_f32().unwrap_or(2.0) * along;
                 rotation *= match axis {
                     0 => Quat::from_rotation_z(std::f32::consts::FRAC_PI_2),
                     2 => Quat::from_rotation_x(std::f32::consts::FRAC_PI_2),

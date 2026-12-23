@@ -10,7 +10,9 @@
 //! instances while the camera sees it, so their order there says nothing
 //! about where they are, and changes as other models come and go.
 
+use super::resources::GpuMaterial;
 use super::{FADED, Instance3D, Renderer3D, Run};
+use crate::three::MIRRORED;
 use crate::three::strips::StripRun;
 
 #[derive(Clone, Copy)]
@@ -169,6 +171,17 @@ impl StateCounters {
     }
 }
 
+/// Tells the pipelines apart that material `m` draws run `run_mesh` with
+/// (the shader, cut-out, sides, the run's flags, per-model storage).
+fn pipeline_key(m: &GpuMaterial, run_mesh: u32, buffered: bool) -> u32 {
+    (m.shader << 5)
+        | u32::from(m.cutout) << 4
+        | u32::from(m.double_sided) << 3
+        | u32::from(run_mesh & FADED != 0) << 2
+        | u32::from(run_mesh & MIRRORED != 0) << 1
+        | u32::from(buffered)
+}
+
 impl Renderer3D {
     /// What a run's opaque draws bind, as a sort key: its first solid
     /// part's pipeline (shader, cut-out, sides, dither, per-model storage),
@@ -176,7 +189,6 @@ impl Renderer3D {
     /// override is keyed by the override. Runs with only transparent parts,
     /// which these passes skip, go last.
     fn state_key(&self, &(mesh, _, _): &Run) -> (u32, u32, u32) {
-        let fading = mesh & FADED != 0;
         let base = &self.resources.meshes[self.base(mesh) as usize];
         let solid = base
             .parts
@@ -188,12 +200,7 @@ impl Renderer3D {
         let Some((id, m)) = solid else {
             return (u32::MAX, u32::MAX, mesh);
         };
-        let pipeline = (m.shader << 4)
-            | u32::from(m.cutout) << 3
-            | u32::from(m.double_sided) << 2
-            | u32::from(fading) << 1
-            | u32::from(base.gpu_buffer.is_some());
-        (pipeline, id, mesh)
+        (pipeline_key(m, mesh, base.gpu_buffer.is_some()), id, mesh)
     }
 
     /// Sorts `runs` by the state their draws bind (see [`Self::state_key`]),
@@ -256,11 +263,7 @@ impl Renderer3D {
                 if m.transparent {
                     continue;
                 }
-                let pipeline = (m.shader << 4)
-                    | u32::from(m.cutout) << 3
-                    | u32::from(m.double_sided) << 2
-                    | u32::from(run.0 & FADED != 0) << 1
-                    | u32::from(mesh.gpu_buffer.is_some());
+                let pipeline = pipeline_key(m, run.0, mesh.gpu_buffer.is_some());
                 let buffers = if mesh.allocation.is_some() {
                     0
                 } else {
@@ -940,11 +943,7 @@ impl Renderer3D {
                 if m.transparent {
                     continue;
                 }
-                let pipeline = (m.shader << 4)
-                    | u32::from(m.cutout) << 3
-                    | u32::from(m.double_sided) << 2
-                    | u32::from(mesh & FADED != 0) << 1
-                    | u32::from(geometry.gpu_buffer.is_some());
+                let pipeline = pipeline_key(m, mesh, geometry.gpu_buffer.is_some());
                 // Arena meshes share both bindings. Dedicated meshes keep
                 // their own group so depth ordering cannot add switches.
                 let buffers = if geometry.allocation.is_some() {

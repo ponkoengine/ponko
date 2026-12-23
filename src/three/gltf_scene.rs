@@ -263,11 +263,26 @@ impl ShapeKey {
     }
 }
 
-/// Whether colliders of `kind` are collision meshes (hulls and triangle
-/// meshes), fitted to a node's mesh once and scaled where they are used.
+/// Whether colliders of `kind` stretch as the mesh they are fitted to
+/// does, so one fitted to the mesh as it is fits at every scale.
 #[cfg(feature = "physics3d")]
 fn fits_unscaled(kind: NodeCollider) -> bool {
-    matches!(kind, NodeCollider::Hull | NodeCollider::Trimesh)
+    !matches!(kind, NodeCollider::Sphere | NodeCollider::Capsule)
+}
+
+/// The sphere or capsule that is `fitted` on an entity with this `scale`
+/// ([`Collider::at_scale`](crate::d3::Collider::at_scale)).
+#[cfg(feature = "physics3d")]
+fn without_scale(fitted: crate::d3::Collider, scale: Vec3) -> crate::d3::Collider {
+    use crate::d3::{Collider, Shape};
+    let own = Vec3::select(scale.cmpeq(Vec3::ZERO), Vec3::ONE, scale);
+    let by = own.abs();
+    let shape = match fitted.shape {
+        Shape::Sphere { radius } => Collider::sphere(radius / by.max_element()),
+        Shape::Capsule { height, radius } => Collider::capsule(height / by.y, radius / by.x.max(by.z)),
+        _ => fitted,
+    };
+    shape.offset(fitted.offset / own)
 }
 
 /// The collision mesh of `c`, if it has one (hulls and triangle meshes).
@@ -721,16 +736,14 @@ impl Plan {
     /// collider's space: `i`'s own, with `i`'s scale already in the parts.
     #[cfg(feature = "physics3d")]
     fn parts(&self, i: usize) -> Vec<(usize, Transform3D)> {
-        let own = Transform3D {
-            scale: self.nodes[i].world.scale,
-            ..Transform3D::default()
-        };
         let place = |part: usize| {
             let up = std::iter::successors(self.nodes[part].parent, |&p| self.nodes[p].parent);
             let mut chain: Vec<usize> = up.take_while(|&p| p != i).collect();
             chain.reverse();
             chain.push(part);
-            chain.iter().fold(own, |at, &n| compose3d(&at, &self.nodes[n].local))
+            chain
+                .iter()
+                .fold(Transform3D::default(), |at, &n| compose3d(&at, &self.nodes[n].local))
         };
         let of = |n: &usize| self.nodes[*n].part_of == Some(i);
         (0..self.nodes.len()).filter(of).map(|n| (n, place(n))).collect()
@@ -790,7 +803,7 @@ pub(super) fn fit_primitive(kind: NodeCollider, corners: &[Vec3]) -> Option<crat
         }
         NodeCollider::Capsule => {
             let radius = (size.x.max(size.z) * 0.5).max(1e-3);
-            Collider::capsule((size.y - 2.0 * radius).max(0.0), radius)
+            Collider::capsule(size.y, radius)
         }
         NodeCollider::Hull | NodeCollider::Trimesh | NodeCollider::Children => return None,
     };
@@ -1676,11 +1689,11 @@ impl Ctx {
         Ok((plan, old, at))
     }
 
-    /// Makes the colliders the plan asks for, each from its node's mesh
-    /// scaled as the node is in the file: a box, sphere or capsule fitted
-    /// to the scaled mesh, a hull or triangle mesh fitted to it unscaled
-    /// and scaled where it is used ([`Shape::ScaledMesh`](crate::d3::Shape::ScaledMesh)),
-    /// so nodes of one mesh at every scale, mirrored too, share it. Shapes
+    /// Makes the colliders the plan asks for, each from its node's mesh. The
+    /// node's entity has its scale and the collider takes it from there, so
+    /// nodes of one mesh at every scale, mirrored too, share a shape. A
+    /// sphere and a capsule are fitted to the scaled mesh, as a stretched
+    /// one takes the larger scale. Shapes
     /// already in `made` (by what they fit, see [`ShapeKey`]) are used
     /// again; the ones made here come back too, to add to the file's
     /// share. On an error those are freed.
@@ -1720,8 +1733,6 @@ impl Ctx {
             let Some(mesh) = &nodes[source].mesh else {
                 return Err(fail(self, &fresh, &node.path, "\"ponko:collider\" needs a mesh to fit"));
             };
-            // Colliders don't take the transform's scale: put it in the
-            // shape, or for a collision mesh on the collider.
             let level = if source == i {
                 Transform3D::default()
             } else {
@@ -1743,18 +1754,13 @@ impl Ctx {
                     let fit_scale = if fits_unscaled(kind) { Vec3::ONE } else { scale };
                     let to_node = Mat4::from_scale(fit_scale) * level_matrix(&level);
                     match self.fit_collider(kind, &mesh.data, to_node) {
-                        Ok(shape) => *fresh.entry(key).or_insert(shape),
+                        Ok(shape) if fits_unscaled(kind) => *fresh.entry(key).or_insert(shape),
+                        Ok(shape) => *fresh.entry(key).or_insert(without_scale(shape, scale)),
                         Err(message) => return Err(fail(self, &fresh, &node.path, message)),
                     }
                 }
             };
-            let mut collider = shape;
-            if let crate::d3::Shape::Mesh(mesh) = collider.shape
-                && scale != Vec3::ONE
-            {
-                collider.shape = crate::d3::Shape::ScaledMesh { mesh, scale };
-            }
-            out.push(ColliderPlan::new(i, collider, &node.props, by_clip));
+            out.push(ColliderPlan::new(i, shape, &node.props, by_clip));
         }
         Ok((out, fresh))
     }
