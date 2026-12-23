@@ -446,6 +446,55 @@ fn events_fire_once_per_crossing_including_loop_wraps() {
     );
 }
 
+fn fired(s: &mut Skeleton) -> Vec<String> {
+    s.drain_events().map(|e| e.to_string()).collect()
+}
+
+#[test]
+fn an_event_at_zero_fires_as_a_clip_is_entered_and_only_once() {
+    let mut data = arm();
+    data.add_clip(Clip::new("slash", 1.0).with_event(0.0, "swing"));
+    let mut s = Skeleton::new(Arc::new(data));
+    s.play_once("slash");
+    s.update(0.0);
+    assert!(fired(&mut s).is_empty(), "no time, no events");
+    for expected in [1, 0, 0] {
+        s.update(0.4);
+        assert_eq!(fired(&mut s).len(), expected);
+    }
+    s.play_once("slash");
+    s.update(0.1);
+    assert_eq!(fired(&mut s), ["swing"]);
+}
+
+#[test]
+fn events_up_to_the_exit_time_come_before_the_next_states() {
+    for dt in [1.0 / 144.0, 1.0 / 60.0, 1.0 / 30.0, 0.25, 2.0] {
+        for looping in [false, true] {
+            let mut data = arm();
+            data.add_clip(
+                Clip::new("attack", 1.0)
+                    .with_event(0.0, "swing")
+                    .with_event(1.0, "over"),
+            );
+            data.add_clip(Clip::new("idle", 1.0).with_event(0.0, "idle"));
+            let mut attack = SkeletonState::new("attack", SkeletonMotion::Clip(0));
+            attack.looping = looping;
+            let idle = SkeletonState::new("idle", SkeletonMotion::Clip(1)).once();
+            let exit = AnimationTransition::new(StateId(0), StateId(1)).with_exit_time(1.0);
+            data.set_graph(SkeletonGraph::new(vec![], vec![attack, idle], vec![exit], StateId(0)).unwrap())
+                .unwrap();
+            let mut s = Skeleton::new(Arc::new(data));
+            let mut time = 0.0;
+            while time < 1.5 {
+                s.update(dt);
+                time += dt;
+            }
+            assert_eq!(fired(&mut s), ["swing", "over", "idle"], "{dt} {looping}");
+        }
+    }
+}
+
 #[test]
 fn slot_tracks_swap_attachments_hide_slots_and_reorder_drawing() {
     let mut data = arm();

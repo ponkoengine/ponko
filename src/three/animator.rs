@@ -1,7 +1,7 @@
 //! Shared animation graphs and per-entity playback.
 use super::{AnimationClip, Skeleton, Transform3D};
 use crate::anim::graph::{
-    AnimationEvent, AnimationGraphError, AnimationParameter, AnimationTransition, ParamId, StateId,
+    AnimationEvent, AnimationGraphError, AnimationParameter, AnimationTransition, MAX_EVENTS, ParamId, Played, StateId,
 };
 use crate::anim::graph::{
     check_command, check_parameters, check_transitions, consume_triggers, expect_kind, float_parameter,
@@ -791,8 +791,11 @@ fn angle_delta(a: f32, b: f32) -> f32 {
 /// Buffers allocate on first use or skeleton changes, never in steady state.
 /// Interruptions freeze the last displayed mixed pose as the new fade source;
 /// ordinary fades continue advancing the outgoing state. Only the destination
-/// emits events and tests transitions. Events accumulate until drained, up to
-/// 64 entries; excess events are dropped, retaining the earliest events.
+/// emits events and tests transitions. An event at the very point a state is
+/// entered fires with the first time that passes in it; the events a state
+/// crosses up to a transition's exit time come before those of the next state.
+/// Events accumulate until drained, up to 64 entries; excess events are
+/// dropped, retaining the earliest events.
 /// ```
 /// use ponko::prelude::*;
 /// let mut s = ponko::anim::Skeleton::new(vec![]);
@@ -810,6 +813,8 @@ pub struct Animator {
     /// f32 counting up would step in milliseconds after hours in one
     /// looping state, and the animation would run slow and judder.
     time: f64,
+    /// Where the state was entered (normalized), until time first passes in it.
+    entered: Option<f64>,
     fade: Option<Fade>,
     pending: Option<(usize, f32, f32)>,
     buffers: Option<(Skeleton, Skeleton, Skeleton)>,
@@ -841,10 +846,11 @@ impl Animator {
             state: graph.initial,
             graph,
             time: 0.,
+            entered: Some(0.),
             fade: None,
             pending: None,
             buffers: None,
-            events: Vec::with_capacity(64),
+            events: Vec::with_capacity(MAX_EVENTS),
             layers: Vec::new(),
             root_delta: RootMotion::default(),
             extract_root_motion: false,
@@ -1284,7 +1290,13 @@ impl Animator {
         };
         let command = command.or_else(|| {
             selected.map(|i| {
-                let t = &self.graph.transitions[i];
+                let graph = self.graph.clone();
+                let t = &graph.transitions[i];
+                // It leaves at its exit time, which this update reaches.
+                if let (Some(_), Some(exit)) = (t.from, t.exit_time) {
+                    let to = self.advance(self.state, self.time, dt);
+                    self.collect_events(dt, to, Some(f64::from(exit)));
+                }
                 consume_triggers(&mut self.parameters, t);
                 (t.to.0, t.duration, t.offset)
             })
@@ -1313,10 +1325,16 @@ impl Animator {
             if !s.looping {
                 self.time = self.time.min(f64::from(s.motion.duration()));
             }
+            let offset = f64::from(offset);
+            self.entered = Some(if s.looping { offset } else { offset.min(1.) });
         }
         let old = self.time;
-        self.time = self.advance(self.state, self.time, dt);
-        self.collect_events(old, self.time);
+        let new = self.advance(self.state, self.time, dt);
+        self.collect_events(dt, new, None);
+        self.time = new;
+        if dt > 0. {
+            self.entered = None;
+        }
         self.root_delta = RootMotion::default();
         if (self.extract_root_motion || self.apply_root_motion) && self.root_joint < skeleton.joints().len() {
             let state = &self.graph.states[self.state];
@@ -1376,31 +1394,25 @@ impl Animator {
         skeleton.pose.clone_from(&output.pose);
         skeleton.morphs.clone_from(&output.morphs);
     }
-    fn collect_events(&mut self, old: f64, new: f64) {
+    /// Collects the events the state crosses from its clock now to `new`
+    /// seconds in `dt`, or only up to normalized time `exit`, where it is left.
+    fn collect_events(&mut self, dt: f32, new: f64, exit: Option<f64>) {
         let state = &self.graph.states[self.state];
-        let d = state.motion.duration();
-        if d <= 0. || new <= old || state.events.is_empty() {
+        if dt <= 0. || state.events.is_empty() {
             return;
         }
-        let start = old / f64::from(d);
-        let end = new / f64::from(d);
-        let mut cycle = if state.looping { start.floor() } else { 0. };
-        while cycle <= end.floor() && self.events.len() < 64 {
-            for e in &state.events {
-                let at = cycle + f64::from(e.time);
-                if at > start && at <= end && self.events.len() < 64 {
-                    self.events.push(e.name.clone());
-                }
-            }
-            if !state.looping {
-                break;
-            }
-            let next = cycle + 1.;
-            if next == cycle {
-                break;
-            }
-            cycle = next;
+        let d = f64::from(state.motion.duration());
+        let normalized = |time: f64| if d > 0. { time / d } else { 0. };
+        let from = self.entered.unwrap_or_else(|| normalized(self.time));
+        let to = exit.map_or(normalized(new), |exit| normalized(new).min(exit));
+        Played {
+            from,
+            to: to.max(from),
+            looping: state.looping,
+            entered: self.entered.is_some(),
+            left: exit.is_some(),
         }
+        .collect(&state.events, &mut self.events);
     }
 }
 #[cfg(test)]
@@ -1788,6 +1800,52 @@ mod tests {
         assert_eq!(a.drain_events().count(), 0);
         a.update(100., &mut s);
         assert_eq!(a.drain_events().count(), 64);
+    }
+    fn fired(a: &mut Animator) -> Vec<String> {
+        a.drain_events().map(|e| e.to_string()).collect()
+    }
+    #[test]
+    fn an_event_at_zero_fires_as_a_state_is_entered_and_only_once() {
+        let mut s = skeleton();
+        let once = AnimationState::new(Motion::Clip(clip(&s, 0.)))
+            .with_looping(false)
+            .with_event(AnimationEvent::new(0., "swing"));
+        let mut a = Animator::new(graph(vec![], vec![once], vec![], 0));
+        a.update(0., &mut s);
+        assert!(fired(&mut a).is_empty(), "no time, no events");
+        for expected in [1, 0, 0] {
+            a.update(0.4, &mut s);
+            assert_eq!(fired(&mut a).len(), expected);
+        }
+        a.play(StateId(0), 0.);
+        a.update(0.1, &mut s);
+        assert_eq!(fired(&mut a), ["swing"]);
+        a.play(StateId(0), 0.5);
+        a.update(0.1, &mut s);
+        assert!(fired(&mut a).is_empty(), "entered after it");
+    }
+    #[test]
+    fn events_up_to_the_exit_time_come_before_the_next_states() {
+        for dt in [1. / 144., 1. / 60., 1. / 30., 0.25, 2.] {
+            let mut s = skeleton();
+            for looping in [false, true] {
+                let attack = AnimationState::new(Motion::Clip(clip(&s, 0.)))
+                    .with_looping(looping)
+                    .with_event(AnimationEvent::new(0., "swing"))
+                    .with_event(AnimationEvent::new(0.98, "over"));
+                let idle = AnimationState::new(Motion::Clip(clip(&s, 1.)))
+                    .with_looping(false)
+                    .with_event(AnimationEvent::new(0., "idle"));
+                let exit = AnimationTransition::new(StateId(0), StateId(1)).with_exit_time(1.);
+                let mut a = Animator::new(graph(vec![], vec![attack, idle], vec![exit], 0));
+                let mut time = 0.;
+                while time < 1.5 {
+                    a.update(dt, &mut s);
+                    time += dt;
+                }
+                assert_eq!(fired(&mut a), ["swing", "over", "idle"], "{dt} {looping}");
+            }
+        }
     }
     #[test]
     fn child_time_scale_and_parameter_speed_multiply_and_clamping_holds_end() {

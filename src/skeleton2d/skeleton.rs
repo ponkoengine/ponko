@@ -13,12 +13,11 @@ use super::data::{
 use super::graph::{SkeletonGraph, SkeletonMotion};
 use super::path::{PATH_VALUES, PathScratch};
 use super::physics::{PHYSICS_VALUES, Spring};
-use crate::anim::graph::{check_command, consume_triggers, select_transition, set_bool, set_float, set_trigger};
+use crate::anim::graph::{
+    MAX_EVENTS, Played, check_command, consume_triggers, select_transition, set_bool, set_float, set_trigger,
+};
 use crate::anim::{AnimationGraphError, AnimationParameter, ParamId, StateId};
 use crate::color::Color;
-
-/// Events kept until drained; later ones are dropped.
-const MAX_EVENTS: usize = 64;
 
 /// What plays: a clip by index, or a state of the graph.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -79,6 +78,9 @@ pub struct Skeleton {
     graph: Option<Arc<SkeletonGraph>>,
     parameters: Vec<AnimationParameter>,
     play: Option<Play>,
+    /// No time has passed yet since it entered what plays (or was moved to
+    /// another point of it).
+    entered: bool,
     fade: Option<Fade>,
     pending: Option<(Playing, f32, f32, bool)>,
     events: Vec<Arc<str>>,
@@ -132,6 +134,7 @@ impl Skeleton {
             graph: None,
             parameters: Vec::new(),
             play: None,
+            entered: true,
             fade: None,
             pending: None,
             events: Vec::with_capacity(MAX_EVENTS),
@@ -193,6 +196,7 @@ impl Skeleton {
             time: 0.0,
             looping: g.states[g.initial].looping,
         });
+        self.entered = true;
         self.fade = None;
         self.pending = None;
         self.pose_constraints();
@@ -205,7 +209,7 @@ impl Skeleton {
     /// parameters keep their values by name, the rest starts over.
     pub(crate) fn rebind(&mut self, data: Arc<SkeletonData>) {
         let old = std::mem::replace(&mut self.data, data);
-        let play = self.play;
+        let (play, entered) = (self.play, self.entered);
         let old_graph = self.graph.clone();
         let old_parameters = std::mem::take(&mut self.parameters);
         let skin = old.skins.get(self.skin).cloned();
@@ -231,6 +235,7 @@ impl Skeleton {
             };
             if let Some(what) = what {
                 self.play = Some(Play { what, ..play });
+                self.entered = entered;
             }
         }
         self.update(0.0);
@@ -275,6 +280,8 @@ impl Skeleton {
             time: f64::from(time),
             looping,
         });
+        // Further in, whatever is keyed there fired before it was saved.
+        self.entered = time == 0.0;
         self.fade = None;
         self.pending = None;
         true
@@ -446,11 +453,16 @@ impl Skeleton {
     }
 
     /// Sets how far it is (see [`normalized_time`](Self::normalized_time)).
+    /// An event at that point fires with the next update, as when a clip is
+    /// entered there.
     pub fn set_normalized_time(&mut self, time: f32) {
+        let at = f64::from(time.max(0.0));
         if let Some(p) = &mut self.play
             && time.is_finite()
+            && at != p.time
         {
-            p.time = f64::from(time.max(0.0));
+            p.time = at;
+            self.entered = true;
         }
     }
 
@@ -566,7 +578,10 @@ impl Skeleton {
         set_trigger(&mut self.parameters, p, value)
     }
 
-    /// Takes every event that fired since the last call, oldest first.
+    /// Takes every event that fired since the last call, oldest first. An
+    /// event at the very point where a clip or state is entered fires with
+    /// the first update that moves its clock on; the events a state crosses
+    /// up to a transition's exit time come before those of the next state.
     pub fn drain_events(&mut self) -> impl Iterator<Item = Arc<str>> + '_ {
         self.events.drain(..)
     }
@@ -862,6 +877,10 @@ impl Skeleton {
             if let Some(i) = selected {
                 let graph = graph.clone();
                 let t = &graph.transitions[i];
+                // It leaves at its exit time, which this update reaches.
+                if let (Some(_), Some(exit)) = (t.from, t.exit_time) {
+                    self.collect_events(play, dt, next, Some(f64::from(exit)));
+                }
                 consume_triggers(&mut self.parameters, t);
                 command = Some((
                     Playing::State(t.to.0),
@@ -891,12 +910,15 @@ impl Skeleton {
                 _ => None,
             };
             self.play = Some(new);
+            self.entered = true;
         }
         if let Some(play) = self.play {
             let next = self.advance(play, dt);
-            self.collect_events(play.what, play.time, next.time, play.looping);
-            self.reset_springs(play.what, play.time, next.time, play.looping);
+            self.collect_events(play, dt, next.time, None);
             self.play = Some(next);
+            if dt > 0.0 {
+                self.entered = false;
+            }
         }
         if let Some(mut fade) = self.fade.take() {
             fade.elapsed += dt;
@@ -918,41 +940,6 @@ impl Skeleton {
     pub fn reset_physics(&mut self) {
         for s in &mut self.springs {
             s.reset();
-        }
-    }
-
-    /// Starts over the springs whose physics keys reset between normalized
-    /// times `old` and `new` of what plays.
-    fn reset_springs(&mut self, what: Playing, old: f64, new: f64, looping: bool) {
-        if new <= old {
-            return;
-        }
-        let (clip, _) = self.dominant(what, old, looping);
-        let data = self.data.clone();
-        let clip = &data.clips[clip];
-        if clip.physics.is_empty() || clip.duration <= 0.0 {
-            return;
-        }
-        for track in &clip.physics {
-            for &seconds in &track.reset {
-                let at = f64::from((seconds / clip.duration).clamp(0.0, 1.0));
-                let mut cycle = if looping { old.floor() } else { 0.0 };
-                let mut hit = false;
-                while cycle <= new.floor() {
-                    let t = cycle + at;
-                    hit |= t > old && t <= new;
-                    if !looping {
-                        break;
-                    }
-                    cycle += 1.0;
-                }
-                if hit {
-                    match track.constraint {
-                        Some(c) => self.springs[c].reset(),
-                        None => self.reset_physics(),
-                    }
-                }
-            }
         }
     }
 
@@ -1008,28 +995,36 @@ impl Skeleton {
         (clip, phase(time, looping) * self.data.clips[clip].duration)
     }
 
-    fn collect_events(&mut self, what: Playing, old: f64, new: f64, looping: bool) {
-        if new <= old {
+    /// Collects the events `play` crosses from its time to `to` in `dt`, or
+    /// only up to normalized time `exit`, where it is left; and starts over
+    /// the springs whose physics keys reset on the way.
+    fn collect_events(&mut self, play: Play, dt: f32, to: f64, exit: Option<f64>) {
+        if dt <= 0.0 {
             return;
         }
-        let (clip, _) = self.dominant(what, old, looping);
-        let events = &self.data.clips[clip].events;
-        if events.is_empty() {
+        let (clip, _) = self.dominant(play.what, play.time, play.looping);
+        let data = self.data.clone();
+        let clip = &data.clips[clip];
+        let played = Played {
+            from: play.time,
+            to: exit.map_or(to, |exit| to.min(exit)).max(play.time),
+            // A clip without a length has no loops.
+            looping: play.looping && clip.duration > 0.0,
+            entered: self.entered,
+            left: exit.is_some(),
+        };
+        played.collect(&clip.events, &mut self.events);
+        if clip.duration <= 0.0 {
             return;
         }
-        let (start, end) = (old, new);
-        let mut cycle = if looping { start.floor() } else { 0.0 };
-        while cycle <= end.floor() && self.events.len() < MAX_EVENTS {
-            for e in events {
-                let at = cycle + f64::from(e.time);
-                if at > start && at <= end && self.events.len() < MAX_EVENTS {
-                    self.events.push(e.name.clone());
+        for track in &clip.physics {
+            let reset = |&seconds: &f32| played.crosses((seconds / clip.duration).clamp(0.0, 1.0));
+            if track.reset.iter().any(reset) {
+                match track.constraint {
+                    Some(c) => self.springs[c].reset(),
+                    None => self.reset_physics(),
                 }
             }
-            if !looping {
-                break;
-            }
-            cycle += 1.0;
         }
     }
 
