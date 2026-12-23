@@ -11,6 +11,7 @@ mod game;
 use game::*; // in your project: `use <your crate>::*;`
 // ANCHOR: uses
 use ponko::actions::InputEvent;
+use ponko::anim::CharacterAnimator;
 use ponko::d3::{Character, Transform};
 use ponko::prelude::*;
 use ponko::scenario::{InputScenario, ScenarioCheck};
@@ -60,6 +61,8 @@ fn holding_w_walks_forward() {
     let walked = START.z - at.z;
     assert!((3.8..4.2).contains(&walked), "walked {walked} m: {at}");
     assert!(grounded && at.x.abs() < 0.01, "straight, on the ground: {at}");
+    let anim = world.get::<CharacterAnimator>(world.resource::<Player>().entity);
+    assert!(anim.expect("an animated walker").is_playing("idle"), "it stopped");
 }
 
 #[test]

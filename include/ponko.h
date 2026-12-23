@@ -5588,6 +5588,59 @@ enum PonkoStatus ponko_ctx_animator_next_event(struct PonkoCtx *ctx,
                                                size_t capacity,
                                                bool *out_found);
 
+enum PonkoStatus ponko_ctx_load_character(struct PonkoCtx *ctx,
+                                          uint64_t entity_bits,
+                                          const char *path);
+
+enum PonkoStatus ponko_ctx_character_animator_add_clips(struct PonkoCtx *ctx,
+                                                        uint64_t entity_bits,
+                                                        const char *path);
+
+enum PonkoStatus ponko_ctx_character_animator_add_event(struct PonkoCtx *ctx,
+                                                        uint64_t entity_bits,
+                                                        const char *clip,
+                                                        float at,
+                                                        const char *event);
+
+enum PonkoStatus ponko_ctx_character_animator_play(struct PonkoCtx *ctx,
+                                                   uint64_t entity_bits,
+                                                   const char *clip);
+
+enum PonkoStatus ponko_ctx_character_animator_play_once(struct PonkoCtx *ctx,
+                                                        uint64_t entity_bits,
+                                                        const char *clip,
+                                                        const char *only,
+                                                        bool hold);
+
+enum PonkoStatus ponko_ctx_character_animator_stop_once(struct PonkoCtx *ctx, uint64_t entity_bits);
+
+enum PonkoStatus ponko_ctx_character_animator_match_speed(struct PonkoCtx *ctx,
+                                                          uint64_t entity_bits,
+                                                          const char *clip,
+                                                          float speed,
+                                                          float made_for);
+
+enum PonkoStatus ponko_ctx_character_animator_is_playing(struct PonkoCtx *ctx,
+                                                         uint64_t entity_bits,
+                                                         const char *clip,
+                                                         bool *out_playing);
+
+enum PonkoStatus ponko_ctx_character_animator_finished(struct PonkoCtx *ctx,
+                                                       uint64_t entity_bits,
+                                                       const char *clip,
+                                                       bool *out_finished);
+
+enum PonkoStatus ponko_ctx_character_animator_configure(struct PonkoCtx *ctx,
+                                                        uint64_t entity_bits,
+                                                        float fade,
+                                                        bool root_motion);
+
+enum PonkoStatus ponko_ctx_character_animator_next_event(struct PonkoCtx *ctx,
+                                                         uint64_t entity_bits,
+                                                         char *buffer,
+                                                         size_t capacity,
+                                                         bool *out_found);
+
 enum PonkoStatus ponko_ctx_animator_add_layer(struct PonkoCtx *ctx,
                                               uint64_t entity_bits,
                                               const struct PonkoAnimationGraph *graph,

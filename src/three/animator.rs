@@ -11,6 +11,8 @@ use glam::{Quat, Vec2, Vec3};
 use ponko_ecs::Component;
 use std::sync::Arc;
 
+pub(crate) mod character;
+
 /// An overlay of an [`Animator`], as [`Animator::add_layer`] returns it:
 /// overlays are numbered from 0 in the order they were added (the base
 /// layer has none).
@@ -738,6 +740,13 @@ impl Default for RootMotion {
             position: Vec3::ZERO,
             rotation: Quat::IDENTITY,
         }
+    }
+}
+impl RootMotion {
+    /// Moves an entity by it.
+    pub(crate) fn apply(self, t: &mut Transform3D) {
+        t.position += t.rotation * (self.position * t.scale);
+        t.rotation = (t.rotation * self.rotation).normalize();
     }
 }
 /// Horizontal root movement and the turn made during it, seen from the way
