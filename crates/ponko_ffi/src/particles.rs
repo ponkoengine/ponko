@@ -360,6 +360,44 @@ fn emitter(c: &mut Ctx, bits: u64) -> Result<&mut ParticleEmitter3D, Failure> {
         .ok_or_else(|| invalid("entity has no particle emitter"))
 }
 
+/// Ends the emission of `entity`'s emitter; the living particles finish
+/// (Rust `ParticleEmitter::stop`). A later burst still works.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_particle_stop(std::ptr::null_mut(), 0) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_particle_stop(ctx: *mut PonkoCtx, entity_bits: u64) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            emitter(c, entity_bits)?.stop();
+            Ok(())
+        })
+    })
+}
+
+/// Despawns `entity`, with its children, once its effect is over (Rust
+/// `ParticleEmitter::then_despawn`): it emits no more by itself, or was
+/// stopped, and the last particle had its time.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_particle_then_despawn(std::ptr::null_mut(), 0) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_particle_then_despawn(ctx: *mut PonkoCtx, entity_bits: u64) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let emitter = emitter(c, entity_bits)?;
+            *emitter = std::mem::take(emitter).then_despawn();
+            Ok(())
+        })
+    })
+}
+
 /// Emits `count` particles from `entity`'s emitter on the next frame (capped
 /// by its `max_particles`).
 /// ```

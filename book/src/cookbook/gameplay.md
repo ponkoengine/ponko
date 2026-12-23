@@ -205,3 +205,24 @@ Each death may leave a coin behind, with a chance. It listens for `Died` from th
 
 </div>
 </div>
+
+## A puff of smoke when something dies
+
+`play_effect` plays a particle effect once, and its entity goes away by itself when the last particle is gone. The same settings look a little different each time. In 3D it is the same call with `d3::ParticleSettings` and a `Vec3`; `.facing(hit.normal)` turns sparks away from a wall, and `.attached_to(torch)` lets an effect follow something. See [Effects that play once](../drawing.md#effects-that-play-once).
+
+<div class="lang-pair">
+<div>
+
+```rust
+{{#include ../../../tests/cookbook_gameplay.rs:effect}}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../../examples/cpp/cookbook.cpp:effect}}
+```
+
+</div>
+</div>

@@ -178,7 +178,7 @@ text is placed in the window's safe area; see
 [A fixed play area on any screen](touch.md#a-fixed-play-area-on-any-screen).
 
 The hero leaves a trail of embers, lit braziers burn, and sparks, flares,
-stomps and losses throw short bursts (`ParticleEmitter` with additive
+stomps and losses throw short bursts (`ctx.play_effect`, with additive
 blending). Sprites animate from sprite sheets (`Animation`); the hero's sheet
 has idle, run, jump and fall frames, and it turns around with
 `Sprite::flip_x`, which mirrors only the picture. Sound
