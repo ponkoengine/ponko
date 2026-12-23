@@ -2880,6 +2880,7 @@ typedef struct PonkoNetPlayer {
   uint32_t ping_ms;
   bool is_host;
   bool is_me;
+  bool loading;
   char name[PONKO_PLAYER_NAME_BYTES];
 } PonkoNetPlayer;
 
@@ -7913,6 +7914,10 @@ enum PonkoStatus ponko_ctx_net_left(struct PonkoCtx *ctx,
 enum PonkoStatus ponko_ctx_net_spawn_players(struct PonkoCtx *ctx,
                                              const struct PonkoNetPlayer **out_players,
                                              size_t *out_count);
+
+enum PonkoStatus ponko_ctx_load_shared_level(struct PonkoCtx *ctx, const char *path);
+
+enum PonkoStatus ponko_ctx_net_level_loading(struct PonkoCtx *ctx, float *out_ready);
 
 enum PonkoStatus ponko_ctx_prefab_parts(struct PonkoCtx *ctx,
                                         uint64_t root,
