@@ -738,6 +738,8 @@ mod text3d_render_test;
 #[cfg(all(test, feature = "window", feature = "3d", feature = "text-shaping"))]
 mod text_shaping_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod tile_seams_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod touch_controls_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod transparency_bench;

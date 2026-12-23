@@ -40,6 +40,8 @@ ctx.world.spawn((ponko::d2::Transform::at(pos), sheet.sprite(5))); // frame 5
 Under the hood a sprite has a `region`, the part of its texture to show in
 texture pixels. `sheet.sprite(i)` is `Sprite::new(tex).with_region(sheet.frame(i))`,
 and `ctx.gfx.draw_ex` takes the same `region` in `DrawParams`.
+A sprite never takes color from the frames around its own, at any zoom, so
+a sheet needs no border between frames.
 
 For pixel art, turn smoothing off so pixels stay square:
 
