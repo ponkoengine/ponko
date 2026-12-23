@@ -370,10 +370,9 @@ fn unknown_value(key: &str, value: &str, names: &[&str]) -> String {
 
 /// The JSON Schema (draft 2020-12) of a glTF node's `extras` as the engine
 /// reads them, with every component reflected in `world` (its own schema
-/// where the component is described, any JSON where it isn't): for an
-/// editor or a script to check custom properties before exporting. `ponko
-/// schema` writes it for a game (see the guide's "From Blender to the
-/// game").
+/// where it is known, any JSON where it isn't): for an editor or a script to
+/// check custom properties before exporting (see the guide's "From Blender
+/// to the game").
 ///
 /// ```
 /// use ponko::prelude::*;
@@ -386,36 +385,7 @@ fn unknown_value(key: &str, value: &str, names: &[&str]) -> String {
 /// ```
 #[must_use]
 pub fn gltf_properties_schema(world: &ponko_ecs::World) -> Value {
-    let flag = json!({ "anyOf": [{ "type": "boolean" }, { "enum": [0, 1] }] });
-    let layer = json!({ "type": "integer", "minimum": 0, "maximum": 31 });
-    let layer_list = json!({ "anyOf": [layer, { "type": "array", "items": layer }, { "type": "string" }] });
-    let mut keys = Map::new();
-    for (name, about) in KEYS {
-        let mut schema = match name {
-            "collider" => json!({ "enum": NodeCollider::ALL.map(NodeCollider::name) }),
-            "body" => json!({ "enum": NodeBody::ALL.map(NodeBody::name) }),
-            "sensor" | "hidden" | "navmesh" | "shadows" => flag.clone(),
-            "layers" => layer_list.clone(),
-            "collision_layer" => json!({ "type": "string", "format": "collision-layer", "minLength": 1 }),
-            "spawn" => json!({ "anyOf": [{ "type": "string" }, { "const": true }] }),
-            "prefab" => json!({ "type": "string", "minLength": 1 }),
-            "play" | "play_once" => json!({ "anyOf": [
-                { "type": "string", "minLength": 1 },
-                { "type": "boolean" },
-                { "enum": [0, 1] },
-            ] }),
-            _ => json!({ "anyOf": [
-                { "type": "array", "minItems": 1, "items": { "type": "number", "minimum": 0, "maximum": 1 } },
-                { "type": "string" }
-            ] }),
-        };
-        schema["description"] = json!(about);
-        #[cfg(any(feature = "physics", feature = "physics3d"))]
-        if let Some(layers) = world.get_resource::<crate::collision::CollisionLayers>() {
-            crate::schema::fill_in_layers(&mut schema, &layers.names().collect::<Vec<_>>());
-        }
-        keys.insert(name.to_string(), schema);
-    }
+    let mut keys = convention();
     let (components, _) = crate::reflect::reflected_schemas(world);
     for c in components {
         let Some(name) = c["name"].as_str() else { continue };
@@ -442,7 +412,7 @@ pub fn gltf_properties_schema(world: &ponko_ecs::World) -> Value {
             "additionalProperties": false,
         }),
     );
-    json!({
+    let schema = json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "Ponko glTF node properties",
         "description": "The custom properties (glTF node extras) the engine reads. Keys without the ponko: prefix belong to the game and are not checked.",
@@ -452,7 +422,39 @@ pub fn gltf_properties_schema(world: &ponko_ecs::World) -> Value {
             { "not": { "pattern": "^ponko:" } },
             { "enum": names },
         ] },
-    })
+    });
+    crate::reflect::name_layers(world, schema)
+}
+
+/// The schema of each key of the convention, by its name without the prefix.
+pub(crate) fn convention() -> Map<String, Value> {
+    let flag = json!({ "anyOf": [{ "type": "boolean" }, { "enum": [0, 1] }] });
+    let layer = json!({ "type": "integer", "minimum": 0, "maximum": 31 });
+    let layer_list = json!({ "anyOf": [layer, { "type": "array", "items": layer }, { "type": "string" }] });
+    let mut keys = Map::new();
+    for (name, about) in KEYS {
+        let mut schema = match name {
+            "collider" => json!({ "enum": NodeCollider::ALL.map(NodeCollider::name) }),
+            "body" => json!({ "enum": NodeBody::ALL.map(NodeBody::name) }),
+            "sensor" | "hidden" | "navmesh" | "shadows" => flag.clone(),
+            "layers" => layer_list.clone(),
+            "collision_layer" => json!({ "type": "string", "format": "collision-layer", "minLength": 1 }),
+            "spawn" => json!({ "anyOf": [{ "type": "string" }, { "const": true }] }),
+            "prefab" => json!({ "type": "string", "minLength": 1 }),
+            "play" | "play_once" => json!({ "anyOf": [
+                { "type": "string", "minLength": 1 },
+                { "type": "boolean" },
+                { "enum": [0, 1] },
+            ] }),
+            _ => json!({ "anyOf": [
+                { "type": "array", "minItems": 1, "items": { "type": "number", "minimum": 0, "maximum": 1 } },
+                { "type": "string" }
+            ] }),
+        };
+        schema["description"] = json!(about);
+        keys.insert(name.to_string(), schema);
+    }
+    keys
 }
 
 #[cfg(test)]

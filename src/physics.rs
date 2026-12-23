@@ -31,10 +31,11 @@ pub use character::Character2D;
 pub use query::{Penetration, PointHit, QueryFilter, RayHit};
 pub use state::PhysicsState;
 
-/// Makes an entity a physics body. It also needs a [`Collider`]. It
-/// requires a [`d2::Transform`](crate::d2::Transform) and a [`Velocity`]:
-/// an entity that lacks them gets them (at the origin, at rest) when the
-/// body arrives, so a spawn names only what differs.
+/// Makes an entity a physics body. It also needs a [`Collider`].
+///
+/// It requires a [`d2::Transform`](crate::d2::Transform) and a [`Velocity`]:
+/// an entity that lacks them gets them (at the origin, at rest) when the body
+/// arrives, so a spawn names only what differs.
 ///
 /// ```
 /// use ponko::prelude::*;
@@ -50,10 +51,13 @@ pub struct RigidBody {
     /// Dynamic, fixed or kinematic.
     pub kind: BodyKind,
     /// 1 normal, 0 floats, negative falls up.
+    #[field(range = -1.0..=4.0)]
     pub gravity_scale: f32,
     /// Slows movement down over time (air drag); 0 none.
+    #[field(range = 0.0..=10.0, unit = "1/s")]
     pub linear_damping: f32,
     /// Slows spinning down over time; 0 none.
+    #[field(range = 0.0..=10.0, unit = "1/s")]
     pub angular_damping: f32,
     /// Never rotates (characters).
     pub lock_rotation: bool,
@@ -123,24 +127,28 @@ pub(crate) const MAX_POLYGON_POINTS: usize = 8;
 
 /// A collider's shape, in pixels, centered on the entity (plus
 /// [`Collider::offset`]) and turned with it.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(ponko_macros::Describe, Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum Shape {
     /// A circle.
     Circle {
-        /// In pixels.
+        /// From the middle to the edge.
+        #[field(range = 0.0..=500.0, unit = "px", handle = "radius")]
         radius: f32,
     },
     /// A rectangle `size` wide and high.
     Rect {
-        /// Width and height in pixels.
+        /// Width and height.
+        #[field(range = 0.0..=1000.0, unit = "px", handle = "box")]
         size: Vec2,
     },
     /// A vertical capsule: `height` between the centers of its round ends.
     Capsule {
-        /// Distance between the centers of the round ends, in pixels.
+        /// Distance between the centers of the round ends.
+        #[field(range = 0.0..=500.0, unit = "px")]
         height: f32,
-        /// Radius of the round ends, in pixels.
+        /// Radius of the round ends.
+        #[field(range = 0.0..=500.0, unit = "px", handle = "radius")]
         radius: f32,
     },
     /// A convex polygon: the convex hull of its corners, in pixels around
@@ -148,8 +156,10 @@ pub enum Shape {
     /// corners with [`Shape::points`].
     Polygon {
         /// The corners; only the first `count` are used.
+        #[field(unit = "px", handle = "points")]
         points: [Vec2; MAX_POLYGON_POINTS],
-        /// How many corners: 3 to [`MAX_POLYGON_POINTS`](Shape::MAX_POLYGON_POINTS).
+        /// How many corners: 3 to 8 ([`MAX_POLYGON_POINTS`](Shape::MAX_POLYGON_POINTS)).
+        #[field(range = 3.0..=8.0)]
         count: u8,
     },
 }
@@ -181,8 +191,9 @@ impl Shape {
 
 /// The solid shape of a body, and how it touches others. It requires a
 /// [`RigidBody`]: an entity that gets a collider without one gets
-/// [`RigidBody::fixed`] (a wall, a floor, a sensor that stays put), and
-/// with it a [`d2::Transform`](crate::d2::Transform) and a [`Velocity`].
+/// [`RigidBody::fixed`] (a wall, a floor, a sensor that stays put), and with
+/// it a [`d2::Transform`](crate::d2::Transform) and a [`Velocity`].
+///
 /// Give a body in the same spawn, or insert one, to make it move.
 ///
 /// ```
@@ -199,18 +210,22 @@ pub struct Collider {
     pub shape: Shape,
     /// Mass per square pixel (mass = density × area). Default 1.
     #[serde(default = "one")]
+    #[field(range = 0.0..=10.0)]
     pub density: f32,
     /// 0 ice, 1 rubber. Default 0.5.
     #[serde(default = "half")]
+    #[field(range = 0.0..=1.0)]
     pub friction: f32,
     /// Bounciness: 0 none, 1 keeps all its speed. Default 0.
     #[serde(default)]
+    #[field(range = 0.0..=1.0)]
     pub restitution: f32,
     /// Detects overlaps (sends [`CollisionStarted`]) but doesn't push.
     #[serde(default)]
     pub sensor: bool,
     /// Where the shape sits relative to the entity's position.
     #[serde(default)]
+    #[field(unit = "px", handle = "point")]
     pub offset: Vec2,
     /// What it is: the layer it is on. Which layers touch, the game says once
     /// with [`Game::collision_layers`](crate::game::Game::collision_layers).
@@ -422,8 +437,10 @@ impl Collider {
 #[repr(C)] // C sees it as PonkoVelocity.
 pub struct Velocity {
     /// Pixels per second.
+    #[field(unit = "px/s")]
     pub linear: Vec2,
     /// Radians per second, clockwise on screen.
+    #[field(unit = "rad/s")]
     pub angular: f32,
 }
 

@@ -25,16 +25,19 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 mod animation;
-mod builtin_schemas;
+mod asset_shapes;
 mod capture;
 mod derived;
+mod file;
 pub(crate) mod floats;
 mod hash;
 mod migrate;
+mod notes;
 mod particles;
 #[cfg(feature = "3d")]
 mod particles3d;
 mod save_format;
+pub(crate) mod shape;
 mod skeleton2d;
 pub(crate) use animation::reflect_animation;
 #[cfg(feature = "3d")]
@@ -84,6 +87,7 @@ pub type JsonMap = serde_json::Map<String, Value>;
 
 use crate::hierarchy::DrawnPoses;
 use crate::schema::{SchemaSource, schema_json};
+use shape::Form;
 
 /// Why a reflection call failed.
 ///
@@ -329,6 +333,8 @@ struct Reflected {
     spawn_at: SpawnAtFn,
     check: CheckFn,
     remove: RemoveFn,
+    /// `None` for field-described components, whose fields say it.
+    form: Option<Form>,
 }
 
 /// Who asked for a component to be reflected.
@@ -351,6 +357,7 @@ struct ReflectedResource {
     get: ResGetFn,
     set: ResSetFn,
     check: CheckFn,
+    form: Option<Form>,
 }
 
 /// The reflected components and resources of a world, stored in it as a resource.
@@ -377,9 +384,10 @@ struct Registry {
     /// Field layouts of components described with `reflect_fields`, by id:
     /// how tools read C events of those types.
     layouts: HashMap<ComponentId, Arc<FieldLayout>>,
-    /// Known schemas of reflected components, by name (opt-in; see `crate::schema`).
+    /// Schemas of components that don't come from the type itself
+    /// (`describe_component`, `reflect_fields`), by name.
     schemas: HashMap<String, (ValueSchema, SchemaSource)>,
-    /// Known schemas of reflected resources, by name.
+    /// The same for reflected resources.
     resource_schemas: HashMap<String, (ValueSchema, SchemaSource)>,
     /// How [`world_hash`] reads a reflected component without making JSON,
     /// by name. A component without one is hashed through its JSON.
@@ -483,13 +491,83 @@ fn add<T: Component + Serialize + DeserializeOwned>(world: &mut World, name: Opt
         spawn_at: Arc::new(spawn_at::<T>),
         check: Arc::new(check::<T>),
         remove: Arc::new(remove::<T>),
+        form: Some(Form::of::<T>()),
     });
     if reg.by_name.contains_key(&name) {
-        if let Some(schema) = builtin_schemas::builtin::<T>() {
-            reg.schemas.insert(name.clone(), (schema, SchemaSource::Described));
-        }
         reg.hashers.insert(name, hash::of::<T>());
     }
+}
+
+/// The world's registry, made if there is none.
+fn registry_mut(world: &mut World) -> &mut Registry {
+    if world.get_resource::<Registry>().is_none() {
+        world.insert_resource(Registry::default());
+    }
+    world.resource_mut::<Registry>()
+}
+
+/// How a component that holds a handle (a texture, a mesh) is written: as
+/// `J`, which names the file.
+struct ByFile<T, J> {
+    /// `None` if it can't be: what it holds was made in code.
+    write: fn(&World, &T) -> Option<Result<Value, String>>,
+    read: fn(&World, Value) -> Result<T, String>,
+    /// Whether a value reads, as far as can be said without the files.
+    check: fn(&Value) -> Result<(), String>,
+    /// If `J` itself can't say it all.
+    shape: Option<fn() -> ValueSchema>,
+    json: std::marker::PhantomData<fn() -> J>,
+}
+
+impl<T, J: DeserializeOwned> ByFile<T, J> {
+    fn new(
+        write: fn(&World, &T) -> Option<Result<Value, String>>,
+        read: fn(&World, Value) -> Result<T, String>,
+    ) -> Self {
+        Self {
+            write,
+            read,
+            check: check::<J>,
+            shape: None,
+            json: std::marker::PhantomData,
+        }
+    }
+}
+
+/// Reflects `T` as `name`, written as `how` says. Nothing happens if it is
+/// reflected already.
+fn add_by_file<T: Component, J: Serialize + DeserializeOwned>(world: &mut World, name: &str, how: &ByFile<T, J>) {
+    let reg = registry_mut(world);
+    let type_name = std::any::type_name::<T>();
+    if reg.list.iter().any(|c| c.type_name == type_name) {
+        return;
+    }
+    let (write, read) = (how.write, how.read);
+    let mut form = Form::of::<J>().named(std::any::type_name::<T>);
+    if let Some(shape) = how.shape {
+        form = form.shaped(shape);
+    }
+    reg.add(Reflected {
+        name: name.into(),
+        type_name: type_name.into(),
+        get: Arc::new(move |w: &World, e| w.get::<T>(e).and_then(|v| write(w, v))),
+        set: Arc::new(move |w: &mut World, e, v| {
+            let value = read(w, v)?;
+            w.insert(e, value);
+            Ok(())
+        }),
+        spawn: Arc::new(move |w: &mut World, v| {
+            let value = read(w, v)?;
+            Ok(w.spawn((value,)))
+        }),
+        spawn_at: Arc::new(move |w: &mut World, e, v| {
+            let value = read(w, v)?;
+            Ok(w.spawn_at(e, (value,)))
+        }),
+        check: Arc::new(how.check),
+        remove: Arc::new(remove::<T>),
+        form: Some(form),
+    });
 }
 
 /// The name of foreign component `id`, if it's described with `reflect_fields`.
@@ -719,7 +797,7 @@ impl FieldType {
 /// let f = ponko::reflect::Field::new("speed", ponko::reflect::FieldType::F32, 8);
 /// assert_eq!((f.name.as_str(), f.offset), ("speed", 8));
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Field {
     /// The JSON key.
     pub name: String,
@@ -727,6 +805,8 @@ pub struct Field {
     pub ty: FieldType,
     /// Byte offset in the component.
     pub offset: usize,
+    /// What tools should know of it: help, a range, a unit.
+    pub notes: FieldNotes,
 }
 
 impl Field {
@@ -736,7 +816,16 @@ impl Field {
             name: name.into(),
             ty,
             offset,
+            notes: FieldNotes::default(),
         }
+    }
+
+    /// The field with `notes` for tools, as `#[field(..)]` gives them to a
+    /// Rust component's.
+    #[must_use]
+    pub fn notes(mut self, notes: FieldNotes) -> Self {
+        self.notes = notes;
+        self
     }
 }
 
@@ -745,6 +834,8 @@ struct FieldLayout {
     component: String,
     size: usize,
     fields: Vec<Field>,
+    /// What a new one is, `size` bytes; zeros until somebody says.
+    default: std::sync::OnceLock<Vec<u8>>,
 }
 
 macro_rules! num {
@@ -776,7 +867,18 @@ impl FieldLayout {
             component: component.to_string(),
             size,
             fields: fields.to_vec(),
+            default: std::sync::OnceLock::new(),
         }
+    }
+
+    /// The bytes of a new value.
+    fn blank(&self) -> Vec<u8> {
+        self.default.get().cloned().unwrap_or_else(|| vec![0; self.size])
+    }
+
+    fn default_json(&self) -> Value {
+        // SAFETY: `size` bytes.
+        unsafe { self.read(self.blank().as_ptr()) }
     }
 
     /// The value at `p` as JSON.
@@ -825,12 +927,12 @@ impl FieldLayout {
         Value::Object(out)
     }
 
-    /// The bytes for `value`: from `current` (or zero) with the given fields written.
+    /// The bytes for `value`: from `current` (or a new one) with the given fields written.
     fn bytes(&self, current: Option<*const u8>, value: &Value) -> Result<Vec<u8>, String> {
         let Value::Object(map) = value else {
             return Err(format!("expected an object with the fields of `{}`", self.component));
         };
-        let mut bytes = vec![0u8; self.size];
+        let mut bytes = self.blank();
         if let Some(p) = current {
             // SAFETY: `p` is a live value of this component, `size` bytes.
             unsafe { std::ptr::copy_nonoverlapping(p, bytes.as_mut_ptr(), self.size) };
@@ -977,7 +1079,8 @@ pub trait WorldReflect {
     /// [`RawWorld::register_component`](crate::ecs_core::RawWorld::register_component),
     /// such as a C or C++ component) visible
     /// to reflection, by describing its fields. Its JSON is an object with
-    /// one entry per field; bytes no field covers are zero in new values.
+    /// one entry per field; new values start as zeros, or as
+    /// [`reflect_default`](Self::reflect_default) says.
     /// Describing the same component again replaces its fields.
     ///
     /// ```
@@ -1007,6 +1110,34 @@ pub trait WorldReflect {
     /// in it or two fields share a name, or another type is reflected under
     /// the same name.
     unsafe fn reflect_fields(&mut self, id: ComponentId, fields: &[Field]);
+
+    /// Says what a new value of component `id`, described with
+    /// [`reflect_fields`](Self::reflect_fields), is: the one at `value`.
+    /// The fields a file or a tool leaves out are as in it, and tools reset a
+    /// field to it. Says nothing the second time, until the component is
+    /// described again. The Rust side of this is `Default`.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    ///
+    /// let mut world = World::new();
+    /// // SAFETY: plain bytes, no destructor; any float is valid; `new` is one.
+    /// unsafe {
+    ///     let id = world.raw().register_component("Walker", 4, 4, None);
+    ///     world.reflect_fields(id, &[ponko::reflect::Field::new("speed", ponko::reflect::FieldType::F32, 0)]);
+    ///     let new = 2.5f32;
+    ///     world.reflect_default(id, (&raw const new).cast()).unwrap();
+    /// }
+    /// let e = world.spawn_json(serde_json::json!({ "Walker": {} })).unwrap();
+    /// assert_eq!(world.get_json(e, "Walker").unwrap()["speed"], 2.5);
+    /// ```
+    ///
+    /// # Safety
+    /// `value` points to a value of the component.
+    ///
+    /// # Errors
+    /// If it isn't described with `reflect_fields`.
+    unsafe fn reflect_default(&mut self, id: ComponentId, value: *const u8) -> Result<(), ReflectError>;
 
     /// Names of all reflected components, in registration order.
     ///
@@ -1292,26 +1423,28 @@ pub trait WorldReflect {
     /// is reflected under the same name.
     unsafe fn reflect_resource_fields(&mut self, name: &str, layout: std::alloc::Layout, fields: &[Field]);
 
-    /// Tells tools the JSON shape of reflected component `name`, so they can
-    /// see its fields before reading or writing it (the control endpoint's
-    /// `capabilities`). Optional: without it a component registered with
-    /// [`reflect`](Self::reflect) is reported as opaque, because Serde can't
-    /// say what a type serializes to. Components described with
-    /// [`reflect_fields`](Self::reflect_fields) get theirs from the fields.
-    /// Describing again replaces the schema. Nothing checks it against the
-    /// type: keep it accurate.
+    /// Tells tools the JSON shape of reflected component `name`, where the
+    /// type itself can't: one that reads any JSON and sees what fits
+    /// (`#[serde(untagged)]`, a `Deserialize` by hand) is opaque to them.
+    /// Every other component's shape comes from its type, with the notes of
+    /// its `#[field(..)]`, or from
+    /// [`reflect_fields`](Self::reflect_fields). What is said here replaces
+    /// that, and nothing checks it against the type.
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// # #[derive(Component, serde::Serialize, serde::Deserialize)] struct Health { current: f32, max: f32 }
+    /// use ponko::reflect::ValueSchema;
+    ///
+    /// #[derive(serde::Serialize, serde::Deserialize)]
+    /// #[serde(untagged)]
+    /// enum Reach { Same(f32), PerSide(Vec2) }
+    /// #[derive(Component, serde::Serialize, serde::Deserialize)]
+    /// struct Claws { reach: Reach }
+    ///
     /// let mut world = World::new();
-    /// world.reflect::<Health>();
-    /// world
-    ///     .describe_component("Health", ponko::reflect::ValueSchema::object([
-    ///         ("current", ponko::reflect::ValueSchema::Number),
-    ///         ("max", ponko::reflect::ValueSchema::Number),
-    ///     ]))
-    ///     .unwrap();
+    /// world.reflect::<Claws>();
+    /// let reach = ValueSchema::any_of([ValueSchema::Number, ValueSchema::Vec2]);
+    /// world.describe_component("Claws", ValueSchema::object([("reach", reach)])).unwrap();
     /// ```
     ///
     /// # Errors
@@ -1323,49 +1456,73 @@ pub trait WorldReflect {
     /// # Errors
     /// If no resource named `name` is reflected.
     fn describe_resource(&mut self, name: &str, schema: ValueSchema) -> Result<(), ReflectError>;
+
+    /// Adds `notes` for tools to `field` of reflected component or resource
+    /// `name`, as `#[field(..)]` does for a type of yours: for one from
+    /// another crate, or from C. An empty `field` is the type itself.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::reflect::FieldNotes;
+    ///
+    /// let mut world = World::new();
+    /// world.reflect::<ponko::d2::Transform>();
+    /// world.describe_field("Transform2D", "scale", FieldNotes::new().range(0.1..=4.0)).unwrap();
+    /// let list = ponko::reflect::component_list(&world);
+    /// let scale = &list["components"][0]["schema"]["properties"]["scale"];
+    /// assert_eq!(scale["x-ponko-range"], ponko::reflect::json::json!([0.1, 4.0]));
+    /// ```
+    ///
+    /// # Errors
+    /// If nothing named `name` is reflected, or it has no such field.
+    fn describe_field(&mut self, name: &str, field: &str, notes: FieldNotes) -> Result<(), ReflectError>;
 }
 
-/// `Transform2D`'s JSON shape (all fields optional: it has `#[serde(default)]`).
-pub(crate) fn describe_transform2d(world: &mut World) {
-    let schema = ValueSchema::object([
-        ("position", ValueSchema::Vec2),
-        ("rotation", ValueSchema::Number),
-        ("scale", ValueSchema::Vec2),
-    ]);
-    let _ = world.describe_component("Transform2D", schema);
+/// What tools are told of a reflected type, and where that is from.
+fn known_schema(described: Option<&(ValueSchema, SchemaSource)>, form: Option<Form>) -> (ValueSchema, SchemaSource) {
+    match (described, form) {
+        (Some(described), _) => described.clone(),
+        (None, Some(form)) => (form.shape(), SchemaSource::Type),
+        (None, None) => (ValueSchema::Opaque, SchemaSource::Fields),
+    }
 }
 
 /// The JSON Schema of the reflected component `name`; null when nothing
 /// describes it.
 #[cfg(feature = "inspector")]
 pub(crate) fn component_schema(world: &World, name: &str) -> Value {
-    json_schema(world, registry(world).and_then(|reg| reg.schemas.get(name)))
+    let known = registry(world).map(|reg| {
+        let form = reg.by_name.get(name).and_then(|&i| reg.list[i].form);
+        known_schema(reg.schemas.get(name), form).0
+    });
+    json_schema(world, known)
 }
 
 /// [`component_schema`] of a resource.
 #[cfg(feature = "inspector")]
 pub(crate) fn resource_schema(world: &World, name: &str) -> Value {
-    json_schema(world, registry(world).and_then(|reg| reg.resource_schemas.get(name)))
+    let known = registry(world).map(|reg| {
+        let form = reg.resource_by_name.get(name).and_then(|&i| reg.resources[i].form);
+        known_schema(reg.resource_schemas.get(name), form).0
+    });
+    json_schema(world, known)
 }
 
 #[cfg(feature = "inspector")]
-fn json_schema(world: &World, known: Option<&(ValueSchema, SchemaSource)>) -> Value {
-    let mut schema = known.map_or(Value::Null, |(schema, _)| schema.to_json_schema());
-    name_layers(world, [&mut schema]);
-    schema
+fn json_schema(world: &World, known: Option<ValueSchema>) -> Value {
+    let known = known.filter(|s| *s.shape() != ValueSchema::Opaque);
+    known.map_or(Value::Null, |s| name_layers(world, s.to_json_schema()))
 }
 
-/// Lists the game's collision layers in each of `schemas`.
-fn name_layers<'a>(world: &World, schemas: impl IntoIterator<Item = &'a mut Value>) {
+/// `schema` with the game's collision layers listed wherever it takes one.
+pub(crate) fn name_layers(world: &World, mut schema: Value) -> Value {
     #[cfg(any(feature = "physics", feature = "physics3d"))]
     if let Some(layers) = world.get_resource::<crate::collision::CollisionLayers>() {
-        let names: Vec<&str> = layers.names().collect();
-        for schema in schemas {
-            crate::schema::fill_in_layers(schema, &names);
-        }
+        crate::schema::fill_in_layers(&mut schema, &layers.names().collect::<Vec<_>>());
     }
     #[cfg(not(any(feature = "physics", feature = "physics3d")))]
-    let _ = (world, schemas);
+    let _ = (world, &mut schema);
+    schema
 }
 
 /// Every reflected component and resource with its schema status, for the
@@ -1374,71 +1531,96 @@ pub(crate) fn reflected_schemas(world: &World) -> (Vec<Value>, Vec<Value>) {
     let Some(reg) = registry(world) else {
         return (Vec::new(), Vec::new());
     };
-    let mut components: Vec<Value> = reg
-        .list
-        .iter()
-        .map(|c| json!({ "name": c.name, "schema": schema_json(reg.schemas.get(&c.name)) }))
-        .collect();
-    let mut resources: Vec<Value> = reg
-        .resources
-        .iter()
-        .map(|r| json!({ "name": r.name, "schema": schema_json(reg.resource_schemas.get(&r.name)) }))
-        .collect();
-    name_layers(world, components.iter_mut().chain(&mut resources));
-    (components, resources)
+    let item = |name: &str, described: Option<&(ValueSchema, SchemaSource)>, form: Option<Form>| {
+        let (schema, source) = known_schema(described, form);
+        json!({ "name": name, "schema": name_layers(world, schema_json(&schema, source)) })
+    };
+    let components = reg.list.iter().map(|c| item(&c.name, reg.schemas.get(&c.name), c.form));
+    let resources = (reg.resources.iter()).map(|r| item(&r.name, reg.resource_schemas.get(&r.name), r.form));
+    (components.collect(), resources.collect())
+}
+
+/// Checks `value` against the limits (`#[field(limit = ..)]`) of reflected
+/// component `name`, for a tool's edit. `Err` names the field.
+pub(crate) fn check_limits(world: &World, name: &str, value: &Value) -> Result<(), String> {
+    let Some(reg) = registry(world) else { return Ok(()) };
+    let Some(c) = reg.by_name.get(name).map(|&i| &reg.list[i]) else {
+        return Ok(());
+    };
+    known_schema(reg.schemas.get(name), c.form).0.check_limits(value)
+}
+
+/// One type as the schema file says it.
+pub(crate) fn schema_item(name: &str, shape: Option<&ValueSchema>, form: Option<Form>) -> Value {
+    let shape = shape.cloned().or_else(|| Some(form?.shape()));
+    let mut item = json!({ "name": name, "schema": null, "default": form.and_then(Form::default) });
+    if let Some(shape) = shape.filter(|s| *s.shape() != ValueSchema::Opaque) {
+        item["schema"] = shape.to_json_schema();
+    }
+    if let Some(source) = form.and_then(Form::source) {
+        item["source"] = source;
+    }
+    item
 }
 
 /// Every component and resource reflected in `world`, for a tool that edits
 /// saved scenes without the game's code: an object with `"components"` and
-/// `"resources"`, each a list of `{ "name", "schema", "default" }`.
+/// `"resources"`, each a list of `{ "name", "schema", "default", "source" }`.
 ///
-/// `schema` is the type's JSON Schema, or `null` when it was reflected
-/// without one ([`WorldReflect::describe_component`] or
-/// `#[component(reflect)]` give it). `default` is what the component is as
-/// JSON when it is read from `{}`, or `null` when it can't be (a field
-/// without a serde default, or an asset that isn't loaded).
+/// `schema` is the type's JSON Schema with its help, ranges and units (the
+/// [guide](https://ponko.dev/guide/reflection.html#what-tools-know-of-a-field)
+/// has every key), or `null` when only its code knows its shape. `default` is
+/// its `Default` as JSON, else what it is when it is read from `{}`, or `null`
+/// if it has neither. `source` says which package, file and line it is from;
+/// a release build leaves the file out.
 ///
-/// A game run with `PONKO_COMPONENTS=<file>` runs its setup without a
-/// window, writes this there and ends.
+/// [`Ctx::write_schema`](crate::ctx::Ctx::write_schema) writes this and the
+/// game's events to a file, as `ponko schema` does.
 ///
 /// ```
 /// use ponko::prelude::*;
+/// /// What it can take.
 /// #[derive(Component, serde::Serialize, serde::Deserialize)]
 /// #[serde(default)]
-/// struct Health { points: f32 }
+/// struct Health {
+///     #[field(limit = 0.0..)]
+///     points: f32,
+/// }
 /// impl Default for Health {
 ///     fn default() -> Self { Self { points: 100.0 } }
 /// }
 ///
 /// let mut world = World::new();
 /// world.reflect::<Health>();
-/// let list = ponko::reflect::component_list(&mut world);
-/// assert_eq!(list["components"][0]["name"], "Health");
-/// assert_eq!(list["components"][0]["default"]["points"], 100.0);
+/// let list = ponko::reflect::component_list(&world);
+/// let health = &list["components"][0];
+/// assert_eq!(health["name"], "Health");
+/// assert_eq!(health["default"]["points"], 100.0);
+/// assert_eq!(health["schema"]["properties"]["points"]["minimum"], 0.0);
 /// ```
 #[must_use]
-pub fn component_list(world: &mut World) -> Value {
-    #[derive(ponko_ecs::Component)]
-    struct Scratch;
-    let (mut components, mut resources) = reflected_schemas(world);
-    for item in components.iter_mut().chain(&mut resources) {
-        let schema = item["schema"].get("json_schema").cloned().unwrap_or(Value::Null);
-        item["schema"] = schema;
-        item["default"] = Value::Null;
+pub fn component_list(world: &World) -> Value {
+    let (mut components, mut resources) = (Vec::new(), Vec::new());
+    if let Some(reg) = registry(world) {
+        let raw: HashMap<&str, &Arc<FieldLayout>> = reg
+            .layouts
+            .values()
+            .map(|layout| (layout.component.as_str(), layout))
+            .collect();
+        components.extend(reg.list.iter().map(|c| {
+            let mut item = schema_item(&c.name, reg.schemas.get(&c.name).map(|s| &s.0), c.form);
+            if let (None, Some(layout)) = (c.form, raw.get(c.type_name.as_str())) {
+                item["default"] = layout.default_json();
+            }
+            item
+        }));
+        resources.extend(
+            (reg.resources.iter())
+                .map(|r| schema_item(&r.name, reg.resource_schemas.get(&r.name).map(|s| &s.0), r.form)),
+        );
     }
-    for item in &mut components {
-        let Some(name) = item["name"].as_str().map(str::to_string) else {
-            continue;
-        };
-        let scratch = world.spawn((Scratch,));
-        if world.set_json(scratch, &name, json!({})).is_ok()
-            && let Ok(value) = world.get_json(scratch, &name)
-        {
-            item["default"] = json!(value);
-        }
-        world.despawn(scratch);
-    }
-    json!({ "format": "ponko-components", "version": 1, "components": components, "resources": resources })
+    let list = json!({ "format": "ponko-schema", "version": 1, "components": components, "resources": resources });
+    name_layers(world, list)
 }
 
 fn find_resource(world: &World, name: &str) -> Result<ReflectedResource, ReflectError> {
@@ -1845,6 +2027,18 @@ impl WorldReflect for World {
         add::<T>(self, Some(name), Source::Call);
     }
 
+    unsafe fn reflect_default(&mut self, id: ComponentId, value: *const u8) -> Result<(), ReflectError> {
+        let Some(layout) = registry(self).and_then(|reg| reg.layouts.get(&id)) else {
+            return Err(ReflectError::UnknownComponent(
+                self.component_info(id).name().to_string(),
+            ));
+        };
+        // SAFETY: the caller points to a value of the component, `size` bytes.
+        let bytes = unsafe { std::slice::from_raw_parts(value, layout.size) };
+        let _ = layout.default.set(bytes.to_vec());
+        Ok(())
+    }
+
     #[track_caller]
     unsafe fn reflect_fields(&mut self, id: ComponentId, fields: &[Field]) {
         let info = self.component_info(id);
@@ -1890,6 +2084,7 @@ impl WorldReflect for World {
                 }),
                 check: Arc::new(move |v: &Value| k.bytes(None, v).map(drop)),
                 remove: Arc::new(move |w: &mut World, e| w.raw().remove_dynamic(e, id)),
+                form: None,
             }
         };
         match reg.by_name.get(&name) {
@@ -2027,6 +2222,7 @@ impl WorldReflect for World {
             get: Arc::new(get_resource::<R>),
             set: Arc::new(set_resource::<R>),
             check: Arc::new(check::<R>),
+            form: Some(Form::of::<R>()),
         });
     }
 
@@ -2081,6 +2277,7 @@ impl WorldReflect for World {
                 Ok(())
             }),
             check: Arc::new(move |v: &Value| check.bytes(None, v).map(drop)),
+            form: None,
         };
         let reg = self.resource_mut::<Registry>();
         match reg.resource_by_name.get(name) {
@@ -2114,6 +2311,27 @@ impl WorldReflect for World {
             .ok_or_else(|| ReflectError::UnknownResource(name.to_string()))?;
         reg.resource_schemas
             .insert(name.to_string(), (schema, SchemaSource::Described));
+        Ok(())
+    }
+
+    fn describe_field(&mut self, name: &str, field: &str, notes: FieldNotes) -> Result<(), ReflectError> {
+        let unknown = || ReflectError::UnknownComponent(name.to_string());
+        let reg = self.get_resource_mut::<Registry>().ok_or_else(unknown)?;
+        let (schemas, form) = match (reg.by_name.get(name), reg.resource_by_name.get(name)) {
+            (Some(&i), _) => (&mut reg.schemas, reg.list[i].form),
+            (None, Some(&i)) => (&mut reg.resource_schemas, reg.resources[i].form),
+            (None, None) => return Err(unknown()),
+        };
+        let (mut schema, source) = known_schema(schemas.get(name), form);
+        if field.is_empty() {
+            schema = schema.with(notes);
+        } else if !schema.note_field(field, notes) {
+            return Err(ReflectError::BadValue {
+                component: name.to_string(),
+                message: format!("it has no field `{field}`"),
+            });
+        }
+        schemas.insert(name.to_string(), (schema, source));
         Ok(())
     }
 
@@ -2475,6 +2693,13 @@ impl<H: Copy> Names<H> {
         table.by_name.insert(name.to_string(), handle);
     }
 
+    /// Puts `handle` in place of every named handle that `is` it.
+    pub(crate) fn replace(&self, is: impl Fn(&H) -> bool, handle: H) {
+        for named in self.table().by_name.values_mut().filter(|h| is(h)) {
+            *named = handle;
+        }
+    }
+
     /// Forgets handle `id` (it was freed).
     pub(crate) fn remove(&self, id: u32) {
         let mut table = self.table();
@@ -2570,37 +2795,13 @@ pub(crate) fn reflect_sprite(world: &mut World) {
     if world.get_resource::<TextureNames>().is_none() {
         world.insert_resource(TextureNames::default());
     }
-    if world.get_resource::<Registry>().is_none() {
-        world.insert_resource(Registry::default());
-    }
-    let reg = world.resource_mut::<Registry>();
-    if reg.by_name.contains_key("Sprite") {
-        return;
-    }
-    reg.schemas
-        .insert("Sprite".into(), (builtin_schemas::sprite(), SchemaSource::Described));
-    reg.by_name.insert("Sprite".into(), reg.list.len());
-    reg.list.push(Reflected {
-        name: "Sprite".into(),
-        type_name: std::any::type_name::<crate::d2::Sprite>().into(),
-        get: Arc::new(|w: &World, e| w.get::<crate::d2::Sprite>(e).and_then(|s| sprite_json(w, s))),
-        set: Arc::new(|w: &mut World, e, v| {
-            let sprite = sprite_from_json(w, v)?;
-            w.insert(e, sprite);
-            Ok(())
-        }),
-        spawn: Arc::new(|w: &mut World, v| {
-            let sprite = sprite_from_json(w, v)?;
-            Ok(w.spawn((sprite,)))
-        }),
-        spawn_at: Arc::new(|w: &mut World, e, v| {
-            let sprite = sprite_from_json(w, v)?;
-            Ok(w.spawn_at(e, (sprite,)))
-        }),
-        check: Arc::new(check::<SpriteJson>),
-        remove: Arc::new(remove::<crate::d2::Sprite>),
-    });
-    reg.hashers.insert("Sprite".into(), hash::of_sprites());
+    add_by_file(
+        world,
+        "Sprite",
+        &ByFile::<_, SpriteJson>::new(sprite_json, sprite_from_json),
+    );
+    let reg = registry_mut(world);
+    reg.hashers.entry("Sprite".into()).or_insert_with(hash::of_sprites);
 }
 
 // ---- Models ------------------------------------------------------------------------
@@ -2658,9 +2859,11 @@ fn model_from_json(world: &World, value: Value) -> Result<crate::render::Model, 
 }
 
 #[cfg(feature = "3d")]
-#[derive(Serialize, serde::Deserialize, Default)]
+#[derive(Describe, Serialize, serde::Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 struct ShadowMeshJson {
+    /// The model whose shadow it throws; none throws none.
+    #[field(asset = "model")]
     mesh: Option<String>,
 }
 
@@ -2974,7 +3177,7 @@ fn mesh_by_name(world: &World, name: &str) -> Result<crate::render::Mesh, String
 /// A [`LodRenderer`](crate::render::LodRenderer) as JSON: the mesh by its file name.
 #[cfg(feature = "3d")]
 #[derive(Serialize, serde::Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(rename = "LodRenderer", default, deny_unknown_fields)]
 struct LodRendererJson {
     mesh: Option<String>,
     offset: crate::d3::Transform,
@@ -2994,7 +3197,7 @@ impl Default for LodRendererJson {
 
 #[cfg(feature = "3d")]
 #[derive(Serialize, serde::Deserialize, Default)]
-#[serde(deny_unknown_fields)]
+#[serde(rename = "LodShadow", deny_unknown_fields)]
 enum LodShadowJson {
     #[default]
     Same,
@@ -3003,7 +3206,7 @@ enum LodShadowJson {
 
 #[cfg(feature = "3d")]
 #[derive(Serialize, serde::Deserialize, Default)]
-#[serde(default, deny_unknown_fields)]
+#[serde(rename = "LodLevel", default, deny_unknown_fields)]
 struct LodLevelJson {
     screen_height: f32,
     fade_width: f32,
@@ -3144,143 +3347,27 @@ pub(crate) fn reflect_model(world: &mut World) {
     if world.get_resource::<MaterialNames>().is_none() {
         world.insert_resource(MaterialNames::default());
     }
-    if world.get_resource::<Registry>().is_none() {
-        world.insert_resource(Registry::default());
-    }
-    let reg = world.resource_mut::<Registry>();
-    if reg.by_name.contains_key("Model") {
-        return;
-    }
-    reg.schemas
-        .insert("Model".into(), (builtin_schemas::model(), SchemaSource::Described));
-    reg.by_name.insert("Model".into(), reg.list.len());
-    reg.list.push(Reflected {
-        name: "Model".into(),
-        type_name: std::any::type_name::<crate::render::Model>().into(),
-        get: Arc::new(|w: &World, e| w.get::<crate::render::Model>(e).and_then(|m| model_json(w, m))),
-        set: Arc::new(|w: &mut World, e, v| {
-            let model = model_from_json(w, v)?;
-            w.insert(e, model);
-            Ok(())
-        }),
-        spawn: Arc::new(|w: &mut World, v| {
-            let model = model_from_json(w, v)?;
-            Ok(w.spawn((model,)))
-        }),
-        spawn_at: Arc::new(|w: &mut World, e, v| {
-            let model = model_from_json(w, v)?;
-            Ok(w.spawn_at(e, (model,)))
-        }),
-        check: Arc::new(check::<ModelJson>),
-        remove: Arc::new(remove::<crate::render::Model>),
-    });
-    reg.schemas.insert(
-        "ShadowMesh".into(),
-        (builtin_schemas::shadow(), SchemaSource::Described),
+    add_by_file(
+        world,
+        "Model",
+        &ByFile::<_, ModelJson>::new(model_json, model_from_json),
     );
-    reg.by_name.insert("ShadowMesh".into(), reg.list.len());
-    reg.list.push(Reflected {
-        name: "ShadowMesh".into(),
-        type_name: std::any::type_name::<crate::render::ShadowMesh>().into(),
-        get: Arc::new(|w: &World, e| {
-            w.get::<crate::render::ShadowMesh>(e)
-                .and_then(|s| shadow_mesh_json(w, s))
-        }),
-        set: Arc::new(|w: &mut World, e, v| {
-            let shadow = shadow_mesh_from_json(w, v)?;
-            w.insert(e, shadow);
-            Ok(())
-        }),
-        spawn: Arc::new(|w: &mut World, v| {
-            let shadow = shadow_mesh_from_json(w, v)?;
-            Ok(w.spawn((shadow,)))
-        }),
-        spawn_at: Arc::new(|w: &mut World, e, v| {
-            let shadow = shadow_mesh_from_json(w, v)?;
-            Ok(w.spawn_at(e, (shadow,)))
-        }),
-        check: Arc::new(check::<ShadowMeshJson>),
-        remove: Arc::new(remove::<crate::render::ShadowMesh>),
-    });
-    reg.schemas.insert(
-        "ModelMaterial".into(),
-        (builtin_schemas::model_material(), SchemaSource::Described),
+    add_by_file(
+        world,
+        "ShadowMesh",
+        &ByFile::<_, ShadowMeshJson>::new(shadow_mesh_json, shadow_mesh_from_json),
     );
-    reg.by_name.insert("ModelMaterial".into(), reg.list.len());
-    reg.list.push(Reflected {
-        name: "ModelMaterial".into(),
-        type_name: std::any::type_name::<crate::render::ModelMaterial>().into(),
-        get: Arc::new(|w: &World, e| {
-            w.get::<crate::render::ModelMaterial>(e)
-                .and_then(|m| model_material_json(w, m))
-        }),
-        set: Arc::new(|w: &mut World, e, v| {
-            let material = model_material_from_json(w, v)?;
-            w.insert(e, material);
-            Ok(())
-        }),
-        spawn: Arc::new(|w: &mut World, v| {
-            let material = model_material_from_json(w, v)?;
-            Ok(w.spawn((material,)))
-        }),
-        spawn_at: Arc::new(|w: &mut World, e, v| {
-            let material = model_material_from_json(w, v)?;
-            Ok(w.spawn_at(e, (material,)))
-        }),
-        check: Arc::new(check::<MaterialJson>),
-        remove: Arc::new(remove::<crate::render::ModelMaterial>),
-    });
-    reg.schemas.insert(
-        "ModelMaterials".into(),
-        (builtin_schemas::model_materials(), SchemaSource::Described),
+    let mut material = ByFile::<_, MaterialJson>::new(model_material_json, model_material_from_json);
+    material.shape = Some(asset_shapes::model_material);
+    add_by_file(world, "ModelMaterial", &material);
+    let mut materials = ByFile::<_, ModelMaterialsJson>::new(model_materials_json, model_materials_from_json);
+    materials.shape = Some(asset_shapes::model_materials);
+    add_by_file(world, "ModelMaterials", &materials);
+    add_by_file(
+        world,
+        "LodGroup",
+        &ByFile::<_, LodGroupJson>::new(lod_group_json, lod_group_from_json),
     );
-    reg.by_name.insert("ModelMaterials".into(), reg.list.len());
-    reg.list.push(Reflected {
-        name: "ModelMaterials".into(),
-        type_name: std::any::type_name::<crate::render::ModelMaterials>().into(),
-        get: Arc::new(|w: &World, e| {
-            w.get::<crate::render::ModelMaterials>(e)
-                .and_then(|m| model_materials_json(w, m))
-        }),
-        set: Arc::new(|w: &mut World, e, v| {
-            let materials = model_materials_from_json(w, v)?;
-            w.insert(e, materials);
-            Ok(())
-        }),
-        spawn: Arc::new(|w: &mut World, v| {
-            let materials = model_materials_from_json(w, v)?;
-            Ok(w.spawn((materials,)))
-        }),
-        spawn_at: Arc::new(|w: &mut World, e, v| {
-            let materials = model_materials_from_json(w, v)?;
-            Ok(w.spawn_at(e, (materials,)))
-        }),
-        check: Arc::new(check::<ModelMaterialsJson>),
-        remove: Arc::new(remove::<crate::render::ModelMaterials>),
-    });
-    reg.schemas
-        .insert("LodGroup".into(), (builtin_schemas::lod(), SchemaSource::Described));
-    reg.by_name.insert("LodGroup".into(), reg.list.len());
-    reg.list.push(Reflected {
-        name: "LodGroup".into(),
-        type_name: std::any::type_name::<crate::render::LodGroup>().into(),
-        get: Arc::new(|w: &World, e| w.get::<crate::render::LodGroup>(e).and_then(|g| lod_group_json(w, g))),
-        set: Arc::new(|w: &mut World, e, v| {
-            let group = lod_group_from_json(w, v)?;
-            w.insert(e, group);
-            Ok(())
-        }),
-        spawn: Arc::new(|w: &mut World, v| {
-            let group = lod_group_from_json(w, v)?;
-            Ok(w.spawn((group,)))
-        }),
-        spawn_at: Arc::new(|w: &mut World, e, v| {
-            let group = lod_group_from_json(w, v)?;
-            Ok(w.spawn_at(e, (group,)))
-        }),
-        check: Arc::new(check::<LodGroupJson>),
-        remove: Arc::new(remove::<crate::render::LodGroup>),
-    });
 }
 
 // ---- Colliders ---------------------------------------------------------------
@@ -3413,46 +3500,15 @@ pub(crate) fn reflect_collider(world: &mut World) {
     if world.get_resource::<ColliderFiles>().is_none() {
         world.insert_resource(ColliderFiles::default());
     }
-    if world.get_resource::<Registry>().is_none() {
-        world.insert_resource(Registry::default());
-    }
-    let reg = world.resource_mut::<Registry>();
-    let type_name = std::any::type_name::<crate::d3::Collider>();
-    if reg.list.iter().any(|c| c.type_name == type_name) {
-        return;
-    }
-    reg.schemas.insert(
-        "Collider3D".into(),
-        (
-            builtin_schemas::builtin::<crate::d3::Collider>().unwrap(),
-            SchemaSource::Described,
-        ),
-    );
-    reg.add(Reflected {
-        name: "Collider3D".into(),
-        type_name: type_name.into(),
-        get: Arc::new(|w: &World, e| w.get::<crate::d3::Collider>(e).and_then(|c| collider_json(w, c))),
-        set: Arc::new(|w: &mut World, e, v| {
-            let c = collider_from_json(w, v)?;
-            w.insert(e, c);
-            Ok(())
-        }),
-        spawn: Arc::new(|w: &mut World, v| {
-            let c = collider_from_json(w, v)?;
-            Ok(w.spawn((c,)))
-        }),
-        spawn_at: Arc::new(|w: &mut World, e, v| {
-            let c = collider_from_json(w, v)?;
-            Ok(w.spawn_at(e, (c,)))
-        }),
-        check: Arc::new(|v: &Value| {
-            if collider_mesh_pointer(v).is_some() && collider_file(v).is_none() {
-                return Err("a mesh collider names its mesh file, like {\"Mesh\": {\"file\": \"rock.glb\"}}".into());
-            }
-            check::<crate::d3::Collider>(&without_mesh_file(v.clone()))
-        }),
-        remove: Arc::new(remove::<crate::d3::Collider>),
-    });
+    let mut how = ByFile::<_, crate::d3::Collider>::new(collider_json, collider_from_json);
+    how.shape = Some(asset_shapes::collider3d);
+    how.check = |v| {
+        if collider_mesh_pointer(v).is_some() && collider_file(v).is_none() {
+            return Err("a mesh collider names its mesh file, like {\"Mesh\": {\"file\": \"rock.glb\"}}".into());
+        }
+        check::<crate::d3::Collider>(&without_mesh_file(v.clone()))
+    };
+    add_by_file(world, "Collider3D", &how);
 }
 
 /// The asset names under `key` objects' `field` anywhere in `json` (a
@@ -3476,6 +3532,7 @@ pub(crate) fn asset_names(json: &Value, key: &str, field: &str, out: &mut Vec<St
     }
 }
 
-pub use crate::schema::ValueSchema;
+pub use crate::schema::{FieldNotes, ValueSchema};
+pub use ponko_macros::Describe;
 /// JSON representation used by reflection.
 pub use serde_json as json;

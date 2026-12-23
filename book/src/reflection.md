@@ -78,14 +78,121 @@ first: `world.reflect<Unit>("Soldier", {...})`.
 
 Fields can be `float`, `double`, the fixed-width integers, `bool`,
 `ponko::prelude::vec2` (`[x, y]` in JSON) and `ponko::color` (`{"r", "g", "b", "a"}`).
-Entities are `uint64_t`, which is how Rust saves an `Entity` too. Bytes
-no field covers (padding, fields you leave out) are zero in values made
-from JSON, and editing a field leaves them alone.
+Entities are `uint64_t`, which is how Rust saves an `Entity` too. Fields you
+leave out keep what `T{}` gives them in values made from JSON, and editing a
+field leaves them alone.
 
 In C, `ponko_component_reflect(world, id, fields, count)` takes the same
 list as `PonkoField { name, kind, offset }`, with `offsetof` for the
 offset. The Rust side of this is `World::reflect_fields`, for components
 that are registered at runtime and have no Rust type.
+
+## What tools know of a field
+
+The editor, agents and Blender see the fields of your components with their
+types, without a list by hand: the shape is asked of the type's own
+`Deserialize`, so names, skipped fields and the variants of an enum are the
+ones a save has. The doc comment is the help text. What a type can't say is
+an option of `#[field(..)]`:
+
+```rust
+# use ponko::prelude::*;
+# use serde::{Deserialize, Serialize};
+/// How the crab moves.
+#[derive(Component, Serialize, Deserialize, Default)]
+#[serde(default)]
+struct Crab {
+    /// Steps per second. Above 8 the animation looks wrong.
+    #[field(range = 0.0..=10.0, unit = "m/s")]
+    speed: f32,
+    /// Where it looks.
+    #[field(angle)]
+    view: f32,
+    /// Played when it snaps.
+    #[field(asset = "sound")]
+    snap: String,
+    #[field(handle = "points")]
+    patrol: Vec<Vec2>,
+    mood: Mood,
+    target: Option<Entity>,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+enum Mood { #[default] Sleepy, Angry }
+```
+
+| Option | What it says |
+|---|---|
+| `range = 0.0..=10.0` | What a slider goes over. Leave an end out for none: `0.0..`. |
+| `limit = 0.0..=1.0` | A range that tools don't let anyone leave: an agent's `set_component` outside it is an error. |
+| `unit = "m/s"` | What is counted. |
+| `angle` | Saved in radians, shown in degrees. |
+| `asset = "sound"` | The kind of file it names: `image`, `model`, `sound`, `prefab`, `level`, `material`, `terrain`, `skeleton`, `font`, `shader` or `text`. |
+| `handle = "points"` | What an editor draws in the level to drag it by: a `radius`, a `point`, a list of `points` or a `box`. |
+| `layers` | Each bit of the number is a layer or group that is on or off. |
+| `read_only` | The game works it out; setting it does nothing. |
+
+- These are for tools. Nothing stops your code from writing another value.
+- A type with one field and no name for it (`struct Speed(f32)`) takes them too:
+  `struct Speed(#[field(unit = "m/s")] f32);`.
+- On a vector or a list, a range, limit or unit is for each number.
+- A misspelled option is a compile error that names it.
+- The first paragraph of a doc comment is used. Comments and file names stay
+  out of release builds.
+- For a resource, an event or a type inside a component, `#[derive(Describe)]`
+  takes the same comments and options. (Without it, only the shape is known,
+  as for `Mood` above.) Reflect an event with `ctx.events.reflect::<Died>()`.
+- A field that reads any JSON and sees what fits (`#[serde(untagged)]`,
+  `serde_json::Value`) is opaque to tools. For a whole type like that, say
+  the shape with `world.describe_component("Name", ValueSchema::..)`.
+
+[`ponko schema`](cli.md#ponko-schema) writes all of it to a file:
+
+```json
+{ "format": "ponko-schema", "version": 1,
+  "components": [
+    { "name": "Crab",
+      "source": { "package": "beach", "file": "src/crab.rs", "line": 12 },
+      "default": { "speed": 0.0, "mood": "Sleepy", ... },
+      "schema": { "type": "object", "description": "How the crab moves.",
+        "properties": {
+          "speed": { "type": "number", "description": "Steps per second. ...",
+                     "x-ponko-range": [0.0, 10.0], "x-ponko-unit": "m/s" }, ... } } } ],
+  "resources": [ ... ], "events": [ ... ] }
+```
+
+Each `schema` is [JSON Schema](https://json-schema.org). What that has no word
+for is in keys that start with `x-ponko-`:
+
+| Key | Is |
+|---|---|
+| `x-ponko-range` | `[from, to]`, `null` for an open end. A `limit` is `minimum` and `maximum` too. |
+| `x-ponko-unit`, `x-ponko-asset`, `x-ponko-handle` | the text of the option |
+| `x-ponko-angle`, `x-ponko-layers` | `true` for an angle, or for a number whose bits are layers |
+| `x-ponko-order` | the fields in the order of the code, where that isn't the alphabet's |
+| `x-ponko-opaque` | `true` where the shape isn't known |
+
+Text with `"format": "collision-layer"` is the name of a
+[collision layer](physics.md#collision-layers); its `enum` lists the game's own.
+
+`read_only` is `readOnly`, help is `description`, and the help of an enum's
+choices is `enumDescriptions`. An entity is an integer with `"format": "entity"`.
+
+### In C and C++
+
+A C++ component says it in the list of its fields:
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:field_notes}}
+```
+
+In C, call `ponko_world_describe_field(world, "Crab", "speed", &notes)` with a
+`PonkoFieldNotes` after `ponko_component_reflect`; what is zero in it says
+nothing. A new component starts as `T{}` does in C++; in C, say it with
+`ponko_component_set_default(world, id, &value)`. The game writes the same file as a Rust one: run it with
+`PONKO_COMPONENTS=<file>` and it does its setup without a window, writes the
+file and ends. To write it from your own code, a build step or a test, call
+`ponko_ctx_write_schema(ctx, path)` (`ctx.write_schema(path)` in C++) in setup.
 
 ## Resources
 
@@ -167,6 +274,7 @@ All of them come from `WorldReflect`, which `use ponko::prelude::*;` brings in.
 | `reflect_resource::<R>()` | makes resource `R` visible to reflection |
 | `reflected_resources()` | names of all reflected resources |
 | `resource_json(name)` | one resource as JSON |
+| `describe_field(name, field, notes)` | says about a type of another crate what `#[field(..)]` says about yours |
 | `set_resource_json(name, value)` | writes it; inserts it if missing; objects merge field by field |
 
 Merging goes into an enum too: `{ "Patrol": { "speed": 2.0 } }` changes the

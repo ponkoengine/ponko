@@ -2,7 +2,8 @@
 properties against it, without Blender: the add-on's logic, tested by
 `crates/ponko_cli/blender/test_ponko_properties.py` with plain Python.
 
-The schema is a JSON Schema (draft 2020-12) of a glTF node's `extras`.
+`gltf` in it has a JSON Schema for each `ponko:` key of the engine, and
+`components` one for each component of the game, a `ponko:` key too.
 This module checks the part of JSON Schema the engine writes: `type`,
 `enum`, `const`, `anyOf`, `not`, `pattern`, `properties`, `required`,
 `additionalProperties`, `items`, `prefixItems`, `minItems`, `maxItems`,
@@ -118,14 +119,16 @@ class Schema:
     """The properties a game reads, from its `ponko-schema.json`."""
 
     def __init__(self, data):
-        if not isinstance(data, dict) or not isinstance(data.get("properties"), dict):
-            raise ValueError("not a ponko properties schema: it has no \"properties\" object")
+        if not isinstance(data, dict) or data.get("format") != "ponko-schema":
+            raise ValueError("not a file of `ponko schema`: its \"format\" isn't \"ponko-schema\"")
+        if not data.get("gltf"):
+            raise ValueError("this game reads no glTF files: build it with the `3d` feature")
         self.data = data
-        self.properties = {
-            key: Property(key, value)
-            for key, value in data["properties"].items()
-            if key.startswith(PREFIX) and isinstance(value, dict)
-        }
+        self.properties = {PREFIX + name: Property(PREFIX + name, schema) for name, schema in data["gltf"].items()}
+        for component in data.get("components", []):
+            key = PREFIX + component["name"]
+            if key not in self.properties:
+                self.properties[key] = Property(key, component_schema(component))
 
     @classmethod
     def load(cls, path):
@@ -182,6 +185,16 @@ class Schema:
         return out
 
 
+def component_schema(component):
+    """What a property with this component takes: its JSON, or that as text
+    (Blender properties are often text)."""
+    known = component.get("schema")
+    out = {"anyOf": [known, {"type": "string"}]} if known else {}
+    help = (known or {}).get("description")
+    out["description"] = help or f"The game's {component['name']}, as JSON"
+    return out
+
+
 def _parsed(value):
     """Text that holds a JSON object or list is read as JSON, as the engine
     reads it (Blender's String properties hold whole components)."""
@@ -199,9 +212,9 @@ def _parsed(value):
 
 def unknown_key(key, known):
     name = key[len(PREFIX):]
-    close = suggestions(key, known)
+    close = suggestions(name, [k[len(PREFIX):] for k in known])
     if close:
-        return f"\"{key}\": no property is called \"{name}\"; did you mean \"{close[0]}\"?"
+        return f"\"{key}\": no property is called \"{name}\"; did you mean \"{PREFIX}{close[0]}\"?"
     if name[:1].isupper():
         return f"\"{key}\": no reflected component is called \"{name}\" (reflect it in the game's setup)"
     return f"\"{key}\": no property is called \"{name}\""

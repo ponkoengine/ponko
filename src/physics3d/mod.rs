@@ -57,10 +57,11 @@ pub use vehicle::{FrictionCurve, Vehicle3D, Wheel3D};
 /// [`Game::fixed_hz`](crate::game::Game::fixed_hz): 50 steps per second.
 pub(crate) const PHYSICS3D_HZ: u32 = 50;
 
-/// Makes an entity a 3D physics body. It also needs a [`Collider3D`]. It
-/// requires a [`d3::Transform`](crate::d3::Transform) and a
-/// [`Velocity3D`]: an entity that lacks them gets them (at the origin, at
-/// rest) when the body arrives, so a spawn names only what differs.
+/// Makes an entity a 3D physics body. It also needs a [`Collider3D`].
+///
+/// It requires a [`d3::Transform`](crate::d3::Transform) and a [`Velocity3D`]:
+/// an entity that lacks them gets them (at the origin, at rest) when the body
+/// arrives, so a spawn names only what differs.
 ///
 /// ```
 /// use ponko::prelude::*;
@@ -82,10 +83,13 @@ pub struct RigidBody3D {
     /// ```
     pub dominance: i8,
     /// 1 normal, 0 floats, negative falls up.
+    #[field(range = -1.0..=4.0)]
     pub gravity_scale: f32,
     /// Slows movement down over time (air drag); 0 none.
+    #[field(range = 0.0..=10.0, unit = "1/s")]
     pub linear_damping: f32,
     /// Slows spinning down over time; 0 none.
+    #[field(range = 0.0..=10.0, unit = "1/s")]
     pub angular_damping: f32,
     /// Never rotates.
     pub lock_rotation: bool,
@@ -94,11 +98,13 @@ pub struct RigidBody3D {
     pub ccd: bool,
     /// Its mass in kg, instead of its collider's density × volume (its
     /// inertia scales along). `None` (the default): from the density.
+    #[field(range = 0.0.., unit = "kg")]
     pub mass: Option<f32>,
     /// Its center of mass in its own frame (relative to its
     /// [`d3::Transform`](crate::d3::Transform) position), instead of its collider's center. A car
     /// wants it low, so it doesn't tip over in turns. `None` (the
     /// default): the collider's.
+    #[field(unit = "m", handle = "point")]
     pub center_of_mass: Option<Vec3>,
 }
 
@@ -231,26 +237,32 @@ pub(crate) mod unsaved_mesh {
 
 /// A collider's shape, in world units (meters), centered on the entity
 /// (plus [`Collider3D::offset`]) and turned with it. Scale isn't applied.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(ponko_macros::Describe, Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum Shape3D {
     /// A ball.
     Sphere {
-        /// Its radius.
+        /// From the middle to the outside.
+        #[field(range = 0.0..=10.0, unit = "m", handle = "radius")]
         radius: f32,
     },
     /// A box `size` wide, high and deep.
     Cuboid {
         /// Full size along X, Y and Z.
+        #[field(range = 0.0..=20.0, unit = "m", handle = "box")]
         size: Vec3,
     },
     /// An upright capsule: `height` between the centers of its round ends.
     Capsule {
         /// Distance between the centers of the round ends.
+        #[field(range = 0.0..=10.0, unit = "m")]
         height: f32,
         /// Radius of the round ends.
+        #[field(range = 0.0..=10.0, unit = "m", handle = "radius")]
         radius: f32,
     },
+    /// The shape of a mesh.
+    ///
     /// A convex hull, triangle mesh or heightfield made by [`Physics3D`].
     /// Serde writes it as `{"Mesh": null}` and reads that back as
     /// [`CollisionMesh::NONE`](crate::handle::Handle::NONE): a handle only means
@@ -258,6 +270,8 @@ pub enum Shape3D {
     /// instead (`{"Mesh": {"file": "rock.glb"}}`); reflection leaves out
     /// colliders of meshes made in code.
     Mesh(#[serde(with = "unsaved_mesh")] CollisionMesh),
+    /// The shape of a mesh, scaled.
+    ///
     /// A convex hull, triangle mesh or heightfield made by [`Physics3D`],
     /// scaled by `scale` where it is used, so one mesh serves colliders of
     /// every size: see [`Collider3D::scaled_mesh`]. A negative component
@@ -300,12 +314,13 @@ impl Shape3D {
     }
 }
 
-/// The solid shape of a 3D body, its surface (friction, bounciness) and
-/// what it touches. It requires a [`RigidBody3D`]: an entity that gets a
-/// collider without one gets [`RigidBody3D::fixed`] (ground, walls, a
-/// sensor that stays put), and with it a
-/// [`d3::Transform`](crate::d3::Transform) and a [`Velocity3D`]. Give a
-/// body in the same spawn, or insert one, to make it move.
+/// The solid shape of a 3D body, its surface (friction, bounciness) and what
+/// it touches.
+///
+/// It requires a [`RigidBody3D`]: an entity that gets a collider without one
+/// gets [`RigidBody3D::fixed`] (ground, walls, a sensor that stays put), and
+/// with it a [`d3::Transform`](crate::d3::Transform) and a [`Velocity3D`].
+/// Give a body in the same spawn, or insert one, to make it move.
 ///
 /// ```
 /// use ponko::prelude::*;
@@ -321,18 +336,22 @@ pub struct Collider3D {
     pub shape: Shape3D,
     /// Mass per cubic meter (mass = density × volume). Default 1000, water.
     #[serde(default = "water")]
+    #[field(range = 0.0..=10_000.0, unit = "kg/m³")]
     pub density: f32,
     /// 0 ice, 1 rubber. Default 0.5.
     #[serde(default = "half")]
+    #[field(range = 0.0..=1.0)]
     pub friction: f32,
     /// Bounciness: 0 none, 1 keeps all its speed. Default 0.
     #[serde(default)]
+    #[field(range = 0.0..=1.0)]
     pub restitution: f32,
     /// Detects overlaps (sends [`CollisionStarted`]) but doesn't push.
     #[serde(default)]
     pub sensor: bool,
     /// Where the shape sits relative to the entity's position, in its frame.
     #[serde(default)]
+    #[field(unit = "m", handle = "point")]
     pub offset: Vec3,
     /// What it is: the layer it is on. Which layers touch, the game says once
     /// with [`Game::collision_layers`](crate::game::Game::collision_layers).
@@ -491,8 +510,10 @@ impl Collider3D {
 #[repr(C)] // C sees it as PonkoVelocity3D.
 pub struct Velocity3D {
     /// Meters per second.
+    #[field(unit = "m/s")]
     pub linear: Vec3,
     /// Radians per second around X, Y and Z.
+    #[field(unit = "rad/s")]
     pub angular: Vec3,
 }
 
@@ -645,6 +666,9 @@ impl rp::EventHandler for Collector {
 pub struct Physics3D {
     world: rp::PhysicsWorld,
     joints: Vec<joints::Link>,
+    /// Where each joint's entity is in `joints`, by entity index: made anew
+    /// by the steps that need it, kept for its memory.
+    joint_slots: crate::physics_links::IndexMap,
     /// By entity, packed: its memory follows the live bodies, not the
     /// highest entity index ever used.
     links: LinkTable<Link>,
@@ -768,6 +792,7 @@ impl Physics3D {
         Self {
             world: rp::PhysicsWorld::new(),
             joints: Vec::new(),
+            joint_slots: Default::default(),
             links: LinkTable::default(),
             gone: Vec::new(),
             dropped: Vec::new(),

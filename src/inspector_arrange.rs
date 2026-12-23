@@ -33,10 +33,7 @@ impl Panels {
     /// An entity whose parent is selected too moves with it.
     pub(crate) fn arrange_selection(&mut self, ctx: &mut Ctx, how: Arrange) {
         let targets = self.gizmo_targets2(ctx);
-        let shapes: Vec<_> = targets
-            .iter()
-            .map(|&(e, t)| super::scene::shape2d(&ctx.world, e, t))
-            .collect();
+        let shapes: Vec<_> = targets.iter().map(|&(e, t)| super::scene::shape2d(ctx, e, t)).collect();
         let to: Vec<(Entity, crate::d2::Transform)> = targets
             .iter()
             .zip(arrange(&shapes, how))

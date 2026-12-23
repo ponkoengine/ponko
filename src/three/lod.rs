@@ -21,9 +21,10 @@ use ponko_ecs::Component;
 ///     .with_color(Color::hex(0xCCBBAA));
 /// # }
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(ponko_macros::Describe, Debug, Clone, Copy, PartialEq)]
 pub struct LodRenderer {
     /// What to draw: a mesh with its materials.
+    #[field(asset = "model")]
     pub mesh: Mesh,
     /// Where it sits in the group's space. Default: at the group's origin.
     pub offset: Transform3D,
@@ -78,7 +79,7 @@ impl LodRenderer {
 }
 
 /// What a [`LodLevel`] casts into the shadow maps.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(ponko_macros::Describe, Debug, Clone, PartialEq, Default)]
 pub enum LodShadow {
     /// Its own meshes cast the shadow (those with shadows turned on, see
     /// [`Graphics::set_mesh_shadows`](crate::gfx::Graphics::set_mesh_shadows)).
@@ -103,17 +104,22 @@ pub enum LodShadow {
 /// ];
 /// # }
 /// ```
-#[derive(Debug, Clone, PartialEq)]
+#[derive(ponko_macros::Describe, Debug, Clone, PartialEq)]
 pub struct LodLevel {
     /// The level is used while the group's height covers at least this
     /// fraction of the screen's height (0 to 1, after the
-    /// [bias](LodSettings::bias)). Levels go from the most to the least
-    /// detailed, so these go down. Below the last level's, nothing is drawn.
+    /// [bias](LodSettings::bias)).
+    ///
+    /// Levels go from the most to the least detailed, so these go down. Below
+    /// the last level's, nothing is drawn.
+    #[field(limit = 0.0..=1.0)]
     pub screen_height: f32,
-    /// How much of the way up to the previous level's threshold (or to a
-    /// full screen, for the first level) this level crossfades into the
-    /// next one, from 0 (switch at once) to 1. The last level fades out to
-    /// nothing the same way. Default 0.
+    /// How much of the way up to the previous level's threshold (or to a full
+    /// screen, for the first level) this level crossfades into the next one,
+    /// from 0 (switch at once) to 1.
+    ///
+    /// The last level fades out to nothing the same way. Default 0.
+    #[field(limit = 0.0..=1.0)]
     pub fade_width: f32,
     /// The meshes drawn.
     pub renderers: Vec<LodRenderer>,
@@ -250,13 +256,14 @@ pub enum LodPick {
     },
 }
 
-/// Hysteresis for the [`LodGroup`] on the same entity: once a level is
-/// shown, it stays until the group's screen height moves this fraction past
-/// the level's own range (0 to 1). A camera resting near a threshold then
-/// keeps one level instead of switching every frame. Levels that
-/// [crossfade](LodLevel::fade_width) already change smoothly; this matters
-/// most for those that switch at once. Without the component, levels switch
-/// exactly at their thresholds.
+/// Hysteresis for the [`LodGroup`] on the same entity: once a level is shown,
+/// it stays until the group's screen height moves this fraction past the
+/// level's own range (0 to 1).
+///
+/// A camera resting near a threshold then keeps one level instead of switching
+/// every frame. Levels that [crossfade](LodLevel::fade_width) already change
+/// smoothly; this matters most for those that switch at once. Without the
+/// component, levels switch exactly at their thresholds.
 ///
 /// Each camera (the main one, and each render target's) holds its own
 /// choice.
@@ -271,14 +278,16 @@ pub enum LodPick {
 /// world.spawn((ponko::d3::Transform::default(), group, ponko::render::LodHysteresis(0.1)));
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Default, serde::Serialize, serde::Deserialize, Component)]
-pub struct LodHysteresis(pub f32);
+pub struct LodHysteresis(#[field(range = 0.0..=1.0)] pub f32);
 
 /// Crossfades over time for the [`LodGroup`] on the same entity: when the
-/// level it shows changes, the old level fades into the new one over this
-/// many seconds, whatever the camera does meanwhile, instead of over a band
-/// of screen heights. The levels' [`fade_width`](LodLevel::fade_width)s are
-/// then not used: each level switches at its threshold, and the switch is
-/// what fades. Fading out past the last level and back in works the same.
+/// level it shows changes, the old level fades into the new one over this many
+/// seconds, whatever the camera does meanwhile, instead of over a band of
+/// screen heights.
+///
+/// The levels' [`fade_width`](LodLevel::fade_width)s are then not used: each
+/// level switches at its threshold, and the switch is what fades. Fading out
+/// past the last level and back in works the same.
 ///
 /// A fade that is overtaken (the camera turns back halfway) runs back from
 /// where it is; one to a third level starts from whichever of the two shows
@@ -301,7 +310,7 @@ pub struct LodHysteresis(pub f32);
 /// world.spawn((ponko::d3::Transform::default(), group, ponko::render::LodFadeTime(0.5)));
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Default, serde::Serialize, serde::Deserialize, Component)]
-pub struct LodFadeTime(pub f32);
+pub struct LodFadeTime(#[field(range = 0.0..=2.0, unit = "s")] pub f32);
 
 /// Levels of detail: the meshes this entity draws depend on how much of the
 /// screen it covers. Goes on an entity with a [`d3::Transform`](crate::d3::Transform) (and no
@@ -349,9 +358,11 @@ pub struct LodGroup {
     /// How big the group is, in its own space: the height that counts
     /// towards the screen height (its largest dimension). The transform's
     /// largest scale applies on top. Default 1.
+    #[field(range = 0.0.., unit = "m")]
     pub size: f32,
     /// The point in the group's space the distance to the camera is
     /// measured to. Default the origin.
+    #[field(unit = "m", handle = "point")]
     pub center: Vec3,
 }
 

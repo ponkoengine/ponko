@@ -1971,6 +1971,7 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
             let e = entity_param(params)?;
             let name = str_param(params, "component")?;
             let value = param(params, "value")?.clone();
+            crate::reflect::check_limits(&ctx.world, name, &value).map_err(|e| format!("{name}: {e}"))?;
             ctx.load_scene_assets(&json!({ name: &value }))?;
             ctx.world.set_json(e, name, value).map_err(err)?;
             ctx.world.get_json(e, name).map_err(err)?

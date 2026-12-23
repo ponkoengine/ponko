@@ -24,13 +24,15 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 /// assert!(debris.touches(CollisionGroups::new(PLAYER, u32::MAX)));
 /// assert_eq!(CollisionGroups::default(), CollisionGroups::ALL);
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(ponko_macros::Describe, Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[repr(C)]
 pub struct CollisionGroups {
     /// The groups this collider is in.
+    #[field(layers)]
     pub memberships: u32,
     /// The groups it touches.
+    #[field(layers)]
     pub filter: u32,
 }
 
@@ -196,6 +198,9 @@ fn id_in(groups: CollisionGroups) -> Option<u32> {
 }
 
 impl CollisionLayer {
+    /// What serde calls it.
+    pub(crate) const NAME: &str = "CollisionLayer";
+
     fn numbered(id: u32) -> Self {
         Self(if id == DEFAULT_ID {
             CollisionGroups::ALL
@@ -285,7 +290,11 @@ impl<'de> Deserialize<'de> for CollisionLayer {
             Name(String),
             Groups(CollisionGroups),
         }
-        match Form::deserialize(deserializer)? {
+        // By this name the schema knows what it is.
+        #[derive(Deserialize)]
+        #[serde(rename = "CollisionLayer")]
+        struct Layer(Form);
+        match Layer::deserialize(deserializer)?.0 {
             Form::Name(name) => Self::try_named(&name).map_err(serde::de::Error::custom),
             Form::Groups(groups) => Ok(groups.into()),
         }

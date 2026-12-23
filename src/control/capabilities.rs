@@ -20,6 +20,7 @@ pub(super) const FEATURES: &[(&str, bool)] = &[
     ("audio", cfg!(feature = "audio")),
     ("inspector", cfg!(feature = "inspector")),
     ("editor", cfg!(feature = "editor")),
+    ("embed", cfg!(feature = "embed")),
     ("control-env", cfg!(feature = "control-env")),
     ("web-control", cfg!(feature = "web-control")),
     ("gamepad", cfg!(feature = "gamepad")),
@@ -486,13 +487,7 @@ mod tests {
         ctx.world.reflect::<Tag>();
         ctx.world.spawn((Tag { id: 7 },));
         ctx.world
-            .describe_component(
-                "Health",
-                crate::reflect::ValueSchema::object([
-                    ("current", crate::reflect::ValueSchema::Number),
-                    ("max", crate::reflect::ValueSchema::Number),
-                ]),
-            )
+            .describe_component("Tag", crate::reflect::ValueSchema::Opaque)
             .unwrap();
         // SAFETY: plain bytes; any f32 is a valid value.
         let id = unsafe { ctx.world.raw().register_component("CHealth", 4, 4, None) };
@@ -516,10 +511,9 @@ mod tests {
         let health = comp("Health");
         assert_eq!(
             (health["status"].clone(), health["source"].clone()),
-            (json!("described"), json!("described"))
+            (json!("described"), json!("type"))
         );
         assert_eq!(health["json_schema"]["properties"]["max"]["type"], "number");
-        // A custom serializer: the shape isn't guessed from a live value.
         let tag = comp("Tag");
         assert_eq!(tag["status"], "opaque");
         assert!(tag["reason"].is_string() && tag.get("json_schema").is_none());
