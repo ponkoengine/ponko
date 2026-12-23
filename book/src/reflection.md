@@ -128,7 +128,7 @@ enum Mood { #[default] Sleepy, Angry }
 | `unit = "m/s"` | What is counted. |
 | `angle` | Saved in radians, shown in degrees. |
 | `asset = "sound"` | The kind of file it names: `image`, `model`, `sound`, `prefab`, `level`, `material`, `look`, `terrain`, `skeleton`, `font`, `shader` or `text`. |
-| `handle = "points"` | What an editor draws in the level to drag it by: a `radius`, a `point`, a list of `points` or a `box`. |
+| `handle = "points"` | What an editor draws in the level to drag it by: a `radius`, a `point`, a list of `points` or a `box`. A `box` is a size, with the entity in the middle, or a struct with `min` and `max`; `points` are the corners of a closed shape as `Vec2` and a path as `Vec3`. All are seen from the entity, and turned and scaled with it. |
 | `layers` | Each bit of the number is a layer or group that is on or off. |
 | `read_only` | The game works it out; setting it does nothing. |
 
