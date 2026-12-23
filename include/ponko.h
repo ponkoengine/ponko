@@ -622,6 +622,13 @@ typedef enum PonkoReplicationRole {
   PONKO_REPLICATION_CLIENT,
 } PonkoReplicationRole;
 
+typedef enum PonkoSoundState {
+  PONKO_SOUND_ENDED = 0,
+  PONKO_SOUND_PLAYING = 1,
+  PONKO_SOUND_VIRTUAL = 2,
+  PONKO_SOUND_WAITING = 3,
+} PonkoSoundState;
+
 typedef enum PonkoUiLive {
   PONKO_UI_LIVE_OFF,
   PONKO_UI_LIVE_POLITE,
@@ -3163,6 +3170,12 @@ typedef struct PonkoJoint {
   int32_t parent;
   struct PonkoTransform3D rest;
 } PonkoJoint;
+
+typedef struct PonkoSoundEnded {
+  struct PonkoPlaying playing;
+  struct PonkoSound sound;
+  bool stopped;
+} PonkoSoundEnded;
 
 typedef struct PonkoSoundStarted {
   uint32_t struct_size;
@@ -7384,6 +7397,10 @@ enum PonkoStatus ponko_ctx_net_desync(struct PonkoCtx *ctx,
 
 struct PonkoParticleSettings3D ponko_particle_settings3d_default(void);
 
+enum PonkoStatus ponko_ctx_particle_stop(struct PonkoCtx *ctx, uint64_t entity_bits);
+
+enum PonkoStatus ponko_ctx_particle_then_despawn(struct PonkoCtx *ctx, uint64_t entity_bits);
+
 enum PonkoStatus ponko_ctx_particle_burst(struct PonkoCtx *ctx,
                                           uint64_t entity_bits,
                                           uint32_t count);
@@ -7418,6 +7435,17 @@ struct PonkoParticleSettings2D ponko_particle_settings2d_default(void);
 enum PonkoStatus ponko_ctx_set_particle_emitter2d(struct PonkoCtx *ctx,
                                                   uint64_t entity_bits,
                                                   const struct PonkoParticleSettings2D *settings);
+
+enum PonkoStatus ponko_ctx_play_effect2d(struct PonkoCtx *ctx,
+                                         const struct PonkoParticleSettings2D *settings,
+                                         struct PonkoTransform2D at,
+                                         const struct PonkoVec2 *facing,
+                                         const uint64_t *attached_to,
+                                         uint64_t *out_entity);
+
+enum PonkoStatus ponko_ctx_particle_stop2d(struct PonkoCtx *ctx, uint64_t entity_bits);
+
+enum PonkoStatus ponko_ctx_particle_then_despawn2d(struct PonkoCtx *ctx, uint64_t entity_bits);
 
 enum PonkoStatus ponko_ctx_particle_burst2d(struct PonkoCtx *ctx,
                                             uint64_t entity_bits,
@@ -8709,6 +8737,14 @@ enum PonkoStatus ponko_ctx_look_at_joint(struct PonkoCtx *ctx,
 enum PonkoStatus ponko_ctx_draw_skeleton(struct PonkoCtx *ctx,
                                          uint64_t entity_bits,
                                          struct PonkoColor color);
+
+enum PonkoStatus ponko_ctx_sound_state(struct PonkoCtx *ctx,
+                                       struct PonkoPlaying playing,
+                                       enum PonkoSoundState *out_state);
+
+enum PonkoStatus ponko_ctx_sounds_ended(struct PonkoCtx *ctx,
+                                        const struct PonkoSoundEnded **out_ended,
+                                        size_t *out_count);
 
 enum PonkoStatus ponko_ctx_sounds_started(struct PonkoCtx *ctx, size_t *out_count);
 
@@ -11194,6 +11230,13 @@ enum PonkoStatus ponko_particle_settings3d_ex_defaults(struct PonkoParticleSetti
 enum PonkoStatus ponko_ctx_set_particle_emitter3d_ex(struct PonkoCtx *ctx,
                                                      uint64_t entity_bits,
                                                      const struct PonkoParticleSettings3DEx *settings);
+
+enum PonkoStatus ponko_ctx_play_effect3d(struct PonkoCtx *ctx,
+                                         const struct PonkoParticleSettings3DEx *settings,
+                                         struct PonkoTransform3D at,
+                                         const struct PonkoVec3 *facing,
+                                         const uint64_t *attached_to,
+                                         uint64_t *out_entity);
 
 enum PonkoStatus ponko_camera3d_ex_from(const struct PonkoCamera3D *camera,
                                         struct PonkoCamera3DEx *out_camera);

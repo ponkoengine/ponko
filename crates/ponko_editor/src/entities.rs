@@ -409,7 +409,7 @@ pub fn icon(entity: &Entity) -> (&'static str, Look) {
     let particles = entity.components.keys().any(|k| k.contains("Particle"));
     if light {
         (i::LIGHTBULB, Look::Light)
-    } else if has("PrefabInstance") {
+    } else if entity.prefab().is_some() {
         (i::PACKAGE, Look::Group)
     } else if has("Model") || has("SkinnedModel") {
         (i::CUBE, Look::Solid)

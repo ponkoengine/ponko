@@ -39,7 +39,9 @@ pub unsafe extern "C" fn ponko_ctx_load_scene_lockstep(ctx: *mut PonkoCtx, path:
 }
 
 /// Saves the world's reflected components and resources as a scene in
-/// `assets/<path>`, over the file if it exists. Not in web builds.
+/// `assets/<path>`, over the file if it exists. Entities spawned from a
+/// prefab are saved as a link to its file and what they changed. Not in
+/// web builds.
 /// # Safety
 /// Live ctx; `path` NUL-terminated.
 /// ```

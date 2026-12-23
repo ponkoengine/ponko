@@ -305,3 +305,41 @@ fn a_test_hears_what_a_click_played_and_sees_the_game_ask_to_quit() {
     assert!(heard.1, "Q asked to quit");
 }
 // ANCHOR_END: headless_ears
+
+#[test]
+fn every_sound_that_ends_is_told_once_and_whether_it_was_cut_off() {
+    use ponko::audio::{SoundEnded, SoundState};
+    #[derive(Default)]
+    struct Told(Vec<(Playing, bool, u64)>);
+    let world = Game::new("audio", 1, 1)
+        .sim_system(|ctx| {
+            let tick = ctx.time.sim_tick();
+            for over in ctx.events.read::<SoundEnded>() {
+                assert_eq!(ctx.audio.state(over.playing), SoundState::Ended);
+                let told = (over.playing, over.stopped, tick);
+                ctx.world.resource_mut::<Told>().0.push(told);
+            }
+        })
+        .run_headless_with(60, |ctx| {
+            ctx.world.insert_resource(Told::default());
+            // A tenth of a second each, at 60 ticks a second.
+            let beep = ctx.audio.create(1000, &[0.0; 100]);
+            let whole = ctx.audio.play(beep);
+            let slow = ctx.audio.play_ex(beep, SoundParams::default().with_speed(0.25));
+            let cut = ctx.audio.play(beep);
+            ctx.audio.stop(cut);
+            let faded = ctx.audio.play_ex(beep, SoundParams::default().with_looping(true));
+            ctx.audio.fade_out(faded, 0.2);
+            let looping = ctx.audio.play_ex(beep, SoundParams::default().with_looping(true));
+            assert!(ctx.audio.is_playing(whole) && !ctx.audio.is_playing(cut));
+            ctx.world.insert_resource([whole, slow, cut, faded, looping]);
+        });
+    let [whole, slow, cut, faded, looping] = *world.resource::<[Playing; 5]>();
+    let told = &world.resource::<Told>().0;
+    let of = |p: Playing| told.iter().filter(|t| t.0 == p).copied().collect::<Vec<_>>();
+    assert!(matches!(of(whole)[..], [(_, false, 5..=8)]), "{told:?}");
+    assert!(matches!(of(slow)[..], [(_, false, 23..=27)]), "{told:?}");
+    assert!(matches!(of(cut)[..], [(_, true, 0..=2)]), "{told:?}");
+    assert!(matches!(of(faded)[..], [(_, true, 11..=15)]), "{told:?}");
+    assert!(of(looping).is_empty(), "{told:?}");
+}

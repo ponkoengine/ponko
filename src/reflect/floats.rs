@@ -40,7 +40,31 @@ pub(crate) fn read_json<T: DeserializeOwned>(json: &Value) -> Result<T, String> 
 }
 
 pub(crate) fn f32_json(v: f32) -> Value {
-    special_f32(v).map_or_else(|| v.into(), marked)
+    special_f32(v).map_or_else(|| short(v).map_or_else(|| v.into(), Value::from), marked)
+}
+
+thread_local! {
+    /// Whether [`with_short_floats`] runs on this thread.
+    static SHORT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f` with 32-bit floats written with the digits they need: `0.1`, not
+/// `0.10000000149011612`. For files people read; both read back the same.
+pub(crate) fn with_short_floats<R>(f: impl FnOnce() -> R) -> R {
+    /// Puts the old setting back, also when `f` panics.
+    struct Back(bool);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            SHORT.set(self.0);
+        }
+    }
+    let _back = Back(SHORT.replace(true));
+    f()
+}
+
+/// The double with `v`'s own digits, in [`with_short_floats`].
+fn short(v: f32) -> Option<f64> {
+    SHORT.get().then(|| v.to_string().parse().ok()).flatten()
 }
 
 pub(crate) fn f64_json(v: f64) -> Value {
@@ -180,7 +204,10 @@ impl<S: Serializer> Serializer for Floats<S> {
     fn serialize_f32(self, v: f32) -> Result<S::Ok, S::Error> {
         match special_f32(v) {
             Some(text) => write_special(self.0, &text),
-            None => self.0.serialize_f32(v),
+            None => match short(v) {
+                Some(v) => self.0.serialize_f64(v),
+                None => self.0.serialize_f32(v),
+            },
         }
     }
     fn serialize_f64(self, v: f64) -> Result<S::Ok, S::Error> {
