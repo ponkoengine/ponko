@@ -766,9 +766,10 @@ impl Ctx {
         }
     }
 
-    /// A scroll area's thumb, when it has something to scroll.
+    /// The thumb of a scroll area or a long pop-up, when it has something to
+    /// scroll.
     fn draw_scroll_thumb(&mut self, n: &Node, scale: f32, z: f32) {
-        if n.widget == crate::ui::UiWidget::Scroll && n.max_scroll.y > 0.0 {
+        if super::widgets::scrolls_nodes(n.widget) && n.max_scroll.y > 0.0 {
             let h = n.rect.size().y;
             let thumb = (h * h / (h + n.max_scroll.y * scale)).max(20.0 * scale).min(h);
             let y = n.rect.min.y + (h - thumb) * n.scroll.y / n.max_scroll.y;
