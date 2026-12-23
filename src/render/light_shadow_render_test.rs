@@ -348,11 +348,12 @@ fn lamp_ahead(near_lamps: bool, shadows: bool) -> Option<super::static_batch_ren
     let cube = rig.mesh(&MeshData::cube(3.0), MaterialDesc::default());
     let at = Transform3D::at(vec3(0.0, 2.5, -20.0));
     rig.ctx.world.spawn((at, Model::new(cube)));
-    let lamp = shadowed_lamp(&mut rig, vec3(0.0, 8.0, -20.0), 20.0);
+    let lamp = shadowed_lamp(&mut rig, vec3(0.0, 8.0, -20.0), 12.0);
     rig.ctx.world.get_mut::<PointLight3D>(lamp).unwrap().shadows = shadows;
     if near_lamps {
-        for x in [-3.0, 3.0] {
-            shadowed_lamp(&mut rig, vec3(x, 6.0, 12.0), 5.0);
+        // Their reach ends 3 units from the camera, the far lamp's 8.
+        for x in [-0.5, 0.5] {
+            shadowed_lamp(&mut rig, vec3(x, 6.0, 8.0), 5.0);
         }
     }
     Some(rig)
@@ -388,8 +389,8 @@ fn a_shadow_that_passes_to_another_light_fades_between_the_two_pictures() {
     let dark = level(&rig.image());
     let lit = level(&open.image());
     // Two nearer lamps come into view; they light nothing the camera sees.
-    for x in [-3.0, 3.0] {
-        let lamp = super::static_batch_render_test::shadowed_lamp(&mut rig, vec3(x, 6.0, -3.0), 0.5);
+    for x in [-1.0, 1.0] {
+        let lamp = super::static_batch_render_test::shadowed_lamp(&mut rig, vec3(x, 5.0, -4.0), 3.0);
         rig.ctx.world.get_mut::<PointLight3D>(lamp).unwrap().intensity = 1e-6;
     }
     let mut last = dark;

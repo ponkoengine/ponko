@@ -1259,15 +1259,17 @@ pub(crate) mod tests {
         for light in lights {
             w.spawn(light);
         }
+        let mut camera = camera();
+        camera.far = 2000.0;
         let mut g = LightGrid::default();
-        g.collect(&mut w, &camera(), 12, LIGHT_SHADOW_SIZE, LIGHT_SHADOW_ATLAS_SIZE);
+        g.collect(&mut w, &camera, 12, LIGHT_SHADOW_SIZE, LIGHT_SHADOW_ATLAS_SIZE);
         let sides: Vec<u32> = g.shadow_tiles.iter().map(|t| t[2]).collect();
         // 1024 * 5 / (15 tan 30°) = 591, 1024 * 5 / (60 tan 30°) = 148.
         assert_eq!(sides, [1024, 512, 128, MIN_TILE, 512]);
         // A light's texel size follows its tile.
         assert!((g.lights[1].inner[2] / g.lights[0].inner[2] - 2.0).abs() < 1e-4);
         // A smaller atlas holds them too, smaller.
-        g.collect(&mut w, &camera(), 12, 2048, 1024);
+        g.collect(&mut w, &camera, 12, 2048, 1024);
         assert_eq!(g.atlas, 1024);
         let area: u32 = g.shadow_tiles.iter().map(|t| t[2] * t[2]).sum();
         assert!(area <= 1024 * 1024 && g.shadow_tiles.len() == 5, "{:?}", g.shadow_tiles);
