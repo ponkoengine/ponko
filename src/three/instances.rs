@@ -241,13 +241,51 @@ pub(crate) struct Batch {
     /// are set already; their spheres and cells are worked out, and the
     /// renderer told, once a frame (`Assets3D::flush_instance_moves`).
     pub moved: Vec<u32>,
+    /// How many of the instances' transforms mirror the mesh (see
+    /// [`Instance3D::mirrored`]).
+    pub mirrored: u32,
+    /// Whether moved instances changed the batch's [`facing`](Self::facing)
+    /// since the renderer last heard of it: it is handed over whole then.
+    pub turned: bool,
     /// For a batch whose instances travel along paths
     /// ([`Graphics::create_path_batch`]): the paths, each instance's motion
     /// and the batch's clock (see `paths.rs`). Its `instances` hold where
     /// they were last placed on the CPU (or made).
     pub paths: Option<Box<super::paths::PathState>>,
 }
+/// Which of a batch's instances mirror the mesh: the renderer draws those
+/// with other pipelines than the rest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BatchFacing {
+    /// None of them.
+    Plain,
+    /// All of them.
+    Mirrored,
+    /// Some of them: each level is drawn as two, one for either kind.
+    Mixed,
+}
+
+impl BatchFacing {
+    /// Whether level `level` of the `levels` the renderer draws the batch
+    /// with is for instances that mirror the mesh, and whether the batch
+    /// also has others.
+    pub(crate) fn of_level(self, level: usize, levels: usize) -> (bool, bool) {
+        match self {
+            BatchFacing::Plain => (false, false),
+            BatchFacing::Mirrored => (true, false),
+            BatchFacing::Mixed => (level >= levels / 2, true),
+        }
+    }
+}
+
 impl Batch {
+    pub(crate) fn facing(&self) -> BatchFacing {
+        match self.mirrored as usize {
+            0 => BatchFacing::Plain,
+            n if n == self.instances.len() => BatchFacing::Mirrored,
+            _ => BatchFacing::Mixed,
+        }
+    }
     /// Moves every instance, sphere and box by `-delta` (see
     /// `Graphics::shift_origin`).
     pub(crate) fn shift_origin(&mut self, delta: Vec3) {
@@ -403,6 +441,8 @@ impl Batch {
             members_len: 0,
             custom: (!custom.is_empty()).then(|| Vec::with_capacity(custom.len())),
             moved: Vec::new(),
+            mirrored: 0,
+            turned: false,
             paths: None,
         };
         let mut spheres = Vec::with_capacity(sorted.len());
@@ -452,6 +492,7 @@ impl Batch {
             }
         }
         batch.spheres = std::sync::Arc::new(spheres);
+        batch.mirrored = batch.instances.iter().filter(|i| i.mirrored()).count() as u32;
         batch
     }
 }
@@ -648,6 +689,7 @@ impl Batch {
             transforms.len(),
             self.order.len()
         );
+        let facing = self.facing();
         for (&at, m) in self.order[first..].iter().zip(transforms) {
             assert!(
                 m.is_finite() && m.row(3) == Vec4::W,
@@ -660,9 +702,16 @@ impl Batch {
             for (column, kept) in model.iter_mut().zip(&instance.model) {
                 column[3] = kept[3];
             }
+            let was = instance.mirrored();
             instance.model = model;
+            match (was, instance.mirrored()) {
+                (false, true) => self.mirrored += 1,
+                (true, false) => self.mirrored -= 1,
+                _ => {}
+            }
             self.moved.push(at);
         }
+        self.turned |= self.facing() != facing;
     }
 
     /// Works out what the instances in `moved` changed: their bounding
@@ -1229,8 +1278,15 @@ impl Graphics {
             return;
         }
         match self.renderer.as_mut() {
-            Some(r) => r.move_instances(|send| assets.flush_instance_moves(send)),
-            None => assets.flush_instance_moves(|_, _| {}),
+            Some(r) => {
+                // Batches that now draw other levels first, whole.
+                assets.flush_turned_batches(|row, batch| r.set_instance_batch(row, Some(batch)));
+                r.move_instances(|send| assets.flush_instance_moves(send));
+            }
+            None => {
+                assets.flush_turned_batches(|_, _| {});
+                assets.flush_instance_moves(|_, _| {});
+            }
         }
     }
 
@@ -1289,6 +1345,25 @@ pub(crate) enum Moved<'a> {
 }
 
 impl super::Assets3D {
+    /// Works out the moved rows whose [`Batch::facing`] changed (their
+    /// first instance was mirrored, their last one turned back) and hands
+    /// each live one to `send` whole.
+    pub(crate) fn flush_turned_batches(&mut self, mut send: impl FnMut(u32, &Batch)) {
+        for &row in &self.moved_rows {
+            let Some(Some(batch)) = self.instance_batches.get_mut(row as usize) else {
+                continue;
+            };
+            if !std::mem::take(&mut batch.turned) {
+                continue;
+            }
+            batch.finish_moves(&mut self.moved_cells);
+            batch.moved.clear();
+            if !batch.suspended {
+                send(row, batch);
+            }
+        }
+    }
+
     /// Works out every row's moved instances (see
     /// [`Batch::finish_moves`]) and tells `send` of each live row, in
     /// order: `Releasing` before its spheres change, `Moved` after. Rows

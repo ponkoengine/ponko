@@ -201,7 +201,7 @@ use crate::three::gi::GI_SHADOW_SIZE;
 use crate::three::motion::MovedInstance;
 use crate::three::{
     FADED, GpuMaterialDesc, INSTANCE_BRIDGE, Instance3D, MAX_CASCADES, MAX_LIGHT_SHADOW_VIEWS, MAX_SHADOW_VIEWS,
-    MeshData, linear, scaled_size_with_cap, shadow_views,
+    MeshData, RUN_FLAGS, linear, scaled_size_with_cap, shadow_views,
 };
 use crate::three::{Frame3D, MaterialOverride, Scene3D};
 use crate::three::{ShaderDiagnostic, ShaderKind};
@@ -2316,13 +2316,11 @@ impl Renderer3D {
         self.shaders.parts_settled()
     }
 
-    /// Whether every variant of shader `id` is built.
+    /// Whether every variant warming builds is built for shader `id`.
     #[cfg(test)]
     pub fn shader_warm(&self, id: u32) -> bool {
         let shader = &self.shaders.sets[id as usize];
-        ShaderVariant::ALL
-            .iter()
-            .all(|&v| shader.built(v) || !shader.has_own_set(v))
+        ShaderVariant::warmed().all(|v| shader.built(v) || !shader.has_own_set(v))
     }
 
     /// The pipeline shader `id` draws `role` of `variant` with, building
@@ -2780,7 +2778,7 @@ impl Renderer3D {
     fn still_motion_parts(&self) -> usize {
         let mut parts = 0;
         for &(run_mesh, _, _) in &self.lists.runs {
-            let run_mesh = run_mesh & !FADED;
+            let run_mesh = run_mesh & !RUN_FLAGS;
             let mesh = &self.resources.meshes[self.base(run_mesh) as usize];
             let kept = mesh.gpu_buffer.is_some_and(|(b, _)| {
                 self.resources
@@ -2829,7 +2827,7 @@ impl Renderer3D {
         };
         let mut add = |mesh: u32, count: u32, shadow: bool| {
             // A material override counts towards its mesh.
-            let mesh = self.material_override(mesh).map_or(mesh & !FADED, |o| o.mesh);
+            let mesh = self.material_override(mesh).map_or(mesh & !RUN_FLAGS, |o| o.mesh);
             let (n, t) = (count as usize, tris(mesh) * count as usize);
             if shadow {
                 visit(mesh, 0, 0, n, t);

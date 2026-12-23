@@ -639,9 +639,7 @@ fn compose(world: &mut ponko_ecs::World, part: Entity, parent: Entity) {
     if let Some(&p) = world.get::<crate::d3::Transform>(parent)
         && let Some(t) = world.get_mut::<crate::d3::Transform>(part)
     {
-        t.position = p.position + p.rotation * (p.scale * t.position);
-        t.rotation = p.rotation * t.rotation;
-        t.scale *= p.scale;
+        *t = crate::attach::compose3d(&p, t);
     }
 }
 
@@ -658,14 +656,7 @@ fn relative2d(r: &crate::d2::Transform, t: &crate::d2::Transform) -> crate::d2::
 
 /// [`relative2d`] in 3D.
 #[cfg(feature = "3d")]
-fn relative3d(r: &crate::d3::Transform, t: &crate::d3::Transform) -> crate::d3::Transform {
-    let scale = glam::Vec3::select(r.scale.cmpeq(glam::Vec3::ZERO), glam::Vec3::ONE, r.scale);
-    crate::d3::Transform {
-        position: r.rotation.inverse() * (t.position - r.position) / scale,
-        rotation: r.rotation.inverse() * t.rotation,
-        scale: t.scale / scale,
-    }
-}
+use crate::attach::relative3d;
 
 /// The components that hang an entity off another one.
 #[cfg_attr(not(feature = "editor"), allow(dead_code))]

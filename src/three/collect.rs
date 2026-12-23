@@ -59,6 +59,15 @@ impl Instance3D {
         self.model[1][3]
     }
 
+    /// Whether the transform mirrors the mesh (one or three negative
+    /// scales, its parents' included): every triangle is then turned
+    /// around, and its outside faces the camera clockwise.
+    #[inline]
+    pub(crate) fn mirrored(&self) -> bool {
+        let axis = |c: usize| Vec3::new(self.model[c][0], self.model[c][1], self.model[c][2]);
+        axis(0).cross(axis(1)).dot(axis(2)) < 0.0
+    }
+
     /// What the shader multiplies the material's emissive color and map
     /// by for this instance ([`ModelEmissive`](super::ModelEmissive), an
     /// instance batch's per-instance emissive): the matrix's fourth column's
@@ -82,6 +91,12 @@ pub(crate) const INSTANCE_BRIDGE: usize = 15;
 /// Set in the mesh id of a run whose instances are crossfading (dithered):
 /// their depth and shadow passes run a fragment shader for the dither.
 pub(crate) const FADED: u32 = 1 << 31;
+/// Set in the mesh id of a run whose instances' transforms mirror the mesh
+/// (see [`Instance3D::mirrored`]): they draw with the pipelines that take
+/// the other winding as the front.
+pub(crate) const MIRRORED: u32 = 1 << 30;
+/// Every flag a run's mesh id may carry: `id & !RUN_FLAGS` is the mesh.
+pub(crate) const RUN_FLAGS: u32 = FADED | MIRRORED;
 /// The grid camera-relative rendering's render origin snaps to, in metres:
 /// it moves only when the camera crosses a line of it, and any position
 /// near the camera minus it is exact in `f32`.
@@ -2116,7 +2131,11 @@ mod tests {
             camera.position = Vec3::new(0.0, 0.0, z);
             camera.look_at(Vec3::ZERO);
             frame.collect(&mut world, &assets, &SkinFrame::default(), &camera, &lighting);
-            let mut meshes: Vec<(u32, bool)> = frame.runs.iter().map(|r| (r.0 & !FADED, r.0 & FADED != 0)).collect();
+            let mut meshes: Vec<(u32, bool)> = frame
+                .runs
+                .iter()
+                .map(|r| (r.0 & !RUN_FLAGS, r.0 & FADED != 0))
+                .collect();
             meshes.sort_unstable();
             meshes
         };

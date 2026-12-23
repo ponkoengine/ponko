@@ -703,6 +703,8 @@ mod material_layers_render_test;
 #[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod mesh_levels_render_test;
 #[cfg(all(test, feature = "window", feature = "gpu-tests"))]
+mod mirrored_render_test;
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod model_fade_render_test;
 #[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod normal_map_render_test;
