@@ -332,3 +332,74 @@ fn local_shadow_levels(batch: bool, point: bool, compute: bool, casts: bool, cam
         "open ground stays lit with shadows on"
     );
 }
+
+/// A lamp far ahead with a box under it, on a ground nothing else lights, and
+/// two lamps behind the camera that light nothing in view.
+fn lamp_ahead(near_lamps: bool, shadows: bool) -> Option<super::static_batch_render_test::BatchRig> {
+    use super::static_batch_render_test::{BatchRig, RigSetup, ground, shadowed_lamp};
+    let mut rig = BatchRig::new(RigSetup::default())?;
+    ground(&mut rig);
+    rig.ctx.scene3d.lighting.shadows = true;
+    rig.ctx.scene3d.lighting.sun_intensity = 0.0;
+    rig.ctx.scene3d.lighting.ambient_intensity = 0.0;
+    rig.ctx.scene3d.lighting.light_shadow_views = 12;
+    rig.ctx.scene3d.camera.position = vec3(0.0, 6.0, 0.0);
+    rig.ctx.scene3d.camera.look_at(vec3(0.0, 0.0, -20.0));
+    let cube = rig.mesh(&MeshData::cube(3.0), MaterialDesc::default());
+    let at = Transform3D::at(vec3(0.0, 2.5, -20.0));
+    rig.ctx.world.spawn((at, Model::new(cube)));
+    let lamp = shadowed_lamp(&mut rig, vec3(0.0, 8.0, -20.0), 20.0);
+    rig.ctx.world.get_mut::<PointLight3D>(lamp).unwrap().shadows = shadows;
+    if near_lamps {
+        for x in [-3.0, 3.0] {
+            shadowed_lamp(&mut rig, vec3(x, 6.0, 12.0), 5.0);
+        }
+    }
+    Some(rig)
+}
+
+#[test]
+fn a_visible_lights_shadow_is_drawn_whatever_shines_behind_the_camera() {
+    use super::render_test_support as support;
+    let image = |near_lamps, shadows| lamp_ahead(near_lamps, shadows).map(|mut rig| rig.image());
+    let (Some(alone), Some(open), Some(image)) = (image(false, true), image(false, false), image(true, true)) else {
+        return;
+    };
+    let tolerance = super::static_batch_render_test::SAME_DEVICE;
+    let shadow = support::diff_within(&alone, &open, tolerance);
+    assert!(!shadow.within(tolerance), "the box casts a shadow: {shadow}");
+    let same = support::diff_within(&image, &alone, tolerance);
+    assert!(
+        same.within(tolerance),
+        "the lamps behind the camera change nothing: {same}"
+    );
+}
+
+#[test]
+fn a_shadow_that_passes_to_another_light_fades_between_the_two_pictures() {
+    let (Some(mut rig), Some(mut open)) = (lamp_ahead(false, true), lamp_ahead(false, false)) else {
+        return;
+    };
+    // The mean brightness of the ground in the box's shadow.
+    let level = |image: &super::render_test_support::Image| {
+        let pixels = (40..88).flat_map(|x| (60..100).map(move |y| (x, y)));
+        pixels.map(|(x, y)| f32::from(image.pixel(x, y)[1])).sum::<f32>() / (48.0 * 40.0)
+    };
+    let dark = level(&rig.image());
+    let lit = level(&open.image());
+    // Two nearer lamps come into view; they light nothing the camera sees.
+    for x in [-3.0, 3.0] {
+        let lamp = super::static_batch_render_test::shadowed_lamp(&mut rig, vec3(x, 6.0, -3.0), 0.5);
+        rig.ctx.world.get_mut::<PointLight3D>(lamp).unwrap().intensity = 1e-6;
+    }
+    let mut last = dark;
+    for frame in 0..5 {
+        rig.frame3d().lod_dt = Some(super::super::three::lights::SHADOW_FADE / 4.0);
+        let now = level(&rig.image());
+        if frame < 4 {
+            assert!(now > last + 0.1, "frame {frame}: from {last} to {now}, {dark} to {lit}");
+        }
+        last = now;
+    }
+    assert!((last - lit).abs() < 0.5, "at the end no shadow: {last}, {lit}");
+}

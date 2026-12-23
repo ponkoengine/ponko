@@ -147,6 +147,18 @@ impl GlobalIllumination {
         }
         counts
     }
+
+    /// A box around all that the probes see when the camera is at `camera`,
+    /// which their grid is centered on to the nearest probe.
+    pub(crate) fn reach(&self, camera: Vec3) -> (Vec3, Vec3) {
+        let spacing = if self.spacing.is_finite() && self.spacing > 0.0 {
+            self.spacing
+        } else {
+            1.0
+        };
+        let half = (UVec3::from_array(self.probe_counts()).as_vec3() * 0.5 + 1.0 + CAPTURE_MARGIN) * spacing;
+        (camera - half, camera + half)
+    }
 }
 
 /// Width and height of the shadow map the probes' views are lit with.
