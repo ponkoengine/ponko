@@ -1200,7 +1200,7 @@ mod tests {
         for backwards in [false, true] {
             let mut world = World::new();
             let mut frame = SkinFrame::default();
-            let mut spawn = |world: &mut World| world.spawn((Transform3D::default(), arm()));
+            let spawn = |world: &mut World| world.spawn((Transform3D::default(), arm()));
             let (horse, rider, lance) = if backwards {
                 let lance = spawn(&mut world);
                 let rider = spawn(&mut world);
