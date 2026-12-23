@@ -233,6 +233,9 @@ What you can ask for (Rust):
 | `Entity` | the entity's id |
 | a tuple of the above | all of them, up to 12 (nest tuples for more) |
 
+A query skips [disabled entities](hierarchy.md#hidden-and-disabled) unless
+you add `.include_disabled()` or name the `Disabled` component.
+
 Filters narrow the match without fetching data: `filter::<With<T>>()` and
 `filter::<Without<T>>()` (C++: `ponko::with<T>`, `ponko::without<T>` in the
 list of `each`, `query` and `count`). `filter::<F>()` takes every typed

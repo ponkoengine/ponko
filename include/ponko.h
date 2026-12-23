@@ -6680,6 +6680,14 @@ enum PonkoStatus ponko_remove_parent(struct PonkoWorld *world,
                                      uint64_t child,
                                      bool *out_had_parent);
 
+enum PonkoStatus ponko_set_hidden(struct PonkoWorld *world, uint64_t e, bool hidden);
+
+enum PonkoStatus ponko_is_hidden(struct PonkoWorld *world, uint64_t e, bool *out_hidden);
+
+enum PonkoStatus ponko_set_disabled(struct PonkoWorld *world, uint64_t e, bool disabled);
+
+enum PonkoStatus ponko_is_disabled(struct PonkoWorld *world, uint64_t e, bool *out_disabled);
+
 enum PonkoStatus ponko_parent(struct PonkoWorld *world, uint64_t e, uint64_t *out_parent);
 
 enum PonkoStatus ponko_children(struct PonkoWorld *world,

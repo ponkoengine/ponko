@@ -195,7 +195,7 @@ impl Ctx {
                 Ok(names) if !names.is_empty() => {
                     let library = self.world.resource::<SkeletonLibrary>();
                     let fresh: Vec<Arc<SkeletonData>> = names.iter().map(|n| library.loaded[n].clone()).collect();
-                    self.world.query::<&mut Skeleton>().for_each(|s| {
+                    self.world.query::<&mut Skeleton>().include_disabled().for_each(|s| {
                         let name = s.data().name.clone();
                         if let Some(new) = fresh.iter().find(|d| d.name.is_some() && d.name == name)
                             && !Arc::ptr_eq(new, s.data())

@@ -4221,7 +4221,15 @@ mod tests {
     #[test]
     fn every_entry_of_a_hierarchy_rows_menu_does_what_it_says() {
         let file = TempAsset::new("row-menu");
-        let entries = ["Rename", "Duplicate", "Delete", "New child", "Detach"];
+        let entries = [
+            "Rename",
+            "Duplicate",
+            "Delete",
+            "New child",
+            "Detach",
+            "Hide",
+            "Disable",
+        ];
         for entry in entries {
             let (egui, mut p, mut ctx, e) = busy_editor(&file);
             // A child, so the row has Detach.
@@ -4252,7 +4260,9 @@ mod tests {
                 .filter(|t| !before_menu.contains(t))
                 .collect();
             let names: Vec<&str> = shown.iter().map(|t| entry_name(t)).collect();
-            let expected: &[&str] = if row_of == child { &entries } else { &entries[..4] };
+            let expected: Vec<&str> = (entries.iter().copied())
+                .filter(|&e| e != "Detach" || row_of == child)
+                .collect();
             assert_eq!(names, expected, "the row's menu");
             let label = shown.iter().find(|t| entry_name(t) == entry).unwrap().clone();
             let before = observable(&p, &ctx);
@@ -4265,6 +4275,16 @@ mod tests {
                 "Duplicate" => assert_eq!(ctx.world.len(), count + 2, "{entry}"),
                 "New child" => assert_eq!(ctx.world.len(), count + 1, "{entry}"),
                 "Delete" => assert!(!ctx.world.is_alive(e) && !ctx.world.is_alive(child), "with its child"),
+                "Hide" | "Disable" => {
+                    use crate::hierarchy::WorldHierarchy;
+                    let is = |ctx: &Ctx, e| match entry {
+                        "Hide" => ctx.world.is_hidden(e),
+                        _ => ctx.world.is_disabled(e),
+                    };
+                    assert!(is(&ctx, e) && is(&ctx, child), "{entry}: with its child");
+                    ctx.edit(|ed, ctx| ed.undo(ctx)).unwrap();
+                    assert!(!is(&ctx, e) && !is(&ctx, child), "{entry} undone, with its child");
+                }
                 _ => assert!(ctx.world.get::<crate::attach::Attached>(child).is_none(), "detached"),
             }
         }

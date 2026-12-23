@@ -95,11 +95,14 @@ fn entity_words(seed: u64, e: Entity) -> Words {
 pub(super) fn of<T: ponko_ecs::Component + Serialize>() -> HashFn {
     Arc::new(|world: &World, seed: u64| {
         let mut sum = 0u64;
-        world.query_ref::<(Entity, &T)>().for_each(|(e, value)| {
-            let mut h = entity_words(seed, e);
-            h.value(value);
-            sum = sum.wrapping_add(h.finish());
-        });
+        world
+            .query_ref::<(Entity, &T)>()
+            .include_disabled()
+            .for_each(|(e, value)| {
+                let mut h = entity_words(seed, e);
+                h.value(value);
+                sum = sum.wrapping_add(h.finish());
+            });
         sum
     })
 }
@@ -119,25 +122,28 @@ pub(super) fn of_resource<R: Send + Sync + 'static + Serialize>() -> HashFn {
 pub(super) fn of_sprites() -> HashFn {
     Arc::new(|world: &World, seed: u64| {
         let mut sum = 0u64;
-        world.query_ref::<(Entity, &crate::d2::Sprite)>().for_each(|(e, s)| {
-            let mut h = entity_words(seed, e);
-            h.word(u64::from(s.texture.id));
-            h.value(&s.color);
-            h.word(u64::from(s.z.to_bits()));
-            h.value(&s.pivot);
-            match s.region {
-                None => h.word(0),
-                Some(r) => {
-                    h.word(1);
-                    h.value(&r);
+        world
+            .query_ref::<(Entity, &crate::d2::Sprite)>()
+            .include_disabled()
+            .for_each(|(e, s)| {
+                let mut h = entity_words(seed, e);
+                h.word(u64::from(s.texture.id));
+                h.value(&s.color);
+                h.word(u64::from(s.z.to_bits()));
+                h.value(&s.pivot);
+                match s.region {
+                    None => h.word(0),
+                    Some(r) => {
+                        h.word(1);
+                        h.value(&r);
+                    }
                 }
-            }
-            // Only flipped sprites add a word, so unflipped worlds hash as before.
-            if s.flip_x || s.flip_y {
-                h.word(2 | u64::from(s.flip_x) << 2 | u64::from(s.flip_y) << 3);
-            }
-            sum = sum.wrapping_add(h.finish());
-        });
+                // Only flipped sprites add a word, so unflipped worlds hash as before.
+                if s.flip_x || s.flip_y {
+                    h.word(2 | u64::from(s.flip_x) << 2 | u64::from(s.flip_y) << 3);
+                }
+                sum = sum.wrapping_add(h.finish());
+            });
         sum
     })
 }

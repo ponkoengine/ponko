@@ -117,6 +117,7 @@ use super::{
     Assets3D, Model, ModelMaterial, ModelMaterials, ReceivesDecals, SLOT_MASK, ShadowMesh, ShadowOnly, Skeleton,
     SkinOf, Transform3D, linear,
 };
+use crate::hierarchy::{Disabled, Hidden};
 use ponko_ecs::{Changed, Or, Tick, With, Without, World};
 
 /// The views a frame draws models into: the camera (view 0), then the
@@ -1195,6 +1196,10 @@ pub(crate) struct Stats {
     pub skipped_blocks: usize,
 }
 
+/// The models kept here: those posed by another entity's skeleton are drawn
+/// with it, and hidden ones aren't drawn (disabled ones no query finds).
+type Plain = (Without<SkinOf>, Without<Hidden>);
+
 /// A model's components were written since the reader last looked.
 type ModelChanged = Or<(
     Or<(
@@ -1227,6 +1232,8 @@ fn track_model_changes(world: &mut World) {
     world.track_changes::<super::ModelEmissive>();
     world.track_changes::<super::ModelFade>();
     world.track_changes::<SkinOf>();
+    world.track_changes::<Hidden>();
+    world.track_changes::<Disabled>();
 }
 
 /// Adds the entities that lost a component a model is collected from
@@ -1245,6 +1252,8 @@ fn removed_models(world: &World, since: Tick, out: &mut Vec<ponko_ecs::Entity>) 
     out.extend_from_slice(world.removed_since::<super::ModelEmissive>(since));
     out.extend_from_slice(world.removed_since::<super::ModelFade>(since));
     out.extend_from_slice(world.removed_since::<SkinOf>(since));
+    out.extend_from_slice(world.removed_since::<Hidden>(since));
+    out.extend_from_slice(world.removed_since::<Disabled>(since));
 }
 
 #[cfg(test)]
@@ -1635,7 +1644,7 @@ impl Tracked {
                 crate::profile_scope!("three/changed_models");
                 world
                     .query::<ModelItem<'_>>()
-                    .filter::<Without<SkinOf>>()
+                    .filter::<Plain>()
                     .filter::<ModelChanged>()
                     .since(since)
                     .par_collect_into(out, |item| (item.0, pass.check(item)));
@@ -1655,14 +1664,15 @@ impl Tracked {
             }
         }
         // The entities that lost a component a model is collected from, or
-        // gained or lost `SkinOf`: still a model (worked out again), or not
+        // gained or lost `SkinOf`, or were switched off or on: still a model (worked out again), or not
         // (taken out).
         let mut suspects = std::mem::take(&mut self.suspects);
         suspects.clear();
         removed_models(world, since, &mut suspects);
         world
             .query::<ponko_ecs::Entity>()
-            .filter::<Changed<SkinOf>>()
+            .filter::<Or<(Changed<SkinOf>, Changed<Hidden>, Changed<Disabled>)>>()
+            .include_disabled()
             .since(since)
             .for_each(|entity| suspects.push(entity));
         // The material overrides were numbered otherwise (a skinned draw
@@ -1671,7 +1681,7 @@ impl Tracked {
         if how.renumbered {
             world
                 .query::<ponko_ecs::Entity>()
-                .filter::<(With<Transform3D>, With<Model>, Without<SkinOf>)>()
+                .filter::<(With<Transform3D>, With<Model>, Plain)>()
                 .filter::<Or<(With<ModelMaterial>, With<ModelMaterials>)>>()
                 .for_each(|entity| suspects.push(entity));
         }
@@ -1688,7 +1698,7 @@ impl Tracked {
             crate::frame_pool::run(|| {
                 world
                     .query::<(ponko_ecs::Entity, &Model, Option<&ShadowMesh>)>()
-                    .filter::<(With<Transform3D>, Without<SkinOf>)>()
+                    .filter::<(With<Transform3D>, Plain)>()
                     .par_collect_into(&mut hits, |(entity, model, shadow)| {
                         let swapped = culler.swap(model.mesh.id).filter(|&m| m != super::collect::SWAPPED_OUT);
                         let stale = is(model.mesh.id)
@@ -1720,7 +1730,7 @@ impl Tracked {
                 ..rest
             };
             let pass = self.pass(assets, culler, overrides, renumbered, false, lists, &[]);
-            let mut models = world.query::<ModelItem<'_>>().filter::<Without<SkinOf>>();
+            let mut models = world.query::<ModelItem<'_>>().filter::<Plain>();
             checked.extend((suspects.iter()).map(|&entity| (entity, models.get(entity).map(|item| pass.check(item)))));
         }
         let mut gone = 0;
@@ -1767,7 +1777,7 @@ impl Tracked {
             }
             // The rest one by one (all of them when few).
             crate::profile_scope!("three/added_models/each");
-            let mut models = world.query::<ModelItem<'_>>().filter::<Without<SkinOf>>();
+            let mut models = world.query::<ModelItem<'_>>().filter::<Plain>();
             for &(k, entity) in &fresh {
                 if self.hot[k as usize].digest.load(Ordering::Relaxed) != 0 {
                     continue;
@@ -1791,7 +1801,7 @@ impl Tracked {
         self.stats.visits = visits;
         // What was missed would stay wrong until it changes again: the
         // number of models (cheap, per archetype) must be what is tracked.
-        let count = world.query::<ModelItem<'_>>().filter::<Without<SkinOf>>().count();
+        let count = world.query::<ModelItem<'_>>().filter::<Plain>().count();
         if count != self.live {
             self.stats.mismatches += 1;
             return false;
@@ -1906,7 +1916,7 @@ impl Tracked {
         arena: &mut Vec<Instance3D>,
         motion: &mut Motion,
     ) -> (usize, usize) {
-        let count = world.query::<ModelItem<'_>>().filter::<Without<SkinOf>>().count();
+        let count = world.query::<ModelItem<'_>>().filter::<Plain>().count();
         let rush = self.rush && !how.force;
         self.rush = rush;
         if !rush {
@@ -1928,7 +1938,7 @@ impl Tracked {
         };
         let (mut found, mut new) = (0, 0);
         let mut tally = Tally::default();
-        let mut models = world.query::<ModelItem<'_>>().filter::<Without<SkinOf>>();
+        let mut models = world.query::<ModelItem<'_>>().filter::<Plain>();
         if !rush {
             models.for_each(
                 |(
@@ -2222,7 +2232,7 @@ impl Tracked {
             .query::<ponko_ecs::Entity>()
             .filter::<With<Transform3D>>()
             .filter::<With<Model>>()
-            .filter::<Without<SkinOf>>()
+            .filter::<Plain>()
             .for_each(|entity| {
                 if self.find(entity).is_none() {
                     self.add(entity);
@@ -2269,7 +2279,7 @@ impl Tracked {
                 crate::profile_scope!("three/shared_cull");
                 world
                     .query::<ModelItem<'_>>()
-                    .filter::<Without<SkinOf>>()
+                    .filter::<Plain>()
                     .par_collect_into(results, |item| pass.check(item));
             });
         };
@@ -2281,7 +2291,7 @@ impl Tracked {
         let nothing = self.live == 0;
         if nothing {
             results.clear();
-            new = world.query::<ModelItem<'_>>().filter::<Without<SkinOf>>().count();
+            new = world.query::<ModelItem<'_>>().filter::<Plain>().count();
         } else {
             pass(self, how, rush, (&mut results, lists, arena), world);
             for &result in &results {
@@ -2336,7 +2346,7 @@ impl Tracked {
                     .query::<ponko_ecs::Entity>()
                     .filter::<With<Transform3D>>()
                     .filter::<With<Model>>()
-                    .filter::<Without<SkinOf>>()
+                    .filter::<Plain>()
                     .for_each(|entity| {
                         at += 1;
                         if nothing || results[at - 1] == NEW {
@@ -2365,7 +2375,7 @@ impl Tracked {
                     }
                 }
             } else {
-                let mut models = world.query::<ModelItem<'_>>().filter::<Without<SkinOf>>();
+                let mut models = world.query::<ModelItem<'_>>().filter::<Plain>();
                 for &(k, entity) in &fresh {
                     let Some(item) = models.get(entity) else { continue };
                     if self
@@ -2566,7 +2576,7 @@ impl Tracked {
             .query::<ponko_ecs::Entity>()
             .filter::<With<Transform3D>>()
             .filter::<With<Model>>()
-            .filter::<Without<SkinOf>>()
+            .filter::<Plain>()
             .for_each(|entity| {
                 let bits = entity.to_bits();
                 if let Some(&slot) = self.slot_of.get(entity.index() as usize)

@@ -2624,6 +2624,16 @@ public:
     void set_parent(entity child, entity parent) { valid(); detail::check(ponko_set_parent(raw_, child, parent)); }
     /// Makes `child` a root where it is now; false if it had no parent.
     bool remove_parent(entity child) { valid(); bool had = false; detail::check(ponko_remove_parent(raw_, child, &had)); return had; }
+    /// Hides `e` and everything that hangs off it (not drawn, otherwise as before), or shows it again.
+    /// Throws if `e` is dead.
+    void set_hidden(entity e, bool hidden = true) { valid(); detail::check(ponko_set_hidden(raw_, e, hidden)); }
+    /// Whether `e` is hidden, itself or through what it hangs off.
+    bool is_hidden(entity e) const { valid(); bool result = false; detail::check(ponko_is_hidden(raw_, e, &result)); return result; }
+    /// Switches `e` and everything that hangs off it off (not drawn or simulated, silent, skipped by
+    /// queries), or on again, where it was. Throws if `e` is dead.
+    void set_disabled(entity e, bool disabled = true) { valid(); detail::check(ponko_set_disabled(raw_, e, disabled)); }
+    /// Whether `e` is disabled, itself or through what it hangs off.
+    bool is_disabled(entity e) const { valid(); bool result = false; detail::check(ponko_is_disabled(raw_, e, &result)); return result; }
     /// The entity `e` hangs off, or nothing for a root.
     std::optional<entity> parent(entity e) const {
         valid();
