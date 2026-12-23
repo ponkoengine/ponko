@@ -65,7 +65,7 @@ const fn about(
 use For::{Any, Flat, Solid};
 
 #[rustfmt::skip]
-const ALL: &[About] = &[
+pub const ALL: &[About] = &[
     about("Sprite", "Look", Flat, "Shows a picture", &[]),
     about("Animation", "Look", Flat, "Plays the frames of a sprite sheet", &["Sprite"]),
     about("Skeleton2D", "Look", Flat, "Moves pictures with bones", &[]),

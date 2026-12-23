@@ -75,6 +75,9 @@ pub enum ValueSchema {
     Enum(Vec<String>),
     /// A list of values of one shape.
     Array(Box<ValueSchema>),
+    /// An object whose keys are any names, with values of one shape (a
+    /// `HashMap<String, _>`).
+    Map(Box<ValueSchema>),
     /// The value, or `null`.
     Optional(Box<ValueSchema>),
     /// An object with these fields, in order. Every field that isn't
@@ -114,6 +117,12 @@ impl ValueSchema {
         Self::Array(Box::new(item))
     }
 
+    /// Values of the shape `item` by name: a [`Map`](Self::Map).
+    #[must_use]
+    pub fn map(item: ValueSchema) -> Self {
+        Self::Map(Box::new(item))
+    }
+
     /// `inner`, or `null`.
     #[must_use]
     pub fn optional(inner: ValueSchema) -> Self {
@@ -144,6 +153,7 @@ impl ValueSchema {
             Self::Color => Self::object(["r", "g", "b", "a"].map(|c| (c, Self::Number))).to_json_schema(),
             Self::Enum(names) => json!({ "type": "string", "enum": names }),
             Self::Array(item) => json!({ "type": "array", "items": item.to_json_schema() }),
+            Self::Map(item) => json!({ "type": "object", "additionalProperties": item.to_json_schema() }),
             Self::Optional(inner) => json!({ "anyOf": [inner.to_json_schema(), { "type": "null" }] }),
             Self::Object(fields) => Self::object_schema(fields),
             Self::StrictObject(fields) => {
@@ -229,12 +239,14 @@ mod tests {
             ("target", ValueSchema::optional(ValueSchema::Entity)),
             ("team", ValueSchema::enum_of(["Red", "Blue"])),
             ("extra", ValueSchema::Opaque),
+            ("friends", ValueSchema::map(ValueSchema::Entity)),
         ]);
         let j = s.to_json_schema();
         assert_eq!(j["properties"]["tags"]["items"]["type"], "string");
         assert_eq!(j["properties"]["target"]["anyOf"][1]["type"], "null");
         assert_eq!(j["properties"]["team"]["enum"], json!(["Red", "Blue"]));
         assert_eq!(j["properties"]["extra"]["x-ponko-opaque"], true);
+        assert_eq!(j["properties"]["friends"]["additionalProperties"]["format"], "entity");
     }
 
     #[test]

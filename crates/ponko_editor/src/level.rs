@@ -7,11 +7,11 @@ use std::path::{Path, PathBuf};
 use ponko::prelude::*;
 
 use crate::document::{Document, Id};
-use crate::folders::FolderId;
+use crate::folders::{FolderId, Item};
 use crate::marks::Marks;
 use crate::recovery::{self, Offer};
 use crate::settings::{self, LevelView};
-use crate::stage::{Gpu, Stage};
+use crate::stage::{Gpu, Place, Stage};
 use crate::view::{Camera, Kind};
 
 /// The selected entities in the order they were picked. The last one is
@@ -141,11 +141,15 @@ pub struct Level {
     /// is part of the level: see [`LevelView`].
     pub hidden: HashSet<Id>,
     pub locked: HashSet<Id>,
+    /// Rows of the hierarchy whose contents aren't listed.
+    pub closed: HashSet<Item>,
     pub marks: Marks,
     /// What the pointer is over.
     pub hover: Option<Id>,
     /// What is under the pointer, back to front, listed in a menu.
     pub listed: Vec<Id>,
+    /// Where the right button was clicked in the view: new things go there.
+    pub clicked: Option<Place>,
     /// Where a click only met something locked, and when.
     pub caught: Option<(Vec2, f64)>,
     pub camera: Camera,
@@ -197,9 +201,11 @@ impl Level {
             selection: Selection::default(),
             hidden: HashSet::new(),
             locked: HashSet::new(),
+            closed: HashSet::new(),
             marks: Marks::default(),
             hover: None,
             listed: Vec::new(),
+            clicked: None,
             caught: None,
             camera,
             framing: Some(Framing::Start),
@@ -381,6 +387,7 @@ impl Level {
             camera: self.camera,
             hidden: self.hidden.iter().copied().collect(),
             locked: self.locked.iter().copied().collect(),
+            closed: self.closed.iter().copied().collect(),
         }
     }
 
@@ -391,6 +398,7 @@ impl Level {
             there.collect()
         };
         (self.hidden, self.locked) = (there(&view.hidden), there(&view.locked));
+        self.closed = view.closed.iter().copied().collect();
         self.camera = view.camera;
         self.framing = None;
     }
@@ -411,6 +419,21 @@ impl Level {
             }
         }
         self.doc.touch(&ids);
+    }
+
+    /// Shows only `ids` with what is under them; everything, if that is so
+    /// already.
+    pub fn show_only(&mut self, ids: &[Id]) {
+        let shown: HashSet<Id> = self.with_descendants(ids).into_iter().collect();
+        let others = self.doc.ids().iter().copied().filter(|id| !shown.contains(id));
+        let others: HashSet<Id> = others.collect();
+        if self.hidden == others {
+            self.show_everything();
+        } else {
+            let changed: Vec<Id> = self.hidden.symmetric_difference(&others).copied().collect();
+            self.hidden = others;
+            self.doc.touch(&changed);
+        }
     }
 
     pub fn show_everything(&mut self) {

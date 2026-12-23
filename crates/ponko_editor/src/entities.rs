@@ -7,16 +7,17 @@
 
 use std::collections::{HashMap, HashSet};
 
-use ponko::prelude::*;
 use ponko::{d2, d3};
 use serde_json::{Value, json};
 
 use crate::about;
 use crate::arrange;
 use crate::document::{Document, Entity, Id, LINKS, Spot, Tx, words};
-use crate::folders;
+use crate::editor::Editor;
+use crate::folders::{self, Item};
 use crate::level::Level;
 use crate::schema::{Catalog, accepts};
+use crate::level_view;
 use crate::settings;
 use crate::stage::Place;
 use crate::transform;
@@ -34,6 +35,9 @@ pub struct Preset {
     /// Its components, without its transform. A component given as `{}`
     /// starts with its defaults.
     pub components: fn() -> Value,
+    /// The components of another one under it, `null` for none: what a
+    /// character looks like, whose own place is at its feet.
+    pub part: fn() -> Value,
 }
 
 inventory::collect!(Preset);
@@ -71,7 +75,44 @@ pub fn add_preset(level: &mut Level, catalog: &Catalog, preset: &Preset, place: 
             entity.components.insert("Transform3D".into(), transform::write_3d(&to));
         }
     }
-    add(level, entity, place)
+    let steps = level.doc.steps();
+    let id = add(level, entity, place);
+    let part = (preset.part)();
+    if !part.is_null() {
+        let part = Entity::new(part);
+        level.doc.edit("Add", |tx| {
+            let at = part.get("Transform3D").map(transform::read_3d);
+            let part = tx.spawn(part);
+            transform::set_parent(tx, part, Some(id));
+            if let Some(at) = at {
+                transform::place_local_3d(tx, part, &at);
+            }
+            tx.place(&[part], Spot::After(id));
+        });
+        level.doc.join_since(steps);
+    }
+    id
+}
+
+/// Adds `preset` to the level in front, at `place` or where the view looks,
+/// and has its name typed.
+pub fn add_from_menu(editor: &mut Editor, preset: &Preset, place: Option<Place>) {
+    let (Some(level), catalog) = editor.level_and_catalog() else {
+        return;
+    };
+    let place = place.unwrap_or_else(|| level_view::middle(level));
+    let id = add_preset(level, catalog, preset, place);
+    editor.renaming = Some(Item::Entity(id));
+}
+
+/// Adds an instance of the prefab in `file` to the level in front.
+pub fn add_prefab(editor: &mut Editor, file: &str, place: Option<Place>) {
+    if let Some(level) = editor.level_mut() {
+        let mut entity = Entity::default();
+        entity.extra.insert("prefab".into(), json!(file));
+        let place = place.unwrap_or_else(|| level_view::middle(level));
+        add(level, entity, place);
+    }
 }
 
 /// Adds `entity` at `place`, in the list after what is selected, and
@@ -413,6 +454,22 @@ pub fn size_of(level: &Level, id: Id) -> ([f32; 3], Option<String>) {
     (measured.unwrap_or([usual; 3]).map(neat), model)
 }
 
+/// Puts `id`, which hangs off `parent`, exactly where that is.
+pub fn place_like(level: &mut Level, id: Id, parent: Id) {
+    let doc = &level.doc;
+    let (flat, solid) = (transform::world_2d(doc, parent), transform::world_3d(doc, parent));
+    level.doc.edit("Move", |tx| {
+        if let (Some(mut at), Some(own)) = (flat, transform::world_2d(tx.doc(), id)) {
+            at.scale = own.scale;
+            transform::place_2d(tx, id, &at);
+        }
+        if let (Some(mut at), Some(own)) = (solid, transform::world_3d(tx.doc(), id)) {
+            at.scale = own.scale;
+            transform::place_3d(tx, id, &at);
+        }
+    });
+}
+
 /// Whether an entity is hidden or switched off, and by what.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Off {
@@ -723,8 +780,17 @@ impl Look {
     }
 }
 
+macro_rules! part {
+    () => {
+        Value::Null
+    };
+    ($part:tt) => {
+        json!($part)
+    };
+}
+
 macro_rules! presets {
-    ($($order:literal $group:literal $name:literal $icon:ident $kind:expr => $components:tt;)*) => {
+    ($($order:literal $group:literal $name:literal $icon:ident $kind:expr => $components:tt $(with $part:tt)?;)*) => {
         $(inventory::submit! {
             Preset {
                 name: $name,
@@ -733,28 +799,69 @@ macro_rules! presets {
                 kind: $kind,
                 order: $order,
                 components: || json!($components),
+                part: || part!($($part)?),
             }
         })*
     };
 }
 
 presets! {
-    0 "" "Empty" CIRCLE_DASHED None => {};
-    10 "Sprites" "Square" SQUARE Some(Kind::Flat) => { "Sprite": { "texture": "shape:square" } };
-    11 "Sprites" "Circle" CIRCLE Some(Kind::Flat) => { "Sprite": { "texture": "shape:circle" } };
-    12 "Sprites" "Triangle" TRIANGLE Some(Kind::Flat) => { "Sprite": { "texture": "shape:triangle" } };
-    20 "Shapes" "Cube" CUBE Some(Kind::Solid) => { "Model": { "mesh": "shape:cube" } };
-    21 "Shapes" "Sphere" SPHERE Some(Kind::Solid) => { "Model": { "mesh": "shape:sphere" } };
-    22 "Shapes" "Plane" SQUARE_HALF Some(Kind::Solid) => { "Model": { "mesh": "shape:plane" } };
-    23 "Shapes" "Cylinder" CYLINDER Some(Kind::Solid) => { "Model": { "mesh": "shape:cylinder" } };
-    24 "Shapes" "Cone" TRIANGLE Some(Kind::Solid) => { "Model": { "mesh": "shape:cone" } };
-    13 "Light" "Point Light" LIGHTBULB Some(Kind::Flat) => { "PointLight2D": {} };
-    14 "Light" "Spot Light" LIGHTBULB Some(Kind::Flat) => { "SpotLight2D": {} };
-    15 "Effects" "Particles" SPARKLE Some(Kind::Flat) => { "ParticleEmitter2D": {} };
-    30 "Light" "Point Light" LIGHTBULB Some(Kind::Solid) => { "PointLight3D": {} };
-    31 "Light" "Spot Light" LIGHTBULB Some(Kind::Solid) => { "SpotLight3D": {} };
-    32 "Effects" "Particles" SPARKLE Some(Kind::Solid) => { "ParticleEmitter3D": {} };
-    25 "Shapes" "Capsule" CYLINDER Some(Kind::Solid) => { "Model": { "mesh": "shape:capsule" } };
+    0 "Shapes" "Square" SQUARE Some(Kind::Flat) => { "Sprite": { "texture": "shape:square" } };
+    1 "Shapes" "Circle" CIRCLE Some(Kind::Flat) => { "Sprite": { "texture": "shape:circle" } };
+    2 "Shapes" "Triangle" TRIANGLE Some(Kind::Flat) => { "Sprite": { "texture": "shape:triangle" } };
+    0 "Shapes" "Cube" CUBE Some(Kind::Solid) => { "Model": { "mesh": "shape:cube" } };
+    1 "Shapes" "Sphere" SPHERE Some(Kind::Solid) => { "Model": { "mesh": "shape:sphere" } };
+    2 "Shapes" "Plane" SQUARE_HALF Some(Kind::Solid) => { "Model": { "mesh": "shape:plane" } };
+    3 "Shapes" "Cylinder" CYLINDER Some(Kind::Solid) => { "Model": { "mesh": "shape:cylinder" } };
+    4 "Shapes" "Cone" TRIANGLE Some(Kind::Solid) => { "Model": { "mesh": "shape:cone" } };
+    5 "Shapes" "Capsule" CYLINDER Some(Kind::Solid) => { "Model": { "mesh": "shape:capsule" } };
+    // As large as the pictures of shapes are: 32 pixels, times the scale.
+    10 "Physics" "Solid Ground" BOUNDING_BOX Some(Kind::Flat) => {
+        "Transform2D": { "scale": [12.0, 1.0] },
+        "Sprite": { "texture": "shape:square" },
+        "Collider": { "shape": { "Rect": { "size": [384.0, 32.0] } } },
+    };
+    11 "Physics" "Falling Box" GAUGE Some(Kind::Flat) => {
+        "Sprite": { "texture": "shape:square" },
+        "RigidBody": {},
+        "Collider": { "shape": { "Rect": { "size": [32.0, 32.0] } } },
+    };
+    12 "Physics" "Character" PERSON Some(Kind::Flat) => {
+        "Transform2D": { "scale": [0.75, 1.25] },
+        "Sprite": { "texture": "shape:square", "color": { "r": 0.4, "g": 0.75, "b": 1.0, "a": 1.0 } },
+        "Character2D": {},
+        "Collider": { "shape": { "Rect": { "size": [24.0, 40.0] } } },
+    };
+    13 "Physics" "Trigger Area" SELECTION Some(Kind::Flat) => {
+        "Collider": { "shape": { "Rect": { "size": [96.0, 96.0] } }, "sensor": true },
+    };
+    10 "Physics" "Solid Ground" BOUNDING_BOX Some(Kind::Solid) => {
+        "Transform3D": { "position": [0.0, -0.25, 0.0], "scale": [12.0, 0.5, 12.0] },
+        "Model": { "mesh": "shape:cube" },
+        "Collider3D": { "shape": { "Cuboid": { "size": [12.0, 0.5, 12.0] } } },
+    };
+    11 "Physics" "Falling Box" GAUGE Some(Kind::Solid) => {
+        "Transform3D": { "position": [0.0, 3.0, 0.0] },
+        "Model": { "mesh": "shape:cube" },
+        "RigidBody3D": {},
+        "Collider3D": { "shape": { "Cuboid": { "size": [1.0, 1.0, 1.0] } } },
+    };
+    12 "Physics" "Character" PERSON Some(Kind::Solid) => { "Character3D": {} } with {
+        "EntityName": "Body",
+        "Transform3D": { "position": [0.0, 0.9, 0.0], "scale": [0.6, 0.9, 0.6] },
+        "Model": { "mesh": "shape:capsule" },
+    };
+    13 "Physics" "Trigger Area" SELECTION Some(Kind::Solid) => {
+        "Transform3D": { "position": [0.0, 1.0, 0.0] },
+        "Collider3D": { "shape": { "Cuboid": { "size": [3.0, 2.0, 3.0] } }, "sensor": true },
+    };
+    20 "Light" "Point Light" LIGHTBULB Some(Kind::Flat) => { "PointLight2D": {} };
+    21 "Light" "Spot Light" LIGHTBULB Some(Kind::Flat) => { "SpotLight2D": {} };
+    20 "Light" "Point Light" LIGHTBULB Some(Kind::Solid) => { "PointLight3D": {} };
+    21 "Light" "Spot Light" LIGHTBULB Some(Kind::Solid) => { "SpotLight3D": {} };
+    30 "Effects" "Particles" SPARKLE Some(Kind::Flat) => { "ParticleEmitter2D": {} };
+    30 "Effects" "Particles" SPARKLE Some(Kind::Solid) => { "ParticleEmitter3D": {} };
+    40 "Other" "Empty" CIRCLE_DASHED None => {};
 }
 
 #[cfg(test)]
@@ -865,7 +972,7 @@ mod tests {
         a.selection.set([1]);
         let text = copy(&a).unwrap();
         let mut b = level("b.json", &[json!({ "EntityName": "Tree", "Transform2D": at(-9.0) })]);
-        assert!(paste(&mut b, &catalog, &text));
+        assert!(paste(&mut b, &catalog, &text, None));
         let id = b.selection.primary().unwrap();
         let pasted = b.doc.entity(id).unwrap();
         assert_eq!(pasted.parent(), None, "not the tree");
@@ -879,7 +986,7 @@ mod tests {
             "where it was"
         );
 
-        assert!(paste(&mut a, &catalog, &text));
+        assert!(paste(&mut a, &catalog, &text, None));
         let pasted = a.doc.entity(a.selection.primary().unwrap()).unwrap();
         assert_eq!(pasted.parent(), Some(0));
         assert_eq!(pasted.get("Chase").unwrap()["target"], json!(0));
@@ -900,7 +1007,7 @@ mod tests {
             ],
         );
         car.selection.set([3, 1, 2]);
-        group(&mut car);
+        arrange::group(&mut car);
         let id = car.selection.primary().unwrap();
         let parent = |id: Id| car.doc.entity(id).unwrap().parent();
         assert_eq!(parent(id), Some(0), "under the car");

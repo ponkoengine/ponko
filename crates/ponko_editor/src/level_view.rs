@@ -208,6 +208,7 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         use_tool(&mut view, editor, flying, active);
         under_right_click(&mut view)
     };
+    let clicked = listed.as_ref().and_then(|_| Some(place_at(&view, view.pointer()?)));
     padlock(&mut view);
     drop_file(&mut view, editor);
     if view.doc.has_changes() {
@@ -217,6 +218,7 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     level.marks = icons;
     if let Some(listed) = listed {
         level.listed = listed;
+        level.clicked = clicked;
     }
     Some((response, rect))
 }
@@ -536,6 +538,18 @@ fn outlines(view: &mut View, around: &[(Id, Color32)]) {
     }
 }
 
+/// Where something put at `pointer` goes: onto what is there, or the
+/// ground.
+fn place_at(view: &View, pointer: Vec2) -> Place {
+    if view.is_solid() {
+        let ground = || gizmo3d::ground_point(&view.ray(pointer), 0.0, view.camera.distance);
+        let on = pick::surface(view, pointer, |_| false).map(|(at, _)| at);
+        Place::Solid(on.unwrap_or_else(ground))
+    } else {
+        Place::Flat(view.world_2d(pointer).round())
+    }
+}
+
 /// Takes a file dragged from the Files panel into the level.
 fn drop_file(view: &mut View, editor: &mut Editor) {
     let Some(over) = view.response.dnd_hover_payload::<DraggedFile>() else {
@@ -544,14 +558,7 @@ fn drop_file(view: &mut View, editor: &mut Editor) {
     let Some(pointer) = view.ui.input(|i| i.pointer.hover_pos()) else {
         return;
     };
-    let pointer = view.local(pointer);
-    let place = if view.is_solid() {
-        let ground = || gizmo3d::ground_point(&view.ray(pointer), 0.0, view.camera.distance);
-        let on = pick::surface(view, pointer, |_| false).map(|(at, _)| at);
-        Place::Solid(on.unwrap_or_else(ground))
-    } else {
-        Place::Flat(view.world_2d(pointer).round())
-    };
+    let place = place_at(view, view.local(pointer));
     let entity = entity_for_asset(&over.0, place);
     let t = view.theme;
     let line = if entity.is_some() { t.accent } else { t.line };

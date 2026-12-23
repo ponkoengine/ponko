@@ -12,6 +12,7 @@ use eframe::egui;
 use serde_json::Value;
 
 use crate::document::Id;
+use crate::folders::Item;
 use crate::level::Level;
 use crate::log::{Level as Weight, Log};
 use crate::palette::Palette;
@@ -57,6 +58,15 @@ pub enum Leaving {
     Window,
 }
 
+/// What the hierarchy has the keys for, while the pointer is over it.
+#[derive(Debug, Default)]
+pub struct Listing {
+    /// Letters jump to a name.
+    pub letters: bool,
+    /// The entities found by its search.
+    pub found: Option<Vec<Id>>,
+}
+
 /// A short message in the corner.
 pub struct Toast {
     pub weight: Weight,
@@ -84,8 +94,9 @@ pub struct Editor {
     pub palette: Option<Palette>,
     /// Asked for in a bar across the window.
     pub leaving: Option<Leaving>,
-    /// The entity whose name is being edited in the hierarchy.
-    pub renaming: Option<Id>,
+    /// The entity or folder whose name is being edited in the hierarchy.
+    pub renaming: Option<Item>,
+    pub listing: Listing,
     /// The last entities copied, and text the system just pasted.
     pub copied: Option<String>,
     pub paste_text: Option<String>,
@@ -123,6 +134,7 @@ impl Editor {
             palette: None,
             leaving: None,
             renaming: None,
+            listing: Listing::default(),
             copied: None,
             paste_text: None,
             tool: "move",

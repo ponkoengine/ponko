@@ -12,6 +12,7 @@ mod editor;
 mod editors;
 mod entities;
 mod fields;
+mod find;
 mod folders;
 mod icons;
 mod json;

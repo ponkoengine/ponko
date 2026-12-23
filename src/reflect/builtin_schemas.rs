@@ -46,6 +46,16 @@ fn directionallight2d() -> ValueSchema {
 fn occluder2d() -> ValueSchema {
     ValueSchema::object([("edges", ValueSchema::array(Tuple(vec![Vec2; 2])))])
 }
+fn blackboard() -> ValueSchema {
+    ValueSchema::map(ValueSchema::any_of([
+        ValueSchema::Bool,
+        ValueSchema::Number,
+        ValueSchema::Vec2,
+        ValueSchema::Vec3,
+        ValueSchema::strict_object([("entity", ValueSchema::Entity)]),
+    ]))
+}
+
 fn prefab_parts() -> ValueSchema {
     ValueSchema::array(Entity)
 }
@@ -343,6 +353,9 @@ pub(super) fn builtin<T: 'static>() -> Option<ValueSchema> {
     if id == std::any::TypeId::of::<crate::hierarchy::Children>() {
         return Some(prefab_parts());
     }
+    if id == std::any::TypeId::of::<crate::ai::Blackboard>() {
+        return Some(blackboard());
+    }
     #[cfg(feature = "3d")]
     if id == std::any::TypeId::of::<crate::anim::SkinOf>() {
         return Some(skin_of());
@@ -603,6 +616,11 @@ pub(in crate::reflect) mod tests {
                     validate(item, v);
                 }
             }
+            Map(item) => {
+                for v in value.as_object().expect("map").values() {
+                    validate(item, v);
+                }
+            }
             Optional(item) => {
                 if !value.is_null() {
                     validate(item, value);
@@ -633,6 +651,10 @@ pub(in crate::reflect) mod tests {
                         Enum(names) => names.iter().any(|n| value == n),
                         String => value.is_string(),
                         Unsigned => value.is_u64(),
+                        Bool => value.is_boolean(),
+                        Number => value.is_number(),
+                        Vec2 => value.as_array().is_some_and(|list| list.len() == 2),
+                        Vec3 => value.as_array().is_some_and(|list| list.len() == 3),
                         _ => false,
                     })
                     .unwrap_or_else(|| panic!("{value} matches none of {options:?}"));
@@ -775,6 +797,13 @@ pub(in crate::reflect) mod tests {
             crate::scene::PrefabParts(vec![e(1), e(2 | 3 << 32)])
         );
         check!(crate::hierarchy::Children, crate::hierarchy::Children::default());
+        check!(
+            crate::ai::Blackboard,
+            crate::ai::Blackboard::new()
+                .with(crate::ai::BlackboardKey::new("alert"), true)
+                .with(crate::ai::BlackboardKey::new("home"), glam::vec2(1.0, 2.0))
+                .with(crate::ai::BlackboardKey::new("target"), ponko_ecs::Entity::from_bits(3))
+        );
         #[cfg(feature = "3d")]
         {
             check!(crate::anim::SkinOf, crate::anim::SkinOf(e(4)));

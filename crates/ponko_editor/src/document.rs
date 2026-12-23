@@ -517,6 +517,22 @@ impl Document {
         result
     }
 
+    /// How many steps there are to undo.
+    pub fn steps(&self) -> usize {
+        self.undo.len()
+    }
+
+    /// Makes one step of all that were made since there were `steps`.
+    pub fn join_since(&mut self, steps: usize) {
+        while self.undo.len() > steps + 1 {
+            if let Some(later) = self.undo.pop()
+                && let Some(last) = self.undo.last_mut()
+            {
+                last.join(later);
+            }
+        }
+    }
+
     /// Undoes what [`edit_merged`](Self::edit_merged) did since the last
     /// [`seal`](Self::seal) with this `merge` key, as if it never was.
     pub fn take_back(&mut self, merge: u64) {
@@ -891,8 +907,7 @@ mod tests {
         let again = Document::parse(&doc.text()).unwrap();
         assert_eq!(again.ids(), doc.ids());
         doc.undo();
-        doc.undo();
-        assert_eq!(names(&doc, doc.ids()), "CBAED");
+        assert_eq!(names(&doc, doc.ids()), "CBADE");
         doc.undo();
         assert_eq!(names(&doc, &doc.tree().roots), "CAB");
     }

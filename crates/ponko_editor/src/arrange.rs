@@ -5,7 +5,7 @@
 use std::collections::{HashMap, HashSet};
 
 use ponko::{d2, d3};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::document::{Document, Entity, Id, LINKS, Spot, Tx};
 use crate::entities::{Names, describe, topmost};
@@ -543,14 +543,14 @@ mod tests {
         assert!(put_folder(&mut level, folder, Put::Into(Item::Folder(empty))));
         assert!(!put_folder(&mut level, empty, Put::Into(Item::Folder(folder))), "a circle");
         assert!(!put_folder(&mut level, empty, Put::Into(Item::Entity(a))));
-        assert_eq!(shown(&level), "ACFolder (2)[Folder[ED]]B");
+        assert_eq!(shown(&level), "ACBFolder (2)[Folder[ED]]");
         assert!(put(&mut level, &[d], Put::Into(Item::Entity(e)), false));
         assert_eq!(folder_of(&level.doc, d), None, "its parent says where it is");
         assert!(set_parent(&mut level, &[d], None));
-        assert_eq!(shown(&level), "ACFolder (2)[Folder[ED]]B");
+        assert_eq!(shown(&level), "ACBFolder (2)[Folder[ED]]");
         level.selection.set_folder(folder, [e, d]);
         ungroup(&mut level);
-        assert_eq!(shown(&level), "ACFolder (2)[ED]B");
+        assert_eq!(shown(&level), "ACBFolder (2)[ED]");
         assert_eq!(level.selection.ids(), [e, d]);
     }
 

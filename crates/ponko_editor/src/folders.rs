@@ -13,6 +13,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::document::{Document, Entity, Id, Tx};
@@ -68,7 +69,8 @@ pub fn of(entity: &Entity) -> Option<FolderId> {
 }
 
 /// One line of the list before it is laid out.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Item {
     Entity(Id),
     Folder(FolderId),
@@ -269,7 +271,7 @@ mod tests {
     fn folders_order_the_list_and_survive_saving() {
         let mut doc = Document::new();
         let ids = doc.edit("Add", |tx| {
-            ["a", "b", "c"].map(|name| tx.spawn(Entity::new(json!({ "EntityName": name }))))
+            ["A", "B", "C"].map(|name| tx.spawn(Entity::new(json!({ "EntityName": name }))))
         });
         let (outer, inner) = doc.edit("Folders", |tx| {
             let outer = add(tx, "X", None);
