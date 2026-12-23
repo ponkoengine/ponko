@@ -116,6 +116,7 @@ pub const ALL: &[About] = &[
     about("HeldItem", "Movement", Solid, "Stays before the camera: what the player holds", &["Model"]),
     about("ParticleEmitter2D", "Particles", Flat, "Smoke, sparks, rain, dust", &[]),
     about("ParticleEmitter3D", "Particles", Solid, "Smoke, sparks, rain, dust", &[]),
+    about("AudioSource3D", "Look", Solid, "Plays a sound from where it is", &[]),
     about("Brain", "Behaviour", Any, "Acts by itself, as a behaviour tree says", &["Blackboard"]),
     about("Blackboard", "Behaviour", Any, "What the entity knows, for its behaviour tree", &[]),
     about("Shared", "Behaviour", Any, "The same for every player: the server decides about it", &[]),

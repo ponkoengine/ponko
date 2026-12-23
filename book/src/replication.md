@@ -564,7 +564,7 @@ collision code of yours:
 
 ```rust
 use ponko::d2;
-use ponko::net::{Level, Mover2D, Replicate, Replicated, Replication, SpawnPlayer};
+use ponko::net::{LevelView, Mover2D, Replicate, Replicated, Replication, SpawnPlayer};
 
 #[derive(Replicate, Clone, Copy, Default)]
 struct Pad {
@@ -573,7 +573,7 @@ struct Pad {
     jump: bool,
 }
 
-fn run(hero: &mut Mover2D, pad: &Pad, level: &Level<'_>) {
+fn run(hero: &mut Mover2D, pad: &Pad, level: &LevelView<'_>) {
     hero.velocity.x = f32::from(pad.run) * 120.0;
     if pad.jump {
         hero.jump(320.0);
@@ -970,6 +970,26 @@ arrive once, changes travel as deltas, the budget holds, interest
 despawns what leaves, prediction is exact, events arrive once and in
 order. It runs again over the lossy loopback, UDP, WebSocket and the Steam
 relay (`--features steam`).
+
+## Two Crabs: a whole co-op game
+
+Two coins lie far apart and can only be picked up at the same moment, one crab
+at each. How many pairs do two players get in a minute? The game is one short
+file, with nothing left out: hosting, joining, a crab for everyone who plays,
+shared rules and a shared clock.
+
+```sh
+cargo run --example two_crabs                    # host, and wait for a friend
+cargo run --example two_crabs -- join 127.0.0.1  # join, here or with the host's address
+```
+
+What it declares and what the host decides:
+
+```rust,no_run
+{{#include ../../examples/two_crabs.rs:game}}
+```
+
+`tests/two_crabs.rs` has two bots play it over the network.
 
 ## Orb Arena: the reference game
 
