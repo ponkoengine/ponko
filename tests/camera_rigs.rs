@@ -133,7 +133,7 @@ fn a_loaded_level_cuts_the_camera_to_its_hero() {
         })
         .add(Phase::Late, move |ctx: &mut Ctx| {
             let rig = ctx.world.resource::<FollowCamera>();
-            assert_eq!(rig.smooth_time, 0.7, "the rig is still the game's");
+            assert_eq!(rig.smoothing, 0.7, "the rig is still the game's");
             seen.borrow_mut().push(ctx.camera.center());
         })
         .run_headless_with(30, |ctx| {
@@ -143,7 +143,7 @@ fn a_loaded_level_cuts_the_camera_to_its_hero() {
             ctx.assets
                 .add_source(ponko::assets::MemorySource::new("mem").with("level.json", level));
             ctx.world
-                .insert_resource(FollowCamera::default().with_smooth_time(0.7));
+                .insert_resource(FollowCamera::default().with_smoothing(0.7));
             ctx.world.get_mut::<d2::Transform>(hero).unwrap().position.x = 3400.0;
         });
     let centers = centers.take();
