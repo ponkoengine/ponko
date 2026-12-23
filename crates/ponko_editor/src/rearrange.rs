@@ -16,10 +16,11 @@ use crate::files::{self, split};
 use crate::log::Level as Weight;
 use crate::moving::{self, Change, Line, Maybe, Plan, Step, Unsaved, What};
 use crate::panels::files::parent;
+use crate::problems::Place;
 use crate::project::{AssetKind, Project};
 use crate::references::{Reader, Renames, Sure};
 use crate::theme::{self, size, space, theme};
-use crate::{code, icons, settings, widgets};
+use crate::{icons, settings, widgets};
 
 /// Something done with files, and what it did to the levels open then.
 struct Done {
@@ -757,11 +758,11 @@ pub fn open_code(editor: &mut Editor, line: &Line) {
     let Some(file) = editor.project.as_ref().map(|p| p.root.join(&line.file)) else {
         return;
     };
-    if editor.opens_programs
-        && let Err(error) = code::open_at(&file, line.line as usize)
-    {
-        editor.toast(Weight::Error, format!("Can't open {}: {error}", line.file));
-    }
+    editor.open_code(&Place {
+        file,
+        line: line.line,
+        column: 1,
+    });
 }
 
 fn heading(ui: &mut Ui, text: &str) {

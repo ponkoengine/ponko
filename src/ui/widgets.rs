@@ -95,6 +95,11 @@ pub(crate) struct Extra {
     /// Which tab, radio button or pop-up entry it is; the item a list row
     /// shows (`usize::MAX`: none).
     pub index: usize,
+    /// What a text field shows while it is empty, the string table key that
+    /// comes from, and how many characters it takes.
+    pub placeholder: String,
+    pub placeholder_key: Option<Box<str>>,
+    pub max_length: Option<usize>,
     /// A number field's number.
     pub number: Number,
     /// What it shows when the pointer rests on it.
@@ -1525,6 +1530,7 @@ impl Ui {
         if let Some(n) = self.node_mut(id) {
             n.parent = Some(parent);
         }
+        self.refit(id);
         true
     }
 

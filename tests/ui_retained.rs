@@ -1454,11 +1454,11 @@ fn a_node_with_pointer_events_off_passes_the_click_through() {
         }
         ui.events().collect()
     };
-    // The same screen twice: a decoration over a button, with and without the builder call.
+    // The same screen twice: a pane beside a button, lying over it, with and without the builder call.
     let build = |through: bool| {
         let (mut ui, root) = scene();
         let button = ui.button(root, "Behind").layout(UiLayout::fixed(80.0, 40.0)).id();
-        let mut overlay = ui.panel(button).layout(UiLayout::anchored(0.0, 0.0, 1.0, 1.0));
+        let mut overlay = ui.panel(root).layout(UiLayout::anchored(0.0, 0.0, 1.0, 1.0));
         if through {
             overlay = overlay.pointer_events(false);
         }

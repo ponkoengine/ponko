@@ -2259,70 +2259,88 @@ impl Graphics {
         self.shape(Layer::Screen, white, rect.min, rect.size(), 0.0, Vec2::ZERO, color, z);
     }
 
-    /// A filled screen-space rectangle with corners `radius` round: the
-    /// circle texture in nine patches (quarter circles in the corners, its
-    /// opaque middle stretched between them). Square below half a pixel.
-    pub(crate) fn ui_fill_rounded(&mut self, rect: Rect, color: Color, z: f32, radius: f32) {
+    /// A filled screen-space rectangle with corners `radius` round (one
+    /// radius, or one for each corner): quarters of the circle texture in the
+    /// corners, its opaque middle stretched between them. A corner below half
+    /// a pixel is square.
+    pub(crate) fn ui_fill_rounded(
+        &mut self,
+        rect: Rect,
+        color: Color,
+        z: f32,
+        radius: impl Into<crate::ui::UiCorners>,
+    ) {
         let size = rect.size();
-        let r = radius.min(size.x * 0.5).min(size.y * 0.5);
-        if r < 0.5 || size.cmple(Vec2::ZERO).any() || color.to_rgba8()[3] == 0 {
+        let r = radius.into().fitted(size);
+        if r.iter().all(|&r| r == 0.0) || size.cmple(Vec2::ZERO).any() || color.to_rgba8()[3] == 0 {
             self.ui_fill(rect, color, z);
             return;
         }
         let circle = self.circle_texture().id;
-        let xs = [0.0, r, size.x - r, size.x];
-        let ys = [0.0, r, size.y - r, size.y];
-        let uv = [0.0, 0.5, 0.5, 1.0];
-        for y in 0..3 {
-            for x in 0..3 {
-                let part = Vec2::new(xs[x + 1] - xs[x], ys[y + 1] - ys[y]);
-                if part.cmpgt(Vec2::ZERO).all() {
-                    self.ui_list.push(
-                        circle,
-                        z,
-                        SpriteInstance::new(
-                            (rect.min + Vec2::new(xs[x], ys[y])).into(),
-                            part.into(),
-                            [0.0, 0.0],
-                            0.0,
-                            color.to_rgba8(),
-                        )
-                        .with_uv(crate::render::batch::uv_region(
-                            [uv[x], uv[y]],
-                            [uv[x + 1] - uv[x], uv[y + 1] - uv[y]],
-                        )),
-                    );
-                }
+        let rgba = color.to_rgba8();
+        let mut part = |x: f32, y: f32, w: f32, h: f32, uv: [f32; 2], uv_size: f32| {
+            if w > 0.0 && h > 0.0 {
+                self.ui_list.push(
+                    circle,
+                    z,
+                    SpriteInstance::new((rect.min + Vec2::new(x, y)).into(), [w, h], [0.0, 0.0], 0.0, rgba)
+                        .with_uv(crate::render::batch::uv_region(uv, [uv_size, uv_size])),
+                );
             }
-        }
+        };
+        let [tl, tr, br, bl] = r;
+        let (w, h) = (size.x, size.y);
+        let (left, right) = (tl.max(bl), tr.max(br));
+        let middle = [0.5, 0.5];
+        part(0.0, 0.0, tl, tl, [0.0, 0.0], 0.5);
+        part(w - tr, 0.0, tr, tr, [0.5, 0.0], 0.5);
+        part(w - br, h - br, br, br, [0.5, 0.5], 0.5);
+        part(0.0, h - bl, bl, bl, [0.0, 0.5], 0.5);
+        // Between the corners of the left side, the middle, the right side.
+        // Where two corners differ, the smaller one's row is filled up.
+        part(tl, 0.0, left - tl, tl, middle, 0.0);
+        part(bl, h - bl, left - bl, bl, middle, 0.0);
+        part(0.0, tl, left, h - tl - bl, middle, 0.0);
+        part(left, 0.0, w - left - right, h, middle, 0.0);
+        part(w - right, 0.0, right - tr, tr, middle, 0.0);
+        part(w - right, h - br, right - br, br, middle, 0.0);
+        part(w - right, tr, right, h - tr - br, middle, 0.0);
     }
 
     /// The outline of a screen-space rectangle, `width` thick inside it, with
     /// corners `radius` round: for borders of see-through boxes, where a
     /// smaller box over a full one would show.
-    pub(crate) fn ui_ring(&mut self, rect: Rect, color: Color, z: f32, radius: f32, width: f32) {
+    pub(crate) fn ui_ring(
+        &mut self,
+        rect: Rect,
+        color: Color,
+        z: f32,
+        radius: impl Into<crate::ui::UiCorners>,
+        width: f32,
+    ) {
         let size = rect.size();
-        let r = radius.min(size.x * 0.5).min(size.y * 0.5).max(0.0);
         if width <= 0.0 || size.cmple(Vec2::ZERO).any() || color.to_rgba8()[3] == 0 {
             return;
         }
+        let [tl, tr, br, bl] = radius.into().fitted(size);
         let (min, max, w) = (rect.min, rect.max, width);
         // Between the corners: straight strips.
-        let side = r.max(w);
-        self.ui_fill(Rect::new(min.x + r, min.y, size.x - 2.0 * r, w), color, z);
-        self.ui_fill(Rect::new(min.x + r, max.y - w, size.x - 2.0 * r, w), color, z);
-        self.ui_fill(Rect::new(min.x, min.y + side, w, size.y - 2.0 * side), color, z);
-        self.ui_fill(Rect::new(max.x - w, min.y + side, w, size.y - 2.0 * side), color, z);
-        if r < 0.5 {
-            return;
-        }
-        let ring = self.ring_texture(r, w).id;
-        for (at, uv) in [
-            (min, [0.0, 0.0]),
-            (vec2(max.x - r, min.y), [0.5, 0.0]),
-            (vec2(min.x, max.y - r), [0.0, 0.5]),
-            (max - Vec2::splat(r), [0.5, 0.5]),
+        self.ui_fill(Rect::new(min.x + tl, min.y, size.x - tl - tr, w), color, z);
+        self.ui_fill(Rect::new(min.x + bl, max.y - w, size.x - bl - br, w), color, z);
+        let (top, bottom) = (tl.max(w), bl.max(w));
+        self.ui_fill(Rect::new(min.x, min.y + top, w, size.y - top - bottom), color, z);
+        let (top, bottom) = (tr.max(w), br.max(w));
+        self.ui_fill(Rect::new(max.x - w, min.y + top, w, size.y - top - bottom), color, z);
+        for (r, at, uv) in [
+            (tl, min, [0.0, 0.0]),
+            (tr, vec2(max.x - tr, min.y), [0.5, 0.0]),
+            (bl, vec2(min.x, max.y - bl), [0.0, 0.5]),
+            (br, max - Vec2::splat(br), [0.5, 0.5]),
         ] {
+            if r == 0.0 {
+                continue;
+            }
+            let ring = self.ring_texture(r, w).id;
             self.ui_list.push(
                 ring,
                 z,
