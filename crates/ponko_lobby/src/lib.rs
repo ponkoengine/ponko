@@ -407,7 +407,7 @@ const CLOSE_DELAY: Duration = Duration::from_millis(200);
 /// How often timeouts are checked.
 const SWEEP_EVERY: Duration = Duration::from_millis(100);
 /// Polls of one endpoint per server poll while its socket has packets
-/// waiting (each takes up to 256).
+/// waiting (each takes 256 and 32 for each connection).
 const MAX_DRAIN_ROUNDS: usize = 16;
 
 /// The lobby server: polls its endpoints, keeps rooms, queues and
@@ -573,13 +573,13 @@ impl LobbyServer {
         self.now += elapsed;
         for index in 0..self.endpoints.len() {
             for round in 0..MAX_DRAIN_ROUNDS {
-                let before = self.endpoints[index].stats().packets_received;
+                let before = self.endpoints[index].stats().full_polls;
                 let step = if round == 0 { elapsed } else { Duration::ZERO };
                 if let Err(e) = self.endpoints[index].poll_elapsed(step) {
                     self.socket_error(e);
                 }
                 self.drain(index);
-                if self.endpoints[index].stats().packets_received - before < 256 {
+                if self.endpoints[index].stats().full_polls == before {
                     break;
                 }
             }
