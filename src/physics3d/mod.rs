@@ -595,9 +595,8 @@ struct Link {
     /// The speed impulses gave the body since the last step: added to a
     /// [`Velocity3D`] written in the same tick, so both count.
     pushed: Velocity3D,
-    /// The transform as last written or seen: anything else is your change.
-    written: Transform3D,
-    /// The pose after the step before the last one, and after the last one.
+    /// The pose after the step before the last one, and after the last one:
+    /// a transform that is anywhere else at a step is your change.
     prev: Pose,
     curr: Pose,
     seen: u64,
@@ -701,14 +700,6 @@ pub struct Physics3D {
     /// the collisions they end during the step, by collider. Empty between
     /// steps.
     dropped: Vec<(rp::ColliderHandle, Entity)>,
-    /// Entities whose body stopped moving for good this step (a crate made
-    /// fixed), or was made again as something else: their transform may
-    /// still hold a blend for drawing, so the step writes the pose the body
-    /// has. Empty between steps.
-    settled: Vec<Entity>,
-    /// What hangs off bodies and was drawn with their blend: the next step
-    /// or blend first puts it back.
-    drawn: Vec<crate::hierarchy::Drawn<Transform3D>>,
     /// The world's change tick when the last step looked at the bodies'
     /// components: the next step visits only what changed since (see
     /// `sync_into`). `None`: visit every entity (the first step, after a
@@ -816,8 +807,6 @@ impl Physics3D {
             links: LinkTable::default(),
             gone: Vec::new(),
             dropped: Vec::new(),
-            settled: Vec::new(),
-            drawn: Vec::new(),
             changes_seen: None,
             touched: Vec::new(),
             moving: Vec::new(),
@@ -1424,7 +1413,7 @@ impl Physics3D {
     /// Puts `e` in the physics world. With collider streaming on, a static
     /// collider starts out (the streaming pass brings it in when it's near).
     /// `pose` is where, `t` the transform it has now.
-    fn insert_link(&mut self, e: Entity, t: &Transform3D, pose: Pose, kind: LinkKind, velocity: Velocity3D) {
+    fn insert_link(&mut self, e: Entity, pose: Pose, kind: LinkKind, velocity: Velocity3D) {
         self.moving_dirty = true;
         let active = kind.moves() || self.streaming.is_none();
         let (body, collider) = match kind {
@@ -1472,7 +1461,6 @@ impl Physics3D {
                 kind,
                 velocity,
                 pushed: Velocity3D::default(),
-                written: *t,
                 prev: pose,
                 curr: pose,
                 seen: self.step,
@@ -1529,9 +1517,6 @@ impl Physics3D {
             // Streaming only leaves out what stands still.
             self.set_active(k, true);
         }
-        if link.kind.moves() && !kind.moves() {
-            self.settled.push(link.entity);
-        }
         true
     }
 
@@ -1563,7 +1548,6 @@ impl Physics3D {
         self.remove_where(|_| true);
         // Their ids mean nothing now: nobody hears of the collisions they were in.
         self.dropped.clear();
-        self.drawn.clear();
     }
 
     /// Moves every body and collider by `-delta`, and the poses physics
@@ -1591,9 +1575,7 @@ impl Physics3D {
             .bodies
             .propagate_modified_body_positions_to_colliders(&mut self.world.colliders);
         self.world.detect_collisions(&(), &());
-        crate::hierarchy::shift_drawn(&mut self.drawn, delta);
         for link in self.links.iter_mut() {
-            link.written.position -= delta;
             link.prev.position -= delta;
             link.curr.position -= delta;
             let [x0, z0, x1, z1] = link.rect;
@@ -1695,6 +1677,7 @@ fn set_velocity(body: &mut rp::RigidBody, v: Velocity3D) {
 pub(crate) fn start(ctx: &mut Ctx, gravity: Vec3) {
     use crate::reflect::WorldReflect;
     ctx.physics3d = Physics3D::new(gravity);
+    Drawn3D::install(&mut ctx.world);
     ctx.world.reflect::<RigidBody3D>();
     crate::reflect::reflect_collider(&mut ctx.world);
     ctx.world.reflect::<Velocity3D>();
@@ -1767,11 +1750,14 @@ pub fn step_physics3d_access() -> crate::access::SystemAccess {
         .send_events::<CollisionStopped>()
 }
 
-/// What [`interpolate_physics3d`] uses, as a declaration: it writes the 3D
-/// physics service (the poses it last wrote), reads the frame's place
-/// between two steps ([`Service::Time`](crate::access::Service::Time)),
-/// reads what is attached to the bodies and writes
-/// [`d3::Transform`](crate::d3::Transform). [`Game::physics3d`](crate::game::Game::physics3d)
+/// What the last frame drew at a blend of two steps.
+pub(crate) type Drawn3D = crate::hierarchy::DrawnPoses<Transform3D>;
+
+/// What [`interpolate_physics3d`] uses, as a declaration: it reads the 3D
+/// physics service, the frame's place between two steps
+/// ([`Service::Time`](crate::access::Service::Time)) and what is attached to
+/// the bodies, and writes [`d3::Transform`](crate::d3::Transform) and its own
+/// notes. [`Game::physics3d`](crate::game::Game::physics3d)
 /// registers the blend with it.
 ///
 /// The [`Service`](crate::access::Service) entries of the declaration are
@@ -1782,12 +1768,13 @@ pub fn step_physics3d_access() -> crate::access::SystemAccess {
 pub fn interpolate_physics3d_access() -> crate::access::SystemAccess {
     use crate::access::{Service, SystemAccess};
     SystemAccess::new()
-        .write_service(Service::Physics3D)
+        .read_service(Service::Physics3D)
         .read_service(Service::Time)
         .write::<Transform3D>()
         .read::<crate::hierarchy::Children>()
         .read::<crate::attach::Attached>()
         .read::<crate::attach::Attached3D>()
+        .write_resource::<Drawn3D>()
 }
 
 /// The step itself, with only what it touches: the physics state (bodies,
@@ -1798,7 +1785,6 @@ pub fn interpolate_physics3d_access() -> crate::access::SystemAccess {
 /// supply exactly these inputs.
 fn step(physics: &mut Physics3D, world: &mut World, events: &mut Events, dt: f32) {
     physics.step += 1;
-    crate::hierarchy::undraw(world, &mut physics.drawn);
     {
         crate::profile_scope!("physics3d/sync");
         sync_into(physics, world);
@@ -1863,77 +1849,89 @@ fn step(physics: &mut Physics3D, world: &mut World, events: &mut Events, dt: f32
     physics.dropped.clear();
 }
 
-/// Draws moving bodies smoothly: between two physics steps, sets each
-/// moving body's [`d3::Transform`](crate::d3::Transform) to a blend of its last two poses, by how
-/// far the frame is between them ([`Time::fixed_alpha`](crate::time::Time::fixed_alpha)). Added as the first
+/// Draws moving bodies smoothly: from here to the next simulation tick, each
+/// moving body's [`d3::Transform`](crate::d3::Transform) is a blend of its
+/// last two poses, by how far the frame is between them
+/// ([`Time::fixed_alpha`](crate::time::Time::fixed_alpha)). Added as the first
 /// frame system by [`Game::physics3d`](crate::game::Game::physics3d), so camera
 /// code sees the blended pose too.
 ///
 /// What is attached to a body ([`Attached3D`](crate::attach::Attached3D), at
 /// any depth) and kept in place by
 /// [`follow_attachments`](crate::systems::follow_attachments) is placed from
-/// the blended pose with it, and is back at its stepped place when the next
-/// step begins.
+/// the blended pose with it.
 ///
-/// Does nothing in headless runs, where
-/// frames and ticks line up. Transforms you changed since the last step are
-/// left alone (they teleport the body at the next step). While
+/// The blend is only for frames: before each tick every transform is back at
+/// the pose of the last step, so simulation systems see exact steps, and so
+/// do world saves, also one made in a frame system. A position you set (a
+/// teleport) isn't blended. A rotation you set is drawn as you set it, and
+/// the body still moves smoothly. While
 /// [`set_paused`](Physics3D::set_paused) holds the step, bodies are drawn
-/// where the last step left them, so they don't sway between two poses.
+/// where the last step left them, so they don't sway between two poses. Does
+/// nothing in headless runs, where frames and ticks line up.
 pub fn interpolate_physics3d(ctx: &mut Ctx) {
     if ctx.headless {
         return;
     }
-    let alpha = if ctx.physics3d.paused {
-        1.0
-    } else {
-        ctx.time.fixed_alpha().clamp(0.0, 1.0)
-    };
+    let world = &mut ctx.world;
+    Drawn3D::undraw(world);
+    let alpha = ctx.time.fixed_alpha();
     let physics = &mut ctx.physics3d;
-    if physics.links.is_empty() {
+    if physics.paused || !(0.0..1.0).contains(&alpha) || physics.links.is_empty() {
         return;
     }
-    crate::hierarchy::undraw(&mut ctx.world, &mut physics.drawn);
-    let n = physics.moving().len();
-    for k in 0..n {
-        let i = physics.moving[k] as usize;
-        let link = physics.links.at_mut(i);
-        let Some(t) = ctx.world.get_mut::<Transform3D>(link.entity) else {
-            continue;
-        };
-        if !written_matches(link, t) {
-            continue;
-        }
-        t.position = link.prev.position.lerp(link.curr.position, alpha);
-        if let LinkKind::Body(..) = link.kind {
-            t.rotation = link.prev.rotation.slerp(link.curr.rotation, alpha);
-        }
-        link.written = *t;
-        crate::hierarchy::draw_children_at(&mut ctx.world, link.entity, link.written, &mut physics.drawn);
+    if world.get_resource::<Drawn3D>().is_none() {
+        // The world was replaced since the game started.
+        Drawn3D::install(world);
     }
+    physics.moving();
+    let (links, moving) = (&physics.links, &physics.moving);
+    world.resource_scope::<Drawn3D, _>(|world, crate::hierarchy::DrawnPoses(drawn)| {
+        for &i in moving {
+            let link = links.at(i as usize);
+            if link.prev == link.curr {
+                // It stands still. What hangs off it still follows a turn
+                // you gave it since.
+                if let Some(&t) = world.get::<Transform3D>(link.entity)
+                    && t.position == link.curr.position
+                    && t.rotation != link.curr.rotation
+                {
+                    crate::hierarchy::draw_children_at(world, link.entity, t, drawn);
+                }
+                continue;
+            }
+            let Some(t) = world.get_mut::<Transform3D>(link.entity) else {
+                continue;
+            };
+            if t.position != link.curr.position {
+                continue; // you moved it since: a teleport at the next step
+            }
+            let stepped = *t;
+            t.position = link.prev.position.lerp(link.curr.position, alpha);
+            // A rotation you wrote since is drawn as it is, and a
+            // character's is always yours.
+            if let LinkKind::Body(..) = link.kind
+                && t.rotation == link.curr.rotation
+            {
+                t.rotation = link.prev.rotation.slerp(link.curr.rotation, alpha);
+            }
+            let now = *t;
+            drawn.push(crate::hierarchy::Drawn {
+                entity: link.entity,
+                stepped,
+                drawn: now,
+            });
+            crate::hierarchy::draw_children_at(world, link.entity, now, drawn);
+        }
+    });
 }
 
-/// Whether `t` is what physics last wrote (or saw): characters only own
-/// their position, so turning one isn't a teleport. The scale is no part of
-/// where a body is.
-fn written_matches(link: &Link, t: &Transform3D) -> bool {
-    link.written.position == t.position
-        && (matches!(link.kind, LinkKind::Character(_)) || link.written.rotation == t.rotation)
-}
-
-/// Where the body of `link` goes on from: the pose of the last step, but
-/// with the position or rotation you wrote since. `t` itself may hold a
-/// blend, for drawing.
-fn pose_to_step_from(link: &Link, t: &Transform3D) -> Pose {
-    let mut pose = Pose::of(t);
-    if link.written.position == t.position {
-        pose.position = link.curr.position;
-    }
-    // A character's rotation is always yours.
-    if link.written.rotation == t.rotation && !matches!(link.kind, LinkKind::Character(_)) {
-        pose.rotation = link.curr.rotation;
-    }
-    pose
+/// Whether `t` is where the last step left the body of `link`: characters
+/// only own their position, so turning one isn't a teleport. The scale is no
+/// part of where a body is.
+fn at_step(link: &Link, t: &Transform3D) -> bool {
+    link.curr.position == t.position
+        && (matches!(link.kind, LinkKind::Character(_)) || link.curr.rotation == t.rotation)
 }
 
 /// What a body is made from: a change to any of these is something the
@@ -2095,7 +2093,7 @@ fn sync_one(
     let Some(k) = physics.links.slot(e) else {
         // A recycled index: the old entity's body goes first.
         physics.remove(e.index());
-        physics.insert_link(e, t, Pose::of(t), kind, velocity.unwrap_or_default());
+        physics.insert_link(e, Pose::of(t), kind, velocity.unwrap_or_default());
         return;
     };
     let link = physics.links.at_mut(k);
@@ -2107,10 +2105,8 @@ fn sync_one(
         // collider that was in stays in, so nothing standing on it falls
         // through.
         let link = *physics.links.at(k);
-        let pose = pose_to_step_from(&link, t);
         physics.remove(e.index());
-        physics.insert_link(e, t, pose, kind, velocity.unwrap_or(link.velocity));
-        physics.settled.push(e);
+        physics.insert_link(e, Pose::of(t), kind, velocity.unwrap_or(link.velocity));
         if link.active
             && let Some(k) = physics.links.slot(e)
             && !physics.links.at(k).active
@@ -2122,12 +2118,11 @@ fn sync_one(
     let link = physics.links.at_mut(k);
     // `bodies.get_mut` marks a body as changed (rapier then redoes its
     // broad phase and wakes it), so only touch bodies you changed.
-    let moved = !written_matches(link, t);
+    let moved = !at_step(link, t);
     if moved && let Some(body) = physics.world.bodies.get_mut(link.body) {
         // A teleport isn't blended.
-        link.curr = pose_to_step_from(link, t);
+        link.curr = Pose::of(t);
         link.prev = link.curr;
-        link.written = *t;
         let rotation = match kind {
             LinkKind::Body(..) | LinkKind::Terrain(..) => link.curr.rotation,
             LinkKind::Character(_) => Quat::IDENTITY,
@@ -2170,19 +2165,7 @@ fn write_back(physics: &mut Physics3D, world: &mut World) {
         // needs its speed cleared, once. Checked before looking the
         // entity up, since most bodies in a big scene are asleep.
         if body.is_sleeping() {
-            if link.prev != link.curr {
-                // Fell asleep in this step: its transform may hold a blend.
-                link.prev = link.curr;
-                if let Some(t) = world.get_mut::<Transform3D>(e)
-                    && written_matches(link, t)
-                {
-                    t.position = link.curr.position;
-                    if let LinkKind::Body(..) = link.kind {
-                        t.rotation = link.curr.rotation;
-                    }
-                    link.written = *t;
-                }
-            }
+            link.prev = link.curr;
             if let LinkKind::Body(..) = link.kind
                 && link.velocity != Velocity3D::default()
                 && world.get::<Transform3D>(e).is_some()
@@ -2216,21 +2199,7 @@ fn write_back(physics: &mut Physics3D, world: &mut World) {
         if let Some(rotation) = moved_rotation {
             t.rotation = rotation;
         }
-        link.written = *t;
     }
-    // The transform of a body that no longer moves isn't written again: it
-    // must not keep the blend it was last drawn at.
-    for k in 0..physics.settled.len() {
-        let e = physics.settled[k];
-        if let Some(link) = physics.links.get_mut(e)
-            && let Some(t) = world.get_mut::<Transform3D>(e)
-        {
-            t.position = link.curr.position;
-            t.rotation = link.curr.rotation;
-            link.written = *t;
-        }
-    }
-    physics.settled.clear();
 }
 
 #[cfg(test)]
@@ -2240,6 +2209,7 @@ mod tests {
     use glam::{Vec2, vec3};
 
     fn tick(ctx: &mut Ctx) {
+        Drawn3D::undraw(&mut ctx.world);
         ctx.set_in_sim(true);
         step_physics3d(ctx);
         ctx.set_in_sim(false);
@@ -2348,29 +2318,63 @@ mod tests {
     }
 
     #[test]
-    fn code_before_the_next_step_reads_the_drawn_blend_and_the_service_keeps_the_stepped_pose() {
+    fn neither_ticks_nor_saves_nor_snapshots_see_the_blend_of_a_frame() {
+        use crate::reflect::WorldReflect;
         let mut ctx = Ctx::new(0.02, Vec2::ZERO);
         start(&mut ctx, Vec3::ZERO);
+        ctx.world.reflect::<Transform3D>();
+        let spinning = Velocity3D {
+            linear: vec3(10.0, 0.0, 0.0),
+            angular: vec3(0.0, 3.0, 0.0),
+        };
         let ball = ctx.world.spawn((
+            Transform3D::default(),
+            RigidBody3D::dynamic(),
+            Collider3D::sphere(0.5),
+            spinning,
+        ));
+        let at = |ctx: &Ctx| *ctx.world.get::<Transform3D>(ball).unwrap();
+        tick(&mut ctx);
+        tick(&mut ctx);
+        let (exact, save) = (at(&ctx), ctx.world.save());
+        frame(&mut ctx, 0.25);
+        assert!((at(&ctx).position.x - 0.25).abs() < 1e-4);
+        assert_ne!(at(&ctx).rotation, exact.rotation);
+        assert_eq!(ctx.world.save(), save, "a save has the step");
+        let mut snapshot = ponko_ecs::WorldSnapshot::new();
+        ctx.world.save_snapshot(&mut snapshot).unwrap();
+        // What the first system of the next tick finds.
+        Drawn3D::undraw(&mut ctx.world);
+        assert_eq!(at(&ctx), exact);
+        ctx.world.restore_snapshot(&snapshot).unwrap();
+        Drawn3D::undraw(&mut ctx.world);
+        assert_eq!(at(&ctx), exact, "a snapshot knows what was drawn");
+    }
+
+    /// A tank a frame system turns towards the mouse still moves smoothly,
+    /// and is drawn turned the way it was set.
+    #[test]
+    fn a_body_the_game_turns_each_frame_keeps_its_smooth_motion() {
+        let mut ctx = Ctx::new(0.02, Vec2::ZERO);
+        start(&mut ctx, Vec3::ZERO);
+        let tank = ctx.world.spawn((
             Transform3D::default(),
             RigidBody3D::dynamic(),
             Collider3D::sphere(0.5),
             Velocity3D::linear(vec3(10.0, 0.0, 0.0)),
         ));
-        tick(&mut ctx);
-        tick(&mut ctx);
-        frame(&mut ctx, 0.25);
-        // What a system before the next step finds in the component: the
-        // pose that was drawn. The physics service has the stepped one.
-        let drawn = ctx.world.get::<Transform3D>(ball).unwrap().position.x;
-        assert!((drawn - 0.25).abs() < 1e-4, "{drawn}");
-        let stepped = ctx.physics3d.position(ball).unwrap().x;
-        assert!((stepped - 0.4).abs() < 1e-4, "{stepped}");
-        // After the step the component is the stepped pose again.
-        tick(&mut ctx);
-        let after = ctx.world.get::<Transform3D>(ball).unwrap().position.x;
-        assert!((after - 0.6).abs() < 1e-4, "{after}");
-        assert_eq!(after, ctx.physics3d.position(ball).unwrap().x);
+        for step in 1..4 {
+            tick(&mut ctx);
+            for (i, alpha) in [0.25, 0.5, 0.75].into_iter().enumerate() {
+                let aim = Quat::from_rotation_y((step * 3 + i) as f32 * 0.1);
+                ctx.world.get_mut::<Transform3D>(tank).unwrap().rotation = aim;
+                frame(&mut ctx, alpha);
+                let t = *ctx.world.get::<Transform3D>(tank).unwrap();
+                let x = 0.2 * (step as f32 - 1.0 + alpha);
+                assert!((t.position.x - x).abs() < 1e-4, "{} at {x}", t.position.x);
+                assert_eq!(t.rotation, aim);
+            }
+        }
     }
 
     #[test]
@@ -2460,8 +2464,8 @@ mod tests {
             assert_eq!(at(&ctx, turret) - at(&ctx, tank), Vec3::Y);
             assert_eq!(at(&ctx, lamp) - at(&ctx, tank), Vec3::Y * 2.0);
         }
-        tick(&mut ctx);
-        assert_eq!(at(&ctx, lamp), stepped, "until the hierarchy follows this step");
+        Drawn3D::undraw(&mut ctx.world);
+        assert_eq!(at(&ctx, lamp), stepped);
     }
 
     /// A floor, a stack of boxes and a walking character.
