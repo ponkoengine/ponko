@@ -184,6 +184,11 @@ impl Audio {
     /// and repeats, so an intro plays once and the rest loops seamlessly.
     /// Seconds into the sound; applies to playbacks started from now on.
     ///
+    /// An `end` past the end of the sound is the end of the sound. Points
+    /// that make no loop (`end` at or before `start`, or `start` past the end
+    /// of the sound, also after hot reload brought a shorter file) are
+    /// reported with their values, and the whole sound loops instead.
+    ///
     /// ```
     /// use ponko::prelude::*;
     /// Game::new("t", 1, 1).run_headless(0, |ctx| {
@@ -195,7 +200,7 @@ impl Audio {
     /// ```
     pub fn set_loop(&mut self, sound: Sound, start: f32, end: Option<f32>) {
         let start = finite(start, 0.0).max(0.0);
-        let end = end.map(|e| finite(e, sound.seconds()).max(start));
+        let end = end.map(|e| finite(e, sound.seconds()).max(0.0));
         self.loops.insert(sound.id, (start, end));
         self.backend.set_loop(sound.id, f64::from(start), end.map(f64::from));
     }

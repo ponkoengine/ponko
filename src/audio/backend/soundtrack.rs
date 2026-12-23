@@ -14,7 +14,8 @@ impl Audio {
             crate::audio::chunked::header(&bytes).map_err(|e| format!("could not decode the soundtrack: {e}"))?;
         // A Matroska file doesn't give its audio track's length: the
         // container's is the video's, given by the caller.
-        Ok(self.push(Clip::Chunked(bytes), seconds.max(header.seconds())))
+        let seconds = f64::from(seconds).max(header.seconds());
+        Ok(self.push(Clip::Chunked(bytes), seconds, f64::from(header.sample_rate)))
     }
 
     /// Plays soundtrack `sound` on `bus` from `from` seconds in.
