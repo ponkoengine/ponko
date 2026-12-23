@@ -29,7 +29,7 @@ in the dark and light themes, open and closed.
 | Tabs | `tabs(parent)`, `tab(tabs, title)` / `add_tabs`, `add_tab` | arrows move between tabs; confirm chooses one | tab list, tab, tab panel | `Changed` on the strip |
 | Radio group | `radio_group(parent)`, `radio(group, text)` / `add_radio_group`, `add_radio` | arrows move; confirm checks one | radio group, radio button (n of m) | `Changed` on the group |
 | Checkbox | `toggle(parent, text)` / `add_toggle` | confirm flips it | checkbox | `Changed` |
-| Progress bar | `progress_bar(parent)` / `add_progress_bar` | none (it takes no input) | progress bar (0 to 1) | none |
+| Progress bar | `progress_bar(parent)` / `add_progress_bar`; `.accent(color)` for a health bar's own colour | none (it takes no input) | progress bar (0 to 1) | none |
 | Spinner | `spinner(parent)` / `add_spinner` | none | spinner (busy) | none |
 | Number field | `number_field(parent, value)` / `add_number_field` | left and right step; digits type a value; confirm keeps it | spin button (value, range and step) | `Changed` |
 | List | `list(parent, row_height)` / `add_list(parent, h)` | arrows choose; confirm submits | list, list item (n of m) | `Changed`, `Submitted`, `RowsShown` |

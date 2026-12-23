@@ -178,3 +178,49 @@ fn a_placed_animated_tile_plays_in_step_with_a_painted_one() {
         assert_picture(&shown, &[wanted]);
     }
 }
+
+#[test]
+fn ldtk_entities_show_their_whole_picture() {
+    let modes = ["FitInside", "Cover", "FullSizeCropped", "FullSizeUncropped", "Stretch"];
+    let defs: Vec<String> = (modes.iter().enumerate())
+        .map(|(uid, mode)| format!(r#"{{"uid": {uid}, "tileRenderMode": "{mode}"}}"#))
+        .collect();
+    // The mode, the point, the pivot and the size of an entity, and the part
+    // of the tileset it shows.
+    type Entity = (usize, [u32; 2], [f32; 2], [u32; 2], (u32, [u32; 4]));
+    let entities: [Entity; 8] = [
+        (0, [4, 16], [0.5, 1.0], [8, 16], (1, [0, 0, 8, 16])),
+        (0, [16, 0], [0.0, 0.0], [16, 16], (1, [8, 0, 16, 16])),
+        (0, [44, 24], [0.5, 1.0], [8, 24], (1, [0, 0, 8, 16])),
+        (1, [56, 16], [0.0, 0.0], [8, 8], (1, [8, 0, 16, 8])),
+        (2, [56, 8], [0.0, 1.0], [8, 8], (1, [0, 0, 8, 16])),
+        (3, [0, 40], [0.0, 1.0], [8, 8], (1, [0, 0, 8, 16])),
+        (4, [16, 32], [0.0, 0.0], [16, 8], (1, [16, 8, 8, 8])),
+        // Two tiles of the tileset with gaps, and the gap.
+        (0, [32, 16], [0.0, 0.0], [8, 24], (2, [0, 0, 8, 24])),
+    ];
+    let entities: Vec<String> = (entities.iter())
+        .map(|(mode, px, pivot, [w, h], (set, [x, y, tw, th]))| {
+            format!(
+                r#"{{"__identifier": "E", "iid": "e", "defUid": {mode}, "px": {px:?}, "__pivot": {pivot:?}, "width": {w}, "height": {h},
+                "__tile": {{"tilesetUid": {set}, "x": {x}, "y": {y}, "w": {tw}, "h": {th}}}}}"#
+            )
+        })
+        .collect();
+    let project = format!(
+        r#"{{"jsonVersion": "1.5.3", "defs": {{"entities": [{}], "tilesets": [
+        {{"identifier": "T", "uid": 1, "relPath": "tiles.png", "tileGridSize": 8, "__cWid": 4, "__cHei": 3}},
+        {{"identifier": "S", "uid": 2, "relPath": "tiles.png", "tileGridSize": 8, "spacing": 8, "__cWid": 2, "__cHei": 2}}]}},
+        "levels": [{{"identifier": "L", "iid": "l", "layerInstances": [{{"__identifier": "Entities", "__type": "Entities",
+        "__cWid": 8, "__cHei": 5, "__gridSize": 8, "entityInstances": [{}]}}]}}]}}"#,
+        defs.join(","),
+        entities.join(",")
+    );
+    let files = MemorySource::new("maps")
+        .with("tiles.png", image(&["RGBY", "BYWR", "WRGB"]))
+        .with("map.ldtk", project);
+    let shown = draw((8, 5), files, |ctx| {
+        ctx.spawn_level("map.ldtk", Vec2::ZERO).unwrap();
+    });
+    assert_picture(&shown, &["R.GB...B", "B.YW.R..", "....RB.G", "R...B...", "B.WWW..."]);
+}

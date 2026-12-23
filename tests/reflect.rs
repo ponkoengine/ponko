@@ -223,6 +223,7 @@ fn games_reflect_the_builtin_components_by_default() {
         "Disabled",
         "EntityName",
         "Hidden",
+        "Lifetime",
         "MovingPlatform",
         "Occluder2D",
         "ParticleEmitter2D",
@@ -238,6 +239,8 @@ fn games_reflect_the_builtin_components_by_default() {
         "Sprite",
         "SpriteMaterial",
         "Transform2D",
+        "Usable",
+        "Uses",
     ];
     if cfg!(feature = "physics") {
         expected.extend(["Character2D", "Collider", "RigidBody", "Velocity"]);

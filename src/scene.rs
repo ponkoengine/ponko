@@ -356,6 +356,10 @@ impl Ctx {
         self.scene_loads += 1;
         #[cfg(feature = "3d")]
         self.gltf_after_world_load(&save);
+        // Characters are whole when this returns: the game hangs a sword in
+        // a hand right after.
+        #[cfg(feature = "3d")]
+        self.load_characters();
         // Terrain tiles, from the files their entities name.
         #[cfg(feature = "3d")]
         crate::three::restore_terrain_tiles(self, terrain)?;

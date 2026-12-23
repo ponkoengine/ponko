@@ -258,12 +258,26 @@ pub struct LevelObject {
     pub shape: ObjectShape,
     /// The tile it shows, if any: `(tileset, tile id, flips)`.
     pub tile: Option<(u16, u32, u8)>,
+    /// What it shows when that is not just its [`tile`](Self::tile) at the
+    /// object's size: several tiles as one picture, or a picture of another
+    /// size (LDtk).
+    pub picture: Option<ObjectPicture>,
     /// Shown in the editor.
     pub visible: bool,
     /// Custom properties (LDtk fields), plus `"iid"` and `"tags"` for LDtk.
     /// A Tiled object that shows a tile also has the tile's properties, where
     /// it doesn't set them itself.
     pub properties: Properties,
+}
+
+/// A part of a tileset's image that a [`LevelObject`] shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ObjectPicture {
+    /// The part, in pixels of the tileset's image file.
+    pub region: Rect,
+    /// Where it is drawn, from the object's position.
+    pub place: Rect,
 }
 
 /// What a layer holds.
@@ -1465,9 +1479,18 @@ impl Ctx {
             && usize::from(set) < level.tilesets.len()
         {
             let s = sheet(self, set)?;
-            sprite = Some(s.sprite(id).with_z(z).with_color(color));
             let set = &level.tilesets[usize::from(set)];
+            let mut shown = s.sprite(id).with_z(z).with_color(color);
             let mut scale = obj.size / s.frame_size.max(Vec2::ONE);
+            if let Some(picture) = obj.picture {
+                let size = (picture.place.max - picture.place.min).max(Vec2::splat(1e-3));
+                // The image itself: `s` may have its tiles moved together.
+                shown.texture = self.gfx.try_load_texture(&set.image)?;
+                shown.region = Some(picture.region);
+                shown.pivot = -picture.place.min / size;
+                scale = size / (picture.region.max - picture.region.min).max(Vec2::ONE);
+            }
+            sprite = Some(shown);
             if set.keeps_aspect {
                 scale = Vec2::splat(scale.min_element());
             }
