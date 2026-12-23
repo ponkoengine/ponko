@@ -13,7 +13,9 @@
 //! Without workers, a large PNG or sound is decoded a slice at a time
 //! ([`sliced`]), so one file is spread over several frames. A failed or
 //! cancelled group can be [restarted](Assets::restart_group): only what had
-//! not loaded is read again.
+//! not loaded is read again. A group whose level is over is
+//! [freed](Assets::free_group): everything it loaded goes, except what
+//! another group has too.
 
 pub(crate) mod sliced;
 
@@ -44,6 +46,13 @@ enum Kind {
     Value(Decoder),
     /// The game's own loader, a slice at a time ([`SliceLoader`]).
     Sliced(SliceStarter),
+}
+
+impl Kind {
+    /// Whether two assets of the same path are one: the same kind of load.
+    fn loads_like(&self, other: &Self) -> bool {
+        std::mem::discriminant(self) == std::mem::discriminant(other)
+    }
 }
 
 type Decoder = Arc<dyn Fn(&[u8]) -> Result<Box<dyn Any + Send>, Error> + Send + Sync>;
@@ -402,6 +411,9 @@ pub enum GroupState {
     /// Cancelled with [`Assets::cancel_group`] before it was ready.
     /// [`Assets::restart_group`] loads the rest.
     Cancelled,
+    /// Freed with [`Assets::free_group`]: what it loaded is gone. A
+    /// new group loads it again.
+    Freed,
 }
 
 impl GroupState {
@@ -420,6 +432,7 @@ impl GroupState {
             GroupState::Ready => "ready",
             GroupState::Failed => "failed",
             GroupState::Cancelled => "cancelled",
+            GroupState::Freed => "freed",
         }
     }
 }
@@ -660,6 +673,8 @@ enum Step {
     Decoded(Done),
     /// Handed to the streaming system: a texture or a mesh.
     Streaming { mesh: bool },
+    /// It was loaded already: nothing to read.
+    Known,
     /// Loaded.
     Finished,
 }
@@ -714,6 +729,20 @@ struct Item {
     size: Option<u64>,
     /// Whether it loaded.
     loaded: bool,
+    /// What [`Assets::free_group`] frees for it: set when this group's load
+    /// made the asset, not when the game or another group had it already.
+    made: Option<Made>,
+}
+
+/// An asset a group's load made.
+#[derive(Clone)]
+enum Made {
+    Texture(crate::texture::Texture),
+    /// A streamed texture, by its name: the budget may have evicted it.
+    Stream,
+    #[cfg(feature = "3d")]
+    Mesh,
+    Sound(crate::audio::Sound),
 }
 
 /// A started group.
@@ -792,6 +821,9 @@ pub(crate) struct Groups {
     /// A failed group may still have assets in flight: the step takes them
     /// as they finish (see [`Running::settling`]).
     settling: bool,
+    /// Groups freed since the last step, which frees their assets (it needs
+    /// `gfx`, and by then the next level's group is there to keep its share).
+    freeing: Vec<GroupId>,
     budget_ms: f32,
     pub(crate) stats: GroupStats,
     /// Tests: decode on the game thread a slice at a time (as where there
@@ -812,6 +844,7 @@ impl Default for Groups {
             loading: 0,
             stopping: false,
             settling: false,
+            freeing: Vec::new(),
             sliced: None,
             piece_cost: None,
             frame_secs: 0.0,
@@ -939,6 +972,7 @@ impl Assets {
                     step: Step::Waiting,
                     size: None,
                     loaded: false,
+                    made: None,
                 })
                 .collect(),
             next: 0,
@@ -971,7 +1005,8 @@ impl Assets {
         (0..self.groups.list.len()).map(|i| GroupId(i as u32 + 1))
     }
 
-    /// The last group started with this name, if any.
+    /// The last group started with this name, if any. A
+    /// [freed](Self::free_group) one no longer counts.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -986,7 +1021,7 @@ impl Assets {
         self.groups
             .list
             .iter()
-            .rposition(|g| g.name == name)
+            .rposition(|g| g.name == name && g.state != GroupState::Freed)
             .map(|i| GroupId(i as u32 + 1))
     }
 
@@ -1055,7 +1090,7 @@ impl Assets {
 
     /// Stops loading group `id`: nothing more of it is read, decoded or
     /// uploaded, and it becomes [`GroupState::Cancelled`]. What had already
-    /// loaded stays loaded (free it as usual); a streamed texture already
+    /// loaded stays loaded ([`free_group`](Self::free_group) frees it); a streamed texture already
     /// showing its small stand-in streams on. A [failed](GroupState::Failed)
     /// group is cancelled too, dropping what it read for a restart. Does
     /// nothing to a group that is ready or already cancelled.
@@ -1098,8 +1133,8 @@ impl Assets {
     /// that were already being read when it failed are taken as they
     /// finish, as they were while it was failed.
     /// For a loading screen's "try again" after a network error, or after
-    /// fixing a broken file. Does nothing to a group that is loading or
-    /// ready.
+    /// fixing a broken file. Does nothing to a group that is loading, ready
+    /// or freed.
     ///
     /// ```
     /// use ponko::assets::{AssetGroup, GroupState, MemorySource};
@@ -1131,6 +1166,63 @@ impl Assets {
         group.error = None;
         group.restart = true;
         self.groups.loading += 1;
+    }
+
+    /// Frees everything group `id` loaded: a level's textures, sounds and
+    /// meshes (with their materials and pictures) once the level is over, and
+    /// the values nobody took. A group that is still loading is cancelled
+    /// first.
+    ///
+    /// Two things stay: what another group has too, loaded or still loading
+    /// (it goes when the last of them is freed), and what the game had
+    /// already loaded itself before the group came to it. So a level can
+    /// free its group and start the next one's in the same tick, and what
+    /// both use is neither freed nor read again: the assets go at the start
+    /// of the next frame.
+    ///
+    /// Handles of what went are no longer [live](Ctx::is_live): whatever
+    /// still shows them draws with the default, so despawn the level too
+    /// ([`DespawnOnExit`](crate::state::DespawnOnExit)). The group is
+    /// [`GroupState::Freed`] for good; to load the level again, give
+    /// [`start_group`](Self::start_group) its files again.
+    ///
+    /// ```
+    /// use ponko::assets::{AssetGroup, GroupState, MemorySource};
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     # let mut wav = b"RIFF\x2c\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x08\0\0\0".to_vec();
+    ///     # wav.extend([0; 8]);
+    ///     # let (drip, steps) = (wav.clone(), wav);
+    ///     ctx.assets.add_background_source(MemorySource::new("mem").with("drip.wav", drip).with("steps.wav", steps));
+    ///     let cave = ctx.assets.start_group(AssetGroup::new("cave").sound("drip.wav").sound("steps.wav"));
+    ///     ctx.finish_uploads();
+    ///     assert_eq!(ctx.live_counts().sounds, 2);
+    ///
+    ///     // On to the next level, which has the footsteps too.
+    ///     ctx.assets.free_group(cave);
+    ///     ctx.assets.start_group(AssetGroup::new("forest").sound("steps.wav"));
+    ///     ctx.finish_uploads();
+    ///     assert_eq!(ctx.assets.group_state(cave), GroupState::Freed);
+    ///     assert_eq!(ctx.live_counts().sounds, 1, "the drip is gone");
+    /// });
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// If `id` wasn't started in this game.
+    pub fn free_group(&mut self, id: GroupId) {
+        let group = self.groups.get_mut(id);
+        let was = std::mem::replace(&mut group.state, GroupState::Freed);
+        if was == GroupState::Freed {
+            return;
+        }
+        group.error = None;
+        group.values.clear();
+        group.shared.cancelled.store(true, Ordering::Relaxed);
+        if was == GroupState::Loading {
+            self.groups.loading -= 1;
+        }
+        self.groups.freeing.push(id);
     }
 
     /// Takes the value your loader (from [`AssetGroup::with`] or
@@ -1224,6 +1316,9 @@ impl Ctx {
         if self.assets.groups.stopping {
             self.stop_cancelled_streams();
         }
+        if !self.assets.groups.freeing.is_empty() {
+            self.free_groups();
+        }
         if self.assets.groups.loading == 0 && !self.assets.groups.settling {
             return;
         }
@@ -1277,7 +1372,7 @@ impl Ctx {
     pub(crate) fn finish_groups(&mut self) {
         let budget_ms = self.assets.groups.budget_ms;
         self.assets.groups.budget_ms = f32::INFINITY;
-        let busy = |groups: &Groups| groups.loading > 0 || groups.settling;
+        let busy = |groups: &Groups| groups.loading > 0 || groups.settling || !groups.freeing.is_empty();
         while busy(&self.assets.groups) {
             self.pump_asset_groups();
             self.gfx.finish_uploads(&mut self.world);
@@ -1393,6 +1488,26 @@ impl Ctx {
         }
     }
 
+    /// Whether the texture or sound at `path` is loaded already, so that the
+    /// file needn't be read again.
+    fn loaded_already(&mut self, kind: &Kind, path: &str) -> bool {
+        use crate::asset_cache::AssetKind;
+        if !matches!(kind, Kind::Texture | Kind::Sound) {
+            return false;
+        }
+        let Some(origin) = self.assets.asset_sources.locate(path) else {
+            return false;
+        };
+        if matches!(kind, Kind::Sound) {
+            return self.audio.has_loaded(&origin);
+        }
+        let Some(texture) = self.gfx.loaded_textures.get(&origin, AssetKind::Texture) else {
+            return false;
+        };
+        self.gfx.texture_names.add(texture.id, path, texture);
+        true
+    }
+
     /// Starts item `i` of group `index`.
     fn start_item(&mut self, index: usize, i: usize) -> Result<(), Error> {
         let sliced = self.assets.groups.sliced();
@@ -1403,6 +1518,11 @@ impl Ctx {
         }
         let kind = item.kind.clone();
         let path = item.path.clone();
+        if self.loaded_already(&kind, &path) {
+            self.assets.groups.list[index].items[i].step = Step::Known;
+            return Ok(());
+        }
+        let group = &mut self.assets.groups.list[index];
         let shared = Arc::clone(&group.shared);
         shared.read[i].store(u64::MAX, Ordering::Relaxed);
         let plan = self.assets.asset_sources.plan(&path);
@@ -1446,11 +1566,17 @@ impl Ctx {
                 }))
             }
             Kind::StreamedTexture => {
+                if !self.gfx.knows_streamed_texture(&path) {
+                    self.assets.groups.list[index].items[i].made = Some(Made::Stream);
+                }
                 self.gfx.stream_texture_from(&path, read);
                 Step::Streaming { mesh: false }
             }
             #[cfg(feature = "3d")]
             Kind::Mesh => {
+                if !self.gfx.knows_mesh(&path) {
+                    self.assets.groups.list[index].items[i].made = Some(Made::Mesh);
+                }
                 self.gfx
                     .stream_mesh_from(&path, move || read().map(|(origin, bytes)| (origin, bytes, others)));
                 Step::Streaming { mesh: true }
@@ -1538,17 +1664,22 @@ impl Ctx {
                 match done {
                     Done::Texture(origin, texture) => {
                         let started = crate::perf::Instant::now();
-                        adopt_texture(&mut self.gfx, &path, origin, texture);
+                        let made = adopt_texture(&mut self.gfx, &path, origin, texture);
                         let secs = started.elapsed().as_secs_f64();
                         frame.spent += bytes;
                         frame.uploads += 1;
                         frame.upload_secs += secs;
                         let group = &mut self.assets.groups.list[index];
+                        if let Some(texture) = made {
+                            group.items[i].made = Some(Made::Texture(texture));
+                        }
                         group.upload_secs += secs;
                         group.uploaded_bytes += bytes;
                     }
                     Done::Sound(origin, sound) => {
-                        self.audio.adopt_decoded(&path, origin, sound);
+                        if let Some(sound) = self.audio.adopt_decoded(&path, origin, sound) {
+                            self.assets.groups.list[index].items[i].made = Some(Made::Sound(sound));
+                        }
                     }
                     Done::Value(value) => {
                         self.assets.groups.list[index].values.insert(path, value);
@@ -1579,6 +1710,10 @@ impl Ctx {
                         true
                     }
                 }
+            }
+            Step::Known => {
+                item.step = Step::Finished;
+                true
             }
             Step::Waiting | Step::Working(_) | Step::Sliced(_) | Step::Finished => false,
         };
@@ -1620,6 +1755,51 @@ impl Ctx {
                 continue;
             }
             self.stop_group(index);
+        }
+    }
+
+    /// Frees what the groups freed since the last step loaded.
+    fn free_groups(&mut self) {
+        for id in std::mem::take(&mut self.assets.groups.freeing) {
+            let index = id.0 as usize - 1;
+            self.stop_group(index);
+            self.assets.groups.list[index].loaded = 0;
+            let items = std::mem::take(&mut self.assets.groups.list[index].items);
+            for item in items {
+                let Some(made) = item.made else { continue };
+                // Another group has it too: from now on it goes with that one.
+                let heir = self
+                    .assets
+                    .groups
+                    .list
+                    .iter_mut()
+                    .filter(|g| matches!(g.state, GroupState::Loading | GroupState::Ready | GroupState::Failed))
+                    .flat_map(|g| &mut g.items)
+                    .find(|other| other.path == item.path && other.kind.loads_like(&item.kind));
+                match heir {
+                    Some(heir) => heir.made = Some(made),
+                    None => self.free_made(&item.path, made),
+                }
+            }
+        }
+    }
+
+    fn free_made(&mut self, path: &str, made: Made) {
+        match made {
+            Made::Texture(texture) => self.free(texture),
+            Made::Sound(sound) => self.free(sound),
+            Made::Stream => self.gfx.free_streamed_texture(path),
+            #[cfg(feature = "3d")]
+            Made::Mesh => {
+                // A scene of the same file draws with the file's materials.
+                let spawned = self
+                    .world
+                    .query::<&crate::d3::GltfRoot>()
+                    .include_disabled()
+                    .iter()
+                    .any(|root| root.path == path);
+                self.gfx.free_group_mesh(path, !spawned);
+            }
         }
     }
 
@@ -1727,8 +1907,15 @@ fn texture_formats(_: &crate::gfx::Graphics) -> Formats {
 /// Makes a texture a group decoded, as `load_texture` would have: cached by
 /// where it came from (one loaded meanwhile is kept instead), named, and
 /// watched if it came from `assets/`.
-fn adopt_texture(gfx: &mut crate::gfx::Graphics, path: &str, origin: Origin, decoded: DecodedTexture) {
+/// Returns the texture if this made it, `None` if it was loaded already.
+fn adopt_texture(
+    gfx: &mut crate::gfx::Graphics,
+    path: &str,
+    origin: Origin,
+    decoded: DecodedTexture,
+) -> Option<crate::texture::Texture> {
     use crate::asset_cache::AssetKind;
+    let mut made = None;
     let texture = match gfx.loaded_textures.get(&origin, AssetKind::Texture) {
         Some(texture) => texture,
         None => {
@@ -1748,11 +1935,13 @@ fn adopt_texture(gfx: &mut crate::gfx::Graphics, path: &str, origin: Origin, dec
                 gfx.watcher
                     .watch(path, file, crate::hot_reload::Asset::Texture(texture));
             }
+            made = Some(texture);
             texture
         }
     };
     let texture = gfx.resized.now(texture);
     gfx.texture_names.add(texture.id, path, texture);
+    made
 }
 
 impl crate::game::Game {
@@ -1762,7 +1951,8 @@ impl crate::game::Game {
     /// end of the tick that sees it (a simulation system of the engine's,
     /// in [`Phase::Input`](crate::game::Phase::Input), run only in
     /// `loading`, asks for the change). Leaving `loading` before the group
-    /// is ready (a back button) [cancels](Assets::cancel_group) it. A group
+    /// is ready (a back button) [frees](Assets::free_group) it. Free it
+    /// yourself when the level it loaded is over. A group
     /// that fails keeps the game in `loading`: read
     /// [`group_error`](Assets::group_error) to show what went wrong.
     ///
@@ -1811,8 +2001,11 @@ impl crate::game::Game {
             started.set(Some(ctx.assets.start_group(declared)));
         })
         .on_exit(loading.clone(), move |ctx: &mut Ctx| {
-            if let Some(id) = on_exit.take() {
-                ctx.assets.cancel_group(id);
+            // Left early: nothing will use what it did load.
+            if let Some(id) = on_exit.take()
+                && ctx.assets.group_state(id) != GroupState::Ready
+            {
+                ctx.assets.free_group(id);
             }
         })
         .add(
@@ -1843,6 +2036,7 @@ mod tests {
             GroupState::Ready,
             GroupState::Failed,
             GroupState::Cancelled,
+            GroupState::Freed,
         ] {
             assert_eq!(v.to_string(), v.name());
         }

@@ -249,6 +249,7 @@ pub(super) fn copy_context(world: &World, copy: &mut WorldCopy) {
         None => drop(copy.remove_resource::<Registry>()),
     }
     share::<super::TextureNames>(world, copy);
+    share::<super::SpriteMaterialNames>(world, copy);
     share::<crate::hierarchy::DrawnPoses<crate::d2::Transform>>(world, copy);
     #[cfg(feature = "3d")]
     share::<crate::hierarchy::DrawnPoses<crate::d3::Transform>>(world, copy);

@@ -12,7 +12,8 @@
 
 Crates that tumble, balls that bounce, doors that push things, triggers that
 notice who walked in: 2D rigid-body physics, built on
-[rapier](https://rapier.rs). It's behind the `physics` feature:
+[rapier](https://rapier.rs). A new 2D project (`ponko new` or the editor)
+has it on, with gravity. In another one it's behind the `physics` feature:
 
 ```toml
 ponko = { version = "0.2", features = ["physics"] }
@@ -22,7 +23,8 @@ ponko = { version = "0.2", features = ["physics"] }
 and a walking character, see [3D physics](physics3d.md).
 
 Turn it on with gravity in pixels per second² (y is down) and add the
-systems that react to it:
+systems that react to it. A game that never does and loads a level with
+bodies says so once on stderr, for they would only stand there:
 
 <div class="lang-pair">
 <div>

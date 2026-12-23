@@ -3,11 +3,11 @@
 //!
 //! Four layers, each a [`Plugin`]:
 //!
-//! 1. [`Controls`]: `read_input` (frame system) turns named actions from the
-//!    keyboard and gamepad into an [`Intent`].
+//! 1. [`Controls`]: the actions by name, and the keys, buttons and on-screen
+//!    controls bound to them.
 //! 2. [`Rules`]: `rules` (sim system, after the physics step) is the whole
-//!    game. It reads only the `Intent`, the world and the physics results, so
-//!    a test can write the `Intent` itself and get the same game every run.
+//!    game. It reads only the actions, the world and the physics results, so
+//!    a test that presses the same keys gets the same game every run.
 //! 3. [`Presentation`]: the glows, the fade between levels and the text.
 //!    None of it changes the game. The camera that follows the hero is the
 //!    engine's: a `FollowCamera` resource and a `CameraTarget` on the hero.
@@ -233,31 +233,6 @@ pub enum Screen {
     Finished,
 }
 
-/// What the player asked for since the last simulation tick. The rules read
-/// this, never the keyboard, so tests and the smoke run write it directly.
-/// The button presses are latched until the rules take them.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct Intent {
-    /// -1 left .. 1 right.
-    pub move_x: f32,
-    /// The jump button is held (letting go early makes a short hop).
-    pub jump_held: bool,
-    pub jump: bool,
-    /// Down is held: a jump goes down through the planks the hero stands on.
-    pub down: bool,
-    pub flare: bool,
-    /// Pause or resume; on the title screen, quit.
-    pub pause: bool,
-    /// Start a new run, resume.
-    pub confirm: bool,
-    /// Continue the saved run.
-    pub resume_run: bool,
-    /// Back to the title.
-    pub back: bool,
-    /// Any key or button at all (the end screen).
-    pub any: bool,
-}
-
 /// The level being played.
 #[derive(Debug, Clone, Default)]
 pub struct CurrentLevel {
@@ -381,24 +356,23 @@ pub fn bindings() -> ActionMap {
 }
 // ANCHOR_END: controls
 
-/// Layer 1: keys and gamepad to an [`Intent`], once per frame.
+/// Layer 1: the controls. The rules read them by name, see [`rules`].
 pub struct Controls;
 
 impl Plugin for Controls {
     fn build(&self, game: Game) -> Game {
-        game.add(Phase::Frame, read_input)
+        game.add(Phase::Frame, show_touch_controls)
     }
     fn setup(&self, ctx: &mut Ctx) {
         ctx.input.set_actions(bindings());
         ctx.world.insert_resource(Act::resolve(ctx));
-        ctx.world.insert_resource(Intent::default());
         ctx.world.insert_resource(Hints::default());
         ctx.input.set_touch_controls(touch_controls());
     }
 }
 
 /// Which hints the screens show: taps and the on-screen buttons while the
-/// on-screen controls are up, else keys. Kept by `read_input`.
+/// on-screen controls are up, else keys. Kept by `show_touch_controls`.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Hints {
     pub touch: bool,
@@ -416,39 +390,14 @@ pub fn touch_controls() -> ponko::ui::touch::TouchControls {
 }
 // ANCHOR_END: touch
 
-// ANCHOR: read_input
-/// Frame system: named actions to [`Intent`].
-pub fn read_input(ctx: &mut Ctx) {
-    // Pause on the title would quit: the touch button is there in a run only.
+/// Frame system: shows the pause button while a run is on (pausing the
+/// title would quit), and notes which hints to draw.
+pub fn show_touch_controls(ctx: &mut Ctx) {
     let in_run = matches!(screen(&ctx.world), Screen::Playing | Screen::Paused);
-    let act = *ctx.world.resource::<Act>();
-    ctx.input.set_touch_control_shown(act.pause, in_run);
+    let pause = ctx.world.resource::<Act>().pause;
+    ctx.input.set_touch_control_shown(pause, in_run);
     ctx.world.resource_mut::<Hints>().touch = ctx.input.touch_controls_shown();
-    let input = &ctx.input;
-    let move_x = input.action_axis(act.movement);
-    let jump_held = input.action_down(act.jump);
-    let jump = input.action_pressed(act.jump);
-    let down = input.action_down(act.down);
-    let flare = input.action_pressed(act.flare);
-    let pause = input.action_pressed(act.pause);
-    let confirm = input.action_pressed(act.confirm);
-    let resume_run = input.action_pressed(act.resume_run);
-    let back = input.action_pressed(act.back);
-    // Whatever was pressed, bound or not: "press any key" on the end screen.
-    let any = input.pressed_this_frame().next().is_some();
-    let intent = ctx.world.resource_mut::<Intent>();
-    intent.move_x = move_x;
-    intent.jump_held = jump_held;
-    intent.jump |= jump;
-    intent.down = down;
-    intent.flare |= flare;
-    intent.pause |= pause;
-    intent.confirm |= confirm;
-    intent.resume_run |= resume_run;
-    intent.back |= back;
-    intent.any |= any;
 }
-// ANCHOR_END: read_input
 
 /// Layer 2: the rules, the levels and the physics step (held while paused).
 pub struct Rules;
@@ -787,38 +736,36 @@ fn finish_run(ctx: &mut Ctx) {
 /// Sim system, after the physics step: the whole game.
 pub fn rules(ctx: &mut Ctx) {
     let dt = ctx.time.dt();
-    let intent = std::mem::take(ctx.world.resource_mut::<Intent>());
-    // The latched presses are used up; what is held stays.
-    {
-        let held = ctx.world.resource_mut::<Intent>();
-        held.move_x = intent.move_x;
-        held.jump_held = intent.jump_held;
-        held.down = intent.down;
-    }
+    // A press is true in exactly one tick, however many frames are drawn.
+    let act = *ctx.world.resource::<Act>();
+    let confirm = ctx.input.action_pressed(act.confirm);
+    let resume_run = ctx.input.action_pressed(act.resume_run);
+    let pause = ctx.input.action_pressed(act.pause);
+    let back = ctx.input.action_pressed(act.back);
     // This tick's collisions. Read every tick, so none are left over for a
     // later tick (after a load they would name the old world's entities).
     let hits: Vec<CollisionStarted> = ctx.events.read::<CollisionStarted>().to_vec();
 
     match screen(&ctx.world) {
         Screen::Title => {
-            if intent.confirm {
+            if confirm {
                 sfx(ctx, |s| s.select);
                 new_run(ctx);
-            } else if intent.resume_run {
+            } else if resume_run {
                 sfx(ctx, |s| s.select);
                 continue_run(ctx);
-            } else if intent.pause || intent.back {
+            } else if pause || back {
                 ctx.quit();
             }
         }
-        Screen::Playing if intent.pause => ctx.push_state(Screen::Paused),
+        Screen::Playing if pause => ctx.push_state(Screen::Paused),
         Screen::Playing => {
             ctx.world.resource_mut::<Run>().time += dt;
-            play(ctx, &intent, &hits);
+            play(ctx, &hits);
         }
-        Screen::Paused if intent.pause || intent.confirm => ctx.pop_state::<Screen>(),
+        Screen::Paused if pause || confirm => ctx.pop_state::<Screen>(),
         // The run stays in its slot: "continue" picks it up.
-        Screen::Paused if intent.back => to_title(ctx),
+        Screen::Paused if back => to_title(ctx),
         Screen::Paused => {}
         Screen::Dying if screen_seconds(ctx) >= DEATH_DELAY => respawn(ctx),
         Screen::Dying => {}
@@ -840,7 +787,9 @@ pub fn rules(ctx: &mut Ctx) {
             }
         }
         Screen::Finished => {
-            if intent.any || intent.confirm || intent.back {
+            // Any key or button, bound to an action or not.
+            let any = ctx.input.pressed_this_frame().next().is_some();
+            if any || confirm || back {
                 to_title(ctx);
             }
         }
@@ -849,7 +798,7 @@ pub fn rules(ctx: &mut Ctx) {
 // ANCHOR_END: rules
 
 /// One tick of play: the hero, the drips, then what touched what.
-fn play(ctx: &mut Ctx, intent: &Intent, hits: &[CollisionStarted]) {
+fn play(ctx: &mut Ctx, hits: &[CollisionStarted]) {
     let dt = ctx.time.dt();
     let Some((hero, mut at)) = ctx
         .world
@@ -860,8 +809,8 @@ fn play(ctx: &mut Ctx, intent: &Intent, hits: &[CollisionStarted]) {
     else {
         return;
     };
-    move_hero(ctx, hero, intent, dt);
-    if intent.flare {
+    move_hero(ctx, hero, dt);
+    if ctx.input.action_pressed(ctx.world.resource::<Act>().flare) {
         flare(ctx, hero, at);
     }
     crawl_drips(ctx, dt);
@@ -924,23 +873,27 @@ fn play(ctx: &mut Ctx, intent: &Intent, hits: &[CollisionStarted]) {
 }
 
 /// Runs, jumps and faces where it goes.
-fn move_hero(ctx: &mut Ctx, hero: Entity, intent: &Intent, dt: f32) {
-    let dropped = intent.jump && intent.down && ctx.physics.drop_through(hero);
+fn move_hero(ctx: &mut Ctx, hero: Entity, dt: f32) {
+    let act = *ctx.world.resource::<Act>();
+    let move_x = ctx.input.action_axis(act.movement); // -1 left .. 1 right
+    let jump = ctx.input.action_pressed(act.jump);
+    let jump_held = ctx.input.action_down(act.jump);
+    let dropped = jump && ctx.input.action_down(act.down) && ctx.physics.drop_through(hero);
     let mut jumped = None;
     ctx.world
         .query::<(&Transform, &mut Player, &mut Character, &mut Sprite)>()
         .for_each(|(t, player, body, sprite)| {
             let grip = if body.grounded { 20.0 } else { 9.0 };
-            body.velocity.x += (intent.move_x * RUN_SPEED - body.velocity.x) * (grip * dt).min(1.0);
-            if intent.jump && !dropped {
+            body.velocity.x += (move_x * RUN_SPEED - body.velocity.x) * (grip * dt).min(1.0);
+            if jump && !dropped {
                 body.jump(JUMP_SPEED);
             }
-            if !intent.jump_held && body.velocity.y < 0.0 {
+            if !jump_held && body.velocity.y < 0.0 {
                 // Let go early: a short hop.
                 body.velocity.y *= JUMP_CUT.powf(dt * 60.0 / 4.0);
             }
-            if intent.move_x.abs() > 0.1 {
-                player.facing = intent.move_x.signum();
+            if move_x.abs() > 0.1 {
+                player.facing = move_x.signum();
             }
             // Mirror the picture only: the trail and the collider stay as they are.
             sprite.flip_x = player.facing < 0.0;

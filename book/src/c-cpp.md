@@ -625,8 +625,9 @@ against the clock, a pause, a result screen and a saved best time, in English
 and Arabic. It is three files:
 
 - `game.hpp`: the whole game, in the same layers as the Rust one, each a
-  plugin: `PlayerInput` (keys, pad and touch to an `Intent` resource),
-  `Rules` (the game, on the fixed tick, reading only `Intent` and the world),
+  plugin: `PlayerInput` (the actions, and the keys, pad and touch controls
+  bound to them), `Rules` (the game, on the fixed tick, reading only the
+  actions and the world),
   `Drawing` (sprites, text, sounds) and `SettingsScreen`.
 - `main.cpp`: the program. Without arguments it opens a window;
   `--smoke headless` plays itself from the title screen through the settings

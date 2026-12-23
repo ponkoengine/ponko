@@ -6,13 +6,14 @@
 //! frames), and a whole run played by the autopilot. No window, no GPU.
 //!
 //! The tests drive the game's own plugin (`examples/ember_hop/game.rs`) with
-//! a scripted player that writes the `Intent` before the rules run.
+//! a scripted player that presses keys before the rules run.
 #![cfg(feature = "physics")]
 
 #[path = "../examples/ember_hop/game.rs"]
 mod game;
 
 use game::fit2d;
+use game::smoke::{hold, press};
 use game::*;
 use ponko::actions::InputEvent;
 use ponko::d2::{Character, Transform};
@@ -77,10 +78,6 @@ fn first<T: Component>(ctx: &mut Ctx) -> Option<Vec2> {
         .iter()
         .next()
         .map(|(t, _)| t.position)
-}
-
-fn intent(ctx: &mut Ctx) -> &mut Intent {
-    ctx.world.resource_mut::<Intent>()
 }
 
 #[test]
@@ -149,11 +146,8 @@ fn the_hero_runs_on_the_ground_and_faces_where_it_goes() {
         if tick == 10 {
             seen.set(hero(ctx).expect("a hero").1);
         }
-        if (10..70).contains(&tick) {
-            intent(ctx).move_x = 1.0;
-        } else if (70..90).contains(&tick) {
-            intent(ctx).move_x = -1.0;
-        }
+        hold(ctx, Key::Right, (10..70).contains(&tick));
+        hold(ctx, Key::Left, (70..90).contains(&tick));
     })
     .run_headless(90);
     let start = start.get();
@@ -172,8 +166,8 @@ fn the_hero_runs_on_the_ground_and_faces_where_it_goes() {
     assert_eq!(scale, 1.0, "with a flip, not a negative scale");
 }
 
-/// Highest point of a jump held for `hold` ticks, and where it landed.
-fn jump_height(name: &str, hold: u64) -> (f32, Vec2, Vec2, Tally) {
+/// Highest point of a jump held for `held` ticks, and where it landed.
+fn jump_height(name: &str, held: u64) -> (f32, Vec2, Vec2, Tally) {
     let dir = data_dir(name);
     let top = std::rc::Rc::new(std::cell::Cell::new((f32::MAX, Vec2::ZERO)));
     let seen = top.clone();
@@ -184,9 +178,8 @@ fn jump_height(name: &str, hold: u64) -> (f32, Vec2, Vec2, Tally) {
         if tick == 20 {
             let at = hero(ctx).unwrap().1;
             seen.set((f32::MAX, at));
-            intent(ctx).jump = true;
         }
-        intent(ctx).jump_held = (20..20 + hold).contains(&tick);
+        hold(ctx, Key::Space, (20..20 + held).contains(&tick));
         if tick > 20
             && let Some((_, at)) = hero(ctx)
         {
@@ -231,14 +224,11 @@ fn the_planks_are_climbed_from_below_and_dropped_through() {
             }
             // Under the planks, away from the brazier.
             5 => teleport(ctx, vec2(580.0, 152.0)),
-            20 | 80 => intent(ctx).jump = true,
-            140 | 200 => {
-                intent(ctx).jump = true;
-                intent(ctx).down = true;
-            }
             _ => {}
         }
-        intent(ctx).jump_held = (20..130).contains(&tick);
+        // Two jumps up, then twice down with a tap.
+        hold(ctx, Key::Down, matches!(tick, 140 | 200));
+        hold(ctx, Key::Space, matches!(tick, 20..70 | 80..130 | 140 | 200));
         if let Some((_, at)) = hero(ctx) {
             heights.borrow_mut().push((tick, at.y));
         }
@@ -287,7 +277,7 @@ fn the_flare_burns_drips_close_by() {
             teleport(ctx, drip + vec2(-20.0, -8.0));
         }
         if tick == 7 {
-            intent(ctx).flare = true;
+            press(ctx, Key::X);
         }
     })
     .run_headless(9);
@@ -609,7 +599,7 @@ fn continue_picks_up_the_saved_run_from_the_title() {
     let seen = brazier.clone();
     let mut world = scripted(&dir, move |ctx, tick| {
         if tick == 3 {
-            intent(ctx).confirm = true;
+            press(ctx, Key::Enter);
         }
         if tick == 8 {
             let spark = first::<Spark>(ctx).unwrap();
@@ -621,15 +611,15 @@ fn continue_picks_up_the_saved_run_from_the_title() {
             teleport(ctx, at);
         }
         if tick == 20 {
-            intent(ctx).pause = true;
+            press(ctx, Key::Escape);
         }
         if tick == 22 {
-            intent(ctx).back = true;
+            press(ctx, Key::Q);
         }
         if tick == 24 {
             assert_eq!(screen(&ctx.world), Screen::Title);
             assert!(has_saved_run(&ctx.storage));
-            intent(ctx).resume_run = true;
+            press(ctx, Key::C);
         }
     })
     .run_headless(30);
@@ -656,7 +646,7 @@ fn the_title_and_pause_text_fade_in_on_the_ui_clock() {
     scripted(&dir, move |ctx, tick| {
         match tick {
             25 => new_run(ctx),
-            50 => intent(ctx).pause = true,
+            50 => press(ctx, Key::Escape),
             _ => {}
         }
         let fade = *ctx.world.resource::<MenuFade>();
@@ -699,7 +689,7 @@ fn pausing_holds_the_physics_step() {
             // In the air.
             let at = hero(ctx).unwrap().1;
             teleport(ctx, at + vec2(0.0, -40.0));
-            intent(ctx).pause = true;
+            press(ctx, Key::Escape);
         }
     })
     .run_headless(60);
@@ -719,7 +709,7 @@ fn the_title_quits_on_escape() {
     scripted(&dir, move |ctx, tick| {
         count.set(tick);
         if tick == 3 {
-            intent(ctx).pause = true;
+            press(ctx, Key::Escape);
         }
     })
     .run_headless(50);
@@ -769,7 +759,7 @@ fn keys_and_gamepad_drive_the_hero_through_headless_frames() {
     let (world, report) = Game::new("ember hop input", 960, 540)
         .data_dir(&dir)
         .seed(SEED)
-        .headless_frames(true) // frames too: `read_input` and the camera run
+        .headless_frames(true) // frames too: the camera runs
         .plugin(EmberHop)
         .sim_system(move |ctx: &mut Ctx| {
             if let Some((_, at)) = hero(ctx) {
@@ -1076,12 +1066,11 @@ fn play_laid_out(size: Vec2, insets: ponko::window::SafeInsets, touch: bool, sce
         .seed(SEED)
         .headless_frames(true)
         .sim_system(|ctx: &mut Ctx| {
-            let tick = ctx.time.sim_tick();
-            let intent = ctx.world.resource_mut::<Intent>();
-            match tick {
-                60 => intent.confirm = true,
-                151 => intent.pause = true,
-                191 => intent.back = true,
+            // Not with keys: a key press puts the on-screen controls away.
+            match ctx.time.sim_tick() {
+                60 => new_run(ctx),
+                151 => ctx.push_state(Screen::Paused),
+                191 => to_title(ctx),
                 _ => {}
             }
         })

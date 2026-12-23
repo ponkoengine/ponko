@@ -191,6 +191,8 @@ pub struct Graphics {
     pub(crate) loaded_fonts: AssetCache<Font>,
     /// Texture file names for scene saves, shared with the world's copy.
     pub(crate) texture_names: crate::reflect::TextureNames,
+    /// The files of sprite materials, the same way.
+    pub(crate) sprite_material_names: crate::reflect::SpriteMaterialNames,
     /// Mesh file names, the same way.
     #[cfg(feature = "3d")]
     pub(crate) mesh_names: crate::reflect::MeshNames,
@@ -201,6 +203,8 @@ pub struct Graphics {
     /// Why the renderer's GPU is lost, once the game was told: the run ends
     /// after the frame that hears of it (`Ctx::notice_gpu_loss`).
     pub(crate) gpu_lost: Option<String>,
+    /// What material files said.
+    pub(crate) material_files: crate::material_load::MaterialFiles,
     /// Sprite shaders and materials.
     pub(crate) sprites: crate::sprite_material::SpriteAssets,
     /// 2D lighting: the ambient light, normal maps and this frame's lights.
@@ -1579,6 +1583,7 @@ impl Graphics {
         asset_sources: assets::SharedSources,
         watcher: crate::hot_reload::SharedWatcher,
         texture_names: crate::reflect::TextureNames,
+        sprite_material_names: crate::reflect::SpriteMaterialNames,
         #[cfg(feature = "3d")] mesh_names: crate::reflect::MeshNames,
         #[cfg(feature = "3d")] material_names: crate::reflect::MaterialNames,
     ) -> Self {
@@ -1601,12 +1606,14 @@ impl Graphics {
             resized: Default::default(),
             loaded_fonts: AssetCache::default(),
             texture_names,
+            sprite_material_names,
             #[cfg(feature = "3d")]
             mesh_names,
             #[cfg(feature = "3d")]
             material_names,
             renderer: None,
             gpu_lost: None,
+            material_files: Default::default(),
             sprites: Default::default(),
             lights2d: Default::default(),
             shader_statuses: Vec::new(),

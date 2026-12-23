@@ -910,6 +910,7 @@ typedef enum PonkoAssetGroupState {
   PONKO_GROUP_READY = 1,
   PONKO_GROUP_FAILED = 2,
   PONKO_GROUP_CANCELLED = 3,
+  PONKO_GROUP_FREED = 4,
 } PonkoAssetGroupState;
 
 typedef enum PonkoAssetGroupKind {
@@ -2558,6 +2559,14 @@ typedef struct PonkoFont {
   uint32_t id;
 } PonkoFont;
 
+typedef struct PonkoMaterial {
+  uint32_t id;
+} PonkoMaterial;
+
+typedef struct PonkoSpriteMaterial {
+  uint32_t id;
+} PonkoSpriteMaterial;
+
 typedef struct PonkoLobbyEvent {
   enum PonkoLobbyEventKind kind;
   uint32_t member;
@@ -2716,10 +2725,6 @@ typedef struct PonkoParticleSettings3D {
   uint32_t space;
   uint64_t seed;
 } PonkoParticleSettings3D;
-
-typedef struct PonkoSpriteMaterial {
-  uint32_t id;
-} PonkoSpriteMaterial;
 
 typedef struct PonkoParticleSettings2D {
   float rate;
@@ -2933,6 +2938,8 @@ typedef struct PonkoCollisionMeshData *(*PonkoTerrainRebuildFn)(const struct Pon
 typedef uint64_t (*PonkoUiBuildFn)(struct PonkoCtx *ctx, void *user);
 
 typedef bool (*PonkoConditionFn)(struct PonkoCtx *ctx, void *user);
+
+typedef void (*PonkoFreeUserFn)(void*);
 
 typedef struct PonkoHostOptions {
   const char *name;
@@ -3203,10 +3210,6 @@ typedef struct PonkoLargeTerrainDesc {
   uint32_t max_uploads;
   bool shadows;
 } PonkoLargeTerrainDesc;
-
-typedef struct PonkoMaterial {
-  uint32_t id;
-} PonkoMaterial;
 
 typedef struct PonkoTerrainRegion {
   uint32_t level;
@@ -4690,8 +4693,6 @@ typedef struct PonkoHookEvent {
 
 typedef void (*PonkoHookFn)(struct PonkoHookWorld*, const struct PonkoHookEvent*, void*);
 
-typedef void (*PonkoFreeUserFn)(void*);
-
 typedef struct PonkoJointTrack {
   uint32_t joint;
   uint32_t channel;
@@ -5808,6 +5809,8 @@ enum PonkoStatus ponko_ctx_asset_group_progress(struct PonkoCtx *ctx,
 enum PonkoStatus ponko_ctx_asset_group_error(struct PonkoCtx *ctx, uint32_t id);
 
 enum PonkoStatus ponko_ctx_cancel_asset_group(struct PonkoCtx *ctx, uint32_t id);
+
+enum PonkoStatus ponko_ctx_free_asset_group(struct PonkoCtx *ctx, uint32_t id);
 
 enum PonkoStatus ponko_ctx_restart_asset_group(struct PonkoCtx *ctx, uint32_t id);
 
@@ -7223,6 +7226,25 @@ enum PonkoStatus ponko_ctx_try_load_mesh(struct PonkoCtx *ctx,
                                          const char *path,
                                          struct PonkoMesh *out_mesh);
 
+enum PonkoStatus ponko_ctx_load_material(struct PonkoCtx *ctx,
+                                         const char *path,
+                                         struct PonkoMaterial *out_material);
+
+enum PonkoStatus ponko_ctx_load_sprite_material(struct PonkoCtx *ctx,
+                                                const char *path,
+                                                struct PonkoSpriteMaterial *out_material);
+
+enum PonkoStatus ponko_ctx_material_problems(struct PonkoCtx *ctx,
+                                             const char *path,
+                                             char *buffer,
+                                             size_t capacity,
+                                             size_t *out_len);
+
+enum PonkoStatus ponko_ctx_mesh_part(struct PonkoCtx *ctx,
+                                     struct PonkoMesh mesh,
+                                     const char *name,
+                                     uint32_t *out_part);
+
 enum PonkoStatus ponko_lobby_join(const char *addr, struct PonkoLobby **out_lobby);
 
 void ponko_lobby_free(struct PonkoLobby *lobby);
@@ -8040,6 +8062,14 @@ enum PonkoStatus ponko_ctx_set_state(struct PonkoCtx *ctx, uint32_t state);
 enum PonkoStatus ponko_ctx_push_state(struct PonkoCtx *ctx, uint32_t state);
 
 enum PonkoStatus ponko_ctx_pop_state(struct PonkoCtx *ctx);
+
+enum PonkoStatus ponko_despawn_on_exit(struct PonkoWorld *world, uint64_t entity, uint32_t state);
+
+enum PonkoStatus ponko_ctx_on_exit(struct PonkoCtx *ctx,
+                                   uint32_t state,
+                                   PonkoSystemFn system_fn,
+                                   void *user,
+                                   PonkoFreeUserFn free_user);
 
 enum PonkoStatus ponko_ctx_load_collision_mesh(struct PonkoCtx *ctx,
                                                const char *path,

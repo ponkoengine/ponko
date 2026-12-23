@@ -298,6 +298,8 @@ pub mod mods;
 mod inspector;
 mod light2d;
 mod logs;
+mod material_file;
+mod material_load;
 #[cfg(feature = "navmesh")]
 mod nav3d;
 pub mod net;
