@@ -1795,7 +1795,14 @@ mod tests {
         s.set_normalized_time(seconds / s.data().clips()[0].duration);
         s.update(0.0);
         let mut list = DrawList::default();
-        draw(&mut list, &mut Scratch::default(), &Transform2D::default(), s, 0);
+        draw(
+            &mut list,
+            &mut Scratch::default(),
+            &Default::default(),
+            &Transform2D::default(),
+            s,
+            0,
+        );
         list.finish().0.iter().map(|v| Vec2::from(v.pos)).collect()
     }
 
@@ -1908,7 +1915,14 @@ mod tests {
         let mut s = Skeleton::new(Arc::new(data));
         s.update(0.0);
         let mut list = DrawList::default();
-        draw(&mut list, &mut Scratch::default(), &Transform2D::default(), &s, 0);
+        draw(
+            &mut list,
+            &mut Scratch::default(),
+            &Default::default(),
+            &Transform2D::default(),
+            &s,
+            0,
+        );
         let v: Vec<Vec2> = list.finish().0.iter().map(|v| Vec2::from(v.pos)).collect();
         let area = |v: &[Vec2]| -> f32 {
             v.chunks(3)

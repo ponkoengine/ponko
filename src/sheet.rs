@@ -134,12 +134,14 @@ pub struct Animation {
     /// How many frames to play, from `first`.
     pub frames: u32,
     /// Frames per second.
+    #[field(range = 0.0..=60.0, unit = "frames/s")]
     pub fps: f32,
     /// Start over at the end (default), or stop on the last frame.
     pub looping: bool,
     /// Seconds played so far; for a looping animation, seconds into the
     /// current loop (the engine keeps it below one loop, so it stays
     /// precise however long the game runs).
+    #[field(unit = "s")]
     pub time: f32,
 }
 

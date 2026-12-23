@@ -17,10 +17,12 @@ use glam::Vec2;
 use ponko_ecs::World;
 use ponko_ecs::{Component, Entity};
 
-/// Keeps this entity's [`d2::Transform`](crate::d2::Transform) position and rotation at an offset
-/// from another entity's, updated by [`follow_attachments`](crate::systems::follow_attachments). Its own scale
-/// is left alone. When the entity it's attached to is despawned, this one is
-/// despawned too. Attachments can be attached to attachments.
+/// Keeps this entity's [`d2::Transform`](crate::d2::Transform) position and
+/// rotation at an offset from another entity's, updated by
+/// [`follow_attachments`](crate::systems::follow_attachments).
+///
+/// Its own scale is left alone. When the entity it's attached to is despawned,
+/// this one is despawned too. Attachments can be attached to attachments.
 ///
 /// ```
 /// use ponko::prelude::*;
@@ -51,6 +53,7 @@ pub struct Attached {
     /// stretched by its scale (so a flipped sprite mirrors it).
     pub offset: Vec2,
     /// Added to the followed entity's rotation.
+    #[field(angle)]
     pub rotation: f32,
 }
 
@@ -131,11 +134,14 @@ fn place(world: &World, a: Attached) -> Option<(Vec2, f32)> {
     Some((position, rotation))
 }
 
-/// Keeps this entity's 3D transform at `offset` in another entity's space:
-/// the 3D parent link. A lamp on a cart, a door in a house, a level's
-/// props grouped under one entity to move them together. Placed by
-/// [`follow_attachments`](crate::systems::follow_attachments), which also despawns it when the entity it
-/// follows is gone; chains of attachments work as in 2D.
+/// Keeps this entity's 3D transform at `offset` in another entity's space: the
+/// 3D parent link.
+///
+/// A lamp on a cart, a door in a house, a level's props grouped under one
+/// entity to move them together. Placed by
+/// [`follow_attachments`](crate::systems::follow_attachments), which also
+/// despawns it when the entity it follows is gone; chains of attachments work
+/// as in 2D.
 ///
 /// `offset` is a whole transform in the parent's space: its position is
 /// turned by the parent's rotation and stretched by its scale, its rotation

@@ -730,7 +730,7 @@ impl App {
             if self.ctx.assets.watcher.on()
                 && let Some(folder) = crate::assets::project_folder()
             {
-                super::leave_schema(&self.ctx.world, &folder);
+                super::leave_schema(&self.ctx, &folder);
             }
             #[cfg(all(target_arch = "wasm32", feature = "web-control"))]
             {
