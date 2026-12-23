@@ -97,8 +97,8 @@ pub(super) struct LayerParams {
     ch: f32,
     agent_radius: f32,
     agent_height: f32,
-    max_climb: f32,
-    /// `max_climb` in cells.
+    step_height: f32,
+    /// `step_height` in cells.
     climb: i32,
     /// Contour simplification, in cells (the backend tile cache's default).
     max_error: f32,
@@ -114,8 +114,8 @@ impl LayerParams {
             ch: s.cell_height,
             agent_radius: s.agent_radius,
             agent_height: s.agent_height,
-            max_climb: s.max_climb,
-            climb: (s.max_climb / s.cell_height).floor() as i32,
+            step_height: s.step_height,
+            climb: super::step_cells(s),
             max_error: 1.3,
             detail_sample_dist: s.cell_size * 6.0,
             detail_sample_error: s.cell_height,
@@ -330,7 +330,7 @@ fn build_tile(
         bmax: h.bmax,
         walkable_height: p.agent_height,
         walkable_radius: p.agent_radius,
-        walkable_climb: p.max_climb,
+        walkable_climb: p.step_height,
         cs: p.cs,
         ch: p.ch,
         build_bv_tree: true,
@@ -741,18 +741,18 @@ mod tests {
     #[test]
     fn tiles_grow_for_big_levels_until_the_largest_size_cannot_fit() {
         let s = NavBakeSettings::default();
-        assert_eq!(grid_for(800.0, &s).unwrap().tile_size, 32);
+        assert_eq!(grid_for(800.0, &s).unwrap().tile_size, 40);
         let grown = grid_for(1700.0, &s).unwrap();
-        assert!(grown.tile_size > 32 && grown.count <= MAX_TILES);
+        assert!(grown.tile_size > 40 && grown.count <= MAX_TILES);
         assert_eq!(
             grid_for(1700.0, &NavBakeSettings { tile_size: 100, ..s })
                 .unwrap()
                 .tile_size,
             100
         );
-        // 255 cells of 0.2 m: 51 m tiles, 16384 of them, 6.5 km square.
-        assert!(grid_for(6500.0, &s).unwrap().tile_size >= 250);
-        let message = grid_for(7000.0, &s).err().unwrap().to_string();
+        // 255 cells of 0.16 m: 41 m tiles, 16384 of them, 5.2 km square.
+        assert!(grid_for(5200.0, &s).unwrap().tile_size >= 250);
+        let message = grid_for(5600.0, &s).err().unwrap().to_string();
         assert!(message.contains("16384") && message.contains("cell_size"), "{message}");
     }
     fn refs(s: &NavState) -> Vec<Option<detour::PolyRef>> {

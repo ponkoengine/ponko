@@ -1,518 +1,961 @@
 //! Builds the project and runs its game, as a process of its own: a crash
 //! of the game never takes the editor with it, and the game is exactly the
-//! one players get. A thread per run does the waiting; the editor picks up
-//! what it reports once a frame.
+//! one players get.
 //!
-//! The running game is reached through the engine's control endpoint
-//! (`ponko::control`, the one `ponko-mcp` uses): JSON lines over a local
-//! socket, whose address and token the game leaves in a folder only this
-//! run knows.
+//! Building and playing are apart. The project is built in the background
+//! whenever its code changes, so that Play mostly starts at once, and the
+//! games that run go on until the new ones can start. A thread for the
+//! build and one for each game do the waiting; the editor picks up what
+//! they report once a frame ([`Runner::poll`]).
 
-use std::io::{BufRead, BufReader, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Weak};
+use std::time::{Duration, Instant, SystemTime};
 
 use eframe::egui;
 use serde_json::{Value, json};
 
-use crate::log::Source;
+use crate::cargo::{self, About, Built, Handle, Missing, Outcome, Program, Said, Unknown};
+use crate::manifest;
+use crate::problems::{Panics, Problem};
+use crate::remote::{PATIENCE, Remote, Silence};
 
-/// What a build is for.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Purpose {
-    /// Run the game, starting in this level.
-    Play { level: Option<String> },
-    /// Only ask it for its components.
-    Components,
+/// How a game is started.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Plan {
+    /// The level to start in; the game's own beginning without one.
+    pub level: Option<String>,
+    /// The folder with the levels that aren't saved.
+    pub edits: Option<PathBuf>,
+    /// How bad the connection between the players is, as `PONKO_NET_LINK`
+    /// says it.
+    pub link: Option<String>,
+    /// The arguments of each player's game.
+    pub players: Vec<String>,
 }
 
-/// The running game, as it last told us.
-#[derive(Debug, Clone, Default, PartialEq)]
+/// A running game, as it last told us.
+#[derive(Debug, Clone, Default)]
 pub struct Game {
+    /// Counted from 0.
+    pub player: usize,
     pub connected: bool,
     pub paused: bool,
     pub fps: Option<f64>,
     pub entities: u64,
-    pub tick: u64,
+    /// How long it has played, in the game's own seconds.
+    pub time: f64,
+    /// It hasn't answered since.
+    pub silent: Option<Instant>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum State {
-    Idle,
-    /// Cargo is at work; the crate it finished last and how many so far.
-    Building {
-        purpose: Purpose,
-        crates: usize,
-        last: String,
-    },
-    Running(Game),
+/// Cargo at work.
+#[derive(Debug, Clone)]
+pub struct Building {
+    pub since: Instant,
+    /// Parts done of all, once cargo knows.
+    pub parts: Option<(usize, usize)>,
+    /// What is being compiled.
+    pub now: String,
+    /// Another cargo builds in the same folder.
+    pub waiting: bool,
 }
 
-/// What a run reports.
+/// What the runner reports.
 pub enum Event {
-    Line(Source, String),
-    Crate(String),
-    /// The build failed; the lines say why.
-    BuildFailed,
-    Started,
-    Info(Game),
+    BuildStarted,
+    BuildLine(String),
+    Problem(Problem),
+    BuildFailed {
+        wanted: bool,
+    },
+    Built,
+    Missing(Missing),
     /// The list of `ponko::reflect::component_list`.
     Components(Value),
-    /// The game is over; how, unless it went well.
-    Ended(Option<String>),
+    GameStarted,
+    GameLine(usize, String),
+    /// A game is over; why, unless it went well.
+    Ended(Option<Crash>),
     /// Something the editor needed couldn't be done.
-    Problem(String),
+    Trouble(String),
+    /// The project's code or its manifest has changed on disk.
+    CodeChanged,
+}
+
+/// A game that didn't end well.
+#[derive(Debug, Clone)]
+pub struct Crash {
+    pub player: usize,
+    /// What happened, in a sentence.
+    pub text: String,
+    pub panic: Option<Problem>,
+}
+
+enum Report {
+    About(Result<About, Unknown>),
+    Said(u64, Said),
+    Done(u64, Result<Outcome, String>),
+    Components(Value),
+    Line(u64, String),
+    Info(u64, Game),
+    Ended(u64, Option<Crash>),
+    CodeChanged,
 }
 
 enum Order {
     Call(&'static str, Value),
+    Quit,
 }
 
-/// The process to end when the run is stopped.
-type Current = Arc<Mutex<Slot>>;
-
-#[derive(Default)]
-struct Slot {
-    child: Option<Child>,
-    stopped: bool,
+struct Job {
+    id: u64,
+    handle: Handle,
+    state: Building,
 }
 
-struct Run {
-    events: Receiver<Event>,
+struct Running {
+    id: u64,
+    game: Game,
     orders: Sender<Order>,
-    current: Current,
+    handle: Handle,
+    /// It was asked to end.
+    leaving: bool,
+}
+
+/// What belongs to the open project.
+struct Open {
+    root: PathBuf,
+    about: Option<About>,
+    asking: Handle,
+    /// Lives as long as the project is open; ends the watching thread.
+    _alive: Arc<()>,
 }
 
 pub struct Runner {
-    pub state: State,
-    run: Option<Run>,
-    started: Instant,
-    /// Set for the game's process, on top of the editor's own.
+    ctx: egui::Context,
+    send: Sender<Report>,
+    reports: Receiver<Report>,
+    open: Option<Open>,
+    job: Option<Job>,
+    games: Vec<Running>,
+    /// The program as last built, per name.
+    built: HashMap<String, Built>,
+    /// For the next [`poll`](Self::poll).
+    events: Vec<Event>,
+    /// To start as soon as it can be.
+    next: Option<Plan>,
+    /// To build as soon as cargo has said what there is.
+    asked: bool,
+    /// When the last build was done.
+    ended: Option<SystemTime>,
+    /// The code changed during the last build, which was done again for it.
+    repeated: bool,
+    /// The last build didn't work, so what is built is old.
+    failed: bool,
+    missing: Option<Missing>,
+    /// The program whose components were read last, by the time it was made.
+    read: Option<SystemTime>,
+    /// Its name, if the person chose one.
+    pub program: Option<String>,
+    /// How long building everything took last, and how many parts it had.
+    pub last_build: Option<Duration>,
+    /// Set for the games' processes, on top of the editor's own.
     pub extra_env: Vec<(String, String)>,
 }
 
-impl Default for Runner {
-    fn default() -> Self {
-        Self {
-            state: State::Idle,
-            run: None,
-            started: Instant::now(),
-            extra_env: Vec::new(),
-        }
-    }
+fn id() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 impl Runner {
-    pub fn is_busy(&self) -> bool {
-        self.state != State::Idle
-    }
-
-    pub fn game(&self) -> Option<&Game> {
-        match &self.state {
-            State::Running(game) => Some(game),
-            _ => None,
-        }
-    }
-
-    /// How long the current state has lasted.
-    pub fn elapsed(&self) -> Duration {
-        self.started.elapsed()
-    }
-
-    /// Builds the project in `root` for `purpose`; stops what runs.
-    pub fn start(&mut self, ctx: &egui::Context, root: &Path, purpose: Purpose) {
-        self.stop();
-        let (send, events) = channel();
-        let (orders, inbox) = channel();
-        let current = Current::default();
-        let worker = Worker {
-            root: root.to_path_buf(),
-            send,
+    pub fn new(ctx: &egui::Context) -> Self {
+        let (send, reports) = channel();
+        Self {
             ctx: ctx.clone(),
-            current: current.clone(),
-            env: self.extra_env.clone(),
-        };
-        self.state = State::Building {
-            purpose: purpose.clone(),
-            crates: 0,
-            last: String::new(),
-        };
-        self.started = Instant::now();
-        let work = move || worker.work(purpose, &inbox);
-        if let Err(error) = std::thread::Builder::new().name("run".into()).spawn(work) {
-            self.state = State::Idle;
-            eprintln!("ponko editor: can't start a thread: {error}");
-            return;
+            send,
+            reports,
+            open: None,
+            job: None,
+            games: Vec::new(),
+            built: HashMap::new(),
+            events: Vec::new(),
+            next: None,
+            asked: false,
+            ended: None,
+            repeated: false,
+            failed: false,
+            missing: None,
+            read: None,
+            program: None,
+            last_build: None,
+            extra_env: Vec::new(),
         }
-        self.run = Some(Run {
-            events,
-            orders,
-            current,
+    }
+
+    // What goes on -----------------------------------------------------
+
+    /// Whether a game runs, or one is about to.
+    pub fn is_playing(&self) -> bool {
+        !self.games.is_empty() || self.next.is_some()
+    }
+
+    pub fn building(&self) -> Option<&Building> {
+        self.job.as_ref().map(|job| &job.state)
+    }
+
+    /// Whether Play was asked for and waits for the build.
+    pub fn is_waiting(&self) -> bool {
+        self.next.is_some()
+    }
+
+    /// The games that run, those that are ending left out.
+    pub fn games(&self) -> impl Iterator<Item = &Game> {
+        self.games.iter().filter(|r| !r.leaving).map(|r| &r.game)
+    }
+
+    /// The first player's game.
+    pub fn game(&self) -> Option<&Game> {
+        self.games().next()
+    }
+
+    /// Whether the code as it is doesn't build, but did before.
+    pub fn has_old(&self) -> bool {
+        self.failed
+            && self
+                .chosen()
+                .is_some_and(|p| self.built.get(&p.name).is_some_and(|b| b.file.is_file()))
+    }
+
+    pub fn programs(&self) -> &[Program] {
+        self.open
+            .as_ref()
+            .and_then(|o| o.about.as_ref())
+            .map_or(&[], |a| &a.programs)
+    }
+
+    /// The program Play starts.
+    pub fn chosen(&self) -> Option<&Program> {
+        let programs = self.programs();
+        let named = programs.iter().find(|p| Some(&p.name) == self.program.as_ref());
+        named.or(programs.first())
+    }
+
+    // What to do -------------------------------------------------------
+
+    /// Turns to the project in `root`; `watch` tells when its code changes.
+    pub fn open(&mut self, root: &Path, watch: bool) {
+        self.close();
+        let alive = Arc::new(());
+        if watch {
+            self.watch(root, Arc::downgrade(&alive));
+        }
+        self.open = Some(Open {
+            root: root.to_path_buf(),
+            about: None,
+            asking: Handle::default(),
+            _alive: alive,
+        });
+        self.ask();
+    }
+
+    /// Asks cargo again which programs there are.
+    fn ask(&mut self) {
+        let Some(open) = &mut self.open else { return };
+        open.asking.stop();
+        open.asking = Handle::default();
+        let (root, handle, send, ctx) = (
+            open.root.clone(),
+            open.asking.clone(),
+            self.send.clone(),
+            self.ctx.clone(),
+        );
+        spawn("cargo metadata", move || {
+            let about = cargo::about(&root, &handle);
+            if !handle.is_stopped() {
+                let _ = send.send(Report::About(about));
+                ctx.request_repaint();
+            }
         });
     }
 
-    /// Ends the build or the game.
-    pub fn stop(&mut self) {
-        if let Some(run) = self.run.take() {
-            let mut slot = run.current.lock().unwrap_or_else(PoisonError::into_inner);
-            slot.stopped = true;
-            if let Some(child) = &mut slot.child {
-                // It may have ended by itself already.
-                let _ = child.kill();
-            }
+    /// Ends everything of the open project.
+    pub fn close(&mut self) {
+        self.stop_build();
+        if let Some(open) = self.open.take() {
+            open.asking.stop();
         }
-        self.state = State::Idle;
+        for running in self.games.drain(..) {
+            running.handle.stop();
+        }
+        self.built.clear();
+        self.next = None;
+        self.asked = false;
+        self.failed = false;
+        self.missing = None;
+        self.read = None;
+        self.program = None;
+        self.last_build = None;
+        // What the old threads still say is about nothing here.
+        let (send, reports) = channel();
+        (self.send, self.reports) = (send, reports);
+    }
+
+    /// Starts the game, after a build if anything changed since the last.
+    /// Games that run end when the new ones can start.
+    pub fn play(&mut self, plan: Plan) {
+        self.repeated = false;
+        self.next = Some(plan);
+        if self.job.is_none() {
+            self.go_on();
+        }
+    }
+
+    /// Starts the last program that was built although the code has changed.
+    pub fn play_old(&mut self, plan: Plan) {
+        self.stop_build();
+        self.next = Some(plan);
+        self.quit();
+        self.start_games();
+    }
+
+    /// Builds in the background, if there is anything to build.
+    pub fn build(&mut self) {
+        if self.job.is_none() && !self.current().is_some_and(Built::is_current) {
+            self.start_build();
+        }
+    }
+
+    /// [`build`](Self::build) before anybody asks: not on battery, and not
+    /// while something is missing for it.
+    pub fn build_ahead(&mut self) {
+        // What the last build wrote itself is no reason for another.
+        let own = |end: SystemTime| self.current().and_then(Built::newest).is_some_and(|t| t <= end);
+        if self.repeated && self.ended.is_some_and(own) {
+            return;
+        }
+        let about = self.open.as_ref().and_then(|o| o.about.as_ref());
+        if about.is_some_and(|about| !about.on_battery) {
+            self.build();
+        }
+    }
+
+    /// Ends the games, and the wait for a new one.
+    pub fn stop(&mut self) {
+        // A build that only Play asked for goes on: it is needed next time.
+        self.next = None;
+        self.quit();
+    }
+
+    pub fn stop_build(&mut self) {
+        if let Some(job) = self.job.take() {
+            job.handle.stop();
+        }
     }
 
     pub fn toggle_pause(&mut self) {
-        if let State::Running(game) = &mut self.state {
-            game.paused = !game.paused;
-            let method = if game.paused { "sim.pause" } else { "sim.resume" };
-            self.order(method, json!({}));
+        let pause = !self.game().is_some_and(|g| g.paused);
+        for running in &mut self.games {
+            running.game.paused = pause;
+            let method = if pause { "sim.pause" } else { "sim.resume" };
+            let _ = running.orders.send(Order::Call(method, json!({})));
         }
     }
 
-    pub fn step(&mut self) {
-        self.order("sim.step", json!({ "ticks": 1 }));
-    }
-
-    fn order(&self, method: &'static str, params: Value) {
-        if let Some(run) = &self.run {
+    pub fn step(&self) {
+        for running in &self.games {
             // The game may have ended this moment.
-            let _ = run.orders.send(Order::Call(method, params));
+            let _ = running.orders.send(Order::Call("sim.step", json!({ "ticks": 1 })));
         }
+    }
+
+    // How --------------------------------------------------------------
+
+    fn current(&self) -> Option<&Built> {
+        self.built.get(&self.chosen()?.name)
+    }
+
+    /// Brings the wait for Play one step on: build, or start.
+    fn go_on(&mut self) {
+        if self.next.is_none() {
+            return;
+        }
+        if self.current().is_some_and(Built::is_current) {
+            self.failed = false;
+            self.quit();
+            self.start_games();
+        } else {
+            self.start_build();
+        }
+    }
+
+    fn start_build(&mut self) {
+        let Some(open) = &self.open else { return };
+        // Without the list of programs it starts when that comes.
+        let Some((base, program)) = open
+            .about
+            .as_ref()
+            .and_then(|a| Some((a.base.clone(), self.chosen()?.clone())))
+        else {
+            self.asked = true;
+            if self.missing.is_some() {
+                self.ask();
+            }
+            return;
+        };
+        self.events.push(Event::BuildStarted);
+        let (id, handle) = (id(), Handle::default());
+        let (root, send, ctx, mine) = (open.root.clone(), self.send.clone(), self.ctx.clone(), handle.clone());
+        self.job = Some(Job {
+            id,
+            handle,
+            state: Building {
+                since: Instant::now(),
+                parts: None,
+                now: String::new(),
+                waiting: false,
+            },
+        });
+        let read = self.read;
+        spawn("build", move || {
+            let tell = |report| {
+                let _ = send.send(report);
+                ctx.request_repaint();
+            };
+            let outcome = cargo::build(&root, &base, &program, &mine, &|said| tell(Report::Said(id, said)));
+            let file = match &outcome {
+                Ok(Outcome::Built(built)) => Some(built.file.clone()),
+                _ => None,
+            };
+            tell(Report::Done(id, outcome));
+            // After the game may have started: nobody waits for this.
+            if let Some(file) = file
+                && (read.is_none() || made(&file) != read)
+                && let Some(list) = components(&root, &file)
+            {
+                tell(Report::Components(list));
+            }
+        });
+    }
+
+    /// Writes down which programs there are, so that the last one that could
+    /// be built is still known when the editor starts again.
+    fn remember(&self) {
+        let Some(open) = &self.open else { return };
+        let files: HashMap<&String, &PathBuf> = self.built.iter().map(|(name, b)| (name, &b.file)).collect();
+        // Without it only that is lost.
+        let _ = crate::settings::write_file(&open.root.join(PROGRAMS), &json!(files).to_string());
+    }
+
+    fn quit(&mut self) {
+        for running in &mut self.games {
+            if !running.leaving {
+                running.leaving = true;
+                let _ = running.orders.send(Order::Quit);
+            }
+        }
+    }
+
+    /// Starts the games that wait, once the old ones are gone: two at a
+    /// time would fight over a server's port or a saved game.
+    fn start_games(&mut self) {
+        if !self.games.is_empty() {
+            return;
+        }
+        let (Some(open), Some(built)) = (&self.open, self.current()) else {
+            return;
+        };
+        let (root, file) = (open.root.clone(), built.file.clone());
+        let Some(plan) = self.next.take() else { return };
+        self.events.push(Event::GameStarted);
+        for (player, args) in plan.players.iter().enumerate() {
+            let folder = root.join(format!("target/ponko-editor/player-{}", player + 1));
+            let mut command = game(&root, &file);
+            command.args(words(args));
+            command
+                .env("PONKO_CONTROL", "1")
+                .env("PONKO_INSTANCES_DIR", folder.join("run"));
+            command.env("PONKO_PLAY_KEYS", "1");
+            if let Some(link) = &plan.link {
+                command.env("PONKO_NET_LINK", link);
+            }
+            if let Some(level) = &plan.level {
+                command.env("PONKO_LEVEL", level);
+            }
+            if let Some(edits) = &plan.edits {
+                command.env("PONKO_EDITS", edits);
+            }
+            if plan.players.len() > 1 {
+                command.env("PONKO_WINDOW_PLACE", format!("{}/{}", player + 1, plan.players.len()));
+            }
+            // Each has its own settings and saved games.
+            if player > 0 {
+                command.env("PONKO_DATA_DIR", folder.join("data"));
+            }
+            command.envs(self.extra_env.iter().map(|(k, v)| (k, v)));
+            let (id, handle) = (id(), Handle::default());
+            let (orders, inbox) = channel();
+            let worker = Worker {
+                id,
+                player,
+                root: root.clone(),
+                run: folder.join("run"),
+                send: self.send.clone(),
+                ctx: self.ctx.clone(),
+                handle: handle.clone(),
+            };
+            spawn("game", move || worker.play(command, &inbox));
+            self.games.push(Running {
+                id,
+                game: Game {
+                    player,
+                    ..Game::default()
+                },
+                orders,
+                handle,
+                leaving: false,
+            });
+        }
+    }
+
+    /// Looks for changes of the code until the project is closed.
+    fn watch(&self, root: &Path, alive: Weak<()>) {
+        let (root, send, ctx) = (root.to_path_buf(), self.send.clone(), self.ctx.clone());
+        spawn("code", move || {
+            let look = || {
+                let mut files = manifest::sources(&root);
+                files.extend(["Cargo.toml", "Cargo.lock", "build.rs", ".cargo/config.toml"].map(|f| root.join(f)));
+                let times: Vec<_> = files.into_iter().filter_map(|f| Some((made(&f)?, f))).collect();
+                times
+            };
+            let mut known = look();
+            let mut changed = false;
+            while alive.strong_count() > 0 {
+                std::thread::sleep(Duration::from_millis(700));
+                let now = look();
+                // Told once things are still again: a save of many files is
+                // one change.
+                if now != known {
+                    known = now;
+                    changed = true;
+                } else if std::mem::take(&mut changed) {
+                    if send.send(Report::CodeChanged).is_err() {
+                        return;
+                    }
+                    ctx.request_repaint();
+                }
+            }
+        });
     }
 
     /// The reports since the last call, with the state brought up to date.
     pub fn poll(&mut self) -> Vec<Event> {
-        let Some(run) = &self.run else {
-            return Vec::new();
-        };
-        let events: Vec<Event> = run.events.try_iter().collect();
-        for event in &events {
-            match event {
-                Event::Crate(name) => {
-                    if let State::Building { crates, last, .. } = &mut self.state {
-                        *crates += 1;
-                        last.clone_from(name);
+        let reports: Vec<Report> = self.reports.try_iter().collect();
+        for report in reports {
+            self.take(report);
+        }
+        std::mem::take(&mut self.events)
+    }
+
+    fn take(&mut self, report: Report) {
+        match report {
+            Report::About(Ok(about)) => {
+                self.missing = None;
+                if about.programs.is_empty() {
+                    self.next = None;
+                    self.events.push(Event::Trouble(
+                        "The project has no program to run: it needs a src/main.rs.".into(),
+                    ));
+                }
+                if let Some(open) = &mut self.open {
+                    for (name, file) in programs_before(&open.root) {
+                        self.built.entry(name).or_insert_with(|| Built::old(file));
+                    }
+                    open.about = Some(about);
+                }
+                if self.job.is_none() {
+                    if self.next.is_some() {
+                        self.go_on();
+                    } else if std::mem::take(&mut self.asked) {
+                        self.start_build();
                     }
                 }
-                Event::Started => {
-                    self.state = State::Running(Game::default());
-                    self.started = Instant::now();
+                self.events.push(Event::CodeChanged);
+            }
+            Report::About(Err(why)) => {
+                match why {
+                    Unknown::Missing(missing) => {
+                        self.missing = Some(missing);
+                        self.events.push(Event::Missing(missing));
+                    }
+                    Unknown::Problem(problem) => {
+                        self.events.push(Event::BuildStarted);
+                        self.events.push(Event::Problem(problem));
+                        self.events.push(Event::BuildFailed {
+                            wanted: self.next.is_some(),
+                        });
+                    }
+                    Unknown::Stopped => {}
                 }
-                Event::Info(game) => self.state = State::Running(game.clone()),
-                Event::BuildFailed | Event::Ended(_) | Event::Problem(_) => self.state = State::Idle,
-                Event::Line(..) | Event::Components(_) => {}
+                self.next = None;
+            }
+            Report::Said(id, said) => {
+                let Some(job) = self.job.as_mut().filter(|job| job.id == id) else {
+                    return;
+                };
+                match said {
+                    Said::Line(line) => self.events.push(Event::BuildLine(line)),
+                    Said::Problem(problem) => self.events.push(Event::Problem(problem)),
+                    Said::Waiting => job.state.waiting = true,
+                    Said::Progress(done, all, now) => {
+                        job.state.waiting = false;
+                        job.state.parts = Some((done, all));
+                        job.state.now = now;
+                    }
+                }
+            }
+            Report::Done(id, outcome) => {
+                let Some(job) = self.job.take_if(|job| job.id == id) else {
+                    return;
+                };
+                self.done(outcome, job.state.since.elapsed());
+            }
+            Report::Components(list) => {
+                self.read = self.current().and_then(|b| made(&b.file));
+                self.events.push(Event::Components(list));
+            }
+            Report::Line(id, line) => {
+                if let Some(running) = self.games.iter().find(|r| r.id == id) {
+                    self.events.push(Event::GameLine(running.game.player, line));
+                }
+            }
+            Report::Info(id, game) => {
+                if let Some(running) = self.games.iter_mut().find(|r| r.id == id) {
+                    running.game = game;
+                }
+            }
+            Report::Ended(id, crash) => {
+                let Some(i) = self.games.iter().position(|r| r.id == id) else {
+                    return;
+                };
+                let running = self.games.remove(i);
+                let crash = crash.filter(|_| !running.leaving);
+                self.events.push(Event::Ended(crash));
+                if self.games.is_empty() && self.next.is_some() && self.job.is_none() {
+                    self.start_games();
+                }
+            }
+            Report::CodeChanged => {
+                let after = |end: SystemTime| self.current().and_then(Built::newest).is_none_or(|t| t > end);
+                if self.job.is_none() && self.ended.is_none_or(after) {
+                    self.repeated = false;
+                }
+                // There may be other programs now.
+                self.ask();
             }
         }
-        if self.state == State::Idle {
-            self.run = None;
+    }
+
+    fn done(&mut self, outcome: Result<Outcome, String>, took: Duration) {
+        let wanted = self.next.is_some();
+        self.failed = false;
+        self.ended = Some(SystemTime::now());
+        match outcome {
+            Ok(Outcome::Built(built)) => {
+                self.last_build = Some(took);
+                let current = built.is_current();
+                if let Some(name) = self.chosen().map(|p| p.name.clone()) {
+                    self.built.insert(name, built);
+                }
+                self.remember();
+                self.events.push(Event::Built);
+                // Changed while it was built: once more, now with that. Only
+                // once: the build itself may write one of its files.
+                if !current && !std::mem::replace(&mut self.repeated, true) {
+                    if wanted {
+                        self.start_build();
+                    } else {
+                        self.build_ahead();
+                    }
+                } else if wanted {
+                    self.quit();
+                    self.start_games();
+                }
+            }
+            Ok(Outcome::Failed) => {
+                self.failed = true;
+                self.next = None;
+                self.events.push(Event::BuildFailed { wanted });
+            }
+            Ok(Outcome::Missing(missing)) => {
+                self.missing = Some(missing);
+                self.next = None;
+                self.events.push(Event::Missing(missing));
+            }
+            Ok(Outcome::Stopped) => self.next = None,
+            Err(problem) => {
+                self.next = None;
+                self.events.push(Event::Trouble(problem));
+            }
         }
-        events
     }
 }
 
 impl Drop for Runner {
     fn drop(&mut self) {
-        self.stop();
+        self.close();
     }
 }
 
+fn spawn(name: &str, work: impl FnOnce() + Send + 'static) {
+    if let Err(error) = std::thread::Builder::new().name(name.into()).spawn(work) {
+        eprintln!("ponko editor: can't start a thread: {error}");
+    }
+}
+
+/// Where [`Runner::remember`] writes.
+const PROGRAMS: &str = "target/ponko-editor/programs.json";
+
+fn programs_before(root: &Path) -> HashMap<String, PathBuf> {
+    let text = std::fs::read(root.join(PROGRAMS)).unwrap_or_default();
+    serde_json::from_slice(&text).unwrap_or_default()
+}
+
+fn made(file: &Path) -> Option<SystemTime> {
+    std::fs::metadata(file).ok()?.modified().ok()
+}
+
+/// The arguments in a line, as a shell splits it: `--name "Big Crab"`.
+pub fn words(line: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word: Option<String> = None;
+    let mut quote = None;
+    for c in line.chars() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            None if c == '"' || c == '\'' => {
+                quote = Some(c);
+                word.get_or_insert_default();
+            }
+            None if c.is_whitespace() => words.extend(word.take()),
+            _ => word.get_or_insert_default().push(c),
+        }
+    }
+    words.extend(word);
+    words
+}
+
+fn game(root: &Path, program: &Path) -> Command {
+    let mut command = Command::new(program);
+    cargo::cleaned(&mut command)
+        .current_dir(root)
+        // The engine finds the assets folder by it, as under `cargo run`.
+        .env("CARGO_MANIFEST_DIR", root)
+        // For the line of the game that a panic began in.
+        .env("RUST_BACKTRACE", "1")
+        .env_remove("PONKO_SMOKE");
+    command
+}
+
+/// Runs `program` just for the list of its components.
+fn components(root: &Path, program: &Path) -> Option<Value> {
+    let file = root.join("target/ponko-editor/components.json");
+    std::fs::create_dir_all(file.parent()?).ok()?;
+    let _ = std::fs::remove_file(&file);
+    let mut command = game(root, program);
+    // An engine that doesn't know the first variable does a short run
+    // without a window for the second.
+    command
+        .env("PONKO_COMPONENTS", &file)
+        .env("PONKO_SMOKE", "1")
+        .env("PONKO_MUTE", "1");
+    command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    let mut child = command.spawn().ok()?;
+    let start = Instant::now();
+    while matches!(child.try_wait(), Ok(None)) {
+        if start.elapsed() > Duration::from_secs(20) {
+            // A setup that waits for something won't get it here.
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    serde_json::from_slice(&std::fs::read(&file).ok()?).ok()
+}
+
+/// How long a game may take to start before that is worth a word.
+const SLOW: Duration = Duration::from_secs(8);
+
+/// The thread that stays with a running game.
 struct Worker {
+    id: u64,
+    player: usize,
     root: PathBuf,
-    send: Sender<Event>,
+    /// Where the game says how it is reached.
+    run: PathBuf,
+    send: Sender<Report>,
     ctx: egui::Context,
-    current: Current,
-    env: Vec<(String, String)>,
+    handle: Handle,
 }
 
 impl Worker {
-    fn tell(&self, event: Event) {
-        // Nobody listens any more after a stop.
-        if self.send.send(event).is_ok() {
+    fn tell(&self, report: Report) {
+        // Nobody listens any more once the project is closed.
+        if self.send.send(report).is_ok() {
             self.ctx.request_repaint();
         }
     }
 
-    fn work(&self, purpose: Purpose, inbox: &Receiver<Order>) {
-        let program = match self.build() {
-            Ok(Some(program)) => program,
-            Ok(None) => return self.tell(Event::BuildFailed),
-            Err(problem) => return self.tell(Event::Problem(problem)),
-        };
-        match purpose {
-            Purpose::Components => {
-                self.components(&program);
-                self.tell(Event::Ended(None));
-            }
-            Purpose::Play { level } => {
-                if let Err(problem) = self.play(&program, level, inbox) {
-                    self.tell(Event::Problem(problem));
-                }
-            }
-        }
+    fn play(&self, command: Command, inbox: &Receiver<Order>) {
+        let crash = self.run(command, inbox).unwrap_or_else(|text| {
+            Some(Crash {
+                player: self.player,
+                text,
+                panic: None,
+            })
+        });
+        self.tell(Report::Ended(self.id, crash));
     }
 
-    /// Starts `command` as the process a stop ends, its output going to
-    /// the log. Returns its standard output if `piped`, else logs that too.
-    fn launch(&self, command: &mut Command, source: Source, piped: bool) -> Result<Option<Pipe>, String> {
-        command
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        let mut slot = self.current.lock().unwrap_or_else(PoisonError::into_inner);
-        if slot.stopped {
-            return Err("stopped".into());
-        }
-        let mut child = command.spawn().map_err(|e| e.to_string())?;
-        let (out, err) = (child.stdout.take(), child.stderr.take());
-        slot.child = Some(child);
-        drop(slot);
-        if let Some(err) = err {
-            self.log(err, source);
-        }
-        let out = out.map(|out| Box::new(out) as Pipe);
-        if piped {
-            return Ok(out);
-        }
-        if let Some(out) = out {
-            self.log(out, source);
-        }
-        Ok(None)
-    }
-
-    /// Sends every line of `pipe` to the log, from a thread.
-    fn log(&self, pipe: impl std::io::Read + Send + 'static, source: Source) {
-        let (send, ctx) = (self.send.clone(), self.ctx.clone());
-        let read = move || {
-            for line in BufReader::new(pipe).split(b'\n').map_while(Result::ok) {
-                let line = String::from_utf8_lossy(&line).into_owned();
-                if send.send(Event::Line(source, line)).is_err() {
-                    // Go on reading: a full pipe would stop the game.
-                    continue;
-                }
-                ctx.request_repaint();
-            }
-        };
-        let _ = std::thread::Builder::new().name("log".into()).spawn(read);
-    }
-
-    /// Waits for the process to end: its exit code, `None` for a signal.
-    fn wait(&self) -> Result<Option<i32>, String> {
-        loop {
-            if let Some(status) = self.ended()? {
-                return Ok(status);
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-    }
-
-    /// `Some` once the process has ended.
-    fn ended(&self) -> Result<Option<Option<i32>>, String> {
-        let mut slot = self.current.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(child) = &mut slot.child else {
-            return Ok(Some(None));
-        };
-        let status = child.try_wait().map_err(|e| e.to_string())?;
-        if status.is_some() {
-            slot.child = None;
-        }
-        Ok(status.map(|s| s.code()))
-    }
-
-    /// Runs cargo; the program it made, or `None` if the build failed.
-    fn build(&self) -> Result<Option<PathBuf>, String> {
-        let mut cargo = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
-        cargo
-            .current_dir(&self.root)
-            .args(["build", "--message-format=json-render-diagnostics"])
-            .env_remove("CARGO_MANIFEST_DIR");
-        let out = self.launch(&mut cargo, Source::Build, true).map_err(|error| {
-            format!("Can't run cargo ({error}). Install Rust from https://rustup.rs to build games.")
-        })?;
-        let mut programs: Vec<(String, PathBuf)> = Vec::new();
-        for line in out
-            .map(BufReader::new)
-            .into_iter()
-            .flat_map(|out| out.lines().map_while(Result::ok))
-        {
-            let Ok(message) = serde_json::from_str::<Value>(&line) else {
-                continue;
-            };
-            if message["reason"] != "compiler-artifact" {
-                continue;
-            }
-            let name = message["target"]["name"].as_str().unwrap_or("").to_string();
-            if message["target"]["kind"][0] == "bin"
-                && let Some(path) = message["executable"].as_str()
-            {
-                programs.push((name.clone(), PathBuf::from(path)));
-            }
-            if message["fresh"] == false {
-                self.tell(Event::Crate(name));
-            }
-        }
-        if self.wait()? != Some(0) {
+    fn run(&self, mut command: Command, inbox: &Receiver<Order>) -> Result<Option<Crash>, String> {
+        let _ = std::fs::remove_dir_all(&self.run);
+        std::fs::create_dir_all(&self.run).map_err(|e| format!("{}: {e}", self.run.display()))?;
+        let pipes = self
+            .handle
+            .start(&mut command)
+            .map_err(|e| format!("Can't start the game: {e}"))?;
+        let Some((out, err)) = pipes else { return Ok(None) };
+        let status = std::thread::scope(|scope| {
+            scope.spawn(|| self.listen(out, |_| false));
+            let mut panics = Panics::default();
+            let panics = scope.spawn(move || {
+                self.listen(err, |line| panics.read(line));
+                panics
+            });
+            let status = self.stay(inbox);
+            let panic = panics.join().ok().and_then(|mut p| p.take(&self.root));
+            (status, panic)
+        });
+        let (status, panic) = status;
+        if self.handle.is_stopped() || status == Some(0) {
             return Ok(None);
         }
-        // With several programs, the one called like the folder or package.
-        let own = self.root.file_name().map(|n| n.to_string_lossy().into_owned());
-        let main = programs.iter().position(|(name, _)| Some(name) == own.as_ref());
-        match programs.into_iter().nth(main.unwrap_or(0)) {
-            Some((_, path)) => Ok(Some(path)),
-            None => Err("The project has no program to run (no src/main.rs).".into()),
-        }
+        let text = match (&panic, status) {
+            (Some(panic), _) => format!("The game panicked: {}", panic.title),
+            (None, Some(code)) => format!("The game stopped with an error (code {code})."),
+            (None, None) => "The game crashed without a message (it was killed, or a native library failed).".into(),
+        };
+        Ok(Some(Crash {
+            player: self.player,
+            text,
+            panic,
+        }))
     }
 
-    fn game(&self, program: &Path) -> Command {
-        let mut command = Command::new(program);
-        // The engine finds the assets folder by it, as under `cargo run`.
-        command
-            .current_dir(&self.root)
-            .env("CARGO_MANIFEST_DIR", &self.root)
-            .env("RUST_BACKTRACE", "0")
-            .env_remove("PONKO_SMOKE");
-        command
-    }
-
-    /// Runs `program` just for the list of its components.
-    fn components(&self, program: &Path) {
-        let file = self.root.join("target/ponko-editor/components.json");
-        if let Some(folder) = file.parent() {
-            let _ = std::fs::create_dir_all(folder);
-        }
-        let _ = std::fs::remove_file(&file);
-        let mut command = self.game(program);
-        // An engine that doesn't know the first variable does a short run
-        // without a window for the second.
-        command.env("PONKO_COMPONENTS", &file).env("PONKO_SMOKE", "1");
-        command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-        let Ok(mut child) = command.spawn() else { return };
-        let start = Instant::now();
-        while matches!(child.try_wait(), Ok(None)) {
-            if start.elapsed() > Duration::from_secs(20) {
-                // A setup that waits for something won't get it here.
-                let _ = child.kill();
-                let _ = child.wait();
-                return;
+    /// Hands on every line of `pipe` that `kept` doesn't keep.
+    fn listen(&self, pipe: impl std::io::Read, mut kept: impl FnMut(&str) -> bool) {
+        use std::io::{BufRead, BufReader};
+        for line in BufReader::new(pipe).split(b'\n').map_while(Result::ok) {
+            let line = String::from_utf8_lossy(&line);
+            let line = line.trim_end_matches('\r');
+            // Said because the editor asked for it, and only of use to it.
+            let ours = line.starts_with("ponko: control endpoint on");
+            if !kept(line) && !ours {
+                self.tell(Report::Line(self.id, line.to_string()));
             }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        let list = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok());
-        if let Some(list) = list {
-            self.tell(Event::Components(list));
         }
     }
 
-    fn play(&self, program: &Path, level: Option<String>, inbox: &Receiver<Order>) -> Result<(), String> {
-        let folder = self.root.join("target/ponko-editor/run");
-        let _ = std::fs::remove_dir_all(&folder);
-        std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-        let mut command = self.game(program);
-        command.env("PONKO_CONTROL", "1").env("PONKO_INSTANCES_DIR", &folder);
-        if let Some(level) = level {
-            command.env("PONKO_LEVEL", level);
-        }
-        command.envs(self.env.iter().map(|(k, v)| (k, v)));
-        self.launch(&mut command, Source::Game, false)
-            .map_err(|e| format!("Can't start the game: {e}"))?;
-        self.tell(Event::Started);
-        self.components(program);
+    /// Asks how the game is and passes orders on, until it has ended.
+    fn stay(&self, inbox: &Receiver<Order>) -> Option<i32> {
         let mut remote: Option<Remote> = None;
-        let status = loop {
-            if let Some(status) = self.ended()? {
-                break status;
+        let mut last = Game {
+            player: self.player,
+            ..Game::default()
+        };
+        let started = Instant::now();
+        let mut leave: Option<Instant> = None;
+        loop {
+            if let Some(status) = self.handle.ended() {
+                return status;
+            }
+            if leave.is_some_and(|since| since.elapsed() > PATIENCE) {
+                self.handle.stop();
+                return None;
             }
             if remote.is_none() {
-                remote = Remote::find(&folder);
+                remote = Remote::find(&self.run);
             }
-            let pause = Duration::from_millis(if remote.is_some() { 400 } else { 100 });
-            match inbox.recv_timeout(pause) {
+            let ready = remote.is_some() && leave.is_none();
+            match inbox.recv_timeout(Duration::from_millis(if ready { 250 } else { 20 })) {
                 Ok(Order::Call(method, params)) => {
-                    if let Some(game) = &mut remote {
+                    if let Some(remote) = &mut remote {
                         // A game that is ending answers no more.
-                        let _ = game.call(method, params);
+                        let _ = remote.call(method, &params);
                     }
                 }
-                Err(RecvTimeoutError::Timeout) => {}
-                // The editor dropped the run: it was stopped.
-                Err(RecvTimeoutError::Disconnected) => {
-                    self.wait()?;
-                    return Ok(());
+                Ok(Order::Quit) | Err(RecvTimeoutError::Disconnected) if leave.is_none() => {
+                    leave = Some(Instant::now());
+                    match &mut remote {
+                        Some(remote) => {
+                            let _ = remote.call("game.quit", &json!({}));
+                        }
+                        // It can't be asked yet.
+                        None => self.handle.stop(),
+                    }
+                    continue;
                 }
+                // Nothing waits then, and this loop mustn't spin.
+                Err(RecvTimeoutError::Disconnected) => std::thread::sleep(Duration::from_millis(20)),
+                Ok(Order::Quit) | Err(RecvTimeoutError::Timeout) => {}
             }
-            if let Some(info) = remote.as_mut().and_then(|game| game.call("info", json!({})).ok()) {
-                self.tell(Event::Info(Game {
-                    connected: true,
-                    paused: info["paused"] == true,
-                    fps: info["fps"].as_f64(),
-                    entities: info["entities"].as_u64().unwrap_or(0),
-                    tick: info["tick"].as_u64().unwrap_or(0),
-                }));
+            if leave.is_some() {
+                continue;
             }
-        };
-        self.tell(Event::Ended(match status {
-            Some(0) => None,
-            Some(code) => Some(format!("The game stopped with an error (code {code}).")),
-            None => Some("The game crashed.".into()),
-        }));
-        Ok(())
-    }
-}
-
-type Pipe = Box<dyn std::io::Read + Send>;
-
-/// A connection to a running game's control endpoint.
-struct Remote {
-    stream: BufReader<TcpStream>,
-    token: String,
-    next: u64,
-}
-
-impl Remote {
-    /// Connects to the game that registered itself in `folder`, if one has.
-    fn find(folder: &Path) -> Option<Self> {
-        let files = std::fs::read_dir(folder).ok()?.flatten();
-        let file = files
-            .map(|f| f.path())
-            .find(|p| p.extension().is_some_and(|e| e == "json"))?;
-        let about: Value = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
-        let port = u16::try_from(about["port"].as_u64()?).ok()?;
-        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-        let stream = TcpStream::connect_timeout(&address, Duration::from_secs(1)).ok()?;
-        stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
-        Some(Self {
-            stream: BufReader::new(stream),
-            token: about["token"].as_str()?.to_string(),
-            next: 1,
-        })
-    }
-
-    fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
-        let id = self.next;
-        self.next += 1;
-        let mut line = json!({ "id": id, "token": self.token, "method": method, "params": params }).to_string();
-        line.push('\n');
-        let stream = self.stream.get_mut();
-        stream.write_all(line.as_bytes()).map_err(|e| e.to_string())?;
-        loop {
-            let mut reply = String::new();
-            if self.stream.read_line(&mut reply).map_err(|e| e.to_string())? == 0 {
-                return Err("the game closed the connection".into());
-            }
-            let reply: Value = serde_json::from_str(&reply).map_err(|e| e.to_string())?;
-            // An answer that came too late for its question is passed over.
-            if reply["id"] == id {
-                return match reply["error"].as_str() {
-                    Some(error) => Err(error.to_string()),
-                    None => Ok(reply["result"].clone()),
-                };
+            match remote.as_mut().map(|remote| remote.call("info", &json!({}))) {
+                Some(Ok(info)) => {
+                    last = Game {
+                        player: self.player,
+                        connected: true,
+                        paused: info["paused"] == true,
+                        fps: info["fps"].as_f64(),
+                        entities: info["entities"].as_u64().unwrap_or(0),
+                        time: info["sim_time"].as_f64().unwrap_or(0.0),
+                        silent: None,
+                    };
+                    self.tell(Report::Info(self.id, last.clone()));
+                }
+                Some(Err(Silence::Late)) => {
+                    last.silent.get_or_insert_with(Instant::now);
+                    self.tell(Report::Info(self.id, last.clone()));
+                }
+                Some(Err(Silence::Gone)) => remote = None,
+                // It never got as far as its first frame.
+                None if last.silent.is_none() && started.elapsed() > SLOW => {
+                    last.silent = Some(started);
+                    self.tell(Report::Info(self.id, last.clone()));
+                }
+                Some(Err(Silence::Refused)) | None => {}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arguments_are_split_as_in_a_shell() {
+        assert_eq!(
+            words(r#" --join  --name "Big Crab" '' "#),
+            ["--join", "--name", "Big Crab", ""]
+        );
     }
 }

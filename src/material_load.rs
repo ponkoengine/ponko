@@ -188,14 +188,9 @@ impl Graphics {
         self.material_files.problems.remove(path);
     }
 
-    /// Where asset `name` is on the disk, or would be if it were there;
-    /// `None` for one in a pack.
+    /// As [`assets::place_of`].
     pub(crate) fn place_of(&self, name: &str) -> Option<PathBuf> {
-        match self.asset_sources.locate(name) {
-            Some(assets::Origin::File(file)) => Some(file),
-            Some(_) => None,
-            None => assets::write_path(&assets::asset_roots(), name).ok(),
-        }
+        assets::place_of(&self.asset_sources, name)
     }
 
     /// The values and images of a file's shader.

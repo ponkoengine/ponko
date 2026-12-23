@@ -225,7 +225,7 @@ const fn blob_masks() -> [u8; 47] {
 }
 
 impl TileMap {
-    /// Fills the map with `rule`: every cell `filled(x, y)` says is filled
+    /// Fills the map with `rule` (its tiles aren't flipped): every cell `filled(x, y)` says is filled
     /// gets the frame for its neighbours; the other cells are left as they
     /// are (set them first for a floor under the walls, or leave them empty).
     pub fn autotile(&mut self, rule: &AutoTile, filled: impl Fn(u32, u32) -> bool) {
@@ -234,7 +234,7 @@ impl TileMap {
             for x in 0..w {
                 if filled(x, y) {
                     let frame = rule.frame(rule.mask(x, y, w, h, &filled));
-                    self.tiles[(y * w + x) as usize] = frame;
+                    self.set(x, y, Some(frame));
                 }
             }
         }
@@ -249,16 +249,15 @@ impl TileMap {
         if x >= w || y >= h {
             return;
         }
-        let i = (y * w + x) as usize;
         // Any owned frame marks the cell filled; the pass below fixes it.
-        self.tiles[i] = if on { rule.frames[0] } else { TileMap::EMPTY };
+        self.set(x, y, on.then_some(rule.frames[0]));
         for ny in y.saturating_sub(1)..=(y + 1).min(h - 1) {
             for nx in x.saturating_sub(1)..=(x + 1).min(w - 1) {
                 let tiles = &self.tiles;
                 let filled = |cx: u32, cy: u32| rule.owns(tiles[(cy * w + cx) as usize]);
                 if filled(nx, ny) {
                     let frame = rule.frame(rule.mask(nx, ny, w, h, filled));
-                    self.tiles[(ny * w + nx) as usize] = frame;
+                    self.set(nx, ny, Some(frame));
                 }
             }
         }

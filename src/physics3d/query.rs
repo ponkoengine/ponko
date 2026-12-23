@@ -152,13 +152,10 @@ impl Physics3D {
     /// rapier's query pipeline with [`scratch`]'s dispatcher, for the
     /// overlap and penetration tests (it also tests shapes against
     /// heightfields, which parry's alone can't).
-    fn shape_queries(&self, filter: QueryFilter3D) -> rp::QueryPipeline<'_> {
-        self.world.broad_phase.as_query_pipeline(
-            &scratch::Scratch,
-            &self.world.bodies,
-            &self.world.colliders,
-            self.rp_filter(filter),
-        )
+    fn shape_queries<'a>(&'a self, filter: rp::QueryFilter<'a>) -> rp::QueryPipeline<'a> {
+        self.world
+            .broad_phase
+            .as_query_pipeline(&scratch::Scratch, &self.world.bodies, &self.world.colliders, filter)
     }
 
     /// The closest collider a ray from `origin` towards `direction` hits
@@ -247,7 +244,7 @@ impl Physics3D {
         pose: Option<rp::Pose>,
         direction: Vec3,
         max_distance: f32,
-        filter: QueryFilter3D,
+        filter: rp::QueryFilter<'_>,
     ) -> Option<Hit3D> {
         let dir = direction.normalize_or_zero();
         let pose = pose?;
@@ -271,9 +268,7 @@ impl Physics3D {
             stop_at_penetration: true,
             compute_impact_geometry_on_penetration: true,
         };
-        let (handle, hit) = self
-            .world
-            .cast_shape(&pose, to_rp(dir), shape, options, self.rp_filter(filter))?;
+        let (handle, hit) = self.world.cast_shape(&pose, to_rp(dir), shape, options, filter)?;
         Some(Hit3D {
             entity: self.entity_of(handle)?,
             point: from_rp(hit.witness1),
@@ -304,8 +299,31 @@ impl Physics3D {
             query_pose(origin, Quat::IDENTITY),
             direction,
             max_distance,
-            filter,
+            self.rp_filter(filter),
         )
+    }
+
+    /// [`cast_sphere`](Self::cast_sphere) past every entity `counts` says
+    /// no to: how far the ball gets.
+    #[cfg(feature = "3d")]
+    pub(crate) fn sphere_reach(
+        &self,
+        origin: Vec3,
+        radius: f32,
+        direction: Vec3,
+        max_distance: f32,
+        filter: QueryFilter3D,
+        counts: &dyn Fn(Entity) -> bool,
+    ) -> Option<f32> {
+        let counts = |_: rp::ColliderHandle, c: &rp::Collider| counts(Entity::from_bits(c.user_data as u64));
+        self.cast(
+            &ball(radius),
+            query_pose(origin, Quat::IDENTITY),
+            direction,
+            max_distance,
+            self.rp_filter(filter).predicate(&counts),
+        )
+        .map(|hit| hit.distance)
     }
 
     /// Sweeps a box of `size` centered on `origin` and turned by `rotation`
@@ -333,7 +351,7 @@ impl Physics3D {
             query_pose(origin, rotation),
             direction,
             max_distance,
-            filter,
+            self.rp_filter(filter),
         )
     }
 
@@ -360,7 +378,7 @@ impl Physics3D {
             query_pose(origin, Quat::IDENTITY),
             direction,
             max_distance,
-            filter,
+            self.rp_filter(filter),
         )
     }
 
@@ -369,7 +387,7 @@ impl Physics3D {
         let Some(pose) = pose else {
             return;
         };
-        let pipeline = self.shape_queries(filter);
+        let pipeline = self.shape_queries(self.rp_filter(filter));
         for (handle, _) in pipeline.intersect_shape(pose, shape) {
             out.extend(self.entity_of(handle));
         }
@@ -560,6 +578,7 @@ impl Physics3D {
         filter: QueryFilter3D,
         out: &mut Vec<Penetration3D>,
     ) {
+        let filter = self.rp_filter(filter);
         self.each_penetration(shape, &pose_to_rp(position, rotation), filter, |p| out.push(p));
     }
 
@@ -569,7 +588,7 @@ impl Physics3D {
         &self,
         shape: &dyn rp::Shape,
         pose: &rp::Pose,
-        filter: QueryFilter3D,
+        filter: rp::QueryFilter<'_>,
         mut f: impl FnMut(Penetration3D),
     ) {
         let pipeline = self.shape_queries(filter);
@@ -590,7 +609,7 @@ impl Physics3D {
 
     /// The deepest collider `shape` at `pose` overlaps (equal depths: the
     /// lowest entity id), if any.
-    fn deepest(&self, shape: &dyn rp::Shape, pose: &rp::Pose, filter: QueryFilter3D) -> Option<Penetration3D> {
+    fn deepest(&self, shape: &dyn rp::Shape, pose: &rp::Pose, filter: rp::QueryFilter<'_>) -> Option<Penetration3D> {
         let mut best = None::<Penetration3D>;
         self.each_penetration(shape, pose, filter, |p| {
             let deeper = best.is_none_or(|b| {

@@ -940,6 +940,78 @@ pub unsafe extern "C" fn ponko_ctx_ui_set_tooltip(
     })
 }
 
+/// The words an empty text field shows, faintly, until the player types
+/// (null or empty for none).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_set_placeholder(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 0, c"Your name".as_ptr()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `text` null or NUL-terminated.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_ui_set_placeholder(
+    ctx: *mut PonkoCtx,
+    target: u64,
+    id: u64,
+    text: *const c_char,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let text = optional_text(text)?;
+        with_ui(ctx, target, |ui| {
+            let id = existing(ui, id)?;
+            ui.set_placeholder(id, text);
+            Ok(())
+        })
+    })
+}
+
+/// The most characters the player can put into a text field; 0 for no limit.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_set_max_length(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 0, 16) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_ui_set_max_length(
+    ctx: *mut PonkoCtx,
+    target: u64,
+    id: u64,
+    characters: usize,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        with_ui(ctx, target, |ui| {
+            let id = existing(ui, id)?;
+            ui.set_max_length(id, (characters > 0).then_some(characters));
+            Ok(())
+        })
+    })
+}
+
+/// Draws a node turned about its middle by `angle` radians, clockwise: its
+/// text, background and picture, not its children.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_set_rotation(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 0, 0.5) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_ui_set_rotation(
+    ctx: *mut PonkoCtx,
+    target: u64,
+    id: u64,
+    angle: f32,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        with_ui(ctx, target, |ui| {
+            let id = existing(ui, id)?;
+            ui.set_rotation(id, angle);
+            Ok(())
+        })
+    })
+}
+
 /// Copies a node's tooltip as a NUL-terminated UTF-8 string and reports its
 /// byte length excluding the terminator. Returns `PONKO_NOT_FOUND` when
 /// the node has no tooltip. Pass null and zero capacity to query the length.

@@ -13,7 +13,7 @@
  <tileset firstgid="9" name="spaced" tilewidth="16" tileheight="16" spacing="2" margin="1" tilecount="2" columns="2">
   <image source="spaced.png" width="36" height="18"/>
  </tileset>
- <imagelayer id="8" name="Sky" parallaxx="0" parallaxy="0">
+ <imagelayer id="8" name="Sky" parallaxx="0" parallaxy="0" repeatx="1">
   <image source="tiles.png" width="64" height="32"/>
  </imagelayer>
  <layer id="1" name="Background" width="8" height="6" parallaxx="0.5" parallaxy="0.5">

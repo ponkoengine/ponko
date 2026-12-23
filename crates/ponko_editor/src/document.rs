@@ -12,6 +12,8 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 
+use crate::references::Step as Way;
+
 /// An entity's id: the one it has in the file, and in the drawn world.
 pub type Id = u64;
 
@@ -754,6 +756,187 @@ impl Document {
     }
 }
 
+/// A place of a level and the text there before and after.
+type Text = (Option<Id>, Vec<Way>, String, String);
+
+/// Says what a text becomes, given the entity it is in and the way to it.
+type NewText<'a> = dyn FnMut(Option<Id>, &[Way], &str) -> Option<String> + 'a;
+
+/// What [`Document::rename`] changed, to put it back exactly.
+#[derive(Debug, Default, Clone)]
+pub struct Renamed {
+    /// All that were there, the same twice where nothing changed.
+    entities: Vec<Change<Arc<Entity>>>,
+    rests: Vec<Change<Rest>>,
+    texts: Vec<Text>,
+}
+
+impl Renamed {
+    pub fn is_empty(&self) -> bool {
+        self.texts.is_empty()
+    }
+}
+
+impl Document {
+    /// Has files go by other names in the level, and in all that undo and
+    /// redo bring back: `change` gets the way to a text in the saved file
+    /// and the text, and says what it becomes. No step to undo: the files
+    /// themselves have the new names.
+    pub fn rename(&mut self, change: &mut dyn FnMut(&[Way], &str) -> Option<String>) -> Renamed {
+        let mut done = Renamed::default();
+        let texts = std::cell::RefCell::new(Vec::new());
+        let mut one = |id: Option<Id>, way: &[Way], text: &str| {
+            let new = change(way, text)?;
+            texts
+                .borrow_mut()
+                .push((id, way.to_vec(), text.to_string(), new.clone()));
+            Some(new)
+        };
+        self.each_state(&mut done, &mut one);
+        done.texts = texts.into_inner();
+        done
+    }
+
+    /// Takes a [`rename`](Self::rename) back; what does it again.
+    pub fn rename_back(&mut self, before: &Renamed) -> Renamed {
+        let mut places: HashMap<(Option<Id>, &[Way], &str), &str> = HashMap::new();
+        for (id, way, old, new) in &before.texts {
+            places.insert((*id, way, new), old);
+        }
+        let back = |(a, b): &Change<Arc<Entity>>| (b.clone(), a.clone());
+        let mut done = Renamed {
+            entities: before.entities.iter().map(back).collect(),
+            rests: before.rests.iter().map(|(a, b)| (b.clone(), a.clone())).collect(),
+            texts: Vec::new(),
+        };
+        // What was edited since then is looked up place by place.
+        let mut one = |id: Option<Id>, way: &[Way], text: &str| places.get(&(id, way, text)).map(|t| (*t).to_string());
+        self.each_state(&mut done, &mut one);
+        let turn = |(id, way, old, new): &Text| (*id, way.clone(), new.clone(), old.clone());
+        done.texts = before.texts.iter().map(turn).collect();
+        done
+    }
+
+    /// Changes the texts of every entity as it is, was, and may be again.
+    /// Those in `done` become what it says.
+    fn each_state(&mut self, done: &mut Renamed, change: &mut NewText<'_>) {
+        let mut known: HashMap<*const Entity, usize> = HashMap::new();
+        for (i, (old, _)) in done.entities.iter().enumerate() {
+            known.insert(Arc::as_ptr(old), i);
+        }
+        let mut entity = |id: Id, at: &mut Arc<Entity>| {
+            if let Some(&i) = known.get(&Arc::as_ptr(at)) {
+                let changed = !Arc::ptr_eq(at, &done.entities[i].1);
+                *at = done.entities[i].1.clone();
+                return changed;
+            }
+            let mut new = Entity::clone(at);
+            let mut way = vec![Way::Key("entities".into()), Way::At(0), Way::Key("components".into())];
+            let mut change = |way: &[Way], text: &str| change(Some(id), way, text);
+            let mut changed = change_map(&mut new.components, &mut way, &mut change);
+            way.pop();
+            changed |= change_map(&mut new.extra, &mut way, &mut change);
+            let new = if changed { Arc::new(new) } else { at.clone() };
+            known.insert(Arc::as_ptr(at), done.entities.len());
+            done.entities.push((at.clone(), new.clone()));
+            *at = new;
+            changed
+        };
+        let mut touched = Vec::new();
+        for (id, at) in &mut self.entities {
+            if entity(*id, at) {
+                touched.push(*id);
+            }
+        }
+        for step in self.undo.iter_mut().chain(&mut self.redo).chain(&mut self.set_aside) {
+            for (id, before, after) in &mut step.entities {
+                for at in [before, after].into_iter().flatten() {
+                    entity(*id, at);
+                }
+            }
+        }
+        let mut rest = |rest: &mut Rest| {
+            if let Some((_, new)) = done.rests.iter().find(|(old, _)| old == rest) {
+                *rest = new.clone();
+                return;
+            }
+            let old = rest.clone();
+            let mut change = |way: &[Way], text: &str| change(None, way, text);
+            let mut changed = change_map(
+                &mut rest.resources,
+                &mut vec![Way::Key("resources".into())],
+                &mut change,
+            );
+            changed |= change_map(&mut rest.extra, &mut Vec::new(), &mut change);
+            if changed {
+                done.rests.push((old, rest.clone()));
+            }
+        };
+        rest(&mut self.rest);
+        for step in self.undo.iter_mut().chain(&mut self.redo).chain(&mut self.set_aside) {
+            for state in step.rest.iter_mut().flat_map(|(before, after)| [before, after]) {
+                rest(state);
+            }
+        }
+        self.given.clear();
+        self.dirty.extend(touched);
+        self.revision += 1;
+    }
+}
+
+/// Changes the texts in `map` and its keys; whether any was.
+fn change_map(
+    map: &mut Map<String, Value>,
+    way: &mut Vec<Way>,
+    change: &mut dyn FnMut(&[Way], &str) -> Option<String>,
+) -> bool {
+    let mut changed = false;
+    let mut keys = Vec::new();
+    for (key, value) in map.iter_mut() {
+        way.push(Way::Key(key.clone()));
+        changed |= change_texts(value, way, change);
+        // Only a key with an ending can be a file's name.
+        if key.contains('.')
+            && let Some(new) = change(way, key)
+        {
+            keys.push((key.clone(), new));
+        }
+        way.pop();
+    }
+    if !keys.is_empty() {
+        changed = true;
+        let old = std::mem::take(map);
+        *map = old
+            .into_iter()
+            .map(|(key, value)| {
+                let new = keys.iter().find(|(old, _)| *old == key);
+                (new.map_or(key, |(_, new)| new.clone()), value)
+            })
+            .collect();
+    }
+    changed
+}
+
+fn change_texts(value: &mut Value, way: &mut Vec<Way>, change: &mut dyn FnMut(&[Way], &str) -> Option<String>) -> bool {
+    match value {
+        Value::String(text) => {
+            let new = change(way, text);
+            new.map(|new| *text = new).is_some()
+        }
+        Value::Array(list) => {
+            let mut changed = false;
+            for (i, value) in list.iter_mut().enumerate() {
+                way.push(Way::At(i));
+                changed |= change_texts(value, way, change);
+                way.pop();
+            }
+            changed
+        }
+        Value::Object(map) => change_map(map, way, change),
+        _ => false,
+    }
+}
+
 impl Step {
     /// Takes in `later`, a step that follows this one.
     fn join(&mut self, later: Step) {
@@ -1093,6 +1276,38 @@ mod tests {
         assert_eq!(names(&doc, doc.ids()), "CBADE");
         doc.undo();
         assert_eq!(names(&doc, &doc.tree().roots), "CAB");
+    }
+
+    #[test]
+    fn a_renamed_file_is_followed_in_all_that_undo_brings_back() {
+        let crab = |file: &str| Entity::new(json!({ "Sprite": { "texture": file } }));
+        let mut doc = Document::new();
+        let a = doc.edit("Add", |tx| tx.spawn(crab("crab.png")));
+        let to = |file: &str| json!({ "texture": file });
+        doc.edit("Change", |tx| tx.set(a, "Sprite", to("claw.png")));
+        doc.mark_saved();
+        let shown = |doc: &Document| {
+            doc.component(a, "Sprite").unwrap()["texture"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        let done = doc.rename(&mut |way, text| {
+            assert_eq!(way.len(), 5, "as in the file: {way:?}");
+            (text == "crab.png").then(|| "claw.png".to_string())
+        });
+        assert_eq!((shown(&doc).as_str(), doc.is_dirty()), ("claw.png", false));
+        doc.undo();
+        assert_eq!(shown(&doc), "claw.png", "it was the crab");
+        doc.redo();
+        // Another one that uses it since: that one is none of ours.
+        let b = doc.edit("Add", |tx| tx.spawn(crab("claw.png")));
+        doc.rename_back(&done);
+        assert_eq!(shown(&doc), "claw.png", "it was the claw before, too");
+        assert_eq!(doc.component(b, "Sprite"), Some(&to("claw.png")));
+        doc.undo();
+        doc.undo();
+        assert_eq!(shown(&doc), "crab.png");
     }
 
     #[test]

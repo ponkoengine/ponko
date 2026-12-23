@@ -142,8 +142,8 @@ impl Camera {
     /// 2D: shows the rectangle between two corners.
     pub fn frame_flat(&mut self, min: Vec2, max: Vec2, view: Vec2) {
         let size = (max - min).max(Vec2::splat(1.0));
-        // Buttons float over the top of the view.
-        let (top, side) = (76.0, 36.0);
+        // Buttons float over the top of the view, in two rows if it is narrow.
+        let (top, side) = (if view.x < 700.0 { 110.0 } else { 76.0 }, 36.0);
         let room = (view - vec2(side * 2.0, top + side)).max(Vec2::splat(40.0));
         self.zoom = (room / size).min_element().clamp(0.02, 8.0);
         self.center = (min + max) / 2.0 - vec2(0.0, (top - side) / 2.0 / self.zoom);

@@ -729,6 +729,30 @@ pub unsafe extern "C" fn ponko_tilemap_set_parallax(
     })
 }
 
+/// Draws `entity`'s tilemap again and again to the left and right
+/// (`repeat_x`) and up and down (`repeat_y`), as far as the camera sees. Only
+/// the drawing repeats, not the tiles or their colliders.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_tilemap_set_repeat(std::ptr::null_mut(), 0, true, false) } as u32, 1);
+/// ```
+/// # Safety
+/// `world` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_tilemap_set_repeat(
+    world: *mut PonkoWorld,
+    entity: u64,
+    repeat_x: bool,
+    repeat_y: bool,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        with_map(world, entity, |m| {
+            (m.repeat_x, m.repeat_y) = (repeat_x, repeat_y);
+            Ok(())
+        })
+    })
+}
+
 /// Animates tile `tile` of `entity`'s tilemap: wherever the map holds it,
 /// `frames[i]` shows for `seconds[i]`, in a loop. `count` 0 removes the
 /// animation.

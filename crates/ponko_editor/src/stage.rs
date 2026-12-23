@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 
 use crate::document::{self, Document, Given, Id};
 use crate::json::nums;
+use crate::manifest;
 use crate::options::{Options, Shading};
 use crate::places::{self, Body, Outlines, Quad, Spot};
 use crate::prefabs::{self, Part, Prefabs};
@@ -230,9 +231,15 @@ pub struct Stage {
 impl Stage {
     /// An empty stage with the assets of the project whose folder is given.
     pub fn new(gpu: &Gpu, assets: Option<&Path>) -> Result<Self, String> {
+        // Pixel art is as sharp as in the game.
+        let filter = match assets.and_then(Path::parent) {
+            Some(root) if manifest::sharp_pixels(root) => TextureFilter::Nearest,
+            _ => TextureFilter::Linear,
+        };
         let mut game = Game::new("Level", 64, 64)
             .hot_reload(false)
             .debug_draw(true)
+            .default_texture_filter(filter)
             .embed(&gpu.engine, 64, 64)
             .map_err(|e| e.to_string())?;
         let ctx = game.ctx();
