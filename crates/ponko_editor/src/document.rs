@@ -52,9 +52,11 @@ impl Entity {
         self.extra.get("prefab")?.as_str()
     }
 
-    /// The entity it hangs off.
+    /// The entity it hangs off; for a part of a prefab's instance, which
+    /// the file calls `"12/3"`, the instance.
     pub fn parent(&self) -> Option<Id> {
-        LINKS.iter().find_map(|link| self.get(link)?.get("to")?.as_u64())
+        let to = LINKS.iter().find_map(|link| self.get(link)?.get("to"))?;
+        to.as_u64().or_else(|| to.as_str()?.split('/').next()?.parse().ok())
     }
 
     /// What to call it: its name, else what it shows.
@@ -135,7 +137,25 @@ struct Step {
     merge: Option<u64>,
     entities: Vec<Touched>,
     order: Option<Change<Arc<Vec<Id>>>>,
-    resources: Option<Change<Map<String, Value>>>,
+    rest: Option<Change<Rest>>,
+}
+
+/// What a level has beside its entities.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Rest {
+    resources: Map<String, Value>,
+    /// Top-level keys that aren't the engine's, kept. The editor's own are
+    /// under `"editor"`.
+    extra: Map<String, Value>,
+}
+
+/// Where in the list something goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Spot {
+    Before(Id),
+    /// After this one and everything under it.
+    After(Id),
+    End,
 }
 
 /// Who is whose child, in the order they are listed.
@@ -167,9 +187,7 @@ impl Tree {
 pub struct Document {
     entities: HashMap<Id, Arc<Entity>>,
     order: Arc<Vec<Id>>,
-    resources: Map<String, Value>,
-    /// Top-level keys the editor doesn't know, kept.
-    extra: Map<String, Value>,
+    rest: Rest,
     undo: Vec<Step>,
     redo: Vec<Step>,
     /// The step the file on disk has, 0 being the file as opened.
@@ -212,7 +230,7 @@ impl Document {
         }
         let mut doc = Self::new();
         if let Some(Value::Object(resources)) = top.remove("resources") {
-            doc.resources = resources;
+            doc.rest.resources = resources;
         }
         let list = match top.remove("entities") {
             Some(Value::Array(list)) => list,
@@ -221,7 +239,7 @@ impl Document {
         };
         // Written by the engine for the save it came from; never true of ours.
         top.remove("not_saved");
-        doc.extra = top;
+        doc.rest.extra = top;
         let mut order = Vec::with_capacity(list.len());
         for (i, entry) in list.into_iter().enumerate() {
             let Value::Object(mut entry) = entry else {
@@ -248,7 +266,39 @@ impl Document {
         doc.next_id = order.iter().map(|id| (id & 0xffff_ffff) + 1).max().unwrap_or(0);
         doc.dirty = order.iter().copied().collect();
         doc.order = Arc::new(order);
+        doc.take_children_lists();
         Ok(doc)
+    }
+
+    /// Puts children in the order their parent's saved `Children` says and
+    /// takes that list away: the engine lists them in the file's order, so
+    /// one order says it all.
+    fn take_children_lists(&mut self) {
+        let mut lists = Vec::new();
+        for &id in self.order.iter() {
+            if let Some(entity) = self.entities.get_mut(&id).filter(|e| e.has("Children"))
+                && let Some(Value::Array(list)) = Arc::make_mut(entity).components.remove("Children")
+            {
+                lists.push((id, list));
+            }
+        }
+        if lists.is_empty() {
+            return;
+        }
+        let at: HashMap<Id, usize> = self.order.iter().enumerate().map(|(i, id)| (*id, i)).collect();
+        let order = Arc::make_mut(&mut self.order);
+        for (parent, list) in lists {
+            let hangs = |id: &Id| self.entities.get(id).is_some_and(|e| e.parent() == Some(parent));
+            let mut seen = HashSet::new();
+            let list = list.iter().filter_map(Value::as_u64).filter(hangs);
+            let children: Vec<Id> = list.filter(|id| seen.insert(*id)).collect();
+            // They share out the places they have among themselves.
+            let mut places: Vec<usize> = children.iter().map(|id| at[id]).collect();
+            places.sort_unstable();
+            for (place, id) in places.into_iter().zip(children) {
+                order[place] = id;
+            }
+        }
     }
 
     /// The level as the file's text.
@@ -264,12 +314,12 @@ impl Document {
                 Value::Object(entry)
             })
             .collect();
-        let mut top = self.extra.clone();
+        let mut top = self.rest.extra.clone();
         top.insert("format".into(), json!("ponko-world"));
         top.insert("version".into(), json!(1));
         top.insert("entities".into(), Value::Array(entities));
-        if !self.resources.is_empty() {
-            top.insert("resources".into(), Value::Object(self.resources.clone()));
+        if !self.rest.resources.is_empty() {
+            top.insert("resources".into(), Value::Object(self.rest.resources.clone()));
         }
         crate::json::write(&Value::Object(top))
     }
@@ -395,7 +445,6 @@ impl Document {
     /// same in both are left alone.
     pub fn replace(&mut self, label: impl Into<String>, other: Self) {
         self.next_id = self.next_id.max(other.next_id);
-        self.extra = other.extra;
         self.edit(label, |tx| {
             let gone: Vec<Id> = tx.doc.order.iter().copied().collect();
             for id in gone.into_iter().filter(|id| !other.entities.contains_key(id)) {
@@ -409,7 +458,7 @@ impl Document {
                 }
             }
             tx.doc.order = other.order;
-            tx.resources = Some(std::mem::replace(&mut tx.doc.resources, other.resources));
+            tx.rest = Some(std::mem::replace(&mut tx.doc.rest, other.rest));
         });
     }
 
@@ -423,7 +472,7 @@ impl Document {
     fn record<R>(&mut self, label: String, merge: Option<u64>, change: impl FnOnce(&mut Tx) -> R) -> R {
         let mut tx = Tx {
             order: self.order.clone(),
-            resources: None,
+            rest: None,
             before: Vec::new(),
             seen: HashSet::new(),
             doc: self,
@@ -431,7 +480,7 @@ impl Document {
         let result = change(&mut tx);
         let Tx {
             order: order_before,
-            resources: resources_before,
+            rest: rest_before,
             before,
             ..
         } = tx;
@@ -441,10 +490,10 @@ impl Document {
             .filter(|(_, before, after)| before != after)
             .collect();
         let order = (order_before != self.order).then(|| (order_before, self.order.clone()));
-        let resources = resources_before
-            .filter(|before| *before != self.resources)
-            .map(|before| (before, self.resources.clone()));
-        if entities.is_empty() && order.is_none() && resources.is_none() {
+        let rest = rest_before
+            .filter(|before| *before != self.rest)
+            .map(|before| (before, self.rest.clone()));
+        if entities.is_empty() && order.is_none() && rest.is_none() {
             return result;
         }
         self.dirty.extend(entities.iter().map(|(id, ..)| *id));
@@ -457,7 +506,7 @@ impl Document {
             merge,
             entities,
             order,
-            resources,
+            rest,
         };
         // A step the file has must stay one to come back to.
         let joins = merge.is_some() && self.saved != Some(self.at());
@@ -496,7 +545,12 @@ impl Document {
     }
 
     pub fn resources(&self) -> &Map<String, Value> {
-        &self.resources
+        &self.rest.resources
+    }
+
+    /// What the file's top level has that isn't the engine's.
+    pub fn extra(&self) -> &Map<String, Value> {
+        &self.rest.extra
     }
 
     /// Takes the last step back; returns the entities it touched that are
@@ -532,8 +586,8 @@ impl Document {
         if let Some((before, after)) = &step.order {
             self.order = if forwards { after.clone() } else { before.clone() };
         }
-        if let Some((before, after)) = &step.resources {
-            self.resources = if forwards { after.clone() } else { before.clone() };
+        if let Some((before, after)) = &step.rest {
+            self.rest = if forwards { after.clone() } else { before.clone() };
         }
         self.revision += 1;
         let there = |(id, ..): &(Id, _, _)| self.entities.contains_key(id).then_some(*id);
@@ -559,9 +613,9 @@ impl Step {
             let first = self.order.take().map_or(before, |(first, _)| first);
             self.order = Some((first, after));
         }
-        if let Some((before, after)) = later.resources {
-            let first = self.resources.take().map_or(before, |(first, _)| first);
-            self.resources = Some((first, after));
+        if let Some((before, after)) = later.rest {
+            let first = self.rest.take().map_or(before, |(first, _)| first);
+            self.rest = Some((first, after));
         }
     }
 }
@@ -570,7 +624,7 @@ impl Step {
 pub struct Tx<'d> {
     doc: &'d mut Document,
     order: Arc<Vec<Id>>,
-    resources: Option<Map<String, Value>>,
+    rest: Option<Rest>,
     before: Vec<(Id, Option<Arc<Entity>>)>,
     seen: HashSet<Id>,
 }
@@ -607,15 +661,26 @@ impl Tx<'_> {
 
     /// Gives the level resource `name`; takes it away for `None`.
     pub fn set_resource(&mut self, name: &str, value: Option<Value>) {
-        if self.doc.resources.get(name) == value.as_ref() {
+        self.set_rest(name, value, |rest| &mut rest.resources);
+    }
+
+    /// Writes `value` under `key` at the file's top level; takes it away
+    /// for `None`.
+    pub fn set_extra(&mut self, key: &str, value: Option<Value>) {
+        self.set_rest(key, value, |rest| &mut rest.extra);
+    }
+
+    fn set_rest(&mut self, key: &str, value: Option<Value>, part: fn(&mut Rest) -> &mut Map<String, Value>) {
+        if part(&mut self.doc.rest).get(key) == value.as_ref() {
             return;
         }
-        if self.resources.is_none() {
-            self.resources = Some(self.doc.resources.clone());
+        if self.rest.is_none() {
+            self.rest = Some(self.doc.rest.clone());
         }
+        let map = part(&mut self.doc.rest);
         match value {
-            Some(value) => self.doc.resources.insert(name.to_string(), value),
-            None => self.doc.resources.remove(name),
+            Some(value) => map.insert(key.to_string(), value),
+            None => map.remove(key),
         };
     }
 
@@ -625,15 +690,13 @@ impl Tx<'_> {
         });
     }
 
-    /// Adds `entity` right after `after`, or at the end.
-    pub fn spawn(&mut self, entity: Entity, after: Option<Id>) -> Id {
+    /// Adds `entity` at the end; [`place`](Self::place) puts it elsewhere.
+    pub fn spawn(&mut self, entity: Entity) -> Id {
         let id = self.doc.next_id;
         self.doc.next_id += 1;
         self.note(id);
         self.doc.entities.insert(id, Arc::new(entity));
-        let order = Arc::make_mut(&mut self.doc.order);
-        let at = after.and_then(|after| order.iter().position(|&e| e == after));
-        order.insert(at.map_or(order.len(), |at| at + 1), id);
+        Arc::make_mut(&mut self.doc.order).push(id);
         id
     }
 
@@ -646,34 +709,63 @@ impl Tx<'_> {
             self.doc.entities.remove(&id);
         }
         Arc::make_mut(&mut self.doc.order).retain(|id| !gone.contains(id));
-        self.forget_children(&gone);
     }
 
-    /// Takes `gone` out of the children lists saved with their parents.
-    fn forget_children(&mut self, gone: &HashSet<Id>) {
-        let listed = |value: &Value| value.as_u64().is_some_and(|id| gone.contains(&id));
-        let parents: Vec<Id> = self
-            .doc
-            .order
-            .iter()
-            .copied()
-            .filter(|&id| {
-                let list = self.doc.component(id, "Children").and_then(Value::as_array);
-                list.is_some_and(|list| list.iter().any(listed))
-            })
-            .collect();
-        for id in parents {
-            self.update(id, |e| {
-                if let Some(Value::Array(list)) = e.components.get_mut("Children") {
-                    list.retain(|child| !listed(child));
+    /// Puts `ids`, each with everything under it, at `spot` one after the
+    /// other. Whose children they are doesn't change.
+    pub fn place(&mut self, ids: &[Id], spot: Spot) {
+        let tree = self.doc.tree();
+        let moved: HashSet<Id> = ids.iter().flat_map(|&id| tree.with_descendants(id)).collect();
+        let spot = match spot {
+            Spot::Before(id) | Spot::After(id) if moved.contains(&id) => {
+                // It goes along: what stays beside it says where that is.
+                let siblings = match self.doc.entities.get(&id).and_then(|e| e.parent()) {
+                    Some(parent) if self.doc.entities.contains_key(&parent) => tree.children(parent),
+                    _ => &tree.roots,
+                };
+                let at = siblings.iter().position(|&s| s == id).unwrap_or(0);
+                let stays = |id: &&Id| !moved.contains(*id);
+                let next = siblings.iter().skip(at).find(stays);
+                let before = siblings.iter().take(at).rev().find(stays);
+                match (next, before) {
+                    (Some(&next), _) => Spot::Before(next),
+                    (None, Some(&before)) => Spot::After(before),
+                    (None, None) => Spot::End,
                 }
-            });
+            }
+            spot => spot,
+        };
+        let mut blocks: HashMap<Id, Vec<Id>> = HashMap::new();
+        let mut rest = Vec::with_capacity(self.doc.order.len());
+        // Which of them each of the moved goes with.
+        let mut with = HashMap::new();
+        for &top in ids {
+            for id in tree.with_descendants(top) {
+                with.entry(id).or_insert(top);
+            }
         }
-    }
-
-    /// Tells the parents' saved children lists that `child` left them.
-    pub fn unlist_child(&mut self, child: Id) {
-        self.forget_children(&HashSet::from([child]));
+        for &id in self.doc.order.iter() {
+            match with.get(&id) {
+                Some(top) => blocks.entry(*top).or_default().push(id),
+                None => rest.push(id),
+            }
+        }
+        let find = |id: Id| rest.iter().position(|&other| other == id);
+        let at = match spot {
+            Spot::Before(id) => find(id),
+            Spot::After(id) => find(id).map(|at| {
+                let under: HashSet<Id> = tree.with_descendants(id).into_iter().collect();
+                at + rest[at..].iter().take_while(|id| under.contains(id)).count()
+            }),
+            Spot::End => None,
+        };
+        let at = at.unwrap_or(rest.len());
+        let block: Vec<Id> = ids.iter().filter_map(|id| blocks.remove(id)).flatten().collect();
+        rest.splice(at..at, block);
+        if *self.doc.order != rest {
+            *self.doc.tree.borrow_mut() = None;
+            self.doc.order = Arc::new(rest);
+        }
     }
 }
 
@@ -714,8 +806,8 @@ mod tests {
     #[test]
     fn undo_and_redo_go_through_spawns_moves_and_deletes() {
         let mut doc = Document::new();
-        let a = doc.edit("Add", |tx| tx.spawn(sprite(1.0), None));
-        let b = doc.edit("Add", |tx| tx.spawn(sprite(2.0), Some(a)));
+        let a = doc.edit("Add", |tx| tx.spawn(sprite(1.0)));
+        let b = doc.edit("Add", |tx| tx.spawn(sprite(2.0)));
         doc.edit("Attach", |tx| tx.set(b, "Attached", json!({ "to": a })));
         move_to(&mut doc, a, 5.0, None);
         assert_eq!(doc.tree().children(a), [b]);
@@ -735,7 +827,7 @@ mod tests {
     #[test]
     fn a_drag_is_one_step_and_does_not_swallow_a_save() {
         let mut doc = Document::new();
-        let a = doc.edit("Add", |tx| tx.spawn(sprite(0.0), None));
+        let a = doc.edit("Add", |tx| tx.spawn(sprite(0.0)));
         for to in 1..5 {
             move_to(&mut doc, a, f64::from(to), Some(7));
         }
@@ -753,12 +845,12 @@ mod tests {
     #[test]
     fn replacing_a_level_is_one_step_and_touches_only_what_differs() {
         let mut doc = Document::new();
-        let a = doc.edit("Add", |tx| tx.spawn(sprite(1.0), None));
-        let b = doc.edit("Add", |tx| tx.spawn(sprite(2.0), None));
+        let a = doc.edit("Add", |tx| tx.spawn(sprite(1.0)));
+        let b = doc.edit("Add", |tx| tx.spawn(sprite(2.0)));
         let mine = doc.text();
         let mut other = Document::parse(&mine).unwrap();
         other.edit("Delete", |tx| tx.despawn(&[a]));
-        let c = other.edit("Add", |tx| tx.spawn(sprite(3.0), None));
+        let c = other.edit("Add", |tx| tx.spawn(sprite(3.0)));
         let theirs = other.text();
         doc.take_changes();
         doc.replace("Take the file's", other);
@@ -769,10 +861,57 @@ mod tests {
         assert_eq!(doc.text(), mine);
     }
 
+    /// Adds `name` under `parent`.
+    fn add(doc: &mut Document, name: &str, parent: Option<Id>) -> Id {
+        let mut entity = Entity::new(json!({ "EntityName": name, "Transform2D": {} }));
+        if let Some(parent) = parent {
+            entity.components.insert("Attached".into(), json!({ "to": parent }));
+        }
+        doc.edit("Add", |tx| tx.spawn(entity))
+    }
+
+    fn names(doc: &Document, ids: &[Id]) -> String {
+        ids.iter().map(|&id| doc.label(id)).collect()
+    }
+
+    #[test]
+    fn entities_go_where_they_are_put_with_what_is_under_them() {
+        let mut doc = Document::new();
+        let [a, b, c] = ["A", "B", "C"].map(|name| add(&mut doc, name, None));
+        let d = add(&mut doc, "D", Some(a));
+        let e = add(&mut doc, "E", Some(a));
+        doc.edit("Order", |tx| tx.place(&[c], Spot::Before(a)));
+        assert_eq!(names(&doc, &doc.tree().roots), "CAB");
+        doc.edit("Order", |tx| tx.place(&[a], Spot::After(b)));
+        assert_eq!(names(&doc, doc.ids()), "CBADE", "with its children");
+        doc.edit("Order", |tx| tx.place(&[d], Spot::After(e)));
+        assert_eq!(names(&doc, doc.tree().children(a)), "ED");
+        doc.edit("Order", |tx| tx.place(&[b, a], Spot::Before(a)));
+        assert_eq!(names(&doc, &doc.tree().roots), "CBA", "beside one that goes along");
+        let again = Document::parse(&doc.text()).unwrap();
+        assert_eq!(again.ids(), doc.ids());
+        doc.undo();
+        doc.undo();
+        assert_eq!(names(&doc, doc.ids()), "CBAED");
+        doc.undo();
+        assert_eq!(names(&doc, &doc.tree().roots), "CAB");
+    }
+
+    #[test]
+    fn a_saved_list_of_children_becomes_the_files_order() {
+        let child = |id: Id| json!({ "entity": id, "components": { "Attached": { "to": 1 } } });
+        let file = json!({ "format": "ponko-world", "version": 1, "entities": [
+            { "entity": 1, "components": { "Children": [4, 9, 3, 4] } }, child(2), child(3), child(4)
+        ] });
+        let doc = Document::parse(&file.to_string()).unwrap();
+        assert_eq!(doc.tree().children(1), [2, 4, 3], "the one it leaves out keeps its place");
+        assert!(!doc.entity(1).unwrap().has("Children"));
+    }
+
     #[test]
     fn an_edit_that_changes_nothing_is_no_step() {
         let mut doc = Document::new();
-        let a = doc.edit("Add", |tx| tx.spawn(sprite(3.0), None));
+        let a = doc.edit("Add", |tx| tx.spawn(sprite(3.0)));
         let same = doc.component(a, "Transform2D").unwrap().clone();
         doc.edit("Nothing", |tx| tx.set(a, "Transform2D", same));
         assert_eq!(doc.undo_label(), Some("Add"));

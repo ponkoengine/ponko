@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use ponko::prelude::*;
 
 use crate::document::{Document, Id};
+use crate::folders::FolderId;
 use crate::marks::Marks;
 use crate::recovery::{self, Offer};
 use crate::settings::{self, LevelView};
@@ -19,6 +20,8 @@ use crate::view::{Camera, Kind};
 pub struct Selection {
     list: Vec<Id>,
     set: HashSet<Id>,
+    /// The folder whose contents these are, picked by its row.
+    folder: Option<FolderId>,
 }
 
 impl Selection {
@@ -45,6 +48,17 @@ impl Selection {
     pub fn clear(&mut self) {
         self.list.clear();
         self.set.clear();
+        self.folder = None;
+    }
+
+    /// Selects `folder` with the entities in it, `ids`.
+    pub fn set_folder(&mut self, folder: FolderId, ids: impl IntoIterator<Item = Id>) {
+        self.set(ids);
+        self.folder = Some(folder);
+    }
+
+    pub fn folder(&self) -> Option<FolderId> {
+        self.folder
     }
 
     pub fn set(&mut self, ids: impl IntoIterator<Item = Id>) {
@@ -54,6 +68,7 @@ impl Selection {
 
     /// Adds `ids`; the last of them becomes the primary.
     pub fn add(&mut self, ids: impl IntoIterator<Item = Id>) {
+        self.folder = None;
         for id in ids {
             if !self.set.insert(id) {
                 self.list.retain(|&other| other != id);
@@ -63,6 +78,7 @@ impl Selection {
     }
 
     pub fn toggle(&mut self, id: Id) {
+        self.folder = None;
         if self.set.remove(&id) {
             self.list.retain(|&other| other != id);
         } else {
@@ -574,7 +590,7 @@ mod tests {
     fn file(name: &str) -> PathBuf {
         let path = settings::folder().unwrap().join(name).join("main.json");
         let mut doc = Document::new();
-        doc.edit("Add", |tx| tx.spawn(crab(1), None));
+        doc.edit("Add", |tx| tx.spawn(crab(1)));
         settings::write_file(&path, &doc.text()).unwrap();
         path
     }
@@ -584,7 +600,7 @@ mod tests {
     }
 
     fn add(level: &mut Level, at: u32) -> Id {
-        level.doc.edit("Add", |tx| tx.spawn(crab(at), None))
+        level.doc.edit("Add", |tx| tx.spawn(crab(at)))
     }
 
     #[test]

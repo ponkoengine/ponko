@@ -576,7 +576,7 @@ mod tests {
     fn change(editor: &mut Editor) {
         let level = editor.level_mut().unwrap();
         let entity = Entity::new(serde_json::json!({ "Crab": 1 }));
-        level.doc.edit("Add", |tx| tx.spawn(entity, None));
+        level.doc.edit("Add", |tx| tx.spawn(entity));
     }
 
     #[test]

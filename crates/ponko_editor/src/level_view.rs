@@ -565,7 +565,7 @@ fn drop_file(view: &mut View, editor: &mut Editor) {
         match entity {
             Some(entity) => {
                 let label = format!("Add {}", entity.label());
-                let id = view.doc.edit(label, |tx| tx.spawn(entity, None));
+                let id = view.doc.edit(label, |tx| tx.spawn(entity));
                 view.selection.set([id]);
             }
             None => {
