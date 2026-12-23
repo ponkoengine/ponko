@@ -969,7 +969,7 @@ pub unsafe extern "C" fn ponko_ctx_mouse_wheel(ctx: *mut PonkoCtx, out_wheel: *m
     boundary(|| unsafe { ctx_access(ctx, |c| out(out_wheel, to_c(c.input.mouse_wheel()))) })
 }
 /// How far the mouse moved this frame, in raw device units (+y = down),
-/// even while the cursor is locked: for mouse look.
+/// also while the mouse is captured: for looking around.
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_mouse_motion(std::ptr::null_mut(), std::ptr::null_mut()) } as u32, 1);
 /// ```
@@ -980,33 +980,106 @@ pub unsafe extern "C" fn ponko_ctx_mouse_motion(ctx: *mut PonkoCtx, out_motion: 
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe { ctx_access(ctx, |c| out(out_motion, to_c(c.input.mouse_motion()))) })
 }
-/// Locks (hides and holds) the cursor in the window, or lets it go. Takes
-/// effect after this frame.
+/// Asks for the mouse while the game is played, for looking around: the
+/// cursor is hidden and held. A wish, so once in setup is enough: while a
+/// screen of the UI is open or the window is in the background, the cursor
+/// is free. In a browser the first click on the game catches it.
 /// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_cursor_locked(std::ptr::null_mut(), true) } as u32, 1);
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_capture_mouse(std::ptr::null_mut(), true) } as u32, 1);
 /// ```
 /// # Safety
 /// `ctx` must be null or live.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_set_cursor_locked(ctx: *mut PonkoCtx, locked: bool) -> PonkoStatus {
+pub unsafe extern "C" fn ponko_ctx_capture_mouse(ctx: *mut PonkoCtx, capture: bool) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe {
         ctx_access(ctx, |c| {
-            c.input.set_cursor_locked(locked);
+            c.input.capture_mouse(capture);
             Ok(())
         })
     })
 }
-/// Whether the game asked for the cursor to be locked.
+/// Whether the mouse is caught now: the game asked for it, and no menu has it.
 /// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_cursor_locked(std::ptr::null_mut(), std::ptr::null_mut()) } as u32, 1);
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_mouse_captured(std::ptr::null_mut(), std::ptr::null_mut()) } as u32, 1);
 /// ```
 /// # Safety
 /// `ctx` must be null or live; pointer arguments must be valid.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_cursor_locked(ctx: *mut PonkoCtx, out_locked: *mut bool) -> PonkoStatus {
+pub unsafe extern "C" fn ponko_ctx_mouse_captured(ctx: *mut PonkoCtx, out_captured: *mut bool) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
-    boundary(|| unsafe { ctx_access(ctx, |c| out(out_locked, c.input.cursor_locked())) })
+    boundary(|| unsafe { ctx_access(ctx, |c| out(out_captured, c.input.mouse_captured())) })
+}
+/// How the player likes to look around (Rust `input::LookSettings`), for
+/// every camera rig. The speeds are factors: 1 is the rig's own.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PonkoLookSettings {
+    /// How fast the mouse turns the view. Default 1.
+    pub mouse: f32,
+    /// How fast a stick turns it. Default 1.
+    pub stick: f32,
+    /// How fast a finger dragged over the screen turns it. Default 1.
+    pub touch: f32,
+    /// How much of the controller's own turning turns it. Default 0: off.
+    pub gyro: f32,
+    /// The mouse moved away from the player looks down. Default false.
+    pub invert_mouse_y: bool,
+    /// The stick pushed forward looks down. Default false.
+    pub invert_stick_y: bool,
+}
+/// Sets how the player likes to look around: the sliders and switches of an
+/// options page.
+/// ```
+/// use ponko_ffi::*;
+/// let set = PonkoLookSettings { mouse: 1.0, stick: 1.0, touch: 1.0, gyro: 0.0, invert_mouse_y: true, invert_stick_y: false };
+/// assert_eq!(unsafe { ponko_ctx_set_look_settings(std::ptr::null_mut(), set) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` must be null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_set_look_settings(ctx: *mut PonkoCtx, settings: PonkoLookSettings) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            c.input.look = ponko::input::LookSettings {
+                mouse: settings.mouse,
+                stick: settings.stick,
+                touch: settings.touch,
+                gyro: settings.gyro,
+                invert_mouse_y: settings.invert_mouse_y,
+                invert_stick_y: settings.invert_stick_y,
+            };
+            Ok(())
+        })
+    })
+}
+/// How the player likes to look around.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_look_settings(std::ptr::null_mut(), std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` must be null or live; pointer arguments must be valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_look_settings(
+    ctx: *mut PonkoCtx,
+    out_settings: *mut PonkoLookSettings,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let l = c.input.look;
+            let settings = PonkoLookSettings {
+                mouse: l.mouse,
+                stick: l.stick,
+                touch: l.touch,
+                gyro: l.gyro,
+                invert_mouse_y: l.invert_mouse_y,
+                invert_stick_y: l.invert_stick_y,
+            };
+            out(out_settings, settings)
+        })
+    })
 }
 
 /// Loads a PNG/JPEG texture (cached by path). Headless runs return a

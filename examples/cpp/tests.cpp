@@ -3760,7 +3760,10 @@ static void headless_wrapper_calls() {
             CHECK(!ctx.key_released(PONKO_KEY_A) && !ctx.mouse_released(PONKO_MOUSE_LEFT));
             CHECK(ctx.mouse_pos().x == 0 && ctx.mouse_pos().y == 0);
             CHECK(ctx.mouse_wheel().y == 0 && ctx.mouse_motion().x == 0);
-            CHECK(!ctx.cursor_locked());
+            CHECK(!ctx.mouse_captured());
+            ctx.capture_mouse(true);
+            CHECK(ctx.mouse_captured());
+            ctx.capture_mouse(false);
             auto [origin, direction] = ctx.screen_ray(ctx.window_size() * 0.5f);
             auto camera = ctx.camera3d();
             CHECK(origin.x == camera.position.x && origin.y == camera.position.y && origin.z == camera.position.z);

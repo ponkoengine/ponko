@@ -167,7 +167,8 @@ Controller", "family": "PlayStation", "vendor_id": 1356, "motion": true}`,
 with `product_id`, `rumble` and `trigger_rumble`; without it a generic pad),
 `gamepad_disconnected`, `gamepad_motion` (`gyro` and
 `accel`, `[x, y, z]` each), `mouse_move` (`position`, window pixels as `[x, y]`)
-and `mouse_wheel` (`delta`, in notches); check steps are `expect_action`, `expect_resource`
+`mouse_wheel` (`delta`, in notches)
+and `mouse_motion` (`delta`, in raw mouse units, for looking around); check steps are `expect_action`, `expect_resource`
 and `expect_count`. Steps may come in any order, and a step's number in a
 failure report is its position in the file. Unknown fields, a `version` this
 engine doesn't read, more than 100,000 steps and steps past `duration` are
@@ -226,8 +227,7 @@ fn recorder(ctx: &mut Ctx) {
   the replay needs no gamepad backend: the game sees the same controller,
   family and capabilities. `InputScenario::connect_gamepad` adds one by hand.
 - **Not recorded:** text typed without an IME (the window turns key events
-  into it, and the keys are recorded), raw mouse motion for mouse-look, and
-  rumble (it is the game's output).
+  into it, and the keys are recorded) and rumble (it is the game's output).
 - **Presses replay on their tick.** A press between two ticks is recorded
   with the next one, the tick whose simulation systems see it, at any frame
   rate. What was pressed and let go again while the simulation was paused
