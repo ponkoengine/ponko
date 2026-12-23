@@ -1165,7 +1165,7 @@ fn bring_into_view(s: &mut WindowSettings, monitors: &[Monitor]) {
     /// enough to grab.
     const BAR: f64 = 32.0;
     const GRAB: f64 = 96.0;
-    let Some(at) = s.position.map(|p| p.as_dvec2()) else {
+    let Some(at) = s.physical_position.map(|p| p.as_dvec2()) else {
         return; // the system places it
     };
     let scale = |m: &Monitor| match f64::from(m.scale_factor) {
@@ -1211,7 +1211,7 @@ fn bring_into_view(s: &mut WindowSettings, monitors: &[Monitor]) {
     let room = onto.size.as_vec2() / scale(onto) as f32;
     s.size = s.size.min(room);
     let size = (s.size.as_dvec2() * scale(onto)).round().as_uvec2().min(onto.size);
-    s.position = Some(onto.position.saturating_add(((onto.size - size) / 2).as_ivec2()));
+    s.physical_position = Some(onto.position.saturating_add(((onto.size - size) / 2).as_ivec2()));
 }
 /// Whether `s` can be requested: a positive, finite size and sane limits.
 pub(crate) fn valid_settings(s: &WindowSettings) -> bool {
@@ -1781,13 +1781,13 @@ mod startup_tests {
     /// Where a window saved at `position` with `size` opens, and its size.
     fn opens(position: (i32, i32), size: (f32, f32), decorations: bool, on: &[Monitor]) -> (IVec2, Vec2) {
         let s = WindowSettings {
-            position: Some(position.into()),
+            physical_position: Some(position.into()),
             size: size.into(),
             decorations,
             ..Default::default()
         };
         let first = startup_settings(defaults(), Ok(s), on);
-        (first.position.unwrap(), first.size)
+        (first.physical_position.unwrap(), first.size)
     }
 
     #[test]
@@ -1797,12 +1797,12 @@ mod startup_tests {
         let borderless = WindowSettings::default().borderless_window(&dock, UVec2::new(1600, 900));
         let both = [laptop.clone(), dock];
         assert_eq!(
-            startup_settings(defaults(), Ok(borderless.clone()), &both).position,
-            borderless.position,
+            startup_settings(defaults(), Ok(borderless.clone()), &both).physical_position,
+            borderless.physical_position,
             "its monitor is there"
         );
         let first = startup_settings(defaults(), Ok(borderless), &[laptop.clone()]);
-        assert_eq!(first.position, Some(IVec2::new(160, 90)), "centered");
+        assert_eq!(first.physical_position, Some(IVec2::new(160, 90)), "centered");
         assert_eq!((first.size, first.decorations), (Vec2::new(1600.0, 900.0), false));
         // Far away on every side, also at the ends of what a file can hold.
         for p in [(6000, 200), (-5000, 0), (0, -900), (0, 1080), (i32::MAX, i32::MIN)] {
@@ -1937,14 +1937,14 @@ mod native_pixel_tests {
         let mut storage = Storage::in_folder(&dir);
         let restored = |storage: &mut Storage, position: IVec2| {
             let saved = WindowSettings {
-                position: Some(position),
+                physical_position: Some(position),
                 decorations: false,
                 ..Default::default()
             };
             storage.write_json(SETTINGS_FILE, &saved).unwrap();
             let mut service = WindowService::with_backend(TwoMonitors(Rc::new(Cell::new(Some(0)))));
             service.restore_settings(storage).unwrap();
-            service.settings().position
+            service.settings().physical_position
         };
         assert_eq!(
             restored(&mut storage, IVec2::new(9000, 200)),

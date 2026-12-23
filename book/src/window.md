@@ -57,7 +57,7 @@ The calls, all on `ctx.window`:
 | `request(WindowRequest::Settings(settings.borderless_window(&monitor, size)))` | Not in 0.2.0 (on `main`, for 0.3.0). A borderless window of `size` physical pixels (a chosen resolution) centered on a monitor, without changing the display's mode; on the web it is refused, as other desktop-only settings are |
 | `mode()`, `current_monitor()` | How the window is shown now, and the index of the monitor it is on |
 | `monitors()`, `exclusive_modes(monitor)` | The connected monitors (with each one's `variable_refresh` range, if it reports one) and the exclusive modes one of them advertises |
-| `set_title`, `set_size`, `set_position` | Title; logical client size (`Vec2`); physical desktop position (`IVec2`, can be negative) |
+| `set_title`, `set_size`, `set_physical_position` | Title; logical client size (`Vec2`); physical desktop position (`IVec2`, can be negative) |
 | `set_resize_limits(min, max)` | Smallest and largest logical client size; `None` removes a limit |
 | `set_always_on_top`, `set_decorations` | Keep above other windows; show or hide the title bar and borders |
 | `request(WindowRequest::Settings(settings))` with `settings.maximized` | Maximize a windowed window (its normal size and position kept for when it is restored) or restore it; the fullscreen modes ignore it until the window is windowed again. `state().maximized` says whether the OS maximized it |
@@ -330,7 +330,7 @@ size. C++ exposes those fields through `window_properties()` and
 | `set_mode(Borderless(Some(_)))`, `set_mode(Exclusive(..))` | Switches | `Unsupported`: no monitor choice, no exclusive modes |
 | `set_size` | Logical client size | Canvas size; the page's CSS may override it |
 | `set_title` | Title bar | Does nothing; the document title is left alone |
-| `set_position`, `set_resize_limits`, `set_always_on_top`, `set_decorations`, `set_icon` | The OS may ignore a hint (macOS ignores window icons) | `Unsupported`: set these in the page instead (the icon is the favicon) |
+| `set_physical_position`, `set_resize_limits`, `set_always_on_top`, `set_decorations`, `set_icon` | The OS may ignore a hint (macOS ignores window icons) | `Unsupported`: set these in the page instead (the icon is the favicon) |
 | `request(Settings(..))` | Applies all | `Unsupported` if it has a monitor, exclusive mode or one of the desktop-only values above |
 | `set_cursor`, `set_cursor_visible` | System or custom cursor | CSS cursor; browsers limit custom cursor sizes |
 | `set_cursor_grab` | Confine or lock; OS refusals are errors | Lock needs a click; confine may be refused |
@@ -354,7 +354,7 @@ minimized only on change).
 
 C has a typed function for each call: `ponko_ctx_window_set_mode_ex` and
 `ponko_ctx_window_mode_ex` with the versioned `PonkoWindowModeEx`;
-`ponko_ctx_window_set_title`, `_set_size`, `_set_position`,
+`ponko_ctx_window_set_title`, `_set_size`, `_set_physical_position`,
 `_set_resize_limits`, `_set_always_on_top`, `_set_decorations`,
 `_set_maximized` (read back as `maximized` in `PonkoWindowPropertiesEx`
 version 3, and what the OS did in `PonkoWindowStateEx` version 2); the icon and
