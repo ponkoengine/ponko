@@ -4,7 +4,7 @@
 //! of two consecutive frames (or ticks), so a frame is everything the engine
 //! does for it. The GPU workloads (feature `render`) draw every frame with
 //! the window's renderer into an offscreen 1280 x 720 target and wait for
-//! the GPU before the next ([`Game::bench_offscreen`]); the others are
+//! the GPU before the next ([`Game::draw_offscreen`]); the others are
 //! headless ticks. `bench/compare/README.md` has the method and the other
 //! engine's side; `book/src/performance.md` the results.
 //!
@@ -244,7 +244,7 @@ mod gpu {
         let movement = variant("MOVE", "iter", "par");
         let mover = if movement == "par" { bounce_par } else { bounce };
         Game::new("sprites", SIZE.0, SIZE.1)
-            .bench_offscreen()
+            .draw_offscreen(true)
             .sim_system(stamp)
             .sim_system(note_drawn)
             .system(mover)
@@ -313,7 +313,7 @@ mod gpu {
 
     pub fn ui_world(recolors: bool, frames: usize) -> World {
         let mut game = Game::new("ui", SIZE.0, SIZE.1)
-            .bench_offscreen()
+            .draw_offscreen(true)
             .sim_system(stamp)
             .sim_system(note_drawn);
         if recolors {
