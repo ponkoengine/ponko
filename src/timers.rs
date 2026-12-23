@@ -323,6 +323,9 @@ impl Recent {
 /// The time counts from the end of the tick the entity is first there, so
 /// a prefab or a scene can hold one too (`"Lifetime": {"seconds": 2.0}`).
 ///
+/// While its entity is [`Disabled`](crate::hierarchy::Disabled) it stays; once
+/// enabled again it goes if its time is over.
+///
 /// In a networked game the server's despawn counts: a client's copy of a
 /// server entity isn't taken away by its `Lifetime`.
 ///
