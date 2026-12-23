@@ -191,7 +191,8 @@ pub(crate) fn draw_skeletons_with(ctx: &mut Ctx, spread: Spread) {
     let n = {
         let mut query = ctx
             .world
-            .query::<(&Transform2D, &Skeleton, Option<&BlendMode>, Option<&SpriteMaterial>)>();
+            .query::<(&Transform2D, &Skeleton, Option<&BlendMode>, Option<&SpriteMaterial>)>()
+            .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>();
         let n = query.count();
         if n == 0 {
             return;
@@ -223,6 +224,7 @@ pub(crate) fn draw_skeletons_with(ctx: &mut Ctx, spread: Spread) {
                 Option<&BlendMode>,
                 Option<&SpriteMaterial>,
             )>()
+            .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
             .for_each(|(e, t, s, b, m)| items.push((e, *t, style(s, b, m))));
         let used = n.div_ceil(per);
         if d.chunks.len() < used {
@@ -257,6 +259,7 @@ pub(crate) fn draw_skeletons_with(ctx: &mut Ctx, spread: Spread) {
         let scratch = &mut d.serial.scratch;
         ctx.world
             .query::<(&Transform2D, &Skeleton, Option<&BlendMode>, Option<&SpriteMaterial>)>()
+            .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
             .for_each(|(t, s, b, m)| draw(list, scratch, t, s, style(s, b, m)));
     }
     *ctx.world.resource_mut::<DrawChunks>() = d;

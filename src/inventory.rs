@@ -581,6 +581,7 @@ fn write_record(
     *at += 1;
 }
 
+/// # Budgets and diagnostics: every live asset
 impl crate::gfx::Graphics {
     /// Every live handle of `class`, with its bytes, age and owner, oldest
     /// first (see [`AssetRecord`]); empty for [`AssetClass::Sound`], which

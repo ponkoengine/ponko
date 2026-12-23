@@ -12,10 +12,10 @@ use super::PeerId;
 /// than half the range (32768) apart are ambiguous; that exact distance
 /// yields `i16::MIN`.
 /// ```
-/// use ponko::net::seq_diff;
-/// assert_eq!(ponko::net::seq_diff(5, 3), 2);
-/// assert_eq!(ponko::net::seq_diff(3, 5), -2);
-/// assert_eq!(ponko::net::seq_diff(1, 65535), 2); // wrapped
+/// use ponko::net::parts::seq_diff;
+/// assert_eq!(ponko::net::parts::seq_diff(5, 3), 2);
+/// assert_eq!(ponko::net::parts::seq_diff(3, 5), -2);
+/// assert_eq!(ponko::net::parts::seq_diff(1, 65535), 2); // wrapped
 /// ```
 pub const fn seq_diff(a: u16, b: u16) -> i16 {
     a.wrapping_sub(b) as i16
@@ -24,12 +24,12 @@ pub const fn seq_diff(a: u16, b: u16) -> i16 {
 /// Is `a` newer than `b`, with 16-bit wrap-around? Equal numbers are not
 /// newer. Exactly half the range apart (32768) is ambiguous: neither is newer.
 /// ```
-/// use ponko::net::seq_newer;
-/// assert!(ponko::net::seq_newer(2, 1));
-/// assert!(!ponko::net::seq_newer(1, 2));
-/// assert!(!ponko::net::seq_newer(7, 7));
-/// assert!(ponko::net::seq_newer(0, 65535)); // 0 follows 65535
-/// assert!(!ponko::net::seq_newer(65535, 0));
+/// use ponko::net::parts::seq_newer;
+/// assert!(ponko::net::parts::seq_newer(2, 1));
+/// assert!(!ponko::net::parts::seq_newer(1, 2));
+/// assert!(!ponko::net::parts::seq_newer(7, 7));
+/// assert!(ponko::net::parts::seq_newer(0, 65535)); // 0 follows 65535
+/// assert!(!ponko::net::parts::seq_newer(65535, 0));
 /// ```
 pub const fn seq_newer(a: u16, b: u16) -> bool {
     seq_diff(a, b) > 0
@@ -40,11 +40,11 @@ pub const fn seq_newer(a: u16, b: u16) -> bool {
 /// A higher epoch always beats a lower one; within an epoch the newer `seq`
 /// wins.
 /// ```
-/// use ponko::net::UpdateStamp;
-/// let old = ponko::net::UpdateStamp { epoch: 1, seq: 65535 };
-/// assert!(ponko::net::UpdateStamp { epoch: 1, seq: 0 }.newer_than(old)); // wrapped
-/// assert!(ponko::net::UpdateStamp { epoch: 2, seq: 0 }.newer_than(old)); // handoff beats any seq
-/// assert!(!ponko::net::UpdateStamp { epoch: 0, seq: 99 }.newer_than(old));
+/// use ponko::net::parts::UpdateStamp;
+/// let old = ponko::net::parts::UpdateStamp { epoch: 1, seq: 65535 };
+/// assert!(ponko::net::parts::UpdateStamp { epoch: 1, seq: 0 }.newer_than(old)); // wrapped
+/// assert!(ponko::net::parts::UpdateStamp { epoch: 2, seq: 0 }.newer_than(old)); // handoff beats any seq
+/// assert!(!ponko::net::parts::UpdateStamp { epoch: 0, seq: 99 }.newer_than(old));
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct UpdateStamp {
@@ -57,8 +57,8 @@ impl UpdateStamp {
     /// Is this strictly newer than `other`? Epochs compare with wrap-around
     /// like sequence numbers.
     /// ```
-    /// use ponko::net::UpdateStamp;
-    /// let a = ponko::net::UpdateStamp { epoch: 0, seq: 10 };
+    /// use ponko::net::parts::UpdateStamp;
+    /// let a = ponko::net::parts::UpdateStamp { epoch: 0, seq: 10 };
     /// assert!(!a.newer_than(a));
     /// ```
     pub const fn newer_than(self, other: UpdateStamp) -> bool {
@@ -81,14 +81,14 @@ impl UpdateStamp {
 /// after a timeout.
 ///
 /// ```
-/// use ponko::net::LatestWins;
-/// use ponko::net::UpdateStamp;
-/// let mut filter = ponko::net::LatestWins::new();
-/// assert!(filter.accept(7u64, ponko::net::UpdateStamp { epoch: 0, seq: 1 }));
-/// assert!(filter.accept(7, ponko::net::UpdateStamp { epoch: 0, seq: 3 }));
-/// assert!(!filter.accept(7, ponko::net::UpdateStamp { epoch: 0, seq: 2 })); // late: dropped
-/// assert!(!filter.accept(7, ponko::net::UpdateStamp { epoch: 0, seq: 3 })); // duplicate
-/// assert!(filter.accept(8, ponko::net::UpdateStamp { epoch: 0, seq: 2 })); // other entity
+/// use ponko::net::parts::LatestWins;
+/// use ponko::net::parts::UpdateStamp;
+/// let mut filter = ponko::net::parts::LatestWins::new();
+/// assert!(filter.accept(7u64, ponko::net::parts::UpdateStamp { epoch: 0, seq: 1 }));
+/// assert!(filter.accept(7, ponko::net::parts::UpdateStamp { epoch: 0, seq: 3 }));
+/// assert!(!filter.accept(7, ponko::net::parts::UpdateStamp { epoch: 0, seq: 2 })); // late: dropped
+/// assert!(!filter.accept(7, ponko::net::parts::UpdateStamp { epoch: 0, seq: 3 })); // duplicate
+/// assert!(filter.accept(8, ponko::net::parts::UpdateStamp { epoch: 0, seq: 2 })); // other entity
 /// ```
 #[derive(Clone, Debug)]
 pub struct LatestWins<K: Hash + Eq> {
@@ -102,7 +102,7 @@ impl<K: Hash + Eq> Default for LatestWins<K> {
 impl<K: Hash + Eq> LatestWins<K> {
     /// An empty filter.
     /// ```
-    /// let f = ponko::net::LatestWins::<u32>::new();
+    /// let f = ponko::net::parts::LatestWins::<u32>::new();
     /// assert!(f.is_empty());
     /// ```
     pub fn new() -> Self {
@@ -113,11 +113,11 @@ impl<K: Hash + Eq> LatestWins<K> {
     /// last accepted one (or the first for this key); false if the update
     /// should be dropped.
     /// ```
-    /// use ponko::net::LatestWins;
-    /// use ponko::net::UpdateStamp;
-    /// let mut f = ponko::net::LatestWins::new();
-    /// assert!(f.accept("crate", ponko::net::UpdateStamp::default()));
-    /// assert!(!f.accept("crate", ponko::net::UpdateStamp::default()));
+    /// use ponko::net::parts::LatestWins;
+    /// use ponko::net::parts::UpdateStamp;
+    /// let mut f = ponko::net::parts::LatestWins::new();
+    /// assert!(f.accept("crate", ponko::net::parts::UpdateStamp::default()));
+    /// assert!(!f.accept("crate", ponko::net::parts::UpdateStamp::default()));
     /// ```
     pub fn accept(&mut self, key: K, stamp: UpdateStamp) -> bool {
         match self.latest.get_mut(&key) {
@@ -135,7 +135,7 @@ impl<K: Hash + Eq> LatestWins<K> {
 
     /// Like [`accept`](Self::accept) for streams without epochs (epoch 0).
     /// ```
-    /// let mut f = ponko::net::LatestWins::new();
+    /// let mut f = ponko::net::parts::LatestWins::new();
     /// assert!(f.accept_seq(1u32, 10));
     /// assert!(!f.accept_seq(1, 9));
     /// ```
@@ -145,7 +145,7 @@ impl<K: Hash + Eq> LatestWins<K> {
 
     /// The newest stamp accepted for `key`.
     /// ```
-    /// let mut f = ponko::net::LatestWins::new();
+    /// let mut f = ponko::net::parts::LatestWins::new();
     /// f.accept_seq(1u32, 4);
     /// assert_eq!(f.latest(&1).map(|s| s.seq), Some(4));
     /// ```
@@ -155,7 +155,7 @@ impl<K: Hash + Eq> LatestWins<K> {
 
     /// Forgets `key`: its next update is accepted whatever its stamp.
     /// ```
-    /// let mut f = ponko::net::LatestWins::new();
+    /// let mut f = ponko::net::parts::LatestWins::new();
     /// f.accept_seq(1u32, 4);
     /// f.forget(&1);
     /// assert!(f.accept_seq(1, 2));
@@ -166,7 +166,7 @@ impl<K: Hash + Eq> LatestWins<K> {
 
     /// Forgets every key.
     /// ```
-    /// let mut f = ponko::net::LatestWins::new();
+    /// let mut f = ponko::net::parts::LatestWins::new();
     /// f.accept_seq(1u32, 4);
     /// f.clear();
     /// assert!(f.is_empty());
@@ -177,7 +177,7 @@ impl<K: Hash + Eq> LatestWins<K> {
 
     /// Keeps only the keys for which `keep` is true.
     /// ```
-    /// let mut f = ponko::net::LatestWins::new();
+    /// let mut f = ponko::net::parts::LatestWins::new();
     /// f.accept_seq(1u32, 4);
     /// f.accept_seq(2, 4);
     /// f.retain(|k| *k == 2);
@@ -189,7 +189,7 @@ impl<K: Hash + Eq> LatestWins<K> {
 
     /// Number of keys remembered.
     /// ```
-    /// assert_eq!(ponko::net::LatestWins::<u8>::new().len(), 0);
+    /// assert_eq!(ponko::net::parts::LatestWins::<u8>::new().len(), 0);
     /// ```
     pub fn len(&self) -> usize {
         self.latest.len()
@@ -197,7 +197,7 @@ impl<K: Hash + Eq> LatestWins<K> {
 
     /// Whether no keys are remembered.
     /// ```
-    /// assert!(ponko::net::LatestWins::<u8>::new().is_empty());
+    /// assert!(ponko::net::parts::LatestWins::<u8>::new().is_empty());
     /// ```
     pub fn is_empty(&self) -> bool {
         self.latest.is_empty()
@@ -206,8 +206,8 @@ impl<K: Hash + Eq> LatestWins<K> {
 
 /// What to do with a state update, judged against an [`Authority`].
 /// ```
-/// use ponko::net::AuthorityCheck;
-/// assert_ne!(ponko::net::AuthorityCheck::Accept, ponko::net::AuthorityCheck::Stale);
+/// use ponko::net::parts::AuthorityCheck;
+/// assert_ne!(ponko::net::parts::AuthorityCheck::Accept, ponko::net::parts::AuthorityCheck::Stale);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AuthorityCheck {
@@ -239,18 +239,18 @@ pub enum AuthorityCheck {
 /// every peer converges on the same owner.
 ///
 /// ```
-/// use ponko::net::Authority;
-/// use ponko::net::AuthorityCheck;
+/// use ponko::net::parts::Authority;
+/// use ponko::net::parts::AuthorityCheck;
 /// use ponko::net::PeerId;
 /// let host = ponko::net::PeerId::HOST;
 /// let guest = ponko::net::PeerId::from_bits(1);
-/// let mut car = ponko::net::Authority::new(host);
-/// assert_eq!(car.check(host, 0), ponko::net::AuthorityCheck::Accept);
+/// let mut car = ponko::net::parts::Authority::new(host);
+/// assert_eq!(car.check(host, 0), ponko::net::parts::AuthorityCheck::Accept);
 ///
 /// let epoch = car.handoff(guest); // the guest takes the wheel
 /// assert_eq!(epoch, 1);
-/// assert_eq!(car.check(host, 0), ponko::net::AuthorityCheck::Stale); // late packet from before
-/// assert_eq!(car.check(guest, 1), ponko::net::AuthorityCheck::Accept);
+/// assert_eq!(car.check(host, 0), ponko::net::parts::AuthorityCheck::Stale); // late packet from before
+/// assert_eq!(car.check(guest, 1), ponko::net::parts::AuthorityCheck::Accept);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Authority {
@@ -260,7 +260,7 @@ pub struct Authority {
 impl Authority {
     /// Owned by `owner`, epoch 0.
     /// ```
-    /// let a = ponko::net::Authority::new(ponko::net::PeerId::HOST);
+    /// let a = ponko::net::parts::Authority::new(ponko::net::PeerId::HOST);
     /// assert_eq!(a.epoch(), 0);
     /// ```
     pub const fn new(owner: PeerId) -> Self {
@@ -269,7 +269,7 @@ impl Authority {
 
     /// Owned by `owner` under a known `epoch` (for a late joiner).
     /// ```
-    /// let a = ponko::net::Authority::with_epoch(ponko::net::PeerId::HOST, 9);
+    /// let a = ponko::net::parts::Authority::with_epoch(ponko::net::PeerId::HOST, 9);
     /// assert_eq!(a.epoch(), 9);
     /// ```
     pub const fn with_epoch(owner: PeerId, epoch: u16) -> Self {
@@ -278,7 +278,7 @@ impl Authority {
 
     /// The peer whose updates are accepted.
     /// ```
-    /// let a = ponko::net::Authority::new(ponko::net::PeerId::HOST);
+    /// let a = ponko::net::parts::Authority::new(ponko::net::PeerId::HOST);
     /// assert_eq!(a.owner(), ponko::net::PeerId::HOST);
     /// ```
     pub const fn owner(&self) -> PeerId {
@@ -287,7 +287,7 @@ impl Authority {
 
     /// Counts handoffs (wrapping).
     /// ```
-    /// assert_eq!(ponko::net::Authority::new(ponko::net::PeerId::HOST).epoch(), 0);
+    /// assert_eq!(ponko::net::parts::Authority::new(ponko::net::PeerId::HOST).epoch(), 0);
     /// ```
     pub const fn epoch(&self) -> u16 {
         self.epoch
@@ -296,9 +296,9 @@ impl Authority {
     /// Gives the entity to `owner` and returns the new epoch to announce.
     /// Handing it to the current owner still bumps the epoch.
     /// ```
-    /// use ponko::net::Authority;
+    /// use ponko::net::parts::Authority;
     /// use ponko::net::PeerId;
-    /// let mut a = ponko::net::Authority::new(ponko::net::PeerId::HOST);
+    /// let mut a = ponko::net::parts::Authority::new(ponko::net::PeerId::HOST);
     /// assert_eq!(a.handoff(ponko::net::PeerId::from_bits(2)), 1);
     /// assert_eq!(a.owner(), ponko::net::PeerId::from_bits(2));
     /// ```
@@ -312,10 +312,10 @@ impl Authority {
     /// changed the record. Older epochs are ignored (a late announcement); the
     /// same epoch with a different owner is a race, won by the lower owner id.
     /// ```
-    /// use ponko::net::Authority;
+    /// use ponko::net::parts::Authority;
     /// use ponko::net::PeerId;
     /// let (a, b) = (ponko::net::PeerId::from_bits(1), ponko::net::PeerId::from_bits(2));
-    /// let mut x = ponko::net::Authority::new(ponko::net::PeerId::HOST);
+    /// let mut x = ponko::net::parts::Authority::new(ponko::net::PeerId::HOST);
     /// assert!(x.adopt(b, 1));
     /// assert!(!x.adopt(ponko::net::PeerId::HOST, 0)); // older: ignored
     /// assert!(x.adopt(a, 1)); // simultaneous handoff: lower id wins
@@ -337,12 +337,12 @@ impl Authority {
 
     /// Judges an update from `from` stamped with `epoch`.
     /// ```
-    /// use ponko::net::Authority;
-    /// use ponko::net::AuthorityCheck;
+    /// use ponko::net::parts::Authority;
+    /// use ponko::net::parts::AuthorityCheck;
     /// use ponko::net::PeerId;
-    /// let a = ponko::net::Authority::new(ponko::net::PeerId::HOST);
-    /// assert_eq!(a.check(ponko::net::PeerId::from_bits(3), 0), ponko::net::AuthorityCheck::WrongOwner);
-    /// assert_eq!(a.check(ponko::net::PeerId::HOST, 1), ponko::net::AuthorityCheck::Ahead);
+    /// let a = ponko::net::parts::Authority::new(ponko::net::PeerId::HOST);
+    /// assert_eq!(a.check(ponko::net::PeerId::from_bits(3), 0), ponko::net::parts::AuthorityCheck::WrongOwner);
+    /// assert_eq!(a.check(ponko::net::PeerId::HOST, 1), ponko::net::parts::AuthorityCheck::Ahead);
     /// ```
     pub fn check(&self, from: PeerId, epoch: u16) -> AuthorityCheck {
         if epoch == self.epoch {

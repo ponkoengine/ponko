@@ -1,7 +1,7 @@
 //! A deterministic scripted network for the transport conformance tests of
 //! both protocols: `net/message_conformance.rs` ([`NetMessages`](crate::net::NetMessages),
 //! through `PacketTransport`) and `net/lockstep_conformance.rs`
-//! ([`Net`](crate::net::Net), through `Transport`). No sockets, no threads, no
+//! ([`Lockstep`](crate::net::Lockstep), through `Transport`). No sockets, no threads, no
 //! wall clock: a test advances `Network::tick` and decides what the network
 //! does to each datagram.
 
@@ -28,8 +28,8 @@ pub(super) struct Datagram {
 pub(super) enum Via {
     /// Datagrams straight between peers (UDP's shape).
     Direct,
-    /// Through an in-memory lobby relay server (`Net::host_relay`,
-    /// `Net::join_relay`): every datagram crosses the scripted network
+    /// Through an in-memory lobby relay server (`Lockstep::host_relay`,
+    /// `Lockstep::join_relay`): every datagram crosses the scripted network
     /// twice, to the server and on, inside the lobby's own protocol.
     #[cfg(feature = "lobby")]
     Relay,

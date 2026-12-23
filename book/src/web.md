@@ -395,9 +395,9 @@ Chromium 156:
 gilrs stays the desktop's backend.
 
 **Multiplayer over WebSocket.** A browser can't open UDP sockets, so a web
-build joins with `Net::join_web` or `NetMessages::join_web`, and the host
+build joins with `Lockstep::join_web` or `NetMessages::join_web`, and the host
 takes browser players with `accept_web` next to its desktop players (see
-[In the browser](networking.md#in-the-browser)).
+[In the browser](lockstep.md#in-the-browser)).
 
 **Developer control.** An opt-in build can connect to a local bridge so
 MCP tools can inspect the game, step it and capture its canvas. See

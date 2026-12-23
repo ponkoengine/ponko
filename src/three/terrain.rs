@@ -291,6 +291,7 @@ pub(crate) fn lod_at(distance: f32, lod_distance: f32) -> usize {
     (doublings + 1).min(TERRAIN_LODS - 1)
 }
 
+/// # Terrain
 impl Graphics {
     /// Makes a material for terrain from ground layers and a weight map
     /// (see [`TerrainMaterialDesc`]). It's an ordinary [`Material`]: give

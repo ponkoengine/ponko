@@ -178,6 +178,7 @@ impl Panels {
     }
 }
 
+/// # UI panels in the 3D world
 impl Graphics {
     /// A [`UiPanel3D`] `width` x `height` pixels, `size` meters in the
     /// world, and the [`Model`](crate::render::Model) that shows it: a quad with a
@@ -262,6 +263,7 @@ impl Ctx {
         entities.clear();
         self.world
             .query::<(Entity, &UiPanel3D, &Transform3D)>()
+            .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
             .for_each(|(e, _, _)| entities.push(e));
         // Which panel has the pointer or the keyboard is worked out anew.
         self.ui.panel_has_pointer = false;
@@ -352,6 +354,7 @@ impl Ctx {
         entities.clear();
         self.world
             .query::<(Entity, &UiPanel3D)>()
+            .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
             .for_each(|(e, _)| entities.push(e));
         // Their fading groups' layers come after the screen's.
         self.ui_state.fade.next_slot = self.ui_state.fade.screen_slots;

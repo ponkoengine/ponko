@@ -174,6 +174,7 @@ impl Readbacks {
     }
 }
 
+/// # Reading back from the GPU
 impl Graphics {
     /// Asks for elements `range` of `buffer` back on the CPU, as they are
     /// once this frame's compute passes have run. The values arrive
