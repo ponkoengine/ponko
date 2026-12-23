@@ -90,7 +90,7 @@ is what you see:
 |---|---|---|
 | `d3::RigidBody::dynamic()` | `ponko::dynamic_body3d()` | moved by gravity and collisions |
 | `d3::RigidBody::fixed()` | `ponko::fixed_body3d()` | never moves: ground, walls, buildings |
-| `d3::RigidBody::kinematic()` | `ponko::kinematic_body3d()` | moved only by you; pushes, isn't pushed |
+| `d3::RigidBody::kinematic()` | `ponko::kinematic_body3d()` | moved only by you; carries and pushes, isn't pushed |
 | `d3::Collider::sphere(r)` | `ponko::sphere_collider(r)` | |
 | `d3::Collider::cuboid(size)` | `ponko::box_collider(size)` | full width, height, depth |
 | `d3::Collider::capsule(h, r)` | `ponko::capsule_collider3d(h, r)` | upright; `h` tall from end to end |
@@ -262,7 +262,8 @@ again in code after loading.
 
 **`d3::Transform` stays the source of truth**, as in 2D: after each step,
 dynamic bodies write their pose into it; set a transform yourself and the
-body teleports there. Every body's `d3::Velocity` component reads and sets
+body teleports there, but for a kinematic one, which
+[moves there and carries what is on it](physics.md#platforms-lifts-and-doors). Every body's `d3::Velocity` component reads and sets
 its speed (in C++ a plain struct and a query column).
 
 **A body is as large as its entity.** The sizes in a collider or a

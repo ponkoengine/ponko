@@ -80,7 +80,7 @@ is a transform and a collider, and a spawn names only what differs:
 |---|---|---|
 | `RigidBody::dynamic()` | `ponko::dynamic_body()` | moved by gravity and collisions |
 | `RigidBody::fixed()` | `ponko::fixed_body()` | never moves: ground, walls |
-| `RigidBody::kinematic()` | `ponko::kinematic_body()` | moved only by you; pushes, isn't pushed |
+| `RigidBody::kinematic()` | `ponko::kinematic_body()` | moved only by you; carries and pushes, isn't pushed |
 | `Collider::circle(r)` | `ponko::circle_collider(r)` | |
 | `Collider::rect(size)` | `ponko::rect_collider(size)` | |
 | `Collider::capsule(h, r)` | `ponko::capsule_collider(h, r)` | vertical, `h` tall from end to end; good for characters |
@@ -106,7 +106,8 @@ says where that sits, in the body's frame: low for a boat (C++:
 **`d2::Transform` stays the source of truth.** After each step, dynamic bodies
 write their new position and rotation into it, so sprites, attachments, the
 spatial grid and everything else just follow. Set a transform yourself and
-the body teleports there. Change a `RigidBody` or `Collider` and the body takes
+the body teleports there; a kinematic one [moves there](#platforms-lifts-and-doors).
+Change a `RigidBody` or `Collider` and the body takes
 the new values where it is; despawn the entity (or remove either component) and
 it's gone.
 
@@ -130,6 +131,39 @@ In C++, `ponko::velocity` is a plain struct, so it also works as a query
 column. Bodies and colliders need converting, so like sprites they're read
 and written with `get`/`set`, not queried.
 
+## Platforms, lifts and doors
+
+A kinematic body goes where you put it: set its transform in a simulation
+system, and the next step moves it there with the speed that takes. So it
+carries the crates and characters on it, pushes what is in its way and is drawn
+smoothly. It works the same in 3D.
+
+```rust
+use ponko::d2;
+
+fn lift(ctx: &mut Ctx) {
+    let height = (ctx.time.sim_time() as f32).sin() * 40.0;
+    ctx.world
+        .query::<(&d2::RigidBody, &mut d2::Transform)>()
+        .for_each(|(body, t)| {
+            if body.kind == BodyKind::Kinematic {
+                t.position.y = 200.0 + height;
+            }
+        });
+}
+# Game::new("t", 1, 1).physics(vec2(0.0, 980.0)).sim_system(lift).run_headless(2);
+```
+
+- **Or set its `Velocity`**, and it goes on by itself.
+- **Far away is a teleport.** A body put more than 64 pixels (2 m in 3D) away
+  in one step, or turned by more than a quarter turn, jumps there and carries
+  nothing.
+- **Other kinds teleport however near it is:** a dynamic body moves by its
+  velocity and by forces.
+
+For a platform that goes there and back, there is
+[`MovingPlatform`](#moving-platforms).
+
 ## Smooth on every display
 
 Physics steps at a fixed rate (60 a second), and a display may show 144
@@ -146,8 +180,7 @@ that pose, so a followed body stays still on the screen.
 - **Move the camera in a frame system** (`.system(f)`) or with a rig, not in a
   `sim_system`: one that moves only at ticks shows the body swaying.
 - **A teleport isn't blended.** A body whose position you set is drawn there
-  at once. To have a kinematic platform drawn smoothly, move it by its `Velocity`, or
-  give it a [`SmoothMotion`](sim-clock.md#smooth-motion-between-ticks) if you move its transform.
+  at once. A kinematic one [moves there](#platforms-lifts-and-doors), smoothly.
 - **Turning a body is not a teleport.** A rotation you set in a frame system
   (a player that faces the mouse) is drawn as you set it, and the body still
   moves smoothly.
@@ -465,7 +498,6 @@ ctx.world.spawn((
     MovingPlatform::new([vec3(0.0, 80.0, 0.0), vec3(120.0, 80.0, 0.0)], 40.0), // its way, and pixels a second
     d2::Transform::default(),
     d2::RigidBody::kinematic(),
-    d2::Velocity::default(), // to carry crates as well
     d2::Collider::rect(vec2(48.0, 8.0)),
 ));
 # }
