@@ -118,6 +118,7 @@ Which model fits your game: [Multiplayer](../book/src/multiplayer.md).
 
 | Example | What it shows | Features |
 |---|---|---|
+| [two_crabs](two_crabs.rs) | Two Crabs, a co-op game in one short file: start here for playing together | – |
 | [net_arena](net_arena/) | Orb Arena, the multiplayer reference game: a menu to host and join, a dedicated server and bots | – |
 | [lockstep](lockstep.rs) | Lockstep multiplayer: every window runs the same simulation | – |
 | [lockstep_server](lockstep_server.rs) | A dedicated lockstep server for a game whose state lives outside the ECS: desync checks, reports and resyncs | – |
