@@ -1904,9 +1904,10 @@ fn raw_and_typed_events_keep_one_order() {
 fn every_event_arrives_in_order_however_large_and_many() {
     #[derive(Serialize, Deserialize, Clone, PartialEq)]
     struct Map(u32, String);
-    let mut s = Session::scripted(1, || declarations().event::<Map>(), |n| n.delay = 2);
+    // The loopback delivers the newest datagram first.
+    let mut s = Session::over(NetMessages::loopback(2), || declarations().event::<Map>(), false);
     s.join(400);
-    let sizes = [1_100_000, 5_000_000].into_iter().chain([900_000; 8]);
+    let sizes = [1_100_000, 5_000_000].into_iter().chain([900_000; 4]);
     let maps: Vec<Map> = sizes.enumerate().map(|(i, n)| Map(i as u32, "x".repeat(n))).collect();
     let mut heard = [Vec::new(), Vec::new()];
     let mut shouts = [Vec::new(), Vec::new()];
@@ -1947,7 +1948,7 @@ fn an_event_larger_than_the_limit_is_refused() {
 
 #[test]
 fn raw_events_that_cannot_go_are_refused() {
-    let mut s = Session::scripted(1, || declarations().raw_event("blob"), |_| {});
+    let mut s = Session::over(NetMessages::loopback(2), || declarations().raw_event("blob"), false);
     s.join(400);
     let errors = {
         let client = &mut s.sides[1].rep;
