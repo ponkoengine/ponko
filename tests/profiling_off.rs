@@ -19,5 +19,5 @@ fn scopes_do_nothing_while_profiling_is_off() {
             assert!(!ctx.perf.profiling());
             assert!(ctx.perf.scope_timings().is_empty());
         })
-        .run_headless(3, |_| {});
+        .run_headless(3);
 }

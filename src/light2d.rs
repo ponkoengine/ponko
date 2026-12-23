@@ -417,7 +417,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.gfx.set_ambient_light2d(Some(Color::rgb(0.2, 0.2, 0.3)));
     ///     assert_eq!(ctx.gfx.ambient_light2d(), Some(Color::rgb(0.2, 0.2, 0.3)));
     /// });
@@ -431,7 +431,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.gfx.ambient_light2d(), None, "no ambient color set by default");
     /// });
     /// ```
@@ -472,7 +472,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let bricks = ctx.gfx.create_texture(2, 2, &[255; 16]);
     ///     let bumps = ctx.gfx.create_texture(2, 2, &[128; 16]);
     ///     assert_eq!(ctx.gfx.normal_map(bricks), None);

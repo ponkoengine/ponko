@@ -136,7 +136,7 @@ fn server(port: u16, max_ticks: Option<u64>) -> std::io::Result<()> {
     if let Some(ticks) = max_ticks {
         config = config.max_ticks(ticks).signals(false);
     }
-    game("server", None, None).lockstep(net).run_server(config, setup);
+    game("server", None, None).lockstep(net).setup(setup).run_server(config);
     Ok(())
 }
 // ANCHOR_END: session
@@ -200,7 +200,7 @@ fn client(host: &str, diverge_after: Option<u64>, ticks: u64, record: Option<Rec
                 println!("{name}: resynced from the server's state at tick {from} ({n} so far)");
             }
         })
-        .run_headless(ticks, setup);
+        .run_headless_with(ticks, setup);
     Ok(resyncs.load(Ordering::Relaxed))
 }
 
@@ -212,7 +212,10 @@ fn demo() -> std::io::Result<()> {
     let server = std::thread::spawn(move || {
         let net = with_field(Net::host(("127.0.0.1", port), 8).unwrap().start_with(1).resyncs(3));
         let config = ServerConfig::new().max_ticks(600).signals(false);
-        game("server", None, Some(r)).lockstep(net).run_server(config, setup);
+        game("server", None, Some(r))
+            .lockstep(net)
+            .setup(setup)
+            .run_server(config);
     });
     let host = format!("127.0.0.1:{port}");
     let clients: Vec<_> = [(None, 1), (Some(120), 2)]

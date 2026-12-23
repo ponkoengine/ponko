@@ -84,7 +84,7 @@ fn prompts(ctx: &mut Ctx, atlas: &mut GlyphAtlas) {
     let width = atlas.draw_prompt(&mut ctx.gfx, vec2(x, 16.0), 32.0, &jump, "Jump", Color::WHITE);
     atlas.draw_prompt(&mut ctx.gfx, vec2(x + width + 24.0, 16.0), 32.0, &fire, "Fire", Color::WHITE);
 }
-# Game::new("t", 1, 1).run_headless(1, |ctx| {
+# Game::new("t", 1, 1).run_headless_with(1, |ctx| {
 #     let mut atlas = GlyphAtlas::new(32);
 #     prompts(ctx, &mut atlas);
 # });
@@ -181,7 +181,7 @@ let azerty = ponko::input::KeyLabels::from_layout(|key| match key {
     Key::Semicolon => Some('m'),
     _ => None, // the same as on a US keyboard
 });
-Game::new("t", 1, 1).run_headless(1, move |ctx| {
+Game::new("t", 1, 1).run_headless_with(1, move |ctx| {
     ctx.input.set_key_labels(azerty.clone());
     assert_eq!(ctx.input.key_labels().label(Key::W), "Z");
 });
@@ -246,7 +246,7 @@ fn join_screen(ctx: &mut Ctx) {
         }
     }
 }
-# Game::new("t", 1, 1).sim_system(join_screen).run_headless(1, |_| {});
+# Game::new("t", 1, 1).sim_system(join_screen).run_headless(1);
 ```
 
 A player keeps a pad while it is unplugged and when it comes back.
@@ -276,7 +276,7 @@ let jump = Action::Button(vec![ButtonBinding::Gamepad {
 ctx.input.set_action("jump.p1", jump.for_pad(GamepadSelector::Player(0)));
 ctx.input.set_action("jump.p2", jump.for_pad(GamepadSelector::Player(1)));
 # }
-# Game::new("t", 1, 1).run_headless(0, setup);
+# Game::new("t", 1, 1).run_headless_with(0, setup);
 ```
 
 A button already held when a pad is assigned is down but not pressed, so the
@@ -305,7 +305,7 @@ replug, and read back the rumble the game asked for.
 use ponko::input::{FakeGamepads, GamepadInfo, Rumble};
 let fake = FakeGamepads::new();
 let pad = fake.connect(GamepadInfo::new("Wireless Controller").ids(0x054c, 0x09cc));
-Game::new("t", 1, 1).gamepad_backend(fake.clone()).run_headless(2, |ctx| {
+Game::new("t", 1, 1).gamepad_backend(fake.clone()).run_headless_with(2, |ctx| {
     let slot = ctx.input.gamepads()[0];
     assert_eq!(ctx.input.action_glyphs("jump").len(), 0); // no actions installed
     ctx.input.rumble(slot, Rumble::new(1.0, 0.0).seconds(1.0));

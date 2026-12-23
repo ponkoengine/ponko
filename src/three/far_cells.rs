@@ -412,7 +412,7 @@ mod tests {
 
     #[test]
     fn a_far_cell_batch_follows_an_origin_shift_without_being_rebuilt() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let mut cell = FarCellBuilder::new(vec3(9000.0, 0.0, -4000.0));
             cell.add(
                 &MeshData::cube(10.0),

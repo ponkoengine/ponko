@@ -355,7 +355,7 @@ fn game(crowd: usize, ticks: u64, session: bool, physics: bool) -> u64 {
             out.store(local.stats().resimulated, std::sync::atomic::Ordering::Relaxed);
         });
     }
-    game.run_headless(ticks, move |ctx| {
+    game.run_headless_with(ticks, move |ctx| {
         ctx.world.reflect::<Pos>();
         ctx.world.reflect::<Vel>();
         ctx.world.reflect::<Player>();

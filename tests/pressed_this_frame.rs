@@ -18,7 +18,7 @@ fn record(scenario: InputScenario, ticks: u64) -> Vec<Vec<PressedInput>> {
     Game::new("pressed", 1, 1)
         .sim_system(move |ctx: &mut Ctx| log.borrow_mut().push(ctx.input.pressed_this_frame().collect()))
         .input_scenario(scenario)
-        .run_headless(ticks, |_| {});
+        .run_headless(ticks);
     Rc::try_unwrap(seen).unwrap().into_inner()
 }
 
@@ -137,7 +137,7 @@ fn rebinding_run(scenario: InputScenario) -> (Option<ButtonBinding>, Vec<(u64, b
             j.borrow_mut().push((tick, ctx.input.action_pressed("jump")));
         })
         .input_scenario(scenario)
-        .run_headless(10, |ctx| {
+        .run_headless_with(10, |ctx| {
             let mut map = ActionMap::default();
             map.set("jump", Action::Button(vec![ButtonBinding::Key(Key::Space)]));
             ctx.input.set_actions(map);

@@ -30,7 +30,7 @@ fn temp_dir(name: &str) -> PathBuf {
 fn crash_with(game: Game, message: String) {
     let result = catch_unwind(AssertUnwindSafe(|| {
         game.sim_system(move |_ctx: &mut Ctx| panic!("{message}"))
-            .run_headless(1, |_ctx| {});
+            .run_headless(1);
     }));
     assert!(result.is_err(), "the game panicked");
 }
@@ -230,10 +230,7 @@ fn headless_runs_write_no_reports_unless_asked() {
 fn reports_end_with_the_run() {
     let _turn = take_turn();
     let dir = temp_dir("ended");
-    Game::new("t", 1, 1)
-        .data_dir(&dir)
-        .crash_reports(true)
-        .run_headless(1, |_ctx| {});
+    Game::new("t", 1, 1).data_dir(&dir).crash_reports(true).run_headless(1);
     let later = catch_unwind(|| panic!("after the game"));
     assert!(later.is_err());
     assert!(crash::report("after the game").is_none());
@@ -310,7 +307,7 @@ fn a_fatal_error_writes_a_report() {
         .data_dir(&dir)
         .crash_reports(true)
         .try_setup(|_ctx| {
-            Err(ponko::error::Error::new(
+            Err::<(), _>(ponko::error::Error::new(
                 ponko::error::ErrorKind::NotFound,
                 "level1.json is missing",
             ))
@@ -332,7 +329,7 @@ fn the_last_lines_the_game_printed_are_in_the_report() {
     let dir = temp_dir("log");
     let game = Game::new("t", 1, 1).data_dir(&dir).crash_reports(true);
     let result = catch_unwind(AssertUnwindSafe(|| {
-        game.run_headless(1, |_ctx: &mut Ctx| -> () {
+        game.run_headless_with(1, |_ctx: &mut Ctx| -> () {
             // Straight to the process's standard error (the test harness
             // keeps what `eprintln!` prints for itself).
             let mut err = std::io::stderr();
@@ -366,7 +363,7 @@ fn report_from_a_run(dir: &Path, before_panic: impl FnOnce() + 'static) -> (Cras
         .crash_reports(CrashReports::on().on_crash(move |report| into.lock().unwrap().push(report.clone())));
     let started = std::time::Instant::now();
     let result = catch_unwind(AssertUnwindSafe(|| {
-        game.run_headless(1, move |_ctx: &mut Ctx| -> () {
+        game.run_headless_with(1, move |_ctx: &mut Ctx| -> () {
             before_panic();
             panic!("for the report");
         });

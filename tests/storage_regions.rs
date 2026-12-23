@@ -79,7 +79,7 @@ fn a_region_slot_loads_back_as_the_world() {
         *blob.0.lock().unwrap() = vec![1, 2, 3];
         let mut expected = 0;
         let b = blob.clone();
-        Game::new("t", 1, 1).data_dir(&dir).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).data_dir(&dir).run_headless_with(0, |ctx| {
             setup(ctx, format);
             ctx.storage.add_save_section("blob", b).unwrap();
             populate(&mut ctx.world);
@@ -96,7 +96,7 @@ fn a_region_slot_loads_back_as_the_world() {
         });
         *blob.0.lock().unwrap() = Vec::new();
         let b = blob.clone();
-        let world = Game::new("t", 1, 1).data_dir(&dir).run_headless(0, |ctx| {
+        let world = Game::new("t", 1, 1).data_dir(&dir).run_headless_with(0, |ctx| {
             setup(ctx, format);
             ctx.storage.add_save_section("blob", b).unwrap();
             ctx.load_world("world").unwrap();
@@ -112,7 +112,7 @@ fn only_what_changed_is_written_again() {
     let dir = temp_dir("dirty");
     let blob = Blob::default();
     let b = blob.clone();
-    Game::new("t", 1, 1).data_dir(&dir).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).data_dir(&dir).run_headless_with(0, |ctx| {
         setup(ctx, SaveFormat::Binary);
         ctx.storage.add_save_section("blob", b.clone()).unwrap();
         populate(&mut ctx.world);
@@ -168,7 +168,7 @@ fn only_what_changed_is_written_again() {
 #[test]
 fn a_region_slot_and_a_single_file_slot_replace_each_other() {
     let dir = temp_dir("replace");
-    let world = Game::new("t", 1, 1).data_dir(&dir).run_headless(0, |ctx| {
+    let world = Game::new("t", 1, 1).data_dir(&dir).run_headless_with(0, |ctx| {
         setup(ctx, SaveFormat::Binary);
         populate(&mut ctx.world);
         save(ctx);
@@ -198,14 +198,14 @@ fn a_section_the_game_lacks_or_cant_restore_fails_the_load() {
     let dir = temp_dir("sections");
     let blob = Blob::default();
     let b = blob.clone();
-    Game::new("t", 1, 1).data_dir(&dir).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).data_dir(&dir).run_headless_with(0, |ctx| {
         setup(ctx, SaveFormat::Json);
         ctx.storage.add_save_section("blob", b).unwrap();
         assert!(ctx.storage.add_save_section("not/a name", Blob::default()).is_err());
         ctx.world.spawn((Health(1),));
         save(ctx);
     });
-    Game::new("t", 1, 1).data_dir(&dir).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).data_dir(&dir).run_headless_with(0, |ctx| {
         setup(ctx, SaveFormat::Json);
         let e = ctx.world.spawn((Health(9),));
         let err = ctx.load_world("world").unwrap_err();
@@ -214,7 +214,7 @@ fn a_section_the_game_lacks_or_cant_restore_fails_the_load() {
     });
     *blob.0.lock().unwrap() = vec![0xFF];
     let b = blob.clone();
-    Game::new("t", 1, 1).data_dir(&dir).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).data_dir(&dir).run_headless_with(0, |ctx| {
         setup(ctx, SaveFormat::Json);
         ctx.storage.add_save_section("blob", b.clone()).unwrap();
         ctx.world.spawn((Health(1),));

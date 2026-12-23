@@ -68,7 +68,7 @@ pub fn run(b: &mut Bench) {
         if b.skips(name) {
             continue;
         }
-        let mut world = Game::new("ui draw bench", 1280, 720).run_headless(0, move |ctx| {
+        let mut world = Game::new("ui draw bench", 1280, 720).run_headless_with(0, move |ctx| {
             ctx.bench_ui_glyphs();
             let hud = build_ui(ctx);
             match change {

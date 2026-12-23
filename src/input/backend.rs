@@ -78,7 +78,7 @@ pub struct DeviceKey(pub u64);
 ///     fn set_rumble(&mut self, _device: DeviceKey, _levels: MotorLevels) {}
 /// }
 ///
-/// Game::new("t", 1, 1).gamepad_backend(Still { said_hello: false }).run_headless(1, |ctx| {
+/// Game::new("t", 1, 1).gamepad_backend(Still { said_hello: false }).run_headless_with(1, |ctx| {
 ///     assert_eq!(ctx.input.gamepads().len(), 1, "polled once before setup");
 /// });
 /// ```
@@ -476,7 +476,7 @@ impl Ctx {
 ///             ctx.world.spawn((Jumped,));
 ///         }
 ///     })
-///     .run_headless(3, |_| {});
+///     .run_headless(3);
 /// assert_eq!(world.len(), 1, "pressed once, on the frame after the script");
 /// ```
 #[derive(Debug, Clone, Default)]

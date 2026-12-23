@@ -133,7 +133,7 @@ fn main() {
         let world = Game::new("boids", 1, 1)
             .sim_system(flocking(bounds))
             // The two-argument form may borrow a local, here the timer.
-            .run_headless(ticks, |ctx| {
+            .run_headless_with(ticks, |ctx| {
                 spawn_boids(ctx, n, bounds);
                 start = ponko::perf::Instant::now();
             });

@@ -89,7 +89,7 @@ fn host_mod(id: &str) -> ModPack {
 }
 
 fn run(mods: &[&str], body: impl FnOnce(&mut Ctx)) {
-    Game::new("mod host", 1, 1).run_headless(0, |ctx| {
+    Game::new("mod host", 1, 1).run_headless_with(0, |ctx| {
         ctx.world.reflect::<Health>();
         let mut set = ModSet::new();
         for id in mods {
@@ -339,7 +339,7 @@ fn a_module_importing_the_new_host_functions_mounts_and_an_unknown_one_is_named(
     let manifest = r#"{"format":"ponko-mod","version":1,"id":"bad","code":"code.wasm"}"#;
     let wasm = wat::parse_str(r#"(module (import "ponko" "despawn" (func (param i64))))"#).unwrap();
     let pack = ModPack::from_files("bad", [("mod.json", manifest.as_bytes().to_vec()), ("code.wasm", wasm)]).unwrap();
-    Game::new("mod host", 1, 1).run_headless(0, |ctx| {
+    Game::new("mod host", 1, 1).run_headless_with(0, |ctx| {
         let err = ModSet::new().with(pack).mount(ctx).expect_err("refused");
         let text = err.to_string();
         assert!(text.contains("\"despawn\"") && text.contains("spawn_prefab"), "{text}");
@@ -369,7 +369,7 @@ fn a_loop_of_host_calls_stops_soon_and_leaves_no_entities() {
 
 #[test]
 fn a_mod_spawns_no_more_entities_than_its_limits() {
-    Game::new("mod host", 1, 1).run_headless(0, |ctx| {
+    Game::new("mod host", 1, 1).run_headless_with(0, |ctx| {
         ctx.world.reflect::<Health>();
         let limits = CodeLimits {
             entities_per_call: 3,

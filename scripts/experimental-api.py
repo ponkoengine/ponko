@@ -496,7 +496,7 @@ Failed in:
     covered_fail, experimental_fail = classify(output, names, ['fast'])
     assert covered_fail == [('inherent_method_missing', 'Game::new, previously in file src/game/mod.rs:5')]
     assert len(experimental_fail) == 4
-    assert classify(output.replace('Game::new', 'ConfiguredGame::hdr_outputs'), names, ['fast'])[0], \
+    assert classify(output.replace('Game::new', 'Game::hdr_outputs'), names, ['fast'])[0], \
         'a longer name is not a listed one'
 
     header = ('enum PonkoStatus ponko_a(int x);\n'

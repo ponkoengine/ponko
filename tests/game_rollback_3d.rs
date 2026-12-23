@@ -127,7 +127,7 @@ fn offline(ticks: u64) -> BTreeMap<u64, u64> {
         .system(move |ctx: &mut Ctx| {
             seen.lock().unwrap().insert(ctx.time.sim_tick(), world_hash(&ctx.world));
         })
-        .run_headless(ticks, setup);
+        .run_headless_with(ticks, setup);
     Arc::try_unwrap(hashes).unwrap().into_inner().unwrap()
 }
 
@@ -232,7 +232,7 @@ fn peer(me: usize, wire: Arc<Wire>) -> Peer {
                 rb.desync().is_some(),
             );
         })
-        .run_headless(PASSES, move |ctx| {
+        .run_headless_with(PASSES, move |ctx| {
             setup(ctx);
             let mut session = GameRollback::<Pad>::new(2, me)
                 .input_delay(DELAY)

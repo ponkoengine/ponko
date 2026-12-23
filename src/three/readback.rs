@@ -23,7 +23,7 @@ use glam::{UVec2, Vec4};
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let totals = ctx.gfx.create_gpu_buffer(4, &[]);
 ///     let pending: ponko::render::Readback = ctx.gfx.read_gpu_buffer(totals, 0..4);
 ///     // Never answered on the frame it was asked for.
@@ -204,7 +204,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let counts = ctx.gfx.create_gpu_buffer(64, &[]);
     ///     let pending = ctx.gfx.read_gpu_buffer(counts, 0..4); // elements 0 to 3
     ///     # let _ = pending;
@@ -249,7 +249,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let heat = ctx.gfx.create_render_target(64, 64);
     ///     // The 2 x 2 texels at the top left.
     ///     let pending = ctx.gfx.read_render_target(heat, uvec2(0, 0), uvec2(2, 2));
@@ -322,7 +322,7 @@ impl Graphics {
     ///     }
     ///     ctx.world.insert_resource(fire);
     /// }
-    /// # Game::new("t", 1, 1).headless_frames(true).system(read_fire).run_headless(3, |_| {});
+    /// # Game::new("t", 1, 1).headless_frames(true).system(read_fire).run_headless(3);
     /// ```
     pub fn readback(&mut self, read: Readback) -> Option<Result<&[Vec4], Error>> {
         let frame = self.frame;

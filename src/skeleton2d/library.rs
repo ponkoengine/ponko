@@ -73,7 +73,7 @@ impl Ctx {
     /// use ponko::assets::MemorySource;
     /// use ponko::prelude::*;
     /// use ponko::skeleton2d::Skeleton;
-    /// Game::new("bones", 64, 64).run_headless(0, |ctx| {
+    /// Game::new("bones", 64, 64).run_headless_with(0, |ctx| {
     ///     ctx.assets.add_source(MemorySource::new("built-in").with(
     ///         "crab.json",
     ///         r#"{ "format": "ponko-skeleton2d", "version": 1, "bones": [{ "name": "root" }] }"#,

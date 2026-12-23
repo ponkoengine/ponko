@@ -111,6 +111,54 @@ fn loop_end_turns_around_before_the_end_of_the_sound() {
 }
 
 #[test]
+fn loop_points_that_make_no_loop_play_the_whole_sound() {
+    let (mut audio, out) = mixer();
+    // Empty at 0, empty, reversed, past the end, and an end past the end.
+    for (start, end) in [
+        (0.0, Some(0.0)),
+        (0.2, Some(0.2)),
+        (0.3, Some(0.1)),
+        (0.9, None),
+        (0.0, Some(9.0)),
+    ] {
+        let song = two_tones(&mut audio, 400.0, 0.3, 600.0, 0.3);
+        audio.set_loop(song, start, end);
+        let voice = audio.play_ex(song, LOOP);
+        for _ in 0..2 {
+            let first = run(&mut audio, &out, 0.25);
+            assert!(amplitude(&first, 400.0) > 0.35, "{start} {end:?}");
+            let second = run(&mut audio, &out, 0.35);
+            assert!(
+                amplitude(&second[..second.len() - 2400], 600.0) > 0.35,
+                "{start} {end:?}"
+            );
+        }
+        audio.stop(voice);
+        run(&mut audio, &out, 0.1);
+    }
+    // A sound without a sample has nothing to loop: it ends.
+    let empty = audio.create(RATE, &[]);
+    audio.play_ex(empty, LOOP);
+    run(&mut audio, &out, 0.1);
+}
+
+#[test]
+fn a_loop_past_the_end_of_a_reloaded_shorter_file_plays_all_of_it() {
+    let (mut audio, out) = mixer();
+    let song = two_tones(&mut audio, 400.0, 0.3, 600.0, 0.3);
+    audio.set_loop(song, 0.35, Some(0.5));
+    // Hot reload brings 0.2 s of another tone.
+    let shorter: Vec<i16> = (0..RATE / 5)
+        .map(|i| ((i as f32 * 900.0 * std::f32::consts::TAU / RATE as f32).sin() * 13_000.0) as i16)
+        .collect();
+    let file = super::stream_decoder::tests::wav(RATE, &shorter);
+    audio.backend.replace(song.id, file.to_vec()).unwrap();
+    audio.play_ex(song, LOOP);
+    let mix = run(&mut audio, &out, 1.0);
+    assert!(amplitude(&mix, 900.0) > 0.35, "it loops whole");
+}
+
+#[test]
 fn volume_fades_over_the_time_given_then_holds() {
     let (mut audio, out) = mixer();
     let tone = sine(&mut audio, 400.0, 0.5, 1.0);

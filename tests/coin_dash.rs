@@ -145,12 +145,12 @@ fn temp_dir(name: &str) -> PathBuf {
 /// Plays round 1 to a win (chasing coins) with progress kept in `save`.
 fn win_a_round(save: &std::path::Path) -> World {
     let save = save.to_path_buf();
-    script_saving(Some(save), chase_nearest_coin).run_headless(ROUND_SECONDS as u64 * HZ, first_round)
+    script_saving(Some(save), chase_nearest_coin).run_headless_with(ROUND_SECONDS as u64 * HZ, first_round)
 }
 
 /// Starts on the title screen with progress in `save`, runs `ticks`, returns the world.
 fn open_game(save: Option<PathBuf>, ticks: u64) -> World {
-    script_saving(save, |_| {}).run_headless(ticks, on_title)
+    script_saving(save, |_| {}).run_headless_with(ticks, on_title)
 }
 
 // ---- Rounds -----------------------------------------------------------------
@@ -158,7 +158,7 @@ fn open_game(save: Option<PathBuf>, ticks: u64) -> World {
 // ANCHOR: win
 #[test]
 fn collecting_every_coin_wins_the_round() {
-    let mut world = script(chase_nearest_coin).run_headless(ROUND_SECONDS as u64 * HZ, first_round);
+    let mut world = script(chase_nearest_coin).run_headless_with(ROUND_SECONDS as u64 * HZ, first_round);
     let round = world.resource::<Round>().clone();
     assert_eq!(screen(&world), Screen::Result(Outcome::Won));
     assert_eq!((round.collected, round.number), (COINS, 1));
@@ -179,7 +179,7 @@ fn a_finished_round_stays_finished_until_the_player_moves_on() {
             assert_eq!(*frozen.get_or_insert(seen), seen, "state changed after winning");
         }
     })
-    .run_headless(ROUND_SECONDS as u64 * HZ, first_round);
+    .run_headless_with(ROUND_SECONDS as u64 * HZ, first_round);
     assert_eq!(screen(&world), Screen::Result(Outcome::Won));
     assert_eq!(world.query::<&Player>().iter().count(), 1);
 }
@@ -187,7 +187,7 @@ fn a_finished_round_stays_finished_until_the_player_moves_on() {
 #[test]
 fn running_out_of_time_loses_the_round() {
     let ticks = ROUND_SECONDS as u64 * HZ + 10; // a few spare ticks for rounding
-    let world = script(|_| {}).run_headless(ticks, first_round);
+    let world = script(|_| {}).run_headless_with(ticks, first_round);
     let round = world.resource::<Round>();
     assert_eq!(screen(&world), Screen::Result(Outcome::Lost));
     assert_eq!((round.collected, round.time_left), (0, 0.0));
@@ -223,13 +223,13 @@ fn assert_fresh_round(world: &mut World, number: u32) {
 #[test]
 fn playing_again_after_a_win_starts_a_fresh_round() {
     let mut world =
-        script(restart_when_over(chase_nearest_coin)).run_headless(2 * ROUND_SECONDS as u64 * HZ, first_round);
+        script(restart_when_over(chase_nearest_coin)).run_headless_with(2 * ROUND_SECONDS as u64 * HZ, first_round);
     assert_fresh_round(&mut world, 2);
 }
 
 #[test]
 fn playing_again_after_a_loss_starts_a_fresh_round() {
-    let mut world = script(restart_when_over(|_| {})).run_headless(2 * ROUND_SECONDS as u64 * HZ, first_round);
+    let mut world = script(restart_when_over(|_| {})).run_headless_with(2 * ROUND_SECONDS as u64 * HZ, first_round);
     assert_fresh_round(&mut world, 2);
 }
 
@@ -245,7 +245,7 @@ fn restart_works_in_the_middle_of_a_round_too() {
             ctx.quit();
         }
     })
-    .run_headless(10 * HZ, first_round);
+    .run_headless_with(10 * HZ, first_round);
     assert!(taken_before_restart.get() > 0, "the round was under way");
     assert_fresh_round(&mut world, 2);
 }
@@ -259,7 +259,7 @@ fn the_next_round_can_be_won_too() {
         }
         chase_nearest_coin(ctx);
     })
-    .run_headless(2 * ROUND_SECONDS as u64 * HZ, first_round);
+    .run_headless_with(2 * ROUND_SECONDS as u64 * HZ, first_round);
     let round = world.resource::<Round>().clone();
     assert_eq!(
         (screen(&world), round.number, round.collected),
@@ -271,13 +271,13 @@ fn the_next_round_can_be_won_too() {
 #[test]
 fn rounds_are_reproducible_and_each_round_has_its_own_layout() {
     // Round 1 starts with the first tick.
-    let layout_after = |ticks| coin_layout(&mut script(|_| {}).run_headless(ticks, first_round));
+    let layout_after = |ticks| coin_layout(&mut script(|_| {}).run_headless_with(ticks, first_round));
     assert_eq!(layout_after(1), layout_after(1), "same seed, same coins");
     assert_eq!(layout_after(1).len(), COINS);
 
     // Same inputs on both runs: identical games, tick for tick.
     let play =
-        || script(restart_when_over(chase_nearest_coin)).run_headless(2 * ROUND_SECONDS as u64 * HZ, first_round);
+        || script(restart_when_over(chase_nearest_coin)).run_headless_with(2 * ROUND_SECONDS as u64 * HZ, first_round);
     let (mut a, mut b) = (play(), play());
     assert_eq!(coin_layout(&mut a), coin_layout(&mut b));
     assert_eq!(a.resource::<Round>().time_left, b.resource::<Round>().time_left);
@@ -289,7 +289,7 @@ fn rounds_are_reproducible_and_each_round_has_its_own_layout() {
 #[test]
 fn the_player_stays_in_the_arena_and_diagonals_are_not_faster() {
     let ticks = HZ; // one second
-    let mut world = script(|ctx| intent(ctx).direction = vec2(1.0, 1.0)).run_headless(1, first_round);
+    let mut world = script(|ctx| intent(ctx).direction = vec2(1.0, 1.0)).run_headless_with(1, first_round);
     let moved = world
         .query::<(&Transform2D, &Player)>()
         .iter()
@@ -304,7 +304,7 @@ fn the_player_stays_in_the_arena_and_diagonals_are_not_faster() {
         "moved {moved}, expected length {one_tick}"
     );
 
-    let mut world = script(|ctx| intent(ctx).direction = vec2(1.0, 1.0)).run_headless(ticks * 10, first_round);
+    let mut world = script(|ctx| intent(ctx).direction = vec2(1.0, 1.0)).run_headless_with(ticks * 10, first_round);
     let at = world
         .query::<(&Transform2D, &Player)>()
         .iter()
@@ -319,7 +319,7 @@ fn the_player_stays_in_the_arena_and_diagonals_are_not_faster() {
 
 #[test]
 fn the_game_starts_on_an_empty_title_screen_that_ignores_movement() {
-    let world = script(|ctx| intent(ctx).direction = vec2(1.0, 0.0)).run_headless(2 * HZ, on_title);
+    let world = script(|ctx| intent(ctx).direction = vec2(1.0, 0.0)).run_headless_with(2 * HZ, on_title);
     assert_eq!(screen(&world), Screen::Title);
     assert_eq!(world.resource::<Round>().number, 0);
     assert!(world.is_empty(), "no player and no coins before the first round");
@@ -333,7 +333,7 @@ fn confirm_on_the_title_screen_starts_round_one() {
             ctx.quit();
         }
     })
-    .run_headless(10, on_title);
+    .run_headless_with(10, on_title);
     assert_fresh_round(&mut world, 1);
 }
 
@@ -344,7 +344,7 @@ fn restart_and_pause_do_not_start_a_round_from_the_title_screen() {
         i.restart = true;
         i.direction = vec2(1.0, 1.0);
     })
-    .run_headless(5, on_title);
+    .run_headless_with(5, on_title);
     assert_eq!(screen(&world), Screen::Title);
 }
 
@@ -359,7 +359,7 @@ fn pause_or_back_on_the_title_screen_quits_the_game() {
                 press(intent(ctx));
             }
         })
-        .run_headless(100, on_title);
+        .run_headless_with(100, on_title);
         assert_eq!(ticks.get(), 3, "the game stops on the tick after the request");
     }
 }
@@ -388,7 +388,7 @@ fn pausing_freezes_the_round_and_resuming_continues_it() {
         }
         chase_nearest_coin(ctx);
     })
-    .run_headless(6 * HZ + 1, first_round);
+    .run_headless_with(6 * HZ + 1, first_round);
     assert!(at_pause.borrow().is_some(), "the game was paused");
     // Resumed on the last tick: the clock runs again from where it stopped.
     assert_eq!(screen(&world), Screen::Playing);
@@ -419,7 +419,7 @@ fn pause_toggles_with_the_pause_button_and_confirm_resumes() {
             _ => {}
         }
     })
-    .run_headless(10, first_round);
+    .run_headless_with(10, first_round);
     use Screen::*;
     // Each entry is the screen at the start of a tick, before that tick's rules ran,
     // so a request made on tick `t` shows on tick `t + 1`.
@@ -444,7 +444,7 @@ fn restart_from_the_pause_screen_starts_a_fresh_round_and_back_returns_to_the_ti
         }
         chase_nearest_coin(ctx);
     })
-    .run_headless(5 * HZ, first_round);
+    .run_headless_with(5 * HZ, first_round);
     assert_fresh_round(&mut world, 2);
 
     let world = script(|ctx| match ctx.time.sim_tick() {
@@ -455,7 +455,7 @@ fn restart_from_the_pause_screen_starts_a_fresh_round_and_back_returns_to_the_ti
         }
         _ => {}
     })
-    .run_headless(20, first_round);
+    .run_headless_with(20, first_round);
     assert_eq!(screen(&world), Screen::Title);
     assert!(world.is_empty(), "the field is cleared");
     assert_eq!(world.resource::<Round>().number, 1, "the round counter goes on");
@@ -463,7 +463,7 @@ fn restart_from_the_pause_screen_starts_a_fresh_round_and_back_returns_to_the_ti
 
 #[test]
 fn back_does_nothing_while_playing() {
-    let world = script(|ctx| intent(ctx).back = true).run_headless(HZ, first_round);
+    let world = script(|ctx| intent(ctx).back = true).run_headless_with(HZ, first_round);
     assert_eq!(screen(&world), Screen::Playing);
 }
 
@@ -484,7 +484,7 @@ fn result_screen_offers_play_again_and_back_to_the_title() {
             intent(ctx).confirm = true;
         }
     })
-    .run_headless(5 * ROUND_SECONDS as u64 * HZ, on_title);
+    .run_headless_with(5 * ROUND_SECONDS as u64 * HZ, on_title);
     assert_eq!(screen(&world), Screen::Title);
     let round = world.resource::<Round>();
     assert_eq!(round.number, 2, "title, round 1, round 2");
@@ -499,7 +499,7 @@ fn pause_on_the_result_screen_goes_back_to_the_title() {
             ctx.quit();
         }
     })
-    .run_headless(2 * ROUND_SECONDS as u64 * HZ, first_round);
+    .run_headless_with(2 * ROUND_SECONDS as u64 * HZ, first_round);
     assert_eq!(screen(&world), Screen::Title);
 }
 
@@ -520,7 +520,7 @@ fn each_screen_shows_its_own_text() {
     );
     assert!(text_title.contains("No rounds played yet"), "{text_title}");
 
-    let playing = script(|_| {}).run_headless(1, first_round);
+    let playing = script(|_| {}).run_headless_with(1, first_round);
     assert!(
         screen_lines(&playing).is_empty(),
         "the HUD line is drawn by hud, nothing else"
@@ -531,10 +531,10 @@ fn each_screen_shows_its_own_text() {
             intent(ctx).pause = true;
         }
     })
-    .run_headless(3, first_round);
+    .run_headless_with(3, first_round);
     assert!(text(&paused).contains("Paused"), "{}", text(&paused));
 
-    let won = script(chase_nearest_coin).run_headless(ROUND_SECONDS as u64 * HZ, first_round);
+    let won = script(chase_nearest_coin).run_headless_with(ROUND_SECONDS as u64 * HZ, first_round);
     let text_won = text(&won);
     assert!(
         text_won.contains("You win!") && text_won.contains("Time "),
@@ -542,7 +542,7 @@ fn each_screen_shows_its_own_text() {
     );
     assert!(text_won.contains("Enter: play again"), "{text_won}");
 
-    let lost = script(|_| {}).run_headless(ROUND_SECONDS as u64 * HZ + 10, first_round);
+    let lost = script(|_| {}).run_headless_with(ROUND_SECONDS as u64 * HZ + 10, first_round);
     let text_lost = text(&lost);
     assert!(
         text_lost.contains("Time's up") && text_lost.contains(&format!("Coins 0/{COINS}")),
@@ -662,7 +662,7 @@ fn a_missing_save_file_is_a_first_run_and_is_only_written_when_a_round_ends() {
         32 => intent(ctx).back = true,
         _ => {}
     })
-    .run_headless(40, on_title);
+    .run_headless_with(40, on_title);
     assert_eq!(screen(&quit_midway), Screen::Title);
     assert_eq!(quit_midway.resource::<Progress>().rounds_played, 0);
     assert!(!path.exists());
@@ -737,7 +737,7 @@ fn an_unreadable_save_location_does_not_stop_the_game() {
     assert_eq!(*world.resource::<Progress>(), Progress::default());
 
     // Losing a round tries to save, fails, says so, and the game carries on.
-    let lost = script_saving(Some(path), |_| {}).run_headless(ROUND_SECONDS as u64 * HZ + 10, first_round);
+    let lost = script_saving(Some(path), |_| {}).run_headless_with(ROUND_SECONDS as u64 * HZ + 10, first_round);
     assert_eq!(screen(&lost), Screen::Result(Outcome::Lost));
     assert!(lost.resource::<SaveFile>().save_failed);
     let lines: Vec<String> = screen_lines(&lost).into_iter().map(|l| l.text).collect();
@@ -757,7 +757,7 @@ fn an_unreadable_save_location_does_not_stop_the_game() {
 
 #[test]
 fn a_game_without_a_save_path_just_does_not_keep_progress() {
-    let won = script(chase_nearest_coin).run_headless(ROUND_SECONDS as u64 * HZ, first_round);
+    let won = script(chase_nearest_coin).run_headless_with(ROUND_SECONDS as u64 * HZ, first_round);
     assert_eq!(won.resource::<SaveFile>().load, LoadStatus::Fresh);
     assert!(!won.resource::<SaveFile>().save_failed);
     assert_eq!(won.resource::<Progress>().rounds_won, 1);
@@ -837,7 +837,7 @@ fn a_whole_session_can_be_played_from_key_presses() {
         }
         log.borrow_mut().push((ctx.time.sim_tick(), screen(&ctx.world)));
     })
-    .run_headless(1800, {
+    .run_headless_with(1800, {
         let path = path.clone();
         move |ctx| setup_with(ctx, Some(path))
     });
@@ -864,7 +864,7 @@ fn a_whole_session_can_be_played_from_key_presses() {
 
 #[test]
 fn keys_and_gamepad_map_to_the_same_intent() {
-    Game::new("t", 800, 600).run_headless(0, |ctx| {
+    Game::new("t", 800, 600).run_headless_with(0, |ctx| {
         setup_playing(ctx);
         // Keyboard: A is left, S is down.
         ctx.input.feed(InputEvent::Key(Key::A, true));
@@ -925,7 +925,7 @@ fn every_button_binding_sets_its_own_request_which_the_sim_takes_once() {
     for (name, flag, presses) in table {
         for (press, release) in presses {
             // A fresh game per press: the engine keeps "pressed" until the frame ends.
-            Game::new("t", 800, 600).run_headless(0, |ctx| {
+            Game::new("t", 800, 600).run_headless_with(0, |ctx| {
                 setup_with(ctx, None);
                 assert!(!flag(ctx.world.resource::<Intent>()), "{name}: not pressed yet");
                 ctx.input.feed(press);
@@ -1071,7 +1071,7 @@ fn settings_of(ctx: &Ctx) -> Settings {
 
 #[test]
 fn the_settings_screen_opens_from_the_title_and_leaves_with_its_back_button() {
-    Game::new("t", 800, 600).run_headless(0, |ctx| {
+    Game::new("t", 800, 600).run_headless_with(0, |ctx| {
         open_settings(ctx, None);
         assert!(
             ctx.ui.wants_keyboard(),
@@ -1092,7 +1092,7 @@ fn the_settings_screen_opens_from_the_title_and_leaves_with_its_back_button() {
 
 #[test]
 fn escape_and_the_east_button_close_the_settings_screen_too() {
-    Game::new("t", 800, 600).run_headless(0, |ctx| {
+    Game::new("t", 800, 600).run_headless_with(0, |ctx| {
         open_settings(ctx, None);
         // The engine pops a screen on cancel; the game follows.
         ui_frame(
@@ -1118,7 +1118,7 @@ fn escape_and_the_east_button_close_the_settings_screen_too() {
 
 #[test]
 fn tab_shift_tab_and_arrows_reach_every_control_in_a_sensible_order() {
-    Game::new("t", 800, 600).run_headless(0, |ctx| {
+    Game::new("t", 800, 600).run_headless_with(0, |ctx| {
         open_settings(ctx, None);
         let mut order = Vec::new();
         for _ in 0..40 {
@@ -1185,7 +1185,7 @@ fn the_ui_scale_steps_through_the_offered_sizes_and_scales_the_screen() {
         (1.25, 1.5, 0.75),
         "stops at the ends"
     );
-    Game::new("t", 800, 600).run_headless(0, |ctx| {
+    Game::new("t", 800, 600).run_headless_with(0, |ctx| {
         open_settings(ctx, None);
         let back = bounds(ctx, "Back").size();
         assert_eq!(back, vec2(120.0, 36.0), "100%: the sizes the layout asks for");
@@ -1222,7 +1222,7 @@ fn the_ui_scale_steps_through_the_offered_sizes_and_scales_the_screen() {
 
 #[test]
 fn the_volume_slider_changes_the_saved_volume() {
-    Game::new("t", 800, 600).run_headless(0, |ctx| {
+    Game::new("t", 800, 600).run_headless_with(0, |ctx| {
         open_settings(ctx, None);
         assert_eq!(settings_of(ctx).volume, Settings::default().volume);
         tab_to(ctx, "Volume");
@@ -1263,7 +1263,7 @@ fn rebind_key_through_the_screen(ctx: &mut Ctx, control: Control, key: Key) {
 // ANCHOR: rebind_test
 #[test]
 fn rebinding_a_key_changes_what_the_game_reads() {
-    Game::new("t", 800, 600).run_headless(0, |ctx| {
+    Game::new("t", 800, 600).run_headless_with(0, |ctx| {
         open_settings(ctx, None);
         tab_to(ctx, "Restart round key");
         press_confirm(ctx);
@@ -1315,7 +1315,7 @@ fn rebinding_a_key_changes_what_the_game_reads() {
 
 #[test]
 fn the_hints_on_the_other_screens_show_the_rebound_keys() {
-    Game::new("t", 800, 600).run_headless(0, |ctx| {
+    Game::new("t", 800, 600).run_headless_with(0, |ctx| {
         open_settings(ctx, None);
         rebind_key_through_the_screen(ctx, Control::Confirm, Key::K);
         rebind_key_through_the_screen(ctx, Control::Back, Key::B);
@@ -1331,7 +1331,7 @@ fn the_hints_on_the_other_screens_show_the_rebound_keys() {
 
 #[test]
 fn a_refused_key_keeps_the_prompt_open_and_says_why_and_escape_cancels() {
-    Game::new("t", 800, 600).run_headless(0, |ctx| {
+    Game::new("t", 800, 600).run_headless_with(0, |ctx| {
         open_settings(ctx, None);
         tab_to(ctx, "Confirm key");
         press_confirm(ctx);
@@ -1385,7 +1385,7 @@ fn a_refused_key_keeps_the_prompt_open_and_says_why_and_escape_cancels() {
 
 #[test]
 fn reset_to_defaults_restores_controls_scale_and_volume() {
-    Game::new("t", 800, 600).run_headless(0, |ctx| {
+    Game::new("t", 800, 600).run_headless_with(0, |ctx| {
         open_settings(ctx, None);
         rebind_key_through_the_screen(ctx, Control::Pause, Key::X);
         tab_to(ctx, "Larger UI");
@@ -1408,7 +1408,7 @@ fn chosen_settings_are_saved_when_leaving_and_come_back_next_run() {
     let path = dir.join("progress.json");
     let seen = Rc::new(RefCell::new(None));
     let kept = seen.clone();
-    Game::new("t", 800, 600).run_headless(0, |ctx| {
+    Game::new("t", 800, 600).run_headless_with(0, |ctx| {
         open_settings(ctx, Some(path.clone()));
         rebind_key_through_the_screen(ctx, Control::Confirm, Key::K);
         tab_to(ctx, "Larger UI");
@@ -1427,7 +1427,7 @@ fn chosen_settings_are_saved_when_leaving_and_come_back_next_run() {
     assert!(!dir.join("progress.json").exists(), "no progress was made");
 
     // A new run reads them back, and the bindings are installed.
-    Game::new("t", 800, 600).run_headless(0, |ctx| {
+    Game::new("t", 800, 600).run_headless_with(0, |ctx| {
         setup_with(ctx, Some(path.clone()));
         assert_eq!(ctx.world.resource::<SettingsFile>().load, LoadStatus::Loaded);
         assert_eq!(settings_of(ctx), chosen);
@@ -1526,7 +1526,7 @@ fn settings_that_cannot_be_written_do_not_stop_the_game() {
     let dir = temp_dir("settings-readonly");
     let blocker = dir.join("blocker");
     std::fs::write(&blocker, b"x").unwrap();
-    let world = Game::new("t", 800, 600).run_headless(0, |ctx| {
+    let world = Game::new("t", 800, 600).run_headless_with(0, |ctx| {
         open_settings(ctx, Some(blocker.join("progress.json")));
         intent(ctx).close_settings = true;
         rules_then_screen(ctx);
@@ -1621,7 +1621,7 @@ fn the_gamepad_prompt_reserves_what_the_menus_use() {
 
 #[test]
 fn the_gamepad_prompt_refuses_the_dpad_in_the_screen_and_takes_another_button() {
-    Game::new("t", 800, 600).run_headless(0, |ctx| {
+    Game::new("t", 800, 600).run_headless_with(0, |ctx| {
         open_settings(ctx, None);
         tab_to(ctx, "Restart round gamepad button");
         press_confirm(ctx);
@@ -1677,7 +1677,7 @@ fn the_gamepad_prompt_refuses_the_dpad_in_the_screen_and_takes_another_button() 
 
 #[test]
 fn the_settings_screen_says_which_keys_belong_to_the_menus() {
-    Game::new("t", 800, 600).run_headless(0, |ctx| {
+    Game::new("t", 800, 600).run_headless_with(0, |ctx| {
         open_settings(ctx, None);
         let tree = ctx.ui.accessibility_tree();
         let hint = tree
@@ -1704,7 +1704,7 @@ fn rebound_controls_become_bindings_that_keep_the_resolved_action_ids() {
     let mut controls = Controls::default();
     controls.set_key(Control::MoveLeft, Key::J).unwrap();
     controls.set_pad(Control::Pause, GamepadButton::Select).unwrap();
-    Game::new("t", 800, 600).run_headless(0, |ctx| {
+    Game::new("t", 800, 600).run_headless_with(0, |ctx| {
         setup_playing(ctx);
         let act = *ctx.world.resource::<Act>();
         ctx.input.set_actions(settings::bindings_for(&controls));
@@ -1746,7 +1746,7 @@ fn controls_read_back_from_their_bindings_and_from_a_loaded_actions_file() {
 
 #[test]
 fn the_settings_screen_shows_the_installed_bindings_not_a_copy() {
-    Game::new("t", 800, 600).run_headless(0, |ctx| {
+    Game::new("t", 800, 600).run_headless_with(0, |ctx| {
         setup_with(ctx, None);
         // Bindings installed behind the settings' back, as a user-edited
         // actions file would be: the screen reads them from the map.
@@ -1778,7 +1778,7 @@ fn the_default_controls_are_the_default_bindings() {
 
 #[test]
 fn every_screen_fits_the_window_at_every_ui_scale() {
-    Game::new("t", 800, 600).run_headless(0, |ctx| {
+    Game::new("t", 800, 600).run_headless_with(0, |ctx| {
         setup_with(ctx, None);
         // As many lines as a screen ever has: damaged saves and a failed write.
         ctx.world.resource_mut::<SaveFile>().load = LoadStatus::Recovered;
@@ -1817,7 +1817,7 @@ use game::smoke::{MAX_TICKS, Smoke, setup_smoke, smoke_game};
 
 fn walk_through(save: &std::path::Path) -> game::smoke::Report {
     let game = Game::new("Coin Dash", ARENA.x as u32, ARENA.y as u32).data_dir(folder_of(save));
-    let mut world = smoke_game(game).run_headless(MAX_TICKS + 1, |ctx| {
+    let mut world = smoke_game(game).run_headless_with(MAX_TICKS + 1, |ctx| {
         setup_smoke(ctx, None, "headless");
     });
     let smoke = world.remove_resource::<Smoke>().unwrap();
@@ -1876,7 +1876,7 @@ fn the_smoke_walk_through_gives_up_instead_of_hanging() {
     let mut world = Game::new("coin dash stuck", 800, 600)
         .seed(SEED)
         .sim_system(game::smoke::autoplay)
-        .run_headless(MAX_TICKS + 1, |ctx| {
+        .run_headless_with(MAX_TICKS + 1, |ctx| {
             setup_with(ctx, None);
             setup_smoke(ctx, None, "headless");
             ctx.world.insert_resource(State::new(Screen::Paused)); // nothing here moves it on
@@ -1978,7 +1978,7 @@ fn a_round_can_be_played_by_touch_alone() {
             log.borrow_mut().push((tick, on));
         })
         .plugin(CoinDash)
-        .run_headless(1600, |_| {});
+        .run_headless(1600);
     let seen = seen.borrow();
     let at = |tick: u64| seen.iter().find(|(t, _)| *t == tick).unwrap().1;
     assert_eq!(at(4), Screen::Title);

@@ -26,7 +26,7 @@ pub struct Spin;
 pub const TITLE: &str = "{{project-name}}";
 
 /// The whole game, ready to `run()` in a window or `run_headless(ticks)`.
-pub fn game() -> ConfiguredGame {
+pub fn game() -> Game {
     Game::new(TITLE, 1280, 720)
         // The folder of the player's saves and crash reports: keep it once
         // the game is out.

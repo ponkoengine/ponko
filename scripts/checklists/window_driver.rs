@@ -27,7 +27,7 @@ fn main() {
     let mut icon = 0_usize;
     Game::new("Ponko: window checks", 800, 600)
         .restore_window_settings(true)
-        .run(move |ctx: &mut Ctx| {
+        .setup(move |ctx: &mut Ctx| {
             if ctx.input.key_pressed(Key::F1) {
                 let next = match ctx.window.mode() {
                     WindowMode::Windowed => WindowMode::Borderless(None),
@@ -78,5 +78,5 @@ fn main() {
             if ctx.input.key_pressed(Key::Escape) {
                 ctx.quit();
             }
-        });
+        }).run();
 }

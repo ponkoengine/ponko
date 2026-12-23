@@ -477,7 +477,7 @@ mod character {
                     checked.1 += 1;
                 }
             })
-            .run_headless(300, |ctx| {
+            .run_headless_with(300, |ctx| {
                 level(ctx);
                 ctx.world.insert_resource(Expected::default());
                 ctx.world
@@ -594,7 +594,7 @@ mod character {
                 }
                 ctx.world.insert_resource(s);
             })
-            .run_headless(400, |ctx| {
+            .run_headless_with(400, |ctx| {
                 level(ctx);
                 ctx.world.insert_resource(Session::default());
                 ctx.world

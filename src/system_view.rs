@@ -88,7 +88,7 @@ use crate::{
 ///         Phase::AfterPhysics,
 ///         hurt.access(ponko::access::SystemAccess::new().write::<Health>().send_events::<Died>().commands()),
 ///     )
-///     .run_headless(3, |ctx| {
+///     .run_headless_with(3, |ctx| {
 ///         ctx.world.spawn((Health(2),));
 ///     });
 /// assert!(world.is_empty());

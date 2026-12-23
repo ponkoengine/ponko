@@ -90,7 +90,7 @@ struct Bone {
 ///
 /// ```
 /// use ponko::prelude::*;
-/// Game::new("t", 1, 1).physics3d(vec3(0.0, -9.81, 0.0)).run_headless(1, |ctx| {
+/// Game::new("t", 1, 1).physics3d(vec3(0.0, -9.81, 0.0)).run_headless_with(1, |ctx| {
 ///     let skeleton = ponko::anim::Skeleton::new(vec![
 ///         ponko::anim::SkeletonJoint::new("hips", None).with_rest(ponko::d3::Transform::at(vec3(0.0, 1.0, 0.0))),
 ///         ponko::anim::SkeletonJoint::new("head", 0).with_rest(ponko::d3::Transform::at(vec3(0.0, 0.8, 0.0))),
@@ -116,7 +116,7 @@ impl Ragdoll3D {
     /// The body that bone `joint` (a skeleton joint index) became.
     /// ```
     /// # use ponko::prelude::*;
-    /// # Game::new("t", 1, 1).physics3d(Vec3::ZERO).run_headless(1, |ctx| {
+    /// # Game::new("t", 1, 1).physics3d(Vec3::ZERO).run_headless_with(1, |ctx| {
     /// # let skeleton = ponko::anim::Skeleton::new(vec![ponko::anim::SkeletonJoint::new("hips", None)]);
     /// # let e = ctx.world.spawn((ponko::d3::Transform::default(), skeleton));
     /// ctx.start_ragdoll(e, &[ponko::d3::RagdollBone::new("hips", 0.15)]).unwrap();
@@ -130,7 +130,7 @@ impl Ragdoll3D {
     /// Every bone's (joint index, body).
     /// ```
     /// # use ponko::prelude::*;
-    /// # Game::new("t", 1, 1).physics3d(Vec3::ZERO).run_headless(1, |ctx| {
+    /// # Game::new("t", 1, 1).physics3d(Vec3::ZERO).run_headless_with(1, |ctx| {
     /// # let skeleton = ponko::anim::Skeleton::new(vec![ponko::anim::SkeletonJoint::new("hips", None)]);
     /// # let e = ctx.world.spawn((ponko::d3::Transform::default(), skeleton));
     /// # ctx.start_ragdoll(e, &[ponko::d3::RagdollBone::new("hips", 0.15)]).unwrap();
@@ -146,7 +146,7 @@ impl Ragdoll3D {
     /// [`Ctx::stop_ragdoll`] (its bodies are gone then).
     /// ```
     /// # use ponko::prelude::*;
-    /// # Game::new("t", 1, 1).physics3d(Vec3::ZERO).run_headless(1, |ctx| {
+    /// # Game::new("t", 1, 1).physics3d(Vec3::ZERO).run_headless_with(1, |ctx| {
     /// # let skeleton = ponko::anim::Skeleton::new(vec![ponko::anim::SkeletonJoint::new("hips", None)]);
     /// # let e = ctx.world.spawn((ponko::d3::Transform::default(), skeleton));
     /// # ctx.start_ragdoll(e, &[ponko::d3::RagdollBone::new("hips", 0.15)]).unwrap();
@@ -320,7 +320,7 @@ impl Ctx {
     /// animation should start from there. Does nothing without a ragdoll.
     /// ```
     /// # use ponko::prelude::*;
-    /// # Game::new("t", 1, 1).physics3d(Vec3::ZERO).run_headless(1, |ctx| {
+    /// # Game::new("t", 1, 1).physics3d(Vec3::ZERO).run_headless_with(1, |ctx| {
     /// # let skeleton = ponko::anim::Skeleton::new(vec![ponko::anim::SkeletonJoint::new("hips", None)]);
     /// # let e = ctx.world.spawn((ponko::d3::Transform::default(), skeleton));
     /// # ctx.start_ragdoll(e, &[ponko::d3::RagdollBone::new("hips", 0.15)]).unwrap();

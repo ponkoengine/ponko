@@ -107,7 +107,7 @@ both together:
 ```rust
 # use ponko::prelude::*;
 # use ponko::water::{Water, WaterDesc, WaterGlint};
-# Game::new("sea", 320, 180).run_headless(0, |ctx| {
+# Game::new("sea", 320, 180).run_headless_with(0, |ctx| {
 let sea = WaterDesc::sea(0.0, vec2(-0.8, 0.5), 1.2);
 let water = Water::spawn_with_glint(ctx, sea, WaterGlint::new(0.4, 300.0));
 # assert_eq!(ctx.world.get::<Water>(water).unwrap().glint(), WaterGlint::new(0.4, 300.0));
@@ -155,7 +155,7 @@ glint (left) and `WaterGlint::default().with_low_sun(LowSunGlint::default())`
 ```rust
 # use ponko::prelude::*;
 # use ponko::water::{LowSunGlint, Water, WaterDesc, WaterGlint};
-# Game::new("sea", 320, 180).run_headless(0, |ctx| {
+# Game::new("sea", 320, 180).run_headless_with(0, |ctx| {
 let dusk = WaterGlint::default().with_low_sun(LowSunGlint::default().with_elevation(12.0));
 let sea = Water::spawn_with_glint(ctx, WaterDesc::sea(0.0, vec2(-0.8, 0.5), 1.2), dusk);
 # assert_eq!(ctx.world.get::<Water>(sea).unwrap().glint(), dusk);
@@ -200,7 +200,7 @@ fn dusk(ctx: &mut Ctx) {
         water.set_glint(glint);
     });
 }
-# Game::new("sea", 320, 180).plugin(WaterPlugin).system(dusk).run_headless(2, |ctx| {
+# Game::new("sea", 320, 180).plugin(WaterPlugin).system(dusk).run_headless_with(2, |ctx| {
 #     Water::spawn(ctx, WaterDesc::sea(0.0, vec2(-0.8, 0.5), 1.2));
 # });
 ```
@@ -254,7 +254,7 @@ surface is) take a ground point and a time:
 ```rust
 # use ponko::prelude::*;
 # use ponko::water::{Water, WaterDesc};
-# Game::new("sea", 320, 180).run_headless(0, |ctx| {
+# Game::new("sea", 320, 180).run_headless_with(0, |ctx| {
 let sea = Water::spawn(ctx, WaterDesc::sea(0.0, vec2(1.0, 0.0), 1.2));
 let water = ctx.world.get::<Water>(sea).unwrap();
 let t = ctx.time.elapsed() as f32;
@@ -293,7 +293,7 @@ long a game runs.
 ```rust
 # use ponko::prelude::*;
 # use ponko::water::{Water, WaterDesc, WaveSpectrum, Waves};
-# Game::new("sea", 320, 180).run_headless(0, |ctx| {
+# Game::new("sea", 320, 180).run_headless_with(0, |ctx| {
 let storm = WaveSpectrum::new(vec2(12.0, 4.0), 2.5) // wind in m/s, height in m
     .with_tile(256.0, 128)
     .with_choppiness(1.2)

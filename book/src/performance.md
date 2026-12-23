@@ -470,7 +470,7 @@ fn gpu_time(ctx: &mut Ctx) {
         Some(why) => println!("no GPU time: {why}"),
     }
 }
-# Game::new("t", 1, 1).system(gpu_time).run_headless(1, |_| {});
+# Game::new("t", 1, 1).system(gpu_time).run_headless(1);
 ```
 
 ### Benchmark runs
