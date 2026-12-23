@@ -8,10 +8,11 @@ use eframe::egui::{
 
 use crate::document;
 use crate::editor::{Editor, Request};
+use crate::project::AssetKind;
 use crate::stage::Place;
 use crate::theme::{self, size, space};
 use crate::view::Kind;
-use crate::{about, commands, components, entities, panels, schema};
+use crate::{about, commands, components, entities, files, panels, schema};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Of {
@@ -28,6 +29,8 @@ pub struct Palette {
     at: usize,
     /// Whether the chosen row should be scrolled to.
     moved: bool,
+    /// The rows, and what they were found for: many files take a while.
+    rows: Option<(String, u64, Vec<Row>)>,
     /// Where what is added goes, if not to the middle of the view.
     place: Option<Place>,
     /// Who gets the component, if not the selection.
@@ -41,6 +44,7 @@ impl Palette {
             text: String::new(),
             at: 0,
             moved: false,
+            rows: None,
             place: None,
             to: None,
         }
@@ -92,6 +96,8 @@ impl Palette {
 enum Do {
     Command(&'static str),
     Open(String),
+    /// A file of the game's code, in the program for it.
+    Code(String),
     Panel(&'static str),
     Add(&'static str),
     AddComponent(String),
@@ -143,6 +149,10 @@ fn rows(ctx: &egui::Context, editor: &Editor, palette: &Palette) -> Vec<Row> {
                 String::new(),
                 Do::Open(name),
             );
+        }
+        for file in &project.index.code {
+            let (icon, about) = (AssetKind::Code.icon(), AssetKind::Code.name());
+            add(icon, None, file.clone(), about, String::new(), Do::Code(file.clone()));
         }
     }
     if of(&[Of::Everything, Of::Entities])
@@ -303,7 +313,11 @@ pub fn ui(ctx: &egui::Context, editor: &mut Editor) {
         return;
     };
     let t = theme::of(ctx);
-    let rows = rows(ctx, editor, &palette);
+    let revision = editor.project.as_ref().map_or(0, |p| p.revision);
+    let kept = palette.rows.take();
+    let kept = kept.filter(|(text, of, _)| *text == palette.text && *of == revision);
+    let rows = kept.map_or_else(|| rows(ctx, editor, &palette), |(.., rows)| rows);
+    let found_for = palette.text.clone();
     let mut run = None;
     let mut close = false;
     ctx.input_mut(|input| {
@@ -402,6 +416,9 @@ pub fn ui(ctx: &egui::Context, editor: &mut Editor) {
             palette.moved = false;
         });
     });
+    if !close {
+        palette.rows = Some((found_for, revision, rows));
+    }
     if let Some(run) = run {
         go(editor, run, palette.place, palette.to.as_deref());
     } else if !close {
@@ -466,6 +483,7 @@ fn go(editor: &mut Editor, run: Do, place: Option<Place>, to: Option<&[document:
     match run {
         Do::Command(id) => editor.request(Request::Command(id)),
         Do::Open(name) => editor.request(Request::Open(name)),
+        Do::Code(file) => files::open_outside(editor, &file),
         Do::Panel(id) => editor.request(Request::Panel(id)),
         Do::Add(name) => {
             let presets = editor.level().map(|level| entities::presets(level.camera.kind));

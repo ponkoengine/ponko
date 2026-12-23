@@ -1,4 +1,8 @@
 //! Drawing what a game moves itself between two ticks: [`SmoothMotion`].
+//!
+//! **Maturity: experimental**, no guide chapter. Game: none. Tests: `tests/reflect.rs`, which saves
+//! and loads it. Platforms: Linux, macOS and Windows, headless (the workspace tests in the list of
+//! checks). Graphics: not covered by an image test. Missing: a test of the drawn motion.
 
 #![deny(missing_docs)]
 

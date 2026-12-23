@@ -115,11 +115,13 @@ pub fn add_from_menu(editor: &mut Editor, preset: &Preset, place: Option<Place>)
 
 /// Adds an instance of the prefab in `file` to the level in front.
 pub fn add_prefab(editor: &mut Editor, file: &str, place: Option<Place>) {
-    let Some(level) = editor.level_mut() else { return };
+    let (Some(level), Some(project)) = editor.level_and_project() else {
+        return;
+    };
     let place = place.unwrap_or_else(|| level_view::middle(level));
-    match level.entity_for(file, place) {
-        Some(entity) => drop(add(level, entity, place)),
-        None => editor.toast(crate::log::Level::Warn, format!("{file} can't be put into this view.")),
+    match level.entity_for(project, file, place) {
+        Ok(entity) => drop(add(level, entity, place)),
+        Err(why) => editor.toast(crate::log::Level::Warn, why),
     }
 }
 
@@ -943,9 +945,10 @@ mod tests {
             let name = component.name.as_str();
             let value = new_component(&level, &catalog, id, name);
             let entity = world.spawn((ponko::d3::Transform::default(),));
-            // A game loads the files before it reads the level.
+            // Which file, the person chooses, and a game loads it first.
+            let file = |why: &str| why.contains("isn't loaded") || why.contains("a file in assets/");
             let done = world.set_json(entity, name, value).map_err(|e| e.to_string());
-            if let Some(why) = done.err().filter(|why| !why.contains("isn't loaded")) {
+            if let Some(why) = done.err().filter(|why| !file(why)) {
                 refused.push(format!("{name}: {why}"));
             }
         }

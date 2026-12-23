@@ -9,6 +9,8 @@
 //! `click:800,300`, `double:800,300`, `right:800,300`, `move:800,300`,
 //! `scroll:0,-300`, `drag:10,10>200,90` (or `press` and `release` to stay in the middle),
 //! `wait` (until everything is loaded), `sleep:1.5`, `until:playing`,
+//! `preview:props/barrel.glb`, `hover:/tmp/a.png,/tmp/b.ogg@800,300` (files
+//! from outside over that place) and `drop:` alike,
 //! `palette:words`, `new:my-game`, `theme:light`, `3d`, `2d`, `quit` (writes
 //! down what closing the window would, for the next picture).
 //!
@@ -65,6 +67,9 @@ struct Studio {
     /// Frames drawn so far: the clock, so that animations end soon.
     frames: u32,
     events: Vec<Event>,
+    /// Files from outside over the window, and let go there.
+    held: Vec<PathBuf>,
+    dropped: Vec<PathBuf>,
     pointer: Pos2,
     /// Where the interface last heard it is.
     pointed: Option<Pos2>,
@@ -91,6 +96,7 @@ pub fn take(options: &Options, project: Option<PathBuf>, open: Option<String>) -
     let settings = Settings::load();
     let mut app = App::new(&ctx, Some(gpu), settings, size);
     app.editor.reads_components = false;
+    app.editor.opens_programs = false;
     let mut studio = Studio {
         ctx,
         app,
@@ -101,6 +107,8 @@ pub fn take(options: &Options, project: Option<PathBuf>, open: Option<String>) -
         scale: options.scale,
         frames: 0,
         events: Vec::new(),
+        held: Vec::new(),
+        dropped: Vec::new(),
         pointer: Pos2::ZERO,
         pointed: None,
         modifiers: Modifiers::NONE,
@@ -133,6 +141,27 @@ fn point(text: &str) -> Result<Pos2, String> {
     Ok(Pos2::new(number(x)?, number(y)?))
 }
 
+/// A file let go over the window.
+#[derive(Debug)]
+struct Dropped(PathBuf);
+
+impl egui::DroppedFile for Dropped {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|e| e.to_string())
+    }
+}
+
+fn hovered(file: &std::path::Path) -> egui::HoveredFile {
+    egui::HoveredFile {
+        path: Some(file.to_path_buf()),
+        ..Default::default()
+    }
+}
+
 impl Studio {
     fn step(&mut self, step: &str) -> Result<(), String> {
         let (what, with) = step.split_once(':').unwrap_or((step, ""));
@@ -161,6 +190,20 @@ impl Studio {
                 level.selection.set(ids);
             }
             "palette" => editor.palette = Some(Palette::everything().typed(with)),
+            "preview" => editor.request(Request::Preview(with.to_string())),
+            // Files from outside, held over the window or let go there.
+            "hover" | "drop" => {
+                let (files, at) = with.rsplit_once('@').ok_or("drop:a.png,b.png@100,200")?;
+                self.pointer = point(at)?;
+                let files = || files.split(',').map(PathBuf::from);
+                self.held = files().collect();
+                self.frame(false)?;
+                self.frame(false)?;
+                if what == "drop" {
+                    self.held.clear();
+                    self.dropped = files().collect();
+                }
+            }
             "new" => editor.start.fill(with),
             "theme" => {
                 let mode = if with == "light" { Mode::Light } else { Mode::Dark };
@@ -430,7 +473,11 @@ impl Studio {
         while still < 10 {
             self.frame(false)?;
             let editor = &self.app.editor;
-            let busy = editor.thumbnails.is_busy() || editor.levels().any(|l| !level_view::is_settled(&self.ctx, l));
+            let busy = editor.thumbnails.is_busy()
+                || editor.import.is_busy()
+                || editor.placer.is_landing()
+                || editor.preview.as_ref().is_some_and(crate::preview::Preview::is_busy)
+                || editor.levels().any(|l| !level_view::is_settled(&self.ctx, l));
             still = if busy { 0 } else { still + 1 };
             if busy {
                 std::thread::sleep(Duration::from_millis(5));
@@ -463,6 +510,12 @@ impl Studio {
             time: Some(f64::from(self.frames) / 20.0),
             events,
             focused: true,
+            hovered_files: self.held.iter().map(|file| hovered(file)).collect(),
+            dropped_files: self
+                .dropped
+                .drain(..)
+                .map(|file| Arc::new(Dropped(file)) as _)
+                .collect(),
             ..Default::default()
         };
         if let Some(viewport) = input.viewports.get_mut(&egui::ViewportId::ROOT) {

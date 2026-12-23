@@ -1218,7 +1218,7 @@ fn answer(editor: &mut Editor, level: &mut Level, asks: Vec<Ask>) -> Option<Id> 
                 }
             }
             Ask::Show(name) => {
-                super::files::show(&editor.ctx, &name);
+                editor.show_in_files = Some(name);
                 editor.request(Request::Panel("files"));
             }
             Ask::Hear(name) => {

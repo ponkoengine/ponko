@@ -2,7 +2,7 @@
 //! click opens a list to search; files dragged from the Files panel can be
 //! dropped on it.
 
-use eframe::egui::{self, Align2, Color32, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Ui, Vec2, pos2};
+use eframe::egui::{self, Align2, CornerRadius, Rect, Stroke, StrokeKind, Ui, Vec2, pos2};
 use serde_json::{Value, json};
 
 use super::pick::{self, List};
@@ -39,7 +39,9 @@ fn kind(field: &Field) -> Option<AssetKind> {
             "level" => AssetKind::Level,
             "font" => AssetKind::Font,
             "shader" => AssetKind::Shader,
-            "text" | "prefab" | "material" => AssetKind::Text,
+            "prefab" => AssetKind::Prefab,
+            "material" => AssetKind::Material,
+            "text" => AssetKind::Text,
             _ => AssetKind::Other,
         });
     }
@@ -95,11 +97,20 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     };
     let info = egui::WidgetInfo::labeled(egui::Role::ComboBox, ui.is_enabled(), &shown);
     response.widget_info(|| info.clone());
-    let fits = |file: &DraggedFile| kind == AssetKind::Other || kind_of(&file.0) == kind;
-    if ui.is_enabled() && response.dnd_hover_payload::<DraggedFile>().is_some_and(|f| fits(&f)) {
+    let project = field.env.project;
+    let fits = |file: &DraggedFile| {
+        let of = project.map_or_else(|| kind_of(&file.0), |p| p.kind(&file.0));
+        kind == AssetKind::Other || of == kind
+    };
+    // All fields that could take it, so nobody has to try.
+    let dragged = egui::DragAndDrop::payload::<DraggedFile>(ui.ctx());
+    if ui.is_enabled() && dragged.is_some_and(|f| fits(&f)) {
         let round = CornerRadius::same(space::ROUND);
+        let over = response.contains_pointer();
         ui.painter()
-            .rect_stroke(rect, round, Stroke::new(1.5, t.accent), StrokeKind::Inside);
+            .rect_filled(rect, round, t.accent.gamma_multiply(if over { 0.3 } else { 0.12 }));
+        let line = Stroke::new(if over { 2.0 } else { 1.0 }, t.accent);
+        ui.painter().rect_stroke(rect, round, line, StrokeKind::Inside);
     }
     let tile = Rect::from_min_size(rect.min + Vec2::splat(3.0), Vec2::splat(rect.height() - 6.0));
     if !mixed {
@@ -226,17 +237,16 @@ pub fn title(name: &str) -> String {
 /// What hovering shows: the picture larger, its size, where it is.
 fn about(ui: &mut Ui, env: &mut Env, name: &str, kind: AssetKind) {
     let t = theme(ui);
-    if kind == AssetKind::Image
-        && let Some(project) = env.project
-        && let Some(picture) = env.thumbnails.get(ui.ctx(), name, project.file(name))
+    if let Some(project) = env.project
+        && let Some(picture) = env.thumbnails.get(ui.ctx(), project, name)
     {
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(140.0), egui::Sense::hover());
-        let fit = Rect::from_center_size(rect.center(), picture.fit(rect.size(), 8.0));
-        super::color::checkers(ui, fit);
-        let whole = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
-        ui.painter().image(picture.texture.id(), fit, whole, Color32::WHITE);
+        if kind == AssetKind::Image {
+            super::color::checkers(ui, Rect::from_center_size(rect.center(), picture.fit(rect.size(), 1.5)));
+        }
+        picture.paint(ui.painter(), rect, t.text);
         let [w, h] = picture.size;
-        if !name.starts_with("shape:") {
+        if kind == AssetKind::Image && !name.starts_with("shape:") {
             ui.label(
                 egui::RichText::new(format!("{w} × {h}"))
                     .size(size::SMALL)
@@ -249,27 +259,16 @@ fn about(ui: &mut Ui, env: &mut Env, name: &str, kind: AssetKind) {
 
 fn picture(ui: &Ui, env: &mut Env, name: &str, kind: AssetKind, at: Rect) {
     let t = theme(ui);
-    let file = env
-        .project
-        .map(|p| p.file(name))
-        .filter(|_| kind_of(name) == AssetKind::Image && !name.is_empty());
-    if let Some(picture) = file.and_then(|file| env.thumbnails.get(ui.ctx(), name, file)) {
-        let fit = Rect::from_center_size(at.center(), picture.fit(at.size(), 100.0));
-        let whole = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
-        // White shapes would be lost on a light field.
-        let tint = if name.starts_with("shape:") {
-            t.text
-        } else {
-            Color32::WHITE
-        };
-        ui.painter().image(picture.texture.id(), fit, whole, tint);
+    let project = env.project.filter(|_| !name.is_empty());
+    if let Some(picture) = project.and_then(|project| env.thumbnails.get(ui.ctx(), project, name)) {
+        picture.paint(ui.painter(), at, t.text_dim);
         return;
     }
     let missing = is_missing(env.project, name);
-    let icon = match (missing, kind) {
-        (true, _) => icons::WARNING,
-        (false, AssetKind::Other) => kind_of(name).icon(),
-        (false, kind) => kind.icon(),
+    let icon = match (missing, kind, project) {
+        (true, ..) => icons::WARNING,
+        (false, AssetKind::Other, Some(project)) => project.kind(name).icon(),
+        (false, kind, _) => kind.icon(),
     };
     let color = if missing { t.error } else { t.text_dim };
     ui.painter().text(

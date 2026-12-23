@@ -223,6 +223,8 @@ pub struct Document {
     rest: Rest,
     undo: Vec<Step>,
     redo: Vec<Step>,
+    /// What could be redone before the change that is still going on.
+    set_aside: Vec<Step>,
     /// The step the file on disk has, 0 being the file as opened.
     saved: Option<u64>,
     serial: u64,
@@ -546,6 +548,7 @@ impl Document {
         if let Some(step) = self.undo.last_mut() {
             step.merge = None;
         }
+        self.set_aside.clear();
     }
 
     /// Has the next edits with the `merge` key join the last step: what was
@@ -604,7 +607,7 @@ impl Document {
         if !only_values || order.is_some() || rest.is_some() {
             self.outline = self.revision;
         }
-        self.redo.clear();
+        let redo = std::mem::take(&mut self.redo);
         self.serial += 1;
         let step = Step {
             serial: self.serial,
@@ -618,7 +621,10 @@ impl Document {
         let joins = merge.is_some() && self.saved != Some(self.at());
         match self.undo.last_mut() {
             Some(last) if joins && last.merge == merge => last.join(step),
-            _ => self.undo.push(step),
+            _ => {
+                self.undo.push(step);
+                self.set_aside = if merge.is_some() { redo } else { Vec::new() };
+            }
         }
         result
     }
@@ -643,9 +649,30 @@ impl Document {
     /// [`seal`](Self::seal) with this `merge` key, as if it never was.
     pub fn take_back(&mut self, merge: u64) {
         if self.undo.last().is_some_and(|step| step.merge == Some(merge)) {
-            self.undo();
-            self.redo.pop();
+            self.cancel();
         }
+    }
+
+    /// Changes entity `id` as if the last step that touched it had made it
+    /// so: for what is known only a moment later.
+    pub fn amend(&mut self, id: Id, change: impl FnOnce(&mut Entity)) {
+        let Some(entity) = self.entities.get_mut(&id) else {
+            return;
+        };
+        change(Arc::make_mut(entity));
+        let now = entity.clone();
+        let touched = |step: &'_ mut Step| step.entities.iter().position(|e| e.0 == id);
+        for step in self.undo.iter_mut().rev() {
+            if let Some(at) = touched(step) {
+                step.entities[at].2 = Some(now);
+                break;
+            }
+        }
+        if !self.is_dirty() {
+            self.saved = None;
+        }
+        self.dirty.insert(id);
+        self.revision += 1;
     }
 
     /// The label of the step [`undo`](Self::undo) would take back.
@@ -661,8 +688,9 @@ impl Document {
     /// last step, if later edits could still have joined it.
     pub fn cancel(&mut self) {
         if self.undo.last().is_some_and(|step| step.merge.is_some()) {
+            let redo = std::mem::take(&mut self.set_aside);
             self.undo();
-            self.redo.pop();
+            self.redo = redo;
         }
     }
 

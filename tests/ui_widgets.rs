@@ -1049,8 +1049,8 @@ fn the_light_and_dark_themes_set_every_token_and_reach_new_widgets() {
     let (light, dark) = (UiTheme::light(), UiTheme::dark());
     assert!(light.panel.r > 0.8 && dark.panel.r < 0.2);
     assert!(light.text.r < 0.2 && dark.text.r > 0.8);
-    assert_eq!((light.radius, dark.radius), (4.0, 4.0));
-    assert_eq!(light.spacing, 8.0);
+    assert_eq!((light.radius, dark.radius), (6.0, 6.0));
+    assert_eq!((light.spacing, dark), (10.0, UiTheme::default()));
     let (mut ui, root) = screen();
     let dropdown = ui.dropdown(root, ["A"]).id();
     ui.set_theme(light);
@@ -1063,15 +1063,14 @@ fn the_light_and_dark_themes_set_every_token_and_reach_new_widgets() {
         ..UiTheme::dark()
     };
     ui.set_theme(custom);
-    assert_eq!(ui.paint(dropdown).unwrap().border, custom.accent);
-    // The spacing token spaces the pop-ups: each option is a text line and
-    // the spacing tall.
+    assert_eq!(ui.paint(dropdown).unwrap().accent, custom.accent);
+    // Each option of a pop-up is as high as a control.
     ui.set_layout(dropdown, UiLayout::fixed(120.0, 30.0));
     idle(&mut ui);
     ui.push_access_action(UiAccessAction::Activate(dropdown));
     idle(&mut ui);
     let option = ui.focus().unwrap();
-    assert_eq!(ui.rect(option).unwrap().size().y, custom.text_size + 12.0);
+    assert_eq!(ui.rect(option).unwrap().size().y, 32.0);
 }
 
 #[test]
@@ -1269,7 +1268,7 @@ fn the_custom_theme_changes_tokens_and_colors() {
     ui.set_theme(custom);
     idle(&mut ui);
     assert_eq!(ui.theme().radius, 0.0);
-    assert_eq!(ui.paint(g.reset).map(|p| p.border), Some(custom.accent));
+    assert_eq!(ui.paint(g.reset).map(|p| p.accent), Some(custom.accent));
 }
 
 #[test]
