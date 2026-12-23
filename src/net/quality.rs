@@ -30,8 +30,8 @@ pub struct PeerQuality {
     /// How much the round trip changes from one packet to the next, on
     /// average.
     pub jitter: Duration,
-    /// The share of the peer's packets that got lost on their way here, 0 to
-    /// 1. What gets lost the other way, the peer knows. Always 0 where the
+    /// The share of the peer's packets that got lost on their way here, from
+    /// 0 to 1: what gets lost the other way, the peer knows. Always 0 where the
     /// transport delivers everything (a browser's WebSocket).
     pub loss: f32,
 }
@@ -79,11 +79,9 @@ impl Meter {
             (t.time, micros(now.saturating_sub(t.at)).min(NOTHING - 1))
         });
         let mut out = [0; HEARTBEAT_BYTES];
-        for (to, n) in out
-            .chunks_exact_mut(4)
-            .zip([micros(now), echo, held, self.sent.wrapping_add(1)])
-        {
-            to.copy_from_slice(&n.to_le_bytes());
+        let numbers = [micros(now), echo, held, self.sent.wrapping_add(1)];
+        for (to, n) in out.as_chunks_mut::<4>().0.iter_mut().zip(numbers) {
+            *to = n.to_le_bytes();
         }
         out
     }
@@ -94,8 +92,8 @@ impl Meter {
             return;
         };
         let mut numbers = [0; 4];
-        for (n, from) in numbers.iter_mut().zip(bytes.chunks_exact(4)) {
-            *n = from.try_into().map_or(0, u32::from_le_bytes);
+        for (n, from) in numbers.iter_mut().zip(bytes.as_chunks::<4>().0) {
+            *n = u32::from_le_bytes(*from);
         }
         let [time, echo, held, sent] = numbers;
         if let Some(last) = self.theirs {
