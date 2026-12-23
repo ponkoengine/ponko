@@ -609,6 +609,7 @@ const COLLISION_LAYER: &str = "collision-layer";
 
 /// Lists `names` as the choices of every collision layer in the JSON Schema
 /// `schema`, so an editor offers the game's own.
+#[cfg(any(feature = "physics", feature = "physics3d"))]
 pub(crate) fn fill_in_layers(schema: &mut Value, names: &[&str]) {
     match schema {
         Value::Object(map) => {
