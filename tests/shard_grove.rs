@@ -16,7 +16,7 @@ mod game;
 
 use game::*;
 use ponko::actions::InputEvent;
-use ponko::anim::{Animator, Skeleton};
+use ponko::anim::{Animator, CharacterAnimator, Skeleton};
 use ponko::d3::{AudioSource, Character, NavAgent, NavMesh, Transform, UiPanel, flat_distance};
 use ponko::prelude::*;
 use ponko::render::GraphicsQuality;
@@ -115,10 +115,13 @@ fn the_characters_are_skinned_gltf_files_with_named_clips() {
     ] {
         assert!(warden_joints.contains(&bone), "{bone} in {warden_joints:?}");
     }
-    assert_eq!(assets.crawler_skeleton.joints().len(), 14);
-    // Four states for the warden, three for the crawlers, each a clip of its file.
+    // Four states for the warden, each a clip of its file; the crawlers play theirs by name.
     assert_eq!(Animator::new(assets.warden_graph.clone()).state_count(), 4);
-    assert_eq!(Animator::new(assets.crawler_graph.clone()).state_count(), 3);
+    assert!(
+        ["crawl", "idle", "stunned"]
+            .iter()
+            .all(|clip| assets.crawler.has_clip(clip))
+    );
     Game::new("clips", 1, 1).run_headless_with(0, |ctx| {
         let names = |ctx: &mut Ctx, file: &str| {
             let mut names: Vec<String> = ctx.gfx.load_clips(file).iter().map(|c| c.name().to_string()).collect();
@@ -133,6 +136,7 @@ fn the_characters_are_skinned_gltf_files_with_named_clips() {
             walk.duration()
         );
         assert_eq!(names(ctx, CRAWLER), ["crawl", "idle", "stunned"]);
+        assert_eq!(ctx.gfx.load_skeleton(CRAWLER).joints().len(), 14);
     });
 }
 
@@ -149,7 +153,7 @@ fn a_new_game_spawns_the_warden_standing_with_shards_and_crawlers() {
     assert_eq!(world.query::<&Shard>().iter().count(), 6);
     assert_eq!(
         world
-            .query::<(&Crawler, &NavAgent, &Skeleton, &Animator)>()
+            .query::<(&Crawler, &NavAgent, &Skeleton, &CharacterAnimator)>()
             .iter()
             .count(),
         4
@@ -200,7 +204,8 @@ fn the_models_look_along_their_forward_axis() {
     // and the crawler's mouth and brows are in front. Looking along
     // +Z with +Y up, the left is up x forward.
     let dir = data_dir("model-forward");
-    let world = scripted(&dir, |_| {}).run_headless(1);
+    let mut crawler = Skeleton::new(vec![]);
+    let world = scripted(&dir, |_| {}).run_headless_with(1, |ctx| crawler = ctx.gfx.load_skeleton(CRAWLER));
     let assets = world.resource::<GroveAssets>();
     let at = |s: &Skeleton, name: &str| {
         let joint = s.find(name).unwrap_or_else(|| panic!("a joint {name}"));
@@ -214,7 +219,7 @@ fn the_models_look_along_their_forward_axis() {
         arms.normalize().dot(left) > 0.9,
         "the warden's left arm on its left: {arms}"
     );
-    let c = &assets.crawler_skeleton;
+    let c = &crawler;
     let mouth = at(c, "Mouth") - at(c, "Body");
     assert!(
         mouth.with_y(0.0).normalize().dot(forward) > 0.9,
@@ -302,7 +307,7 @@ fn the_warden_and_the_crawlers_face_the_way_they_move() {
 
 #[test]
 fn the_animation_state_machines_follow_the_game() {
-    use game::{crawler_anim, warden_anim};
+    use game::warden_anim;
     // With frames: the animators advance in the frame's animation step.
     let dir = data_dir("anim");
     let states = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
@@ -349,17 +354,18 @@ fn the_animation_state_machines_follow_the_game() {
     .headless_frames(true)
     .run_headless(60);
     let states: Vec<_> = world
-        .query::<(&Crawler, &Animator)>()
+        .query::<(&Crawler, &CharacterAnimator)>()
         .iter()
-        .map(|(c, a)| (c.route[0] == CRAWLER_ROUTES[0][0], a.state()))
+        .map(|(c, a)| {
+            (
+                c.route[0] == CRAWLER_ROUTES[0][0],
+                a.is_playing("stunned"),
+                a.is_playing("crawl"),
+            )
+        })
         .collect();
-    for (stunned, state) in states {
-        let expected = if stunned {
-            crawler_anim::DAZED
-        } else {
-            crawler_anim::CRAWL
-        };
-        assert_eq!(state, expected, "stunned: {stunned}");
+    for (stunned, dazed, crawls) in states {
+        assert_eq!((dazed, crawls), (stunned, !stunned));
     }
 }
 

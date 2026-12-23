@@ -6,6 +6,7 @@
 #![allow(clippy::type_complexity)]
 
 use ponko::actions::InputEvent;
+use ponko::anim::CharacterAnimator;
 use ponko::d3::*;
 use ponko::prelude::*;
 use ponko::render::{Blend, MaterialDesc, MeshData};
@@ -177,6 +178,72 @@ fn the_hero_walks_where_the_camera_looks_and_the_camera_stays_behind() {
         camera.z > at.z + 2.0 && camera.y > 0.5,
         "behind and above the hero: {camera} (hero {at})"
     );
+}
+
+// ANCHOR: character
+#[derive(Component, Default)]
+struct Guard {
+    speed: f32,
+}
+
+fn spawn_guard(ctx: &mut Ctx, at: Vec3) {
+    let look = ctx.gfx.load_character("shard_grove/warden.glb"); // model, skeleton, clips
+    ctx.world.spawn((Transform::at(at), look, Guard::default()));
+}
+
+/// Every tick, without checking what plays already.
+fn animate_guards(ctx: &mut Ctx) {
+    let (hit, waves) = (ctx.input.key_pressed(Key::H), ctx.input.key_pressed(Key::E));
+    ctx.world
+        .query::<(&Guard, &mut CharacterAnimator)>()
+        .for_each(|(guard, anim)| {
+            anim.play(if guard.speed > 0.4 { "walk" } else { "idle" });
+            anim.match_speed("walk", guard.speed, 1.1); // made for 1.1 m/s: the feet don't slide
+            if hit {
+                anim.play_once("hurt"); // then back to what `play` asks for
+            }
+            if waves {
+                anim.play_once("pulse").only("Chest"); // the legs go on walking
+            }
+        });
+}
+// ANCHOR_END: character
+
+#[test]
+fn a_guard_stands_walks_waves_and_takes_a_hit() {
+    let key = |s: InputScenario, tick: u64, key: Key| {
+        s.at(tick, InputEvent::Key(key, true))
+            .at(tick + 2, InputEvent::Key(key, false))
+    };
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = seen.clone();
+    let game = Game::new("guard", 64, 64)
+        .headless_frames(true)
+        .setup(|ctx| spawn_guard(ctx, Vec3::ZERO))
+        .sim_system(|ctx: &mut Ctx| {
+            let tick = ctx.time.sim_tick();
+            ctx.world
+                .query::<&mut Guard>()
+                .for_each(|g| g.speed = if (30..200).contains(&tick) { 1.6 } else { 0.0 });
+        })
+        .sim_system(animate_guards)
+        .sim_system(move |ctx: &mut Ctx| {
+            let tick = ctx.time.sim_tick();
+            let mut guards = ctx.world.query::<&CharacterAnimator>();
+            let a = guards.iter().next().unwrap();
+            log.borrow_mut()
+                .push((tick, ["idle", "walk", "pulse", "hurt"].map(|clip| a.is_playing(clip))));
+        });
+    let keys = key(key(InputScenario::new(), 50, Key::E), 180, Key::H);
+    let (_, report) = game.run_headless_scenario(keys.duration(300));
+    report.assert_passed();
+    let at = |tick: u64| seen.borrow().iter().find(|s| s.0 == tick).unwrap().1;
+    assert_eq!(at(20), [true, false, false, false]);
+    assert_eq!(at(45), [false, true, false, false]);
+    assert_eq!(at(60), [false, true, true, false], "it walks and waves");
+    assert_eq!(at(170), [false, true, false, false], "the wave is over");
+    assert_eq!(at(190), [false, true, false, true]);
+    assert_eq!(at(290), [true, false, false, false], "back to standing");
 }
 
 // ANCHOR: ground_layer

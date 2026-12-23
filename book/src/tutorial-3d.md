@@ -56,6 +56,16 @@ mkdir -p assets/tutorial_3d
 curl -L -o assets/tutorial_3d/yard.glb https://raw.githubusercontent.com/ponkoengine/ponko/main/assets/tutorial_3d/yard.glb
 ```
 
+**The walker.** Step 2 needs a character too: the hero of
+[Shard Grove](shard-grove.md), a model by
+[Quaternius](https://quaternius.com) that is free to use for anything (CC0),
+with the clips `idle` and `walk`:
+
+```sh
+mkdir -p assets/shard_grove
+curl -L -o assets/shard_grove/warden.glb https://raw.githubusercontent.com/ponkoengine/ponko/main/assets/shard_grove/warden.glb
+```
+
 **Start from a clean `src/lib.rs`.** Delete the template's cube code and
 `assets/settings.json`, and start `src/lib.rs` with:
 
@@ -134,8 +144,10 @@ Then the walker:
   transform is at its **feet**. After each physics step, `grounded` says
   whether it stands on something
   ([A walking character](physics3d.md#a-walking-character)).
-- Its look is a sphere from `MeshData::sphere`, stretched into a capsule
-  shape with its bottom at the origin, so it stands where the feet are.
+- Its look is a glTF character. `load_character` reads the model, its
+  skeleton and its clips; spawned, it plays `idle`. `control` says every
+  frame which clip to see, and a change fades in
+  ([A character and its clips](3d.md#a-character-and-its-clips)).
 - **The camera** is a `ThirdPersonCamera` rig kept as a resource, and the
   walker has a `CameraTarget`: every frame the engine puts the camera
   behind and above the walker, looking at its head, and brings it in front
