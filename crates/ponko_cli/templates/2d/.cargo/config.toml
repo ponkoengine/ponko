@@ -6,7 +6,9 @@
 # - Projects take turns: while one is being built, another waits.
 # - `cargo clean` empties the folder for all of them. That is safe, and the
 #   next build takes minutes. `cargo clean -p {{project-name}}` is only this one.
-# To keep everything in this project's target/, delete the line `build-dir`.
+# To keep everything in this project's target/, delete the line `build-dir`. A
+# game with the `steam` feature needs that: else `cargo run` doesn't find
+# Valve's library.
 [build]
 build-dir = "{cargo-cache-home}/ponko-build"
 

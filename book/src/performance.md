@@ -1598,6 +1598,8 @@ as ever. What to know about the folder (`~/.cargo/ponko-build`, or in
 - **Packages share less.** `ponko package` takes this machine's folders out of
   the program, the project's among them, so each project builds the engine
   and its dependencies once more for its packages.
+- **Steam:** with the `steam` feature, `cargo run` needs everything in the
+  project's own `target/` ([Shipping on Steam](steam.md)).
 
 A project that should keep everything to itself loses the line `build-dir`. A
 project made by hand, or before the templates had it, gets it by adding the
