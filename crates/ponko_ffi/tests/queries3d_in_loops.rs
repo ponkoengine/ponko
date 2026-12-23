@@ -2,8 +2,10 @@
 //! callback (a ground check for each entity a loop visits), and refused in
 //! `ponko_query_par`.
 #![cfg(feature = "physics3d")]
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
+#[path = "common/short.rs"]
+mod short;
 use ponko_ffi::*;
+use short::query_filter;
 use std::ffi::c_void;
 use std::ptr::null_mut;
 use std::sync::Mutex;
@@ -43,43 +45,43 @@ unsafe extern "C" fn probe(chunk: *const PonkoChunk, user: *mut c_void) {
         let scene = &*user.cast::<Scene>();
         let ctx = scene.ctx.load(Ordering::Acquire);
         for _ in 0..(*chunk).count {
-            let solid = ponko_query_filter3d();
+            let solid = query_filter();
             let q = ponko_quat_identity();
             let (origin, right) = (v3(0.0, 0.0, 0.0), v3(1.0, 0.0, 0.0));
             let at_wall = v3(10.0, 0.0, 0.0);
             let mut s = Seen::default();
             let (mut found, mut hit) = (false, PonkoHit3D::default());
-            s.statuses.push(ponko_ctx_cast_ray3d(
-                ctx, origin, right, 50.0, solid, &mut found, &mut hit,
+            s.statuses.push(ponko_ctx_cast_ray3d_ex(
+                ctx, origin, right, 50.0, &solid, &mut found, &mut hit,
             ));
             s.ray = found.then_some(hit);
             let mut hits = [PonkoHit3D::default(); 4];
             let mut n = 0;
-            s.statuses.push(ponko_ctx_cast_ray3d_all(
+            s.statuses.push(ponko_ctx_cast_ray3d_all_ex(
                 ctx,
                 origin,
                 right,
                 50.0,
-                solid,
+                &solid,
                 hits.as_mut_ptr(),
                 4,
                 &mut n,
             ));
             s.all_hits = n;
-            s.statuses.push(ponko_ctx_cast_sphere3d(
-                ctx, origin, 0.5, right, 50.0, solid, &mut found, &mut hit,
+            s.statuses.push(ponko_ctx_cast_sphere3d_ex(
+                ctx, origin, 0.5, right, 50.0, &solid, &mut found, &mut hit,
             ));
-            s.statuses.push(ponko_ctx_cast_capsule3d(
-                ctx, origin, 1.0, 0.5, right, 50.0, solid, &mut found, &mut hit,
+            s.statuses.push(ponko_ctx_cast_capsule3d_ex(
+                ctx, origin, 1.0, 0.5, right, 50.0, &solid, &mut found, &mut hit,
             ));
-            s.statuses.push(ponko_ctx_cast_box3d(
+            s.statuses.push(ponko_ctx_cast_box3d_ex(
                 ctx,
                 origin,
                 v3(1.0, 1.0, 1.0),
                 q,
                 right,
                 50.0,
-                solid,
+                &solid,
                 &mut found,
                 &mut hit,
             ));
@@ -89,27 +91,27 @@ unsafe extern "C" fn probe(chunk: *const PonkoChunk, user: *mut c_void) {
                 s.overlapping += n;
             };
             let mut n = 0;
-            let status = ponko_ctx_overlap_sphere3d(ctx, at_wall, 1.0, solid, near.as_mut_ptr(), 4, &mut n);
+            let status = ponko_ctx_overlap_sphere3d_ex(ctx, at_wall, 1.0, &solid, near.as_mut_ptr(), 4, &mut n);
             count(status, n);
             let status =
-                ponko_ctx_overlap_box3d(ctx, at_wall, v3(1.0, 1.0, 1.0), q, solid, near.as_mut_ptr(), 4, &mut n);
+                ponko_ctx_overlap_box3d_ex(ctx, at_wall, v3(1.0, 1.0, 1.0), q, &solid, near.as_mut_ptr(), 4, &mut n);
             count(status, n);
-            let status = ponko_ctx_overlap_capsule3d(ctx, at_wall, 1.0, 0.5, solid, near.as_mut_ptr(), 4, &mut n);
+            let status = ponko_ctx_overlap_capsule3d_ex(ctx, at_wall, 1.0, 0.5, &solid, near.as_mut_ptr(), 4, &mut n);
             count(status, n);
-            let status = ponko_ctx_overlap_point3d(ctx, at_wall, solid, near.as_mut_ptr(), 4, &mut n);
+            let status = ponko_ctx_overlap_point3d_ex(ctx, at_wall, &solid, near.as_mut_ptr(), 4, &mut n);
             count(status, n);
             let mut point = PonkoPointHit3D::default();
-            s.statuses.push(ponko_ctx_closest_point3d(
-                ctx, origin, 50.0, solid, &mut found, &mut point,
+            s.statuses.push(ponko_ctx_closest_point3d_ex(
+                ctx, origin, 50.0, &solid, &mut found, &mut point,
             ));
             s.closest = found.then_some(point);
             let mut pushes = [PonkoPenetration3D::default(); 4];
-            s.statuses.push(ponko_ctx_penetrations3d(
+            s.statuses.push(ponko_ctx_penetrations3d_ex(
                 ctx,
                 ponko_collider3d_sphere(1.0),
                 v3(8.4, 0.0, 0.0),
                 q,
-                solid,
+                &solid,
                 pushes.as_mut_ptr(),
                 4,
                 &mut n,

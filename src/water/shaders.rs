@@ -29,6 +29,17 @@ const SPECTRUM_WAVES: &str = include_str!("spectrum_waves.wgsl");
 /// rest point in `uv1` for the surface's normal.
 pub(crate) const VERTEX: &str = include_str!("vertex.wgsl");
 const SURFACE: &str = include_str!("surface.wgsl");
+/// When the vertex hook and the surface read the waves.
+pub(crate) const WAVES_TIME: &str = "
+// The time the waves are drawn at, on the simulation's clock (the last
+// frame's when `vertex` runs for it).
+fn water_time() -> f32 {
+    if drawing_last_frame() {
+        return custom_extra[2].y;
+    }
+    return custom_extra[2].x;
+}
+";
 const UNDERWATER: &str = include_str!("underwater.wgsl");
 
 /// The wave functions both the surface and the underwater effect use:
@@ -169,7 +180,7 @@ pub(crate) fn surface(desc: &WaterDesc, planar: bool, ripples: bool) -> String {
     let size = desc.size.max(glam::Vec2::splat(1e-3));
     let mut out = String::new();
     // The first line opts in to the material inputs: the glint's values
-    // are `custom_extra[0]` and `[1]`.
+    // are `custom_extra[0]` and `[1]`, the waves' times `[2]`.
     let _ = writeln!(out, "// ponko: material inputs");
     let _ = writeln!(out, "// A water surface made by the water kit.");
     let _ = writeln!(out, "const WATER_OCTAVES: i32 = {};", spec.octaves);
@@ -189,6 +200,7 @@ pub(crate) fn surface(desc: &WaterDesc, planar: bool, ripples: bool) -> String {
         lit(size.y)
     );
     out.push_str(&wave_library(&desc.waves));
+    out.push_str(WAVES_TIME);
     out.push_str(VERTEX);
     out.push_str(SURFACE);
     out

@@ -2,8 +2,10 @@
 //! and capsule overlap queries, and heightfields for finding the ground on
 //! the CPU. Headless, with 3D physics stepping.
 #![cfg(feature = "physics3d")]
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
+#[path = "common/short.rs"]
+mod short;
 use ponko_ffi::*;
+use short::query_filter;
 use std::ffi::c_void;
 use std::ptr::null_mut;
 
@@ -417,7 +419,7 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         if ponko_ctx_sim_tick(ctx) != 1 {
             return;
         }
-        let filter = ponko_query_filter3d();
+        let filter = query_filter();
         let bits = |list: &[PonkoEntity], n: usize| -> Vec<u64> {
             let mut v: Vec<u64> = list[..n.min(list.len())]
                 .iter()
@@ -431,14 +433,14 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         // flies along +x from the origin and hits the wall's face at x = 9.5.
         let (mut found, mut hit) = (false, PonkoHit3D::default());
         assert_eq!(
-            ponko_ctx_cast_capsule3d(
+            ponko_ctx_cast_capsule3d_ex(
                 ctx,
                 v3(0.0, 0.0, 0.0),
                 2.0,
                 0.5,
                 v3(1.0, 0.0, 0.0),
                 30.0,
-                filter,
+                &filter,
                 &mut found,
                 &mut hit
             ),
@@ -448,14 +450,14 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         // Aimed away from the wall and the post, it finds nothing.
         let mut missed = true;
         assert_eq!(
-            ponko_ctx_cast_capsule3d(
+            ponko_ctx_cast_capsule3d_ex(
                 ctx,
                 v3(0.0, 0.0, 0.0),
                 2.0,
                 0.5,
                 v3(0.0, 1.0, 0.0),
                 30.0,
-                filter,
+                &filter,
                 &mut missed,
                 &mut hit
             ),
@@ -465,14 +467,14 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         // Too short a reach for the wall.
         let mut short = true;
         assert_eq!(
-            ponko_ctx_cast_capsule3d(
+            ponko_ctx_cast_capsule3d_ex(
                 ctx,
                 v3(0.0, 0.0, 0.0),
                 2.0,
                 0.5,
                 v3(1.0, 0.0, 0.0),
                 5.0,
-                filter,
+                &filter,
                 &mut short,
                 &mut hit
             ),
@@ -484,14 +486,14 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         with_sensors.sensors = true;
         let mut inside = false;
         assert_eq!(
-            ponko_ctx_cast_capsule3d(
+            ponko_ctx_cast_capsule3d_ex(
                 ctx,
                 v3(0.0, 0.0, 0.0),
                 2.0,
                 0.5,
                 v3(0.0, 1.0, 0.0),
                 30.0,
-                with_sensors,
+                &with_sensors,
                 &mut inside,
                 &mut hit
             ),
@@ -504,14 +506,14 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         skip_wall.exclude_entity = q.wall;
         let mut through = true;
         assert_eq!(
-            ponko_ctx_cast_capsule3d(
+            ponko_ctx_cast_capsule3d_ex(
                 ctx,
                 v3(0.0, 0.0, 0.0),
                 2.0,
                 0.5,
                 v3(1.0, 0.0, 0.0),
                 30.0,
-                skip_wall,
+                &skip_wall,
                 &mut through,
                 &mut hit
             ),
@@ -520,7 +522,7 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         assert!(!through);
         let (mut f, mut h) = (true, PonkoHit3D::default());
         let cast_bad = |origin, height, radius, dir, max, out_found: *mut bool, out_hit| {
-            ponko_ctx_cast_capsule3d(ctx, origin, height, radius, dir, max, filter, out_found, out_hit)
+            ponko_ctx_cast_capsule3d_ex(ctx, origin, height, radius, dir, max, &filter, out_found, out_hit)
         };
         // A cast with no direction goes nowhere; a radius of 0 is a hair's width, not an error.
         assert_eq!(
@@ -541,14 +543,14 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
             BAD
         );
         assert_eq!(
-            ponko_ctx_cast_capsule3d(
+            ponko_ctx_cast_capsule3d_ex(
                 null_mut(),
                 v3(0.0, 0.0, 0.0),
                 2.0,
                 0.5,
                 v3(1.0, 0.0, 0.0),
                 5.0,
-                filter,
+                &filter,
                 &mut f,
                 &mut h
             ),
@@ -560,12 +562,12 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         let mut list = [PonkoEntity::default(); 8];
         let mut n = 0;
         assert_eq!(
-            ponko_ctx_overlap_box3d(
+            ponko_ctx_overlap_box3d_ex(
                 ctx,
                 v3(9.0, 0.0, 0.0),
                 v3(2.0, 2.0, 2.0),
                 still,
-                filter,
+                &filter,
                 list.as_mut_ptr(),
                 8,
                 &mut n
@@ -574,12 +576,12 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         );
         q.box_hits = bits(&list, n);
         assert_eq!(
-            ponko_ctx_overlap_box3d(
+            ponko_ctx_overlap_box3d_ex(
                 ctx,
                 v3(7.0, 0.0, 0.0),
                 v3(2.0, 2.0, 2.0),
                 still,
-                filter,
+                &filter,
                 list.as_mut_ptr(),
                 8,
                 &mut n
@@ -591,12 +593,12 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         // instead: it no longer reaches the wall from x = 4.
         let long = v3(12.0, 0.2, 0.2);
         assert_eq!(
-            ponko_ctx_overlap_box3d(
+            ponko_ctx_overlap_box3d_ex(
                 ctx,
                 v3(4.0, 0.0, 0.0),
                 long,
                 still,
-                filter,
+                &filter,
                 list.as_mut_ptr(),
                 8,
                 &mut n
@@ -612,12 +614,12 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
             w: half,
         };
         assert_eq!(
-            ponko_ctx_overlap_box3d(
+            ponko_ctx_overlap_box3d_ex(
                 ctx,
                 v3(4.0, 0.0, 0.0),
                 long,
                 quarter,
-                filter,
+                &filter,
                 list.as_mut_ptr(),
                 8,
                 &mut n
@@ -627,12 +629,12 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         q.box_turned = bits(&list, n);
         // The sensor is only listed when asked for; the capacity only limits what is written.
         assert_eq!(
-            ponko_ctx_overlap_box3d(
+            ponko_ctx_overlap_box3d_ex(
                 ctx,
                 v3(0.0, 0.0, 0.0),
                 v3(1.0, 1.0, 1.0),
                 still,
-                filter,
+                &filter,
                 list.as_mut_ptr(),
                 8,
                 &mut n
@@ -641,12 +643,12 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         );
         assert_eq!(n, 0, "sensors are skipped by default");
         assert_eq!(
-            ponko_ctx_overlap_box3d(
+            ponko_ctx_overlap_box3d_ex(
                 ctx,
                 v3(0.0, 0.0, 0.0),
                 v3(1.0, 1.0, 1.0),
                 still,
-                with_sensors,
+                &with_sensors,
                 list.as_mut_ptr(),
                 8,
                 &mut n
@@ -656,12 +658,12 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         assert_eq!(bits(&list, n), [q.sensor]);
         // Counting only: no list, no room.
         assert_eq!(
-            ponko_ctx_overlap_box3d(
+            ponko_ctx_overlap_box3d_ex(
                 ctx,
                 v3(0.0, 0.0, 0.0),
                 v3(100.0, 100.0, 100.0),
                 still,
-                with_sensors,
+                &with_sensors,
                 null_mut(),
                 0,
                 &mut n
@@ -670,12 +672,12 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         );
         assert_eq!(n, 3, "the wall, the post and the sensor");
         assert_eq!(
-            ponko_ctx_overlap_box3d(
+            ponko_ctx_overlap_box3d_ex(
                 ctx,
                 v3(0.0, 0.0, 0.0),
                 v3(100.0, 100.0, 100.0),
                 still,
-                with_sensors,
+                &with_sensors,
                 list.as_mut_ptr(),
                 1,
                 &mut n
@@ -684,12 +686,12 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         );
         assert_eq!(n, 3, "the total, though one fits");
         assert_eq!(
-            ponko_ctx_overlap_box3d(
+            ponko_ctx_overlap_box3d_ex(
                 ctx,
                 v3(50.0, 0.0, 0.0),
                 v3(0.0, 1.0, 1.0),
                 still,
-                filter,
+                &filter,
                 list.as_mut_ptr(),
                 8,
                 &mut n
@@ -699,12 +701,12 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         );
         assert_eq!(n, 0);
         assert_eq!(
-            ponko_ctx_overlap_box3d(
+            ponko_ctx_overlap_box3d_ex(
                 ctx,
                 v3(0.0, 0.0, 0.0),
                 v3(1.0, 1.0, 1.0),
                 still,
-                filter,
+                &filter,
                 list.as_mut_ptr(),
                 8,
                 null_mut()
@@ -712,12 +714,12 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
             BAD
         );
         assert_eq!(
-            ponko_ctx_overlap_box3d(
+            ponko_ctx_overlap_box3d_ex(
                 ctx,
                 v3(0.0, 0.0, 0.0),
                 v3(1.0, 1.0, 1.0),
                 still,
-                filter,
+                &filter,
                 null_mut(),
                 8,
                 &mut n
@@ -726,12 +728,12 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
             "room claimed but no list"
         );
         assert_eq!(
-            ponko_ctx_overlap_box3d(
+            ponko_ctx_overlap_box3d_ex(
                 null_mut(),
                 v3(0.0, 0.0, 0.0),
                 v3(1.0, 1.0, 1.0),
                 still,
-                filter,
+                &filter,
                 list.as_mut_ptr(),
                 8,
                 &mut n
@@ -742,28 +744,28 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         // An upright capsule 2 m tall and 0.5 m wide standing at x = -5.5 touches the post's side
         // (the post spans x -6.25 to -5.75); one at x = -4 doesn't.
         assert_eq!(
-            ponko_ctx_overlap_capsule3d(ctx, v3(-5.5, 0.0, 0.0), 2.0, 0.5, filter, list.as_mut_ptr(), 8, &mut n),
+            ponko_ctx_overlap_capsule3d_ex(ctx, v3(-5.5, 0.0, 0.0), 2.0, 0.5, &filter, list.as_mut_ptr(), 8, &mut n),
             OK
         );
         q.capsule_hits = bits(&list, n);
         assert_eq!(
-            ponko_ctx_overlap_capsule3d(ctx, v3(-4.0, 0.0, 0.0), 2.0, 0.5, filter, list.as_mut_ptr(), 8, &mut n),
+            ponko_ctx_overlap_capsule3d_ex(ctx, v3(-4.0, 0.0, 0.0), 2.0, 0.5, &filter, list.as_mut_ptr(), 8, &mut n),
             OK
         );
         q.capsule_miss = n;
         assert_eq!(
-            ponko_ctx_overlap_capsule3d(ctx, v3(50.0, 0.0, 0.0), 2.0, 0.0, filter, list.as_mut_ptr(), 8, &mut n),
+            ponko_ctx_overlap_capsule3d_ex(ctx, v3(50.0, 0.0, 0.0), 2.0, 0.0, &filter, list.as_mut_ptr(), 8, &mut n),
             OK,
             "no radius is a hair's width, not an error"
         );
         assert_eq!(n, 0);
         assert_eq!(
-            ponko_ctx_overlap_capsule3d(
+            ponko_ctx_overlap_capsule3d_ex(
                 ctx,
                 v3(0.0, 0.0, 0.0),
                 2.0,
                 0.5,
-                filter,
+                &filter,
                 list.as_mut_ptr(),
                 8,
                 null_mut()
@@ -771,12 +773,12 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
             BAD
         );
         assert_eq!(
-            ponko_ctx_overlap_capsule3d(
+            ponko_ctx_overlap_capsule3d_ex(
                 null_mut(),
                 v3(0.0, 0.0, 0.0),
                 2.0,
                 0.5,
-                filter,
+                &filter,
                 list.as_mut_ptr(),
                 8,
                 &mut n

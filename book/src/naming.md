@@ -36,7 +36,7 @@ cbindgen --config crates/ponko_ffi/cbindgen.toml crates/ponko_ffi > include/ponk
 ```
 
 The native check regenerates it and fails if the committed copy differs, checks every
-dynamic export, and runs the retained ABI-2 baseline header and layouts (see
+dynamic export, and runs the retained ABI 3 baseline header and layouts (see
 `crates/ponko_ffi/tests/fixtures/abi/README.md`).
 
 ## Environment and build settings
@@ -394,7 +394,8 @@ bindings call the same functions through `raw()`.
 
 The native headers keep flat names. C uses `PonkoQueryFilter2D` (zero means
 solids only), `ponko_ctx_cast_ray_filtered`, and `ponko_ctx_overlap_ball`.
-Existing 3D ray/sphere calls already accept `PonkoQueryFilter3D`.
+The versioned queries (`ponko_ctx_cast_ray2d_ex`, `ponko_ctx_cast_ray3d_ex`, ...)
+take one `PonkoQueryFilterEx` in 2D and 3D.
 C++ offers `filter2d`/`filter3d` and overloads of `cast_ray_filtered` and
 `overlap_ball` with the same argument order in both dimensions. The filter is
 explicit, so the vector/filter types select the dimension. Existing ray and

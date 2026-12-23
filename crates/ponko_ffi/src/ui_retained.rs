@@ -3,7 +3,7 @@
 //! Build a tree once with `ponko_ctx_ui_add_*`, give roots to
 //! `ponko_ctx_ui_push_screen_with_mode`, and change text, values and styles later. The
 //! engine lays the tree out and handles input before your systems run; read
-//! what happened with `ponko_ctx_ui_next_event`, one event at a time, so no
+//! what happened with `ponko_ctx_ui_next_event_ex`, one event at a time, so no
 //! callback borrows your game state. Nodes are named by `uint64_t` ids that are
 //! never reused: ids of removed nodes fail with `PONKO_NOT_FOUND`.
 //!
@@ -294,7 +294,7 @@ pub enum PonkoUiTextAlign {
 }
 const TEXT_ALIGNS: [TextAlign; 3] = [TextAlign::Start, TextAlign::Center, TextAlign::End];
 
-/// Which kind of event a `PonkoUiEvent` is.
+/// Which kind of event a `PonkoUiEventEx` is.
 /// ```
 /// assert_eq!(ponko_ffi::PonkoUiEventKind::PONKO_UI_EVENT_SCREEN_POPPED as u32, 3);
 /// ```
@@ -573,21 +573,7 @@ pub struct PonkoUiPaint {
     pub slice: f32,
 }
 
-/// One thing that happened, from `ponko_ctx_ui_next_event`.
-/// ```
-/// let e = ponko_ffi::PonkoUiEvent { kind: ponko_ffi::PonkoUiEventKind::PONKO_UI_EVENT_CLICKED, id: 3 };
-/// assert_eq!(e.id, 3);
-/// ```
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PonkoUiEvent {
-    /// What happened.
-    pub kind: PonkoUiEventKind,
-    /// The node it happened to (the root, for a popped screen).
-    pub id: u64,
-}
-
-/// One frame of input in logical window coordinates, for `ponko_ctx_ui_frame`.
+/// One frame of input in logical window coordinates, for `ponko_ctx_ui_frame_ex`.
 /// Start from `ponko_ui_input_default()`.
 /// ```
 /// let i = ponko_ffi::ponko_ui_input_default();
@@ -2115,31 +2101,6 @@ pub unsafe extern "C" fn ponko_ctx_ui_push_screen_with_mode(
     unsafe { push_screen(ctx, target, root, screen_mode(mode)) }
 }
 
-/// Deprecated: use `ponko_ctx_ui_push_screen_with_mode`, which names the
-/// mode. `modal` true is `PONKO_UI_SCREEN_MODE_MODAL`, false
-/// `PONKO_UI_SCREEN_MODE_MODELESS`. It stays in ABI 2 and behaves the same,
-/// because ABI 2 never removes a function; ABI 3 removes it (STABILITY.md,
-/// "Planned for ABI 3"). The C++ wrapper's `bool` overload of `push_screen`
-/// that called it was removed in 0.3.0.
-/// ```
-/// # #![allow(deprecated)]
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_push_screen(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 0, true) } as u32, 1);
-/// ```
-/// # Safety
-/// `ctx` null or live.
-#[deprecated(note = "use ponko_ctx_ui_push_screen_with_mode; ABI 3 removes ponko_ctx_ui_push_screen")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_ui_push_screen(
-    ctx: *mut PonkoCtx,
-    target: u64,
-    root: u64,
-    modal: bool,
-) -> PonkoStatus {
-    let mode = if modal { ScreenMode::Modal } else { ScreenMode::Modeless };
-    // SAFETY: forwarded caller contract.
-    unsafe { push_screen(ctx, target, root, Some(mode)) }
-}
-
 /// Pops the top screen and writes its root to `out_root` (`PONKO_UI_NONE`
 /// when the stack was empty). The nodes stay, so it can be pushed again. The
 /// previous screen's focus comes back.
@@ -2295,46 +2256,6 @@ pub unsafe extern "C" fn ponko_ctx_ui_wants_keyboard(ctx: *mut PonkoCtx, out_wan
 
 // ---- events and frames -------------------------------------------------------
 
-/// Takes the oldest queued event into `out_event`, or fails with
-/// `PONKO_NOT_FOUND` when none are left. Unread events expire at the next UI
-/// frame, so drain them every frame. Removing a node drops its events.
-/// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_next_event(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, &mut ponko_ffi::PonkoUiEvent { kind: Default::default(), id: 0 }) } as u32, 1);
-/// ```
-/// # Safety
-/// `ctx` null or live; `out_event` writable.
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_ui_next_event_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_ui_next_event(
-    ctx: *mut PonkoCtx,
-    target: u64,
-    out_event: *mut PonkoUiEvent,
-) -> PonkoStatus {
-    // SAFETY: forwarded caller contract.
-    boundary(|| unsafe {
-        if out_event.is_null() {
-            return Err(invalid("output is null"));
-        }
-        with_ui(ctx, target, |ui| {
-            // Events this ABI 2 call has no kind for are skipped (the widget
-            // set's are read with `ponko_ctx_ui_next_event_ex`).
-            let (kind, id) = loop {
-                let Some(event) = ui.next_event() else {
-                    return Err(error(PonkoStatus::PONKO_NOT_FOUND, "no UI events left"));
-                };
-                break match event {
-                    UiEvent::Clicked(id) => (PonkoUiEventKind::PONKO_UI_EVENT_CLICKED, id),
-                    UiEvent::Changed(id) => (PonkoUiEventKind::PONKO_UI_EVENT_CHANGED, id),
-                    UiEvent::Submitted(id) => (PonkoUiEventKind::PONKO_UI_EVENT_SUBMITTED, id),
-                    UiEvent::ScreenPopped(id) => (PonkoUiEventKind::PONKO_UI_EVENT_SCREEN_POPPED, id),
-                    _ => continue,
-                };
-            };
-            out(out_event, PonkoUiEvent { kind, id: id.bits() })
-        })
-    })
-}
-
 /// Lays the tree out for a window of `viewport` logical units, without
 /// processing input. The engine does this every frame; call it to read fresh
 /// rectangles right after changing the tree.
@@ -2349,37 +2270,6 @@ pub unsafe extern "C" fn ponko_ctx_ui_layout(ctx: *mut PonkoCtx, target: u64, vi
     boundary(|| unsafe {
         with_ui(ctx, target, |ui| {
             ui.layout(to_c(viewport));
-            Ok(())
-        })
-    })
-}
-
-/// Lays the tree out and handles one frame of `input` (null for none): focus,
-/// clicks, text editing, scrolling and the screen stack. The engine already does
-/// this every frame from the real mouse and keyboard, and it starts a new frame
-/// by dropping unread events. Call it yourself to drive the UI in headless
-/// tests or from a custom host.
-/// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_frame(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, Default::default(), std::ptr::null()) } as u32, 1);
-/// ```
-/// # Safety
-/// `ctx` null or live; `input` null or readable, its `text` null or NUL-terminated.
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_ui_frame_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_ui_frame(
-    ctx: *mut PonkoCtx,
-    target: u64,
-    viewport: PonkoVec2,
-    input: *const PonkoUiInput,
-) -> PonkoStatus {
-    // SAFETY: forwarded caller contract.
-    boundary(|| unsafe {
-        let input = match input.as_ref() {
-            Some(i) => ui_input_from_c(i)?,
-            None => ponko::ui::UiInput::default(),
-        };
-        with_ui(ctx, target, |ui| {
-            ui.frame(to_c(viewport), &input);
             Ok(())
         })
     })
@@ -2573,7 +2463,7 @@ pub extern "C" fn ponko_ui_layout_centered(width: f32, height: f32) -> PonkoUiLa
 /// The colors and text defaults of a UI tree (Rust `UiTheme`). Every new
 /// node takes its paint from it; paint set on a node overrides it. The screen
 /// UI's immediate widgets (`ponko_ctx_ui_style`) follow it too. Start from
-/// `ponko_ui_theme_default()` or `ponko_ctx_ui_theme`.
+/// `ponko_ui_theme_default()` or `ponko_ctx_ui_theme_ex`.
 /// ```
 /// let t = ponko_ffi::ponko_ui_theme_default();
 /// assert!(t.title_size > t.text_size);
@@ -2655,55 +2545,6 @@ pub(crate) fn theme_from_c(t: &PonkoUiTheme, base: &UiTheme) -> Result<UiTheme, 
 #[unsafe(no_mangle)]
 pub extern "C" fn ponko_ui_theme_default() -> PonkoUiTheme {
     theme_to_c(&UiTheme::default())
-}
-
-/// Writes the theme of a UI to `out_theme`.
-/// ```
-/// let mut t = ponko_ffi::ponko_ui_theme_default();
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_theme(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, &mut t) } as u32, 1);
-/// ```
-/// # Safety
-/// `ctx` null or live; `out_theme` writable.
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_ui_theme_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_ui_theme(
-    ctx: *mut PonkoCtx,
-    target: u64,
-    out_theme: *mut PonkoUiTheme,
-) -> PonkoStatus {
-    // SAFETY: forwarded caller contract.
-    boundary(|| unsafe { with_ui(ctx, target, |ui| out(out_theme, theme_to_c(ui.theme()))) })
-}
-
-/// Replaces the theme of a UI. New nodes take their paint from it; existing
-/// nodes follow it in every paint field still equal to the old theme's value
-/// and keep the fields set on them. On the screen's UI the immediate widgets'
-/// style follows the same way. Fonts must come from `ponko_ctx_load_font`.
-/// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_set_theme(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, std::ptr::null()) } as u32, 1);
-/// ```
-/// # Safety
-/// `ctx` null or live; `theme` readable.
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_ui_set_theme_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_ui_set_theme(
-    ctx: *mut PonkoCtx,
-    target: u64,
-    theme: *const PonkoUiTheme,
-) -> PonkoStatus {
-    // SAFETY: forwarded caller contract.
-    boundary(|| unsafe {
-        let Some(theme) = theme.as_ref() else {
-            return Err(invalid("theme is null"));
-        };
-        ctx_access(ctx, |c| {
-            let base = *ui_of(c, target)?.theme();
-            let theme = theme_from_c(theme, &base)?;
-            check_font(c, theme.font)?;
-            ui_of(c, target)?.set_theme(theme);
-            Ok(())
-        })
-    })
 }
 
 /// Writes a node's resolved paint (its theme's paint plus what was set on
@@ -2880,7 +2721,7 @@ pub unsafe extern "C" fn ponko_ctx_ui_name(
 /// Takes the queued events and writes the node of the last click among them
 /// to `out_id`, or `PONKO_UI_NONE` without one (Rust `Ui::take_click`). For
 /// screens that react only to clicks: the other events are dropped, so use
-/// `ponko_ctx_ui_next_event` on a screen whose inputs matter.
+/// `ponko_ctx_ui_next_event_ex` on a screen whose inputs matter.
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_take_click(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, &mut 0) } as u32, 1);
 /// ```

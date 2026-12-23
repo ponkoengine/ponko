@@ -74,7 +74,7 @@ Zooming around the point under the cursor keeps that point where it was on the s
 
 ## Pixel-perfect pixel art
 
-The camera zooms only by whole numbers, the largest that fits, so every art pixel is the same whole number of window pixels.
+`pixel_art` makes textures sharp, and the camera zoom by whole numbers only, the largest that fits, so every art pixel is the same whole number of window pixels. The C++ recipe does the camera by hand, for a game that moves its zoom itself; `game.pixel_art` is there too.
 
 <div class="lang-pair">
 <div>

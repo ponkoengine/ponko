@@ -215,7 +215,8 @@ as text, and native games use their own JSON library to read it.
 ## Errors
 
 Every call returns a `ReflectError` that says what went wrong:
-`UnknownComponent`, `NameClash`, `NoSuchEntity`, `MissingComponent`, `UnknownResource`,
+`UnknownComponent`, `NameClash`, `NoSuchEntity`, `MissingComponent`,
+`MadeInCode` (a mesh, texture or material without a file), `UnknownResource`,
 `MissingResource`, or `BadValue` (with serde's message, such as
 `invalid type: string "seven", expected struct Health`).
 

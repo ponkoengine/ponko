@@ -10,9 +10,8 @@ use super::batch::{Batch, SpriteInstance};
 use super::gpu::GpuTexture;
 use super::gpu_textures::TextureTable;
 use super::traffic::{self, Counted, NewBuffer, Upload};
-use crate::light2d::{LightFrame2D, LightInstance};
+use crate::light2d::{LightFrame2D, LightInstance, NormalMaps};
 use crate::sprite_material::{BlendMode, split_style};
-use crate::texture::Texture;
 
 const SOURCE: &str = include_str!("lights2d.wgsl");
 /// The light map: half the light, linear. A float format, as the 3D frame
@@ -412,7 +411,7 @@ impl Lights2D {
         view_proj: Mat4,
         views: impl ExactSizeIterator<Item = Mat4>,
         size: [u32; 2],
-        normal_maps: &[Option<Texture>],
+        normal_maps: &NormalMaps,
         textures: &dyn TextureTable,
         batches: &[Batch],
     ) {
@@ -519,7 +518,7 @@ impl Lights2D {
         world: (&wgpu::BindGroup, &[Batch], u32),
         instances: &wgpu::Buffer,
         textures: &dyn TextureTable,
-        normal_maps: &[Option<Texture>],
+        normal_maps: &NormalMaps,
         timestamps: Option<wgpu::RenderPassTimestampWrites<'_>>,
         view: Option<&LitView<'_>>,
     ) {
@@ -659,7 +658,7 @@ impl Lights2D {
         (camera, batches, base): (&wgpu::BindGroup, &[Batch], u32),
         instances: &wgpu::Buffer,
         textures: &dyn TextureTable,
-        normal_maps: &[Option<Texture>],
+        normal_maps: &NormalMaps,
         (area, mask): (Option<[u32; 4]>, u32),
     ) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -721,7 +720,7 @@ impl Lights2D {
 /// or its texture's normal map.
 fn normals_of<'a>(
     batch: &Batch,
-    normal_maps: &[Option<Texture>],
+    normal_maps: &NormalMaps,
     textures: &'a dyn TextureTable,
 ) -> Option<Option<&'a GpuTexture>> {
     let (blend, _) = split_style(batch.material);
@@ -729,7 +728,7 @@ fn normals_of<'a>(
     if matches!(blend, BlendMode::Additive | BlendMode::Multiply) || batch.clip.is_some() || batch.mesh {
         return None;
     }
-    let map = normal_maps.get(batch.texture as usize).copied().flatten();
+    let map = normal_maps.get(&batch.texture);
     Some(map.and_then(|m| textures.texture(m.id)))
 }
 

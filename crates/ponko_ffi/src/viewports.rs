@@ -555,7 +555,7 @@ pub unsafe extern "C" fn ponko_ctx_camera3d_view(ctx: *mut PonkoCtx, out_view: *
 
 /// Sets the main 3D camera from a view: the camera, its rectangle and
 /// layers (the clear and post are ignored: the main camera's are the
-/// game's and `ponko_ctx_set_post`'s). Checked as `ponko_ctx_set_camera3d`.
+/// game's and `ponko_ctx_set_post_ex`'s). Checked as `ponko_ctx_set_camera3d_ex`.
 /// # Safety
 /// `ctx` null or live; `view` null or a readable descriptor.
 #[unsafe(no_mangle)]
@@ -603,8 +603,8 @@ pub unsafe extern "C" fn ponko_ctx_view3d(ctx: *mut PonkoCtx, index: usize, out_
 
 /// Sets 3D view `index` from `view`; `index` equal to the count adds one
 /// at the end (past it: `PONKO_NOT_FOUND`). Views draw after the main
-/// camera, in order. Checked as `ponko_ctx_set_camera3d` and, with
-/// `has_post`, `ponko_ctx_set_post`.
+/// camera, in order. Checked as `ponko_ctx_set_camera3d_ex` and, with
+/// `has_post`, `ponko_ctx_set_post_ex`.
 /// # Safety
 /// `ctx` null or live; `view` null or a readable descriptor.
 #[unsafe(no_mangle)]

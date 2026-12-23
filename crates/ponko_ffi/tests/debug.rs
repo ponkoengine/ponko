@@ -1,8 +1,10 @@
 //! Debug drawing from C: every shape lands in the buffer as 2D or 3D lines
 //! or labels, drawing turned off records nothing, the built-in views
 //! round-trip, and bad input is refused without drawing.
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 mod common;
+#[path = "common/short.rs"]
+mod short;
+use short::style2d;
 
 use common::{run_ctx, run_game};
 use ponko_ffi::PonkoStatus::*;
@@ -68,32 +70,60 @@ fn every_shape_lands_in_the_buffer_as_2d_or_3d_lines_or_labels() {
             ..ponko_debug_style_default()
         };
         assert_eq!(
-            ponko_ctx_debug_line2d(ctx, v2(0.0, 0.0), v2(1.0, 0.0), RED, &style),
+            ponko_ctx_debug_line2d_ex(ctx, v2(0.0, 0.0), v2(1.0, 0.0), RED, &style2d(style)),
             PONKO_OK
         );
         assert_eq!(stats(ctx).lines_2d, 1);
         assert_eq!(
-            ponko_ctx_debug_box2d(ctx, v2(0.0, 0.0), v2(2.0, 2.0), RED, null()),
+            ponko_ctx_debug_box2d_ex(
+                ctx,
+                v2(0.0, 0.0),
+                v2(2.0, 2.0),
+                RED,
+                &style2d(ponko_debug_style_default())
+            ),
             PONKO_OK
         );
         assert_eq!(stats(ctx).lines_2d, 5);
         let o = (v2(0.0, 0.0), v2(5.0, 5.0));
-        assert_eq!(ponko_ctx_debug_ray2d(ctx, o.0, o.1, RED, null()), PONKO_OK);
-        assert_eq!(ponko_ctx_debug_arrow2d(ctx, o.0, o.1, RED, null()), PONKO_OK);
-        assert_eq!(ponko_ctx_debug_circle2d(ctx, o.0, 3.0, RED, null()), PONKO_OK);
-        assert_eq!(ponko_ctx_debug_capsule2d(ctx, o.0, o.1, 1.0, RED, null()), PONKO_OK);
-        let square = [v2(0.0, 0.0), v2(1.0, 0.0), v2(1.0, 1.0)];
         assert_eq!(
-            ponko_ctx_debug_polyline2d(ctx, square.as_ptr(), 3, true, RED, null()),
+            ponko_ctx_debug_ray2d_ex(ctx, o.0, o.1, RED, &style2d(ponko_debug_style_default())),
             PONKO_OK
         );
-        assert_eq!(ponko_ctx_debug_grid2d(ctx, o.0, 1.0, 4, RED, null()), PONKO_OK);
+        assert_eq!(
+            ponko_ctx_debug_arrow2d_ex(ctx, o.0, o.1, RED, &style2d(ponko_debug_style_default())),
+            PONKO_OK
+        );
+        assert_eq!(
+            ponko_ctx_debug_circle2d_ex(ctx, o.0, 3.0, RED, &style2d(ponko_debug_style_default())),
+            PONKO_OK
+        );
+        assert_eq!(
+            ponko_ctx_debug_capsule2d_ex(ctx, o.0, o.1, 1.0, RED, &style2d(ponko_debug_style_default())),
+            PONKO_OK
+        );
+        let square = [v2(0.0, 0.0), v2(1.0, 0.0), v2(1.0, 1.0)];
+        assert_eq!(
+            ponko_ctx_debug_polyline2d_ex(
+                ctx,
+                square.as_ptr(),
+                3,
+                true,
+                RED,
+                &style2d(ponko_debug_style_default())
+            ),
+            PONKO_OK
+        );
+        assert_eq!(
+            ponko_ctx_debug_grid2d_ex(ctx, o.0, 1.0, 4, RED, &style2d(ponko_debug_style_default())),
+            PONKO_OK
+        );
         let screen = PonkoDebugStyle {
             screen: true,
             ..ponko_debug_style_default()
         };
         assert_eq!(
-            ponko_ctx_debug_text2d(ctx, v2(8.0, 8.0), c"fps".as_ptr(), RED, &screen),
+            ponko_ctx_debug_text2d_ex(ctx, v2(8.0, 8.0), c"fps".as_ptr(), RED, &style2d(screen)),
             PONKO_OK
         );
         let flat = stats(ctx);
@@ -138,7 +168,13 @@ fn turned_off_drawing_records_nothing_and_the_views_stay_chosen() {
         assert_eq!(ponko_ctx_debug_set_enabled(ctx, true), PONKO_OK);
         assert_eq!(ponko_ctx_debug_show(ctx, view, true), PONKO_OK);
         assert_eq!(
-            ponko_ctx_debug_line2d(ctx, v2(0.0, 0.0), v2(1.0, 0.0), RED, null()),
+            ponko_ctx_debug_line2d_ex(
+                ctx,
+                v2(0.0, 0.0),
+                v2(1.0, 0.0),
+                RED,
+                &style2d(ponko_debug_style_default())
+            ),
             PONKO_OK
         );
         assert_eq!(ponko_ctx_debug_set_enabled(ctx, false), PONKO_OK);
@@ -165,7 +201,13 @@ fn bad_arguments_are_refused_and_draw_nothing() {
     unsafe {
         assert_eq!(ponko_ctx_debug_set_enabled(null_mut(), true), PONKO_INVALID_ARGUMENT);
         assert_eq!(
-            ponko_ctx_debug_circle2d(null_mut(), v2(0.0, 0.0), 1.0, RED, null()),
+            ponko_ctx_debug_circle2d_ex(
+                null_mut(),
+                v2(0.0, 0.0),
+                1.0,
+                RED,
+                &style2d(ponko_debug_style_default())
+            ),
             PONKO_INVALID_ARGUMENT
         );
     }
@@ -176,12 +218,12 @@ fn bad_arguments_are_refused_and_draw_nothing() {
         let mut on = false;
         assert_eq!(ponko_ctx_debug_showing(ctx, 5, &mut on), PONKO_INVALID_ARGUMENT);
         assert_eq!(
-            ponko_ctx_debug_polyline2d(ctx, null(), 2, false, RED, null()),
+            ponko_ctx_debug_polyline2d_ex(ctx, null(), 2, false, RED, &style2d(ponko_debug_style_default())),
             PONKO_INVALID_ARGUMENT
         );
         assert_eq!(ponko_ctx_debug_polyline3d(ctx, null(), 0, false, RED, null()), PONKO_OK);
         assert_eq!(
-            ponko_ctx_debug_text2d(ctx, v2(0.0, 0.0), null(), RED, null()),
+            ponko_ctx_debug_text2d_ex(ctx, v2(0.0, 0.0), null(), RED, &style2d(ponko_debug_style_default())),
             PONKO_INVALID_ARGUMENT
         );
         assert_eq!(
@@ -260,12 +302,12 @@ fn versioned_style_checks_header_and_space_before_drawing() {
                 PONKO_INVALID_ARGUMENT
             );
         }
-        assert_eq!(
-            ponko_ctx_debug_line2d_ex(ctx, a, b, RED, null()),
-            PONKO_INVALID_ARGUMENT
-        );
         assert_eq!(ponko_debug_style_ex_defaults(null_mut()), PONKO_INVALID_ARGUMENT);
         assert_eq!(stats(ctx), PonkoDebugStats::default());
+        // Null is the default style.
+        assert_eq!(ponko_ctx_debug_line2d_ex(ctx, a, b, RED, null()), PONKO_OK);
+        assert_eq!(stats(ctx).lines_2d, 1);
+        assert_eq!(ponko_ctx_debug_clear(ctx), PONKO_OK);
 
         s.desc.space = PonkoDrawSpace::PONKO_DRAW_SPACE_SCREEN as u32;
         let points = [a, b];

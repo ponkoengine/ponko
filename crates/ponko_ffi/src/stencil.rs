@@ -231,7 +231,7 @@ pub extern "C" fn ponko_stencil_once(reference: u8) -> PonkoStencil {
     stencil_to_c(&Stencil::once(reference))
 }
 
-/// `ponko_ctx_create_material` with a stencil state (`stencil` null: none).
+/// `ponko_ctx_create_material_ex` with a stencil state (`stencil` null: none).
 /// # Safety
 /// `ctx` null or live; pointers valid or null.
 /// ```
@@ -260,8 +260,9 @@ pub unsafe extern "C" fn ponko_ctx_create_material_with_stencil(
     })
 }
 
-/// `ponko_ctx_update_material` with a stencil state (`stencil` null: none).
-/// `ponko_ctx_update_material` takes a material's stencil off.
+/// `ponko_ctx_update_material_ex` with a stencil state (`stencil` null: none).
+/// `ponko_ctx_update_material_ex` without `has_stencil` takes a material's
+/// stencil off.
 /// # Safety
 /// `ctx` null or live; `desc` valid; `stencil` valid or null.
 /// ```

@@ -164,8 +164,8 @@ that reason.
 
 ### The ABI version
 
-`ponko_abi_version()` returns `2`, and `ponko.h` defines `PONKO_ABI_VERSION` as
-`2`: the first is the loaded library, the second the header your program was
+`ponko_abi_version()` returns `3`, and `ponko.h` defines `PONKO_ABI_VERSION` as
+`3`: the first is the loaded library, the second the header your program was
 compiled against. They differ when a program is built against one release's
 headers and runs with another's `ponko_ffi`. `ponko.hpp` compares them the first
 time a `ponko::game` or `ponko::world` is made and throws a `ponko::error`
@@ -178,20 +178,16 @@ the library yourself, make the same check at startup:
 
 Within a version, existing functions and struct layouts never change and new
 releases only add functions and enum values, except for the
-[unstable functions](#unstable-functions). The version is 2 in 0.1.0 and
-stays 2 in 0.2: the old C spellings were removed before any native artifact
-was released, and 0.2 adds functions, descriptors and enum values without
-changing an existing layout or numeric value (the few calls whose behaviour
-changed are in the migration guide's C and C++ entries).
+[unstable functions](#unstable-functions). The version was 2 in 0.1 and 0.2,
+and is 3 from 0.3.0 on (on `main` now), which is also 1.0's.
+[The 1.0 C ABI](c-abi-1.0.md) lists everything ABI 3 changed, with a script
+that renames the calls. A program built against ABI 2 has to be rebuilt; the
+functions it finds missing fail with an error that says so.
 
-The next ABI version, ABI 3, is decided: [The 1.0 C ABI](c-abi-1.0.md) lists
-everything it changes (64-bit handle ids with their kind, the ABI 2 settings
-calls that have an `_ex` form, three old names) and how to move over. Every
-function it removes is marked in `ponko.h` with
-`PONKO_DEPRECATED_WITH_NOTE`, naming what to call instead. Build with
-`-DPONKO_WARN_DEPRECATED` to see each call as a compiler warning; without it
-the marks are silent on `main` today. `ponko.hpp` needs nothing: the wrapper
-silences the marks on the calls it makes itself.
+A later version won't take a function away without notice: `ponko.h` marks it
+with `PONKO_DEPRECATED_WITH_NOTE`, naming what to call instead, and compilers
+warn at each call. `-DPONKO_NO_DEPRECATION_WARNINGS` silences that. Nothing is
+marked today.
 
 ## A C++ game
 
@@ -465,11 +461,11 @@ but `PONKO_OK` as a failure: new ones can arrive in any release.
 ## Settings that can grow
 
 A C struct can't gain a field without breaking programs built against the
-older header, so the ABI 2 settings structs (`PonkoMaterialDesc`,
+older header, so plain structs (`PonkoMaterialDesc`,
 `PonkoNavBakeSettings`, `PonkoLighting`, `PonkoCollider`, ...) stay as they
-are. Settings that grow get a **versioned descriptor** beside them, named
-`...Ex`: it starts with `struct_size` and `version`, holds the ABI 2 struct,
-then the fields added since. Set the two header fields, fill it with its
+are. Settings that grow are **versioned descriptors**: they start with
+`struct_size` and `version`. Those named `...Ex` then hold a plain struct
+and the fields added since; newer ones have no suffix. Set the two header fields, fill it with its
 `_defaults` call (or read the current values), change what you need:
 
 ```c
@@ -483,7 +479,7 @@ comes from a newer `ponko.h` than the library, and it never keeps a pointer
 to it. The full rule is in
 [STABILITY.md](../../STABILITY.md) ("Versioned descriptors").
 
-| Descriptor | Calls | What it adds to ABI 2 |
+| Descriptor | Calls | What it has beyond the plain struct |
 |---|---|---|
 | `PonkoMaterialDescEx` | `ponko_ctx_create_material_ex`, `ponko_ctx_update_material_ex` | the stencil state, in the same description; `masked_tint` (version 2); `unlit` and `layers` (version 3: `PonkoMaterialLayers`); `transmission` (version 4: `PonkoMaterialTransmission`, glass and diffuse transmission); shared and per-map texture transforms (version 5); custom material inputs (version 6, not in 0.2.0: on `main`, for 0.3.0) |
 | `PonkoMaterialGlobals` | `ponko_ctx_set_material_globals` | sixteen shared vectors for the 3D material shaders that opt in (not in 0.2.0: on `main`, for 0.3.0) |
@@ -495,8 +491,9 @@ to it. The full rule is in
 | `PonkoParticleSettings3DEx` | `ponko_particle_settings3d_ex_defaults`, `ponko_ctx_set_particle_emitter3d_ex` | `softness`: soft particles; version 2 (not in 0.2.0: on `main`, for 0.3.0): `direction` (a `PonkoParticleDirection3D`), `direction_axis` and `turbulence_*` ([ambient effects](3d.md#ambient-effects-directions-turbulence-and-live-changes)); `ponko_ctx_particle_set_rate`, `_set_gravity`, `_set_color_keys` and `_set_turbulence` change a live emitter |
 | `PonkoCamera3DEx` | `ponko_ctx_camera3d_ex`, `ponko_ctx_set_camera3d_ex`, `ponko_camera3d_ex_from` | `occlusion_culling` and `particles` (whether it draws particles, trails and lines) |
 | `PonkoTargetCameraEx` | `ponko_ctx_set_target_cameras_ex`, `ponko_ctx_target_camera_ex`, `ponko_target_camera_ex_from` | `particles`, `debug_draw`, culling box and background (version 3), per target camera |
+| `PonkoDrawParams`, `PonkoTextParams` | `ponko_draw_params_defaults`, `ponko_ctx_draw_ex`, `ponko_ctx_draw_styled`; `ponko_text_params_defaults`, `ponko_ctx_draw_text_ex` | the options of drawing a texture and a text (no plain struct); versioned since ABI 3 |
 | `PonkoIcon` | `ponko_icon_defaults`, `ponko_ctx_render_icon` | size, view direction, field of view, exposure, background and colour of an item icon; part materials are arguments |
-| `PonkoWindowModeEx`, `PonkoWindowVideoModeEx` | `ponko_ctx_window_mode_ex`, `ponko_ctx_window_set_mode_ex`, `ponko_ctx_window_video_mode_ex` | new in this release (no ABI 2 struct): the [window](window.md#c-and-c) mode and a monitor's exclusive modes |
+| `PonkoWindowModeEx`, `PonkoWindowVideoModeEx` | `ponko_ctx_window_mode_ex`, `ponko_ctx_window_set_mode_ex`, `ponko_ctx_window_video_mode_ex` | new in this release (no plain struct): the [window](window.md#c-and-c) mode and a monitor's exclusive modes |
 | `PonkoWindowPropertiesEx`, `PonkoWindowStateEx`, `PonkoWindowMonitorEx`, `PonkoWindowImageEx`, `PonkoWindowEventEx` | `ponko_ctx_window_properties_ex`, `ponko_ctx_window_state_ex`, `ponko_ctx_window_monitor_ex`, `ponko_ctx_window_set_icon_ex`, `ponko_ctx_window_set_cursor_image_ex`, `ponko_ctx_window_event_ex` | new in this release: requested and reported window state, monitors, icon and cursor images, window events |
 | `PonkoCrashReports`, `PonkoTouchControlsDesc`, `PonkoSliceLoader` | `ponko_game_crash_reports`, `ponko_ctx_set_touch_controls_ex`, `ponko_asset_group_add_sliced` | new in this release: [crash report](crash-reports.md#c-and-c) settings and hook, touch controls with their [styles and places](touch.md#c-and-c), [sliced loaders](loading.md#sliced-loaders-from-c) |
 | `PonkoCrowdDesc`, `PonkoNavCrowdStats` | `ponko_ctx_create_crowd_ex`, `ponko_ctx_navmesh_crowd_stats` | new in this release: a crowd with [crossfading levels](crowds.md#c-and-c), the [navmesh crowd's counts](navigation3d.md#counting-the-crowds-work) |
@@ -571,9 +568,6 @@ where C++ does the same thing another way:
 
 | C function | In C++ |
 |---|---|
-| `ponko_ctx_ui_push_screen` | `ui::push_screen`, including its deprecated bool overload, uses `ponko_ctx_ui_push_screen_with_mode` |
-| `ponko_get_collider_ex` | the old name of `ponko_collider_ex`, which `world_view::get_collider_ex` calls (ABI 3 removes the old name) |
-| `ponko_gltf_scene_load` | the old name of `ponko_ctx_load_gltf_scene`, which `ponko::gltf_scene_json` calls (ABI 3 removes the old name) |
 | `ponko_ctx_load_texture`, `ponko_ctx_load_mesh`, `ponko_ctx_load_sound`, `ponko_ctx_load_stream`, `ponko_ctx_load_font` | `ctx::load_*` call the `ponko_ctx_try_load_*` functions, so the `ponko::error` they throw has the kind and path |
 | `ponko_query`, `ponko_query_par` | `world_view::each` and `query` (and the `_par` versions) call `ponko_query_with`, `ponko_query_filtered` or `ponko_query_cached`, which also take change filters |
 | `ponko_filter_check` | `with`, `without`, `or_` and `all_of` are C++ types; the query checks them when it runs |
@@ -582,11 +576,8 @@ where C++ does the same thing another way:
 | `ponko_text3d_default` | `ponko::text3d{}`: its member initializers are the same defaults |
 | `ponko_game_plugin` | `game::plugin(object)`, for any object with `build(ponko::game&)` and an optional `setup(ponko::ctx&)` |
 | `ponko_ctx_spawn_later` | `ctx::spawn_later` calls `ponko_ctx_spawn_later_entity`, so it can return the new entity |
-| `ponko_ctx_cast_ray_filtered`, `ponko_ctx_overlap_ball` (2D) | `ctx::cast_ray_filtered` and `ctx::overlap_ball` call `ponko_ctx_cast_ray2d` and `ponko_ctx_overlap_circle2d`, which also take the `filter2d`'s collision groups |
-| `ponko_ctx_cast_ray2d_ex`, `ponko_ctx_cast_ray2d_all_ex`, `ponko_ctx_cast_circle2d_ex`, `ponko_ctx_cast_box2d_ex`, `ponko_ctx_cast_capsule2d_ex`, `ponko_ctx_overlap_point2d_ex`, `ponko_ctx_overlap_circle2d_ex`, `ponko_ctx_overlap_box2d_ex`, `ponko_ctx_overlap_capsule2d_ex`, `ponko_ctx_closest_point2d_ex`, `ponko_ctx_penetrations2d_ex`, `ponko_ctx_cast_ray3d_ex`, `ponko_ctx_cast_ray3d_all_ex`, `ponko_ctx_cast_sphere3d_ex`, `ponko_ctx_cast_capsule3d_ex`, `ponko_ctx_cast_box3d_ex`, `ponko_ctx_overlap_point3d_ex`, `ponko_ctx_overlap_sphere3d_ex`, `ponko_ctx_overlap_box3d_ex`, `ponko_ctx_overlap_capsule3d_ex`, `ponko_ctx_closest_point3d_ex`, `ponko_ctx_penetrations3d_ex` | The `ctx` queries of the same names take a `filter2d` or `filter3d`, which carries the collision groups already; `query_filter_ex_of` turns one into a `PonkoQueryFilterEx` for the C calls |
-| `ponko_ctx_set_particle_emitter3d` | `ctx::set_particle_emitter3d` calls `ponko_ctx_set_particle_emitter3d_ex`, which also takes the settings' `softness` |
-| `ponko_ctx_set_touch_controls` | `ctx::set_touch_controls` calls `ponko_ctx_set_touch_controls_ex`, which also takes the controls' styles and places |
-| `ponko_ctx_ui_next_event` | `ui::tree::next_event` calls `ponko_ctx_ui_next_event_ex`, which also gives the widget set's events (`chosen`, `dropped`, `rows_shown`) |
+| `ponko_ctx_cast_ray_filtered`, `ponko_ctx_overlap_ball` (2D) | `ctx::cast_ray_filtered` and `ctx::overlap_ball` call `ponko_ctx_cast_ray2d_ex` and `ponko_ctx_overlap_circle2d_ex`, which also take the `filter2d`'s collision groups |
+| `ponko_ctx_navmesh_find_path`, `ponko_nav_view_find_path` | `ctx::navmesh_find_path` and `nav_view::find_path` call the `_ex` forms, which also say why there is no path |
 
 `scripts/check-cpp-api.py` keeps this true: it fails when a C function has no
 C++ wrapper and isn't on this list (`scripts/cpp-c-only.txt`, with the reasons).

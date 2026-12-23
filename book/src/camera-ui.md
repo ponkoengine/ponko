@@ -189,12 +189,47 @@ follow a child, a rider's head or a turret, the same way.
 
 ### Pixel art
 
-`PixelPerfect` sets the zoom to the largest whole number of window pixels
-per art pixel that fits the window, and moves the camera in whole art
-pixels, so art pixels never come out unevenly sized or shimmer as the
-camera scrolls. Apply it after whatever placed the camera, or give it to the
-`FollowCamera` (`with_pixel_perfect`), which then keeps the camera on the
-grid itself:
+Say on the game what size the art is drawn for:
+
+<div class="lang-pair">
+<div>
+
+```rust
+Game::new("Crab Quest", 1280, 720)
+    .pixel_art(320, 180) // the world is 320 x 180 art pixels, whatever the window
+#   .run_headless(0);
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:pixel_art}}
+```
+
+</div>
+</div>
+
+- **Textures are sharp**: files, sprite sheets, Aseprite files, tilesets, video
+  and textures made in code, also after a hot reload. Write the exception:
+  `ctx.gfx.set_texture_filter(portrait, TextureFilter::Linear)`.
+- **All pixels are the same size.** The main 2D camera shows each art pixel as
+  the largest whole number of the display's pixels that fits, never 2.5 of them,
+  also on a display scaled by 1.5 and in a browser. A window that isn't an exact
+  multiple shows a little more of the world around the edges.
+- **Nothing shimmers.** The world is drawn from whole art pixels while the camera
+  moves smoothly; `ctx.camera.position` keeps where you put it. This works with a
+  `FollowCamera` and with a camera of your own.
+- **UI and text** are drawn at the display's own density and stay smooth.
+
+The engine sets `ctx.camera.zoom` at the start and when the window changes. Look
+closer with a whole multiple (`ctx.camera.zoom *= 2.0`).
+
+A game with pixel art and cameras of its own can take the parts.
+`.default_texture_filter(TextureFilter::Nearest)` is the sharpness alone.
+`d2::PixelPerfect` is the grid alone: apply it after whatever placed the camera,
+or give it to the `FollowCamera` (`with_pixel_perfect`). It also says where
+exactly the art's size is in the window, to put bars around it:
 
 <div class="lang-pair">
 <div>
@@ -204,8 +239,6 @@ use ponko::d2::PixelPerfect;
 
 let pixels = PixelPerfect::new(320.0, 180.0); // the size the art is drawn for
 pixels.apply(&mut ctx.camera);
-// A window that isn't a whole multiple shows a little more world;
-// this is where exactly 320 x 180 is, to put bars around it:
 let art = pixels.screen_rect(ctx.camera.viewport());
 # let _ = art;
 ```

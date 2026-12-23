@@ -84,8 +84,8 @@ static void handles(PonkoCtx* ctx, void* user) {
     bool live = false;
     ponko_ctx_handle_is_live(ctx, PONKO_HANDLE_MESH, mesh.id, &live);
     ponko_ctx_handle_free(ctx, PONKO_HANDLE_MESH, mesh.id);
-    PonkoLiveCounts counts;
-    ponko_ctx_live_counts(ctx, &counts);
+    PonkoLiveCountsEx live_now = {.struct_size = sizeof live_now, .version = PONKO_LIVE_COUNTS_EX_VERSION};
+    ponko_ctx_live_counts_ex(ctx, &live_now); /* live_now.counts.meshes, ... */
     // ANCHOR_END: handles
     CHECK(live);
     CHECK(ponko_ctx_handle_is_live(ctx, PONKO_HANDLE_MESH, mesh.id, &live) == PONKO_OK && !live);
@@ -130,8 +130,8 @@ static void retained_ui(PonkoCtx* ctx, void* user) {
     ponko_ctx_ui_add_button(ctx, PONKO_UI_SCREEN, root, "Buy", NULL, &buy); /* NULL layout: default */
     ponko_ctx_ui_push_screen_with_mode(ctx, PONKO_UI_SCREEN, root, PONKO_UI_SCREEN_MODE_MODELESS);
 
-    PonkoUiEvent event;
-    while (ponko_ctx_ui_next_event(ctx, PONKO_UI_SCREEN, &event) == PONKO_OK)
+    PonkoUiEventEx event = {.struct_size = sizeof event, .version = PONKO_UI_EVENT_EX_VERSION};
+    while (ponko_ctx_ui_next_event_ex(ctx, PONKO_UI_SCREEN, &event) == PONKO_OK)
         if (event.kind == PONKO_UI_EVENT_CLICKED && event.id == buy) { /* ... */ }
     // ANCHOR_END: ui_c
     uint64_t top = PONKO_UI_NONE;
@@ -186,7 +186,7 @@ static void versioned_descriptors(PonkoCtx* ctx) {
     PonkoLightingEx light = {.struct_size = sizeof light, .version = PONKO_LIGHTING_EX_VERSION};
     CHECK(ponko_ctx_lighting_ex(ctx, &light) == PONKO_OK);  // the current lighting, all fields
     light.lighting.shadow_filter = 4;                        // contact-hardening shadows
-    light.shadow_sun_size = 1.5f;                            // a field ABI 2's PonkoLighting lacks
+    light.shadow_sun_size = 1.5f;                            // a field PonkoLighting lacks
     CHECK(ponko_ctx_set_lighting_ex(ctx, &light) == PONKO_OK);
 
     PonkoMaterialDescEx glass = {.struct_size = sizeof glass, .version = PONKO_MATERIAL_DESC_EX_VERSION};
