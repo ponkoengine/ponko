@@ -93,6 +93,7 @@ src/logs.rs | impl Sync for InFlight | tests/control.rs::the_game_output_is_kept
 src/logs.rs | IoStatus::bytes | tests/control.rs::the_game_output_is_kept_for_tools | windows
 src/logs.rs | IoStatus::clear | tests/control.rs::the_game_output_is_kept_for_tools | windows
 src/logs.rs | read_recorded | tests/control.rs::the_game_output_is_kept_for_tools | windows
+src/logs.rs | attach_console | tests/control.rs::the_game_output_is_kept_for_tools | windows
 src/logs.rs | drain | tests/control.rs::the_game_output_is_kept_for_tools | windows
 src/logs.rs | is_dead | tests/control.rs::the_game_output_is_kept_for_tools | windows
 src/logs.rs | watch_this_thread | tests/control.rs::the_game_output_is_kept_for_tools | windows

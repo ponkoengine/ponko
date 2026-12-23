@@ -31,6 +31,9 @@
 //! see `scripts/package-coin-dash.py` and the guide's "A complete game, packaged".
 //! The web build is `web/build.sh coin_dash`.
 
+// On Windows, a release build opens no console window beside the game.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod game;
 
 #[cfg(all(

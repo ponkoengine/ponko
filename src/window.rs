@@ -1002,7 +1002,9 @@ impl WindowService {
     pub fn set_decorations(&mut self, value: bool) -> Result<(), Error> {
         self.request(WindowRequest::Decorations(value))
     }
-    /// Set a copied RGBA desktop icon, or restore the default. Unsupported on web.
+    /// Set a copied RGBA desktop icon (on Windows also the taskbar's), or restore
+    /// the default: the icon `ponko package` puts into a Windows program.
+    /// Unsupported on web.
     pub fn set_icon(&mut self, image: Option<WindowImage>) -> Result<(), Error> {
         self.request(WindowRequest::Icon(image))
     }
