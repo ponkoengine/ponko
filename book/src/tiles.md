@@ -248,7 +248,9 @@ one call:
   shape (rectangle, ellipse, point, polygon, polyline), tile and custom
   properties. Objects that show a tile get a `Sprite`, placed by the object
   alignment of the tileset; if the tile is animated, an `AnimatedTile` plays
-  it in step with the painted ones.
+  it in step with the painted ones. LDtk entities show their whole picture,
+  also one of several tiles, as their tile render mode says; "Repeat" and
+  "Nine-slice" pictures are stretched.
 - with the `physics` feature, fixed colliders for the
   [solid tiles and ledges](#solid-tiles-and-ledges), merged into few
   rectangles, and for the collision shapes drawn on tiles.

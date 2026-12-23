@@ -7,9 +7,10 @@ use serde_json::Value;
 
 use super::TileMap;
 use super::level::{
-    Layer, LayerKind, Level, LevelObject, ObjectShape, PlacedTile, Properties, Reader, TileInfo, TileLayer, Tileset,
-    decode_error, flag, num, num_or, parse_color, resolve, text,
+    Layer, LayerKind, Level, LevelObject, ObjectPicture, ObjectShape, PlacedTile, Properties, Reader, TileInfo,
+    TileLayer, Tileset, decode_error, flag, num, num_or, parse_color, resolve, text,
 };
+use crate::camera::Rect;
 use crate::color::Color;
 use crate::error::{Error, ErrorKind};
 
@@ -30,6 +31,28 @@ fn fields(v: &Value) -> Properties {
             })
             .collect(),
     )
+}
+
+fn rect(min: Vec2, size: Vec2) -> Rect {
+    Rect { min, max: min + size }
+}
+
+/// How LDtk draws `region` of a tileset on an entity of `size` in the entity's
+/// tile render mode.
+fn tile_picture(mut region: Rect, size: Vec2, pivot: Vec2, mode: &str) -> ObjectPicture {
+    let part = region.max - region.min;
+    let ratio = size / part;
+    let (shown, drawn) = match mode {
+        "FitInside" => (part, part * ratio.min_element()),
+        "Cover" => (size / ratio.max_element(), size),
+        "FullSizeCropped" => (part.min(size), part.min(size)),
+        "FullSizeUncropped" => (part, part),
+        // Also for "Repeat" and "NineSlice": one sprite can't draw them.
+        _ => (part, size),
+    };
+    region = rect(region.min + (part - shown) * pivot, shown);
+    let place = rect((size - drawn) * pivot - size * 0.5, drawn);
+    ObjectPicture { region, place }
 }
 
 /// The project's tilesets that have an image, and their uids.
@@ -226,6 +249,8 @@ pub(super) fn read(text_: &str, path: &str, wanted: Option<&str>, reader: &mut R
         None => *level,
     };
     let layer_defs = list(defs, "layers");
+    let entity_defs = list(defs, "entities");
+    let entity_def_of = |uid: f64| entity_defs.iter().find(|d| num(d, "uid") == Some(uid));
     let def_of = |uid: f64| layer_defs.iter().find(|d| num(d, "uid") == Some(uid));
     let mut layers = Vec::new();
     // LDtk lists the top layer first.
@@ -240,7 +265,10 @@ pub(super) fn read(text_: &str, path: &str, wanted: Option<&str>, reader: &mut R
                 let objects = list(l, "entityInstances")
                     .iter()
                     .enumerate()
-                    .map(|(i, e)| entity(e, i, &name, &tilesets, &set_of))
+                    .map(|(i, e)| {
+                        let def = num(e, "defUid").and_then(entity_def_of);
+                        entity(e, i, &name, &tilesets, &set_of, def)
+                    })
                     .collect();
                 LayerKind::Objects(objects)
             }
@@ -342,6 +370,7 @@ fn entity(
     layer: &str,
     tilesets: &[Tileset],
     set_of: &impl Fn(f64) -> Option<u16>,
+    def: Option<&Value>,
 ) -> LevelObject {
     let pair = |key: &str, default: f64| {
         let v = e.get(key).and_then(Value::as_array);
@@ -351,6 +380,7 @@ fn entity(
     let size = Vec2::new(num_or(e, "width", 0.0) as f32, num_or(e, "height", 0.0) as f32);
     let pivot = pair("__pivot", 0.5);
     let position = pair("px", 0.0) - pivot * size + size * 0.5;
+    let mut picture = None;
     let tile = e.get("__tile").and_then(|t| {
         let set = set_of(num(t, "tilesetUid")?)?;
         let ts = &tilesets[usize::from(set)];
@@ -358,6 +388,26 @@ fn entity(
         let step = grid + ts.spacing;
         let x = (num_or(t, "x", 0.0) as u32).saturating_sub(ts.margin) / step;
         let y = (num_or(t, "y", 0.0) as u32).saturating_sub(ts.margin) / step;
+        let tile = Vec2::splat(grid as f32);
+        let at = |cell: u32| (ts.margin + cell * step) as f32;
+        let first = rect(Vec2::new(at(x), at(y)), tile);
+        let pixels = |x: &str, y: &str| Vec2::new(num_or(t, x, 0.0) as f32, num_or(t, y, 0.0) as f32);
+        let part = pixels("w", "h");
+        if part.x > 0.0 && part.y > 0.0 {
+            let region = rect(pixels("x", "y"), part);
+            let mode = def.map_or("Stretch", |d| text(d, "tileRenderMode"));
+            let shown = tile_picture(region, size, pivot, mode);
+            // The tile over the whole entity is what it shows anyway.
+            let whole = rect(size * -0.5, size);
+            if shown
+                != (ObjectPicture {
+                    region: first,
+                    place: whole,
+                })
+            {
+                picture = Some(shown);
+            }
+        }
         Some((set, y * ts.columns + x, 0))
     });
     let mut properties = fields(e);
@@ -378,6 +428,7 @@ fn entity(
         rotation: 0.0,
         shape: ObjectShape::Rect,
         tile,
+        picture,
         visible: true,
         properties,
     }
