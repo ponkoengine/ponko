@@ -7,7 +7,7 @@ use ponko::d3::Transform as Transform3D;
 use ponko::d3::{NavAgent as NavAgent3D, NavMesh as NavMesh3D, NavObstacle as NavObstacle3D};
 #[allow(unused_imports)]
 #[cfg(feature = "navmesh")]
-use ponko::nav::{NavBakeSettings, NavCrowdStats, NavSource};
+use ponko::nav::{NavBakeSettings, NavCrowdStats, NavPathError, NavSource};
 use ponko::prelude::*;
 #[allow(unused_imports)]
 #[cfg(feature = "3d")]
@@ -41,6 +41,21 @@ fn paths_around_a_solid_box() {
     assert!(path.len() >= 3);
 }
 #[test]
+fn a_path_tells_no_way_there_from_a_search_that_gave_up() {
+    // Nothing leads to the second floor. On a small level the search knows;
+    // on one of 10,000 polygons it stops at 8192.
+    for (size, wanted) in [(20.0, NavPathError::NoRoute), (240.0, NavPathError::SearchLimit)] {
+        let island = vec3(size, 0.0, 0.0);
+        let sources = [
+            source(MeshData::plane(size), Vec3::ZERO),
+            source(MeshData::plane(size * 0.5), island),
+        ];
+        let settings = NavBakeSettings::default().with_tile_size(8).with_cell_size(0.3);
+        let nav = NavMesh3D::bake(&sources, settings).unwrap();
+        assert_eq!(nav.find_path(Vec3::ZERO, island), Err(wanted), "{size} m");
+    }
+}
+#[test]
 fn steep_slopes_are_not_walkable() {
     let mesh = MeshData::plane(12.0);
     let slope = NavSource::from_mesh(
@@ -57,7 +72,7 @@ fn low_steps_connect_but_tall_steps_do_not() {
         let b = source(MeshData::plane(8.0), vec3(4.0, height, 0.0));
         let nav = bake(&[a, b]);
         assert_eq!(
-            nav.find_path(vec3(-3.0, 0.0, 0.0), vec3(3.0, height, 0.0)).is_some(),
+            nav.find_path(vec3(-3.0, 0.0, 0.0), vec3(3.0, height, 0.0)).is_ok(),
             connected
         );
     }
@@ -67,11 +82,11 @@ fn obstacles_block_and_removal_restores_paths() {
     let mut nav = bake(&[floor()]);
     let a = vec3(-7.0, 0.0, 0.0);
     let b = vec3(7.0, 0.0, 0.0);
-    assert!(nav.find_path(a, b).is_some());
+    assert!(nav.find_path(a, b).is_ok());
     nav.set_obstacles(&[NavObstacle3D::new(vec3(0.0, 1.0, 0.0), vec3(0.5, 2.0, 20.0))]);
-    assert!(nav.find_path(a, b).is_none());
+    assert!(nav.find_path(a, b).is_err());
     nav.set_obstacles(&[]);
-    assert!(nav.find_path(a, b).is_some());
+    assert!(nav.find_path(a, b).is_ok());
 }
 // Built the pre-struct-update way on purpose: setting fields on a default
 // keeps compiling and working.
@@ -195,7 +210,7 @@ fn invalid_inputs_return_errors_or_no_position() {
     );
     let nav = bake(&[floor()]);
     assert!(nav.sample_position(Vec3::ZERO, -1.0).is_none());
-    assert!(nav.find_path(Vec3::NAN, Vec3::ZERO).is_none());
+    assert!(nav.find_path(Vec3::NAN, Vec3::ZERO).is_err());
 }
 
 #[test]
@@ -754,17 +769,17 @@ fn blocking_shapes_close_paths_and_invalid_turns_block_everything() {
         .unwrap(),
     ] {
         nav.set_obstacles(&[o]);
-        assert!(nav.find_path(from, to).is_none(), "{o:?}");
+        assert!(nav.find_path(from, to).is_err(), "{o:?}");
     }
     let mut small = NavObstacle3D::cylinder(vec3(0.0, 1.0, 6.0), 0.5, 1.0);
     nav.set_obstacles(&[small]);
-    assert!(nav.find_path(from, to).is_some());
+    assert!(nav.find_path(from, to).is_ok());
     small.yaw = f32::NAN;
     nav.set_obstacles(&[small]);
-    assert!(nav.find_path(from, to).is_none());
+    assert!(nav.find_path(from, to).is_err());
     assert!(nav.sample_position(vec3(0.0, 0.0, -6.0), 0.3).is_none());
     nav.set_obstacles(&[]);
-    assert!(nav.find_path(from, to).is_some());
+    assert!(nav.find_path(from, to).is_ok());
 }
 #[test]
 fn turning_a_carving_obstacle_rebuilds_only_past_half_a_cell() {
