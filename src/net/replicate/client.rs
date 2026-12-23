@@ -47,6 +47,15 @@ impl Slot {
     }
 }
 
+/// Takes `e` away; a prefab joins `gone`, because its parts go too.
+fn despawn(world: &mut World, e: Entity, meta: Meta, gone: &mut Vec<Entity>) {
+    if meta.prefab == 0 {
+        world.despawn(e);
+    } else {
+        gone.push(e);
+    }
+}
+
 /// Whether `e` is the entity replication spawned for net id `id`. After a
 /// level was loaded the same handle may be one of the level's own entities.
 fn is_replica(world: &World, e: Entity, id: u32) -> bool {
@@ -111,12 +120,20 @@ pub(crate) struct Client {
     base_words: Vec<u32>,
     destroys: Vec<u32>,
     mine: Vec<Entity>,
+    /// Ids whose entity is a prefab the engine has yet to spawn.
+    awaiting: Vec<u32>,
     writer: BitWriter,
 }
 
 impl Client {
     /// Despawns every replica and forgets the session.
-    pub(crate) fn reset(&mut self, world: &mut World, inputs: Option<&mut (dyn InputStream + 'static)>) {
+    /// The prefabs among them join `gone`.
+    pub(crate) fn reset(
+        &mut self,
+        world: &mut World,
+        inputs: Option<&mut (dyn InputStream + 'static)>,
+        gone: &mut Vec<Entity>,
+    ) {
         let mut inputs = inputs;
         for (id, slot) in self.entries() {
             if let Some(e) = slot.entity.filter(|&e| is_replica(world, e, id)) {
@@ -125,7 +142,7 @@ impl Client {
                 {
                     i.client_release(world, e);
                 }
-                world.despawn(e);
+                despawn(world, e, slot.meta, gone);
             }
         }
         *self = Self {
@@ -154,6 +171,7 @@ impl Client {
         stride: usize,
         world: &mut World,
         inputs: Option<&mut (dyn InputStream + 'static)>,
+        arrived: &mut Vec<Entity>,
     ) {
         let now = Some((world.id(), world.clears()));
         if self.world == now {
@@ -165,41 +183,92 @@ impl Client {
             return;
         }
         let mut inputs = inputs;
-        let predicted = inputs.as_deref().map_or(0, |i| i.predicted());
-        let hz = if self.hz > 0.0 { self.hz } else { 60.0 };
-        let time = self.server_tick as f64 / hz;
         for id in 0..self.rows.len() as u32 {
             let Some(row) = self.row(id) else { continue };
             let slot = self.slots[row];
             if slot.entity.is_none_or(|e| is_replica(world, e, id)) {
                 continue;
             }
-            // The newest record applied is the newest one kept.
-            let Some(at) = slot.seq.and_then(|seq| self.baseline(row, seq)) else {
+            if slot.meta.prefab != 0 {
                 self.slots[row].entity = None;
+                self.await_prefab(id);
                 continue;
-            };
-            let from = (row * HISTORY + at) * stride;
-            let words = &self.hist_words[from..from + stride];
-            let e = world.spawn((slot.replica(id),));
-            for (k, kind) in kinds.iter().enumerate() {
-                if slot.present & (1 << k) == 0 {
-                    continue;
-                }
-                let value = &words[kind.offset..kind.offset + kind.words()];
-                if slot.mine
-                    && predicted & (1 << k) != 0
-                    && let Some(i) = inputs.as_deref_mut()
-                {
-                    // From the server's state, with the inputs it hasn't
-                    // applied: where the prediction was.
-                    i.client_state(world, e, k, value, self.input_ack, slot.meta.epoch, &mut self.stats);
-                } else if slot.mine || !kind.access.buffer(world, e, time, value) {
-                    kind.access.write(world, e, value);
-                }
             }
-            self.slots[row].entity = Some(e);
+            let e = world.spawn((slot.replica(id),));
+            self.put(id, e, kinds, stride, world, inputs.as_deref_mut());
+            arrived.push(e);
         }
+    }
+
+    /// Makes `e` the entity of net id `id`, from the newest record of it.
+    /// Without one (it left meanwhile) `e` goes.
+    pub(crate) fn put(
+        &mut self,
+        id: u32,
+        e: Entity,
+        kinds: &[Kind],
+        stride: usize,
+        world: &mut World,
+        inputs: Option<&mut (dyn InputStream + 'static)>,
+    ) {
+        let mut inputs = inputs;
+        let predicted = inputs.as_deref().map_or(0, |i| i.predicted());
+        let hz = if self.hz > 0.0 { self.hz } else { 60.0 };
+        let time = self.server_tick as f64 / hz;
+        let Some(row) = self.row(id) else { return };
+        let slot = self.slots[row];
+        // The newest record applied is the newest one kept.
+        let Some(at) = slot.seq.and_then(|seq| self.baseline(row, seq)) else {
+            self.slots[row].entity = None;
+            world.despawn(e);
+            return;
+        };
+        let from = (row * HISTORY + at) * stride;
+        let words = &self.hist_words[from..from + stride];
+        world.insert(e, slot.replica(id));
+        for (k, kind) in kinds.iter().enumerate() {
+            if slot.present & (1 << k) == 0 {
+                continue;
+            }
+            let value = &words[kind.offset..kind.offset + kind.words()];
+            if slot.mine
+                && predicted & (1 << k) != 0
+                && let Some(i) = inputs.as_deref_mut()
+            {
+                // From the server's state, with the inputs it hasn't
+                // applied: where the prediction was.
+                i.client_state(world, e, k, value, self.input_ack, slot.meta.epoch, &mut self.stats);
+                continue;
+            }
+            // Also what is shown a little late is there from the start: a
+            // prefab's own value never shows.
+            kind.access.write(world, e, value);
+            if !slot.mine {
+                kind.access.buffer(world, e, time, value);
+            }
+        }
+        self.slots[row].entity = Some(e);
+    }
+
+    /// Asks the engine for the prefab of net id `id`.
+    fn await_prefab(&mut self, id: u32) {
+        if !self.awaiting.contains(&id) {
+            self.awaiting.push(id);
+        }
+    }
+
+    /// The next prefab to spawn: its net id, and its number from 1 on.
+    pub(crate) fn next_awaiting(&mut self) -> Option<(u32, u16)> {
+        while !self.awaiting.is_empty() {
+            let id = self.awaiting.remove(0);
+            if let Some(row) = self.row(id)
+                && self.slots[row].entity.is_none()
+                && self.slots[row].meta.prefab != 0
+            {
+                return Some((id, self.slots[row].meta.prefab));
+            }
+        }
+        None
     }
 
     /// The entity replicating net id `id` here, if there is one.
@@ -303,6 +372,7 @@ impl Client {
         world: &mut World,
         inputs: Option<&mut (dyn InputStream + 'static)>,
         local_now: f64,
+        looks: &mut super::prefabs::Looks,
     ) {
         self.stats.packets_received += 1;
         self.stats.bytes_received += bytes.len() as u64;
@@ -378,7 +448,7 @@ impl Client {
                 {
                     i.client_release(world, e);
                 }
-                world.despawn(e);
+                despawn(world, e, slot.meta, &mut looks.gone);
                 self.stats.despawned += 1;
             }
             self.forget(id, seq);
@@ -409,9 +479,24 @@ impl Client {
                     }
                     e
                 }
+                None if p.meta.prefab != 0 => {
+                    // The engine spawns the file after this step and puts
+                    // the newest record on top.
+                    if !self.awaiting.contains(&p.id) {
+                        self.stats.spawned += 1;
+                    }
+                    let s = &mut self.slots[id];
+                    (s.entity, s.present, s.meta) = (None, p.present, p.meta);
+                    (s.mine, s.seq) = (mine, Some(seq));
+                    self.await_prefab(p.id);
+                    self.stats.records_applied += 1;
+                    continue;
+                }
                 None => {
                     self.stats.spawned += 1;
-                    world.spawn((replica,))
+                    let e = world.spawn((replica,));
+                    looks.arrived.push(e);
+                    e
                 }
             };
             if slot.mine

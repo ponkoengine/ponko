@@ -117,7 +117,7 @@ enum Start {
     Join(String),
 }
 
-/// A window: the keyboard (or a bot) plays, everything is drawn.
+/// A window: the keyboard (or a bot) plays, the prefabs draw themselves.
 fn play(game: Game, start: Start, bot: bool) {
     let game = if bot {
         game.sim_system(game::bot)
@@ -125,7 +125,7 @@ fn play(game: Game, start: Start, bot: bool) {
         game.sim_system(keyboard)
     };
     game.system(menu::run)
-        .system(draw)
+        .system(overlay)
         .setup(move |ctx: &mut Ctx| {
             // The arena beside the menu.
             ctx.camera.look_at(vec2(-110.0, 0.0));
@@ -164,7 +164,8 @@ struct Shout {
     until: f64,
 }
 
-fn draw(ctx: &mut Ctx) {
+/// The walls, and over each player their name and score.
+fn overlay(ctx: &mut Ctx) {
     let now = ctx.time.elapsed();
     let mut shout = ctx.world.remove_resource::<Shout>().unwrap_or_default();
     for w in ctx.events.read::<NetEvent<Waved>>() {
@@ -173,23 +174,12 @@ fn draw(ctx: &mut Ctx) {
             until: now + 2.0,
         };
     }
-    ctx.gfx.clear(Color::PONKO_DARK);
-    let wall = Color::rgb(0.3, 0.32, 0.4);
-    let h = HALF;
-    for (a, b) in [
-        ((-h, -h), (h, -h)),
-        ((h, -h), (h, h)),
-        ((h, h), (-h, h)),
-        ((-h, h), (-h, -h)),
-    ] {
-        ctx.gfx.draw_line(Vec2::from(a), Vec2::from(b), 3.0, wall);
+    let corners = [vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0)].map(|c| c * HALF);
+    for (n, &from) in corners.iter().enumerate() {
+        let wall = Color::rgb(0.3, 0.32, 0.4);
+        ctx.gfx.draw_line(from, corners[(n + 1) % 4], 3.0, wall);
     }
-    let mut orbs = Vec::new();
-    ctx.world.query::<&Orb>().for_each(|o| orbs.push(o.at));
-    for at in orbs {
-        ctx.gfx.draw_circle(at, 5.0, Color::YELLOW);
-    }
-    let mut players = Vec::new();
+    let net = &ctx.net;
     ctx.world
         .query::<(&Player, &Score, Option<&Replica>, Option<&Replicated>)>()
         .for_each(|(p, score, replica, original)| {
@@ -199,23 +189,18 @@ fn draw(ctx: &mut Ctx) {
             let owner = replica
                 .and_then(Replica::owner)
                 .or_else(|| original.and_then(Replicated::owner));
-            players.push((p.at, score.0, id, owner));
+            let who = net.players().iter().find(|p| Some(p.id) == owner);
+            let mut label = format!("{} {}", who.map_or("", |p| &p.name), score.0);
+            if shout.by.is_some() && shout.by == id && now < shout.until {
+                label += " hi!";
+            }
+            let color = if who.is_some_and(|p| p.is_me) {
+                Color::YELLOW
+            } else {
+                Color::WHITE
+            };
+            ctx.gfx.draw_text(&label, p.at + vec2(-20.0, -34.0), 14.0, color);
         });
-    for (at, score, id, owner) in players {
-        let who = ctx.net.players().iter().find(|p| Some(p.id) == owner);
-        let color = if who.is_some_and(|p| p.is_me) {
-            Color::rgb(0.3, 0.8, 1.0)
-        } else {
-            Color::rgb(1.0, 0.45, 0.4)
-        };
-        ctx.gfx.draw_circle(at, 9.0, color);
-        let name = who.map_or("", |p| p.name.as_str());
-        let mut label = format!("{name} {score}");
-        if shout.by.is_some() && shout.by == id && now < shout.until {
-            label += " hi!";
-        }
-        ctx.gfx.draw_text(&label, at + vec2(-16.0, 14.0), 14.0, Color::WHITE);
-    }
     ctx.world.insert_resource(shout);
 }
 
