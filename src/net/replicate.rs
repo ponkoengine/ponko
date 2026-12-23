@@ -70,7 +70,7 @@ mod wire;
 pub use globals::on_server;
 pub use level::{LevelStart, LevelStarted, Shared};
 pub use smoothing::Corrected;
-pub use walk::Level;
+pub use walk::LevelView;
 #[cfg(feature = "physics")]
 pub use walk::Mover2D;
 #[cfg(feature = "physics3d")]
@@ -1532,7 +1532,7 @@ impl Replication {
     }
 
     /// [`predicted`](Self::predicted) with a step that also gets the
-    /// [`Level`]: walls, slopes and moving platforms, each where it was when
+    /// [`LevelView`]: walls, slopes and moving platforms, each where it was when
     /// the input was given. No game code for collisions, and nothing to
     /// correct as long as the character only meets the level.
     ///
@@ -1566,7 +1566,7 @@ impl Replication {
     /// # Panics
     /// As [`component`](Self::component) and [`input`](Self::input).
     #[must_use]
-    pub fn predicted_in_level<S, I>(mut self, step: impl Fn(&mut S, &I, &Level<'_>) + Send + Sync + 'static) -> Self
+    pub fn predicted_in_level<S, I>(mut self, step: impl Fn(&mut S, &I, &LevelView<'_>) + Send + Sync + 'static) -> Self
     where
         S: Replicate + Component + PartialEq,
         I: Replicate,

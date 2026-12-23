@@ -564,7 +564,7 @@ collision code of yours:
 
 ```rust
 use ponko::d2;
-use ponko::net::{Level, Mover2D, Replicate, Replicated, Replication, SpawnPlayer};
+use ponko::net::{LevelView, Mover2D, Replicate, Replicated, Replication, SpawnPlayer};
 
 #[derive(Replicate, Clone, Copy, Default)]
 struct Pad {
@@ -573,7 +573,7 @@ struct Pad {
     jump: bool,
 }
 
-fn run(hero: &mut Mover2D, pad: &Pad, level: &Level<'_>) {
+fn run(hero: &mut Mover2D, pad: &Pad, level: &LevelView<'_>) {
     hero.velocity.x = f32::from(pad.run) * 120.0;
     if pad.jump {
         hero.jump(320.0);

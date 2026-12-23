@@ -247,6 +247,7 @@ fn games_reflect_the_builtin_components_by_default() {
         expected.push("Transform3D");
         expected.extend([
             "AttachToJoint",
+            "AudioSource3D",
             "Attached3D",
             "CharacterAnimator",
             "SkinOf",

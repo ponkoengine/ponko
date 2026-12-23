@@ -9,6 +9,8 @@ use ponko::prelude::*;
 use crate::document::{Document, Id};
 use crate::folders::{FolderId, Item};
 use crate::marks::Marks;
+use crate::placing;
+use crate::project::Project;
 use crate::recovery::{self, Offer};
 use crate::settings::{self, LevelView};
 use crate::stage::{Gpu, Place, Stage};
@@ -399,10 +401,13 @@ impl Level {
         }
     }
 
-    /// A new entity showing file `name` of the project at a place; `None`
-    /// if it can't be there.
-    pub fn entity_for(&mut self, name: &str, at: Place) -> Option<crate::document::Entity> {
-        self.stage.as_mut()?.entity_for(name, at)
+    /// A new entity showing file `name` of the project at a place.
+    ///
+    /// # Errors
+    /// Says why it can't be there.
+    pub fn entity_for(&mut self, project: &Project, name: &str, at: Place) -> Result<crate::document::Entity, String> {
+        let stage = self.stage.as_mut().ok_or("The level isn't there yet.")?;
+        placing::entity(stage, &self.camera, project, name, at)
     }
 
     pub fn stage_now(&self) -> Option<&Stage> {

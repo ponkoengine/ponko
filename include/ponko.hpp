@@ -2770,6 +2770,13 @@ public:
     /// Whether only the shadow maps draw `e`'s model (see set_shadow_only).
     /// Throws if `e` is dead.
     bool shadow_only(entity e) const { valid(); bool result = false; detail::check(ponko_world_is_shadow_only(raw_, e, &result)); return result; }
+    /// Draws `e` between where the last two ticks left it (Rust `SmoothMotion`), so what your own simulation
+    /// systems move by its transform moves evenly on a display faster than the simulation. Physics bodies need
+    /// no call. Saves and scene files keep it. Throws ponko::error (PONKO_NOT_FOUND) for a dead entity.
+    void set_smooth_motion(entity e, bool on = true) { valid(); detail::check(ponko_world_set_smooth_motion(raw_, e, on)); }
+    /// Whether `e` is drawn between two ticks (see set_smooth_motion).
+    /// Throws ponko::error (PONKO_NOT_FOUND) for a dead entity.
+    bool smooth_motion(entity e) const { valid(); bool result = false; detail::check(ponko_world_is_smooth_motion(raw_, e, &result)); return result; }
     /// Puts `e` (a 3D model or a 2D sprite) on render layers `layers` (Rust `RenderLayers`, bits): a camera draws
     /// it if its layers share one; a 3D model a camera leaves out still casts its shadow there.
     /// render_layers_default takes the component off. Throws if `e` is dead.
@@ -9406,6 +9413,10 @@ public:
     /// Multiplies the 2D zoom by `factor`, keeping the world point under window pixel `screen` where it is
     /// (Rust `Camera::zoom_at`): zooming at the pointer. Throws ponko::error unless `factor` is positive.
     void camera_zoom_at(vec2 screen, float factor) { detail::check(ponko_ctx_camera_zoom_at(raw_, screen, factor)); }
+    /// Shows all of `area` (world units), as large as it fits and centered in `room` (window pixels),
+    /// whatever the window's size (Rust `Camera2D::fit`): call it every frame, with window_safe_area() as the
+    /// room to keep clear of a notch. An empty rectangle leaves the camera as it is.
+    void camera_fit(rect area, rect room) { detail::check(ponko_ctx_camera_fit(raw_, area, room)); }
 
     // 3D: meshes, materials, the camera and the sun.
     /// Puts a material on the GPU (roughness and metallic 0 to 1).
