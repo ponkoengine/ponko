@@ -73,6 +73,8 @@ fn a_plugin_crate_outside_the_workspace_builds_and_passes_its_tests() {
         .current_dir(&krate)
         .args(["test", "--quiet", "--offline", "--target-dir"])
         .arg(&target)
+        // Not into the folder the template has for all projects.
+        .env("CARGO_BUILD_BUILD_DIR", &target)
         // The workspace's dev profile (the template's own optimizes the
         // dependencies more), so the engine's dependencies are reused.
         .args(["--config", "profile.dev.package.\"*\".opt-level=1"])
