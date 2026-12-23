@@ -160,13 +160,51 @@ def run(folder):
     schema.write_text(json.dumps(data))
     assert "ponko:Lever" in export.schema(bpy.context)[0].keys()
 
-    # Shape keys survive.
+    # Shape keys on one object leave the modifiers of the others alone, also
+    # of one that isn't a mesh.
+    def corners(name):
+        found, gltf = nodes(level)
+        parts = gltf["meshes"][found[name]["mesh"]]["primitives"]
+        return sum(gltf["accessors"][p["attributes"]["POSITION"]]["count"] for p in parts), "targets" in parts[0]
+
+    line = bpy.data.curves.new("Rope", "CURVE")
+    line.bevel_depth = 0.1
+    line.splines.new("POLY").points.add(1)
+    line.splines[0].points[1].co = (1, 0, 0, 1)
+    rope = bpy.data.objects.new("Rope", line)
+    scene.collection.objects.link(rope)
+    for obj in (typo, rope):
+        obj.modifiers.new("Array", "ARRAY").count = 3
+    bpy.ops.wm.save_mainfile()
+    arrays = corners("Crate"), corners("Rope")
+    plain_ground = corners("Ground")
     ground.shape_key_add(name="Basis")
     ground.shape_key_add(name="Dent").data[0].co.z = 0.5
-    ground.modifiers.new("Bevel", "BEVEL")
     bpy.ops.wm.save_mainfile()
-    _, gltf = nodes(level)
-    assert any("targets" in p for m in gltf["meshes"] for p in m["primitives"]), "the shape keys"
+    assert corners("Ground") == (plain_ground[0], True), "the shape keys"
+    assert (corners("Crate"), corners("Rope")) == arrays, (corners("Crate"), corners("Rope"), arrays)
+    typo.modifiers.clear()
+    bpy.ops.wm.save_mainfile()
+    assert corners("Crate")[0] * 3 == arrays[0][0], "the array was exported"
+    assert export.last.problems == [], export.last.problems
+
+    # An object with both loses its modifiers, and the panel says so.
+    ground.modifiers.new("Skin", "ARMATURE")
+    ground.modifiers.new("Rounded", "BEVEL")
+    bpy.ops.wm.save_mainfile()
+    assert corners("Ground") == (plain_ground[0], True), "the shape keys, without the bevel"
+    [(kind, name, message)] = export.last.problems
+    assert (kind, name) == ("OBJECT", "Ground") and "(Rounded)" in message, message
+    assert not bpy.data.is_dirty, "an export changes nothing in the .blend"
+
+    # An exporter that doesn't ask before each mesh: the shape keys are kept,
+    # and every object that lost its modifiers is named.
+    hook = export.ExportHooks.gather_node_mesh_hook
+    del export.ExportHooks.gather_node_mesh_hook
+    bpy.ops.wm.save_mainfile()
+    export.ExportHooks.gather_node_mesh_hook = hook
+    assert corners("Ground") == (plain_ground[0], True) and corners("Rope") != arrays[1]
+    assert [p[1] for p in export.last.problems] == ["Ground", "Rope"], export.last.problems
 
     # Choosing a target keeps it in the file, and exports there.
     bpy.ops.ponko.choose_target(target="assets/maps/yard")

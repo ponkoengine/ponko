@@ -99,6 +99,24 @@ def files_of(root, main):
     return {target: list(objects) for target, objects in files.items()}, problems
 
 
+def has_shape_keys(obj):
+    """Whether `obj` is a mesh with a shape besides its basis. (Blender
+    doesn't export those of a curve.)"""
+    if getattr(obj, "type", "MESH") != "MESH":
+        return False
+    keys = getattr(getattr(obj, "data", None), "shape_keys", None)
+    return keys is not None and len(keys.key_blocks) > 1
+
+
+# Modifiers that are exported in their own way, or that don't change the mesh.
+OTHER_MODIFIERS = ("ARMATURE", "COLLISION", "PARTICLE_SYSTEM")
+
+
+def modifiers(obj):
+    """The names of the modifiers that change `obj`'s mesh."""
+    return [m.name for m in getattr(obj, "modifiers", ()) if m.show_viewport and m.type not in OTHER_MODIFIERS]
+
+
 def object_problems(sch, obj, plain=lambda v: v):
     """What is wrong with `obj`'s `ponko:` properties. `plain` turns a
     property's value into plain Python."""
