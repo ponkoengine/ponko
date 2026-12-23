@@ -20,7 +20,7 @@ type Make = dyn Fn(&mut LevelEntity, &ClassObject) + Send + Sync;
 #[derive(Default, Clone)]
 pub(crate) struct LevelClasses {
     makers: Vec<(String, Arc<Make>)>,
-    /// Classes already reported as unknown.
+    /// Classes already reported as unknown, and other messages already said.
     reported: BTreeSet<String>,
 }
 
@@ -44,6 +44,14 @@ impl LevelClasses {
                 continue;
             }
             eprintln!("ponko: {}", unknown_message(class, count, &self.names()));
+        }
+    }
+
+    /// Says something about a level, once however often the level spawns.
+    pub(super) fn say_once(&mut self, message: String) {
+        if !self.reported.contains(&message) {
+            eprintln!("ponko: {message}");
+            self.reported.insert(message);
         }
     }
 
