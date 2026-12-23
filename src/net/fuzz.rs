@@ -175,19 +175,6 @@ struct Pos {
     at: glam::Vec2,
 }
 
-impl super::Interpolate for Pos {
-    fn interpolate(a: &Self, b: &Self, span: f32, t: f32) -> Self {
-        Self {
-            at: glam::Vec2::interpolate(&a.at, &b.at, span, t),
-        }
-    }
-    fn extrapolate(prev: &Self, last: &Self, span: f32, ahead: f32) -> Self {
-        Self {
-            at: glam::Vec2::extrapolate(&prev.at, &last.at, span, ahead),
-        }
-    }
-}
-
 /// A replicated number.
 #[derive(ponko_ecs::Component, super::Replicate, Clone, Copy, Default, PartialEq, Debug)]
 struct Hp(#[replicate(bits = 8)] u8);
