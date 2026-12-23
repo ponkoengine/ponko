@@ -2253,6 +2253,31 @@ impl Game {
             .system(work.frame)
     }
 
+    /// [`state_screen`](Self::state_screen) with a screen from a UI file
+    /// ([`Ui::open`](crate::ui::Ui::open)): up as long as the game is in
+    /// `state`. [`Ui::file_screen`](crate::ui::Ui::file_screen) gives it to
+    /// the systems that drive it.
+    ///
+    /// ```no_run
+    /// use ponko::prelude::*;
+    /// use ponko::ui::ScreenMode;
+    /// # #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+    /// # enum Screen { Playing, Paused }
+    /// Game::new("t", 800, 600)
+    ///     .state(Screen::Playing)
+    ///     .state_screen_file(Screen::Paused, "ui/pause.json", ScreenMode::Modal)
+    ///     .run();
+    /// ```
+    ///
+    /// # Panics
+    /// If the game has no state of type `S` yet: call [`state`](Self::state)
+    /// first.
+    #[track_caller]
+    pub fn state_screen_file<S: crate::state::States>(self, state: S, path: &str, mode: crate::ui::ScreenMode) -> Self {
+        let path = path.to_string();
+        self.state_screen(state, mode, move |ctx| ctx.ui.load(&path))
+    }
+
     /// Whether [`state`](Self::state) gave the game a state of type `S`:
     /// for a plugin that adds one only if the game hasn't.
     ///
