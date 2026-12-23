@@ -11472,7 +11472,8 @@ public:
         if (n > out.size()) { out.resize(n); detail::check(ponko_ctx_physics_in_circle(raw_, center, radius, out.data(), out.size(), &n)); }
         out.resize(n);
     }
-    /// Pushes a dynamic body once (mass × pixels/s); false if `e` isn't a body.
+    /// Pushes a dynamic body once (mass × pixels/s); false if `e` isn't one. A velocity written
+    /// in the same tick is added to it.
     bool apply_impulse(entity e, vec2 impulse) {
         auto status = ponko_ctx_apply_impulse(raw_, e, impulse);
         if (status == PONKO_NOT_FOUND) return false;
@@ -11692,7 +11693,8 @@ public:
             return ponko_ctx_penetrations3d(raw_, shape, position, rotation, filter.raw, data, cap, n);
         });
     }
-    /// Pushes a dynamic 3D body once (kg × m/s); false if `e` isn't one.
+    /// Pushes a dynamic 3D body once (kg × m/s); false if `e` isn't one. A velocity written in the
+    /// same tick is added to it.
     bool apply_impulse3d(entity e, vec3 impulse) {
         auto status = ponko_ctx_apply_impulse3d(raw_, e, impulse);
         if (status == PONKO_NOT_FOUND) return false;
