@@ -52,6 +52,13 @@ inventory::submit! {
 }
 
 inventory::submit! {
+    Command::new("files.drawer", "Files over the View", icons::FOLDER_OPEN, |editor| editor.drawer = !editor.drawer)
+        .menu(Menu::View, 4)
+        .keys(Modifiers::CTRL, Key::Space)
+        .when(has_project)
+}
+
+inventory::submit! {
     Command::new("level.save", "Save", icons::FLOPPY_DISK, |editor| {
         if let Some(name) = editor.level().map(|l| l.name.clone()) {
             editor.save(&name);

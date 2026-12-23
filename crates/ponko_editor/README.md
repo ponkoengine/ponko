@@ -49,6 +49,11 @@ The rest of this page is for people who work on it.
 | `find.rs` | The search of the hierarchy: `has:Light`, `uses:crab.png`, `is:prefab` |
 | `schema.rs` | `Catalog`: which components there are, their JSON Schemas and defaults |
 | `project.rs` | The open project, its assets, new projects from templates |
+| `panels/files/` | The Files panel: what is listed, how it is drawn, the New menu |
+| `index.rs`, `literals.rs` | What is in every file: which others it names, what is broken in it; the names in code |
+| `files.rs`, `trash.rs`, `import.rs` | Renaming, duplicating and deleting files; the system's trash; files dropped in from outside |
+| `placing.rs` | A file dragged into a level |
+| `thumbnails.rs`, `studio.rs`, `preview.rs` | Small pictures of files; the engine that draws them; the large preview |
 | `physics.rs` | What a component needs in the game: the engine's feature, the call that turns physics on |
 | `manifest.rs` | Changes single lines of the project's `Cargo.toml` and sources |
 | `runner.rs` | Builds and runs the game, and talks to it |
@@ -163,7 +168,14 @@ let changed = fields::rows(ui, &mut Field::new("Rules", &schema, Some(&default),
 **An asset editor** (`editors/`): implement `AssetEditor` and submit an
 `EditorDef` for an `AssetKind`. It opens in a tab beside the levels.
 
+**A new kind of file**: a `NewFile` with its name, its ending and what is in
+an empty one. The New menu of the Files panel lists it and asks for the name.
+
 **A preset** of the Add menu: a line in `presets!` in `entities.rs`.
+
+Rules for code that writes files: a file is written whole or not at all
+(`settings::write_file`), one that another program changed is never written
+over without a question, and what the editor doesn't know in it stays.
 
 Two rules for code that draws:
 

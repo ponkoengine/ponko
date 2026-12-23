@@ -32,6 +32,7 @@ use crate::view::{Camera, Kind};
 pub struct Gpu {
     engine: embed::Gpu,
     pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
     pub renderer: Arc<egui::mutex::RwLock<egui_wgpu::Renderer>>,
 }
 
@@ -43,7 +44,8 @@ impl Gpu {
         renderer: Arc<egui::mutex::RwLock<egui_wgpu::Renderer>>,
     ) -> Self {
         Self {
-            engine: embed::Gpu::new(adapter, device.clone(), queue),
+            engine: embed::Gpu::new(adapter, device.clone(), queue.clone()),
+            queue,
             device,
             renderer,
         }
@@ -151,7 +153,14 @@ const ASSET_FIELDS: [(&str, &str, AssetKind); 6] = [
 ];
 
 /// Components that change nothing in the drawn world.
-const NOT_DRAWN: [&str; 4] = ["Children", "PrefabInstance", "PrefabParts", "EntityName"];
+const NOT_DRAWN: [&str; 5] = [
+    "Children",
+    "PrefabInstance",
+    "PrefabParts",
+    "EntityName",
+    // It would play.
+    "AudioSource3D",
+];
 
 type Read = (String, Option<Picture>);
 
@@ -210,6 +219,10 @@ pub struct Stage {
     drawn: Option<Drawn>,
     /// Frames still to draw although nothing changes.
     frames: u32,
+    /// Seconds that pass with the next frame drawn; in a level, none.
+    passing: f32,
+    /// The triangles and names of the parts of models, once asked for.
+    parts: HashMap<String, Vec<(std::ops::Range<u32>, String)>>,
     /// The sound that plays, and its file.
     heard: Option<(String, Sound, Playing)>,
 }
@@ -254,6 +267,8 @@ impl Stage {
             texture: None,
             drawn: None,
             frames: 0,
+            passing: 0.0,
+            parts: HashMap::new(),
             heard: None,
         })
     }
@@ -394,12 +409,8 @@ impl Stage {
         self.apply(id, Some(&Arc::new(root)));
     }
 
-    /// A new entity showing file `name` of the project at a place: an image,
-    /// a model, or a link to a prefab. `None` if it can't be there.
-    pub fn entity_for(&mut self, name: &str, at: Place) -> Option<document::Entity> {
-        if !name.ends_with(".json") {
-            return entity_for_asset(name, at);
-        }
+    /// A link to prefab `name` at a place, if its root can be there.
+    pub fn link_for(&mut self, name: &str, at: Place) -> Option<document::Entity> {
         let assets = self.assets.clone().map(Folder);
         let mut link = link_to(name);
         let parts = self
@@ -554,6 +565,12 @@ impl Stage {
                     .and_then(|mesh| self.shape(mesh))
             };
             spot.body = shape.map(|shape| Body::new(*at, shape));
+        }
+        if let (Some(at), Some(file)) = (&spot.solid, entity.get("TerrainFile"))
+            && let Some(shape) = file.get("path").and_then(Value::as_str).and_then(|p| self.ground(p))
+        {
+            // The engine only moves it.
+            spot.body = Some(Body::new(d3::Transform::at(at.position), shape));
         }
         self.spots.insert(id, spot);
     }
@@ -875,7 +892,7 @@ impl Stage {
             }
             self.lines(camera, look);
         }
-        self.game.frame(0.0);
+        self.game.frame(std::mem::take(&mut self.passing));
         let view = self.game.view()?;
         let mut renderer = self.gpu.renderer.write();
         let filter = wgpu::FilterMode::Linear;
@@ -904,6 +921,19 @@ impl Stage {
         let playing = audio.play(sound);
         self.heard = Some((name.to_string(), sound, playing));
         Ok(())
+    }
+
+    /// How far the sound that plays is, in seconds.
+    pub fn heard_at(&mut self) -> Option<f32> {
+        let (_, _, playing) = self.heard.as_ref()?;
+        self.game.ctx().audio.position(*playing)
+    }
+
+    /// Goes on with the sound that plays from there, in seconds.
+    pub fn hear_from(&mut self, seconds: f32) {
+        if let Some((_, _, playing)) = &self.heard {
+            self.game.ctx().audio.seek(*playing, seconds);
+        }
     }
 
     /// The file of the sound that plays.
@@ -965,6 +995,23 @@ impl Stage {
         }
     }
 
+    /// Lets time pass in the next frame, for clips that play.
+    pub fn go_on(&mut self, seconds: f32) {
+        self.passing = seconds;
+        self.frames = self.frames.max(1);
+    }
+
+    /// The engine behind it, for what no level holds. Asks for a new frame.
+    pub fn engine(&mut self) -> &mut Ctx {
+        self.frames = self.frames.max(2);
+        self.game.ctx()
+    }
+
+    /// The picture last drawn, to copy it.
+    pub fn picture_drawn(&self) -> Option<&wgpu::Texture> {
+        self.game.texture()
+    }
+
     /// The engine's 3D camera as last drawn with, for rays and projections
     /// in points from the view's corner.
     pub fn lens(&mut self) -> &d3::Camera {
@@ -988,6 +1035,36 @@ impl Stage {
         }
         let texture = self.game.ctx().gfx.try_load_texture(name).ok()?;
         Some([Vec2::ZERO, vec2(texture.width() as f32, texture.height() as f32)])
+    }
+
+    /// The shape of terrain file `name`.
+    fn ground(&mut self, name: &str) -> Option<Arc<Shape>> {
+        if let Some(known) = self.shapes.get(name) {
+            return known.clone();
+        }
+        let file = crate::studio::inside(self.assets.as_deref()?, name)?;
+        let ground = crate::project::read_ground(&file);
+        let shape = ground.and_then(Shape::of_ground).map(Arc::new);
+        self.shapes.insert(name.to_string(), shape.clone());
+        shape
+    }
+
+    /// The part of model `name` that triangle `face` is of: its name, or its
+    /// number where it has none. `None` if the model is all of one.
+    pub fn part_of(&mut self, name: &str, face: u32) -> Option<Value> {
+        let gfx = &self.game.ctx().gfx;
+        let parts = self
+            .parts
+            .entry(name.to_string())
+            .or_insert_with(|| gfx.try_load_mesh_parts(name).unwrap_or_default());
+        if parts.len() < 2 {
+            return None;
+        }
+        let at = parts
+            .iter()
+            .position(|(indices, _)| indices.contains(&face.saturating_mul(3)))?;
+        let name = &parts[at].1;
+        Some(if name.is_empty() { json!(at) } else { json!(name) })
     }
 
     /// The shape of mesh `name`, once that is loaded.
@@ -1187,23 +1264,6 @@ fn pose(
     });
     at[i] = Some((flat, solid));
     (flat, solid)
-}
-
-/// A new entity showing asset `name` at a place, by the asset's kind.
-fn entity_for_asset(name: &str, at: Place) -> Option<document::Entity> {
-    let kind = crate::project::kind_of(name);
-    let value = match (kind, at) {
-        (crate::project::AssetKind::Image, Place::Flat(at)) => json!({
-            "Transform2D": transform::write_2d(&d2::Transform::at(at)),
-            "Sprite": { "texture": name },
-        }),
-        (crate::project::AssetKind::Model, Place::Solid(at)) => json!({
-            "Transform3D": transform::write_3d(&d3::Transform::at(at)),
-            "Model": { "mesh": name },
-        }),
-        _ => return None,
-    };
-    Some(document::Entity::new(value))
 }
 
 /// A point in a 2D or a 3D level.
