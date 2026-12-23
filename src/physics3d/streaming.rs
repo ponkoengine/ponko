@@ -234,7 +234,7 @@ impl CollisionMeshData {
 
 /// The surface of a solid shape or a triangle mesh as triangles, a round
 /// one in 24 steps around.
-fn triangles_of(shape: &rp::SharedShape) -> Option<(Vec<rp::Vector>, Vec<[u32; 3]>)> {
+pub(super) fn triangles_of(shape: &rp::SharedShape) -> Option<(Vec<rp::Vector>, Vec<[u32; 3]>)> {
     const AROUND: u32 = 24;
     if let Some(mesh) = shape.as_trimesh() {
         Some((mesh.vertices().to_vec(), mesh.indices().to_vec()))

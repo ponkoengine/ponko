@@ -52,8 +52,12 @@ agents and your own code write them like any other file.
   With 3D on, `d3::Transform` (saved as `"Transform3D"`) and `Model` are reflected too: a model names
   its mesh's glTF file (`"mesh": "tree.glb"`), loaded the same way. Scenes
   can also come from Unity ([Importing from Unity](unity.md)).
-- Errors say what's wrong and change nothing: a missing file lists the
+- Errors say what's wrong and change nothing: a missing scene lists the
   folders searched, and a component that isn't reflected is named.
+- An image, model or sound that can't be loaded doesn't stop the scene: the
+  log says which one, and pink squares, a pink cube or silence stand in for
+  it. Its name is kept, so saving loses nothing, and the file takes its
+  place as soon as it is there.
 
 ## Saving
 
@@ -266,9 +270,9 @@ by a fixed rule (the full table is on `Ctx::load_scene` in the API docs):
 | Lockstep networking | Not synchronized: in a session, load in setup or a simulation system; other loads are refused (see below). |
 | [Replication](replication.md#loading-a-level) | A client's copies of the server's things are put back at once, as new entities; on the server the new world decides what replicates. The load itself isn't sent. |
 
-A failed load (a missing file, a component that isn't reflected, an image
-that can't be loaded) changes none of this; only images and meshes that
-did load before the failure stay cached.
+A failed load (a missing scene, a component that isn't reflected) changes
+none of this; only images and meshes that did load before the failure stay
+cached.
 
 ### Engine components a save leaves out
 

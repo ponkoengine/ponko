@@ -1306,7 +1306,7 @@ impl crate::gfx::Graphics {
         self.asset_ledger.textures.insert(id, level.bytes());
         #[cfg(feature = "compressed-textures")]
         if let Some(blocks) = &level.blocks {
-            self.compressed.insert(id, blocks.normal);
+            self.compressed.insert(id);
             if !self.headless
                 && let Some(renderer) = self.renderer.as_mut()
             {

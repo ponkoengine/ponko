@@ -205,6 +205,7 @@ pub struct Graphics {
     pub(crate) gpu_lost: Option<String>,
     /// What material files said.
     pub(crate) material_files: crate::material_load::MaterialFiles,
+    pub(crate) stand_ins: crate::stand_in::StandIns,
     /// Sprite shaders and materials.
     pub(crate) sprites: crate::sprite_material::SpriteAssets,
     /// 2D lighting: the ambient light, normal maps and this frame's lights.
@@ -255,10 +256,9 @@ pub struct Graphics {
     /// `Ctx::scene3d` (`Ctx::update_quality_autotune`).
     #[cfg(feature = "3d")]
     pub(crate) autotune: Option<crate::three::autotune::Controller>,
-    /// The textures in a block-compressed format on the GPU, and where a
-    /// two-channel normal map keeps its X and Y (materials rebuild Z).
+    /// The textures in a block-compressed format on the GPU.
     #[cfg(feature = "compressed-textures")]
-    pub(crate) compressed: std::collections::HashMap<u32, crate::compressed::NormalChannels>,
+    pub(crate) compressed: std::collections::HashSet<u32>,
     /// How many of their largest mip levels 3D textures loaded from now on
     /// drop (`set_texture_mip_limit`).
     #[cfg(feature = "3d")]
@@ -616,7 +616,11 @@ impl Graphics {
             }
         };
         let texture = self.resized.now(texture);
-        self.texture_names.add(texture.id, path, texture);
+        if self.stand_ins.textures.remove(path).is_some() {
+            self.texture_names.set(texture.id, path, texture);
+        } else {
+            self.texture_names.add(texture.id, path, texture);
+        }
         Ok(texture)
     }
 
@@ -1100,7 +1104,7 @@ impl Graphics {
             return Ok(());
         }
         #[cfg(feature = "compressed-textures")]
-        let compressed = self.compressed.contains_key(&texture.id);
+        let compressed = self.compressed.contains(&texture.id);
         #[cfg(not(feature = "compressed-textures"))]
         let compressed = false;
         if compressed || self.streaming.reduced_size(texture.id).is_some() {
@@ -1543,7 +1547,8 @@ impl Graphics {
     }
 
     /// Saves the next frame as a PNG at `path`, once it has been drawn.
-    /// Does nothing in headless runs (there is no frame). Errors are printed.
+    /// Does nothing in headless runs, which draw nothing, unless they
+    /// [draw without a window](crate::Game::draw_offscreen). Errors are printed.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -1616,6 +1621,7 @@ impl Graphics {
             renderer: None,
             gpu_lost: None,
             material_files: Default::default(),
+            stand_ins: Default::default(),
             sprites: Default::default(),
             lights2d: Default::default(),
             shader_statuses: Vec::new(),
@@ -1925,7 +1931,7 @@ impl Graphics {
                         self.texture_resized(texture);
                     }
                     self.asset_ledger.textures.insert(texture.id, image.bytes());
-                    self.compressed.insert(texture.id, image.normal);
+                    self.compressed.insert(texture.id);
                     if !self.headless {
                         self.renderer().replace_compressed_texture(texture.id, &image);
                     }
@@ -1965,7 +1971,7 @@ impl Graphics {
         };
         self.asset_ledger.textures.insert(id, bytes);
         self.asset_ledger.made(crate::inventory::AssetClass::Texture, id);
-        self.compressed.insert(id, image.normal);
+        self.compressed.insert(id);
         Texture::new(id, width, height)
     }
 
@@ -2115,7 +2121,7 @@ impl Graphics {
         }
         // A block-compressed texture takes pixels by becoming RGBA8.
         #[cfg(feature = "compressed-textures")]
-        if self.compressed.remove(&texture.id).is_some() {
+        if self.compressed.remove(&texture.id) {
             self.asset_ledger
                 .textures
                 .insert(texture.id, crate::inventory::rgba8_bytes(w, h));
@@ -2140,6 +2146,12 @@ impl Graphics {
             return;
         }
         self.renderer().update_texture(texture.id, w, h, rgba);
+    }
+
+    /// Whether a picture of the next frame was asked for.
+    #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+    pub(crate) fn screenshot_waits(&self) -> bool {
+        !self.screenshots.is_empty()
     }
 
     pub(crate) fn queue_screenshot(

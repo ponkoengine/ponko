@@ -110,6 +110,8 @@ pub fn ui(view: &mut View, editor: &mut Editor, level: &str) {
 impl Placer {
     fn hold(&mut self, view: &mut View, editor: &mut Editor, level: &str) {
         let over = view.response.dnd_hover_payload::<DraggedFile>();
+        // Only folders: nothing to see in a level.
+        let over = over.filter(|files| !files.1.is_empty());
         let dropped = over.is_some() && view.response.dnd_release_payload::<DraggedFile>().is_some();
         let (alt, escape, pressed, at) = view.ui.input(|i| {
             let escape = i.key_pressed(Key::Escape);

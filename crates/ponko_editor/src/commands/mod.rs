@@ -13,7 +13,7 @@ mod view;
 
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 
-use crate::editor::{Editor, Listing};
+use crate::editor::Editor;
 
 /// The menus at the top of the window, in their order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -141,11 +141,7 @@ pub fn handle_shortcuts(ctx: &egui::Context, editor: &mut Editor) {
             );
             let ends = busy && keys.logical_key == Key::Escape;
             let files = files && (plain || edits || keys.logical_key == Key::D);
-            // Over the hierarchy a letter is the start of a name.
-            let letter = keys.modifiers.is_none() && keys.logical_key.name().len() == 1;
-            let named =
-                editor.listing.letters && letter && !keys.logical_key.name().starts_with(|c: char| c.is_ascii_digit());
-            if (typing && (plain || edits)) || (flying && plain) || ends || files || named {
+            if (typing && (plain || edits)) || (flying && plain) || ends || files {
                 continue;
             }
             if (command.enabled)(editor) && input.consume_shortcut(&keys) {
@@ -180,7 +176,7 @@ pub fn handle_shortcuts(ctx: &egui::Context, editor: &mut Editor) {
         editor.run(command.id);
     }
     // The hierarchy says it again if it is still there.
-    editor.listing = Listing::default();
+    editor.found = None;
 }
 
 #[cfg(test)]

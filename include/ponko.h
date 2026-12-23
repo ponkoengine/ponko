@@ -528,6 +528,7 @@ typedef enum PonkoLobbyEventKind {
   PONKO_LOBBY_REFUSED = 9,
   PONKO_LOBBY_RELAYED = 10,
   PONKO_LOBBY_DISCONNECTED = 11,
+  PONKO_LOBBY_RELAY_LIMITED = 12,
 } PonkoLobbyEventKind;
 
 typedef enum PonkoLane {
@@ -2588,6 +2589,7 @@ typedef struct PonkoLobbyEvent {
   const char *text;
   enum PonkoLobbyError error;
   enum PonkoLobbyLeaveReason reason;
+  uint64_t dropped;
 } PonkoLobbyEvent;
 
 typedef struct PonkoLobbyState {
@@ -2647,6 +2649,12 @@ typedef struct PonkoMessageEvent {
   const char *reason;
 } PonkoMessageEvent;
 
+typedef struct PonkoPeerQuality {
+  float round_trip;
+  float jitter;
+  float loss;
+} PonkoPeerQuality;
+
 typedef struct PonkoMessageStats {
   uint64_t packets_sent;
   uint64_t bytes_sent;
@@ -2673,13 +2681,31 @@ typedef struct PonkoModBytes {
 typedef struct PonkoNavBakeSettings {
   float agent_radius;
   float agent_height;
-  float max_climb;
+  float step_height;
   float max_slope;
   float cell_size;
   float cell_height;
   uint32_t tile_size;
   bool carving;
 } PonkoNavBakeSettings;
+
+typedef struct PonkoCollisionGroups {
+  uint32_t memberships;
+  uint32_t filter;
+} PonkoCollisionGroups;
+
+typedef struct PonkoCharacter3D {
+  float height;
+  float radius;
+  float max_slope;
+  float step_height;
+  float snap_distance;
+  float push_mass;
+  float gravity_scale;
+  struct PonkoCollisionGroups groups;
+  struct PonkoVec3 velocity;
+  bool grounded;
+} PonkoCharacter3D;
 
 typedef struct PonkoNavCrowdStats {
   uint32_t struct_size;
@@ -2882,11 +2908,6 @@ typedef struct PonkoJoint3D {
   float swing_cone;
 } PonkoJoint3D;
 
-typedef struct PonkoCollisionGroups {
-  uint32_t memberships;
-  uint32_t filter;
-} PonkoCollisionGroups;
-
 typedef struct PonkoRigidBody3D {
   uint32_t kind;
   float gravity_scale;
@@ -2917,19 +2938,6 @@ typedef struct PonkoCollider3D {
   bool sensor;
   struct PonkoCollisionGroups groups;
 } PonkoCollider3D;
-
-typedef struct PonkoCharacter3D {
-  float height;
-  float radius;
-  float max_slope;
-  float step_height;
-  float snap_distance;
-  float push_mass;
-  float gravity_scale;
-  struct PonkoCollisionGroups groups;
-  struct PonkoVec3 velocity;
-  bool grounded;
-} PonkoCharacter3D;
 
 typedef struct PonkoTerrainCollider {
   struct PonkoCollisionMesh mesh;
@@ -3127,6 +3135,7 @@ typedef struct PonkoReplicationPeerStats {
   uint64_t deltas_sent;
   uint64_t destroys_sent;
   uint64_t deferred;
+  uint32_t rate;
 } PonkoReplicationPeerStats;
 
 typedef struct PonkoReplicationResendStats {
@@ -3698,6 +3707,7 @@ typedef struct PonkoTileMap {
   float z;
   struct PonkoColor color;
   uint16_t *tiles;
+  uint8_t *flips;
 } PonkoTileMap;
 
 typedef struct PonkoUiAccessChanges {
@@ -7483,6 +7493,15 @@ enum PonkoStatus ponko_net_messages_next_event(struct PonkoNetMessages *endpoint
 
 enum PonkoStatus ponko_net_messages_disconnect(struct PonkoNetMessages *endpoint, uint64_t peer);
 
+enum PonkoStatus ponko_net_messages_disconnect_because(struct PonkoNetMessages *endpoint,
+                                                       uint64_t peer,
+                                                       const char *why);
+
+enum PonkoStatus ponko_net_messages_quality(struct PonkoNetMessages *endpoint,
+                                            uint64_t peer,
+                                            struct PonkoPeerQuality *out_quality,
+                                            bool *out_found);
+
 enum PonkoStatus ponko_net_messages_stats(struct PonkoNetMessages *endpoint,
                                           struct PonkoMessageStats *out_stats);
 
@@ -7601,6 +7620,8 @@ enum PonkoStatus ponko_clip_set_morph_track(struct PonkoClip *clip,
 enum PonkoStatus ponko_ctx_write_animated_morphs(struct PonkoCtx *ctx);
 
 struct PonkoNavBakeSettings ponko_nav_bake_settings_default(void);
+
+struct PonkoNavBakeSettings ponko_nav_bake_settings_for_character(const struct PonkoCharacter3D *character);
 
 struct PonkoNavSources *ponko_nav_sources_new(void);
 
@@ -8155,6 +8176,8 @@ enum PonkoStatus ponko_ctx_net_host(struct PonkoCtx *ctx, const struct PonkoHost
 enum PonkoStatus ponko_ctx_net_join(struct PonkoCtx *ctx, const char *to, const char *name);
 
 enum PonkoStatus ponko_ctx_net_leave(struct PonkoCtx *ctx);
+
+enum PonkoStatus ponko_ctx_net_kick(struct PonkoCtx *ctx, uint64_t player, const char *why);
 
 enum PonkoStatus ponko_ctx_net_play_offline(struct PonkoCtx *ctx);
 

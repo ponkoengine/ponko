@@ -14,17 +14,15 @@
 //! | 8 bytes | magic `PONKONAV` |
 //! | `u32` | format version ([`VERSION`]) |
 //! | `u64` | [`NavMesh3D::hash_inputs`] of the bake's inputs |
-//! | 6 `f32`, 2 `u32` | the settings: radius, height, climb, slope, cell size, cell height, tile size, carving (0 or 1) |
+//! | 6 `f32`, 2 `u32` | the settings: radius, height, step, slope (radians), cell size, cell height, tile size, carving (0 or 1) |
 //! | 5 `f32`, 2 `u32` | the layout: origin (3), tile width, tile height, most tiles, most polygons |
 //! | `u32`, then per tile | tile count; byte length and the tile's bytes |
 //! | `u32`, then per layer | layer count (0 unless carving); tile x, y, layer (`i32`), bounds min and max (6 `f32`), byte length and the layer's bytes |
-//! | 3 `f32` | where the mesh's own zero is in the coordinates it was baked from (since version 2) |
+//! | 3 `f32` | where the mesh's own zero is in the coordinates it was baked from |
 //! | 32 bytes | SHA-256 of everything before it |
 //!
 //! The version is read before anything else, so a file from another version
 //! is refused by name instead of being misread, whatever its body looks like.
-//! Version 1 files (without the mesh's zero, which was always zero then)
-//! still load.
 //! Every count is checked against the bytes left before it allocates, every
 //! tile is validated by the backend's tile reader (which checks each index a
 //! query follows) and every layer is decoded and checked against its entry.
@@ -38,11 +36,8 @@ use navmesh_rs::detour::{self, content_hash};
 use navmesh_rs::{Limits, Workspace, tilecache};
 
 const MAGIC: &[u8; 8] = b"PONKONAV";
-/// Version 2: the layout above. Version 1 is the same without the mesh's
-/// zero, and still loads.
-const VERSION: u32 = 2;
-/// The oldest version that loads.
-const OLDEST: u32 = 1;
+/// Version 3: the layout above. No other version loads: bake again.
+const VERSION: u32 = 3;
 /// Counted into [`NavMesh3D::hash_inputs`]: raise it when a change to the baker
 /// changes what a bake of the same inputs makes, so files baked before it
 /// no longer match.
@@ -181,7 +176,7 @@ impl NavMesh3D {
         for v in [
             settings.agent_radius,
             settings.agent_height,
-            settings.max_climb,
+            settings.step_height,
             settings.max_slope,
             settings.cell_size,
             settings.cell_height,
@@ -274,10 +269,13 @@ impl NavMesh3D {
     /// let mut bytes = baked.to_bytes();
     /// bytes[8..12].copy_from_slice(&0u32.to_le_bytes());
     /// let message = ponko::d3::NavMesh::from_bytes(&bytes).err().unwrap().to_string();
-    /// assert!(message.contains("format version 0") && message.contains("reads version 2"), "{message}");
+    /// assert!(message.contains("format version 0") && message.contains("reads version 3"), "{message}");
     /// ```
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
-        NavState::from_bytes(bytes).map(|state| Self { state: Some(state) })
+        NavState::from_bytes(bytes).map(|state| Self {
+            state: Some(state),
+            stepped: false,
+        })
     }
 
     /// Loads a navmesh saved with [`to_bytes`](Self::to_bytes) from an added
@@ -342,7 +340,7 @@ impl NavState {
         for v in [
             s.agent_radius,
             s.agent_height,
-            s.max_climb,
+            s.step_height,
             s.max_slope,
             s.cell_size,
             s.cell_height,
@@ -382,8 +380,8 @@ impl NavState {
             return Err(bad("not a navmesh file (made by NavMesh3D::to_bytes)"));
         }
         let version = head.u32()?;
-        if !(OLDEST..=VERSION).contains(&version) {
-            let (which, advice) = if version < OLDEST {
+        if version != VERSION {
+            let (which, advice) = if version < VERSION {
                 ("an older", "bake it again")
             } else {
                 ("a newer", "update the engine, or bake it again")
@@ -407,7 +405,7 @@ impl NavState {
         let settings = NavBakeSettings {
             agent_radius: r.f32()?,
             agent_height: r.f32()?,
-            max_climb: r.f32()?,
+            step_height: r.f32()?,
             max_slope: r.f32()?,
             cell_size: r.f32()?,
             cell_height: r.f32()?,
@@ -478,15 +476,10 @@ impl NavState {
                 baked: None,
             });
         }
-        let origin = if version >= 2 {
-            let origin = Vec3::from_array(r.vec3()?);
-            if !origin.is_finite() {
-                return Err(bad("its mesh's zero is not a finite point"));
-            }
-            origin
-        } else {
-            Vec3::ZERO
-        };
+        let origin = Vec3::from_array(r.vec3()?);
+        if !origin.is_finite() {
+            return Err(bad("its mesh's zero is not a finite point"));
+        }
         if r.left() != 0 {
             return Err(bad("it has bytes past its end"));
         }
@@ -606,7 +599,7 @@ mod tests {
     fn the_file_starts_with_its_magic_and_version() {
         let file = file(false);
         assert_eq!(&file[..8], b"PONKONAV");
-        assert_eq!(file[8..12], 2u32.to_le_bytes());
+        assert_eq!(file[8..12], 3u32.to_le_bytes());
     }
 
     #[test]
@@ -625,35 +618,16 @@ mod tests {
     }
 
     #[test]
-    fn a_version_1_file_loads_with_its_mesh_at_zero() {
-        // Version 1 is version 2 without the mesh's zero at the end.
-        let file = file(false);
-        let body = body(&file);
-        let mut old = MAGIC.to_vec();
-        old.put_u32(1);
-        old.extend_from_slice(&body[..body.len() - 12]);
-        let checksum = content_hash(&old);
-        old.extend_from_slice(&checksum);
-        let loaded = NavMesh3D::from_bytes(&old).unwrap();
-        assert_eq!(loaded.state.as_ref().unwrap().origin, Vec3::ZERO);
-        assert!(
-            loaded
-                .find_path(Vec3::new(-5.0, 0.0, -5.0), Vec3::new(5.0, 0.0, -5.0))
-                .is_ok()
-        );
-    }
-
-    #[test]
     fn a_file_of_another_version_is_refused_by_name_whatever_follows() {
         let mut file = file(false);
-        for (version, which) in [(0u32, "an older"), (3, "a newer"), (u32::MAX, "a newer")] {
+        for (version, which) in [(2u32, "an older"), (4, "a newer"), (u32::MAX, "a newer")] {
             file[8..12].copy_from_slice(&version.to_le_bytes());
             let message = refused(&file);
             assert!(
                 message.contains(&format!("format version {version}")) && message.contains(which),
                 "{message}"
             );
-            assert!(message.contains("reads version 2"), "{message}");
+            assert!(message.contains("reads version 3"), "{message}");
             // Not misread: the same version with garbage after it never gets
             // as far as its body.
             let message = refused(&file[..12]);
@@ -673,7 +647,7 @@ mod tests {
             assert!(message.contains("not a navmesh file"), "{message}");
         }
         // Magic and version, then nothing: cut short.
-        assert!(refused(b"PONKONAV\x01\0\0\0").contains("cut short"));
+        assert!(refused(b"PONKONAV\x03\0\0\0").contains("cut short"));
     }
 
     #[test]
@@ -781,7 +755,7 @@ mod tests {
     #[test]
     fn settings_no_bake_accepts_are_refused() {
         let file = file(false);
-        // The settings start after the hash: radius, height, climb, slope,
+        // The settings start after the hash: radius, height, step, slope (radians),
         // cell size, cell height, tile size, carving.
         for (at, value) in [
             (8, f32::NAN.to_le_bytes()),
@@ -789,6 +763,7 @@ mod tests {
             (8 + 12, 90.0f32.to_le_bytes()),
             (8 + 16, 0.0f32.to_le_bytes()),
             (8 + 20, f32::INFINITY.to_le_bytes()),
+            (8 + 16, 1.0e7f32.to_le_bytes()),
             (8 + 24, 3u32.to_le_bytes()),
             (8 + 24, 256u32.to_le_bytes()),
             (8 + 28, 2u32.to_le_bytes()),
@@ -797,7 +772,7 @@ mod tests {
             hostile[at..at + 4].copy_from_slice(&value);
             let message = refused(&seal(&hostile));
             assert!(
-                message.contains("settings") || message.contains("carving"),
+                ["settings", "Settings", "carving"].iter().any(|w| message.contains(w)),
                 "{at}: {message}"
             );
         }

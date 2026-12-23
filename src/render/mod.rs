@@ -621,6 +621,8 @@ mod model_textures_render_test;
 mod occlusion_render_test;
 #[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod oit_render_test;
+#[cfg(all(test, feature = "window", feature = "gpu-tests", feature = "compressed-textures"))]
+mod packaged_normals_render_test;
 #[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod pass_timing_render_test;
 #[cfg(all(test, feature = "window", feature = "gpu-tests"))]

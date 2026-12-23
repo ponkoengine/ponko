@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 
 use crate::document::{self, Document, Given, Id};
 use crate::json::nums;
+use crate::manifest;
 use crate::options::{Options, Shading};
 use crate::places::{self, Body, Outlines, Quad, Spot};
 use crate::prefabs::{self, Part, Prefabs};
@@ -230,9 +231,15 @@ pub struct Stage {
 impl Stage {
     /// An empty stage with the assets of the project whose folder is given.
     pub fn new(gpu: &Gpu, assets: Option<&Path>) -> Result<Self, String> {
+        // Pixel art is as sharp as in the game.
+        let filter = match assets.and_then(Path::parent) {
+            Some(root) if manifest::sharp_pixels(root) => TextureFilter::Nearest,
+            _ => TextureFilter::Linear,
+        };
         let mut game = Game::new("Level", 64, 64)
             .hot_reload(false)
             .debug_draw(true)
+            .default_texture_filter(filter)
             .embed(&gpu.engine, 64, 64)
             .map_err(|e| e.to_string())?;
         let ctx = game.ctx();
@@ -474,7 +481,12 @@ impl Stage {
             pose(&instance.parts, &mut at, i, 0);
         }
         for ((part, &there), at) in instance.parts[1..].iter().zip(&instance.ids).zip(&at[1..]) {
+            let has = |name: &str| part.components.contains_key(name);
             let (flat, solid) = at.unwrap_or_default();
+            let (flat, solid) = (
+                flat.filter(|_| has("Transform2D")),
+                solid.filter(|_| has("Transform3D")),
+            );
             let mut entity = document::Entity::new(json!({}));
             let kept = part
                 .components
@@ -1266,19 +1278,22 @@ fn pose(
     // A damaged file could have two parts on each other.
     let on = if depth > parts.len() { 0 } else { part.on };
     let (flat, solid) = pose(parts, at, on, depth + 1);
+    let root = at[0].unwrap_or_default();
     let own_2d = part.components.get("Transform2D").map(transform::read_2d);
     let own_3d = part.components.get("Transform3D").map(transform::read_3d);
     let link = |name: &str| part.components.get(name).filter(|_| part.hangs);
-    let flat = own_2d.map(|own| match (flat, link("Attached")) {
-        (Some(on), Some(link)) => transform::hang_2d(&on, link, &own),
-        (Some(on), None) => transform::under_2d(&on, &own),
-        (None, _) => own,
-    });
-    let solid = own_3d.map(|own| match (solid, link("Attached3D")) {
-        (Some(on), Some(link)) => transform::hang_3d(&on, link),
-        (Some(on), None) => transform::under_3d(&on, &own),
-        (None, _) => own,
-    });
+    // One without a transform isn't anywhere itself, but what hangs off it
+    // still goes along with what it hangs off.
+    let flat = match (flat, link("Attached"), own_2d) {
+        (Some(on), Some(link), own) => Some(transform::hang_2d(&on, link, &own.unwrap_or_default())),
+        (on, _, Some(own)) => Some(on.or(root.0).map_or(own, |on| transform::under_2d(&on, &own))),
+        (_, _, None) => None,
+    };
+    let solid = match (solid, link("Attached3D"), own_3d) {
+        (Some(on), Some(link), _) => Some(transform::hang_3d(&on, link)),
+        (on, _, Some(own)) => Some(on.or(root.1).map_or(own, |on| transform::under_3d(&on, &own))),
+        (_, _, None) => None,
+    };
     at[i] = Some((flat, solid));
     (flat, solid)
 }
