@@ -161,8 +161,9 @@ impl Edit<'_> {
                     Some((shown, whole)) if shown == id => Cow::Borrowed(whole),
                     _ => Cow::Owned(value(self.catalog, doc, id, name, world)),
                 };
+                let below = doc.given(id).and_then(|given| given.get(name)).unwrap_or(&Value::Null);
                 for change in changes {
-                    many::complete(&mut now, &whole, &change.path);
+                    many::complete(&mut now, &whole, below, &change.path);
                 }
             }
             values.push((id, now));
@@ -211,9 +212,7 @@ impl Edit<'_> {
         };
         for change in changes {
             // A list is one thing: it is changed as a whole.
-            let is_row = |part: &&str| part.parse::<usize>().is_err();
-            let field: Vec<&str> = change.path.split('.').take_while(is_row).collect();
-            let field = field.join(".");
+            let field = one_field(doc.given(id).and_then(|given| given.get(self.name)), &change.path);
             let same = match (many::get(value, &field), many::get(&base, &field)) {
                 (Some(now), Some(base)) => !differs(base, now),
                 _ => false,
@@ -225,6 +224,15 @@ impl Edit<'_> {
             }
         }
     }
+}
+
+/// The part of `path` an instance says or leaves out as one thing, on top
+/// of what the prefab gives.
+fn one_field(given: Option<&Value>, path: &str) -> String {
+    let is_row = |part: &&str| part.parse::<usize>().is_err();
+    let one = many::one_thing(given.unwrap_or(&Value::Null), path);
+    let field: Vec<&str> = path.split('.').take(one).take_while(is_row).collect();
+    field.join(".")
 }
 
 fn depth(doc: &Document, id: Id) -> usize {
@@ -603,6 +611,42 @@ mod tests {
         edit(&mut level, &[id], "speed", How::Reset, Value::Null).unwrap();
         assert_eq!(level.doc.component(id, "Crab"), None);
         assert_eq!(value(&Catalog::default(), &level.doc, id, "Crab", false)["speed"], 4.5);
+    }
+
+    #[test]
+    fn a_colour_is_said_as_a_whole() {
+        let (mut level, id) = crab(json!({}), json!({}));
+        let plain = Entity::new(json!({ "Crab": {} }));
+        let rock = level.doc.edit("Add", |tx| tx.spawn(plain));
+        let white = json!({ "r": 1.0, "g": 1.0, "b": 1.0, "a": 1.0 });
+        let default = json!({ "name": "Crab", "default": { "shell": white } });
+        let mut catalog = Catalog::default();
+        catalog.add(&json!({ "components": [default] }), true);
+        let mut paint = |to: f64| {
+            for id in [id, rock] {
+                let ids = &[id];
+                let edit = Edit {
+                    catalog: &catalog,
+                    ids,
+                    name: "Crab",
+                    shown: None,
+                    world: false,
+                    key: 0,
+                    label: "Paint".into(),
+                };
+                let path = "shell.g".to_string();
+                let change = Change {
+                    path,
+                    how: How::Set,
+                    to: json!(to),
+                };
+                edit.make(&mut level, &[change], &mut Began::default()).unwrap();
+            }
+            [id, rock].map(|id| level.doc.component(id, "Crab").cloned())
+        };
+        let green = json!({ "shell": { "r": 1.0, "g": 0.5, "b": 1.0, "a": 1.0 } });
+        assert_eq!(paint(0.5), [Some(green.clone()), Some(green)]);
+        assert_eq!(paint(1.0)[0], None, "as in the prefab again");
     }
 
     #[test]
