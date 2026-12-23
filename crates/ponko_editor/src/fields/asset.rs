@@ -47,7 +47,9 @@ fn kind(field: &Field) -> Option<AssetKind> {
     let ends = |endings: &[&str]| endings.iter().any(|e| name.ends_with(e));
     if ends(&["texture", "image", "sprite"]) {
         Some(AssetKind::Image)
-    } else if ends(&["mesh", "model"]) || (name == "file" && field.path.contains("Mesh")) {
+    } else if ends(&["mesh", "model"])
+        || (name == "file" && (field.path.contains("Mesh") || field.component == "CharacterAnimator"))
+    {
         Some(AssetKind::Model)
     } else if ends(&["sound", "music"]) {
         Some(AssetKind::Sound)

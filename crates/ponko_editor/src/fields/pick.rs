@@ -13,6 +13,9 @@ use crate::{icons, widgets};
 const MANY: usize = 9;
 const HEIGHT: f32 = 28.0;
 
+/// Draws what is before a name of a [`List`].
+pub type Icon<'l> = dyn FnMut(&Ui, usize, Rect) + 'l;
+
 pub struct List<'l> {
     pub count: usize,
     /// The one chosen now.
@@ -21,7 +24,7 @@ pub struct List<'l> {
     /// In faint letters behind the name.
     pub about: &'l dyn Fn(usize) -> String,
     /// Draws what is before the name, if anything is.
-    pub icon: Option<&'l mut dyn FnMut(&Ui, usize, Rect)>,
+    pub icon: Option<&'l mut Icon<'l>>,
 }
 
 #[derive(Clone, Default)]

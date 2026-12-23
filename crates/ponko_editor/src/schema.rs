@@ -109,6 +109,7 @@ impl Catalog {
             "ReceivesDecals" => return json!(0xFFFF),
             "LodHysteresis" => return json!(0.1),
             "LodFadeTime" => return json!(0.5),
+            "CharacterAnimator" => return json!({ "file": "", "play": "", "fade": 0.15, "root_motion": false }),
             "Brain" => return json!({ "tree": "", "period": 1 }),
             _ => {}
         }
