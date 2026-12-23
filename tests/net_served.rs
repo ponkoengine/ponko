@@ -137,23 +137,23 @@ fn peer(net: Lockstep, plan: Plan, server: bool, done: Arc<AtomicUsize>, clients
                 s.player = ctx.net.lockstep.player();
                 s.token = s.token.or(ctx.net.lockstep.token());
                 s.times.push((tick, Instant::now()));
-                s.max_backlog = s.max_backlog.max(ctx.net.backlog());
+                s.max_backlog = s.max_backlog.max(ctx.net.lockstep.backlog());
                 s.ticks_run += 1;
                 for &c in ctx.net.lockstep.player_changes() {
                     s.changes.push((tick, c));
                 }
-                for d in ctx.net.drops() {
+                for d in ctx.net.lockstep.drops() {
                     s.drops.push((tick, d.player, d.reason));
                 }
                 if tick.is_multiple_of(30) {
-                    let delay = ctx.net.current_input_delay();
+                    let delay = ctx.net.lockstep.current_input_delay();
                     s.delays.push(delay);
                 }
-                let pending = ctx.net.pending_inputs();
+                let pending = ctx.net.lockstep.pending_inputs();
                 s.pending_seen += pending.len();
                 s.pending_scheduled += pending.iter().filter(|p| p.scheduled()).count();
                 s.pending_in_past |= pending.iter().any(|p| p.scheduled() && p.tick() < tick);
-                if plan.order_every > 0 && ctx.net.has_player() && tick.is_multiple_of(plan.order_every) {
+                if plan.order_every > 0 && ctx.net.lockstep.has_player() && tick.is_multiple_of(plan.order_every) {
                     let n = s.sent;
                     ctx.net.lockstep.set_input(&Order { n });
                     s.sent += 1;
@@ -174,7 +174,12 @@ fn peer(net: Lockstep, plan: Plan, server: bool, done: Arc<AtomicUsize>, clients
                     s.stats_ticks = s.ticks_run;
                     if server {
                         s.links = (0..ctx.net.lockstep.players())
-                            .filter_map(|p| ctx.net.player_link(p).map(|l| (p, l.input_delay, l.rtt, l.late_inputs)))
+                            .filter_map(|p| {
+                                ctx.net
+                                    .lockstep
+                                    .player_link(p)
+                                    .map(|l| (p, l.input_delay, l.rtt, l.late_inputs))
+                            })
                             .collect();
                     }
                 }
@@ -490,7 +495,7 @@ fn a_dedicated_server_runs_headless_under_run_server() {
         .lockstep(server)
         .sim_system(simulate)
         .sim_system(move |ctx: &mut Ctx| {
-            assert!(!ctx.net.has_player());
+            assert!(!ctx.net.lockstep.has_player());
             if ctx.time.sim_tick() + 1 == 90 {
                 record.lock().unwrap().push(ponko::reflect::world_hash(&ctx.world));
             }
@@ -557,7 +562,7 @@ fn commands_larger_than_a_packet_run_whole_in_the_same_tick_on_every_peer() {
                         }
                         // The first client sends the commands, one at a time;
                         // the second keeps sending small inputs meanwhile.
-                        if i == 1 && ctx.net.has_player() && next < sizes.len() {
+                        if i == 1 && ctx.net.lockstep.has_player() && next < sizes.len() {
                             assert_eq!(ctx.net.lockstep.input_limit(), LIMIT);
                             let refused = ctx
                                 .net

@@ -132,7 +132,7 @@ fn draw(ctx: &mut Ctx) {
     for (at, player) in crabs {
         ctx.gfx.draw_circle(at, 30.0, Color::hex(COLORS[player as usize % 8]));
     }
-    let net = &ctx.net;
+    let net = &ctx.net.lockstep;
     let status = match net.state() {
         LockstepState::Connecting => "waiting for the other players...".to_string(),
         LockstepState::Running => format!(
@@ -294,7 +294,7 @@ fn fingerprint(ctx: &mut Ctx) {
 /// The state, as JSON: for the browser smoke test (`web/smoke/multiplayer.mjs`)
 /// and the headless summary.
 fn state(ctx: &Ctx) -> String {
-    let net = &ctx.net;
+    let net = &ctx.net.lockstep;
     serde_json::json!({
         "fixture": "lockstep",
         "state": format!("{:?}", net.state()),

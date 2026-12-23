@@ -7,6 +7,7 @@ use ponko::net::Lockstep;
 use ponko::net::LockstepState;
 use ponko::net::MessageEvent;
 use ponko::net::NetMessages;
+use ponko::net::NetStatus;
 use ponko::net::PeerId;
 use ponko::net::parts::Interest;
 use ponko::net::parts::InterestEntity;

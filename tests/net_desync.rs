@@ -292,7 +292,7 @@ fn serve_play(resyncs: u32, reports: Option<&Path>, faults: &[Fault], end: u64) 
                     .fixed_hz(HZ)
                     .lockstep(net)
                     .sim_system(|ctx: &mut Ctx| {
-                        if ctx.net.has_player() {
+                        if ctx.net.lockstep.has_player() {
                             let cell = (ctx.time.sim_tick() * 7 + ctx.net.lockstep.player() as u64 * 5) % CELLS as u64;
                             ctx.net.lockstep.set_input(&(cell as u16));
                         }
@@ -323,7 +323,7 @@ fn serve_play(resyncs: u32, reports: Option<&Path>, faults: &[Fault], end: u64) 
                         if !ctx.net.lockstep.desyncs().is_empty() {
                             s.desync_ticks.push((tick, ctx.net.lockstep.desyncs().to_vec()));
                         }
-                        for d in ctx.net.drops() {
+                        for d in ctx.net.lockstep.drops() {
                             s.drops.push((tick, d.player, d.reason));
                         }
                         for &c in ctx.net.lockstep.player_changes() {
@@ -338,7 +338,7 @@ fn serve_play(resyncs: u32, reports: Option<&Path>, faults: &[Fault], end: u64) 
                         s.players = ctx.net.lockstep.players();
                         if server {
                             for p in 0..ctx.net.lockstep.players() {
-                                if let Some(link) = ctx.net.player_link(p) {
+                                if let Some(link) = ctx.net.lockstep.player_link(p) {
                                     s.link_resyncs.insert(p, link.resyncs);
                                 }
                             }

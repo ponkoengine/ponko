@@ -143,7 +143,7 @@ fn play(nets: Vec<Lockstep>, peers: Vec<Peer>, end: u64, server: bool) -> Vec<Se
                     .fixed_hz(120)
                     .lockstep(net)
                     .sim_system(|ctx: &mut Ctx| {
-                        if ctx.net.has_player() {
+                        if ctx.net.lockstep.has_player() {
                             let cell = (ctx.time.sim_tick() * 7 + ctx.net.lockstep.player() as u64 * 5) % CELLS as u64;
                             ctx.net.lockstep.set_input(&(cell as u16));
                         }

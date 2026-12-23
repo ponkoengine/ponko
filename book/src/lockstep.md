@@ -422,20 +422,20 @@ server, decides what goes into each tick:
   doesn't fit waits for the next tick.
 - **Clients run what the server sent**, as it arrives. A client that falls
   behind (a hitch, a slow machine) runs several ticks per frame until it
-  caught up; `ctx.net.backlog()` says how many it still has, so a game can
+  caught up; `ctx.net.lockstep.backlog()` says how many it still has, so a game can
   skip drawing meanwhile. One that falls further behind than
   `ServeOptions::max_behind` ticks is dropped: the server reports it in
-  `ctx.net.drops()`, every peer sees `PlayerChange::Left` in the same tick,
+  `ctx.net.lockstep.drops()`, every peer sees `PlayerChange::Left` in the same tick,
   and the client is lost with an error that says why. It comes back
   through the [rejoin flow](#leaving-and-coming-back), with its token.
 - **The server picks each client's input delay** from the round trip it
   measures, and picks again every `renegotiate_every` ticks, within
-  `min_input_delay..=max_input_delay`. `ctx.net.current_input_delay()` is
-  the delay in use; `ctx.net.pending_inputs()` lists the client's inputs
+  `min_input_delay..=max_input_delay`. `ctx.net.lockstep.current_input_delay()` is
+  the delay in use; `ctx.net.lockstep.pending_inputs()` lists the client's inputs
   that are sent but haven't run, each with the tick it runs in (the one
   asked for until the server scheduled it), so the game can show an action
   at once. The server sees each client's numbers with
-  `ctx.net.player_link(player)`.
+  `ctx.net.lockstep.player_link(player)`.
 - **Up to 256 players** (`MAX_SERVED_PLAYERS`, 64 by default), and the
   server may play no slot of its own (`with_dedicated(true)`): a headless
   process under [`Game::run_server`](servers.md).
@@ -468,7 +468,7 @@ shows pending actions from a frame system:
 # #[derive(serde::Serialize, serde::Deserialize)]
 # struct Build { x: i32, y: i32 }
 fn show_pending(ctx: &mut Ctx) {
-    for pending in ctx.net.pending_inputs() {
+    for pending in ctx.net.lockstep.pending_inputs() {
         if let Some(Build { x, y }) = pending.input::<Build>() {
             // Draw a ghost building at (x, y) until tick `pending.tick()`.
             let _ = (x, y, pending.tick(), pending.scheduled());
@@ -487,9 +487,9 @@ that one tick and in a report with `desync_reports`. With
 `Lockstep::resyncs(max)` on the server, a client whose game differs takes the
 server's state again through the same capture and download as a join,
 runs the ticks since and keeps its slot; the server and the other clients
-never wait for it. `ctx.net.player_link(player).resyncs` counts them on
+never wait for it. `ctx.net.lockstep.player_link(player).resyncs` counts them on
 the server. After `max` resyncs the next desync drops the client: the
-server lists it in `ctx.net.drops()` with `DropReason::Desynced`, every
+server lists it in `ctx.net.lockstep.drops()` with `DropReason::Desynced`, every
 peer sees it leave in the same tick, and the client's session ends with
 that reason; it may rejoin with its token. A joiner whose loaded state
 differs from the server's is refused, as in a classic session.

@@ -231,7 +231,7 @@ fn peer(
             .lockstep(net)
             .sim_system(|ctx: &mut Ctx| {
                 let tick = ctx.time.sim_tick();
-                if ctx.net.has_player() && tick.is_multiple_of(4) {
+                if ctx.net.lockstep.has_player() && tick.is_multiple_of(4) {
                     ctx.net
                         .lockstep
                         .set_input(&((tick as u8) ^ (ctx.net.lockstep.player() as u8)));

@@ -479,7 +479,7 @@ pub enum DropReason {
 /// ```
 /// use ponko::net::{DropReason, PlayerDrop};
 /// # fn sim(ctx: &mut ponko::prelude::Ctx) {
-/// for drop in ctx.net.drops() {
+/// for drop in ctx.net.lockstep.drops() {
 ///     eprintln!("{drop}");
 ///     if let DropReason::FellBehind { behind, .. } = drop.reason {
 ///         let _ = (drop.player, behind);
@@ -2901,7 +2901,7 @@ impl Lockstep {
     ///
     /// ```
     /// # fn frame(ctx: &mut ponko::prelude::Ctx) {
-    /// for pending in ctx.net.pending_inputs() {
+    /// for pending in ctx.net.lockstep.pending_inputs() {
     ///     let _ = (pending.tick(), pending.scheduled(), pending.input::<u32>());
     /// }
     /// # }
