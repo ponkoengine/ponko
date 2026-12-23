@@ -335,6 +335,7 @@ mod physics3d_impl;
 mod physics_links;
 mod platform;
 mod profiler;
+pub mod project;
 #[cfg(any(all(target_arch = "wasm32", feature = "window"), test))]
 mod query;
 pub mod random;

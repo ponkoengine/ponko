@@ -5,7 +5,6 @@
 //! (or an agent driving the game through `ponko-mcp`) can press the same keys
 //! and play the game without a window.
 
-use ponko::crash::CrashReports;
 use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -45,25 +44,12 @@ impl Default for Coin {
 #[derive(Default, Serialize, Deserialize)]
 pub struct Score(pub u32);
 
-/// The level the game starts with, made in the editor (`ponko editor`).
-/// The editor's Play sets `PONKO_LEVEL` to the level it has open.
-pub const LEVEL: &str = "levels/main.json";
-
-/// The window title (and the name agents see).
-pub const TITLE: &str = "{{project-name}}";
-
 /// The whole game, ready to `run()` in a window or `run_headless(ticks)`.
 pub fn game() -> Game {
-    Game::new(TITLE, ARENA.x as u32, ARENA.y as u32)
-        // The folder of the player's saves and crash reports: keep it once
-        // the game is out.
-        .app_id("{{project-name}}")
-        .crash_reports(CrashReports::default().game_version(env!("CARGO_PKG_VERSION")))
-        // Bodies (a `RigidBody` and a `Collider`, added in the editor) fall
-        // down the screen. A game seen from above wants `Vec2::ZERO`.
-        .physics(vec2(0.0, 980.0))
-        // Pixel art? Add `.pixel_art(320, 180)`: sharp pixels, all the same
-        // size, 320 x 180 of them in a window of any size.
+    // Title, window, gravity and first level are in assets/project.json. A
+    // game seen from above wants "gravity": [0, 0]; pixel art, "pixel_art":
+    // [320, 180] in "window". What is called here counts more than the file.
+    Game::from_project(ponko::project!())
         .sim_system(movement)
         .sim_system(collect)
         .system(quit)
@@ -88,10 +74,6 @@ fn setup(ctx: &mut Ctx) {
     // derive serde by themselves, resources when they are reflected here.
     ctx.world.reflect_resource::<Settings>();
     ctx.world.reflect_resource::<Score>();
-    let level = std::env::var("PONKO_LEVEL").unwrap_or_else(|_| LEVEL.to_string());
-    if let Err(error) = ctx.load_scene(&level) {
-        panic!("can't load the level: {error}");
-    }
 }
 
 /// Sim system: the `move` action moves the player, inside the arena.

@@ -1,0 +1,13 @@
+{
+  "format": "ponko-project",
+  "version": 1,
+  "title": "Coin Dash",
+  "id": "dev.ponko.coin-dash",
+  "window": {
+    "size": [800, 600]
+  },
+  "package": {
+    "assets": ["assets/coin_dash"],
+    "files": ["LICENSE-MIT", "LICENSE-APACHE", "NOTICE", "examples/coin_dash/CONTENT-NOTICES.txt", { "from": "assets/CC0-1.0.txt", "to": "CC0-1.0.txt" }, { "from": "examples/coin_dash/PACKAGE-README.txt", "to": "README.txt" }]
+  }
+}
