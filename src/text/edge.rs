@@ -43,9 +43,9 @@ pub(crate) struct Under {
 
 /// The halo's reach at full strength and the distance it fades out over, for
 /// each pixel of the text's size, and how opaque it is.
-const HALO_GROW: f32 = 0.03;
-const HALO_BLUR: f32 = 0.14;
-const HALO_ALPHA: f32 = 0.6;
+const HALO_GROW: f32 = 0.04;
+const HALO_BLUR: f32 = 0.16;
+const HALO_ALPHA: f32 = 0.7;
 
 impl TextParams {
     /// Whether anything is drawn under the letters.

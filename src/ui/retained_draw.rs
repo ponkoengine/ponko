@@ -1079,7 +1079,8 @@ fn on_fill(ui: &crate::ui::Ui, id: UiId) -> bool {
     let mut at = Some(id);
     while let Some(id) = at {
         if let Some(n) = ui.node(id)
-            && (n.paint.background.a >= 0.5 || (n.paint.texture.is_some() && n.paint.color.a >= 0.5))
+            && ((n.paint.background.a >= 0.5 && !ui.clear_hud_backdrop(n))
+                || (n.paint.texture.is_some() && n.paint.color.a >= 0.5))
         {
             return true;
         }

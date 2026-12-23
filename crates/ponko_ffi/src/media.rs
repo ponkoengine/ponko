@@ -64,7 +64,9 @@ pub(crate) fn edges_to_c(outline: TextOutline, shadow: TextShadow, halo: bool) -
 pub(crate) fn edges_from_c(e: &PonkoTextEdges) -> Result<(TextOutline, TextShadow, bool), Failure> {
     let lengths = [e.outline_width, e.shadow_blur];
     if lengths.iter().any(|v| !v.is_finite() || *v < 0.0) {
-        return Err(invalid("a text's outline width and shadow blur must be finite and not negative"));
+        return Err(invalid(
+            "a text's outline width and shadow blur must be finite and not negative",
+        ));
     }
     let shadow = TextShadow {
         blur: e.shadow_blur,
