@@ -820,12 +820,12 @@ impl ApplicationHandler<UserEvent> for App {
         #[cfg(all(feature = "accessibility", any(target_os = "macos", target_os = "windows")))]
         let attributes = attributes.with_visible(false);
         // macOS places a new window by its content's corner, but reports
-        // and moves it by its frame's (`WindowState::position`): the window
+        // and moves it by its frame's (`WindowState::physical_position`): the window
         // starts hidden and is moved by its frame before it is shown, so a
         // saved position comes back where it was, not a title bar higher.
         #[cfg(target_os = "macos")]
         let outer_position = settings
-            .position
+            .physical_position
             .filter(|_| settings.mode == crate::window::WindowMode::Windowed);
         #[cfg(target_os = "macos")]
         let attributes = if outer_position.is_some() {

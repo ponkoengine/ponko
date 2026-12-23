@@ -38,7 +38,7 @@ fn main() {
             ctx.world.spawn((Transform::at(start), agent));
             // World-space AABB; move its center or despawn it to reopen polygons.
             ctx.world
-                .spawn((NavObstacle::new(vec3(0.0, 1.0, 8.0), vec3(1.0, 1.0, 1.0)),));
+                .spawn((NavObstacle::cuboid(vec3(0.0, 1.0, 8.0), vec3(2.0, 2.0, 2.0)),));
         })
         .run_headless(600);
     let position = world.query::<&Transform>().iter().next().unwrap().position;

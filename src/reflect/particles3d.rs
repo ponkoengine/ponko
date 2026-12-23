@@ -41,7 +41,7 @@ pub(super) enum ShapeJson {
     Box {
         /// From the middle to the sides.
         #[field(range = 0.0..=50.0, unit = "m")]
-        half_extents: Vec3,
+        size: Vec3,
     },
 }
 
@@ -174,7 +174,7 @@ fn to_json(s: &ParticleSettings3D, texture: Option<String>) -> EmitterJson {
         shape: match s.shape {
             ParticleShape3D::Sphere { radius } => ShapeJson::Sphere { radius },
             ParticleShape3D::Cone { angle } => ShapeJson::Cone { angle },
-            ParticleShape3D::Box { half_extents } => ShapeJson::Box { half_extents },
+            ParticleShape3D::Box { size } => ShapeJson::Box { size },
             _ => ShapeJson::Point,
         },
         gravity: s.gravity,
@@ -252,7 +252,7 @@ pub(crate) fn settings_from_json(world: &World, value: Value) -> Result<Particle
             ShapeJson::Point => ParticleShape3D::Point,
             ShapeJson::Sphere { radius } => ParticleShape3D::Sphere { radius },
             ShapeJson::Cone { angle } => ParticleShape3D::Cone { angle },
-            ShapeJson::Box { half_extents } => ParticleShape3D::Box { half_extents },
+            ShapeJson::Box { size } => ParticleShape3D::Box { size },
         },
         gravity: j.gravity,
         drag: j.drag,
@@ -331,7 +331,7 @@ mod tests {
         let settings = ParticleSettings3D::default()
             .with_rate(25.0)
             .with_shape(ParticleShape3D::Box {
-                half_extents: Vec3::new(1.0, 2.0, 3.0),
+                size: Vec3::new(2.0, 4.0, 6.0),
             })
             .with_blend(ParticleBlend3D::Additive)
             .with_space(ParticleSpace::Local)
@@ -341,10 +341,7 @@ mod tests {
             .with_seed(7);
         let e = world.spawn((ParticleEmitter3D::new(settings),));
         let json = world.get_json(e, NAME).expect("reflected");
-        assert_eq!(
-            json["shape"],
-            serde_json::json!({"box": {"half_extents": [1.0, 2.0, 3.0]}})
-        );
+        assert_eq!(json["shape"], serde_json::json!({"box": {"size": [2.0, 4.0, 6.0]}}));
         assert_eq!(json["blend"], "additive");
         assert_eq!(json["direction"], serde_json::json!({"axis": [0.0, -1.0, 0.0]}));
         assert_eq!(

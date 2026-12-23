@@ -1016,9 +1016,7 @@ fn flames(ember: Texture) -> ParticleSettings {
         .with_rate(20.0)
         .with_lifetime(0.3, 0.7)
         .with_speed(10.0, 25.0)
-        .with_shape(ParticleShape::Rect {
-            half_extents: vec2(3.0, 1.0),
-        })
+        .with_shape(ParticleShape::Rect { size: vec2(6.0, 2.0) })
         .with_gravity(vec2(0.0, -40.0))
         .with_size(2.0, 4.0)
         .with_color_over_life(ember_colors(Color::hex(0xff7a1f)))

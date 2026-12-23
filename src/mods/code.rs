@@ -1001,8 +1001,14 @@ mod tests {
         .expect("valid WebAssembly text");
         let engine = engine();
         let module = compile(&engine, &wasm).expect("compiles");
-        let code = ModCode::start(&engine, vec![("turner".into(), module)], CodeLimits::default()).expect("starts");
         let mut ctx = Ctx::new(1.0 / 60.0, glam::Vec2::new(8.0, 8.0));
+        let code = ModCode::start(
+            &engine,
+            vec![("turner".into(), module)],
+            CodeLimits::default(),
+            &ctx.world,
+        )
+        .expect("starts");
         ctx.world.reflect::<crate::d2::Transform>();
         ctx.world.insert_resource(code);
         let e = ctx.world.spawn((crate::d2::Transform::default(),));
@@ -1036,15 +1042,16 @@ mod tests {
         )
         .expect("valid WebAssembly text");
         let engine = engine();
-        let start = || {
+        let start = |world: &World| {
             let module = compile(&engine, &wasm).expect("compiles");
-            ModCode::start(&engine, vec![("turner".into(), module)], CodeLimits::default()).expect("starts")
+            ModCode::start(&engine, vec![("turner".into(), module)], CodeLimits::default(), world).expect("starts")
         };
         let mut ctx = Ctx::new(1.0 / 60.0, glam::Vec2::new(8.0, 8.0));
         ctx.world.reflect::<crate::d2::Transform>();
-        ctx.world.insert_resource(start());
+        let code = start(&ctx.world);
+        ctx.world.insert_resource(code);
         let e = ctx.world.spawn((crate::d2::Transform::default(),));
-        let mut kept = start();
+        let mut kept = start(&ctx.world);
         with_code(&mut ctx, |code| {
             code.expose(e);
             std::mem::swap(code, &mut kept);
@@ -1075,16 +1082,17 @@ mod tests {
         )
         .expect("valid WebAssembly text");
         let engine = engine();
-        let start = || {
+        let start = |world: &World| {
             let module = compile(&engine, &wasm).expect("compiles");
-            ModCode::start(&engine, vec![("turner".into(), module)], CodeLimits::default()).expect("starts")
+            ModCode::start(&engine, vec![("turner".into(), module)], CodeLimits::default(), world).expect("starts")
         };
         let mut ctx = Ctx::new(1.0 / 60.0, glam::Vec2::new(8.0, 8.0));
         ctx.world.reflect::<crate::d2::Transform>();
-        ctx.world.insert_resource(start());
+        let code = start(&ctx.world);
+        ctx.world.insert_resource(code);
         let e = ctx.world.spawn((crate::d2::Transform::default(),));
         let bits = ModValue::I64(e.to_bits() as i64);
-        let mut outside = start();
+        let mut outside = start(&ctx.world);
         outside.expose(e);
         // A function belongs to its code's store: one for each.
         let turn_outside = outside.function("turner", "turn").expect("exported");

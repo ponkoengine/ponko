@@ -532,9 +532,9 @@ pub fn fuzz_navmesh(data: &[u8]) -> Option<bool> {
         }
     };
     queries(&nav);
-    let mut carving = NavObstacle3D::new(points.first().copied().unwrap_or(Vec3::ZERO), Vec3::ONE);
+    let mut carving = NavObstacle3D::cuboid(points.first().copied().unwrap_or(Vec3::ZERO), Vec3::splat(2.0));
     carving.carve = true;
-    let blocking = NavObstacle3D::new(points.last().copied().unwrap_or(Vec3::ZERO), Vec3::ONE);
+    let blocking = NavObstacle3D::cuboid(points.last().copied().unwrap_or(Vec3::ZERO), Vec3::splat(2.0));
     nav.set_obstacles(&[carving, blocking]);
     let _ = nav.update_carving(16);
     queries(&nav);
@@ -884,9 +884,9 @@ mod tests {
             .take(6)
             .map(|p| (p.min + p.max) * 0.5)
             .collect();
-        let mut carving = NavObstacle3D::new(points[0], Vec3::ONE);
+        let mut carving = NavObstacle3D::cuboid(points[0], Vec3::splat(2.0));
         carving.carve = true;
-        let blocking = NavObstacle3D::new(*points.last().unwrap(), Vec3::ONE);
+        let blocking = NavObstacle3D::cuboid(*points.last().unwrap(), Vec3::splat(2.0));
         nav.set_obstacles(&[carving, blocking]);
         assert!(
             nav.update_carving(16).is_err(),
