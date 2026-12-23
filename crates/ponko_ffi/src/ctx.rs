@@ -530,6 +530,34 @@ pub unsafe extern "C" fn ponko_ctx_camera_zoom_at(ctx: *mut PonkoCtx, screen: Po
     })
 }
 
+/// Shows all of `area` (world units), as large as it fits and centered in
+/// `room` (window pixels), whatever the window's size (Rust `Camera2D::fit`):
+/// for a game with a fixed field. Call it every frame; with
+/// `ponko_ctx_window_safe_area` as the room, the field keeps clear of a
+/// phone's notch. An empty `area` or `room` leaves the camera as it is; one
+/// that isn't finite is `PONKO_INVALID_ARGUMENT`.
+/// ```
+/// use ponko_ffi::*;
+/// let field = PonkoRect { min: PonkoVec2 { x: 0.0, y: 0.0 }, max: PonkoVec2 { x: 800.0, y: 600.0 } };
+/// assert_eq!(unsafe { ponko_ctx_camera_fit(std::ptr::null_mut(), field, field) }, PonkoStatus::PONKO_INVALID_ARGUMENT);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_camera_fit(ctx: *mut PonkoCtx, area: PonkoRect, room: PonkoRect) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let (area, room): (ponko::prelude::Rect, ponko::prelude::Rect) = (to_c(area), to_c(room));
+            if ![area.min, area.max, room.min, room.max].iter().all(|p| p.is_finite()) {
+                return Err(invalid("camera_fit needs finite rectangles"));
+            }
+            c.camera.fit(area, room);
+            Ok(())
+        })
+    })
+}
+
 /// Whether `ponko_ctx_quit` was called (Rust `Ctx::quit_requested`): the
 /// game ends after this frame, a headless run before its next tick. For a
 /// test that a system asked to quit, read it in a system after that one.

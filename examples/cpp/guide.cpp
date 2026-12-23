@@ -1390,6 +1390,22 @@ static void think(ponko::ctx& ctx) {
 }
 // ANCHOR_END: turns
 
+// ANCHOR: smooth_motion
+struct Walker { float speed; };
+
+static void add_walker(ponko::ctx& ctx) {
+    const auto e = ctx.world().spawn(Walker{200}, ponko::transform2d_at({0, 0}));
+    ctx.world().set_smooth_motion(e);
+}
+// ANCHOR_END: smooth_motion
+
+static void smooth_motion_runs() {
+    ponko::game("Walk", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
+        add_walker(ctx);
+        ctx.world().each([&](ponko::entity e, Walker&) { if (!ctx.world().smooth_motion(e)) std::abort(); });
+    });
+}
+
 // ---- Reflection and saving ---------------------------------------------------------
 // ANCHOR: reflect
 struct Unit {
@@ -4669,6 +4685,23 @@ static void safe_area_runs() {
     });
 }
 
+// ANCHOR: camera_fit
+static void draw_field(ponko::ctx& ctx) {
+    const ponko::rect field{{0, 0}, {800, 600}};
+    ctx.camera_fit(field, ctx.window_safe_area());
+    // A background, so that the field's edge shows.
+    ctx.draw_rect(field, {0.13f, 0.14f, 0.18f, 1});
+}
+// ANCHOR_END: camera_fit
+
+static void camera_fit_runs() {
+    ponko::game("Field", 400, 800).run_headless(0, [](ponko::ctx& ctx) {
+        draw_field(ctx);
+        const auto corner = ctx.world_to_screen({800, 600});
+        if (ctx.camera().zoom != 0.5f || corner.x != 400 || corner.y != 550) std::abort();
+    });
+}
+
 // ANCHOR: phone_lifecycle
 // On a phone: the player's music plays on, the game saves when it is sent
 // away, and the chat line keeps above the on-screen keyboard.
@@ -5815,6 +5848,8 @@ int main() {
     sky_kit_runs();
     touch_scenario_runs();
     safe_area_runs();
+    camera_fit_runs();
+    smooth_motion_runs();
     phone_lifecycle_runs();
     phone_back_runs();
     states_guide();

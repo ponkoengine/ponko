@@ -6429,6 +6429,10 @@ enum PonkoStatus ponko_ctx_camera_zoom_at(struct PonkoCtx *ctx,
                                           struct PonkoVec2 screen,
                                           float factor);
 
+enum PonkoStatus ponko_ctx_camera_fit(struct PonkoCtx *ctx,
+                                      struct PonkoRect area,
+                                      struct PonkoRect room);
+
 enum PonkoStatus ponko_ctx_quit_requested(struct PonkoCtx *ctx, bool *out_requested);
 
 enum PonkoStatus ponko_ctx_pause(struct PonkoCtx *ctx);
@@ -10966,6 +10970,12 @@ enum PonkoStatus ponko_ctx_set_system_font_fallback(struct PonkoCtx *ctx,
 enum PonkoStatus ponko_ctx_set_gpu_buffer_motion(struct PonkoCtx *ctx,
                                                  struct PonkoGpuBuffer buffer,
                                                  bool keep);
+
+enum PonkoStatus ponko_world_set_smooth_motion(struct PonkoWorld *world, uint64_t entity, bool on);
+
+enum PonkoStatus ponko_world_is_smooth_motion(struct PonkoWorld *world,
+                                              uint64_t entity,
+                                              bool *out_on);
 
 enum PonkoStatus ponko_ctx_reset_motion(struct PonkoCtx *ctx, uint64_t entity);
 
