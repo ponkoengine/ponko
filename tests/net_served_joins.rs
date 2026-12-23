@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ponko::net::{JoinState, JoinStats, Lockstep, LoopbackLink, ServeOptions, StateHash, StateSections};
+use ponko::net::{JoinState, JoinStats, LinkQuality, Lockstep, ServeOptions, StateHash, StateSections};
 use ponko::prelude::*;
 
 // ---------------------------------------------------------------------------
@@ -314,7 +314,7 @@ struct Burst {
 /// A dedicated server with `present` clients playing; once they're in,
 /// `joiners` more start within `spread`, each joining. Every peer ends with
 /// the server's state.
-fn burst(state_bytes: usize, present: usize, joiners: usize, spread: Duration, link: Option<LoopbackLink>) -> Burst {
+fn burst(state_bytes: usize, present: usize, joiners: usize, spread: Duration, link: Option<LinkQuality>) -> Burst {
     let players = present + joiners;
     let options = ServeOptions::default().with_dedicated(true).with_max_players(players);
     // In memory over `link`, or over UDP on localhost: a joiner's session
@@ -481,7 +481,7 @@ fn many_joins_cost() {
     // In memory with 2 ms each way, or over UDP on localhost.
     let link = match std::env::var("JOINS_UDP") {
         Ok(_) => None,
-        Err(_) => Some(LoopbackLink::new().delay(Duration::from_millis(2))),
+        Err(_) => Some(LinkQuality::new().delay_ms(2.0)),
     };
     for n in [1, joiners] {
         let b = burst(state_bytes, 4, n, Duration::from_secs(1), link);
@@ -493,7 +493,7 @@ fn many_joins_cost() {
 fn joiners_close_together_share_one_capture_and_its_memory() {
     let state_bytes = 1 << 20;
     let joiners = 8;
-    let link = LoopbackLink::new().delay(Duration::from_millis(2));
+    let link = LinkQuality::new().delay_ms(2.0);
     let b = burst(state_bytes, 2, joiners, Duration::from_millis(200), Some(link));
     print(state_bytes, joiners, &b);
     assert_eq!(b.captures, 1, "one capture for every joiner");

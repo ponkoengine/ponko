@@ -632,6 +632,17 @@ impl Streaming {
         (t.size != full).then_some(t.size)
     }
 
+    /// Texture `texture.id` has `texture`'s size at full resolution now.
+    pub(crate) fn texture_resized(&mut self, texture: Texture) {
+        if let Some(t) = self
+            .texture_names
+            .get(&texture.id)
+            .and_then(|name| self.textures.get_mut(name))
+        {
+            t.texture = Some(texture);
+        }
+    }
+
     pub(crate) fn fail(&mut self, kind: ResidencyKind, name: &str, error: crate::error::Error) {
         eprintln!("ponko: could not stream {name}: {error}");
         self.stats.failures += 1;

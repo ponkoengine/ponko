@@ -27,6 +27,7 @@ pub struct Transform2D {
     /// camera is at its default position and zoom).
     pub position: Vec2,
     /// Radians, clockwise on screen.
+    #[field(angle)]
     pub rotation: f32,
     /// Size multiplier; negative flips. Default `(1, 1)`.
     pub scale: Vec2,
@@ -98,18 +99,22 @@ impl From<Vec2> for Transform2D {
 #[derive(Debug, Clone, Copy, PartialEq, Component)]
 pub struct Sprite {
     /// The image to draw.
+    #[field(asset = "image")]
     pub texture: Texture,
     /// Tint multiplied with the texture. Default white (no tint).
     pub color: Color,
     /// Draw order: higher is on top. Default `0`.
     pub z: f32,
     /// Point of the sprite placed at the position: `(0.5, 0.5)` = center (default).
+    #[field(range = 0.0..=1.0)]
     pub pivot: Vec2,
     /// The part of the texture to show, in texture pixels (a frame of a
     /// [`SpriteSheet`](crate::sheet::SpriteSheet)). `None` (default) shows all of it.
+    #[field(unit = "px")]
     pub region: Option<Rect>,
     /// Mirror the image left to right, in place: the sprite covers the same
     /// rectangle (same pivot, same bounds) and shows its region flipped.
+    ///
     /// Unlike a negative [`Transform`](crate::d2::Transform) scale it leaves
     /// attached children and their offsets alone. Default `false`.
     pub flip_x: bool,

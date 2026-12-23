@@ -11,10 +11,12 @@ use ponko_ecs::{Component, Entity, Without, World};
 /// same number in each.
 type Shown = Without<Hidden>;
 
-/// Omnidirectional light at its entity's [`Transform3D::position`]. Scale is ignored.
-/// Intensity is linear radiant intensity; distance attenuation is inverse-square,
-/// softened within one world unit and smoothly windowed to zero at `range`.
-/// Invalid/nonpositive ranges or intensities disable the light.
+/// Omnidirectional light at its entity's [`Transform3D::position`].
+///
+/// Scale is ignored. Intensity is linear radiant intensity; distance
+/// attenuation is inverse-square, softened within one world unit and smoothly
+/// windowed to zero at `range`. Invalid/nonpositive ranges or intensities
+/// disable the light.
 /// ```
 /// use ponko::prelude::*;
 /// let lamp = ponko::d3::PointLight { intensity: 20.0, range: 12.0, ..Default::default() };
@@ -28,18 +30,23 @@ pub struct PointLight3D {
     /// sRGB color (alpha ignored).
     pub color: Color,
     /// Linear radiant intensity. Default 1.
+    #[field(range = 0.0..=20.0)]
     pub intensity: f32,
     /// Reach in world units. Default 10; unaffected by transform scale.
+    #[field(range = 0.0..=100.0, unit = "m", handle = "radius")]
     pub range: f32,
     /// Cast shadows (six shadow views: one per cube face). Default false.
     /// Shadowed lights nearest the camera get views first; see
     /// [`PointLight::MAX_SHADOW_VIEWS`](crate::d3::PointLight::MAX_SHADOW_VIEWS). Lights left over shine unshadowed.
     pub shadows: bool,
     /// Width and height of each of its shadow views in the shadow atlas, in
-    /// texels (rounded down to a power of two, 64 to 2048). 0, the default,
-    /// sizes them by how big the light looks from the camera, up to
+    /// texels (rounded down to a power of two, 64 to 2048).
+    ///
+    /// 0, the default, sizes them by how big the light looks from the camera,
+    /// up to
     /// [`Lighting::light_shadow_resolution`](crate::render::Lighting::light_shadow_resolution).
     /// When the atlas is full, the largest views shrink first.
+    #[field(range = 0.0..=2048.0, unit = "px")]
     pub shadow_resolution: u32,
 }
 impl Default for PointLight3D {
@@ -55,6 +62,7 @@ impl Default for PointLight3D {
 }
 
 /// Cone light pointing along its entity's rotated local **-Z** (its forward).
+///
 /// Angles are cone **half angles in radians**, `0 <= inner <= outer < pi/2`.
 /// Equal angles give a hard cone edge. Invalid angles disable the light.
 /// Position, intensity, range, scale and shadows follow [`PointLight3D`]; a
@@ -72,17 +80,22 @@ pub struct SpotLight3D {
     /// sRGB color (alpha ignored).
     pub color: Color,
     /// Linear radiant intensity. Default 1.
+    #[field(range = 0.0..=20.0)]
     pub intensity: f32,
     /// Reach in world units. Default 10.
+    #[field(range = 0.0..=100.0, unit = "m", handle = "radius")]
     pub range: f32,
     /// Fully lit half angle in radians. Default 0.3.
+    #[field(angle, range = 0.0..=1.5)]
     pub inner_angle: f32,
     /// Unlit beyond this half angle, radians. Default 0.5.
+    #[field(angle, range = 0.0..=1.5)]
     pub outer_angle: f32,
     /// Cast shadows (one shadow view). Default false.
     pub shadows: bool,
     /// Its shadow view's size in the shadow atlas; see
     /// [`PointLight3D::shadow_resolution`]. Default 0: automatic.
+    #[field(range = 0.0..=2048.0, unit = "px")]
     pub shadow_resolution: u32,
 }
 impl Default for SpotLight3D {

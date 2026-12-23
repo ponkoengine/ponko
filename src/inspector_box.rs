@@ -90,7 +90,7 @@ fn boxed(ctx: &mut Ctx, a: Vec2, b: Vec2) -> Vec<Entity> {
         .collect();
     let mut found: Vec<Entity> = placed
         .into_iter()
-        .filter(|&(e, t)| super::scene::shape2d(&ctx.world, e, t).touches(a, b))
+        .filter(|&(e, t)| super::scene::shape2d(ctx, e, t).touches(a, b))
         .map(|(e, _)| e)
         .collect();
     found.sort_by_key(|e| e.to_bits());

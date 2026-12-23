@@ -61,6 +61,8 @@ pub(crate) mod keys;
 #[cfg(all(feature = "editor", feature = "3d"))]
 #[path = "inspector_material.rs"]
 pub(crate) mod material_panel;
+#[path = "inspector_net.rs"]
+mod net_panel;
 #[cfg(feature = "editor")]
 #[path = "inspector_particles.rs"]
 pub(crate) mod particles_panel;
@@ -307,6 +309,7 @@ impl Panels {
                     CollapsingHeader::new("Systems")
                         .default_open(true)
                         .show(ui, |ui| systems(ui, ctx));
+                    net_panel::network(ui, ctx);
                     CollapsingHeader::new("GPU passes")
                         .default_open(false)
                         .show(ui, |ui| gpu_passes(ui, ctx));
@@ -1033,7 +1036,7 @@ fn pick(ctx: &mut Ctx, at: Vec2) -> Option<Entity> {
         .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>())
     .iter()
     {
-        let size = s.region.map_or(s.texture.size(), |r| r.size()) * t.scale.abs();
+        let size = ctx.gfx.resized.drawn_size(s.texture, s.region) * t.scale.abs();
         let min = t.position - size * s.pivot;
         let rect = Rect { min, max: min + size };
         if rect.contains(world_at) && top.is_none_or(|(z, _)| s.z >= z) {

@@ -22,7 +22,7 @@ struct Guard {
 }
 
 /// Sent when the guard reaches a waypoint.
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 struct Reached {
     waypoint: usize,
     at: Vec2,

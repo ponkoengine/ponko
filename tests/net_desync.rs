@@ -12,7 +12,7 @@ use std::thread;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ponko::net::{
-    Desync, DropReason, JoinState, Lockstep, LockstepState, LoopbackLink, PlayerChange, ServeOptions, StateHash,
+    Desync, DropReason, JoinState, LinkQuality, Lockstep, LockstepState, PlayerChange, ServeOptions, StateHash,
     StateSections,
 };
 use ponko::prelude::*;
@@ -261,9 +261,7 @@ const HZ: u32 = 120;
 /// the server until every client stopped); `faults[i]` is client `i`'s.
 fn serve_play(resyncs: u32, reports: Option<&Path>, faults: &[Fault], end: u64) -> Vec<Served> {
     let clients = faults.len();
-    let link = LoopbackLink::new()
-        .delay(std::time::Duration::from_millis(3))
-        .jitter(std::time::Duration::from_millis(3));
+    let link = LinkQuality::new().delay_ms(3.0).jitter_ms(3.0);
     let options = ServeOptions::default().with_dedicated(true).with_max_players(clients);
     let nets = Lockstep::serve_loopback(clients, options, link);
     let done = Arc::new(AtomicUsize::new(0));

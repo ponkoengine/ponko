@@ -367,6 +367,9 @@ impl Ui {
     /// ([`UiEvent::Changed`] for the table, [`Ui::selected`]); confirm
     /// queues [`UiEvent::Submitted`]. Dragging a header's trailing edge
     /// resizes its column.
+    ///
+    /// Its height works as a [list](Ui::list)'s: given, what the siblings
+    /// leave, or the header and eight rows.
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::text::TextAlign;
@@ -1015,6 +1018,10 @@ impl Ui {
         moved |= self.restyle_data(table, |s| {
             s.flex_direction = FlexDirection::Column;
             s.align_items = AlignItems::STRETCH;
+            // Its siblings may squeeze it: the rows scroll.
+            if s.min_size.height.is_auto() {
+                s.min_size.height = length(0.0);
+            }
         });
         let head = finite_or(options.header_height, 28.0).max(0.0);
         let Some(b) = self.node(body) else { return moved };

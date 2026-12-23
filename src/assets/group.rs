@@ -1751,6 +1751,7 @@ fn adopt_texture(gfx: &mut crate::gfx::Graphics, path: &str, origin: Origin, dec
             texture
         }
     };
+    let texture = gfx.resized.now(texture);
     gfx.texture_names.add(texture.id, path, texture);
 }
 
