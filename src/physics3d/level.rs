@@ -186,7 +186,7 @@ impl Level3D {
     /// How far the platform under `feet` takes `c`, until something is in
     /// the way.
     fn ride(&self, c: &Character3D, feet: Vec3) -> Vec3 {
-        let capsule = Capsule::of(c);
+        let capsule = Capsule::of(c, Vec3::ONE);
         let shape = capsule.shape();
         let pose = |feet: Vec3| rp::Pose::from_translation(to_rp(feet + Vec3::Y * capsule.center()));
         let world = &self.physics.world;

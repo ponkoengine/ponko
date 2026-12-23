@@ -154,6 +154,7 @@ fn colliders(ctx: &mut Ctx) {
             .query::<(&crate::d2::Transform, &crate::d2::Collider)>()
             .for_each(|(t, c)| {
                 let color = if c.sensor { SENSOR } else { COLLIDER };
+                let c = c.at_scale(t.scale);
                 let center = t.position + turn_2d(t.rotation, c.offset);
                 match c.shape {
                     Shape::Circle { radius } => {
@@ -186,6 +187,7 @@ fn colliders(ctx: &mut Ctx) {
             .query::<(&crate::d3::Transform, &crate::d3::Collider)>()
             .for_each(|(t, c)| {
                 let color = if c.sensor { SENSOR } else { COLLIDER };
+                let c = c.at_scale(t.scale);
                 let center = t.position + t.rotation * c.offset;
                 match c.shape {
                     Shape3D::Sphere { radius } => {
