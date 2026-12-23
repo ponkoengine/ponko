@@ -102,7 +102,7 @@ impl AssetSource for Slow {
         self.files.size(name)
     }
 
-    fn read(&self, name: &str) -> std::io::Result<Vec<u8>> {
+    fn read(&self, name: &str) -> Result<Vec<u8>, Error> {
         if self.files.contains(name) {
             self.started.fetch_add(1, Ordering::SeqCst);
             if std::thread::current().id() == self.made_on {
@@ -716,7 +716,7 @@ impl AssetSource for Flaky {
         self.files.size(name)
     }
 
-    fn read(&self, name: &str) -> std::io::Result<Vec<u8>> {
+    fn read(&self, name: &str) -> Result<Vec<u8>, Error> {
         std::thread::sleep(self.delay);
         let n = {
             let mut reads = self.reads.lock().unwrap();
@@ -725,10 +725,7 @@ impl AssetSource for Flaky {
             *n
         };
         if self.flaky.contains(&name) && n <= self.fail_first {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::ConnectionReset,
-                "connection reset",
-            ));
+            return Err(Error::new(ErrorKind::Network, "connection reset"));
         }
         self.files.read(name)
     }

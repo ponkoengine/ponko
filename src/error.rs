@@ -41,7 +41,8 @@ pub enum ErrorKind {
     BadHandle,
     /// JSON that doesn't parse or doesn't fit the type.
     Json,
-    /// More than the engine allows (too many of something, too big).
+    /// More than the engine allows (too many of something, too big), or a
+    /// queue that is full now: read what waits, or try again next frame.
     Limit,
     /// An argument outside what the call accepts, such as a roughness of 2
     /// or mesh data whose parts don't fit together.
@@ -51,14 +52,38 @@ pub enum ErrorKind {
     /// after the game was told
     /// ([`WindowEvent::GpuLost`](crate::window::WindowEvent::GpuLost)).
     GpuLost,
+    /// A connection failed or isn't there: the port is taken, the address is
+    /// unknown or refuses, or the peer isn't connected.
+    Network,
 }
 
 /// A failure from a `try_` call: its [`kind`](Self::kind) to match on, the
 /// asset [`path`](Self::path) when there is one, and a message for people.
 ///
 /// `Display` starts with `ponko:`, so a log line and the panic of the
-/// matching non-`try_` call read the same. It implements
-/// [`std::error::Error`], so `?` turns it into a `Box<dyn Error>`:
+/// matching non-`try_` call read the same.
+///
+/// `?` turns the errors a game meets into this one: [`std::io::Error`],
+/// `serde_json::Error`, a `String` or `&str`
+/// ([`Invalid`](ErrorKind::Invalid)), and the engine's own error types that
+/// carry more, such as
+/// [`AnimationGraphError`](crate::anim::AnimationGraphError):
+///
+/// ```
+/// # use ponko::prelude::*;
+/// fn tuning(path: &std::path::Path) -> Result<f32, Error> {
+///     let text = std::fs::read_to_string(path)?;
+///     let speed: f32 = serde_json::from_str(&text)?;
+///     if speed <= 0.0 {
+///         return Err("speed must be positive".into());
+///     }
+///     Ok(speed)
+/// }
+/// assert_eq!(tuning("no/such/file".as_ref()).unwrap_err().kind(), ErrorKind::NotFound);
+/// ```
+///
+/// It implements [`std::error::Error`], so `?` also turns it into a
+/// `Box<dyn Error>`:
 ///
 /// ```
 /// # use ponko::prelude::*;
@@ -183,6 +208,16 @@ impl Error {
         Self::new(ErrorKind::Decode, message).with_path(path)
     }
 
+    /// An error of a socket: what the system has no kind for is
+    /// [`Network`](ErrorKind::Network) and not a file's `Io`.
+    pub(crate) fn socket(e: std::io::Error) -> Self {
+        let mut error = Self::from(e);
+        if matches!(error.kind, ErrorKind::Io | ErrorKind::NotFound) {
+            error.kind = ErrorKind::Network;
+        }
+        error
+    }
+
     /// The same error with `context: ` in front of its message.
     #[must_use]
     pub(crate) fn context(mut self, context: impl fmt::Display) -> Self {
@@ -199,8 +234,7 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// For the older calls that return `Result<_, String>`: the message,
-/// without the `ponko:` prefix (their callers add it).
+/// The message, without the `ponko:` prefix.
 impl From<Error> for String {
     fn from(e: Error) -> Self {
         e.message
@@ -217,6 +251,76 @@ impl From<crate::reflect::ReflectError> for Error {
             R::NoSuchEntity(_) => ErrorKind::BadHandle,
             R::BadValue { .. } | R::NotSaveable { .. } | R::Migration { .. } => ErrorKind::Json,
             R::NewerSave { .. } => ErrorKind::Unsupported,
+        };
+        Self::new(kind, e.to_string())
+    }
+}
+
+/// The kind follows the standard library's: a missing file is
+/// [`NotFound`](ErrorKind::NotFound), a refused connection
+/// [`Network`](ErrorKind::Network), anything without a kind of its own
+/// [`Io`](ErrorKind::Io).
+impl From<std::io::Error> for Error {
+    fn from(e: std::io::Error) -> Self {
+        use std::io::ErrorKind as I;
+        let kind = match e.kind() {
+            I::NotFound => ErrorKind::NotFound,
+            I::InvalidInput => ErrorKind::Invalid,
+            I::InvalidData | I::UnexpectedEof => ErrorKind::Decode,
+            I::Unsupported => ErrorKind::Unsupported,
+            I::WouldBlock | I::QuotaExceeded | I::FileTooLarge | I::StorageFull => ErrorKind::Limit,
+            I::AddrInUse
+            | I::AddrNotAvailable
+            | I::BrokenPipe
+            | I::ConnectionAborted
+            | I::ConnectionRefused
+            | I::ConnectionReset
+            | I::HostUnreachable
+            | I::NetworkDown
+            | I::NetworkUnreachable
+            | I::NotConnected
+            | I::TimedOut => ErrorKind::Network,
+            _ => ErrorKind::Io,
+        };
+        Self::new(kind, e.to_string())
+    }
+}
+
+/// An [`Invalid`](ErrorKind::Invalid) with this message, for a game's own
+/// checks.
+impl From<String> for Error {
+    fn from(message: String) -> Self {
+        Self::new(ErrorKind::Invalid, message)
+    }
+}
+
+/// An [`Invalid`](ErrorKind::Invalid) with this message, for a game's own
+/// checks.
+impl From<&str> for Error {
+    fn from(message: &str) -> Self {
+        Self::new(ErrorKind::Invalid, message)
+    }
+}
+
+impl From<crate::scenario::ScenarioError> for Error {
+    fn from(e: crate::scenario::ScenarioError) -> Self {
+        Self::new(ErrorKind::Json, e.to_string())
+    }
+}
+
+impl From<crate::schedule::OrderError> for Error {
+    fn from(e: crate::schedule::OrderError) -> Self {
+        Self::new(ErrorKind::Invalid, e.to_string())
+    }
+}
+
+/// Only an unknown state is [`NotFound`](ErrorKind::NotFound).
+impl From<crate::anim::AnimationGraphError> for Error {
+    fn from(e: crate::anim::AnimationGraphError) -> Self {
+        use crate::anim::AnimationGraphError as A;
+        let kind = match e {
+            A::UnknownState(_) => ErrorKind::NotFound,
+            _ => ErrorKind::Invalid,
         };
         Self::new(kind, e.to_string())
     }
@@ -307,6 +411,25 @@ mod tests {
         }
         .into();
         assert_eq!(e.kind(), ErrorKind::Json);
+    }
+
+    #[test]
+    fn io_errors_map_to_kinds_and_a_sockets_unknown_one_is_network() {
+        use std::io::{Error as Io, ErrorKind as I};
+        let kind = |k| Error::from(Io::from(k)).kind();
+        assert_eq!(kind(I::NotFound), ErrorKind::NotFound);
+        assert_eq!(kind(I::PermissionDenied), ErrorKind::Io);
+        assert_eq!(kind(I::ConnectionRefused), ErrorKind::Network);
+        assert_eq!(kind(I::WouldBlock), ErrorKind::Limit);
+        assert_eq!(Error::socket(Io::other("x")).kind(), ErrorKind::Network);
+        assert_eq!(Error::socket(I::InvalidInput.into()).kind(), ErrorKind::Invalid);
+    }
+
+    #[test]
+    fn text_becomes_an_invalid_error() {
+        let e: Error = "no level".into();
+        assert_eq!((e.kind(), e.message()), (ErrorKind::Invalid, "no level"));
+        assert_eq!(Error::from(String::from("no level")), e);
     }
 
     #[test]

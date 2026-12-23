@@ -761,9 +761,9 @@ impl Graphics {
     ///
     /// # Errors
     /// When the folder or file can't be written.
-    pub fn save_pipeline_cache(&self) -> std::io::Result<usize> {
+    pub fn save_pipeline_cache(&self) -> Result<usize, crate::error::Error> {
         match self.renderer.as_ref() {
-            Some(renderer) if !self.headless => renderer.save_pipeline_cache(),
+            Some(renderer) if !self.headless => Ok(renderer.save_pipeline_cache()?),
             _ => Ok(0),
         }
     }

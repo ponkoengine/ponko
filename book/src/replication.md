@@ -157,7 +157,7 @@ A game is a server or a client by its message endpoint:
 ```rust
 use ponko::net::{NetMessages, Replication};
 
-# fn games() -> std::io::Result<()> {
+# fn games() -> Result<(), ponko::prelude::Error> {
 // The server: up to 16 clients over UDP, and browsers over WebSocket.
 let server = Game::new("Arena", 800, 600)
     .replication(Replication::new())

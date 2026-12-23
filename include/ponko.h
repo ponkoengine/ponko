@@ -425,6 +425,7 @@ typedef enum PonkoErrorKind {
   PONKO_ERROR_INVALID = 9,
   PONKO_ERROR_OTHER = 10,
   PONKO_ERROR_GPU_LOST = 11,
+  PONKO_ERROR_NETWORK = 12,
 } PonkoErrorKind;
 
 typedef enum PonkoAiStatus {

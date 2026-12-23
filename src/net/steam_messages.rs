@@ -15,6 +15,7 @@ use steamworks::networking_types::{NetworkingIdentity, SendFlags};
 use super::messages::PacketTransport;
 use super::steam_transport::{HOST, addr, steam_id};
 use super::{NetMessages, PeerId, SteamClient, SteamLobbyId, SteamUserId};
+use crate::error::{Error, ErrorKind};
 
 const CHANNEL: u32 = 12701; // independent of lockstep's channel zero
 const PACKET_LIMIT: usize = 1500; // renet's MTU plus our session envelope
@@ -476,7 +477,7 @@ impl SteamLobby {
     ///
     /// # Errors
     ///
-    /// `InvalidInput` if `max_members` is outside 1..=250. Steam's own
+    /// `Invalid` if `max_members` is outside 1..=250. Steam's own
     /// failures arrive later, through [`poll`](Self::poll).
     ///
     /// ```no_run
@@ -485,7 +486,7 @@ impl SteamLobby {
     /// let lobby = ponko::net::SteamLobby::create(&client, ponko::net::SteamLobbyVisibility::Private, 2)?;
     /// # Ok::<(), std::io::Error>(())
     /// ```
-    pub fn create(client: &SteamClient, visibility: SteamLobbyVisibility, max_members: u32) -> io::Result<Self> {
+    pub fn create(client: &SteamClient, visibility: SteamLobbyVisibility, max_members: u32) -> Result<Self, Error> {
         if !(1..=250).contains(&max_members) {
             return Err(input("max_members must be 1..=250"));
         }
@@ -500,7 +501,7 @@ impl SteamLobby {
     ///
     /// # Errors
     ///
-    /// `InvalidInput` if the lobby id is zero. A lobby that is full, closed
+    /// `Invalid` if the lobby id is zero. A lobby that is full, closed
     /// or gone arrives later, through [`poll`](Self::poll).
     ///
     /// ```no_run
@@ -509,7 +510,7 @@ impl SteamLobby {
     /// let lobby = ponko::net::SteamLobby::join(&client, ponko::net::SteamLobbyId::from_raw(1))?;
     /// # Ok::<(), std::io::Error>(())
     /// ```
-    pub fn join(client: &SteamClient, id: SteamLobbyId) -> io::Result<Self> {
+    pub fn join(client: &SteamClient, id: SteamLobbyId) -> Result<Self, Error> {
         if id.raw() == 0 {
             return Err(input("lobby id is zero"));
         }
@@ -529,10 +530,10 @@ impl SteamLobby {
     /// ```no_run
     /// # fn f(lobby: &ponko::net::SteamLobby) { let _ = lobby.poll(); }
     /// ```
-    pub fn poll(&self) -> io::Result<()> {
+    pub fn poll(&self) -> Result<(), Error> {
         self.api.pump();
         match self.pending.lock().expect("lobby result").result.as_ref() {
-            Some(Err(e)) => Err(io::Error::other(e.clone())),
+            Some(Err(e)) => Err(Error::new(ErrorKind::Network, e.clone())),
             _ => Ok(()),
         }
     }
@@ -553,9 +554,9 @@ impl SteamLobby {
             .ok()
             .copied()
     }
-    fn ready(&self) -> io::Result<SteamLobbyId> {
+    fn ready(&self) -> Result<SteamLobbyId, Error> {
         self.id()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "lobby is not ready"))
+            .ok_or_else(|| Error::new(ErrorKind::Network, "lobby is not ready"))
     }
     /// Current members, as Steam identities; empty while pending.
     /// ```no_run
@@ -579,20 +580,23 @@ impl SteamLobby {
     ///
     /// # Errors
     ///
-    /// `InvalidInput` for a key or value outside those limits,
-    /// `NotConnected` while the lobby is still being created or joined (or
+    /// `Invalid` for a key or value outside those limits,
+    /// `Network` while the lobby is still being created or joined (or
     /// after leaving), and an error if Steam refuses (only the owner may set
     /// metadata).
     ///
     /// ```no_run
     /// # fn f(lobby: &ponko::net::SteamLobby) { let _ = lobby.set_metadata("version", "1"); }
     /// ```
-    pub fn set_metadata(&self, key: &str, value: &str) -> io::Result<()> {
+    pub fn set_metadata(&self, key: &str, value: &str) -> Result<(), Error> {
         if !valid_key(key) || value.len() > 8191 || value.contains('\0') {
             return Err(input("invalid lobby metadata"));
         }
         if !self.api.set_metadata(self.ready()?, key, value) {
-            return Err(io::Error::other("could not set lobby metadata (owner only)"));
+            return Err(Error::new(
+                ErrorKind::Network,
+                "could not set lobby metadata (owner only)",
+            ));
         }
         Ok(())
     }
@@ -601,13 +605,13 @@ impl SteamLobby {
     ///
     /// # Errors
     ///
-    /// `NotConnected` while the lobby is still being created or joined (or
+    /// `Network` while the lobby is still being created or joined (or
     /// after leaving).
     ///
     /// ```no_run
     /// # fn f(lobby: &ponko::net::SteamLobby) { let _ = lobby.invite(); }
     /// ```
-    pub fn invite(&self) -> io::Result<()> {
+    pub fn invite(&self) -> Result<(), Error> {
         self.api.invite(self.ready()?);
         Ok(())
     }
@@ -621,23 +625,24 @@ impl SteamLobby {
     ///
     /// # Errors
     ///
-    /// `InvalidInput` for the user id zero, `NotConnected` while the lobby
+    /// `Invalid` for the user id zero, `Network` while the lobby
     /// is still being created or joined (or after leaving), and an error if
     /// Steam doesn't send the invite.
     ///
     /// ```no_run
-    /// # fn f(lobby: &ponko::net::SteamLobby, friend: ponko::net::SteamUserId) -> std::io::Result<()> {
+    /// # fn f(lobby: &ponko::net::SteamLobby, friend: ponko::net::SteamUserId) -> Result<(), ponko::prelude::Error> {
     /// lobby.invite_user(friend)?;
     /// # Ok(()) }
     /// ```
-    pub fn invite_user(&self, user: SteamUserId) -> io::Result<()> {
+    pub fn invite_user(&self, user: SteamUserId) -> Result<(), Error> {
         if user.raw() == 0 {
             return Err(input("user id is zero"));
         }
         if !self.api.invite_user(self.ready()?, user) {
-            return Err(io::Error::other(format!(
-                "Steam did not send the lobby invite to {user}"
-            )));
+            return Err(Error::new(
+                ErrorKind::Network,
+                format!("Steam did not send the lobby invite to {user}"),
+            ));
         }
         Ok(())
     }
@@ -645,20 +650,20 @@ impl SteamLobby {
     ///
     /// # Errors
     ///
-    /// `WouldBlock` while the lobby is still being created or joined, or the
+    /// `Network` while the lobby is still being created or joined, or the
     /// lobby's failure if it failed.
     ///
     /// ```no_run
     /// # fn f(lobby: &mut ponko::net::SteamLobby) { let _ = lobby.leave(); }
     /// ```
-    pub fn leave(&mut self) -> io::Result<()> {
+    pub fn leave(&mut self) -> Result<(), Error> {
         self.poll()?;
         if self.left {
             return Ok(());
         }
         let id = self
             .id()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::WouldBlock, "lobby request pending"))?;
+            .ok_or_else(|| Error::new(ErrorKind::Network, "lobby request pending"))?;
         self.api.leave(id);
         self.left = true;
         Ok(())
@@ -679,8 +684,12 @@ impl Drop for SteamLobby {
 fn valid_key(key: &str) -> bool {
     !key.is_empty() && key.len() < 255 && !key.contains('\0')
 }
-fn input(s: &str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidInput, s)
+/// A lobby call's error inside the packet transport, which speaks `io`.
+fn carrier_error(e: Error) -> io::Error {
+    io::Error::other(e.message().to_owned())
+}
+fn input(s: &str) -> Error {
+    Error::new(ErrorKind::Invalid, s)
 }
 
 struct Relay {
@@ -723,10 +732,12 @@ impl Relay {
         }
     }
     fn prepare(&mut self) -> io::Result<()> {
-        self.lobby.poll()?;
+        self.lobby.poll().map_err(carrier_error)?;
         if let Some(id) = self.lobby.id() {
             if self.hosting && !self.published {
-                self.lobby.set_metadata("ponko_protocol", protocol(self.carrier_name))?;
+                self.lobby
+                    .set_metadata("ponko_protocol", protocol(self.carrier_name))
+                    .map_err(carrier_error)?;
                 self.published = true;
             }
             if !self.hosting {
@@ -757,7 +768,10 @@ impl Relay {
 impl PacketTransport for Relay {
     fn send(&mut self, to: SocketAddr, bytes: &[u8]) -> io::Result<bool> {
         if bytes.len() > PACKET_LIMIT {
-            return Err(input("Steam packet exceeds message MTU"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Steam packet exceeds message MTU",
+            ));
         }
         self.prepare()?;
         let peer = if to == HOST { self.owner } else { steam_id(to) };
@@ -806,7 +820,7 @@ impl NetMessages {
     ///
     /// # Errors
     ///
-    /// `InvalidInput` if `max_clients` is outside 1..=249.
+    /// `Invalid` if `max_clients` is outside 1..=249.
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
@@ -815,7 +829,7 @@ impl NetMessages {
     /// host.poll()?;
     /// # Ok::<(), std::io::Error>(())
     /// ```
-    pub fn steam_host(client: &SteamClient, max_clients: usize) -> io::Result<Self> {
+    pub fn steam_host(client: &SteamClient, max_clients: usize) -> Result<Self, Error> {
         Self::steam_host_with(client, SteamLobbyVisibility::FriendsOnly, max_clients)
     }
     /// [`steam_host`](Self::steam_host) in a lobby of the given
@@ -827,7 +841,7 @@ impl NetMessages {
     ///
     /// # Errors
     ///
-    /// `InvalidInput` if `max_clients` is outside 1..=249.
+    /// `Invalid` if `max_clients` is outside 1..=249.
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
@@ -845,7 +859,7 @@ impl NetMessages {
         client: &SteamClient,
         visibility: SteamLobbyVisibility,
         max_clients: usize,
-    ) -> io::Result<Self> {
+    ) -> Result<Self, Error> {
         if !(1..=249).contains(&max_clients) {
             return Err(input("max_clients must be 1..=249"));
         }
@@ -875,7 +889,7 @@ impl NetMessages {
     ///
     /// # Errors
     ///
-    /// `InvalidInput` if `max_clients` is outside 1..=249. Steam refusing
+    /// `Invalid` if `max_clients` is outside 1..=249. Steam refusing
     /// the listen socket arrives through `poll`.
     ///
     /// ```no_run
@@ -890,7 +904,7 @@ impl NetMessages {
         client: &SteamClient,
         visibility: SteamLobbyVisibility,
         max_clients: usize,
-    ) -> io::Result<Self> {
+    ) -> Result<Self, Error> {
         if !(1..=249).contains(&max_clients) {
             return Err(input("max_clients must be 1..=249"));
         }
@@ -910,7 +924,7 @@ impl NetMessages {
     ///
     /// # Errors
     ///
-    /// `InvalidInput` if the lobby id is zero.
+    /// `Invalid` if the lobby id is zero.
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
@@ -918,7 +932,7 @@ impl NetMessages {
     /// let net = ponko::net::NetMessages::steam_join(&client, ponko::net::SteamLobbyId::from_raw(1))?;
     /// # Ok::<(), std::io::Error>(())
     /// ```
-    pub fn steam_join(client: &SteamClient, lobby: SteamLobbyId) -> io::Result<Self> {
+    pub fn steam_join(client: &SteamClient, lobby: SteamLobbyId) -> Result<Self, Error> {
         let lobby = SteamLobby::join(client, lobby)?;
         let api = lobby.api.clone();
         let sockets = client.clone();
@@ -1457,13 +1471,13 @@ mod tests {
         let s = Arc::new(Mutex::new(State::default()));
         let mut lobby = SteamLobby::start(api(&s, 1), None, SteamLobbyVisibility::Private, 2);
         let zero = lobby.invite_user(SteamUserId::from_raw(0)).unwrap_err();
-        assert_eq!(zero.kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(zero.kind(), ErrorKind::Invalid);
         // Steam refuses (here: the lobby is gone underneath).
         s.lock().unwrap().rooms.clear();
         assert!(lobby.invite_user(SteamUserId::from_raw(2)).is_err());
         lobby.leave().unwrap();
         let left = lobby.invite_user(SteamUserId::from_raw(2)).unwrap_err();
-        assert_eq!(left.kind(), io::ErrorKind::NotConnected);
+        assert_eq!(left.kind(), ErrorKind::Network);
         assert!(s.lock().unwrap().invited.is_empty());
     }
     #[test]

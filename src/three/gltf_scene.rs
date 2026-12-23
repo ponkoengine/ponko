@@ -517,7 +517,7 @@ impl Plan {
                 _ => JsonMap::new(),
             };
             let props = NodeProperties::read(&Value::Object(extras.clone()), components)
-                .map_err(|e| node_error(ErrorKind::Decode, path, &node_path, e))?;
+                .map_err(|e| node_error(ErrorKind::Decode, path, &node_path, e.message()))?;
             planned.push(Planned {
                 name,
                 path: node_path,
