@@ -18,16 +18,19 @@ use ponko_ecs::{Component, World};
 ///     let shape = d2::Collider::rect(vec2(48.0, 8.0));
 ///     ctx.world.spawn((way, d2::Transform::default(), d2::RigidBody::kinematic(), d2::Velocity::default(), shape));
 /// }
-/// # let world = Game::new("t", 1, 1).physics(Vec2::ZERO).run_headless_with(60, setup);
+/// # let mut world = Game::new("t", 1, 1).physics(Vec2::ZERO).run_headless_with(60, setup);
 /// # let mut x = 0.0;
 /// # world.query::<&d2::Transform>().for_each(|t| x = t.position.x);
 /// # assert!((x - 40.0).abs() < 0.01, "{x}");
 /// ```
 ///
 /// Where it is depends on nothing but the time ([`at`](Self::at)). So in a
-/// network game nobody has to send it: every machine knows where it is, also
-/// at the tick a predicted player is ahead ([`net::Level`](crate::net::Level)),
-/// who can ride it without corrections.
+/// network game whose players are predicted in the level
+/// ([`predicted_in_level`](crate::net::Replication::predicted_in_level))
+/// nobody sends it: every machine knows where it is at the tick its player
+/// is ahead, and riding it needs no corrections. In other network games a
+/// client counts its own time: spawn the platform on the server only, and
+/// replicate its transform.
 ///
 /// Give it a kinematic [`d2::RigidBody`](crate::d2::RigidBody) (or
 /// [`d3::RigidBody`](crate::d3::RigidBody)) to stand on, and a

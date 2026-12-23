@@ -157,7 +157,7 @@ fn errors_say_what_went_wrong() {
 fn a_level_with_bodies_loads_in_a_game_that_never_turns_physics_on() {
     let world = Game::new("Reef", 640, 360).run_headless(0);
     for name in ["RigidBody", "Collider"] {
-        assert!(world.reflected_components().iter().any(|c| c == name), "{name}");
+        assert!(world.reflected_components().iter().any(|c| *c == name), "{name}");
     }
 }
 

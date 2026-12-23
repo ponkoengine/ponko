@@ -451,9 +451,10 @@ ctx.world.spawn((
 ```
 
 It works in 3D with the `d3` components. Where it is depends only on the time
-(`platform.at(seconds)`), so in a network game nobody sends it, and a
-[predicted player](replication.md#walls-slopes-and-moving-platforms) rides it
-exactly.
+(`platform.at(seconds)`), so a network game whose players are
+[predicted in the level](replication.md#walls-slopes-and-moving-platforms)
+sends nothing for it, and they ride it exactly. In other network games, spawn it
+on the server only and replicate its transform.
 
 ## Rays, overlaps and pushes
 
