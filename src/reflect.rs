@@ -1487,6 +1487,44 @@ fn known_schema(described: Option<&(ValueSchema, SchemaSource)>, form: Option<Fo
     }
 }
 
+/// The JSON Schema of the reflected component `name`; null when nothing
+/// describes it.
+#[cfg(feature = "inspector")]
+pub(crate) fn component_schema(world: &World, name: &str) -> Value {
+    let known = registry(world).map(|reg| {
+        let form = reg.by_name.get(name).and_then(|&i| reg.list[i].form);
+        known_schema(reg.schemas.get(name), form).0
+    });
+    json_schema(world, known)
+}
+
+/// [`component_schema`] of a resource.
+#[cfg(feature = "inspector")]
+pub(crate) fn resource_schema(world: &World, name: &str) -> Value {
+    let known = registry(world).map(|reg| {
+        let form = reg.resource_by_name.get(name).and_then(|&i| reg.resources[i].form);
+        known_schema(reg.resource_schemas.get(name), form).0
+    });
+    json_schema(world, known)
+}
+
+#[cfg(feature = "inspector")]
+fn json_schema(world: &World, known: Option<ValueSchema>) -> Value {
+    let known = known.filter(|s| *s.shape() != ValueSchema::Opaque);
+    known.map_or(Value::Null, |s| name_layers(world, s.to_json_schema()))
+}
+
+/// `schema` with the game's collision layers listed wherever it takes one.
+pub(crate) fn name_layers(world: &World, mut schema: Value) -> Value {
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    if let Some(layers) = world.get_resource::<crate::collision::CollisionLayers>() {
+        crate::schema::fill_in_layers(&mut schema, &layers.names().collect::<Vec<_>>());
+    }
+    #[cfg(not(any(feature = "physics", feature = "physics3d")))]
+    let _ = (world, &mut schema);
+    schema
+}
+
 /// Every reflected component and resource with its schema status, for the
 /// control endpoint's `capabilities`.
 pub(crate) fn reflected_schemas(world: &World) -> (Vec<Value>, Vec<Value>) {
@@ -1495,7 +1533,7 @@ pub(crate) fn reflected_schemas(world: &World) -> (Vec<Value>, Vec<Value>) {
     };
     let item = |name: &str, described: Option<&(ValueSchema, SchemaSource)>, form: Option<Form>| {
         let (schema, source) = known_schema(described, form);
-        json!({ "name": name, "schema": schema_json(&schema, source) })
+        json!({ "name": name, "schema": name_layers(world, schema_json(&schema, source)) })
     };
     let components = reg.list.iter().map(|c| item(&c.name, reg.schemas.get(&c.name), c.form));
     let resources = (reg.resources.iter()).map(|r| item(&r.name, reg.resource_schemas.get(&r.name), r.form));
@@ -1581,7 +1619,8 @@ pub fn component_list(world: &World) -> Value {
                 .map(|r| schema_item(&r.name, reg.resource_schemas.get(&r.name).map(|s| &s.0), r.form)),
         );
     }
-    json!({ "format": "ponko-schema", "version": 1, "components": components, "resources": resources })
+    let list = json!({ "format": "ponko-schema", "version": 1, "components": components, "resources": resources });
+    name_layers(world, list)
 }
 
 fn find_resource(world: &World, name: &str) -> Result<ReflectedResource, ReflectError> {

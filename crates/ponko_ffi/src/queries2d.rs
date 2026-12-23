@@ -53,10 +53,11 @@ pub struct PonkoPenetration2D {
     pub depth: f32,
 }
 
-/// Puts `entity`'s 2D collider in `groups`: it touches only colliders whose
-/// groups agree, and only queries whose groups agree see it. Setting a
-/// `PonkoCollider` with `ponko_set` gives it every group again
-/// (`PonkoCollider` has no groups field), so set groups after it.
+/// Puts `entity`'s 2D collider on a layer (`ponko_collision_layer("wall")`)
+/// or in groups by hand: it touches only colliders whose layer or groups
+/// agree, and only queries that look for them see it. Setting a
+/// `PonkoCollider` with `ponko_set` puts it back on `"default"`
+/// (`PonkoCollider` has no groups field), so call this after it.
 /// `PONKO_NOT_FOUND` if the entity has no 2D collider.
 /// # Safety
 /// Live world, outside query callbacks.
@@ -75,7 +76,7 @@ pub unsafe extern "C" fn ponko_set_collider_groups(
     unsafe { imp::set_groups(world, entity, groups) }
 }
 
-/// `entity`'s 2D collider groups into `*out_groups`. `PONKO_NOT_FOUND` if
+/// `entity`'s 2D collider layer or groups into `*out_groups`. `PONKO_NOT_FOUND` if
 /// it has no 2D collider.
 /// # Safety
 /// Live world, outside query callbacks; writable output.
@@ -477,23 +478,20 @@ pub(crate) unsafe fn penetrations2d(
 mod imp {
     use std::cell::RefCell;
 
-    use ponko::d2::{Collider, CollisionGroups, Hit, Penetration, QueryFilter};
+    use ponko::d2::{Collider, Hit, Penetration, QueryFilter};
     use ponko::prelude::Vec2;
     use ponko_ecs::Entity;
 
     use super::*;
+    use crate::collision_layers::{layer_from_c, layer_to_c, seen_from_c};
     use crate::ctx::{collect, out, physics_read};
     use crate::types::to_c;
     use crate::{CMirror, boundary, error, invalid};
 
-    fn groups_from_c(g: PonkoCollisionGroups) -> CollisionGroups {
-        CollisionGroups::new(g.memberships, g.filter)
-    }
-
     fn filter_from_c(f: PonkoQueryFilter2D, groups: PonkoCollisionGroups) -> QueryFilter {
         QueryFilter {
             exclude: f.exclude.then(|| Entity::from_bits(f.exclude_entity)),
-            groups: groups_from_c(groups),
+            layers: seen_from_c(groups),
             sensors: f.sensors,
         }
     }
@@ -519,7 +517,7 @@ mod imp {
                     let c = w
                         .get_mut::<Collider>(Entity::from_bits(entity))
                         .ok_or_else(|| error(PonkoStatus::PONKO_NOT_FOUND, "entity or collider not found"))?;
-                    c.groups = groups_from_c(groups);
+                    c.layer = layer_from_c(groups);
                     Ok(())
                 })
             }
@@ -588,16 +586,10 @@ mod imp {
             unsafe {
                 let g = crate::access(world, |w, _| {
                     w.get::<Collider>(Entity::from_bits(entity))
-                        .map(|c| c.groups)
+                        .map(|c| c.layer)
                         .ok_or_else(|| error(PonkoStatus::PONKO_NOT_FOUND, "entity or collider not found"))
                 })?;
-                out(
-                    out_groups,
-                    PonkoCollisionGroups {
-                        memberships: g.memberships,
-                        filter: g.filter,
-                    },
-                )
+                out(out_groups, layer_to_c(g))
             }
         })
     }

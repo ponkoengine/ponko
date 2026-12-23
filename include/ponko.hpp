@@ -883,10 +883,21 @@ using joint_drive3d = PonkoJointDrive3D;
 /// A convex hull, triangle mesh or heightfield for 3D colliders (Rust `CollisionMesh`), from
 /// ctx::heightfield_collider and friends. A handle owned by the physics world.
 using collision_mesh = PonkoCollisionMesh;
-/// Which colliders touch which (Rust `CollisionGroups`): a collider is in the groups of `memberships` (a bit
-/// each) and touches colliders whose memberships share a bit with its `filter`; both sides must agree. See
-/// groups() and collision_groups_all().
+/// Which colliders touch which: the name of a layer (collision_layer("wall"), Rust `CollisionLayer`), or
+/// groups by hand (groups(), Rust `CollisionGroups`): a collider is in the groups of `memberships` (a bit
+/// each) and touches colliders whose memberships share a bit with its `filter`; both sides must agree.
 using collision_groups = PonkoCollisionGroups;
+/// The collision layer `name`, for the `groups` of a collider, a character or a vehicle. The game declares
+/// the names with game::collision_layers; one it doesn't is an error on stderr with the closest that is.
+/// Throws std::invalid_argument for an empty name or one longer than 64 bytes.
+inline collision_groups collision_layer(const char* name) {
+    const collision_groups all = ponko_collision_groups_all();
+    const collision_groups layer = ponko_collision_layer(name);
+    // Only "default" is every group too; else the name was refused.
+    if (layer.memberships == all.memberships && layer.filter == all.filter && (!name || std::strcmp(name, "default") != 0))
+        throw std::invalid_argument(ponko_last_error());
+    return layer;
+}
 /// What a filter3d holds; build one with ponko::filter3d.
 struct query_filter3d {
     /// Look through `exclude_entity`.
@@ -1182,6 +1193,7 @@ inline friction_curve friction_curve_forward() { return ponko_friction_curve_for
 /// 0.75 from 0.5 rad. wheel() starts from it.
 inline friction_curve friction_curve_sideways() { return ponko_friction_curve_sideways(); }
 /// In groups `memberships`, touching colliders in groups `filter`.
+/// Named layers are the easier way to say it: collision_layer().
 inline collision_groups groups(std::uint32_t memberships, std::uint32_t filter) { return {memberships, filter}; }
 /// In every group, touching every group: what a new collider has (Rust `CollisionGroups::default()`).
 inline collision_groups collision_groups_all() { return ponko_collision_groups_all(); }
@@ -1192,6 +1204,11 @@ struct filter2d {
     collision_groups raw_groups = ponko_collision_groups_all();
     /// Ignores entity `e` (say, the one casting).
     filter2d& exclude(entity e) { raw.exclude = true; raw.exclude_entity = e; return *this; }
+    /// Sees only the colliders on these layers: `.layers({"wall", "door"})` (Rust `QueryFilter::layers`).
+    filter2d& layers(std::initializer_list<const char*> names) {
+        raw_groups = ponko_collision_layers(names.begin(), names.size());
+        return *this;
+    }
     /// Sees what a collider in these groups would touch.
     filter2d& groups(collision_groups g) { raw_groups = g; return *this; }
     /// Sees sensors too.
@@ -1203,6 +1220,11 @@ struct filter3d {
     query_filter3d raw{};
     /// Looks through `e` (say, the one casting).
     filter3d& exclude(entity e) { raw.exclude = true; raw.exclude_entity = e; return *this; }
+    /// Sees only the colliders on these layers: `.layers({"wall", "door"})` (Rust `QueryFilter::layers`).
+    filter3d& layers(std::initializer_list<const char*> names) {
+        raw.groups = ponko_collision_layers(names.begin(), names.size());
+        return *this;
+    }
     /// Sees what a collider in these groups would touch.
     filter3d& groups(collision_groups g) { raw.groups = g; return *this; }
     /// Sees sensors too.
@@ -2787,8 +2809,10 @@ public:
     void set(entity e, const polygon& shape) {
         detail::check(ponko_set_polygon_collider(raw_, e, shape.points.data(), shape.count, shape));
     }
-    /// Puts `e`'s 2D collider in collision groups `g` (Rust `Collider::groups`). Setting a collider with
-    /// set() gives it every group again, so set groups after it.
+    /// Puts `e`'s 2D collider on the collision layer `name` (Rust `Collider::layer`). Setting a collider
+    /// with set() puts it back on "default", so call this after it.
+    void set_collider_layer(entity e, const char* name) { set_collider_groups(e, collision_layer(name)); }
+    /// Puts `e`'s 2D collider in collision groups `g`, or on a collision_layer.
     void set_collider_groups(entity e, collision_groups g) { detail::check(ponko_set_collider_groups(raw_, e, g)); }
     /// Gives `e` a 2D collider with its groups (and polygon corners) in one call (collider_ex).
     void set(entity e, const collider_ex& c) { detail::check(ponko_set_collider_ex(raw_, e, &c)); }
@@ -2808,7 +2832,7 @@ public:
         detail::check(ponko_collider_one_way(raw_, e, &up));
         return up;
     }
-    /// `e`'s 2D collider groups.
+    /// `e`'s 2D collider groups; equal to collision_layer("wall") on that layer.
     collision_groups collider_groups(entity e) const {
         collision_groups g{};
         detail::check(ponko_collider_groups(raw_, e, &g));
@@ -12096,6 +12120,19 @@ public:
         detail::check(ponko_ctx_drop_through(raw_, e, &dropped));
         return dropped;
     }
+    /// Why the colliders of `a` and `b` don't touch, in words, one sentence per line (2D and 3D; Rust
+    /// `ctx.why_no_contact`): layers that pass through each other, two bodies that never move, a missing
+    /// component, how far apart they are. Never empty: when they do touch, it says so.
+    std::string why_no_contact(entity a, entity b) {
+        return detail::read_text([&](char* text, std::size_t c, std::size_t* n) {
+            return ponko_ctx_why_no_contact(raw_, a, b, text, c, n);
+        });
+    }
+    /// Lets the collision layers `a` and `b` touch or pass through each other from the next physics step on
+    /// (Rust `CollisionLayers::set_touch`).
+    void set_layers_touch(const char* a, const char* b, bool touch) {
+        detail::check(ponko_ctx_set_layers_touch(raw_, a, b, touch));
+    }
     /// A body's mass (density × area), if `e` is a body.
     std::optional<float> mass(entity e) {
         float m = 0;
@@ -13289,6 +13326,15 @@ public:
     /// entity they follow (and despawns them when it's gone). Add it after
     /// the sim systems that move things.
     game& follow_attachments() { return check(ponko_game_follow_attachments(raw_)); }
+    /// Names the game's collision layers, at most 30, for 2D and 3D (Rust `Game::collision_layers`). They
+    /// all touch each other, except the `ignored` pairs. "default", the layer of a collider that names
+    /// none, is always there.
+    ///
+    ///     game.collision_layers({"player", "enemy", "bullet", "wall"}, {{"bullet", "bullet"}});
+    game& collision_layers(std::initializer_list<const char*> names,
+                           std::initializer_list<PonkoLayerPair> ignored = {}) {
+        return check(ponko_game_collision_layers(raw_, names.begin(), names.size(), ignored.begin(), ignored.size()));
+    }
     /// Turns on 2D physics with `gravity` in pixels/s² (y is down): entities
     /// with a rigid_body, a collider and a transform2d are simulated. The step
     /// runs in phase::physics wherever this is called: add systems that feed

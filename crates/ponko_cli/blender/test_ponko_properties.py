@@ -85,7 +85,7 @@ class SchemaFile(unittest.TestCase):
             "ponko:sensor": True,
             "ponko:hidden": 1,  # older Blender versions store booleans as 0 and 1
             "ponko:layers": "[1, 3]",  # JSON in a String property
-            "ponko:collides_with": [0, 1],
+            "ponko:collision_layer": "default",
             "ponko:spawn": "player",
             "ponko:play": "turn",
             "ponko:play_once": True,
@@ -222,7 +222,7 @@ class Project(unittest.TestCase):
 
 class Logic(unittest.TestCase):
     def test_suggestions_find_typos_and_case_slips_but_not_strangers(self):
-        known = ["collider", "collides_with", "Health", "prefab"]
+        known = ["collider", "collision_layer", "Health", "prefab"]
         self.assertEqual(suggestions("colider", known), ["collider"])
         self.assertEqual(suggestions("health", known), ["Health"])
         self.assertEqual(suggestions("perfab", known), ["prefab"])
