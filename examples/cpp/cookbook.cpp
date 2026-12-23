@@ -690,14 +690,16 @@ static void f5_saves_and_f9_restores() {
     const temp_folder dir("saves");
     auto world = ponko::game("saves", 640, 480)
         .data_dir(dir.str().c_str())
-        .sim_system([](ponko::ctx& ctx) {
+        // Counts its own ticks: F9 also puts sim_tick back to the save's.
+        .sim_system([now = std::uint64_t{0}](ponko::ctx& ctx) mutable {
             const auto tap = [&](ponko::key k, std::uint64_t tick) {
-                if (ctx.sim_tick() == tick) ctx.feed_input(ponko::input_event::key(k, true));
-                if (ctx.sim_tick() == tick + 1) ctx.feed_input(ponko::input_event::key(k, false));
+                if (now == tick) ctx.feed_input(ponko::input_event::key(k, true));
+                if (now == tick + 1) ctx.feed_input(ponko::input_event::key(k, false));
             };
             tap(PONKO_KEY_F5, 3);
             tap(PONKO_KEY_F9, 8);
-            if (ctx.sim_tick() == 5) ctx.world().each([](Lives& l) { l.count = 1; }); // hurt after saving
+            if (now == 5) ctx.world().each([](Lives& l) { l.count = 1; }); // hurt after saving
+            now++;
         }, "script")
         .sim_system(quick_save_and_load, "quick")
         .run_headless(12, [](ponko::ctx& ctx) {

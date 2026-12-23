@@ -254,10 +254,9 @@ to a monitor with another scale, `ScaleFactorChanged` arrives.
 
 - **UI**: keep sizes logical. Text is drawn at the physical density, so it stays
   sharp at 1.5× and 2× without any work.
-- **Pixel art**: draw into a fixed-size render target with nearest sampling and
-  scale it up by a whole number of physical pixels (letterbox the rest). Don't
-  round the scale factor and treat logical pixels as physical ones; on a 1.5×
-  display that gives uneven pixels. Recompute the scale on `ScaleFactorChanged`.
+- **Pixel art**: `Game::pixel_art(320, 180)` draws each art pixel as a whole
+  number of physical pixels at any scale factor
+  ([Pixel art](camera-ui.md#pixel-art)).
 
 ### Scaled display modes
 

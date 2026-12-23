@@ -693,7 +693,10 @@ then on; save the id with the settings. When the device playing goes away
 (headphones unplugged, a USB headset off), the output opens again on the
 default device and every sound carries on from where it was, music on its
 beat; when a device the player chose comes back, sound goes back to it.
-Without any device, the engine tries again every two seconds.
+Without any device, also when the game started without one, the engine looks
+for one after two seconds, then less often (at most 16 seconds apart).
+Meanwhile one-shots end when they would have, and loops and music move on, so
+a device plugged in later plays only what should be heard now.
 `device_events()` says what happened this frame (`Lost(name)`, then
 `Switched(name)`), for a message to the player:
 

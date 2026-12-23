@@ -1,10 +1,12 @@
 //! Shapes, UI widgets, fonts, sound, screenshots and turns: the rest of `Ctx`.
 use std::ffi::c_char;
+use std::mem::{offset_of, size_of};
 
 use ponko::prelude::{Font, Playing, Sound, SoundParams, TextParams};
 use ponko::ui::UiStyle;
 
 use crate::ctx::{audio_access, ctx_access, gfx_access, out, text};
+use crate::descriptors::{Versioned, read_desc, write_desc};
 use crate::types::*;
 use crate::{PonkoCtx, PonkoStatus, boundary, invalid};
 
@@ -19,13 +21,25 @@ pub struct PonkoFont {
     pub id: u32,
 }
 
-/// Options for `ponko_ctx_draw_text_ex`. Start from `ponko_text_params_default()`.
+/// The version of `PonkoTextParams` this header describes.
+pub const PONKO_TEXT_PARAMS_VERSION: u32 = 1;
+
+/// Options for `ponko_ctx_draw_text_ex`, in a layout that can grow. Set
+/// `struct_size` and `version`, then `ponko_text_params_defaults`.
 /// ```
-/// assert_eq!(ponko_ffi::ponko_text_params_default().size, 16.0);
+/// use ponko_ffi::*;
+/// let mut p: PonkoTextParams = unsafe { std::mem::zeroed() };
+/// (p.struct_size, p.version) = (size_of::<PonkoTextParams>() as u32, PONKO_TEXT_PARAMS_VERSION);
+/// assert_eq!(unsafe { ponko_text_params_defaults(&mut p) }, PonkoStatus::PONKO_OK);
+/// assert_eq!(p.size, 16.0);
 /// ```
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PonkoTextParams {
+    /// `sizeof(PonkoTextParams)` as the caller compiled it.
+    pub struct_size: u32,
+    /// `PONKO_TEXT_PARAMS_VERSION` as the caller compiled it.
+    pub version: u32,
     /// Which font. Default the built-in one.
     pub font: PonkoFont,
     /// Height of a line in window pixels. Default 16.
@@ -36,19 +50,42 @@ pub struct PonkoTextParams {
     pub z: f32,
 }
 
-/// The default text options: built-in font, 16 px, white.
-/// ```
-/// assert_eq!(ponko_ffi::ponko_text_params_default().font.id, 0);
-/// ```
-#[unsafe(no_mangle)]
-pub extern "C" fn ponko_text_params_default() -> PonkoTextParams {
+impl Versioned for PonkoTextParams {
+    const NAME: &'static str = "PonkoTextParams";
+    const VERSION: u32 = PONKO_TEXT_PARAMS_VERSION;
+    fn len_of(version: u32) -> Option<usize> {
+        match version {
+            1 => Some(offset_of!(Self, z) + size_of::<f32>()),
+            _ => None,
+        }
+    }
+}
+
+fn text_params_defaults() -> PonkoTextParams {
     let p = TextParams::default();
     PonkoTextParams {
+        struct_size: size_of::<PonkoTextParams>() as u32,
+        version: PONKO_TEXT_PARAMS_VERSION,
         font: font_to_c(p.font),
         size: p.size,
         color: to_c(p.color),
         z: p.z,
     }
+}
+
+/// Fills the fields of `params`' version with the default text options:
+/// built-in font, 16 px, white. `struct_size` and `version` must be set
+/// first.
+/// # Safety
+/// `params` null or a writable descriptor with its header set.
+/// ```
+/// let s = unsafe { ponko_ffi::ponko_text_params_defaults(std::ptr::null_mut()) };
+/// assert_eq!(s, ponko_ffi::PonkoStatus::PONKO_INVALID_ARGUMENT);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_text_params_defaults(params: *mut PonkoTextParams) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe { write_desc(params, &text_params_defaults()) })
 }
 
 /// Colors and sizes of the UI widgets (`ponko_ctx_ui_*`).
@@ -426,8 +463,7 @@ pub unsafe extern "C" fn ponko_ctx_load_font(
 /// Draws text in screen space with a font, size, color and z. An unknown or
 /// freed font is an invalid argument.
 /// ```
-/// let p = ponko_ffi::ponko_text_params_default();
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_draw_text_ex(std::ptr::null_mut(), c"hi".as_ptr(), Default::default(), &p) } as u32, 1);
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_draw_text_ex(std::ptr::null_mut(), c"hi".as_ptr(), Default::default(), std::ptr::null()) } as u32, 1);
 /// ```
 /// # Safety
 /// `ctx` must be null or live; `string` NUL-terminated; `params` readable.
@@ -442,10 +478,7 @@ pub unsafe extern "C" fn ponko_ctx_draw_text_ex(
     boundary(|| unsafe {
         ctx_access(ctx, |c| {
             let string = text(string)?;
-            if params.is_null() {
-                return Err(invalid("params is null"));
-            }
-            let p = *params;
+            let p = read_desc(params, text_params_defaults())?;
             if !c.gfx.is_live(font_from_c(p.font)) {
                 return Err(invalid("unknown or freed font"));
             }

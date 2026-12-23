@@ -1145,7 +1145,7 @@ pub unsafe extern "C" fn ponko_ctx_draw(ctx: *mut PonkoCtx, texture: PonkoTextur
         })
     })
 }
-/// Draws a texture with options (start from `ponko_draw_params_default()`).
+/// Draws a texture with options (start from `ponko_draw_params_defaults`).
 /// ```
 /// use ponko_ffi::*;
 /// let t = PonkoTexture { id: 0, width: 1, height: 1 };
@@ -1163,10 +1163,7 @@ pub unsafe extern "C" fn ponko_ctx_draw_ex(
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe {
         gfx_access(ctx, |g| {
-            if params.is_null() {
-                return Err(invalid("params is null"));
-            }
-            g.draw_ex(texture_from_c(texture), to_c(pos), draw_params_from_c(&*params));
+            g.draw_ex(texture_from_c(texture), to_c(pos), draw_params_from_c(params)?);
             Ok(())
         })
     })

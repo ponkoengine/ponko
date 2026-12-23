@@ -4,8 +4,10 @@
 //! rules for the particle and camera descriptors. What the particle and
 //! camera descriptors do inside the engine is checked in
 //! `src/descriptors_render.rs`, which can look at the Rust context.
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 mod common;
+#[path = "common/short.rs"]
+mod short;
+use short::{get_post, set_post};
 
 use PonkoStatus::*;
 use common::{last_error, run_ctx};
@@ -141,19 +143,18 @@ fn split_toning_depth_of_field_and_the_sample_count_reach_the_engine_and_come_ba
         assert_eq!(ponko_ctx_post_ex(ctx, &mut back), PONKO_OK);
         assert_eq!(back, p);
 
-        // The ABI 2 calls read and change the same post, and leave what
-        // PonkoPost can't hold as it is.
+        // New base settings leave what PonkoPost can't hold as it is.
         let mut old = std::mem::zeroed::<PonkoPost>();
-        assert_eq!(ponko_ctx_post(ctx, &mut old), PONKO_OK);
+        assert_eq!(get_post(ctx, &mut old), PONKO_OK);
         assert_eq!(old.exposure, 0.5);
         old.bloom = 0.4;
-        assert_eq!(ponko_ctx_set_post(ctx, &old), PONKO_OK);
+        assert_eq!(set_post(ctx, &old), PONKO_OK);
         assert_eq!(ponko_ctx_post_ex(ctx, &mut back), PONKO_OK);
         assert_eq!(back.post.bloom, 0.4);
         assert_eq!(
             (back.split_toning_shadows, back.dof_enabled, back.msaa),
             (teal, true, 2),
-            "ponko_ctx_set_post keeps split toning, depth of field and the sample count"
+            "new base settings keep split toning, depth of field and the sample count"
         );
     });
 }

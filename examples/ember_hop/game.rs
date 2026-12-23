@@ -489,6 +489,8 @@ impl Plugin for Rules {
         game.state(Screen::Title)
             .on_enter(Screen::Playing, save_run)
             .physics(vec2(0.0, GRAVITY))
+            // Pixel art; the cameras below keep to its grid.
+            .default_texture_filter(TextureFilter::Nearest)
             .level_class("Spawn", |e, _| {
                 e.insert(SpawnPoint);
             })
@@ -536,11 +538,7 @@ pub fn hold_physics(ctx: &mut Ctx) {
 }
 
 fn load_art(ctx: &mut Ctx) -> Art {
-    let sheet = |ctx: &mut Ctx, path: &str, w, h| {
-        let texture = ctx.gfx.load_texture(path);
-        ctx.gfx.set_texture_filter(texture, TextureFilter::Nearest);
-        SpriteSheet::new(texture, w, h)
-    };
+    let sheet = |ctx: &mut Ctx, path: &str, w, h| SpriteSheet::new(ctx.gfx.load_texture(path), w, h);
     let art = Art {
         hero: sheet(ctx, HERO_PNG, 16, 16),
         spark: sheet(ctx, "ember_hop/sprites/spark.png", 16, 16),
@@ -550,8 +548,10 @@ fn load_art(ctx: &mut Ctx) -> Art {
         ember: ctx.gfx.load_texture("ember_hop/sprites/ember.png"),
         glow: ctx.gfx.load_texture("ember_hop/sprites/glow.png"),
     };
-    let post = ctx.gfx.load_texture("ember_hop/sprites/post.png");
-    ctx.gfx.set_texture_filter(post, TextureFilter::Nearest);
+    // Pixel art is sharp by default here (`Rules`); light is not pixel art.
+    for soft in [art.ember, art.glow] {
+        ctx.gfx.set_texture_filter(soft, TextureFilter::Linear);
+    }
     art
 }
 
@@ -716,12 +716,6 @@ pub fn spawn_level(ctx: &mut Ctx, index: usize, loaded: bool) -> Result<Entity, 
             }
         });
     // ANCHOR_END: spawn_level
-
-    // Pixel art: no smoothing on the tileset either.
-    let sheets: Vec<Texture> = ctx.world.query::<&TileMap>().iter().map(|m| m.sheet.texture).collect();
-    for texture in sheets {
-        ctx.gfx.set_texture_filter(texture, TextureFilter::Nearest);
-    }
 
     let (size, title) = {
         let level = ctx.world.get::<LevelRoot>(root).expect("a level root");

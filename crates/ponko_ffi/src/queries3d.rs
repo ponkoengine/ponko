@@ -9,14 +9,15 @@
 //! `ponko_query` callback too (a ground check for each entity a query
 //! visits), though not in `ponko_query_par`.
 //!
-//! `PonkoQueryFilter3D` already carries collision groups, so unlike the 2D
-//! calls these take no separate groups argument.
+//! The exported calls are in `collision_ex.rs`: they read the versioned
+//! `PonkoQueryFilterEx` and call the functions here.
+use crate::physics3d::QueryFilterArgs;
 use crate::three::{PonkoQuat, PonkoVec3};
 use crate::types::PonkoEntity;
-use crate::{PonkoCollider3D, PonkoCtx, PonkoHit3D, PonkoQueryFilter3D, PonkoStatus};
+use crate::{PonkoCollider3D, PonkoCtx, PonkoHit3D, PonkoStatus};
 
 /// The nearest point of a 3D collider to a point
-/// (`ponko_ctx_closest_point3d`; Rust `d3::PointHit`).
+/// (`ponko_ctx_closest_point3d_ex`; Rust `d3::PointHit`).
 /// ```
 /// let h = ponko_ffi::PonkoPointHit3D::default();
 /// assert!(!h.inside);
@@ -35,7 +36,7 @@ pub struct PonkoPointHit3D {
 }
 
 /// How deep a shape sinks into one 3D collider and the way out
-/// (`ponko_ctx_penetrations3d`; Rust `d3::Penetration`).
+/// (`ponko_ctx_penetrations3d_ex`; Rust `d3::Penetration`).
 /// ```
 /// let p = ponko_ffi::PonkoPenetration3D::default();
 /// assert_eq!(p.depth, 0.0);
@@ -53,28 +54,18 @@ pub struct PonkoPenetration3D {
     pub depth: f32,
 }
 
-/// Sweeps a box of `size` centered on `origin` and turned by `rotation`
-/// towards `direction`: the first collider it touches within `max_distance`
-/// (Rust `d3::Physics::cast_box`). Outputs as `ponko_ctx_cast_ray3d`.
+/// `ponko_ctx_cast_box3d_ex`, its descriptor read.
 /// # Safety
-/// Live ctx (inside a `ponko_query` callback too, not `ponko_query_par`); writable outputs.
-/// ```
-/// use ponko_ffi::*;
-/// let (mut found, mut hit) = (false, PonkoHit3D::default());
-/// let s = unsafe { ponko_ctx_cast_box3d(std::ptr::null_mut(), Default::default(), Default::default(), ponko_quat_identity(), Default::default(), 1.0, ponko_query_filter3d(), &mut found, &mut hit) };
-/// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_cast_box3d_ex")]
-#[unsafe(no_mangle)]
+/// As `ponko_ctx_cast_box3d_ex`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ponko_ctx_cast_box3d(
+pub(crate) unsafe fn cast_box3d(
     ctx: *mut PonkoCtx,
     origin: PonkoVec3,
     size: PonkoVec3,
     rotation: PonkoQuat,
     direction: PonkoVec3,
     max_distance: f32,
-    filter: PonkoQueryFilter3D,
+    filter: QueryFilterArgs,
     out_found: *mut bool,
     out_hit: *mut PonkoHit3D,
 ) -> PonkoStatus {
@@ -94,23 +85,13 @@ pub unsafe extern "C" fn ponko_ctx_cast_box3d(
     }
 }
 
-/// Entities whose 3D collider contains `point` (Rust
-/// `d3::Physics::overlap_point`). Writes up to `capacity` of them and sets
-/// `*out_count` to how many there are in total.
+/// `ponko_ctx_overlap_point3d_ex`, its descriptor read.
 /// # Safety
-/// Live ctx (inside a `ponko_query` callback too, not `ponko_query_par`); `out_entities` writable for
-/// `capacity` (may be null if 0); writable count.
-/// ```
-/// use ponko_ffi::*;
-/// let s = unsafe { ponko_ctx_overlap_point3d(std::ptr::null_mut(), Default::default(), ponko_query_filter3d(), std::ptr::null_mut(), 0, std::ptr::null_mut()) };
-/// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_overlap_point3d_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_overlap_point3d(
+/// As `ponko_ctx_overlap_point3d_ex`.
+pub(crate) unsafe fn overlap_point3d(
     ctx: *mut PonkoCtx,
     point: PonkoVec3,
-    filter: PonkoQueryFilter3D,
+    filter: QueryFilterArgs,
     out_entities: *mut PonkoEntity,
     capacity: usize,
     out_count: *mut usize,
@@ -119,25 +100,14 @@ pub unsafe extern "C" fn ponko_ctx_overlap_point3d(
     unsafe { imp::overlap_point(ctx, point, filter, out_entities, capacity, out_count) }
 }
 
-/// The nearest 3D collider to `point` within `max_distance` and its nearest
-/// point (Rust `d3::Physics::closest_point`); a point inside a collider is
-/// its own nearest point. `*out_found` says whether one was found;
-/// `*out_hit` is written only then.
+/// `ponko_ctx_closest_point3d_ex`, its descriptor read.
 /// # Safety
-/// Live ctx (inside a `ponko_query` callback too, not `ponko_query_par`); writable outputs.
-/// ```
-/// use ponko_ffi::*;
-/// let (mut found, mut hit) = (false, PonkoPointHit3D::default());
-/// let s = unsafe { ponko_ctx_closest_point3d(std::ptr::null_mut(), Default::default(), 10.0, ponko_query_filter3d(), &mut found, &mut hit) };
-/// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_closest_point3d_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_closest_point3d(
+/// As `ponko_ctx_closest_point3d_ex`.
+pub(crate) unsafe fn closest_point3d(
     ctx: *mut PonkoCtx,
     point: PonkoVec3,
     max_distance: f32,
-    filter: PonkoQueryFilter3D,
+    filter: QueryFilterArgs,
     out_found: *mut bool,
     out_hit: *mut PonkoPointHit3D,
 ) -> PonkoStatus {
@@ -145,30 +115,16 @@ pub unsafe extern "C" fn ponko_ctx_closest_point3d(
     unsafe { imp::closest_point(ctx, point, max_distance, filter, out_found, out_hit) }
 }
 
-/// Every 3D collider that `shape` (its kind, sizes and mesh; density,
-/// friction, restitution, sensor, offset and groups are ignored), placed at
-/// `position` and turned by `rotation`, overlaps: how deep and which way
-/// out, deepest first (equal depths by entity id; Rust
-/// `d3::Physics::penetrations`). Writes up to `capacity` and sets
-/// `*out_count` to how many there are. An invalid shape is
-/// `PONKO_INVALID_ARGUMENT`; a freed mesh finds nothing.
+/// `ponko_ctx_penetrations3d_ex`, its descriptor read.
 /// # Safety
-/// Live ctx (inside a `ponko_query` callback too, not `ponko_query_par`); `out_penetrations` writable for
-/// `capacity` (may be null if 0); writable count.
-/// ```
-/// use ponko_ffi::*;
-/// let s = unsafe { ponko_ctx_penetrations3d(std::ptr::null_mut(), ponko_collider3d_sphere(0.5), Default::default(), ponko_quat_identity(), ponko_query_filter3d(), std::ptr::null_mut(), 0, std::ptr::null_mut()) };
-/// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_penetrations3d_ex")]
-#[unsafe(no_mangle)]
+/// As `ponko_ctx_penetrations3d_ex`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ponko_ctx_penetrations3d(
+pub(crate) unsafe fn penetrations3d(
     ctx: *mut PonkoCtx,
     shape: PonkoCollider3D,
     position: PonkoVec3,
     rotation: PonkoQuat,
-    filter: PonkoQueryFilter3D,
+    filter: QueryFilterArgs,
     out_penetrations: *mut PonkoPenetration3D,
     capacity: usize,
     out_count: *mut usize,
@@ -201,7 +157,7 @@ mod imp {
     use crate::types::to_c;
     use crate::{CMirror, boundary, invalid};
 
-    fn filter_from_c(f: PonkoQueryFilter3D) -> QueryFilter {
+    fn filter_from_c(f: QueryFilterArgs) -> QueryFilter {
         QueryFilter {
             exclude: f.exclude.then(|| Entity::from_bits(f.exclude_entity)),
             groups: CollisionGroups::new(f.groups.memberships, f.groups.filter),
@@ -240,7 +196,7 @@ mod imp {
         rotation: PonkoQuat,
         direction: PonkoVec3,
         max_distance: f32,
-        filter: PonkoQueryFilter3D,
+        filter: QueryFilterArgs,
         out_found: *mut bool,
         out_hit: *mut PonkoHit3D,
     ) -> PonkoStatus {
@@ -275,7 +231,7 @@ mod imp {
     pub(super) unsafe fn overlap_point(
         ctx: *mut PonkoCtx,
         point: PonkoVec3,
-        filter: PonkoQueryFilter3D,
+        filter: QueryFilterArgs,
         out_entities: *mut PonkoEntity,
         capacity: usize,
         out_count: *mut usize,
@@ -304,7 +260,7 @@ mod imp {
         ctx: *mut PonkoCtx,
         point: PonkoVec3,
         max_distance: f32,
-        filter: PonkoQueryFilter3D,
+        filter: QueryFilterArgs,
         out_found: *mut bool,
         out_hit: *mut PonkoPointHit3D,
     ) -> PonkoStatus {
@@ -336,7 +292,7 @@ mod imp {
         shape: PonkoCollider3D,
         position: PonkoVec3,
         rotation: PonkoQuat,
-        filter: PonkoQueryFilter3D,
+        filter: QueryFilterArgs,
         out_penetrations: *mut PonkoPenetration3D,
         capacity: usize,
         out_count: *mut usize,
@@ -393,7 +349,7 @@ mod imp {
         _: PonkoQuat,
         _: PonkoVec3,
         _: f32,
-        _: PonkoQueryFilter3D,
+        _: QueryFilterArgs,
         _: *mut bool,
         _: *mut PonkoHit3D,
     ) -> PonkoStatus {
@@ -402,7 +358,7 @@ mod imp {
     pub(super) unsafe fn overlap_point(
         _: *mut PonkoCtx,
         _: PonkoVec3,
-        _: PonkoQueryFilter3D,
+        _: QueryFilterArgs,
         _: *mut PonkoEntity,
         _: usize,
         _: *mut usize,
@@ -413,7 +369,7 @@ mod imp {
         _: *mut PonkoCtx,
         _: PonkoVec3,
         _: f32,
-        _: PonkoQueryFilter3D,
+        _: QueryFilterArgs,
         _: *mut bool,
         _: *mut PonkoPointHit3D,
     ) -> PonkoStatus {
@@ -424,7 +380,7 @@ mod imp {
         _: PonkoCollider3D,
         _: PonkoVec3,
         _: PonkoQuat,
-        _: PonkoQueryFilter3D,
+        _: QueryFilterArgs,
         _: *mut PonkoPenetration3D,
         _: usize,
         _: *mut usize,

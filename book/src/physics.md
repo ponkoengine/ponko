@@ -132,19 +132,17 @@ that pose, so a followed body stays still on the screen.
   made in a frame system. Headless runs never blend.
 - **Move the camera in a frame system** (`.system(f)`) or with a rig, not in a
   `sim_system`: one that moves only at ticks shows the body swaying.
-- **A teleport isn't blended.** A body whose transform you set is drawn there
+- **A teleport isn't blended.** A body whose position you set is drawn there
   at once. Move a kinematic platform by its `Velocity`, not its transform, to
   have it drawn smoothly.
+- **Turning a body is not a teleport.** A rotation you set in a frame system
+  (a player that faces the mouse) is drawn as you set it, and the body still
+  moves smoothly.
 - To draw bodies at their last step, take it out:
   `.remove(Systems::INTERPOLATE_PHYSICS)` (C++:
   `game.remove(ponko::systems::interpolate_physics)`).
 
 ## Collisions
-
-> **Not in 0.2.0:** `touched_by`, `touches`, `other` and `involves`. On `main`,
-> for 0.3.0. With 0.2.0 from crates.io,
-> [depend on `main`](getting-started.md#your-first-game) to use them now, or
-> read the events below.
 
 Ask what touched what by component. `touched_by` gives everything of one kind
 that an entity began to touch, `touches` every pair of two kinds, always in the

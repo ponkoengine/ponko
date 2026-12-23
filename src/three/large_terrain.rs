@@ -7,7 +7,7 @@ use std::sync::Arc;
 use glam::{DVec3, Vec2, Vec3};
 use ponko_ecs::Entity;
 
-use super::{Heightfield, Material, Mesh, MeshData, Model, ShadowMesh};
+use super::{Heightfield, Material, Mesh, MeshData, Model};
 use crate::ctx::Ctx;
 use crate::d3::Transform as Transform3D;
 use crate::streaming::Job;
@@ -561,6 +561,10 @@ pub struct LargeTerrain {
     refreshes: Vec<(u64, u32)>,
     /// A refresh may have left tiles to rebuild.
     stale: bool,
+    /// The world its entities are in, see [`Self::forget_replaced`].
+    world: Option<(u64, u64)>,
+    /// Loaded tiles may be without their entity.
+    respawn: bool,
     /// Tile uploads so far: the last [`TileData::stamp`].
     stamps: u64,
     /// The physics ground round the collider foci, when on.
@@ -666,6 +670,8 @@ impl LargeTerrain {
             last_refresh: 0,
             refreshes: Vec::new(),
             stale: false,
+            world: None,
+            respawn: false,
             stamps: 0,
             #[cfg(feature = "physics3d")]
             colliders: None,
@@ -818,6 +824,8 @@ impl LargeTerrain {
         let frame = self.frame;
         // The engine's origin moved every tile's transform with it already.
         self.engine_origin = ctx.gfx.world_origin().position();
+        self.forget_replaced(ctx);
+        self.respawn_tiles(ctx);
         let world_eye = (self.total_origin() + eye.as_dvec3()).as_vec3();
         let height = height.max(1.0);
         let fov = fov.clamp(1e-3, 3.1);
@@ -1013,14 +1021,50 @@ impl LargeTerrain {
 
     /// A tile's entity, showing `mesh` when `shown`.
     fn spawn_tile(&self, ctx: &mut Ctx, key: Key, mesh: Mesh, shown: bool) -> Entity {
-        let model = Model::new(if shown { mesh } else { Mesh::NONE });
-        let entity = ctx
-            .world
-            .spawn((Transform3D::at(self.drawn_corner(key)), model, self.layers));
-        if !self.desc.shadows {
-            ctx.world.insert(entity, ShadowMesh(None));
+        let mesh = if shown { mesh } else { Mesh::NONE };
+        let at = Transform3D::at(self.drawn_corner(key));
+        super::ground_entity::spawn(&mut ctx.world, at, mesh, self.layers, self.desc.shadows)
+    }
+
+    /// Forgets its entities, without touching them, if a load replaced the
+    /// world's: the ids may name entities of the save now. First in every
+    /// method that uses them.
+    fn forget_replaced(&mut self, ctx: &Ctx) {
+        if !crate::reflect::entities_replaced(&ctx.world, &mut self.world) {
+            return;
         }
-        entity
+        self.respawn = true;
+        for node in self.nodes.values_mut() {
+            if let State::Loaded(tile) = &mut node.state {
+                tile.entity = None;
+            }
+        }
+        #[cfg(feature = "physics3d")]
+        self.forget_colliders();
+    }
+
+    /// Gives the loaded tiles new entities after [`Self::forget_replaced`].
+    fn respawn_tiles(&mut self, ctx: &mut Ctx) {
+        if !std::mem::take(&mut self.respawn) {
+            return;
+        }
+        let mut lost: Vec<(Key, Mesh, bool)> = self
+            .nodes
+            .iter()
+            .filter_map(|(&key, node)| match &node.state {
+                State::Loaded(tile) if tile.entity.is_none() => {
+                    tile.data.gpu.as_ref().map(|gpu| (key, gpu.mesh, tile.shown))
+                }
+                _ => None,
+            })
+            .collect();
+        lost.sort_unstable_by_key(|l| l.0);
+        for (key, mesh, shown) in lost {
+            let entity = self.spawn_tile(ctx, key, mesh, shown);
+            if let Some(State::Loaded(tile)) = self.nodes.get_mut(&key).map(|n| &mut n.state) {
+                tile.entity = Some(entity);
+            }
+        }
     }
 
     /// Walks the tree from the root: marks what's needed this update and
@@ -1237,12 +1281,14 @@ impl LargeTerrain {
                 (None, Some(gpu)) => {
                     let [x, z] = corner_f64(&self.desc, key);
                     let corner = (DVec3::new(x, 0.0, z) - self.engine_origin - self.offset.as_dvec3()).as_vec3();
-                    let model = Model::new(if tile.shown { gpu.mesh } else { Mesh::NONE });
-                    let entity = ctx.world.spawn((Transform3D::at(corner), model, self.layers));
-                    if !self.desc.shadows {
-                        ctx.world.insert(entity, ShadowMesh(None));
-                    }
-                    tile.entity = Some(entity);
+                    let mesh = if tile.shown { gpu.mesh } else { Mesh::NONE };
+                    tile.entity = Some(super::ground_entity::spawn(
+                        &mut ctx.world,
+                        Transform3D::at(corner),
+                        mesh,
+                        self.layers,
+                        self.desc.shadows,
+                    ));
                 }
                 (None, None) => {}
             }
@@ -1700,6 +1746,7 @@ impl LargeTerrain {
     pub fn set_offset(&mut self, ctx: &mut Ctx, offset: Vec3) {
         self.offset = offset;
         self.engine_origin = ctx.gfx.world_origin().position();
+        self.forget_replaced(ctx);
         for (&key, node) in &self.nodes {
             if let State::Loaded(tile) = &node.state
                 && let Some(entity) = tile.entity
@@ -1723,6 +1770,7 @@ impl LargeTerrain {
     /// loaded now and those to come.
     pub fn set_layers(&mut self, ctx: &mut Ctx, layers: crate::camera::RenderLayers) {
         self.layers = layers;
+        self.forget_replaced(ctx);
         for node in self.nodes.values() {
             if let State::Loaded(tile) = &node.state
                 && let Some(entity) = tile.entity
@@ -1742,6 +1790,7 @@ impl LargeTerrain {
     /// material), despawns its colliders (with `physics3d`) and drops the
     /// tiles still building and the refreshes on the way. The next update starts again from the root.
     pub fn clear(&mut self, ctx: &mut Ctx) {
+        self.forget_replaced(ctx);
         #[cfg(feature = "physics3d")]
         self.clear_colliders(ctx);
         for (_, node) in self.nodes.drain() {

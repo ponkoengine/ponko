@@ -1,11 +1,10 @@
 //! Versioned descriptors: settings structs that can grow within an ABI
 //! version (STABILITY.md, "Versioned descriptors").
 //!
-//! The ABI 2 structs (`PonkoMaterialDesc`, `PonkoNavBakeSettings`,
+//! The base structs (`PonkoMaterialDesc`, `PonkoNavBakeSettings`,
 //! `PonkoLighting`, ...) have fixed layouts: a release can't add a field to
 //! them. Each `...Ex` struct here starts with `uint32_t struct_size` and
-//! `uint32_t version`, then holds its ABI 2 struct (so old code converts by
-//! assignment), then the fields added since. The caller sets both header
+//! `uint32_t version`, then holds its base struct, then the fields added since. The caller sets both header
 //! fields to what its header says (`sizeof` and the struct's
 //! `PONKO_..._VERSION`), usually with `= {.struct_size = sizeof d, .version = PONKO_..._VERSION}` and the
 //! struct's `_defaults` call, and the library:
@@ -27,15 +26,11 @@ use std::mem::{offset_of, size_of};
 use ponko::render::{Lighting, MaterialInputs, MaterialLayers, Sky, TextureMap, TextureTransform};
 
 use crate::ctx::{ctx_access, out};
-#[allow(deprecated)] // the _ex forms forward to these until ABI 3
-use crate::nav3d::ponko_ctx_bake_navmesh;
-use crate::nav3d::{PonkoNavBakeSettings, PonkoNavSources, ponko_nav_bake_settings_default};
+use crate::nav3d::{PonkoNavBakeSettings, PonkoNavSources, bake_navmesh, ponko_nav_bake_settings_default};
 use crate::stencil::{PonkoStencil, ponko_stencil_default, stencil_from_c};
-#[allow(deprecated)] // the _ex form forwards to it until ABI 3
-use crate::three::ponko_ctx_set_lighting;
 use crate::three::{
     PonkoLighting, PonkoMaterial, PonkoMaterialDesc, PonkoTextureArray, array_from_c, lighting_to_c, material_from_c,
-    ponko_material_desc,
+    ponko_material_desc, set_lighting,
 };
 use crate::types::{PonkoColor, PonkoTexture, texture_from_c, texture_to_c, to_c};
 use crate::{Failure, PonkoCtx, PonkoStatus, boundary, invalid, invalid_owned};
@@ -53,6 +48,9 @@ pub(crate) trait Versioned: Copy {
     fn len_of(version: u32) -> Option<usize>;
 }
 
+/// Added to the errors a struct without its header gives.
+const NO_HEADER: &str = ". A program built against C ABI 2 has to be rebuilt with this version's ponko.h";
+
 /// The size and version a caller put in a descriptor's header, checked:
 /// returns how many bytes of it to read or write.
 ///
@@ -64,7 +62,15 @@ unsafe fn checked_len<T: Versioned>(ptr: *const T) -> Result<usize, Failure> {
     let (size, version) = unsafe { (words.read(), words.add(1).read()) };
     if version == 0 {
         return Err(invalid_owned(format!(
-            "{}: version is 0; set it to PONKO_..._VERSION from the header (and struct_size to its sizeof)",
+            "{}: version is 0; set it to PONKO_..._VERSION from the header (and struct_size to its sizeof){NO_HEADER}",
+            T::NAME
+        )));
+    }
+    // No descriptor has this many versions: the word is another field's, a
+    // float's most often.
+    if version > u32::from(u16::MAX) {
+        return Err(invalid_owned(format!(
+            "{}: its struct_size and version aren't set{NO_HEADER}",
             T::NAME
         )));
     }
@@ -523,7 +529,7 @@ impl PonkoTextureTransformOverrides {
 }
 
 /// What a material is made from, in a layout that can grow (Rust
-/// `MaterialDesc`): `PonkoMaterialDesc` plus the fields added since ABI 2.
+/// `MaterialDesc`): `PonkoMaterialDesc` plus the fields added since.
 /// Set `struct_size` and `version`, then fill it with
 /// `ponko_material_desc_ex_defaults`:
 ///
@@ -553,7 +559,7 @@ pub struct PonkoMaterialDescEx {
     pub struct_size: u32,
     /// `PONKO_MATERIAL_DESC_EX_VERSION` as the caller compiled it.
     pub version: u32,
-    /// Everything ABI 2 has (`PonkoMaterialDesc`).
+    /// The base settings (`PonkoMaterialDesc`).
     pub desc: PonkoMaterialDesc,
     /// Whether `stencil` is used (as `ponko_ctx_create_material_with_stencil`).
     pub has_stencil: bool,
@@ -734,11 +740,11 @@ fn material_ex(c: &ponko::prelude::Ctx, d: &PonkoMaterialDescEx) -> Result<ponko
     Ok(desc)
 }
 
-/// Puts a material on the GPU, from a versioned description (as
-/// `ponko_ctx_create_material`, plus a stencil state with `has_stencil`,
+/// Puts a material on the GPU, from a versioned description. Roughness and
+/// metallic go from 0 to 1. It takes a stencil state with `has_stencil`,
 /// from version 2 `masked_tint`, from version 3 `unlit` and `layers`, from
 /// version 4 `transmission`, from version 5 texture transforms and from version 6
-/// custom shader inputs). Layers out of range, with a
+/// custom shader inputs. Layers out of range, with a
 /// custom shader or reading more than two images are refused with
 /// `PONKO_INVALID_ARGUMENT`.
 /// # Safety
@@ -767,8 +773,9 @@ pub unsafe extern "C" fn ponko_ctx_create_material_ex(
     })
 }
 
-/// Changes a material from a versioned description (as
-/// `ponko_ctx_update_material`; without `has_stencil` its stencil comes off).
+/// Changes a material from a versioned description, with the rules of
+/// `ponko_ctx_create_material_ex`: every model drawn with it changes too.
+/// Without `has_stencil` its stencil comes off.
 /// # Safety
 /// `ctx` null or live; `desc` null or a readable descriptor.
 /// ```
@@ -803,7 +810,7 @@ pub const PONKO_NAV_BAKE_SETTINGS_EX_VERSION: u32 = 1;
 
 /// How a navmesh is baked, in a layout that can grow (Rust
 /// `NavBakeSettings`): `PonkoNavBakeSettings` plus the fields added since
-/// ABI 2 (none yet). Set `struct_size` and `version`, then
+/// (none yet). Set `struct_size` and `version`, then
 /// `ponko_nav_bake_settings_ex_defaults`.
 ///
 /// Version 1: `settings`.
@@ -821,7 +828,7 @@ pub struct PonkoNavBakeSettingsEx {
     pub struct_size: u32,
     /// `PONKO_NAV_BAKE_SETTINGS_EX_VERSION` as the caller compiled it.
     pub version: u32,
-    /// Everything ABI 2 has (`PonkoNavBakeSettings`).
+    /// The base settings (`PonkoNavBakeSettings`).
     pub settings: PonkoNavBakeSettings,
 }
 assert_header!(PonkoNavBakeSettingsEx);
@@ -856,8 +863,9 @@ pub unsafe extern "C" fn ponko_nav_bake_settings_ex_defaults(settings: *mut Ponk
     boundary(|| unsafe { write_desc(settings, &nav_defaults()) })
 }
 
-/// Bakes `sources` into this context's navmesh with versioned settings (as
-/// `ponko_ctx_bake_navmesh`; `settings` null: the defaults).
+/// Bakes `sources` into this context's navmesh with versioned settings
+/// (null: the defaults), replacing any old one (agents replan). Fails with
+/// the reason for empty or broken geometry.
 /// # Safety
 /// `ctx` null or live; `sources` null or live; `settings` null or a readable
 /// descriptor.
@@ -865,7 +873,6 @@ pub unsafe extern "C" fn ponko_nav_bake_settings_ex_defaults(settings: *mut Ponk
 /// let s = unsafe { ponko_ffi::ponko_ctx_bake_navmesh_ex(std::ptr::null_mut(), std::ptr::null(), std::ptr::null()) };
 /// assert_eq!(s, ponko_ffi::PonkoStatus::PONKO_INVALID_ARGUMENT);
 /// ```
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_bake_navmesh_ex(
     ctx: *mut PonkoCtx,
@@ -884,7 +891,7 @@ pub unsafe extern "C" fn ponko_ctx_bake_navmesh_ex(
         }
     }
     // SAFETY: forwarded caller contract; `s.settings` is a local.
-    unsafe { ponko_ctx_bake_navmesh(ctx, sources, &s.settings) }
+    unsafe { bake_navmesh(ctx, sources, &s.settings) }
 }
 
 // ---- lighting ---------------------------------------------------------------
@@ -893,8 +900,8 @@ pub unsafe extern "C" fn ponko_ctx_bake_navmesh_ex(
 pub const PONKO_LIGHTING_EX_VERSION: u32 = 2;
 
 /// The sun and the sky's light, in a layout that can grow (Rust
-/// `ctx.scene3d.lighting`): `PonkoLighting` plus the fields added since
-/// ABI 2. Read it with `ponko_ctx_lighting_ex` (set `struct_size` and
+/// `ctx.scene3d.lighting`): `PonkoLighting` plus the fields added since.
+/// Read it with `ponko_ctx_lighting_ex` (set `struct_size` and
 /// `version` first), change it, and give it back with
 /// `ponko_ctx_set_lighting_ex`.
 ///
@@ -916,7 +923,7 @@ pub struct PonkoLightingEx {
     pub struct_size: u32,
     /// `PONKO_LIGHTING_EX_VERSION` as the caller compiled it.
     pub version: u32,
-    /// Everything ABI 2 has (`PonkoLighting`).
+    /// The base settings (`PonkoLighting`).
     pub lighting: PonkoLighting,
     /// How large the sun is for its shadows' soft edges, in degrees across,
     /// 0 to 10: with the contact-hardening filter (`shadow_filter` 4) a
@@ -991,10 +998,13 @@ pub unsafe extern "C" fn ponko_ctx_lighting_ex(ctx: *mut PonkoCtx, out_lighting:
     })
 }
 
-/// Changes the sun and sky light (the checks of `ponko_ctx_set_lighting`,
-/// plus `shadow_sun_size` 0 to 10, `shadow_sun_step` 0 or more and
-/// `shadow_strength` 0 to 1). Fields
-/// newer than the caller's version keep their current values. Nothing
+/// Changes the sun and sky light. Intensities and the shadow distance can't
+/// be negative; `shadow_cascades` is 1 to 4, `shadow_refresh` 1 to 8,
+/// `shadow_filter` 1 to 6; the shadow resolutions and `light_shadow_views`
+/// must be in their ranges (see `PonkoLighting`). With `gi_enabled`,
+/// `gi_extent` and `gi_spacing` must be above zero, `gi_probes_per_frame` 1
+/// to 16 and `gi_intensity` not negative. `shadow_sun_size` is 0 to 10,
+/// `shadow_sun_step` 0 or more and `shadow_strength` 0 to 1. Fields newer than the caller's version keep their current values. Nothing
 /// changes when it fails.
 /// # Safety
 /// `ctx` null or live; `lighting` null or a readable descriptor.
@@ -1002,7 +1012,6 @@ pub unsafe extern "C" fn ponko_ctx_lighting_ex(ctx: *mut PonkoCtx, out_lighting:
 /// let s = unsafe { ponko_ffi::ponko_ctx_set_lighting_ex(std::ptr::null_mut(), std::ptr::null()) };
 /// assert_eq!(s, ponko_ffi::PonkoStatus::PONKO_INVALID_ARGUMENT);
 /// ```
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_set_lighting_ex(
     ctx: *mut PonkoCtx,
@@ -1032,7 +1041,7 @@ pub unsafe extern "C" fn ponko_ctx_set_lighting_ex(
         return status;
     };
     // SAFETY: forwarded caller contract; `l.lighting` is a local.
-    let status = unsafe { ponko_ctx_set_lighting(ctx, &l.lighting) };
+    let status = unsafe { set_lighting(ctx, &l.lighting) };
     if status != PonkoStatus::PONKO_OK {
         return status;
     }
@@ -1085,7 +1094,6 @@ mod tests {
     }
 
     #[test]
-    #[allow(deprecated)] // compares with the fixed-layout form ABI 3 removes
     fn version_one_covers_every_field_and_no_tail_padding() {
         // A version's length ends at its last field: the header plus fields.
         assert_eq!(

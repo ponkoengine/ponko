@@ -1,4 +1,4 @@
-/* Ponko C ABI, version 2. C++: include ponko.hpp instead.
+/* Ponko C ABI, version 3. C++: include ponko.hpp instead.
  *
  * Games: ponko_game_new -> settings and systems -> ponko_game_run (window)
  * or ponko_game_run_headless. Systems get a PonkoCtx*, valid until they
@@ -86,13 +86,12 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
-/* Deprecation marks. A function marked PONKO_DEPRECATED_WITH_NOTE is one that
- * ABI 3 removes or renames (the guide's "The 1.0 C ABI" lists them); the note
- * names what to call instead. In 0.2.x the marks are silent: define
- * PONKO_WARN_DEPRECATED before including this header to get a compiler
- * warning at each call. Define the macro yourself to do something else. */
+/* Deprecation marks. A function marked PONKO_DEPRECATED_WITH_NOTE goes with
+ * the next ABI version; the note names what to call instead, and compilers
+ * warn at each call. Define PONKO_NO_DEPRECATION_WARNINGS before including
+ * this header to silence them, or the macro itself to do something else. */
 #ifndef PONKO_DEPRECATED_WITH_NOTE
-#  if defined(PONKO_WARN_DEPRECATED) && !defined(PONKO_NO_DEPRECATION_WARNINGS)
+#  if !defined(PONKO_NO_DEPRECATION_WARNINGS)
 #    if defined(__GNUC__) || defined(__clang__)
 #      define PONKO_DEPRECATED_WITH_NOTE(note) __attribute__((deprecated(note)))
 #    elif defined(_MSC_VER)
@@ -109,7 +108,7 @@
 #endif
 
 
-#define PONKO_ABI_VERSION 2
+#define PONKO_ABI_VERSION 3
 
 #define PONKO_PAD_ANY UINT32_MAX
 
@@ -184,6 +183,8 @@
 #define PONKO_TILE_FLIP_Y 2
 
 #define PONKO_TILE_FLIP_DIAGONAL 4
+
+#define PONKO_TEXT_PARAMS_VERSION 1
 
 #define PONKO_LOOPBACK_LINK_VERSION 1
 
@@ -288,6 +289,8 @@
 #define PONKO_CROWD_DESC_VERSION 1
 
 #define PONKO_TILE_EMPTY 65535
+
+#define PONKO_DRAW_PARAMS_VERSION 1
 
 #define PONKO_UI_ACCESS_STATE_EX_VERSION 1
 
@@ -608,11 +611,6 @@ typedef enum PonkoReplicationRole {
   PONKO_REPLICATION_CLIENT,
 } PonkoReplicationRole;
 
-typedef enum PonkoDrawSpace {
-  PONKO_DRAW_SPACE_WORLD = 0,
-  PONKO_DRAW_SPACE_SCREEN = 1,
-} PonkoDrawSpace;
-
 typedef enum PonkoUiLive {
   PONKO_UI_LIVE_OFF,
   PONKO_UI_LIVE_POLITE,
@@ -668,6 +666,11 @@ typedef enum PonkoUiDirection {
   PONKO_UI_DIRECTION_RIGHT,
 } PonkoUiDirection;
 
+typedef enum PonkoUiAxis {
+  PONKO_UI_AXIS_HORIZONTAL,
+  PONKO_UI_AXIS_VERTICAL,
+} PonkoUiAxis;
+
 typedef enum PonkoUiEventKind {
   PONKO_UI_EVENT_CLICKED,
   PONKO_UI_EVENT_CHANGED,
@@ -678,11 +681,6 @@ typedef enum PonkoUiEventKind {
   PONKO_UI_EVENT_ROWS_SHOWN,
   PONKO_UI_EVENT_ANIMATION_DONE,
 } PonkoUiEventKind;
-
-typedef enum PonkoUiAxis {
-  PONKO_UI_AXIS_HORIZONTAL,
-  PONKO_UI_AXIS_VERTICAL,
-} PonkoUiAxis;
 
 enum PonkoStringArgKind
 #ifdef __cplusplus
@@ -712,6 +710,11 @@ enum PonkoPluralCategory
 #ifndef __cplusplus
 typedef uint32_t PonkoPluralCategory;
 #endif // __cplusplus
+
+typedef enum PonkoDrawSpace {
+  PONKO_DRAW_SPACE_WORLD = 0,
+  PONKO_DRAW_SPACE_SCREEN = 1,
+} PonkoDrawSpace;
 
 typedef enum PonkoModelLightKind {
   PONKO_MODEL_LIGHT_POINT = 0,
@@ -801,9 +804,9 @@ enum PonkoTextAlign3D
   : uint32_t
 #endif // __cplusplus
  {
-  PONKO_TEXT_ALIGN3D_LEFT = 0,
+  PONKO_TEXT_ALIGN3D_START = 0,
   PONKO_TEXT_ALIGN3D_CENTER = 1,
-  PONKO_TEXT_ALIGN3D_RIGHT = 2,
+  PONKO_TEXT_ALIGN3D_END = 2,
 };
 #ifndef __cplusplus
 typedef uint32_t PonkoTextAlign3D;
@@ -2174,6 +2177,8 @@ typedef struct PonkoGamepadTouchpadEvent {
 } PonkoGamepadTouchpadEvent;
 
 typedef struct PonkoDrawParams {
+  uint32_t struct_size;
+  uint32_t version;
   struct PonkoVec2 scale;
   float rotation;
   struct PonkoColor color;
@@ -2255,21 +2260,6 @@ typedef struct PonkoGridItem {
   struct PonkoVec2 position;
   uint32_t data;
 } PonkoGridItem;
-
-typedef struct PonkoLiveCounts {
-  size_t textures;
-  size_t render_targets;
-  size_t meshes;
-  size_t materials;
-  size_t shaders;
-  size_t computes;
-  size_t effects;
-  size_t gpu_buffers;
-  size_t instance_batches;
-  size_t texture_arrays;
-  size_t sounds;
-  size_t fonts;
-} PonkoLiveCounts;
 
 typedef struct PonkoAssetCount {
   size_t live;
@@ -2412,6 +2402,8 @@ typedef struct PonkoLevelOptions {
   size_t prefab_count;
   const char *const *solid;
   size_t solid_count;
+  const char *const *one_way;
+  size_t one_way_count;
   const char *level;
   bool no_colliders;
   float z;
@@ -2514,6 +2506,8 @@ typedef struct PonkoLobbyState {
 } PonkoLobbyState;
 
 typedef struct PonkoTextParams {
+  uint32_t struct_size;
+  uint32_t version;
   struct PonkoFont font;
   float size;
   struct PonkoColor color;
@@ -2777,13 +2771,6 @@ typedef struct PonkoCollisionGroups {
   uint32_t filter;
 } PonkoCollisionGroups;
 
-typedef struct PonkoQueryFilter3D {
-  bool exclude;
-  uint64_t exclude_entity;
-  struct PonkoCollisionGroups groups;
-  bool sensors;
-} PonkoQueryFilter3D;
-
 typedef struct PonkoRigidBody3D {
   uint32_t kind;
   float gravity_scale;
@@ -2828,13 +2815,6 @@ typedef struct PonkoCharacter3D {
   bool grounded;
 } PonkoCharacter3D;
 
-typedef struct PonkoHit3D {
-  struct PonkoEntity entity;
-  struct PonkoVec3 point;
-  struct PonkoVec3 normal;
-  float distance;
-} PonkoHit3D;
-
 typedef struct PonkoTerrainCollider {
   struct PonkoCollisionMesh mesh;
   float friction;
@@ -2850,34 +2830,6 @@ typedef struct PonkoColliderFocus {
 typedef struct PonkoCollisionMeshData *(*PonkoTerrainRebuildFn)(const struct PonkoLoadedWorld *world,
                                                                 uint64_t tile,
                                                                 void *user);
-
-typedef struct PonkoPointHit2D {
-  struct PonkoEntity entity;
-  struct PonkoVec2 point;
-  float distance;
-  bool inside;
-} PonkoPointHit2D;
-
-typedef struct PonkoPenetration2D {
-  struct PonkoEntity entity;
-  struct PonkoVec2 point;
-  struct PonkoVec2 normal;
-  float depth;
-} PonkoPenetration2D;
-
-typedef struct PonkoPointHit3D {
-  struct PonkoEntity entity;
-  struct PonkoVec3 point;
-  float distance;
-  bool inside;
-} PonkoPointHit3D;
-
-typedef struct PonkoPenetration3D {
-  struct PonkoEntity entity;
-  struct PonkoVec3 point;
-  struct PonkoVec3 normal;
-  float depth;
-} PonkoPenetration3D;
 
 typedef uint64_t (*PonkoUiBuildFn)(struct PonkoCtx *ctx, void *user);
 
@@ -3398,31 +3350,6 @@ typedef struct PonkoTargetCamera {
   float clip_plane[4];
 } PonkoTargetCamera;
 
-typedef struct PonkoLighting {
-  struct PonkoVec3 sun_direction;
-  struct PonkoColor sun_color;
-  float sun_intensity;
-  struct PonkoColor sky_color;
-  struct PonkoColor ground_color;
-  float ambient_intensity;
-  bool shadows;
-  float shadow_distance;
-  uint32_t shadow_cascades;
-  uint32_t shadow_resolution;
-  uint32_t light_shadow_views;
-  uint32_t light_shadow_resolution;
-  uint32_t light_shadow_atlas;
-  uint32_t shadow_refresh;
-  uint32_t shadow_filter;
-  bool has_equator;
-  struct PonkoColor equator_color;
-  bool gi_enabled;
-  struct PonkoVec3 gi_extent;
-  float gi_spacing;
-  uint32_t gi_probes_per_frame;
-  float gi_intensity;
-} PonkoLighting;
-
 typedef struct PonkoSky {
   bool atmosphere;
   float haze;
@@ -3439,37 +3366,6 @@ typedef struct PonkoSky {
   float fog_sun_focus;
   float light_shafts;
 } PonkoSky;
-
-typedef struct PonkoPost {
-  float render_scale;
-  float sharpen;
-  uint32_t anti_aliasing;
-  bool ao_enabled;
-  float ao_radius;
-  float ao_intensity;
-  uint32_t ao_slices;
-  uint32_t ao_steps;
-  bool ao_half_resolution;
-  bool ao_temporal;
-  float exposure;
-  uint32_t tonemap;
-  float bloom;
-  float bloom_threshold;
-  float contrast;
-  float saturation;
-  float temperature;
-  float tint;
-  float vignette;
-  float chromatic_aberration;
-  float lens_distortion;
-  float lens_scale;
-  bool has_lut;
-  struct PonkoTexture lut;
-  float taa_sharpness;
-  float contact_shadows;
-  float ssr;
-  float ssr_max_distance;
-} PonkoPost;
 
 typedef struct PonkoGraphicsQuality {
   float render_scale;
@@ -3606,14 +3502,6 @@ typedef struct PonkoCrowdLevel {
   uint8_t influences;
 } PonkoCrowdLevel;
 
-typedef struct PonkoCrowdOptions {
-  bool cast_shadows;
-} PonkoCrowdOptions;
-
-typedef struct PonkoCrowd {
-  uint32_t id;
-} PonkoCrowd;
-
 typedef struct PonkoCrowdDesc {
   uint32_t struct_size;
   uint32_t version;
@@ -3625,6 +3513,10 @@ typedef struct PonkoCrowdDesc {
   size_t count;
   bool cast_shadows;
 } PonkoCrowdDesc;
+
+typedef struct PonkoCrowd {
+  uint32_t id;
+} PonkoCrowd;
 
 typedef struct PonkoSpriteSheet {
   struct PonkoTexture texture;
@@ -3860,11 +3752,6 @@ typedef struct PonkoUiInput {
   const char *text;
 } PonkoUiInput;
 
-typedef struct PonkoUiEvent {
-  enum PonkoUiEventKind kind;
-  uint64_t id;
-} PonkoUiEvent;
-
 typedef struct PonkoUiTheme {
   struct PonkoColor panel;
   struct PonkoColor control;
@@ -4038,6 +3925,7 @@ typedef struct PonkoColliderEx {
   struct PonkoCollisionGroups groups;
   uint32_t point_count;
   struct PonkoVec2 points[8];
+  struct PonkoVec2 one_way;
 } PonkoColliderEx;
 
 typedef struct PonkoQueryFilterEx {
@@ -4048,6 +3936,41 @@ typedef struct PonkoQueryFilterEx {
   struct PonkoCollisionGroups groups;
   bool sensors;
 } PonkoQueryFilterEx;
+
+typedef struct PonkoPointHit2D {
+  struct PonkoEntity entity;
+  struct PonkoVec2 point;
+  float distance;
+  bool inside;
+} PonkoPointHit2D;
+
+typedef struct PonkoPenetration2D {
+  struct PonkoEntity entity;
+  struct PonkoVec2 point;
+  struct PonkoVec2 normal;
+  float depth;
+} PonkoPenetration2D;
+
+typedef struct PonkoHit3D {
+  struct PonkoEntity entity;
+  struct PonkoVec3 point;
+  struct PonkoVec3 normal;
+  float distance;
+} PonkoHit3D;
+
+typedef struct PonkoPointHit3D {
+  struct PonkoEntity entity;
+  struct PonkoVec3 point;
+  float distance;
+  bool inside;
+} PonkoPointHit3D;
+
+typedef struct PonkoPenetration3D {
+  struct PonkoEntity entity;
+  struct PonkoVec3 point;
+  struct PonkoVec3 normal;
+  float depth;
+} PonkoPenetration3D;
 
 typedef struct PonkoMaterialGlobals {
   float values[16][4];
@@ -4156,6 +4079,31 @@ typedef struct PonkoNavBakeSettingsEx {
   struct PonkoNavBakeSettings settings;
 } PonkoNavBakeSettingsEx;
 
+typedef struct PonkoLighting {
+  struct PonkoVec3 sun_direction;
+  struct PonkoColor sun_color;
+  float sun_intensity;
+  struct PonkoColor sky_color;
+  struct PonkoColor ground_color;
+  float ambient_intensity;
+  bool shadows;
+  float shadow_distance;
+  uint32_t shadow_cascades;
+  uint32_t shadow_resolution;
+  uint32_t light_shadow_views;
+  uint32_t light_shadow_resolution;
+  uint32_t light_shadow_atlas;
+  uint32_t shadow_refresh;
+  uint32_t shadow_filter;
+  bool has_equator;
+  struct PonkoColor equator_color;
+  bool gi_enabled;
+  struct PonkoVec3 gi_extent;
+  float gi_spacing;
+  uint32_t gi_probes_per_frame;
+  float gi_intensity;
+} PonkoLighting;
+
 typedef struct PonkoLightingEx {
   uint32_t struct_size;
   uint32_t version;
@@ -4164,6 +4112,37 @@ typedef struct PonkoLightingEx {
   float shadow_sun_step;
   float shadow_strength;
 } PonkoLightingEx;
+
+typedef struct PonkoPost {
+  float render_scale;
+  float sharpen;
+  uint32_t anti_aliasing;
+  bool ao_enabled;
+  float ao_radius;
+  float ao_intensity;
+  uint32_t ao_slices;
+  uint32_t ao_steps;
+  bool ao_half_resolution;
+  bool ao_temporal;
+  float exposure;
+  uint32_t tonemap;
+  float bloom;
+  float bloom_threshold;
+  float contrast;
+  float saturation;
+  float temperature;
+  float tint;
+  float vignette;
+  float chromatic_aberration;
+  float lens_distortion;
+  float lens_scale;
+  bool has_lut;
+  struct PonkoTexture lut;
+  float taa_sharpness;
+  float contact_shadows;
+  float ssr;
+  float ssr_max_distance;
+} PonkoPost;
 
 typedef struct PonkoPostEx {
   uint32_t struct_size;
@@ -4431,12 +4410,6 @@ typedef struct PonkoGestureSettings {
   float rotate_angle;
 } PonkoGestureSettings;
 
-typedef struct PonkoTouchControl {
-  uint32_t kind;
-  const char *action;
-  const char *label;
-} PonkoTouchControl;
-
 typedef struct PonkoTouchStyle {
   struct PonkoColor base;
   struct PonkoColor knob;
@@ -4450,6 +4423,12 @@ typedef struct PonkoTouchStyle {
   float size;
   float label_size;
 } PonkoTouchStyle;
+
+typedef struct PonkoTouchControl {
+  uint32_t kind;
+  const char *action;
+  const char *label;
+} PonkoTouchControl;
 
 typedef struct PonkoTouchControlStyle {
   const char *action;
@@ -4574,6 +4553,21 @@ typedef struct PonkoJointTrack {
   const float *values;
   size_t count;
 } PonkoJointTrack;
+
+typedef struct PonkoLiveCounts {
+  size_t textures;
+  size_t render_targets;
+  size_t meshes;
+  size_t materials;
+  size_t shaders;
+  size_t computes;
+  size_t effects;
+  size_t gpu_buffers;
+  size_t instance_batches;
+  size_t texture_arrays;
+  size_t sounds;
+  size_t fonts;
+} PonkoLiveCounts;
 
 typedef struct PonkoLiveCountsEx {
   uint32_t struct_size;
@@ -6477,6 +6471,8 @@ enum PonkoStatus ponko_ctx_control_port(struct PonkoCtx *ctx, uint16_t *out_port
 
 enum PonkoStatus ponko_game_debug_toggle(struct PonkoGame *game, const char *toggle, bool on);
 
+enum PonkoStatus ponko_game_pixel_art(struct PonkoGame *game, uint32_t width, uint32_t height);
+
 enum PonkoStatus ponko_game_hot_reload(struct PonkoGame *game, bool on);
 
 enum PonkoStatus ponko_game_inspector(struct PonkoGame *game, bool on);
@@ -6569,13 +6565,6 @@ enum PonkoStatus ponko_ctx_load_gltf_scene(struct PonkoCtx *ctx,
                                            size_t capacity,
                                            size_t *out_len);
 
-PONKO_DEPRECATED_WITH_NOTE("renamed ponko_ctx_load_gltf_scene; ABI 3 removes this name")
-enum PonkoStatus ponko_gltf_scene_load(struct PonkoCtx *ctx,
-                                       const char *path,
-                                       char *buffer,
-                                       size_t capacity,
-                                       size_t *out_len);
-
 enum PonkoStatus ponko_gltf_properties_schema(struct PonkoWorld *world,
                                               char *buffer,
                                               size_t capacity,
@@ -6606,10 +6595,6 @@ enum PonkoStatus ponko_ctx_handle_is_live(struct PonkoCtx *ctx,
                                           bool *out_live);
 
 enum PonkoStatus ponko_ctx_handle_free(struct PonkoCtx *ctx, uint32_t kind, uint32_t id);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_live_counts_ex")
-enum PonkoStatus ponko_ctx_live_counts(struct PonkoCtx *ctx,
-                                       struct PonkoLiveCounts *out_counts);
 
 enum PonkoStatus ponko_ctx_asset_count(struct PonkoCtx *ctx,
                                        uint32_t asset_class_id,
@@ -6871,6 +6856,12 @@ enum PonkoStatus ponko_tilemap_spawn_colliders(struct PonkoWorld *world,
                                                size_t count,
                                                size_t *out_count);
 
+enum PonkoStatus ponko_tilemap_spawn_one_way_colliders(struct PonkoWorld *world,
+                                                       uint64_t entity,
+                                                       const uint16_t *ledge_tiles,
+                                                       size_t count,
+                                                       size_t *out_count);
+
 struct PonkoPointLight2D ponko_point_light2d_default(void);
 
 struct PonkoSpotLight2D ponko_spot_light2d_default(void);
@@ -6995,7 +6986,7 @@ enum PonkoStatus ponko_lobby_room_meta(struct PonkoLobby *lobby,
                                        size_t capacity,
                                        size_t *out_len);
 
-struct PonkoTextParams ponko_text_params_default(void);
+enum PonkoStatus ponko_text_params_defaults(struct PonkoTextParams *params);
 
 struct PonkoUiStyle ponko_ui_style_default(void);
 
@@ -7247,11 +7238,6 @@ enum PonkoStatus ponko_nav_sources_add_mesh(struct PonkoNavSources *sources_,
                                             const struct PonkoMeshData *data,
                                             struct PonkoTransform3D transform);
 
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_bake_navmesh_ex")
-enum PonkoStatus ponko_ctx_bake_navmesh(struct PonkoCtx *ctx,
-                                        const struct PonkoNavSources *sources_,
-                                        const struct PonkoNavBakeSettings *settings);
-
 enum PonkoStatus ponko_ctx_navmesh_to_bytes(struct PonkoCtx *ctx,
                                             uint8_t *buffer,
                                             size_t capacity,
@@ -7358,11 +7344,6 @@ enum PonkoStatus ponko_ctx_net_desync(struct PonkoCtx *ctx,
                                       uint32_t *out_player);
 
 struct PonkoParticleSettings3D ponko_particle_settings3d_default(void);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_set_particle_emitter3d_ex")
-enum PonkoStatus ponko_ctx_set_particle_emitter3d(struct PonkoCtx *ctx,
-                                                  uint64_t entity_bits,
-                                                  const struct PonkoParticleSettings3D *settings);
 
 enum PonkoStatus ponko_ctx_particle_burst(struct PonkoCtx *ctx,
                                           uint64_t entity_bits,
@@ -7544,8 +7525,6 @@ struct PonkoJoint3D ponko_joint3d_prismatic(uint64_t body_a, uint64_t body_b);
 
 struct PonkoCollisionGroups ponko_collision_groups_all(void);
 
-struct PonkoQueryFilter3D ponko_query_filter3d(void);
-
 struct PonkoRigidBody3D ponko_rigid_body3d(uint32_t kind);
 
 struct PonkoCollider3D ponko_collider3d_sphere(float radius);
@@ -7597,75 +7576,6 @@ enum PonkoStatus ponko_ctx_physics3d_trimesh(struct PonkoCtx *ctx,
 
 enum PonkoStatus ponko_ctx_physics3d_free_mesh(struct PonkoCtx *ctx,
                                                struct PonkoCollisionMesh mesh);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_cast_ray3d_ex")
-enum PonkoStatus ponko_ctx_cast_ray3d(struct PonkoCtx *ctx,
-                                      struct PonkoVec3 origin,
-                                      struct PonkoVec3 direction,
-                                      float max_distance,
-                                      struct PonkoQueryFilter3D filter,
-                                      bool *out_found,
-                                      struct PonkoHit3D *out_hit);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_cast_ray3d_all_ex")
-enum PonkoStatus ponko_ctx_cast_ray3d_all(struct PonkoCtx *ctx,
-                                          struct PonkoVec3 origin,
-                                          struct PonkoVec3 direction,
-                                          float max_distance,
-                                          struct PonkoQueryFilter3D filter,
-                                          struct PonkoHit3D *out_hits,
-                                          size_t capacity,
-                                          size_t *out_count);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_cast_sphere3d_ex")
-enum PonkoStatus ponko_ctx_cast_sphere3d(struct PonkoCtx *ctx,
-                                         struct PonkoVec3 origin,
-                                         float radius,
-                                         struct PonkoVec3 direction,
-                                         float max_distance,
-                                         struct PonkoQueryFilter3D filter,
-                                         bool *out_found,
-                                         struct PonkoHit3D *out_hit);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_cast_capsule3d_ex")
-enum PonkoStatus ponko_ctx_cast_capsule3d(struct PonkoCtx *ctx,
-                                          struct PonkoVec3 origin,
-                                          float height,
-                                          float radius,
-                                          struct PonkoVec3 direction,
-                                          float max_distance,
-                                          struct PonkoQueryFilter3D filter,
-                                          bool *out_found,
-                                          struct PonkoHit3D *out_hit);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_overlap_sphere3d_ex")
-enum PonkoStatus ponko_ctx_overlap_sphere3d(struct PonkoCtx *ctx,
-                                            struct PonkoVec3 center,
-                                            float radius,
-                                            struct PonkoQueryFilter3D filter,
-                                            struct PonkoEntity *out_entities,
-                                            size_t capacity,
-                                            size_t *out_count);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_overlap_box3d_ex")
-enum PonkoStatus ponko_ctx_overlap_box3d(struct PonkoCtx *ctx,
-                                         struct PonkoVec3 center,
-                                         struct PonkoVec3 size,
-                                         struct PonkoQuat rotation,
-                                         struct PonkoQueryFilter3D filter,
-                                         struct PonkoEntity *out_entities,
-                                         size_t capacity,
-                                         size_t *out_count);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_overlap_capsule3d_ex")
-enum PonkoStatus ponko_ctx_overlap_capsule3d(struct PonkoCtx *ctx,
-                                             struct PonkoVec3 center,
-                                             float height,
-                                             float radius,
-                                             struct PonkoQueryFilter3D filter,
-                                             struct PonkoEntity *out_entities,
-                                             size_t capacity,
-                                             size_t *out_count);
 
 enum PonkoStatus ponko_ctx_apply_impulse3d(struct PonkoCtx *ctx,
                                            uint64_t entity,
@@ -7739,159 +7649,15 @@ enum PonkoStatus ponko_collider_groups(struct PonkoWorld *world,
                                        uint64_t entity,
                                        struct PonkoCollisionGroups *out_groups);
 
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_cast_ray2d_ex")
-enum PonkoStatus ponko_ctx_cast_ray2d(struct PonkoCtx *ctx,
-                                      struct PonkoVec2 origin,
-                                      struct PonkoVec2 direction,
-                                      float max_distance,
-                                      struct PonkoQueryFilter2D filter,
-                                      struct PonkoCollisionGroups groups,
-                                      bool *out_found,
-                                      struct PonkoRayHit *out_hit);
+enum PonkoStatus ponko_set_collider_one_way(struct PonkoWorld *world,
+                                            uint64_t entity,
+                                            struct PonkoVec2 up);
 
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_cast_ray2d_all_ex")
-enum PonkoStatus ponko_ctx_cast_ray2d_all(struct PonkoCtx *ctx,
-                                          struct PonkoVec2 origin,
-                                          struct PonkoVec2 direction,
-                                          float max_distance,
-                                          struct PonkoQueryFilter2D filter,
-                                          struct PonkoCollisionGroups groups,
-                                          struct PonkoRayHit *out_hits,
-                                          size_t capacity,
-                                          size_t *out_count);
+enum PonkoStatus ponko_collider_one_way(struct PonkoWorld *world,
+                                        uint64_t entity,
+                                        struct PonkoVec2 *out_up);
 
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_cast_circle2d_ex")
-enum PonkoStatus ponko_ctx_cast_circle2d(struct PonkoCtx *ctx,
-                                         struct PonkoVec2 origin,
-                                         float radius,
-                                         struct PonkoVec2 direction,
-                                         float max_distance,
-                                         struct PonkoQueryFilter2D filter,
-                                         struct PonkoCollisionGroups groups,
-                                         bool *out_found,
-                                         struct PonkoRayHit *out_hit);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_cast_box2d_ex")
-enum PonkoStatus ponko_ctx_cast_box2d(struct PonkoCtx *ctx,
-                                      struct PonkoVec2 origin,
-                                      struct PonkoVec2 size,
-                                      float rotation,
-                                      struct PonkoVec2 direction,
-                                      float max_distance,
-                                      struct PonkoQueryFilter2D filter,
-                                      struct PonkoCollisionGroups groups,
-                                      bool *out_found,
-                                      struct PonkoRayHit *out_hit);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_cast_capsule2d_ex")
-enum PonkoStatus ponko_ctx_cast_capsule2d(struct PonkoCtx *ctx,
-                                          struct PonkoVec2 origin,
-                                          float height,
-                                          float radius,
-                                          struct PonkoVec2 direction,
-                                          float max_distance,
-                                          struct PonkoQueryFilter2D filter,
-                                          struct PonkoCollisionGroups groups,
-                                          bool *out_found,
-                                          struct PonkoRayHit *out_hit);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_overlap_point2d_ex")
-enum PonkoStatus ponko_ctx_overlap_point2d(struct PonkoCtx *ctx,
-                                           struct PonkoVec2 point,
-                                           struct PonkoQueryFilter2D filter,
-                                           struct PonkoCollisionGroups groups,
-                                           struct PonkoEntity *out_entities,
-                                           size_t capacity,
-                                           size_t *out_count);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_overlap_circle2d_ex")
-enum PonkoStatus ponko_ctx_overlap_circle2d(struct PonkoCtx *ctx,
-                                            struct PonkoVec2 center,
-                                            float radius,
-                                            struct PonkoQueryFilter2D filter,
-                                            struct PonkoCollisionGroups groups,
-                                            struct PonkoEntity *out_entities,
-                                            size_t capacity,
-                                            size_t *out_count);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_overlap_box2d_ex")
-enum PonkoStatus ponko_ctx_overlap_box2d(struct PonkoCtx *ctx,
-                                         struct PonkoVec2 center,
-                                         struct PonkoVec2 size,
-                                         float rotation,
-                                         struct PonkoQueryFilter2D filter,
-                                         struct PonkoCollisionGroups groups,
-                                         struct PonkoEntity *out_entities,
-                                         size_t capacity,
-                                         size_t *out_count);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_overlap_capsule2d_ex")
-enum PonkoStatus ponko_ctx_overlap_capsule2d(struct PonkoCtx *ctx,
-                                             struct PonkoVec2 center,
-                                             float height,
-                                             float radius,
-                                             struct PonkoQueryFilter2D filter,
-                                             struct PonkoCollisionGroups groups,
-                                             struct PonkoEntity *out_entities,
-                                             size_t capacity,
-                                             size_t *out_count);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_closest_point2d_ex")
-enum PonkoStatus ponko_ctx_closest_point2d(struct PonkoCtx *ctx,
-                                           struct PonkoVec2 point,
-                                           float max_distance,
-                                           struct PonkoQueryFilter2D filter,
-                                           struct PonkoCollisionGroups groups,
-                                           bool *out_found,
-                                           struct PonkoPointHit2D *out_hit);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_penetrations2d_ex")
-enum PonkoStatus ponko_ctx_penetrations2d(struct PonkoCtx *ctx,
-                                          struct PonkoCollider shape,
-                                          struct PonkoVec2 position,
-                                          float rotation,
-                                          struct PonkoQueryFilter2D filter,
-                                          struct PonkoCollisionGroups groups,
-                                          struct PonkoPenetration2D *out_penetrations,
-                                          size_t capacity,
-                                          size_t *out_count);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_cast_box3d_ex")
-enum PonkoStatus ponko_ctx_cast_box3d(struct PonkoCtx *ctx,
-                                      struct PonkoVec3 origin,
-                                      struct PonkoVec3 size,
-                                      struct PonkoQuat rotation,
-                                      struct PonkoVec3 direction,
-                                      float max_distance,
-                                      struct PonkoQueryFilter3D filter,
-                                      bool *out_found,
-                                      struct PonkoHit3D *out_hit);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_overlap_point3d_ex")
-enum PonkoStatus ponko_ctx_overlap_point3d(struct PonkoCtx *ctx,
-                                           struct PonkoVec3 point,
-                                           struct PonkoQueryFilter3D filter,
-                                           struct PonkoEntity *out_entities,
-                                           size_t capacity,
-                                           size_t *out_count);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_closest_point3d_ex")
-enum PonkoStatus ponko_ctx_closest_point3d(struct PonkoCtx *ctx,
-                                           struct PonkoVec3 point,
-                                           float max_distance,
-                                           struct PonkoQueryFilter3D filter,
-                                           bool *out_found,
-                                           struct PonkoPointHit3D *out_hit);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_penetrations3d_ex")
-enum PonkoStatus ponko_ctx_penetrations3d(struct PonkoCtx *ctx,
-                                          struct PonkoCollider3D shape,
-                                          struct PonkoVec3 position,
-                                          struct PonkoQuat rotation,
-                                          struct PonkoQueryFilter3D filter,
-                                          struct PonkoPenetration3D *out_penetrations,
-                                          size_t capacity,
-                                          size_t *out_count);
+enum PonkoStatus ponko_ctx_drop_through(struct PonkoCtx *ctx, uint64_t entity, bool *out_dropped);
 
 /* Unstable: experimental (book/src/webrtc.md) */
 enum PonkoStatus ponko_net_messages_rtc_host(struct PonkoLobby *lobby,
@@ -8255,10 +8021,6 @@ enum PonkoStatus ponko_ctx_stream_mesh(struct PonkoCtx *ctx,
 enum PonkoStatus ponko_ctx_set_upload_budget(struct PonkoCtx *ctx, bool has_budget, uint64_t bytes);
 
 enum PonkoStatus ponko_ctx_set_deterministic_uploads(struct PonkoCtx *ctx, bool on);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_upload_stats_ex")
-enum PonkoStatus ponko_ctx_upload_stats(struct PonkoCtx *ctx,
-                                        struct PonkoUploadStats *out_stats);
 
 enum PonkoStatus ponko_ctx_upload_stats_ex(struct PonkoCtx *ctx,
                                            struct PonkoUploadStatsEx *out_stats);
@@ -9294,16 +9056,6 @@ void ponko_mesh_data_free(struct PonkoMeshData *data);
 enum PonkoStatus ponko_mesh_data_view(const struct PonkoMeshData *data,
                                       struct PonkoMeshView *out_view);
 
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_create_material_ex")
-enum PonkoStatus ponko_ctx_create_material(struct PonkoCtx *ctx,
-                                           const struct PonkoMaterialDesc *desc,
-                                           struct PonkoMaterial *out_material);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_update_material_ex")
-enum PonkoStatus ponko_ctx_update_material(struct PonkoCtx *ctx,
-                                           struct PonkoMaterial material,
-                                           const struct PonkoMaterialDesc *desc);
-
 enum PonkoStatus ponko_ctx_loaded_materials(struct PonkoCtx *ctx,
                                             const char *name,
                                             struct PonkoMaterial *out_materials,
@@ -9408,23 +9160,10 @@ enum PonkoStatus ponko_ctx_reflection_camera(struct PonkoCtx *ctx,
                                              float level,
                                              struct PonkoTargetCamera *out_camera);
 
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_set_target_cameras_ex")
-enum PonkoStatus ponko_ctx_set_target_cameras(struct PonkoCtx *ctx,
-                                              const struct PonkoTargetCamera *cameras,
-                                              size_t count);
-
 enum PonkoStatus ponko_ctx_target_cameras(struct PonkoCtx *ctx,
                                           struct PonkoTargetCamera *out_cameras,
                                           size_t capacity,
                                           size_t *out_count);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_camera3d_ex")
-enum PonkoStatus ponko_ctx_camera3d(struct PonkoCtx *ctx,
-                                    struct PonkoCamera3D *out_camera);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_set_camera3d_ex")
-enum PonkoStatus ponko_ctx_set_camera3d(struct PonkoCtx *ctx,
-                                        const struct PonkoCamera3D *camera);
 
 enum PonkoStatus ponko_ctx_set_occlusion_culling(struct PonkoCtx *ctx, bool on);
 
@@ -9437,25 +9176,9 @@ enum PonkoStatus ponko_ctx_screen_ray(struct PonkoCtx *ctx,
                                       struct PonkoVec3 *out_origin,
                                       struct PonkoVec3 *out_direction);
 
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_lighting_ex")
-enum PonkoStatus ponko_ctx_lighting(struct PonkoCtx *ctx,
-                                    struct PonkoLighting *out_lighting);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_set_lighting_ex")
-enum PonkoStatus ponko_ctx_set_lighting(struct PonkoCtx *ctx,
-                                        const struct PonkoLighting *lighting);
-
 enum PonkoStatus ponko_ctx_sky(struct PonkoCtx *ctx, struct PonkoSky *out_sky);
 
 enum PonkoStatus ponko_ctx_set_sky(struct PonkoCtx *ctx, const struct PonkoSky *sky);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_post_ex")
-enum PonkoStatus ponko_ctx_post(struct PonkoCtx *ctx,
-                                struct PonkoPost *out_post);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_set_post_ex")
-enum PonkoStatus ponko_ctx_set_post(struct PonkoCtx *ctx,
-                                    const struct PonkoPost *post);
 
 enum PonkoStatus ponko_graphics_quality_preset(uint32_t level,
                                                struct PonkoGraphicsQuality *out_quality);
@@ -9744,16 +9467,6 @@ enum PonkoStatus ponko_crowd_animation_clip(const struct PonkoCrowdAnimation *an
                                             const char *name,
                                             uint16_t *out_index);
 
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_create_crowd_ex")
-enum PonkoStatus ponko_ctx_create_crowd(struct PonkoCtx *ctx,
-                                        const struct PonkoCrowdAnimation *animation,
-                                        const struct PonkoCrowdLevel *levels,
-                                        size_t level_count,
-                                        const struct PonkoCrowdInstance *instances,
-                                        size_t count,
-                                        struct PonkoCrowdOptions options,
-                                        struct PonkoCrowd *output);
-
 struct PonkoCrowdDesc ponko_crowd_desc_defaults(void);
 
 enum PonkoStatus ponko_ctx_create_crowd_ex(struct PonkoCtx *ctx,
@@ -9828,10 +9541,7 @@ enum PonkoStatus ponko_tilemap_update(struct PonkoWorld *world,
 
 uint64_t ponko_entity_bits(struct PonkoEntity entity);
 
-struct PonkoDrawParams ponko_draw_params_with_space(struct PonkoDrawParams params,
-                                                    enum PonkoDrawSpace space);
-
-struct PonkoDrawParams ponko_draw_params_default(void);
+enum PonkoStatus ponko_draw_params_defaults(struct PonkoDrawParams *params);
 
 enum PonkoStatus ponko_ctx_ui_set_accessible_name(struct PonkoCtx *ctx,
                                                   uint64_t target,
@@ -10258,12 +9968,6 @@ enum PonkoStatus ponko_ctx_ui_push_screen_with_mode(struct PonkoCtx *ctx,
                                                     uint64_t root,
                                                     uint32_t mode);
 
-PONKO_DEPRECATED_WITH_NOTE("use ponko_ctx_ui_push_screen_with_mode; ABI 3 removes ponko_ctx_ui_push_screen")
-enum PonkoStatus ponko_ctx_ui_push_screen(struct PonkoCtx *ctx,
-                                          uint64_t target,
-                                          uint64_t root,
-                                          bool modal);
-
 enum PonkoStatus ponko_ctx_ui_pop_screen(struct PonkoCtx *ctx, uint64_t target, uint64_t *out_root);
 
 enum PonkoStatus ponko_ctx_ui_top_screen(struct PonkoCtx *ctx, uint64_t target, uint64_t *out_root);
@@ -10292,20 +9996,9 @@ enum PonkoStatus ponko_ctx_ui_wants_pointer(struct PonkoCtx *ctx,
 
 enum PonkoStatus ponko_ctx_ui_wants_keyboard(struct PonkoCtx *ctx, bool *out_wanted);
 
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_ui_next_event_ex")
-enum PonkoStatus ponko_ctx_ui_next_event(struct PonkoCtx *ctx,
-                                         uint64_t target,
-                                         struct PonkoUiEvent *out_event);
-
 enum PonkoStatus ponko_ctx_ui_layout(struct PonkoCtx *ctx,
                                      uint64_t target,
                                      struct PonkoVec2 viewport);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_ui_frame_ex")
-enum PonkoStatus ponko_ctx_ui_frame(struct PonkoCtx *ctx,
-                                    uint64_t target,
-                                    struct PonkoVec2 viewport,
-                                    const struct PonkoUiInput *input);
 
 enum PonkoStatus ponko_ctx_ui_insert_text(struct PonkoCtx *ctx, const char *text);
 
@@ -10322,16 +10015,6 @@ struct PonkoUiLayout ponko_ui_layout_anchored(float x, float y, float width, flo
 struct PonkoUiLayout ponko_ui_layout_centered(float width, float height);
 
 struct PonkoUiTheme ponko_ui_theme_default(void);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_ui_theme_ex")
-enum PonkoStatus ponko_ctx_ui_theme(struct PonkoCtx *ctx,
-                                    uint64_t target,
-                                    struct PonkoUiTheme *out_theme);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_ui_set_theme_ex")
-enum PonkoStatus ponko_ctx_ui_set_theme(struct PonkoCtx *ctx,
-                                        uint64_t target,
-                                        const struct PonkoUiTheme *theme);
 
 enum PonkoStatus ponko_ctx_ui_paint(struct PonkoCtx *ctx,
                                     uint64_t target,
@@ -11027,72 +10710,6 @@ enum PonkoStatus ponko_ctx_debug_collider_distance(struct PonkoCtx *ctx, float *
 
 enum PonkoStatus ponko_ctx_debug_stats(struct PonkoCtx *ctx, struct PonkoDebugStats *out_stats);
 
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_debug_line2d_ex")
-enum PonkoStatus ponko_ctx_debug_line2d(struct PonkoCtx *ctx,
-                                        struct PonkoVec2 a,
-                                        struct PonkoVec2 b,
-                                        struct PonkoColor color,
-                                        const struct PonkoDebugStyle *style);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_debug_ray2d_ex")
-enum PonkoStatus ponko_ctx_debug_ray2d(struct PonkoCtx *ctx,
-                                       struct PonkoVec2 origin,
-                                       struct PonkoVec2 direction,
-                                       struct PonkoColor color,
-                                       const struct PonkoDebugStyle *style);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_debug_arrow2d_ex")
-enum PonkoStatus ponko_ctx_debug_arrow2d(struct PonkoCtx *ctx,
-                                         struct PonkoVec2 from,
-                                         struct PonkoVec2 to,
-                                         struct PonkoColor color,
-                                         const struct PonkoDebugStyle *style);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_debug_box2d_ex")
-enum PonkoStatus ponko_ctx_debug_box2d(struct PonkoCtx *ctx,
-                                       struct PonkoVec2 center,
-                                       struct PonkoVec2 size,
-                                       struct PonkoColor color,
-                                       const struct PonkoDebugStyle *style);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_debug_circle2d_ex")
-enum PonkoStatus ponko_ctx_debug_circle2d(struct PonkoCtx *ctx,
-                                          struct PonkoVec2 center,
-                                          float radius,
-                                          struct PonkoColor color,
-                                          const struct PonkoDebugStyle *style);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_debug_capsule2d_ex")
-enum PonkoStatus ponko_ctx_debug_capsule2d(struct PonkoCtx *ctx,
-                                           struct PonkoVec2 a,
-                                           struct PonkoVec2 b,
-                                           float radius,
-                                           struct PonkoColor color,
-                                           const struct PonkoDebugStyle *style);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_debug_polyline2d_ex")
-enum PonkoStatus ponko_ctx_debug_polyline2d(struct PonkoCtx *ctx,
-                                            const struct PonkoVec2 *points,
-                                            size_t count,
-                                            bool closed,
-                                            struct PonkoColor color,
-                                            const struct PonkoDebugStyle *style);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_debug_grid2d_ex")
-enum PonkoStatus ponko_ctx_debug_grid2d(struct PonkoCtx *ctx,
-                                        struct PonkoVec2 center,
-                                        float cell,
-                                        uint32_t cells,
-                                        struct PonkoColor color,
-                                        const struct PonkoDebugStyle *style);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_debug_text2d_ex")
-enum PonkoStatus ponko_ctx_debug_text2d(struct PonkoCtx *ctx,
-                                        struct PonkoVec2 at,
-                                        const char *label,
-                                        struct PonkoColor color,
-                                        const struct PonkoDebugStyle *style);
-
 enum PonkoStatus ponko_ctx_debug_line2d_ex(struct PonkoCtx *ctx,
                                            struct PonkoVec2 a,
                                            struct PonkoVec2 b,
@@ -11234,11 +10851,6 @@ enum PonkoStatus ponko_set_collider_ex(struct PonkoWorld *world,
 enum PonkoStatus ponko_collider_ex(struct PonkoWorld *world,
                                    uint64_t entity,
                                    struct PonkoColliderEx *out);
-
-PONKO_DEPRECATED_WITH_NOTE("renamed ponko_collider_ex; ABI 3 removes this name")
-enum PonkoStatus ponko_get_collider_ex(struct PonkoWorld *world,
-                                       uint64_t entity,
-                                       struct PonkoColliderEx *out);
 
 enum PonkoStatus ponko_query_filter_ex_defaults(struct PonkoQueryFilterEx *filter);
 
@@ -11906,13 +11518,6 @@ enum PonkoStatus ponko_ctx_gesture_settings(struct PonkoCtx *ctx,
 
 enum PonkoStatus ponko_ctx_set_gesture_settings(struct PonkoCtx *ctx,
                                                 const struct PonkoGestureSettings *settings);
-
-PONKO_DEPRECATED_WITH_NOTE("ABI 3 removes this fixed-layout form; use ponko_ctx_set_touch_controls_ex")
-enum PonkoStatus ponko_ctx_set_touch_controls(struct PonkoCtx *ctx,
-                                              const struct PonkoTouchControl *controls,
-                                              size_t count,
-                                              uint32_t show,
-                                              bool over_screens);
 
 enum PonkoStatus ponko_ctx_remove_touch_controls(struct PonkoCtx *ctx);
 

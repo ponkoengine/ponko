@@ -9,7 +9,6 @@
 # shows. A headless run discards the queue, so nothing is observable.
 ponko_ctx_clear                   # sets the background of a frame that is only drawn in a window
 ponko_ctx_draw                    # queues a sprite; headless runs discard the draw list
-ponko_ctx_draw_ex                 # queues a sprite with options; same
 ponko_ctx_draw_text               # headless runs skip text layout entirely (no font atlas without a GPU)
 ponko_ctx_warm_render_pipelines   # builds GPU pipelines; does nothing without a renderer
 

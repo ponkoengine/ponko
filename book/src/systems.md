@@ -209,20 +209,18 @@ What follows from that:
   in `BeforePhysics`; leave `NavAgent` off that entity.
 - **Destinations and obstacles go before the navigation step**, in the
   same tick, wherever you put it.
-- **The blend is for drawing.** `interpolate_physics3d` runs before your
-  frame systems, so cameras, animation and drawing see the smooth pose. It
-  only changes `d3::Transform`, of the bodies and of what is
-  [attached](hierarchy.md#transforms) to them; `ctx.physics3d.position(e)` stays the
-  stepped pose. Simulation systems *after* the step always read the stepped
-  pose. One *before* the step reads whatever the last frame drew, which in
-  a window is the blend, a little behind the stepped pose (headless runs
-  never blend). Gameplay that needs the exact pose before the step reads
-  it from `ctx.physics3d`. A transform you change between steps is left
-  alone by the blend and teleports the body at the next step; an entity
-  you removed is skipped, and its body leaves at the next step.
-  In 2D `interpolate_physics` does the same with `d2::Transform`, and puts
-  the stepped pose back before each tick: there every simulation system and
-  every save sees exact steps.
+- **The blend is for drawing.** `interpolate_physics` (2D) and
+  `interpolate_physics3d` run before your frame systems, so cameras,
+  animation and drawing see the smooth pose. They only change `Transform`,
+  of the bodies and of what is [attached](hierarchy.md#transforms) to them.
+  Before each tick the pose of the last step is back: every simulation
+  system, before the step or after it, reads exact steps whatever the frame
+  rate, and so does every world save, also one made in a frame system.
+  Headless runs never blend. In a frame system, `ctx.physics3d.position(e)`
+  is the stepped pose. A position you set between steps isn't blended and
+  teleports the body at the next step; a rotation you set is drawn as you set
+  it, and the body still moves smoothly. An entity you removed is skipped,
+  and its body leaves at the next step.
 
 `tests/step_inputs.rs` holds each of these as a test.
 
