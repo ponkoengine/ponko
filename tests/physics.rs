@@ -584,3 +584,46 @@ fn a_body_has_its_own_mass_and_center_and_spins_when_pushed_at_its_edge() {
         assert_eq!(v.angular.abs() > 0.01, body.mass.is_none(), "{v:?}");
     });
 }
+
+/// How far a crate goes with a platform that goes `way` in two seconds, moved
+/// by its transform.
+#[test]
+fn a_platform_moved_by_its_transform_carries_a_crate() {
+    #[derive(Clone, Copy, Component)]
+    struct Platform(Vec2);
+    for way in [vec2(120.0, 0.0), vec2(0.0, 120.0), vec2(0.0, -120.0)] {
+        let mut world = Game::new("t", 1, 1)
+            .physics(vec2(0.0, 980.0))
+            .sim_system(move |ctx: &mut Ctx| {
+                // It rests for a second first: a sleeping crate wakes up.
+                let gone = ((ctx.time.sim_time() as f32 - 1.0) / 2.0).clamp(0.0, 1.0);
+                ctx.world
+                    .query::<(&Platform, &mut Transform2D)>()
+                    .for_each(|(p, t)| t.position = p.0 + way * gone);
+            })
+            .run_headless_with(200, move |ctx| {
+                let at = vec2(0.0, 100.0);
+                ctx.world.spawn((
+                    Transform2D::at(at),
+                    Platform(at),
+                    RigidBody::kinematic(),
+                    Collider::rect(vec2(80.0, 10.0)),
+                ));
+                ctx.world.spawn((
+                    Transform2D::at(vec2(0.0, 85.0)),
+                    RigidBody::dynamic(),
+                    Collider::rect(vec2(20.0, 20.0)),
+                ));
+            });
+        let mut found = [Vec2::ZERO; 2];
+        world
+            .query::<(&Transform2D, Option<&Platform>, &Velocity)>()
+            .for_each(|(t, p, v)| {
+                found[usize::from(p.is_none())] = t.position;
+                assert!(v.linear.length() < 1.0, "all is at rest at the end");
+            });
+        assert_eq!(found[0], vec2(0.0, 100.0) + way, "exactly where it was put");
+        let gone = found[1] - vec2(0.0, 85.0);
+        assert!((gone - way).length() < 12.0, "{way}: the crate went {gone}");
+    }
+}

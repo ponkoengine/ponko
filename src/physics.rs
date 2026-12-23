@@ -118,7 +118,9 @@ impl RigidBody {
             ..Self::dynamic()
         }
     }
-    /// A body only you move.
+    /// A body only you move (platforms, lifts, doors), through its
+    /// [`d2::Transform`](crate::d2::Transform) or its [`Velocity`]. It carries
+    /// what stands on it: see [`BodyKind::Kinematic`].
     ///
     /// ```
     /// use ponko::prelude::*;
@@ -602,6 +604,9 @@ pub struct Physics {
     links: LinkTable<Link>,
     /// Entity indices to remove, sorted (reused).
     gone: Vec<u32>,
+    /// The kinematic bodies whose transform the game set, and where they are
+    /// after this step (reused; empty between steps).
+    moves: Vec<(Entity, Vec2, f32)>,
     /// The colliders this step took out and whose they were: rapier reports
     /// the collisions they end during the step, by collider. Empty between
     /// steps.
@@ -670,6 +675,7 @@ impl Physics {
             world,
             links: LinkTable::default(),
             gone: Vec::new(),
+            moves: Vec::new(),
             dropped: Vec::new(),
             dropping: Vec::new(),
             pushes: Vec::new(),
@@ -1309,16 +1315,17 @@ pub fn step_physics_access() -> crate::access::SystemAccess {
 /// (and a future scheduler) can see and supply exactly these inputs.
 fn step(physics: &mut Physics, world: &mut World, events: &mut Events, dt: f32) {
     physics.step += 1;
+    physics.world.integration_parameters.dt = dt;
     sync_into(physics, world);
     character::move_characters(physics, world, dt);
     physics.world.gravity = to_rp(physics.gravity);
-    physics.world.integration_parameters.dt = dt;
     let hooks = one_way::Hooks {
         links: &physics.links,
         dropping: &physics.dropping,
     };
     physics.world.step_with_events(&hooks, &physics.collector);
     physics.end_drops();
+    physics.end_moves();
     write_back(physics, world);
     physics.dropped.sort_unstable_by_key(|(c, _)| c.into_raw_parts());
     while let Ok(event) = physics.collisions.try_recv() {
@@ -1353,8 +1360,8 @@ type Drawn2D = hierarchy::DrawnPoses<Transform2D>;
 /// The blend is only for frames: before each tick every transform is back at
 /// the pose of the last step, so simulation systems see exact steps, and so
 /// do world saves, also one made in a frame system. A position you set (a
-/// teleport) isn't blended; move a kinematic body by its [`Velocity`] to have
-/// it drawn smoothly. A rotation you set is drawn as you set it, and the body
+/// teleport) isn't blended, but that of a kinematic body is: it moves there
+/// ([`BodyKind::Kinematic`]). A rotation you set is drawn as you set it, and the body
 /// still moves smoothly. While [`pause`](Physics::pause) holds the
 /// step, bodies are drawn where the last step left them. Does nothing in
 /// headless runs, where frames and ticks line up.
@@ -1444,9 +1451,42 @@ pub fn interpolate_physics_access() -> crate::access::SystemAccess {
         .write_resource::<Drawn2D>()
 }
 
+/// A kinematic body whose transform the game set further than this away, in
+/// pixels, is put there instead of moved.
+pub(crate) const FARTHEST_MOVE: f32 = 64.0;
+
+/// Gives a kinematic body the speed that takes it in one step to where the
+/// game put it, and as far as its `own` velocity takes it from there: so it
+/// carries and pushes. Gives where that is, or `None` if it is too far to be
+/// a move.
+fn start_move(body: &mut rp::RigidBody, to: &Transform2D, own: Velocity, dt: f32) -> Option<(Vec2, f32)> {
+    let from = *body.position();
+    let turn = to.rotation - from.rotation.angle();
+    let turn = turn - TAU * (turn / TAU).round();
+    let far = to.position.distance(from_rp(from.translation));
+    if !(dt > 0.0 && far <= FARTHEST_MOVE && turn.abs() <= std::f32::consts::FRAC_PI_2) {
+        return None;
+    }
+    // Bodies move by their center of mass, and turn around it.
+    let center = body.local_center_of_mass();
+    let put = rp::Pose::new(to_rp(to.position), to.rotation);
+    let rotation = to.rotation + own.angular * dt;
+    let reached = put.transform_point(center) + to_rp(own.linear * dt);
+    let linear = from_rp(reached - from.transform_point(center)) / dt;
+    let angular = turn / dt + own.angular;
+    set_velocity(body, Velocity { linear, angular });
+    let at = if own == Velocity::default() {
+        to.position
+    } else {
+        from_rp(reached - rp::Pose::new(rp::Vector::ZERO, rotation).transform_point(center))
+    };
+    Some((at, rotation))
+}
+
 /// New bodies in, your changes applied, gone ones out.
 fn sync_into(physics: &mut Physics, world: &mut World) {
     let step = physics.step;
+    let dt = physics.world.integration_parameters.dt;
     let loads = crate::reflect::world_loads(world);
     if loads != physics.world_loads {
         physics.world_loads = loads;
@@ -1510,13 +1550,6 @@ fn sync_into(physics: &mut Physics, world: &mut World) {
             }
             // `bodies.get_mut` marks a body as changed (rapier then redoes its
             // broad phase and wakes it), so only touch bodies you changed.
-            if link.transform != *t
-                && let Some(body) = physics.world.bodies.get_mut(link.body)
-            {
-                body.set_position(rp::Pose::new(to_rp(t.position), t.rotation), true);
-                physics.fixed_changes += u64::from(link.rigid.kind == BodyKind::Fixed);
-                link.transform = *t;
-            }
             if let Some(&v) = velocity
                 && link.velocity != v
                 && let Some(body) = physics.world.bodies.get_mut(link.body)
@@ -1526,6 +1559,19 @@ fn sync_into(physics: &mut Physics, world: &mut World) {
                 link.velocity = v;
             }
             link.pushed = Velocity::default();
+            if link.transform != *t
+                && let Some(body) = physics.world.bodies.get_mut(link.body)
+            {
+                let moves = link.rigid.kind == BodyKind::Kinematic && !character;
+                if moves && let Some((at, turn)) = start_move(body, t, link.velocity, dt) {
+                    physics.moves.push((e, at, turn));
+                    link.transform.scale = t.scale;
+                } else {
+                    body.set_position(rp::Pose::new(to_rp(t.position), t.rotation), true);
+                    link.transform = *t;
+                }
+                physics.fixed_changes += u64::from(link.rigid.kind == BodyKind::Fixed);
+            }
         });
     // Disabled entities (the query above skips them) keep their bodies,
     // switched off, so they go on as they were.
@@ -1548,6 +1594,21 @@ fn sync_into(physics: &mut Physics, world: &mut World) {
     // Despawned entities and ones that lost a physics component, in index
     // order so runs stay deterministic.
     physics.remove_where(|l| l.seen != step);
+}
+
+impl Physics {
+    /// The bodies of `moves` are exactly where they were told to be, and only
+    /// have their own velocity left.
+    fn end_moves(&mut self) {
+        for &(e, at, rotation) in &self.moves {
+            if let Some(link) = self.links.get(e)
+                && let Some(body) = self.world.bodies.get_mut(link.body)
+            {
+                body.set_position(rp::Pose::new(to_rp(at), rotation), true);
+                set_velocity(body, link.velocity);
+            }
+        }
+    }
 }
 
 fn write_back(physics: &mut Physics, world: &mut World) {
@@ -1588,6 +1649,18 @@ fn write_back(physics: &mut Physics, world: &mut World) {
                 *velocity = v;
             }
         });
+    // To the bit what the game wrote, so that it finds what it put there.
+    let mut moves = std::mem::take(&mut physics.moves);
+    for (e, at, rotation) in moves.drain(..) {
+        if let Some(link) = physics.links.get_mut(e)
+            && let Some(t) = world.get_mut::<Transform2D>(e)
+        {
+            t.position = at;
+            t.rotation = rotation;
+            link.transform = *t;
+        }
+    }
+    physics.moves = moves;
 }
 
 #[cfg(test)]

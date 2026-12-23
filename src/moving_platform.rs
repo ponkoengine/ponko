@@ -20,7 +20,7 @@ use ponko_ecs::{Component, World};
 /// fn setup(ctx: &mut Ctx) {
 ///     let way = MovingPlatform::new([vec3(0.0, 80.0, 0.0), vec3(120.0, 80.0, 0.0)], 40.0);
 ///     let shape = d2::Collider::rect(vec2(48.0, 8.0));
-///     ctx.world.spawn((way, d2::Transform::default(), d2::RigidBody::kinematic(), d2::Velocity::default(), shape));
+///     ctx.world.spawn((way, d2::Transform::default(), d2::RigidBody::kinematic(), shape));
 /// }
 /// # let mut world = Game::new("t", 1, 1).physics(Vec2::ZERO).run_headless_with(60, setup);
 /// # let mut x = 0.0;
@@ -37,8 +37,8 @@ use ponko_ecs::{Component, World};
 /// replicate its transform.
 ///
 /// Give it a kinematic [`d2::RigidBody`](crate::d2::RigidBody) (or
-/// [`d3::RigidBody`](crate::d3::RigidBody)) to stand on, and a
-/// [`d2::Velocity`](crate::d2::Velocity) as well to carry crates.
+/// [`d3::RigidBody`](crate::d3::RigidBody)) to stand on: it carries crates
+/// and characters.
 ///
 /// Reflected as `MovingPlatform`, so levels, prefabs and saves can have it.
 #[derive(Debug, Clone, Default, PartialEq, Component, serde::Serialize, serde::Deserialize)]
