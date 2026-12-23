@@ -3,7 +3,7 @@
 //! bytes per tick is what it would send over the network.
 use std::thread;
 
-use ponko::net::Net;
+use ponko::net::Lockstep;
 use ponko::prelude::{Ctx, Game};
 
 use crate::Bench;
@@ -13,10 +13,12 @@ pub const TICKS: u64 = 10_000;
 struct Total(u64);
 
 fn sim(ctx: &mut Ctx) {
-    ctx.net.set_input(&(ctx.time.sim_tick() as u32, ctx.net.player() as u8));
+    ctx.net
+        .lockstep
+        .set_input(&(ctx.time.sim_tick() as u32, ctx.net.lockstep.player() as u8));
     let mut sum = 0;
-    for p in 0..ctx.net.players() {
-        if let Some((tick, _)) = ctx.net.input::<(u32, u8)>(p) {
+    for p in 0..ctx.net.lockstep.players() {
+        if let Some((tick, _)) = ctx.net.lockstep.input::<(u32, u8)>(p) {
             sum += u64::from(tick);
         }
     }
@@ -43,14 +45,14 @@ pub fn run(b: &mut Bench) {
         3,
         || (),
         |_| {
-            let peers: Vec<_> = Net::loopback(2)
+            let peers: Vec<_> = Lockstep::loopback(2)
                 .into_iter()
                 .map(|net| {
                     thread::spawn(move || {
                         let world = game()
                             .lockstep(net)
                             .sim_system(|ctx: &mut Ctx| {
-                                let sent = ctx.net.stats().bytes_sent;
+                                let sent = ctx.net.lockstep.stats().bytes_sent;
                                 ctx.world.insert_resource(Sent(sent));
                             })
                             .run_headless_with(TICKS, |ctx| ctx.world.insert_resource(Total(0)));

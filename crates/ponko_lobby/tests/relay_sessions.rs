@@ -1,5 +1,5 @@
 //! Game sessions through the lobby server's relay: a lockstep session
-//! (`Net::host_relay`, `Net::join_relay`) and a message endpoint
+//! (`Lockstep::host_relay`, `Lockstep::join_relay`) and a message endpoint
 //! (`NetMessages::host_relay`, `NetMessages::join_relay`) with the same API
 //! as over UDP, through the real server, over in-memory links that delay,
 //! reorder and lose datagrams, and over UDP sockets on this machine.
@@ -10,7 +10,7 @@ use std::thread;
 use std::time::Duration;
 
 use ponko::net::lobby::LobbyClient;
-use ponko::net::{Lane, LoopbackLink, MessageEvent, Net, NetMessages, PeerId};
+use ponko::net::{Lane, Lockstep, LoopbackLink, MessageEvent, NetMessages, PeerId};
 use ponko::prelude::*;
 use ponko_lobby::{LobbyLimits, LobbyServer};
 
@@ -75,18 +75,18 @@ struct Outcome {
 /// changes the sum.
 fn fold(ctx: &mut Ctx) {
     let tick = ctx.time.sim_tick();
-    let me = ctx.net.player() as u64;
-    ctx.net.set_input(&(tick * 31 + me * 7));
+    let me = ctx.net.lockstep.player() as u64;
+    ctx.net.lockstep.set_input(&(tick * 31 + me * 7));
     let mut sum = ctx.world.resource::<Sum>().0;
-    for p in 0..ctx.net.players() {
-        let input = ctx.net.input::<u64>(p).unwrap_or(u64::MAX);
+    for p in 0..ctx.net.lockstep.players() {
+        let input = ctx.net.lockstep.input::<u64>(p).unwrap_or(u64::MAX);
         sum = sum.wrapping_mul(1_000_003).wrapping_add(input ^ p as u64);
     }
     ctx.world.resource_mut::<Sum>().0 = sum;
 }
 
 /// Runs each session in its own game and thread for `ticks`.
-fn play(nets: Vec<Net>, ticks: u64) -> Vec<Outcome> {
+fn play(nets: Vec<Lockstep>, ticks: u64) -> Vec<Outcome> {
     let runs: Vec<_> = nets
         .into_iter()
         .map(|net| {
@@ -98,8 +98,8 @@ fn play(nets: Vec<Net>, ticks: u64) -> Vec<Outcome> {
                         if ctx.time.sim_tick() + 1 == ticks {
                             let outcome = Outcome {
                                 sum: ctx.world.resource::<Sum>().0,
-                                desync: ctx.net.desync().is_some(),
-                                player: ctx.net.player(),
+                                desync: ctx.net.lockstep.desync().is_some(),
+                                player: ctx.net.lockstep.player(),
                             };
                             ctx.world.insert_resource(outcome);
                         }
@@ -113,14 +113,14 @@ fn play(nets: Vec<Net>, ticks: u64) -> Vec<Outcome> {
 }
 
 /// Lockstep sessions for the room's members: the host's first.
-fn relay_sessions(lobbies: Vec<LobbyClient>, delay: u32) -> Vec<Net> {
+fn relay_sessions(lobbies: Vec<LobbyClient>, delay: u32) -> Vec<Lockstep> {
     let players = lobbies.len();
     let mut lobbies = lobbies.into_iter();
-    let host = Net::host_relay(lobbies.next().unwrap(), players)
+    let host = Lockstep::host_relay(lobbies.next().unwrap(), players)
         .unwrap()
         .input_delay(delay);
     let mut nets = vec![host];
-    nets.extend(lobbies.map(|l| Net::join_relay(l).unwrap()));
+    nets.extend(lobbies.map(|l| Lockstep::join_relay(l).unwrap()));
     nets
 }
 
@@ -130,7 +130,10 @@ fn lockstep_through_the_relay_matches_loopback(link: LoopbackLink) {
     const TICKS: u64 = 240;
     const DELAY: u32 = 8;
     let reference = play(
-        Net::loopback(3).into_iter().map(|n| n.input_delay(DELAY)).collect(),
+        Lockstep::loopback(3)
+            .into_iter()
+            .map(|n| n.input_delay(DELAY))
+            .collect(),
         TICKS,
     );
     let (server, lobbies) = room(3, link);

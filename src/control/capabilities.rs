@@ -184,7 +184,7 @@ fn subsystems(ctx: &Ctx, gpu: Option<&crate::render::GpuCapabilities>) -> Value 
     } else {
         compiled_out("audio")
     };
-    let net = &ctx.net;
+    let net = &ctx.net.lockstep;
     json!({
         "renderer": renderer,
         "inspector": windowed_only("inspector", cfg!(feature = "inspector")),

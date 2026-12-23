@@ -282,6 +282,9 @@ began to touch, as [in 2D](physics.md#collisions), and so do the
 `CollisionStarted` and `CollisionStopped` events (C++:
 `ctx.collisions_started()`). As there, an entity in a stop
 event may be [gone already](physics.md#collisions).
+A pair with no dynamic body in it is reported only if one of the two is a
+sensor, or if both are `d3::Character`s; the table in the 2D chapter lists
+every pair.
 
 ## A walking character
 
@@ -324,7 +327,7 @@ For client prediction in a networked game, `ctx.physics3d.move_character(entity,
 feet position without moving a body: the same result as the physics step,
 bit for bit, from the same state and world. The client predicts its own
 character with it and replays it when the server corrects it (see
-[client prediction](networking.md#your-own-player-at-once-client-prediction)).
+[client prediction](net-parts.md#your-own-player-at-once-client-prediction)).
 It reads the world as of the last step and pushes nothing.
 
 For mouse look, lock the cursor and turn the head by the raw mouse motion

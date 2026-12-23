@@ -203,7 +203,7 @@ did load before the failure stay cached.
 
 ### Loading scenes in lockstep
 
-In a [lockstep session](networking.md) every peer runs the same
+In a [lockstep session](lockstep.md) every peer runs the same
 simulation, so a load must happen on every peer at the same tick. Two
 places guarantee that: setup, which every peer runs before the first tick,
 and simulation systems, which every peer runs at the same ticks from the

@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ponko::net::{JoinStats, Net, NetState, PlayerChange};
+use ponko::net::{JoinStats, Lockstep, LockstepState, PlayerChange};
 use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -44,13 +44,13 @@ struct Seen {
 
 /// One input byte per player per tick; one in four spawns a unit.
 fn play_along(ctx: &mut Ctx) {
-    let byte = (ctx.time.sim_tick() as usize * 7 + ctx.net.player() * 13) as u8;
-    ctx.net.set_input(&byte);
+    let byte = (ctx.time.sim_tick() as usize * 7 + ctx.net.lockstep.player() * 13) as u8;
+    ctx.net.lockstep.set_input(&byte);
 }
 
 fn walk(ctx: &mut Ctx) {
-    for p in 0..ctx.net.players() {
-        if let Some(b) = ctx.net.input::<u8>(p)
+    for p in 0..ctx.net.lockstep.players() {
+        if let Some(b) = ctx.net.lockstep.input::<u8>(p)
             && b % 4 == 0
         {
             ctx.world.spawn((Unit {
@@ -79,7 +79,7 @@ fn walk(ctx: &mut Ctx) {
 #[allow(clippy::too_many_arguments)]
 fn peer(
     endpoint: usize,
-    net: Net,
+    net: Lockstep,
     end: u64,
     hz: f64,
     rocks: usize,
@@ -99,7 +99,7 @@ fn peer(
                 progress.store(tick, Ordering::Relaxed);
             }
             let mut s = seen2.lock().unwrap();
-            for &c in ctx.net.player_changes() {
+            for &c in ctx.net.lockstep.player_changes() {
                 s.changes[endpoint].push((tick, c));
             }
             // How long the players already in waited between ticks.
@@ -116,7 +116,7 @@ fn peer(
             *last = Some(now);
             if tick + 1 == end {
                 s.hashes[endpoint] = Some(ponko::reflect::world_hash(&ctx.world));
-                s.stats[endpoint] = ctx.net.join_stats();
+                s.stats[endpoint] = ctx.net.lockstep.join_stats();
                 ctx.quit();
                 return;
             }
@@ -145,7 +145,7 @@ fn peer(
 /// Two players run `end` ticks at `hz`; a third joins once the host is at
 /// tick `join_at`.
 fn run(end: u64, join_at: u64, hz: f64, rocks: usize) -> Seen {
-    let mut nets = Net::loopback(3);
+    let mut nets = Lockstep::loopback(3);
     let joiner = nets.pop().unwrap();
     let guest = nets.pop().unwrap();
     let host = nets.pop().unwrap().start_with(2);
@@ -216,14 +216,14 @@ fn a_player_joins_a_running_game_and_ends_with_the_same_world() {
 
 #[test]
 fn net_state_says_running_for_a_session_started_early() {
-    let mut nets = Net::loopback(3);
+    let mut nets = Lockstep::loopback(3);
     let host = nets.remove(0).start_with(1);
     let world = Game::new("alone", 1, 1)
         .lockstep(host)
         .sim_system(play_along)
         .sim_system(|ctx: &mut Ctx| {
-            assert_eq!(ctx.net.state(), NetState::Running);
-            assert!(ctx.net.is_present(0) && !ctx.net.is_present(1));
+            assert_eq!(ctx.net.lockstep.state(), LockstepState::Running);
+            assert!(ctx.net.lockstep.is_present(0) && !ctx.net.lockstep.is_present(1));
         })
         .run_headless(30);
     let _ = world;

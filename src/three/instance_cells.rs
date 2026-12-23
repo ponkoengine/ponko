@@ -212,6 +212,9 @@ pub(crate) fn upload_bytes(instances: usize) -> u64 {
     instances as u64 * 96
 }
 
+/// # Instances and crowds: cells of a batch
+///
+/// Parts of a batch that come and go as the player moves.
 impl Graphics {
     /// Adds a cell of `transforms` (column-major affine) to `batch`, and
     /// uploads it now: nothing else of the batch is uploaded again. Empty

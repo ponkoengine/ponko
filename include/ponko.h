@@ -7112,6 +7112,9 @@ enum PonkoStatus ponko_net_messages_disconnect(struct PonkoNetMessages *endpoint
 enum PonkoStatus ponko_net_messages_stats(struct PonkoNetMessages *endpoint,
                                           struct PonkoMessageStats *out_stats);
 
+enum PonkoStatus ponko_net_messages_send_errors(struct PonkoNetMessages *endpoint,
+                                                uint64_t *out_count);
+
 enum PonkoStatus ponko_net_messages_steam_host(uint32_t app_id,
                                                size_t max_clients,
                                                struct PonkoNetMessages **out_endpoint);
@@ -7812,81 +7815,107 @@ enum PonkoStatus ponko_ctx_capabilities_json(const struct PonkoCtx *ctx,
                                              size_t capacity,
                                              size_t *out_len);
 
-bool ponko_seq_newer(uint16_t a, uint16_t b);
+/* Unstable: experimental (book/src/net-parts.md) */ bool ponko_seq_newer(uint16_t a, uint16_t b);
 
-int16_t ponko_seq_diff(uint16_t a, uint16_t b);
+/* Unstable: experimental (book/src/net-parts.md) */ int16_t ponko_seq_diff(uint16_t a, uint16_t b);
 
-bool ponko_stamp_newer(struct PonkoUpdateStamp a, struct PonkoUpdateStamp b);
+/* Unstable: experimental (book/src/net-parts.md) */
+bool ponko_stamp_newer(struct PonkoUpdateStamp a,
+                       struct PonkoUpdateStamp b);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 struct PonkoAuthority ponko_authority_new(uint64_t owner);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 enum PonkoStatus ponko_authority_handoff(struct PonkoAuthority *authority,
                                          uint64_t new_owner,
                                          uint16_t *out_epoch);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 enum PonkoStatus ponko_authority_adopt(struct PonkoAuthority *authority,
                                        uint64_t owner,
                                        uint16_t epoch,
                                        bool *out_changed);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 enum PonkoStatus ponko_authority_check(const struct PonkoAuthority *authority,
                                        uint64_t from,
                                        uint16_t epoch,
                                        enum PonkoAuthorityCheck *out_check);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 struct PonkoLatestWins *ponko_latest_wins_new(void);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 void ponko_latest_wins_free(struct PonkoLatestWins *filter);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 enum PonkoStatus ponko_latest_wins_accept(struct PonkoLatestWins *f,
                                           uint64_t key,
                                           struct PonkoUpdateStamp stamp,
                                           bool *out_accepted);
 
-enum PonkoStatus ponko_latest_wins_forget(struct PonkoLatestWins *f, uint64_t key);
+/* Unstable: experimental (book/src/net-parts.md) */
+enum PonkoStatus ponko_latest_wins_forget(struct PonkoLatestWins *f,
+                                          uint64_t key);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 enum PonkoStatus ponko_latest_wins_clear(struct PonkoLatestWins *f);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 size_t ponko_latest_wins_len(const struct PonkoLatestWins *f);
 
 struct PonkoSnapshotConfig ponko_snapshot_config_default(void);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 enum PonkoStatus ponko_snapshot_stream_new(const struct PonkoSnapshotConfig *config,
                                            struct PonkoSnapshotStream **out_stream);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 void ponko_snapshot_stream_free(struct PonkoSnapshotStream *s);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 enum PonkoStatus ponko_snapshot_stream_push(struct PonkoSnapshotStream *s,
                                             double remote_time,
                                             double local_now,
                                             const struct PonkoPose *pose,
                                             enum PonkoSnapshotPush *out_result);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 enum PonkoStatus ponko_snapshot_stream_sample(const struct PonkoSnapshotStream *s,
                                               double now,
                                               struct PonkoPose *out_pose,
                                               enum PonkoSnapshotState *out_state,
                                               bool *out_found);
 
-enum PonkoStatus ponko_snapshot_stream_set_delay(struct PonkoSnapshotStream *s, double delay);
+/* Unstable: experimental (book/src/net-parts.md) */
+enum PonkoStatus ponko_snapshot_stream_set_delay(struct PonkoSnapshotStream *s,
+                                                 double delay);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 enum PonkoStatus ponko_snapshot_stream_clear(struct PonkoSnapshotStream *s);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 enum PonkoStatus ponko_snapshot_stream_reset(struct PonkoSnapshotStream *s);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 size_t ponko_snapshot_stream_len(const struct PonkoSnapshotStream *s);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 enum PonkoStatus ponko_snapshot_stream_clock_offset(const struct PonkoSnapshotStream *s,
                                                     double *out_offset,
                                                     bool *out_known);
 
 struct PonkoInterestConfig ponko_interest_config_default(void);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 enum PonkoStatus ponko_interest_new(const struct PonkoInterestConfig *config,
                                     struct PonkoInterest **out_interest);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 void ponko_interest_free(struct PonkoInterest *i);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 enum PonkoStatus ponko_interest_update(struct PonkoInterest *i,
                                        uint64_t tick,
                                        const struct PonkoInterestViewer *viewers,
@@ -7894,18 +7923,22 @@ enum PonkoStatus ponko_interest_update(struct PonkoInterest *i,
                                        const struct PonkoInterestEntity *entities,
                                        size_t entity_count);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 enum PonkoStatus ponko_interest_entries(const struct PonkoInterest *i,
                                         uint64_t peer,
                                         struct PonkoInterestEntry *out_entries,
                                         size_t capacity,
                                         size_t *out_count);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 enum PonkoStatus ponko_interest_changes(const struct PonkoInterest *i,
                                         struct PonkoInterestChange *out_changes,
                                         size_t capacity,
                                         size_t *out_count);
 
-enum PonkoStatus ponko_interest_remove_peer(struct PonkoInterest *i, uint64_t peer);
+/* Unstable: experimental (book/src/net-parts.md) */
+enum PonkoStatus ponko_interest_remove_peer(struct PonkoInterest *i,
+                                            uint64_t peer);
 
 struct PonkoReplicated ponko_replicated_default(void);
 
@@ -11111,20 +11144,24 @@ enum PonkoStatus ponko_ctx_render_icon(struct PonkoCtx *ctx,
                                        size_t count,
                                        struct PonkoTexture *out_texture);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 enum PonkoStatus ponko_prediction_new(const void *state,
                                       size_t state_size,
                                       size_t input_size,
                                       size_t capacity,
                                       struct PonkoPrediction **out_prediction);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 void ponko_prediction_free(struct PonkoPrediction *prediction);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 enum PonkoStatus ponko_prediction_predict(struct PonkoPrediction *prediction,
                                           const void *input,
                                           PonkoPredictStepFn step,
                                           void *user,
                                           uint16_t *out_seq);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 enum PonkoStatus ponko_prediction_reconcile(struct PonkoPrediction *prediction,
                                             uint16_t ack,
                                             const void *state,
@@ -11133,45 +11170,59 @@ enum PonkoStatus ponko_prediction_reconcile(struct PonkoPrediction *prediction,
                                             struct PonkoReconciled *out_result,
                                             void *out_before);
 
-enum PonkoStatus ponko_prediction_state(const struct PonkoPrediction *prediction, void *out_state);
+/* Unstable: experimental (book/src/net-parts.md) */
+enum PonkoStatus ponko_prediction_state(const struct PonkoPrediction *prediction,
+                                        void *out_state);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 enum PonkoStatus ponko_prediction_previous(const struct PonkoPrediction *prediction,
                                            void *out_state);
 
-enum PonkoStatus ponko_prediction_reset(struct PonkoPrediction *prediction, const void *state);
+/* Unstable: experimental (book/src/net-parts.md) */
+enum PonkoStatus ponko_prediction_reset(struct PonkoPrediction *prediction,
+                                        const void *state);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 enum PonkoStatus ponko_prediction_unacked(const struct PonkoPrediction *prediction,
                                           uint16_t *out_seqs,
                                           void *out_inputs,
                                           size_t capacity,
                                           size_t *out_count);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 enum PonkoStatus ponko_prediction_acked(const struct PonkoPrediction *prediction,
                                         bool *out_has,
                                         uint16_t *out_ack);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 enum PonkoStatus ponko_prediction_next_seq(const struct PonkoPrediction *prediction,
                                            uint16_t *out_seq);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 enum PonkoStatus ponko_prediction_stats(const struct PonkoPrediction *prediction,
                                         struct PonkoPredictionStats *out_stats);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 enum PonkoStatus ponko_input_queue_new(size_t input_size,
                                        size_t capacity,
                                        struct PonkoInputQueue **out_queue);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 void ponko_input_queue_free(struct PonkoInputQueue *queue);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 enum PonkoStatus ponko_input_queue_push(struct PonkoInputQueue *queue,
                                         uint16_t seq,
                                         const void *input,
                                         uint32_t *out_push);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 enum PonkoStatus ponko_input_queue_pop(struct PonkoInputQueue *queue,
                                        bool *out_found,
                                        uint16_t *out_seq,
                                        void *out_input);
 
+/* Unstable: experimental (book/src/net-parts.md) */
 enum PonkoStatus ponko_input_queue_ack(const struct PonkoInputQueue *queue,
                                        bool *out_has,
                                        uint16_t *out_ack);
@@ -11847,6 +11898,8 @@ enum PonkoStatus ponko_ctx_replication_event(struct PonkoCtx *ctx,
                                              const char *name,
                                              uint16_t *out_kind);
 
+enum PonkoStatus ponko_ctx_replication_max_client_hz(struct PonkoCtx *ctx, double hz);
+
 enum PonkoStatus ponko_ctx_replication_position(struct PonkoCtx *ctx,
                                                 uint32_t component,
                                                 size_t offset,
@@ -11996,39 +12049,54 @@ enum PonkoStatus ponko_ctx_saved_crash_reports(struct PonkoCtx *ctx,
                                                size_t capacity,
                                                size_t *out_len);
 
-struct PonkoRollbackConfig ponko_rollback_config_default(uint32_t players, uint32_t player);
+/* Unstable: experimental (book/src/rollback.md) */
+struct PonkoRollbackConfig ponko_rollback_config_default(uint32_t players,
+                                                         uint32_t player);
 
+/* Unstable: experimental (book/src/rollback.md) */
 enum PonkoStatus ponko_ctx_rollback_start(struct PonkoCtx *ctx,
                                           const struct PonkoRollbackConfig *config);
 
+/* Unstable: experimental (book/src/rollback.md) */
 enum PonkoStatus ponko_ctx_rollback_stop(struct PonkoCtx *ctx);
 
-enum PonkoStatus ponko_ctx_rollback_set_input(struct PonkoCtx *ctx, const void *data, size_t size);
+/* Unstable: experimental (book/src/rollback.md) */
+enum PonkoStatus ponko_ctx_rollback_set_input(struct PonkoCtx *ctx,
+                                              const void *data,
+                                              size_t size);
 
+/* Unstable: experimental (book/src/rollback.md) */
 enum PonkoStatus ponko_ctx_rollback_packet(struct PonkoCtx *ctx,
                                            const uint8_t **out_data,
                                            size_t *out_size);
 
+/* Unstable: experimental (book/src/rollback.md) */
 enum PonkoStatus ponko_ctx_rollback_receive(struct PonkoCtx *ctx,
                                             const void *data,
                                             size_t size,
                                             bool *out_accepted);
 
+/* Unstable: experimental (book/src/rollback.md) */
 enum PonkoStatus ponko_ctx_rollback_input(struct PonkoCtx *ctx,
                                           uint32_t player,
                                           void *out_input,
                                           size_t size);
 
-enum PonkoStatus ponko_ctx_rollback_resimulating(struct PonkoCtx *ctx, bool *out_again);
+/* Unstable: experimental (book/src/rollback.md) */
+enum PonkoStatus ponko_ctx_rollback_resimulating(struct PonkoCtx *ctx,
+                                                 bool *out_again);
 
+/* Unstable: experimental (book/src/rollback.md) */
 enum PonkoStatus ponko_ctx_rollback_frames(struct PonkoCtx *ctx,
                                            uint64_t *out_frame,
                                            bool *out_has_confirmed,
                                            uint64_t *out_confirmed);
 
+/* Unstable: experimental (book/src/rollback.md) */
 enum PonkoStatus ponko_ctx_rollback_stats(struct PonkoCtx *ctx,
                                           struct PonkoRollbackStats *out_stats);
 
+/* Unstable: experimental (book/src/rollback.md) */
 enum PonkoStatus ponko_ctx_rollback_desync(struct PonkoCtx *ctx,
                                            bool *out_found,
                                            uint64_t *out_frame,

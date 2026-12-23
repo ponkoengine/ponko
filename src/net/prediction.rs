@@ -18,10 +18,10 @@ const DEFAULT_CAPACITY: usize = 256;
 
 /// What [`Prediction::reconcile`] did with a server state.
 /// ```
-/// use ponko::net::Reconciled;
-/// let r: ponko::net::Reconciled<f32> = ponko::net::Reconciled::Corrected { before: 1.0, replayed: 3 };
+/// use ponko::net::parts::Reconciled;
+/// let r: ponko::net::parts::Reconciled<f32> = ponko::net::parts::Reconciled::Corrected { before: 1.0, replayed: 3 };
 /// assert!(r.corrected());
-/// assert!(!ponko::net::Reconciled::<f32>::Confirmed.corrected());
+/// assert!(!ponko::net::parts::Reconciled::<f32>::Confirmed.corrected());
 /// ```
 #[derive(Clone, Debug, PartialEq)]
 pub enum Reconciled<S> {
@@ -45,7 +45,7 @@ pub enum Reconciled<S> {
 impl<S> Reconciled<S> {
     /// Whether the predicted state changed.
     /// ```
-    /// assert!(!ponko::net::Reconciled::<f32>::Ignored.corrected());
+    /// assert!(!ponko::net::parts::Reconciled::<f32>::Ignored.corrected());
     /// ```
     pub fn corrected(&self) -> bool {
         matches!(self, Self::Corrected { .. })
@@ -54,8 +54,8 @@ impl<S> Reconciled<S> {
 
 /// Counters of a [`Prediction`] ([`Prediction::stats`]).
 /// ```
-/// let p = ponko::net::Prediction::<f32, f32>::new(0.0);
-/// assert_eq!(p.stats(), ponko::net::PredictionStats::default());
+/// let p = ponko::net::parts::Prediction::<f32, f32>::new(0.0);
+/// assert_eq!(p.stats(), ponko::net::parts::PredictionStats::default());
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
@@ -97,7 +97,7 @@ struct Pending<S, I> {
 /// the last input it applied ([`InputQueue`]).
 ///
 /// ```
-/// use ponko::net::{InputQueue, Prediction, Reconciled};
+/// use ponko::net::parts::{InputQueue, Prediction, Reconciled};
 ///
 /// // A 1D walker: the input is a speed, the state a position.
 /// let step = |x: &mut f32, speed: &f32| *x += speed * 0.1;
@@ -143,7 +143,7 @@ pub struct Prediction<S, I> {
 impl<S: Clone + PartialEq, I> Prediction<S, I> {
     /// Predicting from `state`, keeping up to 256 unconfirmed inputs.
     /// ```
-    /// let p = ponko::net::Prediction::<f32, u8>::new(5.0);
+    /// let p = ponko::net::parts::Prediction::<f32, u8>::new(5.0);
     /// assert_eq!(*p.state(), 5.0);
     /// ```
     pub fn new(state: S) -> Self {
@@ -160,7 +160,7 @@ impl<S: Clone + PartialEq, I> Prediction<S, I> {
     /// stay unambiguous).
     ///
     /// ```
-    /// let p = ponko::net::Prediction::<f32, u8>::with_capacity(0.0, 64);
+    /// let p = ponko::net::parts::Prediction::<f32, u8>::with_capacity(0.0, 64);
     /// assert_eq!(p.unacked().len(), 0);
     /// ```
     pub fn with_capacity(state: S, capacity: usize) -> Self {
@@ -185,7 +185,7 @@ impl<S: Clone + PartialEq, I> Prediction<S, I> {
     /// running, so its numbers match the stream's (the server acknowledges
     /// inputs by the stream's numbers).
     /// ```
-    /// let mut p = ponko::net::Prediction::new(0i32).starting_at(500);
+    /// let mut p = ponko::net::parts::Prediction::new(0i32).starting_at(500);
     /// assert_eq!(p.predict(1, |s, i| *s += i), 500);
     /// assert_eq!(p.next_seq(), 501);
     /// ```
@@ -202,7 +202,7 @@ impl<S: Clone + PartialEq, I> Prediction<S, I> {
     /// confirms it. Call it once per fixed tick, in the same place the
     /// server applies inputs.
     /// ```
-    /// let mut p = ponko::net::Prediction::new(0i32);
+    /// let mut p = ponko::net::parts::Prediction::new(0i32);
     /// assert_eq!(p.predict(2, |s, i| *s += i), 0);
     /// assert_eq!(p.predict(3, |s, i| *s += i), 1);
     /// assert_eq!((*p.state(), *p.previous()), (5, 2));
@@ -236,8 +236,8 @@ impl<S: Clone + PartialEq, I> Prediction<S, I> {
     /// for an input never predicted, are [`Ignored`](Reconciled::Ignored),
     /// so packets may arrive late, twice or out of order.
     /// ```
-    /// use ponko::net::Reconciled;
-    /// let mut p = ponko::net::Prediction::new(0i32);
+    /// use ponko::net::parts::Reconciled;
+    /// let mut p = ponko::net::parts::Prediction::new(0i32);
     /// for _ in 0..4 { p.predict(1, |s, i| *s += i); }
     /// assert_eq!(p.reconcile(1, 2, |s, i| *s += i), Reconciled::Confirmed);
     /// assert_eq!(p.reconcile(0, 9, |s, i| *s += i), Reconciled::Ignored); // late
@@ -285,7 +285,7 @@ impl<S: Clone + PartialEq, I> Prediction<S, I> {
 
     /// The predicted state after the newest input.
     /// ```
-    /// assert_eq!(*ponko::net::Prediction::<i32, i32>::new(3).state(), 3);
+    /// assert_eq!(*ponko::net::parts::Prediction::<i32, i32>::new(3).state(), 3);
     /// ```
     pub fn state(&self) -> &S {
         &self.state
@@ -294,7 +294,7 @@ impl<S: Clone + PartialEq, I> Prediction<S, I> {
     /// The predicted state one tick earlier: draw the entity blended from
     /// this to [`state`](Self::state) by the time since the last tick.
     /// ```
-    /// assert_eq!(*ponko::net::Prediction::<i32, i32>::new(3).previous(), 3);
+    /// assert_eq!(*ponko::net::parts::Prediction::<i32, i32>::new(3).previous(), 3);
     /// ```
     pub fn previous(&self) -> &S {
         &self.previous
@@ -305,8 +305,8 @@ impl<S: Clone + PartialEq, I> Prediction<S, I> {
     /// states for inputs predicted before it are ignored from now on, so one
     /// still in flight doesn't put the player back.
     /// ```
-    /// use ponko::net::Reconciled;
-    /// let mut p = ponko::net::Prediction::new(0i32);
+    /// use ponko::net::parts::Reconciled;
+    /// let mut p = ponko::net::parts::Prediction::new(0i32);
     /// p.predict(1, |s, i| *s += i);
     /// p.reset(50);
     /// assert_eq!((*p.state(), p.unacked().len()), (50, 0));
@@ -325,7 +325,7 @@ impl<S: Clone + PartialEq, I> Prediction<S, I> {
     /// sequence numbers: send them (or the newest few, `.rev().take(n)`)
     /// every tick, so one packet that gets through makes up for the lost ones.
     /// ```
-    /// let mut p = ponko::net::Prediction::new(0i32);
+    /// let mut p = ponko::net::parts::Prediction::new(0i32);
     /// p.predict(7, |s, i| *s += i);
     /// assert_eq!(p.unacked().collect::<Vec<_>>(), [(0, &7)]);
     /// ```
@@ -335,7 +335,7 @@ impl<S: Clone + PartialEq, I> Prediction<S, I> {
 
     /// The newest input the server confirmed, once one was.
     /// ```
-    /// assert_eq!(ponko::net::Prediction::<i32, i32>::new(0).acked(), None);
+    /// assert_eq!(ponko::net::parts::Prediction::<i32, i32>::new(0).acked(), None);
     /// ```
     pub fn acked(&self) -> Option<u16> {
         self.acked
@@ -343,7 +343,7 @@ impl<S: Clone + PartialEq, I> Prediction<S, I> {
 
     /// The sequence number the next [`predict`](Self::predict) gives.
     /// ```
-    /// assert_eq!(ponko::net::Prediction::<i32, i32>::new(0).next_seq(), 0);
+    /// assert_eq!(ponko::net::parts::Prediction::<i32, i32>::new(0).next_seq(), 0);
     /// ```
     pub fn next_seq(&self) -> u16 {
         self.next_seq
@@ -351,7 +351,7 @@ impl<S: Clone + PartialEq, I> Prediction<S, I> {
 
     /// What it did so far.
     /// ```
-    /// let mut p = ponko::net::Prediction::new(0i32);
+    /// let mut p = ponko::net::parts::Prediction::new(0i32);
     /// p.predict(1, |s, i| *s += i);
     /// assert_eq!(p.stats().predicted, 1);
     /// ```
@@ -362,7 +362,7 @@ impl<S: Clone + PartialEq, I> Prediction<S, I> {
 
 /// What happened to an input given to [`InputQueue::push`].
 /// ```
-/// assert_ne!(ponko::net::InputPush::Added, ponko::net::InputPush::Late);
+/// assert_ne!(ponko::net::parts::InputPush::Added, ponko::net::parts::InputPush::Late);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InputPush {
@@ -376,7 +376,7 @@ pub enum InputPush {
 
 /// Counters of an [`InputQueue`] ([`InputQueue::stats`]).
 /// ```
-/// assert_eq!(ponko::net::InputQueue::<u8>::new().stats().applied, 0);
+/// assert_eq!(ponko::net::parts::InputQueue::<u8>::new().stats().applied, 0);
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
@@ -413,7 +413,7 @@ pub struct InputStats {
 ///   ticks aren't any input's, so the client is corrected after them.
 ///
 /// ```
-/// use ponko::net::{InputPush, InputQueue};
+/// use ponko::net::parts::{InputPush, InputQueue};
 /// let mut q = InputQueue::new();
 /// assert_eq!(q.push(1, 'b'), InputPush::Added);
 /// assert_eq!(q.push(0, 'a'), InputPush::Added); // reordered
@@ -442,7 +442,7 @@ impl<I: Clone> Default for InputQueue<I> {
 impl<I: Clone> InputQueue<I> {
     /// An empty queue holding up to 256 inputs.
     /// ```
-    /// assert!(ponko::net::InputQueue::<u8>::new().is_empty());
+    /// assert!(ponko::net::parts::InputQueue::<u8>::new().is_empty());
     /// ```
     pub fn new() -> Self {
         Self::with_capacity(DEFAULT_CAPACITY)
@@ -456,7 +456,7 @@ impl<I: Clone> InputQueue<I> {
     /// Unless `capacity` is 1..=32768.
     ///
     /// ```
-    /// let mut q = ponko::net::InputQueue::with_capacity(2);
+    /// let mut q = ponko::net::parts::InputQueue::with_capacity(2);
     /// for seq in 0..3 { q.push(seq, ()); }
     /// assert_eq!(q.pop(), Some((1, ())));
     /// assert_eq!(q.stats().skipped, 1);
@@ -477,7 +477,7 @@ impl<I: Clone> InputQueue<I> {
     /// Queues input `seq` (in order, whatever order packets came in).
     ///
     /// ```
-    /// use ponko::net::{InputPush, InputQueue};
+    /// use ponko::net::parts::{InputPush, InputQueue};
     /// let mut queue = InputQueue::new();
     /// assert_eq!(queue.push(0, "left"), InputPush::Added);
     /// assert_eq!(queue.push(0, "left"), InputPush::Duplicate); // a resent packet
@@ -517,7 +517,7 @@ impl<I: Clone> InputQueue<I> {
     /// before it are skipped (counted in [`InputStats::skipped`]).
     ///
     /// ```
-    /// use ponko::net::InputQueue;
+    /// use ponko::net::parts::InputQueue;
     /// let mut queue = InputQueue::new();
     /// queue.push(1, 'b'); // packets arrive out of order
     /// queue.push(0, 'a');
@@ -544,7 +544,7 @@ impl<I: Clone> InputQueue<I> {
 
     /// The number of the last input taken: send it with your state.
     /// ```
-    /// assert_eq!(ponko::net::InputQueue::<u8>::new().ack(), None);
+    /// assert_eq!(ponko::net::parts::InputQueue::<u8>::new().ack(), None);
     /// ```
     pub fn ack(&self) -> Option<u16> {
         self.last.as_ref().map(|(seq, _)| *seq)
@@ -552,7 +552,7 @@ impl<I: Clone> InputQueue<I> {
 
     /// The last input taken: what to keep applying while none arrive.
     /// ```
-    /// assert_eq!(ponko::net::InputQueue::<u8>::new().last(), None);
+    /// assert_eq!(ponko::net::parts::InputQueue::<u8>::new().last(), None);
     /// ```
     pub fn last(&self) -> Option<&I> {
         self.last.as_ref().map(|(_, input)| input)
@@ -560,7 +560,7 @@ impl<I: Clone> InputQueue<I> {
 
     /// Inputs queued and not taken yet.
     /// ```
-    /// assert_eq!(ponko::net::InputQueue::<u8>::new().len(), 0);
+    /// assert_eq!(ponko::net::parts::InputQueue::<u8>::new().len(), 0);
     /// ```
     pub fn len(&self) -> usize {
         self.queued.len()
@@ -568,7 +568,7 @@ impl<I: Clone> InputQueue<I> {
 
     /// Whether nothing is queued.
     /// ```
-    /// assert!(ponko::net::InputQueue::<u8>::new().is_empty());
+    /// assert!(ponko::net::parts::InputQueue::<u8>::new().is_empty());
     /// ```
     pub fn is_empty(&self) -> bool {
         self.queued.is_empty()
@@ -577,7 +577,7 @@ impl<I: Clone> InputQueue<I> {
     /// Forgets everything, for a client that reconnected (its numbering
     /// starts again).
     /// ```
-    /// let mut q = ponko::net::InputQueue::new();
+    /// let mut q = ponko::net::parts::InputQueue::new();
     /// q.push(5, ());
     /// q.pop();
     /// q.clear();
@@ -590,7 +590,7 @@ impl<I: Clone> InputQueue<I> {
 
     /// What it did so far.
     /// ```
-    /// let mut q = ponko::net::InputQueue::new();
+    /// let mut q = ponko::net::parts::InputQueue::new();
     /// q.push(0, ());
     /// q.push(0, ());
     /// assert_eq!(q.stats().duplicates, 1);
@@ -604,11 +604,11 @@ impl<I: Clone> InputQueue<I> {
 /// between two values, added back in part. Implemented for `f32`, `Vec2`,
 /// `Vec3`, `Quat` and [`Pose`] (position and rotation).
 /// ```
-/// use ponko::net::Smooth;
+/// use ponko::net::parts::Smooth;
 /// use ponko::prelude::*;
-/// let off = <Vec2 as ponko::net::Smooth>::offset(&vec2(3.0, 0.0), &vec2(1.0, 0.0));
-/// assert_eq!(<Vec2 as ponko::net::Smooth>::add_offset(&Vec2::ZERO, &off, 0.5), vec2(1.0, 0.0));
-/// assert_eq!(<Vec2 as ponko::net::Smooth>::offset_size(&off), 2.0);
+/// let off = <Vec2 as ponko::net::parts::Smooth>::offset(&vec2(3.0, 0.0), &vec2(1.0, 0.0));
+/// assert_eq!(<Vec2 as ponko::net::parts::Smooth>::add_offset(&Vec2::ZERO, &off, 0.5), vec2(1.0, 0.0));
+/// assert_eq!(<Vec2 as ponko::net::parts::Smooth>::offset_size(&off), 2.0);
 /// ```
 pub trait Smooth: Copy {
     /// What takes `to` back to `from`: the jump from `from` to `to`, reversed.
@@ -698,7 +698,7 @@ impl Smooth for Pose {
 /// [`snap`](Self::snap) are shown at once (a respawn).
 ///
 /// ```
-/// use ponko::net::Smoothing;
+/// use ponko::net::parts::Smoothing;
 /// use ponko::prelude::*;
 /// let mut smooth = Smoothing::new();
 /// // A correction moved the player from x = 10 to x = 9.
@@ -730,7 +730,7 @@ const SETTLED: f32 = 1e-3;
 impl<T: Smooth> Smoothing<T> {
     /// Halving every 0.1 s, never snapping.
     /// ```
-    /// let s = ponko::net::Smoothing::<f32>::new();
+    /// let s = ponko::net::parts::Smoothing::<f32>::new();
     /// assert_eq!((s.half_life, s.snap), (0.1, f32::INFINITY));
     /// ```
     pub fn new() -> Self {
@@ -745,7 +745,7 @@ impl<T: Smooth> Smoothing<T> {
     /// A correction moved the value from `from` to `to`. The offset still
     /// left from earlier corrections is kept: what is drawn doesn't move.
     /// ```
-    /// let mut s = ponko::net::Smoothing::new();
+    /// let mut s = ponko::net::parts::Smoothing::new();
     /// s.correct(1.0f32, 0.0);
     /// s.correct(0.0, -1.0); // a second correction before the first faded
     /// assert_eq!(s.apply(-1.0), 1.0);
@@ -764,7 +764,7 @@ impl<T: Smooth> Smoothing<T> {
 
     /// Lets `dt` seconds of the offset fade.
     /// ```
-    /// let mut s = ponko::net::Smoothing::new();
+    /// let mut s = ponko::net::parts::Smoothing::new();
     /// s.correct(1.0f32, 0.0);
     /// s.update(10.0);
     /// assert!(!s.is_active());
@@ -783,7 +783,7 @@ impl<T: Smooth> Smoothing<T> {
 
     /// Where to draw `value`: moved by what is left of the offset.
     /// ```
-    /// assert_eq!(ponko::net::Smoothing::<f32>::new().apply(3.0), 3.0);
+    /// assert_eq!(ponko::net::parts::Smoothing::<f32>::new().apply(3.0), 3.0);
     /// ```
     pub fn apply(&self, value: T) -> T {
         match &self.offset {
@@ -794,7 +794,7 @@ impl<T: Smooth> Smoothing<T> {
 
     /// How far from the predicted value the drawn one still is.
     /// ```
-    /// let mut s = ponko::net::Smoothing::new();
+    /// let mut s = ponko::net::parts::Smoothing::new();
     /// s.correct(2.0f32, 0.0);
     /// assert_eq!(s.error(), 2.0);
     /// ```
@@ -804,7 +804,7 @@ impl<T: Smooth> Smoothing<T> {
 
     /// Whether a correction is still fading.
     /// ```
-    /// assert!(!ponko::net::Smoothing::<f32>::new().is_active());
+    /// assert!(!ponko::net::parts::Smoothing::<f32>::new().is_active());
     /// ```
     pub fn is_active(&self) -> bool {
         self.offset.is_some()
@@ -812,7 +812,7 @@ impl<T: Smooth> Smoothing<T> {
 
     /// Drops what is left of the offset: draw the predicted value as it is.
     /// ```
-    /// let mut s = ponko::net::Smoothing::new();
+    /// let mut s = ponko::net::parts::Smoothing::new();
     /// s.correct(2.0f32, 0.0);
     /// s.clear();
     /// assert_eq!(s.apply(0.0), 0.0);

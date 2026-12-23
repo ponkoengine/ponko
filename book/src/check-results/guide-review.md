@@ -130,7 +130,7 @@ not measured again.
 | `headless.md` | — | | | | |
 | `multiplayer.md` | — | | | | |
 | `replication.md` | — | | | | |
-| `networking.md` | — | | | | |
+| `lockstep.md` | — | | | | |
 | `servers.md` | — | | | | |
 | `lobby.md` | — | | | | |
 | `webrtc.md` | — | | | | |
