@@ -1019,6 +1019,17 @@ inline attached3d attach3d_to(entity to, transform3d offset = ponko_transform3d_
 inline transform3d looking_at(const transform3d& t, vec3 target) { return ponko_transform3d_looking_at(t, target); }
 /// The direction `t` faces: its -Z axis.
 inline vec3 forward(const transform3d& t) { return ponko_transform3d_forward(t); }
+/// The way a glTF model at `t` looks: its +Z axis.
+inline vec3 model_forward(const transform3d& t) { return ponko_transform3d_model_forward(t); }
+/// Turns a character's front (+Z) to `target`, at once and upright.
+inline void face(transform3d& t, vec3 target) { t = ponko_transform3d_face(t, target); }
+/// Turns a character's front (+Z) towards `direction` by at most `max_radians`, the shorter way round and
+/// upright. Call it every tick with the way it walks and `speed * dt`; a zero direction leaves it as it is.
+inline void turn_towards(transform3d& t, vec3 direction, float max_radians) {
+    t = ponko_transform3d_turn_towards(t, direction, max_radians);
+}
+/// The distance between two places on the ground: without the height.
+inline float flat_distance(vec3 a, vec3 b) { return std::hypot(a.x - b.x, a.z - b.z); }
 /// 3D physics bodies (game::physics3d), like the 2D ones.
 ///@{
 inline rigid_body3d dynamic_body3d() { return ponko_rigid_body3d(PONKO_BODY_DYNAMIC); }
@@ -12569,6 +12580,9 @@ struct orbit_camera : PonkoOrbitCamera {
     void mouse_controls(ctx& c) { detail::check(ponko_orbit_camera_mouse_controls(this, c.raw())); }
     /// Eases toward the goal and places the 3D camera.
     void update(ctx& c, float dt) { detail::check(ponko_orbit_camera_update(this, c.raw(), dt)); }
+    /// Where a stick or the keys (`action_axis2` of a move2d action, y down) want to walk, along the ground,
+    /// relative to the view. At most 1 long: multiply by the speed.
+    vec3 walk_direction(vec2 axis) const { return ponko_walk_direction(yaw, axis); }
     /// Keeps a copy of this rig in the world for the engine to update every frame toward the entity
     /// marked with ctx::set_camera_target (Rust: the rig as a resource), replacing the one kept before.
     void keep(ctx& c) const { detail::check(ponko_ctx_set_orbit_camera_rig(c.raw(), this)); }
@@ -12597,6 +12611,9 @@ struct first_person_camera : PonkoFirstPersonCamera {
     void update(ctx& c, vec3 eye, float dt) { detail::check(ponko_first_person_camera_update(this, c.raw(), eye, dt)); }
     /// Level forward, for walking.
     vec3 flat_forward() const { vec3 v{}; detail::check(ponko_first_person_camera_flat_forward(this, &v)); return v; }
+    /// Where a stick or the keys (`action_axis2` of a move2d action, y down) want to walk, along the ground,
+    /// relative to the view. At most 1 long: multiply by the speed.
+    vec3 walk_direction(vec2 axis) const { return ponko_walk_direction(yaw, axis); }
     /// Level right, for strafing.
     vec3 flat_right() const { vec3 v{}; detail::check(ponko_first_person_camera_flat_right(this, &v)); return v; }
     /// Keeps a copy of this rig in the world for the engine to update every frame toward the entity
@@ -12632,6 +12649,9 @@ struct third_person_camera : PonkoThirdPersonCamera {
     }
     /// Level forward (the way the camera faces), for moving the character.
     vec3 flat_forward() const { vec3 v{}; detail::check(ponko_third_person_camera_flat_forward(this, &v)); return v; }
+    /// Where a stick or the keys (`action_axis2` of a move2d action, y down) want to walk, along the ground,
+    /// relative to the view. At most 1 long: multiply by the speed.
+    vec3 walk_direction(vec2 axis) const { return ponko_walk_direction(yaw, axis); }
     /// Level right, for strafing.
     vec3 flat_right() const { vec3 v{}; detail::check(ponko_third_person_camera_flat_right(this, &v)); return v; }
     /// Keeps a copy of this rig in the world for the engine to update every frame toward the entity
