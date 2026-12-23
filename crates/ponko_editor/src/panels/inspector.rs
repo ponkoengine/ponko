@@ -362,7 +362,7 @@ impl Inspector {
                             .on_hover_text("Builds the game and asks it for its components")
                             .clicked()
                     {
-                        editor.read_components();
+                        editor.request(Request::Command("play.build"));
                     }
                 });
             }
@@ -817,15 +817,9 @@ fn answer(editor: &mut Editor, level: &mut Level, asks: Vec<Ask>) {
             Ask::Code(name) => {
                 let source = editor.project.as_ref().map(|p| p.root.join("src"));
                 let found = source.and_then(|folder| code::find(&folder, &name));
-                let done = match found {
-                    Some((file, line)) => code::open(&file)
-                        .map(|()| format!("{name} is in line {line}"))
-                        .map_err(|e| format!("Can't open the code: {e}")),
-                    None => Err(format!("Found no {name} in the game's code")),
-                };
-                match done {
-                    Ok(text) => editor.toast(Weight::Info, text),
-                    Err(text) => editor.toast(Weight::Error, text),
+                match found {
+                    Some((file, line)) => editor.open_code(&crate::problems::Place { file, line, column: 1 }),
+                    None => editor.toast(Weight::Error, format!("Found no {name} in the game's code")),
                 }
             }
             Ask::Say(text) => editor.toast(Weight::Info, text),

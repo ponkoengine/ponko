@@ -330,6 +330,7 @@ mod physics3d_impl;
 #[cfg(any(feature = "physics", feature = "physics3d"))]
 mod physics_links;
 mod platform;
+mod played;
 mod profiler;
 #[cfg(any(all(target_arch = "wasm32", feature = "window"), test))]
 mod query;

@@ -3,6 +3,7 @@
 
 mod about;
 mod app;
+mod cargo;
 mod code;
 mod commands;
 mod dock;
@@ -25,9 +26,12 @@ mod palette;
 mod panels;
 mod physics;
 mod places;
+mod playing;
 mod prefabs;
+mod problems;
 mod project;
 mod recovery;
+mod remote;
 mod runner;
 mod schema;
 mod settings;

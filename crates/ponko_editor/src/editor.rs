@@ -16,7 +16,7 @@ use crate::level::Level;
 use crate::log::{Level as Weight, Log};
 use crate::palette::Palette;
 use crate::project::{AssetKind, Project};
-use crate::runner::{Event, Purpose, Runner, State};
+use crate::runner::Runner;
 use crate::schema::Catalog;
 use crate::settings::{Settings, Workspace};
 use crate::stage::{Gpu, Stage};
@@ -97,8 +97,9 @@ pub struct Editor {
     pub tool: &'static str,
     /// Whether that tool is in the middle of something: keys are for it.
     pub tool_busy: bool,
-    /// Whether opening a project builds it to learn its components.
-    pub reads_components: bool,
+    /// Whether a project is built before anybody presses Play, for its
+    /// components and so that Play starts at once.
+    pub builds_ahead: bool,
     /// Whether the window may close now.
     pub quit: bool,
     requests: Vec<Request>,
@@ -120,7 +121,7 @@ impl Editor {
             catalog,
             levels: Vec::new(),
             active: None,
-            runner: Runner::default(),
+            runner: Runner::new(ctx),
             log: Log::default(),
             thumbnails: Thumbnails::default(),
             toasts: Vec::new(),
@@ -133,7 +134,7 @@ impl Editor {
             paste_text: None,
             tool: "move",
             tool_busy: false,
-            reads_components: true,
+            builds_ahead: true,
             quit: false,
             requests: Vec::new(),
             picked: None,
@@ -367,7 +368,7 @@ impl Editor {
                 self.close_project();
                 self.settings.remember(&project.root, &project.name);
                 self.workspace = Workspace::load(&project.root);
-                self.log.clear();
+                self.log.open(&project.root);
                 self.catalog.forget_game();
                 self.thumbnails = Thumbnails::default();
                 let cached = project.root.join("target/ponko-editor/components.json");
@@ -377,17 +378,16 @@ impl Editor {
                 if let Some(list) = list {
                     self.catalog.add(&list, true);
                 }
+                self.runner.open(&project.root, self.builds_ahead);
+                self.runner.program.clone_from(&self.workspace.play.program);
                 self.project = Some(project);
-                if self.reads_components {
-                    self.read_components();
-                }
             }
             Err(error) => self.toast(Weight::Error, error),
         }
     }
 
     fn close_project(&mut self) {
-        self.runner.stop();
+        self.runner.close();
         for level in std::mem::take(&mut self.levels) {
             self.workspace.views.insert(level.name.clone(), level.view());
             recovery::forget(&level.path);
@@ -423,30 +423,6 @@ impl Editor {
         }
     }
 
-    // Playing ----------------------------------------------------------
-
-    /// Saves everything, then builds and starts the game.
-    pub fn play(&mut self) {
-        self.question = None;
-        if !self.ready_to_play() || !self.save_all() {
-            return;
-        }
-        let Some(root) = self.project.as_ref().map(|p| p.root.clone()) else {
-            return;
-        };
-        self.log.clear();
-        let level = self.level().map(|l| l.name.clone());
-        self.runner.start(&self.ctx, &root, Purpose::Play { level });
-        self.request(Request::Panel("log"));
-    }
-
-    /// Builds the game to ask it for its components.
-    pub fn read_components(&mut self) {
-        if let Some(root) = self.project.as_ref().map(|p| p.root.clone()) {
-            self.runner.start(&self.ctx, &root, Purpose::Components);
-        }
-    }
-
     // Every frame ------------------------------------------------------
 
     /// Takes in what happened outside: files, the game, the build.
@@ -459,7 +435,7 @@ impl Editor {
             self.assets_changed(&changes.written);
         }
         for event in self.runner.poll() {
-            self.take(event);
+            self.take_played(event);
         }
         if self.kept.elapsed().as_secs_f64() > recovery::EVERY {
             self.kept = Instant::now();
@@ -497,30 +473,6 @@ impl Editor {
         }
     }
 
-    fn take(&mut self, event: Event) {
-        match event {
-            Event::Line(source, text) => self.log.print(source, &text),
-            Event::BuildFailed => {
-                self.toast(Weight::Error, "The game doesn't build. The log says why.");
-                self.request(Request::Panel("log"));
-            }
-            Event::Problem(text) => {
-                self.log.say(Weight::Error, &text);
-                self.toast(Weight::Error, text);
-            }
-            Event::Components(list) => {
-                self.catalog.forget_game();
-                self.catalog.add(&list, true);
-            }
-            Event::Ended(Some(text)) => {
-                self.log.say(Weight::Error, &text);
-                self.toast(Weight::Error, text);
-                self.request(Request::Panel("log"));
-            }
-            Event::Ended(None) | Event::Crate(_) | Event::Started | Event::Info(_) => {}
-        }
-    }
-
     /// Says something in the corner of the window for a few seconds.
     pub fn toast(&mut self, weight: Weight, text: impl Into<String>) {
         let text = text.into();
@@ -535,21 +487,6 @@ impl Editor {
 
     pub fn open_url(&self, url: &str) {
         self.ctx.open_url(egui::OpenUrl::new_tab(url));
-    }
-
-    /// Whether the build runs, and in which words.
-    pub fn build_text(&self) -> Option<String> {
-        let State::Building { purpose, crates, last } = &self.runner.state else {
-            return None;
-        };
-        let what = match purpose {
-            Purpose::Play { .. } => "Building the game",
-            Purpose::Components => "Reading the game's components",
-        };
-        Some(match crates {
-            0 => format!("{what}…"),
-            _ => format!("{what}… {last}"),
-        })
     }
 
     /// Counts by which panels know that their rows are out of date.
@@ -580,7 +517,7 @@ mod tests {
         write("Cargo.toml", "[package]\nname = \"reef\"\n");
         write("assets/levels/main.json", &Document::new().text());
         let mut editor = Editor::new(&egui::Context::default(), None, Settings::default());
-        editor.reads_components = false;
+        editor.builds_ahead = false;
         editor.open_project(&root);
         editor.load_level("levels/main.json").unwrap();
         editor

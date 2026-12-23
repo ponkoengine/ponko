@@ -852,6 +852,7 @@ impl SharedSources {
 }
 
 /// Folders we look in for `assets/`, in order:
+/// 0. the editor's levels that aren't saved (`played.rs`)
 /// 1. next to `Cargo.toml` when started with `cargo run` (`CARGO_MANIFEST_DIR`)
 /// 2. next to the executable (shipped games)
 /// 3. the bundle's `Contents/Resources` when the executable is in a macOS
@@ -875,6 +876,9 @@ pub(crate) struct AssetRoot {
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn labelled_asset_roots() -> Vec<AssetRoot> {
     let mut found: Vec<(PathBuf, &'static str)> = Vec::new();
+    if let Some(dir) = crate::played::asked(crate::played::EDITS) {
+        found.push((PathBuf::from(dir), "not saved yet in the editor"));
+    }
     if let Some(dir) = std::env::var_os("CARGO_MANIFEST_DIR") {
         found.push((PathBuf::from(dir).join("assets"), "next to Cargo.toml"));
     }
@@ -1274,7 +1278,11 @@ pub(crate) fn write_path(roots: &[PathBuf], name: &str) -> Result<PathBuf, Strin
 /// of the new one.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn write(name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
-    let path = write_path(&asset_roots(), name)?;
+    // The editor's copies of what isn't saved go with this run.
+    let edits = crate::played::asked(crate::played::EDITS).map(PathBuf::from);
+    let mut roots = asset_roots();
+    roots.retain(|root| Some(root) != edits.as_ref());
+    let path = write_path(&roots, name)?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("could not create {}: {e}", dir.display()))?;
     }

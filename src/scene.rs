@@ -59,6 +59,9 @@ impl Ctx {
     ///     .run();
     /// ```
     ///
+    /// The editor's Play (`ponko editor`) starts a game in the level that is
+    /// open there: the first call loads that one instead of `path`.
+    ///
     /// # What a load replaces and what it keeps
     ///
     /// A scene is a world snapshot, not a whole application save: it holds
@@ -125,6 +128,7 @@ impl Ctx {
     /// commands, physics and every other service are unchanged then; assets
     /// the scene named that did load before the failure stay cached.
     pub fn load_scene(&mut self, path: &str) -> Result<(), crate::error::Error> {
+        let path = &*crate::played::level(self.scene_file.is_none(), path);
         self.check_session_load().map_err(|e| {
             crate::error::Error::new(crate::error::ErrorKind::Unsupported, e)
                 .context(path)
