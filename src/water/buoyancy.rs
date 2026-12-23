@@ -1,7 +1,7 @@
 //! Floating physics bodies on water: [`Buoyancy`] and [`float_bodies`].
 #![cfg(feature = "physics3d")]
 
-use glam::{Quat, Vec2, Vec3};
+use glam::{Vec2, Vec3};
 use ponko_ecs::{Component, Entity};
 use serde::{Deserialize, Serialize};
 
