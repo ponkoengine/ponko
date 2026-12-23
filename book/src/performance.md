@@ -1561,6 +1561,48 @@ rebuilds only your crate (incrementally: with `CARGO_INCREMENTAL=0` the
 2D debug rebuild takes 1.09 s instead of 0.46 s), and the link is a third
 of that time. The engine crate and its dependencies are built once.
 
+### One built engine for all projects
+
+The engine and its 300 dependencies are the same in every project with the
+same engine version, features and profile, so they need to be built only
+once. The templates' `.cargo/config.toml` keeps what cargo compiles in one
+folder for all your projects:
+
+```toml
+[build]
+build-dir = "{cargo-cache-home}/ponko-build"
+```
+
+Two projects from the 3D template, one after the other, `cargo build` on the
+machine of this section on 2026-12-23, busy with other builds (which is why
+the CPU time is the better number), Rust 1.100.1:
+
+| | Time | CPU time |
+|---|---|---|
+| the first project | 7 min 17 s | 906 s |
+| the second | 7.8 s | 7.3 s |
+
+The program and what `ponko package` makes are in the project's own `target/`
+as ever. What to know about the folder (`~/.cargo/ponko-build`, or in
+`CARGO_HOME`):
+
+- **Projects take turns.** Cargo locks the folder while it builds, so a second
+  project waits ("Blocking waiting for file lock on build directory"), and so
+  does a build while an editor's code checker works.
+- **`cargo clean` empties it for all projects.** That is safe, the next build
+  takes as long as the first. `cargo clean -p my-game` removes only what
+  belongs to that game.
+- **It grows**, with every engine version, profile and set of features: 3.7 GB
+  for the two projects above. Deleting the folder is safe at any time
+  when nothing is being built.
+- **Packages share less.** `ponko package` takes this machine's folders out of
+  the program, the project's among them, so each project builds the engine
+  and its dependencies once more for its packages.
+
+A project that should keep everything to itself loses the line `build-dir`. A
+project made by hand, or before the templates had it, gets it by adding the
+two lines.
+
 ### Where a clean build goes
 
 `cargo build --timings` writes a report (`target/cargo-timings/`) of every

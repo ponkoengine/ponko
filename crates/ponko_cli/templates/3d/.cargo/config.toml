@@ -1,13 +1,20 @@
-# Build settings for a fast edit -> run loop. The guide's "Build times and
-# download sizes" has the numbers:
+# How this project is built. Everything here is optional.
+
+# What cargo compiles on the way to the game goes into one folder for all
+# your projects, so that the next one starts without building the engine
+# again. The finished game is in this project's target/ as ever. To know:
+# - Projects take turns: while one is being built, another waits.
+# - `cargo clean` empties the folder for all of them. That is safe, and the
+#   next build takes minutes. `cargo clean -p {{project-name}}` is only this one.
+# To keep everything in this project's target/, delete the line `build-dir`.
+[build]
+build-dir = "{cargo-cache-home}/ponko-build"
+
+# The linker is the only choice that depends on the system. Without the lines
+# below cargo uses its defaults, which already link quickly on macOS and on
+# x86-64 Linux (Rust 1.90 and later link with the bundled rust-lld there).
+# The guide has the numbers:
 # https://ponko.dev/guide/performance.html#build-times-and-download-sizes
-#
-# The optimization levels live in Cargo.toml ([profile.dev]), so they also
-# apply when cargo runs from another folder. This file is for the linker,
-# which is the only per-system choice. Everything here is optional: with the
-# lines below commented out, cargo uses its defaults, which already link
-# quickly on macOS and on x86-64 Linux (Rust 1.90 and later link with the
-# bundled rust-lld there).
 
 # Linux on ARM, or older Rust: link with mold (`apt install mold clang`) or
 # lld (`apt install lld clang`). Uncomment the lines for your machine:
