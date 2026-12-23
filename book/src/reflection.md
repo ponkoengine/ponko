@@ -127,7 +127,7 @@ enum Mood { #[default] Sleepy, Angry }
 | `limit = 0.0..=1.0` | A range that tools don't let anyone leave: an agent's `set_component` outside it is an error. |
 | `unit = "m/s"` | What is counted. |
 | `angle` | Saved in radians, shown in degrees. |
-| `asset = "sound"` | The kind of file it names: `image`, `model`, `sound`, `prefab`, `level`, `material`, `terrain`, `skeleton`, `font`, `shader` or `text`. |
+| `asset = "sound"` | The kind of file it names: `image`, `model`, `sound`, `prefab`, `level`, `material`, `look`, `terrain`, `skeleton`, `font`, `shader` or `text`. |
 | `handle = "points"` | What an editor draws in the level to drag it by: a `radius`, a `point`, a list of `points` or a `box`. |
 | `layers` | Each bit of the number is a layer or group that is on or off. |
 | `read_only` | The game works it out; setting it does nothing. |

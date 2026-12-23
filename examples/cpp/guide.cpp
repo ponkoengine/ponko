@@ -1829,6 +1829,15 @@ static void beach(ponko::ctx& ctx) {
 }
 // ANCHOR_END: scenes
 
+// ANCHOR: level_look
+[[maybe_unused]] static void go_to_the_cave(ponko::ctx& ctx) {
+    ctx.load_scene("levels/cave.json", ponko::look_change::fade(1.5f));
+    auto post = ctx.post();
+    post.exposure = 1.2f;   // code has the last word
+    ctx.set_post(post);
+}
+// ANCHOR_END: level_look
+
 static void the_beach_has_five_palms() {
     auto world = ponko::game("guide", 1, 1).run_headless(0, beach);
     std::size_t palms = 0;

@@ -430,10 +430,11 @@ mesh each.
 Every spawn of one file shares its meshes, materials and collision shapes.
 The hull or triangle mesh fitted for a `ponko:collider` is made once for
 the file, unscaled, and used again by its other nodes of the same mesh at
-every scale and by every later spawn: each collider scales it where it is
-used (`d3::Shape::ScaledMesh`), so a node scaled up, flattened or mirrored
-(a negative scale) is solid exactly where it is drawn. Boxes, spheres and
-capsules are fitted to the scaled mesh, once per scale. All of it goes
+every scale and by every later spawn: a collider is as large as its entity,
+so a node scaled up, flattened or mirrored
+(a negative scale) is solid exactly where it is drawn. Spheres and
+capsules are fitted to the scaled mesh, once per scale, as they can't be
+stretched. All of it goes
 when the last scene that uses it is despawned or replaced by a world load.
 Exporting the file again while the game runs makes one new set for all its
 scenes and frees the old set once no scene holds it.

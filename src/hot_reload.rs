@@ -88,6 +88,8 @@ pub(crate) enum Asset {
     /// file's path.
     #[cfg(feature = "physics3d")]
     CollisionMesh,
+    /// A look file the level's look is based on.
+    Look,
     /// A mixer file (`Audio::load_mixer`), applied again whole.
     Mixer,
 }

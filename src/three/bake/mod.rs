@@ -179,6 +179,11 @@ impl BakeModel {
     pub fn new(mesh: &MeshData, transform: Mat4) -> Self {
         let normal_matrix = Mat3::from_mat4(transform).inverse().transpose();
         let normals = mesh.normals_or_computed();
+        let mut indices = mesh.indices.clone();
+        if transform.determinant() < 0.0 {
+            // Mirrored: turned around, so the triangles still face out.
+            indices.as_chunks_mut::<3>().0.iter_mut().for_each(|t| t.swap(1, 2));
+        }
         Self {
             positions: mesh.positions.iter().map(|&p| transform.transform_point3(p)).collect(),
             normals: normals
@@ -188,7 +193,7 @@ impl BakeModel {
             uvs1: mesh.uvs1.clone(),
             uvs: mesh.uvs.clone(),
             albedo_map: None,
-            indices: mesh.indices.clone(),
+            indices,
             parts: Vec::new(),
             albedo: Color::WHITE,
             emissive: Color::rgb(0.0, 0.0, 0.0),

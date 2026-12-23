@@ -100,12 +100,17 @@ pub(crate) struct MaterialVariantKey {
     pub(crate) sides: MaterialSides,
     /// How vertex instances are supplied.
     pub(crate) instancing: MaterialInstancing,
+    /// Whether the draw's transforms mirror the mesh (a negative
+    /// determinant: one or three negative scales), which turns every
+    /// triangle around: its outside then faces the camera clockwise.
+    pub(crate) mirrored: bool,
 }
 
 impl MaterialVariantKey {
-    /// Every variant, plain ones first (those are built with the shader).
-    /// Every supported value, in renderer build order.
-    pub(crate) const ALL: [MaterialVariantKey; 8] = [
+    /// Every variant, in renderer build order: the plain ones first (those
+    /// are built with the shader), the mirrored ones last. A place here is
+    /// what a recorded pipeline list holds.
+    pub(crate) const ALL: [MaterialVariantKey; 16] = [
         MaterialVariantKey::new(MaterialSides::One, MaterialInstancing::Plain),
         MaterialVariantKey::new(MaterialSides::Both, MaterialInstancing::Plain),
         MaterialVariantKey::new(MaterialSides::One, MaterialInstancing::Crossfade),
@@ -114,11 +119,38 @@ impl MaterialVariantKey {
         MaterialVariantKey::new(MaterialSides::Both, MaterialInstancing::Shared),
         MaterialVariantKey::new(MaterialSides::One, MaterialInstancing::Custom),
         MaterialVariantKey::new(MaterialSides::Both, MaterialInstancing::Custom),
+        MaterialVariantKey::new(MaterialSides::One, MaterialInstancing::Plain).facing(true),
+        MaterialVariantKey::new(MaterialSides::Both, MaterialInstancing::Plain).facing(true),
+        MaterialVariantKey::new(MaterialSides::One, MaterialInstancing::Crossfade).facing(true),
+        MaterialVariantKey::new(MaterialSides::Both, MaterialInstancing::Crossfade).facing(true),
+        MaterialVariantKey::new(MaterialSides::One, MaterialInstancing::Shared).facing(true),
+        MaterialVariantKey::new(MaterialSides::Both, MaterialInstancing::Shared).facing(true),
+        MaterialVariantKey::new(MaterialSides::One, MaterialInstancing::Custom).facing(true),
+        MaterialVariantKey::new(MaterialSides::Both, MaterialInstancing::Custom).facing(true),
     ];
 
-    /// A key from its two independent features.
+    /// The variants warming builds before play: all but the mirrored ones
+    /// of crossfading and buffer-driven draws, which few games have (they
+    /// are built when first drawn, and with a recorded pipeline list).
+    pub(crate) fn warmed() -> impl Iterator<Item = MaterialVariantKey> {
+        Self::ALL
+            .into_iter()
+            .filter(|v| !v.mirrored || v.instancing == MaterialInstancing::Plain)
+    }
+
+    /// The key of an unmirrored draw from its two independent features.
     pub(crate) const fn new(sides: MaterialSides, instancing: MaterialInstancing) -> Self {
-        Self { sides, instancing }
+        Self {
+            sides,
+            instancing,
+            mirrored: false,
+        }
+    }
+
+    /// The same, for a draw whose transforms mirror the mesh or don't.
+    pub(crate) const fn facing(mut self, mirrored: bool) -> Self {
+        self.mirrored = mirrored;
+        self
     }
 }
 
@@ -129,10 +161,12 @@ mod tests {
     #[test]
     fn variant_keys_cover_the_renderer_sets_without_device_handles() {
         let keys: std::collections::HashSet<_> = MaterialVariantKey::ALL.into_iter().collect();
-        assert_eq!(keys.len(), 8);
+        assert_eq!(keys.len(), 16);
         for sides in MaterialSides::ALL {
             for instancing in MaterialInstancing::ALL {
-                assert!(keys.contains(&MaterialVariantKey::new(sides, instancing)));
+                for mirrored in [false, true] {
+                    assert!(keys.contains(&MaterialVariantKey::new(sides, instancing).facing(mirrored)));
+                }
             }
         }
         assert_eq!(MaterialInstancing::of(true, true), MaterialInstancing::Shared);

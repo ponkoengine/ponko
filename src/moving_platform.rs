@@ -93,6 +93,7 @@ impl MovingPlatform {
     }
 
     /// How fast it moves in the `dt` seconds after `time`.
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
     pub(crate) fn velocity(&self, time: f64, dt: f32) -> Vec3 {
         if dt > 0.0 {
             (self.at(time + f64::from(dt)) - self.at(time)) / dt
