@@ -7,7 +7,8 @@ use glam::{Affine2, Mat2, Vec2};
 
 /// A physics constraint (Spine's): bone `bone` lags behind where the pose
 /// puts it and springs back, so hair, tails and cloth sway as the skeleton
-/// moves. Its position (`x`, `y`), turn (`rotate`, `shear_x`) and stretch
+/// moves, in its clips and with its entity
+/// ([`Skeleton::physics_movement`](super::Skeleton::physics_movement)). Its position (`x`, `y`), turn (`rotate`, `shear_x`) and stretch
 /// (`scale_x`) each follow a damped spring, stepped `1 / step` times a
 /// second whatever the frame rate. Applied after animation, in its turn
 /// among the other constraints; each [`Skeleton`](super::Skeleton) keeps
@@ -154,6 +155,14 @@ impl Spring {
     /// At rest again: the next update starts it where the bone is.
     pub(crate) fn reset(&mut self) {
         *self = Self::default();
+    }
+
+    /// The skeleton moved: what it remembers of the last step stayed where it
+    /// was, which is `by` away in the skeleton's space now.
+    pub(crate) fn moved(&mut self, by: Affine2) {
+        self.u = by.transform_point2(self.u);
+        self.c = by.transform_point2(self.c);
+        self.t = by.transform_vector2(self.t);
     }
 }
 
