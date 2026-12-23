@@ -231,7 +231,9 @@ pub(crate) fn read_alpha(device: &wgpu::Device, queue: &wgpu::Queue, texture: &w
     buffer.map_async(wgpu::MapMode::Read, .., move |r| {
         let _ = tx.send(r);
     });
-    device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
+    if !crate::render::gpu_loss::poll(device, wgpu::PollType::wait_indefinitely()) {
+        return None;
+    }
     rx.recv().ok()?.ok()?;
     let data = buffer.get_mapped_range(..).ok()?;
     let mut alpha = Vec::with_capacity((width * height) as usize);

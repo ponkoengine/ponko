@@ -47,13 +47,13 @@ fn reflect(world: &mut World) {
 fn state(world: &World) -> (serde_json::Value, WorldHashParts, Vec<u8>) {
     let mut arrangement = Vec::new();
     world.save_arrangement(&mut arrangement);
-    (world.save(), WorldHashParts::of(world), arrangement)
+    (world.save().unwrap(), WorldHashParts::of(world), arrangement)
 }
 
 fn captured(capture: &WorldCapture) -> (serde_json::Value, WorldHashParts, Vec<u8>) {
     let mut arrangement = Vec::new();
     capture.save_arrangement(&mut arrangement);
-    (capture.save(), capture.hash_parts(), arrangement)
+    (capture.save().unwrap(), capture.hash_parts(), arrangement)
 }
 
 #[test]
@@ -189,7 +189,7 @@ fn a_background_save_taken_while_systems_mutate_loads_as_its_tick() {
             if ctx.time.sim_tick() == SAVE_AT {
                 ctx.storage.set_save_format(SaveFormat::Binary);
                 // The state at this tick, taken with the game paused.
-                *r.lock().unwrap() = Some((world_hash(&ctx.world), ctx.world.save()));
+                *r.lock().unwrap() = Some((world_hash(&ctx.world), ctx.world.save().unwrap()));
                 *j.lock().unwrap() = Some(ctx.storage.save_world_in_background(&ctx.world, "slot").unwrap());
             }
         })

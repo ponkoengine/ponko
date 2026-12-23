@@ -367,7 +367,7 @@ impl Migration {
 /// world.load(&old).unwrap();
 /// let hp = world.get::<Health>(Entity::from_bits(0)).unwrap();
 /// assert_eq!((hp.now, hp.max), (3.0, 10.0));
-/// assert_eq!(world.save()["game_version"], 2);
+/// assert_eq!(world.save().unwrap()["game_version"], 2);
 /// ```
 #[derive(Clone, Default, Debug)]
 pub struct SaveMigrations {
@@ -730,7 +730,7 @@ impl crate::ctx::Ctx {
                 .and_then(|bytes| super::SaveFormat::decode(&bytes))
                 .and_then(|save| self.replace_world_now(&save))
                 .and_then(|()| {
-                    let again = super::WorldReflect::save(&self.world);
+                    let again = super::WorldReflect::save(&self.world)?;
                     self.replace_world_now(&again)
                         .map_err(|e| e.context("loading it again after saving it"))
                 });

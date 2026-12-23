@@ -221,7 +221,7 @@ static void setup(PonkoCtx* ctx, void* user) {
         CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_DESKTOP, PONKO_GPU_FEATURE_GLOBAL_ILLUMINATION, &on) == PONKO_OK && on);
         CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_DESKTOP, PONKO_GPU_FEATURE_METALFX_SPATIAL_UPSCALING, &on) == PONKO_OK && !on);
         CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_DESKTOP, PONKO_GPU_FEATURE_METALFX_TEMPORAL_UPSCALING, &on) == PONKO_OK && !on);
-        CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_DESKTOP, PONKO_GPU_FEATURE_FRAME_GENERATION, &on) == PONKO_OK && !on);
+        CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_DESKTOP, PONKO_GPU_FEATURE_FRAME_GENERATION, &on) == PONKO_OK && on);
         CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_WEBGL2, PONKO_GPU_FEATURE_FSR_UPSCALING, &on) == PONKO_OK && !on);
         CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_BASELINE, PONKO_GPU_FEATURE_FSR_UPSCALING, &on) == PONKO_OK && on);
         CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_DESKTOP, PONKO_GPU_FEATURE_DLSS_SUPER_RESOLUTION, &on) == PONKO_OK && !on);
@@ -2524,6 +2524,12 @@ static void native_setup(PonkoCtx* ctx, void* user) {
     CHECK(ponko_ctx_try_load_texture(ctx, "no/such.png", &texture) == PONKO_NOT_FOUND);
     CHECK(ponko_last_error_kind() == PONKO_ERROR_NOT_FOUND && strcmp(ponko_last_error_path(), "no/such.png") == 0);
     CHECK(strcmp(ponko_error_kind_name(PONKO_ERROR_NOT_FOUND), "not found") == 0);
+    /* A long message and a long path come back whole. */
+    char long_name[3000];
+    memset(long_name, 'a', sizeof long_name);
+    strcpy(long_name + sizeof long_name - 5, ".png");
+    CHECK(ponko_ctx_try_load_texture(ctx, long_name, &texture) != PONKO_OK);
+    CHECK(strcmp(ponko_last_error_path(), long_name) == 0 && strstr(ponko_last_error(), long_name) != NULL);
     CHECK(ponko_ctx_try_load_font(ctx, "no/such.ttf", &font) == PONKO_NOT_FOUND);
     CHECK(ponko_ctx_try_load_sound(ctx, "no/such.ogg", &sound) == PONKO_NOT_FOUND);
     CHECK(ponko_ctx_try_load_stream(ctx, "no/such.ogg", &sound) == PONKO_NOT_FOUND);
@@ -3509,10 +3515,10 @@ static void render_descriptors_setup(PonkoCtx* ctx, void* user) {
     CHECK(ponko_ctx_set_camera3d_ex(ctx, &camera) == PONKO_OK);
     bool culling = false;
     CHECK(ponko_ctx_occlusion_culling(ctx, &culling) == PONKO_OK && culling);
-    camera.camera.near = 0;
+    camera.camera.near_plane = 0;
     CHECK(ponko_ctx_set_camera3d_ex(ctx, &camera) == PONKO_INVALID_ARGUMENT);
     PonkoCamera3D abi2;
-    CHECK(ponko_ctx_camera3d(ctx, &abi2) == PONKO_OK && abi2.near > 0);
+    CHECK(ponko_ctx_camera3d(ctx, &abi2) == PONKO_OK && abi2.near_plane > 0);
     PonkoCamera3DEx from = {.struct_size = sizeof from, .version = PONKO_CAMERA3D_EX_VERSION};
     CHECK(ponko_camera3d_ex_from(&abi2, &from) == PONKO_OK && from.particles && !from.occlusion_culling);
     PonkoTexture screen;

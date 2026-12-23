@@ -101,7 +101,7 @@ pub fn run(b: &mut Bench) {
     });
     b.steady("world_hash/json-save-100k-entities", 5, reflected_world, |world| {
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        world.save().to_string().hash(&mut h);
+        world.save().unwrap().to_string().hash(&mut h);
         black_box(h.finish());
     });
 }

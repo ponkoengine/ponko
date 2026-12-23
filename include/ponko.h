@@ -111,6 +111,10 @@
 
 #define PONKO_ABI_VERSION 2
 
+#define PONKO_PAD_ANY UINT32_MAX
+
+#define PONKO_PAD_PLAYER 256
+
 #define PONKO_ACTION_NONE UINT32_MAX
 
 #define PONKO_AI_EVERY_BRAIN UINT64_MAX
@@ -285,6 +289,8 @@
 
 #define PONKO_UI_ACCESS_STATE_EX_VERSION 1
 
+#define PONKO_UI_NAVIGATION_VERSION 1
+
 #define PONKO_UI_NONE UINT64_MAX
 
 #define PONKO_UI_SCREEN UINT64_MAX
@@ -295,7 +301,7 @@
 
 #define PONKO_UI_THEME_EX_VERSION 2
 
-#define PONKO_UI_INPUT_EX_VERSION 1
+#define PONKO_UI_INPUT_EX_VERSION 2
 
 #define PONKO_DEBUG_STYLE_EX_VERSION 1
 
@@ -416,6 +422,7 @@ typedef enum PonkoErrorKind {
   PONKO_ERROR_LIMIT = 8,
   PONKO_ERROR_INVALID = 9,
   PONKO_ERROR_OTHER = 10,
+  PONKO_ERROR_GPU_LOST = 11,
 } PonkoErrorKind;
 
 typedef enum PonkoAiStatus {
@@ -1488,6 +1495,7 @@ typedef enum PonkoWindowEventKind {
   PONKO_WINDOW_EVENT_RESUMED = 6,
   PONKO_WINDOW_EVENT_LOW_MEMORY = 7,
   PONKO_WINDOW_EVENT_BACK_REQUESTED = 8,
+  PONKO_WINDOW_EVENT_GPU_LOST = 9,
 } PonkoWindowEventKind;
 
 typedef enum PonkoAudioSessionCategory {
@@ -3345,8 +3353,8 @@ typedef struct PonkoCamera3D {
   struct PonkoVec3 position;
   struct PonkoQuat rotation;
   float fov_y;
-  float near;
-  float far;
+  float near_plane;
+  float far_plane;
 } PonkoCamera3D;
 
 typedef struct PonkoTargetCamera {
@@ -3683,6 +3691,17 @@ typedef struct PonkoUiDrawn {
   struct PonkoColor fill;
 } PonkoUiDrawn;
 
+typedef struct PonkoUiNavigation {
+  uint32_t struct_size;
+  uint32_t version;
+  float repeat_delay;
+  float repeat_rate;
+  uint32_t confirm;
+  uint32_t cancel;
+  uint32_t menu;
+  bool left_stick;
+} PonkoUiNavigation;
+
 typedef struct PonkoUiLength {
   uint32_t kind;
   float value;
@@ -3856,6 +3875,10 @@ typedef struct PonkoUiInputEx {
   bool menu;
   bool has_captured;
   struct PonkoActionBinding captured;
+  struct PonkoVec2 held_direction;
+  struct PonkoVec2 held_stick;
+  bool held_backspace;
+  bool held_delete;
 } PonkoUiInputEx;
 
 typedef struct PonkoFrictionCurve {
@@ -4313,8 +4336,8 @@ typedef struct PonkoViewModel {
   uint32_t struct_size;
   uint32_t version;
   float fov_y;
-  float near;
-  float far;
+  float near_plane;
+  float far_plane;
   uint32_t layers;
 } PonkoViewModel;
 
@@ -5848,6 +5871,10 @@ enum PonkoStatus ponko_ctx_audio_set_session_category(struct PonkoCtx *ctx, uint
 
 enum PonkoStatus ponko_ctx_audio_session_category(struct PonkoCtx *ctx, uint32_t *category);
 
+enum PonkoStatus ponko_ctx_audio_set_play_while_hidden(struct PonkoCtx *ctx, bool play);
+
+enum PonkoStatus ponko_ctx_audio_plays_while_hidden(struct PonkoCtx *ctx, bool *out_plays);
+
 enum PonkoStatus ponko_ctx_set_audio_output_device(struct PonkoCtx *ctx, const char *device);
 
 enum PonkoStatus ponko_ctx_audio_output_device(struct PonkoCtx *ctx,
@@ -6383,6 +6410,8 @@ struct PonkoGame *ponko_game_new(const char *title, uint32_t width, uint32_t hei
 void ponko_game_free(struct PonkoGame *game);
 
 enum PonkoStatus ponko_game_fixed_hz(struct PonkoGame *game, uint32_t hz);
+
+enum PonkoStatus ponko_game_max_sim_time_per_frame(struct PonkoGame *game, double seconds);
 
 enum PonkoStatus ponko_game_seed(struct PonkoGame *game, uint64_t seed);
 
@@ -9965,6 +9994,16 @@ enum PonkoStatus ponko_ctx_ui_is_hud(struct PonkoCtx *ctx,
                                      uint64_t id,
                                      bool *out_hud);
 
+enum PonkoStatus ponko_ui_navigation_default(struct PonkoUiNavigation *out_navigation);
+
+enum PonkoStatus ponko_ctx_ui_navigation(struct PonkoCtx *ctx,
+                                         uint64_t target,
+                                         struct PonkoUiNavigation *out_navigation);
+
+enum PonkoStatus ponko_ctx_ui_set_navigation(struct PonkoCtx *ctx,
+                                             uint64_t target,
+                                             const struct PonkoUiNavigation *navigation);
+
 enum PonkoStatus ponko_ctx_create_ui_panel(struct PonkoCtx *ctx,
                                            uint64_t entity_bits,
                                            uint32_t width,
@@ -10630,6 +10669,11 @@ enum PonkoStatus ponko_ctx_delete_world(struct PonkoCtx *ctx, const char *slot);
 enum PonkoStatus ponko_ctx_storage_is_persistent(struct PonkoCtx *ctx, bool *out_persistent);
 
 enum PonkoStatus ponko_ctx_storage_is_saving(struct PonkoCtx *ctx, bool *out_saving);
+
+enum PonkoStatus ponko_ctx_storage_take_write_errors(struct PonkoCtx *ctx,
+                                                     char *buffer,
+                                                     size_t capacity,
+                                                     size_t *out_len);
 
 enum PonkoStatus ponko_ctx_ui_immediate_font(struct PonkoCtx *ctx, struct PonkoFont *out_font);
 

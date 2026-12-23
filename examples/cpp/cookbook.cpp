@@ -88,7 +88,7 @@ static void bind_move_with_a_stick(ponko::ctx& ctx) {
     ponko::action_map bindings;
     bindings.set("move", ponko::action::axis2({
         ponko::action_binding::keys2(PONKO_KEY_A, PONKO_KEY_D, PONKO_KEY_W, PONKO_KEY_S),
-        ponko::action_binding::stick({0}, ponko::stick::left, 0.2f)})); // pad 0, 20% dead zone
+        ponko::action_binding::stick(ponko::any_gamepad, ponko::stick::left, 0.2f)})); // 20% dead zone
     ctx.set_actions(bindings);
     ctx.world().set_resource(Move{ctx.action_id("move")});
 }
@@ -849,7 +849,7 @@ static void rebind_jump(ponko::ctx& ctx) {
     for (const ponko::pressed_input& pressed : ctx.pressed_this_frame()) { // the first thing pressed
         if (pressed.is_gamepad_axis()) continue; // an axis binds with action::axis
         auto bindings = ctx.actions();
-        bindings.set("jump", ponko::action::button({pressed.binding()}));
+        bindings.set("jump", ponko::action::button({pressed.binding()}).for_pad(ponko::any_gamepad));
         ctx.set_actions(bindings);
         ctx.world().set_resource(Rebinding{false});
         return;

@@ -50,7 +50,7 @@ fn filtered_2d_queries_exclude_entities_and_sensors() {
                 .overlap_point(vec2(5.0, 0.0), QueryFilter::default(), &mut found);
             assert!(found.is_empty());
             assert!(ctx.physics.mass(*solid).is_some());
-            assert!(ctx.physics.apply_impulse(*solid, Vec2::ZERO));
+            assert!(!ctx.physics.apply_impulse(*solid, Vec2::ONE));
             // Degenerate queries behave as in 3D: no hit from a non-finite
             // origin, and a negative or NaN radius is a tiny circle.
             let nan = vec2(f32::NAN, 0.0);
@@ -130,7 +130,7 @@ fn filtered_3d_queries_use_the_same_spelling_and_hit_fields() {
             );
             assert_eq!(found.len(), 1);
             assert!(ctx.physics3d.mass(solid).is_some());
-            assert!(ctx.physics3d.apply_impulse(solid, Vec3::ZERO));
+            assert!(!ctx.physics3d.apply_impulse(solid, Vec3::ONE));
             checked.store(true, Ordering::Relaxed);
         })
         .run_headless(1, |ctx| {
@@ -177,7 +177,7 @@ fn prefab_3d_placement_preserves_identity_rotation_scale_and_saved_names() {
             source.rotation
         );
         assert_eq!(ctx.world.get::<Transform>(positioned).unwrap().scale, source.scale);
-        assert!(ctx.world.save().to_string().contains("Transform3D"));
+        assert!(ctx.world.save().unwrap().to_string().contains("Transform3D"));
     });
 }
 
@@ -222,5 +222,70 @@ fn the_3d_examples_use_the_d3_module_without_suffixed_names() {
                 });
             assert!(suffixed.is_none(), "{name}:{}: {suffixed:?} in `{line}`", number + 1);
         }
+    }
+}
+
+#[cfg(feature = "physics")]
+#[test]
+fn a_2d_impulse_and_velocity_write_in_one_tick_both_count_in_either_order() {
+    use ponko::d2::*;
+    for push_first in [true, false] {
+        let world = Game::new("t", 1, 1)
+            .physics(Vec2::ZERO)
+            .sim_system(move |ctx: &mut Ctx| {
+                if ctx.time.sim_tick() != 1 {
+                    return;
+                }
+                let e = ctx.world.query::<Entity>().iter().next().unwrap();
+                let steer = |ctx: &mut Ctx| ctx.world.get_mut::<Velocity>(e).unwrap().linear = vec2(7.0, 0.0);
+                if !push_first {
+                    steer(ctx);
+                }
+                let mass = ctx.physics.mass(e).unwrap();
+                assert!(ctx.physics.apply_impulse(e, vec2(0.0, 5.0) * mass));
+                if push_first {
+                    steer(ctx);
+                }
+            })
+            .run_headless(4, |ctx| {
+                let ball = (Transform::default(), RigidBody::dynamic(), Collider::circle(5.0));
+                ctx.world.spawn(ball);
+            });
+        let v = world.query_ref::<&Velocity>().iter().next().unwrap().linear;
+        assert!((v - vec2(7.0, 5.0)).length() < 1e-3, "push first {push_first}: {v}");
+    }
+}
+
+#[cfg(feature = "physics3d")]
+#[test]
+fn a_3d_impulse_and_velocity_write_in_one_tick_both_count_in_either_order() {
+    use ponko::d3::*;
+    for push_first in [true, false] {
+        let world = Game::new("t", 1, 1)
+            .physics3d(Vec3::ZERO)
+            .sim_system(move |ctx: &mut Ctx| {
+                if ctx.time.sim_tick() != 1 {
+                    return;
+                }
+                let e = ctx.world.query::<Entity>().iter().next().unwrap();
+                let steer = |ctx: &mut Ctx| ctx.world.get_mut::<Velocity>(e).unwrap().linear = vec3(7.0, 0.0, 0.0);
+                if !push_first {
+                    steer(ctx);
+                }
+                let mass = ctx.physics3d.mass(e).unwrap();
+                assert!(ctx.physics3d.apply_impulse(e, vec3(0.0, 5.0, 0.0) * mass));
+                if push_first {
+                    steer(ctx);
+                }
+            })
+            .run_headless(4, |ctx| {
+                let ball = (Transform::default(), RigidBody::dynamic(), Collider::sphere(0.5));
+                ctx.world.spawn(ball);
+            });
+        let v = world.query_ref::<&Velocity>().iter().next().unwrap().linear;
+        assert!(
+            (v - vec3(7.0, 5.0, 0.0)).length() < 1e-3,
+            "push first {push_first}: {v}"
+        );
     }
 }

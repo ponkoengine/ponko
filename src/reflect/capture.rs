@@ -16,7 +16,9 @@ use ponko_ecs::{SnapshotError, World, WorldCopy};
 use serde_json::Value;
 
 use super::hash::{Parts, part_sums};
-use super::{JsonValue, NotSaved, Registry, SaveOn, WorldHashParts, migrate, registry, resources_json, save_of};
+use super::{
+    JsonValue, NotSaved, ReflectError, Registry, SaveOn, WorldHashParts, migrate, registry, resources_json, save_of,
+};
 
 /// A world's saved state at one moment, taken on the game thread in a
 /// fraction of the time a save takes, to save, hash or send from another
@@ -51,19 +53,19 @@ use super::{JsonValue, NotSaved, Registry, SaveOn, WorldHashParts, migrate, regi
 /// let mut world = World::new();
 /// world.reflect::<Health>();
 /// let e = world.spawn((Health(10.0),));
-/// let then = world.save();
+/// let then = world.save().unwrap();
 ///
 /// let mut capture = WorldCapture::new();
 /// capture.capture(&world);
 /// world.get_mut::<Health>(e).unwrap().0 = 0.0; // the game goes on
 /// let save = std::thread::spawn(move || capture.save()).join().unwrap();
-/// assert_eq!(save, then);
+/// assert_eq!(save.unwrap(), then);
 /// ```
-#[derive(Default)]
 pub struct WorldCapture {
     copy: WorldCopy,
-    /// The reflected resources' JSON and hash sums, made at the capture.
-    resources: serde_json::Map<String, Value>,
+    /// The reflected resources' JSON (or the one that can't be saved) and
+    /// hash sums, made at the capture.
+    resources: Result<serde_json::Map<String, Value>, ReflectError>,
     resource_sums: Vec<(String, u64)>,
     game_version: Option<u32>,
     /// Whether the copy is reflected, component by component (reused).
@@ -73,10 +75,23 @@ pub struct WorldCapture {
     whole: Option<Box<Whole>>,
 }
 
+impl Default for WorldCapture {
+    fn default() -> Self {
+        Self {
+            copy: WorldCopy::default(),
+            resources: Ok(serde_json::Map::new()),
+            resource_sums: Vec::new(),
+            game_version: None,
+            keep: Vec::new(),
+            whole: None,
+        }
+    }
+}
+
 /// A capture made the slow way ([`WorldCapture::uncopied`]).
 struct Whole {
     component: String,
-    save: JsonValue,
+    save: Result<JsonValue, ReflectError>,
     hash: WorldHashParts,
     arrangement: Vec<u8>,
 }
@@ -98,7 +113,7 @@ impl WorldCapture {
     ///
     /// ```
     /// let capture = ponko::reflect::WorldCapture::new();
-    /// assert_eq!(capture.save()["entities"].as_array().unwrap().len(), 0);
+    /// assert_eq!(capture.save().unwrap()["entities"].as_array().unwrap().len(), 0);
     /// ```
     #[must_use]
     pub fn new() -> Self {
@@ -170,7 +185,7 @@ impl WorldCapture {
     /// let mut capture = ponko::reflect::WorldCapture::new();
     /// capture.capture(&world);
     /// assert!(capture.uncopied().unwrap().ends_with("Socket"));
-    /// assert_eq!(capture.save(), world.save()); // still right, only slower
+    /// assert_eq!(capture.save().unwrap(), world.save().unwrap()); // still right, only slower
     /// ```
     #[must_use]
     pub fn uncopied(&self) -> Option<&str> {
@@ -181,14 +196,17 @@ impl WorldCapture {
     /// as it was at the capture. Made on this thread and, for a large
     /// world, on threads of its own (up to half the cores), not on the
     /// frame pool the game's parallel queries use.
-    #[must_use]
-    pub fn save(&self) -> JsonValue {
+    ///
+    /// # Errors
+    ///
+    /// As [`WorldReflect::save`](super::WorldReflect::save).
+    pub fn save(&self) -> Result<JsonValue, ReflectError> {
         if let Some(whole) = &self.whole {
             return whole.save.clone();
         }
         save_of(
             self.copy.world(),
-            self.resources.clone(),
+            self.resources.clone()?,
             self.game_version,
             SaveOn::OwnThreads,
         )

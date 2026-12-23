@@ -219,25 +219,16 @@ def check_arch(path, triple):
 
 # ---- build ------------------------------------------------------------------
 
-# A cdylib's install name is the path it was linked at (inside target/), so a
-# program linked against it would look for it there. The archive's library
-# says @rpath instead: programs find it through their rpath, such as
-# @executable_path when it ships next to them.
+# What crates/ponko_ffi/build.rs gives the library: programs find it through
+# their rpath, such as @executable_path when it ships next to them.
 INSTALL_NAME = "@rpath/libponko_ffi.dylib"
 
 
-def install_name(dylib):
+def check_install_name(dylib):
     out = subprocess.run(["otool", "-D", str(dylib)], capture_output=True, text=True, check=True).stdout
-    return out.splitlines()[-1].strip()
-
-
-def set_install_name(dylib):
-    run(["install_name_tool", "-id", INSTALL_NAME, str(dylib)])
-    # Changing the header invalidates the linker's ad-hoc signature, which
-    # Apple Silicon requires: sign it again (ad hoc, as the linker did).
-    run(["codesign", "--force", "--sign", "-", str(dylib)])
-    if install_name(dylib) != INSTALL_NAME:
-        raise Failure(f"{dylib}: install name is {install_name(dylib)}, not {INSTALL_NAME}")
+    name = out.splitlines()[-1].strip()
+    if name != INSTALL_NAME:
+        raise Failure(f"{dylib}: the install name is {name}, not {INSTALL_NAME}")
 
 
 def layout(triple):
@@ -313,7 +304,7 @@ def cmd_build(args):
     for lib in libs:
         shutil.copy2(release / lib, folder / "lib" / lib)
     if target_os(triple) == "macos":
-        set_install_name(folder / "lib" / libs[0])
+        check_install_name(folder / "lib" / libs[0])
     run(notices_command(triple, folder / NOTICES))
     have = sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file())
     if have != sorted(layout(triple)):
@@ -497,9 +488,7 @@ def cmd_smoke(args):
             raise Failure(f"{archive.name} holds {have}, expected {sorted(layout(triple))}")
         check_arch(folder / "lib" / LIBRARIES[target_os(triple)][0], triple)
         if target_os(triple) == "macos" and host_os() == "macos":
-            name = install_name(folder / "lib" / LIBRARIES["macos"][0])
-            if name != INSTALL_NAME:
-                raise Failure(f"{archive.name}: the library's install name is {name}, not {INSTALL_NAME}")
+            check_install_name(folder / "lib" / LIBRARIES["macos"][0])
         if args.docker:
             if args.zig or args.link_only or args.cmake_arg:
                 raise Usage("--docker runs the whole smoke in a container: not with --zig, --link-only or --cmake-arg")

@@ -52,7 +52,8 @@ struct Params {
 // An earlier frame's camera depth, shrunk to a grid of farthest depths
 // (see `three/occlusion.rs`), four to a vec4.
 struct Grid {
-    // Width, height, how far the camera moved since (spheres grow by it).
+    // The picture's width and height in cells (the last column and row may
+    // reach past its edge: there are as many as that, rounded up), how far the camera moved since (spheres grow by it).
     head: vec4<f32>,
     view_proj: mat4x4<f32>,
     depths: array<vec4<f32>, GRID_VEC4S>,
@@ -102,9 +103,9 @@ fn hidden(center: vec3<f32>, half: vec3<f32>) -> bool {
     if any(lo < vec2<f32>(-1.0)) || any(hi > vec2<f32>(1.0)) || nearest > 1.0 {
         return false;
     }
-    let w = u32(grid.head.x);
-    let h = u32(grid.head.y);
-    let size = vec2<f32>(f32(w), f32(h));
+    let size = grid.head.xy;
+    let w = u32(ceil(size.x));
+    let h = u32(ceil(size.y));
     let a = min(vec2<u32>((vec2<f32>(lo.x, -hi.y) * 0.5 + 0.5) * size), vec2<u32>(w - 1u, h - 1u));
     let b = min(vec2<u32>((vec2<f32>(hi.x, -lo.y) * 0.5 + 0.5) * size), vec2<u32>(w - 1u, h - 1u));
     for (var y = a.y; y <= b.y; y++) {

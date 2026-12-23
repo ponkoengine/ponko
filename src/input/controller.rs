@@ -477,7 +477,7 @@ pub(crate) struct Controllers {
     pub(crate) output: [GamepadOutput; MAX_GAMEPADS],
     pub(crate) touchpad: [[GamepadTouchpadFinger; 2]; MAX_GAMEPADS],
     pub(crate) touchpad_events: Since<Vec<(Gamepad, u8, GamepadTouchpadFinger)>>,
-    players: [Option<InputDevice>; MAX_PLAYERS],
+    pub(super) players: crate::actions::Players,
     last_device: InputDevice,
     last_device_changed: Since<bool>,
     connected_now: Since<[bool; MAX_GAMEPADS]>,
@@ -771,6 +771,7 @@ impl Input {
             }
         }
         self.controllers.players[player] = Some(device);
+        self.refresh_actions_for(true);
         true
     }
 
@@ -788,6 +789,7 @@ impl Input {
         if let Some(p) = self.controllers.players.get_mut(player) {
             *p = None;
         }
+        self.refresh_actions_for(true);
     }
 
     /// The device `player` holds, if any.

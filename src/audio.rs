@@ -238,6 +238,13 @@ mod unlock;
 #[cfg(all(feature = "audio", any(target_arch = "wasm32", test)))]
 mod web_output;
 
+/// Ends the sound of a web page whose game stopped (it quit or failed).
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn silence_page() {
+    #[cfg(feature = "audio")]
+    web_output::silence();
+}
+
 #[cfg(feature = "audio")]
 mod backend {
     // Voice limits and virtual voices, the music clock, and the output
@@ -516,10 +523,21 @@ mod backend {
                     .is_some_and(Manager::ready);
             unlocked
         }
+        /// The web page was hidden (`true`: the sound stops where it is) or
+        /// shown again.
+        #[cfg(target_arch = "wasm32")]
+        pub fn pause_page(&mut self, paused: bool) {
+            if let Some(Some(manager)) = &self.manager {
+                manager.pause(paused);
+            }
+        }
         /// A click, tap or key press: on the web the first one opens the
         /// output (browsers allow it now) and starts the voices that waited.
+        /// Later ones start an output the browser paused again.
         pub fn user_gesture(&mut self) {
             if !self.gate.is_locked() {
+                #[cfg(target_arch = "wasm32")]
+                self.pause_page(false);
                 return;
             }
             let waiting = self.gate.open();
@@ -1254,6 +1272,8 @@ mod backend {
             true
         }
         pub fn user_gesture(&mut self) {}
+        #[cfg(target_arch = "wasm32")]
+        pub fn pause_page(&mut self, _paused: bool) {}
         pub fn load(&mut self, _bytes: Vec<u8>) -> Result<(u32, f32), String> {
             Ok((self.make(), 0.0))
         }
@@ -1435,6 +1455,8 @@ pub(crate) use backend::Audio as Backend;
 /// ```
 #[derive(Default)]
 pub struct Audio {
+    /// Keep the sound of a hidden web page playing.
+    pub(crate) play_while_hidden: bool,
     /// The mixer: kira, or the silent stand-in without the `audio` feature.
     pub(crate) backend: Backend,
     /// The game's sounds, by id, live or freed.

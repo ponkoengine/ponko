@@ -1,6 +1,6 @@
 //! Reading an action map back (Rust `ActionMap::get` and `ActionMap::iter`)
 //! and changing one installed action (`Input::set_action`).
-use crate::actions::{PonkoActionBinding, PonkoActionMap, PonkoActionSource, action_from_c};
+use crate::actions::{PonkoActionBinding, PonkoActionMap, PonkoActionSource, action_from_c, pads_to_c};
 use crate::ctx::{ctx_access, out, text};
 use crate::perf::write_text;
 use crate::touch::{gesture_axis_to_c, gesture_to_c};
@@ -50,7 +50,7 @@ pub(crate) fn action_to_c(action: &Action) -> Result<(u32, Vec<PonkoActionBindin
                             ..source(PONKO_ACTION_MOUSE)
                         },
                         ButtonBinding::Gamepad { pad, button } => PonkoActionBinding {
-                            pad: pad.slot() as u32,
+                            pad: pads_to_c(pad).ok_or_else(|| invalid("action source is not supported by this ABI"))?,
                             first: button as u32,
                             ..source(PONKO_ACTION_GAMEPAD_BUTTON)
                         },
@@ -74,7 +74,7 @@ pub(crate) fn action_to_c(action: &Action) -> Result<(u32, Vec<PonkoActionBindin
                             ..source(PONKO_ACTION_KEYS)
                         },
                         AxisBinding::Gamepad { pad, axis, deadzone } => PonkoActionBinding {
-                            pad: pad.slot() as u32,
+                            pad: pads_to_c(pad).ok_or_else(|| invalid("action source is not supported by this ABI"))?,
                             first: axis as u32,
                             deadzone,
                             ..source(PONKO_ACTION_GAMEPAD_AXIS)
@@ -103,7 +103,7 @@ pub(crate) fn action_to_c(action: &Action) -> Result<(u32, Vec<PonkoActionBindin
                             ..source(PONKO_ACTION_KEYS2)
                         },
                         Axis2Binding::Gamepad { pad, stick, deadzone } => PonkoActionBinding {
-                            pad: pad.slot() as u32,
+                            pad: pads_to_c(pad).ok_or_else(|| invalid("action source is not supported by this ABI"))?,
                             first: match stick {
                                 GamepadStick::Left => 0,
                                 GamepadStick::Right => 1,

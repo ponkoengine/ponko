@@ -1,7 +1,7 @@
 #[cfg(target_arch = "wasm32")]
 mod browser;
 #[cfg(target_arch = "wasm32")]
-pub(super) use browser::{BrowserOutput, BrowserStatus, warn_unavailable};
+pub(super) use browser::{BrowserOutput, BrowserStatus, silence, warn_unavailable};
 
 fn output_channels(max_channels: u32) -> u16 {
     if max_channels == 1 { 1 } else { 2 }

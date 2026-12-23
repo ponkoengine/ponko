@@ -162,7 +162,7 @@ fn view_descriptors_are_checked() {
             "a bad post setting"
         );
         v3.has_post = false;
-        v3.camera.near = 0.0;
+        v3.camera.near_plane = 0.0;
         assert_eq!(ponko_ctx_set_view3d(ctx, 0, &v3), PONKO_INVALID_ARGUMENT, "near 0");
         assert_eq!(ponko_ctx_view3d_count(ctx, &mut count), PONKO_OK);
         assert_eq!(count, 0);

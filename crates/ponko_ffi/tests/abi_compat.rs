@@ -40,6 +40,17 @@ fn layout_fixture() -> Value {
     serde_json::from_str(&read(fixture_dir().join("abi_v2_layout.json"))).expect("abi_v2_layout.json is JSON")
 }
 
+/// `near` and `far` are `near_plane` and `far_plane` since 0.3.0: `windows.h`
+/// defines the short names as empty macros (#1127). The layout is the same, so
+/// a program built against an older header still runs.
+fn renamed_field(name: &str) -> &str {
+    match name {
+        "near" => "near_plane",
+        "far" => "far_plane",
+        other => other,
+    }
+}
+
 // ------------------------------------------------- Rust layouts vs the C ones
 
 // Defines `baseline_table!`, which calls `s!`, `e!` and `c!` below.
@@ -125,7 +136,7 @@ fn struct_size_alignment_and_field_offsets_match_the_baseline() {
             .as_object()
             .unwrap()
             .iter()
-            .map(|(k, v)| (k.trim_end_matches('_'), v))
+            .map(|(k, v)| (renamed_field(k.trim_end_matches('_')), v))
             .collect();
         if want_offsets.len() != offsets.len() {
             problems.push(format!("{name}: field count differs from the baseline"));
@@ -400,7 +411,10 @@ fn parse_header(text: &str) -> BTreeMap<String, Item> {
 /// What a program built against the `old` header can no longer rely on in
 /// `new`. Added functions, types and enum constants are not reported.
 fn header_incompatibilities(old: &str, new: &str) -> Vec<String> {
-    let (old, new) = (parse_header(old), parse_header(new));
+    let old = old
+        .replace("  float near;", "  float near_plane;")
+        .replace("  float far;", "  float far_plane;");
+    let (old, new) = (parse_header(&old), parse_header(new));
     let mut out = Vec::new();
     for (key, item) in &old {
         let Some(now) = new.get(key) else {

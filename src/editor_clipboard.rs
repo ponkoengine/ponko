@@ -388,9 +388,13 @@ mod tests {
         assert!(ctx.editor.dirty());
 
         ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
-        let saved = ctx.world.save();
+        let saved = ctx.world.save().unwrap();
         ctx.edit(|ed, ctx| ed.open(ctx, &second.name)).unwrap();
-        assert_eq!(ctx.world.save()["entities"], saved["entities"], "loads back the same");
+        assert_eq!(
+            ctx.world.save().unwrap()["entities"],
+            saved["entities"],
+            "loads back the same"
+        );
         assert_eq!(ctx.world.query::<&Hp>().iter().count(), 1);
     }
 

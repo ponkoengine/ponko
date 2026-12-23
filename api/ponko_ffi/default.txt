@@ -2302,9 +2302,9 @@ pub fn ponko_ffi::PonkoCamera::fmt(&self, &mut core::fmt::Formatter<'_>) -> core
 impl core::marker::Copy for ponko_ffi::PonkoCamera
 impl core::marker::StructuralPartialEq for ponko_ffi::PonkoCamera
 #[repr(C)] pub struct ponko_ffi::PonkoCamera3D
-pub ponko_ffi::PonkoCamera3D::far: f32
+pub ponko_ffi::PonkoCamera3D::far_plane: f32
 pub ponko_ffi::PonkoCamera3D::fov_y: f32
-pub ponko_ffi::PonkoCamera3D::near: f32
+pub ponko_ffi::PonkoCamera3D::near_plane: f32
 pub ponko_ffi::PonkoCamera3D::position: ponko_ffi::PonkoVec3
 pub ponko_ffi::PonkoCamera3D::rotation: ponko_ffi::PonkoQuat
 impl core::clone::Clone for ponko_ffi::PonkoCamera3D
@@ -6155,6 +6155,10 @@ impl core::marker::StructuralPartialEq for ponko_ffi::PonkoUiInput
 pub ponko_ffi::PonkoUiInputEx::captured: ponko_ffi::PonkoActionBinding
 pub ponko_ffi::PonkoUiInputEx::dt: f32
 pub ponko_ffi::PonkoUiInputEx::has_captured: bool
+pub ponko_ffi::PonkoUiInputEx::held_backspace: bool
+pub ponko_ffi::PonkoUiInputEx::held_delete: bool
+pub ponko_ffi::PonkoUiInputEx::held_direction: ponko_ffi::PonkoVec2
+pub ponko_ffi::PonkoUiInputEx::held_stick: ponko_ffi::PonkoVec2
 pub ponko_ffi::PonkoUiInputEx::input: ponko_ffi::PonkoUiInput
 pub ponko_ffi::PonkoUiInputEx::menu: bool
 pub ponko_ffi::PonkoUiInputEx::secondary: bool
@@ -6229,6 +6233,23 @@ impl core::fmt::Debug for ponko_ffi::PonkoUiLength
 pub fn ponko_ffi::PonkoUiLength::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko_ffi::PonkoUiLength
 impl core::marker::StructuralPartialEq for ponko_ffi::PonkoUiLength
+#[repr(C)] pub struct ponko_ffi::PonkoUiNavigation
+pub ponko_ffi::PonkoUiNavigation::cancel: u32
+pub ponko_ffi::PonkoUiNavigation::confirm: u32
+pub ponko_ffi::PonkoUiNavigation::left_stick: bool
+pub ponko_ffi::PonkoUiNavigation::menu: u32
+pub ponko_ffi::PonkoUiNavigation::repeat_delay: f32
+pub ponko_ffi::PonkoUiNavigation::repeat_rate: f32
+pub ponko_ffi::PonkoUiNavigation::struct_size: u32
+pub ponko_ffi::PonkoUiNavigation::version: u32
+impl core::clone::Clone for ponko_ffi::PonkoUiNavigation
+pub fn ponko_ffi::PonkoUiNavigation::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko_ffi::PonkoUiNavigation
+pub fn ponko_ffi::PonkoUiNavigation::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko_ffi::PonkoUiNavigation
+pub fn ponko_ffi::PonkoUiNavigation::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko_ffi::PonkoUiNavigation
+impl core::marker::StructuralPartialEq for ponko_ffi::PonkoUiNavigation
 #[repr(C)] pub struct ponko_ffi::PonkoUiPaint
 pub ponko_ffi::PonkoUiPaint::align: u32
 pub ponko_ffi::PonkoUiPaint::background: ponko_ffi::PonkoColor
@@ -6599,10 +6620,10 @@ pub fn ponko_ffi::PonkoView3D::fmt(&self, &mut core::fmt::Formatter<'_>) -> core
 impl core::marker::Copy for ponko_ffi::PonkoView3D
 impl core::marker::StructuralPartialEq for ponko_ffi::PonkoView3D
 #[repr(C)] pub struct ponko_ffi::PonkoViewModel
-pub ponko_ffi::PonkoViewModel::far: f32
+pub ponko_ffi::PonkoViewModel::far_plane: f32
 pub ponko_ffi::PonkoViewModel::fov_y: f32
 pub ponko_ffi::PonkoViewModel::layers: u32
-pub ponko_ffi::PonkoViewModel::near: f32
+pub ponko_ffi::PonkoViewModel::near_plane: f32
 pub ponko_ffi::PonkoViewModel::struct_size: u32
 pub ponko_ffi::PonkoViewModel::version: u32
 impl core::clone::Clone for ponko_ffi::PonkoViewModel
@@ -6919,6 +6940,8 @@ pub const ponko_ffi::PONKO_NAV_BAKE_SETTINGS_EX_VERSION: u32
 pub const ponko_ffi::PONKO_NAV_CROWD_STATS_VERSION: u32
 pub const ponko_ffi::PONKO_NAV_WALL: u8
 pub const ponko_ffi::PONKO_ORBIT_CAMERA_VERSION: u32
+pub const ponko_ffi::PONKO_PAD_ANY: u32
+pub const ponko_ffi::PONKO_PAD_PLAYER: u32
 pub const ponko_ffi::PONKO_PARTICLE_SETTINGS3D_EX_VERSION: u32
 pub const ponko_ffi::PONKO_PIXEL_PERFECT_VERSION: u32
 pub const ponko_ffi::PONKO_POST_EX_VERSION: u32
@@ -6984,6 +7007,7 @@ pub const ponko_ffi::PONKO_TOUCH_CONTROLS_DESC_VERSION: u32
 pub const ponko_ffi::PONKO_UI_ACCESS_STATE_EX_VERSION: u32
 pub const ponko_ffi::PONKO_UI_EVENT_EX_VERSION: u32
 pub const ponko_ffi::PONKO_UI_INPUT_EX_VERSION: u32
+pub const ponko_ffi::PONKO_UI_NAVIGATION_VERSION: u32
 pub const ponko_ffi::PONKO_UI_NONE: u64
 pub const ponko_ffi::PONKO_UI_NO_INDEX: u64
 pub const ponko_ffi::PONKO_UI_SCREEN: u64
@@ -7296,7 +7320,9 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_audio_mixer_state(*mut ponko_ffi::PonkoCtx, *mut core::ffi::primitives::c_char, usize, *mut usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_audio_output_device(*mut ponko_ffi::PonkoCtx, *mut core::ffi::primitives::c_char, usize, *mut usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_audio_output_devices(*mut ponko_ffi::PonkoCtx, *mut core::ffi::primitives::c_char, usize, *mut usize) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_audio_plays_while_hidden(*mut ponko_ffi::PonkoCtx, *mut bool) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_audio_session_category(*mut ponko_ffi::PonkoCtx, *mut u32) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_audio_set_play_while_hidden(*mut ponko_ffi::PonkoCtx, bool) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_audio_set_session_category(*mut ponko_ffi::PonkoCtx, u32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_audio_snapshot_id(*mut ponko_ffi::PonkoCtx, *const core::ffi::primitives::c_char, *mut u32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_audio_snapshot_weight(*mut ponko_ffi::PonkoCtx, *const core::ffi::primitives::c_char, *mut f32) -> ponko_ffi::PonkoStatus
@@ -8028,6 +8054,7 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_storage_list(*mut ponko_ffi::PonkoCtx, *mut core::ffi::primitives::c_char, usize, *mut usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_storage_read(*mut ponko_ffi::PonkoCtx, *const core::ffi::primitives::c_char, *mut u8, usize, *mut usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_storage_read_backup(*mut ponko_ffi::PonkoCtx, *const core::ffi::primitives::c_char, *mut u8, usize, *mut usize) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_storage_take_write_errors(*mut ponko_ffi::PonkoCtx, *mut core::ffi::primitives::c_char, usize, *mut usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_storage_world_slots(*mut ponko_ffi::PonkoCtx, *mut core::ffi::primitives::c_char, usize, *mut usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_storage_write(*mut ponko_ffi::PonkoCtx, *const core::ffi::primitives::c_char, *const u8, usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_stream_mesh(*mut ponko_ffi::PonkoCtx, *const core::ffi::primitives::c_char, *mut ponko_ffi::PonkoMesh, *mut bool) -> ponko_ffi::PonkoStatus
@@ -8139,6 +8166,7 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_live_region(*mut ponko_ffi::PonkoCtx, u64, u64, *mut ponko_ffi::PonkoUiLive) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_localize(*mut ponko_ffi::PonkoCtx, u64) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_name(*mut ponko_ffi::PonkoCtx, u64, u64, *mut core::ffi::primitives::c_char, usize, *mut usize) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_navigation(*mut ponko_ffi::PonkoCtx, u64, *mut ponko_ffi::PonkoUiNavigation) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_next_event(*mut ponko_ffi::PonkoCtx, u64, *mut ponko_ffi::PonkoUiEvent) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_next_event_ex(*mut ponko_ffi::PonkoCtx, u64, *mut ponko_ffi::PonkoUiEventEx) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_number(*mut ponko_ffi::PonkoCtx, u64, u64, *mut f64) -> ponko_ffi::PonkoStatus
@@ -8186,6 +8214,7 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_set_list_len(*mut ponko_ffi::PonkoCtx, u64, u64, u64) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_set_live_region(*mut ponko_ffi::PonkoCtx, u64, u64, u32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_set_name(*mut ponko_ffi::PonkoCtx, u64, u64, *const core::ffi::primitives::c_char) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_set_navigation(*mut ponko_ffi::PonkoCtx, u64, *const ponko_ffi::PonkoUiNavigation) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_set_number(*mut ponko_ffi::PonkoCtx, u64, u64, f64) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_set_number_range(*mut ponko_ffi::PonkoCtx, u64, u64, f64, f64, f64) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_set_paint(*mut ponko_ffi::PonkoCtx, u64, u64, *const ponko_ffi::PonkoUiPaint) -> ponko_ffi::PonkoStatus
@@ -8401,6 +8430,7 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_game_lockstep_join(*mut ponko_ffi::PonkoGame, *const core::ffi::primitives::c_char) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_game_lockstep_steam_host(*mut ponko_ffi::PonkoGame, u32, u32, u32, u32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_game_lockstep_steam_join(*mut ponko_ffi::PonkoGame, u32, u64) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_game_max_sim_time_per_frame(*mut ponko_ffi::PonkoGame, f64) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_game_messages(*mut ponko_ffi::PonkoGame, *mut ponko_ffi::PonkoNetMessages) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_game_msaa(*mut ponko_ffi::PonkoGame, u32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_game_navmesh3d(*mut ponko_ffi::PonkoGame) -> ponko_ffi::PonkoStatus
@@ -8867,6 +8897,7 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub c fn ponko_ffi::ponko_ui_layout_fill() -> ponko_ffi::PonkoUiLayout
 #[no_mangle] pub c fn ponko_ffi::ponko_ui_layout_fixed(f32, f32) -> ponko_ffi::PonkoUiLayout
 #[no_mangle] pub c fn ponko_ffi::ponko_ui_layout_row(f32) -> ponko_ffi::PonkoUiLayout
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ui_navigation_default(*mut ponko_ffi::PonkoUiNavigation) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub c fn ponko_ffi::ponko_ui_paint_default() -> ponko_ffi::PonkoUiPaint
 #[no_mangle] pub c fn ponko_ffi::ponko_ui_screen_fade(f32) -> ponko_ffi::PonkoUiScreenTransition
 #[no_mangle] pub c fn ponko_ffi::ponko_ui_screen_slide(ponko_ffi::PonkoVec2, f32) -> ponko_ffi::PonkoUiScreenTransition

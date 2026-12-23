@@ -592,6 +592,9 @@ struct Link {
     rect: streaming::Rect,
     kind: LinkKind,
     velocity: Velocity3D,
+    /// The speed impulses gave the body since the last step: added to a
+    /// [`Velocity3D`] written in the same tick, so both count.
+    pushed: Velocity3D,
     /// The transform as last written or seen: anything else is your change.
     written: Transform3D,
     /// The pose after the step before the last one, and after the last one.
@@ -989,8 +992,12 @@ impl Physics3D {
     }
 
     /// Pushes a dynamic body once (an explosion, a kick), in kg × m/s at its
-    /// center of mass. Returns false if `e` isn't a physics body (yet:
-    /// bodies join at the next physics step).
+    /// center of mass. Returns false if nothing was pushed: `e` isn't a
+    /// physics body (yet: bodies join at the next physics step), or is a
+    /// character or a fixed or kinematic body, which nothing pushes.
+    ///
+    /// A push and a [`Velocity3D`] written in the same tick both count, in
+    /// either order: the body gets the speed you wrote plus the push.
     ///
     /// ```
     /// use ponko::prelude::*;
@@ -1008,29 +1015,32 @@ impl Physics3D {
     /// assert!(world.resource::<Kicked>().0);
     /// ```
     pub fn apply_impulse(&mut self, e: Entity, impulse: Vec3) -> bool {
-        let Some(link) = self.link(e) else { return false };
-        let handle = link.body;
-        match self.world.bodies.get_mut(handle) {
-            Some(body) => {
-                body.apply_impulse(to_rp(impulse), true);
-                true
-            }
-            None => false,
-        }
+        self.push(e, |body| body.apply_impulse(to_rp(impulse), true))
     }
 
     /// Pushes a dynamic body once at a point in the world (a bullet's hit),
-    /// so it spins too. Returns false if `e` isn't a physics body.
+    /// so it spins too. Otherwise as [`apply_impulse`](Self::apply_impulse).
     pub fn apply_impulse_at(&mut self, e: Entity, impulse: Vec3, point: Vec3) -> bool {
-        let Some(link) = self.link(e) else { return false };
-        let handle = link.body;
-        match self.world.bodies.get_mut(handle) {
-            Some(body) => {
-                body.apply_impulse_at_point(to_rp(impulse), to_rp(point), true);
-                true
-            }
-            None => false,
-        }
+        self.push(e, |body| {
+            body.apply_impulse_at_point(to_rp(impulse), to_rp(point), true)
+        })
+    }
+
+    /// Pushes `e`'s body with `impulse` if it is a dynamic one, and notes the
+    /// speed that gave it.
+    fn push(&mut self, e: Entity, impulse: impl FnOnce(&mut rp::RigidBody)) -> bool {
+        let Some(link) = self.links.get_mut(e) else {
+            return false;
+        };
+        let Some(body) = self.world.bodies.get_mut(link.body).filter(|b| b.is_dynamic()) else {
+            return false;
+        };
+        let before = velocity_of(body);
+        impulse(body);
+        let after = velocity_of(body);
+        link.pushed.linear += after.linear - before.linear;
+        link.pushed.angular += after.angular - before.angular;
+        true
     }
 
     /// The mass of a body in kg (from its collider's density and volume,
@@ -1461,6 +1471,7 @@ impl Physics3D {
                 rect,
                 kind,
                 velocity,
+                pushed: Velocity3D::default(),
                 written: *t,
                 prev: pose,
                 curr: pose,
@@ -1492,7 +1503,9 @@ impl Physics3D {
                     if old.kind != rigid.kind {
                         let v = velocity.unwrap_or(link.velocity);
                         set_velocity(body, v);
-                        self.links.at_mut(k).velocity = v;
+                        let link = self.links.at_mut(k);
+                        link.velocity = v;
+                        link.pushed = Velocity3D::default();
                     }
                 }
                 let mut collider = self.collider_of(&shape, link.entity);
@@ -1663,6 +1676,13 @@ fn set_collider(collider: &mut rp::Collider, new: &rp::Collider, density: Option
     // Has the broad phase look around again too, for the pairs a sensor
     // meets and a solid collider doesn't.
     collider.set_translation_wrt_parent(new.translation());
+}
+
+fn velocity_of(body: &rp::RigidBody) -> Velocity3D {
+    Velocity3D {
+        linear: from_rp(body.linvel()),
+        angular: from_rp(body.angvel()),
+    }
 }
 
 fn set_velocity(body: &mut rp::RigidBody, v: Velocity3D) {
@@ -2118,7 +2138,14 @@ fn sync_one(
         && link.velocity != v
         && let Some(body) = physics.world.bodies.get_mut(link.body)
     {
-        set_velocity(body, v);
+        let pushed = link.pushed;
+        set_velocity(
+            body,
+            Velocity3D {
+                linear: v.linear + pushed.linear,
+                angular: v.angular + pushed.angular,
+            },
+        );
         link.velocity = v;
     }
     if (moved || changed) && !kind.moves() {
@@ -2134,6 +2161,7 @@ fn write_back(physics: &mut Physics3D, world: &mut World) {
     for k in 0..n {
         let i = physics.moving[k] as usize;
         let link = physics.links.at_mut(i);
+        link.pushed = Velocity3D::default();
         let e = link.entity;
         let Some(body) = physics.world.bodies.get(link.body) else {
             continue;
@@ -2175,10 +2203,7 @@ fn write_back(physics: &mut Physics3D, world: &mut World) {
         let moved_rotation = matches!(link.kind, LinkKind::Body(..)).then(|| rot_from_rp(*body.rotation()));
         if let Some(rotation) = moved_rotation {
             link.curr.rotation = rotation;
-            let v = Velocity3D {
-                linear: from_rp(body.linvel()),
-                angular: from_rp(body.angvel()),
-            };
+            let v = velocity_of(body);
             link.velocity = v;
             if let Some(velocity) = world.get_mut::<Velocity3D>(e) {
                 *velocity = v;

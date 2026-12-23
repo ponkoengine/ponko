@@ -167,7 +167,7 @@ fn run_with(seed: u64, ticks: u64, scheduler: Scheduler) -> ponko::reflect::json
             )
         }));
     });
-    world.save()
+    world.save().unwrap()
 }
 
 #[test]

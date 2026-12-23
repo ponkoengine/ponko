@@ -173,6 +173,9 @@ pub struct Graphics {
     #[cfg(feature = "3d")]
     pub(crate) material_names: crate::reflect::MaterialNames,
     pub(crate) renderer: Option<Renderer>,
+    /// Why the renderer's GPU is lost, once the game was told: the run ends
+    /// after the frame that hears of it (`Ctx::notice_gpu_loss`).
+    pub(crate) gpu_lost: Option<String>,
     /// Sprite shaders and materials.
     pub(crate) sprites: crate::sprite_material::SpriteAssets,
     /// 2D lighting: the ambient light, normal maps and this frame's lights.
@@ -281,6 +284,7 @@ impl Graphics {
             #[cfg(feature = "3d")]
             material_names,
             renderer: None,
+            gpu_lost: None,
             sprites: Default::default(),
             lights2d: Default::default(),
             shader_statuses: Vec::new(),

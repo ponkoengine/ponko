@@ -654,12 +654,13 @@ impl Shared {
     /// fits), with the camera now at `camera`; false if none fits.
     fn fill_grid(&mut self, grid: &crate::three::occlusion::OcclusionGrid, camera: Vec3) -> bool {
         let room = (self.grid_bytes / 4) as usize - 20;
-        let Some((w, h, depths)) = grid.levels().iter().find(|(_, _, d)| d.len() <= room) else {
+        let Some(level) = grid.levels().iter().position(|(_, _, d)| d.len() <= room) else {
             return false;
         };
+        let (picture, depths) = (grid.picture(level), &grid.levels()[level].2);
         let s = &mut self.grid_scratch;
         s.clear();
-        s.extend_from_slice(&[*w as f32, *h as f32, grid.camera.distance(camera), 1.0]);
+        s.extend_from_slice(&[picture.x, picture.y, grid.camera.distance(camera), 1.0]);
         s.extend_from_slice(&grid.view_proj.to_cols_array());
         s.extend_from_slice(depths);
         true

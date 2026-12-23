@@ -37,12 +37,12 @@ static void action_map_snippet() {
     ponko::action_map bindings;
     bindings.set("jump", ponko::action::button({
         ponko::action_binding::key(PONKO_KEY_SPACE),
-        ponko::action_binding::button({0}, PONKO_GAMEPAD_SOUTH)}));
+        ponko::action_binding::button(ponko::any_gamepad, PONKO_GAMEPAD_SOUTH)}));
     bindings.set("move", ponko::action::axis2({
         ponko::action_binding::keys2(PONKO_KEY_A, PONKO_KEY_D, PONKO_KEY_W, PONKO_KEY_S),
-        ponko::action_binding::stick({0}, ponko::stick::left, 0.2f)}));
+        ponko::action_binding::stick(ponko::any_gamepad, ponko::stick::left, 0.2f)}));
     bindings.set("throttle", ponko::action::axis({
-        ponko::action_binding::axis({0}, PONKO_GAMEPAD_RIGHT_TRIGGER_AXIS, 0.1f)}));
+        ponko::action_binding::axis(ponko::any_gamepad, PONKO_GAMEPAD_RIGHT_TRIGGER_AXIS, 0.1f)}));
     const std::string saved = bindings.to_json();
     auto restored = ponko::action_map::from_json(saved);
     ponko::game("actions", 1, 1).run_headless(0, [&](ponko::ctx& ctx) {
@@ -68,7 +68,8 @@ static bool rebind_jump(ponko::ctx& ctx) {
     for (const ponko::pressed_input& pressed : ctx.pressed_this_frame()) {
         if (pressed.is_gamepad_axis()) continue;  // axes bind with action::axis
         auto bindings = ctx.actions();
-        bindings.set("jump", ponko::action::button({pressed.binding()}));
+        // On whichever pad the player uses, not only the one it was pressed on.
+        bindings.set("jump", ponko::action::button({pressed.binding()}).for_pad(ponko::any_gamepad));
         ctx.set_actions(bindings);
         return true;
     }
@@ -101,7 +102,7 @@ static void pressed_this_frame_snippet() {
     ponko::game("set action", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
         ponko::action_map bindings;
         bindings.set("jump", ponko::action::button({ponko::action_binding::key(PONKO_KEY_SPACE),
-                                                    ponko::action_binding::button({0}, PONKO_GAMEPAD_SOUTH)}));
+                                                    ponko::action_binding::button(ponko::any_gamepad, PONKO_GAMEPAD_SOUTH)}));
         ctx.set_actions(bindings);
         const auto id = ctx.action_id("jump");
         rebind_jump_to_k(ctx);
@@ -519,6 +520,13 @@ ponko::game("Colony", 1280, 720)
     .sim_system(plan_routes, "plan_routes", 10)   // 6 times a second
     .sim_system(grow_food, "grow_food", 10);      // also 6/s, but on other ticks
 // ANCHOR_END: every
+}
+
+[[maybe_unused]] static void slow_colony() {
+// ANCHOR: max_sim_time
+ponko::game("Colony", 1280, 720)
+    .max_sim_time_per_frame(0.05); // 20 frames a second are enough
+// ANCHOR_END: max_sim_time
 }
 
 // ---- Spatial queries -----------------------------------------------------------
@@ -4089,6 +4097,19 @@ static void widget_gallery(ponko::ctx& ctx) {
     tree.set_theme(theme);
     // ANCHOR_END: widgets_theme
 
+    // ANCHOR: ui_navigation
+    // From an accessibility page: held keys wait longer and repeat slower,
+    // and East confirms.
+    auto navigation = tree.navigation();
+    navigation.repeat_delay = 0.8f;
+    navigation.repeat_rate = 5.0f;
+    navigation.confirm = PONKO_GAMEPAD_EAST;
+    navigation.cancel = PONKO_GAMEPAD_SOUTH;
+    tree.set_navigation(navigation);
+    // ANCHOR_END: ui_navigation
+    if (tree.navigation().confirm != PONKO_GAMEPAD_EAST) std::abort();
+    tree.set_navigation(ui::default_navigation());
+
     // Drive it by hand, as a headless test would.
     const ponko::vec2 window{900, 700};
     auto in = ui::default_input_ex();
@@ -4110,6 +4131,13 @@ static void widget_gallery(ponko::ctx& ctx) {
     access.update(tree);
     if (access.find(quality)->role != PONKO_UI_ROLE_COMBO_BOX) std::abort();
     if (access.state_of(quality).expanded != PONKO_UI_EXPANDED_CLOSED) std::abort();
+    // Held for a second, an arrow steps the number field on.
+    tree.set_focus(fov);
+    in.input.released = false;
+    in.dt = 0.1f;
+    in.held_direction = {1, 0};
+    for (int i = 0; i < 10; ++i) tree.frame(window, in);
+    if (!(tree.number(fov) > 95)) std::abort();
     // The immediate widgets, drawn this frame.
     bool paths = false;
     float volume = 0.5f;

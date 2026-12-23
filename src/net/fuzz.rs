@@ -151,7 +151,7 @@ pub fn message_packets(data: &[u8]) {
         };
         // Like a datagram from the wire: at most 1500 bytes.
         let packet = &bytes[..bytes.len().min(1500)];
-        let _ = nets[to].fuzz_receive(from, packet, flags & 4 != 0);
+        nets[to].fuzz_receive(from, packet, flags & 4 != 0);
         poll(&mut nets);
         drain(&mut nets);
     }

@@ -833,7 +833,8 @@ fn agents_stay_on_a_hill_next_to_carved_shapes_and_repeat_exactly() {
         let shapes: Vec<NavObstacle3D> = ctx.world.query::<&NavObstacle3D>().iter().copied().collect();
         ctx.world.query::<(&Transform3D, &NavAgent3D)>().for_each(|(t, _)| {
             let p = t.position;
-            assert!((p.y - hill_height(p.x, p.z)).abs() < 0.2, "off the surface at {p}");
+            // The mesh itself is up to 0.25 m off the hill (see above).
+            assert!((p.y - hill_height(p.x, p.z)).abs() < 0.3, "off the surface at {p}");
             for o in &shapes {
                 let d = (p - o.center).with_y(0.0);
                 let (c, s) = (o.yaw.cos(), o.yaw.sin());
@@ -1054,4 +1055,82 @@ fn routes_between_four_boxes_arrive() {
         })
         .collect();
     assert_routes_arrive(nav, &routes);
+}
+
+// ---- Replans (#1116): agents keep their speed, and an obstacle only makes
+// the agents plan again whose route it can affect.
+
+/// A flat 60 m mesh around the origin.
+fn floor_60m() -> NavMesh3D {
+    NavMesh3D::bake(&[source(MeshData::plane(60.0), Vec3::ZERO)], NavBakeSettings::default()).unwrap()
+}
+
+/// What moves each tick in [`walked`].
+#[derive(Clone, Copy, PartialEq)]
+enum Moves {
+    Nothing,
+    /// The destination, 1 m/s sideways.
+    Target,
+    /// An obstacle 25 m to the side, at 1 m/s.
+    Obstacle,
+    /// The whole mesh is replaced by the same bake after a second.
+    Mesh,
+}
+
+/// Metres one agent walks in 3 s at speed 3 and 60 Hz toward a point 20 m off.
+fn walked(avoidance: bool, moves: Moves) -> f32 {
+    let mut game = Game::new("t", 1, 1).fixed_hz(60);
+    game = game.add(Phase::BeforePhysics, move |ctx: &mut Ctx| {
+        let t = ctx.time.sim_tick() as f32 / 60.0;
+        match moves {
+            Moves::Nothing => {}
+            Moves::Target => ctx
+                .world
+                .query::<&mut NavAgent3D>()
+                .for_each(|a| a.destination = Some(vec3(20.0, 0.0, t))),
+            Moves::Obstacle => ctx
+                .world
+                .query::<&mut NavObstacle3D>()
+                .for_each(|o| o.center.x = t * 1.0),
+            Moves::Mesh if ctx.time.sim_tick() == 60 => ctx.world.insert_resource(floor_60m()),
+            Moves::Mesh => {}
+        }
+    });
+    let mut world = game.sim_system(systems::step_navmesh3d).run_headless(180, move |ctx| {
+        ctx.world.insert_resource(floor_60m());
+        if moves == Moves::Obstacle {
+            ctx.world
+                .spawn((NavObstacle3D::new(vec3(0.0, 0.5, 25.0), Vec3::splat(0.5)),));
+        }
+        let agent = NavAgent3D {
+            speed: 3.0,
+            destination: Some(vec3(20.0, 0.0, 0.0)),
+            avoidance,
+            ..Default::default()
+        };
+        ctx.world.spawn((Transform3D::default(), agent));
+    });
+    world
+        .query::<(&Transform3D, &NavAgent3D)>()
+        .iter()
+        .map(|(t, _)| t.position.length())
+        .next()
+        .unwrap()
+}
+
+#[test]
+fn an_agent_keeps_its_speed_when_its_target_an_obstacle_or_the_mesh_changes() {
+    for avoidance in [false, true] {
+        let still = walked(avoidance, Moves::Nothing);
+        assert!(still > 8.0, "the agent walks: {still} m");
+        for (what, moves) in [
+            ("a moving target", Moves::Target),
+            ("a moving obstacle off its route", Moves::Obstacle),
+            ("a replaced mesh", Moves::Mesh),
+        ] {
+            let m = walked(avoidance, moves);
+            eprintln!("avoidance {avoidance}, {what}: {m:.2} m, nothing moving: {still:.2} m");
+            assert!(m >= still * 0.9, "avoidance {avoidance}, {what}: {m} m of {still} m");
+        }
+    }
 }
