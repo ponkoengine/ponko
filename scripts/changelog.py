@@ -878,43 +878,104 @@ def compile_snippets():
                            '--changelog-only']).returncode
 
 
+class UsageError(Exception):
+    pass
+
+
+# What each action takes besides itself: options that stand alone, and those
+# followed by a version. The fold is the action when none is named.
+ACTIONS = {
+    None: ({'--dry-run'}, {'--version'}),
+    '--check': ({'--compile'}, set()),
+    '--areas': (set(), set()),
+    '--notes': ({'--dry-run'}, set()),
+    '--selftest': (set(), set()),
+}
+
+
+def parse_args(args):
+    """The action and its options, as (action, {option: value}).
+
+    Everything on the line is looked at before anything runs, so a typo never
+    ends in a real fold. `--help` anywhere wins."""
+    if '--help' in args or '-h' in args:
+        return '--help', {}
+    if '--breaking' in args:
+        at = args.index('--breaking')
+        if at:
+            raise UsageError(f'{args[0]} does not go with --breaking')
+        # The rest are file names, whatever they look like.
+        return '--breaking', {'files': args[1:]}
+    named = list(dict.fromkeys(a for a in args if a in ACTIONS))
+    if len(named) > 1:
+        raise UsageError(f'{named[0]} does not go with {named[1]}')
+    action = named[0] if named else None
+    alone, valued = ACTIONS[action]
+    known = {o for flags, values in ACTIONS.values() for o in flags | values}
+    options, rest = {}, iter(args)
+    for arg in rest:
+        if arg == action and action != '--notes':
+            continue
+        if arg in alone:
+            options[arg] = True
+        elif arg in valued or arg == action:
+            value = next(rest, None)
+            if value is None or value.startswith('-'):
+                raise UsageError(f'{arg} needs a version, such as {arg} 1.2.0')
+            if arg in options:
+                raise UsageError(f'{arg} is given twice')
+            options[arg] = value
+        elif arg in known:
+            raise UsageError(f'{arg} does not go with {action or "the fold"}')
+        else:
+            raise UsageError(f'unknown argument {arg}')
+    return action, options
+
+
 def main():
-    args = sys.argv[1:]
-    if '--selftest' in args:
+    try:
+        action, options = parse_args(sys.argv[1:])
+    except UsageError as error:
+        print(f'changelog.py: {error}. Nothing was changed; see --help.', file=sys.stderr)
+        sys.exit(2)
+    dry_run = '--dry-run' in options
+    if action == '--help':
+        print(__doc__.strip())
+        return
+    if action == '--selftest':
         selftest()
         return
-    if '--breaking' in args:
+    if action == '--breaking':
         # Prints each given fragment that has the section, one path per line.
         # A path that isn't a fragment (missing, README.md) is ignored.
-        for path in map(Path, args[args.index('--breaking') + 1:]):
+        for path in map(Path, options['files']):
             if path.is_file() and path.suffix == '.md' and path.name != 'README.md' \
                     and has_breaking(path):
                 print(path)
         return
-    version = args[args.index('--version') + 1] if '--version' in args else None
     try:
-        if '--check' in args:
+        if action == '--check':
             files = fragment_files()
             for path in files:
                 parse(path)
             print(f'Changelog fragments passed ({len(files)} pending).')
-            if '--compile' in args:
+            if '--compile' in options:
                 sys.exit(compile_snippets())
             return
-        if '--areas' in args:
+        if action == '--areas':
             for path, area, _, _ in parse_all(ROOT):
                 print(f'{area:38} {path.name}')
             return
-        if '--notes' in args:
-            version = args[args.index('--notes') + 1]
+        if action == '--notes':
+            version = options['--notes']
             version_parts(version)
-            text = notes(ROOT, version, '--dry-run' in args)
-            print(text if '--dry-run' in args else f'Wrote book/src/{release_page_name(version)}.')
+            text = notes(ROOT, version, dry_run)
+            print(text if dry_run else f'Wrote book/src/{release_page_name(version)}.')
             return
         if not fragment_files():
             print('No changelog fragments to fold.')
             return
-        for line in release(ROOT, version, '--dry-run' in args):
+        for line in release(ROOT, options.get('--version'), dry_run):
             print(line)
     except FragmentError as error:
         sys.exit(str(error))
@@ -965,6 +1026,22 @@ def selftest():
             assert all(w in str(error) for w in words), f'{error!s} should mention {words}'
             return
         raise AssertionError(f'accepted, but should be refused ({words}):\n{text}')
+
+    # The command line: help wins, and anything not understood is refused.
+    assert parse_args([]) == (None, {})
+    assert parse_args(['--version', '1.2.0', '--help']) == ('--help', {})
+    assert parse_args(['--breaking', 'a.md', '-h'])[0] == '--help'
+    assert parse_args(['--dry-run', '--version', '1.2.0']) == (None, {'--dry-run': True, '--version': '1.2.0'})
+    assert parse_args(['--notes', '1.2.0', '--dry-run']) == ('--notes', {'--notes': '1.2.0', '--dry-run': True})
+    assert parse_args(['--check', '--compile']) == ('--check', {'--compile': True})
+    assert parse_args(['--breaking', 'a.md', 'b.md']) == ('--breaking', {'files': ['a.md', 'b.md']})
+    for line in ('--version', '--version --dry-run', '--dryrun', '1.2.0', '--version 1.2.0 extra',
+                 '--check --dry-run', '--check --areas', '--compile', '--notes', '--version 1.2.0 --breaking a.md'):
+        try:
+            parse_args(line.split())
+        except UsageError:
+            continue
+        raise AssertionError(f'accepted, but should be refused: {line}')
 
     # A complete entry parses, keeping blank lines inside code.
     found = entries(GOOD)
