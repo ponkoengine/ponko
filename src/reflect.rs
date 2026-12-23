@@ -1583,22 +1583,21 @@ pub(crate) fn save_of(
     // Each entity's JSON on its own, in id order. The text is the same on
     // any number of threads.
     entities.sort_unstable_by_key(|e| e.to_bits());
-    // In a frame, 2D bodies are held where they're drawn: a save has the
+    // In a frame, moving bodies are held where they're drawn: a save has the
     // pose of the last step.
     #[cfg(feature = "physics")]
-    let stepped = crate::physics::Drawn2D::stepped(world);
+    let stepped2d = crate::physics::Drawn2D::stepped(world);
+    #[cfg(feature = "physics3d")]
+    let stepped3d = crate::physics3d_impl::Drawn3D::stepped(world);
     // The first refusal by entity id, whichever thread meets it.
     let refused: Mutex<Option<(u64, ReflectError)>> = Mutex::new(None);
     let one = |&e: &Entity| match world.entity_json(e) {
-        #[cfg_attr(not(feature = "physics"), allow(unused_mut))]
+        #[cfg_attr(not(any(feature = "physics", feature = "physics3d")), allow(unused_mut))]
         Ok(Value::Object(mut components)) if !components.is_empty() => {
             #[cfg(feature = "physics")]
-            if let Some(t) = stepped.get(&e)
-                && let Some(saved) = components.get_mut("Transform2D")
-                && let Ok(t) = to_json(t)
-            {
-                *saved = t;
-            }
+            save_stepped(&mut components, "Transform2D", stepped2d.get(&e));
+            #[cfg(feature = "physics3d")]
+            save_stepped(&mut components, "Transform3D", stepped3d.get(&e));
             Some(serde_json::json!({ "entity": e.to_bits(), "components": components }))
         }
         Ok(_) => None,
@@ -1640,6 +1639,18 @@ pub(crate) fn save_of(
         save[migrate::GAME_VERSION] = version.into();
     }
     Ok(save)
+}
+
+/// Puts the pose of the last step into an entity's JSON, if a frame drew it
+/// at another one.
+#[cfg(any(feature = "physics", feature = "physics3d"))]
+fn save_stepped<T: serde::Serialize>(components: &mut serde_json::Map<String, Value>, name: &str, stepped: Option<&T>) {
+    if let Some(t) = stepped
+        && let Some(saved) = components.get_mut(name)
+        && let Ok(t) = to_json(t)
+    {
+        *saved = t;
+    }
 }
 
 /// Where [`save_of`] turns entities into JSON.
@@ -2090,6 +2101,10 @@ impl WorldReflect for World {
         // never keep them.
         let loads = world_loads(self) + 1;
         self.insert_resource(WorldLoads(loads));
+        #[cfg(feature = "physics")]
+        crate::physics::Drawn2D::forget(self);
+        #[cfg(feature = "physics3d")]
+        crate::physics3d_impl::Drawn3D::forget(self);
         let apply = || {
             for (e, parts) in plan {
                 let mut parts = parts.into_iter();
