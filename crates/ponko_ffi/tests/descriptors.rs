@@ -5,7 +5,6 @@
 //! stencil, navmesh bakes, 2D colliders with collision groups, and 2D and
 //! 3D queries filtered by groups. Game calls run headless inside callbacks
 //! that record what they saw; the tests check afterwards.
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 use ponko_ffi::*;
 use std::ffi::{CStr, c_void};
 use std::mem::offset_of;
@@ -185,7 +184,7 @@ struct Seen {
     sun_size_read: f32,
     sun_size_after_bad: f32,
     intensity_after_bad: f32,
-    abi2_still_reads: bool,
+    base_read: bool,
     stencil_material_live: bool,
 }
 
@@ -217,11 +216,8 @@ unsafe extern "C" fn three_d(ctx: *mut PonkoCtx, user: *mut c_void) {
         let mut back: PonkoLightingEx = header(PONKO_LIGHTING_EX_VERSION);
         expect!(seen, ponko_ctx_lighting_ex(ctx, &mut back), PONKO_OK);
         seen.sun_size_read = back.shadow_sun_size;
-        // The ABI 2 call reads the same lighting.
-        let mut old: PonkoLighting = std::mem::zeroed();
-        expect!(seen, ponko_ctx_lighting(ctx, &mut old), PONKO_OK);
-        seen.abi2_still_reads = old.sun_intensity == 3.0 && old.shadow_filter == 4;
-        // Out of range: refused, nothing changes (the ABI 2 part neither).
+        seen.base_read = back.lighting.sun_intensity == 3.0 && back.lighting.shadow_filter == 4;
+        // Out of range: refused, nothing changes (the base settings neither).
         let mut bad = back;
         bad.shadow_sun_size = 11.0;
         bad.lighting.sun_intensity = 9.0;
@@ -467,7 +463,7 @@ fn lighting_materials_and_bakes_work_through_their_versioned_calls() {
     }
     assert!(seen.failures.is_empty(), "{:#?}", seen.failures);
     assert_eq!(seen.sun_size_read, 2.0);
-    assert!(seen.abi2_still_reads);
+    assert!(seen.base_read);
     assert_eq!(
         (seen.sun_size_after_bad, seen.intensity_after_bad),
         (2.0, 3.0),
@@ -574,13 +570,13 @@ unsafe extern "C" fn spawn_groups(ctx: *mut PonkoCtx, user: *mut c_void) {
         expect!(seen, ponko_set_collider_ex(w, terrain, &bad), PONKO_INVALID_ARGUMENT);
         // Read back in one call.
         let mut back: PonkoColliderEx = header(PONKO_COLLIDER_EX_VERSION);
-        expect!(seen, ponko_get_collider_ex(w, terrain, &mut back), PONKO_OK);
+        expect!(seen, ponko_collider_ex(w, terrain, &mut back), PONKO_OK);
         seen.polygon_points = back.point_count;
-        expect!(seen, ponko_get_collider_ex(w, wall, &mut back), PONKO_OK);
+        expect!(seen, ponko_collider_ex(w, wall, &mut back), PONKO_OK);
         seen.read_back = Some(back);
         let mut none = 0;
         expect!(seen, ponko_spawn(w, null(), 0, &mut none), PONKO_OK);
-        expect!(seen, ponko_get_collider_ex(w, none, &mut back), PONKO_NOT_FOUND);
+        expect!(seen, ponko_collider_ex(w, none, &mut back), PONKO_NOT_FOUND);
         (seen.wall, seen.terrain) = (wall, terrain);
 
         // The same in 3D: the collider has its groups already.

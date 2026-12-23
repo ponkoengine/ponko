@@ -6,8 +6,7 @@
 //! `PonkoTargetCamera` have fixed layouts, so the fields their Rust structs
 //! gained later (split toning, depth of field, soft particles, whether a
 //! camera draws particles) live in the `...Ex` forms here. Each holds its
-//! ABI 2 struct first, then the fields added since, and has its own entry
-//! points next to the ABI 2 ones.
+//! base struct first, then the fields added since.
 
 use std::mem::{offset_of, size_of};
 
@@ -17,11 +16,9 @@ use ponko::render::{AutoExposure, DepthOfField, Post, PostVolume, SplitToning, U
 use crate::ctx::ctx_access;
 use crate::descriptors::{Versioned, read_desc, write_desc};
 use crate::particles::{entity, settings_from_c};
-#[allow(deprecated)] // the _ex form forwards to it until ABI 3
-use crate::three::ponko_ctx_set_target_cameras;
 use crate::three::{
     PonkoCamera3D, PonkoPost, PonkoTargetCamera, PonkoVec3, camera_from_c, camera_to_c, post_from_c, post_to_c,
-    target_camera_to_c,
+    set_target_cameras, target_camera_to_c,
 };
 use crate::types::{PonkoColor, PonkoTexture, texture_from_c, texture_to_c, to_c};
 use crate::{Failure, PonkoCtx, PonkoParticleSettings3D, PonkoStatus, boundary, invalid};
@@ -84,7 +81,7 @@ pub struct PonkoPostEx {
     pub struct_size: u32,
     /// `PONKO_POST_EX_VERSION` as the caller compiled it.
     pub version: u32,
-    /// Everything ABI 2 has (`PonkoPost`).
+    /// The base settings (`PonkoPost`).
     pub post: PonkoPost,
     /// Split toning: the tint of the dark parts, blended in with soft light:
     /// grey (0.5, 0.5, 0.5) changes nothing, a brighter or more colorful one
@@ -281,7 +278,7 @@ fn post_ex_of(p: &Post) -> PonkoPostEx {
 }
 
 /// `base` with the settings of `ex` over it, checked: the checks of
-/// `ponko_ctx_set_post`, plus the ranges of the fields added since.
+/// `ponko_ctx_set_post_ex`, plus the ranges of the fields added since.
 fn post_of_ex(base: Post, ex: &PonkoPostEx) -> Result<Post, Failure> {
     let mut post = base;
     post_from_c(&mut post, &ex.post)?;
@@ -393,13 +390,17 @@ pub unsafe extern "C" fn ponko_ctx_post_ex(ctx: *mut PonkoCtx, out_post: *mut Po
     boundary(|| unsafe { ctx_access(ctx, |c| write_desc(out_post, &post_ex_of(&c.scene3d.post))) })
 }
 
-/// Changes the 3D post-processing settings from their versioned form (the
-/// checks of `ponko_ctx_set_post`, plus the split toning tints finite and its
-/// balance -1 to 1, `dof_focus_distance` and `dof_focus_range` not negative,
+/// Changes the 3D post-processing settings from their versioned form.
+/// `tonemap` must be 0 to 4; bloom, its threshold, contrast and saturation
+/// can't be negative; `render_scale` is 0.25 to 2 and `sharpen` 0 to 1;
+/// `contact_shadows` can't be negative; `ssr` is 0 to 1 and
+/// `ssr_max_distance` above zero; `chromatic_aberration` is 0 to 1,
+/// `lens_distortion` -1 to 1 and `lens_scale` above zero. The split toning
+/// tints must be finite and its balance -1 to 1, `dof_focus_distance` and `dof_focus_range` not negative,
 /// `dof_blur` 0 to 0.05, `msaa` 2 or 4, `upscaler` a `PonkoUpscaler`, and
 /// auto exposure's min finite and not above its max, its compensation
 /// finite, its speeds 0 or more, its center weight and correction 0 to 1,
-/// and its neutral band finite and non-negative). Fields newer than the
+/// and its neutral band finite and non-negative. Fields newer than the
 /// caller's version keep their current values. Nothing changes when it fails.
 /// # Safety
 /// `ctx` null or live; `post` null or a readable descriptor.
@@ -546,7 +547,7 @@ pub const PONKO_PARTICLE_SETTINGS3D_EX_VERSION: u32 = 2;
 
 /// A 3D emitter's settings, in a layout that can grow (Rust
 /// `ParticleSettings3D`): `PonkoParticleSettings3D` plus the fields added
-/// since ABI 2. Set `struct_size` and `version`, then
+/// since. Set `struct_size` and `version`, then
 /// `ponko_particle_settings3d_ex_defaults`, and give it to an entity with
 /// `ponko_ctx_set_particle_emitter3d_ex`. The key pointers inside `settings`
 /// are only read during that call.
@@ -569,7 +570,7 @@ pub struct PonkoParticleSettings3DEx {
     pub struct_size: u32,
     /// `PONKO_PARTICLE_SETTINGS3D_EX_VERSION` as the caller compiled it.
     pub version: u32,
-    /// Everything ABI 2 has (`PonkoParticleSettings3D`).
+    /// The base settings (`PonkoParticleSettings3D`).
     pub settings: PonkoParticleSettings3D,
     /// Soft particles: over this many world units in front of the scene
     /// behind them, particles fade out, so smoke meets a wall or the ground
@@ -661,9 +662,8 @@ pub unsafe extern "C" fn ponko_particle_settings3d_ex_defaults(
 
 /// Gives `entity` (which needs a 3D transform to draw) a new particle
 /// emitter from versioned settings, replacing any it had along with its
-/// living particles (as `ponko_ctx_set_particle_emitter3d`, plus
-/// `softness`, 0 or more, and from version 2 the start direction and the
-/// turbulence). A caller of version 1 gets the shape's direction and no
+/// living particles. `softness` is 0 or more; version 2 adds the start
+/// direction and the turbulence. A caller of version 1 gets the shape's direction and no
 /// turbulence.
 /// # Safety
 /// `ctx` null or live; `settings` null or a readable descriptor, its key
@@ -764,7 +764,7 @@ fn debug_draw_from_c(d: u32) -> Result<Option<bool>, Failure> {
 pub const PONKO_CAMERA3D_EX_VERSION: u32 = 2;
 
 /// The 3D camera, in a layout that can grow (Rust `ctx.scene3d.camera`):
-/// `PonkoCamera3D` plus the fields added since ABI 2. Read it with
+/// `PonkoCamera3D` plus the fields added since. Read it with
 /// `ponko_ctx_camera3d_ex` (set `struct_size` and `version` first), change
 /// it, and give it back with `ponko_ctx_set_camera3d_ex`.
 ///
@@ -786,7 +786,7 @@ pub struct PonkoCamera3DEx {
     pub struct_size: u32,
     /// `PONKO_CAMERA3D_EX_VERSION` as the caller compiled it.
     pub version: u32,
-    /// Everything ABI 2 has (`PonkoCamera3D`).
+    /// The base camera (`PonkoCamera3D`).
     pub camera: PonkoCamera3D,
     /// Skip models hidden behind what was drawn a frame or two before (as
     /// `ponko_ctx_set_occlusion_culling`). Default false.
@@ -823,7 +823,7 @@ fn camera_ex_of(c: &ponko::d3::Camera) -> PonkoCamera3DEx {
     }
 }
 
-/// Fills the fields of `out_camera`'s version from an ABI 2 camera, with the
+/// Fills the fields of `out_camera`'s version from a plain camera, with the
 /// defaults for the rest (no occlusion culling, particles drawn, debug
 /// drawing `PONKO_DEBUG_DRAW_DEFAULT`).
 /// `struct_size` and `version` must be set first.
@@ -865,8 +865,8 @@ pub unsafe extern "C" fn ponko_ctx_camera3d_ex(ctx: *mut PonkoCtx, out_camera: *
     boundary(|| unsafe { ctx_access(ctx, |c| write_desc(out_camera, &camera_ex_of(&c.scene3d.camera))) })
 }
 
-/// Changes the 3D camera from its versioned form (the checks of
-/// `ponko_ctx_set_camera3d`). Fields newer than the caller's version keep
+/// Changes the 3D camera from its versioned form: `fov_y` must be between 0
+/// and pi, and `0 < near_plane < far_plane`. Fields newer than the caller's version keep
 /// their current values. Nothing changes when it fails.
 /// # Safety
 /// `ctx` null or live; `camera` null or a readable descriptor.
@@ -895,7 +895,7 @@ pub const PONKO_TARGET_CAMERA_EX_VERSION: u32 = 3;
 
 /// A camera drawing the 3D world into a render target each frame, in a
 /// layout that can grow (Rust `TargetCamera`): `PonkoTargetCamera` plus the
-/// fields added since ABI 2. Make one from an ABI 2 camera (for example the
+/// fields added since. Make one from a plain camera (for example the
 /// result of `ponko_ctx_reflection_camera`) with `ponko_target_camera_ex_from`,
 /// change `particles` for a camera that shouldn't show particles and
 /// `debug_draw` for one that should show `ctx.debug`'s drawing or not
@@ -927,7 +927,7 @@ pub struct PonkoTargetCameraEx {
     pub struct_size: u32,
     /// `PONKO_TARGET_CAMERA_EX_VERSION` as the caller compiled it.
     pub version: u32,
-    /// Everything ABI 2 has (`PonkoTargetCamera`).
+    /// The base camera (`PonkoTargetCamera`).
     pub target_camera: PonkoTargetCamera,
     /// Draw particles, trails and lines. Default true. Off for a monitor that
     /// should show the room but not the smoke.
@@ -998,7 +998,7 @@ fn target_ex_of(t: &ponko::render::TargetCamera) -> PonkoTargetCameraEx {
     }
 }
 
-/// Fills the fields of `out_camera`'s version from an ABI 2 target camera,
+/// Fills the fields of `out_camera`'s version from a plain target camera,
 /// with the defaults for the rest (particles drawn, debug drawing
 /// `PONKO_DEBUG_DRAW_DEFAULT`). `struct_size` and `version` must be set first.
 /// # Safety
@@ -1017,8 +1017,11 @@ pub unsafe extern "C" fn ponko_target_camera_ex_from(
 }
 
 /// Replaces the target cameras drawn each frame with `count` of them, from
-/// their versioned forms (as `ponko_ctx_set_target_cameras`, each with its
-/// `particles` and `debug_draw`); 0 draws none. `cameras` is an array of `count` pointers, so
+/// their versioned forms (Rust `ctx.scene3d.passes.target_cameras`); 0
+/// draws none. Each target must come from `ponko_ctx_create_render_target`.
+/// A camera drawing into the same target as the one it replaces (at the same
+/// index) keeps that one's screen effects
+/// (`ponko_ctx_set_target_camera_effects`). `cameras` is an array of `count` pointers, so
 /// each descriptor can be of its own version. Nothing changes when it fails.
 /// # Safety
 /// `ctx` null or live; `cameras` holds `count` pointers (may be null when 0),
@@ -1027,7 +1030,6 @@ pub unsafe extern "C" fn ponko_target_camera_ex_from(
 /// let s = unsafe { ponko_ffi::ponko_ctx_set_target_cameras_ex(std::ptr::null_mut(), std::ptr::null(), 0) };
 /// assert_eq!(s, ponko_ffi::PonkoStatus::PONKO_INVALID_ARGUMENT);
 /// ```
-#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_set_target_cameras_ex(
     ctx: *mut PonkoCtx,
@@ -1066,7 +1068,7 @@ pub unsafe extern "C" fn ponko_ctx_set_target_cameras_ex(
         return status;
     }
     // SAFETY: forwarded caller contract; `list` is a local.
-    let status = unsafe { ponko_ctx_set_target_cameras(ctx, list.as_ptr(), list.len()) };
+    let status = unsafe { set_target_cameras(ctx, list.as_ptr(), list.len()) };
     if status != PonkoStatus::PONKO_OK {
         return status;
     }
@@ -1471,12 +1473,11 @@ mod tests {
     }
 
     #[test]
-    #[allow(deprecated)] // compares with the fixed-layout form ABI 3 removes
     fn softness_and_camera_flags_reach_the_engine() {
         use crate::PonkoStatus::{PONKO_INVALID_ARGUMENT as BAD, PONKO_OK as OK};
         use crate::ctx::with_ctx;
         use crate::{
-            PonkoTexture, ponko_ctx_camera3d, ponko_ctx_create_render_target, ponko_particle_settings3d_default,
+            PonkoTexture, ponko_ctx_camera3d_ex, ponko_ctx_create_render_target, ponko_particle_settings3d_default,
         };
         use ponko::d3::{ParticleEmitter, Transform};
         use ponko::prelude::Game;
@@ -1506,7 +1507,7 @@ mod tests {
                     assert_eq!(
                         ponko_ctx_set_particle_emitter3d_ex(c, plain.to_bits(), &d),
                         BAD,
-                        "the ABI 2 checks"
+                        "the base settings' checks"
                     );
                     d.settings = ponko_particle_settings3d_default();
                     assert_eq!(ponko_ctx_set_particle_emitter3d_ex(c, plain.to_bits(), &d), OK);
@@ -1534,9 +1535,8 @@ mod tests {
                     v1.version = 1;
                     v1.debug_draw = 3;
                     assert_eq!(ponko_ctx_set_camera3d_ex(c, &v1), OK);
-                    let mut old = std::mem::zeroed::<PonkoCamera3D>();
-                    assert_eq!(ponko_ctx_camera3d(c, &mut old), OK);
-                    assert_eq!(old.fov_y, 1.0, "the ABI 2 call reads the same camera");
+                    assert_eq!(ponko_ctx_camera3d_ex(c, &mut cam), OK);
+                    assert_eq!(cam.camera.fov_y, 1.0);
 
                     // Target cameras: one without particles, one with.
                     let mut target = PonkoTexture {
@@ -1545,15 +1545,15 @@ mod tests {
                         height: 0,
                     };
                     assert_eq!(ponko_ctx_create_render_target(c, 16, 16, &mut target), OK);
-                    let mut abi2 = PonkoTargetCamera {
-                        camera: old,
+                    let mut plain = PonkoTargetCamera {
+                        camera: cam.camera,
                         target,
                         has_clip_plane: false,
                         clip_plane: [0.0; 4],
                     };
-                    abi2.camera.near_plane = 0.2;
+                    plain.camera.near_plane = 0.2;
                     let mut monitor: PonkoTargetCameraEx = header(PONKO_TARGET_CAMERA_EX_VERSION);
-                    assert_eq!(ponko_target_camera_ex_from(&abi2, &mut monitor), OK);
+                    assert_eq!(ponko_target_camera_ex_from(&plain, &mut monitor), OK);
                     monitor.particles = false;
                     monitor.debug_draw = PonkoDebugDraw::PONKO_DEBUG_DRAW_ON as u32;
                     let mut mirror = monitor;
@@ -1608,7 +1608,6 @@ mod tests {
     }
 
     #[test]
-    #[allow(deprecated)] // compares with the fixed-layout form ABI 3 removes
     fn the_post_round_trips_through_its_versioned_form() {
         let mut p = Post::default();
         p.split_toning.shadows = Color::rgb(0.35, 0.5, 0.6);

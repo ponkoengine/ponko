@@ -148,10 +148,12 @@ See [Camera, text and UI](camera-ui.md) for camera controls.
 
 `DrawParams` and `TextParams` start from `default()` and change what they need
 with `with_*` methods. They are `#[non_exhaustive]`, so external code cannot
-use struct literals. C uses `ponko_draw_params_with_space(params,
-PONKO_DRAW_SPACE_SCREEN)`; C++ uses
-`ponko::with_space(params, ponko::draw_space::screen)`. Existing descriptor
-layouts and the `screen` field are unchanged.
+use struct literals. In C they are versioned descriptors: set `struct_size` and
+`version`, fill them with `ponko_draw_params_defaults` or
+`ponko_text_params_defaults`, and set fields (`params.screen = true` for window
+pixels). C++ starts from `ponko::draw_defaults()` and
+`ponko::text_defaults()`, and has
+`ponko::with_space(params, ponko::draw_space::screen)`.
 
 ## Textures
 

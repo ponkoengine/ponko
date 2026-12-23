@@ -1,6 +1,6 @@
 //! The retained UI's widget set from C (Rust `Ui::dropdown`, `Ui::tabs`,
 //! `Ui::list`, ...): builders for each widget, their state, the events and
-//! theme tokens ABI 2's fixed structs can't hold, and the immediate toggle,
+//! theme tokens the fixed structs can't hold, and the immediate toggle,
 //! slider and progress bar.
 //!
 //! Builders take what `ponko_ctx_ui_add_panel` takes (`target`, `parent`,
@@ -1158,8 +1158,8 @@ pub unsafe extern "C" fn ponko_ctx_ui_set_parent(ctx: *mut PonkoCtx, target: u64
 /// The version of `PonkoUiEventEx` this header describes.
 pub const PONKO_UI_EVENT_EX_VERSION: u32 = 1;
 
-/// One thing that happened, every kind included, in a layout that can grow
-/// (`PonkoUiEvent` plus what the widget set's events carry). Set
+/// One thing that happened, every kind included, in a layout that can grow.
+/// Set
 /// `struct_size` and `version`, then call `ponko_ctx_ui_next_event_ex`
 /// until it fails.
 ///
@@ -1201,9 +1201,9 @@ impl Versioned for PonkoUiEventEx {
 }
 
 /// Takes the oldest queued event into the fields of `out_event`'s version,
-/// or fails with `PONKO_NOT_FOUND` when none are left, as
-/// `ponko_ctx_ui_next_event` does, with every kind. Read events with one of
-/// the two: each takes from the same queue. A kind Rust gains before this
+/// or fails with `PONKO_NOT_FOUND` when none are left. Unread events expire
+/// at the next UI frame, so drain them every frame. Removing a node drops its
+/// events. A kind Rust gains before this
 /// header has a constant for it is skipped.
 /// # Safety
 /// `ctx` null or live; `out_event` null or a writable descriptor with its
@@ -1383,8 +1383,11 @@ pub unsafe extern "C" fn ponko_ctx_ui_theme_ex(
     })
 }
 
-/// Replaces a UI's whole theme, as `ponko_ctx_ui_set_theme` does; the
-/// tokens a caller's older version doesn't have are the default theme's.
+/// Replaces a UI's whole theme. New nodes take their paint from it; existing
+/// nodes follow it in every paint field still equal to the old theme's value
+/// and keep the fields set on them. On the screen's UI the immediate widgets'
+/// style follows the same way. Fonts must come from `ponko_ctx_load_font`.
+/// The tokens a caller's older version doesn't have are the default theme's.
 /// # Safety
 /// `ctx` null or live; `theme` null or a readable descriptor with its
 /// header set.
@@ -1508,8 +1511,11 @@ pub unsafe extern "C" fn ponko_ui_input_ex_default(out_input: *mut PonkoUiInputE
     boundary(|| unsafe { write_desc(out_input, &input_ex_default()) })
 }
 
-/// `ponko_ctx_ui_frame` with the widget set's input: lays the tree out and
-/// handles one frame of `input` (null for none).
+/// Lays the tree out and handles one frame of `input` (null for none): focus,
+/// clicks, text editing, scrolling, the widget set's input and the screen
+/// stack. The engine already does this every frame from the real mouse and
+/// keyboard, and it starts a new frame by dropping unread events. Call it
+/// yourself to drive the UI in headless tests or from a custom host.
 /// # Safety
 /// `ctx` null or live; `input` null or a readable descriptor with its
 /// header set, its `input.text` null or NUL-terminated.

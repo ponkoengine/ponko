@@ -311,7 +311,7 @@ pub unsafe extern "C" fn ponko_ctx_draw_styled(
             let mut p = if params.is_null() {
                 ponko::prelude::DrawParams::default()
             } else {
-                draw_params_from_c(&*params)
+                draw_params_from_c(params)?
             };
             p = p.with_blend(blend);
             if material.id != PONKO_HANDLE_NONE {

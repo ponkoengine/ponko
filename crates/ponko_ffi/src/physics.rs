@@ -649,7 +649,7 @@ mod imp {
                 restitution: non_negative(c.restitution, AMOUNT)?,
                 sensor: c.sensor,
                 offset: finite(c.offset, "collider offset must be finite")?,
-                // PonkoCollider has no groups (ABI 2): ponko_set_collider_groups sets them.
+                // PonkoCollider has no groups: ponko_set_collider_groups sets them.
                 groups: ponko::d2::CollisionGroups::ALL,
             })
         }

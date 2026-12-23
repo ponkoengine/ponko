@@ -187,17 +187,10 @@ pub unsafe extern "C" fn ponko_nav_sources_add_mesh(
     })
 }
 
-/// Bakes `sources` into this context's navmesh, replacing any old one
-/// (agents replan). `settings` may be null for the defaults. Fails with the
-/// reason for empty or broken geometry.
-/// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_bake_navmesh(std::ptr::null_mut(), std::ptr::null(), std::ptr::null()) } as u32, 1);
-/// ```
+/// `ponko_ctx_bake_navmesh_ex`, its descriptor read.
 /// # Safety
-/// `ctx` null or live; `sources` null or live; `settings` null or readable.
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_bake_navmesh_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_bake_navmesh(
+/// As `ponko_ctx_bake_navmesh_ex`.
+pub(crate) unsafe fn bake_navmesh(
     ctx: *mut PonkoCtx,
     sources_: *const PonkoNavSources,
     settings: *const PonkoNavBakeSettings,

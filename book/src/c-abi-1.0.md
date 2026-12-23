@@ -5,26 +5,25 @@
 
 1.0 promises the C ABI for a long time: after it, the ABI version changes
 only in a major release ([STABILITY.md](../../STABILITY.md), "C ABI"). So
-everything about `ponko.h` that additions can't fix is fixed once, before
-1.0, in one ABI version: **ABI 3**. This chapter is that decision (issue
-#390): how C names are formed, what ABI 3 changes and what it keeps, the
-versioning rules from then on, and how a program moves over. What could be
-done without breaking anything is already in the library; what has to
-break waits for ABI 3 and is listed here name by name.
+everything about `ponko.h` that additions can't fix was fixed once, before
+1.0, in one ABI version: **ABI 3**. This chapter is that decision (issues
+#390 and #1192): how C names are formed, what ABI 3 changed and what it
+kept, the versioning rules from now on, and how a program moves over.
 
 In short:
 
 - **C names stay flat.** They do not follow the Rust services
-  (`ponko_ctx_cast_ray2d`, not `ponko_ctx_physics_cast_ray2d`). The names
-  follow five written rules; the three that broke one have new names now.
-- **ABI 3 changes three things:** handle ids become 64 bits with their kind
-  in them, the 50 calls that take an ABI 2 settings struct with a versioned
-  successor go (their `..._ex` forms stay, under the same names), and the
-  three old names go. Nothing else.
-- **ABI 3 ships in the first minor release after 0.3.0, and 1.0's ABI is
-  ABI 3**, unchanged. Until then every name works; from 0.3.0 the header
-  marks what ABI 3 removes, and `-DPONKO_WARN_DEPRECATED` turns the marks
-  into compiler warnings.
+  (`ponko_ctx_cast_ray2d_ex`, not `ponko_ctx_physics_cast_ray2d_ex`). The
+  names follow five written rules.
+- **ABI 3 changed four things:** the 50 calls that took a fixed settings
+  struct and had a versioned form are gone (their `..._ex` forms stay, under
+  the same names), three old names are gone, the options of drawing and text
+  are versioned descriptors, and two text alignment constants are named after
+  what they mean. Nothing else.
+- **ABI 3 ships in 0.3.0** (on `main` now), and 1.0's ABI is ABI 3,
+  unchanged. A program built against an ABI 2 header (0.1 and 0.2) has to be
+  rebuilt, and the library [says so](#a-program-built-against-abi-2) instead
+  of crashing.
 
 ## Names stay flat
 
@@ -32,8 +31,8 @@ The Rust API groups its calls into services reached from `Ctx`
 (`ctx.physics()`, `ctx.audio()`, `ctx.ui()`). The C API was asked to follow
 (#390) and doesn't, for these reasons:
 
-- **It would rename almost everything.** `ponko.h` declares 1,939
-  functions, 1,101 of them `ponko_ctx_*`. Grouping them renames most of
+- **It would rename almost everything.** `ponko.h` declares 1,895
+  functions, 1,056 of them `ponko_ctx_*`. Grouping them renames most of
   those and changes every C and C++ program written so far, to say the same
   thing in a longer name. The rename table for 1.0 should be the list of
   real mistakes, not the whole header.
@@ -76,75 +75,37 @@ review keep new names to them.
    ([Settings that can grow](c-cpp.md#settings-that-can-grow)), or, for the
    three oldest (`ponko_ctx_draw_ex`, `ponko_ctx_draw_text_ex`,
    `ponko_ctx_measure_text_ex`), the longer form of a short call that stays.
-   The suffix is permanent: ABI 3 does not rename `_ex` calls back to the
+   The suffix is permanent: ABI 3 did not rename `_ex` calls back to the
    short name (see below).
 5. **A C name is its Rust method's name**, with the receiver in front:
    `World::set_parent` is `ponko_set_parent`, `Ui::fades_as_group` is
    `ponko_ctx_ui_fades_as_group`. When the Rust name changes in a minor
    release, the C name gets the new name beside the old one, as below.
 
-### Renamed now
-
-Three names break the rules. Each has its new name in the library from
-0.3.0 (the third one's since 0.2.0); the old one stays, marked deprecated,
-until ABI 3 removes it.
-
-| Old name (until ABI 3) | New name (from 0.3.0) | Rule |
-|---|---|---|
-| `ponko_get_collider_ex` | `ponko_collider_ex` | 2: no `get_` prefix; the setter is `ponko_set_collider_ex`, the other collider getters are `ponko_collider_groups` and `ponko_collider_points` |
-| `ponko_gltf_scene_load` | `ponko_ctx_load_gltf_scene` | 1: it takes a `PonkoCtx *`, so it is a `ponko_ctx_*` call, and with the other loaders it is `ponko_ctx_load_*` |
-| `ponko_ctx_ui_push_screen(ctx, target, root, bool modal)` | `ponko_ctx_ui_push_screen_with_mode(ctx, target, root, PonkoUiScreenMode)` | 5: Rust's `Ui::push_screen` takes a `ScreenMode` since 0.2.0 (#873 removes the `bool` form there in 0.3.0); `true` is `PONKO_UI_SCREEN_MODE_MODAL`, `false` `PONKO_UI_SCREEN_MODE_MODELESS` |
-
-Everything else was checked against the rules and keeps its name. Names
+Everything was checked against the rules before ABI 3, and
+[three names](#2-three-old-names-are-gone) broke them. Names
 that look odd but mirror Rust stay (rule 5): `ponko_ctx_window_set_cap_3d_to_native_pixels`
 is `Window::set_cap_3d_to_native_pixels`. The older constructors that
 return a pointer (`ponko_world_new`, `ponko_game_new`, `ponko_nav_new`,
-`ponko_grid_new`, ...) also stay as they are; see "What ABI 3 keeps".
+`ponko_grid_new`, ...) also stay as they are; see "What ABI 3 kept".
 
-## What ABI 3 changes
+## What ABI 3 changed
 
-This is the complete list. A program that compiles against the 0.3.0
-header with `-DPONKO_WARN_DEPRECATED` and no warnings, and keeps handle
-ids only in the handle structs, needs nothing but a rebuild.
+This is the complete list. The tables are what
+[the migration script](#moving-a-program-over) reads.
 
-### 1. Handle ids carry their kind
-
-As decided in the handles chapter, ["The kind in the id, from ABI 3"](handles.md#the-kind-in-the-id-from-abi-3):
-
-- Every handle struct holds a `uint64_t id`: the engine's id in the low 32
-  bits, `PonkoHandleKind` plus one in the top 8, zero in between. That is
-  `PonkoTexture`, `PonkoSound`, `PonkoFont`, `PonkoMesh`, `PonkoMaterial`,
-  `PonkoShader`, `PonkoCompute`, `PonkoEffect`, `PonkoGpuBuffer`,
-  `PonkoInstanceBatch`, the texture array and render target handles,
-  `PonkoSpriteShader` and `PonkoSpriteMaterial`, and the structs that are
-  handles without a kind of their own today (`PonkoInstanceCell`,
-  `PonkoCrowd`, `PonkoReadback`, `PonkoModFn`), which get kinds.
-- Every struct that embeds a handle changes layout with it: `PonkoSprite`,
-  `PonkoModel`, `PonkoMaterialDesc(Ex)`, `PonkoSpriteMaterialDesc`,
-  `PonkoTextParams`, `PonkoText3D`, `PonkoUiPaint`, `PonkoUiTheme(Ex)`,
-  `PonkoLodLevel`, `PonkoCrowdDesc`, `PonkoComputePass`,
-  `PonkoScreenEffect`, `PonkoTargetEffect`, `PonkoTerrainTile` and the
-  others the layout fixtures list (`crates/ponko_ffi/tests/fixtures/abi/`).
-- `ponko_ctx_handle_free(ctx, kind, id)` and
-  `ponko_ctx_handle_is_live(ctx, kind, id, out)` lose their `kind`
-  parameter: the id says it.
-- `PONKO_HANDLE_NONE` becomes `UINT64_MAX`.
-
-### 2. The ABI 2 settings calls with a versioned successor go
+### 1. One form of every settings call
 
 ABI 2's settings structs have fixed layouts, so they can never take a new
-field. Each of these calls has a versioned `_ex` form that does everything
-it does; ABI 3 removes the fixed form and the `_ex` form stays, **with its
-`_ex` name**. The structs only these calls use (`PonkoLighting`,
-`PonkoPost`, `PonkoCamera3D`, `PonkoQueryFilter2D`, `PonkoQueryFilter3D`,
-`PonkoDebugStyle`, `PonkoUiInput`, `PonkoUiEvent`, `PonkoUiTheme`,
-`PonkoNavBakeSettings`, `PonkoParticleSettings3D`, `PonkoTargetCamera`,
-`PonkoTouchControl`, `PonkoLiveCounts`, `PonkoUploadStats`, the crowd
-option structs) go with them, except where an `...Ex` struct embeds one as
-its first field after the header; there it stays, as part of the `...Ex`
-struct.
+field. Each of these calls had a versioned `_ex` form that does everything
+it did; ABI 3 removed the fixed form, and the `_ex` form stays, **with its
+`_ex` name**. `PonkoQueryFilter3D` (with `ponko_query_filter3d`),
+`PonkoCrowdOptions` and `PonkoUiEvent` went with the calls. The other structs
+(`PonkoLighting`, `PonkoPost`, `PonkoCamera3D`, `PonkoMaterialDesc`, ...) stay:
+an `...Ex` struct holds one as its first field after the header, or another
+call takes it.
 
-| Removed in ABI 3 | Use instead (already in the library) | Struct |
+| Removed in ABI 3 | Use instead | Struct |
 |---|---|---|
 | `ponko_ctx_bake_navmesh` | `ponko_ctx_bake_navmesh_ex` | `PonkoNavBakeSettings` → `PonkoNavBakeSettingsEx` |
 | `ponko_ctx_camera3d` | `ponko_ctx_camera3d_ex` | `PonkoCamera3D` → `PonkoCamera3DEx` |
@@ -196,28 +157,68 @@ struct.
 | `ponko_ctx_ui_theme` | `ponko_ctx_ui_theme_ex` | `PonkoUiTheme` → `PonkoUiThemeEx` |
 | `ponko_ctx_update_material` | `ponko_ctx_update_material_ex` | `PonkoMaterialDesc` → `PonkoMaterialDescEx` |
 | `ponko_ctx_upload_stats` | `ponko_ctx_upload_stats_ex` | `PonkoUploadStats` → `PonkoUploadStatsEx` |
+| `ponko_query_filter3d` | `ponko_query_filter_ex_defaults` | `PonkoQueryFilter3D` → `PonkoQueryFilterEx`, filled through a pointer |
 
 `ponko_ctx_draw`, `ponko_ctx_draw_text` and `ponko_ctx_measure_text` are
 not on this list: they take no settings struct, they are the simple forms
 of drawing and measuring, and they stay.
 
-### 3. The three old names go
+### 2. Three old names are gone
 
-`ponko_get_collider_ex`, `ponko_gltf_scene_load` and `ponko_ctx_ui_push_screen` (table above).
+They broke the naming rules. The new names are in 0.3.0; the third one's has
+been there since 0.2.0.
+
+| Removed in ABI 3 | Use instead | Rule |
+|---|---|---|
+| `ponko_get_collider_ex` | `ponko_collider_ex` | 2: no `get_` prefix; the setter is `ponko_set_collider_ex`, the other collider getters are `ponko_collider_groups` and `ponko_collider_points` |
+| `ponko_gltf_scene_load` | `ponko_ctx_load_gltf_scene` | 1: it takes a `PonkoCtx *`, so it is a `ponko_ctx_*` call, and with the other loaders it is `ponko_ctx_load_*` |
+| `ponko_ctx_ui_push_screen(ctx, target, root, bool modal)` | `ponko_ctx_ui_push_screen_with_mode(ctx, target, root, PonkoUiScreenMode)` | 5: Rust's `Ui::push_screen` takes a `ScreenMode` since 0.2.0 (#873); `true` is `PONKO_UI_SCREEN_MODE_MODAL`, `false` `PONKO_UI_SCREEN_MODE_MODELESS` |
+
+### 3. Draw and text options can grow
+
+`PonkoDrawParams` and `PonkoTextParams` (taken by `ponko_ctx_draw_ex`,
+`ponko_ctx_draw_styled` and `ponko_ctx_draw_text_ex`) were the last growing
+input structs without a header. `struct_size` and `version` are now their
+first fields, and their calls follow the
+[descriptor rules](c-cpp.md#settings-that-can-grow). A struct that can grow
+can't be returned by value either (the caller's idea of its size would
+decide where it is written), so their defaults are filled through a pointer:
+
+| Removed in ABI 3 | Use instead | What to change |
+|---|---|---|
+| `ponko_draw_params_default` | `ponko_draw_params_defaults` | set `struct_size` and `version` (`PONKO_DRAW_PARAMS_VERSION`), then pass its address |
+| `ponko_draw_params_with_space` | `ponko_draw_params_defaults` | set the field: `params.screen = true` |
+| `ponko_text_params_default` | `ponko_text_params_defaults` | set `struct_size` and `version` (`PONKO_TEXT_PARAMS_VERSION`), then pass its address |
+
+### 4. World text alignment says start and end
+
+Since 0.3.0 the alignment of world text follows each line's writing
+direction, so "left" was the right in Arabic and Hebrew. The values are the
+same:
+
+| Renamed constant | New name |
+|---|---|
+| `PONKO_TEXT_ALIGN3D_LEFT` | `PONKO_TEXT_ALIGN3D_START` |
+| `PONKO_TEXT_ALIGN3D_RIGHT` | `PONKO_TEXT_ALIGN3D_END` |
 
 ### And the version
 
-`PONKO_ABI_VERSION` and `ponko_abi_version()` become 3. The two growable
-input structs that ABI 2 left without a header, `PonkoDrawParams` and
-`PonkoTextParams` (taken by `ponko_ctx_draw_ex` and
-`ponko_ctx_draw_text_ex`), get `struct_size` and `version` as their first
-fields, since their layout changes with the handles anyway; their calls
-then follow the descriptor rules.
+`PONKO_ABI_VERSION` and `ponko_abi_version()` are 3.
 
-## What ABI 3 keeps
+## What ABI 3 kept
 
 Each of these was considered and kept, because changing it would break
 every program for consistency alone:
+
+- **32-bit handle ids.** The plan was to put the kind of a handle into its
+  id, which takes 64 bits. It was dropped. `PonkoModel`, `PonkoAnimation`,
+  `PonkoDecal3D` and `PonkoTerrainTile` hold handles and are query columns: C
+  code reads and writes the engine's own component memory through them, so a
+  wider id in C needs one in every Rust component too, or a copy of each
+  column in every query. The gain, telling apart two ids that a program kept
+  as bare integers, is one the typed handle structs already give, in C and in
+  C++. The calls that take any kind keep taking it next to the id
+  ([Handles](handles.md#in-c)).
 
 - **The `_ex` names.** Dropping the suffix would give an old name a new
   signature: a program that already moved to `ponko_ctx_set_lighting_ex`
@@ -234,23 +235,24 @@ every program for consistency alone:
   signature.
 - **Result structs** (`PonkoRayHit`, `PonkoHit3D`, `PonkoPenetration2D`, ...)
   and plain values (`PonkoVec2`, `PonkoColor`, `PonkoTransform2D`, ...) keep
-  their layouts beyond the handle width. What later needs more fields comes
+  their layouts. What later needs more fields comes
   as a new versioned call, not as a bigger struct.
 - **The flat names** (above).
 
-## When
+## A program built against ABI 2
 
-1. **0.3.0**: the two new names; every name ABI 3 removes is marked
-   deprecated in `ponko.h` (`PONKO_DEPRECATED_WITH_NOTE("...")`, naming the
-   replacement). The marks warn by default, and
-   `PONKO_NO_DEPRECATION_WARNINGS` silences them. On `main` they are still
-   silent unless a program defines `PONKO_WARN_DEPRECATED` before including
-   the header ([#1110](https://github.com/ponkoengine/ponko/issues/1110)).
-   Nothing is removed.
-2. **The minor after 0.3.0**: ABI 3, as listed above, in one release with
-   its migration entries. That ABI is 1.0's. If 1.0 is declared without
-   another minor in between, ABI 3 still ships in a 0.x minor first, as
-   STABILITY.md requires ("1.0 itself breaks nothing").
+Such a program can't run with an ABI 3 library, and it is told so:
+
+- **C++** programs, and C programs that make the
+  [check](c-cpp.md#the-abi-version), stop at startup: `ponko_abi_version()`
+  is 3 and their `PONKO_ABI_VERSION` is 2. `ponko.hpp` throws a
+  `ponko::error` that names both.
+- **C** programs that don't check still start. The library exports each
+  removed name, which isn't in `ponko.h`, as a call that fails with
+  `PONKO_INVALID_ARGUMENT` and an error saying that the program was built
+  against C ABI 2, has to be rebuilt, and what to call instead. Draw and text
+  options without a header are refused the same way. Calls ABI 3 didn't touch
+  work as before.
 
 ## The versioning rules from ABI 3 on
 
@@ -263,66 +265,90 @@ are what it means for 1.0:
   new fields at the end of a versioned descriptor (with its version
   bumped). A struct without a header never changes.
 - **Every new settings struct is a versioned descriptor** from its first
-  release, so the `_ex` pairs of ABI 2 don't happen again.
+  release, so the `_ex` pairs of ABI 2 don't happen again. Its `..._defaults`
+  call takes a pointer; the one descriptor returned by value
+  (`ponko_crowd_desc_defaults`) can't grow until it has such a call.
 - **A new handle kind gets a `PonkoHandleKind` value** and a typed handle
   struct; ids are never bare integers in new calls.
 - **A renamed call keeps its old name**, deprecated with
-  `PONKO_DEPRECATED_WITH_NOTE`, until the next ABI version.
+  `PONKO_DEPRECATED_WITH_NOTE`, until the next ABI version. Compilers warn at
+  each call; `PONKO_NO_DEPRECATION_WARNINGS` silences them.
 - **Unstable calls** (`/* Unstable: ... */` in the header) stay outside the
   promise, as today.
 
 ## Moving a program over
 
-C, now:
+C++ programs (`ponko.hpp`): rebuild. The wrapper keeps its methods and calls
+the new functions inside. Only code that calls the C functions itself, or
+sets up a `ponko::draw_params` without `ponko::draw_defaults()` (or text
+options without `text_defaults()`), changes like C code.
 
-1. Build with `-DPONKO_WARN_DEPRECATED`. Every warning names the call to use
-   instead; the tables above say the same. A settings call moves to its
-   `_ex` form by setting the header, filling the struct with its
-   `..._defaults` or `..._from` call, and changing the fields it set
-   before:
+C programs:
+
+1. Rename the calls, by the tables above or with the script that reads them.
+   It needs only Python, and lists each call whose struct changes too:
+
+   ```sh
+   python3 scripts/migrate-abi3.py src/          # says what would change
+   python3 scripts/migrate-abi3.py --write src/  # renames the calls
+   ```
+
+2. At each listed call, use the versioned struct: set its header, fill it
+   with its `..._defaults` or `..._from` call or read the current values, and
+   change the fields it set before.
 
    ```c
-   /* before: removed in ABI 3 */
+   /* ABI 2 */
    PonkoLighting l;
    ponko_ctx_lighting(ctx, &l);
    l.sun_intensity = 3.0f;
    ponko_ctx_set_lighting(ctx, &l);
 
-   /* after: works now and in ABI 3 */
+   /* ABI 3 */
    PonkoLightingEx lx = {.struct_size = sizeof lx, .version = PONKO_LIGHTING_EX_VERSION};
    ponko_ctx_lighting_ex(ctx, &lx);
    lx.lighting.sun_intensity = 3.0f;
    ponko_ctx_set_lighting_ex(ctx, &lx);
    ```
 
-2. Keep handle ids in their handle structs (`PonkoTexture`, `PonkoMesh`, ...),
-   never in a `uint32_t` of your own, and compare against
-   `PONKO_HANDLE_NONE` by name, not `UINT32_MAX`.
-3. Programs that load the library at run time already compare
-   `ponko_abi_version()` with `PONKO_ABI_VERSION`; keep doing so.
+   A 2D query's `PonkoCollisionGroups` argument goes into the filter's
+   `groups`:
 
-At ABI 3: rebuild against the new header. The compiler finds any call that
-step 1 missed and any id kept in a 32-bit integer (with warnings for
-narrowing on).
+   ```c
+   /* ABI 2 */
+   ponko_ctx_cast_ray2d(ctx, origin, right, 100, filter, groups, &found, &hit);
 
-C++ (`ponko.hpp`): nothing now. The wrapper calls the C functions itself
-and silences the deprecation marks inside the header, so a C++ program sees
-no warning. At ABI 3 the wrapper is rebuilt on the `_ex` calls behind the
-same methods, and C++ code changes only where it spells a handle id as
-`std::uint32_t`.
+   /* ABI 3 */
+   PonkoQueryFilterEx f = {.struct_size = sizeof f, .version = PONKO_QUERY_FILTER_EX_VERSION};
+   ponko_query_filter_ex_defaults(&f);
+   f.groups = groups;
+   ponko_ctx_cast_ray2d_ex(ctx, origin, right, 100, &f, &found, &hit);
+   ```
+
+3. Build. A call that step 2 missed passes the wrong pointer type, which
+   compilers report (`-Werror=incompatible-pointer-types` makes it an error
+   where it is a warning). A program that loads the library at run time
+   compares `ponko_abi_version()` with `PONKO_ABI_VERSION`, as before.
+
+A few calls are shaped differently from the ones they replace:
+
+- `ponko_ctx_set_target_cameras_ex` takes an array of pointers, and each
+  camera says whether it draws particles and debug drawing.
+- The 2D debug shapes take a `PonkoDebugStyleEx` (null for the default
+  style), whose `space` replaces `screen`.
+- `ponko_ctx_create_crowd_ex` takes everything but the output in one
+  `PonkoCrowdDesc`.
 
 ## What checks it
 
-- `crates/ponko_ffi/tests/abi3_plan.rs`: every function `ponko.h` marks
-  deprecated names a replacement that exists in the header; every fixed
-  settings call with an `_ex` successor is marked; this chapter's tables list
-  exactly the marked names; and both names of each renamed call do the same
-  thing.
-- `examples/cpp/abi3_names.c` (in `ctest`): a C program built with
-  `PONKO_WARN_DEPRECATED` (deprecation warnings silenced around the old
-  calls) that links and calls the old and the new name of each renamed call
-  and checks they agree.
-- The existing ABI checks keep ABI 2 whole until ABI 3:
-  `crates/ponko_ffi/tests/abi_compat.rs` (the retained ABI 2 layouts and
-  the `ponko.h` of every release), `examples/cpp/abi_baseline.c`, and the
-  Semver check of the C header.
+- `crates/ponko_ffi/tests/abi3_removed.rs`: the functions in this chapter's
+  tables are gone from `ponko.h`, each replacement is there, no settings call
+  has two forms, and the library refuses exactly these names.
+- `examples/cpp/abi2_client.c` (in `ctest`): a program compiled against the
+  `ponko.h` that v0.2.0 shipped gets those messages from the current library.
+- `crates/ponko_ffi/tests/abi_compat.rs` and `examples/cpp/abi_baseline.c`
+  hold every later change to the ABI 3 header and layouts recorded in
+  `crates/ponko_ffi/tests/fixtures/abi/`, and to the `ponko.h` of every
+  release with ABI 3.
+- `python3 scripts/migrate-abi3.py --selftest`: the script against the
+  tables.

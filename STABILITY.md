@@ -243,10 +243,10 @@ deprecated alias.
   signatures, struct layouts and enum values stay, versioned descriptors
   grow only at the end ([Versioned descriptors](#versioned-descriptors)).
   The functions `ponko.h` marks `/* Unstable: ... */` are excepted.
-- 1.0 itself breaks nothing, so ABI 3 ([Planned for ABI 3](#planned-for-abi-3))
-  ships in a 0.x minor before it, or waits for 2.0.
+- 1.0 itself breaks nothing: its ABI is ABI 3 ([ABI 3](#abi-3)), which
+  ships in 0.3.0.
 - Checked by: `crates/ponko_ffi/tests/abi_compat.rs` against the retained
-  ABI 2 layouts and against the `ponko.h` every release shipped
+  ABI 3 layouts and against the `ponko.h` every release shipped with ABI 3
   (`tests/fixtures/releases/<tag>/ponko.h`), and `examples/cpp/abi_baseline.c`
   (a C program built against the old header, linked to the new library).
 
@@ -571,7 +571,7 @@ patch release, and the CHANGELOG says so. It follows the dependencies
 ## C ABI
 
 The C ABI has its own version, `ponko_abi_version()` and `PONKO_ABI_VERSION`
-in `ponko.h` (currently **2**). It changes whenever an existing function,
+in `ponko.h` (currently **3**; 0.1 and 0.2 had 2). It changes whenever an existing function,
 struct layout or enum value changes incompatibly, which only happens in a
 minor release (0.y.0), never in a patch release; the CHANGELOG says so.
 Within an ABI version, releases only add functions and enum values, and
@@ -603,17 +603,16 @@ that changed, and only for those startup failures.
 
 ### Versioned descriptors
 
-ABI 2 settings structs (`PonkoMaterialDesc`, `PonkoNavBakeSettings`,
+Plain settings structs (`PonkoMaterialDesc`, `PonkoNavBakeSettings`,
 `PonkoLighting`, `PonkoCollider`, ...) have fixed layouts, so a release can't
-add a field to them. Settings that will grow get a versioned descriptor
-next to them, named `...Ex`, and their own entry points
+add a field to them. Settings that will grow are versioned descriptors
+(those that hold a plain struct are named `...Ex`), taken by calls of their own
 (`ponko_ctx_create_material_ex`, `ponko_ctx_bake_navmesh_ex`,
 `ponko_ctx_set_lighting_ex`, `ponko_set_collider_ex`, the
 `ponko_ctx_*_ex` queries taking a `PonkoQueryFilterEx`,
 `ponko_ctx_set_post_ex`, `ponko_ctx_set_particle_emitter3d_ex`,
-`ponko_ctx_set_camera3d_ex`, `ponko_ctx_set_target_cameras_ex`). The ABI 2 structs
-and calls stay as they are, and the layout checks keep them that way. Every
-descriptor follows these rules:
+`ponko_ctx_set_camera3d_ex`, `ponko_ctx_set_target_cameras_ex`). The layout
+checks keep the plain structs as they are. Every descriptor follows these rules:
 
 - **Header first.** It starts with `uint32_t struct_size` and
   `uint32_t version`. The caller sets them to `sizeof` the struct and its
@@ -630,7 +629,7 @@ descriptor follows these rules:
 
 - **Fields only grow at the end.** A new version appends fields after the
   last one and bumps `PONKO_..._VERSION`; existing fields never move or
-  change meaning. An ABI 2 struct embedded in a descriptor (its first field
+  change meaning. A plain struct embedded in a descriptor (its first field
   after the header) stays that struct.
 - **Old callers get defaults.** The library reads and writes only the
   fields of the caller's `version`: fields added later get their defaults
@@ -638,13 +637,13 @@ descriptor follows these rules:
   value, as each call documents), and are left alone in the caller's memory
   when it writes. A newer caller's larger struct is fine: the library
   ignores the fields past the versions it knows.
-- **Refused, not guessed.** `version` 0 (the header wasn't set), a version
+- **Refused, not guessed.** `version` 0 (the header wasn't set), no header
+  at all (a program built against ABI 2), a version
   newer than the library knows (the program needs a newer library), a
   `struct_size` smaller than its version's fields, and null fail with
   `PONKO_INVALID_ARGUMENT` and a message saying which; nothing changes.
 - **No retained pointers.** A descriptor, and anything it points to, only
   has to live for the call: the library copies what it keeps.
-
 - **A list is a list of pointers.** An array of descriptors would need a
   stride every caller agrees on, so a call that takes several
   (`ponko_ctx_set_target_cameras_ex`) takes an array of pointers to them. A
@@ -654,34 +653,32 @@ descriptor follows these rules:
   settings struct (`scripts/settings-fields.txt`) that has no field of the
   same name in its C struct or descriptor, no line naming where C sets it, and
   no entry on `scripts/rust-only.txt`.
+- **Defaults through a pointer.** A descriptor's `..._defaults` call fills the
+  caller's memory; a struct that can grow is not returned by value.
 
-ABI 3 makes the `...Ex` forms the only ones and keeps their names, suffix
-included ([Planned for ABI 3](#planned-for-abi-3)); until then both stay.
+### ABI 3
 
-### Planned for ABI 3
+ABI 3 ships in 0.3.0 and is 1.0's ABI (#390, #1192). The guide's
+[The 1.0 C ABI](book/src/c-abi-1.0.md) has the full list of what it changed,
+the naming rules, the versioning rules after it, and the migration with its
+script. In short:
 
-What the next C ABI version changes is decided and written down before it
-ships, so programs can prepare: the guide's
-[The 1.0 C ABI](book/src/c-abi-1.0.md) has the full list, the naming rules,
-the versioning rules after it and the migration (#390). In short:
+- **The 50 settings calls that had a versioned `_ex` form are gone**; the
+  `_ex` calls keep their `_ex` names.
+- **Three old names are gone**: `ponko_get_collider_ex` (now
+  `ponko_collider_ex`), `ponko_gltf_scene_load` (now
+  `ponko_ctx_load_gltf_scene`) and `ponko_ctx_ui_push_screen` (use
+  `ponko_ctx_ui_push_screen_with_mode`).
+- **`PonkoDrawParams` and `PonkoTextParams` are versioned descriptors.**
+- **`PONKO_TEXT_ALIGN3D_LEFT` and `_RIGHT` are `_START` and `_END`.**
 
-- **Handle ids carry their kind.** Ids grow to 64 bits: the engine's id in
-  the low 32 bits, `PonkoHandleKind` plus one in the top 8, 0 there meaning
-  "not tagged" (so `{0}` keeps meaning the built-in font, texture and
-  material). Calls check the kind of the ids they are given. The handles
-  chapter of the guide, "The kind in the id, from ABI 3", has the details
-  and why the kind doesn't fit in 32 bits.
-- **The 50 ABI 2 settings calls that have a versioned `_ex` successor go**;
-  the `_ex` calls stay, under their `_ex` names.
-- **Three old names go**: `ponko_get_collider_ex` (now `ponko_collider_ex`),
-  `ponko_gltf_scene_load` (now `ponko_ctx_load_gltf_scene`) and
-  `ponko_ctx_ui_push_screen` (use `ponko_ctx_ui_push_screen_with_mode`).
+Handle ids stay 32 bits, without their kind; the guide's
+[Handles](book/src/handles.md#why-the-kind-isnt-in-the-id) says why. A program
+built against ABI 2 is refused with an error that tells it to rebuild.
 
-`ponko.h` marks every function ABI 3 removes with
-`PONKO_DEPRECATED_WITH_NOTE("...")`, which names the replacement. In 0.3.0
-the marks warn by default; on `main` they are still silent unless a program
-defines `PONKO_WARN_DEPRECATED` (#1110). ABI 3 ships in the first minor
-release after 0.3.0, and 1.0's ABI is ABI 3.
+A function a later ABI version removes is first marked in `ponko.h` with
+`PONKO_DEPRECATED_WITH_NOTE("...")`, which names the replacement and makes
+compilers warn (`PONKO_NO_DEPRECATION_WARNINGS` silences them).
 
 The C and C++ names stay flat (`ponko_ctx_cast_ray_filtered`,
 `ctx.graphics_quality()`, ...) even where the Rust API groups things into

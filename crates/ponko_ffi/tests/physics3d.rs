@@ -1,8 +1,10 @@
 //! 3D physics from C: body, collider, velocity and character components,
 //! collision meshes, the game setting, queries and impulses.
 #![cfg(feature = "physics3d")]
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
+#[path = "common/short.rs"]
+mod short;
 use ponko_ffi::*;
+use short::query_filter;
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 
@@ -105,16 +107,16 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         }
         // Bodies exist after the first step.
         let (mut found, mut hit) = (false, PonkoHit3D::default());
-        let mut filter = ponko_query_filter3d();
+        let mut filter = query_filter();
         filter.exclude = true;
         filter.exclude_entity = ids.ball;
         assert_eq!(
-            ponko_ctx_cast_ray3d(
+            ponko_ctx_cast_ray3d_ex(
                 ctx,
                 v3(0.0, 10.0, 0.0),
                 v3(0.0, -1.0, 0.0),
                 100.0,
-                filter,
+                &filter,
                 &mut found,
                 &mut hit
             ),
@@ -123,12 +125,12 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         ids.hit = found.then_some(hit);
         let mut buf = [PonkoHit3D::default(); 1];
         assert_eq!(
-            ponko_ctx_cast_ray3d_all(
+            ponko_ctx_cast_ray3d_all_ex(
                 ctx,
                 v3(0.0, 10.0, 0.0),
                 v3(0.0, -1.0, 0.0),
                 100.0,
-                ponko_query_filter3d(),
+                &query_filter(),
                 buf.as_mut_ptr(),
                 1,
                 &mut ids.all_hits
@@ -137,13 +139,13 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         );
         let mut found_s = false;
         assert_eq!(
-            ponko_ctx_cast_sphere3d(
+            ponko_ctx_cast_sphere3d_ex(
                 ctx,
                 v3(0.0, 10.0, 0.0),
                 0.25,
                 v3(0.0, -1.0, 0.0),
                 100.0,
-                filter,
+                &filter,
                 &mut found_s,
                 &mut hit
             ),
@@ -153,11 +155,11 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         let mut near = [PonkoEntity::default(); 4];
         let mut n = 0;
         assert_eq!(
-            ponko_ctx_overlap_sphere3d(
+            ponko_ctx_overlap_sphere3d_ex(
                 ctx,
                 v3(0.0, 0.0, 0.0),
                 0.5,
-                ponko_query_filter3d(),
+                &query_filter(),
                 near.as_mut_ptr(),
                 4,
                 &mut n

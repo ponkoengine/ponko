@@ -2,7 +2,6 @@
 //! `ponko_query` answers `ponko_nav_view_*` calls inside its callback and
 //! inside `ponko_query_par`, where the ctx's own navmesh calls are refused,
 //! and `ponko_nav_view_sample_positions` snaps a whole array in one call.
-#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 use std::sync::Mutex;
@@ -72,7 +71,7 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
             ponko_nav_sources_add_mesh(sources, floor, ponko_transform3d_at(v3(0.0, 0.0, 0.0))),
             PONKO_OK
         );
-        assert_eq!(ponko_ctx_bake_navmesh(ctx, sources, null()), PONKO_OK);
+        assert_eq!(ponko_ctx_bake_navmesh_ex(ctx, sources, null()), PONKO_OK);
         ponko_mesh_data_free(floor);
         ponko_nav_sources_free(sources);
         let w = ponko_ctx_world(ctx);

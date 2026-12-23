@@ -27,6 +27,8 @@
 // docs.rs: "Available on crate feature X only" on feature-gated items.
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
+#[cfg(not(target_arch = "wasm32"))]
+mod abi2;
 mod access;
 mod actions;
 mod ai;
@@ -994,14 +996,14 @@ pub extern "C" fn ponko_error_kind_name(kind: u32) -> *const c_char {
 /// The C ABI version this crate implements: `PONKO_ABI_VERSION` in `ponko.h`.
 /// The header a program compiles against and the library it loads must report
 /// the same number; `ponko.hpp` checks it once, when the first `ponko::game`
-/// is made. It stays 2 until an incompatible change to a released ABI.
-pub const PONKO_ABI_VERSION: u32 = 2;
+/// is made. It stays 3 until an incompatible change to a released ABI.
+pub const PONKO_ABI_VERSION: u32 = 3;
 
 /// ABI version of the loaded library, the same number as `PONKO_ABI_VERSION`
-/// in the header the program was compiled against, currently 2.
+/// in the header the program was compiled against, currently 3.
 /// ```
 /// assert_eq!(ponko_ffi::ponko_abi_version(), ponko_ffi::PONKO_ABI_VERSION);
-/// assert_eq!(ponko_ffi::ponko_abi_version(), 2);
+/// assert_eq!(ponko_ffi::ponko_abi_version(), 3);
 /// ```
 #[unsafe(no_mangle)]
 pub extern "C" fn ponko_abi_version() -> u32 {

@@ -33,7 +33,7 @@ def main():
     for name, body in re.findall(r"typedef struct (\w+) \{\n(.*?)\n\} \1;", text, re.S):
         fields = []
         for line in body.split("\n"):
-            m = re.match(r"^\s*[\w \*]+?[ \*](\w+)(?:\[\w+\])?;$", line)
+            m = re.match(r"^\s*[\w \*]+?[ \*](\w+)(?:\[\w+\])*;$", line)
             if not m:
                 sys.exit(f"can't read field of {name}: {line!r}")
             fields.append(m.group(1))

@@ -370,15 +370,9 @@ pub struct PonkoHit3D {
     pub distance: f32,
 }
 
-/// Which colliders a 3D query sees. `ponko_query_filter3d()` sees every
-/// solid collider and no sensors.
-/// ```
-/// let f = ponko_ffi::ponko_query_filter3d();
-/// assert!(!f.exclude && !f.sensors);
-/// ```
-#[repr(C)]
+/// Which colliders a 3D query sees: a `PonkoQueryFilterEx`, read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PonkoQueryFilter3D {
+pub(crate) struct QueryFilterArgs {
     /// Look through `exclude_entity`.
     pub exclude: bool,
     /// The entity to look through, when `exclude`.
@@ -398,20 +392,6 @@ pub extern "C" fn ponko_collision_groups_all() -> PonkoCollisionGroups {
     PonkoCollisionGroups {
         memberships: u32::MAX,
         filter: u32::MAX,
-    }
-}
-
-/// The default query filter: every solid collider, no sensors.
-/// ```
-/// assert_eq!(ponko_ffi::ponko_query_filter3d().groups.filter, u32::MAX);
-/// ```
-#[unsafe(no_mangle)]
-pub extern "C" fn ponko_query_filter3d() -> PonkoQueryFilter3D {
-    PonkoQueryFilter3D {
-        exclude: false,
-        exclude_entity: 0,
-        groups: ponko_collision_groups_all(),
-        sensors: false,
     }
 }
 
@@ -734,25 +714,15 @@ pub unsafe extern "C" fn ponko_ctx_physics3d_free_mesh(
     unsafe { imp::free_mesh(ctx, mesh) }
 }
 
-/// The closest collider a ray hits within `max_distance`, as of the last
-/// physics step. `*out_found` says whether anything was hit; `*out_hit` is
-/// written only then.
+/// `ponko_ctx_cast_ray3d_ex`, its descriptor read.
 /// # Safety
-/// Live ctx (inside a `ponko_query` callback too, not `ponko_query_par`); writable outputs.
-/// ```
-/// use ponko_ffi::*;
-/// let (mut found, mut hit) = (false, PonkoHit3D::default());
-/// let s = unsafe { ponko_ctx_cast_ray3d(std::ptr::null_mut(), Default::default(), Default::default(), 1.0, ponko_query_filter3d(), &mut found, &mut hit) };
-/// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_cast_ray3d_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_cast_ray3d(
+/// As `ponko_ctx_cast_ray3d_ex`.
+pub(crate) unsafe fn cast_ray3d(
     ctx: *mut crate::PonkoCtx,
     origin: PonkoVec3,
     direction: PonkoVec3,
     max_distance: f32,
-    filter: PonkoQueryFilter3D,
+    filter: QueryFilterArgs,
     out_found: *mut bool,
     out_hit: *mut PonkoHit3D,
 ) -> PonkoStatus {
@@ -771,23 +741,15 @@ pub unsafe extern "C" fn ponko_ctx_cast_ray3d(
     }
 }
 
-/// Every collider a ray hits within `max_distance`, nearest first. Writes
-/// up to `capacity` hits and sets `*out_count` to how many there are, so a
-/// too-small buffer can be grown and the call repeated.
+/// `ponko_ctx_cast_ray3d_all_ex`, its descriptor read.
 /// # Safety
-/// Live ctx (inside a `ponko_query` callback too, not `ponko_query_par`); `out_hits` writable for `capacity`
-/// (may be null if 0); writable count.
-/// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_cast_ray3d_all(std::ptr::null_mut(), Default::default(), Default::default(), 1.0, ponko_ffi::ponko_query_filter3d(), std::ptr::null_mut(), 0, std::ptr::null_mut()) } as u32, 1);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_cast_ray3d_all_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_cast_ray3d_all(
+/// As `ponko_ctx_cast_ray3d_all_ex`.
+pub(crate) unsafe fn cast_ray3d_all(
     ctx: *mut crate::PonkoCtx,
     origin: PonkoVec3,
     direction: PonkoVec3,
     max_distance: f32,
-    filter: PonkoQueryFilter3D,
+    filter: QueryFilterArgs,
     out_hits: *mut PonkoHit3D,
     capacity: usize,
     out_count: *mut usize,
@@ -807,25 +769,16 @@ pub unsafe extern "C" fn ponko_ctx_cast_ray3d_all(
     }
 }
 
-/// Sweeps a ball from `origin` towards `direction`: the first collider it
-/// touches within `max_distance`. Outputs as `ponko_ctx_cast_ray3d`.
+/// `ponko_ctx_cast_sphere3d_ex`, its descriptor read.
 /// # Safety
-/// As `ponko_ctx_cast_ray3d`.
-/// ```
-/// use ponko_ffi::*;
-/// let (mut found, mut hit) = (false, PonkoHit3D::default());
-/// let s = unsafe { ponko_ctx_cast_sphere3d(std::ptr::null_mut(), Default::default(), 0.5, Default::default(), 1.0, ponko_query_filter3d(), &mut found, &mut hit) };
-/// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_cast_sphere3d_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_cast_sphere3d(
+/// As `ponko_ctx_cast_sphere3d_ex`.
+pub(crate) unsafe fn cast_sphere3d(
     ctx: *mut crate::PonkoCtx,
     origin: PonkoVec3,
     radius: f32,
     direction: PonkoVec3,
     max_distance: f32,
-    filter: PonkoQueryFilter3D,
+    filter: QueryFilterArgs,
     out_found: *mut bool,
     out_hit: *mut PonkoHit3D,
 ) -> PonkoStatus {
@@ -844,26 +797,17 @@ pub unsafe extern "C" fn ponko_ctx_cast_sphere3d(
     }
 }
 
-/// Sweeps an upright capsule centered on `origin` (`height` between the
-/// centers of its ends). Outputs as `ponko_ctx_cast_ray3d`.
+/// `ponko_ctx_cast_capsule3d_ex`, its descriptor read.
 /// # Safety
-/// As `ponko_ctx_cast_ray3d`.
-/// ```
-/// use ponko_ffi::*;
-/// let (mut found, mut hit) = (false, PonkoHit3D::default());
-/// let s = unsafe { ponko_ctx_cast_capsule3d(std::ptr::null_mut(), Default::default(), 1.0, 0.3, Default::default(), 1.0, ponko_query_filter3d(), &mut found, &mut hit) };
-/// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_cast_capsule3d_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_cast_capsule3d(
+/// As `ponko_ctx_cast_capsule3d_ex`.
+pub(crate) unsafe fn cast_capsule3d(
     ctx: *mut crate::PonkoCtx,
     origin: PonkoVec3,
     height: f32,
     radius: f32,
     direction: PonkoVec3,
     max_distance: f32,
-    filter: PonkoQueryFilter3D,
+    filter: QueryFilterArgs,
     out_found: *mut bool,
     out_hit: *mut PonkoHit3D,
 ) -> PonkoStatus {
@@ -882,21 +826,14 @@ pub unsafe extern "C" fn ponko_ctx_cast_capsule3d(
     }
 }
 
-/// Entities whose collider overlaps the ball. Writes up to `capacity` and
-/// sets `*out_count` to how many there are in total.
+/// `ponko_ctx_overlap_sphere3d_ex`, its descriptor read.
 /// # Safety
-/// Live ctx (inside a `ponko_query` callback too, not `ponko_query_par`); `out_entities` writable for
-/// `capacity` (may be null if 0); writable count.
-/// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_overlap_sphere3d(std::ptr::null_mut(), Default::default(), 1.0, ponko_ffi::ponko_query_filter3d(), std::ptr::null_mut(), 0, std::ptr::null_mut()) } as u32, 1);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_overlap_sphere3d_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_overlap_sphere3d(
+/// As `ponko_ctx_overlap_sphere3d_ex`.
+pub(crate) unsafe fn overlap_sphere3d(
     ctx: *mut crate::PonkoCtx,
     center: PonkoVec3,
     radius: f32,
-    filter: PonkoQueryFilter3D,
+    filter: QueryFilterArgs,
     out_entities: *mut PonkoEntity,
     capacity: usize,
     out_count: *mut usize,
@@ -915,21 +852,15 @@ pub unsafe extern "C" fn ponko_ctx_overlap_sphere3d(
     }
 }
 
-/// Like `ponko_ctx_overlap_sphere3d`, for a box of `size` turned by `rotation`.
+/// `ponko_ctx_overlap_box3d_ex`, its descriptor read.
 /// # Safety
-/// As `ponko_ctx_overlap_sphere3d`.
-/// ```
-/// let q = ponko_ffi::ponko_quat_identity();
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_overlap_box3d(std::ptr::null_mut(), Default::default(), Default::default(), q, ponko_ffi::ponko_query_filter3d(), std::ptr::null_mut(), 0, std::ptr::null_mut()) } as u32, 1);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_overlap_box3d_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_overlap_box3d(
+/// As `ponko_ctx_overlap_box3d_ex`.
+pub(crate) unsafe fn overlap_box3d(
     ctx: *mut crate::PonkoCtx,
     center: PonkoVec3,
     size: PonkoVec3,
     rotation: PonkoQuat,
-    filter: PonkoQueryFilter3D,
+    filter: QueryFilterArgs,
     out_entities: *mut PonkoEntity,
     capacity: usize,
     out_count: *mut usize,
@@ -948,20 +879,15 @@ pub unsafe extern "C" fn ponko_ctx_overlap_box3d(
     }
 }
 
-/// Like `ponko_ctx_overlap_sphere3d`, for an upright capsule.
+/// `ponko_ctx_overlap_capsule3d_ex`, its descriptor read.
 /// # Safety
-/// As `ponko_ctx_overlap_sphere3d`.
-/// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_overlap_capsule3d(std::ptr::null_mut(), Default::default(), 1.0, 0.3, ponko_ffi::ponko_query_filter3d(), std::ptr::null_mut(), 0, std::ptr::null_mut()) } as u32, 1);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_overlap_capsule3d_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_overlap_capsule3d(
+/// As `ponko_ctx_overlap_capsule3d_ex`.
+pub(crate) unsafe fn overlap_capsule3d(
     ctx: *mut crate::PonkoCtx,
     center: PonkoVec3,
     height: f32,
     radius: f32,
-    filter: PonkoQueryFilter3D,
+    filter: QueryFilterArgs,
     out_entities: *mut PonkoEntity,
     capacity: usize,
     out_count: *mut usize,
@@ -1477,7 +1403,7 @@ mod imp {
         })
     }
 
-    fn filter_from_c(f: PonkoQueryFilter3D) -> QueryFilter3D {
+    fn filter_from_c(f: QueryFilterArgs) -> QueryFilter3D {
         let mut q = QueryFilter3D::default().groups(groups(f.groups));
         if f.exclude {
             q = q.exclude(Entity::from_bits(f.exclude_entity));
@@ -1510,7 +1436,7 @@ mod imp {
         origin: PonkoVec3,
         direction: PonkoVec3,
         max_distance: f32,
-        filter: PonkoQueryFilter3D,
+        filter: QueryFilterArgs,
         out_found: *mut bool,
         out_hit: *mut PonkoHit3D,
     ) -> PonkoStatus {
@@ -1552,7 +1478,7 @@ mod imp {
         origin: PonkoVec3,
         direction: PonkoVec3,
         max_distance: f32,
-        filter: PonkoQueryFilter3D,
+        filter: QueryFilterArgs,
         out_hits: *mut PonkoHit3D,
         capacity: usize,
         out_count: *mut usize,
@@ -1587,7 +1513,7 @@ mod imp {
         ctx: *mut PonkoCtx,
         shape: Overlap,
         center: PonkoVec3,
-        filter: PonkoQueryFilter3D,
+        filter: QueryFilterArgs,
         out_entities: *mut PonkoEntity,
         capacity: usize,
         out_count: *mut usize,
@@ -1730,7 +1656,7 @@ mod imp {
         _: PonkoVec3,
         _: PonkoVec3,
         _: f32,
-        _: PonkoQueryFilter3D,
+        _: QueryFilterArgs,
         _: *mut bool,
         _: *mut PonkoHit3D,
     ) -> PonkoStatus {
@@ -1742,7 +1668,7 @@ mod imp {
         _: PonkoVec3,
         _: PonkoVec3,
         _: f32,
-        _: PonkoQueryFilter3D,
+        _: QueryFilterArgs,
         _: *mut PonkoHit3D,
         _: usize,
         _: *mut usize,
@@ -1753,7 +1679,7 @@ mod imp {
         _: *mut PonkoCtx,
         _: Overlap,
         _: PonkoVec3,
-        _: PonkoQueryFilter3D,
+        _: QueryFilterArgs,
         _: *mut PonkoEntity,
         _: usize,
         _: *mut usize,

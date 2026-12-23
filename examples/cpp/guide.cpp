@@ -4370,7 +4370,7 @@ void add_intro(ponko::game& game) {
         intro->update(ctx);
         const ponko::video_state s = intro->state();
         if (s.finished) { intro->free(ctx); return; }  // on to the menu
-        const ponko::draw_params at = ponko_draw_params_with_space(ponko::draw_defaults(), PONKO_DRAW_SPACE_SCREEN);
+        const ponko::draw_params at = ponko::with_space(ponko::draw_defaults(), ponko::draw_space::screen);
         ctx.draw(s.texture, {float(s.width) / 2, float(s.height) / 2}, at);
     });
 }

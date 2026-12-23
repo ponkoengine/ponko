@@ -1,6 +1,6 @@
 //! Native ABI compatibility against a retained baseline.
 //!
-//! `tests/fixtures/abi/` holds what ABI version 2 looked like at a recorded
+//! `tests/fixtures/abi/` holds what ABI version 3 looked like at a recorded
 //! engine revision (see its README and `provenance.json`): the generated
 //! header, and a layout file measured by a C compiler reading that header
 //! (struct sizes, alignments and field offsets, enum constants, `#define`
@@ -13,7 +13,7 @@
 //! 1. the Rust types still have the layout the C compiler measured;
 //! 2. `include/ponko.h` still declares everything the baseline header did,
 //!    the same way (new functions, types and enum constants are fine);
-//! 3. the library still reports ABI version 2, the number a program checks at
+//! 3. the library still reports ABI version 3, the number a program checks at
 //!    startup.
 //!
 //! The old-header client check, which compiles a C program against the
@@ -37,18 +37,7 @@ fn read(path: PathBuf) -> String {
 }
 
 fn layout_fixture() -> Value {
-    serde_json::from_str(&read(fixture_dir().join("abi_v2_layout.json"))).expect("abi_v2_layout.json is JSON")
-}
-
-/// `near` and `far` are `near_plane` and `far_plane` since 0.3.0: `windows.h`
-/// defines the short names as empty macros (#1127). The layout is the same, so
-/// a program built against an older header still runs.
-fn renamed_field(name: &str) -> &str {
-    match name {
-        "near" => "near_plane",
-        "far" => "far_plane",
-        other => other,
-    }
+    serde_json::from_str(&read(fixture_dir().join("abi_v3_layout.json"))).expect("abi_v3_layout.json is JSON")
 }
 
 // ------------------------------------------------- Rust layouts vs the C ones
@@ -96,9 +85,9 @@ fn num(v: &Value) -> usize {
 }
 
 #[test]
-fn baseline_pins_abi_version_2_on_a_64_bit_target() {
+fn baseline_pins_abi_version_3_on_a_64_bit_target() {
     let b = layout_fixture();
-    assert_eq!(b["abi_version"], 2);
+    assert_eq!(b["abi_version"], 3);
     assert_eq!(b["pointer_bits"], 64);
     assert!(
         b["structs"].as_object().unwrap().len() >= 100,
@@ -119,8 +108,12 @@ fn baseline_pins_abi_version_2_on_a_64_bit_target() {
 fn struct_size_alignment_and_field_offsets_match_the_baseline() {
     let baseline = layout_fixture();
     let rust = rust_facts();
+    let unstable = unstable_c_items();
     let mut problems = Vec::new();
     for (name, want) in baseline["structs"].as_object().unwrap() {
+        if unstable.contains(name) {
+            continue;
+        }
         let Some((size, align, offsets)) = rust.structs.get(name.as_str()) else {
             problems.push(format!("{name}: not in the generated Rust table"));
             continue;
@@ -136,7 +129,7 @@ fn struct_size_alignment_and_field_offsets_match_the_baseline() {
             .as_object()
             .unwrap()
             .iter()
-            .map(|(k, v)| (renamed_field(k.trim_end_matches('_')), v))
+            .map(|(k, v)| (k.trim_end_matches('_'), v))
             .collect();
         if want_offsets.len() != offsets.len() {
             problems.push(format!("{name}: field count differs from the baseline"));
@@ -151,7 +144,7 @@ fn struct_size_alignment_and_field_offsets_match_the_baseline() {
     }
     assert!(
         problems.is_empty(),
-        "ABI layout differs from the retained version-2 baseline (STABILITY.md: struct layouts never \
+        "ABI layout differs from the retained version-3 baseline (STABILITY.md: struct layouts never \
          change within an ABI version):\n  {}",
         problems.join("\n  ")
     );
@@ -411,10 +404,7 @@ fn parse_header(text: &str) -> BTreeMap<String, Item> {
 /// What a program built against the `old` header can no longer rely on in
 /// `new`. Added functions, types and enum constants are not reported.
 fn header_incompatibilities(old: &str, new: &str) -> Vec<String> {
-    let old = old
-        .replace("  float near;", "  float near_plane;")
-        .replace("  float far;", "  float far_plane;");
-    let (old, new) = (parse_header(&old), parse_header(new));
+    let (old, new) = (parse_header(old), parse_header(new));
     let mut out = Vec::new();
     for (key, item) in &old {
         let Some(now) = new.get(key) else {
@@ -500,7 +490,7 @@ fn upper_snake(camel: &str) -> String {
 }
 
 fn baseline_header() -> String {
-    read(fixture_dir().join("ponko_abi2.h"))
+    read(fixture_dir().join("ponko_abi3.h"))
 }
 
 fn current_header() -> String {
@@ -540,7 +530,7 @@ fn current_header_keeps_every_baseline_declaration() {
     let found = stable_incompatibilities(&baseline_header(), &current_header(), &unstable_c_items());
     assert!(
         found.is_empty(),
-        "include/ponko.h differs incompatibly from the retained ABI-2 header (STABILITY.md: existing \
+        "include/ponko.h differs incompatibly from the retained ABI 3 header (STABILITY.md: existing \
          functions and structs never change within an ABI version):\n  {}",
         found.join("\n  ")
     );
@@ -599,17 +589,14 @@ fn marked_unstable(header: &str) -> BTreeSet<String> {
 
 /// STABILITY.md, "After 1.0", "C ABI": a program built against any earlier
 /// release's header of this ABI version runs against this library. The
-/// retained ABI-2 baseline above comes from `main`; these are the headers
+/// retained ABI 3 baseline above comes from `main`; these are the headers
 /// the releases shipped.
 #[test]
 fn current_header_keeps_every_declaration_of_each_released_header() {
     let current = current_header();
     let version = header_abi_version(&current);
     let released = released_headers();
-    assert!(
-        released.iter().any(|(_, h)| header_abi_version(h) == version),
-        "a release shipped ABI {version}"
-    );
+    assert!(!released.is_empty(), "the releases' headers are gone");
     for (tag, header) in released {
         if header_abi_version(&header) != version {
             continue; // another ABI version: programs check it at startup
@@ -830,7 +817,7 @@ fn versioned_descriptors_may_grow_only_at_the_end() {
     assert_eq!(
         header_incompatibilities(fixed, fixed_grown).len(),
         1,
-        "an ABI 2 struct never grows"
+        "a struct without a header never grows"
     );
     assert_eq!(upper_snake("ParticleSettings3DEx"), "PARTICLE_SETTINGS3D_EX");
     assert_eq!(upper_snake("WindowPropertiesEx"), "WINDOW_PROPERTIES_EX");

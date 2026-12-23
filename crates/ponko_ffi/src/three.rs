@@ -176,7 +176,7 @@ pub struct PonkoMesh {
 /// ```
 pub const PONKO_MESH_NONE: u32 = u32::MAX;
 
-/// A material (`ponko_ctx_create_material`).
+/// A material (`ponko_ctx_create_material_ex`).
 /// ```
 /// let m = ponko_ffi::PonkoMaterial { id: 0 };
 /// assert_eq!(m.id, 0);
@@ -476,7 +476,7 @@ pub struct PonkoCamera3D {
 /// The sun and the sky's light (Rust `ctx.scene3d.lighting`).
 /// ```
 /// let mut l = std::mem::MaybeUninit::<ponko_ffi::PonkoLighting>::uninit();
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_lighting(std::ptr::null_mut(), l.as_mut_ptr()) } as u32, 1);
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_lighting_ex(std::ptr::null_mut(), l.as_mut_ptr()) } as u32, 1);
 /// ```
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -596,7 +596,7 @@ pub extern "C" fn ponko_sun_direction_at(hour: f32) -> PonkoVec3 {
 /// 3 none, 4 hue-preserving. `lut` is used when `has_lut`.
 /// ```
 /// let mut p = std::mem::MaybeUninit::<ponko_ffi::PonkoPost>::uninit();
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_post(std::ptr::null_mut(), p.as_mut_ptr()) } as u32, 1);
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_post_ex(std::ptr::null_mut(), p.as_mut_ptr()) } as u32, 1);
 /// ```
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1601,68 +1601,9 @@ pub unsafe extern "C" fn ponko_mesh_data_view(data: *const PonkoMeshData, out_vi
 
 // ---- ctx ----------------------------------------------------------------------
 
-/// Puts a material on the GPU. Roughness and metallic go from 0 to 1.
-/// # Safety
-/// `ctx` null or live; pointers valid.
-/// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_create_material(std::ptr::null_mut(), std::ptr::null(), std::ptr::null_mut()) } as u32, 1);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_create_material_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_create_material(
-    ctx: *mut PonkoCtx,
-    desc: *const PonkoMaterialDesc,
-    out_material: *mut PonkoMaterial,
-) -> PonkoStatus {
-    // SAFETY: forwarded caller contract.
-    boundary(|| unsafe {
-        ctx_access(ctx, |c| {
-            let Some(d) = desc.as_ref() else {
-                return Err(invalid("material desc is null"));
-            };
-            if out_material.is_null() {
-                return Err(invalid("output is null"));
-            }
-            let desc = material_from_c(c, d)?;
-            out(out_material, to_c(c.gfx.create_material(desc)))
-        })
-    })
-}
-
-/// Changes a material: every model drawn with it changes too.
-/// # Safety
-/// `ctx` null or live; `desc` valid.
-/// ```
-/// let m = ponko_ffi::PonkoMaterial { id: 0 };
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_update_material(std::ptr::null_mut(), m, std::ptr::null()) } as u32, 1);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_update_material_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_update_material(
-    ctx: *mut PonkoCtx,
-    material: PonkoMaterial,
-    desc: *const PonkoMaterialDesc,
-) -> PonkoStatus {
-    // SAFETY: forwarded caller contract.
-    boundary(|| unsafe {
-        ctx_access(ctx, |c| {
-            let Some(d) = desc.as_ref() else {
-                return Err(invalid("material desc is null"));
-            };
-            let material: Material = to_c(material);
-            if !c.gfx.is_live(material) {
-                return Err(invalid("that material wasn't made by this game"));
-            }
-            let desc = material_from_c(c, d)?;
-            c.gfx.update_material(material, desc);
-            Ok(())
-        })
-    })
-}
-
 /// The materials loaded from glTF files so far that the files call `name`,
 /// with what each was made from (Rust `Graphics::loaded_materials`): to give
-/// them a shader of your own with `ponko_ctx_update_material`. Writes up
+/// them a shader of your own with `ponko_ctx_update_material_ex`. Writes up
 /// to `capacity` of them to `out_materials` and `out_descs` (either may be
 /// null to only count), and how many there are to `out_count`.
 /// # Safety
@@ -2466,20 +2407,10 @@ pub unsafe extern "C" fn ponko_ctx_reflection_camera(
     })
 }
 
-/// Replaces the target cameras drawn each frame with `count` of them
-/// (Rust `ctx.scene3d.passes.target_cameras`); 0 draws none. Each target must come from
-/// `ponko_ctx_create_render_target`. A camera drawing into the same target
-/// as the one it replaces (at the same index) keeps that one's screen
-/// effects (`ponko_ctx_set_target_camera_effects`); its culling box and
-/// background are reset (`ponko_ctx_set_target_cameras_ex` sets them).
+/// `ponko_ctx_set_target_cameras_ex`, its descriptor read.
 /// # Safety
-/// `ctx` null or live; `cameras` holds `count` values (may be null when 0).
-/// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_target_cameras(std::ptr::null_mut(), std::ptr::null(), 0) } as u32, 1);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_set_target_cameras_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_set_target_cameras(
+/// As `ponko_ctx_set_target_cameras_ex`.
+pub(crate) unsafe fn set_target_cameras(
     ctx: *mut PonkoCtx,
     cameras: *const PonkoTargetCamera,
     count: usize,
@@ -2546,41 +2477,6 @@ pub unsafe extern "C" fn ponko_ctx_target_cameras(
                 out_cameras.add(i).write(target_camera_to_c(t));
             }
             out(out_count, c.scene3d.passes.target_cameras.len())
-        })
-    })
-}
-
-/// Reads the 3D camera.
-/// # Safety
-/// `ctx` null or live; output writable.
-/// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_camera3d(std::ptr::null_mut(), std::ptr::null_mut()) } as u32, 1);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_camera3d_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_camera3d(ctx: *mut PonkoCtx, out_camera: *mut PonkoCamera3D) -> PonkoStatus {
-    // SAFETY: forwarded caller contract.
-    boundary(|| unsafe { ctx_access(ctx, |c| out(out_camera, camera_to_c(&c.scene3d.camera))) })
-}
-
-/// Moves or turns the 3D camera. `fov_y` must be between 0 and pi, and
-/// `0 < near_plane < far_plane`.
-/// # Safety
-/// `ctx` null or live; `camera` valid.
-/// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_camera3d(std::ptr::null_mut(), std::ptr::null()) } as u32, 1);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_set_camera3d_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_set_camera3d(ctx: *mut PonkoCtx, camera: *const PonkoCamera3D) -> PonkoStatus {
-    // SAFETY: forwarded caller contract.
-    boundary(|| unsafe {
-        ctx_access(ctx, |c| {
-            let Some(cam) = camera.as_ref() else {
-                return Err(invalid("camera is null"));
-            };
-            c.scene3d.camera = camera_from_c(c.scene3d.camera, cam)?;
-            Ok(())
         })
     })
 }
@@ -2663,20 +2559,6 @@ pub unsafe extern "C" fn ponko_ctx_screen_ray(
     })
 }
 
-/// Reads the sun and sky light.
-/// # Safety
-/// `ctx` null or live; output writable.
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_lighting_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_lighting(ctx: *mut PonkoCtx, out_lighting: *mut PonkoLighting) -> PonkoStatus {
-    // SAFETY: forwarded caller contract.
-    boundary(|| unsafe {
-        ctx_access(ctx, |c| {
-            out(out_lighting, lighting_to_c(&c.scene3d.lighting, &c.scene3d.sky))
-        })
-    })
-}
-
 /// The sun and sky light as C's: Rust keeps the ambient colors on the sky.
 pub(crate) fn lighting_to_c(l: &ponko::render::Lighting, sky: &Sky) -> PonkoLighting {
     PonkoLighting {
@@ -2705,19 +2587,10 @@ pub(crate) fn lighting_to_c(l: &ponko::render::Lighting, sky: &Sky) -> PonkoLigh
     }
 }
 
-/// Changes the sun and sky light. Intensities and the shadow distance
-/// can't be negative; `shadow_cascades` is 1 to 4, `shadow_refresh` 1 to 8, `shadow_filter` 1 to 6; the shadow resolutions
-/// and `light_shadow_views` must be in their ranges (see `PonkoLighting`).
-/// With `gi_enabled`, `gi_extent` and `gi_spacing` must be above zero,
-/// `gi_probes_per_frame` 1 to 16 and `gi_intensity` not negative.
+/// `ponko_ctx_set_lighting_ex`, its descriptor read.
 /// # Safety
-/// `ctx` null or live; `lighting` valid.
-/// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_lighting(std::ptr::null_mut(), std::ptr::null()) } as u32, 1);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_set_lighting_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_set_lighting(ctx: *mut PonkoCtx, lighting: *const PonkoLighting) -> PonkoStatus {
+/// As `ponko_ctx_set_lighting_ex`.
+pub(crate) unsafe fn set_lighting(ctx: *mut PonkoCtx, lighting: *const PonkoLighting) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe {
         ctx_access(ctx, |c| {
@@ -2872,7 +2745,7 @@ pub unsafe extern "C" fn ponko_ctx_set_sky(ctx: *mut PonkoCtx, sky: *const Ponko
             if s.sun_size <= 0.0 || s.fog_falloff <= 0.0 {
                 return Err(invalid("sun_size and fog_falloff must be above 0"));
             }
-            // Every field but the ambient colors, which `ponko_ctx_set_lighting` sets.
+            // Every field but the ambient colors, which `ponko_ctx_set_lighting_ex` sets.
             let sky = &mut c.scene3d.sky;
             sky.atmosphere = s.atmosphere;
             sky.haze = s.haze;
@@ -2929,16 +2802,6 @@ pub(crate) fn post_to_c(p: &ponko::render::Post) -> PonkoPost {
         ssr: p.ssr,
         ssr_max_distance: p.ssr_max_distance,
     }
-}
-
-/// Reads the 3D post-processing settings.
-/// # Safety
-/// `ctx` null or live; output writable.
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_post_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_post(ctx: *mut PonkoCtx, out_post: *mut PonkoPost) -> PonkoStatus {
-    // SAFETY: forwarded caller contract.
-    boundary(|| unsafe { ctx_access(ctx, |c| out(out_post, post_to_c(&c.scene3d.post))) })
 }
 
 /// Checks C post settings and writes them over `post`: every field of
@@ -3040,34 +2903,6 @@ pub(crate) fn post_from_c(post: &mut ponko::render::Post, p: &PonkoPost) -> Resu
     post.ssr = p.ssr;
     post.ssr_max_distance = p.ssr_max_distance;
     Ok(())
-}
-
-/// Changes the 3D post-processing settings. `tonemap` must be 0 to 4;
-/// bloom, its threshold, contrast and saturation can't be negative;
-/// `render_scale` is 0.25 to 2 and `sharpen` 0 to 1; `contact_shadows`
-/// can't be negative; `ssr` is 0 to 1 and `ssr_max_distance` above zero;
-/// `chromatic_aberration` is 0 to 1, `lens_distortion` -1 to 1 and
-/// `lens_scale` above zero.
-/// # Safety
-/// `ctx` null or live; `post` valid.
-/// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_post(std::ptr::null_mut(), std::ptr::null()) } as u32, 1);
-/// ```
-#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_set_post_ex")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_set_post(ctx: *mut PonkoCtx, post: *const PonkoPost) -> PonkoStatus {
-    // SAFETY: forwarded caller contract.
-    boundary(|| unsafe {
-        ctx_access(ctx, |c| {
-            let Some(p) = post.as_ref() else {
-                return Err(invalid("post is null"));
-            };
-            let mut next = c.scene3d.post;
-            post_from_c(&mut next, p)?;
-            c.scene3d.post = next;
-            Ok(())
-        })
-    })
 }
 
 /// The settings that decide how heavy the 3D picture is, in one struct
@@ -3255,7 +3090,7 @@ fn quality_from_c(q: &PonkoGraphicsQuality, settings: &mut SceneSettings) -> Res
     l.light_shadow_views = q.light_shadow_views;
     l.light_shadow_resolution = q.light_shadow_resolution;
     l.light_shadow_atlas = q.light_shadow_atlas;
-    // The ABI 2 struct has no field for thin objects in reflections
+    // The base struct has no field for thin objects in reflections
     // (`PonkoPostEx::ssr_thin_objects`): it follows the preset the rest of
     // the struct is, so a preset set from C is that preset (Ultra turns
     // it on, Low, Medium and High off), and stays as it was for a custom struct.
@@ -5207,25 +5042,6 @@ mod tests {
                     assert_eq!(back, q);
                 }
             });
-        });
-    }
-
-    #[test]
-    #[allow(deprecated)] // the fixed-layout form ABI 3 removes
-    fn setting_the_post_keeps_the_sample_count() {
-        ponko::prelude::Game::new("post", 8, 8).run_headless(0, |ctx| {
-            ctx.scene3d.post.msaa = 2;
-            with_ctx(ctx, |c| {
-                // SAFETY: `c` is live for this closure; the output is a local.
-                unsafe {
-                    let mut post = std::mem::zeroed::<PonkoPost>();
-                    assert_eq!(ponko_ctx_post(c, &mut post), PONKO_OK);
-                    post.bloom = 0.5;
-                    assert_eq!(ponko_ctx_set_post(c, &post), PONKO_OK);
-                }
-            });
-            assert_eq!(ctx.scene3d.post.bloom, 0.5);
-            assert_eq!(ctx.scene3d.post.msaa, 2, "PonkoPost has no sample count");
         });
     }
 }
