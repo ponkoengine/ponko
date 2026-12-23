@@ -33,6 +33,7 @@ A recipe is a system or two and the components they use. Add the system with `.s
 - [An enemy that chases the player](gameplay.md#an-enemy-that-chases-the-player)
 - [A guard that patrols and gives chase](gameplay.md#a-guard-that-patrols-and-gives-chase)
 - [Drop loot when something dies](gameplay.md#drop-loot-when-something-dies)
+- [Doors, chests and people](gameplay.md#doors-chests-and-people)
 - [A puff of smoke when something dies](gameplay.md#a-puff-of-smoke-when-something-dies)
 
 ## [Time and timers](time.md)

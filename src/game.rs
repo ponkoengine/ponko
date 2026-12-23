@@ -760,6 +760,7 @@ impl crate::net::Runner for RollbackRunner<'_> {
         ctx.set_in_sim(true);
         #[cfg(feature = "3d")]
         crate::three::gltf_motion::before_tick(ctx);
+        crate::interact::choose(ctx);
         self.exec.run_list(self.systems, 0, ctx, 0, Some(tick));
         #[cfg(feature = "3d")]
         crate::three::gltf_motion::after_tick(ctx);
@@ -3472,6 +3473,7 @@ impl Game {
             ctx.events.hold_ticks = 0;
             #[cfg(feature = "3d")]
             crate::three::gltf_motion::before_tick(ctx);
+            crate::interact::choose(ctx);
             self.exec.run_list(&mut self.sim_systems, 0, ctx, 0, Some(tick));
             #[cfg(feature = "3d")]
             crate::three::gltf_motion::after_tick(ctx);
@@ -3999,6 +4001,8 @@ impl Game {
             }
             if self.headless_frames {
                 self.run_headless_frame(&mut ctx);
+                // As before a drawn frame, so a test finds them in the UI.
+                crate::interact::show_prompts(&mut ctx);
             } else {
                 self.begin_timings(&mut ctx);
                 ctx.set_in_sim(true);
