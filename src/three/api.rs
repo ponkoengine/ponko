@@ -2645,7 +2645,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let ball = ctx.gfx.load_mesh("shape:sphere");
     ///     let (center, radius) = ctx.gfx.mesh_bounds(ball).unwrap();
     ///     assert!(center.length() < 1e-3 && (radius - 0.5).abs() < 1e-3);
