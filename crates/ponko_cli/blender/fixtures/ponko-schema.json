@@ -72,7 +72,18 @@
         "items": { "format": "entity", "minimum": 0, "type": "integer" },
         "type": "array"
       },
-      "source": { "file": "src/scene.rs", "line": 546, "package": "ponko" }
+      "source": { "file": "src/scene.rs", "line": 572, "package": "ponko" }
+    },
+    {
+      "default": {},
+      "name": "Shared",
+      "schema": {
+        "description": "In a level's file, or ticked in the editor's inspector: this thing is the same for every player, and the server decides about it (a door, a chest, a crab that walks). Every machine has it from its own copy of the file, so nothing is sent for it until one of its replicated components changes. What isn't marked (the ground, the scenery) is each machine's own.",
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "source": { "file": "src/net/replicate/level.rs", "line": 26, "package": "ponko" }
     },
     {
       "default": [],
@@ -119,6 +130,15 @@
         "x-ponko-order": ["path", "parts", "gone"]
       },
       "source": { "file": "src/hierarchy.rs", "line": 151, "package": "ponko" }
+    },
+    {
+      "default": null,
+      "name": "SmoothMotion",
+      "schema": {
+        "description": "Drawn smoothly though a simulation system moves it: put it on what your own sim_systems move, turn or scale without physics.",
+        "type": "null"
+      },
+      "source": { "file": "src/smooth.rs", "line": 53, "package": "ponko" }
     },
     {
       "default": { "itself": false, "parent": false },
@@ -199,7 +219,7 @@
         "type": "object",
         "x-ponko-order": ["rotation", "position", "scale"]
       },
-      "source": { "file": "src/three/mod.rs", "line": 277, "package": "ponko" }
+      "source": { "file": "src/three/mod.rs", "line": 279, "package": "ponko" }
     },
     {
       "default": { "color": { "a": 1.0, "b": 1.0, "g": 1.0, "r": 1.0 }, "mesh": null },
@@ -230,7 +250,7 @@
         "type": "object",
         "x-ponko-order": ["mesh", "color"]
       },
-      "source": { "file": "src/three/mod.rs", "line": 944, "package": "ponko" }
+      "source": { "file": "src/three/mod.rs", "line": 1038, "package": "ponko" }
     },
     {
       "default": { "mesh": null },
@@ -249,7 +269,7 @@
         "type": "object",
         "x-ponko-asset": "model"
       },
-      "source": { "file": "src/three/mod.rs", "line": 984, "package": "ponko" }
+      "source": { "file": "src/three/mod.rs", "line": 1078, "package": "ponko" }
     },
     {
       "default": {},
@@ -288,7 +308,7 @@
         ],
         "description": "Draws the entity's Model with this material instead of the ones its mesh was made with (every part of the mesh), so one uploaded mesh can be a wet and a dry rock, or a door in three paints, without a second copy of its vertices."
       },
-      "source": { "file": "src/three/mod.rs", "line": 1173, "package": "ponko" }
+      "source": { "file": "src/three/mod.rs", "line": 1267, "package": "ponko" }
     },
     {
       "default": null,
@@ -327,7 +347,7 @@
         "required": ["parts"],
         "type": "object"
       },
-      "source": { "file": "src/three/mod.rs", "line": 1202, "package": "ponko" }
+      "source": { "file": "src/three/mod.rs", "line": 1296, "package": "ponko" }
     },
     {
       "default": { "center": [0.0, 0.0, 0.0], "levels": [], "size": 1.0 },
@@ -841,7 +861,7 @@
         "description": "Draws the entity's Model only into the shadow maps: no camera sees it (the main one or a TargetCamera), but its shadow falls as usual.",
         "type": "null"
       },
-      "source": { "file": "src/three/mod.rs", "line": 1137, "package": "ponko" }
+      "source": { "file": "src/three/mod.rs", "line": 1231, "package": "ponko" }
     },
     {
       "default": null,
@@ -1127,7 +1147,7 @@
         "type": "object",
         "x-ponko-order": ["texture", "color", "z", "pivot", "region", "flip_x", "flip_y"]
       },
-      "source": { "file": "src/ecs.rs", "line": 93, "package": "ponko" }
+      "source": { "file": "src/ecs.rs", "line": 100, "package": "ponko" }
     },
     {
       "default": {
@@ -1220,12 +1240,12 @@
             "x-ponko-order": ["r", "g", "b", "a"]
           },
           "falloff": {
-            "description": "As PointLight::falloff. Default 2.",
+            "description": "How fast the light fades toward radius: 1 evenly, 2 (the default) keeps a bright core.",
             "type": "number",
             "x-ponko-range": [0.1, 4.0]
           },
           "height": {
-            "description": "As PointLight::height. Default 64.",
+            "description": "How high above the scene the light hangs, in world units. Only normal-mapped sprites and tiles see it. Default 64.",
             "type": "number",
             "x-ponko-range": [0.0, 500.0]
           },
@@ -1316,7 +1336,7 @@
         "type": "object",
         "x-ponko-order": ["color", "intensity", "direction", "elevation", "shadows"]
       },
-      "source": { "file": "src/light2d.rs", "line": 154, "package": "ponko" }
+      "source": { "file": "src/light2d.rs", "line": 156, "package": "ponko" }
     },
     {
       "default": null,
@@ -1343,7 +1363,7 @@
         "required": ["edges"],
         "type": "object"
       },
-      "source": { "file": "src/light2d.rs", "line": 207, "package": "ponko" }
+      "source": { "file": "src/light2d.rs", "line": 209, "package": "ponko" }
     },
     {
       "default": {
@@ -1369,6 +1389,7 @@
         "space": "world",
         "speed": [50.0, 100.0],
         "texture": null,
+        "then_despawn": false,
         "z": 0.0
       },
       "name": "ParticleEmitter2D",
@@ -1588,6 +1609,10 @@
             "description": "The image of a particle; white squares without one.",
             "x-ponko-asset": "image"
           },
+          "then_despawn": {
+            "description": "Take the entity away once the last particle is gone.",
+            "type": "boolean"
+          },
           "z": { "description": "Draw order: higher is on top.", "type": "number" }
         },
         "required": [],
@@ -1612,10 +1637,11 @@
           "z",
           "max_particles",
           "space",
-          "seed"
+          "seed",
+          "then_despawn"
         ]
       },
-      "source": { "file": "src/particles2d.rs", "line": 594, "package": "ponko" }
+      "source": { "file": "src/particles2d.rs", "line": 648, "package": "ponko" }
     },
     {
       "default": {
@@ -1643,6 +1669,7 @@
         "space": "world",
         "speed": [1.0, 2.0],
         "texture": null,
+        "then_despawn": false,
         "turbulence": { "frequency": 1.0, "scroll": [0.0, 0.0, 0.0], "strength": 0.0 }
       },
       "name": "ParticleEmitter3D",
@@ -1897,6 +1924,10 @@
             "description": "The image of a particle; white squares without one.",
             "x-ponko-asset": "image"
           },
+          "then_despawn": {
+            "description": "Take the entity away once the last particle is gone.",
+            "type": "boolean"
+          },
           "turbulence": {
             "additionalProperties": false,
             "description": "Swirls that bend the paths of particles.",
@@ -1949,6 +1980,7 @@
           "max_particles",
           "space",
           "seed",
+          "then_despawn",
           "softness",
           "direction",
           "turbulence"
@@ -2407,6 +2439,14 @@
     "navmesh": {
       "anyOf": [{ "type": "boolean" }, { "enum": [0, 1] }],
       "description": "whether the mesh is walkable ground for navigation meshes"
+    },
+    "play": {
+      "anyOf": [{ "minLength": 1, "type": "string" }, { "type": "boolean" }, { "enum": [0, 1] }],
+      "description": "the clip that plays over and over on it and what is below it; true is the first"
+    },
+    "play_once": {
+      "anyOf": [{ "minLength": 1, "type": "string" }, { "type": "boolean" }, { "enum": [0, 1] }],
+      "description": "the clip that plays once and stays at its end; true is the first"
     },
     "sensor": {
       "anyOf": [{ "type": "boolean" }, { "enum": [0, 1] }],
