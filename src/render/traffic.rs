@@ -9,8 +9,6 @@
 
 use std::cell::Cell;
 
-use wgpu::util::DeviceExt;
-
 use super::GpuUploads;
 
 /// What an upload is for: the field of [`GpuUploads`] it counts into.
@@ -1254,6 +1252,7 @@ pub(crate) fn take() -> GpuUploads {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wgpu::util::DeviceExt as _;
 
     /// The web's way of filling a new buffer (no mapping) gives the GPU the
     /// same bytes as `create_buffer_init`, padded to whole words.

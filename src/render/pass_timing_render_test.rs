@@ -250,7 +250,7 @@ fn a_frame_without_gpu_time_says_why() {
     // As the device-lost callback does when the driver resets.
     let renderer = ctx.gfx.renderer.as_ref().expect("an offscreen renderer");
     renderer.loss().mark();
-    frame(&mut ctx);
+    assert_eq!(ctx.render_frame(), FrameStatus::Skipped, "a lost GPU draws nothing");
     assert_eq!(ctx.perf.gpu_untimed(), Some(GpuUntimed::DeviceLost));
 }
 

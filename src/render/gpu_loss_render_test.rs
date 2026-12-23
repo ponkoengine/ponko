@@ -106,9 +106,10 @@ mod in_a_game {
     use std::rc::Rc;
 
     use super::*;
-    use crate::d3::{MeshData, Model, Transform as Transform3D};
+    use crate::d3::Transform as Transform3D;
     use crate::error::{Error, ErrorKind};
     use crate::prelude::*;
+    use crate::render::{MeshData, Model};
     use crate::window::WindowEvent;
 
     /// What one frame's systems saw: the messages of the losses.
