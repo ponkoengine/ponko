@@ -2766,6 +2766,28 @@ typedef struct PonkoCollider {
   bool sensor;
 } PonkoCollider;
 
+typedef struct PonkoCharacter2D {
+  struct PonkoVec2 velocity;
+  float gravity_scale;
+  float max_fall_speed;
+  float max_slope;
+  float step_height;
+  float snap_distance;
+  float push_mass;
+  float coyote_time;
+  float jump_buffer;
+  bool grounded;
+  bool landed;
+  bool jumped;
+  bool on_ground;
+  float wall;
+  uint64_t ground;
+  struct PonkoVec2 ground_velocity;
+  float coyote_left;
+  float jump_speed;
+  float jump_left;
+} PonkoCharacter2D;
+
 typedef struct PonkoCollision {
   struct PonkoEntity a;
   struct PonkoEntity b;
@@ -2880,6 +2902,7 @@ typedef struct PonkoNetPlayer {
   uint32_t ping_ms;
   bool is_host;
   bool is_me;
+  bool loading;
   char name[PONKO_PLAYER_NAME_BYTES];
 } PonkoNetPlayer;
 
@@ -7591,6 +7614,10 @@ struct PonkoCollider ponko_collider_rect(struct PonkoVec2 size);
 
 struct PonkoCollider ponko_collider_capsule(float height, float radius);
 
+struct PonkoCharacter2D ponko_character2d(void);
+
+void ponko_character2d_jump(struct PonkoCharacter2D *character, float speed);
+
 enum PonkoStatus ponko_set_polygon_collider(struct PonkoWorld *world,
                                             uint64_t entity,
                                             const struct PonkoVec2 *points,
@@ -7605,6 +7632,8 @@ enum PonkoStatus ponko_collider_points(struct PonkoWorld *world,
 enum PonkoStatus ponko_rigid_body_component(struct PonkoWorld *world, uint32_t *out_id);
 
 enum PonkoStatus ponko_collider_component(struct PonkoWorld *world, uint32_t *out_id);
+
+enum PonkoStatus ponko_character2d_component(struct PonkoWorld *world, uint32_t *out_id);
 
 enum PonkoStatus ponko_velocity_component(struct PonkoWorld *world, uint32_t *out_id);
 
@@ -7913,6 +7942,10 @@ enum PonkoStatus ponko_ctx_net_left(struct PonkoCtx *ctx,
 enum PonkoStatus ponko_ctx_net_spawn_players(struct PonkoCtx *ctx,
                                              const struct PonkoNetPlayer **out_players,
                                              size_t *out_count);
+
+enum PonkoStatus ponko_ctx_load_shared_level(struct PonkoCtx *ctx, const char *path);
+
+enum PonkoStatus ponko_ctx_net_level_loading(struct PonkoCtx *ctx, float *out_ready);
 
 enum PonkoStatus ponko_ctx_prefab_parts(struct PonkoCtx *ctx,
                                         uint64_t root,

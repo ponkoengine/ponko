@@ -214,6 +214,7 @@ mod gamepad_sdl;
 mod gamepad_sdl_sys;
 // The built-in controllers of every web build (and its tests, natively): the
 // browser's gamepads, read by the engine itself.
+mod frame_times;
 #[cfg(all(feature = "gamepad", any(test, target_arch = "wasm32")))]
 mod gamepad_web;
 pub mod handle;

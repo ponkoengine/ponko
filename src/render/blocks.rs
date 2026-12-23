@@ -55,6 +55,10 @@ pub(crate) fn wgpu_format(format: BlockFormat, srgb: bool) -> wgpu::TextureForma
 /// layers otherwise, all of one size and format) and uploads every mip
 /// level they all have. `array`: a texture array (always viewed as one).
 ///
+/// `linear_views`: the device can view a texture as its format without the
+/// sRGB decoding, so an sRGB image can be read as data too (a normal or ORM
+/// map stored as a color: the blocks are the same).
+///
 /// The caller has checked the device samples the format and the size is
 /// whole blocks (`compressed::block_aligned`).
 pub(crate) fn upload(
@@ -62,10 +66,12 @@ pub(crate) fn upload(
     queue: &wgpu::Queue,
     label: &str,
     layers: &[&CompressedImage],
+    linear_views: bool,
 ) -> wgpu::Texture {
     let first = layers[0];
     let levels = layers.iter().map(|l| l.levels.len()).min().unwrap_or(1).max(1);
     let format = wgpu_format(first.format, first.srgb);
+    let stored = [format.remove_srgb_suffix()];
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
         size: wgpu::Extent3d {
@@ -78,7 +84,11 @@ pub(crate) fn upload(
         dimension: wgpu::TextureDimension::D2,
         format,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
+        view_formats: if linear_views && stored[0] != format {
+            &stored
+        } else {
+            &[]
+        },
     });
     let block_bytes = first.format.block_bytes();
     for level in 0..levels {

@@ -62,6 +62,7 @@ struct Frame {
     // [0] first point x, z, 1 / spacing, 1 with a map; [1] points along x and z.
     weather_map: array<vec4<f32>, 2>,
     weather_amounts: array<vec4<f32>, 64>, // 16 to a row
+    baked_probes: vec4<f32>, // xyz: baked lighting's lowest probe (see baked.wgsl); w: 0
 };
 
 struct MaterialData {

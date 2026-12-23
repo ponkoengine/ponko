@@ -223,10 +223,10 @@ pub fn autopilot(ctx: &mut Ctx) {
     }
     let Some((hero, at, grounded)) = ctx
         .world
-        .query::<(Entity, &Transform, &Player)>()
+        .query::<(Entity, &Transform, &Character)>()
         .iter()
         .next()
-        .map(|(e, t, p)| (e, t.position, p.grounded))
+        .map(|(e, t, c)| (e, t.position, c.grounded))
     else {
         return;
     };

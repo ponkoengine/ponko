@@ -8,14 +8,14 @@
 //!
 //! On the internal unreliable lane, bit-packed packets:
 //!
-//! - `STATE`, server to client: kind, packet sequence (16 bits), server tick,
+//! - `STATE`, server to client: kind, level (4 bits), packet sequence (16 bits), server tick,
 //!   the last input applied for this client, the entities to destroy, then
 //!   one record per entity. A record is `CREATE` (spawn, every field),
 //!   `FULL` (every field) or `DELTA` (only what changed since a baseline
 //!   the client acknowledged, which the record names by its distance in
 //!   packets). A changed field is sent as a short difference when it moved
 //!   a little, in full otherwise.
-//! - `CLIENT`, client to server: the newest state packet received and a
+//! - `CLIENT`, client to server: level (4 bits), the newest state packet received and a
 //!   64-bit mask of the ones before it, then the inputs the server hasn't
 //!   applied yet.
 
@@ -31,6 +31,14 @@ pub(crate) const EVENT: u8 = 4;
 /// Unreliable packets.
 pub(crate) const STATE: u32 = 5;
 pub(crate) const CLIENT: u32 = 6;
+/// Reliable messages about levels: the server says which one is played,
+/// a client that it has loaded it, the server that it begins.
+pub(crate) const LEVEL: u8 = 7;
+pub(crate) const IN_LEVEL: u8 = 8;
+pub(crate) const LEVEL_STARTS: u8 = 9;
+/// Every packet carries the low bits of the level's number: one about
+/// another level is dropped.
+pub(crate) const LEVEL_BITS: u32 = 4;
 /// Width of the packet kind.
 pub(crate) const KIND_BITS: u32 = 8;
 

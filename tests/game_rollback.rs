@@ -7,7 +7,8 @@
 //!
 //! The game spawns and despawns entities through commands, sends events
 //! read in the next tick, plays sounds, reads `ctx.random()` and the sim
-//! clock: everything a rollback has to restore.
+//! clock: everything a rollback has to restore. Its sprites are animated by
+//! the frames, which don't run again.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Condvar, Mutex};
@@ -18,6 +19,7 @@ use ponko::d2::{Collider, RigidBody, Transform};
 use ponko::net::GameRollback;
 use ponko::prelude::*;
 use ponko::reflect::world_hash;
+use ponko::sheet::Animation;
 use serde::{Deserialize, Serialize};
 
 #[derive(Component, Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
@@ -38,6 +40,10 @@ struct Bolt {
     by: u8,
     ttl: u32,
 }
+
+/// The tick a player's animation last started over.
+#[derive(Component, Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
+struct Swung(u64);
 
 /// Sent when a bolt passes near a member of the crowd; read a tick later.
 struct Hit {
@@ -106,9 +112,16 @@ fn setup(ctx: &mut Ctx, physics: bool) {
     let beep = ctx.audio.create(8000, &[0.0; 80]);
     ctx.world.insert_resource(beep);
     ctx.world.insert_resource(Tally::default());
+    // One frame of 1000 s, so its time says how long it played.
+    let sheet = SpriteSheet::new(ctx.gfx.create_texture(1, 1, &[255; 4]), 1, 1);
+    let animated = (sheet.sprite(0), Animation::new(sheet, 0..1, 0.001));
+    ctx.world.spawn(animated.clone());
     for id in 0..2u8 {
         let at = vec2(f32::from(id) * 60.0 - 30.0, 0.0);
         let player = ctx.world.spawn((Player { id, score: 0 }, Pos(at), Vel(Vec2::ZERO)));
+        ctx.world.insert(player, Swung(0));
+        ctx.world.insert(player, animated.0);
+        ctx.world.insert(player, animated.1.clone());
         #[cfg(feature = "physics")]
         if physics {
             ctx.world.insert(player, Transform::at(at));
@@ -145,8 +158,8 @@ fn steer(ctx: &mut Ctx) {
     let mut shots = Vec::new();
     let mut pushes = Vec::new();
     ctx.world
-        .query::<(Entity, &Player, &mut Pos, &mut Vel)>()
-        .for_each(|(e, player, pos, vel)| {
+        .query::<(Entity, &Player, &mut Pos, &mut Vel, &mut Swung, &mut Animation)>()
+        .for_each(|(e, player, pos, vel, swung, animation)| {
             let pad = pads[usize::from(player.id)];
             let push = vec2(f32::from(pad.x), f32::from(pad.y)) * 600.0 + gust;
             if physics {
@@ -157,6 +170,8 @@ fn steer(ctx: &mut Ctx) {
             }
             if pad.fire && tick.is_multiple_of(5) {
                 shots.push((player.id, pos.0, vel.0.normalize_or(Vec2::X) * 240.0));
+                swung.0 = tick;
+                animation.time = 0.0;
             }
         });
     #[cfg(feature = "physics")]
@@ -338,6 +353,9 @@ struct Peer {
     desync: bool,
     /// How far the players got from where they started.
     travelled: f32,
+    /// How long each animation played, and how long it should have: the
+    /// time of the frames since it started.
+    played: Vec<(f32, f32)>,
 }
 
 fn peer(me: usize, wire: Arc<Wire>, physics: bool) -> Peer {
@@ -347,12 +365,16 @@ fn peer(me: usize, wire: Arc<Wire>, physics: bool) -> Peer {
     let at_end = Arc::clone(&last);
     let stats = Arc::new(Mutex::new((0, 0, 0, false)));
     let out = Arc::clone(&stats);
+    let first_frames = Arc::new(Mutex::new(vec![0]));
+    let ran = Arc::clone(&first_frames);
     let mut frame = 0u64;
     let mut seq = 0u64;
     let mut rng = Rng::new(100 + me as u64);
     let mut world = game("peer", physics)
         .system(move |ctx: &mut Ctx| {
             let tick = ctx.time.sim_tick();
+            // The frame each tick ran in for the first time.
+            ran.lock().unwrap().resize(tick as usize, frame);
             let rb = ctx.net.rollback::<Pad>().expect("the session runs");
             // Inputs received last frame were applied by this frame's tick.
             let hash = world_hash(&ctx.world);
@@ -410,6 +432,15 @@ fn peer(me: usize, wire: Arc<Wire>, physics: bool) -> Peer {
             session.set_input(pad(me, 0));
             ctx.net.start_rollback(session);
         });
+    let first_frames = first_frames.lock().unwrap();
+    let played = world
+        .query::<(&Animation, Option<&Swung>)>()
+        .iter()
+        .map(|(a, swung)| {
+            let from = swung.map_or(0, |s| first_frames[s.0 as usize]);
+            (a.time, (PASSES - from) as f32 / 60.0)
+        })
+        .collect();
     let (rollbacks, resimulated, stalls, desync) = *stats.lock().unwrap();
     Peer {
         confirmed: Arc::try_unwrap(confirmed).unwrap().into_inner().unwrap(),
@@ -423,6 +454,7 @@ fn peer(me: usize, wire: Arc<Wire>, physics: bool) -> Peer {
             .iter()
             .map(|(p, pos)| pos.0.distance(vec2(f32::from(p.id) * 60.0 - 30.0, 0.0)))
             .sum(),
+        played,
         desync,
     }
 }
@@ -463,6 +495,14 @@ fn check(peers: &[Peer; 2], physics: bool) {
             "peer {i}: the players moved ({})",
             peer.travelled
         );
+        // However often a tick ran again, the animations went on.
+        assert_eq!(peer.played.len(), 3, "peer {i}");
+        for &(time, expected) in &peer.played {
+            assert!(
+                (time - expected).abs() < 1e-3,
+                "peer {i}: played {time} s of {expected} s"
+            );
+        }
         let (tick, hash, confirmed) = peer.last;
         assert!(
             confirmed.is_some_and(|c| c > ACTIVE + u64::from(DELAY)),

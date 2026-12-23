@@ -141,7 +141,13 @@ fn load(gpu: &TestGpu, mips: &super::mips::MipMaker, files: &[&Path]) -> Loaded 
         let name = path.to_string_lossy();
         let rgba = match compressed::decode(&bytes, &name, "a bench texture", formats) {
             Some(Ok(Decoded::Blocks(image))) => {
-                textures.push(super::blocks::upload(&gpu.device, &gpu.queue, "bench", &[&image]));
+                textures.push(super::blocks::upload(
+                    &gpu.device,
+                    &gpu.queue,
+                    "bench",
+                    &[&image],
+                    false,
+                ));
                 continue;
             }
             Some(Ok(Decoded::Rgba(image))) => {

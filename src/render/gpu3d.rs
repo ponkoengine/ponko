@@ -455,6 +455,9 @@ pub(crate) struct Renderer3D {
     decal_array: Option<u32>,
     /// The terrain height map the game made, if it did (see `terrain_height.rs`).
     terrain_height: Option<terrain_height::TerrainHeightGpu>,
+    /// Baked lighting's lowest probe in the world (`GpuBaked::probe_origin`,
+    /// moved with the world origin since).
+    baked_probes: glam::Vec3,
 
     // ---- This frame: written by `prepare`, read by `draw` ----
     /// This frame's draw lists (see `lists.rs`).
@@ -1352,6 +1355,7 @@ impl Renderer3D {
             frame_sources,
             decal_array: None,
             terrain_height: None,
+            baked_probes: glam::Vec3::ZERO,
             no_decal_view,
             render_targets: RenderTargets::default(),
             compute_pipelines: Vec::new(),
@@ -1703,6 +1707,7 @@ impl Renderer3D {
         textures: &dyn TextureTable,
     ) {
         use crate::three::bake::PageFormat;
+        self.baked_probes = baked.map_or(glam::Vec3::ZERO, |b| b.probe_origin);
         let array = |label: &str, (width, height): (u32, u32), layers: u32, format: wgpu::TextureFormat| {
             device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),

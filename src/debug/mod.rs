@@ -286,6 +286,9 @@ pub struct DebugDraw {
     enabled: bool,
     /// Set while simulation systems run.
     in_sim: bool,
+    /// The host of an embedded game drew between two frames.
+    #[cfg(feature = "embed")]
+    from_host: bool,
     /// Frame time at the start of this frame, for timed shapes.
     now: f32,
     /// The built-in views that are on.
@@ -337,6 +340,8 @@ impl DebugDraw {
         Self {
             enabled,
             in_sim: false,
+            #[cfg(feature = "embed")]
+            from_host: false,
             now: 0.0,
             views: builtin::Views::default(),
             toggles: toggles::Toggles::default(),
@@ -415,10 +420,29 @@ impl DebugDraw {
     /// timed ones that ran out.
     pub(crate) fn begin_frame(&mut self, now: f64) {
         self.now = now as f32;
-        self.buf.frame.clear();
+        #[cfg(feature = "embed")]
+        let from_host = std::mem::take(&mut self.from_host);
+        #[cfg(not(feature = "embed"))]
+        let from_host = false;
+        if !from_host {
+            self.buf.frame.clear();
+        }
         if !self.buf.timed.is_empty() {
             self.buf.timed.expire(self.now);
         }
+    }
+
+    /// What the host of an embedded game drew since its last frame is part
+    /// of the frame that starts now.
+    #[cfg(feature = "embed")]
+    pub(crate) fn keep_for_next_frame(&mut self) {
+        self.from_host = true;
+    }
+
+    /// The frame was drawn: what the host draws from now on is for the next.
+    #[cfg(feature = "embed")]
+    pub(crate) fn forget_frame(&mut self) {
+        self.buf.frame.clear();
     }
 
     /// Simulation systems start (`true`) or stop running.

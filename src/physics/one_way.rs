@@ -15,7 +15,7 @@ use ponko_ecs::Entity;
 
 /// The cosine of how far a contact may lean from the solid side and still
 /// hold: 1.2 radians (about 70°), as in 3D, so a sloped platform holds too.
-const LEAN: f32 = 0.362_357_75;
+pub(super) const LEAN: f32 = 0.362_357_75;
 
 /// Bodies this near a platform (pixels) stand on it, and are still on their
 /// way through it while they drop.

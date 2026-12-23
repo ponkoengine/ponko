@@ -173,6 +173,28 @@ fn collider() -> ValueSchema {
     ])
 }
 #[cfg(feature = "physics")]
+fn character() -> ValueSchema {
+    ValueSchema::object([
+        ("velocity", Vec2),
+        ("gravity_scale", Number),
+        ("max_fall_speed", Number),
+        ("max_slope", Number),
+        ("step_height", Number),
+        ("snap_distance", Number),
+        ("push_mass", Number),
+        ("coyote_time", Number),
+        ("jump_buffer", Number),
+        ("grounded", Bool),
+        ("landed", Bool),
+        ("jumped", Bool),
+        ("wall", Number),
+        ("ground_velocity", Vec2),
+        ("coyote_left", Number),
+        ("jump_speed", Number),
+        ("jump_left", Number),
+    ])
+}
+#[cfg(feature = "physics")]
 fn velocity() -> ValueSchema {
     ValueSchema::object([("linear", Vec2), ("angular", Number)])
 }
@@ -390,6 +412,10 @@ pub(super) fn builtin<T: 'static>() -> Option<ValueSchema> {
     #[cfg(feature = "physics")]
     if id == std::any::TypeId::of::<crate::d2::Collider>() {
         return Some(collider());
+    }
+    #[cfg(feature = "physics")]
+    if id == std::any::TypeId::of::<crate::d2::Character>() {
+        return Some(character());
     }
     #[cfg(feature = "physics")]
     if id == std::any::TypeId::of::<crate::d2::Velocity>() {

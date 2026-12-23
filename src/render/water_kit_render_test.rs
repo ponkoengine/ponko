@@ -29,11 +29,13 @@ pub(super) fn offscreen(size: (u32, u32), tier: Option<GpuTier>, timestamps: boo
         };
         Ok(wgpu::DeviceDescriptor {
             required_limits: tier.map_or(engine.clone(), |t| t.device_limits(engine)),
-            required_features: if timestamps {
-                adapter.features() & wgpu::Features::TIMESTAMP_QUERY
-            } else {
-                wgpu::Features::empty()
-            },
+            // Block-compressed textures as a desktop game has them.
+            required_features: adapter.features()
+                & match (timestamps, tier) {
+                    (true, _) => wgpu::Features::TIMESTAMP_QUERY,
+                    (false, None) => wgpu::Features::TEXTURE_COMPRESSION_BC,
+                    (false, Some(_)) => wgpu::Features::empty(),
+                },
             ..Default::default()
         })
     })?;

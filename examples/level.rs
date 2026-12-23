@@ -53,12 +53,8 @@ fn setup(ctx: &mut Ctx) {
             ..Transform::at(start)
         },
         Sprite::new(crab),
-        RigidBody {
-            lock_rotation: true,
-            ..RigidBody::dynamic()
-        },
-        Collider::rect(vec2(12.0, 12.0)).friction(0.0),
-        Velocity::default(),
+        Collider::rect(vec2(12.0, 12.0)),
+        Character::default(),
         Player,
         CameraTarget, // the camera rig below follows it
     ));
@@ -125,10 +121,10 @@ fn build(ctx: &mut Ctx) {
 fn walk(ctx: &mut Ctx) {
     let dir = f32::from(u8::from(ctx.input.key_down(Key::Right))) - f32::from(u8::from(ctx.input.key_down(Key::Left)));
     let jump = ctx.input.key_pressed(Key::Space);
-    ctx.world.query::<(&mut Velocity, &Player)>().for_each(|(v, _)| {
-        v.linear.x = dir * 90.0;
-        if jump && v.linear.y.abs() < 1.0 {
-            v.linear.y = -260.0;
+    ctx.world.query::<(&mut Character, &Player)>().for_each(|(player, _)| {
+        player.velocity.x = dir * 90.0;
+        if jump {
+            player.jump(260.0);
         }
     });
 }

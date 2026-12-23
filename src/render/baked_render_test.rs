@@ -1422,3 +1422,43 @@ fn texel_error(a: &BakedLighting, b: &BakedLighting) -> ((f32, f32), f32) {
     let p99 = each.get(each.len() * 99 / 100).copied().unwrap_or(0.0);
     ((diff / total.max(1e-6), p99), a.direction_error(b))
 }
+
+#[test]
+fn baked_light_stays_where_it_was_baked_when_the_world_origin_moves() {
+    use super::water_kit_render_test::{image, offscreen};
+    let tpu = 4.0;
+    // The room lit by the probes alone (lightmaps move with their models);
+    // `shift` moves the origin after the bake was set.
+    let draw = |shift: Vec3, relative: bool, bake: bool, name: &str| {
+        let mut ctx = offscreen((SIZE, SIZE), None, false)?;
+        set_up(&mut ctx);
+        ctx.scene3d.lighting.shadows = true;
+        let baked =
+            bake.then(|| bake_lighting(&bake_scene(&ctx, tpu), &settings(tpu).with_samples(64)).expect("bakes"));
+        for (red, lo, hi) in room() {
+            let material = ctx.gfx.create_material(material(red));
+            let mesh = ctx.gfx.create_mesh(&box_mesh(lo, hi, tpu), material);
+            ctx.world.spawn((Transform3D::at((lo + hi) * 0.5), Model::new(mesh)));
+        }
+        ctx.gfx.set_baked_lighting(baked.as_ref()).expect("fits");
+        ctx.gfx.set_camera_relative(relative);
+        crate::origin::shift(&mut ctx, shift);
+        Some(image(&mut ctx, name).rgba)
+    };
+    let Some(here) = draw(Vec3::ZERO, false, true, "baked room") else {
+        skip("no GPU");
+        return;
+    };
+    let shift = vec3(-2048.0, 0.0, 1024.0);
+    let moved = draw(shift, false, true, "baked room, origin moved").unwrap();
+    let relative = draw(shift, true, true, "baked room, origin moved, camera-relative").unwrap();
+    let unbaked = draw(Vec3::ZERO, false, false, "room without its bake").unwrap();
+    let (moved, relative, unbaked) = (apart(&here, &moved), apart(&here, &relative), apart(&here, &unbaked));
+    eprintln!("moved {moved}, camera-relative {relative}; without the bake {unbaked}");
+    assert!(moved < 0.5, "the same picture after a shift: {moved} apart");
+    assert!(relative < 0.5, "and with camera-relative rendering: {relative} apart");
+    assert!(
+        unbaked > 2.0,
+        "negative control: without the bake it looks different: {unbaked} apart"
+    );
+}
