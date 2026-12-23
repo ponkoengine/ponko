@@ -2355,6 +2355,8 @@ impl Assets {
             map.remove("PrefabParts");
         }
         let members = crate::scene::prefab_members(world, e);
+        let inside: std::collections::HashSet<Entity> = members.iter().copied().collect();
+        crate::scene::drop_outside_links(world, e, &inside, &mut components);
         if members.len() == 1 {
             let prefab = json!({ "format": PREFAB_FORMAT, "version": PREFAB_VERSION, "components": components });
             let text = serde_json::to_string_pretty(&prefab)?;
@@ -2374,6 +2376,7 @@ impl Assets {
             };
             if m != e {
                 crate::scene::relative_to(world, m, e, &mut json);
+                crate::scene::drop_outside_links(world, m, &inside, &mut json);
             }
             // Spawning gives the root its parts again.
             if let Value::Object(map) = &mut json {
