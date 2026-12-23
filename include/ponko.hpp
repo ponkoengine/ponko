@@ -1129,6 +1129,12 @@ inline joint_drive3d velocity_drive(float velocity, float damping) {
 inline joint_drive3d spring_drive(float position, float stiffness, float damping) {
     return {true, position, 0, stiffness, damping, std::numeric_limits<float>::infinity()};
 }
+/// Gives a 2D body this mass, whatever its collider's density.
+inline rigid_body with_mass(rigid_body b, float mass) { b.mass = mass; return b; }
+/// Moves a 2D body's center of mass to `center`, in its own frame (a boat wants it low).
+inline rigid_body with_center_of_mass(rigid_body b, vec2 center) {
+    b.has_center_of_mass = true; b.center_of_mass = center; return b;
+}
 /// Gives a 3D body contact dominance: it pushes bodies with lower values without being pushed back.
 inline rigid_body3d with_dominance(rigid_body3d b, std::int8_t dominance) { b.dominance = dominance; return b; }
 /// Gives a 3D body this mass in kg, whatever its collider's density.

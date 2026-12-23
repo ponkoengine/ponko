@@ -243,6 +243,7 @@ fn show_menu(ui: &mut Ui, editor: &mut Editor, kind: Kind) {
             switch(ui, editor, "view.navigation", options.navigation);
         }
         switch(ui, editor, "view.colliders", options.colliders);
+        switch(ui, editor, "view.start_camera", options.camera);
         ui.separator();
         widgets::command_item(ui, editor, "view.show_all");
         widgets::command_item(ui, editor, "view.unlock_all");
