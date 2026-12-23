@@ -223,6 +223,8 @@ pub struct Ctx {
     /// Lists for the loops over [`touches`](Self::touches).
     #[cfg(any(feature = "physics", feature = "physics3d"))]
     pub(crate) spare_touches: crate::collision::SpareTouches,
+    /// Particle pools for `play_effect`, and lists for its systems.
+    pub(crate) effects: crate::particles::Effects,
     /// List for the entities whose `Lifetime` ends in a tick.
     pub(crate) spare_expired: Vec<ponko_ecs::Entity>,
     /// Seed for `random()`.
@@ -253,6 +255,8 @@ pub struct Ctx {
     /// `load_scene`, the editor or the control endpoint), where the editor
     /// saves back to.
     pub(crate) scene_file: Option<String>,
+    /// The reflected resources right after that scene was loaded.
+    pub(crate) scene_resources: serde_json::Map<String, serde_json::Value>,
     /// The editor's undo and redo history and Play snapshot, shared by the
     /// inspector and the control endpoint's `editor.*` methods so a person
     /// and an agent edit the same world the same way. Empty (no cost) until
@@ -440,6 +444,7 @@ impl Ctx {
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::Children>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::EntityName>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::PrefabInstance>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::smooth::SmoothMotion>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::Hidden>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::Disabled>(&mut world);
         let _ = crate::reflect::WorldReflect::describe_component(
@@ -544,6 +549,7 @@ impl Ctx {
             events: Events::default(),
             #[cfg(any(feature = "physics", feature = "physics3d"))]
             spare_touches: Default::default(),
+            effects: Default::default(),
             spare_expired: Vec::new(),
             seed: crate::random::DEFAULT_SEED,
             system_index: 0,
@@ -557,6 +563,7 @@ impl Ctx {
             in_setup: false,
             scene_loads: 0,
             scene_file: None,
+            scene_resources: serde_json::Map::new(),
             editor: crate::editor::Editor::default(),
             input: Input::new(),
             gamepad_driver: Default::default(),
@@ -1365,6 +1372,11 @@ impl Ctx {
                         self.assets.reloaded_textures.extend(texture);
                     });
                     self.assets.report_reload(name, applied.map_err(String::from));
+                    continue;
+                }
+                Asset::Prefab => {
+                    let applied = self.reload_prefab(&name);
+                    self.assets.report_reload(name, applied);
                     continue;
                 }
                 Asset::Level => {

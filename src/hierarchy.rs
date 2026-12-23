@@ -126,33 +126,47 @@ impl std::fmt::Display for EntityName {
     }
 }
 
-/// The prefab file an entity was placed from: the editor puts it on the
-/// root of every prefab it places (with
-/// [`PrefabParts`](crate::scene::PrefabParts) listing the rest), and scenes
-/// save it (reflected as `PrefabInstance`), so the editor can show where the
-/// instance differs from its prefab, put those differences back, or write
-/// them into the prefab for every instance. The game never needs it;
-/// [`Ctx::spawn_prefab`](crate::ctx::Ctx::spawn_prefab) doesn't add it.
+/// The prefab file an entity was spawned from:
+/// [`Ctx::spawn_prefab`](crate::ctx::Ctx::spawn_prefab) puts it on the root
+/// (with [`PrefabParts`](crate::scene::PrefabParts) listing the rest), and
+/// [`Ctx::load_scene`](crate::ctx::Ctx::load_scene) on the root of every
+/// prefab a level links to. With it
+/// [`Ctx::save_scene`](crate::ctx::Ctx::save_scene) writes the link and what
+/// is different here, not a copy, and hot reload finds the instances of a
+/// prefab file that changed. Remove it to cut an instance loose from its
+/// file: from then on it is saved whole.
 ///
-/// ```
+/// ```no_run
 /// use ponko::hierarchy::PrefabInstance;
 /// use ponko::prelude::*;
 ///
-/// let mut world = World::new();
-/// let cart = world.spawn((d2::Transform::default(), PrefabInstance::new("prefabs/cart.json")));
-/// assert_eq!(world.get::<PrefabInstance>(cart).unwrap().path, "prefabs/cart.json");
+/// # fn f(ctx: &mut Ctx) {
+/// let cart = ctx.spawn_prefab("prefabs/cart.json", vec2(0.0, 0.0)).expect("cart");
+/// assert_eq!(ctx.world.get::<PrefabInstance>(cart).unwrap().path, "prefabs/cart.json");
+/// # }
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Component, serde::Serialize, serde::Deserialize)]
 pub struct PrefabInstance {
     /// The prefab file, as `spawn_prefab` names it (relative to `assets/`).
     pub path: String,
+    /// What the prefab calls each of the root's `PrefabParts`, in their
+    /// order: by it an instance finds its parts in a file that changed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) parts: Vec<String>,
+    /// The parts of the prefab that were taken off this instance.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) gone: Vec<String>,
 }
 
 impl PrefabInstance {
-    /// An instance of prefab file `path`.
-    #[must_use]
-    pub fn new(path: impl Into<String>) -> Self {
-        Self { path: path.into() }
+    /// An instance of prefab file `path` with the parts it calls `parts`,
+    /// without those it calls `gone`.
+    pub(crate) fn of(path: &str, parts: Vec<String>, gone: Vec<String>) -> Self {
+        Self {
+            path: path.to_string(),
+            parts,
+            gone,
+        }
     }
 }
 
@@ -688,6 +702,19 @@ fn list(world: &mut World, parent: Entity, child: Entity) {
     }
 }
 
+/// Lists each of `entities` that hangs off another entity with its parent's
+/// children, in the order given, after those already listed.
+pub(crate) fn list_in_order(world: &mut World, entities: impl Iterator<Item = Entity>) {
+    for e in entities {
+        if let Some(parent) = link_to(world, e)
+            && parent != e
+            && world.is_alive(parent)
+        {
+            list(world, parent, e);
+        }
+    }
+}
+
 /// Takes `child` out of its current parent's children.
 fn unlist(world: &mut World, child: Entity) {
     if let Some(parent) = link_to(world, child)
@@ -1077,7 +1104,7 @@ fn apply_unlinks(world: &mut World, s: &mut State) {
 }
 
 /// Drops the entries of `parent`'s children that no longer hang off it.
-fn prune(world: &mut World, parent: Entity) {
+pub(crate) fn prune(world: &mut World, parent: Entity) {
     let Some(c) = world.get::<Children>(parent) else { return };
     if c.list.iter().all(|&k| is_child(world, parent, k)) {
         return;
@@ -1981,14 +2008,12 @@ pub(crate) fn settle(world: &mut World) {
     update(world, Mode::Settle);
 }
 
-/// The bodies, and what hangs off them, that the last frame drew at a blend
-/// of two physics steps: a resource, so that saves of the world find it, and
+/// The bodies and [`SmoothMotion`](crate::smooth::SmoothMotion) entities, and what hangs
+/// off them, that the last frame drew at a blend of two steps: a resource, so that saves of the world find it, and
 /// part of its snapshots.
-#[cfg(any(feature = "physics", feature = "physics3d"))]
 #[derive(Clone)]
 pub(crate) struct DrawnPoses<T>(pub(crate) Vec<Drawn<T>>);
 
-#[cfg(any(feature = "physics", feature = "physics3d"))]
 impl<T: Blended> DrawnPoses<T> {
     /// Makes the notes part of `world`, without any.
     pub(crate) fn install(world: &mut World) {
@@ -2032,9 +2057,8 @@ impl<T: Blended> DrawnPoses<T> {
     }
 }
 
-/// A transform a frame drew at a blend of two physics steps: where the last
+/// A transform a frame drew at a blend of two steps: where the last
 /// tick put it, and where it was drawn.
-#[cfg(any(feature = "physics", feature = "physics3d"))]
 #[derive(Clone, Copy)]
 pub(crate) struct Drawn<T> {
     pub(crate) entity: Entity,
@@ -2042,8 +2066,7 @@ pub(crate) struct Drawn<T> {
     pub(crate) drawn: T,
 }
 
-/// A transform bodies are drawn at a blend of.
-#[cfg(any(feature = "physics", feature = "physics3d"))]
+/// A transform that can be drawn at a blend.
 pub(crate) trait Blended: Component + Copy + PartialEq {
     /// The transform a parent had when its children were last placed.
     fn seen(children: &Children) -> Option<Self>;
@@ -2055,7 +2078,6 @@ pub(crate) trait Blended: Component + Copy + PartialEq {
     fn put_back(&mut self, d: &Drawn<Self>);
 }
 
-#[cfg(any(feature = "physics", feature = "physics3d"))]
 macro_rules! put_back {
     () => {
         fn put_back(&mut self, d: &Drawn<Self>) {
@@ -2072,7 +2094,6 @@ macro_rules! put_back {
     };
 }
 
-#[cfg(feature = "physics")]
 impl Blended for T2 {
     fn seen(children: &Children) -> Option<Self> {
         children.seen.d2
@@ -2088,7 +2109,7 @@ impl Blended for T2 {
     put_back!();
 }
 
-#[cfg(feature = "physics3d")]
+#[cfg(feature = "3d")]
 impl Blended for T3 {
     fn seen(children: &Children) -> Option<Self> {
         children.seen.d3
@@ -2105,7 +2126,6 @@ impl Blended for T3 {
 /// Places what hangs off `root` from the transform `at` a frame draws it at,
 /// and notes it in `out` for [`DrawnPoses::undraw`]. Only children that [`update`] has
 /// placed before: a game that never does keeps them where it put them.
-#[cfg(any(feature = "physics", feature = "physics3d"))]
 pub(crate) fn draw_children_at<T: Blended>(world: &mut World, root: Entity, at: T, out: &mut Vec<Drawn<T>>) {
     let seen = world.get::<Children>(root).and_then(T::seen);
     if seen.is_none_or(|seen| seen == at) {
@@ -2140,7 +2160,7 @@ pub(crate) fn draw_children_at<T: Blended>(world: &mut World, root: Entity, at: 
 }
 
 /// Moves the notes with the world, for [`origin::shift`](crate::origin::shift).
-#[cfg(feature = "physics3d")]
+#[cfg(feature = "3d")]
 pub(crate) fn shift_drawn(world: &mut World, delta: glam::Vec3) {
     let Some(DrawnPoses(drawn)) = world.get_resource_mut::<DrawnPoses<T3>>() else {
         return;

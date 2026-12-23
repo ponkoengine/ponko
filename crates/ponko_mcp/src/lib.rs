@@ -981,7 +981,7 @@ fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "save_scene",
-            description: "Save the world as a scene file in the game's assets/ folder, the format the game loads with ctx.load_scene and the inspector's editor reads. Use it to write a level the game ships with.",
+            description: "Save the world as a scene file in the game's assets/ folder, the format the game loads with ctx.load_scene and the inspector's editor reads. Entities spawned from a prefab are saved as a link to its file plus what they changed, so a later change to the prefab reaches the level. Use it to write a level the game ships with.",
             writes: true,
             params: || json!({ "path": { "type": "string", "description": "Path inside assets/, e.g. levels/beach.json" } }),
             required: &["path"],

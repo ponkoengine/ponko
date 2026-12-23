@@ -3301,6 +3301,7 @@ impl Game {
         self.ensure_schedule();
         let now = ctx.time.elapsed();
         ctx.net.begin_frame(now, &mut ctx.world, &mut ctx.events);
+        ctx.dress_replicas();
         ctx.frame_begin_services();
         self.begin_timings(ctx);
         let (first_tick, speed) = (ctx.time.sim_tick(), ctx.effective_sim_speed());
@@ -3330,6 +3331,10 @@ impl Game {
         ctx.set_in_sim(false);
         ctx.net
             .replication_frame(&mut ctx.world, f64::from(ctx.time.fixed_alpha()));
+        // Headless frames line up with ticks.
+        if !ctx.headless {
+            crate::smooth::draw(&mut ctx.world, ctx.time.fixed_alpha());
+        }
         let n_sim = self.sim_systems.len();
         let n_frame = self.systems.len();
         let n_late = self.late_systems.len();
@@ -3353,17 +3358,16 @@ impl Game {
     fn run_sim_tick(&mut self, ctx: &mut Ctx) {
         crate::crash::carried_on(ctx);
         self.ensure_schedule();
-        #[cfg(feature = "physics")]
-        crate::physics::Drawn2D::undraw(&mut ctx.world);
-        #[cfg(feature = "physics3d")]
-        crate::physics3d_impl::Drawn3D::undraw(&mut ctx.world);
+        crate::smooth::begin_tick(&mut ctx.world);
         let tick = ctx.time.sim_tick();
         self.install_input_scenario(ctx);
         ctx.scenario_begin_tick();
         let hz = f64::from(self.fixed_hz);
         ctx.net
             .replication_begin_tick(&mut ctx.world, &mut ctx.events, tick, hz);
+        ctx.dress_replicas();
         let ticked = self.run_sim_list(ctx, tick);
+        crate::smooth::end_tick(&mut ctx.world);
         // The tick a system went on from, if it loaded a save.
         let tick = if ticked { tick } else { ctx.time.sim_tick() };
         // A rollback session that waits for the others ran no new tick: its
@@ -3374,6 +3378,7 @@ impl Game {
             ctx.scenario_end_tick(checked);
         }
         ctx.net.replication_end_tick(&mut ctx.world);
+        ctx.dress_replicas();
         ctx.net.lockstep.end_tick(&ctx.world, tick);
         if !ticked {
             ctx.advance_tick();
@@ -3458,6 +3463,7 @@ impl Game {
         let hz = f64::from(self.fixed_hz);
         ctx.net
             .replication_begin_tick(&mut ctx.world, &mut ctx.events, tick, hz);
+        ctx.dress_replicas();
         let ticked = self.run_sim_list(ctx, tick);
         let mut tick = if ticked { tick } else { ctx.time.sim_tick() };
         let ran = !ticked || ctx.time.sim_tick() > tick;
@@ -3466,6 +3472,7 @@ impl Game {
             ctx.end_tick_input(tick);
         }
         ctx.net.replication_end_tick(&mut ctx.world);
+        ctx.dress_replicas();
         ctx.net.lockstep.end_tick(&ctx.world, tick);
         if !ticked {
             ctx.advance_tick();
@@ -3891,6 +3898,7 @@ impl Game {
             // lockstep waits for inputs.
             let now = ctx.time.elapsed();
             ctx.net.begin_frame(now, &mut ctx.world, &mut ctx.events);
+            ctx.dress_replicas();
             if let Some(control) = &control {
                 control.poll(&mut ctx);
                 if ctx.quit_requested() {

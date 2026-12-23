@@ -882,6 +882,22 @@ static void ring_the_bell(ponko::ctx& ctx) {
 }
 // ANCHOR_END: physics_collisions
 
+// ANCHOR: physics_one_way
+static void build_ledge(ponko::world_view world) {
+    const ponko::entity ledge =
+        world.spawn(ponko::transform_at({400, 500}), ponko::fixed_body(), ponko::rect_collider({200, 12}));
+    world.set_collider_one_way(ledge, {0, -1}); // y is down: solid from above
+}
+
+static void jump(ponko::ctx& ctx, ponko::entity player) {
+    const bool down = ctx.key_down(PONKO_KEY_DOWN);
+    if (!ctx.key_pressed(PONKO_KEY_SPACE) || (down && ctx.drop_through(player))) return;
+    auto speed = ctx.world().get<ponko::velocity>(player);
+    speed.linear.y = -420;
+    ctx.world().set(player, speed);
+}
+// ANCHOR_END: physics_one_way
+
 // ANCHOR: physics_queries
 static void blast(ponko::ctx& ctx, ponko::vec2 center) {
     std::vector<PonkoEntity> near;
@@ -5394,6 +5410,28 @@ static void replication_runs() {
     if (!*id) { std::fprintf(stderr, "replication guide: no net id\n"); std::abort(); }
 }
 
+// ANCHOR: replication_prefab
+// In setup on every side, after ctx.replication(...):
+static void declare_prefabs(ponko::ctx& ctx) {
+    ctx.replication_prefab("prefabs/crab.json");
+}
+// On the server:
+static void spawn_players(ponko::ctx& ctx) {
+    for (const ponko::net_player& player : ctx.net_spawn_players()) {
+        PonkoReplicated how = ponko_replicated_default();
+        how.has_owner = true;
+        how.owner = player.id;
+        ctx.spawn_replicated("prefabs/crab.json", ponko::vec2{0, 0}, how);
+    }
+}
+// ANCHOR_END: replication_prefab
+static void replicated_prefabs() {
+    ponko::game game("Prefabs", 1, 1);
+    game.setup([](ponko::ctx& ctx) { declare_replication(ctx); declare_prefabs(ctx); });
+    game.sim_system(spawn_players);
+    game.run_headless(3);
+}
+
 // ANCHOR: replication_inputs
 struct Stick { float dx = 0, dy = 0; };   // the input: every control in one struct
 struct Pacer { float x = 0, y = 0; };    // a component the input moves
@@ -5666,6 +5704,7 @@ int main() {
     camera_rigs_guide();
     builder_setup_runs_headless();
     replication_runs();
+    replicated_prefabs();
     replication_inputs_run();
     bad_network_runs();
     baked_runs();

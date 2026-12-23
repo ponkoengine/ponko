@@ -112,9 +112,6 @@ pub(crate) struct App {
     /// The selected node's glTF scene compared with its file.
     #[cfg(feature = "3d")]
     pub gltf: Option<super::gltf_panel::GltfView>,
-    /// An open prefab document's file as opened (or last applied), for
-    /// Apply to scenes.
-    pub prefab_base: Option<(String, serde_json::Value)>,
     /// The part of the window the panels leave free, and what the 2D and
     /// 3D cameras were given of it last (see `centre_cameras`).
     pub view: Option<crate::camera::Viewport>,
@@ -229,7 +226,6 @@ impl Panels {
         self.shortcuts_window(ui);
         self.world_and_keys(ui, ctx);
         self.remember(ui, ctx);
-        self.remember_prefab_base(ctx);
 
         if let Some(app) = &mut self.app
             && let title = title(ctx, &app.game)
@@ -711,7 +707,6 @@ impl Panels {
     /// The selected entity's components, then resources, assets, systems.
     fn inspector_column(&mut self, ui: &mut Ui, ctx: &mut Ctx) {
         let selection = self.selection();
-        self.prefab_document(ui, ctx);
         match self.selected {
             Some(e) => {
                 if selection.len() > 1 {
@@ -3556,33 +3551,6 @@ mod tests {
         assert_eq!(ctx.world.get::<Hp>(other), Some(&Hp(9.0)));
         let text = std::fs::read_to_string(&file.file).unwrap();
         assert!(text.contains("9.0"), "{text}");
-    }
-
-    #[test]
-    fn a_prefab_document_applies_its_saved_changes_to_the_scenes() {
-        let file = TempAsset::new("doc-prefab");
-        let scene = TempAsset::new("doc-scene");
-        let (egui, mut p, mut ctx, _) = placed_prefab(&file);
-        ctx.edit(|ed, ctx| ed.save_as(ctx, &scene.name, DocKind::Scene))
-            .unwrap();
-        p.open_file(&mut ctx, &file.name);
-        frame(&egui, &mut p, &mut ctx, vec![]);
-        assert_eq!(ctx.editor.doc.kind, DocKind::Prefab);
-        let root = the_entity_with_hp(&mut ctx, 1.0);
-        ctx.edit(|ed, ctx| ed.set(ctx, root, "Hp", serde_json::json!(4.0)))
-            .unwrap();
-        frame(&egui, &mut p, &mut ctx, vec![command(Key::S)]);
-        assert!(!ctx.editor.dirty());
-        click_text(&egui, &mut p, &mut ctx, |t| t == "Apply to scenes");
-        assert!(p.error.is_none(), "{:?}", p.error);
-        assert!(
-            p.status.as_deref().unwrap_or("").contains(&scene.name),
-            "{:?}",
-            p.status
-        );
-        let saved = std::fs::read_to_string(&scene.file).unwrap();
-        assert!(saved.contains("4.0"), "the scene's instance has the new Hp: {saved}");
-        assert_eq!(ctx.editor.doc.kind, DocKind::Prefab, "the prefab is open again");
     }
 
     #[test]

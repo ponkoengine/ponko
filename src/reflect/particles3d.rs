@@ -90,6 +90,8 @@ pub(super) struct EmitterJson {
     pub max_particles: u64,
     pub space: SpaceJson,
     pub seed: u64,
+    /// The emitter's, not its settings'.
+    pub then_despawn: bool,
     pub softness: f32,
     pub direction: DirectionJson,
     pub turbulence: TurbulenceJson,
@@ -133,6 +135,7 @@ fn to_json(s: &ParticleSettings3D, texture: Option<String>) -> EmitterJson {
             ParticleSpace::Local => SpaceJson::Local,
         },
         seed: s.seed,
+        then_despawn: false,
         softness: s.softness,
         direction: match s.direction {
             ParticleDirection3D::Axis(axis) => DirectionJson::Axis(axis),
@@ -155,7 +158,11 @@ fn emitter_json(world: &World, e: &ParticleEmitter3D) -> Option<Result<Value, St
         Some(t) => Some(world.get_resource::<TextureNames>()?.name(t.id)?),
         None => None,
     };
-    Some(floats::to_json(&to_json(s, texture)))
+    let json = EmitterJson {
+        then_despawn: e.then_despawns(),
+        ..to_json(s, texture)
+    };
+    Some(floats::to_json(&json))
 }
 
 /// The largest pool a scene may ask for.
@@ -232,7 +239,9 @@ pub(crate) fn settings_from_json(world: &World, value: Value) -> Result<Particle
 }
 
 fn emitter_from_json(world: &World, value: Value) -> Result<ParticleEmitter3D, String> {
-    Ok(ParticleEmitter3D::new(settings_from_json(world, value)?))
+    let then_despawn = value["then_despawn"] == Value::Bool(true);
+    let emitter = ParticleEmitter3D::new(settings_from_json(world, value)?);
+    Ok(if then_despawn { emitter.then_despawn() } else { emitter })
 }
 
 /// The emitter's JSON shape.
@@ -272,6 +281,7 @@ pub(super) fn schema() -> ValueSchema {
         ("max_particles", ValueSchema::Unsigned),
         ("space", ValueSchema::enum_of(["world", "local"])),
         ("seed", ValueSchema::Unsigned),
+        ("then_despawn", ValueSchema::Bool),
         ("softness", ValueSchema::Number),
         (
             "direction",

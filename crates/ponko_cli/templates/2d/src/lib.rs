@@ -28,7 +28,8 @@ pub struct Settings {
 #[derive(Default, Serialize, Deserialize)]
 pub struct Intent(pub Vec2);
 
-/// The entity the player controls. Give it to one with a `Sprite`.
+/// The entity the player controls. Give it to one with a `Sprite`, and with a
+/// `SmoothMotion`, so frames between two ticks draw it where it is by then.
 #[derive(Component, Serialize, Deserialize)]
 pub struct Player;
 
