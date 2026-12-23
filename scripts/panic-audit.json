@@ -1361,6 +1361,12 @@
     "reason": "Forwards the config's validation message, prefixed with the call; documented under Panics.",
     "site": "src/net/replicate.rs:1228"
   },
+  "src/net/replicate.rs:b7e93cf8d662c2e4": {
+    "classification": "caller-contract",
+    "construction": "assert!( hz.is_finite() && hz >= 1.0, \"Replication::max_client_hz: {hz} isn't a tick rate; give a number of at least 1\" )",
+    "reason": "The message names the bad rate and what to give instead; documented under Panics.",
+    "site": "src/net/replicate.rs:1359"
+  },
   "src/net/replicate.rs:b94507bf6f478855": {
     "classification": "forwarded-error",
     "construction": "panic!(\"Replication::interpolated_with: {e}\")",

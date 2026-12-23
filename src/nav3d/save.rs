@@ -621,7 +621,7 @@ mod tests {
         );
         let (from, to) = (at + Vec3::new(-5.0, 0.0, 0.0), at + Vec3::new(5.0, 0.0, 0.0));
         assert_eq!(loaded.find_path(from, to), nav.find_path(from, to));
-        assert!(loaded.find_path(from, to).is_some());
+        assert!(loaded.find_path(from, to).is_ok());
     }
 
     #[test]
@@ -639,7 +639,7 @@ mod tests {
         assert!(
             loaded
                 .find_path(Vec3::new(-5.0, 0.0, -5.0), Vec3::new(5.0, 0.0, -5.0))
-                .is_some()
+                .is_ok()
         );
     }
 
@@ -921,6 +921,6 @@ mod tests {
         // mesh's, not those of tiles the failed update swapped out.
         nav.set_obstacles(&[blocking]);
         nav.set_obstacles(&[]);
-        assert!(nav.find_path(points[0], points[1]).is_some() || nav.sample_position(points[0], 4.0).is_some());
+        assert!(nav.find_path(points[0], points[1]).is_ok() || nav.sample_position(points[0], 4.0).is_some());
     }
 }

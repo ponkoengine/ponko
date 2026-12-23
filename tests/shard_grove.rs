@@ -82,7 +82,7 @@ fn the_game_starts_on_the_title_with_the_level_walkable_everywhere() {
     for goal in SHARD_SPOTS.into_iter().chain(SHRINE_SPOTS).chain([GATE]) {
         let path = nav
             .find_path(start, goal)
-            .unwrap_or_else(|| panic!("no path to {goal}"));
+            .unwrap_or_else(|e| panic!("no path to {goal}: {e}"));
         let end = *path.last().expect("a path has corners");
         assert!(flat_distance(end, goal) < 0.6, "the path to {goal} ends at {end}");
     }

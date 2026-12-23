@@ -1092,6 +1092,34 @@ impl core::fmt::Debug for ponko_ffi::PonkoMouseButton
 pub fn ponko_ffi::PonkoMouseButton::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko_ffi::PonkoMouseButton
 impl core::marker::StructuralPartialEq for ponko_ffi::PonkoMouseButton
+#[repr(C)] pub enum ponko_ffi::PonkoNavAgentStatus
+pub ponko_ffi::PonkoNavAgentStatus::PONKO_NAV_AGENT_ARRIVED
+pub ponko_ffi::PonkoNavAgentStatus::PONKO_NAV_AGENT_IDLE
+pub ponko_ffi::PonkoNavAgentStatus::PONKO_NAV_AGENT_INVALID_SETTINGS
+pub ponko_ffi::PonkoNavAgentStatus::PONKO_NAV_AGENT_MOVING
+pub ponko_ffi::PonkoNavAgentStatus::PONKO_NAV_AGENT_NO_ROUTE
+impl core::clone::Clone for ponko_ffi::PonkoNavAgentStatus
+pub fn ponko_ffi::PonkoNavAgentStatus::clone(&self) -> Self
+impl core::cmp::Eq for ponko_ffi::PonkoNavAgentStatus
+impl core::cmp::PartialEq for ponko_ffi::PonkoNavAgentStatus
+pub fn ponko_ffi::PonkoNavAgentStatus::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko_ffi::PonkoNavAgentStatus
+pub fn ponko_ffi::PonkoNavAgentStatus::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko_ffi::PonkoNavAgentStatus
+impl core::marker::StructuralPartialEq for ponko_ffi::PonkoNavAgentStatus
+#[repr(C)] pub enum ponko_ffi::PonkoNavPathResult
+pub ponko_ffi::PonkoNavPathResult::PONKO_NAV_PATH_FOUND
+pub ponko_ffi::PonkoNavPathResult::PONKO_NAV_PATH_NO_ROUTE
+pub ponko_ffi::PonkoNavPathResult::PONKO_NAV_PATH_SEARCH_LIMIT
+impl core::clone::Clone for ponko_ffi::PonkoNavPathResult
+pub fn ponko_ffi::PonkoNavPathResult::clone(&self) -> Self
+impl core::cmp::Eq for ponko_ffi::PonkoNavPathResult
+impl core::cmp::PartialEq for ponko_ffi::PonkoNavPathResult
+pub fn ponko_ffi::PonkoNavPathResult::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko_ffi::PonkoNavPathResult
+pub fn ponko_ffi::PonkoNavPathResult::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko_ffi::PonkoNavPathResult
+impl core::marker::StructuralPartialEq for ponko_ffi::PonkoNavPathResult
 #[repr(C)] pub enum ponko_ffi::PonkoNetState
 pub ponko_ffi::PonkoNetState::PONKO_NET_CONNECTING
 pub ponko_ffi::PonkoNetState::PONKO_NET_LOST
@@ -4307,6 +4335,22 @@ impl core::fmt::Debug for ponko_ffi::PonkoMotorLevels
 pub fn ponko_ffi::PonkoMotorLevels::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko_ffi::PonkoMotorLevels
 impl core::marker::StructuralPartialEq for ponko_ffi::PonkoMotorLevels
+#[repr(C)] pub struct ponko_ffi::PonkoNavAgentState
+pub ponko_ffi::PonkoNavAgentState::remaining_distance: f32
+pub ponko_ffi::PonkoNavAgentState::status: u32
+pub ponko_ffi::PonkoNavAgentState::struct_size: u32
+pub ponko_ffi::PonkoNavAgentState::velocity: ponko_ffi::PonkoVec3
+pub ponko_ffi::PonkoNavAgentState::version: u32
+impl core::clone::Clone for ponko_ffi::PonkoNavAgentState
+pub fn ponko_ffi::PonkoNavAgentState::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko_ffi::PonkoNavAgentState
+pub fn ponko_ffi::PonkoNavAgentState::eq(&self, &Self) -> bool
+impl core::default::Default for ponko_ffi::PonkoNavAgentState
+pub fn ponko_ffi::PonkoNavAgentState::default() -> Self
+impl core::fmt::Debug for ponko_ffi::PonkoNavAgentState
+pub fn ponko_ffi::PonkoNavAgentState::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko_ffi::PonkoNavAgentState
+impl core::marker::StructuralPartialEq for ponko_ffi::PonkoNavAgentState
 #[repr(C)] pub struct ponko_ffi::PonkoNavBakeSettings
 pub ponko_ffi::PonkoNavBakeSettings::agent_height: f32
 pub ponko_ffi::PonkoNavBakeSettings::agent_radius: f32
@@ -6950,6 +6994,7 @@ pub const ponko_ffi::PONKO_MATERIAL_DESC_EX_VERSION: u32
 pub const ponko_ffi::PONKO_MAX_GAMEPADS: u32
 pub const ponko_ffi::PONKO_MAX_JOYSTICKS: u32
 pub const ponko_ffi::PONKO_MESH_NONE: u32
+pub const ponko_ffi::PONKO_NAV_AGENT_STATE_VERSION: u32
 pub const ponko_ffi::PONKO_NAV_BAKE_SETTINGS_EX_VERSION: u32
 pub const ponko_ffi::PONKO_NAV_CROWD_STATS_VERSION: u32
 pub const ponko_ffi::PONKO_NAV_WALL: u8
@@ -7665,9 +7710,11 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_music_bus(*mut ponko_ffi::PonkoCtx, *mut ponko_ffi::PonkoAudioBus) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_music_layer_volume(*mut ponko_ffi::PonkoCtx, usize, *mut f32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_mute_audio_bus(*mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoAudioBus, bool) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_nav_agent_state(*mut ponko_ffi::PonkoCtx, u64, *mut ponko_ffi::PonkoNavAgentState) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_nav_view(*mut ponko_ffi::PonkoCtx, *mut ponko_ffi::PonkoNavView) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_navmesh_crowd_stats(*mut ponko_ffi::PonkoCtx, *mut ponko_ffi::PonkoNavCrowdStats) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_navmesh_find_path(*mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoVec3, ponko_ffi::PonkoVec3, *mut ponko_ffi::PonkoVec3, usize, *mut usize) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_navmesh_find_path_ex(*mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoVec3, ponko_ffi::PonkoVec3, *mut ponko_ffi::PonkoVec3, usize, *mut usize, *mut u32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_navmesh_inputs_hash(*mut ponko_ffi::PonkoCtx, *mut u64) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_navmesh_sample_position(*mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoVec3, f32, *mut ponko_ffi::PonkoVec3, *mut bool) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_navmesh_to_bytes(*mut ponko_ffi::PonkoCtx, *mut u8, usize, *mut usize) -> ponko_ffi::PonkoStatus
@@ -8660,6 +8707,7 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_nav_sources_free(*mut ponko_ffi::PonkoNavSources)
 #[no_mangle] pub c fn ponko_ffi::ponko_nav_sources_new() -> *mut ponko_ffi::PonkoNavSources
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_nav_view_find_path(*const ponko_ffi::PonkoNavView, ponko_ffi::PonkoVec3, ponko_ffi::PonkoVec3, *mut ponko_ffi::PonkoVec3, usize, *mut usize) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_nav_view_find_path_ex(*const ponko_ffi::PonkoNavView, ponko_ffi::PonkoVec3, ponko_ffi::PonkoVec3, *mut ponko_ffi::PonkoVec3, usize, *mut usize, *mut u32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_nav_view_sample_position(*const ponko_ffi::PonkoNavView, ponko_ffi::PonkoVec3, f32, *mut ponko_ffi::PonkoVec3, *mut bool) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_nav_view_sample_positions(*const ponko_ffi::PonkoNavView, *const ponko_ffi::PonkoVec3, usize, f32, *mut ponko_ffi::PonkoVec3, *mut bool) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub c fn ponko_ffi::ponko_net_alloc_bytes() -> i64

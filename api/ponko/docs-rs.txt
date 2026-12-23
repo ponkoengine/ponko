@@ -3135,6 +3135,23 @@ impl serde_core::ser::Serialize for ponko::d3::JointMotion
 pub fn ponko::d3::JointMotion::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::d3::JointMotion
 pub fn ponko::d3::JointMotion::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+#[non_exhaustive] pub enum ponko::d3::NavAgentStatus
+pub ponko::d3::NavAgentStatus::Arrived
+pub ponko::d3::NavAgentStatus::Idle
+pub ponko::d3::NavAgentStatus::InvalidSettings
+pub ponko::d3::NavAgentStatus::Moving
+pub ponko::d3::NavAgentStatus::NoRoute
+impl core::clone::Clone for ponko::d3::NavAgentStatus
+pub fn ponko::d3::NavAgentStatus::clone(&self) -> Self
+impl core::cmp::Eq for ponko::d3::NavAgentStatus
+impl core::cmp::PartialEq for ponko::d3::NavAgentStatus
+pub fn ponko::d3::NavAgentStatus::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::d3::NavAgentStatus
+pub fn ponko::d3::NavAgentStatus::default() -> Self
+impl core::fmt::Debug for ponko::d3::NavAgentStatus
+pub fn ponko::d3::NavAgentStatus::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::d3::NavAgentStatus
+impl core::marker::StructuralPartialEq for ponko::d3::NavAgentStatus
 #[non_exhaustive] pub enum ponko::d3::NavObstacleShape
 pub ponko::d3::NavObstacleShape::Box
 pub ponko::d3::NavObstacleShape::Convex(ponko::d3::NavConvexPolygon)
@@ -3792,6 +3809,10 @@ pub ponko::d3::NavAgent::neighbour_distance: f32
 pub ponko::d3::NavAgent::radius: f32
 pub ponko::d3::NavAgent::speed: f32
 pub ponko::d3::NavAgent::state: ponko::d3::NavAgentState
+impl ponko::d3::NavAgent
+pub fn ponko::d3::NavAgent::remaining_distance(&self) -> f32
+pub fn ponko::d3::NavAgent::status(&self) -> ponko::d3::NavAgentStatus
+pub fn ponko::d3::NavAgent::velocity(&self) -> glam::f32::vec3::Vec3
 impl core::clone::Clone for ponko::d3::NavAgent
 pub fn ponko::d3::NavAgent::clone(&self) -> Self
 impl core::default::Default for ponko::d3::NavAgent
@@ -3822,7 +3843,7 @@ impl ponko::d3::NavMesh
 pub fn ponko::d3::NavMesh::bake(&[ponko::nav::NavSource], ponko::nav::NavBakeSettings) -> core::result::Result<Self, ponko::nav::NavBakeError>
 pub fn ponko::d3::NavMesh::carving_pending(&self) -> bool
 pub fn ponko::d3::NavMesh::crowd_stats(&self) -> ponko::nav::NavCrowdStats
-pub fn ponko::d3::NavMesh::find_path(&self, glam::f32::vec3::Vec3, glam::f32::vec3::Vec3) -> core::option::Option<alloc::vec::Vec<glam::f32::vec3::Vec3>>
+pub fn ponko::d3::NavMesh::find_path(&self, glam::f32::vec3::Vec3, glam::f32::vec3::Vec3) -> core::result::Result<alloc::vec::Vec<glam::f32::vec3::Vec3>, ponko::nav::NavPathError>
 pub fn ponko::d3::NavMesh::sample_position(&self, glam::f32::vec3::Vec3, f32) -> core::option::Option<glam::f32::vec3::Vec3>
 pub fn ponko::d3::NavMesh::set_obstacles(&mut self, &[ponko::d3::NavObstacle])
 pub fn ponko::d3::NavMesh::update_carving(&mut self, usize) -> core::result::Result<usize, ponko::nav::NavBakeError>
@@ -7370,6 +7391,21 @@ pub const ponko::mods::REFUSED_VALUE: i32
 pub const ponko::mods::SOURCE_ID: &str
 pub fn ponko::mods::with_code<R>(&mut ponko::prelude::Ctx, impl core::ops::function::FnOnce(&mut ponko::mods::ModCode) -> R) -> core::option::Option<R>
 pub mod ponko::nav
+#[non_exhaustive] pub enum ponko::nav::NavPathError
+pub ponko::nav::NavPathError::NoRoute
+pub ponko::nav::NavPathError::SearchLimit
+impl core::clone::Clone for ponko::nav::NavPathError
+pub fn ponko::nav::NavPathError::clone(&self) -> Self
+impl core::cmp::Eq for ponko::nav::NavPathError
+impl core::cmp::PartialEq for ponko::nav::NavPathError
+pub fn ponko::nav::NavPathError::eq(&self, &Self) -> bool
+impl core::error::Error for ponko::nav::NavPathError
+impl core::fmt::Debug for ponko::nav::NavPathError
+pub fn ponko::nav::NavPathError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for ponko::nav::NavPathError
+pub fn ponko::nav::NavPathError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::nav::NavPathError
+impl core::marker::StructuralPartialEq for ponko::nav::NavPathError
 pub struct ponko::nav::NavBakeError(_)
 impl core::convert::From<ponko::nav::NavBakeError> for ponko::error::Error
 pub fn ponko::error::Error::from(ponko::nav::NavBakeError) -> Self
@@ -8703,6 +8739,7 @@ pub fn ponko::net::Replication::interpolated<T: ponko::net::Replicate + ponko_ec
 pub fn ponko::net::Replication::interpolated_with<T: ponko::net::Replicate + ponko_ecs::bundle::Component + ponko::net::Interpolate>(self, ponko::net::SnapshotConfig) -> Self
 pub fn ponko::net::Replication::is_active(&self) -> bool
 pub fn ponko::net::Replication::is_joined(&self) -> bool
+pub fn ponko::net::Replication::max_client_hz(self, f64) -> Self
 pub fn ponko::net::Replication::me(&self) -> core::option::Option<ponko::net::PeerId>
 pub fn ponko::net::Replication::new() -> Self
 pub fn ponko::net::Replication::peer_stats(&self, ponko::net::PeerId) -> core::option::Option<ponko::net::PeerStats>
@@ -10882,6 +10919,23 @@ impl serde_core::ser::Serialize for ponko::d3::JointMotion
 pub fn ponko::d3::JointMotion::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::d3::JointMotion
 pub fn ponko::d3::JointMotion::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+#[non_exhaustive] pub enum ponko::prelude::d3::NavAgentStatus
+pub ponko::prelude::d3::NavAgentStatus::Arrived
+pub ponko::prelude::d3::NavAgentStatus::Idle
+pub ponko::prelude::d3::NavAgentStatus::InvalidSettings
+pub ponko::prelude::d3::NavAgentStatus::Moving
+pub ponko::prelude::d3::NavAgentStatus::NoRoute
+impl core::clone::Clone for ponko::d3::NavAgentStatus
+pub fn ponko::d3::NavAgentStatus::clone(&self) -> Self
+impl core::cmp::Eq for ponko::d3::NavAgentStatus
+impl core::cmp::PartialEq for ponko::d3::NavAgentStatus
+pub fn ponko::d3::NavAgentStatus::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::d3::NavAgentStatus
+pub fn ponko::d3::NavAgentStatus::default() -> Self
+impl core::fmt::Debug for ponko::d3::NavAgentStatus
+pub fn ponko::d3::NavAgentStatus::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::d3::NavAgentStatus
+impl core::marker::StructuralPartialEq for ponko::d3::NavAgentStatus
 #[non_exhaustive] pub enum ponko::prelude::d3::NavObstacleShape
 pub ponko::prelude::d3::NavObstacleShape::Box
 pub ponko::prelude::d3::NavObstacleShape::Convex(ponko::d3::NavConvexPolygon)
@@ -11539,6 +11593,10 @@ pub ponko::prelude::d3::NavAgent::neighbour_distance: f32
 pub ponko::prelude::d3::NavAgent::radius: f32
 pub ponko::prelude::d3::NavAgent::speed: f32
 pub ponko::prelude::d3::NavAgent::state: ponko::d3::NavAgentState
+impl ponko::d3::NavAgent
+pub fn ponko::d3::NavAgent::remaining_distance(&self) -> f32
+pub fn ponko::d3::NavAgent::status(&self) -> ponko::d3::NavAgentStatus
+pub fn ponko::d3::NavAgent::velocity(&self) -> glam::f32::vec3::Vec3
 impl core::clone::Clone for ponko::d3::NavAgent
 pub fn ponko::d3::NavAgent::clone(&self) -> Self
 impl core::default::Default for ponko::d3::NavAgent
@@ -11569,7 +11627,7 @@ impl ponko::d3::NavMesh
 pub fn ponko::d3::NavMesh::bake(&[ponko::nav::NavSource], ponko::nav::NavBakeSettings) -> core::result::Result<Self, ponko::nav::NavBakeError>
 pub fn ponko::d3::NavMesh::carving_pending(&self) -> bool
 pub fn ponko::d3::NavMesh::crowd_stats(&self) -> ponko::nav::NavCrowdStats
-pub fn ponko::d3::NavMesh::find_path(&self, glam::f32::vec3::Vec3, glam::f32::vec3::Vec3) -> core::option::Option<alloc::vec::Vec<glam::f32::vec3::Vec3>>
+pub fn ponko::d3::NavMesh::find_path(&self, glam::f32::vec3::Vec3, glam::f32::vec3::Vec3) -> core::result::Result<alloc::vec::Vec<glam::f32::vec3::Vec3>, ponko::nav::NavPathError>
 pub fn ponko::d3::NavMesh::sample_position(&self, glam::f32::vec3::Vec3, f32) -> core::option::Option<glam::f32::vec3::Vec3>
 pub fn ponko::d3::NavMesh::set_obstacles(&mut self, &[ponko::d3::NavObstacle])
 pub fn ponko::d3::NavMesh::update_carving(&mut self, usize) -> core::result::Result<usize, ponko::nav::NavBakeError>
