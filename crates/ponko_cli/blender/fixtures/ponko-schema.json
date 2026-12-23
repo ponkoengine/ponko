@@ -1890,13 +1890,14 @@
           ]
         },
         "collider": {
-          "description": "a collider made from the node's mesh",
+          "description": "a collider made from the node's mesh, or from the shapes of its children",
           "enum": [
             "box",
             "sphere",
             "capsule",
             "hull",
-            "trimesh"
+            "trimesh",
+            "children"
           ]
         },
         "collides_with": {
@@ -3938,13 +3939,14 @@
       ]
     },
     "ponko:collider": {
-      "description": "a collider made from the node's mesh",
+      "description": "a collider made from the node's mesh, or from the shapes of its children",
       "enum": [
         "box",
         "sphere",
         "capsule",
         "hull",
-        "trimesh"
+        "trimesh",
+        "children"
       ]
     },
     "ponko:collides_with": {

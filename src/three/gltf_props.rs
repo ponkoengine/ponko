@@ -37,11 +37,22 @@ pub enum NodeCollider {
     Hull,
     /// `"trimesh"`: the mesh's triangles, for level geometry that never moves.
     Trimesh,
+    /// `"children"`: the shapes of the nodes under it, as one collider (a
+    /// table's top and legs). Every node below with a `ponko:collider`, or
+    /// a name like `UCX_Leg`, is a part: it isn't drawn and has no entity.
+    Children,
 }
 
 impl NodeCollider {
     /// Every shape, in the order the guide lists them.
-    pub const ALL: [NodeCollider; 5] = [Self::Box, Self::Sphere, Self::Capsule, Self::Hull, Self::Trimesh];
+    pub const ALL: [NodeCollider; 6] = [
+        Self::Box,
+        Self::Sphere,
+        Self::Capsule,
+        Self::Hull,
+        Self::Trimesh,
+        Self::Children,
+    ];
 
     /// The shape's name in a file.
     #[must_use]
@@ -52,6 +63,7 @@ impl NodeCollider {
             Self::Capsule => "capsule",
             Self::Hull => "hull",
             Self::Trimesh => "trimesh",
+            Self::Children => "children",
         }
     }
 
@@ -117,7 +129,8 @@ impl NodeBody {
 #[derive(Debug, Clone, Default, PartialEq)]
 #[non_exhaustive]
 pub struct NodeProperties {
-    /// `ponko:collider`: a collider made from the node's mesh.
+    /// `ponko:collider`: a collider made from the node's mesh, or from the
+    /// shapes of the nodes under it.
     pub collider: Option<NodeCollider>,
     /// `ponko:body`: how the collider's body moves (fixed when not given).
     pub body: Option<NodeBody>,
@@ -160,7 +173,10 @@ pub struct NodeProperties {
 /// The keys of the convention, with what each takes (for the schema and
 /// for suggestions).
 const KEYS: [(&str, &str); 14] = [
-    ("collider", "a collider made from the node's mesh"),
+    (
+        "collider",
+        "a collider made from the node's mesh, or from the shapes of its children",
+    ),
     ("body", "how the collider's body moves (default fixed)"),
     ("sensor", "the collider reports overlaps and blocks nothing"),
     ("collision_layers", "collision groups (0 to 31) the collider is in"),
