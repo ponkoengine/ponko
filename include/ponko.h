@@ -3046,6 +3046,7 @@ typedef struct PonkoReplicated {
   uint64_t owner;
   float priority;
   bool global;
+  bool stays;
 } PonkoReplicated;
 
 typedef struct PonkoReplicatedField {
@@ -8305,6 +8306,10 @@ enum PonkoStatus ponko_ctx_replication(struct PonkoCtx *ctx,
 enum PonkoStatus ponko_ctx_replicate(struct PonkoCtx *ctx,
                                      uint64_t entity,
                                      const struct PonkoReplicated *how);
+
+enum PonkoStatus ponko_ctx_replicated(struct PonkoCtx *ctx,
+                                      uint64_t entity,
+                                      struct PonkoReplicated *out_how);
 
 enum PonkoStatus ponko_ctx_replication_status(struct PonkoCtx *ctx,
                                               struct PonkoReplicationStatus *out_status);
