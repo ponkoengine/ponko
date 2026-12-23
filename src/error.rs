@@ -250,7 +250,7 @@ impl From<crate::reflect::ReflectError> for Error {
                 ErrorKind::NotFound
             }
             R::NoSuchEntity(_) => ErrorKind::BadHandle,
-            R::BadValue { .. } | R::NotSaveable { .. } | R::Migration { .. } => ErrorKind::Json,
+            R::BadValue { .. } | R::NotSaveable { .. } | R::MadeInCode { .. } | R::Migration { .. } => ErrorKind::Json,
             R::NewerSave { .. } => ErrorKind::Unsupported,
         };
         Self::new(kind, e.to_string())
