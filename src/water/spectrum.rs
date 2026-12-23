@@ -61,7 +61,8 @@ pub const SPECTRUM_PERIOD: f32 = 200.0;
 /// let sea = Waves::spectrum(spectrum);
 /// assert!(sea.height_at(vec2(3.0, -2.0), 1.5).abs() < sea.max_height());
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct WaveSpectrum {
     /// The wind, along x and z, in m/s: the waves run with it, and its
     /// speed sets how long the biggest ones are (about `0.9 · speed²`
@@ -81,6 +82,13 @@ pub struct WaveSpectrum {
     pub choppiness: f32,
     /// Picks the random sea: equal seeds draw equal seas.
     pub seed: u32,
+}
+
+impl Default for WaveSpectrum {
+    /// A sea 1 m high under a wind of 8 m/s along x.
+    fn default() -> Self {
+        Self::new(Vec2::new(8.0, 0.0), 1.0)
+    }
 }
 
 impl WaveSpectrum {

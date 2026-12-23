@@ -61,6 +61,41 @@ impl Entity {
     pub fn index(self) -> u32 {
         self.index
     }
+
+    /// Whether [`World::spawn_derived`](crate::World::spawn_derived) made
+    /// it: something made from other state, which no save, hash or
+    /// arrangement holds.
+    #[must_use]
+    pub fn is_derived(self) -> bool {
+        DERIVED.contains(&self.index)
+    }
+}
+
+/// The indices of derived entities. No other entity ever gets one, so what
+/// ids a simulation's spawns get doesn't depend on how many derived entities
+/// a world has. Low, as tables by index are common; past what most games
+/// have alive.
+const DERIVED: std::ops::Range<u32> = 1 << 15..1 << 17;
+
+/// `at`, or the end of [`DERIVED`] if one of the `n` indices from `at` on is
+/// in it.
+fn past_derived(at: u32, n: u32) -> u32 {
+    if at < DERIVED.end && at.saturating_add(n) > DERIVED.start {
+        DERIVED.end
+    } else {
+        at
+    }
+}
+
+/// On every derived entity, so that none shares an archetype with others:
+/// those keep their order whatever becomes of the derived ones.
+#[derive(Clone, Copy)]
+pub(crate) struct Derived;
+
+impl crate::Component for Derived {
+    fn __snapshot_clone() -> Option<crate::snapshot::CloneFn> {
+        Some(crate::snapshot::clone_values::<Self>)
+    }
 }
 
 /// Saved as its 64-bit id ([`Entity::to_bits`]), so components that refer
@@ -587,17 +622,22 @@ impl Reserve {
     }
 }
 
-/// Takes `n` never-used indices from `next`; returns the first.
+/// Takes `n` never-used indices from `next`, none of them of a derived
+/// entity; returns the first.
 fn take_fresh(next: &AtomicU32, n: u32) -> u32 {
-    let first = next.fetch_add(n, Ordering::Relaxed);
-    // `DEAD` and `RESERVED` are never indices. The counter is far from
-    // wrapping: that would take four billion more allocations after this
-    // panic.
-    assert!(
-        first.checked_add(n).is_some_and(|end| end < RESERVED),
-        "too many entities; despawn unused entities or spawn fewer"
-    );
-    first
+    let mut at = next.load(Ordering::Relaxed);
+    loop {
+        let first = past_derived(at, n);
+        // `DEAD` and `RESERVED` are never indices.
+        assert!(
+            first.checked_add(n).is_some_and(|end| end < RESERVED),
+            "too many entities; despawn unused entities or spawn fewer"
+        );
+        match next.compare_exchange_weak(at, first + n, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(_) => return first,
+            Err(now) => at = now,
+        }
+    }
 }
 
 /// Moves up to `n` slots from the free list into `ids`, marked reserved.
@@ -756,10 +796,83 @@ impl Drop for DespawnWatch {
     }
 }
 
+/// The derived entities' own slots, from the start of [`DERIVED`] on.
+#[derive(Default)]
+struct Apart {
+    slots: Vec<Slot>,
+    /// Places in `slots`.
+    free: Vec<u32>,
+    alive: usize,
+}
+
+impl Clone for Apart {
+    fn clone(&self) -> Self {
+        Self {
+            slots: self.slots.clone(),
+            free: self.free.clone(),
+            alive: self.alive,
+        }
+    }
+    fn clone_from(&mut self, from: &Self) {
+        self.slots.clone_from(&from.slots);
+        self.free.clone_from(&from.free);
+        self.alive = from.alive;
+    }
+}
+
+impl Apart {
+    fn alloc(&mut self) -> Entity {
+        // The free list can hold slots that `alloc_at` claimed since; skip those.
+        while let Some(at) = self.free.pop() {
+            let slot = &self.slots[at as usize];
+            if slot.loc.archetype == DEAD {
+                self.alive += 1;
+                return Entity {
+                    index: DERIVED.start + at,
+                    generation: slot.generation,
+                };
+            }
+        }
+        let index = DERIVED.start + self.slots.len() as u32;
+        assert!(
+            index < DERIVED.end,
+            "too many derived entities (at most {}); despawn those out of use, or put several things in one",
+            DERIVED.len()
+        );
+        self.slots.push(FREE_SLOT);
+        self.alive += 1;
+        Entity { index, generation: 0 }
+    }
+
+    /// As [`Entities::alloc_at`].
+    fn alloc_at(&mut self, e: Entity) -> bool {
+        let at = e.index - DERIVED.start;
+        let first = self.slots.len() as u32;
+        if at >= first {
+            self.slots.resize(at as usize + 1, FREE_SLOT);
+            self.free.extend(first..at);
+        }
+        let slot = &mut self.slots[at as usize];
+        if slot.loc.archetype != DEAD || e.generation < slot.generation {
+            return false;
+        }
+        slot.generation = e.generation;
+        slot.loc = Location { archetype: 0, row: 0 };
+        self.alive += 1;
+        true
+    }
+
+    fn slot(&self, e: Entity) -> Option<&Slot> {
+        self.slots.get(e.index.checked_sub(DERIVED.start)? as usize)
+    }
+}
+
 pub(crate) struct Entities {
     slots: Vec<Slot>,
     free: Vec<u32>,
     alive: usize,
+    /// Derived entities, which nothing above counts.
+    apart: Apart,
     /// The world's own never-used indices, for its spawns, are
     /// `slots.len()..own_end`: a direct spawn only compares the table's
     /// length with this, and touches nothing shared with command buffers.
@@ -780,6 +893,7 @@ impl Default for Entities {
             slots: Vec::new(),
             free: Vec::new(),
             alive: 0,
+            apart: Apart::default(),
             own_end: 0,
             reserve: Arc::new(Reserve::new()),
             epoch: 0,
@@ -790,6 +904,21 @@ impl Default for Entities {
 }
 
 impl Entities {
+    /// The id of a new derived entity.
+    pub(crate) fn alloc_derived(&mut self) -> Entity {
+        self.apart.alloc()
+    }
+
+    /// The slot of `e`, which has one.
+    #[inline]
+    fn slot_mut(&mut self, e: Entity) -> &mut Slot {
+        if e.is_derived() {
+            &mut self.apart.slots[(e.index - DERIVED.start) as usize]
+        } else {
+            &mut self.slots[e.index as usize]
+        }
+    }
+
     pub(crate) fn alloc(&mut self) -> Entity {
         // The free list can hold slots that `alloc_at` claimed since; skip those.
         while let Some(index) = self.free.pop() {
@@ -848,6 +977,9 @@ impl Entities {
         if e.index >= RESERVED - 1 {
             return false;
         }
+        if e.is_derived() {
+            return self.apart.alloc_at(e);
+        }
         if (self.slots.len()..self.own_end as usize).contains(&index) {
             // The world's own never-used indices: those before `e` become
             // free slots.
@@ -863,7 +995,12 @@ impl Entities {
             self.grow_reserved(next as usize);
             let first_new = self.slots.len() as u32;
             self.slots.resize(index + 1, FREE_SLOT);
-            self.free.extend(first_new..e.index);
+            self.free
+                .extend((first_new..e.index).filter(|index| !DERIVED.contains(index)));
+            // Those between that are derived entities' stay out of use.
+            for index in DERIVED.start.max(first_new)..DERIVED.end.min(e.index) {
+                self.slots[index as usize] = RESERVED_SLOT;
+            }
         } else if self.slots.get(index).is_none_or(|s| s.loc.archetype == RESERVED) {
             // Set aside for command buffers: free if it still waits in the
             // pool, taken if a buffer holds it.
@@ -1043,16 +1180,22 @@ impl Entities {
         {
             despawns.note(e);
         }
-        let slot = &mut self.slots[e.index as usize];
+        let (slots, free, alive, at) = if e.is_derived() {
+            let a = &mut self.apart;
+            (&mut a.slots, &mut a.free, &mut a.alive, e.index - DERIVED.start)
+        } else {
+            (&mut self.slots, &mut self.free, &mut self.alive, e.index)
+        };
+        let slot = &mut slots[at as usize];
         slot.loc.archetype = DEAD;
-        self.alive -= 1;
+        *alive -= 1;
         // A slot whose generation would wrap is retired, so old handles can never come back to life.
         if let Some(g) = slot.generation.checked_add(1) {
             slot.generation = g;
-            if self.free.len() == self.free.capacity() {
-                grow(&mut self.free);
+            if free.len() == free.capacity() {
+                grow(free);
             }
-            self.free.push(e.index);
+            free.push(at);
         }
     }
 
@@ -1088,33 +1231,48 @@ impl Entities {
         self.slots.clear();
         self.free.clear();
         self.alive = 0;
+        self.apart.slots.clear();
+        self.apart.free.clear();
+        self.apart.alive = 0;
     }
 
     #[inline]
     pub(crate) fn get(&self, e: Entity) -> Option<Location> {
-        let s = self.slots.get(e.index as usize)?;
         // One compare rules out free and reserved slots alike: `RESERVED`
         // is `DEAD - 1`.
-        (s.generation == e.generation && s.loc.archetype < RESERVED).then_some(s.loc)
+        let alive = |s: &Slot| s.generation == e.generation && s.loc.archetype < RESERVED;
+        match self.slots.get(e.index as usize) {
+            Some(s) if alive(s) => Some(s.loc),
+            // A derived entity's index is never in use there.
+            _ => self.apart.slot(e).filter(|s| alive(s)).map(|s| s.loc),
+        }
     }
 
     #[inline]
     pub(crate) fn set(&mut self, e: Entity, loc: Location) {
-        self.slots[e.index as usize].loc = loc;
+        self.slot_mut(e).loc = loc;
     }
 
     #[inline]
     pub(crate) fn set_row(&mut self, e: Entity, row: usize) {
-        self.slots[e.index as usize].loc.row = row as u32;
+        self.slot_mut(e).loc.row = row as u32;
     }
 
     pub(crate) fn len(&self) -> usize {
+        self.alive + self.apart.alive
+    }
+
+    /// How many aren't derived.
+    pub(crate) fn len_shared(&self) -> usize {
         self.alive
     }
 
-    /// Size of the slot table: one past the highest index ever handed out.
+    /// Size of a table by index: one past the highest index ever handed out.
     pub(crate) fn slots(&self) -> usize {
-        self.slots.len()
+        match self.apart.slots.len() {
+            0 => self.slots.len(),
+            n => self.slots.len().max(DERIVED.start as usize + n),
+        }
     }
 
     /// Copies the allocator's state into `into`, reusing its memory: what
@@ -1124,6 +1282,7 @@ impl Entities {
         into.slots.clone_from(&self.slots);
         into.free.clone_from(&self.free);
         into.alive = self.alive;
+        into.apart.clone_from(&self.apart);
         into.own_end = self.own_end;
         let pool = self.reserve.pool();
         // Under the lock, as every other reader of the counter that matters.
@@ -1164,6 +1323,7 @@ impl Entities {
         self.slots.clone_from(&from.slots);
         self.free.clone_from(&from.free);
         self.alive = from.alive;
+        self.apart.clone_from(&from.apart);
         self.own_end = from.own_end;
     }
 }
@@ -1174,6 +1334,7 @@ pub(crate) struct EntitiesState {
     slots: Vec<Slot>,
     free: Vec<u32>,
     alive: usize,
+    apart: Apart,
     own_end: u32,
     next: u32,
     pool_ids: Vec<Entity>,
@@ -1184,8 +1345,8 @@ pub(crate) struct EntitiesState {
 impl EntitiesState {
     /// Bytes this copy holds on the heap.
     pub(crate) fn heap_bytes(&self) -> usize {
-        self.slots.capacity() * std::mem::size_of::<Slot>()
-            + self.free.capacity() * 4
+        (self.slots.capacity() + self.apart.slots.capacity()) * std::mem::size_of::<Slot>()
+            + (self.free.capacity() + self.apart.free.capacity()) * 4
             + self.pool_ids.capacity() * std::mem::size_of::<Entity>()
     }
 }
@@ -1210,10 +1371,11 @@ pub(crate) struct IdsState {
 }
 
 impl Entities {
-    /// Appends the allocator's state to `out`.
+    /// Appends the allocator's state to `out`. Derived entities aren't in it.
     pub(crate) fn write_ids(&self, out: &mut crate::arrangement::Out<'_>) {
         out.u32(self.slots.len() as u32);
-        for s in &self.slots {
+        let shared = |(index, _): &(usize, &Slot)| !DERIVED.contains(&(*index as u32));
+        for (_, s) in self.slots.iter().enumerate().filter(shared) {
             let kind = match s.loc.archetype {
                 DEAD => ID_FREE,
                 RESERVED => ID_RESERVED,
@@ -1250,7 +1412,11 @@ impl Entities {
             return None;
         }
         let mut slots = Vec::with_capacity(n.min(r.remaining() / 5));
-        for _ in 0..n {
+        for index in 0..n {
+            if DERIVED.contains(&(index as u32)) {
+                slots.push((0, ID_RESERVED));
+                continue;
+            }
             let generation = r.u32()?;
             let kind = r.u8()?;
             if kind > ID_RESERVED {
@@ -1280,7 +1446,7 @@ impl Entities {
             let e = Entity::from_bits(r.u64()?);
             // Pooled ids lie in reserved slots, or past the table's end.
             let reserved = slots.get(e.index as usize).is_none_or(|s| s.1 == ID_RESERVED);
-            if e.index >= next || !reserved {
+            if e.index >= next || !reserved || e.is_derived() {
                 return None;
             }
             pool_ids.push(e);
@@ -1309,6 +1475,7 @@ impl Entities {
     /// ids they get in the world `from` was saved from. A slot alive there
     /// but not here (an entity the other world didn't share) is left free
     /// but off the free list, as its entity may still be despawned there.
+    /// Derived entities here stay as they are.
     ///
     /// Checks that every entity alive here is alive in `from`, with the
     /// same generation: the one that isn't otherwise.

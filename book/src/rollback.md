@@ -287,6 +287,7 @@ Everything a tick reads that an earlier tick wrote. In this engine:
 | Timers and cooldowns | Yes | Fields or components in the state |
 | Sounds and effects | No: they are output | `GameRollback` drops sounds of ticks that run again; otherwise play them only for confirmed ticks, or remember (tick, what) and skip repeats |
 | Derived data rebuilt every tick (the spatial grid) | No | — |
+| What each peer sees for itself (streamed ground, a water's surface, `play_effect`) | No | [Derived entities](ecs.md#derived-entities): not in the world hash, with ids of their own |
 
 ## What it costs
 

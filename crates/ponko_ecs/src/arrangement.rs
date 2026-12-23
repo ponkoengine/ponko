@@ -15,6 +15,9 @@
 //! - **The entity allocator**: every slot's generation, the free list, and
 //!   the ids command buffers will get. The next spawns get the same ids.
 //!
+//! Derived entities ([`World::spawn_derived`]) aren't in it: each world has
+//! its own.
+//!
 //! A deterministic simulation that only reads entities through queries
 //! and handles, and is copied with this and a save of every value, visits
 //! the same entities in the same order and spawns the same ids as the
@@ -23,7 +26,7 @@
 use std::collections::HashMap;
 use std::fmt;
 
-use crate::entity::{Entities, Entity, IdsState};
+use crate::entity::{Derived, Entities, Entity, IdsState};
 use crate::slots::SlotsState;
 use crate::storage::{Archetype, ComponentId};
 use crate::world::World;
@@ -225,7 +228,7 @@ impl World {
         w.u8(VERSION);
         w.u32(self.archetypes.len() as u32);
         for (a, arch) in self.archetypes.iter().enumerate() {
-            if self.slots.is_dead(a) {
+            if self.slots.is_dead(a) || self.slots.apart().contains(&(a as u32)) {
                 w.u8(0);
                 continue;
             }
@@ -244,7 +247,7 @@ impl World {
         }
         let mut slots = SlotsState::default();
         self.slots.save_state(&mut slots);
-        slots.write(&mut w);
+        slots.without_apart().write(&mut w);
         self.entities.write_ids(&mut w);
     }
 
@@ -255,6 +258,8 @@ impl World {
     /// same entities with the same components (loaded from a save of that
     /// world); entities the other world has and this one doesn't (left out
     /// of the save) are skipped, and their ids are never handed out here.
+    /// Derived entities ([`spawn_derived`](Self::spawn_derived)) are in no
+    /// arrangement, and those here stay.
     ///
     /// No hooks run, values and change detection stamps stay; command
     /// buffers recorded before can't spawn after it (as after a
@@ -284,7 +289,8 @@ impl World {
             ids.sort_unstable();
             ids.dedup();
             let ids: Box<[ComponentId]> = ids.into();
-            if sets.insert(ids.clone(), a).is_some() {
+            let derived = self.component_id::<Derived>();
+            if sets.insert(ids.clone(), a).is_some() || derived.is_some_and(|id| ids.contains(&id)) {
                 return Err(ArrangementError::Damaged);
             }
             tables.push(Some((ids, table.rows)));
@@ -301,6 +307,9 @@ impl World {
         let mut found = 0;
         for (ids, rows) in tables.iter().flatten() {
             for &e in rows {
+                if e.is_derived() {
+                    return Err(ArrangementError::Damaged);
+                }
                 let Some(loc) = self.entities.get(e) else { continue };
                 if std::mem::replace(&mut listed[e.index() as usize], true) {
                     return Err(ArrangementError::Damaged);
@@ -320,12 +329,12 @@ impl World {
                 }
             }
         }
-        if found != self.entities.len() {
+        if found != self.entities.len_shared() {
             let entity = self
                 .archetypes
                 .iter()
                 .flat_map(|a| a.entities.iter())
-                .find(|e| !listed[e.index() as usize])
+                .find(|e| !e.is_derived() && !listed[e.index() as usize])
                 .copied()
                 .expect("invariant: fewer entities listed than alive, so one alive entity isn't listed");
             return Err(ArrangementError::UnknownEntity { entity });
@@ -369,6 +378,23 @@ impl World {
             }
             self.archetypes.push(arch);
         }
+        // Derived entities stay, in slots after the arranged ones.
+        let mut apart = Vec::new();
+        for &a in self.slots.apart() {
+            let mut arch = std::mem::replace(&mut old[a as usize], none());
+            if arch.is_empty() {
+                continue;
+            }
+            arch.add_edges.clear();
+            arch.remove_edges.clear();
+            let archetype = self.archetypes.len() as u32;
+            for (row, &e) in arch.entities.iter().enumerate() {
+                let row = row as u32;
+                self.entities.set(e, crate::entity::Location { archetype, row });
+            }
+            apart.push(archetype as usize);
+            self.archetypes.push(arch);
+        }
         // What is left of the old layout is empty.
         drop(old);
         for (a, table) in tables.iter().enumerate() {
@@ -380,11 +406,19 @@ impl World {
             }
         }
         self.slots.restore_state(&parsed.slots);
-        for a in 0..self.archetypes.len() {
-            if tables[a].is_some() {
-                let has_rows = !self.archetypes[a].is_empty();
-                self.slots.set_occupied(a, has_rows);
+        for (a, _) in tables.iter().enumerate().filter(|(_, table)| table.is_some()) {
+            let has_rows = !self.archetypes[a].is_empty();
+            self.slots.set_occupied(a, has_rows);
+        }
+        for a in apart {
+            let ids = self.archetypes[a].ids.clone();
+            if self.hooked {
+                self.hooks.archetype_created(a, &ids);
             }
+            self.archetype_by_ids.insert(ids, a);
+            self.slots.created(a);
+            self.slots.set_apart(a);
+            self.slots.filled(a);
         }
         self.query_matches.forget_layout();
         self.forget_bundles();
