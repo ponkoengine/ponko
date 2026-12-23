@@ -500,6 +500,35 @@ typedef enum PonkoHdrOffReason {
   PONKO_HDR_OFF_UNSUPPORTED = 4,
 } PonkoHdrOffReason;
 
+typedef enum PonkoToastKind {
+  PONKO_TOAST_INFO = 0,
+  PONKO_TOAST_SUCCESS = 1,
+  PONKO_TOAST_WARNING = 2,
+  PONKO_TOAST_ERROR = 3,
+} PonkoToastKind;
+
+enum PonkoStringArgKind
+#ifdef __cplusplus
+  : uint32_t
+#endif // __cplusplus
+ {
+  PONKO_STRING_ARG_TEXT = 0,
+  PONKO_STRING_ARG_INT = 1,
+  PONKO_STRING_ARG_NUMBER = 2,
+};
+#ifndef __cplusplus
+typedef uint32_t PonkoStringArgKind;
+#endif // __cplusplus
+
+typedef enum PonkoToastPlace {
+  PONKO_TOASTS_TOP_LEFT = 0,
+  PONKO_TOASTS_TOP = 1,
+  PONKO_TOASTS_TOP_RIGHT = 2,
+  PONKO_TOASTS_BOTTOM_LEFT = 3,
+  PONKO_TOASTS_BOTTOM = 4,
+  PONKO_TOASTS_BOTTOM_RIGHT = 5,
+} PonkoToastPlace;
+
 typedef enum PonkoLobbyEventKind {
   PONKO_LOBBY_CONNECTED = 0,
   PONKO_LOBBY_JOINED = 1,
@@ -699,19 +728,6 @@ typedef enum PonkoUiEventKind {
   PONKO_UI_EVENT_ROWS_SHOWN,
   PONKO_UI_EVENT_ANIMATION_DONE,
 } PonkoUiEventKind;
-
-enum PonkoStringArgKind
-#ifdef __cplusplus
-  : uint32_t
-#endif // __cplusplus
- {
-  PONKO_STRING_ARG_TEXT = 0,
-  PONKO_STRING_ARG_INT = 1,
-  PONKO_STRING_ARG_NUMBER = 2,
-};
-#ifndef __cplusplus
-typedef uint32_t PonkoStringArgKind;
-#endif // __cplusplus
 
 enum PonkoPluralCategory
 #ifdef __cplusplus
@@ -2360,6 +2376,22 @@ typedef struct PonkoHdrStatus {
   float max_frame_average_nits;
 } PonkoHdrStatus;
 
+typedef struct PonkoToast {
+  enum PonkoToastKind kind;
+  float seconds;
+  struct PonkoTexture icon;
+  bool has_icon;
+  const char *name;
+} PonkoToast;
+
+typedef struct PonkoStringArg {
+  const char *name;
+  PonkoStringArgKind kind;
+  const char *text;
+  int64_t integer;
+  double number;
+} PonkoStringArg;
+
 typedef struct PonkoJoystickBinding {
   uint32_t struct_size;
   uint32_t version;
@@ -3976,14 +4008,6 @@ typedef struct PonkoKeyLabel {
   uint32_t key;
   uint32_t character;
 } PonkoKeyLabel;
-
-typedef struct PonkoStringArg {
-  const char *name;
-  PonkoStringArgKind kind;
-  const char *text;
-  int64_t integer;
-  double number;
-} PonkoStringArg;
 
 typedef struct PonkoDebugStyle {
   float seconds;
@@ -6843,6 +6867,26 @@ enum PonkoStatus ponko_ctx_hdr_status(struct PonkoCtx *ctx,
 enum PonkoStatus ponko_lifetime_component(struct PonkoWorld *world, uint32_t *out_id);
 
 enum PonkoStatus ponko_ctx_hold_timers(struct PonkoCtx *ctx, bool hold);
+
+struct PonkoToast ponko_toast_defaults(void);
+
+enum PonkoStatus ponko_ctx_ui_toast(struct PonkoCtx *ctx,
+                                    const char *message,
+                                    const struct PonkoToast *more);
+
+enum PonkoStatus ponko_ctx_ui_toast_key(struct PonkoCtx *ctx,
+                                        const char *key,
+                                        const struct PonkoStringArg *args,
+                                        size_t count,
+                                        const struct PonkoToast *more);
+
+enum PonkoStatus ponko_ctx_ui_set_toasts(struct PonkoCtx *ctx,
+                                         enum PonkoToastPlace place,
+                                         uint32_t at_once);
+
+enum PonkoStatus ponko_ctx_ui_clear_toasts(struct PonkoCtx *ctx);
+
+enum PonkoStatus ponko_ctx_ui_toast_count(struct PonkoCtx *ctx, size_t *out_count);
 
 enum PonkoStatus ponko_game_headless_frames(struct PonkoGame *game, bool on);
 
