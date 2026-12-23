@@ -101,6 +101,8 @@ enum Do {
     Forget(String),
     /// The first goes to where the second is.
     Move(String, String),
+    /// One place up, or down.
+    Shift(String, bool),
 }
 
 /// A component copied: `{ "format": "ponko-component", .. }`.
@@ -560,6 +562,17 @@ impl Inspector {
                     entities::paste(level, &editor.catalog, &text);
                 }
             }
+            Do::Shift(name, up) => {
+                let sections = &self.shown.sections;
+                let at = sections.iter().position(|s| s.name == name);
+                let pair = at.and_then(|at| {
+                    let above = if up { at.checked_sub(1)? } else { at };
+                    Some((sections.get(above + 1)?.name.clone(), sections[above].name.clone()))
+                });
+                if let Some((below, above)) = pair {
+                    self.do_it(editor, level, Do::Move(below, above));
+                }
+            }
             Do::Move(from, to) => {
                 let kept = &mut editor.workspace.fields.order;
                 let mut order: Vec<String> = self.shown.sections.iter().map(|s| s.name.clone()).collect();
@@ -756,6 +769,8 @@ fn section_menu(ui: &mut Ui, name: &str, changed: bool, clip: bool, todo: &mut O
         changed,
         Do::Reset(own()),
     );
+    item(ui, icons::CARET_UP, "Move Up", true, Do::Shift(own(), true));
+    item(ui, icons::CARET_DOWN, "Move Down", true, Do::Shift(own(), false));
     ui.separator();
     item(ui, icons::POWER, "Switch Off", !fixed, Do::Switch(own(), false));
     item(ui, icons::TRASH, "Remove", !fixed, Do::Remove(own()));
