@@ -579,6 +579,9 @@ impl Networking {
             game_time,
             events,
         );
+        if self.messages.as_ref().is_none_or(NetMessages::is_host) {
+            self.session.place_players(&mut self.replication, world, events);
+        }
         // Also while the game is paused: leaving from a pause menu clears
         // the world.
         self.replication
