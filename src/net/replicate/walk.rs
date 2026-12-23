@@ -1,4 +1,4 @@
-//! What a predicted step may ask: the level around it ([`Level`]), at the
+//! What a predicted step may ask: the level around it ([`LevelView`]), at the
 //! moment its input was given; and ready characters to walk through it
 //! ([`Mover2D`], [`Mover3D`]).
 
@@ -39,14 +39,14 @@ impl Grounds {
     }
 
     /// The level in the tick `tick` of a game that runs `hz` a second.
-    pub(crate) fn at(&mut self, tick: u32, hz: f64) -> Level<'_> {
+    pub(crate) fn at(&mut self, tick: u32, hz: f64) -> LevelView<'_> {
         let time = f64::from(tick) / hz;
         let dt = (1.0 / hz) as f32;
         #[cfg(feature = "physics")]
         self.flat.at(time, dt);
         #[cfg(feature = "physics3d")]
         self.solid.at(time, dt);
-        Level {
+        LevelView {
             dt,
             time,
             grounds: self,
@@ -67,7 +67,7 @@ impl Grounds {
 /// The server and the client that predicts ask the same questions and get
 /// the same answers, to the last bit, so nothing is corrected as long as the
 /// character only meets the level.
-pub struct Level<'a> {
+pub struct LevelView<'a> {
     /// The length of the step in seconds.
     pub dt: f32,
     /// Seconds since the level began, as the server counts them: for what
@@ -76,7 +76,7 @@ pub struct Level<'a> {
     grounds: &'a Grounds,
 }
 
-impl Level<'_> {
+impl LevelView<'_> {
     /// Asks the 2D level what you would ask `ctx.physics`: rays, shapes,
     /// what overlaps.
     #[cfg(feature = "physics")]
@@ -149,7 +149,7 @@ impl Level<'_> {
 }
 
 /// A 2D character whose player sees it move at once: everything
-/// [`Level::move_2d`] needs to know from one step to the next. Declare it with
+/// [`LevelView::move_2d`] needs to know from one step to the next. Declare it with
 /// [`Replication::predicted_in_level`](super::Replication::predicted_in_level),
 /// or have one in a component of your own and visit it in its
 /// [`Replicate::fields`].
@@ -239,7 +239,7 @@ impl Replicate for Mover2D {
 }
 
 /// A 3D character whose player sees it move at once: everything
-/// [`Level::move_3d`] needs to know from one step to the next. See
+/// [`LevelView::move_3d`] needs to know from one step to the next. See
 /// [`Mover2D`].
 #[cfg(feature = "physics3d")]
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]

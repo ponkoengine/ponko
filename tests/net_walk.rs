@@ -6,7 +6,7 @@
 use ponko::d2;
 use ponko::d3;
 use ponko::net::{
-    ClientStats, Level, LinkQuality, Mover2D, Mover3D, NetMessages, Replica, Replicate, Replicated, Replication,
+    ClientStats, LevelView, LinkQuality, Mover2D, Mover3D, NetMessages, Replica, Replicate, Replicated, Replication,
     SpawnPlayer,
 };
 use ponko::prelude::*;
@@ -142,7 +142,7 @@ fn hero_shape() -> d2::Collider {
     d2::Collider::rect(vec2(10.0, 14.0))
 }
 
-fn run_2d(hero: &mut Mover2D, pad: &Pad, level: &Level<'_>) {
+fn run_2d(hero: &mut Mover2D, pad: &Pad, level: &LevelView<'_>) {
     hero.velocity.x = f32::from(pad.run) * 110.0;
     if pad.down {
         hero.drop_through();
@@ -258,7 +258,7 @@ fn it_answers_in_the_same_tick() {
     assert!(asked > 700 && asked - answered <= 1, "{answered} of {asked}");
 }
 
-fn run_3d(hero: &mut Mover3D, pad: &Pad, level: &Level<'_>) {
+fn run_3d(hero: &mut Mover3D, pad: &Pad, level: &LevelView<'_>) {
     hero.velocity.x = f32::from(pad.run) * 4.0;
     hero.velocity.z = f32::from(pad.side) * 4.0;
     if pad.jump && hero.grounded {
@@ -391,8 +391,8 @@ fn what_a_step_costs() {
         }
     }
     // Once, a second in: the character stands.
-    let now = |level: &Level<'_>| (0.99..1.01).contains(&level.time);
-    let flat = move |hero: &mut Mover2D, _: &Pad, level: &Level<'_>| {
+    let now = |level: &LevelView<'_>| (0.99..1.01).contains(&level.time);
+    let flat = move |hero: &mut Mover2D, _: &Pad, level: &LevelView<'_>| {
         run_2d(hero, &Pad::default(), level);
         if now(level) {
             let tiles = MAP.concat().bytes().filter(|t| *t != b'.').count();
@@ -404,7 +404,7 @@ fn what_a_step_costs() {
     platformer()
         .replication(Replication::new().predicted_in_level::<Mover2D, Pad>(flat))
         .run_headless(90);
-    let solid = move |hero: &mut Mover3D, _: &Pad, level: &Level<'_>| {
+    let solid = move |hero: &mut Mover3D, _: &Pad, level: &LevelView<'_>| {
         run_3d(hero, &Pad::default(), level);
         if now(level) {
             time("3D, 12 boxes", *hero, |walker, run| {
