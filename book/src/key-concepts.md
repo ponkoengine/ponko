@@ -30,7 +30,8 @@ game.run();               // or game.run_headless(600) in a test
 - `run_headless(ticks)` runs that many simulation ticks with no window and
   no GPU, and returns the world, so a test can check it. See
   [Headless runs and testing](headless.md).
-- Options such as `.fixed_hz(120)` or `.physics()` go on the same builder.
+- Options such as `.fixed_hz(120)` or `.physics(vec2(0.0, 980.0))` (2D physics
+  with this gravity) go on the same builder.
   [Getting started](getting-started.md#setup-on-the-builder) has the order
   the builder accepts calls in.
 
