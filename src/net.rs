@@ -1038,7 +1038,7 @@ impl Lockstep {
     pub fn set_input<T: Serialize>(&mut self, input: &T) {
         self.pending.clear();
         serde_json::to_writer(&mut self.pending, input)
-            .expect("Lockstep::send: input serialization failed; fix the input type serializer");
+            .expect("Lockstep::set_input: input serialization failed; fix the input type serializer");
         let (len, limit) = (self.pending.len(), self.input_limit());
         if len > limit {
             self.pending.clear();

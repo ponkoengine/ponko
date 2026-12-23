@@ -296,3 +296,138 @@ fn a_press_is_seen_once_while_a_rollback_session_stalls_and_runs_ticks_again() {
     assert!(expected > 5 && !waiting, "{expected} {waiting}");
     assert_eq!((seen.ticks.pressed[0], seen.ticks.released[0]), (expected, expected));
 }
+
+/// How the game stops while its menu is up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Pause {
+    Clock,
+    State,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+enum Screen {
+    Playing,
+    Paused,
+}
+
+/// Jumps, shots and ticks with a held direction, as the simulation saw them.
+#[derive(Default, Debug, PartialEq)]
+struct Hero {
+    jumps: u32,
+    shots: u32,
+    held: u32,
+    walked: u32,
+}
+
+/// The player chooses "Resume" with `press` and `release`, `at` frames into
+/// the menu, holding a direction; then presses the button again.
+fn resume_with(pause: Pause, fps: f64, at: u32, press: InputEvent, release: InputEvent) -> Hero {
+    let (mut game, mut ctx) = game();
+    game = game
+        .state(Screen::Playing)
+        .state_screen(Screen::Paused, crate::ui::ScreenMode::Modal, |ctx| {
+            let menu = ctx.ui.root().layout(crate::ui::UiLayout::fill()).id();
+            let full = crate::ui::UiLayout::fill();
+            ctx.ui.button(menu, "Resume").layout(full).focused().closes_screen();
+            menu
+        });
+    let _ = game.add_system(
+        crate::game::Phase::AfterPhysics,
+        (|ctx: &mut Ctx| {
+            let input = &ctx.input;
+            let (jump, fire) = (input.action_pressed("jump"), input.action_released("fire"));
+            let held = input.action_down("jump") || input.key_down(Key::Space);
+            let walk = input.key_down(Key::D);
+            let hero = ctx.world.resource_mut::<Hero>();
+            hero.jumps += u32::from(jump);
+            hero.shots += u32::from(fire);
+            hero.held += u32::from(held);
+            hero.walked += u32::from(walk);
+        })
+        .run_if(crate::state::in_state(Screen::Playing)),
+    );
+    run_setups(std::mem::take(&mut game.setups), &mut ctx).unwrap();
+    ctx.world.insert_resource(Hero::default());
+    let mut map = ActionMap::default();
+    map.button("jump", (Key::Space, GamepadButton::South));
+    map.button("fire", MouseButton::Left);
+    ctx.input.set_actions(map);
+    ctx.input.feed(InputEvent::GamepadConnected(PAD));
+    ctx.input.feed(InputEvent::MouseMove(Vec2::new(400.0, 300.0)));
+    let mut clock = Clock::new(60);
+    for _ in 0..20 {
+        window_frame(&mut game, &mut ctx, &mut clock, 1.0 / fps);
+    }
+    ctx.push_state(Screen::Paused);
+    for _ in 0..20 {
+        window_frame(&mut game, &mut ctx, &mut clock, 1.0 / fps);
+    }
+    assert!(ctx.ui.top_screen().is_some(), "the menu is up");
+    if pause == Pause::Clock {
+        ctx.time.pause();
+    }
+    ctx.input.feed(InputEvent::Key(Key::D, true));
+    for _ in 0..at {
+        window_frame(&mut game, &mut ctx, &mut clock, 1.0 / fps);
+    }
+    *ctx.world.resource_mut::<Hero>() = Hero::default();
+    ctx.input.feed(press.clone());
+    window_frame(&mut game, &mut ctx, &mut clock, 1.0 / fps);
+    if ctx.ui.top_screen().is_none() {
+        ctx.time.resume();
+    }
+    for _ in 0..10 {
+        window_frame(&mut game, &mut ctx, &mut clock, 1.0 / fps);
+    }
+    ctx.input.feed(release.clone());
+    window_frame(&mut game, &mut ctx, &mut clock, 1.0 / fps);
+    ctx.time.resume();
+    for _ in 0..30 {
+        window_frame(&mut game, &mut ctx, &mut clock, 1.0 / fps);
+    }
+    assert!(ctx.ui.top_screen().is_none(), "it closed the menu");
+    let hero = std::mem::take(ctx.world.resource_mut::<Hero>());
+    // Pressed anew, it is the game's again.
+    ctx.input.feed(press);
+    for _ in 0..10 {
+        window_frame(&mut game, &mut ctx, &mut clock, 1.0 / fps);
+    }
+    ctx.input.feed(release);
+    for _ in 0..10 {
+        window_frame(&mut game, &mut ctx, &mut clock, 1.0 / fps);
+    }
+    let again = ctx.world.resource::<Hero>();
+    assert_eq!(
+        again.jumps + again.shots,
+        1,
+        "{pause:?} at {fps} fps: a new press works"
+    );
+    hero
+}
+
+#[test]
+fn the_press_that_chose_resume_is_not_the_games() {
+    let choices = [
+        (InputEvent::Key(Key::Space, true), InputEvent::Key(Key::Space, false)),
+        (
+            InputEvent::GamepadButton(PAD, GamepadButton::South, true),
+            InputEvent::GamepadButton(PAD, GamepadButton::South, false),
+        ),
+        (
+            InputEvent::Mouse(MouseButton::Left, true),
+            InputEvent::Mouse(MouseButton::Left, false),
+        ),
+    ];
+    for pause in [Pause::Clock, Pause::State] {
+        for fps in [30.0, 60.0, 240.0] {
+            for at in 0..4 {
+                for (press, release) in &choices {
+                    let hero = resume_with(pause, fps, at, press.clone(), release.clone());
+                    let what = format!("{press:?}, {pause:?}, {fps} fps, frame {at}: {hero:?}");
+                    assert_eq!((hero.jumps, hero.shots, hero.held), (0, 0, 0), "{what}");
+                    assert!(hero.walked > 0, "a held direction walks on: {what}");
+                }
+            }
+        }
+    }
+}

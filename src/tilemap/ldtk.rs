@@ -305,6 +305,8 @@ pub(super) fn read(text_: &str, path: &str, wanted: Option<&str>, reader: &mut R
                 num_or(l, "__pxTotalOffsetY", 0.0) as f32,
             ),
             parallax: Vec2::ONE - Vec2::new(factor("parallaxFactorX"), factor("parallaxFactorY")),
+            repeat_x: false,
+            repeat_y: false,
             opacity: num_or(l, "__opacity", 1.0) as f32,
             tint: Color::WHITE,
             visible: flag(l, "visible", true),

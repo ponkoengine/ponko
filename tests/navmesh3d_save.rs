@@ -252,10 +252,10 @@ fn the_inputs_hash_changes_with_any_geometry_or_setting_and_with_nothing_else() 
     let changed = [
         settings.with_agent_radius(0.31),
         settings.with_agent_height(1.9),
-        settings.with_max_climb(0.5),
-        settings.with_max_slope(40.0),
+        settings.with_step_height(0.5),
+        settings.with_max_slope(40f32.to_radians()),
         settings.with_cell_size(0.25),
-        settings.with_cell_height(0.12),
+        settings.with_cell_height(0.06),
         settings.with_tile_size(48),
         settings.with_carving(true),
     ];
