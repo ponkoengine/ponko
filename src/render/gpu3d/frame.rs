@@ -107,6 +107,9 @@ pub(super) struct FrameUniform {
     pub(super) weather_map: [[f32; 4]; 2],
     /// Its amounts, 16 to a row (`MapWindow::amounts`).
     pub(super) weather_amounts: [[f32; 4]; 64],
+    /// Baked lighting's lowest probe (xyz; w 0), measured from the render
+    /// origin as every position here is (see `baked.wgsl`).
+    pub(super) baked_probes: [f32; 4],
 }
 
 /// `m` (world to clip) as seen from `origin` instead of zero: `m` times the
@@ -162,6 +165,9 @@ pub(super) fn relative_frame(abs: &FrameUniform, rel: &Relative, kit: bool) -> F
     if f.terrain_height[0][2] > 0.0 {
         f.terrain_height[0][0] -= o.x;
         f.terrain_height[0][1] -= o.z;
+    }
+    for i in 0..3 {
+        f.baked_probes[i] -= o[i];
     }
     if f.weather_map[0][3] != 0.0 {
         f.weather_map[0][0] -= o.x;
@@ -300,6 +306,7 @@ mod tests {
             weather,
             weather_map,
             weather_amounts,
+            baked_probes,
         );
         let names: Vec<&str> = rust.iter().map(|(name, _)| *name).collect();
         assert_eq!(names, declared_fields(), "every field of FrameUniform is listed here");
