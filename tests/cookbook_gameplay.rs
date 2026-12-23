@@ -25,29 +25,24 @@ struct Player;
 // ANCHOR: shoot
 #[derive(Component)]
 struct Gun {
-    ready_at: f64, // simulation time of the next shot
+    ready: Cooldown, // `Cooldown::new(0.25)`: four shots a second
 }
 
 #[derive(Component)]
 struct Bullet {
     velocity: Vec2,
-    life: f32, // seconds left
 }
 
 fn shoot(ctx: &mut Ctx) {
-    let now = ctx.time.sim_time();
     let firing = ctx.input.key_down(Key::Space);
     ctx.world.query::<(&mut Gun, &Transform)>().for_each(|(gun, t)| {
-        if firing && now >= gun.ready_at {
-            gun.ready_at = now + 0.25; // four shots a second
+        if firing && gun.ready.try_use(&ctx.time) {
             let aim = Vec2::from_angle(t.rotation);
             // Commands wait until the system is done, and `spawn` hands back the entity.
             ctx.commands.spawn((
                 Transform::at(t.position + aim * 20.0),
-                Bullet {
-                    velocity: aim * 600.0,
-                    life: 0.5,
-                },
+                Bullet { velocity: aim * 600.0 },
+                Lifetime::seconds(0.5), // then it is gone, by itself
             ));
         }
     });
@@ -58,14 +53,8 @@ fn shoot(ctx: &mut Ctx) {
 fn fly_bullets(ctx: &mut Ctx) {
     let dt = ctx.time.dt();
     ctx.world
-        .query::<(Entity, &mut Bullet, &mut Transform)>()
-        .for_each(|(e, bullet, t)| {
-            t.position += bullet.velocity * dt;
-            bullet.life -= dt;
-            if bullet.life <= 0.0 {
-                ctx.commands.despawn(e); // gone at the end of this system
-            }
-        });
+        .query::<(&Bullet, &mut Transform)>()
+        .for_each(|(bullet, t)| t.position += bullet.velocity * dt);
 }
 // ANCHOR_END: bullet_life
 
@@ -73,8 +62,13 @@ fn fly_bullets(ctx: &mut Ctx) {
 fn holding_fire_shoots_four_bullets_a_second_in_the_aimed_direction() {
     let mut world = Game::new("shoot", 640, 480)
         .setup(|ctx| {
-            ctx.world
-                .spawn((Player, Gun { ready_at: 0.0 }, Transform::at(vec2(100.0, 100.0))));
+            ctx.world.spawn((
+                Player,
+                Gun {
+                    ready: Cooldown::new(0.25),
+                },
+                Transform::at(vec2(100.0, 100.0)),
+            ));
         })
         .sim_system(shoot)
         .input_scenario(hold(InputScenario::new(), Key::Space, 0, 55))
@@ -97,8 +91,8 @@ fn bullets_fly_and_vanish_after_half_a_second() {
             ctx.world.spawn((
                 Bullet {
                     velocity: vec2(600.0, 0.0),
-                    life: 0.5,
                 },
+                Lifetime::seconds(0.5),
                 Transform::at(Vec2::ZERO),
             ));
         })
@@ -114,8 +108,8 @@ fn bullets_fly_and_vanish_after_half_a_second() {
             ctx.world.spawn((
                 Bullet {
                     velocity: vec2(600.0, 0.0),
-                    life: 0.5,
                 },
+                Lifetime::seconds(0.5),
                 Transform::at(Vec2::ZERO),
             ));
         })
@@ -236,44 +230,33 @@ fn damage_lowers_health_and_the_last_point_removes_the_entity() {
 }
 
 // ANCHOR: invincibility
-const INVINCIBLE_SECS: f32 = 1.0; // how long a hit protects
 const BLINK_SECS: f32 = 0.1; // how long each blink phase lasts
 
-/// On an entity that was just hurt: the seconds of protection left.
+/// On anything a hit protects for a while: `HitGuard(Cooldown::new(1.0))`.
 #[derive(Component)]
-struct Invincible {
-    left: f32,
-}
+struct HitGuard(Cooldown);
 
 /// Like `apply_damage`, but a protected entity ignores the hit, and a hit that lands protects.
 fn hurt(ctx: &mut Ctx) {
     for hit in ctx.events.read::<Damage>() {
-        if ctx.world.get::<Invincible>(hit.target).is_some() {
+        let guard = ctx.world.get_mut::<HitGuard>(hit.target);
+        if guard.is_some_and(|g| !g.0.try_use(&ctx.time)) {
             continue; // still protected
         }
-        let Some(health) = ctx.world.get_mut::<Health>(hit.target) else {
-            continue;
-        };
-        health.hp = (health.hp - hit.amount).max(0);
-        ctx.world.insert(hit.target, Invincible { left: INVINCIBLE_SECS });
+        if let Some(health) = ctx.world.get_mut::<Health>(hit.target) {
+            health.hp = (health.hp - hit.amount).max(0);
+        }
     }
 }
 
-/// Counts the protection down and blinks the sprite while it lasts.
+/// Blinks the sprite while the protection lasts.
 fn blink(ctx: &mut Ctx) {
-    let dt = ctx.time.dt();
     ctx.world
-        .query::<(Entity, &mut Invincible, &mut Sprite)>()
-        .for_each(|(e, protection, sprite)| {
-            protection.left -= dt;
-            if protection.left <= 0.0 {
-                sprite.color.a = 1.0;
-                ctx.commands.remove::<Invincible>(e); // hurtable again
-            } else {
-                // Faint in every other phase of BLINK_SECS.
-                let phase = (protection.left / BLINK_SECS) as u32;
-                sprite.color.a = if phase.is_multiple_of(2) { 1.0 } else { 0.25 };
-            }
+        .query::<(&HitGuard, &mut Sprite)>()
+        .for_each(|(guard, sprite)| {
+            let phase = (guard.0.left(&ctx.time) / BLINK_SECS) as u32;
+            // Faint in every other phase; 0, unprotected, is a full one.
+            sprite.color.a = if phase.is_multiple_of(2) { 1.0 } else { 0.25 };
         });
 }
 // ANCHOR_END: invincibility
@@ -289,8 +272,11 @@ fn a_hit_protects_for_a_second_the_sprite_blinks_and_the_next_hit_lands_after() 
     let world = Game::new("invincibility", 640, 480)
         .setup(|ctx| {
             ctx.world.insert_resource(Seen::default());
-            ctx.world
-                .spawn((Health { hp: 10, max: 10 }, Sprite::new(Texture::NONE)));
+            ctx.world.spawn((
+                Health { hp: 10, max: 10 },
+                HitGuard(Cooldown::new(1.0)),
+                Sprite::new(Texture::NONE),
+            ));
         })
         .sim_system(|ctx: &mut Ctx| {
             // Three hits: at the start, while protected, and after it ended.
@@ -307,7 +293,7 @@ fn a_hit_protects_for_a_second_the_sprite_blinks_and_the_next_hit_lands_after() 
                 now = (health.hp, sprite.color.a);
             });
             let (hp, alpha) = now;
-            let protected = ctx.world.query::<&Invincible>().count() == 1;
+            let protected = ctx.world.query::<&HitGuard>().iter().any(|g| !g.0.ready(&ctx.time));
             let seen = ctx.world.resource_mut::<Seen>();
             seen.hp.push(hp);
             seen.alpha.push(alpha);

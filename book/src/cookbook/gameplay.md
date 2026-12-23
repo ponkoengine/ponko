@@ -30,7 +30,7 @@ A gun that fires while the key is held, but no faster than its cooldown allows. 
 
 ## Bullets that fly and expire
 
-Each bullet moves along its velocity and removes itself after its time is up. Without that, a game that shoots all day ends up simulating a million bullets that left the screen long ago.
+Each bullet moves along its velocity. The `Lifetime` it was spawned with takes it out of the world when its time is up. Without that, a game that shoots all day ends up simulating a million bullets that left the screen long ago.
 
 <div class="lang-pair">
 <div>
@@ -93,7 +93,7 @@ Anything that hurts sends a `Damage` event; one system keeps the books. A second
 
 ## Invincibility frames after a hit
 
-After a hit the player cannot be hurt for a moment, and blinks so that you can see it. A hit that lands adds an `Invincible` component with the seconds left; the damage system ignores a target that has one. A second system counts it down, makes the sprite faint in every other phase of a tenth of a second, and takes the component off when time is up. The lengths are named constants, so you can tune them. The recipe reuses `Health` and `Damage` from the recipe above.
+After a hit the player cannot be hurt for a moment, and blinks so that you can see it. A hit uses up a cooldown, and only a hit that finds it ready counts. A second system makes the sprite faint in every other phase of a tenth of a second while the cooldown runs. The recipe reuses `Health` and `Damage` from the recipe above.
 
 Rust only for now: the C++ half has not been written.
 

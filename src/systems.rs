@@ -24,6 +24,7 @@
 //! | `step_physics3d` (feature `physics3d`) | `PHYSICS3D` | `Game::physics3d` | `Physics` |
 //! | `interpolate_physics` (feature `physics`) | `INTERPOLATE_PHYSICS` | `Game::physics` | `Frame` |
 //! | `interpolate_physics3d` (feature `physics3d`) | `INTERPOLATE_PHYSICS3D` | `Game::physics3d` | `Frame` |
+//! | [`expire_lifetimes`] | `EXPIRE_LIFETIMES` | always | end of `SimLast` |
 //! | `update_animators` | `UPDATE_ANIMATORS` | always (`3d`) | end of `Animate` |
 //! | [`update_skeletons2d`] | `UPDATE_SKELETONS2D` | always | end of `Animate` |
 //! | [`update_particles`] | `UPDATE_PARTICLES` | always | end of `Animate` |
@@ -85,6 +86,14 @@ pub fn update_animators(ctx: &mut Ctx) {
 /// does nothing.
 pub fn update_skeletons2d(ctx: &mut Ctx) {
     ctx.update_skeletons2d();
+}
+
+/// Despawns every entity whose [`Lifetime`](crate::timers::Lifetime) is
+/// over, with what is attached to it, and fades the sprites of those that
+/// asked for it. The game runs it at the end of every tick
+/// ([`Systems::EXPIRE_LIFETIMES`](crate::game::Systems::EXPIRE_LIFETIMES)).
+pub fn expire_lifetimes(ctx: &mut Ctx) {
+    crate::timers::expire_lifetimes(ctx);
 }
 
 /// Advances every 2D [`ParticleEmitter`](crate::d2::ParticleEmitter) and,
