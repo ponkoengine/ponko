@@ -2397,7 +2397,7 @@ static void physics_queries2d() {
             CHECK(swept && near(swept->distance, 80));
             swept = ctx.cast_box({0, 0}, {20, 20}, 0, {1, 0}, 1000);
             CHECK(swept && near(swept->distance, 80));
-            swept = ctx.cast_capsule({0, 0}, 20, 5, {1, 0}, 1000);
+            swept = ctx.cast_capsule({0, 0}, 30, 5, {1, 0}, 1000);
             CHECK(swept && near(swept->distance, 85));
             std::vector<PonkoEntity> found;
             ctx.overlap_point({0, 100}, found);
@@ -2410,7 +2410,7 @@ static void physics_queries2d() {
             CHECK(found.size() == 1 && ponko::bits(found[0]) == post);
             ctx.overlap_box({0, 50}, {120, 4}, 1.5707964f, found, ponko::filter2d{}.with_sensors());
             CHECK(found.size() == 1 && ponko::bits(found[0]) == sensor);
-            ctx.overlap_capsule({300, 0}, 10, 2, found);
+            ctx.overlap_capsule({300, 0}, 14, 2, found);
             CHECK(found.size() == 1 && ponko::bits(found[0]) == post);
             auto closest = ctx.closest_point({0, 0}, 500);
             CHECK(closest && ponko::bits(closest->entity) == wall && near(closest->distance, 90) && !closest->inside);
@@ -3717,7 +3717,7 @@ static void headless_wrapper_calls() {
             auto swept = ctx.cast_sphere3d({0, 0, 0}, 0.5f, {0, 0, 1}, 100);
             CHECK(swept && std::fabs(swept->distance - 3.5f) < 1e-3f);
             CHECK(!ctx.cast_sphere3d({0, 0, 0}, 0.5f, {0, 1, 0}, 100));
-            auto capsule = ctx.cast_capsule3d({0, 0, 0}, 2, 0.5f, {0, 0, 1}, 100);
+            auto capsule = ctx.cast_capsule3d({0, 0, 0}, 3, 0.5f, {0, 0, 1}, 100);
             CHECK(capsule && std::fabs(capsule->distance - 3.5f) < 1e-3f);
             // Overlaps: a box around the wall finds it and not the ball.
             std::vector<PonkoEntity> found;
@@ -3762,7 +3762,7 @@ static void headless_wrapper_calls() {
             wall = world.spawn(ponko::transform3d_at({0, 0, 5}), ponko::fixed_body3d(), ponko::box_collider({2, 2, 2}));
             ball = world.spawn(ponko::transform3d_at({0, 0, 10}), ponko::dynamic_body3d(), ponko::sphere_collider(0.5f));
             plain = world.spawn(ponko::transform3d_at({30, 0, 0}));
-            auto pole = world.spawn(ponko::transform3d_at({50, 0, 0}), ponko::kinematic_body3d(), ponko::capsule_collider3d(1, 0.25f));
+            auto pole = world.spawn(ponko::transform3d_at({50, 0, 0}), ponko::kinematic_body3d(), ponko::capsule_collider3d(1.5f, 0.25f));
             CHECK(world.get<ponko::rigid_body3d>(pole).kind == PONKO_BODY_KINEMATIC);
         });
     CHECK(asked);

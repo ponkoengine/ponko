@@ -421,7 +421,7 @@ static void probe3d(const PonkoChunk* chunk, void* user) {
         s[0] = ponko_ctx_cast_ray3d_ex(l->ctx, origin, right, 50, &solid, &found, &hit);
         if (s[0] == PONKO_OK) { ++l->calls; if (found && ponko_entity_bits(hit.entity) == l->wall) ++l->found_wall; }
         s[1] = ponko_ctx_cast_sphere3d_ex(l->ctx, origin, 0.5f, right, 50, &solid, &found, &hit);
-        s[2] = ponko_ctx_cast_capsule3d_ex(l->ctx, origin, 1, 0.5f, right, 50, &solid, &found, &hit);
+        s[2] = ponko_ctx_cast_capsule3d_ex(l->ctx, origin, 2, 0.5f, right, 50, &solid, &found, &hit);
         s[3] = ponko_ctx_overlap_sphere3d_ex(l->ctx, at_wall, 1, &solid, entities, 4, &n);
         s[4] = ponko_ctx_closest_point3d_ex(l->ctx, origin, 50, &solid, &found, &near);
         s[5] = ponko_ctx_penetrations3d_ex(l->ctx, ponko_collider3d_sphere(1), (PonkoVec3){8.4f, 0, 0},
