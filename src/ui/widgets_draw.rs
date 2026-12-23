@@ -109,6 +109,10 @@ impl Ui {
     }
 }
 
+/// The least space a control keeps between its left and right edges and what
+/// it draws, as a share of the theme's spacing.
+pub(super) const FRAMED_SIDE: f32 = 0.75;
+
 /// Whether `widget` frames its text in a box (a control): its text is
 /// centred on its height and kept three quarters of the theme's spacing
 /// from its sides.

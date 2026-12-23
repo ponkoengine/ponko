@@ -1452,3 +1452,104 @@ fn a_node_with_pointer_events_off_passes_the_click_through() {
     assert_eq!(ui.hit_test(vec2(50.0, 10.0)), Some(overlay));
     let _ = button;
 }
+
+fn field_frame(pointer: Vec2, pressed: bool, held: bool, released: bool) -> UiInput {
+    UiInput {
+        pointer,
+        pressed,
+        held,
+        released,
+        dt: 1.0 / 60.0,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_click_in_a_long_text_puts_the_caret_under_the_pointer_and_selects_nothing() {
+    let view = vec2(800.0, 600.0);
+    let mut ui = Ui::default();
+    let root = ui.root().layout(UiLayout::fill()).id();
+    let long: String = ('a'..='z').cycle().take(60).collect();
+    let field = ui
+        .text_input(root)
+        .text(&long)
+        .layout(UiLayout::fixed(200.0, 30.0))
+        .id();
+    ui.push_modeless(root);
+    ui.frame(view, &UiInput::default());
+    ui.set_focus(field);
+    let end = UiInput {
+        end: true,
+        ..Default::default()
+    };
+    ui.frame(view, &end);
+
+    let middle = vec2(100.0, 15.0);
+    let mut typed_at = Vec::new();
+    for frames in [1, 8] {
+        ui.frame(view, &end);
+        ui.frame(view, &field_frame(middle, true, true, false));
+        for _ in 0..frames {
+            ui.frame(view, &field_frame(middle, false, true, false));
+        }
+        ui.frame(view, &field_frame(middle, false, false, true));
+        assert_eq!(ui.selected_text(), Some(""), "nothing is selected");
+        let typed = UiInput {
+            text: "!".into(),
+            ..Default::default()
+        };
+        ui.frame(view, &typed);
+        let text = ui.text(field).unwrap().to_string();
+        assert_eq!(text.len(), 61, "nothing was deleted");
+        typed_at.push(text.find('!').unwrap());
+        ui.set_text(field, &long);
+    }
+    assert_eq!(typed_at[0], typed_at[1], "holding the button moves nothing");
+    assert!((20..58).contains(&typed_at[0]), "in the part shown: {typed_at:?}");
+
+    // Past the right end it scrolls that way and selects to there.
+    ui.frame(
+        view,
+        &UiInput {
+            home: true,
+            ..Default::default()
+        },
+    );
+    ui.frame(view, &field_frame(vec2(20.0, 15.0), true, true, false));
+    for _ in 0..240 {
+        ui.frame(view, &field_frame(vec2(260.0, 15.0), false, true, false));
+    }
+    ui.frame(view, &field_frame(vec2(260.0, 15.0), false, false, true));
+    let selected = ui.selected_text().unwrap();
+    assert!(selected.len() > 50 && long.ends_with(selected), "{selected}");
+}
+
+#[test]
+fn an_area_with_nothing_to_scroll_takes_no_press_and_no_wheel() {
+    let view = vec2(300.0, 200.0);
+    let mut ui = Ui::default();
+    let root = ui.root().layout(UiLayout::fill()).id();
+    let page = ui.scroll_area(root).layout(UiLayout::fill()).id();
+    let short = ui.scroll_area(page).layout(UiLayout::row(100.0)).id();
+    let button = ui.button(short, "Buy").layout(UiLayout::row(40.0)).id();
+    ui.panel(page).layout(UiLayout::row(400.0));
+    ui.push_modeless(root);
+    ui.frame(view, &UiInput::default());
+
+    let edge = vec2(ui.rect(button).unwrap().max.x - 3.0, 20.0);
+    ui.frame(view, &field_frame(edge, true, true, false));
+    ui.frame(view, &field_frame(edge, false, true, false));
+    ui.frame(view, &field_frame(edge, false, false, true));
+    assert_eq!(ui.next_event(), Some(UiEvent::Clicked(button)));
+
+    let wheel = UiInput {
+        pointer: edge,
+        wheel: vec2(0.0, 40.0),
+        ..Default::default()
+    };
+    ui.frame(view, &wheel);
+    assert_eq!(ui.scroll(page), Some(vec2(0.0, 40.0)));
+    ui.frame(view, &field_frame(edge, true, true, false));
+    ui.frame(view, &field_frame(edge - vec2(0.0, 30.0), false, true, false));
+    assert_eq!(ui.scroll(page), Some(vec2(0.0, 70.0)), "a drag scrolls the page too");
+}
