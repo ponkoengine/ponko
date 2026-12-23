@@ -11,22 +11,35 @@ pub struct Component {
     pub name: String,
     /// Its JSON Schema, if it was described.
     pub schema: Option<Value>,
-    /// What a new one is; `None` if it has no defaults of its own.
+    /// What a new one is, without the fields that have to be given; `None`
+    /// if nothing is known.
     pub default: Option<Value>,
     /// Of the game, not the engine.
     pub from_game: bool,
 }
 
-/// Every known component by name.
+impl Component {
+    /// `value` with the fields it leaves out filled in from the default.
+    pub fn filled(&self, value: &Value) -> Value {
+        self.default.as_ref().map_or_else(|| value.clone(), |d| fill(d, value))
+    }
+}
+
+/// Every known component by name, and the resources levels keep.
 #[derive(Debug, Clone, Default)]
 pub struct Catalog {
     list: BTreeMap<String, Component>,
+    resources: BTreeMap<String, Component>,
+    /// Goes up with every change.
+    version: usize,
 }
 
 /// Components the editor keeps for itself: shown by the name field, the
 /// hierarchy or the prefab tools, not as a section of the inspector.
-pub const INTERNAL: [&str; 7] = [
+pub const INTERNAL: [&str; 9] = [
     "EntityName",
+    "Hidden",
+    "Disabled",
     "Children",
     "Attached",
     "Attached3D",
@@ -41,7 +54,10 @@ impl Catalog {
     /// with what only the game knows in their schemas, such as the names of
     /// its collision layers.
     pub fn add(&mut self, list: &Value, from_game: bool) {
-        for item in list["components"].as_array().into_iter().flatten() {
+        self.version += 1;
+        let of = |kind: &str| list[kind].as_array().cloned().unwrap_or_default();
+        let all = of("components").into_iter().map(|item| (item, true));
+        for (item, is_component) in all.chain(of("resources").into_iter().map(|item| (item, false))) {
             let Some(name) = item["name"].as_str() else { continue };
             let known = |value: &Value| (!value.is_null()).then(|| value.clone());
             let component = Component {
@@ -50,7 +66,12 @@ impl Catalog {
                 default: known(&item["default"]),
                 from_game,
             };
-            match self.list.entry(component.name.clone()) {
+            let to = if is_component {
+                &mut self.list
+            } else {
+                &mut self.resources
+            };
+            match to.entry(component.name.clone()) {
                 Entry::Vacant(free) => drop(free.insert(component)),
                 Entry::Occupied(mut engine) => {
                     if component.schema.is_some() {
@@ -64,6 +85,17 @@ impl Catalog {
     /// Forgets the game's components, before reading them again.
     pub fn forget_game(&mut self) {
         self.list.retain(|_, c| !c.from_game);
+        self.resources.retain(|_, c| !c.from_game);
+        self.version += 1;
+    }
+
+    /// Another number whenever something in it changed.
+    pub fn version(&self) -> usize {
+        self.version
+    }
+
+    pub fn resource(&self, name: &str) -> Option<&Component> {
+        self.resources.get(name)
     }
 
     pub fn get(&self, name: &str) -> Option<&Component> {
@@ -81,22 +113,32 @@ impl Catalog {
         match name {
             "Sprite" => return json!({ "texture": "shape:square" }),
             "Model" => return json!({ "mesh": "shape:cube" }),
+            // Those that are one number start as what does something.
+            "RenderLayers" => return json!(1),
+            "ReceivesDecals" => return json!(0xFFFF),
+            "LodHysteresis" => return json!(0.1),
+            "LodFadeTime" => return json!(0.5),
+            "CharacterAnimator" => return json!({ "file": "", "play": "", "fade": 0.15, "root_motion": false }),
+            "Brain" => return json!({ "tree": "", "period": 1 }),
             _ => {}
         }
         let Some(component) = self.get(name) else {
             return json!({});
         };
-        let made = || component.schema.as_ref().map(blank);
-        component.default.clone().or_else(made).unwrap_or_else(|| json!({}))
+        let made = component.schema.as_ref().map(blank);
+        match (made, &component.default) {
+            // The default may lack what has to be given.
+            (Some(made), Some(default)) if made.is_object() => fill(&made, default),
+            (_, Some(default)) => default.clone(),
+            (Some(made), None) => made,
+            (None, None) => json!({}),
+        }
     }
 
     /// The whole value of a component: `value` with the fields it leaves
     /// out filled in from the default.
     pub fn filled(&self, name: &str, value: &Value) -> Value {
-        match self.get(name).and_then(|c| c.default.as_ref()) {
-            Some(default) => fill(default, value),
-            None => value.clone(),
-        }
+        self.get(name).map_or_else(|| value.clone(), |c| c.filled(value))
     }
 }
 
@@ -126,6 +168,9 @@ pub fn blank(schema: &Value) -> Value {
     if let Some(first) = schema["enum"].as_array().and_then(|names| names.first()) {
         return first.clone();
     }
+    if schema["format"] == "entity" {
+        return json!(ponko::prelude::Entity::NOBODY.to_bits());
+    }
     match schema["type"].as_str() {
         Some("boolean") => json!(false),
         Some("integer") => json!(0),
@@ -147,6 +192,44 @@ pub fn blank(schema: &Value) -> Value {
             Value::Object(blanks.collect::<Map<_, _>>())
         }
         _ => Value::Null,
+    }
+}
+
+/// Whether `value` can be where `schema` is.
+pub fn accepts(schema: &Value, value: &Value) -> bool {
+    if let Some(options) = schema["anyOf"].as_array() {
+        return options.iter().any(|option| accepts(option, value));
+    }
+    if let Some(names) = schema["enum"].as_array() {
+        return names.contains(value);
+    }
+    match schema["type"].as_str() {
+        Some("null") => value.is_null(),
+        Some("boolean") => value.is_boolean(),
+        Some("string") => value.is_string(),
+        Some("number") => value.is_number(),
+        Some("integer") => value.is_i64() || value.is_u64(),
+        Some("array") => value.as_array().is_some_and(|list| {
+            let long = |key: &str, or: usize| schema[key].as_u64().map_or(or, |n| n as usize);
+            let fits = (long("minItems", 0)..=long("maxItems", usize::MAX)).contains(&list.len());
+            let first = schema["prefixItems"].as_array();
+            fits && list.iter().enumerate().all(|(i, item)| {
+                let schema = first.and_then(|first| first.get(i)).unwrap_or(&schema["items"]);
+                accepts(schema, item)
+            })
+        }),
+        Some("object") => value.as_object().is_some_and(|map| {
+            let Some(fields) = schema["properties"].as_object() else {
+                let each = &schema["additionalProperties"];
+                return map.values().all(|value| accepts(each, value));
+            };
+            // One of several shapes is told by its only field.
+            (fields.len() != 1 || fields.keys().all(|name| map.contains_key(name)))
+                && map
+                    .iter()
+                    .all(|(name, value)| fields.get(name).is_some_and(|schema| accepts(schema, value)))
+        }),
+        _ => true,
     }
 }
 
@@ -199,6 +282,19 @@ mod tests {
         assert_eq!(filled, json!({ "speed": 2.0, "feet": { "left": 5, "right": 1 } }));
         catalog.forget_game();
         assert!(catalog.get("Sprite").is_some());
+    }
+
+    #[test]
+    fn values_are_told_apart_by_their_schema() {
+        let color = json!({ "type": "object", "properties": { "r": { "type": "number" }, "g": { "type": "number" } } });
+        assert!(accepts(&color, &json!({ "r": 1.0 })));
+        assert!(!accepts(&color, &json!({ "size": 1.0 })));
+        let circle = json!({ "type": "object", "properties": { "Circle": color } });
+        assert!(!accepts(&circle, &json!({})) && accepts(&circle, &json!({ "Circle": {} })));
+        let two = json!({ "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 });
+        assert!(accepts(&two, &json!([1, 2.5])) && !accepts(&two, &json!([1])) && !accepts(&two, &json!([1, "a"])));
+        assert!(accepts(&json!({ "type": "string", "enum": ["A"] }), &json!("A")));
+        assert!(!accepts(&json!({ "type": "integer" }), &json!(1.5)));
     }
 
     #[test]

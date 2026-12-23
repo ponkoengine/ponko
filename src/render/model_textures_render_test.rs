@@ -81,7 +81,7 @@ fn video_memory(gpu: &TestGpu, loaded: &Loaded) -> u64 {
     let mut tally = MemoryTally::default();
     for (image, blocks) in loaded.images.iter().zip(&loaded.blocks) {
         let texture = match blocks {
-            Some(blocks) => super::blocks::upload(&gpu.device, &gpu.queue, "model texture", &[blocks]),
+            Some(blocks) => super::blocks::upload(&gpu.device, &gpu.queue, "model texture", &[blocks], true),
             None => {
                 let (width, height, rgba) = image;
                 let size = wgpu::Extent3d {

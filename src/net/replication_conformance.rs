@@ -16,6 +16,7 @@
 //! | Bytes per client stay within the budget; higher priority entities are fresher | `the_budget_caps_bandwidth_and_sends_the_most_important_first` |
 //! | Interest: only entities near a client's own reach it; ones that leave are despawned there | `interest_sends_nearby_entities_and_despawns_ones_that_leave` |
 //! | Owned entities are predicted exactly under loss and jitter (no corrections), and agree with the server | `owned_entities_predict_exactly_under_loss_and_jitter` |
+//! | What the server moves is simulated in the tick it arrives, drawn as a slide (or at once when it is far) and told as `Corrected` | `a_push_is_simulated_at_once_and_drawn_as_a_slide` |
 //! | An ownership handoff moves prediction to the new owner | `an_ownership_handoff_moves_prediction_to_the_new_owner` |
 //! | Events arrive once, in order, both ways, under loss | `events_arrive_once_and_in_order_both_ways_under_loss` |
 //! | Raw events (bytes, declared by name, for C and C++) arrive once, unchanged, both ways, under loss, in one order with typed events | `raw_events_arrive_once_unchanged_and_in_order_with_typed_ones` |
@@ -66,7 +67,7 @@ use super::scripted::{Network, Shared, addr, port};
 use crate::error::ErrorKind;
 use crate::events::Events;
 use crate::net::{
-    InterestConfig, InterestTier, Interpolate, MAX_RAW_EVENT_BYTES, MessageEvent, NetEvent, NetMessages, PeerId,
+    Corrected, InterestConfig, InterestTier, MAX_RAW_EVENT_BYTES, MessageEvent, NetEvent, NetMessages, PeerId,
     Quantize, RawEvent, RawField, RawType, Replica, Replicate, Replicated, Replication, ReplicationRole, ResendStats,
 };
 
@@ -78,19 +79,6 @@ pub(super) const STEP: Duration = Duration::from_micros(16_667);
 pub(super) struct Pos {
     #[replicate(min = -2000.0, max = 2000.0, step = 0.01)]
     pub(super) at: Vec2,
-}
-
-impl Interpolate for Pos {
-    fn interpolate(a: &Self, b: &Self, span: f32, t: f32) -> Self {
-        Self {
-            at: Vec2::interpolate(&a.at, &b.at, span, t),
-        }
-    }
-    fn extrapolate(prev: &Self, last: &Self, span: f32, ahead: f32) -> Self {
-        Self {
-            at: Vec2::extrapolate(&prev.at, &last.at, span, ahead),
-        }
-    }
 }
 
 /// A replicated number, set at once.
@@ -674,6 +662,52 @@ fn owned_entities_predict_exactly_under_loss_and_jitter() {
         .map(|&e| s.sides[1].world.get::<Replica>(e).unwrap().is_mine())
         .collect();
     assert_eq!(mine.iter().filter(|m| **m).count(), 1, "client 1 owns one");
+}
+
+#[test]
+fn a_push_is_simulated_at_once_and_drawn_as_a_slide() {
+    let rep = || declarations().smooth_corrections::<Body>(0.1, 50.0);
+    let mut s = Session::scripted(1, rep, |n| {
+        n.delay = 3;
+        n.jitter = 2;
+    });
+    s.join(120);
+    let owner = s.me(1);
+    let body = s.sides[0].world.spawn((Body::default(), Replicated::owned_by(owner)));
+    s.run(60, |_, _| {});
+
+    let x = |world: &mut World| world.query::<&Body>().iter().next().unwrap().at.x;
+    // Where the server puts it, and the longest jump a frame may show.
+    for (to, jump) in [(20.0, 6.0), (320.0, 1000.0)] {
+        s.sides[0].world.get_mut::<Body>(body).unwrap().at.x = to;
+        let mut shown = vec![x(&mut s.sides[1].world)];
+        let mut told = Vec::new();
+        for _ in 0..60 {
+            s.step(|i, side| {
+                if i == 1 {
+                    let simulated = x(&mut side.world);
+                    for c in side.events.read::<Corrected>() {
+                        told.push((c.component.clone(), c.distance));
+                        assert_eq!(simulated, to, "the simulation has it in the same tick");
+                    }
+                    assert!(told.is_empty() || simulated == to);
+                }
+            });
+            // More frames than ticks, as on a fast display.
+            for alpha in [0.3, 0.6, 0.9] {
+                let client = &mut s.sides[1];
+                client.rep.frame(&mut client.world, alpha);
+                shown.push(x(&mut client.world));
+            }
+        }
+        let steps: Vec<f32> = shown.windows(2).map(|w| w[1] - w[0]).filter(|d| *d != 0.0).collect();
+        assert!(steps.iter().all(|d| *d > 0.0 && *d < jump), "{steps:?}");
+        assert_eq!(steps.len() == 1, to > 100.0, "a slide, and a teleport: {steps:?}");
+        assert!(close(vec2(*shown.last().unwrap(), 0.0), vec2(to, 0.0)));
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!(told[0].0, "Body");
+        assert!(told[0].1 > 19.0);
+    }
 }
 
 #[test]

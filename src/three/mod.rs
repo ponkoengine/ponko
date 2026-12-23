@@ -179,6 +179,8 @@ pub use texture_transforms::{TextureMap, TextureTransformOverrides};
 pub(crate) mod view_model;
 pub use view_model::{HeldItem, VIEW_MODEL_LAYER, ViewModel};
 
+pub(crate) use animator::character;
+pub use animator::character::{CharacterAnimator, PlayOnce};
 pub use animator::{
     AnimationGraph, AnimationLayer, AnimationState, Animator, JointMask, LayerBlend, LayerId, Motion, MotionChild,
     RootMotion,
@@ -2048,6 +2050,8 @@ pub(crate) struct Assets3D {
     /// Clips a file had before it was exported again without them: they
     /// play on, and follow the file when it has them again.
     pub lost_clips: std::collections::HashMap<crate::assets::Origin, Vec<AnimationClip>>,
+    /// The clips of the files characters play by name, each set once.
+    pub characters: Vec<std::sync::Arc<character::Library>>,
     /// While hot reload applies changed models: which image files changed.
     pub(crate) image_changes: Option<model_reload::ImageChanges>,
     /// The lights and cameras glTF files place, by where they were found.
@@ -2101,6 +2105,9 @@ pub(crate) struct Assets3D {
     /// Baked lighting set with `Graphics::set_baked_lighting` that the
     /// renderer hasn't taken yet: `Some(None)` takes it away.
     pub(crate) baked_upload: Option<Option<bake::BakedLayers>>,
+    /// What each water body made, for `water::update_water` to free when
+    /// the body is gone.
+    pub(crate) water_parts: Vec<crate::water::WaterParts>,
     /// Meshes' and materials' data kept for world bakes
     /// (`Graphics::keep_bake_sources`); `None` while off.
     pub(crate) bake_sources: Option<bake::BakeSources>,

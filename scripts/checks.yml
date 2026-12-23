@@ -291,7 +291,7 @@ jobs:
           # geometry compressed with meshopt (meshoptimizer's C++ decoder).
           - name: compressed textures and geometry
             scope: -p ponko
-            args: --features 3d,basis-universal,gltf-meshopt
+            args: --features gpu-tests,basis-universal,gltf-meshopt
           # Mesh simplification into levels of detail (meshoptimizer's C++
           # simplifier), its tests and its example.
           - name: mesh simplification
@@ -413,14 +413,14 @@ jobs:
           - os: macos-latest
             name: 3d feature
             scope: -p ponko
-            args: --features 3d
+            args: --features gpu-tests
           - os: windows-latest
             name: default features
             args: ""
           - os: windows-latest
             name: 3d feature
             scope: -p ponko
-            args: --features 3d
+            args: --features gpu-tests
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -457,7 +457,7 @@ jobs:
           - name: default features
             args: --workspace --all-targets
           - name: 3d feature
-            args: -p ponko --all-targets --features 3d
+            args: -p ponko --all-targets --features gpu-tests
           - name: accessibility adapter
             args: -p ponko --all-targets --features accessibility
           - name: engine without default features
@@ -540,11 +540,11 @@ jobs:
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "Linux" ]; then
-            cargo test --workspace --no-fail-fast
+            cargo test --workspace --features ponko/gpu-tests --no-fail-fast
           elif [ "$RUNNER_OS" = "Windows" ]; then
-            cargo test --workspace --no-fail-fast --bins --test '*'
+            cargo test --workspace --features ponko/gpu-tests --no-fail-fast --bins --test '*'
           else
-            cargo test --workspace --no-fail-fast --lib --bins --tests
+            cargo test --workspace --features ponko/gpu-tests --no-fail-fast --lib --bins --tests
           fi
       - name: Build examples
         if: ${{ !cancelled() && runner.os != 'Windows' }}
@@ -604,7 +604,7 @@ jobs:
       # These features match the workspace test union from FFI and benchmarks.
       # Shards reuse these binaries and runtime DLLs without recompiling.
       - name: Archive unit and render tests
-        run: cargo nextest archive -p ponko --lib --features physics,physics3d,navmesh,text-shaping --archive-file target/windows-unit.tar.zst
+        run: cargo nextest archive -p ponko --lib --features physics,physics3d,navmesh,text-shaping,gpu-tests --archive-file target/windows-unit.tar.zst
       - uses: actions/upload-artifact@v7
         with:
           name: windows-unit-tests
@@ -967,11 +967,11 @@ jobs:
       # "Windows only". On Windows it needs PONKO_DLSS_SDK (the developer's
       # copy of NVIDIA's DLSS SDK), so it is run by hand there, on Direct3D 12
       # and on Vulkan (WGPU_BACKEND=dx12, then vulkan): `cargo test -p ponko
-      # --features dlss --lib -- dlss capabilities` must pass, and on a GPU
+      # --features dlss,gpu-tests --lib -- dlss capabilities` must pass, and on a GPU
       # without DLSS answer "not available" without crashing.
       - name: Tests, experimental DLSS
         if: ${{ !cancelled() && runner.os != 'Windows' }}
-        run: cargo test -p ponko --no-fail-fast --features dlss --lib -- dlss capabilities
+        run: cargo test -p ponko --no-fail-fast --features dlss,gpu-tests --lib -- dlss capabilities
       # The code that reaches wgpu's Metal objects through `as_hal` (MetalFX
       # upscaling and frame generation, paced presentation, HDR metadata, the
       # video memory figures), in a debug build on a Mac's GPU: only a debug
@@ -984,7 +984,7 @@ jobs:
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         env:
           PONKO_REQUIRE_GPU: 1
-        run: cargo test -p ponko --no-fail-fast --features 3d --lib -- metalfx upscale_render_test paced_present hdr_metadata gpu_memory_render_test
+        run: cargo test -p ponko --no-fail-fast --features gpu-tests --lib -- metalfx upscale_render_test paced_present hdr_metadata gpu_memory_render_test
       # The screen-reader adapters (opt-in). Every OS: the UI's semantics as
       # AccessKit data, the adapter's own logic, and that the feature builds.
       # macOS: an `NSView` is asked what a screen reader asks, on the main
@@ -2515,4 +2515,4 @@ jobs:
         run: cargo test -p ponko --features 3d,compressed-textures,gltf-meshopt,image-webp --test known_content -- --nocapture
       - name: Drawn against the screenshots (offscreen GPU)
         if: ${{ !cancelled() }}
-        run: cargo test -p ponko --lib --features 3d,compressed-textures,gltf-meshopt,image-webp,image-gif known_samples_are_drawn -- --nocapture
+        run: cargo test -p ponko --lib --features gpu-tests,compressed-textures,gltf-meshopt,image-webp,image-gif known_samples_are_drawn -- --nocapture

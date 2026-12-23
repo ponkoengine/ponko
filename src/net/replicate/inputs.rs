@@ -12,8 +12,10 @@ use std::sync::Arc;
 use ponko_ecs::{Component, Entity, World};
 
 use super::ClientStats;
+use super::PositionFn;
 use super::bits::{BitReader, BitWriter};
 use super::fields::{FieldSpec, Replicate, quantize_in_place, read_words, schema_of, schema_of_value, write_words};
+use super::smoothing::{self, Fade};
 use super::wire::INPUT_REDUNDANCY;
 use crate::net::{
     PeerId,
@@ -122,6 +124,18 @@ pub(crate) trait InputStream: Send + Sync {
     fn client_release(&mut self, world: &mut World, e: Entity);
     /// Forgets all runtime state (a new session).
     fn reset(&mut self);
+
+    /// Corrections of predicted kind `kind` fade; false if it isn't one.
+    fn smooth(&mut self, kind: usize, fade: Fade) -> bool;
+    /// How far apart two places are is measured by `position`.
+    fn measure_by(&mut self, position: PositionFn);
+    /// Client: what was corrected since this was last emptied: the kind, the
+    /// entity and how far.
+    fn corrections(&mut self) -> &mut Vec<(usize, Entity, f32)>;
+    /// Smoothed kinds have their simulated value again.
+    fn undraw(&self, world: &mut World);
+    /// Smoothed kinds get the value to draw.
+    fn draw(&self, world: &mut World, alpha: f32, dt: f32);
 }
 
 /// One predicted component kind, typed on the input.
@@ -140,16 +154,30 @@ pub(crate) trait PredictedKind<I>: Send + Sync {
         unsent: Unapplied<'_, I>,
         scratch: &mut Vec<u32>,
         stats: &mut ClientStats,
-    );
+    ) -> Option<f32>;
     fn release(&self, world: &mut World, e: Entity);
+    /// Its corrections fade, and it is drawn between its ticks.
+    fn smooth(&mut self, _fade: Fade) {}
+    /// After a tick of `e`.
+    fn ticked(&self, _world: &mut World, _e: Entity) {}
+    fn undraw(&self, _world: &mut World) {}
+    fn draw(&self, _world: &mut World, _alpha: f32, _dt: f32) {}
 }
 
 /// The inputs a client sent that the server hasn't applied yet (oldest
 /// first, numbered without gaps), and the number of the next one.
 #[derive(Clone, Copy)]
 pub(crate) struct Unapplied<'a, I> {
+    pub(crate) position: Option<&'a PositionFn>,
     pub(crate) inputs: &'a VecDeque<(u16, I)>,
     pub(crate) next_seq: u16,
+}
+
+impl<I> Unapplied<'_, I> {
+    /// Where `e` is, as the game measures.
+    pub(crate) fn place(&self, world: &World, e: Entity) -> Option<glam::Vec3> {
+        self.position.and_then(|p| p(world, e))
+    }
 }
 
 /// The step a predicted kind runs for one input, on both sides.
@@ -170,6 +198,7 @@ pub(crate) struct Predicted<S, I> {
     pub(crate) kind: usize,
     pub(crate) step: Step<S, I>,
     words: usize,
+    fade: Option<Fade>,
 }
 
 impl<S: Replicate, I> Predicted<S, I> {
@@ -178,6 +207,7 @@ impl<S: Replicate, I> Predicted<S, I> {
             kind,
             step,
             words: schema_of::<S>().len(),
+            fade: None,
         }
     }
 }
@@ -231,7 +261,7 @@ where
         unsent: Unapplied<'_, I>,
         scratch: &mut Vec<u32>,
         stats: &mut ClientStats,
-    ) {
+    ) -> Option<f32> {
         scratch.resize(self.words, 0);
         let mut server = world.get::<S>(e).cloned().unwrap_or_default();
         read_words(&mut server, words);
@@ -264,34 +294,70 @@ where
             } else {
                 world.insert(e, state);
             }
-            return;
+            world.remove::<smoothing::Drawn<S>>(e);
+            return None;
         }
-        let Some(ack) = ack else { return };
-        let Some(ps) = world.get_mut::<PredictionState<S, I>>(e) else {
-            return;
-        };
+        let ack = ack?;
+        let ps = world.get_mut::<PredictionState<S, I>>(e)?;
         if crate::net::parts::seq_diff(ack, ps.start) < 0 {
-            return; // nothing applied since predicting started
+            return None; // nothing applied since predicting started
         }
-        match ps
+        let corrected = match ps
             .prediction
             .reconcile(ack, server, |s, i| step_quantized(step, s, i, scratch))
         {
-            Reconciled::Confirmed => stats.confirmed += 1,
+            Reconciled::Confirmed => {
+                stats.confirmed += 1;
+                false
+            }
             Reconciled::Corrected { replayed, .. } => {
                 stats.corrections += 1;
                 stats.replayed += replayed as u64;
+                true
             }
-            Reconciled::Ignored => {}
-        }
+            Reconciled::Ignored => false,
+        };
         let state = ps.prediction.state().clone();
-        if let Some(s) = world.get_mut::<S>(e) {
-            *s = state;
+        let from = unsent.place(world, e);
+        let was = std::mem::replace(world.get_mut::<S>(e)?, state.clone());
+        if !corrected {
+            return None;
         }
+        let distance = match (from, unsent.place(world, e)) {
+            (Some(from), Some(to)) => from.distance(to),
+            _ => smoothing::farthest_float(&was, &state),
+        };
+        if let Some(fade) = self.fade {
+            smoothing::corrected(world, e, &was, &state, distance, fade);
+        }
+        Some(distance)
     }
 
     fn release(&self, world: &mut World, e: Entity) {
         world.remove::<PredictionState<S, I>>(e);
+        world.remove::<smoothing::Drawn<S>>(e);
+    }
+
+    fn smooth(&mut self, fade: Fade) {
+        self.fade = Some(fade);
+    }
+
+    fn ticked(&self, world: &mut World, e: Entity) {
+        if self.fade.is_some() {
+            smoothing::ticked::<S>(world, e);
+        }
+    }
+
+    fn undraw(&self, world: &mut World) {
+        if self.fade.is_some() {
+            smoothing::undraw::<S>(world);
+        }
+    }
+
+    fn draw(&self, world: &mut World, alpha: f32, dt: f32) {
+        if let Some(fade) = self.fade {
+            smoothing::draw::<S>(world, alpha, dt, fade);
+        }
     }
 }
 
@@ -316,6 +382,8 @@ pub(crate) struct Inputs<I: Replicate> {
     pub(crate) proto: I,
     scratch: Vec<u32>,
     step_scratch: Vec<u32>,
+    position: Option<PositionFn>,
+    corrected: Vec<(usize, Entity, f32)>,
 }
 
 impl<I: Replicate> Inputs<I> {
@@ -342,6 +410,8 @@ impl<I: Replicate> Inputs<I> {
             proto,
             scratch: Vec::new(),
             step_scratch: Vec::new(),
+            position: None,
+            corrected: Vec::new(),
         }
     }
 
@@ -429,6 +499,9 @@ impl<I: Replicate> InputStream for Inputs<I> {
         quantize_in_place(&mut input, &mut self.scratch);
         self.apply(world, owned, PeerId::HOST, &input);
         self.current.insert(PeerId::HOST, input);
+        for &(_, e) in owned {
+            self.steps.iter().for_each(|step| step.ticked(world, e));
+        }
     }
 
     fn forget(&mut self, peer: PeerId) {
@@ -447,6 +520,7 @@ impl<I: Replicate> InputStream for Inputs<I> {
         for &e in mine {
             for step in &self.steps {
                 step.client_predict(world, e, &input, seq, &mut self.step_scratch);
+                step.ticked(world, e);
             }
         }
         if self.unacked.len() == UNACKED {
@@ -490,19 +564,24 @@ impl<I: Replicate> InputStream for Inputs<I> {
     ) {
         for step in &self.steps {
             if step.kind() == kind {
-                step.client_state(
+                let distance = step.client_state(
                     world,
                     e,
                     words,
                     ack,
                     epoch,
                     Unapplied {
+                        position: self.position.as_ref(),
                         inputs: &self.unacked,
                         next_seq: self.next_seq,
                     },
                     &mut self.step_scratch,
                     stats,
                 );
+                // Nobody drains it where no tick begins; 64 are plenty.
+                if let Some(distance) = distance.filter(|_| self.corrected.len() < 64) {
+                    self.corrected.push((kind, e, distance));
+                }
             }
         }
     }
@@ -521,5 +600,31 @@ impl<I: Replicate> InputStream for Inputs<I> {
         self.allowances.clear();
         self.current.clear();
         self.local = None;
+        self.corrected.clear();
+    }
+
+    fn smooth(&mut self, kind: usize, fade: Fade) -> bool {
+        let mut found = false;
+        for step in self.steps.iter_mut().filter(|s| s.kind() == kind) {
+            step.smooth(fade);
+            found = true;
+        }
+        found
+    }
+
+    fn measure_by(&mut self, position: PositionFn) {
+        self.position = Some(position);
+    }
+
+    fn corrections(&mut self) -> &mut Vec<(usize, Entity, f32)> {
+        &mut self.corrected
+    }
+
+    fn undraw(&self, world: &mut World) {
+        self.steps.iter().for_each(|step| step.undraw(world));
+    }
+
+    fn draw(&self, world: &mut World, alpha: f32, dt: f32) {
+        self.steps.iter().for_each(|step| step.draw(world, alpha, dt));
     }
 }

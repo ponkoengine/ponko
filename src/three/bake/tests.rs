@@ -404,9 +404,9 @@ fn the_gpu_layers_start_with_the_header_and_the_rectangle_table() {
     let at = HEADER_TEXELS as usize + 2 * ids[3];
     assert_eq!(texel(at), [r.x as f32, r.y as f32, r.width as f32, r.height as f32]);
     assert_eq!(texel(at + 1)[0], r.page as f32);
-    // The probe grid's origin, from its two parts.
-    let origin = Vec3::from_slice(&texel(1)[..3]) + Vec3::from_slice(&texel(2)[..3]);
-    assert!((origin - baked.probes.as_ref().unwrap().origin).abs().max_element() < 1e-3);
+    // The probe grid: its spacing here, its lowest probe beside the header.
+    assert_eq!(texel(1)[3], 2.0);
+    assert_eq!(layers.probe_origin, baked.probes.as_ref().unwrap().origin);
     // Compressed: the two-layer header, and a byte a texel for the pages
     // (two layers at least).
     assert!(baked.is_compressed());

@@ -302,7 +302,13 @@ fn frame(world: &mut World, ctx: &mut Ctx) {
     }
     if let Some(down) = world.auto {
         world.globe.zoom(if down { 0.03 } else { -0.03 });
-        if world.globe.distance <= 8_000.0 || world.globe.distance >= 2.0e7 {
+        // Each way ends at its own end: it starts farther out than the way up stops.
+        let arrived = if down {
+            world.globe.distance <= 8_000.0
+        } else {
+            world.globe.distance >= 2.0e7
+        };
+        if arrived {
             world.auto = None;
         }
     }

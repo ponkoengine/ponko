@@ -152,6 +152,49 @@ pub fn place_3d(tx: &mut Tx, id: Id, to: &d3::Transform) {
     tx.set(id, "Transform3D", write_3d(to));
 }
 
+/// Where `id` is as seen from what it hangs off, if it hangs off anything.
+/// In 2D its size is its own.
+pub fn local_2d(doc: &Document, id: Id) -> Option<d2::Transform> {
+    let link = doc.component(id, "Attached")?;
+    Some(d2::Transform {
+        position: floats(link.get("offset"), [0.0; 2]).into(),
+        rotation: link.get("rotation").and_then(Value::as_f64).unwrap_or(0.0) as f32,
+        scale: read_2d(doc.component(id, "Transform2D")?).scale,
+    })
+}
+
+/// As [`local_2d`], in 3D.
+pub fn local_3d(doc: &Document, id: Id) -> Option<d3::Transform> {
+    doc.component(id, "Transform3D")?;
+    let link = doc.component(id, "Attached3D")?;
+    Some(link.get("offset").map_or_else(d3::Transform::default, read_3d))
+}
+
+/// Puts `id` at `to` as seen from what it hangs off.
+pub fn place_local_2d(tx: &mut Tx, id: Id, to: &d2::Transform) {
+    let Some(mut link) = tx.doc().component(id, "Attached").cloned() else {
+        return place_2d(tx, id, to);
+    };
+    link["offset"] = nums(&to.position.to_array());
+    link["rotation"] = num(to.rotation);
+    tx.set(id, "Attached", link);
+    if let Some(mut at) = world_2d(tx.doc(), id) {
+        at.scale = to.scale;
+        tx.set(id, "Transform2D", write_2d(&at));
+    }
+}
+
+pub fn place_local_3d(tx: &mut Tx, id: Id, to: &d3::Transform) {
+    let Some(mut link) = tx.doc().component(id, "Attached3D").cloned() else {
+        return place_3d(tx, id, to);
+    };
+    link["offset"] = write_3d(to);
+    tx.set(id, "Attached3D", link);
+    if let Some(at) = world_3d(tx.doc(), id) {
+        tx.set(id, "Transform3D", write_3d(&at));
+    }
+}
+
 /// Hangs `id` off `parent` (or off nothing), leaving it where it is.
 pub fn set_parent(tx: &mut Tx, id: Id, parent: Option<Id>) {
     if parent.is_some_and(|parent| tx.doc().is_under(parent, id)) {

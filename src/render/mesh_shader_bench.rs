@@ -1,7 +1,7 @@
 //! Offscreen benchmark of the mesh-shader prototype against indexed
 //! indirect draws with distance levels (issue #164). No window is opened.
 //! Run explicitly, in release:
-//! `cargo test --release --lib --features 3d mesh_shader_benchmark -- --ignored --nocapture`
+//! `cargo test --release --lib --features gpu-tests mesh_shader_benchmark -- --ignored --nocapture`
 //! It prints one table per scene; the results and how to read them are in
 //! `crates/ponko_bench/MESH_SHADERS.md`. It skips where the adapter reports
 //! no mesh shaders.

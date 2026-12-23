@@ -120,8 +120,14 @@ fn keys(ctx: &mut Ctx) {
     if ctx.input.key_pressed(Key::R) {
         let car = ctx.world.resource::<Player>().car;
         if let Some(t) = ctx.world.get_mut::<Transform>(car) {
-            let p = t.position;
-            *t = Transform::at(vec3(p.x, height(p.x, p.z) + 1.5, p.z));
+            // Back onto the terrain if it drove off the edge; the body keeps its scale.
+            let edge = SIZE / 2.0 - 10.0;
+            let (x, z) = (t.position.x.clamp(-edge, edge), t.position.z.clamp(-edge, edge));
+            t.position = vec3(x, height(x, z) + 1.5, z);
+            t.rotation = Quat::IDENTITY;
+        }
+        if let Some(v) = ctx.world.get_mut::<Velocity>(car) {
+            *v = Velocity::default();
         }
     }
 }

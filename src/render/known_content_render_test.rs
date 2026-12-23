@@ -1056,7 +1056,7 @@ const FRAMES: usize = 60;
 
 /// Load time, memory, GPU memory and the GPU time of each pass of the two
 /// scenes, at each size and quality preset. Run explicitly, in release:
-/// `cargo test --release --lib --features 3d,compressed-textures known_scenes_benchmark -- --ignored --nocapture`
+/// `cargo test --release --lib --features gpu-tests,compressed-textures known_scenes_benchmark -- --ignored --nocapture`
 #[test]
 #[ignore = "a measurement: run in release on purpose"]
 fn known_scenes_benchmark() {

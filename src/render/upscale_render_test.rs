@@ -11,7 +11,7 @@
 //! frame's GPU time at 1440p and 4K.
 //!
 //! ```sh
-//! PONKO_UPSCALE_EVAL_OUT=/some/dir cargo test --release -p ponko --features 3d --lib \
+//! PONKO_UPSCALE_EVAL_OUT=/some/dir cargo test --release -p ponko --features gpu-tests --lib \
 //!     upscale_render_test -- --ignored --nocapture --test-threads 1
 //! ```
 use super::render_test_support::{self as support, Image};

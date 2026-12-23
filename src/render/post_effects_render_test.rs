@@ -250,7 +250,7 @@ fn depth_of_field_reads_the_scene_depth_as_a_float_texture_where_it_must() {
 /// `DepthOfField` docs state. (Split toning adds no pass: a few
 /// instructions per pixel of the tone mapping pass.) A pass's time doesn't
 /// depend on how the Rust was compiled, so this runs in the test profile:
-/// `cargo test --lib --features 3d post_effects_cost -- --ignored --nocapture`
+/// `cargo test --lib --features gpu-tests post_effects_cost -- --ignored --nocapture`
 #[test]
 #[ignore = "requires a GPU with timestamps; run explicitly for numbers"]
 fn post_effects_cost() {
