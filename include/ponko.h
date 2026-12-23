@@ -8097,6 +8097,10 @@ enum PonkoStatus ponko_ctx_net_level_loading(struct PonkoCtx *ctx, float *out_re
 enum PonkoStatus ponko_ctx_simulate_link(struct PonkoCtx *ctx,
                                          const struct PonkoLoopbackLink *link);
 
+enum PonkoStatus ponko_ctx_net_is_mine(struct PonkoCtx *ctx, uint64_t entity, bool *out_mine);
+
+enum PonkoStatus ponko_ctx_net_my_player(struct PonkoCtx *ctx, uint64_t *out_entity);
+
 enum PonkoStatus ponko_ctx_prefab_parts(struct PonkoCtx *ctx,
                                         uint64_t root,
                                         uint64_t *out_entities,
