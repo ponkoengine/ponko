@@ -244,10 +244,7 @@ fn a_loaded_slot_goes_on_with_the_simulation_clock() {
             if ctx.time.sim_tick() == 600 {
                 ctx.world.spawn((ReadyAt(ctx.time.sim_time() + 2.0),));
                 ctx.save_world("file").unwrap();
-                ctx.save_world_by_region("regions")
-                    .unwrap()
-                    .wait()
-                    .unwrap();
+                ctx.save_world_by_region("regions").unwrap().wait().unwrap();
             }
         })
         .run_headless(601, |ctx| ctx.world.reflect::<ReadyAt>());

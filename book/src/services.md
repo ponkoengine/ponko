@@ -146,7 +146,7 @@ changed, because the field now says the area:
 | `ctx.set_sim_speed(x)`, `ctx.sim_speed()` | `ctx.time.set_speed(x)`, `ctx.time.speed()` |
 | `ctx.feed_input(event)` | `ctx.input.feed(event)` |
 | `ctx.ui_insert_text(text)` | `ctx.input.insert_text(text)` |
-| `ctx.create_sound`, `ctx.try_load_sound` | `ctx.audio.create`, `ctx.audio.try_load` |
+| `ctx.create_sound`, `ctx.try_load_sound` | `ctx.audio.create`, `ctx.audio.try_load_sound` |
 | `ctx.play_sound_ex`, `ctx.play_sound_on`, `ctx.play_sound_at` | `ctx.audio.play_ex`, `ctx.audio.play_on`, `ctx.audio.play_at` |
 | `ctx.stop_sound`, `ctx.set_sound_effects` | `ctx.audio.stop`, `ctx.audio.set_effects` |
 | `ctx.audio_bus`, `ctx.set_audio_bus_volume`, `ctx.mute_audio_bus` | `ctx.audio.bus`, `ctx.audio.set_bus_volume`, `ctx.audio.mute_bus` |

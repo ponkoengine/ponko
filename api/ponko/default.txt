@@ -1220,12 +1220,12 @@ pub fn ponko::audio::Audio::render_offline(&mut self, f32) -> alloc::vec::Vec<[f
 pub fn ponko::audio::Audio::set_output_device(&mut self, core::option::Option<&str>) -> core::result::Result<(), ponko::error::Error>
 impl ponko::audio::Audio
 pub fn ponko::audio::Audio::create(&mut self, u32, &[f32]) -> ponko::audio::Sound
-pub fn ponko::audio::Audio::load(&mut self, &str) -> ponko::audio::Sound
+pub fn ponko::audio::Audio::load_sound(&mut self, &str) -> ponko::audio::Sound
 pub fn ponko::audio::Audio::play(&mut self, ponko::audio::Sound) -> ponko::audio::Playing
 pub fn ponko::audio::Audio::play_ex(&mut self, ponko::audio::Sound, ponko::audio::SoundParams) -> ponko::audio::Playing
 pub fn ponko::audio::Audio::started(&self) -> &[ponko::audio::SoundStarted]
 pub fn ponko::audio::Audio::stop(&mut self, ponko::audio::Playing)
-pub fn ponko::audio::Audio::try_load(&mut self, &str) -> core::result::Result<ponko::audio::Sound, ponko::error::Error>
+pub fn ponko::audio::Audio::try_load_sound(&mut self, &str) -> core::result::Result<ponko::audio::Sound, ponko::error::Error>
 pub fn ponko::audio::Audio::unlocked(&self) -> bool
 impl ponko::audio::Audio
 pub fn ponko::audio::Audio::free(&mut self, ponko::audio::Sound)

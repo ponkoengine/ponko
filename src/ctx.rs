@@ -360,7 +360,7 @@ pub struct Ctx {
     /// ```no_run
     /// # use ponko::prelude::*;
     /// # fn f(ctx: &mut Ctx) {
-    /// let hit = ctx.audio.load("hit.ogg");
+    /// let hit = ctx.audio.load_sound("hit.ogg");
     /// ctx.audio.play(hit);
     /// # }
     /// ```
@@ -1748,14 +1748,18 @@ mod tests {
         let file = dir.join("tone.wav");
         std::fs::write(&file, wav()).unwrap();
         let name = file.to_str().unwrap().to_string();
-        let from_folder = ctx.audio.load(&name);
+        let from_folder = ctx.audio.load_sound(&name);
         assert_eq!(ctx.assets.watcher.watched(), 1, "default-source sounds are watched");
         ctx.assets
             .add_source(crate::assets::MemorySource::new("mem").with(name.clone(), wav()));
-        let from_source = ctx.audio.load(&name);
+        let from_source = ctx.audio.load_sound(&name);
         assert_ne!(from_source, from_folder, "same name, other source: another sound");
         assert_eq!(ctx.assets.watcher.watched(), 1, "source sounds are not watched");
-        assert_eq!(ctx.audio.load(&name), from_source, "the source's copy stays cached");
+        assert_eq!(
+            ctx.audio.load_sound(&name),
+            from_source,
+            "the source's copy stays cached"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1768,7 +1772,7 @@ mod tests {
             .add_source(crate::assets::MemorySource::new("mem").with("theme.wav", wav()));
         let stream = ctx.audio.load_stream("theme.wav");
         assert_eq!(ctx.assets.watcher.watched(), 0, "streams are not watched");
-        let sound = ctx.audio.load("theme.wav");
+        let sound = ctx.audio.load_sound("theme.wav");
         assert_ne!(stream, sound);
         let origin = assets::Origin::Source {
             source: "mem".into(),
@@ -1779,7 +1783,7 @@ mod tests {
         // Freeing the stream forgets it: loading again makes a new one.
         ctx.free(stream);
         assert_ne!(ctx.audio.load_stream("theme.wav"), stream);
-        assert_eq!(ctx.audio.load("theme.wav"), sound);
+        assert_eq!(ctx.audio.load_sound("theme.wav"), sound);
     }
 
     #[cfg(feature = "3d")]

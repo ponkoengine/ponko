@@ -514,7 +514,7 @@ pub unsafe extern "C" fn ponko_ctx_load_sound(
             if out_sound.is_null() {
                 return Err(invalid("output is null"));
             }
-            out(out_sound, sound_to_c(c.audio.load(path)))
+            out(out_sound, sound_to_c(c.audio.load_sound(path)))
         })
     })
 }

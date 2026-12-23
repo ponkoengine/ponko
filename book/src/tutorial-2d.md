@@ -189,7 +189,7 @@ when the crab touches one:
   the step (`sim_system`), reads the new events, and keeps the ones between
   the crab and a sensor.
 - A coin is despawned and counted, and `ctx.audio.play` plays its sound,
-  loaded once at startup with `ctx.audio.load` ([Sound](audio.md)).
+  loaded once at startup with `ctx.audio.load_sound` ([Sound](audio.md)).
 - The flag sends a `LevelDone` event of our own
   ([Events](events.md)): nothing here needs to know who reacts to it. Steps
   4 and 5 do. Then the level starts over.

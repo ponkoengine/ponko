@@ -182,7 +182,7 @@ stomps and losses throw short bursts (`ParticleEmitter` with additive
 blending). Sprites animate from sprite sheets (`Animation`); the hero's sheet
 has idle, run, jump and fall frames, and it turns around with
 `Sprite::flip_x`, which mirrors only the picture. Sound
-effects are Ogg Vorbis files loaded with `ctx.audio.load`; the music is an Ogg
+effects are Ogg Vorbis files loaded with `ctx.audio.load_sound`; the music is an Ogg
 Vorbis loop streamed with `ctx.audio.load_stream`.
 
 ## Tests without a window
