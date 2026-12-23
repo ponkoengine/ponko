@@ -4111,10 +4111,10 @@ static void widget_gallery(ponko::ctx& ctx) {
 
     // ANCHOR: ui_neighbor
     // Up from the first control wraps around to the last one.
-    tree.set_neighbor(quality, ui::direction::up, fov);
+    tree.set_neighbor(quality, ui::focus_direction::up, fov);
     // ANCHOR_END: ui_neighbor
-    if (tree.neighbor(quality, ui::direction::up) != fov) std::abort();
-    tree.set_neighbor(quality, ui::direction::up, std::nullopt);
+    if (tree.neighbor(quality, ui::focus_direction::up) != fov) std::abort();
+    tree.set_neighbor(quality, ui::focus_direction::up, std::nullopt);
 
     // Drive it by hand, as a headless test would.
     const ponko::vec2 window{900, 700};

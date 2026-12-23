@@ -1632,6 +1632,20 @@ impl core::fmt::Debug for ponko_ffi::PonkoUiAxis
 pub fn ponko_ffi::PonkoUiAxis::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko_ffi::PonkoUiAxis
 impl core::marker::StructuralPartialEq for ponko_ffi::PonkoUiAxis
+#[repr(C)] pub enum ponko_ffi::PonkoUiDirection
+pub ponko_ffi::PonkoUiDirection::PONKO_UI_DIRECTION_DOWN
+pub ponko_ffi::PonkoUiDirection::PONKO_UI_DIRECTION_LEFT
+pub ponko_ffi::PonkoUiDirection::PONKO_UI_DIRECTION_RIGHT
+pub ponko_ffi::PonkoUiDirection::PONKO_UI_DIRECTION_UP
+impl core::clone::Clone for ponko_ffi::PonkoUiDirection
+pub fn ponko_ffi::PonkoUiDirection::clone(&self) -> Self
+impl core::cmp::Eq for ponko_ffi::PonkoUiDirection
+impl core::cmp::PartialEq for ponko_ffi::PonkoUiDirection
+pub fn ponko_ffi::PonkoUiDirection::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko_ffi::PonkoUiDirection
+pub fn ponko_ffi::PonkoUiDirection::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko_ffi::PonkoUiDirection
+impl core::marker::StructuralPartialEq for ponko_ffi::PonkoUiDirection
 #[repr(C)] pub enum ponko_ffi::PonkoUiDisplay
 pub ponko_ffi::PonkoUiDisplay::PONKO_UI_DISPLAY_FLEX
 pub ponko_ffi::PonkoUiDisplay::PONKO_UI_DISPLAY_GRID
@@ -8163,6 +8177,7 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_localize(*mut ponko_ffi::PonkoCtx, u64) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_name(*mut ponko_ffi::PonkoCtx, u64, u64, *mut core::ffi::primitives::c_char, usize, *mut usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_navigation(*mut ponko_ffi::PonkoCtx, u64, *mut ponko_ffi::PonkoUiNavigation) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_neighbor(*mut ponko_ffi::PonkoCtx, u64, u64, ponko_ffi::PonkoUiDirection, *mut u64) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_next_event(*mut ponko_ffi::PonkoCtx, u64, *mut ponko_ffi::PonkoUiEvent) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_next_event_ex(*mut ponko_ffi::PonkoCtx, u64, *mut ponko_ffi::PonkoUiEventEx) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_number(*mut ponko_ffi::PonkoCtx, u64, u64, *mut f64) -> ponko_ffi::PonkoStatus
@@ -8211,6 +8226,7 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_set_live_region(*mut ponko_ffi::PonkoCtx, u64, u64, u32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_set_name(*mut ponko_ffi::PonkoCtx, u64, u64, *const core::ffi::primitives::c_char) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_set_navigation(*mut ponko_ffi::PonkoCtx, u64, *const ponko_ffi::PonkoUiNavigation) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_set_neighbor(*mut ponko_ffi::PonkoCtx, u64, u64, ponko_ffi::PonkoUiDirection, u64) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_set_number(*mut ponko_ffi::PonkoCtx, u64, u64, f64) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_set_number_range(*mut ponko_ffi::PonkoCtx, u64, u64, f64, f64, f64) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ui_set_paint(*mut ponko_ffi::PonkoCtx, u64, u64, *const ponko_ffi::PonkoUiPaint) -> ponko_ffi::PonkoStatus

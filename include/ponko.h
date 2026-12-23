@@ -651,6 +651,13 @@ typedef enum PonkoUiExpanded {
   PONKO_UI_EXPANDED_OPEN,
 } PonkoUiExpanded;
 
+typedef enum PonkoUiDirection {
+  PONKO_UI_DIRECTION_UP,
+  PONKO_UI_DIRECTION_DOWN,
+  PONKO_UI_DIRECTION_LEFT,
+  PONKO_UI_DIRECTION_RIGHT,
+} PonkoUiDirection;
+
 typedef enum PonkoUiEventKind {
   PONKO_UI_EVENT_CLICKED,
   PONKO_UI_EVENT_CHANGED,
@@ -9995,6 +10002,18 @@ enum PonkoStatus ponko_ctx_ui_navigation(struct PonkoCtx *ctx,
 enum PonkoStatus ponko_ctx_ui_set_navigation(struct PonkoCtx *ctx,
                                              uint64_t target,
                                              const struct PonkoUiNavigation *navigation);
+
+enum PonkoStatus ponko_ctx_ui_set_neighbor(struct PonkoCtx *ctx,
+                                           uint64_t target,
+                                           uint64_t id,
+                                           enum PonkoUiDirection direction,
+                                           uint64_t neighbor);
+
+enum PonkoStatus ponko_ctx_ui_neighbor(struct PonkoCtx *ctx,
+                                       uint64_t target,
+                                       uint64_t id,
+                                       enum PonkoUiDirection direction,
+                                       uint64_t *out_neighbor);
 
 enum PonkoStatus ponko_ctx_create_ui_panel(struct PonkoCtx *ctx,
                                            uint64_t entity_bits,

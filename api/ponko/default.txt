@@ -8618,6 +8618,9 @@ impl ponko::prelude::Ui
 pub fn ponko::prelude::Ui::navigation(&self) -> &ponko::ui::UiNavigation
 pub fn ponko::prelude::Ui::set_navigation(&mut self, ponko::ui::UiNavigation)
 impl ponko::prelude::Ui
+pub fn ponko::prelude::Ui::neighbor(&self, ponko::prelude::UiId, ponko::ui::UiDirection) -> core::option::Option<ponko::prelude::UiId>
+pub fn ponko::prelude::Ui::set_neighbor(&mut self, ponko::prelude::UiId, ponko::ui::UiDirection, core::option::Option<ponko::prelude::UiId>)
+impl ponko::prelude::Ui
 pub fn ponko::prelude::Ui::scroll_to_row(&mut self, ponko::prelude::UiId, usize)
 pub fn ponko::prelude::Ui::set_table_cells(&mut self, ponko::prelude::UiId, usize, impl core::ops::function::Fn(&mut ponko::prelude::Ui, ponko::prelude::UiId) -> ponko::prelude::UiId + core::marker::Send + core::marker::Sync + 'static)
 pub fn ponko::prelude::Ui::set_table_columns(&mut self, ponko::prelude::UiId, impl core::iter::traits::collect::IntoIterator<Item = ponko::ui::UiColumn>)
@@ -11758,6 +11761,22 @@ impl core::hash::Hash for ponko::ui::UiChartKind
 pub fn ponko::ui::UiChartKind::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::ui::UiChartKind
 impl core::marker::StructuralPartialEq for ponko::ui::UiChartKind
+pub enum ponko::ui::UiDirection
+pub ponko::ui::UiDirection::Down
+pub ponko::ui::UiDirection::Left
+pub ponko::ui::UiDirection::Right
+pub ponko::ui::UiDirection::Up
+impl core::clone::Clone for ponko::ui::UiDirection
+pub fn ponko::ui::UiDirection::clone(&self) -> Self
+impl core::cmp::Eq for ponko::ui::UiDirection
+impl core::cmp::PartialEq for ponko::ui::UiDirection
+pub fn ponko::ui::UiDirection::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::ui::UiDirection
+pub fn ponko::ui::UiDirection::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for ponko::ui::UiDirection
+pub fn ponko::ui::UiDirection::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for ponko::ui::UiDirection
+impl core::marker::StructuralPartialEq for ponko::ui::UiDirection
 #[non_exhaustive] pub enum ponko::ui::UiEvent
 pub ponko::ui::UiEvent::AnimationDone(ponko::prelude::UiId)
 pub ponko::ui::UiEvent::Changed(ponko::prelude::UiId)
@@ -12173,6 +12192,9 @@ pub fn ponko::prelude::Ui::text_key(&self, ponko::prelude::UiId) -> core::option
 impl ponko::prelude::Ui
 pub fn ponko::prelude::Ui::navigation(&self) -> &ponko::ui::UiNavigation
 pub fn ponko::prelude::Ui::set_navigation(&mut self, ponko::ui::UiNavigation)
+impl ponko::prelude::Ui
+pub fn ponko::prelude::Ui::neighbor(&self, ponko::prelude::UiId, ponko::ui::UiDirection) -> core::option::Option<ponko::prelude::UiId>
+pub fn ponko::prelude::Ui::set_neighbor(&mut self, ponko::prelude::UiId, ponko::ui::UiDirection, core::option::Option<ponko::prelude::UiId>)
 impl ponko::prelude::Ui
 pub fn ponko::prelude::Ui::scroll_to_row(&mut self, ponko::prelude::UiId, usize)
 pub fn ponko::prelude::Ui::set_table_cells(&mut self, ponko::prelude::UiId, usize, impl core::ops::function::Fn(&mut ponko::prelude::Ui, ponko::prelude::UiId) -> ponko::prelude::UiId + core::marker::Send + core::marker::Sync + 'static)

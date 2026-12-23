@@ -5015,7 +5015,7 @@ using navigation = PonkoUiNavigation;
 /// The engine's default navigation.
 inline navigation default_navigation() { navigation n{}; n.struct_size = sizeof(navigation); n.version = PONKO_UI_NAVIGATION_VERSION; detail::check(ponko_ui_navigation_default(&n)); return n; }
 /// Which way the focus moves (`tree::set_neighbor`).
-enum class direction : std::uint32_t {
+enum class focus_direction : std::uint32_t {
     /// Up.
     up = PONKO_UI_DIRECTION_UP,
     /// Down.
@@ -5447,9 +5447,9 @@ public:
     /// Focuses `node` (an enabled, shown button, text input, toggle or slider on the top screen), as Tab would.
     void set_focus(id node) { detail::check(ponko_ctx_ui_set_focus(raw_, target_, node)); }
     /// Names the node the focus goes to from `node` in `way`; none: by position again. One way only.
-    void set_neighbor(id node, ui::direction way, std::optional<id> neighbor) { detail::check(ponko_ctx_ui_set_neighbor(raw_, target_, node, static_cast<PonkoUiDirection>(way), neighbor.value_or(none))); }
+    void set_neighbor(id node, ui::focus_direction way, std::optional<id> neighbor) { detail::check(ponko_ctx_ui_set_neighbor(raw_, target_, node, static_cast<PonkoUiDirection>(way), neighbor.value_or(none))); }
     /// The node named as `node`'s neighbour in `way`, if any.
-    std::optional<id> neighbor(id node, ui::direction way) const { id n = none; detail::check(ponko_ctx_ui_neighbor(raw_, target_, node, static_cast<PonkoUiDirection>(way), &n)); return maybe(n); }
+    std::optional<id> neighbor(id node, ui::focus_direction way) const { id n = none; detail::check(ponko_ctx_ui_neighbor(raw_, target_, node, static_cast<PonkoUiDirection>(way), &n)); return maybe(n); }
     /// Takes the focus away.
     void clear_focus() { detail::check(ponko_ctx_ui_clear_focus(raw_, target_)); }
     /// Marks `node` as the one its screen opens on: every push of it focuses `node`.
