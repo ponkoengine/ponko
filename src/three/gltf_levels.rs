@@ -124,8 +124,19 @@ impl Authored {
             let Some(h) = heights(&extras["ponko:lod"]).or_else(|| heights(&extras["ponko"]["lod"])) else {
                 continue;
             };
+            // The shapes of a `children` collider aren't levels.
+            let property = |n: usize, key: &str| {
+                let extras = &node(n)["extras"];
+                let value = extras[format!("ponko:{key}")].as_str();
+                value.or_else(|| extras["ponko"][key].as_str()).map(str::to_string)
+            };
+            let has_parts = property(i, "collider").as_deref() == Some("children");
+            let is_part = |c: usize| {
+                let name = node(c)["name"].as_str().unwrap_or_default();
+                has_parts && (property(c, "collider").is_some() || super::gltf_parts::named_shape(name, true).is_some())
+            };
             let mut children: Vec<(usize, String)> = (0..count)
-                .filter(|&c| parents[c] == Some(i) && meshes[c] && found.tag_of[c].is_none())
+                .filter(|&c| parents[c] == Some(i) && meshes[c] && found.tag_of[c].is_none() && !is_part(c))
                 .map(|c| (c, node(c)["name"].as_str().unwrap_or_default().to_string()))
                 .collect();
             if children.len() < 2 {
