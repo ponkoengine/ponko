@@ -12,6 +12,7 @@ mod dxc;
 mod flags;
 mod layout;
 mod notices;
+mod pe;
 mod smoke;
 
 use layout::{Built, FileCopy, Format, Game, Metadata, Os, PackMeta, Platform, Source};
@@ -672,6 +673,44 @@ fn feature_args(options: &Options) -> Vec<String> {
     out
 }
 
+/// Puts the icon, name and version into a Windows program; returns what to
+/// tell about it. A program they can't go into ships as it was built.
+fn windows_program(
+    plan: &mut layout::Plan,
+    game: &layout::Game,
+    icon: Option<&[u8]>,
+    engine: Option<&[String]>,
+) -> Vec<String> {
+    let mut notes = Vec::new();
+    let Some(entry) = plan.entries.iter_mut().find(|e| e.path == plan.program) else {
+        return notes;
+    };
+    let layout::Source::Copy(built) = &entry.source else {
+        return notes;
+    };
+    let file = entry.path.file_name().unwrap_or_default().to_string_lossy();
+    let about = pe::About {
+        name: &game.name,
+        version: &game.version,
+        file: &file,
+        icon,
+    };
+    let exe = std::fs::read(built).map_err(|e| format!("{}: {e}", built.display()));
+    let windowed = engine.is_some_and(|features| features.iter().any(|f| f == "window"));
+    if windowed && exe.as_deref().is_ok_and(|exe| pe::opens_a_console(exe) == Ok(true)) {
+        notes.push(
+            "Windows opens a console window beside the game: put \
+             `#![cfg_attr(not(debug_assertions), windows_subsystem = \"windows\")]` at the top of its main.rs"
+                .into(),
+        );
+    }
+    match exe.and_then(|exe| pe::with_resources(&exe, &about)) {
+        Ok(exe) => entry.source = layout::Source::Bytes(exe),
+        Err(e) => notes.push(format!("{file} has no icon, name and version in it: {e}")),
+    }
+    notes
+}
+
 /// What `build` made.
 struct BuildOutput {
     /// The executable (or the .wasm for the web).
@@ -1314,6 +1353,12 @@ pub fn package_command(options: &Options, cwd: &Path) -> Result<String, String> 
         .and_then(|plan| layout::with_libraries(plan, &libraries))
     };
     let plan = plan
+        .map(|mut plan| {
+            if platform.os == Os::Windows {
+                notes.extend(windows_program(&mut plan, &game, icon.as_deref(), engine.as_deref()));
+            }
+            plan
+        })
         .and_then(|plan| match dxc {
             Some(dxc) => dxc.add_to_plan(plan),
             None => Ok(plan),

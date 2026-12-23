@@ -771,6 +771,13 @@ impl ApplicationHandler<UserEvent> for App<'_> {
         }
 
         let attributes = Window::default_attributes().with_title(self.config.title.clone());
+        // The icon `ponko package` put into the program.
+        #[cfg(target_os = "windows")]
+        let attributes = {
+            use winit::platform::windows::WindowAttributesExtWindows;
+            let icon = super::window_service::program_icon();
+            attributes.with_window_icon(icon.clone()).with_taskbar_icon(icon)
+        };
         // A game has the whole screen: no status bar over it.
         #[cfg(target_os = "ios")]
         let attributes = {

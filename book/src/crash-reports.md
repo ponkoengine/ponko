@@ -468,4 +468,5 @@ name a line, to read with `ponko_ctx_storage_read`; C++'s
 - In a browser, the log isn't kept, and a backtrace has no frames (wasm has
   no backtraces); the message and location are there.
 - A Windows game built for the GUI subsystem (`windows_subsystem = "windows"`)
-  has no standard output to keep unless its launcher gives it one.
+  and started from Explorer has no standard output: the report keeps what the
+  game and the engine print from Rust, not what C libraries print.
