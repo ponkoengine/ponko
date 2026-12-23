@@ -137,6 +137,11 @@ ctx.world.query::<&mut Skeleton>().for_each(|s| {
 </div>
 </div>
 
+An event at the very start of a clip fires as the clip or state is entered
+there, once, and again at every loop. The events a state crosses up to a
+transition's exit time arrive before those of the state it moves to, at any
+frame rate. The 3D animator does the same.
+
 ## Blending and the state machine
 
 A file (or `SkeletonData::set_graph`) can give the skeleton a state
