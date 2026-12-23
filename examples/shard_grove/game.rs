@@ -334,10 +334,6 @@ pub struct GateGlow;
 #[derive(Component, Debug, Clone, Copy)]
 pub struct RunEntity;
 
-/// The emitter of the pulse's sparks.
-#[derive(Component, Debug, Clone, Copy)]
-pub struct PulseSparks;
-
 // ---- assets ----------------------------------------------------------------------
 
 /// The warden's animation parameters and states.
@@ -869,8 +865,6 @@ pub fn start_run(ctx: &mut Ctx, run: Run, at: Vec3) {
         CameraTarget, // the engine's chase camera follows it
         RunEntity,
     ));
-    ctx.world
-        .spawn((Transform::at(at), pulse_sparks(), PulseSparks, RunEntity));
     for (id, spot) in SHARD_SPOTS.into_iter().enumerate() {
         if run.shards.contains(&(id as u8)) {
             continue;
@@ -923,25 +917,22 @@ pub fn start_run(ctx: &mut Ctx, run: Run, at: Vec3) {
     set_screen(ctx, Screen::Playing);
 }
 
-fn pulse_sparks() -> ParticleEmitter {
-    ParticleEmitter::new(
-        ParticleSettings::default()
-            .with_rate(0.0)
-            .with_lifetime(0.3, 0.6)
-            .with_speed(5.0, 8.0)
-            .with_shape(ParticleShape::Sphere { radius: 0.3 })
-            .with_gravity(Vec3::ZERO)
-            .with_drag(2.0)
-            .with_size(0.06, 0.14)
-            .with_size_over_life(ParticleCurve::new(vec![(0.0, 1.0), (1.0, 0.0)]))
-            .with_color_over_life(ParticleGradient::new(vec![
-                (0.0, Color::rgba(0.6, 0.95, 1.0, 1.0)),
-                (1.0, Color::rgba(0.2, 0.6, 1.0, 0.0)),
-            ]))
-            .with_blend(ParticleBlend::Additive)
-            .with_max_particles(256)
-            .with_seed(375),
-    )
+fn pulse_sparks() -> ParticleSettings {
+    ParticleSettings::default()
+        .with_rate(0.0)
+        .with_burst(120)
+        .with_lifetime(0.3, 0.6)
+        .with_speed(5.0, 8.0)
+        .with_shape(ParticleShape::Sphere { radius: 0.3 })
+        .with_gravity(Vec3::ZERO)
+        .with_drag(2.0)
+        .with_size(0.06, 0.14)
+        .with_size_over_life(ParticleCurve::new(vec![(0.0, 1.0), (1.0, 0.0)]))
+        .with_color_over_life(ParticleGradient::new(vec![
+            (0.0, Color::rgba(0.6, 0.95, 1.0, 1.0)),
+            (1.0, Color::rgba(0.2, 0.6, 1.0, 0.0)),
+        ]))
+        .with_blend(ParticleBlend::Additive)
 }
 
 /// The warden: its entity, its feet and its state.
@@ -1022,9 +1013,8 @@ fn play(ctx: &mut Ctx, intent: &Intent, dt: f32) {
         if let Some(a) = ctx.world.get_mut::<Animator>(hero) {
             a.set_trigger(warden_anim::PULSE, true);
         }
-        ctx.world
-            .query::<(&mut ParticleEmitter, &PulseSparks)>()
-            .for_each(|(e, _)| e.burst(120));
+        // They stay with the warden.
+        ctx.play_effect(&pulse_sparks(), Vec3::Y).attached_to(hero);
         let sound = ctx.world.resource::<GroveAssets>().sounds.pulse;
         ctx.audio.play_at(sound, at, AudioSettings::default());
     }
@@ -1349,12 +1339,6 @@ pub fn present(ctx: &mut Ctx) {
         t.position = base + Vec3::Y * (1.0 + 0.15 * (time * 2.0 + f32::from(s.id)).sin());
         t.rotation = Quat::from_rotation_y(time * 1.5);
     });
-    // The pulse's sparks stay with the warden.
-    if let Some((_, at)) = warden(&mut ctx.world) {
-        ctx.world.query::<(&mut Transform, &PulseSparks)>().for_each(|(t, _)| {
-            t.position = at + Vec3::Y;
-        });
-    }
     // The gate glows once open.
     let open = ctx.world.resource::<Run>().complete() && screen != Screen::Title;
     ctx.world

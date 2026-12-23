@@ -3,32 +3,38 @@
 //! controls and predict their own player. It is built only on declared
 //! replication ([`ponko::net::Replication`]): no packet code anywhere.
 //!
-//!   `net_arena`                     host and play (a listen server, UDP 7777)
+//!   `net_arena`                     the menu: host, join, leave
+//!   `net_arena host`                host and play at once (UDP 7777)
 //!   `net_arena server [addr]`       a dedicated server: no window, logs only
-//!   `net_arena join <addr>`         join one, such as `127.0.0.1:7777`
+//!   `net_arena join <addr>`         join one at once, such as `127.0.0.1:7777`
 //!
-//! Add `--bot` to let a bot play instead of the keyboard. Browser clients can
+//! Add `--bot` to let a bot play instead of the keyboard (it hosts unless it
+//! is told to join). Browser clients can
 //! join a server too: it also accepts WebSocket connections on port 7778
 //! (`server [addr] --web <addr>` picks another), and the web build joins the
-//! server its page names (`?server=ws://host:port`; without it, port 7778 of
-//! the page's own host). The browser smoke test (`web/smoke/replication.mjs`)
+//! server its page names (`?server=ws://host:port`; without it, the menu
+//! asks). The browser smoke test (`web/smoke/replication.mjs`)
 //! runs a dedicated server on free ports and checks that a headless browser
 //! tab joins it and sees replicated orbs move.
 //!
 //! Move with the arrow keys or WASD, dash with Shift, wave with Space.
 //!
-//! The rules live in `game.rs`, which `tests/net_arena.rs` also plays with
+//! The menu is `menu.rs`. The rules live in `game.rs`, which `tests/net_arena.rs` also plays with
 //! no window: a dedicated server and two bots over an in-memory network
 //! that loses, delays and reorders packets (`cargo test --test net_arena`).
 
 mod game;
+mod menu;
 
 use game::*;
-use ponko::net::{NetEvent, NetMessages, Replica, Replicated};
+#[cfg(not(target_arch = "wasm32"))]
+use ponko::net::NetMessages;
+use ponko::net::{HostOptions, NetEvent, Replica, Replicated};
 use ponko::prelude::*;
 
 #[cfg(not(target_arch = "wasm32"))]
 const PORT: u16 = 7777;
+#[cfg(not(target_arch = "wasm32"))]
 const WEB_PORT: u16 = 7778;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -47,34 +53,30 @@ fn main() {
         None => default_web,
     };
     match words.as_slice() {
-        [] => {
-            let net = host(&format!("0.0.0.0:{PORT}"), &web);
-            play(build("Orb Arena (host)").messages(net), bot, true);
-        }
+        [] if !bot => play(build("Orb Arena"), Start::Menu, bot),
+        [] | ["host"] => play(build("Orb Arena"), Start::Host, bot),
         ["server"] => serve(&format!("0.0.0.0:{PORT}"), &web),
         ["server", addr] => serve(addr, &web),
-        ["join", addr] => {
-            let net = NetMessages::join(*addr).unwrap_or_else(|e| fail(&format!("can't join {addr}: {e}")));
-            play(build("Orb Arena").messages(net), bot, false);
-        }
-        _ => fail("usage: net_arena [server [addr] [--web <addr>] | join <addr>] [--bot]"),
+        ["join", addr] => play(build("Orb Arena"), Start::Join(addr.to_string()), bot),
+        _ => fail("usage: net_arena [host | server [addr] [--web <addr>] | join <addr>] [--bot]"),
     }
 }
 
 #[cfg(target_arch = "wasm32")]
 fn main() {
     // A browser can't host: it joins the server its page names
-    // (`?server=ws://host:port`), or port 7778 of the page's own host.
-    let location = web_sys::window().expect("a page").location();
-    let search = location.search().unwrap_or_default();
+    // (`?server=ws://host:port`), or the one typed into the menu.
+    let search = web_sys::window()
+        .expect("a page")
+        .location()
+        .search()
+        .unwrap_or_default();
     let named = search
         .trim_start_matches('?')
         .split('&')
-        .find_map(|pair| pair.strip_prefix("server="))
-        .map(str::to_string);
-    let server = named.unwrap_or_else(|| format!("ws://{}:{WEB_PORT}", location.hostname().unwrap_or_default()));
-    let net = NetMessages::join_web(&server).expect("a ws:// or wss:// server URL");
-    play(build("Orb Arena").messages(net).system(smoke::publish), false, false);
+        .find_map(|pair| pair.strip_prefix("server="));
+    let start = named.map_or(Start::Menu, |server| Start::Join(server.to_string()));
+    play(build("Orb Arena").system(smoke::publish), start, false);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -107,19 +109,33 @@ fn serve(addr: &str, web: &str) {
 }
 // ANCHOR_END: dedicated
 
-/// A window: the keyboard (or a bot) plays, everything is drawn.
-fn play(game: Game, bot: bool, host_plays: bool) {
+/// What a window starts with.
+enum Start {
+    Menu,
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    Host,
+    Join(String),
+}
+
+/// A window: the keyboard (or a bot) plays, the prefabs draw themselves.
+fn play(game: Game, start: Start, bot: bool) {
     let game = if bot {
         game.sim_system(game::bot)
     } else {
         game.sim_system(keyboard)
     };
-    game.system(draw)
+    game.system(menu::run)
+        .system(overlay)
         .setup(move |ctx: &mut Ctx| {
-            if host_plays {
-                ctx.world.insert_resource(HostPlays);
+            // The arena beside the menu.
+            ctx.camera.look_at(vec2(-110.0, 0.0));
+            menu::build(ctx);
+            // The menu shows what went wrong, if anything does.
+            match &start {
+                Start::Menu => ctx.net.leave(),
+                Start::Host => drop(ctx.net.host(HostOptions::new().players(8))),
+                Start::Join(addr) => drop(ctx.net.join(addr, "")),
             }
-            ctx.camera.look_at(Vec2::ZERO);
         })
         .run();
 }
@@ -148,9 +164,9 @@ struct Shout {
     until: f64,
 }
 
-fn draw(ctx: &mut Ctx) {
+/// The walls, and over each player their name and score.
+fn overlay(ctx: &mut Ctx) {
     let now = ctx.time.elapsed();
-    let me = ctx.net.replication.me();
     let mut shout = ctx.world.remove_resource::<Shout>().unwrap_or_default();
     for w in ctx.events.read::<NetEvent<Waved>>() {
         shout = Shout {
@@ -158,57 +174,33 @@ fn draw(ctx: &mut Ctx) {
             until: now + 2.0,
         };
     }
-    ctx.gfx.clear(Color::PONKO_DARK);
-    let wall = Color::rgb(0.3, 0.32, 0.4);
-    let h = HALF;
-    for (a, b) in [
-        ((-h, -h), (h, -h)),
-        ((h, -h), (h, h)),
-        ((h, h), (-h, h)),
-        ((-h, h), (-h, -h)),
-    ] {
-        ctx.gfx.draw_line(Vec2::from(a), Vec2::from(b), 3.0, wall);
+    let corners = [vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0)].map(|c| c * HALF);
+    for (n, &from) in corners.iter().enumerate() {
+        let wall = Color::rgb(0.3, 0.32, 0.4);
+        ctx.gfx.draw_line(from, corners[(n + 1) % 4], 3.0, wall);
     }
-    let mut orbs = Vec::new();
-    ctx.world.query::<&Orb>().for_each(|o| orbs.push(o.at));
-    for at in orbs {
-        ctx.gfx.draw_circle(at, 5.0, Color::YELLOW);
-    }
-    let mut players = Vec::new();
+    let net = &ctx.net;
     ctx.world
-        .query::<(&Player, Option<&Replica>, Option<&Replicated>)>()
-        .for_each(|(p, replica, original)| {
+        .query::<(&Player, &Score, Option<&Replica>, Option<&Replicated>)>()
+        .for_each(|(p, score, replica, original)| {
             let id = replica
                 .map(Replica::id)
                 .or_else(|| original.and_then(Replicated::net_id));
-            let mine = replica.is_some_and(Replica::is_mine)
-                || original.is_some_and(|r| r.owner().is_some() && r.owner() == me);
-            players.push((p.at, id, mine));
+            let owner = replica
+                .and_then(Replica::owner)
+                .or_else(|| original.and_then(Replicated::owner));
+            let who = net.players().iter().find(|p| Some(p.id) == owner);
+            let mut label = format!("{} {}", who.map_or("", |p| &p.name), score.0);
+            if shout.by.is_some() && shout.by == id && now < shout.until {
+                label += " hi!";
+            }
+            let color = if who.is_some_and(|p| p.is_me) {
+                Color::YELLOW
+            } else {
+                Color::WHITE
+            };
+            ctx.gfx.draw_text(&label, p.at + vec2(-20.0, -34.0), 14.0, color);
         });
-    for (at, id, mine) in players {
-        let color = if mine {
-            Color::rgb(0.3, 0.8, 1.0)
-        } else {
-            Color::rgb(1.0, 0.45, 0.4)
-        };
-        ctx.gfx.draw_circle(at, 9.0, color);
-        if shout.by.is_some() && shout.by == id && now < shout.until {
-            ctx.gfx.draw_text("hi!", at + vec2(-10.0, 16.0), 16.0, Color::WHITE);
-        }
-    }
-    let rows = scoreboard(ctx);
-    for (n, (mine, score)) in rows.iter().enumerate() {
-        let label = if *mine {
-            format!("you {score}")
-        } else {
-            format!("{score}")
-        };
-        let at = vec2(-h, h + 12.0 + 18.0 * n as f32);
-        ctx.gfx.draw_text(&label, at, 16.0, Color::WHITE);
-    }
-    if let Some(e) = ctx.net.replication.error() {
-        ctx.gfx.draw_text(e, vec2(-h, -h - 24.0), 16.0, Color::RED);
-    }
     ctx.world.insert_resource(shout);
 }
 

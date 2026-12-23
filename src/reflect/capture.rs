@@ -237,16 +237,15 @@ impl WorldCapture {
 /// the reflection registry and the asset name tables reflected getters
 /// name assets by. The name tables are shared, not copied: an asset freed
 /// between the capture and the save may be saved without its name.
-fn copy_context(world: &World, copy: &mut WorldCopy) {
+pub(super) fn copy_context(world: &World, copy: &mut WorldCopy) {
     match registry(world) {
         Some(reg) => copy.insert_resource::<Registry>(reg.clone()),
         None => drop(copy.remove_resource::<Registry>()),
     }
     share::<super::TextureNames>(world, copy);
-    #[cfg(feature = "physics")]
-    share::<crate::physics::Drawn2D>(world, copy);
-    #[cfg(feature = "physics3d")]
-    share::<crate::physics3d_impl::Drawn3D>(world, copy);
+    share::<crate::hierarchy::DrawnPoses<crate::d2::Transform>>(world, copy);
+    #[cfg(feature = "3d")]
+    share::<crate::hierarchy::DrawnPoses<crate::d3::Transform>>(world, copy);
     #[cfg(feature = "3d")]
     {
         share::<super::MeshNames>(world, copy);
@@ -261,4 +260,13 @@ fn share<R: Clone + Send + Sync + 'static>(world: &World, copy: &mut WorldCopy) 
         Some(r) => copy.insert_resource(r.clone()),
         None => drop(copy.remove_resource::<R>()),
     }
+}
+
+/// An empty world beside `world` that reads and writes its components the
+/// same way (its registrations, and the names its assets have), to put
+/// entities together in before the game's world changes.
+pub(crate) fn scratch(world: &World) -> World {
+    let mut copy = world.empty_copy();
+    copy_context(world, &mut copy);
+    copy.into_world()
 }

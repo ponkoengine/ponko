@@ -298,8 +298,7 @@ impl Audio {
             }
         } else {
             for (sound, volume) in &song.layers {
-                self.silent += 1;
-                let playing = Playing(self.silent);
+                let playing = self.silent_playing();
                 self.note_started(playing, *sound, bus, *volume * song.volume, 1.0, true);
             }
         }
@@ -364,8 +363,7 @@ impl Audio {
     pub fn play_stinger(&mut self, sound: Sound, at: Quantize) -> Playing {
         let bus = self.music_bus();
         let playing = if self.silent_output() {
-            self.silent += 1;
-            Playing(self.silent)
+            self.silent_playing()
         } else {
             Playing(self.backend.music_stinger(sound.id, bus, at))
         };
@@ -426,7 +424,7 @@ impl Audio {
     /// Moves the music model one frame along.
     pub(crate) fn advance_music(&mut self, dt: f32) {
         // The song hasn't started, or stands still: neither does its beat.
-        let waits = !self.headless && self.backend.waits();
+        let waits = self.backend.waits();
         let paused = waits || self.music.bus.is_some_and(|b| self.backend.buses.paused(b));
         self.music.advance(dt, paused);
     }

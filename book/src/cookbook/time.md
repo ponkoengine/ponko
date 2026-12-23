@@ -31,6 +31,19 @@ Game::new("Pause", 800, 600)
 
 A [world save](../storage.md) has the clock in it, so a cooldown goes on where it was. In a save file of your own, write `left` and not the cooldown.
 
+### While nobody asks
+
+They hold times, so the clock runs on for them while their entity is [disabled](../hierarchy.md#hidden-and-disabled) or their system doesn't run (a system of one state, while the player is in the shop):
+
+| | After a minute's rest |
+|---|---|
+| `Cooldown` | is ready, as one wants |
+| `Repeat` | comes once at most and goes on in its rhythm: what it missed isn't made up for. After slow ticks, and in a system that runs only every few ticks, it still loses none |
+| `Recent` | was true long ago, so `within` says no |
+| `Lifetime` | doesn't take a disabled entity away. If its time ran out meanwhile, the entity goes at the end of the first tick after it is enabled. The engine counts it in every state |
+
+To let all of them stand still instead, `ctx.hold_timers(true)` when the rest begins.
+
 In C and C++ a lifetime is `PonkoLifetime` (`ponko::lifetime_seconds(2)`), and `ctx.hold_timers(true)` holds it. The other three are one comparison with `ctx.sim_time()` there, as the recipes show.
 
 ## A fuse that goes off

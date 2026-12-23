@@ -882,6 +882,22 @@ static void ring_the_bell(ponko::ctx& ctx) {
 }
 // ANCHOR_END: physics_collisions
 
+// ANCHOR: physics_one_way
+static void build_ledge(ponko::world_view world) {
+    const ponko::entity ledge =
+        world.spawn(ponko::transform_at({400, 500}), ponko::fixed_body(), ponko::rect_collider({200, 12}));
+    world.set_collider_one_way(ledge, {0, -1}); // y is down: solid from above
+}
+
+static void jump(ponko::ctx& ctx, ponko::entity player) {
+    const bool down = ctx.key_down(PONKO_KEY_DOWN);
+    if (!ctx.key_pressed(PONKO_KEY_SPACE) || (down && ctx.drop_through(player))) return;
+    auto speed = ctx.world().get<ponko::velocity>(player);
+    speed.linear.y = -420;
+    ctx.world().set(player, speed);
+}
+// ANCHOR_END: physics_one_way
+
 // ANCHOR: physics_queries
 static void blast(ponko::ctx& ctx, ponko::vec2 center) {
     std::vector<PonkoEntity> near;
@@ -3441,6 +3457,20 @@ static void loops_and_crossfades(ponko::ctx& ctx, ponko::sound theme, ponko::sou
 }
 // ANCHOR_END: audio_loops
 
+// ANCHOR: audio_dialogue
+struct dialogue {
+    std::vector<ponko::sound> lines; // still to say
+    ponko::playing speaking{};
+};
+static void next_line(ponko::ctx& ctx, dialogue& talk) {
+    for (const auto& over : ctx.sounds_ended())
+        if (over.playing.id == talk.speaking.id && !talk.lines.empty()) {
+            talk.speaking = ctx.play_sound(talk.lines.front());
+            talk.lines.erase(talk.lines.begin());
+        }
+}
+// ANCHOR_END: audio_dialogue
+
 // ANCHOR: audio_music
 static void adaptive_music(ponko::ctx& ctx, ponko::sound pads, ponko::sound drums, ponko::sound sting) {
     ctx.play_music({{pads, 1.0f}, {drums, 0.0f}}, 120, 4); // the drums wait silent, in sync
@@ -5356,6 +5386,28 @@ static void replication_runs() {
     if (!*id) { std::fprintf(stderr, "replication guide: no net id\n"); std::abort(); }
 }
 
+// ANCHOR: replication_prefab
+// In setup on every side, after ctx.replication(...):
+static void declare_prefabs(ponko::ctx& ctx) {
+    ctx.replication_prefab("prefabs/crab.json");
+}
+// On the server:
+static void spawn_players(ponko::ctx& ctx) {
+    for (const ponko::net_player& player : ctx.net_spawn_players()) {
+        PonkoReplicated how = ponko_replicated_default();
+        how.has_owner = true;
+        how.owner = player.id;
+        ctx.spawn_replicated("prefabs/crab.json", ponko::vec2{0, 0}, how);
+    }
+}
+// ANCHOR_END: replication_prefab
+static void replicated_prefabs() {
+    ponko::game game("Prefabs", 1, 1);
+    game.setup([](ponko::ctx& ctx) { declare_replication(ctx); declare_prefabs(ctx); });
+    game.sim_system(spawn_players);
+    game.run_headless(3);
+}
+
 // ANCHOR: replication_inputs
 struct Stick { float dx = 0, dy = 0; };   // the input: every control in one struct
 struct Pacer { float x = 0, y = 0; };    // a component the input moves
@@ -5628,6 +5680,7 @@ int main() {
     camera_rigs_guide();
     builder_setup_runs_headless();
     replication_runs();
+    replicated_prefabs();
     replication_inputs_run();
     bad_network_runs();
     baked_runs();
@@ -5736,6 +5789,19 @@ int main() {
         if (ctx.audio_output_device() != "offline") std::abort();
         ctx.stop_music(0.5f, PONKO_QUANTIZE_BAR);
     });
+    {
+        dialogue talk;
+        ponko::game("dialogue guide", 1, 1)
+            .sim_system([&](ponko::ctx& ctx) { next_line(ctx, talk); })
+            .run_headless(60, [&](ponko::ctx& ctx) {
+                const std::vector<float> quiet(200);
+                for (int i = 0; i < 3; i++) talk.lines.push_back(ctx.create_sound(1000, quiet.data(), quiet.size()));
+                next_line(ctx, talk); // nothing ended yet
+                talk.speaking = ctx.play_sound(talk.lines.back());
+                if (!ctx.sound_is_playing(talk.speaking)) std::abort();
+            });
+        if (!talk.lines.empty()) std::abort(); // all of them were said
+    }
     {
         ponko::game game("pause guide", 1, 1);
         pause_menu_sound(game);

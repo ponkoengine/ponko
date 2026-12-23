@@ -63,7 +63,7 @@ let click = ctx.audio.create(44100, &samples);
 
 The audio device opens the first time a sound plays (in a browser, at the
 player's first click or key press: see [In a browser](#in-a-browser)). Headless runs, and
-machines without audio, are silent but run the same code. For servers you
+machines without audio, play in silence and run the same code. For servers you
 can drop the audio library entirely:
 
 ```toml
@@ -74,8 +74,8 @@ The sound API stays; it just makes no noise. The C library has the same
 switch: build `ponko_ffi` with `--no-default-features`. Linux builds with audio need
 the ALSA headers (`libasound2-dev` on Debian and Ubuntu).
 
-A headless run plays nothing, but still hands each sound a handle of its
-own and lists what was started: `ctx.audio.started()` (C++
+A headless run plays every sound for its length in silence, without a
+device, and lists what was started: `ctx.audio.started()` (C++
 `ctx::sounds_started()`) gives the sounds started this tick, with their
 bus, volume, speed and looping, so a test can check what the game played
 (see [Headless runs](headless.md#the-pointer-sounds-and-quitting)).
@@ -684,6 +684,55 @@ average) are voices starting as emitters come into earshot.
 
 There are no C or C++ functions for ambient emitters yet.
 
+## When a sound ends
+
+`is_playing(playing)` is `true` until a sound is over: played to its end or
+stopped. `state(playing)` says more: `Playing`, `Virtual` (followed but not
+heard), `Waiting` (for a browser's first click) or `Ended`. To act on the end
+of sounds, read the event `SoundEnded { playing, sound, stopped }`; `stopped`
+is `false` for a sound that played to its end and `true` for one that was
+stopped, faded out or freed. It follows the sound's speed, pauses and time
+spent virtual, which a timer of your own would drift from. Dialogue lines, one after the other:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use ponko::prelude::*;
+use ponko::audio::SoundEnded;
+
+struct Dialogue {
+    lines: Vec<Sound>, // still to say
+    speaking: Playing,
+}
+
+fn next_line(ctx: &mut Ctx) {
+    let talk = ctx.world.resource_mut::<Dialogue>();
+    for over in ctx.events.read::<SoundEnded>() {
+        if over.playing == talk.speaking && !talk.lines.is_empty() {
+            talk.speaking = ctx.audio.play(talk.lines.remove(0));
+        }
+    }
+}
+# fn main() {}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:audio_dialogue}}
+```
+
+</div>
+</div>
+
+A headless run plays every sound for its length in silence, so a test can run
+a dialogue to its end. The event is sent at the start of the next frame (the
+next tick in a headless run). For a sound on an entity,
+`source.playing()` gives the handle. In C: `ponko_ctx_sound_state` and
+`ponko_ctx_sounds_ended`.
+
 ## Output devices
 
 The engine plays on the system's default output unless the game chooses
@@ -731,7 +780,7 @@ for event in ctx.audio.device_events() {
 
 ## Testing the mix
 
-A headless run plays nothing, but `open_offline(sample_rate)` gives it an
+A headless run plays in silence, but `open_offline(sample_rate)` gives it an
 output that mixes into memory: `render_offline(seconds)` returns the next
 stretch of the mix as (left, right) frames, so a test can check what the
 game sounds like (that the music ducks under dialogue, that a layer comes

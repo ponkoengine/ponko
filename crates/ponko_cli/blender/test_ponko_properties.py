@@ -1,6 +1,7 @@
-"""Tests of the Blender add-on's logic, without Blender:
+"""Tests of the Blender add-on's logic, without Blender (`try_in_blender.py`
+runs the rest in a real one):
 
-    python3 -m unittest discover -s tools/blender
+    python3 -m unittest discover -s crates/ponko_cli/blender
 
 `fixtures/ponko-schema.json` is what `ponko schema` writes for a game that
 reflects `Health { hp: f32 }` (described) and `Barrel { full: bool }`.
@@ -8,13 +9,17 @@ reflects `Health { hp: f32 }` (described) and `Barrel { full: bool }`.
 
 import json
 import pathlib
+import os
 import sys
+import tempfile
+import types
 import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from ponko_properties import object_problems  # noqa: E402  (imports without Blender)
+from ponko_properties import project  # noqa: E402  (imports without Blender)
+from ponko_properties.project import object_problems  # noqa: E402
 from ponko_properties.schema import Schema, check, example, suggestions  # noqa: E402
 
 SCHEMA = HERE / "fixtures" / "ponko-schema.json"
@@ -91,6 +96,112 @@ class SchemaFile(unittest.TestCase):
         problems = object_problems(self.schema, obj)
         self.assertEqual(len(problems), 2)
         self.assertTrue(problems[0].startswith('"ponko:body"'))
+
+
+    def test_a_property_on_the_mesh_data_is_pointed_out(self):
+        obj = FakeObject()
+        obj.data = {"ponko:collider": "box"}
+        self.assertIn("put it on the object", object_problems(self.schema, obj)[0])
+
+
+class FakeCollection(FakeObject):
+    def __init__(self, name, objects=(), children=(), **props):
+        super().__init__({k.replace("_", ":"): v for k, v in props.items()})
+        self.name = name
+        self.objects = [FakeNamed(o) for o in objects]
+        self.children = children
+
+
+class FakeNamed(FakeObject):
+    def __init__(self, name):
+        super().__init__()
+        self.name = name
+
+
+class Project(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.game = pathlib.Path(temp.name).resolve() / "crab"
+        (self.game / "assets" / "levels").mkdir(parents=True)
+        (self.game / "art").mkdir()
+        (self.game / "Cargo.toml").write_text("")
+
+    def test_the_game_is_the_folder_with_assets_and_a_build_file(self):
+        self.assertEqual(project.find_game(self.game / "art" / "yard.blend"), self.game)
+        self.assertEqual(project.find_game(self.game / "assets" / "levels" / "yard.blend"), self.game)
+        self.assertIsNone(project.find_game(self.game.parent / "yard.blend"))
+        self.assertIsNone(project.find_game(""), "a file that was never saved")
+        (self.game / "Cargo.toml").rename(self.game / "CMakeLists.txt")
+        self.assertEqual(project.find_game(self.game / "yard.blend"), self.game, "C++ games too")
+
+    def test_the_newest_schema_counts(self):
+        self.assertIsNone(project.find_schema(self.game))
+        by_hand = self.game / "ponko-schema.json"
+        by_hand.write_text("{}")
+        self.assertEqual(project.find_schema(self.game), by_hand)
+        (self.game / "target").mkdir()
+        by_run = self.game / "target" / "ponko-schema.json"
+        by_run.write_text("{}")
+        os.utime(by_hand, (1, 1))
+        self.assertEqual(project.find_schema(self.game), by_run)
+
+    def test_the_suggested_target_is_the_file_already_there(self):
+        self.assertEqual(project.suggest_target(self.game, self.game / "art" / "yard.blend"), "levels/yard.glb")
+        beside = self.game / "assets" / "props" / "yard.blend"
+        self.assertEqual(project.suggest_target(self.game, beside), "props/yard.glb")
+        (self.game / "assets" / "maps").mkdir()
+        (self.game / "assets" / "maps" / "yard.glb").write_text("")
+        self.assertEqual(project.suggest_target(self.game, self.game / "art" / "yard.blend"), "maps/yard.glb")
+
+    def test_targets_stay_below_the_assets(self):
+        self.assertEqual(project.target_name("props\\barrel"), "props/barrel.glb")
+        self.assertEqual(project.target_name(" assets/a.b.glb "), "a.b.glb")
+        for bad in ("", "../x.glb", "/x.glb", "C:/x.glb", "props/", "x.gltf", None):
+            with self.assertRaises(ValueError):
+                project.target_name(bad)
+
+    def test_a_collection_with_a_file_goes_there_and_the_rest_to_the_level(self):
+        lid = FakeCollection("Lid", ["Lid"])
+        crate = FakeCollection("Crate", ["Crate"], ponko_file="props/crate")
+        barrel = FakeCollection("Barrel", ["Barrel"], [lid, crate], ponko_file="props/barrel.glb")
+        root = FakeCollection("Scene", ["Ground"], [FakeCollection("Trees", ["Oak"]), barrel])
+        files, problems = project.files_of(root, "levels/yard.glb")
+        self.assertEqual(problems, [])
+        self.assertEqual(files, {
+            "levels/yard.glb": ["Ground", "Oak"],
+            "props/barrel.glb": ["Barrel", "Lid"],
+            "props/crate.glb": ["Crate"],
+        })
+        self.assertNotIn("", project.files_of(root, "")[0], "no level: only the files of their own")
+
+    def test_modifiers_that_change_the_mesh_are_told_from_the_others(self):
+        def modifier(name, kind, shown=True):
+            return types.SimpleNamespace(name=name, type=kind, show_viewport=shown)
+
+        flag = FakeObject()
+        flag.modifiers = [
+            modifier("Rig", "ARMATURE"),
+            modifier("Round", "BEVEL"),
+            modifier("Off", "ARRAY", False),
+        ]
+        self.assertEqual(project.modifiers(flag), ["Round"])
+        self.assertFalse(project.has_shape_keys(flag))
+        keys = types.SimpleNamespace(key_blocks=["Basis"])
+        flag.data = types.SimpleNamespace(shape_keys=keys)
+        self.assertFalse(project.has_shape_keys(flag), "a basis alone is no other shape")
+        keys.key_blocks.append("Wave")
+        self.assertTrue(project.has_shape_keys(flag))
+
+    def test_a_wrong_property_of_a_collection_is_a_problem(self):
+        root = FakeCollection("Scene", [], [
+            FakeCollection("Barrel", ["Barrel"], ponko_fil="props/barrel.glb"),
+            FakeCollection("Crate", ["Crate"], ponko_file="../crate.glb"),
+        ])
+        files, problems = project.files_of(root, "yard.glb")
+        self.assertEqual(files["yard.glb"], ["Barrel"], "a crate with a wrong file goes nowhere")
+        self.assertEqual([name for name, _ in problems], ["Barrel", "Crate"])
+        self.assertIn('did you mean "ponko:file"', problems[0][1])
 
 
 class Logic(unittest.TestCase):

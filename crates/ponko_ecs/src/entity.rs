@@ -77,14 +77,150 @@ impl Entity {
 #[cfg(feature = "serde")]
 impl serde::Serialize for Entity {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        s.serialize_u64(self.to_bits())
+        match EntityNames::current(|names| names.write(*self)) {
+            None | Some(Written::Id) => s.serialize_u64(self.to_bits()),
+            Some(Written::Number(n)) => s.serialize_u64(n),
+            Some(Written::Text(text)) => s.serialize_str(&text),
+        }
     }
 }
 
 #[cfg(feature = "serde")]
 impl<'de> serde::Deserialize<'de> for Entity {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Named;
+        impl serde::de::Visitor<'_> for Named {
+            type Value = Entity;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("an entity's id")
+            }
+            fn visit_u64<E: serde::de::Error>(self, id: u64) -> Result<Entity, E> {
+                Ok(Entity::from_bits(id).remapped())
+            }
+            fn visit_i64<E: serde::de::Error>(self, id: i64) -> Result<Entity, E> {
+                let id = u64::try_from(id).map_err(|_| E::invalid_value(serde::de::Unexpected::Signed(id), &self))?;
+                self.visit_u64(id)
+            }
+            fn visit_str<E: serde::de::Error>(self, name: &str) -> Result<Entity, E> {
+                EntityNames::current(|names| names.read(name))
+                    .flatten()
+                    .ok_or_else(|| E::invalid_value(serde::de::Unexpected::Str(name), &self))
+            }
+        }
+        // Only files that name entities by text say what they hold; the
+        // compact formats of the network don't.
+        if EntityNames::current(|_| ()).is_some() {
+            return d.deserialize_any(Named);
+        }
         u64::deserialize(d).map(|bits| Entity::from_bits(bits).remapped())
+    }
+}
+
+/// How entities are named in a file, while [`Entity::with_names`] runs: a
+/// level calls part 3 of its entity 12 `"12/3"`, a prefab calls its
+/// entities by the numbers it gave them. For the engine's scenes.
+#[doc(hidden)]
+#[derive(Debug, Clone, Default)]
+pub struct EntityNames {
+    /// By name; numbers as text.
+    entities: std::collections::HashMap<String, Entity>,
+    names: std::collections::HashMap<Entity, String>,
+    /// Whether an entity with no name is written by its id even where that
+    /// is somebody's name.
+    plain: bool,
+    /// Whether an entity with no name is nobody: a prefab's file.
+    only: bool,
+}
+
+/// How [`EntityNames`] writes an entity.
+enum Written {
+    /// By its own id: it has no name.
+    Id,
+    Number(u64),
+    Text(String),
+}
+
+thread_local! {
+    /// The names of the [`Entity::with_names`] calls running on this
+    /// thread, innermost last.
+    static NAMES: std::cell::RefCell<Vec<std::rc::Rc<EntityNames>>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+impl EntityNames {
+    /// Names that are all ids of another world: every entity is written as a
+    /// number.
+    #[must_use]
+    pub fn ids() -> Self {
+        Self {
+            plain: true,
+            ..Self::default()
+        }
+    }
+
+    /// From now on, who has no name is [`NOBODY`](Entity::NOBODY): a prefab
+    /// is spawned where its numbers may be some unrelated entity's.
+    pub fn only_these(&mut self) {
+        self.only = true;
+    }
+
+    /// Calls `e` `name` from now on: a number (`"12"`) is written as one.
+    pub fn insert(&mut self, name: impl Into<String>, e: Entity) {
+        let name = name.into();
+        self.entities.insert(name.clone(), e);
+        self.names.insert(e, name);
+    }
+
+    /// The entity called `name`.
+    #[must_use]
+    pub fn get(&self, name: &str) -> Option<Entity> {
+        self.entities.get(name).copied()
+    }
+
+    /// The name of `e`.
+    #[must_use]
+    pub fn name(&self, e: Entity) -> Option<&str> {
+        self.names.get(&e).map(String::as_str)
+    }
+
+    fn current<R>(f: impl FnOnce(&Self) -> R) -> Option<R> {
+        let names = NAMES.with(|n| n.borrow().last().cloned())?;
+        Some(f(&names))
+    }
+
+    fn write(&self, e: Entity) -> Written {
+        match self.names.get(&e) {
+            Some(name) => name
+                .parse()
+                .map_or_else(|_| Written::Text(name.clone()), Written::Number),
+            None if self.only => Written::Number(Entity::NOBODY.to_bits()),
+            // Its id could be somebody's name.
+            None if !self.plain && self.entities.contains_key(&e.to_bits().to_string()) => {
+                Written::Text(format!("#{}", e.to_bits()))
+            }
+            None => Written::Id,
+        }
+    }
+
+    /// `"12/3"` as written; without such a part, the nearest entity above it
+    /// (`12`), so what hung off a part that is gone stays with the rest.
+    fn read(&self, name: &str) -> Option<Entity> {
+        let unnamed = |id: &str| {
+            let e = id.parse().ok().map(Entity::from_bits)?;
+            Some(if self.only { Entity::NOBODY } else { e })
+        };
+        if let Some(id) = name.strip_prefix('#') {
+            return unnamed(id);
+        }
+        let mut at = name;
+        loop {
+            if let Some(&e) = self.entities.get(at) {
+                return Some(e);
+            }
+            match at.rsplit_once('/') {
+                Some((above, _)) => at = above,
+                None => return unnamed(at),
+            }
+        }
     }
 }
 
@@ -172,11 +308,35 @@ impl Entity {
                 read.push(self);
             }
         });
+        let named = EntityNames::current(|names| {
+            let others = if names.only { Self::NOBODY } else { self };
+            names.get(&self.to_bits().to_string()).unwrap_or(others)
+        });
+        if let Some(named) = named {
+            return named;
+        }
         REMAPS.with(|r| {
             let maps = r.borrow();
             let Some((map, others)) = maps.last() else { return self };
             map.get(&self).copied().or(*others).unwrap_or(self)
         })
+    }
+
+    /// Runs `f` with entities written as `names` calls them and read back
+    /// from those names, on this thread. Inside, no
+    /// [`with_remap`](Self::with_remap) from outside applies.
+    #[doc(hidden)]
+    pub fn with_names<R>(names: &std::rc::Rc<EntityNames>, f: impl FnOnce() -> R) -> R {
+        /// Pops the innermost names, also when `f` panics.
+        struct Pop;
+        impl Drop for Pop {
+            fn drop(&mut self) {
+                NAMES.with(|n| n.borrow_mut().pop());
+            }
+        }
+        NAMES.with(|n| n.borrow_mut().push(names.clone()));
+        let _pop = Pop;
+        f()
     }
 
     /// Runs `f`, and gives every id that was read as [`remapped`](Self::remapped)

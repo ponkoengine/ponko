@@ -46,6 +46,12 @@ impl Entity {
         self.components.contains_key(component)
     }
 
+    /// The prefab file it is an instance of; the entity then says only what
+    /// differs from it.
+    pub fn prefab(&self) -> Option<&str> {
+        self.extra.get("prefab")?.as_str()
+    }
+
     /// The entity it hangs off.
     pub fn parent(&self) -> Option<Id> {
         LINKS.iter().find_map(|link| self.get(link)?.get("to")?.as_u64())
@@ -61,7 +67,7 @@ impl Entity {
         let asset = |component: &str, field: &str| self.get(component)?.get(field)?.as_str().map(file_stem);
         asset("Sprite", "texture")
             .or_else(|| asset("Model", "mesh"))
-            .or_else(|| asset("PrefabInstance", "path"))
+            .or_else(|| self.prefab().map(file_stem))
             .or_else(|| {
                 let shown = self
                     .components

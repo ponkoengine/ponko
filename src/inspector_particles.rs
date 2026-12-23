@@ -140,6 +140,7 @@ fn settings(ui: &mut Ui, v: &mut Value, three: bool) {
         unsigned(ui, "Max particles", v, "max_particles");
         choice(ui, "Space", v, "space", &["world", "local"]);
         unsigned(ui, "Seed", v, "seed");
+        flag(ui, "Then despawn", v, "then_despawn");
     });
     ui.label("Size over life");
     curve(ui, v);

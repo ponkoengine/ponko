@@ -13,7 +13,7 @@ use ponko::render::SpriteMaterial;
 use crate::ctx::{ctx_access, out};
 use crate::particles::{PonkoParticleColorKey, PonkoParticleKey, curve_from_c, entity, finite, gradient_from_c, keys};
 use crate::sprite_material::PonkoSpriteMaterial;
-use crate::types::{PonkoTexture, PonkoVec2, texture_from_c, to_c};
+use crate::types::{PonkoTexture, PonkoTransform2D, PonkoVec2, texture_from_c, to_c};
 use crate::{Failure, PonkoCtx, PonkoStatus, boundary, invalid, invalid_owned};
 
 /// Where 2D particles start (`PonkoParticleSettings2D::shape`). Up is toward
@@ -274,6 +274,86 @@ pub unsafe extern "C" fn ponko_ctx_set_particle_emitter2d(
             let s = settings.as_ref().ok_or_else(|| invalid("settings is null"))?;
             let emitter = ParticleEmitter::new(settings_from_c(s)?);
             c.world.insert(e, emitter);
+            Ok(())
+        })
+    })
+}
+
+/// Plays a 2D particle effect once at `at`; its entity goes away by itself
+/// (Rust `Ctx::play_effect`). Settings that loop play for one `duration`.
+/// `facing`, if not null, is where the effect's "up" points, such as a wall's
+/// normal. `attached_to`, if not null, is an entity the effect follows, with
+/// `at` in its space. `out_entity`, if not null, gets the effect's entity.
+/// ```
+/// use std::ptr::{null, null_mut};
+/// let (s, at) = (ponko_ffi::ponko_particle_settings2d_default(), Default::default());
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_play_effect2d(null_mut(), &s, at, null(), null(), null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `settings` null or valid, its key pointers as
+/// documented; the other pointers null or valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_play_effect2d(
+    ctx: *mut PonkoCtx,
+    settings: *const PonkoParticleSettings2D,
+    at: PonkoTransform2D,
+    facing: *const PonkoVec2,
+    attached_to: *const u64,
+    out_entity: *mut u64,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let s = settings_from_c(settings.as_ref().ok_or_else(|| invalid("settings is null"))?)?;
+            let to = attached_to.as_ref().map(|&bits| entity(c, bits)).transpose()?;
+            let mut effect = c.play_effect(&s, to_c::<_, ponko::d2::Transform>(at));
+            if let Some(&direction) = facing.as_ref() {
+                effect = effect.facing(to_c::<_, Vec2>(direction));
+            }
+            if let Some(to) = to {
+                effect = effect.attached_to(to);
+            }
+            if let Some(out) = out_entity.as_mut() {
+                *out = effect.entity().to_bits();
+            }
+            Ok(())
+        })
+    })
+}
+
+/// Ends the emission of `entity`'s 2D emitter; the living particles finish
+/// (Rust `ParticleEmitter::stop`). A later burst still works.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_particle_stop2d(std::ptr::null_mut(), 0) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_particle_stop2d(ctx: *mut PonkoCtx, entity_bits: u64) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            emitter(c, entity_bits)?.stop();
+            Ok(())
+        })
+    })
+}
+
+/// Despawns `entity`, with its children, once its 2D effect is over (Rust
+/// `ParticleEmitter::then_despawn`): it emits no more by itself, or was
+/// stopped, and the last particle had its time.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_particle_then_despawn2d(std::ptr::null_mut(), 0) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_particle_then_despawn2d(ctx: *mut PonkoCtx, entity_bits: u64) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let emitter = emitter(c, entity_bits)?;
+            *emitter = std::mem::take(emitter).then_despawn();
             Ok(())
         })
     })

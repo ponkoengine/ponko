@@ -682,40 +682,88 @@ pub unsafe extern "C" fn ponko_ctx_set_particle_emitter3d_ex(
     boundary(|| unsafe {
         ctx_access(ctx, |c| {
             let e = entity(c, entity_bits)?;
-            let d = read_desc(settings, particles_defaults())?;
-            if !(d.softness.is_finite() && d.softness >= 0.0) {
-                return Err(invalid("particle softness must be 0 or more"));
+            c.world
+                .insert(e, ponko::d3::ParticleEmitter::new(particles_from_c(settings)?));
+            Ok(())
+        })
+    })
+}
+
+/// The 3D emitter's settings, checked.
+///
+/// # Safety
+/// As `ponko_ctx_set_particle_emitter3d_ex`.
+unsafe fn particles_from_c(settings: *const PonkoParticleSettings3DEx) -> Result<ponko::d3::ParticleSettings, Failure> {
+    // SAFETY: caller contract.
+    let d = unsafe { read_desc(settings, particles_defaults())? };
+    if !(d.softness.is_finite() && d.softness >= 0.0) {
+        return Err(invalid("particle softness must be 0 or more"));
+    }
+    let direction = match d.direction {
+        0 => ponko::d3::ParticleDirection::Shape,
+        1 => {
+            let axis: Vec3 = to_c(d.direction_axis);
+            if !(axis.is_finite() && axis != Vec3::ZERO) {
+                return Err(invalid("particle direction axis must be finite and not zero"));
             }
-            let direction = match d.direction {
-                0 => ponko::d3::ParticleDirection::Shape,
-                1 => {
-                    let axis: Vec3 = to_c(d.direction_axis);
-                    if !(axis.is_finite() && axis != Vec3::ZERO) {
-                        return Err(invalid("particle direction axis must be finite and not zero"));
-                    }
-                    ponko::d3::ParticleDirection::Axis(axis)
-                }
-                2 => ponko::d3::ParticleDirection::Random,
-                3 => ponko::d3::ParticleDirection::Outward,
-                _ => return Err(invalid("particle direction is not a PonkoParticleDirection3D")),
-            };
-            let scroll: Vec3 = to_c(d.turbulence_scroll);
-            let (strength, frequency) = (d.turbulence_strength, d.turbulence_frequency);
-            if !(strength.is_finite()
-                && strength >= 0.0
-                && frequency.is_finite()
-                && frequency >= 0.0
-                && scroll.is_finite())
-            {
-                return Err(invalid(
-                    "particle turbulence must be finite, with strength and frequency not negative",
-                ));
+            ponko::d3::ParticleDirection::Axis(axis)
+        }
+        2 => ponko::d3::ParticleDirection::Random,
+        3 => ponko::d3::ParticleDirection::Outward,
+        _ => return Err(invalid("particle direction is not a PonkoParticleDirection3D")),
+    };
+    let scroll: Vec3 = to_c(d.turbulence_scroll);
+    let (strength, frequency) = (d.turbulence_strength, d.turbulence_frequency);
+    if !(strength.is_finite() && strength >= 0.0 && frequency.is_finite() && frequency >= 0.0 && scroll.is_finite()) {
+        return Err(invalid(
+            "particle turbulence must be finite, with strength and frequency not negative",
+        ));
+    }
+    // SAFETY: caller contract.
+    let s = unsafe { settings_from_c(&d.settings)? };
+    Ok(s.with_softness(d.softness)
+        .with_direction(direction)
+        .with_turbulence(ponko::d3::ParticleTurbulence::new(strength, frequency).with_scroll(scroll)))
+}
+
+/// Plays a 3D particle effect once at `at`; its entity goes away by itself
+/// (Rust `Ctx::play_effect`). Settings that loop play for one `duration`.
+/// `facing`, if not null, is where the effect's +Y points, such as a wall's
+/// normal. `attached_to`, if not null, is an entity the effect follows, with
+/// `at` in its space. `out_entity`, if not null, gets the effect's entity.
+/// # Safety
+/// `ctx` null or live; `settings` as for
+/// `ponko_ctx_set_particle_emitter3d_ex`; the other pointers null or valid.
+/// ```
+/// use std::ptr::{null, null_mut};
+/// let at = ponko_ffi::PonkoTransform3D::default();
+/// let s = unsafe { ponko_ffi::ponko_ctx_play_effect3d(null_mut(), null(), at, null(), null(), null_mut()) };
+/// assert_eq!(s, ponko_ffi::PonkoStatus::PONKO_INVALID_ARGUMENT);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_play_effect3d(
+    ctx: *mut PonkoCtx,
+    settings: *const PonkoParticleSettings3DEx,
+    at: crate::PonkoTransform3D,
+    facing: *const PonkoVec3,
+    attached_to: *const u64,
+    out_entity: *mut u64,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let s = particles_from_c(settings)?;
+            let to = attached_to.as_ref().map(|&bits| entity(c, bits)).transpose()?;
+            let mut effect = c.play_effect(&s, crate::three::transform_from_c(at));
+            if let Some(&direction) = facing.as_ref() {
+                effect = effect.facing(to_c::<_, Vec3>(direction));
             }
-            let s = settings_from_c(&d.settings)?
-                .with_softness(d.softness)
-                .with_direction(direction)
-                .with_turbulence(ponko::d3::ParticleTurbulence::new(strength, frequency).with_scroll(scroll));
-            c.world.insert(e, ponko::d3::ParticleEmitter::new(s));
+            if let Some(to) = to {
+                effect = effect.attached_to(to);
+            }
+            if let Some(out) = out_entity.as_mut() {
+                *out = effect.entity().to_bits();
+            }
             Ok(())
         })
     })

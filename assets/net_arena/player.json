@@ -1,0 +1,8 @@
+{
+  "format": "ponko-prefab",
+  "version": 1,
+  "components": {
+    "Transform2D": { "scale": [0.6, 0.6] },
+    "Sprite": { "texture": "crab.png", "z": 1.0 }
+  }
+}

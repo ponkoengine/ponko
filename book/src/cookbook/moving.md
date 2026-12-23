@@ -5,7 +5,7 @@
 > Windows, headless (the workspace tests in the list of checks). Graphics: not
 > involved.
 
-Walking, jumping, dashing, clicking to move, dragging and rebinding keys. Each recipe is a system you add with `.sim_system` (or `.system` for frame-rate work); the player is any entity with a `Transform`.
+Walking, jumping, dashing, clicking to move, dragging and rebinding keys. Each recipe is a system you add with `.sim_system` (or `.system` for frame-rate work); the player is any entity with a `Transform`. Give it a `SmoothMotion` as well, and it moves evenly on a fast display too ([Smooth motion between ticks](../sim-clock.md#smooth-motion-between-ticks)).
 
 ## Walk with the keyboard
 

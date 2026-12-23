@@ -35,7 +35,7 @@ fn status_line(ctx: &Ctx) -> String {
         NetStatus::Offline => "Not connected".into(),
         NetStatus::Connecting => "Connecting...".into(),
         NetStatus::Online { players } => format!("{players} players"),
-        NetStatus::Failed(why) => why, // refused, timed out, another version
+        NetStatus::Failed(why) => why, // a sentence: full, no answer, another version
         _ => String::new(),
     }
 }
@@ -70,8 +70,9 @@ Most games take this path. Each step is a section of
    which components, and how precisely each field travels.
 2. [Mark entities](replication.md#mark-entities) on the server; clients
    get them, and lose them when they despawn or leave the client's interest.
-3. [Host and join](replication.md#host-and-join): give the game a message
-   endpoint. A host is the server, a joining game a client.
+3. [Host and join](replication.md#host-and-join) from the menu, with an
+   address or a short code. The host is the server, who joins is a client, and
+   both have the list of players with their names.
 4. [Send controls and predict your own player](replication.md#your-own-player-at-once-prediction).
 5. [Events](replication.md#events-things-that-happen-once) for things
    that happen once: a hit, a pickup, a chat line.
