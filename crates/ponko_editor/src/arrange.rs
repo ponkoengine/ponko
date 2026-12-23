@@ -52,7 +52,7 @@ fn folder_of(doc: &Document, id: Id) -> Option<FolderId> {
 }
 
 /// The items beside `item`: in its folder, or at the top.
-fn beside<'s>(shelves: &'s Shelves, folder: Option<FolderId>) -> &'s [Item] {
+fn beside(shelves: &Shelves, folder: Option<FolderId>) -> &[Item] {
     folder.map_or(&shelves.top, |folder| shelves.items(folder))
 }
 
@@ -165,7 +165,11 @@ pub fn put(level: &mut Level, ids: &[Id], to: Put, numbers: bool) -> bool {
     let doc = &level.doc;
     let shelves = Shelves::new(doc);
     let ids = in_order(doc, &topmost(doc, ids));
-    let Home { parent: up, folder, spot } = home(doc, &shelves, to, &ids.iter().copied().collect());
+    let Home {
+        parent: up,
+        folder,
+        spot,
+    } = home(doc, &shelves, to, &ids.iter().copied().collect());
     let fits = |id: &Id| {
         let Some(up) = up else { return true };
         let can = match (doc.entity(*id), doc.entity(up)) {
@@ -284,10 +288,14 @@ pub fn group(level: &mut Level) {
     let Some(&first) = ids.first() else { return };
     let count = ids.len() as f32;
     let place = if kind == "Transform3D" {
-        let at = ids.iter().filter_map(|&id| Some(transform::world_3d(doc, id)?.position));
+        let at = ids
+            .iter()
+            .filter_map(|&id| Some(transform::world_3d(doc, id)?.position));
         transform::write_3d(&d3::Transform::at(at.sum::<ponko::prelude::Vec3>() / count))
     } else {
-        let at = ids.iter().filter_map(|&id| Some(transform::world_2d(doc, id)?.position));
+        let at = ids
+            .iter()
+            .filter_map(|&id| Some(transform::world_2d(doc, id)?.position));
         transform::write_2d(&d2::Transform::at(at.sum::<ponko::prelude::Vec2>() / count))
     };
     let up = parent(doc, first);
@@ -333,9 +341,13 @@ pub fn can_ungroup(level: &Level) -> bool {
 /// around its contents.
 pub fn ungroup(level: &mut Level) {
     if let Some(folder) = level.selection.folder() {
-        let name = folders::all(&level.doc).remove(&folder).map_or(String::new(), |f| f.name);
+        let name = folders::all(&level.doc)
+            .remove(&folder)
+            .map_or(String::new(), |f| f.name);
         let ids = level.selection.ids().to_vec();
-        level.doc.edit(format!("Ungroup {name}"), |tx| folders::remove(tx, folder));
+        level
+            .doc
+            .edit(format!("Ungroup {name}"), |tx| folders::remove(tx, folder));
         level.selection.set(ids);
         return;
     }
@@ -504,10 +516,16 @@ mod tests {
         assert_eq!(shown(&level), "DC(AB)");
         assert_eq!((x(&level, a), x(&level, b)), (0.0, 10.0));
         assert_eq!(level.doc.undo_label(), Some("Attach A to C"));
-        assert!(!put(&mut level, &[c], Put::After(Item::Entity(a)), false), "not under itself");
+        assert!(
+            !put(&mut level, &[c], Put::After(Item::Entity(a)), false),
+            "not under itself"
+        );
         assert!(put(&mut level, &[a], Put::After(Item::Entity(b)), false));
         assert_eq!(shown(&level), "DC(BA)");
-        assert!(!put(&mut level, &[a], Put::After(Item::Entity(b)), false), "nothing to do");
+        assert!(
+            !put(&mut level, &[a], Put::After(Item::Entity(b)), false),
+            "nothing to do"
+        );
         // With its numbers it is as far from its parent as it was from 0.
         assert!(put(&mut level, &[d], Put::Into(Item::Entity(c)), true));
         assert_eq!(x(&level, d), 50.0);
@@ -541,7 +559,10 @@ mod tests {
             new_folder(&mut level)
         };
         assert!(put_folder(&mut level, folder, Put::Into(Item::Folder(empty))));
-        assert!(!put_folder(&mut level, empty, Put::Into(Item::Folder(folder))), "a circle");
+        assert!(
+            !put_folder(&mut level, empty, Put::Into(Item::Folder(folder))),
+            "a circle"
+        );
         assert!(!put_folder(&mut level, empty, Put::Into(Item::Entity(a))));
         assert_eq!(shown(&level), "ACBFolder (2)[Folder[ED]]");
         assert!(put(&mut level, &[d], Put::Into(Item::Entity(e)), false));

@@ -16,8 +16,8 @@ use crate::document::{Document, Entity, Id, LINKS, Spot, Tx, words};
 use crate::editor::Editor;
 use crate::folders::{self, Item};
 use crate::level::Level;
-use crate::schema::{Catalog, accepts};
 use crate::level_view;
+use crate::schema::{Catalog, accepts};
 use crate::settings;
 use crate::stage::Place;
 use crate::transform;
@@ -64,14 +64,21 @@ pub fn add_preset(level: &mut Level, catalog: &Catalog, preset: &Preset, place: 
     // It may say how large it is, but not where.
     match place {
         Place::Flat(at) => {
-            let mut to = entity.get("Transform2D").map_or_else(d2::Transform::default, transform::read_2d);
+            let mut to = entity
+                .get("Transform2D")
+                .map_or_else(d2::Transform::default, transform::read_2d);
             to.position = at;
             entity.components.insert("Transform2D".into(), transform::write_2d(&to));
         }
         Place::Solid(at) => {
-            let to = entity.get("Transform3D").map_or_else(d3::Transform::default, transform::read_3d);
+            let to = entity
+                .get("Transform3D")
+                .map_or_else(d3::Transform::default, transform::read_3d);
             // Its own place there lifts it onto the ground.
-            let to = d3::Transform { position: to.position + at, ..to };
+            let to = d3::Transform {
+                position: to.position + at,
+                ..to
+            };
             entity.components.insert("Transform3D".into(), transform::write_3d(&to));
         }
     }
@@ -677,7 +684,11 @@ fn replace_entities(schema: &Value, value: &mut Value, to: &dyn Fn(Id) -> Option
         Value::Object(map) => {
             for (key, item) in map {
                 let field = &schema["properties"][key.as_str()];
-                let field = if field.is_null() { &schema["additionalProperties"] } else { field };
+                let field = if field.is_null() {
+                    &schema["additionalProperties"]
+                } else {
+                    field
+                };
                 replace_entities(field, item, to);
             }
         }
@@ -746,8 +757,13 @@ pub fn icon(entity: &Entity) -> (&'static str, Look) {
         (if sensor { i::SELECTION } else { i::BOUNDING_BOX }, solid())
     } else {
         // What it is for, by the first of its components that says so.
-        let known = about::ALL.iter().find(|a| has(a.name) && !a.name.starts_with("Transform"));
-        let own = entity.components.keys().any(|name| about::of(name).is_none() && !internal(name));
+        let known = about::ALL
+            .iter()
+            .find(|a| has(a.name) && !a.name.starts_with("Transform"));
+        let own = entity
+            .components
+            .keys()
+            .any(|name| about::of(name).is_none() && !internal(name));
         match known {
             Some(about) => (about::icon(about.name, false), solid()),
             None if own => (i::GAME_CONTROLLER, Look::Group),
@@ -922,7 +938,10 @@ mod tests {
         duplicate(&mut level, &catalog);
         let alone = level.selection.primary().unwrap();
         assert_ne!(alone, lamp);
-        assert_eq!(level.doc.entity(alone).unwrap().components, level.doc.entity(lamp).unwrap().components);
+        assert_eq!(
+            level.doc.entity(alone).unwrap().components,
+            level.doc.entity(lamp).unwrap().components
+        );
         // With the crab it goes to the new one's.
         level.selection.set([crab]);
         let text = copy(&level).unwrap();
@@ -943,7 +962,10 @@ mod tests {
         paste(&mut other, &catalog, &text, None);
         let entity = other.doc.entity(other.selection.primary().unwrap()).unwrap();
         assert!(!entity.has("Attached"));
-        assert_eq!(entity.get("Knows").unwrap()["pair"][0], json!(ponko::prelude::Entity::NOBODY.to_bits()));
+        assert_eq!(
+            entity.get("Knows").unwrap()["pair"][0],
+            json!(ponko::prelude::Entity::NOBODY.to_bits())
+        );
     }
 
     fn level(path: &str, list: &[Value]) -> Level {

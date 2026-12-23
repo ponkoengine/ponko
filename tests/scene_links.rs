@@ -6,7 +6,7 @@ mod common;
 use common::TempAsset;
 use ponko::attach::Attached;
 use ponko::d2::Transform as Transform2D;
-use ponko::hierarchy::PrefabInstance;
+use ponko::hierarchy::{Children, PrefabInstance};
 use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -127,6 +127,33 @@ fn a_level_saves_back_byte_for_byte_and_changes_only_what_changed() {
     let moved = file.read();
     let lines = text.lines().zip(moved.lines()).filter(|(a, b)| a != b).count();
     assert_eq!((lines, moved.lines().count()), (1, text.lines().count()), "{moved}");
+}
+
+#[test]
+fn a_level_keeps_its_order_and_what_an_editor_wrote_down() {
+    let child = |id: u64| {
+        json!({ "entity": id, "editor": { "folder": 1 }, "components": {
+        "Transform2D": {}, "Attached": { "to": 7, "offset": [0.0, 0.0], "rotation": 0.0 } } })
+    };
+    let text = json!({ "format": "ponko-world", "version": 1,
+        "editor": { "folders": [{ "id": 1, "name": "Claws" }] },
+        "entities": [child(4), { "entity": 7, "components": { "Transform2D": {} } }, child(9), child(2)] });
+    let file = TempAsset::with_contents("test-links-order.json", &text.to_string());
+    game().run_headless_with(0, |ctx| {
+        ctx.load_scene(file.name()).unwrap();
+        let children = |world: &World| world.get::<Children>(Entity::from_bits(7)).unwrap().to_vec();
+        let ids: Vec<u64> = children(&ctx.world).iter().map(|e| e.to_bits()).collect();
+        assert_eq!(ids, [4, 9, 2], "as in the file, not by id");
+
+        ctx.save_scene(file.name()).unwrap();
+        let saved: Value = serde_json::from_str(&file.read()).unwrap();
+        let entities = saved["entities"].as_array().unwrap();
+        let ids: Vec<u64> = entities.iter().map(|e| e["entity"].as_u64().unwrap()).collect();
+        assert_eq!(ids, [4, 7, 9, 2]);
+        assert_eq!(saved["editor"], text["editor"]);
+        assert_eq!(entities[0]["editor"], json!({ "folder": 1 }));
+        assert_eq!(entities[1].get("editor"), None);
+    });
 }
 
 #[test]

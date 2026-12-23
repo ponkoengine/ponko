@@ -484,6 +484,19 @@ impl Document {
             before,
             ..
         } = tx;
+        // The engine loads no entity without components, so one whose last
+        // was taken away keeps the name it went by.
+        for (id, before) in &before {
+            if let Some(entity) = self.entities.get_mut(id)
+                && entity.components.is_empty()
+                && entity.prefab().is_none()
+            {
+                let name = before.as_ref().map_or_else(|| "Entity".to_string(), |e| e.label());
+                Arc::make_mut(entity)
+                    .components
+                    .insert("EntityName".into(), json!(name));
+            }
+        }
         let entities: Vec<_> = before
             .into_iter()
             .map(|(id, before)| (id, before, self.entities.get(&id).cloned()))
@@ -919,7 +932,11 @@ mod tests {
             { "entity": 1, "components": { "Children": [4, 9, 3, 4] } }, child(2), child(3), child(4)
         ] });
         let doc = Document::parse(&file.to_string()).unwrap();
-        assert_eq!(doc.tree().children(1), [2, 4, 3], "the one it leaves out keeps its place");
+        assert_eq!(
+            doc.tree().children(1),
+            [2, 4, 3],
+            "the one it leaves out keeps its place"
+        );
         assert!(!doc.entity(1).unwrap().has("Children"));
     }
 
@@ -930,6 +947,17 @@ mod tests {
         let same = doc.component(a, "Transform2D").unwrap().clone();
         doc.edit("Nothing", |tx| tx.set(a, "Transform2D", same));
         assert_eq!(doc.undo_label(), Some("Add"));
+    }
+
+    #[test]
+    fn an_entity_never_loses_its_last_component() {
+        let mut doc = Document::new();
+        let lone = Entity::new(json!({ "Sprite": { "texture": "art/crab.png" } }));
+        let a = doc.edit("Add", |tx| tx.spawn(lone));
+        doc.edit("Remove Sprite", |tx| tx.remove(a, "Sprite"));
+        assert_eq!(doc.component(a, "EntityName"), Some(&json!("Crab")));
+        doc.undo();
+        assert_eq!(doc.component(a, "EntityName"), None);
     }
 
     #[test]

@@ -352,7 +352,12 @@ impl Stage {
     /// Whether something about `id` doesn't work.
     pub fn trouble(&self, id: Id) -> bool {
         let first = (id, String::new());
-        self.missing.contains_key(&id) || self.problems.range(first..).next().is_some_and(|((of, _), _)| *of == id)
+        self.missing.contains_key(&id)
+            || self
+                .problems
+                .range(first..)
+                .next()
+                .is_some_and(|((of, _), _)| *of == id)
     }
 
     /// How many problems there are.

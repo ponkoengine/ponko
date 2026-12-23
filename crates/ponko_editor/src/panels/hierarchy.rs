@@ -427,7 +427,9 @@ impl Panel for Hierarchy {
         let mut jump = false;
         widgets::toolbar(ui, |ui| {
             let add = widgets::icon_button(ui, icons::PLUS, false, "Add something to the level");
-            egui::Popup::menu(&add).width(220.0).show(|ui| add_menu(ui, editor, None));
+            egui::Popup::menu(&add)
+                .width(220.0)
+                .show(|ui| add_menu(ui, editor, None));
             let width = ui.available_width();
             let search = widgets::search(ui, &mut self.search, "Search", width);
             jump = search.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
@@ -487,13 +489,7 @@ fn begin(ui: &mut Ui, editor: &mut Editor) {
 
 impl Hierarchy {
     /// Everything below the search box.
-    fn tree(
-        &mut self,
-        ui: &mut Ui,
-        editor: &mut Editor,
-        level: &mut Level,
-        problems: &HashMap<Id, String>,
-    ) -> Drawn {
+    fn tree(&mut self, ui: &mut Ui, editor: &mut Editor, level: &mut Level, problems: &HashMap<Id, String>) -> Drawn {
         let t = theme(ui);
         let body = ui.available_rect_before_wrap();
         let over = ui.rect_contains_pointer(body);
@@ -587,7 +583,10 @@ impl Hierarchy {
     fn at_the_edge(&self, ui: &Ui, body: Rect) -> f32 {
         const EDGE: f32 = 26.0;
         let holds = self.sweep.is_some() || load(ui.ctx()).is_some();
-        let Some(at) = ui.input(|i| i.pointer.interact_pos()).filter(|at| holds && body.contains(*at)) else {
+        let Some(at) = ui
+            .input(|i| i.pointer.interact_pos())
+            .filter(|at| holds && body.contains(*at))
+        else {
             return 0.0;
         };
         let (above, below) = (body.top() + EDGE - at.y, at.y - (body.bottom() - EDGE));
@@ -721,16 +720,20 @@ impl Hierarchy {
             (_, Item::Folder(_)) => true,
             (Load::Folder(_), Item::Entity(_)) => false,
             (Load::Entities(ids), Item::Entity(id)) => !ids.0.contains(&id),
-            (Load::File(_), Item::Entity(id)) => level.doc.entity(id).is_some_and(|e| {
-                e.has("Transform2D") || e.has("Transform3D")
-            }),
+            (Load::File(_), Item::Entity(id)) => level
+                .doc
+                .entity(id)
+                .is_some_and(|e| e.has("Transform2D") || e.has("Transform3D")),
         };
         let edge = if into { 0.27 } else { 0.5 };
         let next = self.rows.get(i + 1);
         let (to, shown) = if part < edge {
             (Put::Before(row.item), line(i, row.depth))
         } else if part <= 1.0 - edge {
-            let rect = Rect::from_x_y_ranges(left..=right, drawn.top + i as f32 * ROW..=drawn.top + (i + 1) as f32 * ROW);
+            let rect = Rect::from_x_y_ranges(
+                left..=right,
+                drawn.top + i as f32 * ROW..=drawn.top + (i + 1) as f32 * ROW,
+            );
             (Put::Into(row.item), rect.shrink2(Vec2::new(0.0, 0.5)))
         } else if let Some(child) = next.filter(|next| next.depth > row.depth) {
             (Put::Before(child.item), line(i + 1, child.depth))
@@ -744,14 +747,18 @@ impl Hierarchy {
             (Put::After(of.item), line(i + 1, depth))
         };
         let inside = |ids: &[Id], item: Item| match item {
-            Item::Entity(id) => ids.iter().any(|&other| other != id && level.doc.is_under(id, other)),
+            Item::Entity(id) => {
+                std::iter::successors(arrange::parent(&level.doc, id), |&up| arrange::parent(&level.doc, up))
+                    .take(level.doc.len())
+                    .any(|up| ids.contains(&up))
+            }
             Item::Folder(_) => false,
         };
         let (Put::Into(item) | Put::Before(item) | Put::After(item)) = to else {
             return Some((to, shown));
         };
         let can = match load {
-            Load::Entities(ids) => ids.0.len() > 64 || !inside(&ids.0, item),
+            Load::Entities(ids) => !inside(&ids.0, item),
             Load::File(_) => true,
             Load::Folder(id) => {
                 let within = match (to, item) {
@@ -783,7 +790,12 @@ impl Hierarchy {
         problem: Option<&String>,
     ) -> Response {
         let t = theme(ui);
-        let Row { item, depth, parent, found } = row;
+        let Row {
+            item,
+            depth,
+            parent,
+            found,
+        } = row;
         let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW), Sense::hover());
         let response = ui.interact(rect, list.with(item), Sense::click_and_drag());
         let entity = match item {
@@ -846,7 +858,14 @@ impl Hierarchy {
                 let (icon, look) = entities::icon(entity);
                 (icon, look.color(&t))
             }
-            None => (if closed || !parent { icons::FOLDER } else { icons::FOLDER_OPEN }, t.text_dim),
+            None => (
+                if closed || !parent {
+                    icons::FOLDER
+                } else {
+                    icons::FOLDER_OPEN
+                },
+                t.text_dim,
+            ),
         };
         let color = if look.faint() { t.text_faint } else { color };
         sign(ui, egui::pos2(left + 22.0, y), icon, size::ICON, color);
@@ -861,7 +880,17 @@ impl Hierarchy {
             return response;
         }
         let right = rect.right() - if hot || look.hidden || look.locked { 46.0 } else { 8.0 };
-        self.texts(ui, level, &response, item, entity.as_deref(), &label, &look, problem, (text_left, right, y));
+        self.texts(
+            ui,
+            level,
+            &response,
+            item,
+            entity.as_deref(),
+            &label,
+            &look,
+            problem,
+            (text_left, right, y),
+        );
         if response.clicked() {
             self.click(level, item, ui.input(|i| i.modifiers));
         }
@@ -882,7 +911,11 @@ impl Hierarchy {
         }
         if response.dragged() {
             ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
-            let count = if on && entity.is_some() { level.selection.len() } else { 1 };
+            let count = if on && entity.is_some() {
+                level.selection.len()
+            } else {
+                1
+            };
             let mut text = if count == 1 { label } else { format!("{count} entities") };
             if ui.input(|i| i.modifiers.alt) {
                 text.push_str(", with the numbers of its place");
@@ -918,16 +951,7 @@ impl Hierarchy {
         clippy::too_many_arguments,
         reason = "part of a row, which knows all of this already"
     )]
-    fn columns(
-        &mut self,
-        ui: &Ui,
-        level: &mut Level,
-        row: &Response,
-        item: Item,
-        rect: Rect,
-        look: &Look,
-        hot: bool,
-    ) {
+    fn columns(&mut self, ui: &Ui, level: &mut Level, row: &Response, item: Item, rect: Rect, look: &Look, hot: bool) {
         let t = theme(ui);
         for (column, from_right, on, icons, hint) in [
             (
@@ -950,7 +974,10 @@ impl Hierarchy {
             if !on && !hot && !sweeping {
                 continue;
             }
-            let at = Rect::from_center_size(egui::pos2(rect.right() - from_right, rect.center().y), Vec2::new(20.0, ROW));
+            let at = Rect::from_center_size(
+                egui::pos2(rect.right() - from_right, rect.center().y),
+                Vec2::new(20.0, ROW),
+            );
             let button = ui.interact(at, row.id.with(from_right as u32), Sense::click_and_drag());
             let info = egui::WidgetInfo::selected(egui::Role::Button, true, on, hint);
             button.widget_info(|| info.clone());
@@ -1040,8 +1067,18 @@ impl Hierarchy {
         }
         // What is switched off in the game says so, and a click ends it.
         for (switch, on, text, hint) in [
-            ("Disabled", look.disabled, "off", "Not in the game until it is switched on. Click to switch it on."),
-            ("Hidden", look.unseen, "hidden", "Not drawn in the game until it is shown. Click to show it."),
+            (
+                "Disabled",
+                look.disabled,
+                "off",
+                "Not in the game until it is switched on. Click to switch it on.",
+            ),
+            (
+                "Hidden",
+                look.unseen,
+                "hidden",
+                "Not drawn in the game until it is shown. Click to show it.",
+            ),
         ] {
             if !on {
                 continue;
@@ -1082,8 +1119,14 @@ impl Hierarchy {
             self.named = Some(item);
             self.name.clone_from(&before);
         }
-        let edit = TextEdit::singleline(&mut self.name).font(theme::regular(size::BODY));
-        let edit = ui.put(at.shrink2(Vec2::new(0.0, 1.0)), edit);
+        let edit = TextEdit::singleline(&mut self.name)
+            .font(theme::regular(size::BODY))
+            .align(Align2::LEFT_CENTER)
+            .margin(egui::Margin::symmetric(4, 1));
+        // In an area of its own, so the rows below stay where they are.
+        let edit = ui
+            .new_child(egui::UiBuilder::new().max_rect(at))
+            .put(at.shrink2(Vec2::new(0.0, 1.0)), edit);
         if start {
             edit.request_focus();
             // Typing replaces the whole name.
@@ -1101,7 +1144,9 @@ impl Hierarchy {
                     Item::Entity(id) => entities::rename(level, id, &self.name),
                     Item::Folder(id) if !self.name.trim().is_empty() => {
                         let name = self.name.trim();
-                        level.doc.edit(format!("Rename {before}"), |tx| folders::rename(tx, id, name));
+                        level
+                            .doc
+                            .edit(format!("Rename {before}"), |tx| folders::rename(tx, id, name));
                     }
                     Item::Folder(_) => {}
                 }
@@ -1188,6 +1233,7 @@ fn load(ctx: &egui::Context) -> Option<Load> {
 /// What can be added to the level in front: the presets, and the prefabs it
 /// uses already. It goes to `place`, or where the view looks.
 fn add_menu(ui: &mut Ui, editor: &mut Editor, place: Option<stage::Place>) {
+    ui.set_max_width(220.0);
     ui.spacing_mut().item_spacing.y = 0.0;
     let Some(level) = editor.level() else { return };
     let prefabs = arrange::prefabs_used(&level.doc);
@@ -1225,14 +1271,36 @@ fn add_menu(ui: &mut Ui, editor: &mut Editor, place: Option<stage::Place>) {
 /// What can be done with the selected entities, for a right click on them.
 /// What is added goes to `place`, or where the view looks.
 pub fn menu(ui: &mut Ui, editor: &mut Editor, place: Option<stage::Place>) {
+    ui.set_max_width(260.0);
     ui.spacing_mut().item_spacing.y = 0.0;
     let add = widgets::sub_menu(ui, icons::PLUS, "Add");
     egui::containers::menu::SubMenu::new().show(ui, &add, |ui| add_menu(ui, editor, place));
-    let groups: [&[&str]; 4] = [
+    if editor.level().is_some_and(|level| level.selection.is_empty()) {
+        for id in ["edit.paste", "entity.folder", "edit.select_all"] {
+            widgets::command_item(ui, editor, id);
+        }
+        return;
+    }
+    let groups: [&[&str]; 5] = [
         &["entity.child", "entity.add_component"],
-        &["edit.cut", "edit.copy", "edit.paste", "edit.paste_child", "edit.duplicate", "edit.delete"],
-        &["entity.rename", "entity.group", "entity.ungroup", "entity.attach", "entity.detach", "entity.folder"],
+        &[
+            "edit.cut",
+            "edit.copy",
+            "edit.paste",
+            "edit.paste_child",
+            "edit.duplicate",
+            "edit.delete",
+        ],
+        &[
+            "entity.rename",
+            "entity.group",
+            "entity.ungroup",
+            "entity.attach",
+            "entity.detach",
+            "entity.folder",
+        ],
         &["view.frame", "entity.only", "entity.hide", "entity.lock"],
+        &["entity.disabled", "entity.hidden"],
     ];
     for (i, group) in groups.iter().enumerate() {
         if i > 0 {
@@ -1241,9 +1309,5 @@ pub fn menu(ui: &mut Ui, editor: &mut Editor, place: Option<stage::Place>) {
         for id in *group {
             widgets::command_item(ui, editor, id);
         }
-    }
-    ui.separator();
-    for id in ["entity.disabled", "entity.hidden"] {
-        widgets::command_item(ui, editor, id);
     }
 }

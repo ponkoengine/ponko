@@ -140,7 +140,8 @@ pub fn handle_shortcuts(ctx: &egui::Context, editor: &mut Editor) {
             let ends = busy && keys.logical_key == Key::Escape;
             // Over the hierarchy a letter is the start of a name.
             let letter = keys.modifiers.is_none() && keys.logical_key.name().len() == 1;
-            let named = editor.listing.letters && letter && !keys.logical_key.name().starts_with(|c: char| c.is_ascii_digit());
+            let named =
+                editor.listing.letters && letter && !keys.logical_key.name().starts_with(|c: char| c.is_ascii_digit());
             if (typing && (plain || edits)) || (flying && plain) || ends || named {
                 continue;
             }
