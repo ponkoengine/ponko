@@ -90,15 +90,17 @@ impl<'de> serde::Deserialize<'de> for Entity {
 
 thread_local! {
     /// The maps of the [`Entity::with_remap`] calls running on this thread,
-    /// innermost last.
-    static REMAPS: std::cell::RefCell<Vec<std::collections::HashMap<Entity, Entity>>> =
-        const { std::cell::RefCell::new(Vec::new()) };
+    /// innermost last, each with what an id outside its map reads as (`None`:
+    /// itself).
+    static REMAPS: std::cell::RefCell<Vec<Remap>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 thread_local! {
     /// The ids read since the running [`Entity::recording`] began.
     static READ: std::cell::RefCell<Option<Vec<Entity>>> = const { std::cell::RefCell::new(None) };
 }
+
+type Remap = (std::collections::HashMap<Entity, Entity>, Option<Entity>);
 
 /// Pops the innermost remap, also when `f` panics.
 struct PopRemap;
@@ -131,10 +133,35 @@ impl Entity {
     /// assert_eq!(saved.remapped(), saved, "outside, ids read as written");
     /// ```
     pub fn with_remap<R>(map: &std::collections::HashMap<Entity, Entity>, f: impl FnOnce() -> R) -> R {
-        REMAPS.with(|r| r.borrow_mut().push(map.clone()));
+        Self::remapping(map, None, f)
+    }
+
+    /// [`with_remap`](Self::with_remap), but an id `map` doesn't name reads
+    /// as [`NOBODY`](Self::NOBODY). For the engine's prefabs.
+    #[doc(hidden)]
+    pub fn with_remap_only<R>(map: &std::collections::HashMap<Entity, Entity>, f: impl FnOnce() -> R) -> R {
+        Self::remapping(map, Some(Self::NOBODY), f)
+    }
+
+    fn remapping<R>(
+        map: &std::collections::HashMap<Entity, Entity>,
+        others: Option<Entity>,
+        f: impl FnOnce() -> R,
+    ) -> R {
+        REMAPS.with(|r| r.borrow_mut().push((map.clone(), others)));
         let _pop = PopRemap;
         f()
     }
+
+    /// The id no entity ever has: never alive, and nothing is found by it.
+    ///
+    /// A reference in a prefab to an entity outside it reads as this in the
+    /// spawned copies. Use it for a component's entity field that names
+    /// nobody yet.
+    pub const NOBODY: Entity = Entity {
+        index: u32::MAX,
+        generation: u32::MAX,
+    };
 
     /// This id as the innermost running [`with_remap`](Self::with_remap)
     /// maps it; itself when none runs or its map doesn't name it.
@@ -145,7 +172,11 @@ impl Entity {
                 read.push(self);
             }
         });
-        REMAPS.with(|r| r.borrow().last().and_then(|m| m.get(&self).copied()).unwrap_or(self))
+        REMAPS.with(|r| {
+            let maps = r.borrow();
+            let Some((map, others)) = maps.last() else { return self };
+            map.get(&self).copied().or(*others).unwrap_or(self)
+        })
     }
 
     /// Runs `f`, and gives every id that was read as [`remapped`](Self::remapped)

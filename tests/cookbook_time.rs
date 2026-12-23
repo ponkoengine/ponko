@@ -14,19 +14,17 @@ fn count<T: Component>(world: &mut World) -> usize {
 }
 
 // ANCHOR: fuse
-/// Seconds left until it goes off.
+/// Goes off when its time is over: `Fuse(Repeat::new(2.0))` is a two second fuse.
 #[derive(Component)]
-struct Fuse(f32);
+struct Fuse(Repeat);
 
 struct Exploded(Vec2);
 
 fn burn_fuses(ctx: &mut Ctx) {
-    let dt = ctx.time.dt(); // the length of one simulation tick, in seconds
     ctx.world
         .query::<(Entity, &mut Fuse, &Transform)>()
         .for_each(|(e, fuse, t)| {
-            fuse.0 -= dt;
-            if fuse.0 <= 0.0 {
+            if fuse.0.due(&ctx.time) > 0 {
                 ctx.events.send(Exploded(t.position));
                 ctx.commands.despawn(e);
             }
@@ -41,7 +39,8 @@ fn a_two_second_fuse_goes_off_once_after_two_seconds() {
     let world = Game::new("fuse", 640, 480)
         .setup(|ctx| {
             ctx.world.insert_resource(Booms::default());
-            ctx.world.spawn((Fuse(2.0), Transform::at(vec2(30.0, 40.0))));
+            ctx.world
+                .spawn((Fuse(Repeat::new(2.0)), Transform::at(vec2(30.0, 40.0))));
         })
         .sim_system(burn_fuses)
         .sim_system(|ctx: &mut Ctx| {
@@ -63,22 +62,18 @@ fn a_two_second_fuse_goes_off_once_after_two_seconds() {
 // ANCHOR: repeat
 #[derive(Component)]
 struct Spawner {
-    every: f32,
-    left: f32, // seconds until the next one
+    every: Repeat,
 }
 
 #[derive(Component)]
 struct Critter;
 
 fn spawn_on_a_timer(ctx: &mut Ctx) {
-    let dt = ctx.time.dt();
     ctx.world
         .query::<(&mut Spawner, &Transform)>()
         .for_each(|(spawner, t)| {
-            spawner.left -= dt;
-            // A `while`, so a slow tick never loses one: the leftover time carries over.
-            while spawner.left <= 0.0 {
-                spawner.left += spawner.every;
+            // Usually 0 times, sometimes 1; more if ticks are longer than the period.
+            for _ in 0..spawner.every.due(&ctx.time) {
                 ctx.commands.spawn((Critter, Transform::at(t.position)));
             }
         });
@@ -89,8 +84,12 @@ fn spawn_on_a_timer(ctx: &mut Ctx) {
 fn a_spawner_with_a_two_second_period_makes_five_critters_in_ten_seconds() {
     let mut world = Game::new("spawner", 640, 480)
         .setup(|ctx| {
-            ctx.world
-                .spawn((Spawner { every: 2.0, left: 2.0 }, Transform::at(Vec2::ZERO)));
+            ctx.world.spawn((
+                Spawner {
+                    every: Repeat::new(2.0),
+                },
+                Transform::at(Vec2::ZERO),
+            ));
         })
         .sim_system(spawn_on_a_timer)
         .run_headless(601);

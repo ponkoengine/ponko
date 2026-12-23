@@ -1,0 +1,85 @@
+//! The Entity menu.
+
+use eframe::egui::{Key, Modifiers};
+
+use super::edit::has_selection;
+use super::{COMMAND_SHIFT, Command, Menu};
+use crate::{entities, icons, palette::Palette};
+
+inventory::submit! {
+    Command::new("entity.add", "Add Entity…", icons::PLUS, |editor| editor.palette = Some(Palette::entities()))
+        .menu(Menu::Entity, 0)
+        .keys(Modifiers::SHIFT, Key::A)
+        .when(|editor| editor.level().is_some())
+}
+
+inventory::submit! {
+    Command::new("entity.add_component", "Add Component…", icons::PUZZLE_PIECE, |editor| {
+        editor.palette = Some(Palette::components());
+    })
+    .menu(Menu::Entity, 1)
+    .keys(COMMAND_SHIFT, Key::A)
+    .when(has_selection)
+}
+
+inventory::submit! {
+    Command::new("entity.rename", "Rename", icons::PENCIL_SIMPLE, |editor| {
+        editor.renaming = editor.level().and_then(|l| l.selection.primary());
+    })
+    .menu(Menu::Entity, 20)
+    .keys(Modifiers::NONE, Key::F2)
+    .when(has_selection)
+}
+
+inventory::submit! {
+    Command::new("entity.group", "Group", icons::BOUNDING_BOX, |editor| {
+        if let Some(level) = editor.level_mut() {
+            entities::group(level);
+        }
+    })
+    .menu(Menu::Entity, 21)
+    .keys(Modifiers::COMMAND, Key::G)
+    .when(has_selection)
+}
+
+inventory::submit! {
+    Command::new("entity.attach", "Attach to Last Selected", icons::LINK, |editor| {
+        if let Some(level) = editor.level_mut()
+            && let [ids @ .., parent] = level.selection.ids()
+        {
+            let (ids, parent) = (ids.to_vec(), *parent);
+            entities::set_parent(level, &ids, Some(parent));
+        }
+    })
+    .menu(Menu::Entity, 22)
+    .when(|editor| editor.level().is_some_and(|l| l.selection.len() > 1))
+}
+
+inventory::submit! {
+    Command::new("entity.detach", "Detach from Parent", icons::LINK_BREAK, |editor| {
+        if let Some(level) = editor.level_mut() {
+            let ids = level.selection.ids().to_vec();
+            entities::set_parent(level, &ids, None);
+        }
+    })
+    .menu(Menu::Entity, 23)
+    .when(|editor| {
+        editor.level().is_some_and(|l| {
+            let attached = |id: &u64| l.doc.entity(*id).is_some_and(|e| e.parent().is_some());
+            l.selection.ids().iter().any(attached)
+        })
+    })
+}
+
+inventory::submit! {
+    Command::new("entity.hide", "Hide or Show", icons::EYE_SLASH, |editor| {
+        if let Some(level) = editor.level_mut() {
+            let ids = level.selection.ids().to_vec();
+            let hide = ids.iter().any(|id| !level.hidden.contains(id));
+            level.hide(&ids, hide);
+        }
+    })
+    .menu(Menu::Entity, 40)
+    .keys(Modifiers::NONE, Key::H)
+    .when(has_selection)
+}
