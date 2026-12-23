@@ -1,6 +1,6 @@
 <!-- area: Networking -->
 ### Added
-- Server-ordered sessions (`Lockstep::serve`) take inputs larger than a packet,
+- Server-ordered sessions (`Net::serve`) take inputs larger than a packet,
   up to `ServeOptions::max_input_bytes` (64 KiB by default, at most
   `MAX_SERVED_INPUT_BYTES`, 128 KiB), for large atomic commands. An input
   over 1024 bytes travels in parts and the server orders it only once it
@@ -8,7 +8,7 @@
   and runs whole. Lost, reordered and repeated parts are handled, and joins,
   rejoins and desync checks work while large commands are in flight. Small
   inputs keep their packets and delay.
-- `Lockstep::input_limit` and `Lockstep::try_set_input_bytes` (also on `ctx.net`):
+- `Net::input_limit` and `Net::try_set_input_bytes` (also on `ctx.net`):
   the limit in use, and setting an input with an error instead of a panic
   when it is too large (`InvalidInput`) or would wait behind the player's
   earlier large commands (`WouldBlock`).

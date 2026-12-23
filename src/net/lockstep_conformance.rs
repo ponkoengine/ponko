@@ -92,7 +92,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use super::scripted::{Datagram, EVERY_VIA, Network, Shared, Via, addr, port};
-use super::{GONE, INPUTS, JoinState, MAGIC, MAX_INPUT_BYTES, Lockstep, LockstepState, PACKET, PlayerChange, VERSION};
+use super::{GONE, INPUTS, JoinState, Lockstep, LockstepState, MAGIC, MAX_INPUT_BYTES, PACKET, PlayerChange, VERSION};
 use crate::{perf::Instant, reflect::WorldReflect};
 use ponko_ecs::World;
 
@@ -204,7 +204,12 @@ impl Session {
     }
     /// One endpoint per seed; the host expects `players` (so more seeds than
     /// players is one joiner too many).
-    fn with_seeds(players: usize, seeds: &[u64], tune: impl Fn(Lockstep) -> Lockstep, script: impl FnOnce(&mut Network)) -> Self {
+    fn with_seeds(
+        players: usize,
+        seeds: &[u64],
+        tune: impl Fn(Lockstep) -> Lockstep,
+        script: impl FnOnce(&mut Network),
+    ) -> Self {
         Self::build(players, players, seeds, tune, script)
     }
     /// A host of `players` slots that starts with `start` endpoints
@@ -675,7 +680,12 @@ fn a_silent_peer_is_lost_after_the_timeout_in_simulated_time() {
         // Silence shorter than the timeout only stalls.
         while s.now - cut_at + STEP <= timeout {
             s.step(1);
-            assert_eq!(s.states(), [LockstepState::Running; 2], "{via:?} after {:?}", s.now - cut_at);
+            assert_eq!(
+                s.states(),
+                [LockstepState::Running; 2],
+                "{via:?} after {:?}",
+                s.now - cut_at
+            );
         }
         s.step(3);
         // The host drops the silent client and plays on; the client,
@@ -873,7 +883,11 @@ fn different_worlds_are_reported_on_both_sides() {
             );
             assert_eq!(d.components, ["Transform2D"]);
         }
-        assert_eq!(s.states(), [LockstepState::Running; 2], "a desync is reported, not fatal");
+        assert_eq!(
+            s.states(),
+            [LockstepState::Running; 2],
+            "a desync is reported, not fatal"
+        );
     }
 }
 
@@ -1002,7 +1016,11 @@ fn through_the_relay_a_host_leaving_ends_at_once_and_a_client_frees_its_slot() {
         assert_eq!(s.nets[leaver].state(), LockstepState::Lost);
         if leaver == 0 {
             for i in [1, 2] {
-                assert_eq!(s.nets[i].state(), LockstepState::Lost, "endpoint {i} after the host left");
+                assert_eq!(
+                    s.nets[i].state(),
+                    LockstepState::Lost,
+                    "endpoint {i} after the host left"
+                );
                 assert_eq!(s.nets[i].error(), Some("the host left the lobby room"), "endpoint {i}");
             }
         } else {
@@ -1010,7 +1028,11 @@ fn through_the_relay_a_host_leaving_ends_at_once_and_a_client_frees_its_slot() {
             s.run_peer_to(0, at + 20);
             s.run_peer_to(1, at + 20);
             for i in [0, 1] {
-                assert_eq!(s.nets[i].state(), LockstepState::Running, "endpoint {i} after a client left");
+                assert_eq!(
+                    s.nets[i].state(),
+                    LockstepState::Running,
+                    "endpoint {i} after a client left"
+                );
                 assert!(!s.nets[i].is_present(player), "endpoint {i}");
             }
         }
@@ -1336,7 +1358,12 @@ fn a_dropped_player_rejoins_its_slot_with_the_token() {
     assert_eq!(s.nets[back].player(), player, "its old slot");
     s.assert_agree();
     for i in [0, 1, back] {
-        assert_eq!(s.nets[i].state(), LockstepState::Running, "endpoint {i}: {:?}", s.errors());
+        assert_eq!(
+            s.nets[i].state(),
+            LockstepState::Running,
+            "endpoint {i}: {:?}",
+            s.errors()
+        );
         assert!(s.nets[i].is_present(player));
     }
     let changes = |i: usize| -> Vec<PlayerChange> { s.changes[i].iter().map(|&(_, c)| c).collect() };

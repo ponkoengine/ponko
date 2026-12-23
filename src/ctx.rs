@@ -196,10 +196,12 @@ pub struct Ctx {
     /// [`Game::physics3d`](crate::game::Game::physics3d) (feature `physics3d`).
     #[cfg(feature = "physics3d")]
     pub physics3d: crate::d3::Physics,
-    /// Networking: the lockstep session (`ctx.net.lockstep`, which
-    /// `ctx.net.lockstep.set_input(..)` and the other per-tick calls reach directly),
-    /// the message endpoint (`ctx.net.messages`), snapshot streams and
-    /// interest. Offline and empty unless the game was given a session with
+    /// Networking: replication (`ctx.net.replication`), the lockstep session
+    /// (`ctx.net.lockstep`), the message endpoint (`ctx.net.messages`), and
+    /// where the connection is, whichever is used
+    /// ([`ctx.net.status()`](crate::net::Networking::status)). Offline and
+    /// empty unless the game was given a session with
+    /// [`Game::replication`](crate::game::Game::replication),
     /// [`Game::lockstep`](crate::game::Game::lockstep) or
     /// [`Game::messages`](crate::game::Game::messages).
     pub net: crate::net::Networking,

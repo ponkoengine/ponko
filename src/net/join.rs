@@ -5,7 +5,7 @@
 //! before tick `C` runs) into one blob, sends it in chunks while the
 //! session goes on, and keeps every input from `C` for the joiner; the
 //! joiner loads the blob, runs the ticks since `C` from those inputs and
-//! takes part from a tick the host picks. `book/src/networking.md`,
+//! takes part from a tick the host picks. `book/src/lockstep.md`,
 //! "Joining a running session", has the whole protocol.
 //!
 //! # The blob

@@ -2,7 +2,13 @@
 //! authority epochs and interest by distance. Run with
 //! `cargo run --example net_replication --no-default-features`.
 #[allow(unused_imports)]
-use ponko::net::{InterestConfig, NetMessages, PeerId, parts::{Authority, AuthorityCheck, Interest, InterestEntity, InterestViewer, LatestWins, Pose, SnapshotState, SnapshotStream, UpdateStamp}};
+use ponko::net::{
+    InterestConfig, NetMessages, PeerId,
+    parts::{
+        Authority, AuthorityCheck, Interest, InterestEntity, InterestViewer, LatestWins, Pose, SnapshotState,
+        SnapshotStream, UpdateStamp,
+    },
+};
 use ponko::prelude::*;
 
 fn main() {

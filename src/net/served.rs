@@ -81,9 +81,9 @@ use serde::de::DeserializeOwned;
 
 use super::desync::{Check, DesyncLog, StateHash, StateSections};
 use super::{
-    BYE, CHECK, CHUNK_RESEND, FLUSH_PACKETS, HELLO, JoinProgress, Local, LoopbackLink, MAGIC, MAX_DELAY,
-    MAX_INPUT_BYTES, Lockstep, LockstepState, LockstepStats, PACKET, PlayerChange, REJECT, RESEND, Reader, Role, SNAP_ACK, Session,
-    Transport, Udp, VERSION, WINDOW, desync, gate, join, random_secret,
+    BYE, CHECK, CHUNK_RESEND, FLUSH_PACKETS, HELLO, JoinProgress, Local, Lockstep, LockstepState, LockstepStats,
+    LoopbackLink, MAGIC, MAX_DELAY, MAX_INPUT_BYTES, PACKET, PlayerChange, REJECT, RESEND, Reader, Role, SNAP_ACK,
+    Session, Transport, Udp, VERSION, WINDOW, desync, gate, join, random_secret,
 };
 use crate::perf::Instant;
 

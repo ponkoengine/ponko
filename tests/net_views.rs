@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use ponko::net::{Desync, JoinState, LoopbackLink, Lockstep, LockstepState, ServeOptions, StateHash, StateSections};
+use ponko::net::{Desync, JoinState, Lockstep, LockstepState, LoopbackLink, ServeOptions, StateHash, StateSections};
 use ponko::prelude::*;
 use ponko::render::Mesh;
 

@@ -12,7 +12,8 @@ use std::thread;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ponko::net::{
-    Desync, DropReason, JoinState, LoopbackLink, Lockstep, LockstepState, PlayerChange, ServeOptions, StateHash, StateSections,
+    Desync, DropReason, JoinState, Lockstep, LockstepState, LoopbackLink, PlayerChange, ServeOptions, StateHash,
+    StateSections,
 };
 use ponko::prelude::*;
 

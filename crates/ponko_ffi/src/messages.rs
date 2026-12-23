@@ -621,6 +621,26 @@ pub unsafe extern "C" fn ponko_net_messages_stats(
     })
 }
 
+/// How many datagrams this endpoint couldn't send so far (Rust
+/// `MessageStats::send_errors`): each counts as one the network lost, so a
+/// number that keeps growing says the socket or transport is in trouble.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_net_messages_send_errors(std::ptr::null_mut(), std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `endpoint` null or live; `out_count` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_net_messages_send_errors(
+    endpoint: *mut PonkoNetMessages,
+    out_count: *mut u64,
+) -> PonkoStatus {
+    boundary(|| {
+        let count = live(endpoint)?.net.stats().send_errors;
+        // SAFETY: forwarded caller contract.
+        unsafe { out(out_count, count) }
+    })
+}
+
 /// Host a message endpoint over Steam (the Networking Messages carrier);
 /// requires the `steam` feature.
 ///

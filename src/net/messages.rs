@@ -1722,7 +1722,10 @@ impl NetMessages {
         self.links.remove(&peer);
         let theirs = char::from(digit);
         let ours = char::from(MAGIC[3]);
-        self.lost(peer, format!("version mismatch: the host speaks message protocol {theirs}, this endpoint {ours}"));
+        self.lost(
+            peer,
+            format!("version mismatch: the host speaks message protocol {theirs}, this endpoint {ours}"),
+        );
     }
     /// Reports a peer's end, and remembers the host's for
     /// [`ended`](Self::ended).

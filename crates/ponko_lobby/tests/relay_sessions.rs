@@ -10,7 +10,7 @@ use std::thread;
 use std::time::Duration;
 
 use ponko::net::lobby::LobbyClient;
-use ponko::net::{Lane, LoopbackLink, MessageEvent, Lockstep, NetMessages, PeerId};
+use ponko::net::{Lane, Lockstep, LoopbackLink, MessageEvent, NetMessages, PeerId};
 use ponko::prelude::*;
 use ponko_lobby::{LobbyLimits, LobbyServer};
 
@@ -130,7 +130,10 @@ fn lockstep_through_the_relay_matches_loopback(link: LoopbackLink) {
     const TICKS: u64 = 240;
     const DELAY: u32 = 8;
     let reference = play(
-        Lockstep::loopback(3).into_iter().map(|n| n.input_delay(DELAY)).collect(),
+        Lockstep::loopback(3)
+            .into_iter()
+            .map(|n| n.input_delay(DELAY))
+            .collect(),
         TICKS,
     );
     let (server, lobbies) = room(3, link);

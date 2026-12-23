@@ -1,5 +1,5 @@
 ### Fixed
-- Relay sessions (`Lockstep::host_relay`, `NetMessages::host_relay` and their
+- Relay sessions (`Net::host_relay`, `NetMessages::host_relay` and their
   `join_relay`) drop a member who leaves the lobby room as soon as the
   server says so, instead of relaying into the void until the 10 s silence
   timeout and reporting `peer timed out`: when the room's host leaves, a

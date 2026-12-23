@@ -4,19 +4,19 @@
 
 use std::time::Duration;
 
-use ponko::net::parts::Authority;
-use ponko::net::parts::AuthorityCheck;
-use ponko::net::parts::Interest;
 use ponko::net::InterestConfig;
-use ponko::net::parts::InterestEntity;
-use ponko::net::parts::InterestViewer;
 use ponko::net::Lane;
-use ponko::net::parts::LatestWins;
 use ponko::net::MessageEvent;
 use ponko::net::NetMessages;
 use ponko::net::PeerId;
-use ponko::net::parts::Pose;
 use ponko::net::SnapshotConfig;
+use ponko::net::parts::Authority;
+use ponko::net::parts::AuthorityCheck;
+use ponko::net::parts::Interest;
+use ponko::net::parts::InterestEntity;
+use ponko::net::parts::InterestViewer;
+use ponko::net::parts::LatestWins;
+use ponko::net::parts::Pose;
 use ponko::net::parts::SnapshotState;
 use ponko::net::parts::SnapshotStream;
 use ponko::net::parts::UpdateStamp;

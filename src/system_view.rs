@@ -140,7 +140,7 @@ pub struct SystemView<'a> {
 /// The networking of a [`SystemView`], named as on `ctx.net`
 /// ([`Networking`](crate::net::Networking)): `sys.net.lockstep` is
 /// `ctx.net.lockstep`. Only lockstep, the part a simulation system steps
-/// with, is here; messages, snapshots and interest stay on `Ctx` systems.
+/// with, is here; messages and replication stay on `Ctx` systems.
 #[non_exhaustive]
 pub struct ViewNet<'a> {
     /// Lockstep networking, as `ctx.net.lockstep` (`Service::Net`).

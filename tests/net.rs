@@ -114,7 +114,12 @@ fn spawn_crowd(ctx: &mut Ctx, units: usize, players: usize) {
 
 /// Runs each session in its own thread for `ticks`; `tweak(player)` is an
 /// extra sim system, to break determinism on purpose.
-fn play(nets: Vec<Lockstep>, ticks: u64, units: usize, tweak: fn(&mut Ctx)) -> Vec<(ponko::reflect::json::Value, Outcome)> {
+fn play(
+    nets: Vec<Lockstep>,
+    ticks: u64,
+    units: usize,
+    tweak: fn(&mut Ctx),
+) -> Vec<(ponko::reflect::json::Value, Outcome)> {
     play_with(nets, ticks, units, tweak, false)
 }
 
@@ -286,7 +291,10 @@ fn only_hosts_accept_web_players_and_urls_are_checked() {
     let guest = Lockstep::join("127.0.0.1:7777").unwrap();
     let err = guest.accept_web("127.0.0.1:0").unwrap_err();
     assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
-    assert!(Lockstep::default().accept_web("127.0.0.1:0").is_err(), "offline is no host");
+    assert!(
+        Lockstep::default().accept_web("127.0.0.1:0").is_err(),
+        "offline is no host"
+    );
     assert!(Lockstep::host("127.0.0.1:0", 2).unwrap().web_addr().is_none());
     for bad in ["http://127.0.0.1:7778", "127.0.0.1:7778", "ws://"] {
         assert_eq!(

@@ -22,7 +22,7 @@ use std::net::{Ipv6Addr, SocketAddr, SocketAddrV6};
 use std::time::Duration;
 
 use super::super::messages::PacketTransport;
-use super::super::{Lane, MAX_PLAYERS, Lockstep, NetMessages, Role, Session, Transport};
+use super::super::{Lane, Lockstep, MAX_PLAYERS, NetMessages, Role, Session, Transport};
 use super::{LobbyClient, MemberId};
 use crate::perf::Instant;
 

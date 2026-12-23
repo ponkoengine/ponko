@@ -240,7 +240,7 @@ need game-specific validation. Headless `Game::run_headless` runs fixed
 simulation ticks without rendering. Disabling default features removes the
 window/GPU path; enabling only what a server needs is supported today.
 
-Read [networking](networking.md), [headless execution](headless.md) and
+Read [multiplayer](multiplayer.md), [headless execution](headless.md) and
 [determinism](determinism.md) before choosing a synchronization model.
 Reproducibility assumes matching builds, seeds and inputs. Cross-platform
 physics determinism requires the appropriate feature; floating-point

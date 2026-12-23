@@ -32,7 +32,7 @@ LOBBY_WEB=0.0.0.0:7701 cargo run -p ponko_lobby   # and browsers on ws://
 | Setting | Default | What |
 |---|---|---|
 | `LOBBY_UDP` | `0.0.0.0:7700` | Where clients connect over UDP |
-| `LOBBY_WEB` | empty: off | Browser clients over WebSocket (`ws://`; put a TLS proxy in front for `wss://`, as in [the browser chapter](networking.md#in-the-browser)) |
+| `LOBBY_WEB` | empty: off | Browser clients over WebSocket (`ws://`; put a TLS proxy in front for `wss://`, as in [the browser chapter](lockstep.md#in-the-browser)) |
 | `LOBBY_STUN` | empty: off | Answers STUN requests on this UDP address (usually `0.0.0.0:3478`), for [WebRTC peers](webrtc.md#stun-turn-and-nats) |
 | `LOBBY_TRUSTED_PROXIES` | empty: none | Reverse proxies in front of `LOBBY_WEB` (addresses or ranges, such as `127.0.0.1,10.0.0.0/8`) whose `X-Forwarded-For` header the server believes, so browsers' limits count per player (see [Behind a proxy](#behind-a-proxy)) |
 | `LOBBY_MAX_CLIENTS` | 1024 | Clients the UDP endpoint takes |
@@ -68,7 +68,7 @@ memory. Publish the UDP port as UDP and the WebSocket port as TCP.
 ## The client
 
 Turn on the engine's `lobby` feature, then own a `LobbyClient` and poll it
-every frame, as you would a [message endpoint](networking.md#application-messages-rust):
+every frame, as you would a [message endpoint](messages.md):
 
 <div class="lang-pair">
 <div>
@@ -140,8 +140,8 @@ the room, and `cancel_queue` leaves the queue. The `rating` is for a
 
 The lobby only introduces players. Once in a room they can play:
 
-- **directly**: the host runs a [message endpoint](networking.md#application-messages-rust)
-  or a [lockstep session](networking.md#host-and-join), puts its public
+- **directly**: the host runs a [message endpoint](messages.md)
+  or a [lockstep session](lockstep.md#host-and-join), puts its public
   address in the room's text, and the others join it. Fastest, but the
   host's port must be reachable (port forwarding, no strict NAT);
 - **through the relay**: a [relay session](#game-sessions-through-the-relay)
@@ -216,7 +216,7 @@ as over UDP. What that costs:
 - **A member who leaves** is dropped the same way: a message host sees
   `Disconnected` for that client (`left the lobby room`) and keeps the
   others; a lockstep host frees the player's slot and plays on
-  ([leaving and coming back](networking.md#leaving-and-coming-back)).
+  ([leaving and coming back](lockstep.md#leaving-and-coming-back)).
 - **Leaving the room** or losing the lobby connection ends the session at
   once: a lockstep session is lost with the reason, and a message
   endpoint's `poll` returns `ConnectionAborted`.

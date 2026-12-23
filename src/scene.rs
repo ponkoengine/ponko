@@ -204,7 +204,7 @@ impl Ctx {
 
     fn session_active(&self) -> bool {
         matches!(
-            self.net.state(),
+            self.net.lockstep.state(),
             crate::net::LockstepState::Connecting | crate::net::LockstepState::Running
         )
     }

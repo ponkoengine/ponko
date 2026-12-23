@@ -5,11 +5,11 @@
 
 use std::time::Duration;
 
-use ponko::net::parts::InputQueue;
 use ponko::net::Lane;
 use ponko::net::MessageEvent;
 use ponko::net::NetMessages;
 use ponko::net::PeerId;
+use ponko::net::parts::InputQueue;
 use ponko::net::parts::Prediction;
 use ponko::net::parts::Reconciled;
 use ponko::net::parts::Smoothing;

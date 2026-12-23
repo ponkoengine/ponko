@@ -701,7 +701,9 @@ fn game_state_only_without_the_games_hooks_loses_the_session_and_says_which() {
     assert_eq!(net.state(), LockstepState::Lost);
     let error = net.error().unwrap();
     assert!(
-        error.contains("Lockstep::game_state_only") && error.contains("Lockstep::state_hash") && !error.contains("join_state"),
+        error.contains("Lockstep::game_state_only")
+            && error.contains("Lockstep::state_hash")
+            && !error.contains("join_state"),
         "{error}"
     );
     // Offline, the setting has nothing to check.

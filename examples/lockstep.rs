@@ -263,7 +263,13 @@ struct Fingerprint(Option<u64>, [u32; 8]);
 
 fn fingerprint(ctx: &mut Ctx) {
     for player in 0..ctx.net.lockstep.players() {
-        if ctx.time.sim_tick() < FINGERPRINT_TICK && ctx.net.lockstep.input::<Pad>(player).is_some_and(|p| p.dir != Vec2::ZERO) {
+        if ctx.time.sim_tick() < FINGERPRINT_TICK
+            && ctx
+                .net
+                .lockstep
+                .input::<Pad>(player)
+                .is_some_and(|p| p.dir != Vec2::ZERO)
+        {
             ctx.world.resource_mut::<Fingerprint>().1[player] += 1;
         }
     }

@@ -1,16 +1,16 @@
 //! `ctx.net`: one networking entry for lockstep, messages, snapshots and
 //! interest, with the engine polling the message endpoint.
 
-use ponko::net::parts::Interest;
 use ponko::net::InterestConfig;
+use ponko::net::Lane;
+use ponko::net::Lockstep;
+use ponko::net::LockstepState;
+use ponko::net::MessageEvent;
+use ponko::net::NetMessages;
+use ponko::net::PeerId;
+use ponko::net::parts::Interest;
 use ponko::net::parts::InterestEntity;
 use ponko::net::parts::InterestViewer;
-use ponko::net::Lane;
-use ponko::net::MessageEvent;
-use ponko::net::Lockstep;
-use ponko::net::NetMessages;
-use ponko::net::LockstepState;
-use ponko::net::PeerId;
 use ponko::net::parts::Pose;
 use ponko::net::parts::SnapshotState;
 use ponko::net::parts::UpdateStamp;
@@ -113,7 +113,9 @@ fn the_endpoint_is_polled_while_lockstep_waits_for_inputs() {
             thread::sleep(Duration::from_millis(1));
         }
     });
-    let lockstep = Lockstep::join("127.0.0.1:9").unwrap().timeout(Duration::from_millis(600));
+    let lockstep = Lockstep::join("127.0.0.1:9")
+        .unwrap()
+        .timeout(Duration::from_millis(600));
     let world = Game::new("guest", 1, 1)
         .lockstep(lockstep)
         .messages(guest_end)
@@ -293,7 +295,10 @@ fn status_says_when_a_guest_connects_leaves_and_why_its_session_ended() {
     let mut ends = NetMessages::loopback(2);
     let guest = ends.pop().unwrap();
     let seen = statuses(guest, |_| {});
-    assert_eq!(seen, [NetStatus::Connecting, NetStatus::Failed("peer timed out".into())]);
+    assert_eq!(
+        seen,
+        [NetStatus::Connecting, NetStatus::Failed("peer timed out".into())]
+    );
 }
 
 #[test]

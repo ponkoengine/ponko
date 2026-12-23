@@ -15,7 +15,10 @@ use super::ClientStats;
 use super::bits::{BitReader, BitWriter};
 use super::fields::{FieldSpec, Replicate, quantize_in_place, read_words, schema_of, schema_of_value, write_words};
 use super::wire::INPUT_REDUNDANCY;
-use crate::net::{PeerId, parts::{InputPush, InputQueue, Prediction, Reconciled}};
+use crate::net::{
+    PeerId,
+    parts::{InputPush, InputQueue, Prediction, Reconciled},
+};
 
 /// How much faster than its rate a client's inputs may come: its clock and
 /// the server's differ a little.

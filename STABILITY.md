@@ -98,6 +98,14 @@ Today they are:
   `ponko_net_messages_rtc_host`, `_join` and `_peer`.
 - The threaded web build ("Threads on the web"): `Game::web_threads` and
   `ponko::web::threads`.
+- Rollback (the guide's "Rollback"): `ponko::net::Rollback`, `GameRollback`
+  and their types, `ctx.net.start_rollback` and the calls around it, and
+  `ponko_ctx_rollback_*`.
+- What replication is built from ("Parts for your own protocol"):
+  `ponko::net::parts` and its C functions (`ponko_prediction_*`,
+  `ponko_input_queue_*`, `ponko_snapshot_stream_*`, `ponko_interest_*`,
+  `ponko_authority_*`, `ponko_latest_wins_*`, `ponko_seq_*`,
+  `ponko_stamp_newer`).
 - Hot patching (the `hotpatch` feature) has no API of its own, and VR and
   XR is a report and an offscreen prototype, with no public API.
 

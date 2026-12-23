@@ -24,7 +24,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use super::messages::{MessageEvent, NetMessages};
-use super::{Local, MAGIC, Lockstep, LockstepState, Settings, VERSION};
+use super::{Local, Lockstep, LockstepState, MAGIC, Settings, VERSION};
 use crate::perf::Instant;
 use ponko_ecs::World;
 

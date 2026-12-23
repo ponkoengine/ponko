@@ -30,7 +30,7 @@ cargo run --example client    # a bot that joins it (another terminal)
 
 | File | What it is |
 |---|---|
-| `src/lib.rs` | The protocol (`ClientMsg`, `ServerMsg`, JSON over the [message endpoint](networking.md)), the server's systems (joins, moves, a state broadcast at `state_hz`, goodbyes on shutdown) and the bot client |
+| `src/lib.rs` | The protocol (`ClientMsg`, `ServerMsg`, JSON over the [message endpoint](messages.md)), the server's systems (joins, moves, a state broadcast at `state_hz`, goodbyes on shutdown) and the bot client |
 | `src/main.rs` | Opens the UDP endpoint (`SERVER_ADDR`, `MAX_CLIENTS`) and calls `run_server` |
 | `examples/client.rs` | The bot client: joins, walks, leaves; exits with an error if it never got in |
 | `tests/server.rs` | A client joins and gets the world; stopping the server says goodbye to its clients |
@@ -104,14 +104,14 @@ these differences:
   `max_ticks` or `quit`), how many ticks ran and the last report.
 - **Lockstep.** A server can host a lockstep session as player 0
   (`Game::lockstep(Lockstep::host(addr, 8)?.start_with(1))`): it starts at
-  once, players [join while it runs](networking.md#joining-a-running-session),
+  once, players [join while it runs](lockstep.md#joining-a-running-session),
   leave and rejoin with their token, and the session outlives every one
   of them. A tick waits for late inputs as on any peer; a player who goes
   quiet holds the others up for at most the session's timeout, then their
   slot is freed. Capturing the state for a joiner holds up the tick it
   follows (see the numbers there).
   For many players, serve a
-  [server-ordered session](networking.md#server-ordered-sessions) instead
+  [server-ordered session](lockstep.md#server-ordered-sessions) instead
   (`Game::lockstep(Lockstep::serve(addr, ServeOptions::default().with_dedicated(true))?)`):
   the server plays no slot, orders every tick itself and never waits for a
   late or slow client.
@@ -176,9 +176,9 @@ development machine.
 With [replication](replication.md) there is no protocol to write: the
 server is the same game as the client, hosting instead of joining, and
 `run_server` is all a dedicated server adds. Its `fixed_hz` may be lower
-than the clients' (30 or 20 to their 60) or higher; only
-[`max_client_hz`](replication.md#your-own-player-at-once-prediction) limits
-theirs. This is the one in the
+than the clients' (30 or 20 to their 60) if you give their rate to
+[`max_client_hz`](replication.md#your-own-player-at-once-prediction), whose
+default follows the tick rate. This is the one in the
 [Orb Arena](replication.md#orb-arena-the-reference-game) example:
 
 ```rust,no_run

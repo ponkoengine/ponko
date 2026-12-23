@@ -3,14 +3,14 @@
   state in chunks while the others keep playing, runs the ticks since and
   takes part from a tick the host picks; its first check against the
   host's world fails the join with a desync report if they differ.
-  `Lockstep::start_with(n)` starts a session before every slot is taken,
-  `Lockstep::is_present` and `Lockstep::player_changes` (`PlayerChange::Joined` /
+  `Net::start_with(n)` starts a session before every slot is taken,
+  `Net::is_present` and `Net::player_changes` (`PlayerChange::Joined` /
   `Left`, the same tick on every peer) say who plays, and
-  `Lockstep::join_progress` / `Lockstep::join_stats` (`JoinProgress`, `JoinStats`)
+  `Net::join_progress` / `Net::join_stats` (`JoinProgress`, `JoinStats`)
   show the download and what it cost.
-- `JoinState` and `Lockstep::join_state`: a game whose simulation lives
+- `JoinState` and `Net::join_state`: a game whose simulation lives
   outside the ECS world sends its own state to joiners.
-- `Lockstep::token` and `Lockstep::rejoin(token)`: a player who lost the connection
+- `Net::token` and `Net::rejoin(token)`: a player who lost the connection
   gets their own slot back.
 - `World::save_arrangement` and `World::restore_arrangement`
   (`ArrangementError`): a world loaded from a save continues exactly as the

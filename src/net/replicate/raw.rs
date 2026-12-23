@@ -18,7 +18,10 @@ use super::ClientStats;
 use super::fields::{Fields, Quantize, Replicate, quantize_in_place};
 use super::inputs::{PredictedKind, Unapplied};
 use super::kinds::{KindAccess, Raw, RawField, RawType, visit_raw};
-use crate::net::{Interpolate, SnapshotConfig, parts::{Prediction, Reconciled, SnapshotBuffer}};
+use crate::net::{
+    Interpolate, SnapshotConfig,
+    parts::{Prediction, Reconciled, SnapshotBuffer},
+};
 
 /// Bytes with the fields that travel: an input, or a predicted state, of a
 /// type declared at run time.

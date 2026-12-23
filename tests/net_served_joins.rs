@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ponko::net::{JoinState, JoinStats, LoopbackLink, Lockstep, ServeOptions, StateHash, StateSections};
+use ponko::net::{JoinState, JoinStats, Lockstep, LoopbackLink, ServeOptions, StateHash, StateSections};
 use ponko::prelude::*;
 
 // ---------------------------------------------------------------------------
@@ -232,7 +232,9 @@ fn peer(
             .sim_system(|ctx: &mut Ctx| {
                 let tick = ctx.time.sim_tick();
                 if ctx.net.has_player() && tick.is_multiple_of(4) {
-                    ctx.net.lockstep.set_input(&((tick as u8) ^ (ctx.net.lockstep.player() as u8)));
+                    ctx.net
+                        .lockstep
+                        .set_input(&((tick as u8) ^ (ctx.net.lockstep.player() as u8)));
                 }
             })
             .sim_system(simulate)

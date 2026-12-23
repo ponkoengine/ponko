@@ -13,7 +13,7 @@ saves that follow the player to another computer, what friends see the player
 doing, a pause when the Steam overlay opens, and typing on a Steam Deck. With
 the `steam` feature, `ponko::steam::Steam` does those, and `ponko package`
 builds what goes up to Steam. Multiplayer over Steam (lobbies, invites,
-relays) is in [Lockstep, rollback and your own protocol](networking.md#over-steam).
+relays) is in [Lockstep](lockstep.md#over-steam).
 
 ```toml
 ponko = { version = "0.2", features = ["steam"] }
@@ -109,7 +109,7 @@ removes a key; `clear_rich_presence()` removes them all.
 Shift+Tab (or the Steam button) opens the Steam overlay over the game.
 `overlay_open()` says whether it's open, as of the last `update()`: pause the
 game while it is (`ctx.time.pause()`). `update()` runs Steam's callbacks;
-call it once a frame. The [Steam transports](networking.md#over-steam) run
+call it once a frame. The [Steam transports](lockstep.md#over-steam) run
 the same callbacks, and calling both is fine.
 
 ### Steam Deck and Big Picture text input

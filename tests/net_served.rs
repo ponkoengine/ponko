@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ponko::net::{DropReason, LoopbackLink, MAX_INPUT_BYTES, Lockstep, LockstepState, PlayerChange, ServeOptions};
+use ponko::net::{DropReason, Lockstep, LockstepState, LoopbackLink, MAX_INPUT_BYTES, PlayerChange, ServeOptions};
 use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -559,7 +559,11 @@ fn commands_larger_than_a_packet_run_whole_in_the_same_tick_on_every_peer() {
                         // the second keeps sending small inputs meanwhile.
                         if i == 1 && ctx.net.has_player() && next < sizes.len() {
                             assert_eq!(ctx.net.lockstep.input_limit(), LIMIT);
-                            let refused = ctx.net.lockstep.try_set_input_bytes(&vec![b'C'; LIMIT + 1]).unwrap_err();
+                            let refused = ctx
+                                .net
+                                .lockstep
+                                .try_set_input_bytes(&vec![b'C'; LIMIT + 1])
+                                .unwrap_err();
                             assert_eq!(refused.kind(), std::io::ErrorKind::InvalidInput);
                             assert!(refused.to_string().contains("32769 bytes"), "{refused}");
                             let mut command: Vec<u8> = (0..sizes[next]).map(|k| (k * 7 + next) as u8).collect();

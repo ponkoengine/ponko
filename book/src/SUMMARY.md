@@ -99,7 +99,10 @@
 
 - [Multiplayer: pick a model](multiplayer.md)
   - [Replication: the server owns the world](replication.md)
-  - [Lockstep, rollback and your own protocol](networking.md)
+  - [Lockstep: every machine runs the game](lockstep.md)
+  - [Application messages](messages.md)
+  - [Rollback](rollback.md)
+  - [Parts for your own protocol](net-parts.md)
   - [Dedicated servers](servers.md)
   - [Lobbies, matchmaking and relays](lobby.md)
   - [Peer to peer over WebRTC](webrtc.md)

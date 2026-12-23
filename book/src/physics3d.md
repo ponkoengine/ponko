@@ -324,7 +324,7 @@ For client prediction in a networked game, `ctx.physics3d.move_character(entity,
 feet position without moving a body: the same result as the physics step,
 bit for bit, from the same state and world. The client predicts its own
 character with it and replays it when the server corrects it (see
-[client prediction](networking.md#your-own-player-at-once-client-prediction)).
+[client prediction](net-parts.md#your-own-player-at-once-client-prediction)).
 It reads the world as of the last step and pushes nothing.
 
 For mouse look, lock the cursor and turn the head by the raw mouse motion

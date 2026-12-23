@@ -17,7 +17,9 @@ use std::collections::HashMap;
 pub use super::interest::{
     Interest, InterestChange, InterestChangeKind, InterestEntity, InterestEntry, InterestViewer,
 };
-pub use super::prediction::{InputPush, InputQueue, InputStats, Prediction, PredictionStats, Reconciled, Smooth, Smoothing};
+pub use super::prediction::{
+    InputPush, InputQueue, InputStats, Prediction, PredictionStats, Reconciled, Smooth, Smoothing,
+};
 pub use super::sequence::{Authority, AuthorityCheck, LatestWins, UpdateStamp, seq_diff, seq_newer};
 #[cfg(feature = "3d")]
 pub use super::snapshots::NetPose;

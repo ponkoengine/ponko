@@ -267,6 +267,10 @@ fn capacity_of(capacity: usize) -> Result<usize, Failure> {
 /// assert_eq!(s, PonkoStatus::PONKO_OK);
 /// unsafe { ponko_prediction_free(p) };
 /// ```
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_prediction_new(
     state: *const c_void,
@@ -304,6 +308,10 @@ pub unsafe extern "C" fn ponko_prediction_new(
 /// # Safety
 /// `prediction` null or from `ponko_prediction_new`, freed once, not from
 /// its own step callback.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_prediction_free(prediction: *mut PonkoPrediction) {
     if !prediction.is_null() {
@@ -326,6 +334,10 @@ pub unsafe extern "C" fn ponko_prediction_free(prediction: *mut PonkoPrediction)
 /// # Safety
 /// `prediction` null or live; `input` readable for `input_size` bytes;
 /// `step` valid with `user`; `out_seq` null or writable.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_prediction_predict(
     prediction: *mut PonkoPrediction,
@@ -397,6 +409,10 @@ pub struct PonkoReconciled {
 /// `prediction` null or live; `state` readable for `state_size` bytes;
 /// `step` valid with `user`; `out_result` null or writable; `out_before`
 /// null or writable for `state_size` bytes.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_prediction_reconcile(
     prediction: *mut PonkoPrediction,
@@ -446,6 +462,10 @@ pub unsafe extern "C" fn ponko_prediction_reconcile(
 /// to `out_state`.
 /// # Safety
 /// `prediction` null or live; `out_state` writable for `state_size` bytes.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_prediction_state(
     prediction: *const PonkoPrediction,
@@ -468,6 +488,10 @@ pub unsafe extern "C" fn ponko_prediction_state(
 /// since the last tick.
 /// # Safety
 /// `prediction` null or live; `out_state` writable for `state_size` bytes.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_prediction_previous(
     prediction: *const PonkoPrediction,
@@ -490,6 +514,10 @@ pub unsafe extern "C" fn ponko_prediction_previous(
 /// server states for inputs before it are ignored (Rust `Prediction::reset`).
 /// # Safety
 /// `prediction` null or live; `state` readable for `state_size` bytes.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_prediction_reset(prediction: *mut PonkoPrediction, state: *const c_void) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
@@ -513,6 +541,10 @@ pub unsafe extern "C" fn ponko_prediction_reset(prediction: *mut PonkoPrediction
 /// `prediction` null or live; `out_seqs` null or writable for `capacity`
 /// values; `out_inputs` null or writable for `capacity * input_size`
 /// bytes; `out_count` writable.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_prediction_unacked(
     prediction: *const PonkoPrediction,
@@ -549,6 +581,10 @@ pub unsafe extern "C" fn ponko_prediction_unacked(
 /// one yet, `*out_ack` is its number (0 when not).
 /// # Safety
 /// `prediction` null or live; outputs writable.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_prediction_acked(
     prediction: *const PonkoPrediction,
@@ -572,6 +608,10 @@ pub unsafe extern "C" fn ponko_prediction_acked(
 /// The sequence number the next `ponko_prediction_predict` gives.
 /// # Safety
 /// `prediction` null or live; `out_seq` writable.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_prediction_next_seq(
     prediction: *const PonkoPrediction,
@@ -600,6 +640,10 @@ pub struct PonkoPredictionStats {
 /// What a prediction did so far.
 /// # Safety
 /// `prediction` null or live; `out_stats` writable.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_prediction_stats(
     prediction: *const PonkoPrediction,
@@ -663,6 +707,10 @@ pub enum PonkoInputPush {
 /// assert_eq!(unsafe { ponko_input_queue_new(4, 0, &mut q) }, PonkoStatus::PONKO_OK);
 /// unsafe { ponko_input_queue_free(q) };
 /// ```
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_input_queue_new(
     input_size: usize,
@@ -687,6 +735,10 @@ pub unsafe extern "C" fn ponko_input_queue_new(
 /// Frees a queue; null does nothing.
 /// # Safety
 /// `queue` null or from `ponko_input_queue_new`, freed once.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_input_queue_free(queue: *mut PonkoInputQueue) {
     if !queue.is_null() {
@@ -705,6 +757,10 @@ fn queue_mut<'a>(q: *mut PonkoInputQueue) -> Result<&'a mut PonkoInputQueue, Fai
 /// # Safety
 /// `queue` null or live; `input` readable for `input_size` bytes; `out_push`
 /// null or writable.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_input_queue_push(
     queue: *mut PonkoInputQueue,
@@ -739,6 +795,10 @@ pub unsafe extern "C" fn ponko_input_queue_push(
 /// # Safety
 /// `queue` null or live; outputs writable (`out_input` for `input_size`
 /// bytes).
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_input_queue_pop(
     queue: *mut PonkoInputQueue,
@@ -768,6 +828,10 @@ pub unsafe extern "C" fn ponko_input_queue_pop(
 /// one to answer with: `*out_has` says whether one was taken yet.
 /// # Safety
 /// `queue` null or live; outputs writable.
+///
+/// Unstable: the guide's "Parts for your own protocol" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/net-parts.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_input_queue_ack(
     queue: *const PonkoInputQueue,

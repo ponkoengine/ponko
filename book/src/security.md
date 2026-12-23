@@ -51,7 +51,7 @@ host answered every hello with a welcome and a connection slot, a stranger
 forging addresses could fill its slots and its memory without ever
 receiving a packet, and could make it send its answers to a victim of
 their choice (reflection). So a UDP host, of messages
-([`NetMessages`](networking.md)) or of lockstep (`Lockstep`), first checks that a
+([`NetMessages`](messages.md)) or of lockstep (`Lockstep`), first checks that a
 client can receive at its address, the way DTLS (HelloVerifyRequest), QUIC
 (Retry) and WireGuard (cookies) do:
 
