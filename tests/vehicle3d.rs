@@ -84,7 +84,7 @@ fn drive(
                 vehicle: *ctx.world.get::<Vehicle3D>(e).unwrap(),
             });
         })
-        .run_headless(ticks, move |ctx| {
+        .run_headless_with(ticks, move |ctx| {
             world(ctx);
             let mut c = car(start);
             c.3 = Velocity3D::linear(velocity);
@@ -335,6 +335,99 @@ fn a_parked_car_falls_asleep_and_wakes_up_for_the_throttle() {
     assert!(run.last().unwrap().velocity.length() > 1.0, "woke up and drove off");
 }
 
+/// A car with every brake on, parked under `gravity` (tilted: a slope) on a
+/// block, for `ticks`; `change` gets the car and the block before each tick.
+/// Where the car was after each tick, and whether it slept.
+fn parked(
+    gravity: Vec3,
+    ticks: u64,
+    mut change: impl FnMut(&mut Ctx, u64, Entity, Entity) + 'static,
+) -> Vec<(Vec3, bool)> {
+    let out = Rc::new(RefCell::new(Vec::new()));
+    let ids = Rc::new(RefCell::new(None::<(Entity, Entity)>));
+    let (samples, set, get) = (out.clone(), ids.clone(), ids.clone());
+    Game::new("t", 1, 1)
+        .sim_system(move |ctx: &mut Ctx| {
+            let (car, ground) = get.borrow().expect("spawned");
+            let tick = ctx.time.sim_tick();
+            change(ctx, tick, car, ground);
+        })
+        .physics3d(gravity)
+        .sim_system(move |ctx: &mut Ctx| {
+            let (car, _) = ids.borrow().expect("spawned");
+            let at = ctx.world.get::<Transform3D>(car).unwrap().position;
+            samples.borrow_mut().push((at, ctx.physics3d.is_body_sleeping(car)));
+        })
+        .run_headless_with(ticks, move |ctx| {
+            let mut c = car(vec3(0.0, REST_HEIGHT, 0.0));
+            for wheel in c.4.wheels_mut() {
+                wheel.brake_torque = 5000.0;
+            }
+            let ground = (
+                Transform3D::at(vec3(0.0, -0.5, 0.0)),
+                RigidBody3D::kinematic(),
+                Collider3D::cuboid(vec3(40.0, 1.0, 40.0)),
+            );
+            *set.borrow_mut() = Some((ctx.world.spawn(c), ctx.world.spawn(ground)));
+        });
+    out.take()
+}
+
+/// Gravity on a slope of `degrees`, falling towards -Z turned by `turn`.
+fn slope(degrees: f32, turn: f32) -> Vec3 {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    9.81 * vec3(turn.sin() * sin, -cos, -turn.cos() * sin)
+}
+
+#[test]
+fn a_braked_car_holds_on_a_steep_slope() {
+    // Down the slope, across it and in between.
+    for turn in [0.0, 0.8, std::f32::consts::FRAC_PI_2] {
+        let run = parked(slope(20.0, turn), 3600, |_, _, _, _| {});
+        let last = run.last().unwrap().0;
+        let moved = vec2(last.x, last.z).length();
+        println!(
+            "turned {turn}: {moved} m in 60 s, asleep from {:?}",
+            run.iter().position(|s| s.1)
+        );
+        assert!(moved < 0.05, "turned {turn}: slid {moved} m");
+    }
+}
+
+#[test]
+fn a_sleeping_car_wakes_for_its_inputs_and_its_ground() {
+    let wakes = |what: &str, change: fn(&mut Ctx, Entity, Entity)| {
+        let run = parked(slope(10.0, 0.0), 700, move |ctx, tick, car, ground| {
+            if tick == 500 {
+                change(ctx, car, ground);
+            }
+        });
+        assert!(
+            run[300..490].iter().all(|s| s.1),
+            "{what}: parked on still ground it sleeps"
+        );
+        assert!(run[495..].iter().any(|s| !s.1), "{what}: woke");
+        run.last().unwrap().0 - run[490].0
+    };
+    let released = wakes("brakes", |ctx, car, _| {
+        for w in ctx.world.get_mut::<Vehicle3D>(car).unwrap().wheels_mut() {
+            w.brake_torque = 0.0;
+        }
+    });
+    assert!(released.z < -1.0, "rolls down: {released}");
+    wakes("steering", |ctx, car, _| {
+        ctx.world.get_mut::<Vehicle3D>(car).unwrap().wheels_mut()[0].steer_angle = 0.3;
+    });
+    let dropped = wakes("ground removed", |ctx, _, ground| {
+        ctx.world.despawn(ground);
+    });
+    assert!(dropped.y < -5.0, "falls: {dropped}");
+    let lowered = wakes("ground lowered", |ctx, _, ground| {
+        ctx.world.get_mut::<Transform3D>(ground).unwrap().position.y -= 2.0;
+    });
+    assert!((lowered.y + 2.0).abs() < 0.05, "follows it down: {lowered}");
+}
+
 #[test]
 fn mass_and_center_of_mass_overrides_reach_the_body() {
     struct Body(Entity);
@@ -347,7 +440,7 @@ fn mass_and_center_of_mass_overrides_reach_the_body() {
             let e = ctx.world.resource::<Body>().0;
             *out.borrow_mut() = Some((ctx.physics3d.mass(e), ctx.physics3d.center_of_mass(e)));
         })
-        .run_headless(2, |ctx| {
+        .run_headless_with(2, |ctx| {
             let e = ctx.world.spawn((
                 Transform3D::at(vec3(5.0, 1.0, 0.0)),
                 RigidBody3D::dynamic().mass(1200.0).center_of_mass(vec3(0.0, -0.4, 0.2)),
@@ -366,17 +459,19 @@ fn mass_and_center_of_mass_overrides_reach_the_body() {
 fn wheels_on_a_fixed_or_missing_body_do_nothing() {
     let mut vehicle = Vehicle3D::new().with_wheel(Wheel3D::new(Vec3::ZERO, 0.3));
     vehicle.wheels_mut()[0].motor_torque = 100.0;
-    let mut world = Game::new("t", 1, 1).physics3d(GRAVITY).run_headless(10, move |ctx| {
-        ctx.world.spawn(floor());
-        ctx.world.spawn((
-            Transform3D::at(vec3(0.0, 0.5, 0.0)),
-            RigidBody3D::fixed(),
-            Collider3D::sphere(0.2),
-            vehicle,
-        ));
-        // No body at all.
-        ctx.world.spawn((Transform3D::default(), vehicle));
-    });
+    let mut world = Game::new("t", 1, 1)
+        .physics3d(GRAVITY)
+        .run_headless_with(10, move |ctx| {
+            ctx.world.spawn(floor());
+            ctx.world.spawn((
+                Transform3D::at(vec3(0.0, 0.5, 0.0)),
+                RigidBody3D::fixed(),
+                Collider3D::sphere(0.2),
+                vehicle,
+            ));
+            // No body at all.
+            ctx.world.spawn((Transform3D::default(), vehicle));
+        });
     let mut q = world.query::<&Vehicle3D>();
     q.for_each(|v| assert_eq!(v.wheels()[0].angular_velocity, 0.0));
 }

@@ -5,7 +5,7 @@
 //!
 //! A scene document is the whole world. A prefab document is a world that
 //! holds the prefab alone: one root entity and what hangs off it, saved
-//! back with [`Assets::save_prefab`](crate::assets::Assets::save_prefab).
+//! back with [`Ctx::save_prefab`](crate::ctx::Ctx::save_prefab).
 //!
 //! The editor knows a change is unsaved by its undo history: every change
 //! moves the world to a new state, undo and redo move it back and forth,
@@ -193,15 +193,19 @@ impl Editor {
             Kind::Prefab => {
                 // Read from the file, not a copy cached before it changed.
                 ctx.assets.prefabs.remove(path);
-                let before = ctx.world.save()?;
+                // Tried beside the open scene first: one that doesn't spawn
+                // leaves everything as it is.
+                let tried = ctx.spawn_prefab_document(path)?;
+                ctx.despawn_prefab(tried);
                 self.clear_world(ctx)?;
-                if let Err(e) = ctx.spawn_prefab(path, glam::Vec2::ZERO) {
-                    ctx.replace_world(&before)?;
-                    self.loads = ctx.scene_loads;
+                ctx.scene_file = None;
+                if let Err(e) = ctx.spawn_prefab_document(path) {
+                    // It just did, so this isn't expected; an empty world
+                    // must not stay the open file's.
+                    self.reset_document(ctx, None, Kind::Scene);
                     return Err(e);
                 }
                 settle(ctx);
-                ctx.scene_file = None;
             }
         }
         self.reset_document(ctx, Some(path.to_string()), kind);
@@ -303,12 +307,12 @@ impl Editor {
                 // How its glTF scenes were edited goes in their records.
                 #[cfg(feature = "3d")]
                 ctx.record_gltf_overrides(None);
-                ctx.assets.save_scene(&ctx.world, path)?;
+                ctx.save_scene(path)?;
                 ctx.scene_file = Some(path.to_string());
             }
             Kind::Prefab => {
                 let root = single_root(ctx)?;
-                ctx.assets.save_prefab(&ctx.world, root, path)?;
+                ctx.save_prefab(root, path)?;
                 if ctx.scene_file.as_deref() == Some(path) {
                     ctx.scene_file = None;
                 }
@@ -510,7 +514,7 @@ mod tests {
         let part = ctx.world.spawn((T2::at(vec2(54.0, 0.0)), Hp(2.0)));
         ctx.edit(|ed, ctx| ed.set_parent(ctx, part, Some(root))).unwrap();
         ctx.world.spawn((T2::default(), Hp(99.0))); // another root: not in the prefab
-        ctx.assets.save_prefab(&ctx.world, root, &file.name).unwrap();
+        ctx.save_prefab(root, &file.name).unwrap();
 
         let kind = ctx.edit(|ed, ctx| ed.open(ctx, &file.name)).unwrap();
         assert_eq!(kind, Kind::Prefab);
@@ -535,6 +539,52 @@ mod tests {
         let spawned = ctx.spawn_prefab(&file.name, vec2(0.0, 0.0)).unwrap();
         assert_eq!(hp_of(&mut ctx), [1.0, 7.0]);
         assert_eq!(super::super::tree(&ctx.world, &[spawned]).len(), 2);
+    }
+
+    #[test]
+    fn a_prefab_that_does_not_spawn_leaves_the_scene_and_its_history() {
+        #[derive(Component)]
+        struct NotSaved;
+        let file = TempAsset::new("broken-prefab");
+        let broken = serde_json::json!({
+            "format": "ponko-prefab", "version": 1, "components": { "Hp": 1.0, "Nobody": {} }
+        });
+        std::fs::write(&file.file, broken.to_string()).unwrap();
+        let mut ctx = ctx();
+        let a = ctx.world.spawn((Hp(1.0), NotSaved));
+        ctx.edit(|ed, ctx| ed.set(ctx, a, "Hp", serde_json::json!(2.0)))
+            .unwrap();
+        assert!(ctx.edit(|ed, ctx| ed.open(ctx, &file.name)).is_err());
+        assert_eq!(ctx.world.len(), 1);
+        assert!(
+            ctx.world.get::<NotSaved>(a).is_some(),
+            "the world was never emptied: what saves leave out is there"
+        );
+        assert!(ctx.edit(|ed, ctx| ed.undo(ctx)).unwrap());
+        assert_eq!(hp_of(&mut ctx), [1.0]);
+    }
+
+    #[cfg(feature = "3d")]
+    #[test]
+    fn a_3d_prefab_opens_at_the_origin_and_saves_with_the_components_it_had() {
+        let file = TempAsset::new("prefab3d");
+        let mut ctx = ctx();
+        let e = ctx
+            .world
+            .spawn((crate::d3::Transform::at(glam::vec3(1.0, 2.0, 3.0)), Hp(1.0)));
+        ctx.save_prefab(e, &file.name).unwrap();
+        let saved = std::fs::read_to_string(&file.file).unwrap();
+        ctx.edit(|ed, ctx| ed.open(ctx, &file.name)).unwrap();
+        let at: Vec<_> = ctx
+            .world
+            .query::<&crate::d3::Transform>()
+            .iter()
+            .map(|t| t.position)
+            .collect();
+        assert_eq!(at, [glam::Vec3::ZERO]);
+        assert_eq!(ctx.world.query::<&T2>().iter().count(), 0);
+        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+        assert_eq!(std::fs::read_to_string(&file.file).unwrap(), saved);
     }
 
     #[test]
@@ -654,7 +704,7 @@ mod tests {
         let file = TempAsset::new("loaded");
         let mut ctx = ctx();
         ctx.world.spawn((Hp(1.0),));
-        ctx.assets.save_scene(&ctx.world, &file.name).unwrap();
+        ctx.save_scene(&file.name).unwrap();
         ctx.edit(|ed, ctx| ed.spawn_empty(ctx, vec2(0.0, 0.0)));
         ctx.load_scene(&file.name).unwrap(); // the game, or the control endpoint
         ctx.edit(|_, _| ());

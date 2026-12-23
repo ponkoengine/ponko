@@ -16,7 +16,7 @@ fn in_a_frame<T: Default + 'static>(setup: impl FnOnce(&mut Ctx) + 'static, prob
     Game::new("views", 800, 400)
         .headless_frames(true)
         .system(move |ctx: &mut Ctx| *seen.borrow_mut() = probe(ctx))
-        .run_headless(1, setup);
+        .run_headless_with(1, setup);
     out.take()
 }
 
@@ -105,7 +105,7 @@ fn a_click_in_a_3d_view_picks_the_ground_under_that_views_camera() {
 
 #[test]
 fn render_layers_save_as_their_bits_and_load_back() {
-    Game::new("layers", 1, 1).run_headless(0, |ctx| {
+    Game::new("layers", 1, 1).run_headless_with(0, |ctx| {
         let icon = ctx
             .world
             .spawn((d2::Transform::default(), RenderLayers::layer(1).with(3)));
@@ -119,7 +119,7 @@ fn render_layers_save_as_their_bits_and_load_back() {
 
 #[test]
 fn a_changed_rect_converts_points_in_the_same_frame() {
-    Game::new("Duel", 800, 400).run_headless(0, |ctx| {
+    Game::new("Duel", 800, 400).run_headless_with(0, |ctx| {
         ctx.camera.rect = Viewport::split(2, 1);
         assert_eq!(ctx.camera.screen_rect(), Rect::new(400.0, 0.0, 400.0, 400.0));
         assert_eq!(ctx.camera.viewport(), vec2(400.0, 400.0));

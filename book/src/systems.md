@@ -80,7 +80,7 @@ order it), add it with `Game::add_system` instead, which returns the id
 | `Physics` | each fixed tick | | the `physics` / `physics3d` step |
 | `AfterPhysics` | each fixed tick | `sim_system` | |
 | `SimLast` | each fixed tick, last | bookkeeping that must see the whole tick | |
-| `Frame` | each rendered frame | `system`, the closure returned from `run`'s setup | interpolated physics transforms |
+| `Frame` | each rendered frame | `system`, the closure `Game::setup` returned | interpolated physics transforms |
 | `Animate` | each rendered frame | pose work, before the engine's | animators (`3d`), then particles |
 | `Late` | each rendered frame | cameras and anything that follows a final pose (C++: `late_system`) | |
 | `Draw` | each rendered frame | your own drawing | sprite animation, tilemaps, sprites, 2D particles; positional audio last (`3d`) |
@@ -171,7 +171,7 @@ framework: they are the ordinary systems above, in the phases above.
 | Physics | `step_physics`, `step_physics3d` | `Physics`, added by `Game::physics` / `physics3d` | picks up new, changed and removed bodies, simulates, writes poses and velocities back, sends `CollisionStarted` / `CollisionStopped` |
 | Character motion | inside `step_physics3d` | `Physics` | every `d3::Character` moves by its `velocity` first, then the bodies are simulated |
 | Navigation | `step_navmesh3d` | where you add it | moves every `d3::NavAgent`'s transform along its path |
-| Interpolation | `interpolate_physics3d` | first in `Frame`, added by `Game::physics3d` | between two steps, sets moving bodies' `d3::Transform` to a blend of their last two poses |
+| Interpolation | `interpolate_physics`, `interpolate_physics3d` | first in `Frame`, added by `Game::physics` / `physics3d` | between two steps, sets moving bodies' `Transform` to a blend of their last two poses |
 
 What follows from that:
 
@@ -220,6 +220,9 @@ What follows from that:
   it from `ctx.physics3d`. A transform you change between steps is left
   alone by the blend and teleports the body at the next step; an entity
   you removed is skipped, and its body leaves at the next step.
+  In 2D `interpolate_physics` does the same with `d2::Transform`, and puts
+  the stepped pose back before each tick: there every simulation system and
+  every save sees exact steps.
 
 `tests/step_inputs.rs` holds each of these as a test.
 
@@ -270,6 +273,7 @@ The functions are in `ponko::systems`; the ids in `Systems` name them for
 | `rebuild_spatial_grid` | `Systems::REBUILD_SPATIAL_GRID` | `Game::spatial_grid` | `Input` |
 | `step_physics` | `Systems::PHYSICS` | `Game::physics` | `Physics` |
 | `step_physics3d` | `Systems::PHYSICS3D` | `Game::physics3d` | `Physics` |
+| `interpolate_physics` | `Systems::INTERPOLATE_PHYSICS` | `Game::physics` | `Frame` |
 | `interpolate_physics3d` | `Systems::INTERPOLATE_PHYSICS3D` | `Game::physics3d` | `Frame` |
 | `update_animators` | `Systems::UPDATE_ANIMATORS` | always, with `3d` | end of `Animate` |
 | `update_particles` | `Systems::UPDATE_PARTICLES` | always | end of `Animate` |
@@ -383,8 +387,7 @@ impl Plugin for Hud {
 
 Game::new("Modules", 1280, 720)
     .plugin(Player { speed: 4.0 })
-    .plugin(Hud)
-    .configured() // startup is in the plugins: no setup of its own
+    .plugin(Hud) // startup is in the plugins: no setup of its own
     .run();
 ```
 
@@ -412,7 +415,7 @@ What to rely on:
 - **`setup` runs once**, when the game starts and the window and the
   renderer exist (headless: before the first tick). Plugin setups and
   [`Game::setup`](getting-started.md#setup-on-the-builder) callbacks run in the order they were
-  added; the setup passed to `run` comes last.
+  added; the closure of `run_headless_with` comes last.
 - **Commands recorded in any setup** are applied before the first system
   runs, so one plugin's systems can count on what another's setup spawned.
 - **Each plugin is added once.** A plugin is known by its name (its type's
@@ -488,7 +491,7 @@ fn count_shots(ctx: &mut Ctx) {
     let shots = ctx.world.query::<&Shot>().count() as u64;
     assert_eq!(shots, ctx.time.sim_tick() + 1);
 }
-# Game::new("t", 1, 1).sim_system(fire).sim_system(count_shots).run_headless(3, |_| {});
+# Game::new("t", 1, 1).sim_system(fire).sim_system(count_shots).run_headless(3);
 ```
 
 </div>
@@ -636,6 +639,6 @@ A plugin may override `Plugin::try_setup(&self, ctx: &mut Ctx) -> Result<(), Err
 Its default calls the existing `setup` hook, preserving existing plugins.
 Callbacks and plugins share one ordered queue; a failure stops the queue
 and prevents systems from running. All consuming configuration builders
-remain available on `ConfiguredGame`, including physics, scheduling and
+remain available on `Game`, including physics, scheduling and
 window settings. See [startup limitations](getting-started.md#recoverable-startup)
 for native GPU and asynchronous browser behavior.

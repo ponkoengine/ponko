@@ -42,7 +42,7 @@ fn functions_and_closures_of_both_kinds_go_through_add() {
             (|sys: &mut SystemView| sys.world.resource_mut::<Log>().0.push("view closure".into()))
                 .access(SystemAccess::new().write_resource::<Log>()),
         )
-        .run_headless(1, setup);
+        .run_headless_with(1, setup);
     assert_eq!(
         world.resource::<Log>().0,
         ["ctx 0", "view 0", "closure", "view closure"]
@@ -79,7 +79,7 @@ fn options_apply_to_ctx_and_view_systems_alike() {
     assert!(listed("slow view").enforced);
     assert_eq!(listed("slow view").access, Some(view_access()));
     // Two systems of one interval are spread over its ticks.
-    let world = game.run_headless(6, setup);
+    let world = game.run_headless_with(6, setup);
     assert_eq!(world.resource::<Log>().0, ["ctx 0", "view 1", "ctx 3", "view 4"]);
 }
 
@@ -98,7 +98,7 @@ fn the_last_option_set_wins() {
     assert_eq!(report.systems.iter().filter(|s| s.name == "second").count(), 1);
     let listed = report.systems.iter().find(|s| s.name == "second").unwrap();
     assert_eq!(listed.access, Some(SystemAccess::new().write_resource::<Log>()));
-    let world = game.run_headless(2, setup);
+    let world = game.run_headless_with(2, setup);
     assert_eq!(world.resource::<Log>().0, ["ctx 0", "ctx 1"]);
 }
 
@@ -114,7 +114,7 @@ fn add_system_returns_the_id_of_either_kind() {
         .map(|s| s.id)
         .collect();
     assert_eq!(ids, [ctx_id, view_id], "the report names registrations by id");
-    let world = game.remove(ctx_id).run_headless(1, setup);
+    let world = game.remove(ctx_id).run_headless_with(1, setup);
     assert_eq!(world.resource::<Log>().0, ["view 0"]);
 }
 
@@ -125,7 +125,7 @@ fn a_view_system_without_a_declaration_reaches_nothing() {
         .add(Phase::AfterPhysics, |sys: &mut SystemView| {
             sys.world.resource_mut::<Log>().0.clear();
         })
-        .run_headless(1, setup);
+        .run_headless_with(1, setup);
 }
 
 #[test]
@@ -185,7 +185,7 @@ fn built_in_systems_keep_their_names_when_added_from_systems() {
             .map(|s| s.name)
             .collect::<Vec<_>>();
     })
-    .run_headless(1, |_| {});
+    .run_headless(1);
     let names = names.lock().unwrap();
     for name in [
         "ponko::sheet::animate_sprites",

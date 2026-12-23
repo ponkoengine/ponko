@@ -188,7 +188,7 @@ fn through_the_engine(queries: bool) -> usize {
                 result.set(stop_counting());
             }
         })
-        .run_headless(WARMUP + MEASURED, |ctx| {
+        .run_headless_with(WARMUP + MEASURED, |ctx| {
             ctx.world.spawn((
                 Transform3D::at(vec3(0.0, -0.5, 0.0)),
                 RigidBody3D::fixed(),
@@ -298,7 +298,7 @@ fn cars_driving() -> usize {
                 result.set(stop_counting());
             }
         })
-        .run_headless(WARMUP + MEASURED, |ctx| {
+        .run_headless_with(WARMUP + MEASURED, |ctx| {
             ctx.world.spawn((
                 Transform3D::at(vec3(0.0, -0.5, 0.0)),
                 RigidBody3D::fixed(),
@@ -444,7 +444,7 @@ fn walkers_through_the_engine() -> usize {
                 result.set(stop_counting());
             }
         })
-        .run_headless(WARMUP + MEASURED, |ctx| {
+        .run_headless_with(WARMUP + MEASURED, |ctx| {
             ctx.world.spawn((
                 Transform3D::at(vec3(0.0, -0.5, 0.0)),
                 RigidBody3D::fixed(),

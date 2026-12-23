@@ -103,7 +103,7 @@ fn serve(addr: &str, web: &str) {
         println!("serving on {udp}, browsers on ws://{web}");
     }
     let config = ponko::server::ServerConfig::new();
-    build("Orb Arena server").messages(net).run_server(config, |_| {});
+    build("Orb Arena server").messages(net).run_server(config);
 }
 // ANCHOR_END: dedicated
 
@@ -114,12 +114,14 @@ fn play(game: Game, bot: bool, host_plays: bool) {
     } else {
         game.sim_system(keyboard)
     };
-    game.system(draw).run(move |ctx: &mut Ctx| {
-        if host_plays {
-            ctx.world.insert_resource(HostPlays);
-        }
-        ctx.camera.look_at(Vec2::ZERO);
-    });
+    game.system(draw)
+        .setup(move |ctx: &mut Ctx| {
+            if host_plays {
+                ctx.world.insert_resource(HostPlays);
+            }
+            ctx.camera.look_at(Vec2::ZERO);
+        })
+        .run();
 }
 
 // ANCHOR: controls

@@ -1335,7 +1335,7 @@ mod tests {
         use ponko::d3::{ParticleDirection, ParticleEmitter, Transform};
         use ponko::prelude::Game;
 
-        Game::new("particle descriptors", 8, 8).run_headless(0, |ctx| {
+        Game::new("particle descriptors", 8, 8).run_headless_with(0, |ctx| {
             let [bent, old, plain, lively] = [(); 4].map(|()| ctx.world.spawn((Transform::default(),)));
             with_ctx(ctx, |c| {
                 // SAFETY: `c` is live for this closure; every descriptor is a local.
@@ -1482,7 +1482,7 @@ mod tests {
         use ponko::d3::{ParticleEmitter, Transform};
         use ponko::prelude::Game;
 
-        Game::new("render descriptors", 8, 8).run_headless(0, |ctx| {
+        Game::new("render descriptors", 8, 8).run_headless_with(0, |ctx| {
             let (soft, plain) = (
                 ctx.world.spawn((Transform::default(),)),
                 ctx.world.spawn((Transform::default(),)),

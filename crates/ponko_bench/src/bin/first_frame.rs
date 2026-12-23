@@ -14,7 +14,7 @@ fn main() {
     let started = Instant::now();
     let world = Game::new("first frame", 1280, 720)
         .bench_offscreen()
-        .run_headless(1, |ctx| {
+        .run_headless_with(1, |ctx| {
             let texture = ctx.gfx.create_texture(32, 32, &[255; 32 * 32 * 4]);
             ctx.world
                 .spawn((Transform::at(vec2(640.0, 360.0)), Sprite::new(texture)));

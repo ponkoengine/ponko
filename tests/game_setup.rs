@@ -59,18 +59,44 @@ fn a_game_of_plugins_and_systems_runs_without_a_setup_closure() {
     let world = Game::new("plugins", 1, 1)
         .plugin(Counting)
         .sim_system(|ctx| ctx.world.resource_mut::<Ticks>().0 += 10)
-        .configured()
         .run_headless(2);
     assert_eq!(world.resource::<Ticks>().0, 22);
-    // A plain game with nothing to set up runs too, and setups can follow.
-    let world = Game::new("empty", 1, 1)
-        .configured()
-        .setup(|ctx| ctx.world.insert_resource(Ticks(5)))
-        .run_headless(1);
-    assert_eq!(world.resource::<Ticks>().0, 5);
+    // A game with nothing in it runs too.
+    assert_eq!(Game::new("empty", 1, 1).run_headless(1).len(), 0);
 }
 
-/// A game as `ponko new` makes it: `game()` returns a configured game with a
+#[test]
+fn setups_return_frame_closures_that_run_in_order_after_the_frame_systems() {
+    let world = Game::new("frames", 1, 1)
+        .headless_frames(true)
+        .setup(|ctx| {
+            ctx.world.insert_resource(String::new());
+            let mut frame = 0;
+            move |ctx: &mut ponko::prelude::Ctx| {
+                frame += 1;
+                ctx.world.resource_mut::<String>().push_str(&format!("a{frame}"));
+            }
+        })
+        .try_setup(|_| Ok(|ctx: &mut ponko::prelude::Ctx| ctx.world.resource_mut::<String>().push('b')))
+        .system(|ctx| ctx.world.resource_mut::<String>().push('s'))
+        .run_headless(2);
+    assert_eq!(*world.resource::<String>(), "sa1bsa2b");
+}
+
+#[test]
+fn the_closure_of_run_headless_with_borrows_and_runs_after_the_stored_setups() {
+    let mut seen = Vec::new();
+    let world = Game::new("last", 1, 1)
+        .setup(|ctx| ctx.world.insert_resource(1_u32))
+        .run_headless_with(0, |ctx| {
+            seen.push(*ctx.world.resource::<u32>());
+            *ctx.world.resource_mut::<u32>() += 1;
+        });
+    assert_eq!(seen, [1]);
+    assert_eq!(*world.resource::<u32>(), 2);
+}
+
+/// A game as `ponko new` makes it: `game()` returns a game with a
 /// frame system that reads keys, a menu, and a save in `ctx.storage`.
 mod template {
     use ponko::prelude::*;
@@ -78,7 +104,7 @@ mod template {
     #[derive(Default)]
     pub struct Steps(pub i32);
 
-    pub fn game() -> ConfiguredGame {
+    pub fn game() -> Game {
         Game::new("Template", 640, 480)
             .system(|ctx| {
                 if ctx.input.key_pressed(Key::Right) {
@@ -99,12 +125,12 @@ mod template {
 }
 
 #[test]
-fn a_configured_game_takes_headless_frames_a_scenario_and_a_data_folder() {
+fn a_finished_game_takes_headless_frames_a_scenario_and_a_data_folder() {
     use ponko::actions::InputEvent;
     use ponko::prelude::Key;
     use ponko::scenario::{InputScenario, ScenarioCheck};
 
-    let dir = std::env::temp_dir().join(format!("ponko-configured-game-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("ponko-finished-game-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     ponko::storage::Storage::in_folder(&dir)
         .write_json("steps.json", &7)
@@ -137,10 +163,9 @@ fn a_configured_game_takes_headless_frames_a_scenario_and_a_data_folder() {
 }
 
 #[test]
-fn a_configured_game_takes_a_seed() {
+fn a_seed_can_come_before_the_setup() {
     let roll = |seed| {
         Game::new("seeded", 1, 1)
-            .configured()
             .seed(seed)
             .setup(|ctx| {
                 let n = ctx.random().stream(0).u64();

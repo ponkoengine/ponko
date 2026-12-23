@@ -14,7 +14,7 @@
 //! prefab and sprite sheet) and replace the game's own by using the same
 //! path (`prefabs/slime.json`): the game loads assets by name as always and
 //! gets the mod's. A data-only mod runs no code; what it can change is what
-//! the game reads from files: [prefabs and scenes](crate::assets::Assets::save_prefab)
+//! the game reads from files: [prefabs and scenes](crate::ctx::Ctx::save_prefab)
 //! made of [reflected](crate::reflect::WorldReflect) components, data files,
 //! art and sound.
 //!
@@ -36,7 +36,7 @@
 //! )
 //! .unwrap();
 //!
-//! Game::new("modded", 1, 1).run_headless(0, |ctx| {
+//! Game::new("modded", 1, 1).run_headless_with(0, |ctx| {
 //!     ctx.world.reflect::<Slime>(); // reflect first: mods are checked against it
 //!     ModSet::new().with(fast).mount(ctx).expect("the mods are fine");
 //!     let slime = ctx.spawn_prefab("prefabs/slime.json", vec2(0.0, 0.0)).unwrap();
@@ -140,7 +140,9 @@ use crate::reflect::ReflectError;
 #[cfg(feature = "mods-wasm")]
 mod code;
 #[cfg(feature = "mods-wasm")]
-pub use code::{CodeLimits, ModCode, ModFn, ModValue, REFUSED_ENTITY, REFUSED_FIELD, REFUSED_VALUE, with_code};
+pub use code::{
+    CodeLimits, ModCode, ModFn, ModValue, REFUSED_ENTITY, REFUSED_FIELD, REFUSED_LIMIT, REFUSED_VALUE, with_code,
+};
 
 /// What checking a mod's code needs: the engine it compiles with.
 #[cfg(feature = "mods-wasm")]
@@ -1148,7 +1150,7 @@ pub struct ModInfo {
 /// use ponko::prelude::*;
 /// let manifest = r#"{"format":"ponko-mod","version":1,"id":"more-enemies"}"#;
 /// let pack = ModPack::from_files("more", [("mod.json", manifest), ("enemies/bat.json", "{}"), ("enemies/rat.json", "{}")]).unwrap();
-/// Game::new("modded", 1, 1).run_headless(0, |ctx| {
+/// Game::new("modded", 1, 1).run_headless_with(0, |ctx| {
 ///     ModSet::new().with(pack).mount(ctx).unwrap();
 ///     let mods = ctx.world.resource::<Mods>();
 ///     assert_eq!(mods.list()[0].id, "more-enemies");

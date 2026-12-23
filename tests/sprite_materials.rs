@@ -18,7 +18,7 @@ const BROKEN: &str = "// flashes white\nfn fragment(p: SpritePixel) -> vec4<f32>
 
 #[test]
 fn a_broken_sprite_shader_says_where_and_why_in_its_own_lines() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let err = ctx.gfx.try_create_sprite_shader("flash.wgsl", BROKEN).unwrap_err();
         assert_eq!(err.kind(), ErrorKind::Shader);
         assert!(err.message().starts_with("flash.wgsl:3:"), "{err}");
@@ -47,7 +47,7 @@ fn a_type_error_names_the_types_not_compiler_handles() {
     // Returns a `vec3<f32>` (what `mix` of two colors' rgb gives) from a
     // hook declared to return `vec4<f32>`.
     let glow = "fn fragment(p: SpritePixel) -> vec4<f32> {\n    let glow = material.params[0].x;\n    return mix(p.color.rgb, vec3<f32>(1.0), glow);\n}\n";
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let err = ctx.gfx.try_create_sprite_shader("glow.wgsl", glow).unwrap_err();
         let d = &ctx.gfx.shader_status()[0].diagnostics[0];
         assert_eq!(
@@ -68,7 +68,7 @@ fn a_type_error_names_the_types_not_compiler_handles() {
 
 fn error_for(source: &str) -> String {
     let mut message = None;
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         message = Some(
             ctx.gfx
                 .try_create_sprite_shader("s.wgsl", source)
@@ -91,7 +91,7 @@ fn sprite_shaders_follow_the_hook_contract() {
     );
     assert!(binding.contains("may not declare bindings"), "{binding}");
     // A trailing comma and any parameter name are fine.
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.gfx
             .try_create_sprite_shader(
                 "ok.wgsl",
@@ -112,7 +112,7 @@ fn sprite_shaders_are_held_to_what_every_supported_gpu_has() {
 
 #[test]
 fn the_engine_helpers_are_there_for_sprite_shaders() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.gfx.create_sprite_shader(
             "helpers.wgsl",
             "fn fragment(p: SpritePixel) -> vec4<f32> {
@@ -127,7 +127,7 @@ fn the_engine_helpers_are_there_for_sprite_shaders() {
 
 #[test]
 fn sprite_material_handles_live_until_freed() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let before = ctx.live_counts();
         let shader = ctx.gfx.create_sprite_shader("tint.wgsl", GOOD);
         let pixel = ctx.gfx.create_texture(1, 1, &[255; 4]);
@@ -189,7 +189,7 @@ fn reload(file: &str, first: &str, edits: &'static [&'static str], hot_reload: b
                 log.lock().unwrap().push(ctx.gfx.shader_status()[0].clone());
             }
         })
-        .run_headless(2 * edits.len() as u64 + 2, |ctx| {
+        .run_headless_with(2 * edits.len() as u64 + 2, |ctx| {
             ctx.gfx.load_sprite_shader(&name);
         });
     seen.lock().unwrap().clone()
@@ -217,7 +217,7 @@ fn a_sprite_shader_file_that_never_compiled_gets_a_stand_in_until_fixed() {
 
 #[test]
 fn the_examples_sprite_shaders_compile() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         for file in ["shaders/sprite_outline.wgsl", "shaders/sprite_dissolve.wgsl"] {
             ctx.gfx.try_load_sprite_shader(file).unwrap();
         }

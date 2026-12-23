@@ -113,7 +113,7 @@ fn coin_dash_menus_lead_into_play_and_back_with_the_ui_checked_at_each_step() {
             };
             log.borrow_mut().push((ctx.time.sim_tick() - 1, shown));
         });
-    let (world, report) = game.run_headless_scenario(scenario, |_| {});
+    let (world, report) = game.run_headless_scenario(scenario);
     report.assert_passed();
 
     let at = |tick: u64| seen.borrow()[tick as usize].1;
@@ -164,7 +164,7 @@ fn coin_dash_menus_fade_in_on_the_ui_clock() {
             let up = settings.is_some_and(|id| ctx.ui.is_shown(id));
             log.borrow_mut().push((screen(&ctx.world), text, opacity, up));
         });
-    let (_, report) = game.run_headless_scenario(scenario, |_| {});
+    let (_, report) = game.run_headless_scenario(scenario);
     report.assert_passed();
     let seen = seen.borrow();
     let fades_in = |values: &[f32]| {

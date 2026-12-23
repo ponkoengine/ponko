@@ -4,7 +4,7 @@
 //! [`wav_to_flac`] reads a WAV file's integer PCM samples (8, 16 or 24 bits,
 //! one to eight channels) and writes a FLAC stream of the same samples. The
 //! engine finds a sound's format from its first bytes, so the FLAC file is
-//! loaded through the same `audio.load("jump.wav")` call. Float and 32-bit
+//! loaded through the same `audio.load_sound("jump.wav")` call. Float and 32-bit
 //! WAV files, and anything else, are left as they are (`None`).
 //!
 //! The encoder uses FLAC's fixed predictors (orders 0 to 4) with partitioned

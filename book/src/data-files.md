@@ -130,6 +130,7 @@ breaks the rules or is missing from this table.
 | `Graphics::load_compute` | `Compute` | Panics; `try_load_compute` returns `Result<Compute, Error>` |
 | `Graphics::load_texture_array` | `TextureArray` | Panics; `try_load_texture_array` returns `Result<TextureArray, Error>` |
 | `Graphics::load_baked_lighting` | `BakedLighting` | Panics; `try_load_baked_lighting` returns `Result<BakedLighting, Error>` |
+| `Graphics::load_environment`, `load_environment_cube` | `EnvironmentMap` | Panics; matching `try_load_*` returns `Result<EnvironmentMap, Error>` |
 | `Graphics::load_reflection_probe` | `()` | Panics; `try_load_reflection_probe` returns `Result<(), Error>` |
 | `Ctx::load_skeleton2d` | `Arc<SkeletonData>` | Panics; `try_load_skeleton2d` returns `Result<Arc<SkeletonData>, Error>` |
 | `Audio::load_mixer` | `()` | Panics; `try_load_mixer` returns `Result<(), Error>` |
@@ -141,7 +142,7 @@ breaks the rules or is missing from this table.
 | `Assets::load_with` | `Result<T, Error>` | Custom decoder operation; propagates source/decoder errors (a user decoder can panic) |
 | `Graphics::load_aseprite` / `try_load_aseprite` | `Aseprite` / `Result<Aseprite, Error>` | Named sprite atlas and timeline, cached and hot reloaded |
 | `Assets::load_level`, `Assets::load_ldtk_worlds` | `Result<Level, Error>`, `Result<Vec<LdtkWorld>, Error>` | Runtime level operations; no panic on load failure |
-| `Ctx::load_scene`, `load_scene_lockstep`, `load_world` | `Result<(), Error>` | Runtime world operations; no panic on load failure |
+| `Ctx::load_scene`, `load_world` | `Result<(), Error>` | Runtime world operations; no panic on load failure |
 | `Ctx::load_collision_mesh`, `load_collision_mesh_with` | `CollisionMesh` | Panics; matching `try_load_*` returns `Result<CollisionMesh, Error>` |
 <!-- loader-policy-table:end -->
 

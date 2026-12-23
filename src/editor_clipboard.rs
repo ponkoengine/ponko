@@ -23,10 +23,6 @@ pub(crate) const FORMAT: &str = "ponko-clipboard";
 /// The newest clipboard document this build reads and the one it writes.
 pub(crate) const VERSION: u64 = 1;
 
-/// The components that hang an entity off another one in the hierarchy.
-/// A copied root that hung off something not copied leaves them out.
-const LINKS: [&str; 4] = ["Attached", "Attached3D", "AttachToJoint", "SkinOf"];
-
 /// The world a clip was copied from: this run of the program, and the
 /// scene loaded in it (`Ctx::scene_loads`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,15 +99,7 @@ impl Clip {
         let taken: HashSet<Entity> = members.iter().copied().collect();
         let mut entities = snapshot(world, &members)?;
         for (e, components) in &mut entities {
-            if !roots.contains(e) {
-                continue;
-            }
-            let hangs_outside = ancestors(world, *e).first().is_some_and(|p| !taken.contains(p));
-            if hangs_outside && let Value::Object(components) = components {
-                for link in LINKS {
-                    components.remove(link);
-                }
-            }
+            crate::scene::drop_outside_links(world, *e, &taken, components);
         }
         let mut outside = Vec::new();
         for a in world.raw_ref().archetypes() {

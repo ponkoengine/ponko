@@ -40,7 +40,7 @@ fn run(path: &Path, hot_reload: bool, edit: impl Fn() + 'static) -> (Texture, Ve
                 common::reload::edit(&path, &edit);
             }
         })
-        .run_headless(5, |ctx| tex = Some(ctx.gfx.load_texture(&name)));
+        .run_headless_with(5, |ctx| tex = Some(ctx.gfx.load_texture(&name)));
     let seen = seen.lock().unwrap().clone();
     (tex.unwrap(), seen)
 }
@@ -94,7 +94,7 @@ fn a_file_overridden_by_an_asset_source_is_not_reloaded_but_the_folders_copy_is(
                 common::reload::edit(&p, || write_png(&p, 4, 4, [0, 0, 255, 255]));
             }
         })
-        .run_headless(5, |ctx| {
+        .run_headless_with(5, |ctx| {
             let from_folder = ctx.gfx.load_texture(&name);
             let mut png = Vec::new();
             image::RgbaImage::from_pixel(4, 4, image::Rgba([0, 255, 0, 255]))
@@ -144,7 +144,7 @@ fn run_rules(path: &Path, edit: &'static str) -> Vec<(f32, Vec<String>)> {
                 common::reload::rewrite(&file, edit);
             }
         })
-        .run_headless(5, |ctx| ctx.assets.load_resource::<Rules>(&mut ctx.world, &name));
+        .run_headless_with(5, |ctx| ctx.assets.load_resource::<Rules>(&mut ctx.world, &name));
     seen.lock().unwrap().clone()
 }
 
@@ -171,13 +171,13 @@ fn data_files_that_dont_parse_keep_the_old_values() {
 fn bad_data_files_say_where_at_load() {
     let path = temp_json("bad.json", r#"{"speed": "fast", "damage": 2}"#);
     let name = path.to_str().unwrap().to_string();
-    Game::new("data", 1, 1).run_headless(0, |ctx| ctx.assets.load_resource::<Rules>(&mut ctx.world, &name));
+    Game::new("data", 1, 1).run_headless_with(0, |ctx| ctx.assets.load_resource::<Rules>(&mut ctx.world, &name));
 }
 
 #[test]
 #[should_panic(expected = "not found in assets/")]
 fn missing_data_files_say_where_they_were_looked_for() {
-    Game::new("data", 1, 1).run_headless(0, |ctx| {
+    Game::new("data", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets.load_resource::<Rules>(&mut ctx.world, "no-such-rules.json")
     });
 }
@@ -209,7 +209,7 @@ fn the_guide_data_file_example_runs() {
             let s = step_size(ctx);
             assert!((s - 3.0).abs() < 1e-5 && ctx.world.resource::<Tuning>().damage == 2.0);
         })
-        .run_headless(1, |ctx| load_tuning(ctx, &name));
+        .run_headless_with(1, |ctx| load_tuning(ctx, &name));
     assert_eq!(world.resource::<Tuning>().speed, 30.0);
 }
 
@@ -235,7 +235,7 @@ fn reload_ticks(name: &str, before: &[u8], after: Vec<u8>, load: fn(&mut Ctx, &s
                 common::reload::rewrite(&path, &after);
             }
         })
-        .run_headless(4, move |ctx| load(ctx, &file));
+        .run_headless_with(4, move |ctx| load(ctx, &file));
     seen.lock().unwrap().clone()
 }
 
@@ -278,7 +278,7 @@ fn edited_fonts_reload_and_broken_ones_are_kept() {
 #[test]
 fn edited_sounds_reload() {
     let load = |ctx: &mut Ctx, f: &str| {
-        ctx.audio.load(f);
+        ctx.audio.load_sound(f);
     };
     assert_eq!(reload_ticks("beep.wav", &wav(800, 1000), wav(1600, 2000), load), [2]);
 }
@@ -343,9 +343,9 @@ fn repeated_edits_reload_in_place_without_growth() {
                 );
             }
         })
-        .run_headless(2 * EDITS + 2, move |ctx| {
+        .run_headless_with(2 * EDITS + 2, move |ctx| {
             let _ = ctx.gfx.load_texture(&loads[0]);
-            let _ = ctx.audio.load(&loads[1]);
+            let _ = ctx.audio.load_sound(&loads[1]);
             #[cfg(feature = "3d")]
             let _ = ctx.gfx.load_shader(&loads[2]);
         });

@@ -38,7 +38,7 @@ enum Kind {
     /// As `stream_mesh`: under the mesh residency budget.
     #[cfg(feature = "3d")]
     Mesh,
-    /// As `Audio::load`.
+    /// As `Audio::load_sound`.
     Sound,
     /// The game's own loader; its value is taken with `take_group_value`.
     Value(Decoder),
@@ -89,7 +89,7 @@ type SliceStarter = Arc<dyn Fn(Vec<u8>) -> Result<Box<dyn AnySlices>, Error> + S
 ///     }
 /// }
 ///
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     ctx.assets.add_background_source(MemorySource::new("data").with("numbers.txt", "1\n2\n3\n"));
 ///     let group = AssetGroup::new("data").with_sliced("numbers.txt", |bytes| {
 ///         let text = String::from_utf8(bytes).map_err(|e| Error::new(ErrorKind::Decode, e.to_string()))?;
@@ -144,7 +144,7 @@ impl<L: SliceLoader> AnySlices for L {
 /// start it). Each asset is named as every load names it, so it comes from
 /// the added [asset sources](Assets::add_source), `assets/` or the asset
 /// packs, in that order. Once the group is [`GroupState::Ready`], get each
-/// asset the usual way: `ctx.gfx.load_texture(path)`, `ctx.audio.load(path)`
+/// asset the usual way: `ctx.gfx.load_texture(path)`, `ctx.audio.load_sound(path)`
 /// and `ctx.gfx.load_mesh(path)` return the loaded handles without reading
 /// anything again, `stream_texture` and `resident_texture` the streamed
 /// textures, and [`Assets::take_group_value`] the values of your own
@@ -153,7 +153,7 @@ impl<L: SliceLoader> AnySlices for L {
 /// ```
 /// use ponko::assets::{AssetGroup, GroupState, MemorySource};
 /// # use ponko::prelude::*;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     ctx.assets.add_background_source(MemorySource::new("level").with("level.txt", "##..#"));
 ///     let group = AssetGroup::new("level-1").with("level.txt", |bytes| Ok(bytes.iter().filter(|&&b| b == b'#').count()));
 ///     let id = ctx.assets.start_group(group);
@@ -279,8 +279,8 @@ impl AssetGroup {
         self
     }
 
-    /// Adds sound `path`, decoded on a worker, as [`Audio::load`](crate::audio::Audio::load)
-    /// would decode it on the game thread. Once loaded, `ctx.audio.load(path)`
+    /// Adds sound `path`, decoded on a worker, as [`Audio::load_sound`](crate::audio::Audio::load_sound)
+    /// would decode it on the game thread. Once loaded, `ctx.audio.load_sound(path)`
     /// returns it.
     ///
     /// ```
@@ -435,7 +435,7 @@ impl std::fmt::Display for GroupState {
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let id = ctx.assets.start_group(ponko::assets::AssetGroup::new("empty"));
 ///     assert_eq!(ctx.assets.group("empty"), Some(id));
 /// });
@@ -449,7 +449,7 @@ impl GroupId {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.assets.start_group(ponko::assets::AssetGroup::new("a")).index(), 1);
     /// });
     /// ```
@@ -463,7 +463,7 @@ impl GroupId {
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let id = ctx.assets.start_group(ponko::assets::AssetGroup::new("empty"));
 ///     let progress = ctx.assets.group_progress(id);
 ///     assert_eq!((progress.loaded, progress.total), (0, 0));
@@ -512,7 +512,7 @@ impl GroupProgress {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let id = ctx.assets.start_group(ponko::assets::AssetGroup::new("empty"));
     ///     assert_eq!(ctx.assets.group_progress(id).fraction(), 1.0);
     /// });
@@ -534,7 +534,7 @@ impl GroupProgress {
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let stats = ctx.assets.group_stats();
 ///     assert_eq!(stats.frame_budget_ms, ponko::assets::DEFAULT_GROUP_FRAME_BUDGET_MS);
 ///     assert_eq!(stats.steps, 0);
@@ -887,7 +887,7 @@ impl Assets {
     /// ```
     /// use ponko::assets::{AssetGroup, GroupState, MemorySource};
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.assets.add_background_source(MemorySource::new("mem").with("a.txt", "a").with("b.txt", "bb"));
     ///     let id = ctx.assets.start_group(AssetGroup::new("texts").bytes("a.txt").bytes("b.txt"));
     ///     assert_eq!(ctx.assets.group_state(id), GroupState::Loading);
@@ -961,7 +961,7 @@ impl Assets {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let a = ctx.assets.start_group(ponko::assets::AssetGroup::new("a"));
     ///     let b = ctx.assets.start_group(ponko::assets::AssetGroup::new("b"));
     ///     assert_eq!(ctx.assets.groups().collect::<Vec<_>>(), [a, b]);
@@ -975,7 +975,7 @@ impl Assets {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.assets.group("level-1"), None);
     ///     let id = ctx.assets.start_group(ponko::assets::AssetGroup::new("level-1"));
     ///     assert_eq!(ctx.assets.group("level-1"), Some(id));
@@ -994,7 +994,7 @@ impl Assets {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let id = ctx.assets.start_group(ponko::assets::AssetGroup::new("empty"));
     ///     assert_eq!(ctx.assets.group_state(id), ponko::assets::GroupState::Ready);
     /// });
@@ -1013,7 +1013,7 @@ impl Assets {
     /// ```
     /// use ponko::assets::{AssetGroup, MemorySource};
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.assets.add_background_source(MemorySource::new("mem").with("a.bin", vec![0; 100]));
     ///     let id = ctx.assets.start_group(AssetGroup::new("one").bytes("a.bin"));
     ///     assert_eq!(ctx.assets.group_progress(id).total, 1);
@@ -1037,7 +1037,7 @@ impl Assets {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let id = ctx.assets.start_group(ponko::assets::AssetGroup::new("broken").bytes("no/such.bin"));
     ///     ctx.finish_uploads();
     ///     let error = ctx.assets.group_error(id).unwrap();
@@ -1063,7 +1063,7 @@ impl Assets {
     /// ```
     /// use ponko::assets::{AssetGroup, GroupState, MemorySource};
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.assets.add_background_source(MemorySource::new("mem").with("a.bin", "a"));
     ///     let id = ctx.assets.start_group(AssetGroup::new("one").bytes("a.bin"));
     ///     ctx.assets.cancel_group(id);
@@ -1104,7 +1104,7 @@ impl Assets {
     /// ```
     /// use ponko::assets::{AssetGroup, GroupState, MemorySource};
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.assets.add_background_source(MemorySource::new("mem").with("a.bin", "a"));
     ///     let id = ctx.assets.start_group(AssetGroup::new("two").bytes("a.bin").bytes("b.bin"));
     ///     ctx.finish_uploads();
@@ -1140,7 +1140,7 @@ impl Assets {
     /// ```
     /// use ponko::assets::{AssetGroup, MemorySource};
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.assets.add_background_source(MemorySource::new("mem").with("n.txt", "42"));
     ///     let group = AssetGroup::new("n").with("n.txt", |b| {
     ///         std::str::from_utf8(b).unwrap().parse::<u32>().map_err(|e| Error::new(ErrorKind::Decode, e.to_string()))
@@ -1171,7 +1171,7 @@ impl Assets {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.assets.set_group_frame_budget(2.0);
     ///     assert_eq!(ctx.assets.group_stats().frame_budget_ms, 2.0);
     /// });
@@ -1194,7 +1194,7 @@ impl Assets {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.assets.group_stats().max_step_ms, 0.0);
     /// });
     /// ```
@@ -1213,7 +1213,7 @@ impl Ctx {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.pump_asset_groups(); // nothing loading: costs a comparison
     ///     assert_eq!(ctx.assets.group_stats().steps, 0);
     /// });
@@ -1791,7 +1791,7 @@ impl crate::game::Game {
     ///     })
     ///     // Headless ticks take no time; real frames give the worker time to read.
     ///     .sim_system(|_: &mut Ctx| std::thread::sleep(std::time::Duration::from_millis(2)))
-    ///     .run_headless(200, |ctx| {
+    ///     .run_headless_with(200, |ctx| {
     ///         ctx.assets.add_background_source(MemorySource::new("mem").with("level.bin", vec![1, 2, 3]));
     ///     });
     /// assert_eq!(world.resource::<ponko::state::State<Screen>>().get(), &Screen::Playing);
@@ -1878,7 +1878,7 @@ mod tests {
 
     #[test]
     fn without_workers_a_large_png_is_decoded_a_slice_per_frame_at_a_zero_budget() {
-        Game::new("t", 1, 1).hot_reload(false).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).hot_reload(false).run_headless_with(0, |ctx| {
             ctx.assets.groups.sliced = Some(true);
             ctx.assets
                 .add_background_source(MemorySource::new("mem").with("big.png", noise_png(1024, 1024)));
@@ -1899,7 +1899,7 @@ mod tests {
     #[test]
     fn without_workers_a_long_png_decode_runs_as_many_slices_a_step_as_the_budget_holds() {
         let (side, budget_ms, piece_ms) = (2048u32, 0.5f32, 0.125f64);
-        Game::new("t", 1, 1).hot_reload(false).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).hot_reload(false).run_headless_with(0, |ctx| {
             ctx.assets.groups.sliced = Some(true);
             // Each piece of work counts as 0.125 ms whatever it really takes,
             // so the pieces a step runs follow from the budget alone (a busy
@@ -1956,7 +1956,7 @@ mod tests {
 
     #[test]
     fn without_workers_a_sliced_loader_runs_as_many_calls_a_step_as_the_budget_holds() {
-        Game::new("t", 1, 1).hot_reload(false).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).hot_reload(false).run_headless_with(0, |ctx| {
             ctx.assets.groups.sliced = Some(true);
             ctx.assets.groups.piece_cost = Some(0.125 / 1000.0);
             ctx.assets.set_group_frame_budget(0.5);
@@ -1985,7 +1985,7 @@ mod tests {
 
     #[test]
     fn without_workers_a_sliced_loader_error_fails_the_group_naming_the_asset_and_restarts() {
-        Game::new("t", 1, 1).hot_reload(false).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).hot_reload(false).run_headless_with(0, |ctx| {
             ctx.assets.groups.sliced = Some(true);
             ctx.assets.set_group_frame_budget(0.0);
             ctx.assets
@@ -2038,7 +2038,7 @@ mod tests {
         for i in 0..frames {
             wav.extend_from_slice(&((i % 200) as i16 * 100 - 10_000).to_le_bytes());
         }
-        Game::new("t", 1, 1).hot_reload(false).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).hot_reload(false).run_headless_with(0, |ctx| {
             ctx.assets.groups.sliced = Some(true);
             ctx.assets
                 .add_background_source(MemorySource::new("mem").with("music.wav", wav));
@@ -2049,14 +2049,14 @@ mod tests {
             // About 8192 frames a slice (whole packets, so a little more):
             // around a hundred steps for 882 000 frames.
             assert!(steps.len() > 50, "{} steps", steps.len());
-            let sound = ctx.audio.load("music.wav");
+            let sound = ctx.audio.load_sound("music.wav");
             assert!((sound.seconds() - 20.0).abs() < 0.01, "{} s", sound.seconds());
         });
     }
 
     #[test]
     fn without_workers_other_assets_load_as_before() {
-        Game::new("t", 1, 1).hot_reload(false).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).hot_reload(false).run_headless_with(0, |ctx| {
             ctx.assets.groups.sliced = Some(true);
             let gif = b"GIF89a".to_vec();
             ctx.assets.add_background_source(
@@ -2088,7 +2088,7 @@ mod tests {
     fn without_workers_a_broken_png_fails_the_group_with_a_decode_error() {
         let mut png = noise_png(256, 256);
         png.truncate(png.len() / 2);
-        Game::new("t", 1, 1).hot_reload(false).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).hot_reload(false).run_headless_with(0, |ctx| {
             ctx.assets.groups.sliced = Some(true);
             ctx.assets
                 .add_background_source(MemorySource::new("mem").with("cut.png", png));

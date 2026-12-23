@@ -144,7 +144,7 @@ fn main() {
     streaming(Game::new("Ponko: streaming", WINDOW.0, WINDOW.1), bench, shot, None).run();
 }
 
-fn streaming(game: Game, bench: bool, shot: Option<String>, soak: Option<TileCounts>) -> ConfiguredGame {
+fn streaming(game: Game, bench: bool, shot: Option<String>, soak: Option<TileCounts>) -> Game {
     let mut cells = ponko::streaming::CellStreamer::new(TILE, LOAD, KEEP);
     let mut tiles: HashMap<(i32, i32), Tile> = HashMap::new();
     // Finished tiles waiting for the GPU, nearest first (kept between frames).

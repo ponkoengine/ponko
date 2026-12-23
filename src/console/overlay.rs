@@ -159,6 +159,8 @@ impl Overlay {
             input.keys_held.direction.y = 0.0;
             input.keys_held.stick = Vec2::ZERO;
         }
+        // The pages are the output's, whatever has the focus.
+        input.keys_held.page = 0.0;
         let pages = i8::from(keys.key_pressed(Key::PageDown)) - i8::from(keys.key_pressed(Key::PageUp));
         if pages != 0
             && let (Some(at), Some(rect)) = (ui.scroll(view.scroll), ui.rect(view.scroll))

@@ -823,13 +823,7 @@ impl Panels {
                 let renamed = ctx.edit(|ed, ctx| ed.rename(ctx, e, &name));
                 self.report(renamed);
             }
-            RowAction::Duplicate(e) => {
-                let copies =
-                    ctx.edit(|ed, ctx| ed.duplicate_many(ctx, &[e], super::DUPLICATE_OFFSET, editor::Offset3::ZERO));
-                if let Some(copies) = self.report(copies) {
-                    self.select(copies.first().copied(), false);
-                }
-            }
+            RowAction::Duplicate(e) => self.duplicate(ctx, &[e]),
             RowAction::Delete(e) => {
                 let deleted = ctx.edit(|ed, ctx| ed.delete_many(ctx, &[e]));
                 self.report(deleted);
@@ -1043,15 +1037,21 @@ impl Panels {
         false
     }
 
-    /// Copies the selection (with what hangs off it) a little to the side,
-    /// as one undo step, and selects the copies.
     pub(crate) fn duplicate_selection(&mut self, ctx: &mut Ctx) {
         let selection = self.selection();
+        self.duplicate(ctx, &selection);
+    }
+}
+
+impl Panels {
+    /// Copies `entities` (with what hangs off them) a little to the side, as
+    /// one undo step, and selects the copies.
+    pub(super) fn duplicate(&mut self, ctx: &mut Ctx, entities: &[Entity]) {
         #[cfg(feature = "3d")]
         let offset3 = editor::Offset3(DUPLICATE_OFFSET3);
         #[cfg(not(feature = "3d"))]
         let offset3 = editor::Offset3::ZERO;
-        let copies = ctx.edit(|ed, ctx| ed.duplicate_many(ctx, &selection, super::DUPLICATE_OFFSET, offset3));
+        let copies = ctx.edit(|ed, ctx| ed.duplicate_many(ctx, entities, super::DUPLICATE_OFFSET, offset3));
         if let Some(copies) = self.report(copies) {
             self.select(None, false);
             for c in copies {

@@ -72,15 +72,15 @@ fn indexed_queries_see_the_loaded_world() {
     let file = TempAsset::new("test-scene-query-index.json");
     // The saved world: some of the archetypes.
     let mut saved = Vec::new();
-    Game::new("scene index", 1, 1).run_headless(0, |ctx| {
+    Game::new("scene index", 1, 1).run_headless_with(0, |ctx| {
         reflect(&mut ctx.world);
         fill(&mut ctx.world, |bits| bits % 2 == 1 && bits % 3 != 0);
-        ctx.assets.save_scene(&ctx.world, file.name()).unwrap();
+        ctx.save_scene(file.name()).unwrap();
         saved = answers(&mut ctx.world)[2].clone();
     });
     assert!(!saved.is_empty());
 
-    Game::new("scene index", 1, 1).run_headless(0, |ctx| {
+    Game::new("scene index", 1, 1).run_headless_with(0, |ctx| {
         reflect(&mut ctx.world);
         // Another world, with every archetype, queried until it is indexed.
         fill(&mut ctx.world, |_| true);

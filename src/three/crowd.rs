@@ -244,7 +244,7 @@ impl CrowdAnimation {
 /// ```
 /// # use ponko::prelude::*;
 /// # use ponko::render::CrowdLevel;
-/// # Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// # Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 /// # let mesh = ponko::render::Mesh::NONE;
 /// // Up to 30 m with every joint; beyond, one joint a corner and no shadow.
 /// let near = CrowdLevel::new(mesh, 0.0, 30.0);
@@ -823,7 +823,7 @@ impl Graphics {
     /// use ponko::prelude::*;
     /// use ponko::anim::{AnimationClip, SkeletonJoint, Skeleton};
     /// use ponko::render::{CrowdAnimation, CrowdInstance, CrowdLevel, CrowdOptions, MeshData};
-    /// Game::new("crowd", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("crowd", 1, 1).run_headless_with(0, |ctx| {
     ///     let skeleton = Skeleton::new(vec![SkeletonJoint::new("root", None)]);
     ///     let mut body = MeshData::cube(1.0);
     ///     body.joints = vec![[0; 4]; body.positions.len()];
@@ -864,7 +864,7 @@ impl Graphics {
     /// use ponko::prelude::*;
     /// use ponko::anim::{AnimationClip, SkeletonJoint, Skeleton};
     /// use ponko::render::{CrowdAnimation, CrowdInstance, CrowdLevel, CrowdOptions, MeshData};
-    /// Game::new("crowd", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("crowd", 1, 1).run_headless_with(0, |ctx| {
     ///     let skeleton = Skeleton::new(vec![SkeletonJoint::new("root", None)]);
     ///     let idle = AnimationClip::new("idle", &skeleton, vec![]);
     ///     let animation = CrowdAnimation::bake(&skeleton, &[idle.into()], 30.0);
@@ -1102,7 +1102,7 @@ impl Graphics {
     /// use ponko::prelude::*;
     /// use ponko::anim::{AnimationClip, SkeletonJoint, Skeleton};
     /// use ponko::render::{CrowdAnimation, CrowdInstance, CrowdLevel, CrowdOptions, MeshData};
-    /// Game::new("crowd", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("crowd", 1, 1).run_headless_with(0, |ctx| {
     ///     let skeleton = Skeleton::new(vec![SkeletonJoint::new("root", None)]);
     ///     let mut body = MeshData::cube(1.0);
     ///     body.joints = vec![[0; 4]; body.positions.len()];
@@ -1392,7 +1392,7 @@ mod tests {
 
     #[test]
     fn a_crowd_bakes_each_level_with_its_own_joints_and_bounds_every_pose() {
-        crate::game::Game::new("t", 1, 1).run_headless(0, |ctx| {
+        crate::game::Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let (skeleton, clip) = bend();
             let mut bar = MeshData::cube(1.0);
             for p in &mut bar.positions {
@@ -1471,7 +1471,7 @@ mod tests {
 
     #[test]
     fn a_crowd_keeps_a_box_per_frame_range_that_holds_every_pose_shown_in_it() {
-        crate::game::Game::new("t", 1, 1).run_headless(0, |ctx| {
+        crate::game::Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let (skeleton, clip) = bend();
             let mut bar = MeshData::cube(1.0);
             for p in &mut bar.positions {
@@ -1542,7 +1542,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "the mesh isn't skinned")]
     fn crowd_levels_must_be_skinned() {
-        crate::game::Game::new("t", 1, 1).run_headless(0, |ctx| {
+        crate::game::Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let (skeleton, clip) = bend();
             let material = ctx.gfx.default_material();
             let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
@@ -1559,7 +1559,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "past the animation's 1 clips")]
     fn characters_play_only_baked_clips() {
-        crate::game::Game::new("t", 1, 1).run_headless(0, |ctx| {
+        crate::game::Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let (skeleton, clip) = bend();
             let mut bar = MeshData::cube(1.0);
             bar.joints = vec![[0; 4]; bar.positions.len()];
@@ -1579,7 +1579,7 @@ mod tests {
 
     #[test]
     fn changing_looks_and_updating_the_same_number_of_characters_allocate_nothing() {
-        crate::game::Game::new("t", 1, 1).run_headless(0, |ctx| {
+        crate::game::Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let (skeleton, clip) = bend();
             let mut bar = MeshData::cube(1.0);
             bar.joints = vec![[0; 4]; bar.positions.len()];
@@ -1620,7 +1620,7 @@ mod tests {
 
     #[test]
     fn a_freed_mesh_withdraws_its_crowd_and_the_handle_stays_live() {
-        crate::game::Game::new("t", 1, 1).run_headless(0, |ctx| {
+        crate::game::Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let (skeleton, clip) = bend();
             let mut bar = MeshData::cube(1.0);
             bar.joints = vec![[0; 4]; bar.positions.len()];

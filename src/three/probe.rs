@@ -143,7 +143,7 @@ pub enum ProbeRefresh {
 /// ```
 /// use ponko::prelude::*;
 /// use ponko::d3::{ProbeRefresh, ReflectionProbe, ReflectionRefresh, Transform};
-/// Game::new("probe", 1, 1).run_headless(0, |ctx| {
+/// Game::new("probe", 1, 1).run_headless_with(0, |ctx| {
 ///     ctx.world.spawn((
 ///         Transform::default(),
 ///         ReflectionProbe::default(),
@@ -533,7 +533,7 @@ impl Graphics {
     /// can be allocated in a context. Headless simulation queues no GPU work.
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("probe", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("probe", 1, 1).run_headless_with(0, |ctx| {
     ///     let e = ctx.world.spawn((ponko::d3::Transform::default(), ponko::d3::ReflectionProbe::default()));
     ///     ctx.gfx.bake_reflection_probe(&mut ctx.world, e).unwrap();
     /// });
@@ -562,7 +562,7 @@ impl Graphics {
     /// finishes first. Headless simulation queues no GPU work.
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("probe", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("probe", 1, 1).run_headless_with(0, |ctx| {
     ///     let e = ctx.world.spawn((ponko::d3::Transform::default(), ponko::d3::ReflectionProbe::default()));
     ///     ctx.gfx.refresh_reflection_probe(&mut ctx.world, e).unwrap();
     /// });
@@ -721,7 +721,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("probe", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("probe", 1, 1).run_headless_with(0, |ctx| {
     ///     let e = ctx.world.spawn((ponko::d3::Transform::default(), ponko::d3::ReflectionProbe::default()));
     ///     let err = ctx.gfx.try_load_reflection_probe(&mut ctx.world, e, "no/such.exr").unwrap_err();
     ///     assert_eq!(err.kind(), ErrorKind::NotFound);

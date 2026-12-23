@@ -5,7 +5,7 @@
 //! A scene is the saved-world format, so the retained world fixture is loaded
 //! here the way a game loads a level. A prefab has its own format
 //! (`ponko-prefab`, version 1); `tests/fixtures/saves/prefab_v1.json` is one
-//! written by `Assets::save_prefab` at a recorded revision (see
+//! written by `Ctx::save_prefab` at a recorded revision (see
 //! `prefab_v1.provenance.json` and the README next to it).
 //!
 //! These tests only read checked-in bytes; they never write a fixture.
@@ -113,7 +113,7 @@ fn the_prefab_fixture_records_its_provenance() {
 fn a_v1_prefab_spawns_where_asked_with_its_saved_components() {
     let file = TempAsset::with_contents("prefab-v1.json", &fixture_text("prefab_v1.json"));
     let mut spawned = Vec::new();
-    let world = game().run_headless(0, |ctx| {
+    let world = game().run_headless_with(0, |ctx| {
         reflect_all(&mut ctx.world);
         for at in [vec2(10.0, 20.0), vec2(-5.0, 7.5)] {
             spawned.push(
@@ -174,7 +174,7 @@ fn unsupported_prefab_files_fail_usefully_and_spawn_nothing() {
 
     for (i, (prefab, expected)) in cases.into_iter().enumerate() {
         let file = TempAsset::with_contents(&format!("prefab-bad-{i}.json"), &prefab.to_string());
-        let world = game().run_headless(0, |ctx| {
+        let world = game().run_headless_with(0, |ctx| {
             reflect_all(&mut ctx.world);
             let err = ctx.spawn_prefab(file.name(), vec2(0.0, 0.0)).unwrap_err();
             assert!(err.message().contains(expected), "case {i}: {err}");
@@ -189,7 +189,7 @@ fn unsupported_prefab_files_fail_usefully_and_spawn_nothing() {
 #[test]
 fn a_v1_prefab_names_what_the_game_does_not_reflect() {
     let file = TempAsset::with_contents("prefab-v1-unreflected.json", &fixture_text("prefab_v1.json"));
-    let world = game().run_headless(0, |ctx| {
+    let world = game().run_headless_with(0, |ctx| {
         ctx.world.reflect::<Transform2D>();
         let err = ctx.spawn_prefab(file.name(), vec2(0.0, 0.0)).unwrap_err();
         assert!(err.message().contains("reflect"), "{err}");
@@ -201,7 +201,7 @@ fn a_v1_prefab_names_what_the_game_does_not_reflect() {
 fn the_retained_world_save_loads_as_a_scene() {
     // A scene is the saved-world format; a game loads it with `load_scene`.
     let file = TempAsset::with_contents("scene-from-world-v1.json", &fixture_text("world_v1.json"));
-    let world = game().run_headless(0, |ctx| {
+    let world = game().run_headless_with(0, |ctx| {
         reflect_all(&mut ctx.world);
         ctx.world.spawn((Team(99),)); // replaced by the scene
         ctx.load_scene(file.name()).expect("a version-1 scene still loads");
@@ -222,7 +222,7 @@ fn an_unsupported_scene_version_fails_usefully_and_keeps_the_world() {
     let mut save = fixture("world_v1.json");
     save["version"] = json!(2);
     let file = TempAsset::with_contents("scene-v2.json", &save.to_string());
-    let world = game().run_headless(0, |ctx| {
+    let world = game().run_headless_with(0, |ctx| {
         reflect_all(&mut ctx.world);
         ctx.world.spawn((Team(4),));
         let err = ctx.load_scene(file.name()).unwrap_err();
@@ -234,7 +234,7 @@ fn an_unsupported_scene_version_fails_usefully_and_keeps_the_world() {
     assert_eq!(world.len(), 1, "a failed load keeps the world");
 }
 
-/// Writes the prefab fixture from `Assets::save_prefab`. Not a regression test:
+/// Writes the prefab fixture from `Ctx::save_prefab`. Not a regression test:
 /// it's how the retained file was made (see tests/fixtures/saves/README.md).
 /// It refuses to overwrite a file.
 ///
@@ -253,7 +253,7 @@ fn write_prefab_v1_fixture() {
         out.display()
     );
     let tmp = TempAsset::new("prefab-v1-generated.json");
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         reflect_all(&mut ctx.world);
         let model = ctx.world.spawn((
             Transform2D {
@@ -272,7 +272,7 @@ fn write_prefab_v1_fixture() {
             },
             Mood::Alert { since: 7 },
         ));
-        ctx.assets.save_prefab(&ctx.world, model, tmp.name()).unwrap();
+        ctx.save_prefab(model, tmp.name()).unwrap();
     });
     std::fs::write(out, tmp.read()).unwrap();
 }

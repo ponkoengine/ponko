@@ -20,7 +20,7 @@ fn png() -> Vec<u8> {
 
 #[test]
 fn aseprite_repacks_a_composite_export_and_caches_its_atlas() {
-    Game::new("aseprite", 1, 1).run_headless(0, |ctx| {
+    Game::new("aseprite", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets.add_source(
             MemorySource::new("sprites")
                 .with("art/hero.json", COMPOSITE)
@@ -41,7 +41,7 @@ fn aseprite_repacks_a_composite_export_and_caches_its_atlas() {
 
 #[test]
 fn aseprite_tags_use_authored_frame_lengths_and_directions_per_layer() {
-    Game::new("aseprite", 1, 1).run_headless(0, |ctx| {
+    Game::new("aseprite", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets.add_source(
             MemorySource::new("sprites")
                 .with("hero.json", LAYERS)
@@ -80,7 +80,7 @@ fn aseprite_tags_use_authored_frame_lengths_and_directions_per_layer() {
 #[test]
 fn aseprite_rejects_frames_outside_the_exported_image() {
     let invalid = COMPOSITE.replace("\"x\":1", "\"x\":8");
-    Game::new("aseprite", 1, 1).run_headless(0, |ctx| {
+    Game::new("aseprite", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets.add_source(
             MemorySource::new("sprites")
                 .with("bad.json", invalid)
@@ -136,7 +136,7 @@ fn aseprite_hot_reload_updates_existing_playback_and_keeps_last_good_export() {
                 _ => {}
             }
         })
-        .run_headless(5, |ctx| {
+        .run_headless_with(5, |ctx| {
             let atlas = ctx.gfx.load_aseprite(&name, false);
             *state.lock().unwrap() = Some(atlas.animation("Run", None).unwrap());
         });
@@ -148,7 +148,7 @@ fn builtin_sprite_animation_uses_aseprite_timing_and_retains_sprite_style() {
     use ponko::aseprite::AsepriteAnimation;
     use ponko::d2::Sprite;
 
-    Game::new("aseprite", 1, 1).run_headless(0, |ctx| {
+    Game::new("aseprite", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets.add_source(
             MemorySource::new("sprites")
                 .with("hero.json", COMPOSITE)
@@ -167,7 +167,7 @@ fn builtin_sprite_animation_uses_aseprite_timing_and_retains_sprite_style() {
 
 #[test]
 fn an_aseprite_source_name_also_loads_its_cooked_export() {
-    Game::new("aseprite", 1, 1).run_headless(0, |ctx| {
+    Game::new("aseprite", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets.add_source(
             MemorySource::new("cooked sprites")
                 .with("art/hero.json", COMPOSITE)
@@ -180,7 +180,7 @@ fn an_aseprite_source_name_also_loads_its_cooked_export() {
 
 #[test]
 fn a_source_name_without_its_export_says_how_to_get_one() {
-    Game::new("aseprite", 1, 1).run_headless(0, |ctx| {
+    Game::new("aseprite", 1, 1).run_headless_with(0, |ctx| {
         let err = ctx.gfx.try_load_aseprite("art/missing.aseprite", false).unwrap_err();
         assert_eq!(err.kind(), ErrorKind::NotFound);
         assert!(
@@ -232,7 +232,7 @@ fn loose_aseprite_edits_refresh_live_playback_without_an_export() {
                 observed.store(true, std::sync::atomic::Ordering::Relaxed);
             }
         })
-        .run_headless(2, |ctx| {
+        .run_headless_with(2, |ctx| {
             let atlas = ctx.gfx.try_load_aseprite(&path_str, false).unwrap();
             assert_eq!(atlas.frame_count(), 3);
             *playback.lock().unwrap() = Some(atlas.animation("Walk", None).unwrap());
@@ -283,7 +283,7 @@ fn a_loose_aseprite_files_linked_tileset_loads_and_its_edits_reload_the_file() {
             }
             assert!(running.lock().unwrap().is_some());
         })
-        .run_headless(2, |ctx| {
+        .run_headless_with(2, |ctx| {
             let loaded = ctx.gfx.try_load_aseprite(&map_path, false).unwrap();
             assert_eq!(loaded.frame_count(), 1);
             *atlas.lock().unwrap() = Some(loaded);

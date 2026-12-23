@@ -17,7 +17,7 @@ fn temp_file(name: &str, bytes: &[u8]) -> String {
 }
 
 fn in_tick(f: impl FnOnce(&mut Ctx) + 'static) {
-    Game::new("errors", 1, 1).run_headless(0, f);
+    Game::new("errors", 1, 1).run_headless_with(0, f);
 }
 
 #[test]
@@ -29,7 +29,10 @@ fn missing_assets_are_not_found_for_every_loader() {
             ErrorKind::NotFound
         );
         assert_eq!(ctx.gfx.try_load_font(missing).unwrap_err().kind(), ErrorKind::NotFound);
-        assert_eq!(ctx.audio.try_load(missing).unwrap_err().kind(), ErrorKind::NotFound);
+        assert_eq!(
+            ctx.audio.try_load_sound(missing).unwrap_err().kind(),
+            ErrorKind::NotFound
+        );
         let err = ctx.gfx.try_load_texture(missing).unwrap_err();
         assert_eq!(err.path(), Some(missing));
     });
@@ -58,7 +61,7 @@ fn files_that_are_not_fonts_fail_to_decode() {
 fn files_that_are_not_sounds_fail_to_decode() {
     let path = temp_file("bad.ogg", b"not a sound");
     in_tick(move |ctx| {
-        assert_eq!(ctx.audio.try_load(&path).unwrap_err().kind(), ErrorKind::Decode);
+        assert_eq!(ctx.audio.try_load_sound(&path).unwrap_err().kind(), ErrorKind::Decode);
     });
 }
 
@@ -160,10 +163,7 @@ fn data_files_report_missing_files_bad_json_and_dead_entities() {
             .load_reflected_component_json::<Tuning>(&mut ctx.world, &good, dead)
             .unwrap_err();
         assert_eq!(err.kind(), ErrorKind::BadHandle);
-        let err = ctx
-            .assets
-            .save_prefab(&ctx.world, dead, "never-written.json")
-            .unwrap_err();
+        let err = ctx.save_prefab(dead, "never-written.json").unwrap_err();
         assert_eq!(err.kind(), ErrorKind::BadHandle);
     });
 }
@@ -306,23 +306,25 @@ mod three {
     fn shaders_that_do_not_compile_are_shader_errors() {
         let path = temp_file("broken.wgsl", BROKEN.as_bytes());
         // With hot reload on, a broken file gets a stand-in instead.
-        Game::new("errors", 1, 1).hot_reload(false).run_headless(0, move |ctx| {
-            let err = ctx.gfx.try_create_shader("broken", BROKEN).unwrap_err();
-            assert_eq!(err.kind(), ErrorKind::Shader);
-            assert!(err.message().starts_with("broken:1:"), "{err}");
-            let err = ctx.gfx.try_load_shader(&path).unwrap_err();
-            assert_eq!((err.kind(), err.path()), (ErrorKind::Shader, Some(path.as_str())));
-            let err = ctx
-                .gfx
-                .try_create_effect("fx", "fn effect(p: Pixel) -> f32 { return 1; }")
-                .unwrap_err();
-            assert_eq!(err.kind(), ErrorKind::Shader);
-            let err = ctx
-                .gfx
-                .try_create_compute("c", "fn compute(c: Cell) -> f32 { return 1; }")
-                .unwrap_err();
-            assert_eq!(err.kind(), ErrorKind::Shader);
-        });
+        Game::new("errors", 1, 1)
+            .hot_reload(false)
+            .run_headless_with(0, move |ctx| {
+                let err = ctx.gfx.try_create_shader("broken", BROKEN).unwrap_err();
+                assert_eq!(err.kind(), ErrorKind::Shader);
+                assert!(err.message().starts_with("broken:1:"), "{err}");
+                let err = ctx.gfx.try_load_shader(&path).unwrap_err();
+                assert_eq!((err.kind(), err.path()), (ErrorKind::Shader, Some(path.as_str())));
+                let err = ctx
+                    .gfx
+                    .try_create_effect("fx", "fn effect(p: Pixel) -> f32 { return 1; }")
+                    .unwrap_err();
+                assert_eq!(err.kind(), ErrorKind::Shader);
+                let err = ctx
+                    .gfx
+                    .try_create_compute("c", "fn compute(c: Cell) -> f32 { return 1; }")
+                    .unwrap_err();
+                assert_eq!(err.kind(), ErrorKind::Shader);
+            });
     }
 
     #[cfg(feature = "window")]

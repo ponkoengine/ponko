@@ -136,8 +136,7 @@ fn quit_on_escape(ctx: &mut Ctx) {
 # let _ =
 Game::new("My Game", 800, 600)
     .sim_system(movement)
-    .system(quit_on_escape)
-    .setup(|_| {});
+    .system(quit_on_escape);
 ```
 
 A system that takes `&mut Ctx` runs alone, with all of `Ctx`, and systems

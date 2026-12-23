@@ -192,7 +192,7 @@ fn play(nets: Vec<Net>, peers: Vec<Peer>, end: u64, server: bool) -> Vec<Seen> {
                             }
                         }
                     })
-                    .run_headless(u64::MAX, move |ctx| {
+                    .run_headless_with(u64::MAX, move |ctx| {
                         ctx.world.insert_resource(Field::new(vec![0; CELLS]));
                         if let Some(view) = peer.view {
                             let mut ents = spawned.lock().unwrap();

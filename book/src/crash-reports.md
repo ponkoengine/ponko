@@ -24,7 +24,7 @@ assertions) and in headless runs. One setting changes that:
 Game::new("Space Crab", 1280, 720)
     .app_id("space-crab")
     .crash_reports(true) // on in every build, also headless (a dedicated server)
-    .run(|_ctx| {});
+    .run();
 # }
 ```
 
@@ -46,7 +46,7 @@ Game::new("Space Crab", 1280, 720)
                 }
             }),
     )
-    .run(|_ctx| {});
+    .run();
 # }
 ```
 
@@ -112,7 +112,8 @@ fn offer_crash_reports(ctx: &mut Ctx) {
 # fn main() {
 Game::new("Space Crab", 1280, 720)
     .app_id("space-crab")
-    .run(offer_crash_reports);
+    .setup(offer_crash_reports)
+    .run();
 # }
 ```
 
@@ -455,14 +456,15 @@ Game::new("Space Crab", 1280, 720)
             eprintln!("Space Crab stopped. A report is in {}", path.display());
         }
     }))
-    .run(|ctx| {
+    .setup(|ctx| {
         for name in ponko::crash::saved_reports(&ctx.storage) {
             let text = ctx.storage.read(&name);
             // Ask the player, then send it with an HTTP client of your choice.
 #           let _ = text;
             let _ = ctx.storage.delete(&name);
         }
-    });
+    })
+    .run();
 # }
 ```
 

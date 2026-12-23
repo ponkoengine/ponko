@@ -110,7 +110,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.gfx.keep_bake_sources(true);
     ///     // ... load or make the level ...
     ///     ctx.gfx.keep_bake_sources(false);
@@ -222,7 +222,7 @@ impl LightBakeScene {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.gfx.keep_bake_sources(true);
     ///     let mut floor = ponko::render::MeshData::plane(4.0);
     ///     floor.generate_lightmap_uvs(2.0);

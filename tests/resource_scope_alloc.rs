@@ -78,7 +78,7 @@ fn scoped_tick(ctx: &mut Ctx) {
 fn scoped_resource_and_query_allocate_nothing_in_steady_state() {
     let (_, report) = Game::new("scope", 1, 1)
         .sim_system(scoped_tick)
-        .profile_headless(10, 100, |ctx| {
+        .profile_headless_with(10, 100, |ctx| {
             ctx.world.insert_resource(vec![0u32]);
             ctx.world.spawn_batch((0..100).map(|n| (Count(n as u32),)));
         });

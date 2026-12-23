@@ -295,7 +295,7 @@ fn quantize(v: Vec2, max: f32) -> Vec2 {
 /// ```
 /// use ponko::prelude::*;
 /// use ponko::water::{LowSunGlint, Water, WaterDesc, WaterGlint};
-/// # Game::new("sea", 320, 180).run_headless(0, |ctx| {
+/// # Game::new("sea", 320, 180).run_headless_with(0, |ctx| {
 /// // A softer, wider glint for a low sun over a sea.
 /// let glint = WaterGlint::new(0.4, 300.0);
 /// let sea = Water::spawn_with_glint(ctx, WaterDesc::sea(0.0, vec2(1.0, 0.0), 1.2), glint);
@@ -782,7 +782,7 @@ impl Water {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::water::{Water, WaterDesc, WaterPlugin};
-    /// Game::new("pond", 320, 180).plugin(WaterPlugin).run_headless(2, |ctx| {
+    /// Game::new("pond", 320, 180).plugin(WaterPlugin).run_headless_with(2, |ctx| {
     ///     let pond = Water::spawn(ctx, WaterDesc::lake(Vec2::ZERO, vec2(20.0, 20.0), 0.0));
     ///     let water = ctx.world.get::<Water>(pond).unwrap();
     ///     assert_eq!(water.height_at(vec2(1.0, 2.0), 0.0).round(), 0.0);
@@ -979,7 +979,7 @@ impl Water {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::water::{Water, WaterDesc, WaterPlugin};
-    /// Game::new("sea", 320, 180).plugin(WaterPlugin).run_headless(1, |ctx| {
+    /// Game::new("sea", 320, 180).plugin(WaterPlugin).run_headless_with(1, |ctx| {
     ///     let sea = Water::spawn(ctx, WaterDesc::sea(0.0, vec2(1.0, 0.0), 1.2));
     ///     let dusk = Color::rgb(0.02, 0.1, 0.09);
     ///     ctx.world.get_mut::<Water>(sea).unwrap().set_color(dusk, vec3(0.4, 0.08, 0.06));
@@ -1066,7 +1066,7 @@ impl Water {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::water::{Water, WaterDesc, WaveSpectrum, Waves};
-    /// Game::new("sea", 320, 180).run_headless(0, |ctx| {
+    /// Game::new("sea", 320, 180).run_headless_with(0, |ctx| {
     ///     let desc = WaterDesc::sea(0.0, vec2(8.0, 0.0), 1.0)
     ///         .with_waves(Waves::spectrum(WaveSpectrum::new(vec2(8.0, 0.0), 1.0).with_tile(64.0, 64)));
     ///     let sea = Water::spawn(ctx, desc);
@@ -1102,7 +1102,7 @@ impl Water {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::water::{Water, WaterDesc};
-    /// Game::new("river", 320, 180).run_headless(0, |ctx| {
+    /// Game::new("river", 320, 180).run_headless_with(0, |ctx| {
     ///     let river = Water::spawn(ctx, WaterDesc::river(Vec2::ZERO, vec2(8.0, 60.0), 0.0, vec2(0.0, 1.5)));
     ///     let water = ctx.world.get::<Water>(river).unwrap();
     ///     assert_eq!(water.sample(Vec2::ZERO, 0.0).velocity, vec3(0.0, 0.0, 1.5));
@@ -1655,7 +1655,7 @@ pub fn despawn_water(ctx: &mut Ctx, entity: Entity) -> bool {
 /// ```
 /// use ponko::prelude::*;
 /// use ponko::water::{Water, WaterDesc, WaterQuality, WaterReflection, rebuild_water};
-/// Game::new("pond", 320, 180).run_headless(0, |ctx| {
+/// Game::new("pond", 320, 180).run_headless_with(0, |ctx| {
 ///     let pond = Water::spawn(ctx, WaterDesc::lake(Vec2::ZERO, vec2(20.0, 20.0), 0.0));
 ///     assert!(rebuild_water(ctx, pond, WaterQuality::High, WaterReflection::Planar).unwrap());
 ///     let water = ctx.world.get::<Water>(pond).unwrap();
@@ -1757,7 +1757,7 @@ struct WaterScratch(Vec<Entity>);
 ///
 /// ```
 /// use ponko::prelude::*;
-/// Game::new("sea", 320, 180).plugin(ponko::water::WaterPlugin).run_headless(1, |ctx| {
+/// Game::new("sea", 320, 180).plugin(ponko::water::WaterPlugin).run_headless_with(1, |ctx| {
 ///     assert!(ctx.scene3d.passes.effects.is_empty());
 /// });
 /// ```
@@ -2046,7 +2046,7 @@ mod tests {
 
     #[test]
     fn the_setters_reach_the_materials_at_the_next_update_and_rebuild_nothing() {
-        crate::game::Game::new("water", 320, 180).run_headless(0, |ctx| {
+        crate::game::Game::new("water", 320, 180).run_headless_with(0, |ctx| {
             let e = Water::spawn(ctx, WaterDesc::lake(Vec2::ZERO, Vec2::splat(20.0), 0.0));
             update_water(ctx);
             let water = ctx.world.get::<Water>(e).unwrap();
@@ -2092,7 +2092,7 @@ mod tests {
 
     #[test]
     fn a_live_look_survives_an_origin_shift() {
-        crate::game::Game::new("water", 320, 180).run_headless(0, |ctx| {
+        crate::game::Game::new("water", 320, 180).run_headless_with(0, |ctx| {
             let e = Water::spawn(ctx, WaterDesc::lake(Vec2::ZERO, Vec2::splat(20.0), 0.0));
             let glint = WaterGlint::new(0.3, 100.0);
             let water = ctx.world.get_mut::<Water>(e).unwrap();

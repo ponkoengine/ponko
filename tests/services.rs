@@ -37,7 +37,7 @@ fn time_reads_while_a_world_query_is_alive() {
     let mut world = Game::new("t", 1, 1)
         .fixed_hz(10)
         .sim_system(fall)
-        .run_headless(10, |ctx| {
+        .run_headless_with(10, |ctx| {
             ctx.world.spawn((Pos(0.0),));
         });
     let p = world.query::<&Pos>().iter().next().unwrap().0;
@@ -53,7 +53,7 @@ fn input_reads_while_a_world_query_is_alive() {
             }
         }
     }
-    let mut world = Game::new("t", 1, 1).sim_system(jump).run_headless(3, |ctx| {
+    let mut world = Game::new("t", 1, 1).sim_system(jump).run_headless_with(3, |ctx| {
         ctx.world.spawn((Pos(0.0),));
         ctx.input.feed(InputEvent::Key(Key::Space, true));
     });
@@ -72,7 +72,7 @@ fn dt_in_a_sim_system_is_the_sim_step_and_frame_dt_stays_the_frames() {
     Game::new("t", 1, 1)
         .fixed_hz(50)
         .sim_system(check)
-        .run_headless(4, |ctx| {
+        .run_headless_with(4, |ctx| {
             // Setup is outside the simulation: `dt` is the frame's, and no frame ran yet.
             assert_eq!(ctx.time.dt(), ctx.time.frame_dt());
             assert_eq!(ctx.time.frame_dt(), 0.0);
@@ -90,13 +90,13 @@ fn sim_dt_covers_every_step_of_a_slower_system() {
     struct Runs(u32);
     let world = Game::new("t", 1, 1)
         .add(Phase::AfterPhysics, slow.every(4))
-        .run_headless(8, |ctx| ctx.world.insert_resource(Runs(0)));
+        .run_headless_with(8, |ctx| ctx.world.insert_resource(Runs(0)));
     assert_eq!(world.resource::<Runs>().0, 2);
 }
 
 #[test]
 fn the_clock_counts_ticks_and_controls_the_simulation() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         assert_eq!(ctx.time.sim_tick(), 0);
         assert_eq!(ctx.time.speed(), 1.0);
         ctx.time.set_speed(4.0);
@@ -111,21 +111,18 @@ fn the_clock_counts_ticks_and_controls_the_simulation() {
         let tick = ctx.time.sim_tick();
         assert_eq!(ctx.time.sim_time(), tick as f64 * f64::from(ctx.time.fixed_dt()));
     }
-    Game::new("t", 1, 1)
-        .fixed_hz(64)
-        .sim_system(count)
-        .run_headless(5, |_| {});
+    Game::new("t", 1, 1).fixed_hz(64).sim_system(count).run_headless(5);
 }
 
 #[test]
 #[should_panic(expected = "Time::set_speed: speed must be a finite number >= 0")]
 fn a_negative_sim_speed_panics_with_the_service_name() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| ctx.time.set_speed(-1.0));
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| ctx.time.set_speed(-1.0));
 }
 
 #[test]
 fn input_edges_and_the_cursor_lock_live_on_the_input_service() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.input.feed(InputEvent::Mouse(MouseButton::Left, true));
         assert!(ctx.input.mouse_pressed(MouseButton::Left));
         assert!(ctx.input.mouse_down(MouseButton::Left));
@@ -151,7 +148,7 @@ fn perf_reads_while_a_world_query_is_alive_and_scopes_borrow_nothing() {
         }
         ctx.commands.spawn((Pos(0.0),));
     }
-    let mut world = Game::new("t", 1, 1).sim_system(work).run_headless(2, |ctx| {
+    let mut world = Game::new("t", 1, 1).sim_system(work).run_headless_with(2, |ctx| {
         ctx.perf.set_profiling(true);
         ctx.world.spawn((Pos(0.0),));
     });
@@ -171,7 +168,7 @@ fn the_report_counts_the_entities_left_by_the_last_system() {
     let world = Game::new("t", 1, 1)
         .sim_system(grow)
         .sim_system(look)
-        .run_headless(3, |ctx| ctx.world.insert_resource(Seen(Vec::new())));
+        .run_headless_with(3, |ctx| ctx.world.insert_resource(Seen(Vec::new())));
     assert_eq!(world.resource::<Seen>().0, [1, 2, 3]);
 }
 
@@ -189,7 +186,7 @@ fn the_hud_switch_turns_profiling_on_and_scopes_get_timed() {
     let world = Game::new("t", 1, 1)
         .sim_system(timed)
         .sim_system(read)
-        .run_headless(3, |ctx| {
+        .run_headless_with(3, |ctx| {
             ctx.world.insert_resource(Names(Vec::new()));
             assert!(!ctx.perf.profiling());
             ctx.perf.set_hud(true);
@@ -212,7 +209,7 @@ fn sounds_play_while_a_world_query_is_alive() {
             p.0 += 1.0;
         }
     }
-    let mut world = Game::new("t", 1, 1).sim_system(beep_each).run_headless(2, |ctx| {
+    let mut world = Game::new("t", 1, 1).sim_system(beep_each).run_headless_with(2, |ctx| {
         let beep = ctx.audio.create(8000, &[0.0; 80]);
         ctx.world.insert_resource(Beep(beep));
         ctx.world.spawn_batch([(Pos(0.0),), (Pos(0.0),)]);
@@ -222,7 +219,7 @@ fn sounds_play_while_a_world_query_is_alive() {
 
 #[test]
 fn the_audio_service_owns_sounds_buses_and_the_shortcuts_reach_it() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let beep = ctx.audio.create(8000, &[0.0; 8000]);
         assert_eq!(beep.seconds(), 1.0);
         assert!(ctx.is_live(beep));
@@ -238,7 +235,7 @@ fn the_audio_service_owns_sounds_buses_and_the_shortcuts_reach_it() {
             .play_on(beep, SoundParams::default(), music, AudioEffects::default());
         ctx.audio.set_effects(on_bus, AudioEffects::default());
         ctx.audio.stop(on_bus);
-        assert!(ctx.audio.try_load("missing.ogg").is_err());
+        assert!(ctx.audio.try_load_sound("missing.ogg").is_err());
         ctx.free(beep);
         assert!(!ctx.is_live(beep));
     });
@@ -260,7 +257,7 @@ fn the_default_listener_is_the_camera_as_the_running_system_found_it() {
         ctx.audio.set_listener(None);
         ctx.scene3d.camera.position.x += 1.0;
     }
-    Game::new("t", 1, 1).sim_system(listen).run_headless(3, |ctx| {
+    Game::new("t", 1, 1).sim_system(listen).run_headless_with(3, |ctx| {
         ctx.scene3d.camera.position = vec3(5.0, 0.0, 0.0);
     });
 }
@@ -281,7 +278,7 @@ fn drawing_queues_while_a_world_query_is_alive() {
         let queued = ctx.gfx.sprite_count();
         ctx.world.resource_mut::<Queued>().0 = queued;
     }
-    let world = Game::new("t", 8, 8).sim_system(draw_each).run_headless(1, |ctx| {
+    let world = Game::new("t", 8, 8).sim_system(draw_each).run_headless_with(1, |ctx| {
         let pixel = ctx.gfx.create_texture(1, 1, &[255; 4]);
         ctx.world.insert_resource(Queued(0));
         ctx.world
@@ -292,7 +289,7 @@ fn drawing_queues_while_a_world_query_is_alive() {
 
 #[test]
 fn the_graphics_service_owns_textures_and_the_shortcuts_reach_it() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let before = ctx.live_counts().textures;
         let pixel = ctx.gfx.create_texture(2, 2, &[255; 16]);
         assert_eq!((pixel.width(), pixel.height()), (2, 2));
@@ -319,7 +316,7 @@ fn the_graphics_service_owns_textures_and_the_shortcuts_reach_it() {
 #[test]
 #[should_panic(expected = "a 2 x 2 texture needs 16 bytes of RGBA, got 4")]
 fn a_texture_with_the_wrong_byte_count_panics_from_the_service() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.gfx.create_texture(2, 2, &[255; 4]);
     });
 }
@@ -330,7 +327,7 @@ fn a_texture_loaded_by_the_service_is_saved_by_file_name() {
     image::RgbaImage::from_pixel(1, 1, image::Rgba([255; 4]))
         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
         .unwrap();
-    let world = Game::new("t", 1, 1).hot_reload(false).run_headless(0, |ctx| {
+    let world = Game::new("t", 1, 1).hot_reload(false).run_headless_with(0, |ctx| {
         ctx.assets
             .add_source(ponko::assets::MemorySource::new("mem").with("dot.png", png));
         // The service needs no world to load; the world still learns the name.
@@ -374,7 +371,7 @@ fn ui_events_are_read_while_sounds_play() {
     }
     // ANCHOR_END: ui_borrow
     let mut button = None;
-    let world = Game::new("t", 800, 600).sim_system(menu).run_headless(2, |ctx| {
+    let world = Game::new("t", 800, 600).sim_system(menu).run_headless_with(2, |ctx| {
         let beep = ctx.audio.create(8000, &[0.0; 80]);
         ctx.world.insert_resource(Beep(beep));
         ctx.world.insert_resource(Clicks(Vec::new()));
@@ -403,7 +400,7 @@ fn ui_events_are_read_while_sounds_play() {
 
 #[test]
 fn immediate_widgets_take_the_services_they_use() {
-    Game::new("t", 800, 600).run_headless(0, |ctx| {
+    Game::new("t", 800, 600).run_headless_with(0, |ctx| {
         ctx.ui.immediate.style.text_size = 20.0;
         let panel = Rect::new(100.0, 100.0, 200.0, 100.0);
         assert!(!ctx.ui.immediate.covers(vec2(150.0, 150.0)));
@@ -435,9 +432,11 @@ fn the_ui_has_the_pointer_over_immediate_widgets_drawn_this_frame_or_the_last() 
             assert!(ctx.ui.wants_pointer(), "drawn this frame");
         }
     }
-    let world = Game::new("t", 800, 600).sim_system(overlay).run_headless(3, |ctx| {
-        ctx.world.insert_resource(Seen(Vec::new()));
-    });
+    let world = Game::new("t", 800, 600)
+        .sim_system(overlay)
+        .run_headless_with(3, |ctx| {
+            ctx.world.insert_resource(Seen(Vec::new()));
+        });
     // Not drawn yet; drawn the frame before; not drawn for a whole frame.
     assert_eq!(world.resource::<Seen>().0, [false, true, false]);
 }
@@ -470,7 +469,7 @@ fn data_files_load_while_a_world_query_is_alive() {
     let mut world = Game::new("t", 1, 1)
         .hot_reload(false)
         .sim_system(give_stats)
-        .run_headless(1, |ctx| {
+        .run_headless_with(1, |ctx| {
             ctx.assets
                 .add_source(ponko::assets::MemorySource::new("mem").with("rules.json", r#"{"speed": 30}"#));
             ctx.world.spawn((Pos(0.0),));
@@ -480,7 +479,7 @@ fn data_files_load_while_a_world_query_is_alive() {
 
 #[test]
 fn the_assets_service_fills_resources_and_components_of_the_world_it_is_given() {
-    Game::new("t", 1, 1).hot_reload(false).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).hot_reload(false).run_headless_with(0, |ctx| {
         assert!(!ctx.assets.hot_reload());
         ctx.assets.add_source(
             ponko::assets::MemorySource::new("mem")
@@ -514,7 +513,7 @@ fn the_assets_service_fills_resources_and_components_of_the_world_it_is_given() 
 #[test]
 #[should_panic(expected = "rules.json")]
 fn a_missing_data_file_panics_with_its_name() {
-    Game::new("t", 1, 1).hot_reload(false).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).hot_reload(false).run_headless_with(0, |ctx| {
         ctx.assets
             .load_resource::<Rules>(&mut ctx.world, "no-such-dir/rules.json");
     });
@@ -525,11 +524,11 @@ fn scenes_and_prefabs_are_saved_from_the_world_they_are_given() {
     let scene = TempAsset::new("services-scene.json");
     let prefab = TempAsset::new("services-prefab.json");
     let (scene, prefab) = (scene.name(), prefab.name());
-    Game::new("t", 1, 1).hot_reload(false).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).hot_reload(false).run_headless_with(0, |ctx| {
         ctx.world.reflect::<Stats>();
         let e = ctx.world.spawn((Transform2D::at(vec2(3.0, 4.0)), Stats { hp: 5.0 }));
-        ctx.assets.save_scene(&ctx.world, scene).unwrap();
-        ctx.assets.save_prefab(&ctx.world, e, prefab).unwrap();
+        ctx.save_scene(scene).unwrap();
+        ctx.save_prefab(e, prefab).unwrap();
 
         // The prefab is cached by the service that saved it; the scene comes back from its file.
         let copy = ctx.spawn_prefab(prefab, vec2(9.0, 9.0)).unwrap();
@@ -540,7 +539,7 @@ fn scenes_and_prefabs_are_saved_from_the_world_they_are_given() {
 
         let dead = ctx.world.spawn((Stats::default(),));
         ctx.world.despawn(dead);
-        assert!(ctx.assets.save_prefab(&ctx.world, dead, prefab).is_err());
+        assert!(ctx.save_prefab(dead, prefab).is_err());
     });
 }
 
@@ -602,7 +601,7 @@ mod three {
                 b.0 = bigger;
             }
         }
-        let mut world = Game::new("t", 1, 1).sim_system(grow).run_headless(2, |ctx| {
+        let mut world = Game::new("t", 1, 1).sim_system(grow).run_headless_with(2, |ctx| {
             let material = ctx.gfx.default_material();
             let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
             ctx.world.spawn((Box3(mesh),));
@@ -612,7 +611,7 @@ mod three {
 
     #[test]
     fn the_calls_that_touch_entities_take_the_world() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let probe = ctx.world.spawn((Transform::default(), ReflectionProbe::default()));
             ctx.gfx.bake_reflection_probe(&mut ctx.world, probe).unwrap();
             assert_ne!(ctx.world.get::<ReflectionProbe>(probe).unwrap().content, 0);
@@ -624,7 +623,7 @@ mod three {
 
     #[test]
     fn freeing_a_gpu_buffer_drops_its_compute_passes() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let buffer = ctx.gfx.create_gpu_buffer(4, &[]);
             let update = ctx.gfx.create_compute("up", "fn update(i: u32) { items[i].x += 1.0; }");
             ctx.scene3d.passes.compute.push(ComputePass::for_buffer(update, buffer));
@@ -643,7 +642,7 @@ mod three {
 
     #[test]
     fn quality_presets_write_the_post_and_lighting_settings() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             ctx.scene3d.set_quality(GraphicsQuality::Low);
             assert_eq!(ctx.scene3d.quality(), Some(GraphicsQuality::Low));
             assert_eq!(ctx.scene3d.post.render_scale, 0.67);
@@ -655,7 +654,7 @@ mod three {
 
     #[test]
     fn the_pointer_ray_for_world_panels_is_set_on_the_ui() {
-        Game::new("t", 800, 600).run_headless(1, |ctx| {
+        Game::new("t", 800, 600).run_headless_with(1, |ctx| {
             let (panel, model) = ctx.gfx.create_ui_panel(64, 64, vec2(1.0, 1.0));
             ctx.world.spawn((Transform::at(vec3(0.0, 0.0, -2.0)), model, panel));
             ctx.ui.set_pointer_ray(Some((Vec3::ZERO, -Vec3::Z)));
@@ -665,7 +664,7 @@ mod three {
 
     #[test]
     fn handles_from_the_service_are_live_until_freed() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let material = ctx.gfx.create_material(MaterialDesc::default());
             let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
             assert!(ctx.is_live(material) && ctx.is_live(mesh));

@@ -170,7 +170,7 @@ fn play_with(
                             ctx.world.insert_resource(outcome);
                         }
                     })
-                    .run_headless(ticks, |ctx| {
+                    .run_headless_with(ticks, |ctx| {
                         spawn_crowd(ctx, units, players);
                         if views {
                             ctx.world.reflect::<Age>();
@@ -325,7 +325,7 @@ fn a_web_client_whose_host_is_not_a_websocket_server_is_lost_at_once() {
                 .timeout(Duration::from_secs(600)),
         )
         .sim_system(|_: &mut Ctx| panic!("no tick runs without a host"))
-        .run_headless(10, |_| {});
+        .run_headless(10);
     answer.join().unwrap();
     assert!(
         start.elapsed() < Duration::from_secs(60),
@@ -365,13 +365,16 @@ fn a_different_seed_is_refused() {
     let guest = nets.pop().unwrap().timeout(Duration::from_secs(2));
     let host = nets.pop().unwrap().timeout(Duration::from_secs(2));
     let host = thread::spawn(move || {
-        let world = Game::new("h", 1, 1).lockstep(host).run_headless(10, |_| {});
+        let world = Game::new("h", 1, 1).lockstep(host).run_headless(10);
         world.len()
     });
     let mut state = None;
-    Game::new("g", 1, 1).seed(99).lockstep(guest).run_headless(10, |ctx| {
-        state = Some(ctx.net.state());
-    });
+    Game::new("g", 1, 1)
+        .seed(99)
+        .lockstep(guest)
+        .run_headless_with(10, |ctx| {
+            state = Some(ctx.net.state());
+        });
     assert_eq!(state, Some(NetState::Connecting));
     assert_eq!(host.join().unwrap(), 0, "the host gave up waiting too");
 }
@@ -385,7 +388,7 @@ fn offline_input_applies_on_the_next_tick() {
             log.borrow_mut().push(ctx.net.input::<u64>(0));
             ctx.net.set_input(&ctx.time.sim_tick());
         })
-        .run_headless(3, |ctx| {
+        .run_headless_with(3, |ctx| {
             assert_eq!((ctx.net.player(), ctx.net.players()), (0, 1));
             assert_eq!(ctx.net.state(), NetState::Offline);
         });

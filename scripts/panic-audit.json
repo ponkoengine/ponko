@@ -1067,17 +1067,17 @@
     "reason": "engine() always turns fuel on, the only reason set_fuel fails.",
     "site": "src/mods/code.rs:273"
   },
-  "src/mods/code.rs:51007a0b92fd4375": {
-    "classification": "invariant",
-    "construction": "debug_assert!(fueled.is_ok(), \"fuel is on in `engine()`\")",
-    "reason": "engine() turns fuel on for every store it makes, so setting a call's fuel can't fail",
-    "site": "src/mods/code.rs:683"
-  },
   "src/mods/code.rs:5865bb911cfad250": {
     "classification": "invariant",
     "construction": "debug_assert!(defined.is_ok(), \"host functions defined twice\")",
     "reason": "The host function names are fixed and distinct, and each closure's signature is one wasmi links: defining them can't fail.",
     "site": "src/mods/code.rs:490"
+  },
+  "src/mods/code.rs:6f640057885b4929": {
+    "classification": "invariant",
+    "construction": "debug_assert!(fueled.is_ok(), \"fuel is on in `engine()`\")",
+    "reason": "engine() turns fuel on for every store.",
+    "site": "src/mods/code.rs:853"
   },
   "src/nav3d/carve.rs:4f13d23fe4bd6445": {
     "classification": "invariant",
@@ -1781,17 +1781,17 @@
     "reason": "Internal invariant: impl Default for EmitterJson {     fn default() -> Self {         to_json(&ParticleSettings2D::default(), None).expect(\"default settings have a JSON form\")",
     "site": "src/reflect/particles.rs:76"
   },
+  "src/reflect/save_format.rs:19b38a7bc1de053c": {
+    "classification": "invariant",
+    "construction": ".expect(\"compressing to memory can't fail\")",
+    "reason": "Writing to a Vec never fails, and the frame's settings are fixed.",
+    "site": "src/reflect/save_format.rs:108"
+  },
   "src/reflect/save_format.rs:572390c83cbbb9eb": {
     "classification": "invariant",
     "construction": ".expect(\"writing MessagePack to memory can't fail\")",
     "reason": "Internal invariant: let mut packed = Vec::new();                 Narrow(save)                     .serialize(&mut rmp_serde::Serializer::new(&mut packed))                     .expect(\"writing MessagePack to memory can't fail\");",
     "site": "src/reflect/save_format.rs:86"
-  },
-  "src/reflect/save_format.rs:5828129dfc153dc1": {
-    "classification": "invariant",
-    "construction": ".expect(\"compressing to memory can't fail\")",
-    "reason": "Internal invariant: .block_size(lz4_flex::frame::BlockSize::Max4MB);                 let mut lz4 = lz4_flex::frame::FrameEncoder::with_frame_info(info, out);                 lz4.write_all(&packed).expect(\"compressing to memory can't fail\");                 lz4.finish().expect(\"compressing to memory can't fail\")",
-    "site": "src/reflect/save_format.rs:95"
   },
   "src/reflect/save_format.rs:bda1e7c5365ebb2a": {
     "classification": "invariant",
@@ -3676,12 +3676,6 @@
     "construction": ".unwrap()",
     "reason": "the child ids come from the live node's children list just read",
     "site": "src/ui/retained.rs:2127"
-  },
-  "src/ui/retained.rs:3ababb3bf0d3bd8f": {
-    "classification": "invariant",
-    "construction": ".unwrap()",
-    "reason": "Internal invariant: if !self.focusable(id) || Some(id) == self.focus {                 continue;             }             let delta = self.rect(id).unwrap().center() - from.center();",
-    "site": "src/ui/retained.rs:1774"
   },
   "src/ui/retained.rs:4063168b28523291": {
     "classification": "invariant",

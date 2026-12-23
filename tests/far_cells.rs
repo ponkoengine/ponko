@@ -124,7 +124,7 @@ fn clustering_a_fine_grid_keeps_a_cube_whole() {
 
 #[test]
 fn clustered_levels_and_far_cells_draw_in_an_instance_batch_headless() {
-    Game::new("t", 1, 1).run_headless(1, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(1, |ctx| {
         let white = ctx.gfx.default_material();
         let house = MeshData::sphere(5.0, 12);
         let near = ctx.gfx.create_mesh(&house, white);

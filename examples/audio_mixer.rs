@@ -109,8 +109,9 @@ fn frame(ctx: &mut Ctx, m: &mut Mixer) {
 fn main() {
     Game::new("Audio mixer", 800, 240)
         .app_id("dev.ponko.audio-mixer")
-        .run(|ctx| {
+        .setup(|ctx| {
             let mut mixer = setup(ctx);
             move |ctx: &mut Ctx| frame(ctx, &mut mixer)
-        });
+        })
+        .run();
 }

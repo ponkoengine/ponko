@@ -118,6 +118,12 @@ impl<T> LinkTable<T> {
         self.items.iter()
     }
 
+    /// Every link with its entity, in no particular order.
+    #[cfg_attr(not(feature = "physics"), allow(dead_code))] // only 2D physics uses it
+    pub(crate) fn pairs(&self) -> impl Iterator<Item = (Entity, &T)> {
+        self.entities.iter().copied().zip(&self.items)
+    }
+
     /// Every link, mutably, in no particular order.
     #[cfg_attr(not(feature = "physics3d"), allow(dead_code))] // only 3D physics uses it
     pub(crate) fn iter_mut(&mut self) -> impl Iterator<Item = &mut T> {

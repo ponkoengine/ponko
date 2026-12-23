@@ -24,7 +24,7 @@ fn near2(a: Vec2, b: Vec2) {
 fn pixel() -> Texture {
     // Texture handles are only made by `Graphics`; headless gives real ones.
     let mut tex = None;
-    Game::new("t", 1, 1).run_headless(0, |ctx| tex = Some(ctx.gfx.create_texture(4, 4, &[255; 64])));
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| tex = Some(ctx.gfx.create_texture(4, 4, &[255; 64])));
     tex.unwrap()
 }
 
@@ -446,6 +446,94 @@ fn events_fire_once_per_crossing_including_loop_wraps() {
     );
 }
 
+fn fired(s: &mut Skeleton) -> Vec<String> {
+    s.drain_events().map(|e| e.to_string()).collect()
+}
+
+#[test]
+fn an_event_at_zero_fires_as_a_clip_is_entered_and_only_once() {
+    let mut data = arm();
+    data.add_clip(Clip::new("slash", 1.0).with_event(0.0, "swing"));
+    let mut s = Skeleton::new(Arc::new(data));
+    s.play_once("slash");
+    s.update(0.0);
+    assert!(fired(&mut s).is_empty(), "no time, no events");
+    for expected in [1, 0, 0] {
+        s.update(0.4);
+        assert_eq!(fired(&mut s).len(), expected);
+    }
+    s.play_once("slash");
+    s.update(0.1);
+    assert_eq!(fired(&mut s), ["swing"]);
+}
+
+#[test]
+fn events_up_to_the_exit_time_come_before_the_next_states() {
+    for dt in [1.0 / 144.0, 1.0 / 60.0, 1.0 / 30.0, 0.25, 2.0] {
+        for looping in [false, true] {
+            let mut data = arm();
+            data.add_clip(
+                Clip::new("attack", 1.0)
+                    .with_event(0.0, "swing")
+                    .with_event(1.0, "over"),
+            );
+            data.add_clip(Clip::new("idle", 1.0).with_event(0.0, "idle"));
+            let mut attack = SkeletonState::new("attack", SkeletonMotion::Clip(0));
+            attack.looping = looping;
+            let idle = SkeletonState::new("idle", SkeletonMotion::Clip(1)).once();
+            let exit = AnimationTransition::new(StateId(0), StateId(1)).with_exit_time(1.0);
+            data.set_graph(SkeletonGraph::new(vec![], vec![attack, idle], vec![exit], StateId(0)).unwrap())
+                .unwrap();
+            let mut s = Skeleton::new(Arc::new(data));
+            let mut time = 0.0;
+            while time < 1.5 {
+                s.update(dt);
+                time += dt;
+            }
+            assert_eq!(fired(&mut s), ["swing", "over", "idle"], "{dt} {looping}");
+        }
+    }
+}
+
+#[test]
+fn an_interrupted_crossfade_starts_from_the_mix_and_parts_change_over_half_way() {
+    let mut data = arm();
+    let hand = data.add_slot("grip", 1);
+    for name in ["open", "fist"] {
+        data.add_attachment(hand, name, SpritePart::new(pixel()));
+    }
+    for (name, angle, part) in [("idle", 0.0, "open"), ("run", 1.0, "fist"), ("jump", 0.2, "open")] {
+        let mut slot = SlotTrack::new(hand);
+        slot.attachment = vec![Keyframe::new(0.0, Some(part.into()))];
+        data.add_clip(
+            Clip::new(name, 1.0)
+                .with_bone_track(rotate(1, vec![Keyframe::new(0.0, angle)]))
+                .with_slot_track(slot),
+        );
+    }
+    let mut s = Skeleton::new(Arc::new(data));
+    s.play("idle");
+    s.update(0.1);
+    s.crossfade("run", 1.0);
+    s.update(0.4);
+    near(s.bone_pose(1).rotation, 0.4);
+    assert_eq!(s.attachment(hand), Some("open"), "mostly idle still");
+    s.update(0.2);
+    near(s.bone_pose(1).rotation, 0.6);
+    assert_eq!(s.attachment(hand), Some("fist"));
+    s.crossfade("jump", 1.0);
+    s.update(0.0);
+    near(s.bone_pose(1).rotation, 0.6);
+    s.update(0.25);
+    near(s.bone_pose(1).rotation, 0.5);
+    assert_eq!(s.attachment(hand), Some("fist"), "what was on screen");
+    // And once more, during a fade that started from a held mix.
+    s.crossfade("idle", 1.0);
+    s.update(0.5);
+    near(s.bone_pose(1).rotation, 0.25);
+    assert_eq!(s.attachment(hand), Some("open"));
+}
+
 #[test]
 fn slot_tracks_swap_attachments_hide_slots_and_reorder_drawing() {
     let mut data = arm();
@@ -844,7 +932,7 @@ fn source() -> ponko::assets::MemorySource {
 
 #[test]
 fn skeleton_files_load_through_the_asset_system_once_with_their_images() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets.add_source(source());
         let data = ctx.load_skeleton2d("hero/hero.json");
         assert_eq!(data.name(), Some("hero/hero.json"));
@@ -861,7 +949,7 @@ fn skeleton_files_load_through_the_asset_system_once_with_their_images() {
 
 #[test]
 fn skeleton_images_that_are_missing_are_load_errors() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets
             .add_source(ponko::assets::MemorySource::new("s").with("hero/hero.json", FILE));
         let err = ctx.try_load_skeleton2d("hero/hero.json").unwrap_err();
@@ -871,7 +959,7 @@ fn skeleton_images_that_are_missing_are_load_errors() {
 
 #[test]
 fn skeletons_round_trip_through_reflection_with_their_clip_clock_parameters_and_skin() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets.add_source(source());
         let data = ctx.load_skeleton2d("hero/hero.json");
         let mut s = Skeleton::new(data);
@@ -922,7 +1010,7 @@ fn skeletons_round_trip_through_reflection_with_their_clip_clock_parameters_and_
 #[test]
 fn saves_and_scenes_keep_an_animated_skeleton() {
     let saved = std::cell::RefCell::new(serde_json::Value::Null);
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets.add_source(source());
         let mut s = Skeleton::new(ctx.load_skeleton2d("hero/hero.json"));
         s.play("walk");
@@ -931,7 +1019,7 @@ fn saves_and_scenes_keep_an_animated_skeleton() {
         *saved.borrow_mut() = ctx.world.save().unwrap();
     });
     let save = saved.into_inner();
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         // Loading the scene loads the skeleton file it names first.
         ctx.assets.add_source(source().with("save.json", save.to_string()));
         ctx.load_scene("save.json").unwrap();
@@ -944,7 +1032,7 @@ fn saves_and_scenes_keep_an_animated_skeleton() {
 
 #[test]
 fn skeletons_built_in_code_are_not_saved_but_the_entity_is() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let e = ctx.world.spawn((Skeleton::new(Arc::new(arm())),));
         assert!(ctx.world.get_json(e, "Skeleton2D").is_err());
     });
@@ -957,7 +1045,7 @@ fn the_built_in_update_advances_skeletons_and_skips_manual_ones() {
         Clip::new("swing", 1.0).with_bone_track(rotate(1, vec![Keyframe::new(0.0, 0.0), Keyframe::new(1.0, 1.0)])),
     );
     let data = Arc::new(data);
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let mut auto = Skeleton::new(data.clone());
         auto.play("swing");
         let mut manual = auto.clone();
@@ -1006,7 +1094,7 @@ fn editing_a_skeleton_file_reloads_every_skeleton_playing_it() {
                 common::reload::rewrite(&edited, text(7.0));
             }
         })
-        .run_headless(5, move |ctx| {
+        .run_headless_with(5, move |ctx| {
             let data = ctx.load_skeleton2d(&name);
             let mut s = Skeleton::new(data);
             s.play("idle");
@@ -1020,7 +1108,7 @@ fn editing_a_skeleton_file_reloads_every_skeleton_playing_it() {
 #[test]
 fn rest_poses_need_no_update_and_cost_nothing_without_skeletons() {
     // A world with no skeleton: the built-in update and drawing are no-ops.
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ponko::systems::update_skeletons2d(ctx);
         assert_eq!(ctx.gfx.sprite_count(), 0);
     });

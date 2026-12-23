@@ -46,7 +46,7 @@ pub struct Physics3DState {
     ccd: rp::CCDSolver,
     joints: Vec<joints::Link>,
     links: LinkTable<Link>,
-    drawn: Vec<crate::hierarchy::Drawn3D>,
+    drawn: Vec<crate::hierarchy::Drawn<crate::d3::Transform>>,
     moving: Vec<u32>,
     moving_dirty: bool,
     statics: Vec<u32>,

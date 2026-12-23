@@ -598,7 +598,7 @@ impl NavMesh3D {
     /// ```
     /// use ponko::prelude::*;
     /// let floor = ponko::nav::NavSource::from_mesh(&ponko::render::MeshData::plane(20.0), ponko::d3::Transform::default());
-    /// let world = Game::new("crowd", 1, 1).fixed_hz(60).sim_system(systems::step_navmesh3d).run_headless(10, |ctx| {
+    /// let world = Game::new("crowd", 1, 1).fixed_hz(60).sim_system(systems::step_navmesh3d).run_headless_with(10, |ctx| {
     ///     ctx.world.insert_resource(ponko::d3::NavMesh::bake(&[floor], ponko::nav::NavBakeSettings::default()).unwrap());
     ///     let agent = ponko::d3::NavAgent { avoidance: true, destination: Some(Vec3::X * 5.0), ..Default::default() };
     ///     ctx.world.spawn((ponko::d3::Transform::default(), agent));
@@ -1208,7 +1208,7 @@ impl NavAgent3D {
     /// use ponko::d3::{NavAgent, NavAgentStatus, NavMesh, Transform};
     /// use ponko::prelude::*;
     /// let floor = ponko::nav::NavSource::from_mesh(&ponko::render::MeshData::plane(20.0), Transform::default());
-    /// let mut world = Game::new("guard", 1, 1).sim_system(systems::step_navmesh3d).run_headless(120, |ctx| {
+    /// let mut world = Game::new("guard", 1, 1).sim_system(systems::step_navmesh3d).run_headless_with(120, |ctx| {
     ///     ctx.world.insert_resource(NavMesh::bake(&[floor], Default::default()).unwrap());
     ///     let guard = NavAgent { destination: Some(Vec3::X * 2.0), ..Default::default() };
     ///     ctx.world.spawn((Transform::default(), guard));
@@ -1288,7 +1288,7 @@ impl NavAgentState {
 /// Agents with no route retry when something opens. No window/GPU is required.
 /// ```
 /// use ponko::prelude::*;
-/// Game::new("server", 1, 1).sim_system(systems::step_navmesh3d).run_headless(1, |ctx| {
+/// Game::new("server", 1, 1).sim_system(systems::step_navmesh3d).run_headless_with(1, |ctx| {
 ///     let source = ponko::nav::NavSource::from_mesh(&ponko::render::MeshData::plane(20.0), ponko::d3::Transform::default());
 ///     ctx.world.insert_resource(ponko::d3::NavMesh::bake(&[source], ponko::nav::NavBakeSettings::default()).unwrap());
 ///     ctx.world.spawn((ponko::d3::Transform::default(), ponko::d3::NavAgent::default()));

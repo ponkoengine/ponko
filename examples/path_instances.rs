@@ -197,7 +197,7 @@ fn orbit(ctx: &mut Ctx) {
     ctx.scene3d.camera.look_at(Vec3::ZERO);
 }
 
-pub fn game() -> ConfiguredGame {
+pub fn game() -> Game {
     Game::new("Ponko: path instances", 1280, 720)
         .setup(|ctx| ctx.world.insert_resource(Paused::default()))
         .setup(setup)

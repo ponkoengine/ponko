@@ -18,6 +18,5 @@ fn main() {
     ponko::prelude::Game::new("water", 1280, 720)
         .physics3d(ponko::prelude::vec3(0.0, -9.81, 0.0))
         .plugin(game::WaterDemo)
-        .configured()
         .run();
 }

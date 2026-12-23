@@ -399,7 +399,7 @@ impl LevelOptions {
     /// # fn f(ctx: &mut Ctx) -> Result<(), Error> {
     /// let options = LevelOptions::default().prefab("Coin", "prefabs/coin.json");
     /// ctx.spawn_level_with("levels/one.tmx", Vec2::ZERO, options.clone())?;
-    /// ctx.storage.save_world(&ctx.world, "slot1")?; // the coins, not the level
+    /// ctx.save_world("slot1")?; // the coins, not the level
     ///
     /// // Later: the saved coins, and the level around them.
     /// ctx.load_world("slot1")?;
@@ -848,10 +848,12 @@ impl Ctx {
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
-    /// Game::new("Platformer", 800, 600).run(|ctx| {
-    ///     ctx.spawn_level("levels/one.tmx", Vec2::ZERO).expect("level");
-    ///     |_ctx: &mut Ctx| {}
-    /// });
+    /// Game::new("Platformer", 800, 600)
+    ///     .setup(|ctx| {
+    ///         ctx.spawn_level("levels/one.tmx", Vec2::ZERO).expect("level");
+    ///         |_ctx: &mut Ctx| {}
+    ///     })
+    ///     .run();
     /// ```
     ///
     /// # Errors

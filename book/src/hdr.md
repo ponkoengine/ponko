@@ -26,7 +26,7 @@ let mut hdr = HdrOutput::on();
 hdr.paper_white_nits = 200.0; // UI and sprites
 Game::new("Bright", 1280, 720)
     .hdr_output(hdr)
-    .run_headless(1, |ctx| {
+    .run_headless_with(1, |ctx| {
         let status = ctx.gfx.hdr_status();
         if !status.available {
             // the settings menu greys out its HDR switch

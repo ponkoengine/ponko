@@ -83,7 +83,7 @@ impl std::fmt::Display for ResidencyKind {
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     ctx.gfx.set_residency_budget(ponko::streaming::ResidencyKind::Mesh, Some(64 << 20));
 ///     let meshes = ctx.gfx.residency(ponko::streaming::ResidencyKind::Mesh);
 ///     assert_eq!(meshes.budget, Some(64 << 20));

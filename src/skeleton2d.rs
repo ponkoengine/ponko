@@ -48,7 +48,7 @@
 //! use ponko::skeleton2d::{BonePose, BoneTrack, Clip, Keyframe, Skeleton, SkeletonData, SpritePart};
 //! use std::sync::Arc;
 //!
-//! Game::new("puppet", 320, 240).run_headless(0, |ctx| {
+//! Game::new("puppet", 320, 240).run_headless_with(0, |ctx| {
 //!     let pixel = ctx.gfx.create_texture(1, 1, &[255; 4]);
 //!     let mut data = SkeletonData::new();
 //!     let root = data.add_bone("root", None, BonePose::IDENTITY, 0.0);

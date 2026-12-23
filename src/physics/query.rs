@@ -109,7 +109,7 @@ fn in_range(max_distance: f32) -> bool {
 
 /// Calls `f` with the rapier form of `shape`, built on the stack (a polygon
 /// builds its convex hull).
-fn with_shape<R>(shape: &Shape, f: impl FnOnce(&dyn rp::Shape) -> R) -> Option<R> {
+pub(super) fn with_shape<R>(shape: &Shape, f: impl FnOnce(&dyn rp::Shape) -> R) -> Option<R> {
     match *shape {
         Shape::Circle { radius } => Some(f(&rp::Ball::new(radius.max(f32::EPSILON)))),
         Shape::Rect { size } => {
@@ -123,6 +123,9 @@ fn with_shape<R>(shape: &Shape, f: impl FnOnce(&dyn rp::Shape) -> R) -> Option<R
         Shape::Polygon { .. } => {
             let mut corners = [rp::Vector::ZERO; MAX_POLYGON_POINTS];
             let points = shape.points();
+            if !super::has_hull(points) {
+                return None;
+            }
             for (c, p) in corners.iter_mut().zip(points) {
                 *c = to_rp(*p);
             }
@@ -159,7 +162,7 @@ impl Physics {
     ///         ctx.world.insert_resource(hit);
     ///     }
     /// }
-    /// let world = Game::new("t", 1, 1).physics(Vec2::ZERO).sim_system(look_right).run_headless(2, |ctx| {
+    /// let world = Game::new("t", 1, 1).physics(Vec2::ZERO).sim_system(look_right).run_headless_with(2, |ctx| {
     ///     ctx.world.spawn((ponko::d2::Transform::at(vec2(100.0, 0.0)), ponko::d2::RigidBody::fixed(), ponko::d2::Collider::circle(10.0)));
     /// });
     /// // Queries see bodies once they have been stepped: the second tick hits.
@@ -444,7 +447,7 @@ impl Physics {
     ///         ctx.world.insert_resource(near);
     ///     }
     /// }
-    /// let world = Game::new("t", 1, 1).physics(Vec2::ZERO).sim_system(nearest).run_headless(2, |ctx| {
+    /// let world = Game::new("t", 1, 1).physics(Vec2::ZERO).sim_system(nearest).run_headless_with(2, |ctx| {
     ///     ctx.world.spawn((ponko::d2::Transform::at(vec2(100.0, 0.0)), ponko::d2::RigidBody::fixed(), ponko::d2::Collider::circle(10.0)));
     /// });
     /// let near = world.resource::<ponko::d2::PointHit>();

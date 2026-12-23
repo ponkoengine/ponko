@@ -264,7 +264,7 @@ fn peer(
                     ctx.quit();
                 }
             })
-            .run_headless(u64::MAX, move |ctx| {
+            .run_headless_with(u64::MAX, move |ctx| {
                 // Only the server starts with the state; clients load it.
                 ctx.world
                     .insert_resource(Big::new(if server { state_bytes } else { 0 }));

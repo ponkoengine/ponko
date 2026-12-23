@@ -166,7 +166,7 @@
 //!             if brain.doing(PATROL) { /* walk the route */ }
 //!         });
 //!     })
-//!     .run_headless(20, |ctx| {
+//!     .run_headless_with(20, |ctx| {
 //!         ctx.assets.add_source(MemorySource::new("built-in").with(
 //!             "ai/guard.json",
 //!             r#"{"root": {"selector": [
@@ -373,7 +373,7 @@ impl crate::assets::Assets {
     /// use ponko::ai::{BehaviorTrees, Brain, Blackboard};
     /// use ponko::assets::MemorySource;
     /// use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.assets.add_source(MemorySource::new("built-in").with("ai/idle.json", r#"{"root": {"do": "idle"}}"#));
     ///     ctx.assets.load_behavior_tree(&mut ctx.world, "ai/idle.json");
     ///     ctx.world.spawn((Brain::new("ai/idle.json"), Blackboard::new()));
@@ -1107,7 +1107,7 @@ fn hear(heard: &mut Vec<(BlackboardKey, Option<Value>)>, signal: BlackboardKey, 
 ///         }
 ///     })
 ///     .sim_system(ai::think)
-///     .run_headless(6, |ctx| {
+///     .run_headless_with(6, |ctx| {
 ///         ctx.assets.add_source(MemorySource::new("m").with("ai/guard.json",
 ///             r#"{"root": {"selector": [
 ///                 {"sequence": [{"wait_for": "alarm"}, {"set": "alerted", "to": true}]},
@@ -1170,7 +1170,7 @@ impl Signal {
 /// Game::new("t", 1, 1)
 ///     .sim_system(ai::forward(|shot: &Shot| Some(Signal::to(shot.at, SHOT_AT).with(shot.by))))
 ///     .sim_system(ai::think)
-///     .run_headless(1, |_| {});
+///     .run_headless(1);
 /// ```
 pub fn forward<T: 'static>(map: impl Fn(&T) -> Option<Signal> + 'static) -> impl FnMut(&mut Ctx) + 'static {
     let mut out = Vec::new();

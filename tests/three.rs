@@ -71,7 +71,7 @@ fn the_guide_village_has_five_spinning_houses() {
     let mut world = Game::new("village", 640, 480)
         .fixed_hz(60)
         .sim_system(spin)
-        .run_headless(60, village);
+        .run_headless_with(60, village);
     let mut houses = 0;
     world.query::<(&Transform, &Spin)>().for_each(|(t, _)| {
         houses += 1;
@@ -106,7 +106,7 @@ fn plant_meadow(ctx: &mut Ctx, tuft: Mesh) {
 
 #[test]
 fn grass_can_cast_no_shadow() {
-    Game::new("t", 1, 1).run_headless(1, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(1, |ctx| {
         let material = ctx.gfx.default_material();
         let tuft = ctx.gfx.create_mesh(&MeshData::cube(0.1), material);
         assert!(ctx.gfx.mesh_shadows(tuft), "meshes cast shadows at first");
@@ -146,7 +146,7 @@ fn yard(ctx: &mut Ctx, tree: Mesh, blob: Mesh, sign: Mesh, fence: Mesh, fence_sh
 
 #[test]
 fn shadow_meshes_round_trip_through_scenes() {
-    Game::new("t", 1, 1).run_headless(1, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(1, |ctx| {
         let material = ctx.gfx.default_material();
         let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
         yard(ctx, mesh, mesh, mesh, mesh, mesh);
@@ -236,7 +236,7 @@ fn painted_evening(ctx: &mut Ctx) {
 
 #[test]
 fn a_sky_shader_is_checked_and_kept_in_the_sky_settings() {
-    Game::new("t", 1, 1).run_headless(1, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(1, |ctx| {
         assert_eq!(ctx.scene3d.sky.shader, None, "the built-in sky by default");
         painted_evening(ctx);
         assert!(ctx.scene3d.sky.shader.is_some());
@@ -266,7 +266,7 @@ fn a_sky_shader_is_a_handle_that_is_live_until_freed() {
         "sky.wgsl",
         "fn sky(d: vec3<f32>) -> vec3<f32> { return vec3<f32>(d.y); }",
     );
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let before = ctx.live_counts().sky_shaders;
         let made = ctx
             .gfx
@@ -306,7 +306,7 @@ fn summer_sky(ctx: &mut Ctx) -> DayNight {
 
 #[test]
 fn the_sky_kit_is_off_by_default_and_the_day_moves_the_sun_and_moon() {
-    Game::new("t", 1, 1).run_headless(1, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(1, |ctx| {
         assert_eq!(ctx.scene3d.sky.kit, None, "the built-in atmosphere by default");
         let mut day = summer_sky(ctx);
         day.update(ctx);
@@ -356,7 +356,7 @@ fn street_lights(ctx: &mut Ctx) {
 
 #[test]
 fn light_shadow_atlas_settings_stay_as_set() {
-    Game::new("t", 1, 1).run_headless(1, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(1, |ctx| {
         let l = ctx.scene3d.lighting;
         assert_eq!(
             (l.light_shadow_atlas, l.light_shadow_views, l.light_shadow_resolution),
@@ -377,7 +377,7 @@ fn light_shadow_atlas_settings_stay_as_set() {
 
 #[test]
 fn sky_settings_stay_as_set() {
-    Game::new("t", 1, 1).run_headless(1, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(1, |ctx| {
         assert_eq!(ctx.scene3d.sky, Sky::default());
         assert!(ctx.scene3d.sky.atmosphere);
         misty_morning(ctx);
@@ -501,7 +501,7 @@ fn blend_looks(ctx: &mut Ctx) {
 
 #[test]
 fn split_toning_and_depth_of_field_stay_as_set() {
-    Game::new("t", 1, 1).run_headless(1, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(1, |ctx| {
         assert!(ctx.scene3d.post.split_toning.is_neutral(), "off by default");
         assert!(!ctx.scene3d.post.depth_of_field.enabled, "off by default");
         teal_and_orange(ctx);
@@ -517,7 +517,7 @@ fn split_toning_and_depth_of_field_stay_as_set() {
 
 #[test]
 fn auto_exposure_stays_as_set() {
-    Game::new("t", 1, 1).run_headless(1, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(1, |ctx| {
         assert!(!ctx.scene3d.post.auto_exposure.enabled, "off by default");
         eye_adaptation(ctx);
         let auto = ctx.scene3d.post.auto_exposure;
@@ -575,7 +575,7 @@ fn walking_between_two_volumes_blends_their_looks_smoothly() {
 
 #[test]
 fn lens_settings_stay_as_set() {
-    Game::new("t", 1, 1).run_headless(1, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(1, |ctx| {
         speed_lens(ctx, 40.0);
         assert_eq!(ctx.scene3d.post.chromatic_aberration, 0.8);
         assert_eq!(ctx.scene3d.post.lens_distortion, -0.26);
@@ -585,7 +585,7 @@ fn lens_settings_stay_as_set() {
 
 #[test]
 fn post_settings_stay_as_set() {
-    Game::new("t", 1, 1).run_headless(1, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(1, |ctx| {
         assert_eq!(ctx.scene3d.post, Post::default());
         golden_hour(ctx);
         assert_eq!(ctx.scene3d.post.tonemap, Tonemap::AgX);
@@ -626,7 +626,7 @@ fn meadow(ctx: &mut Ctx) {
 
 #[test]
 fn shaders_and_their_materials_are_made() {
-    Game::new("t", 1, 1).run_headless(1, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(1, |ctx| {
         meadow(ctx);
         let water = ctx.gfx.load_shader("shaders/water.wgsl");
         assert_eq!(ctx.gfx.load_shader("shaders/water.wgsl"), water, "loaded once");
@@ -642,7 +642,7 @@ fn shaders_and_their_materials_are_made() {
 
 #[test]
 fn transparent_shaders_can_read_the_scene_behind_them() {
-    Game::new("t", 1, 1).run_headless(1, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(1, |ctx| {
         let glass = ctx.gfx.create_shader(
             "glass",
             "fn surface(s: Surface) -> Surface {
@@ -664,7 +664,7 @@ fn transparent_shaders_can_read_the_scene_behind_them() {
 #[test]
 #[should_panic(expected = "fix.wgsl")]
 fn shader_errors_say_which_shader() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.gfx
             .create_shader("fix.wgsl", "fn surface(s: Surface) -> Surface { return 1.0; }");
     });
@@ -673,16 +673,16 @@ fn shader_errors_say_which_shader() {
 #[test]
 #[should_panic(expected = "wasn't made by this game")]
 fn materials_only_take_this_games_shaders() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let mut shader = None;
-        Game::new("v", 1, 1).run_headless(0, |c| shader = Some(c.gfx.create_shader("s", "")));
+        Game::new("v", 1, 1).run_headless_with(0, |c| shader = Some(c.gfx.create_shader("s", "")));
         ctx.gfx.create_material(MaterialDesc::default().with_shader(shader));
     });
 }
 
 #[test]
 fn loaded_materials_are_found_by_name_and_can_be_changed() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         assert!(ctx.gfx.loaded_materials("walls").is_empty(), "nothing loaded yet");
         let _ = ctx.gfx.load_mesh("models/house.glb");
         let walls = ctx.gfx.loaded_materials("walls");
@@ -710,7 +710,7 @@ fn loaded_materials_are_found_by_name_and_can_be_changed() {
 
 #[test]
 fn loading_a_model_twice_gives_the_same_mesh() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let a = ctx.gfx.load_mesh("models/house.glb");
         let b = ctx.gfx.load_mesh("models/house.glb");
         assert_eq!(a, b);
@@ -723,7 +723,7 @@ fn loading_a_model_twice_gives_the_same_mesh() {
 #[test]
 #[should_panic(expected = "models/no-such-model.glb")]
 fn a_missing_model_names_the_file() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let _ = ctx.gfx.load_mesh("models/no-such-model.glb");
     });
 }
@@ -731,7 +731,7 @@ fn a_missing_model_names_the_file() {
 #[test]
 #[should_panic(expected = "roughness and metallic go from 0 to 1")]
 fn materials_check_their_numbers() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let _ = ctx.gfx.create_material(MaterialDesc::default().with_metallic(1.5));
     });
 }
@@ -739,7 +739,7 @@ fn materials_check_their_numbers() {
 #[test]
 #[should_panic(expected = "2 colors for 3 corners")]
 fn vertex_colors_come_one_per_corner() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let tri = MeshData {
             positions: vec![Vec3::ZERO, Vec3::X, Vec3::Y],
             indices: vec![0, 1, 2],
@@ -754,7 +754,7 @@ fn vertex_colors_come_one_per_corner() {
 #[test]
 #[should_panic(expected = "3 per triangle")]
 fn meshes_check_their_triangles() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let broken = MeshData {
             positions: vec![Vec3::ZERO; 3],
             indices: vec![0, 1],
@@ -809,7 +809,7 @@ fn plant_trees(ctx: &mut Ctx, heights: &[f32], corner: Vec3, tree: Mesh) {
 
 #[test]
 fn the_guide_trees_stand_on_the_ground() {
-    let mut world = Game::new("t", 1, 1).run_headless(0, |ctx| {
+    let mut world = Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let material = ctx.gfx.default_material();
         let tree = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
         // Flat at 3 m, with the first cell's corner cut out.
@@ -854,7 +854,7 @@ fn ground_unloaded(ctx: &mut Ctx, corner: Vec2, size: f32) -> Result<(), Error> 
 
 #[test]
 fn the_guide_shares_the_ground_with_shaders_and_follows_edits() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         // Nothing is made, and nothing can be written, until the game asks.
         let ground = Heightfield::new(&vec![3.0; 65 * 65], 128.0);
         assert!(ctx.gfx.terrain_height_map().is_none());
@@ -926,7 +926,7 @@ fn hill_ground(ctx: &mut Ctx, height: impl Fn(f32, f32) -> f32) -> Material {
 
 #[test]
 fn the_guide_hills_are_nine_tiles_of_four_details() {
-    let mut world = Game::new("hills", 640, 480).run_headless(1, hills);
+    let mut world = Game::new("hills", 640, 480).run_headless_with(1, hills);
     let mut meshes = std::collections::HashSet::new();
     world.query::<&TerrainTile>().for_each(|tile| {
         assert_eq!(tile.lod_distance(), 128.0);
@@ -1092,7 +1092,7 @@ fn drop_stone(ctx: &mut Ctx, stones: Material, uv: Vec2, strength: f32) {
 
 #[test]
 fn the_guide_ripples_run_on_a_render_target() {
-    Game::new("ripples", 64, 64).run_headless(1, |ctx| {
+    Game::new("ripples", 64, 64).run_headless_with(1, |ctx| {
         let (heights, stones) = ripples(ctx);
         drop_stone(ctx, stones, vec2(0.5, 0.5), 1.0);
         assert!(ctx.is_live(heights));
@@ -1104,7 +1104,7 @@ fn the_guide_ripples_run_on_a_render_target() {
 #[test]
 #[should_panic(expected = "ripples.wgsl")]
 fn compute_errors_say_which_pass() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.gfx
             .create_compute("ripples.wgsl", "fn compute(c: Cell) -> f32 { return 1.0; }");
     });
@@ -1112,7 +1112,7 @@ fn compute_errors_say_which_pass() {
 
 #[test]
 fn the_guide_pond_mirrors_the_camera() {
-    Game::new("pond", 64, 64).run_headless(0, |ctx| {
+    Game::new("pond", 64, 64).run_headless_with(0, |ctx| {
         pond(ctx);
         ctx.scene3d.camera.position = vec3(3.0, 5.0, 1.0);
         follow_reflections(ctx);
@@ -1126,7 +1126,7 @@ fn the_guide_pond_mirrors_the_camera() {
 
 #[test]
 fn the_guide_townsfolk_share_a_mesh_and_wear_their_own_shirts() {
-    Game::new("town", 64, 64).run_headless(0, |ctx| {
+    Game::new("town", 64, 64).run_headless_with(0, |ctx| {
         // A body whose top half is the shirt.
         let mut body = MeshData::cube(1.0);
         body.colors = body
@@ -1144,7 +1144,7 @@ fn the_guide_townsfolk_share_a_mesh_and_wear_their_own_shirts() {
 
 #[test]
 fn the_guide_inventory_draws_one_icon_per_item() {
-    Game::new("bag", 64, 64).run_headless(0, |ctx| {
+    Game::new("bag", 64, 64).run_headless_with(0, |ctx| {
         let white = ctx.gfx.default_material();
         let sword = ctx.gfx.create_mesh(&MeshData::cube(1.0), white);
         let shield = ctx.gfx.create_mesh(&MeshData::sphere(0.5, 8), white);
@@ -1159,7 +1159,7 @@ fn the_guide_inventory_draws_one_icon_per_item() {
 
 #[test]
 fn the_guide_security_screen_sees_only_the_vault_in_green() {
-    Game::new("vault", 64, 64).run_headless(0, |ctx| {
+    Game::new("vault", 64, 64).run_headless_with(0, |ctx| {
         let screen = security_screen(ctx);
         assert!(ctx.is_live(screen));
         assert_eq!(screen.width(), 256);
@@ -1174,7 +1174,7 @@ fn the_guide_security_screen_sees_only_the_vault_in_green() {
 #[test]
 #[should_panic(expected = "render target size must not be zero")]
 fn render_targets_need_a_size() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.gfx.create_render_target(0, 16);
     });
 }
@@ -1182,7 +1182,7 @@ fn render_targets_need_a_size() {
 #[test]
 #[should_panic(expected = "not updated with pixels")]
 fn render_targets_take_no_pixels() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let target = ctx.gfx.create_render_target(1, 1);
         ctx.gfx.update_texture(target.texture(), &[0; 4]);
     });
@@ -1191,7 +1191,7 @@ fn render_targets_take_no_pixels() {
 #[test]
 fn the_guide_effect_is_added_once() {
     let mut effects = Vec::new();
-    Game::new("dive", 64, 64).run_headless(2, |ctx| {
+    Game::new("dive", 64, 64).run_headless_with(2, |ctx| {
         dive(ctx);
         effects = ctx.scene3d.passes.effects.clone();
     });
@@ -1202,7 +1202,7 @@ fn the_guide_effect_is_added_once() {
 #[test]
 fn effect_errors_say_which_effect() {
     let err = std::panic::catch_unwind(|| {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let _ = ctx
                 .gfx
                 .create_effect("broken.wgsl", "fn effect(p: Pixel) -> vec3<f32> { return p; }");
@@ -1215,7 +1215,7 @@ fn effect_errors_say_which_effect() {
 
 #[test]
 fn effects_read_every_pixel_field() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let all = ctx.gfx.create_effect(
             "all.wgsl",
             "fn effect(p: Pixel) -> vec3<f32> {
@@ -1234,7 +1234,7 @@ fn effects_read_every_pixel_field() {
 
 #[test]
 fn texture_arrays_hold_one_image_per_layer() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let red = [255, 0, 0, 255].repeat(4);
         let blue = [0, 0, 255, 255].repeat(4);
         let tints = ctx.gfx.create_texture_array(2, 2, &[&red, &blue], TextureKind::Color);
@@ -1252,7 +1252,7 @@ fn texture_arrays_hold_one_image_per_layer() {
 #[test]
 #[should_panic(expected = "layer 1 of a 2 x 2 texture array needs 16 bytes")]
 fn texture_array_layers_are_all_one_size() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let _ = ctx
             .gfx
             .create_texture_array(2, 2, &[&[0; 16], &[0; 12]], TextureKind::Data);
@@ -1261,7 +1261,7 @@ fn texture_array_layers_are_all_one_size() {
 
 #[test]
 fn terrain_materials_check_their_layers() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let image = [128u8; 16];
         let five = ctx.gfx.create_texture_array(2, 2, &[&image[..]; 5], TextureKind::Color);
         let one_weight = ctx.gfx.create_texture_array(2, 2, &[&image], TextureKind::Data);
@@ -1290,7 +1290,7 @@ fn terrain_materials_check_their_layers() {
 #[test]
 #[should_panic(expected = "size must be above 0")]
 fn terrain_tiles_need_a_size() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let white = ctx.gfx.default_material();
         let _ = ctx.gfx.create_terrain_tile(&[0.0; 4], 0.0, white);
     });
@@ -1298,7 +1298,7 @@ fn terrain_tiles_need_a_size() {
 
 #[test]
 fn transforms_are_reflected_as_json() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let e = ctx.world.spawn((Transform::at(vec3(1.0, 2.0, 3.0)).scaled(2.0),));
         let json = ctx.world.get_json(e, "Transform3D").unwrap();
         assert_eq!(json["position"], serde_json::json!([1.0, 2.0, 3.0]));
@@ -1388,7 +1388,7 @@ impl Ground {
 
 #[test]
 fn the_guide_ground_streams_in_and_out() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let material = ctx.gfx.default_material();
         let mut ground = Ground::new(material);
         let live = |g: &Ground| g.tiles.values().filter(|t| matches!(t, Tile::Live(..))).count();
@@ -1423,7 +1423,7 @@ fn the_guide_ground_streams_in_and_out() {
 fn models_of_loaded_meshes_save_and_load_by_file_name() {
     let temp = TempAsset::new("three-scene.json");
     let file = temp.name();
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let house = ctx.gfx.load_mesh("models/house.glb");
         let red = Color::rgb(1.0, 0.0, 0.0);
         let e = ctx
@@ -1433,10 +1433,10 @@ fn models_of_loaded_meshes_save_and_load_by_file_name() {
         let white = ctx.gfx.default_material();
         let cube = ctx.gfx.create_mesh(&MeshData::cube(1.0), white);
         ctx.world.spawn((Transform::default(), Model::new(cube)));
-        ctx.assets.save_scene(&ctx.world, file).unwrap();
+        ctx.save_scene(file).unwrap();
     });
     let result = std::panic::catch_unwind(|| {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             ctx.load_scene(file).unwrap();
             let house = ctx.gfx.load_mesh("models/house.glb");
             let models: Vec<(Transform, Model)> = ctx
@@ -1530,7 +1530,7 @@ fn stencil_effects(ctx: &mut Ctx) {
 
 #[test]
 fn stencil_materials_are_made_headless() {
-    Game::new("t", 1, 1).run_headless(2, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(2, |ctx| {
         let before = ctx.live_counts().materials;
         stencil_effects(ctx);
         assert_eq!(ctx.live_counts().materials, before + 3);
@@ -1540,7 +1540,7 @@ fn stencil_materials_are_made_headless() {
 
 #[test]
 fn one_plain_mesh_is_drawn_in_each_models_material() {
-    Game::new("t", 1, 1).run_headless(2, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(2, |ctx| {
         let gold = ctx.gfx.create_material(MaterialDesc::color(Color::hex(0xFFC83D)));
         let rust = ctx.gfx.create_material(MaterialDesc::color(Color::hex(0x8A4B2A)));
         let house = ctx.gfx.load_mesh("models/house.glb");
@@ -1574,7 +1574,7 @@ fn model_material_overrides_save_and_load_by_file_and_material_name() {
     let temp = TempAsset::new("material-scene.json");
     let file = temp.name();
     let house_file = "models/house.glb"; // part 0 "walls", part 1 "roof"
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let house = ctx.gfx.load_mesh(house_file);
         let (walls, roof) = (
             ctx.gfx.loaded_materials("walls")[0].0,
@@ -1608,10 +1608,10 @@ fn model_material_overrides_save_and_load_by_file_and_material_name() {
         );
         assert!(ctx.world.get_json(painted, "ModelMaterial").is_err());
         assert!(ctx.world.get_json(painted, "ModelMaterials").is_err());
-        ctx.assets.save_scene(&ctx.world, file).unwrap();
+        ctx.save_scene(file).unwrap();
     });
     let result = std::panic::catch_unwind(|| {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             // The scene names the file, so loading it loads the materials.
             ctx.load_scene(file).unwrap();
             let (walls, roof) = (
@@ -1674,7 +1674,7 @@ fn model_material_overrides_save_and_load_by_file_and_material_name() {
 
 #[test]
 fn models_name_meshes_that_must_be_files() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let e = ctx.world.spawn((Transform::default(),));
         let err = ctx
             .world
@@ -1689,7 +1689,7 @@ fn models_name_meshes_that_must_be_files() {
 
 #[test]
 fn occlusion_culling_is_off_until_turned_on() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         assert!(!ctx.scene3d.camera.occlusion_culling);
         // ANCHOR: occlusion
         // A town or a forest: skip what houses, hills and trunks hide.
@@ -1707,7 +1707,7 @@ fn occlusion_culling_is_off_until_turned_on() {
 
 #[test]
 fn a_three_color_ambient_is_set_on_the_flat_sky() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         assert_eq!(ctx.scene3d.sky.equator_color, None);
         // ANCHOR: trilight
         // A flat sky (no atmosphere): a blue sky, a green-grey horizon and brown ground.
@@ -1722,7 +1722,7 @@ fn a_three_color_ambient_is_set_on_the_flat_sky() {
 
 #[test]
 fn lod_groups_pick_levels_by_screen_height() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let white = ctx.gfx.default_material();
         let high = ctx.gfx.create_mesh(&MeshData::sphere(1.0, 32), white);
         let low = ctx.gfx.create_mesh(&MeshData::cube(2.0), white);
@@ -1786,7 +1786,7 @@ fn lod_groups_of_loaded_meshes_save_and_load_by_file_name() {
         )
         .with_center(vec3(0.0, 4.0, 0.0))
     };
-    Game::new("t", 1, 1).run_headless(0, move |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, move |ctx| {
         let house = ctx.gfx.load_mesh("models/house.glb");
         ctx.world.spawn((Transform::at(vec3(1.0, 2.0, 3.0)), group(house)));
         // A group with a mesh made in code has no file to name: not saved.
@@ -1796,10 +1796,10 @@ fn lod_groups_of_loaded_meshes_save_and_load_by_file_name() {
             Transform::default(),
             LodGroup::new(1.0, vec![LodLevel::new(0.1, vec![LodRenderer::new(cube)])]),
         ));
-        ctx.assets.save_scene(&ctx.world, file).unwrap();
+        ctx.save_scene(file).unwrap();
     });
     let result = std::panic::catch_unwind(move || {
-        Game::new("t", 1, 1).run_headless(0, move |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, move |ctx| {
             ctx.load_scene(file).unwrap();
             let house = ctx.gfx.load_mesh("models/house.glb");
             let groups: Vec<LodGroup> = ctx.world.query::<&LodGroup>().iter().cloned().collect();
@@ -1808,7 +1808,7 @@ fn lod_groups_of_loaded_meshes_save_and_load_by_file_name() {
     });
     drop(temp);
     result.unwrap();
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let e = ctx.world.spawn((Transform::default(),));
         let level = serde_json::json!({ "levels": [{ "screen_height": 0.1, "renderers": [{ "mesh": "nope.glb" }] }] });
         let err = ctx.world.set_json(e, "LodGroup", level);
@@ -1818,7 +1818,7 @@ fn lod_groups_of_loaded_meshes_save_and_load_by_file_name() {
 
 #[test]
 fn temporal_antialiasing_is_a_setting_and_can_forget_its_history() {
-    Game::new("taa settings", 64, 64).run_headless(1, |ctx| {
+    Game::new("taa settings", 64, 64).run_headless_with(1, |ctx| {
         assert_eq!(ctx.scene3d.post.taa_sharpness, 0.25);
         // ANCHOR: taa
         ctx.scene3d.post.anti_aliasing = AntiAliasing::Taa;
@@ -1833,7 +1833,7 @@ fn temporal_antialiasing_is_a_setting_and_can_forget_its_history() {
 
 #[test]
 fn one_teleported_model_drops_only_its_own_motion() {
-    Game::new("reset motion", 64, 64).run_headless(1, |ctx| {
+    Game::new("reset motion", 64, 64).run_headless_with(1, |ctx| {
         ctx.scene3d.post.anti_aliasing = AntiAliasing::Taa;
         let hero = ctx.world.spawn((Transform::default(),));
         // ANCHOR: reset_motion
@@ -1851,7 +1851,7 @@ fn one_teleported_model_drops_only_its_own_motion() {
 
 #[test]
 fn ao_and_aa_settings_preserve_existing_defaults() {
-    Game::new("post settings", 64, 64).run_headless(0, |ctx| {
+    Game::new("post settings", 64, 64).run_headless_with(0, |ctx| {
         assert_eq!(ctx.scene3d.post.anti_aliasing, AntiAliasing::None);
         assert!(!ctx.scene3d.post.ambient_occlusion.enabled);
         assert!(!ctx.scene3d.post.ao_half_resolution && !ctx.scene3d.post.ao_temporal);
@@ -1875,7 +1875,7 @@ fn ao_and_aa_settings_preserve_existing_defaults() {
 
 #[test]
 fn screen_space_reflections_are_off_until_turned_on() {
-    Game::new("ssr settings", 64, 64).run_headless(0, |ctx| {
+    Game::new("ssr settings", 64, 64).run_headless_with(0, |ctx| {
         assert_eq!((ctx.scene3d.post.ssr, ctx.scene3d.post.ssr_max_distance), (0.0, 30.0));
         // ANCHOR: ssr
         // Wet streets and polished floors reflect what's on screen.
@@ -1924,7 +1924,7 @@ fn screen_space_reflections_are_off_until_turned_on() {
 
 #[test]
 fn the_temporal_upscaler_is_a_post_setting_off_by_default() {
-    Game::new("upscaler settings", 64, 64).run_headless(0, |ctx| {
+    Game::new("upscaler settings", 64, 64).run_headless_with(0, |ctx| {
         use ponko::render::Upscaler;
         assert_eq!(ctx.scene3d.post.upscaler, Upscaler::Bilinear);
         // ANCHOR: upscaler
@@ -1942,7 +1942,7 @@ fn the_temporal_upscaler_is_a_post_setting_off_by_default() {
 
 #[test]
 fn global_illumination_is_off_until_turned_on() {
-    Game::new("gi settings", 64, 64).run_headless(0, |ctx| {
+    Game::new("gi settings", 64, 64).run_headless_with(0, |ctx| {
         assert!(!ctx.scene3d.lighting.gi.enabled);
         // ANCHOR: gi
         // Sunlight bounces off walls and floors onto other surfaces.
@@ -1969,7 +1969,7 @@ fn global_illumination_is_off_until_turned_on() {
 
 #[test]
 fn baked_lighting_lights_the_models_it_was_baked_for() {
-    Game::new("baked lighting", 64, 64).run_headless(0, |ctx| {
+    Game::new("baked lighting", 64, 64).run_headless_with(0, |ctx| {
         bake_a_wall(ctx).expect("bakes");
     });
 }
@@ -2024,7 +2024,7 @@ fn bake_a_wall(ctx: &mut Ctx) -> Result<(), Error> {
 
 #[test]
 fn quality_presets_switch_at_run_time() {
-    Game::new("quality", 64, 64).run_headless(0, |ctx| {
+    Game::new("quality", 64, 64).run_headless_with(0, |ctx| {
         // ANCHOR: quality
         // An options menu: pick a preset ...
         ctx.scene3d.set_quality(GraphicsQuality::Medium);
@@ -2047,7 +2047,7 @@ fn quality_presets_switch_at_run_time() {
 /// lacks without such a GPU.
 #[test]
 fn quality_follows_the_gpu_tier() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         // ANCHOR: gpu_tiers
         // At startup: the preset for this GPU's tier, fitted to what it has.
         match ctx.gfx.gpu_capabilities() {
@@ -2084,7 +2084,7 @@ fn quality_follows_the_gpu_tier() {
 /// The scene format the Unity importer writes for a LOD group loads.
 #[test]
 fn lod_groups_in_the_importers_json_shape_load() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.gfx.load_mesh("models/house.glb");
         let part = |y: f32| {
             serde_json::json!({
@@ -2113,7 +2113,7 @@ fn lod_groups_in_the_importers_json_shape_load() {
 
 #[test]
 fn lod_hysteresis_is_a_scene_component() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let e = ctx.world.spawn((Transform::default(),));
         ctx.world.set_json(e, "LodHysteresis", serde_json::json!(0.1)).unwrap();
         assert_eq!(ctx.world.get::<LodHysteresis>(e), Some(&LodHysteresis(0.1)));
@@ -2123,7 +2123,7 @@ fn lod_hysteresis_is_a_scene_component() {
 /// What the Unity importer writes for an animated cross-fade.
 #[test]
 fn lod_fade_time_is_a_scene_component() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let e = ctx.world.spawn((Transform::default(),));
         ctx.world.set_json(e, "LodFadeTime", serde_json::json!(0.5)).unwrap();
         assert_eq!(
@@ -2140,7 +2140,7 @@ fn lod_fade_time_is_a_scene_component() {
 
 #[test]
 fn shadow_only_survives_a_saved_and_loaded_world() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let body = ctx.world.spawn((Transform::default(), ponko::render::ShadowOnly));
         let plain = ctx.world.spawn((Transform::default(),));
         assert_eq!(ctx.world.get_json(body, "ShadowOnly").unwrap(), serde_json::Value::Null);
@@ -2168,7 +2168,7 @@ fn scene_files_with_shadow_only_spawn_it() {
     });
     file.write(&serde_json::to_string(&scene).unwrap());
     let name = file.name().to_string();
-    Game::new("t", 1, 1).run_headless(0, move |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, move |ctx| {
         ctx.load_scene(&name).unwrap();
         let count = ctx.world.query::<&ponko::render::ShadowOnly>().iter().count();
         assert_eq!(count, 1);
@@ -2199,7 +2199,7 @@ fn gpu_particles(ctx: &mut Ctx) -> GpuBuffer {
 // ANCHOR_END: gpu_buffers
 #[test]
 fn gpu_buffers_support_headless_setup_and_writes() {
-    Game::new("buffers", 1, 1).run_headless(1, |ctx| {
+    Game::new("buffers", 1, 1).run_headless_with(1, |ctx| {
         let b = gpu_particles(ctx);
         assert_eq!(ctx.gfx.gpu_buffer_len(b), Some(128));
         ctx.gfx.write_gpu_buffer(b, 127, &[Vec4::ONE]);
@@ -2281,7 +2281,7 @@ fn fire_counts_are_asked_for_each_frame_and_headless_keeps_the_last() {
 }
 #[test]
 fn freed_gpu_buffers_reuse_slots_under_new_ids_and_drop_their_passes() {
-    Game::new("buffers", 1, 1).run_headless(0, |ctx| {
+    Game::new("buffers", 1, 1).run_headless_with(0, |ctx| {
         let b = ctx.gfx.create_gpu_buffer(4, &[]);
         let other = ctx.gfx.create_gpu_buffer(2, &[]);
         let update = ctx.gfx.create_compute("up", "fn update(i: u32) { items[i].x += 1.0; }");
@@ -2310,7 +2310,7 @@ fn freed_gpu_buffers_reuse_slots_under_new_ids_and_drop_their_passes() {
 #[test]
 #[should_panic(expected = "GPU buffer was freed or belongs to another game; create a live buffer")]
 fn a_freed_gpu_buffer_rejects_writes() {
-    Game::new("buffers", 1, 1).run_headless(0, |ctx| {
+    Game::new("buffers", 1, 1).run_headless_with(0, |ctx| {
         let b = ctx.gfx.create_gpu_buffer(1, &[]);
         ctx.free(b);
         ctx.gfx.write_gpu_buffer(b, 0, &[Vec4::ONE]);
@@ -2319,7 +2319,7 @@ fn a_freed_gpu_buffer_rejects_writes() {
 #[test]
 #[should_panic(expected = "reduce offset or data length")]
 fn gpu_buffer_writes_validate_ranges() {
-    Game::new("buffers", 1, 1).run_headless(0, |ctx| {
+    Game::new("buffers", 1, 1).run_headless_with(0, |ctx| {
         let b = ctx.gfx.create_gpu_buffer(1, &[]);
         ctx.gfx.write_gpu_buffer(b, 1, &[Vec4::ONE]);
     });
@@ -2345,7 +2345,7 @@ fn persistent_instances(ctx: &mut Ctx, mesh: Mesh) {
 // ANCHOR_END: gpu_instances
 #[test]
 fn hundred_thousand_static_instances_need_no_entities() {
-    Game::new("static instances", 1, 1).run_headless(0, |ctx| {
+    Game::new("static instances", 1, 1).run_headless_with(0, |ctx| {
         let material = ctx.gfx.create_material(MaterialDesc::default());
         let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
         persistent_instances(ctx, mesh);
@@ -2356,7 +2356,7 @@ fn hundred_thousand_static_instances_need_no_entities() {
 #[test]
 fn target_effects_run_headless_and_keep_their_settings() {
     let mut kept = Vec::new();
-    Game::new("t", 64, 64).run_headless(2, |ctx| {
+    Game::new("t", 64, 64).run_headless_with(2, |ctx| {
         if ctx.scene3d.passes.target_effects.is_empty() {
             let copy = ctx
                 .gfx
@@ -2450,7 +2450,7 @@ fn street_lamps(ctx: &mut Ctx) {
 
 #[test]
 fn instance_and_model_emissive_set_each_copys_glow() {
-    Game::new("lamps", 1, 1).run_headless(1, |ctx| {
+    Game::new("lamps", 1, 1).run_headless_with(1, |ctx| {
         street_lamps(ctx);
     });
 }
@@ -2458,7 +2458,7 @@ fn instance_and_model_emissive_set_each_copys_glow() {
 #[test]
 #[should_panic(expected = "instance emissive: first 7 + 2 values is past the 8 instances")]
 fn instance_emissive_past_the_instances_panics() {
-    Game::new("lamps", 1, 1).run_headless(0, |ctx| {
+    Game::new("lamps", 1, 1).run_headless_with(0, |ctx| {
         let material = ctx.gfx.default_material();
         let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
         let batch = ctx
@@ -2471,7 +2471,7 @@ fn instance_emissive_past_the_instances_panics() {
 #[test]
 #[should_panic(expected = "instance emissive strengths must be finite and >= 0")]
 fn negative_instance_emissive_panics() {
-    Game::new("lamps", 1, 1).run_headless(0, |ctx| {
+    Game::new("lamps", 1, 1).run_headless_with(0, |ctx| {
         let material = ctx.gfx.default_material();
         let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
         let batch = ctx
@@ -2483,7 +2483,7 @@ fn negative_instance_emissive_panics() {
 
 #[test]
 fn instance_emissive_follows_the_given_order_and_resets_with_new_transforms() {
-    Game::new("lamps", 1, 1).run_headless(0, |ctx| {
+    Game::new("lamps", 1, 1).run_headless_with(0, |ctx| {
         let material = ctx.gfx.default_material();
         let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
         // Out of cell order: far apart, the last first.
@@ -2559,7 +2559,7 @@ fn painted_robots(ctx: &mut Ctx) -> InstanceBatch {
 
 #[test]
 fn the_guides_robots_take_their_colours_and_moves() {
-    Game::new("robots", 1, 1).run_headless(1, |ctx| {
+    Game::new("robots", 1, 1).run_headless_with(1, |ctx| {
         let robots = painted_robots(ctx);
         assert_eq!(ctx.gfx.instance_custom(robots, 2), Some(vec4(0.0, 3.0, 0.0, 0.0)));
         assert_eq!(
@@ -2571,7 +2571,7 @@ fn the_guides_robots_take_their_colours_and_moves() {
 
 #[test]
 fn instance_transforms_move_copies_by_stable_index_and_keep_their_data() {
-    Game::new("moves", 1, 1).run_headless(2, |ctx| {
+    Game::new("moves", 1, 1).run_headless_with(2, |ctx| {
         let material = ctx.gfx.default_material();
         let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
         // Out of cell order: far apart, the last first.
@@ -2617,7 +2617,7 @@ fn instance_transforms_move_copies_by_stable_index_and_keep_their_data() {
 #[test]
 #[should_panic(expected = "instance transforms: first 2 + 2 transforms is past the 3 instances")]
 fn instance_transforms_past_the_instances_panic() {
-    Game::new("moves", 1, 1).run_headless(0, |ctx| {
+    Game::new("moves", 1, 1).run_headless_with(0, |ctx| {
         let material = ctx.gfx.default_material();
         let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
         let batch = ctx
@@ -2630,7 +2630,7 @@ fn instance_transforms_past_the_instances_panic() {
 #[test]
 #[should_panic(expected = "instances require finite affine transforms")]
 fn a_projective_instance_transform_panics() {
-    Game::new("moves", 1, 1).run_headless(0, |ctx| {
+    Game::new("moves", 1, 1).run_headless_with(0, |ctx| {
         let material = ctx.gfx.default_material();
         let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
         let batch = ctx
@@ -2644,7 +2644,7 @@ fn a_projective_instance_transform_panics() {
 
 #[test]
 fn instance_custom_values_follow_the_given_order_and_reset_with_new_transforms() {
-    Game::new("custom", 1, 1).run_headless(0, |ctx| {
+    Game::new("custom", 1, 1).run_headless_with(0, |ctx| {
         let material = ctx.gfx.default_material();
         let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
         let at = [vec3(200.0, 0.0, 0.0), vec3(0.0, 0.0, 0.0), vec3(100.0, 0.0, 0.0)].map(Mat4::from_translation);
@@ -2675,7 +2675,7 @@ fn instance_custom_values_follow_the_given_order_and_reset_with_new_transforms()
 #[test]
 #[should_panic(expected = "instance custom values: first 3 + 1 values is past the 3 instances")]
 fn instance_custom_values_past_the_instances_panic() {
-    Game::new("custom", 1, 1).run_headless(0, |ctx| {
+    Game::new("custom", 1, 1).run_headless_with(0, |ctx| {
         let material = ctx.gfx.default_material();
         let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
         let batch = ctx
@@ -2688,7 +2688,7 @@ fn instance_custom_values_past_the_instances_panic() {
 #[test]
 #[should_panic(expected = "instance custom values must be finite; pack integers as floats")]
 fn a_nan_instance_custom_value_panics() {
-    Game::new("custom", 1, 1).run_headless(0, |ctx| {
+    Game::new("custom", 1, 1).run_headless_with(0, |ctx| {
         let material = ctx.gfx.default_material();
         let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
         let batch = ctx
@@ -2700,7 +2700,7 @@ fn a_nan_instance_custom_value_panics() {
 
 #[test]
 fn multilevel_batches_keep_handle_lifecycle_without_entities() {
-    Game::new("levels", 1, 1).run_headless(0, |ctx| {
+    Game::new("levels", 1, 1).run_headless_with(0, |ctx| {
         let material = ctx.gfx.create_material(MaterialDesc::default());
         let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
         leveled_instances(ctx, mesh, mesh);
@@ -2711,7 +2711,7 @@ fn multilevel_batches_keep_handle_lifecycle_without_entities() {
 #[test]
 #[should_panic(expected = "instance colors must be empty or match transform count")]
 fn instance_colors_reject_mismatched_lengths() {
-    Game::new("levels", 1, 1).run_headless(0, |ctx| {
+    Game::new("levels", 1, 1).run_headless_with(0, |ctx| {
         let material = ctx.gfx.create_material(MaterialDesc::default());
         let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
         ctx.gfx.create_instance_batch_levels(
@@ -2732,7 +2732,7 @@ fn instance_colors_reject_mismatched_lengths() {
 #[test]
 fn batch_culling_setter_accepts_live_and_empty_batches_and_rejects_freed_handles() {
     use ponko::render::{BatchCulling, InstanceBatch};
-    Game::new("batch culling", 1, 1).run_headless(0, |ctx| {
+    Game::new("batch culling", 1, 1).run_headless_with(0, |ctx| {
         let material = ctx.gfx.create_material(Default::default());
         let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
         let batch = ctx.gfx.create_instance_batch(mesh, &[], Default::default());
@@ -2752,7 +2752,7 @@ fn batch_culling_setter_accepts_live_and_empty_batches_and_rejects_freed_handles
 fn quality_autotune_is_scene_opt_in_and_headless_stays_fixed() {
     // ANCHOR: quality-autotune
     use ponko::render::QualityAutotune;
-    Game::new("Quality policy", 640, 360).run_headless(2, |ctx| {
+    Game::new("Quality policy", 640, 360).run_headless_with(2, |ctx| {
         assert!(ctx.quality_autotune_status().is_none()); // default: off
         ctx.scene3d.set_quality_autotune(Some(QualityAutotune {
             target_gpu_ms: 1000.0 / 60.0,

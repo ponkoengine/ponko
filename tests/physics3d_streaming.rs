@@ -49,7 +49,7 @@ fn a_ball_rests_on_a_turned_and_scaled_terrain_tile_at_the_drawn_height_and_fall
     let world_at = move |x: f32, z: f32| tile_transform.position + tile_transform.rotation * vec3(x, 0.0, z);
     let radius = 0.3;
     let (mut ball, mut over_hole) = (None, None);
-    let mut world = Game::new("t", 1, 1).physics3d(GRAVITY).run_headless(150, |ctx| {
+    let mut world = Game::new("t", 1, 1).physics3d(GRAVITY).run_headless_with(150, |ctx| {
         let material = ctx.gfx.default_material();
         let data = TerrainTileData::new(&heights, size);
         let tile = ctx.gfx.upload_terrain_tile(&data, material);
@@ -117,7 +117,7 @@ fn a_mirrored_and_stretched_terrain_mesh_piece_is_solid_where_it_is_drawn_and_fa
                 *out.borrow_mut() = down.map(|h| (h.point, h.normal));
             }
         })
-        .run_headless(150, |ctx| {
+        .run_headless_with(150, |ctx| {
             let mesh = ctx.physics3d.trimesh(&corners, &triangles).expect("a ramp");
             ctx.world.spawn((mirrored, TerrainCollider::new(mesh).friction(1.0)));
             let grippy = RigidBody {
@@ -225,7 +225,7 @@ fn a_mirrored_heightfield_tile_is_solid_where_it_is_drawn_with_its_slopes_and_ho
                     *probes.borrow_mut() = Some((probe_tile(ctx, corner, scale), unmirrored));
                 }
             })
-            .run_headless(2, |ctx| {
+            .run_headless_with(2, |ctx| {
                 let mesh = ctx.physics3d.heightfield(&bumpy_heights(), 16.0);
                 let tile = Transform {
                     position: corner,
@@ -277,7 +277,7 @@ fn balls_rest_on_mirrored_heightfield_ramps_at_the_drawn_height_and_fall_where_t
         ..RigidBody::dynamic()
     };
     let mut balls = Vec::new();
-    let mut world = Game::new("t", 1, 1).physics3d(GRAVITY).run_headless(150, |ctx| {
+    let mut world = Game::new("t", 1, 1).physics3d(GRAVITY).run_headless_with(150, |ctx| {
         for (heights, corner, scale) in [
             (&along_x, x_corner, vec3(-2.0, 1.0, 1.0)),
             (&along_z, z_corner, vec3(1.0, 1.0, -2.0)),
@@ -358,7 +358,7 @@ fn a_mirrored_heightfield_tile_that_loads_later_is_streamed_in_where_it_is_drawn
             }
             _ => {}
         })
-        .run_headless(26, |ctx| {
+        .run_headless_with(26, |ctx| {
             ctx.physics3d.stream_colliders(Some(4));
             *focus.borrow_mut() = Some(ctx.world.spawn((Transform::default(), ColliderFocus::new(10.0, 12.0))));
         });
@@ -387,7 +387,7 @@ fn a_mirrored_heightfield_tile_is_solid_where_it_is_drawn_after_a_save_and_load(
     Game::new("t", 1, 1)
         .data_dir(&dir)
         .physics3d(Vec3::ZERO)
-        .run_headless(1, move |ctx| {
+        .run_headless_with(1, move |ctx| {
             let mesh = ctx.physics3d.heightfield(&bumpy_heights(), 16.0);
             let tile = Transform {
                 position: corner,
@@ -395,7 +395,7 @@ fn a_mirrored_heightfield_tile_is_solid_where_it_is_drawn_after_a_save_and_load(
                 ..Transform::default()
             };
             ctx.world.spawn((tile, TerrainCollider::new(mesh)));
-            ctx.storage.save_world(&ctx.world, "mirrored").unwrap();
+            ctx.save_world("mirrored").unwrap();
         });
     let out = Rc::new(RefCell::new(None));
     let probes = out.clone();
@@ -419,7 +419,7 @@ fn a_mirrored_heightfield_tile_is_solid_where_it_is_drawn_after_a_save_and_load(
             2 => *probes.borrow_mut() = Some(probe_tile(ctx, corner, scale)),
             _ => {}
         })
-        .run_headless(3, |ctx| ctx.load_world("mirrored").unwrap());
+        .run_headless_with(3, |ctx| ctx.load_world("mirrored").unwrap());
     let _ = std::fs::remove_dir_all(&dir);
     assert_drawn(&out.take().expect("probed"), corner, scale);
 }
@@ -442,7 +442,7 @@ fn a_mirrored_heightfield_tile_keeps_its_collider_through_a_save_and_load() {
     Game::new("t", 1, 1)
         .data_dir(&dir)
         .physics3d(Vec3::ZERO)
-        .run_headless(1, move |ctx| {
+        .run_headless_with(1, move |ctx| {
             rebuild(ctx);
             let mesh = ctx.physics3d.heightfield(&bumpy_heights(), 16.0);
             let tile = Transform {
@@ -453,7 +453,7 @@ fn a_mirrored_heightfield_tile_keeps_its_collider_through_a_save_and_load() {
             ctx.world.spawn((tile, TerrainCollider::new(mesh).friction(0.2)));
             // Not the rebuild's: left without ground after the load.
             ctx.world.spawn((Transform::default(), TerrainCollider::new(mesh)));
-            ctx.storage.save_world(&ctx.world, "kept").unwrap();
+            ctx.save_world("kept").unwrap();
         });
     let out = Rc::new(RefCell::new(None));
     let probes = out.clone();
@@ -465,7 +465,7 @@ fn a_mirrored_heightfield_tile_keeps_its_collider_through_a_save_and_load() {
                 *probes.borrow_mut() = Some(probe_tile(ctx, corner, scale));
             }
         })
-        .run_headless(3, |ctx| {
+        .run_headless_with(3, |ctx| {
             rebuild(ctx);
             ctx.load_world("kept").unwrap();
             let mut tiles: Vec<(Vec3, TerrainCollider)> = ctx
@@ -494,11 +494,11 @@ fn a_loaded_terrain_collider_without_a_rebuild_keeps_its_surface_and_has_no_grou
     Game::new("t", 1, 1)
         .data_dir(&dir)
         .physics3d(Vec3::ZERO)
-        .run_headless(1, |ctx| {
+        .run_headless_with(1, |ctx| {
             let mesh = ctx.physics3d.heightfield(&[1.0; 5 * 5], 10.0);
             let solid = TerrainCollider::new(mesh).restitution(0.4);
             ctx.world.spawn((Transform::default(), solid));
-            ctx.storage.save_world(&ctx.world, "unbuilt").unwrap();
+            ctx.save_world("unbuilt").unwrap();
         });
     Game::new("t", 1, 1)
         .data_dir(&dir)
@@ -511,7 +511,7 @@ fn a_loaded_terrain_collider_without_a_rebuild_keeps_its_surface_and_has_no_grou
                 *out.borrow_mut() = Some(ray.is_some());
             }
         })
-        .run_headless(2, |ctx| {
+        .run_headless_with(2, |ctx| {
             ctx.load_world("unbuilt").unwrap();
             let c = *ctx
                 .world
@@ -545,7 +545,7 @@ fn collision_meshes_build_on_a_worker_thread() {
                 *out.borrow_mut() = hit.map(|h| h.point.y);
             }
         })
-        .run_headless(2, |ctx| {
+        .run_headless_with(2, |ctx| {
             let job = ponko::streaming::Job::spawn(|| CollisionMeshData::heightfield(&[2.0; 5 * 5], 10.0));
             let mesh = ctx.physics3d.add_mesh(&job.wait());
             ctx.world.spawn((Transform::default(), TerrainCollider::new(mesh)));
@@ -582,7 +582,7 @@ fn editing_a_tile_swaps_its_collider_and_despawning_removes_it() {
                 _ => {}
             }
         })
-        .run_headless(4, |ctx| {
+        .run_headless_with(4, |ctx| {
             let mesh = ctx.physics3d.heightfield(&[4.0; 4 * 4], 6.0);
             *tile.borrow_mut() = Some(ctx.world.spawn((Transform::default(), TerrainCollider::new(mesh))));
         });
@@ -617,7 +617,7 @@ fn boxes_in_as_the_focus_moves(path: &'static [f32], max_new: usize) -> Vec<Vec<
                     .for_each(|t| t.position.x = x);
             }
         })
-        .run_headless(path.len() as u64, |ctx| {
+        .run_headless_with(path.len() as u64, |ctx| {
             ctx.physics3d.stream_colliders(Some(max_new));
             ctx.world
                 .spawn((Transform::at(vec3(path[0], 0.0, 0.0)), ColliderFocus::new(15.0, 25.0)));
@@ -687,7 +687,7 @@ fn ground_stays_under_a_body_left_behind_and_queries_only_see_colliders_that_are
                 _ => {}
             }
         })
-        .run_headless(151, |ctx| {
+        .run_headless_with(151, |ctx| {
             ctx.physics3d.stream_colliders(Some(8));
             let focus = ctx
                 .world
@@ -727,7 +727,7 @@ fn turning_streaming_off_brings_every_collider_back() {
                 ctx.physics3d.stream_colliders(None);
             }
         })
-        .run_headless(4, |ctx| {
+        .run_headless_with(4, |ctx| {
             ctx.physics3d.stream_colliders(Some(4));
             *far.borrow_mut() = Some(ctx.world.spawn((
                 Transform::at(vec3(500.0, 0.0, 0.0)),
@@ -786,7 +786,7 @@ fn the_guide_tiles_are_solid_only_near_the_player_and_the_car() {
                 *out.borrow_mut() = Some(active);
             }
         })
-        .run_headless(6, |ctx| {
+        .run_headless_with(6, |ctx| {
             let ground = ctx.gfx.default_material();
             // Tiles every 128 m along X, out to 1 km.
             for k in 0..8 {
@@ -830,7 +830,7 @@ fn square_focus_loads_and_keeps_diagonal_colliders_by_axis_distance() {
                 _ => {}
             }
         })
-        .run_headless(4, |ctx| {
+        .run_headless_with(4, |ctx| {
             ctx.physics3d.stream_colliders(Some(8));
             let focus = ctx
                 .world

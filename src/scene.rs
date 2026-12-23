@@ -33,7 +33,7 @@ pub(crate) const PREFAB_TREE_VERSION: u64 = 2;
 
 impl Ctx {
     /// Replaces the world with the scene in `assets/<path>` (written by
-    /// [`save_scene`](crate::assets::Assets::save_scene), the editor, or
+    /// [`save_scene`](crate::ctx::Ctx::save_scene), the editor, or
     /// [`WorldReflect::save`]). Entities keep their ids, so references
     /// between them hold. Components must be [reflected](WorldReflect::reflect).
     /// The scene and the textures it names may also come from an
@@ -41,10 +41,12 @@ impl Ctx {
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
-    /// Game::new("Crabs", 800, 600).run(|ctx| {
-    ///     ctx.world.reflect::<ponko::d2::Transform>();
-    ///     ctx.load_scene("levels/beach.json").expect("level");
-    /// });
+    /// Game::new("Crabs", 800, 600)
+    ///     .setup(|ctx| {
+    ///         ctx.world.reflect::<ponko::d2::Transform>();
+    ///         ctx.load_scene("levels/beach.json").expect("level");
+    ///     })
+    ///     .run();
     /// ```
     ///
     /// # What a load replaces and what it keeps
@@ -58,7 +60,7 @@ impl Ctx {
     /// | Entities | Replaced by the scene's, with the scene's ids. An old [`Entity`] handle may now name a different entity of the new scene. |
     /// | Reflected resources | Those in the scene are written; reflected ones it doesn't name stay. |
     /// | Other resources | Kept as they were (scores you didn't reflect, tuning loaded with [`load_resource`](crate::assets::Assets::load_resource), a baked navigation mesh). |
-    /// | Components that aren't reflected | Gone with their entities; [`save_scene`](crate::assets::Assets::save_scene) reports them under `"not_saved"`. |
+    /// | Components that aren't reflected | Gone with their entities; [`save_scene`](crate::ctx::Ctx::save_scene) reports them under `"not_saved"`. |
     /// | [`commands`](Self::commands) | Commands queued earlier in the running system are dropped: they were meant for the old entities. Commands queued after the load apply as usual. |
     #[cfg_attr(
         any(feature = "physics", feature = "physics3d"),
@@ -92,7 +94,7 @@ impl Ctx {
     /// | Retained UI, camera, lighting, input, time, random seed | Kept: they belong to the game, not the scene. |
     /// | 3D UI panels (`UiPanel3D`, with the `3d` feature) | Components: gone with their entities. Which panel had the keyboard is forgotten, so a new panel with the old one's id doesn't get it without a click. |
     /// | Temporal history (TAA, temporal AO, reflections) | Reset, as by `reset_temporal_history` (`3d` feature): the new scene's models have no motion from the old one's. |
-    /// | Lockstep networking ([`net`](Self::net)) | Not synchronized: a load changes only this peer. In a session, load from a simulation system (every peer runs it at the same tick) or in setup (every peer runs it before the first tick); [`load_scene_lockstep`](Self::load_scene_lockstep) is the same call, named for that. Loads from frame, late and draw systems, and tools' loads (the editor's Stop, the control endpoint), are refused while a session is connecting or running. After a session is lost, loads are local again. |
+    /// | Lockstep networking ([`net`](Self::net)) | Not synchronized: a load changes only this peer. In a session, load from a simulation system (every peer runs it at the same tick) or in setup (every peer runs it before the first tick). Loads from frame, late and draw systems, and tools' loads (the editor's Stop, the control endpoint), are refused while a session is connecting or running. After a session is lost, loads are local again. |
     /// | Tools (the inspector) | Its selection is cleared: the id may name another entity now. |
     ///
     /// The physics rule also holds for [`WorldReflect::load`] called
@@ -120,29 +122,60 @@ impl Ctx {
         Ok(())
     }
 
-    /// [`load_scene`](Self::load_scene), named for a lockstep game: the
-    /// same load on every peer at the same tick. It follows the same rules
-    /// (a simulation system or setup in a session, anywhere offline); the
-    /// name says at the call site that the load is part of the shared
-    /// simulation. The peers' worlds are still compared every
-    /// [`checksum_every`](crate::net::Net::checksum_every) ticks, so a load that
-    /// only some peers made shows up as a [`Desync`](crate::net::Desync).
+    /// Saves the world (its reflected components and resources) as a scene
+    /// in `assets/<path>`, over the file if it exists. Web builds save only
+    /// with the `editor` feature, into the browser's storage.
     ///
-    /// ```
+    /// ```no_run
     /// # use ponko::prelude::*;
-    /// # fn next_level(ctx: &mut Ctx) {
-    /// // A simulation system: every peer reaches tick 600 with the same world.
-    /// if ctx.time.sim_tick() == 600 {
-    ///     ctx.load_scene_lockstep("levels/two.json").expect("level");
-    /// }
+    /// # fn f(ctx: &mut Ctx) {
+    /// ctx.save_scene("levels/beach.json").expect("saved");
     /// # }
     /// ```
     ///
     /// # Errors
     ///
-    /// As `load_scene`.
-    pub fn load_scene_lockstep(&mut self, path: &str) -> Result<(), crate::error::Error> {
-        self.load_scene(path)
+    /// [`ErrorKind::Io`](crate::error::ErrorKind::Io) if the file can't be written
+    /// ([`Unsupported`](crate::error::ErrorKind::Unsupported) in web builds
+    /// without the `editor` feature), and
+    /// [`Json`](crate::error::ErrorKind::Json), naming the component and its
+    /// entity (or the resource), if a value can't be saved. The old file
+    /// stays then.
+    pub fn save_scene(&self, path: &str) -> Result<(), crate::error::Error> {
+        self.assets.save_scene(&self.world, path)
+    }
+
+    /// Saves entity `e` (its reflected components) as a prefab in
+    /// `assets/<path>`, for [`spawn_prefab`](Self::spawn_prefab). Its
+    /// position isn't kept: each spawn says where. Web builds save only
+    /// with the `editor` feature, into the browser's storage.
+    ///
+    /// The prefab holds `e`'s children too: its [`PrefabParts`](crate::prelude::PrefabParts)
+    /// (if a prefab spawned it) and every entity attached to one of them,
+    /// by [`Attached`](crate::attach::Attached) or its 3D form, a skin or joint attachment, or a 3D
+    /// joint between two of them. Their transforms are saved relative to
+    /// `e`'s, and their references to each other are kept. What `e` itself
+    /// is attached to isn't in the prefab, so it spawns free. Included prefabs
+    /// are saved as their entities, not as a link to their file. An entity
+    /// with no children is saved as a version-1 file, as before.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx, palm: Entity) {
+    /// ctx.save_prefab(palm, "prefabs/palm.json").expect("saved");
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::BadHandle`](crate::error::ErrorKind::BadHandle) if `e` is dead,
+    /// [`Io`](crate::error::ErrorKind::Io) if the file can't be written
+    /// ([`Unsupported`](crate::error::ErrorKind::Unsupported) in web builds
+    /// without the `editor` feature), and
+    /// [`Json`](crate::error::ErrorKind::Json), naming the component and its
+    /// entity, if a value can't be saved. The old file stays then.
+    pub fn save_prefab(&mut self, e: Entity, path: &str) -> Result<(), crate::error::Error> {
+        self.assets.save_prefab(&self.world, e, path)
     }
 
     fn read_and_replace(&mut self, path: &str) -> Result<(), crate::error::Error> {
@@ -276,6 +309,18 @@ impl Ctx {
         if is_gltf(path) {
             return self.spawn_gltf_prefab(path, at.into());
         }
+        self.spawn_prefab_file(path, Some(at.into()))
+    }
+
+    /// Spawns prefab file `path` at the origin of whatever space its root
+    /// is in: unlike [`spawn_prefab`](Self::spawn_prefab), which places the
+    /// root, this gives it no transform its file doesn't have. For the
+    /// editor, which writes what it opened back.
+    pub(crate) fn spawn_prefab_document(&mut self, path: &str) -> Result<Entity, crate::error::Error> {
+        self.spawn_prefab_file(path, None)
+    }
+
+    fn spawn_prefab_file(&mut self, path: &str, at: Option<Placement>) -> Result<Entity, crate::error::Error> {
         let in_prefab = |e: crate::error::Error| e.context(path).with_path(path);
         let file = self.prefab_file(path).map_err(in_prefab)?;
         if let [single] = &file.entries[..]
@@ -283,19 +328,18 @@ impl Ctx {
         {
             // One entity: spawned whole, as files from before trees were.
             let components = Value::Object(single.components.clone());
-            let e = spawn_at(&mut self.world, components, at.into()).map_err(in_prefab)?;
+            let e = spawn_at(&mut self.world, components, at).map_err(in_prefab)?;
             return self.prefab_terrain(e).map_err(in_prefab);
         }
         let mut tree = Tree::default();
         let spawned = self
             .spawn_prefab_entities(path, &file, &mut Vec::new(), &mut tree)
-            .and_then(|root| {
-                place_root(&mut self.world, root, at.into())?;
+            .inspect(|&root| {
+                place_root(&mut self.world, root, at);
                 // Parents first: a part's parent is placed before the part.
                 for &(part, parent) in tree.relative.iter().rev() {
                     compose(&mut self.world, part, parent);
                 }
-                Ok(root)
             });
         let root = spawned.map_err(|e| {
             for &e in &tree.spawned {
@@ -535,7 +579,7 @@ struct Tree {
 /// The other entities [`Ctx::spawn_prefab`] spawned with a prefab's root: its
 /// parts, and the entities of the prefabs it includes. Reflected, so saved
 /// worlds and scenes keep it; [`Ctx::despawn_prefab`] removes them with the
-/// root, and [`save_prefab`](crate::assets::Assets::save_prefab) on the root
+/// root, and [`save_prefab`](crate::ctx::Ctx::save_prefab) on the root
 /// saves them with it. A prefab of one entity has none.
 ///
 /// ```no_run
@@ -731,8 +775,18 @@ impl PrefabFile {
 }
 
 /// Puts a prefab tree's root at `at`, as [`spawn_at`] does for one entity.
-fn place_root(world: &mut ponko_ecs::World, root: Entity, at: Placement) -> Result<(), crate::error::Error> {
+fn place_root(world: &mut ponko_ecs::World, root: Entity, at: Option<Placement>) {
     use crate::d2::Transform as T2;
+    let Some(at) = at else {
+        if let Some(t) = world.get_mut::<T2>(root) {
+            t.position = Vec2::ZERO;
+        }
+        #[cfg(feature = "3d")]
+        if let Some(t) = world.get_mut::<crate::d3::Transform>(root) {
+            t.position = glam::Vec3::ZERO;
+        }
+        return;
+    };
     match at {
         Placement::Position2(at) => match world.get_mut::<T2>(root) {
             Some(t) => t.position = at,
@@ -747,7 +801,6 @@ fn place_root(world: &mut ponko_ecs::World, root: Entity, at: Placement) -> Resu
         #[cfg(feature = "3d")]
         Placement::D3(at) => drop(world.insert(root, at)),
     }
-    Ok(())
 }
 
 /// Turns `part`'s transforms, relative to `parent`'s, into world ones.
@@ -810,7 +863,39 @@ pub(crate) fn relative_to(world: &ponko_ecs::World, part: Entity, root: Entity, 
     }
 }
 
-/// `root` and what [`save_prefab`](crate::assets::Assets::save_prefab) saves
+/// The components that hang an entity off another one.
+pub(crate) const PARENT_LINKS: [&str; 4] = ["Attached", "Attached3D", "AttachToJoint", "SkinOf"];
+
+/// The entity that component `name` of `e` hangs it off, if it's one of
+/// [`PARENT_LINKS`].
+pub(crate) fn link_target(world: &ponko_ecs::World, e: Entity, name: &str) -> Option<Entity> {
+    match name {
+        "Attached" => world.get::<crate::attach::Attached>(e).map(|a| a.to),
+        #[cfg(feature = "3d")]
+        "Attached3D" => world.get::<crate::attach::Attached3D>(e).map(|a| a.to),
+        #[cfg(feature = "3d")]
+        "AttachToJoint" => world.get::<crate::anim::AttachToJoint>(e).map(|a| a.skeleton),
+        #[cfg(feature = "3d")]
+        "SkinOf" => world.get::<crate::anim::SkinOf>(e).map(|s| s.0),
+        _ => None,
+    }
+}
+
+/// Takes out of `components`, those of `e`, each link that hangs it off an
+/// entity that isn't in `inside`: where they are spawned again there is no
+/// such entity, or its id is a stranger's.
+pub(crate) fn drop_outside_links(
+    world: &ponko_ecs::World,
+    e: Entity,
+    inside: &std::collections::HashSet<Entity>,
+    components: &mut Value,
+) {
+    if let Value::Object(map) = components {
+        map.retain(|name, _| link_target(world, e, name).is_none_or(|to| inside.contains(&to)));
+    }
+}
+
+/// `root` and what [`save_prefab`](crate::ctx::Ctx::save_prefab) saves
 /// with it, root first: its [`PrefabParts`], then whatever is attached to
 /// those (by [`Attached`](crate::attach::Attached) or its 3D form, a skin or joint attachment,
 /// or a 3D joint between two of them), until nothing more is.
@@ -901,7 +986,7 @@ impl crate::assets::Assets {
     /// # image::RgbaImage::from_pixel(1, 1, image::Rgba([255, 0, 0, 255]))
     /// #     .write_to(&mut std::io::Cursor::new(&mut red), image::ImageFormat::Png)
     /// #     .unwrap();
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.world.reflect::<ShopItem>();
     ///     ctx.assets.scene_asset_field::<ShopItem>("icon", |ctx, name| ctx.gfx.try_load_texture(name).map(|_| ()));
     ///     // A scene with one shop item, kept in memory with its icon.
@@ -996,7 +1081,20 @@ fn is_gltf(path: &str) -> bool {
     ext.is_some_and(|e| e.eq_ignore_ascii_case("gltf") || e.eq_ignore_ascii_case("glb"))
 }
 
-fn spawn_at(world: &mut ponko_ecs::World, mut components: Value, at: Placement) -> Result<Entity, crate::error::Error> {
+/// Spawns `components` at `at`; `None`: at the origin, with only the
+/// transforms they have.
+fn spawn_at(
+    world: &mut ponko_ecs::World,
+    mut components: Value,
+    at: Option<Placement>,
+) -> Result<Entity, crate::error::Error> {
+    let Some(at) = at else {
+        let e = world
+            .spawn_json(components)
+            .map_err(|e| crate::reflect::explain_error(world, e))?;
+        place_root(world, e, None);
+        return Ok(e);
+    };
     match at {
         Placement::Position2(at) => match components.get_mut("Transform2D") {
             Some(t) => t["position"] = json!([at.x, at.y]),
@@ -1123,7 +1221,7 @@ mod lockstep_tests {
         let plain = files.plain.as_str();
         let errors: [String; 4] = [
             ctx.load_scene(files.asset).unwrap_err().into(),
-            ctx.load_scene_lockstep(files.asset).unwrap_err().into(),
+            ctx.load_scene(files.asset).unwrap_err().into(),
             crate::control::handle(ctx, "scene.load", &json!({ "path": files.asset })).unwrap_err(),
             crate::control::handle(ctx, "world.load", &json!({ "path": plain })).unwrap_err(),
         ];
@@ -1168,7 +1266,7 @@ mod lockstep_tests {
                                 ctx.world.insert_resource(Some(desync));
                             }
                         })
-                        .run_headless(ticks, move |ctx| {
+                        .run_headless_with(ticks, move |ctx| {
                             ctx.world.reflect::<Tag>();
                             ctx.world.spawn((Tag(1),));
                             setup(ctx, &f2);

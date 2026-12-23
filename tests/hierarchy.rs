@@ -367,7 +367,7 @@ fn the_game_keeps_children_lists_for_attachments_added_any_way() {
     let mut ids = None;
     let world = Game::new("hierarchy", 1, 1)
         .sim_system(systems::follow_attachments)
-        .run_headless(2, |ctx| {
+        .run_headless_with(2, |ctx| {
             let root = ctx.world.spawn((T2::at(vec2(1.0, 0.0)),));
             let kid = ctx
                 .world
@@ -383,15 +383,15 @@ fn the_game_keeps_children_lists_for_attachments_added_any_way() {
 fn saved_scenes_keep_the_children_order() {
     let file = TempAsset::new("test-hierarchy-scene.json");
     let mut ids = None;
-    Game::new("hierarchy", 1, 1).run_headless(0, |ctx| {
+    Game::new("hierarchy", 1, 1).run_headless_with(0, |ctx| {
         let (root, [a, b, c]) = family(&mut ctx.world);
         ctx.world.set_child_index(c, 0);
         ids = Some((root, [c, a, b]));
-        ctx.assets.save_scene(&ctx.world, file.name()).unwrap();
+        ctx.save_scene(file.name()).unwrap();
     });
     let world = Game::new("hierarchy", 1, 1)
         .sim_system(systems::follow_attachments)
-        .run_headless(1, |ctx| {
+        .run_headless_with(1, |ctx| {
             ctx.load_scene(file.name()).unwrap();
         });
     let (root, order) = ids.unwrap();
@@ -402,16 +402,16 @@ fn saved_scenes_keep_the_children_order() {
 #[test]
 fn prefabs_with_children_spawn_with_their_children_lists() {
     let file = TempAsset::new("test-hierarchy-prefab.json");
-    Game::new("hierarchy", 1, 1).run_headless(0, |ctx| {
+    Game::new("hierarchy", 1, 1).run_headless_with(0, |ctx| {
         let (root, [a, _, c]) = family(&mut ctx.world);
         ctx.world.set_child_index(c, 0);
         ctx.world.set_parent(a, c).unwrap();
-        ctx.assets.save_prefab(&ctx.world, root, file.name()).unwrap();
+        ctx.save_prefab(root, file.name()).unwrap();
     });
     let mut spawned = Vec::new();
     let world = Game::new("hierarchy", 1, 1)
         .sim_system(systems::follow_attachments)
-        .run_headless(1, |ctx| {
+        .run_headless_with(1, |ctx| {
             for x in [100.0, 200.0] {
                 spawned.push(ctx.spawn_prefab(file.name(), vec2(x, 0.0)).unwrap());
             }
@@ -652,7 +652,7 @@ fn view_systems_despawn_subtrees_through_their_commands() {
             })
             .access(ponko::access::SystemAccess::new().read::<Doomed>().commands()),
         )
-        .run_headless(1, |ctx| {
+        .run_headless_with(1, |ctx| {
             forest(&mut ctx.world, &doomed);
         });
     // One tree of three is left.

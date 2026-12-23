@@ -29,7 +29,7 @@ fn write_fixture(build: impl FnOnce(&mut Ctx) + 'static) {
         !std::path::Path::new(&out).exists(),
         "{out} exists; fixtures are never overwritten"
     );
-    Game::new("fixture", 1, 1).run_headless(0, move |ctx| {
+    Game::new("fixture", 1, 1).run_headless_with(0, move |ctx| {
         build(ctx);
         let text = serde_json::to_string_pretty(&ctx.world.save().unwrap()).unwrap() + "\n";
         std::fs::write(&out, text).unwrap();
@@ -63,7 +63,7 @@ fn write_handles_v1_fixture() {
 /// Loads fixture `name` as a scene through the game-facing loader, then
 /// hands the context to `check`.
 fn load_scene_fixture(name: &'static str, check: impl FnOnce(&mut Ctx) + 'static) {
-    Game::new("t", 1, 1).run_headless(0, move |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, move |ctx| {
         ctx.assets
             .add_source(MemorySource::new("fixtures").with(name, fixture_text(name)));
         ctx.load_scene(name)

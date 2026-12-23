@@ -28,7 +28,7 @@ mod game;
 #[cfg(target_arch = "wasm32")]
 fn main() {
     // One core in a browser: a smaller battle.
-    game::build(10_000, game::SEED).run(|_| {});
+    game::build(10_000, game::SEED).run();
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -56,7 +56,7 @@ fn main() {
             }
         };
         if options.watch {
-            game::with_replay(game::build(replay.units, replay.seed), &replay).run(|_| {});
+            game::with_replay(game::build(replay.units, replay.seed), &replay).run();
             return;
         }
         std::process::exit(check_replay(&replay));
@@ -70,7 +70,7 @@ fn main() {
         println!("legions: recording to {}", path.display());
         play = game::with_recorder(play, path, options.units, options.seed, 600);
     }
-    play.run(|_| {});
+    play.run();
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -187,7 +187,7 @@ fn headless(units: usize, seed: u64, ticks: u64) {
                 }
             }
         })
-        .run_headless(ticks, |ctx| {
+        .run_headless_with(ticks, |ctx| {
             ctx.world
                 .insert_resource(Clock(None, Vec::with_capacity(ticks as usize), Vec::new()));
             setup_secs = setup_start.elapsed().as_secs_f64();

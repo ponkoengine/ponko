@@ -81,8 +81,9 @@ pub(crate) fn screen_projection(size: Vec2) -> Mat4 {
 /// - handles: [`free`](Self::free), [`is_live`](Self::is_live);
 /// - scenes and prefabs (the world, textures and sounds together):
 ///   [`load_scene`](Self::load_scene),
-///   [`load_scene_lockstep`](Self::load_scene_lockstep),
-///   [`spawn_prefab`](Self::spawn_prefab);
+///   [`save_scene`](Self::save_scene),
+///   [`spawn_prefab`](Self::spawn_prefab),
+///   [`save_prefab`](Self::save_prefab);
 /// - streaming and residency (the world, the GPU and the asset sources):
 ///   `stream_mesh`, `stream_texture`, `resident_mesh`, `resident_texture`,
 ///   their `try_` forms, `pin_resident_*`, `unpin_resident_*`,
@@ -93,7 +94,9 @@ pub(crate) fn screen_projection(size: Vec2) -> Mat4 {
 ///   `asset_inventory`, `ecs_diagnostics`, `capabilities_json` and
 ///   [`control_addr`](Self::control_addr);
 /// - save slots (the world, the player's storage and the assets):
-///   [`load_world`](Self::load_world).
+///   [`save_world`](Self::save_world), [`load_world`](Self::load_world),
+///   [`save_world_in_background`](Self::save_world_in_background),
+///   [`save_world_by_region`](Self::save_world_by_region).
 ///
 /// Every other call is on its service: `ctx.input.mouse_down(..)`,
 /// `ctx.gfx.create_mesh(..)`, `ctx.audio.play_at(..)`.
@@ -110,7 +113,7 @@ pub(crate) fn screen_projection(size: Vec2) -> Mat4 {
 /// let mut world = Game::new("Spin", 800, 600)
 ///     .fixed_hz(10)
 ///     .sim_system(spin)
-///     .run_headless(5, |ctx| {
+///     .run_headless_with(5, |ctx| {
 ///         ctx.world.spawn((ponko::d2::Transform::default(),));
 ///     });
 /// let rotation = world.query::<&ponko::d2::Transform>().iter().next().unwrap().rotation;
@@ -357,7 +360,7 @@ pub struct Ctx {
     /// ```no_run
     /// # use ponko::prelude::*;
     /// # fn f(ctx: &mut Ctx) {
-    /// let hit = ctx.audio.load("hit.ogg");
+    /// let hit = ctx.audio.load_sound("hit.ogg");
     /// ctx.audio.play(hit);
     /// # }
     /// ```
@@ -400,7 +403,7 @@ pub struct Ctx {
     /// # use ponko::prelude::*;
     /// # fn f(ctx: &mut Ctx) {
     /// ctx.storage.write("settings.json", br#"{"volume":0.5}"#).expect("saved");
-    /// ctx.storage.save_world(&ctx.world, "slot1").expect("saved");
+    /// ctx.save_world("slot1").expect("saved");
     /// # }
     /// ```
     pub storage: crate::storage::Storage,
@@ -844,7 +847,7 @@ impl Ctx {
     ///         let quit = ctx.quit_requested();
     ///         ctx.world.resource_mut::<Vec<bool>>().push(quit);
     ///     })
-    ///     .run_headless(10, |ctx| ctx.world.insert_resource(Vec::<bool>::new()));
+    ///     .run_headless_with(10, |ctx| ctx.world.insert_resource(Vec::<bool>::new()));
     /// assert_eq!(*world.resource::<Vec<bool>>(), [false, false, false, true], "and no tick after it");
     /// ```
     #[must_use]
@@ -877,7 +880,7 @@ impl Ctx {
     ///     assert_eq!(d.systems[0].phase, "AfterPhysics");
     ///     println!("{}", serde_json::to_string_pretty(&d).unwrap());
     /// }
-    /// Game::new("t", 1, 1).sim_system(report).run_headless(1, |ctx| {
+    /// Game::new("t", 1, 1).sim_system(report).run_headless_with(1, |ctx| {
     ///     ctx.world.spawn_batch([(Pos(0.0),), (Pos(1.0),)]);
     /// });
     /// ```
@@ -891,7 +894,7 @@ impl Ctx {
     /// ```
     /// # use ponko::prelude::*;
     /// let mut addr = None;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| addr = ctx.control_addr());
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| addr = ctx.control_addr());
     /// assert_eq!(addr, None); // off unless enabled
     /// ```
     pub fn control_addr(&self) -> Option<std::net::SocketAddr> {
@@ -907,7 +910,7 @@ impl Ctx {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let report: serde_json::Value = serde_json::from_str(&ctx.capabilities_json()).unwrap();
     ///     assert_eq!(report["mode"], "headless");
     /// });
@@ -998,7 +1001,7 @@ impl Ctx {
     /// }
     ///
     /// let run = || {
-    ///     let mut w = Game::new("t", 1, 1).sim_system(jitter).run_headless(100, |ctx| {
+    ///     let mut w = Game::new("t", 1, 1).sim_system(jitter).run_headless_with(100, |ctx| {
     ///         ctx.world.spawn_batch((0..1000).map(|_| (Pos(0.0),)));
     ///     });
     ///     w.query::<&Pos>().iter().map(|p| p.0).sum::<f32>()
@@ -1499,7 +1502,7 @@ impl Ctx {
     /// ```
     /// use ponko::{actions::InputEvent, prelude::*};
     ///
-    /// Game::new("Aim", 800, 600).run_headless(0, |ctx| {
+    /// Game::new("Aim", 800, 600).run_headless_with(0, |ctx| {
     ///     ctx.camera.position = vec2(1000.0, 0.0); // scrolled right
     ///     ctx.camera.zoom = 2.0;
     ///     ctx.input.feed(InputEvent::MouseMove(vec2(100.0, 50.0)));
@@ -1520,7 +1523,7 @@ impl Ctx {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("Layout", 800, 600).run_headless(0, |ctx| {
+    /// Game::new("Layout", 800, 600).run_headless_with(0, |ctx| {
     ///     let center = ctx.window_size() / 2.0;
     ///     assert_eq!(center, vec2(400.0, 300.0));
     /// });
@@ -1540,7 +1543,7 @@ impl Ctx {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("Quit", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("Quit", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.quit();
     ///     assert!(ctx.quit_requested());
     /// });
@@ -1745,14 +1748,18 @@ mod tests {
         let file = dir.join("tone.wav");
         std::fs::write(&file, wav()).unwrap();
         let name = file.to_str().unwrap().to_string();
-        let from_folder = ctx.audio.load(&name);
+        let from_folder = ctx.audio.load_sound(&name);
         assert_eq!(ctx.assets.watcher.watched(), 1, "default-source sounds are watched");
         ctx.assets
             .add_source(crate::assets::MemorySource::new("mem").with(name.clone(), wav()));
-        let from_source = ctx.audio.load(&name);
+        let from_source = ctx.audio.load_sound(&name);
         assert_ne!(from_source, from_folder, "same name, other source: another sound");
         assert_eq!(ctx.assets.watcher.watched(), 1, "source sounds are not watched");
-        assert_eq!(ctx.audio.load(&name), from_source, "the source's copy stays cached");
+        assert_eq!(
+            ctx.audio.load_sound(&name),
+            from_source,
+            "the source's copy stays cached"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1765,7 +1772,7 @@ mod tests {
             .add_source(crate::assets::MemorySource::new("mem").with("theme.wav", wav()));
         let stream = ctx.audio.load_stream("theme.wav");
         assert_eq!(ctx.assets.watcher.watched(), 0, "streams are not watched");
-        let sound = ctx.audio.load("theme.wav");
+        let sound = ctx.audio.load_sound("theme.wav");
         assert_ne!(stream, sound);
         let origin = assets::Origin::Source {
             source: "mem".into(),
@@ -1776,7 +1783,7 @@ mod tests {
         // Freeing the stream forgets it: loading again makes a new one.
         ctx.free(stream);
         assert_ne!(ctx.audio.load_stream("theme.wav"), stream);
-        assert_eq!(ctx.audio.load("theme.wav"), sound);
+        assert_eq!(ctx.audio.load_sound("theme.wav"), sound);
     }
 
     #[cfg(feature = "3d")]

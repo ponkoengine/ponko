@@ -65,9 +65,9 @@ fn entries(world: &World) -> Vec<(&'static str, Screen, u64)> {
 
 #[test]
 fn the_first_state_is_entered_at_the_start_of_the_first_tick() {
-    let world = logged(Screen::Title).run_headless(0, |_| {});
+    let world = logged(Screen::Title).run_headless(0);
     assert!(entries(&world).is_empty(), "no tick, no on-enter");
-    let world = logged(Screen::Title).run_headless(2, |_| {});
+    let world = logged(Screen::Title).run_headless(2);
     assert_eq!(entries(&world), [("enter", Screen::Title, 0)]);
 }
 
@@ -124,7 +124,7 @@ fn the_last_request_of_a_tick_wins() {
             ctx.push_state(Screen::Paused);
             ctx.set_state(Screen::Playing);
         }))
-        .run_headless(2, |_| {});
+        .run_headless(2);
     assert_eq!(world.resource::<State<Screen>>().get(), &Screen::Playing);
     assert_eq!(entries(&world).last(), Some(&("enter", Screen::Playing, 0)));
 }
@@ -144,7 +144,7 @@ fn a_pushed_state_covers_the_one_below_without_leaving_it() {
             assert_eq!((state.get(), state.below()), (&Screen::Paused, &[Screen::Playing][..]));
             assert!(state.in_stack(&Screen::Playing) && !state.is(&Screen::Playing));
         }))
-        .run_headless(6, |_| {});
+        .run_headless(6);
     assert_eq!(
         entries(&world),
         [
@@ -165,7 +165,7 @@ fn setting_a_state_leaves_every_state_on_the_stack_top_first() {
         .sim_system(at_tick(0, |ctx| ctx.push_state(Screen::Paused)))
         .sim_system(at_tick(1, |ctx| ctx.push_state(Screen::Options)))
         .sim_system(at_tick(2, |ctx| ctx.set_state(Screen::Title)))
-        .run_headless(4, |_| {});
+        .run_headless(4);
     assert_eq!(
         entries(&world)[3..],
         [
@@ -182,7 +182,7 @@ fn setting_a_state_leaves_every_state_on_the_stack_top_first() {
 fn setting_the_current_state_leaves_and_enters_it_again() {
     let world = logged(Screen::Playing)
         .sim_system(at_tick(1, |ctx| ctx.set_state(Screen::Playing)))
-        .run_headless(3, |_| {});
+        .run_headless(3);
     assert_eq!(
         entries(&world),
         [
@@ -203,7 +203,7 @@ fn ticks_count_the_ticks_on_top_and_a_pushed_state_stops_the_count_below() {
         })
         .sim_system(at_tick(2, |ctx| ctx.push_state(Screen::Paused)))
         .sim_system(at_tick(4, |ctx| ctx.pop_state::<Screen>()))
-        .run_headless(7, |ctx| ctx.world.insert_resource(Vec::<(Screen, u64)>::new()));
+        .run_headless_with(7, |ctx| ctx.world.insert_resource(Vec::<(Screen, u64)>::new()));
     assert_eq!(
         world.resource::<Vec<(Screen, u64)>>(),
         &[
@@ -226,7 +226,7 @@ fn every_set_is_a_change_even_to_the_current_state_and_restarts_its_tick_count()
     // tick. Timed states read `ticks` instead.
     let world = logged(Screen::Loading)
         .sim_system(at_tick(3, |ctx| ctx.set_state(Screen::Loading)))
-        .run_headless(6, |_| {});
+        .run_headless(6);
     assert_eq!(
         entries(&world),
         [
@@ -251,7 +251,7 @@ fn a_timed_state_changes_once_after_its_time_without_reentering() {
             })
             .run_if(in_state(Screen::Loading)),
         )
-        .run_headless(8, |_| {});
+        .run_headless(8);
     assert_eq!(
         entries(&world),
         [
@@ -266,7 +266,7 @@ fn a_timed_state_changes_once_after_its_time_without_reentering() {
 fn popping_with_nothing_below_is_dropped() {
     let world = logged(Screen::Title)
         .sim_system(at_tick(0, |ctx| ctx.pop_state::<Screen>()))
-        .run_headless(3, |_| {});
+        .run_headless(3);
     assert_eq!(entries(&world), [("enter", Screen::Title, 0)]);
     let state = world.resource::<State<Screen>>();
     assert_eq!((state.get(), state.next()), (&Screen::Title, None));
@@ -285,7 +285,7 @@ fn on_enter_work_runs_in_order_with_its_commands_applied_after_each() {
             let coins = ctx.world.query::<&Coin>().iter().count();
             ctx.world.insert_resource(coins);
         })
-        .run_headless(1, |_| {});
+        .run_headless(1);
     assert_eq!(*world.resource::<usize>(), 1);
 }
 
@@ -295,7 +295,7 @@ fn a_change_asked_for_while_entering_waits_for_the_next_change_point() {
     // on at its end, so tick 0 runs in Loading.
     let world = logged(Screen::Loading)
         .on_enter(Screen::Loading, |ctx: &mut Ctx| ctx.set_state(Screen::Playing))
-        .run_headless(2, |_| {});
+        .run_headless(2);
     assert_eq!(
         entries(&world),
         [
@@ -308,7 +308,7 @@ fn a_change_asked_for_while_entering_waits_for_the_next_change_point() {
     let world = logged(Screen::Title)
         .on_enter(Screen::Loading, |ctx: &mut Ctx| ctx.set_state(Screen::Playing))
         .sim_system(at_tick(1, |ctx| ctx.set_state(Screen::Loading)))
-        .run_headless(3, |_| {});
+        .run_headless(3);
     assert_eq!(
         entries(&world)[1..],
         [
@@ -330,7 +330,7 @@ fn a_change_asked_for_between_ticks_applies_before_the_next_tick() {
                 ctx.set_state(Screen::Playing);
             }
         })
-        .run_headless(4, |_| {});
+        .run_headless(4);
     assert_eq!(
         entries(&world)[1..],
         [("exit", Screen::Title, 2), ("enter", Screen::Playing, 2)]
@@ -502,7 +502,7 @@ fn a_state_condition_declares_a_read_of_the_state() {
 #[test]
 fn the_scheduler_on_or_off_gives_the_same_world_with_conditions() {
     let run = |mode| {
-        let mut world = batched(mode).run_headless(40, |ctx| {
+        let mut world = batched(mode).run_headless_with(40, |ctx| {
             ctx.world.reflect::<Pos>();
             ctx.world.reflect::<Vel>();
             for _ in 0..50 {
@@ -534,14 +534,14 @@ fn the_state_is_saved_and_loaded_with_the_world() {
         .sim_system(at_tick(0, |ctx| ctx.push_state(Screen::Paused)))
         .sim_system(at_tick(1, |ctx| {
             ctx.set_state(Screen::Title); // asked for, not applied yet
-            ctx.storage.save_world(&ctx.world, "slot").unwrap();
+            ctx.save_world("slot").unwrap();
         }))
-        .run_headless(3, |_| {});
+        .run_headless(3);
     assert_eq!(world.resource::<State<Screen>>().get(), &Screen::Title);
     let world = Game::new("t", 1, 1)
         .data_dir(&dir)
         .state(Screen::Title)
-        .run_headless(0, |ctx| ctx.load_world("slot").unwrap());
+        .run_headless_with(0, |ctx| ctx.load_world("slot").unwrap());
     let state = world.resource::<State<Screen>>();
     assert_eq!(state.get(), &Screen::Paused);
     assert_eq!(state.below(), [Screen::Playing]);
@@ -592,7 +592,7 @@ fn lockstep(tweak: fn(&mut Ctx)) -> Vec<(ponko::reflect::json::Value, Option<pon
                             ctx.world.insert_resource(desync);
                         }
                     })
-                    .run_headless(200, |ctx| {
+                    .run_headless_with(200, |ctx| {
                         ctx.world.reflect::<Pos>();
                         ctx.world.spawn((Pos(0.0),));
                     });
@@ -650,7 +650,7 @@ fn a_state_type_is_added_once() {
 #[test]
 #[should_panic(expected = "the game has no state of type")]
 fn asking_for_a_state_the_game_lacks_panics_with_a_hint() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| ctx.set_state(Screen::Title));
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| ctx.set_state(Screen::Title));
 }
 
 #[test]
@@ -676,7 +676,7 @@ fn several_state_types_apply_in_registration_order_first_in_the_tick() {
     );
     let world = game
         .sim_system(at_tick(0, |ctx| ctx.set_state(Music::Loud)))
-        .run_headless(2, |_| {});
+        .run_headless(2);
     assert_eq!(world.resource::<State<Music>>().get(), &Music::Loud);
 }
 
@@ -733,7 +733,7 @@ fn a_state_screen_is_up_exactly_while_its_state_lasts_and_its_nodes_go_with_it()
             6 => ctx.pop_state::<Screen>(),
             _ => {}
         })
-        .run_headless(10, |ctx| ctx.world.insert_resource(Shown::default()));
+        .run_headless_with(10, |ctx| ctx.world.insert_resource(Shown::default()));
     assert!(shown_at(&world, 2).is_empty(), "the change applies after tick 2");
     assert_eq!(shown_at(&world, 3), ["paused"]);
     assert_eq!(shown_at(&world, 6), ["paused"]);
@@ -757,7 +757,7 @@ fn closing_a_pushed_state_screen_pops_the_state() {
             3 => ctx.push_state(Screen::Options),
             _ => {}
         })
-        .run_headless_scenario(scenario, |ctx| ctx.world.insert_resource(Shown::default()));
+        .run_headless_scenario_with(scenario, |ctx| ctx.world.insert_resource(Shown::default()));
     report.assert_passed();
     assert_eq!(
         shown_at(&world, 5),
@@ -778,8 +778,8 @@ fn a_set_state_screen_comes_back_when_closed_since_there_is_nothing_to_go_back_t
         .at(4, InputEvent::Key(Key::Escape, true))
         .at(5, InputEvent::Key(Key::Escape, false))
         .duration(10);
-    let (world, report) =
-        screens_game(Screen::Title).run_headless_scenario(scenario, |ctx| ctx.world.insert_resource(Shown::default()));
+    let (world, report) = screens_game(Screen::Title)
+        .run_headless_scenario_with(scenario, |ctx| ctx.world.insert_resource(Shown::default()));
     report.assert_passed();
     for tick in [1, 4, 5, 9] {
         assert_eq!(shown_at(&world, tick), ["title"], "tick {tick}");
@@ -804,7 +804,7 @@ fn entering_a_state_screen_again_builds_it_afresh() {
                 ctx.world.insert_resource((first,));
             }
         })
-        .run_headless(10, |ctx| ctx.world.insert_resource(Shown::default()));
+        .run_headless_with(10, |ctx| ctx.world.insert_resource(Shown::default()));
     let (first,) = *world.resource::<(UiId,)>();
     assert_ne!(*world.resource::<UiId>(), first, "the second pause built a new tree");
     assert!(shown_at(&world, 9).is_empty());
@@ -826,7 +826,7 @@ fn a_state_screen_leaves_the_ui_events_to_the_game() {
             let events: Vec<UiEvent> = ctx.ui.events().collect();
             ctx.world.resource_mut::<Heard>().0.extend(events);
         })
-        .run_headless_scenario(scenario, |ctx| {
+        .run_headless_scenario_with(scenario, |ctx| {
             ctx.world.insert_resource(Shown::default());
             ctx.world.insert_resource(Heard::default());
         });

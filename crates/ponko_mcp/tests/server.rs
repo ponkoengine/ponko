@@ -88,7 +88,7 @@ fn start_game_with(name: &'static str, injection: bool) -> (u16, thread::JoinHan
                     Ok(json!({ "round": round }))
                 },
             )
-            .run_headless(u64::MAX, move |ctx| {
+            .run_headless_with(u64::MAX, move |ctx| {
                 ctx.world.reflect::<Health>();
                 ctx.events.reflect::<Regen>();
                 ctx.world.reflect_resource::<Rules>();

@@ -226,7 +226,7 @@ fn moved_systems_keep_every_observable_order_in_every_mode() {
             matches!(plan.systems[2].boundary, Boundary::KeepsOrder { after: 1, .. }),
             "{plan}"
         );
-        let mut world = game.run_headless(2, |ctx| {
+        let mut world = game.run_headless_with(2, |ctx| {
             ctx.world.insert_resource(Seen::default());
             ctx.world.spawn((Score(1), Pos(0.0)));
         });
@@ -314,7 +314,7 @@ fn an_order_against_the_run_order_panics_at_the_start_with_the_scheduler_off() {
     let mut game = game(Mode::Off);
     let first = game.add_system(Phase::AfterPhysics, nothing.access(writes::<Pos>()));
     let second = game.add_system(Phase::AfterPhysics, nothing.access(writes::<Vel>()));
-    game.order(second, first).run_headless(1, |_| {});
+    game.order(second, first).run_headless(1);
 }
 
 #[test]
@@ -323,7 +323,7 @@ fn an_order_that_agrees_with_the_run_order_runs_in_every_mode() {
         let mut game = game(mode);
         let first = game.add_system(Phase::BeforePhysics, nothing.access(writes::<Pos>()));
         let second = game.add_system(Phase::AfterPhysics, nothing.access(writes::<Vel>()));
-        game.order(first, second).run_headless(2, |_| {});
+        game.order(first, second).run_headless(2);
     }
 }
 
@@ -404,7 +404,7 @@ fn systems_of_a_batch_run_at_the_same_time() {
     let _ = game(Mode::Threads)
         .add(Phase::AfterPhysics, system().access(writes::<Pos>()))
         .add(Phase::AfterPhysics, system().access(writes::<Vel>()))
-        .run_headless(1, |_| {});
+        .run_headless(1);
     assert_eq!(*together.arrivals.lock().unwrap(), 2);
 }
 
@@ -426,7 +426,7 @@ fn conflicting_systems_never_overlap_and_keep_their_order() {
             .add(Phase::AfterPhysics, step(|s| s * 3).access(writes::<Score>()))
             .add(Phase::AfterPhysics, step(|s| s - 5).access(writes::<Score>()));
         assert_eq!(stage_sizes(&game), [1, 1, 1]);
-        let mut world = game.run_headless(4, |ctx| {
+        let mut world = game.run_headless_with(4, |ctx| {
             ctx.world.spawn((Score(0),));
         });
         // ((((0+1)*3-5)+1)*3-5 ...) only in this order.
@@ -463,7 +463,7 @@ fn a_reader_never_runs_while_its_writer_does() {
                 .access(writes::<Pos>()),
             );
         assert_eq!(stage_sizes(&game), [1, 1]);
-        let _ = game.run_headless(6, |ctx| {
+        let _ = game.run_headless_with(6, |ctx| {
             ctx.world.spawn((Pos(0.0),));
         });
     }
@@ -501,7 +501,7 @@ fn commands_of_a_batch_apply_when_it_ends() {
                 })
                 .access(reads::<Health>().write_resource::<Log>()),
             )
-            .run_headless(2, |ctx| ctx.world.insert_resource(Log::default()));
+            .run_headless_with(2, |ctx| ctx.world.insert_resource(Log::default()));
         assert_eq!(
             lines(&world),
             ["batch sees 0", "next sees 2", "batch sees 2", "next sees 4"],
@@ -563,7 +563,7 @@ fn events_sent_in_a_batch_arrive_in_registration_order() {
                 })
                 .access(SystemAccess::new().read_events::<Hit>().write_resource::<Log>()),
             )
-            .run_headless(2, |ctx| ctx.world.insert_resource(Log::default()));
+            .run_headless_with(2, |ctx| ctx.world.insert_resource(Log::default()));
         assert_eq!(lines(&world), ["[1, 2, 3]", "[1, 2, 3]"], "{mode:?}");
     }
 }
@@ -597,7 +597,7 @@ fn a_reader_before_its_sender_shares_the_batch_and_reads_next_tick() {
     };
     assert_eq!(stage_sizes(&build(Mode::Off)), [2]);
     for mode in MODES {
-        let world = build(mode).run_headless(3, |ctx| ctx.world.insert_resource(Log::default()));
+        let world = build(mode).run_headless_with(3, |ctx| ctx.world.insert_resource(Log::default()));
         assert_eq!(
             lines(&world),
             ["read [] kept 0", "read [0] kept 1", "read [1] kept 1"],
@@ -625,7 +625,7 @@ fn a_system_that_sends_and_reads_one_type_still_sees_its_own_events() {
                         .write_resource::<Log>(),
                 ),
             )
-            .run_headless(2, |ctx| ctx.world.insert_resource(Log::default()));
+            .run_headless_with(2, |ctx| ctx.world.insert_resource(Log::default()));
         assert_eq!(lines(&world), ["own 1", "own 1"], "{mode:?}");
     }
 }
@@ -656,7 +656,7 @@ fn an_explicit_barrier_makes_earlier_work_visible() {
                 .access(SystemAccess::new().write_resource::<Log>()),
             );
         assert_eq!(stage_sizes(&game), [1, 1]);
-        let world = game.run_headless(1, |ctx| ctx.world.insert_resource(Log::default()));
+        let world = game.run_headless_with(1, |ctx| ctx.world.insert_resource(Log::default()));
         assert_eq!(lines(&world), ["5"], "{mode:?}");
     }
 }
@@ -687,7 +687,7 @@ fn each_system_keeps_its_own_random_stream_and_clock() {
             .seed(99)
             .add(Phase::AfterPhysics, draw.access(random().write::<Lines>()))
             .add(Phase::AfterPhysics, other.access(random().write_resource::<Log>()))
-            .run_headless(3, |ctx| {
+            .run_headless_with(3, |ctx| {
                 ctx.world.insert_resource(Log::default());
                 ctx.world.spawn((Lines::default(),));
             });
@@ -766,7 +766,7 @@ fn raw_change_ticks_are_the_same_in_every_mode() {
         let plan = built.schedule_plan();
         let batch = plan.stages_in(Phase::AfterPhysics);
         assert_eq!((batch.len(), batch[0].len), (1, 3), "{plan}");
-        let world = built.run_headless(4, |ctx| {
+        let world = built.run_headless_with(4, |ctx| {
             ctx.world.track_changes::<Pos>();
             ctx.world.track_changes::<Vel>();
             ctx.world.track_changes::<Health>();
@@ -828,7 +828,7 @@ fn change_filters_see_the_same_changes_in_every_mode() {
                 })
                 .access(writes::<Pos>().read_service(Service::Time)),
             )
-            .run_headless(9, |ctx| {
+            .run_headless_with(9, |ctx| {
                 ctx.world.track_changes::<Pos>();
                 ctx.world.insert_resource(Log::default());
                 ctx.world.spawn((Pos(0.0), Health(1)));
@@ -871,7 +871,7 @@ fn interval_systems_between_batches_still_skip_their_ticks() {
                 .access(SystemAccess::new().write_resource::<Log>().read_service(Service::Time)),
             )
             .add(Phase::AfterPhysics, nothing.access(writes::<Health>()))
-            .run_headless(6, |ctx| ctx.world.insert_resource(Log::default()));
+            .run_headless_with(6, |ctx| ctx.world.insert_resource(Log::default()));
         assert_eq!(
             lines(&world),
             ["slow at 0 dt 0.050", "view dt 0.017", "slow at 3 dt 0.050"],
@@ -892,7 +892,7 @@ fn an_undeclared_write_in_a_batch_panics_with_the_usual_message() {
             })
             .access(reads::<Vel>()),
         )
-        .run_headless(1, |ctx| {
+        .run_headless_with(1, |ctx| {
             ctx.world.spawn((Pos(0.0), Vel(0.0)));
         });
 }
@@ -909,7 +909,7 @@ fn an_undeclared_event_in_a_batch_panics_with_the_usual_message() {
             })
             .access(writes::<Vel>()),
         )
-        .run_headless(1, |_| {});
+        .run_headless(1);
 }
 
 #[test]
@@ -931,7 +931,7 @@ fn resources_written_in_a_batch_are_back_in_the_world_afterwards() {
                 })
                 .access(SystemAccess::new().write_resource::<Log>()),
             )
-            .run_headless(5, |ctx| ctx.world.insert_resource(Score(0)));
+            .run_headless_with(5, |ctx| ctx.world.insert_resource(Score(0)));
         assert_eq!(world.resource::<Score>().0, 5, "{mode:?}");
         assert_eq!(lines(&world), ["made"], "{mode:?}");
     }
@@ -961,7 +961,7 @@ fn a_profile_lists_the_same_systems_in_every_mode() {
             .sim_system(|ctx: &mut Ctx| {
                 ctx.world.query::<&mut Health>().for_each(|h| h.0 += 1);
             })
-            .profile_headless(2, 10, |ctx| {
+            .profile_headless_with(2, 10, |ctx| {
                 ctx.world.spawn((Pos(0.0), Vel(0.0), Health(0)));
             });
         let names: Vec<String> = report.systems.iter().map(|s| s.name.to_string()).collect();
@@ -1109,7 +1109,7 @@ mod lockstep {
                     ctx.world.insert_resource(desync);
                 }
             })
-            .run_headless(ticks, |ctx| {
+            .run_headless_with(ticks, |ctx| {
                 ctx.world.reflect::<Unit>();
                 ctx.world.reflect::<Heat>();
                 ctx.world.insert_resource(Score(0));
@@ -1471,7 +1471,7 @@ mod differential {
                 .filter(|&s| (0..s).any(|t| stage_of[t] > stage_of[s]))
                 .count(),
         };
-        let mut world = game.run_headless(ticks, |ctx| {
+        let mut world = game.run_headless_with(ticks, |ctx| {
             ctx.world.track_changes::<C<0>>();
             ctx.world.track_changes::<C<1>>();
             ctx.world.track_changes::<C<2>>();
@@ -1668,7 +1668,7 @@ mod differential {
                 let [a, .., b] = batch.systems() else { unreachable!() };
                 assert!(rendezvous.set((*a, *b, Rendezvous::default())).is_ok());
             }
-            let _ = game.run_headless(3, |ctx| {
+            let _ = game.run_headless_with(3, |ctx| {
                 ctx.world.track_changes::<C<0>>();
                 ctx.world.track_changes::<C<1>>();
                 ctx.world.track_changes::<C<2>>();
@@ -1776,7 +1776,7 @@ mod guide {
         assert_eq!(stages[0].len, 2);
         assert!(plan.to_string().contains("conflict on component"));
         // ANCHOR_END: plan
-        let mut world = game().run_headless(60, |ctx| {
+        let mut world = game().run_headless_with(60, |ctx| {
             ctx.world.insert_resource(Gravity(-10.0));
             ctx.world.spawn((Pos(0.0), Vel(0.0), Health(1.0)));
         });

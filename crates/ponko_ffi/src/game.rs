@@ -626,6 +626,9 @@ pub const PONKO_SYSTEM_PHYSICS: u32 = 1;
 pub const PONKO_SYSTEM_PHYSICS3D: u32 = 2;
 /// Per-frame blending of 3D physics transforms between steps.
 pub const PONKO_SYSTEM_INTERPOLATE_PHYSICS3D: u32 = 3;
+/// Per-frame blending of 2D physics transforms between steps
+/// (`ponko_game_physics`): remove it to draw bodies at their last step.
+pub const PONKO_SYSTEM_INTERPOLATE_PHYSICS: u32 = 16;
 /// Spatial grid rebuild (`ponko_game_spatial_grid`).
 pub const PONKO_SYSTEM_REBUILD_SPATIAL_GRID: u32 = 4;
 /// Sprite animation.
@@ -962,7 +965,7 @@ pub unsafe extern "C" fn ponko_game_profile_headless(
         }
         // SAFETY: checked non-null; caller supplies writable storage.
         unsafe { out_world.write(std::ptr::null_mut()) };
-        let (world, report) = game.profile_headless(warmup, ticks, setup_fn(setup, user));
+        let (world, report) = game.profile_headless_with(warmup, ticks, setup_fn(setup, user));
         crate::perf::keep_report(report.to_json());
         // SAFETY: as above.
         unsafe { out_world.write(owned_world(world)) };
@@ -1000,9 +1003,12 @@ pub unsafe extern "C" fn ponko_game_run(game: *mut PonkoGame, setup: PonkoSystem
         // SAFETY: forwarded caller contract.
         let game = unsafe { take(game)? };
         #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-        return crate::web::run_event_loop(|| game.try_run(setup_fn(setup, user))).map_err(crate::startup_error);
+        return crate::web::run_event_loop(|| game.setup(setup_fn(setup, user)).try_run())
+            .map_err(crate::startup_error);
         #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-        game.try_run(setup_fn(setup, user)).map_err(crate::startup_error)
+        game.setup(setup_fn(setup, user))
+            .try_run()
+            .map_err(crate::startup_error)
     })
 }
 
@@ -1044,7 +1050,7 @@ pub unsafe extern "C" fn ponko_game_run_headless(
         }
         // SAFETY: checked non-null; caller supplies writable storage.
         unsafe { out_world.write(std::ptr::null_mut()) };
-        let world = game.run_headless(ticks, setup_fn(setup, user));
+        let world = game.run_headless_with(ticks, setup_fn(setup, user));
         // SAFETY: as above.
         unsafe { out_world.write(owned_world(world)) };
         Ok(())

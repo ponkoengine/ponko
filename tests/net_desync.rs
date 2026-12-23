@@ -143,7 +143,7 @@ fn play(nets: Vec<Net>, end: u64, diverge: Option<(usize, u64)>) -> Vec<Seen> {
                             ctx.quit();
                         }
                     })
-                    .run_headless(end * 10, |ctx| {
+                    .run_headless_with(end * 10, |ctx| {
                         ctx.world.insert_resource(Field::new(vec![0; CELLS]));
                     });
                 Arc::try_unwrap(out).ok().unwrap().into_inner().unwrap()
@@ -351,7 +351,7 @@ fn serve_play(resyncs: u32, reports: Option<&Path>, faults: &[Fault], end: u64) 
                             ctx.quit();
                         }
                     })
-                    .run_headless(u64::MAX, |ctx| {
+                    .run_headless_with(u64::MAX, |ctx| {
                         ctx.world.insert_resource(Field::new(vec![0; CELLS]));
                     });
                 if !server {

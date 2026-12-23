@@ -34,7 +34,7 @@ pub const DEFAULT_PRIORITY: u8 = 128;
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let count = ctx.audio.voice_count();
 ///     assert_eq!((count.real, count.virtualized), (0, 0));
 /// });
@@ -138,7 +138,7 @@ impl Audio {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.audio.set_voice_limit(32);
     ///     assert_eq!(ctx.audio.voice_limit(), 32);
     ///     ctx.audio.set_voice_limit(10_000);
@@ -160,7 +160,7 @@ impl Audio {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let steps = ctx.audio.bus("footsteps");
     ///     ctx.audio.set_bus_voice_limit(steps, Some(8));
     ///     assert_eq!(ctx.audio.bus_voice_limit(steps), Some(8));
@@ -186,7 +186,7 @@ impl Audio {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let theme = ctx.audio.create(8000, &[0.0; 8000 * 10]);
     ///     ctx.audio.set_loop(theme, 2.0, None); // two seconds of intro
     ///     assert_eq!(ctx.audio.sound_loop(theme), (2.0, None));

@@ -53,6 +53,10 @@ East; a game can [choose other buttons](ui.md#held-keys-and-gamepad-buttons).
 while held. The engine fills the same `UiInput` fields from the keyboard and
 from any gamepad.
 
+A dropdown's options or a context menu's entries that don't fit in the window
+scroll, by the wheel, a drag, the arrows and the page keys, and a dropdown
+opens with its chosen option in view.
+
 ## A settings page
 
 <div class="lang-pair">

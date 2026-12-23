@@ -12,7 +12,7 @@
 //! asset types ([`Assets::load_with`]), data files that fill resources and
 //! components and follow their files ([`Assets::load_resource`] and the
 //! `load_*_json` calls), saving scenes and prefabs
-//! ([`Assets::save_scene`], [`Assets::save_prefab`]), and what hot reload
+//! ([`Ctx::save_scene`](crate::ctx::Ctx::save_scene), [`Ctx::save_prefab`](crate::ctx::Ctx::save_prefab)), and what hot reload
 //! changed this frame ([`Assets::reloaded_files`],
 //! [`Assets::reloaded_textures`]). Textures, fonts, meshes and shaders load
 //! through `ctx.gfx` and sounds through `ctx.audio`; they read the same
@@ -45,7 +45,7 @@
 //!     speed: f32,
 //! }
 //!
-//! Game::new("assets", 1, 1).run_headless(0, |ctx| {
+//! Game::new("assets", 1, 1).run_headless_with(0, |ctx| {
 //!     ctx.assets
 //!         .add_source(MemorySource::new("built-in").with("rules.json", r#"{"speed": 30}"#));
 //!     ctx.assets.load_resource::<Rules>(&mut ctx.world, "rules.json");
@@ -179,7 +179,7 @@ pub trait AssetSource: 'static {
 /// ```
 /// use ponko::assets::MemorySource;
 /// # use ponko::prelude::*;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let mut pixel = Vec::new();
 ///     image::RgbaImage::from_pixel(1, 1, image::Rgba([255, 0, 0, 255]))
 ///         .write_to(&mut std::io::Cursor::new(&mut pixel), image::ImageFormat::Png)
@@ -1727,7 +1727,7 @@ impl Assets {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).hot_reload(false).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).hot_reload(false).run_headless_with(0, |ctx| {
     ///     assert!(!ctx.assets.hot_reload());
     /// });
     /// ```
@@ -1742,7 +1742,7 @@ impl Assets {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.assets.image_limits(), ponko::assets::ImageLimits::default());
     /// });
     /// ```
@@ -1765,7 +1765,7 @@ impl Assets {
     /// ```
     /// use ponko::assets::ImageLimits;
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     // Avatars from players: nothing past 2 048 pixels or 16 MiB.
     ///     ctx.assets.set_image_limits(ImageLimits::new(2_048, 16 << 20));
     ///     assert_eq!(ctx.assets.image_limits().max_side, 2_048);
@@ -1801,7 +1801,7 @@ impl Assets {
     /// #         .write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
     /// #     bytes
     /// # }
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.assets.add_source(MemorySource::new("downloads").with("avatar.png", png(64)));
     ///     ctx.assets.add_source(MemorySource::new("built-in").with("logo.png", png(64)));
     ///     ctx.assets.set_source_image_limits("downloads", ImageLimits::new(32, 1 << 20));
@@ -1826,7 +1826,7 @@ impl Assets {
     /// ```
     /// use ponko::assets::{ImageLimits, MemorySource};
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.assets.source_image_limits("mods"), None);
     ///     ctx.assets.set_source_image_limits("mods", ImageLimits::new(1_024, 8 << 20));
     ///     assert_eq!(ctx.assets.source_image_limits("mods"), Some(ImageLimits::new(1_024, 8 << 20)));
@@ -1890,7 +1890,7 @@ impl Assets {
     /// Every load by name goes through it: [`load_texture`](crate::gfx::Graphics::load_texture),
     /// [`load_font`](crate::gfx::Graphics::load_font), [`load_resource`](Self::load_resource),
     /// [`load_scene`](crate::ctx::Ctx::load_scene), [`spawn_prefab`](crate::ctx::Ctx::spawn_prefab)
-    /// (and the textures their scenes name), [`load_sound`](crate::audio::Audio::load),
+    /// (and the textures their scenes name), [`load_sound`](crate::audio::Audio::load_sound),
     /// [`load_with`](Self::load_with) and, with the `3d` feature,
     /// meshes, skeletons and animation clips (and the files a glTF refers to),
     /// shaders, screen effects and compute passes.
@@ -1914,7 +1914,7 @@ impl Assets {
     ///     speed: f32,
     /// }
     ///
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.assets.add_source(MemorySource::new("built-in").with("rules.json", r#"{"speed": 30}"#));
     ///     ctx.assets.load_resource::<Rules>(&mut ctx.world, "rules.json");
     ///     assert_eq!(ctx.world.resource::<Rules>().speed, 30.0);
@@ -1941,7 +1941,7 @@ impl Assets {
     /// ```
     /// use ponko::assets::MemorySource;
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.assets
     ///         .add_background_source(MemorySource::new("level-1").with("rules.json", r#"{"speed": 30}"#));
     ///     assert!(ctx.assets.has_source("level-1"));
@@ -1961,7 +1961,7 @@ impl Assets {
     /// ```
     /// use ponko::assets::MemorySource;
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert!(!ctx.assets.has_source("built-in"));
     ///     ctx.assets.add_source(MemorySource::new("built-in"));
     ///     assert!(ctx.assets.has_source("built-in"));
@@ -1986,7 +1986,7 @@ impl Assets {
     /// /// A level in a tiny made-up format: one row of tiles per line.
     /// struct Tiles(Vec<Vec<u8>>);
     ///
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.assets.add_source(MemorySource::new("built-in").with("levels/one.tiles", "##.\n#..\n"));
     ///     let level = ctx
     ///         .assets
@@ -2045,13 +2045,15 @@ impl Assets {
     ///     damage: f32,
     /// }
     ///
-    /// Game::new("Tuning", 800, 600).run(|ctx| {
-    ///     ctx.assets.load_resource::<Rules>(&mut ctx.world, "rules.json"); // {"speed": 30, "damage": 2}
-    ///     |ctx: &mut Ctx| {
-    ///         let speed = ctx.world.resource::<Rules>().speed;
-    ///         // ...
-    ///     }
-    /// });
+    /// Game::new("Tuning", 800, 600)
+    ///     .setup(|ctx| {
+    ///         ctx.assets.load_resource::<Rules>(&mut ctx.world, "rules.json"); // {"speed": 30, "damage": 2}
+    ///         |ctx: &mut Ctx| {
+    ///             let speed = ctx.world.resource::<Rules>().speed;
+    ///             // ...
+    ///         }
+    ///     })
+    ///     .run();
     /// ```
     #[track_caller]
     pub fn load_resource<R: Send + Sync + 'static + serde::de::DeserializeOwned>(
@@ -2096,7 +2098,7 @@ impl Assets {
     /// use ponko::assets::MemorySource;
     /// # use ponko::prelude::*;
     /// use ponko::locale::Strings;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.assets.add_source(MemorySource::new("built-in")
     ///         .with("lang/en.json", r#"{"language": "en", "strings": {"play": "Play"}}"#)
     ///         .with("lang/es.json", r#"{"language": "es", "strings": {"play": "Jugar"}}"#));
@@ -2265,12 +2267,12 @@ impl Assets {
 
     /// The files the editor saved in this browser for this page, by asset
     /// name, sorted: in web builds with the `editor` feature, where
-    /// [`save_scene`](Self::save_scene) and [`save_prefab`](Self::save_prefab)
+    /// [`save_scene`](crate::ctx::Ctx::save_scene) and [`save_prefab`](crate::ctx::Ctx::save_prefab)
     /// keep files in the page's `localStorage`. Empty in other builds.
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     // Desktop builds save to `assets/`, not to a browser.
     ///     assert!(ctx.assets.browser_saves().is_empty());
     /// });
@@ -2294,7 +2296,7 @@ impl Assets {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.assets.browser_saves_persistent(), None); // no browser
     /// });
     /// ```
@@ -2318,7 +2320,7 @@ impl Assets {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.assets.revert_browser_save("levels/one.json"), Ok(false));
     /// });
     /// ```
@@ -2338,68 +2340,28 @@ impl Assets {
         }
     }
 
-    /// Saves the world (its reflected components and resources) as a scene
-    /// in `assets/<path>`, over the file if it exists. Web builds save only
-    /// with the `editor` feature, into the browser's storage.
-    ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx) {
-    /// ctx.assets.save_scene(&ctx.world, "levels/beach.json").expect("saved");
-    /// # }
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// [`ErrorKind::Io`](crate::error::ErrorKind::Io) if the file can't be written
-    /// ([`Unsupported`](crate::error::ErrorKind::Unsupported) in web builds
-    /// without the `editor` feature), and
-    /// [`Json`](crate::error::ErrorKind::Json), naming the component and its
-    /// entity (or the resource), if a value can't be saved. The old file
-    /// stays then.
-    pub fn save_scene(&self, world: &World, path: &str) -> Result<(), crate::error::Error> {
+    /// The work of [`Ctx::save_scene`](crate::ctx::Ctx::save_scene).
+    pub(crate) fn save_scene(&self, world: &World, path: &str) -> Result<(), crate::error::Error> {
         let text = serde_json::to_string_pretty(&world.save()?)?;
         write_asset(path, text.as_bytes())
     }
 
-    /// Saves entity `e` (its reflected components) as a prefab in
-    /// `assets/<path>`, for [`spawn_prefab`](crate::ctx::Ctx::spawn_prefab). Its
-    /// position isn't kept: each spawn says where. Web builds save only
-    /// with the `editor` feature, into the browser's storage.
-    ///
-    /// The prefab holds `e`'s children too: its [`PrefabParts`](crate::prelude::PrefabParts)
-    /// (if a prefab spawned it) and every entity attached to one of them,
-    /// by [`Attached`](crate::attach::Attached) or its 3D form, a skin or joint attachment, or a 3D
-    /// joint between two of them. Their transforms are saved relative to
-    /// `e`'s, and their references to each other are kept. Included prefabs
-    /// are saved as their entities, not as a link to their file. An entity
-    /// with no children is saved as a version-1 file, as before.
-    ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx, palm: Entity) {
-    /// ctx.assets.save_prefab(&ctx.world, palm, "prefabs/palm.json").expect("saved");
-    /// # }
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// [`ErrorKind::BadHandle`](crate::error::ErrorKind::BadHandle) if `e` is dead,
-    /// [`Io`](crate::error::ErrorKind::Io) if the file can't be written
-    /// ([`Unsupported`](crate::error::ErrorKind::Unsupported) in web builds
-    /// without the `editor` feature), and
-    /// [`Json`](crate::error::ErrorKind::Json), naming the component and its
-    /// entity, if a value can't be saved. The old file stays then.
-    pub fn save_prefab(&mut self, world: &World, e: Entity, path: &str) -> Result<(), crate::error::Error> {
+    /// The work of [`Ctx::save_prefab`](crate::ctx::Ctx::save_prefab).
+    pub(crate) fn save_prefab(&mut self, world: &World, e: Entity, path: &str) -> Result<(), crate::error::Error> {
         let mut components = world.entity_json(e)?;
         if let Some(t) = components.get_mut("Transform2D") {
             t["position"] = json!([0.0, 0.0]);
+        }
+        if let Some(t) = components.get_mut("Transform3D") {
+            t["position"] = json!([0.0, 0.0, 0.0]);
         }
         // Spawning gives the root its parts again.
         if let Value::Object(map) = &mut components {
             map.remove("PrefabParts");
         }
         let members = crate::scene::prefab_members(world, e);
+        let inside: std::collections::HashSet<Entity> = members.iter().copied().collect();
+        crate::scene::drop_outside_links(world, e, &inside, &mut components);
         if members.len() == 1 {
             let prefab = json!({ "format": PREFAB_FORMAT, "version": PREFAB_VERSION, "components": components });
             let text = serde_json::to_string_pretty(&prefab)?;
@@ -2419,6 +2381,7 @@ impl Assets {
             };
             if m != e {
                 crate::scene::relative_to(world, m, e, &mut json);
+                crate::scene::drop_outside_links(world, m, &inside, &mut json);
             }
             // Spawning gives the root its parts again.
             if let Value::Object(map) = &mut json {

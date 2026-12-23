@@ -350,7 +350,7 @@ use ponko::window::WindowEvent;
 # fn save_when_hidden(ctx: &mut Ctx) {
 for event in ctx.events.read::<WindowEvent>() {
     if matches!(event, WindowEvent::Suspended)
-        && let Err(e) = ctx.storage.save_world(&ctx.world, "autosave")
+        && let Err(e) = ctx.save_world("autosave")
     {
         eprintln!("not saved: {e}");
     }
@@ -509,7 +509,7 @@ page's own:
 ponko::web::on_failure(|failure| {
     Some(format!("Sorry, the game crashed ({failure}). Reload the page to play again."))
 });
-Game::new("My Game", 800, 600).run(|_ctx| {});
+Game::new("My Game", 800, 600).run();
 ```
 
 For a panic the callback runs inside the panic hook: keep it short, and

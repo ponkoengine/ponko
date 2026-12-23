@@ -79,9 +79,9 @@ impl Plugin for Vehicles {
 }
 
 // In order: starts.
-Game::new("ok", 1, 1).plugin(Physics).plugin(Vehicles).try_run_headless(0, |_| {})?;
+Game::new("ok", 1, 1).plugin(Physics).plugin(Vehicles).try_run_headless(0)?;
 // Vehicles first: an error that says to add Physics first.
-let error = Game::new("bad", 1, 1).plugin(Vehicles).try_run_headless(0, |_| {}).err().unwrap();
+let error = Game::new("bad", 1, 1).plugin(Vehicles).try_run_headless(0).err().unwrap();
 assert_eq!(error.kind(), ErrorKind::Invalid);
 ```
 

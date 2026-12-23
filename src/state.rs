@@ -18,7 +18,7 @@
 //!   saves and lockstep checksums carry it); a game can have several.
 //! - **The state is a resource**, [`State<S>`]: the current state, the
 //!   states it was pushed over, and the change asked for. It is reflected,
-//!   so world saves ([`Storage::save_world`](crate::storage::Storage::save_world)),
+//!   so world saves ([`Ctx::save_world`](crate::ctx::Ctx::save_world)),
 //!   tools and the lockstep checksum see it like any reflected resource,
 //!   and loading a save brings the state back with the world.
 //! - **Changes are requests**: [`State::set`], [`State::push`] and
@@ -106,7 +106,7 @@
 //!         5 => ctx.push_state(Screen::Paused),
 //!         _ => {}
 //!     })
-//!     .run_headless(10, |_| {});
+//!     .run_headless(10);
 //! // Playing from tick 1, paused from tick 6: five ticks of play.
 //! assert_eq!(world.resource::<Score>().0, 5);
 //! assert_eq!(world.resource::<ponko::state::State<Screen>>().get(), &Screen::Paused);
@@ -297,7 +297,7 @@ impl<S: States> State<S> {
     ///         5 => ctx.pop_state::<u8>(),
     ///         _ => {}
     ///     })
-    ///     .run_headless(8, |_| {});
+    ///     .run_headless(8);
     /// // Ticks 0-3 playing, 4-5 paused, 6-7 playing again: 6 playing ticks.
     /// assert_eq!(world.resource::<State<u8>>().ticks(), 6);
     /// ```
@@ -620,7 +620,7 @@ impl Condition {
     ///     .add(Phase::AfterPhysics, (|ctx: &mut Ctx| {
     ///         *ctx.world.resource_mut::<u32>() += 1;
     ///     }).run_if(Condition::new(|ctx| ctx.time.sim_tick() >= 2)))
-    ///     .run_headless(4, |ctx| ctx.world.insert_resource(0u32));
+    ///     .run_headless_with(4, |ctx| ctx.world.insert_resource(0u32));
     /// assert_eq!(*world.resource::<u32>(), 2);
     /// ```
     pub fn new(mut f: impl FnMut(&Ctx) -> bool + 'static) -> Self {
@@ -651,7 +651,7 @@ impl Condition {
     ///     .state(0u8)
     ///     .add(Phase::AfterPhysics, (|ctx: &mut Ctx| *ctx.world.resource_mut::<u32>() += 1).run_if(in_state(0u8).not()))
     ///     .sim_system(|ctx| ctx.set_state(1u8))
-    ///     .run_headless(3, |ctx| ctx.world.insert_resource(0u32));
+    ///     .run_headless_with(3, |ctx| ctx.world.insert_resource(0u32));
     /// assert_eq!(*world.resource::<u32>(), 2, "not in state 0 from the second tick");
     /// ```
     #[allow(clippy::should_implement_trait)] // Fluent condition builder, alongside `or` and `run_if`.
@@ -681,7 +681,7 @@ impl Condition {
     ///         1 => ctx.set_state(results),
     ///         _ => ctx.set_state(title),
     ///     })
-    ///     .run_headless(4, |ctx| ctx.world.insert_resource(0u32));
+    ///     .run_headless_with(4, |ctx| ctx.world.insert_resource(0u32));
     /// assert_eq!(*world.resource::<u32>(), 2);
     /// ```
     pub fn or(self, other: Condition) -> Self {
@@ -795,7 +795,7 @@ fn read_state<S: States>(access: SystemAccess) -> SystemAccess {
 ///         *ctx.world.resource_mut::<u32>() += 1;
 ///     }).run_if(in_state(true)))
 ///     .sim_system(|ctx| ctx.set_state(true))
-///     .run_headless(3, |ctx| ctx.world.insert_resource(0u32));
+///     .run_headless_with(3, |ctx| ctx.world.insert_resource(0u32));
 /// assert_eq!(*world.resource::<u32>(), 2);
 /// ```
 pub fn in_state<S: States>(state: S) -> Condition {
@@ -818,7 +818,7 @@ pub fn in_state<S: States>(state: S) -> Condition {
 ///         ctx.world.resource_mut::<Vec<u64>>().push(ctx.time.sim_tick());
 ///     }).run_if(in_stack(1u8)))
 ///     .sim_system(|ctx| { if ctx.time.sim_tick() == 0 { ctx.push_state(2u8); } })
-///     .run_headless(3, |ctx| ctx.world.insert_resource(Vec::<u64>::new()));
+///     .run_headless_with(3, |ctx| ctx.world.insert_resource(Vec::<u64>::new()));
 /// assert_eq!(world.resource::<Vec<u64>>(), &[0, 1, 2]);
 /// assert_eq!(world.resource::<State<u8>>().get(), &2);
 /// ```
@@ -840,7 +840,7 @@ impl Ctx {
     /// Game::new("read", 1, 1)
     ///     .state(7u8)
     ///     .sim_system(|ctx| assert_eq!(ctx.state::<u8>(), &7))
-    ///     .run_headless(1, |_| {});
+    ///     .run_headless(1);
     /// ```
     ///
     /// # Panics
@@ -870,7 +870,7 @@ impl Ctx {
     ///             ctx.set_state(Screen::Title);
     ///         }
     ///     }).run_if(in_state(Screen::Splash)))
-    ///     .run_headless(10, |_| {});
+    ///     .run_headless(10);
     /// // Five ticks of splash (0.1 s each), then the title.
     /// assert_eq!(world.resource::<ponko::state::State<Screen>>().get(), &Screen::Title);
     /// assert_eq!(world.resource::<ponko::state::State<Screen>>().ticks(), 5);
@@ -901,7 +901,7 @@ impl Ctx {
     ///         assert_eq!(ctx.state::<u8>(), &1, "the change waits for the end of the tick");
     ///         ctx.set_state(2u8);
     ///     })
-    ///     .run_headless(1, |_| {});
+    ///     .run_headless(1);
     /// assert_eq!(world.resource::<State<u8>>().get(), &2);
     /// ```
     ///
@@ -921,7 +921,7 @@ impl Ctx {
     /// let world = Game::new("push", 1, 1)
     ///     .state(1u8)
     ///     .sim_system(|ctx| ctx.push_state(2u8))
-    ///     .run_headless(1, |_| {});
+    ///     .run_headless(1);
     /// let state = world.resource::<State<u8>>();
     /// assert_eq!((state.get(), state.below()), (&2, &[1][..]));
     /// ```
@@ -947,7 +947,7 @@ impl Ctx {
     ///         1 => ctx.pop_state::<u8>(),
     ///         _ => {}
     ///     })
-    ///     .run_headless(3, |_| {});
+    ///     .run_headless(3);
     /// let state = world.resource::<State<u8>>();
     /// assert_eq!((state.get(), state.below()), (&playing, &[][..]));
     /// ```

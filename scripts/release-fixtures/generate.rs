@@ -20,7 +20,7 @@
 //! |---|---|
 //! | `world.json` | `World::save` of the world below, as JSON |
 //! | `world.save` | the same world in the binary save format |
-//! | `prefab.json` | `Assets::save_prefab` of one entity |
+//! | `prefab.json` | `Ctx::save_prefab` of one entity |
 //! | `messages-hello.bin` | the first datagram a `NetMessages` client sends |
 //! | `messages-refusal.bin` | a `NetMessages` host's answer to a hello of an unknown version |
 //! | `lockstep-hello.bin` | the first datagram a lockstep `Net` client sends |
@@ -189,14 +189,14 @@ fn saves(dir: &Path) {
     write(dir, "world.save", &ponko::reflect::SaveFormat::Binary.encode(&w.save().json()));
 }
 
-/// `Assets::save_prefab` writes under the asset root; the script points
+/// `Ctx::save_prefab` writes under the asset root; the script points
 /// `CARGO_MANIFEST_DIR` at a scratch folder, so the root is its `assets/`.
 fn prefab(dir: &Path) {
     let root = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("the script sets CARGO_MANIFEST_DIR"));
     let name = "release-fixture-prefab.json";
     let saved = root.join("assets").join(name);
     let _ = std::fs::remove_file(&saved);
-    Game::new("release fixtures", 1, 1).run_headless(0, |ctx| {
+    Game::new("release fixtures", 1, 1).run_headless_with(0, |ctx| {
         reflect_all(&mut ctx.world);
         let model = ctx.world.spawn((
             Transform2D {
@@ -215,7 +215,7 @@ fn prefab(dir: &Path) {
             },
             Mood::Alert { since: 7 },
         ));
-        ctx.assets.save_prefab(&ctx.world, model, name).unwrap();
+        ctx.save_prefab(model, name).unwrap();
     });
     let bytes = std::fs::read(&saved).unwrap_or_else(|e| panic!("can't read {}: {e}", saved.display()));
     std::fs::remove_file(&saved).unwrap();
@@ -256,7 +256,7 @@ fn lockstep_hello(dir: &Path) {
         Game::new("release fixtures", 1, 1)
             .seed(SEED)
             .lockstep(net)
-            .run_headless(1_000_000, |_| {});
+            .run_headless(1_000_000);
     });
     let hello = first_datagram(&socket, || {});
     write(dir, "lockstep-hello.bin", &hello);

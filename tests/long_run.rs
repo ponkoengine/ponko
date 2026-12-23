@@ -457,7 +457,7 @@ fn two_hundred_thousand_ticks_of_churn_hold_memory_archetypes_and_ids_flat() {
             let n = ctx.events.read::<Ping>().len() as u64;
             reader.borrow_mut().pings_read += n;
         })
-        .run_headless(TICKS, |ctx| {
+        .run_headless_with(TICKS, |ctx| {
             ctx.debug.set_enabled(true);
             // Allocations are counted while profiling is on.
             ctx.perf.set_profiling(true);
@@ -465,7 +465,7 @@ fn two_hundred_thousand_ticks_of_churn_hold_memory_archetypes_and_ids_flat() {
             for i in 0..8 {
                 ctx.world.spawn((Pos(i as f32, 0.0),));
             }
-            ctx.assets.save_scene(&ctx.world, scene.0).unwrap();
+            ctx.save_scene(scene.0).unwrap();
         });
     let churn = out.borrow();
     eprintln!("{TICKS} ticks in {:.1?}", started.elapsed());

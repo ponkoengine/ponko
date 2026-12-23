@@ -4,7 +4,9 @@
 //! random number from a seed it sets. Each with its refusals. No window.
 #![cfg(feature = "mods-wasm")]
 
-use ponko::mods::{ModPack, ModSet, ModValue, REFUSED_ENTITY, REFUSED_FIELD, REFUSED_VALUE, with_code};
+use ponko::mods::{
+    CodeLimits, ModPack, ModSet, ModValue, REFUSED_ENTITY, REFUSED_FIELD, REFUSED_LIMIT, REFUSED_VALUE, with_code,
+};
 use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -41,6 +43,14 @@ const HOST: &str = r#"(module
     (func (export "spawn") (param i32 i32 f32 f32) (result i64)
         local.get 0 local.get 1 local.get 2 local.get 3 call $spawn)
     (func (export "random") (result f32) call $random)
+    ;; Spawns the drip until the fuel runs out, or `n` times.
+    (func (export "flood")
+        (loop $l (drop (call $spawn (i32.const 224) (i32.const 17) (f32.const 0) (f32.const 0))) br $l))
+    (func (export "spawn_many") (param $n i32) (result i64) (local $last i64)
+        (loop $l
+            (local.set $last (call $spawn (i32.const 224) (i32.const 17) (f32.const 0) (f32.const 0)))
+            (br_if $l (local.tee $n (i32.sub (local.get $n) (i32.const 1)))))
+        local.get $last)
     ;; Reads a field until the fuel runs out.
     (func (export "poll") (param i64)
         (loop $l (drop (call $get (local.get 0) (i32.const 0) (i32.const 14))) br $l)))"#;
@@ -79,7 +89,7 @@ fn host_mod(id: &str) -> ModPack {
 }
 
 fn run(mods: &[&str], body: impl FnOnce(&mut Ctx)) {
-    Game::new("mod host", 1, 1).run_headless(0, |ctx| {
+    Game::new("mod host", 1, 1).run_headless_with(0, |ctx| {
         ctx.world.reflect::<Health>();
         let mut set = ModSet::new();
         for id in mods {
@@ -329,9 +339,63 @@ fn a_module_importing_the_new_host_functions_mounts_and_an_unknown_one_is_named(
     let manifest = r#"{"format":"ponko-mod","version":1,"id":"bad","code":"code.wasm"}"#;
     let wasm = wat::parse_str(r#"(module (import "ponko" "despawn" (func (param i64))))"#).unwrap();
     let pack = ModPack::from_files("bad", [("mod.json", manifest.as_bytes().to_vec()), ("code.wasm", wasm)]).unwrap();
-    Game::new("mod host", 1, 1).run_headless(0, |ctx| {
+    Game::new("mod host", 1, 1).run_headless_with(0, |ctx| {
         let err = ModSet::new().with(pack).mount(ctx).expect_err("refused");
         let text = err.to_string();
         assert!(text.contains("\"despawn\"") && text.contains("spawn_prefab"), "{text}");
+    });
+}
+
+#[test]
+fn a_loop_of_host_calls_stops_soon_and_leaves_no_entities() {
+    run(&["host"], |ctx| {
+        let e = ctx.world.spawn((health(),));
+        let before = ctx.world.len();
+        with_code(ctx, |code| {
+            code.expose(e);
+            code.expose_prefab("prefabs/drip.json");
+            for (name, args) in [("poll", &[bits(e)][..]), ("flood", &[])] {
+                let f = code.function("host", name).expect("exported");
+                let started = std::time::Instant::now();
+                let stopped = code.call(f, args).unwrap_err();
+                assert!(stopped.to_string().contains("fuel"), "{stopped}");
+                // Coarse: a few milliseconds in a release build.
+                assert!(started.elapsed().as_millis() < 500, "{name}: {:?}", started.elapsed());
+            }
+        });
+        assert_eq!(ctx.world.len(), before, "a failed call's prefabs go again");
+    });
+}
+
+#[test]
+fn a_mod_spawns_no_more_entities_than_its_limits() {
+    Game::new("mod host", 1, 1).run_headless_with(0, |ctx| {
+        ctx.world.reflect::<Health>();
+        let limits = CodeLimits {
+            entities_per_call: 3,
+            entities_alive: 5,
+            ..CodeLimits::default()
+        };
+        let set = ModSet::new().with(host_mod("host")).code_limits(limits);
+        set.mount(ctx).expect("the mod mounts");
+        let before = ctx.world.len();
+        let many = |ctx: &mut Ctx, n: i32| {
+            with_code(ctx, |code| {
+                code.expose_prefab("prefabs/drip.json");
+                let f = code.function("host", "spawn_many").expect("exported");
+                match code.call(f, &[ModValue::I32(n)]) {
+                    Ok(Some(ModValue::I64(last))) => last,
+                    other => panic!("spawn_many returned {other:?}"),
+                }
+            })
+            .expect("the mod has code")
+        };
+        assert_eq!(many(ctx, 4), i64::from(REFUSED_LIMIT));
+        assert_eq!(ctx.world.len(), before + 3, "three a call");
+        let last = many(ctx, 2);
+        assert_eq!(ctx.world.len(), before + 5);
+        assert_eq!(many(ctx, 1), i64::from(REFUSED_LIMIT), "five alive");
+        ctx.world.despawn(Entity::from_bits(last as u64));
+        assert!(many(ctx, 1) > 0, "one died, so one may come");
     });
 }

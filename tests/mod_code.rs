@@ -22,7 +22,7 @@ fn coded(id: &str, wat: &str) -> ModPack {
 }
 
 fn mount(set: ModSet, body: impl FnOnce(&mut Ctx)) {
-    Game::new("code mods", 1, 1).run_headless(0, |ctx| {
+    Game::new("code mods", 1, 1).run_headless_with(0, |ctx| {
         set.mount(ctx).expect("the mods mount");
         body(ctx);
     });
@@ -30,7 +30,7 @@ fn mount(set: ModSet, body: impl FnOnce(&mut Ctx)) {
 
 fn mount_err(set: ModSet) -> ModError {
     let mut err = None;
-    Game::new("code mods", 1, 1).run_headless(0, |ctx| {
+    Game::new("code mods", 1, 1).run_headless_with(0, |ctx| {
         err = set.mount(ctx).err();
         assert!(ctx.world.get_resource::<Mods>().is_none(), "nothing mounted");
         assert!(

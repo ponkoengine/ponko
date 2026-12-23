@@ -4871,6 +4871,10 @@ static void skeletons2d() {
         ctx.skeleton2d_reset_attachment(e, body);
         throws_kind([&] { ctx.skeleton2d_set_skin(e, "gold"); }, PONKO_ERROR_NOT_FOUND);
         ctx.skeleton2d_set_look(e, 1, {1, 1, 1, 1}, 0.5f);
+        ctx.skeleton2d_set_physics_movement(e, 0.5f);
+        throws_invalid([&] { ctx.skeleton2d_set_physics_movement(e, -1); }, "not negative");
+        ctx.skeleton2d_moved(e, ponko::transform2d{}, ponko::transform2d{});
+        ctx.skeleton2d_reset_physics(e);
         ctx.remove_skeleton2d(e);
         throws([&] { ctx.skeleton2d_update(e, 0); });
     });
