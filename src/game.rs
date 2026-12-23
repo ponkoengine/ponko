@@ -3906,12 +3906,9 @@ impl Game {
     /// a game that pauses behind a menu still sees the scenario input that
     /// closes it. To hold only physics (a pause screen whose sim systems keep
     /// running, in a window and headless alike), use
-    #[cfg_attr(
-        feature = "physics",
-        doc = " [`Physics::set_paused`](crate::d2::Physics::set_paused) (2D) or"
-    )]
-    #[cfg_attr(not(feature = "physics"), doc = " `Physics::set_paused` (2D) or")]
-    /// `ctx.physics3d.set_paused` (3D, feature `physics3d`). Textures
+    #[cfg_attr(feature = "physics", doc = " [`Physics::pause`](crate::d2::Physics::pause) (2D) or")]
+    #[cfg_attr(not(feature = "physics"), doc = " `Physics::pause` (2D) or")]
+    /// `ctx.physics3d.pause` (3D, feature `physics3d`). Textures
     /// still load (for their sizes), but nothing is uploaded to a GPU.
     ///
     /// ```

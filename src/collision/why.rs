@@ -182,7 +182,7 @@ fn explain(world: &World, dimension: &Dimension, entities: [Entity; 2], pair: Op
         return reasons;
     }
     if dimension.paused {
-        reasons.push(format!("the {} physics is paused (set_paused)", dimension.name));
+        reasons.push(format!("the {} physics is paused (pause)", dimension.name));
     }
     let Some(Pair {
         sides: [a, b],

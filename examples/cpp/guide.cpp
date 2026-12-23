@@ -419,7 +419,8 @@ static void controls(ponko::ctx& ctx) {
 // ANCHOR: physics_pause
 [[maybe_unused]] static void pause_menu(ponko::ctx& ctx) {
     if (ctx.key_pressed(PONKO_KEY_ESCAPE))
-        ctx.set_physics_paused(!ctx.is_physics_paused()); // the step only
+        if (ctx.is_physics_paused()) ctx.resume_physics();
+        else ctx.pause_physics(); // the step only
 }
 // ponko::game("Platformer", 1280, 720).physics({0, 980}).sim_system(pause_menu);
 // ANCHOR_END: physics_pause
@@ -427,7 +428,8 @@ static void controls(ponko::ctx& ctx) {
 // ANCHOR: physics3d_pause
 [[maybe_unused]] static void pause_menu3d(ponko::ctx& ctx) {
     if (ctx.key_pressed(PONKO_KEY_ESCAPE))
-        ctx.set_physics3d_paused(!ctx.is_physics3d_paused()); // the 3D step only
+        if (ctx.is_physics3d_paused()) ctx.resume_physics3d();
+        else ctx.pause_physics3d(); // the 3D step only
 }
 // ponko::game("Explorer", 1280, 720).physics3d({0, -9.81f, 0}).sim_system(pause_menu3d);
 // ANCHOR_END: physics3d_pause

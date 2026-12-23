@@ -582,7 +582,7 @@ pub struct Physics {
     /// Goes up whenever a fixed collider comes, goes or changes.
     fixed_changes: u64,
     step: u64,
-    /// From `set_paused`: the built-in step does nothing while set.
+    /// From `pause`: the built-in step does nothing while set.
     paused: bool,
     /// The world's load count when `links` were made (see `forget_bodies`).
     world_loads: u64,
@@ -674,9 +674,9 @@ impl Physics {
         self.gravity = gravity;
     }
 
-    /// Holds the physics step (`true`) or lets it run again (`false`),
-    /// while every other simulation system keeps running: a pause screen
-    /// whose own sim systems read the "resume" press. Unlike
+    /// Holds the physics step until [`resume`](Self::resume), while every
+    /// other simulation system keeps running: a pause screen whose own sim
+    /// systems read the "resume" press. Unlike
     /// [`Time::pause`](crate::time::Time::pause), the tick counter goes on.
     ///
     /// While paused, [`step_physics`] does nothing: bodies keep their
@@ -693,8 +693,11 @@ impl Physics {
     ///
     /// fn pause_menu(ctx: &mut Ctx) {
     ///     if ctx.input.key_pressed(Key::Escape) {
-    ///         let held = ctx.physics.is_paused();
-    ///         ctx.physics.set_paused(!held);
+    ///         if ctx.physics.is_paused() {
+    ///             ctx.physics.resume();
+    ///         } else {
+    ///             ctx.physics.pause();
+    ///         }
     ///     }
     /// }
     ///
@@ -703,17 +706,22 @@ impl Physics {
     ///     .sim_system(pause_menu);
     /// # let _ = game;
     /// ```
-    pub fn set_paused(&mut self, paused: bool) {
-        self.paused = paused;
+    pub fn pause(&mut self) {
+        self.paused = true;
     }
 
-    /// `true` while [`set_paused`](Self::set_paused) holds the step.
+    /// Lets the step run again after a [`pause`](Self::pause).
+    pub fn resume(&mut self) {
+        self.paused = false;
+    }
+
+    /// `true` while [`pause`](Self::pause) holds the step.
     ///
     /// ```
     /// use ponko::prelude::*;
     /// let mut physics = ponko::d2::Physics::default();
     /// assert!(!physics.is_paused());
-    /// physics.set_paused(true);
+    /// physics.pause();
     /// assert!(physics.is_paused());
     /// ```
     #[must_use]
@@ -1150,7 +1158,7 @@ pub(crate) fn warn_if_off(ctx: &mut Ctx, path: &str) {
 /// sends [`CollisionStarted`] / [`CollisionStopped`] events. Added by
 /// [`Game::physics`](crate::game::Game::physics); remove or reorder it like any
 /// other system. Does nothing while
-/// [`ctx.physics.set_paused(true)`](Physics::set_paused) holds it.
+/// [`ctx.physics.pause()`](Physics::pause) holds it.
 pub fn step_physics(ctx: &mut Ctx) {
     if ctx.physics.paused {
         return;
@@ -1260,7 +1268,7 @@ type Drawn2D = hierarchy::DrawnPoses<Transform2D>;
 /// do world saves, also one made in a frame system. A position you set (a
 /// teleport) isn't blended; move a kinematic body by its [`Velocity`] to have
 /// it drawn smoothly. A rotation you set is drawn as you set it, and the body
-/// still moves smoothly. While [`set_paused`](Physics::set_paused) holds the
+/// still moves smoothly. While [`pause`](Physics::pause) holds the
 /// step, bodies are drawn where the last step left them. Does nothing in
 /// headless runs, where frames and ticks line up.
 ///

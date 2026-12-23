@@ -2198,7 +2198,7 @@ mod tests {
         let base = Sprite::new(texture)
             .with_region(Rect::new(16.0, 0.0, 16.0, 16.0))
             .with_pivot(glam::vec2(0.25, 1.0));
-        let t = Transform2D::at(glam::vec2(100.0, 50.0)).scaled(glam::vec2(2.0, 3.0));
+        let t = Transform2D::at(glam::vec2(100.0, 50.0)).stretched(glam::vec2(2.0, 3.0));
         let plain = sprite_instance(&Resized::default(), &t, &base);
         let (u0, u1, v0, v1) = (0.25, 0.5, 0.0, 0.5);
         // The quad: x from 100 - 0.25 * 32 = 92 to 124, y from 50 - 48 = 2 to 50.

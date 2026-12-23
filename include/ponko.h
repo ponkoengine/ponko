@@ -8053,11 +8053,15 @@ enum PonkoStatus ponko_loaded_world_get(const struct PonkoLoadedWorld *world,
                                         void *out_data,
                                         size_t size);
 
-enum PonkoStatus ponko_ctx_set_physics_paused(struct PonkoCtx *ctx, bool paused);
+enum PonkoStatus ponko_ctx_pause_physics(struct PonkoCtx *ctx);
+
+enum PonkoStatus ponko_ctx_resume_physics(struct PonkoCtx *ctx);
 
 enum PonkoStatus ponko_ctx_is_physics_paused(struct PonkoCtx *ctx, bool *out_paused);
 
-enum PonkoStatus ponko_ctx_set_physics3d_paused(struct PonkoCtx *ctx, bool paused);
+enum PonkoStatus ponko_ctx_pause_physics3d(struct PonkoCtx *ctx);
+
+enum PonkoStatus ponko_ctx_resume_physics3d(struct PonkoCtx *ctx);
 
 enum PonkoStatus ponko_ctx_is_physics3d_paused(struct PonkoCtx *ctx, bool *out_paused);
 

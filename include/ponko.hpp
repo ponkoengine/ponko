@@ -12161,10 +12161,12 @@ public:
     // callbacks; the casts, overlaps, closest_point and penetrations are (not in each_par).
     /// Changes gravity for every dynamic 2D body, in pixels per second².
     void set_gravity(vec2 gravity) { detail::check(ponko_ctx_set_gravity(raw_, gravity)); }
-    /// Holds the 2D physics step (`true`) or lets it run again; every other system keeps
+    /// Holds the 2D physics step until it is resumed; every other system keeps
     /// running. While held, bodies stay put and no collision events are sent.
-    void set_physics_paused(bool paused) { detail::check(ponko_ctx_set_physics_paused(raw_, paused)); }
-    /// Whether `set_physics_paused` holds the 2D physics step.
+    void pause_physics() { detail::check(ponko_ctx_pause_physics(raw_)); }
+    /// Lets the 2D physics step run again after `pause_physics`.
+    void resume_physics() { detail::check(ponko_ctx_resume_physics(raw_)); }
+    /// Whether `pause_physics` holds the 2D physics step.
     bool is_physics_paused() {
         bool paused = false;
         detail::check(ponko_ctx_is_physics_paused(raw_, &paused));
@@ -12383,11 +12385,13 @@ public:
     /// Holds the clock every ponko::lifetime runs on (`true`) or lets it go on (Rust `Ctx::hold_timers`): for
     /// a pause menu that is a state of the game, under which the simulation goes on.
     void hold_timers(bool hold) { detail::check(ponko_ctx_hold_timers(raw_, hold)); }
-    /// Holds the 3D physics step (`true`) or lets it run again; every other system keeps
+    /// Holds the 3D physics step until it is resumed; every other system keeps
     /// running. While held, bodies and characters stay put, keeping their velocity, and no
-    /// collision events are sent. The 3D counterpart of `set_physics_paused`.
-    void set_physics3d_paused(bool paused) { detail::check(ponko_ctx_set_physics3d_paused(raw_, paused)); }
-    /// Whether `set_physics3d_paused` holds the 3D physics step.
+    /// collision events are sent. The 3D counterpart of `pause_physics`.
+    void pause_physics3d() { detail::check(ponko_ctx_pause_physics3d(raw_)); }
+    /// Lets the 3D physics step run again after `pause_physics3d`.
+    void resume_physics3d() { detail::check(ponko_ctx_resume_physics3d(raw_)); }
+    /// Whether `pause_physics3d` holds the 3D physics step.
     bool is_physics3d_paused() {
         bool paused = false;
         detail::check(ponko_ctx_is_physics3d_paused(raw_, &paused));

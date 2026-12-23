@@ -368,7 +368,7 @@ pub fn new_round(ctx: &mut Ctx) {
     let art = *ctx.world.resource::<Art>();
     let mut rng = ctx.random().stream(u64::from(number));
     // The field: 400 x 300 pixels, doubled like every picture, under the rest.
-    let field = Transform::at(ARENA / 2.0).scaled(Vec2::splat(2.0));
+    let field = Transform::at(ARENA / 2.0).scaled(2.0);
     ctx.world.spawn((field, Sprite::new(art.field).with_z(-1.0)));
     ctx.world
         .spawn((Transform::at(ARENA / 2.0), Sprite::new(art.player), Player));
