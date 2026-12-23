@@ -267,6 +267,103 @@ fn jump(ctx: &mut Ctx, player: Entity) {
 - Tiles can be ledges too, from code and from Tiled and LDtk:
   [Solid tiles and ledges](tiles.md#solid-tiles-and-ledges).
 
+## Collision layers
+
+What is a wall, what is a bullet, and which of them touch? Name the layers
+once, for 2D and 3D, and say which pairs pass through each other:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use ponko::prelude::*;
+fn main_game() -> Game {
+    Game::new("Crab Quest", 1280, 720)
+        .physics(vec2(0.0, 980.0))
+        .collision_layers(
+            CollisionLayers::new(["player", "enemy", "bullet", "wall"])
+                .ignore("bullet", "bullet")
+                .ignore("bullet", "player"),
+        )
+}
+
+fn shoot(ctx: &mut Ctx, from: Vec2, at: Vec2) {
+    // No shot through a wall.
+    let walls = d2::QueryFilter::default().layers(["wall"]);
+    if ctx.physics.cast_ray(from, at - from, from.distance(at), walls).is_some() {
+        return;
+    }
+    ctx.world.spawn((
+        d2::Transform::at(from),
+        d2::RigidBody::dynamic(),
+        d2::Collider::circle(4.0).layer("bullet"),
+        d2::Velocity::linear((at - from).normalize_or_zero() * 600.0),
+    ));
+}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:collision_layers}}
+```
+
+</div>
+</div>
+
+A collider without a layer is on `"default"`, which is always there and can be
+ignored like the others. The same names work everywhere:
+
+| Where | How |
+|---|---|
+| a prefab or scene | `"layer": "bullet"` in the `Collider`; the editor offers the game's names |
+| a [level](tiles.md#solid-tiles-and-ledges) | the property `collision_layer` on a Tiled layer or tile, `LevelOptions::collision_layer` for LDtk |
+| a [Blender](blender.md) scene | the property `ponko:collision_layer` |
+| 3D | `.layer("wall")` on a `Collider`, a `Character` and a `TerrainCollider`; the field `layer` of a `Vehicle` says what its wheels are |
+| a query | `.layers(["wall", "door"])` on a `QueryFilter`, 2D or 3D |
+
+A misspelled name is an error on stderr with the closest one there is; the
+collider is on `"default"` then, and a query sees nothing.
+
+The table is a resource, so rules can change while the game runs, from the next
+physics step on. It isn't in a save: set it again from the state that is.
+
+```rust
+# use ponko::prelude::*;
+fn set_ghost(ctx: &mut Ctx, ghost: bool) {
+    let layers = ctx.world.resource_mut::<CollisionLayers>();
+    layers.set_touch("player", "enemy", !ghost).unwrap();
+}
+```
+
+In C++ that is `ctx.set_layers_touch("player", "enemy", !ghost)`. To try
+pairs out, open **Collision layers** in the [inspector](inspector.md).
+
+A game has at most 30 layers. For a rule about one collider rather than a
+kind of thing, `layer` and `layers` also take `CollisionGroups`: a collider is
+in the groups of its `memberships` bits and touches colliders whose memberships
+share a bit with its `filter`, if they agree. The game's layers have the bits
+from 0 on, in their order.
+
+### Why don't they touch?
+
+When a bullet flies through an enemy, ask:
+
+```rust
+# use ponko::prelude::*;
+fn debug_hit(ctx: &mut Ctx, bullet: Entity, enemy: Entity) {
+    for reason in ctx.why_no_contact(bullet, enemy) {
+        println!("{reason}"); // the layers "bullet" and "enemy" pass through each other
+    }
+}
+```
+
+It names everything that keeps the two apart: their layers, two bodies that
+never move, a missing component, a paused step, how far apart they are. C++ has
+`ctx.why_no_contact(a, b)`, the inspector answers it for two selected entities,
+and an agent asks with the tool [`why_no_contact`](agents.md).
+
 ## A character that runs and jumps
 
 A hero shouldn't tumble, stick to walls or hop down a slope as a crate does.
@@ -366,9 +463,9 @@ gives bodies a push:
   shape sinks into each collider it overlaps, and the way out.
 
 Every query takes a `d2::QueryFilter` (C++ `ponko::filter2d`):
-`.exclude(e)` looks through one entity (the one asking), `.groups(g)` sees
-what a collider in those groups would touch, and `.with_sensors()` sees
-sensors too (they're skipped by default). Lists go into a `Vec` you keep,
+`.exclude(e)` looks through one entity (the one asking), `.layers(["wall"])`
+sees only what is on these [layers](#collision-layers), and `.with_sensors()`
+sees sensors too (they're skipped by default). Lists go into a `Vec` you keep,
 so queries don't allocate. The C and C++ `cast_ray`, `entities_at` and
 `entities_in_circle` take no filter and see sensors too.
 - `apply_impulse(e, impulse)`: a one-off push in mass × pixels/s (multiply by
@@ -428,16 +525,6 @@ fn unstick(ctx: &mut Ctx, player: Entity) {
 ```
 
 Polygons work as query shapes too (`penetrations` takes any `d2::Shape`).
-
-### Collision groups
-
-A collider is in some of 32 groups and touches colliders in others, as in
-3D: `Collider::circle(4.0).groups(CollisionGroups::new(DEBRIS, !DEBRIS))`
-makes debris that bounces off everything except other debris. Queries use
-the same test with their filter's `.groups(g)`, so a ground probe can see
-only `TERRAIN`. From C, `ponko_set_collider_groups` sets a collider's
-groups (C++ `world.set_collider_groups(e, groups)`); `PonkoCollider` has no
-groups field, so setting the collider again gives it every group.
 
 ### Query rules
 

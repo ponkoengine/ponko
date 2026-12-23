@@ -276,7 +276,8 @@ pub fn context_menu(ui: &mut Ui, editor: &mut Editor, name: &str) {
         level.listed.iter().map(line).collect()
     });
     if listed.is_empty() {
-        hierarchy::menu(ui, editor);
+        let place = editor.level_named(name).and_then(|level| level.clicked);
+        hierarchy::menu(ui, editor, place);
         return;
     }
     let t = theme(ui);

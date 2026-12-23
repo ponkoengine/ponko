@@ -757,16 +757,15 @@ struct ColliderPlan {
 
 #[cfg(feature = "physics3d")]
 impl ColliderPlan {
-    /// A collider of `shape` for `node`, with the body, groups and sensor
+    /// A collider of `shape` for `node`, with the body, layer and sensor
     /// its properties ask for. `by_clip`: a clip of the file moves it.
     fn new(node: usize, shape: crate::d3::Collider, props: &NodeProperties, by_clip: bool) -> Self {
-        use crate::d3::{CollisionGroups, RigidBody};
+        use crate::d3::RigidBody;
         let mut collider = shape;
         collider.sensor = props.sensor;
-        collider.groups = CollisionGroups::new(
-            props.collision_layers.unwrap_or(u32::MAX),
-            props.collides_with.unwrap_or(u32::MAX),
-        );
+        if let Some(layer) = props.collision_layer.as_deref() {
+            collider.layer = layer.into();
+        }
         let body = match props.body.unwrap_or_default() {
             NodeBody::Dynamic => RigidBody::dynamic(),
             NodeBody::Kinematic => RigidBody::kinematic(),

@@ -101,6 +101,6 @@ pub use crate::particles2d::{
 #[cfg(feature = "physics")]
 #[doc(inline)]
 pub use crate::physics::{
-    Character2D as Character, Collider, CollisionGroups, Penetration, Physics, PhysicsState, PointHit, QueryFilter,
-    RayHit as Hit, RigidBody, Shape, Velocity,
+    Character2D as Character, Collider, Penetration, Physics, PhysicsState, PointHit, QueryFilter, RayHit as Hit,
+    RigidBody, Shape, Velocity,
 };

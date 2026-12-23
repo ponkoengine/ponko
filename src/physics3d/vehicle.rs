@@ -6,8 +6,9 @@
 use rapier3d::prelude as rp;
 use serde::{Deserialize, Serialize};
 
-use super::{CollisionGroups, LinkKind, Physics3D, from_rp, rot_from_rp, to_rp};
+use super::{LinkKind, Physics3D, from_rp, groups_to_rp, rot_from_rp, to_rp};
 use crate::collision::BodyKind;
+use crate::collision::{CollisionGroups, CollisionLayer};
 use crate::d3::Transform as Transform3D;
 use glam::{Quat, Vec3};
 use ponko_ecs::{Component, Entity, World};
@@ -356,8 +357,9 @@ pub struct Vehicle3D {
     /// How many of `wheels` there are.
     #[field(limit = 0.0..=Vehicle3D::MAX_WHEELS)]
     pub wheel_count: u32,
-    /// Which colliders the wheels roll on.
-    pub groups: CollisionGroups,
+    /// The layer the wheels are on: they roll on what it touches. The
+    /// chassis has its own, on its collider.
+    pub layer: CollisionLayer,
 }
 
 impl Default for Vehicle3D {
@@ -381,7 +383,7 @@ impl Vehicle3D {
         Self {
             wheels: [Wheel3D::default(); Self::MAX_WHEELS],
             wheel_count: 0,
-            groups: CollisionGroups::ALL,
+            layer: CollisionLayer::default(),
         }
     }
 
@@ -464,7 +466,15 @@ pub(super) fn step_vehicles(physics: &mut Physics3D, world: &mut World, dt: f32)
             return;
         }
         let body = link.body;
-        step_one(&mut physics.world, body, vehicle, gravity * rigid.gravity_scale, dt);
+        let groups = physics.layers.groups(vehicle.layer);
+        step_one(
+            &mut physics.world,
+            body,
+            vehicle,
+            groups,
+            gravity * rigid.gravity_scale,
+            dt,
+        );
     });
 }
 
@@ -476,7 +486,14 @@ struct Contact {
     normal: Vec3,
 }
 
-fn step_one(w: &mut rp::PhysicsWorld, handle: rp::RigidBodyHandle, vehicle: &mut Vehicle3D, gravity: Vec3, dt: f32) {
+fn step_one(
+    w: &mut rp::PhysicsWorld,
+    handle: rp::RigidBodyHandle,
+    vehicle: &mut Vehicle3D,
+    groups: CollisionGroups,
+    gravity: Vec3,
+    dt: f32,
+) {
     let n = (vehicle.wheel_count as usize).min(Vehicle3D::MAX_WHEELS);
     let wheels = &mut vehicle.wheels[..n];
     let Some(body) = w.bodies.get(handle) else { return };
@@ -490,7 +507,7 @@ fn step_one(w: &mut rp::PhysicsWorld, handle: rp::RigidBodyHandle, vehicle: &mut
         let inputs = wheels
             .iter()
             .any(|w| w.motor_torque != 0.0 || inputs_of(w) != w.last_inputs);
-        if !inputs && !ground_changed(w, handle, wheels, vehicle.groups) {
+        if !inputs && !ground_changed(w, handle, wheels, groups) {
             return;
         }
         if let Some(b) = w.bodies.get_mut(handle) {
@@ -515,7 +532,7 @@ fn step_one(w: &mut rp::PhysicsWorld, handle: rp::RigidBodyHandle, vehicle: &mut
     let weight = (-gravity.dot(up)).max(0.0);
 
     // Cast every wheel's ray first, against the world without the chassis.
-    let contacts = cast_wheels(w, handle, wheels, vehicle.groups, origin, rotation);
+    let contacts = cast_wheels(w, handle, wheels, groups, origin, rotation);
     let grounded = contacts[..n].iter().filter(|c| c.is_some()).count().max(1);
     // The mass each grounded wheel moves, for the low-speed limits.
     let share = mass / grounded as f32;
@@ -710,7 +727,7 @@ fn cast_wheels(
     let filter = rp::QueryFilter::default()
         .exclude_rigid_body(chassis)
         .exclude_sensors()
-        .groups(groups.to_rp());
+        .groups(groups_to_rp(groups));
     let queries = w.query_pipeline_with_filter(filter);
     let mut contacts = [None; Vehicle3D::MAX_WHEELS];
     for (contact, wheel) in contacts.iter_mut().zip(wheels) {

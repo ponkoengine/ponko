@@ -578,6 +578,10 @@ impl<'de> Deserializer<'de> for Look<'_> {
             if name == "Entity" {
                 return self.leaf(ValueSchema::Entity, || Err(Stop::Seen));
             }
+            #[cfg(any(feature = "physics", feature = "physics3d"))]
+            if name == crate::collision::CollisionLayer::NAME {
+                return self.leaf(ValueSchema::CollisionLayer, || Err(Stop::Seen));
+            }
             if self.inside.has(name) {
                 return self.leaf(ValueSchema::Opaque, || Err(Stop::Seen));
             }

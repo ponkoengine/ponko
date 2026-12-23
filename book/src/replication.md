@@ -215,7 +215,7 @@ let world = Game::new("Arena server", 1, 1)
 | `new()` | the server owns it (an orb, a door, a monster) |
 | `owned_by(peer)` | a player controls it: that client's input moves it, it is in every packet to that client whatever the budget, and that client sees it as `Replica::is_mine` |
 | `.with_priority(4.0)` | it matters more when the budget can't send everything (default 1) |
-| `.global()` | every client gets it, whatever [interest](#interest-and-the-budget) says (the match clock, a scoreboard) |
+| `.global()` | every client gets it, whatever [interest](#interest-and-the-budget) says (a flag to capture). What isn't a thing at all, such as the clock, is a [resource](#the-round-the-clock-the-score) |
 | `.stays()` | it waits for its player when they [leave](#when-a-player-leaves) (a house, a parked car) |
 | `set_owner(Some(peer))` | hands it over: clients see a new authority epoch (`Replica::epoch`) and the old owner's predictions stop counting. When that player leaves it goes back |
 
@@ -255,6 +255,69 @@ call on the server: [Levels in multiplayer](shared-levels.md).
   owns what. With any other scene the new world decides: mark its doors and monsters
   `Replicated`, and spawn the players again. The old copies leave the
   clients.
+
+## The round, the clock, the score
+
+What belongs to the whole game is a resource or a [state](states.md), as in a
+game for one player. Declare it, and everyone has the server's:
+
+```rust
+use ponko::net::{Replicate, Replication, on_server};
+use serde::{Deserialize, Serialize};
+
+#[derive(Replicate, Clone, Copy, Default)]
+struct Round {
+    number: u16,
+    #[replicate(min = 0.0, max = 600.0, step = 0.1)]
+    seconds_left: f32,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+enum Screen {
+    Lobby,
+    Playing,
+    Over,
+}
+
+/// Only the server counts.
+fn count_down(ctx: &mut Ctx) {
+    let dt = ctx.time.fixed_dt();
+    let round = ctx.world.resource_mut::<Round>();
+    round.seconds_left -= dt;
+    if round.seconds_left <= 0.0 {
+        ctx.set_state(Screen::Over); // for everyone
+    }
+}
+
+/// Everyone sees the time.
+fn show_time(ctx: &mut Ctx) {
+    let left = ctx.world.resource::<Round>().seconds_left;
+    ctx.gfx.draw_text(&format!("{left:.0}"), vec2(0.0, 200.0), 24.0, Color::WHITE);
+}
+
+let game = Game::new("Rounds", 800, 600)
+    .state(Screen::Lobby)
+    .replication(Replication::new().resource::<Round>().state::<Screen>())
+    .add(Phase::AfterPhysics, count_down.run_if(on_server).run_if(in_state(Screen::Playing)))
+    .system(show_time);
+# let _ = game;
+```
+
+- **`.resource::<T>()`** needs no setup: the resource is there from the
+  beginning, `T::default()` until something else is said. It costs traffic only
+  when it changes, in the steps its fields travel in. A client that writes to
+  it gets the server's value back, with a warning in development builds.
+- **`.state::<S>()`** takes every client where the server goes, enter and exit
+  systems included. Who joins during a round comes in there. A state that a
+  player *pushes* on top, such as a pause menu, stays their own.
+- **`.run_if(on_server)`** marks a system as one of the server's rules, where
+  it is added to the game. It runs on the host, on a dedicated server and in a
+  game played alone, and not in the menu after `leave()`.
+- After `leave()`, and in the next game, both start as they did in the first.
+
+**Which one is mine?** `ctx.net.is_mine(entity)` answers it on a client, on the
+host and alone, and `ctx.net.my_player()` is the first thing this player owns:
+their character. Something spawned in this tick counts from the next one on.
 
 ## Host and join
 
@@ -860,7 +923,7 @@ The menu, all of it:
 {{#include ../../examples/net_arena/menu.rs:menu}}
 ```
 
-The server's rules, which do nothing on a client:
+The server's rules, each added to the game with `.run_if(on_server)`:
 
 ```rust,no_run
 {{#include ../../examples/net_arena/game.rs:server}}
@@ -872,8 +935,8 @@ A client's controls, every tick:
 {{#include ../../examples/net_arena/main.rs:controls}}
 ```
 
-The bot reads its own player (`Replica::is_mine` on a client, the host's
-`Replicated` on a listen server) and steers like a player would:
+The bot asks for its own player (`ctx.net.my_player()`) and steers like a
+player would:
 
 ```rust,no_run
 {{#include ../../examples/net_arena/game.rs:bot}}

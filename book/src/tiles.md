@@ -345,8 +345,13 @@ With the `physics` feature, a level spawns fixed colliders for:
   that is thinner than its tile is a tile with a flat shape at its top and
   `one_way` set.
 
+The text property `collision_layer`, on a layer or a tile, names the
+[collision layer](physics.md#collision-layers) of these colliders:
+`collision_layer = wall`. A tile's own wins over its layer's.
+
 LDtk has no layer properties: name its layers, IntGrid values or tags with
-`LevelOptions::solid` and `LevelOptions::one_way`. Tiles side by side
+`LevelOptions::solid`, `LevelOptions::one_way` and
+`LevelOptions::collision_layer`. Tiles side by side on one collision layer
 become one collider, so nothing catches on the edges between them.
 
 ### LDtk worlds and reflected entity fields
