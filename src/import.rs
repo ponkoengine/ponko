@@ -288,12 +288,12 @@ impl crate::gfx::Graphics {
     /// Reads the clips again that `file`, an `import.json`, says.
     pub(crate) fn reload_import(&mut self, file: &str) -> Result<(), Error> {
         self.imports.forget(file);
-        self.reload_clips(|path| file_of(path) == file)
+        self.reload_sprite_clips(|path| file_of(path) == file)
     }
 
     /// Reads the clips of the files again that are `these`. What can't be
     /// read stays as it was.
-    pub(crate) fn reload_clips(&mut self, these: impl Fn(&str) -> bool) -> Result<(), Error> {
+    pub(crate) fn reload_sprite_clips(&mut self, these: impl Fn(&str) -> bool) -> Result<(), Error> {
         let known: Vec<_> = self
             .clip_files
             .known()

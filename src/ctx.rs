@@ -1461,7 +1461,7 @@ impl Ctx {
                     continue;
                 }
                 Asset::Clips => {
-                    let applied = self.gfx.reload_clips(|path| path == name);
+                    let applied = self.gfx.reload_sprite_clips(|path| path == name);
                     self.assets.report_reload(name, applied.map_err(String::from));
                     continue;
                 }
@@ -1524,7 +1524,7 @@ impl Ctx {
                         );
                         self.image_resized(&name, was, now);
                         // Cut again; what no longer fits is said where it is played.
-                        if let Err(e) = self.gfx.reload_clips(|path| path == name) {
+                        if let Err(e) = self.gfx.reload_sprite_clips(|path| path == name) {
                             eprintln!("ponko: {e}");
                         }
                         resized.push(now);

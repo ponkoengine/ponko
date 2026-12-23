@@ -591,6 +591,9 @@ impl SpriteAnimator {
         let frame = set.read(|clips| {
             let mut clip = find(clips, &self.clip)?;
             let mut left = f64::from(dt) * 1000.0 * f64::from(self.speed.max(0.0));
+            if !left.is_finite() {
+                left = 0.0; // it would never get there
+            }
             if self.at.new {
                 self.at.new = false;
                 set.begins(clip, 0, event);
