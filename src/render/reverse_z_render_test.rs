@@ -139,6 +139,7 @@ fn temporal_ao_turns_its_slices_without_pulsing_the_far_field() {
     // rotation it is exactly still).
     let Some(mut stage) = stage(0.01) else { return };
     stage.ctx.scene3d.post.ao_temporal = true;
+    stage.ctx.scene3d.post.ao_half_resolution = false;
     let rows = field_rows(&stage);
     let settled = crop(&stage.settled(48), rows.clone());
     let still = Tolerance {
