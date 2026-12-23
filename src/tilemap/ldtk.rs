@@ -66,6 +66,9 @@ fn tilesets(defs: &Value, path: &str) -> (Vec<Tileset>, Vec<i64>) {
             count: columns.saturating_mul(rows),
             margin: num_or(t, "padding", 0.0) as u32,
             spacing: num_or(t, "spacing", 0.0) as u32,
+            offset: Vec2::ZERO,
+            fits_cell: false,
+            keeps_aspect: false,
             tiles,
         });
         uids.push(num_or(t, "uid", -1.0) as i64);
@@ -287,6 +290,7 @@ pub(super) fn read(text_: &str, path: &str, wanted: Option<&str>, reader: &mut R
                 LayerKind::Tiles(TileLayer {
                     size,
                     cell_size: Vec2::splat(grid),
+                    tile_pivot: Vec2::new(factor("tilePivotX"), factor("tilePivotY")),
                     tiles,
                     int_grid,
                     int_grid_names,
@@ -301,6 +305,8 @@ pub(super) fn read(text_: &str, path: &str, wanted: Option<&str>, reader: &mut R
                 num_or(l, "__pxTotalOffsetY", 0.0) as f32,
             ),
             parallax: Vec2::ONE - Vec2::new(factor("parallaxFactorX"), factor("parallaxFactorY")),
+            repeat_x: false,
+            repeat_y: false,
             opacity: num_or(l, "__opacity", 1.0) as f32,
             tint: Color::WHITE,
             visible: flag(l, "visible", true),

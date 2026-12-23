@@ -173,8 +173,10 @@ mod chart;
 mod color_picker;
 #[cfg(all(test, feature = "3d"))]
 mod dense_alloc_tests;
+mod events;
 mod group_fade;
 mod immediate;
+mod layout;
 mod navigation;
 #[cfg(feature = "3d")]
 pub(crate) mod panel3d;
@@ -188,6 +190,7 @@ mod retained_locale;
 mod rich;
 mod same_frame;
 mod table;
+mod text_input;
 mod toast;
 pub mod touch;
 mod widgets;
@@ -203,7 +206,9 @@ pub use build::{UiBuilder, UiLayout, UiTheme};
 pub use chart::{UiChartKind, UiChartOptions};
 pub use color_picker::{UiColorPickerOptions, UiColorPickerParts};
 pub use immediate::{UiImmediate, UiImmediateFrame};
+pub use layout::{UiAlign, UiCorners, UiPin, UiSpread};
 pub use navigation::{UiDirection, UiHeldInput, UiNavigation};
+pub(crate) use retained::UiUsed;
 pub use retained::{ScreenMode, Ui, UiEvent, UiId, UiInput, UiPaint, UiWidget};
 pub use table::{UiColumn, UiSortDirection, UiTableOptions};
 pub use toast::{ToastBuilder, ToastKind, ToastPlace};

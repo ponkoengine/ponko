@@ -512,6 +512,8 @@ impl Client {
             }
             return;
         };
+        // An answer to an input that wasn't made yet says nothing.
+        let input_ack = input_ack.filter(|&a| inputs.as_deref().is_none_or(|i| i.made(a)));
         let hz = if self.hz > 0.0 { self.hz } else { 60.0 };
         let remote_time = tick as f64 / hz;
         match self.latest {

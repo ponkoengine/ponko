@@ -7,12 +7,13 @@ use eframe::egui::{
 };
 
 use super::list::{self, Item, Sort, State};
-use super::{BUILT_IN, DraggedFile, FAVOURITES, Files, RECENT, parent, special_title};
+use super::{BUILT_IN, DraggedFile, FAVOURITES, Files, RECENT, find_uses, parent, special_title, take_drop};
 use crate::editor::{Editor, Request};
 use crate::import::Target;
+use crate::log::Level as Weight;
 use crate::project::{AssetKind, Project};
 use crate::theme::{self, Theme, size, space, theme};
-use crate::{files, icons, settings, widgets};
+use crate::{files, icons, rearrange, settings, widgets};
 
 /// The icon of an item and its colour.
 fn icon(item: &Item, t: &Theme) -> (&'static str, egui::Color32) {
@@ -69,17 +70,20 @@ impl Files {
             self.pick(&item.name);
         }
         let gone = item.state == State::Missing || item.state == State::Code;
-        if !item.folder && !gone {
-            if response.dragged() {
-                let files = self.items.iter().filter(|i| !i.folder && i.state != State::Missing);
-                let all = files.filter(|i| self.picked.contains(&i.name) || i.name == item.name);
-                let all: Vec<String> = all.map(|i| i.name.clone()).collect();
-                ghost(ui, item, all.len());
-                response.dnd_set_drag_payload(DraggedFile(item.name.clone(), all));
-                ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
-            }
+        if response.dragged() && !gone && item.name != BUILT_IN {
+            let there = self
+                .items
+                .iter()
+                .filter(|i| !matches!(i.state, State::Missing | State::Code));
+            let all = there.filter(|i| self.picked.contains(&i.name) || i.name == item.name);
+            let (folders, files): (Vec<_>, Vec<_>) = all.partition(|i| i.folder);
+            ghost(ui, item, folders.len() + files.len());
+            let names = |items: Vec<&Item>| items.into_iter().map(|i| i.name.clone()).collect();
+            response.dnd_set_drag_payload(DraggedFile(item.name.clone(), names(files), names(folders)));
+            ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
         } else if item.folder && item.name != BUILT_IN {
             editor.drop_spot(response.rect, Target::Folder(item.name.clone()));
+            take_drop(ui, editor, response, &item.name);
         }
         if !item.name.ends_with(':') {
             response.context_menu(|ui| self.menu(ui, editor, item));
@@ -319,7 +323,11 @@ impl Files {
         };
         match name_box(ui, at, ("rename", &from), &mut name) {
             Typing::Goes => self.renaming = Some((from, name)),
-            Typing::Done => self.rename(editor, &from, &name),
+            Typing::Done => {
+                if let Err(error) = files::rename(editor, &from, &name) {
+                    editor.toast(Weight::Error, error);
+                }
+            }
             Typing::Given => {}
         }
     }
@@ -408,8 +416,12 @@ impl Files {
             ui.separator();
         }
         if one && !item.folder {
-            if item.state != State::Code && entry(ui, icons::MAGNIFYING_GLASS, "Find What Uses It", None, false) {
-                self.search = list::search_uses(&item.name);
+            if item.state != State::Code && !item.is_built_in() {
+                let keys = egui::KeyboardShortcut::new(egui::Modifiers::ALT, Key::F12);
+                if widgets::menu_item(ui, icons::LINK, "Find Uses", Some(&keys), true).clicked() {
+                    ui.close();
+                    find_uses(editor, &item.name);
+                }
             }
             if entry(ui, icons::COPY, "Copy Path", None, false) {
                 ui.ctx().copy_text(item.name.clone());
@@ -447,7 +459,7 @@ impl Files {
             self.start_rename(&item.name);
         }
         if entry(ui, icons::TRASH, "Move to Trash", Some(Key::Delete), false) {
-            self.delete(editor, chosen);
+            rearrange::delete(editor, chosen);
         }
     }
 
@@ -562,6 +574,9 @@ impl Files {
         if !folder.ends_with(':') {
             editor.drop_spot(rect, Target::Folder(folder.to_string()));
         }
+        if !folder.ends_with(':') {
+            take_drop(ui, editor, &response, folder);
+        }
         if response.clicked() {
             self.go_to(folder);
         }
@@ -571,7 +586,7 @@ impl Files {
     }
 
     /// What is selected, or how much there is.
-    pub(super) fn footer(&mut self, ui: &mut Ui, editor: &Editor) {
+    pub(super) fn footer(&mut self, ui: &mut Ui, editor: &mut Editor) {
         let t = theme(ui);
         let frame = egui::Frame::new()
             .fill(t.panel)
@@ -634,7 +649,7 @@ impl Files {
                         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
                     }
                     if used.clicked() {
-                        self.search = list::search_uses(&item.name);
+                        find_uses(editor, &item.name);
                     }
                 });
             });

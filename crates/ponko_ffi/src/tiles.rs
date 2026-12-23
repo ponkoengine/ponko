@@ -208,6 +208,12 @@ pub struct PonkoTileMap {
     /// hole. Writable in place, until the entity is despawned, loses its
     /// map, or gets a new one.
     pub tiles: *mut u16,
+    /// How each tile is flipped (`PONKO_TILE_FLIP_X` and the others), in the
+    /// order of `tiles`; null while no tile of the map was ever flipped. A
+    /// tile written into a level's map keeps the flip of the one it replaces
+    /// unless you write 0 here too. Valid like `tiles`, but read the map again
+    /// after `ponko_tilemap_set_flipped`, which may make it.
+    pub flips: *mut u8,
 }
 
 /// A tile with nothing in it.
@@ -310,6 +316,11 @@ pub unsafe extern "C" fn ponko_tilemap_get(
                         // The Vec's buffer doesn't move when the map's entity
                         // changes archetype; it lives until the map is dropped.
                         tiles: m.tiles.as_mut_ptr(),
+                        flips: if m.flips.len() == m.tiles.len() {
+                            m.flips.as_mut_ptr()
+                        } else {
+                            std::ptr::null_mut()
+                        },
                     },
                 )
             })

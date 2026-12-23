@@ -851,6 +851,7 @@ impl SharedSources {
 }
 
 /// Folders we look in for `assets/`, in order:
+/// 0. the editor's levels that aren't saved (`played.rs`)
 /// 1. next to `Cargo.toml` when started with `cargo run` (`CARGO_MANIFEST_DIR`)
 /// 2. next to the executable (shipped games)
 /// 3. the bundle's `Contents/Resources` when the executable is in a macOS
@@ -874,6 +875,9 @@ pub(crate) struct AssetRoot {
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn labelled_asset_roots() -> Vec<AssetRoot> {
     let mut found: Vec<(PathBuf, &'static str)> = Vec::new();
+    if let Some(dir) = crate::played::asked(crate::played::EDITS) {
+        found.push((PathBuf::from(dir), "not saved yet in the editor"));
+    }
     if let Some(dir) = std::env::var_os("CARGO_MANIFEST_DIR") {
         found.push((PathBuf::from(dir).join("assets"), "next to Cargo.toml"));
     }
@@ -1251,6 +1255,21 @@ pub(crate) fn read(path: &Path) -> std::io::Result<Vec<u8>> {
     std::fs::read(path)
 }
 
+/// Where asset `name` is on the disk, or would be if it were there; `None`
+/// for one in a pack.
+pub(crate) fn place_of(sources: &SharedSources, name: &str) -> Option<PathBuf> {
+    match sources.locate(name) {
+        Some(Origin::File(file)) => Some(file),
+        Some(_) => None,
+        #[cfg(target_arch = "wasm32")]
+        None => None,
+        #[cfg(not(target_arch = "wasm32"))]
+        None if Path::new(name).is_absolute() => Some(name.into()),
+        #[cfg(not(target_arch = "wasm32"))]
+        None => write_path(&asset_roots(), name).ok(),
+    }
+}
+
 /// Where [`write`] puts `name` given asset folders `roots`: over the first
 /// existing file, else into the first folder that exists (or the first one).
 #[cfg(not(target_arch = "wasm32"))]
@@ -1273,7 +1292,11 @@ pub(crate) fn write_path(roots: &[PathBuf], name: &str) -> Result<PathBuf, Strin
 /// of the new one.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn write(name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
-    let path = write_path(&asset_roots(), name)?;
+    // The editor's copies of what isn't saved go with this run.
+    let edits = crate::played::asked(crate::played::EDITS).map(PathBuf::from);
+    let mut roots = asset_roots();
+    roots.retain(|root| Some(root) != edits.as_ref());
+    let path = write_path(&roots, name)?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("could not create {}: {e}", dir.display()))?;
     }
@@ -1486,10 +1509,6 @@ pub(crate) fn remove_web_file(name: &str) {
 }
 
 #[cfg(target_arch = "wasm32")]
-#[cfg_attr(
-    not(feature = "editor"),
-    expect(dead_code, reason = "only the editor asks for paths in a browser")
-)]
 pub(crate) fn resolve(name: &str) -> Result<PathBuf, String> {
     find_file(name).map_err(|wrong| missing_message(name, wrong.as_deref(), &[]))
 }

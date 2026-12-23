@@ -876,7 +876,7 @@ jobs:
       # A game drawn into its host's texture (skipped without a GPU).
       - name: Tests, embed
         if: ${{ !cancelled() }}
-        run: cargo test -p ponko --features embed,3d --test embed --test builtin_shapes
+        run: cargo test -p ponko --features embed,3d --test embed --test builtin_shapes --test level_pictures
       # `.aseprite` source files loaded without an export beside them.
       - name: Tests, aseprite-source
         if: ${{ !cancelled() }}

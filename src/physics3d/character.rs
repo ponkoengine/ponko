@@ -5,7 +5,7 @@ use rapier3d::control::{CharacterAutostep, CharacterCollision, CharacterLength, 
 use rapier3d::prelude as rp;
 use serde::{Deserialize, Serialize};
 
-use super::{LinkKind, Physics3D, from_rp, groups_to_rp, to_rp};
+use super::{Collider3D, Link, LinkKind, Physics3D, from_rp, groups_to_rp, to_rp};
 use crate::collision::{CollisionLayer, CollisionLayers};
 use glam::Vec3;
 use ponko_ecs::{Component, Entity, World};
@@ -116,6 +116,57 @@ impl Character3D {
         self.layer = layer.into();
         self
     }
+
+    /// The collider that covers what this character does, on an entity at the
+    /// same place: a capsule that stands on the entity's position, as the
+    /// character's feet do, with its layer. For a dead body, a hit test or a
+    /// copy of the player.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// let hero = ponko::d3::Character::new(1.8, 0.3);
+    /// let body = hero.collider();
+    /// assert_eq!(body.shape, ponko::d3::Shape::Capsule { height: 1.8, radius: 0.3 });
+    /// assert_eq!(body.offset, vec3(0.0, 0.9, 0.0));
+    /// ```
+    #[must_use]
+    pub fn collider(&self) -> Collider3D {
+        let height = self.height.max(2.0 * self.radius);
+        Collider3D::capsule(height, self.radius)
+            .offset(Vec3::Y * height * 0.5)
+            .layer(self.layer)
+    }
+
+    /// Whether there is room for this character with its feet at `feet`:
+    /// nothing solid that its layer collides with is in its capsule, as of
+    /// the last physics step. `entity` is its own, which it looks through and
+    /// whose scale it takes; `None` for a character that isn't there yet. It
+    /// may stand on the ground and touch a wall.
+    ///
+    /// Ask before it stands up from a crouch, before a teleport, or for a
+    /// place to spawn at.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::d3::{Character, Transform};
+    ///
+    /// fn stand_up(ctx: &mut Ctx) {
+    ///     let Ctx { world, physics3d, .. } = ctx;
+    ///     world.query::<(Entity, &Transform, &mut Character)>().for_each(|(e, t, hero)| {
+    ///         let standing = Character { height: 1.8, ..*hero };
+    ///         if standing.fits(physics3d, e, t.position) {
+    ///             *hero = standing;
+    ///         }
+    ///     });
+    /// }
+    /// # Game::new("t", 1, 1).physics3d(Vec3::NEG_Y).sim_system(stand_up).run_headless(1);
+    /// ```
+    #[must_use]
+    pub fn fits(&self, physics: &Physics3D, entity: impl Into<Option<Entity>>, feet: Vec3) -> bool {
+        let link = entity.into().and_then(|e| physics.link(e));
+        let capsule = Capsule::of(self, link.map_or(Vec3::ONE, Link::character_scale));
+        feet.is_finite() && !capsule.overlaps(physics, link.map(|l| l.body), feet)
+    }
 }
 
 /// What a character's body is made of: change these and it's rebuilt.
@@ -149,6 +200,20 @@ impl Capsule {
     pub(super) fn shape(self) -> rp::Capsule {
         rp::Capsule::new_y(self.half_height, self.radius)
     }
+    /// Whether something solid is in it with its feet at `feet`, but for
+    /// `body`, its own, and for what it only touches.
+    fn overlaps(self, physics: &Physics3D, body: Option<rp::RigidBodyHandle>, feet: Vec3) -> bool {
+        let groups = groups_to_rp(physics.layers.groups(self.layer));
+        let mut filter = rp::QueryFilter::default().exclude_sensors().groups(groups);
+        if let Some(body) = body {
+            filter = filter.exclude_rigid_body(body);
+        }
+        // A bit smaller all around: it stands on the ground it was put on.
+        let shape = rp::Capsule::new_y(self.half_height, (self.radius - 2.0 * SKIN).max(1e-3));
+        let pose = rp::Pose::from_translation(to_rp(feet + Vec3::Y * self.center()));
+        let queries = physics.world.query_pipeline_with_filter(filter);
+        queries.intersect_shape(pose, &shape).next().is_some()
+    }
     pub(super) fn collider(self, e: Entity, layers: &CollisionLayers) -> rp::Collider {
         rp::ColliderBuilder::new(rp::SharedShape::new(self.shape()))
             .translation(rp::Vector::new(0.0, self.center(), 0.0))
@@ -159,6 +224,16 @@ impl Capsule {
             .active_events(rp::ActiveEvents::COLLISION_EVENTS)
             .user_data(u128::from(e.to_bits()))
             .build()
+    }
+}
+
+impl Link {
+    /// The scale its character's capsule was made with.
+    fn character_scale(&self) -> Vec3 {
+        match self.kind {
+            LinkKind::Character(capsule) => capsule.scale,
+            _ => Vec3::ONE,
+        }
     }
 }
 
@@ -247,6 +322,7 @@ fn plan_from(
     dt: f32,
     hit: impl FnMut(CharacterCollision),
 ) -> Plan {
+    crate::collision::check_max_slope(c.max_slope);
     let gravity = physics.gravity;
     let up = Vec3::Y;
     let controller = KinematicCharacterController {
@@ -365,10 +441,7 @@ impl Physics3D {
         }
         let link = self.link(entity);
         let body = link.map(|l| l.body);
-        let scale = match link.map(|l| l.kind) {
-            Some(LinkKind::Character(capsule)) => capsule.scale,
-            _ => Vec3::ONE,
-        };
+        let scale = link.map_or(Vec3::ONE, Link::character_scale);
         let plan = plan_from(self, body, Capsule::of(character, scale), character, feet, dt, |_| {});
         character.velocity = plan.velocity_after();
         character.grounded = plan.moved.grounded;

@@ -95,6 +95,11 @@ pub(crate) struct Extra {
     /// Which tab, radio button or pop-up entry it is; the item a list row
     /// shows (`usize::MAX`: none).
     pub index: usize,
+    /// What a text field shows while it is empty, the string table key that
+    /// comes from, and how many characters it takes.
+    pub placeholder: String,
+    pub placeholder_key: Option<Box<str>>,
+    pub max_length: Option<usize>,
     /// A number field's number.
     pub number: Number,
     /// What it shows when the pointer rests on it.
@@ -1525,6 +1530,7 @@ impl Ui {
         if let Some(n) = self.node_mut(id) {
             n.parent = Some(parent);
         }
+        self.refit(id);
         true
     }
 
@@ -1631,7 +1637,8 @@ impl Ui {
     }
 
     /// The secondary button or the menu input: opens a context menu.
-    pub(super) fn context_input(&mut self, input: &UiInput) {
+    /// True if one opened.
+    pub(super) fn context_input(&mut self, input: &UiInput) -> bool {
         let from = if input.secondary {
             self.hit_test(input.pointer)
         } else {
@@ -1645,7 +1652,7 @@ impl Ui {
             at = self.parent(id);
         }
         let Some((id, entries)) = at.and_then(|id| Some((id, self.context_menu(id)?.to_vec()))) else {
-            return;
+            return false;
         };
         if input.secondary && self.can_focus(id) {
             self.focus = Some(id);
@@ -1657,6 +1664,7 @@ impl Ui {
             vec2(r.min.x, r.max.y)
         };
         self.open_popup(id, entries, place, 0.0, None, true);
+        true
     }
 
     // ---- input --------------------------------------------------------------
@@ -1674,7 +1682,9 @@ impl Ui {
         if escape {
             self.widgets.capturing = None;
             self.consumed = true;
+            self.used.cancel = true;
         } else if let Some(binding) = input.captured.clone() {
+            self.used.captured = Some(binding.clone());
             self.widgets.capturing = None;
             self.consumed = true;
             let changed = self.binding(id) != Some(&binding);
@@ -1749,7 +1759,7 @@ impl Ui {
     pub(super) fn drop_at(&mut self, item: UiId, pointer: Vec2) {
         self.drag = None;
         if let Some(target) = self.drop_target_at(item, pointer) {
-            self.events.push_back(UiEvent::Dropped(item, target));
+            self.events.push(UiEvent::Dropped(item, target));
         }
     }
 
@@ -1924,7 +1934,7 @@ impl Ui {
             }
             if self.is_drop_target(id) {
                 self.widgets.carrying = None;
-                self.events.push_back(UiEvent::Dropped(item, id));
+                self.events.push(UiEvent::Dropped(item, id));
                 // The item may stop being focusable with its target.
                 return;
             }
@@ -1963,7 +1973,7 @@ impl Ui {
                 let context = self.widgets.popup.is_some_and(|p| p.context);
                 self.close_popup();
                 if context {
-                    self.events.push_back(UiEvent::Chosen(owner, index as u32));
+                    self.events.push(UiEvent::Chosen(owner, index as u32));
                 } else {
                     self.choose(owner, index);
                 }
@@ -1971,7 +1981,7 @@ impl Ui {
             UiWidget::KeyBinding => self.widgets.capturing = Some(id),
             UiWidget::List => {
                 if self.selected(id).is_some() {
-                    self.events.push_back(UiEvent::Submitted(id));
+                    self.events.push(UiEvent::Submitted(id));
                 }
             }
             UiWidget::NumberField => self.commit_number(id),
@@ -2057,7 +2067,7 @@ impl Ui {
             if let Some(e) = self.extra_mut(list) {
                 e.list.rows_changed = false;
             }
-            self.events.push_back(UiEvent::RowsShown(list));
+            self.events.push(UiEvent::RowsShown(list));
         }
         self.widgets.scratch = lists;
     }

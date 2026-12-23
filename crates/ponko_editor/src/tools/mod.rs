@@ -172,7 +172,13 @@ pub trait Tool {
     fn cancel(&mut self, _view: &mut View) {}
 
     /// Its options, in the bar beside the tools.
+    ///
+    /// Drawn only if [`has_bar`](Self::has_bar) says there is something.
     fn bar(&mut self, _ui: &mut Ui, _editor: &mut Editor) {}
+
+    fn has_bar(&self) -> bool {
+        false
+    }
 }
 
 pub struct ToolDef {

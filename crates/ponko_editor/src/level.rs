@@ -312,6 +312,15 @@ impl Level {
         }
     }
 
+    /// The editor itself changed the file from `old` to `new`, and did the
+    /// same to the level.
+    pub fn file_rewritten(&mut self, old: &[u8], new: &[u8]) {
+        if settings::hash(old) == self.known {
+            self.known = settings::hash(new);
+            self.outside = None;
+        }
+    }
+
     /// Makes the level what the file has now, as one step to undo.
     ///
     /// # Errors

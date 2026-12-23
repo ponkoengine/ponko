@@ -76,7 +76,7 @@ struct Held {
 
 impl Held {
     fn learn(&mut self, view: &View) {
-        let of = Some((view.doc.revision(), view.locked.len(), view.is_solid()));
+        let of = Some((view.doc.outline(), view.locked.len(), view.is_solid()));
         if self.of == of && self.ids == view.selection.ids() {
             return;
         }
@@ -558,6 +558,10 @@ impl Tool for Transform {
 
     fn has_handle(&self) -> bool {
         self.hot.is_some()
+    }
+
+    fn has_bar(&self) -> bool {
+        true
     }
 
     fn bar(&mut self, ui: &mut Ui, editor: &mut Editor) {

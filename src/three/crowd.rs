@@ -698,6 +698,22 @@ fn check_instances(instances: &[CrowdInstance], clips: u32) -> Result<(), Error>
 }
 
 impl CrowdData {
+    /// Whether the baked poses of `section`'s level mirror its mesh (a
+    /// mirrored armature): most of its joints' matrices in the first frame.
+    #[cfg(feature = "window")]
+    pub(crate) fn bake_mirrors(&self, section: &Section) -> bool {
+        let rows = &self.texels[section.start as usize..][..section.slots as usize * 3];
+        let sign = |[x, y, z]: &[[f32; 4]; 3]| {
+            let [x, y, z] = [x, y, z].map(|r| Vec3::from_slice(r));
+            match x.cross(y).dot(z) {
+                d if d < 0.0 => 1,
+                d if d > 0.0 => -1,
+                _ => 0,
+            }
+        };
+        rows.as_chunks::<3>().0.iter().map(sign).sum::<i32>() > 0
+    }
+
     /// Moves every character by `-delta`, for a world origin shift (see
     /// `Graphics::shift_origin`): its record's translation and culling box,
     /// and the crowd's box. The animation words stay as they are.

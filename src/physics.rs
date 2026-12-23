@@ -15,7 +15,7 @@ use rapier2d::prelude as rp;
 use serde::{Deserialize, Serialize};
 
 use crate::collision::{BodyKind, CollisionStarted, CollisionStopped};
-use crate::collision::{CollisionGroups, CollisionLayer, CollisionLayers, Pair, Side};
+use crate::collision::{CollisionGroups, CollisionLayer, CollisionLayers, Pair, Side, capsule_half_line};
 use crate::d2::Transform as Transform2D;
 use crate::hierarchy::{self, Disabled, Drawn};
 use crate::physics_links::LinkTable;
@@ -143,9 +143,10 @@ pub enum Shape {
         #[field(range = 0.0..=1000.0, unit = "px", handle = "box")]
         size: Vec2,
     },
-    /// A vertical capsule: `height` between the centers of its round ends.
+    /// A vertical capsule, `height` tall from end to end. One less than
+    /// twice the radius tall is a ball of that radius.
     Capsule {
-        /// Distance between the centers of the round ends.
+        /// The whole height, from end to end.
         #[field(range = 0.0..=500.0, unit = "px")]
         height: f32,
         /// Radius of the round ends.
@@ -281,7 +282,9 @@ impl Collider {
     pub fn rect(size: Vec2) -> Self {
         Self::of(Shape::Rect { size })
     }
-    /// A vertical capsule (good for characters).
+    /// A vertical capsule (good for characters), `height` tall from end to
+    /// end, round ends included. One less than twice the radius tall is a
+    /// ball of that radius.
     ///
     /// ```
     /// use ponko::prelude::*;
@@ -356,14 +359,10 @@ impl Collider {
                 radius: radius * by.max_element(),
             },
             Shape::Rect { size } => Shape::Rect { size: size * by },
-            Shape::Capsule { height, radius } => {
-                let whole = (height + 2.0 * radius) * by.y;
-                let radius = radius * by.x;
-                Shape::Capsule {
-                    height: (whole - 2.0 * radius).max(0.0),
-                    radius,
-                }
-            }
+            Shape::Capsule { height, radius } => Shape::Capsule {
+                height: height * by.y,
+                radius: radius * by.x,
+            },
             Shape::Polygon { points, count } => Shape::Polygon {
                 points: points.map(|p| p * scale),
                 count,
@@ -1064,7 +1063,7 @@ fn collider_of(c: Collider, groups: CollisionGroups, character: bool, e: Entity)
             rp::ColliderBuilder::cuboid((size.x * 0.5).max(f32::EPSILON), (size.y * 0.5).max(f32::EPSILON))
         }
         Shape::Capsule { height, radius } => {
-            rp::ColliderBuilder::capsule_y((height * 0.5).max(0.0), radius.max(f32::EPSILON))
+            rp::ColliderBuilder::capsule_y(capsule_half_line(height, radius), radius.max(f32::EPSILON))
         }
         Shape::Polygon { .. } => {
             // No area: a sliver of a ball instead.

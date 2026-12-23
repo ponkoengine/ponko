@@ -207,6 +207,7 @@ fn unicode_text_selection_editing_and_submission() {
         },
     );
     assert_eq!(ui.text(field), Some("é"));
+    ui.events().for_each(drop);
     ui.frame(
         vec2(800.0, 600.0),
         &UiInput {
@@ -254,15 +255,6 @@ fn dropping_a_half_read_events_iterator_keeps_the_rest_queued() {
     drop(events);
     assert_eq!(ui.events().collect::<Vec<_>>(), [UiEvent::Submitted(field)]);
     assert_eq!(ui.events().next(), None);
-}
-
-#[test]
-fn untaken_events_are_gone_after_the_next_frame() {
-    let (mut ui, field) = two_queued_events();
-    assert_eq!(ui.events().next(), Some(UiEvent::Changed(field)));
-    ui.frame(vec2(800.0, 600.0), &UiInput::default());
-    assert_eq!(ui.events().count(), 0, "Submitted was never taken");
-    assert_eq!(ui.next_event(), None);
 }
 
 #[test]
@@ -464,7 +456,7 @@ fn toggle_slider_wheel_and_no_release_without_press() {
             ..Default::default()
         },
     );
-    assert_eq!(ui.events().count(), 0);
+    assert_eq!(ui.events().collect::<Vec<_>>(), [UiEvent::Changed(slider)], "no click");
 }
 
 #[test]
@@ -1462,11 +1454,11 @@ fn a_node_with_pointer_events_off_passes_the_click_through() {
         }
         ui.events().collect()
     };
-    // The same screen twice: a decoration over a button, with and without the builder call.
+    // The same screen twice: a pane beside a button, lying over it, with and without the builder call.
     let build = |through: bool| {
         let (mut ui, root) = scene();
         let button = ui.button(root, "Behind").layout(UiLayout::fixed(80.0, 40.0)).id();
-        let mut overlay = ui.panel(button).layout(UiLayout::anchored(0.0, 0.0, 1.0, 1.0));
+        let mut overlay = ui.panel(root).layout(UiLayout::anchored(0.0, 0.0, 1.0, 1.0));
         if through {
             overlay = overlay.pointer_events(false);
         }

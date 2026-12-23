@@ -7,6 +7,9 @@
 //! frame ended, for frame systems and the UI, and since the last tick
 //! ended, for simulation systems. An event goes into both; each is cleared
 //! on its own; a query reads the one of the system that is running.
+//!
+//! A button the UI used (the key that chose "Resume") is the UI's until it
+//! is let go: ticks see it up, frames see it as it is.
 
 /// Who reads the input now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -67,11 +70,23 @@ pub(crate) struct Edge {
     pub(crate) released: bool,
 }
 
+impl Edge {
+    /// The button went down (`true`) or came up.
+    #[inline]
+    fn turn(&mut self, down: bool) {
+        if down {
+            self.pressed = true;
+        } else {
+            self.released = true;
+        }
+    }
+}
+
 impl Since<Edge> {
     /// The button went down (`true`) or came up.
     #[inline]
     pub(crate) fn turned(&mut self, down: bool) {
-        self.both(|e| if down { e.pressed = true } else { e.released = true });
+        self.both(|e| e.turn(down));
     }
 }
 
@@ -79,7 +94,9 @@ impl Since<Edge> {
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Button {
     down: bool,
-    /// Whether it was down when the last tick ended.
+    /// Whether it is down for ticks: not while the UI has it.
+    down_in_ticks: bool,
+    /// Whether it was down, for ticks, when the last tick ended.
     down_at_tick: bool,
     edges: Since<Edge>,
 }
@@ -90,6 +107,15 @@ impl Button {
         self.down
     }
 
+    /// Whether it is down for `reader`.
+    #[inline]
+    pub(crate) fn down_for(&self, reader: Reader) -> bool {
+        match reader {
+            Reader::Frame => self.down,
+            Reader::Tick | Reader::Again => self.down_in_ticks,
+        }
+    }
+
     #[inline]
     pub(crate) fn edge(&self, reader: Reader) -> Edge {
         *self.edges.of(reader)
@@ -97,15 +123,36 @@ impl Button {
 
     #[inline]
     pub(crate) fn set(&mut self, down: bool) {
+        self.set_both(down, down);
+    }
+
+    /// It is `down`, and `in_ticks` for ticks (what the UI has left out).
+    #[inline]
+    pub(crate) fn set_both(&mut self, down: bool, in_ticks: bool) {
         if self.down != down {
-            self.edges.turned(down);
+            self.edges.frame.turn(down);
             self.down = down;
         }
+        if self.down_in_ticks != in_ticks {
+            self.edges.tick.turn(in_ticks);
+            self.down_in_ticks = in_ticks;
+        }
+    }
+
+    /// The UI used what went down or up here: the next tick sees only what
+    /// is left without it.
+    pub(crate) fn taken(&mut self) {
+        if !self.down {
+            // Pressed and let go: not even the letting go is seen.
+            self.down_at_tick = self.down_in_ticks;
+        }
+        self.paused();
     }
 
     /// It is down, and not because someone pressed it.
     pub(crate) fn hold(&mut self) {
         self.down = true;
+        self.down_in_ticks = true;
         self.down_at_tick = true;
     }
 
@@ -123,7 +170,7 @@ impl Button {
     #[inline]
     pub(crate) fn end_tick(&mut self) {
         self.edges.tick = Edge::default();
-        self.down_at_tick = self.down;
+        self.down_at_tick = self.down_in_ticks;
     }
 
     /// The simulation is paused: the next tick sees what is different from
@@ -131,8 +178,8 @@ impl Button {
     #[inline]
     pub(crate) fn paused(&mut self) {
         self.edges.tick = Edge {
-            pressed: self.down && !self.down_at_tick,
-            released: !self.down && self.down_at_tick,
+            pressed: self.down_in_ticks && !self.down_at_tick,
+            released: !self.down_in_ticks && self.down_at_tick,
         };
     }
 }

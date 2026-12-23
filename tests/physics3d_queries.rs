@@ -145,7 +145,7 @@ fn any_non_zero_direction_is_normalized() {
                 p.cast_ray(Vec3::ZERO, vec3(1e-3, 0.0, 0.0), 100.0, NO_FILTER),
                 p.cast_sphere(Vec3::ZERO, 0.5, vec3(40.0, 0.0, 0.0), 100.0, NO_FILTER),
                 p.cast_box(Vec3::ZERO, Vec3::ONE, Q, vec3(40.0, 0.0, 0.0), 100.0, NO_FILTER),
-                p.cast_capsule(Vec3::ZERO, 0.0, 0.5, vec3(40.0, 0.0, 0.0), 100.0, NO_FILTER),
+                p.cast_capsule(Vec3::ZERO, 1.0, 0.5, vec3(40.0, 0.0, 0.0), 100.0, NO_FILTER),
             ]
             .map(|h| h.expect("hits").distance)
         },
@@ -165,7 +165,7 @@ fn a_zero_or_non_finite_direction_finds_nothing() {
                 all.push(p.cast_ray(Vec3::ZERO, dir, 100.0, NO_FILTER).is_some());
                 all.push(p.cast_sphere(Vec3::ZERO, 0.5, dir, 100.0, NO_FILTER).is_some());
                 all.push(p.cast_box(Vec3::ZERO, Vec3::ONE, Q, dir, 100.0, NO_FILTER).is_some());
-                all.push(p.cast_capsule(Vec3::ZERO, 0.4, 0.2, dir, 100.0, NO_FILTER).is_some());
+                all.push(p.cast_capsule(Vec3::ZERO, 0.8, 0.2, dir, 100.0, NO_FILTER).is_some());
                 p.cast_ray_all(Vec3::ZERO, dir, 100.0, NO_FILTER, &mut any);
                 all.push(!any.is_empty());
             }
@@ -186,7 +186,7 @@ fn a_negative_or_nan_range_finds_nothing_and_an_infinite_one_works() {
                 bad.push(p.cast_ray(Vec3::ZERO, Vec3::X, max, NO_FILTER).is_some());
                 bad.push(p.cast_sphere(Vec3::ZERO, 0.5, Vec3::X, max, NO_FILTER).is_some());
                 bad.push(p.cast_box(Vec3::ZERO, Vec3::ONE, Q, Vec3::X, max, NO_FILTER).is_some());
-                bad.push(p.cast_capsule(Vec3::ZERO, 0.4, 0.2, Vec3::X, max, NO_FILTER).is_some());
+                bad.push(p.cast_capsule(Vec3::ZERO, 0.8, 0.2, Vec3::X, max, NO_FILTER).is_some());
                 bad.push(p.closest_point(Vec3::ZERO, max, NO_FILTER).is_some());
                 p.cast_ray_all(Vec3::ZERO, Vec3::X, max, NO_FILTER, &mut any);
                 bad.push(!any.is_empty());
@@ -222,7 +222,7 @@ fn a_non_finite_origin_or_rotation_finds_nothing() {
             let mut found = vec![
                 p.cast_ray(nan, Vec3::X, 10.0, NO_FILTER).is_some(),
                 p.cast_sphere(nan, 1.0, Vec3::X, 10.0, NO_FILTER).is_some(),
-                p.cast_capsule(nan, 1.0, 1.0, Vec3::X, 10.0, NO_FILTER).is_some(),
+                p.cast_capsule(nan, 3.0, 1.0, Vec3::X, 10.0, NO_FILTER).is_some(),
                 p.cast_box(nan, Vec3::ONE, Q, Vec3::X, 10.0, NO_FILTER).is_some(),
                 p.cast_box(Vec3::ZERO, Vec3::ONE, bad_turn, Vec3::X, 10.0, NO_FILTER)
                     .is_some(),
@@ -234,7 +234,7 @@ fn a_non_finite_origin_or_rotation_finds_nothing() {
             found.push(!out.is_empty());
             p.overlap_sphere(nan, 1.0, NO_FILTER, &mut out);
             found.push(!out.is_empty());
-            p.overlap_capsule(nan, 1.0, 1.0, NO_FILTER, &mut out);
+            p.overlap_capsule(nan, 3.0, 1.0, NO_FILTER, &mut out);
             found.push(!out.is_empty());
             p.overlap_box(Vec3::ZERO, Vec3::ONE, bad_turn, NO_FILTER, &mut out);
             found.push(!out.is_empty());
@@ -278,7 +278,7 @@ fn a_shape_cast_starting_inside_hits_at_distance_zero_with_a_push_out_normal() {
             [
                 p.cast_sphere(at, 1.0, Vec3::X, 10.0, NO_FILTER),
                 p.cast_box(at, Vec3::splat(2.0), Q, Vec3::X, 10.0, NO_FILTER),
-                p.cast_capsule(at, 2.0, 1.0, Vec3::X, 10.0, NO_FILTER),
+                p.cast_capsule(at, 4.0, 1.0, Vec3::X, 10.0, NO_FILTER),
                 // Moving away from the wall still reports the overlap.
                 p.cast_box(at, Vec3::splat(2.0), Q, Vec3::NEG_X, 10.0, NO_FILTER),
             ]
@@ -451,7 +451,7 @@ fn equal_depths_are_ordered_by_entity_id() {
 
 #[test]
 fn moving_by_the_deepest_penetration_frees_the_shape() {
-    let shape = Collider::capsule(2.0, 0.6).shape;
+    let shape = Collider::capsule(3.2, 0.6).shape;
     let turn = Quat::from_rotation_z(0.3) * Quat::from_rotation_x(0.2);
     let (_, (before, just_out, clear)) = ask(
         |c| c.world.spawn(left_face_at_zero()),
@@ -519,7 +519,7 @@ fn penetrations_work_for_every_shape() {
                 (Shape::Cuboid { size: Vec3::splat(2.0) }, Vec3::ZERO),
                 (
                     Shape::Capsule {
-                        height: 1.0,
+                        height: 3.0,
                         radius: 1.0,
                     },
                     Vec3::ZERO,
@@ -673,7 +673,7 @@ fn sensors_are_seen_only_with_sensors_on() {
                     p.cast_sphere(Vec3::ZERO, 0.5, Vec3::X, 100.0, filter).map(|h| h.entity),
                     p.cast_box(Vec3::ZERO, Vec3::ONE, Q, Vec3::X, 100.0, filter)
                         .map(|h| h.entity),
-                    p.cast_capsule(Vec3::ZERO, 0.4, 0.2, Vec3::X, 100.0, filter)
+                    p.cast_capsule(Vec3::ZERO, 0.8, 0.2, Vec3::X, 100.0, filter)
                         .map(|h| h.entity),
                     p.closest_point(Vec3::ZERO, 100.0, filter).map(|h| h.entity),
                 ];
@@ -685,7 +685,7 @@ fn sensors_are_seen_only_with_sensors_on() {
                 seen.push(out.first().copied());
                 p.overlap_box(at, Vec3::splat(0.1), Q, filter, &mut out);
                 seen.push(out.first().copied());
-                p.overlap_capsule(at, 0.2, 0.1, filter, &mut out);
+                p.overlap_capsule(at, 0.4, 0.1, filter, &mut out);
                 seen.push(out.first().copied());
                 p.penetrations(Shape::Sphere { radius: 0.2 }, at, Q, filter, &mut pushes);
                 seen.push(pushes.first().map(|h| h.entity));
@@ -781,7 +781,7 @@ fn exclude_looks_through_one_entity_in_every_query() {
                 p.cast_sphere(Vec3::ZERO, 0.2, Vec3::X, 100.0, filter).map(|h| h.entity),
                 p.cast_box(Vec3::ZERO, Vec3::splat(0.1), Q, Vec3::X, 100.0, filter)
                     .map(|h| h.entity),
-                p.cast_capsule(Vec3::ZERO, 0.2, 0.1, Vec3::X, 100.0, filter)
+                p.cast_capsule(Vec3::ZERO, 0.4, 0.1, Vec3::X, 100.0, filter)
                     .map(|h| h.entity),
                 p.closest_point(Vec3::ZERO, 100.0, filter).map(|h| h.entity),
             ];
@@ -793,7 +793,7 @@ fn exclude_looks_through_one_entity_in_every_query() {
             seen.push((out.len() == 1).then(|| out[0]));
             p.overlap_box(at, Vec3::splat(0.1), Q, filter, &mut out);
             seen.push((out.len() == 1).then(|| out[0]));
-            p.overlap_capsule(at, 0.2, 0.1, filter, &mut out);
+            p.overlap_capsule(at, 0.4, 0.1, filter, &mut out);
             seen.push((out.len() == 1).then(|| out[0]));
             p.penetrations(Shape::Sphere { radius: 0.1 }, at, Q, filter, &mut pushes);
             seen.push((pushes.len() == 1).then(|| pushes[0].entity));
@@ -848,7 +848,7 @@ fn queries_with_reused_buffers_dont_allocate() {
                 n += usize::from(p.cast_ray(from, Vec3::X, 1000.0, NO_FILTER).is_some());
                 n += usize::from(p.cast_sphere(from, 0.5, Vec3::X, 1000.0, NO_FILTER).is_some());
                 n += usize::from(p.cast_box(from, Vec3::ONE, turn, Vec3::X, 1000.0, NO_FILTER).is_some());
-                n += usize::from(p.cast_capsule(from, 0.4, 0.2, Vec3::X, 1000.0, NO_FILTER).is_some());
+                n += usize::from(p.cast_capsule(from, 0.8, 0.2, Vec3::X, 1000.0, NO_FILTER).is_some());
                 n += usize::from(p.closest_point(vec3(1.5, 3.0, 0.0), 10.0, NO_FILTER).is_some());
                 p.overlap_point(vec3(3.0, 0.0, 0.0), NO_FILTER, &mut out);
                 n += out.len();
@@ -856,7 +856,7 @@ fn queries_with_reused_buffers_dont_allocate() {
                 n += out.len();
                 p.overlap_box(vec3(30.0, 0.0, 0.0), vec3(20.0, 2.0, 2.0), turn, NO_FILTER, &mut out);
                 n += out.len();
-                p.overlap_capsule(vec3(30.0, 0.0, 0.0), 2.0, 1.0, NO_FILTER, &mut out);
+                p.overlap_capsule(vec3(30.0, 0.0, 0.0), 4.0, 1.0, NO_FILTER, &mut out);
                 n += out.len();
                 p.penetrations(
                     Shape::Cuboid {
@@ -875,7 +875,7 @@ fn queries_with_reused_buffers_dont_allocate() {
                     (Shape::Sphere { radius: 1.0 }, vec3(1.0, 20.0, 0.0)),
                     (
                         Shape::Capsule {
-                            height: 1.0,
+                            height: 2.0,
                             radius: 0.5,
                         },
                         vec3(-4.6, 20.0, 0.0),
@@ -959,7 +959,7 @@ fn box_and_capsule_queries_see_heightfield_terrain() {
             for y in [0.9, 1.1] {
                 p.overlap_box(vec3(3.0, y, 2.0), Vec3::splat(2.0), Q, NO_FILTER, &mut out);
                 seen.push(out.len());
-                p.overlap_capsule(vec3(3.0, y, 2.0), 0.0, 1.0, NO_FILTER, &mut out);
+                p.overlap_capsule(vec3(3.0, y, 2.0), 2.0, 1.0, NO_FILTER, &mut out);
                 seen.push(out.len());
                 p.overlap_box(
                     vec3(3.0, y, 2.0),

@@ -15,7 +15,7 @@
 
 use glam::{IVec3, Mat3, Mat4, Quat, UVec3, Vec2, Vec3, Vec4};
 
-use super::collect::FADED;
+use super::collect::RUN_FLAGS;
 use super::{Assets3D, Camera3D, Frame3D, Lighting, SkinFrame};
 use ponko_ecs::World;
 
@@ -576,7 +576,7 @@ impl GiFrame {
         for &(mesh, start, count) in &capture.runs {
             // Material overrides are culled as their mesh; skinned models
             // (past the real meshes) are always drawn.
-            let mesh = mesh & !FADED;
+            let mesh = mesh & !RUN_FLAGS;
             let mesh = mesh
                 .checked_sub(capture.override_base)
                 .and_then(|k| capture.material_overrides.list.get(k as usize))

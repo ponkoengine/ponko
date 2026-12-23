@@ -1406,7 +1406,7 @@ impl Renderer3D {
             .chain(&self.lists.gi_runs)
             .chain(self.view_model_runs());
         for &(mesh, _, _) in runs {
-            if let Some(d) = (mesh & !FADED)
+            if let Some(d) = (mesh & !RUN_FLAGS)
                 .checked_sub(real)
                 .and_then(|k| drawn.get_mut(k as usize))
             {

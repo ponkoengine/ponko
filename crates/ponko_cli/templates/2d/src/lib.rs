@@ -46,7 +46,7 @@ impl Default for Coin {
 pub struct Score(pub u32);
 
 /// The level the game starts with, made in the editor (`ponko editor`).
-/// The editor's Play sets `PONKO_LEVEL` to the level it has open.
+/// The editor's Play starts in the level it has open instead.
 pub const LEVEL: &str = "levels/main.json";
 
 /// The window title (and the name agents see).
@@ -88,8 +88,7 @@ fn setup(ctx: &mut Ctx) {
     // derive serde by themselves, resources when they are reflected here.
     ctx.world.reflect_resource::<Settings>();
     ctx.world.reflect_resource::<Score>();
-    let level = std::env::var("PONKO_LEVEL").unwrap_or_else(|_| LEVEL.to_string());
-    if let Err(error) = ctx.load_scene(&level) {
+    if let Err(error) = ctx.load_scene(LEVEL) {
         panic!("can't load the level: {error}");
     }
 }

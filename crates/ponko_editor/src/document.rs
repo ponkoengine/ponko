@@ -7,10 +7,12 @@
 //! All changes go through [`Document::edit`], which makes one undo step of
 //! whatever happens inside.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
+
+use crate::references::Step as Way;
 
 /// An entity's id: the one it has in the file, and in the drawn world.
 pub type Id = u64;
@@ -50,6 +52,30 @@ impl Entity {
     /// differs from it.
     pub fn prefab(&self) -> Option<&str> {
         self.extra.get("prefab")?.as_str()
+    }
+
+    /// Whether component `name` of its prefab is left out here.
+    pub fn is_removed(&self, name: &str) -> bool {
+        self.removed().any(|removed| removed == name)
+    }
+
+    /// The components of its prefab that are left out here.
+    pub fn removed(&self) -> impl Iterator<Item = &str> {
+        let list = self.extra.get("remove").and_then(Value::as_array);
+        list.into_iter().flatten().filter_map(Value::as_str)
+    }
+
+    /// Leaves out component `name` of its prefab, or has it again.
+    pub fn set_removed(&mut self, name: &str, removed: bool) {
+        let mut list: Vec<Value> = self.removed().filter(|n| *n != name).map(Value::from).collect();
+        if removed {
+            list.push(name.into());
+        }
+        if list.is_empty() {
+            self.extra.remove("remove");
+        } else {
+            self.extra.insert("remove".into(), Value::Array(list));
+        }
     }
 
     /// The entity it hangs off; for a part of a prefab's instance, which
@@ -182,6 +208,15 @@ impl Tree {
     }
 }
 
+/// The components of a prefab's entities.
+#[derive(Debug, Clone, Default)]
+pub struct Given {
+    pub root: Map<String, Value>,
+    /// By the name the prefab has for them: `2`, or `2/3` in another prefab
+    /// that it includes.
+    pub parts: BTreeMap<String, Map<String, Value>>,
+}
+
 /// An open level.
 #[derive(Debug, Default)]
 pub struct Document {
@@ -196,10 +231,12 @@ pub struct Document {
     saved: Option<u64>,
     serial: u64,
     revision: u64,
+    /// The revision that last changed more than values of components.
+    outline: u64,
     next_id: Id,
-    /// What the prefabs in use give their root, by their file: a link's own
-    /// components say only what is different. Not part of the level.
-    given: HashMap<String, Arc<Map<String, Value>>>,
+    /// What the prefabs in use give, by their file: a link's own components
+    /// say only what is different. Not part of the level.
+    given: HashMap<String, Arc<Given>>,
     /// Entities changed since the stage last asked.
     dirty: HashSet<Id>,
     tree: std::cell::RefCell<Option<(u64, Arc<Tree>)>>,
@@ -362,14 +399,19 @@ impl Document {
     /// What entity `id` has from its prefab, if it is a link to one that
     /// was read.
     pub fn given(&self, id: Id) -> Option<&Map<String, Value>> {
-        self.given.get(self.entity(id)?.prefab()?).map(|given| &**given)
+        self.given.get(self.entity(id)?.prefab()?).map(|given| &given.root)
     }
 
-    /// Notes what prefab `file` gives its root; `None` once it changed.
-    pub fn give(&mut self, file: &str, components: Option<Map<String, Value>>) {
-        self.revision += 1;
-        match components {
-            Some(components) => drop(self.given.insert(file.to_string(), Arc::new(components))),
+    /// The same for the other parts of its prefab, by their name.
+    pub fn given_parts(&self, id: Id) -> Option<&BTreeMap<String, Map<String, Value>>> {
+        self.given.get(self.entity(id)?.prefab()?).map(|given| &given.parts)
+    }
+
+    /// Notes what prefab `file` gives; `None` once it changed.
+    pub fn give(&mut self, file: &str, given: Option<Given>) {
+        self.changed();
+        match given {
+            Some(given) => drop(self.given.insert(file.to_string(), Arc::new(given))),
             None => drop(self.given.remove(file)),
         }
     }
@@ -377,7 +419,7 @@ impl Document {
     /// Forgets what prefabs give, before they are read again.
     pub fn forget_given(&mut self) {
         self.given.clear();
-        self.revision += 1;
+        self.changed();
     }
 
     pub fn is_given(&self, file: &str) -> bool {
@@ -392,6 +434,17 @@ impl Document {
     /// Goes up with every change, undo and redo included.
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// Goes up when an entity or a component comes, goes, or gets another
+    /// place or name, but not when only another value of one changes.
+    pub fn outline(&self) -> u64 {
+        self.outline
+    }
+
+    fn changed(&mut self) {
+        self.revision += 1;
+        self.outline = self.revision;
     }
 
     pub fn is_dirty(&self) -> bool {
@@ -416,7 +469,7 @@ impl Document {
     /// The hierarchy; made again only after a change.
     pub fn tree(&self) -> Arc<Tree> {
         if let Some((revision, tree)) = &*self.tree.borrow()
-            && *revision == self.revision
+            && *revision == self.outline
         {
             return tree.clone();
         }
@@ -430,7 +483,7 @@ impl Document {
             }
         }
         let tree = Arc::new(tree);
-        *self.tree.borrow_mut() = Some((self.revision, tree.clone()));
+        *self.tree.borrow_mut() = Some((self.outline, tree.clone()));
         tree
     }
 
@@ -523,6 +576,7 @@ impl Document {
             rest: None,
             before: Vec::new(),
             seen: HashSet::new(),
+            only_values: true,
             doc: self,
         };
         let result = change(&mut tx);
@@ -530,6 +584,7 @@ impl Document {
             order: order_before,
             rest: rest_before,
             before,
+            only_values,
             ..
         } = tx;
         // The engine loads no entity without components, so one whose last
@@ -548,7 +603,8 @@ impl Document {
         let entities: Vec<_> = before
             .into_iter()
             .map(|(id, before)| (id, before, self.entities.get(&id).cloned()))
-            .filter(|(_, before, after)| before != after)
+            // A value is only set where it is another one.
+            .filter(|(_, before, after)| only_values || before != after)
             .collect();
         let order = (order_before != self.order).then(|| (order_before, self.order.clone()));
         let rest = rest_before
@@ -559,6 +615,9 @@ impl Document {
         }
         self.dirty.extend(entities.iter().map(|(id, ..)| *id));
         self.revision += 1;
+        if !only_values || order.is_some() || rest.is_some() {
+            self.outline = self.revision;
+        }
         let redo = std::mem::take(&mut self.redo);
         self.serial += 1;
         let step = Step {
@@ -691,9 +750,190 @@ impl Document {
         if let Some((before, after)) = &step.rest {
             self.rest = if forwards { after.clone() } else { before.clone() };
         }
-        self.revision += 1;
+        self.changed();
         let there = |(id, ..): &(Id, _, _)| self.entities.contains_key(id).then_some(*id);
         step.entities.iter().filter_map(there).collect()
+    }
+}
+
+/// A place of a level and the text there before and after.
+type Text = (Option<Id>, Vec<Way>, String, String);
+
+/// Says what a text becomes, given the entity it is in and the way to it.
+type NewText<'a> = dyn FnMut(Option<Id>, &[Way], &str) -> Option<String> + 'a;
+
+/// What [`Document::rename`] changed, to put it back exactly.
+#[derive(Debug, Default, Clone)]
+pub struct Renamed {
+    /// All that were there, the same twice where nothing changed.
+    entities: Vec<Change<Arc<Entity>>>,
+    rests: Vec<Change<Rest>>,
+    texts: Vec<Text>,
+}
+
+impl Renamed {
+    pub fn is_empty(&self) -> bool {
+        self.texts.is_empty()
+    }
+}
+
+impl Document {
+    /// Has files go by other names in the level, and in all that undo and
+    /// redo bring back: `change` gets the way to a text in the saved file
+    /// and the text, and says what it becomes. No step to undo: the files
+    /// themselves have the new names.
+    pub fn rename(&mut self, change: &mut dyn FnMut(&[Way], &str) -> Option<String>) -> Renamed {
+        let mut done = Renamed::default();
+        let texts = std::cell::RefCell::new(Vec::new());
+        let mut one = |id: Option<Id>, way: &[Way], text: &str| {
+            let new = change(way, text)?;
+            texts
+                .borrow_mut()
+                .push((id, way.to_vec(), text.to_string(), new.clone()));
+            Some(new)
+        };
+        self.each_state(&mut done, &mut one);
+        done.texts = texts.into_inner();
+        done
+    }
+
+    /// Takes a [`rename`](Self::rename) back; what does it again.
+    pub fn rename_back(&mut self, before: &Renamed) -> Renamed {
+        let mut places: HashMap<(Option<Id>, &[Way], &str), &str> = HashMap::new();
+        for (id, way, old, new) in &before.texts {
+            places.insert((*id, way, new), old);
+        }
+        let back = |(a, b): &Change<Arc<Entity>>| (b.clone(), a.clone());
+        let mut done = Renamed {
+            entities: before.entities.iter().map(back).collect(),
+            rests: before.rests.iter().map(|(a, b)| (b.clone(), a.clone())).collect(),
+            texts: Vec::new(),
+        };
+        // What was edited since then is looked up place by place.
+        let mut one = |id: Option<Id>, way: &[Way], text: &str| places.get(&(id, way, text)).map(|t| (*t).to_string());
+        self.each_state(&mut done, &mut one);
+        let turn = |(id, way, old, new): &Text| (*id, way.clone(), new.clone(), old.clone());
+        done.texts = before.texts.iter().map(turn).collect();
+        done
+    }
+
+    /// Changes the texts of every entity as it is, was, and may be again.
+    /// Those in `done` become what it says.
+    fn each_state(&mut self, done: &mut Renamed, change: &mut NewText<'_>) {
+        let mut known: HashMap<*const Entity, usize> = HashMap::new();
+        for (i, (old, _)) in done.entities.iter().enumerate() {
+            known.insert(Arc::as_ptr(old), i);
+        }
+        let mut entity = |id: Id, at: &mut Arc<Entity>| {
+            if let Some(&i) = known.get(&Arc::as_ptr(at)) {
+                let changed = !Arc::ptr_eq(at, &done.entities[i].1);
+                *at = done.entities[i].1.clone();
+                return changed;
+            }
+            let mut new = Entity::clone(at);
+            let mut way = vec![Way::Key("entities".into()), Way::At(0), Way::Key("components".into())];
+            let mut change = |way: &[Way], text: &str| change(Some(id), way, text);
+            let mut changed = change_map(&mut new.components, &mut way, &mut change);
+            way.pop();
+            changed |= change_map(&mut new.extra, &mut way, &mut change);
+            let new = if changed { Arc::new(new) } else { at.clone() };
+            known.insert(Arc::as_ptr(at), done.entities.len());
+            done.entities.push((at.clone(), new.clone()));
+            *at = new;
+            changed
+        };
+        let mut touched = Vec::new();
+        for (id, at) in &mut self.entities {
+            if entity(*id, at) {
+                touched.push(*id);
+            }
+        }
+        for step in self.undo.iter_mut().chain(&mut self.redo).chain(&mut self.set_aside) {
+            for (id, before, after) in &mut step.entities {
+                for at in [before, after].into_iter().flatten() {
+                    entity(*id, at);
+                }
+            }
+        }
+        let mut rest = |rest: &mut Rest| {
+            if let Some((_, new)) = done.rests.iter().find(|(old, _)| old == rest) {
+                *rest = new.clone();
+                return;
+            }
+            let old = rest.clone();
+            let mut change = |way: &[Way], text: &str| change(None, way, text);
+            let mut changed = change_map(
+                &mut rest.resources,
+                &mut vec![Way::Key("resources".into())],
+                &mut change,
+            );
+            changed |= change_map(&mut rest.extra, &mut Vec::new(), &mut change);
+            if changed {
+                done.rests.push((old, rest.clone()));
+            }
+        };
+        rest(&mut self.rest);
+        for step in self.undo.iter_mut().chain(&mut self.redo).chain(&mut self.set_aside) {
+            for state in step.rest.iter_mut().flat_map(|(before, after)| [before, after]) {
+                rest(state);
+            }
+        }
+        self.given.clear();
+        self.dirty.extend(touched);
+        self.revision += 1;
+    }
+}
+
+/// Changes the texts in `map` and its keys; whether any was.
+fn change_map(
+    map: &mut Map<String, Value>,
+    way: &mut Vec<Way>,
+    change: &mut dyn FnMut(&[Way], &str) -> Option<String>,
+) -> bool {
+    let mut changed = false;
+    let mut keys = Vec::new();
+    for (key, value) in map.iter_mut() {
+        way.push(Way::Key(key.clone()));
+        changed |= change_texts(value, way, change);
+        // Only a key with an ending can be a file's name.
+        if key.contains('.')
+            && let Some(new) = change(way, key)
+        {
+            keys.push((key.clone(), new));
+        }
+        way.pop();
+    }
+    if !keys.is_empty() {
+        changed = true;
+        let old = std::mem::take(map);
+        *map = old
+            .into_iter()
+            .map(|(key, value)| {
+                let new = keys.iter().find(|(old, _)| *old == key);
+                (new.map_or(key, |(_, new)| new.clone()), value)
+            })
+            .collect();
+    }
+    changed
+}
+
+fn change_texts(value: &mut Value, way: &mut Vec<Way>, change: &mut dyn FnMut(&[Way], &str) -> Option<String>) -> bool {
+    match value {
+        Value::String(text) => {
+            let new = change(way, text);
+            new.map(|new| *text = new).is_some()
+        }
+        Value::Array(list) => {
+            let mut changed = false;
+            for (i, value) in list.iter_mut().enumerate() {
+                way.push(Way::At(i));
+                changed |= change_texts(value, way, change);
+                way.pop();
+            }
+            changed
+        }
+        Value::Object(map) => change_map(map, way, change),
+        _ => false,
     }
 }
 
@@ -729,6 +969,8 @@ pub struct Tx<'d> {
     rest: Option<Rest>,
     before: Vec<(Id, Option<Arc<Entity>>)>,
     seen: HashSet<Id>,
+    /// Nothing else changed so far; see [`Document::outline`].
+    only_values: bool,
 }
 
 impl Tx<'_> {
@@ -738,7 +980,13 @@ impl Tx<'_> {
     }
 
     fn note(&mut self, id: Id) {
+        self.only_values = false;
         *self.doc.tree.borrow_mut() = None;
+        self.keep(id);
+    }
+
+    /// Keeps what `id` was before the first change of it.
+    fn keep(&mut self, id: Id) {
         if self.seen.insert(id) {
             self.before.push((id, self.doc.entities.get(&id).cloned()));
         }
@@ -754,10 +1002,21 @@ impl Tx<'_> {
 
     /// Gives `id` component `name`, or replaces it.
     pub fn set(&mut self, id: Id, name: &str, value: Value) {
-        if self.doc.component(id, name) != Some(&value) {
-            self.update(id, |e| {
+        let ties = name.starts_with("Transform")
+            || name.starts_with("Attached")
+            || matches!(name, "EntityName" | "Hidden" | "Disabled");
+        match self.doc.component(id, name) {
+            Some(before) if *before == value => {}
+            Some(_) if !ties => {
+                self.keep(id);
+                let entity = self.doc.entities.get_mut(&id).map(Arc::make_mut);
+                if let Some(slot) = entity.and_then(|e| e.components.get_mut(name)) {
+                    *slot = value;
+                }
+            }
+            _ => self.update(id, |e| {
                 e.components.insert(name.to_string(), value);
-            });
+            }),
         }
     }
 
@@ -927,6 +1186,27 @@ mod tests {
     }
 
     #[test]
+    fn only_places_names_and_what_there_is_change_the_outline() {
+        let mut doc = Document::new();
+        let id = doc.edit("Add", |tx| tx.spawn(sprite(1.0)));
+        let mut changes = |name: &str, value: Value| {
+            let before = (doc.outline(), doc.revision());
+            doc.edit("Set", |tx| tx.set(id, name, value));
+            assert!(doc.revision() > before.1);
+            doc.outline() > before.0
+        };
+        assert!(changes("Sprite", json!({ "z": 1.0 })));
+        assert!(!changes("Sprite", json!({ "z": 2.0 })));
+        assert!(changes("Light", json!({})));
+        assert!(!changes("Light", json!({ "radius": 3.0 })));
+        assert!(changes("EntityName", json!("Lamp")));
+        assert!(changes("Transform2D", json!({ "position": [7.0, 0.0] })));
+        let before = doc.outline();
+        doc.undo();
+        assert!(doc.outline() > before);
+    }
+
+    #[test]
     fn a_drag_is_one_step_and_does_not_swallow_a_save() {
         let mut doc = Document::new();
         let a = doc.edit("Add", |tx| tx.spawn(sprite(0.0)));
@@ -996,6 +1276,38 @@ mod tests {
         assert_eq!(names(&doc, doc.ids()), "CBADE");
         doc.undo();
         assert_eq!(names(&doc, &doc.tree().roots), "CAB");
+    }
+
+    #[test]
+    fn a_renamed_file_is_followed_in_all_that_undo_brings_back() {
+        let crab = |file: &str| Entity::new(json!({ "Sprite": { "texture": file } }));
+        let mut doc = Document::new();
+        let a = doc.edit("Add", |tx| tx.spawn(crab("crab.png")));
+        let to = |file: &str| json!({ "texture": file });
+        doc.edit("Change", |tx| tx.set(a, "Sprite", to("claw.png")));
+        doc.mark_saved();
+        let shown = |doc: &Document| {
+            doc.component(a, "Sprite").unwrap()["texture"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        let done = doc.rename(&mut |way, text| {
+            assert_eq!(way.len(), 5, "as in the file: {way:?}");
+            (text == "crab.png").then(|| "claw.png".to_string())
+        });
+        assert_eq!((shown(&doc).as_str(), doc.is_dirty()), ("claw.png", false));
+        doc.undo();
+        assert_eq!(shown(&doc), "claw.png", "it was the crab");
+        doc.redo();
+        // Another one that uses it since: that one is none of ours.
+        let b = doc.edit("Add", |tx| tx.spawn(crab("claw.png")));
+        doc.rename_back(&done);
+        assert_eq!(shown(&doc), "claw.png", "it was the claw before, too");
+        assert_eq!(doc.component(b, "Sprite"), Some(&to("claw.png")));
+        doc.undo();
+        doc.undo();
+        assert_eq!(shown(&doc), "crab.png");
     }
 
     #[test]
