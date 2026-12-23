@@ -4511,10 +4511,23 @@ typedef struct PonkoFirstPersonCamera {
   float stick_at_edge;
   struct PonkoVec2 kicked;
   struct PonkoVec2 kick_recover;
+  float look_still;
   struct PonkoVec2 current;
   struct PonkoVec2 last_goal;
   bool started;
 } PonkoFirstPersonCamera;
+
+typedef struct PonkoBehind {
+  float half_life;
+  float delay;
+  float min_speed;
+  bool front;
+  bool has_pitch;
+  float pitch;
+  float lead;
+  float fov_kick;
+  float top_speed;
+} PonkoBehind;
 
 typedef struct PonkoThirdPersonCamera {
   uint32_t struct_size;
@@ -4528,12 +4541,21 @@ typedef struct PonkoThirdPersonCamera {
   float max_pitch;
   float sensitivity;
   struct PonkoVec2 stick_speed;
+  bool has_behind;
+  struct PonkoBehind behind;
   float follow_smoothing;
   float collision_radius;
   float recover_smoothing;
   float stick_at_edge;
   struct PonkoVec2 kicked;
   struct PonkoVec2 kick_recover;
+  float look_still;
+  float backing;
+  float behind_yaw;
+  struct PonkoVec3 lead_now;
+  float wider;
+  float fov;
+  struct PonkoVec3 last_target;
   struct PonkoVec3 current_pivot;
   float current_distance;
   struct PonkoVec3 last_pivot;
@@ -12129,6 +12151,10 @@ enum PonkoStatus ponko_first_person_camera_update(struct PonkoFirstPersonCamera 
                                                   struct PonkoVec3 eye,
                                                   float dt);
 
+struct PonkoBehind ponko_behind_character(void);
+
+struct PonkoBehind ponko_behind_vehicle(void);
+
 enum PonkoStatus ponko_third_person_camera_defaults(struct PonkoThirdPersonCamera *rig);
 
 enum PonkoStatus ponko_third_person_camera_look(struct PonkoThirdPersonCamera *rig,
@@ -12154,6 +12180,14 @@ enum PonkoStatus ponko_third_person_camera_flat_forward(const struct PonkoThirdP
 
 enum PonkoStatus ponko_third_person_camera_flat_right(const struct PonkoThirdPersonCamera *rig,
                                                       struct PonkoVec3 *out_right);
+
+enum PonkoStatus ponko_third_person_camera_face(struct PonkoThirdPersonCamera *rig, float yaw);
+
+enum PonkoStatus ponko_third_person_camera_follow(struct PonkoThirdPersonCamera *rig,
+                                                  struct PonkoCtx *ctx,
+                                                  const struct PonkoTransform3D *target,
+                                                  struct PonkoVec3 velocity,
+                                                  float dt);
 
 enum PonkoStatus ponko_third_person_camera_update(struct PonkoThirdPersonCamera *rig,
                                                   struct PonkoCtx *ctx,

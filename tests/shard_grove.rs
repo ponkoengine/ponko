@@ -19,7 +19,7 @@ use game::smoke::{press, steer};
 use game::*;
 use ponko::actions::InputEvent;
 use ponko::anim::{Animator, CharacterAnimator, Skeleton};
-use ponko::d3::{AudioSource, Character, NavAgent, NavMesh, Transform, UiPanel, flat_distance};
+use ponko::d3::{AudioSource, Character, NavAgent, NavMesh, ThirdPersonCamera, Transform, UiPanel, flat_distance};
 use ponko::prelude::*;
 use ponko::render::GraphicsQuality;
 use ponko::scenario::{InputScenario, ScenarioCheck};
@@ -179,7 +179,9 @@ fn walking_follows_the_view() {
                 steer(ctx, Vec2::ZERO);
                 // Turn the view a quarter to the right, then walk forward again:
                 // along +X now.
-                ctx.world.resource_mut::<View>().yaw = -std::f32::consts::FRAC_PI_2;
+                ctx.world
+                    .resource_mut::<ThirdPersonCamera>()
+                    .face(-std::f32::consts::FRAC_PI_2);
             }
             50 => steer(ctx, vec2(0.0, -1.0)),
             70 => steer(ctx, Vec2::ZERO),
@@ -744,7 +746,7 @@ fn a_stretch_of_the_game_can_be_played_by_touch() {
         })
         .plugin(ShardGrove)
         .sim_system(move |ctx: &mut Ctx| {
-            let yaw = ctx.world.resource::<View>().yaw;
+            let yaw = ctx.world.resource::<ThirdPersonCamera>().yaw;
             let screen = screen(&ctx.world);
             let at = warden(&mut ctx.world).map(|(_, at)| at);
             log.borrow_mut().push((ctx.time.sim_tick(), at, yaw, screen));

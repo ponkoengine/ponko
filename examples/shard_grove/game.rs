@@ -246,12 +246,6 @@ pub struct Tally {
     pub wins: u32,
 }
 
-/// The way the camera looks, around the warden (0 looks along -Z).
-#[derive(Debug, Clone, Copy, Default)]
-pub struct View {
-    pub yaw: f32,
-}
-
 // ---- components ------------------------------------------------------------------
 
 /// The player's character. Its position is its `Transform`, its motion its
@@ -564,7 +558,7 @@ impl Plugin for Rules {
         ctx.world.insert_resource(Run::default());
         ctx.world.insert_resource(SaveStatus::default());
         ctx.world.insert_resource(Tally::default());
-        ctx.world.insert_resource(View::default());
+        ctx.world.insert_resource(chase_camera());
         ctx.world.insert_resource(Screen::Title);
     }
 }
@@ -807,7 +801,7 @@ pub fn start_run(ctx: &mut Ctx, run: Run, at: Vec3) {
             RunEntity,
         ));
     }
-    *ctx.world.resource_mut::<View>() = View::default();
+    ctx.world.resource_mut::<ThirdPersonCamera>().face(0.0); // along -Z
     *ctx.world.resource_mut::<Run>() = run;
     set_screen(ctx, Screen::Playing);
 }
@@ -846,15 +840,11 @@ fn play(ctx: &mut Ctx, dt: f32) {
         return;
     };
     ctx.world.resource_mut::<Run>().time += dt;
-    let yaw = {
-        let view = ctx.world.resource_mut::<View>();
-        view.yaw -= ctx.input.action_axis(act.turn) * TURN_SPEED * dt;
-        view.yaw
-    };
 
-    // Moving, relative to the view.
+    // Turning the view, and moving relative to it.
+    let turn = ctx.input.action_axis(act.turn) * TURN_SPEED;
     let chase = ctx.world.resource_mut::<ThirdPersonCamera>();
-    chase.yaw = yaw;
+    chase.look_rate(vec2(turn, 0.0), dt);
     let wish = chase.walk_direction(ctx.input.action_axis2(act.movement));
     let mut state = ctx.world.get::<Warden>(hero).expect("the warden").clone();
     let knocked = !state.knocked.ready(&ctx.time);
@@ -1178,20 +1168,20 @@ impl Plugin for Presentation {
         lighting.ambient_intensity = 0.35;
         ctx.scene3d.camera.position = vec3(0.0, 20.0, 34.0);
         ctx.scene3d.camera.look_at(Vec3::ZERO);
-        // The engine moves this rig behind the warden (its `CameraTarget`)
-        // every frame, in front of the walls between them.
-        ctx.world.insert_resource(chase_camera());
         ctx.world.insert_resource(TitleCamera::default());
     }
 }
 
-/// The camera behind the warden: a resource the engine updates.
+/// The camera behind the warden: a resource the engine updates every frame.
+/// It stays in front of the walls between them, and comes round behind the
+/// warden (its `CameraTarget`) some time after the player last turned it.
 pub fn chase_camera() -> ThirdPersonCamera {
     let mut chase = ThirdPersonCamera::default();
     chase.height = 1.4;
     chase.distance = 7.3;
     chase.pitch = -0.28; // looking down a little
     chase.follow_smoothing = 0.07;
+    chase.behind = Some(Behind::default());
     chase
 }
 
@@ -1214,13 +1204,10 @@ pub fn present(ctx: &mut Ctx) {
     let screen = *ctx.world.resource::<Screen>();
     let time = ctx.time.elapsed() as f32;
     let dt = ctx.time.dt();
-    let view = *ctx.world.resource::<View>();
 
-    // The camera: the engine keeps it behind the warden, looking the
-    // view's way; with no warden (the title) it circles the grove.
-    if warden(&mut ctx.world).is_some() {
-        ctx.world.resource_mut::<ThirdPersonCamera>().yaw = view.yaw;
-    } else {
+    // The camera: the engine keeps it behind the warden; with no warden
+    // (the title) it circles the grove.
+    if warden(&mut ctx.world).is_none() {
         let title = &mut ctx.world.resource_mut::<TitleCamera>().0;
         title.yaw = time * 0.05;
         title.update(&mut ctx.scene3d.camera, dt);
