@@ -2738,6 +2738,16 @@ public:
         detail::check(ponko_collider_ex(raw_, e, &c));
         return c;
     }
+    /// Makes `e`'s 2D collider solid only from the side `up` points to, in its own frame (y is down: {0, -1}
+    /// is a platform to jump up through and stand on; {0, 0}: solid all round; Rust `Collider::one_way`).
+    /// Setting a collider with set() makes it solid all round, so call this after it.
+    void set_collider_one_way(entity e, vec2 up) { detail::check(ponko_set_collider_one_way(raw_, e, up)); }
+    /// The side `e`'s 2D collider is solid from, {0, 0} for all of them.
+    vec2 collider_one_way(entity e) const {
+        vec2 up{};
+        detail::check(ponko_collider_one_way(raw_, e, &up));
+        return up;
+    }
     /// `e`'s 2D collider groups.
     collision_groups collider_groups(entity e) const {
         collision_groups g{};
@@ -7593,6 +7603,18 @@ struct net_status_info {
 class ctx {
     PonkoCtx* raw_;
     std::shared_ptr<detail::identity> owner_;
+    entity play_effect3d(const particle_settings& settings, vec3 at, std::optional<vec3> facing, const entity* to) {
+        PonkoParticleSettings3DEx c = settings.raw_ex();
+        entity e = 0;
+        detail::check(ponko_ctx_play_effect3d(raw_, &c, transform3d_at(at), facing ? &*facing : nullptr, to, &e));
+        return e;
+    }
+    entity play_effect2d(const particle_settings2d& settings, vec2 at, std::optional<vec2> facing, const entity* to) {
+        PonkoParticleSettings2D c = settings.raw();
+        entity e = 0;
+        detail::check(ponko_ctx_play_effect2d(raw_, &c, transform_at(at), facing ? &*facing : nullptr, to, &e));
+        return e;
+    }
     gamepad_list gamepads_changed(bool disconnected) const {
         gamepad_list list; std::size_t n = 0;
         std::array<std::uint32_t, PONKO_MAX_GAMEPADS> slots{};
@@ -10017,6 +10039,33 @@ public:
         PonkoParticleSettings3DEx c = settings.raw_ex();
         detail::check(ponko_ctx_set_particle_emitter3d_ex(raw_, e, &c));
     }
+    /// Plays a particle effect once at `at` and lets it clean up after itself (Rust `Ctx::play_effect`). `facing`
+    /// is where its +Y points, such as a wall's normal. Returns its entity, to stop or despawn it early.
+    entity play_effect(const particle_settings& settings, vec3 at, std::optional<vec3> facing = std::nullopt) {
+        return play_effect3d(settings, at, facing, nullptr);
+    }
+    /// The same in 2D, where `facing` is where "up" points.
+    entity play_effect(const particle_settings2d& settings, vec2 at, std::optional<vec2> facing = std::nullopt) {
+        return play_effect2d(settings, at, facing, nullptr);
+    }
+    /// Plays a particle effect once that follows `to`, `offset` from it in its space. If `to` goes away, the
+    /// effect finishes where it was.
+    entity play_effect_on(entity to, const particle_settings& settings, vec3 offset = {0, 0, 0}) {
+        return play_effect3d(settings, offset, std::nullopt, &to);
+    }
+    /// The same in 2D.
+    entity play_effect_on(entity to, const particle_settings2d& settings, vec2 offset = {0, 0}) {
+        return play_effect2d(settings, offset, std::nullopt, &to);
+    }
+    /// Ends the emission of `e`'s emitter; the living particles finish.
+    void particle_stop(entity e) { detail::check(ponko_ctx_particle_stop(raw_, e)); }
+    /// Ends the emission of `e`'s 2D emitter; the living particles finish.
+    void particle_stop2d(entity e) { detail::check(ponko_ctx_particle_stop2d(raw_, e)); }
+    /// Despawns `e`, with its children, once its effect is over: it emits no more by itself, or was stopped, and
+    /// the last particle had its time. For an effect that plays once play_effect is shorter.
+    void particle_then_despawn(entity e) { detail::check(ponko_ctx_particle_then_despawn(raw_, e)); }
+    /// The same for `e`'s 2D emitter.
+    void particle_then_despawn2d(entity e) { detail::check(ponko_ctx_particle_then_despawn2d(raw_, e)); }
     /// Emits `count` particles from `e`'s emitter on the next frame.
     void particle_burst(entity e, std::uint32_t count) { detail::check(ponko_ctx_particle_burst(raw_, e, count)); }
     /// Changes the rate of `e`'s live emitter (particles per second, 0 or more), for an effect that follows the
@@ -11783,6 +11832,13 @@ public:
         detail::check(status);
         return true;
     }
+    /// Lets `e` fall through the one-way colliders it stands on ("down and jump"); false if it stands on
+    /// none, so the same button can jump instead.
+    bool drop_through(entity e) {
+        bool dropped = false;
+        detail::check(ponko_ctx_drop_through(raw_, e, &dropped));
+        return dropped;
+    }
     /// A body's mass (density × area), if `e` is a body.
     std::optional<float> mass(entity e) {
         float m = 0;
@@ -13418,6 +13474,8 @@ struct level_options {
     /// More solid things by name: layers, LDtk IntGrid values, tile classes or
     /// tags (layers named "collision" or "collisions" are solid anyway).
     std::vector<std::string> solid;
+    /// Ledges by name, as `solid`: things jump up through them and stand on them.
+    std::vector<std::string> one_way;
     /// For an LDtk project: the level (identifier or iid); empty for the first.
     std::string level;
     /// Spawn no colliders.
@@ -13436,10 +13494,12 @@ using level_object = PonkoLevelObject;
 /// colliders with 2D physics. Returns the level's root entity. With hot
 /// reload on, editing the files spawns it again in place.
 inline entity spawn_level(ctx& c, const char* path, vec2 at, const level_options& options = {}) {
-    std::vector<const char*> classes, paths, solid;
+    std::vector<const char*> classes, paths, solid, one_way;
     for (const auto& p : options.prefabs) { classes.push_back(p.first.c_str()); paths.push_back(p.second.c_str()); }
     for (const auto& s : options.solid) solid.push_back(s.c_str());
+    for (const auto& s : options.one_way) one_way.push_back(s.c_str());
     PonkoLevelOptions o{classes.data(), paths.data(), classes.size(), solid.data(), solid.size(),
+                        one_way.data(), one_way.size(),
                         options.level.empty() ? nullptr : options.level.c_str(), options.no_colliders, options.z};
     entity root = 0;
     detail::check(options.without_saved_objects
@@ -13452,18 +13512,20 @@ inline entity spawn_level(ctx& c, const char* path, vec2 at, const level_options
 inline entity spawn_ldtk_level(ctx& c, const char* path, vec2 world_origin,
                                const level_options& options = {},
                                const std::vector<std::pair<std::string, std::string>>& reflection = {}) {
-    std::vector<const char*> prefab_classes, prefab_paths, solid, classes, components;
+    std::vector<const char*> prefab_classes, prefab_paths, solid, one_way, classes, components;
     for (const auto& p : options.prefabs) {
         prefab_classes.push_back(p.first.c_str());
         prefab_paths.push_back(p.second.c_str());
     }
     for (const auto& s : options.solid) solid.push_back(s.c_str());
+    for (const auto& s : options.one_way) one_way.push_back(s.c_str());
     for (const auto& m : reflection) {
         classes.push_back(m.first.c_str());
         components.push_back(m.second.c_str());
     }
     const PonkoLevelOptions level{prefab_classes.data(), prefab_paths.data(), prefab_classes.size(),
-                                  solid.data(), solid.size(), options.level.empty() ? nullptr : options.level.c_str(),
+                                  solid.data(), solid.size(), one_way.data(), one_way.size(),
+                                  options.level.empty() ? nullptr : options.level.c_str(),
                                   options.no_colliders, options.z};
     const PonkoLdtkOptions ldtk{&level, true, options.without_saved_objects,
                                classes.data(), components.data(), classes.size()};
@@ -13609,6 +13671,13 @@ inline std::vector<rect> tilemap_solid_rects(ctx& c, entity map, const std::vect
 inline std::size_t tilemap_spawn_colliders(ctx& c, entity map, const std::vector<std::uint16_t>& solid) {
     std::size_t n = 0;
     detail::check(ponko_tilemap_spawn_colliders(ponko_ctx_world(c.raw()), map, solid.data(), solid.size(), &n));
+    return n;
+}
+/// The same for tiles to jump up through and stand on: one body for each run
+/// of the `ledges` in a row.
+inline std::size_t tilemap_spawn_one_way_colliders(ctx& c, entity map, const std::vector<std::uint16_t>& ledges) {
+    std::size_t n = 0;
+    detail::check(ponko_tilemap_spawn_one_way_colliders(ponko_ctx_world(c.raw()), map, ledges.data(), ledges.size(), &n));
     return n;
 }
 /// The AI kit (Rust `ponko::ai`): behaviour trees compiled from JSON, and

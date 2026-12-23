@@ -2434,6 +2434,8 @@ typedef struct PonkoLevelOptions {
   size_t prefab_count;
   const char *const *solid;
   size_t solid_count;
+  const char *const *one_way;
+  size_t one_way_count;
   const char *level;
   bool no_colliders;
   float z;
@@ -3977,6 +3979,7 @@ typedef struct PonkoColliderEx {
   struct PonkoCollisionGroups groups;
   uint32_t point_count;
   struct PonkoVec2 points[8];
+  struct PonkoVec2 one_way;
 } PonkoColliderEx;
 
 typedef struct PonkoQueryFilterEx {
@@ -6935,6 +6938,12 @@ enum PonkoStatus ponko_tilemap_spawn_colliders(struct PonkoWorld *world,
                                                size_t count,
                                                size_t *out_count);
 
+enum PonkoStatus ponko_tilemap_spawn_one_way_colliders(struct PonkoWorld *world,
+                                                       uint64_t entity,
+                                                       const uint16_t *ledge_tiles,
+                                                       size_t count,
+                                                       size_t *out_count);
+
 struct PonkoPointLight2D ponko_point_light2d_default(void);
 
 struct PonkoSpotLight2D ponko_spot_light2d_default(void);
@@ -7421,6 +7430,10 @@ enum PonkoStatus ponko_ctx_net_desync(struct PonkoCtx *ctx,
 
 struct PonkoParticleSettings3D ponko_particle_settings3d_default(void);
 
+enum PonkoStatus ponko_ctx_particle_stop(struct PonkoCtx *ctx, uint64_t entity_bits);
+
+enum PonkoStatus ponko_ctx_particle_then_despawn(struct PonkoCtx *ctx, uint64_t entity_bits);
+
 enum PonkoStatus ponko_ctx_particle_burst(struct PonkoCtx *ctx,
                                           uint64_t entity_bits,
                                           uint32_t count);
@@ -7455,6 +7468,17 @@ struct PonkoParticleSettings2D ponko_particle_settings2d_default(void);
 enum PonkoStatus ponko_ctx_set_particle_emitter2d(struct PonkoCtx *ctx,
                                                   uint64_t entity_bits,
                                                   const struct PonkoParticleSettings2D *settings);
+
+enum PonkoStatus ponko_ctx_play_effect2d(struct PonkoCtx *ctx,
+                                         const struct PonkoParticleSettings2D *settings,
+                                         struct PonkoTransform2D at,
+                                         const struct PonkoVec2 *facing,
+                                         const uint64_t *attached_to,
+                                         uint64_t *out_entity);
+
+enum PonkoStatus ponko_ctx_particle_stop2d(struct PonkoCtx *ctx, uint64_t entity_bits);
+
+enum PonkoStatus ponko_ctx_particle_then_despawn2d(struct PonkoCtx *ctx, uint64_t entity_bits);
 
 enum PonkoStatus ponko_ctx_particle_burst2d(struct PonkoCtx *ctx,
                                             uint64_t entity_bits,
@@ -7724,6 +7748,16 @@ enum PonkoStatus ponko_set_collider_groups(struct PonkoWorld *world,
 enum PonkoStatus ponko_collider_groups(struct PonkoWorld *world,
                                        uint64_t entity,
                                        struct PonkoCollisionGroups *out_groups);
+
+enum PonkoStatus ponko_set_collider_one_way(struct PonkoWorld *world,
+                                            uint64_t entity,
+                                            struct PonkoVec2 up);
+
+enum PonkoStatus ponko_collider_one_way(struct PonkoWorld *world,
+                                        uint64_t entity,
+                                        struct PonkoVec2 *out_up);
+
+enum PonkoStatus ponko_ctx_drop_through(struct PonkoCtx *ctx, uint64_t entity, bool *out_dropped);
 
 /* Unstable: experimental (book/src/webrtc.md) */
 enum PonkoStatus ponko_net_messages_rtc_host(struct PonkoLobby *lobby,
@@ -11239,6 +11273,13 @@ enum PonkoStatus ponko_particle_settings3d_ex_defaults(struct PonkoParticleSetti
 enum PonkoStatus ponko_ctx_set_particle_emitter3d_ex(struct PonkoCtx *ctx,
                                                      uint64_t entity_bits,
                                                      const struct PonkoParticleSettings3DEx *settings);
+
+enum PonkoStatus ponko_ctx_play_effect3d(struct PonkoCtx *ctx,
+                                         const struct PonkoParticleSettings3DEx *settings,
+                                         struct PonkoTransform3D at,
+                                         const struct PonkoVec3 *facing,
+                                         const uint64_t *attached_to,
+                                         uint64_t *out_entity);
 
 enum PonkoStatus ponko_camera3d_ex_from(const struct PonkoCamera3D *camera,
                                         struct PonkoCamera3DEx *out_camera);

@@ -543,6 +543,8 @@ fn c_ldtk_spawns_at_the_world_offset_and_maps_fields_to_native_components() {
             prefab_count: 0,
             solid: null(),
             solid_count: 0,
+            one_way: null(),
+            one_way_count: 0,
             level: c"hub-room".as_ptr(),
             no_colliders: false,
             z: 0.,

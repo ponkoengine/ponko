@@ -31,12 +31,17 @@ fn data_dir(name: &str) -> PathBuf {
 
 // ANCHOR: script
 /// The game with its files in `dir` and `script` deciding, each tick before
-/// the rules, what the player does.
-fn scripted(dir: &std::path::Path, script: impl FnMut(&mut Ctx) + 'static) -> Game {
+/// the rules, what the player does. It gets the ticks played so far, which
+/// go on when a save is loaded; `ctx.time.sim_tick()` goes back to the save's.
+fn scripted(dir: &std::path::Path, mut script: impl FnMut(&mut Ctx, u64) + 'static) -> Game {
+    let mut ticks = 0;
     Game::new("ember hop test", 960, 540)
         .data_dir(dir)
         .seed(SEED)
-        .sim_system(script)
+        .sim_system(move |ctx: &mut Ctx| {
+            script(ctx, ticks);
+            ticks += 1;
+        })
         .plugin(EmberHop)
 }
 // ANCHOR_END: script
@@ -81,7 +86,7 @@ fn intent(ctx: &mut Ctx) -> &mut Intent {
 #[test]
 fn the_game_starts_on_the_title_scene() {
     let dir = data_dir("title");
-    let mut world = scripted(&dir, |_| {}).run_headless(2);
+    let mut world = scripted(&dir, |_, _| {}).run_headless(2);
     assert_eq!(screen(&world), Screen::Title);
     // The title is a scene file: its sprites, a lit brazier and the embers.
     assert!(world.query::<&Sprite>().iter().count() > 20);
@@ -93,8 +98,8 @@ fn the_game_starts_on_the_title_scene() {
 #[test]
 fn a_level_spawns_from_its_file_with_autotiled_ground_prefabs_and_sensors() {
     let dir = data_dir("level");
-    let mut world = scripted(&dir, |ctx| {
-        if ctx.time.sim_tick() == 1 {
+    let mut world = scripted(&dir, |ctx, tick| {
+        if tick == 1 {
             new_run(ctx);
         }
     })
@@ -137,8 +142,7 @@ fn the_hero_runs_on_the_ground_and_faces_where_it_goes() {
     let dir = data_dir("run");
     let start = std::rc::Rc::new(std::cell::Cell::new(Vec2::ZERO));
     let seen = start.clone();
-    let mut world = scripted(&dir, move |ctx| {
-        let tick = ctx.time.sim_tick();
+    let mut world = scripted(&dir, move |ctx, tick| {
         if tick == 1 {
             new_run(ctx);
         }
@@ -173,8 +177,7 @@ fn jump_height(name: &str, hold: u64) -> (f32, Vec2, Vec2, Tally) {
     let dir = data_dir(name);
     let top = std::rc::Rc::new(std::cell::Cell::new((f32::MAX, Vec2::ZERO)));
     let seen = top.clone();
-    let mut world = scripted(&dir, move |ctx| {
-        let tick = ctx.time.sim_tick();
+    let mut world = scripted(&dir, move |ctx, tick| {
         if tick == 1 {
             new_run(ctx);
         }
@@ -216,10 +219,48 @@ fn letting_go_early_makes_a_short_hop() {
 }
 
 #[test]
+fn the_planks_are_climbed_from_below_and_dropped_through() {
+    let dir = data_dir("planks");
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let heights = seen.clone();
+    scripted(&dir, move |ctx, tick| {
+        match tick {
+            1 => {
+                enter_level(ctx, 1);
+                ctx.set_state(Screen::Playing);
+            }
+            // Under the planks, away from the brazier.
+            5 => teleport(ctx, vec2(580.0, 152.0)),
+            20 | 80 => intent(ctx).jump = true,
+            140 | 200 => {
+                intent(ctx).jump = true;
+                intent(ctx).down = true;
+            }
+            _ => {}
+        }
+        intent(ctx).jump_held = (20..130).contains(&tick);
+        if let Some((_, at)) = hero(ctx) {
+            heights.borrow_mut().push((tick, at.y));
+        }
+    })
+    .run_headless(260);
+    let seen = seen.borrow();
+    let y = |tick: u64| seen.iter().find(|(t, _)| *t == tick).expect("a hero").1;
+    let ground = y(19);
+    for (tick, up) in [(79, 32.0), (139, 64.0), (199, 32.0), (259, 0.0)] {
+        assert!(
+            (ground - y(tick) - up).abs() < 1.0,
+            "tick {tick}: {} up",
+            ground - y(tick)
+        );
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn touching_a_spark_collects_it() {
     let dir = data_dir("spark");
-    let world = scripted(&dir, |ctx| {
-        let tick = ctx.time.sim_tick();
+    let world = scripted(&dir, |ctx, tick| {
         if tick == 1 {
             new_run(ctx);
         }
@@ -237,8 +278,7 @@ fn touching_a_spark_collects_it() {
 #[test]
 fn the_flare_burns_drips_close_by() {
     let dir = data_dir("flare");
-    let mut world = scripted(&dir, |ctx| {
-        let tick = ctx.time.sim_tick();
+    let mut world = scripted(&dir, |ctx, tick| {
         if tick == 1 {
             new_run(ctx);
         }
@@ -259,8 +299,7 @@ fn the_flare_burns_drips_close_by() {
 #[test]
 fn landing_on_a_drip_stomps_it_and_bounces() {
     let dir = data_dir("stomp");
-    let world = scripted(&dir, |ctx| {
-        let tick = ctx.time.sim_tick();
+    let world = scripted(&dir, |ctx, tick| {
         if tick == 1 {
             new_run(ctx);
         }
@@ -311,8 +350,7 @@ fn walking_into_a_drip_loses_the_hero_and_starts_the_level_again() {
     let dir = data_dir("drip");
     let start = std::rc::Rc::new(std::cell::Cell::new(Vec2::ZERO));
     let seen = start.clone();
-    let mut world = scripted(&dir, move |ctx| {
-        let tick = ctx.time.sim_tick();
+    let mut world = scripted(&dir, move |ctx, tick| {
         if tick == 1 {
             new_run(ctx);
             seen.set(hero(ctx).unwrap().1);
@@ -344,8 +382,7 @@ fn walking_into_a_drip_loses_the_hero_and_starts_the_level_again() {
 #[test]
 fn a_loss_enters_dying_once_and_playing_once_after_the_delay() {
     let dir = data_dir("dying-once");
-    let (game, changes) = logging_screen_changes(scripted(&dir, move |ctx| {
-        let tick = ctx.time.sim_tick();
+    let (game, changes) = logging_screen_changes(scripted(&dir, move |ctx, tick| {
         if tick == 1 {
             new_run(ctx);
         }
@@ -377,8 +414,7 @@ fn a_loss_enters_dying_once_and_playing_once_after_the_delay() {
 fn spikes_water_and_the_fall_are_hazards() {
     for (name, kind) in [("spikes", 0), ("water", 1), ("fall", 2)] {
         let dir = data_dir(name);
-        let world = scripted(&dir, move |ctx| {
-            let tick = ctx.time.sim_tick();
+        let world = scripted(&dir, move |ctx, tick| {
             if tick == 1 {
                 new_run(ctx);
             }
@@ -415,8 +451,7 @@ fn a_lit_brazier_saves_the_run_and_a_loss_returns_there() {
     let dir = data_dir("brazier");
     let brazier = std::rc::Rc::new(std::cell::Cell::new(Vec2::ZERO));
     let seen = brazier.clone();
-    let mut world = scripted(&dir, move |ctx| {
-        let tick = ctx.time.sim_tick();
+    let mut world = scripted(&dir, move |ctx, tick| {
         if tick == 1 {
             new_run(ctx);
         }
@@ -503,8 +538,7 @@ fn a_lit_brazier_saves_the_run_and_a_loss_returns_there() {
 #[test]
 fn the_way_out_leads_to_the_next_level() {
     let dir = data_dir("exit");
-    let mut world = scripted(&dir, |ctx| {
-        let tick = ctx.time.sim_tick();
+    let mut world = scripted(&dir, |ctx, tick| {
         if tick == 1 {
             new_run(ctx);
         }
@@ -517,8 +551,7 @@ fn the_way_out_leads_to_the_next_level() {
     assert!(matches!(screen(&world), Screen::Transition { to: Some(1), .. }));
     // Halfway through the fade the next level is there.
     let dir2 = data_dir("exit2");
-    let mut world2 = scripted(&dir2, |ctx| {
-        let tick = ctx.time.sim_tick();
+    let mut world2 = scripted(&dir2, |ctx, tick| {
         if tick == 1 {
             new_run(ctx);
         }
@@ -544,8 +577,7 @@ fn the_way_out_leads_to_the_next_level() {
 #[test]
 fn clearing_the_last_level_records_the_run_and_deletes_its_save() {
     let dir = data_dir("finish");
-    let world = scripted(&dir, |ctx| {
-        let tick = ctx.time.sim_tick();
+    let world = scripted(&dir, |ctx, tick| {
         if tick == 1 {
             new_run(ctx);
             enter_level(ctx, 1);
@@ -575,8 +607,7 @@ fn continue_picks_up_the_saved_run_from_the_title() {
     let dir = data_dir("continue");
     let brazier = std::rc::Rc::new(std::cell::Cell::new(Vec2::ZERO));
     let seen = brazier.clone();
-    let mut world = scripted(&dir, move |ctx| {
-        let tick = ctx.time.sim_tick();
+    let mut world = scripted(&dir, move |ctx, tick| {
         if tick == 3 {
             intent(ctx).confirm = true;
         }
@@ -622,8 +653,8 @@ fn the_title_and_pause_text_fade_in_on_the_ui_clock() {
     // that text had come in.
     let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let log = seen.clone();
-    scripted(&dir, move |ctx| {
-        match ctx.time.sim_tick() {
+    scripted(&dir, move |ctx, tick| {
+        match tick {
             25 => new_run(ctx),
             50 => intent(ctx).pause = true,
             _ => {}
@@ -660,8 +691,7 @@ fn the_title_and_pause_text_fade_in_on_the_ui_clock() {
 #[test]
 fn pausing_holds_the_physics_step() {
     let dir = data_dir("pause");
-    let mut world = scripted(&dir, |ctx| {
-        let tick = ctx.time.sim_tick();
+    let mut world = scripted(&dir, |ctx, tick| {
         if tick == 1 {
             new_run(ctx);
         }
@@ -686,9 +716,9 @@ fn the_title_quits_on_escape() {
     let dir = data_dir("quit");
     let ticks = std::rc::Rc::new(std::cell::Cell::new(0));
     let count = ticks.clone();
-    scripted(&dir, move |ctx| {
-        count.set(ctx.time.sim_tick());
-        if ctx.time.sim_tick() == 3 {
+    scripted(&dir, move |ctx, tick| {
+        count.set(tick);
+        if tick == 3 {
             intent(ctx).pause = true;
         }
     })
@@ -701,7 +731,7 @@ fn a_damaged_progress_file_is_set_aside() {
     let dir = data_dir("damaged");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join(PROGRESS_FILE), b"{ not json").unwrap();
-    let world = scripted(&dir, |_| {}).run_headless(2);
+    let world = scripted(&dir, |_, _| {}).run_headless(2);
     assert!(matches!(world.resource::<LoadStatus>(), LoadStatus::Recovered(_)));
     assert_eq!(std::fs::read(dir.join("progress.json.bad")).unwrap(), b"{ not json");
     let lines = screen_lines(&world, &ponko::storage::Storage::in_folder(&dir));

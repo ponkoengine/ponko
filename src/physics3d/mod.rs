@@ -1809,7 +1809,7 @@ pub fn step_physics3d_access() -> crate::access::SystemAccess {
 }
 
 /// What the last frame drew at a blend of two steps.
-pub(crate) type Drawn3D = crate::hierarchy::DrawnPoses<Transform3D>;
+type Drawn3D = crate::hierarchy::DrawnPoses<Transform3D>;
 
 /// What [`interpolate_physics3d`] uses, as a declaration: it reads the 3D
 /// physics service, the frame's place between two steps
@@ -1932,7 +1932,6 @@ pub fn interpolate_physics3d(ctx: &mut Ctx) {
         return;
     }
     let world = &mut ctx.world;
-    Drawn3D::undraw(world);
     let alpha = ctx.time.fixed_alpha();
     let physics = &mut ctx.physics3d;
     if physics.paused || !(0.0..1.0).contains(&alpha) || physics.links.is_empty() {
@@ -2310,6 +2309,7 @@ mod tests {
             fixed_steps: 0,
             alpha,
         });
+        Drawn3D::undraw(&mut ctx.world);
         interpolate_physics3d(ctx);
     }
 

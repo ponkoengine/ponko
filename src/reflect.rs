@@ -80,6 +80,7 @@ pub type JsonValue = Value;
 /// itself, see [`JsonValue`].
 pub type JsonMap = serde_json::Map<String, Value>;
 
+use crate::hierarchy::DrawnPoses;
 use crate::schema::{SchemaSource, schema_json};
 
 /// Why a reflection call failed.
@@ -1664,16 +1665,13 @@ pub(crate) fn save_of(
     // threads.
     // In a frame, moving bodies are held where they're drawn: a save has the
     // pose of the last step.
-    #[cfg(feature = "physics")]
-    let stepped2d = crate::physics::Drawn2D::stepped(world);
+    let stepped2d = DrawnPoses::<crate::d2::Transform>::stepped(world);
     #[cfg(feature = "3d")]
-    let stepped3d = crate::hierarchy::DrawnPoses::<crate::d3::Transform>::stepped(world);
+    let stepped3d = DrawnPoses::<crate::d3::Transform>::stepped(world);
     // The first refusal by entity id, whichever thread meets it.
     let refused: Mutex<Option<(u64, ReflectError)>> = Mutex::new(None);
     let one = |&e: &Entity| match world.entity_json(e) {
-        #[cfg_attr(not(any(feature = "physics", feature = "3d")), allow(unused_mut))]
         Ok(Value::Object(mut components)) if !components.is_empty() => {
-            #[cfg(feature = "physics")]
             save_stepped(&mut components, "Transform2D", stepped2d.get(&e));
             #[cfg(feature = "3d")]
             save_stepped(&mut components, "Transform3D", stepped3d.get(&e));
@@ -1720,7 +1718,6 @@ pub(crate) fn save_of(
 
 /// Puts the pose of the last step into an entity's JSON, if a frame drew it
 /// at another one.
-#[cfg(any(feature = "physics", feature = "3d"))]
 fn save_stepped<T: serde::Serialize>(components: &mut serde_json::Map<String, Value>, name: &str, stepped: Option<&T>) {
     if let Some(t) = stepped
         && let Some(saved) = components.get_mut(name)
@@ -2187,10 +2184,9 @@ impl WorldReflect for World {
         // never keep them.
         let loads = world_loads(self) + 1;
         self.insert_resource(WorldLoads(loads));
-        #[cfg(feature = "physics")]
-        crate::physics::Drawn2D::forget(self);
+        DrawnPoses::<crate::d2::Transform>::forget(self);
         #[cfg(feature = "3d")]
-        crate::hierarchy::DrawnPoses::<crate::d3::Transform>::forget(self);
+        DrawnPoses::<crate::d3::Transform>::forget(self);
         let apply = || {
             for (e, parts) in plan {
                 let mut parts = parts.into_iter();

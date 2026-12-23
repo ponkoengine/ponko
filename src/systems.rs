@@ -90,10 +90,12 @@ pub fn update_skeletons2d(ctx: &mut Ctx) {
 
 /// Despawns every entity whose [`Lifetime`](crate::timers::Lifetime) is
 /// over, with what is attached to it, and fades the sprites of those that
-/// asked for it. The game runs it at the end of every tick
+/// asked for it; also the particle effects that are over
+/// ([`Ctx::play_effect`](crate::ctx::Ctx::play_effect)). The game runs it at the end of every tick
 /// ([`Systems::EXPIRE_LIFETIMES`](crate::game::Systems::EXPIRE_LIFETIMES)).
 pub fn expire_lifetimes(ctx: &mut Ctx) {
     crate::timers::expire_lifetimes(ctx);
+    crate::particles::end_effects(ctx);
 }
 
 /// Advances every 2D [`ParticleEmitter`](crate::d2::ParticleEmitter) and,
@@ -103,6 +105,7 @@ pub fn expire_lifetimes(ctx: &mut Ctx) {
 /// ([`Systems::UPDATE_PARTICLES`](crate::game::Systems::UPDATE_PARTICLES)).
 pub fn update_particles(ctx: &mut Ctx) {
     let dt = ctx.time.dt();
+    crate::particles::move_effects(ctx);
     ctx.update_particles2d(dt);
     #[cfg(feature = "3d")]
     ctx.update_particles();
