@@ -73,6 +73,7 @@ pub struct LevelView<'a> {
     /// Seconds since the level began, as the server counts them: for what
     /// moves by the clock.
     pub time: f64,
+    #[cfg_attr(not(any(feature = "physics", feature = "physics3d")), allow(dead_code))]
     grounds: &'a Grounds,
 }
 

@@ -225,10 +225,12 @@ pub use post::{
 pub(crate) use post::{MAX_RENDER_SCALE, MIN_RENDER_SCALE};
 #[cfg(feature = "window")]
 pub(crate) use post::{PostUniform, scaled_size_with_cap};
+#[cfg(feature = "window")]
+pub(crate) use precipitation::PrecipitationLayer;
 pub use precipitation::{
     MAX_PRECIPITATION_COUNT, Precipitation, PrecipitationCover, PrecipitationKind, PrecipitationMap, Weather,
 };
-pub(crate) use precipitation::{MapWindow, PrecipitationDraw, PrecipitationLayer};
+pub(crate) use precipitation::{MapWindow, PrecipitationDraw};
 pub use quality::GraphicsQuality;
 pub use readback::Readback;
 pub use settings::{RenderPasses, SceneSettings};
