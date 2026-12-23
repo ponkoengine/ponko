@@ -533,8 +533,12 @@ impl Lights2D {
             None => &self.view_group,
         };
         let (world, area, mask) = match view {
-            Some(v) => ((v.camera, world.1, world.2), Some(v.rect), v.layers),
-            None => (world, None, u32::MAX),
+            Some(v) => (
+                (v.camera, world.1, world.2),
+                Some(v.rect),
+                (v.layers, super::batch::view_bit(v.index)),
+            ),
+            None => (world, None, (u32::MAX, super::batch::ALL_VIEWS)),
         };
         let place = |pass: &mut wgpu::RenderPass<'_>| {
             if let Some([x, y, w, h]) = area {
@@ -648,7 +652,7 @@ impl Lights2D {
         pass.draw(0..3, 0..1);
     }
 
-    /// The world's sprites again, writing their normals: those on `mask`'s
+    /// The world's sprites again, writing their normals: those `drawn_by`
     /// layers, in `area` of the target if given.
     #[allow(clippy::too_many_arguments)]
     fn draw_normals(
@@ -659,7 +663,7 @@ impl Lights2D {
         instances: &wgpu::Buffer,
         textures: &dyn TextureTable,
         normal_maps: &NormalMaps,
-        (area, mask): (Option<[u32; 4]>, u32),
+        (area, drawn_by): (Option<[u32; 4]>, (u32, u32)),
     ) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("2d normals"),
@@ -691,7 +695,7 @@ impl Lights2D {
         pass.set_vertex_buffer(0, instances.slice(..));
         let mut current = None;
         for batch in batches {
-            if batch.layers & mask == 0 {
+            if !batch.drawn_by(drawn_by.0, drawn_by.1) {
                 continue;
             }
             let Some(normals) = normals_of(batch, normal_maps, textures) else {
