@@ -173,7 +173,7 @@ impl JoinState for BigState {
 fn simulate(ctx: &mut Ctx) {
     let tick = ctx.time.sim_tick();
     let inputs: Vec<(usize, u8)> = (0..ctx.net.lockstep.players())
-        .filter_map(|p| ctx.net.input::<u8>(p).map(|v| (p, v)))
+        .filter_map(|p| ctx.net.lockstep.input::<u8>(p).map(|v| (p, v)))
         .collect();
     let big = ctx.world.resource_mut::<Big>();
     big.poke(tick.wrapping_mul(1_000_003), 1);

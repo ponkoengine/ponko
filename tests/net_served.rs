@@ -98,7 +98,7 @@ fn setup(ctx: &mut Ctx) {
 fn simulate(ctx: &mut Ctx) {
     let tick = ctx.time.sim_tick();
     for p in 0..ctx.net.lockstep.players() {
-        if let Some(Order { n }) = ctx.net.input::<Order>(p) {
+        if let Some(Order { n }) = ctx.net.lockstep.input::<Order>(p) {
             ctx.world.spawn((Site {
                 owner: p as u32,
                 n,

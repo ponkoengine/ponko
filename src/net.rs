@@ -1,4 +1,4 @@
-//! Networking: three ways to keep players in step, behind one entry,
+//! Networking: two ways to keep players in one game, behind one entry,
 //! [`ctx.net`](crate::ctx::Ctx::net) ([`Networking`]).
 //!
 //! See [Multiplayer](https://ponko.dev/guide/multiplayer.html) in the guide.
@@ -8,25 +8,20 @@
 //! loopback. Platforms: Linux, macOS and Windows, headless (the workspace tests in the list of
 //! checks). Graphics: not involved. Missing: a reference game and a run over a real network.
 //!
-//! | Pick | For | Start with | Example |
+//! | Pick | When | Start with | Example |
 //! |---|---|---|---|
-//! | **Lockstep** ([`Lockstep`]) | Deterministic simulations with 2–8 players (strategy, fighting, co-op puzzles), or up to 256 with a server that orders every tick ([`Lockstep::serve`]): every peer runs the same ticks from the same inputs, so only inputs cross the network | [`Game::lockstep`](crate::game::Game::lockstep), then `ctx.net.lockstep.set_input` / `ctx.net.lockstep.input` | [`examples/lockstep.rs`](https://github.com/ponkoengine/ponko/blob/main/examples/lockstep.rs) |
-//! | **Messages** ([`NetMessages`]) | Everything else: your own packets on reliable and unreliable lanes between a host and its clients (chat, lobbies, events, your own replication) | [`Game::messages`](crate::game::Game::messages), then `ctx.net.messages` | [`examples/net_messages.rs`](https://github.com/ponkoengine/ponko/blob/main/examples/net_messages.rs) |
-//! | **Snapshots** ([`NetSnapshots`], [`SnapshotStream`], [`Interest`], [`Authority`]) | Server-authoritative worlds on top of messages: the owner sends timestamped states, everyone else shows them a little in the past | `ctx.net.snapshots` and `ctx.net.interest` | [`examples/net_replication.rs`](https://github.com/ponkoengine/ponko/blob/main/examples/net_replication.rs) |
+//! | **Replication** ([`Replication`]) | One machine should own the truth: action, co-op, shooters, sandboxes, anything people join and leave. The server sends the state of the world, and each player's own entity moves at once | [`Game::messages`](crate::game::Game::messages) and [`Game::replication`](crate::game::Game::replication) | [`examples/net_arena`](https://github.com/ponkoengine/ponko/blob/main/examples/net_arena/main.rs) |
+//! | **Lockstep** ([`Lockstep`]) | Every machine can run the whole game: strategy, tactics, huge simulations. Only the players' inputs cross the network, for 2–8 players, or up to 256 with a server that orders every tick ([`Lockstep::serve`]) | [`Game::lockstep`](crate::game::Game::lockstep), then `ctx.net.lockstep` | [`examples/lockstep.rs`](https://github.com/ponkoengine/ponko/blob/main/examples/lockstep.rs) |
 //!
-//! The player's own entity in a server-authoritative game is **predicted**:
-//! [`Prediction`] applies the local input at once and replays the inputs the
-//! server hasn't confirmed when its state disagrees, [`InputQueue`] is the
-//! server's side, and [`Smoothing`] hides the corrections
-//! ([`examples/net_prediction.rs`](https://github.com/ponkoengine/ponko/blob/main/examples/net_prediction.rs)).
+//! [`ctx.net.status()`](Networking::status) says where the connection is with
+//! either. [`NetMessages`] is the transport under replication, and carries a
+//! game's own packets: chat, lobbies, turn-based games.
 //!
-//! Small deterministic games that can save and load their whole state
-//! cheaply (fighting, racing, arena games) can use **rollback** instead of
-//! lockstep's waiting: [`Rollback`] runs every tick at once with predicted
-//! inputs and re-simulates when a real input differs, over any transport.
+//! Experimental: [`parts`], what replication is built from, for a protocol of
+//! your own, and rollback ([`Rollback`], [`GameRollback`]), which runs every
+//! tick at once with predicted inputs and runs it again when a real one
+//! differs.
 //!
-//! Lockstep and messages are independent and can run side by side: lockstep
-//! for the simulation, messages for a chat that must not hold ticks back.
 //! The engine drives what is there (see the table on [`Networking`]); a
 //! single-player game has an offline lockstep session and nothing else.
 //! Feature `steam` adds Steam relays and lobbies for both transports.
@@ -84,6 +79,7 @@ mod lockstep_conformance;
 #[cfg(test)]
 mod message_conformance;
 mod messages;
+pub mod parts;
 #[cfg(test)]
 mod raw_replication_conformance;
 #[cfg(test)]
@@ -125,30 +121,20 @@ mod websocket_browser;
 pub use desync::{StateHash, StateSections};
 pub use game_rollback::GameRollback;
 pub(crate) use game_rollback::{GameState, Runner, Session as RollbackSession};
-pub use interest::{
-    Interest, InterestChange, InterestChangeKind, InterestConfig, InterestEntity, InterestEntry, InterestTier,
-    InterestViewer, MAX_INTEREST_TIERS,
-};
+pub use interest::{InterestConfig, InterestTier, MAX_INTEREST_TIERS};
 pub(crate) use join::load as load_join;
 pub use join::{JoinState, JoinStats};
-pub use prediction::{InputPush, InputQueue, InputStats, Prediction, PredictionStats, Reconciled, Smooth, Smoothing};
 pub use replicate::{
     ClientStats, DEFAULT_BUDGET, Fields, MAX_RAW_EVENT_BYTES, NetEvent, NetId, PeerStats, Quantize, RawEvent, RawField,
     RawType, Replica, Replicate, ReplicateField, Replicated, Replication, ReplicationRole, ResendStats,
     replicated_bits,
 };
 pub use rollback::{Advance, Rollback, RollbackDesync, RollbackGame, RollbackStats};
-pub use sequence::{Authority, AuthorityCheck, LatestWins, UpdateStamp, seq_diff, seq_newer};
 pub use served::{
     DropReason, MAX_SERVED_INPUT_BYTES, MAX_SERVED_PLAYERS, PendingInput, PlayerDrop, PlayerLink, ServeOptions,
 };
-pub use service::{NetSnapshots, Networking};
-#[cfg(feature = "3d")]
-pub use snapshots::NetPose;
-pub use snapshots::{
-    ClockSync, Interpolate, Pose, SnapshotBuffer, SnapshotConfig, SnapshotPush, SnapshotSample, SnapshotState,
-    SnapshotStream,
-};
+pub use service::{NetStatus, Networking};
+pub use snapshots::{Interpolate, SnapshotConfig};
 
 #[cfg(feature = "steam")]
 mod steam_client;
@@ -408,7 +394,7 @@ pub struct JoinProgress {
 ///     .sim_system(|ctx: &mut Ctx| {
 ///         ctx.net.lockstep.set_input(&Move(1.0)); // usually from the keyboard, in a frame system
 ///         for player in 0..ctx.net.lockstep.players() {
-///             if let Some(Move(dx)) = ctx.net.input::<Move>(player) {
+///             if let Some(Move(dx)) = ctx.net.lockstep.input::<Move>(player) {
 ///                 ctx.world.query::<&mut Pos>().for_each(|p| p.0 += dx);
 ///             }
 ///         }
@@ -1117,6 +1103,11 @@ impl Lockstep {
     /// ```
     pub fn input_bytes(&self, player: usize) -> &[u8] {
         self.current.get(player).map_or(&[], Vec::as_slice)
+    }
+
+    /// How many slots have a player now.
+    pub(crate) fn present_players(&self) -> usize {
+        (0..self.players()).filter(|&p| self.is_present(p)).count()
     }
 
     /// Whether `player` was in the session in the current tick: their slot

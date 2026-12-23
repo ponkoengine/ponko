@@ -106,7 +106,7 @@ impl JoinState for FieldState {
 fn grow(ctx: &mut Ctx) {
     let tick = ctx.time.sim_tick();
     let plants: Vec<(usize, u16)> = (0..ctx.net.lockstep.players())
-        .filter_map(|p| ctx.net.input::<u16>(p).map(|c| (p, c)))
+        .filter_map(|p| ctx.net.lockstep.input::<u16>(p).map(|c| (p, c)))
         .collect();
     let field = ctx.world.resource_mut::<Field>();
     for (p, cell) in plants {

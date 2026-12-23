@@ -46,7 +46,7 @@ fn play_along(ctx: &mut Ctx) {
 fn crowd(ctx: &mut Ctx) {
     let mut steer = [Vec2::ZERO; ponko::net::MAX_PLAYERS];
     for (p, s) in steer.iter_mut().enumerate().take(ctx.net.lockstep.players()) {
-        if let Some(Steer { dir }) = ctx.net.input::<Steer>(p) {
+        if let Some(Steer { dir }) = ctx.net.lockstep.input::<Steer>(p) {
             *s = dir;
         }
     }
@@ -385,7 +385,7 @@ fn offline_input_applies_on_the_next_tick() {
     let log = seen.clone();
     Game::new("t", 1, 1)
         .sim_system(move |ctx: &mut Ctx| {
-            log.borrow_mut().push(ctx.net.input::<u64>(0));
+            log.borrow_mut().push(ctx.net.lockstep.input::<u64>(0));
             ctx.net.lockstep.set_input(&ctx.time.sim_tick());
         })
         .run_headless_with(3, |ctx| {

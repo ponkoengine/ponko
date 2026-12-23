@@ -570,7 +570,7 @@ fn lockstep(tweak: fn(&mut Ctx)) -> Vec<(ponko::reflect::json::Value, Option<pon
                         ctx.net.lockstep.set_input(&Pause(pause));
                     })
                     .sim_system(|ctx: &mut Ctx| {
-                        if ctx.net.input::<Pause>(1).is_some_and(|p| p.0) {
+                        if ctx.net.lockstep.input::<Pause>(1).is_some_and(|p| p.0) {
                             if *ctx.state::<Screen>() == Screen::Paused {
                                 ctx.pop_state::<Screen>();
                             } else {

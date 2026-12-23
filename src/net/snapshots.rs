@@ -22,7 +22,7 @@ use glam::{Quat, Vec2, Vec3};
 ///         *last // don't predict
 ///     }
 /// }
-/// let mut buffer = ponko::net::SnapshotBuffer::new();
+/// let mut buffer = ponko::net::parts::SnapshotBuffer::new();
 /// buffer.push(0.0, Health(0.0));
 /// buffer.push(1.0, Health(10.0));
 /// assert_eq!(buffer.sample_at(0.5).unwrap().value, Health(5.0));
@@ -92,9 +92,9 @@ impl Interpolate for Quat {
 /// ```
 /// use ponko::net::{Interpolate, parts::Pose};
 /// use ponko::prelude::*;
-/// let a = ponko::net::Pose::at(vec3(0.0, 0.0, 0.0));
-/// let b = ponko::net::Pose::at(vec3(10.0, 0.0, 0.0));
-/// let mid = ponko::net::Pose::interpolate(&a, &b, 1.0, 0.5);
+/// let a = ponko::net::parts::Pose::at(vec3(0.0, 0.0, 0.0));
+/// let b = ponko::net::parts::Pose::at(vec3(10.0, 0.0, 0.0));
+/// let mid = ponko::net::parts::Pose::interpolate(&a, &b, 1.0, 0.5);
 /// assert_eq!(mid.position, vec3(5.0, 0.0, 0.0));
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -114,7 +114,7 @@ impl Default for Pose {
 impl Pose {
     /// At `position`, not rotated, without a velocity.
     /// ```
-    /// let p = ponko::net::Pose::at(ponko::prelude::vec3(1.0, 2.0, 3.0));
+    /// let p = ponko::net::parts::Pose::at(ponko::prelude::vec3(1.0, 2.0, 3.0));
     /// assert!(p.velocity.is_none());
     /// ```
     pub const fn at(position: Vec3) -> Self {
@@ -128,7 +128,7 @@ impl Pose {
     /// The same pose facing `rotation`.
     /// ```
     /// use ponko::prelude::*;
-    /// let p = ponko::net::Pose::at(Vec3::ZERO).facing(Quat::from_rotation_y(1.0));
+    /// let p = ponko::net::parts::Pose::at(Vec3::ZERO).facing(Quat::from_rotation_y(1.0));
     /// assert_ne!(p.rotation, Quat::IDENTITY);
     /// ```
     #[must_use]
@@ -139,7 +139,7 @@ impl Pose {
     /// The same pose moving at `velocity`.
     /// ```
     /// use ponko::prelude::*;
-    /// let p = ponko::net::Pose::at(Vec3::ZERO).moving(vec3(0.0, 0.0, 5.0));
+    /// let p = ponko::net::parts::Pose::at(Vec3::ZERO).moving(vec3(0.0, 0.0, 5.0));
     /// assert_eq!(p.velocity, Some(vec3(0.0, 0.0, 5.0)));
     /// ```
     #[must_use]
@@ -256,7 +256,7 @@ impl Interpolate for crate::d3::Transform {
 
 /// How a [`SnapshotSample`] was produced.
 /// ```
-/// assert_ne!(ponko::net::SnapshotState::Interpolated, ponko::net::SnapshotState::Held);
+/// assert_ne!(ponko::net::parts::SnapshotState::Interpolated, ponko::net::parts::SnapshotState::Held);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SnapshotState {
@@ -273,10 +273,10 @@ pub enum SnapshotState {
 /// A state read from a [`SnapshotBuffer`] or [`SnapshotStream`].
 /// ```
 /// use ponko::prelude::*;
-/// let mut b = ponko::net::SnapshotBuffer::new();
+/// let mut b = ponko::net::parts::SnapshotBuffer::new();
 /// b.push(1.0, 5.0f32);
 /// let s = b.sample_at(0.0).unwrap();
-/// assert_eq!((s.value, s.state), (5.0, ponko::net::SnapshotState::Held));
+/// assert_eq!((s.value, s.state), (5.0, ponko::net::parts::SnapshotState::Held));
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SnapshotSample<T> {
@@ -364,7 +364,7 @@ impl SnapshotConfig {
 
 /// What happened to a snapshot given to [`SnapshotBuffer::push`].
 /// ```
-/// assert_ne!(ponko::net::SnapshotPush::Added, ponko::net::SnapshotPush::Duplicate);
+/// assert_ne!(ponko::net::parts::SnapshotPush::Added, ponko::net::parts::SnapshotPush::Duplicate);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SnapshotPush {
@@ -388,18 +388,18 @@ pub enum SnapshotPush {
 ///
 /// ```
 /// use ponko::prelude::*;
-/// let mut buffer = ponko::net::SnapshotBuffer::new();
+/// let mut buffer = ponko::net::parts::SnapshotBuffer::new();
 /// buffer.push(1.0, vec3(10.0, 0.0, 0.0));
 /// buffer.push(0.0, vec3(0.0, 0.0, 0.0)); // arrived late: still placed first
-/// assert_eq!(buffer.push(1.0, vec3(99.0, 0.0, 0.0)), ponko::net::SnapshotPush::Duplicate);
+/// assert_eq!(buffer.push(1.0, vec3(99.0, 0.0, 0.0)), ponko::net::parts::SnapshotPush::Duplicate);
 ///
 /// let s = buffer.sample_at(0.25).unwrap();
 /// assert_eq!(s.value, vec3(2.5, 0.0, 0.0));
-/// assert_eq!(s.state, ponko::net::SnapshotState::Interpolated);
+/// assert_eq!(s.state, ponko::net::parts::SnapshotState::Interpolated);
 /// // Packets stop: predict for up to 0.25 s, then hold.
-/// assert_eq!(buffer.sample_at(1.1).unwrap().state, ponko::net::SnapshotState::Extrapolated);
+/// assert_eq!(buffer.sample_at(1.1).unwrap().state, ponko::net::parts::SnapshotState::Extrapolated);
 /// let held = buffer.sample_at(5.0).unwrap();
-/// assert_eq!(held.state, ponko::net::SnapshotState::Held);
+/// assert_eq!(held.state, ponko::net::parts::SnapshotState::Held);
 /// assert_eq!(held.value, vec3(12.5, 0.0, 0.0));
 /// ```
 #[derive(Clone, Debug)]
@@ -415,7 +415,7 @@ impl<T: Interpolate> Default for SnapshotBuffer<T> {
 impl<T: Interpolate> SnapshotBuffer<T> {
     /// An empty buffer with the default [`SnapshotConfig`].
     /// ```
-    /// let b = ponko::net::SnapshotBuffer::<f32>::new();
+    /// let b = ponko::net::parts::SnapshotBuffer::<f32>::new();
     /// assert!(b.is_empty());
     /// ```
     pub fn new() -> Self {
@@ -430,7 +430,7 @@ impl<T: Interpolate> SnapshotBuffer<T> {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// let b = ponko::net::SnapshotBuffer::<f32>::with_config(ponko::net::SnapshotConfig::default().with_delay(0.2));
+    /// let b = ponko::net::parts::SnapshotBuffer::<f32>::with_config(ponko::net::SnapshotConfig::default().with_delay(0.2));
     /// assert_eq!(b.config().delay, 0.2);
     /// ```
     pub fn with_config(config: SnapshotConfig) -> Self {
@@ -445,7 +445,7 @@ impl<T: Interpolate> SnapshotBuffer<T> {
 
     /// The settings it was made with.
     /// ```
-    /// assert_eq!(ponko::net::SnapshotBuffer::<f32>::new().config().delay, 0.1);
+    /// assert_eq!(ponko::net::parts::SnapshotBuffer::<f32>::new().config().delay, 0.1);
     /// ```
     pub fn config(&self) -> SnapshotConfig {
         self.config
@@ -456,10 +456,10 @@ impl<T: Interpolate> SnapshotBuffer<T> {
     /// When the buffer is full the oldest snapshot is dropped.
     /// ```
     /// use ponko::prelude::*;
-    /// let mut b = ponko::net::SnapshotBuffer::new();
-    /// assert_eq!(b.push(1.0, 1.0f32), ponko::net::SnapshotPush::Added);
-    /// assert_eq!(b.push(1.0, 1.0f32), ponko::net::SnapshotPush::Duplicate);
-    /// assert_eq!(b.push(f64::NAN, 1.0f32), ponko::net::SnapshotPush::Invalid);
+    /// let mut b = ponko::net::parts::SnapshotBuffer::new();
+    /// assert_eq!(b.push(1.0, 1.0f32), ponko::net::parts::SnapshotPush::Added);
+    /// assert_eq!(b.push(1.0, 1.0f32), ponko::net::parts::SnapshotPush::Duplicate);
+    /// assert_eq!(b.push(f64::NAN, 1.0f32), ponko::net::parts::SnapshotPush::Invalid);
     /// ```
     pub fn push(&mut self, time: f64, value: T) -> SnapshotPush {
         if !time.is_finite() {
@@ -488,7 +488,7 @@ impl<T: Interpolate> SnapshotBuffer<T> {
     /// while the buffer is empty. Allocation free.
     /// ```
     /// use ponko::prelude::*;
-    /// let mut b = ponko::net::SnapshotBuffer::new();
+    /// let mut b = ponko::net::parts::SnapshotBuffer::new();
     /// assert!(b.sample_at(0.0).is_none());
     /// b.push(0.0, 0.0f32);
     /// b.push(1.0, 4.0);
@@ -539,7 +539,7 @@ impl<T: Interpolate> SnapshotBuffer<T> {
     /// in the past; for buffers filled with times from the clock `now` is on.
     /// ```
     /// use ponko::prelude::*;
-    /// let mut b = ponko::net::SnapshotBuffer::new();
+    /// let mut b = ponko::net::parts::SnapshotBuffer::new();
     /// b.push(0.0, 0.0f32);
     /// b.push(1.0, 10.0);
     /// assert_eq!(b.sample(0.6).unwrap().value, 5.0); // 0.6 - 0.1 s delay
@@ -550,7 +550,7 @@ impl<T: Interpolate> SnapshotBuffer<T> {
 
     /// Timestamp of the newest snapshot.
     /// ```
-    /// let mut b = ponko::net::SnapshotBuffer::new();
+    /// let mut b = ponko::net::parts::SnapshotBuffer::new();
     /// b.push(2.0, 0.0f32);
     /// assert_eq!(b.latest_time(), Some(2.0));
     /// ```
@@ -560,7 +560,7 @@ impl<T: Interpolate> SnapshotBuffer<T> {
 
     /// Timestamp of the oldest snapshot kept.
     /// ```
-    /// let mut b = ponko::net::SnapshotBuffer::new();
+    /// let mut b = ponko::net::parts::SnapshotBuffer::new();
     /// b.push(2.0, 0.0f32);
     /// assert_eq!(b.oldest_time(), Some(2.0));
     /// ```
@@ -570,7 +570,7 @@ impl<T: Interpolate> SnapshotBuffer<T> {
 
     /// Number of snapshots kept.
     /// ```
-    /// assert_eq!(ponko::net::SnapshotBuffer::<f32>::new().len(), 0);
+    /// assert_eq!(ponko::net::parts::SnapshotBuffer::<f32>::new().len(), 0);
     /// ```
     pub fn len(&self) -> usize {
         self.samples.len()
@@ -578,7 +578,7 @@ impl<T: Interpolate> SnapshotBuffer<T> {
 
     /// Whether no snapshot is kept.
     /// ```
-    /// assert!(ponko::net::SnapshotBuffer::<f32>::new().is_empty());
+    /// assert!(ponko::net::parts::SnapshotBuffer::<f32>::new().is_empty());
     /// ```
     pub fn is_empty(&self) -> bool {
         self.samples.is_empty()
@@ -587,7 +587,7 @@ impl<T: Interpolate> SnapshotBuffer<T> {
     /// Drops every snapshot. Do this on a teleport, a respawn or a restart
     /// of the sender's clock, so the entity jumps instead of sliding across.
     /// ```
-    /// let mut b = ponko::net::SnapshotBuffer::new();
+    /// let mut b = ponko::net::parts::SnapshotBuffer::new();
     /// b.push(0.0, 0.0f32);
     /// b.clear();
     /// assert!(b.is_empty());
@@ -599,7 +599,7 @@ impl<T: Interpolate> SnapshotBuffer<T> {
     /// Drops snapshots that can no longer be shown at `time` or later: all
     /// but the newest one at or before it.
     /// ```
-    /// let mut b = ponko::net::SnapshotBuffer::new();
+    /// let mut b = ponko::net::parts::SnapshotBuffer::new();
     /// for i in 0..5 { b.push(i as f64, 0.0f32); }
     /// b.trim_before(3.5);
     /// assert_eq!(b.oldest_time(), Some(3.0));
@@ -626,8 +626,8 @@ const CLOCK_JUMP_CONFIRM: u32 = 8;
 /// trip time, which is what interpolation wants anyway.
 ///
 /// ```
-/// use ponko::net::ClockSync;
-/// let mut clock = ponko::net::ClockSync::new();
+/// use ponko::net::parts::ClockSync;
+/// let mut clock = ponko::net::parts::ClockSync::new();
 /// // The sender's clock runs 1000 s ahead of ours; packets take 30–80 ms.
 /// for i in 0..50 {
 ///     let sent = 1000.0 + i as f64 * 0.05;
@@ -657,7 +657,7 @@ impl Default for ClockSync {
 impl ClockSync {
     /// A clock with no samples yet.
     /// ```
-    /// assert!(ponko::net::ClockSync::new().offset().is_none());
+    /// assert!(ponko::net::parts::ClockSync::new().offset().is_none());
     /// ```
     pub fn new() -> Self {
         Self {
@@ -676,7 +676,7 @@ impl ClockSync {
     /// arrived at `local_now` (our clock, seconds). Call it for every packet,
     /// including late and duplicate ones. Ignores non-finite numbers.
     /// ```
-    /// let mut c = ponko::net::ClockSync::new();
+    /// let mut c = ponko::net::parts::ClockSync::new();
     /// c.observe(5.0, 105.0);
     /// assert_eq!(c.offset(), Some(100.0));
     /// ```
@@ -720,7 +720,7 @@ impl ClockSync {
 
     /// Local time minus remote time, once at least one packet was observed.
     /// ```
-    /// assert!(ponko::net::ClockSync::new().offset().is_none());
+    /// assert!(ponko::net::parts::ClockSync::new().offset().is_none());
     /// ```
     pub fn offset(&self) -> Option<f64> {
         self.offset
@@ -728,7 +728,7 @@ impl ClockSync {
 
     /// The local time of a sender timestamp.
     /// ```
-    /// let mut c = ponko::net::ClockSync::new();
+    /// let mut c = ponko::net::parts::ClockSync::new();
     /// c.observe(0.0, 50.0);
     /// assert_eq!(c.to_local(2.0), Some(52.0));
     /// ```
@@ -738,7 +738,7 @@ impl ClockSync {
 
     /// The sender's time at a local time.
     /// ```
-    /// let mut c = ponko::net::ClockSync::new();
+    /// let mut c = ponko::net::parts::ClockSync::new();
     /// c.observe(0.0, 50.0);
     /// assert_eq!(c.to_remote(52.0), Some(2.0));
     /// ```
@@ -748,7 +748,7 @@ impl ClockSync {
 
     /// Packets in the estimate (at most 32).
     /// ```
-    /// assert_eq!(ponko::net::ClockSync::new().samples(), 0);
+    /// assert_eq!(ponko::net::parts::ClockSync::new().samples(), 0);
     /// ```
     pub fn samples(&self) -> usize {
         self.filled
@@ -756,7 +756,7 @@ impl ClockSync {
 
     /// Forgets everything, for a new connection.
     /// ```
-    /// let mut c = ponko::net::ClockSync::new();
+    /// let mut c = ponko::net::parts::ClockSync::new();
     /// c.observe(0.0, 1.0);
     /// c.reset();
     /// assert!(c.offset().is_none());
@@ -777,17 +777,17 @@ impl ClockSync {
 ///
 /// ```
 /// use ponko::prelude::*;
-/// let mut stream = ponko::net::SnapshotStream::new();
+/// let mut stream = ponko::net::parts::SnapshotStream::new();
 /// // The sender stamps 20 snapshots per second with its own clock (which is
 /// // 500 s ahead); each takes 40 ms to arrive.
 /// for i in 0..10 {
 ///     let sent = 500.0 + i as f64 * 0.05;
 ///     let arrived = i as f64 * 0.05 + 0.04;
-///     stream.push(sent, arrived, ponko::net::Pose::at(vec3(i as f32, 0.0, 0.0)));
+///     stream.push(sent, arrived, ponko::net::parts::Pose::at(vec3(i as f32, 0.0, 0.0)));
 /// }
 /// // Shown 100 ms in the past: x is 6.0 at local time 0.34 + 0.1 - 0.04.
 /// let s = stream.sample(0.4 + 0.04).unwrap();
-/// assert_eq!(s.state, ponko::net::SnapshotState::Interpolated);
+/// assert_eq!(s.state, ponko::net::parts::SnapshotState::Interpolated);
 /// assert!((s.value.position.x - 6.0).abs() < 0.01);
 /// ```
 #[derive(Clone, Debug)]
@@ -803,7 +803,7 @@ impl<T: Interpolate> Default for SnapshotStream<T> {
 impl<T: Interpolate> SnapshotStream<T> {
     /// A stream with the default [`SnapshotConfig`].
     /// ```
-    /// assert!(ponko::net::SnapshotStream::<f32>::new().sample(0.0).is_none());
+    /// assert!(ponko::net::parts::SnapshotStream::<f32>::new().sample(0.0).is_none());
     /// ```
     pub fn new() -> Self {
         Self::with_config(SnapshotConfig::default())
@@ -812,7 +812,7 @@ impl<T: Interpolate> SnapshotStream<T> {
     /// A stream with these settings (panics like [`SnapshotBuffer::with_config`]).
     /// ```
     /// use ponko::prelude::*;
-    /// let s = ponko::net::SnapshotStream::<f32>::with_config(ponko::net::SnapshotConfig::default().with_delay(0.05));
+    /// let s = ponko::net::parts::SnapshotStream::<f32>::with_config(ponko::net::SnapshotConfig::default().with_delay(0.05));
     /// assert_eq!(s.buffer().config().delay, 0.05);
     /// ```
     pub fn with_config(config: SnapshotConfig) -> Self {
@@ -826,9 +826,9 @@ impl<T: Interpolate> SnapshotStream<T> {
     /// our time `local_now`, and feeds the pair to the clock estimate.
     /// ```
     /// use ponko::prelude::*;
-    /// let mut s = ponko::net::SnapshotStream::new();
-    /// assert_eq!(s.push(10.0, 0.5, 1.0f32), ponko::net::SnapshotPush::Added);
-    /// assert_eq!(s.push(10.0, 0.6, 1.0f32), ponko::net::SnapshotPush::Duplicate);
+    /// let mut s = ponko::net::parts::SnapshotStream::new();
+    /// assert_eq!(s.push(10.0, 0.5, 1.0f32), ponko::net::parts::SnapshotPush::Added);
+    /// assert_eq!(s.push(10.0, 0.6, 1.0f32), ponko::net::parts::SnapshotPush::Duplicate);
     /// ```
     pub fn push(&mut self, remote_time: f64, local_now: f64, value: T) -> SnapshotPush {
         let result = self.buffer.push(remote_time, value);
@@ -842,7 +842,7 @@ impl<T: Interpolate> SnapshotStream<T> {
     /// `now - delay`, read from the buffer. `None` until the first snapshot.
     /// ```
     /// use ponko::prelude::*;
-    /// let mut s = ponko::net::SnapshotStream::new();
+    /// let mut s = ponko::net::parts::SnapshotStream::new();
     /// s.push(0.0, 0.0, 0.0f32);
     /// s.push(1.0, 1.0, 10.0);
     /// assert_eq!(s.sample(0.6).unwrap().value, 5.0);
@@ -860,7 +860,7 @@ impl<T: Interpolate> SnapshotStream<T> {
     /// If `delay` is negative or not finite.
     ///
     /// ```
-    /// let mut s = ponko::net::SnapshotStream::<f32>::new();
+    /// let mut s = ponko::net::parts::SnapshotStream::<f32>::new();
     /// s.set_delay(0.2);
     /// assert_eq!(s.buffer().config().delay, 0.2);
     /// ```
@@ -874,7 +874,7 @@ impl<T: Interpolate> SnapshotStream<T> {
 
     /// The clock estimate.
     /// ```
-    /// assert!(ponko::net::SnapshotStream::<f32>::new().clock().offset().is_none());
+    /// assert!(ponko::net::parts::SnapshotStream::<f32>::new().clock().offset().is_none());
     /// ```
     pub fn clock(&self) -> &ClockSync {
         &self.clock
@@ -882,7 +882,7 @@ impl<T: Interpolate> SnapshotStream<T> {
 
     /// The stored snapshots, in the sender's time.
     /// ```
-    /// assert!(ponko::net::SnapshotStream::<f32>::new().buffer().is_empty());
+    /// assert!(ponko::net::parts::SnapshotStream::<f32>::new().buffer().is_empty());
     /// ```
     pub fn buffer(&self) -> &SnapshotBuffer<T> {
         &self.buffer
@@ -890,7 +890,7 @@ impl<T: Interpolate> SnapshotStream<T> {
 
     /// Our time of the newest snapshot, if any.
     /// ```
-    /// let mut s = ponko::net::SnapshotStream::new();
+    /// let mut s = ponko::net::parts::SnapshotStream::new();
     /// s.push(10.0, 0.5, 1.0f32);
     /// assert_eq!(s.latest_local_time(), Some(0.5));
     /// ```
@@ -900,7 +900,7 @@ impl<T: Interpolate> SnapshotStream<T> {
 
     /// Forgets all snapshots, keeping the clock estimate: a teleport or respawn.
     /// ```
-    /// let mut s = ponko::net::SnapshotStream::new();
+    /// let mut s = ponko::net::parts::SnapshotStream::new();
     /// s.push(10.0, 0.5, 1.0f32);
     /// s.clear();
     /// assert!(s.sample(1.0).is_none());
@@ -911,7 +911,7 @@ impl<T: Interpolate> SnapshotStream<T> {
 
     /// Forgets snapshots and the clock estimate: a new connection.
     /// ```
-    /// let mut s = ponko::net::SnapshotStream::new();
+    /// let mut s = ponko::net::parts::SnapshotStream::new();
     /// s.push(10.0, 0.5, 1.0f32);
     /// s.reset();
     /// assert!(s.clock().offset().is_none());
@@ -932,9 +932,9 @@ impl<T: Interpolate> SnapshotStream<T> {
 /// let world = Game::new("remote", 1, 1)
 ///     .system(systems::apply_net_poses)
 ///     .run_headless_with(60, |ctx| {
-///         let mut pose = ponko::net::NetPose::default();
-///         pose.stream.push(0.0, 0.0, ponko::net::Pose::at(vec3(0.0, 0.0, 0.0)));
-///         pose.stream.push(1.0, 1.0, ponko::net::Pose::at(vec3(100.0, 0.0, 0.0)));
+///         let mut pose = ponko::net::parts::NetPose::default();
+///         pose.stream.push(0.0, 0.0, ponko::net::parts::Pose::at(vec3(0.0, 0.0, 0.0)));
+///         pose.stream.push(1.0, 1.0, ponko::net::parts::Pose::at(vec3(100.0, 0.0, 0.0)));
 ///         ctx.world.spawn((ponko::d3::Transform::default(), pose));
 ///     });
 /// # let _ = world;

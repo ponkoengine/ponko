@@ -1022,7 +1022,7 @@ mod lockstep {
         });
         let mut steer = [Vec2::ZERO; ponko::net::MAX_PLAYERS];
         for (p, s) in steer.iter_mut().enumerate().take(ctx.net.lockstep.players()) {
-            if let Some(Steer { dir }) = ctx.net.input::<Steer>(p) {
+            if let Some(Steer { dir }) = ctx.net.lockstep.input::<Steer>(p) {
                 *s = dir;
             }
         }

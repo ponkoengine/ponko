@@ -46,7 +46,7 @@ fn play(net: Lockstep) -> Vec<u64> {
         .sim_system(|ctx: &mut Ctx| {
             let mut sum = 0;
             for p in 0..ctx.net.lockstep.players() {
-                if let Some(Order { n }) = ctx.net.input::<Order>(p) {
+                if let Some(Order { n }) = ctx.net.lockstep.input::<Order>(p) {
                     sum += u64::from(n);
                 }
             }

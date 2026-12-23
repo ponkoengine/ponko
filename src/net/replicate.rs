@@ -48,7 +48,7 @@ use serde::de::DeserializeOwned;
 
 use crate::error::{Error, ErrorKind};
 use crate::events::Events;
-use crate::net::{Interest, InterestConfig, Interpolate, NetMessages, PeerId, SnapshotConfig};
+use crate::net::{InterestConfig, Interpolate, NetMessages, PeerId, SnapshotConfig, parts::Interest};
 
 mod bits;
 mod client;
@@ -258,7 +258,7 @@ impl Replica {
     }
 
     /// The authority epoch: bumped on the server every time the owner
-    /// changes ([`Authority`](crate::net::Authority)'s rule).
+    /// changes ([`Authority`](crate::net::parts::Authority)'s rule).
     #[must_use]
     pub const fn epoch(&self) -> u16 {
         self.epoch

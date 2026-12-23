@@ -89,7 +89,7 @@ fn spawn_crabs(ctx: &mut Ctx) {
 /// same order, so every peer ends up with the same world.
 fn move_crabs(ctx: &mut Ctx) {
     let pads: Vec<Pad> = (0..ctx.net.lockstep.players())
-        .map(|p| ctx.net.input::<Pad>(p).unwrap_or_default())
+        .map(|p| ctx.net.lockstep.input::<Pad>(p).unwrap_or_default())
         .collect();
     let dt = ctx.time.dt();
     let crabs: Vec<(Entity, Vec2, u32)> = ctx
@@ -263,7 +263,7 @@ struct Fingerprint(Option<u64>, [u32; 8]);
 
 fn fingerprint(ctx: &mut Ctx) {
     for player in 0..ctx.net.lockstep.players() {
-        if ctx.time.sim_tick() < FINGERPRINT_TICK && ctx.net.input::<Pad>(player).is_some_and(|p| p.dir != Vec2::ZERO) {
+        if ctx.time.sim_tick() < FINGERPRINT_TICK && ctx.net.lockstep.input::<Pad>(player).is_some_and(|p| p.dir != Vec2::ZERO) {
             ctx.world.resource_mut::<Fingerprint>().1[player] += 1;
         }
     }

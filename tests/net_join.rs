@@ -50,7 +50,7 @@ fn play_along(ctx: &mut Ctx) {
 
 fn walk(ctx: &mut Ctx) {
     for p in 0..ctx.net.lockstep.players() {
-        if let Some(b) = ctx.net.input::<u8>(p)
+        if let Some(b) = ctx.net.lockstep.input::<u8>(p)
             && b % 4 == 0
         {
             ctx.world.spawn((Unit {

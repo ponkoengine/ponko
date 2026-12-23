@@ -115,7 +115,7 @@ fn play(nets: Vec<Lockstep>, end: u64, diverge: Option<(usize, u64)>) -> Vec<See
                     .sim_system(move |ctx: &mut Ctx| {
                         let tick = ctx.time.sim_tick();
                         let plants: Vec<(usize, u16)> = (0..ctx.net.lockstep.players())
-                            .filter_map(|p| ctx.net.input::<u16>(p).map(|c| (p, c)))
+                            .filter_map(|p| ctx.net.lockstep.input::<u16>(p).map(|c| (p, c)))
                             .collect();
                         let field = ctx.world.resource_mut::<Field>();
                         for (p, c) in plants {
@@ -299,7 +299,7 @@ fn serve_play(resyncs: u32, reports: Option<&Path>, faults: &[Fault], end: u64) 
                     .sim_system(move |ctx: &mut Ctx| {
                         let tick = ctx.time.sim_tick();
                         let plants: Vec<(usize, u16)> = (0..ctx.net.lockstep.players())
-                            .filter_map(|p| ctx.net.input::<u16>(p).map(|c| (p, c)))
+                            .filter_map(|p| ctx.net.lockstep.input::<u16>(p).map(|c| (p, c)))
                             .collect();
                         let field = ctx.world.resource_mut::<Field>();
                         for (p, c) in plants {

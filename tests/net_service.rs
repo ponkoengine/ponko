@@ -128,16 +128,14 @@ fn the_endpoint_is_polled_while_lockstep_waits_for_inputs() {
 }
 
 #[test]
-fn ctx_net_is_offline_and_empty_by_default_and_still_reads_as_lockstep() {
+fn ctx_net_is_offline_and_empty_by_default() {
     let world = Game::new("t", 1, 1)
         .sim_system(|ctx: &mut Ctx| {
-            // The old spelling and the new one are the same session.
             ctx.net.lockstep.set_input(&7u32);
             assert_eq!(ctx.net.lockstep.state(), LockstepState::Offline);
             assert_eq!(ctx.net.lockstep.players(), 1);
             assert!(ctx.net.messages.is_none());
-            assert!(ctx.net.interest.is_none());
-            assert!(ctx.net.snapshots.is_empty());
+            assert_eq!(ctx.net.status(), NetStatus::Offline);
             assert!(ctx.net.message_error().is_none());
             if ctx.time.sim_tick() > 0 {
                 assert_eq!(ctx.net.lockstep.input::<u32>(0), Some(7));
@@ -241,47 +239,61 @@ fn unread_events_are_reported_as_a_message_error_and_cleared_once_drained() {
     assert_eq!(seen.messages, 6000, "and nothing was lost");
 }
 
-#[test]
-fn snapshots_and_interest_live_on_ctx_net() {
-    let world = Game::new("t", 1, 1)
-        .sim_system(|ctx: &mut Ctx| {
-            let tick = ctx.time.sim_tick();
-            let now = tick as f64 * 0.05;
-            // A packet per tick for entity 7, as a message handler would push it.
-            let stamp = UpdateStamp {
-                epoch: 0,
-                seq: tick as u16,
-            };
-            if ctx.net.snapshots.accept(7, stamp) {
-                let pose = Pose::at(vec3(tick as f32, 0.0, 0.0));
-                ctx.net.snapshots.stream(7).push(100.0 + now, now, pose);
-            }
-            assert!(!ctx.net.snapshots.accept(7, stamp), "a duplicate");
-
-            let interest = ctx
-                .net
-                .interest
-                .get_or_insert_with(|| Interest::new(InterestConfig::default()));
-            let viewers = [InterestViewer {
-                peer: PeerId::HOST,
-                position: Vec3::ZERO,
-            }];
-            let entities = [InterestEntity {
-                id: 7,
-                position: vec3(10.0, 0.0, 0.0),
-            }];
-            interest.update(tick, &viewers, &entities);
-            assert_eq!(interest.entries(PeerId::HOST).len(), 1);
-
-            if tick == 19 {
-                let shown = ctx.net.snapshots.sample(7, now).expect("snapshots arrived");
-                assert_eq!(shown.state, SnapshotState::Interpolated);
-                ctx.world.insert_resource(shown.value.position.x);
+/// Runs a guest on `messages` until its status is one that lasts, and
+/// returns every status it went through.
+fn statuses(messages: NetMessages, mut other_end: impl FnMut(&mut Ctx) + 'static) -> Vec<NetStatus> {
+    let world = Game::new("guest", 1, 1)
+        .messages(messages.game_clock())
+        .sim_system(move |ctx: &mut Ctx| {
+            other_end(ctx);
+            let status = ctx.net.status();
+            let seen = ctx.world.resource_mut::<Vec<NetStatus>>();
+            if seen.last() != Some(&status) {
+                seen.push(status);
             }
         })
-        .run_headless(20);
-    // Shown 100 ms (two snapshots) in the past.
-    assert!((world.resource::<f32>() - 17.0).abs() < 0.01);
+        .run_headless_with(700, |ctx| ctx.world.insert_resource(Vec::<NetStatus>::new()));
+    world.resource::<Vec<NetStatus>>().clone()
+}
+
+#[test]
+fn status_says_when_a_guest_connects_leaves_and_why_its_session_ended() {
+    let tick = Duration::from_nanos(16_666_667);
+    let online = NetStatus::Online { players: 2 };
+
+    // The host ends the session.
+    let mut ends = NetMessages::loopback(2);
+    let (guest, mut host) = (ends.pop().unwrap(), ends.pop().unwrap());
+    let seen = statuses(guest, move |ctx| {
+        host.poll_elapsed(tick).unwrap();
+        if ctx.time.sim_tick() == 60 {
+            let peer = host.events().find_map(|e| match e {
+                MessageEvent::Connected(peer) => Some(peer),
+                _ => None,
+            });
+            host.disconnect(peer.expect("the guest joined")).unwrap();
+        }
+    });
+    let ended = NetStatus::Failed("peer disconnected".into());
+    assert_eq!(seen, [NetStatus::Connecting, online.clone(), ended]);
+
+    // The guest leaves by itself: no failure.
+    let mut ends = NetMessages::loopback(2);
+    let (guest, mut host) = (ends.pop().unwrap(), ends.pop().unwrap());
+    let seen = statuses(guest, move |ctx| {
+        host.poll_elapsed(tick).unwrap();
+        if ctx.time.sim_tick() == 60 {
+            let messages = ctx.net.messages.as_mut().unwrap();
+            messages.disconnect(PeerId::HOST).unwrap();
+        }
+    });
+    assert_eq!(seen, [NetStatus::Connecting, online, NetStatus::Offline]);
+
+    // Nobody answers.
+    let mut ends = NetMessages::loopback(2);
+    let guest = ends.pop().unwrap();
+    let seen = statuses(guest, |_| {});
+    assert_eq!(seen, [NetStatus::Connecting, NetStatus::Failed("peer timed out".into())]);
 }
 
 #[test]

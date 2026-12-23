@@ -13,7 +13,7 @@ use super::inputs::InputStream;
 use super::kinds::Kind;
 use super::wire::{self, ACK_WINDOW, HISTORY, MAX_PACKET, Meta, View};
 use super::{PeerStats, Replicated, ResendStats};
-use crate::net::{Interest, InterestEntity, InterestViewer, NetMessages, PeerId};
+use crate::net::{NetMessages, PeerId, parts::{Interest, InterestEntity, InterestViewer}};
 
 const NONE: u8 = 0;
 const CREATING: u8 = 1;

@@ -79,7 +79,7 @@ fn fold(ctx: &mut Ctx) {
     ctx.net.lockstep.set_input(&(tick * 31 + me * 7));
     let mut sum = ctx.world.resource::<Sum>().0;
     for p in 0..ctx.net.lockstep.players() {
-        let input = ctx.net.input::<u64>(p).unwrap_or(u64::MAX);
+        let input = ctx.net.lockstep.input::<u64>(p).unwrap_or(u64::MAX);
         sum = sum.wrapping_mul(1_000_003).wrapping_add(input ^ p as u64);
     }
     ctx.world.resource_mut::<Sum>().0 = sum;
