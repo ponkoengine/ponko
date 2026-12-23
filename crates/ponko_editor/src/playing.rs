@@ -463,7 +463,12 @@ pub fn status(ui: &mut Ui, editor: &Editor) -> bool {
         } else {
             String::new()
         };
-        ui.label(small(format!("{players}{text}")));
+        let old = if editor.runner.has_old() {
+            "The last version that could be built  ·  "
+        } else {
+            ""
+        };
+        ui.label(small(format!("{old}{players}{text}")));
     }
     if let Some(now) = editor.runner.building() {
         any = true;
