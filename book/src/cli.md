@@ -48,8 +48,8 @@ walks through what it holds.
 
 | Option | Does |
 |---|---|
-| `--2d` | A 2D game: a window, input, drawing (the default) |
-| `--3d` | A 3D game: a mesh, a camera and a sun |
+| `--2d` | A 2D game: a window, input, drawing, physics (the default) |
+| `--3d` | A 3D game: a mesh, a camera, a sun, physics |
 | `--headless` | A simulation without a window, GPU or sound |
 | `--server` | A [dedicated server](servers.md): headless, a bot client, a Dockerfile |
 | `--plugin` | A [plugin crate](plugins.md#making-a-plugin-crate) for other people's games |

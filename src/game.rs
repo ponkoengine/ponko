@@ -4205,10 +4205,19 @@ const ENV_COMPONENTS: &str = "PONKO_COMPONENTS";
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Game {
-    /// The run of `PONKO_COMPONENTS`: setup only, no window.
+    /// The run of `PONKO_COMPONENTS`: setup only, no window. A setup that
+    /// fails, as with a level that names a component that is gone, leaves
+    /// the components that reflect themselves: nearly all of a game's.
     fn write_components(self, out: &std::path::Path) -> Result<(), crate::error::Error> {
         let mut written = Ok(());
-        self.try_run_headless_with(0, |ctx| written = ctx.write_schema(out))?;
+        let run = crate::crash::caught(|| self.try_run_headless_with(0, |ctx| written = ctx.write_schema(out)));
+        if !matches!(run, Ok(Ok(_))) {
+            eprintln!(
+                "ponko: the game's setup failed, so the schema misses what it registers itself (events, and \
+                 components without a derive)"
+            );
+            Game::new("Schema", 1, 1).try_run_headless_with(0, |ctx| written = ctx.write_schema(out))?;
+        }
         written?;
         eprintln!("ponko: wrote the schema to {}", out.display());
         Ok(())

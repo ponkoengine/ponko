@@ -35,7 +35,7 @@ fn holding_right_moves_the_player_right() {
 
 #[test]
 fn a_coin_the_player_touches_is_collected() {
-    let mut world = game()
+    let world = game()
         .setup(|ctx| {
             let coin = Coin { value: 5 };
             ctx.world.spawn((coin, ponko::d2::Transform::at(ARENA / 2.0)));
