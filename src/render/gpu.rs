@@ -1142,13 +1142,13 @@ impl Renderer {
         renderer
     }
 
-    /// Benchmarks: the window's renderer drawing every frame into an
-    /// offscreen `size` target on the high-performance adapter, with the
-    /// device features and limits a window asks for, 4x multisampling, and
-    /// no surface or present. What [`Game::bench_offscreen`](crate::Game::bench_offscreen)
-    /// draws with. `Err` says why there is no GPU. Unstable (`bench-internals`).
-    #[cfg(all(feature = "3d", feature = "bench-internals", not(target_arch = "wasm32")))]
-    pub(crate) fn offscreen_bench(size: (u32, u32)) -> Result<Self, String> {
+    /// The window's renderer drawing every frame into a picture of `size` that
+    /// is never shown, on the high-performance adapter, with the device
+    /// features and limits a window asks for and 4x multisampling. What
+    /// [`Game::draw_offscreen`](crate::Game::draw_offscreen) draws with. `Err`
+    /// says why there is no GPU.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn without_window(size: (u32, u32)) -> Result<Self, String> {
         // A test takes one of the places GPU tests share (render_test_support).
         #[cfg(all(test, feature = "window", feature = "3d"))]
         crate::render::render_test_support::take_gpu_place();
@@ -1164,7 +1164,7 @@ impl Renderer {
         let info = adapter.get_info();
         // As `new_async` opens the window's device (without a forced tier).
         let descriptor = wgpu::DeviceDescriptor {
-            label: Some("ponko bench device"),
+            label: Some("ponko device without a window"),
             required_features: adapter.features()
                 & (wgpu::Features::TIMESTAMP_QUERY
                     | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
@@ -1187,7 +1187,10 @@ impl Renderer {
         };
         let (device, queue) = pollster::block_on(adapter.request_device(&descriptor))
             .map_err(|e| format!("no GPU device on {} ({e})", info.name))?;
+        #[cfg(feature = "3d")]
         let (msaa, msaa_counts) = offscreen_msaa(info.backend);
+        #[cfg(not(feature = "3d"))]
+        let msaa = 1;
         let capabilities = super::capabilities::of_device(&info, &device, (4, msaa));
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -1206,6 +1209,7 @@ impl Renderer {
             config,
             capabilities,
             &[],
+            #[cfg(feature = "3d")]
             Render3DSettings {
                 msaa,
                 requested_msaa: 4,
@@ -1218,9 +1222,9 @@ impl Renderer {
         Ok(renderer)
     }
 
-    /// Benchmarks: blocks until the GPU has finished everything submitted.
-    #[cfg(all(feature = "3d", feature = "bench-internals", not(target_arch = "wasm32")))]
-    pub(crate) fn bench_wait(&self) {
+    /// Blocks until the GPU has finished everything submitted.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn wait_for_gpu(&self) {
         super::gpu_loss::poll(&self.device, wgpu::PollType::wait_indefinitely());
     }
 
@@ -1311,6 +1315,7 @@ impl Renderer {
             config,
             capabilities,
             &[],
+            #[cfg(feature = "3d")]
             Render3DSettings {
                 msaa,
                 requested_msaa: 4,
@@ -5223,13 +5228,7 @@ pub(crate) fn device_descriptor(
 /// The 3D frame's samples and the counts on offer for a renderer drawing
 /// offscreen at 4x (tests, benchmarks, thumbnails): 4, or one where the
 /// window's renderer draws with one (wgpu's GL backend, see [`msaa_counts`]).
-#[cfg(all(
-    feature = "3d",
-    any(
-        test,
-        all(not(target_arch = "wasm32"), any(feature = "bench-internals", feature = "editor"))
-    )
-))]
+#[cfg(all(feature = "3d", any(test, not(target_arch = "wasm32"))))]
 fn offscreen_msaa(backend: wgpu::Backend) -> (u32, MsaaCounts) {
     if super::gpu3d::gl_has_no_multisampled_textures(backend) {
         (1, MsaaCounts::SINGLE)

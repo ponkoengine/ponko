@@ -257,9 +257,27 @@ fn props_of(v: &Value) -> Properties {
 struct Sets {
     first: Vec<u32>,
     sources: Vec<Option<String>>,
+    tilesets: Vec<Tileset>,
 }
 
 impl Sets {
+    /// The index of the tileset file `name`, read now if only templates use
+    /// it. Its tiles have no gid in the map then.
+    fn of_template(&mut self, name: String, reader: &mut Reader) -> Result<u16, Error> {
+        let known = self.sources.iter().position(|s| s.as_ref() == Some(&name));
+        let i = match known {
+            Some(i) => i,
+            None => {
+                let json = tileset_file(reader, &name)?;
+                self.tilesets.push(read_tileset(&json, &name, reader)?);
+                self.first.push(u32::MAX);
+                self.sources.push(Some(name));
+                self.sources.len() - 1
+            }
+        };
+        Ok(i as u16)
+    }
+
     /// `(tileset index, tile id, flips)` of a gid; `None` for an empty one.
     fn lookup(&self, raw: u32) -> Option<(u16, u32, u8)> {
         let gid = raw & GID_MASK;
@@ -267,6 +285,11 @@ impl Sets {
             return None;
         }
         let i = self.first.iter().rposition(|&f| f <= gid)?;
+        Some((i as u16, gid - self.first[i], Self::flips(raw)))
+    }
+
+    /// The flips of a gid.
+    fn flips(raw: u32) -> u8 {
         let mut flip = 0;
         if raw & FLIP_H != 0 {
             flip |= TileMap::FLIP_X;
@@ -277,7 +300,7 @@ impl Sets {
         if raw & FLIP_D != 0 {
             flip |= TileMap::FLIP_DIAGONAL;
         }
-        Some((i as u16, gid - self.first[i], flip))
+        flip
     }
 }
 
@@ -375,6 +398,18 @@ fn read_tileset(t: &Value, base: &str, reader: &mut Reader) -> Result<Tileset, E
         }),
         fits_cell: text(t, "tilerendersize") == "grid",
         keeps_aspect: text(t, "fillmode") == "preserve-aspect-fit",
+        object_pivot: match text(t, "objectalignment") {
+            "topleft" => Vec2::new(0.0, 0.0),
+            "top" => Vec2::new(0.5, 0.0),
+            "topright" => Vec2::new(1.0, 0.0),
+            "left" => Vec2::new(0.0, 0.5),
+            "center" => Vec2::new(0.5, 0.5),
+            "right" => Vec2::new(1.0, 0.5),
+            "bottom" => Vec2::new(0.5, 1.0),
+            "bottomright" => Vec2::new(1.0, 1.0),
+            // "bottomleft", or "unspecified" on an orthogonal map.
+            _ => Vec2::new(0.0, 1.0),
+        },
         tiles,
     })
 }
@@ -518,7 +553,7 @@ impl MapReader<'_, '_> {
                             continue;
                         }
                         let path = self.path.clone();
-                        objects.push(read_object(o, &name, &path, Some(&self.sets), self.reader)?);
+                        objects.push(read_object(o, &name, &path, Some(&mut self.sets), self.reader)?);
                     }
                     LayerKind::Objects(objects)
                 }
@@ -623,12 +658,12 @@ fn read_object(
     o: &Value,
     layer: &str,
     base: &str,
-    sets: Option<&Sets>,
+    sets: Option<&mut Sets>,
     reader: &mut Reader,
 ) -> Result<LevelObject, Error> {
     let mut merged;
     let mut o = o;
-    let mut gid_sets: Option<(Vec<u32>, Vec<String>)> = None;
+    let mut own_set: Option<(u32, String)> = None;
     if let Some(template) = o.get("template").and_then(Value::as_str) {
         let name = resolve(base, template);
         let body = reader.text(&name)?;
@@ -648,7 +683,7 @@ fn read_object(
         merged = t.get("object").cloned().unwrap_or_else(|| json!({}));
         if let Some(ts) = t.get("tileset") {
             let first = num_or(ts, "firstgid", 1.0) as u32;
-            gid_sets = Some((vec![first], vec![resolve(&name, text(ts, "source"))]));
+            own_set = Some((first, resolve(&name, text(ts, "source"))));
         }
         // The instance's own values win; properties merge by name.
         let mut props = props_of(&merged).0;
@@ -679,28 +714,29 @@ fn read_object(
         )
     };
     let raw_gid = num(o, "gid").map(|g| g as u32);
-    let tile = match (raw_gid, sets, &gid_sets) {
-        (Some(raw), Some(sets), Some((tfirst, tsource))) => {
-            // A template's gid counts in the template's own tileset: find
-            // the map's copy of that tileset.
-            let local = Sets {
-                first: tfirst.clone(),
-                sources: vec![Some(tsource[0].clone())],
-            };
-            local.lookup(raw).and_then(|(_, id, flip)| {
-                let i = sets
-                    .sources
-                    .iter()
-                    .position(|s| s.as_deref() == Some(tsource[0].as_str()))?;
-                Some((i as u16, id, flip))
-            })
+    let mut tile = None;
+    // What the tile says about every object that shows it.
+    let mut info = None;
+    let mut center = Vec2::ZERO;
+    if let (Some(raw), Some(sets)) = (raw_gid, sets) {
+        tile = match own_set {
+            // A template's gid counts in the template's own tileset.
+            Some((first, name)) if raw & GID_MASK >= first && raw & GID_MASK != 0 => {
+                let set = sets.of_template(name, reader)?;
+                Some((set, (raw & GID_MASK) - first, Sets::flips(raw)))
+            }
+            Some(_) => None,
+            None => sets.lookup(raw),
+        };
+        if let Some((set, id, _)) = tile {
+            let set = &sets.tilesets[usize::from(set)];
+            info = set.tiles.get(&id);
+            let scale = size / set.tile_size.as_vec2().max(Vec2::ONE);
+            center = (Vec2::splat(0.5) - set.object_pivot) * size + set.offset * scale;
         }
-        (Some(raw), Some(sets), None) => sets.lookup(raw),
-        _ => None,
-    };
+    }
     let (shape, position) = if tile.is_some() {
-        // Tile objects hang from their bottom-left corner.
-        (ObjectShape::Rect, pos + turn(Vec2::new(size.x, -size.y) * 0.5))
+        (ObjectShape::Rect, pos + turn(center))
     } else if flag(o, "point", false) {
         (ObjectShape::Point, pos)
     } else if let Some(p) = points("polygon") {
@@ -712,10 +748,19 @@ fn read_object(
     } else {
         (ObjectShape::Rect, pos + turn(size * 0.5))
     };
-    let class = match text(o, "class") {
+    let mut class = match text(o, "class") {
         "" => text(o, "type"),
         c => c,
     };
+    let mut properties = props_of(o);
+    if let Some(info) = info {
+        if class.is_empty() {
+            class = &info.class;
+        }
+        for (name, value) in &info.properties.0 {
+            properties.0.entry(name.clone()).or_insert_with(|| value.clone());
+        }
+    }
     Ok(LevelObject {
         id: num_or(o, "id", 0.0) as u64,
         name: text(o, "name").to_string(),
@@ -726,8 +771,9 @@ fn read_object(
         rotation,
         shape,
         tile,
+        picture: None,
         visible: flag(o, "visible", true),
-        properties: props_of(o),
+        properties,
     })
 }
 
@@ -748,10 +794,10 @@ fn read_map(map: &Value, path: &str, reader: &mut Reader) -> Result<Level, Error
     if tile.min_element() <= 0.0 {
         return Err(decode_error(format!("{path}: the map has no tile size")));
     }
-    let mut tilesets = Vec::new();
     let mut sets = Sets {
         first: Vec::new(),
         sources: Vec::new(),
+        tilesets: Vec::new(),
     };
     for t in map.get("tilesets").and_then(Value::as_array).into_iter().flatten() {
         let first = num_or(t, "firstgid", 1.0) as u32;
@@ -763,7 +809,7 @@ fn read_map(map: &Value, path: &str, reader: &mut Reader) -> Result<Level, Error
             }
             None => (read_tileset(t, path, reader)?, None),
         };
-        tilesets.push(set);
+        sets.tilesets.push(set);
         sets.first.push(first);
         sets.sources.push(source);
     }
@@ -785,7 +831,7 @@ fn read_map(map: &Value, path: &str, reader: &mut Reader) -> Result<Level, Error
             visible: true,
         },
     )?;
-    let layers = r.layers;
+    let (layers, tilesets) = (r.layers, r.sets.tilesets);
     let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
     Ok(Level {
         ldtk: None,
@@ -860,6 +906,7 @@ mod tests {
         let sets = Sets {
             first: vec![1, 11],
             sources: vec![None, None],
+            tilesets: Vec::new(),
         };
         assert_eq!(sets.lookup(0), None);
         assert_eq!(sets.lookup(3), Some((0, 2, 0)));

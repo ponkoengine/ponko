@@ -59,7 +59,7 @@ struct Health(f32);
 | Tool | Changes the game | What it's for |
 |---|---|---|
 | `list_instances` | | find running games |
-| `launch` | ✓ | build and start a game or example, or start an already built executable (`program`, e.g. a C or C++ game); headless and paused by default. Release builds it makes get the engine's `control-env` feature; a release `program` built without it can't be driven (see [Turning it on](control.md#turning-it-on)) |
+| `launch` | ✓ | build and start a game or example, or start an already built executable (`program`, e.g. a C or C++ game); headless and paused by default; `offscreen: true` draws it without a window, for `screenshot`. Release builds it makes get the engine's `control-env` feature; a release `program` built without it can't be driven (see [Turning it on](control.md#turning-it-on)) |
 | `instance_info` | | tick, sim time, paused, speed, fps, entity count, render CPU/GPU ms |
 | `instance_capabilities` | | what this game can do before you try: headless or windowed, compiled features, subsystems and why one is off, which tools work on it (and why not), reflected types with their field schema ([details](control.md#capabilities)) |
 | `world_summary` | | archetypes, entity counts, reflected components |
@@ -80,7 +80,7 @@ struct Health(f32);
 | `list_events` | | event types the game shows tools, and how many are in flight |
 | `subscribe_events` / `take_events` | | collect [events](events.md) while ticks run, then see what happened (each with its tick) |
 | `read_logs` | | recent stdout/stderr of any running game, also one you started yourself ([logs](control.md#logs)); pass `next` back as `since` for only new lines |
-| `screenshot` | | the next frame of a windowed game, as an image the agent can look at |
+| `screenshot` | | the next frame as an image the agent can look at: of a game with a window, or a headless one launched with `offscreen: true` |
 | `set_camera` | | move or zoom the camera (`look_at`, `zoom`, `position`), e.g. before a screenshot |
 | `run_ticks` | ✓ | run exactly N ticks of a paused sim and wait |
 | `watch` | ✓ | run N ticks and sample every K: tick, resources, entity counts, time per tick |
@@ -314,8 +314,10 @@ the tick, the `Score` resource, how many entities have a `Unit`, and the
 wall-clock time per tick, so "who's winning, and does it get slower as
 the armies meet?" is one answer.
 
-To check how things look, `launch` with `headless: false` and call
-`screenshot`. It works while the window is hidden behind others, and is
+To check how things look, `launch` with `offscreen: true` and call
+`screenshot`: the game draws, and no window opens. A paused game is drawn as
+it stands. With `headless: false` it works too, also while the window is
+hidden behind others. The picture is
 scaled down to 1024 pixels by default (`max_size`) to keep it cheap to look
 at. A screenshot of the ants example after 40 seconds showed food carriers
 looping instead of going home; giving them a sense of where home is raised
@@ -647,7 +649,7 @@ guide:
   but the first build takes a minute and the folder 1.5 GB. Code tasks
   with more than one file, or that need the 3D renderer's features, would
   cost more of both.
-- Screenshots need a window and a GPU; the suite checks what is shown
+- Screenshots need a GPU; the suite checks what is shown
   through the UI tree instead, so it runs headless with the tests.
 - A checker is only as strict as its checks: the negative controls are
   what keeps them honest.
