@@ -221,6 +221,7 @@ fn games_reflect_the_builtin_components_by_default() {
         "PrefabParts",
         "RenderLayers",
         "SaveRegion",
+        "Shared",
         "Skeleton2D",
         "SmoothMotion",
         "SpotLight2D",
@@ -232,6 +233,7 @@ fn games_reflect_the_builtin_components_by_default() {
         expected.extend([
             "AttachToJoint",
             "Attached3D",
+            "CharacterAnimator",
             "SkinOf",
             "Decal3D",
             "LodFadeTime",
@@ -251,8 +253,8 @@ fn games_reflect_the_builtin_components_by_default() {
             "ParticleEmitter3D",
             "TerrainFile",
         ]);
-        expected.sort();
     }
+    expected.sort();
     assert_eq!(names, expected);
 }
 
@@ -748,6 +750,22 @@ fn described_components_spawn_and_add_with_missing_fields_zeroed() {
     assert_eq!(c_unit(&world, bare, id).level, 2);
     assert_eq!(world.remove_json(bare, "CUnit"), Ok(true));
     assert!(world.raw_ref().get_dynamic(bare, id).is_none());
+}
+
+#[test]
+fn described_components_start_from_the_default_they_were_given() {
+    let (mut world, id) = c_world();
+    let new = CUnit {
+        hp: 9.0,
+        level: 1,
+        ..Default::default()
+    };
+    // SAFETY: a value of the component with this id.
+    unsafe { world.reflect_default(id, (&raw const new).cast()) }.unwrap();
+    let e = world
+        .spawn_json(serde_json::json!({ "CUnit": { "level": 3 } }))
+        .unwrap();
+    assert_eq!(c_unit(&world, e, id), CUnit { level: 3, ..new });
 }
 
 #[test]

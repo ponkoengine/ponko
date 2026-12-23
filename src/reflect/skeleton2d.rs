@@ -5,19 +5,17 @@
 //! in progress isn't kept (a loaded skeleton plays the fade's target), nor are
 //! IK targets, which games set as they go.
 
-use std::collections::BTreeMap;
-use std::sync::Arc;
-
 use ponko_ecs::World;
+use ponko_macros::Describe;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 use super::floats::{from_json, read_json, to_json};
 use super::hash::{self, Words};
-use super::{Reflected, Registry, SchemaSource, remove};
+use super::{ByFile, Registry, add_by_file};
 use crate::anim::AnimationParameter;
 use crate::color::Color;
-use crate::schema::ValueSchema;
 use crate::skeleton2d::{Skeleton, SkeletonLibrary};
 
 /// The reflected name.
@@ -36,36 +34,52 @@ fn yes() -> bool {
 /// A [`Skeleton`] as JSON. A file needs only `skeleton`; the rest has
 /// defaults (rest pose, or the graph's initial state). Saves write every
 /// field.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Describe, Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct SkeletonJson {
+    /// The skeleton file.
+    #[field(asset = "skeleton")]
     skeleton: String,
+    /// The animation that plays.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     clip: Option<String>,
+    /// The state of its animation graph, instead of a clip.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     state: Option<String>,
+    /// How far it has played.
+    #[field(unit = "s")]
     #[serde(default)]
     time: f32,
+    /// Start over at the end.
     #[serde(default = "yes")]
     looping: bool,
+    /// How fast it plays; 1 is as it was made.
+    #[field(range = 0.0..=3.0)]
     #[serde(default = "one")]
     speed: f32,
+    /// Draw order: higher is on top.
     #[serde(default)]
     z: f32,
+    /// Tint of the whole skeleton.
     #[serde(default)]
     color: Option<Color>,
+    /// Which of its skins it wears.
     #[serde(default)]
     skin: Option<String>,
+    /// The values its animation graph decides by, by name.
     #[serde(default)]
     parameters: BTreeMap<String, Value>,
-    /// What the game put in slots, by the slot's name; `null`: nothing.
+    /// What the game put in slots, by the slot's name; null is nothing.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     attachments: BTreeMap<String, Option<String>>,
-    /// The IK mixes the game set, by the constraint's name.
+    /// How much each IK constraint pulls, by its name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     ik_mix: BTreeMap<String, f32>,
+    /// How much its hair, capes and tails feel the entity move.
+    #[field(range = 0.0..=1.0)]
     #[serde(default = "one", skip_serializing_if = "is_one")]
     physics_movement: f32,
+    /// Only the game moves it on, not the engine.
     #[serde(default)]
     manual: bool,
 }
@@ -195,27 +209,6 @@ fn check(value: &Value) -> Result<(), String> {
     read_json::<SkeletonJson>(value)?.check()
 }
 
-/// The skeleton's JSON shape.
-pub(super) fn schema() -> ValueSchema {
-    let optional = ValueSchema::optional;
-    ValueSchema::strict_object([
-        ("skeleton", ValueSchema::String),
-        ("clip", optional(ValueSchema::String)),
-        ("state", optional(ValueSchema::String)),
-        ("time", optional(ValueSchema::Number)),
-        ("looping", optional(ValueSchema::Bool)),
-        ("speed", optional(ValueSchema::Number)),
-        ("z", optional(ValueSchema::Number)),
-        ("color", optional(ValueSchema::Color)),
-        ("skin", optional(ValueSchema::String)),
-        ("parameters", optional(ValueSchema::Opaque)),
-        ("attachments", optional(ValueSchema::Opaque)),
-        ("ik_mix", optional(ValueSchema::Opaque)),
-        ("physics_movement", optional(ValueSchema::Number)),
-        ("manual", optional(ValueSchema::Bool)),
-    ])
-}
-
 /// What the game set on a skeleton, without what frames change: the time, the
 /// graph's state and its triggers, which a transition takes back. A manual
 /// one is the game's own to advance, so all of it counts.
@@ -248,34 +241,11 @@ fn hash_words(s: &Skeleton, h: &mut Words) {
 /// Reflects [`Skeleton`] as `"Skeleton2D"`.
 pub(crate) fn reflect_skeleton2d(world: &mut World) {
     crate::skeleton2d::library(world);
-    if world.get_resource::<Registry>().is_none() {
-        world.insert_resource(Registry::default());
-    }
-    let reg = world.resource_mut::<Registry>();
-    if reg.by_name.contains_key(NAME) {
-        return;
-    }
-    reg.schemas.insert(NAME.into(), (schema(), SchemaSource::Described));
-    reg.hashers.insert(NAME.into(), hash::of_played::<Skeleton>(hash_words));
-    reg.by_name.insert(NAME.into(), reg.list.len());
-    reg.list.push(Reflected {
-        name: NAME.into(),
-        type_name: std::any::type_name::<Skeleton>().into(),
-        get: Arc::new(|w: &World, e| w.get::<Skeleton>(e).and_then(skeleton_json)),
-        set: Arc::new(|w: &mut World, e, v| {
-            let s = skeleton_from_json(w, v)?;
-            w.insert(e, s);
-            Ok(())
-        }),
-        spawn: Arc::new(|w: &mut World, v| {
-            let s = skeleton_from_json(w, v)?;
-            Ok(w.spawn((s,)))
-        }),
-        spawn_at: Arc::new(|w: &mut World, e, v| {
-            let s = skeleton_from_json(w, v)?;
-            Ok(w.spawn_at(e, (s,)))
-        }),
-        check: Arc::new(check),
-        remove: Arc::new(remove::<Skeleton>),
-    });
+    let mut how = ByFile::<_, SkeletonJson>::new(|_, s| skeleton_json(s), skeleton_from_json);
+    how.check = check;
+    add_by_file(world, NAME, &how);
+    world
+        .resource_mut::<Registry>()
+        .hashers
+        .insert(NAME.into(), hash::of_played::<Skeleton>(hash_words));
 }

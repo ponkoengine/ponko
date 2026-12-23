@@ -26,11 +26,13 @@ pub const MAX_DECALS: usize = 4096;
 /// ```
 pub const MAX_DECALS_PER_CLUSTER: usize = 64;
 
-/// A box that paints an image onto the opaque surfaces inside it. The
-/// entity's [`d3::Transform`](crate::d3::Transform) places the box (its scale multiplies `size`).
-/// The image is projected along the box's **-Z** (looking from +Z), its top
-/// along +Y, as with [`MeshData::decal`](crate::render::MeshData::decal); only
-/// surfaces turned towards +Z get it.
+/// A box that paints an image onto the opaque surfaces inside it.
+///
+/// The entity's [`d3::Transform`](crate::d3::Transform) places the box (its
+/// scale multiplies `size`). The image is projected along the box's **-Z**
+/// (looking from +Z), its top along +Y, as with
+/// [`MeshData::decal`](crate::render::MeshData::decal); only surfaces turned
+/// towards +Z get it.
 ///
 /// Unlike a mesh decal, nothing is built: the decal is drawn onto whatever
 /// is inside the box each frame, so it follows moving and skinned models,
@@ -63,6 +65,7 @@ pub const MAX_DECALS_PER_CLUSTER: usize = 64;
 pub struct Decal3D {
     /// Width (x), height (y) and depth (z) of the box, in world units.
     /// Default `(1, 1, 1)`.
+    #[field(range = 0.0.., unit = "m", handle = "box")]
     pub size: Vec3,
     /// The layer of the decal textures holding the color image, or
     /// [`Decal3D::NO_IMAGE`] for a flat color. Colors are sRGB, as images
@@ -73,36 +76,46 @@ pub struct Decal3D {
     pub normal_image: u32,
     /// The top left of the image in its layer, as a fraction of it: use a
     /// part of a layer as an atlas. Default `(0, 0)`.
+    #[field(range = 0.0..=1.0)]
     pub uv_min: Vec2,
     /// The bottom right of the image in its layer. Default `(1, 1)`.
+    #[field(range = 0.0..=1.0)]
     pub uv_max: Vec2,
     /// Multiplies the image (sRGB); its alpha multiplies `opacity`. Default
     /// white.
     pub color: Color,
     /// How much of the decal shows, 0 to 1, times the image's alpha.
     /// Default 1.
+    #[field(range = 0.0..=1.0)]
     pub opacity: f32,
     /// How strongly the normal map tilts the surface. Default 1.
+    #[field(range = 0.0..=2.0)]
     pub normal_strength: f32,
     /// The surface's roughness where the decal is fully opaque, or a
     /// negative number to leave it as it is (the default). Wet blood is low,
     /// dust high.
+    #[field(range = -1.0..=1.0)]
     pub roughness: f32,
     /// The surface's metallic value under the decal, or a negative number
     /// to leave it (the default). Dirt on metal is `0`.
+    #[field(range = -1.0..=1.0)]
     pub metallic: f32,
     /// Angle from the projection axis, in radians, up to which the decal is
     /// fully visible; beyond it, it fades out so it doesn't stretch over
     /// steep surfaces. Default 1.0 (about 57 degrees).
+    #[field(angle, range = 0.0..=std::f32::consts::FRAC_PI_2)]
     pub angle_fade_start: f32,
     /// Angle where it has faded out completely. Default 1.45 (about 83
     /// degrees); surfaces at 90 degrees or more get none.
+    #[field(angle, range = 0.0..=std::f32::consts::FRAC_PI_2)]
     pub angle_fade_end: f32,
     /// How much of the box's depth, from each end, the decal fades over
     /// (0 to 1): 0 is a hard edge, 1 fades from the middle. Default 0.25.
+    #[field(range = 0.0..=1.0)]
     pub depth_fade: f32,
     /// Distance from the camera past which the decal is not drawn; it fades
     /// out over the last quarter. 0 is unlimited (the default).
+    #[field(range = 0.0..=500.0, unit = "m")]
     pub max_distance: f32,
     /// Decals with a higher order are drawn over those with a lower one.
     /// Equal orders keep the entities' order in the world, which is not
@@ -110,6 +123,7 @@ pub struct Decal3D {
     pub order: i32,
     /// Which models get it: it shows on a model whose [`ReceivesDecals`] has
     /// any of these bits. Only the low 16 bits count. Default all.
+    #[field(layers)]
     pub layers: u32,
 }
 
@@ -150,7 +164,7 @@ impl Default for Decal3D {
 /// ```
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, Component)]
-pub struct ReceivesDecals(pub u32);
+pub struct ReceivesDecals(#[field(layers)] pub u32);
 
 impl ReceivesDecals {
     /// Every decal lands on it (what a model without the component does).

@@ -25,6 +25,7 @@ use proc_macro2::{Span, TokenStream as TokenStream2};
 use quote::quote;
 use syn::{DeriveInput, Ident, parse_macro_input, parse_quote};
 
+mod notes;
 mod replicate;
 
 /// Makes a type a component: `#[derive(Component)]` writes
@@ -67,10 +68,35 @@ mod replicate;
 /// An expression runs once per entity that needs the value, as the body
 /// of a closure without captures (`|| expression`). A comma in it that
 /// isn't inside brackets ends it: wrap such an expression in parentheses.
-#[proc_macro_derive(Component, attributes(component))]
+///
+/// `#[field(..)]` on a field tells the editor and agents what its type
+/// can't: `range = 0.0..=10.0` for a slider, `limit = 0.0..=1.0` for one
+/// that nobody leaves, `unit = "m/s"`, `angle` (radians, shown in degrees),
+/// `asset = "image"`, `handle = "radius"`, `read_only`. The doc comments are
+/// their help. Code can still write any value. See the guide's
+/// [What tools know of a field](https://ponko.dev/guide/reflection.html#what-tools-know-of-a-field).
+#[proc_macro_derive(Component, attributes(component, field))]
 pub fn derive_component(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     match component(input) {
+        Ok(tokens) => tokens.into(),
+        Err(e) => e.to_compile_error().into(),
+    }
+}
+
+/// Tells the editor and agents about a type that isn't a component: a
+/// resource, an event, or a type inside a component. `#[derive(Describe)]`
+/// writes down its doc comments and the `#[field(..)]` options of its fields,
+/// as `#[derive(Component)]` does. Without it they know its shape alone. Use
+/// it through `ponko::prelude::*`.
+#[proc_macro_derive(Describe, attributes(field))]
+pub fn derive_describe(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    let Some(reflect) = paths().notes else {
+        let error = "`Describe` is for tools of the engine: this crate needs `ponko`, not `ponko_ecs` alone";
+        return syn::Error::new_spanned(&input.ident, error).to_compile_error().into();
+    };
+    match notes::notes(&input, &reflect) {
         Ok(tokens) => tokens.into(),
         Err(e) => e.to_compile_error().into(),
     }
@@ -112,7 +138,11 @@ fn component(mut input: DeriveInput) -> syn::Result<TokenStream2> {
         requires: requires_path,
         ecs: ecs_root,
         reflect,
+        notes,
     } = paths();
+    // Checked in any case, so that a typo is found with `ponko_ecs` alone too.
+    let checked = notes::notes(&input, notes.as_ref().unwrap_or(&TokenStream2::new()))?;
+    let notes = notes.filter(|_| !no_reflect).map(|_| checked);
     let concrete = input.generics.params.is_empty();
     let name = &input.ident;
     // A generic type is a component where its arguments make it one, without
@@ -198,6 +228,7 @@ fn component(mut input: DeriveInput) -> syn::Result<TokenStream2> {
             #described
         }
         #entry
+        #notes
     })
 }
 
@@ -324,6 +355,7 @@ fn paths() -> Paths {
             requires: quote!(::#name::Requires),
             ecs: quote!(::#name),
             reflect: None,
+            notes: None,
         };
     }
     // Neither is a direct dependency (a crate that re-exports the engine):
@@ -340,15 +372,19 @@ struct Paths {
     /// The engine's support for components that reflect themselves; `None`
     /// where there is none.
     reflect: Option<TokenStream2>,
+    /// The same for the notes on a type, which the engine's own have too.
+    notes: Option<TokenStream2>,
 }
 
 impl Paths {
     fn through_ponko(name: &Ident, reflect: bool) -> Self {
+        let support = quote!(::#name::reflect::__derive_reflect);
         Self {
             component: quote!(::#name::prelude::Component),
             requires: quote!(::#name::ecs_core::Requires),
             ecs: quote!(::#name::ecs_core),
-            reflect: reflect.then(|| quote!(::#name::reflect::__derive_reflect)),
+            reflect: reflect.then(|| support.clone()),
+            notes: Some(support),
         }
     }
 }
