@@ -846,7 +846,10 @@ pub trait WorldReflect {
     /// error the world is untouched.
     ///
     /// Old handles may match loaded entities afterwards (the save's ids
-    /// take over), which is the point.
+    /// take over), which is the point. A value that refers to an entity the
+    /// save doesn't hold (one with [`NotSaved`], or despawned before the
+    /// save) keeps its id, and no entity spawned later gets that id: it
+    /// stays dead.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -1692,6 +1695,8 @@ impl WorldReflect for World {
         // Check everything first, so a bad save leaves the world as it was.
         let mut plan = Vec::with_capacity(list.len());
         let mut seen = std::collections::HashSet::with_capacity(list.len());
+        // The entities the values refer to.
+        let mut named = Vec::new();
         let mut highest: Option<u64> = None;
         for item in list {
             let id = item["entity"]
@@ -1709,7 +1714,9 @@ impl WorldReflect for World {
             let mut parts = Vec::with_capacity(components.len());
             for (name, value) in components {
                 let c = find(self, name)?;
-                (c.check)(value).map_err(bad_value(name))?;
+                let (fits, read) = Entity::recording(|| (c.check)(value));
+                fits.map_err(bad_value(name))?;
+                named.extend(read);
                 parts.push((c, value.clone()));
             }
             plan.push((Entity::from_bits(id), parts));
@@ -1740,30 +1747,72 @@ impl WorldReflect for World {
                 .ok_or_else(|| bad("\"resources\" is not an object".into()))?;
             for (name, value) in saved {
                 let r = find_resource(self, name)?;
-                (r.check)(value).map_err(bad_value(name))?;
+                let (fits, read) = Entity::recording(|| (r.check)(value));
+                fits.map_err(bad_value(name))?;
+                named.extend(read);
                 resource_plan.push((r, value.clone()));
             }
         }
+        named.retain(|e| !seen.contains(&e.to_bits()) && e.index() != u32::MAX);
+        let (gone, never) = unsaved_references(named, &plan, allowed);
 
         self.reset();
+        for e in gone {
+            self.retire_id(e);
+        }
         // Counted as soon as the old entities are gone, so linked services
         // never keep them.
         let loads = world_loads(self) + 1;
         self.insert_resource(WorldLoads(loads));
-        for (e, parts) in plan {
-            let mut parts = parts.into_iter();
-            let (first, value) = parts.next().expect("checked: at least one component");
-            let placed = (first.spawn_at)(self, e, value).map_err(bad_value(&first.name))?;
-            debug_assert!(placed, "ids are unique and the world was reset");
-            for (c, value) in parts {
-                (c.set)(self, e, value).map_err(bad_value(&c.name))?;
+        let apply = || {
+            for (e, parts) in plan {
+                let mut parts = parts.into_iter();
+                let (first, value) = parts.next().expect("checked: at least one component");
+                let placed = (first.spawn_at)(self, e, value).map_err(bad_value(&first.name))?;
+                debug_assert!(placed, "ids are unique and the world was reset");
+                for (c, value) in parts {
+                    (c.set)(self, e, value).map_err(bad_value(&c.name))?;
+                }
             }
+            for (r, value) in resource_plan {
+                (r.set)(self, value).map_err(bad_value(&r.name))?;
+            }
+            Ok(())
+        };
+        if never.is_empty() {
+            apply()
+        } else {
+            Entity::with_remap(&never, apply)
         }
-        for (r, value) in resource_plan {
-            (r.set)(self, value).map_err(bad_value(&r.name))?;
-        }
-        Ok(())
     }
+}
+
+/// What to do about `named`, the ids a save refers to but doesn't hold, so
+/// that none is ever given to an entity spawned after the load: those to
+/// mark as despawned, in order, and those to read as an id no entity can
+/// have. The second are only in damaged files: past the slots a load may
+/// use, or newer than the saved entity in their slot.
+fn unsaved_references<T>(
+    mut named: Vec<Entity>,
+    saved: &[(Entity, T)],
+    slots: usize,
+) -> (Vec<Entity>, HashMap<Entity, Entity>) {
+    let mut never = HashMap::new();
+    if named.is_empty() {
+        return (named, never);
+    }
+    named.sort_unstable_by_key(|e| e.to_bits());
+    named.dedup();
+    let held: HashMap<u32, u64> = saved.iter().map(|(e, _)| (e.index(), e.to_bits())).collect();
+    named.retain(|&e| match held.get(&e.index()) {
+        Some(&bits) if e.to_bits() < bits => false, // its slot moved on: it stays dead
+        None if (e.index() as usize) < slots => true,
+        _ => {
+            never.insert(e, Entity::from_bits(u64::MAX));
+            false
+        }
+    });
+    (named, never)
 }
 
 #[cfg(test)]
