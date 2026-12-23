@@ -58,10 +58,13 @@ The rest of this page is for people who work on it.
 | `thumbnails.rs`, `studio.rs`, `preview.rs` | Small pictures of files; the engine that draws them; the large preview |
 | `physics.rs` | What a component needs in the game: the engine's feature, the call that turns physics on |
 | `manifest.rs` | Changes single lines of the project's `Cargo.toml` and sources |
-| `runner.rs` | Builds and runs the game, and talks to it |
+| `playing.rs` | Play: its options, buttons and status, and what becomes of the runner's reports |
+| `runner.rs` | The build and the running games, each with a thread of its own |
+| `cargo.rs`, `problems.rs` | Running cargo; what the compiler and a panic say, with the place in the code |
+| `remote.rs` | The connection to a running game |
+| `code.rs` | Where a type is written; opening a line in the person's code editor |
 | `dock.rs`, `settings.rs`, `recovery.rs` | Tabs and layout; what is remembered; unsaved work after a crash |
 | `about.rs` | One line of help for each of the engine's components, its group in the list to add, and what comes along with it |
-| `code.rs` | Finds a component in the game's code and opens it |
 | `logo.rs` | The logo, from `assets/branding`, unchanged |
 | `theme.rs`, `icons.rs`, `widgets.rs` | Colours, sizes and fonts; icons; buttons, rows, empty states |
 | `shot.rs` | Pictures of the editor without a window |
@@ -216,19 +219,32 @@ values alone (`schema::guess`).
 
 ## The running game
 
-Play saves the levels, runs `cargo build` in the project (its messages come
-as JSON, its progress is in the status bar) and starts the program with:
+Building and playing are apart. `cargo.rs` builds the project whenever its
+code changes (`cargo build`, with the folder, features and profile that a
+terminal uses, so neither makes the other build again); its messages come as
+JSON and become `Problem`s with a place and maybe a safe change
+(`problems.rs`). Play starts the program at once if nothing it was made from
+has changed since, and else when the build is done. A game that runs goes on
+until the new one can start. Nothing is saved for Play: levels with unsaved
+changes are written to `target/ponko-editor/edits`, where the game looks
+first. The game gets:
 
 | Variable | What for |
 |---|---|
 | `PONKO_LEVEL` | The level in front, for the game to load first |
+| `PONKO_EDITS` | The folder with the levels that aren't saved |
 | `PONKO_CONTROL=1` | Opens the engine's control endpoint |
 | `PONKO_INSTANCES_DIR` | Where the endpoint writes its address and token |
+| `PONKO_PLAY_KEYS=1` | F7, F8 and F10 work while the game has the keyboard |
+| `PONKO_WINDOW_PLACE`, `PONKO_DATA_DIR`, `PONKO_NET_LINK` | For several players: windows side by side, saves of their own, a bad connection |
 
-`runner.rs` reads what it prints into the log and pauses, steps and asks it
-through the endpoint ([the guide](https://ponko.dev/guide/control.html)
-lists the requests). It is another process: when it crashes, the editor
-says so and carries on, and nothing it does changes the level.
+`runner.rs` has a thread for the build and one for each game; the editor takes
+in what they report once a frame (`playing.rs`). A game is paused, stepped and
+asked through the endpoint (`remote.rs`; [the
+guide](https://ponko.dev/guide/control.html) lists the requests). It is
+another process: when it crashes, the Log panel shows the panic with the line
+in the project, and nothing it does changes the level. One that doesn't end
+when it is asked is ended after two seconds.
 
 ## Looking at a change
 

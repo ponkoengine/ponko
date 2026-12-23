@@ -9,6 +9,7 @@ use crate::editor::{Editor, Request};
 use crate::index::COOK;
 use crate::log::Level as Weight;
 use crate::panels::files::parent;
+use crate::problems::Place;
 use crate::project::{AssetKind, Project, kind_of};
 use crate::settings::write_bytes;
 
@@ -35,8 +36,15 @@ pub fn open_outside(editor: &mut Editor, path: &str) {
     if !editor.opens_programs {
         return;
     }
-    if let Err(error) = code::open(&file) {
-        editor.toast(Weight::Error, format!("Can't open {title}: {error}"));
+    if kind_of(path) == AssetKind::Code {
+        return editor.open_code(&Place {
+            file,
+            line: 1,
+            column: 1,
+        });
+    }
+    if let Err(error) = code::open_with_system(&file) {
+        editor.toast(Weight::Error, error);
     }
 }
 
@@ -336,7 +344,7 @@ mod tests {
             write_bytes(&root.join("assets").join(file), file.as_bytes()).unwrap();
         }
         let mut editor = Editor::new(&eframe::egui::Context::default(), None, Settings::default());
-        editor.reads_components = false;
+        editor.builds_ahead = false;
         editor.open_project(&root);
         editor
     }

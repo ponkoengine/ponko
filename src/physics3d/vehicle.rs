@@ -516,8 +516,8 @@ fn step_one(
     }
     // The wheels push with forces, spread over the step like gravity (an
     // impulse up front would leave a car at rest reading a small fall
-    // speed). The engine has no other forces on bodies, and rapier keeps
-    // forces until they're reset: start from none.
+    // speed). Rapier keeps forces until they're reset: start from none (the
+    // water's come after this).
     if let Some(b) = w.bodies.get_mut(handle) {
         b.reset_forces(false);
         b.reset_torques(false);

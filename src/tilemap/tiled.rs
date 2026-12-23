@@ -533,6 +533,8 @@ impl MapReader<'_, '_> {
                 class: text(l, "class").to_string(),
                 offset,
                 parallax: here.parallax,
+                repeat_x: flag(l, "repeatx", false),
+                repeat_y: flag(l, "repeaty", false),
                 opacity: here.opacity,
                 tint: here.tint,
                 visible: here.visible,

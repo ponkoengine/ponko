@@ -5076,6 +5076,12 @@ public:
     paint& border(ponko::color c, float width) { c_.border = c; c_.border_width = width; return *this; }
     /// Border thickness in points, in the default border color.
     paint& border_width(float width) { c_.border_width = width; return *this; }
+    /// How round the corners are, in points, instead of the theme's radius.
+    paint& radius(float all) { return radius(all, all, all, all); }
+    /// The same for each corner, clockwise from the top left.
+    paint& radius(float top_left, float top_right, float bottom_right, float bottom_left) {
+        c_.radius[0] = top_left; c_.radius[1] = top_right; c_.radius[2] = bottom_right; c_.radius[3] = bottom_left; return *this;
+    }
     /// Focus ring, a slider's fill and a toggle's tick.
     paint& accent(ponko::color c) { c_.accent = c; return *this; }
     /// Text and image tint.
@@ -5562,6 +5568,12 @@ public:
     bool is_capturing(id node) const { bool b = false; detail::check(ponko_ctx_ui_is_capturing(raw_, target_, node, &b)); return b; }
     /// A node's tooltip (empty for none): shown on hover after the theme's delay, at once on key focus.
     void set_tooltip(id node, const char* text) { detail::check(ponko_ctx_ui_set_tooltip(raw_, target_, node, text)); }
+    /// The words an empty text field shows, faintly, until the player types (empty for none).
+    void set_placeholder(id node, const char* text) { detail::check(ponko_ctx_ui_set_placeholder(raw_, target_, node, text)); }
+    /// The most characters the player can put into a text field; 0 for no limit.
+    void set_max_length(id node, std::size_t characters) { detail::check(ponko_ctx_ui_set_max_length(raw_, target_, node, characters)); }
+    /// Draws a node turned about its middle by `angle` radians, clockwise; its children stay as they are.
+    void set_rotation(id node, float angle) { detail::check(ponko_ctx_ui_set_rotation(raw_, target_, node, angle)); }
     /// The tooltip assigned to a node, if present.
     std::optional<std::string> tooltip(id node) const {
         std::size_t len = 0;
@@ -11531,6 +11543,9 @@ public:
     void remove_ui_panel(entity e) { detail::check(ponko_ctx_remove_ui_panel(raw_, e)); }
     /// Whether the mouse and keyboard can use `e`'s panel (default true).
     void set_ui_panel_interactive(entity e, bool on) { detail::check(ponko_ctx_set_ui_panel_interactive(raw_, e, on)); }
+    /// How far away the player can use `e`'s panel, in meters (default 4): from the entity with the camera
+    /// target, or from the camera or pointer ray when there is none.
+    void set_ui_panel_reach(entity e, float reach) { detail::check(ponko_ctx_set_ui_panel_reach(raw_, e, reach)); }
     /// Where the mouse (or the pointer ray) is on `e`'s panel this frame, in its pixels; empty when it isn't over it.
     std::optional<vec2> ui_panel_pointer(entity e) const {
         bool over = false; vec2 at{};
@@ -13087,6 +13102,8 @@ struct third_person_camera : PonkoThirdPersonCamera {
     vec3 flat_right() const { vec3 v{}; detail::check(ponko_third_person_camera_flat_right(this, &v)); return v; }
     /// Keeps a copy of this rig in the world for the engine to update every frame toward the entity
     /// marked with ctx::set_camera_target (Rust: the rig as a resource), replacing the one kept before.
+    /// Walls, floors and doors stop it; characters, dynamic bodies and what hangs on the entity don't:
+    /// `walls` and `stopped_by_bodies` say what does.
     void keep(ctx& c) const { detail::check(ponko_ctx_set_third_person_camera_rig(c.raw(), this)); }
     /// The rig the engine keeps, as it last updated it, if one is kept.
     static std::optional<third_person_camera> kept(ctx& c) {
@@ -14136,6 +14153,12 @@ inline std::string level_property_json(ctx& c, entity e, const char* name) {
 /// camera center where the map sits at its own position.
 inline void tilemap_set_parallax(ctx& c, entity map, vec2 parallax, vec2 origin = {0, 0}) {
     detail::check(ponko_tilemap_set_parallax(ponko_ctx_world(c.raw()), map, parallax, origin));
+}
+/// Draws a tilemap again and again to the left and right (`x`) and up and down
+/// (`y`), as far as the camera sees. Only the drawing repeats, not the tiles or
+/// their colliders.
+inline void tilemap_set_repeat(ctx& c, entity map, bool x, bool y = false) {
+    detail::check(ponko_tilemap_set_repeat(ponko_ctx_world(c.raw()), map, x, y));
 }
 /// Animates every cell showing `tile`: the frames in turn, each for its seconds.
 /// An empty list stops the animation.

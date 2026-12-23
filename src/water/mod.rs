@@ -57,6 +57,8 @@ mod waves;
 
 use crate::error::OrPanic as _;
 #[cfg(feature = "physics3d")]
+pub(crate) use buoyancy::Floating;
+#[cfg(feature = "physics3d")]
 pub use buoyancy::{Buoyancy, float_bodies};
 pub use spectrum::{SPECTRUM_PERIOD, WaveSpectrum};
 pub use waves::{MAX_WAVES, WAVE_GRAVITY, Wave, WaveSample, Waves};
