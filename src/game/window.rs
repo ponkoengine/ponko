@@ -1242,17 +1242,17 @@ impl ApplicationHandler<UserEvent> for App {
                     .feed_trackpad(crate::input::Gesture::DoubleTap, crate::input::TouchPhase::Ended, 0.0)
             }
 
-            WindowEvent::MouseWheel { delta, .. } => {
-                let lines = match delta {
-                    MouseScrollDelta::LineDelta(x, y) => Vec2::new(x, y),
-                    MouseScrollDelta::PixelDelta(p) => {
-                        let p: PhysicalPosition<f64> = p;
-                        let logical = p.to_logical::<f32>(window.scale_factor());
-                        Vec2::new(logical.x, logical.y) / PIXELS_PER_SCROLL_LINE
-                    }
-                };
-                self.ctx.input.add_mouse_wheel(lines);
-            }
+            WindowEvent::MouseWheel { delta, .. } => match delta {
+                MouseScrollDelta::LineDelta(x, y) => self.ctx.input.add_mouse_wheel(Vec2::new(x, y)),
+                MouseScrollDelta::PixelDelta(p) => {
+                    let p: PhysicalPosition<f64> = p;
+                    let logical = p.to_logical::<f32>(window.scale_factor());
+                    let lines = Vec2::new(logical.x, logical.y) / PIXELS_PER_SCROLL_LINE;
+                    self.ctx.input.add_fine_wheel(lines);
+                }
+            },
+
+            WindowEvent::CursorLeft { .. } => self.ctx.input.pointer_left(),
 
             _ => {}
         }

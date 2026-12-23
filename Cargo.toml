@@ -691,6 +691,10 @@ name = "physics3d"
 required-features = ["physics3d"]
 
 [[example]]
+name = "strategy"
+required-features = ["3d"]
+
+[[example]]
 name = "vehicle"
 required-features = ["physics3d"]
 

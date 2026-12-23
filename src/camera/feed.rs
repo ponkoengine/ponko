@@ -26,6 +26,8 @@ use ponko_ecs::{Component, Entity, With};
 /// - While no entity has it, the rigs are left alone: a title screen
 ///   can move the camera itself.
 /// - With several, the first one found is followed.
+/// - A `MapCamera` ([2D](crate::d2::MapCamera) or 3D) follows no entity: as
+///   a resource the engine runs it with the player's input.
 /// - A rig that isn't a resource (a field of your own, a second camera)
 ///   is yours to update, as before.
 ///
@@ -69,6 +71,7 @@ pub(crate) fn update_camera_rigs(ctx: &mut crate::ctx::Ctx) {
 
 /// The rigs' part of [`update_camera_rigs`].
 fn feed_rigs(ctx: &mut crate::ctx::Ctx) {
+    steer_map_cameras(ctx);
     let rig2d = ctx.world.get_resource::<super::follow2d::FollowCamera2D>().is_some();
     #[cfg(feature = "3d")]
     let rig3d = ctx.world.get_resource::<super::rigs3d::ThirdPersonCamera>().is_some()
@@ -110,6 +113,24 @@ fn feed_rigs(ctx: &mut crate::ctx::Ctx) {
     #[cfg(feature = "3d")]
     if rig3d {
         feed_3d(ctx, dt);
+    }
+}
+
+/// The map cameras, which the player steers: they follow nothing.
+fn steer_map_cameras(ctx: &mut crate::ctx::Ctx) {
+    let dt = ctx.time.frame_dt();
+    if let Some(rig) = ctx.world.get_resource_mut::<super::map::MapCamera2D>() {
+        rig.controls(&ctx.input, &ctx.ui, dt);
+        // The level's edges, unless the game gave the camera its own.
+        let own = rig.bounds;
+        rig.bounds = own.or(ctx.look.bounds);
+        rig.update(&mut ctx.camera, dt);
+        rig.bounds = own;
+    }
+    #[cfg(feature = "3d")]
+    if let Some(rig) = ctx.world.get_resource_mut::<super::map::MapCamera3D>() {
+        rig.controls(&ctx.input, &ctx.ui, dt);
+        rig.update(&mut ctx.scene3d.camera, dt);
     }
 }
 
