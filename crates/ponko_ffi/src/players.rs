@@ -3,6 +3,7 @@
 use std::ffi::c_char;
 
 use ponko::net::{HostOptions, NetPlayer, NetStatus, PeerId, PlayerJoined, PlayerLeft, SpawnPlayer};
+use ponko::prelude::Entity;
 
 use crate::ctx::{PonkoCtx, collect, ctx_access, events_kept, out, text};
 use crate::game::build;
@@ -467,5 +468,43 @@ pub unsafe extern "C" fn ponko_ctx_simulate_link(
             c.net.simulate_link(link);
             Ok(())
         })
+    })
+}
+
+/// Whether `entity` belongs to the player at this machine: the same question
+/// on a client, on the host and alone (Rust `ctx.net.is_mine`).
+/// # Safety
+/// Live ctx; writable output.
+/// ```
+/// let mut mine = false;
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_net_is_mine(std::ptr::null_mut(), 0, &mut mine) } as u32, 1);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_net_is_mine(ctx: *mut PonkoCtx, entity: u64, out_mine: *mut bool) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        out(
+            out_mine,
+            ctx_access(ctx, |c| Ok(c.net.is_mine(Entity::from_bits(entity))))?,
+        )
+    })
+}
+
+/// The first thing the player at this machine owns, usually their character
+/// (Rust `ctx.net.my_player`); 0 before it is there.
+/// # Safety
+/// Live ctx; writable output.
+/// ```
+/// let mut entity = 0;
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_net_my_player(std::ptr::null_mut(), &mut entity) } as u32, 1);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_net_my_player(ctx: *mut PonkoCtx, out_entity: *mut u64) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        out(
+            out_entity,
+            ctx_access(ctx, |c| Ok(c.net.my_player().map_or(0, |e| e.to_bits())))?,
+        )
     })
 }

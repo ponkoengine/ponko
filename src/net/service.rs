@@ -375,6 +375,36 @@ impl Networking {
         }
     }
 
+    /// Whether `entity` belongs to the player at this machine: the same
+    /// question on a client, on the host and alone. For what was spawned in
+    /// this tick, from the next one on.
+    ///
+    /// ```
+    /// use ponko::net::Replicated;
+    /// use ponko::prelude::*;
+    /// #[derive(Component)]
+    /// struct Crab;
+    /// fn paint(ctx: &mut Ctx) {
+    ///     for (e, _) in ctx.world.query::<(Entity, &Crab)>().iter() {
+    ///         let color = if ctx.net.is_mine(e) { Color::YELLOW } else { Color::WHITE };
+    ///         # let _ = color;
+    ///     }
+    /// }
+    /// # let _ = Game::new("t", 1, 1).system(paint);
+    /// ```
+    #[must_use]
+    pub fn is_mine(&self, entity: ponko_ecs::Entity) -> bool {
+        self.replication.mine().contains(&entity)
+    }
+
+    /// The first thing the player at this machine owns, which is their
+    /// character in a game where that is spawned first. `None` before it is
+    /// there, and on a dedicated server.
+    #[must_use]
+    pub fn my_player(&self) -> Option<ponko_ecs::Entity> {
+        self.replication.mine().first().copied()
+    }
+
     /// A dedicated server: it has no player of its own in
     /// [`players`](Self::players). [`Game::run_server`](crate::game::Game::run_server)
     /// says so by itself; a test that hosts headless calls this in setup.

@@ -56,8 +56,10 @@ mod fields;
 mod inputs;
 mod kinds;
 mod level;
+pub use globals::on_server;
 pub use level::{LevelStart, LevelStarted, Shared};
 pub use smoothing::Corrected;
+mod globals;
 mod prefabs;
 mod raw;
 mod saved;
@@ -672,6 +674,11 @@ struct Inner {
     peers: Vec<PeerId>,
     message: Vec<u8>,
     looks: prefabs::Looks,
+    resources: Vec<Box<dyn globals::SharedResource>>,
+    /// With the name each is declared by.
+    states: Vec<(String, Box<dyn globals::SharedState>)>,
+    /// What the player at this machine owns, in the order of the net ids.
+    mine: Vec<Entity>,
     /// The level everybody plays.
     level: level::Level,
     level_start: LevelStart,
@@ -735,6 +742,9 @@ impl Inner {
             peers: Vec::new(),
             message: Vec::new(),
             looks: prefabs::Looks::default(),
+            resources: Vec::new(),
+            states: Vec::new(),
+            mine: Vec::new(),
             level: level::Level::default(),
             level_start: LevelStart::WhenAllReady(10.0),
             broken: std::collections::HashSet::new(),
@@ -793,7 +803,12 @@ impl Inner {
         // 3: `READY` says the client's tick rate.
         // 4: records say which prefab an entity is.
         // 5: packets say which level they are about.
-        h.str("ponko-replication-5");
+        // 6: resources and states.
+        h.str("ponko-replication-6");
+        for (name, _) in &self.states {
+            h.str("state");
+            h.str(name);
+        }
         h.u64(self.looks.prefabs.len() as u64);
         for path in &self.looks.prefabs {
             h.str(path);
@@ -848,6 +863,12 @@ impl Inner {
             i.measure_by(self.position.clone());
         }
         self.drawn_at = 0.0;
+        // Only a game that was played leaves something behind.
+        if self.role != ReplicationRole::Off {
+            self.resources.iter_mut().for_each(|r| r.restart(world));
+            self.states.iter_mut().for_each(|(_, s)| s.restart(world));
+        }
+        self.mine.clear();
         self.outbox.clear();
         self.inbox.clear();
         self.leaving.clear();
@@ -973,6 +994,9 @@ impl Inner {
                     if let Some(inputs) = &mut self.inputs {
                         inputs.joined(peer, hz, self.time);
                     }
+                    for i in 0..self.states.len() {
+                        self.send_state(m, peer, i);
+                    }
                     return;
                 };
                 conn.rejected = true;
@@ -1009,12 +1033,40 @@ impl Inner {
         });
     }
 
-    fn server_end(&mut self, endpoint: Option<&mut NetMessages>, world: &mut World) {
+    /// Server: state machine `i` as it is, unless no tick ran yet.
+    fn send_state(&mut self, m: &mut NetMessages, peer: PeerId, i: usize) {
+        let message = self.states[i].1.message();
+        if message.is_empty() {
+            return;
+        }
+        self.message.clear();
+        self.message.extend_from_slice(&[wire::GAME_STATE, i as u8]);
+        self.message.extend_from_slice(message);
+        let _ = m.send_internal(peer, true, &self.message);
+    }
+
+    fn server_end(&mut self, mut endpoint: Option<&mut NetMessages>, world: &mut World) {
+        self.resources.iter_mut().for_each(|r| r.send(world));
+        for i in 0..self.states.len() {
+            if self.states[i].1.changed(world).is_none() {
+                continue;
+            }
+            let Some(m) = endpoint.as_deref_mut() else { continue };
+            self.peers.clear();
+            let ready = self.server.clients.iter().filter(|(_, c)| c.ready);
+            self.peers.extend(ready.map(|(&peer, _)| peer));
+            for n in 0..self.peers.len() {
+                self.send_state(m, self.peers[n], i);
+            }
+        }
         self.let_go(world);
         self.server.refresh(world, &mut self.looks.arrived);
         if let Some(inputs) = &mut self.inputs {
             inputs.server_tick(world, self.server.owned(), self.time, self.hz.max(1.0));
         }
+        self.mine.clear();
+        let owned = self.server.owned().iter();
+        self.mine.extend(owned.filter(|o| o.0 == PeerId::HOST).map(|&(_, e)| e));
         let Some(m) = endpoint else {
             // Offline: only the host's own deliveries.
             self.server.idle();
@@ -1097,6 +1149,11 @@ impl Inner {
                 );
             }
         }
+        if self.client.joined && !self.is_between_levels() {
+            self.resources.iter_mut().for_each(|r| r.follow(world));
+            self.states.iter_mut().for_each(|(_, s)| s.follow(world));
+        }
+        self.client.list_mine(&mut self.mine);
         if !self.is_between_levels() {
             self.deliver(events);
         }
@@ -1136,6 +1193,13 @@ impl Inner {
                     self.client.error = Some(
                         "the server replicates different components, inputs or events (a different build?)".into(),
                     );
+                }
+            }
+            wire::GAME_STATE => {
+                if let Some((&i, message)) = rest.split_first()
+                    && let Some((_, state)) = self.states.get_mut(usize::from(i))
+                {
+                    state.told(message);
                 }
             }
             wire::LEVEL => self.told_level(rest),
@@ -1496,6 +1560,93 @@ impl Replication {
             "Replication::smooth_corrections: declare `.predicted::<{}, _>(..)` before it",
             crate::reflect::short_name(std::any::type_name::<S>())
         );
+        self
+    }
+
+    /// Shares resource `T`: the round, the time left, the money everyone
+    /// has. The server's systems write `ctx.world.resource_mut::<T>()`, and
+    /// everyone reads `ctx.world.resource::<T>()`. It is there from before
+    /// setup, `T::default()` until the game or the server says otherwise,
+    /// and what a client writes to it doesn't last. A game started after
+    /// this one begins with the value of the first.
+    ///
+    /// `T` derives [`Replicate`], as a component does.
+    ///
+    /// ```
+    /// use ponko::net::{Replicate, Replication, on_server};
+    /// use ponko::prelude::*;
+    ///
+    /// #[derive(Replicate, Clone, Copy, Default)]
+    /// struct Round {
+    ///     number: u16,
+    ///     #[replicate(min = 0.0, max = 600.0, step = 0.1)]
+    ///     seconds_left: f32,
+    /// }
+    ///
+    /// fn count_down(ctx: &mut Ctx) {
+    ///     let dt = ctx.time.dt();
+    ///     ctx.world.resource_mut::<Round>().seconds_left -= dt;
+    /// }
+    ///
+    /// Game::new("Rounds", 1280, 720)
+    ///     .replication(Replication::new().resource::<Round>())
+    ///     .add(Phase::AfterPhysics, count_down.run_if(on_server))
+    ///     .run_headless(3);
+    /// ```
+    ///
+    /// # Panics
+    /// If `T` was declared already, or with more than 64 components and
+    /// resources.
+    #[must_use]
+    pub fn resource<T: Replicate>(mut self) -> Self {
+        let name = crate::reflect::short_name(std::any::type_name::<T>()).to_string();
+        let inner = self.declare();
+        assert!(
+            inner.kind_of::<globals::Carrier<T>>().is_none(),
+            "Replication: resource `{name}` is declared twice; declare each resource once"
+        );
+        let mut kind = kinds::typed_kind::<globals::Carrier<T>>();
+        kind.name = name;
+        inner.add_kind(kind);
+        inner.resources.push(Box::new(globals::ResourceOf::<T>::new()));
+        self
+    }
+
+    /// Shares state machine `S` of [`Game::state`](crate::game::Game::state):
+    /// when the server goes from the lobby into the game, or to "game over",
+    /// so does everyone, and who joins then comes in there. Enter and exit
+    /// systems run on every side.
+    ///
+    /// Only the server's `ctx.set_state` counts. What someone pushes on top
+    /// with `ctx.push_state` (a pause menu, a map) is their own. After
+    /// [`leave`](crate::net::Networking::leave) it is the first state again.
+    ///
+    /// ```
+    /// use ponko::net::Replication;
+    /// use ponko::prelude::*;
+    /// use serde::{Deserialize, Serialize};
+    ///
+    /// #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+    /// enum Screen { Lobby, Playing, Over }
+    ///
+    /// Game::new("Rounds", 1280, 720)
+    ///     .state(Screen::Lobby)
+    ///     .replication(Replication::new().state::<Screen>())
+    ///     .run_headless(3);
+    /// ```
+    ///
+    /// # Panics
+    /// If `S` was declared already. At the first tick, if the game has no
+    /// such state.
+    #[must_use]
+    pub fn state<S: crate::state::States>(mut self) -> Self {
+        let name = crate::reflect::short_name(std::any::type_name::<S>()).to_string();
+        let inner = self.declare();
+        assert!(
+            !inner.states.iter().any(|(n, _)| *n == name) && inner.states.len() < 256,
+            "Replication: state `{name}` is declared twice; declare each state once"
+        );
+        inner.states.push((name, Box::new(globals::StateOf::<S>::new())));
         self
     }
 
@@ -2132,6 +2283,18 @@ impl Replication {
     pub(crate) fn interpolation_delay(&self) -> Option<f64> {
         let inner = self.inner.as_ref()?;
         inner.past.filter(|_| inner.role == ReplicationRole::Client)
+    }
+
+    /// Before setup: shared resources exist.
+    pub(crate) fn prepare(&mut self, world: &mut World) {
+        if let Some(inner) = &mut self.inner {
+            inner.resources.iter_mut().for_each(|r| r.prepare(world));
+        }
+    }
+
+    /// What the player at this machine owns.
+    pub(crate) fn mine(&self) -> &[Entity] {
+        self.inner.as_ref().map_or(&[], |i| &i.mine)
     }
 
     /// Server: whether `peer` declares the same things and was let in.

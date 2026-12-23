@@ -323,6 +323,11 @@ impl Ctx {
             self.scene3d.set_quality_autotune(None);
             self.gfx.autotune = None;
         }
+        #[cfg(feature = "mods-wasm")]
+        if let Some(mut code) = self.world.remove_resource::<crate::mods::ModCode>() {
+            code.follow(&self.world);
+            self.world.insert_resource(code);
+        }
         self.net.replication.world_replaced(&mut self.world);
         self.dress_replicas();
         Ok(())
