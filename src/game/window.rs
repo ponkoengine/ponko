@@ -418,7 +418,9 @@ impl App<'_> {
         #[cfg(feature = "profiling")]
         puffin::GlobalProfiler::lock().new_frame();
         // A benchmark with a fixed step plays out the same however fast it draws.
-        let clock_dt = self.ctx.perf.profiler.bench_step().unwrap_or(frame_dt);
+        let bench_step = self.ctx.perf.profiler.bench_step();
+        let clock_dt = bench_step.unwrap_or(frame_dt);
+        let max_sim_time = bench_step.map_or(self.config.max_sim_time, |_| Duration::MAX);
         let timing = frame_timing(&mut self.clock, &mut self.ctx, clock_dt);
         self.ctx.begin_frame(timing);
         // A layout switched or answered since the last frame relabels the keys.
@@ -432,7 +434,8 @@ impl App<'_> {
         #[cfg(feature = "3d")]
         self.ctx.gfx.apply_shader_checks();
         let systems_start = Instant::now();
-        self.config.run_systems(&mut self.ctx, timing.fixed_steps);
+        self.config
+            .run_systems_within(&mut self.ctx, timing.fixed_steps, max_sim_time);
         let systems_ms = systems_start.elapsed().as_secs_f32() * 1000.0;
         // What the systems left in the UI goes to the screen reader, and its
         // requests are queued for the UI's next frame.

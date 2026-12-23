@@ -38,7 +38,7 @@ use crate::control::{self, Control};
 use crate::ctx::Ctx;
 use crate::perf::SystemTiming;
 use crate::systems::{animate_sprites, draw_particles, draw_sprites, draw_tilemaps, rebuild_spatial_grid};
-use crate::time::{Clock, DEFAULT_FIXED_HZ, FrameTiming};
+use crate::time::{Clock, DEFAULT_FIXED_HZ, FrameTiming, run_due};
 
 /// Trackpads report scrolling in pixels; this many logical pixels count as one
 /// wheel "notch" so `mouse_wheel()` means roughly the same on every device.
@@ -415,6 +415,7 @@ pub struct Game {
     width: u32,
     height: u32,
     fixed_hz: u32,
+    max_sim_time: Duration,
     /// `fixed_hz` was called: `physics3d` keeps that rate.
     fixed_hz_set: bool,
     seed: u64,
@@ -750,6 +751,12 @@ impl ConfiguredGame {
     /// See [`Game::fixed_hz`].
     pub fn fixed_hz(mut self, hz: u32) -> Self {
         self.game = self.game.fixed_hz(hz);
+        self
+    }
+
+    /// See [`Game::max_sim_time_per_frame`].
+    pub fn max_sim_time_per_frame(mut self, time: Duration) -> Self {
+        self.game = self.game.max_sim_time_per_frame(time);
         self
     }
 
@@ -1278,8 +1285,11 @@ fn frame_timing(clock: &mut Clock, ctx: &mut Ctx, frame_dt: f64) -> FrameTiming 
     let asked = ctx.take_pending_steps();
     if ctx.input.scenarios.run.is_none() {
         timing.fixed_steps += asked;
+        ctx.time.set_asked_steps(asked);
         return timing;
     }
+    // One step at most: it always runs.
+    ctx.time.set_asked_steps(0);
     if timing.fixed_steps > 0 {
         // The clock's tick is this frame's; everything asked for waits.
         timing.fixed_steps = 1;
@@ -1553,6 +1563,7 @@ impl Game {
             width,
             height,
             fixed_hz: DEFAULT_FIXED_HZ,
+            max_sim_time: crate::time::MAX_SIM_TIME_PER_FRAME,
             fixed_hz_set: false,
             seed: crate::random::DEFAULT_SEED,
             vsync: true,
@@ -3419,6 +3430,34 @@ impl Game {
         self
     }
 
+    /// How long the simulation ticks of one frame may take, in a window (default:
+    /// 1/60 s). Once they took this long, the frame starts no further tick
+    /// and drops those still due: a simulation too slow for real time runs
+    /// in slow motion, at a playable frame rate, instead of running ever more
+    /// ticks between two frames. A frame always runs at least one tick that
+    /// is due, and one tick is never cut short.
+    ///
+    /// A longer time keeps the game closer to real time at a lower frame
+    /// rate; `Duration::ZERO` runs one tick a frame at most, `Duration::MAX`
+    /// drops only what the clock does (64 ticks a frame, 0.25 s of frame
+    /// time). At a [speed](crate::time::Time::set_speed) above 1 the ticks
+    /// may take that many times as long, up to four times.
+    ///
+    /// Ticks asked for with [`ctx.time.step`](crate::time::Time::step) all
+    /// run, and headless runs and servers never drop one.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use std::time::Duration;
+    /// // A strategy game that would rather draw 20 frames a second than slow down.
+    /// let game = Game::new("Colony", 1280, 720).max_sim_time_per_frame(Duration::from_millis(50));
+    /// # game.run_headless(1, |_| {});
+    /// ```
+    pub fn max_sim_time_per_frame(mut self, time: Duration) -> Self {
+        self.max_sim_time = time;
+        self
+    }
+
     /// Turns vsync on (default) or off. With vsync the game runs at the
     /// display's refresh rate with no tearing; turn it off to measure how fast
     /// the game *could* run.
@@ -3580,27 +3619,43 @@ impl Game {
         }
     }
 
+    /// [`run_systems_within`](Self::run_systems_within) any time: every step runs.
+    #[cfg(test)]
+    fn run_systems(&mut self, ctx: &mut Ctx, fixed_steps: u32) {
+        self.run_systems_within(ctx, fixed_steps, Duration::MAX);
+    }
+
     /// One frame of game logic: simulation systems `fixed_steps` times, then
     /// frame, late and draw systems. The retained UI updates first
     /// (`Ctx::frame_begin_services`); every other engine step of a frame is
     /// a system: animators and particles end `Animate`, positional audio ends
     /// `Draw`. Commands are applied after every system (after every batch
     /// with `parallel_systems`).
-    fn run_systems(&mut self, ctx: &mut Ctx, fixed_steps: u32) {
+    ///
+    /// The steps that were asked for ([`Time::asked_steps`]) all run; the
+    /// clock's run while they take less than `max_sim_time`.
+    fn run_systems_within(&mut self, ctx: &mut Ctx, fixed_steps: u32, max_sim_time: Duration) {
         self.ensure_schedule();
         let now = ctx.time.elapsed();
         ctx.net.begin_frame(now);
         ctx.frame_begin_services();
         self.begin_timings(ctx);
-        let (first_tick, paused) = (ctx.time.sim_tick(), ctx.effective_sim_speed() == 0.0);
+        let (first_tick, speed) = (ctx.time.sim_tick(), ctx.effective_sim_speed());
         ctx.set_in_sim(true);
-        for _ in 0..fixed_steps {
+        let mut tick = |ctx: &mut Ctx| {
             // Lockstep: a tick waits for everyone's input; the frame goes on.
-            if !self.lockstep_ready(ctx) {
-                break;
+            let ready = self.lockstep_ready(ctx);
+            if ready {
+                self.run_sim_tick(ctx);
             }
-            self.run_sim_tick(ctx);
-        }
+            ready
+        };
+        let asked = ctx.time.asked_steps().min(fixed_steps);
+        let due = fixed_steps - asked;
+        let started = Instant::now();
+        let mut ran = run_due(due, max_sim_time, speed, || started.elapsed(), || tick(ctx));
+        ran += run_due(asked, Duration::MAX, speed, || Duration::ZERO, || tick(ctx));
+        ctx.time.set_fixed_steps(ran);
         // A player who joined a running session runs the ticks the others
         // ran since, for up to half of a 60 Hz frame each frame.
         if ctx.net.lockstep.catching_up() {
@@ -3623,7 +3678,8 @@ impl Game {
         // Input the last system fed reaches the UI in this frame too.
         ctx.feed_ui_same_frame();
         if ctx.time.sim_tick() == first_tick {
-            ctx.input.tick_skipped(paused, fixed_steps > 0, ctx.time.frame_dt());
+            ctx.input
+                .tick_skipped(speed == 0.0, fixed_steps > 0, ctx.time.frame_dt());
         }
         end_timings(ctx);
         let frame = self.systems.iter().chain(&self.late_systems).chain(&self.draw_systems);
