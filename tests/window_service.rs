@@ -312,7 +312,11 @@ fn a_borderless_window_at_a_resolution_is_centered_on_its_monitor() {
     assert_eq!(s.title, "Kept", "the other preferences stay");
     // 1600 x 900 physical pixels on a monitor of scale 2: half that logical.
     assert_eq!(s.size, Vec2::new(800.0, 450.0));
-    assert_eq!(s.physical_position, Some(IVec2::new(-1920 + 160, 90)), "centered on the monitor");
+    assert_eq!(
+        s.physical_position,
+        Some(IVec2::new(-1920 + 160, 90)),
+        "centered on the monitor"
+    );
     w.request(WindowRequest::Settings(s.clone())).unwrap();
     assert_eq!(f.borrow().requests.last(), Some(&WindowRequest::Settings(s.clone())));
     assert_eq!(w.settings(), &s, "kept to restore next start");

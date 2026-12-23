@@ -1307,7 +1307,7 @@
           "range": {
             "description": "Reach in world units: no light beyond it. Default 200.",
             "type": "number",
-            "x-ponko-handle": "range",
+            "x-ponko-handle": "radius",
             "x-ponko-range": [0.0, 1000.0]
           },
           "shadows": {
@@ -1337,7 +1337,7 @@
         "description": "A cone of light from its entity's d2::Transform position, pointing along its rotation (rotation 0 points right, along +x; positive turns clockwise on screen, as sprites do). Fades like a PointLight.",
         "properties": {
           "outer_angle": {
-            "description": "Half the cone's width, in radians (0 to π). Default π/6 (a 60° cone).",
+            "description": "Half the cone's width, in radians (0 to π), as the 3D spot light's. Default π/6 (a 60° cone).",
             "type": "number",
             "x-ponko-angle": true,
             "x-ponko-range": [0.0, 3.1415927410125732]
@@ -1372,7 +1372,7 @@
           "range": {
             "description": "Reach in world units. Default 300.",
             "type": "number",
-            "x-ponko-handle": "range",
+            "x-ponko-handle": "radius",
             "x-ponko-range": [0.0, 1000.0]
           },
           "shadows": {
