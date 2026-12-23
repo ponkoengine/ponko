@@ -90,6 +90,12 @@ impl Renderer3D {
         self.post.output_format()
     }
 
+    /// The first of the pipelines SMAA draws with while it is on (tests).
+    #[cfg(test)]
+    pub(crate) fn smaa_pipeline(&self) -> Option<wgpu::RenderPipeline> {
+        self.post.smaa_pipeline()
+    }
+
     /// Trades the renderer's frame state with view `index`'s.
     fn swap_view(&mut self, index: usize) {
         let v = &mut self.extra_views[index];

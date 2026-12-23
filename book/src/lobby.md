@@ -43,6 +43,7 @@ LOBBY_WEB=0.0.0.0:7701 cargo run -p ponko_lobby   # and browsers on ws://
 | `LOBBY_STUN` | empty: off | Answers STUN requests on this UDP address (usually `0.0.0.0:3478`), for [WebRTC peers](webrtc.md#stun-turn-and-nats) |
 | `LOBBY_TRUSTED_PROXIES` | empty: none | Reverse proxies in front of `LOBBY_WEB` (addresses or ranges, such as `127.0.0.1,10.0.0.0/8`) whose `X-Forwarded-For` header the server believes, so browsers' limits count per player (see [Behind a proxy](#behind-a-proxy)) |
 | `LOBBY_MAX_CLIENTS` | 1024 | Clients the UDP endpoint takes |
+| `LOBBY_ROOM_IDLE_MINS` | 720 (12 h) | Closes a room after this long without a request or relay message; keep it longer than a match (see [Direct or relayed](#direct-or-relayed)) |
 | `LOBBY_HZ` | 100 | Polls per second; a relayed message waits at most one poll |
 | `LOBBY_REPORT_SECS` | 10 | How often it logs a `lobby_report` line; 0: never |
 
@@ -162,6 +163,11 @@ The lobby only introduces players. Once in a room they can play:
   addresses; then the players connect directly, also from browsers and
   behind most home routers. See [Peer to peer over WebRTC](webrtc.md).
 
+Players who connect directly or peer to peer say nothing to the lobby
+during a match. Keep polling the lobby client all the same: the room stays
+open, so friends can still join with its code and the host can still
+migrate. A member who stops polling leaves the room after 10 s.
+
 The relay forwards **opaque bytes**: the server never reads, checks or
 keeps them. It only checks that sender and receiver are in the same room,
 the size cap and the sender's rate limit. Whatever the game sends, its
@@ -278,7 +284,7 @@ Every limit is a field of `LobbyLimits`; each one has a test in
 | Room text, queue name | 256 bytes | Refused with `TooLarge` |
 | Rooms | 10 000 | Refused with `ServerFull` |
 | Idle connection: in no room and no queue | 60 s | Told `Left(Idle)`, then closed |
-| Idle room: no request or relay message from any member | 10 min | Members told `Left(Idle)`, room closed |
+| Idle room: no request or relay message from any member (`LOBBY_ROOM_IDLE_MINS`) | 12 h | Members told `Left(Idle)`, room closed |
 | Silent link: no packet at all (a client that vanished, a half-open connection) | 10 s | Dropped by the endpoint, the member leaves its room |
 | WebSocket handshake | 5 s, 64 at once | Connection closed |
 | WebSocket connection that sends no packet | 30 s | Connection closed |
