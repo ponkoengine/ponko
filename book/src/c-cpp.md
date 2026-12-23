@@ -408,7 +408,9 @@ don't treat it as freed. The C++ `ponko::world` destructor ignores the status
 Rust's `ponko::error::Error` has a kind, the asset path it is about (if any) and a
 message. C has the same three for the last failure on the thread:
 `ponko_last_error_kind()`, `ponko_last_error_path()` (empty when the failure
-names no asset) and `ponko_last_error()`; `ponko_error_kind_name(kind)` gives
+names no asset) and `ponko_last_error()`. Both texts are whole, however long,
+and valid until the next failed call on the thread; copy one to keep it.
+`ponko_error_kind_name(kind)` gives
 a short name for logs ("not found", "decode", ...). C++ throws
 `ponko::error`, with `kind()`, `path()` and `what()`, and `ponko::kind_name`.
 

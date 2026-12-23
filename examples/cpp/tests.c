@@ -2524,6 +2524,12 @@ static void native_setup(PonkoCtx* ctx, void* user) {
     CHECK(ponko_ctx_try_load_texture(ctx, "no/such.png", &texture) == PONKO_NOT_FOUND);
     CHECK(ponko_last_error_kind() == PONKO_ERROR_NOT_FOUND && strcmp(ponko_last_error_path(), "no/such.png") == 0);
     CHECK(strcmp(ponko_error_kind_name(PONKO_ERROR_NOT_FOUND), "not found") == 0);
+    /* A long message and a long path come back whole. */
+    char long_name[3000];
+    memset(long_name, 'a', sizeof long_name);
+    strcpy(long_name + sizeof long_name - 5, ".png");
+    CHECK(ponko_ctx_try_load_texture(ctx, long_name, &texture) != PONKO_OK);
+    CHECK(strcmp(ponko_last_error_path(), long_name) == 0 && strstr(ponko_last_error(), long_name) != NULL);
     CHECK(ponko_ctx_try_load_font(ctx, "no/such.ttf", &font) == PONKO_NOT_FOUND);
     CHECK(ponko_ctx_try_load_sound(ctx, "no/such.ogg", &sound) == PONKO_NOT_FOUND);
     CHECK(ponko_ctx_try_load_stream(ctx, "no/such.ogg", &sound) == PONKO_NOT_FOUND);
