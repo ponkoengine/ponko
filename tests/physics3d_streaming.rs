@@ -395,7 +395,7 @@ fn a_mirrored_heightfield_tile_is_solid_where_it_is_drawn_after_a_save_and_load(
                 ..Transform::default()
             };
             ctx.world.spawn((tile, TerrainCollider::new(mesh)));
-            ctx.storage.save_world(&ctx.world, "mirrored").unwrap();
+            ctx.save_world("mirrored").unwrap();
         });
     let out = Rc::new(RefCell::new(None));
     let probes = out.clone();
@@ -453,7 +453,7 @@ fn a_mirrored_heightfield_tile_keeps_its_collider_through_a_save_and_load() {
             ctx.world.spawn((tile, TerrainCollider::new(mesh).friction(0.2)));
             // Not the rebuild's: left without ground after the load.
             ctx.world.spawn((Transform::default(), TerrainCollider::new(mesh)));
-            ctx.storage.save_world(&ctx.world, "kept").unwrap();
+            ctx.save_world("kept").unwrap();
         });
     let out = Rc::new(RefCell::new(None));
     let probes = out.clone();
@@ -498,7 +498,7 @@ fn a_loaded_terrain_collider_without_a_rebuild_keeps_its_surface_and_has_no_grou
             let mesh = ctx.physics3d.heightfield(&[1.0; 5 * 5], 10.0);
             let solid = TerrainCollider::new(mesh).restitution(0.4);
             ctx.world.spawn((Transform::default(), solid));
-            ctx.storage.save_world(&ctx.world, "unbuilt").unwrap();
+            ctx.save_world("unbuilt").unwrap();
         });
     Game::new("t", 1, 1)
         .data_dir(&dir)

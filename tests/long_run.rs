@@ -465,7 +465,7 @@ fn two_hundred_thousand_ticks_of_churn_hold_memory_archetypes_and_ids_flat() {
             for i in 0..8 {
                 ctx.world.spawn((Pos(i as f32, 0.0),));
             }
-            ctx.assets.save_scene(&ctx.world, scene.0).unwrap();
+            ctx.save_scene(scene.0).unwrap();
         });
     let churn = out.borrow();
     eprintln!("{TICKS} ticks in {:.1?}", started.elapsed());

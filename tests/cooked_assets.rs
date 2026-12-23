@@ -54,10 +54,10 @@ fn a_cooked_sound_loads_by_its_source_name_with_the_same_length() {
     game().run_headless(0, |ctx| {
         ctx.assets.add_source(sources());
         assert!(fixture("cooked", "beep.wav").starts_with(b"fLaC"));
-        let source = ctx.audio.try_load("source/beep.wav").expect("the WAV");
+        let source = ctx.audio.try_load_sound("source/beep.wav").expect("the WAV");
         let cooked = ctx
             .audio
-            .try_load("cooked/beep.wav")
+            .try_load_sound("cooked/beep.wav")
             .expect("the FLAC under the WAV's name");
         assert!(source.seconds() > 0.09);
         assert!((source.seconds() - cooked.seconds()).abs() < 1e-4);
@@ -334,7 +334,7 @@ fn measure_shard_grove_load_times() {
                 }
                 let level = ctx.gfx.load_mesh_data("shard_grove/grove.glb");
                 for name in ["hurt", "wind", "crawler", "gate", "select", "pulse", "shrine", "shard"] {
-                    ctx.audio.load(&format!("shard_grove/sounds/{name}.ogg"));
+                    ctx.audio.load_sound(&format!("shard_grove/sounds/{name}.ogg"));
                 }
                 times.push(start.elapsed().as_secs_f64() * 1000.0);
                 counts = (level.positions.len(), level.indices.len());
@@ -392,7 +392,7 @@ fn measure_sound_load_times() {
                 ctx.assets.add_source(memory);
                 for (i, name) in SOUNDS.iter().enumerate() {
                     let start = std::time::Instant::now();
-                    let sound = ctx.audio.load(&format!("{kind}/{name}.ogg"));
+                    let sound = ctx.audio.load_sound(&format!("{kind}/{name}.ogg"));
                     times[i][kind].push(start.elapsed().as_secs_f64() * 1e6);
                     seconds[i] = sound.seconds();
                 }

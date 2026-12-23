@@ -22,6 +22,7 @@
 //! | [`rebuild_spatial_grid`] | `REBUILD_SPATIAL_GRID` | `Game::spatial_grid` | `Input` |
 //! | `step_physics` (feature `physics`) | `PHYSICS` | `Game::physics` | `Physics` |
 //! | `step_physics3d` (feature `physics3d`) | `PHYSICS3D` | `Game::physics3d` | `Physics` |
+//! | `interpolate_physics` (feature `physics`) | `INTERPOLATE_PHYSICS` | `Game::physics` | `Frame` |
 //! | `interpolate_physics3d` (feature `physics3d`) | `INTERPOLATE_PHYSICS3D` | `Game::physics3d` | `Frame` |
 //! | `update_animators` | `UPDATE_ANIMATORS` | always (`3d`) | end of `Animate` |
 //! | [`update_skeletons2d`] | `UPDATE_SKELETONS2D` | always | end of `Animate` |
@@ -58,7 +59,7 @@ pub use crate::nav3d::{step_navmesh3d, step_navmesh3d_access};
 #[cfg(feature = "3d")]
 pub use crate::net::snapshots::apply_net_poses;
 #[cfg(feature = "physics")]
-pub use crate::physics::{step_physics, step_physics_access};
+pub use crate::physics::{interpolate_physics, interpolate_physics_access, step_physics, step_physics_access};
 #[cfg(feature = "physics3d")]
 pub use crate::physics3d_impl::{
     interpolate_physics3d, interpolate_physics3d_access, step_physics3d, step_physics3d_access,

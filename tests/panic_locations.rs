@@ -63,7 +63,7 @@ fn panicking_loaders_and_runners_name_the_line_of_the_game_that_called_them() {
 
         let (file, line, message) = panic_of(|| {
             lines.push(line!() + 1);
-            ctx.audio.load("no-such-hit.ogg");
+            ctx.audio.load_sound("no-such-hit.ogg");
         });
         assert_eq!((file.as_str(), line), (here, lines[1]), "{message}");
         assert!(

@@ -1593,6 +1593,10 @@ impl NetMessages {
     }
     /// Takes one answer to `addr`, a stranger, from the budgets, if they
     /// allow one (a host's; an endpoint that isn't one answers none).
+    /// How long this endpoint has been polled, on its own clock.
+    pub(crate) fn clock(&self) -> Duration {
+        self.now
+    }
     fn may_answer_stranger(&mut self, addr: SocketAddr) -> bool {
         let now = self.now;
         self.stranger_budget.as_mut().is_some_and(|b| b.take(now, addr))

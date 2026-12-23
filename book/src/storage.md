@@ -107,12 +107,13 @@ version control keeps those.
 
 ## Save slots
 
-`ctx.storage.save_world(&ctx.world, slot)` saves the world's reflected
-components and resources ([reflection](reflection.md)) to `saves/<slot>.json`
-(or `.save`, see [large worlds](#large-worlds)), and `ctx.load_world(slot)` replaces the world with it: the same load as
-[`load_scene`](scenes.md), from the player's storage instead of the assets, so
-its table of what a load replaces and keeps applies. `world_slots()` lists the
-slots, `delete_world(slot)` removes one. C and C++: `ponko_ctx_save_world`,
+`ctx.save_world(slot)` saves the world's reflected components and resources
+([reflection](reflection.md)) to `saves/<slot>.json` (or `.save`, see
+[large worlds](#large-worlds)), and `ctx.load_world(slot)` replaces the world
+with it: the same load as [`load_scene`](scenes.md), from the player's storage
+instead of the assets, so its table of what a load replaces and keeps applies.
+`ctx.storage.world_slots()` lists the slots, `ctx.storage.delete_world(slot)`
+removes one. C and C++: `ponko_ctx_save_world`,
 `ponko_ctx_load_world` and `ctx.save_world`, `ctx.load_world`.
 
 A save holds what the game can't rebuild: entities with `NotSaved` are left
@@ -257,7 +258,7 @@ use ponko::reflect::SaveFormat;
 ctx.storage.set_save_format(SaveFormat::Binary); // once, in setup
 
 // Later, when the player saves:
-let mut saving = ctx.storage.save_world_in_background(&ctx.world, "autosave").unwrap();
+let mut saving = ctx.save_world_in_background("autosave").unwrap();
 // The game goes on. Each frame, until it's written:
 if let Some(written) = saving.take() {
     written.expect("saved");
@@ -348,13 +349,13 @@ use ponko::storage::SaveRegion;
 for chunk in 0..16 {
     ctx.world.spawn((ponko::d2::Transform::default(), SaveRegion(chunk)));
 }
-let saving = ctx.storage.save_world_by_region(&ctx.world, "world").unwrap();
+let saving = ctx.save_world_by_region("world").unwrap();
 // Later, after the game changed chunk 3 only:
 # let first = saving.wait().unwrap();
 # assert_eq!(first.regions_written, 17);
 # let mut q = ctx.world.query::<(&mut ponko::d2::Transform, &SaveRegion)>();
 # q.for_each(|(t, r)| if r.0 == 3 { t.position.x += 1.0 });
-let mut saving = ctx.storage.save_world_by_region(&ctx.world, "world").unwrap();
+let mut saving = ctx.save_world_by_region("world").unwrap();
 // Each frame, until it's written:
 if let Some(written) = saving.take() {
     let stats = written.expect("saved");
@@ -414,7 +415,7 @@ impl SaveSection for Heights {
 # Game::new("Crabs", 800, 600).data_dir(&dir).run_headless(0, |ctx| {
 let heights = Arc::new(Mutex::new(vec![7; 1024]));
 ctx.storage.add_save_section("heights", Heights(Arc::clone(&heights))).unwrap();
-ctx.storage.save_world_by_region(&ctx.world, "world").unwrap().wait().unwrap();
+ctx.save_world_by_region("world").unwrap().wait().unwrap();
 heights.lock().unwrap().fill(0);
 ctx.load_world("world").unwrap();
 assert_eq!(heights.lock().unwrap()[0], 7);

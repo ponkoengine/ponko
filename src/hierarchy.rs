@@ -1842,23 +1842,82 @@ pub(crate) fn settle(world: &mut World) {
     update(world, Mode::Settle);
 }
 
-/// A child placed for drawing: where the last tick put it, and where a
-/// frame drew it.
-#[cfg(feature = "physics3d")]
+/// A transform a frame drew at a blend of two physics steps: where the last
+/// tick put it, and where it was drawn.
+#[cfg(any(feature = "physics", feature = "physics3d"))]
 #[derive(Clone, Copy)]
-pub(crate) struct Drawn3D {
-    child: Entity,
-    stepped: T3,
-    drawn: T3,
+pub(crate) struct Drawn<T> {
+    pub(crate) entity: Entity,
+    pub(crate) stepped: T,
+    pub(crate) drawn: T,
 }
 
-/// Places what hangs off `root`, in 3D, from the pose `at` a frame draws it
-/// at, and notes it in `out` for [`undraw`]. Only children that
-/// [`update`] has placed before: a game that never does keeps them where it
-/// put them.
+/// A transform bodies are drawn at a blend of.
+#[cfg(any(feature = "physics", feature = "physics3d"))]
+pub(crate) trait Blended: Component + Copy + PartialEq {
+    /// The transform a parent had when its children were last placed.
+    fn seen(children: &Children) -> Option<Self>;
+    /// Where `child` goes with its parent at `self`; `None` when it isn't
+    /// attached to `parent` with a link of this kind.
+    fn place(&self, world: &World, parent: Entity, child: Entity) -> Option<Self>;
+    /// Moves from where it was drawn to where the last tick put it, but for
+    /// what was written since.
+    fn put_back(&mut self, d: &Drawn<Self>);
+}
+
+#[cfg(any(feature = "physics", feature = "physics3d"))]
+macro_rules! put_back {
+    () => {
+        fn put_back(&mut self, d: &Drawn<Self>) {
+            if self.position == d.drawn.position {
+                self.position = d.stepped.position;
+            }
+            if self.rotation == d.drawn.rotation {
+                self.rotation = d.stepped.rotation;
+            }
+            if self.scale == d.drawn.scale {
+                self.scale = d.stepped.scale;
+            }
+        }
+    };
+}
+
+#[cfg(feature = "physics")]
+impl Blended for T2 {
+    fn seen(children: &Children) -> Option<Self> {
+        children.seen.d2
+    }
+    fn place(&self, world: &World, parent: Entity, child: Entity) -> Option<Self> {
+        let a = world.get::<Attached>(child).filter(|a| a.to == parent)?;
+        Some(Self {
+            position: self.position + Vec2::from_angle(self.rotation).rotate(a.offset * self.scale),
+            rotation: self.rotation + a.rotation,
+            ..*world.get::<Self>(child)?
+        })
+    }
+    put_back!();
+}
+
 #[cfg(feature = "physics3d")]
-pub(crate) fn draw_children_at(world: &mut World, root: Entity, at: T3, out: &mut Vec<Drawn3D>) {
-    let seen = world.get::<Children>(root).and_then(|c| c.seen.d3);
+impl Blended for T3 {
+    fn seen(children: &Children) -> Option<Self> {
+        children.seen.d3
+    }
+    fn place(&self, world: &World, parent: Entity, child: Entity) -> Option<Self> {
+        match link(world, child)? {
+            Link::D3(a) if a.to == parent => Some(crate::attach::compose3d(self, &a.offset)),
+            _ => None,
+        }
+    }
+    put_back!();
+}
+
+/// Places what hangs off `root` from the transform `at` a frame draws it at,
+/// and notes it in `out` for [`undraw`]. Only children that [`update`] has
+/// placed before: a game that never does keeps them where it put them.
+#[cfg(any(feature = "physics", feature = "physics3d"))]
+pub(crate) fn draw_children_at<T: Blended>(world: &mut World, root: Entity, at: T, out: &mut Vec<Drawn<T>>) {
+    let seen = world.get::<Children>(root).and_then(T::seen);
     if seen.is_none_or(|seen| seen == at) {
         return;
     }
@@ -1873,13 +1932,11 @@ pub(crate) fn draw_children_at(world: &mut World, root: Entity, at: T3, out: &mu
             if child == parent || out.len() == end {
                 continue;
             }
-            if let Some(Link::D3(a)) = link(world, child)
-                && a.to == parent
-                && let Some(t) = world.get_mut::<T3>(child)
+            if let Some(drawn) = at.place(world, parent, child)
+                && let Some(t) = world.get_mut::<T>(child)
             {
-                let drawn = crate::attach::compose3d(&at, &a.offset);
-                out.push(Drawn3D {
-                    child,
+                out.push(Drawn {
+                    entity: child,
                     stepped: *t,
                     drawn,
                 });
@@ -1887,30 +1944,27 @@ pub(crate) fn draw_children_at(world: &mut World, root: Entity, at: T3, out: &mu
             }
         }
         let Some(d) = out.get(next) else { return };
-        (parent, at) = (d.child, d.drawn);
+        (parent, at) = (d.entity, d.drawn);
         next += 1;
     }
 }
 
-/// Puts the children of [`draw_children_at`] back where the last tick had
-/// them, so no simulation step sees where a frame drew them. One that moved
-/// since is left alone.
-#[cfg(feature = "physics3d")]
-pub(crate) fn undraw(world: &mut World, children: &mut Vec<Drawn3D>) {
-    // Last first: a child listed twice gets its first note.
-    for d in children.drain(..).rev() {
-        if let Some(t) = world.get_mut::<T3>(d.child)
-            && *t == d.drawn
-        {
-            *t = d.stepped;
+/// Puts what a frame drew at a blend back where the last tick had it, so no
+/// simulation step sees where it was drawn.
+#[cfg(any(feature = "physics", feature = "physics3d"))]
+pub(crate) fn undraw<T: Blended>(world: &mut World, drawn: &mut Vec<Drawn<T>>) {
+    // Last first: an entity noted twice ends where its first note says.
+    for d in drawn.drain(..).rev() {
+        if let Some(t) = world.get_mut::<T>(d.entity) {
+            t.put_back(&d);
         }
     }
 }
 
 /// Moves the notes with the world, for [`origin::shift`](crate::origin::shift).
 #[cfg(feature = "physics3d")]
-pub(crate) fn shift_drawn(children: &mut [Drawn3D], delta: glam::Vec3) {
-    for d in children {
+pub(crate) fn shift_drawn(drawn: &mut [Drawn<T3>], delta: glam::Vec3) {
+    for d in drawn {
         d.stepped.position -= delta;
         d.drawn.position -= delta;
     }

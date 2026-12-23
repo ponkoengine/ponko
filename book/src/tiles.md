@@ -358,7 +358,7 @@ save, then spawn the level around it without the prefab objects:
 let options = LevelOptions::default().prefab("Chest", "prefabs/chest.json");
 ctx.spawn_level_with("levels/meadow.tmx", Vec2::ZERO, options.clone()).expect("level");
 // ... play ...
-ctx.storage.save_world(&ctx.world, "meadow").expect("saved"); // the chests and the player
+ctx.save_world("meadow").expect("saved"); // the chests and the player
 
 // Later, or in the next run:
 ctx.load_world("meadow").expect("loaded"); // the saved chests and player, as they were...

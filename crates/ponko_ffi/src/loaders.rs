@@ -81,7 +81,7 @@ pub unsafe extern "C" fn ponko_ctx_try_load_font(
 }
 
 /// Loads a sound into memory like `ponko_ctx_load_sound`, reporting failures
-/// as `ponko_ctx_try_load_texture` does (Rust's `audio.try_load`).
+/// as `ponko_ctx_try_load_texture` does (Rust's `audio.try_load_sound`).
 /// ```
 /// let mut s = ponko_ffi::PonkoSound { id: 0, seconds: 0.0 };
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_try_load_sound(std::ptr::null_mut(), c"a.ogg".as_ptr(), &mut s) } as u32, 1);
@@ -95,7 +95,7 @@ pub unsafe extern "C" fn ponko_ctx_try_load_sound(
     out_sound: *mut PonkoSound,
 ) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
-    unsafe { try_load(ctx, path, out_sound, |c, p| c.audio.try_load(p), sound_to_c) }
+    unsafe { try_load(ctx, path, out_sound, |c, p| c.audio.try_load_sound(p), sound_to_c) }
 }
 
 /// Opens a sound for streaming like `ponko_ctx_load_stream`, reporting

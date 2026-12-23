@@ -7,7 +7,7 @@
   the capture. Its memory is reused by the next capture.
 - `WorldCopy` and `World::copy_into` (in `ponko_ecs`): a reusable,
   read-only copy of a world's entities, arrangement and chosen components.
-- `Storage::save_world_by_region` saves a slot as a folder with one file
+- `Ctx::save_world_by_region` saves a slot as a folder with one file
   per `SaveRegion` key and a manifest written last: regions whose content
   didn't change aren't written again, and a crash part way leaves the slot
   as it was. `Storage::add_save_section` adds state kept outside the world
@@ -17,7 +17,7 @@
   join capture at a given entity count.
 
 ### Changed
-- `Storage::save_world_in_background` only copies the world on the game
+- `Ctx::save_world_in_background` only copies the world on the game
   thread; the save is built on the job. For 1,000,000 entities the game
   thread's pause went from 13.4 s to 15 ms (100,000: 0.7 s to 2 ms).
 - A lockstep join's capture on the host's game thread is a `WorldCapture`;

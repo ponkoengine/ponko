@@ -503,7 +503,7 @@ fn details(ui: &mut Ui, ctx: &mut Ctx, panel: &mut AssetPanel, all: &[(String, A
                         ctx.audio.stop(p);
                     }
                     if !playing {
-                        match ctx.audio.try_load(&path) {
+                        match ctx.audio.try_load_sound(&path) {
                             Ok(sound) => panel.previewing = Some(ctx.audio.play(sound)),
                             Err(e) => drop(ui.colored_label(Color32::LIGHT_RED, e.to_string())),
                         }

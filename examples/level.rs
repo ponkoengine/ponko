@@ -52,10 +52,11 @@ fn setup(ctx: &mut Ctx) {
         Collider::rect(vec2(12.0, 12.0)).friction(0.0),
         Velocity::default(),
         Player,
+        CameraTarget, // the camera rig below follows it
     ));
     ctx.world.insert_resource(Score(0));
     ctx.camera.zoom = 2.0;
-    ctx.camera.look_at(start);
+    ctx.world.insert_resource(FollowCamera::default());
 }
 // ANCHOR_END: spawn
 
@@ -116,19 +117,12 @@ fn build(ctx: &mut Ctx) {
 fn walk(ctx: &mut Ctx) {
     let dir = f32::from(u8::from(ctx.input.key_down(Key::Right))) - f32::from(u8::from(ctx.input.key_down(Key::Left)));
     let jump = ctx.input.key_pressed(Key::Space);
-    let mut at = None;
-    ctx.world
-        .query::<(&Transform, &mut Velocity, &Player)>()
-        .for_each(|(t, v, _)| {
-            v.linear.x = dir * 90.0;
-            if jump && v.linear.y.abs() < 1.0 {
-                v.linear.y = -260.0;
-            }
-            at = Some(t.position);
-        });
-    if let Some(at) = at {
-        ctx.camera.look_at(at);
-    }
+    ctx.world.query::<(&mut Velocity, &Player)>().for_each(|(v, _)| {
+        v.linear.x = dir * 90.0;
+        if jump && v.linear.y.abs() < 1.0 {
+            v.linear.y = -260.0;
+        }
+    });
 }
 
 fn collect(ctx: &mut Ctx) {
