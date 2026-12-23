@@ -467,6 +467,40 @@ mod floating {
     }
 
     #[test]
+    fn a_body_with_many_sample_points_floats_as_high_as_one_with_eight() {
+        let size = vec3(2.0, 0.8, 2.0);
+        // The box's own layers, each point four by four finer: 128 in all.
+        let mut fine = Vec::new();
+        for y in [-0.2, 0.2] {
+            for i in 0..64 {
+                let (x, z) = ((i % 8) as f32 + 0.5, (i / 8) as f32 + 0.5);
+                fine.push(vec3(x * 0.25 - 1.0, y, z * 0.25 - 1.0));
+            }
+        }
+        let many = Buoyancy::points(fine, size.x * size.y * size.z, size.y * 0.5);
+        assert_eq!(many.points.len(), 128);
+        let rests = [Buoyancy::cuboid(size), many].map(|floats| {
+            let mut raft = None;
+            let world = Game::new("raft", 64, 64)
+                .physics3d(vec3(0.0, -9.81, 0.0))
+                .plugin(WaterPlugin)
+                .run_headless_with(600, |ctx| {
+                    let still = WaterDesc::lake(Vec2::ZERO, vec2(40.0, 40.0), 2.0).with_waves(Waves::none());
+                    Water::spawn(ctx, still);
+                    raft = Some(ctx.world.spawn((
+                        Transform::at(vec3(0.0, 2.2, 0.0)),
+                        RigidBody::dynamic(),
+                        Collider::cuboid(size).density(500.0),
+                        floats.clone(),
+                    )));
+                });
+            world.get::<Transform>(raft.unwrap()).unwrap().position.y
+        });
+        assert!((rests[0] - 2.0).abs() < 0.02, "half under: {}", rests[0]);
+        assert!((rests[1] - rests[0]).abs() < 0.01, "as high: {rests:?}");
+    }
+
+    #[test]
     fn a_floating_box_rides_the_waves() {
         let sea = WaterDesc::sea(0.0, vec2(1.0, 0.0), 1.2);
         let waves = sea.waves.clone();
