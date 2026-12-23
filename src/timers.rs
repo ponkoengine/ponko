@@ -502,11 +502,16 @@ pub(crate) fn expire_lifetimes(ctx: &mut Ctx) {
     // world happens to store them (lockstep, a player who joined late).
     gone.sort_unstable();
     for e in gone.drain(..) {
-        if ctx.world.has::<crate::hierarchy::Children>(e) {
-            crate::hierarchy::WorldHierarchy::despawn_recursive(&mut ctx.world, e);
-        } else {
-            ctx.world.despawn(e);
-        }
+        despawn_all(&mut ctx.world, e);
     }
     ctx.spare_expired = gone;
+}
+
+/// Despawns `e` and what hangs off it.
+pub(crate) fn despawn_all(world: &mut World, e: Entity) {
+    if world.has::<crate::hierarchy::Children>(e) {
+        crate::hierarchy::WorldHierarchy::despawn_recursive(world, e);
+    } else {
+        world.despawn(e);
+    }
 }

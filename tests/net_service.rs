@@ -270,7 +270,7 @@ fn status_says_when_a_guest_connects_leaves_and_why_its_session_ended() {
             host.disconnect(peer.expect("the guest joined")).unwrap();
         }
     });
-    let ended = NetStatus::Failed("peer disconnected".into());
+    let ended = NetStatus::Failed("The host ended the game.".into());
     assert_eq!(seen, [NetStatus::Connecting, online.clone(), ended]);
 
     // The guest leaves by itself: no failure.
@@ -289,10 +289,8 @@ fn status_says_when_a_guest_connects_leaves_and_why_its_session_ended() {
     let mut ends = NetMessages::loopback(2);
     let guest = ends.pop().unwrap();
     let seen = statuses(guest, |_| {});
-    assert_eq!(
-        seen,
-        [NetStatus::Connecting, NetStatus::Failed("peer timed out".into())]
-    );
+    let why = "No game answers. Check the address and your internet connection.";
+    assert_eq!(seen, [NetStatus::Connecting, NetStatus::Failed(why.into())]);
 }
 
 #[test]

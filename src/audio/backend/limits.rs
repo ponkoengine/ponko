@@ -8,7 +8,7 @@
 //! slot frees up. A voice that can't be heard (beyond its maximum
 //! distance, on a muted bus, at volume zero) is always virtual.
 
-use super::{Audio, PlaybackState, Tween, wrap};
+use super::{Audio, PlaybackState, SoundState, Tween, wrap};
 
 /// The default number of voices heard at once.
 pub(crate) const DEFAULT_VOICE_LIMIT: u32 = 64;
@@ -125,7 +125,8 @@ pub(crate) struct Limits {
     pub voice_limit: u32,
     scratch: Vec<Candidate>,
     counts: Vec<u32>,
-    ended: Vec<u64>,
+    /// The voices that ended this frame, and whether they were cut off.
+    ended: Vec<(u64, bool)>,
 }
 impl Default for Limits {
     fn default() -> Self {
@@ -158,7 +159,7 @@ impl Audio {
         let (mut real, mut on_bus) = (0u32, 0u32);
         let mut weakest: Option<Candidate> = None;
         for (&other, v) in &self.playing {
-            if other == id || v.exempt || v.real.is_none() {
+            if other == id || v.exempt || v.real.is_none() || v.over() {
                 continue;
             }
             real += 1;
@@ -222,17 +223,17 @@ impl Audio {
         let mut ended = std::mem::take(&mut self.limits.ended);
         ended.clear();
         for (&id, v) in &mut self.playing {
-            if let Some(real) = &mut v.real
-                && real.handle.state() == PlaybackState::Stopped
-            {
-                if let Some(error) = real.handle.take_error() {
+            if v.over() {
+                let error = v.real.as_mut().and_then(|real| real.handle.take_error());
+                if let Some(error) = &error {
                     crate::audio::warn(&format!("a streamed sound stopped: {error}"));
                 }
-                ended.push(id);
+                ended.push((id, v.stopping || error.is_some()));
                 continue;
             }
-            if v.stopping && v.real.is_none() {
-                ended.push(id);
+            // In a headless run a fade out takes its time too.
+            if v.stopping && v.real.is_none() && (!self.headless || v.gain.value <= 0.0) {
+                ended.push((id, true));
                 continue;
             }
             let paused = v.held || self.buses.paused(v.bus);
@@ -277,13 +278,13 @@ impl Audio {
                 .unwrap_or_default();
             let next = v.position + f64::from(dt * speed);
             if v.real.is_none() && !v.params.looping && next >= meta.seconds {
-                ended.push(id);
+                ended.push((id, false));
                 continue;
             }
             v.position = wrap(next, meta, v.params.looping);
         }
-        for id in &ended {
-            self.playing.remove(id);
+        for &(id, stopped) in &ended {
+            self.end(id, stopped);
         }
         self.limits.ended = ended;
         if matches!(self.manager, Some(Some(_))) {
@@ -380,8 +381,12 @@ impl Audio {
                     real.handle.stop(Tween::default());
                 }
             }
+            None if self.headless && seconds > 0.0 => {
+                v.stopping = true;
+                v.gain.to(0.0, seconds);
+            }
             None => {
-                self.playing.remove(&id);
+                self.end(id, true);
             }
         }
     }
@@ -392,17 +397,29 @@ impl Audio {
     }
     /// `Some(true)` if voice `id` is virtual, `None` if it isn't playing.
     pub fn is_virtual(&self, id: u64) -> Option<bool> {
-        self.playing.get(&id).map(|v| v.real.is_none())
+        self.playing.get(&id).map(|v| v.real.is_none() && !self.headless)
+    }
+    /// What became of voice `id`.
+    pub fn state(&self, id: u64) -> SoundState {
+        match self.is_virtual(id) {
+            None => SoundState::Ended,
+            Some(_) if self.gate.is_locked() => SoundState::Waiting,
+            Some(true) => SoundState::Virtual,
+            Some(false) => SoundState::Playing,
+        }
     }
     /// Real and virtual voices (music not counted).
     pub fn voice_count(&self) -> (u32, u32) {
         self.playing
             .values()
             .filter(|v| !v.exempt && !v.stopping)
-            .fold(
-                (0, 0),
-                |(r, n), v| if v.real.is_some() { (r + 1, n) } else { (r, n + 1) },
-            )
+            .fold((0, 0), |(r, n), v| {
+                if v.real.is_some() || self.headless {
+                    (r + 1, n)
+                } else {
+                    (r, n + 1)
+                }
+            })
     }
     pub fn set_voice_limit(&mut self, limit: u32) {
         self.limits.voice_limit = limit.min(MAX_VOICE_LIMIT);

@@ -671,8 +671,7 @@ impl Audio {
     /// music, it is never made virtual.
     pub(crate) fn play_soundtrack(&mut self, sound: Sound, bus: AudioBus, from: f64) -> Playing {
         let playing = if self.silent_output() {
-            self.silent += 1;
-            Playing(self.silent)
+            self.silent_playing()
         } else {
             Playing(self.backend.play_soundtrack(sound.id, bus, from))
         };

@@ -557,8 +557,7 @@ impl Audio {
         from: f64,
     ) -> Playing {
         let playing = if self.silent_output() {
-            self.silent += 1;
-            Playing(self.silent)
+            self.silent_playing()
         } else {
             Playing(self.backend.play_from(sound.id, params, bus, effects.validated(), from))
         };
@@ -576,7 +575,7 @@ impl Audio {
         playing
     }
     /// Changes a playing voice's low-pass cutoff and reverb send with Kira
-    /// smoothing. Does nothing for stopped or headless voices.
+    /// smoothing. Does nothing once it ended.
     /// ```
     /// # use ponko::prelude::*;
     /// # fn f(ctx: &mut Ctx, voice: Playing) {

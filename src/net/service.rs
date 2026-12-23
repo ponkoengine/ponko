@@ -3,7 +3,8 @@
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use super::{Lockstep, LockstepState, NetMessages, PeerId, Replication};
+use super::players::Session;
+use super::{HostOptions, Lockstep, LockstepState, NetMessages, NetPlayer, Replication};
 use crate::error::Error;
 use crate::events::Events;
 use ponko_ecs::World;
@@ -35,13 +36,12 @@ pub enum NetStatus {
     Connecting,
     /// In a session.
     Online {
-        /// How many play, this player included. A client over
-        /// [`messages`](Networking::messages) knows of itself and the host:
-        /// 2.
+        /// How many play, this player included.
         players: usize,
     },
-    /// The session couldn't start or ended, and why: refused, timed out,
-    /// another version of the game.
+    /// The session couldn't start or ended, and why, as a sentence for the
+    /// player: no such code, the game is full, the host left, another
+    /// version of the game.
     Failed(String),
 }
 
@@ -122,13 +122,16 @@ pub struct Networking {
     /// The byte-message endpoint, if the game has one
     /// ([`Game::messages`](crate::game::Game::messages), or set it here at any
     /// time, for example from a menu). The engine polls it; systems send and
-    /// read [`events`](NetMessages::events). Set it to `None` to leave.
+    /// read [`events`](NetMessages::events). A menu uses
+    /// [`host`](Self::host), [`join`](Self::join) and [`leave`](Self::leave).
     pub messages: Option<NetMessages>,
     /// Declared replication ([`Replication`]): marked components of marked
     /// entities kept in step from the server to its clients over
     /// [`messages`](Self::messages). Off unless the game was given one with
     /// [`Game::replication`](crate::game::Game::replication).
     pub replication: Replication,
+    /// The game started or joined from here, and who plays.
+    pub(crate) session: Session,
     /// What the engine's last poll of `messages` returned, if it failed.
     message_error: Option<Error>,
     /// The game's rollback session ([`start_rollback`](Self::start_rollback)).
@@ -143,6 +146,138 @@ pub struct Networking {
 }
 
 impl Networking {
+    /// Starts a game others can join, with this machine as its server and
+    /// this player in it. A game played alone until now goes on, open to
+    /// others; one played with others ends first.
+    ///
+    /// ```
+    /// use ponko::net::{HostOptions, NetStatus};
+    /// use ponko::prelude::*;
+    ///
+    /// Game::new("t", 1, 1).run_headless_with(1, |ctx| {
+    ///     ctx.net.host(HostOptions::new().name("Mara").players(4).port(0)).unwrap();
+    ///     assert_eq!(ctx.net.status(), NetStatus::Online { players: 1 });
+    /// });
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// The port is taken, or a code was asked for without a lobby server
+    /// ([`Game::lobby`](crate::game::Game::lobby)). The message can be shown
+    /// to the player, and [`status`](Self::status) says it too. What goes
+    /// wrong later is only in `status`.
+    pub fn host(&mut self, options: HostOptions) -> Result<(), Error> {
+        if self.messages.is_some() || self.session.is_away() {
+            self.leave();
+        }
+        let begun = self.session.host(&options);
+        self.begin_session(begun)
+    }
+
+    /// Joins the game at `to`, a room's code or an address, as `name`.
+    /// `127.0.0.1`, `play.example.com:7000` and `ws://host:7778` are
+    /// addresses; the port is 7777 if none is given. [`status`](Self::status)
+    /// says how it goes. A session before it ends.
+    ///
+    /// ```
+    /// use ponko::net::NetStatus;
+    /// use ponko::prelude::*;
+    ///
+    /// Game::new("t", 1, 1).run_headless_with(1, |ctx| {
+    ///     ctx.net.join("127.0.0.1", "Jo").unwrap();
+    ///     assert_eq!(ctx.net.status(), NetStatus::Connecting);
+    ///     assert!(ctx.net.join("", "Jo").is_err());
+    /// });
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// As [`host`](Self::host): the address can't be found, or a code was
+    /// given without a lobby server.
+    pub fn join(&mut self, to: &str, name: &str) -> Result<(), Error> {
+        self.leave();
+        let begun = self.session.join(to, name);
+        self.begin_session(begun)
+    }
+
+    fn begin_session(&mut self, begun: Result<Option<NetMessages>, Error>) -> Result<(), Error> {
+        match begun {
+            Ok(messages) => {
+                self.session.begin();
+                self.messages = messages;
+                Ok(())
+            }
+            Err(e) => {
+                self.session.refuse(e.message());
+                Err(e)
+            }
+        }
+    }
+
+    /// Leaves the game, back to the menu: the others hear of it at once,
+    /// everything replicated goes, and no server rules run here
+    /// ([`is_server`](Self::is_server) is false) until the next
+    /// [`host`](Self::host), [`join`](Self::join) or
+    /// [`play_offline`](Self::play_offline). A host that leaves ends the game
+    /// for everyone. Call it in setup if the game starts in a menu.
+    pub fn leave(&mut self) {
+        if let Some(mut messages) = self.messages.take() {
+            messages.close();
+        }
+        if !matches!(self.lockstep.state(), LockstepState::Offline) {
+            self.lockstep = Lockstep::default();
+        }
+        self.replication.end_session();
+        self.session.leave();
+    }
+
+    /// Plays alone: the rules of the server run here, and nobody can join.
+    /// A game that never joined one does so from the start, so only a game
+    /// that called [`leave`](Self::leave) needs it.
+    pub fn play_offline(&mut self) {
+        self.leave();
+        self.session.begin();
+    }
+
+    /// Everyone in the game, the host first and then in the order they came:
+    /// the same names on every machine. A game played alone with
+    /// [`replication`](Self::replication) has its one player.
+    #[must_use]
+    pub fn players(&self) -> &[NetPlayer] {
+        self.session.players()
+    }
+
+    /// The player at this machine, once it is in a game. `None` on a
+    /// dedicated server.
+    #[must_use]
+    pub fn me(&self) -> Option<&NetPlayer> {
+        self.players().iter().find(|p| p.is_me)
+    }
+
+    /// The code others join this game with
+    /// ([`HostOptions::code`]), once the lobby server gave one.
+    #[must_use]
+    pub fn code(&self) -> Option<&str> {
+        self.session.code()
+    }
+
+    /// Whether this machine decides what happens: it hosts, or the game is
+    /// played alone. False on a client, and after [`leave`](Self::leave).
+    #[must_use]
+    pub fn is_server(&self) -> bool {
+        match &self.messages {
+            Some(messages) => messages.is_host(),
+            None => !self.session.is_away(),
+        }
+    }
+
+    /// A dedicated server: it has no player of its own in
+    /// [`players`](Self::players). [`Game::run_server`](crate::game::Game::run_server)
+    /// says so by itself; a test that hosts headless calls this in setup.
+    pub fn set_dedicated(&mut self, dedicated: bool) {
+        self.session.dedicated = dedicated;
+    }
+
     /// Where the connection is: one answer for a menu, whether the game uses
     /// [`replication`](Self::replication), [`lockstep`](Self::lockstep) or
     /// its own [`messages`](Self::messages). A game that runs lockstep and
@@ -172,24 +307,11 @@ impl Networking {
                 return NetStatus::Failed(why.into());
             }
         }
-        let Some(messages) = &self.messages else {
-            return NetStatus::Offline;
-        };
-        if messages.is_host() {
-            return NetStatus::Online {
-                players: 1 + messages.connected_peers(),
-            };
-        }
-        if let Some(why) = self.replication.error() {
-            return NetStatus::Failed(why.into());
-        }
-        match messages.ended() {
-            Some(None) => NetStatus::Offline,
-            Some(Some(why)) => NetStatus::Failed(why.into()),
-            None if !messages.is_connected(PeerId::HOST) => NetStatus::Connecting,
-            None if self.replication.is_active() && !self.replication.is_joined() => NetStatus::Connecting,
-            None => NetStatus::Online { players: 2 },
-        }
+        let replication = &self.replication;
+        self.session.status(
+            self.messages.as_ref(),
+            (replication.is_active(), replication.is_joined(), replication.error()),
+        )
     }
 
     /// Why the engine's last poll of [`messages`](Self::messages) failed, or
@@ -302,7 +424,7 @@ impl Networking {
     pub(crate) fn replication_begin_tick(&mut self, world: &mut World, events: &mut Events, tick: u64, hz: f64) {
         if self.replication.is_active() {
             self.replication
-                .begin_tick(self.messages.as_mut(), world, events, tick, hz);
+                .begin_tick(self.messages.as_mut(), world, events, tick, hz, self.session.is_away());
         }
     }
 
@@ -322,13 +444,26 @@ impl Networking {
 
     /// Once per frame, before any system: polls the message endpoint
     /// (`game_time`: the game's clock, seconds, for
-    /// [`NetMessages::game_clock`]).
-    pub(crate) fn begin_frame(&mut self, game_time: f64) {
-        let Some(messages) = &mut self.messages else {
-            self.message_error = None;
-            return;
-        };
-        self.message_error = messages.poll_frame(game_time).err();
+    /// [`NetMessages::game_clock`]) and keeps the list of players.
+    pub(crate) fn begin_frame(&mut self, game_time: f64, world: &mut World, events: &mut Events) {
+        #[cfg(feature = "lobby")]
+        if let Some(messages) = self.session.enter_room() {
+            self.messages = Some(messages);
+        }
+        self.message_error = self.messages.as_mut().and_then(|m| m.poll_frame(game_time).err());
+        let replication = &self.replication;
+        let active = replication.is_active();
+        self.session.update(
+            self.messages.as_mut(),
+            active,
+            |peer| !active || replication.is_ready(peer),
+            game_time,
+            events,
+        );
+        // Also while the game is paused: leaving from a pause menu clears
+        // the world.
+        self.replication
+            .follow_session(self.messages.as_ref(), world, self.session.is_away());
     }
 }
 

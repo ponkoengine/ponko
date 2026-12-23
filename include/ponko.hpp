@@ -778,6 +778,11 @@ using audio_bus = PonkoAudioBus;
 /// A sound started this tick or frame (Rust `SoundStarted`), from ctx::sounds_started: its playback, the
 /// sound, its bus, and the volume (after distance fall-off for a sound in 3D), speed and looping it began with.
 using sound_started = PonkoSoundStarted;
+/// A sound that is over (Rust `SoundEnded`), from ctx::sounds_ended: its playback, the sound, and
+/// whether it was cut off (`stopped`) or played to its end.
+using sound_ended = PonkoSoundEnded;
+/// What became of a sound (Rust `SoundState`): ended, playing, virtual or waiting for a browser's first click.
+using sound_state = PonkoSoundState;
 /// A voice's low-pass filter and reverb send (Rust `AudioEffects`). Start from audio_effects_defaults().
 using audio_effects = PonkoAudioEffects;
 /// Which effect a bus_effect is (Rust `BusEffect`'s variants).
@@ -7570,12 +7575,36 @@ inline PonkoConsoleValue console_to_c(const console_value& value) {
 }
 } // namespace detail
 
+/// Someone in the game: id, ping_ms, is_host, is_me and a C string, name (Rust `NetPlayer`).
+using net_player = PonkoNetPlayer;
+/// What ctx::net_status says (Rust `NetStatus`).
+struct net_status_info {
+    /// Offline, connecting, online or failed.
+    PonkoNetStatus state;
+    /// How many play, while online.
+    std::uint32_t players;
+    /// Why it failed: a sentence for the player.
+    std::string why;
+};
+
 /// What a system gets (Rust `Ctx`): the world, time, input, randomness, drawing, audio, physics and the other
 /// engine services. Valid only during the call; don't keep it. Calls throw ponko::error when the engine
 /// reports a failure.
 class ctx {
     PonkoCtx* raw_;
     std::shared_ptr<detail::identity> owner_;
+    entity play_effect3d(const particle_settings& settings, vec3 at, std::optional<vec3> facing, const entity* to) {
+        PonkoParticleSettings3DEx c = settings.raw_ex();
+        entity e = 0;
+        detail::check(ponko_ctx_play_effect3d(raw_, &c, transform3d_at(at), facing ? &*facing : nullptr, to, &e));
+        return e;
+    }
+    entity play_effect2d(const particle_settings2d& settings, vec2 at, std::optional<vec2> facing, const entity* to) {
+        PonkoParticleSettings2D c = settings.raw();
+        entity e = 0;
+        detail::check(ponko_ctx_play_effect2d(raw_, &c, transform_at(at), facing ? &*facing : nullptr, to, &e));
+        return e;
+    }
     gamepad_list gamepads_changed(bool disconnected) const {
         gamepad_list list; std::size_t n = 0;
         std::array<std::uint32_t, PONKO_MAX_GAMEPADS> slots{};
@@ -7876,6 +7905,67 @@ public:
     void quit() { detail::check(ponko_ctx_quit(raw_)); }
     /// Whether a system asked to quit this tick or frame (Rust `ctx.quit_requested()`): what a headless test checks.
     bool quit_requested() const { bool q = false; detail::check(ponko_ctx_quit_requested(raw_, &q)); return q; }
+
+    // Playing together from a menu. The server spawns the characters:
+    //   for (auto& p : c.net_spawn_players()) spawn_crab(c, p.id);
+    /// Starts a game others can join, with this machine as its server and this player in it (Rust
+    /// `ctx.net.host`): start from ponko_host_options_default(). Throws ponko::error with a sentence for the
+    /// player when it can't; net_status() says it too.
+    void net_host(const PonkoHostOptions& options = ponko_host_options_default()) {
+        detail::check(ponko_ctx_net_host(raw_, &options));
+    }
+    /// Joins the game at `to`, a code or an address, as `name` (Rust `ctx.net.join`). Throws as net_host().
+    void net_join(const std::string& to, const std::string& name) {
+        detail::check(ponko_ctx_net_join(raw_, to.c_str(), name.c_str()));
+    }
+    /// Leaves the game, back to the menu: everything replicated goes (Rust `ctx.net.leave`).
+    void net_leave() { detail::check(ponko_ctx_net_leave(raw_)); }
+    /// Plays alone, after net_leave() (Rust `ctx.net.play_offline`).
+    void net_play_offline() { detail::check(ponko_ctx_net_play_offline(raw_)); }
+    /// Whether this machine decides what happens: it hosts, or the game is played alone.
+    bool is_server() const { bool s = false; detail::check(ponko_ctx_net_is_server(raw_, &s)); return s; }
+    /// Where the connection is, whichever model the game uses (Rust `ctx.net.status`).
+    net_status_info net_status() const {
+        net_status_info s{PONKO_NET_STATUS_OFFLINE, 0, {}};
+        s.why = detail::read_text([&](char* b, std::size_t c, std::size_t* n) {
+            return ponko_ctx_net_status(raw_, &s.state, &s.players, b, c, n);
+        });
+        return s;
+    }
+    /// Everyone in the game, the host first (Rust `ctx.net.players`).
+    std::vector<net_player> net_players() const {
+        std::vector<net_player> out;
+        std::size_t n = 0;
+        do {
+            out.resize(n);
+            detail::check(ponko_ctx_net_players(raw_, out.data(), out.size(), &n));
+        } while (n > out.size());
+        out.resize(n);
+        return out;
+    }
+    /// The code others join this game with; empty until the lobby server gave one.
+    std::string net_code() const {
+        return detail::read_text([&](char* b, std::size_t c, std::size_t* n) { return ponko_ctx_net_code(raw_, b, c, n); });
+    }
+    /// Server: the players who need a character since this system last ran, the host included (Rust
+    /// `SpawnPlayer`); empty on a client.
+    std::vector<net_player> net_spawn_players() {
+        const PonkoNetPlayer* p = nullptr; std::size_t n = 0;
+        detail::check(ponko_ctx_net_spawn_players(raw_, &p, &n));
+        return n ? std::vector<net_player>(p, p + n) : std::vector<net_player>{};
+    }
+    /// The players who came since this system last ran, this one and the host included (Rust `PlayerJoined`).
+    std::vector<net_player> net_joined() {
+        const PonkoNetPlayer* p = nullptr; std::size_t n = 0;
+        detail::check(ponko_ctx_net_joined(raw_, &p, &n));
+        return n ? std::vector<net_player>(p, p + n) : std::vector<net_player>{};
+    }
+    /// The players who left since this system last ran (Rust `PlayerLeft`).
+    std::vector<net_player> net_left() {
+        const PonkoNetPlayer* p = nullptr; std::size_t n = 0;
+        detail::check(ponko_ctx_net_left(raw_, &p, &n));
+        return n ? std::vector<net_player>(p, p + n) : std::vector<net_player>{};
+    }
 
     // Lockstep networking (game::lockstep_host / lockstep_join); offline: one player.
     /// This player's number in a lockstep session (0 is the host; 0 offline).
@@ -9939,6 +10029,33 @@ public:
         PonkoParticleSettings3DEx c = settings.raw_ex();
         detail::check(ponko_ctx_set_particle_emitter3d_ex(raw_, e, &c));
     }
+    /// Plays a particle effect once at `at` and lets it clean up after itself (Rust `Ctx::play_effect`). `facing`
+    /// is where its +Y points, such as a wall's normal. Returns its entity, to stop or despawn it early.
+    entity play_effect(const particle_settings& settings, vec3 at, std::optional<vec3> facing = std::nullopt) {
+        return play_effect3d(settings, at, facing, nullptr);
+    }
+    /// The same in 2D, where `facing` is where "up" points.
+    entity play_effect(const particle_settings2d& settings, vec2 at, std::optional<vec2> facing = std::nullopt) {
+        return play_effect2d(settings, at, facing, nullptr);
+    }
+    /// Plays a particle effect once that follows `to`, `offset` from it in its space. If `to` goes away, the
+    /// effect finishes where it was.
+    entity play_effect_on(entity to, const particle_settings& settings, vec3 offset = {0, 0, 0}) {
+        return play_effect3d(settings, offset, std::nullopt, &to);
+    }
+    /// The same in 2D.
+    entity play_effect_on(entity to, const particle_settings2d& settings, vec2 offset = {0, 0}) {
+        return play_effect2d(settings, offset, std::nullopt, &to);
+    }
+    /// Ends the emission of `e`'s emitter; the living particles finish.
+    void particle_stop(entity e) { detail::check(ponko_ctx_particle_stop(raw_, e)); }
+    /// Ends the emission of `e`'s 2D emitter; the living particles finish.
+    void particle_stop2d(entity e) { detail::check(ponko_ctx_particle_stop2d(raw_, e)); }
+    /// Despawns `e`, with its children, once its effect is over: it emits no more by itself, or was stopped, and
+    /// the last particle had its time. For an effect that plays once play_effect is shorter.
+    void particle_then_despawn(entity e) { detail::check(ponko_ctx_particle_then_despawn(raw_, e)); }
+    /// The same for `e`'s 2D emitter.
+    void particle_then_despawn2d(entity e) { detail::check(ponko_ctx_particle_then_despawn2d(raw_, e)); }
     /// Emits `count` particles from `e`'s emitter on the next frame.
     void particle_burst(entity e, std::uint32_t count) { detail::check(ponko_ctx_particle_burst(raw_, e, count)); }
     /// Changes the rate of `e`'s live emitter (particles per second, 0 or more), for an effect that follows the
@@ -11287,6 +11404,29 @@ public:
     audio_listener3d audio_listener() { audio_listener3d l{}; detail::check(ponko_ctx_audio_listener(raw_, &l)); return l; }
 
     // Fades, loop points and voice limits.
+    /// Whether playback `p` isn't over yet: heard, virtual, fading out or held by a paused bus. Headless
+    /// runs answer as if it were heard (Rust `Audio::is_playing`).
+    bool sound_is_playing(playing p) { return state_of_sound(p) != PONKO_SOUND_ENDED; }
+    /// What became of playback `p` (Rust `Audio::state`).
+    ponko::sound_state state_of_sound(playing p) {
+        ponko::sound_state s = PONKO_SOUND_ENDED; detail::check(ponko_ctx_sound_state(raw_, p, &s)); return s;
+    }
+    /// The sounds that ended, valid until the system returns (ponko_ctx_sounds_ended).
+    struct sounds_ended_view {
+        /// The first.
+        const PonkoSoundEnded* data = nullptr;
+        /// How many.
+        std::size_t size = 0;
+        /// For range-for.
+        const PonkoSoundEnded* begin() const { return data; }
+        /// For range-for.
+        const PonkoSoundEnded* end() const { return data + size; }
+    };
+    /// The sounds that ended since this system last read them, oldest first (Rust the event `SoundEnded`).
+    /// Read once per system.
+    sounds_ended_view sounds_ended() {
+        sounds_ended_view v; detail::check(ponko_ctx_sounds_ended(raw_, &v.data, &v.size)); return v;
+    }
     /// Fades playback `p` to `volume` (1: as played) over `seconds`, 0 at once (Rust `Audio::set_volume`).
     void set_sound_volume(playing p, float volume, float seconds = 0) {
         detail::check(ponko_ctx_set_sound_volume(raw_, p, volume, seconds));
@@ -12887,6 +13027,9 @@ public:
     }
     /// Joins the lockstep session hosted at `addr` ("192.168.1.20:7777").
     game& lockstep_join(const char* addr) { return check(ponko_game_lockstep_join(raw_, addr)); }
+    /// The lobby server that gives games a code to join with (Rust `Game::lobby`): "host:port", or a ws:// or
+    /// wss:// URL.
+    game& lobby(const char* addr) { return check(ponko_game_lobby(raw_, addr)); }
     /// Gives the game a message endpoint: the engine polls it every frame
     /// and declared replication (ctx::replication) runs over it. A hosting
     /// endpoint makes this game the server, a joining one a client.

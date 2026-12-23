@@ -376,8 +376,8 @@ defaults apply again. Nothing is cooked until you run `ponko cook`.
 ## Prefab instances and overrides
 
 A prefab placed in the editor (dragged from the asset panel) remembers its
-file: its root gets a `PrefabInstance` component, which the
-scene saves. Selecting any part of the instance shows, at the top of the
+file (its root has a `PrefabInstance`), and the scene file
+[links to it](scenes.md#levels-link-to-prefabs). Selecting any part of the instance shows, at the top of the
 inspector, the prefab it came from and how this instance differs from it:
 
 - **Overrides**: each component whose value differs from the prefab's,
@@ -394,10 +394,9 @@ inspector, the prefab it came from and how this instance differs from it:
   step, but the file stays written.
 - **Open prefab** opens the prefab alone, as its own document.
 
-A prefab opened as a document has **Apply to scenes** once it is saved: it
-opens every scene in the assets folder that has instances of it, updates
-them to the saved prefab (keeping their overrides), saves each and reopens
-the prefab.
+A prefab changed and saved as its own document needs nothing else: every
+scene links to its prefabs, so its instances have the change the next time
+the scene is opened, and keep their overrides.
 
 ### Prefabs inside prefabs
 
@@ -410,8 +409,8 @@ changes to the included prefab's own parts (`parts`), as
 describes. With a part of an included prefab selected, an **Apply to
 *name*** button writes that part of the instance into the included prefab's
 own file instead; every instance in the scene that uses it, directly or
-inside another prefab, follows. A part deleted from an included prefab
-can't be written as a link: revert it, or apply to the included prefab.
+inside another prefab, follows. A part deleted from an included prefab is
+written as `"gone"` in the outer file.
 
 ### glTF scenes
 
