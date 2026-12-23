@@ -118,6 +118,39 @@ fn run_right(ctx: &mut Ctx) {
         .for_each(|(t, _)| t.position.x += 2.0);
 }
 
+/// The hero dies far from the start and the level is loaded again: the hero
+/// has the id it had, and the camera must not sail back.
+#[test]
+fn a_loaded_level_cuts_the_camera_to_its_hero() {
+    let centers = Rc::new(RefCell::new(Vec::new()));
+    let seen = centers.clone();
+    Game::new("again", 640, 360)
+        .headless_frames(true)
+        .sim_system(|ctx: &mut Ctx| {
+            if ctx.time.sim_tick() == 20 {
+                ctx.load_scene("level.json").unwrap();
+            }
+        })
+        .add(Phase::Late, move |ctx: &mut Ctx| {
+            let rig = ctx.world.resource::<FollowCamera>();
+            assert_eq!(rig.smooth_time, 0.7, "the rig is still the game's");
+            seen.borrow_mut().push(ctx.camera.center());
+        })
+        .run_headless_with(30, |ctx| {
+            let start = vec2(400.0, 200.0);
+            let hero = ctx.world.spawn((d2::Transform::at(start), CameraTarget));
+            let level = ctx.world.save().unwrap().to_string();
+            ctx.assets
+                .add_source(ponko::assets::MemorySource::new("mem").with("level.json", level));
+            ctx.world
+                .insert_resource(FollowCamera::default().with_smooth_time(0.7));
+            ctx.world.get_mut::<d2::Transform>(hero).unwrap().position.x = 3400.0;
+        });
+    let centers = centers.take();
+    assert_eq!(centers[10], vec2(3400.0, 200.0));
+    assert_eq!(centers.last(), Some(&vec2(400.0, 200.0)), "{centers:?}");
+}
+
 #[test]
 fn a_follow_camera_resource_follows_the_camera_target_with_no_camera_system() {
     let log = Rc::new(RefCell::new(Vec::new()));

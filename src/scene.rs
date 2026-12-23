@@ -354,6 +354,9 @@ impl Ctx {
         }
         self.commands = self.world.commands();
         self.scene_loads += 1;
+        // The camera rigs cut to the hero of the new world, who may have the
+        // id of the old one.
+        self.world.remove_resource::<crate::camera::feed::FedTarget>();
         #[cfg(feature = "3d")]
         self.gltf_after_world_load(&save);
         // Characters are whole when this returns: the game hangs a sword in
