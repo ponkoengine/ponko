@@ -57,6 +57,102 @@ pub unsafe extern "C" fn ponko_remove_parent(
     })
 }
 
+/// Hides `e` and everything that hangs off it, or shows it again: hidden
+/// entities aren't drawn, and otherwise go on as before.
+/// `PONKO_NOT_FOUND` if `e` is dead.
+/// # Safety
+/// `world` must be null or a live handle.
+/// ```
+/// use ponko_ffi::*;
+/// let w = ponko_world_new();
+/// unsafe { assert_eq!(ponko_set_hidden(w, 1, true), PonkoStatus::PONKO_NOT_FOUND); ponko_world_free(w); }
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_set_hidden(world: *mut PonkoWorld, e: u64, hidden: bool) -> PonkoStatus {
+    // SAFETY: caller guarantees a live handle; access enforces exclusive use.
+    boundary(|| unsafe {
+        access(world, |w, _| {
+            if w.set_hidden(Entity::from_bits(e), hidden) {
+                Ok(())
+            } else {
+                Err(error(PonkoStatus::PONKO_NOT_FOUND, "the entity is dead"))
+            }
+        })
+    })
+}
+
+/// Writes whether `e` is hidden, itself or through what it hangs off, to
+/// `*out_hidden` (false for a dead one).
+/// # Safety
+/// `world` must be null or a live handle; `out_hidden` writable.
+/// ```
+/// use ponko_ffi::*;
+/// let w = ponko_world_new();
+/// unsafe { let mut hidden = true; assert_eq!(ponko_is_hidden(w, 1, &mut hidden), PonkoStatus::PONKO_OK); assert!(!hidden); ponko_world_free(w); }
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_is_hidden(world: *mut PonkoWorld, e: u64, out_hidden: *mut bool) -> PonkoStatus {
+    boundary(|| {
+        if out_hidden.is_null() {
+            return Err(invalid("output is null"));
+        }
+        // SAFETY: caller guarantees a live handle and a writable output.
+        unsafe {
+            let hidden = access(world, |w, _| Ok(w.is_hidden(Entity::from_bits(e))))?;
+            out_hidden.write(hidden);
+        }
+        Ok(())
+    })
+}
+
+/// Switches `e` and everything that hangs off it off, or on again: a disabled
+/// entity isn't drawn or simulated, makes no sound, and no query visits it.
+/// `PONKO_NOT_FOUND` if `e` is dead.
+/// # Safety
+/// `world` must be null or a live handle.
+/// ```
+/// use ponko_ffi::*;
+/// let w = ponko_world_new();
+/// unsafe { assert_eq!(ponko_set_disabled(w, 1, true), PonkoStatus::PONKO_NOT_FOUND); ponko_world_free(w); }
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_set_disabled(world: *mut PonkoWorld, e: u64, disabled: bool) -> PonkoStatus {
+    // SAFETY: caller guarantees a live handle; access enforces exclusive use.
+    boundary(|| unsafe {
+        access(world, |w, _| {
+            if w.set_disabled(Entity::from_bits(e), disabled) {
+                Ok(())
+            } else {
+                Err(error(PonkoStatus::PONKO_NOT_FOUND, "the entity is dead"))
+            }
+        })
+    })
+}
+
+/// Writes whether `e` is disabled, itself or through what it hangs off, to
+/// `*out_disabled` (false for a dead one).
+/// # Safety
+/// `world` must be null or a live handle; `out_disabled` writable.
+/// ```
+/// use ponko_ffi::*;
+/// let w = ponko_world_new();
+/// unsafe { let mut disabled = true; assert_eq!(ponko_is_disabled(w, 1, &mut disabled), PonkoStatus::PONKO_OK); assert!(!disabled); ponko_world_free(w); }
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_is_disabled(world: *mut PonkoWorld, e: u64, out_disabled: *mut bool) -> PonkoStatus {
+    boundary(|| {
+        if out_disabled.is_null() {
+            return Err(invalid("output is null"));
+        }
+        // SAFETY: caller guarantees a live handle and a writable output.
+        unsafe {
+            let disabled = access(world, |w, _| Ok(w.is_disabled(Entity::from_bits(e))))?;
+            out_disabled.write(disabled);
+        }
+        Ok(())
+    })
+}
+
 /// Writes the entity `e` hangs off to `*out_parent`; `PONKO_NOT_FOUND` if it
 /// has none (it is a root, or dead).
 /// # Safety

@@ -261,6 +261,7 @@ impl LightBakeScene {
                 Option<&Unbaked>,
                 Option<&super::super::ModelEmissive>,
             )>()
+            .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
             .iter()
             .filter(|(_, _, m, _, _, unbaked, _)| unbaked.is_none() && assets.skin(m.mesh.id).is_none())
             .map(|(e, t, m, own, parts, _, emissive)| {
@@ -290,6 +291,7 @@ impl LightBakeScene {
                 Option<&Unbaked>,
                 Option<&super::super::ModelEmissive>,
             )>()
+            .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
             .iter()
             .filter(|g| g.5.is_none())
             .map(|(e, t, g, own, parts, _, emissive)| {

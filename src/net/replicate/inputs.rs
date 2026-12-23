@@ -15,7 +15,10 @@ use super::ClientStats;
 use super::bits::{BitReader, BitWriter};
 use super::fields::{FieldSpec, Replicate, quantize_in_place, read_words, schema_of, schema_of_value, write_words};
 use super::wire::INPUT_REDUNDANCY;
-use crate::net::{InputPush, InputQueue, PeerId, Prediction, Reconciled};
+use crate::net::{
+    PeerId,
+    parts::{InputPush, InputQueue, Prediction, Reconciled},
+};
 
 /// How much faster than its rate a client's inputs may come: its clock and
 /// the server's differ a little.
@@ -241,7 +244,7 @@ where
             let pending = unsent
                 .inputs
                 .iter()
-                .filter(|(seq, _)| ack.is_none_or(|a| crate::net::seq_newer(*seq, a)));
+                .filter(|(seq, _)| ack.is_none_or(|a| crate::net::parts::seq_newer(*seq, a)));
             let start = pending.clone().next().map_or(unsent.next_seq, |(seq, _)| *seq);
             let mut prediction = Prediction::<S, I>::new(server).starting_at(start);
             for (_, input) in pending {
@@ -267,7 +270,7 @@ where
         let Some(ps) = world.get_mut::<PredictionState<S, I>>(e) else {
             return;
         };
-        if crate::net::seq_diff(ack, ps.start) < 0 {
+        if crate::net::parts::seq_diff(ack, ps.start) < 0 {
             return; // nothing applied since predicting started
         }
         match ps
@@ -468,7 +471,7 @@ impl<I: Replicate> InputStream for Inputs<I> {
 
     fn client_acked(&mut self, ack: u16) {
         while let Some(&(seq, _)) = self.unacked.front() {
-            if crate::net::seq_diff(seq, ack) > 0 {
+            if crate::net::parts::seq_diff(seq, ack) > 0 {
                 break;
             }
             self.unacked.pop_front();

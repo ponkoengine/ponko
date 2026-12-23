@@ -216,6 +216,8 @@ pub(crate) struct MatchKey {
     n_not: u8,
     n_clauses: u8,
     never: bool,
+    /// Matches disabled archetypes too.
+    all: bool,
 }
 
 impl Hash for MatchKey {
@@ -225,7 +227,8 @@ impl Hash for MatchKey {
             u32::from(self.n_has)
                 | u32::from(self.n_not) << 8
                 | u32::from(self.n_clauses) << 16
-                | u32::from(self.never) << 24,
+                | u32::from(self.never) << 24
+                | u32::from(self.all) << 25,
         );
         for id in &self.has[..self.n_has as usize] {
             state.write_u32(id.0);
@@ -288,6 +291,7 @@ impl MatchKey {
             n_not: 0,
             n_clauses: 0,
             never: false,
+            all: filters.is_some_and(|f| f.all),
         };
         required(&mut |id| insert_sorted(&mut key.has, &mut key.n_has, id));
         if let Some(filters) = filters {
@@ -445,6 +449,7 @@ impl MatchKey {
     /// Whether `arch` is one of the archetypes this signature matches.
     pub(crate) fn matches(&self, arch: &Archetype) -> bool {
         if self.never
+            || (arch.disabled() && !self.all)
             || !self.has[..self.n_has as usize].iter().all(|&id| arch.has(id))
             || self.not[..self.n_not as usize].iter().any(|&id| arch.has(id))
         {
@@ -717,13 +722,15 @@ impl MatchCache {
         all: &'a [Archetype],
         ids: &[ComponentId],
         filter: Option<&Filters>,
+        disabled: bool,
         hint: QueryCache,
         scan: Option<&'a [u32]>,
     ) -> Archetypes<'a> {
         if hint == QueryCache::Never || all.len() < self.min_archetypes() {
             return Archetypes::new(all, scan, 0, None);
         }
-        let key = MatchKey::new(|require| ids.iter().for_each(|&id| require(id)), filter);
+        let mut key = MatchKey::new(|require| ids.iter().for_each(|&id| require(id)), filter);
+        key.all = disabled && !key.never;
         self.archetypes(all, &key, hint, scan)
     }
 

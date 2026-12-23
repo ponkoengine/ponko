@@ -18,7 +18,10 @@ use super::ClientStats;
 use super::fields::{Fields, Quantize, Replicate, quantize_in_place};
 use super::inputs::{PredictedKind, Unapplied};
 use super::kinds::{KindAccess, Raw, RawField, RawType, visit_raw};
-use crate::net::{Interpolate, Prediction, Reconciled, SnapshotBuffer, SnapshotConfig};
+use crate::net::{
+    Interpolate, SnapshotConfig,
+    parts::{Prediction, Reconciled, SnapshotBuffer},
+};
 
 /// Bytes with the fields that travel: an input, or a predicted state, of a
 /// type declared at run time.
@@ -203,7 +206,7 @@ impl PredictedKind<RawValue> for RawPredicted {
             let pending = unsent
                 .inputs
                 .iter()
-                .filter(|(seq, _)| ack.is_none_or(|a| crate::net::seq_newer(*seq, a)));
+                .filter(|(seq, _)| ack.is_none_or(|a| crate::net::parts::seq_newer(*seq, a)));
             let start = pending.clone().next().map_or(unsent.next_seq, |(seq, _)| *seq);
             let mut prediction = Prediction::<RawValue, RawValue>::new(server).starting_at(start);
             for (_, input) in pending {
@@ -230,7 +233,7 @@ impl PredictedKind<RawValue> for RawPredicted {
         let Some(ps) = world.get_mut::<RawPredictions>(e).and_then(|p| p.get_mut(self.kind)) else {
             return;
         };
-        if crate::net::seq_diff(ack, ps.start) < 0 {
+        if crate::net::parts::seq_diff(ack, ps.start) < 0 {
             return;
         }
         match ps

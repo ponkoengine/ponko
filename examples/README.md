@@ -114,15 +114,22 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 
 ## Networking
 
+Which model fits your game: [Multiplayer](../book/src/multiplayer.md).
+
 | Example | What it shows | Features |
 |---|---|---|
-| [net_messages](net_messages.rs) | Byte messages between two games | – |
-| [net_replication](net_replication.rs) | Snapshot interpolation, authority and interest by distance | – |
-| [net_prediction](net_prediction.rs) | Client prediction and reconciliation over a bad link | – |
+| [net_arena](net_arena/) | Orb Arena, the multiplayer reference game: a server, clients and bots | – |
 | [lockstep](lockstep.rs) | Lockstep multiplayer: every window runs the same simulation | – |
 | [lockstep_server](lockstep_server.rs) | A dedicated lockstep server for a game whose state lives outside the ECS: desync checks, reports and resyncs | – |
-| [net_arena](net_arena/) | Orb Arena, the multiplayer reference game: a server, clients and bots | – |
+| [net_messages](net_messages.rs) | Byte messages between two games | – |
 | [net_webrtc](net_webrtc.rs) | Byte messages peer to peer over WebRTC | `webrtc` |
+
+Write your own protocol (an ordinary game takes [replication](../book/src/replication.md) instead, as `net_arena` does):
+
+| Example | What it shows | Features |
+|---|---|---|
+| [net_replication](net_replication.rs) | Snapshot interpolation, authority and interest by distance | – |
+| [net_prediction](net_prediction.rs) | Client prediction and reconciliation over a bad link | – |
 
 ## Tools
 

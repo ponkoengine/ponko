@@ -205,12 +205,10 @@ impl Audio {
 
     /// The frame's voice work, after the mixer moved: fades, where virtual
     /// voices are, which voices are heard, the music clock and the output
-    /// device. Allocates nothing once its buffers have grown.
+    /// device. Without an output the voices, all virtual then, still move
+    /// along and end when they would have. Allocates nothing once its
+    /// buffers have grown.
     pub fn update(&mut self, dt: f32) {
-        if !matches!(self.manager, Some(Some(_))) {
-            self.poll_output(dt);
-            return;
-        }
         self.poll_output(dt);
         let dt = dt.max(0.0);
         // Faded-out voices let their tracks go.
@@ -236,7 +234,7 @@ impl Audio {
                 ended.push(id);
                 continue;
             }
-            let paused = self.buses.paused(v.bus);
+            let paused = v.held || self.buses.paused(v.bus);
             // Music that waits for its beat stays where it is.
             if v.start.is_some_and(|p| !p.begun(clock)) {
                 continue;
@@ -280,8 +278,10 @@ impl Audio {
             self.playing.remove(id);
         }
         self.limits.ended = ended;
-        self.rank();
-        self.update_music();
+        if matches!(self.manager, Some(Some(_))) {
+            self.rank();
+            self.update_music();
+        }
     }
 
     /// Ranks every voice and moves them between real and virtual.
@@ -294,7 +294,7 @@ impl Audio {
                 exempt_virtual |= v.real.is_none();
                 continue;
             }
-            if v.stopping {
+            if v.stopping || v.held {
                 continue;
             }
             if let Some(c) = self.candidate(id) {

@@ -77,6 +77,10 @@ pub unsafe trait QueryData {
     }
     #[doc(hidden)]
     unsafe fn fetch<'a>(state: Self::State, row: usize) -> Self::Item<'a>;
+    /// Whether this names the component that disables: such a query sees
+    /// disabled entities.
+    #[doc(hidden)]
+    const DISABLED: bool = false;
     /// How many `Option` fetches this has. Loops split on which of their
     /// components an archetype has ([`for_rows`]), so that rows don't test it.
     #[doc(hidden)]
@@ -178,6 +182,7 @@ pub(crate) unsafe fn for_rows_at<'a, Q: QueryData>(
 
 unsafe impl<T: Component> QueryData for &T {
     const SEAL: Seal = Seal;
+    const DISABLED: bool = T::__DISABLES;
     type Item<'a> = &'a T;
     type Ids = ComponentId;
     type State = *const T;
@@ -213,6 +218,7 @@ unsafe impl<T: Component> QueryData for &T {
 
 unsafe impl<T: Component> QueryData for &mut T {
     const SEAL: Seal = Seal;
+    const DISABLED: bool = T::__DISABLES;
     type Item<'a> = &'a mut T;
     type Ids = ComponentId;
     type State = *mut T;
@@ -247,6 +253,7 @@ unsafe impl<T: Component> QueryData for &mut T {
 
 unsafe impl<T: Component> QueryData for Option<&T> {
     const SEAL: Seal = Seal;
+    const DISABLED: bool = T::__DISABLES;
     type Item<'a> = Option<&'a T>;
     type Ids = ComponentId;
     type State = Option<*const T>;
@@ -306,6 +313,7 @@ unsafe impl<T: Component> QueryData for Option<&T> {
 
 unsafe impl<T: Component> QueryData for Option<&mut T> {
     const SEAL: Seal = Seal;
+    const DISABLED: bool = T::__DISABLES;
     type Item<'a> = Option<&'a mut T>;
     type Ids = ComponentId;
     type State = Option<*mut T>;
@@ -414,6 +422,7 @@ macro_rules! query_tuple {
             unsafe fn fetch<'a>(state: Self::State, row: usize) -> Self::Item<'a> {
                 unsafe { ($($t::fetch(state.$i, row),)*) }
             }
+            const DISABLED: bool = false $(|| $t::DISABLED)*;
             const OPTIONS: u32 = 0 $(+ $t::OPTIONS)*;
             #[inline(always)]
             #[allow(unused_assignments)]
@@ -512,6 +521,9 @@ pub struct Filters {
     with_changed: u8,
     any_added: u16,
     any_changed: u16,
+    /// Match disabled entities too: the query asked for them, or names the
+    /// component that disables.
+    pub(crate) all: bool,
 }
 
 const MAX_WITH: usize = 8;
@@ -520,6 +532,14 @@ const MAX_OR: usize = 4;
 const MAX_OR_TERMS: usize = 16;
 
 impl Filters {
+    /// The filters a query of `Q` starts with.
+    pub(crate) fn of<Q: QueryData>() -> Self {
+        Self {
+            all: Q::DISABLED,
+            ..Self::default()
+        }
+    }
+
     /// Whether an `Added` or `Changed` filter here reads the stamps of
     /// component `id`.
     pub(crate) fn reads_stamps_of(&self, id: ComponentId) -> bool {
@@ -533,7 +553,8 @@ impl Filters {
     /// archetype loop for the filters in use.
     #[inline(always)]
     pub(crate) fn matches(&self, arch: &Archetype) -> bool {
-        if !self.with[..self.n_with as usize].iter().all(|&id| arch.has(id))
+        if (arch.disabled() && !self.all)
+            || !self.with[..self.n_with as usize].iter().all(|&id| arch.has(id))
             || self.without[..self.n_without as usize].iter().any(|&id| arch.has(id))
         {
             return false;
@@ -669,6 +690,18 @@ impl Filters {
         !rows.is_empty()
     }
 
+    /// These filters, matching disabled entities too if `all`.
+    pub(crate) fn with_disabled(mut self, all: bool) -> Self {
+        self.all = all;
+        self
+    }
+
+    /// Whether a filter asks for a component `f` picks.
+    pub(crate) fn asks_for(&self, f: impl Fn(ComponentId) -> bool) -> bool {
+        self.with[..self.n_with as usize].iter().any(|&id| f(id))
+            || (0..self.n_terms as usize).any(|i| self.any_has >> i & 1 != 0 && f(self.any[i]))
+    }
+
     /// Converts required predicates into singleton clauses. Only construction
     /// uses this representation; the matching loops and cache key stay unchanged.
     pub(crate) fn into_clauses(self) -> Self {
@@ -712,6 +745,7 @@ impl Filters {
     }
 
     pub(crate) fn append_clauses(&mut self, other: &Self) {
+        self.all |= other.all;
         let mut start = 0;
         for &end in &other.any_end[..other.n_any as usize] {
             self.copy_terms(other, start, end as usize);
@@ -724,7 +758,10 @@ impl Filters {
     /// Both operands contain only clauses. Bounds are checked before each
     /// write, so expansion stays inline and fails with the usual limit errors.
     pub(crate) fn disjoin(&self, other: &Self) -> Self {
-        let mut out = Self::default();
+        let mut out = Self {
+            all: self.all || other.all,
+            ..Self::default()
+        };
         let mut left = 0;
         for &left_end in &self.any_end[..self.n_any as usize] {
             let mut right = 0;
@@ -1217,9 +1254,11 @@ pub struct Or<T>(PhantomData<fn() -> T>);
 
 impl<T: Component> QueryFilter for With<T> {
     fn add(world: &mut World, filters: &mut Filters) {
+        filters.all |= T::__DISABLES;
         filters.add_with(world.register::<T>());
     }
     fn add_shared(cx: &mut SharedFilters<'_>) {
+        cx.include_disabled(T::__DISABLES);
         cx.with(cx.world.component_id::<T>());
     }
 }
@@ -1339,7 +1378,7 @@ impl<'w, Q: QueryData> Query<'w, Q> {
         Query {
             world,
             ids,
-            filters: Filters::default(),
+            filters: Filters::of::<Q>(),
             cache: QueryCache::Auto,
             since: None,
         }
@@ -1492,6 +1531,15 @@ impl<'w, Q: QueryData> Query<'w, Q> {
     #[track_caller]
     pub fn filter<F: QueryFilter>(mut self) -> Self {
         F::add(self.world, &mut self.filters);
+        self
+    }
+
+    /// Also match the entities that are switched off. A query skips those
+    /// unless it says this or names the component that disables them (in a
+    /// game, `ponko::hierarchy::Disabled`, as in
+    /// `.filter::<With<Disabled>>()`).
+    pub fn include_disabled(mut self) -> Self {
+        self.filters.all = true;
         self
     }
 

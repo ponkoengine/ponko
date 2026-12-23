@@ -908,63 +908,66 @@ impl ParticleFrame {
         let depth = |p: Vec3| (p - eye).dot(forward);
         let (staged, emitters, items, keys) = (&mut self.staged, &mut self.emitters, &mut self.items, &mut self.keys);
         let mut soft = false;
-        world.query::<(&ParticleEmitter3D, &Transform3D)>().for_each(|(e, t)| {
-            if e.particles.is_empty() {
-                return;
-            }
-            let first = staged.len();
-            let s = &e.settings;
-            let softness = if s.softness.is_finite() {
-                s.softness.max(0.0)
-            } else {
-                0.0
-            };
-            soft |= softness > 0.0;
-            let matrix = super::collect::transform_from(t, origin).matrix();
-            let local = s.space == ParticleSpace3D::Local;
-            let scale = if local { t.scale.abs().max_element() } else { 1.0 };
-            let index = emitters.len() as u32;
-            let alpha = s.blend == ParticleBlend3D::Alpha;
-            let mut center = Vec3::ZERO;
-            for p in &e.particles {
-                let age = p.age / p.lifetime;
-                let position = if local {
-                    matrix.transform_point3(p.position)
-                } else {
-                    p.position - origin
-                };
-                center += position;
-                if alpha {
-                    let d = depth(position);
-                    keys.push(u64::from(far_first(d)) << 32 | items.len() as u64);
-                    items.push((index, staged.len() as u32, d));
+        world
+            .query::<(&ParticleEmitter3D, &Transform3D)>()
+            .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
+            .for_each(|(e, t)| {
+                if e.particles.is_empty() {
+                    return;
                 }
-                let size = p.size * s.size_over_life.sample(age) * scale;
-                staged.push(ParticleInstance {
-                    position_size: position.extend(size.max(0.0)).to_array(),
-                    color: linear(s.color_over_life.sample(age)),
-                    rotation_sheet: [
-                        p.rotation,
-                        sheet_frame(age, s.sheet) as f32,
-                        s.sheet.0 as f32,
-                        s.sheet.1 as f32,
-                    ],
-                    params: [softness, 0.0, 0.0, 0.0],
+                let first = staged.len();
+                let s = &e.settings;
+                let softness = if s.softness.is_finite() {
+                    s.softness.max(0.0)
+                } else {
+                    0.0
+                };
+                soft |= softness > 0.0;
+                let matrix = super::collect::transform_from(t, origin).matrix();
+                let local = s.space == ParticleSpace3D::Local;
+                let scale = if local { t.scale.abs().max_element() } else { 1.0 };
+                let index = emitters.len() as u32;
+                let alpha = s.blend == ParticleBlend3D::Alpha;
+                let mut center = Vec3::ZERO;
+                for p in &e.particles {
+                    let age = p.age / p.lifetime;
+                    let position = if local {
+                        matrix.transform_point3(p.position)
+                    } else {
+                        p.position - origin
+                    };
+                    center += position;
+                    if alpha {
+                        let d = depth(position);
+                        keys.push(u64::from(far_first(d)) << 32 | items.len() as u64);
+                        items.push((index, staged.len() as u32, d));
+                    }
+                    let size = p.size * s.size_over_life.sample(age) * scale;
+                    staged.push(ParticleInstance {
+                        position_size: position.extend(size.max(0.0)).to_array(),
+                        color: linear(s.color_over_life.sample(age)),
+                        rotation_sheet: [
+                            p.rotation,
+                            sheet_frame(age, s.sheet) as f32,
+                            s.sheet.0 as f32,
+                            s.sheet.1 as f32,
+                        ],
+                        params: [softness, 0.0, 0.0, 0.0],
+                    });
+                }
+                if !alpha {
+                    center /= e.particles.len() as f32;
+                    let d = depth(center);
+                    keys.push(u64::from(far_first(d)) << 32 | items.len() as u64);
+                    items.push((index, u32::MAX, d));
+                }
+                emitters.push(Staged {
+                    first: first as u32,
+                    count: e.particles.len() as u32,
+                    texture: s.texture.map(|t| t.id),
+                    blend: s.blend,
                 });
-            }
-            if !alpha {
-                center /= e.particles.len() as f32;
-                let d = depth(center);
-                keys.push(u64::from(far_first(d)) << 32 | items.len() as u64);
-                items.push((index, u32::MAX, d));
-            }
-            emitters.push(Staged {
-                first: first as u32,
-                count: e.particles.len() as u32,
-                texture: s.texture.map(|t| t.id),
-                blend: s.blend,
             });
-        });
         self.soft = soft;
         super::depth_sort::sort_keys(&mut self.keys, &mut self.scratch);
         for &key in &self.keys {
