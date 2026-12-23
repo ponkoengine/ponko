@@ -48,9 +48,10 @@ in the dark and light themes, open and closed.
 | Sparkline | `sparkline(parent)` (Rust only) | none | chart | none |
 
 "Confirm" is Enter or a gamepad's South button, and "cancel" is Escape or
-East. "Arrows" means the arrow keys, the d-pad or the left stick. These
-are the same `UiInput` fields the engine fills from the keyboard and from
-any gamepad.
+East; a game can [choose other buttons](ui.md#held-keys-and-gamepad-buttons).
+"Arrows" means the arrow keys, the d-pad or the left stick, and they repeat
+while held. The engine fills the same `UiInput` fields from the keyboard and
+from any gamepad.
 
 ## A settings page
 

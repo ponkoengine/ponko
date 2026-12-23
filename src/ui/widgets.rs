@@ -14,6 +14,7 @@
 
 use super::UiRole;
 use super::build::{UiBuilder, UiLayout};
+use super::navigation::KeySteps;
 use super::retained::{Drag, Screen, Ui, UiEvent, UiId, UiInput, UiWidget};
 use crate::actions::ButtonBinding;
 use crate::camera::Rect;
@@ -1763,9 +1764,9 @@ impl Ui {
     }
 
     /// Typing into a focused number field; true if anything was typed.
-    pub(super) fn type_number(&mut self, id: UiId, input: &UiInput) -> bool {
+    pub(super) fn type_number(&mut self, id: UiId, input: &UiInput, backspace: bool) -> bool {
         let allowed = |c: &char| c.is_ascii_digit() || matches!(c, '.' | '-');
-        if !(input.text.chars().any(|c| allowed(&c)) || input.backspace && self.widgets.typing == Some(id)) {
+        if !(input.text.chars().any(|c| allowed(&c)) || backspace && self.widgets.typing == Some(id)) {
             return false;
         }
         let fresh = self.widgets.typing != Some(id);
@@ -1775,7 +1776,7 @@ impl Ui {
             n.text.clear();
         }
         n.text.extend(input.text.chars().filter(allowed));
-        if input.backspace {
+        if backspace {
             n.text.pop();
         }
         true
@@ -1797,7 +1798,8 @@ impl Ui {
 
     /// The arrows on a focused widget that uses them; false to move the
     /// focus instead.
-    pub(super) fn widget_direction(&mut self, id: UiId, direction: Vec2) -> bool {
+    pub(super) fn widget_direction(&mut self, id: UiId, steps: KeySteps) -> bool {
+        let direction = steps.direction;
         let Some(widget) = self.widget(id) else { return false };
         match widget {
             UiWidget::Slider if direction.x != 0.0 => {
@@ -1843,12 +1845,13 @@ impl Ui {
                 if direction.x != 0.0 {
                     let column = current % columns;
                     if (direction.x < 0.0 && column == 0) || (direction.x > 0.0 && column + 1 == columns) {
-                        return false;
+                        return steps.repeated;
                     }
                 }
                 let next = current as isize + step;
                 if next < 0 || next >= len as isize {
-                    return false;
+                    // A held key stops at the end; the next press leaves.
+                    return steps.repeated;
                 }
                 self.choose(id, next as usize);
                 self.scroll_to_item(id, next as usize);

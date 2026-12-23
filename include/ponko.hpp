@@ -5007,6 +5007,12 @@ inline input default_input() { return ponko_ui_input_default(); }
 using input_ex = PonkoUiInputEx;
 /// Input with nothing happening, in the layout that can grow.
 inline input_ex default_input_ex() { input_ex i{}; i.struct_size = sizeof(input_ex); i.version = PONKO_UI_INPUT_EX_VERSION; detail::check(ponko_ui_input_ex_default(&i)); return i; }
+/// How the keyboard and gamepads drive a tree (Rust `UiNavigation`): the delay and rate of held keys, and
+/// the gamepad's confirm, cancel and menu buttons (`PonkoGamepadButton`). Change what `tree::navigation`
+/// returns, then `tree::set_navigation`.
+using navigation = PonkoUiNavigation;
+/// The engine's default navigation.
+inline navigation default_navigation() { navigation n{}; n.struct_size = sizeof(navigation); n.version = PONKO_UI_NAVIGATION_VERSION; detail::check(ponko_ui_navigation_default(&n)); return n; }
 /// An IME composition for `tree::frame` (Rust's `UiInput::preedit`,
 /// `preedit_cursor` and `composing`): a preedit string, its caret, and
 /// whether a composition went on this frame.
@@ -5361,6 +5367,11 @@ public:
     ui::theme_ex theme_ex() const { ui::theme_ex t = blank_theme_ex(); detail::check(ponko_ctx_ui_theme_ex(raw_, target_, &t)); return t; }
     /// Replaces the whole theme, tokens included.
     void set_theme(const ui::theme_ex& t) { detail::check(ponko_ctx_ui_set_theme_ex(raw_, target_, &t)); }
+
+    /// How the keyboard and gamepads drive the tree: held keys' repeat, the gamepad's buttons.
+    ui::navigation navigation() const { ui::navigation n = default_navigation(); detail::check(ponko_ctx_ui_navigation(raw_, target_, &n)); return n; }
+    /// Sets how the keyboard and gamepads drive the tree. World panels follow the screen's.
+    void set_navigation(const ui::navigation& n) { detail::check(ponko_ctx_ui_set_navigation(raw_, target_, &n)); }
 
     // Animation, on the UI clock (the frame time, running while the simulation is paused).
     /// Plays `t` on `node`: its property goes to `t.to`, replacing whatever moved it; an
