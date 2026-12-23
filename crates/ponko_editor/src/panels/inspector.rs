@@ -264,6 +264,8 @@ impl Panel for Inspector {
             None => self.level(ui, editor, &mut level),
         }
         editor.put_level(level);
+        // The view, which comes next, may name a file made here.
+        editor.write_files();
     }
 }
 

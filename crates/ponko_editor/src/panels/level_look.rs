@@ -24,7 +24,7 @@ use crate::schema::fill;
 use crate::sun::{self, Sun};
 use crate::theme::{self, size, space, theme};
 use crate::view::Kind;
-use crate::{entities, icons, start_camera, widgets};
+use crate::{entities, icons, index, start_camera, widgets};
 
 /// What a level has for itself, whatever look it shares.
 const PLACES: [&str; 2] = ["camera", "camera_2d"];
@@ -207,12 +207,7 @@ fn seen_from(file: &str, name: &str) -> String {
     if name.starts_with("look:") {
         return name.to_string();
     }
-    let folder: Vec<&str> = file.split('/').rev().skip(1).collect();
-    let folder: Vec<&str> = folder.into_iter().rev().collect();
-    let parts: Vec<&str> = name.split('/').collect();
-    let same = folder.iter().zip(&parts).take_while(|(a, b)| a == b).count();
-    let same = same.min(parts.len() - 1);
-    "../".repeat(folder.len() - same) + &parts[same..].join("/")
+    index::path_beside(file, name)
 }
 
 /// The files that `look` names, as `file` has to name them.
@@ -263,9 +258,8 @@ impl LightAndSky {
             for problem in &problems {
                 note(ui, icons::WARNING, t.warn, problem);
             }
-            if solid {
-                change = self.looks(ui, editor, &page).or(change.take());
-            } else if page.based_on().is_some_and(|name| !name.starts_with("look:")) {
+            let of_file = page.based_on().is_some_and(|name| !name.starts_with("look:"));
+            if solid || of_file {
                 change = self.looks(ui, editor, &page).or(change.take());
             }
             if self.naming.is_some() {
@@ -302,7 +296,9 @@ impl LightAndSky {
         let Some(Change { label, joins, look }) = change else {
             return;
         };
-        let look = (!look.is_null()).then_some(look);
+        // In 2D a look that says nothing is none.
+        let nothing = look.is_null() || (!solid && look.as_object().is_some_and(Map::is_empty));
+        let look = (!nothing).then_some(look);
         match joins {
             Some(key) => level.doc.edit_merged(label, key, |tx| tx.set_resource(LOOK, look)),
             None => level.doc.edit(label, |tx| tx.set_resource(LOOK, look)),
