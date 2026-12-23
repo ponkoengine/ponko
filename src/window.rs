@@ -448,11 +448,13 @@ pub enum WindowEvent {
     ScaleFactorChanged(f32),
     /// The app lost the screen to the system: it went to the background,
     /// a call or an alert came in, the player opened the app switcher or
-    /// Control Center. Systems see it in the frame right after (which still
+    /// Control Center. In a browser, its page was hidden: the player
+    /// switched tabs, minimized the window, locked the phone or left the
+    /// page. Systems see it in the frame right after (which still
     /// draws); then no frames run, the screen isn't drawn and the
     /// simulation waits until [`Resumed`](Self::Resumed). Save what must
     /// not be lost here: the system may end a suspended app without
-    /// another event. Sent on iOS (and Android); never on desktops or the web.
+    /// another event. Sent on iOS, Android and the web; never on desktops.
     Suspended,
     /// The app is in front again after [`Suspended`](Self::Suspended):
     /// frames run again, the first with a clamped frame time.
@@ -826,7 +828,7 @@ impl WindowService {
         self.safe_insets = insets.sanitized();
     }
     /// Whether the app is suspended: between [`WindowEvent::Suspended`] and
-    /// [`WindowEvent::Resumed`]. Always `false` on desktops and the web.
+    /// [`WindowEvent::Resumed`]. Always `false` on desktops.
     pub fn suspended(&self) -> bool {
         self.suspended
     }

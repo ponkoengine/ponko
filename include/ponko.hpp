@@ -7249,7 +7249,7 @@ enum class window_event_kind : std::uint32_t {
     close_requested = PONKO_WINDOW_EVENT_CLOSE_REQUESTED,            ///< The OS asked to close the window.
     file_dropped = PONKO_WINDOW_EVENT_FILE_DROPPED,                  ///< A file was dropped (`path`).
     scale_factor_changed = PONKO_WINDOW_EVENT_SCALE_FACTOR_CHANGED,  ///< The DPI scale changed (`scale_factor`).
-    suspended = PONKO_WINDOW_EVENT_SUSPENDED,                        ///< The app lost the screen (a phone's background): save now.
+    suspended = PONKO_WINDOW_EVENT_SUSPENDED,                        ///< The app lost the screen (a phone's background, a hidden web page): save now.
     resumed = PONKO_WINDOW_EVENT_RESUMED,                            ///< The app is in front again after a suspend.
     low_memory = PONKO_WINDOW_EVENT_LOW_MEMORY,                      ///< The system is short of memory: free what can be reloaded.
     back_requested = PONKO_WINDOW_EVENT_BACK_REQUESTED,              ///< Back was pressed (Android): the app leaves unless canceled.
@@ -11148,6 +11148,14 @@ public:
     ponko::audio_session_category audio_session_category() const {
         std::uint32_t v = 0; detail::check(ponko_ctx_audio_session_category(raw_, &v));
         return static_cast<ponko::audio_session_category>(v);
+    }
+
+    /// Whether a browser game's sound plays on while its page is hidden (Rust `audio.set_play_while_hidden()`);
+    /// by default it pauses and goes on from the same place. Changes nothing in a native game.
+    void set_audio_play_while_hidden(bool play) { detail::check(ponko_ctx_audio_set_play_while_hidden(raw_, play)); }
+    /// Whether the sound plays on while the web page is hidden (Rust `audio.plays_while_hidden()`).
+    bool audio_plays_while_hidden() const {
+        bool v = false; detail::check(ponko_ctx_audio_plays_while_hidden(raw_, &v)); return v;
     }
 
     // Output devices and the offline mix.

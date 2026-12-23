@@ -5846,6 +5846,10 @@ enum PonkoStatus ponko_ctx_audio_set_session_category(struct PonkoCtx *ctx, uint
 
 enum PonkoStatus ponko_ctx_audio_session_category(struct PonkoCtx *ctx, uint32_t *category);
 
+enum PonkoStatus ponko_ctx_audio_set_play_while_hidden(struct PonkoCtx *ctx, bool play);
+
+enum PonkoStatus ponko_ctx_audio_plays_while_hidden(struct PonkoCtx *ctx, bool *out_plays);
+
 enum PonkoStatus ponko_ctx_set_audio_output_device(struct PonkoCtx *ctx, const char *device);
 
 enum PonkoStatus ponko_ctx_audio_output_device(struct PonkoCtx *ctx,
