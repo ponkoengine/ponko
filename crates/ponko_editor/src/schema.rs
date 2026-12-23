@@ -158,7 +158,8 @@ impl Catalog {
     }
 }
 
-fn fill(default: &Value, value: &Value) -> Value {
+/// `value`, and what it leaves out from `default`.
+pub fn fill(default: &Value, value: &Value) -> Value {
     match (default, value) {
         (Value::Object(default), Value::Object(value)) => {
             let mut out = default.clone();
@@ -186,6 +187,9 @@ pub fn blank(schema: &Value) -> Value {
     }
     if schema["format"] == "entity" {
         return json!(ponko::prelude::Entity::NOBODY.to_bits());
+    }
+    if schema["format"] == "color" {
+        return json!("#ffffff");
     }
     match schema["type"].as_str() {
         Some("boolean") => json!(false),

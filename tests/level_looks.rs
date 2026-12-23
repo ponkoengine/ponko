@@ -313,3 +313,40 @@ fn code_makes_looks_too() {
         assert_eq!(ctx.scene3d.camera, camera);
     });
 }
+
+#[test]
+fn a_look_is_filled_in_for_tools() {
+    with_files(&[], |ctx| {
+        ctx.scene3d.post.vignette = 0.3; // the game's own
+        ctx.show_look(LevelLook::based_on("look:night"), 0.0);
+        let mut look = LevelLook::based_on("look:evening");
+        look.fog.density = Some(0.01);
+        let whole = ctx.fill_look(&look);
+        assert_eq!(whole.based_on, None);
+        assert_eq!((whole.sun.height, whole.fog.density), (Some(8.0), Some(0.01)));
+        assert_eq!(ctx.fill_look(&LevelLook::default()).picture.vignette, Some(0.3));
+        // Shown, it looks as the short one does.
+        ctx.show_look(look, 0.0);
+        let short = shown(ctx);
+        ctx.show_look(whole, 0.0);
+        assert_eq!(shown(ctx), short);
+        for name in LevelLook::ready() {
+            ctx.show_look(LevelLook::based_on(name), 0.0);
+            assert!(ctx.look_problems().is_empty(), "{name}: {:?}", ctx.look_problems());
+        }
+    });
+}
+
+#[test]
+fn colours_written_as_text_are_known_as_colours() {
+    let world = Game::new("looks", 64, 64).run_headless(0);
+    let list = ponko::reflect::component_list(&world);
+    let look = list["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["name"] == "ponko-look");
+    let sun = &look.unwrap()["schema"]["properties"]["sun"]["properties"];
+    assert_eq!(sun["color"]["anyOf"][0]["format"], "color", "{sun}");
+    assert!(sun["height"].to_string().contains("x-ponko-range"));
+}

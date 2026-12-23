@@ -236,17 +236,20 @@ impl ParamValue {
 
 /// `#rrggbb` in a file.
 mod hex_color {
-    use serde::{Deserialize as _, Deserializer, Serializer, de::Error as _};
+    use serde::{Deserialize, Deserializer, Serializer, de::Error as _};
 
     use crate::color::Color;
+
+    /// By its name [`shape_of`](crate::reflect::shape::shape_of) knows it.
+    #[derive(Deserialize)]
+    struct ColorCode(String);
 
     pub fn serialize<S: Serializer>(c: &Color, s: S) -> Result<S::Ok, S::Error> {
         s.collect_str(c)
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Color, D::Error> {
-        let text = String::deserialize(d)?;
-        text.parse().map_err(D::Error::custom)
+        ColorCode::deserialize(d)?.0.parse().map_err(D::Error::custom)
     }
 }
 

@@ -68,6 +68,8 @@ pub enum ValueSchema {
     Vec3,
     /// `{ "r", "g", "b", "a" }`, like [`Color`](crate::color::Color).
     Color,
+    /// A colour as text, `"#rrggbb"` or `"#rrggbbaa"`, as files write it.
+    ColorCode,
     /// One of these strings (a fieldless enum, or the fieldless variants of
     /// one).
     Enum(Vec<String>),
@@ -544,6 +546,7 @@ impl ValueSchema {
             Self::Vec2 => numbers(2),
             Self::Vec3 => numbers(3),
             Self::Color => Self::object(["r", "g", "b", "a"].map(|c| (c, Self::Number))).to_json_schema(),
+            Self::ColorCode => json!({ "type": "string", "format": "color" }),
             Self::Enum(names) => json!({ "type": "string", "enum": names }),
             Self::Array(item) => json!({ "type": "array", "items": item.to_json_schema() }),
             Self::Optional(inner) => json!({ "anyOf": [inner.to_json_schema(), { "type": "null" }] }),

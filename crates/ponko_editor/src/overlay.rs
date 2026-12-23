@@ -64,9 +64,10 @@ pub fn ui(ui: &mut Ui, editor: &mut Editor, name: &str, response: &Response, rec
     let whole = !has_bar || both + LINE + bar <= inner.width();
     let row = |top: f32| Rect::from_min_size(egui::pos2(inner.left(), top), egui::vec2(inner.width(), 34.0));
     let mut now = editor.tool;
+    let mut kind = editor.level_named(name).map_or(Kind::Flat, |level| level.camera.kind);
     let mut left = island(ui, row(inner.top()), false, |ui| {
         measured(ui, &mut wide[0], |ui| {
-            for def in tools::all() {
+            for def in tools::all().into_iter().filter(|def| def.fits(kind)) {
                 let hint = format!("{}   {}", def.name, def.key.name());
                 if widgets::icon_button(ui, def.icon, now == def.id, &hint).clicked() {
                     now = def.id;
@@ -94,7 +95,6 @@ pub fn ui(ui: &mut Ui, editor: &mut Editor, name: &str, response: &Response, rec
         });
     }
     editor.tool = now;
-    let mut kind = editor.level_named(name).map_or(Kind::Flat, |level| level.camera.kind);
     let top = if beside { inner.top() } else { left.bottom() + space::S };
     let right = island(ui, row(top), true, |ui| {
         measured(ui, &mut wide[2], |ui| {
@@ -465,6 +465,13 @@ fn status(ui: &Ui, editor: &Editor, level: &Level, response: &Response, rect: Re
     let right = match camera.kind {
         Kind::Flat => format!("grid {step} · {:.0} %", camera.zoom * 100.0),
         Kind::Solid => format!("grid {step} m · {:.1}x", camera.speed),
+    };
+    // Without a look the game's code may light it in another way.
+    let own = level.stage_now().is_none_or(|stage| stage.mood().is_own());
+    let right = if own || camera.kind == Kind::Flat || level.doc.is_prefab() {
+        right
+    } else {
+        format!("preview light · {right}")
     };
     let inner = rect.shrink(8.0);
     for (at, align, text) in [

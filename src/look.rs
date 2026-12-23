@@ -362,6 +362,17 @@ impl LevelLook {
         }
     }
 
+    /// The names of the looks that need no file, to be
+    /// [based on](Self::based_on).
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// assert!(LevelLook::ready().any(|name| name == "look:evening"));
+    /// ```
+    pub fn ready() -> impl Iterator<Item = &'static str> {
+        READY.iter().map(|(name, _)| *name)
+    }
+
     /// The text of a look file: this look, for several levels to be
     /// [based on](Self::based_on).
     ///

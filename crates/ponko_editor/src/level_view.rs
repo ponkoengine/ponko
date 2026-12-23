@@ -19,7 +19,7 @@ use crate::theme::{self, size, theme};
 use crate::tools::gizmo::Ray;
 use crate::tools::{self, Tool, View, nudge, pick, transform};
 use crate::view::{Camera, Kind};
-use crate::{entities, icons, marks, overlay, placing};
+use crate::{entities, icons, marks, overlay, placing, start_camera};
 
 thread_local! {
     /// The tools with their state, made when they are first needed. Only
@@ -228,6 +228,9 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     }
     missing(&view);
     marks::draw(&view);
+    if !is_prefab {
+        start_camera::draw(&view, window);
+    }
     let picks = crate::fields::picking(view.ui.ctx());
     let listed = if let Some(what) = &picks {
         pick_for_field(&mut view, what);
@@ -556,7 +559,8 @@ fn grid(view: &View) {
 fn game_window(view: &View, window: [f32; 2]) {
     let t = view.theme;
     let corner = |at: Vec2| view.on_screen(view.camera.to_view(at, view.size()));
-    let rect = Rect::from_min_max(corner(Vec2::ZERO), corner(vec2(window[0], window[1])));
+    let (min, max) = start_camera::frame(&view.stage.mood().whole, Vec2::from(window));
+    let rect = Rect::from_min_max(corner(min), corner(max));
     let painter = view.painter();
     painter.rect_stroke(
         rect,

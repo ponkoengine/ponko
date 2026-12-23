@@ -9,9 +9,9 @@ use glam::Vec2;
 #[cfg(feature = "3d")]
 use glam::{Quat, Vec3};
 
-use super::{LevelLook, WholeLook};
 #[cfg(feature = "3d")]
-use super::{PictureCurve, SkyKind, WeatherKind};
+use super::{FogLook, PictureCurve, PictureLook, SkyKind, SkyLook, SunLook, WeatherKind, WeatherLook};
+use super::{LevelLook, WholeLook};
 use crate::color::Color;
 use crate::ctx::Ctx;
 #[cfg(feature = "3d")]
@@ -515,6 +515,87 @@ impl Shown {
         self
     }
 
+    /// `said`, which this shows, with what it leaves out.
+    #[cfg_attr(not(feature = "3d"), allow(unused_mut))]
+    fn filled(&self, mut said: LevelLook) -> LevelLook {
+        #[cfg(feature = "3d")]
+        self.fill_3d(&mut said);
+        LevelLook {
+            background: Some(self.background),
+            light_2d: self.light_2d,
+            ..said
+        }
+    }
+
+    #[cfg(feature = "3d")]
+    fn fill_3d(&self, look: &mut LevelLook) {
+        let (height, turn) = sun_angles(self.sun.0);
+        look.sun = SunLook {
+            // Worked out from a direction these are never quite round.
+            height: look.sun.height.or(Some(height)),
+            turn: look.sun.turn.or(Some(turn)),
+            color: Some(self.sun_color),
+            strength: Some(self.sun_strength),
+            shadows: Some(self.sun_shadows),
+        };
+        let clouds = self.clouds.or(CloudsShown::of(Some(&SkyKit::default())));
+        let sky = &look.sky;
+        look.sky = SkyLook {
+            kind: Some(match (self.atmosphere, self.clouds) {
+                (false, _) => SkyKind::Flat,
+                (true, None) => SkyKind::Clear,
+                (true, Some(_)) => SkyKind::Clouds,
+            }),
+            light: Some(self.sky_light),
+            haze: Some(self.haze),
+            sun_size_degrees: Some(self.sun_size_degrees),
+            stars: Some(self.stars),
+            night_light: Some(self.night_light),
+            // Said for a sky without clouds they aren't in `self`.
+            clouds: sky.clouds.or(clouds.map(|c| c.cover)),
+            cloud_height: sky.cloud_height.or(clouds.map(|c| c.height)),
+            cloud_wind: sky.cloud_wind.or(clouds.map(|c| c.wind)),
+            moon: sky.moon.or(clouds.map(|c| c.moon)),
+            above: Some(self.above),
+            around: self.around,
+            below: Some(self.below),
+        };
+        look.fog = FogLook {
+            density: Some(self.fog.density),
+            height: Some(self.fog.height),
+            falloff: Some(self.fog.falloff),
+            start: Some(self.fog.start),
+            end: Some(self.fog.end),
+            color: Some(self.fog.color),
+            sun_glow: Some(self.fog_glow),
+            beams: Some(self.beams),
+        };
+        look.weather = WeatherLook {
+            kind: Some(self.weather.kind),
+            strength: Some(self.weather.strength),
+            wind: Some(self.weather.wind),
+        };
+        look.picture = PictureLook {
+            exposure: Some(self.exposure),
+            auto_exposure: Some(self.auto_exposure),
+            curve: Some(match self.curve.0 {
+                Tonemap::Aces => PictureCurve::Aces,
+                Tonemap::AgX => PictureCurve::Agx,
+                Tonemap::Neutral => PictureCurve::Neutral,
+                Tonemap::HuePreserving => PictureCurve::HuePreserving,
+                Tonemap::None => PictureCurve::None,
+            }),
+            glow: Some(self.glow),
+            contrast: Some(self.contrast),
+            saturation: Some(self.saturation),
+            temperature: Some(self.temperature),
+            tint: Some(self.tint),
+            vignette: Some(self.vignette),
+            grain: Some(self.grain),
+            colors: look.picture.colors.take(),
+        };
+    }
+
     #[cfg(feature = "3d")]
     fn with_3d(&mut self, look: &LevelLook, c: &mut Ctx, problems: &mut Vec<String>) {
         fn set<T: Copy>(place: &mut T, said: Option<T>) {
@@ -643,6 +724,34 @@ impl Ctx {
     pub fn show_look(&mut self, look: LevelLook, seconds: f32) {
         self.world.insert_resource(look);
         self.change_look(seconds, Show::Look);
+    }
+
+    /// `look` with every setting it leaves out as it would be shown: as the
+    /// look it is [based on](LevelLook::based_on) has it, else as the game
+    /// had it before the look on the screen. For tools that show all of a
+    /// look. Where the camera starts, and a colour of the sky the engine
+    /// works out itself, stay left out.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) {
+    /// let evening = ctx.fill_look(&LevelLook::based_on("look:evening"));
+    /// assert_eq!(evening.sun.height, Some(8.0));
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn fill_look(&mut self, look: &LevelLook) -> LevelLook {
+        let mut said = self.whole_look(look.clone()).look;
+        let now = Shown::of(self);
+        let before = self.look.on.as_ref().map_or(now, |on| {
+            let wrote = on.fade.as_ref().map_or(on.wrote, |f| f.last);
+            now.or_where(&wrote, &on.before)
+        });
+        // Its file isn't needed for this.
+        let colors = said.picture.colors.take();
+        let shown = before.with(&said, self, &mut Vec::new());
+        said.picture.colors = colors;
+        shown.filled(said)
     }
 
     /// What is wrong in the look on the screen: a look file it is based on

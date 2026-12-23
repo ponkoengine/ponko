@@ -14,7 +14,6 @@ use ponko::assets::{AssetGroup, AssetSource, GroupId, GroupState};
 use ponko::debug::DebugView;
 use ponko::embed::{self, Embedded};
 use ponko::prelude::*;
-use ponko::render::Lighting;
 use ponko::{d2, d3};
 use serde_json::{Value, json};
 
@@ -22,6 +21,7 @@ use crate::document::{self, Document, Id};
 use crate::json::nums;
 use crate::live;
 use crate::manifest;
+use crate::mood::{LOOK, Mood};
 use crate::options::{Options, Shading};
 use crate::places::{self, Body, Outlines, Quad, Spot};
 use crate::prefabs::{self, Part, Prefabs, link_to};
@@ -71,7 +71,7 @@ impl AssetSource for Folder {
     }
 
     fn read(&self, name: &str) -> Result<Vec<u8>, ponko::error::Error> {
-        let bytes = self.path(name).and_then(std::fs::read);
+        let bytes = self.path(name).and_then(|path| live::read(&path));
         bytes.map_err(|e| ponko::error::Error::from(e).with_path(name))
     }
 }
@@ -186,6 +186,8 @@ pub struct Around {
     /// Where the origin of the first is.
     pub flat: d2::Transform,
     pub solid: d3::Transform,
+    /// The light there.
+    pub look: Option<Value>,
 }
 
 /// The id the instances are kept under that are [`Around`]: no entity's.
@@ -243,6 +245,7 @@ pub struct Stage {
     /// The sound that plays, and its file.
     heard: Option<(String, Sound, Playing)>,
     around: Option<Around>,
+    mood: Mood,
 }
 
 impl Stage {
@@ -295,6 +298,7 @@ impl Stage {
             parts: HashMap::new(),
             heard: None,
             around: None,
+            mood: Mood::default(),
         })
     }
 
@@ -358,6 +362,10 @@ impl Stage {
     /// Brings the world up to date with `doc`, leaving out `hidden`.
     pub fn sync(&mut self, doc: &mut Document, hidden: &HashSet<Id>) {
         self.take_pictures();
+        let look = self.around.as_ref().and_then(|around| around.look.as_ref());
+        if self.mood.want(doc.resources().get(LOOK).or(look)) {
+            self.frames = self.frames.max(2);
+        }
         let changed = doc.take_changes();
         let settled = self.pump_assets();
         if changed.is_empty() && (self.waiting.is_empty() || !settled) {
@@ -628,6 +636,9 @@ impl Stage {
     /// File `name` of the project changed: looks at the prefabs that have
     /// it in them again.
     pub fn file_changed(&mut self, doc: &mut Document, name: &str) {
+        if self.mood.file_changed() {
+            self.frames = self.frames.max(2);
+        }
         let uses = |link: &document::Entity| link.prefab().filter(|p| self.prefabs.uses(p, name)).map(str::to_string);
         let links: Vec<(Id, String)> = doc
             .ids()
@@ -986,22 +997,9 @@ impl Stage {
         let (options, solid) = (&look.options, camera.kind == Kind::Solid);
         let unlit = solid && options.shading == Shading::Unlit;
         let ctx = self.game.ctx();
-        ctx.gfx.clear(look.background);
+        self.mood.show(ctx, look.background);
         camera.apply(ctx);
-        // With lamps in a 2D level, what they don't reach would be black.
-        let lamps = ctx.world.query::<&d2::PointLight>().count()
-            + ctx.world.query::<&d2::SpotLight>().count()
-            + ctx.world.query::<&d2::DirectionalLight>().count();
-        let ambient = (lamps > 0).then_some(Color::rgb(0.45, 0.45, 0.5));
-        ctx.gfx.set_ambient_light2d(ambient);
-        let usual = Lighting::default();
-        let lighting = &mut ctx.scene3d.lighting;
-        lighting.sun_intensity = if options.sun && !unlit {
-            usual.sun_intensity
-        } else {
-            0.0
-        };
-        lighting.ambient_intensity = if unlit { 1.6 } else { usual.ambient_intensity };
+        let usual = self.mood.before(ctx, options, solid);
         let mut lights: Vec<Entity> = Vec::new();
         lights.extend(ctx.world.query::<(Entity, &d3::PointLight)>().iter().map(|(e, _)| e));
         lights.extend(ctx.world.query::<(Entity, &d3::SpotLight)>().iter().map(|(e, _)| e));
@@ -1020,6 +1018,7 @@ impl Stage {
             self.lines(camera, look);
         }
         self.game.frame(std::mem::take(&mut self.passing));
+        Mood::after(self.game.ctx(), usual);
         let view = self.game.view()?;
         let mut renderer = self.gpu.renderer.write();
         let filter = wgpu::FilterMode::Linear;
@@ -1126,6 +1125,11 @@ impl Stage {
     pub fn go_on(&mut self, seconds: f32) {
         self.passing = seconds;
         self.frames = self.frames.max(1);
+    }
+
+    /// The light it is shown in.
+    pub const fn mood(&self) -> &Mood {
+        &self.mood
     }
 
     /// The engine behind it, for what no level holds. Asks for a new frame.

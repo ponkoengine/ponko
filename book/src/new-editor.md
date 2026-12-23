@@ -161,6 +161,25 @@ own point.
 
 Every drag is one step for **Undo**, however many things it moved.
 
+## Light and sky
+
+With nothing selected, the inspector shows the level itself. In 3D, pick a
+look under **Light and Sky** to begin with, such as **Evening**, and change
+from there what you like: sun, sky, fog, weather and picture. The view shows
+it as the game will. A dot marks what is different from the look, and a click
+on it takes that back.
+
+- Drag the sun in its dial, or press **O** and drag anywhere in the view.
+- The dots beside the title copy the light to paste into another level, put it
+  back, or **Save as a Look**: a file in `looks/` that several levels can use.
+  **Give Changes** puts what you changed in one level into that file, for all.
+- **Camera at Start** is what the player sees first. **Use this view** takes
+  it from the view.
+
+In 2D it is the background, the light, where the camera starts, and the edges
+it never shows past. [Light and sky of a level](looks.md) has what is written
+in the file.
+
 ## Files
 
 The **Files** panel shows the project's `assets/`. Drag a file into the view

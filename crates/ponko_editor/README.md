@@ -43,6 +43,9 @@ The rest of this page is for people who work on it.
 | `places.rs`, `shapes.rs` | Where an entity is and what can be seen of it: a model's triangles, an image's pixels |
 | `level_view.rs`, `view.rs` | The view of a level and its camera |
 | `overlay.rs`, `marks.rs`, `options.rs` | What floats over the view; icons of lights and the like; what is shown |
+| `mood.rs`, `panels/level_look.rs` | The light and sky of a level: what it says, what the engine fills in for the rest, shown in the stage; the page in the inspector |
+| `sun.rs`, `tools/sun.rs`, `start_camera.rs` | Where the sun stands and the dial to drag it; the tool; the camera the game starts with, drawn and taken from the view |
+| `panels/sections.rs` | A page of settings: parts that open and close, with a reset; notes, hints and chips |
 | `tools/transform.rs`, `gizmo.rs`, `handles.rs` | The tool that moves, turns and scales; the maths of its handles for 2D and 3D; how they are drawn and hit |
 | `tools/drag.rs`, `motion.rs`, `typed.rs`, `guides.rs` | A drag from start to end: how far, along what, in which steps, typed or as far as something else reaches |
 | `tools/arrange.rs`, `nudge.rs` | Lining up and spacing out; the arrow keys |
