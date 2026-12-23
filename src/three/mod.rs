@@ -355,6 +355,35 @@ impl Transform3D {
         }
     }
 
+    /// `local`, given as seen from this transform, in the world: turned,
+    /// stretched and (by a negative scale) mirrored with it.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let cart = ponko::d3::Transform::at(vec3(10.0, 0.0, 0.0)).scaled(2.0);
+    /// let lamp = cart.to_world(&ponko::d3::Transform::at(vec3(0.0, 1.0, 0.0)));
+    /// assert_eq!((lamp.position, lamp.scale), (vec3(10.0, 2.0, 0.0), Vec3::splat(2.0)));
+    /// ```
+    #[must_use]
+    pub fn to_world(&self, local: &Self) -> Self {
+        crate::attach::compose3d(self, local)
+    }
+
+    /// `world` as seen from this transform: undoes
+    /// [`to_world`](Self::to_world), exactly unless a scale is zero, or
+    /// uneven and turned.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let cart = ponko::d3::Transform::at(vec3(10.0, 0.0, 0.0)).scaled(2.0);
+    /// let local = cart.to_local(&ponko::d3::Transform::at(vec3(10.0, 2.0, 0.0)));
+    /// assert_eq!((local.position, local.scale), (vec3(0.0, 1.0, 0.0), Vec3::splat(0.5)));
+    /// ```
+    #[must_use]
+    pub fn to_local(&self, world: &Self) -> Self {
+        crate::attach::relative3d(self, world)
+    }
+
     /// For a glTF character use [`face`](Self::face): a model's front is its
     /// +Z, and this turns -Z, the way cameras and lights look, to `target`
     /// (with +Y as up).
