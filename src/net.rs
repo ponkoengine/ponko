@@ -139,7 +139,7 @@ pub use players::{DEFAULT_PORT, HostOptions, NetPlayer, PlayerJoined, PlayerLeft
 pub use replicate::{
     ClientStats, Corrected, DEFAULT_BUDGET, Fields, LevelStart, LevelStarted, MAX_RAW_EVENT_BYTES, NetEvent, NetId,
     PeerStats, Quantize, RawEvent, RawField, RawType, Replica, Replicate, ReplicateField, Replicated, Replication,
-    ReplicationRole, ResendStats, Shared, replicated_bits,
+    ReplicationRole, ResendStats, Shared, on_server, replicated_bits,
 };
 pub use rollback::{Advance, Rollback, RollbackDesync, RollbackGame, RollbackStats};
 pub use served::{
