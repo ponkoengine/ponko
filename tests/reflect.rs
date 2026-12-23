@@ -239,6 +239,24 @@ fn games_reflect_the_builtin_components_by_default() {
         "SpriteMaterial",
         "Transform2D",
     ];
+    if cfg!(feature = "physics") {
+        expected.extend(["Character2D", "Collider", "RigidBody", "Velocity"]);
+    }
+    if cfg!(feature = "physics3d") {
+        expected.extend([
+            "Buoyancy",
+            "Character3D",
+            "Collider3D",
+            "ColliderFocus",
+            "ContactModifier3D",
+            "Joint3D",
+            "RigidBody3D",
+            "SquareColliderFocus",
+            "TerrainCollider",
+            "Vehicle3D",
+            "Velocity3D",
+        ]);
+    }
     if cfg!(feature = "navmesh") {
         expected.extend(["NavAgent3D", "NavObstacle3D"]);
         expected.sort();
