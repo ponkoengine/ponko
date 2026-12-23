@@ -250,15 +250,17 @@ impl Editor {
 
     /// Runs the game, first saving the world for [`stop`](Self::stop).
     /// Pressed again while playing (after a pause), it only resumes.
+    /// If the world can't be saved (the error names the component), Stop
+    /// couldn't put it back: the game doesn't run.
     #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
-    pub fn play(&mut self, ctx: &mut Ctx) {
+    pub fn play(&mut self, ctx: &mut Ctx) -> Result<(), crate::error::Error> {
         if self.played_from.is_none() {
             // How the glTF scenes were edited goes in their records, so
             // Stop spawns them again as they are now.
             #[cfg(feature = "3d")]
             ctx.record_gltf_overrides(None);
             self.played_from = Some(Played {
-                save: ctx.world.save(),
+                save: ctx.world.save()?,
                 steps: self.undo.len(),
                 remap: self.remap.clone(),
                 state: self.state,
@@ -276,6 +278,7 @@ impl Editor {
         }
         self.open = None;
         ctx.time.resume();
+        Ok(())
     }
 
     /// Pauses and puts the world back as it was when Play was pressed.
@@ -1793,14 +1796,14 @@ mod tests {
         let mut ctx = ctx();
         let mut ed = Editor::default();
         let e = ed.spawn_empty(&mut ctx, vec2(1.0, 2.0));
-        ed.play(&mut ctx);
+        ed.play(&mut ctx).unwrap();
         assert!(ed.playing() && !ctx.time.is_paused());
         // The game runs: things move, spawn and die; the editor edits too.
         ctx.world.get_mut::<Transform2D>(e).unwrap().position = vec2(50.0, 50.0);
         ctx.world.spawn((Transform2D::default(),));
         ed.set(&mut ctx, e, "Hp", json!(1.0)).unwrap();
         ctx.time.pause();
-        ed.play(&mut ctx); // resume: still from the first Play
+        ed.play(&mut ctx).unwrap(); // resume: still from the first Play
         ed.stop(&mut ctx).unwrap();
         assert!(ctx.time.is_paused() && !ed.playing());
         assert_eq!(ctx.world.len(), 1);
@@ -1815,7 +1818,7 @@ mod tests {
     fn keep_makes_stop_do_nothing() {
         let mut ctx = ctx();
         let mut ed = Editor::default();
-        ed.play(&mut ctx);
+        ed.play(&mut ctx).unwrap();
         ctx.world.spawn((Transform2D::default(),));
         ed.keep();
         ed.stop(&mut ctx).unwrap();
@@ -1897,7 +1900,7 @@ mod tests {
         let mut ed = Editor::default();
         let a = ed.spawn_empty(&mut ctx, vec2(1.0, 1.0));
         ed.set(&mut ctx, a, "Hp", json!(5.0)).unwrap();
-        ed.play(&mut ctx);
+        ed.play(&mut ctx).unwrap();
         ed.set(&mut ctx, a, "Hp", json!(9.0)).unwrap(); // while playing
         ctx.world.spawn((Hp(1.0),));
         // A lockstep session: Stop would put the world back on this peer only.
@@ -2018,7 +2021,7 @@ mod tests {
             scale: vec2(1.7, 1.7),
         },));
         let b = ctx.world.spawn((Transform2D::at(vec2(547.549_56, 106.351_906)),));
-        let opened = ctx.world.save();
+        let opened = ctx.world.save().unwrap();
         let b_opened = ctx.world.get_json(b, "Transform2D").unwrap();
         let moved = |ctx: &Ctx, f: &dyn Fn(&mut Transform2D)| {
             let mut t = *ctx.world.get::<Transform2D>(a).unwrap();
@@ -2032,14 +2035,18 @@ mod tests {
         ed.set_transforms2d(&mut ctx, &to);
         let to = moved(&ctx, &|t| t.scale *= 2.0);
         ed.set_transforms2d(&mut ctx, &to);
-        let done = ctx.world.save();
+        let done = ctx.world.save().unwrap();
         while ed.undo(&mut ctx).unwrap() {}
         assert_eq!(ctx.world.get_json(b, "Transform2D").unwrap(), b_opened);
-        assert_eq!(ctx.world.save(), opened, "the world is the one opened, to the last bit");
+        assert_eq!(
+            ctx.world.save().unwrap(),
+            opened,
+            "the world is the one opened, to the last bit"
+        );
         // Redone, the link and where it put the child come back.
         while ed.redo(&mut ctx).unwrap() {}
         assert!(ctx.world.get::<crate::attach::Attached>(b).is_some());
-        assert_eq!(ctx.world.save(), done);
+        assert_eq!(ctx.world.save().unwrap(), done);
     }
 
     #[test]
@@ -2054,12 +2061,12 @@ mod tests {
         for &k in &kids {
             ed.set_parent(&mut ctx, k, Some(parent)).unwrap();
         }
-        let linked = ctx.world.save();
+        let linked = ctx.world.save().unwrap();
         ed.set_parent(&mut ctx, kids[0], None).unwrap();
         assert_eq!(ctx.world.children(parent).collect::<Vec<_>>(), [kids[1], kids[2]]);
         ed.undo(&mut ctx).unwrap();
         assert_eq!(ctx.world.children(parent).collect::<Vec<_>>(), kids, "first again");
-        assert_eq!(ctx.world.save(), linked);
+        assert_eq!(ctx.world.save().unwrap(), linked);
     }
 
     #[cfg(feature = "3d")]
@@ -2071,14 +2078,18 @@ mod tests {
         let mut ed = Editor::default();
         let a = ctx.world.spawn((Transform3D::at(vec3(5.3, 1.7, -2.9)),));
         let b = ctx.world.spawn((Transform3D::at(vec3(547.549_56, 106.351_906, 3.1)),));
-        let opened = ctx.world.save();
+        let opened = ctx.world.save().unwrap();
         ed.set_parent(&mut ctx, b, Some(a)).unwrap();
         let mut t = *ctx.world.get::<Transform3D>(a).unwrap();
         t.rotation = Quat::from_rotation_y(0.7) * Quat::from_rotation_x(0.3);
         t.scale = vec3(1.7, 1.7, 1.7);
         ed.set_transforms3d(&mut ctx, &[(a, t)]);
         while ed.undo(&mut ctx).unwrap() {}
-        assert_eq!(ctx.world.save(), opened, "the world is the one opened, to the last bit");
+        assert_eq!(
+            ctx.world.save().unwrap(),
+            opened,
+            "the world is the one opened, to the last bit"
+        );
     }
 
     #[test]
@@ -2143,10 +2154,10 @@ mod tests {
     fn a_scene_load_drops_the_history_but_stop_keeps_it() {
         let mut ctx = ctx();
         ctx.edit(|ed, ctx| ed.spawn_empty(ctx, Vec2::ZERO));
-        ctx.edit(|ed, ctx| ed.play(ctx));
+        ctx.edit(|ed, ctx| ed.play(ctx)).unwrap();
         ctx.edit(|ed, ctx| ed.stop(ctx)).unwrap();
         assert!(ctx.editor.can_undo(), "Stop is the editor's own load");
-        let save = ctx.world.save();
+        let save = ctx.world.save().unwrap();
         ctx.replace_world(&save).unwrap();
         assert!(
             !ctx.edit(|ed, ctx| ed.undo(ctx)).unwrap(),
@@ -2225,11 +2236,11 @@ mod tests {
     fn stop_returns_to_the_documents_state_and_keep_dirties_it() {
         let mut ctx = ctx();
         let mut ed = Editor::default();
-        ed.play(&mut ctx);
+        ed.play(&mut ctx).unwrap();
         ctx.world.spawn((Transform2D::default(),)); // the game plays
         ed.stop(&mut ctx).unwrap();
         assert!(!ed.dirty(), "Stop put the saved world back");
-        ed.play(&mut ctx);
+        ed.play(&mut ctx).unwrap();
         ctx.world.spawn((Transform2D::default(),));
         ed.keep();
         assert!(ed.dirty(), "the world is what playing made of it");
@@ -2269,7 +2280,7 @@ mod tests {
         ed.undo(&mut ctx).unwrap();
         assert!(ctx.world.get::<EntityName>(e).is_none());
         ed.rename(&mut ctx, e, "Gate").unwrap();
-        let save = ctx.world.save();
+        let save = ctx.world.save().unwrap();
         assert!(
             save.to_string().contains("EntityName"),
             "names are saved with the scene"
@@ -2418,12 +2429,12 @@ mod tests {
         // A large value that fits is taken.
         ed.set(&mut ctx, a, "Hp", json!(3e38)).unwrap();
         // Everything still saves and loads back.
-        let save = ctx.world.save();
+        let save = ctx.world.save().unwrap();
         ctx.replace_world(&save).unwrap();
         // What the refusal prevents: an infinite field is saved as null,
         // and that save doesn't load.
         ctx.world.get_mut::<Hp>(a).unwrap().0 = f32::INFINITY;
-        let save = ctx.world.save();
+        let save = ctx.world.save().unwrap();
         assert!(ctx.replace_world(&save).is_err());
     }
 
@@ -2534,7 +2545,7 @@ mod tests {
             "the wheel is the first part again"
         );
         // Saved and loaded, the instance keeps both parts.
-        let save = ctx.world.save();
+        let save = ctx.world.save().unwrap();
         ctx.replace_world(&save).unwrap();
         let parts = ctx.world.query::<&PrefabParts>().iter().next().unwrap().0.clone();
         assert!(parts.iter().all(|&p| ctx.world.is_alive(p)), "{parts:?}");

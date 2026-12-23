@@ -694,6 +694,15 @@ pub struct Physics3D {
     links: LinkTable<Link>,
     /// Entity indices to remove, sorted (reused).
     gone: Vec<u32>,
+    /// The colliders this step took out and whose they were: rapier reports
+    /// the collisions they end during the step, by collider. Empty between
+    /// steps.
+    dropped: Vec<(rp::ColliderHandle, Entity)>,
+    /// Entities whose body stopped moving for good this step (a crate made
+    /// fixed), or was made again as something else: their transform may
+    /// still hold a blend for drawing, so the step writes the pose the body
+    /// has. Empty between steps.
+    settled: Vec<Entity>,
     /// The world's change tick when the last step looked at the bodies'
     /// components: the next step visits only what changed since (see
     /// `sync_into`). `None`: visit every entity (the first step, after a
@@ -800,6 +809,8 @@ impl Physics3D {
             joints: Vec::new(),
             links: LinkTable::default(),
             gone: Vec::new(),
+            dropped: Vec::new(),
+            settled: Vec::new(),
             changes_seen: None,
             touched: Vec::new(),
             moving: Vec::new(),
@@ -954,6 +965,19 @@ impl Physics3D {
             .colliders
             .get(collider)
             .map(|c| Entity::from_bits(c.user_data as u64))
+    }
+
+    /// Whose collider an event of this step means, also one that was taken
+    /// out (`dropped` is sorted by then).
+    fn entity_in_event(&self, collider: rp::ColliderHandle) -> Option<Entity> {
+        self.entity_of(collider).or_else(|| {
+            let key = collider.into_raw_parts();
+            let k = self
+                .dropped
+                .binary_search_by_key(&key, |(c, _)| c.into_raw_parts())
+                .ok()?;
+            Some(self.dropped[k].1)
+        })
     }
 
     fn link(&self, e: Entity) -> Option<&Link> {
@@ -1385,12 +1409,13 @@ impl Physics3D {
 
     /// Puts `e` in the physics world. With collider streaming on, a static
     /// collider starts out (the streaming pass brings it in when it's near).
-    fn insert_link(&mut self, e: Entity, t: &Transform3D, kind: LinkKind, velocity: Velocity3D) {
+    /// `pose` is where, `t` the transform it has now.
+    fn insert_link(&mut self, e: Entity, t: &Transform3D, pose: Pose, kind: LinkKind, velocity: Velocity3D) {
         self.moving_dirty = true;
         let active = kind.moves() || self.streaming.is_none();
         let (body, collider) = match kind {
             LinkKind::Body(rigid, shape) => {
-                let body = self.world.insert_body(body_of(t, rigid, velocity));
+                let body = self.world.insert_body(body_of(pose, rigid, velocity));
                 let mut collider = self.collider_of(&shape, e);
                 set_mass(&mut collider, rigid);
                 collider.set_enabled(active);
@@ -1399,7 +1424,7 @@ impl Physics3D {
             LinkKind::Character(capsule) => {
                 let body = self.world.insert_body(
                     rp::RigidBodyBuilder::kinematic_position_based()
-                        .pose(pose_to_rp(t.position, Quat::IDENTITY))
+                        .pose(pose_to_rp(pose.position, Quat::IDENTITY))
                         .build(),
                 );
                 (body, self.world.insert_collider(capsule.collider(e), Some(body)))
@@ -1407,7 +1432,7 @@ impl Physics3D {
             LinkKind::Terrain(terrain, scale) => {
                 let body = self
                     .world
-                    .insert_body(body_of(t, RigidBody3D::fixed(), Velocity3D::default()));
+                    .insert_body(body_of(pose, RigidBody3D::fixed(), Velocity3D::default()));
                 let mut collider = self.terrain_collider_of(&terrain, scale, e);
                 collider.set_enabled(active);
                 (body, self.world.insert_collider(collider, Some(body)))
@@ -1419,9 +1444,8 @@ impl Physics3D {
         let rect = if kind.moves() {
             [0.0; 4]
         } else {
-            self.rect_of(collider, t)
+            self.rect_of(collider, pose)
         };
-        let pose = Pose::of(t);
         // Any link with `e`'s index was taken out (its body removed) first.
         self.links.insert(
             e,
@@ -1443,10 +1467,55 @@ impl Physics3D {
 
     /// Removes the link of the entity with `index`, and its body.
     fn remove(&mut self, index: u32) {
-        self.moving_dirty = true;
         if let Some(link) = self.links.remove_index(index) {
+            self.moving_dirty = true;
+            self.dropped.push((link.collider, link.entity));
             self.world.remove_body(link.body);
         }
+    }
+
+    /// Changes the body of the link at slot `k` to `kind` where it stands:
+    /// it keeps its pose, its speed and what it touches. Returns false for
+    /// another sort of link (a body that becomes a character), which needs
+    /// a new body.
+    fn change_link(&mut self, k: usize, kind: LinkKind, velocity: Option<Velocity3D>) -> bool {
+        let link = *self.links.at(k);
+        let mut density = None;
+        let collider = match (link.kind, kind) {
+            (LinkKind::Body(old, _), LinkKind::Body(rigid, shape)) => {
+                if let Some(body) = self.world.bodies.get_mut(link.body) {
+                    set_body(body, rigid);
+                    if old.kind != rigid.kind {
+                        let v = velocity.unwrap_or(link.velocity);
+                        set_velocity(body, v);
+                        self.links.at_mut(k).velocity = v;
+                    }
+                }
+                let mut collider = self.collider_of(&shape, link.entity);
+                if !set_mass(&mut collider, rigid) {
+                    density = Some(shape.density);
+                }
+                collider
+            }
+            (LinkKind::Character(_), LinkKind::Character(capsule)) => capsule.collider(link.entity),
+            (LinkKind::Terrain(..), LinkKind::Terrain(terrain, scale)) => {
+                self.terrain_collider_of(&terrain, scale, link.entity)
+            }
+            _ => return false,
+        };
+        if let Some(old) = self.world.colliders.get_mut(link.collider) {
+            set_collider(old, &collider, density);
+        }
+        self.links.at_mut(k).kind = kind;
+        self.moving_dirty = true;
+        if kind.moves() && !link.active {
+            // Streaming only leaves out what stands still.
+            self.set_active(k, true);
+        }
+        if link.kind.moves() && !kind.moves() {
+            self.settled.push(link.entity);
+        }
+        true
     }
 
     /// Removes the links `pick` accepts, in entity-index order so runs
@@ -1475,6 +1544,8 @@ impl Physics3D {
     pub(crate) fn forget_bodies(&mut self) {
         joints::forget(self);
         self.remove_where(|_| true);
+        // Their ids mean nothing now: nobody hears of the collisions they were in.
+        self.dropped.clear();
     }
 
     /// Moves every body and collider by `-delta`, and the poses physics
@@ -1514,11 +1585,12 @@ impl Physics3D {
 
 /// The body's own mass and center of mass, if it has them, on its collider
 /// (a collider's mass properties are in its own frame, shifted by its offset).
-fn set_mass(collider: &mut rp::Collider, rigid: RigidBody3D) {
+/// Returns whether it has any. The collider isn't in the physics world yet.
+fn set_mass(collider: &mut rp::Collider, rigid: RigidBody3D) -> bool {
     let mass = rigid.mass.filter(|m| *m > 0.0 && m.is_finite());
     let center = rigid.center_of_mass.filter(|c| c.is_finite());
     if mass.is_none() && center.is_none() {
-        return;
+        return false;
     }
     let mut props = collider.mass_properties();
     if let Some(mass) = mass {
@@ -1532,27 +1604,64 @@ fn set_mass(collider: &mut rp::Collider, rigid: RigidBody3D) {
         props.local_com = to_rp(center) - collider.position().translation;
     }
     collider.set_mass_properties(props);
+    true
 }
 
-fn body_of(t: &Transform3D, rigid: RigidBody3D, velocity: Velocity3D) -> rp::RigidBody {
-    let builder = match rigid.kind {
-        BodyKind::Fixed => rp::RigidBodyBuilder::fixed(),
-        BodyKind::Kinematic => rp::RigidBodyBuilder::kinematic_velocity_based(),
-        _ => rp::RigidBodyBuilder::dynamic(),
-    };
-    let mut builder = builder
-        .pose(pose_to_rp(t.position, t.rotation))
+fn body_of(pose: Pose, rigid: RigidBody3D, velocity: Velocity3D) -> rp::RigidBody {
+    let mut body = rp::RigidBodyBuilder::new(body_type(rigid.kind))
+        .pose(pose_to_rp(pose.position, pose.rotation))
         .linvel(to_rp(velocity.linear))
         .angvel(to_rp(velocity.angular))
-        .dominance_group(rigid.dominance)
-        .gravity_scale(rigid.gravity_scale)
-        .linear_damping(rigid.linear_damping)
-        .angular_damping(rigid.angular_damping)
-        .ccd_enabled(rigid.ccd);
-    if rigid.lock_rotation {
-        builder = builder.lock_rotations();
+        .build();
+    set_body(&mut body, rigid);
+    body
+}
+
+fn body_type(kind: BodyKind) -> rp::RigidBodyType {
+    match kind {
+        BodyKind::Dynamic => rp::RigidBodyType::Dynamic,
+        BodyKind::Fixed => rp::RigidBodyType::Fixed,
+        BodyKind::Kinematic => rp::RigidBodyType::KinematicVelocityBased,
     }
-    builder.build()
+}
+
+/// Gives a new or a simulated body the settings of `rigid` (its mass is
+/// its collider's, see [`set_mass`]).
+fn set_body(body: &mut rp::RigidBody, rigid: RigidBody3D) {
+    body.set_body_type(body_type(rigid.kind), true);
+    body.set_dominance_group(rigid.dominance);
+    body.set_gravity_scale(rigid.gravity_scale, true);
+    body.set_linear_damping(rigid.linear_damping);
+    body.set_angular_damping(rigid.angular_damping);
+    body.enable_ccd(rigid.ccd);
+    body.lock_rotations(rigid.lock_rotation, true);
+}
+
+/// Gives a simulated collider the settings of `new`, which isn't in the
+/// physics world, with the mass of `density` or else that of `new`. It
+/// stays the same collider, so what touches it goes on touching it.
+fn set_collider(collider: &mut rp::Collider, new: &rp::Collider, density: Option<f32>) {
+    // Also when the shape is the same: rapier takes a new friction or
+    // bounciness into contacts it already has only with a new shape, which
+    // also wakes the body and what rests on it.
+    collider.set_shape(new.shared_shape().clone());
+    match density {
+        Some(density) => collider.set_density(density),
+        None => collider.set_mass_properties(new.mass_properties()),
+    }
+    collider.set_friction(new.friction());
+    collider.set_restitution(new.restitution());
+    collider.set_sensor(new.is_sensor());
+    collider.set_active_collision_types(new.active_collision_types());
+    collider.set_collision_groups(new.collision_groups());
+    // Has the broad phase look around again too, for the pairs a sensor
+    // meets and a solid collider doesn't.
+    collider.set_translation_wrt_parent(new.translation());
+}
+
+fn set_velocity(body: &mut rp::RigidBody, v: Velocity3D) {
+    body.set_linvel(to_rp(v.linear), true);
+    body.set_angvel(to_rp(v.angular), true);
 }
 
 /// Sets up `ctx.physics3d` for a game that uses 3D physics, and makes its
@@ -1703,12 +1812,13 @@ fn step(physics: &mut Physics3D, world: &mut World, events: &mut Events, dt: f32
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner),
     );
+    physics.dropped.sort_unstable_by_key(|(c, _)| c.into_raw_parts());
     for i in 0..physics.events.len() {
         let (a, b, flags, started) = match physics.events[i] {
             rp::CollisionEvent::Started(a, b, f) => (a, b, f, true),
             rp::CollisionEvent::Stopped(a, b, f) => (a, b, f, false),
         };
-        let (Some(a), Some(b)) = (physics.entity_of(a), physics.entity_of(b)) else {
+        let (Some(a), Some(b)) = (physics.entity_in_event(a), physics.entity_in_event(b)) else {
             continue;
         };
         let sensor = flags.contains(rp::CollisionEventFlags::SENSOR);
@@ -1719,6 +1829,7 @@ fn step(physics: &mut Physics3D, world: &mut World, events: &mut Events, dt: f32
         }
     }
     physics.events.clear();
+    physics.dropped.clear();
 }
 
 /// Draws moving bodies smoothly: between two physics steps, sets each
@@ -1762,12 +1873,26 @@ pub fn interpolate_physics3d(ctx: &mut Ctx) {
 }
 
 /// Whether `t` is what physics last wrote (or saw): characters only own
-/// their position, so turning one isn't a teleport.
+/// their position, so turning one isn't a teleport. The scale is no part of
+/// where a body is.
 fn written_matches(link: &Link, t: &Transform3D) -> bool {
-    match link.kind {
-        LinkKind::Character(_) => link.written.position == t.position,
-        LinkKind::Body(..) | LinkKind::Terrain(..) => link.written == *t,
+    link.written.position == t.position
+        && (matches!(link.kind, LinkKind::Character(_)) || link.written.rotation == t.rotation)
+}
+
+/// Where the body of `link` goes on from: the pose of the last step, but
+/// with the position or rotation you wrote since. `t` itself may hold a
+/// blend, for drawing.
+fn pose_to_step_from(link: &Link, t: &Transform3D) -> Pose {
+    let mut pose = Pose::of(t);
+    if link.written.position == t.position {
+        pose.position = link.curr.position;
     }
+    // A character's rotation is always yours.
+    if link.written.rotation == t.rotation && !matches!(link.kind, LinkKind::Character(_)) {
+        pose.rotation = link.curr.rotation;
+    }
+    pose
 }
 
 /// What a body is made from: a change to any of these is something the
@@ -1926,24 +2051,26 @@ fn sync_one(
     velocity: Option<Velocity3D>,
     step: u64,
 ) {
-    let Some(link) = physics.links.get_mut(e) else {
-        if let Some(old) = physics.links.remove_index(e.index()) {
-            // A recycled index: the old entity's body goes first.
-            physics.world.remove_body(old.body);
-            physics.moving_dirty = true;
-        }
-        physics.insert_link(e, t, kind, velocity.unwrap_or_default());
+    let Some(k) = physics.links.slot(e) else {
+        // A recycled index: the old entity's body goes first.
+        physics.remove(e.index());
+        physics.insert_link(e, t, Pose::of(t), kind, velocity.unwrap_or_default());
         return;
     };
+    let link = physics.links.at_mut(k);
     link.seen = step;
-    if link.kind != kind {
-        // Rare (a door that becomes dynamic, a resized collider, edited
-        // terrain): rebuild. A static collider that was in stays in, so
-        // nothing standing on it falls through.
-        let (current, was_active) = (link.velocity, link.active);
-        physics.world.remove_body(link.body);
-        physics.insert_link(e, t, kind, velocity.unwrap_or(current));
-        if was_active
+    // Rare: a door that becomes dynamic, a resized collider, edited terrain.
+    let changed = link.kind != kind;
+    if changed && !physics.change_link(k, kind, velocity) {
+        // Another sort of thing now: made again, where it was. A static
+        // collider that was in stays in, so nothing standing on it falls
+        // through.
+        let link = *physics.links.at(k);
+        let pose = pose_to_step_from(&link, t);
+        physics.remove(e.index());
+        physics.insert_link(e, t, pose, kind, velocity.unwrap_or(link.velocity));
+        physics.settled.push(e);
+        if link.active
             && let Some(k) = physics.links.slot(e)
             && !physics.links.at(k).active
         {
@@ -1951,39 +2078,33 @@ fn sync_one(
         }
         return;
     }
+    let link = physics.links.at_mut(k);
     // `bodies.get_mut` marks a body as changed (rapier then redoes its
     // broad phase and wakes it), so only touch bodies you changed.
-    let mut moved_static = None;
-    if !written_matches(link, t)
-        && let Some(body) = physics.world.bodies.get_mut(link.body)
-    {
+    let moved = !written_matches(link, t);
+    if moved && let Some(body) = physics.world.bodies.get_mut(link.body) {
+        // A teleport isn't blended.
+        link.curr = pose_to_step_from(link, t);
+        link.prev = link.curr;
+        link.written = *t;
         let rotation = match kind {
-            LinkKind::Body(..) | LinkKind::Terrain(..) => t.rotation,
+            LinkKind::Body(..) | LinkKind::Terrain(..) => link.curr.rotation,
             LinkKind::Character(_) => Quat::IDENTITY,
         };
-        body.set_position(pose_to_rp(t.position, rotation), true);
-        link.written = *t;
-        // A teleport isn't blended.
-        link.curr = Pose::of(t);
-        link.prev = link.curr;
-        if !kind.moves() {
-            moved_static = Some(link.collider);
-        }
+        body.set_position(pose_to_rp(link.curr.position, rotation), true);
     }
     if let Some(v) = velocity
         && link.velocity != v
         && let Some(body) = physics.world.bodies.get_mut(link.body)
     {
-        body.set_linvel(to_rp(v.linear), true);
-        body.set_angvel(to_rp(v.angular), true);
+        set_velocity(body, v);
         link.velocity = v;
     }
-    if let Some(collider) = moved_static {
-        // Moved ground: where it lies, for collider streaming.
-        let rect = physics.rect_of(collider, t);
-        if let Some(link) = physics.links.get_mut(e) {
-            link.rect = rect;
-        }
+    if (moved || changed) && !kind.moves() {
+        // Ground that moved or has a new shape: where it lies, for collider
+        // streaming.
+        let (collider, pose) = (link.collider, link.curr);
+        physics.links.at_mut(k).rect = physics.rect_of(collider, pose);
     }
 }
 
@@ -2039,6 +2160,19 @@ fn write_back(physics: &mut Physics3D, world: &mut World) {
         }
         link.written = *t;
     }
+    // The transform of a body that no longer moves isn't written again: it
+    // must not keep the blend it was last drawn at.
+    for k in 0..physics.settled.len() {
+        let e = physics.settled[k];
+        if let Some(link) = physics.links.get_mut(e)
+            && let Some(t) = world.get_mut::<Transform3D>(e)
+        {
+            t.position = link.curr.position;
+            t.rotation = link.curr.rotation;
+            link.written = *t;
+        }
+    }
+    physics.settled.clear();
 }
 
 #[cfg(test)]
@@ -2206,6 +2340,38 @@ mod tests {
         frame(&mut ctx, 0.5);
         let x = ctx.world.get::<Transform3D>(kept).unwrap().position.x;
         assert!((x - 0.5).abs() < 1e-4, "{x}");
+    }
+
+    /// Drawn halfway between two steps, a body whose mass or height changes
+    /// goes on from its stepped pose, and one made fixed rests there.
+    #[test]
+    fn a_changed_setting_leaves_a_moving_body_at_its_stepped_pose() {
+        type Change = fn(&mut World, Entity);
+        let mass: Change = |w, e| w.get_mut::<RigidBody3D>(e).unwrap().mass = Some(5.0);
+        let crouch: Change = |w, e| w.get_mut::<Character3D>(e).unwrap().height = 1.0;
+        let fix: Change = |w, e| w.get_mut::<RigidBody3D>(e).unwrap().kind = BodyKind::Fixed;
+        for (change, walks, moves) in [(mass, false, 0.2), (crouch, true, 0.2), (fix, false, 0.0)] {
+            let mut ctx = Ctx::new(0.02, Vec2::ZERO);
+            start(&mut ctx, Vec3::ZERO);
+            let speed = vec3(10.0, 0.0, 0.0);
+            let e = if walks {
+                let mut walker = Character3D::new(1.8, 0.3);
+                walker.velocity = speed;
+                ctx.world.spawn((Transform3D::default(), walker))
+            } else {
+                let body = (RigidBody3D::dynamic(), Collider3D::sphere(0.5));
+                ctx.world
+                    .spawn((Transform3D::default(), body.0, body.1, Velocity3D::linear(speed)))
+            };
+            tick(&mut ctx);
+            tick(&mut ctx);
+            let stepped = ctx.physics3d.position(e).unwrap().x;
+            frame(&mut ctx, 0.5);
+            change(&mut ctx.world, e);
+            tick(&mut ctx);
+            let x = ctx.world.get::<Transform3D>(e).unwrap().position.x;
+            assert!((x - stepped - moves).abs() < 1e-3, "{x} after {stepped}");
+        }
     }
 
     /// A floor, a stack of boxes and a walking character.

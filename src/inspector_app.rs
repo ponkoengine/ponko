@@ -1456,14 +1456,14 @@ mod tests {
         let (egui, mut p, mut ctx) = editor(None);
         let e = the_entity(&mut ctx);
         ctx.edit(|ed, ctx| ed.rename(ctx, e, "Unsaved")).unwrap();
-        let world = ctx.world.save();
+        let world = ctx.world.save().unwrap();
         frame(&egui, &mut p, &mut ctx, vec![command(Key::O)]);
         assert_eq!(p.dialog(), Some(&Dialog::PickOpen));
         p.run_file_picker(&mut ctx, |_, _, _| panic!("ask before opening the picker"));
         frame(&egui, &mut p, &mut ctx, vec![plain(Key::Enter)]);
         answer_picker(&mut p, &mut ctx, FilePicker::Open, None);
         assert!(p.dialog().is_none() && ctx.editor.dirty() && ctx.editor.doc.path.is_none());
-        assert_eq!(ctx.world.save(), world);
+        assert_eq!(ctx.world.save().unwrap(), world);
     }
 
     #[test]
@@ -2140,7 +2140,7 @@ mod tests {
         let file = TempAsset::new("watch");
         let (egui, mut p, mut ctx) = editor(None);
         ctx.edit(|ed, ctx| ed.save_as(ctx, &file.name, DocKind::Scene)).unwrap();
-        let mut other = ctx.world.save();
+        let mut other = ctx.world.save().unwrap();
         other["entities"][0]["components"]["Hp"] = serde_json::json!(6.0);
         std::fs::write(&file.file, serde_json::to_string(&other).unwrap() + "\n\n\n").unwrap();
         // The check runs every half second: wait it out in frames (60 checks'
@@ -2661,7 +2661,7 @@ mod tests {
 
             // Play, then the posts' file breaks, then Stop: the scene can't
             // spawn again, and the panel lists it like one that failed at start.
-            ctx.edit(|ed, ctx| ed.play(ctx));
+            ctx.edit(|ed, ctx| ed.play(ctx)).unwrap();
             std::fs::write(&posts.file, "not a glTF file").unwrap();
             p.ask_stop(&mut ctx);
             assert!(!ctx.editor.playing());
@@ -2715,7 +2715,7 @@ mod tests {
             assert_eq!(link, Some(post), "linked again");
 
             // A later Stop that spawns everything clears what was listed.
-            ctx.edit(|ed, ctx| ed.play(ctx));
+            ctx.edit(|ed, ctx| ed.play(ctx)).unwrap();
             p.ask_stop(&mut ctx);
             assert!(ctx.editor.doc.unloaded.is_empty());
             assert_eq!(roots(&mut ctx).len(), 2);
@@ -3403,7 +3403,7 @@ mod tests {
     fn play_pause_and_stop_keys_run_the_game_and_stop_puts_the_world_back_exactly() {
         let (egui, mut p, mut ctx) = editor(None);
         let e = the_entity(&mut ctx);
-        let before = ctx.world.save();
+        let before = ctx.world.save().unwrap();
         frame(&egui, &mut p, &mut ctx, vec![command(Key::P)]);
         assert!(ctx.editor.playing() && !ctx.time.is_paused(), "Ctrl+P plays");
         // The game runs: it moves the entity and spawns another.
@@ -3431,7 +3431,7 @@ mod tests {
         frame(&egui, &mut p, &mut ctx, vec![command(Key::Period)]);
         assert!(p.dialog().is_none(), "nothing edited while playing: no question");
         assert!(!ctx.editor.playing());
-        assert_eq!(ctx.world.save(), before, "Stop restores the scene exactly");
+        assert_eq!(ctx.world.save().unwrap(), before, "Stop restores the scene exactly");
         assert!(!ctx.editor.dirty());
     }
 
@@ -3475,7 +3475,7 @@ mod tests {
     fn stop_keeping_none_of_the_edits_restores_the_scene_exactly() {
         let (egui, mut p, mut ctx) = editor(None);
         let e = the_entity(&mut ctx);
-        let before = ctx.world.save();
+        let before = ctx.world.save().unwrap();
         frame(&egui, &mut p, &mut ctx, vec![command(Key::P)]);
         ctx.edit(|ed, ctx| ed.set(ctx, e, "Hp", serde_json::json!(5.0)))
             .unwrap();
@@ -3484,7 +3484,7 @@ mod tests {
             keep[0].1 = false;
         }
         frame(&egui, &mut p, &mut ctx, vec![plain(Key::Enter)]);
-        assert_eq!(ctx.world.save(), before);
+        assert_eq!(ctx.world.save().unwrap(), before);
         assert!(!ctx.editor.dirty());
     }
 
@@ -3967,7 +3967,7 @@ mod tests {
             ctx.editor.playing(),
             ctx.time.is_paused(),
             ctx.time.sim_tick(),
-            ctx.world.save(),
+            ctx.world.save().unwrap(),
         )
     }
 

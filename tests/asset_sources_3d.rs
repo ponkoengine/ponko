@@ -77,7 +77,7 @@ fn a_mesh_in_a_source_is_found_by_the_names_a_scene_gives() {
             .add_source(MemorySource::new("pack").with("models/home.glb", HOUSE));
         let home = ctx.gfx.load_mesh("models/home.glb");
         ctx.world.spawn((Transform3D::default(), Model::new(home)));
-        saved = serde_json::to_string(&ctx.world.save()).unwrap();
+        saved = serde_json::to_string(&ctx.world.save().unwrap()).unwrap();
     });
     let pack = MemorySource::new("pack")
         .with("models/home.glb", HOUSE)

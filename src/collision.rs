@@ -50,7 +50,12 @@ pub struct CollisionStarted {
     pub sensor: bool,
 }
 
-/// Event: two colliders stopped touching.
+/// Event: two colliders stopped touching: they moved apart, their
+/// collision groups no longer agree, or one of them was despawned or lost its
+/// body or collider. So an entity in it may be gone already: look it up with
+/// [`World::get`](ponko_ecs::World::get), which returns `None` then.
+///
+/// Loading a world or scene replaces every entity and sends none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C)]
 pub struct CollisionStopped {

@@ -84,17 +84,20 @@ impl Panels {
         }
     }
 
-    fn play(&mut self, ctx: &mut Ctx) {
+    /// Whether the game runs now: not if the world can't be saved for Stop
+    /// (the error line says why).
+    fn play(&mut self, ctx: &mut Ctx) -> bool {
         self.end_gizmo_drag2(ctx);
         self.end_gizmo_drag(ctx);
-        ctx.edit(|ed, ctx| ed.play(ctx));
+        let played = ctx.edit(|ed, ctx| ed.play(ctx));
+        self.report(played).is_some()
     }
 
     /// One tick, paused. The first step is Play's too: Stop goes back to
     /// before it.
     fn step(&mut self, ctx: &mut Ctx) {
-        if !ctx.editor.playing() {
-            self.play(ctx);
+        if !ctx.editor.playing() && !self.play(ctx) {
+            return;
         }
         ctx.time.pause();
         ctx.time.step();

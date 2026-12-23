@@ -741,7 +741,7 @@ mod tests {
         let rate = json_of(&h, e)["rate"].as_f64().unwrap();
         assert!(rate > 10.0, "the rate went up from 10: {rate}");
         assert!(h.ctx.editor.dirty());
-        let saved = h.ctx.world.save();
+        let saved = h.ctx.world.save().unwrap();
         assert!(saved.to_string().contains("ParticleEmitter2D"));
         h.undo();
         assert_eq!(

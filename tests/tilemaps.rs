@@ -695,7 +695,7 @@ fn a_world_save_holds_the_gameplay_entities_not_the_level() {
         ids.push(ctx.world.spawn((Transform2D::at(vec2(8.0, 8.0)), Hero { lives: 3 })));
         ids.push(ctx.world.spawn((Transform2D::at(vec2(30.0, 8.0)),)));
         ids.extend(ctx.world.query::<(Entity, &Pickup)>().iter().map(|(e, _)| e));
-        save = ctx.world.save();
+        save = ctx.world.save().unwrap();
     });
     // The hero, the plain entity and the two coins the level spawned as
     // prefabs: no layers, no plain objects, no root.
@@ -727,7 +727,7 @@ fn a_loaded_save_and_the_level_respawned_without_its_saved_objects_make_the_leve
         let coins: Vec<Entity> = ctx.world.query::<(Entity, &Pickup)>().iter().map(|(e, _)| e).collect();
         ctx.world.despawn(coins[0]);
         kept = Some(coins[1]);
-        save = ctx.world.save();
+        save = ctx.world.save().unwrap();
     });
     let reference_count = {
         let path = path.clone();
@@ -755,7 +755,7 @@ fn a_loaded_save_and_the_level_respawned_without_its_saved_objects_make_the_leve
     // The plain objects come from the file; the coins' objects don't.
     assert_eq!(world.query::<&LevelObject>().iter().count(), 3);
     // Saving again still holds only the coin.
-    assert_eq!(world.save()["entities"].as_array().unwrap().len(), 1);
+    assert_eq!(world.save().unwrap()["entities"].as_array().unwrap().len(), 1);
 }
 
 #[test]

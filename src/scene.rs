@@ -906,7 +906,7 @@ impl crate::assets::Assets {
     ///     ctx.assets.scene_asset_field::<ShopItem>("icon", |ctx, name| ctx.gfx.try_load_texture(name).map(|_| ()));
     ///     // A scene with one shop item, kept in memory with its icon.
     ///     ctx.world.spawn((ShopItem { icon: "icons/apple.png".into() },));
-    ///     let shop = serde_json::to_string(&ctx.world.save()).unwrap();
+    ///     let shop = serde_json::to_string(&ctx.world.save().unwrap()).unwrap();
     ///     ctx.assets.add_source(MemorySource::new("shop").with("shop.json", shop).with("icons/apple.png", red));
     ///
     ///     ctx.load_scene("shop.json").unwrap(); // loads "icons/apple.png" first
@@ -1094,7 +1094,7 @@ mod lockstep_tests {
             let mut world = World::new();
             world.reflect::<Tag>();
             world.spawn((Tag(7),));
-            let text = serde_json::to_string(&world.save()).unwrap();
+            let text = serde_json::to_string(&world.save().unwrap()).unwrap();
             let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
             std::fs::write(root.join("assets").join(asset), &text).unwrap();
             let plain = format!("ponko-test-{}-{asset}", std::process::id());
@@ -1119,7 +1119,7 @@ mod lockstep_tests {
     /// Every way to load that only this peer would make: each must fail and
     /// leave the world as it was.
     fn assert_every_local_load_is_refused(ctx: &mut Ctx, files: &Files) {
-        let before = WorldReflect::save(&ctx.world);
+        let before = WorldReflect::save(&ctx.world).unwrap();
         let plain = files.plain.as_str();
         let errors: [String; 4] = [
             ctx.load_scene(files.asset).unwrap_err().into(),
@@ -1134,7 +1134,7 @@ mod lockstep_tests {
         #[cfg(feature = "inspector")]
         {
             let mut editor = crate::editor::Editor::default();
-            editor.play(ctx);
+            editor.play(ctx).unwrap();
             let extra = ctx.world.spawn((Tag(100),));
             let err = editor.stop(ctx).unwrap_err();
             assert_eq!(err.kind(), crate::error::ErrorKind::Unsupported);
@@ -1143,7 +1143,7 @@ mod lockstep_tests {
             assert!(!ctx.time.is_paused(), "a refused Stop doesn't pause the simulation");
             ctx.world.despawn(extra);
         }
-        assert_eq!(WorldReflect::save(&ctx.world), before, "nothing changed");
+        assert_eq!(WorldReflect::save(&ctx.world).unwrap(), before, "nothing changed");
     }
 
     /// Runs two loopback peers for `ticks`; returns each one's tags and desync.
