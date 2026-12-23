@@ -3467,6 +3467,17 @@ static void loops_and_crossfades(ponko::ctx& ctx, ponko::sound theme, ponko::sou
 }
 // ANCHOR_END: audio_loops
 
+// ANCHOR: audio_pan_seek
+static void pan_and_seek(ponko::ctx& ctx, ponko::sound story) {
+    // Go on where the player stopped, a little to the left.
+    auto telling = ctx.play_sound_from(story, 12.5f, -0.5f);
+    ctx.set_sound_pan(telling, 0.5f, 3.0f); // walks across the stage
+    if (auto at = ctx.sound_position(telling)) {
+        ctx.seek_sound(telling, *at + 10.0f); // skip ten seconds
+    }
+}
+// ANCHOR_END: audio_pan_seek
+
 // ANCHOR: audio_dialogue
 struct dialogue {
     std::vector<ponko::sound> lines; // still to say
@@ -3480,6 +3491,19 @@ static void next_line(ponko::ctx& ctx, dialogue& talk) {
         }
 }
 // ANCHOR_END: audio_dialogue
+
+// ANCHOR: audio_blend
+struct car {
+    ponko::entity id;
+    bool inside_view = false;
+    float inside = 0; // 0 outside, 1 inside
+};
+static void engine_sound(ponko::ctx& ctx, car& car) {
+    const float to = car.inside_view ? 1.0f : 0.0f;
+    car.inside += (to - car.inside) * std::min(ctx.dt() * 4.0f, 1.0f); // about half a second
+    ctx.set_audio_source3d_spatial_blend(car.id, 1.0f - car.inside);
+}
+// ANCHOR_END: audio_blend
 
 // ANCHOR: audio_music
 static void adaptive_music(ponko::ctx& ctx, ponko::sound pads, ponko::sound drums, ponko::sound sting) {
@@ -5756,6 +5780,13 @@ int main() {
     if (!replication_snippets()) { std::fprintf(stderr, "replication snippets failed\n"); std::abort(); }
     ponko::game("sound guide", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
         sound3d(ctx);
+        {
+            car driven{ctx.world().spawn(ponko::transform3d_at({3, 0, 0})), true};
+            const std::vector<float> quiet(100);
+            ctx.set_audio_source3d(driven.id, ctx.create_sound(1000, quiet.data(), quiet.size()));
+            engine_sound(ctx, driven);
+            if (driven.inside <= 0) std::abort();
+        }
         float silence[16] = {};
         buses_and_effects(ctx, ctx.create_sound(44100, silence, 16));
     });
@@ -5789,6 +5820,7 @@ int main() {
         auto b = ctx.create_sound(48000, tone.data(), tone.size());
         mix_in_a_test(ctx, a);
         loops_and_crossfades(ctx, a, b);
+        pan_and_seek(ctx, a);
         if (ctx.sound_loop(a).first != 2.0f || ctx.sound_loop(a).second) std::abort();
         adaptive_music(ctx, a, b, a);
         if (!ctx.music_beat() || ctx.music_layer_volume(1) != 1.0f) std::abort(); // beat 0 is on a bar line

@@ -164,6 +164,48 @@ impl Audio {
             .set_speed(playing.0, finite(speed, 1.0).max(0.01), finite(seconds, 0.0));
     }
 
+    /// Moves a playing sound between the speakers over `seconds`: -1 left,
+    /// 0 the middle, 1 right. A sound in the 3D world is heard from its
+    /// place instead, as far as its `spatial_blend` goes.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx, train: Playing) {
+    /// ctx.audio.set_pan(train, 1.0, 3.0); // off to the right
+    /// # }
+    /// ```
+    pub fn set_pan(&mut self, playing: Playing, pan: f32, seconds: f32) {
+        self.backend
+            .set_pan(playing.0, finite(pan, 0.0).clamp(-1.0, 1.0), finite(seconds, 0.0));
+    }
+
+    /// Goes to `seconds` into a playing sound, forward or back, with a 10 ms
+    /// crossfade so it doesn't click; loaded and streamed sounds alike. A
+    /// looping sound wraps into its loop, a one-shot sent past its end ends.
+    /// A song's layers ([`play_music`](Self::play_music)) stay in step with
+    /// each other and the beat: they don't move.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     let tape = ctx.audio.create(1000, &[0.0; 9000]);
+    ///     let playing = ctx.audio.play(tape);
+    ///     ctx.audio.seek(playing, 4.5);
+    ///     assert_eq!(ctx.audio.position(playing), Some(4.5));
+    /// });
+    /// ```
+    pub fn seek(&mut self, playing: Playing, seconds: f32) {
+        self.backend.seek(playing.0, f64::from(finite(seconds, 0.0).max(0.0)));
+    }
+
+    /// Seconds into the sound a playing sound has got to (within its loop
+    /// for a looping one), virtual ones and headless runs included; `None`
+    /// once it ended.
+    #[must_use]
+    pub fn position(&self, playing: Playing) -> Option<f32> {
+        self.backend.voice_position(playing.0).map(|at| at as f32)
+    }
+
     /// Fades a playing sound out over `seconds`, then stops it.
     ///
     /// ```
