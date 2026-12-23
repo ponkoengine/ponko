@@ -129,7 +129,9 @@ spawn again what isn't saved.
 
 A save slot is one player's file, so `load_world` is refused while a
 [lockstep session](lockstep.md) is connecting or running: the other peers
-don't have it.
+don't have it. With [replication](replication.md) the server loads it and takes
+the others along, each with the character they had:
+[Go on from a save](shared-levels.md#go-on-from-a-save).
 
 ### Clocks
 
