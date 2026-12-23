@@ -33,6 +33,7 @@ fn gray_sky(level: f32, sun: f32) -> LightBakeScene {
         sky_color: Color::rgb(level, level, level),
         ground_color: Color::rgb(level, level, level),
         equator_color: None,
+        atmosphere: false,
         ..Default::default()
     };
     LightBakeScene::new(&lighting, &sky)
@@ -234,6 +235,7 @@ fn probes_see_which_way_the_light_comes_from() {
         sky_color: Color::BLACK,
         ground_color: Color::BLACK,
         equator_color: None,
+        atmosphere: false,
         ..Default::default()
     };
     let mut scene = LightBakeScene::new(&lighting, &sky);
@@ -748,6 +750,7 @@ fn a_gltf_bake_takes_the_level_geometry_with_its_materials_and_lightmaps_the_spa
         ctx.scene3d.sky.sky_color = Color::WHITE;
         ctx.scene3d.sky.ground_color = Color::WHITE;
         ctx.scene3d.sky.equator_color = None;
+        ctx.scene3d.sky.atmosphere = false;
         let at = Transform3D::at(Vec3::new(10.0, 0.0, 0.0));
         let mut scene = LightBakeScene::new(&ctx.scene3d.lighting, &ctx.scene3d.sky);
         let added = scene.add_gltf(ctx, &level.0, at.matrix()).unwrap();
@@ -825,6 +828,7 @@ fn floor_tints_by_a_textured_wall(white: bool) -> (f32, f32) {
         sky_color: gray,
         ground_color: gray,
         equator_color: None,
+        atmosphere: false,
         ..Default::default()
     };
     let mut scene = LightBakeScene::new(&lighting, &sky);
