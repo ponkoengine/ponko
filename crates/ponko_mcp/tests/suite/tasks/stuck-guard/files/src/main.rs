@@ -35,7 +35,7 @@ fn main() {
         .hot_reload(true)
         .input_injection(true)
         .sim_system(patrol)
-        .run_headless(u64::MAX, |ctx| {
+        .run_headless_with(u64::MAX, |ctx| {
             ctx.assets.load_resource::<Route>(&mut ctx.world, "patrol.json");
             ctx.world.reflect_resource::<Route>();
             ctx.events.reflect::<Reached>();

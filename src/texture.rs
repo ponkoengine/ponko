@@ -28,7 +28,7 @@ use crate::color::Color;
 /// ```
 /// use ponko::prelude::*;
 ///
-/// Game::new("Textures", 1, 1).run_headless(0, |ctx| {
+/// Game::new("Textures", 1, 1).run_headless_with(0, |ctx| {
 ///     let stripe = ctx.gfx.create_texture(2, 1, &[255; 8]);
 ///     assert_eq!(stripe.size(), vec2(2.0, 1.0));
 /// });
@@ -92,7 +92,7 @@ impl Texture {
 /// ```
 /// # use ponko::prelude::*;
 /// assert_eq!(TextureFilter::default(), TextureFilter::Linear);
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let tiles = ctx.gfx.create_texture(1, 1, &[255; 4]);
 ///     ctx.gfx.set_texture_filter(tiles, TextureFilter::Nearest); // crisp pixel art
 /// });

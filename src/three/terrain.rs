@@ -233,7 +233,7 @@ impl TerrainTile {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let ground = ctx.gfx.default_material();
     ///     let tile = ctx.gfx.create_terrain_tile(&[0.0; 9 * 9], 16.0, ground);
     ///     assert!(tile.lods().iter().all(|&m| ctx.is_live(m)));
@@ -250,7 +250,7 @@ impl TerrainTile {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let ground = ctx.gfx.default_material();
     ///     let tile = ctx.gfx.create_terrain_tile(&[0.0; 9 * 9], 16.0, ground);
     ///     assert_eq!(tile.lod_distance(), 16.0, "the tile's size, by default");
@@ -328,7 +328,7 @@ impl Graphics {
     /// ```
     /// # use ponko::prelude::*;
     /// use ponko::terrain::{TerrainMaterialDesc, TextureKind};
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let pixel: &[u8] = &[255; 4];
     ///     // Five layers need two weight images (four layers each), but there is one.
     ///     let layers = ctx.gfx.create_texture_array(1, 1, &[pixel; 5], TextureKind::Color);
@@ -423,7 +423,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let ground = ctx.gfx.default_material();
     ///     let job = ponko::streaming::Job::spawn(|| ponko::terrain::TerrainTileData::new(&[0.0; 33 * 33], 64.0));
     ///     let tile = ctx.gfx.upload_terrain_tile(&job.wait(), ground);

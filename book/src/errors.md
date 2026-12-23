@@ -330,7 +330,7 @@ fn save_on_gpu_loss(ctx: &mut Ctx) {
         let _ = ctx.storage.write("autosave.txt", b"level 3");
     }
 }
-# Game::new("t", 1, 1).system(save_on_gpu_loss).run_headless(1, |_| {});
+# Game::new("t", 1, 1).system(save_on_gpu_loss).run_headless(1);
 ```
 
 A game that calls `ctx.quit()` in that frame ends without an error instead,

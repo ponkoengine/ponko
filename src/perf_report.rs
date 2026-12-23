@@ -433,7 +433,7 @@ pub struct PerfWarning {
 ///     std::hint::black_box(x);
 /// }
 ///
-/// let (_world, report) = Game::new("t", 1, 1).sim_system(spin).profile_headless(2, 20, |_| {});
+/// let (_world, report) = Game::new("t", 1, 1).sim_system(spin).profile_headless(2, 20);
 /// assert_eq!(report.frames, 20);
 /// assert!(report.system("spin").is_some() && report.scope("spin/work").is_some());
 /// println!("{report}");
@@ -591,7 +591,7 @@ impl PerfReport {
     /// ```
     /// use ponko::prelude::*;
     ///
-    /// let (_w, report) = Game::new("t", 1, 1).sim_system(|_: &mut Ctx| {}).profile_headless(0, 10, |_| {});
+    /// let (_w, report) = Game::new("t", 1, 1).sim_system(|_: &mut Ctx| {}).profile_headless(0, 10);
     /// report.assert_within(&ponko::perf::Budget::new().frame_p99_ms(50.0));
     /// ```
     ///
@@ -619,7 +619,7 @@ impl PerfReport {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// # let (_w, report) = Game::new("t", 1, 1).sim_system(|_: &mut Ctx| {}).profile_headless(0, 5, |_| {});
+    /// # let (_w, report) = Game::new("t", 1, 1).sim_system(|_: &mut Ctx| {}).profile_headless(0, 5);
     /// # let baseline = report.clone();
     /// assert!(report.regressions(&baseline, 0.25).is_empty());
     /// ```

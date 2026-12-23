@@ -30,20 +30,22 @@ fn higher_dominance_pusher_keeps_velocity_while_equal_groups_react() {
         for locked in [false, true] {
             for dominance in [0, 1] {
                 let mut ids = None;
-                let world = Game::new("test", 1, 1).physics3d(Vec3::ZERO).run_headless(80, |ctx| {
-                    let (a, b) = if reverse {
-                        let b = body(ctx, Vec3::X * 2.0, false);
-                        (body(ctx, Vec3::ZERO, false), b)
-                    } else {
-                        (body(ctx, Vec3::ZERO, false), body(ctx, Vec3::X * 2.0, false))
-                    };
-                    ctx.world.get_mut::<RigidBody3D>(a).unwrap().dominance = dominance;
-                    ctx.world.get_mut::<RigidBody3D>(a).unwrap().lock_rotation = locked;
-                    ctx.world.get_mut::<RigidBody3D>(b).unwrap().lock_rotation = locked;
-                    ctx.world.get_mut::<Velocity3D>(a).unwrap().linear = Vec3::X * 4.0;
-                    ctx.world.get_mut::<Velocity3D>(b).unwrap().linear = Vec3::X;
-                    ids = Some((a, b));
-                });
+                let world = Game::new("test", 1, 1)
+                    .physics3d(Vec3::ZERO)
+                    .run_headless_with(80, |ctx| {
+                        let (a, b) = if reverse {
+                            let b = body(ctx, Vec3::X * 2.0, false);
+                            (body(ctx, Vec3::ZERO, false), b)
+                        } else {
+                            (body(ctx, Vec3::ZERO, false), body(ctx, Vec3::X * 2.0, false))
+                        };
+                        ctx.world.get_mut::<RigidBody3D>(a).unwrap().dominance = dominance;
+                        ctx.world.get_mut::<RigidBody3D>(a).unwrap().lock_rotation = locked;
+                        ctx.world.get_mut::<RigidBody3D>(b).unwrap().lock_rotation = locked;
+                        ctx.world.get_mut::<Velocity3D>(a).unwrap().linear = Vec3::X * 4.0;
+                        ctx.world.get_mut::<Velocity3D>(b).unwrap().linear = Vec3::X;
+                        ids = Some((a, b));
+                    });
                 let (a, b) = ids.unwrap();
                 let speed = world.get::<Velocity3D>(a).unwrap().linear.x;
                 let pushed = world.get::<Velocity3D>(b).unwrap().linear.x;
@@ -66,7 +68,7 @@ fn spherical_pendulum_keeps_anchor_distance() {
     let mut bob = None;
     let world = Game::new("test", 1, 1)
         .physics3d(vec3(0.0, -9.81, 0.0))
-        .run_headless(250, |ctx| {
+        .run_headless_with(250, |ctx| {
             let a = body(ctx, Vec3::ZERO, true);
             let b = body(ctx, vec3(0.0, -2.0, 0.0), false);
             ctx.world.get_mut::<Velocity3D>(b).unwrap().linear = Vec3::Z * 3.0;
@@ -81,21 +83,23 @@ fn spherical_pendulum_keeps_anchor_distance() {
 
 fn hinge(drive: Option<JointDrive3D>, limits: bool) -> (f32, f32) {
     let mut id = None;
-    let world = Game::new("test", 1, 1).physics3d(Vec3::ZERO).run_headless(200, |ctx| {
-        let a = body(ctx, Vec3::ZERO, true);
-        let b = body(ctx, Vec3::ZERO, false);
-        let mut j = Joint3D::revolute(a, b);
-        if limits {
-            j = j.motion(JointAxis3D::AngularX, JointMotion3D::Limited(-0.4, 0.4));
-        }
-        if let Some(d) = drive {
-            j = j.drive(JointAxis3D::AngularX, d);
-        } else {
-            ctx.world.get_mut::<Velocity3D>(b).unwrap().angular = Vec3::X * 3.0;
-        }
-        ctx.world.spawn((j,));
-        id = Some(b);
-    });
+    let world = Game::new("test", 1, 1)
+        .physics3d(Vec3::ZERO)
+        .run_headless_with(200, |ctx| {
+            let a = body(ctx, Vec3::ZERO, true);
+            let b = body(ctx, Vec3::ZERO, false);
+            let mut j = Joint3D::revolute(a, b);
+            if limits {
+                j = j.motion(JointAxis3D::AngularX, JointMotion3D::Limited(-0.4, 0.4));
+            }
+            if let Some(d) = drive {
+                j = j.drive(JointAxis3D::AngularX, d);
+            } else {
+                ctx.world.get_mut::<Velocity3D>(b).unwrap().angular = Vec3::X * 3.0;
+            }
+            ctx.world.spawn((j,));
+            id = Some(b);
+        });
     let b = id.unwrap();
     (
         world.get::<Transform3D>(b).unwrap().rotation.to_scaled_axis().x,
@@ -125,7 +129,7 @@ fn fixed_joint_preserves_relative_pose() {
     let mut ids = None;
     let world = Game::new("test", 1, 1)
         .physics3d(vec3(0.0, -9.81, 0.0))
-        .run_headless(150, |ctx| {
+        .run_headless_with(150, |ctx| {
             let a = body(ctx, Vec3::ZERO, false);
             let b = body(ctx, Vec3::X * 2.0, false);
             ctx.world.get_mut::<Velocity3D>(b).unwrap().angular = Vec3::Z * 2.0;
@@ -145,14 +149,16 @@ fn fixed_joint_preserves_relative_pose() {
 fn joined_collision_toggle_controls_contact_response() {
     for enabled in [false, true] {
         let mut id = None;
-        let world = Game::new("test", 1, 1).physics3d(Vec3::ZERO).run_headless(100, |ctx| {
-            let a = body(ctx, Vec3::ZERO, true);
-            let b = body(ctx, Vec3::X * 0.8, false);
-            let mut j = Joint3D::generic(a, b);
-            j.contacts_enabled = enabled;
-            ctx.world.spawn((j,));
-            id = Some(b);
-        });
+        let world = Game::new("test", 1, 1)
+            .physics3d(Vec3::ZERO)
+            .run_headless_with(100, |ctx| {
+                let a = body(ctx, Vec3::ZERO, true);
+                let b = body(ctx, Vec3::X * 0.8, false);
+                let mut j = Joint3D::generic(a, b);
+                j.contacts_enabled = enabled;
+                ctx.world.spawn((j,));
+                id = Some(b);
+            });
         let x = world.get::<Transform3D>(id.unwrap()).unwrap().position.x;
         if enabled {
             assert!(x > 0.95, "{x}");
@@ -178,7 +184,7 @@ fn despawning_either_endpoint_or_joint_entity_removes_joint() {
                     assert_eq!(ctx.physics3d.joint_count(), 0);
                 }
             })
-            .run_headless(6, |ctx| {
+            .run_headless_with(6, |ctx| {
                 let a = body(ctx, Vec3::ZERO, true);
                 let b = body(ctx, Vec3::X, false);
                 let j = ctx.world.spawn((Joint3D::fixed(a, b),));
@@ -190,14 +196,16 @@ fn despawning_either_endpoint_or_joint_entity_removes_joint() {
 #[test]
 fn prismatic_limits_stop_translation_and_lock_other_axes() {
     let mut id = None;
-    let world = Game::new("test", 1, 1).physics3d(Vec3::ZERO).run_headless(100, |ctx| {
-        let a = body(ctx, Vec3::ZERO, true);
-        let b = body(ctx, Vec3::ZERO, false);
-        ctx.world.get_mut::<Velocity3D>(b).unwrap().linear = vec3(3.0, 1.0, 1.0);
-        ctx.world
-            .spawn((Joint3D::prismatic(a, b).motion(JointAxis3D::LinearX, JointMotion3D::Limited(-1.0, 1.0)),));
-        id = Some(b);
-    });
+    let world = Game::new("test", 1, 1)
+        .physics3d(Vec3::ZERO)
+        .run_headless_with(100, |ctx| {
+            let a = body(ctx, Vec3::ZERO, true);
+            let b = body(ctx, Vec3::ZERO, false);
+            ctx.world.get_mut::<Velocity3D>(b).unwrap().linear = vec3(3.0, 1.0, 1.0);
+            ctx.world
+                .spawn((Joint3D::prismatic(a, b).motion(JointAxis3D::LinearX, JointMotion3D::Limited(-1.0, 1.0)),));
+            id = Some(b);
+        });
     let p = world.get::<Transform3D>(id.unwrap()).unwrap().position;
     assert!(p.x > 0.9 && p.x < 1.03 && p.y.abs() < 0.02 && p.z.abs() < 0.02, "{p}");
 }
@@ -205,16 +213,18 @@ fn prismatic_limits_stop_translation_and_lock_other_axes() {
 #[test]
 fn spherical_cone_and_twist_limits_bound_driven_rotation() {
     let mut id = None;
-    let world = Game::new("test", 1, 1).physics3d(Vec3::ZERO).run_headless(250, |ctx| {
-        let a = body(ctx, Vec3::ZERO, true);
-        let b = body(ctx, Vec3::ZERO, false);
-        ctx.world.get_mut::<Velocity3D>(b).unwrap().angular = vec3(2.0, 3.0, 2.0);
-        let joint = Joint3D::spherical(a, b)
-            .motion(JointAxis3D::AngularX, JointMotion3D::Limited(-0.785, 0.785))
-            .swing_cone(0.524);
-        ctx.world.spawn((joint,));
-        id = Some(b);
-    });
+    let world = Game::new("test", 1, 1)
+        .physics3d(Vec3::ZERO)
+        .run_headless_with(250, |ctx| {
+            let a = body(ctx, Vec3::ZERO, true);
+            let b = body(ctx, Vec3::ZERO, false);
+            ctx.world.get_mut::<Velocity3D>(b).unwrap().angular = vec3(2.0, 3.0, 2.0);
+            let joint = Joint3D::spherical(a, b)
+                .motion(JointAxis3D::AngularX, JointMotion3D::Limited(-0.785, 0.785))
+                .swing_cone(0.524);
+            ctx.world.spawn((joint,));
+            id = Some(b);
+        });
     let q = world.get::<Transform3D>(id.unwrap()).unwrap().rotation;
     let swing = (q * Vec3::X).dot(Vec3::X).clamp(-1.0, 1.0).acos();
     let twist = 2.0 * q.x.atan2(q.w);
@@ -252,7 +262,7 @@ fn changed_joint_drive_updates_and_removed_component_detaches() {
                 assert_eq!(ctx.physics3d.joint_count(), 0);
             }
         })
-        .run_headless(104, |ctx| {
+        .run_headless_with(104, |ctx| {
             let a = body(ctx, Vec3::ZERO, true);
             let b = body(ctx, Vec3::ZERO, false);
             let j = Joint3D::revolute(a, b).drive(JointAxis3D::AngularX, JointDrive3D::velocity(2.0, 20.0));

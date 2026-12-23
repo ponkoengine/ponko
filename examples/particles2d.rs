@@ -122,76 +122,78 @@ fn confetti(at: Vec2, seed: u64) -> (Transform, ParticleEmitter, Confetti) {
 }
 
 fn main() {
-    Game::new("Ponko: 2D particles", 800, 600).run(|ctx| {
-        ctx.gfx.clear(Color::hex(0x10141C));
-        let soft = soft_circle(ctx, 32);
-        let crab = ctx.gfx.load_texture("crab.png");
-        ctx.gfx.set_texture_filter(crab, TextureFilter::Nearest);
+    Game::new("Ponko: 2D particles", 800, 600)
+        .setup(|ctx| {
+            ctx.gfx.clear(Color::hex(0x10141C));
+            let soft = soft_circle(ctx, 32);
+            let crab = ctx.gfx.load_texture("crab.png");
+            ctx.gfx.set_texture_filter(crab, TextureFilter::Nearest);
 
-        let fire_at = vec2(400.0, 420.0);
-        campfire(ctx, fire_at, soft);
-        // The crab sits between the smoke (z -1) and the fire (z 1).
-        ctx.world.spawn((
-            Transform::at(fire_at + vec2(0.0, -10.0)).scaled(Vec2::splat(3.0)),
-            Sprite::new(crab),
-        ));
+            let fire_at = vec2(400.0, 420.0);
+            campfire(ctx, fire_at, soft);
+            // The crab sits between the smoke (z -1) and the fire (z 1).
+            ctx.world.spawn((
+                Transform::at(fire_at + vec2(0.0, -10.0)).scaled(Vec2::splat(3.0)),
+                Sprite::new(crab),
+            ));
 
-        // A glowing trail around the mouse: local space, so living particles
-        // move with it.
-        let trail = ParticleSettings::default()
-            .with_rate(60.0)
-            .with_lifetime(0.5, 0.8)
-            .with_speed(10.0, 30.0)
-            .with_shape(ParticleShape::Circle { radius: 12.0 })
-            .with_gravity(Vec2::ZERO)
-            .with_size(10.0, 16.0)
-            .with_size_over_life(ParticleCurve::new(vec![(0.0, 1.0), (1.0, 0.0)]))
-            .with_color_over_life(ParticleGradient::new(vec![
-                (0.0, Color::rgba(0.3, 0.6, 1.0, 0.8)),
-                (1.0, Color::rgba(0.1, 0.2, 1.0, 0.0)),
-            ]))
-            .with_texture(soft)
-            .with_blend(BlendMode::Additive)
-            .with_space(ParticleSpace::Local)
-            .with_z(4.0);
-        ctx.world
-            .spawn((Transform::default(), ParticleEmitter::new(trail), FollowMouse));
+            // A glowing trail around the mouse: local space, so living particles
+            // move with it.
+            let trail = ParticleSettings::default()
+                .with_rate(60.0)
+                .with_lifetime(0.5, 0.8)
+                .with_speed(10.0, 30.0)
+                .with_shape(ParticleShape::Circle { radius: 12.0 })
+                .with_gravity(Vec2::ZERO)
+                .with_size(10.0, 16.0)
+                .with_size_over_life(ParticleCurve::new(vec![(0.0, 1.0), (1.0, 0.0)]))
+                .with_color_over_life(ParticleGradient::new(vec![
+                    (0.0, Color::rgba(0.3, 0.6, 1.0, 0.8)),
+                    (1.0, Color::rgba(0.1, 0.2, 1.0, 0.0)),
+                ]))
+                .with_texture(soft)
+                .with_blend(BlendMode::Additive)
+                .with_space(ParticleSpace::Local)
+                .with_z(4.0);
+            ctx.world
+                .spawn((Transform::default(), ParticleEmitter::new(trail), FollowMouse));
 
-        let mut bursts = 0u64;
-        move |ctx: &mut Ctx| {
-            let mouse = ctx.input.mouse_pos();
-            ctx.world
-                .query::<(&mut Transform, &FollowMouse)>()
-                .for_each(|(t, _)| t.position = mouse);
-            // Bursts emit in the frame they're spawned, so an empty one is done.
-            let mut done = Vec::new();
-            ctx.world
-                .query::<(Entity, &ParticleEmitter, &Confetti)>()
-                .for_each(|(e, p, _)| {
-                    if p.live_count() == 0 {
-                        done.push(e);
-                    }
-                });
-            for e in done {
-                ctx.world.despawn(e);
+            let mut bursts = 0u64;
+            move |ctx: &mut Ctx| {
+                let mouse = ctx.input.mouse_pos();
+                ctx.world
+                    .query::<(&mut Transform, &FollowMouse)>()
+                    .for_each(|(t, _)| t.position = mouse);
+                // Bursts emit in the frame they're spawned, so an empty one is done.
+                let mut done = Vec::new();
+                ctx.world
+                    .query::<(Entity, &ParticleEmitter, &Confetti)>()
+                    .for_each(|(e, p, _)| {
+                        if p.live_count() == 0 {
+                            done.push(e);
+                        }
+                    });
+                for e in done {
+                    ctx.world.despawn(e);
+                }
+                if ctx.input.mouse_pressed(MouseButton::Left) {
+                    bursts += 1;
+                    ctx.world.spawn(confetti(mouse, bursts));
+                }
+                let mut live = 0;
+                ctx.world
+                    .query::<&ParticleEmitter>()
+                    .for_each(|e| live += e.live_count());
+                ctx.gfx.draw_text(
+                    &format!("{live} particles - click for confetti"),
+                    vec2(16.0, 16.0),
+                    18.0,
+                    Color::WHITE,
+                );
+                if ctx.input.key_pressed(Key::Escape) {
+                    ctx.quit();
+                }
             }
-            if ctx.input.mouse_pressed(MouseButton::Left) {
-                bursts += 1;
-                ctx.world.spawn(confetti(mouse, bursts));
-            }
-            let mut live = 0;
-            ctx.world
-                .query::<&ParticleEmitter>()
-                .for_each(|e| live += e.live_count());
-            ctx.gfx.draw_text(
-                &format!("{live} particles - click for confetti"),
-                vec2(16.0, 16.0),
-                18.0,
-                Color::WHITE,
-            );
-            if ctx.input.key_pressed(Key::Escape) {
-                ctx.quit();
-            }
-        }
-    });
+        })
+        .run();
 }

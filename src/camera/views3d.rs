@@ -43,7 +43,7 @@ use crate::three::{Camera3D, Post};
 /// ```
 /// # use ponko::prelude::*;
 /// use ponko::camera::Viewport;
-/// Game::new("Rally", 800, 400).run_headless(1, |ctx| {
+/// Game::new("Rally", 800, 400).run_headless_with(1, |ctx| {
 ///     ctx.scene3d.camera.rect = Viewport::split(2, 0);
 ///     let mut p2 = ctx.scene3d.camera;
 ///     p2.rect = Viewport::split(2, 1);

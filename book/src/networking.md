@@ -904,7 +904,7 @@ fn network(ctx: &mut Ctx) {
 Game::new("duel", 640, 360)
     .sim_system(walk)
     .system(network)
-    .run_headless(10, |ctx| {
+    .run_headless_with(10, |ctx| {
         ctx.world.spawn((Fighter { player: 0, x: 0.0 },));
         ctx.world.spawn((Fighter { player: 1, x: 100.0 },));
         // Player 0 of 2, started on every peer at the same tick of the same world.

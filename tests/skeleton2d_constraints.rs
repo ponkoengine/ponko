@@ -429,6 +429,79 @@ fn a_teleported_skeleton_restarts_its_springs_where_it_lands() {
     near2(s.bone_position(tip), vec2(10.0, 0.0));
 }
 
+/// A bone at the origin that holds still in its clip, with physics `c`.
+fn cape(c: impl FnOnce(&mut PhysicsConstraint)) -> Skeleton {
+    let mut data = SkeletonData::new();
+    let bone = data.add_bone("cape", None, BonePose::IDENTITY, 10.0);
+    let mut physics = PhysicsConstraint::new("lag", bone);
+    c(&mut physics);
+    data.add_physics_constraint(physics);
+    Skeleton::new(Arc::new(data))
+}
+
+#[test]
+fn physics_bones_lag_as_the_entity_moves_and_turns() {
+    use ponko::d2::Transform;
+    let lag = 10.0 - 1000.0 / 60.0 / 60.0;
+    let moved = |from: Transform, to: Transform, share: f32| {
+        let mut s = cape(|p| p.x = 1.0);
+        s.physics_movement = share;
+        s.update(1.0 / 60.0);
+        s.moved(from, to);
+        s.update(1.0 / 60.0);
+        s.bone_position(0).x
+    };
+    let at = |x: f32| Transform::at(vec2(x, 0.0));
+    // 10 to the right in the world, whatever the skeleton's scale.
+    near(moved(at(5000.0), at(5010.0), 1.0), -lag);
+    near(moved(at(0.0), at(10.0), 0.5), -lag / 2.0);
+    near(moved(at(0.0), at(10.0), 0.0), 0.0);
+    let scaled = |x: f32, s: Vec2| Transform {
+        scale: s,
+        ..Transform::at(vec2(x, 0.0))
+    };
+    let big = Vec2::splat(2.0);
+    near(moved(scaled(0.0, big), scaled(20.0, big), 1.0), -lag);
+    let flipped = vec2(-1.0, 1.0);
+    near(moved(scaled(0.0, flipped), scaled(10.0, flipped), 1.0), lag);
+    // Turning round isn't movement.
+    near(moved(at(0.0), scaled(0.0, flipped), 1.0), 0.0);
+
+    // A turn leaves the bone pointing back, a flipped one the other way.
+    for (scale, sign) in [(Vec2::ONE, -1.0), (flipped, 1.0)] {
+        let mut s = cape(|p| p.rotate = 1.0);
+        s.update(1.0 / 60.0);
+        let from = scaled(0.0, scale);
+        s.moved(from, Transform { rotation: 0.2, ..from });
+        s.update(1.0 / 60.0);
+        let turn = s.bone_rotation(0) * sign;
+        assert!(turn > 0.15 && turn < 0.2, "{scale}: {turn}");
+    }
+}
+
+#[test]
+fn the_engine_tells_physics_how_far_the_entity_moved_but_not_at_spawn() {
+    use ponko::d2::Transform;
+    // Where the cape is in the skeleton after `frames` of running.
+    let after = |frames| {
+        let mut hero = None;
+        let world = Game::new("cape", 1, 1)
+            .headless_frames(true)
+            .system(|ctx: &mut Ctx| {
+                ctx.world
+                    .query::<(&mut Transform, &Skeleton)>()
+                    .for_each(|(t, _)| t.position.x += 5.0);
+            })
+            .run_headless_with(frames, |ctx| {
+                let at = Transform::at(vec2(900.0, 0.0));
+                hero = Some(ctx.world.spawn((at, cape(|p| p.x = 1.0))));
+            });
+        world.get::<Skeleton>(hero.unwrap()).unwrap().bone_position(0).x
+    };
+    near(after(1), 0.0);
+    assert!(after(3) < -5.0, "{}", after(3));
+}
+
 #[test]
 fn physics_gravity_turns_a_bone_down_the_screen() {
     let (mut s, tip) = jumper(|p| {

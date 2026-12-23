@@ -36,7 +36,7 @@ use std::collections::BTreeMap;
 /// ```
 /// use ponko::prelude::*;
 /// use ponko::actions::InputEvent;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let south = |pad| Action::Button(vec![ButtonBinding::Gamepad { pad, button: GamepadButton::South }]);
 ///     ctx.input.set_action("jump", south(GamepadSelector::Any));
 ///     ctx.input.set_action("jump.p2", south(GamepadSelector::Player(1)));
@@ -492,7 +492,7 @@ impl Action {
 /// name gives; it reads false/zero. An id belongs to the context it came from.
 /// ```
 /// # use ponko::prelude::*;
-/// Game::new("ids", 1, 1).run_headless(0, |ctx| {
+/// Game::new("ids", 1, 1).run_headless_with(0, |ctx| {
 ///     let mut map = ActionMap::default();
 ///     map.set("jump", Action::Button(vec![ButtonBinding::Key(Key::Space)]));
 ///     ctx.input.set_actions(map);
@@ -618,7 +618,7 @@ impl<T: AsRef<str> + ?Sized> ActionRef for &T {
 ///     /// The game's actions.
 ///     pub struct Act { jump = "jump", steer = "steer" }
 /// }
-/// Game::new("act", 1, 1).run_headless(0, |ctx| {
+/// Game::new("act", 1, 1).run_headless_with(0, |ctx| {
 ///     let mut map = ActionMap::default();
 ///     for name in Act::NAMES {
 ///         map.set(*name, Action::Button(vec![]));
@@ -1148,7 +1148,7 @@ pub enum InputEvent {
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
     /// use ponko::input::TouchPhase;
-    /// Game::new("t", 320, 240).run_headless(0, |ctx| {
+    /// Game::new("t", 320, 240).run_headless_with(0, |ctx| {
     ///     ctx.input.feed(InputEvent::Trackpad { gesture: Gesture::Pinch, phase: TouchPhase::Started, amount: 0.25 });
     ///     assert_eq!(ctx.input.pinch_scale(), 1.25);
     ///     assert!(!ctx.input.touch_device());
@@ -1191,7 +1191,7 @@ impl InputEvent {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
-    /// Game::new("t", 320, 240).run_headless(0, |ctx| {
+    /// Game::new("t", 320, 240).run_headless_with(0, |ctx| {
     ///     ctx.input.feed(InputEvent::touch_start(1, vec2(5.0, 5.0)));
     ///     assert_eq!(ctx.input.touches().len(), 1);
     /// });

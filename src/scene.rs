@@ -41,9 +41,11 @@ impl Ctx {
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
-    /// Game::new("Crabs", 800, 600).run(|ctx| {
-    ///     ctx.load_scene("levels/beach.json").expect("level");
-    /// });
+    /// Game::new("Crabs", 800, 600)
+    ///     .setup(|ctx| {
+    ///         ctx.load_scene("levels/beach.json").expect("level");
+    ///     })
+    ///     .run();
     /// ```
     ///
     /// # What a load replaces and what it keeps
@@ -983,7 +985,7 @@ impl crate::assets::Assets {
     /// # image::RgbaImage::from_pixel(1, 1, image::Rgba([255, 0, 0, 255]))
     /// #     .write_to(&mut std::io::Cursor::new(&mut red), image::ImageFormat::Png)
     /// #     .unwrap();
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.assets.scene_asset_field::<ShopItem>("icon", |ctx, name| ctx.gfx.try_load_texture(name).map(|_| ()));
     ///     // A scene with one shop item, kept in memory with its icon.
     ///     ctx.world.spawn((ShopItem { icon: "icons/apple.png".into() },));
@@ -1262,7 +1264,7 @@ mod lockstep_tests {
                                 ctx.world.insert_resource(Some(desync));
                             }
                         })
-                        .run_headless(ticks, move |ctx| {
+                        .run_headless_with(ticks, move |ctx| {
                             ctx.world.reflect::<Tag>();
                             ctx.world.spawn((Tag(1),));
                             setup(ctx, &f2);

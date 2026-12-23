@@ -689,7 +689,7 @@ fn main() {
                 }
             })
             // The two-argument form may borrow a local, here the timer.
-            .run_headless(ticks, |ctx| {
+            .run_headless_with(ticks, |ctx| {
                 setup(ctx, units, seed, None);
                 start = ponko::perf::Instant::now();
             });

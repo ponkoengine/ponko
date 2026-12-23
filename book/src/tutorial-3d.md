@@ -80,8 +80,8 @@ now, and each other line at its step:
 {{#include ../../examples/tutorial_3d/game.rs:game}}
 ```
 
-As in the template, `game() -> ConfiguredGame`: a game ready to `run()` (the
-plugins hold all of its setup, which `.configured()` says), so `src/main.rs` stays
+As in the template, `game() -> Game`: a game ready to `run()` (the
+plugins hold all of its setup), so `src/main.rs` stays
 as the template wrote it, and the tests in [step 6](#step-6-test-it) add
 their settings to the same `game()`.
 

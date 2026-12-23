@@ -44,7 +44,7 @@ fn y(world: &mut World, e: Entity) -> f32 {
 #[test]
 fn a_one_way_platform_lets_things_up_through_and_holds_them_on_top() {
     let (mut from_below, mut from_above, mut solid) = (None, None, None);
-    let mut world = Game::new("t", 1, 1).physics3d(GRAVITY).run_headless(150, |ctx| {
+    let mut world = Game::new("t", 1, 1).physics3d(GRAVITY).run_headless_with(150, |ctx| {
         platform(ctx, Vec3::ZERO, Some(ContactModifier::one_way(Vec3::Y)));
         // Thrown up from 1 m below: it rises through and lands on top.
         from_below = Some(ball(ctx, vec3(0.0, -1.0, 0.0), vec3(0.0, 8.0, 0.0)));
@@ -65,7 +65,7 @@ fn a_one_way_platform_lets_things_up_through_and_holds_them_on_top() {
 fn a_conveyor_carries_things_along_whichever_body_comes_first() {
     for belt_first in [true, false] {
         let mut box_entity = None;
-        let world = Game::new("t", 1, 1).physics3d(GRAVITY).run_headless(150, |ctx| {
+        let world = Game::new("t", 1, 1).physics3d(GRAVITY).run_headless_with(150, |ctx| {
             let crate_box = |ctx: &mut Ctx| {
                 ctx.world.spawn((
                     Transform::at(vec3(0.0, 0.4, 0.0)),
@@ -102,7 +102,7 @@ fn the_contact_hook_sees_hooked_pairs_and_can_drop_them() {
     let calls = Arc::new(AtomicUsize::new(0));
     let seen = calls.clone();
     let (mut hooked_ball, mut plain_ball, mut hooked_floor) = (None, None, None);
-    let mut world = Game::new("t", 1, 1).physics3d(GRAVITY).run_headless(100, |ctx| {
+    let mut world = Game::new("t", 1, 1).physics3d(GRAVITY).run_headless_with(100, |ctx| {
         let floor = platform(ctx, Vec3::ZERO, Some(ContactModifier::hook()));
         hooked_floor = Some(floor);
         ctx.physics3d.set_contact_hook(move |pair| {
@@ -149,7 +149,7 @@ fn removing_the_modifier_makes_the_body_plain_again() {
                 }
             }
         })
-        .run_headless(100, |ctx| {
+        .run_headless_with(100, |ctx| {
             floor = Some(platform(ctx, Vec3::ZERO, Some(ContactModifier::hook())));
             ctx.physics3d.set_contact_hook(|pair| pair.ignore());
             falling = Some(ball(ctx, vec3(0.0, 1.0, 0.0), Vec3::ZERO));
@@ -160,39 +160,41 @@ fn removing_the_modifier_makes_the_body_plain_again() {
 
 #[test]
 fn guide_contacts_snippet_compiles_and_steps() {
-    Game::new("contacts", 1, 1).physics3d(GRAVITY).run_headless(5, |ctx| {
-        // ANCHOR: contacts
-        // A platform to jump up through: solid only from above.
-        ctx.world.spawn((
-            Transform::at(vec3(0.0, 3.0, 0.0)),
-            RigidBody::fixed(),
-            Collider::cuboid(vec3(4.0, 0.2, 4.0)),
-            ContactModifier::one_way(Vec3::Y),
-        ));
-        // A belt carrying whatever stands on it along +X at 2 m/s.
-        ctx.world.spawn((
-            Transform::at(vec3(10.0, 0.0, 0.0)),
-            RigidBody::fixed(),
-            Collider::cuboid(vec3(8.0, 0.2, 1.0)),
-            ContactModifier::conveyor(vec3(2.0, 0.0, 0.0)),
-        ));
-        // A hook for the rest: the ghost walks through the hooked wall.
-        let ghost = ctx.world.spawn((
-            Transform::at(vec3(-10.0, 1.0, 0.0)),
-            RigidBody::dynamic(),
-            Collider::sphere(0.5),
-        ));
-        ctx.world.spawn((
-            Transform::at(vec3(-10.0, 1.0, 3.0)),
-            RigidBody::fixed(),
-            Collider::cuboid(vec3(4.0, 2.0, 0.2)),
-            ContactModifier::hook(),
-        ));
-        ctx.physics3d.set_contact_hook(move |pair| {
-            if pair.a == ghost || pair.b == ghost {
-                pair.ignore();
-            }
+    Game::new("contacts", 1, 1)
+        .physics3d(GRAVITY)
+        .run_headless_with(5, |ctx| {
+            // ANCHOR: contacts
+            // A platform to jump up through: solid only from above.
+            ctx.world.spawn((
+                Transform::at(vec3(0.0, 3.0, 0.0)),
+                RigidBody::fixed(),
+                Collider::cuboid(vec3(4.0, 0.2, 4.0)),
+                ContactModifier::one_way(Vec3::Y),
+            ));
+            // A belt carrying whatever stands on it along +X at 2 m/s.
+            ctx.world.spawn((
+                Transform::at(vec3(10.0, 0.0, 0.0)),
+                RigidBody::fixed(),
+                Collider::cuboid(vec3(8.0, 0.2, 1.0)),
+                ContactModifier::conveyor(vec3(2.0, 0.0, 0.0)),
+            ));
+            // A hook for the rest: the ghost walks through the hooked wall.
+            let ghost = ctx.world.spawn((
+                Transform::at(vec3(-10.0, 1.0, 0.0)),
+                RigidBody::dynamic(),
+                Collider::sphere(0.5),
+            ));
+            ctx.world.spawn((
+                Transform::at(vec3(-10.0, 1.0, 3.0)),
+                RigidBody::fixed(),
+                Collider::cuboid(vec3(4.0, 2.0, 0.2)),
+                ContactModifier::hook(),
+            ));
+            ctx.physics3d.set_contact_hook(move |pair| {
+                if pair.a == ghost || pair.b == ghost {
+                    pair.ignore();
+                }
+            });
+            // ANCHOR_END: contacts
         });
-        // ANCHOR_END: contacts
-    });
 }

@@ -26,7 +26,7 @@ fn drive<T: 'static>(
             let now = read(ctx);
             seen.borrow_mut().push(now);
         })
-        .run_headless_scenario(scenario.duration(frames), setup);
+        .run_headless_scenario_with(scenario.duration(frames), setup);
     report.assert_passed();
     log.take()
 }
@@ -486,4 +486,95 @@ fn the_d_pad_and_the_right_stick_scroll_a_text_only_area() {
         "half a second at 900 a second: {moved}"
     );
     assert_eq!(log[45], log[49], "a stick let go scrolls no more");
+}
+
+// ---- long pop-ups (#1203) ----------------------------------------------------------
+
+#[test]
+fn every_entry_of_a_long_dropdown_can_be_reached_and_seen() {
+    let window = vec2(1280.0, 720.0);
+    for scale in [1.0, 2.0] {
+        let mut ui = Ui::default();
+        ui.set_scale(scale);
+        let root = ui.root().layout(UiLayout::fill()).id();
+        let names: Vec<String> = (0..40).map(|i| format!("Entry {i}")).collect();
+        let pick = ui.dropdown(root, &names).layout(UiLayout::fixed(160.0, 32.0)).id();
+        ui.push_modeless(root);
+        ui.set_selected(pick, Some(30));
+        ui.set_focus(pick);
+        let still = UiInput::default();
+        ui.frame(
+            window,
+            &UiInput {
+                confirm: true,
+                ..still.clone()
+            },
+        );
+        let menu = ui.top_screen().unwrap();
+        let shown = ui.rect(menu).unwrap();
+        assert!(
+            shown.min.y >= 0.0 && shown.max.y <= window.y,
+            "scale {scale}: {shown:?}"
+        );
+        let entry = |ui: &Ui| ui.focus().and_then(|id| ui.text(id)).unwrap().to_owned();
+        let in_view = |ui: &Ui| {
+            let r = ui.rect(ui.focus().unwrap()).unwrap();
+            r.min.y >= shown.min.y - 0.01 && r.max.y <= shown.max.y + 0.01
+        };
+        assert!(entry(&ui) == "Entry 30" && in_view(&ui), "opens on the chosen entry");
+        // The arrows, to both ends.
+        let step = |y: f32| UiInput {
+            direction: vec2(0.0, y),
+            ..UiInput::default()
+        };
+        let up = (0..30).rev().map(|i| (i, -1.0));
+        let down = (1..40).map(|i| (i, 1.0));
+        for (i, y) in up.chain(down) {
+            ui.frame(window, &step(y));
+            assert_eq!(entry(&ui), format!("Entry {i}"));
+            assert!(in_view(&ui), "scale {scale}: entry {i} is out of view");
+        }
+        // The wheel and a touch drag, over the pop-up.
+        let over = UiInput {
+            pointer: (shown.min + shown.max) * 0.5,
+            ..UiInput::default()
+        };
+        ui.frame(
+            window,
+            &UiInput {
+                wheel: vec2(0.0, -1e5),
+                ..over.clone()
+            },
+        );
+        assert_eq!(ui.scroll(menu), Some(Vec2::ZERO));
+        ui.frame(
+            window,
+            &UiInput {
+                pressed: true,
+                held: true,
+                ..over.clone()
+            },
+        );
+        let up = over.pointer - vec2(0.0, 100.0);
+        ui.frame(
+            window,
+            &UiInput {
+                held: true,
+                pointer: up,
+                ..over.clone()
+            },
+        );
+        assert_eq!(ui.scroll(menu), Some(vec2(0.0, 100.0 / scale)), "dragged");
+        ui.frame(
+            window,
+            &UiInput {
+                released: true,
+                pointer: up,
+                ..over
+            },
+        );
+        assert_eq!(ui.popup_owner(), Some(pick), "a drag chooses nothing");
+        ui.frame(window, &UiInput { end: true, ..still });
+        assert!(entry(&ui) == "Entry 39" && in_view(&ui), "End");
+    }
 }

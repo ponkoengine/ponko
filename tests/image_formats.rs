@@ -21,7 +21,7 @@ fn game() -> Game {
 /// Loads `bytes` stored under `name` in a memory source.
 fn load(name: &str, bytes: &[u8]) -> Result<Texture, ponko::error::Error> {
     let mut result = None;
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets
             .add_source(MemorySource::new("mem").with(name, bytes.to_vec()));
         result = Some(ctx.gfx.try_load_texture(name));

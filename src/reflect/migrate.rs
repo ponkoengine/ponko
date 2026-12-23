@@ -718,7 +718,7 @@ impl crate::ctx::Ctx {
     /// # let dir = std::env::temp_dir().join(format!("ponko-doc-old-saves-{}", std::process::id()));
     /// # std::fs::create_dir_all(&dir).unwrap();
     /// # std::fs::write(dir.join("v0.json"), r#"{"format":"ponko-world","version":1,"entities":[]}"#).unwrap();
-    /// Game::new("Crabs", 800, 600).run_headless(0, |ctx| {
+    /// Game::new("Crabs", 800, 600).run_headless_with(0, |ctx| {
     ///     // my_game::setup(ctx): reflection and SaveMigrations.
     ///     assert_eq!(ctx.check_old_saves(&dir).unwrap(), 1);
     /// });

@@ -137,7 +137,7 @@ mod in_a_game {
                 let frame = log.borrow().len();
                 during(ctx, frame);
             })
-            .try_run_headless(10, |ctx| {
+            .try_run_headless_with(10, |ctx| {
                 let mesh = ctx.gfx.create_plain_mesh(&MeshData::cube(1.0));
                 ctx.world.spawn((Transform3D::default(), Model::new(mesh)));
                 ctx.scene3d.camera.position = vec3(0.0, 1.0, 3.0);

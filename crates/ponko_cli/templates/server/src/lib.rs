@@ -74,7 +74,7 @@ pub const GOODBYE_TICKS: u64 = TICK_HZ as u64;
 
 /// The server around a message endpoint, ready for
 /// `run_server(ServerConfig::new())` (`src/main.rs`) or a test.
-pub fn server(endpoint: NetMessages) -> ConfiguredGame {
+pub fn server(endpoint: NetMessages) -> Game {
     Game::new(TITLE, 1, 1)
         .fixed_hz(TICK_HZ)
         .messages(endpoint)
@@ -224,7 +224,7 @@ pub struct ClientReport {
 /// and leaves after `ticks` ticks (60 a second) with at least one state, or
 /// when the server says goodbye. Its [`ClientReport`] is in the returned
 /// world. `examples/client.rs` runs it against a server.
-pub fn client(endpoint: NetMessages, name: &str, ticks: u64) -> ConfiguredGame {
+pub fn client(endpoint: NetMessages, name: &str, ticks: u64) -> Game {
     let name = name.to_string();
     Game::new("client", 1, 1)
         .messages(endpoint)

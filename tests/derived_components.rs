@@ -33,7 +33,7 @@ mod shop {
 
 /// Runs `test` in the setup of a game.
 fn in_game(test: impl FnOnce(&mut Ctx) + 'static) {
-    Game::new("derived", 1, 1).run_headless(1, test);
+    Game::new("derived", 1, 1).run_headless_with(1, test);
 }
 
 #[test]

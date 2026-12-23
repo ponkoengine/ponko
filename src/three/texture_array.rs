@@ -118,7 +118,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let err = ctx.gfx.try_create_texture_array(2, 2, &[&[0; 3]], ponko::terrain::TextureKind::Color).unwrap_err();
     ///     assert_eq!(err.kind(), ErrorKind::Invalid);
     /// });
@@ -212,7 +212,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let err = ctx.gfx.try_load_texture_array(&["no/such.png"], ponko::terrain::TextureKind::Color).unwrap_err();
     ///     assert_eq!(err.kind(), ErrorKind::NotFound);
     ///     assert_eq!(err.path(), Some("no/such.png"));
@@ -437,7 +437,7 @@ impl Graphics {
     /// ```
     /// # use ponko::prelude::*;
     /// use ponko::terrain::TextureKind;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let pixel: &[u8] = &[255; 4];
     ///     let color = ctx.gfx.create_texture_array(1, 1, &[pixel], TextureKind::Color);
     ///     let err = ctx.gfx.try_set_decal_textures(Some(color)).unwrap_err();

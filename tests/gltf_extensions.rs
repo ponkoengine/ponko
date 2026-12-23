@@ -53,7 +53,7 @@ fn lamp_post(extra: &str) -> Vec<u8> {
 
 #[test]
 fn a_files_lights_and_cameras_load_with_it_and_spawn_where_the_model_is() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets
             .add_source(MemorySource::new("mem").with("lamp.gltf", lamp_post("")));
         let mesh = ctx.gfx.load_mesh("lamp.gltf");
@@ -87,7 +87,7 @@ fn a_files_lights_and_cameras_load_with_it_and_spawn_where_the_model_is() {
 
 #[test]
 fn a_file_needing_an_extension_the_engine_lacks_fails_naming_it() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let draco = r#""extensionsRequired": ["KHR_draco_mesh_compression"],"#;
         ctx.assets
             .add_source(MemorySource::new("mem").with("squeezed.gltf", lamp_post(draco)));

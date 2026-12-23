@@ -72,7 +72,7 @@ fn modded(name: &str, set: ModSet, script: impl FnMut(&mut Ctx) + 'static) -> (W
         .seed(SEED)
         .sim_system(script)
         .plugin(EmberHop)
-        .run_headless(40, |ctx| refused = set.mount(ctx).err());
+        .run_headless_with(40, |ctx| refused = set.mount(ctx).err());
     let _ = std::fs::remove_dir_all(dir);
     (world, refused)
 }
@@ -267,7 +267,7 @@ fn a_code_mod_crawls_the_frost_drip_and_turns_where_the_games_own_rule_would() {
             }
         })
         .plugin(EmberHop)
-        .run_headless(400, |ctx| set.take().unwrap().mount(ctx).expect("the mod mounts"));
+        .run_headless_with(400, |ctx| set.take().unwrap().mount(ctx).expect("the mod mounts"));
     let _ = std::fs::remove_dir_all(dir);
     let s = state.borrow();
     let steps = &s.2;

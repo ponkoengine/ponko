@@ -213,7 +213,7 @@ impl Random {
     ///         w.0 += random.of(e).range(-0.1, 0.1);
     ///     });
     /// }
-    /// # Game::new("t", 1, 1).sim_system(wander).run_headless(1, |_| {});
+    /// # Game::new("t", 1, 1).sim_system(wander).run_headless(1);
     /// ```
     #[inline]
     #[must_use]

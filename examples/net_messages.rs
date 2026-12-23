@@ -71,6 +71,6 @@ fn play(endpoint: NetMessages, system: fn(&mut Ctx)) -> World {
         .sim_system(system)
         // A headless run doesn't wait for the display: don't spin.
         .sim_system(|_: &mut Ctx| std::thread::sleep(Duration::from_millis(1)))
-        .run_headless(5000, |_| {})
+        .run_headless(5000)
 }
 // ANCHOR_END: play

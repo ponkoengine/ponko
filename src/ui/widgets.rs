@@ -187,9 +187,18 @@ impl WidgetState {
     }
 }
 
+/// The room a scrolling widget keeps at its right for the thumb.
+pub(super) const SCROLLBAR: f32 = 12.0;
+
 /// The widgets that scroll their children.
 pub(super) fn scrolls(widget: UiWidget) -> bool {
-    matches!(widget, UiWidget::Scroll | UiWidget::List)
+    scrolls_nodes(widget) || widget == UiWidget::List
+}
+
+/// The widgets that scroll the nodes in them: a list scrolls over its items
+/// and has nodes only for the rows it shows.
+pub(super) fn scrolls_nodes(widget: UiWidget) -> bool {
+    matches!(widget, UiWidget::Scroll | UiWidget::Menu)
 }
 
 /// The widgets that keep a line's height with no text.
@@ -1529,8 +1538,14 @@ impl Ui {
             let w = self.measure.layout(entry, font, theme.text_size * k, false).x / k;
             width = width.max(w + 2.0 * theme.spacing + 2.0 * pad);
         }
-        let height = entries.len() as f32 * item_height + 2.0 * pad;
         let view = self.viewport / scale;
+        // Never taller than the window: the entries that don't fit scroll.
+        let mut height = entries.len() as f32 * item_height + 2.0 * pad;
+        if height > view.y {
+            height = view.y;
+            width += SCROLLBAR;
+        }
+        width = width.min(view.x);
         let mut pos = at / scale;
         if pos.y + height > view.y {
             // Above the owner when there is no room below.
@@ -1578,8 +1593,11 @@ impl Ui {
         self.focus = first;
         self.widgets.focus_by_keys = true;
         self.widgets.popup = Some(Popup { root, owner, context });
-        // Placed now, so the rest of the frame can focus and hit it.
+        // Placed now, so the rest of the frame can focus and hit it, and
+        // scrolled to the chosen entry.
         let viewport = self.viewport;
+        self.layout(viewport);
+        self.reveal_focus();
         self.layout(viewport);
     }
 

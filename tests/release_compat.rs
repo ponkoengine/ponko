@@ -235,7 +235,7 @@ fn every_releases_saved_world_loads_as_a_scene() {
     for dir in releases_with("world.json") {
         let release = tag(&dir);
         let file = TempAsset::with_contents("release-scene.json", &text(&dir.join("world.json")));
-        let mut world = Game::new("release compat", 1, 1).run_headless(0, |ctx| {
+        let mut world = Game::new("release compat", 1, 1).run_headless_with(0, |ctx| {
             reflect_all(&mut ctx.world);
             ctx.world.spawn((Team(99),)); // replaced by the scene
             ctx.load_scene(file.name())
@@ -251,7 +251,7 @@ fn every_releases_prefab_spawns_with_its_saved_components() {
         let release = tag(&dir);
         let file = TempAsset::with_contents("release-prefab.json", &text(&dir.join("prefab.json")));
         let mut spawned = None;
-        let world = Game::new("release compat", 1, 1).run_headless(0, |ctx| {
+        let world = Game::new("release compat", 1, 1).run_headless_with(0, |ctx| {
             reflect_all(&mut ctx.world);
             spawned = Some(
                 ctx.spawn_prefab(file.name(), vec2(10.0, 20.0))

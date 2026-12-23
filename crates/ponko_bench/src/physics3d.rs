@@ -64,7 +64,7 @@ pub fn run(b: &mut Bench) {
             |_| {
                 let world = Game::new("bench", 1, 1)
                     .physics3d(vec3(0.0, -9.81, 0.0))
-                    .run_headless(TICKS, |ctx| {
+                    .run_headless_with(TICKS, |ctx| {
                         for (at, size) in walls(width) {
                             ctx.world
                                 .spawn((Transform3D::at(at), RigidBody3D::fixed(), Collider3D::cuboid(size)));
@@ -137,7 +137,7 @@ pub fn run(b: &mut Bench) {
                         });
                     })
                     .physics3d(vec3(0.0, -9.81, 0.0))
-                    .run_headless(TICKS, |ctx| {
+                    .run_headless_with(TICKS, |ctx| {
                         let cells = 65;
                         let heights: Vec<f32> = (0..cells * cells)
                             .map(|i| {
@@ -185,7 +185,7 @@ pub fn run(b: &mut Bench) {
                         });
                     })
                     .physics3d(vec3(0.0, -9.81, 0.0))
-                    .run_headless(TICKS, |ctx| {
+                    .run_headless_with(TICKS, |ctx| {
                         let cells = 129;
                         let heights: Vec<f32> = (0..cells * cells)
                             .map(|i| {
@@ -242,7 +242,7 @@ pub fn run(b: &mut Bench) {
                     std::hint::black_box(found);
                 })
                 .physics3d(Vec3::ZERO)
-                .run_headless(50, |ctx| {
+                .run_headless_with(50, |ctx| {
                     let bodies = (0..10_000)
                         .map(|i| {
                             let at = vec3((i % 100) as f32 * 2.0, 0.0, (i / 100) as f32 * 2.0);
@@ -290,7 +290,7 @@ pub fn run(b: &mut Bench) {
                     LAST_LIVE.store(live_bytes(), std::sync::atomic::Ordering::Relaxed);
                 })
                 .physics3d(Vec3::ZERO)
-                .run_headless(TICKS, |ctx| {
+                .run_headless_with(TICKS, |ctx| {
                     ctx.world.insert_resource(Bodies(Vec::new()));
                 });
             let at_end = LAST_LIVE.load(std::sync::atomic::Ordering::Relaxed);
@@ -352,7 +352,7 @@ fn stepped(level: &[(Vec3, bool)]) -> Physics3D {
                 *slot.borrow_mut() = Some(std::mem::take(&mut ctx.physics3d));
             }
         })
-        .run_headless(2, move |ctx| {
+        .run_headless_with(2, move |ctx| {
             for &(at, round) in &level {
                 let collider = if round {
                     Collider3D::sphere(0.5)
@@ -511,7 +511,7 @@ fn heightfield_copies(b: &mut Bench) {
                             }
                         }
                     })
-                    .run_headless(2 * COPIES, |ctx| {
+                    .run_headless_with(2 * COPIES, |ctx| {
                         *mesh.borrow_mut() = Some(ctx.physics3d.heightfield(&heights, 256.0));
                     });
                 std::hint::black_box(world);

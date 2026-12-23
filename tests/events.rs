@@ -37,7 +37,7 @@ fn readers_after_the_sender_see_events_in_the_same_tick() {
     let world = Game::new("events", 320, 240)
         .sim_system(send_ping)
         .sim_system(reader("after"))
-        .run_headless(3, setup);
+        .run_headless_with(3, setup);
     assert_eq!(seen_by(&world, "after"), [(0, 0), (1, 1), (2, 2)]);
 }
 
@@ -46,7 +46,7 @@ fn readers_before_the_sender_see_events_next_tick() {
     let world = Game::new("events", 320, 240)
         .sim_system(reader("before"))
         .sim_system(send_ping)
-        .run_headless(3, setup);
+        .run_headless_with(3, setup);
     assert_eq!(seen_by(&world, "before"), [(1, 0), (2, 1)]);
 }
 
@@ -57,7 +57,7 @@ fn every_reader_sees_every_event_exactly_once() {
         .sim_system(send_ping)
         .sim_system(reader("b"))
         .sim_system(reader("c"))
-        .run_headless(50, setup);
+        .run_headless_with(50, setup);
     let pings = |name| seen_by(&world, name).iter().map(|s| s.1).collect::<Vec<_>>();
     let all: Vec<u64> = (0..50).collect();
     assert_eq!(pings("a"), all[..49]);
@@ -70,7 +70,7 @@ fn slow_systems_see_every_event_since_their_last_run() {
     let world = Game::new("events", 320, 240)
         .sim_system(send_ping)
         .add(Phase::AfterPhysics, reader("slow").every(4))
-        .run_headless(12, setup);
+        .run_headless_with(12, setup);
     let got: Vec<u64> = seen_by(&world, "slow").iter().map(|s| s.1).collect();
     let all: Vec<u64> = (0..12).collect();
     assert_eq!(got, all[..got.len()], "none skipped, in order");
@@ -81,7 +81,7 @@ fn slow_systems_see_every_event_since_their_last_run() {
 fn events_sent_in_setup_reach_sim_systems() {
     let world = Game::new("events", 320, 240)
         .sim_system(reader("r"))
-        .run_headless(2, |ctx| {
+        .run_headless_with(2, |ctx| {
             setup(ctx);
             ctx.events.send(Ping(99));
         });
@@ -117,7 +117,7 @@ fn events_can_be_sent_from_inside_a_query() {
     let world = Game::new("events", 320, 240)
         .sim_system(deaths)
         .sim_system(funerals)
-        .run_headless(1, |ctx| {
+        .run_headless_with(1, |ctx| {
             for hp in [0, 3, -1, 5] {
                 ctx.world.spawn((Health(hp),));
             }
@@ -133,7 +133,7 @@ fn old_events_are_dropped() {
             let kept = ctx.events.peek::<Ping>().len();
             ctx.world.resource_mut::<Seen>().0.push(("kept", 0, kept as u64));
         })
-        .run_headless(100, setup);
+        .run_headless_with(100, setup);
     let most = seen_by(&world, "kept").iter().map(|s| s.1).max().unwrap();
     assert!(most <= 3, "only the last couple of ticks are kept, saw {most}");
 }
@@ -152,7 +152,7 @@ fn setup_tools(ctx: &mut Ctx) {
 
 #[test]
 fn reflecting_an_event_type_twice_is_fine() {
-    Game::new("events", 320, 240).run_headless(0, |ctx| {
+    Game::new("events", 320, 240).run_headless_with(0, |ctx| {
         setup_tools(ctx);
         setup_tools(ctx);
         ctx.events.send(Scored { points: 3 });
@@ -168,7 +168,7 @@ mod other {
 #[test]
 #[should_panic(expected = "two event types would both be named `Scored`")]
 fn two_event_types_with_one_name_are_refused() {
-    Game::new("events", 320, 240).run_headless(0, |ctx| {
+    Game::new("events", 320, 240).run_headless_with(0, |ctx| {
         ctx.events.reflect::<Scored>();
         ctx.events.reflect::<other::Scored>();
     });

@@ -295,7 +295,7 @@ impl UiStep {
 ///     .at(1, InputEvent::Key(Key::Space, true))
 ///     .expect(1, ScenarioCheck::action("jump").pressed(true).down(true))
 ///     .expect(2, ScenarioCheck::action("jump").pressed(false).down(true));
-/// let (_world, report) = Game::new("Jump", 1, 1).run_headless_scenario(scenario, |ctx| {
+/// let (_world, report) = Game::new("Jump", 1, 1).run_headless_scenario_with(scenario, |ctx| {
 ///     ctx.input.set_action("jump", Action::Button(vec![ButtonBinding::Key(Key::Space)]));
 /// });
 /// assert!(report.passed());
@@ -357,7 +357,7 @@ impl InputScenario {
     /// use ponko::scenario::InputScenario;
     /// let pad = Gamepad::from_slot(0).unwrap();
     /// let scenario = InputScenario::new().connect_gamepad(0, pad, GamepadInfo::new("Xbox Controller"));
-    /// Game::new("t", 1, 1).input_scenario(scenario).run_headless(1, move |_| {});
+    /// Game::new("t", 1, 1).input_scenario(scenario).run_headless_with(1, move |_| {});
     /// let again = InputScenario::from_value(&InputScenario::new()
     ///     .connect_gamepad(0, pad, GamepadInfo::new("Xbox Controller")).to_json()).unwrap();
     /// assert_eq!(again.step_count(), 1);
@@ -940,7 +940,7 @@ impl ScenarioReport {
     /// ```
     /// use ponko::prelude::*;
     /// let scenario = ponko::scenario::InputScenario::new().at(1, ponko::actions::InputEvent::Key(Key::Space, true));
-    /// let (_world, report) = Game::new("t", 1, 1).run_headless_scenario(scenario, |_| {});
+    /// let (_world, report) = Game::new("t", 1, 1).run_headless_scenario(scenario);
     /// report.assert_passed();
     /// ```
     #[track_caller]
@@ -1180,7 +1180,7 @@ impl Ctx {
     ///             ctx.world.resource_mut::<PressedOn>().0 = Some(tick);
     ///         }
     ///     });
-    /// let world = game.run_headless(6, |ctx| ctx.world.insert_resource(PressedOn(None)));
+    /// let world = game.run_headless_with(6, |ctx| ctx.world.insert_resource(PressedOn(None)));
     /// assert_eq!(world.resource::<ponko::scenario::ScenarioReport>().start_tick, 4);
     /// assert_eq!(world.resource::<PressedOn>().0, Some(4), "fed before tick 4's systems");
     /// ```
@@ -1205,7 +1205,7 @@ impl Ctx {
     ///     }
     /// });
     /// let scenario = ponko::scenario::InputScenario::new().at(0, ponko::actions::InputEvent::Key(Key::Space, true)).duration(10);
-    /// let (world, report) = game.run_headless_scenario(scenario, |_| {});
+    /// let (world, report) = game.run_headless_scenario(scenario);
     /// assert_eq!(report.status, ponko::scenario::ScenarioStatus::Cancelled);
     /// ```
     pub fn cancel_scenario(&mut self) -> bool {

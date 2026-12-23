@@ -212,7 +212,7 @@ fn described_c_components_hash_their_fields_only() {
 #[test]
 fn engine_components_are_hashed_in_a_game() {
     let hash_with = |color: Color| {
-        let world = Game::new("t", 1, 1).run_headless(0, |ctx| {
+        let world = Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let t = ctx.gfx.create_texture(1, 1, &[255; 4]);
             let mut sprite = Sprite::new(t);
             sprite.color = color;
@@ -239,7 +239,7 @@ fn a_deterministic_game_hashes_alike_run_after_run() {
                     p.1 += j.y;
                 }
             })
-            .run_headless(30, |ctx| {
+            .run_headless_with(30, |ctx| {
                 ctx.world.reflect::<Pos>();
                 for i in 0..64 {
                     ctx.world.spawn((Pos(i as f32, 0.0),));

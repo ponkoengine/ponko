@@ -63,7 +63,7 @@ use ponko_ecs::World;
 ///             }
 ///             std::thread::sleep(Duration::from_millis(1)); // headless runs don't pace themselves
 ///         })
-///         .run_headless(5000, |_| {})
+///         .run_headless(5000)
 /// });
 /// let world = Game::new("guest", 1, 1)
 ///     .messages(guest)
@@ -85,7 +85,7 @@ use ponko_ecs::World;
 ///         }
 ///         std::thread::sleep(Duration::from_millis(1));
 ///     })
-///     .run_headless(5000, |_| {});
+///     .run_headless(5000);
 /// assert_eq!(world.resource::<Vec<u8>>(), b"hi");
 /// host.join().unwrap();
 /// ```
@@ -134,7 +134,7 @@ impl Networking {
     /// ```
     /// # use ponko::net::*;
     /// # use ponko::prelude::*;
-    /// let world = Game::new("t", 1, 1).run_headless(1, |ctx| {
+    /// let world = Game::new("t", 1, 1).run_headless_with(1, |ctx| {
     ///     assert!(ctx.net.message_error().is_none());
     /// });
     /// # let _ = world;
@@ -161,7 +161,7 @@ impl Networking {
     /// use ponko::net::GameRollback;
     /// use ponko::prelude::*;
     ///
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.net.start_rollback(GameRollback::<u8>::new(2, 0).input_delay(1));
     ///     assert!(ctx.net.rollback::<u8>().is_some());
     ///     assert!(ctx.net.rollback::<i32>().is_none()); // another input type
@@ -238,7 +238,7 @@ impl Networking {
     /// ```
     /// # use ponko::net::*;
     /// # use ponko::prelude::*;
-    /// let world = Game::new("t", 1, 1).run_headless(1, |ctx| {
+    /// let world = Game::new("t", 1, 1).run_headless_with(1, |ctx| {
     ///     // Reading and writing in one call works, as it does on `Net`.
     ///     ctx.net.set_input(&(ctx.net.player(), ctx.net.players()));
     ///     assert_eq!(ctx.net.state(), NetState::Offline);
@@ -253,7 +253,7 @@ impl Networking {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(1, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(1, |ctx| {
     ///     assert_eq!(ctx.net.players(), 1); // offline: just this player
     /// });
     /// ```
@@ -266,7 +266,7 @@ impl Networking {
     /// ```
     /// # use ponko::net::NetState;
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(1, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(1, |ctx| {
     ///     assert_eq!(ctx.net.state(), NetState::Offline);
     /// });
     /// ```
@@ -278,7 +278,7 @@ impl Networking {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(1, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(1, |ctx| {
     ///     assert!(ctx.net.error().is_none());
     /// });
     /// ```
@@ -334,7 +334,7 @@ impl Networking {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(1, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(1, |ctx| {
     ///     // No such player: no input.
     ///     assert_eq!(ctx.net.input::<u8>(5), None);
     /// });

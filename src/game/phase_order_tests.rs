@@ -199,7 +199,7 @@ mod positional_audio {
                 let voices = ctx.audio.backend.spatial.voice_positions().len();
                 s.borrow_mut().push((started, voices));
             })
-            .run_headless(3, |ctx| {
+            .run_headless_with(3, |ctx| {
                 let sound = ctx.audio.create(100, &[0.0; 100]);
                 ctx.world.spawn((
                     Transform3D::default(),

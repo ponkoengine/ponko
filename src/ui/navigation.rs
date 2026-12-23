@@ -643,7 +643,7 @@ impl Ui {
     fn scroll_around(&self, id: UiId) -> Option<UiId> {
         let mut at = self.parent(id);
         while let Some(a) = at {
-            if self.widget(a) == Some(UiWidget::Scroll) {
+            if self.widget(a).is_some_and(super::widgets::scrolls_nodes) {
                 return Some(a);
             }
             at = self.parent(a);
@@ -725,8 +725,9 @@ impl Ui {
 
     /// Page Up, Page Down, Home, End and the right stick: they scroll the
     /// area the focus is on or in, the keys else the one under the pointer.
-    /// On a list the keys move the choice.
-    pub(super) fn scroll_keys(&mut self, input: &UiInput, steps: KeySteps) {
+    /// On a list the keys move the choice, in a pop-up the focus: true if the
+    /// focus moved.
+    pub(super) fn scroll_keys(&mut self, input: &UiInput, steps: KeySteps) -> bool {
         let focused = self.focus.and_then(|id| Some((id, self.widget(id)?)));
         let (mut home, mut end) = (input.home, input.end);
         if let Some((_, UiWidget::TextInput)) = focused {
@@ -742,11 +743,14 @@ impl Ui {
             n.scroll = n.scroll.clamp(Vec2::ZERO, n.max_scroll);
         }
         if steps.page == 0.0 && !home && !end {
-            return;
+            return false;
         }
         if let Some((list, UiWidget::List)) = focused {
             self.page_list(list, steps.page, home, end);
-            return;
+            return false;
+        }
+        if let Some((entry, UiWidget::MenuItem)) = focused {
+            return self.page_menu(entry, steps.page, home, end);
         }
         let area = self
             .scrolling_area(self.focus)
@@ -763,6 +767,32 @@ impl Ui {
             };
             n.scroll.y = to.clamp(0.0, n.max_scroll.y);
         }
+        false
+    }
+
+    /// Moves the focus from pop-up entry `entry` by the entries seen at once,
+    /// or to an end.
+    fn page_menu(&mut self, entry: UiId, page: f32, home: bool, end: bool) -> bool {
+        let (Some(from), Some(menu)) = (self.node(entry), self.parent(entry).and_then(|m| self.node(m))) else {
+            return false;
+        };
+        let Some(at) = menu.children.iter().position(|&c| c == entry) else {
+            return false;
+        };
+        let last = menu.children.len() - 1;
+        let seen = (menu.rect.size().y / from.rect.size().y.max(1.0)).floor().max(1.0) as usize;
+        let to = if home {
+            0
+        } else if end {
+            last
+        } else if page < 0.0 {
+            at.saturating_sub(seen)
+        } else {
+            (at + seen).min(last)
+        };
+        self.focus = Some(menu.children[to]);
+        self.widgets.focus_by_keys = true;
+        true
     }
 
     /// The nearest of `id` and the nodes around it with something to scroll.

@@ -667,7 +667,7 @@ pub fn run(b: &mut Bench) {
                     ctx.gfx.save_screenshot(path.clone());
                 }
             })
-            .try_run_headless(total, move |ctx| {
+            .try_run_headless_with(total, move |ctx| {
                 *bl.borrow_mut() = build(ctx, setup, &mut waiting.borrow_mut());
             });
         if let Err(reason) = result {

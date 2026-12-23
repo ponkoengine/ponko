@@ -258,7 +258,7 @@ fn explain(ctx: &mut Ctx) {
         println!("{} waits for {}: {:?}", system.name, earlier.name, blocked.conflicts);
     }
 }
-# Game::new("t", 1, 1).sim_system(explain).run_headless(1, |_| {});
+# Game::new("t", 1, 1).sim_system(explain).run_headless(1);
 ```
 
 From C, `ponko_ctx_ecs_diagnostics` writes the same answer as JSON, the

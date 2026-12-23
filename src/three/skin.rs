@@ -491,7 +491,7 @@ impl MeshSkin {
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let mut quad = ponko::render::MeshData::plane(1.0);
 ///     let mut up = vec![Vec3::ZERO; quad.positions.len()];
 ///     up[0] = vec3(0.0, 0.5, 0.0);

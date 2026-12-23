@@ -462,7 +462,7 @@ impl Collider3D {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("t", 1, 1).physics3d(Vec3::ZERO).run_headless(1, |ctx| {
+    /// Game::new("t", 1, 1).physics3d(Vec3::ZERO).run_headless_with(1, |ctx| {
     ///     let ground = ctx.physics3d.heightfield(&[0.0; 3 * 3], 10.0);
     ///     ctx.world.spawn((ponko::d3::Transform::default(), ponko::d3::RigidBody::fixed(), ponko::d3::Collider::mesh(ground)));
     /// });
@@ -481,7 +481,7 @@ impl Collider3D {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("t", 1, 1).physics3d(Vec3::ZERO).run_headless(1, |ctx| {
+    /// Game::new("t", 1, 1).physics3d(Vec3::ZERO).run_headless_with(1, |ctx| {
     ///     let corners = [vec3(0.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0)];
     ///     let rock = ctx.physics3d.convex_hull(&corners).expect("a hull");
     ///     for (x, size) in [(0.0, 1.0), (5.0, 3.0)] {
@@ -943,7 +943,7 @@ impl Physics3D {
     ///     let n = ctx.physics3d.body_count();
     ///     ctx.world.insert_resource(Bodies(n));
     /// }
-    /// let world = Game::new("t", 1, 1).physics3d(Vec3::ZERO).sim_system(count).run_headless(3, |ctx| {
+    /// let world = Game::new("t", 1, 1).physics3d(Vec3::ZERO).sim_system(count).run_headless_with(3, |ctx| {
     ///     ctx.world.spawn((ponko::d3::Transform::default(), ponko::d3::RigidBody::dynamic(), ponko::d3::Collider::sphere(0.5)));
     /// });
     /// assert_eq!(world.resource::<Bodies>().0, 1);
@@ -1008,7 +1008,7 @@ impl Physics3D {
     ///     let kicked = ctx.physics3d.apply_impulse(ball, vec3(5.0, 0.0, 0.0));
     ///     ctx.world.insert_resource(Kicked(kicked));
     /// }
-    /// let world = Game::new("t", 1, 1).physics3d(Vec3::ZERO).sim_system(kick).run_headless(3, |ctx| {
+    /// let world = Game::new("t", 1, 1).physics3d(Vec3::ZERO).sim_system(kick).run_headless_with(3, |ctx| {
     ///     let ball = ctx.world.spawn((ponko::d3::Transform::default(), ponko::d3::RigidBody::dynamic(), ponko::d3::Collider::sphere(0.5)));
     ///     ctx.world.insert_resource(Ball(ball));
     /// });
@@ -1055,7 +1055,7 @@ impl Physics3D {
     ///     let mass = ctx.physics3d.mass(ball);
     ///     ctx.world.insert_resource(Weight(mass));
     /// }
-    /// let world = Game::new("t", 1, 1).physics3d(Vec3::ZERO).sim_system(weigh).run_headless(3, |ctx| {
+    /// let world = Game::new("t", 1, 1).physics3d(Vec3::ZERO).sim_system(weigh).run_headless_with(3, |ctx| {
     ///     let ball = ctx.world.spawn((ponko::d3::Transform::default(), ponko::d3::RigidBody::dynamic(), ponko::d3::Collider::sphere(0.5)));
     ///     ctx.world.insert_resource(Ball(ball));
     /// });
@@ -1086,7 +1086,7 @@ impl Physics3D {
     ///     let at = ctx.physics3d.position(ball);
     ///     ctx.world.insert_resource(Where(at));
     /// }
-    /// let world = Game::new("t", 1, 1).physics3d(Vec3::ZERO).sim_system(look).run_headless(3, |ctx| {
+    /// let world = Game::new("t", 1, 1).physics3d(Vec3::ZERO).sim_system(look).run_headless_with(3, |ctx| {
     ///     let at = ponko::d3::Transform::at(vec3(1.0, 2.0, 3.0));
     ///     let ball = ctx.world.spawn((at, ponko::d3::RigidBody::dynamic(), ponko::d3::Collider::sphere(0.5)));
     ///     ctx.world.insert_resource(Ball(ball));
@@ -1109,7 +1109,7 @@ impl Physics3D {
     ///     let turned = ctx.physics3d.rotation(ball);
     ///     ctx.world.insert_resource(Turned(turned));
     /// }
-    /// let world = Game::new("t", 1, 1).physics3d(Vec3::ZERO).sim_system(look).run_headless(3, |ctx| {
+    /// let world = Game::new("t", 1, 1).physics3d(Vec3::ZERO).sim_system(look).run_headless_with(3, |ctx| {
     ///     let ball = ctx.world.spawn((ponko::d3::Transform::default(), ponko::d3::RigidBody::dynamic(), ponko::d3::Collider::sphere(0.5)));
     ///     ctx.world.insert_resource(Ball(ball));
     /// });

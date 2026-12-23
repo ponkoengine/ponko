@@ -20,7 +20,7 @@ fn add_console(game: Game) -> Game {
 fn the_cookbook_console_registers_an_integer_command() {
     add_console(Game::new("Console", 1, 1))
         .developer_console(true)
-        .run_headless(0, |ctx| {
+        .run_headless_with(0, |ctx| {
             assert_eq!(Console::run(ctx, "echo 42").unwrap(), "Count: 42");
             assert_eq!(Console::run(ctx, "show_paths true").unwrap(), "true");
         });
@@ -46,7 +46,7 @@ fn commands_receive_validated_arguments_and_variables_keep_their_type() {
             },
         )
         .console_variable("show_paths", "Show path debug lines", ConsoleValue::Bool(false))
-        .run_headless(0, |ctx| {
+        .run_headless_with(0, |ctx| {
             let help = Console::run(ctx, "help").unwrap();
             assert!(help.contains("give <item:text> <count:integer>"));
             assert!(help.contains("show_paths [value:bool]"));
@@ -70,7 +70,7 @@ fn malformed_or_duplicate_registrations_fail_before_setup() {
         .console_variable("level", "Level", ConsoleValue::Integer(1))
         .console_command("level", "Get level", &[], |_, _| Ok(String::new()));
     let error = game
-        .try_run_headless(0, |_| -> () { panic!("startup must fail") })
+        .try_run_headless_with(0, |_| -> () { panic!("startup must fail") })
         .err()
         .unwrap();
     assert!(error.message().contains("level"));
@@ -88,7 +88,7 @@ fn a_command_can_run_other_entries_but_not_itself_while_running() {
         .console_command("again", "Run itself", &[], |ctx, _| {
             Ok(Console::run(ctx, "again").unwrap_err().message().to_string())
         })
-        .run_headless(0, |ctx| {
+        .run_headless_with(0, |ctx| {
             assert_eq!(Console::run(ctx, "fast").unwrap(), "5");
             assert_eq!(ctx.console.value("speed"), Some(&ConsoleValue::Integer(5)));
             assert!(Console::run(ctx, "again").unwrap().contains("already running"));
@@ -102,7 +102,7 @@ fn disabling_the_console_blocks_execution_and_preserves_variable_defaults() {
     Game::new("Console", 1, 1)
         .developer_console(false)
         .console_variable("gravity", "Gravity scale", ConsoleValue::Float(1.0))
-        .run_headless(0, |ctx| {
+        .run_headless_with(0, |ctx| {
             assert!(
                 Console::run(ctx, "gravity 0")
                     .unwrap_err()
@@ -154,7 +154,7 @@ fn retained_overlay_opens_completes_submits_and_recalls_input_without_a_window()
                 _ => {}
             }
         })
-        .run_headless(6, |ctx| tap(ctx, Key::F8));
+        .run_headless_with(6, |ctx| tap(ctx, Key::F8));
 }
 
 #[test]
@@ -162,7 +162,7 @@ fn parser_preserves_empty_unicode_and_escaped_text_arguments() {
     Game::new("Console", 1, 1)
         .developer_console(true)
         .console_variable("message", "A message", ConsoleValue::Text("Ready".into()))
-        .run_headless(0, |ctx| {
+        .run_headless_with(0, |ctx| {
             assert_eq!(Console::run(ctx, r#"message 'résumé 工作'"#).unwrap(), "résumé 工作");
             assert_eq!(Console::run(ctx, r#"message Résumé\ 1"#).unwrap(), "Résumé 1");
             assert_eq!(
@@ -186,7 +186,7 @@ fn parser_preserves_empty_unicode_and_escaped_text_arguments() {
 fn registration_enables_the_console_by_default_only_in_debug_builds() {
     Game::new("Console", 1, 1)
         .console_variable("scale", "Scale", ConsoleValue::Float(1.0))
-        .run_headless(0, |ctx| {
+        .run_headless_with(0, |ctx| {
             assert_eq!(Console::run(ctx, "help").is_ok(), cfg!(debug_assertions));
             assert_eq!(ctx.console.value("scale"), Some(&ConsoleValue::Float(1.0)));
         });

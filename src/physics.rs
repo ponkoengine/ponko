@@ -680,7 +680,7 @@ impl Physics {
     ///     let n = ctx.physics.body_count();
     ///     ctx.world.insert_resource(Bodies(n));
     /// }
-    /// let world = Game::new("t", 1, 1).physics(Vec2::ZERO).sim_system(count).run_headless(3, |ctx| {
+    /// let world = Game::new("t", 1, 1).physics(Vec2::ZERO).sim_system(count).run_headless_with(3, |ctx| {
     ///     ctx.world.spawn((ponko::d2::Transform::default(), ponko::d2::RigidBody::dynamic(), ponko::d2::Collider::circle(5.0)));
     /// });
     /// assert_eq!(world.resource::<Bodies>().0, 1);
@@ -726,7 +726,7 @@ impl Physics {
     ///     let kicked = ctx.physics.apply_impulse(ball, vec2(500.0, 0.0));
     ///     ctx.world.insert_resource(Kicked(kicked));
     /// }
-    /// let world = Game::new("t", 1, 1).physics(Vec2::ZERO).sim_system(kick).run_headless(3, |ctx| {
+    /// let world = Game::new("t", 1, 1).physics(Vec2::ZERO).sim_system(kick).run_headless_with(3, |ctx| {
     ///     let ball = ctx.world.spawn((ponko::d2::Transform::default(), ponko::d2::RigidBody::dynamic(), ponko::d2::Collider::circle(5.0)));
     ///     ctx.world.insert_resource(Ball(ball));
     /// });
@@ -756,7 +756,7 @@ impl Physics {
     ///     let mass = ctx.physics.mass(ball);
     ///     ctx.world.insert_resource(Weight(mass));
     /// }
-    /// let world = Game::new("t", 1, 1).physics(Vec2::ZERO).sim_system(weigh).run_headless(3, |ctx| {
+    /// let world = Game::new("t", 1, 1).physics(Vec2::ZERO).sim_system(weigh).run_headless_with(3, |ctx| {
     ///     let ball = ctx.world.spawn((ponko::d2::Transform::default(), ponko::d2::RigidBody::dynamic(), ponko::d2::Collider::circle(5.0)));
     ///     ctx.world.insert_resource(Ball(ball));
     /// });

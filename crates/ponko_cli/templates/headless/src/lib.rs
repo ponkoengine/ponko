@@ -34,7 +34,7 @@ pub struct Bounces(pub u64);
 pub const TITLE: &str = "{{project-name}}";
 
 /// The whole simulation, ready to `run_headless(ticks)`.
-pub fn simulation() -> ConfiguredGame {
+pub fn simulation() -> Game {
     Game::new(TITLE, 1, 1).sim_system(walk).setup(setup)
 }
 

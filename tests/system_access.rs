@@ -165,7 +165,7 @@ fn the_report_lists_which_declared_systems_could_run_together() {
 
 #[test]
 fn declared_systems_run_in_order_like_any_other() {
-    let world = game().run_headless(2, |ctx| {
+    let world = game().run_headless_with(2, |ctx| {
         ctx.world.insert_resource(Gravity(1.0));
         ctx.world.spawn((Pos(0.0), Vel(0.0), Health(10)));
     });
@@ -192,7 +192,7 @@ impl QueryOne for World {
 fn run_one(access: SystemAccess, system: impl FnMut(&mut Ctx) + 'static) -> World {
     Game::new("access", 320, 240)
         .add(Phase::AfterPhysics, system.access(access))
-        .run_headless(1, |ctx| {
+        .run_headless_with(1, |ctx| {
             ctx.world.insert_resource(Score(0));
             ctx.world.spawn((Pos(0.0), Vel(1.0)));
         })
@@ -334,7 +334,7 @@ mod named {
                         .read_events_named(std::any::type_name::<Hit>()),
                 ),
             )
-            .run_headless(1, |ctx| {
+            .run_headless_with(1, |ctx| {
                 store(ctx);
                 ctx.world.spawn((Pos(0.0),));
             });
@@ -375,7 +375,7 @@ mod named {
                 })
                 .access(SystemAccess::new()),
             )
-            .run_headless(1, store);
+            .run_headless_with(1, store);
     }
 
     #[cfg(debug_assertions)]
@@ -391,7 +391,7 @@ mod named {
                 })
                 .access(SystemAccess::new().read_events_named(std::any::type_name::<Hit>())),
             )
-            .run_headless(1, |_| {});
+            .run_headless(1);
     }
 
     #[test]
@@ -405,7 +405,7 @@ mod named {
                 })
                 .access(SystemAccess::new().read_named(std::any::type_name::<Pos>())),
             )
-            .run_headless(1, |ctx| {
+            .run_headless_with(1, |ctx| {
                 ctx.world.spawn((Pos(0.0),));
             });
         assert_eq!(world.query::<&Pos>().count(), 1);
