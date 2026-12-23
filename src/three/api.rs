@@ -17,6 +17,26 @@ use crate::gfx::Graphics;
 /// A level of detail's index ranges, each with its material's index in
 /// the file.
 type LevelParts = Vec<(Range<u32>, usize)>;
+
+/// A cheaper level of detail of a decoded file, ready to make a mesh of.
+pub(super) struct LevelData {
+    pub data: MeshData,
+    parts: LevelParts,
+    pub error: f32,
+    pub skin: Option<MeshSkin>,
+    pub morph_defaults: Vec<f32>,
+}
+
+impl LevelData {
+    /// Its parts with the file's materials.
+    pub fn parts_with(&self, materials: &[Material]) -> Vec<(Range<u32>, Material)> {
+        self.parts
+            .iter()
+            .filter_map(|(range, m)| Some((range.clone(), *materials.get(*m)?)))
+            .collect()
+    }
+}
+use crate::hot_reload::Asset;
 use crate::{assets, ctx::Ctx};
 use ponko_ecs::World;
 
@@ -1693,8 +1713,11 @@ impl Graphics {
     /// Loading the same file again returns the same meshes. The levels are
     /// made when this is first called for a file: a file loaded with
     /// `load_mesh` first is read again then. [`unload_mesh`](Self::unload_mesh)
-    /// frees them with the full mesh. A file changed on disk while the game
-    /// runs reloads its full mesh but keeps its old levels.
+    /// frees them with the full mesh. With
+    /// [hot reload](crate::game::Game::hot_reload) on, a file exported again
+    /// while the game runs changes every level in place; a level the new
+    /// file no longer has draws the cheapest one that is left, and one it
+    /// adds comes with the next call.
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
@@ -1739,20 +1762,11 @@ impl Graphics {
         let found = self.asset_sources.find(path)?;
         let file = found.origin.clone();
         let bytes = found.into_bytes().map_err(|e| e.with_path(path))?;
-        let (mut loaded, image_keys) = self.decode_gltf(path, &bytes)?;
-        let cheaper = std::mem::take(&mut loaded.levels);
+        let (mut loaded, image_keys) = self.decode_gltf(path, &bytes, false)?;
         let size = loaded.data.extent();
         // Each level's corners and parts, before `loaded` goes to make
         // the full mesh.
-        let made: Vec<(MeshData, LevelParts, f32)> = cheaper
-            .into_iter()
-            .map(|level| (loaded.data.subset(&level.indices, None), level.parts, level.error))
-            .collect();
-        let skin = loaded
-            .skin
-            .as_ref()
-            .map(|s| (s.joints.clone(), s.slots.clone(), s.inverse_binds.clone()));
-        let morph_defaults = loaded.morph_defaults.clone();
+        let made = Self::take_levels(&mut loaded);
         let full = match self.assets3d.loaded.get(&file).copied().filter(|m| self.is_live(*m)) {
             Some(mesh) => mesh,
             None => self.mesh_from_loaded(path, file.clone(), loaded, image_keys),
@@ -1765,21 +1779,38 @@ impl Graphics {
                 self.free(level.mesh);
             }
         }
-        for (data, parts, error) in made {
-            let parts: Vec<(Range<u32>, Material)> = parts
-                .into_iter()
-                .filter_map(|(range, m)| Some((range, *materials.get(m)?)))
-                .collect();
-            let skin = skin
-                .as_ref()
-                .map(|(joints, slots, binds)| MeshSkin::new(joints.clone(), slots.clone(), binds.clone(), &data));
-            let mesh = self.mesh_from_parts(&data, &parts, skin, morph_defaults.clone());
+        for level in made {
+            let parts = level.parts_with(&materials);
+            let error = level.error;
+            let mesh = self.mesh_from_parts(&level.data, &parts, level.skin, level.morph_defaults);
             self.asset_ledger.own(crate::inventory::AssetClass::Mesh, mesh.id, path);
             levels.push(crate::render::MeshLevel::new(mesh, error));
         }
         let levels = crate::render::MeshLevels::new(size, levels);
         self.assets3d.loaded_levels.insert(file, levels.clone());
         Ok(levels)
+    }
+
+    /// Takes the cheaper levels of detail out of `loaded`, each with all it
+    /// takes to make its mesh.
+    pub(super) fn take_levels(loaded: &mut gltf::Loaded) -> Vec<LevelData> {
+        std::mem::take(&mut loaded.levels)
+            .into_iter()
+            .map(|level| {
+                let data = loaded.data.subset(&level.indices, None);
+                let skin = loaded
+                    .skin
+                    .as_ref()
+                    .map(|s| MeshSkin::new(s.joints.clone(), s.slots.clone(), s.inverse_binds.clone(), &data));
+                LevelData {
+                    data,
+                    parts: level.parts,
+                    error: level.error,
+                    skin,
+                    morph_defaults: loaded.morph_defaults.clone(),
+                }
+            })
+            .collect()
     }
 
     /// Loads (or returns the cached) mesh `path`, and says where it was
@@ -1794,19 +1825,21 @@ impl Graphics {
         };
         let file = found.origin.clone();
         let bytes = found.into_bytes().map_err(|e| e.with_path(path))?;
-        let (loaded, image_keys) = self.decode_gltf(path, &bytes)?;
+        let (loaded, image_keys) = self.decode_gltf(path, &bytes, false)?;
         Ok((self.mesh_from_loaded(path, file.clone(), loaded, image_keys), file))
     }
 
     /// Decodes the glTF file `path` from `bytes` on the game thread, without
     /// the pixels of images another model already shares, and works out
-    /// each image's key (see [`image_keys`](Self::image_keys)).
+    /// each image's key (see [`image_keys`](Self::image_keys)). `refresh`:
+    /// the file is read again as it changed, and so are images that did
+    /// (see [`shared_image`](Self::shared_image)).
     pub(crate) fn decode_gltf(
         &self,
         path: &str,
         bytes: &[u8],
+        refresh: bool,
     ) -> Result<(gltf::Loaded, Vec<Option<SharedImage>>), crate::error::Error> {
-        let shared = &self.assets3d.shared_images;
         let sources = &self.asset_sources;
         // Each image file's key: where it is found, so the same name in two
         // sources is two images. Worked out once per file.
@@ -1828,7 +1861,7 @@ impl Graphics {
                 path,
                 bytes,
                 &mut |name| sources.read(name),
-                &|source| key_of(source).is_some_and(|key| shared.contains_key(&key)),
+                &|source| key_of(source).is_some_and(|key| self.shared_image(&key, refresh).is_some()),
                 gpu,
             )
         })
@@ -1868,7 +1901,6 @@ impl Graphics {
         };
         let bytes = found.into_bytes().map_err(|e| e.with_path(path))?;
         let reuse = reuse.filter(|meshes| !refresh && meshes.iter().flatten().all(|&m| self.is_live(m)));
-        let shared = &self.assets3d.shared_images;
         let sources = &self.asset_sources;
         // Every mesh is there and the file is as it was read: nothing to parse.
         let fits = |meshes: &[Option<Mesh>], nodes: &[gltf::LoadedNode]| {
@@ -1891,8 +1923,8 @@ impl Graphics {
                     &mut |name| sources.read(name),
                     &|source| {
                         reuse.is_some()
-                            || (!refresh
-                                && SharedImage::of(sources, source).is_some_and(|key| shared.contains_key(&key)))
+                            || SharedImage::of(sources, source)
+                                .is_some_and(|key| self.shared_image(&key, refresh).is_some())
                     },
                     gpu,
                 )
@@ -2018,6 +2050,21 @@ impl Graphics {
         }
     }
 
+    /// The texture models share for image `key`, if it was made and still
+    /// shows the image. While a model is read again (`refresh`), one whose
+    /// file changed since doesn't, until a model read again made it anew;
+    /// outside hot reload ([`Assets3D::image_changes`]) none does.
+    pub(super) fn shared_image(&self, key: &SharedImage, refresh: bool) -> Option<crate::texture::Texture> {
+        let texture = self.assets3d.shared_images.get(key).copied()?;
+        let current = !refresh
+            || self
+                .assets3d
+                .image_changes
+                .as_ref()
+                .is_some_and(|c| c.remade.contains(key) || !key.files().any(|f| c.files.contains(f)));
+        current.then_some(texture)
+    }
+
     /// The shared-image key of each image of a decoded glTF file (a file
     /// decoded on a worker, which can't look at the asset sources).
     pub(crate) fn image_keys(&self, loaded: &gltf::Loaded) -> Vec<Option<SharedImage>> {
@@ -2050,38 +2097,12 @@ impl Graphics {
             .iter()
             .map(|(range, m)| (range.clone(), materials[*m]))
             .collect();
-        // Clips that animate the file's materials (`KHR_animation_pointer`)
-        // now name the materials just made.
-        for (m, factors) in &loaded.material_factors {
-            if let Some(material) = materials.get(*m) {
-                self.assets3d.material_factors.insert(material.id, *factors);
-            }
-        }
-        let clips = loaded
-            .clips
-            .into_iter()
-            .zip(
-                loaded
-                    .clip_materials
-                    .into_iter()
-                    .chain(std::iter::repeat_with(Vec::new)),
-            )
-            .map(|(clip, animated)| {
-                if animated.is_empty() {
-                    return clip;
-                }
-                let mut tracks = clip.property_tracks().to_vec();
-                tracks.extend(animated.into_iter().filter_map(|(m, property, track)| {
-                    let material = *materials.get(m)?;
-                    Some(super::PropertyAnimation::new(
-                        super::AnimatedProperty::Material(material, property),
-                        track,
-                    ))
-                }));
-                // The loader keyed each value once, so this doesn't fail.
-                clip.clone().try_with_property_tracks(tracks).unwrap_or(clip)
-            })
-            .collect();
+        let clips = self.file_clips(
+            &materials,
+            &loaded.material_factors,
+            loaded.clips,
+            loaded.clip_materials,
+        );
         self.assets3d.loaded_clips.insert(file.clone(), clips);
         self.assets3d
             .loaded_placed
@@ -2098,7 +2119,8 @@ impl Graphics {
             mesh_skin
         });
         let mesh = self.mesh_from_parts(&loaded.data, &parts, skin, loaded.morph_defaults);
-        self.assets3d.loaded.insert(file.clone(), mesh);
+        self.watch_model(path, &file, Asset::Model, &loaded.files, &loaded.image_sources);
+        self.assets3d.loaded.insert(file, mesh);
         self.asset_ledger.own(crate::inventory::AssetClass::Mesh, mesh.id, path);
         self.mesh_names.set(mesh.id, path, mesh);
         let named = materials
@@ -2109,6 +2131,42 @@ impl Graphics {
         mesh
     }
 
+    /// The clips of a decoded glTF file whose materials are `materials`:
+    /// those that animate the file's materials (`KHR_animation_pointer`)
+    /// name them now.
+    pub(super) fn file_clips(
+        &mut self,
+        materials: &[Material],
+        factors: &[(usize, super::animated_material::MaterialFactors)],
+        clips: Vec<AnimationClip>,
+        clip_materials: Vec<Vec<(usize, super::MaterialProperty, super::AnimationTrack)>>,
+    ) -> Vec<AnimationClip> {
+        for (m, factors) in factors {
+            if let Some(material) = materials.get(*m) {
+                self.assets3d.material_factors.insert(material.id, *factors);
+            }
+        }
+        clips
+            .into_iter()
+            .zip(clip_materials.into_iter().chain(std::iter::repeat_with(Vec::new)))
+            .map(|(clip, animated)| {
+                if animated.is_empty() {
+                    return clip;
+                }
+                let mut tracks = clip.property_tracks().to_vec();
+                tracks.extend(animated.into_iter().filter_map(|(m, property, track)| {
+                    let material = *materials.get(m)?;
+                    Some(super::PropertyAnimation::new(
+                        super::AnimatedProperty::Material(material, property),
+                        track,
+                    ))
+                }));
+                // The loader keyed each value once, so this doesn't fail.
+                clip.clone().try_with_property_tracks(tracks).unwrap_or(clip)
+            })
+            .collect()
+    }
+
     /// The materials of glTF file `file` (loaded as `path`): the ones made
     /// when it was first loaded, which survive freeing its mesh and keep
     /// edits made with `update_material`. Only those the game freed since
@@ -2117,8 +2175,10 @@ impl Graphics {
     /// materials or textures behind.
     ///
     /// `refresh` (a file that changed on disk) makes its textures again from
-    /// `images` and updates its live materials in place, so what shows them
-    /// shows the new file; textures no other file uses are freed. An image
+    /// `images` (those of files that didn't change stay, see
+    /// [`shared_image`](Self::shared_image)) and updates its live materials
+    /// in place, by their names in the file, so what shows them shows the
+    /// new file; textures no other file uses are freed. An image
     /// with blocks (a KTX2 image the GPU samples) uploads as it is.
     pub(super) fn file_materials(
         &mut self,
@@ -2134,6 +2194,17 @@ impl Graphics {
         if !refresh && kept.len() == loaded_materials.len() && kept.iter().all(|m| live(self, m)) {
             return kept;
         }
+        // Which old material each of the file's is, by place.
+        let same: Vec<Option<Material>> = if refresh {
+            let names: Vec<String> = kept.iter().map(|m| self.assets3d.file_material_name(*m)).collect();
+            let new: Vec<&str> = loaded_materials.iter().map(|m| m.name.as_str()).collect();
+            super::model_reload::pair_names(&names, &new)
+                .into_iter()
+                .map(|old| old.map(|i| kept[i]))
+                .collect()
+        } else {
+            (0..loaded_materials.len()).map(|i| kept.get(i).copied()).collect()
+        };
         let old_textures = self.assets3d.file_textures.get(file).cloned().unwrap_or_default();
         let textures: Vec<crate::texture::Texture> = images
             .iter()
@@ -2148,10 +2219,13 @@ impl Graphics {
                     return t;
                 }
                 match key {
-                    Some(key) => match self.assets3d.shared_images.get(&key).filter(|_| !refresh) {
-                        Some(&t) => t,
+                    Some(key) => match self.shared_image(&key, refresh) {
+                        Some(t) => t,
                         None => {
                             let t = self.model_texture(image, blocks);
+                            if let Some(changes) = &mut self.assets3d.image_changes {
+                                changes.remade.insert(key.clone());
+                            }
                             self.assets3d.shared_images.insert(key, t);
                             t
                         }
@@ -2176,13 +2250,18 @@ impl Graphics {
             .iter()
             .enumerate()
             .map(|(i, m)| {
-                let old = kept.get(i).copied().filter(|old| live(self, old));
+                let old = same[i].filter(|old| live(self, old));
                 if let Some(old) = old
                     && !refresh
                 {
                     return old;
                 }
                 let texture = |i: Option<usize>| i.map(|i| textures[i]);
+                // What the game set that a file can't say (its own shader and
+                // its inputs, where the file names none) stays.
+                let before = old
+                    .and_then(|old| self.assets3d.material_descs.get(&old.id).copied())
+                    .unwrap_or_default();
                 let desc = MaterialDesc {
                     color: m.color,
                     texture: texture(m.image),
@@ -2195,18 +2274,23 @@ impl Graphics {
                     emissive_map: texture(m.emissive_map),
                     blend: m.blend,
                     double_sided: m.double_sided,
-                    custom: m.custom.unwrap_or_default(),
-                    shader: self.extras_shader(path, m),
+                    custom: m.custom.unwrap_or(before.custom),
+                    shader: if m.custom.is_some() || m.shader.is_some() {
+                        self.extras_shader(path, m)
+                    } else {
+                        before.shader
+                    },
                     unlit: m.unlit,
                     layers: m.layers.with_maps(m.layer_maps.map(texture)),
                     texture_transform: m.texture_transform,
                     texture_transform_overrides: m.texture_transform_overrides,
                     orm_maps: m.orm_maps,
                     alpha_cutoff: m.alpha_cutoff.max(0.0),
-                    ..Default::default()
+                    ..before
                 };
                 if let Some(old) = old {
                     self.update_material(old, desc);
+                    self.assets3d.rename_file_material(old, &m.name, desc);
                     return old;
                 }
                 let material = self.create_material(desc);
@@ -2250,11 +2334,16 @@ impl Graphics {
         let Some(file) = self.asset_sources.locate(path) else {
             return false;
         };
+        self.watcher.forget_named(path, Asset::Model);
+        self.watcher.forget_named(path, Asset::ModelImage);
         let mesh = self.assets3d.loaded.get(&file).copied();
         if let Some(levels) = self.assets3d.loaded_levels.remove(&file) {
             for level in levels.levels.into_iter().skip(1) {
                 self.free(level.mesh);
             }
+        }
+        for spare in self.assets3d.spare_levels.remove(&file).unwrap_or_default() {
+            self.free(spare);
         }
         let materials = self.assets3d.file_materials.remove(&file);
         let textures = self.assets3d.file_textures.remove(&file);
@@ -2316,6 +2405,15 @@ impl Graphics {
     /// Game::new("t", 1, 1).run_headless_with(0, |ctx| assert!(wall(ctx).is_err()));
     /// ```
     pub fn try_load_mesh_data(&self, path: &str) -> Result<MeshData, crate::error::Error> {
+        self.read_mesh_data(path).map(|(data, ..)| data)
+    }
+
+    /// [`try_load_mesh_data`](Self::try_load_mesh_data), where the file was
+    /// found, and the files its buffers came from.
+    pub(crate) fn read_mesh_data(
+        &self,
+        path: &str,
+    ) -> Result<(MeshData, assets::Origin, Vec<String>), crate::error::Error> {
         let found = self.asset_sources.find(path)?;
         let origin = found.origin.clone();
         let bytes = found.into_bytes().map_err(|e| e.with_path(path))?;
@@ -2326,13 +2424,13 @@ impl Graphics {
                 gltf::load(path, &bytes, &mut |name| sources.read(name), &|_| true)
             })
             .map_err(|e| crate::error::Error::decode(path, e))?;
-        Ok(loaded.data)
+        Ok((loaded.data, origin, loaded.files))
     }
 
     /// A mesh whose index ranges each have their own material.
     /// With `skin`, it bends with a skeleton. Its morph targets, if any,
     /// show `morph_defaults` on models without [`MorphWeights`](crate::anim::MorphWeights).
-    fn mesh_from_parts(
+    pub(super) fn mesh_from_parts(
         &mut self,
         data: &MeshData,
         parts: &[(Range<u32>, Material)],
@@ -2360,10 +2458,57 @@ impl Graphics {
             self.assets3d.bounds[slot as usize] = data.bounds();
         }
         self.asset_ledger.made(crate::inventory::AssetClass::Mesh, id);
-        if let Some(sources) = self.assets3d.bake_sources.as_mut() {
-            sources.mesh_made(id, data, parts);
-        }
         let mesh = Mesh { id };
+        let posed = self.fill_mesh(mesh, data, parts, skin, morph_defaults);
+        if let Some(renderer) = self.renderer.as_mut()
+            && !self.headless
+        {
+            renderer.create_mesh(mesh.slot(), data, parts, posed);
+        }
+        mesh
+    }
+
+    /// Puts other geometry in live `mesh`, whatever it was: other parts and
+    /// materials, a skin, morph targets. Everything that shows the mesh
+    /// follows, as after [`update_mesh`](Self::update_mesh).
+    pub(super) fn replace_mesh(
+        &mut self,
+        mesh: Mesh,
+        data: &MeshData,
+        parts: &[(Range<u32>, Material)],
+        skin: Option<MeshSkin>,
+        morph_defaults: Vec<f32>,
+    ) {
+        let Some(slot) = self.assets3d.live_bounds(mesh.id).and(self.assets3d.mesh_slot(mesh.id)) else {
+            return;
+        };
+        self.assets3d.bounds[slot] = data.bounds();
+        let posed = self.fill_mesh(mesh, data, parts, skin, morph_defaults);
+        if let Some(renderer) = self.renderer.as_mut()
+            && !self.headless
+        {
+            if posed {
+                renderer.create_mesh(mesh.slot(), data, parts, true);
+            } else {
+                renderer.update_mesh(mesh.slot(), data, parts);
+            }
+        }
+        self.rebound_instance_batches(mesh);
+    }
+
+    /// Records what `mesh`'s slot holds, all but its bounds. Whether it is
+    /// posed (skinned, or with morph targets).
+    fn fill_mesh(
+        &mut self,
+        mesh: Mesh,
+        data: &MeshData,
+        parts: &[(Range<u32>, Material)],
+        skin: Option<MeshSkin>,
+        morph_defaults: Vec<f32>,
+    ) -> bool {
+        if let Some(sources) = self.assets3d.bake_sources.as_mut() {
+            sources.mesh_made(mesh.id, data, parts);
+        }
         let slot = mesh.slot() as usize;
         if self.assets3d.mesh_bytes.len() <= slot {
             self.assets3d.mesh_bytes.resize(slot + 1, 0);
@@ -2382,19 +2527,18 @@ impl Graphics {
                 self.assets3d.skins.resize(slot + 1, None);
             }
             self.assets3d.skins[slot] = Some(std::sync::Arc::new(skin));
+        } else if let Some(old) = self.assets3d.skins.get_mut(slot) {
+            *old = None;
         }
         if let Some(morph) = MeshMorph::new(data, morph_defaults) {
             if self.assets3d.morphs.len() <= slot {
                 self.assets3d.morphs.resize_with(slot + 1, || None);
             }
             self.assets3d.morphs[slot] = Some(std::sync::Arc::new(morph));
+        } else if let Some(old) = self.assets3d.morphs.get_mut(slot) {
+            *old = None;
         }
-        if let Some(renderer) = self.renderer.as_mut()
-            && !self.headless
-        {
-            renderer.create_mesh(mesh.slot(), data, parts, posed);
-        }
-        mesh
+        posed
     }
 
     /// The index of `mesh`'s morph target called `name`, for
@@ -2509,6 +2653,10 @@ impl Graphics {
             self.assets3d.loaded_skeletons.remove(&file);
             self.assets3d.loaded_clips.remove(&file);
             self.assets3d.loaded_placed.remove(&file);
+            self.assets3d.lost_clips.remove(&file);
+        }
+        if let Some(path) = self.mesh_names.name(mesh.id) {
+            self.watcher.forget_named(&path, Asset::Model);
         }
         self.assets3d.loaded.retain(|_, m| *m != mesh);
         self.mesh_names.remove(mesh.id);

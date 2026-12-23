@@ -1208,6 +1208,32 @@ impl Physics3D {
         }
     }
 
+    /// Puts another shape in live `mesh` (its file changed while the game
+    /// runs): the colliders that use it, scaled ones too, have the new shape
+    /// from now on, where their bodies are and as fast as they move.
+    pub(crate) fn replace_mesh(&mut self, mesh: CollisionMesh, data: &CollisionMeshData) {
+        let Some(slot) = self.mesh_ids.slot(mesh.id).filter(|_| self.is_live(mesh)) else {
+            return;
+        };
+        self.meshes[slot] = MeshSlot {
+            shape: Some(data.shape.clone()),
+            offset: data.offset,
+        };
+        self.scaled_meshes.retain(|(id, _), _| *id != mesh.id);
+        for k in 0..self.links.iter().count() {
+            let link = self.links.at(k);
+            let (kind, pose, collider) = (link.kind, link.curr, link.collider);
+            let uses = match kind {
+                LinkKind::Body(_, c) => c.shape.collision_mesh() == Some(mesh),
+                LinkKind::Terrain(t, _) => t.mesh == mesh,
+                LinkKind::Character(_) => false,
+            };
+            if uses && self.change_link(k, kind, None) && !kind.moves() {
+                self.links.at_mut(k).rect = self.rect_of(collider, pose);
+            }
+        }
+    }
+
     /// Whether `mesh` is a live mesh of this world, as
     /// [`Ctx::is_live`](crate::ctx::Ctx::is_live) tells. False for
     /// [`Handle::NONE`](crate::handle::Handle::NONE).

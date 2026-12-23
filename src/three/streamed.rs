@@ -314,7 +314,7 @@ impl crate::gfx::Graphics {
                     let keys = gfx.image_keys(&loaded);
                     (*loaded, keys)
                 }
-                LoadedFile::Bytes(bytes) => gfx.decode_gltf(name, &bytes)?,
+                LoadedFile::Bytes(bytes) => gfx.decode_gltf(name, &bytes, false)?,
             };
             Ok(gfx.mesh_from_loaded(name, origin.clone(), loaded, image_keys))
         });

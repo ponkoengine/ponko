@@ -182,6 +182,32 @@ impl Skeleton {
         s
     }
 
+    /// Follows its file, exported again with skeleton `new`: with the same
+    /// joints (names and parents) it keeps its pose, but joints at rest go
+    /// to their new rest; with others it becomes `new`, at rest. Whether the
+    /// joints were the same.
+    pub(super) fn follow(&mut self, new: &Skeleton) -> bool {
+        let same = self.joints.len() == new.joints.len()
+            && self
+                .joints
+                .iter()
+                .zip(new.joints.iter())
+                .all(|(a, b)| a.name == b.name && a.parent == b.parent);
+        if !same {
+            *self = new.clone();
+            return false;
+        }
+        for (pose, (old, new)) in self.pose.iter_mut().zip(self.joints.iter().zip(new.joints.iter())) {
+            if *pose == old.rest {
+                *pose = new.rest;
+            }
+        }
+        self.joints = Arc::clone(&new.joints);
+        self.rest_hidden = new.rest_hidden;
+        self.update();
+        true
+    }
+
     /// The joints, in order (parents before children).
     ///
     /// ```
@@ -443,7 +469,7 @@ impl AttachToJoint {
 /// the corners' `joints` index), the joint's name and index in the joints
 /// it was made with, the inverse of where that joint was when the mesh was
 /// modelled, and a sphere around the corners it moves.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct MeshSkin {
     pub joints: Arc<[SkeletonJoint]>,
     /// Per slot: index into `joints`.

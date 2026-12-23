@@ -94,6 +94,9 @@ pub(crate) struct Baked {
     pub clips: Vec<BakedClip>,
     /// Frame after frame, every joint's matrix in the model's space.
     pub matrices: Vec<Mat4>,
+    /// The clips it was baked from, to bake them again when their file
+    /// changes while the game runs.
+    pub source: Vec<CrowdClip>,
 }
 
 /// Animation clips baked for crowds: every joint's matrix at a fixed rate,
@@ -168,6 +171,7 @@ impl CrowdAnimation {
             fps,
             clips: baked,
             matrices,
+            source: clips.to_vec(),
         }))
     }
 
@@ -631,6 +635,7 @@ pub(crate) struct Section {
 /// A crowd as the engine keeps it, and hands the renderer.
 pub(crate) struct CrowdData {
     pub levels: Vec<CrowdLevel>,
+    pub animation: CrowdAnimation,
     pub options: CrowdOptions,
     /// The bake as the GPU reads it, a vec4 each: the clip table (first frame, frames, fps,
     /// looping per clip), then each level's skin matrices (three rows a
@@ -767,6 +772,23 @@ impl CrowdData {
         table
     }
 
+    /// Takes over the characters of `old`, a crowd of as many clips.
+    fn take_characters(&mut self, old: &mut CrowdData) {
+        self.records = std::mem::take(&mut old.records);
+        self.looks = std::mem::take(&mut old.looks);
+        self.suspended = old.suspended;
+        self.min = Vec3::splat(f32::INFINITY);
+        self.max = Vec3::splat(f32::NEG_INFINITY);
+        for record in &self.records {
+            let m = Mat4::from_cols_array_2d(&record.instance.model);
+            let b = CullBox::new(&m, character_bounds(&self.clip_bounds, record.anim));
+            let (e, origin) = (b.extent(), m.w_axis.truncate());
+            self.boxes.push(b);
+            self.min = self.min.min(b.center - e).min(origin);
+            self.max = self.max.max(b.center + e).max(origin);
+        }
+    }
+
     /// Makes `instances` (checked) the crowd's characters.
     fn set_instances(&mut self, instances: &[CrowdInstance]) {
         self.records.clear();
@@ -883,6 +905,69 @@ impl Graphics {
         instances: &[CrowdInstance],
         options: CrowdOptions,
     ) -> Result<Crowd, Error> {
+        let mut data = self.crowd_data(animation, levels, options)?;
+        check_instances(instances, data.clips)?;
+        data.set_instances(instances);
+        let id = self.assets3d.crowds.len() as u32;
+        if let Some(r) = self.renderer.as_mut() {
+            r.set_crowd(id, Some(&data));
+        }
+        self.assets3d.crowds.push(Some(data));
+        Ok(Crowd { id })
+    }
+
+    /// Bakes again the crowds that show one of `meshes` or play one of
+    /// `clips` (their file changed while the game runs), with `skeleton` for
+    /// crowds baked on joints `old`. Their characters stay as they are; one
+    /// that can't be made any more keeps its old look. What went wrong.
+    pub(super) fn rebake_crowds(
+        &mut self,
+        meshes: &[super::Mesh],
+        clips: &[AnimationClip],
+        old: Option<&Skeleton>,
+        skeleton: Option<&Skeleton>,
+    ) -> Result<(), Error> {
+        let mut result = Ok(());
+        for id in 0..self.assets3d.crowds.len() {
+            let Some(crowd) = &self.assets3d.crowds[id] else {
+                continue;
+            };
+            let baked = &crowd.animation.0;
+            let plays = baked.source.iter().any(|c| clips.iter().any(|clip| clip.is(&c.clip)));
+            if !plays && !crowd.levels.iter().any(|l| meshes.contains(&l.mesh)) {
+                continue;
+            }
+            let joints = match (old, skeleton) {
+                (Some(old), Some(new)) if old.shares_joints(&baked.joints) => new.clone(),
+                _ => Skeleton::from_shared(baked.joints.clone()),
+            };
+            let animation = CrowdAnimation::bake(&joints, &baked.source, baked.fps);
+            match self.crowd_data(&animation, &crowd.levels, crowd.options) {
+                Ok(mut data) => {
+                    let Some(crowd) = &mut self.assets3d.crowds[id] else {
+                        continue;
+                    };
+                    data.take_characters(crowd);
+                    *crowd = data;
+                    if !crowd.suspended
+                        && let Some(r) = self.renderer.as_mut()
+                    {
+                        r.set_crowd(id as u32, Some(crowd));
+                    }
+                }
+                Err(e) => result = Err(e),
+            }
+        }
+        result
+    }
+
+    /// A crowd of no characters yet: its bake laid out for the GPU.
+    fn crowd_data(
+        &self,
+        animation: &CrowdAnimation,
+        levels: &[CrowdLevel],
+        options: CrowdOptions,
+    ) -> Result<CrowdData, Error> {
         let invalid = |message: String| Err(Error::new(ErrorKind::Invalid, message));
         if levels.is_empty() || levels.len() > MAX_CROWD_LEVELS {
             return invalid(format!(
@@ -932,7 +1017,6 @@ impl Graphics {
             };
             skins.push(skin.clone());
         }
-        check_instances(instances, clips)?;
         let frames = baked.clips.iter().map(|c| c.frames).sum::<u32>() as usize;
         let rows = baked.clips.len() + skins.iter().map(|s| frames * s.slots.len() * 3).sum::<usize>();
         if rows > MAX_ANIMATION_ROWS {
@@ -1011,8 +1095,9 @@ impl Graphics {
                 range_bounds.push(join(range_frames(range, clip.frames), clip.first));
             }
         }
-        let mut data = CrowdData {
+        Ok(CrowdData {
             levels: levels.to_vec(),
+            animation: animation.clone(),
             options,
             texels: texels.into(),
             sections,
@@ -1026,14 +1111,7 @@ impl Graphics {
             min: Vec3::ZERO,
             max: Vec3::ZERO,
             suspended: false,
-        };
-        data.set_instances(instances);
-        let id = self.assets3d.crowds.len() as u32;
-        if let Some(r) = self.renderer.as_mut() {
-            r.set_crowd(id, Some(&data));
-        }
-        self.assets3d.crowds.push(Some(data));
-        Ok(Crowd { id })
+        })
     }
 
     /// Replaces a crowd's characters (any number, up to
