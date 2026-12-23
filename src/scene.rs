@@ -119,12 +119,16 @@ impl Ctx {
     ///
     /// [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound) if the file is
     /// missing or names a component or resource that isn't reflected,
-    /// [`Json`](crate::error::ErrorKind::Json) if it isn't a scene, the error of an
-    /// asset it names that can't be loaded (its kind and path), and
+    /// [`Json`](crate::error::ErrorKind::Json) if it isn't a scene, and
     /// [`Unsupported`](crate::error::ErrorKind::Unsupported) when a lockstep session
     /// runs and the load would change only this peer (see above). The world,
     /// commands, physics and every other service are unchanged then; assets
     /// the scene named that did load before the failure stay cached.
+    ///
+    /// An image, model or sound the scene names that can't be loaded is no
+    /// error: it is logged once, and pink squares, a pink cube or silence
+    /// stand in for it. The name is kept, so saving the scene loses nothing,
+    /// and the file takes its place when it appears (hot reload).
     pub fn load_scene(&mut self, path: &str) -> Result<(), crate::error::Error> {
         self.check_session_load().map_err(|e| {
             crate::error::Error::new(crate::error::ErrorKind::Unsupported, e)
@@ -373,8 +377,9 @@ impl Ctx {
     /// [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound) if the file (or one
     /// it includes) is missing or a component isn't reflected,
     /// [`Json`](crate::error::ErrorKind::Json) if it isn't a prefab, a component
-    /// doesn't fit, or prefabs include each other in a loop, and the error of
-    /// an asset it names that can't be loaded. A glTF file's errors are
+    /// doesn't fit, or prefabs include each other in a loop. An image, model or
+    /// sound it names that can't be loaded is logged and stood in for, as in
+    /// [`load_scene`](Self::load_scene). A glTF file's errors are
     /// `GltfRoot::spawn`'s, and
     /// [`Unsupported`](crate::error::ErrorKind::Unsupported) for a 2D `at`
     /// or without the `3d` feature. The error's path is `path`; nothing is

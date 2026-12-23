@@ -108,3 +108,34 @@ In the middle of a drag:
 own point.
 
 Every drag is one step for **Undo**, however many things it moved.
+
+## Files
+
+The **Files** panel shows the project's `assets/`. Drag a file into the view
+or onto a field to use it, drop files from outside to copy them in, and press
+**Space** for a large preview.
+
+**F2** renames a file or folder, and dragging it onto a folder moves it.
+Levels, prefabs, materials, maps, sprite sheets and `cook.json` name files by
+their path, so the editor changes those too. It first shows what it is going
+to change:
+
+![Moving a folder that is in use](images/new-editor-move.jpg)
+
+- Fields of your own components are changed when they are marked as a file
+  (`x-ponko-asset` in their schema). Other text that looks like the file is
+  listed with a box to tick.
+- Code is never changed. The lines that name the file are listed, and a click
+  opens them.
+- **Undo** puts the files and everything that names them back.
+- **Delete** moves files to the system's trash. If something still uses them,
+  it says what, and can put another file in their place.
+
+**Find Uses** (Alt+F12, or a right click) lists everything that names a file.
+
+If a file was renamed outside of the editor, it is recognised by its content
+and a bar offers to follow it. Nothing changes until you say so.
+
+**Check Project** in the File menu lists what is missing, broken or unused,
+names that only work on some systems because of their capitals, and files that
+are too large for the web, with a way to put each right.

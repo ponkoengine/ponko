@@ -52,6 +52,8 @@ The rest of this page is for people who work on it.
 | `panels/files/` | The Files panel: what is listed, how it is drawn, the New menu |
 | `index.rs`, `literals.rs` | What is in every file: which others it names, what is broken in it; the names in code |
 | `files.rs`, `trash.rs`, `import.rs` | Renaming, duplicating and deleting files; the system's trash; files dropped in from outside |
+| `rearrange.rs`, `moving.rs`, `references.rs` | Renaming, moving and deleting files with everything that names them: the questions and undo; the plan and the writing; finding and changing names inside one file |
+| `panels/uses.rs`, `panels/check.rs` | What uses a file; what is wrong in the project |
 | `placing.rs` | A file dragged into a level |
 | `thumbnails.rs`, `studio.rs`, `preview.rs` | Small pictures of files; the engine that draws them; the large preview |
 | `physics.rs` | What a component needs in the game: the engine's feature, the call that turns physics on |
