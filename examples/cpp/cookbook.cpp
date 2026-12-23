@@ -1757,12 +1757,14 @@ static ponko::entity spawn_guard(ponko::ctx& ctx, ponko::vec3 at) {
 // Every tick, without checking what plays already.
 static void animate_guards(ponko::ctx& ctx) {
     const bool hit = ctx.key_pressed(PONKO_KEY_H), waves = ctx.key_pressed(PONKO_KEY_E);
-    ctx.world().each([&](ponko::entity e, const Sentry& guard) {
+    std::vector<std::pair<ponko::entity, Sentry>> guards; // ctx waits until the query is over
+    ctx.world().each([&](ponko::entity e, const Sentry& guard) { guards.push_back({e, guard}); });
+    for (const auto& [e, guard] : guards) {
         ctx.character_play(e, guard.speed > 0.4f ? "walk" : "idle");
         ctx.character_match_speed(e, "walk", guard.speed, 1.1f); // made for 1.1 m/s: the feet don't slide
         if (hit) ctx.character_play_once(e, "hurt");             // then back to what plays underneath
         if (waves) ctx.character_play_once(e, "pulse", "Chest"); // the legs go on walking
-    });
+    }
 }
 // ANCHOR_END: character
 
