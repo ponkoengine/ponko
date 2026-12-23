@@ -179,6 +179,7 @@ map can scroll slower than the world, for far-away layers:
 # use ponko::tilemap::TileMap;
 # let mut map = TileMap::new(SpriteSheet::new(ctx.gfx.load_texture("levels/meadow.png"), 16, 16), 40, 15);
 map.parallax = vec2(0.3, 0.3);                      // far away: scrolls slowly
+map.repeat_x = true;                                // goes on to the left and right
 map.animate(4, &[(4, 0.4), (5, 0.4)]);             // tile 4 shows 4, 5, 4, 5, ...
 map.set_flipped(3, 2, Some(7), TileMap::FLIP_X);   // a mirrored tile
 ```
@@ -197,6 +198,9 @@ map.set_flipped(3, 2, Some(7), TileMap::FLIP_X);   // a mirrored tile
   moves with the world (the default), `(0, 0)` stays on the screen.
   `parallax_origin` is the camera center at which the map sits at its own
   position.
+- `repeat_x` and `repeat_y` draw the map again and again as far as the camera
+  sees, with its parallax: one picture of hills for a level of any length.
+  Only the drawing repeats, not the tiles you read or their colliders.
 - Flips are `FLIP_X`, `FLIP_Y` and `FLIP_DIAGONAL` (swap the axes first, as
   Tiled does); combined, they give every rotation by 90°. `set` places a tile
   that isn't flipped, whatever was in the cell before.
@@ -237,7 +241,8 @@ one call:
   tileset settings for drawing offset, render size and fill mode count), at
   the layer's tile pivot in LDtk. Layers
   are stacked by `z`, bottom to top; LDtk's auto-layers and IntGrid tiles
-  too. Image layers become one-tile maps.
+  too. Image layers become one-tile maps, and repeat if "Repeat X" or
+  "Repeat Y" is ticked in Tiled.
 - every object (Tiled) or entity (LDtk) as an entity with a `d2::Transform` at
   its center and a `LevelObject`: its name, class, layer, size, rotation,
   shape (rectangle, ellipse, point, polygon, polyline), tile and custom

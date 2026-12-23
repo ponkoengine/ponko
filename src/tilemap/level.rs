@@ -273,6 +273,10 @@ pub struct Layer {
     pub offset: Vec2,
     /// As [`TileMap::parallax`]: `(1, 1)` moves with the world.
     pub parallax: Vec2,
+    /// As [`TileMap::repeat_x`]: an image layer with Tiled's "Repeat X".
+    pub repeat_x: bool,
+    /// As [`TileMap::repeat_y`]: an image layer with Tiled's "Repeat Y".
+    pub repeat_y: bool,
     /// 0 transparent to 1 opaque.
     pub opacity: f32,
     /// Multiplied into its tiles' colors.
@@ -293,7 +297,7 @@ pub struct Layer {
 /// Read from:
 ///
 /// - **Tiled** maps, `.tmx` (XML) and `.tmj` / `.json`: orthogonal maps with
-///   tile, object, image and group layers; embedded and external tilesets
+///   tile, object, image (repeating too) and group layers; embedded and external tilesets
 ///   (`.tsx`, `.tsj`); CSV, base64, zlib and gzip tile data; infinite maps;
 ///   flipped and animated tiles; tile collision shapes; object templates
 ///   (`.tx`); custom properties everywhere.
@@ -1353,6 +1357,7 @@ impl Ctx {
                     let tex = self.gfx.try_load_texture(image)?;
                     let mut map = TileMap::new(SpriteSheet::new(tex, tex.width(), tex.height()), 1, 1);
                     map.set(0, 0, Some(0));
+                    (map.repeat_x, map.repeat_y) = (layer.repeat_x, layer.repeat_y);
                     map.parallax = layer.parallax;
                     map.parallax_origin = parallax_origin;
                     map.color = color;

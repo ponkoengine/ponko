@@ -5,7 +5,8 @@
 //! every frame into a render target that a glowing quad shows. Build that UI
 //! with the `ponko_ctx_ui_*` calls, passing the entity as their `target`
 //! (`PONKO_UI_SCREEN` is the screen's own UI). The mouse works on the nearest
-//! panel its ray hits, in the panel's pixels, unless the screen's UI has it.
+//! panel its ray hits, in the panel's pixels, unless the screen's UI has it,
+//! the panel is out of reach or something solid is in the way.
 
 use ponko::render::Model;
 use ponko::{
@@ -101,6 +102,31 @@ pub unsafe extern "C" fn ponko_ctx_set_ui_panel_interactive(
     boundary(|| unsafe {
         ctx_access(ctx, |c| {
             panel(c, entity_bits)?.interactive = interactive;
+            Ok(())
+        })
+    })
+}
+
+/// How far away the player can use `entity`'s panel, in meters: from the
+/// entity with the camera target, or from where the ray starts (the camera, or
+/// `ponko_ctx_set_ui_pointer_ray`'s origin) when there is none. 4 by default;
+/// higher for a big sign, a camera high above the level or a laser pointer in
+/// VR, infinity for any distance. A negative or NaN `reach` fails with
+/// `PONKO_INVALID_ARGUMENT`.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_ui_panel_reach(std::ptr::null_mut(), 0, 10.0) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_set_ui_panel_reach(ctx: *mut PonkoCtx, entity_bits: u64, reach: f32) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        if reach.is_nan() || reach < 0.0 {
+            return Err(invalid("reach must be 0 or more"));
+        }
+        ctx_access(ctx, |c| {
+            panel(c, entity_bits)?.reach = reach;
             Ok(())
         })
     })

@@ -76,6 +76,7 @@ fn a_tmx_map_loads_its_layers_in_order_with_groups_flattened() {
     assert_eq!(layer(&level, "Background").parallax, vec2(0.5, 0.5));
     assert_eq!(layer(&level, "Background").properties.bool("far"), Some(true));
     assert_eq!(layer(&level, "Sky").parallax, Vec2::ZERO);
+    assert!(layer(&level, "Sky").repeat_x && !layer(&level, "Sky").repeat_y);
     assert!(matches!(&layer(&level, "Sky").kind, LayerKind::Image(i) if i.ends_with("tilemaps/tiles.png")));
 }
 
@@ -160,6 +161,8 @@ fn tiled_objects_have_centers_shapes_classes_and_typed_properties() {
 fn a_tmj_infinite_map_reads_chunks_left_of_the_origin_and_json_tilesets() {
     let level = load("level.tmj", &LevelOptions::default());
     let ground = layer(&level, "Ground");
+    let hills = layer(&level, "Hills");
+    assert!(hills.repeat_x && hills.repeat_y && !ground.repeat_x);
     assert_eq!(ground.offset, vec2(-64.0, 0.0), "the first chunk starts 4 tiles left");
     let t = tiles(&level, "Ground");
     assert_eq!(t.size, UVec2::new(8, 4));
@@ -327,6 +330,8 @@ fn spawned_tmx_layers_become_tile_maps_stacked_by_z() {
         z("Ground") < 0.0 && z("Foreground") > 0.0,
         "objects (and sprites) are at z 0"
     );
+    let repeating = world.query::<&TileMap>().iter().filter(|m| m.repeat_x).count();
+    assert_eq!(repeating, 1, "the sky");
     let fg = maps.iter().find(|m| m.0 == "Foreground").unwrap();
     assert_eq!(fg.2, vec2(100.0, -4.0));
     assert_eq!(maps.iter().find(|m| m.0 == "Background").unwrap().3, vec2(0.5, 0.5));

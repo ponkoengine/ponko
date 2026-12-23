@@ -15,12 +15,11 @@ use crate::editor::{Editor, Leaving, Request};
 use crate::log::Level as Weight;
 use crate::panels::Panel as _;
 use crate::panels::files::Files;
-use crate::runner::State;
 use crate::settings::Settings;
 use crate::stage::Gpu;
 use crate::theme::{self, size, space, theme};
 use crate::widgets::{self, icon, icon_button};
-use crate::{icons, import, logo, palette, panels, preview, start};
+use crate::{icons, import, logo, palette, panels, playing, preview, start};
 
 pub struct App {
     pub editor: Editor,
@@ -373,7 +372,7 @@ fn top_bar(ui: &mut Ui, editor: &mut Editor) {
             let middle = egui::Rect::from_center_size(bar.center(), Vec2::new(width, 30.0));
             let layout = Layout::left_to_right(Align::Center);
             let mut center = ui.new_child(egui::UiBuilder::new().max_rect(middle).layout(layout));
-            play_buttons(&mut center, editor);
+            playing::buttons(&mut center, editor);
             let used = center.min_rect().width();
             if (used - width).abs() > 0.5 {
                 // How wide they are is known now, for the next frame.
@@ -434,44 +433,6 @@ fn finder(ui: &mut Ui, editor: &mut Editor) {
     }
 }
 
-fn play_buttons(ui: &mut Ui, editor: &mut Editor) {
-    let t = theme(ui);
-    ui.spacing_mut().item_spacing.x = space::S;
-    match editor.runner.state.clone() {
-        State::Idle => {
-            let hint = commands::find("play.start").map_or_else(String::new, |c| widgets::hint(ui.ctx(), c));
-            let label = RichText::new(format!("{}  Play", icons::PLAY)).font(theme::medium(size::BODY));
-            let button = egui::Button::new(label.color(t.on_accent))
-                .fill(t.accent)
-                .stroke(Stroke::NONE);
-            if ui
-                .add(button.min_size(Vec2::new(86.0, 26.0)))
-                .on_hover_text(hint)
-                .clicked()
-            {
-                editor.request(Request::Command("play.start"));
-            }
-        }
-        state => {
-            let building = matches!(state, State::Building { .. });
-            if building {
-                ui.add(egui::Spinner::new().size(14.0).color(t.accent));
-                ui.label(RichText::new("Building").color(t.text_dim));
-            }
-            widgets::command_button(ui, editor, "play.stop", false);
-            if let State::Running(game) = state {
-                widgets::command_button(ui, editor, "play.pause", game.paused);
-                if game.paused {
-                    widgets::command_button(ui, editor, "play.step", false);
-                }
-                let text = if game.paused { "Paused" } else { "Running" };
-                let color = if game.paused { t.warn } else { t.ok };
-                ui.label(RichText::new(text).font(theme::medium(size::BODY)).color(color));
-            }
-        }
-    }
-}
-
 fn status_bar(ui: &mut Ui, editor: &mut Editor) {
     let t = theme(ui);
     let frame = Frame::new().fill(t.base).inner_margin(Margin::symmetric(12, 0));
@@ -483,24 +444,9 @@ fn status_bar(ui: &mut Ui, editor: &mut Editor) {
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = space::L;
                 let small = |text: String| RichText::new(text).size(size::SMALL).color(t.text_dim);
-                if let Some(text) = editor.build_text() {
-                    ui.add(egui::Spinner::new().size(11.0).color(t.accent));
-                    let seconds = editor.runner.elapsed().as_secs();
-                    ui.label(small(format!("{text}  {seconds} s")));
-                } else if let Some(game) = editor.runner.game() {
-                    let mut parts = vec![if game.paused { "Paused" } else { "Running" }.to_string()];
-                    parts.extend(game.fps.map(|fps| format!("{fps:.0} fps")));
-                    if game.connected {
-                        parts.push(format!("{} entities", game.entities));
-                        parts.push(format!("tick {}", game.tick));
-                    }
-                    ui.label(
-                        RichText::new("●")
-                            .size(9.0)
-                            .color(if game.paused { t.warn } else { t.ok }),
-                    );
-                    ui.label(small(parts.join("  ·  ")));
-                } else if let Some(project) = &editor.project {
+                if !playing::status(ui, editor)
+                    && let Some(project) = &editor.project
+                {
                     ui.label(small(format!("{}  {}", icons::FOLDER, project.name)));
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

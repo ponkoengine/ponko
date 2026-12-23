@@ -9,7 +9,7 @@
  "height": 4,
  "tilewidth": 16,
  "tileheight": 16,
- "nextlayerid": 3,
+ "nextlayerid": 4,
  "nextobjectid": 3,
  "properties": [
   {
@@ -29,6 +29,19 @@
   }
  ],
  "layers": [
+  {
+   "id": 3,
+   "name": "Hills",
+   "type": "imagelayer",
+   "image": "tiles.png",
+   "visible": true,
+   "opacity": 1,
+   "x": 0,
+   "y": 0,
+   "parallaxx": 0.5,
+   "repeatx": true,
+   "repeaty": true
+  },
   {
    "id": 1,
    "name": "Ground",
