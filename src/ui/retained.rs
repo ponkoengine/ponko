@@ -2645,7 +2645,7 @@ impl Ui {
             at = n.parent;
         }
     }
-    fn tab_focus(&mut self, back: bool) {
+    pub(super) fn tab_focus(&mut self, back: bool) {
         let current = self.focus.and_then(|id| self.visible.iter().position(|&n| n == id));
         let len = self.visible.len();
         for step in 1..=len {
@@ -2659,33 +2659,6 @@ impl Ui {
                 self.focus = Some(id);
                 break;
             }
-        }
-    }
-    fn navigate(&mut self, direction: Vec2) {
-        let Some(from) = self.focus.and_then(|id| self.rect(id)) else {
-            self.tab_focus(false);
-            return;
-        };
-        let mut best = None;
-        let mut score = f32::INFINITY;
-        for &id in &self.visible {
-            if !self.focusable(id) || Some(id) == self.focus {
-                continue;
-            }
-            let delta = self.rect(id).unwrap().center() - from.center();
-            let along = delta.dot(direction);
-            if along <= 0.0 {
-                continue;
-            }
-            let cross = delta.perp_dot(direction).abs();
-            let cost = along + cross * 4.0;
-            if cost < score {
-                best = Some(id);
-                score = cost;
-            }
-        }
-        if best.is_some() {
-            self.focus = best;
         }
     }
     pub(super) fn activate(&mut self, id: UiId) {

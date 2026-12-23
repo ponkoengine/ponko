@@ -933,12 +933,33 @@ impl Ctx {
         self.time.take_pending_steps()
     }
 
-    pub(crate) fn advance_tick(&mut self) {
-        self.time.advance_tick();
-        self.events.set_tick(self.time.sim_tick());
+    /// Puts the simulation clock at `tick`, for every service that counts
+    /// ticks.
+    pub(crate) fn set_sim_tick(&mut self, tick: u64) {
+        self.time.set_sim_tick(tick);
+        self.events.set_tick(tick);
         // Residency tells ticks apart by this (it is also set before each
         // system), so loads between ticks see the new one.
-        self.gfx.sim_tick = self.time.sim_tick();
+        self.gfx.sim_tick = tick;
+        self.storage.sim_tick = Some(tick);
+    }
+
+    /// The clock goes on from a loaded save's `tick`. What the game was
+    /// doing meanwhile goes on too: unread events keep their age, and an
+    /// input scenario or a recording its place. A session keeps its clock.
+    pub(crate) fn resume_sim_tick(&mut self, tick: u64) {
+        if self.net.replication.is_active() || self.net.rollback.is_some() || self.net.advancing {
+            return;
+        }
+        let now = self.time.sim_tick();
+        self.events.clock_moved(now, tick);
+        self.input.clock_moved(now, tick);
+        self.set_sim_tick(tick);
+    }
+
+    pub(crate) fn advance_tick(&mut self) {
+        self.time.advance_tick();
+        self.set_sim_tick(self.time.sim_tick());
         self.debug.end_tick();
         self.audio.forget_started();
     }
@@ -1398,6 +1419,7 @@ impl Ctx {
         // finger, or none once that finger is lifted.
         self.ui.set_pointer(self.input.ui_pointer_shown().unwrap_or(Vec2::NAN));
         self.gfx.sim_tick = self.time.sim_tick();
+        self.storage.sim_tick = Some(self.time.sim_tick());
     }
 
     #[cfg(feature = "3d")]

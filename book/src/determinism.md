@@ -185,7 +185,8 @@ ctx.world.load(&save)?;
   naming the component and entity (see [What can't be
   saved](storage.md#what-cant-be-saved)).
   Reflected resources are saved too (under `"resources"`); other resources
-  and the sim clock aren't. C++ components are saved once
+  and the simulation clock aren't (a [save slot](storage.md#clocks) keeps the
+  clock). C++ components are saved once
   their fields are described (see [Reflection](reflection.md#c-and-c-components)).
 - **For a player's save game**, keep it in the player's storage instead of a
   path of your own: `ctx.save_world("slot1")` and

@@ -794,7 +794,7 @@ impl Ui {
     }
 
     /// Whether `id` is `ancestor` or under it.
-    fn is_inside(&self, id: UiId, ancestor: UiId) -> bool {
+    pub(super) fn is_inside(&self, id: UiId, ancestor: UiId) -> bool {
         let mut at = Some(id);
         while let Some(a) = at {
             if a == ancestor {

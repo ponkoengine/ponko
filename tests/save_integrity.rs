@@ -229,3 +229,44 @@ fn a_state_enum_that_moved_to_another_module_still_loads() {
         );
     }
 }
+
+/// The simulation time an ability is ready at.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+struct ReadyAt(f64);
+
+#[test]
+fn a_loaded_slot_goes_on_with_the_simulation_clock() {
+    let dir = std::env::temp_dir().join(format!("ponko-save-clock-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    Game::new("t", 1, 1)
+        .data_dir(&dir)
+        .sim_system(|ctx: &mut Ctx| {
+            if ctx.time.sim_tick() == 600 {
+                ctx.world.spawn((ReadyAt(ctx.time.sim_time() + 2.0),));
+                ctx.storage.save_world(&ctx.world, "file").unwrap();
+                ctx.storage
+                    .save_world_by_region(&ctx.world, "regions")
+                    .unwrap()
+                    .wait()
+                    .unwrap();
+            }
+        })
+        .run_headless(601, |ctx| ctx.world.reflect::<ReadyAt>());
+    for slot in ["file", "regions"] {
+        let mut world = Game::new("t", 1, 1)
+            .data_dir(&dir)
+            .sim_system(move |ctx: &mut Ctx| {
+                if ctx.time.sim_tick() == 3 {
+                    ctx.load_world(slot).unwrap();
+                    assert_eq!(ctx.time.sim_tick(), 600);
+                }
+                ctx.world.insert_resource(ctx.time.sim_time());
+            })
+            .run_headless(5, |ctx| ctx.world.reflect::<ReadyAt>());
+        // One tick after the load.
+        let ready = world.query::<&ReadyAt>().iter().next().unwrap().0;
+        let left = ready - world.resource::<f64>();
+        assert!((left - (2.0 - 1.0 / 60.0)).abs() < 1e-6, "{slot}: {left} s left");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}

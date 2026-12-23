@@ -202,7 +202,7 @@ pub use build::{UiBuilder, UiLayout, UiTheme};
 pub use chart::{UiChartKind, UiChartOptions};
 pub use color_picker::{UiColorPickerOptions, UiColorPickerParts};
 pub use immediate::{UiImmediate, UiImmediateFrame};
-pub use navigation::{UiHeldInput, UiNavigation};
+pub use navigation::{UiDirection, UiHeldInput, UiNavigation};
 pub use retained::{ScreenMode, Ui, UiEvent, UiId, UiInput, UiPaint, UiWidget};
 pub use table::{UiColumn, UiSortDirection, UiTableOptions};
 pub use widgets::{UiAxis, binding_label};
