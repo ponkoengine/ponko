@@ -45,7 +45,7 @@ use ponko::particles::{ParticleCurve, ParticleGradient};
 use ponko::prelude::*;
 use ponko::render::{GraphicsQuality, MaterialDesc, Mesh, MeshData};
 use ponko::storage::Storage;
-use ponko::ui::{ToastKind, UiScreenTransition, UiTheme, UiTransition};
+use ponko::ui::{ToastKind, UiScreenTransition};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -1303,12 +1303,6 @@ const MENU_OUT: UiScreenTransition = UiScreenTransition::fade(0.12);
 
 fn build_screens(ctx: &mut Ctx) -> ScreenUi {
     let ui = &mut ctx.ui;
-    // Buttons ease between their states and give a little when pressed.
-    ui.set_theme(UiTheme {
-        transition: UiTransition::new(0.12),
-        press_scale: 0.97,
-        ..*ui.theme()
-    });
     let menu = |ui: &mut Ui, name: &str, title: &str, height: f32| {
         let root = ui
             .root()
@@ -1326,6 +1320,7 @@ fn build_screens(ctx: &mut Ctx) -> ScreenUi {
         .wrap();
     let new_game = ui
         .button(title, "New game")
+        .primary()
         .layout(UiLayout::row(44.0))
         .name("title.new")
         .focused()
@@ -1357,6 +1352,7 @@ fn build_screens(ctx: &mut Ctx) -> ScreenUi {
     let pause = menu(ui, "pause", "Paused", 280.0);
     let resume = ui
         .button(pause, "Resume")
+        .primary()
         .layout(UiLayout::row(44.0))
         .name("pause.resume")
         .focused()
@@ -1394,6 +1390,7 @@ fn build_screens(ctx: &mut Ctx) -> ScreenUi {
     let won_text = ui.label(won, "").layout(UiLayout::row(28.0)).name("won.text").id();
     let won_ok = ui
         .button(won, "Back to the title")
+        .primary()
         .layout(UiLayout::row(44.0))
         .name("won.ok")
         .focused()
@@ -1402,6 +1399,7 @@ fn build_screens(ctx: &mut Ctx) -> ScreenUi {
     let lost = menu(ui, "lost", "The crawlers got you", 220.0);
     let try_again = ui
         .button(lost, "Try again")
+        .primary()
         .layout(UiLayout::row(44.0))
         .name("lost.again")
         .focused()

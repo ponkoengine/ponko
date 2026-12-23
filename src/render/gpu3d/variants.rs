@@ -13,6 +13,7 @@
 //! | Key | From | Effect on the pipelines |
 //! |---|---|---|
 //! | [`Sides`] | `MaterialDesc::double_sided` | back-face culling, or none |
+//! | `mirrored` | a model's or instance's transform has a negative determinant | which winding is the front |
 //! | [`Instancing::Plain`] | ordinary models and CPU-culled batches | per-instance records |
 //! | [`Instancing::Crossfade`] | a model crossfading between LOD levels | every fragment entry point dithers (`fade_keeps`) |
 //! | [`Instancing::Shared`] | a mesh with a GPU buffer (`set_mesh_gpu_buffer`) or GPU-culled batches | a zero-stride instance record; no crossfade |
@@ -34,12 +35,22 @@ pub(crate) use crate::three::{
     MaterialInstancing as Instancing, MaterialSides as Sides, MaterialVariantKey as ShaderVariant,
 };
 
-impl Sides {
-    /// The face the rasterizer culls.
-    pub(crate) fn cull(self) -> Option<wgpu::Face> {
-        match self {
-            Sides::One => Some(wgpu::Face::Back),
-            Sides::Both => None,
+impl ShaderVariant {
+    /// How the rasterizer takes its triangles: which winding is the front,
+    /// for `front_facing` in the shader and the stencil's faces too, and
+    /// whether the back is culled.
+    pub(crate) fn primitive(self) -> wgpu::PrimitiveState {
+        wgpu::PrimitiveState {
+            front_face: if self.mirrored {
+                wgpu::FrontFace::Cw
+            } else {
+                wgpu::FrontFace::Ccw
+            },
+            cull_mode: match self.sides {
+                Sides::One => Some(wgpu::Face::Back),
+                Sides::Both => None,
+            },
+            ..Default::default()
         }
     }
 }

@@ -72,6 +72,8 @@ struct Shown {
     some: Vec<(String, usize)>,
     /// Components switched off in at least one of them.
     off: BTreeSet<String>,
+    /// Whose size and model these are.
+    of: Option<Id>,
     size: [f32; 3],
     model: Option<String>,
     /// The sound that is playing.
@@ -296,6 +298,7 @@ impl Inspector {
                         continue;
                     };
                     let mut env = self.env(&level.doc, editor, kept);
+                    env.size = self.size_for(level, &section.name);
                     env.mixed.clone_from(&section.mixed);
                     env.line_up(ui);
                     let mut field = Field::new(&section.name, &schema, base.as_ref(), &mut env);
@@ -318,6 +321,14 @@ impl Inspector {
         env.heard.clone_from(&self.shown.heard);
         env.model.clone_from(&self.shown.model);
         env
+    }
+
+    /// How large what is shown is, as component `name` counts it.
+    fn size_for(&self, level: &Level, name: &str) -> [f32; 3] {
+        let size = self.shown.size;
+        self.shown
+            .of
+            .map_or(size, |id| entities::size_for(level, id, name, size))
     }
 
     /// One component; whether anything of it is shown.
@@ -374,6 +385,7 @@ impl Inspector {
             }
             let world = kept.world_place;
             let mut env = self.env(&level.doc, editor, kept);
+            env.size = self.size_for(level, &section.name);
             env.code = section.from_game;
             env.mixed.clone_from(&section.mixed);
             if !by_name {
@@ -808,7 +820,7 @@ fn answer(editor: &mut Editor, level: &mut Level, asks: Vec<Ask>) {
                 }
             }
             Ask::Show(name) => {
-                super::files::show(&editor.ctx, &name);
+                editor.show_in_files = Some(name);
                 editor.request(Request::Panel("files"));
             }
             Ask::Hear(name) => {
@@ -865,6 +877,7 @@ impl Shown {
         let ids = now.ids.clone();
         let world = now.world_place;
         self.made = Some(now);
+        self.of = Some(id);
         (self.size, self.model) = entities::size_of(level, id);
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
         for &other in &ids {

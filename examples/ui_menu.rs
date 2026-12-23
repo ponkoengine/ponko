@@ -43,6 +43,7 @@ pub fn build(ui: &mut Ui) -> Menu {
         .id();
     let play = ui
         .button(root, "Play")
+        .primary()
         .layout(UiLayout::fixed(240.0, 40.0))
         .accessible_description("Starts a new run")
         .id();

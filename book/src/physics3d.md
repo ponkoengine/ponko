@@ -106,8 +106,7 @@ A model from Blender says its shapes itself ([a table](blender.md#a-table-one-co
 from several spheres, boxes or capsules. Give each piece a local offset,
 rotation and shape. Register the data with `ctx.physics3d.add_mesh` and
 attach it with `d3::Collider::mesh`. The pieces share the collider's
-surface settings and layer. Give the primitives their final dimensions
-when creating the compound. Its runtime handle must be recreated when
+surface settings and layer, and the entity's scale. Its runtime handle must be recreated when
 loading a world. The collider debug overlay draws every piece.
 
 Collision meshes are made once and shared by any number of colliders:
@@ -132,7 +131,9 @@ Collision meshes are made once and shared by any number of colliders:
   shared by the colliders at the same scale and dropped with the last of
   them. C: `ponko_collider3d_scaled_mesh(m, scale)` (the shape
   `PONKO_SHAPE3D_SCALED_MESH`, with `size` as the scale). A mesh of a file
-  is saved by its file and the collider's scale (below).
+  is saved by its file and the collider's scale (below). The entity's own
+  scale comes on top: a mesh that belongs to a scaled model needs only
+  `Collider::mesh`.
 
 Each of these has a twin in `CollisionMeshData` (C++
 `ponko::collision_mesh_data`) that builds the mesh on any thread, for
@@ -262,8 +263,16 @@ again in code after loading.
 **`d3::Transform` stays the source of truth**, as in 2D: after each step,
 dynamic bodies write their pose into it; set a transform yourself and the
 body teleports there. Every body's `d3::Velocity` component reads and sets
-its speed (in C++ a plain struct and a query column). Physics ignores a
-transform's scale: size the collider instead.
+its speed (in C++ a plain struct and a query column).
+
+**A body is as large as its entity.** The sizes in a collider or a
+`d3::Character` are times the scale of its transform, as the picture is: a
+1 m cube with `Collider::cuboid(Vec3::ONE)` and a scale of `(6, 0.5, 2)` is a
+plank that is solid where you see it. What can't be stretched takes the larger
+side: the radius of a sphere, and that of a capsule across it.
+`collider.at_scale(scale)` gives the result, for a query with an entity's own
+shape. Speeds, masses you set yourself, a character's `step_height`, joints and
+wheels don't scale.
 
 **[Collision layers](physics.md#collision-layers)** decide who touches whom, by
 name: `d3::Collider::sphere(0.1).layer("bullet")`. The game's table is one for
@@ -272,6 +281,7 @@ name: `d3::Collider::sphere(0.1).layer("bullet")`. The game's table is one for
 `ctx.touched_by::<Coin>(player)` and `ctx.touches::<Bullet, Enemy>()` tell what
 began to touch, as [in 2D](physics.md#collisions), and so do the
 `CollisionStarted` and `CollisionStopped` events (C++:
+`ctx.touched_by<Coin>(player)`, `ctx.touches<Bullet, Enemy>()` and
 `ctx.collisions_started()`). As there, an entity in a stop
 event may be [gone already](physics.md#collisions).
 A pair with no dynamic body in it is reported only if one of the two is a

@@ -761,6 +761,7 @@ impl crate::net::Runner for RollbackRunner<'_> {
         ctx.ui.mute_toasts(again);
         // The presses since the last tick are the present tick's.
         ctx.set_in_sim(true);
+        before_tick(ctx, tick);
         #[cfg(feature = "3d")]
         crate::three::gltf_motion::before_tick(ctx);
         crate::interact::choose(ctx);
@@ -828,6 +829,26 @@ fn frame_timing(clock: &mut Clock, ctx: &mut Ctx, frame_dt: f64) -> FrameTiming 
     timing
 }
 
+/// Before the systems of tick `tick`: platforms go on along their way.
+fn before_tick(ctx: &mut Ctx, tick: u64) {
+    let dt = ctx.time.dt();
+    let time = ctx.net.replication.level_time();
+    let time = time.unwrap_or_else(|| tick as f64 * f64::from(dt));
+    crate::moving_platform::before_tick(&mut ctx.world, time, dt);
+}
+
+/// Predicted steps are about to run: the level they ask is what the last
+/// physics step had.
+fn show_level(ctx: &mut Ctx) {
+    let Some(_grounds) = ctx.net.replication.grounds() else {
+        return;
+    };
+    #[cfg(feature = "physics")]
+    _grounds.follow(&ctx.physics, &mut ctx.world);
+    #[cfg(feature = "physics3d")]
+    _grounds.follow3d(&ctx.physics3d, &mut ctx.world);
+}
+
 fn end_timings(ctx: &mut Ctx) {
     for t in &mut ctx.perf.timings {
         t.avg_ms += (t.last_ms - t.avg_ms) * 0.05;
@@ -875,8 +896,7 @@ fn run_one(s: &mut System, ctx: &mut Ctx, timing_index: usize) {
     let allocs_before = ctx.perf.state.on.then(crate::perf::thread_alloc_counts);
     let start = Instant::now();
     ctx.system_index = timing_index;
-    ctx.events.reader = s.id;
-    ctx.events.run += 1;
+    ctx.events.enter(s.id);
     // Change filters in this system report what happened since it last ran.
     ctx.world.set_changes_since(s.changes_seen.in_world(&ctx.world));
     ctx.sync_services();
@@ -896,7 +916,7 @@ fn run_one(s: &mut System, ctx: &mut Ctx, timing_index: usize) {
     if let Some(access) = check {
         crate::access::end_check(ctx, s.name, access);
     }
-    ctx.events.reader = 0;
+    ctx.events.enter(0);
     ctx.apply_commands();
     // The system's own changes (and its commands, just applied) belong to
     // the tick that ends here, so it won't be shown them next time; every
@@ -3474,6 +3494,7 @@ impl Game {
             ctx.end_tick_input(tick);
             ctx.scenario_end_tick(checked);
         }
+        show_level(ctx);
         ctx.net.replication_end_tick(&mut ctx.world);
         ctx.dress_replicas();
         // Also what replication moved: a predicted player.
@@ -3514,6 +3535,7 @@ impl Game {
     fn run_sim_list(&mut self, ctx: &mut Ctx, tick: u64) -> bool {
         let Some(mut session) = ctx.net.rollback.take() else {
             ctx.events.hold_ticks = 0;
+            before_tick(ctx, tick);
             #[cfg(feature = "3d")]
             crate::three::gltf_motion::before_tick(ctx);
             crate::interact::choose(ctx);
@@ -3588,6 +3610,7 @@ impl Game {
             // What the frame systems feed is the next tick's.
             ctx.end_tick_input(tick);
         }
+        show_level(ctx);
         ctx.net.replication_end_tick(&mut ctx.world);
         ctx.dress_replicas();
         ctx.net.lockstep.end_tick(&ctx.world, tick);

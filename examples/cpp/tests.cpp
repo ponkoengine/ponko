@@ -271,6 +271,15 @@ static void scenes_and_prefabs() {
         throws([&] { ctx.load_scene("test-cpp-missing.json"); });
     });
     CHECK(offline.size() == 2 && offline.get<game::Health>(first).value == 9);
+    // A level's look, and one shown without a level. The rest of a look is Rust's to test.
+    ponko::game("scenes", 1, 1).run_headless(0, [&](ponko::ctx& ctx) {
+        ctx.world().reflect<game::Health>({ponko::field("value", &game::Health::value)});
+        ctx.load_scene("test-cpp-scene.json", ponko::look_change::fade(1.0f));
+        ctx.load_scene("test-cpp-scene.json", ponko::look_change::keep());
+        CHECK(ctx.world().size() == 2);
+        ctx.show_look(R"({"based_on": "look:evening", "light_2d": "#404040"})", 0.5f);
+        throws([&] { ctx.show_look(R"({"fogg": {}})"); });
+    });
 }
 
 // A mod pack as `ponko pack` writes it (version 1, files stored as they are).
@@ -457,6 +466,10 @@ static void three_d() {
         CHECK(ctx.world().shadow_only(e));
         ctx.world().set_shadow_only(e, false);
         CHECK(!ctx.world().shadow_only(e));
+        ctx.world().set_smooth_motion(e);
+        CHECK(ctx.world().smooth_motion(e));
+        ctx.world().set_smooth_motion(e, false);
+        CHECK(!ctx.world().smooth_motion(e));
         ctx.clear_decal_textures();
     });
     CHECK(decals.size() == 1);
@@ -5877,6 +5890,8 @@ static void headless_play() {
         ctx.camera_zoom_at({800, 600}, 2);
         CHECK(ctx.camera().zoom == 2 && ctx.screen_to_world({800, 600}).x == 800);
         throws([&] { ctx.camera_zoom_at({0, 0}, 0); });
+        ctx.camera_fit({{0, 0}, {100, 100}}, {{0, 0}, {300, 400}});
+        CHECK(ctx.camera().zoom == 3);
 
         CHECK(!ctx.quit_requested());
         ctx.quit();

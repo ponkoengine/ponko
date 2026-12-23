@@ -496,12 +496,19 @@ pub struct UiTheme {
     /// let _ = ponko::ui::UiTheme::default().disabled;
     /// ```
     pub disabled: Color,
-    /// Borders, the focus ring and slider fill.
+    /// The ring of the focus, a slider's and a bar's filled part, a ticked
+    /// box, and the fill of a primary button ([`UiBuilder::primary`]).
     /// ```
     /// use ponko::prelude::*;
     /// let _ = ponko::ui::UiTheme::default().accent;
     /// ```
     pub accent: Color,
+    /// The line around controls that have one ([`border_width`](Self::border_width)).
+    /// ```
+    /// let theme = ponko::ui::UiTheme::default();
+    /// assert_ne!(theme.border, theme.accent);
+    /// ```
+    pub border: Color,
     /// Text and image tint.
     /// ```
     /// use ponko::prelude::*;
@@ -543,17 +550,30 @@ pub struct UiTheme {
     /// for gaps and padding of your own (`UiLayout::gap(theme.spacing)`) so
     /// one number spaces the whole screen.
     /// ```
-    /// assert_eq!(ponko::ui::UiTheme::default().spacing, 8.0);
+    /// assert_eq!(ponko::ui::UiTheme::default().spacing, 10.0);
     /// ```
     pub spacing: f32,
     /// The corner radius token, in UI units: controls, panels, pop-ups and
-    /// tooltips are drawn with corners this round. Zero: square corners
-    /// (the default theme's).
+    /// tooltips are drawn with corners this round. Zero: square corners.
     /// ```
-    /// assert_eq!(ponko::ui::UiTheme::default().radius, 0.0);
-    /// assert!(ponko::ui::UiTheme::light().radius > 0.0);
+    /// assert_eq!(ponko::ui::UiTheme::default().radius, 6.0);
     /// ```
     pub radius: f32,
+    /// The least height of a button, a field, a toggle and the other controls
+    /// whose layout sets none, in UI units. `None` (the default): 32, and 44
+    /// where the player has a touch screen
+    /// ([`Ui::set_touch_screen`](super::Ui::set_touch_screen)), so a finger
+    /// hits it.
+    /// ```
+    /// use ponko::prelude::*;
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let root = ui.root().layout(ponko::ui::UiLayout::fill()).id();
+    /// let play = ui.button(root, "Play").id();
+    /// ui.push_modeless(root);
+    /// ui.layout(vec2(320.0, 240.0));
+    /// assert_eq!(ui.rect(play).unwrap().size().y, 32.0);
+    /// ```
+    pub control_height: Option<f32>,
     /// Seconds the pointer rests on a node before its tooltip shows
     /// ([`Ui::set_tooltip`]). Keyboard and gamepad focus shows it at once.
     /// ```
@@ -563,20 +583,20 @@ pub struct UiTheme {
     /// How a control's look follows its state (idle, hovered, focused,
     /// pressed, disabled): its fill and its [`press_scale`](Self::press_scale)
     /// ease over this, starting from what is shown when the state changes,
-    /// on the UI clock. [`UiTransition::NONE`](super::UiTransition::NONE) (every built-in theme's):
+    /// on the UI clock. [`UiTransition::NONE`](super::UiTransition::NONE):
     /// at once. [`Ui::set_reduced_motion`] turns it off too.
     /// ```
     /// use ponko::ui::{UiTheme, UiTransition};
-    /// assert_eq!(UiTheme::default().transition, UiTransition::NONE);
-    /// let smooth = UiTheme { transition: UiTransition::new(0.12), ..UiTheme::dark() };
-    /// assert!(!smooth.transition.is_instant());
+    /// assert_eq!(UiTheme::default().transition, UiTransition::new(0.1));
+    /// let hard = UiTheme { transition: UiTransition::NONE, ..Default::default() };
+    /// assert!(hard.transition.is_instant());
     /// ```
     pub transition: super::UiTransition,
-    /// The size a control is drawn at while pressed, around its centre (1:
-    /// unchanged, the default; 0.96 gives a slight push). Drawn only:
-    /// layout and input keep its place.
+    /// The size a control is drawn at while pressed, around its centre: a
+    /// slight push by default; 1 leaves it as it is. Drawn only: layout and
+    /// input keep its place.
     /// ```
-    /// assert_eq!(ponko::ui::UiTheme::default().press_scale, 1.0);
+    /// assert_eq!(ponko::ui::UiTheme::default().press_scale, 0.97);
     /// ```
     pub press_scale: f32,
     /// The colors a chart gives its series, in order ([`Ui::line_chart`],
@@ -602,72 +622,84 @@ const PALETTE_LIGHT: [u32; 8] = [
 ];
 
 impl Default for UiTheme {
-    /// The engine's look: dark blue-grey controls, white text, orange
-    /// accent, titles in the text color and half again as tall.
+    /// The engine's look: dark blue-grey panels, lighter controls with round
+    /// corners, white text and an orange accent.
     fn default() -> Self {
         let paint = UiPaint::default();
         Self {
-            panel: paint.background,
+            panel: Color::rgba(0.12, 0.14, 0.18, 0.94),
             control: paint.background,
             hover: paint.hover,
             pressed: paint.pressed,
             disabled: paint.disabled,
-            accent: paint.border,
+            accent: paint.accent,
+            border: paint.border,
             text: paint.color,
             title: paint.color,
             font: paint.font,
             text_size: paint.font_size,
-            title_size: paint.font_size * 1.5,
+            title_size: paint.font_size * 1.6,
             border_width: paint.border_width,
-            spacing: 8.0,
-            radius: 0.0,
+            spacing: 10.0,
+            radius: 6.0,
+            control_height: None,
             tooltip_delay: 0.5,
-            transition: super::UiTransition::NONE,
-            press_scale: 1.0,
+            transition: super::UiTransition::new(0.1),
+            press_scale: 0.97,
             palette: PALETTE_DARK.map(Color::hex),
         }
     }
 }
 
+/// Black or white, whichever reads better on `fill`.
+pub(super) fn readable_on(fill: Color) -> Color {
+    let linear = |c: f32| {
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let light = 0.2126 * linear(fill.r) + 0.7152 * linear(fill.g) + 0.0722 * linear(fill.b);
+    // Where the contrast with black and with white is the same.
+    if light > 0.18 { Color::BLACK } else { Color::WHITE }
+}
+
+/// `color` moved towards `to` by `t` (0 to 1), its alpha kept.
+fn towards(color: Color, to: f32, t: f32) -> Color {
+    let mix = |c: f32| c + (to - c) * t;
+    Color::rgba(mix(color.r), mix(color.g), mix(color.b), color.a)
+}
+
 impl UiTheme {
-    /// The dark theme: the engine's default colors ([`UiTheme::default`])
-    /// with controls a shade lighter than the panels they sit on and
-    /// rounded corners. Every token can be
+    /// The dark theme, which is the default one. Every token can be
     /// changed after: `UiTheme { accent: .., ..UiTheme::dark() }`.
     /// ```
-    /// let (dark, plain) = (ponko::ui::UiTheme::dark(), ponko::ui::UiTheme::default());
-    /// assert_eq!((dark.panel, dark.accent, dark.text), (plain.panel, plain.accent, plain.text));
-    /// assert!(dark.control.r > dark.panel.r);
-    /// assert_eq!(dark.radius, 4.0);
+    /// use ponko::ui::UiTheme;
+    /// assert_eq!(UiTheme::dark(), UiTheme::default());
     /// ```
     pub fn dark() -> Self {
-        Self {
-            control: Color::rgb(0.19, 0.22, 0.28),
-            hover: Color::rgb(0.27, 0.32, 0.42),
-            pressed: Color::rgb(0.10, 0.12, 0.17),
-            radius: 4.0,
-            ..Self::default()
-        }
+        Self::default()
     }
-    /// The light theme: light grey panels, white controls, dark text, a
-    /// blue accent and rounded corners. Every token can be changed after:
-    /// `UiTheme { accent: .., ..UiTheme::light() }`.
+    /// The light theme: light grey panels, white controls with a thin grey
+    /// line around them, dark text and a blue accent. Every token can be
+    /// changed after: `UiTheme { accent: .., ..UiTheme::light() }`.
     /// ```
     /// let light = ponko::ui::UiTheme::light();
     /// assert!(light.text.r < 0.2 && light.panel.r > 0.8);
     /// ```
     pub fn light() -> Self {
         Self {
-            panel: Color::rgb(0.92, 0.93, 0.95),
+            panel: Color::rgba(0.92, 0.93, 0.95, 0.97),
             control: Color::rgb(1.0, 1.0, 1.0),
             hover: Color::rgb(0.85, 0.90, 0.98),
             pressed: Color::rgb(0.74, 0.81, 0.93),
             disabled: Color::rgba(0.85, 0.85, 0.87, 0.6),
             accent: Color::hex(0x2f6fdb),
+            border: Color::rgb(0.72, 0.75, 0.80),
             text: Color::rgb(0.10, 0.11, 0.14),
             title: Color::rgb(0.05, 0.06, 0.09),
             border_width: 1.0,
-            radius: 4.0,
             palette: PALETTE_LIGHT.map(Color::hex),
             ..Self::default()
         }
@@ -758,13 +790,50 @@ impl UiTheme {
             hover: self.hover,
             pressed: self.pressed,
             disabled: self.disabled,
-            border: self.accent,
+            accent: self.accent,
+            border: self.border,
             border_width,
             color: self.text,
             font: self.font,
             font_size: self.text_size,
             align,
             ..UiPaint::default()
+        }
+    }
+
+    /// The paint a primary button gets ([`UiBuilder::primary`]): a button's,
+    /// filled with the accent color, with dark or white text on it, whichever
+    /// reads better.
+    /// ```
+    /// let theme = ponko::ui::UiTheme::default();
+    /// assert_eq!(theme.primary_paint().background, theme.accent);
+    /// ```
+    pub fn primary_paint(&self) -> UiPaint {
+        // White text would fade on a lighter fill.
+        let color = readable_on(self.accent);
+        let (hover, pressed) = if color == Color::WHITE {
+            (towards(self.accent, 0.0, 0.12), towards(self.accent, 0.0, 0.25))
+        } else {
+            (towards(self.accent, 1.0, 0.18), towards(self.accent, 0.0, 0.18))
+        };
+        UiPaint {
+            background: self.accent,
+            hover,
+            pressed,
+            color,
+            // The ring has to show on the accent color too.
+            accent: self.text,
+            border_width: 0.0,
+            ..self.paint(UiWidget::Button)
+        }
+    }
+
+    /// The paint a node of this widget and look gets.
+    pub(super) fn look(&self, widget: UiWidget, base: BaseLook) -> UiPaint {
+        match base {
+            BaseLook::Widget => self.paint(widget),
+            BaseLook::Title => self.title_paint(),
+            BaseLook::Primary => self.primary_paint(),
         }
     }
 
@@ -784,6 +853,18 @@ impl UiTheme {
             ..self.paint(UiWidget::Label)
         }
     }
+}
+
+/// Which of the theme's looks a node has.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum BaseLook {
+    /// Its widget's ([`UiTheme::paint`]).
+    #[default]
+    Widget,
+    /// A title's ([`UiTheme::title_paint`]).
+    Title,
+    /// The primary button's ([`UiTheme::primary_paint`]).
+    Primary,
 }
 
 /// A node being built: each method changes it right away, and [`UiBuilder::id`]
@@ -946,6 +1027,24 @@ impl UiBuilder<'_> {
         }
         self.paint_with(|p| p.background = color)
     }
+    /// The button to press: filled with the theme's accent color. A menu has
+    /// one ("Play", "Buy", "Save"), which this makes stand out, and which
+    /// follows the theme when it changes.
+    /// ```
+    /// use ponko::prelude::*;
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let root = ui.root().id();
+    /// let play = ui.button(root, "Play").primary().id();
+    /// assert_eq!(ui.paint(play).unwrap().background, ui.theme().accent);
+    /// ```
+    pub fn primary(self) -> Self {
+        let theme = self.ui.theme;
+        if let Some(n) = self.ui.node_mut(self.id) {
+            n.base = BaseLook::Primary;
+            n.paint = theme.primary_paint();
+        }
+        self
+    }
     /// Border color and thickness in logical units.
     /// ```
     /// use ponko::prelude::*;
@@ -959,13 +1058,13 @@ impl UiBuilder<'_> {
             p.border_width = width;
         })
     }
-    /// Border thickness in logical units, in the theme's accent color.
+    /// Border thickness in logical units, in the theme's border color.
     /// ```
     /// use ponko::prelude::*;
     /// let mut ui = ponko::ui::Ui::default();
     /// let root = ui.root().id();
     /// let slot = ui.button(root, "").border_width(1.0).id();
-    /// assert_eq!(ui.paint(slot).unwrap().border, ponko::ui::UiTheme::default().accent);
+    /// assert_eq!(ui.paint(slot).unwrap().border, ponko::ui::UiTheme::default().border);
     /// ```
     pub fn border_width(self, width: f32) -> Self {
         self.paint_with(|p| p.border_width = width)
@@ -1077,6 +1176,19 @@ impl UiBuilder<'_> {
     /// ```
     pub fn focused(self) -> Self {
         self.ui.set_initial_focus(self.id, true);
+        self
+    }
+    /// Gives it an action: the word a system asks for with [`Ui::action`],
+    /// so it needs no id.
+    /// ```
+    /// use ponko::prelude::*;
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let root = ui.root().id();
+    /// let quit = ui.button(root, "Quit").action("quit").id();
+    /// assert_eq!(ui.action_of(quit), Some("quit"));
+    /// ```
+    pub fn action(self, name: &str) -> Self {
+        self.ui.set_action(self.id, name);
         self
     }
     /// Pressing this button also closes its screen, as Escape would: a
@@ -1226,7 +1338,7 @@ impl Ui {
         let paint = self.theme.title_paint();
         let builder = self.build(parent, UiWidget::Label).text(text).paint(paint);
         if let Some(n) = builder.ui.node_mut(builder.id) {
-            n.title = true;
+            n.base = BaseLook::Title;
         }
         builder
     }
@@ -1354,11 +1466,7 @@ impl Ui {
             immediate.border_width = theme.border_width;
         }
         for n in self.nodes.iter_mut().flatten() {
-            let (from, to) = if n.title {
-                (old.title_paint(), theme.title_paint())
-            } else {
-                (old.paint(n.widget), theme.paint(n.widget))
-            };
+            let (from, to) = (old.look(n.widget, n.base), theme.look(n.widget, n.base));
             let p = &mut n.paint;
             macro_rules! follow {
                 ($($field:ident),*) => {$(
@@ -1372,6 +1480,7 @@ impl Ui {
                 hover,
                 pressed,
                 disabled,
+                accent,
                 border,
                 border_width,
                 color,

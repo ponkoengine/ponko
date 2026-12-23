@@ -37,6 +37,7 @@ mod files;
 pub use files::CollisionMeshOptions;
 pub(crate) use files::collect as collider_files;
 mod joints;
+pub(crate) mod level;
 pub use joints::{Joint3D, JointAxis3D, JointDrive3D, JointMotion3D};
 mod query;
 mod ragdoll;
@@ -236,7 +237,7 @@ pub(crate) mod unsaved_mesh {
 }
 
 /// A collider's shape, in world units (meters), centered on the entity
-/// (plus [`Collider3D::offset`]) and turned with it. Scale isn't applied.
+/// (plus [`Collider3D::offset`]), turned and scaled with it.
 #[derive(ponko_macros::Describe, Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum Shape3D {
@@ -321,6 +322,10 @@ impl Shape3D {
 /// gets [`RigidBody3D::fixed`] (ground, walls, a sensor that stays put), and
 /// with it a [`d3::Transform`](crate::d3::Transform) and a [`Velocity3D`].
 /// Give a body in the same spawn, or insert one, to make it move.
+///
+/// It is as large as its entity: the sizes here times the `scale` of the
+/// [`d3::Transform`](crate::d3::Transform), so a model and its collider stay
+/// as large as each other. [`at_scale`](Self::at_scale) has the rule.
 ///
 /// ```
 /// use ponko::prelude::*;
@@ -423,12 +428,15 @@ impl Collider3D {
         Self::of(Shape3D::Mesh(mesh))
     }
     /// A convex hull, triangle mesh or heightfield made by [`Physics3D`],
-    /// scaled by `scale` (a negative component mirrors it; a heightfield's
+    /// scaled by `scale`, on top of the scale of the entity: for a mesh that
+    /// was made at another size than the model it belongs to (a negative component mirrors it; a heightfield's
     /// Y takes the size only, so its ground still faces up). Colliders of one mesh at any number of sizes share the mesh;
     /// each collider gets its scaled copy when it enters the physics world,
     /// and colliders at the same scale share that copy too. A mesh loaded
-    /// from a file is saved by its file and this scale. Compound geometry
-    /// is available only at unit scale; build its parts at the intended size.
+    /// from a file is saved by its file and this scale. In a compound the
+    /// boxes, spheres and capsules follow the same rule as single ones
+    /// ([`at_scale`](Self::at_scale)); a turned box that is stretched becomes
+    /// a hull.
     ///
     /// ```
     /// use ponko::prelude::*;
@@ -445,6 +453,55 @@ impl Collider3D {
     #[must_use]
     pub fn scaled_mesh(mesh: CollisionMesh, scale: Vec3) -> Self {
         Self::of(Shape3D::ScaledMesh { mesh, scale })
+    }
+    /// This collider as large as it is on an entity with this `scale`, which
+    /// is what the physics uses. A side of a box or a mesh takes the scale
+    /// along it, and so does the offset. What can't be stretched takes the
+    /// larger one: the radius of a sphere. A capsule is as tall as the scale
+    /// along Y and as wide as the larger one along X and Z says. A negative
+    /// scale mirrors.
+    ///
+    /// For a query with an entity's own shape
+    /// ([`penetrations`](Physics3D::penetrations)).
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::d3::{Collider, Shape};
+    /// let plank = Collider::cuboid(Vec3::ONE).at_scale(vec3(6.0, 0.5, 2.0));
+    /// assert_eq!(plank.shape, Shape::Cuboid { size: vec3(6.0, 0.5, 2.0) });
+    /// let ball = Collider::sphere(0.5).at_scale(vec3(1.0, 1.0, 2.0));
+    /// assert_eq!(ball.shape, Shape::Sphere { radius: 1.0 });
+    /// ```
+    #[must_use]
+    pub fn at_scale(self, scale: Vec3) -> Self {
+        if scale == Vec3::ONE || !scale.is_finite() {
+            return self;
+        }
+        let by = scale.abs();
+        let shape = match self.shape {
+            Shape3D::Sphere { radius } => Shape3D::Sphere {
+                radius: radius * by.max_element(),
+            },
+            Shape3D::Cuboid { size } => Shape3D::Cuboid { size: size * by },
+            Shape3D::Capsule { height, radius } => {
+                let whole = (height + 2.0 * radius) * by.y;
+                let radius = radius * by.x.max(by.z);
+                Shape3D::Capsule {
+                    height: (whole - 2.0 * radius).max(0.0),
+                    radius,
+                }
+            }
+            Shape3D::Mesh(mesh) => Shape3D::ScaledMesh { mesh, scale },
+            Shape3D::ScaledMesh { mesh, scale: own } => Shape3D::ScaledMesh {
+                mesh,
+                scale: own * scale,
+            },
+        };
+        Self {
+            shape,
+            offset: self.offset * scale,
+            ..self
+        }
     }
     /// With this density.
     #[must_use]
@@ -574,6 +631,7 @@ struct Link {
 
 #[derive(Clone, Copy, PartialEq)]
 enum LinkKind {
+    /// Both as large as the scale of the transform makes them.
     Body(RigidBody3D, Collider3D),
     Character(character::Capsule),
     /// A terrain collider, and the scale of its transform.
@@ -581,6 +639,20 @@ enum LinkKind {
 }
 
 impl LinkKind {
+    /// The body of an entity with this `scale`.
+    fn body(rigid: RigidBody3D, shape: Collider3D, scale: Vec3) -> Self {
+        let center_of_mass = rigid
+            .center_of_mass
+            .map(|c| if scale.is_finite() { c * scale } else { c });
+        LinkKind::Body(
+            RigidBody3D {
+                center_of_mass,
+                ..rigid
+            },
+            shape.at_scale(scale),
+        )
+    }
+
     fn moves(self) -> bool {
         match self {
             LinkKind::Body(rigid, _) => rigid.kind != BodyKind::Fixed,
@@ -700,6 +772,8 @@ pub struct Physics3D {
     /// The game's table as of the last step.
     layers: CollisionLayers,
     gravity: Vec3,
+    /// Goes up whenever a fixed collider comes, goes or changes.
+    fixed_changes: u64,
     step: u64,
     /// From `set_paused`: the built-in step does nothing while set.
     paused: bool,
@@ -850,6 +924,7 @@ impl Physics3D {
             dominance: false,
             layers: CollisionLayers::default(),
             gravity,
+            fixed_changes: 0,
             step: 0,
             paused: false,
             world_loads: 0,
@@ -1351,7 +1426,12 @@ impl Physics3D {
                 let [a, b] = e.vertices;
                 edge(place(points[a as usize]), place(points[b as usize]));
             }
-        } else if let Some(compound) = shape.as_compound() {
+        } else if shape.as_compound().is_some()
+            && let Some((scaled, offset, _)) = self.scaled_mesh(mesh, scale)
+            && let Some(compound) = scaled.as_compound()
+        {
+            // Its parts don't all stretch.
+            let place = |p: rp::Vector| from_rp(p) + offset;
             for (pose, part) in compound.shapes() {
                 part_edges(part, |a, b| {
                     edge(place(pose.transform_point(a)), place(pose.transform_point(b)));
@@ -1582,6 +1662,7 @@ impl Physics3D {
     /// `pose` is where, `t` the transform it has now.
     fn insert_link(&mut self, e: Entity, pose: Pose, kind: LinkKind, velocity: Velocity3D) {
         self.moving_dirty = true;
+        self.fixed_changes += u64::from(!kind.moves());
         let active = kind.moves() || self.streaming.is_none();
         let (body, collider) = match kind {
             LinkKind::Body(rigid, shape) => {
@@ -1662,6 +1743,7 @@ impl Physics3D {
     fn remove(&mut self, index: u32) {
         if let Some(link) = self.links.remove_index(index) {
             self.moving_dirty = true;
+            self.fixed_changes += u64::from(!link.kind.moves());
             self.dropped.push((link.collider, link.entity));
             self.world.remove_body(link.body);
         }
@@ -1703,6 +1785,7 @@ impl Physics3D {
         }
         self.links.at_mut(k).kind = kind;
         self.moving_dirty = true;
+        self.fixed_changes += u64::from(!(kind.moves() && link.kind.moves()));
         if kind.moves() && !link.active {
             // Streaming only leaves out what stands still.
             self.set_active(k, true);
@@ -1748,6 +1831,7 @@ impl Physics3D {
         if delta == Vec3::ZERO {
             return;
         }
+        self.fixed_changes += 1;
         let d = to_rp(delta);
         for (_, body) in self.world.bodies.iter_mut() {
             let mut pose = *body.position();
@@ -2193,13 +2277,13 @@ fn sync_into(physics: &mut Physics3D, world: &mut World) {
             .query::<(Entity, &Transform3D, &RigidBody3D, &Collider3D, Option<&Velocity3D>)>()
             .filter::<Without<Character3D>>()
             .for_each(|(e, t, rigid, shape, velocity)| {
-                let kind = LinkKind::Body(*rigid, *shape);
+                let kind = LinkKind::body(*rigid, *shape, t.scale);
                 sync_one(physics, e, t, kind, velocity.copied(), step);
             });
         world
             .query::<(Entity, &Transform3D, &Character3D)>()
             .for_each(|(e, t, c)| {
-                let kind = LinkKind::Character(character::Capsule::of(c));
+                let kind = LinkKind::Character(character::Capsule::of(c, t.scale));
                 sync_one(physics, e, t, kind, None, step);
             });
         world
@@ -2296,10 +2380,11 @@ fn sync_into(physics: &mut Physics3D, world: &mut World) {
 fn sync_entity(physics: &mut Physics3D, world: &World, e: Entity, step: u64) {
     let kind = world.get::<Transform3D>(e).and_then(|t| {
         if let Some(c) = world.get::<Character3D>(e) {
-            return Some((t, LinkKind::Character(character::Capsule::of(c)), None));
+            return Some((t, LinkKind::Character(character::Capsule::of(c, t.scale)), None));
         }
         if let (Some(rigid), Some(shape)) = (world.get::<RigidBody3D>(e), world.get::<Collider3D>(e)) {
-            return Some((t, LinkKind::Body(*rigid, *shape), world.get::<Velocity3D>(e).copied()));
+            let kind = LinkKind::body(*rigid, *shape, t.scale);
+            return Some((t, kind, world.get::<Velocity3D>(e).copied()));
         }
         let terrain = world.get::<TerrainCollider>(e)?;
         (world.get::<RigidBody3D>(e).is_none()).then_some((t, LinkKind::Terrain(*terrain, t.scale), None))
@@ -2368,6 +2453,7 @@ fn sync_one(
             LinkKind::Character(_) => Quat::IDENTITY,
         };
         body.set_position(pose_to_rp(link.curr.position, rotation), true);
+        physics.fixed_changes += u64::from(!kind.moves());
     }
     if let Some(v) = velocity
         && link.velocity != v

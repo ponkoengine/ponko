@@ -113,6 +113,60 @@ pub(crate) unsafe fn ctx_access<R>(
     f(unsafe { &mut *handle.ctx })
 }
 
+/// As `ctx_access`, for a call that runs C functions with a ctx of their own
+/// (a level's classes): nothing of this ctx can be used by them meanwhile.
+pub(crate) unsafe fn ctx_access_calling_back<R>(
+    handle: *const PonkoCtx,
+    f: impl FnOnce(&mut Ctx) -> Result<R, Failure>,
+) -> Result<R, Failure> {
+    if handle.is_null() {
+        return Err(invalid("ctx is null"));
+    }
+    // SAFETY: caller supplies a live ctx from a running callback.
+    let parts = unsafe { &*handle };
+    let busy = "the ctx is off during ponko_query_par";
+    let _held = (
+        hold(parts, &parts.commands_busy, busy)?,
+        hold(parts, &parts.events_busy, busy)?,
+        hold(parts, &parts.debug_busy, busy)?,
+        hold(parts, &parts.gfx_busy, busy)?,
+        hold(parts, &parts.audio_busy, busy)?,
+        #[cfg(feature = "physics3d")]
+        hold(parts, &parts.camera3d_busy, busy)?,
+    );
+    // SAFETY: forwarded caller contract.
+    unsafe { ctx_access(handle, f) }
+}
+
+/// An array `f` makes from the whole ctx, kept until the callback returns:
+/// its pointer and length. Not inside `ponko_query`, like `ctx_access`.
+pub(crate) unsafe fn ctx_kept<T: 'static>(
+    handle: *const PonkoCtx,
+    f: impl FnOnce(&mut Ctx) -> Result<Box<[T]>, Failure>,
+) -> Result<(*const T, usize), Failure> {
+    // SAFETY: forwarded caller contract.
+    let array = unsafe { ctx_access(handle, f)? };
+    // SAFETY: as above; `ctx_access` refused a null ctx.
+    let handle = unsafe { &*handle };
+    let _held = hold(handle, &handle.events_busy, "events are off during ponko_query_par")?;
+    // SAFETY: the events flag is held.
+    Ok(unsafe { keep(handle, array) })
+}
+
+/// Keeps `array` until the callback returns; an empty one isn't kept.
+///
+/// # Safety
+/// The caller holds `events_busy`.
+unsafe fn keep<T: 'static>(handle: &PonkoCtx, array: Box<[T]>) -> (*const T, usize) {
+    let (ptr, len) = (array.as_ptr(), array.len());
+    if len > 0 {
+        // SAFETY: `kept` is touched only under the events flag; moving the
+        // box doesn't move its elements, so `ptr` stays valid.
+        unsafe { (*handle.kept.get()).push(Box::new(array)) };
+    }
+    (ptr, len)
+}
+
 pub(crate) unsafe fn commands<R>(
     handle: *const PonkoCtx,
     f: impl FnOnce(&mut Commands) -> Result<R, Failure>,
@@ -160,13 +214,8 @@ pub(crate) unsafe fn events_kept<T: 'static>(
     let _held = hold(handle, &handle.events_busy, "events are off during ponko_query_par")?;
     // SAFETY: as in `events`: the flag gives this call the events alone.
     let array = f(unsafe { &mut (*handle.ctx).events })?;
-    let (ptr, len) = (array.as_ptr(), array.len());
-    if len > 0 {
-        // SAFETY: `kept` is touched only under the events flag, held here;
-        // moving the box doesn't move its elements, so `ptr` stays valid.
-        unsafe { (*handle.kept.get()).push(Box::new(array)) };
-    }
-    Ok((ptr, len))
+    // SAFETY: the events flag is held.
+    Ok(unsafe { keep(handle, array) })
 }
 
 /// Clears a part's busy flag when the call that took it ends.
@@ -525,6 +574,34 @@ pub unsafe extern "C" fn ponko_ctx_camera_zoom_at(ctx: *mut PonkoCtx, screen: Po
                 return Err(invalid("zoom_at needs a finite point and a finite factor above 0"));
             }
             c.camera.zoom_at(screen, factor);
+            Ok(())
+        })
+    })
+}
+
+/// Shows all of `area` (world units), as large as it fits and centered in
+/// `room` (window pixels), whatever the window's size (Rust `Camera2D::fit`):
+/// for a game with a fixed field. Call it every frame; with
+/// `ponko_ctx_window_safe_area` as the room, the field keeps clear of a
+/// phone's notch. An empty `area` or `room` leaves the camera as it is; one
+/// that isn't finite is `PONKO_INVALID_ARGUMENT`.
+/// ```
+/// use ponko_ffi::*;
+/// let field = PonkoRect { min: PonkoVec2 { x: 0.0, y: 0.0 }, max: PonkoVec2 { x: 800.0, y: 600.0 } };
+/// assert_eq!(unsafe { ponko_ctx_camera_fit(std::ptr::null_mut(), field, field) }, PonkoStatus::PONKO_INVALID_ARGUMENT);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_camera_fit(ctx: *mut PonkoCtx, area: PonkoRect, room: PonkoRect) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let (area, room): (ponko::prelude::Rect, ponko::prelude::Rect) = (to_c(area), to_c(room));
+            if ![area.min, area.max, room.min, room.max].iter().all(|p| p.is_finite()) {
+                return Err(invalid("camera_fit needs finite rectangles"));
+            }
+            c.camera.fit(area, room);
             Ok(())
         })
     })

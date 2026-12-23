@@ -18,6 +18,25 @@ The engine handles layout/input before frame systems and draws the tree above
 scene sprites. The retained tree is the game's UI: menus, HUDs, shops, dialogs.
 The immediate widgets, `ctx.immediate_ui().panel`, `label` and `button`
 ([Camera and UI](camera-ui.md#ui)), are for debug overlays and quick prototypes.
+
+```rust
+use ponko::ui::UiLayout;
+
+let menu = ctx.ui.root().layout(UiLayout::centered(300.0, 214.0).padding(24.0).gap(10.0)).id();
+ctx.ui.title(menu, "Paused");
+ctx.ui.button(menu, "Continue").primary().focused();
+ctx.ui.button(menu, "Options");
+ctx.ui.button(menu, "Quit to title");
+ctx.ui.push_modal(menu);
+```
+
+![A dark panel with round corners: the title Paused, an orange button and two grey ones](images/ui-default-look.png)
+
+This is what a menu looks like before anyone styles it. Text is easy to read
+on every part, controls light up under the pointer and give a little when
+they are pressed, the focused one has a ring, and on a touch screen they are
+big enough for a finger. `.primary()` marks the one button a screen is about.
+
 A node can hold a string table key instead of text and follow the game's
 language ([Localization](localization.md)).
 
@@ -435,12 +454,31 @@ in the whole window by default (Rust-only so far).
 </div>
 </div>
 
-`events()` takes `Clicked`, `Changed`, `Submitted` and `ScreenPopped` events,
-oldest first, and events left untaken (stopping early) stay queued for the
-frame; `ui.next_event()` takes one at a time, for a loop that changes the tree
+A small menu needs neither ids nor a loop. Give a button an action, a word of
+yours, and ask for it:
+
+```rust
+# let menu = ctx.ui.root().id();
+ctx.ui.button(menu, "Quit").action("quit");
+// later, in a system:
+if ctx.ui.action(menu, "quit") {
+    ctx.quit();
+}
+```
+
+It is true once for each system, for whatever the player used: a button that
+was pressed, a toggle, a slider or a list that changed, a text field left with
+Enter. With an id, `ctx.ui.clicked(id)` asks the same of a button.
+
+`events()` gives `Clicked`, `Changed`, `Submitted`, `ScreenPopped` and the
+other events, oldest first. Every system has its own place in them, as with
+`ctx.events`: a menu and a HUD that both read see the same click. Events left
+unread (stopping early) are there at the next call; `ui.next_event()` takes one at a time, for a loop that changes the tree
 (C++: `tree.events()` or `tree.next_event()`; C: `ponko_ctx_ui_next_event_ex`, one
 tagged `PonkoUiEventEx` at a time, `PONKO_NOT_FOUND` when none are left).
-Unread events expire at the next UI frame. `UiEvent` and `UiWidget` are
+Unread events expire by the rule of `ctx.events`: after two frames, and when
+the slowest simulation system had its chance. Those of a node that is removed
+go with it. `UiEvent` and `UiWidget` are
 `#[non_exhaustive]`: a `match` on them needs a `_` arm. Event IDs avoid callbacks borrowing
 the context and game state simultaneously.
 

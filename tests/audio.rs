@@ -343,3 +343,42 @@ fn every_sound_that_ends_is_told_once_and_whether_it_was_cut_off() {
     assert!(matches!(of(faded)[..], [(_, true, 11..=15)]), "{told:?}");
     assert!(of(looping).is_empty(), "{told:?}");
 }
+
+#[cfg(feature = "audio")]
+#[test]
+fn a_sound_file_in_memory_plays_and_shows_its_samples() {
+    use ponko::audio::SoundSamples;
+    let bytes = wav(1000, &[0, i16::MAX, 0, i16::MIN]);
+    let samples = SoundSamples::decode(bytes.clone()).unwrap();
+    assert_eq!((samples.rate, samples.frames.len()), (1000, 4));
+    assert!(samples.frames[1][0] > 0.99 && samples.frames[3][1] < -0.99);
+    assert!(SoundSamples::decode(b"<html>".to_vec()).is_err());
+    in_tick(move |ctx| {
+        let sound = ctx.audio.load_sound_bytes(bytes.clone()).unwrap();
+        assert!((sound.seconds() - 0.004).abs() < 1e-6);
+        assert!(ctx.audio.load_sound_bytes(b"<html>".to_vec()).is_err());
+    });
+}
+
+#[cfg(feature = "3d")]
+#[test]
+fn a_sound_with_a_place_is_saved_by_its_file() {
+    use ponko::d3::{AudioSettings, AudioSource};
+    use serde_json::json;
+    in_tick(|ctx| {
+        let wind = json!({ "sound": "coin_dash/sounds/win.ogg", "looping": true, "rolloff": "linear" });
+        let e = ctx.world.spawn((ponko::d3::Transform::default(),));
+        let error = ctx.world.set_json(e, "AudioSource3D", wind.clone()).unwrap_err();
+        assert!(error.to_string().contains("isn't loaded"), "{error}");
+        ctx.load_scene_assets(&json!({ "AudioSource3D": wind.clone() }))
+            .unwrap();
+        ctx.world.set_json(e, "AudioSource3D", wind).unwrap();
+        let saved = ctx.world.get_json(e, "AudioSource3D").unwrap();
+        assert_eq!(saved["sound"], "coin_dash/sounds/win.ogg");
+        assert_eq!((&saved["looping"], &saved["volume"]), (&json!(true), &json!(1.0)));
+        // One made in code has no name to save it by.
+        let beep = ctx.audio.create(1000, &[0.0; 100]);
+        ctx.world.insert(e, AudioSource::new(beep, AudioSettings::default()));
+        assert!(ctx.world.get_json(e, "AudioSource3D").is_err());
+    });
+}

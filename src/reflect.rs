@@ -26,6 +26,8 @@ use serde_json::{Value, json};
 
 mod animation;
 mod asset_shapes;
+#[cfg(feature = "3d")]
+mod audio3d;
 mod capture;
 mod derived;
 mod file;
@@ -42,6 +44,8 @@ mod skeleton2d;
 pub(crate) use animation::reflect_animation;
 #[cfg(feature = "3d")]
 pub(crate) use animation::reflect_character;
+#[cfg(feature = "3d")]
+pub(crate) use audio3d::{SoundNames, reflect_audio_source3d};
 pub use capture::WorldCapture;
 pub(crate) use capture::scratch;
 #[doc(hidden)]
@@ -1595,6 +1599,7 @@ const FEATURE_COMPONENTS: [(&str, &[&str]); 4] = [
         &[
             "AttachToJoint",
             "Attached3D",
+            "AudioSource3D",
             "CharacterAnimator",
             "Decal3D",
             "HeldItem",
@@ -1693,12 +1698,16 @@ pub fn component_list(world: &World) -> Value {
         );
     }
     let material = Some(Form::of::<crate::assets::MaterialFile>());
+    let look = Some(Form::of::<crate::look::LevelLook>());
     let list = json!({
         "format": "ponko-schema",
         "version": 1,
         "components": components,
         "resources": resources,
-        "files": [schema_item(crate::material_file::FORMAT, None, material)],
+        "files": [
+            schema_item(crate::material_file::FORMAT, None, material),
+            schema_item(crate::look::FORMAT, None, look),
+        ],
     });
     name_layers(world, list)
 }

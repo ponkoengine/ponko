@@ -154,7 +154,7 @@ impl Ctx {
     /// [`commands`](Self::commands) happens after the system, so it leaves
     /// nothing out.
     pub fn touched_by<T: Component>(&mut self, entity: Entity) -> Touched {
-        Touched(self.collect_touches(|world, a, b, list| {
+        Touched(self.touches_where(|world, a, b, list| {
             for (it, other) in [(a, b), (b, a)] {
                 if it == entity && world.has::<T>(other) {
                     list.push((it, other));
@@ -190,7 +190,7 @@ impl Ctx {
     /// is left out, so a bullet despawned in the loop hits no second enemy.
     pub fn touches<A: Component, B: Component>(&mut self) -> Touches {
         let same = TypeId::of::<A>() == TypeId::of::<B>();
-        self.collect_touches(|world, a, b, list| {
+        self.touches_where(|world, a, b, list| {
             if world.has::<A>(a) && world.has::<B>(b) {
                 list.push((a, b));
             }
@@ -200,7 +200,10 @@ impl Ctx {
         })
     }
 
-    fn collect_touches(&mut self, pick: impl Fn(&World, Entity, Entity, &mut Vec<(Entity, Entity)>)) -> Touches {
+    /// The pairs that `pick` pushes, of those that began to touch: the
+    /// bindings' way in, which know components by id.
+    #[doc(hidden)]
+    pub fn touches_where(&mut self, pick: impl Fn(&World, Entity, Entity, &mut Vec<(Entity, Entity)>)) -> Touches {
         let spare = Arc::clone(&self.spare_touches);
         let mut pairs = lock(&spare).pop().unwrap_or_default();
         for hit in self.events.batch::<CollisionStarted>() {

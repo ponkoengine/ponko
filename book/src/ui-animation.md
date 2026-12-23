@@ -34,11 +34,12 @@ the 2D skeleton clips use.
 ```rust
 use ponko::ui::{UiLayout, UiScreenTransition, UiTheme, UiTransition};
 
-// Controls ease between their states; a press pushes them in a little.
+// Controls ease between their states over 0.1 s, and a press pushes them in
+// a little. Slower, and further:
 ctx.ui.set_theme(UiTheme {
-    transition: UiTransition::new(0.12),
-    press_scale: 0.96,
-    ..UiTheme::dark()
+    transition: UiTransition::new(0.2),
+    press_scale: 0.94,
+    ..UiTheme::default()
 });
 
 // The pause menu fades and rises in, and fades out.

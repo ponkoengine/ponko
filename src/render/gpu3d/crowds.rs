@@ -77,7 +77,10 @@ const ARGS: u64 = 20;
 const LEVEL_BYTES: u64 = 48;
 /// Bytes of the cull pass's uniform (see `Params` in `crowd_cull.wgsl`):
 /// 16 words, each level's band, each level's kinds.
-const PARAMS: u64 = 64 + 16 * MAX_CROWD_LEVELS as u64 + 4 * MAX_CROWD_LEVELS as u64;
+const PARAMS: u64 = 64 + 16 * MAX_LEVELS as u64 + 4 * MAX_LEVELS as u64;
+/// Levels a crowd is drawn with: its own, and as many again for the
+/// characters that mirror their mesh (see [`Level::mirrored`]).
+const MAX_LEVELS: usize = 2 * MAX_CROWD_LEVELS;
 /// Steps of a crossfade's share of pixels kept: the 9 bits a visible
 /// list's entry has for it above the character's index (22 bits, see
 /// [`MAX_CROWD_INSTANCES`](crate::three::crowd::MAX_CROWD_INSTANCES)), with a 10th for its sign.
@@ -85,7 +88,7 @@ const FADE_STEPS: f32 = 511.0;
 /// Where the advance pass's uniform (`Advance` in `crowd_advance.wgsl`)
 /// starts in the params buffer: past the cull's, at the offset alignment
 /// every device allows.
-const ADVANCE_AT: u64 = 256;
+const ADVANCE_AT: u64 = 512;
 /// Seconds of game time between two moves of a crowd's clock (see the
 /// module's docs): the 32-bit seconds the shaders add stay below this
 /// (plus a frame), precise to about 2 microseconds.
@@ -187,6 +190,23 @@ struct Level {
     /// (see [`level_fade`]).
     fade_out: f32,
     fade_in: f32,
+    /// Whether it draws the characters whose transform mirrors the mesh
+    /// (their triangles wind the other way, so other pipelines draw them)
+    /// or the others. A crowd with such characters has every level twice:
+    /// first for the others, then for them.
+    mirrored: bool,
+    /// Whether the baked poses mirror the mesh (a mirrored armature), which
+    /// turns its triangles around once more.
+    turned: bool,
+}
+
+impl Level {
+    /// The pipelines it draws with: a double-sided material's or not,
+    /// dithering for a crossfade or not.
+    fn variant(&self, double_sided: bool, fade: bool) -> ShaderVariant {
+        let instancing = if fade { Instancing::Crossfade } else { Instancing::Plain };
+        ShaderVariant::new(Sides::of(double_sided), instancing).facing(self.mirrored != self.turned)
+    }
 }
 
 /// What a frame's upload and culling read of a crowd besides its levels.
@@ -405,9 +425,7 @@ struct Shared {
 /// One material shader's crowd pipelines.
 struct CrowdSet {
     set: Weak<ShaderPipelines>,
-    sides: Sides,
-    /// The crossfade (dithering) variant.
-    fade: bool,
+    variant: ShaderVariant,
     targets: TargetKey,
     /// `None`: the crowd module didn't build; its crowds draw nothing.
     pipelines: Option<Pipelines>,
@@ -529,18 +547,17 @@ impl Crowds {
         }
     }
 
-    /// The crowd pipelines of `set` drawn with `sides` (dithering for a
-    /// crossfade with `fade`), if built.
-    fn pipelines(&self, set: &Arc<ShaderPipelines>, sides: Sides, fade: bool) -> Option<&Pipelines> {
-        self.set(set, sides, fade)?.pipelines.as_ref()
+    /// The crowd pipelines of `set` for `variant`, if built.
+    fn pipelines(&self, set: &Arc<ShaderPipelines>, variant: ShaderVariant) -> Option<&Pipelines> {
+        self.set(set, variant)?.pipelines.as_ref()
     }
 
-    /// The entry of `set`'s crowd pipelines for `sides` and `fade`, built or not.
-    fn set(&self, set: &Arc<ShaderPipelines>, sides: Sides, fade: bool) -> Option<&CrowdSet> {
+    /// The entry of `set`'s crowd pipelines for `variant`, built or not.
+    fn set(&self, set: &Arc<ShaderPipelines>, variant: ShaderVariant) -> Option<&CrowdSet> {
         let at = Arc::as_ptr(set);
         self.sets
             .iter()
-            .find(|s| s.sides == sides && s.fade == fade && std::ptr::eq(s.set.as_ptr(), at))
+            .find(|s| s.variant == variant && std::ptr::eq(s.set.as_ptr(), at))
     }
 }
 
@@ -695,13 +712,15 @@ impl Renderer3D {
             self.crowds.crowds[id] = None;
             return;
         };
+        let mirrors = data.records.iter().any(|r| r.instance.mirrored());
         let same = self.crowds.crowds[id].as_ref().is_some_and(|c| {
+            let twice = c.levels.len() == 2 * data.levels.len();
             Arc::ptr_eq(&c.animation, &data.texels)
-                && c.levels.len() == data.levels.len()
+                && (twice || (c.levels.len() == data.levels.len() && !mirrors))
                 && c.levels.iter().zip(&data.levels).all(|(l, d)| l.mesh == d.mesh.slot())
         });
         if !same {
-            self.crowds.crowds[id] = self.make_crowd(device, data);
+            self.crowds.crowds[id] = self.make_crowd(device, data, mirrors);
         }
         let shared = self.crowds.shared.as_ref();
         let Some(crowd) = self.crowds.crowds[id].as_mut() else {
@@ -783,9 +802,9 @@ impl Renderer3D {
     }
 
     /// A new crowd on the path this device takes, or `None` if it can't be
-    /// drawn here (said once).
-    fn make_crowd(&mut self, device: &wgpu::Device, data: &CrowdData) -> Option<GpuCrowd> {
-        let levels: Vec<Level> = data
+    /// drawn here (said once). `mirrors`: some characters mirror their mesh.
+    fn make_crowd(&mut self, device: &wgpu::Device, data: &CrowdData, mirrors: bool) -> Option<GpuCrowd> {
+        let mut levels: Vec<Level> = data
             .levels
             .iter()
             .zip(&data.sections)
@@ -807,8 +826,14 @@ impl Renderer3D {
                     .enumerate()
                     .find(|&(j, o)| j != k && o.max_distance == l.min_distance && o.fade > 0.0)
                     .map_or(0.0, |(_, o)| o.fade),
+                mirrored: false,
+                turned: data.bake_mirrors(s),
             })
             .collect();
+        if mirrors {
+            levels.extend_from_within(..);
+            levels[data.levels.len()..].iter_mut().for_each(|l| l.mirrored = true);
+        }
         let gpu = self.resources.storage_read.is_some() && GpuLimits::of(device).compute_culling();
         let path = if gpu {
             if self.crowds.shared.is_none() {
@@ -1013,6 +1038,8 @@ impl Renderer3D {
     /// frame, into one vertex buffer per level.
     fn pose_on_cpu(&self, device: &wgpu::Device, data: &CrowdData, levels: &[Level]) -> CpuPath {
         let table: Vec<[f32; 4]> = data.texels[..data.clips as usize].to_vec();
+        // The levels for mirrored characters share the others' frames.
+        let (levels, all) = (&levels[..data.levels.len()], levels.len());
         let corners: Vec<u64> = levels
             .iter()
             .map(|l| {
@@ -1094,6 +1121,9 @@ impl Renderer3D {
                     usage: wgpu::BufferUsages::VERTEX,
                 });
             posed.push(Some((buffer, rest.len() as u32)));
+        }
+        if all > levels.len() {
+            posed.extend_from_within(..);
         }
         if step > 1 {
             traffic::too_big(
@@ -1285,17 +1315,16 @@ impl Renderer3D {
                         continue;
                     };
                     let set = self.shaders.sets[gm.shader as usize].clone();
-                    let sides = Sides::of(gm.double_sided);
                     // The dithering variant only for crowds that crossfade.
                     for fade in [false, crowd.fades] {
-                        if self.crowds.set(&set, sides, fade).is_some() {
+                        let variant = level.variant(gm.double_sided, fade);
+                        if self.crowds.set(&set, variant).is_some() {
                             continue;
                         }
-                        let (pipelines, builder) = self.build_crowd_pipelines(device, &set, sides, fade).unzip();
+                        let (pipelines, builder) = self.build_crowd_pipelines(device, &set, variant).unzip();
                         self.crowds.sets.push(CrowdSet {
                             set: Arc::downgrade(&set),
-                            sides,
-                            fade,
+                            variant,
                             targets,
                             pipelines,
                             builder,
@@ -1307,15 +1336,13 @@ impl Renderer3D {
         }
     }
 
-    /// A material shader's crowd pipelines for `sides` (dithering for a
-    /// crossfade with `fade`), or `None` (said) if its code doesn't build
-    /// with the crowd's parts.
+    /// A material shader's crowd pipelines for `variant`, or `None` (said)
+    /// if its code doesn't build with the crowd's parts.
     fn build_crowd_pipelines(
         &self,
         device: &wgpu::Device,
         set: &Arc<ShaderPipelines>,
-        sides: Sides,
-        fade: bool,
+        variant: ShaderVariant,
     ) -> Option<(Pipelines, super::shaders::SideBuilder)> {
         let shared = self.crowds.shared.as_ref()?;
         let source = self.shaders.compose_like(set, compose_crowd)?;
@@ -1334,8 +1361,7 @@ impl Renderer3D {
             crowd: true,
             ..set.builder.clone()
         };
-        let instancing = if fade { Instancing::Crossfade } else { Instancing::Plain };
-        let pipelines = builder.build(ShaderVariant::new(sides, instancing));
+        let pipelines = builder.build(variant);
         match super::end_scope(scope, false) {
             Ok(None) | Err(_) => Some((pipelines, builder)),
             Ok(Some(error)) => {
@@ -1481,23 +1507,22 @@ impl Renderer3D {
                         continue;
                     };
                     let shader = &self.shaders.sets[m.shader as usize];
-                    let sides = Sides::of(m.double_sided);
+                    let variant = level.variant(m.double_sided, fade);
                     let pipeline = if kind.writes_normals() {
                         // The prepass with reflections: a crowd writes no
                         // normal (see `fs_no_normal`).
-                        self.crowds.set(shader, sides, fade).and_then(|set| {
-                            let instancing = if fade { Instancing::Crossfade } else { Instancing::Plain };
+                        self.crowds.set(shader, variant).and_then(|set| {
                             super::shaders::prepass_normals(
                                 &set.prepass_normals,
                                 set.builder.as_ref()?,
-                                ShaderVariant::new(sides, instancing),
+                                variant,
                                 role,
                                 None,
                             )
                         })
                     } else {
                         self.crowds
-                            .pipelines(shader, sides, fade)
+                            .pipelines(shader, variant)
                             .and_then(|p| p.for_kind(kind, role))
                     };
                     let Some(pipeline) = pipeline else {
@@ -1572,8 +1597,7 @@ impl Renderer3D {
                     continue;
                 };
                 let shader = &self.shaders.sets[m.shader as usize];
-                let instancing = if fade { Instancing::Crossfade } else { Instancing::Plain };
-                let variant = ShaderVariant::new(Sides::of(m.double_sided), instancing);
+                let variant = level.variant(m.double_sided, fade);
                 let Some(pipeline) = self.draw_pipeline(shader, material, variant, kind, role) else {
                     continue;
                 };
@@ -2019,11 +2043,12 @@ impl GpuPath {
             // The characters' times are this far on (their frame ranges).
             crowd.elapsed.to_bits(),
         ]);
-        let kinds = 16 + 4 * MAX_CROWD_LEVELS;
+        let kinds = 16 + 4 * MAX_LEVELS;
         for (l, level) in levels.iter().enumerate() {
             let band = [level.min, level.max, level.fade_out, level.fade_in];
             params[16 + l * 4..20 + l * 4].copy_from_slice(&band.map(f32::to_bits));
-            params[kinds + l] = u32::from(level.camera) | u32::from(level.shadows) << 1;
+            params[kinds + l] =
+                u32::from(level.camera) | u32::from(level.shadows) << 1 | u32::from(level.mirrored) << 2;
         }
         let advance = (ADVANCE_AT / 4) as usize;
         params[advance..advance + 4].copy_from_slice(&[crowd.count, row * 64, crowd.clips, self.seconds.to_bits()]);
@@ -2192,10 +2217,11 @@ impl CpuPath {
                 if gi_faces.contains(&v) && !extra.probes.iter().any(|p| b.radius() >= cut * b.center.distance(*p)) {
                     continue;
                 }
+                let mirrored = self.records[i].instance.mirrored();
                 let m = &self.records[i].instance.model;
                 let distance = Vec3::new(m[3][0], m[3][1], m[3][2]).distance(slot.eye);
                 for (l, level) in levels.iter().enumerate() {
-                    let kind = if shadow { level.shadows } else { level.camera };
+                    let kind = level.mirrored == mirrored && if shadow { level.shadows } else { level.camera };
                     if let Some(fade) = level_fade(level, distance).filter(|_| kind) {
                         let key = (v as u64) << 40
                             | (l as u64) << 32
@@ -2352,15 +2378,14 @@ pub(super) struct CrowdParts {
     layouts: (wgpu::PipelineLayout, wgpu::PipelineLayout),
     input_layouts: [Option<(wgpu::PipelineLayout, wgpu::PipelineLayout)>; 2],
     height_layouts: [Option<(wgpu::PipelineLayout, wgpu::PipelineLayout)>; 3],
-    /// Each drawn entry's material set, sides, crossfade, and which of its
-    /// prepass pipelines with the reflections' normals were built.
-    drawn: Vec<(Weak<ShaderPipelines>, Sides, bool, [bool; 2])>,
+    /// Each drawn entry's material set, variant, and which of its prepass
+    /// pipelines with the reflections' normals were built.
+    drawn: Vec<(Weak<ShaderPipelines>, ShaderVariant, [bool; 2])>,
 }
 
 /// One crowd entry built off the frame for a set composed with new parts.
 pub(super) struct CrowdBuilt {
-    sides: Sides,
-    fade: bool,
+    variant: ShaderVariant,
     pipelines: Option<(Pipelines, super::shaders::SideBuilder)>,
     prepass_normals: [Option<wgpu::RenderPipeline>; 2],
 }
@@ -2386,7 +2411,7 @@ impl Crowds {
                         s.prepass_normals[0].get().is_some(),
                         s.prepass_normals[1].get().is_some(),
                     ];
-                    (s.set.clone(), s.sides, s.fade, built)
+                    (s.set.clone(), s.variant, built)
                 })
                 .collect(),
         })
@@ -2405,8 +2430,7 @@ impl Crowds {
             let (pipelines, builder) = b.pipelines.unzip();
             self.sets.push(CrowdSet {
                 set: Arc::downgrade(set),
-                sides: b.sides,
-                fade: b.fade,
+                variant: b.variant,
                 targets,
                 pipelines,
                 builder,
@@ -2451,15 +2475,12 @@ impl CrowdParts {
             ..new.builder.clone()
         };
         let mut out = Vec::with_capacity(wanted.len());
-        for &&(_, sides, fade, normals) in &wanted {
-            let instancing = if fade { Instancing::Crossfade } else { Instancing::Plain };
-            let variant = ShaderVariant::new(sides, instancing);
+        for &&(_, variant, normals) in &wanted {
             let pipelines = builder.build(variant);
             let prepass_normals = [false, true]
                 .map(|cutout| normals[usize::from(cutout)].then(|| builder.build_prepass_normals(variant, cutout)));
             out.push(CrowdBuilt {
-                sides,
-                fade,
+                variant,
                 pipelines: Some((pipelines, builder.clone())),
                 prepass_normals,
             });
@@ -2489,6 +2510,8 @@ mod tests {
             slots: 0,
             fade_out,
             fade_in,
+            mirrored: false,
+            turned: false,
         }
     }
 

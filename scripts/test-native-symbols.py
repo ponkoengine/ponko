@@ -2,8 +2,6 @@
 """Check that the built library exports every function ponko.h declares.
 
 Usage: python3 scripts/test-native-symbols.py path/to/library
-The retained ABI 3 baseline client (examples/cpp/abi_baseline.c) separately
-checks unchanged C layouts.
 """
 import ctypes
 from pathlib import Path

@@ -62,6 +62,7 @@
 
 - [3D: meshes, materials and the sun](3d.md)
 - [Materials as files](materials.md)
+- [The look of a level](looks.md)
 - [3D physics: bodies, terrain, characters and vehicles](physics3d.md)
 - [3D navigation meshes](navigation3d.md)
 - [Crowds: thousands of animated characters](crowds.md)
@@ -141,7 +142,7 @@
 # Other languages
 
 - [C and C++](c-cpp.md)
-  - [The 1.0 C ABI](c-abi-1.0.md)
+  - [The C ABI](c-abi.md)
 
 # Reference
 

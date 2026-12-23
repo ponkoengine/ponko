@@ -574,6 +574,7 @@ fn asset_references(ctx: &Ctx, json: &Value, out: &mut Vec<String>) {
         ("Skeleton2D", "skeleton"),
         ("Model", "mesh"),
         ("ShadowMesh", "mesh"),
+        ("AudioSource3D", "sound"),
         ("SpriteMaterial", "file"),
     ] {
         asset_names(json, component, field, out);

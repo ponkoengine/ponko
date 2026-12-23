@@ -261,6 +261,8 @@ pub struct Ctx {
     pub(crate) scene_file: Option<String>,
     /// The reflected resources right after that scene was loaded.
     pub(crate) scene_resources: serde_json::Map<String, serde_json::Value>,
+    /// The look of the level that is on the screen.
+    pub(crate) look: crate::look::show::ShownLook,
     /// The editor's undo and redo history and Play snapshot, shared by the
     /// inspector and the control endpoint's `editor.*` methods so a person
     /// and an agent edit the same world the same way. Empty (no cost) until
@@ -449,6 +451,7 @@ impl Ctx {
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::EntityName>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::PrefabInstance>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::smooth::SmoothMotion>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::moving_platform::MovingPlatform>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::Hidden>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::Disabled>(&mut world);
         #[cfg(feature = "3d")]
@@ -488,11 +491,13 @@ impl Ctx {
         crate::reflect::reflect_particle_emitter3d(&mut world);
         crate::reflect::reflect_animation(&mut world);
         crate::reflect::reflect_sprite_material(&mut world);
+        crate::reflect::WorldReflect::reflect_resource::<crate::look::LevelLook>(&mut world);
         crate::reflect::reflect_skeleton2d(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::ai::Brain>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::ai::Blackboard>(&mut world);
         #[cfg(feature = "3d")]
         {
+            crate::reflect::reflect_audio_source3d(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::d3::ReflectionProbe>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::d3::ReflectionRefresh>(&mut world);
         }
@@ -538,6 +543,8 @@ impl Ctx {
             audio: Audio {
                 asset_sources: asset_sources.clone(),
                 watcher: watcher.clone(),
+                #[cfg(feature = "3d")]
+                names: world.resource::<crate::reflect::SoundNames>().clone(),
                 ..Default::default()
             },
             gfx,
@@ -574,6 +581,7 @@ impl Ctx {
             scene_loads: 0,
             scene_file: None,
             scene_resources: serde_json::Map::new(),
+            look: Default::default(),
             editor: crate::editor::Editor::default(),
             input: Input::new(),
             gamepad_driver: Default::default(),
@@ -851,6 +859,7 @@ impl Ctx {
         // Each camera's part of the window, for this frame's conversions
         // (headless frames too).
         self.place_cameras();
+        self.fade_look(self.time.frame_dt());
         self.events.begin_frame(self.time.frame(), self.time.sim_tick());
         self.gfx.frame = self.time.frame();
         #[cfg(feature = "3d")]
@@ -1329,8 +1338,12 @@ impl Ctx {
                 self.gfx.texture_material(&name)?;
             }
             crate::reflect::names_within(json, &MATERIALS, "file", &mut names);
-            for name in names {
+            for name in names.drain(..) {
                 self.gfx.named_material(&name);
+            }
+            crate::reflect::asset_names(json, "AudioSource3D", "sound", &mut names);
+            for name in names {
+                self.audio.try_load_sound(&name)?;
             }
         }
         #[cfg(feature = "physics3d")]
@@ -1395,6 +1408,11 @@ impl Ctx {
                 Asset::SpriteMaterial => {
                     let applied = self.gfx.reload_sprite_material(&name);
                     self.assets.report_reload(name, applied);
+                    continue;
+                }
+                Asset::Look => {
+                    self.reload_look();
+                    self.assets.report_reload(name, Ok(()));
                     continue;
                 }
                 Asset::Mixer => {

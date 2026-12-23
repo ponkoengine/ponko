@@ -195,6 +195,9 @@ impl Editor {
         let Some(root) = self.project.as_ref().map(|p| p.root.clone()) else {
             return;
         };
+        if !self.opens_programs {
+            return;
+        }
         let first = || code::installed_once().first().map(|i| i.name.to_string());
         let done = match self.settings.code_editor.clone().or_else(first) {
             Some(with) => code::open(&with, &root, &place.file, place.line, place.column),

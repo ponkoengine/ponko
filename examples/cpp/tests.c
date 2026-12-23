@@ -3631,6 +3631,8 @@ static void headless_play_setup(PonkoCtx* ctx, void* user) {
     CHECK(ponko_ctx_camera_zoom_at(ctx, (PonkoVec2){800, 600}, 2) == PONKO_OK);
     CHECK(ponko_ctx_camera(ctx, &camera) == PONKO_OK && camera.zoom == 2);
     CHECK(ponko_ctx_camera_zoom_at(ctx, (PonkoVec2){0, 0}, 0) == PONKO_INVALID_ARGUMENT);
+    CHECK(ponko_ctx_camera_fit(ctx, (PonkoRect){{0, 0}, {100, 100}}, (PonkoRect){{0, 0}, {300, 400}}) == PONKO_OK);
+    CHECK(ponko_ctx_camera(ctx, &camera) == PONKO_OK && camera.zoom == 3);
 
     bool quit = true;
     CHECK(ponko_ctx_quit_requested(ctx, &quit) == PONKO_OK && !quit);
@@ -3643,6 +3645,8 @@ static void headless_play_setup(PonkoCtx* ctx, void* user) {
     bool closes = true;
     CHECK(ponko_ctx_ui_closes_screen(ctx, PONKO_UI_SCREEN, back, &closes) == PONKO_OK && !closes);
     CHECK(ponko_ctx_ui_set_closes_screen(ctx, PONKO_UI_SCREEN, back, true) == PONKO_OK);
+    CHECK(ponko_ctx_ui_set_action(ctx, PONKO_UI_SCREEN, back, "back") == PONKO_OK);
+    CHECK(ponko_ctx_ui_action(ctx, PONKO_UI_SCREEN, back, "back", &closes) == PONKO_OK && !closes);
     CHECK(ponko_ctx_ui_closes_screen(ctx, PONKO_UI_SCREEN, back, &closes) == PONKO_OK && closes);
 }
 
@@ -4725,6 +4729,10 @@ int main(void) {
     CHECK(ponko_world_set_shadow_only(w, e, false) == PONKO_OK);
     CHECK(ponko_world_is_shadow_only(w, e, &shadow_only) == PONKO_OK && !shadow_only);
     CHECK(ponko_world_set_shadow_only(w, 42, true) == PONKO_NOT_FOUND);
+    bool smooth = true;
+    CHECK(ponko_world_is_smooth_motion(w, e, &smooth) == PONKO_OK && !smooth);
+    CHECK(ponko_world_set_smooth_motion(w, e, true) == PONKO_OK);
+    CHECK(ponko_world_is_smooth_motion(w, e, &smooth) == PONKO_OK && smooth);
     uint32_t point_id, spot_id;
     CHECK(ponko_point_light3d_component(w, &point_id) == PONKO_OK);
     CHECK(ponko_spot_light3d_component(w, &spot_id) == PONKO_OK);

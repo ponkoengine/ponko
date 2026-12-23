@@ -186,7 +186,7 @@ pass (#736), mesh sweeps (#744) and per-instance emissive (#743).
 
 What real games find after 0.2.0 joins this list. 0.3.0 is the last minor
 whose breaks are not mechanical, so the C ABI decision of 1.0 (#390)
-ships with it: ABI 3 (#1192), the one 1.0 freezes, so that 1.0 breaks nothing.
+ships with it: ABI 3 (#1192).
 
 ### 0.4.0: a small team can make a real game
 

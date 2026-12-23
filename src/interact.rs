@@ -1,6 +1,10 @@
 //! "Press E": things that can be used, who uses them, and the prompt over
 //! the one that is meant: [`Usable`], [`Uses`] and [`Used`].
 //!
+//! **Maturity: tested**, no guide chapter. Game: none. Tests: `tests/interact.rs`. Platforms:
+//! Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics: not
+//! covered by an image test. Missing: a reference game that uses it.
+//!
 //! See [Doors, chests and people](https://ponko.dev/guide/cookbook/gameplay.html#doors-chests-and-people) in the guide.
 //!
 //! ```

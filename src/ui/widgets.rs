@@ -1547,7 +1547,7 @@ impl Ui {
             return;
         }
         let (scale, theme) = (self.scale, self.theme);
-        let item_height = theme.text_size + theme.spacing;
+        let item_height = (theme.text_size + theme.spacing).max(self.control_height());
         let pad = theme.spacing * 0.5;
         let font = if self.external_fonts { theme.font } else { Font::DEFAULT };
         let k = self.text_pixels();
@@ -1749,7 +1749,7 @@ impl Ui {
     pub(super) fn drop_at(&mut self, item: UiId, pointer: Vec2) {
         self.drag = None;
         if let Some(target) = self.drop_target_at(item, pointer) {
-            self.events.push_back(UiEvent::Dropped(item, target));
+            self.events.push(UiEvent::Dropped(item, target));
         }
     }
 
@@ -1924,7 +1924,7 @@ impl Ui {
             }
             if self.is_drop_target(id) {
                 self.widgets.carrying = None;
-                self.events.push_back(UiEvent::Dropped(item, id));
+                self.events.push(UiEvent::Dropped(item, id));
                 // The item may stop being focusable with its target.
                 return;
             }
@@ -1963,7 +1963,7 @@ impl Ui {
                 let context = self.widgets.popup.is_some_and(|p| p.context);
                 self.close_popup();
                 if context {
-                    self.events.push_back(UiEvent::Chosen(owner, index as u32));
+                    self.events.push(UiEvent::Chosen(owner, index as u32));
                 } else {
                     self.choose(owner, index);
                 }
@@ -1971,7 +1971,7 @@ impl Ui {
             UiWidget::KeyBinding => self.widgets.capturing = Some(id),
             UiWidget::List => {
                 if self.selected(id).is_some() {
-                    self.events.push_back(UiEvent::Submitted(id));
+                    self.events.push(UiEvent::Submitted(id));
                 }
             }
             UiWidget::NumberField => self.commit_number(id),
@@ -2057,7 +2057,7 @@ impl Ui {
             if let Some(e) = self.extra_mut(list) {
                 e.list.rows_changed = false;
             }
-            self.events.push_back(UiEvent::RowsShown(list));
+            self.events.push(UiEvent::RowsShown(list));
         }
         self.widgets.scratch = lists;
     }

@@ -1253,22 +1253,19 @@ pub unsafe extern "C" fn ponko_ctx_ui_next_event_ex(
 // ---- theme ----------------------------------------------------------------------
 
 /// The version of `PonkoUiThemeEx` this header describes.
-pub const PONKO_UI_THEME_EX_VERSION: u32 = 2;
+pub const PONKO_UI_THEME_EX_VERSION: u32 = 1;
 
 /// A whole theme (Rust `UiTheme`) in a layout that can grow: `PonkoUiTheme`
 /// plus the tokens it has no room for. Fill one with
 /// `ponko_ui_theme_ex_dark`, `ponko_ui_theme_ex_light` or
 /// `ponko_ctx_ui_theme_ex`, change what you like (a custom theme), then
 /// `ponko_ctx_ui_set_theme_ex`.
-///
-/// Version 1: `theme`, `spacing`, `radius`, `tooltip_delay`. Version 2
-/// adds `transition` and `press_scale`.
 /// ```
 /// use ponko_ffi::*;
 /// let mut t: PonkoUiThemeEx = unsafe { std::mem::zeroed() };
 /// (t.struct_size, t.version) = (size_of::<PonkoUiThemeEx>() as u32, PONKO_UI_THEME_EX_VERSION);
 /// assert_eq!(unsafe { ponko_ui_theme_ex_light(&mut t) }, PonkoStatus::PONKO_OK);
-/// assert_eq!(t.radius, 4.0);
+/// assert_eq!(t.radius, 6.0);
 /// ```
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1284,13 +1281,16 @@ pub struct PonkoUiThemeEx {
     pub spacing: f32,
     /// Corner radius of controls and panels in logical units; 0 for square.
     pub radius: f32,
+    /// The least height of a control whose layout sets none, in logical
+    /// units; 0: 32, and 44 where the player has a touch screen.
+    pub control_height: f32,
     /// Seconds the pointer rests on a node before its tooltip shows.
     pub tooltip_delay: f32,
     /// How a control's fill and size follow its state (idle, hovered,
-    /// focused, pressed, disabled); zero seconds: at once (version 2).
+    /// focused, pressed, disabled); zero seconds: at once.
     pub transition: crate::ui_animation::PonkoUiTransition,
     /// The size a control is drawn at while pressed, around its centre;
-    /// 1 leaves it alone (version 2).
+    /// 1 leaves it alone.
     pub press_scale: f32,
 }
 const _: () = assert!(offset_of!(PonkoUiThemeEx, struct_size) == 0 && offset_of!(PonkoUiThemeEx, version) == 4);
@@ -1300,8 +1300,7 @@ impl Versioned for PonkoUiThemeEx {
     const VERSION: u32 = PONKO_UI_THEME_EX_VERSION;
     fn len_of(version: u32) -> Option<usize> {
         match version {
-            1 => Some(end_of!(Self, tooltip_delay: f32)),
-            2 => Some(end_of!(Self, press_scale: f32)),
+            1 => Some(end_of!(Self, press_scale: f32)),
             _ => None,
         }
     }
@@ -1314,6 +1313,7 @@ fn theme_ex_to_c(t: &UiTheme) -> PonkoUiThemeEx {
         theme: theme_to_c(t),
         spacing: t.spacing,
         radius: t.radius,
+        control_height: t.control_height.unwrap_or(0.0),
         tooltip_delay: t.tooltip_delay,
         transition: crate::ui_animation::transition_to_c(t.transition),
         press_scale: t.press_scale,
@@ -1321,10 +1321,10 @@ fn theme_ex_to_c(t: &UiTheme) -> PonkoUiThemeEx {
 }
 
 fn theme_ex_from_c(t: &PonkoUiThemeEx) -> Result<UiTheme, Failure> {
-    let tokens = [t.spacing, t.radius, t.tooltip_delay, t.press_scale];
+    let tokens = [t.spacing, t.radius, t.control_height, t.tooltip_delay, t.press_scale];
     if tokens.iter().any(|v| !v.is_finite() || *v < 0.0) {
         return Err(invalid(
-            "UI spacing, radius, tooltip delay and press scale must be finite and not negative",
+            "UI spacing, radius, control height, tooltip delay and press scale must be finite and not negative",
         ));
     }
     let colors = theme_from_c(&t.theme, &UiTheme::default())?;
@@ -1334,6 +1334,7 @@ fn theme_ex_from_c(t: &PonkoUiThemeEx) -> Result<UiTheme, Failure> {
     Ok(UiTheme {
         spacing: t.spacing,
         radius: t.radius,
+        control_height: (t.control_height > 0.0).then_some(t.control_height),
         tooltip_delay: t.tooltip_delay,
         transition: crate::ui_animation::transition_from_c(&t.transition)?,
         press_scale: t.press_scale,

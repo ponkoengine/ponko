@@ -48,6 +48,8 @@ pub struct Workspace {
     pub views: BTreeMap<String, LevelView>,
     pub fields: crate::fields::Kept,
     pub play: crate::playing::Options,
+    /// How the Files panel looks.
+    pub files: crate::panels::files::Looks,
 }
 
 /// How a level is looked at: the person's own, never part of the level.
@@ -104,14 +106,29 @@ fn write(path: Option<PathBuf>, value: &impl Serialize) {
 /// Writes a file through a temporary one beside it, so a crash leaves the
 /// old file or the new one, never half of one. Makes its folder.
 pub fn write_file(path: &Path, text: &str) -> std::io::Result<()> {
+    write_bytes(path, text.as_bytes())
+}
+
+/// As [`write_file`], of any contents. A link stays a link, and the file
+/// keeps who may read it.
+pub fn write_bytes(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let real = path.canonicalize();
+    let path = real.as_deref().unwrap_or(path);
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder)?;
     }
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    // Hidden, so that nobody takes it for a new file of the project.
+    let mut name = std::ffi::OsString::from(".");
+    name.push(path.file_name().unwrap_or_default());
     name.push(format!(".{}.tmp", std::process::id()));
     let temporary = path.with_file_name(name);
-    std::fs::write(&temporary, text)?;
-    std::fs::rename(&temporary, path).inspect_err(|_| {
+    let written = std::fs::write(&temporary, bytes).and_then(|()| {
+        if let Ok(about) = path.metadata() {
+            std::fs::set_permissions(&temporary, about.permissions())?;
+        }
+        std::fs::rename(&temporary, path)
+    });
+    written.inspect_err(|_| {
         let _ = std::fs::remove_file(&temporary);
     })
 }

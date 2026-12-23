@@ -8,7 +8,7 @@ use ponko::prelude::Vec2;
 use ponko::tilemap::{AutoTile, LevelLayer, LevelObject, LevelOptions, LevelRoot, ObjectShape, TileMap};
 use ponko_ecs::Entity;
 
-use crate::ctx::{PonkoCtx, ctx_access, out, text};
+use crate::ctx::{PonkoCtx, ctx_access, ctx_access_calling_back, out, text};
 use crate::descriptors::{Versioned, read_desc};
 use crate::types::{PonkoRect, PonkoVec2};
 use crate::{Failure, PonkoStatus, PonkoWorld, access, boundary, engine_error, error, invalid, write_text};
@@ -239,7 +239,7 @@ pub unsafe extern "C" fn ponko_ctx_spawn_level(
         unsafe {
             let options = self::options(options)?;
             let path = text(path)?;
-            ctx_access(ctx, |c| {
+            ctx_access_calling_back(ctx, |c| {
                 let root = c.spawn_level_with(path, vec(at), options).map_err(engine_error)?;
                 out(out_root, root.to_bits())
             })
@@ -311,7 +311,7 @@ pub unsafe extern "C" fn ponko_ctx_spawn_level_ex(
                     level = level.reflect_entity(class, component);
                 }
             }
-            ctx_access(ctx, |c| {
+            ctx_access_calling_back(ctx, |c| {
                 let root = c.spawn_level_with(path, vec(at), level).map_err(engine_error)?;
                 out(out_root, root.to_bits())
             })
@@ -362,7 +362,7 @@ pub unsafe extern "C" fn ponko_ctx_spawn_ldtk_level(
                     level = level.reflect_entity(class, component);
                 }
             }
-            ctx_access(ctx, |c| {
+            ctx_access_calling_back(ctx, |c| {
                 let root = c.spawn_level_with(path, vec(at), level).map_err(engine_error)?;
                 out(out_root, root.to_bits())
             })
