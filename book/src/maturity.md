@@ -99,6 +99,7 @@ Chapters: 0 proven, 85 tested, 9 experimental.
 | [Parallel systems](parallel-systems.md) | **tested** | none | a reference game that uses it |
 | [Headless runs and testing](headless.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS), headless from their packages | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
 | [Multiplayer: pick a model](multiplayer.md) | **tested** | none | a reference game and a run over a real network |
+| [Levels in multiplayer](shared-levels.md) | **tested** | none | a reference game and a run over a real network |
 | [Replication: the server owns the world](replication.md) | **tested** | none | a reference game and a run over a real network |
 | [Lockstep: every machine runs the game](lockstep.md) | **tested** | none | a reference game and a run over a real network |
 | [Application messages](messages.md) | **tested** | none | a reference game and a run over a real network |

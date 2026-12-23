@@ -18,6 +18,9 @@ use crate::net::{
 /// The most destroys one packet may carry (the server sends at most 64).
 const MAX_DESTROYS: u64 = 1024;
 
+/// Packet 0, [widened](Client::widen).
+const FIRST: u64 = 1 << 32;
+
 /// An id without a record yet.
 const NO_ROW: u32 = u32::MAX;
 
@@ -47,9 +50,10 @@ impl Slot {
     }
 }
 
-/// Takes `e` away; a prefab joins `gone`, because its parts go too.
+/// Takes `e` away; a prefab, also one from a level's file, joins `gone`,
+/// because its parts go too.
 fn despawn(world: &mut World, e: Entity, meta: Meta, gone: &mut Vec<Entity>) {
-    if meta.prefab == 0 {
+    if meta.prefab == 0 && world.get::<crate::scene::PrefabParts>(e).is_none() {
         world.despawn(e);
     } else {
         gone.push(e);
@@ -104,6 +108,8 @@ pub(crate) struct Client {
     /// mask of the 64 before it.
     latest: Option<u64>,
     mask: u64,
+    /// The low bits of the number of the level these things are in.
+    level: u32,
     /// The newest input the server said it applied.
     pub(crate) input_ack: Option<u16>,
     pub(crate) clock: ClockSync,
@@ -152,6 +158,59 @@ impl Client {
         };
         if let Some(i) = inputs {
             i.reset();
+        }
+    }
+
+    /// [`reset`](Self::reset) for another level of the same session.
+    pub(crate) fn leave_level(
+        &mut self,
+        world: &mut World,
+        inputs: Option<&mut (dyn InputStream + 'static)>,
+        gone: &mut Vec<Entity>,
+    ) {
+        let (joined, me, hz) = (self.joined, self.me, self.hz);
+        let clock = std::mem::take(&mut self.clock);
+        self.reset(world, inputs, gone);
+        *self = Self {
+            joined,
+            me,
+            hz,
+            clock,
+            ..std::mem::take(self)
+        };
+    }
+
+    /// This machine has loaded level `number`, whose shared things are
+    /// `things`: they are the server's from now on. As the file has them,
+    /// they are the baseline of the first differences (packet 0).
+    pub(crate) fn begin_level(
+        &mut self,
+        number: u32,
+        things: &[Entity],
+        kinds: &[Kind],
+        stride: usize,
+        world: &mut World,
+    ) {
+        self.level = number & 15;
+        self.world = Some((world.id(), world.clears()));
+        for (id, &e) in things.iter().enumerate() {
+            let row = self.grow(id as u32, stride);
+            let words = &mut self.hist_words[row * HISTORY * stride..][..stride];
+            let present = super::kinds::read_all(kinds, world, e, words);
+            let seq = FIRST;
+            self.hist[row][0] = Hist {
+                seq,
+                valid: true,
+                present,
+                meta: Meta::default(),
+            };
+            self.slots[row] = Slot {
+                entity: Some(e),
+                present,
+                seq: Some(seq),
+                ..Slot::default()
+            };
+            world.insert(e, self.slots[row].replica(id as u32));
         }
     }
 
@@ -303,7 +362,7 @@ impl Client {
     /// 65536 apart then stay apart.
     fn widen(&self, seq: u16) -> u64 {
         match self.latest {
-            None => (1 << 32) + u64::from(seq),
+            None => FIRST + u64::from(seq),
             Some(latest) => latest.wrapping_add_signed(i64::from(seq_diff(seq, latest as u16))),
         }
     }
@@ -377,7 +436,12 @@ impl Client {
         self.stats.packets_received += 1;
         self.stats.bytes_received += bytes.len() as u64;
         let mut head = BitReader::new(bytes);
-        let seq = match (head.read(wire::KIND_BITS), head.read(16)) {
+        let (kind, level) = (head.read(wire::KIND_BITS), head.read(wire::LEVEL_BITS));
+        if level != Some(self.level) {
+            self.stats.packets_stale += 1;
+            return; // about the level before this one
+        }
+        let seq = match (kind, head.read(16)) {
             (Some(wire::STATE), Some(seq)) => self.widen(seq as u16),
             _ => {
                 self.stats.packets_bad += 1;
@@ -549,7 +613,7 @@ impl Client {
         if r.read(wire::KIND_BITS)? != wire::STATE {
             return None;
         }
-        r.read(16)?;
+        r.read(wire::LEVEL_BITS + 16)?;
         let tick = r.read_varint()?;
         let input_ack = if r.read_bool()? { Some(r.read(16)? as u16) } else { None };
         self.pending.clear();
@@ -615,6 +679,7 @@ impl Client {
         let w = &mut self.writer;
         w.clear();
         w.write(wire::CLIENT, wire::KIND_BITS);
+        w.write(self.level, wire::LEVEL_BITS);
         w.write_bool(self.latest.is_some());
         if let Some(latest) = self.latest {
             w.write(u32::from(latest as u16), 16);

@@ -254,6 +254,34 @@ impl Networking {
         self.players().iter().find(|p| p.is_me)
     }
 
+    /// While players are taken to a level
+    /// ([`Ctx::load_shared_level`](crate::ctx::Ctx::load_shared_level)): the
+    /// share of them who are there, 0 to 1. `None` once it began. Who still
+    /// loads is [`NetPlayer::loading`].
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// fn loading_screen(ctx: &mut Ctx) {
+    ///     if let Some(ready) = ctx.net.level_loading() {
+    ///         ctx.gfx.draw_text(&format!("{:.0}%", ready * 100.0), Vec2::ZERO, 32.0, Color::WHITE);
+    ///     }
+    /// }
+    /// # let _ = Game::new("t", 1, 1).system(loading_screen);
+    /// ```
+    #[must_use]
+    pub fn level_loading(&self) -> Option<f32> {
+        self.replication.is_level_loading().then(|| {
+            let players = self.players();
+            players.iter().filter(|p| !p.loading).count() as f32 / players.len().max(1) as f32
+        })
+    }
+
+    /// Ends the session here with `why`, a sentence for the player.
+    pub(crate) fn fail(&mut self, why: &str) {
+        self.leave();
+        self.session.refuse(why);
+    }
+
     /// The code others join this game with
     /// ([`HostOptions::code`]), once the lobby server gave one.
     #[must_use]
@@ -457,6 +485,7 @@ impl Networking {
             self.messages.as_mut(),
             active,
             |peer| !active || replication.is_ready(peer),
+            |peer| replication.place_of(peer),
             game_time,
             events,
         );

@@ -3301,6 +3301,7 @@ impl Game {
         self.ensure_schedule();
         let now = ctx.time.elapsed();
         ctx.net.begin_frame(now, &mut ctx.world, &mut ctx.events);
+        ctx.enter_level();
         ctx.dress_replicas();
         ctx.frame_begin_services();
         self.begin_timings(ctx);
@@ -3898,6 +3899,7 @@ impl Game {
             // lockstep waits for inputs.
             let now = ctx.time.elapsed();
             ctx.net.begin_frame(now, &mut ctx.world, &mut ctx.events);
+            ctx.enter_level();
             ctx.dress_replicas();
             if let Some(control) = &control {
                 control.poll(&mut ctx);
