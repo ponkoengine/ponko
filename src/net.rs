@@ -141,7 +141,7 @@ pub use replicate::Mover2D;
 #[cfg(feature = "physics3d")]
 pub use replicate::Mover3D;
 pub use replicate::{
-    ClientStats, Corrected, DEFAULT_BUDGET, Fields, Level, LevelStart, LevelStarted, MAX_RAW_EVENT_BYTES, NetEvent,
+    ClientStats, Corrected, DEFAULT_BUDGET, Fields, LevelStart, LevelStarted, LevelView, MAX_RAW_EVENT_BYTES, NetEvent,
     NetId, PeerStats, Quantize, RawEvent, RawField, RawType, Replica, Replicate, ReplicateField, Replicated,
     Replication, ReplicationRole, ResendStats, Shared, on_server, replicated_bits,
 };
