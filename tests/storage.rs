@@ -426,6 +426,36 @@ fn a_background_save_without_storage_or_with_a_bad_slot_fails_at_once() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[test]
+fn a_game_that_dropped_the_job_still_learns_that_its_background_save_failed() {
+    let dir = temp_dir("background-errors");
+    std::fs::create_dir_all(&dir).unwrap();
+    // A file where the slots' folder goes: no slot can be written.
+    std::fs::write(dir.join("saves"), b"").unwrap();
+    Game::new("t", 1, 1).data_dir(&dir).run_headless(0, |ctx| {
+        assert!(ctx.storage.take_write_errors().is_empty());
+        for _ in 0..2 {
+            ctx.storage.save_world_in_background(&ctx.world, "a").unwrap();
+        }
+        ctx.storage.save_world_by_region(&ctx.world, "b").unwrap();
+        ctx.storage.finish_saves();
+        assert!(!ctx.storage.is_saving());
+        let errors = ctx.storage.take_write_errors();
+        let paths: Vec<&str> = errors.iter().map(|e| e.path().unwrap()).collect();
+        assert_eq!(paths.len(), 2, "one for each file: {errors:?}");
+        assert_eq!(paths[0], "saves/a.json");
+        assert!(paths[1].starts_with("saves/b."), "{}", paths[1]);
+        assert!(errors.iter().all(|e| e.kind() == ErrorKind::Io));
+        assert!(ctx.storage.take_write_errors().is_empty(), "each is told once");
+
+        std::fs::remove_file(dir.join("saves")).unwrap();
+        ctx.storage.save_world_in_background(&ctx.world, "a").unwrap();
+        ctx.storage.finish_saves();
+        assert!(ctx.storage.take_write_errors().is_empty(), "this one was kept");
+    });
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// How many entities the save file `saves/<slot>.json` in `dir` holds, read straight from the
 /// disk: storage's own reads wait for a save in flight, which would hide a `finish_saves` that
 /// returned early.

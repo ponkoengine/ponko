@@ -15812,6 +15812,7 @@ pub fn ponko::storage::Storage::save_world(&mut self, &ponko_ecs::world::World, 
 pub fn ponko::storage::Storage::save_world_by_region(&mut self, &ponko_ecs::world::World, &str) -> core::result::Result<ponko::streaming::Job<core::result::Result<ponko::storage::RegionSaveStats, ponko::error::Error>>, ponko::error::Error>
 pub fn ponko::storage::Storage::save_world_in_background(&mut self, &ponko_ecs::world::World, &str) -> core::result::Result<ponko::streaming::Job<core::result::Result<(), ponko::error::Error>>, ponko::error::Error>
 pub fn ponko::storage::Storage::set_save_format(&mut self, ponko::reflect::SaveFormat)
+pub fn ponko::storage::Storage::take_write_errors(&mut self) -> alloc::vec::Vec<ponko::error::Error>
 pub fn ponko::storage::Storage::world_slots(&self) -> core::result::Result<alloc::vec::Vec<alloc::string::String>, ponko::error::Error>
 pub fn ponko::storage::Storage::write(&mut self, &str, &[u8]) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::storage::Storage::write_json<T: serde_core::ser::Serialize + ?core::marker::Sized>(&mut self, &str, &T) -> core::result::Result<(), ponko::error::Error>

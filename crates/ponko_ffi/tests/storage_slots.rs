@@ -61,6 +61,16 @@ fn save_slots_are_listed_deleted_and_the_folder_persists() {
         assert!(persistent, "a folder outlives the run");
         assert!(!saving, "desktop writes are done when they return");
         assert_eq!(ponko_ctx_storage_is_saving(ctx, null_mut()), PONKO_INVALID_ARGUMENT);
+        let (mut errors, mut len) = ([1; 8], 9);
+        assert_eq!(
+            ponko_ctx_storage_take_write_errors(ctx, errors.as_mut_ptr(), errors.len(), &mut len),
+            PONKO_OK
+        );
+        assert_eq!((len, errors[0]), (0, 0), "no write failed");
+        assert_eq!(
+            ponko_ctx_storage_take_write_errors(ctx, null_mut(), 0, null_mut()),
+            PONKO_INVALID_ARGUMENT
+        );
         let mut len = 0;
         assert_eq!(
             ponko_ctx_storage_world_slots(ctx, null_mut(), 4, &mut len),

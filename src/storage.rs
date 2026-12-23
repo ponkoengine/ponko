@@ -42,7 +42,10 @@
 //! setup runs. After that the same calls work the same way: reads and lists
 //! answer from memory, and each write or delete changes memory at once and is
 //! stored in one IndexedDB transaction (the file and its backup together, so
-//! a closed tab never leaves half of it). Browsers may clear a site's storage
+//! a closed tab never leaves half of it). A change the browser rejects later,
+//! because the site's storage is full, is taken back in memory too, and
+//! [`take_write_errors`](Storage::take_write_errors) reports it. Browsers may
+//! clear a site's storage
 //! when space runs low; [`is_persistent`](Storage::is_persistent) is `false`
 //! when the page couldn't open its database (some private windows), and then
 //! files last only until the page closes.
@@ -267,7 +270,9 @@ impl Storage {
     /// confirmed every stored change (a tab closed then may lose the last
     /// one, never half of it). [`write`](Self::write) itself returns once the
     /// file is there on the desktop. A game can show "saving..." while it is
-    /// `true`.
+    /// `true`. `false` says that nothing is on its way any more, not that it
+    /// was kept: [`take_write_errors`](Self::take_write_errors) has what
+    /// failed.
     ///
     /// ```
     /// use ponko::storage::Storage;
@@ -288,6 +293,56 @@ impl Storage {
             Backend::Browser => web::is_saving(),
             _ => false,
         }
+    }
+
+    /// The writes that failed after their call returned, since the last time
+    /// this was asked: a
+    /// [`save_world_in_background`](Self::save_world_in_background) or
+    /// [`save_world_by_region`](Self::save_world_by_region) whose job
+    /// failed, and on the web any write, delete or save the browser rejected
+    /// later (usually because the site's storage is full). Each error's
+    /// [`path`](Error::path) names the file (`saves/<slot>.` and more for a
+    /// save slot), which holds what it held before. A file that failed
+    /// several times is there once, with its latest error. Ask once a frame
+    /// and tell the player; what [`write`](Self::write) itself returns isn't
+    /// repeated here.
+    ///
+    /// When [`is_saving`](Self::is_saving) is `false` and this is empty,
+    /// everything written so far is kept.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// # let dir = std::env::temp_dir().join(format!("ponko-doc-write-errors-{}", std::process::id()));
+    /// fn tell_the_player(ctx: &mut Ctx) {
+    ///     for e in ctx.storage.take_write_errors() {
+    ///         println!("{} was not saved: {e}", e.path().unwrap_or("a file"));
+    ///     }
+    /// }
+    /// Game::new("Crabs", 800, 600).data_dir(&dir).system(tell_the_player).run_headless(1, |_| {});
+    /// # let _ = std::fs::remove_dir_all(dir);
+    /// ```
+    pub fn take_write_errors(&mut self) -> Vec<Error> {
+        self.take_write_errors_if(|_| true)
+    }
+
+    /// [`take_write_errors`](Self::take_write_errors), which keeps them for
+    /// the next call unless `take` says so (for the C library, whose caller
+    /// may come back with a larger buffer).
+    #[doc(hidden)]
+    pub fn take_write_errors_if(&mut self, take: impl FnOnce(&[Error]) -> bool) -> Vec<Error> {
+        let mut queue = self.queue.lock();
+        #[cfg(target_arch = "wasm32")]
+        for (file, e) in web::rejected() {
+            keep_latest(&mut queue.errors, &file, e);
+        }
+        if queue.errors.is_empty() {
+            return Vec::new();
+        }
+        let errors: Vec<Error> = queue.errors.iter().map(|(_, e)| e.clone()).collect();
+        if take(&errors) {
+            queue.errors.clear();
+        }
+        errors
     }
 
     /// Writes `bytes` as the file `name`, creating its folders. Safe against
@@ -566,9 +621,12 @@ impl Storage {
     /// until the file is written, [`finish_saves`](Self::finish_saves) waits
     /// for every one, and so does dropping the storage when the game ends.
     /// The returned job says how the write went (keep it to find out; the
-    /// save is written either way). On the web the save is written before
-    /// this returns, on the page's thread, which the browser's storage
-    /// belongs to (in a build with threads too).
+    /// save is written either way), or ask
+    /// [`take_write_errors`](Self::take_write_errors) for every save that
+    /// failed. On the web the save is handed to the browser before this
+    /// returns, on the page's thread, which the browser's storage belongs to
+    /// (in a build with threads too): the job is done then, and only
+    /// `take_write_errors` tells whether the browser kept it.
     ///
     /// ```
     /// use ponko::prelude::*;
@@ -609,12 +667,13 @@ impl Storage {
         Ok(Job::spawn_on_web_page(move || {
             let save = capture.save();
             *lock_spare(&spare) = Some(capture);
-            let save = save?;
-            let bytes = format.encode(&save);
             // The save is freed here too, not on the game's thread.
-            drop(save);
+            let bytes = save.map(|save| format.encode(&save));
             ticket.wait_turn();
-            backend.write_slot(&file, &other, &bytes)
+            ticket.report(match bytes {
+                Ok(bytes) => backend.write_slot(&file, &other, &bytes),
+                Err(e) => Err(e.into()),
+            })
         }))
     }
 
@@ -775,14 +834,17 @@ impl Storage {
     /// As [`delete`](Self::delete).
     pub fn delete_world(&mut self, slot: &str) -> Result<(), Error> {
         let (file, other) = self.slot_files(slot)?;
-        self.delete(&file)?;
-        self.delete(&other)?;
         let folder = regions::folder(slot);
-        self.queue.wait_for(|n| n == folder);
-        for name in self.backend.names_in(&folder)? {
-            self.delete(&format!("{folder}{name}"))?;
-        }
-        Ok(())
+        let backend = self.backend.clone();
+        backend.batch(&file, || {
+            self.delete(&file)?;
+            self.delete(&other)?;
+            self.queue.wait_for(|n| n == folder);
+            for name in self.backend.names_in(&folder)? {
+                self.delete(&format!("{folder}{name}"))?;
+            }
+            Ok(())
+        })
     }
 }
 
@@ -1006,14 +1068,29 @@ impl Backend {
     /// Writes a save slot's `file`, then removes the slot's file in the
     /// other format (`other`), which is older now: each slot has one file.
     fn write_slot(&self, file: &str, other: &str, bytes: &[u8]) -> Result<(), Error> {
-        self.write(file, bytes, Crash::Never)?;
-        self.delete(other)?;
-        // A region save of the slot is older now too.
-        let folder = regions::folder_of_file(file);
-        for name in self.names_in(&folder)? {
-            self.delete(&format!("{folder}{name}"))?;
+        self.batch(file, || {
+            self.write(file, bytes, Crash::Never)?;
+            self.delete(other)?;
+            // A region save of the slot is older now too.
+            let folder = regions::folder_of_file(file);
+            for name in self.names_in(&folder)? {
+                self.delete(&format!("{folder}{name}"))?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Runs `f`, whose writes and deletes the browser keeps all or none of,
+    /// reported under `name`. A folder makes them one by one.
+    fn batch<R>(&self, name: &str, f: impl FnOnce() -> Result<R, Error>) -> Result<R, Error> {
+        match self {
+            #[cfg(target_arch = "wasm32")]
+            Backend::Browser => web::batch(name, f),
+            _ => {
+                let _ = name;
+                f()
+            }
         }
-        Ok(())
     }
 }
 
@@ -1042,6 +1119,15 @@ struct Queued {
     finished: u64,
     /// The files each unfinished ticket writes or removes.
     files: Vec<(u64, Vec<String>)>,
+    /// Saves that failed, by the file they were to write.
+    errors: Vec<(String, Error)>,
+}
+
+/// Adds the failed write of `file` to `errors`, in place of an earlier one,
+/// so a game that never asks keeps one per file.
+fn keep_latest(errors: &mut Vec<(String, Error)>, file: &str, error: Error) {
+    errors.retain(|(f, _)| f != file);
+    errors.push((file.to_string(), error));
 }
 
 fn lock(shared: &Shared) -> std::sync::MutexGuard<'_, Queued> {
@@ -1096,6 +1182,25 @@ impl Ticket {
         while q.finished < self.number {
             q = self.shared.1.wait(q).unwrap_or_else(PoisonError::into_inner);
         }
+    }
+
+    /// The save's result; an error is kept for
+    /// [`Storage::take_write_errors`] too, with the save's file as its path
+    /// if it names none.
+    fn report<R>(&self, result: Result<R, Error>) -> Result<R, Error> {
+        result.inspect_err(|e| {
+            let mut q = lock(&self.shared);
+            let files = q.files.iter().find(|(n, _)| *n == self.number);
+            let Some(file) = files.and_then(|(_, files)| files.first()).cloned() else {
+                return;
+            };
+            let e = if e.path().is_none() {
+                e.clone().with_path(&file)
+            } else {
+                e.clone()
+            };
+            keep_latest(&mut q.errors, &file, e);
+        })
     }
 }
 
@@ -1304,58 +1409,9 @@ fn list_folder(dir: &Path, prefix: &str, names: &mut Vec<String>) -> std::io::Re
     Ok(())
 }
 
-/// Files kept in memory with the same rules as the folder: a write keeps the
-/// old bytes as the backup. The web build's copy of its browser storage.
-#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-#[derive(Debug, Default)]
-pub(crate) struct MemoryFiles {
-    files: std::collections::BTreeMap<String, Vec<u8>>,
-}
-
-/// One change to store: a file's new bytes, or its removal.
-#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-#[derive(Debug, PartialEq)]
-pub(crate) enum Change {
-    Put(String, Vec<u8>),
-    Remove(String),
-}
-
-#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-impl MemoryFiles {
-    pub(crate) fn insert(&mut self, name: String, bytes: Vec<u8>) {
-        self.files.insert(name, bytes);
-    }
-
-    pub(crate) fn get(&self, name: &str) -> Option<Vec<u8>> {
-        self.files.get(name).cloned()
-    }
-
-    pub(crate) fn names(&self) -> Vec<String> {
-        self.files.keys().cloned().collect()
-    }
-
-    /// Writes `name`, keeping the old bytes as its backup; returns the
-    /// changes to store, all in one transaction.
-    pub(crate) fn write(&mut self, name: &str, bytes: &[u8]) -> Vec<Change> {
-        let mut changes = Vec::with_capacity(2);
-        if let Some(old) = self.files.insert(name.to_string(), bytes.to_vec()) {
-            let backup = format!("{name}{BACKUP}");
-            changes.push(Change::Put(backup.clone(), old.clone()));
-            self.files.insert(backup, old);
-        }
-        changes.push(Change::Put(name.to_string(), bytes.to_vec()));
-        changes
-    }
-
-    /// Removes `name` and its backup; returns the changes to store.
-    pub(crate) fn delete(&mut self, name: &str) -> Vec<Change> {
-        let backup = format!("{name}{BACKUP}");
-        self.files.remove(name);
-        self.files.remove(&backup);
-        vec![Change::Remove(name.to_string()), Change::Remove(backup)]
-    }
-}
-
+// Built everywhere, so its tests run everywhere.
+#[cfg(any(target_arch = "wasm32", test))]
+mod memory;
 mod regions;
 pub use regions::{RegionSaveStats, SaveRegion, SaveSection, SectionWriter};
 
@@ -1518,23 +1574,5 @@ mod tests {
             let relative = env(&[("XDG_DATA_HOME", "rel"), ("HOME", "/home/p")]);
             assert_eq!(base_dir(&relative), Some(PathBuf::from("/home/p/.local/share")));
         }
-    }
-
-    #[test]
-    fn memory_files_keep_the_backup_and_store_the_file_and_backup_together() {
-        let mut files = MemoryFiles::default();
-        assert_eq!(files.write("a", b"1"), [Change::Put("a".into(), b"1".to_vec())]);
-        assert_eq!(
-            files.write("a", b"2"),
-            [
-                Change::Put("a.bak".into(), b"1".to_vec()),
-                Change::Put("a".into(), b"2".to_vec())
-            ]
-        );
-        assert_eq!(files.get("a").unwrap(), b"2");
-        assert_eq!(files.get("a.bak").unwrap(), b"1");
-        assert_eq!(files.names(), ["a", "a.bak"]);
-        files.delete("a");
-        assert!(files.names().is_empty());
     }
 }
