@@ -6,7 +6,7 @@
 //! field pointers, so they stay usable inside query callbacks. Events too,
 //! behind their own flag.
 use std::ffi::{CStr, c_char, c_void};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use ponko::input::Gamepad;
 use ponko::input::GamepadButton;
@@ -34,8 +34,11 @@ pub struct PonkoCtx {
     #[cfg(feature = "physics3d")]
     camera3d_busy: AtomicBool,
     dt: f32,
-    sim_tick: u64,
-    sim_time: f64,
+    /// Atomic, as `ponko_ctx_load_world` changes them while other threads
+    /// may read them.
+    sim_tick: AtomicU64,
+    /// The bits of the `f64`.
+    sim_time: AtomicU64,
     time: f64,
     frame: u64,
     fps: f32,
@@ -44,6 +47,15 @@ pub struct PonkoCtx {
     /// Arrays handed to C that live until the callback returns
     /// (`events_kept`); touched only under `events_busy`.
     kept: std::cell::UnsafeCell<Vec<Box<dyn std::any::Any>>>,
+}
+
+impl PonkoCtx {
+    /// The simulation tick and time this callback reads from now on, after
+    /// it loaded a save.
+    pub(crate) fn set_sim_clock(&self, (tick, time): (u64, f64)) {
+        self.sim_tick.store(tick, Ordering::Relaxed);
+        self.sim_time.store(time.to_bits(), Ordering::Relaxed);
+    }
 }
 
 /// Lends `ctx` to C for one callback.
@@ -73,8 +85,8 @@ pub(crate) fn with_ctx<R>(ctx: &mut Ctx, f: impl FnOnce(*mut PonkoCtx) -> R) -> 
         #[cfg(feature = "physics3d")]
         camera3d_busy: AtomicBool::new(false),
         dt: snapshot.0,
-        sim_tick: snapshot.1,
-        sim_time: snapshot.2,
+        sim_tick: AtomicU64::new(snapshot.1),
+        sim_time: AtomicU64::new(snapshot.2.to_bits()),
         time: snapshot.3,
         frame: snapshot.4,
         fps: snapshot.5,
@@ -359,8 +371,8 @@ pub unsafe extern "C" fn ponko_ctx_sim_tick(ctx: *const PonkoCtx) -> u64 {
     if ctx.is_null() {
         return Default::default();
     }
-    // SAFETY: live ctx; snapshot fields are never written after creation.
-    unsafe { (*ctx).sim_tick }
+    // SAFETY: live ctx; the field is atomic.
+    unsafe { (*ctx).sim_tick.load(Ordering::Relaxed) }
 }
 /// Simulated seconds so far (exact: ticks × fixed step).
 /// ```
@@ -374,8 +386,8 @@ pub unsafe extern "C" fn ponko_ctx_sim_time(ctx: *const PonkoCtx) -> f64 {
     if ctx.is_null() {
         return Default::default();
     }
-    // SAFETY: live ctx; snapshot fields are never written after creation.
-    unsafe { (*ctx).sim_time }
+    // SAFETY: live ctx; the field is atomic.
+    f64::from_bits(unsafe { (*ctx).sim_time.load(Ordering::Relaxed) })
 }
 /// Wall-clock seconds since the game started.
 /// ```

@@ -450,6 +450,41 @@ composition is, see [below](#typing-with-an-input-method-ime).
 Native committed Unicode is available to both UI and games as `ctx.input.typed_text()`.
 Custom hosts/tests can supply it through `ctx.input.insert_text()`.
 
+An arrow moves to the nearest control in line with the focused one: going up
+or down, one that shares some of its width; going sideways, some of its height.
+Where several are side by side in the next row, it takes the one closest to
+straight ahead, and only when nothing is in line does it look off to the side.
+So Down visits every row of a settings page, whatever the width of its
+controls. The rows a scroll area hides come before what is past the area. Where
+position isn't enough, name a control's neighbour:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use ponko::prelude::*;
+# use ponko::ui::{Ui, UiDirection, UiId};
+# fn wrap(ui: &mut Ui, first: UiId, last: UiId) {
+// Up from the first control wraps around to the last one, and back.
+ui.set_neighbor(first, UiDirection::Up, Some(last));
+ui.set_neighbor(last, UiDirection::Down, Some(first));
+# }
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:ui_neighbor}}
+```
+
+</div>
+</div>
+
+A name goes one way and gives way to position while that control is hidden or
+disabled. A control that uses a direction itself (left and right on a slider)
+keeps it.
+
 ### Held keys and gamepad buttons
 
 The arrow keys, the d-pad, the left stick, Backspace and Delete repeat while

@@ -667,14 +667,16 @@ fn punctual_light(s: Surface) -> vec3<f32> {
         }
         let window = max(1.0 - (d2 / (pr.w * pr.w)) * (d2 / (pr.w * pr.w)), 0.0);
         attenuation *= select(window * window / max(d2, 1.0), window / max(d2, 1e-4), physical);
+        let color = textureLoad(punctual_records, vec2<i32>(1, id), 0);
         if shadow_info.y >= 0.0 && attenuation > 0.0 {
             let backlight = MATERIAL_LAYERS && (transmission.diffuse > 0.0 || transmission.scatter > 0.0)
                 && dot(s.normal, l) < 0.0;
             let bias_normal = select(s.normal, -s.normal, backlight);
-            attenuation *= punctual_shadow(i32(shadow_info.y), shadow_info.z, pr.xyz, s.world, bias_normal, cone.w <= -1.0);
+            let lit = punctual_shadow(i32(shadow_info.y), shadow_info.z, pr.xyz, s.world, bias_normal, cone.w <= -1.0);
+            // Part of the shadow while it passes to or from another light.
+            attenuation *= mix(lit, 1.0, color.w);
         }
-        let radiance = textureLoad(punctual_records, vec2<i32>(1, id), 0).rgb * attenuation;
-        sum += direct_light(s, l, radiance);
+        sum += direct_light(s, l, color.rgb * attenuation);
     }
     return sum;
 }

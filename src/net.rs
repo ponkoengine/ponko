@@ -94,6 +94,7 @@ pub use messages::{Lane, LoopbackLink, MAX_MESSAGE_BYTES, MessageEvent, MessageS
 
 mod desync;
 mod game_rollback;
+mod gate;
 mod interest;
 mod join;
 #[cfg(feature = "lobby")]
@@ -182,7 +183,9 @@ const MAGIC: [u8; 4] = *b"CRBN";
 /// vacant, hellos carry a rejoin token, welcomes the slot's token, and the
 /// state of a running session travels in chunks.
 /// 4: server-ordered input and tick fragmentation.
-const VERSION: u8 = 4;
+/// 5: a UDP host answers a hello with a cookie to send back first; hellos,
+/// welcomes, refusals and goodbyes carry the joiner's nonce.
+const VERSION: u8 = 5;
 const HELLO: u8 = 1;
 const WELCOME: u8 = 2;
 const START: u8 = 3;
@@ -203,6 +206,9 @@ const ACTIVATE: u8 = 11;
 const RESYNC: u8 = 12;
 /// Player to host: I keep my inputs from this tick on; capture from there.
 const RESYNC_FROM: u8 = 13;
+/// Host to an address that has not proved itself: the cookie to put in the
+/// next hello ([`gate`]). The numbers up to 19 are [`served`]'s.
+const CHALLENGE: u8 = 20;
 
 /// The length an input is sent with when its slot has no player at that
 /// tick (inputs are at most [`MAX_INPUT_BYTES`]).
@@ -211,6 +217,9 @@ const VACANT: u16 = u16::MAX;
 /// never more than `input_delay + 1` ticks apart, far less than this.
 const RING: usize = 256;
 const MAX_DELAY: u32 = 64;
+/// How far past the inputs it has a joiner's own may start: the ticks the
+/// host ran while the world was sent and loaded (over an hour at 60 a second).
+const MAX_ACTIVATE_AHEAD: u64 = 1 << 18;
 const PACKET: usize = 1400;
 /// An INPUTS packet with nothing in it yet is this long at most: magic,
 /// version, kind, player count, one acknowledgement per player, block count.
@@ -654,12 +663,14 @@ impl Net {
     /// or joining `host`: the seam the conformance tests in
     /// `net/lockstep_conformance.rs` script. Drive it with
     /// [`ready_at`](Self::ready_at) and a simulated clock. Its rejoin
-    /// tokens are fixed, so the same script sends the same bytes.
+    /// tokens and its nonce are fixed, so the same script sends the same
+    /// bytes.
     #[cfg(test)]
     fn transported(transport: Box<dyn Transport>, host: Option<SocketAddr>, players: usize) -> Net {
         let role = host.map_or(Role::Host, Role::Client);
         let mut session = Session::new(transport, role);
         session.secret = 0x7E57;
+        session.nonce = 0x7E57_0000 + u64::from(session.transport.local_addr().port());
         let mut net = Self::with(session, 0, players);
         net.linger = false;
         net
@@ -1614,8 +1625,10 @@ impl Net {
         if now >= end || s.settled(now, self.player) {
             // Lost BYEs only cost the others GONE of waiting.
             for i in 0..s.peers.len() {
-                let addr = s.peers[i].addr;
-                s.send_simple(addr, BYE);
+                let (addr, nonce) = (s.peers[i].addr, s.peers[i].nonce);
+                s.begin(BYE);
+                s.out.extend_from_slice(&nonce.to_le_bytes());
+                s.emit(addr);
             }
             s.transport.flush(now);
             return true;
@@ -1782,6 +1795,8 @@ enum Phase {
 
 struct Peer {
     addr: SocketAddr,
+    /// The joiner's nonce, from its hello (on a client, its own).
+    nonce: u64,
     player: usize,
     /// Per stream: the first tick this peer doesn't have.
     acked: [u64; MAX_PLAYERS],
@@ -1828,6 +1843,14 @@ struct Session {
     started: bool,
     seed: u64,
     last_hello: Option<Instant>,
+    /// Client: this session's nonce, and the host's cookie once it sent one.
+    nonce: u64,
+    cookie: [u8; messages::COOKIE],
+    /// Host: checks the addresses of joiners, where the transport doesn't.
+    gate: Option<Box<gate::Gate>>,
+    /// Host: players dropped lately (address, nonce), who are told so while
+    /// they go on sending.
+    dropped: VecDeque<(SocketAddr, u64)>,
     last_start: Option<Instant>,
     connecting_since: Option<Instant>,
     error: Option<String>,
@@ -1903,6 +1926,10 @@ impl Session {
             started: false,
             seed: 0,
             last_hello: None,
+            nonce: random_secret(),
+            cookie: [0; messages::COOKIE],
+            gate: None,
+            dropped: VecDeque::new(),
             last_start: None,
             connecting_since: None,
             error: None,
@@ -2006,8 +2033,7 @@ impl Session {
                 if self.peers.is_empty() && self.last_hello.is_none_or(|t| now - t >= HELLO_EVERY) {
                     self.last_hello = Some(now);
                     self.begin(HELLO);
-                    self.out.extend_from_slice(&self.seed.to_le_bytes());
-                    self.out.extend_from_slice(&self.rejoin.to_le_bytes());
+                    gate::Hello::write(&mut self.out, self.seed, self.rejoin, self.nonce, &self.cookie);
                     self.emit(host);
                 }
                 self.join_steps(now, host);
@@ -2150,8 +2176,9 @@ impl Session {
         self.begin(kind);
         self.emit(to);
     }
-    fn reject(&mut self, to: SocketAddr, why: u8) {
+    fn reject(&mut self, to: SocketAddr, nonce: u64, why: u8) {
         self.begin(REJECT);
+        self.out.extend_from_slice(&nonce.to_le_bytes());
         self.out.push(why);
         self.emit(to);
     }
@@ -2177,7 +2204,19 @@ impl Session {
         }
         match (kind, &self.role) {
             (HELLO, Role::Host) => self.hello(from, r, now, settings),
+            (CHALLENGE, Role::Client(host)) if from == *host && self.peers.is_empty() => {
+                if r.u64() == Some(self.nonce)
+                    && let Some(cookie) = r.take(messages::COOKIE)
+                {
+                    self.cookie.copy_from_slice(cookie);
+                    // Send it back in this poll.
+                    self.last_hello = None;
+                }
+            }
             (WELCOME, Role::Client(host)) if from == *host && self.peers.is_empty() => {
+                if r.u64() != Some(self.nonce) {
+                    return;
+                }
                 let (Some(player), Some(players), Some(delay), Some(every), Some(token), Some(late)) =
                     (r.u8(), r.u8(), r.u32(), r.u32(), r.u64(), r.u8())
                 else {
@@ -2197,16 +2236,21 @@ impl Session {
                 if !self.late {
                     self.streams = (0..players).map(|_| Stream::new(u64::from(delay))).collect();
                 }
-                self.peers.push(Peer::new(from, 0, now));
+                self.peers.push(Peer::new(from, self.nonce, 0, now));
             }
             (served::WELCOME, Role::Client(host)) if from == *host && self.peers.is_empty() => {
-                self.served_welcome = Some(packet.to_vec());
+                if r.u64() == Some(self.nonce) {
+                    self.served_welcome = Some(packet.to_vec());
+                }
             }
             (START, Role::Client(host)) if from == *host && !self.peers.is_empty() && !self.started && !self.late => {
                 *settings.present = r.u8().unwrap_or(u8::MAX);
                 self.start(now, settings);
             }
             (REJECT, Role::Client(host)) if from == *host => {
+                if r.u64() != Some(self.nonce) {
+                    return;
+                }
                 self.error = Some(match r.u8() {
                     Some(1) => "the host uses a different Game::seed".into(),
                     Some(3) => "the host dropped this player from the session (it went quiet for too long); \
@@ -2220,17 +2264,19 @@ impl Session {
             }
             (INPUTS, Role::Host) if known.is_none() && self.started => {
                 // A player the host dropped, still sending: tell it.
-                self.reject(from, 3);
+                if let Some(&(_, nonce)) = self.dropped.iter().find(|d| d.0 == from) {
+                    self.reject(from, nonce, 3);
+                }
             }
             (INPUTS, _) => self.receive_inputs(from, r, settings),
             (BYE, Role::Host) => {
-                if let Some(i) = known {
+                if let Some(i) = known.filter(|&i| r.u64() == Some(self.peers[i].nonce)) {
                     let reason = format!("player {} left", self.peers[i].player);
                     self.drop_peer(i, &reason);
                 }
             }
             (BYE, Role::Client(_)) => {
-                if let Some(i) = known {
+                if let Some(i) = known.filter(|&i| r.u64() == Some(self.peers[i].nonce)) {
                     self.peers[i].left = true;
                     self.host_left = true;
                 }
@@ -2382,6 +2428,13 @@ impl Session {
             (ACTIVATE, Role::Client(host)) if from == *host && self.late && self.loaded => {
                 let Some(tick) = r.u64() else { return };
                 if self.activated.is_none() {
+                    let have = self.streams[*settings.player].have;
+                    if tick.saturating_sub(have) > MAX_ACTIVATE_AHEAD {
+                        self.error = Some(format!(
+                            "the host starts this player's inputs at tick {tick}, but the game is near tick {have}"
+                        ));
+                        return;
+                    }
                     self.activated = Some(tick);
                     // Until `tick` the slot was vacant: the host relayed
                     // that much, and the rest is the same.
@@ -2397,12 +2450,23 @@ impl Session {
 
     /// Host: a player asks to join (or rejoin, with a token).
     fn hello(&mut self, from: SocketAddr, mut r: Reader, now: Instant, settings: &mut Settings) {
-        let Some(seed) = r.u64() else { return };
-        let rejoin = r.u64().unwrap_or(0);
-        if seed != self.seed {
-            self.reject(from, 1);
+        let Some(hello) = gate::Hello::read(&mut r) else { return };
+        let known = self.peers.iter().any(|p| p.addr == from && p.nonce == hello.nonce);
+        if !known && !self.transport.proves(from) {
+            let gate = self.gate.get_or_insert_with(|| gate::Gate::new(now));
+            if !gate.admits(now, from, &hello, &mut self.out) {
+                if !self.out.is_empty() {
+                    self.emit(from);
+                }
+                return;
+            }
+        }
+        let rejoin = hello.rejoin;
+        if hello.seed != self.seed {
+            self.reject(from, hello.nonce, 1);
             return;
         }
+        self.dropped.retain(|d| d.0 != from);
         let players = *settings.players;
         let i = match self.peers.iter().position(|p| p.addr == from) {
             Some(i) => i,
@@ -2415,7 +2479,7 @@ impl Session {
                     self.drop_peer(old, &format!("player {slot} rejoined from {from}"));
                 }
                 let Some(slot) = mine.or_else(|| self.vacant_slot(players)) else {
-                    self.reject(from, 2);
+                    self.reject(from, hello.nonce, 2);
                     return;
                 };
                 if mine.is_none() {
@@ -2423,7 +2487,7 @@ impl Session {
                     let n = u64::from(self.joins) << 8 | slot as u64;
                     self.tokens[slot] = join::checksum(&[self.secret.to_le_bytes(), n.to_le_bytes()].concat()) | 1;
                 }
-                let mut peer = Peer::new(from, slot, now);
+                let mut peer = Peer::new(from, hello.nonce, slot, now);
                 if self.started {
                     peer.phase = Phase::AwaitCapture;
                     peer.acked = [u64::MAX; MAX_PLAYERS];
@@ -2433,14 +2497,17 @@ impl Session {
                 self.peers.len() - 1
             }
         };
+        // The same address again may be a new attempt.
+        self.peers[i].nonce = hello.nonce;
         self.welcome(i, settings);
     }
 
     /// Host: tells peer `i` its player number and the session's settings.
     fn welcome(&mut self, i: usize, settings: &Settings) {
         let p = &self.peers[i];
-        let (addr, player, late) = (p.addr, p.player, p.phase != Phase::Active);
+        let (addr, nonce, player, late) = (p.addr, p.nonce, p.player, p.phase != Phase::Active);
         self.begin(WELCOME);
+        self.out.extend_from_slice(&nonce.to_le_bytes());
         self.out.push(player as u8);
         self.out.push(*settings.players as u8);
         self.out.extend_from_slice(&settings.delay.to_le_bytes());
@@ -2471,6 +2538,10 @@ impl Session {
     /// host has no input of it for.
     fn drop_peer(&mut self, i: usize, why: &str) {
         let peer = self.peers.remove(i);
+        self.dropped.push_back((peer.addr, peer.nonce));
+        if self.dropped.len() > 2 * MAX_PLAYERS {
+            self.dropped.pop_front();
+        }
         if peer.phase == Phase::Active || matches!(peer.phase, Phase::Activating(_)) {
             eprintln!(
                 "ponko lockstep: {why}; their slot is vacant from tick {}",
@@ -2821,8 +2892,8 @@ impl Session {
             return;
         }
         if p.resyncs >= self.max_resyncs {
-            let (addr, n) = (p.addr, p.resyncs);
-            self.reject(addr, 4);
+            let (addr, nonce, n) = (p.addr, p.nonce, p.resyncs);
+            self.reject(addr, nonce, 4);
             self.drop_peer(i, &format!("player {player} desynced again after {n} resyncs"));
             return;
         }
@@ -2858,9 +2929,10 @@ impl Session {
 }
 
 impl Peer {
-    fn new(addr: SocketAddr, player: usize, now: Instant) -> Self {
+    fn new(addr: SocketAddr, nonce: u64, player: usize, now: Instant) -> Self {
         Self {
             addr,
+            nonce,
             player,
             acked: [0; MAX_PLAYERS],
             sent: [0; MAX_PLAYERS],
@@ -2907,6 +2979,12 @@ trait Transport: Send {
     fn send(&mut self, to: SocketAddr, data: &[u8]);
     fn recv(&mut self, buf: &mut [u8]) -> Option<(SocketAddr, usize)>;
     fn local_addr(&self) -> SocketAddr;
+    /// Whether a packet from `addr` proves that its sender receives there:
+    /// false where the source of a datagram is only what it says.
+    fn proves(&self, addr: SocketAddr) -> bool {
+        let _ = addr;
+        true
+    }
     /// A failure the transport found on its own (a lobby that couldn't be joined).
     fn error(&mut self) -> Option<String> {
         None
@@ -3009,6 +3087,14 @@ impl Transport for Udp {
     }
     fn local_addr(&self) -> SocketAddr {
         self.socket.local_addr().expect("bound socket")
+    }
+    fn proves(&self, addr: SocketAddr) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.web.is_some() {
+            return websocket::WebListener::owns(addr);
+        }
+        let _ = addr;
+        false
     }
     #[cfg(not(target_arch = "wasm32"))]
     fn accept_web(&mut self, addr: &mut dyn Iterator<Item = SocketAddr>) -> io::Result<()> {

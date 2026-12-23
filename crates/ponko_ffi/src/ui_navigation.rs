@@ -3,11 +3,12 @@
 
 use std::mem::{offset_of, size_of};
 
-use ponko::ui::UiNavigation;
+use ponko::ui::{UiDirection, UiNavigation};
 
+use crate::ctx::out;
 use crate::descriptors::{Versioned, read_desc, write_desc};
 use crate::keys::{gamepad_button_from_c, gamepad_button_to_c};
-use crate::ui_retained::with_ui;
+use crate::ui_retained::{PONKO_UI_NONE, existing, id_to_c, with_ui};
 use crate::{Failure, PonkoCtx, PonkoStatus, boundary, invalid};
 
 /// The version of `PonkoUiNavigation` this header describes.
@@ -143,6 +144,97 @@ pub unsafe extern "C" fn ponko_ctx_ui_set_navigation(
         with_ui(ctx, target, |ui| {
             ui.set_navigation(navigation);
             Ok(())
+        })
+    })
+}
+
+/// Which way the focus moves (Rust `UiDirection`), for
+/// `ponko_ctx_ui_set_neighbor`.
+/// ```
+/// assert_eq!(ponko_ffi::PonkoUiDirection::PONKO_UI_DIRECTION_RIGHT as u32, 3);
+/// ```
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(non_camel_case_types)]
+pub enum PonkoUiDirection {
+    /// Up: the Up arrow, d-pad up, the stick pushed up.
+    PONKO_UI_DIRECTION_UP,
+    /// Down.
+    PONKO_UI_DIRECTION_DOWN,
+    /// Left.
+    PONKO_UI_DIRECTION_LEFT,
+    /// Right.
+    PONKO_UI_DIRECTION_RIGHT,
+}
+
+fn direction_from_c(d: PonkoUiDirection) -> UiDirection {
+    match d {
+        PonkoUiDirection::PONKO_UI_DIRECTION_UP => UiDirection::Up,
+        PonkoUiDirection::PONKO_UI_DIRECTION_DOWN => UiDirection::Down,
+        PonkoUiDirection::PONKO_UI_DIRECTION_LEFT => UiDirection::Left,
+        PonkoUiDirection::PONKO_UI_DIRECTION_RIGHT => UiDirection::Right,
+    }
+}
+
+/// Names the node the focus goes to from `id` in `direction`
+/// (`PONKO_UI_NONE`: the choice is by position again), for a layout where
+/// the nearest control isn't the one the player expects (Rust
+/// `Ui::set_neighbor`). One way only. `PONKO_NOT_FOUND` for a node that
+/// doesn't exist.
+/// ```
+/// use ponko_ffi::*;
+/// let s = unsafe {
+///     ponko_ctx_ui_set_neighbor(std::ptr::null_mut(), PONKO_UI_SCREEN, 0, PonkoUiDirection::PONKO_UI_DIRECTION_UP, 0)
+/// };
+/// assert_eq!(s as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_ui_set_neighbor(
+    ctx: *mut PonkoCtx,
+    target: u64,
+    id: u64,
+    direction: PonkoUiDirection,
+    neighbor: u64,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        with_ui(ctx, target, |ui| {
+            let id = existing(ui, id)?;
+            let neighbor = (neighbor != PONKO_UI_NONE)
+                .then(|| existing(ui, neighbor))
+                .transpose()?;
+            ui.set_neighbor(id, direction_from_c(direction), neighbor);
+            Ok(())
+        })
+    })
+}
+
+/// Writes the node named as `id`'s neighbour in `direction` to
+/// `out_neighbor` (`PONKO_UI_NONE` for none).
+/// ```
+/// use ponko_ffi::*;
+/// let s = unsafe {
+///     ponko_ctx_ui_neighbor(std::ptr::null_mut(), PONKO_UI_SCREEN, 0, PonkoUiDirection::PONKO_UI_DIRECTION_UP, &mut 0)
+/// };
+/// assert_eq!(s as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `out_neighbor` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_ui_neighbor(
+    ctx: *mut PonkoCtx,
+    target: u64,
+    id: u64,
+    direction: PonkoUiDirection,
+    out_neighbor: *mut u64,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        with_ui(ctx, target, |ui| {
+            let id = existing(ui, id)?;
+            out(out_neighbor, id_to_c(ui.neighbor(id, direction_from_c(direction))))
         })
     })
 }

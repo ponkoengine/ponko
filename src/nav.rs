@@ -16,4 +16,4 @@
 #![deny(missing_docs)]
 
 #[cfg(feature = "navmesh")]
-pub use crate::nav3d::{NavBakeError, NavBakeSettings, NavCrowdStats, NavSource};
+pub use crate::nav3d::{NavBakeError, NavBakeSettings, NavCrowdStats, NavPathError, NavSource};

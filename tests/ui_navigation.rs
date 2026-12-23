@@ -8,7 +8,7 @@ use ponko::actions::InputEvent;
 use ponko::input::{Gamepad, GamepadAxis, GamepadButton};
 use ponko::prelude::*;
 use ponko::scenario::InputScenario;
-use ponko::ui::{UiEvent, UiLayout, UiNavigation};
+use ponko::ui::{Ui, UiEvent, UiId, UiInput, UiLayout, UiNavigation};
 
 /// Runs `scenario` for `frames` whole frames of 1/60 s and returns what
 /// `read` saw after each one.
@@ -293,4 +293,112 @@ fn a_game_can_swap_confirm_and_cancel_and_move_the_menu_button() {
     assert_eq!(press(GamepadButton::South), (false, true, false));
     assert_eq!(press(GamepadButton::West), (false, false, true));
     assert_eq!(press(GamepadButton::North), (false, false, false));
+}
+
+// ---- spatial navigation (#1129) -------------------------------------------------
+
+/// A settings page: a label on the left of each row, 48 units a row, and a
+/// control in a 300 wide column on the right: sliders and a button as wide as
+/// the column, toggles 70 wide at `left` in it. Returns the controls.
+fn settings_page(ui: &mut Ui, left: f32) -> Vec<UiId> {
+    let root = ui.root().layout(UiLayout::fill()).id();
+    let mut controls = Vec::new();
+    for (row, name) in ["Volume", "Fullscreen", "Brightness", "Subtitles", "Reset"]
+        .iter()
+        .enumerate()
+    {
+        let at = |x: f32, width: f32| {
+            UiLayout::anchored(0.0, 0.0, 0.0, 0.0)
+                .left(x)
+                .top(row as f32 * 48.0)
+                .width(width)
+                .height(32.0)
+        };
+        ui.label(root, name).layout(at(20.0, 160.0));
+        controls.push(match row {
+            0 | 2 => ui.slider(root).layout(at(200.0, 300.0)).id(),
+            4 => ui.button(root, name).layout(at(200.0, 300.0)).id(),
+            _ => ui.toggle(root, "").layout(at(200.0 + left, 70.0)).id(),
+        });
+    }
+    ui.push_modeless(root);
+    controls
+}
+
+/// The focus after one step `(x, y)`.
+fn press(ui: &mut Ui, x: f32, y: f32) -> Option<UiId> {
+    ui.frame(
+        vec2(640.0, 480.0),
+        &UiInput {
+            direction: vec2(x, y),
+            ..Default::default()
+        },
+    );
+    ui.focus()
+}
+
+#[test]
+fn down_and_up_visit_every_row_of_a_settings_page() {
+    for left in [0.0, 115.0, 230.0] {
+        let mut ui = Ui::default();
+        let rows = settings_page(&mut ui, left);
+        ui.set_focus(rows[0]);
+        for &row in &rows[1..] {
+            assert_eq!(press(&mut ui, 0.0, 1.0), Some(row), "down, toggles {left} in");
+        }
+        for &row in rows[..4].iter().rev() {
+            assert_eq!(press(&mut ui, 0.0, -1.0), Some(row), "up, toggles {left} in");
+        }
+    }
+}
+
+#[test]
+fn a_grid_and_side_by_side_columns_keep_the_focus_in_its_row_or_column() {
+    let mut ui = Ui::default();
+    let root = ui.root().layout(UiLayout::fill()).id();
+    let mut add = |x: f32, y: f32, w: f32, h: f32| {
+        let at = UiLayout::anchored(0.0, 0.0, 0.0, 0.0).left(x).top(y).width(w).height(h);
+        ui.button(root, "").layout(at).id()
+    };
+    // A 3 x 3 grid with no gaps, and right of it a column of shorter rows.
+    let grid: Vec<UiId> = (0..9)
+        .map(|i| add((i % 3) as f32 * 60.0, (i / 3) as f32 * 60.0, 60.0, 60.0))
+        .collect();
+    let side: Vec<UiId> = (0..6).map(|i| add(200.0, i as f32 * 30.0, 100.0, 24.0)).collect();
+    ui.push_modeless(root);
+    ui.set_focus(grid[0]);
+    for (x, y, to) in [
+        (0.0, 1.0, 3),
+        (1.0, 0.0, 4),
+        (0.0, 1.0, 7),
+        (-1.0, 0.0, 6),
+        (0.0, -1.0, 3),
+        (1.0, 0.0, 4),
+    ] {
+        assert_eq!(press(&mut ui, x, y), Some(grid[to]));
+    }
+    assert_eq!(press(&mut ui, 1.0, 0.0), Some(grid[5]));
+    let across = press(&mut ui, 1.0, 0.0).unwrap();
+    assert!(across == side[2] || across == side[3], "the rows beside the middle one");
+    ui.set_focus(side[0]);
+    for &row in &side[1..] {
+        assert_eq!(press(&mut ui, 0.0, 1.0), Some(row));
+    }
+}
+
+#[test]
+fn rows_a_scroll_area_hides_come_before_a_button_below_it() {
+    let mut ui = Ui::default();
+    let root = ui.root().layout(UiLayout::fill()).id();
+    let area = ui.scroll_area(root).layout(UiLayout::row(100.0).vertical()).id();
+    let rows: Vec<UiId> = (0..8)
+        .map(|_| ui.button(area, "").layout(UiLayout::row(30.0)).id())
+        .collect();
+    let back = ui.button(root, "Back").layout(UiLayout::row(30.0)).id();
+    ui.push_modeless(root);
+    ui.set_focus(rows[0]);
+    for &row in &rows[1..] {
+        assert_eq!(press(&mut ui, 0.0, 1.0), Some(row));
+    }
+    assert_eq!(press(&mut ui, 0.0, 1.0), Some(back));
 }
