@@ -7945,6 +7945,14 @@ public:
     void net_play_offline() { detail::check(ponko_ctx_net_play_offline(raw_)); }
     /// Whether this machine decides what happens: it hosts, or the game is played alone.
     bool is_server() const { bool s = false; detail::check(ponko_ctx_net_is_server(raw_, &s)); return s; }
+    /// Server: takes every player to the level at `path`, those who join later included (Rust
+    /// `Ctx::load_shared_level`). Played alone it is load_scene().
+    void load_shared_level(const char* path) { detail::check(ponko_ctx_load_shared_level(raw_, path)); }
+    /// While players load a shared level: the part of them that is ready; empty once it is played.
+    std::optional<float> level_loading() const {
+        float ready = -1.0f; detail::check(ponko_ctx_net_level_loading(raw_, &ready));
+        return ready < 0.0f ? std::nullopt : std::optional<float>(ready);
+    }
     /// Where the connection is, whichever model the game uses (Rust `ctx.net.status`).
     net_status_info net_status() const {
         net_status_info s{PONKO_NET_STATUS_OFFLINE, 0, {}};
