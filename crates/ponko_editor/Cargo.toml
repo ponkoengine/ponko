@@ -34,3 +34,9 @@ serde_json = "1"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 fontdue = "0.9.5"
 pollster = "1.0"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# The system's trash, and where the pointer is while files are dragged in.
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSError", "NSFileManager", "NSGeometry", "NSString", "NSURL"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSEvent", "NSResponder", "NSScreen", "objc2-core-foundation"] }

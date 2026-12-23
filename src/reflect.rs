@@ -25,6 +25,8 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 mod animation;
+#[cfg(feature = "3d")]
+mod audio3d;
 mod builtin_schemas;
 mod capture;
 mod derived;
@@ -39,6 +41,8 @@ mod skeleton2d;
 pub(crate) use animation::reflect_animation;
 #[cfg(feature = "3d")]
 pub(crate) use animation::reflect_character;
+#[cfg(feature = "3d")]
+pub(crate) use audio3d::{SoundNames, reflect_audio_source3d};
 pub use capture::WorldCapture;
 pub(crate) use capture::scratch;
 #[doc(hidden)]

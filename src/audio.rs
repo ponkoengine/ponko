@@ -1797,6 +1797,9 @@ pub struct Audio {
     /// Sounds and streams loaded from files, by origin: loading one again
     /// returns the same handle.
     pub(crate) loaded: crate::asset_cache::AssetCache<Sound>,
+    /// Their file names, by which the world saves the sounds in it.
+    #[cfg(feature = "3d")]
+    pub(crate) names: crate::reflect::SoundNames,
     /// Where named assets come from, shared with the other loading services.
     pub(crate) asset_sources: crate::assets::SharedSources,
     /// Hot reload: which files sounds came from.
@@ -1992,6 +1995,8 @@ impl Audio {
         self.ledger.own(crate::inventory::AssetClass::Sound, id, path);
         self.loaded
             .insert(origin.clone(), crate::asset_cache::AssetKind::Sound, sound);
+        #[cfg(feature = "3d")]
+        self.names.add(id, path, sound);
         if let crate::assets::Origin::File(file) = origin {
             self.watcher.watch(path, file, crate::hot_reload::Asset::Sound(id));
         }
@@ -2028,6 +2033,8 @@ impl Audio {
         self.ledger.own(crate::inventory::AssetClass::Sound, id, path);
         self.loaded
             .insert(origin.clone(), crate::asset_cache::AssetKind::Sound, sound);
+        #[cfg(feature = "3d")]
+        self.names.add(id, path, sound);
         if let crate::assets::Origin::File(file) = origin {
             self.watcher.watch(path, file, crate::hot_reload::Asset::Sound(id));
         }
@@ -2180,6 +2187,8 @@ impl Audio {
             return;
         }
         self.loops.remove(&id);
+        #[cfg(feature = "3d")]
+        self.names.remove(id);
         self.ledger.freed(crate::inventory::AssetClass::Sound, id);
         {
             use crate::asset_cache::AssetKind::{Sound, Stream};

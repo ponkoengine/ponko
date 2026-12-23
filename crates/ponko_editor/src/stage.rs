@@ -151,7 +151,14 @@ const ASSET_FIELDS: [(&str, &str, AssetKind); 6] = [
 ];
 
 /// Components that change nothing in the drawn world.
-const NOT_DRAWN: [&str; 4] = ["Children", "PrefabInstance", "PrefabParts", "EntityName"];
+const NOT_DRAWN: [&str; 5] = [
+    "Children",
+    "PrefabInstance",
+    "PrefabParts",
+    "EntityName",
+    // It would play.
+    "AudioSource3D",
+];
 
 type Read = (String, Option<Picture>);
 
