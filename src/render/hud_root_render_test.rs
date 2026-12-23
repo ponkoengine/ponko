@@ -146,7 +146,7 @@ impl Rig {
     fn pass(&self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, ctx: &mut Ctx, clear: Option<Color>) {
         use wgpu::util::DeviceExt;
         let (device, queue) = (&self.gpu.device, &self.gpu.queue);
-        for (at, size, rgba) in ctx.gfx.text.uploads.drain(..) {
+        for (_, at, size, rgba) in ctx.gfx.text.uploads.drain(..) {
             queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture: &self.textures[1].texture,

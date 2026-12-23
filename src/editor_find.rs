@@ -25,10 +25,7 @@ fn names_of(world: &World, e: Entity, label: &str) -> Vec<String> {
         names.push(name.0.to_lowercase());
     }
     if let Some(ids) = world.components_of(e) {
-        names.extend(
-            ids.iter()
-                .map(|&id| crate::reflect::short_name(world.component_info(id).name()).to_lowercase()),
-        );
+        names.extend(ids.iter().map(|&id| crate::reflect::name_of(world, id).to_lowercase()));
     }
     names
 }

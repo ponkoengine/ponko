@@ -7,7 +7,8 @@
 
 Reflection lets code that doesn't know your types read and change them by
 name: the agent bridge (MCP), the inspector, and save/load all use it. It's
-opt-in per type and built on [serde](https://serde.rs).
+built on [serde](https://serde.rs): a component that derives `Component`,
+`Serialize` and `Deserialize` is reflected by itself, with no call in setup.
 
 ```rust
 use ponko::prelude::*;
@@ -19,7 +20,6 @@ struct Health { current: f32, max: f32 }
 
 Game::new("Arena", 1280, 720)
     .setup(|ctx| {
-        ctx.world.reflect::<Health>();
         let e = ctx.world.spawn((ponko::d2::Transform::default(), Health { current: 10.0, max: 10.0 }));
 
         // Read: {"current": 10.0, "max": 10.0}
@@ -32,6 +32,37 @@ Game::new("Arena", 1280, 720)
 ```
 
 Add `serde = { version = "1", features = ["derive"] }` to your `Cargo.toml`.
+
+A component without the serde derives isn't reflected: it isn't in saves, and
+the first save that leaves it out says so in the log. Mark what needn't be
+saved, and that line leaves it out too:
+
+```rust
+# use serde::{Deserialize, Serialize};
+#[derive(Component)]
+#[component(no_reflect)] // worked out again after a load
+struct PathCache(Vec<Vec2>);
+
+#[derive(Component, Serialize, Deserialize)]
+#[component(name = "DungeonDoor")] // in saves and tools, instead of "Door"
+struct Door { open: bool }
+```
+
+`#[component(no_reflect)]` on a component with the serde derives keeps it out of
+saves, tools and the [world hash](determinism.md#one-number-for-the-state).
+
+The derive can't do it for these; call `ctx.world.reflect::<T>()` in setup:
+
+| Type | Why |
+|---|---|
+| a generic one (`Slot<Key>`) | each argument makes another component |
+| one whose crate uses `ponko_ecs` without `ponko`, or that has `impl Component` by hand | its derive doesn't know the engine |
+| any, in a world you make with `World::new()` | only a `Game`'s world has the list |
+
+The list is made by the linker, on desktop, phones and the web, and in a Rust
+game built as a static library for a C program too. (There, a component that no
+code of the game ever uses may be missing.) If a type is missing, the save's log
+line and the load's error name it and the call to add.
 
 ## C and C++ components
 
@@ -100,8 +131,16 @@ A component's name is its type name without the module path:
 `my_game::units::Health` is `"Health"`, and
 `State<my_game::screens::Screen>` is `"State<Screen>"`, so moving a type to
 another module keeps its saves. Names with the paths inside, as saves had them
-before, still load. Reflecting two different types with the same short name
-panics and names both, so a name always means one type.
+before, still load.
+
+A name always means one type. When two components have the same one
+(`dungeon::Door` and `shop::Door`), the log says so after setup, and saving a
+world with either of them, or using the name in a prefab or a tool, is a
+`ReflectError::NameClash` that names both. Give one another name with
+`#[component(name = "..")]`, keep one out with `#[component(no_reflect)]`, or, for a
+type from another crate, call `ctx.world.reflect_as::<shop::Door>("ShopDoor")`
+in setup. The engine's names count too: with `.physics()` on, `Velocity`,
+`Collider` and `RigidBody` are taken.
 
 `Transform2D`, `Sprite`, `Animation`, `ParticleEmitter2D` and `Attached` are
 reflected in every game already. A sprite's texture is written as the name
@@ -117,7 +156,8 @@ All of them come from `WorldReflect`, which `use ponko::prelude::*;` brings in.
 
 | Method | Does |
 |---|---|
-| `reflect::<T>()` | makes `T` visible to reflection |
+| `reflect::<T>()` | makes `T` visible to reflection, where the derive can't |
+| `reflect_as::<T>(name)` | the same under another name; renames a reflected one |
 | `reflected_components()` | names of all reflected components |
 | `get_json(e, name)` | one component as JSON |
 | `set_json(e, name, value)` | writes it; adds it if missing; objects merge field by field |
@@ -175,7 +215,7 @@ as text, and native games use their own JSON library to read it.
 ## Errors
 
 Every call returns a `ReflectError` that says what went wrong:
-`UnknownComponent`, `NoSuchEntity`, `MissingComponent`, `UnknownResource`,
+`UnknownComponent`, `NameClash`, `NoSuchEntity`, `MissingComponent`, `UnknownResource`,
 `MissingResource`, or `BadValue` (with serde's message, such as
 `invalid type: string "seven", expected struct Health`).
 

@@ -445,7 +445,7 @@ impl Painter {
         use wgpu::util::DeviceExt;
         let (device, queue) = (&self.gpu.device, &self.gpu.queue);
         // Glyphs made while drawing go into the atlas, as the renderer does.
-        for (at, glyph, rgba) in screen.ctx.gfx.text.uploads.drain(..) {
+        for (_, at, glyph, rgba) in screen.ctx.gfx.text.uploads.drain(..) {
             self.write(&screen.textures[1].texture, at, glyph, &rgba);
         }
         let (sprites, batches) = screen.ctx.gfx.ui_list.finish();

@@ -1410,7 +1410,7 @@ impl Server {
             "protocolVersion": version,
             "capabilities": { "tools": { "listChanged": false } },
             "serverInfo": { "name": "ponko-mcp", "version": env!("CARGO_PKG_VERSION") },
-            "instructions": "Tools for Ponko games. Start with list_instances; if none is running, use launch (headless and paused by default). Then world_summary and list_entities to look around, run_ticks to advance the simulation, and get_entity / set_component to check and change state. Game tools take `instance`, optional when only one game runs. compare_images can compare local files without a game. Components must be reflected in the game (world.reflect::<T>()) to be read or written as JSON."
+            "instructions": "Tools for Ponko games. Start with list_instances; if none is running, use launch (headless and paused by default). Then world_summary and list_entities to look around, run_ticks to advance the simulation, and get_entity / set_component to check and change state. Game tools take `instance`, optional when only one game runs. compare_images can compare local files without a game. Components that derive Component, Serialize and Deserialize can be read and written as JSON; a generic type also needs world.reflect::<T>() in setup."
         })
     }
 

@@ -136,7 +136,6 @@ fn setup(ctx: &mut Ctx, agents: usize, texture: Option<Texture>) {
         compute_ms: 0.0,
     };
     paths.set_goal(goal);
-    ctx.world.reflect::<Agent>();
     let starts: Vec<Vec2> = (0..agents).map(|_| walkable_point(&paths.nav, &mut rng)).collect();
     ctx.world.insert_resource(paths);
     match texture {
