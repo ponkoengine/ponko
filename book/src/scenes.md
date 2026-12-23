@@ -315,7 +315,10 @@ behind an `if` on local state) shows up as a desync. C++
 
 A scene has the [save format](determinism.md) of `world.save()`, with
 [links](#levels-link-to-prefabs) for its prefabs. Its entities are in the
-order the editor shows them, children of one parent too:
+order the editor shows them, children of one parent too, and `load_scene`
+gives a parent its `Children` in that order. A key the engine doesn't know,
+of the file or of an entity, stays when the scene is saved again: the editor
+keeps its folders under `"editor"`, and they are nothing in the game.
 
 ```json
 {{#include ../../assets/levels/beach.json}}
