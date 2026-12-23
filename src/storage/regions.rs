@@ -21,6 +21,12 @@
 //! deletes the files the new manifest doesn't name. A crash before the
 //! manifest is written leaves the old manifest, whose files are all still
 //! there: the slot loads as it was saved before.
+//!
+//! A region save replaces the slot's single file, and the other way round.
+//! The new save is written before the old one goes, so a crash can leave
+//! both. To tell which is newer, the manifest names the single files it is
+//! about to replace by their hash (`"replaces"`), until they are gone: a
+//! single file it doesn't name was written after it.
 
 use std::sync::Arc;
 
@@ -139,7 +145,7 @@ impl std::fmt::Debug for Sections {
 
 const MANIFEST_FORMAT: &str = "ponko-world-regions";
 const MANIFEST_VERSION: u64 = 1;
-const MANIFEST: &str = "manifest.json";
+pub(super) const MANIFEST: &str = "manifest.json";
 const FOLDER: &str = ".regions";
 
 /// The folder of region slot `slot`, with its trailing `/`.
@@ -177,6 +183,10 @@ struct Manifest {
     regions: Vec<Entry>,
     #[serde(default)]
     sections: Vec<Entry>,
+    /// Hashes of the single files this save replaces, while they may still
+    /// be there.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    replaces: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -275,6 +285,7 @@ fn write_files(whole: &Value, work: RegionSave) -> Result<RegionSaveStats, Error
         version: MANIFEST_VERSION,
         regions: Vec::with_capacity(by_region.len()),
         sections: Vec::with_capacity(sections.len()),
+        replaces: Vec::new(),
     };
     for (key, entities) in by_region {
         let count = entities.len();
@@ -314,13 +325,22 @@ fn write_files(whole: &Value, work: RegionSave) -> Result<RegionSaveStats, Error
     if crash_after.is_some_and(|n| written >= n) {
         return Err(Error::new(ErrorKind::Io, "simulated crash before the manifest"));
     }
-    let text = serde_json::to_vec_pretty(&manifest).map_err(Error::from)?;
-    let manifest_name = format!("{folder}{MANIFEST}");
-    // Nothing changed: nothing is written.
-    if backend.read(&manifest_name).ok().as_deref() != Some(&text[..]) {
-        backend.write(&manifest_name, &text, Crash::Never)?;
-        stats.bytes_written += text.len() as u64;
+    for single in &singles {
+        if backend.exists(single) {
+            manifest.replaces.push(hash_text(&backend.read(single)?));
+        }
     }
+    let manifest_name = format!("{folder}{MANIFEST}");
+    let write_manifest = |manifest: &Manifest, stats: &mut RegionSaveStats| -> Result<(), Error> {
+        let text = serde_json::to_vec_pretty(manifest).map_err(Error::from)?;
+        // Nothing changed: nothing is written.
+        if backend.read(&manifest_name).ok().as_deref() != Some(&text[..]) {
+            backend.write(&manifest_name, &text, Crash::Never)?;
+            stats.bytes_written += text.len() as u64;
+        }
+        Ok(())
+    };
+    write_manifest(&manifest, &mut stats)?;
     // Files of earlier saves the manifest no longer names.
     let keep: std::collections::HashSet<&str> = manifest
         .regions
@@ -338,7 +358,28 @@ fn write_files(whole: &Value, work: RegionSave) -> Result<RegionSaveStats, Error
     for single in &singles {
         backend.delete(single)?;
     }
+    if !manifest.replaces.is_empty() {
+        manifest.replaces.clear();
+        write_manifest(&manifest, &mut stats)?;
+    }
     Ok(stats)
+}
+
+fn hash_text(bytes: &[u8]) -> String {
+    format!("{:016x}", content_hash(bytes))
+}
+
+/// How errors name region slot `slot`.
+pub(super) fn describe(slot: &str) -> String {
+    format!("save slot {slot:?} ({})", folder(slot))
+}
+
+/// Whether region slot `slot` was saved after its single file `single`,
+/// which is there too: its manifest says it replaces that very file.
+pub(super) fn is_newer(storage: &Storage, slot: &str, single: &str) -> bool {
+    let manifest = storage.read_json::<Manifest>(&format!("{}{MANIFEST}", folder(slot)));
+    let hash = storage.read_raw(single).map(|bytes| hash_text(&bytes));
+    matches!((manifest, hash), (Ok(m), Ok(h)) if m.replaces.contains(&h))
 }
 
 /// A region slot read back: the world save of all its regions together,
@@ -350,6 +391,10 @@ pub(super) struct Loaded {
 
 /// Reads region slot `slot` (its manifest and every file it names).
 pub(super) fn read(storage: &Storage, slot: &str) -> Result<Loaded, Error> {
+    read_files(storage, slot).map_err(|e| e.context(&describe(slot)))
+}
+
+fn read_files(storage: &Storage, slot: &str) -> Result<Loaded, Error> {
     let folder = folder(slot);
     storage.queue.wait_for(|n| n == folder);
     let manifest_name = format!("{folder}{MANIFEST}");
@@ -517,6 +562,73 @@ mod tests {
         assert_eq!(after, (100..140).collect::<Vec<i64>>());
         let left = storage.backend.names_in(&folder("s")).unwrap();
         assert_eq!(left.len(), 7, "manifest, backup, 5 files: {left:?}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_region_slot_saved_twice_is_deleted_whole() {
+        let dir = std::env::temp_dir().join(format!("ponko-regions-delete-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut storage = Storage::in_folder(&dir);
+        for base in [0, 100] {
+            start(&mut storage, &world(base), "s", None).unwrap().wait().unwrap();
+        }
+        // Left by a write that was cut off.
+        std::fs::write(dir.join("saves/s.regions/manifest.json.tmp"), "{").unwrap();
+        std::fs::write(dir.join("saves/s.regions/r1.json.tmp"), "{").unwrap();
+        storage.delete_world("s").unwrap();
+        assert!(storage.world_slots().unwrap().is_empty());
+        assert_eq!(storage.backend.names_in(&folder("s")).unwrap(), Vec::<String>::new());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn with_both_kinds_of_save_in_a_slot_the_newer_one_that_reads_loads() {
+        let dir = std::env::temp_dir().join(format!("ponko-regions-both-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut ctx = crate::ctx::Ctx::new(1.0 / 60.0, glam::Vec2::new(8.0, 8.0));
+        ctx.world = world(0);
+        ctx.storage = Storage::in_folder(&dir);
+        let first = |ctx: &mut crate::ctx::Ctx| {
+            ctx.load_world("s").unwrap();
+            ctx.world.query::<&Health>().iter().map(|h| h.0).min().unwrap()
+        };
+        let single = dir.join("saves/s.json");
+        let regions = dir.join("saves/s.regions");
+        let files = |ctx: &crate::ctx::Ctx| -> Vec<(std::path::PathBuf, Vec<u8>)> {
+            let names = ctx.storage.backend.names_in(&folder("s")).unwrap();
+            let read = |n: &String| (regions.join(n), std::fs::read(regions.join(n)).unwrap());
+            names.iter().map(read).collect()
+        };
+
+        // Region save 0, then single save 100, cut off before the region
+        // files went: 100 is newer, also when a region file is gone.
+        start(&mut ctx.storage, &world(0), "s", None).unwrap().wait().unwrap();
+        let old = files(&ctx);
+        ctx.storage.save_world(&world(100), "s").unwrap();
+        for (path, bytes) in &old {
+            std::fs::write(path, bytes).unwrap();
+        }
+        assert_eq!(first(&mut ctx), 100);
+        let part = old.iter().find(|(p, _)| p.to_string_lossy().contains("r0")).unwrap();
+        std::fs::remove_file(&part.0).unwrap();
+        assert_eq!(first(&mut ctx), 100);
+
+        // Single save 100, then region save 200, cut off before the single
+        // file went: 200 is newer, unless one of its files is gone.
+        let text = std::fs::read(&single).unwrap();
+        start(&mut ctx.storage, &world(200), "s", None).unwrap().wait().unwrap();
+        assert!(!single.exists());
+        std::fs::write(&single, text).unwrap();
+        // The manifest as it was before the single file was removed.
+        std::fs::rename(regions.join("manifest.json.bak"), regions.join("manifest.json")).unwrap();
+        assert_eq!(first(&mut ctx), 200);
+        let part = files(&ctx)
+            .into_iter()
+            .find(|(p, _)| p.to_string_lossy().contains("r0"))
+            .unwrap();
+        std::fs::remove_file(&part.0).unwrap();
+        assert_eq!(first(&mut ctx), 100);
         let _ = std::fs::remove_dir_all(dir);
     }
 }
