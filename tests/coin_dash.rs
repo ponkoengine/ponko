@@ -7,6 +7,7 @@
 #[path = "../examples/coin_dash/game.rs"]
 mod game;
 
+use game::smoke::{press, steer};
 use game::*;
 #[allow(unused_imports)]
 use ponko::actions::InputEvent;
@@ -28,8 +29,8 @@ use std::rc::Rc;
 const HZ: u64 = 60;
 
 // ANCHOR: script
-/// A system that runs before the game's rules and decides what the player
-/// does this tick (in place of `read_input`, which needs a window's frames).
+/// The game with `f` as its player: a system that runs before the rules in
+/// every tick and presses keys (`press`) and moves the stick (`steer`).
 fn script(f: impl FnMut(&mut Ctx) + 'static) -> Game {
     script_saving(None, f)
 }
@@ -94,10 +95,6 @@ fn rules_then_screen(ctx: &mut Ctx) {
     ctx.world.resource_mut::<State<Screen>>().apply_next();
 }
 
-fn intent(ctx: &mut Ctx) -> &mut Intent {
-    ctx.world.resource_mut::<Intent>()
-}
-
 fn player_and_coins(ctx: &mut Ctx) -> (Vec2, Vec<Vec2>) {
     let mut player = Vec2::ZERO;
     for (t, _) in ctx.world.query::<(&Transform2D, &Player)>().iter() {
@@ -120,7 +117,7 @@ fn chase_nearest_coin(ctx: &mut Ctx) {
         .into_iter()
         .min_by(|a, b| a.distance(player).total_cmp(&b.distance(player)));
     let direction = nearest.map_or(Vec2::ZERO, |c| (c - player).normalize_or_zero());
-    ctx.world.resource_mut::<Intent>().direction = direction;
+    steer(ctx, direction);
 }
 // ANCHOR_END: chase
 
@@ -200,7 +197,7 @@ fn restart_when_over(mut play: impl FnMut(&mut Ctx) + 'static) -> impl FnMut(&mu
         if screen(&ctx.world) == Screen::Playing {
             play(ctx);
         } else {
-            intent(ctx).confirm = true;
+            press(ctx, Key::Enter);
             ctx.quit(); // the tick still finishes, so `rules` handles it
         }
     }
@@ -241,7 +238,7 @@ fn restart_works_in_the_middle_of_a_round_too() {
         chase_nearest_coin(ctx);
         if ctx.time.sim_tick() == 2 * HZ {
             seen.set(ctx.world.resource::<Round>().collected);
-            intent(ctx).restart = true;
+            press(ctx, Key::R);
             ctx.quit();
         }
     })
@@ -255,7 +252,7 @@ fn the_next_round_can_be_won_too() {
     // Win, play again, win again: the whole loop twice.
     let mut world = script(move |ctx| {
         if matches!(screen(&ctx.world), Screen::Result(_)) && ctx.world.resource::<Round>().number == 1 {
-            intent(ctx).confirm = true;
+            press(ctx, Key::Enter);
         }
         chase_nearest_coin(ctx);
     })
@@ -289,7 +286,7 @@ fn rounds_are_reproducible_and_each_round_has_its_own_layout() {
 #[test]
 fn the_player_stays_in_the_arena_and_diagonals_are_not_faster() {
     let ticks = HZ; // one second
-    let mut world = script(|ctx| intent(ctx).direction = vec2(1.0, 1.0)).run_headless_with(1, first_round);
+    let mut world = script(|ctx| steer(ctx, vec2(1.0, 1.0))).run_headless_with(1, first_round);
     let moved = world
         .query::<(&Transform2D, &Player)>()
         .iter()
@@ -304,7 +301,7 @@ fn the_player_stays_in_the_arena_and_diagonals_are_not_faster() {
         "moved {moved}, expected length {one_tick}"
     );
 
-    let mut world = script(|ctx| intent(ctx).direction = vec2(1.0, 1.0)).run_headless_with(ticks * 10, first_round);
+    let mut world = script(|ctx| steer(ctx, vec2(1.0, 1.0))).run_headless_with(ticks * 10, first_round);
     let at = world
         .query::<(&Transform2D, &Player)>()
         .iter()
@@ -319,7 +316,7 @@ fn the_player_stays_in_the_arena_and_diagonals_are_not_faster() {
 
 #[test]
 fn the_game_starts_on_an_empty_title_screen_that_ignores_movement() {
-    let world = script(|ctx| intent(ctx).direction = vec2(1.0, 0.0)).run_headless_with(2 * HZ, on_title);
+    let world = script(|ctx| steer(ctx, vec2(1.0, 0.0))).run_headless_with(2 * HZ, on_title);
     assert_eq!(screen(&world), Screen::Title);
     assert_eq!(world.resource::<Round>().number, 0);
     assert!(world.is_empty(), "no player and no coins before the first round");
@@ -329,7 +326,7 @@ fn the_game_starts_on_an_empty_title_screen_that_ignores_movement() {
 fn confirm_on_the_title_screen_starts_round_one() {
     let mut world = script(|ctx| {
         if ctx.time.sim_tick() == 3 {
-            intent(ctx).confirm = true;
+            press(ctx, Key::Enter);
             ctx.quit();
         }
     })
@@ -340,9 +337,8 @@ fn confirm_on_the_title_screen_starts_round_one() {
 #[test]
 fn restart_and_pause_do_not_start_a_round_from_the_title_screen() {
     let world = script(|ctx| {
-        let i = intent(ctx);
-        i.restart = true;
-        i.direction = vec2(1.0, 1.0);
+        press(ctx, Key::R);
+        steer(ctx, vec2(1.0, 1.0));
     })
     .run_headless_with(5, on_title);
     assert_eq!(screen(&world), Screen::Title);
@@ -350,13 +346,13 @@ fn restart_and_pause_do_not_start_a_round_from_the_title_screen() {
 
 #[test]
 fn pause_or_back_on_the_title_screen_quits_the_game() {
-    for press in [|i: &mut Intent| i.pause = true, |i: &mut Intent| i.back = true] {
+    for key in [Key::Escape, Key::Q] {
         let ticks = Rc::new(Cell::new(0));
         let counted = ticks.clone();
         script(move |ctx| {
             counted.set(counted.get() + 1);
             if ctx.time.sim_tick() == 2 {
-                press(intent(ctx));
+                press(ctx, key);
             }
         })
         .run_headless_with(100, on_title);
@@ -372,10 +368,10 @@ fn pausing_freezes_the_round_and_resuming_continues_it() {
     let mut world = script(move |ctx| {
         let tick = ctx.time.sim_tick();
         if tick == HZ {
-            intent(ctx).pause = true;
+            press(ctx, Key::Escape);
         }
         if tick == 6 * HZ {
-            intent(ctx).confirm = true; // resume
+            press(ctx, Key::Enter); // resume
         }
         let snapshot = {
             let round = ctx.world.resource::<Round>();
@@ -412,10 +408,10 @@ fn pause_toggles_with_the_pause_button_and_confirm_resumes() {
     script(move |ctx| {
         log.borrow_mut().push(screen(&ctx.world));
         match ctx.time.sim_tick() {
-            1 | 5 => intent(ctx).pause = true, // pause ...
-            3 => intent(ctx).confirm = true,   // ... resume with confirm
-            7 => intent(ctx).pause = true,     // ... resume with pause
-            8 => intent(ctx).confirm = true,   // confirm while playing does nothing
+            1 | 5 => press(ctx, Key::Escape), // pause ...
+            3 => press(ctx, Key::Enter),      // ... resume with confirm
+            7 => press(ctx, Key::Escape),     // ... resume with pause
+            8 => press(ctx, Key::Enter),      // confirm while playing does nothing
             _ => {}
         }
     })
@@ -435,9 +431,9 @@ fn pause_toggles_with_the_pause_button_and_confirm_resumes() {
 fn restart_from_the_pause_screen_starts_a_fresh_round_and_back_returns_to_the_title() {
     let mut world = script(|ctx| {
         match ctx.time.sim_tick() {
-            HZ => intent(ctx).pause = true,
+            HZ => press(ctx, Key::Escape),
             n if n == HZ + 2 => {
-                intent(ctx).restart = true;
+                press(ctx, Key::R);
                 ctx.quit();
             }
             _ => {}
@@ -448,9 +444,9 @@ fn restart_from_the_pause_screen_starts_a_fresh_round_and_back_returns_to_the_ti
     assert_fresh_round(&mut world, 2);
 
     let world = script(|ctx| match ctx.time.sim_tick() {
-        5 => intent(ctx).pause = true,
+        5 => press(ctx, Key::Escape),
         7 => {
-            intent(ctx).back = true;
+            press(ctx, Key::Q);
             ctx.quit();
         }
         _ => {}
@@ -463,7 +459,7 @@ fn restart_from_the_pause_screen_starts_a_fresh_round_and_back_returns_to_the_ti
 
 #[test]
 fn back_does_nothing_while_playing() {
-    let world = script(|ctx| intent(ctx).back = true).run_headless_with(HZ, first_round);
+    let world = script(|ctx| press(ctx, Key::Q)).run_headless_with(HZ, first_round);
     assert_eq!(screen(&world), Screen::Playing);
 }
 
@@ -475,13 +471,13 @@ fn result_screen_offers_play_again_and_back_to_the_title() {
         let number = ctx.world.resource::<Round>().number;
         if over {
             if number == 1 {
-                intent(ctx).restart = true; // the restart button works here too
+                press(ctx, Key::R); // the restart button works here too
             } else {
-                intent(ctx).back = true;
+                press(ctx, Key::Q);
                 ctx.quit();
             }
         } else if screen(&ctx.world) == Screen::Title {
-            intent(ctx).confirm = true;
+            press(ctx, Key::Enter);
         }
     })
     .run_headless_with(5 * ROUND_SECONDS as u64 * HZ, on_title);
@@ -495,7 +491,7 @@ fn result_screen_offers_play_again_and_back_to_the_title() {
 fn pause_on_the_result_screen_goes_back_to_the_title() {
     let world = script(|ctx| {
         if matches!(screen(&ctx.world), Screen::Result(_)) {
-            intent(ctx).pause = true;
+            press(ctx, Key::Escape);
             ctx.quit();
         }
     })
@@ -528,7 +524,7 @@ fn each_screen_shows_its_own_text() {
 
     let paused = script(|ctx| {
         if ctx.time.sim_tick() == 1 {
-            intent(ctx).pause = true;
+            press(ctx, Key::Escape);
         }
     })
     .run_headless_with(3, first_round);
@@ -657,9 +653,9 @@ fn a_missing_save_file_is_a_first_run_and_is_only_written_when_a_round_ends() {
 
     // Quitting a round halfway (back to the title) doesn't count either.
     let quit_midway = script_saving(Some(path.clone()), |ctx| match ctx.time.sim_tick() {
-        0 => intent(ctx).confirm = true,
-        30 => intent(ctx).pause = true,
-        32 => intent(ctx).back = true,
+        0 => press(ctx, Key::Enter),
+        30 => press(ctx, Key::Escape),
+        32 => press(ctx, Key::Q),
         _ => {}
     })
     .run_headless_with(40, on_title);
@@ -765,13 +761,11 @@ fn a_game_without_a_save_path_just_does_not_keep_progress() {
 
 // ---- Input ------------------------------------------------------------------
 
-/// A scripted full session from raw key presses only: the real `read_input`
-/// runs on every tick (as a sim system, since headless runs have no frames).
+/// A scripted full session from raw key presses only.
 fn keyed(scenario: InputScenario, extra: impl FnMut(&mut Ctx) + 'static) -> Game {
     Game::new("coin dash keys", 800, 600)
         .seed(SEED)
         .input_scenario(scenario)
-        .sim_system(read_input)
         .sim_system(extra)
         .plugin(Rules)
 }
@@ -832,8 +826,7 @@ fn a_whole_session_can_be_played_from_key_presses() {
             let nearest = coins
                 .into_iter()
                 .min_by(|a, b| a.distance(player).total_cmp(&b.distance(player)));
-            // Same as holding the keys for the direction: written where read_input leaves it.
-            intent(ctx).direction = nearest.map_or(Vec2::ZERO, |c| (c - player).normalize_or_zero());
+            steer(ctx, nearest.map_or(Vec2::ZERO, |c| (c - player).normalize_or_zero()));
         }
         log.borrow_mut().push((ctx.time.sim_tick(), screen(&ctx.world)));
     })
@@ -863,41 +856,38 @@ fn a_whole_session_can_be_played_from_key_presses() {
 }
 
 #[test]
-fn keys_and_gamepad_map_to_the_same_intent() {
+fn keys_and_gamepad_move_the_same_way() {
     Game::new("t", 800, 600).run_headless_with(0, |ctx| {
         setup_playing(ctx);
+        let direction = |ctx: &Ctx| ctx.input.action_axis2("move");
         // Keyboard: A is left, S is down.
         ctx.input.feed(InputEvent::Key(Key::A, true));
         ctx.input.feed(InputEvent::Key(Key::S, true));
-        read_input(ctx);
-        let d = ctx.world.resource::<Intent>().direction;
+        let d = direction(ctx);
         assert!(d.x < 0.0 && d.y > 0.0, "left and down, got {d}");
         ctx.input.feed(InputEvent::Key(Key::A, false));
         ctx.input.feed(InputEvent::Key(Key::S, false));
 
         // Arrow keys do the same as WASD.
         ctx.input.feed(InputEvent::Key(Key::Right, true));
-        read_input(ctx);
-        assert!(ctx.world.resource::<Intent>().direction.x > 0.0);
+        assert!(direction(ctx).x > 0.0);
         ctx.input.feed(InputEvent::Key(Key::Right, false));
 
         // The left stick, past its dead zone, pushes up.
         let pad = Gamepad::from_slot(0).unwrap();
         ctx.input
             .feed(InputEvent::GamepadAxis(pad, GamepadAxis::LeftStickY, -1.0));
-        read_input(ctx);
-        assert!(ctx.world.resource::<Intent>().direction.y < 0.0, "stick up");
+        assert!(direction(ctx).y < 0.0, "stick up");
         ctx.input
             .feed(InputEvent::GamepadAxis(pad, GamepadAxis::LeftStickY, 0.0));
 
         // Nothing held: standing still.
-        read_input(ctx);
-        assert_eq!(ctx.world.resource::<Intent>().direction, Vec2::ZERO);
+        assert_eq!(direction(ctx), Vec2::ZERO);
     });
 }
 
 #[test]
-fn every_button_binding_sets_its_own_request_which_the_sim_takes_once() {
+fn every_button_presses_its_own_action_in_one_tick() {
     let pad = Gamepad::from_slot(0).unwrap();
     let key = |k| (InputEvent::Key(k, true), InputEvent::Key(k, false));
     let button = |b| {
@@ -906,40 +896,41 @@ fn every_button_binding_sets_its_own_request_which_the_sim_takes_once() {
             InputEvent::GamepadButton(pad, b, false),
         )
     };
-    type Flag = fn(&Intent) -> bool;
-    type Press = (InputEvent, InputEvent); // press, release
-    let table: [(&str, Flag, Vec<Press>); 4] = [
+    let table = [
         (
             "confirm",
-            |i| i.confirm,
             vec![key(Key::Enter), key(Key::Space), button(GamepadButton::South)],
         ),
-        ("restart", |i| i.restart, vec![key(Key::R), button(GamepadButton::West)]),
+        ("restart", vec![key(Key::R), button(GamepadButton::West)]),
         (
             "pause",
-            |i| i.pause,
             vec![key(Key::Escape), key(Key::P), button(GamepadButton::Start)],
         ),
-        ("back", |i| i.back, vec![key(Key::Q), button(GamepadButton::East)]),
+        ("back", vec![key(Key::Q), button(GamepadButton::East)]),
     ];
-    for (name, flag, presses) in table {
+    for (name, presses) in table {
         for (press, release) in presses {
-            // A fresh game per press: the engine keeps "pressed" until the frame ends.
-            Game::new("t", 800, 600).run_headless_with(0, |ctx| {
-                setup_with(ctx, None);
-                assert!(!flag(ctx.world.resource::<Intent>()), "{name}: not pressed yet");
-                ctx.input.feed(press);
-                read_input(ctx);
-                ctx.input.feed(release);
-                // A frame without a sim tick must not lose it.
-                assert!(flag(ctx.world.resource::<Intent>()), "{press:?} sets {name}");
-                // Only that one button: the others are untouched.
-                let i = *ctx.world.resource::<Intent>();
-                let set = [i.confirm, i.restart, i.pause, i.back];
-                assert_eq!(set.iter().filter(|s| **s).count(), 1, "{press:?}: {set:?}");
-                rules_then_screen(ctx);
-                assert!(!flag(ctx.world.resource::<Intent>()), "{name}: taken exactly once");
-            });
+            let seen = Rc::new(RefCell::new(Vec::new()));
+            let log = seen.clone();
+            Game::new("t", 800, 600)
+                .plugin(PlayerInput)
+                .state(Screen::Title)
+                .sim_system(move |ctx: &mut Ctx| {
+                    if ctx.time.sim_tick() == 2 {
+                        ctx.input.feed(press);
+                        ctx.input.feed(release);
+                    }
+                    let down = ["confirm", "restart", "pause", "back"].map(|a| ctx.input.action_pressed(a));
+                    for (action, _) in ["confirm", "restart", "pause", "back"]
+                        .iter()
+                        .zip(down)
+                        .filter(|(_, d)| *d)
+                    {
+                        log.borrow_mut().push((ctx.time.sim_tick(), *action));
+                    }
+                })
+                .run_headless(5);
+            assert_eq!(*seen.borrow(), [(2, name)], "{press:?}: this action, in this tick only");
         }
     }
 }
@@ -1058,8 +1049,7 @@ fn bounds(ctx: &Ctx, name: &str) -> Rect {
 /// Starts with settings kept beside `save`, and opens the settings screen the way a player does.
 fn open_settings(ctx: &mut Ctx, save: Option<PathBuf>) {
     setup_with(ctx, save);
-    intent(ctx).settings = true;
-    rules_then_screen(ctx);
+    ctx.world.insert_resource(State::new(Screen::Settings));
     assert_eq!(screen(&ctx.world), Screen::Settings);
     idle(ctx); // builds and shows the screen
     idle(ctx); // lays it out
@@ -1079,7 +1069,11 @@ fn the_settings_screen_opens_from_the_title_and_leaves_with_its_back_button() {
         );
         tab_to(ctx, "Back");
         press_confirm(ctx);
-        assert!(intent(ctx).close_settings, "the Back button asks to close");
+        assert_eq!(
+            ctx.events.peek::<CloseSettings>().len(),
+            1,
+            "the Back button asks to close"
+        );
         rules_then_screen(ctx);
         assert_eq!(screen(&ctx.world), Screen::Title);
         idle(ctx); // the game takes the screen off the UI's stack ...
@@ -1102,15 +1096,14 @@ fn escape_and_the_east_button_close_the_settings_screen_too() {
                 ..Default::default()
             },
         );
-        assert!(intent(ctx).close_settings);
+        assert_eq!(ctx.events.peek::<CloseSettings>().len(), 1);
         rules_then_screen(ctx);
         assert_eq!(screen(&ctx.world), Screen::Title);
         idle(ctx);
         assert!(ctx.ui.top_screen().is_none());
 
         // And it can be opened again.
-        intent(ctx).settings = true;
-        rules_then_screen(ctx);
+        ctx.world.insert_resource(State::new(Screen::Settings));
         idle(ctx);
         assert!(ctx.ui.wants_keyboard());
     });
@@ -1298,12 +1291,10 @@ fn rebinding_a_key_changes_what_the_game_reads() {
 
         // The installed bindings follow: K is "restart" now, R is nothing.
         ctx.input.feed(InputEvent::Key(Key::R, true));
-        read_input(ctx);
-        assert!(!intent(ctx).restart, "the old key does nothing");
+        assert!(!ctx.input.action_pressed("restart"), "the old key does nothing");
         ctx.input.feed(InputEvent::Key(Key::R, false));
         ctx.input.feed(InputEvent::Key(Key::K, true));
-        read_input(ctx);
-        assert!(intent(ctx).restart, "the new key restarts");
+        assert!(ctx.input.action_pressed("restart"), "the new key restarts");
         ctx.input.feed(InputEvent::Key(Key::K, false));
         assert!(
             screen_lines(&ctx.world).is_empty(),
@@ -1319,7 +1310,7 @@ fn the_hints_on_the_other_screens_show_the_rebound_keys() {
         open_settings(ctx, None);
         rebind_key_through_the_screen(ctx, Control::Confirm, Key::K);
         rebind_key_through_the_screen(ctx, Control::Back, Key::B);
-        intent(ctx).close_settings = true;
+        ctx.events.send(CloseSettings);
         rules_then_screen(ctx);
         let title: Vec<String> = screen_lines(&ctx.world).into_iter().map(|l| l.text).collect();
         assert!(title.iter().any(|t| t.starts_with("K: play")), "{title:?}");
@@ -1379,7 +1370,7 @@ fn a_refused_key_keeps_the_prompt_open_and_says_why_and_escape_cancels() {
         ctx.input.feed(InputEvent::Key(Key::Escape, false));
         assert_eq!(settings_of(ctx).controls, Controls::default());
         assert_eq!(screen(&ctx.world), Screen::Settings, "Escape closed only the prompt");
-        assert!(!intent(ctx).close_settings);
+        assert!(ctx.events.peek::<CloseSettings>().is_empty());
     });
 }
 
@@ -1396,8 +1387,7 @@ fn reset_to_defaults_restores_controls_scale_and_volume() {
         assert_eq!(settings_of(ctx), Settings::default());
         // The bindings really are the defaults again: Escape pauses.
         ctx.input.feed(InputEvent::Key(Key::Escape, true));
-        read_input(ctx);
-        assert!(intent(ctx).pause);
+        assert!(ctx.input.action_pressed("pause"));
         ctx.input.feed(InputEvent::Key(Key::Escape, false));
     });
 }
@@ -1432,8 +1422,7 @@ fn chosen_settings_are_saved_when_leaving_and_come_back_next_run() {
         assert_eq!(ctx.world.resource::<SettingsFile>().load, LoadStatus::Loaded);
         assert_eq!(settings_of(ctx), chosen);
         ctx.input.feed(InputEvent::Key(Key::K, true));
-        read_input(ctx);
-        assert!(intent(ctx).confirm, "K confirms after the restart");
+        assert!(ctx.input.action_pressed("confirm"), "K confirms after the restart");
     });
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -1528,7 +1517,7 @@ fn settings_that_cannot_be_written_do_not_stop_the_game() {
     std::fs::write(&blocker, b"x").unwrap();
     let world = Game::new("t", 800, 600).run_headless_with(0, |ctx| {
         open_settings(ctx, Some(blocker.join("progress.json")));
-        intent(ctx).close_settings = true;
+        ctx.events.send(CloseSettings);
         rules_then_screen(ctx);
         assert!(ctx.world.resource::<SettingsFile>().save_failed);
         assert_eq!(screen(&ctx.world), Screen::Title);
@@ -1668,8 +1657,7 @@ fn the_gamepad_prompt_refuses_the_dpad_in_the_screen_and_takes_another_button() 
         // The installed bindings follow.
         ctx.input
             .feed(InputEvent::GamepadButton(pad, GamepadButton::LeftBumper, true));
-        read_input(ctx);
-        assert!(intent(ctx).restart, "the left bumper restarts now");
+        assert!(ctx.input.action_pressed("restart"), "the left bumper restarts now");
         ctx.input
             .feed(InputEvent::GamepadButton(pad, GamepadButton::LeftBumper, false));
     });
@@ -1757,8 +1745,7 @@ fn the_settings_screen_shows_the_installed_bindings_not_a_copy() {
         sources[0] = ButtonBinding::Key(Key::G);
         ctx.input.set_action("confirm", confirm);
         assert_eq!(settings_of(ctx).controls.key(Control::Confirm), Key::Enter);
-        intent(ctx).settings = true;
-        rules_then_screen(ctx);
+        ctx.world.insert_resource(State::new(Screen::Settings));
         idle(ctx);
         idle(ctx);
         let tree = ctx.ui.accessibility_tree();

@@ -663,7 +663,7 @@ pub fn step_scale(current: f32, direction: i32) -> f32 {
 /// frame's UI input, so the focus has moved and the events are waiting.
 ///
 /// It opens the screen when the game is on `Screen::Settings`, turns the UI's
-/// events into changes of the [`Settings`] (and `Intent::close_settings` for Back
+/// events into changes of the [`Settings`] (and a [`CloseSettings`] for Back
 /// or Escape), runs the rebinding prompt, and closes the screen again when the
 /// game has left it.
 pub fn settings_ui(ctx: &mut Ctx) {
@@ -685,7 +685,7 @@ pub fn settings_ui(ctx: &mut Ctx) {
 fn drive(ctx: &mut Ctx, state: &mut SettingsUi, on_screen: bool) {
     if !on_screen {
         if state.open {
-            // Left through the Back button (or `Intent`): take the screens off the stack.
+            // Left through the Back button (or Escape): take the screens off the stack.
             while ctx.ui.top_screen().is_some() {
                 ctx.ui.pop_screen();
             }
@@ -717,7 +717,7 @@ fn drive(ctx: &mut Ctx, state: &mut SettingsUi, on_screen: bool) {
             // Escape (or East) on the settings screen: leave, as the Back button does.
             UiEvent::ScreenPopped(id) if id == state.root => {
                 state.open = false;
-                ctx.world.resource_mut::<Intent>().close_settings = true;
+                ctx.events.send(CloseSettings);
             }
             _ => {}
         }
@@ -734,7 +734,7 @@ fn drive(ctx: &mut Ctx, state: &mut SettingsUi, on_screen: bool) {
 
 fn click(ctx: &mut Ctx, state: &mut SettingsUi, id: UiId) {
     if id == state.back {
-        ctx.world.resource_mut::<Intent>().close_settings = true;
+        ctx.events.send(CloseSettings);
     } else if id == state.scale_down || id == state.scale_up {
         let settings = ctx.world.resource_mut::<Settings>();
         settings.ui_scale = step_scale(settings.ui_scale, if id == state.scale_up { 1 } else { -1 });
