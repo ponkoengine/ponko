@@ -20,6 +20,10 @@ use ponko_ecs::WorldSnapshot;
 ///   [`set_input`](Self::set_input) and carry the session's
 ///   [`packet`](Self::packet)s between the peers
 ///   ([`receive`](Self::receive)), on any transport.
+/// - A press is seen in one frame only, and a frame may run no tick: set
+///   whether the button is held, and find the press in the simulation by
+///   comparing with the last tick's input (kept in a component or a
+///   snapshotted resource, so a rollback brings it back).
 /// - Simulation systems read every player's input for the tick with
 ///   [`ctx.net.rollback_inputs`](crate::net::Networking::rollback_inputs).
 /// - When an input arrives that differs from the prediction, the engine

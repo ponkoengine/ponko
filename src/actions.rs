@@ -16,6 +16,7 @@ use crate::input::GamepadAxis;
 use crate::input::GamepadButton;
 use crate::input::GamepadStick;
 use crate::input::joystick::Joysticks;
+use crate::input::since::{Button, Reader};
 use crate::input::touch::{Gesture, GestureAxis, TouchState, ZoneKind};
 use crate::input::{ButtonStates, PadState};
 use crate::input::{Joystick, JoystickInfo, JoystickKind};
@@ -594,9 +595,7 @@ macro_rules! actions {
 
 #[derive(Debug, Clone, Default)]
 struct State {
-    down: bool,
-    pressed: bool,
-    released: bool,
+    button: Button,
     axis: f32,
     axis2: Vec2,
 }
@@ -787,28 +786,42 @@ impl ActionMap {
     /// Clears one action's edges, so changing its bindings fires none.
     pub(crate) fn clear_edges(&mut self, name: &str) {
         if let Some(&slot) = self.slots.get(name) {
-            let s = &mut self.states[slot as usize];
-            s.pressed = false;
-            s.released = false;
+            self.states[slot as usize].button.clear_edges();
         }
     }
+    /// Frame systems have seen the edges.
     pub(crate) fn end_frame(&mut self) {
         for s in &mut self.states {
-            s.pressed = false;
-            s.released = false;
+            s.button.end_frame();
+        }
+    }
+    /// Simulation systems have seen the edges.
+    pub(crate) fn end_tick(&mut self) {
+        for s in &mut self.states {
+            s.button.end_tick();
+        }
+    }
+    /// The simulation is paused ([`Button::paused`]).
+    pub(crate) fn paused(&mut self) {
+        for s in &mut self.states {
+            s.button.paused();
         }
     }
     #[inline]
     pub(crate) fn down(&self, action: impl ActionRef) -> bool {
-        action.slot(self).is_some_and(|i| self.states[i].down)
+        action.slot(self).is_some_and(|i| self.states[i].button.down())
     }
     #[inline]
-    pub(crate) fn pressed(&self, action: impl ActionRef) -> bool {
-        action.slot(self).is_some_and(|i| self.states[i].pressed)
+    pub(crate) fn pressed(&self, action: impl ActionRef, reader: Reader) -> bool {
+        action
+            .slot(self)
+            .is_some_and(|i| self.states[i].button.edge(reader).pressed)
     }
     #[inline]
-    pub(crate) fn released(&self, action: impl ActionRef) -> bool {
-        action.slot(self).is_some_and(|i| self.states[i].released)
+    pub(crate) fn released(&self, action: impl ActionRef, reader: Reader) -> bool {
+        action
+            .slot(self)
+            .is_some_and(|i| self.states[i].button.edge(reader).released)
     }
     #[inline]
     pub(crate) fn axis(&self, action: impl ActionRef) -> f32 {
@@ -841,13 +854,11 @@ impl ActionMap {
                         }
                         ButtonBinding::Gesture(g) => touch.down(g),
                         ButtonBinding::Joystick { device, button } => matching(device)
-                            .any(|(state, _)| state.buttons.get(button).is_some_and(|button| button.down)),
+                            .any(|(state, _)| state.buttons.get(button).is_some_and(|button| button.down())),
                         ButtonBinding::JoystickHat { device, hat, direction } => matching(device)
                             .any(|(state, _)| state.hats.get(hat).is_some_and(|&value| direction.matches(value))),
                     }) || touch.zones_for(slot).any(|z| z.held());
-                    s.pressed |= !s.down && down;
-                    s.released |= s.down && !down;
-                    s.down = down;
+                    s.button.set(down);
                 }
                 Action::Axis(bindings) => {
                     s.axis = 0.0;

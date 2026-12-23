@@ -12,6 +12,36 @@ Input is read from `ctx` in any system. Every kind works the same way:
 frame it came up. A tap shorter than a frame still shows up as pressed and
 released.
 
+### Presses in simulation systems
+
+[Simulation systems](systems.md) run on their own clock: a frame runs no tick
+on a 144 Hz screen now and then, and several on a slow one. A press or a
+release is still **one** event: simulation systems see it in exactly one
+tick, frame systems in exactly one frame. So a jump can be read right where
+it happens, in a simulation system, at any frame rate:
+
+```rust
+# use ponko::prelude::*;
+fn jump(ctx: &mut Ctx) {
+    if ctx.input.key_pressed(Key::Space) {
+        // once per press
+    }
+}
+```
+
+The same holds for everything that means "since last time": actions,
+gamepads, joysticks, gestures, the wheel, `mouse_delta()`, `mouse_motion()`
+and `typed_text()`. In a simulation system, "this frame" in their
+documentation reads "since the last tick".
+
+- **After a pause** (`ctx.time.pause()`), the next tick sees how the pause
+  ended: a key still held is pressed, one let go is released. What was
+  pressed and let go in between belonged to the pause menu and isn't seen, so
+  a click on "Resume" doesn't fire a shot. Frame systems see it all.
+- **A system that runs every n ticks** ([`.every(n)`](sim-clock.md#doing-work-less-often))
+  sees only the presses of the ticks it runs in. Read presses in a system
+  that runs each tick.
+
 ## Keyboard
 
 ```rust
@@ -42,7 +72,7 @@ layout](controllers.md#key-labels-follow-the-keyboard-layout).
 - `ctx.input.mouse_pos()`: in window pixels; `ctx.mouse_world()`: through the
   [camera](camera-ui.md), in world units.
 - `ctx.input.mouse_down(MouseButton::Left)` (and `_pressed`, `_released`).
-- `ctx.input.mouse_delta()` since the last frame, and `ctx.input.mouse_wheel()`.
+- `ctx.input.mouse_delta()` since the last frame (or tick), and `ctx.input.mouse_wheel()`.
 - `ctx.ui.wants_pointer()`: `true` over a UI panel or the
   [inspector](inspector.md), and through a drag that began on one, so a
   click on a button doesn't also act in the world; `ctx.ui.wheel_consumed()`
@@ -153,10 +183,10 @@ ctx.input.feed(InputEvent::gamepad_button(pad, GamepadButton::South, ButtonState
 ```
 
 `Held` persists until `Released` (or focus/device loss). The transition to
-held generates a pressed-this-frame edge; repeated `Held` events do not repeat
-it. Edges clear at frame end, while held state remains. A press and release
-within one frame preserve both edges. The existing boolean event variants
+held generates one press; repeated `Held` events do not repeat it. A frame
+system sees the press in that frame, a simulation system in the next tick,
+while held state remains. A press and release within one frame are both seen. The existing boolean event variants
 remain available (`true` means held). `InputEvent` supports `PartialEq` for
 sequence assertions; axis values use ordinary float equality, so NaN is unequal
 to itself. In C/C++, the existing input injection calls keep their boolean
-held arguments and the same edge behavior.
+held arguments and behave the same.
