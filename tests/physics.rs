@@ -438,3 +438,52 @@ fn no_collision_events_arrive_while_physics_is_paused() {
     assert_eq!(run(true), (0, 185.0), "held: no events, no movement");
     assert!(run(false).0 > 0, "the same scene unpaused reports the touch");
 }
+
+/// However a body leaves a sensor, the sensor hears it once, with the ids it
+/// had; a changed setting is no leaving.
+#[test]
+fn a_sensor_hears_every_body_leave_and_no_setting_change() {
+    type Change = fn(&mut Ctx, Entity);
+    let cases: [(&str, usize, Change); 4] = [
+        ("moved", 1, |ctx, e| {
+            ctx.world.get_mut::<Transform2D>(e).unwrap().position.x = 900.0
+        }),
+        ("despawned", 1, |ctx, e| assert!(ctx.world.despawn(e))),
+        ("collider removed", 1, |ctx, e| {
+            ctx.world.remove::<Collider>(e);
+        }),
+        ("friction and damping changed", 0, |ctx, e| {
+            ctx.world.get_mut::<Collider>(e).unwrap().friction = 0.9;
+            ctx.world.get_mut::<RigidBody>(e).unwrap().linear_damping = 1.0;
+        }),
+    ];
+    for (what, stops, change) in cases {
+        let heard = std::rc::Rc::new(std::cell::RefCell::new((Vec::new(), Vec::new())));
+        let ids = std::rc::Rc::new(std::cell::Cell::new(None));
+        let (log, body) = (heard.clone(), ids.clone());
+        Game::new("t", 1, 1)
+            .add(Phase::BeforePhysics, move |ctx: &mut Ctx| {
+                if ctx.time.sim_tick() == 6 {
+                    change(ctx, body.get().unwrap());
+                }
+            })
+            .physics(Vec2::ZERO)
+            .sim_system(move |ctx: &mut Ctx| {
+                let (started, stopped) = &mut *log.borrow_mut();
+                started.extend(ctx.events.read::<CollisionStarted>().iter().map(|c| (c.a, c.b)));
+                stopped.extend(ctx.events.read::<CollisionStopped>().iter().map(|c| (c.a, c.b)));
+            })
+            .run_headless(12, |ctx| {
+                let zone = Collider::circle(100.0).sensor();
+                ctx.world.spawn((Transform2D::default(), RigidBody::fixed(), zone));
+                let ball = (Transform2D::default(), RigidBody::dynamic(), Collider::circle(5.0));
+                ids.set(Some(ctx.world.spawn(ball)));
+            });
+        let (started, stopped) = &*heard.borrow();
+        assert_eq!((started.len(), stopped.len()), (1, stops), "{what}");
+        if let Some(&(a, b)) = stopped.first() {
+            let e = ids.get().unwrap();
+            assert!(a == e || b == e, "{what}: the id it had");
+        }
+    }
+}
