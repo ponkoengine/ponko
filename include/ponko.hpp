@@ -8133,9 +8133,16 @@ public:
         static_assert(detail::pod<T>, "replicated components are plain structs");
         return PonkoReplicatedComponent{name, id<T>(), fields.data(), fields.size()};
     }
-    /// Server: marks `e` as replicated (owner, priority, global), or changes how.
+    /// Server: marks `e` as replicated (owner, priority, global, stays), or changes how. What is made for a player
+    /// goes when they leave, unless it stays; what gets an owner later goes back to the server.
     void replicate(entity e, const PonkoReplicated& how = ponko_replicated_default()) {
         detail::check(ponko_ctx_replicate(raw_, e, &how));
+    }
+    /// Server: how `e` is replicated, to change a part of it with replicate(), if it is.
+    std::optional<PonkoReplicated> replication_of(entity e) const {
+        PonkoReplicated how{}; const PonkoStatus status = ponko_ctx_replicated(raw_, e, &how);
+        if (status == PONKO_NOT_FOUND) return std::nullopt;
+        detail::check(status); return how;
     }
     /// Declares a prefab the server spawns with spawn_replicated (Rust `Replication::prefab`):
     /// in setup after replication(), the same list on every side.
