@@ -1035,10 +1035,10 @@ fn replicates_over_the_lossy_loopback() {
 
 #[test]
 fn replicates_over_a_loopback_that_loses_and_reorders() {
-    let link = crate::net::LoopbackLink::new()
+    let link = crate::net::LinkQuality::new()
         .loss(0.05)
-        .delay(Duration::from_millis(17))
-        .jitter(Duration::from_millis(50))
+        .delay_ms(17.0)
+        .jitter_ms(50.0)
         .seed(1);
     let nets = NetMessages::loopback_link(3, link);
     exercise(Session::over(nets, declarations, false), 400, 240);

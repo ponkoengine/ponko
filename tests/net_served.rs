@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ponko::net::{DropReason, Lockstep, LockstepState, LoopbackLink, MAX_INPUT_BYTES, PlayerChange, ServeOptions};
+use ponko::net::{DropReason, LinkQuality, Lockstep, LockstepState, MAX_INPUT_BYTES, PlayerChange, ServeOptions};
 use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -279,11 +279,7 @@ fn assert_orders_ran_once(seen: &[Seen]) {
 
 #[test]
 fn every_peer_runs_the_same_world_through_latency_jitter_and_loss() {
-    let link = LoopbackLink::new()
-        .delay(Duration::from_millis(15))
-        .jitter(Duration::from_millis(25))
-        .loss(0.05)
-        .seed(3);
+    let link = LinkQuality::new().delay_ms(15.0).jitter_ms(25.0).loss(0.05).seed(3);
     let nets = Lockstep::serve_loopback(3, ServeOptions::default().with_max_players(8), link);
     let seen = run(nets, vec![plan(60, 300, 2); 4]);
     assert_same_worlds(&seen);
@@ -323,9 +319,7 @@ fn longest_gap(seen: &Seen, range: std::ops::Range<Instant>) -> Duration {
 
 #[test]
 fn a_stalled_client_does_not_hold_the_others_up() {
-    let link = LoopbackLink::new()
-        .delay(Duration::from_millis(5))
-        .jitter(Duration::from_millis(5));
+    let link = LinkQuality::new().delay_ms(5.0).jitter_ms(5.0);
     let nets = Lockstep::serve_loopback(3, ServeOptions::default().with_dedicated(true), link);
     let stall = Duration::from_millis(1500);
     let mut plans = vec![plan(60, 360, 3); 4];
@@ -367,10 +361,7 @@ fn a_stalled_client_does_not_hold_the_others_up() {
 fn late_inputs_run_in_a_later_tick_and_are_never_dropped() {
     // A 70 ms round trip at 60 Hz needs about 5 ticks of delay; the server
     // may give only 1, so most inputs arrive after the tick they asked for.
-    let link = LoopbackLink::new()
-        .delay(Duration::from_millis(35))
-        .jitter(Duration::from_millis(10))
-        .loss(0.02);
+    let link = LinkQuality::new().delay_ms(35.0).jitter_ms(10.0).loss(0.02);
     let options = ServeOptions::default().with_max_players(4).with_input_delay(1, 1);
     let nets = Lockstep::serve_loopback(2, options, link);
     let seen = run(nets, vec![plan(60, 300, 1); 3]);
@@ -387,7 +378,7 @@ fn late_inputs_run_in_a_later_tick_and_are_never_dropped() {
 #[test]
 fn the_input_delay_follows_the_measured_round_trip() {
     let delay_with = |one_way: u64| {
-        let link = LoopbackLink::new().delay(Duration::from_millis(one_way));
+        let link = LinkQuality::new().delay_ms(one_way as f32);
         let nets = Lockstep::serve_loopback(1, ServeOptions::default().with_dedicated(true), link);
         let seen = run(nets, vec![plan(60, 180, 2); 2]);
         assert_same_worlds(&seen);
@@ -411,7 +402,7 @@ fn the_input_delay_follows_the_measured_round_trip() {
 fn a_client_too_far_behind_is_dropped_and_rejoins_its_slot() {
     let options = ServeOptions::default().with_dedicated(true).with_max_behind(30);
     // Two clients play; a third endpoint rejoins later.
-    let mut nets = Lockstep::serve_loopback(3, options, LoopbackLink::new().delay(Duration::from_millis(2)));
+    let mut nets = Lockstep::serve_loopback(3, options, LinkQuality::new().delay_ms(2.0));
     let spare = nets.pop().unwrap();
     let done = Arc::new(AtomicUsize::new(0));
     let end = 420;
@@ -463,9 +454,7 @@ fn a_hundred_and_twenty_eight_players_stay_in_step() {
 
 fn players_stay_in_step(players: usize, end: u64, order_every: u64) {
     let options = ServeOptions::default().with_dedicated(true).with_max_players(players);
-    let link = LoopbackLink::new()
-        .delay(Duration::from_millis(5))
-        .jitter(Duration::from_millis(5));
+    let link = LinkQuality::new().delay_ms(5.0).jitter_ms(5.0);
     let nets = Lockstep::serve_loopback(players, options, link);
     let seen = run(nets, vec![plan(60, end, order_every); players + 1]);
     assert_same_worlds(&seen);
@@ -481,7 +470,7 @@ fn players_stay_in_step(players: usize, end: u64, order_every: u64) {
 fn a_dedicated_server_runs_headless_under_run_server() {
     use ponko::server::{ServerConfig, ServerStatus};
     let options = ServeOptions::default().with_dedicated(true).with_max_players(4);
-    let mut nets = Lockstep::serve_loopback(2, options, LoopbackLink::new());
+    let mut nets = Lockstep::serve_loopback(2, options, LinkQuality::new());
     let server = nets.remove(0);
     let done = Arc::new(AtomicUsize::new(0));
     let clients: Vec<_> = nets
@@ -529,11 +518,7 @@ fn checksum(bytes: &[u8]) -> u64 {
 fn commands_larger_than_a_packet_run_whole_in_the_same_tick_on_every_peer() {
     const LIMIT: usize = 32 * 1024;
     let sizes = [1, MAX_INPUT_BYTES, MAX_INPUT_BYTES + 1, LIMIT];
-    let link = LoopbackLink::new()
-        .delay(Duration::from_millis(10))
-        .jitter(Duration::from_millis(20))
-        .loss(0.05)
-        .seed(7);
+    let link = LinkQuality::new().delay_ms(10.0).jitter_ms(20.0).loss(0.05).seed(7);
     let options = ServeOptions::default().with_max_players(4).with_max_input_bytes(LIMIT);
     let nets = Lockstep::serve_loopback(2, options, link);
     let done = Arc::new(AtomicUsize::new(0));
@@ -635,7 +620,7 @@ fn served_cost() {
     for players in [8, 64] {
         for (what, every) in [("an order every tick", 1), ("an order every 30 ticks", 30)] {
             let options = ServeOptions::default().with_dedicated(true).with_max_players(players);
-            let nets = Lockstep::serve_loopback(players, options, LoopbackLink::new());
+            let nets = Lockstep::serve_loopback(players, options, LinkQuality::new());
             let ticks = 600;
             let seen = run(nets, vec![plan(60, ticks, every); players + 1]);
             assert_same_worlds(&seen);

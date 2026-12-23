@@ -4,7 +4,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::players::Session;
-use super::{HostOptions, Lockstep, LockstepState, NetMessages, NetPlayer, Replication};
+use super::{HostOptions, LinkQuality, Lockstep, LockstepState, NetMessages, NetPlayer, Replication};
 use crate::error::Error;
 use crate::events::Events;
 use ponko_ecs::World;
@@ -43,6 +43,20 @@ pub enum NetStatus {
     /// player: no such code, the game is full, the host left, another
     /// version of the game.
     Failed(String),
+}
+
+/// What a player feels of the connection: [`ctx.net.feel()`](Networking::feel).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[non_exhaustive]
+pub struct NetFeel {
+    /// The round trip to the host, in milliseconds.
+    pub ping_ms: u32,
+    /// How long ago the others were where they are drawn
+    /// ([`Replication::interpolated`]), in milliseconds.
+    pub others_late_ms: u32,
+    /// How often the server put this player's own things elsewhere than
+    /// they were predicted, each second.
+    pub corrections_per_second: f32,
 }
 
 /// All of a game's networking: `ctx.net`. Two models keep a game in step,
@@ -132,6 +146,11 @@ pub struct Networking {
     pub replication: Replication,
     /// The game started or joined from here, and who plays.
     pub(crate) session: Session,
+    /// The connection played on purpose ([`simulate_link`](Self::simulate_link)).
+    link: Option<LinkQuality>,
+    /// Corrections counted when the last second began, when that was on the
+    /// game's clock, and how many the second before had.
+    corrections: (u64, f64, f32),
     /// What the engine's last poll of `messages` returned, if it failed.
     message_error: Option<Error>,
     /// The game's rollback session ([`start_rollback`](Self::start_rollback)).
@@ -299,6 +318,60 @@ impl Networking {
         match &self.messages {
             Some(messages) => messages.is_host(),
             None => !self.session.is_away(),
+        }
+    }
+
+    /// Plays the running game over a bad connection, to feel on one machine
+    /// what players will: packets of this machine come late and get lost,
+    /// both ways, over whatever it is connected with. It lasts for the games
+    /// that follow too, until `None`. Set it on one side: on both, the
+    /// delays add up.
+    ///
+    /// The environment variable `PONKO_NET_LINK=mobile` (or `good`, `wifi`,
+    /// `bad`, or `80,30,0.02`: milliseconds of delay and jitter, share lost)
+    /// does it in debug builds without a line of code, and the inspector has
+    /// it under *Network*.
+    ///
+    /// ```
+    /// use ponko::net::LinkQuality;
+    /// use ponko::prelude::*;
+    ///
+    /// fn debug_keys(ctx: &mut Ctx) {
+    ///     if ctx.input.key_pressed(Key::F9) {
+    ///         let on = ctx.net.simulated_link().is_none();
+    ///         ctx.net.simulate_link(on.then_some(LinkQuality::MOBILE));
+    ///     }
+    /// }
+    /// # let _ = Game::new("t", 1, 1).system(debug_keys);
+    /// ```
+    pub fn simulate_link(&mut self, quality: Option<LinkQuality>) {
+        self.link = quality;
+        self.apply_link();
+    }
+
+    /// The connection [`simulate_link`](Self::simulate_link) plays, if any.
+    #[must_use]
+    pub fn simulated_link(&self) -> Option<LinkQuality> {
+        self.link
+    }
+
+    fn apply_link(&mut self) {
+        if let Some(messages) = &mut self.messages {
+            messages.simulate_link(self.link);
+        }
+        self.lockstep.simulate_link(self.link);
+    }
+
+    /// What the player at this machine feels of the connection, for a
+    /// debug line. All zero on the server and alone.
+    #[must_use]
+    pub fn feel(&self) -> NetFeel {
+        let ping_ms = self.me().map_or(0, |me| me.ping_ms);
+        let past = self.replication.interpolation_delay();
+        NetFeel {
+            ping_ms,
+            others_late_ms: past.map_or(0, |past| (past * 1000.0) as u32 + ping_ms / 2),
+            corrections_per_second: self.corrections.2,
         }
     }
 
@@ -486,6 +559,14 @@ impl Networking {
         #[cfg(feature = "lobby")]
         if let Some(messages) = self.session.enter_room() {
             self.messages = Some(messages);
+        }
+        self.apply_link();
+        let corrected = self.replication.client_stats().corrections;
+        let (counted, since, _) = self.corrections;
+        let seconds = game_time - since;
+        if seconds >= 1.0 || corrected < counted {
+            let rate = corrected.saturating_sub(counted) as f32 / seconds.max(1.0) as f32;
+            self.corrections = (corrected, game_time, rate);
         }
         self.message_error = self.messages.as_mut().and_then(|m| m.poll_frame(game_time).err());
         let replication = &self.replication;

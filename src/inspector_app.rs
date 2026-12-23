@@ -728,6 +728,7 @@ impl Panels {
                 .default_open(false)
                 .show(ui, |ui| self.resources(ui, ctx));
         }
+        super::net_panel::network(ui, ctx);
         egui::CollapsingHeader::new("Performance")
             .default_open(false)
             .show(ui, |ui| {

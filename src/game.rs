@@ -2251,6 +2251,14 @@ impl Game {
             ctx.net.messages = Some(messages);
         }
         ctx.net.session.lobby_addr = std::env::var("PONKO_LOBBY").ok().or_else(|| self.lobby.take());
+        // A tool for whoever makes the game: a released one ignores it.
+        #[cfg(debug_assertions)]
+        if let Some(link) = std::env::var("PONKO_NET_LINK").ok().filter(|l| !l.is_empty()) {
+            match link.parse() {
+                Ok(quality) => ctx.net.simulate_link(Some(quality)),
+                Err(why) => eprintln!("ponko: PONKO_NET_LINK: {why}"),
+            }
+        }
         if let Some(replication) = self.replication.take() {
             ctx.net.replication = replication;
         }
