@@ -581,6 +581,27 @@ fn parallax_maps_follow_the_camera_by_their_factor() {
 }
 
 #[test]
+fn a_new_tile_does_not_keep_the_flip_of_the_one_before_it() {
+    Game::new("flips", 1, 1).run_headless_with(0, |ctx| {
+        let mut map = TileMap::new(sheet(ctx), 3, 3);
+        let turned = TileMap::FLIP_X | TileMap::FLIP_DIAGONAL;
+        for i in 0..9 {
+            map.set_flipped(i % 3, i / 3, Some(1), turned);
+        }
+        map.set(0, 0, None);
+        assert_eq!(map.flip(0, 0), 0, "a cleared cell");
+        map.set(0, 0, Some(2));
+        assert_eq!((map.get(0, 0), map.flip(0, 0)), (Some(2), 0));
+        assert_eq!(map.flip(1, 0), turned, "the others stay");
+        let rule = AutoTile::four(std::array::from_fn(|mask| mask as u16));
+        map.paint_autotile(&rule, 1, 1, true);
+        assert_eq!(map.flip(1, 1), 0);
+        map.autotile(&rule, |_, y| y == 2);
+        assert_eq!([0, 1, 2].map(|x| map.flip(x, 2)), [0; 3]);
+    });
+}
+
+#[test]
 fn animated_and_flipped_tiles_draw_one_sprite_each() {
     Game::new("anim", 800, 600).run_headless_with(1, |ctx| {
         let mut map = TileMap::new(sheet(ctx), 4, 4);
