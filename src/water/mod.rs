@@ -2759,7 +2759,7 @@ mod tests {
             update_water(ctx);
             let water = ctx.world.get::<Water>(e).unwrap();
             assert_eq!(water.origin.x, 500.0, "the water followed the shift");
-            let now = sent(ctx, water.material());
+            let now = sent(ctx, water.material().unwrap());
             assert_eq!(now.custom[0].truncate(), Vec3::ONE);
             assert_eq!(now.custom_inputs.unwrap().values[..2], glint.inputs());
         });

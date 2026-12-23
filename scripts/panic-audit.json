@@ -5,11 +5,11 @@
     "reason": "Debug check: the rows were validated to list each entity of this archetype exactly once, so the permutation has one entry per row.",
     "site": "crates/ponko_ecs/src/arrangement.rs:357"
   },
-  "crates/ponko_ecs/src/arrangement.rs:a45906860ece060b": {
+  "crates/ponko_ecs/src/arrangement.rs:e9ea6395e0c1df74": {
     "classification": "invariant",
     "construction": ".expect(\"invariant: fewer entities listed than alive, so one alive entity isn't listed\")",
-    "reason": "Reached only when fewer entities were listed than are alive and every listed one was alive and unique (checked just above), so an alive entity that wasn't listed exists.",
-    "site": "crates/ponko_ecs/src/arrangement.rs:330"
+    "reason": "Fewer entities were listed than are alive, so one alive entity isn't listed",
+    "site": "crates/ponko_ecs/src/arrangement.rs:339"
   },
   "crates/ponko_ecs/src/borrow.rs:1b259a32a2878a0d": {
     "classification": "invariant",
@@ -113,11 +113,17 @@
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. #[track_caller]     fn invalid(&self) -> ! {         if self.foreign {             panic!(\"commands tied to one world were applied to another; apply them to the world that made them\");",
     "site": "crates/ponko_ecs/src/entity.rs:447"
   },
-  "crates/ponko_ecs/src/entity.rs:b381d5538f0ba751": {
+  "crates/ponko_ecs/src/entity.rs:ce9dd988c2a5cfb3": {
+    "classification": "caller-contract",
+    "construction": "assert!( index < DERIVED.end, \"too many derived entities (at most {}); despawn those out of use, or put several things in one\", DERIVED.len() )",
+    "reason": "The message names the limit and the fix",
+    "site": "crates/ponko_ecs/src/entity.rs:837"
+  },
+  "crates/ponko_ecs/src/entity.rs:f51c7a7e63d8436e": {
     "classification": "caller-contract",
     "construction": "assert!( first.checked_add(n).is_some_and(|end| end < RESERVED), \"too many entities; despawn unused entities or spawn fewer\" )",
-    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. // `DEAD` and `RESERVED` are never indices. The counter is far from     // wrapping: that would take four billion more allocations after this     // panic.     assert!(",
-    "site": "crates/ponko_ecs/src/entity.rs:364"
+    "reason": "The message names the misuse and the fix",
+    "site": "crates/ponko_ecs/src/entity.rs:632"
   },
   "crates/ponko_ecs/src/hooks.rs:776a860656c6b2c2": {
     "classification": "caller-contract",
@@ -1223,23 +1229,11 @@
     "reason": "LinkQuality::loss outside 0.0 to 1.0; documented under Panics.",
     "site": "src/net/link.rs:86"
   },
-  "src/net/messages.rs:11890ac0dc0afd1b": {
-    "classification": "invariant",
-    "construction": ".expect(\"link\")",
-    "reason": "The host finds the peer ID in this same map immediately before removing it. Nothing changes the map between the two operations.",
-    "site": "src/net/messages.rs:871"
-  },
   "src/net/messages.rs:196cba739fc4328e": {
     "classification": "invariant",
     "construction": ".expect(\"loopback inbox\")",
     "reason": "Internal invariant: the loopback inbox lock is only held for a push or a pop, nothing panics while holding it, so it is never poisoned.",
     "site": "src/net/messages.rs:472"
-  },
-  "src/net/messages.rs:1f0ee7cdc61c1c26": {
-    "classification": "invariant",
-    "construction": ".expect(\"link\")",
-    "reason": "the key was found in links just above",
-    "site": "src/net/messages.rs:1656"
   },
   "src/net/messages.rs:26af48c2452f30a6": {
     "classification": "caller-contract",
@@ -3928,6 +3922,12 @@
     "construction": "debug_assert_eq!(rgba.len(), row_bytes * planes.height)",
     "reason": "to_rgba's only caller sizes the buffer from the same picture's width and height and checks it first",
     "site": "src/video/yuv.rs:86"
+  },
+  "src/water/mod.rs:095869e49604964c": {
+    "classification": "invariant",
+    "construction": ".expect(\"the water is drawn\")",
+    "reason": "A helper of the tests: they draw the water first",
+    "site": "src/water/mod.rs:1117"
   },
   "src/water/mod.rs:0bfd19ece8a997d5": {
     "classification": "caller-contract",

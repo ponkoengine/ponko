@@ -125,8 +125,7 @@ fn peer(me: usize, net: Lockstep, progress: Arc<AtomicU64>) -> End {
                 Water::spawn(ctx, desc);
             }
         });
-    let end = *end.lock().unwrap();
-    end
+    *end.lock().unwrap()
 }
 
 #[test]

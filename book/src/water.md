@@ -67,8 +67,9 @@ plugin makes what it's drawn with on the next frame.
 on the next frame, for water that left the world any other way: with
 `load_scene`, or a plain despawn.
 
-Water is saved with the world, and in the world hash: its settings, glint,
-waves and current. What it's drawn with is made from those. The surface is a
+Water is saved with the world: its settings, glint, waves and current. Its
+place, waves and current are in the world hash too, its look isn't. What it's
+drawn with is made from those. The surface is a
 [derived entity](ecs.md#derived-entities) that the plugin keeps, so
 `Water::material()` and `Water::mesh()` give `None` until the plugin has drawn
 the water once, and a peer that joins a session gets the same sea.

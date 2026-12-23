@@ -3,8 +3,9 @@
 //! draw with. They belong to the terrain, which makes them from data it
 //! keeps outside the world, so they are derived entities
 //! ([`World::spawn_derived`]): in no save and no world hash, and their
-//! number changes no other entity's id. After a load it makes them again. A rollback may bring back some that the terrain is done with
-//! and drop others: then it makes them again too ([`Owned`]).
+//! number changes no other entity's id. After a load it makes them again.
+//! A rollback may bring back some that the terrain is done with and drop
+//! others: then it makes them again too ([`Owned`]).
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
