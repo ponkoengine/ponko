@@ -841,7 +841,7 @@ pub fn arena() -> Rect {
 /// area, then the text goes on top of the sprites.
 pub fn hud(ctx: &mut Ctx) {
     let room = ctx.window.safe_area();
-    fit2d::fit_camera(&mut ctx.camera, arena(), room);
+    ctx.camera.fit(arena(), room);
     let font = strings(&ctx.world).font().unwrap_or(Font::DEFAULT);
     for p in hud_text(ctx) {
         let params = TextParams::default()
