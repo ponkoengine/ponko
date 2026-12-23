@@ -14,7 +14,7 @@ use super::gpu::{GpuTexture, Renderer, SpritePass, sprite_pipeline};
 use super::render_test_support::{
     Image, TestGpu, Tolerance, check_reference, gpu, keep_image, reference_rejects, target, white_textures,
 };
-use crate::actions::{Action, ActionMap, Axis2Binding, ButtonBinding, InputEvent};
+use crate::actions::{Action, ActionMap, Axis2Binding, ButtonBinding, GamepadSelector, InputEvent};
 use crate::color::Color;
 use crate::ctx::Ctx;
 use crate::input::{
