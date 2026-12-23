@@ -1529,6 +1529,8 @@ pub fn ponko::assets::PackSource::contains(&self, &str) -> bool
 pub fn ponko::assets::PackSource::id(&self) -> &str
 pub fn ponko::assets::PackSource::read(&self, &str) -> core::io::error::Result<alloc::vec::Vec<u8>>
 pub fn ponko::assets::PackSource::size(&self, &str) -> core::option::Option<u64>
+pub const ponko::assets::BUILT_IN_MESHES: [&str; 6]
+pub const ponko::assets::BUILT_IN_TEXTURES: [&str; 3]
 pub const ponko::assets::DEFAULT_GROUP_FRAME_BUDGET_MS: f32
 pub trait ponko::assets::AssetSource: 'static
 pub fn ponko::assets::AssetSource::contains(&self, &str) -> bool
@@ -4377,6 +4379,7 @@ pub fn ponko::gfx::Graphics::load_shader(&mut self, &str) -> ponko::render::Shad
 pub fn ponko::gfx::Graphics::load_skeleton(&mut self, &str) -> ponko::anim::Skeleton
 pub fn ponko::gfx::Graphics::loaded_materials(&self, &str) -> alloc::vec::Vec<(ponko::render::Material, ponko::render::MaterialDesc)>
 pub fn ponko::gfx::Graphics::loaded_materials_into(&self, &str, &mut alloc::vec::Vec<(ponko::render::Material, ponko::render::MaterialDesc)>)
+pub fn ponko::gfx::Graphics::mesh_bounds(&self, ponko::render::Mesh) -> core::option::Option<(glam::f32::vec3::Vec3, f32)>
 pub fn ponko::gfx::Graphics::mesh_costs(&self) -> alloc::vec::Vec<ponko::render::MeshCost>
 pub fn ponko::gfx::Graphics::mesh_costs_into(&self, &mut alloc::vec::Vec<ponko::render::MeshCost>)
 pub fn ponko::gfx::Graphics::mesh_shadows(&self, ponko::render::Mesh) -> bool
@@ -4476,6 +4479,11 @@ pub fn ponko::gfx::Graphics::load_baked_lighting(&self, &str) -> ponko::render::
 pub fn ponko::gfx::Graphics::set_baked_lighting(&mut self, core::option::Option<&ponko::render::BakedLighting>) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_load_baked_lighting(&self, &str) -> core::result::Result<ponko::render::BakedLighting, ponko::error::Error>
 impl ponko::gfx::Graphics
+pub fn ponko::gfx::Graphics::load_environment(&self, &str) -> ponko::render::EnvironmentMap
+pub fn ponko::gfx::Graphics::load_environment_cube(&self, [&str; 6]) -> ponko::render::EnvironmentMap
+pub fn ponko::gfx::Graphics::try_load_environment(&self, &str) -> core::result::Result<ponko::render::EnvironmentMap, ponko::error::Error>
+pub fn ponko::gfx::Graphics::try_load_environment_cube(&self, [&str; 6]) -> core::result::Result<ponko::render::EnvironmentMap, ponko::error::Error>
+impl ponko::gfx::Graphics
 pub fn ponko::gfx::Graphics::load_reflection_probe(&mut self, &mut ponko_ecs::world::World, ponko_ecs::entity::Entity, &str)
 pub fn ponko::gfx::Graphics::try_load_reflection_probe(&mut self, &mut ponko_ecs::world::World, ponko_ecs::entity::Entity, &str) -> core::result::Result<(), ponko::error::Error>
 impl ponko::gfx::Graphics
@@ -4504,11 +4512,6 @@ impl ponko::gfx::Graphics
 pub fn ponko::gfx::Graphics::shader_status(&self) -> &[ponko::render::ShaderStatus]
 impl ponko::gfx::Graphics
 pub fn ponko::gfx::Graphics::stream_mesh(&mut self, &str) -> core::option::Option<ponko::render::Mesh>
-impl ponko::gfx::Graphics
-pub fn ponko::gfx::Graphics::load_environment(&self, &str) -> ponko::render::EnvironmentMap
-pub fn ponko::gfx::Graphics::try_load_environment(&self, &str) -> core::result::Result<ponko::render::EnvironmentMap, ponko::error::Error>
-pub fn ponko::gfx::Graphics::load_environment_cube(&self, [&str; 6]) -> ponko::render::EnvironmentMap
-pub fn ponko::gfx::Graphics::try_load_environment_cube(&self, [&str; 6]) -> core::result::Result<ponko::render::EnvironmentMap, ponko::error::Error>
 #[non_exhaustive] pub struct ponko::gfx::PresentSupport
 pub ponko::gfx::PresentSupport::adaptive: bool
 pub ponko::gfx::PresentSupport::immediate: bool
@@ -10550,6 +10553,8 @@ pub fn ponko::prelude::Ctx::spawn_level_with(&mut self, &str, glam::f32::vec2::V
 impl ponko::prelude::Ctx
 pub fn ponko::prelude::Ctx::despawn_prefab(&mut self, ponko_ecs::entity::Entity) -> usize
 pub fn ponko::prelude::Ctx::load_scene(&mut self, &str) -> core::result::Result<(), ponko::error::Error>
+pub fn ponko::prelude::Ctx::save_prefab(&mut self, ponko_ecs::entity::Entity, &str) -> core::result::Result<(), ponko::error::Error>
+pub fn ponko::prelude::Ctx::save_scene(&self, &str) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::prelude::Ctx::spawn_prefab(&mut self, &str, impl core::convert::Into<ponko::prelude::Placement>) -> core::result::Result<ponko_ecs::entity::Entity, ponko::error::Error>
 impl ponko::prelude::Ctx
 pub fn ponko::prelude::Ctx::draw_skeleton(&mut self, ponko_ecs::entity::Entity, ponko::color::Color)
@@ -10566,6 +10571,9 @@ pub fn ponko::prelude::Ctx::load_skeleton2d(&mut self, &str) -> alloc::rcs::arc:
 pub fn ponko::prelude::Ctx::try_load_skeleton2d(&mut self, &str) -> core::result::Result<alloc::rcs::arc::Arc<ponko::skeleton2d::SkeletonData>, ponko::error::Error>
 impl ponko::prelude::Ctx
 pub fn ponko::prelude::Ctx::load_world(&mut self, &str) -> core::result::Result<(), ponko::error::Error>
+pub fn ponko::prelude::Ctx::save_world(&mut self, &str) -> core::result::Result<(), ponko::error::Error>
+pub fn ponko::prelude::Ctx::save_world_by_region(&mut self, &str) -> core::result::Result<ponko::streaming::Job<core::result::Result<ponko::storage::RegionSaveStats, ponko::error::Error>>, ponko::error::Error>
+pub fn ponko::prelude::Ctx::save_world_in_background(&mut self, &str) -> core::result::Result<ponko::streaming::Job<core::result::Result<(), ponko::error::Error>>, ponko::error::Error>
 impl ponko::prelude::Ctx
 pub fn ponko::prelude::Ctx::pop_state<S: ponko::state::States>(&mut self)
 pub fn ponko::prelude::Ctx::push_state<S: ponko::state::States>(&mut self, S)
@@ -10574,11 +10582,6 @@ pub fn ponko::prelude::Ctx::set_state<S: ponko::state::States>(&mut self, S)
 pub fn ponko::prelude::Ctx::state<S: ponko::state::States>(&self) -> &S
 impl ponko::prelude::Ctx
 pub fn ponko::prelude::Ctx::quality_autotune_status(&self) -> core::option::Option<ponko::render::QualityAutotuneStatus>
-pub fn ponko::prelude::Ctx::save_prefab(&mut self, ponko_ecs::entity::Entity, &str) -> core::result::Result<(), ponko::error::Error>
-pub fn ponko::prelude::Ctx::save_scene(&self, &str) -> core::result::Result<(), ponko::error::Error>
-pub fn ponko::prelude::Ctx::save_world(&mut self, &str) -> core::result::Result<(), ponko::error::Error>
-pub fn ponko::prelude::Ctx::save_world_by_region(&mut self, &str) -> core::result::Result<ponko::streaming::Job<core::result::Result<ponko::storage::RegionSaveStats, ponko::error::Error>>, ponko::error::Error>
-pub fn ponko::prelude::Ctx::save_world_in_background(&mut self, &str) -> core::result::Result<ponko::streaming::Job<core::result::Result<(), ponko::error::Error>>, ponko::error::Error>
 impl<F: core::ops::function::FnMut(&mut ponko::prelude::Ctx) + 'static> ponko::prelude::IntoSystem<ponko::prelude::Ctx> for F
 pub fn F::access(self, ponko::access::SystemAccess) -> ponko::game::SystemConfig
 pub fn F::every(self, u32) -> ponko::game::SystemConfig
@@ -11776,6 +11779,7 @@ pub fn ponko_ecs::world::World::save(&self) -> core::result::Result<ponko::refle
 pub fn ponko_ecs::world::World::set_json(&mut self, ponko_ecs::entity::Entity, &str, ponko::reflect::JsonValue) -> core::result::Result<(), ponko::reflect::ReflectError>
 pub fn ponko_ecs::world::World::set_resource_json(&mut self, &str, ponko::reflect::JsonValue) -> core::result::Result<(), ponko::reflect::ReflectError>
 pub fn ponko_ecs::world::World::spawn_json(&mut self, ponko::reflect::JsonValue) -> core::result::Result<ponko_ecs::entity::Entity, ponko::reflect::ReflectError>
+pub fn ponko::reflect::component_list(&mut ponko_ecs::world::World) -> serde_json::value::Value
 pub fn ponko::reflect::world_hash(&ponko_ecs::world::World) -> u64
 pub type ponko::reflect::JsonMap = serde_json::map::Map<alloc::string::String, serde_json::value::Value>
 pub type ponko::reflect::JsonValue = serde_json::value::Value

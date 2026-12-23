@@ -3916,7 +3916,7 @@ impl Game {
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(out) = std::env::var_os(ENV_COMPONENTS).filter(|v| !v.is_empty()) {
-            return self.write_components(std::path::Path::new(&out), setup);
+            return self.write_components(std::path::Path::new(&out));
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(ticks) = smoke_ticks(std::env::var(ENV_SMOKE).ok().as_deref()) {
@@ -3954,12 +3954,8 @@ const ENV_COMPONENTS: &str = "PONKO_COMPONENTS";
 #[cfg(not(target_arch = "wasm32"))]
 impl Game {
     /// The run of `PONKO_COMPONENTS`: setup only, no window.
-    fn write_components<S, U>(self, out: &std::path::Path, setup: S) -> Result<(), crate::error::Error>
-    where
-        S: FnOnce(&mut Ctx) -> U,
-        U: SetupResult,
-    {
-        let mut world = self.try_run_headless(0, setup)?;
+    fn write_components(self, out: &std::path::Path) -> Result<(), crate::error::Error> {
+        let mut world = self.try_run_headless(0)?;
         let list = crate::reflect::component_list(&mut world);
         std::fs::write(out, list.to_string()).map_err(|e| {
             crate::error::Error::new(

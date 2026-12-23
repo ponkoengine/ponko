@@ -6,7 +6,7 @@ use ponko::prelude::*;
 
 #[test]
 fn built_in_textures_load_by_name_once() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         for name in BUILT_IN_TEXTURES {
             let texture = ctx.gfx.load_texture(name);
             assert_eq!(texture, ctx.gfx.load_texture(name), "{name}");
@@ -26,7 +26,7 @@ fn a_scene_with_a_built_in_texture_loads_and_saves_its_name() {
             "Sprite": { "texture": "shape:circle" },
         } }],
     });
-    Game::new("t", 1, 1).run_headless(0, move |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, move |ctx| {
         ctx.world.load(&scene).unwrap_err();
         ctx.gfx.load_texture("shape:circle");
         ctx.world.load(&scene).unwrap();
@@ -38,7 +38,7 @@ fn a_scene_with_a_built_in_texture_loads_and_saves_its_name() {
 #[cfg(feature = "3d")]
 #[test]
 fn built_in_meshes_face_outwards_and_fit_their_bounds() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         for name in ponko::assets::BUILT_IN_MESHES {
             let mesh = ctx.gfx.load_mesh(name);
             assert_eq!(mesh, ctx.gfx.load_mesh(name), "{name}");
@@ -62,7 +62,7 @@ fn built_in_meshes_face_outwards_and_fit_their_bounds() {
 
 #[test]
 fn the_component_list_names_each_component_with_its_default() {
-    let mut world = Game::new("t", 1, 1).run_headless(0, |_| {});
+    let mut world = Game::new("t", 1, 1).run_headless(0);
     let entities = world.len();
     let list = ponko::reflect::component_list(&mut world);
     let component = |name: &str| {

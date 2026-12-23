@@ -28,7 +28,8 @@ impl Game {
         ctx.gfx.renderer = Some(Renderer::embedded(gpu, size));
         ctx.gfx.headless = false;
         ctx.set_in_setup(true);
-        run_setups(std::mem::take(&mut self.setups), &mut ctx)?;
+        let frame_fns = run_setups(std::mem::take(&mut self.setups), &mut ctx)?;
+        frame_fns.into_iter().for_each(|f| self.add_setup_closure(f));
         ctx.set_in_setup(false);
         ctx.apply_commands();
         ctx.gfx.discard_draws();
