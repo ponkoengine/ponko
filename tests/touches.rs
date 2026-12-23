@@ -74,7 +74,7 @@ fn an_entity_despawned_in_the_loop_is_left_out_of_the_rest() {
             ctx.world.resource_mut::<Seen>().0.push((bullet, enemy));
             ctx.world.despawn(bullet);
             // A new entity in the bullet's slot is not the bullet.
-            ctx.world.spawn(());
+            ctx.world.spawn((Coin,));
         }
         assert_eq!(ctx.touches::<Bullet, Enemy>().count(), 0, "gone before the question");
     });

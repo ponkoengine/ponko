@@ -141,6 +141,11 @@ that pose, so a followed body stays still on the screen.
 
 ## Collisions
 
+> **Not in 0.2.0:** `touched_by`, `touches`, `other` and `involves`. On `main`,
+> for 0.3.0. With 0.2.0 from crates.io,
+> [depend on `main`](getting-started.md#your-first-game) to use them now, or
+> read the events below.
+
 Ask what touched what by component. `touched_by` gives everything of one kind
 that an entity began to touch, `touches` every pair of two kinds, always in the
 order you name them:

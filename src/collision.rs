@@ -84,8 +84,10 @@ macro_rules! pair_methods {
             ///
             /// ```
             /// use ponko::prelude::*;
+            /// # #[derive(Component)]
+            /// # struct Thing;
             /// let mut world = World::new();
-            /// let [player, coin, wall] = std::array::from_fn(|_| world.spawn(()));
+            /// let [player, coin, wall] = std::array::from_fn(|_| world.spawn((Thing,)));
             #[doc = concat!("let hit = ", stringify!($event), " { a: coin, b: player, sensor: true };")]
             /// assert_eq!(hit.other(player), Some(coin));
             /// assert_eq!(hit.other(wall), None);
