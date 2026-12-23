@@ -46,6 +46,33 @@ A click on an axis of the cross in the corner looks along it.
 
 A [prefab](scenes.md) is one thing here, whatever it is made of.
 
+## The hierarchy
+
+The list on the left has every entity of the level, in the order of the file.
+
+- **Drag** entities between two rows to put them there, or onto a row to hang
+  them off it. They stay where they are in the world; with Alt they keep
+  their numbers instead.
+- **Group** puts the selection under a new entity, **New Folder** into a
+  folder. A folder only tidies the list: the game knows nothing of it.
+- The **eye** and the **padlock** hide and lock in your own view. Drag down
+  the column for many; Alt and a click shows that one only.
+- **Hide or Show in the Game** and **Switch Off or On in the Game** are part
+  of the level. Such entities are grey, with a mark that switches them back.
+- A right click on the level offers what can be added there: solid ground, a
+  falling box, a character, a trigger area, the project's prefabs.
+
+The search above the list takes words from names and components, and:
+
+| | Finds |
+|---|---|
+| `has:Light` | What has that component |
+| `uses:crab.png` | What uses that file |
+| `is:prefab`, `is:hidden`, `is:off`, `is:locked` | Prefabs, and what is hidden, switched off or locked |
+| `missing` | What names a file that isn't there |
+
+**Command+A** (Ctrl+A) with the pointer over the list selects everything found.
+
 ## Moving, turning, scaling
 
 **W**, **E** and **R** choose the tool. Drag an arrow to go along one axis, a
